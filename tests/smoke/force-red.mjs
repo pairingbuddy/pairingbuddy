@@ -26,6 +26,15 @@ function onSafetyNetFix(repo) {
   }
 }
 
+function onTddStage(repo) {
+  try {
+    const ledger = JSON.parse(readFileSync(join(repo, ".pairingbuddy", "run", "task", "ledger.json"), "utf8"));
+    return ledger.stage?.name === "code-tdd";
+  } catch {
+    return false;
+  }
+}
+
 const ALWAYS = "--always";
 const args = process.argv.slice(2);
 const always = args[0] === ALWAYS;
@@ -34,7 +43,7 @@ if (marker === undefined || command.length === 0) {
   process.stderr.write("usage: force-red.mjs [--always] <marker file> <test command...>\n");
   process.exit(2);
 }
-if ((always || !existsSync(marker)) && onSafetyNetFix(process.cwd())) {
+if ((always && onTddStage(process.cwd())) || ((always || !existsSync(marker)) && onSafetyNetFix(process.cwd()))) {
   writeFileSync(marker, `${new Date().toISOString()}\n`);
   process.stdout.write(`${FORCED}\n`);
   process.exit(1);
