@@ -42,8 +42,33 @@ test("steps-list-marks-intake-skipped", async () => {
   assert.doesNotMatch(atSignOff, /^○/, `a skipped intake is not a pending open circle at sign-off, got: ${atSignOff}`);
 });
 
-test("report-lists-intake-as-skipped", () => {
-  assert.fail("not implemented: the ended report lists a skipped intake as skipped, not as 'not reached'");
+// The report's STEPS table comes from shared-node/report.mjs: a stage skipped for a preset answer has a record with no start.
+test("report-lists-intake-as-skipped", async () => {
+  const { renderReport } = await import("../../shared-node/report.mjs");
+  const { rowsOf, sectionOf } = await import("./report-fixture.mjs");
+  const at = (clock) => `2026-11-16T${clock}.000Z`;
+  const ledger = {
+    kind: "code",
+    taskType: TASK_TYPE,
+    runId: "code-run",
+    task: "Change a setting.",
+    stage: { name: "code-scenarios", status: "done", attempt: 1, startedAt: at("10:00:30") },
+    stages: [{ name: "intake", status: "skipped" }, { name: "code-scenarios", status: "done", attempt: 1, startedAt: at("10:00:30") }],
+    gates: {},
+    tests: {},
+    commits: [],
+    spend: { agents: 1, tokens: 1, tokensKnown: true },
+    stop: null,
+    needsHuman: null,
+    fixes: { rollbacks: [] },
+  };
+
+  const html = renderReport({ runs: [{ ledger, endedAt: at("10:05:00") }], spawns: [], commits: [], changed: [] });
+
+  const intake = rowsOf(sectionOf(html, "STEPS")).find((row) => row[0] === "work out the task type");
+  assert.ok(intake, "the STEPS table lists the intake step");
+  assert.match(intake.join(" "), /skipped/i, `the report lists a skipped intake as skipped, got: ${intake.join(" | ")}`);
+  assert.doesNotMatch(intake.join(" "), /not reached/, `the report does not call a skipped intake not reached, got: ${intake.join(" | ")}`);
 });
 
 test("unskipped-stage-still-next", () => {
