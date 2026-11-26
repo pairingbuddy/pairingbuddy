@@ -53,7 +53,13 @@ test("refuter-schema-requires-reason", () => {
 });
 
 test("no-refuter-stage-says-not-refuted", () => {
-  assert.fail("not implemented: a stage with survivors and no refuter wired gets a notCovered line saying its findings were not refuted");
+  const dir = artifactsWith({ "code-tdd.lens.code.r1.a1": { findings: [FINDING] } });
+  const nonRefutingMap = { rows: [{ ...REFUTING_MAP.rows[0], refute: "none" }] };
+
+  const { survivors, notCovered } = buildReport(LEDGER, dir, nonRefutingMap);
+
+  assert.equal(survivors.length, 1, JSON.stringify(survivors));
+  assert.ok(notCovered.some((line) => /not refuted/i.test(line)), JSON.stringify(notCovered));
 });
 
 test("survives-reasoning-not-in-ambiguities", () => {
