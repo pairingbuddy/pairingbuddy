@@ -216,15 +216,20 @@ export function stopLine(stop) {
 }
 
 // A gate reads by its plain name, Claude Code's permission prompt by what it asks, a stranded stage by what to do; a gate with neither falls back to its id as given.
-export const gateLine = (gate) => plainName(gate) ?? permissionLine(gate) ?? strandedLine(gate) ?? gate;
+// G:type also shows the text of the question pb asked, when it is given.
+export const gateLine = (gate, question) => {
+  const line = plainName(gate) ?? permissionLine(gate) ?? strandedLine(gate) ?? gate;
+  const text = gate === "G:type" ? question?.question : undefined;
+  return typeof text === "string" && text ? `${line}: ${text}` : line;
+};
 
 // The one wording for a gate waiting on the human, shared by the band and the status line.
-export const needsYouLine = (gate) => `needs you: ${gateLine(gate)}`;
+export const needsYouLine = (gate, question) => `needs you: ${gateLine(gate, question)}`;
 
 // A gate reads by its plain name; a stop reads by the plain name of its code, never the code itself.
 function bandNeedsYou(ledger) {
   const gate = ledger?.needsHuman?.gate;
-  if (gate) return { id: "needsYou", text: needsYouLine(gate), standing: true };
+  if (gate) return { id: "needsYou", text: needsYouLine(gate, ledger.needsHuman.question), standing: true };
   if (!ledger?.stop) return { id: "needsYou", text: "needs you: no" };
   return { id: "needsYou", text: `needs you: ${stopName(ledger.stop) ?? STOPPED}`, standing: true };
 }

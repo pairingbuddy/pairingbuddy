@@ -131,7 +131,7 @@ const waitingGate = (ledger: NonNullable<Ledger>) => (ledger.stop ? undefined : 
 export function statusFirst(band: Segment[], ledger?: Ledger): Segment[] {
   const standing = band.find(segment => segment.id === 'needsYou' && segment.standing)
   if (standing) {
-    const status: Status = ledger?.stop ? { state: 'stopped', what: stopName(ledger.stop) } : { state: 'needsYou', what: gateLine(ledger?.needsHuman?.gate) }
+    const status: Status = ledger?.stop ? { state: 'stopped', what: stopName(ledger.stop) } : { state: 'needsYou', what: gateLine(ledger?.needsHuman?.gate, ledger?.needsHuman?.question) }
     const look = STATUS_LOOKS[status.state]
     const lead = { ...standing, state: status.state, text: [look.bandHead, status.what].filter(Boolean).join(look.sep), short: [look.mark, status.what].filter(Boolean).join(' ') }
     return [lead, ...band.filter(segment => segment !== standing).map(segment => ({ ...segment, lit: undefined }))]
@@ -295,7 +295,7 @@ function nextAfterCode(unit: Inputs['unit']): string {
 function liveStatus(view: View, ledger: NonNullable<Ledger>, publishes: boolean, unit: Inputs['unit']): Status {
   if (ledger.stop) return { state: 'stopped', what: stopName(ledger.stop), ...(ledger.stop.fix ? { fix: ledger.stop.fix } : {}) }
   const gate = waitingGate(ledger)
-  if (gate) return { state: 'needsYou', what: gateLine(gate), ...(ledger.needsHuman?.fix ? { fix: ledger.needsHuman.fix } : {}) }
+  if (gate) return { state: 'needsYou', what: gateLine(gate, ledger.needsHuman?.question), ...(ledger.needsHuman?.fix ? { fix: ledger.needsHuman.fix } : {}) }
   if (view.between === ALL_DONE && publishes && !isPublishRun(ledger)) return { state: 'working', what: nextAfterCode(unit) }
   return { state: 'working', what: view.rows.now }
 }
@@ -373,7 +373,7 @@ function buildPlainView(inputs: Inputs): View {
   const gate = waitingGate(ledger)
   if (gate) {
     const band = running ? named : named.filter((segment: Segment) => segment.id === 'needsYou')
-    return { ...base, waiting: true, band, rows: { ...rows, now: needsYouLine(gate) } }
+    return { ...base, waiting: true, band, rows: { ...rows, now: needsYouLine(gate, ledger.needsHuman?.question) } }
   }
   if (running) return { ...base, rows }
   // A live run with no active stage is between steps, never idle.
