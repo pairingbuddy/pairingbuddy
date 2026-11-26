@@ -1,0 +1,46 @@
+Run report
+GOAL
+Task 3: Add discounted_total
+STATUS
+✓ DONE
+NEEDS YOU
+Nothing needs you.
+DONE
+Added 1 test, passing: discounted total 100 10 2
+HOW IT RAN
+TASK
+Task 3: Add discounted_total
+**What to build:** Add discounted_total(price, percent, quantity) to discount.py: it returns apply_discount(price, percent) times quantity, so discounted_total(100, 10, 2) returns 180. One test for exactly that example is the whole scope.
+AT A GLANCE
+Task type new feature
+Where it is finished
+Spent 36 agents · 3:51 · tokens unknown
+STEPS
+| Step | Started
+| work out the task type | 0:00
+| write test scenarios | 0:21
+| build test by test | 0:47
+| safety-net review | 2:08
+| write the pull request | 2:49
+SCENARIOS
+unknown
+TESTS
+test 1 apply discount 100 10 returns 90
+| Step | Try | Total | Writing | Running | Result
+| RED | 1 | 0:13 | 0:10 | 0:03 | unknown
+| GREEN | 1 | 0:11 | 0:07 | 0:03 | unknown
+test 2 discounted total 100 10 2
+| Step | Try | Total | Writing | Running | Result | Commit
+| RED | 1 | 0:19 | 0:15 | 0:03 | failed, as it should (exit 1) | 182e190
+| GREEN | 1 | 0:11 | 0:08 | 0:03 | passed (exit 0) | ce692a4
+| REFACTOR: quick review | 1 | 0:05 | 0:05 | 0:00 | unknown |
+| REFACTOR: tidying the tests | 1 | 0:13 | 0:10 | 0:03 | tidied, the tests still pass | 0bce7a4
+BUILT
+unknown
+REVIEW
+work out the task type · no issues found
+write test scenarios · no issues found
+safety-net review · no issues found
+write the pull request · no issues found
+COMMITS
+unknown
