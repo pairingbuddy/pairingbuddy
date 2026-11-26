@@ -350,7 +350,7 @@ function withOutcome(survivor, current, returns, ledger) {
   const rolledBack = current.some(({ role, pbKey }, i) => role === COURSE_CHECKER_ROLE && returns[i].finding_id === survivor.id && rolledBackItems.includes(parseKey(pbKey).item));
   if (rolledBack) return { ...survivor, outcome: "rolled back" };
   const fixed = current.some(({ role }, i) => role === COURSE_CHECKER_ROLE && returns[i].finding_id === survivor.id && returns[i].verdict === "better");
-  return fixed ? { ...survivor, outcome: "fixed" } : survivor;
+  return { ...survivor, outcome: fixed ? "fixed" : "left as is" };
 }
 
 // Built from what was recorded, never from a model's summary of it. A coverage check is no lens round, so its gaps join
