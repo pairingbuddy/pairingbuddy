@@ -257,7 +257,13 @@ function reviewLimits(current, returns) {
   });
 }
 
-function notCovered({ uncovered, gaps }, testRuns, returns, red, lensRan, tokensKnown, limits) {
+// A stage wired with no refuter attacks nothing, so the findings it kept were never tested: say so.
+function notRefutedLine({ survivors }, { refute }) {
+  const none = refute === undefined || refute === "none";
+  return none && survivors.length > 0 ? [`${survivors.length} finding${survivors.length === 1 ? " was" : "s were"} not refuted: this stage has no refuter`] : [];
+}
+
+function notCovered({ uncovered, gaps },testRuns, returns, red, lensRan, tokensKnown, limits) {
   const anyLensRan = lensRan || returns.some((artifact) => REPORT_LISTS.some((key) => artifact[key] !== undefined));
   return [
     ...uncovered,
@@ -391,7 +397,7 @@ export function buildReport(ledger, artifactsDir, lensMap = LENS_MAP) {
     fixes: fixesOf(ledger, artifactsDir, lensMap),
     redEvidence: red,
     covered: coveredEvidence(ledger),
-    notCovered: notCovered(lists, tests, lensReturns, red, lensRan, spent.tokensKnown, reviewLimits(current, returns)),
+    notCovered: notCovered(lists, tests, lensReturns, red, lensRan, spent.tokensKnown, [...reviewLimits(current, returns), ...notRefutedLine(merged, wiredLensConfig(lensMap, name, ledger.taskType))]),
     spend: { agents: current.length + (finisherUncounted ? 1 : 0), agentsSource: finisherUncounted ? "recorded returns, and the runner that ran stage finish" : "recorded returns", ...spent, tokensUnit: TOKENS_UNIT },
   };
 }
