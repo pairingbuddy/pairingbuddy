@@ -72,5 +72,11 @@ test("report-lists-intake-as-skipped", async () => {
 });
 
 test("unskipped-stage-still-next", () => {
-  assert.fail("not implemented: when intake has not run and nothing was preset, the first not-done stage is still shown as next");
+  const graph = graphFor(contract, TASK_TYPE);
+  const [intake] = graph.stages;
+  const ledger = { taskType: TASK_TYPE, stages: [], stage: { name: intake, status: "pending" } };
+
+  const next = nextStage(graph, ledger);
+
+  assert.equal(next, intake, `with nothing run and nothing preset the first stage is next, got: ${next}`);
 });
