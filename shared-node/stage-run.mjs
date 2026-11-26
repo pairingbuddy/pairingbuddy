@@ -273,7 +273,7 @@ function notRefutedLine({ survivors }, { refute }) {
 function notCovered({ uncovered, gaps },testRuns, returns, red, lensRan, tokensKnown, limits) {
   const anyLensRan = lensRan || returns.some((artifact) => REPORT_LISTS.some((key) => artifact[key] !== undefined));
   return [
-    ...uncovered,
+    ...uncovered.map((lens) => `${plainName(lens)} review returned nothing readable in this stage`),
     ...limits,
     ...gaps,
     ...(testRuns.some(({ key }) => key === "full") ? [] : ["the full suite did not run in this stage"]),
