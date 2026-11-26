@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // Smoke S9: Solo (scripts/solo-buddy.sh) on a two-unit plan, on a cheap model, with a clean env and the recording gh,
 // under one spend cap. Phase 1 lets Solo finish: two draft PRs on the shim, the exit summary lists each PR link, and
-// the remote holds both pushed branches. Phase 2 forces a stop: the sample's test command goes red on every safety-net
-// fix (force-red.mjs --always), the fix loop reaches its attempt cap, and Solo must report the stop as a failure while
-// every commit stays local. Run by hand (`node tests/smoke/s9.mjs`), never by a suite; the unit tests in
+// the remote holds both pushed branches. Phase 2 forces a stop: the sample's test command goes red on every test run in
+// the build step and on every safety-net fix (force-red.mjs --always), so the run stops in the build step before any
+// fix, and Solo must report the stop as a failure while every commit stays local. Run by hand (`node tests/smoke/s9.mjs`), never by a suite; the unit tests in
 // tests/js/smoke-s9.test.mjs exercise the pure helpers above the live run.
 
 import { execFileSync, spawn } from "node:child_process";
@@ -194,7 +194,8 @@ function makeSoloRepo(record) {
   return { repo, remote };
 }
 
-// The sample's test command, behind force-red.mjs --always: every safety-net fix goes red until the attempt cap.
+// The sample's test command, behind force-red.mjs --always: every test run goes red during code-tdd, so the run stops
+// in the build step before any safety-net fix.
 function forceEveryFixRed(repo, marker) {
   const path = join(repo, ".pairingbuddy", "test-config.json");
   const config = JSON.parse(readFileSync(path, "utf8"));
@@ -212,7 +213,10 @@ async function finishPhase(budget, record, pluginDir) {
   check(!run.timedOut, "Solo timed out in the finishing phase");
   check(run.code === 0, `Solo exited ${run.code} in the finishing phase: ${run.stderr.trim()}`);
   check(run.stdout.includes(COMPLETE_MARKER), "the finishing phase summary does not say Session complete");
-  const units = prLinesOf(readPlan(repo));
+  const plan = readPlan(repo);
+  const units = prLinesOf(plan);
+  const planned = plannedUnitsOf(plan).length;
+  check(units.length === planned, `the plan names ${planned} units but holds ${units.length} PR lines`);
   const drafts = summarizeDraftPrs({ creates: gh.prCreates(), units });
   const urls = units.map(({ url }) => url);
   assertReportHasPrLinks({ report: run.stdout, urls });

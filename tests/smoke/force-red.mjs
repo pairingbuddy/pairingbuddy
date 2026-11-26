@@ -7,7 +7,8 @@
 //
 // It fails once, when the run's ledger is on code-safety-net, a fix return of that stage is filed and the marker does
 // not exist yet: it writes the marker and exits 1. Every other call runs the real command and exits with its status.
-// With --always it fails on every such call, so the fix loop runs out of attempts (smoke S9's forced stop).
+// With --always it also fails every call made while the ledger is on code-tdd, and on every safety-net fix call, so the
+// run stops in the build step (smoke S9's forced stop).
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";

@@ -10,7 +10,7 @@ import { isStandingScenarios, newestKeyAmong } from "./standing-scenarios.mjs";
 import { lensSlug, parseKey } from "./keys.mjs";
 import { acceptVerdict, mergeLensReturns, wiredLensConfig } from "./lens-merge.mjs";
 import { TOKENS_UNIT, isFinishCommand, returnKeyOf, spentTokensOf } from "./spent-line.mjs";
-import { evidenceFor, isVoidedAttempt, maxAgentsOf, returnFileKey } from "./stages.mjs";
+import { evidenceFor, maxAgentsOf, returnFileKey } from "./stages.mjs";
 import { TestRunRefused, testRows } from "./test-run.mjs";
 
 const REPORT_LISTS = ["survivors", "refuted", "gaps", "uncovered", "unrefuted"];
@@ -272,7 +272,7 @@ function notRefutedLine({ survivors }, { refute }) {
   return none && survivors.length > 0 ? [`${survivors.length} finding${survivors.length === 1 ? " was" : "s were"} not refuted: this stage has no refuter`] : [];
 }
 
-function notCovered({ uncovered, gaps },testRuns, returns, red, lensRan, tokensKnown, limits) {
+function notCovered({ uncovered, gaps }, testRuns, returns, red, lensRan, tokensKnown, limits) {
   const anyLensRan = lensRan || returns.some((artifact) => REPORT_LISTS.some((key) => artifact[key] !== undefined));
   return [
     ...uncovered.map((lens) => `${plainName(lens)} review returned nothing readable in this stage`),
