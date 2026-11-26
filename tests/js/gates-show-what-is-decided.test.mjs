@@ -1,9 +1,50 @@
 // Task 114: each human gate shows what the person is deciding, in the band, pane and report.
+import { registerHooks } from "node:module";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-test("g-type-shows-question-text", () => {
-  assert.fail("not implemented: at G:type with a needsHuman question, the band, pane and live report show the question text, not only 'your OK on the task type'");
+// The pane's rows come from mod/view.ts. Node cannot load it as is (its extensionless './pane' import is a tsx module), so the
+// test stands a stub in for './pane', which the view reads only for its marks, and loads the real buildView.
+const LOOKS = "const look = { mark: '', head: '', bandHead: '', sep: ' · ', headProps: {}, whatProps: {} }; export const STATUS_LOOKS = new Proxy({}, { get: () => look })";
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier === "./pane") return { url: `data:text/javascript,${encodeURIComponent(LOOKS)}`, shortCircuit: true };
+    return nextResolve(specifier, context);
+  },
+});
+
+const QUESTION = "Is the sort order change a bug fix or a new feature";
+
+// A live code run waiting at G:type, with the question pb asked kept in needsHuman.
+const waitingAtType = () => ({
+  kind: "code",
+  runId: "code-run",
+  task: "Change the sort order.",
+  stage: { name: "intake", status: "done", attempt: 1, startedAt: "2026-11-16T10:00:00.000Z" },
+  stages: [],
+  gates: {},
+  tests: {},
+  commits: [],
+  spend: { agents: 1, tokens: 1, tokensKnown: true },
+  stop: null,
+  needsHuman: { gate: "G:type", askedAt: "2026-11-16T10:01:00.000Z", question: { question: QUESTION, header: "Task type", options: [], multiSelect: false } },
+  fixes: { rollbacks: [] },
+});
+
+test("g-type-shows-question-text", async () => {
+  const ledger = waitingAtType();
+  const now = Date.parse("2026-11-16T10:02:00.000Z");
+  const { buildView } = await import("../../mod/view.ts");
+  const { renderReport } = await import("../../shared-node/report.mjs");
+
+  const view = buildView({ ledger, spawns: [], tests: [], now });
+  const band = view.band.map((segment) => segment.text).join(" ");
+  const pane = `${view.rows.now} ${view.status.what}`;
+  const report = renderReport({ runs: [{ ledger, endedAt: null }], spawns: [], commits: [], changed: [] });
+
+  assert.ok(band.includes(QUESTION), `the band shows the question text at G:type, got: ${band}`);
+  assert.ok(pane.includes(QUESTION), `the pane shows the question text at G:type, got: ${pane}`);
+  assert.ok(report.includes(QUESTION), "the live report shows the question text at G:type");
 });
 
 test("g-type-long-question-bounded", () => {
