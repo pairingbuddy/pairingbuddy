@@ -65,5 +65,17 @@ test("survivor-untouched-outcome", () => {
 });
 
 test("course-checker-better-verdict-used", () => {
-  assert.fail("not implemented: a course-checker verdict of 'better' for a finding is carried into that finding's outcome in the intake report");
+  const intakeLedger = { ...LEDGER, stage: { ...STAGE, name: "intake" } };
+  const intakeLensMap = { rows: [{ stage: "intake", lenses: [{ name: "classification" }], refute: "none" }] };
+  const intakeFinding = { focus: "classification", rule: "r", severity: "high", kind: "fix-here", claim: "the type does not fit the task text", where: "task.md:1" };
+  const dir = artifactsWith({
+    "intake.lens.classification.r1.a1": { findings: [intakeFinding] },
+    "intake.fix.g1.r2.a1": {},
+    "intake.course-checker.g1.r2.a1": { finding_id: "classification-1", verdict: "better", mistake: "none", what_went_wrong: "" },
+  });
+
+  const { survivors } = buildReport(intakeLedger, dir, intakeLensMap);
+
+  assert.equal(survivors.length, 1, JSON.stringify(survivors));
+  assert.equal(survivors[0].outcome, "fixed", JSON.stringify(survivors[0]));
 });
