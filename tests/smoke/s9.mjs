@@ -123,6 +123,9 @@ function check(condition, message) {
 // The units the plan names after the run: each "PR: <url> branch: <name>" line, in plan order.
 export const prLinesOf = (plan) => [...plan.matchAll(PR_LINE)].map(([, url, branch], i) => ({ unit: `unit ${i + 1}`, url, branch }));
 
+// The units the plan plans: one per "- [ ] **Task N:" line, whatever PR lines exist.
+export const plannedUnitsOf = (plan) => [...plan.matchAll(/^- \[[ x]\] \*\*Task \d+:/gm)].map((_, i) => ({ unit: `unit ${i + 1}` }));
+
 function runEnv(gh) {
   const env = { ...cleanEnv(), ...gh.env() };
   if (Object.hasOwn(env, "ANTHROPIC_API_KEY") || Object.hasOwn(env, "ANTHROPIC_AUTH_TOKEN")) throw new SmokeError("an Anthropic key would reach the run");
