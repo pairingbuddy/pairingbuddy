@@ -341,6 +341,14 @@ export function fixesOf(ledger, artifactsDir, lensMap = LENS_MAP) {
   return { attempts: new Set(keys).size, rolledBack: rolledBackCount(ledger, name), maxAttempts: lensMap.maxAttempts, lessons: existsSync(notes) ? parseFixNotes(readFileSync(notes, "utf8")) : [] };
 }
 
+const COURSE_CHECKER_ROLE = "course-checker";
+
+// A survivor whose fix a course checker judged better than before is reported as fixed; any other survivor is left as it was.
+function withOutcome(survivor, current, returns) {
+  const fixed = current.some(({ role }, i) => role === COURSE_CHECKER_ROLE && returns[i].finding_id === survivor.id && returns[i].verdict === "better");
+  return fixed ? { ...survivor, outcome: "fixed" } : survivor;
+}
+
 // Built from what was recorded, never from a model's summary of it. A coverage check is no lens round, so its gaps join
 // the lists apart from the lens returns.
 // lensMap is a test seam: production passes none and gets contracts/lenses.json.
@@ -353,7 +361,7 @@ export function buildReport(ledger, artifactsDir, lensMap = LENS_MAP) {
   const { merged, lensRan } = mergedLensRound(current, artifactsDir, name, lensMap, ledger.taskType);
   const lists = {
     ...found,
-    survivors: [...found.survivors, ...merged.survivors],
+    survivors: [...found.survivors, ...merged.survivors].map((survivor) => withOutcome(survivor, current, returns)),
     refuted: [...found.refuted, ...merged.refuted],
     unrefuted: [...found.unrefuted, ...merged.unrefuted],
     uncovered: [...found.uncovered, ...merged.uncovered],
