@@ -235,6 +235,13 @@ function redEvidence({ tests: { perTest = {} }, stage: { name } }) {
     .map(([test_id, { red: { attempt, exitCodes, excerpt } }]) => ({ test_id, attempt, exitCodes, excerpt }));
 }
 
+// The GREEN run that proved each test passes, shown next to the RED run that proved it failed.
+function greenEvidence({ tests: { perTest = {} }, stage: { name } }) {
+  return Object.entries(perTest)
+    .filter(([, { green }]) => green?.done && green.stage === name)
+    .map(([test_id, { green: { attempt, exitCodes, excerpt } }]) => ({ test_id, attempt, exitCodes, excerpt }));
+}
+
 // A test that passed at RED after an earlier GREEN, kept with its GREEN skipped: the human should know it never failed.
 function coveredEvidence({ tests: { perTest = {} }, stage: { name } }) {
   return Object.entries(perTest)
@@ -396,6 +403,7 @@ export function buildReport(ledger, artifactsDir, lensMap = LENS_MAP) {
     ambiguities,
     fixes: fixesOf(ledger, artifactsDir, lensMap),
     redEvidence: red,
+    greenEvidence: greenEvidence(ledger),
     covered: coveredEvidence(ledger),
     notCovered: notCovered(lists, tests, lensReturns, red, lensRan, spent.tokensKnown, [...reviewLimits(current, returns), ...notRefutedLine(merged, wiredLensConfig(lensMap, name, ledger.taskType))]),
     spend: { agents: current.length + (finisherUncounted ? 1 : 0), agentsSource: finisherUncounted ? "recorded returns, and the runner that ran stage finish" : "recorded returns", ...spent, tokensUnit: TOKENS_UNIT },
