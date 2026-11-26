@@ -256,7 +256,8 @@ function prOf(inputs: Inputs) {
   const title = prTitleOf(calls)
   const ours = published && isOurs(published, inputs) ? published : null
   if (ours?.url || ours?.result) return { ...ours, title }
-  return prUrl ? { url: prUrl, title } : undefined
+  if (prUrl) return { url: prUrl, title }
+  return title ? { title } : undefined
 }
 
 // The goal: the code run's task (kept through the publish run), else the run's own; a dash while neither names one.
