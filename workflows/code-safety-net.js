@@ -602,6 +602,7 @@ const REFUTER_SCHEMA = {
     "pb_key",
     "finding_id",
     "verdict",
+    "reason",
     "ambiguity",
     "not_checked"
   ],
@@ -622,6 +623,11 @@ const REFUTER_SCHEMA = {
         "refuted"
       ],
       "description": "survives: the attack failed and the finding stands. refuted: the assumption it stood on does not hold"
+    },
+    "reason": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Why the verdict holds, in plain words: what the attack found. For refuted, the stage report shows it as the reason the finding was dropped"
     },
     "ambiguity": {
       "type": [
@@ -1825,6 +1831,9 @@ function rankLensReturns(returns, config) {
   };
 }
 
+// A refuted finding carries the refuter's reason when it gave one, so the report can say why it was not a real problem.
+const withReason = (finding, verdict) => (typeof verdict?.reason === 'string' ? { ...finding, reason: verdict.reason } : finding);
+
 // verdicts: the verdicts acceptVerdict let through, one per finding at most. They count only when the plan refutes. A sent
 // finding with a "refuted" verdict moves from survivors to refuted; a sent finding with no verdict is unrefuted, like every
 // finding past the cut, and unrefuted findings never block.
@@ -1836,7 +1845,7 @@ function settleLensRound({ refuting, uncovered, sent, pastCut }, verdicts = []) 
   const isRefuted = ({ id }) => byId.get(id)?.verdict === 'refuted';
   return {
     uncovered,
-    refuted: answered.filter(isRefuted),
+    refuted: answered.filter(isRefuted).map((finding) => withReason(finding, byId.get(finding.id))),
     unrefuted: [...unanswered, ...pastCut].map((finding) => ({ ...finding, blocking: false })),
     attempts: 0,
     lessons: [],
