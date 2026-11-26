@@ -80,9 +80,15 @@ test("g-publish-shows-pr-title", async () => {
   const now = Date.parse("2026-11-16T10:02:00.000Z");
   const { buildView } = await import("../../mod/view.ts");
 
+  const { renderReport } = await import("../../shared-node/report.mjs");
+
   const view = buildView({ ledger, spawns: [], tests: [], now, codeRun, calls });
+  const band = view.band.map((segment) => segment.text).join(" ");
+  const report = renderReport({ runs: [{ ledger, endedAt: null }], spawns: [], commits: [], changed: [] });
 
   assert.ok(view.end.pr.includes(title), `the PR row shows the draft title at G:publish, got: ${view.end.pr}`);
+  assert.ok(band.includes("your OK to publish"), `the band shows what is decided at G:publish, got: ${band}`);
+  assert.ok(report.includes("your OK to publish"), "the live report shows what is decided at G:publish");
 });
 
 test("g-task-end-shows-built-and-left-as-is", async () => {
@@ -104,10 +110,16 @@ test("g-task-end-shows-built-and-left-as-is", async () => {
   const { codeRunOf } = await import("../../shared-node/end-state.mjs");
   const codeRun = codeRunOf(ledger);
 
+  const { renderReport } = await import("../../shared-node/report.mjs");
+
   const view = buildView({ ledger, spawns: [], tests: [], now, codeRun, calls, changed: ["cart.py", "tests/test_cart.py"] });
+  const band = view.band.map((segment) => segment.text).join(" ");
+  const report = renderReport({ runs: [{ ledger, endedAt: null }], spawns: [], commits: [], changed: ["cart.py", "tests/test_cart.py"] });
 
   assert.equal(codeRun.taskEndPassed, false, "the task-end gate is still waiting, so nothing is signed off yet");
   assert.equal(view.end.done, "cart.py, tests/test_cart.py · 1 test passing", `the BUILT row is filled at G:task-end, got: ${view.end.done}`);
   const left = (view.endRound?.findings ?? []).filter((one) => one.word === "left as is");
   assert.deepEqual(left.map((one) => one.title), [finding.title], "the left-as-is finding is listed in the review before the sign-off");
+  assert.ok(band.includes("your sign-off at the end"), `the band shows what is decided at G:task-end, got: ${band}`);
+  assert.ok(report.includes("your sign-off at the end"), "the live report shows what is decided at G:task-end");
 });
