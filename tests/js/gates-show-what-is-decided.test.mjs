@@ -66,8 +66,23 @@ test("g-type-long-question-bounded", async () => {
   assert.ok(report.includes(long), "the report page holds the full question text");
 });
 
-test("g-publish-shows-pr-title", () => {
-  assert.fail("not implemented: at G:publish the PR row shows the draft PR title instead of a dash");
+test("g-publish-shows-pr-title", async () => {
+  const title = "Sort the list by name first";
+  const ledger = {
+    ...waitingAtType(),
+    kind: "publish",
+    runId: "publish-run",
+    stage: { name: "pr-draft", status: "done", attempt: 1, startedAt: "2026-11-16T10:00:00.000Z" },
+    needsHuman: { gate: "G:publish", askedAt: "2026-11-16T10:01:00.000Z" },
+  };
+  const codeRun = { runId: "code-run", task: "Change the sort order.", taskEndPassed: true, testsPassing: 3 };
+  const calls = [{ input: { pb_key: "pr-draft.draft.r1.a1", title } }];
+  const now = Date.parse("2026-11-16T10:02:00.000Z");
+  const { buildView } = await import("../../mod/view.ts");
+
+  const view = buildView({ ledger, spawns: [], tests: [], now, codeRun, calls });
+
+  assert.ok(view.end.pr.includes(title), `the PR row shows the draft title at G:publish, got: ${view.end.pr}`);
 });
 
 test("g-task-end-shows-built-and-left-as-is", () => {
