@@ -73,6 +73,9 @@ export function rankLensReturns(returns, config) {
   };
 }
 
+// A refuted finding carries the refuter's reason when it gave one, so the report can say why it was not a real problem.
+const withReason = (finding, verdict) => (typeof verdict?.reason === 'string' ? { ...finding, reason: verdict.reason } : finding);
+
 // verdicts: the verdicts acceptVerdict let through, one per finding at most. They count only when the plan refutes. A sent
 // finding with a "refuted" verdict moves from survivors to refuted; a sent finding with no verdict is unrefuted, like every
 // finding past the cut, and unrefuted findings never block.
@@ -84,7 +87,7 @@ export function settleLensRound({ refuting, uncovered, sent, pastCut }, verdicts
   const isRefuted = ({ id }) => byId.get(id)?.verdict === 'refuted';
   return {
     uncovered,
-    refuted: answered.filter(isRefuted),
+    refuted: answered.filter(isRefuted).map((finding) => withReason(finding, byId.get(finding.id))),
     unrefuted: [...unanswered, ...pastCut].map((finding) => ({ ...finding, blocking: false })),
     attempts: 0,
     lessons: [],
