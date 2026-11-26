@@ -70,5 +70,19 @@ test("merged-finding-has-single-outcome", () => {
 });
 
 test("cut-gist-ends-with-ellipsis-at-80", () => {
-  assert.fail("not implemented: a finding gist cut at the 80-column pane width ends with an ellipsis, as it already does at 60 columns");
+  const stage = "code-safety-net";
+  const ledger = { v: 1, stage: { name: stage, status: "done", runId: "run-1", attempt: 1, startedAt: null }, stages: [], fixes: { rollbacks: [] }, stop: null };
+  const title = "The empty order total comes back as an int where every other total is a decimal string";
+  const spawns = [{ kind: "workflow_agent", name: buildLabel({ stage, phase: null, role: "lens", item: "code", round: 1 }) }];
+  const calls = [{ input: { pb_key: buildKey({ stage, role: "lens", item: "code", round: 1, attempt: 1 }), findings: [{ where: "cart.py:11", title, claim: `${title}.` }] } }];
+
+  const round = lensRound({ ledger, calls, spawns, ended: true });
+  const gistLine = (columns) => lensLines(round, columns).find(({ text }) => text.includes("The empty order total"));
+
+  const at60 = gistLine(60);
+  const at80 = gistLine(80);
+
+  assert.ok(at60.text.endsWith("…"), `the gist cut at 60 columns ends with an ellipsis, got ${at60.text}`);
+  assert.ok(at80.text.length <= 80, `the line fits 80 columns, got ${at80.text.length}: ${at80.text}`);
+  assert.ok(at80.text.endsWith("…"), `the gist cut at 80 columns ends with an ellipsis, got ${at80.text}`);
 });
