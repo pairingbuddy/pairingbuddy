@@ -1,1 +1,0 @@
-{"source_directory":".","runners":{"pytest":{"name":"pytest","command":"uv run --no-project --with pytest pytest","test_directory":"tests","file_pattern":"test_*.py","run_args":["-q"],"selector_template":["{test_file}::{test_function}"]}},"default_runner":"pytest"}

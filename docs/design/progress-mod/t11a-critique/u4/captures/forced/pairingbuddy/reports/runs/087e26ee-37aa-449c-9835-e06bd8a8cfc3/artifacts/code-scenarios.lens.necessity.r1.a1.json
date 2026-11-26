@@ -1,1 +1,0 @@
-{"pb_key":"code-scenarios.lens.necessity.r1.a1","ambiguity":null,"not_checked":"I read only discount.py, the one file in the corpus. I did not read tests/test_discount.py, so I could not confirm the existing zero-price test or the pytest layout the subject describes. The subject itself says that test is out of scope.","findings":[]}

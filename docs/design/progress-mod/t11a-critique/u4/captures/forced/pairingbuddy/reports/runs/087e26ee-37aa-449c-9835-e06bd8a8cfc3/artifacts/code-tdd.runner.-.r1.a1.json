@@ -1,1 +1,0 @@
-{"pb_key":"code-tdd.runner.-.r1.a1","cli_exit_code":0,"cli_output":"{\"ok\":true,\"taskType\":\"bug_fix\",\"scenarios\":\".pairingbuddy/run/task/artifacts/code-scenarios.enumerate-scenarios-and-test-cases.-.r1.a1.json\",\"tests\":null,\"red\":[],\"green\":[],\"covered\":[],\"testRunners\":{\"pytest\":{\"test_directory\":\"tests\",\"file_pattern\":\"test_*.py\"}}}"}

@@ -1,1 +1,0 @@
-{"pb_key":"code-safety-net.refuter.existing-behaviour-1.r1.a1","finding_id":"existing-behaviour-1","verdict":"refuted","ambiguity":null,"not_checked":"I read discount.py, the subject diff and the task text. I did not read tests/test_discount.py or pytest.ini directly, and I did not run the tests."}
