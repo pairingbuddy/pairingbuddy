@@ -63,5 +63,15 @@ test("no-refuter-stage-says-not-refuted", () => {
 });
 
 test("survives-reasoning-not-in-ambiguities", () => {
-  assert.fail("not implemented: a refuter's reasoning for 'survives' is not listed as a question for the human in the report's ambiguities");
+  const reason = "the attack found the rounding is done by a helper that rounds half up, and the claim still holds";
+  const dir = artifactsWith({
+    "code-tdd.lens.code.r1.a1": { findings: [FINDING] },
+    "code-tdd.refuter.code-1.r1.a1": { finding_id: "code-1", verdict: "survives", reason, ambiguity: null, not_checked: null },
+  });
+
+  const { survivors, ambiguities } = buildReport(LEDGER, dir, REFUTING_MAP);
+
+  assert.equal(survivors.length, 1, JSON.stringify(survivors));
+  assert.deepEqual(ambiguities, [], `the reasoning is not a question for the human: ${JSON.stringify(ambiguities)}`);
+  assert.ok(!JSON.stringify(ambiguities).includes(reason), "the reasoning text is absent from the ambiguities");
 });
