@@ -177,6 +177,13 @@ function chargeFromStream(repo, budget, capUsd) {
   }
 }
 
+export function assertUnitsOnRemote({ units, remoteRefs: refs }) {
+  const pushed = refs.filter((ref) => units.some(({ branch }) => ref.startsWith(`refs/heads/${branch} `))).length;
+  if (pushed !== units.length) {
+    throw new Error(`the remote holds ${pushed} of the ${units.length} unit branches`);
+  }
+}
+
 const readPlan = (repo) => readFileSync(join(repo, PLAN_PATH), "utf8");
 const bare = (remote, ...args) => execFileSync("git", ["--git-dir", remote, ...args], { encoding: "utf8", env: cleanEnv() }).trim();
 const remoteRefs = (remote) => bare(remote, "for-each-ref", "--format=%(refname) %(objectname)").split("\n").filter(Boolean);
@@ -211,8 +218,7 @@ async function finishPhase(budget, record, pluginDir) {
   assertReportHasPrLinks({ report: run.stdout, urls });
   const listed = run.stdout.split("\n").filter((line) => urls.some((url) => line === `- ${url}`)).length;
   check(listed === units.length, `the exit summary lists ${listed} PR link lines, expected ${units.length}`);
-  const pushed = remoteRefs(remote).filter((ref) => units.some(({ branch }) => ref.startsWith(`refs/heads/${branch} `))).length;
-  check(pushed === units.length, `the remote holds ${pushed} of the ${units.length} unit branches`);
+  assertUnitsOnRemote({ units, remoteRefs: remoteRefs(remote) });
   return { ...drafts, urls };
 }
 
