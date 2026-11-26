@@ -1,9 +1,19 @@
 // Task 114: the S9 smoke no longer has the three design flaws the critique found.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import * as s9 from "../smoke/s9.mjs";
+
+const task2Of = (plan) => plan.split(/- \[ \] \*\*Task 2:/)[1] ?? "";
 
 test("s9-task-2-independent-or-stacked", () => {
-  assert.fail("not implemented: the S9 sample plan's Task 2 does not depend on Task 1's code, or the dependency is declared so the unit stacks and the classifier is not unsure");
+  const plan = s9.SAMPLE_FILES?.[s9.PLAN_PATH] ?? "";
+
+  const task2 = task2Of(plan);
+
+  const usesTask1Code = /apply_discount/.test(task2);
+  const declaresDependency = /depends on:?\s*(\*\*)?Task 1/i.test(task2);
+  assert.ok(task2.length > 0, "the S9 sample plan is exported as SAMPLE_FILES and holds a Task 2");
+  assert.ok(!usesTask1Code || declaresDependency, "Task 2 does not use Task 1's apply_discount, or it declares 'Depends on: Task 1' so the unit stacks and the classifier is not unsure");
 });
 
 test("s9-unit-count-from-plan-tasks", () => {
