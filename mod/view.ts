@@ -172,7 +172,9 @@ export function stepLines(ledger: Ledger, ended = false): string[] {
   if (!ledger) return []
   const done = new Set((ledger?.stages ?? []).filter(stage => stage.status === 'done').map(stage => stage.name))
   const current = !ended && ledger?.stage?.status === 'active' ? ledger.stage.name : undefined
+  const skipped = new Set((ledger?.stages ?? []).filter(stage => stage.status === 'skipped').map(stage => stage.name))
   return stageNamesFor(contract, ledger).map((name: string) => {
+    if (skipped.has(name)) return `– ${plainName(name) ?? name} (skipped)`
     const mark = name === current ? '▸' : done.has(name) ? '✓' : '○'
     return `${mark} ${plainName(name) ?? name}`
   })
