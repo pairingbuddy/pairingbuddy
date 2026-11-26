@@ -2,7 +2,7 @@
 import "./isolated-tmpdir.mjs";
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -47,7 +47,17 @@ test("uncovered-lens-is-a-sentence", () => {
 });
 
 test("refuter-not-checked-names-finding", () => {
-  assert.fail("not implemented: a refuter's not_checked line in the report names the finding it concerns");
+  const dir = mkdtempSync(join(tmpdir(), "pb-report-"));
+  dirs.push(dir);
+  const key = "code-tdd.refuter.code-1.r1.a1";
+  writeFileSync(join(dir, `${key}.json`), JSON.stringify({ pb_key: key, ambiguity: "", not_checked: "The plan file was not there.", finding_id: "code-1", verdict: "survives", reason: "the code does what the finding says" }));
+  const ledger = { stage: STAGE, stages: [], tests: {}, checkpoints: [] };
+
+  const { notCovered } = buildReport(ledger, dir, { rows: [] });
+
+  const lines = notCovered.filter((line) => line.includes("The plan file was not there."));
+  assert.equal(lines.length, 1, JSON.stringify(notCovered));
+  assert.match(lines[0], /code-1/, `the not_checked line names the finding it concerns: ${lines[0]}`);
 });
 
 test("no-suite-note-when-stage-never-runs-tests", () => {
