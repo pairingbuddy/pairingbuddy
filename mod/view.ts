@@ -272,8 +272,11 @@ function endState(inputs: Inputs, running: boolean, live: boolean): Pick<View, '
   const calls = [...(inputs.earlier?.calls ?? []), ...(inputs.calls ?? [])]
   const round = safetyNetRound({ codeRun: inputs.codeRun, calls, spawns: inputs.spawns })
   const pr = prOf(inputs)
-  const end = endRows({ codeRun: inputs.codeRun, changed: inputs.changed, pr }) as EndRows
-  const finished = inputs.codeRun?.taskEndPassed === true && (!running || isPublishRun(inputs.ledger)) && round !== undefined
+  // Waiting at G:task-end, the human is signing off what was built, so BUILT and REVIEW show it before the gate passes.
+  const signingOff = inputs.ledger?.needsHuman?.gate === 'G:task-end'
+  const shown = signingOff && inputs.codeRun ? { ...inputs.codeRun, taskEndPassed: true } : inputs.codeRun
+  const end = endRows({ codeRun: shown, changed: inputs.changed, pr }) as EndRows
+  const finished = shown?.taskEndPassed === true && (!running || signingOff || isPublishRun(inputs.ledger)) && round !== undefined
   const unitOpen = inputs.unitOpen ?? Boolean(inputs.unit)
   const done = isUnitDone({ live, codeRun: inputs.codeRun, unitOpen, pr })
   return { end, ...(finished ? { endRound: round } : {}), done, ...(done ? { doneStatus: doneStatus({ codeRun: inputs.codeRun, round, pr, nextUnit: nextUnitOf(inputs.plan) }) } : {}) }
