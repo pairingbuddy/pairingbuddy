@@ -34,7 +34,16 @@ test("tdd-report-has-green-evidence", () => {
 });
 
 test("uncovered-lens-is-a-sentence", () => {
-  assert.fail("not implemented: an uncovered lens appears as a sentence in notCovered, not as a bare lens name");
+  const dir = mkdtempSync(join(tmpdir(), "pb-report-"));
+  dirs.push(dir);
+  const ledger = { stage: STAGE, stages: [], tests: {}, checkpoints: [] };
+  const lensMap = { rows: [{ stage: "tdd", lenses: [{ name: "code" }], refute: "none", maxRefuters: 1, maxFindingsPerLens: 5 }] };
+
+  const { notCovered } = buildReport(ledger, dir, lensMap);
+
+  const line = notCovered.find((entry) => /\bcode\b/.test(typeof entry === "string" ? entry : JSON.stringify(entry)) && !/^the full suite|^no lens round/.test(String(entry)));
+  assert.equal(typeof line, "string", `the uncovered lens is a string line, not an object: ${JSON.stringify(notCovered)}`);
+  assert.ok(line.trim().split(/\s+/).length >= 4, `the line is a sentence, not a bare lens name: ${line}`);
 });
 
 test("refuter-not-checked-names-finding", () => {
