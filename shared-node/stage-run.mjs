@@ -278,7 +278,7 @@ function notCovered({ uncovered, gaps },testRuns, returns, red, lensRan, tokensK
     ...uncovered.map((lens) => `${plainName(lens)} review returned nothing readable in this stage`),
     ...limits,
     ...gaps,
-    ...(testRuns.some(({ key }) => key === "full") ? [] : ["the full suite did not run in this stage"]),
+    ...(testRuns.length === 0 || testRuns.some(({ key }) => key === "full") ? [] : ["the full suite did not run in this stage"]),
     ...(anyLensRan ? [] : ["no lens round ran in this stage"]),
     ...(testRuns.length > 0 || red.length > 0 ? ["exit codes show that tests passed or failed, not why: read the excerpts"] : []),
     ...(tokensKnown ? [] : [`${TOKENS_UNIT} are unknown: this stage supplied no budget.spent() figure`]),
