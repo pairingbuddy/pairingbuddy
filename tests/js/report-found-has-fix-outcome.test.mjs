@@ -56,7 +56,12 @@ test("survivor-rolled-back-outcome", () => {
 });
 
 test("survivor-untouched-outcome", () => {
-  assert.fail("not implemented: a survivor with no fix attempt is reported as left as is");
+  const dir = artifactsWith({ [LENS_KEY]: { findings: [FINDING] } });
+
+  const { survivors } = buildReport(LEDGER, dir, LENS_MAP);
+
+  assert.equal(survivors.length, 1, JSON.stringify(survivors));
+  assert.equal(survivors[0].outcome, "left as is", JSON.stringify(survivors[0]));
 });
 
 test("course-checker-better-verdict-used", () => {
