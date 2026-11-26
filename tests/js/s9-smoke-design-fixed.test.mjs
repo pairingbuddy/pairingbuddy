@@ -65,5 +65,20 @@ test("s9-forced-stop-does-not-need-survivor", () => {
 });
 
 test("s9-forced-stop-says-session-stopped", () => {
-  assert.fail("not implemented: after the forced stop the exit summary says 'Session stopped' and no unit branch is pushed");
+  const stoppedSummary = "Session stopped\n2 units planned, 0 published";
+  const completeSummary = "Session complete\n2 units published";
+  const silentSummary = "2 units planned";
+  const refs = ["refs/heads/main abc123"];
+
+  const stopped = () => s9.assertForcedStopSummary({ summary: stoppedSummary });
+  const complete = () => s9.assertForcedStopSummary({ summary: completeSummary });
+  const silent = () => s9.assertForcedStopSummary({ summary: silentSummary });
+  const noBranchPushed = () => s9.assertForcedStopLocal({ remote: { before: refs, after: refs }, local: { branch: "unit-1", aheadOfRemote: 1 }, creates: [] });
+  const branchPushed = () => s9.assertForcedStopLocal({ remote: { before: refs, after: [...refs, "refs/heads/unit-1 def456"] }, local: { branch: "unit-1", aheadOfRemote: 0 }, creates: [] });
+
+  assert.doesNotThrow(stopped, "a summary that says 'Session stopped' passes the forced-stop check");
+  assert.throws(complete, /Session complete/, "a summary that says 'Session complete' fails the forced-stop check");
+  assert.throws(silent, /Session stopped/, "a summary without 'Session stopped' fails the forced-stop check");
+  assert.doesNotThrow(noBranchPushed, "no unit branch pushed to the remote passes the check");
+  assert.throws(branchPushed, /pushed a ref to the remote/, "a unit branch pushed to the remote fails the check");
 });
