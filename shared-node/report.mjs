@@ -538,7 +538,7 @@ function questionItem({ ledger, task }) {
   const gate = ledger?.needsHuman?.gate;
   const prompt = permissionLine(gate);
   if (prompt) return [`<li>${escape(prompt)}: answer its prompt in the session.</li>`];
-  if (gate && gate !== TASK_END) return [`<li>Answer the question waiting for you: ${escape(gateLine(gate, ledger.needsHuman.question))}.</li>`];
+  if (gate && gate !== TASK_END) return [`<li>Answer the question waiting for you: ${escape(gateLine(gate, ledger.needsHuman.question, Infinity))}.</li>`];
   return gate || awaitsSignOff(task) ? ["<li>Review the result and give your sign-off.</li>"] : [];
 }
 
@@ -660,7 +660,7 @@ const STATUS_LOOKS = {
 
 function statusWhat(state, ledger, task) {
   if (state === "STOPPED") return stopName(ledger.stop);
-  if (state === "WAITING ON YOU") return gateLine(ledger?.needsHuman?.gate ?? (awaitsSignOff(task) ? TASK_END : undefined), ledger?.needsHuman?.question);
+  if (state === "WAITING ON YOU") return gateLine(ledger?.needsHuman?.gate ?? (awaitsSignOff(task) ? TASK_END : undefined), ledger?.needsHuman?.question, Infinity);
   if (state === "RUNNING") return plainName(ledger?.stage?.name);
   return undefined;
 }

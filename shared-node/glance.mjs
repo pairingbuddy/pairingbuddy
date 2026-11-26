@@ -217,10 +217,13 @@ export function stopLine(stop) {
 
 // A gate reads by its plain name, Claude Code's permission prompt by what it asks, a stranded stage by what to do; a gate with neither falls back to its id as given.
 // G:type also shows the text of the question pb asked, when it is given.
-export const gateLine = (gate, question) => {
+// The question is cut to QUESTION_CAP characters, ending in an ellipsis; the report page passes Infinity to hold it whole.
+const QUESTION_CAP = 80;
+export const gateLine = (gate, question, cap = QUESTION_CAP) => {
   const line = plainName(gate) ?? permissionLine(gate) ?? strandedLine(gate) ?? gate;
   const text = gate === "G:type" ? question?.question : undefined;
-  return typeof text === "string" && text ? `${line}: ${text}` : line;
+  if (typeof text !== "string" || !text) return line;
+  return `${line}: ${text.length > cap ? `${text.slice(0, cap - 1)}…` : text}`;
 };
 
 // The one wording for a gate waiting on the human, shared by the band and the status line.
