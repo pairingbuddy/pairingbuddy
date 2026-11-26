@@ -94,7 +94,7 @@ const EXIT_UNFINISHED = 1;
 const FORCE_RED = join(REPO_ROOT, "tests", "smoke", "force-red.mjs");
 const PR_LINE = /^PR: (\S+) branch: (\S+)$/gm;
 
-const SAMPLE_FILES = {
+export const SAMPLE_FILES = {
   ".gitignore": ".pairingbuddy/\n__pycache__/\n.pytest_cache/\ndocs/plans/\n",
   [PLAN_PATH]: `# Discounts
 
@@ -112,7 +112,7 @@ const SAMPLE_FILES = {
 
 - [ ] **Task 2: Add discounted_total**
 
-  **What to build:** Add discounted_total(price, percent, quantity) to discount.py: it returns apply_discount(price, percent) times quantity, so discounted_total(100, 10, 2) returns 180. One test for exactly that example is the whole scope.
+  **What to build:** Add discounted_total(price, percent, quantity) to discount.py: it returns price reduced by percent percent, times quantity, and does not call any other function in discount.py, so discounted_total(100, 10, 2) returns 180. One test for exactly that example is the whole scope.
 `,
 };
 
