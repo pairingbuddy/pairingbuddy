@@ -344,7 +344,11 @@ export function fixesOf(ledger, artifactsDir, lensMap = LENS_MAP) {
 const COURSE_CHECKER_ROLE = "course-checker";
 
 // A survivor whose fix a course checker judged better than before is reported as fixed; any other survivor is left as it was.
-function withOutcome(survivor, current, returns) {
+// One whose fix was rolled back is reported as rolled back: its course checker shares the fix's item, and the ledger holds that rollback.
+function withOutcome(survivor, current, returns, ledger) {
+  const rolledBackItems = (ledger.fixes?.rollbacks ?? []).map(({ key }) => parseKey(key).item);
+  const rolledBack = current.some(({ role, pbKey }, i) => role === COURSE_CHECKER_ROLE && returns[i].finding_id === survivor.id && rolledBackItems.includes(parseKey(pbKey).item));
+  if (rolledBack) return { ...survivor, outcome: "rolled back" };
   const fixed = current.some(({ role }, i) => role === COURSE_CHECKER_ROLE && returns[i].finding_id === survivor.id && returns[i].verdict === "better");
   return fixed ? { ...survivor, outcome: "fixed" } : survivor;
 }
@@ -361,7 +365,7 @@ export function buildReport(ledger, artifactsDir, lensMap = LENS_MAP) {
   const { merged, lensRan } = mergedLensRound(current, artifactsDir, name, lensMap, ledger.taskType);
   const lists = {
     ...found,
-    survivors: [...found.survivors, ...merged.survivors].map((survivor) => withOutcome(survivor, current, returns)),
+    survivors: [...found.survivors, ...merged.survivors].map((survivor) => withOutcome(survivor, current, returns, ledger)),
     refuted: [...found.refuted, ...merged.refuted],
     unrefuted: [...found.unrefuted, ...merged.unrefuted],
     uncovered: [...found.uncovered, ...merged.uncovered],
