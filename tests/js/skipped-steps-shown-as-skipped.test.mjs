@@ -1,5 +1,6 @@
 // Task 114: a stage skipped because its answer was preset is named as skipped in the band, the pane STEPS and the report,
 // never as next or not reached.
+import { registerHooks } from "node:module";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import contract from "../../shared-node/stages-contract.mjs";
@@ -19,8 +20,26 @@ test("between-steps-skips-preset-intake", () => {
   assert.equal(next, firstReal, `with intake skipped the next step is ${firstReal}, not ${next}`);
 });
 
-test("steps-list-marks-intake-skipped", () => {
-  assert.fail("not implemented: with intake skipped, the pane STEPS row for 'work out the task type' reads as skipped, not as a pending open circle, including at sign-off");
+// The pane's STEPS rows come from mod/view.ts. Node cannot load it as is (its extensionless './pane' import is a tsx module), so the
+// test stands a stub in for './pane', which STEPS does not use, and loads the real stepLines.
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier === "./pane") return { url: "data:text/javascript,export const STATUS_LOOKS = {}", shortCircuit: true };
+    return nextResolve(specifier, context);
+  },
+});
+
+test("steps-list-marks-intake-skipped", async () => {
+  const { stepLines } = await import("../../mod/view.ts");
+  const ledger = { taskType: TASK_TYPE, stages: [{ name: "intake", status: "skipped" }], stage: { name: "intake", status: "skipped" } };
+
+  const live = stepLines(ledger).find((line) => line.includes("work out the task type"));
+  const atSignOff = stepLines(ledger, true).find((line) => line.includes("work out the task type"));
+
+  assert.match(live, /skipped/i, `the STEPS row for intake reads as skipped while the run is live, got: ${live}`);
+  assert.doesNotMatch(live, /^○/, `a skipped intake is not a pending open circle, got: ${live}`);
+  assert.match(atSignOff, /skipped/i, `the STEPS row for intake still reads as skipped at sign-off, got: ${atSignOff}`);
+  assert.doesNotMatch(atSignOff, /^○/, `a skipped intake is not a pending open circle at sign-off, got: ${atSignOff}`);
 });
 
 test("report-lists-intake-as-skipped", () => {
