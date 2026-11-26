@@ -301,6 +301,7 @@ function liveStatus(view: View, ledger: NonNullable<Ledger>, publishes: boolean,
   const gate = waitingGate(ledger)
   if (gate) return { state: 'needsYou', what: gateLine(gate, ledger.needsHuman?.question), ...(ledger.needsHuman?.fix ? { fix: ledger.needsHuman.fix } : {}) }
   if (view.between === ALL_DONE && publishes && !isPublishRun(ledger)) return { state: 'working', what: nextAfterCode(unit) }
+  if (view.between === ALL_DONE && isPublishRun(ledger)) return { state: 'working', what: 'writing the pull request' }
   return { state: 'working', what: view.rows.now }
 }
 
