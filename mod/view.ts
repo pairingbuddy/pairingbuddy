@@ -330,6 +330,13 @@ function withQuestions(view: View, unit: Inputs['unit']): View {
   return { ...view, band, status: { ...view.status, what: [view.status.what, line].filter(Boolean).join(STATUS_PART) } }
 }
 
+// Between steps with nothing left to run, the band's place and the NOW row say what STATUS says.
+function saying(view: View, status: Status): View {
+  if (view.between !== ALL_DONE || status.state !== 'working' || status.what === view.rows.now) return view
+  const band = view.band.map(segment => (segment.id === 'where' ? { ...segment, text: `● ${status.what}`, shorter: undefined } : segment))
+  return { ...view, band, rows: { ...view.rows, now: status.what ?? view.rows.now } }
+}
+
 // What the band and the pane show for what was read.
 export function buildView(inputs: Inputs): View {
   const view = { ...toned(buildPlainView(inputs)), ...planFields(inputs), ...buildingTask(inputs.ledger) }
@@ -337,7 +344,7 @@ export function buildView(inputs: Inputs): View {
   if (!ledger) return view
   const { doneStatus: _done, ...end } = endState(inputs, view.running, true)
   const status = liveStatus(view, ledger, publishesAfter(inputs), inputs.unit)
-  return withQuestions({ ...view, goal: goalText(inputs), status, ...buildTestRows(inputs, false), steps: unitSteps(inputs, false), lensRound: lensRound({ ledger, calls: inputs.calls, spawns: inputs.spawns }), ...end }, inputs.unit)
+  return withQuestions({ ...saying(view, status), goal: goalText(inputs), status, ...buildTestRows(inputs, false), steps: unitSteps(inputs, false), lensRound: lensRound({ ledger, calls: inputs.calls, spawns: inputs.spawns }), ...end }, inputs.unit)
 }
 
 // agents: the count the task's kept runs recorded, once it has ended; else the live ledger's, its running attempt's spawns and,
