@@ -2,11 +2,12 @@
 import "./isolated-tmpdir.mjs";
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { buildReport } from "../../shared-node/stage-run.mjs";
+import { violations } from "./schema-check.mjs";
 
 const STAGE = { name: "code-tdd", status: "active", runId: "wf_1", attempt: 1, startedAt: null };
 const LEDGER = { stage: STAGE, stages: [], tests: {}, checkpoints: [] };
@@ -39,7 +40,16 @@ test("refuted-entry-carries-reason", () => {
 });
 
 test("refuter-schema-requires-reason", () => {
-  assert.fail("not implemented: the refuter return schema has a reason field, and the contract tests for schemas and inline agent schemas agree");
+  const schema = JSON.parse(readFileSync(new URL("../../contracts/schemas/refuter-verdict.schema.json", import.meta.url), "utf8"));
+  const agent = readFileSync(new URL("../../agents/refuter.md", import.meta.url), "utf8");
+  const output = agent.slice(agent.indexOf("## Output"));
+  const complete = { pb_key: "k", finding_id: "code-1", verdict: "refuted", reason: "the helper rounds half up", ambiguity: null, not_checked: null };
+  const { reason, ...withoutReason } = complete;
+
+  assert.ok(schema.required.includes("reason"), "the schema requires reason");
+  assert.deepEqual(violations(schema, complete), [], "a verdict with a reason is valid");
+  assert.notDeepEqual(violations(schema, withoutReason), [], "a verdict without a reason fails");
+  assert.match(output, /"reason"\s*:/, "the refuter agent's inline output schema names reason");
 });
 
 test("no-refuter-stage-says-not-refuted", () => {
