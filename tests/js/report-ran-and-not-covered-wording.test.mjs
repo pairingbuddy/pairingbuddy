@@ -61,5 +61,15 @@ test("refuter-not-checked-names-finding", () => {
 });
 
 test("no-suite-note-when-stage-never-runs-tests", () => {
-  assert.fail("not implemented: a stage that never runs the full suite does not carry the 'full suite did not run' note, and a stage that does run it still can");
+  const dir = mkdtempSync(join(tmpdir(), "pb-report-"));
+  dirs.push(dir);
+  const noTests = { stage: STAGE, stages: [], tests: {}, checkpoints: [] };
+  const someTests = { stage: STAGE, stages: [], tests: { unit: { stage: "code-tdd", attempt: 1, done: true, passed: true, timedOut: false, excerpt: "ok", head: "abc1234", sha: null, exitCodes: [0] } }, checkpoints: [] };
+  const suiteNote = (line) => /full suite/.test(line);
+
+  const quiet = buildReport(noTests, dir, { rows: [] });
+  const running = buildReport(someTests, dir, { rows: [] });
+
+  assert.deepEqual(quiet.notCovered.filter(suiteNote), [], `a stage that never runs tests has no full-suite note: ${JSON.stringify(quiet.notCovered)}`);
+  assert.equal(running.notCovered.filter(suiteNote).length, 1, `a stage that runs tests without the full suite still says so: ${JSON.stringify(running.notCovered)}`);
 });
