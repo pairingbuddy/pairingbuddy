@@ -280,7 +280,9 @@ const stepClock = (seconds) => (Number.isFinite(seconds) && seconds >= 0 ? clock
 
 // Only columns with a source are drawn: end and took need a recorded end.
 function stepRow(name, record, start, withEnds) {
-  const times = record
+  const times = record?.status === "skipped"
+    ? ["skipped", ...(withEnds ? ["", ""] : [])]
+    : record
     ? [stepClock(secondsBetween(start, record.startedAt)), ...(withEnds ? [stepClock(secondsBetween(start, record.end)), stepClock(secondsBetween(record.startedAt, record.end))] : [])]
     : [NOT_REACHED, ...(withEnds ? ["", ""] : [])];
   return `<tr>${[plainName(name), ...times].map((cell) => `<td>${escape(cell)}</td>`).join("")}</tr>`;
