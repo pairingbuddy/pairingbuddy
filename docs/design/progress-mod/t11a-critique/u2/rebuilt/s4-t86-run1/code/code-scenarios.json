@@ -1,0 +1,40 @@
+{
+  "stage": "code-scenarios",
+  "attempt": 1,
+  "runId": "wf_4f89c5ee-11f",
+  "ran": {
+    "returns": [
+      "code-scenarios.enumerate-scenarios-and-test-cases.-.r1.a1",
+      "code-scenarios.lens.necessity.r1.a1",
+      "code-scenarios.runner.-.r1.a1",
+      "code-scenarios.runner.-.r2.a1"
+    ],
+    "tests": [],
+    "checkpoints": [],
+    "voided": []
+  },
+  "survivors": [],
+  "refuted": [],
+  "gaps": [],
+  "uncovered": [],
+  "unrefuted": [],
+  "ambiguities": [],
+  "fixes": {
+    "attempts": 0,
+    "rolledBack": 0,
+    "maxAttempts": 5,
+    "lessons": []
+  },
+  "redEvidence": [],
+  "covered": [],
+  "notCovered": [
+    "the full suite did not run in this stage"
+  ],
+  "spend": {
+    "agents": 4,
+    "agentsSource": "recorded returns",
+    "tokens": 1466,
+    "tokensKnown": true,
+    "tokensUnit": "output tokens"
+  }
+}
