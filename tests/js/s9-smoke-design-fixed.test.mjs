@@ -29,7 +29,18 @@ test("s9-unit-count-from-plan-tasks", () => {
 });
 
 test("s9-partial-publish-fails-check", () => {
-  assert.fail("not implemented: with two planned units and one published draft PR, the one-draft-per-unit and remote-branch checks fail");
+  const planned = s9.plannedUnitsOf?.(s9.SAMPLE_FILES?.[s9.PLAN_PATH] ?? "") ?? [];
+  const units = planned.map(({ unit }, i) => ({ unit, branch: `unit-${i + 1}` }));
+  const onePublished = [{ argv: ["pr", "create", "--draft", "--head", "unit-1"] }];
+  const remoteRefs = ["refs/heads/unit-1 abc123"];
+
+  const draftCheck = () => s9.summarizeDraftPrs({ creates: onePublished, units });
+  const remoteCheck = () => s9.assertUnitsOnRemote?.({ units, remoteRefs });
+
+  assert.equal(units.length, 2, "the plan names two planned units");
+  assert.throws(draftCheck, /expected 2 pr creates, saw 1/, "one draft PR for two planned units fails the one-draft-per-unit check");
+  assert.equal(typeof s9.assertUnitsOnRemote, "function", "s9 exports assertUnitsOnRemote({ units, remoteRefs }), the remote-branch check as a function");
+  assert.throws(remoteCheck, /unit-2|1 of the 2/, "one pushed branch for two planned units fails the remote-branch check");
 });
 
 test("s9-forced-stop-does-not-need-survivor", () => {
