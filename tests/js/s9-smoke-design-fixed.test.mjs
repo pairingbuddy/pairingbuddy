@@ -1,7 +1,14 @@
 // Task 114: the S9 smoke no longer has the three design flaws the critique found.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import * as s9 from "../smoke/s9.mjs";
+
+const FORCE_RED = join(dirname(fileURLToPath(import.meta.url)), "..", "smoke", "force-red.mjs");
 
 const task2Of = (plan) => plan.split(/- \[ \] \*\*Task 2:/)[1] ?? "";
 
@@ -44,7 +51,17 @@ test("s9-partial-publish-fails-check", () => {
 });
 
 test("s9-forced-stop-does-not-need-survivor", () => {
-  assert.fail("not implemented: the forced stop makes a test run fail by a rule that does not wait on a safety-net fix return, so it fires on the TDD or full-suite run");
+  const repo = mkdtempSync(join(tmpdir(), "s9-forced-stop-"));
+  const task = join(repo, ".pairingbuddy", "run", "task");
+  mkdirSync(join(task, "artifacts"), { recursive: true });
+  writeFileSync(join(task, "ledger.json"), JSON.stringify({ stage: { name: "code-tdd" } }));
+  const marker = join(repo, "force-red.marker");
+  const realCommand = [process.execPath, "-e", "process.exit(0)"];
+
+  const run = spawnSync(process.execPath, [FORCE_RED, "--always", marker, ...realCommand], { cwd: repo, encoding: "utf8" });
+
+  assert.equal(run.status, 1, "with --always, a test run on the TDD stage goes red although no safety-net fix return exists");
+  assert.ok(existsSync(marker), "the forced red run leaves its marker");
 });
 
 test("s9-forced-stop-says-session-stopped", () => {
