@@ -17,7 +17,15 @@ test("s9-task-2-independent-or-stacked", () => {
 });
 
 test("s9-unit-count-from-plan-tasks", () => {
-  assert.fail("not implemented: the smoke takes its expected unit count from the plan's tasks, not from PR lines written after the run");
+  const planBeforeTheRun = s9.SAMPLE_FILES?.[s9.PLAN_PATH] ?? "";
+  const planWithOnePrLine = `${planBeforeTheRun}\nPR: https://example.test/pr/1 branch: unit-1\n`;
+
+  const before = s9.plannedUnitsOf?.(planBeforeTheRun);
+  const withPrLine = s9.plannedUnitsOf?.(planWithOnePrLine);
+
+  assert.equal(typeof s9.plannedUnitsOf, "function", "s9 exports plannedUnitsOf(plan), the units the plan's tasks name");
+  assert.equal(before?.length, 2, "the plan names two tasks, so two planned units, before any PR line exists");
+  assert.equal(withPrLine?.length, 2, "PR lines written after the run do not change the planned unit count");
 });
 
 test("s9-partial-publish-fails-check", () => {
