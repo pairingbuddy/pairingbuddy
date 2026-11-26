@@ -260,7 +260,9 @@ function reviewLimits(current, returns) {
     const said = returns[i].not_checked;
     if (![LENS_ROLE, REFUTER_ROLE].includes(role) || typeof said !== "string" || said.trim() === "") return [];
     const lens = role === LENS_ROLE ? plainName(item ?? "") : undefined;
-    return [`${lens === undefined ? "a reviewer" : `${lens} review`} could not check: ${said.trim()}`];
+    const finding = typeof returns[i].finding_id === "string" && returns[i].finding_id !== "" ? returns[i].finding_id : undefined;
+    const who = lens !== undefined ? `${lens} review` : finding !== undefined ? `the refuter of finding ${finding}` : "a reviewer";
+    return [`${who} could not check: ${said.trim()}`];
   });
 }
 
