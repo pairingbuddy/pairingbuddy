@@ -16,7 +16,7 @@ registerHooks({
 const QUESTION = "Is the sort order change a bug fix or a new feature";
 
 // A live code run waiting at G:type, with the question pb asked kept in needsHuman.
-const waitingAtType = () => ({
+const waitingAtType = (question = QUESTION) => ({
   kind: "code",
   runId: "code-run",
   task: "Change the sort order.",
@@ -27,7 +27,7 @@ const waitingAtType = () => ({
   commits: [],
   spend: { agents: 1, tokens: 1, tokensKnown: true },
   stop: null,
-  needsHuman: { gate: "G:type", askedAt: "2026-11-16T10:01:00.000Z", question: { question: QUESTION, header: "Task type", options: [], multiSelect: false } },
+  needsHuman: { gate: "G:type", askedAt: "2026-11-16T10:01:00.000Z", question: { question, header: "Task type", options: [], multiSelect: false } },
   fixes: { rollbacks: [] },
 });
 
@@ -47,8 +47,23 @@ test("g-type-shows-question-text", async () => {
   assert.ok(report.includes(QUESTION), "the live report shows the question text at G:type");
 });
 
-test("g-type-long-question-bounded", () => {
-  assert.fail("not implemented: a long needsHuman question is cut at a fixed limit with an ellipsis in the band and pane, and the full text is in the report page");
+test("g-type-long-question-bounded", async () => {
+  const long = `${QUESTION} ${"and does the change touch the stored order as well as the shown order ".repeat(8)}`.trim();
+  const ledger = waitingAtType(long);
+  const now = Date.parse("2026-11-16T10:02:00.000Z");
+  const { buildView } = await import("../../mod/view.ts");
+  const { renderReport } = await import("../../shared-node/report.mjs");
+
+  const view = buildView({ ledger, spawns: [], tests: [], now });
+  const band = view.band.map((segment) => segment.text).join(" ");
+  const pane = `${view.rows.now} ${view.status.what}`;
+  const report = renderReport({ runs: [{ ledger, endedAt: null }], spawns: [], commits: [], changed: [] });
+
+  assert.ok(!band.includes(long), `the band cuts a long question, got ${band.length} characters`);
+  assert.ok(!pane.includes(long), `the pane cuts a long question, got ${pane.length} characters`);
+  assert.ok(band.includes(QUESTION) && band.includes("…"), `the band keeps the start of the question and ends the cut with an ellipsis, got: ${band}`);
+  assert.ok(pane.includes(QUESTION) && pane.includes("…"), `the pane keeps the start of the question and ends the cut with an ellipsis, got: ${pane}`);
+  assert.ok(report.includes(long), "the report page holds the full question text");
 });
 
 test("g-publish-shows-pr-title", () => {
