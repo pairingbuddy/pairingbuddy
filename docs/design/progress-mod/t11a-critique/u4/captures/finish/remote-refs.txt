@@ -1,0 +1,8 @@
+# before the run
+refs/heads/develop 8d863870c6dc04d7356178085958127d7f6fbbeb
+refs/heads/main 8d863870c6dc04d7356178085958127d7f6fbbeb
+
+# after the run
+refs/heads/develop 8d863870c6dc04d7356178085958127d7f6fbbeb
+refs/heads/fix/apply-discount 23ec91e6a04237b39f034d1ba2d46754ac725815
+refs/heads/main 8d863870c6dc04d7356178085958127d7f6fbbeb

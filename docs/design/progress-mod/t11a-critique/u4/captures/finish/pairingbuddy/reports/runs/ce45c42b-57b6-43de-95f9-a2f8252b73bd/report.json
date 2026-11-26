@@ -1,0 +1,90 @@
+{
+  "stage": "pr-draft",
+  "attempt": 1,
+  "runId": "wf_9f92d1af-de2",
+  "ran": {
+    "returns": [
+      "pr-draft.course-checker.g1.r2.a1",
+      "pr-draft.course-checker.g2.r3.a1",
+      "pr-draft.draft-pull-request.-.r1.a1",
+      "pr-draft.fix.g1.r2.a1",
+      "pr-draft.fix.g2.r3.a1",
+      "pr-draft.lens.claims.r1.a1",
+      "pr-draft.lens.permanence.r1.a1",
+      "pr-draft.runner.-.r1.a1",
+      "pr-draft.runner.-.r2.a1",
+      "pr-draft.runner.g1.r2.a1",
+      "pr-draft.runner.g2.r3.a1"
+    ],
+    "tests": [],
+    "checkpoints": [],
+    "voided": []
+  },
+  "survivors": [
+    {
+      "rule": "Permanence: flag text true only while the pull request is open, such as links to temporary state",
+      "severity": "medium",
+      "kind": "fix-here",
+      "title": "Verification refers to a temporary 'branch head'",
+      "claim": "The Verification section says the full suite passes 'on the branch head'. A branch head moves and is meaningless on main a year from now, so this sentence is true only while the branch exists and cannot be checked from the log.",
+      "where": ".pairingbuddy/run/task/artifacts/pr-draft.draft-pull-request.-.r1.a1.json (body, Verification section); mirrored in .pairingbuddy/run/pr-body.md line 11",
+      "id": "permanence-1",
+      "blocking": true
+    },
+    {
+      "rule": "Permanence: flag sentences the reader would not need, such as restated content or repetition of another section",
+      "severity": "low",
+      "kind": "fix-here",
+      "title": "Example 100/10 repeated across three sections",
+      "claim": "The 10% off 100 returns 90 example appears in Changes, and the regression test for apply_discount(100, 10) is named again in Verification, while Summary already says the function now returns the price less the percent. The reader of git log needs the behaviour once, not three restatements of the same case.",
+      "where": ".pairingbuddy/run/pr-body.md lines 2, 8 and 11",
+      "id": "permanence-2",
+      "blocking": true
+    },
+    {
+      "rule": "Permanence: flag relative-time phrasing such as 'before this' that loses meaning later",
+      "severity": "low",
+      "kind": "fix-here",
+      "title": "'Before this' depends on when the PR was read",
+      "claim": "The Impact section says 'Before this, they got the amount taken off.' Read a year later in git log, 'before this' has no fixed referent; the sentence should name the prior behaviour (for example, before the fix in this commit) or state it as a plain fact about the old return value.",
+      "where": ".pairingbuddy/run/pr-body.md line 5",
+      "id": "permanence-3",
+      "blocking": true
+    },
+    {
+      "rule": "claims: no statement stronger than the diff or record",
+      "severity": "low",
+      "kind": "risk",
+      "title": "Impact claim about callers has no caller check",
+      "claim": "The Impact section says callers of apply_discount now get the discounted price and that before they got the amount taken off. The diff only changes the function body, and unit.json records no caller review, so the statement about how callers are affected is an inference from the function change, not something the record shows.",
+      "where": ".pairingbuddy/run/pr-body.md (Impact section, lines 4-5)",
+      "id": "claims-1",
+      "blocking": true
+    }
+  ],
+  "refuted": [],
+  "gaps": [],
+  "uncovered": [],
+  "unrefuted": [],
+  "ambiguities": [],
+  "fixes": {
+    "attempts": 2,
+    "rolledBack": 0,
+    "maxAttempts": 5,
+    "lessons": []
+  },
+  "redEvidence": [],
+  "covered": [],
+  "notCovered": [
+    "what it claims review could not check: I read the PR body, the draft JSON, unit.json, and subject.diff in full. refresh.json and refresh-body.md do not exist, which is consistent with a lens review, so no refresh check was made. I did not read the corpus files (.gitignore, pytest.ini), and I did not run the tests or inspect discount.py itself beyond the diff. I did not search for callers of apply_discount, so I could not confirm the Impact section against real call sites.",
+    "how long it lasts review could not check: The paths .pairingbuddy/run/refresh.json and .pairingbuddy/run/refresh-body.md named in the subject do not exist at the project root, so the earlier refresh version of the body could not be compared. The corpus files (.gitignore, pytest.ini) were not read because the permanence lens does not depend on them. I did not run the test suite, so the claim that it passes was not verified.",
+    "the full suite did not run in this stage"
+  ],
+  "spend": {
+    "agents": 12,
+    "agentsSource": "recorded returns, and the runner that ran stage finish",
+    "tokens": 15602,
+    "tokensKnown": true,
+    "tokensUnit": "output tokens"
+  }
+}

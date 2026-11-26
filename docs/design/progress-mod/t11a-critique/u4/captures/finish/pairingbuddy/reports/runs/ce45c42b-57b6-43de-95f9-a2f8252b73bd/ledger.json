@@ -1,0 +1,76 @@
+{
+  "v": 1,
+  "seq": 8,
+  "sha": "676c304d638d49b0faca9a23f7d6b671fff0586aeda2f74710acfc7d16f22d3e",
+  "kind": "publish",
+  "taskType": "publish",
+  "runId": "ce45c42b-57b6-43de-95f9-a2f8252b73bd",
+  "owner": {
+    "sessionId": "7b252154-54af-4ba5-ab67-86b805d302ec",
+    "lastSeen": "2026-11-26T12:30:23.159Z"
+  },
+  "task": "",
+  "plan": {
+    "path": "",
+    "title": ""
+  },
+  "configHash": "7f0e44e3b566f99a7f833786814dd84e0df93b5f018ef8b1b74f0681cec6d54d",
+  "gitConfigHash": "1ac98da7d763c4203fa90e8b3b00c3e8efa7d41aaef08876181bc80694c859a3",
+  "policy": {
+    "mode": "auto",
+    "source": "PAIRINGBUDDY_GATE_POLICY"
+  },
+  "stage": {
+    "name": "pr-draft",
+    "status": "done",
+    "runId": "wf_9f92d1af-de2",
+    "attempt": 1,
+    "scriptHash": "74f6fc2a52b9a6b69cb8353ad402d8d34da70c81f173f69f4972627b09000521",
+    "startedAt": "2026-11-26T12:28:38.986Z",
+    "transcriptDir": "/Users/alberto/.claude/projects/-private-tmp-claude-501--Users-alberto-src-pairingbuddy-pairingbuddy-worktrees-deterministic-workflows-fce2ce11-1879-43f6-a4eb-4c3cfd76c722-scratchpad-s9-record-finish-repo/7b252154-54af-4ba5-ab67-86b805d302ec/subagents/workflows/wf_9f92d1af-de2"
+  },
+  "stages": [
+    {
+      "name": "pr-draft",
+      "status": "done",
+      "attempt": 1,
+      "startedAt": "2026-11-26T12:28:38.986Z",
+      "spend": {
+        "agents": 12,
+        "tokens": 15602,
+        "tokensKnown": true
+      }
+    }
+  ],
+  "gates": {
+    "G:publish": {
+      "source": "auto",
+      "answer": "approve",
+      "headSha": "23ec91e6a04237b39f034d1ba2d46754ac725815",
+      "base": "develop",
+      "target": "develop",
+      "bodyHash": "0e3e127b6281d9291f5b307a2ab5fb7641cb0b941600149aa89c981e5c33f159",
+      "titleHash": "b039efac4140b01e510d7fa987a9dff18c176484e56375d5cb954e4bbd9ab482",
+      "labels": [],
+      "coordinationHash": null
+    }
+  },
+  "tests": {},
+  "commits": [],
+  "retries": {},
+  "spend": {
+    "agents": 12,
+    "tokens": 15602,
+    "tokensKnown": true
+  },
+  "stop": null,
+  "needsHuman": null,
+  "fixes": {
+    "rollbacks": [],
+    "untrackedAtStart": {
+      "stage": "pr-draft",
+      "attempt": 1,
+      "paths": []
+    }
+  }
+}

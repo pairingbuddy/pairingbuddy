@@ -1,0 +1,24 @@
+{
+  "remote": "origin",
+  "protected_branches": [
+    "main",
+    "master"
+  ],
+  "branch_template": "{type}/{slug}",
+  "config_globs": [],
+  "commit": {
+    "red_commits": true,
+    "subject_template": "{type}: {subject}",
+    "key_pattern": null,
+    "require_signature": false,
+    "conventions": []
+  },
+  "pr": {
+    "title_template": "{type}: {summary}",
+    "base_branch": "develop",
+    "publish": "pr",
+    "stack_depth": 3,
+    "lint": {},
+    "conventions": []
+  }
+}

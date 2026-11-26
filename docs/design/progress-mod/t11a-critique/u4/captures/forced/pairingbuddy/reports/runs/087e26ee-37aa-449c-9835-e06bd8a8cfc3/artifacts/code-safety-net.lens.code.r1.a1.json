@@ -1,0 +1,1 @@
+{"pb_key":"code-safety-net.lens.code.r1.a1","ambiguity":null,"not_checked":"I did not run the test suite; I checked the arithmetic by hand: 100 * (100 - 10) / 100 gives 90.0, which equals 90. I read discount.py, tests/test_discount.py, pytest.ini and the diff in full. I did not read .gitignore.","findings":[]}

@@ -1,0 +1,1 @@
+{"pb_key":"code-tdd.runner.-.r2.a1","cli_exit_code":0,"cli_output":"{\"ok\":true,\"step\":\"placeholders\",\"key\":\"code-tdd.create-test-placeholders.-.r1.a1\",\"committed\":true,\"sha\":\"1fe6cf703eaba326efdc50e228d50635057fa6d3\",\"message\":\"test: Add placeholder test for apply_discount percent-off case\",\"paths\":[\"tests/test_discount.py\"],\"hookRetried\":false}"}
