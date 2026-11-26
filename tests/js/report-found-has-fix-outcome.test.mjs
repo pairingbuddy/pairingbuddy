@@ -42,7 +42,17 @@ test("survivor-fixed-outcome", () => {
 });
 
 test("survivor-rolled-back-outcome", () => {
-  assert.fail("not implemented: a survivor whose fix was rolled back is reported as not fixed, with the rollback named");
+  // A rolled-back fix was moved to rejected/, so no fix return stands; only the ledger remembers it.
+  const dir = artifactsWith({
+    [LENS_KEY]: { findings: [FINDING] },
+    [CHECK_KEY]: { finding_id: "code-1", verdict: "wrong-direction", mistake: "none", what_went_wrong: "" },
+  });
+  const ledger = { ...LEDGER, fixes: { rollbacks: [{ key: FIX_KEY, kind: "fix-commit", ref: null, sha: null, base: null }], hookRefusals: [], untrackedAtStart: {} } };
+
+  const { survivors } = buildReport(ledger, dir, LENS_MAP);
+
+  assert.equal(survivors.length, 1, JSON.stringify(survivors));
+  assert.equal(survivors[0].outcome, "rolled back", JSON.stringify(survivors[0]));
 });
 
 test("survivor-untouched-outcome", () => {
