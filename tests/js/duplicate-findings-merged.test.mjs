@@ -3,6 +3,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { renderReport } from "../../shared-node/report.mjs";
+import { lensRound, lensLines } from "../../shared-node/lens-round.mjs";
+import { buildLabel } from "../../shared-node/labels.mjs";
+import { buildKey } from "../../shared-node/keys.mjs";
 import { taskRuns } from "../../shared-node/task-runs.mjs";
 import { CHANGED, KEPT_FILES } from "../../mod/fixtures/ended-task/index.ts";
 import { sectionOf } from "./report-fixture.mjs";
@@ -40,7 +43,30 @@ test("same-place-findings-merge-to-one", () => {
   assert.ok(review.includes("Empty order returns int 0"), "it is shown under the gist said first");
 });
 test("merged-finding-has-single-outcome", () => {
-  assert.fail("not implemented: a merged finding never shows both 'fixed' and 'left as is'; the issue count and the fixed and left-as-is counts match the merged entries");
+  const stage = "code-safety-net";
+  const ledger = { v: 1, stage: { name: stage, status: "done", runId: "run-1", attempt: 1, startedAt: null }, stages: [], fixes: { rollbacks: [] }, stop: null };
+  const spawn = (role, item, round = 1) => ({ kind: "workflow_agent", name: buildLabel({ stage, phase: null, role, item, round }) });
+  const call = (role, item, round, fields) => ({ input: { pb_key: buildKey({ stage, role, item, round, attempt: 1 }), ...fields } });
+  const calls = [
+    // The code lens finds two things; the tests lens finds one of them again, in other words.
+    call("lens", "code", 1, { findings: [{ where: "cart.py:11", title: "Empty order returns int 0", claim: "Empty order returns int 0." }, { where: "cart.py:30", title: "Tax is rounded twice", claim: "Tax is rounded twice." }] }),
+    call("lens", "tests", 1, { findings: [{ where: "cart.py:11", title: "No test pins the empty order total", claim: "No test pins the empty order total." }] }),
+    // A kept fix answers the code lens only.
+    call("fix", "g1", 2, { ambiguity: "none", commit_subject: "fix it", approach: "change the code", files_changed: ["cart.py"] }),
+    call("course-checker", "g1", 2, { finding_id: "code-1", verdict: "better" }),
+  ];
+  const spawns = [spawn("lens", "code"), spawn("lens", "tests"), spawn("fix", "g1", 2), spawn("course-checker", "g1", 2)];
+
+  const round = lensRound({ ledger, calls, spawns, ended: true });
+
+  const atCart11 = round.findings.filter(({ where }) => where === "cart.py:11");
+  assert.equal(atCart11.length, 1, `the two lenses' findings at cart.py:11 are one entry, got ${JSON.stringify(round.findings)}`);
+  assert.equal(atCart11[0].word, "left as is", "the merged entry shows one outcome, the most open of its findings, not 'fixed'");
+  assert.deepEqual(round.findings.map(({ word }) => word), ["left as is", "fixed"], "each merged entry carries exactly one outcome");
+  assert.ok(
+    lensLines(round, 200).some(({ text }) => text === "2 issues found · 1 fixed · 1 left as is"),
+    `the counts match the merged entries: ${JSON.stringify(lensLines(round, 200))}`,
+  );
 });
 
 test("cut-gist-ends-with-ellipsis-at-80", () => {
