@@ -1076,6 +1076,8 @@ The mod also alerts when the run stops or needs a human (`mod/alert.ts`, `mod/pa
 
 The mod keeps a snapshot of the last run in `$.state`, so after `pb task end` removes `.pairingbuddy/run/task` the pane still shows "last run finished" and `/pb-report` still writes its report. `/pb` is a registered command that answers and opens or closes the pane; `/pb-report` writes the report and answers with its absolute path. Both are `immediate`, so they run while Claude is working.
 
+Live smokes fix the publish gate outcome they test instead of leaving it to the model (Task 114b). `fixPublishGate(repo, "ask" | "pass")` in `tests/smoke/s3.mjs` runs before the claude run: `ask` seeds one open question in the unit record, `pass` writes persistent guidance to leave no question open, and `holdPublishGate` answers any question a gate defers, as the human, while the run goes on. S3 and S4 use `ask` or `pass` as their asserts need, and S5, S6 and S9 the same. S4 copies run artifacts into its recording with a plain JS `copyTree`, since `cpSync` aborts node when `pb task end` removes the folder midway.
+
 The first-pane smoke (Task 59) has a lab (`tests/smoke/t4a-lab.mjs`) and a broken-copy helper (`tests/smoke/broken-plugin.mjs`, `makeBrokenCopy` with `load` and `render` modes). `s2.mjs --plugin-dir` runs S2 against a broken copy, and `tests/smoke/T4A-RUNBOOK.md` guides the human session.
 
 ### macOS Sleep Prevention
