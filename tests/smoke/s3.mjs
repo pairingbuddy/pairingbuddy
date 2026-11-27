@@ -93,8 +93,8 @@ export function answerOpenQuestions(repo, pluginDir) {
   return answered;
 }
 
-// Holds the publish gate at the outcome the smoke fixed, while its claude run goes on. For "pass", the guidance from
-// the setup opens none, so this answers, as the human, each question a gate
+// Holds the publish gate at the outcome the smoke fixed, while its claude run goes on. For "pass", the setup
+// writes nothing, so this answers, as the human, each question a gate
 // defers onto the unit as soon as it shows, and G:publish finds none open whatever the model left. For "ask" it does
 // nothing, as the seeded question already makes the gate ask. Returns the function that stops it, after one last pass.
 export function holdPublishGate(repo, outcome, pluginDir, { intervalMs = QUESTION_WATCH_MS } = {}) {
