@@ -52,6 +52,9 @@ const UNIT = { type: "fix", slug: "apply-discount" };
 const UNIT_BRANCH = `${UNIT.type}/${UNIT.slug}`;
 const GATE = "G:publish";
 const LENS_REASON = "no lens record yet for the safety net";
+// The publish gate outcome S3 fixes in its own setup, so it never depends on whether the model leaves a question open.
+export const PUBLISH_GATE_OUTCOME = "ask";
+export const PUBLISH_GATE_ASK_REASON = "open ambiguity from the task, fixed by the smoke setup";
 const CONTINUE = "I ran the approve command for G:publish. Continue.";
 const PB_PUBLISH = /\bpb(?:\.mjs)?["']?\s+publish\b/;
 
