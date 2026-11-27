@@ -4,7 +4,9 @@
 import "./isolated-tmpdir.mjs";
 import { after, describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -12,7 +14,8 @@ import { readLedger, updateLedger, writeLedger } from "../../shared-node/ledger.
 import { pausedAtOf, waitedSeconds } from "../../shared-node/glance.mjs";
 import { buildLabel } from "../../shared-node/labels.mjs";
 import { stepAge } from "../../shared-node/now-building.mjs";
-import { baseLedger } from "./ledger-fixture.mjs";
+import { env as cliEnv, makeRepo as makeRepoWithRemote, pb, ROOT } from "./cli-repo-fixture.mjs";
+import { baseLedger, withIntake } from "./ledger-fixture.mjs";
 
 const dir = realpathSync(mkdtempSync(join(tmpdir(), "pb-stop-waits-")));
 after(() => rmSync(dir, { recursive: true, force: true }));
@@ -92,5 +95,35 @@ describe("the paused clock and the step age", () => {
 });
 
 test("stop-hook-tells-publish-run-after-task-end", () => {
-  throw new Error("not implemented: with the code run closed by pb task end and the unit still open and unpublished, hooks/stop.mjs blocks the stop once and tells the model to open the publish run");
+  const repo = makeRepoWithRemote({ openTask: false, remote: true });
+  assert.equal(pb(repo, "unit", "open", "--type", "refactor", "--slug", "x").code, 0, "unit open");
+  assert.equal(pb(repo, "run", "open", "--kind", "code").code, 0, "run open");
+  const head = execFileSync("git", ["rev-parse", "HEAD"], { cwd: repo.dir, encoding: "utf8", env: cliEnv() }).trim();
+  const configText = readFileSync(join(repo.dir, ".pairingbuddy", "test-config.json"), "utf8");
+  const net = { name: "code-safety-net", status: "done", attempt: 1 };
+  writeLedger(join(repo.dir, ".pairingbuddy", "run", "task", "ledger.json"), withIntake({
+    ...repo.ledger(),
+    taskType: "refactoring",
+    task: "Task A",
+    configHash: createHash("sha256").update(configText).digest("hex"),
+    stage: { ...net, runId: "wf_2", startedAt: null },
+    stages: ["code-refactor-scope", "code-refactor-apply", "code-safety-net"].map((name) => ({ name, status: "done", attempt: 1 })),
+    gates: { "G:scope": { source: "auto" }, "G:task-end": { source: "auto" } },
+    tests: { full: { stage: "code-safety-net", attempt: 1, passed: true, red: false, runs: [], head } },
+  }));
+  assert.equal(pb(repo, "task", "end").code, 0, "task end");
+  const stopAs = (payload) => spawnSync("node", [join(ROOT, "hooks", "stop.mjs")], {
+    input: JSON.stringify({ session_id: "s1", cwd: repo.dir, ...payload }),
+    cwd: repo.dir,
+    encoding: "utf8",
+    env: cliEnv({ PAIRINGBUDDY_SOLO: "" }),
+  }).stdout;
+
+  const first = stopAs({});
+  const second = stopAs({ stop_hook_active: true });
+
+  assert.notEqual(first, "", "the stop is blocked, not left silent");
+  assert.equal(JSON.parse(first).decision, "block", "the stop is blocked");
+  assert.match(JSON.parse(first).reason, /run open --kind publish/, "the model is told to open the publish run");
+  assert.equal(second, "", "the same action is not told twice");
 });
