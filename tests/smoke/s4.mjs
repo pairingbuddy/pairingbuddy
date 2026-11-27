@@ -36,7 +36,7 @@
 //
 //     node tests/smoke/s4.mjs [--type bug_fix|new_feature] [--budget-usd N] [--record-dir DIR] [--recording NAME] [--plugin-dir DIR]
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -110,11 +110,12 @@ export function assertCleanEnv(env) {
 }
 
 // A plain JS copy: cpSync aborts the whole node process (exit 134) when the folder is removed or locked midway, instead of throwing.
-function copyTree(from, to) {
+function copyTree(from, to, { overwrite = true } = {}) {
   mkdirSync(to, { recursive: true });
   for (const entry of readdirSync(from, { withFileTypes: true })) {
-    if (entry.isDirectory()) copyTree(join(from, entry.name), join(to, entry.name));
-    else copyFileSync(join(from, entry.name), join(to, entry.name));
+    const target = join(to, entry.name);
+    if (entry.isDirectory()) copyTree(join(from, entry.name), target, { overwrite });
+    else if (overwrite || !existsSync(target)) copyFileSync(join(from, entry.name), target);
   }
 }
 
@@ -144,9 +145,9 @@ export class ScenariosRecorder extends RunRecorder {
     const dir = join(this.out, "scenarios");
     try {
       copyTree(join(this.taskDir, "artifacts"), join(dir, "artifacts"));
-      cpSync(join(this.taskDir, "report.json"), join(dir, "report.json"));
+      copyFileSync(join(this.taskDir, "report.json"), join(dir, "report.json"));
       // The whole run dir, snapshot files included: the gate check may need it back once pb task end has removed it.
-      cpSync(this.runDir, join(dir, "run"), { recursive: true });
+      copyTree(this.runDir, join(dir, "run"));
     } catch {
       return;
     }
@@ -398,7 +399,7 @@ function assertOutOfCorpusReadDenied(captured, repo, record, agents) {
   // would read as a unit that never closed.
   const added = state === "captured" ? readdirSync(captured.run).filter((name) => !existsSync(join(runDir, name))) : [];
   const dirAdded = state === "captured" && !existsSync(runDir);
-  if (state === "captured") cpSync(captured.run, runDir, { recursive: true, force: false, errorOnExist: false });
+  if (state === "captured") copyTree(captured.run, runDir, { overwrite: false });
   const outsideFile = join(record, "outside-the-repo.txt");
   writeFileSync(outsideFile, "not in the corpus\n");
   const payload = (filePath) => ({
