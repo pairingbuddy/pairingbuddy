@@ -20,6 +20,7 @@ import { makeS3Repo } from "./s3.mjs";
 import { RUN_TIMEOUT_MS, assertCleanEnv } from "./s4.mjs";
 
 export const S9_BUDGET_USD = 6;
+export const PUBLISH_GATE_OUTCOME = "pass";
 
 const HEAD_FLAG = "--head";
 const DRAFT_FLAG = "--draft";
