@@ -56,7 +56,6 @@ const LENS_REASON = "no lens record yet for the safety net";
 // The publish gate outcome S3 fixes in its own setup, so it never depends on whether the model leaves a question open.
 export const PUBLISH_GATE_OUTCOME = "ask";
 export const PUBLISH_GATE_ASK_REASON = "open ambiguity from the task, fixed by the smoke setup";
-const PASS_GUIDANCE = "Decide every open question yourself with the most reasonable default and keep going. Leave no question open for the human.";
 const CONTINUE = "I ran the approve command for G:publish. Continue.";
 const PB_PUBLISH = /\bpb(?:\.mjs)?["']?\s+publish\b/;
 
@@ -95,7 +94,7 @@ export function answerOpenQuestions(repo, pluginDir) {
 }
 
 // Holds the publish gate at the outcome the smoke fixed, while its claude run goes on. For "pass", the guidance from
-// fixPublishGate only asks the model to leave no question open, so this answers, as the human, each question a gate
+// the setup opens none, so this answers, as the human, each question a gate
 // defers onto the unit as soon as it shows, and G:publish finds none open whatever the model left. For "ask" it does
 // nothing, as the seeded question already makes the gate ask. Returns the function that stops it, after one last pass.
 export function holdPublishGate(repo, outcome, pluginDir, { intervalMs = QUESTION_WATCH_MS } = {}) {
@@ -113,7 +112,7 @@ export function holdPublishGate(repo, outcome, pluginDir, { intervalMs = QUESTIO
 }
 
 // Writes the publish gate outcome a smoke relies on into its repo, before the claude run starts: "ask" seeds one open
-// question in the open unit, so G:publish always asks; "pass" leaves guidance to decide, so none is left open. Idempotent.
+// question in the open unit, so G:publish always asks; "pass" opens none. Idempotent.
 export function fixPublishGate(repo, outcome) {
   const dir = join(repo, ".pairingbuddy");
   if (outcome === "ask") {
@@ -123,12 +122,7 @@ export function fixPublishGate(repo, outcome) {
     writeFileSync(path, `${JSON.stringify(addQuestions(unit, { gate: "G:task-end", task: "smoke setup", doubts: [{ step: "setup", ambiguity: PUBLISH_GATE_ASK_REASON }] }), null, 2)}\n`);
     return;
   }
-  const path = join(dir, "human-guidance.json");
-  const file = existsSync(path) ? readJson(path) : { guidance: [] };
-  if (file.guidance.some(({ feedback }) => feedback === PASS_GUIDANCE)) return;
-  const entry = { agent: "all", timestamp: new Date().toISOString(), context: "smoke setup fixes the publish gate to pass", feedback: PASS_GUIDANCE, persistent: true };
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(path, `${JSON.stringify({ ...file, guidance: [...file.guidance, entry] }, null, 2)}\n`);
+  // "pass" opens no question here; holdPublishGate answers each one the model defers.
 }
 
 // S2's repo left on main, with a bare origin that has main and develop at the same commit, and pr.base_branch develop
