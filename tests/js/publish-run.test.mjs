@@ -563,3 +563,7 @@ describe("unticked-plan-box-blocks-publish", () => {
     assert.equal(existsSync(taskDirOf(repo)), true, "the publish run was opened");
   });
 });
+
+test("refactoring-unit-opens-publish-run", () => {
+  throw new Error("not implemented: pb run open --kind publish succeeds for a unit whose code run was a refactoring with no new test, and does not refuse for the missing GREEN");
+});

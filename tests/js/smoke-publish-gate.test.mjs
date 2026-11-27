@@ -131,3 +131,11 @@ test("smoke-setup-holds-the-pass-by-answering-each-question-the-model-defers-as-
     rmSync(repo, { recursive: true, force: true });
   }
 });
+
+test("s4-s5-s6-fix-publish-gate-before-run", () => {
+  throw new Error("not implemented: S4, S5's two halves and S6 each call fixPublishGate with their stated outcome before the first runClaude, and S6 does so for the repo it builds");
+});
+
+test("no-smoke-guidance-text-sets-gate-outcome", () => {
+  throw new Error("not implemented: no smoke writes human guidance text to steer the publish gate's outcome, and a smoke with the outcome pass is not changed by a model that leaves a question open");
+});

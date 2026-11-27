@@ -561,3 +561,7 @@ test("pr-draft-prompts-say-their-paths-are-relative-to-the-project-root", async 
     assert.match(prompt, /never .*plugin/, `${opts.label} says they are not under a skill's or the plugin's folder`);
   }
 });
+
+test("pr-draft-artifact-fix-rollback-cause-pinned", () => {
+  throw new Error("not implemented: for the sequence recorded in S6's second PR draft, the same pr-draft fix group is not rolled back as kind artifact more than once for one finding");
+});

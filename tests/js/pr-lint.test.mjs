@@ -271,3 +271,7 @@ test("words-split-on-any-whitespace", () => {
 
   assert.equal(failureOf(result, "word-count")?.text, "3 words exceeds 2");
 });
+
+test("pr-draft-stacked-unit-draft-passes-lint-first-time", () => {
+  throw new Error("not implemented: a PR draft for a unit stacked on an open PR, built from a small fixture under tests/ that copies S6's recorded shapes, passes pb pr lint");
+});

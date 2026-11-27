@@ -67,3 +67,7 @@ test("spike-state-extra-argument-is-a-usage-error", (t) => {
   assert.notEqual(r.code, 0, `an extra argument is refused, stdout ${r.stdout}`);
   assert.match(r.stderr, /usage: pb spike state/, "the usage line is printed");
 });
+
+test("spike-still-opens-no-publish-run", () => {
+  throw new Error("not implemented: a spike's task end still reports closed and next-action names no publish run");
+});

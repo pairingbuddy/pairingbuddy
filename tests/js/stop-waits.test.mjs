@@ -90,3 +90,7 @@ describe("the paused clock and the step age", () => {
     assert.equal(stepAge({ spawns, now: at("2026-11-23T10:05:00.000Z"), ledger }), "15:00");
   });
 });
+
+test("stop-hook-tells-publish-run-after-task-end", () => {
+  throw new Error("not implemented: with the code run closed by pb task end and the unit still open and unpublished, hooks/stop.mjs blocks the stop once and tells the model to open the publish run");
+});

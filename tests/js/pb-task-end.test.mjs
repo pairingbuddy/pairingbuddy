@@ -650,3 +650,7 @@ describe("the task record carries the task ledger", IN_PARALLEL, () => {
     assert.equal(record.title, "Task A", "with no plan the task record's title stays the task text");
   });
 });
+
+test("next-action-after-refactoring-task-end-is-publish-run", () => {
+  throw new Error("not implemented: for a unit whose only code run is a finished refactoring and whose task end is recorded, the next action names `pb run open --kind publish`");
+});
