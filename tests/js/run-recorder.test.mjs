@@ -3,13 +3,14 @@ import "./isolated-tmpdir.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { RunRecorder, assertOutsidePlans, spawnEvents, structuredCalls, workflowAgents } from "../smoke/run-recorder.mjs";
+import * as s4 from "../smoke/s4.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 
@@ -314,8 +315,32 @@ test("structuredCalls skips a transcript it cannot read", (t) => {
   assert.deepEqual(structuredCalls([dir], 0), []);
 });
 
-test("poll-does-not-throw-when-artifacts-vanish-midway-through-the-copy", () => {
-  assert.fail("not implemented: when the artifacts folder disappears or the copy throws while copying, poll does not throw and the process does not crash");
+test("poll-does-not-throw-when-artifacts-vanish-midway-through-the-copy", (t) => {
+  const { repo, ledger } = repoWithLedger(t);
+  const artifacts = join(repo, ".pairingbuddy", "run", "task", "artifacts");
+  const locked = join(artifacts, "locked");
+  mkdirSync(locked, { recursive: true });
+  writeFileSync(join(artifacts, "first.json"), "{}");
+  writeFileSync(join(locked, "second.json"), "{}");
+  chmodSync(locked, 0o000);
+  const stagesDone = (seq) => JSON.stringify({ seq, stage: { name: "code-scenarios", status: "done" }, stages: [{ name: "code-scenarios", status: "done" }] });
+  writeFileSync(ledger, stagesDone(1));
+  const out = join(tempDir(t), "rec");
+  let sut;
+
+  try {
+    sut = new s4.ScenariosRecorder(repo, out, { intervalMs: 3_600_000 }).start();
+    assert.doesNotThrow(() => sut.poll(), "a copy that throws midway must not escape poll");
+    chmodSync(locked, 0o700);
+    rmSync(artifacts, { recursive: true, force: true });
+    writeFileSync(ledger, stagesDone(2));
+
+    assert.doesNotThrow(() => sut.poll(), "a poll after the folder is gone must not throw either");
+    assert.equal(sut.last.seq, 2, "later polls still read the ledger");
+  } finally {
+    if (existsSync(locked)) chmodSync(locked, 0o700);
+    sut?.stop();
+  }
 });
 
 test("poll-skips-the-copy-when-the-artifacts-folder-is-already-gone", () => {
