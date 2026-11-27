@@ -410,6 +410,28 @@ test("copy-still-captures-the-artifacts-folder-while-it-stays-in-place", (t) => 
   }
 });
 
-test("failed-copy-of-a-done-stage-is-retried-on-a-later-poll-not-marked-captured", () => {
-  assert.fail("not implemented: a failed copy of a done stage is retried on a later poll rather than recorded as captured with missing files");
+test("failed-copy-of-a-done-stage-is-retried-on-a-later-poll-not-marked-captured", (t) => {
+  const { repo, ledger } = repoWithLedger(t);
+  const taskDir = join(repo, ".pairingbuddy", "run", "task");
+  mkdirSync(join(taskDir, "artifacts"), { recursive: true });
+  writeFileSync(join(taskDir, "artifacts", "stage.json"), "{}");
+  writeFileSync(ledger, JSON.stringify({ seq: 1, stage: { name: "code-scenarios", status: "done" }, stages: [{ name: "code-scenarios", status: "done", attempt: 1 }] }));
+  const out = join(tempDir(t), "rec");
+  const sut = new s4.ScenariosRecorder(repo, out, { intervalMs: 3_600_000 }).start();
+
+  try {
+    sut.poll();
+
+    assert.equal(sut.captured, null, "a copy that failed because report.json is missing is not recorded as captured");
+    assert.equal(existsSync(join(out, "scenarios", "ledger.json")), false, "no capture marker is left for the failed copy");
+
+    writeFileSync(join(taskDir, "report.json"), '{"ok":true}');
+    sut.poll();
+
+    assert.notEqual(sut.captured, null, "a later poll with the same ledger retries the copy and captures");
+    assert.equal(readFileSync(join(out, "scenarios", "report.json"), "utf8"), '{"ok":true}', "the retried copy holds the file that was missing the first time");
+    assert.equal(existsSync(join(out, "scenarios", "ledger.json")), true, "the capture marker is written once the copy completes");
+  } finally {
+    sut.stop();
+  }
 });
