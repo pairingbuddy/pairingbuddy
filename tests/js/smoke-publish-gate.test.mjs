@@ -133,7 +133,28 @@ test("smoke-setup-holds-the-pass-by-answering-each-question-the-model-defers-as-
 });
 
 test("s4-s5-s6-fix-publish-gate-before-run", () => {
-  throw new Error("not implemented: S4, S5's two halves and S6 each call fixPublishGate with their stated outcome before the first runClaude, and S6 does so for the repo it builds");
+  const source = (name) => readFileSync(fileURLToPath(new URL(`../smoke/${name}.mjs`, import.meta.url)), "utf8");
+  const fixCall = /(?<!function )\bfixPublishGate\(\s*([\w.]+)\s*,\s*PUBLISH_GATE_OUTCOME\s*\)/;
+  const s4Source = source("s4");
+  const s5Source = source("s5");
+  const s6Source = source("s6");
+
+  assert.equal(s4.PUBLISH_GATE_OUTCOME, "pass", "S4 states the outcome pass");
+  assert.equal(s5.PUBLISH_GATE_OUTCOME, "pass", "S5 states the outcome pass");
+  assert.equal(s6.PUBLISH_GATE_OUTCOME, "pass", "S6 states the outcome pass");
+
+  assert.ok(s4Source.search(fixCall) >= 0, "S4 calls fixPublishGate with its stated outcome");
+  assert.ok(s4Source.search(fixCall) < s4Source.search(/await runClaude\(/), "S4 fixes the gate before its first runClaude");
+
+  const s5Drive = s5Source.match(/async function driveRun\([^)]*\)\s*\{[\s\S]*?\n\}\n/)[0];
+  assert.ok(s5Drive.search(fixCall) >= 0 && s5Drive.search(fixCall) < s5Drive.search(/await runClaude\(/), "S5's driveRun fixes the gate with its stated outcome before its runClaude");
+  assert.equal(s5Source.match(/await driveRun\(/g).length, 2, "S5's refactoring half and spike half both run through driveRun");
+  assert.equal(s5Source.match(/await runClaude\(/g).length, 1, "S5 has no claude run outside driveRun");
+
+  const s6Make = s6Source.match(/function makeS6Repo\([^)]*\)\s*\{[\s\S]*?\n\}\n/)[0];
+  assert.ok(s6Make.search(fixCall) >= 0, "S6's makeS6Repo fixes the gate with its stated outcome");
+  assert.ok(s6Make.match(fixCall)[1].startsWith("made."), "the gate is fixed in the repo makeS6Repo built");
+  assert.ok(s6Source.search(/makeS6Repo\(record\);/) < s6Source.search(/await driveSession\(ctx, "session 1"/), "S6 builds and fixes its repo before its first session runs claude");
 });
 
 test("no-smoke-guidance-text-sets-gate-outcome", () => {
