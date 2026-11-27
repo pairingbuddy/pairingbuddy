@@ -39,6 +39,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
 import { recordAnswer } from "../../shared-node/gates.mjs";
+import { addQuestions } from "../../shared-node/questions.mjs";
 import { DEFAULTS } from "../../shared-node/gitconf.mjs";
 import { updateLedger } from "../../shared-node/ledger.mjs";
 import { readDraftArtifact } from "../../shared-node/pr-lint-run.mjs";
@@ -55,6 +56,7 @@ const LENS_REASON = "no lens record yet for the safety net";
 // The publish gate outcome S3 fixes in its own setup, so it never depends on whether the model leaves a question open.
 export const PUBLISH_GATE_OUTCOME = "ask";
 export const PUBLISH_GATE_ASK_REASON = "open ambiguity from the task, fixed by the smoke setup";
+const PASS_GUIDANCE = "Decide every open question yourself with the most reasonable default and keep going. Leave no question open for the human.";
 const CONTINUE = "I ran the approve command for G:publish. Continue.";
 const PB_PUBLISH = /\bpb(?:\.mjs)?["']?\s+publish\b/;
 
@@ -69,6 +71,25 @@ function check(condition, message) {
 const bare = (remote, ...args) => execFileSync("git", ["--git-dir", remote, ...args], { encoding: "utf8", env: cleanEnv() }).trim();
 const remoteHeads = (remote) => Object.fromEntries(bare(remote, "for-each-ref", "--format=%(refname:short) %(objectname)", "refs/heads/").split("\n").filter(Boolean).map((line) => line.split(" ")));
 const remotePrivateRefs = (remote) => bare(remote, "for-each-ref", "--format=%(refname)", "refs/pairingbuddy/").split("\n").filter(Boolean);
+
+// Writes the publish gate outcome a smoke relies on into its repo, before the claude run starts: "ask" seeds one open
+// question in the open unit, so G:publish always asks; "pass" leaves guidance to decide, so none is left open. Idempotent.
+export function fixPublishGate(repo, outcome) {
+  const dir = join(repo, ".pairingbuddy");
+  if (outcome === "ask") {
+    const path = join(dir, "run", "unit.json");
+    const unit = readJson(path);
+    if ((unit.questions ?? []).some(({ ambiguity }) => ambiguity === PUBLISH_GATE_ASK_REASON)) return;
+    writeFileSync(path, `${JSON.stringify(addQuestions(unit, { gate: "G:task-end", task: "smoke setup", doubts: [{ step: "setup", ambiguity: PUBLISH_GATE_ASK_REASON }] }), null, 2)}\n`);
+    return;
+  }
+  const path = join(dir, "human-guidance.json");
+  const file = existsSync(path) ? readJson(path) : { guidance: [] };
+  if (file.guidance.some(({ feedback }) => feedback === PASS_GUIDANCE)) return;
+  const entry = { agent: "all", timestamp: new Date().toISOString(), context: "smoke setup fixes the publish gate to pass", feedback: PASS_GUIDANCE, persistent: true };
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(path, `${JSON.stringify({ ...file, guidance: [...file.guidance, entry] }, null, 2)}\n`);
+}
 
 // S2's repo left on main, with a bare origin that has main and develop at the same commit, and pr.base_branch develop
 // in git-config.json before anything reads it, so the unit's git-config hash is this file's. files goes to makeS2Repo.
@@ -259,6 +280,7 @@ async function runS3({ budgetUsd, record, out, pluginDir }) {
     const opened = humanPb(repo, gh, pluginDir, "unit", "open", "--type", UNIT.type, "--slug", UNIT.slug);
     check(opened.code === 0, `the human's pb unit open: exit ${opened.code}, ${opened.stderr}`);
     check(git(repo, "rev-parse", "--abbrev-ref", "HEAD").trim() === UNIT_BRANCH, `pb unit open left HEAD off ${UNIT_BRANCH}`);
+    fixPublishGate(repo, PUBLISH_GATE_OUTCOME);
     result.step = "run1";
     current = await runOne("run1", { repo, out: join(out, "run1"), record, prompt: `/pairingbuddy:code ${TASK}`, budgetUsd, env, pluginDir, gh, humanApprovals: result.humanApprovals });
     result.runs.run1 = runSummary(current.budget, current.recorder);

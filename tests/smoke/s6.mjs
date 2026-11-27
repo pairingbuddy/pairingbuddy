@@ -25,7 +25,7 @@ import { installGhShim, viewsEnv } from "../js/gh-shim.mjs";
 import { Budget, KilledError, REPO_ROOT, SmokeError, SpendCapError, cleanEnv, humanPb, readLedgerOrNull, runClaude, sessionOf } from "./claude-run.mjs";
 import { RunRecorder } from "./run-recorder.mjs";
 import { RECORDINGS, position } from "./s2.mjs";
-import { makeS3Repo } from "./s3.mjs";
+import { fixPublishGate, makeS3Repo } from "./s3.mjs";
 import { LENS_REASON, RUN_TIMEOUT_MS, assertCleanEnv } from "./s4.mjs";
 
 export const PLAN_PATH = "docs/plans/discounts.md";
@@ -213,6 +213,7 @@ export const KILL_RUN_CAP_USD = 1.5;
 export const MAX_HUMAN_APPROVALS = 8;
 const PUBLISH_GATE = "G:publish";
 export const PUBLISH_GATE_OUTCOME = "pass";
+export { fixPublishGate };
 const KILL_POLL_MS = 20;
 
 const PROMPTS = {
@@ -233,7 +234,9 @@ const SAMPLE_FILES = { ".gitignore": ".pairingbuddy/\n__pycache__/\n.pytest_cach
 // S3's repo with S2's discount bug, and the plan under docs/plans/, which is ignored, as this repo keeps its own plans:
 // pb task end ticks a box and pb publish writes a PR: line, and neither may dirty the tree.
 function makeS6Repo(record) {
-  return makeS3Repo(record, "bug_fix", SAMPLE_FILES);
+  const made = makeS3Repo(record, "bug_fix", SAMPLE_FILES);
+  fixPublishGate(made.repo, PUBLISH_GATE_OUTCOME);
+  return made;
 }
 
 const planPathOf = (repo) => join(repo, PLAN_PATH);

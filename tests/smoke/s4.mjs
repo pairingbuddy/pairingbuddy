@@ -52,7 +52,9 @@ import { Budget, REPO_ROOT, SmokeError, SpendCapError, cleanEnv, humanPb, readLe
 import { RunRecorder, transcriptDirs } from "./run-recorder.mjs";
 import { flagValues, installGhShim } from "../js/gh-shim.mjs";
 import { RECORDINGS, parseOptions, position } from "./s2.mjs";
-import { makeS3Repo } from "./s3.mjs";
+import { fixPublishGate, makeS3Repo } from "./s3.mjs";
+
+export { fixPublishGate };
 
 const STAGE = "code-scenarios";
 const TDD_STAGE = "code-tdd";
@@ -569,6 +571,7 @@ async function runS4(budget, record, out, type, task, pluginDir) {
   const recorder = new ScenariosRecorder(repo, out, { streamPath: join(record, "stream.jsonl") }).start();
   const result = { passed: false, cause: "", runNote: "", humanApprovals: [] };
   try {
+    fixPublishGate(repo, PUBLISH_GATE_OUTCOME);
     let prompt = `/pairingbuddy:code ${task}`;
     let resume = null;
     for (;;) {

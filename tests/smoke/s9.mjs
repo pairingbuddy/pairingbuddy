@@ -16,11 +16,12 @@ import { parseArgs } from "node:util";
 import { installGhShim } from "../js/gh-shim.mjs";
 import { Budget, REPO_ROOT, SmokeError, cleanEnv, clampBudget } from "./claude-run.mjs";
 import { git } from "./s2.mjs";
-import { makeS3Repo } from "./s3.mjs";
+import { fixPublishGate, makeS3Repo } from "./s3.mjs";
 import { RUN_TIMEOUT_MS, assertCleanEnv } from "./s4.mjs";
 
 export const S9_BUDGET_USD = 6;
 export const PUBLISH_GATE_OUTCOME = "pass";
+export { fixPublishGate };
 
 const HEAD_FLAG = "--head";
 const DRAFT_FLAG = "--draft";
@@ -135,6 +136,7 @@ function runEnv(gh) {
 
 // Solo runs with no terminal of its own (a new session), so its summary goes to stdout and is captured.
 function runSolo(repo, pluginDir, capUsd, env) {
+  fixPublishGate(repo, PUBLISH_GATE_OUTCOME);
   return new Promise((resolve, reject) => {
     const args = [join(pluginDir, ...SOLO_SCRIPT), "--plugin-dir", pluginDir, "--max-budget-usd", String(capUsd), PLAN_PATH];
     const child = spawn("bash", args, { cwd: repo, env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
