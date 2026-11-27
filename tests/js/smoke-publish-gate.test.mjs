@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -105,5 +106,28 @@ test("smoke-gate-outcome-is-applied-before-the-claude-run-starts", () => {
     assert.ok(fixAt >= 0, `${name} calls fixPublishGate in its setup`);
     assert.ok(runAt >= 0, `${name}'s claude run start was found by ${start}`);
     assert.ok(fixAt < runAt, `${name} calls fixPublishGate (at ${fixAt}) before its claude run starts (at ${runAt}), so the model's output cannot change the outcome`);
+  }
+});
+
+test("smoke-setup-holds-the-pass-by-answering-each-question-the-model-defers-as-the-human", () => {
+  const repo = mkdtempSync(join(tmpdir(), "smoke-gate-hold-"));
+  try {
+    execFileSync("git", ["init", "-q"], { cwd: repo });
+    mkdirSync(join(repo, ".pairingbuddy", "run"), { recursive: true });
+    const path = join(repo, ".pairingbuddy", "run", "unit.json");
+    const questions = [{ gate: "G:task-end", task: "t", step: "s", ambiguity: "which rounding?" }, { gate: "G:task-end", task: "t", step: "s", ambiguity: "already done", answer: "x", answeredAt: "2026-01-01T00:00:00.000Z" }];
+    writeFileSync(path, `${JSON.stringify({ tasks: [], questions })}\n`);
+    const pluginDir = fileURLToPath(new URL("../..", import.meta.url));
+
+    assert.equal(s3.holdPublishGate(repo, "ask", pluginDir)(), 0, "ask holds nothing");
+    assert.equal(openQuestions(readJson(path)).count, 1);
+    const release = s3.holdPublishGate(repo, "pass", pluginDir, { intervalMs: 3600000 });
+    const answered = release();
+
+    assert.equal(answered, 1, "the one open question is answered");
+    assert.equal(openQuestions(readJson(path)).count, 0, "no question stays open, so G:publish passes by itself");
+    assert.equal(readJson(path).questions[1].answer, "x", "an answered question is left as it was");
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
   }
 });

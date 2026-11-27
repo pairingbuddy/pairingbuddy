@@ -72,6 +72,46 @@ const bare = (remote, ...args) => execFileSync("git", ["--git-dir", remote, ...a
 const remoteHeads = (remote) => Object.fromEntries(bare(remote, "for-each-ref", "--format=%(refname:short) %(objectname)", "refs/heads/").split("\n").filter(Boolean).map((line) => line.split(" ")));
 const remotePrivateRefs = (remote) => bare(remote, "for-each-ref", "--format=%(refname)", "refs/pairingbuddy/").split("\n").filter(Boolean);
 
+export const QUESTION_WATCH_MS = 2000;
+export const PASS_ANSWER = "Go on with the most reasonable default.";
+
+// The human's answer, from this shell, to every question still open on the repo's unit, through `pb human answer`. Returns
+// how many it answered. No unit open, or none open, answers nothing.
+export function answerOpenQuestions(repo, pluginDir) {
+  const path = join(repo, ".pairingbuddy", "run", "unit.json");
+  let unit;
+  try {
+    unit = readJson(path);
+  } catch {
+    return 0;
+  }
+  const open = (unit.questions ?? []).flatMap((question, i) => (typeof question.answer === "string" ? [] : [i + 1]));
+  let answered = 0;
+  for (const n of open) {
+    const { status } = spawnSync(process.execPath, [join(pluginDir, "cli", "pb.mjs"), "human", "answer", String(n), PASS_ANSWER], { cwd: repo, env: cleanEnv(), encoding: "utf8" });
+    if (status === 0) answered += 1;
+  }
+  return answered;
+}
+
+// Holds the publish gate at the outcome the smoke fixed, while its claude run goes on. For "pass", the guidance from
+// fixPublishGate only asks the model to leave no question open, so this answers, as the human, each question a gate
+// defers onto the unit as soon as it shows, and G:publish finds none open whatever the model left. For "ask" it does
+// nothing, as the seeded question already makes the gate ask. Returns the function that stops it, after one last pass.
+export function holdPublishGate(repo, outcome, pluginDir, { intervalMs = QUESTION_WATCH_MS } = {}) {
+  if (outcome !== "pass") return () => 0;
+  let answered = 0;
+  const timer = setInterval(() => {
+    answered += answerOpenQuestions(repo, pluginDir);
+  }, intervalMs);
+  timer.unref();
+  return () => {
+    clearInterval(timer);
+    answered += answerOpenQuestions(repo, pluginDir);
+    return answered;
+  };
+}
+
 // Writes the publish gate outcome a smoke relies on into its repo, before the claude run starts: "ask" seeds one open
 // question in the open unit, so G:publish always asks; "pass" leaves guidance to decide, so none is left open. Idempotent.
 export function fixPublishGate(repo, outcome) {

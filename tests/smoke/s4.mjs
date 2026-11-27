@@ -52,7 +52,7 @@ import { Budget, REPO_ROOT, SmokeError, SpendCapError, cleanEnv, humanPb, readLe
 import { RunRecorder, transcriptDirs } from "./run-recorder.mjs";
 import { flagValues, installGhShim } from "../js/gh-shim.mjs";
 import { RECORDINGS, parseOptions, position } from "./s2.mjs";
-import { fixPublishGate, makeS3Repo } from "./s3.mjs";
+import { fixPublishGate, holdPublishGate, makeS3Repo } from "./s3.mjs";
 
 export { fixPublishGate };
 
@@ -580,8 +580,10 @@ async function runS4(budget, record, out, type, task, pluginDir) {
   const env = assertCleanEnv({ ...cleanEnv(), ...gh.env() });
   const recorder = new ScenariosRecorder(repo, out, { streamPath: join(record, "stream.jsonl") }).start();
   const result = { passed: false, cause: "", runNote: "", humanApprovals: [] };
+  let releaseGate = () => 0;
   try {
     fixPublishGate(repo, PUBLISH_GATE_OUTCOME);
+    releaseGate = holdPublishGate(repo, PUBLISH_GATE_OUTCOME, pluginDir);
     let prompt = `/pairingbuddy:code ${task}`;
     let resume = null;
     for (;;) {
@@ -646,6 +648,7 @@ async function runS4(budget, record, out, type, task, pluginDir) {
     if (!(e instanceof SmokeError)) throw e;
     result.cause = `${e.message}; ${position(recorder.last)}`;
   } finally {
+    releaseGate();
     recorder.stop();
   }
   return { ...result, type, costUsd: Number(budget.spent.toFixed(6)), costKnown: budget.costKnown, seconds: Number(recorder.seconds().toFixed(1)) };

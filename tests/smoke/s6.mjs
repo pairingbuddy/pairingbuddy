@@ -25,7 +25,7 @@ import { installGhShim, viewsEnv } from "../js/gh-shim.mjs";
 import { Budget, KilledError, REPO_ROOT, SmokeError, SpendCapError, cleanEnv, humanPb, readLedgerOrNull, runClaude, sessionOf } from "./claude-run.mjs";
 import { RunRecorder } from "./run-recorder.mjs";
 import { RECORDINGS, position } from "./s2.mjs";
-import { fixPublishGate, makeS3Repo } from "./s3.mjs";
+import { fixPublishGate, holdPublishGate, makeS3Repo } from "./s3.mjs";
 import { LENS_REASON, RUN_TIMEOUT_MS, assertCleanEnv } from "./s4.mjs";
 
 export const PLAN_PATH = "docs/plans/discounts.md";
@@ -271,6 +271,7 @@ async function driveSession(ctx, label, prompt, { env, capUsd = Infinity, killAt
   recorder.mark(`${label} starts`);
   let next = prompt;
   let resume = null;
+  const releaseGate = holdPublishGate(repo, PUBLISH_GATE_OUTCOME, pluginDir);
   for (;;) {
     const controller = new AbortController();
     const watch = killAt && setInterval(() => {
@@ -301,6 +302,7 @@ async function driveSession(ctx, label, prompt, { env, capUsd = Infinity, killAt
     resume = sessionOf(recorder.stream.slice(from.stream));
     check(resume !== null, `${label}'s stream has no session id to resume`);
   }
+  releaseGate();
   recorder.mark(`${label} ends${session.killed ? " (killed)" : ""}`);
   session.snapshots = recorder.snapshots.slice(from.snapshots);
   result.sessions.push({ label, killed: session.killed, notes: session.notes });

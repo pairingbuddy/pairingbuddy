@@ -16,7 +16,7 @@ import { parseArgs } from "node:util";
 import { installGhShim } from "../js/gh-shim.mjs";
 import { Budget, REPO_ROOT, SmokeError, cleanEnv, clampBudget } from "./claude-run.mjs";
 import { git } from "./s2.mjs";
-import { fixPublishGate, makeS3Repo } from "./s3.mjs";
+import { fixPublishGate, holdPublishGate, makeS3Repo } from "./s3.mjs";
 import { RUN_TIMEOUT_MS, assertCleanEnv } from "./s4.mjs";
 
 export const S9_BUDGET_USD = 6;
@@ -137,6 +137,7 @@ function runEnv(gh) {
 // Solo runs with no terminal of its own (a new session), so its summary goes to stdout and is captured.
 function runSolo(repo, pluginDir, capUsd, env) {
   fixPublishGate(repo, PUBLISH_GATE_OUTCOME);
+  const releaseGate = holdPublishGate(repo, PUBLISH_GATE_OUTCOME, pluginDir);
   return new Promise((resolve, reject) => {
     const args = [join(pluginDir, ...SOLO_SCRIPT), "--plugin-dir", pluginDir, "--max-budget-usd", String(capUsd), PLAN_PATH];
     const child = spawn("bash", args, { cwd: repo, env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
@@ -149,9 +150,13 @@ function runSolo(repo, pluginDir, capUsd, env) {
       timedOut = true;
       process.kill(-child.pid, "SIGKILL");
     }, RUN_TIMEOUT_MS);
-    child.once("error", (e) => reject(new SmokeError(`cannot run solo-buddy.sh: ${e.code ?? e.message}`)));
+    child.once("error", (e) => {
+      releaseGate();
+      reject(new SmokeError(`cannot run solo-buddy.sh: ${e.code ?? e.message}`));
+    });
     child.once("close", (code) => {
       clearTimeout(timer);
+      releaseGate();
       resolve({ code, stdout, stderr, timedOut });
     });
   });
