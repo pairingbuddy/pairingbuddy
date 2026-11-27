@@ -36,7 +36,7 @@
 //
 //     node tests/smoke/s4.mjs [--type bug_fix|new_feature] [--budget-usd N] [--record-dir DIR] [--recording NAME] [--plugin-dir DIR]
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -109,8 +109,17 @@ export function assertCleanEnv(env) {
   return env;
 }
 
+// A plain JS copy: cpSync aborts the whole node process (exit 134) when the folder is removed or locked midway, instead of throwing.
+function copyTree(from, to) {
+  mkdirSync(to, { recursive: true });
+  for (const entry of readdirSync(from, { withFileTypes: true })) {
+    if (entry.isDirectory()) copyTree(join(from, entry.name), join(to, entry.name));
+    else copyFileSync(join(from, entry.name), join(to, entry.name));
+  }
+}
+
 // Copies the scenarios stage's report and artifacts the first time a ledger shows the stage done.
-class ScenariosRecorder extends RunRecorder {
+export class ScenariosRecorder extends RunRecorder {
   constructor(repo, out, options) {
     super(repo, out, options);
     this.runDir = join(repo, ".pairingbuddy", "run");
@@ -134,7 +143,7 @@ class ScenariosRecorder extends RunRecorder {
     if (entry === undefined) return;
     const dir = join(this.out, "scenarios");
     try {
-      cpSync(join(this.taskDir, "artifacts"), join(dir, "artifacts"), { recursive: true });
+      copyTree(join(this.taskDir, "artifacts"), join(dir, "artifacts"));
       cpSync(join(this.taskDir, "report.json"), join(dir, "report.json"));
       // The whole run dir, snapshot files included: the gate check may need it back once pb task end has removed it.
       cpSync(this.runDir, join(dir, "run"), { recursive: true });
@@ -148,7 +157,7 @@ class ScenariosRecorder extends RunRecorder {
   // The returns, the unit record and the private refs as they stand, before the task end and the publish remove them.
   pollRun() {
     try {
-      cpSync(join(this.taskDir, "artifacts"), this.allArtifacts, { recursive: true, force: true });
+      copyTree(join(this.taskDir, "artifacts"), this.allArtifacts);
     } catch {
       // no run/task yet, or it is between runs
     }
@@ -173,7 +182,7 @@ class ScenariosRecorder extends RunRecorder {
     if (entry === undefined) return;
     const dir = join(this.out, "tdd");
     try {
-      cpSync(join(this.taskDir, "artifacts"), join(dir, "artifacts"), { recursive: true });
+      copyTree(join(this.taskDir, "artifacts"), join(dir, "artifacts"));
     } catch {
       return;
     }
