@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { isDoubtReason } from "../../shared-node/gates.mjs";
@@ -37,5 +39,23 @@ test("smoke-fixed-gate-outcome-matches-what-each-smoke-asserts", () => {
 });
 
 test("smoke-gate-outcome-is-applied-before-the-claude-run-starts", () => {
-  assert.fail("not implemented: the mechanism that fixes the gate outcome is applied before the claude run starts, so the model's own output cannot change it");
+  const smokes = [
+    { name: "s3", sut: s3, start: /runOne\("run1"/ },
+    { name: "s4", sut: s4, start: /await runClaude\(/ },
+    { name: "s5", sut: s5, start: /await runClaude\(/ },
+    { name: "s6", sut: s6, start: /await runClaude\(/ },
+    { name: "s9", sut: s9, start: /spawn\("bash"/ },
+  ];
+  const callOfFix = /(?<!function )\bfixPublishGate\(/;
+
+  for (const { name, sut, start } of smokes) {
+    const source = readFileSync(fileURLToPath(new URL(`../smoke/${name}.mjs`, import.meta.url)), "utf8");
+    const fixAt = source.search(callOfFix);
+    const runAt = source.search(start);
+
+    assert.equal(typeof sut.fixPublishGate, "function", `${name} exports fixPublishGate, the setup step that writes the gate outcome into the repo`);
+    assert.ok(fixAt >= 0, `${name} calls fixPublishGate in its setup`);
+    assert.ok(runAt >= 0, `${name}'s claude run start was found by ${start}`);
+    assert.ok(fixAt < runAt, `${name} calls fixPublishGate (at ${fixAt}) before its claude run starts (at ${runAt}), so the model's output cannot change the outcome`);
+  }
 });
