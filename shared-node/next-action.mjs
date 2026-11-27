@@ -1,6 +1,6 @@
 // What a run does next: the status pb prints and the one sentence the hooks tell a turn. It reads and never writes,
 // and it is loaded only once run state is found, so a hook outside a run never pays for it. Node built-ins only.
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { GO_ON_WAIT, PUBLISH_GATE, answeredGate, blockingGate, gatesFor, isPublishApproved, publishApproval } from "./gates.mjs";
@@ -100,12 +100,22 @@ function unreadable(root, e) {
   return e instanceof LedgerShaMismatch ? shaMismatchRemedy(e.message, root) : `The run at ${root} cannot be read: ${e.message}. Report this to the human and go no further.`;
 }
 
+// With no task open, a unit that holds a finished task still has its publish run to open.
+function unpublishedAction(root) {
+  try {
+    const unit = JSON.parse(readFileSync(join(root, ".pairingbuddy", "run", "unit.json"), "utf8"));
+    return unit.tasks.length > 0 ? `No run is open, but the unit's finished task is not published yet: open the publish run with ${pbCommand("run open --kind publish")}` : null;
+  } catch {
+    return null;
+  }
+}
+
 // status is null when there is nothing to report but the action. action is null for run state with no open task.
 // owner is null with no owner, and for a ledger that cannot say who owns it.
 export function readRun(pluginRoot, root) {
   const taskDir = join(root, ".pairingbuddy", "run", "task");
   const ledgerPath = join(taskDir, "ledger.json");
-  if (!existsSync(ledgerPath)) return { root, taskDir, running: false, owner: null, lastSeen: null, status: null, action: null };
+  if (!existsSync(ledgerPath)) return { root, taskDir, running: false, owner: null, lastSeen: null, status: null, action: unpublishedAction(root) };
   try {
     const contract = loadStages(pluginRoot);
     const ledger = readLedger(ledgerPath);
