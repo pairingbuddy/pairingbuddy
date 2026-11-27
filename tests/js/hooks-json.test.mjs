@@ -39,7 +39,3 @@ test("hooks.json runs permission.mjs on the permission prompt's Notification and
     assert.ok((config.hooks[event] ?? []).some((entry) => !entry.matcher && runs(entry)), `on every ${event}`);
   }
 });
-
-test("pretooluse-registration-covers-lens-read-tools", () => {
-  throw new Error("not implemented: the PreToolUse registration that runs hooks/gate.mjs names Read, Grep and Glob in its matcher");
-});

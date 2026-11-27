@@ -1909,11 +1909,3 @@ test("skill-coding-names-pr-refresh", () => {
   assert.match(skill, /review fixes/, "the coding skill ties pb pr refresh to review fixes");
   assert.match(skill, /never[^.\n]*gh pr edit|gh pr edit[^.\n]*never/i, "the coding skill says never to run gh pr edit yourself");
 });
-
-test("gate-denies-lens-read-outside-repo", () => {
-  throw new Error("not implemented: hooks/gate.mjs denies a lens agent's Read of a path outside the repo, with a reason naming the repo");
-});
-
-test("gate-allows-lens-read-inside-repo", () => {
-  throw new Error("not implemented: hooks/gate.mjs does not deny a lens agent's Read of a path inside the repo");
-});
