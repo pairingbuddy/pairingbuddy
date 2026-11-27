@@ -187,5 +187,9 @@ test("s6-ended-titles-are-the-plan-titles-of-the-task-ends-that-succeeded-in-ord
 });
 
 test("s6-first-session-ending-with-no-run-is-reported-as-a-failure-with-a-cause", () => {
-  assert.fail("not implemented: S6 reports a first session that ends with no run opened as a failure, with a cause");
+  const quitEarly = { label: "session 1", killed: false, notes: ["ClaudeExitError: claude exited with code 1 after 20s"], snapshots: [] };
+  const opened = { ...quitEarly, notes: [], snapshots: [snap("r1", "code", 1)] };
+
+  assert.throws(() => s6.assertFirstSessionOpenedRun(quitEarly), (err) => err instanceof SmokeError && /session 1/.test(err.message) && /no run/.test(err.message) && err.message.includes(quitEarly.notes[0]), "a first session with no run snapshots throws a SmokeError naming the session, that no run opened, and the session's own notes as the cause");
+  assert.doesNotThrow(() => s6.assertFirstSessionOpenedRun(opened), "a first session that opened a run passes");
 });
