@@ -144,6 +144,13 @@ test("the pr-draft lenses carry briefs: claims against the diff and the unit rec
   assert.match(prDraftBrief("permanence"), /git log/, "permanence reads the draft as git log");
   assert.match(prDraftBrief("permanence"), /year/, "a year from now");
 });
+test("lensMapProblems reports a problem naming the row, the lens and ignoreFields when it is not a list of non-empty strings", () => {
+  const withIgnore = (ignoreFields) => ({ ...REAL_LENS_MAP, rows: REAL_LENS_MAP.rows.map((row) => (row.row === "pr-draft" ? { ...row, lenses: row.lenses.map((lens) => (lens.name === "permanence" ? { ...lens, ignoreFields } : lens)) } : row)) });
+
+  assert.match(lensMapProblems(withIgnore("base")).join("\n"), /pr-draft.*permanence.*ignoreFields/, "a string is reported");
+  assert.match(lensMapProblems(withIgnore([""])).join("\n"), /pr-draft.*permanence.*ignoreFields/, "an empty field is reported");
+  assert.deepEqual(lensMapProblems(withIgnore(["base"])), [], "a list of fields passes");
+});
 test("lensMapProblems reports a problem naming the row and wiresAll when a row's wiresAll is not a boolean", () => {
   const withWiresAll = (wiresAll) => ({ ...REAL_LENS_MAP, rows: REAL_LENS_MAP.rows.map((row) => (row.row === "pr-draft" ? { ...row, wiresAll } : row)) });
 

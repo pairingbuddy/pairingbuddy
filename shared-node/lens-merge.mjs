@@ -44,6 +44,13 @@ const byRank = (a, b) => kindRank(a) - kindRank(b) || severityRank(a) - severity
 
 const hasFindings = (result) => result !== null && result !== undefined && Array.isArray(result.findings);
 
+// A finding whose `where` ends in a parenthesised field list, as in `draft.json (coordination, base)`, names those fields.
+// It is out of scope when the lens lists every one of them in ignoreFields: no redraft of the text can clear it.
+function namesOnlyIgnoredFields(lens, finding) {
+  const named = /\(([^()]*)\)\s*$/.exec(String(finding.where ?? ''))?.[1].split(',').map((field) => field.trim()).filter((field) => field !== '') ?? [];
+  return named.length > 0 && named.every((field) => (lens.ignoreFields ?? []).includes(field));
+}
+
 // config: { refute, maxRefuters, maxFindingsPerLens }, as in wiredLensConfig. How many top-ranked findings get a refuter;
 // null when the stage does not refute.
 function refuterCountOf({ refute, maxRefuters }) {
@@ -58,7 +65,8 @@ export function rankLensReturns(returns, config) {
   const refuterCount = refuterCountOf(config);
   const perLens = returns.map(({ lens, result }) => {
     const covered = hasFindings(result) && !(lens.needsCorpus === true && Array.isArray(config.corpus) && config.corpus.length === 0);
-    const ranked = (covered ? result.findings.map((finding, n) => tagFinding(lens.name, finding, n)) : []).sort(byRank);
+    const inScope = covered ? result.findings.filter((finding) => !namesOnlyIgnoredFields(lens, finding)) : [];
+    const ranked = inScope.map((finding, n) => tagFinding(lens.name, finding, n)).sort(byRank);
     const kept = config.maxFindingsPerLens === undefined ? ranked : ranked.slice(0, config.maxFindingsPerLens);
     return { lens: lens.name, covered, kept, dropped: ranked.length - kept.length };
   });

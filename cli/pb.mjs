@@ -1455,8 +1455,7 @@ function artifactCheck(args) {
 // A human at a terminal reads plain lines (statusText); a pipe, as a model's Bash call is, and --json get the JSON.
 const NO_RUN_ACTION = "No run is open: no run here, so go on to the workflow.";
 
-// pb unit open refuses a dirty tree, and the session asks the human about guidance before it gets there. So with no unit
-// open, the dirty files come first: the human is asked nothing only to be stopped after.
+// A unit with a finished task and no run open is waiting for its publish run.
 function unitHasFinishedTask(root) {
   try {
     return readUnitJson(root, "the plan cannot be read", "Nothing was written")?.tasks.length > 0;
@@ -1465,6 +1464,8 @@ function unitHasFinishedTask(root) {
   }
 }
 
+// pb unit open refuses a dirty tree, and the session asks the human about guidance before it gets there. So with no unit
+// open, the dirty files come first: the human is asked nothing only to be stopped after.
 function noRunAnswer() {
   let root;
   try {
