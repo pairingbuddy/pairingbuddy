@@ -1,6 +1,9 @@
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
+import { openQuestions } from "../../shared-node/questions.mjs";
 import assert from "node:assert/strict";
 import { isDoubtReason } from "../../shared-node/gates.mjs";
 import * as s3 from "../smoke/s3.mjs";
@@ -11,20 +14,65 @@ import * as s9 from "../smoke/s9.mjs";
 // Tests for the publish gate outcome each live smoke fixes in its own setup (tests/smoke/s3.mjs, s4.mjs, s5.mjs, s6.mjs, s9.mjs).
 // The live runs are by hand and are not test cases here.
 
-test("s3-setup-fixes-the-publish-gate-to-ask-whatever-the-model-leaves-open", () => {
-  const fixed = { outcome: s3.PUBLISH_GATE_OUTCOME, reason: s3.PUBLISH_GATE_ASK_REASON };
+const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
 
-  assert.equal(fixed.outcome, "ask", "S3's setup names the outcome it fixes at G:publish as ask, a constant of the script and not something read from the model's run");
-  assert.equal(typeof fixed.reason, "string", "S3's setup names the reason the gate asks for");
-  assert.ok(isDoubtReason(fixed.reason), `the fixed reason "${fixed.reason}" is one the gate asks for on its own, an open doubt`);
-  assert.notEqual(fixed.reason, s4.LENS_REASON, "the fixed reason is not the missing lens record, which S3 never answers");
+function withRepo(body) {
+  const repo = mkdtempSync(join(tmpdir(), "smoke-gate-"));
+  try {
+    mkdirSync(join(repo, ".pairingbuddy", "run"), { recursive: true });
+    writeFileSync(join(repo, ".pairingbuddy", "run", "unit.json"), `${JSON.stringify({ tasks: [] })}\n`);
+    body(repo);
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
+}
+
+test("s3-setup-fixes-the-publish-gate-to-ask-whatever-the-model-leaves-open", () => {
+  withRepo((repo) => {
+    s3.fixPublishGate(repo, s3.PUBLISH_GATE_OUTCOME);
+
+    const unit = readJson(join(repo, ".pairingbuddy", "run", "unit.json"));
+    const open = openQuestions(unit).kept;
+    assert.equal(s3.PUBLISH_GATE_OUTCOME, "ask", "S3 fixes the outcome ask");
+    assert.equal(open.length, 1, "the setup leaves exactly one open question in unit.json");
+    assert.equal(open[0].ambiguity, s3.PUBLISH_GATE_ASK_REASON, "the open question is the fixed reason");
+    assert.ok(isDoubtReason(s3.PUBLISH_GATE_ASK_REASON), "the fixed reason is one the gate asks for on its own, an open doubt");
+    assert.notEqual(s3.PUBLISH_GATE_ASK_REASON, s4.LENS_REASON, "the fixed reason is not the missing lens record");
+  });
+});
+
+test("s3-setup-fixing-ask-twice-leaves-one-open-question", () => {
+  withRepo((repo) => {
+    s3.fixPublishGate(repo, "ask");
+    const once = readFileSync(join(repo, ".pairingbuddy", "run", "unit.json"), "utf8");
+
+    s3.fixPublishGate(repo, "ask");
+
+    assert.equal(readFileSync(join(repo, ".pairingbuddy", "run", "unit.json"), "utf8"), once, "a second call changes nothing");
+  });
 });
 
 test("s4-setup-fixes-the-publish-gate-to-pass-whatever-the-model-leaves-open", () => {
-  const fixed = { outcome: s4.PUBLISH_GATE_OUTCOME };
+  withRepo((repo) => {
+    s4.fixPublishGate(repo, s4.PUBLISH_GATE_OUTCOME);
 
-  assert.equal(fixed.outcome, "pass", "S4's setup names the outcome it fixes at G:publish as pass, a constant of the script and not something read from the model's run");
-  assert.notEqual(fixed.outcome, s3.PUBLISH_GATE_OUTCOME, "S4 fixes the opposite outcome to S3, which asks");
+    const guidance = readJson(join(repo, ".pairingbuddy", "human-guidance.json")).guidance;
+    const unit = readJson(join(repo, ".pairingbuddy", "run", "unit.json"));
+    assert.equal(s4.PUBLISH_GATE_OUTCOME, "pass", "S4 fixes the outcome pass");
+    assert.equal(guidance.length, 1, "the setup writes one guidance entry");
+    assert.match(guidance[0].feedback, /Leave no question open/, "the guidance tells the model to leave no question open");
+    assert.equal(guidance[0].persistent, true, "the guidance carries over");
+    assert.equal(openQuestions(unit).count, 0, "the setup opens no question");
+  });
+});
+
+test("s4-setup-fixing-pass-twice-writes-the-guidance-once", () => {
+  withRepo((repo) => {
+    s4.fixPublishGate(repo, "pass");
+    s4.fixPublishGate(repo, "pass");
+
+    assert.equal(readJson(join(repo, ".pairingbuddy", "human-guidance.json")).guidance.length, 1, "a second call adds no second entry");
+  });
 });
 
 test("smoke-fixed-gate-outcome-matches-what-each-smoke-asserts", () => {
