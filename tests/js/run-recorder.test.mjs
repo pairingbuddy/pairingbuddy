@@ -343,8 +343,30 @@ test("poll-does-not-throw-when-artifacts-vanish-midway-through-the-copy", (t) =>
   }
 });
 
-test("poll-skips-the-copy-when-the-artifacts-folder-is-already-gone", () => {
-  assert.fail("not implemented: when the artifacts folder is already gone, poll records nothing for that tick and later polls still work");
+test("poll-skips-the-copy-when-the-artifacts-folder-is-already-gone", (t) => {
+  const { repo, ledger } = repoWithLedger(t);
+  const taskDir = join(repo, ".pairingbuddy", "run", "task");
+  const stagesDone = (seq) => JSON.stringify({ seq, stage: { name: "code-scenarios", status: "done" }, stages: [{ name: "code-scenarios", status: "done", attempt: 1 }] });
+  writeFileSync(ledger, stagesDone(1));
+  const out = join(tempDir(t), "rec");
+  const sut = new s4.ScenariosRecorder(repo, out, { intervalMs: 3_600_000 }).start();
+
+  try {
+    assert.doesNotThrow(() => sut.poll(), "a missing artifacts folder must not make poll throw");
+    assert.equal(sut.captured, null, "nothing is recorded for a tick with no artifacts folder");
+    assert.equal(existsSync(join(out, "scenarios", "ledger.json")), false, "no half-made capture is left behind");
+
+    mkdirSync(join(taskDir, "artifacts"));
+    writeFileSync(join(taskDir, "artifacts", "late.json"), "{}");
+    writeFileSync(join(taskDir, "report.json"), "{}");
+    writeFileSync(ledger, stagesDone(2));
+    sut.poll();
+
+    assert.equal(sut.last.seq, 2, "later polls still read the ledger");
+    assert.notEqual(sut.captured, null, "a later poll captures once the folder is there");
+  } finally {
+    sut.stop();
+  }
 });
 
 test("copy-keeps-artifacts-captured-before-task-end-removed-the-folder", () => {
