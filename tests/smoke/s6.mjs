@@ -212,6 +212,7 @@ export const KILL_RUN_CAP_USD = 1.5;
 // Human answers across the whole plan: S4's four per task-to-PR, for two tasks and two publishes.
 export const MAX_HUMAN_APPROVALS = 8;
 const PUBLISH_GATE = "G:publish";
+export const PUBLISH_GATE_OUTCOME = "pass";
 const KILL_POLL_MS = 20;
 
 const PROMPTS = {

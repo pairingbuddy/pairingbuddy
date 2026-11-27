@@ -24,6 +24,7 @@ import { LENS_REASON, MAX_HUMAN_APPROVALS, RUN_TIMEOUT_MS, assertCleanEnv, asser
 
 export const TASK = "Refactor line_total in cart.py: rename p, q and t to price, quantity and total, and name the 1.25 VAT rate as a module constant. Behaviour must not change; the existing test is the whole check.";
 const PUBLISH_GATE = "G:publish";
+export const PUBLISH_GATE_OUTCOME = "pass";
 
 const LENS_MAP = JSON.parse(readFileSync(new URL("../../contracts/lenses.json", import.meta.url), "utf8"));
 const STAGES = ["intake", "code-refactor-scope", "code-refactor-apply", "code-safety-net"];
