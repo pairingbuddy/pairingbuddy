@@ -126,6 +126,11 @@ export function assertHumanStop({ plan, refusal, titlesRun, publishSeen, creates
   return { stoppedAt: HUMAN_TASK };
 }
 
+// A session that ends with no run snapshot opened no run: report it with the session's own notes as the cause.
+export function assertFirstSessionOpenedRun({ label, snapshots, notes }) {
+  check(snapshots.length > 0, `${label} opened no run${notes.length > 0 ? `: ${notes.join("; ")}` : ""}`);
+}
+
 const parsedOrNull = (text) => {
   try {
     return JSON.parse(text);
@@ -375,6 +380,7 @@ async function runS6(budget, record, out, pluginDir) {
     result.phases.handTicked = assertHandTickRefused(handTickedRefusal(record, repo, gh, pluginDir));
 
     const first = await driveSession(ctx, "session 1", PROMPTS.start, { env: runEnv(gh.env()) });
+    assertFirstSessionOpenedRun(first);
     const unitA = readUnitOrNull(repo);
     result.phases.humanStop = assertHumanStop({
       plan: readPlan(repo),
