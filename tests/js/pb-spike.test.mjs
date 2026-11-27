@@ -1,9 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { makeRepo } from "./cli-repo-fixture.mjs";
+import { readLedger, writeLedger } from "../../shared-node/ledger.mjs";
+import { makeRepo, pb as pbCli, env as cliEnv } from "./cli-repo-fixture.mjs";
+import { withIntake } from "./ledger-fixture.mjs";
 import { pbFrom, spikePlugin } from "./spike-plugin-fixture.mjs";
 
 // Scenario spike-state-verb: pb spike state reports unit progress from the ledger.
@@ -69,5 +73,28 @@ test("spike-state-extra-argument-is-a-usage-error", (t) => {
 });
 
 test("spike-still-opens-no-publish-run", () => {
-  throw new Error("not implemented: a spike's task end still reports closed and next-action names no publish run");
+  const repo = makeRepo({ openTask: false, remote: true });
+  assert.equal(pbCli(repo, "unit", "open", "--type", "spike", "--slug", "x").code, 0, "unit open");
+  assert.equal(pbCli(repo, "run", "open", "--kind", "code").code, 0, "run open");
+  const head = execFileSync("git", ["rev-parse", "HEAD"], { cwd: repo.dir, encoding: "utf8", env: cliEnv() }).trim();
+  const configText = readFileSync(join(repo.dir, ".pairingbuddy", "test-config.json"), "utf8");
+  const ledgerPath = join(repo.dir, ".pairingbuddy", "run", "task", "ledger.json");
+  writeLedger(ledgerPath, withIntake({
+    ...readLedger(ledgerPath),
+    taskType: "spike",
+    task: "Task A",
+    configHash: createHash("sha256").update(configText).digest("hex"),
+    stage: { name: "code-spike-document", status: "done", runId: "wf_2", attempt: 1, startedAt: null },
+    stages: ["code-spike-unit", "code-spike-document"].map((name) => ({ name, status: "done", attempt: 1 })),
+    gates: { "G:unit": { source: "auto" }, "G:task-end": { source: "auto" } },
+    tests: { full: { stage: "code-spike-document", attempt: 1, passed: true, red: false, runs: [], head } },
+  }));
+
+  const ended = pbCli(repo, "task", "end");
+  const printed = JSON.parse(ended.stdout || "{}");
+  const { action } = JSON.parse(pbCli(repo, "status", "--action").stdout);
+
+  assert.equal(ended.code, 0, `task end succeeds, stderr ${ended.stderr}`);
+  assert.equal(printed.closed, "kept-local", "a spike's task end reports the unit closed");
+  assert.doesNotMatch(action ?? "", /run open --kind publish/, "after a spike task ends, the next action names no publish run");
 });
