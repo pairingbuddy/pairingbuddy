@@ -53,27 +53,9 @@ test("s3-setup-fixing-ask-twice-leaves-one-open-question", () => {
   });
 });
 
-test("s4-setup-fixes-the-publish-gate-to-pass-whatever-the-model-leaves-open", () => {
-  withRepo((repo) => {
-    s4.fixPublishGate(repo, s4.PUBLISH_GATE_OUTCOME);
-
-    const guidance = readJson(join(repo, ".pairingbuddy", "human-guidance.json")).guidance;
-    const unit = readJson(join(repo, ".pairingbuddy", "run", "unit.json"));
-    assert.equal(s4.PUBLISH_GATE_OUTCOME, "pass", "S4 fixes the outcome pass");
-    assert.equal(guidance.length, 1, "the setup writes one guidance entry");
-    assert.match(guidance[0].feedback, /Leave no question open/, "the guidance tells the model to leave no question open");
-    assert.equal(guidance[0].persistent, true, "the guidance carries over");
-    assert.equal(openQuestions(unit).count, 0, "the setup opens no question");
-  });
-});
-
-test("s4-setup-fixing-pass-twice-writes-the-guidance-once", () => {
-  withRepo((repo) => {
-    s4.fixPublishGate(repo, "pass");
-    s4.fixPublishGate(repo, "pass");
-
-    assert.equal(readJson(join(repo, ".pairingbuddy", "human-guidance.json")).guidance.length, 1, "a second call adds no second entry");
-  });
+test("s4-setup-shares-s3s-publish-gate-setup-and-states-the-outcome-pass", () => {
+  assert.equal(s4.PUBLISH_GATE_OUTCOME, "pass", "S4 fixes the outcome pass");
+  assert.equal(s4.fixPublishGate, s3.fixPublishGate, "S4 re-exports the one setup step S3 owns, so no smoke has its own copy of the gate steering");
 });
 
 test("smoke-fixed-gate-outcome-matches-what-each-smoke-asserts", () => {
