@@ -3,6 +3,10 @@
 import "./isolated-tmpdir.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { pb } from "./cli-repo-fixture.mjs";
+import { draftKey, repoWithDrafts } from "./publish-fixture.mjs";
 import { lintDraft, loadPrLintDefaults, PrLintConfigRefused } from "../../shared-node/pr-lint.mjs";
 
 const TEMPLATE = "{type}: {summary}";
@@ -272,6 +276,40 @@ test("words-split-on-any-whitespace", () => {
   assert.equal(failureOf(result, "word-count")?.text, "3 words exceeds 2");
 });
 
+// The shapes S6 recorded for unit B, stacked on unit A's open PR: a feat title, a body with Summary, Impact, Changes and
+// Verification, a base that is unit A's branch, and a coordination note naming the PR to merge first.
+const STACKED_DRAFT = {
+  title: "feat: Add discounted_total for a price, percent and quantity",
+  body: [
+    "## Summary",
+    "",
+    "Adds `discounted_total(price, percent, quantity)`, which gives the total cost of several items after a percentage discount. It builds on `apply_discount`.",
+    "",
+    "## Impact",
+    "",
+    "Callers can get a discounted total for a quantity of items. Existing discount behaviour is unchanged.",
+    "",
+    "## Changes",
+    "",
+    "- `discounted_total` returns the discounted unit price multiplied by the quantity.",
+    "- A test checks that `discounted_total(100, 10, 2)` returns 180.",
+    "",
+    "## Verification",
+    "",
+    "The full test suite passes at the head commit.",
+    "",
+  ].join("\n"),
+  base: "fix/discount-fix",
+  coordination: "Stacked on the discount fix PR (https://github.com/example/repo/pull/1). Merge that PR first, then retarget this one to main.",
+};
+
 test("pr-draft-stacked-unit-draft-passes-lint-first-time", () => {
-  throw new Error("not implemented: a PR draft for a unit stacked on an open PR, built from a small fixture under tests/ that copies S6's recorded shapes, passes pb pr lint");
+  const { repo, runDir } = repoWithDrafts({ titles: { 1: STACKED_DRAFT.title }, body: STACKED_DRAFT.body, coordination: STACKED_DRAFT.coordination });
+  const key = draftKey(1);
+  writeFileSync(join(runDir, "task", "artifacts", `${key}.json`), JSON.stringify({ pb_key: key, ...STACKED_DRAFT, labels: [] }));
+
+  const result = pb(repo, "pr", "lint");
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout).failures, [], "the stacked unit's first draft raises no lint failure, so no fix loop starts");
 });
