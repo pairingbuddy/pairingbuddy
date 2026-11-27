@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -158,5 +158,26 @@ test("s4-s5-s6-fix-publish-gate-before-run", () => {
 });
 
 test("no-smoke-guidance-text-sets-gate-outcome", () => {
-  throw new Error("not implemented: no smoke writes human guidance text to steer the publish gate's outcome, and a smoke with the outcome pass is not changed by a model that leaves a question open");
+  const smokes = { s3, s4, s5, s6, s9 };
+
+  for (const [name, sut] of Object.entries(smokes)) {
+    for (const outcome of ["ask", "pass"]) {
+      withRepo((repo) => {
+        sut.fixPublishGate(repo, outcome);
+
+        const guidancePath = join(repo, ".pairingbuddy", "human-guidance.json");
+        const entries = existsSync(guidancePath) ? readJson(guidancePath).guidance : [];
+        assert.deepEqual(entries, [], `${name} fixing ${outcome} writes no human guidance text to steer the gate`);
+      });
+    }
+
+    const source = readFileSync(fileURLToPath(new URL(`../smoke/${name}.mjs`, import.meta.url)), "utf8");
+    assert.doesNotMatch(source, /human-guidance/, `${name} does not write the human guidance file`);
+  }
+
+  withRepo((repo) => {
+    s4.fixPublishGate(repo, "pass");
+    const unit = readJson(join(repo, ".pairingbuddy", "run", "unit.json"));
+    assert.equal(openQuestions(unit).count, 0, "with the outcome pass the setup itself opens no question, and holdPublishGate answers any the model defers");
+  });
 });
