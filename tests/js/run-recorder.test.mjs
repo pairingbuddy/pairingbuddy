@@ -369,8 +369,25 @@ test("poll-skips-the-copy-when-the-artifacts-folder-is-already-gone", (t) => {
   }
 });
 
-test("copy-keeps-artifacts-captured-before-task-end-removed-the-folder", () => {
-  assert.fail("not implemented: artifacts already copied before task end removed the folder stay in the recording");
+test("copy-keeps-artifacts-captured-before-task-end-removed-the-folder", (t) => {
+  const { repo } = repoWithLedger(t);
+  const artifacts = join(repo, ".pairingbuddy", "run", "task", "artifacts");
+  mkdirSync(join(artifacts, "nested"), { recursive: true });
+  writeFileSync(join(artifacts, "early.json"), '{"early":true}');
+  writeFileSync(join(artifacts, "nested", "deep.json"), '{"deep":true}');
+  const out = join(tempDir(t), "rec");
+  const sut = new s4.ScenariosRecorder(repo, out, { intervalMs: 3_600_000 }).start();
+
+  try {
+    sut.poll();
+    rmSync(artifacts, { recursive: true, force: true });
+
+    assert.doesNotThrow(() => sut.poll(), "a poll after task end removed the folder must not throw");
+    assert.equal(readFileSync(join(out, "all-artifacts", "early.json"), "utf8"), '{"early":true}', "the file copied before the folder went stays in the recording");
+    assert.equal(readFileSync(join(out, "all-artifacts", "nested", "deep.json"), "utf8"), '{"deep":true}', "a nested file copied before the folder went stays too");
+  } finally {
+    sut.stop();
+  }
 });
 
 test("copy-still-captures-the-artifacts-folder-while-it-stays-in-place", () => {
