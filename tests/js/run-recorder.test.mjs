@@ -390,8 +390,24 @@ test("copy-keeps-artifacts-captured-before-task-end-removed-the-folder", (t) => 
   }
 });
 
-test("copy-still-captures-the-artifacts-folder-while-it-stays-in-place", () => {
-  assert.fail("not implemented: when the artifacts folder stays in place, the copy puts its files into the recording");
+test("copy-still-captures-the-artifacts-folder-while-it-stays-in-place", (t) => {
+  const { repo } = repoWithLedger(t);
+  const artifacts = join(repo, ".pairingbuddy", "run", "task", "artifacts");
+  mkdirSync(join(artifacts, "nested"), { recursive: true });
+  writeFileSync(join(artifacts, "stage.json"), '{"stage":1}');
+  writeFileSync(join(artifacts, "nested", "deep.json"), '{"deep":true}');
+  const out = join(tempDir(t), "rec");
+  const sut = new s4.ScenariosRecorder(repo, out, { intervalMs: 3_600_000 }).start();
+
+  try {
+    sut.poll();
+
+    assert.equal(readFileSync(join(out, "all-artifacts", "stage.json"), "utf8"), '{"stage":1}', "a top-level file is copied into the recording");
+    assert.equal(readFileSync(join(out, "all-artifacts", "nested", "deep.json"), "utf8"), '{"deep":true}', "a nested file is copied too");
+    assert.equal(readFileSync(join(artifacts, "stage.json"), "utf8"), '{"stage":1}', "the live artifacts are left as they were");
+  } finally {
+    sut.stop();
+  }
 });
 
 test("failed-copy-of-a-done-stage-is-retried-on-a-later-poll-not-marked-captured", () => {
