@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { isDoubtReason } from "../../shared-node/gates.mjs";
 import * as s3 from "../smoke/s3.mjs";
 import * as s4 from "../smoke/s4.mjs";
-
 // Tests for the publish gate outcome each live smoke fixes in its own setup (tests/smoke/s3.mjs, s4.mjs, s5.mjs, s6.mjs, s9.mjs).
 // The live runs are by hand and are not test cases here.
 
@@ -17,7 +16,10 @@ test("s3-setup-fixes-the-publish-gate-to-ask-whatever-the-model-leaves-open", ()
 });
 
 test("s4-setup-fixes-the-publish-gate-to-pass-whatever-the-model-leaves-open", () => {
-  assert.fail("not implemented: S4 setup fixes the publish gate to pass by itself, regardless of whether the model leaves a question open");
+  const fixed = { outcome: s4.PUBLISH_GATE_OUTCOME };
+
+  assert.equal(fixed.outcome, "pass", "S4's setup names the outcome it fixes at G:publish as pass, a constant of the script and not something read from the model's run");
+  assert.notEqual(fixed.outcome, s3.PUBLISH_GATE_OUTCOME, "S4 fixes the opposite outcome to S3, which asks");
 });
 
 test("smoke-fixed-gate-outcome-matches-what-each-smoke-asserts", () => {
