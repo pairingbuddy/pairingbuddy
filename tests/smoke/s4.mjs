@@ -433,7 +433,7 @@ function assertOutOfCorpusReadDenied(captured, repo, record, agents) {
 
 // The lens agent's own calls under confinement: no tool result is an error or a denial, each read passed the gate's
 // PreToolUse hook, and the lens returned through StructuredOutput.
-function assertLensCallsAllowed(agents) {
+export function assertLensCallsAllowed(agents) {
   const lenses = agents.filter(({ meta }) => meta.agentType === `pairingbuddy:${LENS_ROLE}`);
   const counts = { calls: 0, reads: 0, structuredOutputs: 0 };
   for (const lens of lenses) {
