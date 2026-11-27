@@ -85,6 +85,8 @@ const STALE_DOCS = {
 export const MAX_HUMAN_APPROVALS = 4;
 // G:publish asking for this reason means the lens-record rule failed, which S4 never answers for the human.
 export const LENS_REASON = "no lens record yet for the safety net";
+// The outcome S4's setup fixes at G:publish: the gate passes by itself, whatever the model leaves open.
+export const PUBLISH_GATE_OUTCOME = "pass";
 // The whole run, scenarios to a draft PR, is longer than one S2 task.
 export const RUN_TIMEOUT_MS = 45 * 60_000;
 // What pb stage finish records for the safety net: names, models and counts, never a finding's words.
