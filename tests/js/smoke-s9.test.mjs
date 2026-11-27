@@ -66,3 +66,7 @@ test("s9-passes-six-dollar-cap-to-shared-clamp", () => {
   assert.equal(above.budgetUsd, 6, "a requested budget of 9 is held at the $6 cap of S9");
   assert.equal(below.budgetUsd, 2, "a requested budget of 2 stays 2, so the cap is a clamp and not a constant");
 });
+
+test("s9-setup-fixes-the-publish-gate-to-pass-whatever-the-model-leaves-open", () => {
+  assert.fail("not implemented: S9 setup fixes the publish gate to pass by itself, regardless of whether the model leaves a question open");
+});

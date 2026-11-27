@@ -313,3 +313,23 @@ test("structuredCalls skips a transcript it cannot read", (t) => {
 
   assert.deepEqual(structuredCalls([dir], 0), []);
 });
+
+test("poll-does-not-throw-when-artifacts-vanish-midway-through-the-copy", () => {
+  assert.fail("not implemented: when the artifacts folder disappears or the copy throws while copying, poll does not throw and the process does not crash");
+});
+
+test("poll-skips-the-copy-when-the-artifacts-folder-is-already-gone", () => {
+  assert.fail("not implemented: when the artifacts folder is already gone, poll records nothing for that tick and later polls still work");
+});
+
+test("copy-keeps-artifacts-captured-before-task-end-removed-the-folder", () => {
+  assert.fail("not implemented: artifacts already copied before task end removed the folder stay in the recording");
+});
+
+test("copy-still-captures-the-artifacts-folder-while-it-stays-in-place", () => {
+  assert.fail("not implemented: when the artifacts folder stays in place, the copy puts its files into the recording");
+});
+
+test("failed-copy-of-a-done-stage-is-retried-on-a-later-poll-not-marked-captured", () => {
+  assert.fail("not implemented: a failed copy of a done stage is retried on a later poll rather than recorded as captured with missing files");
+});

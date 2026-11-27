@@ -185,3 +185,7 @@ test("s6-ended-titles-are-the-plan-titles-of-the-task-ends-that-succeeded-in-ord
 
   assert.deepEqual(s6.endedTitles(taskEnds), [s6.TASK_1, null, s6.TASK_3], "a refusal is skipped, a success with no plan reads as null, and another pb call's ok line in the same output is not a task end");
 });
+
+test("s6-first-session-ending-with-no-run-is-reported-as-a-failure-with-a-cause", () => {
+  assert.fail("not implemented: S6 reports a first session that ends with no run opened as a failure, with a cause");
+});
