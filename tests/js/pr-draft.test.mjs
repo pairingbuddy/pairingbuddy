@@ -562,6 +562,16 @@ test("pr-draft-prompts-say-their-paths-are-relative-to-the-project-root", async 
   }
 });
 
-test("pr-draft-artifact-fix-rollback-cause-pinned", () => {
-  throw new Error("not implemented: for the sequence recorded in S6's second PR draft, the same pr-draft fix group is not rolled back as kind artifact more than once for one finding");
+// S6's second PR draft was stacked on the first, so its draft carried a base and a coordination comment. The permanence lens,
+// told to flag stacking notes, flagged those two fields as a high finding. A redraft cannot clear that finding: the stack
+// needs the base, and the coordination comment is where text true only while the PR is open belongs. The course-checker
+// rejected five redrafts in a row for it, each rolled back as an artifact fix, and the stage hit its cap of 5.
+test("pr-draft-artifact-fix-rollback-cause-pinned", async () => {
+  const { calls } = await runStage();
+
+  const permanence = calls.find((call) => call.opts.agentType === "pairingbuddy:lens" && lensNameOf(call) === "permanence");
+  const brief = JSON.parse(blockOf(permanence.prompt, "brief"));
+  assert.match(brief, /`?coordination`?/, "the permanence brief names the coordination field as not part of the merged text");
+  assert.match(brief, /`?base`?/, "the permanence brief names the base branch as not part of the merged text");
+  assert.match(brief, /(do not|never|not) flag|outside what (you|this lens) (judge|check)|not part of/i, "the brief tells the lens not to flag those fields");
 });
