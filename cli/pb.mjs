@@ -34,8 +34,9 @@ import { isHumanTitle, parsePlan, planStep, unitStates } from "../shared-node/pl
 import { shellWord } from "../shared-node/shell-word.mjs";
 import { findRunRoot } from "../shared-node/run-root.mjs";
 import { HUMAN_WAIT_FILE, humanLinesIn } from "../shared-node/human-wait.mjs";
+import { CRASH_FILE } from "../shared-node/crash.mjs";
 import { KEY_TOKEN, buildKey, parseKey } from "../shared-node/keys.mjs";
-import { nextAction, runStatus, statusText } from "../shared-node/next-action.mjs";
+import { runStatus, statusText, actionFor, seenRun } from "../shared-node/next-action.mjs";
 import { stageRun } from "../shared-node/plain-names.mjs";
 import { needsTestSelection } from "../shared-node/stage-graph.mjs";
 import { LENS_MAP, buildReport, rolledBackCount, closeStage, finishProblems, keptIntakeReturn, lensRecordOf, newestReturn, newestReturnMatching, perTestOf, readReportOf, readReturn, refactorSteps, returnsAt, standingScenariosKey, standingScope, unknownSpend, writeReport } from "../shared-node/stage-run.mjs";
@@ -2070,9 +2071,9 @@ function status(args) {
   if (withAction && !hasRun()) return noRunAnswer();
   const { root, path } = runLedgerPath();
   const contract = loadStages(PLUGIN_ROOT);
-  const ledger = readLedger(path);
+  const ledger = seenRun(readLedger(path), dirname(path));
   const state = runStatus(contract, ledger, artifactsDirOf(root));
-  const result = withAction ? { ok: true, ...state, action: nextAction(contract, ledger, root, PLUGIN_ROOT) } : { ok: true, ...state };
+  const result = withAction ? { ok: true, ...state, action: actionFor(contract, ledger, root, PLUGIN_ROOT) } : { ok: true, ...state };
   if (args.includes("--json") || !process.stdout.isTTY) return result;
   return new PlainText(statusText(state, { owner: ledger.owner.sessionId, lastSeen: ledger.owner.lastSeen, action: result.action }));
 }
@@ -3488,17 +3489,46 @@ function clearHumanWait(name) {
   }
 }
 
+// The open run's crash file, else undefined: with no run open there is no view to tell.
+function crashPath() {
+  const root = findRunRoot(process.cwd());
+  const task = root === null ? null : join(root, ".pairingbuddy", "run", "task");
+  return task !== null && existsSync(task) ? join(task, CRASH_FILE) : undefined;
+}
+
+// Never throws: the failure must reach the session whatever happens here.
+function keepCrash(name, e) {
+  try {
+    const path = crashPath();
+    if (path !== undefined) writeFileSync(path, `${JSON.stringify({ verb: name, message: String(e?.message ?? e), at: new Date().toISOString() }, null, 2)}\n`);
+  } catch {
+    // The failure stands as it is.
+  }
+}
+
+function clearCrash(name) {
+  try {
+    const path = crashPath();
+    if (path !== undefined && existsSync(path) && JSON.parse(readFileSync(path, "utf8")).verb === name) rmSync(path, { force: true });
+  } catch {
+    // A crash file that does not read is overwritten by the next crash, and goes with the run.
+  }
+}
+
 const REFUSALS = [Refusal, LedgerRefused, TestRunRefused, CheckpointRefused, PlanRefused, RollbackRefused];
 
 async function runVerb(name, args) {
   try {
     const result = await VERBS[name](args);
     clearHumanWait(name);
+    clearCrash(name);
     return result;
   } catch (e) {
     if (e instanceof LedgerShaMismatch) throw keptWait(name, new Refusal(shaMismatchRemedy(e.message, findRunRoot(process.cwd()))));
     if (e instanceof ConfigHashChanged) throw keptWait(name, configWait(e));
-    throw REFUSALS.some((kind) => e instanceof kind) ? keptWait(name, e) : e;
+    if (REFUSALS.some((kind) => e instanceof kind)) throw keptWait(name, e);
+    if (!(e instanceof UsageError)) keepCrash(name, e);
+    throw e;
   }
 }
 
