@@ -140,7 +140,7 @@ function gitGlobals(words, before = []) {
 // gh's words split into the group and subcommand (past any flags, -R/--repo and --hostname taking a word, wherever they
 // stand before the subcommand) and the words after the subcommand. For `api` the subcommand slot holds the endpoint, so
 // `after` is read from the group on.
-function ghParts(words) {
+export function ghParts(words) {
   const positional = [];
   let i = 0;
   for (; i < words.length && positional.length < 2; i += 1) {
@@ -361,10 +361,12 @@ function classifySymbolicRef(tail) {
   return first === "HEAD" && (second !== undefined || hasShortOption(tail, "d")) ? [{ kind: "branch-change" }] : [];
 }
 
-// `rebase <upstream> <branch>` checks <branch> out first; --root does the same with one operand.
+// `rebase <upstream> <branch>` checks <branch> out first; --root does the same with one operand. When <branch> is the
+// branch already checked out, nothing switches: decide lets it through (keeps names it).
 function classifyRebase(tail) {
   const given = operands(tail, ["--onto", "-x", "--exec", "-s", "--strategy", "-X", "--strategy-option", "-C"]);
-  return given.length >= 2 || (given.length >= 1 && hasLongOption(tail, "--root")) ? [{ kind: "branch-change" }] : [];
+  if (given.length >= 2) return [{ kind: "branch-change", keeps: given[1] }];
+  return given.length >= 1 && hasLongOption(tail, "--root") ? [{ kind: "branch-change", keeps: given[0] }] : [];
 }
 
 // `stash branch` creates and switches to a branch; `stash drop` and `stash clear` lose work the other worktrees share.
@@ -418,7 +420,7 @@ const GIT_VERBS = {
 };
 
 // The verb of a git call, past its global options and any inline alias, and the words after it.
-function gitVerb(rest, before = []) {
+export function gitVerb(rest, before = []) {
   const { globals, args } = gitGlobals(rest, before);
   const [word, ...after] = args;
   if (word === undefined) return { globals, verb: undefined, tail: [] };
@@ -499,6 +501,13 @@ function ghReadsOnly({ group, sub, after }) {
   return GH_READ_ONLY[group]?.includes(sub) ?? false;
 }
 
+// True when a git or gh call only reads.
+export function readsOnly(call) {
+  if (call.name === "gh") return ghReadsOnly(ghParts(call.rest));
+  const { verb, tail } = gitVerb(call.rest, call.before);
+  return verb === undefined || gitReadsOnly(verb, tail);
+}
+
 // True when a subagent may make this call during a run: it reads, or it is a working-tree form the table lets through
 // (checkout, restore and switch with a single file; creating a branch or a worktree), as kinds gave it.
 function allowedForSubagent(call, kinds) {
@@ -529,7 +538,7 @@ const KNOWN_GIT = new Set([
 const KNOWN_GH = new Set(["pr", "issue", "repo", "run", "api", "release", "workflow", "auth", "gist", "label", "project", "secret", "variable", "cache", "codespace", "ruleset", "extension", "alias", "config", "browse", "status", "search", "ssh-key", "gpg-key", "org", "help", "version"]);
 
 // Whether the words after a git or gh found off the command word start a known verb.
-function recognizes(name, rest) {
+export function recognizes(name, rest) {
   if (name === "git") return KNOWN_GIT.has(gitVerb(rest).verb);
   return KNOWN_GH.has(ghParts(rest).group);
 }
@@ -551,6 +560,7 @@ function isProtectedPush({ broad, targets }, protectedList, branch, { unknownTar
 // picks the push target.
 export function decide({ runState, context, invocation, protectedBranches: protectedList = ["main", "master"], currentBranch: branch = null, unknownTarget = false, configuredPush = false }) {
   for (const entry of invocation) {
+    if (entry.kind === "branch-change" && entry.keeps !== undefined && branch !== null && entry.keeps === branch) continue;
     const kind = entry.kind === "push" && isProtectedPush(entry, protectedList, branch, { unknownTarget, configuredPush }) ? "push-protected" : entry.kind;
     if (D17_TABLE[kind][runState][context] === D) return { kind, reason: REASONS[kind](runState) };
   }
@@ -585,7 +595,7 @@ function repoOverrides({ name, rest, before }) {
 }
 
 // What the call's directory, --git-dir and --work-tree say about the repo, or null when a word cannot be read.
-function callRepo(call, cwd) {
+export function callRepo(call, cwd) {
   const dir = callDirectory(call, cwd);
   if (dir === null) return null;
   const { gitDir, workTree } = repoOverrides(call);
@@ -618,6 +628,14 @@ function withWholeTreePaths(call, cwd) {
   return { ...call, rest: call.rest.map((word) => (looksLikePath(word) && resolve(found.dir, expandHome(word)) === found.repo.top ? "." : word)) };
 }
 
+// A rebase that names a branch to keep needs the branch checked out, read from the repo's files; nothing else does.
+function keptBranchFacts(call, cwd, invocation) {
+  if (!invocation.some(({ keeps }) => keeps !== undefined)) return {};
+  const found = callRepo(call, cwd);
+  if (found === null || found.repo === null || !refsAreFiles(found.repo.gitDir)) return {};
+  return { currentBranch: currentBranch(found.repo.gitDir) };
+}
+
 const needsFacts = (runState, context) => runState === "none" && context === "subagent";
 
 // The reason to deny this Bash command, or null. runState is "none", "run" or "unit".
@@ -628,7 +646,7 @@ export function d17Denial({ command, cwd, runState, isSubagent }) {
     const call = withWholeTreePaths(found, cwd);
     const invocation = classify(call, { strict });
     if (invocation.length === 0) continue;
-    const facts = needsFacts(runState, context) && invocation.some(({ kind }) => kind === "push") ? branchFacts(call, cwd) : {};
+    const facts = needsFacts(runState, context) && invocation.some(({ kind }) => kind === "push") ? branchFacts(call, cwd) : keptBranchFacts(call, cwd, invocation);
     const verdict = decide({ runState, context, invocation, ...facts });
     if (verdict !== null) return verdict.reason;
   }

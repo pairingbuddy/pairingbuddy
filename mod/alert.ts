@@ -1,7 +1,7 @@
 import type { EngineInterface, PluginOptions } from 'claude-code'
 import type { Ledger, Unit } from './inputs'
 import { openPane } from './pane-open'
-import { needsYouLine, stopLine } from '../shared-node/glance.mjs'
+import { alertLine } from '../shared-node/glance.mjs'
 import { doneWords } from '../shared-node/end-state.mjs'
 
 const OPENED = { plugin: 'pairingbuddy', key: 'opened' }
@@ -15,6 +15,9 @@ export function openedKey() {
 const STATUS_SET = { plugin: 'pairingbuddy', key: 'status-set' }
 
 const SOUND = { asset: 'mod/assets/alert.wav' }
+
+// The softer chime for a question that waits while the run goes on; the stop sound above stays for real stops.
+const QUESTION_SOUND = { asset: 'mod/assets/question.wav' }
 
 // Runs one alert effect fire and forget: a sync throw, a non-promise return or a rejection is dropped, so one failed effect never reaches the others. Never waits, since play settles only when the clip ends and the poll holds its lock while it waits on us.
 function quietly(effect: () => unknown) {
@@ -131,13 +134,10 @@ const NOTICE_TITLE = 'Pairing Buddy'
 
 function statusWords(event: Event) {
   if (!('ledger' in event)) return null
-  const { ledger } = event
-  if (ledger.stop) return stopLine(ledger.stop)
-  const gate = ledger.needsHuman?.gate
-  return gate ? needsYouLine(gate) : null
+  return alertLine(event.ledger)
 }
 
-// The status line words the stop as the pane and band do.
+// The status line tells waiting on you apart from a failure stop, as the band and pane do (alertLine).
 function setStatus($: EngineInterface, event: Event) {
   const words = statusWords(event)
   if (words) return $.ui.status(words)
@@ -169,12 +169,13 @@ export function questionsSeenKey(root: string) {
 // How many quiet notices one poll sends at most; the rest are counted in the last one.
 const NOTICES_PER_POLL = 3
 
-const noticeText = (text: string) => `Question for you: ${text.replace(/\s+/g, ' ').trim()} · answer with /pb-answer`
+const noticeText = (text: string) => `Question for you: ${text.replace(/\s+/g, ' ').trim()} · /pb-questions`
 
 // The third alert level: the run goes on, and has questions for you when you have time. Each question the unit gains gets
-// one quiet notice, never repeated: no sound, no status line, no pane opened, which stay for real stops. The count noticed
-// is kept per unit in the mod's store, so a reload does not repeat them. Never throws.
-export async function noticeNewQuestions($: EngineInterface, unit: Unit | null) {
+// one notice, never repeated, and a poll that found any plays the soft question chime once; no status line and no pane
+// opened, which stay for real stops. The count noticed is kept per unit in the mod's store, so a reload does not repeat
+// them. Never throws.
+export async function noticeNewQuestions($: EngineInterface, unit: Unit | null, options: PluginOptions = {}) {
   try {
     if (!unit?.asked) return
     const key = questionsSeenKey(await $.session.root())
@@ -186,9 +187,10 @@ export async function noticeNewQuestions($: EngineInterface, unit: Unit | null) 
     const fresh = Array.from({ length: count - from }, (_, i) => texts[from + i] ?? null)
     const shown = fresh.slice(0, NOTICES_PER_POLL)
     const rest = fresh.length - shown.length
+    if (options.alertSound !== false && options.questionSound !== false) quietly(() => $.audio.play(QUESTION_SOUND))
     shown.forEach((text, i) => {
       const more = i === shown.length - 1 && rest > 0 ? ` (+${rest} more)` : ''
-      quietly(() => $.ui.notify(text === null ? `${count - from} new questions for you · answer with /pb-answer` : `${noticeText(text)}${more}`, { title: NOTICE_TITLE }))
+      quietly(() => $.ui.notify(text === null ? `${count - from} new questions for you · /pb-questions` : `${noticeText(text)}${more}`, { title: NOTICE_TITLE }))
     })
   } catch {
     // A failed notice is dropped; the band still counts the questions.

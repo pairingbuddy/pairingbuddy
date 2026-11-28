@@ -11,6 +11,7 @@ import { humanCommand, pbCommand, shaMismatchRemedy } from "./verbs.mjs";
 import { SPIKE_SETUP_FILE } from "./unit-files.mjs";
 import { fixesLine, forYou, plainName, stageRun } from "./plain-names.mjs";
 import { CONFIG_GATE, CONFIG_WAIT_LINE, TYPED_FALLBACKS } from "./config-wait.mjs";
+import { HUMAN_WAIT_FILE, withHumanWait } from "./human-wait.mjs";
 
 function nextStep(contract, ledger) {
   if (isStageActive(ledger)) return null;
@@ -63,6 +64,15 @@ function askHuman(root, gate, question, command = humanCommand(root, `approve ${
   return `If you have not asked them yet, ask with AskUserQuestion, passing exactly this question: ${asked}. Then run ${pbCommand("status --action")}. If you asked and it still waits, ${fallback}`;
 }
 
+const sentence = (text) => (/[.!?]$/.test(text.trim()) ? text.trim() : `${text.trim()}.`);
+
+// A stop that recorded what happened says so, and what the human can do, before what clears it: a bare code is a black box.
+function stopCause(stop) {
+  if (typeof stop.detail !== "string") return sentence(stop.reason);
+  const options = Array.isArray(stop.options) && stop.options.length > 0 ? ` What the human can do: ${stop.options.map((option, i) => `${i + 1}. ${sentence(option)}`).join(" ")} Tell them both in plain words.` : "";
+  return `${plainName(stop.code) ?? stop.code}. What happened: ${sentence(stop.detail)}${options}`;
+}
+
 // The order is what the gate enforces: a stop, then a gate, and only then a stage. A stop comes before an active
 // stage because every stop the run raises leaves its stage active.
 export function nextAction(contract, ledger, root, pluginRoot) {
@@ -75,7 +85,7 @@ export function nextAction(contract, ledger, root, pluginRoot) {
   const answered = answeredGate(gates, ledger);
   if (answered?.answer === "stop") return `The human answered stop at ${plainGate(answered.name)}, so the run stays stopped. Report ${pbCommand("status")} to them and go no further. Only if they say they want to go on, run ${pbCommand("gate eval")}: it gives the question that asks them, and only their answer lifts the stop.`;
   if (answered !== undefined) return `The human answered ${answered.answer} at ${plainGate(answered.name)}. Only they can go on: ask them to type ${humanCommand(root, `approve ${answered.name}`)}`;
-  if (ledger.stop !== null) return `The run has stopped: ${ledger.stop.reason}. Nothing skips a stop, so report ${pbCommand("status")} to the human and go no further. Only if they say to go on, ${pbCommand("stage fail")} clears it.`;
+  if (ledger.stop !== null) return `The run has stopped: ${stopCause(ledger.stop)} Nothing skips a stop, so report ${pbCommand("status")} to the human and go no further. Only if they say to go on, ${pbCommand("stage fail")} clears it.`;
   if (isStageActive(ledger)) return activeAction(ledger, pluginRoot);
   if (ledger.needsHuman?.gate === CONFIG_GATE) return `The run is waiting on the human: ${CONFIG_WAIT_LINE}. ${askHuman(root, CONFIG_GATE, ledger.needsHuman.question, humanCommand(root, TYPED_FALLBACKS[CONFIG_GATE]))}`;
   if (ledger.needsHuman !== null) {
@@ -112,6 +122,10 @@ function unpublishedAction(root) {
 
 // status is null when there is nothing to report but the action. action is null for run state with no open task.
 // owner is null with no owner, and for a ledger that cannot say who owns it.
+// A unit open with no run: the session carries the guidance over and opens the next run. Only a session with no human is
+// told, since with a human the session may be rightly waiting on their answer there.
+export const UNIT_WITH_NO_RUN = "A unit is open with no run, and no human answers in this session. Do not wait for one: take the guidance step's no-human path (carry the guidance over as it stands and record it), then run pb status --action and go on with what it says, as opening the next task's run.";
+
 export function readRun(pluginRoot, root) {
   const taskDir = join(root, ".pairingbuddy", "run", "task");
   const ledgerPath = join(taskDir, "ledger.json");
@@ -120,10 +134,32 @@ export function readRun(pluginRoot, root) {
     const contract = loadStages(pluginRoot);
     const ledger = readLedger(ledgerPath);
     const status = runStatus(contract, ledger, join(taskDir, "artifacts"));
-    return { root, taskDir, running: isRunning(ledger), owner: ledger.owner.sessionId, lastSeen: ledger.owner.lastSeen, status, action: nextAction(contract, ledger, root, pluginRoot) };
+    const action = humanLineAction(ledger, root) ?? nextAction(contract, ledger, root, pluginRoot);
+    return { root, taskDir, running: isRunning(ledger), owner: ledger.owner.sessionId, lastSeen: ledger.owner.lastSeen, status, action };
   } catch (e) {
     return { root, taskDir, running: false, owner: null, lastSeen: null, status: null, action: unreadable(root, e) };
   }
+}
+
+function readJsonOr(path, fallback) {
+  try {
+    return JSON.parse(readFileSync(path, "utf8"));
+  } catch {
+    return fallback;
+  }
+}
+
+// What stands between the run and its next step while the human has a line to type (a config proposal's apply or refuse,
+// a refusal pb handed them): the session waits for it, so the Stop hook tells it once and lets it idle, never "task end"
+// again. Undefined while no such wait stands, or while a stop or a gate question already has the human.
+function humanLineAction(ledger, root) {
+  const run = join(root, ".pairingbuddy", "run");
+  const proposals = readJsonOr(join(run, "config-proposals.json"), {}).proposals;
+  const refusal = readJsonOr(join(run, HUMAN_WAIT_FILE), undefined);
+  const wait = withHumanWait(ledger, { proposals, refusal })?.needsHuman;
+  if (wait === ledger.needsHuman || wait?.gate === undefined) return undefined;
+  const lines = wait.options.map((option) => (option.endsWith(".") ? option : `${option}.`)).join(" ");
+  return `The run waits on a line only the human types: ${wait.why}. ${lines} You have shown it to them: go no further until they type it, then go on.`;
 }
 
 // How the human moves the run here. An owner seen recently makes a plain adopt refuse, so the line is the --force one at
@@ -161,7 +197,9 @@ export function statusText(status, { owner, lastSeen, now = Date.now(), action }
   const line = (label, text) => `${`${label}:`.padEnd(11)}${text}`;
   const lines = [line("Stage", stage?.name ? `${named(stage.name)}, ${stage.status || "not started"}, ${stageRun(stage.attempt)}` : "none yet")];
   lines.push(line("Owner", owner ? `session ${owner}, last seen ${ago(lastSeen, now)}` : "none"));
-  if (stop) lines.push(line("Stopped", [plainName(stop.code), stop.reason && forYou(stop.reason)].filter(Boolean).join(": ") || "yes"));
+  if (stop) lines.push(line("Stopped", [plainName(stop.code), (stop.why ?? stop.reason) && forYou(stop.why ?? stop.reason)].filter(Boolean).join(": ") || "yes"));
+  if (typeof stop?.detail === "string") lines.push(line("Why", stop.detail));
+  if (Array.isArray(stop?.options)) stop.options.forEach((option, i) => lines.push(i === 0 ? line("You can", `1. ${option}`) : `${" ".repeat(11)}${i + 1}. ${option}`));
   if (needsHuman?.gate) lines.push(line("Needs you", named(needsHuman.gate)));
   lines.push(line("Next", nextLine(status, action)));
   return lines.join("\n");

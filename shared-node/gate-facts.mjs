@@ -10,7 +10,7 @@ import { mostOpen, samePlaceGroups } from "./lens-round.mjs";
 import { plainName } from "./plain-names.mjs";
 import { returnFileKey } from "./stages.mjs";
 import { keptIntakeReturn, lensRoundAt, readReturn, returnsAt, standingScenariosKey } from "./stage-run.mjs";
-import { scenarioRows } from "./standing-scenarios.mjs";
+import { finalCheckRows, scenarioRows } from "./standing-scenarios.mjs";
 
 const artifactsDirOf = (root) => join(root, ".pairingbuddy", "run", "task", "artifacts");
 
@@ -25,8 +25,10 @@ function typeFacts(root, ledger) {
 function scenarioFacts(root, ledger) {
   const dir = artifactsDirOf(root);
   const key = standingScenariosKey(dir, ledger);
-  const scenarios = key === null ? undefined : scenarioRows(readReturn(dir, key)?.scenarios);
-  return scenarios === undefined ? {} : { scenarios };
+  const standing = key === null ? undefined : readReturn(dir, key);
+  const scenarios = scenarioRows(standing?.scenarios);
+  const finalChecks = finalCheckRows(standing?.final_checks);
+  return { ...(scenarios === undefined ? {} : { scenarios }), ...(finalChecks === undefined ? {} : { finalChecks }) };
 }
 
 // One fact, or undefined when it cannot be read: one broken file leaves only its own line out.
@@ -59,6 +61,11 @@ function closedTests({ tests: { perTest } }) {
 
 const fullSuitePassed = ({ tests: { full } }) => (full?.passed === true ? true : undefined);
 const lintNoteOf = ({ tests: { full } }) => (typeof full?.lint === "string" ? full.lint : undefined);
+// The failures the task's baseline already had, which the full run was excused (judgedRecord in test-run.mjs).
+const preexistingOf = ({ tests: { full } }) => (Array.isArray(full?.preexisting) && full.preexisting.length > 0 ? full.preexisting : undefined);
+
+// The final checks the session ran and recorded with pb final-check, as the ledger keeps them.
+const ranFinalChecksOf = ({ finalChecks }) => (Array.isArray(finalChecks) && finalChecks.length > 0 ? finalChecks : undefined);
 
 // The lens that reads the change against the repo's docs and plan: the safety net's goal check.
 const GOAL_LENS = "corpus-misalignment";
@@ -90,6 +97,8 @@ function taskEndFacts(root, ledger) {
     tests: fact(() => closedTests(ledger)),
     passing: fact(() => fullSuitePassed(ledger)),
     lint: fact(() => lintNoteOf(ledger)),
+    preexisting: fact(() => preexistingOf(ledger)),
+    finalChecks: fact(() => ranFinalChecksOf(ledger)),
     ...fact(() => reviewOf(root, ledger)),
   };
   return Object.fromEntries(Object.entries(facts).filter(([, value]) => value !== undefined));
@@ -116,7 +125,7 @@ function doubtsOf(root, ledger, contract) {
   const open = openDoubts(contract, ledger, root);
   if (open === null || open.length === 0) return undefined;
   // A reviewer's doubt keeps the stage it reviewed, so the report can say which review raised it.
-  const doubts = open.map(({ file, ambiguity }) => ({ step: stepOf(file), ...reviewedStage(file), ambiguity: text(ambiguity) }));
+  const doubts = open.map(({ file, ambiguity, options }) => ({ step: stepOf(file), ...reviewedStage(file), ambiguity: text(ambiguity), ...(options?.length ? { options } : {}) }));
   return doubts.every(({ step, ambiguity }) => step !== undefined && ambiguity !== undefined) ? doubts : undefined;
 }
 

@@ -19,7 +19,7 @@ const LOOKS = {
 
 registerHooks({
   resolve(specifier, context, nextResolve) {
-    if (specifier === "./pane") return { url: `data:text/javascript,export const STATUS_LOOKS = ${encodeURIComponent(JSON.stringify(LOOKS))}`, shortCircuit: true };
+    if (specifier === "./pane") return { url: `data:text/javascript,export const QUESTION_COLOUR = "blue";export const STATUS_LOOKS = ${encodeURIComponent(JSON.stringify(LOOKS))}`, shortCircuit: true };
     return nextResolve(specifier, context);
   },
 });

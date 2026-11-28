@@ -802,3 +802,12 @@ describe("plan-tracer-intro", () => {
     ]);
   });
 });
+
+describe("plan-no-key", () => {
+  // Work-item keys are the repo's convention, not the plan's: a plan carries no key field, whatever its lines say.
+  test("a-key-line-above-the-tasks-gives-the-plan-no-key", () => {
+    const text = ["# Plan", "", "**Key:** ABC-12", "", "## Tasks", "", "### Tracer 1: Skeleton", "", "- [ ] **One**", ""].join("\n");
+
+    assert.equal(Object.hasOwn(parsePlan(text), "key"), false);
+  });
+});

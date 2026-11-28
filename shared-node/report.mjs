@@ -9,11 +9,14 @@ import { stageNamesFor } from "./stage-graph.mjs";
 import contract from "./stages-contract.mjs";
 import { FINDING_WORDS, distinctFindings, findingGist, lensRound } from "./lens-round.mjs";
 import { parseKey } from "./keys.mjs";
+import { baselineFailures } from "./baseline.mjs";
 import { lensOfFinding } from "./lens-merge.mjs";
 import { taskEnded, taskSpend, taskWaited } from "./task-runs.mjs";
 import { shortName } from "./now-building.mjs";
 import { goalOf } from "./end-state.mjs";
 import { permissionLine, withPermissionAsk } from "./permission-wait.mjs";
+import { finalCheckRows, isStandingScenarios, newestKeyAmong } from "./standing-scenarios.mjs";
+import { PAGE_CSS, pill, progressBar, slider } from "./page-design.mjs";
 
 const TASK_END = "G:task-end";
 
@@ -41,8 +44,15 @@ function awaitsSignOff(task) {
   return outcome(code) === "DONE" && code?.kind !== PUBLISH_KIND && !(code?.gates && isPassed(code, TASK_END));
 }
 
+// How the guidance was carried into this task: auto when nobody was asked, so the human can check it afterwards.
+function guidanceRow(ledger) {
+  const guidance = ledger?.guidance;
+  if (!Number.isInteger(guidance?.kept) || !Number.isInteger(guidance?.dropped)) return {};
+  return { guidance: `kept ${guidance.kept}, dropped ${guidance.dropped}${guidance.mode === "auto" ? " (auto)" : ""}` };
+}
+
 function glanceLabels(ledger) {
-  return { type: "Task type", now: ledger?.stop ? "Where it stopped" : "Where it is", spent: "Spent", waited: "Waited", left: "Left" };
+  return { type: "Task type", guidance: "Guidance", now: ledger?.stop ? "Where it stopped" : "Where it is", spent: "Spent", waited: "Waited", left: "Left" };
 }
 
 // The run's length: endedAt (or the last stage end) minus its start; NaN when either is missing.
@@ -74,6 +84,13 @@ function waitWords(seconds) {
   return m > 0 ? `${m}m` : `${Math.floor(seconds)}s`;
 }
 
+// The glance rows that say something: a part of a row that reads unknown ("time unknown") is dropped, and so is a row left empty.
+const isUnknownPart = (part) => part === UNKNOWN || part.endsWith(` ${UNKNOWN}`);
+function known(rows) {
+  const kept = Object.entries(rows).map(([key, text]) => [key, String(text ?? "").split(" · ").filter((part) => part !== "" && !isUnknownPart(part)).join(" · ")]);
+  return Object.fromEntries(kept.filter(([, text]) => text !== ""));
+}
+
 function atAGlance({ ledger, spawns, ranFor, tests, testsComplete, task, taskType, now }) {
   const spend = taskSpend(task);
   // Once every run has ended, the agents are the ones the runs recorded; the session's spawns may be gone.
@@ -86,7 +103,11 @@ function atAGlance({ ledger, spawns, ranFor, tests, testsComplete, task, taskTyp
   if (done) rows.now = "finished";
   if (waited >= 1) rows.waited = `${waitWords(waited)} waiting for you`;
   const labels = glanceLabels(ledger);
-  const typed = { type: plainName(taskType) ?? UNKNOWN, ...rows };
+  // A type auto mode passed on likely (the G:type record keeps the confidence) reads as not certain, so the human can check it.
+  // With no human to ask, the record says so: the run went on with the classifier's type, whatever its confidence.
+  const typeGate = ledger?.gates?.["G:type"];
+  const likely = typeGate?.noHuman === true ? ` (${typeGate.confidence}, and no human to ask: the run went on with it)` : typeGate?.confidence === "likely" ? " (likely, not certain: auto mode went on)" : "";
+  const typed = known({ type: plainName(taskType) ? `${plainName(taskType)}${likely}` : UNKNOWN, ...guidanceRow(ledger), ...rows });
   const lines = Object.entries(typed).map(([key, text]) => `<p><strong>${labels[key]}</strong> ${escape(text)}</p>`);
   return section("AT A GLANCE", lines.join("\n"), "glance");
 }
@@ -101,7 +122,7 @@ const numberedTests = (spawns, tests) => [...new Set([...(Array.isArray(tests) ?
 function rerunStep(spawns, tests) {
   const rerun = "Re-run /pairingbuddy:code.";
   const step = currentStep(spawns);
-  if (!step) return `${rerun} The recorded run does not say which test it stopped on, so what it keeps is unknown.`;
+  if (!step) return rerun;
   const current = numberedTests(spawns, tests).indexOf(step.item) + 1;
   if (current === 1) return `${rerun} It continues from test 1.`;
   const kept = current === 2 ? "test 1" : `tests 1 to ${current - 1}`;
@@ -247,17 +268,37 @@ const TRY_COLUMNS = ["Step", "Try", "Total", "Writing", "Running", "Result", "Co
 const OPTIONAL_COLUMNS = new Set(["Total", "Writing", "Running", "Commit"]);
 const UNKNOWN_CELLS = new Set([UNKNOWN, clock(NaN)]);
 
+// A result's colour: green for a step that met its goal, red for one that did not; unknown and counts take none.
+const RESULT_TONES = [
+  [/^(failed, as it should|passed|already covered|tidied|no findings|nothing to change)/, "done"],
+  [/^(passed straight away|still failing|refused|timed out)/, "failed"],
+];
+const resultTone = (text) => RESULT_TONES.find(([words]) => words.test(String(text)))?.[1];
+
+// A test's state on its card: done once it passes, failed when the run stopped on it, to come before any try, else under way.
+function testState(record, tries, stop) {
+  if (passes(record)) return "done";
+  if (stop) return "failed";
+  return tries.length === 0 && !record?.red ? "todo" : "running";
+}
+
 function testCard(spawns, item, number, perTest, stop, { checkpoints, calls } = {}) {
   const tries = withLedgerTries(triesOf(spawns, item), perTest?.[item]).map((attempt) => ({ ...attempt, item }));
   const cells = tries.map((attempt) => tryCells(attempt, tries, perTest?.[item], checkpoints, calls));
   // Step, Try and Result always stay; a time or commit column is dropped when it is unknown on every try row.
   const kept = TRY_COLUMNS.map((label, column) => !OPTIONAL_COLUMNS.has(label) || cells.length === 0 || cells.some((row) => !UNKNOWN_CELLS.has(row[column])));
-  const rows = cells.map((row) => `<tr>${row.filter((_, column) => kept[column]).map((cell) => `<td>${escape(cell)}</td>`).join("")}</tr>`);
+  const result = TRY_COLUMNS.indexOf("Result");
+  const td = (cell, column) => {
+    const tone = column === result ? resultTone(cell) : undefined;
+    return `<td${tone ? ` class="is-${tone}"` : ""}>${escape(cell)}</td>`;
+  };
+  const rows = cells.map((row) => `<tr>${row.map((cell, column) => (kept[column] ? td(cell, column) : "")).join("")}</tr>`);
   const head = `<tr>${TRY_COLUMNS.filter((_, column) => kept[column]).map((label) => `<th>${label}</th>`).join("")}</tr>`;
   const note = !perTest?.[item]?.red && tries.length === 0 ? "\n<p>not reached</p>" : "";
   const looped = loopNote(tries, stop);
   const table = cells.length === 0 ? "" : `\n<table>\n${head}\n${rows.join("\n")}\n</table>`;
-  return `<article${looped ? ' class="looped"' : ""}>\n<h3><small>test ${number}</small> ${escape(shortName(item))}</h3>${note}${table}${looped}\n</article>`;
+  const classes = [...(looped ? ["looped"] : []), `is-${testState(perTest?.[item], tries, stop)}`].join(" ");
+  return `<article class="${classes}">\n<h3><small>test ${number}</small> ${escape(shortName(item))}</h3>${note}${table}${looped}\n</article>`;
 }
 
 function testsSection({ ledger, spawns, tests, calls }) {
@@ -270,7 +311,7 @@ function testsSection({ ledger, spawns, tests, calls }) {
   const items = order;
   const last = currentStep(spawns)?.item;
   const cards = items.map((item) => testCard(spawns, item, order.indexOf(item) + 1, perTest, item === last ? ledger?.stop : null, { checkpoints: ledger?.checkpoints, calls }));
-  return section("TESTS", cards.join("\n"), "tests");
+  return cards.length === 0 ? "" : section("TESTS", cards.join("\n"), "tests");
 }
 
 const NOT_REACHED = "not reached";
@@ -298,30 +339,88 @@ function runSteps(ledger) {
   return stageNamesFor(contract, ledger).map((name) => [name, recorded.get(name)]);
 }
 
-// Every step of every run of the task, in run order, timed from the first run's start.
+// A step's state: done once its stage ended done; the stage a run is on is failed when the run stopped, waiting while it
+// asks the human, else running; a step no run reached is to come.
+function stepState(name, record, ledger) {
+  if (!record) return "todo";
+  const current = ledger?.stage?.name === name && ledger.stage.status !== "done";
+  if (current) return ledger?.stop ? "failed" : ledger?.needsHuman?.gate ? "waiting" : "running";
+  return record.status === "failed" ? "failed" : "done";
+}
+
+const STEP_WORDS = { done: "done", failed: "stopped here", waiting: "waiting for you", running: "running", todo: "not reached" };
+
+// One step as a frame of the steps slider: its name and state, then its times.
+function stepFrame({ name, record, state }, start, withEnds) {
+  const times = record
+    ? [["Started", stepClock(secondsBetween(start, record.startedAt))], ...(withEnds ? [["Ended", stepClock(secondsBetween(start, record.end))], ["Took", stepClock(secondsBetween(record.startedAt, record.end))]] : [])]
+    : [];
+  const facts = times.length ? `<dl>${times.map(([label, value]) => `<dt>${label}</dt><dd>${escape(value)}</dd>`).join("")}</dl>` : "";
+  return { when: record ? times[0][1] : "", state, title: plainName(name), html: `<p><strong>${escape(plainName(name))}</strong> ${pill(state, STEP_WORDS[state])}</p>${facts}` };
+}
+
+// Every step of every run of the task, in run order, timed from the first run's start: how many are done as a bar, a slider
+// through them that opens on the last one reached, then the table of times.
 function stepsSection({ task }) {
   const first = task[0].ledger;
   const start = stagesOf(first)[0]?.startedAt ?? first?.stage?.startedAt;
   const withEnds = task.some(({ ledger }) => stagesOf(ledger).some((stage) => Number.isFinite(Date.parse(stage?.end))));
   const labels = withEnds ? ["Step", "Start", "End", "Took"] : ["Step", "Started"];
   const head = `<tr>${labels.map((label) => `<th>${label}</th>`).join("")}</tr>`;
-  const rows = task.flatMap(({ ledger }) => runSteps(ledger)).map(([name, record]) => stepRow(name, record, start, withEnds));
-  return section("STEPS", `<table>\n${head}\n${rows.join("\n")}\n</table>`);
+  const steps = task.flatMap(({ ledger }) => runSteps(ledger).map(([name, record]) => ({ name, record, state: stepState(name, record, ledger) })));
+  const rows = steps.map(({ name, record }) => stepRow(name, record, start, withEnds));
+  const reached = steps.findLastIndex(({ state }) => state !== "todo");
+  const frames = slider({ id: "steps", label: "Steps", frames: steps.map((step) => stepFrame(step, start, withEnds)), chosen: reached >= 0 ? reached : undefined });
+  const done = steps.filter(({ state }) => state === "done").length;
+  return section("STEPS", `${progressBar(done, steps.length, "steps")}\n${frames}\n<table>\n${head}\n${rows.join("\n")}\n</table>`, "steps");
 }
 
 // Every scenario the run stands on, each with its tests under it: the scenarios question folds a long list into this.
 // `scenarios` is [{ description, tests: [description] }], as the scenarios gate reads them; absent reads as unknown.
 const scenarioItem = ({ description, tests }) => `<li>${escape(description)}\n<ul>\n${tests.map((test) => `<li>${escape(test)}</li>`).join("\n")}\n</ul></li>`;
 
-function scenariosSection({ scenarios }) {
-  const body = Array.isArray(scenarios) ? `<ul>\n${scenarios.map(scenarioItem).join("\n")}\n</ul>` : `<p>${UNKNOWN}</p>`;
-  return section("SCENARIOS", body);
+// The final checks the standing scenarios return names: criteria only a live, paid or manual run can show, so the run built
+// no test for them and the human runs them. No section when there are none.
+function finalChecksSection({ task }) {
+  const calls = task.flatMap((run) => (Array.isArray(run.calls) ? run.calls : []));
+  const byKey = new Map(calls.map(({ input }) => [input?.pb_key, input]).filter(([key]) => typeof key === "string"));
+  const ledger = codeRunIn(task)?.ledger ?? {};
+  const key = newestKeyAmong([...byKey.keys()].map((pbKey) => `${pbKey}.json`), isStandingScenarios(ledger));
+  const planned = key === null ? undefined : byKey.get(key)?.final_checks;
+  // Each row keeps its check_id (the raw list's, by position), so the result the session recorded can sit beside it.
+  const rows = (key === null ? undefined : finalCheckRows(planned))?.map((row, i) => ({ ...row, id: planned[i]?.check_id })) ?? [];
+  // A test the human took off the list with pb human cut-test is left to a person too, with their reason.
+  const cuts = (Array.isArray(ledger.tests?.cut) ? ledger.tests.cut : []).map(({ id, reason }) => ({ id, description: id, why: `cut by you: ${reason}` }));
+  // The results the session recorded with pb final-check, newest per id; a check run that no row names is listed by its id.
+  const ran = new Map((Array.isArray(ledger.finalChecks) ? ledger.finalChecks : []).map((check) => [check.id, check]));
+  const listed = new Set([...rows, ...cuts].map(({ id }) => id));
+  const unlisted = [...ran.keys()].filter((id) => !listed.has(id)).map((id) => ({ id, description: id }));
+  const all = [...rows, ...cuts, ...unlisted];
+  if (all.length === 0) return "";
+  const result = (id) => (ran.has(id) ? ` <strong>${ran.get(id).result === "fail" ? "failed" : "passed"}: ${escape(ran.get(id).note)}</strong>` : "");
+  const item = ({ id, description, command, why }) => `<li>${escape(description)}${command ? `: <code>${escape(command)}</code>` : ""}${why ? ` (${escape(why)})` : ""}${result(id)}</li>`;
+  return section("FINAL CHECKS", `<p>They need a live, paid or manual run, so they were not built as tests. A result shows where the session ran one; the rest are left to a person.</p>\n<ul>\n${all.map(item).join("\n")}\n</ul>`);
 }
 
-// Every file run/changed.json lists: the task-done question folds a long list into this. Absent reads as unknown.
+// What the full suite already failed before the task changed anything (its baseline): the run did not count these
+// against the task's work, so they are listed here once. No section when the baseline was green or not taken.
+function alreadyFailingSection({ task }) {
+  const rows = baselineFailures(codeRunIn(task)?.ledger?.tests?.baseline);
+  if (rows.length === 0) return "";
+  const item = ({ runner, failures, broken }) =>
+    broken ? `<li>runner ${escape(runner)}: could not run any test</li>` : `<li>runner ${escape(runner)}:\n<ul>\n${failures.map((line) => `<li>${escape(line)}</li>`).join("\n")}\n</ul></li>`;
+  return section("ALREADY FAILING", `<p>These failed before the task changed anything, so the run did not count them against its work.</p>\n<ul>\n${rows.map(item).join("\n")}\n</ul>`);
+}
+
+function scenariosSection({ scenarios }) {
+  if (!Array.isArray(scenarios)) return "";
+  return section("SCENARIOS", `<ul>\n${scenarios.map(scenarioItem).join("\n")}\n</ul>`);
+}
+
+// Every file run/changed.json lists: the task-done question folds a long list into this. No section when absent.
 function builtSection({ changed }) {
-  const body = Array.isArray(changed) ? `<ul>\n${changed.map((path) => `<li>${escape(path)}</li>`).join("\n")}\n</ul>` : `<p>${UNKNOWN}</p>`;
-  return section("BUILT", body);
+  if (!Array.isArray(changed)) return "";
+  return section("BUILT", `<ul>\n${changed.map((path) => `<li>${escape(path)}</li>`).join("\n")}\n</ul>`);
 }
 
 // The doubts the human approved past, each with the gate whose record keeps it: the human's answer there settled it.
@@ -394,10 +493,14 @@ function doubtsSection({ task }) {
 
 const SHORT_SHA = 7;
 
-const commitItem = (commit) => `<li>${escape(String(commit?.sha ?? "").slice(0, SHORT_SHA))} ${escape(commit?.subject)}</li>`;
+// A commit a human made between runs, which the run adopted, says so.
+const commitItem = (human) => (commit) => `<li>${escape(String(commit?.sha ?? "").slice(0, SHORT_SHA))} ${escape(commit?.subject)}${human.has(commit?.sha) ? " (made by a human, adopted between runs)" : ""}</li>`;
 
-function commitsSection({ commits }) {
-  const body = Array.isArray(commits) ? `<ul>\n${commits.map(commitItem).join("\n")}\n</ul>` : `<p>${UNKNOWN}</p>`;
+function commitsSection({ commits, humanCommits = [] }) {
+  const human = new Set(humanCommits);
+  // No commits passed or none made: no section. null: the git read failed, which the human should know.
+  if (commits === undefined || (Array.isArray(commits) && commits.length === 0)) return "";
+  const body = Array.isArray(commits) ? `<ul>\n${commits.map(commitItem(human)).join("\n")}\n</ul>` : "<p>could not read the commits from git</p>";
   return section("COMMITS", body);
 }
 
@@ -524,12 +627,32 @@ const leftItem = ({ finding, questions }) => {
 
 const looseItem = (doubt) => `<li>Decide: ${escape(doubt.ambiguity)} <small>(${escape(raisedWords(doubt))})</small></li>`;
 
-// A stop, in plain words: the step it stopped at, why, and how to go on from it.
+// The part of a stop's detail the reason and the raw refusal do not already say: a detail that opens with the reason keeps
+// only what follows it, and with the raw refusal shown that rest is the refusal's summary, so nothing is left.
+function causeBeyond(detail, why, raw) {
+  if (typeof detail !== "string" || detail === "") return undefined;
+  if (raw && detail.includes(raw.trim())) return undefined;
+  if (!why || !detail.startsWith(why)) return detail;
+  const rest = detail.slice(why.length).replace(/^[\s,.;:]+/, "");
+  return raw || rest === "" ? undefined : rest;
+}
+
+// A stop, in plain words and said once: the step it stopped at and why, the raw refusal folded in a closed details,
+// then how to go on. A detail that only restates the reason and the refusal is left out.
 function stopItem({ ledger, spawns, tests }) {
   if (!ledger?.stop) return [];
   const step = plainName(ledger.stage?.name);
-  const why = stopName(ledger.stop);
-  return [`<li>It stopped${step ? ` at ${escape(step)}` : ""}${why ? `: ${escape(why)}` : ""}. ${escape(rerunStep(spawns, tests))}</li>`];
+  const { why: recorded, detail, options, output } = ledger.stop;
+  const why = typeof recorded === "string" && recorded !== "" ? recorded : stopName(ledger.stop);
+  const raw = typeof output === "string" && output.trim() !== "" ? output : undefined;
+  const said = causeBeyond(detail, why, raw);
+  const rerun = rerunStep(spawns, tests);
+  const next = rerun ? ` ${escape(rerun)}` : "";
+  const cause = said ? `<br>${escape(said)}` : "";
+  const folded = raw ? `<details><summary>What pb said</summary><pre>${escape(raw)}</pre></details>` : "";
+  const listed = Array.isArray(options) && options.length > 0 ? `<ol>${options.map((option) => `<li>${escape(option)}</li>`).join("")}</ol>` : "";
+  const line = `It stopped${step ? ` at ${escape(step)}` : ""}${why ? `: ${escape(why)}` : ""}.`;
+  return [`<li>${line}${next}${cause}${folded}${listed}</li>`];
 }
 
 // A question pb asked and the human has not answered yet. A finished code run that was not signed off asks for the
@@ -584,7 +707,7 @@ function needsYouSection(context) {
   const items = [...questionItem(context), ...stopItem(context), ...findings.map(leftItem), ...doubts.map(looseItem), ...deferredItems(context), ...coveredItems(context), ...uncoveredItems(context)];
   const nothing = outcome(context.ledger) === "RUNNING" ? "Nothing needs you right now: the run is still going." : "Nothing needs you.";
   const body = items.length > 0 ? `<ul>\n${items.join("\n")}\n</ul>` : `<p>${nothing}</p>`;
-  return section("NEEDS YOU", body, "needs");
+  return section("NEEDS YOU", body, `needs box is-${items.length > 0 ? "waiting" : "done"}`);
 }
 
 // ---------- DONE: the files and the tests, in plain words (the pull request is STATUS's) ----------
@@ -624,6 +747,8 @@ function typeChange(task) {
     .sort((a, b) => a.key.attempt - b.key.attempt || a.key.round - b.key.round)[0]?.input;
   const now = code.ledger?.taskType;
   if (!first || typeof now !== "string" || first.task_type === now) return [];
+  const rerouted = (Array.isArray(code.ledger?.stages) ? code.ledger.stages : []).some((stage) => stage?.name === "code-config" && stage.retypedTo === now);
+  if (rerouted) return [`The config step found this is no config change, so it was built as a ${escape(typeWord(now))}.`];
   return [`The task type changed after a review: now ${escape(typeWord(now))}, was ${escape(typeWord(first.task_type))}.`];
 }
 
@@ -652,10 +777,10 @@ function changesSection({ task, spawns }) {
 
 // STATUS as the pane's STATUS row reads it: the state's mark and word, in its colour, then what about; the pull request linked once.
 const STATUS_LOOKS = {
-  DONE: { head: "✓ DONE", tone: "done" },
-  STOPPED: { head: "✕ STOPPED", tone: "stopped" },
-  "WAITING ON YOU": { head: "▲ NEEDS YOU", tone: "needs-you" },
-  RUNNING: { head: "● working", tone: "working" },
+  DONE: { head: "✓ DONE", tone: "done", state: "done" },
+  STOPPED: { head: "✕ STOPPED", tone: "stopped", state: "failed" },
+  "WAITING ON YOU": { head: "▲ NEEDS YOU", tone: "needs-you", state: "waiting" },
+  RUNNING: { head: "● working", tone: "working", state: "running" },
 };
 
 function statusWhat(state, ledger, task) {
@@ -672,65 +797,59 @@ function statusSection({ ledger, task, url }) {
   const pr = url ? `<a href="${escape(url)}">${number ? `PR #${number}` : "PR"}</a> opened` : undefined;
   const what = statusWhat(state, ledger, task);
   const parts = [`<strong class="${look.tone}">${look.head}</strong>`, what ? escape(what) : undefined, pr].filter(Boolean);
-  return section("STATUS", `<p>${parts.join(" · ")}</p>`);
+  return section("STATUS", `<p>${parts.join(" · ")}</p>`, `status box is-${look.state}`);
 }
 
 const prNumber = (url) => /\/pull\/(\d+)\/?$/.exec(url)?.[1];
 
-// The pane's look, in the browser: one monospace face at one size, each row a label column and what it holds. GOAL and STATUS
-// lead with bold labels as the pane's first glance does; every other label is dim. STATUS takes the pane's colour for its state.
-const STYLE = `:root{color-scheme:light dark;--bg:#15161a;--fg:#e3e4e8;--muted:#8a8d96;--rule:#2b2d34;--link:#39c5cf;--done:#e3e4e8;--working:#39c5cf;--needs-you:#e3b341;--stopped:#f0605a;--amber:#e3b341}
-@media (prefers-color-scheme:light){:root{--bg:#fbfbf9;--fg:#1c1d21;--muted:#696c74;--rule:#e1e2e5;--link:#0a6f78;--done:#1c1d21;--working:#0a6f78;--needs-you:#8a5a00;--stopped:#c2322c;--amber:#8a5a00}}
-*{font-size:inherit}
-body{background:var(--bg);color:var(--fg);font:14px/1.65 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;margin:0 auto;padding:48px 32px 64px;max-width:96ch}
-h2,h3,p,ul{margin:0}
-section{display:grid;grid-template-columns:12ch minmax(0,1fr);column-gap:2ch;margin:0 0 18px}
-section>div{min-width:0;overflow-x:auto}
-h2{font-weight:400;color:var(--muted)}
-header{border-bottom:1px solid var(--rule);padding-bottom:6px;margin-bottom:24px}
-header section{margin-bottom:12px}
-header h2{font-weight:700;color:var(--fg)}
-strong{font-weight:700}
-small{color:var(--muted)}
-a{color:var(--link);text-underline-offset:3px}
-.done{color:var(--done)}
-.working{color:var(--working)}
-.needs-you{color:var(--needs-you)}
-.stopped{color:var(--stopped)}
-ul{list-style:none;padding:0}
-li+li{margin-top:2px}
-.findings{margin:2px 0 8px 2ch}
-.findings li+li,.needs li+li{margin-top:8px}
-ul ul{padding-left:2ch;margin-top:2px}
-ul ul li+li{margin-top:2px}
-details{margin-top:32px}
-summary{cursor:pointer;color:var(--muted);list-style:none;margin-bottom:18px}
-summary::-webkit-details-marker{display:none}
-summary::before{content:"\\25B8\\00A0"}
-details[open]>summary::before{content:"\\25BE\\00A0"}
-summary:hover{color:var(--fg)}
-details:not([open])>summary{margin-bottom:0}
-section>div>p+p{margin-top:2px}
-.task p+p{margin-top:10px}
-.glance p{display:grid;grid-template-columns:18ch minmax(0,1fr);column-gap:2ch}
+// The report's own rules over the shared look, as the verdict page reads: GOAL large, STATUS and NEEDS YOU boxes in their
+// state's colour, every other section an open block under a rule with its label on top, each test a card with a stripe in
+// its result's colour.
+const REPORT_CSS = `header{display:flex;flex-direction:column;gap:12px}
+section{display:flex;flex-direction:column;gap:8px;margin:0}
+section:not(.box):not(.goal){border-top:1px solid var(--line);padding-top:16px}
+section.box{border-radius:6px}
+section>h2{font:700 .78rem var(--mono);text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
+.needs>h2{color:var(--state)}
+.needs details{margin-top:6px}
+.needs details>summary{font-size:.9rem;color:var(--muted)}
+section>div{min-width:0;overflow-x:auto;display:flex;flex-direction:column;gap:4px}
+.goal{background:none;border:0;padding:0}
+.goal p{font-size:1.3rem;font-weight:700;line-height:1.35}
+.status strong{color:var(--state)}
+.status p{font-size:1.05rem}
+ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
+ul ul{padding-left:16px;margin-top:2px}
+.findings{margin:2px 0 8px 12px}
+.needs>div>ul>li{border-left:3px solid var(--amber);padding:2px 0 2px 10px}
+.needs.is-done>div>ul>li{border-left-color:var(--pass)}
+.needs pre{white-space:pre-wrap;overflow-wrap:anywhere;font:.85rem/1.45 var(--mono);margin:6px 0}
+.needs ol{padding-left:20px;margin:6px 0}
+.task p+p{margin-top:8px}
+.glance div{gap:2px}
+.glance p{display:grid;grid-template-columns:16ch minmax(0,1fr);column-gap:12px}
 .glance strong{font-weight:400;color:var(--muted)}
-article+article{margin-top:16px}
-h3{font-weight:700}
-h3 small{font-weight:400;margin-right:1ch}
-table{border-collapse:collapse;margin-top:4px}
-th{text-align:left;color:var(--muted);font-weight:400;padding:0 3ch 0 0;white-space:nowrap}
-td{padding:0 3ch 0 0;vertical-align:top}
+main>details{display:flex;flex-direction:column;gap:12px}
+main>details>summary{font:600 .8rem var(--mono);letter-spacing:.08em;color:var(--muted);padding:6px 0}
+main>details>summary:hover{color:var(--fg)}
+main>details[open]>summary{margin-bottom:12px}
+main>details>section+section{margin-top:20px}
 .tests{grid-template-columns:minmax(0,1fr)}
-.tests h2{margin-bottom:2px}
-.tests th,.tests td{padding-right:1.5ch}
-.tests th:last-child,.tests td:last-child{padding-right:0}
+.tests>div{gap:10px}
+article{border:1px solid var(--line);border-left:4px solid var(--state,var(--line));border-radius:6px;padding:10px 12px;overflow-x:auto}
+article h3 small{font:600 .72rem var(--mono);text-transform:uppercase;letter-spacing:.06em;margin-right:8px}
+.tests th,.tests td{padding-right:12px}
 .tests td:first-child{white-space:nowrap}
 .looped p{margin-top:6px}
-.looped p strong{color:var(--amber);margin-right:1ch}
-@media (max-width:600px){body{padding:28px 16px 48px}section{grid-template-columns:minmax(0,1fr)}h2{margin-bottom:2px}.glance p{grid-template-columns:17ch minmax(0,1fr);column-gap:1ch}td,th{padding-right:2ch}}`;
+.looped p strong{color:var(--amber);margin-right:6px}
+.steps .bar{margin-bottom:4px}
+.steps .frame dl{display:grid;grid-template-columns:10ch minmax(0,1fr);gap:2px 12px;margin:0}
+.steps .frame dt{color:var(--muted)}
+.steps .frame dd{margin:0}
+@media (max-width:600px){.glance p{grid-template-columns:minmax(0,1fr)}}`;
 
 // The GOAL row: the task's goal sentence alone, as the pane's GOAL row reads it; a dash with no task.
-const goalSection = (task) => section("GOAL", `<p>${escape(goalOf(task) || "—")}</p>`);
+const goalSection = (task) => section("GOAL", `<p>${escape(goalOf(task) || "—")}</p>`, "goal");
 
 // The whole task, each paragraph (split on blank lines) its own: How it ran keeps the context the GOAL row leaves out,
 // and has no such row when the task is its goal alone.
@@ -767,17 +886,19 @@ export function renderReport({ ledger: given, spawns, calls, timing, commits, te
   const ranFor = taskSeconds(task, ledger, endedAt, now);
   const url = taskPrUrl(task, prUrl);
   return `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><title>Run report</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Run report</title>
 <style>
-${STYLE}
+${PAGE_CSS}
+${REPORT_CSS}
 </style></head>
 <body>
+<main>
 <header>
 ${goalSection(code?.task ?? ledger?.task)}
 ${statusSection({ ledger, task, url })}
 </header>
 ${needsYouSection({ ledger, task, spawns, tests })}
-${doneSection({ task, changed })}${changesSection({ task, spawns })}
+${finalChecksSection({ task })}${alreadyFailingSection({ task })}${doneSection({ task, changed })}${changesSection({ task, spawns })}
 <details>
 <summary>HOW IT RAN</summary>
 ${taskSection(code?.task ?? ledger?.task)}${atAGlance({ ledger, spawns, ranFor: Number.isFinite(ranFor) ? ranFor : timing?.seconds, tests, testsComplete, task, taskType: code?.taskType, now })}${doubtsSection({ task })}
@@ -786,7 +907,8 @@ ${scenariosSection({ scenarios: task.find((run) => Array.isArray(run.scenarios))
 ${testsSection({ ledger: taskLedgerOf(task), spawns, tests, calls: task.flatMap((run) => run.calls ?? []) })}
 ${builtSection({ changed })}
 ${reviewSection({ task: runs ? task : [{ ...task[0], endedAt: undefined }], spawns })}
-${commitsSection({ commits })}
+${commitsSection({ commits, humanCommits: task.flatMap((run) => run.ledger?.humanCommits ?? []) })}
 </details>
+</main>
 </body></html>`;
 }

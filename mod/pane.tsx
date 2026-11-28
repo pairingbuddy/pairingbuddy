@@ -1,7 +1,9 @@
 import { cutAtWord, lensLines, lensSummaryLines } from '../shared-node/lens-round.mjs'
-import { endReviewLines, endReviewSummaryLines, goalLines, wrapAtParts } from '../shared-node/end-state.mjs'
+import { tracerGoal } from '../shared-node/tracer-context.mjs'
+import { endReviewLines, endReviewSummaryLines, goalLines, barLines, wrapAtParts } from '../shared-node/end-state.mjs'
 import { commitRows, firstUnticked, gapWords, holdsBuilding, humanWords, OPEN_COMMIT_ROWS, planFocus, PLAN_ROWS, problemRows, SHORT_COMMIT_ROWS, STATE_SEPARATOR, taskMark, unitWords, windowRows } from '../shared-node/plan-window.mjs'
 import { hiddenRows, moreRowsLine, paneBudget, PLAN_TARGET } from '../shared-node/pane-height.mjs'
+import { ALERT_HEADS, FAILED, WAITING } from '../shared-node/glance.mjs'
 import { resolveOpenUnit } from './view'
 import type { RowTones, Status, StatusState, Tags, View } from './view'
 
@@ -15,6 +17,8 @@ const BLANK = label('')
 export const PHASE_COLOURS: Record<string, string> = { RED: '#e5534b', GREEN: '#3fb950', REFACTOR: '#4c8dff' }
 // Where the run is now: the current step and the current test. Fixed for the same reason, and readable on dark and light.
 export const ACCENT_COLOUR = '#39c5cf'
+// Questions that wait while the run goes on: the calm state, a blue count beside the step, never a block.
+export const QUESTION_COLOUR = '#58a6ff'
 const LIT: Props = { color: ACCENT_COLOUR, bold: true }
 
 type Props = Record<string, unknown>
@@ -92,11 +96,15 @@ function testsParts({ progress, test }: Pick<View, 'progress' | 'test'>, width: 
   return lines
 }
 
-// The GOAL row leads, bold, on up to two lines; a dash until the run names its task.
+// The GOAL row leads, bold, on up to two lines, the tracer before the task; a dash until the run names its task.
+const GOAL_LINES = 2
+const WRAP_SLACK = 12
 function goalRows(view: View, columns: number) {
   const width = columns > 0 ? columns - LABEL_WIDTH : 0
   const goal = view.goal ?? EMPTY
-  const lines = goal === EMPTY ? [emptyLine()] : goalLines(goal, width).map((text: string) => [{ text, props: { bold: true } }])
+  // The tracer leads the task, cut first so the task keeps its two lines; a word-wrapped line can come short of the width.
+  const led = goal === EMPTY ? goal : tracerGoal(view.goalTracer, goal, width > 0 ? GOAL_LINES * width - WRAP_SLACK : 0)
+  const lines = led === EMPTY ? [emptyLine()] : goalLines(led, width, GOAL_LINES).map((text: string) => [{ text, props: { bold: true } }])
   return rowLines('GOAL', lines, FIRST_GLANCE_LABEL)
 }
 
@@ -108,35 +116,74 @@ const one = (text: string, props: Props = {}): Part[][] => [[{ text, props: text
 // A row that wraps at its parts, then words, onto as many lines as it needs, never cut.
 const wrapped = (text: string, room: number, props: Props = {}): Part[][] => (text === EMPTY ? one(text) : wrapAtParts(text, room).map((line: string) => [{ text: line, props }]))
 
-// How each state leads STATUS: its head (its mark and the state's word) and how the head and what follows it are drawn.
+// How each state leads STATUS (needsYou: waiting on the human, in amber; stopped: a failure, the only state in red): its head (its mark and the state's word) and how the head and what follows it are drawn.
 // sep joins the head to what follows. The band leads its row with bandHead: the same head, but a working run's mark alone,
 // since the band's room goes to the step; a narrow band shortens a question or a stop to its mark alone.
 type Look = { mark: string; head: string; bandHead: string; sep: string; headProps: Props; whatProps: Props }
 export const STATUS_LOOKS: Record<StatusState, Look> = {
-  needsYou: { mark: '▲', head: '▲ NEEDS YOU', bandHead: '▲ NEEDS YOU', sep: ' · ', headProps: { color: 'warning', inverse: true, bold: true }, whatProps: { color: 'warning', bold: true } },
-  stopped: { mark: '✕', head: '✕ STOPPED', bandHead: '✕ STOPPED', sep: ' · ', headProps: { color: 'error', inverse: true, bold: true }, whatProps: { color: 'error' } },
+  needsYou: { mark: '⏸', head: ALERT_HEADS[WAITING], bandHead: ALERT_HEADS[WAITING], sep: ' · ', headProps: { color: 'warning', inverse: true, bold: true }, whatProps: { color: 'warning', bold: true } },
+  stopped: { mark: '✗', head: ALERT_HEADS[FAILED], bandHead: ALERT_HEADS[FAILED], sep: ' · ', headProps: { color: 'error', inverse: true, bold: true }, whatProps: { color: 'error' } },
   done: { mark: '✓', head: '✓ DONE', bandHead: '✓ DONE', sep: ' · ', headProps: { bold: true }, whatProps: {} },
   working: { mark: '●', head: '● working', bandHead: '●', sep: ' · ', headProps: { color: ACCENT_COLOUR }, whatProps: {} },
   quiet: { mark: '○', head: '○', bandHead: '○', sep: ' ', headProps: { dimColor: true }, whatProps: {} },
 }
 
-// STATUS as lines: the head, then what follows it, wrapping at its parts, then words; never cut.
+const isLoud = (status: Status) => status.state === 'needsYou' || status.state === 'stopped'
+
+// STATUS as lines: the head, then what follows it, wrapping at its parts, then words; never cut. A loud state's head and
+// what are the bar's, so STATUS keeps only the fix.
 function statusLines(status: Status, width: number): Part[][] {
+  // The fix is a command to type, so it has its own line, plain, wrapped at words only.
+  const fix: Part[][] = status.fix ? wrapAtParts(status.fix, width).map((line: string) => [{ text: line }]) : []
+  if (isLoud(status)) return [...(status.questions ? wrapAtParts(status.questions, width).map((line: string) => [{ text: line, props: { color: QUESTION_COLOUR } }]) : []), ...fix]
   const look = STATUS_LOOKS[status.state]
-  const text = [look.head, status.what].filter(Boolean).join(look.sep)
+  const text = [look.head, [status.what, status.questions].filter(Boolean).join(' · ')].filter(Boolean).join(look.sep)
   const lines: Part[][] = wrapAtParts(text, width).map((line: string, i: number) => {
     if (i > 0 || !line.startsWith(look.head)) return [{ text: line, props: look.whatProps }]
     const rest = line.slice(look.head.length)
     return [{ text: look.head, props: look.headProps }, ...(rest ? [{ text: rest, props: look.whatProps }] : [])]
   })
-  // The fix is a command to type, so it has its own line, plain, wrapped at words only.
-  return status.fix ? [...lines, ...wrapAtParts(status.fix, width).map((line: string) => [{ text: line }])] : lines
+  return [...lines, ...fix]
 }
 
-// The first glance: GOAL, then STATUS, which answers "am I needed now?".
+// A loud state's bar across the top of the pane: its head and what about, wrapped at words onto at most BAR_LINES lines
+// (only beyond them cut, the report holds it whole), each padded to the pane's width so the reverse colours span it; none
+// while the run works, is done or is quiet.
+const BAR_LINES = 3
+function barRows(status: Status, columns: number): Part[][] {
+  if (!isLoud(status)) return []
+  const look = STATUS_LOOKS[status.state]
+  const words = [look.head, status.what].filter(Boolean).join(look.sep)
+  return barLines(words, columns, BAR_LINES).map((text: string) => {
+    const pad = columns > 0 ? columns - cells(text) : 0
+    return [{ text, props: look.headProps }, ...(pad > 0 ? [{ text: ' '.repeat(pad), props: look.headProps }] : [])]
+  })
+}
+
+// WHY's bounds, in lines of the pane's width: the cause, each option and how many options; the whole text is in the report.
+const WHY_CAUSE_LINES = 3
+const WHY_OPTION_LINES = 2
+const WHY_OPTIONS_MOST = 3
+const plainLines = (text: string, width: number, most: number): Part[][] => barLines(text, width, most).map((line: string) => [{ text: line, props: {} }])
+
+// Under STATUS, what a stop recorded: what happened, then what the human can do, numbered. Each part wraps and is cut
+// only past its lines, so an option that fits is read whole, and the last line points at the report, which keeps it whole.
+// None for a stop that recorded nothing.
+function whyRows(status: Status, width: number) {
+  if (!status.cause) return []
+  const options = (status.options ?? []).slice(0, WHY_OPTIONS_MOST).map((option, i) => plainLines(`${i + 1}. ${option}`, width, WHY_OPTION_LINES))
+  // Plain: the bar above is the one thing in the state's colour.
+  const lines: Part[][] = [...plainLines(status.cause, width, WHY_CAUSE_LINES), ...options.flat()]
+  return rowLines('WHY', [...lines, [{ text: 'full text: /pb-report', props: { dimColor: true } }]], FIRST_GLANCE_LABEL)
+}
+
+// The first glance: GOAL, then STATUS, which answers "am I needed now?", then WHY when a stop says what happened.
 function topRows(view: View, columns: number) {
   const width = columns > 0 ? columns - LABEL_WIDTH : 0
-  return [...goalRows(view, columns), ...rowLines('STATUS', statusLines(view.status, width), FIRST_GLANCE_LABEL)]
+  const status = statusLines(view.status, width)
+  // A loud state with nothing beside its bar has no STATUS row: the bar is its status.
+  const statusRows = status.length === 0 && isLoud(view.status) ? [] : rowLines('STATUS', status, FIRST_GLANCE_LABEL)
+  return [...goalRows(view, columns), ...statusRows, ...whyRows(view.status, width)]
 }
 
 // The plan as a tree: each tracer, its units nested under it, each unit's tasks under that, in plan order.
@@ -338,6 +385,7 @@ export function Pane({ Box, Text, view, columns = 0, room, offset = 0, focused =
   note?: string | null
 }) {
   const top = topRows(view, columns)
+  const bar = barRows(view.status, columns)
   // Under the details: the raw labels pb could not read and their count, the gap, and the note.
   const tail = [
     ...shownLabels(unknownLabels).map((raw, i) => <Text key={`unknown-${i}`}>{raw}</Text>),
@@ -346,7 +394,7 @@ export function Pane({ Box, Text, view, columns = 0, room, offset = 0, focused =
     ...(note ? [<Text key="note">{note}</Text>] : []),
   ]
   // The top rows, the rule and the tail never fold.
-  const rows = paneRows(view, columns, room, top.length + 1 + tail.length)
+  const rows = paneRows(view, columns, room, bar.length + top.length + 1 + tail.length)
   // One labelled row: its label, then its parts, each a Text cut at the body's edge.
   const labelled = (prefix: string) => ({ label: name, labelProps, parts }: Rows[number], row: number) => (
     <Box key={`${prefix}-${row}`}>
@@ -354,7 +402,8 @@ export function Pane({ Box, Text, view, columns = 0, room, offset = 0, focused =
       {parts.map((part, i) => <Text key={`part-${i}`} wrap="truncate-end" {...part.props}>{part.text}</Text>)}
     </Box>
   )
-  const drawn = [...top.map(labelled('top')), <Text key="top-rule" dimColor wrap="truncate-end">{goalRule(columns)}</Text>, ...rows.map(labelled('row')), ...tail]
+  const barLine = bar.map((parts, row) => <Box key={`bar-${row}`}>{parts.map((part, i) => <Text key={`bar-${i}`} wrap="truncate-end" {...part.props}>{part.text}</Text>)}</Box>)
+  const drawn = [...barLine, ...top.map(labelled('top')), <Text key="top-rule" dimColor wrap="truncate-end">{goalRule(columns)}</Text>, ...rows.map(labelled('row')), ...tail]
   // The platform draws no "more" hint, so while the window is at the top its last row counts the rows below it.
   const hidden = offset > 0 ? 0 : hiddenRows(drawn.length, room)
   if (hidden > 0 && room !== undefined) drawn.splice(room - 1, 0, <Text key="more" dimColor wrap="truncate-end">{moreRowsLine(hidden, focused)}</Text>)

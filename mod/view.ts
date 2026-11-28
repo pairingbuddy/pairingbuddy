@@ -1,18 +1,19 @@
 import type { ElementTable } from 'claude-code'
-import { currentStep, gateLine, glance, needsYouLine, pausedAtOf, stageOf, stopName } from '../shared-node/glance.mjs'
+import { alertKind, currentStep, FAILED, glance, pausedAtOf, stageOf, stopName, waitWhat } from '../shared-node/glance.mjs'
 import { isStageActive, stageNamesFor } from '../shared-node/stage-graph.mjs'
 import contract from '../shared-node/stages-contract.mjs'
 import { lensRound } from '../shared-node/lens-round.mjs'
 import type { LensRound } from '../shared-node/lens-round.mjs'
 import { unitStates } from '../shared-node/plan.mjs'
+import { tracerOf } from '../shared-node/tracer-context.mjs'
 import { plainName } from '../shared-node/plain-names.mjs'
 import { questionsLine } from '../shared-node/questions.mjs'
 import { cycleMarker, progressRow, shortName, stepAge, testCounts } from '../shared-node/now-building.mjs'
 import { doneStatus, endRows, goalOf, isUnitDone, nextUnitOf, prTitleOf, safetyNetRound } from '../shared-node/end-state.mjs'
 import type { Inputs, Ledger, OpenUnit } from './inputs'
-import { STATUS_LOOKS } from './pane'
+import { QUESTION_COLOUR, STATUS_LOOKS } from './pane'
 
-export type Tone = 'error' | 'warning' | 'dim'
+export type Tone = 'error' | 'warning' | 'dim' | typeof QUESTION_COLOUR
 // lit: where the run is now, drawn as the pane draws its current step (the accent with bold, the phase word in its colour).
 // state: the segment leads the band with the run's status; its text opens with that state's band head (or, in its short form,
 // the mark alone). short: the text fitBand takes when the room is short. shorter: the texts, longest first, a lead segment
@@ -24,7 +25,9 @@ export type RowTones = Partial<Record<keyof Rows, Tone>>
 // (the step, the question, why it stopped, the verdict). quiet: nothing runs and nothing waits on the human.
 export type StatusState = 'needsYou' | 'stopped' | 'done' | 'working' | 'quiet'
 // fix: the one line that puts it right, when the state has one (the safety checks are off), drawn on its own line.
-export type Status = { state: StatusState; what?: string; fix?: string }
+// cause and options: what a stop recorded about what happened and what the human can do (the pane's WHY row).
+// questions: the count of doubts waiting and how to answer them, said after what (or under a loud state's bar, never in it).
+export type Status = { state: StatusState; what?: string; fix?: string; cause?: string; options?: string[]; questions?: string }
 // The kit's own types for the elements a render hook draws with: text only, as neither the band nor the pane has a control.
 export type Tags = Pick<ElementTable, 'Box' | 'Text'>
 
@@ -49,6 +52,8 @@ export type View = {
   lensRound?: LensRound
   // The GOAL row: the task's first sentence from the moment the run knows its task, else a dash.
   goal: string
+  // The tracer bullet heading over the plan task the goal names, which the GOAL row and the band name before it.
+  goalTracer?: string
   // The STATUS row: what state the run is in (working, needs you, stopped, done, or quiet) and what about.
   status: Status
   // The unit's work is over with nothing left to run: the done alert fires on it.
@@ -117,11 +122,26 @@ const isUnknown = (text: string) => text === '-' || text === EMPTY || /unknown$/
 function bandTone(segment: Segment, ledger: NonNullable<Ledger>): Pick<Segment, 'tone' | 'bold' | 'lit'> {
   if (segment.id === 'needsYou') {
     if (!segment.standing) return {}
-    return ledger.needsHuman?.gate ? { tone: 'warning', bold: true } : { tone: 'error' }
+    return alertKind(ledger) === FAILED ? { tone: 'error' } : { tone: 'warning', bold: true }
   }
   if (segment.id === 'spent' || isUnknown(segment.text)) return { tone: 'dim' }
   return segment.id === 'where' ? { lit: true } : {}
 }
+
+type Stop = NonNullable<NonNullable<Ledger>['stop']>
+
+// A stop reads by why it happened when it recorded that, else by the plain name of its code.
+const stopWhat = (stop: Stop) => (typeof stop.why === 'string' && stop.why !== '' ? stop.why : stopName(stop))
+
+// What a stop recorded about what happened and what the human can do; nothing for one that recorded neither.
+function stopCause(stop: { detail?: string; options?: string[] }): Pick<Status, 'cause' | 'options'> {
+  if (typeof stop.detail !== 'string' || stop.detail === '') return {}
+  const options = Array.isArray(stop.options) ? stop.options.filter((option): option is string => typeof option === 'string') : []
+  return { cause: stop.detail, ...(options.length > 0 ? { options } : {}) }
+}
+
+// A loud state's look: red only for a failure, amber for a run that waits on the human.
+const loudState = (ledger: Ledger): StatusState => (alertKind(ledger) === FAILED ? 'stopped' : 'needsYou')
 
 const waitingGate = (ledger: NonNullable<Ledger>) => (ledger.stop ? undefined : ledger.needsHuman?.gate || undefined)
 
@@ -131,7 +151,8 @@ const waitingGate = (ledger: NonNullable<Ledger>) => (ledger.stop ? undefined : 
 export function statusFirst(band: Segment[], ledger?: Ledger): Segment[] {
   const standing = band.find(segment => segment.id === 'needsYou' && segment.standing)
   if (standing) {
-    const status: Status = ledger?.stop ? { state: 'stopped', what: stopName(ledger.stop) } : { state: 'needsYou', what: gateLine(ledger?.needsHuman?.gate, ledger?.needsHuman?.question) }
+    const what = ledger?.stop ? stopWhat(ledger.stop) : waitWhat(ledger?.needsHuman)
+    const status: Status = { state: loudState(ledger), what }
     const look = STATUS_LOOKS[status.state]
     const lead = { ...standing, state: status.state, text: [look.bandHead, status.what].filter(Boolean).join(look.sep), short: [look.mark, status.what].filter(Boolean).join(' ') }
     return [lead, ...band.filter(segment => segment !== standing).map(segment => ({ ...segment, lit: undefined }))]
@@ -263,6 +284,14 @@ function prOf(inputs: Inputs) {
 // The goal: the code run's task (kept through the publish run), else the run's own; a dash while neither names one.
 const goalText = ({ codeRun, ledger }: Inputs) => goalOf(codeRun?.task ?? ledger?.task) || EMPTY
 
+// The tracer over the plan task the goal names: the plan task the ledger names, else the task's first line (a publish run
+// keeps the code run's task).
+function goalTracer({ plan, codeRun, ledger }: Inputs): Pick<View, 'goalTracer'> {
+  const titles = [ledger?.plan?.title, (codeRun?.task ?? ledger?.task)?.split('\n')[0]?.trim()]
+  const tracer = titles.map(title => (title ? tracerOf(plan, title) : null)).find(Boolean)
+  return tracer ? { goalTracer: tracer } : {}
+}
+
 // The end rows once the task is done; while no stage runs, the work is finished and its review is told as one summary.
 // live: a run's ledger is read now. Done, STATUS says so with the goal's verdict and the pull request.
 // REVIEW's one rule: once the code is signed off, it is the code review, in the publish run too; the PR draft's own review
@@ -295,11 +324,12 @@ function nextAfterCode(unit: Inputs['unit']): string {
   return `next: you do ${task} and tick its box`
 }
 
-// What state a live run is in: stopped, needs you, or working on its step (or between steps).
+// What state a live run is in: stopped by a failure, waiting on the human (alertKind tells them apart), or working on its
+// step (or between steps).
 function liveStatus(view: View, ledger: NonNullable<Ledger>, publishes: boolean, unit: Inputs['unit']): Status {
-  if (ledger.stop) return { state: 'stopped', what: stopName(ledger.stop), ...(ledger.stop.fix ? { fix: ledger.stop.fix } : {}) }
+  if (ledger.stop) return { state: loudState(ledger), what: stopWhat(ledger.stop), ...(ledger.stop.fix ? { fix: ledger.stop.fix } : {}), ...stopCause(ledger.stop) }
   const gate = waitingGate(ledger)
-  if (gate) return { state: 'needsYou', what: gateLine(gate, ledger.needsHuman?.question), ...(ledger.needsHuman?.fix ? { fix: ledger.needsHuman.fix } : {}) }
+  if (gate) return { state: loudState(ledger), what: waitWhat(ledger.needsHuman), ...(ledger.needsHuman?.fix ? { fix: ledger.needsHuman.fix } : {}), ...stopCause(ledger.needsHuman ?? {}) }
   if (view.between === ALL_DONE && publishes && !isPublishRun(ledger)) return { state: 'working', what: nextAfterCode(unit) }
   if (view.between === ALL_DONE && isPublishRun(ledger)) return { state: 'working', what: 'writing the pull request' }
   return { state: 'working', what: view.rows.now }
@@ -326,21 +356,25 @@ function buildingTask(ledger: Ledger): Pick<View, 'planBuilding' | 'planPublishi
 function withQuestions(view: View, unit: Inputs['unit']): View {
   const line = questionsLine(unit?.questions ?? 0)
   if (!line) return view
-  const segment: Segment = { id: 'questions', text: `${line}${STATUS_PART}answer with /pb-answer`, tone: 'warning' }
+  const count = unit?.questions ?? 0
+  const segment: Segment = { id: 'questions', text: `? ${count} ${count === 1 ? 'question' : 'questions'}${STATUS_PART}/pb-questions`, tone: QUESTION_COLOUR }
   const band = view.band.length === 0 ? view.band : [view.band[0], segment, ...view.band.slice(1)]
-  return { ...view, band, status: { ...view.status, what: [view.status.what, line].filter(Boolean).join(STATUS_PART) } }
+  return { ...view, band, status: { ...view.status, questions: `${line}${STATUS_PART}type /pb-questions` } }
 }
 
-// Between steps with nothing left to run, the band's place and the NOW row say what STATUS says.
+// Once every step is done, the band's quiet line, its place and the NOW row say what STATUS says comes next, never a
+// different "all steps done".
 function saying(view: View, status: Status): View {
-  if (view.between !== ALL_DONE || status.state !== 'working' || status.what === view.rows.now) return view
+  if (view.between !== ALL_DONE || status.state !== 'working') return view
+  const said = { ...view, between: status.what }
+  if (status.what === view.rows.now) return said
   const band = view.band.map(segment => (segment.id === 'where' ? { ...segment, text: `● ${status.what}`, shorter: undefined } : segment))
-  return { ...view, band, rows: { ...view.rows, now: status.what ?? view.rows.now } }
+  return { ...said, band, rows: { ...view.rows, now: status.what ?? view.rows.now } }
 }
 
 // What the band and the pane show for what was read.
 export function buildView(inputs: Inputs): View {
-  const view = { ...toned(buildPlainView(inputs)), ...planFields(inputs), ...buildingTask(inputs.ledger) }
+  const view = { ...toned(buildPlainView(inputs)), ...planFields(inputs), ...buildingTask(inputs.ledger), ...goalTracer(inputs) }
   const { ledger } = inputs
   if (!ledger) return view
   const { doneStatus: _done, ...end } = endState(inputs, view.running, true)
@@ -385,7 +419,7 @@ function buildPlainView(inputs: Inputs): View {
   const gate = waitingGate(ledger)
   if (gate) {
     const band = running ? named : named.filter((segment: Segment) => segment.id === 'needsYou')
-    return { ...base, waiting: true, band, rows: { ...rows, now: needsYouLine(gate, ledger.needsHuman?.question) } }
+    return { ...base, waiting: true, band, rows: { ...rows, now: `needs you: ${waitWhat(ledger.needsHuman)}` } }
   }
   if (running) return { ...base, rows }
   // A live run with no active stage is between steps, never idle.
@@ -422,6 +456,7 @@ export function buildEndedView(given: Inputs): View {
     unknownLabels,
     steps: unitSteps(inputs, true),
     goal: goalText(inputs),
+    ...goalTracer(inputs),
     ...buildTestRows(inputs, true),
     lensRound: ledger ? lensRound({ ledger, calls: inputs.calls, spawns: inputs.spawns, ended: true }) : undefined,
     ...end,

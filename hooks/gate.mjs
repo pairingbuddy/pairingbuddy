@@ -9,7 +9,7 @@
 // Any error with run state denies.
 // This wrapper imports only built-ins and loads everything else dynamically, so that a failed import can
 // still deny, and so that a call outside a run costs little more than Node's startup.
-import { existsSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -21,6 +21,15 @@ const CURATOR = `${PLUGIN_PREFIX}curate-guidance`;
 const POLICY_ENV = "PAIRINGBUDDY_GATE_POLICY";
 const ABSENT_CODES = ["ENOENT", "ENOTDIR"];
 const PLUGIN = dirname(dirname(fileURLToPath(import.meta.url)));
+
+// A linked worktree's top holds a .git file naming <repo>/.git/worktrees/<name>: the walk stops there (see run-root.mjs).
+function isLinkedWorktreeTop(dir) {
+  try {
+    return /^gitdir: .*[\\/]worktrees[\\/][^\\/]+\s*$/.test(readFileSync(join(dir, ".git"), "utf8"));
+  } catch {
+    return false;
+  }
+}
 
 function readlinkOrNull(path) {
   try {
@@ -92,14 +101,14 @@ function workingDirectory(payload) {
 function nearestRunDirectory(start) {
   for (let dir = start; ; dir = dirname(dir)) {
     if (existsSync(join(dir, ".pairingbuddy", "run"))) return dir;
-    if (dir === dirname(dir)) return null;
+    if (isLinkedWorktreeTop(dir) || dir === dirname(dir)) return null;
   }
 }
 
 // Used only when run-root.mjs cannot load, and for the same reason: its only result is a deny.
 function pointedRunDirectory(sessionId) {
   try {
-    const root = readFileSync(join(tmpdir(), "pairingbuddy-sessions", basename(sessionId)), "utf8");
+    const root = readFileSync(join(tmpdir(), "pairingbuddy-sessions-v2", basename(sessionId)), "utf8");
     return existsSync(join(root, ".pairingbuddy", "run")) ? root : null;
   } catch {
     return null;
@@ -147,7 +156,11 @@ function readPaths(payload, cwd) {
   return [base, ...starts.map(canonicalPath)];
 }
 
+// What the gate decided for this call: "none" is the silent allow, which leaves no line in the transcript.
+let decided = "none";
+
 function decide(permissionDecision, permissionDecisionReason) {
+  decided = permissionDecision;
   const hookSpecificOutput = { hookEventName: "PreToolUse", permissionDecision, permissionDecisionReason };
   process.stdout.write(JSON.stringify({ hookSpecificOutput }));
 }
@@ -282,8 +295,18 @@ async function denyConfinedCallWithNoRun(payload, cwd, reads) {
   }
 }
 
-function denyQuestionWithNoHuman({ agent_type: agentType, permission_mode: mode }) {
-  if (agentType !== CURATOR || (mode !== "auto" && process.env[POLICY_ENV] !== "auto" && process.env.CLAUDE_CODE_ENTRYPOINT !== "sdk-cli")) return;
+// The curating-guidance skill, in the main context, marks its question with this header.
+const GUIDANCE_HEADER = "Guidance";
+const isGuidanceQuestion = ({ agent_type: agentType, tool_input: input }) =>
+  agentType === CURATOR || (agentType === undefined && Array.isArray(input?.questions) && input.questions.some((q) => q?.header === GUIDANCE_HEADER));
+
+const noHumanAnswers = ({ permission_mode: mode }) =>
+  mode === "auto" || process.env[POLICY_ENV] === "auto" || process.env.CLAUDE_CODE_ENTRYPOINT === "sdk-cli";
+
+// Run or no run: between plan tasks a unit is open, and the guidance question must not stop the run there either.
+const isUnaskedGuidanceQuestion = (payload) => payload?.tool_name === "AskUserQuestion" && isGuidanceQuestion(payload) && noHumanAnswers(payload);
+
+function denyQuestionWithNoHuman() {
   decide("deny", "No human answers under the auto policy or claude -p, so nothing is asked. Carry the guidance over as it stands, write the output, and finish.");
 }
 
@@ -305,6 +328,30 @@ function isStageSkill(payload) {
   }
 }
 
+// ---------- the repo boundary ----------
+
+// Run or not, a session where pb works stays in its home repo, and a gh call posts no secret or personal data
+// (shared-node/repo-boundary.mjs). The home is the session's
+// run, else a run a target reaches, else the repo at or above cwd when pb works there (it has .pairingbuddy/).
+function pbRepoTop(cwd) {
+  for (let dir = cwd; ; dir = dirname(dir)) {
+    if (existsSync(join(dir, ".git"))) return existsSync(join(dir, ".pairingbuddy")) ? dir : null;
+    if (dir === dirname(dir)) return null;
+  }
+}
+
+const BOUNDARY_TOOLS = ["Bash", ...Object.keys(TARGET_KEYS)];
+
+async function crossRepoDenial(payload, cwd, targets, homeRoot) {
+  if (homeRoot === null || !BOUNDARY_TOOLS.includes(payload?.tool_name)) return null;
+  const { authorEmails, bashBoundaryDenial, homeRepoOf, outgoingTextDenial, writeBoundaryDenial } = await import("../shared-node/repo-boundary.mjs");
+  const home = homeRepoOf(homeRoot);
+  if (payload.tool_name !== "Bash") return writeBoundaryDenial(targets, home);
+  const command = payload.tool_input?.command;
+  if (typeof command !== "string") return null;
+  return bashBoundaryDenial({ command, cwd, home }) ?? outgoingTextDenial({ command, cwd, allowedEmails: authorEmails(homeRoot) });
+}
+
 // A failed import is held back, not thrown here: only the walk can say whether this call is inside a run.
 let findRunRoot = nearestRunDirectory;
 let findSessionRoot = (cwd, sessionId) => nearestRunDirectory(cwd) ?? pointedRunDirectory(sessionId);
@@ -321,8 +368,10 @@ function addRunRoot(start) {
   if (root !== null) runRoots.add(root);
 }
 
+let traced = null;
 try {
   const payload = readPayload();
+  traced = payload;
   const cwd = canonicalPath(workingDirectory(payload));
   const sessionRoot = findSessionRoot(cwd, payload?.session_id);
   if (sessionRoot !== null) runRoots.add(sessionRoot);
@@ -330,7 +379,12 @@ try {
   const reads = readPaths(payload, cwd);
   targets.forEach(addRunRoot);
   if (payload?.tool_name === "Bash") await addCommandRunRoots(payload, cwd);
-  if (CONFINED_AGENT.test(payload?.agent_type) && runRoots.size === 0) {
+  const crossRepo = await crossRepoDenial(payload, cwd, targets, sessionRoot ?? [...runRoots][0] ?? pbRepoTop(cwd));
+  if (crossRepo !== null) {
+    decide("deny", crossRepo);
+  } else if (isUnaskedGuidanceQuestion(payload)) {
+    denyQuestionWithNoHuman();
+  } else if (CONFINED_AGENT.test(payload?.agent_type) && runRoots.size === 0) {
     await denyConfinedCallWithNoRun(payload, cwd, reads);
   } else if (runRoots.size > 0) {
     if (importFailure !== null) throw importFailure;
@@ -345,9 +399,19 @@ try {
     await denyAgentWithNoRun(payload.tool_input ?? {});
   } else if (payload?.tool_name === "Bash") {
     if (!(await allowPbCommandWithNoRun(payload))) await denyD17WithNoRun(payload, cwd);
-  } else if (payload?.tool_name === "AskUserQuestion") {
-    denyQuestionWithNoHuman(payload);
   }
 } catch (e) {
   if (runRoots.size > 0) decide("deny", e.gateDenial ? e.message : `Gate error during a run, so the call is denied: ${e?.message ?? e}`);
+}
+
+// PAIRINGBUDDY_GATE_TRACE names a file the smokes read: one line per call, so a silent allow shows the hook ran.
+// Any failure here is ignored, because the trace must never change a decision.
+const TRACE = process.env.PAIRINGBUDDY_GATE_TRACE;
+if (typeof TRACE === "string" && isAbsolute(TRACE)) {
+  try {
+    const line = { tool_use_id: traced?.tool_use_id ?? null, tool_name: traced?.tool_name ?? null, agent_type: traced?.agent_type ?? null, decision: decided };
+    appendFileSync(TRACE, `${JSON.stringify(line)}\n`);
+  } catch {
+    // the trace is for the smokes only
+  }
 }

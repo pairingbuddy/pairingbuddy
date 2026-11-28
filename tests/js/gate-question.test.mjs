@@ -36,6 +36,19 @@ describe("each gate asks in plain words", () => {
     ].join("\n"));
   });
 
+  test("G:scenarios lists the final checks after the tests: run live at the end, never built as a test", () => {
+    const scenarios = [{ description: "order total sums the lines", tests: ["two lines add up"] }];
+    const finalChecks = [{ description: "S1 to S6 pass live within their caps", command: "node tests/smoke/run.mjs S1-S6", why: "about $21" }, { description: "the human's verdict" }];
+    const { question } = gateQuestion("G:scenarios", { reason: POLICY, facts: { scenarios, finalChecks } });
+
+    assert.deepEqual(question.split("\n").slice(3), [
+      "Final checks, run live at the end, not built as tests (2):",
+      "- S1 to S6 pass live within their caps: node tests/smoke/run.mjs S1-S6 (about $21)",
+      "- the human's verdict",
+      "Start building these?",
+    ]);
+  });
+
   test("G:scenarios that do not fit 12 lines with their tests show one line per scenario with its test count", () => {
     const scenarios = Array.from({ length: 5 }, (_, i) => ({ description: `scenario ${i + 1}`, tests: i === 0 ? ["test 1a"] : [`test ${i + 1}a`, `test ${i + 1}b`] }));
     const { question } = gateQuestion("G:scenarios", { reason: POLICY, facts: { scenarios } });
@@ -112,6 +125,35 @@ describe("each gate asks in plain words", () => {
       "Built: cart.py; 1 test, all passing.",
       "Lint: no lint configured.",
       "Is the task done?",
+    ].join("\n"));
+  });
+
+  test("G:task-end names the failures that were there before the task, which the run did not count", () => {
+    const preexisting = [
+      { runner: "backend", failures: ["FAIL a.test.ts > renders", "FAIL b.test.ts > prints"], broken: false },
+      { runner: "frontend", failures: [], broken: true },
+    ];
+    const facts = { goal: "Add order_total.", files: ["cart.py"], tests: 1, passing: true, preexisting };
+
+    const { question } = gateQuestion("G:task-end", { reason: POLICY, facts });
+
+    assert.equal(question, [
+      "Goal: Add order_total.",
+      "Built: cart.py; 1 test, all passing.",
+      "Already failing before this task, so not counted: runner backend, 2 tests; runner frontend could not run.",
+      "Is the task done?",
+    ].join("\n"));
+  });
+
+  test("G:task-end gives each final check the session ran, with its result and note", () => {
+    const finalChecks = [{ id: "smokes", result: "fail", note: "S4 and S5 failed live" }, { id: "deploy", result: "pass", note: "staging is up" }];
+    const facts = { goal: "Add order_total.", files: ["cart.py"], tests: 1, passing: true, finalChecks };
+
+    const { question } = gateQuestion("G:task-end", { reason: "a final check failed: smokes", facts });
+
+    assert.equal(question.split("\n").slice(2, 4).join("\n"), [
+      "Final check smokes failed: S4 and S5 failed live",
+      "Final check deploy passed: staging is up",
     ].join("\n"));
   });
 
@@ -267,6 +309,13 @@ describe("a gate that asks over an open doubt says what the doubt is", () => {
     const { question } = gateQuestion("G:task-end", { reason: AMBIGUITY, facts: { doubts } });
 
     assert.equal(question, ["A reviewer was unsure: Should an empty cart total 0 or None?", "Is the task done despite this?"].join("\n"));
+  });
+
+  test("a kept question whose record has its task's whole plan text names the task by title only", () => {
+    const doubts = [{ step: REVIEWER, ambiguity: "Drafts?", task: "Task 111: Many PRs\n\n**Goal:** Many PRs open." }];
+    const lines = gateQuestion("G:task-end", { reason: "questions for you are open: 1", facts: { doubts } }).question.split("\n");
+
+    assert.equal(lines[0], "A reviewer was unsure (Task 111: Many PRs): Drafts?");
   });
 
   test("a question the unit kept for G:publish names the task that raised it", () => {

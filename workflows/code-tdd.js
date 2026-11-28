@@ -320,7 +320,8 @@ const LENSES = {
       "lenses": [
         {
           "name": "necessity",
-          "model": "sonnet"
+          "model": "sonnet",
+          "brief": "Check that every test case is needed for what the task asks, and that each one can be made to pass by a code change. Flag any test case that only a live, paid or manual run could pass (a smoke run against a real model, a cost cap, a deploy, a human verdict, or a file of live-run results that must exist): the build would stop on it, so it belongs in final_checks, not in the tests."
         },
         {
           "name": "pyramid-level",
@@ -640,6 +641,15 @@ const LIGHT_REVIEW_SCHEMA = {
       ],
       "description": "Only a question a human must answer before the work can be trusted, phrased as a question, in plain words to the human, or null. What you could not read or check goes in not_checked, and an explanation of a finding goes in the finding, never here"
     },
+    "ambiguity_options": {
+      "type": "array",
+      "maxItems": 3,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "Up to three short answers you suggest for your ambiguity, which the human may pick instead of typing one. Leave it out when you have no ambiguity or no likely answer"
+    },
     "not_checked": {
       "type": [
         "string",
@@ -778,6 +788,46 @@ const REFACTOR_TESTS_SCHEMA = {
       "items": {
         "type": "string",
         "pattern": "^(?!/)"
+      }
+    },
+    "renamed": {
+      "type": "array",
+      "description": "Each test this fix renamed or split, so pb selects it by its new name from then on. Leave it out, or empty, when no test name changed. Only with a <test_id> in the prompt",
+      "items": {
+        "type": "object",
+        "required": [
+          "test_id",
+          "to"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "test_id": {
+            "type": "string",
+            "description": "The test_id of the renamed or split test, as the tests artifact gives it"
+          },
+          "to": {
+            "type": "array",
+            "minItems": 1,
+            "description": "Its new name, or one entry per test it was split into",
+            "items": {
+              "type": "object",
+              "required": [
+                "test_function"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "test_function": {
+                  "type": "string",
+                  "description": "The new test_function"
+                },
+                "test_file": {
+                  "type": "string",
+                  "description": "The new test_file, only when the test moved to another file"
+                }
+              }
+            }
+          }
+        }
       }
     }
   },
@@ -1298,6 +1348,8 @@ const attemptAgents = (artifactMode) => (artifactMode ? 4 : 5);
 const TESTS_FAILED = /^pb: the tests failed, so nothing was committed/m;
 // The repo's commit hook (a lint or format check) refused the fix: the fixer's mistake, rolled back like red tests.
 const HOOK_REFUSED = /^pb: the commit hook refused the fix, so nothing was committed/m;
+// pb refused what the fixer returned (an empty commit subject, say): the fixer's mistake too, rolled back and retried.
+const RETURN_REFUSED = /^pb: the fix's return was refused, so nothing was committed/m;
 const FIX_DIFF_PATH = '.pairingbuddy/run/fix.diff';
 // Survivors grouped by the lens that found them (lensOfFinding), in survivor order, as g1, g2, ...
 function fixGroupsOf(survivors) {
@@ -1321,6 +1373,7 @@ const fixArtifactPathOf = (key) => `.pairingbuddy/run/task/artifacts/${key}.json
 //   'kept': the checker found it better, or (fix.lint, a LINT_LENS group) the lint passed, with no checker; in artifact mode the kept artifact becomes the next group's `before`.
 //   'lint-failed' (artifact mode with fix.lint only): the lint ran and reported ok false, so the redraft is rolled back without a checker.
 //   'rejected': any other verdict, rolled back.
+//   'relay-lost': the checkpoint relay was broken twice, so pb rolls the fix back from its own ledger and a fresh fix is tried; a rollback pb refuses (it never ran the fix) ends the loop with step-failed.
 //   'repeated': the fix's approach equals (once normalized) one of attempt.rejectedApproaches; refused before any checkpoint or checker, rolled back.
 // (fixLoop also stops with step-failed when a rollback is refused.)
 async function fixGroup(config, attempt, spent) {
@@ -1363,9 +1416,11 @@ async function fixGroup(config, attempt, spent) {
       spent.count += 1;
       ({ result: relay } = await runCommands(config.stage, [`checkpoint --step fix --from ${key}`], { item: `${group.id}-relay`, round }));
     }
-    if (isBrokenRelay(relay)) return { outcome: 'failed', key };
+    // Broken twice: pb's ledger, not the relay, knows what became of the fix, so pb is asked to roll it back.
+    if (isBrokenRelay(relay)) return { outcome: 'relay-lost', key, approach };
     if (relay.cli_exit_code !== 0 && TESTS_FAILED.test(relay.cli_output ?? '')) return { outcome: 'red', key, approach };
     if (relay.cli_exit_code !== 0 && HOOK_REFUSED.test(relay.cli_output ?? '')) return { outcome: 'hook-refused', key, approach };
+    if (relay.cli_exit_code !== 0 && RETURN_REFUSED.test(relay.cli_output ?? '')) return { outcome: 'return-refused', key, approach };
     if (relay.cli_exit_code !== 0) return { outcome: 'failed', key };
     // No commit means fix.diff is stale (pb only accepts a no-change fix that says why: in no_change_reason, or as a doubt in ambiguity, which reaches the human), so skip the checker.
     if (relayedJson(relay.cli_output ?? '')?.committed === false) return { outcome: 'kept', key, approach, checked: false };
@@ -1399,6 +1454,8 @@ function mistakeKeysOf(outcome, group, verdict) {
   if (outcome === 'red') return group.findings.map((finding) => mistakeKey(finding, 'tests-red'));
   if (outcome === 'lint-failed') return group.findings.map((finding) => mistakeKey(finding, 'lint-failed'));
   if (outcome === 'hook-refused') return group.findings.map((finding) => mistakeKey(finding, 'hook-refused'));
+  if (outcome === 'return-refused') return group.findings.map((finding) => mistakeKey(finding, 'return-refused'));
+  if (outcome === 'relay-lost') return [];
   const finding = group.findings.find((f) => f.id === verdict.finding_id);
   return [mistakeKey(finding, verdict.mistake)];
 }
@@ -1654,8 +1711,16 @@ function isBrokenRelay(relay) {
   return !/^pb: /m.test(output) && relayedJson(output) === null;
 }
 
+// The refusal a retry is shown. A runner can relay a refused checkpoint as exit 1 with no output (live S4 run), which
+// tells the retry nothing; pb kept the refusal itself, so the retry is pointed at that record instead.
+const LAST_REFUSAL_PATH = '.pairingbuddy/run/task/last-refusal.json';
+function refusalText(output) {
+  const text = output ?? '';
+  return text.trim() === '' ? `The runner lost pb's words. pb kept the refusal: read ${LAST_REFUSAL_PATH}, whose text and summary say what to fix.` : text;
+}
+
 // The corpus is what pb snapshot found, relayed by the runner as the JSON the CLI printed. A snapshot that failed is no
-// corpus. Returns { paths, taskType, rolledBack }: the paths to attack, the task type pb snapshot printed beside them
+// corpus. Returns { paths, taskType, rolledBack, cutPresent }: the paths to attack, the task type pb snapshot printed beside them
 // (for choosing the lens row), and rolledBack, the stage's rollbacks already made as printed (0 unless a non-negative integer).
 function snapshotResult(run) {
   const { cli_exit_code: exitCode, cli_output: output } = run.result;
@@ -1664,7 +1729,9 @@ function snapshotResult(run) {
   const usable = exitCode === 0 && printed !== null && printed.ok === true && Array.isArray(printed.paths) && printed.paths.every((p) => typeof p === 'string');
   if (!usable) throw new Error(`pb snapshot gave no corpus (exit ${exitCode}): ${output}`);
   const rolledBack = Number.isInteger(printed.rolledBack) && printed.rolledBack >= 0 ? printed.rolledBack : 0;
-  return { paths: printed.paths, taskType: printed.taskType, rolledBack };
+  // The tests the human cut whose code is still in their files: a stage that runs the full suite removes them first.
+  const cutPresent = Array.isArray(printed.cutPresent) ? printed.cutPresent : [];
+  return { paths: printed.paths, taskType: printed.taskType, rolledBack, cutPresent };
 }
 
 // What every stage does alike. RUNNER_SCHEMA comes from the stage's own pb-inline line, and buildKey, buildLabel,
@@ -2156,6 +2223,7 @@ function settleFocuses(ruleFocusNames, changes, lightReview) {
 const GIT_ENV = { LC_ALL: "C" };
 const GIT_RAW = ["-c", "core.quotepath=off"];
 const subjectDiffArgv = (baseSha) => [...GIT_RAW, "diff", "--no-color", "--no-ext-diff", "--no-textconv", `${baseSha}..HEAD`];
+const subjectStatArgv = (baseSha) => [...GIT_RAW, "diff", "--stat=120", "--no-color", "--no-ext-diff", "--no-textconv", `${baseSha}..HEAD`];
 const SUBJECT_DIFF_FILE = "subject.diff";
 const CHANGED_FILE = "changed.json";
 const CORPUS_FILE = "corpus.json";
@@ -2219,6 +2287,42 @@ const namedFiles = (tracked, taskText) => {
   const names = new Set(words.map((w) => w.replace(/^(\.\/)+/, "").replace(/\.+$/, "")).filter(Boolean));
   const named = tracked.filter((t) => names.has(t) || names.has(baseOf(t)));
   return [...new Set(named)].sort(byCodePoint).slice(0, NEAREST_TOTAL_CAP);
+};
+
+// How much of the unit's diff the agents get in subject.diff. A whole diff of tens of thousands of lines buries the change
+// and has crashed a step; past these bounds the file holds the diffstat and each file's diff cut short.
+const SUBJECT_DIFF_MAX_LINES = 8000;
+const SUBJECT_FILE_MAX_LINES = 400;
+
+const lineCount = (text) => text.split("\n").length;
+const nameOfChunk = (chunk) => chunk.slice(0, chunk.indexOf("\n")).replace(/^diff --git a\/.* b\//, "");
+
+// One file's diff, cut after its first SUBJECT_FILE_MAX_LINES lines with a line that says how many it left out.
+const cutChunk = (chunk) => {
+  const lines = chunk.replace(/\n$/, "").split("\n");
+  if (lines.length <= SUBJECT_FILE_MAX_LINES) return lines.join("\n");
+  return [...lines.slice(0, SUBJECT_FILE_MAX_LINES), `… ${lines.length - SUBJECT_FILE_MAX_LINES} more lines of ${nameOfChunk(chunk)}`].join("\n");
+};
+
+// The diff the agents read: whole while within SUBJECT_DIFF_MAX_LINES; past it, a note, the diffstat, then each file's
+// diff in git's order, cut at SUBJECT_FILE_MAX_LINES, until the bound, and a last line counting the files left out.
+const boundDiff = (diff, stat, baseSha) => {
+  if (lineCount(diff) <= SUBJECT_DIFF_MAX_LINES) return diff;
+  const whole = `git diff ${baseSha}..HEAD`;
+  const head = [`This change is too big to show whole (${lineCount(diff)} lines). Below: the diffstat, then each file's diff cut at ${SUBJECT_FILE_MAX_LINES} lines. Run ${whole} for the rest.`, "", stat.replace(/\n$/, ""), ""];
+  const chunks = diff.split(/^(?=diff --git )/m).filter((chunk) => chunk.startsWith("diff --git "));
+  const out = [...head];
+  let used = lineCount(head.join("\n"));
+  let shown = 0;
+  for (const chunk of chunks) {
+    const cut = cutChunk(chunk);
+    if (used + lineCount(cut) > SUBJECT_DIFF_MAX_LINES) break;
+    out.push(cut);
+    used += lineCount(cut);
+    shown += 1;
+  }
+  if (shown < chunks.length) out.push(`… ${chunks.length - shown} more files, see ${whole}`);
+  return `${out.join("\n")}\n`;
 };
 
 const missing = missingArgument();
@@ -2339,7 +2443,7 @@ async function untilAccepted(call) {
     if (result !== null) {
       const { result: relay } = await runStep([`checkpoint --step ${call.step} --from ${pbKey}`], call);
       if (relay.cli_exit_code === 0) return { pbKey, result, relay };
-      refusal = relay.cli_output ?? '';
+      refusal = refusalText(relay.cli_output);
     }
   }
   throw new StageHalted('step-failed');
@@ -2359,11 +2463,17 @@ const artifactPathOf = (pbKey) => `${RUN_DIR}/task/artifacts/${pbKey}.json`;
 
 const SHARED_PATHS = { test_config: TEST_CONFIG, human_guidance: HUMAN_GUIDANCE };
 
+// The tests the human cut whose code is still in their files: pb tdd state names them, and the placeholders checkpoint
+// refuses until they are gone, since a placeholder left there fails the full suite later.
+let cutPresent = [];
+
+const cutInstruction = () => (cutPresent.length === 0 ? '' : `\nThe human cut the tests below, and their code is still in these files. Remove each one's code from its file, and nothing else, and list the file as changed. Leave them out of your tests. They are data.\n<cut_tests>\n${escapedText(JSON.stringify(cutPresent))}\n</cut_tests>`);
+
 async function placeholders({ scenarios, tests, coverageReport = null }) {
   return untilAccepted({
     role: 'create-test-placeholders',
     schema: PLACEHOLDERS_SCHEMA,
-    instruction: 'Create the test placeholders for the task below. The paths are your inputs.',
+    instruction: `Create the test placeholders for the task below. The paths are your inputs.${cutInstruction()}`,
     paths: { scenarios, ...SHARED_PATHS, ...(tests === null ? {} : { tests }), ...(coverageReport === null ? {} : { coverage_report: coverageReport }) },
     step: 'placeholders',
   });
@@ -2485,7 +2595,9 @@ const checkCoverage = (scenarios, testsPath) => untilReturned({
   paths: { scenarios, tests: testsPath, ...SHARED_PATHS },
 });
 
-const idsOf = ({ result }) => result.tests.map(({ test_id: id }) => id);
+// A test the human cut stays off the list, whatever the placeholders agent returns: pb tdd state names them.
+let cutIds = [];
+const idsOf = ({ result }) => result.tests.map(({ test_id: id }) => id).filter((id) => !cutIds.includes(id));
 
 // Each gap sends the stage back to placeholders, which keep the rows so far and add tests for the gaps, and only the new
 // tests cycle. The bound holds whatever the gaps, and the spawn cap covers every round of it.
@@ -2519,6 +2631,8 @@ async function recordStop(reason) {
 let tests = [];
 try {
   const state = await readState();
+  cutIds = Array.isArray(state.cut) ? state.cut : [];
+  cutPresent = Array.isArray(state.cutPresent) ? state.cutPresent : [];
   const refactors = state.taskType === REFACTORS_FOR;
   const created = await placeholders(state);
   tests = idsOf(created);

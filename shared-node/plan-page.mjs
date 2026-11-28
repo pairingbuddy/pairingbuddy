@@ -1,43 +1,48 @@
 // The whole plan as a page: every tracer, unit and task, with the states the pane's PLAN block gives them, which shows only a
 // window of it. /pb-plan writes it under the reports folder and opens it. Pure; no I/O, no node: imports.
 import { firstUnticked, holdsBuilding, humanWords, planFocus, STATE_SEPARATOR, taskMark, unitWords } from "./plan-window.mjs";
-import { openQuestions } from "./questions.mjs";
+import { openQuestions, taskTitle } from "./questions.mjs";
+import { PAGE_CSS, pill, progressBar } from "./page-design.mjs";
+import { plainName } from "./plain-names.mjs";
 
 const ESCAPES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
-const escape = (text) => String(text ?? "").replace(/[&<>"']/g, (char) => ESCAPES[char]);
+export const escape = (text) => String(text ?? "").replace(/[&<>"']/g, (char) => ESCAPES[char]);
 
-// The report's look: one monospace face, the pane's accent for the task being built, dim for what is done.
-const STYLE = `:root{color-scheme:light dark;--bg:#15161a;--fg:#e3e4e8;--muted:#8a8d96;--rule:#2b2d34;--link:#39c5cf;--accent:#39c5cf;--needs-you:#e3b341}
-@media (prefers-color-scheme:light){:root{--bg:#fbfbf9;--fg:#1c1d21;--muted:#696c74;--rule:#e1e2e5;--link:#0a6f78;--accent:#0a6f78;--needs-you:#8a5a00}}
-*{font-size:inherit}
-body{background:var(--bg);color:var(--fg);font:14px/1.65 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;margin:0 auto;padding:48px 32px 64px;max-width:110ch}
-h1,h2,h3,p,ul{margin:0}
-h1{font-weight:700}
-header{border-bottom:1px solid var(--rule);padding-bottom:10px;margin-bottom:24px}
+// The plan's own rules over the shared look: each tracer a card, each unit a block inside it, each task a row with a stripe in
+// its state's colour (ticked done, ▸ being built, a [HUMAN] task waiting for a person, the rest to come).
+const PLAN_CSS = `header{display:flex;flex-direction:column;gap:8px;padding-bottom:12px;border-bottom:1px solid var(--line)}
 header p{color:var(--muted)}
-a{color:var(--link);text-underline-offset:3px}
-section{margin:0 0 20px}
-h2{font-weight:700}
-h3{font-weight:400;margin-top:6px}
-ul{list-style:none;padding:0 0 0 2ch}
-.facts{color:var(--muted)}
-.ticked{color:var(--muted)}
-.building{color:var(--accent);font-weight:700}
-.waiting{color:var(--needs-you);font-weight:700}
-.problems li{color:var(--needs-you)}
-summary{cursor:pointer}
-summary h2,summary h3{display:inline}
-summary::marker{color:var(--muted)}
-.intro,.body{color:var(--fg);border-left:2px solid var(--rule);margin:4px 0 8px 1ch;padding:2px 0 2px 2ch;font-weight:400}
-.intro{color:var(--muted)}
-.body p,.intro p{margin:0 0 6px}
-.body ul{list-style:disc;padding-left:3ch;margin:0 0 6px}
-.ticked .body,.waiting .body,.building .body{color:var(--fg);font-weight:400}
-code{background:var(--rule);border-radius:3px;padding:0 3px}
-.controls{margin-top:6px}
-.controls button{font:inherit;color:var(--link);background:none;border:1px solid var(--rule);border-radius:4px;padding:1px 8px;cursor:pointer}
-.controls button:hover{border-color:var(--link)}
-@media (max-width:600px){body{padding:28px 16px 48px}}`;
+.order-note{font-size:.9rem}
+section{margin:0}
+ul{list-style:none;margin:0;padding:0}
+.tracer>details>summary{list-style:none;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.tracer>details>summary::-webkit-details-marker{display:none}
+.tracer>details>summary h2{flex:1 1 auto}
+.tracer>details>summary h2::before{content:"\\25B8\\00A0";color:var(--muted)}
+.tracer>details[open]>summary h2::before{content:"\\25BE\\00A0"}
+.tracer>details>summary .bar{flex-basis:100%}
+.tracer>details>summary .bar>span:last-child,header .bar>span:last-child{display:none}
+.intro{color:var(--muted);border-left:2px solid var(--line);margin:12px 0 4px;padding:2px 0 2px 12px;display:flex;flex-direction:column;gap:4px}
+details:has(>summary>h3){margin-top:14px}
+summary>h3{display:inline}
+details:has(>summary>h3)>ul{display:flex;flex-direction:column;gap:4px;margin-top:8px}
+details:has(>summary>h3)>ul>li{border-left:3px solid var(--state,var(--line));padding:3px 10px;border-radius:0 4px 4px 0}
+details:has(>summary>h3)>ul>li.facts{border-left-color:transparent;padding-top:0;padding-bottom:0;font-size:.9rem}
+li.ticked{--state:var(--pass);color:var(--muted)}
+li.building{--state:var(--blue);background:color-mix(in srgb,var(--blue) 9%,transparent);font-weight:700}
+li.waiting{--state:var(--amber);background:color-mix(in srgb,var(--amber) 9%,transparent);color:var(--amber);font-weight:700}
+li.unticked{--state:var(--line)}
+li>details>summary{cursor:pointer}
+.tablewrap{overflow-x:auto}
+.summary td{padding-top:8px;padding-bottom:8px}
+.summary .num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.pill.type{--state:var(--muted);font-size:.62rem;padding:2px 5px;margin-left:4px;text-transform:none;letter-spacing:0}
+.body{color:var(--fg);font-weight:400;border-left:2px solid var(--line);margin:6px 0 4px 4px;padding:2px 0 2px 12px}
+.body p,.body ul{margin:0 0 6px}
+.body ul{list-style:disc;padding-left:20px}
+.commits ul{padding-left:16px}
+.problems{--state:var(--amber)}
+.problems li{color:var(--amber)}`;
 
 // Expand all and Collapse all: hidden in the markup, shown by the page's own script, so a page whose script does not run
 // shows no button that does nothing; its folds still open by hand.
@@ -132,14 +137,28 @@ function bodyHtml(body) {
 
 // One task's row: its mark and title, ▸ and lit for the one being built, and lit in the needs-you colour with humanWords for
 // an unticked [HUMAN] task. The focus is the row the page opens at.
+// A body line that only states the task's type (the sequencer's "Type: new_feature"), with the type it names.
+const TYPE_ONLY_LINE = /^[\s>*-]*\**Type\**\s*:\s*\**\s*`?([a-z_]+)`?\**\s*$/i;
+
+// The task's stated type and its body without that line: the type is shown beside the title, not run into the explanation.
+function typeApart(body) {
+  const lines = String(body ?? "").split("\n");
+  const at = lines.findIndex((line) => TYPE_ONLY_LINE.test(line));
+  if (at === -1) return { type: undefined, body: body ?? "" };
+  const type = TYPE_ONLY_LINE.exec(lines[at])[1].toLowerCase();
+  return { type, body: [...lines.slice(0, at), ...lines.slice(at + 1)].join("\n") };
+}
+
 function taskItem(task, { inProgress, reached, isFocus }) {
   const human = inProgress ? "" : humanWords(task, reached);
   const kind = task.checked ? "ticked" : inProgress ? "building" : human ? "waiting" : "unticked";
   const words = human ? `${STATE_SEPARATOR}${human}` : "";
-  const row = `${taskMark(task, inProgress)} ${escape(task.title)}${words}`;
+  const { type, body } = typeApart(task.body);
+  const typePill = type ? ` <span class="pill type">${escape(plainName(type) ?? type.replace(/_/g, " "))}</span>` : "";
+  const row = `${taskMark(task, inProgress)} ${escape(task.title)}${typePill}${words}`;
   const attrs = `class="${kind}"${isFocus ? ' id="now"' : ""}`;
-  if (!task.body?.trim()) return `<li ${attrs}>${row}</li>`;
-  return `<li ${attrs}><details${isFocus ? " open" : ""}>\n<summary>${row}</summary>\n<div class="body">\n${bodyHtml(task.body)}\n</div>\n</details></li>`;
+  if (!body.trim()) return `<li ${attrs}>${row}</li>`;
+  return `<li ${attrs}><details${isFocus ? " open" : ""}>\n<summary>${row}</summary>\n<div class="body">\n${bodyHtml(body)}\n</div>\n</details></li>`;
 }
 
 // The open unit's questions for you: the doubts auto passes set aside, which G:publish asks before the pull request. The
@@ -148,7 +167,7 @@ function questionsItems(open) {
   const { kept, more, count } = openQuestions(open);
   if (count === 0) return [];
   const head = `<li class="waiting">${count} ${count === 1 ? "question" : "questions"} for you, asked before the pull request</li>`;
-  const each = kept.map(({ ambiguity, task }) => `<li class="facts">${escape(`${ambiguity}${task ? ` (${task})` : ""}`)}</li>`);
+  const each = kept.map(({ ambiguity, task }) => `<li class="facts">${escape(`${ambiguity}${task ? ` (${taskTitle(task)})` : ""}`)}</li>`);
   return [head, ...each, ...(more > 0 ? [`<li class="facts">+${more} more in the report</li>`] : [])];
 }
 
@@ -157,8 +176,8 @@ function unitSection(unit, { state, open, building, publishing, focusTask, reach
   const words = unitWords(state, isOpen || holdsBuilding(unit, building), publishing);
   const facts = [...(unit.dependsOn ? [escape(`based on ${unit.dependsOn}`)] : []), ...(isOpen ? openFacts(open).map(escape) : []), ...(unit.pr ? [`PR ${prLink(unit.pr)}`] : [])];
   const tasks = [...(isOpen ? questionsItems(open) : []), ...unit.tasks.map((task) => taskItem(task, { inProgress: !task.checked && task.title === building, reached, isFocus: task === focusTask }))];
-  const holdsFocus = unit.tasks.includes(focusTask);
-  return `<details${holdsFocus ? " open" : ""}>
+  // A unit always starts open, so opening its tracer shows its tasks at once; the tracer and each task's body stay folded.
+  return `<details open>
 <summary><h3>${escape(unit.unit)}${words ? escape(`${STATE_SEPARATOR}${words}`) : ""}</h3></summary>
 <ul>
 ${[...facts.map((fact) => `<li class="facts">${fact}</li>`), ...(isOpen ? [commitsFold(open, subjects)].filter(Boolean) : []), ...tasks].join("\n")}
@@ -172,15 +191,37 @@ function tracerIntro(intro) {
   return lines.length ? `<div class="intro">\n${lines.map(([label, words]) => `<p>${inline(`**${label}:** ${words}`)}</p>`).join("\n")}\n</div>\n` : "";
 }
 
-// One tracer's group: a details whose summary is its name, opening to its intro and then its units.
-function tracerSection(tracer, intro, body, { holdsFocus, done, total }) {
+// A tracer's state, as its card says it: done when every task is ticked, waiting when the plan stands on one of its [HUMAN]
+// tasks, building while it holds the task being built, else to do.
+const TRACER_LOOKS = { done: "done", waiting: "needs you", running: "building", todo: "to do" };
+
+function tracerState(tasks, { building, reached }) {
+  if (tasks.length > 0 && tasks.every(({ checked }) => checked)) return "done";
+  if (tasks.some((task) => task.human && task === reached)) return "waiting";
+  if (tasks.some((task) => !task.checked && task.title === building)) return "running";
+  return "todo";
+}
+
+// One tracer's group: a card whose summary is its name, its state and its bar, opening to its intro and then its units.
+function tracerSection(tracer, intro, body, { holdsFocus, done, total, state, id }) {
   if (!tracer) return `<section>\n${body}\n</section>`;
-  return `<section>\n<details${holdsFocus ? " open" : ""}>\n<summary><h2>${escape(tracer)}${STATE_SEPARATOR}${done} of ${total} done</h2></summary>\n${tracerIntro(intro)}${body}\n</details>\n</section>`;
+  const head = `<h2>${escape(tracer)}${STATE_SEPARATOR}${done} of ${total} done</h2> ${pill(state, TRACER_LOOKS[state])}\n${progressBar(done, total, "tasks")}`;
+  return `<section class="card tracer is-${state}" id="${id}">\n<details${holdsFocus ? " open" : ""}>\n<summary>${head}</summary>\n${tracerIntro(intro)}${body}\n</details>\n</section>`;
+}
+
+// The page's index, as the verdict page opens: one row per tracer, its name linked to its card, its state pill and its count.
+function summaryTable(rows) {
+  if (rows.length === 0) return "";
+  const body = rows.map(({ tracer, id, state, done, total }) => `<tr><td><a href="#${id}">${escape(tracer)}</a></td><td>${pill(state, TRACER_LOOKS[state])}</td><td class="num">${done} of ${total}</td></tr>`).join("\n");
+  return `<div class="tablewrap"><table class="summary">\n<thead><tr><th>Tracer bullet</th><th>State</th><th>Tasks done</th></tr></thead>\n<tbody>\n${body}\n</tbody>\n</table></div>\n`;
 }
 
 // plan: parsePlan's result; states: each unit's state, by position (unitStates); open: the open unit's record, resolved to
 // its plan unit; building: the title of the task the live run builds; publishing: a live publish run writes the open unit's
 // pull request; path: where the plan is, named in the header; subjects: each open-unit commit's first line, by full hash.
+// A plan can be reordered to the order it runs while its tracers keep their ids, so the page says how to read the order.
+const ORDER_NOTE = `<p class="order-note">Tracer bullets are listed in the order they run; their numbers are the ids they got when the plan was written.</p>`;
+
 export function renderPlanPage({ plan, states = [], open, building, publishing = false, path, subjects = {} } = {}) {
   const units = plan?.units ?? [];
   const at = planFocus(units, building);
@@ -188,11 +229,13 @@ export function renderPlanPage({ plan, states = [], open, building, publishing =
   const reached = firstUnticked(units);
   const all = units.flatMap(({ tasks }) => tasks);
   const done = all.filter(({ checked }) => checked).length;
+  const summary = [];
   const groups = tracerGroups(units).map(({ tracer, units: grouped }) => {
     const body = grouped.map(({ unit, index }) => unitSection(unit, { state: states[index], open, building, publishing, focusTask, reached, subjects })).join("\n");
     const holdsFocus = grouped.some(({ unit }) => unit.tasks.includes(focusTask));
     const tasks = grouped.flatMap(({ unit }) => unit.tasks);
-    const progress = { holdsFocus, done: tasks.filter(({ checked }) => checked).length, total: tasks.length };
+    const progress = { holdsFocus, done: tasks.filter(({ checked }) => checked).length, total: tasks.length, state: tracerState(tasks, { building, reached }), id: `tracer-${summary.length + 1}` };
+    if (tracer) summary.push({ tracer, ...progress });
     return tracerSection(tracer, plan?.tracers?.find(({ name }) => name === tracer), body, progress);
   });
   const problems = plan?.problems ?? [];
@@ -200,15 +243,19 @@ export function renderPlanPage({ plan, states = [], open, building, publishing =
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Plan</title>
 <style>
-${STYLE}
+${PAGE_CSS}
+${PLAN_CSS}
 </style></head>
 <body>
+<main>
 <header>
 <h1>PLAN</h1>
 <p>${escape(path ?? "")}${path ? STATE_SEPARATOR : ""}${done} of ${all.length} tasks done${focusTask ? `${STATE_SEPARATOR}<a href="#now">where the plan is</a>` : ""}</p>
-${CONTROLS}
+${progressBar(done, all.length, "tasks")}
+${(plan?.tracers ?? []).length > 0 ? `${ORDER_NOTE}\n` : ""}${CONTROLS}
 </header>
-${problemList}${groups.join("\n")}
+${summaryTable(summary)}${problemList}${groups.join("\n")}
+</main>
 ${CONTROLS_SCRIPT}
 </body></html>`;
 }

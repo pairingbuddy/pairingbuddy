@@ -5,7 +5,8 @@ import { cpSync, existsSync, readFileSync, readdirSync, renameSync, rmSync, writ
 import { join } from "node:path";
 
 // The files that belong to one unit: its record and the PR draft's body and lint result.
-export const UNIT_FILES = ["unit.json", "pr-body.md", "pr-lint.json"];
+// home-repo.json and the leak files hold for one unit only (shared-node/repo-boundary.mjs, shared-node/leak-check.mjs).
+export const UNIT_FILES = ["unit.json", "pr-body.md", "pr-lint.json", "home-repo.json", "leak-findings.json", "leak-allowed.json"];
 
 // The spike setup a spike run records in run/task once G:type has passed.
 export const SPIKE_SETUP_FILE = "spike.json";
@@ -112,6 +113,18 @@ export function acceptConfigInUnit(root, { newHash, seq }) {
   renameSync(temp, path);
 }
 
+// A git-config change the human applied (pb human config apply) is pinned in the open unit, so pb publish does not read it
+// as changed since the unit opened. A unit that never recorded a git-config hash is left as it is.
+export function pinGitConfigInUnit(root, newHash) {
+  const path = join(root, ".pairingbuddy", "run", "unit.json");
+  if (!existsSync(path)) return;
+  const unit = JSON.parse(readFileSync(path, "utf8"));
+  if (unit.gitConfigHash === undefined || unit.gitConfigHash === newHash) return;
+  const temp = `${path}.${process.pid}.tmp`;
+  writeFileSync(temp, `${JSON.stringify({ ...unit, gitConfigHash: newHash }, null, 2)}\n`);
+  renameSync(temp, path);
+}
+
 // The doubts an auto pass deferred, added to the open unit's questions so G:publish asks them before anything goes out.
 // With no unit open there is nowhere to keep them: the gate asks them then and there (unitIsOpen).
 export function deferQuestionsInUnit(root, { gate, task, doubts }) {
@@ -140,7 +153,7 @@ const writeJson = (path, value) => {
   renameSync(temp, path);
 };
 
-// The human answered question n of the open unit (pb human answer, /pb-answer): the answer lands on the question, and as
+// The human answered question n of the open unit (pb human answer, from /pb-questions): the answer lands on the question, and as
 // guidance every step that starts from now reads, so it takes effect between steps and never mid-step. Returns the
 // question and how many stay open. Throws a QuestionRefused with no unit open, no such question or no answer.
 export function answerQuestionInUnit(root, n, text, at = new Date().toISOString()) {

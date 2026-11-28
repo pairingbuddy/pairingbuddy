@@ -28,6 +28,8 @@ const attemptAgents = (artifactMode) => (artifactMode ? 4 : 5);
 const TESTS_FAILED = /^pb: the tests failed, so nothing was committed/m;
 // The repo's commit hook (a lint or format check) refused the fix: the fixer's mistake, rolled back like red tests.
 const HOOK_REFUSED = /^pb: the commit hook refused the fix, so nothing was committed/m;
+// pb refused what the fixer returned (an empty commit subject, say): the fixer's mistake too, rolled back and retried.
+const RETURN_REFUSED = /^pb: the fix's return was refused, so nothing was committed/m;
 const FIX_DIFF_PATH = '.pairingbuddy/run/fix.diff';
 // Survivors grouped by the lens that found them (lensOfFinding), in survivor order, as g1, g2, ...
 function fixGroupsOf(survivors) {
@@ -51,6 +53,7 @@ const fixArtifactPathOf = (key) => `.pairingbuddy/run/task/artifacts/${key}.json
 //   'kept': the checker found it better, or (fix.lint, a LINT_LENS group) the lint passed, with no checker; in artifact mode the kept artifact becomes the next group's `before`.
 //   'lint-failed' (artifact mode with fix.lint only): the lint ran and reported ok false, so the redraft is rolled back without a checker.
 //   'rejected': any other verdict, rolled back.
+//   'relay-lost': the checkpoint relay was broken twice, so pb rolls the fix back from its own ledger and a fresh fix is tried; a rollback pb refuses (it never ran the fix) ends the loop with step-failed.
 //   'repeated': the fix's approach equals (once normalized) one of attempt.rejectedApproaches; refused before any checkpoint or checker, rolled back.
 // (fixLoop also stops with step-failed when a rollback is refused.)
 async function fixGroup(config, attempt, spent) {
@@ -93,9 +96,11 @@ async function fixGroup(config, attempt, spent) {
       spent.count += 1;
       ({ result: relay } = await runCommands(config.stage, [`checkpoint --step fix --from ${key}`], { item: `${group.id}-relay`, round }));
     }
-    if (isBrokenRelay(relay)) return { outcome: 'failed', key };
+    // Broken twice: pb's ledger, not the relay, knows what became of the fix, so pb is asked to roll it back.
+    if (isBrokenRelay(relay)) return { outcome: 'relay-lost', key, approach };
     if (relay.cli_exit_code !== 0 && TESTS_FAILED.test(relay.cli_output ?? '')) return { outcome: 'red', key, approach };
     if (relay.cli_exit_code !== 0 && HOOK_REFUSED.test(relay.cli_output ?? '')) return { outcome: 'hook-refused', key, approach };
+    if (relay.cli_exit_code !== 0 && RETURN_REFUSED.test(relay.cli_output ?? '')) return { outcome: 'return-refused', key, approach };
     if (relay.cli_exit_code !== 0) return { outcome: 'failed', key };
     // No commit means fix.diff is stale (pb only accepts a no-change fix that says why: in no_change_reason, or as a doubt in ambiguity, which reaches the human), so skip the checker.
     if (relayedJson(relay.cli_output ?? '')?.committed === false) return { outcome: 'kept', key, approach, checked: false };
@@ -129,6 +134,8 @@ function mistakeKeysOf(outcome, group, verdict) {
   if (outcome === 'red') return group.findings.map((finding) => mistakeKey(finding, 'tests-red'));
   if (outcome === 'lint-failed') return group.findings.map((finding) => mistakeKey(finding, 'lint-failed'));
   if (outcome === 'hook-refused') return group.findings.map((finding) => mistakeKey(finding, 'hook-refused'));
+  if (outcome === 'return-refused') return group.findings.map((finding) => mistakeKey(finding, 'return-refused'));
+  if (outcome === 'relay-lost') return [];
   const finding = group.findings.find((f) => f.id === verdict.finding_id);
   return [mistakeKey(finding, verdict.mistake)];
 }

@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 
 import { parsePlan } from "../../shared-node/plan.mjs";
 import { renderPlanPage } from "../../shared-node/plan-page.mjs";
+import { PAGE_CSS, progressBar } from "../../shared-node/page-design.mjs";
 
 // A plan of `tracers` tracers, each with two PR units of five tasks; the first `ticked` tasks are ticked.
 function bigPlan(tracers, ticked) {
@@ -25,7 +26,9 @@ function bigPlan(tracers, ticked) {
 }
 
 // The page's text, tags dropped, one line per tree row.
-const textOf = (html) => html.replace(/<style[\s\S]*?<\/style>/, "").replace(/<[^>]+>/g, "").replace(/&amp;/g, "&");
+// The page's text, tags dropped, one line per tree row; the summary table at the top is the index, not the tree.
+const treeOf = (html) => html.replace(/<div class="tablewrap"><table class="summary">[\s\S]*?<\/table><\/div>/, "");
+const textOf = (html) => treeOf(html).replace(/<style[\s\S]*?<\/style>/, "").replace(/<[^>]+>/g, "").replace(/&amp;/g, "&");
 
 test("the page holds every tracer, unit and task of a 150-task plan, in plan order, with its tick", () => {
   const plan = parsePlan(bigPlan(15, 100));
@@ -108,21 +111,31 @@ test("a task with a body is a row that opens to its explanation: Goal, criteria 
 test("a tracer opens to its Goal and Verification, then its units; a unit opens to its tasks", () => {
   const plan = parsePlan(DRILL_PLAN);
 
-  const html = renderPlanPage({ plan });
+  const html = treeOf(renderPlanPage({ plan }));
 
   const t1 = html.slice(html.indexOf("T1: Cart") - 200, html.indexOf("T2: Pay"));
-  assert.match(t1, /<details[^>]*>\s*<summary><h2>T1: Cart[^<]*<\/h2><\/summary>/, "the tracer's title is the summary of its details");
+  assert.match(t1, /<details[^>]*>\s*<summary><h2>T1: Cart[^<]*<\/h2>/, "the tracer's title is the summary of its details");
   assert.ok(t1.includes("<strong>Goal:</strong> A shopper fills a cart.") && t1.includes("<strong>Verification:</strong> <code>npm test</code> passes."), "its Goal and Verification");
   assert.match(t1, /<details[^>]*>\s*<summary><h3>Add[^<]*<\/h3><\/summary>/, "each unit is a details of its own, under the tracer");
 });
 
-test("the page opens on the path to the task being built; every other tracer, unit and task starts folded", () => {
+test("the page opens on the tracer and task being built; every other tracer and task starts folded, and units are always open", () => {
   const plan = parsePlan(DRILL_PLAN);
 
   const html = renderPlanPage({ plan, building: "Task 2: Remove an item" });
 
   const opened = [...html.matchAll(/<details( open)?>\s*<summary>(?:<h[23]>)?([^<]*)/g)].filter(([, open]) => open).map(([, , head]) => head.trim());
-  assert.deepEqual(opened, ["T1: Cart · 1 of 2 done", "Add", "▸ Task 2: Remove an item"], "the focus's tracer, unit and task, and only those");
+  assert.deepEqual(opened, ["T1: Cart · 1 of 2 done", "Add", "▸ Task 2: Remove an item", "Charge"], "the focus's tracer and task, and every unit");
+});
+
+test("opening a future tracer shows its tasks at once: its units start open", () => {
+  const plan = parsePlan(DRILL_PLAN);
+
+  const html = renderPlanPage({ plan, building: "Task 2: Remove an item" });
+
+  const t2 = html.slice(html.indexOf("T2: Pay"));
+  assert.match(t2, /<details open>\s*<summary><h3>Charge[^<]*<\/h3><\/summary>/, "the future tracer's unit is open inside its folded tracer");
+  assert.ok(t2.includes("Task 3: Charge the card"), "its task is listed");
 });
 
 test("a folded tracer still tells how far it is: its tasks done out of its tasks", () => {
@@ -130,8 +143,8 @@ test("a folded tracer still tells how far it is: its tasks done out of its tasks
 
   const html = renderPlanPage({ plan });
 
-  assert.match(html, /<summary><h2>T1: Cart · 1 of 2 done<\/h2><\/summary>/);
-  assert.match(html, /<summary><h2>T2: Pay · 0 of 1 done<\/h2><\/summary>/);
+  assert.match(html, /<summary><h2>T1: Cart · 1 of 2 done<\/h2>/);
+  assert.match(html, /<summary><h2>T2: Pay · 0 of 1 done<\/h2>/);
 });
 
 test("plan text never reaches the page as markup: tags in a body, a Goal or code are shown as text", () => {
@@ -195,4 +208,75 @@ test("the open unit lists the questions set aside for you, each with its task, a
   assert.ok(text.includes("4 questions for you, asked before the pull request"), `the count, got ${text}`);
   assert.ok(html.includes("Refund &lt;all&gt; or part? (Task 2: Take payment)"), "each question, escaped, with its task");
   assert.ok(text.includes("+3 more in the report"), "the rest are counted");
+});
+
+test("a question recorded with its task's whole plan text names the task by title on the page", () => {
+  const plan = parsePlan(STATES_PLAN);
+  const questions = [{ gate: "G:unit", task: "Task 2: Take payment\n\n**Goal:** Money moves.", step: "a reviewer", ambiguity: "Refund?" }];
+
+  const html = renderPlanPage({ plan, states: ["published", "open", "open"], open: { ...OPEN_PAY, questions } });
+
+  assert.ok(html.includes("Refund? (Task 2: Take payment)"));
+  assert.ok(!html.includes("Money moves."));
+});
+
+test("the-header-says-tracers-are-listed-in-run-order-with-the-ids-they-were-written-with", () => {
+  const html = renderPlanPage({ plan: parsePlan(bigPlan(2, 0)), path: "docs/plans/big.md" });
+  const header = html.slice(html.indexOf("<header>"), html.indexOf("</header>"));
+  assert.match(header, /<p class="order-note">Tracer bullets are listed in the order they run; their numbers are the ids they got when the plan was written\.<\/p>/);
+});
+
+test("the plan page wears the shared look: the shared stylesheet inlined, the page in one main column", () => {
+  const html = renderPlanPage({ plan: parsePlan(DRILL_PLAN) });
+  assert.ok(html.includes(PAGE_CSS), "the shared stylesheet, inlined");
+  assert.match(html, /<body>\s*<main>[\s\S]*<\/main>\s*<script>/, "one main column, the scripts after it");
+});
+
+test("the header shows how far the whole plan is as a bar", () => {
+  const html = renderPlanPage({ plan: parsePlan(bigPlan(2, 7)), path: "docs/plans/big.md" });
+  const header = html.slice(html.indexOf("<header>"), html.indexOf("</header>"));
+  assert.ok(header.includes(progressBar(7, 20, "tasks")), header);
+});
+
+test("each tracer is a card that says its state, done, building, waiting for a person or to do, with its own bar", () => {
+  const tracerOf = (html, name) => html.slice(html.lastIndexOf("<section", html.indexOf(`<h2>${name}`)), html.indexOf("</summary>", html.indexOf(`<h2>${name}`)));
+
+  const building = renderPlanPage({ plan: parsePlan(DRILL_PLAN), building: "Task 2: Remove an item" });
+  assert.match(tracerOf(building, "T1: Cart"), /^<section class="card tracer is-running"[^>]*>/);
+  assert.ok(tracerOf(building, "T1: Cart").includes('<span class="pill is-running">● building</span>'));
+  assert.ok(tracerOf(building, "T1: Cart").includes(progressBar(1, 2, "tasks")));
+  assert.match(tracerOf(building, "T2: Pay"), /^<section class="card tracer is-todo"[^>]*>[\s\S]*<span class="pill is-todo">○ to do<\/span>/);
+
+  const done = renderPlanPage({ plan: parsePlan(bigPlan(2, 10)) });
+  assert.match(tracerOf(done, "T1: Tracer 1"), /^<section class="card tracer is-done"[^>]*>[\s\S]*<span class="pill is-done">✓ done<\/span>/);
+
+  const waiting = renderPlanPage({ plan: parsePlan(STATES_PLAN.replace("- [ ] Task 3", "- [x] Task 3")), states: ["published", "open", "open"], open: OPEN_PAY });
+  assert.match(tracerOf(waiting, "T1: Cart"), /^<section class="card tracer is-waiting"[^>]*>[\s\S]*<span class="pill is-waiting">▲ needs you<\/span>/);
+});
+
+// A task's Type: line is a fact about the task, not part of its explanation: it shows as a small pill beside the title.
+test("a task's Type line is a pill beside its title and is not run into the body", () => {
+  const plan = parsePlan(["# P", "", "## Tasks", "", "### T1: Cart", "", "- [ ] Task 1: Add an item", "  Type: new_feature", "  The cart shows the item and the total grows.", ""].join("\n"));
+
+  const html = renderPlanPage({ plan });
+  const row = html.slice(html.indexOf("Task 1: Add an item") - 200);
+
+  assert.match(row, /<summary>[^<]*Task 1: Add an item <span class="pill type">new feature<\/span><\/summary>/, `the type is a pill in the row, got ${row.slice(0, 400)}`);
+  assert.doesNotMatch(row, /Type:/, "the Type line is not repeated in the body");
+  assert.ok(row.includes("<p>The cart shows the item and the total grows.</p>"), "the explanation stays");
+});
+
+// Like the verdict page: a summary table at the top, one row per tracer with its state pill and count, linked to its card.
+test("the page opens with a summary table: each tracer's state and count, linked to its card", () => {
+  const plan = parsePlan(bigPlan(3, 12));
+
+  const html = renderPlanPage({ plan });
+  const table = html.slice(html.indexOf('<table class="summary">'), html.indexOf("</table>"));
+  const rows = [...table.matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map(([, row]) => row).filter((row) => row.includes("<td"));
+
+  assert.ok(html.indexOf('<table class="summary">') < html.indexOf('class="card tracer'), "the table comes before the cards");
+  assert.equal(rows.length, 3, "one row per tracer");
+  assert.match(rows[0], /<a href="#tracer-1">T1: Tracer 1<\/a>[\s\S]*pill is-done[\s\S]*10 of 10/, `first tracer done, got ${rows[0]}`);
+  assert.match(rows[1], /pill is-todo[\s\S]*2 of 10/, `second tracer partly done, got ${rows[1]}`);
+  assert.match(html, /<section class="card tracer is-done" id="tracer-1">/, "the card has the id the row links to");
 });

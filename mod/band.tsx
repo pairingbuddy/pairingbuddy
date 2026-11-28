@@ -1,5 +1,7 @@
 import { fitBand, SEPARATOR } from '../shared-node/glance.mjs'
-import { goalGist, nextWords } from '../shared-node/end-state.mjs'
+import { barLines, goalGist, nextWords } from '../shared-node/end-state.mjs'
+import { tracerGoal } from '../shared-node/tracer-context.mjs'
+import { cutAtWord } from '../shared-node/lens-round.mjs'
 import { PHASES } from '../shared-node/labels.mjs'
 import { ACCENT_COLOUR, PHASE_COLOURS, STATUS_LOOKS } from './pane'
 import type { Segment, Tags } from './view'
@@ -26,9 +28,18 @@ export const bandColumns = (columns: number, hint: string = '') => columns - CON
 
 // The goal's gist for the band's first row: the whole goal when it fits beside the [-] control, else cut at the last clause
 // break, else the last word, that fits (never with "…"); undefined while no run names its goal. No room known cuts nothing.
-export function bandGoal(goal: string | undefined, columns: number) {
+// The tracer the task belongs to leads it, its name cut first ("TB12 › <goal>" at the least).
+export function bandGoal(goal: string | undefined, columns: number, tracer?: string) {
   if (!goal || goal === '—') return undefined
-  return goalGist(goal.trim().replace(/\s+/g, ' '), columns > 0 ? columns - CONTROL_WIDTH : 0)
+  const room = columns > 0 ? columns - CONTROL_WIDTH : 0
+  const text = goal.trim().replace(/\s+/g, ' ')
+  const led = tracerGoal(tracer, text, room)
+  if (!tracer || !(room > 0) || [...led].length <= room) return goalGist(led, room)
+  // The tracer kept what it could; the goal has the rest, cut at a clause that keeps most of it, else at a word.
+  const lead = led.slice(0, led.length - text.length)
+  const left = room - [...lead].length
+  const gist = goalGist(text, left)
+  return lead + ([...gist].length * 2 >= left ? gist : cutAtWord(text, left))
 }
 
 const LIT = { color: ACCENT_COLOUR, bold: true }
@@ -71,10 +82,21 @@ function quietLine({ between, ended, done, next }: { between?: string; ended?: b
   return { words: ended ? ENDED : IDLE, dim: true }
 }
 
+// A loud state (waiting on you, or stopped by a failure) leads the band.
+export const isLoud = (segment: Segment) => segment.state === 'needsYou' || segment.state === 'stopped'
+
+// The loud state's bar: its words wrapped at words onto at most BAND_BAR_LINES rows (only beyond them cut with "…"), each
+// padded to the room's edge, so the reverse colours span the band. No room known gives one row, unpadded.
+const BAND_BAR_LINES = 2
+export function barRows(segment: Segment, room: number): string[][] {
+  return barLines(segment.text, room, BAND_BAR_LINES).map((text: string) => (room > 0 && text.length < room ? [text, ' '.repeat(room - text.length)] : [text]))
+}
+
 // While a stage is active or a question waits, only the segments that fit; otherwise the quiet line. The commands hint follows.
-export function Band({ Box, Text, band, goal, columns, running, waiting, ended, done, between, next }: Pick<Tags, 'Box' | 'Text'> & {
+export function Band({ Box, Text, band, goal, goalTracer, columns, running, waiting, ended, done, between, next }: Pick<Tags, 'Box' | 'Text'> & {
   band: Segment[]
   goal?: string
+  goalTracer?: string
   columns: number
   running: boolean
   waiting?: boolean
@@ -85,7 +107,9 @@ export function Band({ Box, Text, band, goal, columns, running, waiting, ended, 
 }) {
   // A question or a stop leads with what it needs or why, also once the alert opened the pane: the band is what a human
   // cycling sessions reads, and "opened details" told them nothing (live check, 2026-11-22).
-  const source = band
+  // A loud state takes a row of its own, a bar the band's whole width; the details and the commands go under it.
+  const loud = running || waiting ? band.find(isLoud) : undefined
+  const source = loud ? band.filter(segment => segment !== loud) : band
   // The hint is the lowest priority: it gives way to its short form, then to nothing, before any segment is cut.
   const content = running || waiting ? fitBand(source, bandColumns(columns)) : undefined
   const hint = content && HINTS.find(candidate => JSON.stringify(fitBand(source, bandColumns(columns, candidate))) === JSON.stringify(content))
@@ -95,12 +119,14 @@ export function Band({ Box, Text, band, goal, columns, running, waiting, ended, 
   const room = columns > 0 ? columns - CONTROL_WIDTH - (quiet.head?.length ?? 0) : Infinity
   const quietText = [...HINTS.map(form => `${quiet.words}${IDLE_SEPARATOR}${form}`), quiet.words].find(text => text.length <= room) ?? quiet.words
   // The goal leads on its own row, so the step below it stays where the eye learnt to find it: two rows at most.
-  const gist = bandGoal(goal, columns)
+  // A loud state's bar takes the goal's row (the pane keeps the goal), so the band stays two rows.
+  const gist = loud ? undefined : bandGoal(goal, columns, goalTracer)
 
   return (
     <Box flexDirection="column">
     <Text key="rule" dimColor>{rule(columns)}</Text>
     {gist && <Text key="goal" bold wrap="truncate-end">{gist}</Text>}
+    {loud && barRows(loud, bandColumns(columns)).map((parts, row) => <Box key={`bar-${row}`}>{parts.map((part, i) => <Text key={`bar-${i}`} wrap="truncate-end" {...STATUS_LOOKS[loud.state!].headProps}>{part}</Text>)}</Box>)}
     <Box flexShrink={1}>
       {shown
         ? shown.flatMap((segment: Segment, i: number) => [

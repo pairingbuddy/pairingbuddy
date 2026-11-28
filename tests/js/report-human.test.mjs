@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { renderReport } from "../../shared-node/report.mjs";
 import { taskRuns } from "../../shared-node/task-runs.mjs";
 import { CHANGED, CODE_RUN, KEPT_FILES } from "../../mod/fixtures/ended-task/index.ts";
-import { headerOf, sectionOf, spentOf, textOf } from "./report-fixture.mjs";
+import { cardsOf, headerOf, recordedReportInput, sectionOf, spentOf, textOf } from "./report-fixture.mjs";
 
 // The kept runs as the mod reads them (readKeptRun in mod/inputs.ts): one per folder, its returns as calls.
 function keptRuns(files) {
@@ -46,6 +46,25 @@ describe("report-leads-with-what-you-need", () => {
 
     assert.ok(section.includes("It stopped at build test by test: a step kept failing."), `the stop in plain words, got ${section}`);
     assert.ok(section.includes("Re-run /pairingbuddy:code."), "how to go on");
+  });
+
+  test("NEEDS YOU of a stop that recorded why keeps the whole cause and every option", () => {
+    const detail = `GREEN for t1 was refused 3 times. The last refusal: ${"x".repeat(500)} <end>`;
+    const stop = { code: "step-failed", reason: "step-failed", seq: 9, why: "GREEN for t1 was refused 3 times", detail, options: ["Tell the session what to change.", "Or say it cannot be done."] };
+    const stopped = { ...CODE_RUN, stage: { ...CODE_RUN.stage, name: "code-tdd", status: "active" }, stages: CODE_RUN.stages.slice(0, 2), stop };
+    const section = sectionOf(renderReport({ ledger: stopped, spawns: [] }), "NEEDS YOU");
+
+    assert.ok(section.includes("It stopped at build test by test: GREEN for t1 was refused 3 times."), `the short why, got ${section}`);
+    assert.ok(section.includes(`${"x".repeat(500)} &lt;end&gt;`), "the whole cause, escaped");
+    assert.ok(section.includes("<ol><li>Tell the session what to change.</li><li>Or say it cannot be done.</li></ol>"), "every option");
+  });
+
+  test("NEEDS YOU of a stop with a run's output shows that output as it was printed", () => {
+    const stop = { code: "red-passes", reason: "red-passes", seq: 9, why: "t1 passed before any code", detail: "test t1 already passes. Its run: 1 test, 1 passed.", output: "ok t1 <a>\nℹ pass 1" };
+    const stopped = { ...CODE_RUN, stage: { ...CODE_RUN.stage, name: "code-tdd", status: "active" }, stages: CODE_RUN.stages.slice(0, 2), stop };
+    const section = sectionOf(renderReport({ ledger: stopped, spawns: [] }), "NEEDS YOU");
+
+    assert.ok(section.includes("<pre>ok t1 &lt;a&gt;\nℹ pass 1</pre>"), `the raw output, got ${section}`);
   });
 
   test("NEEDS YOU of a run waiting on a question names the question, and the doubts it asks over", () => {
@@ -130,6 +149,17 @@ describe("report-leads-with-what-you-need", () => {
     assert.ok(section.includes("The task type changed after a review: now bug fix, was new feature."), `got ${section}`);
   });
 
+  test("CHANGES says the config step re-routed a task that was no config change", () => {
+    const configured = [intake("classify-task", "-", 1, classified("config_change", "likely"))];
+    const stages = [{ name: "intake", status: "done", attempt: 1 }, { name: "code-config", status: "done", attempt: 1, retypedTo: "new_feature" }];
+    const html = report({ runs: [{ ...RUNS[0], ledger: { ...RUNS[0].ledger, taskType: "new_feature", stages }, calls: [...configured, ...RUNS[0].calls] }, RUNS[1]] });
+
+    const section = sectionOf(html, "CHANGES");
+
+    assert.ok(section.includes("The config step found this is no config change, so it was built as a new feature."), `got ${section}`);
+    assert.ok(!section.includes("after a review"), `got ${section}`);
+  });
+
   test("CHANGES leaves out a new confidence in the same task type", () => {
     assert.throws(() => sectionOf(withCodeCalls(reclassified(classified("new_feature", "likely"))), "CHANGES"), /no CHANGES/);
   });
@@ -179,7 +209,8 @@ describe("report-leads-with-what-you-need", () => {
   });
 
   test("How it ran holds the rest, closed, at the bottom", () => {
-    const html = report();
+    const scenarios = [{ description: "the cart total", tests: ["sums the items"] }];
+    const html = report({ runs: [{ ...RUNS[0], scenarios }, ...RUNS.slice(1)], commits: [{ sha: "a".repeat(40), subject: "feat: total the cart" }] });
     const details = /<details>\s*<summary>HOW IT RAN<\/summary>([\s\S]*)<\/details>/.exec(html)?.[1];
 
     assert.ok(details, "a closed How it ran section");
@@ -220,4 +251,16 @@ describe("report-leads-with-what-you-need", () => {
   test("How it ran says nothing of waiting when no wait was recorded", () => {
     assert.doesNotMatch(sectionOf(report(), "AT A GLANCE"), /Waited/);
   });
+
+  test("each test card wears its test's state: a passing test green, the test a run stopped on red, and its results in their colour", async () => {
+    const [passing] = cardsOf(report());
+    assert.match(passing, /^ class="is-done">/, `got ${passing.slice(0, 60)}`);
+    assert.match(passing, /<td class="is-done">passed[^<]*<\/td>/, "a GREEN that passed is green");
+    assert.match(passing, /<td class="is-done">failed, as it should[^<]*<\/td>/, "a RED that failed as it should is green too");
+
+    const stopped = cardsOf(renderReport(await recordedReportInput("probe-2", { outcome: "stopped" })));
+    assert.match(stopped[1], /^ class="looped is-failed">/, "the test the run stopped on is red");
+    assert.match(stopped[0], /^ class="is-running">/, "a test with tries and no result yet is under way");
+  });
 });
+

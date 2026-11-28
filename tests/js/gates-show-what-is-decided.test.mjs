@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 const LOOKS = "const look = { mark: '', head: '', bandHead: '', sep: ' · ', headProps: {}, whatProps: {} }; export const STATUS_LOOKS = new Proxy({}, { get: () => look })";
 registerHooks({
   resolve(specifier, context, nextResolve) {
-    if (specifier === "./pane") return { url: `data:text/javascript,${encodeURIComponent(LOOKS)}`, shortCircuit: true };
+    if (specifier === "./pane") return { url: `data:text/javascript,export const QUESTION_COLOUR = 0;${encodeURIComponent(LOOKS)}`, shortCircuit: true };
     return nextResolve(specifier, context);
   },
 });

@@ -24,15 +24,15 @@
       }
     },
     "questions": {
-      "description": "Questions for you: the doubts a gate passed under the auto policy set aside instead of stopping the run, oldest first, at most 20 in full. The human may answer any of them at any time (pb human answer, /pb-answer); G:publish asks the ones still open, lists the answered ones as handled, and its approval clears them. May be absent (none).",
+      "description": "Questions for you: the doubts a gate passed under the auto policy set aside instead of stopping the run, oldest first, at most 20 in full. The human may answer any of them at any time (pb human answer, from /pb-questions); G:publish asks the ones still open, lists the answered ones as handled, and its approval clears them. May be absent (none).",
       "type": "array",
       "maxItems": 20,
       "items": {
         "type": "object",
         "required": ["gate", "task", "step", "ambiguity"],
         "properties": {
-          "gate": { "type": "string" }, "task": { "type": "string" }, "step": { "type": "string" }, "ambiguity": { "type": "string", "minLength": 1 },
-          "answer": { "description": "The human's answer, from pb human answer or /pb-answer; the question then no longer counts as open.", "type": "string", "minLength": 1 },
+          "gate": { "type": "string" }, "task": { "type": "string" }, "step": { "type": "string" }, "ambiguity": { "type": "string", "minLength": 1 }, "options": { "description": "Answers the step suggested for its doubt, which /pb-questions offers as choices. May be absent.", "type": "array", "maxItems": 3, "items": { "type": "string", "minLength": 1 } },
+          "answer": { "description": "The human's answer, from pb human answer, which /pb-questions runs; the question then no longer counts as open.", "type": "string", "minLength": 1 },
           "answeredAt": { "type": "string" },
           "settled": { "description": "How the session settled the answer at the next task boundary: rework (a rework task was added to the plan) or keep (it only guides the work to come).", "enum": ["rework", "keep"] },
           "rework": { "description": "The title of the rework task a settled-as-rework answer added to the plan.", "type": "string" }
@@ -40,11 +40,27 @@
       }
     },
     "questionsMore": { "description": "How many more deferred doubts came past the 20 kept in full; their text stays in the kept runs' gate records. May be absent (none).", "type": "integer", "minimum": 1 },
+    "curated": {
+      "description": "How the curating-guidance skill carried the guidance over before the next task's run opened (pb guidance record): mode auto when nobody was asked, human when the human approved, the entries kept and dropped, and a doubt left for the human. pb run open moves it onto the run's ledger and adds the doubt to questions. May be absent.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode", "kept", "dropped"],
+      "properties": {
+        "mode": { "enum": ["auto", "human"] },
+        "kept": { "type": "integer", "minimum": 0 },
+        "dropped": { "type": "integer", "minimum": 0 },
+        "doubt": { "type": "string", "minLength": 1 }
+      }
+    },
     "tasks": {
       "type": "array",
       "items": {
         "type": "object",
         "properties": {
+          "taskType": {
+            "description": "The task's type when it ended (spike, bug_fix, ...); publish skips the safety-net evidence for a spike. Absent in records written before it was kept.",
+            "type": ["string", "null"]
+          },
           "lenses": {
             "description": "The task ledger's lens records when the task ended (the safety-net record: stage, attempt, lenses, counts, uncovered names); absent when none was written.",
             "type": "object",
@@ -59,6 +75,7 @@
         }
       }
     },
-    "commits": { "type": "array" }
+    "commits": { "type": "array" },
+    "humanCommits": { "description": "Commits a human made between runs, adopted into commits by pb unit status or a cleared stop. May be absent.", "type": "array", "items": { "type": "string" } }
   }
 }

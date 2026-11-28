@@ -665,6 +665,44 @@ test("plan-loop-settles-the-human's-answers: when pb plan next shows answered qu
   sentencesSaying("then pb plan next runs again", section, /settle/, /`pb plan next`/, /again/);
 });
 
+test("plan-loop-goes-on-after-a-spike: a closed task end with continue runs pb plan next, and only a close without it stops", () => {
+  const section = planLoopSection();
+
+  sentencesSaying("a closed result with continue goes on with pb plan next", section, /`closed`/, /`continue`/, /`pb plan next`/);
+  sentencesSaying("a closed result without continue stops the loop", section, /`closed` without `continue`/, /stop the loop/);
+});
+
+test("plan-loop-asks-nothing-pb-decides: where a unit branches from is pb's, and no question is asked that pb already answers", () => {
+  const section = planLoopSection();
+
+  sentencesSaying("the branch base is pb's", section, /[Ww]here a unit branches from/, /pb/);
+  sentencesSaying("no question pb's defaults answer", section, /[Nn]ever ask/, /pb/);
+  sentencesSaying("the router holds the same rule", routerSection(), /[Nn]ever ask/, /pb/);
+});
+
+test("auto-asks-nothing-of-its-own: under auto the loop never asks to continue, and a doubt goes to pb question add", () => {
+  const section = planLoopSection();
+
+  sentencesSaying("no continue question between tasks under auto", section, /auto/, /[Nn]ever ask/, /next task/);
+  sentencesSaying("a doubt of the session's own goes to pb question add and the run goes on", section, /`pb question add --text '/, /goes on|keeps going/);
+  sentencesSaying("the router holds the same rule", routerSection(), /`pb question add --text '/);
+  assert.doesNotMatch(skill(), /G:type passes only when the classifier reports certain/, "G:type also passes a likely type with no question under auto");
+});
+
+test("config-change-is-proposed: a protected config change goes to pb config propose, never to a hand edit by the human", () => {
+  const section = routerSection();
+
+  sentencesSaying("the session proposes the change", section, /`pb config propose /, /test-config\.json|git-config\.json/);
+  sentencesSaying("the human applies it with the line pb prints, never by editing the file", section, /`apply`/, /[Nn]ever/, /sed|edit the file/);
+});
+
+test("publish-refusal-is-reported-never-done-by-hand: a pb publish refusal is reported with its way through, never worked around with a hand push or PR", () => {
+  const section = routerSection();
+
+  sentencesSaying("a refusal is followed through pb or reported", section, /`pb publish` refuses/, /way through/, /stop/);
+  sentencesSaying("the human is never handed a push or a PR to make", section, /[Nn]ever/, /`git push`/, /`gh pr create`/, /human/);
+});
+
 test("plan-tasks-curate-with-skill-and-solo-has-no-old-plan-loop", () => {
   const section = planLoopSection();
   const sentences = sentencesOf(section);
@@ -751,4 +789,29 @@ test("the skill runs each pb call as a command of its own, with nothing around i
   sentencesSaying("each pb call is its own Bash command", opening, /\bpb\b/, /own Bash (?:command|call)/);
   sentencesSaying("no cd, redirect or echo around it", opening, /`cd`/, /`2>&1`/, /`echo/);
   sentencesSaying("why: the gate lets only the bare form through", opening, /gate/, /permission prompt/);
+});
+
+test("the bootstrap of git-config records the repo's own branch convention, asking once only when it is not clearly documented", () => {
+  const bootstrap = /### Bootstrap git-config\.json\n([\s\S]*?)\n### /.exec(skill())[1];
+
+  assert.match(bootstrap, /before the first `pb unit open`/, "it runs before pb would write the defaults");
+  assert.match(bootstrap, /branch_convention/);
+  assert.match(bootstrap, /description/);
+  assert.match(bootstrap, /examples/);
+  assert.match(bootstrap, /pattern/);
+  assert.match(bootstrap, /git branch -r/, "recent remote branch names are evidence");
+  assert.match(bootstrap, /clearly documented/, "a documented convention is recorded without asking");
+  assert.match(bootstrap, /ask the human once/, "an undocumented one is asked once and recorded");
+  assert.match(bootstrap, /auto/);
+  assert.doesNotMatch(bootstrap, /\{key\}|key_pattern|\*\*Key:\*\*/, "no work-item key concept of pb's own");
+});
+
+test("each unit's branch is named by the repo's convention and passed with --branch; a value the session cannot derive is asked at unit open", () => {
+  const text = skill();
+
+  assert.match(text, /branch_convention[\s\S]{0,400}--branch/, "the session names the branch by the convention and passes it");
+  assert.match(text, /cannot derive[\s\S]{0,300}ask/, "a per-unit value it cannot derive is asked");
+  const banned = ["jira", "linear", "ticket", "asana", "trello", "youtrack", "glimra"].filter((word) => new RegExp(`\\b${word}\\b`, "i").test(text));
+  assert.deepEqual(banned, [], "no issue tracker named in the coding skill");
+  assert.doesNotMatch(text, /\b[A-Z]{2,}-\d+\b/, "no tracker-key example like ABC-12");
 });

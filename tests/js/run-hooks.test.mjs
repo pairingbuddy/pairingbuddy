@@ -168,11 +168,11 @@ describe("Stop hook", () => {
     assert.equal(stop(makeRun({ stage: { ...STRANDED, startedAt: secondsAgo(1) } }).dir), "");
   });
 
-  test("stays silent with run/unit.json and no task, which has no action to give", () => {
+  test("stays silent with run/unit.json and no task when a human answers, since the session may be waiting on them", () => {
     const dir = makeDir();
     mkdirSync(join(dir, ".pairingbuddy", "run"), { recursive: true });
     writeFileSync(join(dir, ".pairingbuddy", "run", "unit.json"), "{}");
-    assert.equal(stop(dir), "");
+    assert.equal(stop(dir, { permission_mode: "default" }, { env: { CLAUDE_CODE_ENTRYPOINT: "cli", PAIRINGBUDDY_GATE_POLICY: "" } }), "");
   });
 
   test("a stop with a stage active is told, with its reason and what clears it", () => {
@@ -180,6 +180,15 @@ describe("Stop hook", () => {
     assertBlocks(stdout, /hook refused the commit/);
     assertBlocks(stdout, /node \S*cli\/pb\.mjs stage fail/);
     assert.doesNotMatch(stopReason(stdout), /Wait for its workflow/);
+  });
+
+  test("a stop that knows why names what failed and the human's options before what clears it", () => {
+    const explained = { ...STOP, code: "red-passes", why: "t1 passed before any code", detail: "test t1 already passes, before any code was written", options: ["Cut it: type !pb human cut-test t1, then say go on.", "Keep it as a regression guard."] };
+    const told = stopReason(stop(makeRun({ stage: ACTIVE, stop: explained }).dir));
+
+    assert.match(told, /What happened: test t1 already passes, before any code was written\./);
+    assert.match(told, /What the human can do: 1\. Cut it: type !pb human cut-test t1, then say go on\. 2\. Keep it as a regression guard\./);
+    assert.ok(told.indexOf("What happened") < told.indexOf("stage fail"), "the cause comes before what clears it");
   });
 
   test("the stop stage finish really raises is told, here and at SessionStart", () => {
@@ -322,11 +331,23 @@ describe("Stop hook", () => {
     assertBlocks(stop(makeRun(allDone({ gates: { [TASK_END]: { source: "auto" } } })).dir), /node \S*cli\/pb\.mjs task end/);
   });
 
+  test("a finished run waiting on the human's typed line says to wait for it, not to end the task again", () => {
+    const { dir } = makeRun(allDone({ gates: { [TASK_END]: { source: "auto" } } }));
+    const line = "!.pairingbuddy/bin/pb human config apply 1";
+    writeFileSync(join(dir, ".pairingbuddy", "run", "config-proposals.json"), JSON.stringify({ proposals: [{ n: 1, file: "test-config.json", key: "config_globs", old: [], new: ["ops/**"], reason: "r", status: "pending", lines: { apply: line, refuse: "!.pairingbuddy/bin/pb human config refuse 1" } }] }));
+
+    const told = stopReason(stop(dir));
+
+    assert.match(told, /waits on a line only the human types/);
+    assert.ok(told.includes(line), told);
+    assert.doesNotMatch(told, /task end/);
+  });
+
   test("finds the run a session left, from any cwd", () => {
     const { dir } = makeRun();
     const session = newSession();
-    mkdirSync(join(tmpdir(), "pairingbuddy-sessions"), { recursive: true });
-    writeFileSync(join(tmpdir(), "pairingbuddy-sessions", session), dir);
+    mkdirSync(join(tmpdir(), "pairingbuddy-sessions-v2"), { recursive: true });
+    writeFileSync(join(tmpdir(), "pairingbuddy-sessions-v2", session), dir);
     assertBlocks(stop(makeDir(), { session_id: session }), /pairingbuddy:code-config/);
   });
 
@@ -733,4 +754,35 @@ describe("session-start-adoption-line", () => {
     assert.doesNotMatch(report, /must not drive/, report);
     assert.ok(!report.includes("session-A"), report);
   });
+});
+
+// A unit open with no run is where the session runs the guidance step and opens the next task's run. A cheap model has
+// ended its turn there, asking a human nobody is, so with no human the Stop hook tells it to go on, once.
+function makeUnitOnly() {
+  const dir = makeDir();
+  execFileSync("git", ["init", "-q"], { cwd: dir });
+  mkdirSync(join(dir, ".pairingbuddy", "run"), { recursive: true });
+  writeFileSync(join(dir, ".pairingbuddy", "run", "unit.json"), JSON.stringify({ branch: "feat/x", tasks: [] }));
+  return dir;
+}
+
+const HUMAN_ENV = { CLAUDE_CODE_ENTRYPOINT: "cli", PAIRINGBUDDY_GATE_POLICY: "" };
+
+test("stop-unit-with-no-run-tells-a-no-human-session-to-go-on", () => {
+  const dir = makeUnitOnly();
+  const session = newSession();
+
+  const first = stop(dir, { session_id: session, permission_mode: "auto" }, { env: HUMAN_ENV });
+  const again = stop(dir, { session_id: session, permission_mode: "auto", stop_hook_active: true }, { env: HUMAN_ENV });
+
+  assertBlocks(first, /no human answers[\s\S]*guidance[\s\S]*pb status --action/i);
+  assert.equal(again, "", "the same notice is told once");
+});
+
+test("stop-unit-with-no-run-tells-a-session-with-a-human-nothing", () => {
+  const dir = makeUnitOnly();
+
+  const output = stop(dir, { session_id: newSession(), permission_mode: "default" }, { env: HUMAN_ENV });
+
+  assert.equal(output, "", "with a human the session may be waiting on their answer");
 });

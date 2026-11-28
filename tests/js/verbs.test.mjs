@@ -25,8 +25,8 @@ const PB = `node ${CLI}`;
 
 // D5, written out here so the test does not read its answer from the table it checks.
 const RUNNER_VERBS = ["test", "checkpoint", "stage finish", "stage stop", "tdd state", "refactor state", "spike state", "spike write", "snapshot", "artifact check", "pr lint", "rollback"];
-const MAIN_VERBS = ["unit open", "unit status", "run open", "stage report", "stage fail", "stage release", "gate eval", "task end", "spike setup", "plan next", "question settle", "publish", "pr refresh", "status", "git doctor"];
-const HUMAN_VERBS = ["human approve", "human abandon", "human approve-config", "human accept", "human adopt", "human answer"];
+const MAIN_VERBS = ["unit open", "unit status", "unit rebase", "run open", "stage report", "stage fail", "stage release", "gate eval", "task end", "spike setup", "plan next", "question settle", "question add", "config propose", "final-check", "guidance record", "publish", "pr refresh", "status", "git doctor"];
+const HUMAN_VERBS = ["human approve", "human abandon", "human approve-config", "human accept", "human adopt", "human answer", "human reopen", "human cut-test", "human config", "human leak", "human task"];
 
 // Rows of the class matrix. A human row carries an argument because the real calls have one, and so does stage stop,
 // which is allowed only with its reason.
@@ -492,6 +492,9 @@ const DISGUISED = [
   ["pb.mjs under a wrapper option no list knows", "sudo -u me node cli/pb.mjs $V"],
   ["a quoted pb.mjs under a wrapper no list knows", `caffeinate node "cli/pb.mjs" $V`],
   ["pb.mjs inside find -exec", `find . -exec node cli/pb.mjs {} +`],
+  ["a variable inside double quotes", `node cli/pb.mjs config propose git-config.json pr.title_template "$V"`],
+  ["a substitution inside double quotes", `node cli/pb.mjs config propose git-config.json pr.title_template "{type}-$(whoami)"`],
+  ["an unquoted brace", `node cli/pb.mjs config propose git-config.json pr.title_template {type}-{summary}`],
 ];
 
 describe("pb takes literal words", IN_PARALLEL, () => {
@@ -537,12 +540,19 @@ const LITERAL_COMMANDS = [
   "echo pb $HOME",
   `echo "pb.mjs $HOME"`,
   `node "$PLUGIN/cli/pb.mjs" status`,
+  `${PB} config propose git-config.json pr.title_template "{type}-{summary}" --reason "the repo puts the type first"`,
 ];
 
 test("the deny for a rebuilt word states the rule", async () => {
   assert.match(denialReason(await runGate(bashCall(`node cli/pb.mjs $(echo human) approve ${GATE_ARG}`))), LITERAL_RULE);
   assert.match(denialReason(await runGate(bashCall(`node cli/pb.mjs hum?n approve ${GATE_ARG}`))), LITERAL_RULE);
   assert.match(denialReason(await runGate(bashCall(`echo human approve ${GATE_ARG} | xargs node cli/pb.mjs`))), LITERAL_RULE);
+});
+
+test("the deny for an expanded value says to single-quote it", async () => {
+  const reason = denialReason(await runGate(bashCall(`node cli/pb.mjs config propose git-config.json pr.title_template "{type}-$V"`)));
+
+  assert.match(reason, /single quotes/);
 });
 
 describe("a literal pb stays untouched", IN_PARALLEL, () => {
@@ -829,11 +839,40 @@ describe("what counts as a run", IN_PARALLEL, () => {
     assertNoRunAutoAllowed(result);
   });
 
-  for (const args of ["unit open --type feat --slug order-total", "unit status", "run open --kind code --plan docs/plans/cart.md", "plan next docs/plans/cart.md", "question settle 2 --rework", "question settle 1 --keep"]) {
+  for (const args of ["unit open --type feat --slug order-total", "unit status", "unit rebase", "run open --kind code --plan docs/plans/cart.md", "plan next docs/plans/cart.md", "question settle 2 --rework", "question settle 1 --keep", "guidance record --mode auto --kept 2 --dropped 0"]) {
     test(`outside a run the main context's exact pb ${args} is auto-allowed`, async () => {
       assertNoRunAutoAllowed(await runGate(bashCall(`${PB} ${args}`, { cwd: makeRepo(), session: NEVER_IN_A_RUN })));
     });
   }
+
+  // Under auto the session sets a doubt aside with pb question add instead of asking. The doubt is free words, so it comes
+  // as one single-quoted argument, which the shell takes literally; a prompt there would hold the run the verb keeps going.
+  const QUESTION_ADD = `${PB} question add --text 'Should the report count re-runs? (Task 5)'`;
+  test("outside a run the main context's pb question add with its single-quoted text is auto-allowed", async () => {
+    assertNoRunAutoAllowed(await runGate(bashCall(QUESTION_ADD, { cwd: makeRepo(), session: NEVER_IN_A_RUN })));
+  });
+  test("during a run the main context's pb question add with its single-quoted text is auto-allowed", async () => {
+    assertMainAutoAllowed(await runGate(bashCall(QUESTION_ADD)));
+  });
+  for (const [what, command] of [
+    ["a quote ending the text early", `${PB} question add --text 'a' && rm -rf src '`],
+    ["a quoted argument on another verb", `${PB} plan next 'docs/my plan.md'`],
+    ["text that is not quoted", `${PB} question add --text Should it? $(rm -rf src)`],
+  ]) {
+    test(`pb question add's quoted text is allowed only whole and only for that verb: ${what} gets no decision`, async () => {
+      assertSilent(await runGate(bashCall(command, { cwd: makeRepo(), session: NEVER_IN_A_RUN })));
+    });
+  }
+
+  // A config change the session proposes: the value and the reason are free text, a template's braces included, so each
+  // comes as one single-quoted argument, which the shell takes literally.
+  const CONFIG_PROPOSE = `${PB} config propose git-config.json pr.title_template 'KEY-1 {summary}' --reason 'the team puts the ticket key first'`;
+  test("during a run the main context's pb config propose with its single-quoted value and reason is auto-allowed", async () => {
+    assertMainAutoAllowed(await runGate(bashCall(CONFIG_PROPOSE)));
+  });
+  test("pb config propose with a command after a quote ending the value early gets no decision", async () => {
+    assertSilent(await runGate(bashCall(`${PB} config propose git-config.json pr.title_template 'a' && rm -rf src '' --reason 'x'`)));
+  });
 
   // publish and pr refresh reach GitHub, and the rest need a run to act on, so with no run they keep their prompt.
   for (const args of ["publish", "pr refresh", "gate eval", "task end", "stage release", "git doctor"]) {

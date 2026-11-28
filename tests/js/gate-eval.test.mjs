@@ -283,6 +283,29 @@ describe("auto policy", () => {
     assertAutoPassed(repo, output);
   });
 
+  test("G:task-end asks under auto while a final check the session ran is recorded failed, and names it", () => {
+    const repo = makeRepo({ ledger: { finalChecks: [{ id: "smokes", result: "fail", note: "S4 and S5 failed", at: "2026-11-27T10:00:00.000Z" }] } });
+
+    const output = gateEval(repo, "auto");
+
+    assertAsks(output);
+    assert.match(output.reason, /final check failed: smokes/);
+    assertNoRecord(repo);
+  });
+
+  test("the gate lets the session record a final check during a run under auto", () => {
+    const repo = makeRepo();
+
+    assertNotDenied(runGate(repo, mainBash(repo, `node ${join(repo.plugin, "cli", "pb.mjs")} final-check smokes --fail --note 'S4 failed live'`, "auto")));
+  });
+
+  test("G:task-end passes under auto when a failed final check was rerun and recorded passing", () => {
+    const at = "2026-11-27T10:00:00.000Z";
+    const repo = makeRepo({ ledger: { finalChecks: [{ id: "smokes", result: "fail", note: "S4 failed", at }, { id: "smokes", result: "pass", note: "all pass", at }] } });
+
+    assertAutoPassed(repo, gateEval(repo, "auto"));
+  });
+
   test("Solo's env var, seen by the hook, passes a continue gate under another mode", () => {
     const repo = makeRepo();
 
@@ -540,10 +563,12 @@ describe("a model cannot supply the policy", () => {
     assertDenied(runGate(repo, payload), /answers/);
   });
 
-  test("the recorded AskUserQuestion, with no answers, is not denied", () => {
+  // The recording was made under auto mode, where a question no gate waits on is the session's own and is denied (it goes
+  // to pb question add); outside auto it reaches the human.
+  test("the recorded AskUserQuestion, with no answers, is not denied outside auto mode", () => {
     const repo = makeRepo();
 
-    assertNotDenied(runGate(repo, recordedQuestion(repo)));
+    assertNotDenied(runGate(repo, { ...recordedQuestion(repo), permission_mode: "default" }));
   });
 
   test("the emitted question, exactly, is not denied", () => {
@@ -1257,7 +1282,7 @@ describe("code-scenarios and G:scenarios on the real contract", () => {
   const GUIDANCE = (repo) => join(repo.dir, ".pairingbuddy", "human-guidance.json");
   const guidanceOf = (repo) => JSON.parse(readFileSync(GUIDANCE(repo), "utf8")).guidance;
 
-  const scenariosRepo = ({ attempt = 1, mode = "auto", ambiguity = "" } = {}) => {
+  const scenariosRepo = ({ attempt = 1, mode = "auto", ambiguity = "", finalChecks } = {}) => {
     const repo = makeRepo({
       ledger: {
         taskType: "bug_fix", policy: { mode, source: "permission_mode" },
@@ -1266,12 +1291,12 @@ describe("code-scenarios and G:scenarios on the real contract", () => {
         gates: withTypePassed(),
       },
     });
-    writeScenarios(repo, attempt, ambiguity);
+    writeScenarios(repo, attempt, ambiguity, finalChecks);
     return repo;
   };
 
-  function writeScenarios(repo, attempt, ambiguity) {
-    writeFileSync(join(repo.taskDir, "artifacts", `${keyAt(attempt)}.json`), JSON.stringify({ pb_key: keyAt(attempt), ambiguity, scenarios: [] }));
+  function writeScenarios(repo, attempt, ambiguity, finalChecks) {
+    writeFileSync(join(repo.taskDir, "artifacts", `${keyAt(attempt)}.json`), JSON.stringify({ pb_key: keyAt(attempt), ambiguity, scenarios: [], ...(finalChecks ? { final_checks: finalChecks } : {}) }));
   }
 
   const redo = (repo, asked, annotations = {}) => {
@@ -1339,6 +1364,22 @@ describe("code-scenarios and G:scenarios on the real contract", () => {
     assert.deepEqual(repo.ledger().gates[G_SCENARIOS], { source: "auto", deferred: [{ step: "listing scenarios", ambiguity: "Does the fix cover the retry path?" }] });
     assert.equal(repo.ledger().needsHuman, null);
     assert.deepEqual(unitOf(repo).questions, [{ gate: G_SCENARIOS, task: "Task 26", step: "listing scenarios", ambiguity: "Does the fix cover the retry path?" }]);
+  });
+
+  test("with a unit open, final checks under auto pass the gate and ask the human, on the unit's questions, whether to run them live", () => {
+    const finalChecks = [{ check_id: "smokes", description: "S1 to S6 pass live within their caps", command: "node tests/smoke/run.mjs S1-S6", why: "about $21" }];
+    const repo = scenariosRepo({ finalChecks });
+    openUnit(repo);
+
+    const passed = gateEval(repo, "auto");
+
+    assert.deepEqual(passed, { ok: true, result: "auto-pass", gate: G_SCENARIOS, source: "auto", finalChecks: 1 });
+    assert.equal(repo.ledger().needsHuman, null, "final checks never stop the run");
+    assert.deepEqual(unitOf(repo).questions, [{
+      gate: G_SCENARIOS, task: "Task 26", step: "final checks",
+      ambiguity: "These checks need a live, paid or manual run, so no test covers them. Run them before the pull request?\n- S1 to S6 pass live within their caps: node tests/smoke/run.mjs S1-S6 (about $21)",
+      options: ["Run them before the PR", "Skip them this time"],
+    }]);
   });
 
   test("a doubt deferred at one gate is not deferred again at a later gate of the run", () => {
@@ -1794,4 +1835,43 @@ test("unrefuted-low-or-medium-does-not-stop-gate", () => {
   const output = gateEval(repo, "auto");
 
   assertAutoPassed(repo, output);
+});
+
+// ---------- G:scope under auto with a unit open ----------
+
+const scopeRepo = (mode = "auto") => {
+  const repo = makeRepo({
+    ledger: {
+      taskType: "refactoring", policy: { mode, source: "permission_mode" },
+      stage: { name: "code-refactor-scope", status: "done", runId: "wf_1", attempt: 1, startedAt: null },
+      stages: [INTAKE_DONE, { name: "code-refactor-scope", status: "done", attempt: 1 }],
+      gates: withTypePassed(),
+    },
+  });
+  const finding = { id: "scope-1", class: "fix", blocking: true, rule: "scope-serves-intent", message: "the tidy-up renames helpers the task never mentions" };
+  writeFileSync(join(repo.taskDir, "report.json"), JSON.stringify({ stage: "code-refactor-scope", attempt: 1, survivors: [finding], gaps: [], uncovered: [], unrefuted: [] }));
+  return repo;
+};
+const openScopeUnit = (repo) => writeFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), JSON.stringify({ unit: "T1a", tasks: [], commits: [] }));
+
+test("with a unit open, the scope lens's doubt under auto passes G:scope and goes to the unit's questions", () => {
+  const repo = scopeRepo();
+  openScopeUnit(repo);
+
+  const passed = gateEval(repo, "auto");
+
+  assert.deepEqual(passed, { ok: true, result: "auto-pass", gate: "G:scope", source: "auto", deferred: 1 });
+  const unit = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), "utf8"));
+  assert.equal(unit.questions.length, 1);
+  assert.match(unit.questions[0].ambiguity, /renames helpers the task never mentions/);
+  assert.equal(repo.ledger().needsHuman, null);
+});
+
+test("outside auto, the scope lens's doubt still asks at G:scope, unit open or not", () => {
+  const repo = scopeRepo("default");
+  openScopeUnit(repo);
+
+  const asked = gateEval(repo);
+
+  assertAsks(asked, "G:scope");
 });

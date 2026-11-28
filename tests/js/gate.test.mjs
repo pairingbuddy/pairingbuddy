@@ -36,6 +36,7 @@ const MESSAGES = {
   agentAllDone: (agent) => `Direct Agent call for ${agent} is denied during this run. All stages for config_change are done.`,
   noRun: (stage) => `Stage ${stage} cannot start with no run open. Use /pairingbuddy:code, which opens the run.`,
   noRunAgent: (agent) => `Agent ${workflowName(agent)} runs only inside a stage, and no run is open. Use /pairingbuddy:code, which opens the run.`,
+  sessionAsks: "Under auto mode nobody is asked while a run or unit is open: only the question pb gate eval gives reaches the human. Set a doubt aside with pb question add --text '<your question, with no single quote>' and go on; a skill with a no-human path takes it.",
   noHumanHere: "No human answers under the auto policy or claude -p, so nothing is asked. Carry the guidance over as it stands, write the output, and finish.",
 };
 
@@ -306,6 +307,73 @@ test("under the auto policy, every other question still reaches the human", () =
     assertAllowed(await runGate(question(repo.dir, { agent_type: "pairingbuddy:brainstorm-requirements" })));
     const { agent_id: _id, agent_type: _type, ...fromTheMainContext } = question(repo.dir);
     assertAllowed(await runGate(fromTheMainContext));
+  }));
+
+// The curating-guidance skill runs in the main context and marks its question with the header "Guidance". Under auto mode
+// the human chose not to be stopped, so the gate denies that one question and the skill carries the guidance over.
+const guidanceQuestion = (cwd, over = {}) => {
+  const { agent_id: _id, agent_type: _type, ...main } = question(cwd, over);
+  return { ...main, tool_input: { questions: [{ header: "Guidance", question: "Carry these entries over?" }] } };
+};
+
+test("the main context's guidance question asks nobody under the auto permission mode", () =>
+  withRepo({ ledger: null }, async (repo) => {
+    assertDenied(await runGate(guidanceQuestion(repo.dir)), MESSAGES.noHumanHere);
+  }));
+
+test("between plan tasks, with a unit open, the guidance question still asks nobody under auto mode", () =>
+  withRepo({ ledger: null }, async (repo) => {
+    mkdirSync(join(repo.dir, ".pairingbuddy", "run"), { recursive: true });
+    writeFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), "{}\n");
+    assertDenied(await runGate(guidanceQuestion(repo.dir)), MESSAGES.noHumanHere);
+  }));
+
+test("outside auto mode the guidance question reaches the human", () =>
+  withRepo({ ledger: null }, async (repo) => {
+    assertAllowed(await runGate(guidanceQuestion(repo.dir, { permission_mode: "default" })));
+  }));
+
+// ---------- the session's own questions under auto, with a run open ----------
+
+// Under auto mode the human chose not to be stopped. With a run open the session asks only a question pb gave (the ledger's
+// needsHuman); a doubt of its own goes to pb question add, and the run keeps going.
+const sessionQuestion = (cwd, over = {}) => {
+  const { agent_id: _id, agent_type: _type, ...main } = question(cwd, over);
+  return { ...main, tool_input: { questions: [{ header: "Push bug", question: "The report drops most pushes. Fix it in a new task?" }] } };
+};
+
+test("with a run open under auto mode, the session's own question is denied and pointed at pb question add", () =>
+  withRepo({}, async (repo) => {
+    assertDenied(await runGate(sessionQuestion(repo.dir)), MESSAGES.sessionAsks);
+  }));
+
+test("between plan tasks, with a unit open, the session's own question is denied under auto mode", () =>
+  withRepo({ ledger: null }, async (repo) => {
+    mkdirSync(join(repo.dir, ".pairingbuddy", "run"), { recursive: true });
+    writeFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), "{}\n");
+    assertDenied(await runGate(sessionQuestion(repo.dir)), MESSAGES.sessionAsks);
+  }));
+
+// The branch-convention question the skill asks before pb unit open: no unit and no run yet, so it reaches the human.
+test("under auto mode, before any unit opens, the session's setup question reaches the human", () =>
+  withRepo({ ledger: null }, async (repo) => {
+    const { agent_id: _id, agent_type: _type, ...main } = question(repo.dir);
+    const setup = { ...main, tool_input: { questions: [{ header: "Branch name", question: "Branches here are named <ticket>-<short-name>. Which ticket is this work for?" }] } };
+    assertAllowed(await runGate(setup));
+  }));
+
+test("under auto mode the question pb's gate is waiting on still reaches the human", () => {
+  const asked = { question: "Is this the right list to tidy up?", header: "Tidy-up", options: [{ label: "approve", description: "" }, { label: "redo", description: "" }], multiSelect: false };
+  const needsHuman = { gate: "G:scope", reason: "the scope lens found the scope may not serve the stated intent", seq: 1, askedAt: "2026-11-26T15:06:21Z", question: asked };
+  return withRepo({ ledger: { ...makeLedger(), needsHuman } }, async (repo) => {
+    const { agent_id: _id, agent_type: _type, ...main } = question(repo.dir);
+    assertAllowed(await runGate({ ...main, tool_input: { questions: [asked] } }));
+  });
+});
+
+test("outside auto mode the session's own question reaches the human, run open or not", () =>
+  withRepo({}, async (repo) => {
+    assertAllowed(await runGate(sessionQuestion(repo.dir, { permission_mode: "default" })));
   }));
 
 // ---------- Solo ----------
@@ -1212,6 +1280,16 @@ for (const [toolName, call] of FILE_TOOLS) {
   }
 }
 
+// The session never edits a protected config by hand or asks the human to: the deny names the verb that proposes the change.
+for (const config of ["test-config.json", "git-config.json"]) {
+  test(`an edit of ${config} during a run is told to propose it with pb config propose`, () =>
+    withRepo({}, (repo) => assertDeniedNamingWithoutWrite(repo, editCall(repo.dir, join(repo.dir, ".pairingbuddy", config)), new RegExp(`pb config propose ${config.replace(".", "\\.")} <key> <value>`))));
+}
+
+// The pane says "between runs" when no stage is active, so the deny must not say a run is going on.
+test("between stages, the deny for a protected config says the run is open with no stage running", () =>
+  withRepo({}, (repo) => assertDeniedNamingWithoutWrite(repo, editCall(repo.dir, join(repo.dir, ".pairingbuddy", "git-config.json")), /the run is open between stages/)));
+
 for (const [label, path] of [
   ["user-level settings, which set a hook's environment too", (home) => join(home, ".claude", "settings.json")],
   ["another letter case of a file that does not exist yet", (home) => join(home, ".claude", "Settings.Local.JSON")],
@@ -1909,3 +1987,17 @@ test("skill-coding-names-pr-refresh", () => {
   assert.match(skill, /review fixes/, "the coding skill ties pb pr refresh to review fixes");
   assert.match(skill, /never[^.\n]*gh pr edit|gh pr edit[^.\n]*never/i, "the coding skill says never to run gh pr edit yourself");
 });
+
+// A silent allow leaves no trace in the transcript, so a smoke cannot tell the hook ran: PAIRINGBUDDY_GATE_TRACE, when
+// set, names a file where the gate appends one line per call it saw, with the call's id and its decision.
+test("gate-trace-records-a-silent-allow", () =>
+  withRepo({}, async (repo) => {
+    const trace = join(repo.dir, "..", "gate-trace.jsonl");
+    const call = { ...fileCall(repo.dir, "Read", { file_path: join(repo.dir, "README.md") }), tool_use_id: "toolu_trace_1" };
+
+    const result = await runGate(call, { env: { PAIRINGBUDDY_GATE_TRACE: trace } });
+
+    assertAllowed(result);
+    const lines = readFileSync(trace, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+    assert.deepEqual(lines, [{ tool_use_id: "toolu_trace_1", tool_name: "Read", agent_type: null, decision: "none" }]);
+  }));

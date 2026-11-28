@@ -73,6 +73,22 @@
     "gates": { "type": "object" },
     "tests": { "type": "object" },
     "commits": { "type": "array", "items": { "type": "string" } },
+    "humanCommits": { "description": "Commits a human made while the run was stopped, adopted into commits when the stop was cleared. May be absent.", "type": "array", "items": { "type": "string" } },
+    "finalChecks": {
+      "description": "The final checks (live, paid or manual runs) the session ran and recorded with pb final-check, newest last; a later record for an id replaces the earlier one. A failed one keeps G:task-end from passing by itself. May be absent.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "result", "note", "at"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "result": { "enum": ["pass", "fail"] },
+          "note": { "type": "string" },
+          "at": { "type": "string" }
+        }
+      }
+    },
     "runId": { "description": "Identifies this pb run (task) for its whole life; written once by pb run open and never changed. Not the same as stage.runId, which is the workflow run of the current stage attempt. May be absent on older ledgers.", "type": "string", "minLength": 1 },
     "checkpoints": {
       "description": "Each pb checkpoint that went through, a step with no change included. May be absent.",
@@ -98,7 +114,11 @@
           "properties": {
             "reason": { "type": "string", "minLength": 1 },
             "seq": { "type": "integer", "minimum": 0 },
-            "code": { "type": "string", "minLength": 1 }
+            "code": { "type": "string", "minLength": 1 },
+            "why": { "description": "The cause in a few words, for the bar. May be absent.", "type": "string", "minLength": 1 },
+            "detail": { "description": "What happened, in plain words. May be absent.", "type": "string", "minLength": 1 },
+            "options": { "description": "What the human can do. May be absent.", "type": "array", "items": { "type": "string", "minLength": 1 } },
+            "output": { "description": "The raw tail of the test run behind the stop, shown only in the report. May be absent.", "type": "string" }
           }
         }
       ]
@@ -159,7 +179,8 @@
                 "properties": {
                   "step": { "type": "string", "minLength": 1 },
                   "stage": { "type": "string", "minLength": 1 },
-                  "ambiguity": { "type": "string", "minLength": 1 }
+                  "ambiguity": { "type": "string", "minLength": 1 },
+                  "options": { "description": "Answers the step suggested for its doubt, which /pb-questions offers as choices. May be absent.", "type": "array", "maxItems": 3, "items": { "type": "string", "minLength": 1 } }
                 }
               }
             }
@@ -262,7 +283,7 @@
       "additionalProperties": { "type": "object" }
     },
     "fixes": {
-      "description": "Fix bookkeeping. rollbacks lists each rolled-back fix group, oldest first: its key, kind (commit, red, artifact, repeated for a fix that repeated an approach already rolled back, or hook for a fix the repo's commit hook refused), the rollback ref that keeps the rejected work, sha (the commit that ref points at: the fix commit, or the commit holding the saved dirty paths), and base (HEAD after the rollback). ref is a string for kind commit, red or hook, and for kind repeated when the fix changed something; it is null for kind artifact, which records no git ref, and for kind repeated when the fix changed nothing. hookRefusals lists each fix whose commit the repo's commit hook refused: its key and the hook's output, which its rollback note carries. May be absent; when present it has rollbacks, and hookRefusals once a hook refused a fix.",
+      "description": "Fix bookkeeping. rollbacks lists each rolled-back fix group, oldest first: its key, kind (commit, red, artifact, repeated for a fix that repeated an approach already rolled back, or hook for a fix the repo's commit hook refused), the rollback ref that keeps the rejected work, sha (the commit that ref points at: the fix commit, or the commit holding the saved dirty paths), and base (HEAD after the rollback). ref is a string for kind commit, red or hook, and for kind repeated when the fix changed something; it is null for kind artifact, which records no git ref, and for kind repeated when the fix changed nothing. hookRefusals lists each fix whose commit the repo's commit hook refused, or whose return pb refused (source return): its key and the refusal's output, which its rollback note carries. May be absent; when present it has rollbacks, and hookRefusals once a hook refused a fix.",
       "type": "object",
       "additionalProperties": false,
       "required": ["rollbacks"],
@@ -311,7 +332,8 @@
             "required": ["key", "output"],
             "properties": {
               "key": { "type": "string", "minLength": 1 },
-              "output": { "type": "string" }
+              "output": { "type": "string" },
+              "source": { "enum": ["hook", "return"] }
             }
           }
         }
@@ -343,6 +365,17 @@
           "newHash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
           "seq": { "type": "integer", "minimum": 0 }
         }
+      }
+    },
+    "guidance": {
+      "description": "How the curating-guidance skill left human-guidance.json before this run opened: mode auto when nobody was asked (auto mode, claude -p, or nothing changed), human when the human approved; kept and dropped count the entries. May be absent.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode", "kept", "dropped"],
+      "properties": {
+        "mode": { "enum": ["auto", "human"] },
+        "kept": { "type": "integer", "minimum": 0 },
+        "dropped": { "type": "integer", "minimum": 0 }
       }
     }
   }

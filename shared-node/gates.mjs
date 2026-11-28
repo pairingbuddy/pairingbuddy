@@ -8,6 +8,7 @@ import { isDeepStrictEqual } from "node:util";
 import { REDO_STATUS, graphFor, isVoidedAttempt, returnFileKey, withStageStatus } from "./stages.mjs";
 import { buildFindingId, buildKey } from "./keys.mjs";
 import { keptIntakeReturn, lensRoundAt, readReturn, returnsAt } from "./stage-run.mjs";
+import { statedType } from "./stated-type.mjs";
 import { acceptVerdict, findingOutcomes, lensOfFinding } from "./lens-merge.mjs";
 import { isPassed } from "./gate-passed.mjs";
 import { forYou, plainName } from "./plain-names.mjs";
@@ -16,9 +17,10 @@ import { GitConfigRefused, gitConfigPath, readGitConfig } from "./gitconf.mjs";
 import { isRefreshRun } from "./ledger.mjs";
 import { needsTestSelection } from "./stage-graph.mjs";
 import { readTestConfig, selectorAdvice } from "./test-run.mjs";
-import { targetBranch, taskHasLensRecord } from "./publish.mjs";
+import { targetBranch, unitHasLensRecords } from "./publish.mjs";
 import { headOf } from "./checkpoint.mjs";
-import { openQuestions } from "./questions.mjs";
+import { openQuestions, taskTitle } from "./questions.mjs";
+import { parsePlan } from "./plan.mjs";
 import { PrLintConfigRefused } from "./pr-lint.mjs";
 import { PrLintRunRefused, isRefreshSubject, prBodyPath, prLintPath, readDraftArtifact, readPrSubject, readUnit, runPrLint, sha256 } from "./pr-lint-run.mjs";
 
@@ -89,8 +91,31 @@ const MAX_SCENARIOS = 15;
 
 // Every scenario with its tests when they all fit the list's rows; otherwise one line per scenario with its test count, so no
 // scenario is cut off part way through its tests.
-function scenarioLines({ facts: { scenarios }, fullAt }) {
+function scenarioLines({ facts: { scenarios, finalChecks }, fullAt }) {
   if (!Array.isArray(scenarios) || scenarios.length === 0) return [];
+  return [...testLines(scenarios, fullAt), ...finalCheckLines(finalChecks, fullAt)];
+}
+
+// One final check per row: what it shows, then its command and why it is no test, when given.
+export const finalCheckRow = ({ description, command, why }) => `- ${description}${command ? `: ${command}` : ""}${why ? ` (${why})` : ""}`;
+
+// The checks only a live, paid or manual run can show, after the tests: they run at the end and are never built as tests.
+function finalCheckLines(finalChecks, fullAt) {
+  if (!Array.isArray(finalChecks) || finalChecks.length === 0) return [];
+  return [`Final checks, run live at the end, not built as tests (${finalChecks.length}):`, ...folded(finalChecks.map(finalCheckRow), MAX_FINAL_CHECKS, fullAt, (n) => ` ${n === 1 ? "final check" : "final checks"}`)];
+}
+
+const MAX_FINAL_CHECKS = 5;
+
+// The question auto mode leaves on the unit for the final checks: it never runs them (a live run costs money and time) and
+// never stops for them, so the human decides when they have time.
+export const finalChecksDoubt = (finalChecks) => ({
+  step: "final checks",
+  ambiguity: ["These checks need a live, paid or manual run, so no test covers them. Run them before the pull request?", ...finalChecks.slice(0, MAX_FINAL_CHECKS).map(finalCheckRow)].join("\n"),
+  options: ["Run them before the PR", "Skip them this time"],
+});
+
+function testLines(scenarios, fullAt) {
   const tests = scenarios.reduce((sum, { tests: cases }) => sum + cases.length, 0);
   const rows = scenarios.flatMap(({ description, tests: cases }) => [`- ${description}`, ...cases.map((test) => `    - ${test}`)]);
   const shown = fullAt === null || rows.length <= MAX_LIST_ROWS ? rows : folded(scenarios.map(({ description, tests: cases }) => `- ${description} (${counted(cases.length, "test")})`), MAX_SCENARIOS, fullAt, (n) => ` ${n === 1 ? "scenario" : "scenarios"}`);
@@ -113,6 +138,10 @@ function builtLine({ files, tests, passing }, fullAt) {
 // A full suite that checked no lint is said so, since "all passing" alone reads as a clean build.
 const lintLine = (note) => (typeof note === "string" && note !== "" ? [`Lint: ${note.replace(/[.\s]+$/, "")}.`] : []);
 
+// The failures the task's baseline already had, which the run did not count: shown, so the human still sees them.
+const preexistingPart = ({ runner, failures, broken }) => (broken ? `runner ${runner} could not run` : `runner ${runner}, ${counted(failures.length, "test")}`);
+const preexistingLine = (rows) => (Array.isArray(rows) && rows.length > 0 ? [`Already failing before this task, so not counted: ${rows.map(preexistingPart).join("; ")}.`] : []);
+
 function reviewLine(outcomes) {
   if (!Array.isArray(outcomes)) return [];
   if (outcomes.length === 0) return ["Review: no issues."];
@@ -133,9 +162,18 @@ function goalCheckLine(findings, fullAt) {
 const trimmed = (value) => (typeof value === "string" && value.trim() !== "" ? value.trim() : null);
 
 // The goal's first sentence, whole: the question box wraps it. The full question file holds the whole goal.
+// Each final check the session ran and recorded (pb final-check), newest result per id, with its note on one line.
+const FINAL_CHECK_NOTE_MAX = 200;
+function ranFinalCheckLines(finalChecks) {
+  if (!Array.isArray(finalChecks)) return [];
+  const latest = new Map(finalChecks.map((check) => [check.id, check]));
+  const note = (text) => { const flat = String(text).trim().replace(/\s+/g, " "); return flat.length > FINAL_CHECK_NOTE_MAX ? `${flat.slice(0, FINAL_CHECK_NOTE_MAX - 1)}…` : flat; };
+  return [...latest.values()].map(({ id, result, note: text }) => `Final check ${id} ${result === "fail" ? "failed" : "passed"}: ${note(text)}`);
+}
+
 function taskEndLines({ facts, fullAt }) {
   const goal = fullAt === null ? trimmed(facts.goal) : firstSentence(facts.goal);
-  return [...(goal === null ? [] : [`Goal: ${goal}`]), ...builtLine(facts, fullAt), ...lintLine(facts.lint), ...reviewLine(facts.review), ...goalCheckLine(facts.goalCheck, fullAt)];
+  return [...(goal === null ? [] : [`Goal: ${goal}`]), ...builtLine(facts, fullAt), ...ranFinalCheckLines(facts.finalChecks), ...preexistingLine(facts.preexisting), ...lintLine(facts.lint), ...reviewLine(facts.review), ...goalCheckLine(facts.goalCheck, fullAt)];
 }
 
 const isHeading = (line) => /^#{1,6}\s/.test(line.trim());
@@ -245,7 +283,8 @@ export const QUESTION_FILE = ".pairingbuddy/run/question.md";
 export const REVIEWER = "a reviewer";
 
 // A question the unit kept for G:publish also names the task that raised it, as its doubts come from many tasks.
-const doubtLine = ({ step, ambiguity, task }) => {
+const doubtLine = ({ step, ambiguity, task: whole }) => {
+  const task = whole ? taskTitle(whole) : whole;
   if (step === REVIEWER) return `A reviewer was unsure${task ? ` (${task})` : ""}: ${doubtText(ambiguity)}`;
   return `Unsure (${step}${task ? `, ${task}` : ""}): ${doubtText(ambiguity)}`;
 };
@@ -263,7 +302,7 @@ const unsureClassifier = (gate, reason, { ambiguity }) =>
 const despite = (asked, doubts) => `${asked.replace(/\?$/, "")} despite ${doubts.length === 1 ? "this" : "these"}?`;
 
 // The question's lines, then its ask. fullAt null gives the full question file's lines: no list folds.
-// The unit's questions the human already answered (pb human answer, /pb-answer): G:publish lists them as handled, each
+// The unit's questions the human already answered (pb human answer, from /pb-questions): G:publish lists them as handled, each
 // with its answer, and asks only the open ones.
 const handledLine = ({ task, ambiguity, answer }) => `Answered by you${task ? ` (${task})` : ""}: ${doubtText(ambiguity)} → ${doubtText(answer)}`;
 const handledLines = ({ handled } = {}, fullAt) => (Array.isArray(handled) && handled.length > 0 ? folded(handled.map(handledLine), MAX_DOUBTS, fullAt) : []);
@@ -402,7 +441,11 @@ function settledStages(contract, ledger) {
 function doubtSettledStages(contract, ledger) {
   const { nodes } = contract.taskTypes[graphFor(contract, ledger.taskType).taskType];
   const deferred = (gate) => Array.isArray(ledger.gates[gate]?.deferred);
-  const last = nodes.findLastIndex(({ gate }) => gate !== null && (isHumanApproved(ledger, gate) || deferred(gate)));
+  // A G:type passed on the type the task states settles the classifier's doubt: the plan already answered it.
+  const stated = (gate) => typeof ledger.gates[gate]?.stated === "string";
+  // A G:type passed with no human to ask logged the doubt on its record: asking it later would wait forever too.
+  const noHuman = (gate) => ledger.gates[gate]?.noHuman === true;
+  const last = nodes.findLastIndex(({ gate }) => gate !== null && (isHumanApproved(ledger, gate) || deferred(gate) || stated(gate) || noHuman(gate)));
   return new Set(nodes.slice(0, last + 1).map(({ name }) => name));
 }
 
@@ -496,7 +539,9 @@ function openReturns(dir, ledger, settled) {
     const artifact = parsedOrNull(join(dir, file));
     if (artifact === null) return { open, unreadable: file };
     const { ambiguity = null } = artifact;
-    if (ambiguity !== null && ambiguity !== "" && !isSettled(file, settled, ledger) && doubtStands(file, artifact, dir, ledger)) open.push({ file, ambiguity });
+    // ambiguity_options: the answers the step suggests for its doubt, which the human may pick instead of typing one.
+    const options = Array.isArray(artifact.ambiguity_options) ? { options: artifact.ambiguity_options } : {};
+    if (ambiguity !== null && ambiguity !== "" && !isSettled(file, settled, ledger) && doubtStands(file, artifact, dir, ledger)) open.push({ file, ambiguity, ...options });
   }
   return { open };
 }
@@ -510,7 +555,7 @@ function ambiguityStop(dir, ledger, settled) {
   return files.length === 1 ? `the return ${files[0]} carries an open ambiguity` : `these returns carry an open ambiguity: ${files.join(", ")}`;
 }
 
-// The open ambiguities the gate's stop would name, by the same rule, as { file, ambiguity }; null when a return cannot be read.
+// The open ambiguities the gate's stop would name, by the same rule, as { file, ambiguity, options? }; null when a return cannot be read.
 export function openDoubts(contract, ledger, root) {
   const { open, unreadable } = openReturns(artifactsDir(root), ledger, doubtSettledStages(contract, ledger));
   return unreadable === undefined ? open : null;
@@ -584,12 +629,25 @@ const SCOPE_GATE = "G:scope";
 // A lens survivor counts as open unless it is explicitly non-blocking (blocking: false).
 const blockingSurvivors = (report) => (report.survivors ?? []).filter((finding) => finding?.blocking !== false);
 
-// The scope lens may flag that the scope does not serve the stated intent; a blocking survivor asks even under auto.
+const SCOPE_REASON = "the scope lens found the scope may not serve the stated intent";
+
+// The scope lens may flag that the scope does not serve the stated intent; a blocking survivor asks, unless auto with a
+// unit open sets it aside as a question for the human (defersScope).
 function scopeReason(root, ledger) {
   const report = standingReport(taskReportPath(root), ledger);
   if (report === null) return null;
   const blocked = blockingSurvivors(report).length > 0;
-  return blocked ? "the scope lens found the scope may not serve the stated intent" : null;
+  return blocked ? SCOPE_REASON : null;
+}
+
+// The scope lens's blocking findings as doubts for the unit's questions, one per finding.
+export function scopeDoubts(root, ledger) {
+  const report = standingReport(taskReportPath(root), ledger);
+  if (report === null) return [];
+  return blockingSurvivors(report).map((finding) => ({
+    step: "checking the tidy-up list",
+    ambiguity: `A reviewer doubts the tidy-up fits the goal: ${doubtText(String(finding?.message ?? finding?.claim ?? "no reason given"))}. Is the tidy-up list right?`,
+  }));
 }
 
 const TYPE_GATE = "G:type";
@@ -604,9 +662,13 @@ function selectorReason(root, ledger, contract) {
   return `${advice}. Once the human has added it, the run asks them to accept the changed file at its next test run, and goes on`;
 }
 
+// Under auto, a likely type with no question for the human passes: asking at every plan task cost more than it caught. An
+// unsure type, or one with a question, still asks, since the type picks the whole workflow and cannot wait for G:publish.
 function classifierReason(root, ledger) {
-  const confidence = keptIntakeReturn(artifactsDir(root), ledger.stage.attempt)?.content?.confidence;
-  return confidence === "certain" ? null : "the classifier does not report certain";
+  const content = keptIntakeReturn(artifactsDir(root), ledger.stage.attempt)?.content;
+  if (content?.confidence === "certain") return null;
+  const quiet = content?.confidence === "likely" && String(content.ambiguity ?? "").trim() === "";
+  return quiet && ledger.policy.mode === "auto" ? null : "the classifier does not report certain";
 }
 
 function lensReason(root, ledger) {
@@ -619,10 +681,39 @@ function lensReason(root, ledger) {
   return blockingSurvivors(report).length > 0 && !fixed ? "the classification lens has an open finding" : null;
 }
 
+// No human can answer: a Solo run or a claude -p session. A question there waits forever, so a doubt on the type is
+// logged on the gate record and the run goes on with the classifier's type.
+export const noHumanAnswers = () => process.env.PAIRINGBUDDY_SOLO === "true" || process.env.CLAUDE_CODE_ENTRYPOINT === "sdk-cli";
+
+// What a G:type auto pass stood on when it was less than certain, for the gate record and the report: the confidence, and
+// noHuman when no human was there to ask; else null.
+export function typePassedOn(root, ledger, gate) {
+  if (gate !== TYPE_GATE) return null;
+  const confidence = keptIntakeReturn(artifactsDir(root), ledger.stage.attempt)?.content?.confidence;
+  if (confidence === "certain") return null;
+  if (noHumanAnswers()) return { confidence: confidence ?? "unknown", noHuman: true };
+  return confidence === "likely" ? { confidence } : null;
+}
+
 const typeReason = (root, ledger, contract) => selectorReason(root, ledger, contract) ?? classifierReason(root, ledger) ?? lensReason(root, ledger);
+
+const TASK_END_GATE = "G:task-end";
+
+// The final checks the session recorded failed, newest record per id (pb final-check). A failed one is no doubt to set aside:
+// G:task-end asks the human under any policy, auto included.
+export function failedFinalChecks(ledger) {
+  const latest = new Map((Array.isArray(ledger.finalChecks) ? ledger.finalChecks : []).map((check) => [check.id, check]));
+  return [...latest.values()].filter(({ result }) => result === "fail");
+}
+
+function finalCheckReason(ledger) {
+  const failed = failedFinalChecks(ledger).map(({ id }) => id);
+  return failed.length === 0 ? null : `a final check failed: ${failed.join(", ")}`;
+}
 
 // The reasons only one gate has, by gate name.
 const GATE_REASONS = {
+  [TASK_END_GATE]: ({ ledger }) => finalCheckReason(ledger),
   [SCOPE_GATE]: ({ root, ledger }) => scopeReason(root, ledger),
   [TYPE_GATE]: ({ root, ledger, contract }) => typeReason(root, ledger, contract),
   [PUBLISH_GATE]: ({ root, ledger, voided }) => publishReason(ledger, root, voided),
@@ -631,17 +722,33 @@ const GATE_REASONS = {
 // A gate with its own reason decides for itself; the class reason is for gates that have none.
 const gateOwnReason = (gate, args) => (GATE_REASONS[gate.name] ? GATE_REASONS[gate.name](args) : (CLASS_REASONS[gate.class] ?? null));
 
+// The type the task states for itself on a Type: line, which the planner wrote and the human approved with the plan, or null.
+export const statedTypeOf = (contract, ledger) => statedType(ledger.task, contract.migratedTypes);
+
+// G:type with a stated type, or with no human to ask: that is the type, under any policy, and no doubt on it is asked.
+// Only a stop, or a runner the type cannot select tests with, still asks.
+const statedTypeReason = (contract, ledger, root) => stopReason(contract, ledger, root, { skipDoubts: true }) ?? selectorReason(root, ledger, contract);
+
 // Why this gate must ask a human, or null when it passes under the recorded policy.
 export const askReason = (contract, ledger, gate, root, voided = null, opts = {}) =>
-  stopReason(contract, ledger, root, opts) ?? gateOwnReason(gate, { root, ledger, voided, contract }) ?? policyReason(ledger);
+  gate.name === TYPE_GATE && (statedTypeOf(contract, ledger) !== null || noHumanAnswers())
+    ? statedTypeReason(contract, ledger, root)
+    : stopReason(contract, ledger, root, opts) ?? gateOwnReason(gate, { root, ledger, voided, contract }) ?? policyReason(ledger);
 
 // Whether askReason gave a gate's open doubts as its reason.
 export const isDoubtReason = (reason) => typeof reason === "string" && AMBIGUITY_REASON.test(reason);
 
 // Under auto, a gate whose only reason to ask is open doubts passes, and its doubts wait on the unit's questions until
-// G:publish asks them (questions.mjs). Never G:publish itself, the gate that asks them.
+// G:publish asks them (questions.mjs). Never G:publish itself, the gate that asks them, nor G:type: the type picks the whole
+// workflow, so a question on it is asked before any work is built on it.
+const NEVER_DEFERS = [PUBLISH_GATE, TYPE_GATE];
 export const defersDoubts = (contract, ledger, gate, root, reason) =>
-  isDoubtReason(reason) && ledger.policy.mode === "auto" && gate.name !== PUBLISH_GATE && askReason(contract, ledger, gate, root, null, { skipDoubts: true }) === null;
+  isDoubtReason(reason) && ledger.policy.mode === "auto" && !NEVER_DEFERS.includes(gate.name) && askReason(contract, ledger, gate, root, null, { skipDoubts: true }) === null;
+
+// Under auto, G:scope's only reason to ask being the scope lens's doubt, the tidy-up goes ahead and the doubt waits on the
+// unit's questions like any other: the tidy-up changes no behaviour, and the human's answer can still rework it.
+export const defersScope = (contract, ledger, gate, root, reason) =>
+  gate.name === SCOPE_GATE && reason === SCOPE_REASON && ledger.policy.mode === "auto" && stopReason(contract, ledger, root) === null;
 
 // ---------- G:publish ----------
 
@@ -677,11 +784,31 @@ function lintReason(root) {
   return null;
 }
 
-// The auto policy needs the safety-net lens record of every task in the unit; a unit with no tasks has none.
-const everyTaskHasLensRecord = ({ tasks }) => tasks.length > 0 && tasks.every(taskHasLensRecord);
+// Whether the auto policy passes G:publish by itself: auto mode, an ok lint for the body on disk and the safety-net lens record of every code task.
+// The unit's plan tasks the human recorded with pb human task done: pb never reviewed them. Empty with no plan to read.
+export function handDoneTasks(root) {
+  let unit;
+  try {
+    unit = readUnit(root);
+  } catch {
+    return [];
+  }
+  if (typeof unit?.plan !== "string" || unit.plan === "" || typeof unit.unit !== "string") return [];
+  let text;
+  try {
+    text = readFileSync(join(root, unit.plan), "utf8");
+  } catch {
+    return [];
+  }
+  return parsePlan(text).units.find((u) => u.unit === unit.unit)?.tasks.filter((task) => task.handDone).map((task) => task.title) ?? [];
+}
 
-// Whether the auto policy passes G:publish by itself: auto mode, an ok lint for the body on disk and the safety-net lens record of every task.
-export const autoPublishPasses = (ledger, root) => !isRefreshRun(ledger) && ledger.policy.mode === "auto" && publishLint(root).status === "ok" && everyTaskHasLensRecord(readUnit(root)) && openQuestions(readUnit(root)).count === 0;
+const handDoneReason = (root) => {
+  const titles = handDoneTasks(root);
+  return titles.length === 0 ? null : `these tasks were done by hand and pb never reviewed them: ${titles.join(", ")}`;
+};
+
+export const autoPublishPasses = (ledger, root) => !isRefreshRun(ledger) && ledger.policy.mode === "auto" && publishLint(root).status === "ok" && unitHasLensRecords(readUnit(root)) && openQuestions(readUnit(root)).count === 0 && handDoneTasks(root).length === 0;
 
 // The doubts auto passes deferred to the unit (questions.mjs): G:publish asks them all, under any policy, before anything goes out.
 function questionsReason(ledger, root) {
@@ -691,12 +818,12 @@ function questionsReason(ledger, root) {
 }
 
 // The unit's questions as the doubts G:publish shows and its record keeps, each with the task that raised it.
-export const unitQuestionDoubts = (root) => openQuestions(readUnit(root)).kept.map(({ step, ambiguity, task }) => ({ step, ambiguity, task }));
+export const unitQuestionDoubts = (root) => openQuestions(readUnit(root)).kept.map(({ step, ambiguity, task }) => ({ step, ambiguity, ...(typeof task === "string" && task !== "" ? { task } : {}) }));
 
 // Why the publish gate asks whatever the policy says, or null. Under auto it passes once autoPublishPasses holds; any other policy is left to policyReason.
 function publishReason(ledger, root, voided) {
   if (voided === null && autoPublishPasses(ledger, root)) return null;
-  return voided ?? lintReason(root) ?? questionsReason(ledger, root) ?? (isRefreshRun(ledger) ? "a pull request refresh is approved by a human" : null) ?? (ledger.policy.mode === "auto" ? "no lens record yet for the safety net" : null);
+  return voided ?? lintReason(root) ?? questionsReason(ledger, root) ?? handDoneReason(root) ?? (isRefreshRun(ledger) ? "a pull request refresh is approved by a human" : null) ?? (ledger.policy.mode === "auto" ? "no lens record yet for the safety net" : null);
 }
 
 const publishRecord = (ledger) => (Object.hasOwn(ledger.gates, PUBLISH_GATE) ? ledger.gates[PUBLISH_GATE] : undefined);
@@ -807,6 +934,10 @@ function reopenStage(ledger, name, gates) {
   return withStageStatus({ ...ledger, gates: kept, stage: current }, stage, REDO_STATUS);
 }
 
+// The G:publish approval voided for reason and the draft stage set to run again: what a refusal the approved draft itself
+// causes leaves behind, so the next pr-draft run writes a new draft and the human is asked again.
+export const redoDraft = (ledger, gates, reason) => reopenStage(voidPublish(ledger, reason), PUBLISH_GATE, gates);
+
 // What the human is shown at G:publish and what an approval binds to: HEAD, where the unit started and where the PR goes.
 export function publishFacts(root) {
   const subject = readPrSubject(root);
@@ -823,7 +954,7 @@ export function publishBinding(root, ledger, shown = null) {
     throw new PublishRefused(`HEAD moved since the question: G:publish was shown ${short(shown.headSha)} and HEAD is ${short(facts.headSha)}, so nothing was approved`);
   }
   const draft = readDraftArtifact(root, ledger.stage);
-  const lint = runPrLint(root, draft.title);
+  const lint = runPrLint(root, draft.title, draft.labels ?? []);
   const failed = lint.ok ? {} : { lintOk: false, lintFailures: lint.failures };
   return { ...facts, bodyHash: lint.bodyHash, ...draftBinding(draft), ...failed };
 }

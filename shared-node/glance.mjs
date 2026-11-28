@@ -8,6 +8,7 @@ import { clock } from "./duration.mjs";
 import { TOKENS_UNIT } from "./spent-line.mjs";
 import { permissionLine } from "./permission-wait.mjs";
 import { strandedLine } from "./stranded.mjs";
+import { HUMAN_STOPPED, PR_LABEL_MISSING, RED_PASSES } from "./stop-codes.mjs";
 
 const UNKNOWN = "unknown";
 const AGENT_KINDS = ["Agent", "workflow_agent"];
@@ -232,9 +233,57 @@ export const needsYouLine = (gate, question) => `needs you: ${gateLine(gate, que
 // A gate reads by its plain name; a stop reads by the plain name of its code, never the code itself.
 function bandNeedsYou(ledger) {
   const gate = ledger?.needsHuman?.gate;
-  if (gate) return { id: "needsYou", text: needsYouLine(gate, ledger.needsHuman.question), standing: true };
+  if (gate) return { id: "needsYou", text: `needs you: ${waitWhat(ledger.needsHuman)}`, standing: true };
   if (!ledger?.stop) return { id: "needsYou", text: "needs you: no" };
   return { id: "needsYou", text: `needs you: ${stopName(ledger.stop) ?? STOPPED}`, standing: true };
+}
+
+// The two loud states, told apart so red stays for failures: WAITING, the run waits on a decision only the human can make (a
+// gate's question, a permission prompt, the human's own stop, a test that passed before any code, a draft label the repo lacks); FAILED, something went wrong (a stop of any other code, a
+// stranded stage whose session or workflow is gone). Undefined while nothing stands.
+export const WAITING = "waiting";
+export const FAILED = "failed";
+
+const HUMAN_DECIDES = [HUMAN_STOPPED, RED_PASSES, PR_LABEL_MISSING];
+
+export function alertKind(ledger) {
+  if (ledger?.stop) return HUMAN_DECIDES.includes(ledger.stop.code) ? WAITING : FAILED;
+  const gate = ledger?.needsHuman?.gate;
+  if (!gate) return undefined;
+  return strandedLine(gate) ? FAILED : WAITING;
+}
+
+// The most characters a loud state's "what" takes; a longer one is cut and ends in "…" (the pane's STATUS keeps it whole).
+export const ALERT_WHAT_MAX = 60;
+export const boundAlertWhat = (text) => (text.length <= ALERT_WHAT_MAX ? text : `${text.slice(0, ALERT_WHAT_MAX - 1).trimEnd()}…`);
+
+// What a wait on the human is about: its own why when it recorded one (a wait on the human's typed line), else the gate's line.
+export const waitWhat = (needsHuman) => (typeof needsHuman?.why === "string" && needsHuman.why !== "" ? needsHuman.why : gateLine(needsHuman?.gate, needsHuman?.question));
+
+// What a loud state is about, bounded: why the stop happened when it recorded that, else its plain name, else the gate's
+// line; undefined when nothing names it.
+function alertWhat(ledger) {
+  const what = ledger?.stop ? (typeof ledger.stop.why === "string" ? ledger.stop.why : stopName(ledger.stop)) : ledger?.needsHuman?.gate ? waitWhat(ledger.needsHuman) : undefined;
+  return what === undefined ? undefined : boundAlertWhat(String(what));
+}
+
+// The status line's words for a loud state, as the band and the pane tell it apart; null while nothing stands.
+const ALERT_WORDS = { [WAITING]: "waiting for you", [FAILED]: STOPPED };
+export function alertLine(ledger) {
+  const kind = alertKind(ledger);
+  if (!kind) return null;
+  const what = alertWhat(ledger);
+  return what ? `${ALERT_WORDS[kind]}: ${what}` : ALERT_WORDS[kind];
+}
+
+// The full-width bar a loud state draws across the band and the top of the pane: its head, then what about; null while
+// nothing stands.
+export const ALERT_HEADS = { [WAITING]: "⏸ WAITING FOR YOU", [FAILED]: "✗ STOPPED" };
+export function alertBar(ledger) {
+  const kind = alertKind(ledger);
+  if (!kind) return null;
+  const what = alertWhat(ledger);
+  return { kind, text: what ? `${ALERT_HEADS[kind]} · ${what}` : ALERT_HEADS[kind] };
 }
 
 // A band segment only when its value is known; an unknown one says nothing, so it is left out.

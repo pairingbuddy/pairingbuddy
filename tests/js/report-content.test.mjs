@@ -12,6 +12,7 @@ import { buildReport } from "../../shared-node/stage-run.mjs";
 import { graphFor } from "../../shared-node/stage-graph.mjs";
 import { plainName } from "../../shared-node/plain-names.mjs";
 import { renderReport } from "../../shared-node/report.mjs";
+import { PAGE_CSS, progressBar } from "../../shared-node/page-design.mjs";
 import { glance } from "../../shared-node/glance.mjs";
 import { shortName } from "../../shared-node/now-building.mjs";
 import { RECORDED_STOP, recordedReportInput, headerOf, sectionOf, spentOf, cardsOf, rowsOf, noteOf, textOf } from "./report-fixture.mjs";
@@ -32,6 +33,32 @@ describe("report-content", () => {
     assert.ok(!done.includes("STOPPED"), "a finished run does not say STOPPED");
   });
 
+  test("report-status-is-a-box-in-its-state's-colour", async () => {
+    const statusOf = async (outcome) => headerOf(renderReport(await recordedReportInput("probe-2", { outcome }))).match(/<section class="([^"]*)">\s*<h2>STATUS<\/h2>/)?.[1];
+
+    assert.equal(await statusOf("stopped"), "status box is-failed", "a stop is red");
+    assert.equal(await statusOf("done"), "status box is-waiting", "a run waiting on your sign-off is amber");
+    assert.equal(await statusOf("running"), "status box is-running", "a running run is blue");
+  });
+
+  test("report-needs-you-is-amber-while-something-waits-and-green-when-nothing-does", async () => {
+    const needsOf = (html) => html.match(/<section class="([^"]*)">\s*<h2>NEEDS YOU<\/h2>/)?.[1];
+
+    assert.equal(needsOf(renderReport(await recordedReportInput("probe-2", { outcome: "stopped" }))), "needs box is-waiting");
+    assert.equal(needsOf(renderReport({ ledger: { stage: { name: "code-tdd", status: "active" } }, spawns: [] })), "needs box is-done");
+  });
+
+  test("report-steps-show-how-far-the-run-got-and-step-through-each-step-in-its-state", async () => {
+    const steps = sectionOf(renderReport(await recordedReportInput("probe-2", { outcome: "stopped" })), "STEPS");
+
+    assert.ok(steps.includes(progressBar(1, 4, "steps")), "one step of four done");
+    assert.match(steps, /<div class="slider" role="group" aria-label="Steps">/);
+    const dots = [...steps.matchAll(/<label for="steps-\d" class="dot is-(\w+)" title="([^"]*)">/g)].map(([, state, title]) => `${title}: ${state}`);
+    assert.deepEqual(dots, [`${plainName("intake")}: todo`, `${plainName("code-scenarios")}: done`, `${plainName("code-tdd")}: failed`, `${plainName("code-safety-net")}: todo`]);
+    assert.ok(steps.includes('id="steps-2" class="pick" checked>'), "it opens on the step the run stopped at");
+    assert.match(steps, /<table>/, "the table of times stays below");
+  });
+
   test("report-status-of-a-running-run-names-its-step", async () => {
     const running = headerOf(renderReport(await recordedReportInput("probe-2", { outcome: "running" })));
 
@@ -43,8 +70,8 @@ describe("report-content", () => {
     const section = sectionOf(renderReport(await recordedReportInput("probe-2", { outcome: "stopped" })), "AT A GLANCE");
 
     assert.match(section, /<strong>Where it stopped<\/strong>\s*stopped: a step kept failing/);
-    assert.match(section, /<strong>Spent<\/strong>\s*15 agents · 2:36 · tokens unknown<\/p>/);
-    assert.match(section, /<strong>Left<\/strong>\s*unknown/);
+    assert.match(section, /<strong>Spent<\/strong>\s*15 agents · 2:36<\/p>/, "a spend part with no record is left out");
+    assert.doesNotMatch(section, /<strong>Left<\/strong>/, "a row with no value is left out");
     assert.doesNotMatch(section, /Looping|Off track/);
   });
 
@@ -57,6 +84,33 @@ describe("report-content", () => {
 
     assert.ok(section.includes("Re-run /pairingbuddy:code. It continues from test 2 and keeps test 1 and its commits."), "a stopped run offers the re-run step from R5-3");
     assert.ok(!section.includes("sign-off"), "a stopped run does not ask for a sign-off");
+  });
+
+  // One stop is said once: a plain line, the raw refusal once in a closed details, then the options.
+  test(`${WHAT_YOU_CAN_DO}: a stopped step's refusal shows once, folded, before the options`, async () => {
+    const input = await recordedReportInput("probe-2", { outcome: "stopped" });
+    const why = "the fix for g1 was refused 2 times";
+    const raw = "the tests failed, so nothing was committed: fix g1 already ran red. Roll it back.";
+    const option = "Read the refusal and tell the session what to change.";
+    const stop = { ...input.ledger.stop, why, detail: `${why}, so the stage stopped. The last refusal: ${raw}`, output: raw, options: [option] };
+
+    const section = sectionOf(renderReport({ ...input, ledger: { ...input.ledger, stop } }), "NEEDS YOU");
+    const count = (text) => section.split(text).length - 1;
+    const folded = section.match(/<details>\s*<summary>[^<]*<\/summary>([\s\S]*?)<\/details>/)?.[1] ?? "";
+
+    assert.equal(count(why), 1, `the reason is said once, got ${section}`);
+    assert.equal(count("Roll it back."), 1, `the raw refusal is said once, got ${section}`);
+    assert.ok(folded.includes(raw), "the raw refusal sits in a closed details");
+    assert.ok(section.indexOf("</details>") < section.indexOf(option), "the options come after the refusal");
+  });
+
+  test(`${WHAT_YOU_CAN_DO}: a stop whose test is not recorded says nothing about it`, async () => {
+    const input = await recordedReportInput("probe-2", { outcome: "stopped" });
+    const stop = { ...input.ledger.stop, why: "a step came back with nothing usable", options: ["Tell the session what to change."] };
+
+    const section = sectionOf(renderReport({ ...input, spawns: [], ledger: { ...input.ledger, stop } }), "NEEDS YOU");
+
+    assert.doesNotMatch(section, /unknown/, `no "unknown" sentence, got ${section}`);
   });
 
   test(`${WHAT_YOU_CAN_DO}: done lists the sign-off step`, async () => {
@@ -234,14 +288,14 @@ describe("report-content", () => {
     assert.ok(items[1].includes("fix: apply the discount"), "the second entry shows the subject");
   });
 
-  test(`${COMMITS}: a failed git read leaves the section unknown and the report intact`, async () => {
+  test(`${COMMITS}: a failed git read says so and leaves the report intact`, async () => {
     const input = await recordedReportInput("probe-2", { outcome: "stopped" });
 
     const html = renderReport({ ...input, commits: null });
     const section = sectionOf(html, "COMMITS");
 
     assert.deepEqual(itemsOf(section), [], "no commit entries are invented");
-    assert.ok(section.includes("unknown"), "the section says the commits are unknown");
+    assert.ok(section.includes("could not read the commits from git"), "the section says the read failed");
     assert.match(sectionOf(html, "AT A GLANCE"), /<strong>Where it stopped<\/strong>/, "the rest of the report still renders");
   });
 
@@ -259,6 +313,56 @@ describe("report-content", () => {
       assert.ok(section.includes(text), `the section lists ${text}`);
     }
     assert.ok(section.indexOf("no lines give zero") < section.indexOf("a bad line is refused"), "a scenario's tests sit under it, before the next scenario");
+  });
+
+  test("report-final-checks: the final checks that stand are listed with their commands, as checks left to run live", async () => {
+    const input = await recordedReportInput("probe-2", { outcome: "done" });
+    const key = "code-scenarios.enumerate-scenarios-and-test-cases.-.r1.a1";
+    const finalChecks = [{ check_id: "smokes", description: "S1 to S6 pass live within their caps", command: "node tests/smoke/run.mjs S1-S6", why: "about $21" }];
+    const calls = [...(input.calls ?? []), { input: { pb_key: key, ambiguity: "", scenarios: [], final_checks: finalChecks } }];
+
+    const section = sectionOf(renderReport({ ...input, calls }), "FINAL CHECKS");
+
+    assert.ok(section.includes("S1 to S6 pass live within their caps"), section);
+    assert.ok(section.includes("node tests/smoke/run.mjs S1-S6"), "its command");
+    assert.ok(section.includes("not built as tests"), "says why they are no tests");
+  });
+
+  test("report-final-checks-cut: tests the human cut are final checks too, each with the human's reason", async () => {
+    const input = await recordedReportInput("probe-2", { outcome: "done" });
+    const cut = [{ id: "s9-reruns-green", reason: "needs a live S9 run", at: "2026-11-26T19:00:00Z", selector: { runner_id: "node", test_file: "tests/js/smokes.test.mjs", test_function: "s9-reruns-green" }, red: "b".repeat(40) }];
+    const ledger = { ...input.ledger, tests: { ...input.ledger.tests, cut } };
+
+    const section = sectionOf(renderReport({ ...input, ledger }), "FINAL CHECKS");
+
+    assert.ok(section.includes("s9-reruns-green"), section);
+    assert.ok(section.includes("cut by you: needs a live S9 run"), "the human's reason");
+  });
+
+  test("report-final-checks-ran: each final check the session ran shows its recorded result and note", async () => {
+    const input = await recordedReportInput("probe-2", { outcome: "done" });
+    const key = "code-scenarios.enumerate-scenarios-and-test-cases.-.r1.a1";
+    const finalChecks = [{ check_id: "smokes", description: "S1 to S6 pass live within their caps", command: "node tests/smoke/run.mjs S1-S6" }];
+    const calls = [...(input.calls ?? []), { input: { pb_key: key, ambiguity: "", scenarios: [], final_checks: finalChecks } }];
+    const ran = [{ id: "smokes", result: "fail", note: "S4 and S5 failed live", at: "2026-11-27T10:00:00.000Z" }];
+    const ledger = { ...input.ledger, finalChecks: ran };
+
+    const section = sectionOf(renderReport({ ...input, calls, ledger }), "FINAL CHECKS");
+
+    assert.ok(section.includes("failed: S4 and S5 failed live"), section);
+  });
+
+  test("report-already-failing: the failures there before the task are listed once, by runner, with a runner that could not run named so", async () => {
+    const input = await recordedReportInput("probe-2", { outcome: "done" });
+    const run = (runner, exitCode, failures) => ({ runner, argv: [], exitCode, signal: null, timedOut: false, durationMs: 1, excerpt: "", excerptTruncated: false, ...(failures ? { failures } : {}) });
+    const baseline = { stage: "intake", attempt: 1, passed: false, red: false, runs: [run("backend", 1, ["FAIL a.test.ts > renders a pdf"]), run("frontend", 1), run("worker", 0)] };
+    const ledger = { ...input.ledger, tests: { ...input.ledger.tests, baseline } };
+
+    const section = sectionOf(renderReport({ ...input, ledger }), "ALREADY FAILING");
+
+    assert.ok(section.includes("FAIL a.test.ts &gt; renders a pdf"), section);
+    assert.ok(section.includes("frontend") && section.includes("could not run any test"), "the broken runner");
+    assert.ok(!section.includes("worker"), "a runner that passed is not listed");
   });
 
   test("report-built: every changed file is listed", async () => {
@@ -320,8 +424,46 @@ describe("report-content", () => {
     });
   }
 
-  // An empty or partial recording must still give a whole page: every section present, every missing value worded as unknown.
-  const SECTIONS = ["NEEDS YOU", "DONE", "AT A GLANCE", "STEPS", "TESTS", "COMMITS"];
+  // An empty or partial recording must still give a whole page: the human's sections and How it ran's core are present, and
+  // what has no record is left out rather than worded as unknown.
+  const SECTIONS = ["NEEDS YOU", "DONE", "AT A GLANCE", "STEPS"];
+  test("a task type auto mode passed on likely says so beside the type", () => {
+    const html = renderReport({ ledger: { task: "Add a flag", taskType: "config_change", gates: { "G:type": { source: "auto", confidence: "likely" } } } });
+
+    assert.match(sectionOf(html, "AT A GLANCE"), /<strong>Task type<\/strong> config change \(likely, not certain: auto mode went on\)/, "the type reads as not certain");
+  });
+
+  test("a task type passed unsure with no human to ask says so beside the type", () => {
+    const html = renderReport({ ledger: { task: "Add a flag", taskType: "config_change", gates: { "G:type": { source: "auto", confidence: "unsure", noHuman: true } } } });
+
+    assert.match(sectionOf(html, "AT A GLANCE"), /<strong>Task type<\/strong> config change \(unsure, and no human to ask: the run went on with it\)/);
+  });
+
+  test("the guidance the run started with says what was kept and dropped, and that nobody was asked under auto mode", () => {
+    const html = renderReport({ ledger: { task: "Add a flag", taskType: "config_change", guidance: { mode: "auto", kept: 3, dropped: 2 } } });
+
+    assert.match(sectionOf(html, "AT A GLANCE"), /<strong>Guidance<\/strong> kept 3, dropped 2 \(auto\)/);
+  });
+
+  // A section or a glance row with nothing recorded is left out, rather than shown as a box that says "unknown".
+  test("report-hides-what-it-has-no-data-for", () => {
+    const html = renderReport({ ledger: { task: "Fix a bug", taskType: "bug_fix" } });
+    const titles = [...html.matchAll(/<h2>([^<]+)<\/h2>/g)].map(([, title]) => title);
+
+    for (const title of ["SCENARIOS", "BUILT", "COMMITS", "TESTS"]) assert.ok(!titles.includes(title), `no ${title} section without data, got ${titles}`);
+    const none = renderReport({ ledger: { task: "Fix a bug", taskType: "bug_fix" }, commits: [] });
+    assert.doesNotMatch(none, /<h2>COMMITS<\/h2>/, "an empty commit list is no section either");
+    assert.doesNotMatch(sectionOf(html, "AT A GLANCE"), /unknown/, `no glance row or part reads unknown, got ${sectionOf(html, "AT A GLANCE")}`);
+  });
+
+  test("report-says-a-failed-commit-read-plainly", async () => {
+    const input = await recordedReportInput("probe-2", { outcome: "stopped" });
+
+    const section = sectionOf(renderReport({ ...input, commits: null }), "COMMITS");
+
+    assert.ok(section.includes("could not read the commits from git"), `a failed git read is said, got ${section}`);
+  });
+
   const PARTIAL_RUNS = {
     "an empty object": {},
     "a null ledger": { ledger: null },
@@ -331,7 +473,7 @@ describe("report-content", () => {
   };
 
   for (const [name, input] of Object.entries(PARTIAL_RUNS)) {
-    test(`report-tolerates-partial-run: ${name} renders a page with unknown values`, () => {
+    test(`report-tolerates-partial-run: ${name} renders a whole page without unknown boxes`, () => {
       const html = renderReport(input);
 
       assert.equal(typeof html, "string", "the report is a string");
@@ -341,15 +483,21 @@ describe("report-content", () => {
         assert.doesNotThrow(() => sectionOf(html, title), `the page has the ${title} section`);
       }
       const glance = sectionOf(html, "AT A GLANCE");
-      assert.match(glance, /<strong>Where it is<\/strong>\s*unknown/, "where the run is reads unknown");
-      assert.match(glance, /<strong>Spent<\/strong>[^<]*time unknown · tokens unknown<\/p>/, "the spend reads unknown for time and tokens, and says nothing of a plan share");
-      assert.match(sectionOf(html, "COMMITS"), /<p>unknown<\/p>/, "the commits section says unknown when no commits were passed");
+      assert.doesNotMatch(glance, /unknown/, "no glance row reads unknown");
+      assert.doesNotMatch(html, /<h2>COMMITS<\/h2>/, "no commits section when no commits were passed");
       assert.ok(!/undefined|NaN|\[object Object\]/.test(html), "no raw undefined, NaN or object leaks into the page");
     });
   }
 
   // R5-3 and DIRECTION ask for one self-contained page: inline CSS, no network. Neither calls for a dark-mode rule (R5-3 is a
   // single dark design, with no light/dark switch), so no prefers-color-scheme assertion is made.
+  test("report-marks-commits-a-human-made", async () => {
+    const input = await recordedReportInput("probe-2", { outcome: "stopped" });
+    const html = renderReport({ ...input, ledger: { ...input.ledger, humanCommits: [FULL_SHA] }, commits: [{ sha: FULL_SHA, subject: "fix: by hand" }] });
+
+    assert.match(html, new RegExp(`${FULL_SHA.slice(0, 7)} fix: by hand \\(made by a human, adopted between runs\\)`), "the commit list says which commit a human made");
+  });
+
   test("report-is-self-contained", async () => {
     const html = renderReport({ ...(await recordedReportInput("probe-2", { outcome: "stopped" })), commits: [{ sha: FULL_SHA, subject: "test: ten percent off a hundred" }] });
 
@@ -493,13 +641,13 @@ test('run-time-derived-from-stage-times', async () => {
   const html = renderReport({ ledger, spawns: [] });
   const noTimes = renderReport({ ledger: { ...bare, stages: [] }, spawns: [] });
 
-  assert.match(sectionOf(html, "AT A GLANCE"), /<strong>Spent<\/strong>\s*\d+ agents? · 1:40 ·/);
+  assert.match(sectionOf(html, "AT A GLANCE"), /<strong>Spent<\/strong>\s*\d+ agents? · 1:40( ·|<)/);
   const real = renderReport({ ledger: bare, spawns: [], endedAt: "2026-11-04T08:15:06.472Z" });
   const realNoEnd = renderReport({ ledger: bare, spawns: [] });
   assert.ok(spentOf(real).includes("1:40"), "real shape: the run time is endedAt minus the first startedAt");
-  assert.match(sectionOf(real, "AT A GLANCE"), /<strong>Spent<\/strong>[^<]* · 1:40 ·/);
-  assert.ok(spentOf(realNoEnd).includes("time unknown"), "real shape without endedAt stays unknown");
-  assert.match(sectionOf(noTimes, "AT A GLANCE"), /<strong>Spent<\/strong>[^<]*unknown/);
+  assert.match(sectionOf(real, "AT A GLANCE"), /<strong>Spent<\/strong>[^<]* · 1:40( ·|<)/);
+  assert.ok(!spentOf(realNoEnd).includes("unknown"), "real shape without endedAt leaves the time out");
+  assert.doesNotMatch(sectionOf(noTimes, "AT A GLANCE"), /<strong>Spent<\/strong>[^<]*unknown/);
 });
 
 const headersOf = (html) => [...sectionOf(html, "STEPS").matchAll(/<th[^>]*>([\s\S]*?)<\/th>/g)].map(([, cell]) => cell.trim().toLowerCase());
@@ -783,18 +931,18 @@ test("live-report-header-and-spent-show-elapsed-to-now", () => {
 
   const html = renderReport(input);
 
-  assert.match(sectionOf(html, "AT A GLANCE"), /<strong>Spent<\/strong>[^<]* · 0:51 ·/, "SPENT shows the same elapsed time");
+  assert.match(sectionOf(html, "AT A GLANCE"), /<strong>Spent<\/strong>[^<]* · 0:51( ·|<)/, "SPENT shows the same elapsed time");
   assert.ok(!sectionOf(html, "AT A GLANCE").includes("time unknown"), "SPENT does not say time unknown");
   assert.ok(glance({ ledger, spawns: [], now }).rows.spent.includes(" · 0:51 · "), "the pane shows the same elapsed text for the same ledger and now");
 });
 
-test("live-report-with-no-start-stays-unknown", () => {
+test("live-report-with-no-start-leaves-the-time-out", () => {
   const now = Date.parse("2026-11-04T08:14:17.000Z");
   const ledger = { task: "Fix the bug", taskType: "bug-fix", stage: { name: "code-tdd", status: "active" }, stages: [{ name: "code-tdd", status: "active" }] };
 
   const html = renderReport({ ledger, spawns: [], now });
 
-  assert.match(sectionOf(html, "AT A GLANCE"), /<strong>Spent<\/strong>[^<]* · (time )?unknown ·/, "SPENT says unknown for the time");
+  assert.doesNotMatch(sectionOf(html, "AT A GLANCE"), /unknown/, "SPENT leaves the unknown time out");
   assert.ok(!html.includes("NaN"), "no NaN leaks into the report");
 });
 
@@ -850,52 +998,19 @@ test("later-stages-still-not-reached", async () => {
   assert.deepEqual(row("code-scenarios"), [plainName("code-scenarios"), "0:00", "0:16", "0:16"], "a finished stage keeps its start, end and took columns");
 });
 
-// Scenario report-follows-color-scheme (Finding 27). Placeholders: fail until implemented.
-test("report-has-light-palette-under-prefers-color-scheme", async () => {
+// Scenario report-follows-color-scheme (Finding 27): the report wears the look every pb page shares, whose tokens have a
+// light and a dark set (page-design.test.mjs checks them), and stays self-contained.
+test("report-wears-the-shared-look-and-stays-self-contained", async () => {
   const html = renderReport(await recordedReportInput("probe-2", { outcome: "stopped" }));
   const css = html.match(/<style>([\s\S]*?)<\/style>/)?.[1] ?? "";
-  const mediaStart = css.search(/@media\s*\(\s*prefers-color-scheme:\s*light\s*\)/);
-  const open = mediaStart < 0 ? -1 : css.indexOf("{", mediaStart);
-  let depth = 0;
-  let end = open;
-  for (; end >= 0 && end < css.length; end++) {
-    if (css[end] === "{") depth++;
-    if (css[end] === "}" && --depth === 0) break;
-  }
-  const lightBlock = open < 0 ? "" : css.slice(open + 1, end);
-  const customProps = (text) => new Set([...text.matchAll(/(--[\w-]+)\s*:/g)].map((m) => m[1]));
-  const lightProps = customProps(lightBlock);
-  const baseCss = open < 0 ? css : css.slice(0, mediaStart) + css.slice(end + 1);
-  const baseProps = customProps(baseCss);
-  const body = baseCss.match(/body\s*\{([^}]*)\}/)?.[1] ?? "";
 
-  assert.ok(open >= 0, "the stylesheet has a @media (prefers-color-scheme: light) block");
-  assert.match(css, /color-scheme:\s*(light dark|dark light)/, "color-scheme declares both light and dark so the browser follows the viewer");
-  assert.ok(lightProps.size >= 2, "the light block redefines custom properties (page background and text)");
-  assert.ok([...lightProps].every((name) => baseProps.has(name)), "every property the light block redefines has a dark default in the base styles");
-  assert.match(body, /background:\s*var\(--[\w-]+\)/, "the page background comes from a custom property");
-  assert.match(body, /(^|[;\s])color:\s*var\(--[\w-]+\)/, "the page text colour comes from a custom property");
-});
-
-test("report-stays-self-contained-with-light-palette", async () => {
-  const html = renderReport(await recordedReportInput("probe-2", { outcome: "stopped" }));
-  const css = html.match(/<style>([\s\S]*?)<\/style>/)?.[1] ?? "";
-  const lightBlock = css.match(/@media\s*\(\s*prefers-color-scheme:\s*light\s*\)\s*\{\s*:root\s*\{([^}]*)\}/)?.[1] ?? "";
-  const definedInLight = (name) => new RegExp(`${name}\\s*:\\s*#[0-9a-fA-F]{3,8}\\b`).test(lightBlock);
-  const usedBy = (selector, name) => new RegExp(`${selector.replace(/\./g, "\\.")}[^{]*\\{[^}]*var\\(${name}\\)`).test(css);
-
-  assert.match(css, /prefers-color-scheme:\s*light/, "the light palette is present, so the self-contained check covers it");
+  assert.ok(css.includes(PAGE_CSS), "the shared stylesheet, inlined");
+  assert.match(html, /<body>\s*<main>[\s\S]*<\/main>\s*<\/body>/, "one main column");
   assert.doesNotMatch(html, /https?:\/\//i, "the page names no http(s) URL");
   assert.doesNotMatch(html, /\b(src|href)\s*=/i, "the page has no src or href attribute");
   assert.doesNotMatch(html, /<script|<link/i, "the page has no script or link tag");
   assert.doesNotMatch(html, /@import|url\s*\(/i, "the CSS imports nothing and loads no url() resource");
-  for (const name of ["--stopped", "--done", "--working", "--needs-you", "--amber"]) {
-    assert.ok(definedInLight(name), `${name} is defined as a colour in the light palette`);
-  }
-  for (const [tone, name] of [["stopped", "--stopped"], ["done", "--done"], ["working", "--working"], ["needs-you", "--needs-you"]]) {
-    assert.ok(usedBy(`.${tone}`, name), `STATUS's ${tone} head uses the ${name} colour`);
-  }
-  assert.ok(usedBy(".looped p strong", "--amber"), "the amber looping label uses the --amber colour");
+  assert.ok(/\.looped[^{]*\{[^}]*var\(--amber\)/.test(css), "the looping note is amber");
 });
 
 // buildReport merges the lens row of the ledger's taskType, the row the workflow ran.

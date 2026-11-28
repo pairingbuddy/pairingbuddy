@@ -38,7 +38,7 @@ export const ADOPT_RECENT_MS = 10 * 60_000;
 
 // Whether the owner was seen within ADOPT_RECENT_MS.
 export const seenRecently = (lastSeen) => ownerAgeMs(lastSeen) < ADOPT_RECENT_MS;
-const TOP_KEYS = ["v", "seq", "sha", "kind", "taskType", "owner", "task", "plan", "configHash", "gitConfigHash", "policy", "stage", "stages", "gates", "tests", "commits", "retries", "spend", "stop", "needsHuman", "acceptances", "configAcceptances", "checkpoints", "configApproval", "lenses", "fixes", "voidedGates", "gateWaits", "permissionWaits", "stopWaits", "idleWaits"];
+const TOP_KEYS = ["v", "seq", "sha", "kind", "taskType", "owner", "task", "plan", "configHash", "gitConfigHash", "policy", "stage", "stages", "gates", "tests", "commits", "humanCommits", "finalChecks", "retries", "spend", "stop", "needsHuman", "acceptances", "configAcceptances", "checkpoints", "configApproval", "lenses", "fixes", "voidedGates", "gateWaits", "permissionWaits", "stopWaits", "idleWaits", "guidance"];
 
 // A ledger the CLI reports as a refusal rather than a crash.
 export class LedgerRefused extends Error {}
@@ -122,6 +122,9 @@ function checkNullableObject(value, path, shape, errors, options) {
   if (value !== null) checkObject(value, path, shape, errors, options);
 }
 
+// One final check's result as the session recorded it with pb final-check: a live, paid or manual run it did itself.
+const isFinalCheck = (x) => isObject(x) && isString(x.id) && x.id !== "" && ["pass", "fail"].includes(x.result) && isString(x.note) && isString(x.at);
+
 export function validateLedger(ledger) {
   const errors = [];
   checkObject(ledger, "", {
@@ -141,6 +144,8 @@ export function validateLedger(ledger) {
     gates: [isObject, "an object"],
     tests: [isObject, "an object"],
     commits: [(x) => Array.isArray(x) && x.every(isString), "an array of strings"],
+    humanCommits: [(x) => Array.isArray(x) && x.every(isString), "an array of strings"],
+    finalChecks: [(x) => Array.isArray(x) && x.every(isFinalCheck), "an array of { id, result pass|fail, note, at }"],
     retries: [isObject, "an object"],
     spend: [() => true, ""],
     stop: [() => true, ""],
@@ -157,7 +162,8 @@ export function validateLedger(ledger) {
     stopWaits: [Array.isArray, "an array"],
     idleWaits: [Array.isArray, "an array"],
     runId: [(x) => isString(x) && x !== "", "a non-empty string"],
-  }, errors, { optional: ["acceptances", "configAcceptances", "checkpoints", "runId", "gitConfigHash", "configApproval", "lenses", "fixes", "voidedGates", "gateWaits", "permissionWaits", "stopWaits", "idleWaits"] });
+    guidance: [isObject, "an object"],
+  }, errors, { optional: ["humanCommits", "finalChecks", "acceptances", "configAcceptances", "checkpoints", "runId", "gitConfigHash", "configApproval", "lenses", "fixes", "voidedGates", "gateWaits", "permissionWaits", "stopWaits", "idleWaits", "guidance"] });
   if (!isObject(ledger)) return { valid: false, errors };
 
   for (const key of TOP_KEYS) {
@@ -187,7 +193,7 @@ export function validateLedger(ledger) {
         checkObject(ledger.spend, "spend", { agents: [isCount, "a non-negative integer"], tokens: [isCount, "a non-negative integer"] }, errors, { closed: false });
         break;
       case "stop":
-        checkNullableObject(ledger.stop, "stop", { reason: [isNonEmptyString, "a non-empty string"], seq: [isCount, "a non-negative integer"], code: [isNonEmptyString, "a non-empty string"] }, errors);
+        checkNullableObject(ledger.stop, "stop", { reason: [isNonEmptyString, "a non-empty string"], seq: [isCount, "a non-negative integer"], code: [isNonEmptyString, "a non-empty string"], why: [isNonEmptyString, "a non-empty string"], detail: [isNonEmptyString, "a non-empty string"], options: [(x) => Array.isArray(x) && x.every(isNonEmptyString), "an array of non-empty strings"], output: [(x) => typeof x === "string", "a string"] }, errors, { optional: ["why", "detail", "options", "output"] });
         break;
       case "needsHuman":
         checkNullableObject(ledger.needsHuman, "needsHuman", { gate: [isNonEmptyString, "a non-empty string"], reason: [isString, "a string"], seq: [isCount, "a non-negative integer"], askedAt: [isTimestamp, "an ISO 8601 timestamp"], shown: [isObject, "an object"], question: [isObject, "an object"], doubts: [isDoubts, "a non-empty array of { step, ambiguity } non-empty strings"], fix: [isNonEmptyString, "a non-empty string"], wait: [isNonEmptyString, "a non-empty string"] }, errors, { optional: ["askedAt", "shown", "question", "doubts", "fix", "wait"] });
@@ -198,7 +204,7 @@ export function validateLedger(ledger) {
           checkObject(ledger.fixes.untrackedAtStart, "fixes.untrackedAtStart", { stage: [isNonEmptyString, "a non-empty string"], attempt: [isCount, "a non-negative integer"], paths: [(x) => Array.isArray(x) && x.every(isNonEmptyString), "an array of non-empty strings"] }, errors);
         }
         if (isObject(ledger.fixes) && Array.isArray(ledger.fixes.hookRefusals)) {
-          ledger.fixes.hookRefusals.forEach((r, i) => checkObject(r, `fixes.hookRefusals.${i}`, { key: [isNonEmptyString, "a non-empty string"], output: [isString, "a string"] }, errors));
+          ledger.fixes.hookRefusals.forEach((r, i) => checkObject(r, `fixes.hookRefusals.${i}`, { key: [isNonEmptyString, "a non-empty string"], output: [isString, "a string"], source: [(v) => v === "hook" || v === "return", "hook or return"] }, errors, { optional: ["source"] }));
         }
         if (isObject(ledger.fixes) && Array.isArray(ledger.fixes.rollbacks)) {
           ledger.fixes.rollbacks.forEach((r, i) => checkObject(r, `fixes.rollbacks.${i}`, {
@@ -236,6 +242,11 @@ export function validateLedger(ledger) {
         break;
       case "configApproval":
         checkObject(ledger.configApproval, "configApproval", { source: [(x) => x === "human-cli" || x === "human", "human-cli or human"] }, errors);
+        break;
+      case "guidance":
+        checkObject(ledger.guidance, "guidance", {
+          mode: [(x) => x === "auto" || x === "human", "auto or human"], kept: [isCount, "a non-negative integer"], dropped: [isCount, "a non-negative integer"],
+        }, errors);
         break;
       case "configAcceptances":
         if (Array.isArray(ledger.configAcceptances)) {

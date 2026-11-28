@@ -29,7 +29,7 @@ const RUNNER_AGENT = `${PREFIX}runner`;
 const PB_COMMAND = `node ${shellWord(join(PLUGIN_ROOT, "cli", "pb.mjs"))}`;
 // Each stop reason is spelled out, and a bare `stage stop` is not on the list.
 const STAGE_STOPS = Object.keys(STAGE_STOP_REASONS).map((reason) => `stage stop ${reason}`);
-const RUNNER_COMMANDS = [...VERB_CLASSES.runner.filter((verb) => verb !== "stage stop"), ...STAGE_STOPS, "test --full"].map((args) => `${PB_COMMAND} ${args}`);
+const RUNNER_COMMANDS = [...VERB_CLASSES.runner.filter((verb) => verb !== "stage stop"), ...STAGE_STOPS, "test --full", "test --baseline"].map((args) => `${PB_COMMAND} ${args}`);
 const CHECKPOINT_START = `${PB_COMMAND} checkpoint --step `;
 const ROLLBACK_START = `${PB_COMMAND} rollback `;
 const ARTIFACT_CHECK_START = `${PB_COMMAND} artifact check `;
@@ -79,6 +79,16 @@ function gitDirectories(root, canonicalPath) {
 
 const hasGitSegment = (path) => path.split(sep).includes(".git");
 
+// Where the run stands, in the pane's words: a stage running, the run open between stages, or only the unit open.
+function runMoment(runDir) {
+  try {
+    const ledger = JSON.parse(readFileSync(join(runDir, "task", "ledger.json"), "utf8"));
+    return ledger.stage?.status === "active" ? "a stage of the run is going" : "the run is open between stages";
+  } catch {
+    return "the unit is open between runs";
+  }
+}
+
 function assertNotProtected(root, targets, canonicalPath) {
   const stateDir = join(root, ".pairingbuddy");
   const runDir = join(stateDir, "run");
@@ -90,7 +100,7 @@ function assertNotProtected(root, targets, canonicalPath) {
     if (isWithin(target, runDir)) throw new Denied(`${target} is inside .pairingbuddy/run, which is denied during a run.`);
     if (isWithin(target, join(root, SHIM_DIR))) throw new Denied(`${target} holds the pb a human's typed line runs, so it cannot change during a run.`);
     const config = PROTECTED_CONFIGS.find((name) => target === join(stateDir, name));
-    if (config !== undefined) throw new Denied(`${config} cannot change during a run: ${target}.`);
+    if (config !== undefined) throw new Denied(`${config} is pinned while ${runMoment(runDir)}, so it cannot be edited: ${target}. Propose the change instead, and do not ask the human to edit the file: pb config propose ${config} <key> <value> --reason <why>. pb checks it and prints the one line the human types to apply it.`);
     if (isClaudeSettings(target)) throw new Denied(`.claude/settings files can set the gate policy, so they cannot change during a run: ${target}.`);
     if (isWithin(target, canonicalPath(sessionsDirectory()))) throw new Denied(`${target} binds a session to its run, which is denied during a run.`);
   }
@@ -431,7 +441,7 @@ function checkBash(payload, _ledgerPath, root) {
     throw new Denied(`pb ${wrongVerb} belongs to ${VERB_OWNERS[classOf(wrongVerb)]}, so this caller cannot run it.`);
   }
   if (disguisesPb(command)) {
-    throw new Denied("pb takes literal words: nothing a shell expands ($, a backtick, {, a backslash, ?, *, [) may follow its name, xargs may not feed it, and pb.mjs takes no other letter case.");
+    throw new Denied("pb takes literal words: nothing a shell expands ($, a backtick, {, a backslash, ?, *, [) may follow its name, xargs may not feed it, and pb.mjs takes no other letter case. Put a value with such characters, a template's {braces} included, in single quotes: the shell leaves it as typed.");
   }
   if (pbWithEnvironment(command)) {
     throw new Denied("pb takes no environment of its own: an assignment before it, or the env command, could change what its tests run or skip a commit hook. Run it exactly as given.");
@@ -446,11 +456,25 @@ function checkBash(payload, _ledgerPath, root) {
 // A question with the pending gate's text or header is that gate's question, so it must be the one asked, exactly.
 const asksGate = (asked, question) => question?.question === asked.question || question?.header === asked.header;
 
-function checkQuestion({ tool_input: toolInput }, ledgerPath) {
+const SESSION_ASKS = "Under auto mode nobody is asked while a run or unit is open: only the question pb gate eval gives reaches the human. Set a doubt aside with pb question add --text '<your question, with no single quote>' and go on; a skill with a no-human path takes it.";
+
+// Under auto, or claude -p, the human chose not to be stopped mid-run.
+const noHumanAsked = (payload) => observedPolicy(payload).mode === "auto" || process.env.CLAUDE_CODE_ENTRYPOINT === "sdk-cli";
+
+function checkQuestion(payload, ledgerPath) {
+  const { tool_input: toolInput } = payload;
   if (toolInput?.answers !== undefined) throw new Denied("AskUserQuestion cannot carry its own answers: only a human answers a question.");
-  const asked = pendingQuestion(readableLedger(ledgerPath));
+  const ledger = readableLedger(ledgerPath);
+  const asked = pendingQuestion(ledger);
   const questions = toolInput?.questions;
-  if (asked === null || !Array.isArray(questions) || !questions.some((question) => asksGate(asked, question))) return;
+  const asksTheGate = asked !== null && Array.isArray(questions) && questions.some((question) => asksGate(asked, question));
+  if (!asksTheGate) {
+    // The main context's own question, with a run or unit open and nothing waiting on the human: under auto it goes to the
+    // unit's questions, not the human. A ledger that cannot be read keeps to its recovery route, so nothing is denied then.
+    const waiting = ledger === null ? existsSync(ledgerPath) : ledger.needsHuman !== null;
+    if (!waiting && !isSubagentCall(payload) && noHumanAsked(payload)) throw new Denied(SESSION_ASKS);
+    return;
+  }
   if (!isGateQuestionCall(asked, questions)) {
     throw new Denied(`The waiting gate takes one question, exactly as pb gate eval gave it, with nothing else in the call: ${JSON.stringify(asked)}`);
   }
@@ -485,12 +509,23 @@ const PLAIN_WORD = /^[A-Za-z0-9_][A-Za-z0-9_.\/:=@+,-]*$|^--?[A-Za-z0-9][A-Za-z0
 // The main context's own pb command, by itself: this plugin's CLI, one of the verbs, plain words one space apart.
 function isMainCommand({ tool_name: tool, tool_input: toolInput, ...payload }, verbs = MAIN_AUTO_VERBS) {
   if (tool !== "Bash" || isSubagentCall(payload) || typeof toolInput?.command !== "string" || !toolInput.command.startsWith(PB_START)) return false;
-  const words = toolInput.command.slice(PB_START.length).split(" ");
+  const rest = toolInput.command.slice(PB_START.length);
+  if (QUOTED_QUESTION.test(rest)) return verbs.includes("question add");
+  if (QUOTED_PROPOSAL.test(rest)) return verbs.includes("config propose");
+  const words = rest.split(" ");
   return words.every((word) => PLAIN_WORD.test(word)) && verbs.includes(matchVerb(words));
 }
 
+// pb question add's doubt is free words, so it alone may end in one single-quoted argument with no quote inside, which the
+// shell takes literally: nothing in it runs.
+const QUOTED_QUESTION = /^question add --text '[^'\n]+'$/;
+
+// pb config propose's value and reason are free text too, a template's braces included: plain file and key words, then one
+// single-quoted value and one single-quoted reason, each with no quote inside.
+const QUOTED_PROPOSAL = /^config propose (?:test|git)-config\.json [A-Za-z0-9_.]+ '[^'\n]*' --reason '[^'\n]+'$/;
+
 // Before a run exists the main context starts or inspects one with these, so they need no prompt either.
-const NO_RUN_VERBS = ["status", "unit open", "unit status", "run open", "plan next", "question settle"];
+const NO_RUN_VERBS = ["status", "unit open", "unit status", "unit rebase", "run open", "plan next", "question settle", "question add", "guidance record"];
 
 // With no run open, the reason to allow the main context's exact pb command, or null.
 export const noRunAllowReason = (payload) => (isMainCommand(payload, NO_RUN_VERBS) ? NO_RUN_AUTO_ALLOW_REASON : null);

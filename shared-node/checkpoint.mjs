@@ -1,7 +1,9 @@
 // pb checkpoint: what a step may commit and how. The step fixes the type, the artifact supplies only the subject and
 // the paths, and git runs with no shell. A model wrote the artifact, so nothing in it is trusted. Node built-ins only.
 import { spawnSync } from "node:child_process";
-import { lstatSync, readFileSync, readlinkSync, realpathSync } from "node:fs";
+import { OUTPUT_MAX_BUFFER } from "./output-buffer.mjs";
+import { copyFileSync, existsSync, lstatSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, basename, isAbsolute, join, normalize, relative, resolve, sep } from "node:path";
 
 import { parseKey } from "./keys.mjs";
@@ -20,6 +22,7 @@ const STEPS = {
   config: { type: "chore", roles: ["apply-config-change"], provesChange: true, tests: "full" },
   docs: { type: "docs", roles: ["update-documentation"], provesChange: false, tests: "full" },
   placeholders: { type: "test", roles: ["create-test-placeholders"], provesChange: false, tests: "none" },
+  cut: { type: "test", roles: [REFACTOR_TESTS_ROLE], provesChange: true, tests: "none" },
   red: { type: "test", roles: ["implement-tests"], provesChange: false, tests: "selected", item: "test" },
   green: { types: { bug_fix: "fix", new_feature: "feat" }, roles: ["implement-code"], provesChange: false, tests: "selected", item: "test" },
   fix: { typeOfPaths: true, writesDiff: true, roles: ["fix"], provesChange: true, tests: "full", item: "group" },
@@ -36,7 +39,6 @@ const BREAKS_LINE = /[\p{Cc}\p{Zl}\p{Zp}]/u;
 const WRITE_FAILED = "fatal: failed to write commit object";
 const COMMIT_TIMEOUT_MS = 300_000;
 const REASON_CHARS = 500;
-const GIT_BUFFER_BYTES = 64 * 1024 * 1024;
 
 export class CheckpointRefused extends Error {}
 // A failure that needs a human: the verb records it as the run's stop.
@@ -98,7 +100,7 @@ export function keyFitsStep(step, key) {
 
 // ---------- git ----------
 
-const runGit = (root, args, options = {}) => spawnSync("git", args, { cwd: root, shell: false, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: GIT_BUFFER_BYTES, ...options });
+const runGit = (root, args, options = {}) => spawnSync("git", args, { cwd: root, shell: false, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: OUTPUT_MAX_BUFFER, ...options });
 
 function git(root, ...args) {
   const { status, stdout, stderr, error } = runGit(root, args);
@@ -125,7 +127,15 @@ export const untrackedFiles = (root) => statusEntries(root).filter(({ index }) =
 
 const stagedPaths = (root) => statusEntries(root).filter(({ index }) => index !== " " && index !== "?").map(({ path }) => path);
 
-const stage = (root, paths) => literalGit(root, "add", "--", ...paths);
+// A path whose deletion is already staged (git rm, or git rm --cached that keeps an ignored file on disk) is left as it is:
+// adding it again would track the file anew, or fail on a path that is ignored or gone.
+const stagedDeletions = (root, paths) => statusEntries(root, paths).filter(({ index }) => index === "D").map(({ path }) => path);
+
+function stage(root, paths) {
+  const deleted = stagedDeletions(root, paths);
+  const rest = paths.filter((path) => !deleted.includes(path));
+  if (rest.length > 0) literalGit(root, "add", "--", ...rest);
+}
 
 // The branch checked out at the run root, or null for a detached HEAD.
 export function branchOf(root) {
@@ -251,7 +261,9 @@ function commitType(step, taskType, paths, scope) {
 
 function commitMessage(step, subject, taskType, paths, scope) {
   if (typeof subject !== "string" || BREAKS_LINE.test(subject)) throw new CheckpointRefused(`commit_subject must be a single line: ${JSON.stringify(subject)}`);
-  const bare = subject.trim().replace(TYPE_PREFIX, "").trim();
+  // Peel every leading type prefix the model wrote, so the step's type never doubles; the rest stays as written.
+  let bare = subject.trim();
+  for (let peeled = bare.replace(TYPE_PREFIX, "").trim(); peeled !== bare; peeled = bare.replace(TYPE_PREFIX, "").trim()) bare = peeled;
   if (bare === "") throw new CheckpointRefused(`commit_subject says nothing: ${JSON.stringify(subject)}`);
   return `${commitType(step, taskType, paths, scope)}: ${bare}`;
 }
@@ -263,15 +275,21 @@ function assertNothingElseStaged(root, listed) {
   if (stray.length > 0) throw new CheckpointRefused(`changes outside the list are staged, so the commit would carry them: ${stray.join(", ")}`);
 }
 
+// The types a config step may re-route a task to: the ones that build with tests or tidy code.
+export const RETYPES = ["new_feature", "bug_fix", "refactoring"];
+export const isRetype = (type) => RETYPES.includes(type);
+
 const isSaid = (text) => typeof text === "string" && text.trim() !== "";
 
 // A refused edit leaves the tree as it was and the agent's return may not say so. Only an empty list that says why is a
 // no-change anyone can trust: no_change_reason for nothing left to change (an earlier fix already resolved it), which no
 // human is asked about, or an ambiguity for a doubt (an edit that failed, a fix it could not make), which pb gate eval asks about.
-function assertChangeProven(step, { ambiguity, no_change_reason: noChangeReason }, listed, paths) {
+function assertChangeProven(step, { ambiguity, no_change_reason: noChangeReason, retype }, listed, paths) {
   const unchanged = listed.filter((path) => !paths.includes(path));
   if (unchanged.length > 0) throw new CheckpointStopped(`step ${step} lists files that did not change: ${unchanged.join(", ")}. pb stage fail clears this`);
   if (listed.length > 0) return;
+  // A config step that found the task is no config change names its real type; pb stage finish re-types the task.
+  if (step === "config" && isRetype(retype)) return;
   // A config change exists to change something, so a config step that changed nothing stops with its question: carrying
   // on would tick the task with nothing built, and under auto mode the question would wait until the pull request.
   if (step === "config") throw new CheckpointStopped(`the config change changed nothing: ${isSaid(ambiguity) ? ambiguity.trim() : "its return gives no ambiguity to say why"}. pb stage fail clears this`);
@@ -309,6 +327,37 @@ const SCOPE_CHECKS = {
   },
 };
 
+// The old names of the renames among paths: a step that renames a file often lists only the new name, and leaving the
+// old one out would commit a copy and leave its deletion behind. Only an unstaged deletion of a tracked file that git
+// pairs with a listed new file counts, so any other deletion stays someone's work in progress. git pairs them in a
+// throwaway index, so the real index stays untouched.
+function renamedFrom(root, paths) {
+  const deleted = statusEntries(root).filter(({ index, worktree }) => index === " " && worktree === "D").map(({ path }) => path);
+  const added = statusEntries(root, paths).filter(({ index }) => index === "?" || index === "A").map(({ path }) => path);
+  if (deleted.length === 0 || added.length === 0) return [];
+  const scratch = mkdtempSync(join(tmpdir(), "pb-renames-"));
+  try {
+    const index = join(scratch, "index");
+    const realIndex = resolve(root, git(root, "rev-parse", "--git-path", "index").trim());
+    if (existsSync(realIndex)) copyFileSync(realIndex, index);
+    const env = { env: { ...process.env, GIT_INDEX_FILE: index } };
+    const inScratch = (...args) => {
+      const result = runGit(root, ["--literal-pathspecs", ...args], env);
+      if (result.status !== 0) throw new CheckpointRefused(`git ${args[0]} failed while pairing renames: ${(result.stderr || "").trim()}`);
+      return result.stdout;
+    };
+    inScratch("add", "--", ...added, ...deleted);
+    const fields = inScratch("diff", "--cached", "-M", "--name-status", "-z", "HEAD", "--", ...added, ...deleted).split("\0");
+    const olds = [];
+    for (let i = 0; i < fields.length; i += fields[i]?.startsWith("R") ? 3 : 2) {
+      if (fields[i]?.startsWith("R") && added.includes(fields[i + 2]) && deleted.includes(fields[i + 1])) olds.push(fields[i + 1]);
+    }
+    return olds;
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
 // What to commit, or null for no change. Every check that needs no test run is here, so a refusal costs none.
 // alreadyCommitted: this key has a commit, so a repeat of the step has nothing left to change.
 export function planCommit(root, artifactsDir, step, key, { alreadyCommitted = false, taskType = null, scope = null } = {}) {
@@ -322,7 +371,7 @@ export function planCommit(root, artifactsDir, step, key, { alreadyCommitted = f
   if (paths.length === 0) return null;
   const message = commitMessage(step, artifact.commit_subject, taskType, paths, scope);
   assertNothingElseStaged(root, listed);
-  return { paths, message };
+  return { paths: [...paths, ...renamedFrom(root, paths)], message };
 }
 
 // ---------- the commit ----------

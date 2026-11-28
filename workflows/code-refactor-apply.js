@@ -98,6 +98,46 @@ const REFACTOR_TESTS_SCHEMA = {
         "type": "string",
         "pattern": "^(?!/)"
       }
+    },
+    "renamed": {
+      "type": "array",
+      "description": "Each test this fix renamed or split, so pb selects it by its new name from then on. Leave it out, or empty, when no test name changed. Only with a <test_id> in the prompt",
+      "items": {
+        "type": "object",
+        "required": [
+          "test_id",
+          "to"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "test_id": {
+            "type": "string",
+            "description": "The test_id of the renamed or split test, as the tests artifact gives it"
+          },
+          "to": {
+            "type": "array",
+            "minItems": 1,
+            "description": "Its new name, or one entry per test it was split into",
+            "items": {
+              "type": "object",
+              "required": [
+                "test_function"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "test_function": {
+                  "type": "string",
+                  "description": "The new test_function"
+                },
+                "test_file": {
+                  "type": "string",
+                  "description": "The new test_file, only when the test moved to another file"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "additionalProperties": false
@@ -484,6 +524,8 @@ const attemptAgents = (artifactMode) => (artifactMode ? 4 : 5);
 const TESTS_FAILED = /^pb: the tests failed, so nothing was committed/m;
 // The repo's commit hook (a lint or format check) refused the fix: the fixer's mistake, rolled back like red tests.
 const HOOK_REFUSED = /^pb: the commit hook refused the fix, so nothing was committed/m;
+// pb refused what the fixer returned (an empty commit subject, say): the fixer's mistake too, rolled back and retried.
+const RETURN_REFUSED = /^pb: the fix's return was refused, so nothing was committed/m;
 const FIX_DIFF_PATH = '.pairingbuddy/run/fix.diff';
 // Survivors grouped by the lens that found them (lensOfFinding), in survivor order, as g1, g2, ...
 function fixGroupsOf(survivors) {
@@ -507,6 +549,7 @@ const fixArtifactPathOf = (key) => `.pairingbuddy/run/task/artifacts/${key}.json
 //   'kept': the checker found it better, or (fix.lint, a LINT_LENS group) the lint passed, with no checker; in artifact mode the kept artifact becomes the next group's `before`.
 //   'lint-failed' (artifact mode with fix.lint only): the lint ran and reported ok false, so the redraft is rolled back without a checker.
 //   'rejected': any other verdict, rolled back.
+//   'relay-lost': the checkpoint relay was broken twice, so pb rolls the fix back from its own ledger and a fresh fix is tried; a rollback pb refuses (it never ran the fix) ends the loop with step-failed.
 //   'repeated': the fix's approach equals (once normalized) one of attempt.rejectedApproaches; refused before any checkpoint or checker, rolled back.
 // (fixLoop also stops with step-failed when a rollback is refused.)
 async function fixGroup(config, attempt, spent) {
@@ -549,9 +592,11 @@ async function fixGroup(config, attempt, spent) {
       spent.count += 1;
       ({ result: relay } = await runCommands(config.stage, [`checkpoint --step fix --from ${key}`], { item: `${group.id}-relay`, round }));
     }
-    if (isBrokenRelay(relay)) return { outcome: 'failed', key };
+    // Broken twice: pb's ledger, not the relay, knows what became of the fix, so pb is asked to roll it back.
+    if (isBrokenRelay(relay)) return { outcome: 'relay-lost', key, approach };
     if (relay.cli_exit_code !== 0 && TESTS_FAILED.test(relay.cli_output ?? '')) return { outcome: 'red', key, approach };
     if (relay.cli_exit_code !== 0 && HOOK_REFUSED.test(relay.cli_output ?? '')) return { outcome: 'hook-refused', key, approach };
+    if (relay.cli_exit_code !== 0 && RETURN_REFUSED.test(relay.cli_output ?? '')) return { outcome: 'return-refused', key, approach };
     if (relay.cli_exit_code !== 0) return { outcome: 'failed', key };
     // No commit means fix.diff is stale (pb only accepts a no-change fix that says why: in no_change_reason, or as a doubt in ambiguity, which reaches the human), so skip the checker.
     if (relayedJson(relay.cli_output ?? '')?.committed === false) return { outcome: 'kept', key, approach, checked: false };
@@ -585,6 +630,8 @@ function mistakeKeysOf(outcome, group, verdict) {
   if (outcome === 'red') return group.findings.map((finding) => mistakeKey(finding, 'tests-red'));
   if (outcome === 'lint-failed') return group.findings.map((finding) => mistakeKey(finding, 'lint-failed'));
   if (outcome === 'hook-refused') return group.findings.map((finding) => mistakeKey(finding, 'hook-refused'));
+  if (outcome === 'return-refused') return group.findings.map((finding) => mistakeKey(finding, 'return-refused'));
+  if (outcome === 'relay-lost') return [];
   const finding = group.findings.find((f) => f.id === verdict.finding_id);
   return [mistakeKey(finding, verdict.mistake)];
 }
@@ -840,8 +887,16 @@ function isBrokenRelay(relay) {
   return !/^pb: /m.test(output) && relayedJson(output) === null;
 }
 
+// The refusal a retry is shown. A runner can relay a refused checkpoint as exit 1 with no output (live S4 run), which
+// tells the retry nothing; pb kept the refusal itself, so the retry is pointed at that record instead.
+const LAST_REFUSAL_PATH = '.pairingbuddy/run/task/last-refusal.json';
+function refusalText(output) {
+  const text = output ?? '';
+  return text.trim() === '' ? `The runner lost pb's words. pb kept the refusal: read ${LAST_REFUSAL_PATH}, whose text and summary say what to fix.` : text;
+}
+
 // The corpus is what pb snapshot found, relayed by the runner as the JSON the CLI printed. A snapshot that failed is no
-// corpus. Returns { paths, taskType, rolledBack }: the paths to attack, the task type pb snapshot printed beside them
+// corpus. Returns { paths, taskType, rolledBack, cutPresent }: the paths to attack, the task type pb snapshot printed beside them
 // (for choosing the lens row), and rolledBack, the stage's rollbacks already made as printed (0 unless a non-negative integer).
 function snapshotResult(run) {
   const { cli_exit_code: exitCode, cli_output: output } = run.result;
@@ -850,7 +905,9 @@ function snapshotResult(run) {
   const usable = exitCode === 0 && printed !== null && printed.ok === true && Array.isArray(printed.paths) && printed.paths.every((p) => typeof p === 'string');
   if (!usable) throw new Error(`pb snapshot gave no corpus (exit ${exitCode}): ${output}`);
   const rolledBack = Number.isInteger(printed.rolledBack) && printed.rolledBack >= 0 ? printed.rolledBack : 0;
-  return { paths: printed.paths, taskType: printed.taskType, rolledBack };
+  // The tests the human cut whose code is still in their files: a stage that runs the full suite removes them first.
+  const cutPresent = Array.isArray(printed.cutPresent) ? printed.cutPresent : [];
+  return { paths: printed.paths, taskType: printed.taskType, rolledBack, cutPresent };
 }
 
 // What every stage does alike. RUNNER_SCHEMA comes from the stage's own pb-inline line, and buildKey, buildLabel,
@@ -1221,7 +1278,7 @@ async function untilAccepted({ item, role, issue }) {
     if (result === null) continue;
     const { result: relay } = await runStep([`checkpoint --step refactor-step --from ${pbKey}`], item);
     if (relay.cli_exit_code === 0) return;
-    refusal = relay.cli_output ?? '';
+    refusal = refusalText(relay.cli_output);
     if (RUN_STOPPED.test(refusal)) throw new StageHalted(NO_STOP_NEEDED);
   }
   throw new StageHalted('step-failed');

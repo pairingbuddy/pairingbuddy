@@ -5,7 +5,7 @@
 // Output contract: a commit prints {ok, step, key, committed: true, sha, message, paths, hookRetried}, and no change
 // prints {ok, step, key, committed: false}. Both exit 0. A refusal exits 1 and commits nothing, except that an attempt
 // ending during the commit itself leaves that commit listed in ledger.commits and no evidence. A stop exits 1 and sets
-// ledger.stop. Bad arguments exit 2. The config step stops on any return that changed nothing, naming its ambiguity
+// ledger.stop. Bad arguments exit 2. The config step stops on any return that changed nothing and names no real task type, naming its ambiguity
 // when it gives one, so a config task is never ticked with nothing built. The docs step takes no change as it is.
 import "./isolated-tmpdir.mjs";
 import { after, describe, test } from "node:test";
@@ -198,6 +198,22 @@ describe("a commit comes from the step and the artifact", IN_PARALLEL, () => {
     });
   }
 
+  // Leading type prefixes are peeled, so the step's type never doubles; anything after them stays as the model wrote it.
+  for (const [subject, expected] of [
+    ["chore: chore: set a", "chore: set a"],
+    ["fix(ci): chore: set a", "chore: set a"],
+    ["ABC-12: chore: set a", "chore: ABC-12: chore: set a"],
+  ]) {
+    test(`"${subject}" keeps one type, the step's, and the rest as written`, () => {
+      const repo = changedRepo();
+      writeArtifact(repo, CONFIG_KEY, configArtifact({ commit_subject: subject }));
+
+      checkpoint(repo);
+
+      assert.equal(repo.message(), expected);
+    });
+  }
+
   test("a subject that merely has a colon keeps it", () => {
     const repo = changedRepo();
     writeArtifact(repo, CONFIG_KEY, configArtifact({ commit_subject: "timeout: raise to 30" }));
@@ -276,6 +292,58 @@ describe("only listed paths are staged", IN_PARALLEL, () => {
     assert.equal(existsSync(join(repo.dir, "b.txt")), false);
   });
 
+  test("a rename listed by its new name alone commits the old name's deletion too", () => {
+    const repo = makeRepo();
+    repo.write("b.renamed.txt", "b\n");
+    unlinkSync(join(repo.dir, "b.txt"));
+    writeArtifact(repo, CONFIG_KEY, configArtifact({ files_changed: ["b.renamed.txt"] }));
+
+    checkpoint(repo);
+
+    assert.deepEqual(git(repo.dir, "ls-tree", "--name-only", "HEAD").split("\n").sort(), ["a.txt", "b.renamed.txt", "fake.mjs"]);
+    assert.equal(git(repo.dir, "status", "--porcelain", "--", "b.txt", "b.renamed.txt"), "", "nothing of the rename is left behind");
+  });
+
+  test("a renamed file the step also edited still takes its old name's deletion along", () => {
+    const repo = makeRepo();
+    const body = Array.from({ length: 20 }, (_, i) => `line ${i}\n`).join("");
+    repo.write("long.txt", body);
+    git(repo.dir, "add", "long.txt");
+    git(repo.dir, "commit", "-q", "-m", "long");
+    repo.write("long.renamed.txt", `${body}one more line\n`);
+    unlinkSync(join(repo.dir, "long.txt"));
+    writeArtifact(repo, CONFIG_KEY, configArtifact({ files_changed: ["long.renamed.txt"] }));
+
+    checkpoint(repo);
+
+    assert.equal(git(repo.dir, "status", "--porcelain", "--", "long.txt", "long.renamed.txt"), "");
+  });
+
+  test("a file the step stopped tracking, kept on disk and ignored, is committed as a removal", () => {
+    const repo = makeRepo();
+    repo.write(".gitignore", "b.txt\n");
+    git(repo.dir, "add", ".gitignore");
+    git(repo.dir, "commit", "-q", "-m", "ignore b");
+    git(repo.dir, "rm", "-q", "--cached", "b.txt");
+    writeArtifact(repo, CONFIG_KEY, configArtifact({ files_changed: ["b.txt"] }));
+
+    checkpoint(repo);
+
+    assert.equal(git(repo.dir, "ls-tree", "--name-only", "HEAD", "--", "b.txt"), "", "b.txt is no longer tracked");
+    assert.equal(existsSync(join(repo.dir, "b.txt")), true, "the file stays on disk");
+    assert.equal(git(repo.dir, "status", "--porcelain", "--", "b.txt"), "");
+  });
+
+  test("a deletion that is no rename of a listed file stays out, as someone's work in progress", () => {
+    const repo = changedRepo();
+    unlinkSync(join(repo.dir, "b.txt"));
+
+    checkpoint(repo);
+
+    assert.deepEqual(repo.committed(), ["a.txt"]);
+    assert.equal(git(repo.dir, "status", "--porcelain", "--", "b.txt"), "D b.txt");
+  });
+
   test("a listed path is a literal name, never a pathspec", () => {
     const repo = makeRepo();
     repo.write("*.txt", "star\n");
@@ -346,6 +414,21 @@ describe("the config step must prove a no-change", IN_PARALLEL, () => {
 
     assertStops(repo, /the config change changed nothing: Which file did the task mean\?/);
     assert.deepEqual(repo.ledger().checkpoints ?? [], [], "no evidence is recorded");
+    assert.equal(repo.testRuns(), 0);
+  });
+
+  // A task that is not a config change (it needs tests, renames code, spans several steps) is re-routed, not stopped: the
+  // return names the type it is, and pb stage finish re-types the task, so an unattended run carries on.
+  test("an empty list that names the task's real type commits nothing and does not stop", () => {
+    const repo = makeRepo();
+    writeArtifact(repo, CONFIG_KEY, configArtifact({ files_changed: [], retype: "new_feature", notes: "the task renames code and adds tests" }));
+    const seed = repo.head();
+
+    const result = checkpoint(repo);
+
+    assert.equal(result.committed, false);
+    assert.equal(repo.head(), seed);
+    assert.equal(repo.ledger().stop, null);
     assert.equal(repo.testRuns(), 0);
   });
 
@@ -456,6 +539,29 @@ describe("the tests must pass", IN_PARALLEL, () => {
     assert.equal(repo.ledger().tests.checkpoint.passed, false);
     assert.equal(repo.ledger().tests.checkpoint.runs[0].exitCode, 1);
     assert.equal(repo.ledger().stop, null, "a failed test is a refusal, not a stop");
+  });
+
+  test("a run that fails only where the task's baseline failed commits, and keeps the failures it was excused", () => {
+    const failing = "console.log('FAIL tests/a.mjs > renders a pdf'); process.exit(1);";
+    const baselineRun = { runner: "fake", argv: ["node", "fake.mjs"], exitCode: 1, signal: null, timedOut: false, durationMs: 1, excerpt: "", excerptTruncated: false, failures: ["FAIL tests/a.mjs > renders a pdf"] };
+    const repo = changedRepo({ tests: failing, ledger: { tests: { baseline: { stage: "intake", attempt: 1, passed: false, red: true, runs: [baselineRun] } } } });
+
+    const result = checkpoint(repo);
+
+    assert.equal(result.committed, true);
+    assert.equal(repo.ledger().tests.checkpoint.passed, true);
+    assert.deepEqual(repo.ledger().tests.checkpoint.preexisting, [{ runner: "fake", failures: ["FAIL tests/a.mjs > renders a pdf"], broken: false }]);
+  });
+
+  test("a failing run with a cut test still in its file names that test and file first, as the likely cause", () => {
+    const cut = [{ id: "t_cut", reason: "already covered", at: "2026-01-01T00:00:00.000Z", selector: { runner_id: "fake", test_file: "b.txt", test_function: "t_cut" } }];
+    const repo = changedRepo({ tests: "process.exit(1);", ledger: { tests: { cut } } });
+    repo.write("b.txt", "def t_cut():\n    raise NotImplementedError\n");
+    git(repo.dir, "commit", "-q", "-m", "a placeholder", "b.txt");
+
+    const { stderr } = pb(repo, configArgs());
+
+    assert.match(stderr, /tests failed.*the human cut.*test t_cut \(t_cut\) is still in b\.txt/s, stderr);
   });
 
   test("the refusal names the failing runner and gives its output", () => {

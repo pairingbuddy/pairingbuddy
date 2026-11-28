@@ -24,7 +24,7 @@ test("between-steps-skips-preset-intake", () => {
 // test stands a stub in for './pane', which STEPS does not use, and loads the real stepLines.
 registerHooks({
   resolve(specifier, context, nextResolve) {
-    if (specifier === "./pane") return { url: "data:text/javascript,export const STATUS_LOOKS = {}", shortCircuit: true };
+    if (specifier === "./pane") return { url: "data:text/javascript,export const QUESTION_COLOUR = 0;export const STATUS_LOOKS = {}", shortCircuit: true };
     return nextResolve(specifier, context);
   },
 });

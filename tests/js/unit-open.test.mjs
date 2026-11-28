@@ -74,6 +74,18 @@ test("creates-template-branch-and-writes-record", () => {
   assert.deepEqual(violations(schema, unit), [], "the record validates against the unit schema");
 });
 
+// The repo boundary keeps a session in this repo: its identity is recorded at unit open, so a later change of origin
+// cannot move it.
+test("unit-open-records-the-home-repo", () => {
+  const repo = makeRepo({ openTask: false, remote: true });
+
+  const result = pbUnitOpen(repo, {}, "--type", "feat", "--slug", "x");
+
+  assert.equal(result.code, 0, result.stderr);
+  const home = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "home-repo.json"), "utf8"));
+  assert.equal(home.slug, repo.remoteDir, "a local origin is named by its path");
+});
+
 test("unit-schema-rejects-bad-records", () => {
   const schema = JSON.parse(readFileSync(new URL("../../contracts/schemas/unit.schema.json", import.meta.url), "utf8"));
   const valid = {
@@ -125,6 +137,69 @@ test("custom-branch-template-is-honoured", () => {
   assert.equal(refused.code, 1, "an unknown placeholder refuses with the deliberate refusal exit code");
   assert.ok((refused.stderr + refused.stdout).includes("branch_template has unknown placeholder {ticket}"), "the refusal names the unknown placeholder {ticket}");
   assertUntouched(bad, before, "unknown placeholder");
+});
+
+const writeBranchTemplate = (repo, branch_template) => {
+  mkdirSync(join(repo.dir, ".pairingbuddy"), { recursive: true });
+  writeFileSync(join(repo.dir, ".pairingbuddy", "git-config.json"), JSON.stringify({ branch_template }));
+};
+
+// Work-item keys are the repo's convention, not pb's: {key} is an unknown placeholder like any other.
+test("a-key-placeholder-is-unknown", () => {
+  const repo = makeRepo({ openTask: false, remote: true });
+  writeBranchTemplate(repo, "{key}-{slug}");
+  const before = snapshotRepo(repo);
+
+  const refused = pbUnitOpen(repo, {}, "--type", "feat", "--slug", "x");
+
+  assert.equal(refused.code, 1, `a deliberate refusal: ${refused.stderr}`);
+  assert.ok((refused.stderr + refused.stdout).includes("branch_template has unknown placeholder {key}"));
+  assertUntouched(repo, before, "{key}");
+});
+
+const CONVENTION = { description: "<ticket>-<short-name>, the ticket the work is for", examples: ["ABC-1-add-banner"], pattern: "^[A-Z]+-[0-9]+-[a-z0-9-]+$" };
+const writeConvention = (repo, branch_convention) => {
+  mkdirSync(join(repo.dir, ".pairingbuddy"), { recursive: true });
+  writeFileSync(join(repo.dir, ".pairingbuddy", "git-config.json"), JSON.stringify({ branch_convention }));
+};
+
+// The repo's branch convention lives in git-config; a name that does not match its pattern is refused, saying what it expects.
+test("a-branch-that-breaks-the-convention-pattern-is-refused-with-the-convention", () => {
+  const repo = makeRepo({ openTask: false, remote: true });
+  writeConvention(repo, CONVENTION);
+  const before = snapshotRepo(repo);
+
+  const refused = pbUnitOpen(repo, {}, "--type", "feat", "--slug", "add-banner");
+
+  assert.equal(refused.code, 1, `a deliberate refusal: ${refused.stderr}`);
+  const said = refused.stderr + refused.stdout;
+  assert.match(said, /feat\/add-banner/, "names the refused branch");
+  assert.ok(said.includes(CONVENTION.description), "says what the convention expects");
+  assert.ok(said.includes("ABC-1-add-banner"), "gives the convention's example");
+  assert.match(said, /--branch/, "says how to pass a matching name");
+  assertUntouched(repo, before, "convention");
+});
+
+test("a-branch-named-by-the-convention-opens", () => {
+  const repo = makeRepo({ openTask: false, remote: true });
+  writeConvention(repo, CONVENTION);
+
+  const created = pbUnitOpen(repo, {}, "--type", "feat", "--slug", "add-banner", "--branch", "ABC-1-add-banner");
+
+  assert.equal(created.code, 0, `pb unit open exits 0: ${created.stderr}`);
+  assert.equal(gitIn(repo, "rev-parse", "--abbrev-ref", "HEAD"), "ABC-1-add-banner");
+});
+
+test("a-convention-pattern-that-is-not-a-regex-is-refused-by-name", () => {
+  const repo = makeRepo({ openTask: false, remote: true });
+  writeConvention(repo, { ...CONVENTION, pattern: "([unclosed" });
+  const before = snapshotRepo(repo);
+
+  const refused = pbUnitOpen(repo, {}, "--type", "feat", "--slug", "x", "--branch", "ABC-1-x");
+
+  assert.equal(refused.code, 1, `a deliberate refusal, not a crash: ${refused.stderr}`);
+  assert.match(refused.stderr + refused.stdout, /branch_convention\.pattern is not a valid regular expression/);
+  assertUntouched(repo, before, "bad pattern");
 });
 
 // Scenario: unit-open-without-flag
@@ -738,4 +813,34 @@ test("gh-answering-non-json-refuses-with-the-parse-error", () => {
   assert.ok(message.includes("state is unknown"), `the refusal says the state is unknown: ${message}`);
   assert.ok(message.includes(parseError), `the refusal carries the JSON parse error "${parseError}": ${message}`);
   assertUntouched(repo, before, "non-JSON from gh");
+});
+
+// Scenario: the current branch, cut from the base with no commits of its own, is adopted as the unit branch
+
+test("unit-open-adopts-the-checked-out-branch-when-it-has-no-commits-of-its-own", () => {
+  const repo = makeRepo({ openTask: false, remote: true });
+  gitIn(repo, "switch", "-q", "-c", "feat/x", "origin/main");
+  const before = snapshotRepo(repo);
+
+  const opened = pbUnitOpen(repo, {}, "--type", "feat", "--slug", "x");
+
+  assert.equal(opened.code, 0, opened.stderr + opened.stdout);
+  assert.equal(JSON.parse(readFileSync(unitPath(repo), "utf8")).branch, "feat/x", "the unit runs on the branch already checked out");
+  assert.equal(gitIn(repo, "rev-parse", "--abbrev-ref", "HEAD"), "feat/x", "HEAD stays on the adopted branch");
+  assert.equal(gitIn(repo, "branch", "--list"), before.branches, "no second branch was made");
+});
+
+test("unit-open-refuses-the-checked-out-branch-when-it-has-commits-of-its-own", () => {
+  const repo = makeRepo({ openTask: false, remote: true });
+  gitIn(repo, "switch", "-q", "-c", "feat/x", "origin/main");
+  writeFileSync(join(repo.dir, "own.txt"), "own\n");
+  gitIn(repo, "add", "own.txt");
+  gitIn(repo, "commit", "-q", "-m", "own work");
+  const before = snapshotRepo(repo);
+
+  const refused = pbUnitOpen(repo, {}, "--type", "feat", "--slug", "x");
+
+  assert.equal(refused.code, 1, refused.stderr + refused.stdout);
+  assert.match(refused.stderr + refused.stdout, /branch feat\/x already exists and has commits of its own/);
+  assertUntouched(repo, before, "own commits");
 });

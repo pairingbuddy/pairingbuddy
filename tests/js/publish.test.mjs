@@ -155,6 +155,33 @@ describe("publish-evidence-refusals", () => {
     assert.ok(stderr.includes(unit.head.slice(0, 7)), "the refusal names the current HEAD");
   });
 
+  test("full-suite-in-publish-run-counts: a stale task suite, then pb test --full passing at HEAD in the publish run, publishes", () => {
+    const unit = publishableUnit({ fullSuite: { passed: true, head: "a".repeat(40) } });
+    appendFileSync(join(unit.repo.dir, ".git", "info", "exclude"), "fake.mjs\n");
+    writeFileSync(join(unit.repo.dir, "fake.mjs"), "process.exit(0);\n");
+
+    const full = pb(unit.repo, "test", "--full");
+    assert.equal(full.code, 0, `pb test --full: ${full.stderr}`);
+    const { result } = publishUnit(unit);
+
+    assert.equal(result.code, 0, `pb publish: ${result.stderr}`);
+    assert.equal(JSON.parse(result.stdout).result, "published");
+  });
+
+  test("reworded-head-keeps-suite: the unit's last commit reworded (same tree), the task suite at the old head still counts", () => {
+    const unit = publishableUnit({ approval: "none" });
+    git(unit.repo, "commit", "-q", "--amend", "--no-verify", "-m", "reworded");
+    const newHead = git(unit.repo, "rev-parse", "HEAD");
+    changeUnit(unit.repo, { commits: readUnitRecord(unit.repo).commits.map((sha) => (sha === unit.head ? newHead : sha)) });
+    evalGate(unit.repo);
+    const approved = pb(unit.repo, "human", "approve", "G:publish");
+    assert.equal(approved.code, 0, approved.stderr);
+
+    const { result } = publishUnit(unit);
+
+    assert.equal(result.code, 0, `pb publish: ${result.stderr}`);
+  });
+
   test("refuses-dirty-tree", () => {
     const unit = publishableUnit({ dirty: true });
     writeFileSync(join(unit.repo.dir, ".pairingbuddy", "scratch.txt"), "ignored\n");
@@ -391,6 +418,20 @@ describe("publish-never-merges-or-forces", () => {
     assert.equal(everyArg.includes("--force"), false, "no gh call passes --force");
     assert.equal(everyArg.includes("--merge"), false, "no gh call passes --merge");
     assert.deepEqual(tracedPushes(traceFile), [["push", "--", "origin", `${head}:refs/heads/${branch}`]], "one plain push of the approved SHA, no force flag");
+  });
+
+  test("rebased-branch-already-pushed-pushes-with-lease", () => {
+    const traceFile = newTraceFile();
+    const unit = publishableUnit();
+    const head = git(unit.repo, "rev-parse", "HEAD");
+    const beforeRebase = git(unit.repo, "commit-tree", `${head}^{tree}`, "-p", `${head}~1`, "-m", "the same change before a rebase");
+    git(unit.repo, "push", "-q", "origin", `${beforeRebase}:refs/heads/${unit.branch}`);
+
+    const { result } = publishUnit(unit, { GIT_TRACE: traceFile });
+
+    assert.equal(result.code, 0, `pb publish replaces the branch's pre-rebase copy: ${result.stderr}`);
+    assert.equal(remoteRef(unit.repo, `refs/heads/${unit.branch}`), head, "the remote unit branch is at the approved HEAD");
+    assert.deepEqual(tracedPushes(traceFile), [["push", `--force-with-lease=refs/heads/${unit.branch}:${beforeRebase}`, "--", "origin", `${head}:refs/heads/${unit.branch}`]], "one push, leased on the remote tip it read, so nothing else on the remote is overwritten");
   });
 
   test("diverged-remote-branch-refuses-without-forcing", () => {

@@ -115,6 +115,17 @@ describe("a finished task ends", IN_PARALLEL, () => {
   });
 });
 
+describe("tests the human cut", IN_PARALLEL, () => {
+  test("the end names each cut test with the human's reason, as a check left to a person", () => {
+    const cut = [{ id: "live", reason: "needs a live run", at: "2026-11-26T19:00:00Z", selector: { runner_id: "fake", test_file: "tests/live.mjs", test_function: "live" } }];
+    const repo = makeRepo({ ledger: { ...FINISHED, tests: { cut } } });
+
+    const printed = ok(repo);
+
+    assert.deepEqual(printed.cut, [{ id: "live", reason: "needs a live run" }]);
+  });
+});
+
 describe("a dirty tree is refused, with the list, and nothing moves", IN_PARALLEL, () => {
   function dirtied() {
     const repo = makeRepo({ tracked: { "b.txt": "b\n", "c.txt": "c\n" } });
@@ -639,6 +650,17 @@ describe("the task record carries the task ledger", IN_PARALLEL, () => {
 
     const [record] = readUnitRecord(repo).tasks;
     assert.equal(record.title, planTitle, "the task record's title is the plan title, not the task text");
+  });
+
+  test("task-end-carries-the-human-commits-into-the-unit", () => {
+    const { repo, head } = finishedTaskInUnit({ commits: [], humanCommits: [] });
+    writeLedger(join(repo.dir, ".pairingbuddy", "run", "task", "ledger.json"), { ...repo.ledger(), commits: [head], humanCommits: [head] });
+
+    ok(repo);
+
+    const unit = readUnitRecord(repo);
+    assert.deepEqual(unit.commits, [head], "the run's commits join the unit as before");
+    assert.deepEqual(unit.humanCommits, [head], "the commits the run adopted from a human stay marked as the human's in the unit");
   });
 
   test("task-end-record-title-is-task-text-without-plan", () => {

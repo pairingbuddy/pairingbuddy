@@ -6,7 +6,7 @@ import { Band } from './band'
 import { Pane } from './pane'
 import { openReport, reportLine } from './report'
 import { openPlan, planLine } from './plan-page'
-import { runAnswer } from './answer'
+import { runQuestions } from './pb-questions'
 import { PANE_ID, type PbToggle, togglePane } from './pane-open'
 import { buildEndedView, buildView, type Tags, type View } from './view'
 
@@ -34,7 +34,7 @@ async function startWatching($: EngineInterface, poller: PollerState, options: P
   await $.command.register({ name: 'pb', description: 'Open or close the Pairing Buddy pane', immediate: true })
   await $.command.register({ name: 'pb-report', description: 'Write the Pairing Buddy run report and open it', immediate: true })
   await $.command.register({ name: 'pb-plan', description: 'Write the whole Pairing Buddy plan as a page and open it', immediate: true })
-  await $.command.register({ name: 'pb-answer', description: 'List the Pairing Buddy questions for you, or answer one', argumentHint: '[number] [your answer]', immediate: true })
+  await $.command.register({ name: 'pb-questions', description: 'See or answer the questions Pairing Buddy set aside for you', immediate: true })
   await startPoller($, poller, options)
 }
 
@@ -112,6 +112,17 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
+  // A question this plugin asks itself (the /pb-questions dialogs, through $.ui.ask) is the person's own choice to answer, not
+  // the session asking: the gate's deny of the session's questions under auto mode does not apply. The gate is a settings
+  // PreToolUse hook, and its deny ends the call inside tool.call, so the dialog is let through here, above it: allow skips
+  // the settings hooks beneath. The host sets next.origin from where the call came from, so the model cannot raise a call
+  // that reads as this plugin's; the model's own reads engine and goes on to the gate.
+  on('classic.PreToolUse', ($, e, next) => {
+    const raisedBy = (next as { origin?: { plugin?: string } }).origin?.plugin
+    if (e.tool !== 'AskUserQuestion' || raisedBy === undefined || raisedBy === 'engine') return next(e)
+    return { allow: true as const }
+  })
+
   // A pb publish call is read for what it opened once it has run; never held, denied or changed.
   on('tool.call', { tool: 'Bash' }, ($, e, next) => {
     const result = next(e)
@@ -125,7 +136,7 @@ export const register: Register = (on, options) => {
     if (e.command === 'pb') return togglePane($, pbToggle).then(done => ({ text: `Pairing Buddy pane ${done}` }))
     if (e.command === 'pb-report') return openReport($, spawns, calls).then(outcome => ({ text: reportLine(outcome) }))
     if (e.command === 'pb-plan') return Promise.all([viewNow($, spawns, calls), $.clock.now()]).then(([{ view, planPath }, now]) => openPlan($, view, planPath, now)).then(outcome => ({ text: planLine(outcome) }))
-    if (e.command === 'pb-answer') return runAnswer($, e.args ?? '').then(text => ({ text }))
+    if (e.command === 'pb-questions') return runQuestions($, e.args).then(text => ({ text }))
     return next(e)
   })
 
@@ -151,8 +162,8 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
-  on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => drawGlance($, e, next, spawns, calls, ({ Box, Text }, { band, goal, running, waiting, ended, done, between, planNext }) => (
-    <Band Box={Box} Text={Text} band={band} goal={goal} running={running} waiting={waiting} ended={ended} done={done} between={between} next={planNext} columns={e.props.bodyColumns} />
+  on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => drawGlance($, e, next, spawns, calls, ({ Box, Text }, { band, goal, goalTracer, running, waiting, ended, done, between, planNext }) => (
+    <Band Box={Box} Text={Text} band={band} goal={goal} goalTracer={goalTracer} running={running} waiting={waiting} ended={ended} done={done} between={between} next={planNext} columns={e.props.bodyColumns} />
   )))
 
   on('ui.render', { component: 'Pane', requestId: PANE_ID }, ($, e, next) => drawGlance($, e, next, spawns, calls, ({ Box, Text }, view, _opened, note) => (

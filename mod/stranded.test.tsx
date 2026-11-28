@@ -3,15 +3,14 @@
 import { expect, mock, test } from 'claude-code/testing'
 import { LEDGER_PATH, ROOT, SNAPSHOT_RUNNING, bandTexts, engine, start } from './testing/band'
 import { paneLines } from './testing/replay'
+import { firstGlance } from './testing/glance'
 import { POLL_MS } from './poll'
 
 const STARTED = Date.parse(SNAPSHOT_RUNNING.stage.startedAt)
 const MINUTE = 60_000
 
-const statusOf = (lines: string[]) => {
-  const at = lines.findIndex(line => line.startsWith('STATUS'))
-  return lines[at].replace(/^STATUS\s+/, '')
-}
+// The first glance's lead: a loud state's bar, else STATUS.
+const statusOf = (lines: string[]) => firstGlance(lines)[0]
 
 // The run as SNAPSHOT_RUNNING left it (its ledger last written at epoch 0), seen this many minutes after its stage started.
 async function seenAfter($: any, on: Function, minutes: number, open?: () => unknown) {
@@ -21,10 +20,10 @@ async function seenAfter($: any, on: Function, minutes: number, open?: () => unk
   await clock.advance(POLL_MS)
 }
 
-test('a stage whose session is gone reads as needs you: take over the run', async ($, on) => {
+test('a stage whose session is gone reads as stopped in red: take over the run', async ($, on) => {
   await seenAfter($, on, 11)
 
-  expect(statusOf(await paneLines($, { bodyColumns: 120 })), 'STATUS asks the human to take over').toBe('▲ NEEDS YOU · take over the run: its session is gone')
+  expect(statusOf(await paneLines($, { bodyColumns: 120 })), 'STATUS asks the human to take over').toBe('✗ STOPPED · take over the run: its session is gone')
 })
 
 test('a stage moved within the last ten minutes still reads as working', async ($, on) => {
@@ -49,7 +48,7 @@ test('the band leads with it too', async ($, on) => {
 
   const row = (await bandTexts($, { bodyColumns: 120 })).join('')
 
-  expect(row, `the band asks for the human: ${row}`).toMatch(/^▲ NEEDS YOU · take over the run/)
+  expect(row, `the band asks for the human: ${row}`).toMatch(/^✗ STOPPED · take over the run/)
 })
 
 // The run as seenAfter serves it, with the project's shim (.pairingbuddy/bin/pb, which pb run open writes) beside it.
@@ -71,10 +70,9 @@ async function withShim($: any, on: Function, minutes: number) {
 test('with the project shim, STATUS gives the line that takes the run over', async ($, on) => {
   await withShim($, on, 11)
 
-  const lines = await paneLines($, { bodyColumns: 120 })
-  const at = lines.findIndex(line => line.startsWith('STATUS'))
+  const glance = firstGlance(await paneLines($, { bodyColumns: 120 }))
 
-  expect(lines[at + 1].trim(), 'the adopt line, under the head').toBe('type: !.pairingbuddy/bin/pb human adopt')
+  expect(glance[1], 'the adopt line, under the bar').toBe('type: !.pairingbuddy/bin/pb human adopt')
 })
 
 test('while stranded the SPENT time stops at the last move and says it is paused, in the pane and the band', async ($, on) => {
@@ -96,7 +94,7 @@ test('the band keeps what it needs once the alert opened the pane', async ($, on
 
   const row = (await bandTexts($, { bodyColumns: 120 })).join('')
 
-  expect(row, `the band asks for the human, not "opened details": ${row}`).toMatch(/^▲ NEEDS YOU · take over the run/)
+  expect(row, `the band asks for the human, not "opened details": ${row}`).toMatch(/^✗ STOPPED · take over the run/)
 })
 
 // T4d run: the safety net's workflow threw, the session that ran it was alive, and the pane said its session was gone.
@@ -109,5 +107,5 @@ test('a stage whose workflow ended in this session reads as restart the step, no
   await $.turn.complete({ answer: '', durationMs: 1000, isAborted: false, turnId: 't1', agentId: spawned.agentId, reason: 'answer' })
   await clock.advance(11 * MINUTE)
 
-  expect(statusOf(await paneLines($, { bodyColumns: 120 })), 'STATUS asks for the step again').toBe('▲ NEEDS YOU · restart the step: its workflow ended without finishing')
+  expect(statusOf(await paneLines($, { bodyColumns: 120 })), 'STATUS asks for the step again').toBe('✗ STOPPED · restart the step: its workflow ended without finishing')
 })

@@ -72,6 +72,16 @@ describe("G:scenarios", () => {
 
     assert.deepEqual(gateFacts("G:scenarios", root, atStage("code-scenarios")), {});
   });
+
+  test("gives the final checks that stand beside the tests: live or paid runs no test can pass, each with its command", () => {
+    const root = makeRoot();
+    const finalChecks = [{ check_id: "s1-to-s6-live", description: "S1 to S6 pass live\n within their caps", command: "node tests/smoke/run.mjs S1-S6", why: "smoke runs against a real model, about $21" }];
+    writeReturn(root, "code-scenarios.enumerate-scenarios-and-test-cases.-.r1.a1", { scenarios: [scenario("order total", "sums")], final_checks: finalChecks });
+
+    assert.deepEqual(gateFacts("G:scenarios", root, atStage("code-scenarios")).finalChecks, [
+      { description: "S1 to S6 pass live within their caps", command: "node tests/smoke/run.mjs S1-S6", why: "smoke runs against a real model, about $21" },
+    ]);
+  });
 });
 
 const writeState = (root, name, body) => writeFileSync(join(root, ".pairingbuddy", name), typeof body === "string" ? body : JSON.stringify(body));
@@ -94,6 +104,21 @@ describe("G:task-end", () => {
     const tests = { full: { stage: SAFETY_NET, attempt: 1, passed: true, head: "abc", lint: "no lint configured" } };
 
     assert.equal(gateFacts("G:task-end", root, atStage(SAFETY_NET, { tests })).lint, "no lint configured");
+  });
+
+  test("carries the failures the full run was excused, so the human still sees what was already failing", () => {
+    const root = makeRoot();
+    const preexisting = [{ runner: "backend", failures: ["FAIL a.test.ts > renders"], broken: false }];
+    const tests = { full: { stage: SAFETY_NET, attempt: 1, passed: true, head: "abc", preexisting } };
+
+    assert.deepEqual(gateFacts("G:task-end", root, atStage(SAFETY_NET, { tests })).preexisting, preexisting);
+  });
+
+  test("carries the final checks the session ran and recorded, so the human sees each result", () => {
+    const root = makeRoot();
+    const finalChecks = [{ id: "smokes", result: "fail", note: "S4 failed live", at: "2026-11-27T10:00:00.000Z" }];
+
+    assert.deepEqual(gateFacts("G:task-end", root, { ...atStage(SAFETY_NET), finalChecks }).finalChecks, finalChecks);
   });
 
   const finding = (claim, extra = {}) => ({ rule: "R", severity: "medium", kind: "fix-here", claim, where: "cart.py:3", ...extra });
@@ -179,6 +204,17 @@ describe("open doubts", () => {
     writeReturn(root, `${SAFETY_NET}.refuter.code-1.r1.a1`, { ambiguity: "Is 0 a valid quantity?", finding_id: "code-1", verdict: "survives" });
 
     assert.deepEqual(gateFacts("G:task-end", root, tddDone(), CONTRACT).doubts, [{ step: "a reviewer", stage: SAFETY_NET, ambiguity: DOUBT }, { step: "a reviewer", stage: SAFETY_NET, ambiguity: "Is 0 a valid quantity?" }]);
+  });
+
+  test("a doubt carries the suggested answers its return offers, as ambiguity_options; none when it offers none", () => {
+    const root = makeRoot();
+    writeReturn(root, `${SAFETY_NET}.lens.code.r1.a1`, { ambiguity: DOUBT, ambiguity_options: ["0", "None"], findings: [] });
+    writeReturn(root, `${SAFETY_NET}.lens.tests.r1.a1`, { ambiguity: "Is 0 a valid quantity?", findings: [] });
+
+    assert.deepEqual(gateFacts("G:task-end", root, tddDone(), CONTRACT).doubts, [
+      { step: "a reviewer", stage: SAFETY_NET, ambiguity: DOUBT, options: ["0", "None"] },
+      { step: "a reviewer", stage: SAFETY_NET, ambiguity: "Is 0 a valid quantity?" },
+    ]);
   });
 
   test("what a reviewer could not check is no doubt: the gate shows only its ambiguity", () => {
