@@ -13,7 +13,7 @@ export const taskTitle = (task) => String(task ?? "").trim().split("\n")[0].repl
 // A doubt's suggested answers, as the dialog offers them: at most OPTIONS_KEPT, each one short line.
 export const OPTIONS_KEPT = 3;
 const OPTION_MAX = 60;
-function suggestedAnswers(options) {
+export function suggestedAnswers(options) {
   if (!Array.isArray(options)) return [];
   return options
     .filter((option) => typeof option === "string")

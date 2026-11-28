@@ -1282,7 +1282,7 @@ describe("code-scenarios and G:scenarios on the real contract", () => {
   const GUIDANCE = (repo) => join(repo.dir, ".pairingbuddy", "human-guidance.json");
   const guidanceOf = (repo) => JSON.parse(readFileSync(GUIDANCE(repo), "utf8")).guidance;
 
-  const scenariosRepo = ({ attempt = 1, mode = "auto", ambiguity = "", finalChecks } = {}) => {
+  const scenariosRepo = ({ attempt = 1, mode = "auto", ambiguity = "", ambiguity_options, finalChecks } = {}) => {
     const repo = makeRepo({
       ledger: {
         taskType: "bug_fix", policy: { mode, source: "permission_mode" },
@@ -1291,12 +1291,12 @@ describe("code-scenarios and G:scenarios on the real contract", () => {
         gates: withTypePassed(),
       },
     });
-    writeScenarios(repo, attempt, ambiguity, finalChecks);
+    writeScenarios(repo, attempt, ambiguity, finalChecks, ambiguity_options);
     return repo;
   };
 
-  function writeScenarios(repo, attempt, ambiguity, finalChecks) {
-    writeFileSync(join(repo.taskDir, "artifacts", `${keyAt(attempt)}.json`), JSON.stringify({ pb_key: keyAt(attempt), ambiguity, scenarios: [], ...(finalChecks ? { final_checks: finalChecks } : {}) }));
+  function writeScenarios(repo, attempt, ambiguity, finalChecks, ambiguity_options) {
+    writeFileSync(join(repo.taskDir, "artifacts", `${keyAt(attempt)}.json`), JSON.stringify({ pb_key: keyAt(attempt), ambiguity, ambiguity_options, scenarios: [], ...(finalChecks ? { final_checks: finalChecks } : {}) }));
   }
 
   const redo = (repo, asked, annotations = {}) => {
@@ -1403,6 +1403,15 @@ describe("code-scenarios and G:scenarios on the real contract", () => {
 
     assert.equal(asked.question.question, "Unsure (listing scenarios): Does the fix cover the retry path?\nStart building these despite this?");
     assert.deepEqual(repo.ledger().needsHuman.doubts, [{ step: "listing scenarios", ambiguity: "Does the fix cover the retry path?" }]);
+  });
+
+  test("a doubt with suggested answers is asked, and the ledger keeps them cut to what the dialog offers", () => {
+    const ambiguity_options = [" Retry   too ", "Leave it out", 7, "", "Only once", "A fourth one"];
+    const repo = scenariosRepo({ ambiguity: "Does the fix cover the retry path?", ambiguity_options });
+
+    gateEval(repo, "auto");
+
+    assert.deepEqual(repo.ledger().needsHuman.doubts, [{ step: "listing scenarios", ambiguity: "Does the fix cover the retry path?", options: ["Retry too", "Leave it out", "Only once"] }]);
   });
 
   test("the question it asks is written in full to run/question.md, and its folds name that file by its absolute path", () => {

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- `pb gate eval` no longer crashes on a reviewer's doubt that carries suggested answers ("refusing to write invalid ledger … needsHuman.doubts"). The ledger now keeps them, cut to the three short answers the dialog offers, and accepts any mix of a doubt's optional fields. An open run goes on at its next `pb gate eval`.
+- A pb verb that fails with a bug in pb now shows as a red stop with what pb said, in the pane, band, status line and `pb status`, instead of "between steps". The session is told once to report it and not to run it again or edit pb's records; the same verb going through clears it.
 - The report says a stop once: one line of where and why, the raw refusal folded in a closed "What pb said", then the options. It used to repeat the refusal three times (the reason, a sentence with it, and the printed output).
 - The report leaves out what it has no record for: no SCENARIOS, BUILT, TESTS or COMMITS section without data, and no "unknown" row or part in AT A GLANCE ("time unknown", "Left unknown"). A git read that failed still says "could not read the commits from git".
 - The plan page opens with a summary table, one row per tracer bullet with its state pill and tasks done, linked to its card. A task's `Type:` line shows as a small pill beside its title instead of running into the body. The report's sections sit under rules, as the verdict page reads, instead of each in its own box.
