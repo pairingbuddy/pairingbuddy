@@ -14,6 +14,8 @@
     "baseSha": { "type": "string" },
     "configHash": { "type": "string" },
     "gitConfigHash": { "type": "string" },
+    "pr": { "description": "The unit's pull request once pb publish opened it, or the one pb unit fix is fixing. May be absent.", "type": "object", "required": ["url"], "properties": { "url": { "type": "string" }, "commented": { "type": "boolean" } } },
+    "fixOf": { "description": "Set by pb unit fix: the open pull request this unit adds a fix to. Its base is the PR's head, never rebased by pb. May be absent.", "type": "string" },
     "configAcceptances": {
       "description": "The test-config changes the human accepted with pb human accept while the unit was open, oldest first; configHash is the last newHash. May be absent (none accepted).",
       "type": "array",

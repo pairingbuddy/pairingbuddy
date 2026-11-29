@@ -3060,6 +3060,30 @@ function unitOpen(args) {
   return { ok: true, branch, base: parent, baseSha, doctor: doctorReport(root) };
 }
 
+// pb unit fix: a unit on a published branch whose pull request is still open, for a fix the PR needs (its CI failed, a
+// reviewer asked). The unit's work is only the commits past the PR's head, and publish pushes them to the same PR.
+function unitFix(args) {
+  if (args.length > 0) throw new UsageError("usage: pb unit fix (with the pull request's branch checked out)");
+  const root = toplevel();
+  if (existsSync(unitPathOf(root))) throw new Refusal("a unit is already open (run/unit.json exists); nothing was touched");
+  if (existsSync(taskDirOf(root))) throw new Refusal("a task is in flight (run/task exists), so no unit can open; nothing was touched");
+  assertCleanTree(root, "no unit was opened");
+  const branch = currentBranch(root);
+  const gitConfig = loadGitConfigOrRefuse(root);
+  assertBranchNotProtected(gitConfig, root, branch, "fix a pull request", "; check out the pull request's own branch");
+  const view = viewPr(root, branch, "", prRefreshViewArgv(branch));
+  if (view.headRefName !== branch || view.state !== "OPEN") throw new Refusal(`${view.url} is ${view.state} from ${view.headRefName}, not an open pull request of ${branch}, so no unit was opened`);
+  // Commits already made past the PR's head are part of the fix: pb unit status adopts them.
+  const head = view.headRefOid;
+  if (tryGit(root, ["merge-base", "--is-ancestor", head, "HEAD"]) === null) throw new Refusal(`HEAD does not hold ${view.url}'s head ${String(head).slice(0, 7)}, so no unit was opened. Get the pull request's commits first (git pull --ff-only)`);
+  const record = { ...newUnit({ branch, base: view.baseRefName, baseSha: head, configHash: validatedConfigHash(root), gitConfigHash: fileHash(gitConfigPath(root)) }), type: branch.split("/")[0], pr: { url: view.url, commented: true }, fixOf: view.url };
+  ensureRunRoot(root);
+  writeJsonAtomic(unitPathOf(root), record, { exclusive: true });
+  recordHomeRepo(root);
+  takePlanQuestions(root);
+  return { ok: true, fixing: view.url, branch, base: view.baseRefName, next: `Run the fix as a task (pb run open --kind task), end it, then publish: the new commits go to ${view.url}. Run pb pr refresh afterwards if the description needs to change` };
+}
+
 // Names both places the base is looked for, and the two fixes: the setting, or the `!` line that sets <remote>/HEAD.
 function unknownBaseMessage(root, remote) {
   return `cannot tell the base branch: .pairingbuddy/git-config.json sets no pr.base_branch, and ${remote}/HEAD is not set. Nothing was touched. Set pr.base_branch there to the branch PRs go to, or let git learn ${remote}'s default branch. The human types:\n!git -C ${shellWord(root)} remote set-head ${shellWord(remote)} --auto`;
@@ -3500,7 +3524,7 @@ function keptTypeOf(root, attempt, task) {
 export const VERBS = {
   rollback,
   snapshot,
-  "unit open": unitOpen, "unit status": unitStatus, "unit rebase": unitRebase, "git doctor": gitDoctor, "pr lint": prLint,
+  "unit open": unitOpen, "unit fix": unitFix, "unit status": unitStatus, "unit rebase": unitRebase, "git doctor": gitDoctor, "pr lint": prLint,
   "run open": runOpen, "pr refresh": prRefresh, "gate eval": gateEval, "human approve": humanApprove, "human abandon": humanAbandon, "human reopen": humanReopen, "human cut-test": humanCutTest, "human adopt": humanAdopt, "human approve-config": humanApproveConfig, "human accept": humanAccept, "human answer": humanAnswer, "human config": humanConfig, "human leak": humanLeak, "human task": humanTask, "human allow-folder": humanAllowFolder, test: runTests, checkpoint,
   "plan next": planNext, "question settle": questionSettle, "question add": questionAdd, "config propose": configPropose, "final-check": finalCheck, "guidance record": guidanceRecord, "stage finish": stageFinish, "stage stop": stageStop, "tdd state": tddState, "refactor state": refactorState, "spike state": spikeState, "spike write": spikeWrite, "spike setup": spikeSetup, "stage fail": stageFail, "stage release": stageRelease, "stage report": stageReport, "artifact check": artifactCheck, status, "task end": taskEnd, publish,
 };
