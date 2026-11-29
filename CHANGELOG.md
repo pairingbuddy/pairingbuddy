@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A turn that ends while `pb unit status` runs its full suite is no longer told to start the next stage, and a publish run opened from a plan carries the unit's tasks as its task, so the session is no longer asked to make one up.
 - A unit that adopted an older commit late no longer reads as a rewritten history at its next merge of the base.
 - A pull request body that is too long no longer stops the run: the first draft is told how many words to cut, and `pb pr lint` trims a redraft that is still too long. A draft the lint refuses uses no fix attempt; after three such redrafts the miss is shown at the publish gate. A pr-draft run again starts with no used attempts.
 - `pb unit status` and `pb unit rebase` bring a moved base in while a publish run is open and no stage is running, so a refused publish has a way on.
