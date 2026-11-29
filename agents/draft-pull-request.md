@@ -44,7 +44,7 @@ Look at files with Read. Find and search with Glob and Grep when they exist, oth
 3. Keep the body short and plain: lead with what changed, then why, how it was verified and what a reviewer must know. Cut any sentence a reader of main's log a year from now would not need, and do not restate the diff. Describe changes by behaviour, read from the diff. Take Findings from `lessons` and `blocking`, and Verification from `reportSummary` and `gateSources`. When a record has no value for a section, leave that section out. Never invent one.
 4. Before you return, check the title and body against the PR lint. It runs right after you, and a draft it refuses is sent back. By default it refuses:
    - a title that does not follow the title template with a listed type (feat, fix, refactor, docs, test, chore), or is longer than 72 characters;
-   - a body over 250 words (code blocks and tables not counted), or longer than the size budget for the diff;
+   - a body over 250 words (code blocks and tables not counted), or longer than the size budget for the diff. Aim for under 200: you cannot count exactly, and a redraft still over is cut by the lint;
    - any attribution line or trailer (`Co-Authored-By:`, `Signed-off-by:`, a "Generated with" footer);
    - hype words (such as seamless, robust, comprehensive, leverage) and stock phrases (such as "this change introduces", "worth noting", "aims to");
    - a list of three or more file paths;

@@ -18,7 +18,7 @@ export const KINDS = ["code", "plan", "publish", "refresh"];
 // Kinds whose taskType must equal the kind.
 const PR_KINDS = ["publish", "refresh"];
 // How a rolled-back fix group was kept: a fix commit, uncommitted work (red), a saved artifact with no git ref, or uncommitted work that repeated an approach already rolled back (repeated).
-export const ROLLBACK_KINDS = ["commit", "red", "artifact", "repeated", "hook"];
+export const ROLLBACK_KINDS = ["commit", "red", "artifact", "repeated", "hook", "lint"];
 
 // The one predicate for a publish run: kind and taskType agree (the validator holds them to it), so either says it.
 export const isPublishRun = (ledger) => ledger.kind === "publish";

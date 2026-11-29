@@ -93,7 +93,9 @@ function proseLines(lines) {
 
 function wordCountFailures(lines, cap) {
   const words = proseLines(lines).flatMap(({ text }) => text.split(/\s+/)).filter(Boolean).length;
-  return words > cap ? [failure("word-count", `${words} words exceeds ${cap}`, null)] : [];
+  if (words <= cap) return [];
+  const miss = failure("word-count", `${words} words exceeds ${cap}`, null);
+  return [{ ...miss, message: `Cut at least ${words - cap} words: the body has ${words}, the cap is ${cap}. Aim 30 under it. ${miss.message}` }];
 }
 
 function attributionFailures(lines, patterns) {

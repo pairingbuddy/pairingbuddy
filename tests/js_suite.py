@@ -225,6 +225,7 @@ JS_TEST_FILES = [
     "tests/js/solo-new-workflows.test.mjs",
     "tests/js/solo-no-pr-creation.test.mjs",
     "tests/js/solo-output-format.test.mjs",
+    "tests/js/pr-text-fit.test.mjs",
     "tests/js/solo-renderer-state.test.mjs",
     "tests/js/subject-diff-bound.test.mjs",
 ]
