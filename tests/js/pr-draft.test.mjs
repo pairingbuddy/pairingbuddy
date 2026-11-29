@@ -440,6 +440,25 @@ test("fifth-failed-attempt-stops-attempt-cap: a re-run's earlier rollbacks count
   assert.equal(rollbacksOf(calls).length, 1, "a single rollback");
   assertStoppedWith(calls, result, "attempt-cap");
 });
+test("a draft the lint keeps refusing goes to the final runner after three redrafts, never to attempt-cap", async () => {
+  const agent = scriptedStandIn({ lints: Array(10).fill(LINT_FAILED), rollbackNotes: ["n1", "n2", "n3", "n4", "n5"], relayCounts: false });
+
+  const { calls, result } = await runStage(ARGS, agent);
+
+  assert.equal(fixCallsOf(calls).length, 3, "three redrafts, then the miss is left for the human at the publish gate");
+  assert.notEqual(result.stopReason, "attempt-cap");
+  assert.equal(callsOfType(calls, "lens").length, 0, "no lens reads a draft the lint refuses");
+  assertRanToFinal(calls);
+});
+
+test("a redraft is told the word cap before it writes", async () => {
+  const agent = scriptedStandIn({ claims: [[CLAIMS_FINDING]], verdicts: [BETTER] });
+
+  const { calls } = await runStage(ARGS, agent);
+
+  assert.match(fixCallsOf(calls)[0].prompt, /at most 250 words/);
+});
+
 test("lens-retry-carries-lint-notes", async () => {
   // Lint runs 1 and 2 fail (the first lint and redraft 1, which is rolled back with "lint note"); run 3 passes, so redraft 2 is kept.
   // The claims lens then finds one thing; its first redraft is checked wrong-direction and rolled back with "lens note"; its retry is checked better.
@@ -465,7 +484,7 @@ test("fix-loops-stop-at-agent-budget", async (t) => {
   const RESERVED_FINAL = 1;
   // A lint-failed redraft spawns fix, its lint runner and the rollback runner, and an attempt needs room for one more than that before it starts.
   const PER_FAILED_REDRAFT = 3;
-  const MAX_AGENTS = 14;
+  const MAX_AGENTS = 11;
   const loopBudget = MAX_AGENTS - PRE_LOOP - RESERVED_FINAL;
   const redraftsAllowed = Math.floor((loopBudget - (PER_FAILED_REDRAFT + 1)) / PER_FAILED_REDRAFT) + 1;
   const cappedPath = withStageMaxAgents(STAGE, "pr-draft", MAX_AGENTS, t);
@@ -498,9 +517,9 @@ test("a re-run with earlier rollbacks checks the first lens redraft on Opus", as
   assert.equal(checkers.length, 1, "the lens redraft is checked once");
   assert.equal(checkers[0].opts.model, "opus", "the snapshot's rollback moves the check to opus");
 });
-test("a re-run's rollbacks count toward the cap in the lint loop even when the relay gives no count", async () => {
-  // The snapshot says 4 rollbacks happened, so this run's first rollback is the fifth; the relay says nothing, so the loop's own count must carry the 4.
-  const agent = scriptedStandIn({ lints: [LINT_FAILED, LINT_FAILED], rollbackNotes: ["n5"], snapshot: { rolledBack: 4 }, relayCounts: false });
+test("a re-run's rollbacks count toward the cap even when the relay gives no count", async () => {
+  // The snapshot says 4 rollbacks happened, so this run's first rejected redraft is the fifth; the relay says nothing, so the loop's own count must carry the 4.
+  const agent = scriptedStandIn({ claims: [[CLAIMS_FINDING]], verdicts: [wrongDirection("missed it")], rollbackNotes: ["n5"], snapshot: { rolledBack: 4 }, relayCounts: false });
 
   const { calls, result } = await runStage(ARGS, agent);
 

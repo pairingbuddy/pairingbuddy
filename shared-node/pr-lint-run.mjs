@@ -6,7 +6,9 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { readGitConfig } from "./gitconf.mjs";
+import { readLedger } from "./ledger.mjs";
 import { OUTPUT_MAX_BUFFER } from "./output-buffer.mjs";
+import { fitBody } from "./pr-fit.mjs";
 import { lintDraft } from "./pr-lint.mjs";
 import { labelFailures, parseRepoLabels } from "./pr-labels.mjs";
 import { returnsAt } from "./stage-run.mjs";
@@ -85,15 +87,39 @@ export function listRepoLabels(root) {
   }
 }
 
+const isTooLong = ({ rule }) => rule === "word-count" || rule === "size-budget";
+const wordsIn = (body) => body.split(/\s+/).filter(Boolean).length;
+
+// The first draft of an attempt gets one redraft to shorten itself; a redraft still too long is trimmed by pb.
+function isRedraft(root) {
+  const ledgerPath = join(runDirOf(root), "task", "ledger.json");
+  if (!existsSync(ledgerPath)) return false;
+  const { stage } = readLedger(ledgerPath);
+  if (stage?.name !== "pr-draft") return false;
+  return newestDraftKey(join(runDirOf(root), "task", "artifacts"), stage)?.role === "fix";
+}
+
+function writeBody(root, body) {
+  const temp = `${prBodyPath(root)}.${process.pid}.tmp`;
+  writeFileSync(temp, body);
+  renameSync(temp, prBodyPath(root));
+}
+
 // labels are the draft's: a label the repo does not have fails the lint, since gh would refuse the PR after the push.
 export function runPrLint(root, title, labels = []) {
   const unit = readPrSubject(root);
   if (!existsSync(prBodyPath(root))) throw new PrLintRunRefused("run/pr-body.md is missing, so there is no draft to lint");
-  const body = readFileSync(prBodyPath(root), "utf8");
+  const drafted0 = readFileSync(prBodyPath(root), "utf8");
   const { pr } = readGitConfig(root);
-  const drafted = lintDraft({ title, body, diffLines: diffLinesSince(root, unit.baseSha), titleTemplate: pr.title_template, config: pr.lint });
+  const diffLines = diffLinesSince(root, unit.baseSha);
+  const lintOf = (body) => lintDraft({ title, body, diffLines, titleTemplate: pr.title_template, config: pr.lint });
+  const body = isRedraft(root) ? fitBody(drafted0, (text) => !lintOf(text).failures.some(isTooLong)) : drafted0;
+  const trimmed = body === drafted0 ? null : { from: wordsIn(drafted0), to: wordsIn(body) };
+  if (trimmed) writeBody(root, body);
+  const drafted = lintOf(body);
   const failures = [...drafted.failures, ...(labels.length === 0 ? [] : labelFailures(labels, listRepoLabels(root)))];
-  const result = { ok: failures.length === 0, failures, bodyHash: sha256(body) };
+  // draftHash names the draft a trimmed body came from, so a rollback still finds this lint was about that redraft.
+  const result = { ok: failures.length === 0, failures, bodyHash: sha256(body), ...(trimmed ? { trimmed, draftHash: sha256(drafted0) } : {}) };
   const temp = `${prLintPath(root)}.${process.pid}.tmp`;
   writeFileSync(temp, `${JSON.stringify(result, null, 2)}\n`);
   renameSync(temp, prLintPath(root));

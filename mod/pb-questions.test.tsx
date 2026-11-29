@@ -238,3 +238,16 @@ test('pb-questions with words that say see all opens the page, skipping the menu
 
   expect({ dialogs: asked.length, pages: writes.length }).toEqual({ dialogs: 0, pages: 1 })
 })
+
+test('pb-questions with no unit open walks the plan-level questions', async ($, on) => {
+  const rig = setupReplay(on)
+  rig.served.set(`${ROOT}/.pairingbuddy/run/plan-questions.json`, JSON.stringify({ questions: [question(1, { gate: 'plan' })] }))
+  recordWrites(on)
+  const runs = recordRuns(on, { exitCode: 0, stdout: JSON.stringify({ ok: true, open: 0 }) })
+  playDialogs(rig, ['Answer them now', 'Yes.'])
+  await start($)
+
+  await $.command.run({ command: 'pb-questions', args: '' })
+
+  expect(runs.filter(r => r.argv[0] === 'node').map(r => r.argv.slice(4))).toEqual([['1', 'Yes.']])
+})

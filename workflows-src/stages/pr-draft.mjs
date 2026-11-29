@@ -66,7 +66,7 @@ const redraftFix = (before) => ({
   beforeKey: 'draft',
   agentType: `pairingbuddy:${role}`,
   schemaByAgentType: { [`pairingbuddy:${role}`]: RESULT_SCHEMA },
-  instruction: 'Redraft the pull request at the draft path to resolve the findings below. Change only what the findings name.',
+  instruction: 'Redraft the pull request at the draft path to resolve the findings below. Change only what the findings name. The body has at most 250 words (code blocks and tables not counted; the git config may set another cap): when a fix adds words, cut as many elsewhere.',
   paths,
   before,
 });
@@ -107,8 +107,8 @@ if (!lintReport.ok) {
 const lintReview = lintLoop === null ? [] : findingOutcomes({ survivors: lintFindings }, lintLoop.keptLenses);
 const reviewOf = (lensReview) => ({ findings: [...lintReview, ...(lensReview?.findings ?? [])], notCovered: lensReview?.notCovered ?? [] });
 
-// An agent-budget end of the lint loop is not a stop: the lint still fails, no lens gets to run, and the stage goes on to the final runner.
-const lintBudgetEnded = lintLoop?.stopReason === 'agent-budget';
+// An agent-budget or lint-unfixed end of the lint loop is not a stop: the lint still fails, no lens gets to run, and the stage goes on to the final runner, so the human sees the miss at G:publish.
+const lintBudgetEnded = lintLoop?.stopReason === 'agent-budget' || lintLoop?.stopReason === 'lint-unfixed';
 if (lintLoop !== null && !lintBudgetEnded) {
   const stopped = await fixStop(stage, { ...lintLoop, review: reviewOf(null) }, ROUND.finish);
   if (stopped !== null) return stopped;
@@ -122,7 +122,7 @@ if (!lintBudgetEnded) {
   // The lens redraft is the group's next round after the lint loop's, so its fix keys carry on from there (the attempts it reports count from this).
   const carried = lintLoop === null
     ? { spawned: 0, priorRollbacks: rolledBack }
-    : { spawned: lintLoop.spawned, priorRollbacks: lintLoop.failedAttempts, priorAttempts: lintLoop.attempts, priorLessons: lintLoop.lessons };
+    : { spawned: lintLoop.spawned, priorRollbacks: lintLoop.failedAttempts, priorLintMisses: lintLoop.lintMisses, priorAttempts: lintLoop.attempts, priorLessons: lintLoop.lessons };
   // The lenses get the files' paths, not the draft's contents, so each lens reads what it needs itself.
   const lensSubject = {
     pr_body: '.pairingbuddy/run/pr-body.md',
@@ -143,6 +143,7 @@ if (!lintBudgetEnded) {
     checkSchema: COURSE_VERDICT_SCHEMA,
     maxAttempts: LENSES.maxAttempts,
     priorRollbacks: carried.priorRollbacks,
+    priorLintMisses: carried.priorLintMisses,
     priorAttempts: carried.priorAttempts,
     priorLessons: carried.priorLessons,
     fix: redraftFix(lastGoodDraft),

@@ -151,7 +151,7 @@ function typeApart(body) {
 
 function taskItem(task, { inProgress, reached, isFocus }) {
   const human = inProgress ? "" : humanWords(task, reached);
-  const kind = task.checked ? "ticked" : inProgress ? "building" : human ? "waiting" : "unticked";
+  const kind = task.checked ? "ticked" : inProgress ? "building" : human && !task.skipped ? "waiting" : "unticked";
   const words = human ? `${STATE_SEPARATOR}${human}` : "";
   const { type, body } = typeApart(task.body);
   const typePill = type ? ` <span class="pill type">${escape(plainName(type) ?? type.replace(/_/g, " "))}</span>` : "";

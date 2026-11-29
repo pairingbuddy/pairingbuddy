@@ -964,14 +964,14 @@ test("rollback-artifact-lint-failure-succeeds-and-restores-body", () => {
   assert.equal(result.code, 0, `exits 0, stderr: ${result.stderr}`);
   const out = JSON.parse(result.stdout);
   assert.equal(out.ok, true, "the result says ok");
-  assert.equal(out.failedAttempts, 1, "the result counts one failed attempt");
+  assert.equal(out.failedAttempts, 0, "a lint-refused draft uses no fix attempt");
   assert.equal(existsSync(artifactPath), false, "the redraft is gone from artifacts/");
   assert.equal(existsSync(rejectedPath), true, "the redraft is in rejected/");
   const note = readFileSync(join(repo.taskDir, "notes", `${PR_STAGE}.md`), "utf8");
   assert.equal(note.split("\n").filter((line) => /^## Rollback \d+: /.test(line)).length, 1, "the note has one entry");
   assert.match(note, /hype/, "the entry names the failed rule");
   assert.match(note, /seamless/, "the entry names the failed text");
-  assert.deepEqual(repo.ledger().fixes.rollbacks, [{ key: PR_FIX_KEY, kind: "artifact", ref: null, sha: null, base: null }], "the rollback is recorded as an artifact rollback");
+  assert.deepEqual(repo.ledger().fixes.rollbacks, [{ key: PR_FIX_KEY, kind: "lint", ref: null, sha: null, base: null }], "the rollback is recorded as a lint rollback");
   assert.equal(readFileSync(join(repo.runDir, "pr-body.md"), "utf8"), GOOD_BODY, "the PR body is the last good draft's body again");
 });
 // Without a course checker artifact the lint is the judge, so only a lint that failed THIS redraft's body may stand in

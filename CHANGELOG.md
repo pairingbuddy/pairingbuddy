@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `pb checks` lists the project's typecheck, lint and format checks the full suite does not run; a full run's record names them.
+- `pb unit fix` takes a fix onto a published branch: same pull request, leak scan included.
+- `pb question add` works with no unit open; the next unit carries the question without holding its publish.
+- `pb human task skip <task> <reason>` holds or drops a plan task; the plan goes on without it.
+
+### Fixed
+
+- A unit that adopted an older commit late no longer reads as a rewritten history at its next merge of the base.
+- A pull request body that is too long no longer stops the run: the first draft is told how many words to cut, and `pb pr lint` trims a redraft that is still too long. A draft the lint refuses uses no fix attempt; after three such redrafts the miss is shown at the publish gate. A pr-draft run again starts with no used attempts.
+- `pb unit status` and `pb unit rebase` bring a moved base in while a publish run is open and no stage is running, so a refused publish has a way on.
+- A stop between stages shows in the band as it does in the pane, and a capped pull request stop names writing or publishing it.
+
+- The marketplace entries are documented as HTTPS `url` sources: a `github` source is cloned over SSH, so installing failed on a machine with no GitHub SSH key. The README updates the marketplace before switching channel.
+
 - A unit that merges its base into its branch is accepted, not refused: `pb unit status` keeps the recorded commits, records the merge, runs the full suite, and brings a merged branch up to a moved base by merging again. Files resolved by hand in such a merge make G:publish ask the human under auto. Merges of anything else are refused, and a rebase that conflicts now says to merge and resolve.
 - Shell writes now stop at the repo boundary too. A redirect (`>`, `>>`, heredoc, `&>`), `tee`, `cp`, `mv`, `rm`, `sed -i`, `rsync`, `ln`, `touch`, `mkdir`, `dd` and the like into another repo's checkout are denied, after `cd` and inside `sh -c` as well; reads stay free. Before, only the editing tools were checked, so `cat >> file` went through. Temp scratch repos with no remote, devices and package caches stay writable.
 - `pb human allow-folder add|remove|list <folder>` lets you name folders outside the repo, such as a notes vault, that sessions may write files to, by tool or shell. `git commit`, `git push`, gh, remote changes and the folder's own `.git` stay yours. The list is user-level (`~/.config/pairingbuddy/allowed-folders.json`); the gate keeps every agent from writing it or running the command.

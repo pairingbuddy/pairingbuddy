@@ -1015,6 +1015,7 @@ async function courseCheck(config) {
 
 // The lens whose findings are lint failures. pr-draft names its lint findings `${LINT_LENS}-<n>` and lensOfFinding strips the number, so the stage and this loop meet on this name.
 const LINT_LENS = 'lint';
+const MAX_LINT_MISSES = 3;
 
 // The most agents one fix attempt can spawn (see fixLoop): a code-mode checkpoint may run twice.
 const attemptAgents = (artifactMode) => (artifactMode ? 4 : 5);
@@ -1108,7 +1109,7 @@ async function fixGroup(config, attempt, spent) {
   }
   spent.count += 1;
   const diff = artifactMode ? { before, after: fixArtifactPathOf(key) } : { fix_diff: FIX_DIFF_PATH };
-  const verdict = await courseCheck({ stage: config.stage, attempt: config.attempt, group, fixAttempt, rollbacks: failedAttempts, diff, schema: config.checkSchema });
+  const verdict = await courseCheck({ stage: config.stage, attempt: config.attempt, group, fixAttempt, rollbacks: failedAttempts + (attempt.lintMisses ?? 0), diff, schema: config.checkSchema });
   if (verdict === null) return { outcome: 'failed', key };
   if (verdict.verdict !== 'better') return { outcome: 'rejected', key, verdict, approach };
   return { outcome: 'kept', key, approach, checked: true, ...(artifactMode ? { artifact: fixArtifactPathOf(key), final: fixed } : {}) };
@@ -1138,6 +1139,8 @@ async function fixLoop(config, survivors, budget = Infinity) {
   const spent = { count: 0 };
   let attempts = config.priorAttempts ?? 0;
   let failedAttempts = config.priorRollbacks ?? 0;
+  // Redrafts the lint refused: format misses, which use no fix attempt but still count as rollbacks for the checker.
+  let lintMisses = config.priorLintMisses ?? 0;
   const lessons = [...(config.priorLessons ?? [])];
   const artifactMode = config.fix.mode === 'artifact';
   let before = config.fix.before;
@@ -1146,16 +1149,17 @@ async function fixLoop(config, survivors, budget = Infinity) {
   let final;
   // Loop-wide on purpose: a mistake key seen in any earlier fix group counts as a repeat in this stage.
   const seenMistakes = new Set();
-  const stop = (stopReason) => ({ spawned: spent.count, attempts, failedAttempts, lessons, stopReason, stopRecorded, before, keptLenses, final });
+  const stop = (stopReason) => ({ spawned: spent.count, attempts, failedAttempts, lintMisses, lessons, stopReason, stopRecorded, before, keptLenses, final });
   for (const group of fixGroupsOf(survivors)) {
     let retry = false;
     let mustChangeApproach = false;
     const rejectedApproaches = [];
+    let groupLintMisses = 0;
     for (;;) {
       // An attempt spawns up to 5 agents in code mode (fix, checkpoint runner, its one re-run after a broken relay, checker, rollback runner) and 4 in artifact mode with fix.lint (fix, lint, checker, rollback); plain artifact mode spawns at most 3. Each is charged to spent when spawned.
       if (budget - spent.count < attemptAgents(artifactMode)) return stop('agent-budget');
       attempts += 1;
-      const attempt = { group, fixAttempt: attempts, notes: retry ? lessons : [], retry, mustChangeApproach, rejectedApproaches, failedAttempts, before, artifactMode };
+      const attempt = { group, fixAttempt: attempts, notes: retry ? lessons : [], retry, mustChangeApproach, rejectedApproaches, failedAttempts, lintMisses, before, artifactMode };
       const { outcome, key, artifact, verdict, approach, checked, final: kept } = await fixGroup(config, attempt, spent);
       if (outcome === 'kept') {
         if (checked) keptLenses.push(group.lens);
@@ -1166,7 +1170,10 @@ async function fixLoop(config, survivors, budget = Infinity) {
       const rollback = await rollbackGroup(config, attempt, key, spent);
       if (!rollback.ok) return stop('step-failed');
       const relayed = rollback.relayed;
-      failedAttempts += 1;
+      if (outcome === 'lint-failed') {
+        lintMisses += 1;
+        groupLintMisses += 1;
+      } else failedAttempts += 1;
       retry = true;
       if (typeof approach === 'string' && approach !== '') rejectedApproaches.push(approach);
       const keys = outcome === 'repeated' ? [] : mistakeKeysOf(outcome, group, verdict);
@@ -1177,6 +1184,11 @@ async function fixLoop(config, survivors, budget = Infinity) {
       if (relayed?.note !== undefined) lessons.push(relayed.note);
       stopRecorded = relayed?.stopped === true;
       if (stopRecorded || failedAttempts >= config.maxAttempts) return stop('attempt-cap');
+      // A text that keeps missing the format is never a stop: the lint group ends the loop, any other group is left as is.
+      if (groupLintMisses >= MAX_LINT_MISSES) {
+        if (group.lens === LINT_LENS) return stop('lint-unfixed');
+        break;
+      }
     }
   }
   return stop(null);
@@ -1860,7 +1872,7 @@ const redraftFix = (before) => ({
   beforeKey: 'draft',
   agentType: `pairingbuddy:${role}`,
   schemaByAgentType: { [`pairingbuddy:${role}`]: RESULT_SCHEMA },
-  instruction: 'Redraft the pull request at the draft path to resolve the findings below. Change only what the findings name.',
+  instruction: 'Redraft the pull request at the draft path to resolve the findings below. Change only what the findings name. The body has at most 250 words (code blocks and tables not counted; the git config may set another cap): when a fix adds words, cut as many elsewhere.',
   paths,
   before,
 });
@@ -1901,8 +1913,8 @@ if (!lintReport.ok) {
 const lintReview = lintLoop === null ? [] : findingOutcomes({ survivors: lintFindings }, lintLoop.keptLenses);
 const reviewOf = (lensReview) => ({ findings: [...lintReview, ...(lensReview?.findings ?? [])], notCovered: lensReview?.notCovered ?? [] });
 
-// An agent-budget end of the lint loop is not a stop: the lint still fails, no lens gets to run, and the stage goes on to the final runner.
-const lintBudgetEnded = lintLoop?.stopReason === 'agent-budget';
+// An agent-budget or lint-unfixed end of the lint loop is not a stop: the lint still fails, no lens gets to run, and the stage goes on to the final runner, so the human sees the miss at G:publish.
+const lintBudgetEnded = lintLoop?.stopReason === 'agent-budget' || lintLoop?.stopReason === 'lint-unfixed';
 if (lintLoop !== null && !lintBudgetEnded) {
   const stopped = await fixStop(stage, { ...lintLoop, review: reviewOf(null) }, ROUND.finish);
   if (stopped !== null) return stopped;
@@ -1916,7 +1928,7 @@ if (!lintBudgetEnded) {
   // The lens redraft is the group's next round after the lint loop's, so its fix keys carry on from there (the attempts it reports count from this).
   const carried = lintLoop === null
     ? { spawned: 0, priorRollbacks: rolledBack }
-    : { spawned: lintLoop.spawned, priorRollbacks: lintLoop.failedAttempts, priorAttempts: lintLoop.attempts, priorLessons: lintLoop.lessons };
+    : { spawned: lintLoop.spawned, priorRollbacks: lintLoop.failedAttempts, priorLintMisses: lintLoop.lintMisses, priorAttempts: lintLoop.attempts, priorLessons: lintLoop.lessons };
   // The lenses get the files' paths, not the draft's contents, so each lens reads what it needs itself.
   const lensSubject = {
     pr_body: '.pairingbuddy/run/pr-body.md',
@@ -1937,6 +1949,7 @@ if (!lintBudgetEnded) {
     checkSchema: COURSE_VERDICT_SCHEMA,
     maxAttempts: LENSES.maxAttempts,
     priorRollbacks: carried.priorRollbacks,
+    priorLintMisses: carried.priorLintMisses,
     priorAttempts: carried.priorAttempts,
     priorLessons: carried.priorLessons,
     fix: redraftFix(lastGoodDraft),

@@ -205,9 +205,16 @@ function bandSpent({ ledger, spawns, agents: recorded, earlierAgents, now, since
 
 const STOPPED = "stopped";
 
+// The steps whose spent attempts are about the pull request's text or its push, not about fixing code.
+const CAPPED_STEPS = [
+  [/: pb publish failed /, "publishing the pull request kept failing"],
+  [/: stage pr-draft /, "writing the pull request kept failing"],
+];
+
 // A stop reads by the plain name of its code, or undefined when the code has none.
 export function stopName(stop) {
-  return plainName(stop?.code);
+  const capped = stop?.code === "attempt-cap" ? CAPPED_STEPS.find(([pattern]) => pattern.test(stop.reason ?? "")) : undefined;
+  return capped?.[1] ?? plainName(stop?.code);
 }
 
 // The one wording for a stop, shared by the pane, the band and the status line: "stopped: <name>", or bare "stopped" when the code has no plain name.

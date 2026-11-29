@@ -15,6 +15,8 @@ export function refuse(reason) {
 }
 
 export function unitStatus({ unit, remote, baseTip, dependencyState, unstackedBase, unstackedTip, headContains }) {
+  // A fix of a published pull request (pb unit fix) starts at the PR's own head: its base is the PR's business.
+  if (unit.fixOf) return { status: "current" };
   if (unit.stackedOn) {
     if (dependencyState === "CLOSED") refuse(`${unit.stackedOn.unit}'s PR was closed without merging`);
     if (dependencyState !== "OPEN" && dependencyState !== "MERGED") {

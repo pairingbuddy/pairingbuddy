@@ -156,7 +156,7 @@ export const evidenceRefusals = (facts) => reasonsOf(EVIDENCE_CHECKS, facts);
 
 // The target branch: a stacked unit targets its own base (the branch it is stacked on), since pr.base_branch
 // would skip the PR below it; otherwise the configured pr.base_branch, else where the unit started.
-export const targetBranch = (gitConfig, unit) => (unit.stackedOn ? unit.base : (gitConfig.pr?.base_branch ?? unit.base));
+export const targetBranch = (gitConfig, unit) => (unit.stackedOn || unit.fixOf ? unit.base : (gitConfig.pr?.base_branch ?? unit.base));
 
 // A unit branch the argv can carry: not a flag, and neither a forced (+) nor a split (:) refspec. git's own
 // check-ref-format is the CLI's second half of this.
@@ -198,7 +198,7 @@ export function foreignPrReason(view, { branch, target }) {
 export function refreshPrReason(view, { branch, head }) {
   if (view.headRefName !== branch) return `the pull request ${view.url} is from ${view.headRefName}, not the current branch ${branch}`;
   if (view.state !== "OPEN") return `the pull request ${view.url} is ${view.state}, not OPEN`;
-  if (view.headRefOid !== head) return `the pull request ${view.url} is at ${String(view.headRefOid).slice(0, 7)}, which differs from HEAD (${String(head).slice(0, 7)}): push the review fixes first, since pb pr refresh pushes nothing`;
+  if (view.headRefOid !== head) return `the pull request ${view.url} is at ${String(view.headRefOid).slice(0, 7)}, which differs from HEAD (${String(head).slice(0, 7)}): push the review fixes first, since pb pr refresh pushes nothing; pb unit fix opens a unit for them, and pb publish pushes them to this pull request`;
   return null;
 }
 

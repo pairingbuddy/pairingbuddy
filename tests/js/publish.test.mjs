@@ -998,6 +998,18 @@ describe("publish-moved-base-guard", () => {
       assert.deepEqual(gh.calls(), [], `gh was not called (${name})`);
     }
   });
+  test("a-moved-base-is-brought-in-with-the-publish-run-open", () => {
+    const unit = publishableUnit({ approval: "none" });
+    const { repo, branch } = unit;
+    pushFromSecondClone(repo, "moved.txt");
+    assert.equal(publishUnit(unit).result.code, REFUSED, "publish refuses on the moved base");
+
+    pb(repo, "unit", "status");
+
+    assert.equal(git(repo, "rev-list", "--count", "HEAD..origin/main"), "0", "pb unit status brought the base in with the publish run open");
+    assert.equal(readUnitRecord(repo).baseSha, git(repo, "rev-parse", "origin/main"), "the unit records the new base");
+    assert.equal(remoteRef(repo, `refs/heads/${branch}`), null, "nothing was pushed");
+  });
   test("publish-refuses-when-rebased-but-pb-unit-status-not-run", () => {
     const unit = publishableUnit({ approval: "none" });
     const { repo, branch } = unit;
