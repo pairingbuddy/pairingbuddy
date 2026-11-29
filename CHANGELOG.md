@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- With no human to answer, a test that passes before any code no longer stops the run: its writer gets one more try with the evidence, and a second pass keeps it as a regression guard that the report and `pb task end` name as a decision.
 - A unit that adopted an older commit late no longer reads as a rewritten history at its next merge of the base.
 - A pull request body that is too long no longer stops the run: the first draft is told how many words to cut, and `pb pr lint` trims a redraft that is still too long. A draft the lint refuses uses no fix attempt; after three such redrafts the miss is shown at the publish gate. A pr-draft run again starts with no used attempts.
 - `pb unit status` and `pb unit rebase` bring a moved base in while a publish run is open and no stage is running, so a refused publish has a way on.

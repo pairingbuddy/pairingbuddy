@@ -126,6 +126,17 @@ describe("tests the human cut", IN_PARALLEL, () => {
   });
 });
 
+describe("tests kept with no human to ask", IN_PARALLEL, () => {
+  test("the end names each test pb kept as a regression guard, as a decision left to a person", () => {
+    const perTest = { "already-there": { covered: { done: true, after: null, guard: "no-human" } }, "covered-early": { covered: { done: true, after: { test_id: "first", sha: "abc" } } } };
+    const repo = makeRepo({ ledger: { ...FINISHED, tests: { perTest } } });
+
+    const printed = ok(repo);
+
+    assert.deepEqual(printed.guards, [{ id: "already-there", reason: "it passed before any code twice, and no human was there to decide" }]);
+  });
+});
+
 describe("a dirty tree is refused, with the list, and nothing moves", IN_PARALLEL, () => {
   function dirtied() {
     const repo = makeRepo({ tracked: { "b.txt": "b\n", "c.txt": "c\n" } });
