@@ -129,3 +129,12 @@ describe("remap-commits-rule", () => {
     assert.throws(sut, { message: /nullOld3/ }, "the refusal names the recorded commit whose null patch-id could not match");
   });
 });
+
+test("commits that keep their sha are never out of order, however they were recorded", () => {
+  const commit = (sha) => ({ sha, patchId: `p-${sha}` });
+
+  const { mapping, adopted } = remapCommits({ recorded: [commit("b"), commit("c"), commit("a")], range: [commit("a"), commit("b"), commit("c")] });
+
+  assert.deepEqual(mapping, { a: "a", b: "b", c: "c" });
+  assert.deepEqual(adopted, []);
+});
