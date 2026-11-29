@@ -27,8 +27,11 @@ Only one channel can be on at a time. With both on, Pairing Buddy says so at ses
 **Switch to experimental** (in a terminal, then restart Claude Code):
 
 ```bash
+claude plugin marketplace update pairingbuddy-marketplace
 claude plugin disable pairingbuddy@pairingbuddy-marketplace && claude plugin install pairingbuddy-experimental@pairingbuddy-marketplace
 ```
+
+Without the stable plugin installed, run only the `install` part.
 
 **Switch back to stable:**
 
