@@ -1,14 +1,18 @@
 // The repo boundary: a session pb works in stays in its home repo. A push to another repo's URL, a gh call that writes to
 // another repo, and any write or git change inside another repo's checkout are the human's alone. Hooks never call git, so
 // every fact here comes from plain files. Node built-ins only.
-import { readFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { readFileSync, realpathSync, statSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { basename, dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
+import { allowedFolders, isInside } from "./allowed-folders.mjs";
 import { callRepo, ghParts, gitVerb, readsOnly, recognizes } from "./d17.mjs";
 import { commonDirectory, configValue, currentBranch, findRepo, remoteUrl } from "./git-files.mjs";
 import { redacted, scanText } from "./leak-scan.mjs";
 import { toolCalls } from "./shell-calls.mjs";
+import { writtenPaths } from "./shell-writes.mjs";
+import { shellWord } from "./shell-word.mjs";
 
 // host/owner/name in lower case, from any URL form git and gh take, or a bare owner/name (GitHub's). null for a local path.
 export function repoSlug(url) {
@@ -26,6 +30,7 @@ const isNetworkUrl = (url) => (/^[a-z][a-z0-9+.-]*:\/\//i.test(url) && !/^file:/
 export const identityOf = (url, baseDir) => (isNetworkUrl(url) ? repoSlug(url) : resolve(baseDir, url.replace(/^file:\/\//i, "")));
 
 export const HOME_REPO_FILE = "home-repo.json";
+const CLI_PATH = fileURLToPath(new URL("../cli/pb.mjs", import.meta.url));
 
 function recordedSlug(root) {
   try {
@@ -126,13 +131,62 @@ function foreignIdentity(repo, home) {
   return identity === home.slug ? null : identity;
 }
 
-// The reason to deny a write to these paths, or null: none may land in another repo's checkout.
+const isDirectory = (path) => statSync(path, { throwIfNoEntry: false })?.isDirectory() ?? false;
+
+function realOrSame(path) {
+  try {
+    return realpathSync.native(path);
+  } catch {
+    return path;
+  }
+}
+
+// Devices and package managers' caches hold no one's code: writing there is never a write into another repo.
+const CACHES = [".cache", ".npm", ".pnpm-store", ".yarn/cache", ".cargo/registry", ".cargo/git", ".m2/repository", ".gradle/caches", "Library/pnpm", ".local/share/pnpm", "go/pkg/mod", "Library/Caches"];
+const isDeviceOrCache = (target) => isInside(target, "/dev") || CACHES.some((cache) => isInside(target, join(realOrSame(homedir()), cache)));
+
+// A repo under a temp folder with no origin is something the session made to work in: it is no one's checkout.
+function isScratchRepo(repo) {
+  const temps = [tmpdir(), "/tmp", "/var/folders"].map(realOrSame);
+  return remoteUrl(repo.gitDir, "origin") === null && temps.some((temp) => isInside(repo.top, temp));
+}
+
+// A repo's own .git holds its remotes and hooks, so no allowed folder opens it.
+const inGitDirectory = (path) => path.split("/").some((part) => part.toLowerCase() === ".git");
+
+const allowHint = (folder) =>
+  ` If the session should write to that folder (notes, say), only the human can allow it, by typing this at the prompt: !pb human allow-folder add ${shellWord(folder)} (pb's full path is: node ${shellWord(CLI_PATH)}).`;
+
+// The reason to deny a write to these paths, or null: none may land in another repo's checkout, unless the human allowed
+// a folder that holds it.
 export function writeBoundaryDenial(targets, home) {
+  const allowed = allowedFolders();
   for (const target of targets) {
-    const foreign = foreignIdentity(findRepo(dirname(target)), home);
-    if (foreign !== null) return crossRepo(`Writing ${target}`, foreign, home);
+    if (isDeviceOrCache(target)) continue;
+    if (!inGitDirectory(target) && allowed.some((folder) => isInside(target, folder))) continue;
+    const repo = findRepo(isDirectory(target) ? target : dirname(target));
+    const foreign = repo?.gitDir != null && isScratchRepo(repo) ? null : foreignIdentity(repo, home);
+    if (foreign !== null) return `${crossRepo(`Writing ${target}`, foreign, home)}${inGitDirectory(target) ? "" : allowHint(repo.top)}`;
   }
   return null;
+}
+
+// The real path of the deepest part that exists, with the rest as written.
+function realWithMissing(path) {
+  try {
+    return realpathSync.native(path);
+  } catch {
+    return dirname(path) === path ? path : join(realWithMissing(dirname(path)), basename(path));
+  }
+}
+
+// Where a written path lands. Removing or moving a link changes the link, not what it points to.
+function canonicalWrite({ path, link }, canonical) {
+  try {
+    return link ? join(canonical(dirname(path)), basename(path)) : canonical(path);
+  } catch {
+    return path;
+  }
 }
 
 // git remote add|set-url with a URL of another repo: a later push to that remote would leave the home repo.
@@ -156,7 +210,9 @@ function gitElsewhereDenial(call, cwd, home) {
 }
 
 // The reason to deny this Bash command, or null. home is homeRepoOf the run's root.
-export function bashBoundaryDenial({ command, cwd, home }) {
+export function bashBoundaryDenial({ command, cwd, home, canonical = realWithMissing }) {
+  const written = writeBoundaryDenial(writtenPaths(command, cwd).map((write) => canonicalWrite(write, canonical)), home);
+  if (written !== null) return written;
   for (const call of toolCalls(command, ["git", "gh"], recognizes)) {
     if (call.name === "git" && gitVerb(call.rest, call.before).verb === "push") {
       const target = pushTarget(call, cwd);

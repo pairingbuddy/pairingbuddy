@@ -12,6 +12,7 @@ import { SPIKE_SETUP_FILE } from "./unit-files.mjs";
 import { fixesLine, forYou, plainName, stageRun } from "./plain-names.mjs";
 import { CONFIG_GATE, CONFIG_WAIT_LINE, TYPED_FALLBACKS } from "./config-wait.mjs";
 import { HUMAN_WAIT_FILE, withHumanWait } from "./human-wait.mjs";
+import { CRASH_FILE, crashAction, withCrash } from "./crash.mjs";
 
 function nextStep(contract, ledger) {
   if (isStageActive(ledger)) return null;
@@ -120,6 +121,17 @@ function unpublishedAction(root) {
   }
 }
 
+// The run as its views and its session read it: a pb crash stands as its stop (crash.mjs).
+export function seenRun(ledger, taskDir) {
+  const crash = readJsonOr(join(taskDir, CRASH_FILE), undefined);
+  return withCrash(ledger, crash);
+}
+
+export function actionFor(contract, ledger, root, pluginRoot) {
+  if (ledger.crashed !== undefined) return crashAction(ledger.stop, pbCommand(ledger.crashed));
+  return humanLineAction(ledger, root) ?? nextAction(contract, ledger, root, pluginRoot);
+}
+
 // status is null when there is nothing to report but the action. action is null for run state with no open task.
 // owner is null with no owner, and for a ledger that cannot say who owns it.
 // A unit open with no run: the session carries the guidance over and opens the next run. Only a session with no human is
@@ -132,9 +144,9 @@ export function readRun(pluginRoot, root) {
   if (!existsSync(ledgerPath)) return { root, taskDir, running: false, owner: null, lastSeen: null, status: null, action: unpublishedAction(root) };
   try {
     const contract = loadStages(pluginRoot);
-    const ledger = readLedger(ledgerPath);
+    const ledger = seenRun(readLedger(ledgerPath), taskDir);
     const status = runStatus(contract, ledger, join(taskDir, "artifacts"));
-    const action = humanLineAction(ledger, root) ?? nextAction(contract, ledger, root, pluginRoot);
+    const action = actionFor(contract, ledger, root, pluginRoot);
     return { root, taskDir, running: isRunning(ledger), owner: ledger.owner.sessionId, lastSeen: ledger.owner.lastSeen, status, action };
   } catch (e) {
     return { root, taskDir, running: false, owner: null, lastSeen: null, status: null, action: unreadable(root, e) };

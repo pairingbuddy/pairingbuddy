@@ -216,6 +216,9 @@ function parse(text) {
   const commands = [[]];
   const spans = [{ words: [], end: text.length }];
   const substitutions = [];
+  // Beside each command: the files its output redirections name, the paren that ended it, and where its substitutions start.
+  const shapes = [{ redirects: [], ended: "", substitutionsFrom: 0 }];
+  let redirect = false;
   let word = null;
   let wordStart = 0;
   let quote = null;
@@ -229,7 +232,11 @@ function parse(text) {
       commands.at(-1).push(word);
       spans.at(-1).words.push({ start: wordStart, end: i });
     }
-    if (word !== null) dropNextWord = false;
+    if (word !== null) {
+      if (redirect) shapes.at(-1).redirects.push(word);
+      dropNextWord = false;
+      redirect = false;
+    }
     word = null;
   };
 
@@ -284,9 +291,24 @@ function parse(text) {
       if (word !== null && /^\d+$/.test(word)) word = null;
       endWord();
       dropNextWord = true;
+      redirect = char === ">";
+      // `>&2` and `>&-` copy or close a descriptor and name no file; the `&` or `|` of `>&file` and `>|file` is part of it.
+      if (redirect && (text[i + 1] === "&" || text[i + 1] === "|")) {
+        const descriptor = /^&(?:\d+|-)(?![\w.\/-])/.exec(text.slice(i + 1, i + 8));
+        if (descriptor !== null) {
+          redirect = false;
+          dropNextWord = false;
+          i += descriptor[0].length;
+        } else {
+          i += 1;
+        }
+      }
     } else if (SEPARATORS.has(char)) {
       endWord();
       dropNextWord = false;
+      redirect = false;
+      shapes.at(-1).ended = char;
+      shapes.push({ redirects: [], ended: "", substitutionsFrom: substitutions.length });
       spans.at(-1).end = i;
       commands.push([]);
       spans.push({ words: [], end: text.length });
@@ -300,7 +322,7 @@ function parse(text) {
     }
   }
   endWord();
-  return { commands, spans, substitutions };
+  return { commands, spans, substitutions, shapes };
 }
 
 // The words from the command word on, past assignments, keywords and wrappers that run what follows them.
@@ -520,5 +542,24 @@ export function toolCalls(command, names, recognizes) {
       const counts = atCommandWord || (i > start && !TEXT_COMMANDS.has(baseName(run[0])) && recognizes(name, rest));
       return counts ? [{ name, before: words.slice(0, i), rest, atCommandWord, cd }] : [];
     });
+  });
+}
+
+// Every simple command with its redirections, in order, for a reader that follows the working directory. Each is {run,
+// redirects, opens, closes, scripts}: opens and closes mark a subshell's parens around it, and scripts are the command
+// texts it hands to another shell (substitutions, `sh -c`, eval), which start in its directory.
+export function shellCommands(command) {
+  const { commands, substitutions, shapes } = parse(command);
+  return commands.map((words, index) => {
+    const run = fromCommandWord(words);
+    const inner = run.length === 0 ? undefined : innerScript(run);
+    const substituted = substitutions.slice(shapes[index].substitutionsFrom, shapes[index + 1]?.substitutionsFrom);
+    return {
+      run,
+      redirects: shapes[index].redirects,
+      opens: shapes[index - 1]?.ended === "(",
+      closes: shapes[index].ended === ")",
+      scripts: inner === undefined ? substituted : [...substituted, inner],
+    };
   });
 }

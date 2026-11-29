@@ -422,6 +422,8 @@ function buildPlainView(inputs: Inputs): View {
     return { ...base, waiting: true, band, rows: { ...rows, now: `needs you: ${waitWhat(ledger.needsHuman)}` } }
   }
   if (running) return { ...base, rows }
+  // A pb crash between stages is loud like a stop in a stage: no step is coming.
+  if (ledger.crashed !== undefined) return { ...base, waiting: true, band: named.filter((segment: Segment) => segment.id === 'needsYou'), rows }
   // A live run with no active stage is between steps, never idle.
   const between = betweenText(ledger)
   return { ...base, between, rows: ledger.stop ? rows : { ...rows, now: between } }

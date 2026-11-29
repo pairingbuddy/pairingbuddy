@@ -149,6 +149,6 @@ export function rebasedUnitRepo({ suiteExitCode = 0, reconcile = "rebase", secon
   const newMain = pushFromSecondClone(repo, "other.txt");
   git("fetch", "-q", "origin");
   if (reconcile === "merge") git("merge", "--no-ff", "-q", "-m", "merge origin/main", "origin/main");
-  else git("rebase", "--onto", "origin/main", oldBase, unit.branch);
+  else if (reconcile === "rebase") git("rebase", "--onto", "origin/main", oldBase, unit.branch);
   return { repo, unitFile, unitBefore, branch: unit.branch, oldBase, oldFirst, oldSecond, newMain, newFirst: git("rev-parse", "HEAD~1"), newSecond: git("rev-parse", "HEAD") };
 }

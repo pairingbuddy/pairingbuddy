@@ -2,7 +2,8 @@
 // pb: deterministic workflow CLI. Verbs live in the VERBS table; later tasks add more.
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { appendFileSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, posix, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
@@ -34,8 +35,9 @@ import { isHumanTitle, parsePlan, planStep, unitStates } from "../shared-node/pl
 import { shellWord } from "../shared-node/shell-word.mjs";
 import { findRunRoot } from "../shared-node/run-root.mjs";
 import { HUMAN_WAIT_FILE, humanLinesIn } from "../shared-node/human-wait.mjs";
+import { CRASH_FILE } from "../shared-node/crash.mjs";
 import { KEY_TOKEN, buildKey, parseKey } from "../shared-node/keys.mjs";
-import { nextAction, runStatus, statusText } from "../shared-node/next-action.mjs";
+import { runStatus, statusText, actionFor, seenRun } from "../shared-node/next-action.mjs";
 import { stageRun } from "../shared-node/plain-names.mjs";
 import { needsTestSelection } from "../shared-node/stage-graph.mjs";
 import { LENS_MAP, buildReport, rolledBackCount, closeStage, finishProblems, keptIntakeReturn, lensRecordOf, newestReturn, newestReturnMatching, perTestOf, readReportOf, readReturn, refactorSteps, returnsAt, standingScenariosKey, standingScope, unknownSpend, writeReport } from "../shared-node/stage-run.mjs";
@@ -43,6 +45,7 @@ import { FAILED_STATUS, REDO_STATUS, safetyNetStages, graphFor, isStageActive, i
 import { declaredRenames, splitId } from "../shared-node/test-renames.mjs";
 import { ConfigHashChanged, TestRunRefused, collectedNoTest, cycleRun, failedRunsText, ranNoTest, fullSuitePlans, hasSelector, lintNote, meetsStep, readTestConfig, selectorAdvice, runPlan, runRecord, selectedPlans, testDirectoryOf, testPlan, testRows, validatedConfigHash } from "../shared-node/test-run.mjs";
 import { missingLabels, missingLabelText } from "../shared-node/pr-labels.mjs";
+import { addAllowedFolder, allowedFolders, isInside, removeAllowedFolder } from "../shared-node/allowed-folders.mjs";
 import { allowLeak, leakRefusalText, outgoingFindings, pendingLeaks } from "../shared-node/leak-check.mjs";
 import { HOME_REPO_FILE, authorEmails, crossRepo, homeRepoOf, identityOf } from "../shared-node/repo-boundary.mjs";
 import { ATTEMPT_CAP, COMMIT_FAILED, COMMIT_PLAN_UNUSABLE, MISSING_ARTIFACT, NO_SELECTOR_TEMPLATE, PR_LABEL_MISSING, RED_PASSES, STAGE_STOP_REASONS } from "../shared-node/stop-codes.mjs";
@@ -1089,6 +1092,24 @@ function humanLeak(args) {
   return { ok: true, allowed: { n, kind: finding.kind, shown: finding.shown, where: finding.where }, next: "Tell the session to go on: pb publish lets this hit through" };
 }
 
+// pb human allow-folder add|remove|list [<path>]: the folders outside a run's home repo that sessions may write files to.
+// It needs no repo. The gate refuses it from a model and keeps every agent out of the list itself.
+function humanAllowFolder(args) {
+  const [action, path] = args;
+  const ok = (action === "list" && args.length === 1) || ((action === "add" || action === "remove") && args.length === 2 && path !== "");
+  if (!ok) throw new UsageError("usage: pb human allow-folder add <folder> | remove <folder> | list");
+  if (action === "list") return { ok: true, folders: allowedFolders() };
+  const folder = resolve(path.replace(/^~(?=\/|$)/, homedir()));
+  if (action === "remove") {
+    if (!removeAllowedFolder(folder)) throw new Refusal(`${folder} is not an allowed folder. Nothing was changed`);
+    return { ok: true, removed: folder, folders: allowedFolders() };
+  }
+  if (!statSync(folder, { throwIfNoEntry: false })?.isDirectory()) throw new Refusal(`${folder} is not a folder. Nothing was allowed`);
+  const real = realpathSync.native(folder);
+  if (isInside(realpathSync.native(homedir()), real)) throw new Refusal(`${real} holds your whole home folder: allow only the folder the session needs. Nothing was allowed`);
+  return { ok: true, added: addAllowedFolder(real), folders: allowedFolders(), next: "Sessions may now write files there. git commit, git push and gh there stay yours" };
+}
+
 // pb human task done <n|title> [--plan <plan.md>]: the human finished plan task n by hand, or a run did it without being
 // linked to the plan. Its box is ticked and "Done by hand: accepted" is written under it, so pb plan next counts it as
 // done and goes on. The plan is the open unit's when --plan is left out. The gate refuses pb human from a model.
@@ -2080,9 +2101,9 @@ function status(args) {
   if (withAction && !hasRun()) return noRunAnswer();
   const { root, path } = runLedgerPath();
   const contract = loadStages(PLUGIN_ROOT);
-  const ledger = readLedger(path);
+  const ledger = seenRun(readLedger(path), dirname(path));
   const state = runStatus(contract, ledger, artifactsDirOf(root));
-  const result = withAction ? { ok: true, ...state, action: nextAction(contract, ledger, root, PLUGIN_ROOT) } : { ok: true, ...state };
+  const result = withAction ? { ok: true, ...state, action: actionFor(contract, ledger, root, PLUGIN_ROOT) } : { ok: true, ...state };
   if (args.includes("--json") || !process.stdout.isTTY) return result;
   return new PlainText(statusText(state, { owner: ledger.owner.sessionId, lastSeen: ledger.owner.lastSeen, action: result.action }));
 }
@@ -2807,7 +2828,10 @@ async function unitStatus() {
 function adoptHumanCommits(root, unit) {
   if (openRunOf(root) !== null) return [];
   const adopted = runGit(root, ["rev-list", "--reverse", `${unit.baseSha}..HEAD`], { context: "nothing was written" }).split("\n").filter((sha) => sha && !unit.commits.includes(sha));
-  if (adopted.length > 0) writeJsonAtomic(unitPathOf(root), { ...unit, commits: [...unit.commits, ...adopted], humanCommits: [...(unit.humanCommits ?? []), ...adopted] });
+  if (adopted.length === 0) return adopted;
+  const { foreignMerges, baseMerges } = mergesIn(root, `${unit.baseSha}..HEAD`, [unit.baseSha]);
+  refusingAs(() => remapCommits({ recorded: [], range: [], foreignMerges }));
+  writeJsonAtomic(unitPathOf(root), withBaseMerges(root, { ...unit, commits: [...unit.commits, ...adopted], humanCommits: [...(unit.humanCommits ?? []), ...adopted] }, baseMerges));
   return adopted;
 }
 
@@ -2839,15 +2863,20 @@ function rebasedWhenItCan(root, unit, gitConfig, result) {
   return baseStatusFor(root, unit, gitConfig);
 }
 
-// git rebase --onto the base's remote tip. A rebase that stops on a conflict is aborted, so the branch is as it was, and
-// the refusal names the conflicting files.
+// git rebase --onto the base's remote tip; a branch that has already merged its base is brought up by another merge, since
+// a rebase would replay the merged work. Either one that stops on a conflict is aborted, so the branch is as it was, and
+// the refusal names the conflicting files and the way through.
 function rebaseOntoBase(root, unit, gitConfig, result) {
-  const rebase = spawnSync("git", ["rebase", "--onto", `${gitConfig.remote}/${result.base}`, result.from, unit.branch], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
-  if (rebase.status === 0) return;
+  const target = `${gitConfig.remote}/${result.base}`;
+  const merging = (tryGit(root, ["rev-list", "--merges", "--first-parent", `${unit.baseSha}..HEAD`]) ?? "") !== "";
+  const how = merging ? "merge" : "rebase";
+  const argv = merging ? ["merge", "--no-edit", target] : ["rebase", "--onto", target, result.from, unit.branch];
+  const done = spawnSync("git", argv, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  if (done.status === 0) return;
   const conflicts = (tryGit(root, ["diff", "--name-only", "--diff-filter=U"]) ?? "").split("\n").filter(Boolean);
-  spawnSync("git", ["rebase", "--abort"], { cwd: root, stdio: "ignore" });
-  const where = conflicts.length > 0 ? `these files conflict: ${conflicts.join(", ")}` : (rebase.stderr || rebase.stdout).trim().split("\n").at(-1);
-  throw new Refusal(`the rebase of ${unit.branch} onto ${gitConfig.remote}/${result.base} stopped on a conflict, so it was aborted and the branch is as it was. A human resolves it, ${where}`);
+  spawnSync("git", [how, "--abort"], { cwd: root, stdio: "ignore" });
+  const where = conflicts.length > 0 ? `these files conflict: ${conflicts.join(", ")}` : (done.stderr || done.stdout).trim().split("\n").at(-1);
+  throw new Refusal(`the ${how} of ${unit.branch} ${merging ? "with" : "onto"} ${target} stopped on a conflict, so it was aborted and the branch is as it was; ${where}. To go on: run git merge ${target}, resolve those files, commit the merge, then run ${pbCommand("unit status")}; G:publish shows you what was resolved`);
 }
 
 // The patch-id of a commit's change. run reads the diff with the shared output limit, past the default 1 MB.
@@ -2874,13 +2903,33 @@ function remappedUnit(root, unit, result) {
   const gitLines = (args) => runGit(root, args, { context: "nothing was written" }).split("\n").filter(Boolean);
   const range = `${result.baseSha}..HEAD`;
   const rangeCommits = gitLines(["rev-list", "--reverse", range]).map((sha) => ({ sha, patchId: patchIdOf(root, sha) }));
-  const merges = gitLines(["rev-list", "--merges", range]);
+  const { foreignMerges, baseMerges } = mergesIn(root, range, [result.baseSha, unit.baseSha]);
   const recorded = unit.commits.map((sha) => ({ sha, patchId: patchIdOf(root, sha) }));
-  const { mapping, adopted } = refusingAs(() => remapCommits({ recorded, range: rangeCommits, merges }));
+  const { mapping, adopted } = refusingAs(() => remapCommits({ recorded, range: rangeCommits, foreignMerges }));
   const remap = (sha) => mapping[sha] ?? (sha === unit.baseSha ? result.baseSha : sha);
   const humanCommits = [...(unit.humanCommits ?? []).map(remap), ...adopted];
   const remapped = { ...unit, commits: [...unit.commits.map(remap), ...adopted], tasks: unit.tasks.map((task) => ({ ...task, headSha: remap(task.headSha) })) };
-  return { unit: humanCommits.length === 0 ? remapped : { ...remapped, humanCommits }, adopted };
+  return { unit: withBaseMerges(root, humanCommits.length === 0 ? remapped : { ...remapped, humanCommits }, baseMerges), adopted };
+}
+
+// The merge commits of a range, told apart: a two-parent merge with at most one parent outside the base brings the base
+// in; every other merge brings in something pb never saw.
+function mergesIn(root, range, baseShas) {
+  const onBase = (sha) => baseShas.some((base) => tryGit(root, ["merge-base", "--is-ancestor", sha, base]) !== null);
+  const merges = runGit(root, ["rev-list", "--merges", "--parents", range], { context: "nothing was written" }).split("\n").filter(Boolean).map((line) => line.split(" "));
+  const bringsBase = ([, ...parents]) => parents.length === 2 && parents.filter((parent) => !onBase(parent)).length <= 1;
+  return { baseMerges: merges.filter(bringsBase).map(([sha]) => sha).reverse(), foreignMerges: merges.filter((merge) => !bringsBase(merge)).map(([sha]) => sha) };
+}
+
+// The unit's base merges, each with the files whose merged content is not what git would have made by itself: those were
+// written by hand, so no review has seen them.
+function withBaseMerges(root, unit, shas) {
+  const known = unit.baseMerges ?? [];
+  const fresh = shas.filter((sha) => !known.some((merge) => merge.sha === sha)).map((sha) => ({
+    sha,
+    resolved: runGit(root, ["log", "-1", "--remerge-diff", "--name-only", "--format=", sha], { context: "nothing was written" }).split("\n").filter(Boolean),
+  }));
+  return fresh.length === 0 ? unit : { ...unit, baseMerges: [...known, ...fresh] };
 }
 
 // The full suite at the rebased HEAD, recorded as passed and the head it ran at.
@@ -3435,7 +3484,7 @@ export const VERBS = {
   rollback,
   snapshot,
   "unit open": unitOpen, "unit status": unitStatus, "unit rebase": unitRebase, "git doctor": gitDoctor, "pr lint": prLint,
-  "run open": runOpen, "pr refresh": prRefresh, "gate eval": gateEval, "human approve": humanApprove, "human abandon": humanAbandon, "human reopen": humanReopen, "human cut-test": humanCutTest, "human adopt": humanAdopt, "human approve-config": humanApproveConfig, "human accept": humanAccept, "human answer": humanAnswer, "human config": humanConfig, "human leak": humanLeak, "human task": humanTask, test: runTests, checkpoint,
+  "run open": runOpen, "pr refresh": prRefresh, "gate eval": gateEval, "human approve": humanApprove, "human abandon": humanAbandon, "human reopen": humanReopen, "human cut-test": humanCutTest, "human adopt": humanAdopt, "human approve-config": humanApproveConfig, "human accept": humanAccept, "human answer": humanAnswer, "human config": humanConfig, "human leak": humanLeak, "human task": humanTask, "human allow-folder": humanAllowFolder, test: runTests, checkpoint,
   "plan next": planNext, "question settle": questionSettle, "question add": questionAdd, "config propose": configPropose, "final-check": finalCheck, "guidance record": guidanceRecord, "stage finish": stageFinish, "stage stop": stageStop, "tdd state": tddState, "refactor state": refactorState, "spike state": spikeState, "spike write": spikeWrite, "spike setup": spikeSetup, "stage fail": stageFail, "stage release": stageRelease, "stage report": stageReport, "artifact check": artifactCheck, status, "task end": taskEnd, publish,
 };
 
@@ -3498,17 +3547,46 @@ function clearHumanWait(name) {
   }
 }
 
+// The open run's crash file, else undefined: with no run open there is no view to tell.
+function crashPath() {
+  const root = findRunRoot(process.cwd());
+  const task = root === null ? null : join(root, ".pairingbuddy", "run", "task");
+  return task !== null && existsSync(task) ? join(task, CRASH_FILE) : undefined;
+}
+
+// Never throws: the failure must reach the session whatever happens here.
+function keepCrash(name, e) {
+  try {
+    const path = crashPath();
+    if (path !== undefined) writeFileSync(path, `${JSON.stringify({ verb: name, message: String(e?.message ?? e), at: new Date().toISOString() }, null, 2)}\n`);
+  } catch {
+    // The failure stands as it is.
+  }
+}
+
+function clearCrash(name) {
+  try {
+    const path = crashPath();
+    if (path !== undefined && existsSync(path) && JSON.parse(readFileSync(path, "utf8")).verb === name) rmSync(path, { force: true });
+  } catch {
+    // A crash file that does not read is overwritten by the next crash, and goes with the run.
+  }
+}
+
 const REFUSALS = [Refusal, LedgerRefused, TestRunRefused, CheckpointRefused, PlanRefused, RollbackRefused];
 
 async function runVerb(name, args) {
   try {
     const result = await VERBS[name](args);
     clearHumanWait(name);
+    clearCrash(name);
     return result;
   } catch (e) {
     if (e instanceof LedgerShaMismatch) throw keptWait(name, new Refusal(shaMismatchRemedy(e.message, findRunRoot(process.cwd()))));
     if (e instanceof ConfigHashChanged) throw keptWait(name, configWait(e));
-    throw REFUSALS.some((kind) => e instanceof kind) ? keptWait(name, e) : e;
+    if (REFUSALS.some((kind) => e instanceof kind)) throw keptWait(name, e);
+    if (!(e instanceof UsageError)) keepCrash(name, e);
+    throw e;
   }
 }
 

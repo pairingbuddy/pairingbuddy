@@ -1,6 +1,7 @@
 // The facts a gate question shows, read by pb gate eval from where the run already keeps them, so the stored question
 // carries them and no session can change or misreport them. A fact that cannot be read is left out, never guessed.
 // Node built-ins only.
+import { suggestedAnswers } from "./questions.mjs";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -125,7 +126,11 @@ function doubtsOf(root, ledger, contract) {
   const open = openDoubts(contract, ledger, root);
   if (open === null || open.length === 0) return undefined;
   // A reviewer's doubt keeps the stage it reviewed, so the report can say which review raised it.
-  const doubts = open.map(({ file, ambiguity, options }) => ({ step: stepOf(file), ...reviewedStage(file), ambiguity: text(ambiguity), ...(options?.length ? { options } : {}) }));
+  // Agents write these returns: only the fields the ledger knows go in, and the answers as the dialog can offer them.
+  const doubts = open.map(({ file, ambiguity, options }) => {
+    const suggested = suggestedAnswers(options);
+    return { step: stepOf(file), ...reviewedStage(file), ambiguity: text(ambiguity), ...(suggested.length > 0 ? { options: suggested } : {}) };
+  });
   return doubts.every(({ step, ambiguity }) => step !== undefined && ambiguity !== undefined) ? doubts : undefined;
 }
 
