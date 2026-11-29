@@ -23,7 +23,18 @@ function removeNamed(runDir, wanted) {
 export const abandonRun = (runDir) => removeNamed(runDir, null);
 
 // Keep local: only the unit's own files go, so a later unit cannot pick up this one's body or lint result. The task stays.
-export const closeUnit = (runDir) => removeNamed(runDir, UNIT_FILES);
+export function closeUnit(runDir) {
+  keepPlanQuestions(runDir);
+  return removeNamed(runDir, UNIT_FILES);
+}
+
+// The plan's own questions outlive the unit that carried them: the unanswered ones go back to the plan-level list.
+function keepPlanQuestions(runDir) {
+  const unitPath = join(runDir, "unit.json");
+  if (!existsSync(unitPath)) return;
+  const kept = (JSON.parse(readFileSync(unitPath, "utf8")).questions ?? []).filter(({ gate, answer }) => gate === "plan" && answer === undefined);
+  if (kept.length > 0) writeFileSync(join(runDir, PLAN_QUESTIONS_FILE), `${JSON.stringify({ questions: kept }, null, 2)}\n`);
+}
 
 // Where an ended run is kept for the report of its whole task: under the reports folder, which task cleanup keeps.
 export const KEPT_RUNS = ["reports", "runs"];
@@ -135,6 +146,29 @@ export function deferQuestionsInUnit(root, { gate, task, doubts }) {
   renameSync(temp, path);
 }
 
+// The questions the session raised with no unit open: about the plan, not a unit's work.
+export const PLAN_QUESTIONS_FILE = "plan-questions.json";
+const planQuestionsPath = (root) => join(root, ".pairingbuddy", "run", PLAN_QUESTIONS_FILE);
+
+// A unit that opens carries the plan-level questions, so the human sees them beside its own.
+export function takePlanQuestions(root) {
+  const path = planQuestionsPath(root);
+  if (!existsSync(path)) return;
+  const unitPath = join(root, ".pairingbuddy", "run", "unit.json");
+  const unit = JSON.parse(readFileSync(unitPath, "utf8"));
+  writeJson(unitPath, { ...unit, questions: [...(unit.questions ?? []), ...(JSON.parse(readFileSync(path, "utf8")).questions ?? [])] });
+  rmSync(path);
+}
+
+// Adds the session's question to the plan-level list. Returns the list's record.
+export function addPlanQuestion(root, { task, ambiguity }) {
+  const path = planQuestionsPath(root);
+  const current = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {};
+  const record = addQuestions(current, { gate: "plan", task, doubts: [{ step: "the session", ambiguity }] });
+  writeJson(path, record);
+  return record;
+}
+
 // The human approved G:publish over the unit's questions: they are answered, so they leave the unit. The gate record keeps
 // them (askedDoubts). No unit open, or none held, writes nothing.
 export function clearQuestionsInUnit(root) {
@@ -142,6 +176,8 @@ export function clearQuestionsInUnit(root) {
   if (!existsSync(path)) return;
   const { questions, questionsMore, ...unit } = JSON.parse(readFileSync(path, "utf8"));
   if (questions === undefined && questionsMore === undefined) return;
+  const plans = (questions ?? []).filter(({ gate }) => gate === "plan");
+  if (plans.length > 0) unit.questions = plans;
   const temp = `${path}.${process.pid}.tmp`;
   writeFileSync(temp, `${JSON.stringify(unit, null, 2)}\n`);
   renameSync(temp, path);
@@ -157,7 +193,8 @@ const writeJson = (path, value) => {
 // guidance every step that starts from now reads, so it takes effect between steps and never mid-step. Returns the
 // question and how many stay open. Throws a QuestionRefused with no unit open, no such question or no answer.
 export function answerQuestionInUnit(root, n, text, at = new Date().toISOString()) {
-  const path = join(root, ".pairingbuddy", "run", "unit.json");
+  const unitPath = join(root, ".pairingbuddy", "run", "unit.json");
+  const path = existsSync(unitPath) ? unitPath : planQuestionsPath(root);
   if (!existsSync(path)) throw new QuestionRefused("no unit is open, so there is no question for you to answer");
   const unit = answerQuestion(JSON.parse(readFileSync(path, "utf8")), n, text, at);
   writeJson(path, unit);

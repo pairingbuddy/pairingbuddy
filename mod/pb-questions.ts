@@ -8,6 +8,8 @@ import { REPORTS_DIR } from './report'
 // them one dialog at a time, or see them all on a page first. The mod only reads: an answer is recorded by pb human answer,
 // run as a process, never written here.
 const UNIT = '.pairingbuddy/run/unit.json'
+// With no unit open, the questions about the plan.
+const PLAN_QUESTIONS = '.pairingbuddy/run/plan-questions.json'
 
 type Question = { task?: unknown; step?: unknown; ambiguity?: unknown; answer?: unknown; options?: unknown }
 type UnitRecord = { unit?: unknown; questions?: Question[]; questionsMore?: unknown }
@@ -15,13 +17,16 @@ type UnitRecord = { unit?: unknown; questions?: Question[]; questionsMore?: unkn
 const oneLine = (text: unknown) => String(text ?? '').replace(/\s+/g, ' ').trim()
 const isAnswered = (question: Question) => typeof question.answer === 'string'
 
-async function unitRecord($: EngineInterface): Promise<UnitRecord | null> {
+async function recordAt($: EngineInterface, file: string): Promise<UnitRecord | null> {
   try {
-    const unit = JSON.parse(await $.fs.read(`${await $.session.root()}/${UNIT}`))
-    return unit && typeof unit === 'object' ? unit : null
+    const record = JSON.parse(await $.fs.read(`${await $.session.root()}/${file}`))
+    return record && typeof record === 'object' ? record : null
   } catch {
     return null
   }
+}
+async function unitRecord($: EngineInterface): Promise<UnitRecord | null> {
+  return (await recordAt($, UNIT)) ?? recordAt($, PLAN_QUESTIONS)
 }
 
 // The walk's own choices, after any suggested answers; typed words are the answer itself.

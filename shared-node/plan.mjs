@@ -29,6 +29,8 @@ import { isHumanTitle } from "./plan-text.mjs";
 
 // The line pb human task done writes under a task's box (plan-boxes.mjs HAND_DONE_LINE), alone on its body line.
 const HAND_DONE = /^Done by hand: accepted$/m;
+// The line pb human task skip writes there (plan-boxes.mjs SKIPPED_LINE), with the reason.
+const SKIPPED = /^Skipped by the human:/m;
 
 export { isHumanTitle };
 
@@ -108,7 +110,9 @@ function continuesBody(line) {
 // A task as the plan reports it: with its unit and tracer.
 const taskInUnit = ({ unit, tracer }, { title, body }) => ({ unit, tracer, title, body });
 
-const firstUncheckedTask = (unit) => unit.tasks.find(({ checked }) => !checked);
+// A task still to do: unticked, and not one the human held or dropped.
+const isPending = ({ checked, skipped }) => !checked && !skipped;
+const firstUncheckedTask = (unit) => unit.tasks.find(isPending);
 
 // The first unchecked task in document order with its unit and tracer, or null when every task is checked.
 function firstUnchecked(units) {
@@ -258,7 +262,10 @@ export function parsePlan(text) {
     openBody = { task, lines: [] };
   }
   closeBody();
-  for (const task of units.flatMap((u) => u.tasks)) if (HAND_DONE.test(task.body)) task.handDone = true;
+  for (const task of units.flatMap((u) => u.tasks)) {
+    if (HAND_DONE.test(task.body)) task.handDone = true;
+    if (!task.checked && SKIPPED.test(task.body)) task.skipped = true;
+  }
   const misplaced = directUnits.filter(({ owner }) => groupedTracers.has(owner)).map(({ opened }) => opened);
   const unitsOut = units.filter((u) => !misplaced.includes(u));
   return { units: unitsOut, tracers, next: firstUnchecked(unitsOut), problems: formatProblems(strays, misplaced, unitsOut, repeatedDepends, text) };
@@ -277,23 +284,26 @@ const handTicked = (unit, recorded) => unit.tasks.filter((task) => task.checked 
 // What a hand-ticked stop adds: the hand-ticked task titles, and the unchecked titles when every unchecked task is a human's.
 function handTickedStop(unit, recorded) {
   const stop = { tasks: handTicked(unit, recorded) };
-  const unchecked = unit.tasks.filter(({ checked }) => !checked);
+  const unchecked = unit.tasks.filter(isPending);
   if (unchecked.every(({ human }) => human)) stop.humanLeft = unchecked.map(({ title }) => title);
   return stop;
 }
 
 // The per-unit state:
 //   published   - the unit has a PR: line.
-//   open        - it has unchecked tasks and every checked non-human one has a record.
+//   open        - it has unchecked, unskipped tasks and every checked non-human one has a record.
 //   hand-ticked - it has a checked non-human task with no record, next to unchecked ones.
-//   accepted    - it is fully checked and marked Legacy: accepted.
+//   accepted    - it is fully checked and marked Legacy: accepted, or the human skipped every agent task in it.
 //   unpublished - it is fully checked, has an agent task, and every agent task is recorded (human tasks need no record).
 //   legacy      - it is fully checked and an agent task has no record, or it has no agent task.
 function unitState(unit, recorded) {
   if (unit.pr) return "published";
-  if (unit.tasks.some((task) => !task.checked)) return handTicked(unit, recorded).length > 0 ? "hand-ticked" : "open";
+  if (unit.tasks.some(isPending)) return handTicked(unit, recorded).length > 0 ? "hand-ticked" : "open";
   if (unit.legacy) return "accepted";
-  const agentTasks = unit.tasks.filter((task) => !task.human);
+  const kept = unit.tasks.filter((task) => !task.skipped);
+  // A unit whose every task the human skipped, or skipped all but ticked [HUMAN] ones, has nothing to publish.
+  if (kept.length < unit.tasks.length && kept.every((task) => task.human)) return "accepted";
+  const agentTasks = kept.filter((task) => !task.human);
   return agentTasks.length > 0 && agentTasks.every((task) => recorded.has(task.title) || task.handDone) ? "unpublished" : "legacy";
 }
 

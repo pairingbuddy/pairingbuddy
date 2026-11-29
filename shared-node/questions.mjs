@@ -45,6 +45,16 @@ export function openQuestions(unit) {
   return { kept, more, count: kept.length + more };
 }
 
+// The open questions G:publish asks: a question about the plan (gate "plan", carried from between units) is not about
+// this unit's work, so it never holds its pull request.
+export function publishQuestions(unit) {
+  return openQuestions(unit).kept.filter(({ gate }) => gate !== "plan");
+}
+
+export function publishQuestionCount(unit) {
+  return publishQuestions(unit).length + openQuestions(unit).more;
+}
+
 // The unit with the human's answer on its question number n (1-based, as /pb-questions shows them). The question stays on the
 // list, so G:publish can show it as handled. Throws a QuestionRefused when there is no such question or no answer.
 export function answerQuestion(unit, n, text, at) {

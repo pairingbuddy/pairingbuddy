@@ -245,7 +245,7 @@ function unitRows(rows: TreeRow[], unit: PlanUnit, group: number, state: string 
   for (const task of unit.tasks) {
     const inProgress = !task.checked && task.title === building
     const human = inProgress ? '' : humanWords(task, focus.reached)
-    const props = inProgress ? LIT : human ? NEEDS_PERSON_PROPS : undefined
+    const props = inProgress ? LIT : human && !task.skipped ? NEEDS_PERSON_PROPS : undefined
     const row = push([{ text: taskRow(task, inProgress, human, contentIndent, width), ...(props ? { props } : {}) }], [...header, ...facts], { checked: task.checked })
     if (task === focus.task) focus.row = row
   }

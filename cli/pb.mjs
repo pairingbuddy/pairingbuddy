@@ -17,14 +17,14 @@ import { KINDS, LEDGER_VERSION, UNOWNED, isPublishRun, isRefreshRun, ownerAgeMs,
 import { GitConfigRefused, baseBranch, defaultBranchOf, gitConfigPath, isBranchProtected, loadGitConfig, protectedBranches, readGitConfig, validateGitConfig } from "../shared-node/gitconf.mjs";
 import { doctorWarnings } from "../shared-node/git-doctor.mjs";
 import { outsideGlobs } from "../shared-node/glob-match.mjs";
-import { PlanRefused, boxesUnder, planFile, replaceFile, tickPlanBox, withHandDone, writePrLine } from "../shared-node/plan-boxes.mjs";
+import { PlanRefused, boxesUnder, planFile, replaceFile, tickPlanBox, withHandDone, withSkipped, writePrLine } from "../shared-node/plan-boxes.mjs";
 import { humanTasksLeft } from "../shared-node/plan-text.mjs";
 import { KEPT_LOCAL_REASON, NO_COMMITS_REASON, PR_URL, branchShapeProblem, foreignPrReason, prCreateArgv, prEditArgv, prRefreshViewArgv, prViewArgv, publishSteps, pushArgv, recordedSuites, recordedTasks, refreshPrReason, targetBranch, untickedTasks, upstreamArgv, unitRefPrefix } from "../shared-node/publish.mjs";
 import { UnitStatusRefused, unitStatus as baseStatusOf } from "../shared-node/unit-status.mjs";
 import { remapCommits } from "../shared-node/rebase-map.mjs";
 import { UnitRefused, newTaskRecord, newUnit, renderBranch } from "../shared-node/unit.mjs";
-import { QuestionRefused, addQuestions, answeredQuestions } from "../shared-node/questions.mjs";
-import { SPIKE_SETUP_FILE, UnitConfigRefused, abandonRun, acceptConfigInUnit, pinGitConfigInUnit, answerQuestionInUnit, clearQuestionsInUnit, settleQuestionInUnit, closeUnit, deferQuestionsInUnit, endRun, keepRun, KEPT_RUNS, keptAcceptedConfigHash, unitIsOpen } from "../shared-node/unit-files.mjs";
+import { QuestionRefused, addQuestions, answeredQuestions, openQuestions } from "../shared-node/questions.mjs";
+import { SPIKE_SETUP_FILE, UnitConfigRefused, abandonRun, addPlanQuestion, acceptConfigInUnit, pinGitConfigInUnit, answerQuestionInUnit, clearQuestionsInUnit, settleQuestionInUnit, closeUnit, deferQuestionsInUnit, takePlanQuestions, endRun, keepRun, KEPT_RUNS, keptAcceptedConfigHash, unitIsOpen } from "../shared-node/unit-files.mjs";
 import { OUTPUT_MAX_BUFFER } from "../shared-node/output-buffer.mjs";
 import { CHANGED_FILE, CORPUS_FILE, GIT_ENV, SUBJECT_DIFF_FILE, boundDiff, buildCorpus, changedArgv, namedFiles, nearestFiles, parseChanged, parseTracked, repoRelative, subjectDiffArgv, subjectStatArgv, trackedFilesArgv } from "../shared-node/snapshot.mjs";
 import { RollbackRefused, pathsOfCommit, removeCreated, rollbackCommitted, rollbackUncommitted } from "../shared-node/rollback.mjs";
@@ -987,12 +987,15 @@ function questionAdd(args) {
   const text = at === -1 ? "" : args.slice(at + 1).join(" ").trim();
   if (at !== 0 || text === "") throw new UsageError(usage);
   const root = toplevel();
-  if (!existsSync(unitPathOf(root))) throw new Refusal("no unit is open, so there is no list of questions to add it to. Nothing was touched");
+  const counted = (record) => ({ ok: true, added: true, open: openQuestions(record).count });
   const path = ledgerPathOf(root);
   const task = existsSync(path) ? taskTitleOf(readLedger(path)) : "between tasks";
+  if (!existsSync(unitPathOf(root))) {
+    ensureRunRoot(root);
+    return counted(addPlanQuestion(root, { task: "the plan", ambiguity: text }));
+  }
   deferQuestionsInUnit(root, { gate: "session", task, doubts: [{ step: "the session", ambiguity: text }] });
-  const unit = JSON.parse(readFileSync(unitPathOf(root), "utf8"));
-  return { ok: true, added: true, open: (unit.questions?.length ?? 0) + (unit.questionsMore ?? 0) };
+  return counted(JSON.parse(readFileSync(unitPathOf(root), "utf8")));
 }
 
 // The config file's own object with the change made, checked as pb checks the file when it loads it. Throws a Refusal.
@@ -1113,23 +1116,25 @@ function humanAllowFolder(args) {
 // pb human task done <n|title> [--plan <plan.md>]: the human finished plan task n by hand, or a run did it without being
 // linked to the plan. Its box is ticked and "Done by hand: accepted" is written under it, so pb plan next counts it as
 // done and goes on. The plan is the open unit's when --plan is left out. The gate refuses pb human from a model.
-const TASK_NUMBER = /^Task\s+(\d+)\b/i;
+const TASK_NUMBER = /^Task\s+(\d+[a-z]?)\b/i;
 
 function humanTaskArgs(args) {
-  const usage = "usage: pb human task done <task number or title> [--plan <plan.md>]";
-  const [action, which, planFlag, plan] = args;
-  const ok = action === "done" && typeof which === "string" && which !== "" && !which.startsWith("-") && (args.length === 2 || (args.length === 4 && planFlag === "--plan" && !plan.startsWith("-")));
+  const usage = "usage: pb human task done <task number or title> [--plan <plan.md>] | pb human task skip <task number or title> [reason] [--plan <plan.md>]";
+  const at = args.indexOf("--plan");
+  const plan = at === -1 ? null : (args[at + 1] ?? "");
+  const [action, which, ...reason] = at === -1 ? args : [...args.slice(0, at), ...args.slice(at + 2)];
+  const ok = ["done", "skip"].includes(action) && typeof which === "string" && which !== "" && !which.startsWith("-") && (action === "skip" || reason.length === 0) && (plan === null || (plan !== "" && !plan.startsWith("-")));
   if (!ok) throw new UsageError(usage);
-  return { which, plan: args.length === 4 ? plan : null };
+  return { action, which, plan, reason: reason.join(" ").trim() || "no reason given" };
 }
 
-const matchesTask = (which) => (task) => (/^\d+$/.test(which) ? TASK_NUMBER.exec(task.title)?.[1] === which : task.title === which);
+const matchesTask = (which) => (task) => (/^\d+[a-z]?$/i.test(which) ? TASK_NUMBER.exec(task.title)?.[1] === which : task.title === which);
 
 function humanTask(args) {
-  const { which, plan: planArg } = humanTaskArgs(args);
+  const { action, which, plan: planArg, reason } = humanTaskArgs(args);
   const root = toplevel();
   const plan = planArg ?? readOpenUnit(root)?.plan;
-  if (typeof plan !== "string" || plan === "") throw new Refusal("no unit with a plan is open, so name the plan: pb human task done <n> --plan <plan.md>. Nothing was written");
+  if (typeof plan !== "string" || plan === "") throw new Refusal(`no unit with a plan is open, so name the plan: pb human task ${action} <n> --plan <plan.md>. Nothing was written`);
   const { realPlan, text } = readPlan(plan);
   const { units, problems } = parsePlan(text);
   refusePlanProblems(problems);
@@ -1137,11 +1142,18 @@ function humanTask(args) {
   if (found.length === 0) throw new Refusal(`the plan ${plan} has no task ${JSON.stringify(which)}. Nothing was written`);
   if (found.length > 1) throw new Refusal(`the plan ${plan} has ${found.length} tasks matching ${JSON.stringify(which)}: ${found.map(({ task }) => task.title).join(", ")}. Name it by its full title. Nothing was written`);
   const [{ unit, task }] = found;
-  if (task.human) throw new Refusal(`"${task.title}" is a [HUMAN] task: it needs no record, so just tick its box. Nothing was written`);
   if (unit.pr) throw new Refusal(`unit "${unit.unit}" is already published (it has a PR: line). Nothing was written`);
-  if (task.handDone) return { ok: true, task: task.title, unit: unit.unit, plan, done: "already recorded" };
+  const said = { ok: true, task: task.title, unit: unit.unit, plan };
+  if (action === "skip") {
+    if (task.checked) throw new Refusal(`"${task.title}" is already ticked, so there is nothing to skip. Nothing was written`);
+    if (task.skipped) return { ...said, skipped: "already recorded" };
+    replaceFile(realPlan, withSkipped(text, { path: plan, title: task.title }, reason));
+    return { ...said, skipped: "recorded", reason, next: "Tell the session to go on: pb plan next passes over this task. To take it back, delete the line under its box" };
+  }
+  if (task.human) throw new Refusal(`"${task.title}" is a [HUMAN] task: it needs no record, so just tick its box. Nothing was written`);
+  if (task.handDone) return { ...said, done: "already recorded" };
   replaceFile(realPlan, withHandDone(text, { path: plan, title: task.title }));
-  return { ok: true, task: task.title, unit: unit.unit, plan, done: "recorded", next: "Tell the session to go on: pb plan next counts this task as done" };
+  return { ...said, done: "recorded", next: "Tell the session to go on: pb plan next counts this task as done" };
 }
 
 // pb final-check <id> --pass|--fail --note <words>: the result of a final check the session ran itself (a live, paid or manual
@@ -2371,8 +2383,11 @@ function unitPlan(root, unit) {
   if (typeof unit.plan !== "string" || unit.plan === "" || typeof unit.unit !== "string" || unit.unit === "") return { planBoxes: null, planUnticked: null, planProblem: null };
   try {
     const text = readFileSync(join(root, unit.plan), "utf8");
-    const boxes = boxesUnder(text, unit.unit);
-    const planHandDone = parsePlan(text).units.find((u) => u.unit === unit.unit)?.tasks.filter((task) => task.handDone).map((task) => task.title) ?? [];
+    const tasks = parsePlan(text).units.find((u) => u.unit === unit.unit)?.tasks ?? [];
+    const planHandDone = tasks.filter((task) => task.handDone).map((task) => task.title);
+    // A task the human skipped is no part of the unit: it needs no record and no tick.
+    const skipped = new Set(tasks.filter((task) => task.skipped).map((task) => task.title));
+    const boxes = boxesUnder(text, unit.unit)?.filter(({ label }) => !skipped.has(label));
     return { planBoxes: boxes?.map(({ label }) => label) ?? null, planUnticked: boxes ? humanTasksLeft(boxes) : null, planHandDone, planProblem: null };
   } catch (e) {
     return { planBoxes: null, planUnticked: null, planProblem: `the plan ${unit.plan} cannot be read: ${e.code ?? e.message}` };
@@ -3041,6 +3056,7 @@ function unitOpen(args) {
     throw e;
   }
   recordHomeRepo(root);
+  takePlanQuestions(root);
   return { ok: true, branch, base: parent, baseSha, doctor: doctorReport(root) };
 }
 
