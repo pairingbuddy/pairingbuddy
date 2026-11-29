@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0-exp.7] - 2026-11-29
+
 ### Added
 
 - `pb --help`, `pb help` and `pb <verb> --help` print usage from the table every usage error uses; the gate lets a help line through with no prompt.
