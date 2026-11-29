@@ -23,6 +23,15 @@ export function matchVerb(words) {
   return [words.slice(0, 2).join(" "), words[0]].find((verb) => ALL_VERBS.includes(verb));
 }
 
+export const HELP_FLAGS = ["--help", "-h"];
+
+// A line pb answers with usage alone and runs nothing for: help by itself, or a verb (or a verb's first word) followed by
+// --help or -h and nothing else. The gate allows it with no prompt for the same reason.
+export function isHelpLine(words) {
+  if (words.length === 1) return [...HELP_FLAGS, "help"].includes(words[0]);
+  return HELP_FLAGS.includes(words.at(-1)) && words.length === (matchVerb(words)?.split(" ").length ?? 1) + 1;
+}
+
 export function classOf(verb) {
   return Object.keys(VERB_CLASSES).find((name) => VERB_CLASSES[name].includes(verb));
 }

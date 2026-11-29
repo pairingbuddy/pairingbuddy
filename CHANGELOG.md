@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `pb --help`, `pb help` and `pb <verb> --help` print usage from the table every usage error uses; the gate lets a help line through with no prompt.
 - `pb checks` lists the project's typecheck, lint and format checks the full suite does not run; a full run's record names them.
 - `pb unit fix` takes a fix onto a published branch: same pull request, leak scan included.
 - `pb question add` works with no unit open; the next unit carries the question without holding its publish.
