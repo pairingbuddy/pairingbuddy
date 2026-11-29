@@ -64,18 +64,25 @@ export function replaceFile(file, text) {
 }
 
 export const HAND_DONE_LINE = "Done by hand: accepted";
+export const SKIPPED_LINE = "Skipped by the human:";
 
-// The text with the task's box ticked and HAND_DONE_LINE indented directly under it: the human's record that they
-// finished the task themselves. Pure; refuses (PlanRefused) when no box or more than one has the title.
-export function withHandDone(text, plan) {
+// The text with line indented directly under the task's box, and the box ticked when tick is set. Pure; refuses
+// (PlanRefused) when no box or more than one has the title.
+function withBoxLine(text, plan, line, { tick }) {
   const box = boxOf(text, plan);
   const lineStart = text.lastIndexOf("\n", box.markAt) + 1;
   const newline = text.indexOf("\n", box.markAt);
   const lineEnd = newline === -1 ? text.length : newline;
   const indent = /^\s*/.exec(text.slice(lineStart, lineEnd))[0];
-  const ticked = `${text.slice(0, box.markAt)}${TICKED_MARK}${text.slice(box.markAt + 1, lineEnd)}`;
-  return `${ticked}\n${indent}  ${HAND_DONE_LINE}${text.slice(lineEnd)}`;
+  const boxLine = tick ? `${text.slice(0, box.markAt)}${TICKED_MARK}${text.slice(box.markAt + 1, lineEnd)}` : text.slice(0, lineEnd);
+  return `${boxLine}\n${indent}  ${line}${text.slice(lineEnd)}`;
 }
+
+// The human's record that they finished the task themselves: its box ticked and HAND_DONE_LINE under it.
+export const withHandDone = (text, plan) => withBoxLine(text, plan, HAND_DONE_LINE, { tick: true });
+
+// The human's record that the task is held or dropped: the box stays unticked, with the reason under it.
+export const withSkipped = (text, plan, reason) => withBoxLine(text, plan, `${SKIPPED_LINE} ${reason}`, { tick: false });
 
 // True when this call ticked the box. A box already ticked stays, so a repeat after a crash goes on to end the task.
 export function tickPlanBox(root, plan) {

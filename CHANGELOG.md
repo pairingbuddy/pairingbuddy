@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `pb checks` lists the project's typecheck, lint and format checks the full suite does not run; a full run's record names them.
+- `pb unit fix` takes a fix onto a published branch: same pull request, leak scan included.
+- `pb question add` works with no unit open; the next unit carries the question without holding its publish.
+- `pb human task skip <task> <reason>` holds or drops a plan task; the plan goes on without it.
+
 ### Fixed
 
 - A pull request body that is too long no longer stops the run: the first draft is told how many words to cut, and `pb pr lint` trims a redraft that is still too long. A draft the lint refuses uses no fix attempt; after three such redrafts the miss is shown at the publish gate. A pr-draft run again starts with no used attempts.

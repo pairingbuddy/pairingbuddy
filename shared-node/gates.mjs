@@ -19,7 +19,7 @@ import { needsTestSelection } from "./stage-graph.mjs";
 import { readTestConfig, selectorAdvice } from "./test-run.mjs";
 import { targetBranch, unitHasLensRecords, handResolved } from "./publish.mjs";
 import { headOf } from "./checkpoint.mjs";
-import { openQuestions, taskTitle } from "./questions.mjs";
+import { publishQuestionCount, publishQuestions, taskTitle } from "./questions.mjs";
 import { parsePlan } from "./plan.mjs";
 import { PrLintConfigRefused } from "./pr-lint.mjs";
 import { PrLintRunRefused, isRefreshSubject, prBodyPath, prLintPath, readDraftArtifact, readPrSubject, readUnit, runPrLint, sha256 } from "./pr-lint-run.mjs";
@@ -808,17 +808,17 @@ const handDoneReason = (root) => {
   return titles.length === 0 ? null : `these tasks were done by hand and pb never reviewed them: ${titles.join(", ")}`;
 };
 
-export const autoPublishPasses = (ledger, root) => !isRefreshRun(ledger) && ledger.policy.mode === "auto" && publishLint(root).status === "ok" && unitHasLensRecords(readUnit(root)) && openQuestions(readUnit(root)).count === 0 && handDoneTasks(root).length === 0 && handResolved(readUnit(root)) === null;
+export const autoPublishPasses = (ledger, root) => !isRefreshRun(ledger) && ledger.policy.mode === "auto" && publishLint(root).status === "ok" && unitHasLensRecords(readUnit(root)) && publishQuestionCount(readUnit(root)) === 0 && handDoneTasks(root).length === 0 && handResolved(readUnit(root)) === null;
 
 // The doubts auto passes deferred to the unit (questions.mjs): G:publish asks them all, under any policy, before anything goes out.
 function questionsReason(ledger, root) {
   if (isRefreshRun(ledger)) return null;
-  const { count } = openQuestions(readUnit(root));
+  const count = publishQuestionCount(readUnit(root));
   return count === 0 ? null : `questions for you are open: ${count}`;
 }
 
 // The unit's questions as the doubts G:publish shows and its record keeps, each with the task that raised it.
-export const unitQuestionDoubts = (root) => openQuestions(readUnit(root)).kept.map(({ step, ambiguity, task }) => ({ step, ambiguity, ...(typeof task === "string" && task !== "" ? { task } : {}) }));
+export const unitQuestionDoubts = (root) => publishQuestions(readUnit(root)).map(({ step, ambiguity, task }) => ({ step, ambiguity, ...(typeof task === "string" && task !== "" ? { task } : {}) }));
 
 // Why the publish gate asks whatever the policy says, or null. Under auto it passes once autoPublishPasses holds; any other policy is left to policyReason.
 function publishReason(ledger, root, voided) {

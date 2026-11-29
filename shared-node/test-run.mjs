@@ -1,5 +1,6 @@
 // pb test: what to run, from the human-owned test-config and the tests artifact, and how to run it. The command is
 // split into words here and spawned with no shell, in a process group of its own. Node built-ins only.
+import { missingChecks } from "./check-detect.mjs";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
@@ -184,8 +185,12 @@ const LINT_RUNNER = "lint";
 // formatter), and a check that rewrites the tree is no check.
 const COMMIT_HOOK_FILES = [".pre-commit-config.yaml", ".husky/pre-commit"];
 
-// What a full run's record says when the project names no lint, so a suite that checked no lint is never read as clean.
-export function lintNote({ lint_commands: commands }, root) {
+// What a full run's record says when the project names no lint, or leaves one of its own checks out, so a suite that
+// checked less than CI does is never read as clean.
+export function lintNote(config, root) {
+  const commands = config.lint_commands;
+  const missing = root === undefined ? [] : missingChecks(config, root);
+  if (missing.length > 0) return { lint: `the full suite does not run these checks of the project: ${missing.join(", ")}; add them to lint_commands in test-config.json (while it is pinned: pb config propose)` };
   if (commands !== undefined) return {};
   const hook = COMMIT_HOOK_FILES.find((file) => root !== undefined && existsSync(join(root, file)));
   return { lint: hook ? `no lint configured: ${hook} runs checks at commit that the full suite does not; add them to lint_commands in test-config.json` : "no lint configured" };
