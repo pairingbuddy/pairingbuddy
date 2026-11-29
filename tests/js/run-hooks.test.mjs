@@ -175,6 +175,34 @@ describe("Stop hook", () => {
     assert.equal(stop(dir, { permission_mode: "default" }, { env: { CLAUDE_CODE_ENTRYPOINT: "cli", PAIRINGBUDDY_GATE_POLICY: "" } }), "");
   });
 
+  // pb unit status runs the full suite for minutes, in the background: the next stage waits on its result, so a turn that
+  // ends meanwhile is not told to start it. A mark whose process is gone tells nothing, so a crash cannot silence the hook.
+  const unitStatusMark = (dir, mark) => writeFileSync(join(dir, ".pairingbuddy", "run", "unit-status-running.json"), JSON.stringify(mark));
+
+  test("stays silent while pb unit status is running", () => {
+    const { dir } = makeRun(allDone({ stage: IDLE, stages: [] }));
+    unitStatusMark(dir, { pid: process.pid, startedAt: secondsAgo(60) });
+
+    assert.equal(stop(dir), "");
+  });
+
+  test("a pb unit status mark whose process is gone tells the next action as before", () => {
+    const { dir } = makeRun(allDone({ stage: IDLE, stages: [] }));
+    const gone = spawnSync("node", ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" }).stdout;
+    unitStatusMark(dir, { pid: Number(gone), startedAt: secondsAgo(60) });
+
+    assertBlocks(stop(dir), /code-config/);
+  });
+
+  test("stays silent with run/unit.json and no task while pb unit status runs, even with no human", () => {
+    const dir = makeDir();
+    mkdirSync(join(dir, ".pairingbuddy", "run"), { recursive: true });
+    writeFileSync(join(dir, ".pairingbuddy", "run", "unit.json"), "{}");
+    unitStatusMark(dir, { pid: process.pid, startedAt: secondsAgo(60) });
+
+    assert.equal(stop(dir, { permission_mode: "auto" }), "");
+  });
+
   test("a stop with a stage active is told, with its reason and what clears it", () => {
     const stdout = stop(makeRun({ stage: ACTIVE, stop: STOP }).dir);
     assertBlocks(stdout, /hook refused the commit/);

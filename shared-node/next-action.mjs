@@ -13,6 +13,7 @@ import { fixesLine, forYou, plainName, stageRun } from "./plain-names.mjs";
 import { CONFIG_GATE, CONFIG_WAIT_LINE, TYPED_FALLBACKS } from "./config-wait.mjs";
 import { HUMAN_WAIT_FILE, withHumanWait } from "./human-wait.mjs";
 import { CRASH_FILE, crashAction, withCrash } from "./crash.mjs";
+import { unitStatusRunning } from "./unit-status-mark.mjs";
 
 function nextStep(contract, ledger) {
   if (isStageActive(ledger)) return null;
@@ -141,13 +142,13 @@ export const UNIT_WITH_NO_RUN = "A unit is open with no run, and no human answer
 export function readRun(pluginRoot, root) {
   const taskDir = join(root, ".pairingbuddy", "run", "task");
   const ledgerPath = join(taskDir, "ledger.json");
-  if (!existsSync(ledgerPath)) return { root, taskDir, running: false, owner: null, lastSeen: null, status: null, action: unpublishedAction(root) };
+  if (!existsSync(ledgerPath)) return { root, taskDir, running: unitStatusRunning(root), owner: null, lastSeen: null, status: null, action: unpublishedAction(root) };
   try {
     const contract = loadStages(pluginRoot);
     const ledger = seenRun(readLedger(ledgerPath), taskDir);
     const status = runStatus(contract, ledger, join(taskDir, "artifacts"));
     const action = actionFor(contract, ledger, root, pluginRoot);
-    return { root, taskDir, running: isRunning(ledger), owner: ledger.owner.sessionId, lastSeen: ledger.owner.lastSeen, status, action };
+    return { root, taskDir, running: isRunning(ledger) || unitStatusRunning(root), owner: ledger.owner.sessionId, lastSeen: ledger.owner.lastSeen, status, action };
   } catch (e) {
     return { root, taskDir, running: false, owner: null, lastSeen: null, status: null, action: unreadable(root, e) };
   }

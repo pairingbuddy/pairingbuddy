@@ -446,3 +446,26 @@ describe("pb-unit-rebase", () => {
   });
 });
 
+// The full suite pb unit status runs takes minutes, often in the background: the hooks hold the next stage while it runs.
+describe("the mark pb unit status keeps while it runs", () => {
+  const MARK = ".pairingbuddy/run/unit-status-running.json";
+
+  test("is there while its full suite runs and gone once it ends", () => {
+    // The suite passes only if it sees the mark, so a pass proves the mark was there during the run.
+    const { repo } = rebasedUnitRepo({ suiteExitCode: `process.getBuiltinModule("node:fs").existsSync(${JSON.stringify(MARK)}) ? 0 : 7` });
+
+    const result = pb(repo, "unit", "status");
+
+    assert.equal(result.code, 0, outputOf(result));
+    assert.equal(JSON.parse(result.stdout).rebaseSuite.passed, true, "the suite saw the mark");
+    assert.equal(existsSync(join(repo.dir, MARK)), false, "the mark is cleared at the end");
+  });
+
+  test("is cleared when pb unit status refuses", () => {
+    const { repo } = rebasedUnitRepo({ suiteExitCode: 1 });
+
+    pb(repo, "unit", "status");
+
+    assert.equal(existsSync(join(repo.dir, MARK)), false);
+  });
+});
