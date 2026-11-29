@@ -193,7 +193,9 @@ export function stepLines(ledger: Ledger, ended = false): string[] {
   if (!ledger) return []
   const done = new Set((ledger?.stages ?? []).filter(stage => stage.status === 'done').map(stage => stage.name))
   const current = !ended && ledger?.stage?.status === 'active' ? ledger.stage.name : undefined
+  const skipped = new Set((ledger?.stages ?? []).filter(stage => stage.status === 'skipped').map(stage => stage.name))
   return stageNamesFor(contract, ledger).map((name: string) => {
+    if (skipped.has(name)) return `– ${plainName(name) ?? name} (skipped)`
     const mark = name === current ? '▸' : done.has(name) ? '✓' : '○'
     return `${mark} ${plainName(name) ?? name}`
   })
@@ -275,7 +277,8 @@ function prOf(inputs: Inputs) {
   const title = prTitleOf(calls)
   const ours = published && isOurs(published, inputs) ? published : null
   if (ours?.url || ours?.result) return { ...ours, title }
-  return prUrl ? { url: prUrl, title } : undefined
+  if (prUrl) return { url: prUrl, title }
+  return title ? { title } : undefined
 }
 
 // The goal: the code run's task (kept through the publish run), else the run's own; a dash while neither names one.
@@ -298,8 +301,11 @@ function endState(inputs: Inputs, running: boolean, live: boolean): Pick<View, '
   const calls = [...(inputs.earlier?.calls ?? []), ...(inputs.calls ?? [])]
   const round = safetyNetRound({ codeRun: inputs.codeRun, calls, spawns: inputs.spawns })
   const pr = prOf(inputs)
-  const end = endRows({ codeRun: inputs.codeRun, changed: inputs.changed, pr }) as EndRows
-  const finished = inputs.codeRun?.taskEndPassed === true && (!running || isPublishRun(inputs.ledger)) && round !== undefined
+  // Waiting at G:task-end, the human is signing off what was built, so BUILT and REVIEW show it before the gate passes.
+  const signingOff = inputs.ledger?.needsHuman?.gate === 'G:task-end'
+  const shown = signingOff && inputs.codeRun ? { ...inputs.codeRun, taskEndPassed: true } : inputs.codeRun
+  const end = endRows({ codeRun: shown, changed: inputs.changed, pr }) as EndRows
+  const finished = shown?.taskEndPassed === true && (!running || signingOff || isPublishRun(inputs.ledger)) && round !== undefined
   const unitOpen = inputs.unitOpen ?? Boolean(inputs.unit)
   const done = isUnitDone({ live, codeRun: inputs.codeRun, unitOpen, pr })
   return { end, ...(finished ? { endRound: round } : {}), done, ...(done ? { doneStatus: doneStatus({ codeRun: inputs.codeRun, round, pr, nextUnit: nextUnitOf(inputs.plan) }) } : {}) }
@@ -325,6 +331,7 @@ function liveStatus(view: View, ledger: NonNullable<Ledger>, publishes: boolean,
   const gate = waitingGate(ledger)
   if (gate) return { state: loudState(ledger), what: waitWhat(ledger.needsHuman), ...(ledger.needsHuman?.fix ? { fix: ledger.needsHuman.fix } : {}), ...stopCause(ledger.needsHuman ?? {}) }
   if (view.between === ALL_DONE && publishes && !isPublishRun(ledger)) return { state: 'working', what: nextAfterCode(unit) }
+  if (view.between === ALL_DONE && isPublishRun(ledger)) return { state: 'working', what: 'writing the pull request' }
   return { state: 'working', what: view.rows.now }
 }
 
@@ -355,6 +362,16 @@ function withQuestions(view: View, unit: Inputs['unit']): View {
   return { ...view, band, status: { ...view.status, questions: `${line}${STATUS_PART}type /pb-questions` } }
 }
 
+// Once every step is done, the band's quiet line, its place and the NOW row say what STATUS says comes next, never a
+// different "all steps done".
+function saying(view: View, status: Status): View {
+  if (view.between !== ALL_DONE || status.state !== 'working') return view
+  const said = { ...view, between: status.what }
+  if (status.what === view.rows.now) return said
+  const band = view.band.map(segment => (segment.id === 'where' ? { ...segment, text: `● ${status.what}`, shorter: undefined } : segment))
+  return { ...said, band, rows: { ...view.rows, now: status.what ?? view.rows.now } }
+}
+
 // What the band and the pane show for what was read.
 export function buildView(inputs: Inputs): View {
   const view = { ...toned(buildPlainView(inputs)), ...planFields(inputs), ...buildingTask(inputs.ledger), ...goalTracer(inputs) }
@@ -362,9 +379,7 @@ export function buildView(inputs: Inputs): View {
   if (!ledger) return view
   const { doneStatus: _done, ...end } = endState(inputs, view.running, true)
   const status = liveStatus(view, ledger, publishesAfter(inputs), inputs.unit)
-  // Once every step is done, the band's quiet line says what STATUS says comes next, never a different "all steps done".
-  const between = view.between === ALL_DONE && status.state === 'working' ? status.what : view.between
-  return withQuestions({ ...view, ...(between === undefined ? {} : { between }), goal: goalText(inputs), status, ...buildTestRows(inputs, false), steps: unitSteps(inputs, false), lensRound: lensRound({ ledger, calls: inputs.calls, spawns: inputs.spawns }), ...end }, inputs.unit)
+  return withQuestions({ ...saying(view, status), goal: goalText(inputs), status, ...buildTestRows(inputs, false), steps: unitSteps(inputs, false), lensRound: lensRound({ ledger, calls: inputs.calls, spawns: inputs.spawns }), ...end }, inputs.unit)
 }
 
 // agents: the count the task's kept runs recorded, once it has ended; else the live ledger's, its running attempt's spawns and,

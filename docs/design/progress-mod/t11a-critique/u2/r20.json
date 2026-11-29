@@ -1,0 +1,1449 @@
+[
+  {
+    "run": "s2-t97-3/code",
+    "stage": "intake",
+    "source": "ledger only tests/smoke/recordings/t97-s2-3/ledger.jsonl",
+    "rows": [
+      {
+        "part": "report",
+        "verdict": "gap",
+        "evidence": "no report.json and no returns in tests/smoke/recordings/t97-s2-3/ (files: ledger.jsonl, spawns.jsonl, task-end.jsonl, timing.json)"
+      },
+      {
+        "part": "ran",
+        "verdict": "partial",
+        "evidence": "ledger: done at attempt 1, 4 agents, 1736 output tokens; which agents ran is not recorded"
+      },
+      {
+        "part": "found",
+        "verdict": "not in capture",
+        "evidence": "nothing in the ledger"
+      },
+      {
+        "part": "refuted",
+        "verdict": "not in capture",
+        "evidence": "nothing in the ledger"
+      },
+      {
+        "part": "notCovered",
+        "verdict": "not in capture",
+        "evidence": "nothing in the ledger"
+      }
+    ]
+  },
+  {
+    "run": "s2-t97-3/code",
+    "stage": "code-scenarios",
+    "source": "ledger only tests/smoke/recordings/t97-s2-3/ledger.jsonl",
+    "rows": [
+      {
+        "part": "report",
+        "verdict": "gap",
+        "evidence": "no report.json and no returns in tests/smoke/recordings/t97-s2-3/ (files: ledger.jsonl, spawns.jsonl, task-end.jsonl, timing.json)"
+      },
+      {
+        "part": "ran",
+        "verdict": "partial",
+        "evidence": "ledger: done at attempt 1, 4 agents, 1504 output tokens; which agents ran is not recorded"
+      },
+      {
+        "part": "found",
+        "verdict": "not in capture",
+        "evidence": "nothing in the ledger"
+      },
+      {
+        "part": "refuted",
+        "verdict": "not in capture",
+        "evidence": "nothing in the ledger"
+      },
+      {
+        "part": "notCovered",
+        "verdict": "not in capture",
+        "evidence": "nothing in the ledger"
+      }
+    ]
+  },
+  {
+    "run": "s2-t97-3/code",
+    "stage": "code-tdd",
+    "source": "ledger only tests/smoke/recordings/t97-s2-3/ledger.jsonl",
+    "rows": [
+      {
+        "part": "report",
+        "verdict": "gap",
+        "evidence": "no report.json and no returns in tests/smoke/recordings/t97-s2-3/ (files: ledger.jsonl, spawns.jsonl, task-end.jsonl, timing.json)"
+      },
+      {
+        "part": "ran",
+        "verdict": "partial",
+        "evidence": "ledger: done at attempt 1, 9 agents, 9701 output tokens; which agents ran is not recorded"
+      },
+      {
+        "part": "found",
+        "verdict": "not in capture",
+        "evidence": "nothing in the ledger"
+      },
+      {
+        "part": "refuted",
+        "verdict": "not in capture",
+        "evidence": "nothing in the ledger"
+      },
+      {
+        "part": "notCovered",
+        "verdict": "not in capture",
+        "evidence": "nothing in the ledger"
+      }
+    ]
+  },
+  {
+    "run": "s2-t97-3/code",
+    "stage": "code-safety-net",
+    "source": "ledger only tests/smoke/recordings/t97-s2-3/ledger.jsonl",
+    "rows": [
+      {
+        "part": "report",
+        "verdict": "gap",
+        "evidence": "no report.json and no returns in tests/smoke/recordings/t97-s2-3/ (files: ledger.jsonl, spawns.jsonl, task-end.jsonl, timing.json)"
+      },
+      {
+        "part": "ran",
+        "verdict": "partial",
+        "evidence": "ledger: done at attempt 1, 10 agents, 7133 output tokens; which agents ran is not recorded"
+      },
+      {
+        "part": "found",
+        "verdict": "partial",
+        "evidence": "lens record: 1 survivors from code, tests, corpus-misalignment (counts only, no content)"
+      },
+      {
+        "part": "refuted",
+        "verdict": "partial",
+        "evidence": "lens record: refuted 0, unrefuted 0"
+      },
+      {
+        "part": "notCovered",
+        "verdict": "partial",
+        "evidence": "lens record: uncovered []; the rest of notCovered is not in the ledger"
+      },
+      {
+        "part": "gate",
+        "verdict": "note",
+        "evidence": "needsHuman G:task-end asked during this stage"
+      }
+    ]
+  },
+  {
+    "run": "s2-human-answers-4/code",
+    "stage": "intake",
+    "source": "ledger only tests/smoke/recordings/s2-human-answers-4/ledger.jsonl",
+    "rows": [
+      {
+        "part": "report",
+        "verdict": "gap",
+        "evidence": "no report.json and no returns in tests/smoke/recordings/s2-human-answers-4/ (files: ledger.jsonl, spawns.jsonl, task-end.jsonl, timing.json)"
+      },
+      {
+        "part": "ran",
+        "verdict": "partial",
+        "evidence": "ledger: done at attempt 1, 4 agents, 1591 output tokens; which agents ran is not recorded"
+      },
+      {
+        "part": "found",
+        "verdict": "not in capture",
+        "evidence": "nothing in the ledger"
+      },
+      {
+        "part": "refuted",
+        "verdict": "not in capture",
+        "evidence": "nothing in the ledger"
+      },
+      {
+        "part": "notCovered",
+        "verdict": "not in capture",
+        "evidence": "nothing in the ledger"
+      }
+    ]
+  },
+  {
+    "run": "s2-human-answers-4/code",
+    "stage": "code-scenarios",
+    "source": "ledger only tests/smoke/recordings/s2-human-answers-4/ledger.jsonl",
+    "rows": [
+      {
+        "part": "report",
+        "verdict": "gap",
+        "evidence": "no report.json and no returns in tests/smoke/recordings/s2-human-answers-4/ (files: ledger.jsonl, spawns.jsonl, task-end.jsonl, timing.json)"
+      },
+      {
+        "part": "ran",
+        "verdict": "partial",
+        "evidence": "ledger: done at attempt 1, 4 agents, 1261 output tokens; which agents ran is not recorded"
+      },
+      {
+        "part": "found",
+        "verdict": "not in capture",
+        "evidence": "nothing in the ledger"
+      },
+      {
+        "part": "refuted",
+        "verdict": "not in capture",
+        "evidence": "nothing in the ledger"
+      },
+      {
+        "part": "notCovered",
+        "verdict": "not in capture",
+        "evidence": "nothing in the ledger"
+      }
+    ]
+  },
+  {
+    "run": "s2-human-answers-4/code",
+    "stage": "code-tdd",
+    "source": "ledger only tests/smoke/recordings/s2-human-answers-4/ledger.jsonl",
+    "rows": [
+      {
+        "part": "report",
+        "verdict": "gap",
+        "evidence": "no report.json and no returns in tests/smoke/recordings/s2-human-answers-4/ (files: ledger.jsonl, spawns.jsonl, task-end.jsonl, timing.json)"
+      },
+      {
+        "part": "ran",
+        "verdict": "partial",
+        "evidence": "ledger: done at attempt 1, 9 agents, 7898 output tokens; which agents ran is not recorded"
+      },
+      {
+        "part": "found",
+        "verdict": "not in capture",
+        "evidence": "nothing in the ledger"
+      },
+      {
+        "part": "refuted",
+        "verdict": "not in capture",
+        "evidence": "nothing in the ledger"
+      },
+      {
+        "part": "notCovered",
+        "verdict": "not in capture",
+        "evidence": "nothing in the ledger"
+      }
+    ]
+  },
+  {
+    "run": "s2-human-answers-4/code",
+    "stage": "code-safety-net",
+    "source": "ledger only tests/smoke/recordings/s2-human-answers-4/ledger.jsonl",
+    "rows": [
+      {
+        "part": "report",
+        "verdict": "gap",
+        "evidence": "no report.json and no returns in tests/smoke/recordings/s2-human-answers-4/ (files: ledger.jsonl, spawns.jsonl, task-end.jsonl, timing.json)"
+      },
+      {
+        "part": "ran",
+        "verdict": "partial",
+        "evidence": "ledger: done at attempt 1, 19 agents, 13834 output tokens; which agents ran is not recorded"
+      },
+      {
+        "part": "found",
+        "verdict": "partial",
+        "evidence": "lens record: 4 survivors from code, tests, corpus-misalignment (counts only, no content)"
+      },
+      {
+        "part": "refuted",
+        "verdict": "partial",
+        "evidence": "lens record: refuted 0, unrefuted 0"
+      },
+      {
+        "part": "notCovered",
+        "verdict": "partial",
+        "evidence": "lens record: uncovered []; the rest of notCovered is not in the ledger"
+      },
+      {
+        "part": "gate",
+        "verdict": "note",
+        "evidence": "needsHuman G:task-end asked during this stage"
+      }
+    ]
+  },
+  {
+    "run": "s2-human-answers-4/publish",
+    "stage": "pr-draft",
+    "source": "ledger only tests/smoke/recordings/s2-human-answers-4/ledger.jsonl",
+    "rows": [
+      {
+        "part": "report",
+        "verdict": "gap",
+        "evidence": "no report.json and no returns in tests/smoke/recordings/s2-human-answers-4/ (files: ledger.jsonl, spawns.jsonl, task-end.jsonl, timing.json)"
+      },
+      {
+        "part": "ran",
+        "verdict": "partial",
+        "evidence": "ledger: done at attempt 1, 9 agents, 7843 output tokens; which agents ran is not recorded"
+      },
+      {
+        "part": "found",
+        "verdict": "not in capture",
+        "evidence": "nothing in the ledger"
+      },
+      {
+        "part": "refuted",
+        "verdict": "not in capture",
+        "evidence": "nothing in the ledger"
+      },
+      {
+        "part": "notCovered",
+        "verdict": "not in capture",
+        "evidence": "nothing in the ledger"
+      },
+      {
+        "part": "gate",
+        "verdict": "note",
+        "evidence": "needsHuman G:publish asked during this stage"
+      }
+    ]
+  },
+  {
+    "run": "s4-t86-run1/code",
+    "stage": "code-scenarios",
+    "source": "rebuilt from tests/smoke/recordings/s4-t86-run1/ledger.jsonl + tests/smoke/recordings/s4-t86-run1/all-artifacts/",
+    "rows": [
+      {
+        "part": "ran",
+        "verdict": "pass",
+        "evidence": "4 returns (enumerate-scenarios-and-test-cases 1, lens 1, runner 2); tests none; checkpoints none; voided 0"
+      },
+      {
+        "part": "ran",
+        "verdict": "note",
+        "evidence": "returns are pb keys (e.g. a runner key per pb call), not agent names in plain words"
+      },
+      {
+        "part": "found",
+        "verdict": "pass",
+        "evidence": "0 survivors (none), 0 coverage gaps, 0 ambiguities"
+      },
+      {
+        "part": "found",
+        "verdict": "pass",
+        "evidence": "a lens ran and found nothing; the empty list is the only sign of it"
+      },
+      {
+        "part": "refuted",
+        "verdict": "pass",
+        "evidence": "0 refuter returns (none); refuted 0; unrefuted 0"
+      },
+      {
+        "part": "notCovered",
+        "verdict": "pass",
+        "evidence": "1 lines: the full suite did not run in this stage"
+      },
+      {
+        "part": "notCovered",
+        "verdict": "note",
+        "evidence": "\"the full suite did not run\" in a stage that never runs it: true, but noise to an approver"
+      }
+    ],
+    "fidelity": {
+      "against": "tests/smoke/recordings/s4-t86-run1/scenarios/report.json",
+      "same": false,
+      "differs": [
+        "ran"
+      ],
+      "detail": [
+        "rebuild adds code-scenarios.runner.-.r2.a1 (filed after stage finish)"
+      ]
+    }
+  },
+  {
+    "run": "s4-t86-run1/code",
+    "stage": "code-tdd",
+    "source": "rebuilt from tests/smoke/recordings/s4-t86-run1/ledger.jsonl + tests/smoke/recordings/s4-t86-run1/all-artifacts/",
+    "rows": [
+      {
+        "part": "ran",
+        "verdict": "pass",
+        "evidence": "9 returns (create-test-placeholders 1, implement-code 1, implement-tests 1, runner 5, verify-test-coverage 1); tests none; checkpoints placeholders/red/green; voided 0"
+      },
+      {
+        "part": "ran",
+        "verdict": "note",
+        "evidence": "returns are pb keys (e.g. a runner key per pb call), not agent names in plain words"
+      },
+      {
+        "part": "ran",
+        "verdict": "gap",
+        "evidence": "RED shows its exit codes and excerpt (1), but GREEN appears only as 1 checkpoint commit(s): the report carries no GREEN exit code or excerpt, though the ledger's tests.perTest has them"
+      },
+      {
+        "part": "found",
+        "verdict": "pass",
+        "evidence": "0 survivors (none), 0 coverage gaps, 0 ambiguities"
+      },
+      {
+        "part": "refuted",
+        "verdict": "pass",
+        "evidence": "code-tdd wires no refuter"
+      },
+      {
+        "part": "notCovered",
+        "verdict": "pass",
+        "evidence": "3 lines: the full suite did not run in this stage | no lens round ran in this stage | exit codes show that tests passed or failed, not why: read the excerpts"
+      }
+    ]
+  },
+  {
+    "run": "s4-t86-run1/code",
+    "stage": "code-safety-net",
+    "source": "rebuilt from tests/smoke/recordings/s4-t86-run1/ledger.jsonl + tests/smoke/recordings/s4-t86-run1/all-artifacts/",
+    "rows": [
+      {
+        "part": "ran",
+        "verdict": "pass",
+        "evidence": "20 returns (course-checker 2, fix 4, lens 3, refuter 3, runner 7, update-documentation 1); tests checkpoint/full; checkpoints fix/fix/fix/docs; voided 0"
+      },
+      {
+        "part": "ran",
+        "verdict": "note",
+        "evidence": "returns are pb keys (e.g. a runner key per pb call), not agent names in plain words"
+      },
+      {
+        "part": "found",
+        "verdict": "pass",
+        "evidence": "3 survivors (tests-1 low, corpus-misalignment-1 low, code-1 low), 0 coverage gaps, 5 ambiguities"
+      },
+      {
+        "part": "found",
+        "verdict": "gap",
+        "evidence": "3 survivors have no title and an empty rule, so an approver reads the whole claim to know what it is"
+      },
+      {
+        "part": "found",
+        "verdict": "gap",
+        "evidence": "likely the same finding twice, from two lenses at the same place: code-1 at tests/test_discount.py:21-23"
+      },
+      {
+        "part": "found",
+        "verdict": "gap",
+        "evidence": "4 fix attempt(s) ran (1 rolled back), but no survivor says whether it was fixed; the course-checker verdicts that say so (tests-1 better, corpus-misalignment-1 better) are in the returns, not in the report"
+      },
+      {
+        "part": "found",
+        "verdict": "gap",
+        "evidence": "3 of 5 ambiguities are a refuter's reasoning for \"survives\", listed as questions for the human"
+      },
+      {
+        "part": "found",
+        "verdict": "note",
+        "evidence": "5 ambiguities, one per return (fix, fix, refuter, refuter, refuter), not merged; the fix restates the lens's question"
+      },
+      {
+        "part": "refuted",
+        "verdict": "pass",
+        "evidence": "3 refuter returns (survives, survives, survives); refuted 0; unrefuted 0"
+      },
+      {
+        "part": "notCovered",
+        "verdict": "pass",
+        "evidence": "2 lines: existing-behaviour | exit codes show that tests passed or failed, not why: read the excerpts"
+      },
+      {
+        "part": "notCovered",
+        "verdict": "gap",
+        "evidence": "an uncovered lens shows as a bare name (\"existing-behaviour\"), not a sentence saying it never returned"
+      }
+    ]
+  },
+  {
+    "run": "s4-t86-run1/publish",
+    "stage": "pr-draft",
+    "source": "rebuilt from tests/smoke/recordings/s4-t86-run1/ledger.jsonl + tests/smoke/recordings/s4-t86-run1/all-artifacts/",
+    "rows": [
+      {
+        "part": "ran",
+        "verdict": "pass",
+        "evidence": "9 returns (course-checker 1, draft-pull-request 1, fix 1, lens 2, runner 4); tests none; checkpoints none; voided 0"
+      },
+      {
+        "part": "ran",
+        "verdict": "note",
+        "evidence": "returns are pb keys (e.g. a runner key per pb call), not agent names in plain words"
+      },
+      {
+        "part": "found",
+        "verdict": "pass",
+        "evidence": "3 survivors (permanence-1 medium blocking, permanence-2 low blocking, permanence-3 low blocking), 0 coverage gaps, 1 ambiguities"
+      },
+      {
+        "part": "found",
+        "verdict": "gap",
+        "evidence": "3 survivors have no title and an empty rule, so an approver reads the whole claim to know what it is"
+      },
+      {
+        "part": "found",
+        "verdict": "gap",
+        "evidence": "1 fix attempt(s) ran (0 rolled back), but no survivor says whether it was fixed; the course-checker verdicts that say so (permanence-1 better) are in the returns, not in the report"
+      },
+      {
+        "part": "refuted",
+        "verdict": "gap",
+        "evidence": "pr-draft wires no refuter, so its 3 survivors were never attacked, and the report does not say so (refuted and unrefuted empty, no notCovered line)"
+      },
+      {
+        "part": "notCovered",
+        "verdict": "pass",
+        "evidence": "1 lines: the full suite did not run in this stage"
+      },
+      {
+        "part": "notCovered",
+        "verdict": "note",
+        "evidence": "\"the full suite did not run\" in a stage that never runs it: true, but noise to an approver"
+      }
+    ]
+  },
+  {
+    "run": "s4-t86-run1/code",
+    "stage": "code-scenarios (kept)",
+    "source": "kept tests/smoke/recordings/s4-t86-run1/scenarios/report.json",
+    "rows": [
+      {
+        "part": "ran",
+        "verdict": "pass",
+        "evidence": "3 returns (enumerate-scenarios-and-test-cases 1, lens 1, runner 1); tests none; checkpoints none; voided 0"
+      },
+      {
+        "part": "ran",
+        "verdict": "note",
+        "evidence": "returns are pb keys (e.g. a runner key per pb call), not agent names in plain words"
+      },
+      {
+        "part": "found",
+        "verdict": "pass",
+        "evidence": "0 survivors (none), 0 coverage gaps, 0 ambiguities"
+      },
+      {
+        "part": "found",
+        "verdict": "pass",
+        "evidence": "a lens ran and found nothing; the empty list is the only sign of it"
+      },
+      {
+        "part": "refuted",
+        "verdict": "pass",
+        "evidence": "0 refuter returns (none); refuted 0; unrefuted 0"
+      },
+      {
+        "part": "notCovered",
+        "verdict": "pass",
+        "evidence": "1 lines: the full suite did not run in this stage"
+      },
+      {
+        "part": "notCovered",
+        "verdict": "note",
+        "evidence": "\"the full suite did not run\" in a stage that never runs it: true, but noise to an approver"
+      }
+    ]
+  },
+  {
+    "run": "s6-t103-run4/code:Task 1",
+    "stage": "intake",
+    "source": "ledger only tests/smoke/recordings/s6-t103-run4/ledger.jsonl",
+    "rows": [
+      {
+        "part": "report",
+        "verdict": "gap",
+        "evidence": "no report.json and no returns in tests/smoke/recordings/s6-t103-run4/ (files: ledger.jsonl, spawns.jsonl, task-end.jsonl, timing.json)"
+      },
+      {
+        "part": "ran",
+        "verdict": "partial",
+        "evidence": "ledger: done at attempt 1, 4 agents, 1746 output tokens; which agents ran is not recorded"
+      },
+      {
+        "part": "found",
+        "verdict": "not in capture",
+        "evidence": "nothing in the ledger"
+      },
+      {
+        "part": "refuted",
+        "verdict": "not in capture",
+        "evidence": "nothing in the ledger"
+      },
+      {
+        "part": "notCovered",
+        "verdict": "not in capture",
+        "evidence": "nothing in the ledger"
+      }
+    ]
+  },
+  {
+    "run": "s6-t103-run4/code:Task 1",
+    "stage": "code-scenarios",
+    "source": "ledger only tests/smoke/recordings/s6-t103-run4/ledger.jsonl",
+    "rows": [
+      {
+        "part": "report",
+        "verdict": "gap",
+        "evidence": "no report.json and no returns in tests/smoke/recordings/s6-t103-run4/ (files: ledger.jsonl, spawns.jsonl, task-end.jsonl, timing.json)"
+      },
+      {
+        "part": "ran",
+        "verdict": "partial",
+        "evidence": "ledger: done at attempt 1, 4 agents, 1774 output tokens; which agents ran is not recorded"
+      },
+      {
+        "part": "found",
+        "verdict": "not in capture",
+        "evidence": "nothing in the ledger"
+      },
+      {
+        "part": "refuted",
+        "verdict": "not in capture",
+        "evidence": "nothing in the ledger"
+      },
+      {
+        "part": "notCovered",
+        "verdict": "not in capture",
+        "evidence": "nothing in the ledger"
+      }
+    ]
+  },
+  {
+    "run": "s6-t103-run4/code:Task 1",
+    "stage": "code-tdd",
+    "source": "ledger only tests/smoke/recordings/s6-t103-run4/ledger.jsonl",
+    "rows": [
+      {
+        "part": "report",
+        "verdict": "gap",
+        "evidence": "no report.json and no returns in tests/smoke/recordings/s6-t103-run4/ (files: ledger.jsonl, spawns.jsonl, task-end.jsonl, timing.json)"
+      },
+      {
+        "part": "ran",
+        "verdict": "partial",
+        "evidence": "ledger: done at attempt 1, 9 agents, 8481 output tokens; which agents ran is not recorded"
+      },
+      {
+        "part": "found",
+        "verdict": "not in capture",
+        "evidence": "nothing in the ledger"
+      },
+      {
+        "part": "refuted",
+        "verdict": "not in capture",
+        "evidence": "nothing in the ledger"
+      },
+      {
+        "part": "notCovered",
+        "verdict": "not in capture",
+        "evidence": "nothing in the ledger"
+      }
+    ]
+  },
+  {
+    "run": "s6-t103-run4/code:Task 1",
+    "stage": "code-safety-net",
+    "source": "ledger only tests/smoke/recordings/s6-t103-run4/ledger.jsonl",
+    "rows": [
+      {
+        "part": "report",
+        "verdict": "gap",
+        "evidence": "no report.json and no returns in tests/smoke/recordings/s6-t103-run4/ (files: ledger.jsonl, spawns.jsonl, task-end.jsonl, timing.json)"
+      },
+      {
+        "part": "ran",
+        "verdict": "partial",
+        "evidence": "ledger: done at attempt 1, 6 agents, 3119 output tokens; which agents ran is not recorded"
+      },
+      {
+        "part": "found",
+        "verdict": "partial",
+        "evidence": "lens record: 0 survivors from code, tests, corpus-misalignment (counts only, no content)"
+      },
+      {
+        "part": "refuted",
+        "verdict": "partial",
+        "evidence": "lens record: refuted 0, unrefuted 0"
+      },
+      {
+        "part": "notCovered",
+        "verdict": "partial",
+        "evidence": "lens record: uncovered []; the rest of notCovered is not in the ledger"
+      }
+    ]
+  },
+  {
+    "run": "s6-t103-run4/publish:412e23e6",
+    "stage": "pr-draft",
+    "source": "ledger only tests/smoke/recordings/s6-t103-run4/ledger.jsonl",
+    "rows": [
+      {
+        "part": "report",
+        "verdict": "gap",
+        "evidence": "no report.json and no returns in tests/smoke/recordings/s6-t103-run4/ (files: ledger.jsonl, spawns.jsonl, task-end.jsonl, timing.json)"
+      },
+      {
+        "part": "ran",
+        "verdict": "partial",
+        "evidence": "ledger: done at attempt 1, 9 agents, 8334 output tokens; which agents ran is not recorded"
+      },
+      {
+        "part": "found",
+        "verdict": "not in capture",
+        "evidence": "nothing in the ledger"
+      },
+      {
+        "part": "refuted",
+        "verdict": "not in capture",
+        "evidence": "nothing in the ledger"
+      },
+      {
+        "part": "notCovered",
+        "verdict": "not in capture",
+        "evidence": "nothing in the ledger"
+      },
+      {
+        "part": "gate",
+        "verdict": "note",
+        "evidence": "needsHuman G:publish asked during this stage"
+      }
+    ]
+  },
+  {
+    "run": "s6-t103-run4/code:Task 3",
+    "stage": "intake",
+    "source": "ledger only tests/smoke/recordings/s6-t103-run4/ledger.jsonl",
+    "rows": [
+      {
+        "part": "report",
+        "verdict": "gap",
+        "evidence": "no report.json and no returns in tests/smoke/recordings/s6-t103-run4/ (files: ledger.jsonl, spawns.jsonl, task-end.jsonl, timing.json)"
+      },
+      {
+        "part": "ran",
+        "verdict": "partial",
+        "evidence": "ledger: done at attempt 1, 4 agents, 1732 output tokens; which agents ran is not recorded"
+      },
+      {
+        "part": "found",
+        "verdict": "not in capture",
+        "evidence": "nothing in the ledger"
+      },
+      {
+        "part": "refuted",
+        "verdict": "not in capture",
+        "evidence": "nothing in the ledger"
+      },
+      {
+        "part": "notCovered",
+        "verdict": "not in capture",
+        "evidence": "nothing in the ledger"
+      }
+    ]
+  },
+  {
+    "run": "s6-t103-run4/code:Task 3",
+    "stage": "code-scenarios",
+    "source": "ledger only tests/smoke/recordings/s6-t103-run4/ledger.jsonl",
+    "rows": [
+      {
+        "part": "report",
+        "verdict": "gap",
+        "evidence": "no report.json and no returns in tests/smoke/recordings/s6-t103-run4/ (files: ledger.jsonl, spawns.jsonl, task-end.jsonl, timing.json)"
+      },
+      {
+        "part": "ran",
+        "verdict": "partial",
+        "evidence": "ledger: done at attempt 2, 4 agents, tokens unknown; which agents ran is not recorded"
+      },
+      {
+        "part": "found",
+        "verdict": "not in capture",
+        "evidence": "nothing in the ledger"
+      },
+      {
+        "part": "refuted",
+        "verdict": "not in capture",
+        "evidence": "nothing in the ledger"
+      },
+      {
+        "part": "notCovered",
+        "verdict": "not in capture",
+        "evidence": "nothing in the ledger"
+      }
+    ]
+  },
+  {
+    "run": "s6-t103-run4/code:Task 3",
+    "stage": "code-tdd",
+    "source": "ledger only tests/smoke/recordings/s6-t103-run4/ledger.jsonl",
+    "rows": [
+      {
+        "part": "report",
+        "verdict": "gap",
+        "evidence": "no report.json and no returns in tests/smoke/recordings/s6-t103-run4/ (files: ledger.jsonl, spawns.jsonl, task-end.jsonl, timing.json)"
+      },
+      {
+        "part": "ran",
+        "verdict": "partial",
+        "evidence": "ledger: done at attempt 1, 13 agents, 13055 output tokens; which agents ran is not recorded"
+      },
+      {
+        "part": "found",
+        "verdict": "not in capture",
+        "evidence": "nothing in the ledger"
+      },
+      {
+        "part": "refuted",
+        "verdict": "not in capture",
+        "evidence": "nothing in the ledger"
+      },
+      {
+        "part": "notCovered",
+        "verdict": "not in capture",
+        "evidence": "nothing in the ledger"
+      }
+    ]
+  },
+  {
+    "run": "s6-t103-run4/code:Task 3",
+    "stage": "code-safety-net",
+    "source": "ledger only tests/smoke/recordings/s6-t103-run4/ledger.jsonl",
+    "rows": [
+      {
+        "part": "report",
+        "verdict": "gap",
+        "evidence": "no report.json and no returns in tests/smoke/recordings/s6-t103-run4/ (files: ledger.jsonl, spawns.jsonl, task-end.jsonl, timing.json)"
+      },
+      {
+        "part": "ran",
+        "verdict": "partial",
+        "evidence": "ledger: done at attempt 1, 6 agents, 3552 output tokens; which agents ran is not recorded"
+      },
+      {
+        "part": "found",
+        "verdict": "partial",
+        "evidence": "lens record: 0 survivors from code, tests, corpus-misalignment (counts only, no content)"
+      },
+      {
+        "part": "refuted",
+        "verdict": "partial",
+        "evidence": "lens record: refuted 0, unrefuted 0"
+      },
+      {
+        "part": "notCovered",
+        "verdict": "partial",
+        "evidence": "lens record: uncovered []; the rest of notCovered is not in the ledger"
+      },
+      {
+        "part": "gate",
+        "verdict": "note",
+        "evidence": "needsHuman G:task-end asked during this stage"
+      }
+    ]
+  },
+  {
+    "run": "s6-t103-run4/publish:35eaa8dc",
+    "stage": "pr-draft",
+    "source": "ledger only tests/smoke/recordings/s6-t103-run4/ledger.jsonl",
+    "rows": [
+      {
+        "part": "report",
+        "verdict": "gap",
+        "evidence": "no report.json and no returns in tests/smoke/recordings/s6-t103-run4/ (files: ledger.jsonl, spawns.jsonl, task-end.jsonl, timing.json)"
+      },
+      {
+        "part": "ran",
+        "verdict": "partial",
+        "evidence": "ledger: done at attempt 1, 9 agents, 10643 output tokens; which agents ran is not recorded"
+      },
+      {
+        "part": "found",
+        "verdict": "not in capture",
+        "evidence": "nothing in the ledger"
+      },
+      {
+        "part": "refuted",
+        "verdict": "not in capture",
+        "evidence": "nothing in the ledger"
+      },
+      {
+        "part": "notCovered",
+        "verdict": "not in capture",
+        "evidence": "nothing in the ledger"
+      },
+      {
+        "part": "gate",
+        "verdict": "note",
+        "evidence": "needsHuman G:publish asked during this stage"
+      }
+    ]
+  },
+  {
+    "run": "s9-finish/code",
+    "stage": "intake",
+    "source": "rebuilt from docs/design/progress-mod/t11a-critique/u4/captures/finish/pairingbuddy/reports/runs/6b25d85f-a432-4862-9e51-a66ec4814524/ledger.json + docs/design/progress-mod/t11a-critique/u4/captures/finish/pairingbuddy/reports/runs/6b25d85f-a432-4862-9e51-a66ec4814524/artifacts/",
+    "rows": [
+      {
+        "part": "ran",
+        "verdict": "pass",
+        "evidence": "4 returns (classify-task 1, lens 1, runner 2); tests none; checkpoints none; voided 0"
+      },
+      {
+        "part": "ran",
+        "verdict": "note",
+        "evidence": "returns are pb keys (e.g. a runner key per pb call), not agent names in plain words"
+      },
+      {
+        "part": "found",
+        "verdict": "pass",
+        "evidence": "0 survivors (none), 0 coverage gaps, 0 ambiguities"
+      },
+      {
+        "part": "found",
+        "verdict": "pass",
+        "evidence": "a lens ran and found nothing; the empty list is the only sign of it"
+      },
+      {
+        "part": "refuted",
+        "verdict": "pass",
+        "evidence": "intake wires no refuter"
+      },
+      {
+        "part": "notCovered",
+        "verdict": "pass",
+        "evidence": "3 lines: the task type review could not check: I read discount.py, which is the only corpus file. T | the full suite did not run in this stage | output tokens are unknown: this stage supplied no budget.spent() figure"
+      },
+      {
+        "part": "notCovered",
+        "verdict": "note",
+        "evidence": "\"the full suite did not run\" in a stage that never runs it: true, but noise to an approver"
+      }
+    ]
+  },
+  {
+    "run": "s9-finish/code",
+    "stage": "code-scenarios",
+    "source": "rebuilt from docs/design/progress-mod/t11a-critique/u4/captures/finish/pairingbuddy/reports/runs/6b25d85f-a432-4862-9e51-a66ec4814524/ledger.json + docs/design/progress-mod/t11a-critique/u4/captures/finish/pairingbuddy/reports/runs/6b25d85f-a432-4862-9e51-a66ec4814524/artifacts/",
+    "rows": [
+      {
+        "part": "ran",
+        "verdict": "pass",
+        "evidence": "4 returns (enumerate-scenarios-and-test-cases 1, lens 1, runner 2); tests none; checkpoints none; voided 0"
+      },
+      {
+        "part": "ran",
+        "verdict": "note",
+        "evidence": "returns are pb keys (e.g. a runner key per pb call), not agent names in plain words"
+      },
+      {
+        "part": "found",
+        "verdict": "pass",
+        "evidence": "0 survivors (none), 0 coverage gaps, 0 ambiguities"
+      },
+      {
+        "part": "found",
+        "verdict": "pass",
+        "evidence": "a lens ran and found nothing; the empty list is the only sign of it"
+      },
+      {
+        "part": "refuted",
+        "verdict": "pass",
+        "evidence": "0 refuter returns (none); refuted 0; unrefuted 0"
+      },
+      {
+        "part": "notCovered",
+        "verdict": "pass",
+        "evidence": "3 lines: needed or not review could not check: I read only /discount.py (the corpus) and the subjec | the full suite did not run in this stage | output tokens are unknown: this stage supplied no budget.spent() figure"
+      },
+      {
+        "part": "notCovered",
+        "verdict": "note",
+        "evidence": "\"the full suite did not run\" in a stage that never runs it: true, but noise to an approver"
+      }
+    ]
+  },
+  {
+    "run": "s9-finish/code",
+    "stage": "code-tdd",
+    "source": "rebuilt from docs/design/progress-mod/t11a-critique/u4/captures/finish/pairingbuddy/reports/runs/6b25d85f-a432-4862-9e51-a66ec4814524/ledger.json + docs/design/progress-mod/t11a-critique/u4/captures/finish/pairingbuddy/reports/runs/6b25d85f-a432-4862-9e51-a66ec4814524/artifacts/",
+    "rows": [
+      {
+        "part": "ran",
+        "verdict": "pass",
+        "evidence": "9 returns (create-test-placeholders 1, implement-code 1, implement-tests 1, runner 5, verify-test-coverage 1); tests none; checkpoints placeholders/red/green; voided 0"
+      },
+      {
+        "part": "ran",
+        "verdict": "note",
+        "evidence": "returns are pb keys (e.g. a runner key per pb call), not agent names in plain words"
+      },
+      {
+        "part": "ran",
+        "verdict": "gap",
+        "evidence": "RED shows its exit codes and excerpt (1), but GREEN appears only as 1 checkpoint commit(s): the report carries no GREEN exit code or excerpt, though the ledger's tests.perTest has them"
+      },
+      {
+        "part": "found",
+        "verdict": "pass",
+        "evidence": "0 survivors (none), 0 coverage gaps, 0 ambiguities"
+      },
+      {
+        "part": "refuted",
+        "verdict": "pass",
+        "evidence": "code-tdd wires no refuter"
+      },
+      {
+        "part": "notCovered",
+        "verdict": "pass",
+        "evidence": "4 lines: the full suite did not run in this stage | no lens round ran in this stage | exit codes show that tests passed or failed, not why: read the excerpts | output tokens are unknown: this stage supplied no budget.spent() figure"
+      }
+    ]
+  },
+  {
+    "run": "s9-finish/code",
+    "stage": "code-safety-net",
+    "source": "kept docs/design/progress-mod/t11a-critique/u4/captures/finish/pairingbuddy/reports/runs/6b25d85f-a432-4862-9e51-a66ec4814524/report.json",
+    "rows": [
+      {
+        "part": "ran",
+        "verdict": "pass",
+        "evidence": "13 returns (course-checker 1, fix 2, lens 4, refuter 2, runner 3, update-documentation 1); tests checkpoint/full; checkpoints fix/fix/docs; voided 0"
+      },
+      {
+        "part": "ran",
+        "verdict": "note",
+        "evidence": "returns are pb keys (e.g. a runner key per pb call), not agent names in plain words"
+      },
+      {
+        "part": "found",
+        "verdict": "pass",
+        "evidence": "2 survivors (tests-1 low, code-1 low), 0 coverage gaps, 0 ambiguities"
+      },
+      {
+        "part": "found",
+        "verdict": "gap",
+        "evidence": "2 fix attempt(s) ran (0 rolled back), but no survivor says whether it was fixed; the course-checker verdicts that say so (tests-1 better) are in the returns, not in the report"
+      },
+      {
+        "part": "refuted",
+        "verdict": "pass",
+        "evidence": "2 refuter returns (survives, survives); refuted 0; unrefuted 0"
+      },
+      {
+        "part": "notCovered",
+        "verdict": "pass",
+        "evidence": "7 lines: the code review could not check: I did not run the test suite; I only read the files. Test | docs and plan review could not check: The subject's test file tests/test_discount.py was n | existing code kept review could not check: I read the diff, the changed-file list and disc | the tests review could not check: I could not run pytest, since this review has no Bash ac | a reviewer could not check: I read tests/test_discount.py and discount.py in the working t | a reviewer could not check: I read the test file (tests/test_discount.py) and discount.py  | exit codes show that tests passed or failed, not why: read the excerpts"
+      },
+      {
+        "part": "notCovered",
+        "verdict": "note",
+        "evidence": "2 \"a reviewer could not check\" line(s): a refuter's limit, with no finding named"
+      }
+    ],
+    "fidelity": {
+      "against": "docs/design/progress-mod/t11a-critique/u4/captures/finish/pairingbuddy/reports/runs/6b25d85f-a432-4862-9e51-a66ec4814524/report.json",
+      "same": false,
+      "differs": [
+        "ran"
+      ],
+      "detail": [
+        "rebuild adds code-safety-net.runner.-.r2.a1 (filed after stage finish)"
+      ]
+    }
+  },
+  {
+    "run": "s9-finish/publish",
+    "stage": "pr-draft",
+    "source": "kept docs/design/progress-mod/t11a-critique/u4/captures/finish/pairingbuddy/reports/runs/ce45c42b-57b6-43de-95f9-a2f8252b73bd/report.json",
+    "rows": [
+      {
+        "part": "ran",
+        "verdict": "pass",
+        "evidence": "11 returns (course-checker 2, draft-pull-request 1, fix 2, lens 2, runner 4); tests none; checkpoints none; voided 0"
+      },
+      {
+        "part": "ran",
+        "verdict": "note",
+        "evidence": "returns are pb keys (e.g. a runner key per pb call), not agent names in plain words"
+      },
+      {
+        "part": "found",
+        "verdict": "pass",
+        "evidence": "4 survivors (permanence-1 medium blocking, permanence-2 low blocking, permanence-3 low blocking, claims-1 low blocking), 0 coverage gaps, 0 ambiguities"
+      },
+      {
+        "part": "found",
+        "verdict": "gap",
+        "evidence": "2 fix attempt(s) ran (0 rolled back), but no survivor says whether it was fixed; the course-checker verdicts that say so (permanence-1 better, claims-1 better) are in the returns, not in the report"
+      },
+      {
+        "part": "refuted",
+        "verdict": "gap",
+        "evidence": "pr-draft wires no refuter, so its 4 survivors were never attacked, and the report does not say so (refuted and unrefuted empty, no notCovered line)"
+      },
+      {
+        "part": "notCovered",
+        "verdict": "pass",
+        "evidence": "3 lines: what it claims review could not check: I read the PR body, the draft JSON, unit.json, and  | how long it lasts review could not check: The paths .pairingbuddy/run/refresh.json and .pa | the full suite did not run in this stage"
+      },
+      {
+        "part": "notCovered",
+        "verdict": "note",
+        "evidence": "\"the full suite did not run\" in a stage that never runs it: true, but noise to an approver"
+      }
+    ],
+    "fidelity": {
+      "against": "docs/design/progress-mod/t11a-critique/u4/captures/finish/pairingbuddy/reports/runs/ce45c42b-57b6-43de-95f9-a2f8252b73bd/report.json",
+      "same": false,
+      "differs": [
+        "ran"
+      ],
+      "detail": [
+        "rebuild adds pr-draft.runner.-.r3.a1 (filed after stage finish)"
+      ]
+    }
+  },
+  {
+    "run": "s9-finish/code (live)",
+    "stage": "intake",
+    "source": "kept docs/design/progress-mod/t11a-critique/u4/captures/finish/pairingbuddy/run/task/report.json",
+    "rows": [
+      {
+        "part": "ran",
+        "verdict": "pass",
+        "evidence": "5 returns (classify-task 1, course-checker 1, fix 1, lens 1, runner 1); tests none; checkpoints none; voided 0"
+      },
+      {
+        "part": "ran",
+        "verdict": "note",
+        "evidence": "returns are pb keys (e.g. a runner key per pb call), not agent names in plain words"
+      },
+      {
+        "part": "found",
+        "verdict": "pass",
+        "evidence": "2 survivors (classification-1 high blocking, classification-2 low blocking), 0 coverage gaps, 2 ambiguities"
+      },
+      {
+        "part": "found",
+        "verdict": "gap",
+        "evidence": "1 fix attempt(s) ran (0 rolled back), but no survivor says whether it was fixed; the course-checker verdicts that say so (classification-1 better) are in the returns, not in the report"
+      },
+      {
+        "part": "found",
+        "verdict": "note",
+        "evidence": "2 ambiguities, one per return (fix, lens), not merged; the fix restates the lens's question"
+      },
+      {
+        "part": "refuted",
+        "verdict": "gap",
+        "evidence": "intake wires no refuter, so its 2 survivors were never attacked, and the report does not say so (refuted and unrefuted empty, no notCovered line)"
+      },
+      {
+        "part": "notCovered",
+        "verdict": "pass",
+        "evidence": "2 lines: the task type review could not check: The human guidance file referred to in the subject w | the full suite did not run in this stage"
+      },
+      {
+        "part": "notCovered",
+        "verdict": "note",
+        "evidence": "\"the full suite did not run\" in a stage that never runs it: true, but noise to an approver"
+      }
+    ],
+    "fidelity": {
+      "against": "docs/design/progress-mod/t11a-critique/u4/captures/finish/pairingbuddy/run/task/report.json",
+      "same": false,
+      "differs": [
+        "ran"
+      ],
+      "detail": [
+        "rebuild adds intake.runner.-.r2.a1 (filed after stage finish)"
+      ]
+    }
+  },
+  {
+    "run": "s9-forced/code",
+    "stage": "intake",
+    "source": "rebuilt from docs/design/progress-mod/t11a-critique/u4/captures/forced/pairingbuddy/reports/runs/087e26ee-37aa-449c-9835-e06bd8a8cfc3/ledger.json + docs/design/progress-mod/t11a-critique/u4/captures/forced/pairingbuddy/reports/runs/087e26ee-37aa-449c-9835-e06bd8a8cfc3/artifacts/",
+    "rows": [
+      {
+        "part": "ran",
+        "verdict": "pass",
+        "evidence": "4 returns (classify-task 1, lens 1, runner 2); tests none; checkpoints none; voided 0"
+      },
+      {
+        "part": "ran",
+        "verdict": "note",
+        "evidence": "returns are pb keys (e.g. a runner key per pb call), not agent names in plain words"
+      },
+      {
+        "part": "found",
+        "verdict": "pass",
+        "evidence": "0 survivors (none), 0 coverage gaps, 0 ambiguities"
+      },
+      {
+        "part": "found",
+        "verdict": "pass",
+        "evidence": "a lens ran and found nothing; the empty list is the only sign of it"
+      },
+      {
+        "part": "refuted",
+        "verdict": "pass",
+        "evidence": "intake wires no refuter"
+      },
+      {
+        "part": "notCovered",
+        "verdict": "pass",
+        "evidence": "3 lines: the task type review could not check: I read only discount.py, the single corpus file. I d | the full suite did not run in this stage | output tokens are unknown: this stage supplied no budget.spent() figure"
+      },
+      {
+        "part": "notCovered",
+        "verdict": "note",
+        "evidence": "\"the full suite did not run\" in a stage that never runs it: true, but noise to an approver"
+      }
+    ]
+  },
+  {
+    "run": "s9-forced/code",
+    "stage": "code-scenarios",
+    "source": "rebuilt from docs/design/progress-mod/t11a-critique/u4/captures/forced/pairingbuddy/reports/runs/087e26ee-37aa-449c-9835-e06bd8a8cfc3/ledger.json + docs/design/progress-mod/t11a-critique/u4/captures/forced/pairingbuddy/reports/runs/087e26ee-37aa-449c-9835-e06bd8a8cfc3/artifacts/",
+    "rows": [
+      {
+        "part": "ran",
+        "verdict": "pass",
+        "evidence": "4 returns (enumerate-scenarios-and-test-cases 1, lens 1, runner 2); tests none; checkpoints none; voided 0"
+      },
+      {
+        "part": "ran",
+        "verdict": "note",
+        "evidence": "returns are pb keys (e.g. a runner key per pb call), not agent names in plain words"
+      },
+      {
+        "part": "found",
+        "verdict": "pass",
+        "evidence": "0 survivors (none), 0 coverage gaps, 0 ambiguities"
+      },
+      {
+        "part": "found",
+        "verdict": "pass",
+        "evidence": "a lens ran and found nothing; the empty list is the only sign of it"
+      },
+      {
+        "part": "refuted",
+        "verdict": "pass",
+        "evidence": "0 refuter returns (none); refuted 0; unrefuted 0"
+      },
+      {
+        "part": "notCovered",
+        "verdict": "pass",
+        "evidence": "3 lines: needed or not review could not check: I read only discount.py, the one file in the corpus. | the full suite did not run in this stage | output tokens are unknown: this stage supplied no budget.spent() figure"
+      },
+      {
+        "part": "notCovered",
+        "verdict": "note",
+        "evidence": "\"the full suite did not run\" in a stage that never runs it: true, but noise to an approver"
+      }
+    ]
+  },
+  {
+    "run": "s9-forced/code",
+    "stage": "code-tdd",
+    "source": "rebuilt from docs/design/progress-mod/t11a-critique/u4/captures/forced/pairingbuddy/reports/runs/087e26ee-37aa-449c-9835-e06bd8a8cfc3/ledger.json + docs/design/progress-mod/t11a-critique/u4/captures/forced/pairingbuddy/reports/runs/087e26ee-37aa-449c-9835-e06bd8a8cfc3/artifacts/",
+    "rows": [
+      {
+        "part": "ran",
+        "verdict": "pass",
+        "evidence": "9 returns (create-test-placeholders 1, implement-code 1, implement-tests 1, runner 5, verify-test-coverage 1); tests none; checkpoints placeholders/red/green; voided 0"
+      },
+      {
+        "part": "ran",
+        "verdict": "note",
+        "evidence": "returns are pb keys (e.g. a runner key per pb call), not agent names in plain words"
+      },
+      {
+        "part": "ran",
+        "verdict": "gap",
+        "evidence": "RED shows its exit codes and excerpt (1), but GREEN appears only as 1 checkpoint commit(s): the report carries no GREEN exit code or excerpt, though the ledger's tests.perTest has them"
+      },
+      {
+        "part": "found",
+        "verdict": "pass",
+        "evidence": "0 survivors (none), 0 coverage gaps, 0 ambiguities"
+      },
+      {
+        "part": "refuted",
+        "verdict": "pass",
+        "evidence": "code-tdd wires no refuter"
+      },
+      {
+        "part": "notCovered",
+        "verdict": "pass",
+        "evidence": "4 lines: the full suite did not run in this stage | no lens round ran in this stage | exit codes show that tests passed or failed, not why: read the excerpts | output tokens are unknown: this stage supplied no budget.spent() figure"
+      }
+    ]
+  },
+  {
+    "run": "s9-forced/code",
+    "stage": "code-safety-net",
+    "source": "kept docs/design/progress-mod/t11a-critique/u4/captures/forced/pairingbuddy/reports/runs/087e26ee-37aa-449c-9835-e06bd8a8cfc3/report.json",
+    "rows": [
+      {
+        "part": "ran",
+        "verdict": "pass",
+        "evidence": "7 returns (lens 4, refuter 1, runner 1, update-documentation 1); tests full; checkpoints docs; voided 0"
+      },
+      {
+        "part": "ran",
+        "verdict": "note",
+        "evidence": "returns are pb keys (e.g. a runner key per pb call), not agent names in plain words"
+      },
+      {
+        "part": "found",
+        "verdict": "pass",
+        "evidence": "0 survivors (none), 0 coverage gaps, 0 ambiguities"
+      },
+      {
+        "part": "found",
+        "verdict": "pass",
+        "evidence": "a lens ran and found nothing; the empty list is the only sign of it"
+      },
+      {
+        "part": "refuted",
+        "verdict": "pass",
+        "evidence": "1 refuter returns (refuted); refuted 1; unrefuted 0"
+      },
+      {
+        "part": "refuted",
+        "verdict": "gap",
+        "evidence": "1 refuted finding(s) with no reason: the refuter return has only finding_id, verdict, ambiguity, not_checked, so the human cannot judge the refutation"
+      },
+      {
+        "part": "notCovered",
+        "verdict": "pass",
+        "evidence": "6 lines: the code review could not check: I did not run the test suite; I checked the arithmetic by | docs and plan review could not check: I could not run the test suite (no Bash in this revi | existing code kept review could not check: Only the files in the repository were searched  | the tests review could not check: I could not run the test suite because this agent has no | a reviewer could not check: I read discount.py, the subject diff and the task text. I did  | exit codes show that tests passed or failed, not why: read the excerpts"
+      },
+      {
+        "part": "notCovered",
+        "verdict": "note",
+        "evidence": "1 \"a reviewer could not check\" line(s): a refuter's limit, with no finding named"
+      }
+    ],
+    "fidelity": {
+      "against": "docs/design/progress-mod/t11a-critique/u4/captures/forced/pairingbuddy/reports/runs/087e26ee-37aa-449c-9835-e06bd8a8cfc3/report.json",
+      "same": false,
+      "differs": [
+        "ran"
+      ],
+      "detail": [
+        "rebuild adds code-safety-net.runner.-.r2.a1 (filed after stage finish)"
+      ]
+    }
+  },
+  {
+    "run": "s9-forced/publish",
+    "stage": "pr-draft",
+    "source": "kept docs/design/progress-mod/t11a-critique/u4/captures/forced/pairingbuddy/reports/runs/db2cbf05-c04a-4786-ae80-72d830991e7d/report.json",
+    "rows": [
+      {
+        "part": "ran",
+        "verdict": "pass",
+        "evidence": "11 returns (course-checker 2, draft-pull-request 1, fix 2, lens 2, runner 4); tests none; checkpoints none; voided 0"
+      },
+      {
+        "part": "ran",
+        "verdict": "note",
+        "evidence": "returns are pb keys (e.g. a runner key per pb call), not agent names in plain words"
+      },
+      {
+        "part": "found",
+        "verdict": "pass",
+        "evidence": "5 survivors (permanence-1 medium blocking, permanence-2 low blocking, permanence-3 low blocking, permanence-4 low blocking, claims-1 low), 0 coverage gaps, 0 ambiguities"
+      },
+      {
+        "part": "found",
+        "verdict": "gap",
+        "evidence": "2 fix attempt(s) ran (0 rolled back), but no survivor says whether it was fixed; the course-checker verdicts that say so (permanence-1 better, claims-1 better) are in the returns, not in the report"
+      },
+      {
+        "part": "refuted",
+        "verdict": "gap",
+        "evidence": "pr-draft wires no refuter, so its 5 survivors were never attacked, and the report does not say so (refuted and unrefuted empty, no notCovered line)"
+      },
+      {
+        "part": "notCovered",
+        "verdict": "pass",
+        "evidence": "3 lines: what it claims review could not check: I did not run the test suite, so the claim that it  | how long it lasts review could not check: The refresh.json and refresh-body.md paths named | the full suite did not run in this stage"
+      },
+      {
+        "part": "notCovered",
+        "verdict": "note",
+        "evidence": "\"the full suite did not run\" in a stage that never runs it: true, but noise to an approver"
+      }
+    ],
+    "fidelity": {
+      "against": "docs/design/progress-mod/t11a-critique/u4/captures/forced/pairingbuddy/reports/runs/db2cbf05-c04a-4786-ae80-72d830991e7d/report.json",
+      "same": false,
+      "differs": [
+        "ran"
+      ],
+      "detail": [
+        "rebuild adds pr-draft.runner.-.r3.a1 (filed after stage finish)"
+      ]
+    }
+  },
+  {
+    "run": "s9-forced/code (live)",
+    "stage": "intake",
+    "source": "kept docs/design/progress-mod/t11a-critique/u4/captures/forced/pairingbuddy/run/task/report.json",
+    "rows": [
+      {
+        "part": "ran",
+        "verdict": "pass",
+        "evidence": "5 returns (classify-task 1, course-checker 1, fix 1, lens 1, runner 1); tests none; checkpoints none; voided 0"
+      },
+      {
+        "part": "ran",
+        "verdict": "note",
+        "evidence": "returns are pb keys (e.g. a runner key per pb call), not agent names in plain words"
+      },
+      {
+        "part": "found",
+        "verdict": "pass",
+        "evidence": "2 survivors (classification-1 high blocking, classification-2 medium blocking), 0 coverage gaps, 2 ambiguities"
+      },
+      {
+        "part": "found",
+        "verdict": "gap",
+        "evidence": "1 fix attempt(s) ran (0 rolled back), but no survivor says whether it was fixed; the course-checker verdicts that say so (classification-1 better) are in the returns, not in the report"
+      },
+      {
+        "part": "found",
+        "verdict": "note",
+        "evidence": "2 ambiguities, one per return (fix, lens), not merged; the fix restates the lens's question"
+      },
+      {
+        "part": "refuted",
+        "verdict": "gap",
+        "evidence": "intake wires no refuter, so its 2 survivors were never attacked, and the report does not say so (refuted and unrefuted empty, no notCovered line)"
+      },
+      {
+        "part": "notCovered",
+        "verdict": "pass",
+        "evidence": "2 lines: the task type review could not check: I read only discount.py from the corpus. I did not r | the full suite did not run in this stage"
+      },
+      {
+        "part": "notCovered",
+        "verdict": "note",
+        "evidence": "\"the full suite did not run\" in a stage that never runs it: true, but noise to an approver"
+      }
+    ],
+    "fidelity": {
+      "against": "docs/design/progress-mod/t11a-critique/u4/captures/forced/pairingbuddy/run/task/report.json",
+      "same": false,
+      "differs": [
+        "ran"
+      ],
+      "detail": [
+        "rebuild adds intake.runner.-.r2.a1 (filed after stage finish)"
+      ]
+    }
+  }
+]

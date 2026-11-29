@@ -6,7 +6,7 @@
 //
 // Default (smoke S4): it fails once, when the run's ledger is on code-safety-net, a fix return of that stage is filed
 // and the marker does not exist yet: it writes the marker and exits 1.
-// --always: the same safety-net case fails on every call.
+// --always: the same safety-net case fails on every call, and so does every call made while the ledger is on code-tdd.
 // --green (smoke S9's forced stop): every test run of code-tdd fails once a GREEN return of the current attempt is on
 // file. Every TDD task runs GREEN, so the fix loop always reaches its attempt cap, whatever the reviews find.
 // Every other call runs the real command and exits with its status.
@@ -29,17 +29,24 @@ export function forcesRed({ mode, ledger, artifacts, markerExists }) {
   if (mode === "green") {
     return stage?.name === TDD_STAGE && artifacts.some((file) => GREEN_RETURN.exec(file)?.[1] === String(stage.attempt));
   }
+  if (mode === "always" && stage?.name === TDD_STAGE) return true;
   if (stage?.name !== STAGE || !artifacts.some((file) => FIX_RETURN.test(file))) return false;
   return mode === "always" || !markerExists;
 }
 
 function readRun(repo) {
   const task = join(repo, ".pairingbuddy", "run", "task");
-  try {
-    return { ledger: JSON.parse(readFileSync(join(task, "ledger.json"), "utf8")), artifacts: readdirSync(join(task, "artifacts")) };
-  } catch {
-    return { ledger: null, artifacts: [] };
-  }
+  const read = (get, otherwise) => {
+    try {
+      return get();
+    } catch {
+      return otherwise;
+    }
+  };
+  return {
+    ledger: read(() => JSON.parse(readFileSync(join(task, "ledger.json"), "utf8")), null),
+    artifacts: read(() => readdirSync(join(task, "artifacts")), []),
+  };
 }
 
 function main() {

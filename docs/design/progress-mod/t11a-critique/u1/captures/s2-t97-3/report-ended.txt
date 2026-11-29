@@ -1,0 +1,38 @@
+Run report
+GOAL
+Fix this bug in discount.py: apply_discount(100, 10) returns 10 and it should return 90.
+STATUS
+▲ NEEDS YOU · your sign-off at the end
+NEEDS YOU
+Review the result and give your sign-off.
+DONE
+Added 1 test, passing: apply discount 100 by 10 returns 90
+HOW IT RAN
+TASK
+Fix this bug in discount.py: apply_discount(100, 10) returns 10 and it should return 90. One regression test for exactly that case is the whole scope
+discount.py defines apply_discount(price, percent) as `price * percent / 100`, which returns the discount amount rather than the price after discount. Expected: apply_discount(100, 10) == 90. Scope: one regression test for exactly apply_discount(100, 10) == 90, plus the minimal fix. Existing test in tests/test_discount.py must keep passing.
+AT A GLANCE
+Task type bug fix
+Where it is finished
+Spent 27 agents · 2:35 · 20074 output tokens
+STEPS
+| Step | Started
+| work out the task type | 0:00
+| write test scenarios | 0:23
+| build test by test | 0:42
+| safety-net review | 1:47
+SCENARIOS
+unknown
+TESTS
+test 1 apply discount 100 by 10 returns 90
+| Step | Try | Total | Writing | Running | Result | Commit
+| RED | 1 | 0:15 | 0:12 | 0:03 | failed, as it should (exit 1) | 84d02e2
+| GREEN | 1 | 0:12 | 0:09 | 0:03 | passed (exit 0) | fc24d4e
+BUILT
+unknown
+REVIEW
+work out the task type · no issues found
+write test scenarios · no issues found
+safety-net review · no issues found
+COMMITS
+unknown

@@ -19,11 +19,13 @@ import { installGhShim } from "../js/gh-shim.mjs";
 import { Budget, SmokeError, SpendCapError, cleanEnv, humanPb, readLedgerOrNull, runClaude, sessionOf } from "./claude-run.mjs";
 import { RunRecorder } from "./run-recorder.mjs";
 import { RECORDINGS, git, parseOptions, position } from "./s2.mjs";
-import { makeS3Repo } from "./s3.mjs";
+import { fixPublishGate, holdPublishGate, makeS3Repo } from "./s3.mjs";
 import { LENS_REASON, MAX_HUMAN_APPROVALS, RUN_TIMEOUT_MS, assertCleanEnv, assertDraftPr, codeSnapshots, publishSnapshots } from "./s4.mjs";
 
 export const TASK = "Refactor line_total in cart.py: rename p, q and t to price, quantity and total, and name the 1.25 VAT rate as a module constant. Behaviour must not change; the existing test is the whole check.";
 const PUBLISH_GATE = "G:publish";
+export const PUBLISH_GATE_OUTCOME = "pass";
+export { fixPublishGate };
 
 const LENS_MAP = JSON.parse(readFileSync(new URL("../../contracts/lenses.json", import.meta.url), "utf8"));
 const STAGES = ["intake", "code-refactor-scope", "code-refactor-apply", "code-safety-net"];
@@ -75,6 +77,8 @@ export const SPIKE_TASK = "Spike: compare two ways to round line_total's VAT res
 
 // The run loop both halves share: claude run, answer asking gates as the human, resume.
 async function driveRun({ repo, task, budget, env, recorder, gh, pluginDir, result, stopAt }) {
+  fixPublishGate(repo, PUBLISH_GATE_OUTCOME);
+  const releaseGate = holdPublishGate(repo, PUBLISH_GATE_OUTCOME, pluginDir);
   let prompt = `/pairingbuddy:code ${task}`;
   let resume = null;
   for (;;) {
@@ -96,6 +100,7 @@ async function driveRun({ repo, task, budget, env, recorder, gh, pluginDir, resu
     resume = sessionOf(recorder.stream);
     if (resume === null) throw new SmokeError("the run's stream has no session id to resume");
   }
+  releaseGate();
   recorder.poll();
 }
 

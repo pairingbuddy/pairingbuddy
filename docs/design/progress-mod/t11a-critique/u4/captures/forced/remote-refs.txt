@@ -1,0 +1,8 @@
+# before the run
+refs/heads/develop f5da6bea6f6032e64cb1f7ba964f285aedb800b4
+refs/heads/main f5da6bea6f6032e64cb1f7ba964f285aedb800b4
+
+# after the run
+refs/heads/develop f5da6bea6f6032e64cb1f7ba964f285aedb800b4
+refs/heads/fix/apply-discount-fix 13c3cad403ae5867731a6c080c2a9848a551953a
+refs/heads/main f5da6bea6f6032e64cb1f7ba964f285aedb800b4

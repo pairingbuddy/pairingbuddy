@@ -512,7 +512,11 @@ const LENSES = {
         {
           "name": "permanence",
           "model": "sonnet",
-          "brief": "Read the title and body as they will read in git log on main a year from now, and for each sentence ask whether that reader would need it. Flag text that is true only while the pull request is open, such as review requests, stacking notes, links to temporary state, 'this PR', 'for now' and dates relative to today. Flag sentences that reader would not need: filler, hype, restating what the diff already shows, or repeating another section."
+          "brief": "Read the title and body as they will read in git log on main a year from now, and for each sentence ask whether that reader would need it. Flag text that is true only while the pull request is open, such as review requests, stacking notes, links to temporary state, 'this PR', 'for now' and dates relative to today. Flag sentences that reader would not need: filler, hype, restating what the diff already shows, or repeating another section. The `coordination` field and the `base` branch are not part of the merged text: do not flag them.",
+          "ignoreFields": [
+            "coordination",
+            "base"
+          ]
         }
       ],
       "wiresAll": true,
@@ -2022,6 +2026,13 @@ const byRank = (a, b) => kindRank(a) - kindRank(b) || severityRank(a) - severity
 
 const hasFindings = (result) => result !== null && result !== undefined && Array.isArray(result.findings);
 
+// A finding whose `where` ends in a parenthesised field list, as in `draft.json (coordination, base)`, names those fields.
+// It is out of scope when the lens lists every one of them in ignoreFields: no redraft of the text can clear it.
+function namesOnlyIgnoredFields(lens, finding) {
+  const named = /\(([^()]*)\)\s*$/.exec(String(finding.where ?? ''))?.[1].split(',').map((field) => field.trim()).filter((field) => field !== '') ?? [];
+  return named.length > 0 && named.every((field) => (lens.ignoreFields ?? []).includes(field));
+}
+
 // config: { refute, maxRefuters, maxFindingsPerLens }, as in wiredLensConfig. How many top-ranked findings get a refuter;
 // null when the stage does not refute.
 function refuterCountOf({ refute, maxRefuters }) {
@@ -2036,7 +2047,8 @@ function rankLensReturns(returns, config) {
   const refuterCount = refuterCountOf(config);
   const perLens = returns.map(({ lens, result }) => {
     const covered = hasFindings(result) && !(lens.needsCorpus === true && Array.isArray(config.corpus) && config.corpus.length === 0);
-    const ranked = (covered ? result.findings.map((finding, n) => tagFinding(lens.name, finding, n)) : []).sort(byRank);
+    const inScope = covered ? result.findings.filter((finding) => !namesOnlyIgnoredFields(lens, finding)) : [];
+    const ranked = inScope.map((finding, n) => tagFinding(lens.name, finding, n)).sort(byRank);
     const kept = config.maxFindingsPerLens === undefined ? ranked : ranked.slice(0, config.maxFindingsPerLens);
     return { lens: lens.name, covered, kept, dropped: ranked.length - kept.length };
   });
@@ -2051,6 +2063,9 @@ function rankLensReturns(returns, config) {
   };
 }
 
+// A refuted finding carries the refuter's reason when it gave one, so the report can say why it was not a real problem.
+const withReason = (finding, verdict) => (typeof verdict?.reason === 'string' ? { ...finding, reason: verdict.reason } : finding);
+
 // verdicts: the verdicts acceptVerdict let through, one per finding at most. They count only when the plan refutes. A sent
 // finding with a "refuted" verdict moves from survivors to refuted; a sent finding with no verdict is unrefuted, like every
 // finding past the cut, and unrefuted findings never block.
@@ -2062,7 +2077,7 @@ function settleLensRound({ refuting, uncovered, sent, pastCut }, verdicts = []) 
   const isRefuted = ({ id }) => byId.get(id)?.verdict === 'refuted';
   return {
     uncovered,
-    refuted: answered.filter(isRefuted),
+    refuted: answered.filter(isRefuted).map((finding) => withReason(finding, byId.get(finding.id))),
     unrefuted: [...unanswered, ...pastCut].map((finding) => ({ ...finding, blocking: false })),
     attempts: 0,
     lessons: [],

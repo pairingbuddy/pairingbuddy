@@ -1,0 +1,19 @@
+[33m⚡[0m Pairing Buddy — Solo Mode
+
+Plan: [2mdocs/plans/discounts.md[0m
+Branch: [2msolo/s9[0m
+
+
+  [32m✓[0m Task 1: Fix apply_discount
+  [36m⠦[0m [1;37mTask 2: Add discounted_total[0m
+
+[1/2] [36m███████████████[0m[2m░░░░░░░░░░░░░░░[0m [1m50%[0m
+Unit: [2mfeat/discounted-total (0 tasks)[0m
+Stage: intake done (attempt 1)
+Waiting on: G:type
+Agent: runner: pb1 intake - runner - r2
+Spend: 740742 tokens
+✗ Session unfinished: waiting on a human at G:type
+pull requests:
+- https://github.com/example/repo/pull/7
+  Report: .pairingbuddy/SOLO_BUDDY_REPORT.md

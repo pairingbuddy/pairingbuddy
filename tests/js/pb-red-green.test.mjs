@@ -779,6 +779,41 @@ describe("a test an earlier GREEN covered", IN_PARALLEL, () => {
     assert.match(stop.options.join("\n"), /regression guard/);
   });
 
+  // With no human to answer, a stop waits forever: the test writer gets one more try with the evidence instead.
+  const AUTO = { policy: { mode: "auto", source: "permission_mode" } };
+
+  test("with no human, a first pass before any code is refused back to the test writer with the evidence, and the run goes on", () => {
+    const repo = makeRepo({ outcomes: { "tests/a.mjs::t1": 0 }, ledger: AUTO });
+    const seed = repo.head();
+    repo.write("tests/a.mjs", "real test\n");
+    writeArtifact(repo, redKey(), fileReturn(redKey(), { files_changed: ["tests/a.mjs"] }));
+
+    const result = step(repo, "red", redKey());
+
+    assertRefused(repo, seed, result, /test t1 already passes, before any code was written \(it exited 0\)/);
+    assert.doesNotMatch(result.stderr, /the run stopped/);
+    assert.match(result.stderr, /Rewrite it so it checks the behaviour the task adds/);
+    assert.equal(repo.ledger().stop, null);
+  });
+
+  test("with no human, a second pass before any code is kept as a regression guard, its GREEN skipped, and logged for the human", () => {
+    const repo = makeRepo({ outcomes: { "tests/a.mjs::t1": 0 }, ledger: AUTO });
+    repo.write("tests/a.mjs", "real test\n");
+    writeArtifact(repo, redKey(), fileReturn(redKey(), { files_changed: ["tests/a.mjs"] }));
+    step(repo, "red", redKey());
+    repo.write("tests/a.mjs", "rewritten test\n");
+    writeArtifact(repo, redKey("t1", 2), fileReturn(redKey("t1", 2), { commit_subject: "pin the total", files_changed: ["tests/a.mjs"] }));
+
+    const done = assertPasses(step(repo, "red", redKey("t1", 2)));
+
+    assert.equal(done.outcome, "covered");
+    assert.equal(repo.message(), "test: pin the total");
+    const { covered } = repo.ledger().tests.perTest.t1;
+    assert.equal(covered.done, true);
+    assert.equal(covered.guard, "no-human", "kept with nobody to ask, so the report names it as a decision to look at");
+    assert.equal(repo.ledger().stop, null);
+  });
+
   test("the stop sums up the run that passed in one line and keeps its output apart", () => {
     const repo = makeRepo({ outcomes: { "tests/a.mjs::t1": 0 } });
     const seed = repo.head();

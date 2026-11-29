@@ -1061,12 +1061,12 @@ describe("the report states what ran and what was not covered", IN_PARALLEL, () 
     const report = repo.report();
 
     assert.deepEqual(report.gaps, ["g1"]);
-    assert.deepEqual(report.survivors, [{ class: "decide" }]);
+    assert.deepEqual(report.survivors, [{ class: "decide", outcome: "left as is" }]);
     assert.deepEqual(report.refuted, [{ id: "f1" }]);
     assert.deepEqual(report.unrefuted, [{ severity: "high" }]);
     assert.deepEqual(report.uncovered, ["lens-a", ...lensRow(NET, "config_change").lenses.map((l) => lensSlug(l.name))], "the return's own list, then the config_change lenses that recorded nothing");
     assert.deepEqual(report.ambiguities, [{ key: DOCS_KEY, ambiguity: "which file?" }]);
-    assert.ok(report.notCovered.includes("lens-a"));
+    assert.equal(report.notCovered.filter((line) => / review returned nothing readable in this stage$/.test(line)).length, report.uncovered.length, "each uncovered lens is named in notCovered");
     assert.equal(report.notCovered.some((line) => /lens round/.test(line)), false);
   });
 

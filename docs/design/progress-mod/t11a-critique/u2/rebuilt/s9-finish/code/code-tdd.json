@@ -1,0 +1,83 @@
+{
+  "stage": "code-tdd",
+  "attempt": 1,
+  "runId": null,
+  "ran": {
+    "returns": [
+      "code-tdd.create-test-placeholders.-.r1.a1",
+      "code-tdd.implement-code.apply-discount-100-10-returns-90.r1.a1",
+      "code-tdd.implement-tests.apply-discount-100-10-returns-90.r1.a1",
+      "code-tdd.runner.-.r1.a1",
+      "code-tdd.runner.-.r2.a1",
+      "code-tdd.runner.-.r3.a1",
+      "code-tdd.runner.apply-discount-100-10-returns-90.r1.a1",
+      "code-tdd.runner.apply-discount-100-10-returns-90.r2.a1",
+      "code-tdd.verify-test-coverage.-.r1.a1"
+    ],
+    "tests": [],
+    "checkpoints": [
+      {
+        "step": "placeholders",
+        "key": "code-tdd.create-test-placeholders.-.r1.a1",
+        "committed": true,
+        "sha": "1fe6cf703eaba326efdc50e228d50635057fa6d3",
+        "base": "8d863870c6dc04d7356178085958127d7f6fbbeb",
+        "stage": "code-tdd",
+        "attempt": 1
+      },
+      {
+        "step": "red",
+        "key": "code-tdd.implement-tests.apply-discount-100-10-returns-90.r1.a1",
+        "committed": true,
+        "sha": "cbf3ecde86f296e5084646c58e0d8382a5483b8a",
+        "stage": "code-tdd",
+        "attempt": 1
+      },
+      {
+        "step": "green",
+        "key": "code-tdd.implement-code.apply-discount-100-10-returns-90.r1.a1",
+        "committed": true,
+        "sha": "43d659c9ed52db268e3e28958d6693ed82f7c2e4",
+        "stage": "code-tdd",
+        "attempt": 1
+      }
+    ],
+    "voided": []
+  },
+  "survivors": [],
+  "refuted": [],
+  "gaps": [],
+  "uncovered": [],
+  "unrefuted": [],
+  "ambiguities": [],
+  "fixes": {
+    "attempts": 0,
+    "rolledBack": 0,
+    "maxAttempts": 5,
+    "lessons": []
+  },
+  "redEvidence": [
+    {
+      "test_id": "apply-discount-100-10-returns-90",
+      "attempt": 1,
+      "exitCodes": [
+        1
+      ],
+      "excerpt": "ercent_off_returns_ninety _______________\u001b[0m\n\n    \u001b[0m\u001b[94mdef\u001b[39;49;00m\u001b[90m \u001b[39;49;00m\u001b[92mtest_hundred_with_ten_percent_off_returns_ninety\u001b[39;49;00m():\u001b[90m\u001b[39;49;00m\n        sut = apply_discount\u001b[90m\u001b[39;49;00m\n    \u001b[90m\u001b[39;49;00m\n        result = sut(\u001b[94m100\u001b[39;49;00m, \u001b[94m10\u001b[39;49;00m)\u001b[90m\u001b[39;49;00m\n    \u001b[90m\u001b[39;49;00m\n>       \u001b[94massert\u001b[39;49;00m result == \u001b[94m90\u001b[39;49;00m, \u001b[33mf\u001b[39;49;00m\u001b[33m\"\u001b[39;49;00m\u001b[33mexpected 90 for 10% off 100, got \u001b[39;49;00m\u001b[33m{\u001b[39;49;00mresult\u001b[33m}\u001b[39;49;00m\u001b[33m\"\u001b[39;49;00m\u001b[90m\u001b[39;49;00m\n\u001b[1m\u001b[31mE       AssertionError: expected 90 for 10% off 100, got 10.0\u001b[0m\n\u001b[1m\u001b[31mE       assert 10.0 == 90\u001b[0m\n\n\u001b[1m\u001b[31mtests/test_discount.py\u001b[0m:13: AssertionError\n\u001b[36m\u001b[1m=========================== short test summary info ============================\u001b[0m\n\u001b[31mFAILED\u001b[0m tests/test_discount.py::\u001b[1mtest_hundred_with_ten_percent_off_returns_ninety\u001b[0m - AssertionError: expected 90 for 10% off 100, got 10.0\n\u001b[31m\u001b[31m\u001b[1m1 failed\u001b[0m\u001b[31m in 0.02s\u001b[0m\u001b[0m\n"
+    }
+  ],
+  "covered": [],
+  "notCovered": [
+    "the full suite did not run in this stage",
+    "no lens round ran in this stage",
+    "exit codes show that tests passed or failed, not why: read the excerpts",
+    "output tokens are unknown: this stage supplied no budget.spent() figure"
+  ],
+  "spend": {
+    "agents": 9,
+    "agentsSource": "recorded returns",
+    "tokens": 0,
+    "tokensKnown": false,
+    "tokensUnit": "output tokens"
+  }
+}

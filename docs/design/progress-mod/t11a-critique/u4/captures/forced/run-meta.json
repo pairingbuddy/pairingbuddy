@@ -1,0 +1,11 @@
+{
+  "phase": "forced",
+  "exitCode": 1,
+  "timedOut": false,
+  "seconds": 460,
+  "capUsd": 5.78,
+  "costUsd": 0.212959775,
+  "repo": "/private/tmp/claude-501/-Users-alberto-src-pairingbuddy-pairingbuddy-worktrees-deterministic-workflows/fce2ce11-1879-43f6-a4eb-4c3cfd76c722/scratchpad/s9-record/forced/repo",
+  "remote": "/private/tmp/claude-501/-Users-alberto-src-pairingbuddy-pairingbuddy-worktrees-deterministic-workflows/fce2ce11-1879-43f6-a4eb-4c3cfd76c722/scratchpad/s9-record/forced/origin.git",
+  "ghShimDir": "/private/tmp/claude-501/-Users-alberto-src-pairingbuddy-pairingbuddy-worktrees-deterministic-workflows/fce2ce11-1879-43f6-a4eb-4c3cfd76c722/scratchpad/s9-record/pb-gh-shim-Vmm704"
+}

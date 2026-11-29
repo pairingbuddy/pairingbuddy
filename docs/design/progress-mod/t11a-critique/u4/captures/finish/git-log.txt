@@ -1,0 +1,5 @@
+* 23ec91e test: Call apply_discount directly in the 10% off regression test
+* 43d659c fix: Fix apply_discount to take the percent off the price
+* cbf3ecd test: Test apply_discount(100, 10) returns 90
+* 1fe6cf7 test: Add placeholder test for apply_discount percent-off case
+* 8d86387 init

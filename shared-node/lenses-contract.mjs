@@ -38,6 +38,7 @@ export function lensMapProblems(contract) {
       if (!MODEL_ALIASES.includes(lens.model)) return [`${row.row}: lens ${lens.name} model ${lens.model} is not a bare alias (${MODEL_ALIASES.join(" or ")})`];
       if (lens.needsCorpus !== undefined && typeof lens.needsCorpus !== "boolean") return [`${row.row}: lens ${lens.name} needsCorpus must be a boolean`];
       if (lens.brief !== undefined && (typeof lens.brief !== "string" || lens.brief === "")) return [`${row.row}: lens ${lens.name} brief must be a non-empty string`];
+      if (lens.ignoreFields !== undefined && (!Array.isArray(lens.ignoreFields) || lens.ignoreFields.some((field) => typeof field !== "string" || field === ""))) return [`${row.row}: lens ${lens.name} ignoreFields must be a list of non-empty strings`];
       return [];
     })];
   })];

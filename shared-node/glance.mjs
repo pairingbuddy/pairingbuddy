@@ -224,10 +224,18 @@ export function stopLine(stop) {
 }
 
 // A gate reads by its plain name, Claude Code's permission prompt by what it asks, a stranded stage by what to do; a gate with neither falls back to its id as given.
-export const gateLine = (gate) => plainName(gate) ?? permissionLine(gate) ?? strandedLine(gate) ?? gate;
+// G:type also shows the text of the question pb asked, when it is given.
+// The question is cut to QUESTION_CAP characters, ending in an ellipsis; the report page passes Infinity to hold it whole.
+const QUESTION_CAP = 80;
+export const gateLine = (gate, question, cap = QUESTION_CAP) => {
+  const line = plainName(gate) ?? permissionLine(gate) ?? strandedLine(gate) ?? gate;
+  const text = gate === "G:type" ? question?.question : undefined;
+  if (typeof text !== "string" || !text) return line;
+  return `${line}: ${text.length > cap ? `${text.slice(0, cap - 1)}…` : text}`;
+};
 
 // The one wording for a gate waiting on the human, shared by the band and the status line.
-export const needsYouLine = (gate) => `needs you: ${gateLine(gate)}`;
+export const needsYouLine = (gate, question) => `needs you: ${gateLine(gate, question)}`;
 
 // A gate reads by its plain name; a stop reads by the plain name of its code, never the code itself.
 function bandNeedsYou(ledger) {
@@ -257,7 +265,7 @@ export const ALERT_WHAT_MAX = 60;
 export const boundAlertWhat = (text) => (text.length <= ALERT_WHAT_MAX ? text : `${text.slice(0, ALERT_WHAT_MAX - 1).trimEnd()}…`);
 
 // What a wait on the human is about: its own why when it recorded one (a wait on the human's typed line), else the gate's line.
-export const waitWhat = (needsHuman) => (typeof needsHuman?.why === "string" && needsHuman.why !== "" ? needsHuman.why : gateLine(needsHuman?.gate));
+export const waitWhat = (needsHuman) => (typeof needsHuman?.why === "string" && needsHuman.why !== "" ? needsHuman.why : gateLine(needsHuman?.gate, needsHuman?.question));
 
 // What a loud state is about, bounded: why the stop happened when it recorded that, else its plain name, else the gate's
 // line; undefined when nothing names it.

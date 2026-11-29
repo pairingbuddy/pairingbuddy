@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Run report</title>
+<style>
+:root{color-scheme:light dark;--bg:#15161a;--fg:#e3e4e8;--muted:#8a8d96;--rule:#2b2d34;--link:#39c5cf;--done:#e3e4e8;--working:#39c5cf;--needs-you:#e3b341;--stopped:#f0605a;--amber:#e3b341}
+@media (prefers-color-scheme:light){:root{--bg:#fbfbf9;--fg:#1c1d21;--muted:#696c74;--rule:#e1e2e5;--link:#0a6f78;--done:#1c1d21;--working:#0a6f78;--needs-you:#8a5a00;--stopped:#c2322c;--amber:#8a5a00}}
+*{font-size:inherit}
+body{background:var(--bg);color:var(--fg);font:14px/1.65 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;margin:0 auto;padding:48px 32px 64px;max-width:96ch}
+h2,h3,p,ul{margin:0}
+section{display:grid;grid-template-columns:12ch minmax(0,1fr);column-gap:2ch;margin:0 0 18px}
+section>div{min-width:0;overflow-x:auto}
+h2{font-weight:400;color:var(--muted)}
+header{border-bottom:1px solid var(--rule);padding-bottom:6px;margin-bottom:24px}
+header section{margin-bottom:12px}
+header h2{font-weight:700;color:var(--fg)}
+strong{font-weight:700}
+small{color:var(--muted)}
+a{color:var(--link);text-underline-offset:3px}
+.done{color:var(--done)}
+.working{color:var(--working)}
+.needs-you{color:var(--needs-you)}
+.stopped{color:var(--stopped)}
+ul{list-style:none;padding:0}
+li+li{margin-top:2px}
+.findings{margin:2px 0 8px 2ch}
+.findings li+li,.needs li+li{margin-top:8px}
+ul ul{padding-left:2ch;margin-top:2px}
+ul ul li+li{margin-top:2px}
+details{margin-top:32px}
+summary{cursor:pointer;color:var(--muted);list-style:none;margin-bottom:18px}
+summary::-webkit-details-marker{display:none}
+summary::before{content:"\25B8\00A0"}
+details[open]>summary::before{content:"\25BE\00A0"}
+summary:hover{color:var(--fg)}
+details:not([open])>summary{margin-bottom:0}
+section>div>p+p{margin-top:2px}
+.task p+p{margin-top:10px}
+.glance p{display:grid;grid-template-columns:18ch minmax(0,1fr);column-gap:2ch}
+.glance strong{font-weight:400;color:var(--muted)}
+article+article{margin-top:16px}
+h3{font-weight:700}
+h3 small{font-weight:400;margin-right:1ch}
+table{border-collapse:collapse;margin-top:4px}
+th{text-align:left;color:var(--muted);font-weight:400;padding:0 3ch 0 0;white-space:nowrap}
+td{padding:0 3ch 0 0;vertical-align:top}
+.tests{grid-template-columns:minmax(0,1fr)}
+.tests h2{margin-bottom:2px}
+.tests th,.tests td{padding-right:1.5ch}
+.tests th:last-child,.tests td:last-child{padding-right:0}
+.tests td:first-child{white-space:nowrap}
+.looped p{margin-top:6px}
+.looped p strong{color:var(--amber);margin-right:1ch}
+@media (max-width:600px){body{padding:28px 16px 48px}section{grid-template-columns:minmax(0,1fr)}h2{margin-bottom:2px}.glance p{grid-template-columns:17ch minmax(0,1fr);column-gap:1ch}td,th{padding-right:2ch}}
+</style></head>
+<body>
+<header>
+<section>
+<h2>GOAL</h2>
+<div>
+<p>Task 2: Add discounted_total</p>
+</div>
+</section>
+<section>
+<h2>STATUS</h2>
+<div>
+<p><strong class="needs-you">▲ NEEDS YOU</strong> · your OK on the task type</p>
+</div>
+</section>
+</header>
+<section class="needs">
+<h2>NEEDS YOU</h2>
+<div>
+<ul>
+<li>Answer the question waiting for you: your OK on the task type.</li>
+</ul>
+</div>
+</section>
+<section>
+<h2>DONE</h2>
+<div>
+<p>Nothing yet.</p>
+</div>
+</section>
+<details>
+<summary>HOW IT RAN</summary>
+<section class="task">
+<h2>TASK</h2>
+<div>
+<p>Task 2: Add discounted_total</p>
+<p>**What to build:** Add discounted_total(price, percent, quantity) to discount.py: it returns apply_discount(price, percent) times quantity, so discounted_total(100, 10, 2) returns 180. One test for exactly that example is the whole scope.</p>
+</div>
+</section>
+<section class="glance">
+<h2>AT A GLANCE</h2>
+<div>
+<p><strong>Task type</strong> bug fix</p>
+<p><strong>Where it is</strong> finished</p>
+<p><strong>Spent</strong> 6 agents · time unknown · 6169 output tokens</p>
+<p><strong>Waited</strong> 30m waiting for you</p>
+</div>
+</section>
+<section>
+<h2>STEPS</h2>
+<div>
+<table>
+<tr><th>Step</th><th>Started</th></tr>
+<tr><td>work out the task type</td><td>0:00</td></tr>
+<tr><td>write test scenarios</td><td>not reached</td></tr>
+<tr><td>build test by test</td><td>not reached</td></tr>
+<tr><td>safety-net review</td><td>not reached</td></tr>
+</table>
+</div>
+</section>
+<section>
+<h2>SCENARIOS</h2>
+<div>
+<p>unknown</p>
+</div>
+</section>
+<section class="tests">
+<h2>TESTS</h2>
+<div>
+
+</div>
+</section>
+<section>
+<h2>BUILT</h2>
+<div>
+<ul>
+
+</ul>
+</div>
+</section>
+<section>
+<h2>REVIEW</h2>
+<div>
+<p>no review round yet</p>
+</div>
+</section>
+<section>
+<h2>COMMITS</h2>
+<div>
+<ul>
+
+</ul>
+</div>
+</section>
+</details>
+</body></html>

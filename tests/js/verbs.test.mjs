@@ -845,6 +845,21 @@ describe("what counts as a run", IN_PARALLEL, () => {
     });
   }
 
+  // Help only prints usage, so a session finding its way through the verbs is never held on a prompt.
+  for (const args of ["--help", "-h", "help", "question --help", "question add --help", "unit status -h"]) {
+    test(`outside a run the main context's pb ${args} is auto-allowed`, async () => {
+      assertNoRunAutoAllowed(await runGate(bashCall(`${PB} ${args}`, { cwd: makeRepo(), session: NEVER_IN_A_RUN })));
+    });
+    test(`during a run the main context's pb ${args} is auto-allowed`, async () => {
+      assertMainAutoAllowed(await runGate(bashCall(`${PB} ${args}`)));
+    });
+  }
+
+  // A help flag after other arguments is an argument, and pb runs the verb, so the line keeps its prompt.
+  test("outside a run pb publish's --help after another argument gets no decision", async () => {
+    assertSilent(await runGate(bashCall(`${PB} publish --now --help`, { cwd: makeRepo(), session: NEVER_IN_A_RUN })));
+  });
+
   // Under auto the session sets a doubt aside with pb question add instead of asking. The doubt is free words, so it comes
   // as one single-quoted argument, which the shell takes literally; a prompt there would hold the run the verb keeps going.
   const QUESTION_ADD = `${PB} question add --text 'Should the report count re-runs? (Task 5)'`;

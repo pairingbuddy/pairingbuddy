@@ -67,7 +67,8 @@ function prText(pr) {
     const named = number ? [`#${number}`, pr.title].filter(Boolean).join(" ") : pr.url;
     return `opened${PART_BREAK}${named}`;
   }
-  return Object.hasOwn(NOT_OPENED, pr?.result ?? "") ? `not opened${PART_BREAK}${NOT_OPENED[pr.result]}` : DASH;
+  if (Object.hasOwn(NOT_OPENED, pr?.result ?? "")) return `not opened${PART_BREAK}${NOT_OPENED[pr.result]}`;
+  return typeof pr?.title === "string" && pr.title !== "" ? `drafted${PART_BREAK}${pr.title}` : DASH;
 }
 
 // The review once the work is finished: one summary line, then the findings by their gist.

@@ -575,3 +575,20 @@ describe("unticked-plan-box-blocks-publish", () => {
     assert.equal(existsSync(taskDirOf(repo)), true, "the publish run was opened");
   });
 });
+
+test("refactoring-unit-opens-publish-run", () => {
+  const refactoringTask = {
+    title: "Task A",
+    stages: ["code-config", "code-safety-net", "code-refactor-scope", "code-refactor-apply", "code-safety-net"],
+    gateSources: { "G:scope": "auto", "G:task-end": "auto" },
+  };
+  const repo = endedTaskUnit({ tasks: [refactoringTask] });
+
+  const result = pb(repo, "run", "open", "--kind", "publish");
+
+  assert.equal(result.code, 0, `a refactoring unit has no GREEN and still opens its publish run: ${result.stderr}`);
+  assert.doesNotMatch(result.stderr, /GREEN/, "no refusal for a missing GREEN");
+  const printed = JSON.parse(result.stdout);
+  assert.equal(printed.kind, "publish");
+  assert.deepEqual(JSON.parse(pb(repo, "status").stdout).next, { stage: "pr-draft", attempt: 1 }, "the publish run starts at pr-draft");
+});

@@ -86,6 +86,6 @@ test("what a lens or a refuter could not check goes to the report's notCovered, 
   const { notCovered } = buildReport(LEDGER, dir);
 
   assert.ok(notCovered.includes("the code review could not check: I did not read the full cart.py."), JSON.stringify(notCovered));
-  assert.ok(notCovered.includes("a reviewer could not check: The plan file was not there."), JSON.stringify(notCovered));
+  assert.ok(notCovered.includes("the refuter of finding code-1 could not check: The plan file was not there."), JSON.stringify(notCovered));
   assert.equal(notCovered.filter((line) => line.includes("could not check")).length, 2, "a null not_checked adds nothing");
 });

@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Run report</title>
+<style>
+:root{color-scheme:light dark;--bg:#15161a;--fg:#e3e4e8;--muted:#8a8d96;--rule:#2b2d34;--link:#39c5cf;--done:#e3e4e8;--working:#39c5cf;--needs-you:#e3b341;--stopped:#f0605a;--amber:#e3b341}
+@media (prefers-color-scheme:light){:root{--bg:#fbfbf9;--fg:#1c1d21;--muted:#696c74;--rule:#e1e2e5;--link:#0a6f78;--done:#1c1d21;--working:#0a6f78;--needs-you:#8a5a00;--stopped:#c2322c;--amber:#8a5a00}}
+*{font-size:inherit}
+body{background:var(--bg);color:var(--fg);font:14px/1.65 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;margin:0 auto;padding:48px 32px 64px;max-width:96ch}
+h2,h3,p,ul{margin:0}
+section{display:grid;grid-template-columns:12ch minmax(0,1fr);column-gap:2ch;margin:0 0 18px}
+section>div{min-width:0;overflow-x:auto}
+h2{font-weight:400;color:var(--muted)}
+header{border-bottom:1px solid var(--rule);padding-bottom:6px;margin-bottom:24px}
+header section{margin-bottom:12px}
+header h2{font-weight:700;color:var(--fg)}
+strong{font-weight:700}
+small{color:var(--muted)}
+a{color:var(--link);text-underline-offset:3px}
+.done{color:var(--done)}
+.working{color:var(--working)}
+.needs-you{color:var(--needs-you)}
+.stopped{color:var(--stopped)}
+ul{list-style:none;padding:0}
+li+li{margin-top:2px}
+.findings{margin:2px 0 8px 2ch}
+.findings li+li,.needs li+li{margin-top:8px}
+ul ul{padding-left:2ch;margin-top:2px}
+ul ul li+li{margin-top:2px}
+details{margin-top:32px}
+summary{cursor:pointer;color:var(--muted);list-style:none;margin-bottom:18px}
+summary::-webkit-details-marker{display:none}
+summary::before{content:"\25B8\00A0"}
+details[open]>summary::before{content:"\25BE\00A0"}
+summary:hover{color:var(--fg)}
+details:not([open])>summary{margin-bottom:0}
+section>div>p+p{margin-top:2px}
+.task p+p{margin-top:10px}
+.glance p{display:grid;grid-template-columns:18ch minmax(0,1fr);column-gap:2ch}
+.glance strong{font-weight:400;color:var(--muted)}
+article+article{margin-top:16px}
+h3{font-weight:700}
+h3 small{font-weight:400;margin-right:1ch}
+table{border-collapse:collapse;margin-top:4px}
+th{text-align:left;color:var(--muted);font-weight:400;padding:0 3ch 0 0;white-space:nowrap}
+td{padding:0 3ch 0 0;vertical-align:top}
+.tests{grid-template-columns:minmax(0,1fr)}
+.tests h2{margin-bottom:2px}
+.tests th,.tests td{padding-right:1.5ch}
+.tests th:last-child,.tests td:last-child{padding-right:0}
+.tests td:first-child{white-space:nowrap}
+.looped p{margin-top:6px}
+.looped p strong{color:var(--amber);margin-right:1ch}
+@media (max-width:600px){body{padding:28px 16px 48px}section{grid-template-columns:minmax(0,1fr)}h2{margin-bottom:2px}.glance p{grid-template-columns:17ch minmax(0,1fr);column-gap:1ch}td,th{padding-right:2ch}}
+</style></head>
+<body>
+<header>
+<section>
+<h2>GOAL</h2>
+<div>
+<p>Fix this bug in discount.py: apply_discount(100, 10) returns 10 and it should return 90.</p>
+</div>
+</section>
+<section>
+<h2>STATUS</h2>
+<div>
+<p><strong class="done">✓ DONE</strong></p>
+</div>
+</section>
+</header>
+<section class="needs">
+<h2>NEEDS YOU</h2>
+<div>
+<ul>
+<li><strong>The new test assigns `sut = apply_discount` and calls</strong> · tests/test_discount.py:21-23<br>The new test assigns `sut = apply_discount` and calls `sut(100, 10)`, an alias with no purpose. Calling `apply_discount(100, 10)` directly would be clearer and match the task&#39;s stated case.</li>
+</ul>
+</div>
+</section>
+<section>
+<h2>DONE</h2>
+<div>
+<p>Added 1 test, passing: apply discount 100 10 returns 90</p>
+</div>
+</section>
+<section>
+<h2>CHANGES</h2>
+<div>
+<ul>
+<li>The safety-net review had this fixed: README.md still says apply_discount returns the discount · README.md:3</li>
+</ul>
+</div>
+</section>
+<details>
+<summary>HOW IT RAN</summary>
+<section class="task">
+<h2>TASK</h2>
+<div>
+<p>Fix this bug in discount.py: apply_discount(100, 10) returns 10 and it should return 90. One regression test for exactly that case is the whole scope</p>
+</div>
+</section>
+<section class="glance">
+<h2>AT A GLANCE</h2>
+<div>
+<p><strong>Task type</strong> bug fix</p>
+<p><strong>Where it is</strong> finished</p>
+<p><strong>Spent</strong> 42 agents · 3:52 · 30605 output tokens</p>
+</div>
+</section>
+<section>
+<h2>STEPS</h2>
+<div>
+<table>
+<tr><th>Step</th><th>Started</th></tr>
+<tr><td>work out the task type</td><td>not reached</td></tr>
+<tr><td>write test scenarios</td><td>0:00</td></tr>
+<tr><td>build test by test</td><td>0:21</td></tr>
+<tr><td>safety-net review</td><td>1:18</td></tr>
+<tr><td>write the pull request</td><td>2:52</td></tr>
+</table>
+</div>
+</section>
+<section>
+<h2>SCENARIOS</h2>
+<div>
+<ul>
+<li>apply_discount reduces a price by a percentage discount, as the task&#39;s single regression case requires.
+<ul>
+<li>apply_discount(100, 10) returns 90 (a 10% discount on a price of 100).</li>
+</ul></li>
+</ul>
+</div>
+</section>
+<section class="tests">
+<h2>TESTS</h2>
+<div>
+<article>
+<h3><small>test 1</small> apply discount 100 10 returns 90</h3>
+<table>
+<tr><th>Step</th><th>Try</th><th>Total</th><th>Writing</th><th>Running</th><th>Result</th><th>Commit</th></tr>
+<tr><td>RED</td><td>1</td><td>0:10</td><td>0:06</td><td>0:03</td><td>failed, as it should (exit 1)</td><td>2854021</td></tr>
+<tr><td>GREEN</td><td>1</td><td>0:13</td><td>0:10</td><td>0:03</td><td>passed (exit 0)</td><td>bd94170</td></tr>
+</table>
+</article>
+</div>
+</section>
+<section>
+<h2>BUILT</h2>
+<div>
+<p>unknown</p>
+</div>
+</section>
+<section>
+<h2>REVIEW</h2>
+<div>
+<p>write test scenarios · no issues found</p>
+<p>safety-net review</p>
+<ul class="findings">
+<li><strong>The new test assigns `sut = apply_discount` and calls</strong> · left as is · tests/test_discount.py:21-23<br>The new test assigns `sut = apply_discount` and calls `sut(100, 10)`, an alias with no purpose. Calling `apply_discount(100, 10)` directly would be clearer and match the task&#39;s stated case.</li>
+<li><strong>README.md still says apply_discount returns the discount</strong> · fixed · README.md:3<br>README.md still says apply_discount returns the discount amount, so apply_discount(100, 10) is 10. The subject changes discount.py to return the price after the discount (90), so the README now contradicts the code. The function&#39;s own docstring (&#39;The price after taking off percent.&#39;) matches the new behavior, so the README is the stale part.</li>
+</ul>
+<p>write the pull request</p>
+<ul class="findings">
+<li><strong>The Verification section says the suite passes &#39;at the head</strong> · fixed · .pairingbuddy/run/pr-body.md:17<br>The Verification section says the suite passes &#39;at the head commit&#39;, which points to a transient commit state. A reader a year later on main has no meaningful head commit to check against, so the sentence should state the verified fact without that reference.</li>
+<li><strong>The Changes section repeats the Summary&#39;s example</strong> · fixed · .pairingbuddy/run/pr-body.md:11-13<br>The Changes section repeats the Summary&#39;s example (apply_discount(100, 10) gives 90) and restates the formula already visible in the diff. The README bullet and regression-test bullet only describe diff contents that the reader can see in the commit.</li>
+<li><strong>&#39;It now returns the price after taking off the percent&#39; uses</strong> · fixed · .pairingbuddy/run/pr-body.md:3<br>&#39;It now returns the price after taking off the percent&#39; uses &#39;now&#39; relative to the pre-fix behaviour. Once merged, the reader sees only the current behaviour, so the sentence can state what the function returns without the contrast.</li>
+</ul>
+</div>
+</section>
+<section>
+<h2>COMMITS</h2>
+<div>
+<p>unknown</p>
+</div>
+</section>
+</details>
+</body></html>

@@ -224,6 +224,7 @@ JS_TEST_FILES = [
     "tests/js/pb-human-cut-test.test.mjs",
     "tests/js/pb-human-reopen.test.mjs",
     "tests/js/pb-question-add.test.mjs",
+    "tests/js/pb-help.test.mjs",
     "tests/js/publish-retry-stop.test.mjs",
     "tests/js/smoke-s9.test.mjs",
     "tests/js/solo-exit-report.test.mjs",
@@ -233,6 +234,15 @@ JS_TEST_FILES = [
     "tests/js/pr-text-fit.test.mjs",
     "tests/js/solo-renderer-state.test.mjs",
     "tests/js/subject-diff-bound.test.mjs",
+    "tests/js/band-and-pane-agree.test.mjs",
+    "tests/js/duplicate-findings-merged.test.mjs",
+    "tests/js/gates-show-what-is-decided.test.mjs",
+    "tests/js/report-found-has-fix-outcome.test.mjs",
+    "tests/js/report-ran-and-not-covered-wording.test.mjs",
+    "tests/js/report-refuted-is-explained.test.mjs",
+    "tests/js/s9-smoke-design-fixed.test.mjs",
+    "tests/js/skipped-steps-shown-as-skipped.test.mjs",
+    "tests/js/smoke-publish-gate.test.mjs",
 ]
 
 

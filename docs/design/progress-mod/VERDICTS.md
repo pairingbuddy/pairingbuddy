@@ -23,3 +23,7 @@ What those sessions settled, and is now in DIRECTION.md:
 - A standing permission prompt reads as NEEDS YOU, and its wait is not counted as spent time.
 
 Next feedback comes from real use on the experimental channel.
+
+## Task 115 (code path): accepted, 2026-11-28
+
+The code path is amazing. Time-box: one day per round.
