@@ -1,0 +1,448 @@
+# s9-forced: band, pane and alerts replayed from docs/design/progress-mod/t11a-critique/u4/captures/forced/
+# Each frame is drawn after the mod's poll; frames that differ only by a clock are left out.
+# Styled lines: {b} bold, {d} dim, {i} inverse, {c=x} colour, «…» one Text.
+
+===== s9-forced F01 · t=243.0s · 2026-11-26T12:37:39.629Z · kept run, live at its end (plan and unit.json rebuilt): code run 087e26ee-37aa-449c-9835-e06bd8a8cfc3 (.pairingbuddy/reports/runs/087e26ee-37aa-449c-9835-e06bd8a8cfc3)
+  stage code-safety-net/done · needsHuman - · stop - · spawns 0 · calls 0
+  effect ui.open({"id":"pairingbuddy","title":"Pairing Buddy","closeOnEscape":true})
+--- band @60
+────────────────────────────────────────────────────────────
+Task 1: Fix apply_discount
+● all steps done · details: /pb · report: /pb-report
+--- band @100
+────────────────────────────────────────────────────────────────────────────────────────────────────
+Task 1: Fix apply_discount
+● all steps done · details: /pb · report: /pb-report · plan: /pb-plan
+--- band @140
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+Task 1: Fix apply_discount
+● all steps done · details: /pb · report: /pb-report · plan: /pb-plan
+--- band @100 styled
+{d}«────────────────────────────────────────────────────────────────────────────────────────────────────»
+{b}«Task 1: Fix apply_discount»
+{c=#39c5cf}«● »{d}«all steps done · details: /pb · report: /pb-report · plan: /pb-plan»
+--- pane @80
+GOAL     Task 1: Fix apply_discount
+STATUS   ● working · next: write the pull request
+────────────────────────────────────────────────────────────────────────────────
+PR       —
+BUILT    1 test passing
+SPENT    25 agents · 4:03 · 23628 output tokens
+STEPS    ✓ work out the task type
+         ✓ write test scenarios
+         ✓ build test by test
+         ✓ safety-net review
+         ○ write the pull request
+TESTS    ✓ 1 of 1 passing
+         ✓ apply discount 100 10 returns 90
+REVIEW   —
+PLAN     T1: Discounts — Prices come out right
+           Discount fix · open
+             branch fix/apply-discount-fix
+             base develop
+             commit bcea78d
+             commit 66d0ff2
+             commit 13c3cad
+             ▸ Task 1: Fix apply_discount
+           Discounted totals · to do
+             ○ Task 2: Add discounted_total
+ 
+--- pane @60 room 18
+GOAL     Task 1: Fix apply_discount
+STATUS   ● working · next: write the pull request
+────────────────────────────────────────────────────────────
+PR       —
+BUILT    1 test passing
+SPENT    25 agents · 4:03 · 23628 output tokens
+STEPS    ✓ 4 done · 1 to come
+TESTS    ✓ 1 of 1 passing
+REVIEW   —
+PLAN     T1: Discounts — Prices come out right
+           Discount fix · open
+             branch fix/apply-discount-fix
+             base develop
+             … 2 earlier commits
+             commit 13c3cad
+             ▸ Task 1: Fix apply_discount
+           … 1 task to do below · /pb-plan shows all
+ 
+
+===== s9-forced F02 · t=244.0s · 2026-11-26T12:37:40.629Z · kept run ended (plan and unit.json rebuilt): .pairingbuddy/reports/runs/087e26ee-37aa-449c-9835-e06bd8a8cfc3
+  stage code-safety-net/done · needsHuman - · stop - · spawns 0 · calls 0
+--- band @60
+────────────────────────────────────────────────────────────
+Task 1: Fix apply_discount
+Pairing Buddy · last run finished · details: /pb
+--- band @100
+────────────────────────────────────────────────────────────────────────────────────────────────────
+Task 1: Fix apply_discount
+Pairing Buddy · last run finished · details: /pb · report: /pb-report · plan: /pb-plan
+--- band @140
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+Task 1: Fix apply_discount
+Pairing Buddy · last run finished · details: /pb · report: /pb-report · plan: /pb-plan
+--- band @100 styled
+{d}«────────────────────────────────────────────────────────────────────────────────────────────────────»
+{b}«Task 1: Fix apply_discount»
+{d}«Pairing Buddy · last run finished · details: /pb · report: /pb-report · plan: /pb-plan»
+--- pane @80
+GOAL     Task 1: Fix apply_discount
+STATUS   ○ between runs · next: write the pull request
+────────────────────────────────────────────────────────────────────────────────
+PR       —
+BUILT    1 test passing
+SPENT    25 agents · 4:04 · 23628 output tokens
+STEPS    ✓ work out the task type
+         ✓ write test scenarios
+         ✓ build test by test
+         ✓ safety-net review
+         ○ write the pull request
+TESTS    ✓ 1 of 1 passing
+         ✓ apply discount 100 10 returns 90
+REVIEW   review: 1 issue, all not a real problem
+           not a real problem · Fix changes output for every percent, not just…
+PLAN     T1: Discounts — Prices come out right
+           Discount fix · pull request not opened yet
+             branch fix/apply-discount-fix
+             base develop
+             commit bcea78d
+             commit 66d0ff2
+             commit 13c3cad
+             ✓ Task 1: Fix apply_discount
+           Discounted totals · to do
+             ○ Task 2: Add discounted_total
+ 
+--- pane @60 room 18
+GOAL     Task 1: Fix apply_discount
+STATUS   ○ between runs · next: write the pull request
+────────────────────────────────────────────────────────────
+PR       —
+BUILT    1 test passing
+SPENT    25 agents · 4:04 · 23628 output tokens
+STEPS    ✓ 4 done · 1 to come
+TESTS    ✓ 1 of 1 passing
+REVIEW   review: 1 issue, all not a real problem
+PLAN     T1: Discounts — Prices come out right
+           Discount fix · pull request not opened yet
+             branch fix/apply-discount-fix
+             base develop
+             … 2 earlier commits
+             commit 13c3cad
+             ✓ Task 1: Fix apply_discount
+           … 1 task to do below · /pb-plan shows all
+ 
+
+===== s9-forced F03 · t=346.1s · 2026-11-26T12:39:22.728Z · kept run, live at its end (plan and unit.json rebuilt): publish run db2cbf05-c04a-4786-ae80-72d830991e7d (.pairingbuddy/reports/runs/db2cbf05-c04a-4786-ae80-72d830991e7d)
+  stage pr-draft/done · needsHuman - · stop - · spawns 0 · calls 0
+  effect ui.open({"id":"pairingbuddy","title":"Pairing Buddy","closeOnEscape":true})
+--- band @60
+────────────────────────────────────────────────────────────
+Task 1: Fix apply_discount
+● all steps done · details: /pb · report: /pb-report
+--- band @100
+────────────────────────────────────────────────────────────────────────────────────────────────────
+Task 1: Fix apply_discount
+● all steps done · details: /pb · report: /pb-report · plan: /pb-plan
+--- band @140
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+Task 1: Fix apply_discount
+● all steps done · details: /pb · report: /pb-report · plan: /pb-plan
+--- band @100 styled
+{d}«────────────────────────────────────────────────────────────────────────────────────────────────────»
+{b}«Task 1: Fix apply_discount»
+{c=#39c5cf}«● »{d}«all steps done · details: /pb · report: /pb-report · plan: /pb-plan»
+--- pane @80
+GOAL     Task 1: Fix apply_discount
+STATUS   ● working · all steps done
+────────────────────────────────────────────────────────────────────────────────
+PR       —
+BUILT    1 test passing
+SPENT    37 agents · 5:36 · 38601 output tokens
+STEPS    ✓ work out the task type
+         ✓ write test scenarios
+         ✓ build test by test
+         ✓ safety-net review
+         ✓ write the pull request
+TESTS    ✓ 1 of 1 passing
+         ✓ apply discount 100 10 returns 90
+REVIEW   review: 1 issue, all not a real problem
+           not a real problem · Fix changes output for every percent, not just…
+PLAN     T1: Discounts — Prices come out right
+           Discount fix · writing the pull request
+             branch fix/apply-discount-fix
+             base develop
+             ✓ Task 1: Fix apply_discount
+           Discounted totals · to do
+             ○ Task 2: Add discounted_total
+ 
+--- pane @60 room 18
+GOAL     Task 1: Fix apply_discount
+STATUS   ● working · all steps done
+────────────────────────────────────────────────────────────
+PR       —
+BUILT    1 test passing
+SPENT    37 agents · 5:36 · 38601 output tokens
+STEPS    ✓ 5 done
+TESTS    ✓ 1 of 1 passing
+         ✓ apply discount 100 10 returns 90
+REVIEW   review: 1 issue, all not a real problem
+PLAN     T1: Discounts — Prices come out right
+           Discount fix · writing the pull request
+             branch fix/apply-discount-fix
+             base develop
+             ✓ Task 1: Fix apply_discount
+           Discounted totals · to do
+             ○ Task 2: Add discounted_total
+ 
+
+===== s9-forced F04 · t=347.1s · 2026-11-26T12:39:23.728Z · kept run ended (plan and unit.json rebuilt): .pairingbuddy/reports/runs/db2cbf05-c04a-4786-ae80-72d830991e7d
+  stage pr-draft/done · needsHuman - · stop - · spawns 0 · calls 0
+--- band @60
+────────────────────────────────────────────────────────────
+Task 1: Fix apply_discount
+✓ DONE · next in the plan: Discounted totals
+--- band @100
+────────────────────────────────────────────────────────────────────────────────────────────────────
+Task 1: Fix apply_discount
+✓ DONE · next in the plan: Discounted totals · details: /pb · report: /pb-report
+--- band @140
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+Task 1: Fix apply_discount
+✓ DONE · next in the plan: Discounted totals · details: /pb · report: /pb-report · plan: /pb-plan
+--- band @100 styled
+{d}«────────────────────────────────────────────────────────────────────────────────────────────────────»
+{b}«Task 1: Fix apply_discount»
+{b}«✓ DONE»« · next in the plan: Discounted totals · details: /pb · report: /pb-report»
+--- pane @80
+GOAL     Task 1: Fix apply_discount
+STATUS   ✓ DONE · goal met · PR #7 opened · next in the plan: Discounted totals
+────────────────────────────────────────────────────────────────────────────────
+PR       opened · #7 fix: Return the price after percent off in apply_discount
+BUILT    1 test passing
+SPENT    37 agents · 5:37 · 38601 output tokens
+STEPS    ✓ work out the task type
+         ✓ write test scenarios
+         ✓ build test by test
+         ✓ safety-net review
+         ✓ write the pull request
+TESTS    ✓ 1 of 1 passing
+         ✓ apply discount 100 10 returns 90
+REVIEW   review: 1 issue, all not a real problem
+           not a real problem · Fix changes output for every percent, not just…
+PLAN     T1: Discounts — Prices come out right
+           Discount fix · published
+             PR https://github.com/example/repo/pull/7
+             ✓ Task 1: Fix apply_discount
+           Discounted totals · open
+             branch feat/discounted-total
+             base develop
+             ○ Task 2: Add discounted_total
+ 
+--- pane @60 room 18
+GOAL     Task 1: Fix apply_discount
+STATUS   ✓ DONE · goal met · PR #7 opened
+         next in the plan: Discounted totals
+────────────────────────────────────────────────────────────
+PR       opened
+         #7 fix: Return the price after percent off in
+         apply_discount
+BUILT    1 test passing
+SPENT    37 agents · 5:37 · 38601 output tokens
+STEPS    ✓ 5 done
+TESTS    ✓ 1 of 1 passing
+REVIEW   review: 1 issue, all not a real problem
+PLAN       … 1 task done above · /pb-plan shows all
+         T1: Discounts — Prices come out right
+           Discounted totals · open
+             branch feat/discounted-total
+             base develop
+↓ 2 more rows · ctrl+x tab, then arrows
+             ○ Task 2: Add discounted_total
+ 
+
+===== s9-forced F05 · t=399.9s · 2026-11-26T12:40:16.453Z · live ledger left at the end: code intake/done needsHuman G:type
+  stage intake/done · needsHuman G:type · stop - · spawns 0 · calls 0
+  effect audio.play({"asset":"mod/assets/alert.wav"})
+  effect ui.status(needs you: your OK on the task type)
+  effect ui.open({"id":"pairingbuddy","title":"Pairing Buddy","closeOnEscape":true})
+--- band @60
+────────────────────────────────────────────────────────────
+Task 2: Add discounted_total
+▲ NEEDS YOU · your OK on the task type │ details: /pb 
+--- band @100
+────────────────────────────────────────────────────────────────────────────────────────────────────
+Task 2: Add discounted_total
+▲ NEEDS YOU · your OK on the task type │ details: /pb · report: /pb-report · plan: /pb-plan 
+--- band @140
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+Task 2: Add discounted_total
+▲ NEEDS YOU · your OK on the task type │ details: /pb · report: /pb-report · plan: /pb-plan 
+--- band @100 styled
+{d}«────────────────────────────────────────────────────────────────────────────────────────────────────»
+{b}«Task 2: Add discounted_total»
+{b,i,c=warning}«▲ NEEDS YOU»{b,c=warning}« · your OK on the task type»« │ details: /pb · report: /pb-report · plan: /pb-plan »
+--- pane @80
+GOAL     Task 2: Add discounted_total
+STATUS   ▲ NEEDS YOU · your OK on the task type
+────────────────────────────────────────────────────────────────────────────────
+PR       —
+BUILT    —
+SPENT    6 agents · 0:42 paused · 6169 output tokens
+STEPS    ✓ work out the task type
+         ○ write test scenarios
+         ○ build test by test
+         ○ safety-net review
+         ○ write the pull request
+TESTS    —
+REVIEW   —
+PLAN     T1: Discounts — Prices come out right
+           Discount fix · published
+             PR https://github.com/example/repo/pull/7
+             ✓ Task 1: Fix apply_discount
+           Discounted totals · open
+             branch feat/discounted-total
+             base develop
+             ▸ Task 2: Add discounted_total
+ 
+--- pane @60 room 18
+GOAL     Task 2: Add discounted_total
+STATUS   ▲ NEEDS YOU · your OK on the task type
+────────────────────────────────────────────────────────────
+PR       —
+BUILT    —
+SPENT    6 agents · 0:42 paused · 6169 output tokens
+STEPS    ✓ 1 done · 4 to come
+TESTS    —
+REVIEW   —
+PLAN     T1: Discounts — Prices come out right
+           Discount fix · published
+             PR https://github.com/example/repo/pull/7
+             ✓ Task 1: Fix apply_discount
+           Discounted totals · open
+             branch feat/discounted-total
+             base develop
+             ▸ Task 2: Add discounted_total
+ 
+
+===== s9-forced F06 · t=2199.9s · 2026-11-26T13:10:16.453Z · same ledger, 30 min later (Solo has exited): a person opens a session in the repo
+  stage intake/done · needsHuman G:type · stop - · spawns 0 · calls 0
+--- band @60
+────────────────────────────────────────────────────────────
+Task 2: Add discounted_total
+▲ NEEDS YOU · your OK on the task type │ details: /pb 
+--- band @100
+────────────────────────────────────────────────────────────────────────────────────────────────────
+Task 2: Add discounted_total
+▲ NEEDS YOU · your OK on the task type │ details: /pb · report: /pb-report · plan: /pb-plan 
+--- band @140
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+Task 2: Add discounted_total
+▲ NEEDS YOU · your OK on the task type │ details: /pb · report: /pb-report · plan: /pb-plan 
+--- band @100 styled
+{d}«────────────────────────────────────────────────────────────────────────────────────────────────────»
+{b}«Task 2: Add discounted_total»
+{b,i,c=warning}«▲ NEEDS YOU»{b,c=warning}« · your OK on the task type»« │ details: /pb · report: /pb-report · plan: /pb-plan »
+--- pane @80
+GOAL     Task 2: Add discounted_total
+STATUS   ▲ NEEDS YOU · your OK on the task type
+────────────────────────────────────────────────────────────────────────────────
+PR       —
+BUILT    —
+SPENT    6 agents · 0:42 paused · 6169 output tokens
+STEPS    ✓ work out the task type
+         ○ write test scenarios
+         ○ build test by test
+         ○ safety-net review
+         ○ write the pull request
+TESTS    —
+REVIEW   —
+PLAN     T1: Discounts — Prices come out right
+           Discount fix · published
+             PR https://github.com/example/repo/pull/7
+             ✓ Task 1: Fix apply_discount
+           Discounted totals · open
+             branch feat/discounted-total
+             base develop
+             ▸ Task 2: Add discounted_total
+ 
+--- pane @60 room 18
+GOAL     Task 2: Add discounted_total
+STATUS   ▲ NEEDS YOU · your OK on the task type
+────────────────────────────────────────────────────────────
+PR       —
+BUILT    —
+SPENT    6 agents · 0:42 paused · 6169 output tokens
+STEPS    ✓ 1 done · 4 to come
+TESTS    —
+REVIEW   —
+PLAN     T1: Discounts — Prices come out right
+           Discount fix · published
+             PR https://github.com/example/repo/pull/7
+             ✓ Task 1: Fix apply_discount
+           Discounted totals · open
+             branch feat/discounted-total
+             base develop
+             ▸ Task 2: Add discounted_total
+ 
+
+===== s9-forced F07 · ledger gone (run ended) · 2026-11-26T13:10:18.453Z
+  effect process.run(open /replay/repo/.pairingbuddy/reports/2026-11-26-141016-task-2-add-discounted-total-what-to-buil.html)
+  effect ui.status()
+--- band @60
+────────────────────────────────────────────────────────────
+Task 2: Add discounted_total
+Pairing Buddy · last run finished · details: /pb
+--- band @100
+────────────────────────────────────────────────────────────────────────────────────────────────────
+Task 2: Add discounted_total
+Pairing Buddy · last run finished · details: /pb · report: /pb-report · plan: /pb-plan
+--- band @140
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+Task 2: Add discounted_total
+Pairing Buddy · last run finished · details: /pb · report: /pb-report · plan: /pb-plan
+--- band @100 styled
+{d}«────────────────────────────────────────────────────────────────────────────────────────────────────»
+{b}«Task 2: Add discounted_total»
+{d}«Pairing Buddy · last run finished · details: /pb · report: /pb-report · plan: /pb-plan»
+--- pane @80
+GOAL     Task 2: Add discounted_total
+STATUS   ○ ended · not signed off
+────────────────────────────────────────────────────────────────────────────────
+PR       —
+BUILT    —
+SPENT    6 agents · 0:42 · 6169 output tokens
+STEPS    ✓ work out the task type
+         ○ write test scenarios
+         ○ build test by test
+         ○ safety-net review
+         ○ write the pull request
+TESTS    —
+REVIEW   —
+PLAN     T1: Discounts — Prices come out right
+           Discount fix · published
+             PR https://github.com/example/repo/pull/7
+             ✓ Task 1: Fix apply_discount
+           Discounted totals · open
+             branch feat/discounted-total
+             base develop
+             ○ Task 2: Add discounted_total
+ 
+--- pane @60 room 18
+GOAL     Task 2: Add discounted_total
+STATUS   ○ ended · not signed off
+────────────────────────────────────────────────────────────
+PR       —
+BUILT    —
+SPENT    6 agents · 0:42 · 6169 output tokens
+STEPS    ✓ 1 done · 4 to come
+TESTS    —
+REVIEW   —
+PLAN     T1: Discounts — Prices come out right
+           Discount fix · published
+             PR https://github.com/example/repo/pull/7
+             ✓ Task 1: Fix apply_discount
+           Discounted totals · open
+             branch feat/discounted-total
+             base develop
+             ○ Task 2: Add discounted_total
+ 

@@ -1,0 +1,42 @@
+{
+  "stage": "code-scenarios",
+  "attempt": 1,
+  "runId": null,
+  "ran": {
+    "returns": [
+      "code-scenarios.enumerate-scenarios-and-test-cases.-.r1.a1",
+      "code-scenarios.lens.necessity.r1.a1",
+      "code-scenarios.runner.-.r1.a1",
+      "code-scenarios.runner.-.r2.a1"
+    ],
+    "tests": [],
+    "checkpoints": [],
+    "voided": []
+  },
+  "survivors": [],
+  "refuted": [],
+  "gaps": [],
+  "uncovered": [],
+  "unrefuted": [],
+  "ambiguities": [],
+  "fixes": {
+    "attempts": 0,
+    "rolledBack": 0,
+    "maxAttempts": 5,
+    "lessons": []
+  },
+  "redEvidence": [],
+  "covered": [],
+  "notCovered": [
+    "needed or not review could not check: I read only /discount.py (the corpus) and the subject. I did not read test-config.json or human-guidance.json, which the subject cites, and I could not confirm the subject's claim that the existing function returns 10 for (100, 10) beyond reading the file. No tests/ directory was present to check against.",
+    "the full suite did not run in this stage",
+    "output tokens are unknown: this stage supplied no budget.spent() figure"
+  ],
+  "spend": {
+    "agents": 4,
+    "agentsSource": "recorded returns",
+    "tokens": 0,
+    "tokensKnown": false,
+    "tokensUnit": "output tokens"
+  }
+}

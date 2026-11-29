@@ -1,0 +1,81 @@
+{
+  "startedAt": "2026-11-26T12:23:45.708Z",
+  "budgetUsd": 6,
+  "record": "/private/tmp/claude-501/-Users-alberto-src-pairingbuddy-pairingbuddy-worktrees-deterministic-workflows/fce2ce11-1879-43f6-a4eb-4c3cfd76c722/scratchpad/s9-record",
+  "phases": {
+    "finish": [
+      {
+        "name": "not timed out",
+        "passed": true
+      },
+      {
+        "name": "exit 0",
+        "passed": false,
+        "cause": "exit 1"
+      },
+      {
+        "name": "summary says Session complete",
+        "passed": false,
+        "cause": "missing"
+      },
+      {
+        "name": "plan PR lines",
+        "passed": true,
+        "value": [
+          {
+            "unit": "unit 1",
+            "url": "https://github.com/example/repo/pull/7",
+            "branch": "fix/apply-discount"
+          }
+        ]
+      },
+      {
+        "name": "one draft pr create per unit",
+        "passed": true,
+        "value": {
+          "count": 1,
+          "heads": [
+            "fix/apply-discount"
+          ]
+        }
+      },
+      {
+        "name": "report (stdout) has each PR link",
+        "passed": true
+      },
+      {
+        "name": "exit summary lists each PR link line",
+        "passed": true,
+        "value": 1
+      },
+      {
+        "name": "remote holds each unit branch",
+        "passed": true,
+        "value": 1
+      }
+    ],
+    "forced": [
+      {
+        "name": "not timed out",
+        "passed": true
+      },
+      {
+        "name": "exit 1 (unfinished)",
+        "passed": true
+      },
+      {
+        "name": "summary says Session stopped, not complete",
+        "passed": false,
+        "cause": "forced stop summary does not say Session stopped"
+      },
+      {
+        "name": "every commit stays local, no pr create",
+        "passed": false,
+        "cause": "forced stop pushed a ref to the remote"
+      }
+    ]
+  },
+  "endedAt": "2026-11-26T12:40:33.335Z",
+  "passed": false,
+  "spentUsd": 0.437668
+}

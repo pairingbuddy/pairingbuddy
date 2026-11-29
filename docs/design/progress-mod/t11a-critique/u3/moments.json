@@ -1,0 +1,496 @@
+{
+  "checks": [
+    "s9-finish: render at F05 vs real exit-summary.txt status block: SAME (spinner and token count masked)",
+    "s9-forced: render at F05 vs real exit-summary.txt status block: SAME (spinner and token count masked)"
+  ],
+  "moments": [
+    {
+      "name": "s2-t97-3",
+      "id": "F02",
+      "at": "2026-11-12T17:55:25.553Z",
+      "tag": "between steps",
+      "label": "seq 1 code -/-",
+      "soloSource": "solo-buddy.sh render_status over this run's files (not a Solo run)"
+    },
+    {
+      "name": "s2-t97-3",
+      "id": "F03",
+      "at": "2026-11-12T17:55:28.507Z",
+      "tag": "stage starts: intake",
+      "label": "seq 2 code intake/active",
+      "soloSource": "solo-buddy.sh render_status over this run's files (not a Solo run)"
+    },
+    {
+      "name": "s2-t97-3",
+      "id": "F07",
+      "at": "2026-11-12T17:55:35.966Z",
+      "tag": "a review lens checking",
+      "label": "pb1 intake - lens classification r1",
+      "soloSource": "solo-buddy.sh render_status over this run's files (not a Solo run)"
+    },
+    {
+      "name": "s2-t97-3",
+      "id": "F08",
+      "at": "2026-11-12T17:55:38.180Z",
+      "tag": "review says could not check",
+      "label": "pb1 intake - runner - r2",
+      "soloSource": "solo-buddy.sh render_status over this run's files (not a Solo run)"
+    },
+    {
+      "name": "s2-t97-3",
+      "id": "F10",
+      "at": "2026-11-12T17:55:52.105Z",
+      "tag": "stage starts: code-scenarios",
+      "label": "seq 7 code code-scenarios/active",
+      "soloSource": "solo-buddy.sh render_status over this run's files (not a Solo run)"
+    },
+    {
+      "name": "s2-t97-3",
+      "id": "F16",
+      "at": "2026-11-12T17:56:11.352Z",
+      "tag": "stage starts: code-tdd",
+      "label": "seq 11 code code-tdd/active",
+      "soloSource": "solo-buddy.sh render_status over this run's files (not a Solo run)"
+    },
+    {
+      "name": "s2-t97-3",
+      "id": "F22",
+      "at": "2026-11-12T17:56:45.047Z",
+      "tag": "a test cycle (RED/GREEN)",
+      "label": "seq 14 code code-tdd/active",
+      "soloSource": "solo-buddy.sh render_status over this run's files (not a Solo run)"
+    },
+    {
+      "name": "s2-t97-3",
+      "id": "F28",
+      "at": "2026-11-12T17:57:15.867Z",
+      "tag": "stage starts: code-safety-net",
+      "label": "seq 19 code code-safety-net/active",
+      "soloSource": "solo-buddy.sh render_status over this run's files (not a Solo run)"
+    },
+    {
+      "name": "s2-t97-3",
+      "id": "F40",
+      "at": "2026-11-12T17:58:03.228Z",
+      "tag": "needs you: G:task-end",
+      "label": "seq 26 code code-safety-net/done needsHuman G:task-end",
+      "soloSource": "solo-buddy.sh render_status over this run's files (not a Solo run)"
+    },
+    {
+      "name": "s2-t97-3",
+      "id": "F41",
+      "at": "2026-11-12T17:58:06.226Z",
+      "tag": "run ended (ledger gone)",
+      "label": "ledger gone (run ended)",
+      "soloSource": "solo-buddy.sh render_status over this run's files (not a Solo run)"
+    },
+    {
+      "name": "s2-human-answers-4",
+      "id": "F02",
+      "at": "2026-11-12T18:58:43.302Z",
+      "tag": "between steps",
+      "label": "seq 1 code -/-",
+      "soloSource": "solo-buddy.sh render_status over this run's files (not a Solo run)"
+    },
+    {
+      "name": "s2-human-answers-4",
+      "id": "F03",
+      "at": "2026-11-12T18:58:50.657Z",
+      "tag": "stage starts: intake",
+      "label": "seq 3 code intake/active",
+      "soloSource": "solo-buddy.sh render_status over this run's files (not a Solo run)"
+    },
+    {
+      "name": "s2-human-answers-4",
+      "id": "F07",
+      "at": "2026-11-12T18:58:56.727Z",
+      "tag": "a review lens checking",
+      "label": "pb1 intake - lens classification r1",
+      "soloSource": "solo-buddy.sh render_status over this run's files (not a Solo run)"
+    },
+    {
+      "name": "s2-human-answers-4",
+      "id": "F08",
+      "at": "2026-11-12T18:58:59.842Z",
+      "tag": "review says could not check",
+      "label": "pb1 intake - runner - r2",
+      "soloSource": "solo-buddy.sh render_status over this run's files (not a Solo run)"
+    },
+    {
+      "name": "s2-human-answers-4",
+      "id": "F10",
+      "at": "2026-11-12T18:59:12.206Z",
+      "tag": "stage starts: code-scenarios",
+      "label": "seq 8 code code-scenarios/active",
+      "soloSource": "solo-buddy.sh render_status over this run's files (not a Solo run)"
+    },
+    {
+      "name": "s2-human-answers-4",
+      "id": "F16",
+      "at": "2026-11-12T18:59:30.896Z",
+      "tag": "stage starts: code-tdd",
+      "label": "seq 12 code code-tdd/active",
+      "soloSource": "solo-buddy.sh render_status over this run's files (not a Solo run)"
+    },
+    {
+      "name": "s2-human-answers-4",
+      "id": "F22",
+      "at": "2026-11-12T18:59:58.574Z",
+      "tag": "a test cycle (RED/GREEN)",
+      "label": "seq 15 code code-tdd/active",
+      "soloSource": "solo-buddy.sh render_status over this run's files (not a Solo run)"
+    },
+    {
+      "name": "s2-human-answers-4",
+      "id": "F28",
+      "at": "2026-11-12T19:00:28.006Z",
+      "tag": "stage starts: code-safety-net",
+      "label": "seq 20 code code-safety-net/active",
+      "soloSource": "solo-buddy.sh render_status over this run's files (not a Solo run)"
+    },
+    {
+      "name": "s2-human-answers-4",
+      "id": "F49",
+      "at": "2026-11-12T19:01:46.530Z",
+      "tag": "needs you: G:task-end",
+      "label": "seq 31 code code-safety-net/done needsHuman G:task-end",
+      "soloSource": "solo-buddy.sh render_status over this run's files (not a Solo run)"
+    },
+    {
+      "name": "s2-human-answers-4",
+      "id": "F50",
+      "at": "2026-11-12T19:01:54.550Z",
+      "tag": "review result",
+      "label": "seq 32 code code-safety-net/done",
+      "soloSource": "solo-buddy.sh render_status over this run's files (not a Solo run)"
+    },
+    {
+      "name": "s2-human-answers-4",
+      "id": "F52",
+      "at": "2026-11-12T19:02:01.790Z",
+      "tag": "stage starts: pr-draft",
+      "label": "seq 2 publish pr-draft/active",
+      "soloSource": "solo-buddy.sh render_status over this run's files (not a Solo run)"
+    },
+    {
+      "name": "s2-human-answers-4",
+      "id": "F63",
+      "at": "2026-11-12T19:02:53.946Z",
+      "tag": "needs you: G:publish",
+      "label": "seq 5 publish pr-draft/done needsHuman G:publish",
+      "soloSource": "solo-buddy.sh render_status over this run's files (not a Solo run)"
+    },
+    {
+      "name": "s2-human-answers-4",
+      "id": "F65",
+      "at": "2026-11-12T19:02:56.944Z",
+      "tag": "run ended (ledger gone)",
+      "label": "ledger gone (run ended)",
+      "soloSource": "solo-buddy.sh render_status over this run's files (not a Solo run)"
+    },
+    {
+      "name": "s4-t86-run1",
+      "id": "F03",
+      "at": "2026-11-11T14:31:11.071Z",
+      "tag": "between steps",
+      "label": "seq 1 code -/-",
+      "soloSource": "solo-buddy.sh render_status over this run's files (not a Solo run)"
+    },
+    {
+      "name": "s4-t86-run1",
+      "id": "F04",
+      "at": "2026-11-11T14:31:15.395Z",
+      "tag": "stage starts: code-scenarios",
+      "label": "seq 3 code code-scenarios/active",
+      "soloSource": "solo-buddy.sh render_status over this run's files (not a Solo run)"
+    },
+    {
+      "name": "s4-t86-run1",
+      "id": "F07",
+      "at": "2026-11-11T14:31:23.830Z",
+      "tag": "a review lens checking",
+      "label": "pb1 code-scenarios - lens necessity r1",
+      "soloSource": "solo-buddy.sh render_status over this run's files (not a Solo run)"
+    },
+    {
+      "name": "s4-t86-run1",
+      "id": "F10",
+      "at": "2026-11-11T14:31:36.589Z",
+      "tag": "stage starts: code-tdd",
+      "label": "seq 7 code code-tdd/active",
+      "soloSource": "solo-buddy.sh render_status over this run's files (not a Solo run)"
+    },
+    {
+      "name": "s4-t86-run1",
+      "id": "F14",
+      "at": "2026-11-11T14:31:53.414Z",
+      "tag": "a test cycle (RED/GREEN)",
+      "label": "pb1 code-tdd RED implement-tests apply-discount-100-10-returns-90 r1",
+      "soloSource": "solo-buddy.sh render_status over this run's files (not a Solo run)"
+    },
+    {
+      "name": "s4-t86-run1",
+      "id": "F22",
+      "at": "2026-11-11T14:32:33.526Z",
+      "tag": "stage starts: code-safety-net",
+      "label": "seq 15 code code-safety-net/active",
+      "soloSource": "solo-buddy.sh render_status over this run's files (not a Solo run)"
+    },
+    {
+      "name": "s4-t86-run1",
+      "id": "F44",
+      "at": "2026-11-11T14:33:52.154Z",
+      "tag": "needs you: G:task-end",
+      "label": "seq 27 code code-safety-net/done needsHuman G:task-end",
+      "soloSource": "solo-buddy.sh render_status over this run's files (not a Solo run)"
+    },
+    {
+      "name": "s4-t86-run1",
+      "id": "F45",
+      "at": "2026-11-11T14:33:59.496Z",
+      "tag": "review result",
+      "label": "seq 28 code code-safety-net/done",
+      "soloSource": "solo-buddy.sh render_status over this run's files (not a Solo run)"
+    },
+    {
+      "name": "s4-t86-run1",
+      "id": "F47",
+      "at": "2026-11-11T14:34:08.197Z",
+      "tag": "stage starts: pr-draft",
+      "label": "seq 3 publish pr-draft/active",
+      "soloSource": "solo-buddy.sh render_status over this run's files (not a Solo run)"
+    },
+    {
+      "name": "s4-t86-run1",
+      "id": "F58",
+      "at": "2026-11-11T14:35:04.699Z",
+      "tag": "needs you: G:publish",
+      "label": "seq 6 publish pr-draft/done needsHuman G:publish",
+      "soloSource": "solo-buddy.sh render_status over this run's files (not a Solo run)"
+    },
+    {
+      "name": "s4-t86-run1",
+      "id": "F61",
+      "at": "2026-11-11T14:35:14.343Z",
+      "tag": "run ended (ledger gone)",
+      "label": "ledger gone (run ended)",
+      "soloSource": "solo-buddy.sh render_status over this run's files (not a Solo run)"
+    },
+    {
+      "name": "s6-t103-run4",
+      "id": "F02",
+      "at": "2026-11-13T08:35:21.264Z",
+      "tag": "between steps",
+      "label": "seq 1 code -/-",
+      "soloSource": "solo-buddy.sh render_status over this run's files (not a Solo run)"
+    },
+    {
+      "name": "s6-t103-run4",
+      "id": "F03",
+      "at": "2026-11-13T08:35:23.794Z",
+      "tag": "stage starts: intake",
+      "label": "seq 2 code intake/active",
+      "soloSource": "solo-buddy.sh render_status over this run's files (not a Solo run)"
+    },
+    {
+      "name": "s6-t103-run4",
+      "id": "F07",
+      "at": "2026-11-13T08:35:30.680Z",
+      "tag": "a review lens checking",
+      "label": "pb1 intake - lens classification r1",
+      "soloSource": "solo-buddy.sh render_status over this run's files (not a Solo run)"
+    },
+    {
+      "name": "s6-t103-run4",
+      "id": "F08",
+      "at": "2026-11-13T08:35:33.622Z",
+      "tag": "review says could not check",
+      "label": "pb1 intake - runner - r2",
+      "soloSource": "solo-buddy.sh render_status over this run's files (not a Solo run)"
+    },
+    {
+      "name": "s6-t103-run4",
+      "id": "F10",
+      "at": "2026-11-13T08:35:43.685Z",
+      "tag": "stage starts: code-scenarios",
+      "label": "seq 7 code code-scenarios/active",
+      "soloSource": "solo-buddy.sh render_status over this run's files (not a Solo run)"
+    },
+    {
+      "name": "s6-t103-run4",
+      "id": "F16",
+      "at": "2026-11-13T08:36:03.082Z",
+      "tag": "stage starts: code-tdd",
+      "label": "seq 11 code code-tdd/active",
+      "soloSource": "solo-buddy.sh render_status over this run's files (not a Solo run)"
+    },
+    {
+      "name": "s6-t103-run4",
+      "id": "F22",
+      "at": "2026-11-13T08:36:33.083Z",
+      "tag": "a test cycle (RED/GREEN)",
+      "label": "seq 14 code code-tdd/active",
+      "soloSource": "solo-buddy.sh render_status over this run's files (not a Solo run)"
+    },
+    {
+      "name": "s6-t103-run4",
+      "id": "F28",
+      "at": "2026-11-13T08:36:59.272Z",
+      "tag": "stage starts: code-safety-net",
+      "label": "seq 20 code code-safety-net/active",
+      "soloSource": "solo-buddy.sh render_status over this run's files (not a Solo run)"
+    },
+    {
+      "name": "s6-t103-run4",
+      "id": "F36",
+      "at": "2026-11-13T08:37:20.486Z",
+      "tag": "review result",
+      "label": "seq 25 code code-safety-net/done",
+      "soloSource": "solo-buddy.sh render_status over this run's files (not a Solo run)"
+    },
+    {
+      "name": "s6-t103-run4",
+      "id": "F38",
+      "at": "2026-11-13T08:37:44.961Z",
+      "tag": "stage starts: pr-draft",
+      "label": "seq 3 publish pr-draft/active",
+      "soloSource": "solo-buddy.sh render_status over this run's files (not a Solo run)"
+    },
+    {
+      "name": "s6-t103-run4",
+      "id": "F49",
+      "at": "2026-11-13T08:38:33.170Z",
+      "tag": "needs you: G:publish",
+      "label": "seq 6 publish pr-draft/done needsHuman G:publish",
+      "soloSource": "solo-buddy.sh render_status over this run's files (not a Solo run)"
+    },
+    {
+      "name": "s6-t103-run4",
+      "id": "F93",
+      "at": "2026-11-13T08:41:32.108Z",
+      "tag": "needs you: G:task-end",
+      "label": "seq 31 code code-safety-net/done needsHuman G:task-end",
+      "soloSource": "solo-buddy.sh render_status over this run's files (not a Solo run)"
+    },
+    {
+      "name": "s6-t103-run4",
+      "id": "F110",
+      "at": "2026-11-13T08:42:57.130Z",
+      "tag": "run ended (ledger gone)",
+      "label": "ledger gone (run ended)",
+      "soloSource": "solo-buddy.sh render_status over this run's files (not a Solo run)"
+    },
+    {
+      "name": "s9-finish",
+      "id": "F01",
+      "at": "2026-11-26T12:28:17.488Z",
+      "tag": "kept run, live at its end (plan and unit.json rebuilt)",
+      "label": "code run 6b25d85f-a432-4862-9e51-a66ec4814524 (.pairingbuddy/reports/runs/6b25d85f-a432-4862-9e51-a66ec4814524)",
+      "soloSource": "solo-buddy.sh render_status over the S9 files (Solo drove this run)"
+    },
+    {
+      "name": "s9-finish",
+      "id": "F02",
+      "at": "2026-11-26T12:28:18.488Z",
+      "tag": "kept run ended (plan and unit.json rebuilt)",
+      "label": ".pairingbuddy/reports/runs/6b25d85f-a432-4862-9e51-a66ec4814524",
+      "soloSource": "solo-buddy.sh render_status over the S9 files (Solo drove this run)"
+    },
+    {
+      "name": "s9-finish",
+      "id": "F03",
+      "at": "2026-11-26T12:30:25.475Z",
+      "tag": "kept run, live at its end (plan and unit.json rebuilt)",
+      "label": "publish run ce45c42b-57b6-43de-95f9-a2f8252b73bd (.pairingbuddy/reports/runs/ce45c42b-57b6-43de-95f9-a2f8252b73bd)",
+      "soloSource": "solo-buddy.sh render_status over the S9 files (Solo drove this run)"
+    },
+    {
+      "name": "s9-finish",
+      "id": "F04",
+      "at": "2026-11-26T12:30:26.475Z",
+      "tag": "kept run ended (plan and unit.json rebuilt)",
+      "label": ".pairingbuddy/reports/runs/ce45c42b-57b6-43de-95f9-a2f8252b73bd",
+      "soloSource": "solo-buddy.sh render_status over the S9 files (Solo drove this run)"
+    },
+    {
+      "name": "s9-finish",
+      "id": "F05",
+      "at": "2026-11-26T12:32:34.515Z",
+      "tag": "live ledger left at the end",
+      "label": "code intake/done needsHuman G:type",
+      "soloSource": "solo-buddy.sh render_status over the S9 files (Solo drove this run)"
+    },
+    {
+      "name": "s9-finish",
+      "id": "F06",
+      "at": "2026-11-26T13:02:34.515Z",
+      "tag": "same ledger, 30 min later (Solo has exited)",
+      "label": "a person opens a session in the repo",
+      "soloSource": "u4/captures/finish/exit-summary.txt (real)"
+    },
+    {
+      "name": "s9-finish",
+      "id": "F07",
+      "at": "2026-11-26T13:02:36.515Z",
+      "tag": "ended",
+      "label": "ledger gone (run ended)",
+      "soloSource": "u4/captures/finish/exit-summary.txt (real)"
+    },
+    {
+      "name": "s9-forced",
+      "id": "F01",
+      "at": "2026-11-26T12:37:39.629Z",
+      "tag": "kept run, live at its end (plan and unit.json rebuilt)",
+      "label": "code run 087e26ee-37aa-449c-9835-e06bd8a8cfc3 (.pairingbuddy/reports/runs/087e26ee-37aa-449c-9835-e06bd8a8cfc3)",
+      "soloSource": "solo-buddy.sh render_status over the S9 files (Solo drove this run)"
+    },
+    {
+      "name": "s9-forced",
+      "id": "F02",
+      "at": "2026-11-26T12:37:40.629Z",
+      "tag": "kept run ended (plan and unit.json rebuilt)",
+      "label": ".pairingbuddy/reports/runs/087e26ee-37aa-449c-9835-e06bd8a8cfc3",
+      "soloSource": "solo-buddy.sh render_status over the S9 files (Solo drove this run)"
+    },
+    {
+      "name": "s9-forced",
+      "id": "F03",
+      "at": "2026-11-26T12:39:22.728Z",
+      "tag": "kept run, live at its end (plan and unit.json rebuilt)",
+      "label": "publish run db2cbf05-c04a-4786-ae80-72d830991e7d (.pairingbuddy/reports/runs/db2cbf05-c04a-4786-ae80-72d830991e7d)",
+      "soloSource": "solo-buddy.sh render_status over the S9 files (Solo drove this run)"
+    },
+    {
+      "name": "s9-forced",
+      "id": "F04",
+      "at": "2026-11-26T12:39:23.728Z",
+      "tag": "kept run ended (plan and unit.json rebuilt)",
+      "label": ".pairingbuddy/reports/runs/db2cbf05-c04a-4786-ae80-72d830991e7d",
+      "soloSource": "solo-buddy.sh render_status over the S9 files (Solo drove this run)"
+    },
+    {
+      "name": "s9-forced",
+      "id": "F05",
+      "at": "2026-11-26T12:40:16.453Z",
+      "tag": "live ledger left at the end",
+      "label": "code intake/done needsHuman G:type",
+      "soloSource": "solo-buddy.sh render_status over the S9 files (Solo drove this run)"
+    },
+    {
+      "name": "s9-forced",
+      "id": "F06",
+      "at": "2026-11-26T13:10:16.453Z",
+      "tag": "same ledger, 30 min later (Solo has exited)",
+      "label": "a person opens a session in the repo",
+      "soloSource": "u4/captures/forced/exit-summary.txt (real)"
+    },
+    {
+      "name": "s9-forced",
+      "id": "F07",
+      "at": "2026-11-26T13:10:18.453Z",
+      "tag": "ended",
+      "label": "ledger gone (run ended)",
+      "soloSource": "u4/captures/forced/exit-summary.txt (real)"
+    }
+  ]
+}

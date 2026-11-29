@@ -1,0 +1,42 @@
+{
+  "stage": "intake",
+  "attempt": 1,
+  "runId": null,
+  "ran": {
+    "returns": [
+      "intake.classify-task.-.r1.a1",
+      "intake.lens.classification.r1.a1",
+      "intake.runner.-.r1.a1",
+      "intake.runner.-.r2.a1"
+    ],
+    "tests": [],
+    "checkpoints": [],
+    "voided": []
+  },
+  "survivors": [],
+  "refuted": [],
+  "gaps": [],
+  "uncovered": [],
+  "unrefuted": [],
+  "ambiguities": [],
+  "fixes": {
+    "attempts": 0,
+    "rolledBack": 0,
+    "maxAttempts": 5,
+    "lessons": []
+  },
+  "redEvidence": [],
+  "covered": [],
+  "notCovered": [
+    "the task type review could not check: I read only discount.py, the single corpus file. I did not read the human guidance file the subject mentions, and I did not check whether a test file or test runner exists in the repository. The subject's claim that the guidance file is empty is unverified.",
+    "the full suite did not run in this stage",
+    "output tokens are unknown: this stage supplied no budget.spent() figure"
+  ],
+  "spend": {
+    "agents": 4,
+    "agentsSource": "recorded returns",
+    "tokens": 0,
+    "tokensKnown": false,
+    "tokensUnit": "output tokens"
+  }
+}

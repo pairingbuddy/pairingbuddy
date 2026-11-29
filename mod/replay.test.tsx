@@ -418,8 +418,8 @@ test('replay-end-state-after-the-publish-says-done-goal-and-pr', async ($, on) =
   const steps = await drawn($, rig, s4Rollback, S4_TEST_IDS, PANE, S4_CHANGED)
   const publishing = steps.at(-1)!.lines
   expect(publishing.slice(2, 5), `while the publish run waits on G:publish: ${JSON.stringify(publishing)}`).toEqual([
-    'STATUS   ● working · all steps done',
-    'PR       —',
+    'STATUS   ● working · writing the pull request',
+    'PR       drafted · fix: apply_discount returns price after discount',
     'BUILT    README.md, discount.py, tests/test_discount.py · 1 test passing',
   ])
 

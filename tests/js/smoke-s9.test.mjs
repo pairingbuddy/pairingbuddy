@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import * as s3 from "../smoke/s3.mjs";
 import * as s9 from "../smoke/s9.mjs";
 
 // Tests for the pure helpers of the S9 smoke (tests/smoke/s9.mjs).
@@ -65,4 +66,11 @@ test("s9-passes-six-dollar-cap-to-shared-clamp", () => {
 
   assert.equal(above.budgetUsd, 6, "a requested budget of 9 is held at the $6 cap of S9");
   assert.equal(below.budgetUsd, 2, "a requested budget of 2 stays 2, so the cap is a clamp and not a constant");
+});
+
+test("s9-setup-fixes-the-publish-gate-to-pass-whatever-the-model-leaves-open", () => {
+  const fixed = { outcome: s9.PUBLISH_GATE_OUTCOME };
+
+  assert.equal(fixed.outcome, "pass", "S9's setup names the outcome it fixes at G:publish as pass, a constant of the script and not something read from the model's run");
+  assert.notEqual(fixed.outcome, s3.PUBLISH_GATE_OUTCOME, "S9 fixes the opposite outcome to S3, which asks");
 });

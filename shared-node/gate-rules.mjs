@@ -17,7 +17,7 @@ import { graphFor, isStageActive, isStageUnstarted, loadStages, nextAttempt, nex
 import { disguisesPb, pbInvocations, pbWithEnvironment } from "./shell-calls.mjs";
 import { shellWord } from "./shell-word.mjs";
 import { STAGE_STOP_REASONS } from "./stop-codes.mjs";
-import { SHIM_DIR, VERB_CLASSES, classOf, humanCommand, matchVerb, shaMismatchRemedy } from "./verbs.mjs";
+import { SHIM_DIR, VERB_CLASSES, classOf, humanCommand, isHelpLine, matchVerb, shaMismatchRemedy } from "./verbs.mjs";
 
 // Strips the quoting a shell removes before it reads words.
 const SHELL_QUOTING = /\\\n|\$(?=['"])|['"\\]/g;
@@ -513,7 +513,7 @@ function isMainCommand({ tool_name: tool, tool_input: toolInput, ...payload }, v
   if (QUOTED_QUESTION.test(rest)) return verbs.includes("question add");
   if (QUOTED_PROPOSAL.test(rest)) return verbs.includes("config propose");
   const words = rest.split(" ");
-  return words.every((word) => PLAIN_WORD.test(word)) && verbs.includes(matchVerb(words));
+  return words.every((word) => PLAIN_WORD.test(word)) && (verbs.includes(matchVerb(words)) || isHelpLine(words));
 }
 
 // pb question add's doubt is free words, so it alone may end in one single-quoted argument with no quote inside, which the

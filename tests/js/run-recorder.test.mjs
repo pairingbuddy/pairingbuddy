@@ -3,13 +3,14 @@ import "./isolated-tmpdir.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { RunRecorder, assertOutsidePlans, spawnEvents, structuredCalls, workflowAgents } from "../smoke/run-recorder.mjs";
+import * as s4 from "../smoke/s4.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 
@@ -312,4 +313,125 @@ test("structuredCalls skips a transcript it cannot read", (t) => {
   mkdirSync(join(dir, "agent-x.jsonl"));
 
   assert.deepEqual(structuredCalls([dir], 0), []);
+});
+
+test("poll-does-not-throw-when-artifacts-vanish-midway-through-the-copy", (t) => {
+  const { repo, ledger } = repoWithLedger(t);
+  const artifacts = join(repo, ".pairingbuddy", "run", "task", "artifacts");
+  const locked = join(artifacts, "locked");
+  mkdirSync(locked, { recursive: true });
+  writeFileSync(join(artifacts, "first.json"), "{}");
+  writeFileSync(join(locked, "second.json"), "{}");
+  chmodSync(locked, 0o000);
+  const stagesDone = (seq) => JSON.stringify({ seq, stage: { name: "code-scenarios", status: "done" }, stages: [{ name: "code-scenarios", status: "done" }] });
+  writeFileSync(ledger, stagesDone(1));
+  const out = join(tempDir(t), "rec");
+  let sut;
+
+  try {
+    sut = new s4.ScenariosRecorder(repo, out, { intervalMs: 3_600_000 }).start();
+    assert.doesNotThrow(() => sut.poll(), "a copy that throws midway must not escape poll");
+    chmodSync(locked, 0o700);
+    rmSync(artifacts, { recursive: true, force: true });
+    writeFileSync(ledger, stagesDone(2));
+
+    assert.doesNotThrow(() => sut.poll(), "a poll after the folder is gone must not throw either");
+    assert.equal(sut.last.seq, 2, "later polls still read the ledger");
+  } finally {
+    if (existsSync(locked)) chmodSync(locked, 0o700);
+    sut?.stop();
+  }
+});
+
+test("poll-skips-the-copy-when-the-artifacts-folder-is-already-gone", (t) => {
+  const { repo, ledger } = repoWithLedger(t);
+  const taskDir = join(repo, ".pairingbuddy", "run", "task");
+  const stagesDone = (seq) => JSON.stringify({ seq, stage: { name: "code-scenarios", status: "done" }, stages: [{ name: "code-scenarios", status: "done", attempt: 1 }] });
+  writeFileSync(ledger, stagesDone(1));
+  const out = join(tempDir(t), "rec");
+  const sut = new s4.ScenariosRecorder(repo, out, { intervalMs: 3_600_000 }).start();
+
+  try {
+    assert.doesNotThrow(() => sut.poll(), "a missing artifacts folder must not make poll throw");
+    assert.equal(sut.captured, null, "nothing is recorded for a tick with no artifacts folder");
+    assert.equal(existsSync(join(out, "scenarios", "ledger.json")), false, "no half-made capture is left behind");
+
+    mkdirSync(join(taskDir, "artifacts"));
+    writeFileSync(join(taskDir, "artifacts", "late.json"), "{}");
+    writeFileSync(join(taskDir, "report.json"), "{}");
+    writeFileSync(ledger, stagesDone(2));
+    sut.poll();
+
+    assert.equal(sut.last.seq, 2, "later polls still read the ledger");
+    assert.notEqual(sut.captured, null, "a later poll captures once the folder is there");
+  } finally {
+    sut.stop();
+  }
+});
+
+test("copy-keeps-artifacts-captured-before-task-end-removed-the-folder", (t) => {
+  const { repo } = repoWithLedger(t);
+  const artifacts = join(repo, ".pairingbuddy", "run", "task", "artifacts");
+  mkdirSync(join(artifacts, "nested"), { recursive: true });
+  writeFileSync(join(artifacts, "early.json"), '{"early":true}');
+  writeFileSync(join(artifacts, "nested", "deep.json"), '{"deep":true}');
+  const out = join(tempDir(t), "rec");
+  const sut = new s4.ScenariosRecorder(repo, out, { intervalMs: 3_600_000 }).start();
+
+  try {
+    sut.poll();
+    rmSync(artifacts, { recursive: true, force: true });
+
+    assert.doesNotThrow(() => sut.poll(), "a poll after task end removed the folder must not throw");
+    assert.equal(readFileSync(join(out, "all-artifacts", "early.json"), "utf8"), '{"early":true}', "the file copied before the folder went stays in the recording");
+    assert.equal(readFileSync(join(out, "all-artifacts", "nested", "deep.json"), "utf8"), '{"deep":true}', "a nested file copied before the folder went stays too");
+  } finally {
+    sut.stop();
+  }
+});
+
+test("copy-still-captures-the-artifacts-folder-while-it-stays-in-place", (t) => {
+  const { repo } = repoWithLedger(t);
+  const artifacts = join(repo, ".pairingbuddy", "run", "task", "artifacts");
+  mkdirSync(join(artifacts, "nested"), { recursive: true });
+  writeFileSync(join(artifacts, "stage.json"), '{"stage":1}');
+  writeFileSync(join(artifacts, "nested", "deep.json"), '{"deep":true}');
+  const out = join(tempDir(t), "rec");
+  const sut = new s4.ScenariosRecorder(repo, out, { intervalMs: 3_600_000 }).start();
+
+  try {
+    sut.poll();
+
+    assert.equal(readFileSync(join(out, "all-artifacts", "stage.json"), "utf8"), '{"stage":1}', "a top-level file is copied into the recording");
+    assert.equal(readFileSync(join(out, "all-artifacts", "nested", "deep.json"), "utf8"), '{"deep":true}', "a nested file is copied too");
+    assert.equal(readFileSync(join(artifacts, "stage.json"), "utf8"), '{"stage":1}', "the live artifacts are left as they were");
+  } finally {
+    sut.stop();
+  }
+});
+
+test("failed-copy-of-a-done-stage-is-retried-on-a-later-poll-not-marked-captured", (t) => {
+  const { repo, ledger } = repoWithLedger(t);
+  const taskDir = join(repo, ".pairingbuddy", "run", "task");
+  mkdirSync(join(taskDir, "artifacts"), { recursive: true });
+  writeFileSync(join(taskDir, "artifacts", "stage.json"), "{}");
+  writeFileSync(ledger, JSON.stringify({ seq: 1, stage: { name: "code-scenarios", status: "done" }, stages: [{ name: "code-scenarios", status: "done", attempt: 1 }] }));
+  const out = join(tempDir(t), "rec");
+  const sut = new s4.ScenariosRecorder(repo, out, { intervalMs: 3_600_000 }).start();
+
+  try {
+    sut.poll();
+
+    assert.equal(sut.captured, null, "a copy that failed because report.json is missing is not recorded as captured");
+    assert.equal(existsSync(join(out, "scenarios", "ledger.json")), false, "no capture marker is left for the failed copy");
+
+    writeFileSync(join(taskDir, "report.json"), '{"ok":true}');
+    sut.poll();
+
+    assert.notEqual(sut.captured, null, "a later poll with the same ledger retries the copy and captures");
+    assert.equal(readFileSync(join(out, "scenarios", "report.json"), "utf8"), '{"ok":true}', "the retried copy holds the file that was missing the first time");
+    assert.equal(existsSync(join(out, "scenarios", "ledger.json")), true, "the capture marker is written once the copy completes");
+  } finally {
+    sut.stop();
+  }
 });
