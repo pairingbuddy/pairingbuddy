@@ -349,7 +349,18 @@ async function crossRepoDenial(payload, cwd, targets, homeRoot) {
   if (payload.tool_name !== "Bash") return writeBoundaryDenial(targets, home);
   const command = payload.tool_input?.command;
   if (typeof command !== "string") return null;
-  return bashBoundaryDenial({ command, cwd, home }) ?? outgoingTextDenial({ command, cwd, allowedEmails: authorEmails(homeRoot) });
+  return bashBoundaryDenial({ command, cwd, home, canonical: canonicalPath }) ?? outgoingTextDenial({ command, cwd, allowedEmails: authorEmails(homeRoot) });
+}
+
+// The folders the human allowed outside a home repo are listed in the user's config folder. In every session, run or
+// not, no agent writes there or runs pb human allow-folder. Only a call that could do either pays for the import.
+async function allowListDenial(payload, cwd, targets) {
+  const command = payload?.tool_name === "Bash" ? payload.tool_input?.command : undefined;
+  const named = typeof command === "string" ? command.replace(/\\\n|['"\\]/g, "") : "";
+  const relevant = targets.some((target) => target.includes("pairingbuddy")) || /allow-folder|pairingbuddy/i.test(named);
+  if (!relevant) return null;
+  const { allowListAccessDenial } = await import("../shared-node/allow-list-guard.mjs");
+  return allowListAccessDenial({ command, cwd, targets, canonical: canonicalPath });
 }
 
 // A failed import is held back, not thrown here: only the walk can say whether this call is inside a run.
@@ -379,7 +390,7 @@ try {
   const reads = readPaths(payload, cwd);
   targets.forEach(addRunRoot);
   if (payload?.tool_name === "Bash") await addCommandRunRoots(payload, cwd);
-  const crossRepo = await crossRepoDenial(payload, cwd, targets, sessionRoot ?? [...runRoots][0] ?? pbRepoTop(cwd));
+  const crossRepo = (await allowListDenial(payload, cwd, targets)) ?? (await crossRepoDenial(payload, cwd, targets, sessionRoot ?? [...runRoots][0] ?? pbRepoTop(cwd)));
   if (crossRepo !== null) {
     decide("deny", crossRepo);
   } else if (isUnaskedGuidanceQuestion(payload)) {
