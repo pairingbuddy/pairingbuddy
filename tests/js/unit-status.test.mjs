@@ -347,15 +347,17 @@ describe("unit-status-rebase-cli", () => {
     assert.deepEqual(JSON.parse(readFileSync(unitFile, "utf8")), { ...noTasks, baseSha: newMain }, "unit.json has only the new baseSha changed, with no rebaseSuite");
   });
 
-  test("reconciled-refuses-merge-instead-of-rebase", () => {
-    const { repo, unitFile } = rebasedUnitRepo({ reconcile: "merge" });
+  test("reconciled-accepts-a-merge-of-the-base", () => {
+    const { repo, unitFile, oldFirst, oldSecond, newMain } = rebasedUnitRepo({ reconcile: "merge" });
     const mergeSha = git(repo, "rev-parse", "HEAD");
-    const unitBefore = readFileSync(unitFile, "utf8");
 
     const result = pb(repo, "unit", "status");
 
-    assertDeliberateRefusal(result, /rebase instead of merging/i, "the refusal says to rebase instead of merging", repo, unitBefore);
-    assert.ok(outputOf(result).includes(mergeSha.slice(0, 7)), `the refusal names the merge commit ${mergeSha}: ${outputOf(result)}`);
+    assert.equal(result.code, 0, `a merge of the base is accepted: ${outputOf(result)}`);
+    const unit = JSON.parse(readFileSync(unitFile, "utf8"));
+    assert.deepEqual({ baseSha: unit.baseSha, commits: unit.commits, humanCommits: unit.humanCommits }, { baseSha: newMain, commits: [oldFirst, oldSecond, mergeSha], humanCommits: [mergeSha] }, "the recorded commits stay and the merge joins them");
+    assert.deepEqual(unit.baseMerges, [{ sha: mergeSha, resolved: [] }], "a clean merge is recorded with nothing resolved by hand");
+    assert.equal(unit.rebaseSuite.passed, true, "the full suite ran at the merged HEAD");
   });
 
   test("reconciled-remaps-a-commit-with-a-large-diff", () => {

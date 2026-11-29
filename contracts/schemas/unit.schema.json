@@ -76,6 +76,11 @@
       }
     },
     "commits": { "type": "array" },
+    "baseMerges": {
+      "description": "Merges of the base into the unit's branch, oldest first; resolved lists the files whose content was written by hand, which G:publish asks the human about. May be absent.",
+      "type": "array",
+      "items": { "type": "object", "required": ["sha", "resolved"], "properties": { "sha": { "type": "string" }, "resolved": { "type": "array", "items": { "type": "string" } } } }
+    },
     "humanCommits": { "description": "Commits a human made between runs, adopted into commits by pb unit status or a cleared stop. May be absent.", "type": "array", "items": { "type": "string" } }
   }
 }

@@ -8,9 +8,10 @@ function findByPatchId(commit, range, used) {
 
 // Pure remap of a unit's recorded commits onto the commits of a rebased range. No I/O. Returns { mapping, adopted }:
 // a range commit no recorded commit matched was made by a human between runs, so it is adopted into the unit, in range order.
-export function remapCommits({ recorded, range, merges = [] }) {
-  if (merges.length > 0) {
-    refuse(`The rebased range contains a merge (${merges.join(", ")}); rebase instead of merging`);
+// foreignMerges are the range's merges that bring in more than the base; a merge of the base is a commit like any other.
+export function remapCommits({ recorded, range, foreignMerges = [] }) {
+  if (foreignMerges.length > 0) {
+    refuse(`The unit's range has a merge of something other than its base (${foreignMerges.join(", ")}). Undo it (git reset --keep ${foreignMerges[0]}~1) and bring the work in as commits, or merge the base only`);
   }
   const mapping = {};
   const used = new Set();
@@ -24,7 +25,7 @@ export function remapCommits({ recorded, range, merges = [] }) {
   for (const commit of recorded) {
     if (commit.sha in mapping) continue;
     const match = findByPatchId(commit, range, used);
-    if (!match) refuse(`The recorded commit ${commit.sha} has no match after the rebase (its change differs, or it was dropped)`);
+    if (!match) refuse(`The recorded commit ${commit.sha} has no match after the rebase (its change differs, or it was dropped). If you resolved conflicts while rebasing, go back (git reset --keep ORIG_HEAD) and merge the base instead`);
     used.add(match.sha);
     mapping[commit.sha] = match.sha;
   }

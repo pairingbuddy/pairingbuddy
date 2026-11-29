@@ -446,6 +446,18 @@ describe("auto-publish-gate-pass", () => {
     assert.equal(Object.hasOwn(repo.ledger().gates, GATE), false, "no auto-pass is recorded");
   });
 
+  test("publish-gate-asks-when-a-base-merge-was-resolved-by-hand", () => {
+    const { repo, recorded } = publishRepo({ mode: "auto" });
+    seedTaskLensRecord(repo, recorded);
+    const resolved = Array.from({ length: 10 }, (_, i) => `file-${i + 1}.mjs`);
+    changeUnit(repo, { baseMerges: [{ sha: recorded[0], resolved }] });
+
+    const asked = evalGate(repo);
+
+    assert.equal(asked.result, "needs-human");
+    assert.equal(asked.reason, "files resolved by hand in a merge of the base, which pb never reviewed: file-1.mjs, file-2.mjs, file-3.mjs, file-4.mjs, file-5.mjs, file-6.mjs, file-7.mjs, file-8.mjs and 2 more");
+  });
+
   // A task with no title (a /code task whose text starts on a blank line) leaves a question's task empty: G:publish still
   // asks it, without the task, rather than writing a ledger pb refuses.
   test("publish-gate-asks-a-question-with-no-task-title", () => {
