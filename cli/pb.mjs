@@ -1108,7 +1108,7 @@ function configPropose(args) {
   // The lines and the time ride on the record, so the views show the wait and what to type while it stands.
   const proposal = { n, file, key, old: valueAt(current, key) ?? null, new: proposed, reason, status: "pending", at: new Date().toISOString(), lines: { apply: typed("apply"), refuse: typed("refuse") } };
   writeProposals(root, [...proposals, proposal]);
-  return { ok: true, proposal, apply: typed("apply"), refuse: typed("refuse"), next: "Show the human the file, key, old and new value and the reason, with both lines, and wait for their answer" };
+  return { ok: true, proposal, apply: typed("apply"), refuse: typed("refuse"), next: "Show the human the file, key, old and new value and the reason, with both lines. Then go on with the run on the config as it stands: nothing waits for their answer but the publish gate, and an applied change takes effect at the next check run" };
 }
 
 // pb human config apply|refuse <n>: the human's answer to proposal n. Apply writes the change and pins the new file in

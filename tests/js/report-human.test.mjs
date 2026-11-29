@@ -86,6 +86,17 @@ describe("report-leads-with-what-you-need", () => {
     assert.ok(!html.includes("DOUBTS RAISED"), "it is not counted as answered");
   });
 
+  test("NEEDS YOU names a config change waiting on the human's line, with the lines that apply and refuse it", () => {
+    const apply = "!.pairingbuddy/bin/pb human config apply 4";
+    const refuse = "!.pairingbuddy/bin/pb human config refuse 4";
+    const going = { ...CODE_RUN, configWaits: [{ n: 4, change: "the lint_commands change in test-config.json", apply, refuse }] };
+
+    const section = sectionOf(renderReport({ ledger: going, spawns: [] }), "NEEDS YOU");
+
+    assert.ok(section.includes("the lint_commands change in test-config.json"), `the change, got ${section}`);
+    assert.ok(section.includes(apply) && section.includes(refuse), "both lines");
+  });
+
   test("NEEDS YOU asks for a check by hand of a test that never failed first", () => {
     const perTest = { ...CODE_RUN.tests.perTest, "empty-order-totals-zero": { red: { done: true, passed: true, exitCodes: [0] }, covered: { done: true, stage: "code-tdd", after: "order-total-sums-two-lines" } } };
     const covered = { ...CODE_RUN, tests: { perTest } };

@@ -362,6 +362,14 @@ function withQuestions(view: View, unit: Inputs['unit']): View {
   return { ...view, band, status: { ...view.status, questions: `${line}${STATUS_PART}type /pb-questions` } }
 }
 
+// The config changes the session proposed that wait on the human's apply or refuse, said after what STATUS says, as the
+// questions are: the run goes on with the config as it stands, so this is a line to type when they have time, not a wait.
+function withConfigWaits(view: View, waits: NonNullable<Ledger>['configWaits']): View {
+  if (!waits || waits.length === 0) return view
+  const line = waits.map(({ change, apply }) => `config change for you: ${change}${apply ? `${STATUS_PART}to apply it type ${apply}` : ''}`).join(STATUS_PART)
+  return { ...view, status: { ...view.status, questions: [view.status.questions, line].filter(Boolean).join(STATUS_PART) } }
+}
+
 // Once every step is done, the band's quiet line, its place and the NOW row say what STATUS says comes next, never a
 // different "all steps done".
 function saying(view: View, status: Status): View {
@@ -379,7 +387,7 @@ export function buildView(inputs: Inputs): View {
   if (!ledger) return view
   const { doneStatus: _done, ...end } = endState(inputs, view.running, true)
   const status = liveStatus(view, ledger, publishesAfter(inputs), inputs.unit)
-  return withQuestions({ ...saying(view, status), goal: goalText(inputs), status, ...buildTestRows(inputs, false), steps: unitSteps(inputs, false), lensRound: lensRound({ ledger, calls: inputs.calls, spawns: inputs.spawns }), ...end }, inputs.unit)
+  return withConfigWaits(withQuestions({ ...saying(view, status), goal: goalText(inputs), status, ...buildTestRows(inputs, false), steps: unitSteps(inputs, false), lensRound: lensRound({ ledger, calls: inputs.calls, spawns: inputs.spawns }), ...end }, inputs.unit), ledger.configWaits)
 }
 
 // agents: the count the task's kept runs recorded, once it has ended; else the live ledger's, its running attempt's spawns and,

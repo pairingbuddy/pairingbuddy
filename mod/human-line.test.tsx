@@ -1,9 +1,10 @@
-// Scenario human-line: the run waits on a line only the human types (a config proposal's apply or refuse, a refusal whose
-// only way through is a pb human verb). The pane and the band say WAITING FOR YOU with the line, never "working".
+// Scenario human-line: the run waits on a line only the human types (a refusal whose only way through is a pb human
+// verb). The pane and the band say WAITING FOR YOU with the line, never "working". A pending config proposal is not such
+// a wait: the run goes on, and the pane names it with its lines.
 import { expect, test } from 'claude-code/testing'
 import { paneLines, setupReplay } from './testing/replay'
 import { LEDGER, SNAPSHOT_RUNNING, bandTexts } from './testing/band'
-import { UNIT, UNIT_FILE, serve } from './testing/big-task'
+import { serve } from './testing/big-task'
 import { firstGlance } from './testing/glance'
 
 const PROPOSALS = '.pairingbuddy/run/config-proposals.json'
@@ -13,37 +14,25 @@ const proposal = { n: 1, file: 'git-config.json', key: 'pr.title_template', old:
 // Every step done, nothing running: the session waits on the human's line.
 const BETWEEN = { ...SNAPSHOT_RUNNING, stage: { ...SNAPSHOT_RUNNING.stage, status: 'done' } }
 
-test('a pending config proposal reads as waiting for you, with the apply and refuse lines', async ($, on) => {
+test('a pending config proposal holds nothing up, so the pane does not read as waiting for you', async ($, on) => {
   const rig = setupReplay(on)
-  await serve($, rig, { [LEDGER]: BETWEEN, [PROPOSALS]: { proposals: [proposal] } })
+  await serve($, rig, { [LEDGER]: SNAPSHOT_RUNNING, [PROPOSALS]: { proposals: [proposal] } })
 
   const lines = await paneLines($, { bodyColumns: 120 })
-  const glance = firstGlance(lines)
-
-  expect(glance[0], `the bar says what waits: ${JSON.stringify(glance)}`).toBe('⏸ WAITING FOR YOU · apply or refuse the pr.title_template change')
-  expect(lines.join('\n'), 'WHY gives the apply line').toContain(APPLY)
-  expect(lines.join('\n'), 'and the refuse line').toContain(REFUSE)
-})
-
-test('the band leads with the same wait, not "all steps done"', async ($, on) => {
-  const rig = setupReplay(on)
-  await serve($, rig, { [LEDGER]: BETWEEN, [PROPOSALS]: { proposals: [proposal] } })
-
   const band = (await bandTexts($, { bodyColumns: 120 })).join('')
 
-  expect(band, 'the band bar says what waits').toContain('⏸ WAITING FOR YOU · apply or refuse the pr.title_template change')
-  expect(band).not.toContain('all steps done')
+  expect(lines.join('\n'), 'the pane').not.toContain('WAITING FOR YOU')
+  expect(band, 'the band').not.toContain('WAITING FOR YOU')
 })
 
-test('with no run open, a pending proposal still reads as waiting for you', async ($, on) => {
+test('the pane names a pending config change with the line that applies it, while the run goes on', async ($, on) => {
   const rig = setupReplay(on)
-  await serve($, rig, { [UNIT]: UNIT_FILE, [PROPOSALS]: { proposals: [proposal] } })
+  await serve($, rig, { [LEDGER]: SNAPSHOT_RUNNING, [PROPOSALS]: { proposals: [proposal] } })
 
-  const glance = firstGlance(await paneLines($, { bodyColumns: 120 }))
-  const band = (await bandTexts($, { bodyColumns: 120 })).join('')
+  const text = (await paneLines($, { bodyColumns: 160 })).join('\n')
 
-  expect(glance[0], JSON.stringify(glance)).toBe('⏸ WAITING FOR YOU · apply or refuse the pr.title_template change')
-  expect(band).toContain('⏸ WAITING FOR YOU · apply or refuse the pr.title_template change')
+  expect(text, 'STATUS names the change').toContain('config change for you: the pr.title_template change in git-config.json')
+  expect(text, 'and the line that applies it').toContain(APPLY)
 })
 
 test('a refusal pb handed the human a line for reads as waiting for you, with that line', async ($, on) => {

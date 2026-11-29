@@ -3,7 +3,7 @@ import { isStandingScenarios, isStandingTests, newestKeyAmong, scenarioRows } fr
 import { withPermissionAsk } from '../shared-node/permission-wait.mjs'
 import { standingGateOff, withGateOff } from '../shared-node/gate-off.mjs'
 import { withStranded } from '../shared-node/stranded.mjs'
-import { withHumanWait } from '../shared-node/human-wait.mjs'
+import { pendingProposals, withHumanWait } from '../shared-node/human-wait.mjs'
 import { withCrash } from '../shared-node/crash.mjs'
 import { readLabel } from '../shared-node/labels.mjs'
 import { boxesUnder, humanTasksLeft } from '../shared-node/plan-text.mjs'
@@ -47,6 +47,8 @@ export type Ledger = {
   needsHuman?: { gate?: string | null; seq?: number; fix?: string; askedAt?: string; why?: string; detail?: string; options?: string[] }
   // When the run stopped working, which SPENT's clock stops at (glance's pausedAtOf); set by the mod, never by pb.
   pausedAt?: number
+  // The config changes the session proposed that wait on the human's line (pendingProposals); set by the mod, never by pb.
+  configWaits?: { n?: number; change: string; apply: string | null; refuse: string | null }[]
 } | undefined
 
 export type Call = { agentId?: unknown; at?: string; input: Record<string, unknown> }
@@ -200,10 +202,15 @@ async function readInputsAndTests($: EngineInterface, spawns: Spawn[]): Promise<
   const last = spawns.at(-1)
   const stageRanHere = spawns.some(spawn => readLabel(spawn.name).stage === read?.stage?.name)
   const seen = { now, ledgerWrittenMs, spawnAt: last?.startedAt, spawnRunning: spawns.some(spawn => !spawn.finished), shim, stageRanHere }
-  const waits = { proposals: (proposalsFile as { proposals?: unknown } | undefined)?.proposals, refusal }
-  const ledger = pausedAtLastWrite(withGateOff(withStranded(withHumanWait(withCrash(withPermissionAsk(read), crash), waits), seen), gateOff) as Ledger, ledgerWrittenMs)
+  const ledger = withConfigWaits(pausedAtLastWrite(withGateOff(withStranded(withHumanWait(withCrash(withPermissionAsk(read), crash), { refusal }), seen), gateOff) as Ledger, ledgerWrittenMs), proposalsFile)
   const testsFile = (await readStandingReturn($, ledger, isStandingTests)) ?? legacyFile
   return inputsOf({ ledger, testsFile, now, spawns })
+}
+
+// A run's ledger with the config changes still waiting on the human's line, which STATUS names while the run goes on.
+function withConfigWaits(ledger: Ledger, file: unknown): Ledger {
+  const waiting = pendingProposals((file as { proposals?: unknown } | undefined)?.proposals)
+  return ledger && waiting.length > 0 ? { ...ledger, configWaits: waiting } : ledger
 }
 
 function inputsOf({ ledger, testsFile, now, spawns }: { ledger: Ledger; testsFile: unknown; now: number | undefined; spawns: Spawn[] }): Inputs {

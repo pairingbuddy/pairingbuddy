@@ -446,6 +446,22 @@ describe("auto-publish-gate-pass", () => {
     assert.equal(Object.hasOwn(repo.ledger().gates, GATE), false, "no auto-pass is recorded");
   });
 
+  // A config change the session proposed held nothing up while the run built; publishing is where it waits for the human.
+  test("publish-gate-asks-while-a-config-proposal-waits-on-the-human", () => {
+    const { repo, recorded } = publishRepo({ mode: "auto" });
+    seedTaskLensRecord(repo, recorded);
+    const apply = "!.pairingbuddy/bin/pb human config apply 4";
+    const proposal = { n: 4, file: "test-config.json", key: "lint_commands", old: [], new: ["npm run lint"], reason: "r", status: "pending", lines: { apply, refuse: "!.pairingbuddy/bin/pb human config refuse 4" } };
+    writeFileSync(join(repo.dir, ".pairingbuddy", "run", "config-proposals.json"), JSON.stringify({ proposals: [proposal] }));
+
+    const asked = evalGate(repo);
+
+    assert.equal(asked.result, "needs-human");
+    assert.equal(asked.reason, `a config change waits for your answer: the lint_commands change in test-config.json (apply: ${apply}; refuse: !.pairingbuddy/bin/pb human config refuse 4)`);
+    assert.ok(repo.ledger().needsHuman.question.question.includes(apply), repo.ledger().needsHuman.question.question);
+    assert.equal(Object.hasOwn(repo.ledger().gates, GATE), false, "no auto-pass is recorded");
+  });
+
   test("publish-gate-asks-when-a-base-merge-was-resolved-by-hand", () => {
     const { repo, recorded } = publishRepo({ mode: "auto" });
     seedTaskLensRecord(repo, recorded);
