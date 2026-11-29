@@ -663,12 +663,16 @@ function questionItem({ ledger, task }) {
   return gate || awaitsSignOff(task) ? ["<li>Review the result and give your sign-off.</li>"] : [];
 }
 
+// A test pb kept itself, with nobody to decide: it passed before any code, and again after its writer's second try.
+const NO_HUMAN_GUARD = "no-human";
+const guardWords = (id) => `Decide: the test ${escape(shortName(id))} passed before any code twice, so with no human to ask it was kept as a regression guard. Cut it, keep it, or say what it should check.`;
+
 // A test kept though it passed at once, before its code was written (an earlier test's code covered it): it never failed first.
 function coveredItems({ task }) {
   const perTest = taskLedgerOf(task).tests.perTest;
   return Object.entries(perTest)
     .filter(([, record]) => record?.covered?.done === true)
-    .map(([id]) => `<li>Check by hand: the test ${escape(shortName(id))} passed before any new code was written, so it never failed first.</li>`);
+    .map(([id, record]) => `<li>${record.covered.guard === NO_HUMAN_GUARD ? guardWords(id) : `Check by hand: the test ${escape(shortName(id))} passed before any new code was written, so it never failed first.`}</li>`);
 }
 
 const COVERAGE_ROLE = "verify-test-coverage";

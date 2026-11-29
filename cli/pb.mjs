@@ -12,7 +12,7 @@ import { REFACTOR_CODE_ROLE, REFACTOR_TESTS_ROLE, CheckpointRefused, isRetype, C
 import { repeatAfterPass, repeatingNode } from "../shared-node/repeat.mjs";
 import { gateFacts } from "../shared-node/gate-facts.mjs";
 import { baselineFailures, judgedRecord } from "../shared-node/baseline.mjs";
-import { GO_ON_WAIT, PUBLISH_GATE, answeredGate, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, changedConfigs, defersDoubts, finalChecksDoubt, unitQuestionDoubts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, defersScope, redoDraft, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, typePassedOn, voidPublish } from "../shared-node/gates.mjs";
+import { GO_ON_WAIT, PUBLISH_GATE, answeredGate, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, changedConfigs, defersDoubts, finalChecksDoubt, unitQuestionDoubts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, defersScope, redoDraft, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, noHumanAnswers, typePassedOn, voidPublish } from "../shared-node/gates.mjs";
 import { KINDS, LEDGER_VERSION, UNOWNED, isPublishRun, isRefreshRun, ownerAgeMs, seenRecently, LedgerRefused, LedgerShaMismatch, NoHandEdit, acceptLedger, readLedger, updateLedger, writeLedger } from "../shared-node/ledger.mjs";
 import { GitConfigRefused, baseBranch, defaultBranchOf, gitConfigPath, isBranchProtected, loadGitConfig, protectedBranches, readGitConfig, validateGitConfig } from "../shared-node/gitconf.mjs";
 import { doctorWarnings } from "../shared-node/git-doctor.mjs";
@@ -1309,6 +1309,19 @@ function stopRedPasses({ step, key, path, root }, id, run) {
   throw new Refusal(`the run stopped: ${detail}`);
 }
 
+// No human answers: the auto policy the gate recorded, Solo, or claude -p. A stop there waits forever.
+const noHumanToAsk = (ledger) => ledger.policy?.mode === "auto" || noHumanAnswers();
+
+// With no human, a test that passes before any code goes back to its writer once, with the evidence: a first try often
+// checks what is already there. The pass is counted on the test's record, so a second one is kept as a regression guard.
+function redPassesWithNoHuman({ step, key, path }, id, run) {
+  updateLedger(path, (ledger) => {
+    assertCurrentKey(step, key, ledger);
+    return withPerTest(ledger, id, { ...perTestOf(ledger, id), prePasses: (perTestOf(ledger, id).prePasses ?? 0) + 1 });
+  });
+  throw new Refusal(`test ${id} already passes, before any code was written (it exited 0), so its RED proves nothing. Rewrite it so it checks the behaviour the task adds, which the code does not have yet, so it fails now. Its run: ${runSummary(run.excerpt, run.exitCode)}. Its output:\n${excerptTail(run.excerpt)}`);
+}
+
 // The evidence for stage finish, so a step with no change counts as done too. It is stamped from the key, which was
 // checked against the ledger: whatever the ledger says by now is someone else's attempt.
 function withCheckpoint(ledger, record) {
@@ -1585,15 +1598,16 @@ function earliestGreen({ tests: { perTest = {} }, commits }) {
 
 const coveredBy = (step, run, ledger) => (step === "red" && run.exitCode === 0 ? earliestGreen(ledger) : null);
 
-const withCovered = (id, { exitCodes, timedOut, excerpt, head }, after) => (sha) => (ledger) => {
+// guard: "no-human" marks a test kept as a regression guard because nobody was there to decide (redPassesWithNoHuman).
+const withCovered = (id, { exitCodes, timedOut, excerpt, head }, after, guard = null) => (sha) => (ledger) => {
   const entry = perTestOf(ledger, id);
-  const covered = { stage: ledger.stage.name, attempt: ledger.stage.attempt, done: true, exitCodes, timedOut, excerpt, head, sha: sha ?? entry.covered?.sha ?? null, after };
+  const covered = { stage: ledger.stage.name, attempt: ledger.stage.attempt, done: true, exitCodes, timedOut, excerpt, head, sha: sha ?? entry.covered?.sha ?? null, after, ...(guard === null ? {} : { guard }) };
   return withPerTest(ledger, id, { ...entry, covered });
 };
 
 // Kept and committed as a test, with its GREEN skipped: the human sees it in the report and pb status.
-function coveredCheckpoint(context, plan, head, id, record, after) {
-  const evidence = withCovered(id, record, after);
+function coveredCheckpoint(context, plan, head, id, record, after, guard = null) {
+  const evidence = withCovered(id, record, after, guard);
   const done = plan === null ? noChange(context, evidence()) : commitPlan(context, plan, head, evidence);
   return { ...done, outcome: "covered", after };
 }
@@ -1619,7 +1633,11 @@ async function cycleCheckpoint(context) {
   recordCycleRun(context, row, record);
   const after = passed ? null : coveredBy(step, run, ledger);
   if (after !== null) return coveredCheckpoint(context, plan, head, id, record, after);
-  if (step === "red" && run.exitCode === 0) stopRedPasses(context, id, run);
+  if (step === "red" && run.exitCode === 0) {
+    if (noHumanToAsk(ledger) && (perTestOf(ledger, id).prePasses ?? 0) > 0) return coveredCheckpoint(context, plan, head, id, record, null, "no-human");
+    if (noHumanToAsk(ledger)) redPassesWithNoHuman(context, id, run);
+    stopRedPasses(context, id, run);
+  }
   if (!passed) throw new Refusal(stepNotMet(step, id, run));
   if (step === "green") await requireEarlierTestsPass(context, config, id);
   if (plan === null) return noChange(context, withCycleDone(step, id));
@@ -2373,6 +2391,8 @@ function taskEnd(args) {
   const branch = opened?.unit.branch ?? branchOf(root);
   // Tests the human cut are left to a person: the end names them, with the human's reasons.
   const cut = (Array.isArray(ledger.tests?.cut) ? ledger.tests.cut : []).map(({ id, reason }) => ({ id, reason }));
+  // So are the tests pb kept itself as regression guards with nobody to decide (redPassesWithNoHuman).
+  const guards = Object.entries(ledger.tests?.perTest ?? {}).filter(([, record]) => record?.covered?.guard === "no-human").map(([id]) => ({ id, reason: "it passed before any code twice, and no human was there to decide" }));
   appendTaskRecord(opened);
   const dir = taskDirOf(root);
   keepRun(join(root, ".pairingbuddy", "run"));
@@ -2382,7 +2402,7 @@ function taskEnd(args) {
     // In a plan the close is expected: the loop goes on, and the next unit opens from its own base, never from the spike's.
     return { ok: true, removed: dir, plan, closed: "kept-local", reason: `a spike publishes nothing: the unit is closed and its commits stay on ${branch}`, ...(plan ? { continue: true } : {}) };
   }
-  return { ok: true, removed: dir, plan, ...(cut.length > 0 ? { cut } : {}) };
+  return { ok: true, removed: dir, plan, ...(cut.length > 0 ? { cut } : {}), ...(guards.length > 0 ? { guards } : {}) };
 }
 
 // The commits past the unit's base, oldest first. One rule for "nothing to publish", in gate eval and in pb publish.
