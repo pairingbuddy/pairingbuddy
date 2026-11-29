@@ -11,7 +11,7 @@ import { humanCommand, pbCommand, shaMismatchRemedy } from "./verbs.mjs";
 import { SPIKE_SETUP_FILE } from "./unit-files.mjs";
 import { fixesLine, forYou, plainName, stageRun } from "./plain-names.mjs";
 import { CONFIG_GATE, CONFIG_WAIT_LINE, TYPED_FALLBACKS } from "./config-wait.mjs";
-import { HUMAN_WAIT_FILE, withHumanWait } from "./human-wait.mjs";
+import { HUMAN_WAIT_FILE, pendingProposals, withHumanWait } from "./human-wait.mjs";
 import { CRASH_FILE, crashAction, withCrash } from "./crash.mjs";
 import { unitStatusRunning } from "./unit-status-mark.mjs";
 
@@ -130,7 +130,16 @@ export function seenRun(ledger, taskDir) {
 
 export function actionFor(contract, ledger, root, pluginRoot) {
   if (ledger.crashed !== undefined) return crashAction(ledger.stop, pbCommand(ledger.crashed));
-  return humanLineAction(ledger, root) ?? nextAction(contract, ledger, root, pluginRoot);
+  return humanLineAction(ledger, root) ?? withProposals(nextAction(contract, ledger, root, pluginRoot), root);
+}
+
+// The next action, with the config changes still waiting on the human named after it: the run goes on with the config as
+// it stands, and the session shows the human the lines; G:publish asks for them before anything goes out.
+function withProposals(action, root) {
+  const waiting = pendingProposals(readJsonOr(join(root, ".pairingbuddy", "run", "config-proposals.json"), {}).proposals);
+  if (action == null || waiting.length === 0) return action;
+  const each = waiting.map(({ change, apply, refuse }) => `${change} (apply: ${apply}; refuse: ${refuse})`).join("; ");
+  return `${action} Meanwhile a config change waits on the human: ${each}. Show them those lines if you have not, and go on with the config as it stands; publishing waits for their answer.`;
 }
 
 // status is null when there is nothing to report but the action. action is null for run state with no open task.
@@ -162,14 +171,12 @@ function readJsonOr(path, fallback) {
   }
 }
 
-// What stands between the run and its next step while the human has a line to type (a config proposal's apply or refuse,
-// a refusal pb handed them): the session waits for it, so the Stop hook tells it once and lets it idle, never "task end"
+// What stands between the run and its next step while the human has a line to type (a refusal pb handed them): the session waits for it, so the Stop hook tells it once and lets it idle, never "task end"
 // again. Undefined while no such wait stands, or while a stop or a gate question already has the human.
 function humanLineAction(ledger, root) {
   const run = join(root, ".pairingbuddy", "run");
-  const proposals = readJsonOr(join(run, "config-proposals.json"), {}).proposals;
   const refusal = readJsonOr(join(run, HUMAN_WAIT_FILE), undefined);
-  const wait = withHumanWait(ledger, { proposals, refusal })?.needsHuman;
+  const wait = withHumanWait(ledger, { refusal })?.needsHuman;
   if (wait === ledger.needsHuman || wait?.gate === undefined) return undefined;
   const lines = wait.options.map((option) => (option.endsWith(".") ? option : `${option}.`)).join(" ");
   return `The run waits on a line only the human types: ${wait.why}. ${lines} You have shown it to them: go no further until they type it, then go on.`;

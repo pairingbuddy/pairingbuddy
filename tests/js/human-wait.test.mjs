@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { HUMAN_LINE, withHumanWait } from "../../shared-node/human-wait.mjs";
+import { HUMAN_LINE, pendingProposals, withHumanWait } from "../../shared-node/human-wait.mjs";
 import { alertBar, alertKind, alertLine, WAITING } from "../../shared-node/glance.mjs";
 
 const proposal = {
@@ -18,16 +18,20 @@ const proposal = {
   lines: { apply: "!.pairingbuddy/bin/pb human config apply 2", refuse: "!.pairingbuddy/bin/pb human config refuse 2" },
 };
 
-test("a-pending-config-proposal-waits-on-the-human-with-both-lines", () => {
+test("a-pending-config-proposal-does-not-make-the-run-wait", () => {
   const ledger = { seq: 7, stop: null, needsHuman: null };
 
   const read = withHumanWait(ledger, { proposals: [proposal] });
 
-  assert.equal(read.needsHuman.gate, HUMAN_LINE);
-  assert.equal(read.needsHuman.why, "apply or refuse the pr.title_template change");
-  assert.match(read.needsHuman.detail, /"\{type\}: \{summary\}" → "KEY-1 \{summary\}"/);
-  assert.match(read.needsHuman.detail, /the team puts the ticket key first/);
-  assert.deepEqual(read.needsHuman.options, [`Apply it: type ${proposal.lines.apply}`, `Or refuse it: type ${proposal.lines.refuse}`]);
+  assert.equal(read.needsHuman, null);
+});
+
+test("pending-proposals-name-each-change-and-both-lines", () => {
+  const applied = { ...proposal, n: 1, status: "applied" };
+
+  const listed = pendingProposals([applied, proposal]);
+
+  assert.deepEqual(listed, [{ n: 2, change: "the pr.title_template change in git-config.json", apply: proposal.lines.apply, refuse: proposal.lines.refuse }]);
 });
 
 test("a-refusal-only-the-humans-line-clears-waits-on-them-with-that-line", () => {
@@ -43,9 +47,11 @@ test("a-refusal-only-the-humans-line-clears-waits-on-them-with-that-line", () =>
 });
 
 test("the-bar-and-the-status-line-say-what-to-type-for", () => {
-  const read = withHumanWait({ seq: 7, stop: null, needsHuman: null }, { proposals: [proposal] });
+  const refusal = { verb: "task end", message: "the last full suite run failed", lines: ["!.pairingbuddy/bin/pb test --full"], at: "2026-11-27T11:00:00.000Z" };
+
+  const read = withHumanWait({ seq: 7, stop: null, needsHuman: null }, { refusal });
 
   assert.equal(alertKind(read), WAITING);
-  assert.equal(alertBar(read).text, "⏸ WAITING FOR YOU · apply or refuse the pr.title_template change");
-  assert.equal(alertLine(read), "waiting for you: apply or refuse the pr.title_template change");
+  assert.equal(alertBar(read).text, "⏸ WAITING FOR YOU · type the line pb task end gave you");
+  assert.equal(alertLine(read), "waiting for you: type the line pb task end gave you");
 });

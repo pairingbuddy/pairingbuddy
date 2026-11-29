@@ -706,9 +706,16 @@ function deferredItems({ task }) {
   ).map((doubt) => `<li>Decide before the pull request: ${escape(doubt.ambiguity)} <small>(set aside for you so the run went on; asked again before the pull request opens)</small></li>`);
 }
 
+// The config changes the session proposed that wait on the human's line: the run went on with the config as it stood, and
+// the pull request waits for the answer.
+function configItems({ ledger }) {
+  const waits = Array.isArray(ledger?.configWaits) ? ledger.configWaits : [];
+  return waits.map(({ change, apply, refuse }) => `<li>Apply or refuse ${escape(change)}: type <code>${escape(apply)}</code> to apply it, or <code>${escape(refuse)}</code> to refuse it. <small>(the run goes on with the config as it stands; the pull request waits for your answer)</small></li>`);
+}
+
 function needsYouSection(context) {
   const { findings, doubts } = leftWithHuman(context);
-  const items = [...questionItem(context), ...stopItem(context), ...findings.map(leftItem), ...doubts.map(looseItem), ...deferredItems(context), ...coveredItems(context), ...uncoveredItems(context)];
+  const items = [...questionItem(context), ...stopItem(context), ...findings.map(leftItem), ...doubts.map(looseItem), ...deferredItems(context), ...configItems(context), ...coveredItems(context), ...uncoveredItems(context)];
   const nothing = outcome(context.ledger) === "RUNNING" ? "Nothing needs you right now: the run is still going." : "Nothing needs you.";
   const body = items.length > 0 ? `<ul>\n${items.join("\n")}\n</ul>` : `<p>${nothing}</p>`;
   return section("NEEDS YOU", body, `needs box is-${items.length > 0 ? "waiting" : "done"}`);

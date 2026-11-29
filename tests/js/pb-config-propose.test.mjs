@@ -92,6 +92,16 @@ test("tells the session the one line the human types to apply the change, and th
   assert.match(refuse, /^!.* human config refuse 1$/);
 });
 
+test("tells the session to go on with the config as it stands, as only publishing waits for the answer", () => {
+  const repo = makeRepo({ configGlobs: [] });
+
+  const { stdout } = pb(repo, "config", "propose", "git-config.json", "pr.title_template", "KEY-1 {summary}", "--reason", "the team puts the ticket key first");
+
+  const { next } = JSON.parse(stdout);
+  assert.match(next, /go on/);
+  assert.doesNotMatch(next, /wait for their answer/);
+});
+
 test("with no run or unit open the file is not pinned, so pb says to edit it directly", () => {
   const repo = makeRepo({ configGlobs: [], openTask: false });
   rmSync(join(repo.dir, ".pairingbuddy", "run"), { recursive: true, force: true });
