@@ -32,7 +32,7 @@ import { normalizeApproach } from "../shared-node/mistake-check.mjs";
 import { parseFixNotes, rollbackHeading } from "../shared-node/fix-notes.mjs";
 import { StackRefused, dependencyChainOf, stackFor } from "../shared-node/stack.mjs";
 import { isHumanTitle, parsePlan, planStep, unitStates } from "../shared-node/plan.mjs";
-import { missingChecks } from "../shared-node/check-detect.mjs";
+import { checkCoverage, missingChecks } from "../shared-node/check-detect.mjs";
 import { shellWord } from "../shared-node/shell-word.mjs";
 import { findRunRoot } from "../shared-node/run-root.mjs";
 import { HUMAN_WAIT_FILE, humanLinesIn } from "../shared-node/human-wait.mjs";
@@ -1084,7 +1084,9 @@ function checks(args) {
   const missing = missingChecks(config, root);
   const lintCommands = [...(config.lint_commands ?? []), ...missing];
   const add = `pb config propose test-config.json lint_commands '${JSON.stringify(lintCommands)}' --reason 'run the project checks with the full suite'`;
-  return { ok: true, configured: config.lint_commands ?? [], missing, ...(missing.length > 0 && { add: existsSync(join(root, ".pairingbuddy", "run", "unit.json")) ? add : `add to lint_commands in .pairingbuddy/test-config.json: ${missing.join(", ")}` }) };
+  // In a workspace, each check names the members it runs in and those with no such script, so a partial check shows.
+  const coverage = checkCoverage(config, root);
+  return { ok: true, configured: config.lint_commands ?? [], missing, ...(coverage.length > 0 && { coverage }), ...(missing.length > 0 && { add: existsSync(join(root, ".pairingbuddy", "run", "unit.json")) ? add : `add to lint_commands in .pairingbuddy/test-config.json: ${missing.join(", ")}` }) };
 }
 
 // pb config propose <file> <key> <value> --reason <words>: a change to a config file a run protects, kept pending until
