@@ -5,7 +5,7 @@
 import "./isolated-tmpdir.mjs";
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { updateLedger, validateLedger } from "../../shared-node/ledger.mjs";
@@ -81,6 +81,18 @@ describe("publish-run-open-happy-path", () => {
     assert.equal(ledger.task, `${TASK}\n\n${CONTEXT}`);
     assert.equal(ledger.configHash, sha256(readText(join(repo.dir, ".pairingbuddy", "test-config.json"))));
     assert.equal(ledger.gitConfigHash, sha256(readText(gitConfigPath(repo))));
+  });
+
+  // A plan's tasks leave no task.json, and the pr-draft start needs a task: the unit's own tasks are it.
+  test("with no task.json, the publish run's task is the unit's tasks, so its next action names a whole start", () => {
+    const repo = endedTaskUnit({ tasks: [{ title: "Task 3: Add the export button" }, { title: "Task 4: Export as CSV" }] });
+    rmSync(join(repo.dir, ".pairingbuddy", "task.json"));
+
+    openPublishRun(repo);
+
+    const branch = git(repo, "rev-parse", "--abbrev-ref", "HEAD");
+    assert.equal(repo.ledger().task, `Publish the unit on ${branch}: Task 3: Add the export button; Task 4: Export as CSV`);
+    assert.doesNotMatch(readRun(ROOT, repo.dir).action, /stored no task/);
   });
 
   test("status-names-pr-draft-first", () => {

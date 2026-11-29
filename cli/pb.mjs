@@ -51,6 +51,7 @@ import { allowLeak, leakRefusalText, outgoingFindings, pendingLeaks } from "../s
 import { HOME_REPO_FILE, authorEmails, crossRepo, homeRepoOf, identityOf } from "../shared-node/repo-boundary.mjs";
 import { ATTEMPT_CAP, COMMIT_FAILED, COMMIT_PLAN_UNUSABLE, MISSING_ARTIFACT, NO_SELECTOR_TEMPLATE, PR_LABEL_MISSING, RED_PASSES, STAGE_STOP_REASONS } from "../shared-node/stop-codes.mjs";
 import { refusalSummary, runSummary } from "../shared-node/run-summary.mjs";
+import { withUnitStatusMark } from "../shared-node/unit-status-mark.mjs";
 import { PrLintRunRefused, listRepoLabels, prBodyPath, prLintPath, newestDraftKey, readDraftArtifact, readPrSubject, readUnit, refreshBodyPathOf, refreshPathOf, runPrLint, sha256 } from "../shared-node/pr-lint-run.mjs";
 import { PROPOSABLE, ProposalRefused, parsedValue, readProposals, valueAt, withValue, writeProposals } from "../shared-node/config-propose.mjs";
 import { APPROVAL_GATE, CONFIG_GATE, CONFIG_WAIT_LINE, TYPED_FALLBACKS, approvalQuestion, configQuestion } from "../shared-node/config-wait.mjs";
@@ -189,6 +190,14 @@ function storedTask(root) {
   const task = readStateJson(path);
   if (typeof task?.description !== "string" || task.description === "") throw new Refusal(`${path} has no description, so no run was opened`);
   return [task.description, task.context].filter(Boolean).join("\n\n");
+}
+
+// A publish run's task when no task.json says one (a plan's tasks leave none): the unit and the tasks it holds, which is
+// what its pull request is about. The pr-draft start passes it as args.task, so the session never makes one up.
+function publishTask(unit) {
+  if (unit === null) return "";
+  const name = typeof unit.unit === "string" && unit.unit !== "" ? `unit ${unit.unit}` : `the unit on ${unit.branch}`;
+  return `Publish ${name}: ${unit.tasks.map(({ title }) => title).filter(Boolean).join("; ")}`;
 }
 
 // A task that ends removes run/task and a stopped one cannot end, so a stop stands in the way of any next open. It is
@@ -345,7 +354,7 @@ function runOpen(args) {
   if (kind === "code") assertSelectorsFor(root, readOpenUnit(root)?.type);
   const taskType = kind === "publish" ? "publish" : null;
   const planned = hasPlan ? planTask(planPath) : null;
-  const task = planned ? planned.task : storedTask(root);
+  const task = planned ? planned.task : storedTask(root) || (kind === "publish" ? publishTask(readOpenUnit(root)) : "");
 
   const curated = kind === "code" ? curatedGuidance(root) : null;
   const dir = claimRun({ root, kind, taskType, task, configHash, plan: planned?.plan, guidance: curated && { mode: curated.mode, kept: curated.kept, dropped: curated.dropped } });
@@ -2908,9 +2917,14 @@ function renderBranchOrRefuse(template, values) {
 // commit and task head shas onto the rebased range (refusing when that cannot be done, before anything runs), then runs
 // the full suite at HEAD when the unit has tasks, and writes run/unit.json once, with the rebaseSuite record.
 // A failed suite is recorded in that write and then refused.
+// The mark keeps the hooks from pushing the next stage while the full suite runs (shared-node/unit-status-mark.mjs).
 async function unitStatus() {
   const root = toplevel();
   const unit = readUnitOrRefuse(root);
+  return withUnitStatusMark(root, () => reconcileUnit(root, unit));
+}
+
+async function reconcileUnit(root, unit) {
   const gitConfig = loadGitConfigOrRefuse(root);
   const result = rebasedWhenItCan(root, unit, gitConfig, baseStatusFor(root, unit, gitConfig));
   refuseRebaseNeeded(unit, result);
