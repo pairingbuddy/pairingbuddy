@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Shell writes now stop at the repo boundary too. A redirect (`>`, `>>`, heredoc, `&>`), `tee`, `cp`, `mv`, `rm`, `sed -i`, `rsync`, `ln`, `touch`, `mkdir`, `dd` and the like into another repo's checkout are denied, after `cd` and inside `sh -c` as well; reads stay free. Before, only the editing tools were checked, so `cat >> file` went through. Temp scratch repos with no remote, devices and package caches stay writable.
+- `pb human allow-folder add|remove|list <folder>` lets you name folders outside the repo, such as a notes vault, that sessions may write files to, by tool or shell. `git commit`, `git push`, gh, remote changes and the folder's own `.git` stay yours. The list is user-level (`~/.config/pairingbuddy/allowed-folders.json`); the gate keeps every agent from writing it or running the command.
 - `pb gate eval` no longer crashes on a reviewer's doubt that carries suggested answers ("refusing to write invalid ledger … needsHuman.doubts"). The ledger now keeps them, cut to the three short answers the dialog offers, and accepts any mix of a doubt's optional fields. An open run goes on at its next `pb gate eval`.
 - A pb verb that fails with a bug in pb now shows as a red stop with what pb said, in the pane, band, status line and `pb status`, instead of "between steps". The session is told once to report it and not to run it again or edit pb's records; the same verb going through clears it.
 - The report says a stop once: one line of where and why, the raw refusal folded in a closed "What pb said", then the options. It used to repeat the refusal three times (the reason, a sentence with it, and the printed output).
