@@ -1,0 +1,78 @@
+{
+  "stage": "pr-draft",
+  "attempt": 1,
+  "runId": "wf_8007f895-26e",
+  "ran": {
+    "returns": [
+      "pr-draft.course-checker.g1.r2.a1",
+      "pr-draft.draft-pull-request.-.r1.a1",
+      "pr-draft.fix.g1.r2.a1",
+      "pr-draft.lens.claims.r1.a1",
+      "pr-draft.lens.permanence.r1.a1",
+      "pr-draft.runner.-.r1.a1",
+      "pr-draft.runner.-.r2.a1",
+      "pr-draft.runner.-.r3.a1",
+      "pr-draft.runner.g1.r2.a1"
+    ],
+    "tests": [],
+    "checkpoints": [],
+    "voided": []
+  },
+  "survivors": [
+    {
+      "rule": "Flag text that is true only while the pull request is open, such as links to temporary state or references to the head commit",
+      "severity": "medium",
+      "kind": "fix-here",
+      "claim": "The Verification section says the suite passes 'at the head commit', which points to a transient commit state. A reader a year later on main has no meaningful head commit to check against, so the sentence should state the verified fact without that reference.",
+      "where": ".pairingbuddy/run/pr-body.md:17",
+      "id": "permanence-1",
+      "blocking": true
+    },
+    {
+      "rule": "Flag sentences the reader would not need: restating what the diff already shows or repeating another section",
+      "severity": "low",
+      "kind": "fix-here",
+      "claim": "The Changes section repeats the Summary's example (apply_discount(100, 10) gives 90) and restates the formula already visible in the diff. The README bullet and regression-test bullet only describe diff contents that the reader can see in the commit.",
+      "where": ".pairingbuddy/run/pr-body.md:11-13",
+      "id": "permanence-2",
+      "blocking": true
+    },
+    {
+      "rule": "Flag relative time wording that only makes sense against the change being introduced",
+      "severity": "low",
+      "kind": "fix-here",
+      "claim": "'It now returns the price after taking off the percent' uses 'now' relative to the pre-fix behaviour. Once merged, the reader sees only the current behaviour, so the sentence can state what the function returns without the contrast.",
+      "where": ".pairingbuddy/run/pr-body.md:3",
+      "id": "permanence-3",
+      "blocking": true
+    }
+  ],
+  "refuted": [],
+  "gaps": [],
+  "uncovered": [],
+  "unrefuted": [],
+  "ambiguities": [
+    {
+      "key": "pr-draft.lens.claims.r1.a1",
+      "ambiguity": "The refresh.json and refresh-body.md paths did not resolve from the working directory, so the review used the unit record (unit.json) and the diff, which is the non-refresh path. The Verification claim is checked against unit.json fullSuite (passed, head d91e07c, matching headSha), not against a test run of my own."
+    }
+  ],
+  "fixes": {
+    "attempts": 1,
+    "rolledBack": 0,
+    "maxAttempts": 5,
+    "lessons": []
+  },
+  "redEvidence": [],
+  "covered": [],
+  "notCovered": [
+    "the full suite did not run in this stage"
+  ],
+  "spend": {
+    "agents": 9,
+    "agentsSource": "recorded returns",
+    "tokens": 9354,
+    "tokensKnown": true,
+    "tokensUnit": "output tokens"
+  }
+}

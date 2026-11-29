@@ -70,7 +70,7 @@ export function startLeaseSecondsLeft({ startedAt }, now) {
 }
 
 export function nextStage(graph, ledger) {
-  const done = new Set(ledger.stages.filter((s) => s.status === "done").map((s) => s.name));
+  const done = new Set(ledger.stages.filter((s) => s.status === "done" || s.status === "skipped").map((s) => s.name));
   return graph.stages.find((name) => !done.has(name));
 }
 

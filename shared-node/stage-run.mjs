@@ -262,6 +262,13 @@ function redEvidence({ tests: { perTest = {} }, stage: { name } }) {
     .map(([test_id, { red: { attempt, exitCodes, excerpt } }]) => ({ test_id, attempt, exitCodes, excerpt }));
 }
 
+// The GREEN run that proved each test passes, shown next to the RED run that proved it failed.
+function greenEvidence({ tests: { perTest = {} }, stage: { name } }) {
+  return Object.entries(perTest)
+    .filter(([, { green }]) => green?.done && green.stage === name)
+    .map(([test_id, { green: { attempt, exitCodes, excerpt } }]) => ({ test_id, attempt, exitCodes, excerpt }));
+}
+
 // A test that passed at RED after an earlier GREEN, kept with its GREEN skipped: the human should know it never failed.
 function coveredEvidence({ tests: { perTest = {} }, stage: { name } }) {
   return Object.entries(perTest)
@@ -280,17 +287,25 @@ function reviewLimits(current, returns) {
     const said = returns[i].not_checked;
     if (![LENS_ROLE, REFUTER_ROLE].includes(role) || typeof said !== "string" || said.trim() === "") return [];
     const lens = role === LENS_ROLE ? plainName(item ?? "") : undefined;
-    return [`${lens === undefined ? "a reviewer" : `${lens} review`} could not check: ${said.trim()}`];
+    const finding = typeof returns[i].finding_id === "string" && returns[i].finding_id !== "" ? returns[i].finding_id : undefined;
+    const who = lens !== undefined ? `${lens} review` : finding !== undefined ? `the refuter of finding ${finding}` : "a reviewer";
+    return [`${who} could not check: ${said.trim()}`];
   });
+}
+
+// A stage wired with no refuter attacks nothing, so the findings it kept were never tested: say so.
+function notRefutedLine({ survivors }, { refute }) {
+  const none = refute === undefined || refute === "none";
+  return none && survivors.length > 0 ? [`${survivors.length} finding${survivors.length === 1 ? " was" : "s were"} not refuted: this stage has no refuter`] : [];
 }
 
 function notCovered({ uncovered, gaps }, testRuns, returns, red, lensRan, tokensKnown, limits) {
   const anyLensRan = lensRan || returns.some((artifact) => REPORT_LISTS.some((key) => artifact[key] !== undefined));
   return [
-    ...uncovered,
+    ...uncovered.map((lens) => `${plainName(lens)} review returned nothing readable in this stage`),
     ...limits,
     ...gaps,
-    ...(testRuns.some(({ key }) => key === "full") ? [] : ["the full suite did not run in this stage"]),
+    ...(testRuns.length === 0 || testRuns.some(({ key }) => key === "full") ? [] : ["the full suite did not run in this stage"]),
     ...(anyLensRan ? [] : ["no lens round ran in this stage"]),
     ...(testRuns.length > 0 || red.length > 0 ? ["exit codes show that tests passed or failed, not why: read the excerpts"] : []),
     ...(tokensKnown ? [] : [`${TOKENS_UNIT} are unknown: this stage supplied no budget.spent() figure`]),
@@ -372,6 +387,18 @@ export function fixesOf(ledger, artifactsDir, lensMap = LENS_MAP) {
   return { attempts: new Set(keys).size, rolledBack: rolledBackCount(ledger, name), maxAttempts: lensMap.maxAttempts, lessons: existsSync(notes) ? parseFixNotes(readFileSync(notes, "utf8")) : [] };
 }
 
+const COURSE_CHECKER_ROLE = "course-checker";
+
+// A survivor whose fix a course checker judged better than before is reported as fixed; any other survivor is left as it was.
+// One whose fix was rolled back is reported as rolled back: its course checker shares the fix's item, and the ledger holds that rollback.
+function withOutcome(survivor, current, returns, ledger) {
+  const rolledBackItems = (ledger.fixes?.rollbacks ?? []).map(({ key }) => parseKey(key).item);
+  const rolledBack = current.some(({ role, pbKey }, i) => role === COURSE_CHECKER_ROLE && returns[i].finding_id === survivor.id && rolledBackItems.includes(parseKey(pbKey).item));
+  if (rolledBack) return { ...survivor, outcome: "rolled back" };
+  const fixed = current.some(({ role }, i) => role === COURSE_CHECKER_ROLE && returns[i].finding_id === survivor.id && returns[i].verdict === "better");
+  return { ...survivor, outcome: fixed ? "fixed" : "left as is" };
+}
+
 // Built from what was recorded, never from a model's summary of it. A coverage check is no lens round, so its gaps join
 // the lists apart from the lens returns.
 // lensMap is a test seam: production passes none and gets contracts/lenses.json.
@@ -384,7 +411,7 @@ export function buildReport(ledger, artifactsDir, lensMap = LENS_MAP) {
   const { merged, lensRan } = mergedLensRound(current, artifactsDir, name, lensMap, ledger.taskType);
   const lists = {
     ...found,
-    survivors: [...found.survivors, ...merged.survivors],
+    survivors: [...found.survivors, ...merged.survivors].map((survivor) => withOutcome(survivor, current, returns, ledger)),
     refuted: [...found.refuted, ...merged.refuted],
     unrefuted: [...found.unrefuted, ...merged.unrefuted],
     uncovered: [...found.uncovered, ...merged.uncovered],
@@ -409,8 +436,9 @@ export function buildReport(ledger, artifactsDir, lensMap = LENS_MAP) {
     ambiguities,
     fixes: fixesOf(ledger, artifactsDir, lensMap),
     redEvidence: red,
+    greenEvidence: greenEvidence(ledger),
     covered: coveredEvidence(ledger),
-    notCovered: notCovered(lists, tests, lensReturns, red, lensRan, spent.tokensKnown, reviewLimits(current, returns)),
+    notCovered: notCovered(lists, tests, lensReturns, red, lensRan, spent.tokensKnown, [...reviewLimits(current, returns), ...notRefutedLine(merged, wiredLensConfig(lensMap, name, ledger.taskType))]),
     spend: { agents: current.length + (finisherUncounted ? 1 : 0), agentsSource: finisherUncounted ? "recorded returns, and the runner that ran stage finish" : "recorded returns", ...spent, tokensUnit: TOKENS_UNIT },
   };
 }

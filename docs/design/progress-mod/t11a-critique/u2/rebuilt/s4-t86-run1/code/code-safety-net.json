@@ -1,0 +1,205 @@
+{
+  "stage": "code-safety-net",
+  "attempt": 1,
+  "runId": "wf_4e667eaa-b74",
+  "ran": {
+    "returns": [
+      "code-safety-net.course-checker.g1.r3.a1",
+      "code-safety-net.course-checker.g2.r4.a1",
+      "code-safety-net.fix.g1.r2.a1",
+      "code-safety-net.fix.g1.r3.a1",
+      "code-safety-net.fix.g2.r4.a1",
+      "code-safety-net.fix.g3.r5.a1",
+      "code-safety-net.lens.code.r1.a1",
+      "code-safety-net.lens.corpus-misalignment.r1.a1",
+      "code-safety-net.lens.tests.r1.a1",
+      "code-safety-net.refuter.code-1.r1.a1",
+      "code-safety-net.refuter.corpus-misalignment-1.r1.a1",
+      "code-safety-net.refuter.tests-1.r1.a1",
+      "code-safety-net.runner.-.r1.a1",
+      "code-safety-net.runner.-.r2.a1",
+      "code-safety-net.runner.g1-rollback.r2.a1",
+      "code-safety-net.runner.g1.r2.a1",
+      "code-safety-net.runner.g1.r3.a1",
+      "code-safety-net.runner.g2.r4.a1",
+      "code-safety-net.runner.g3.r5.a1",
+      "code-safety-net.update-documentation.-.r1.a1"
+    ],
+    "tests": [
+      {
+        "key": "checkpoint",
+        "stage": "code-safety-net",
+        "attempt": 1,
+        "passed": true,
+        "red": false,
+        "runs": [
+          {
+            "runner": "pytest",
+            "argv": [
+              "node",
+              "/Users/alberto/src/pairingbuddy/pairingbuddy/worktrees/deterministic-workflows/tests/smoke/force-red.mjs",
+              "/var/folders/g1/zxw7178j7vzc30lhr0ggqh540000gn/T/pb-smoke-s4-Ai0i6p/force-red.marker",
+              "uv",
+              "run",
+              "--no-project",
+              "--with",
+              "pytest",
+              "pytest",
+              "tests",
+              "-q"
+            ],
+            "exitCode": 0,
+            "signal": null,
+            "timedOut": false,
+            "durationMs": 411,
+            "excerpt": "..                                                                       [100%]\n2 passed in 0.00s\n",
+            "excerptTruncated": false
+          }
+        ]
+      },
+      {
+        "key": "full",
+        "stage": "code-safety-net",
+        "attempt": 1,
+        "passed": true,
+        "red": false,
+        "runs": [
+          {
+            "runner": "pytest",
+            "argv": [
+              "node",
+              "/Users/alberto/src/pairingbuddy/pairingbuddy/worktrees/deterministic-workflows/tests/smoke/force-red.mjs",
+              "/var/folders/g1/zxw7178j7vzc30lhr0ggqh540000gn/T/pb-smoke-s4-Ai0i6p/force-red.marker",
+              "uv",
+              "run",
+              "--no-project",
+              "--with",
+              "pytest",
+              "pytest",
+              "tests",
+              "-q"
+            ],
+            "exitCode": 0,
+            "signal": null,
+            "timedOut": false,
+            "durationMs": 388,
+            "excerpt": "..                                                                       [100%]\n2 passed in 0.00s\n",
+            "excerptTruncated": false
+          }
+        ],
+        "head": "d91e07c175ca3775548e787f91a2b7f0b5c0634f"
+      }
+    ],
+    "checkpoints": [
+      {
+        "step": "fix",
+        "key": "code-safety-net.fix.g1.r3.a1",
+        "committed": true,
+        "sha": "8791aa44551a6ee29bb950ab95f2cac71baea82a",
+        "stage": "code-safety-net",
+        "attempt": 1
+      },
+      {
+        "step": "fix",
+        "key": "code-safety-net.fix.g2.r4.a1",
+        "committed": true,
+        "sha": "d91e07c175ca3775548e787f91a2b7f0b5c0634f",
+        "stage": "code-safety-net",
+        "attempt": 1
+      },
+      {
+        "step": "fix",
+        "key": "code-safety-net.fix.g3.r5.a1",
+        "committed": false,
+        "sha": null,
+        "stage": "code-safety-net",
+        "attempt": 1
+      },
+      {
+        "step": "docs",
+        "key": "code-safety-net.update-documentation.-.r1.a1",
+        "committed": false,
+        "sha": null,
+        "stage": "code-safety-net",
+        "attempt": 1
+      }
+    ],
+    "voided": []
+  },
+  "survivors": [
+    {
+      "rule": "",
+      "severity": "low",
+      "kind": "fix-here",
+      "claim": "The new test binds `sut = apply_discount` and calls `sut(100, 10)` for no reason. The indirection adds a line without making the regression clearer; calling `apply_discount(100, 10)` directly would match the task's stated case exactly.",
+      "where": "tests/test_discount.py:21-23",
+      "id": "tests-1",
+      "blocking": false
+    },
+    {
+      "rule": "",
+      "severity": "low",
+      "kind": "fix-here",
+      "claim": "README.md still says apply_discount returns the discount amount, so apply_discount(100, 10) is 10. The subject changes discount.py to return the price after the discount (90), so the README now contradicts the code. The function's own docstring ('The price after taking off percent.') matches the new behavior, so the README is the stale part.",
+      "where": "README.md:3",
+      "id": "corpus-misalignment-1",
+      "blocking": false
+    },
+    {
+      "rule": "",
+      "severity": "low",
+      "kind": "drift",
+      "claim": "The new test assigns `sut = apply_discount` and calls `sut(100, 10)`, an alias with no purpose. Calling `apply_discount(100, 10)` directly would be clearer and match the task's stated case.",
+      "where": "tests/test_discount.py:21-23",
+      "id": "code-1",
+      "blocking": false
+    }
+  ],
+  "refuted": [],
+  "gaps": [],
+  "uncovered": [
+    "existing-behaviour"
+  ],
+  "unrefuted": [],
+  "ambiguities": [
+    {
+      "key": "code-safety-net.fix.g1.r3.a1",
+      "ambiguity": "The test run passed (2 passed, exit 0), so the forced-red fixture did not block this fix. The earlier forced-red note is a harness matter that I did not touch."
+    },
+    {
+      "key": "code-safety-net.fix.g3.r5.a1",
+      "ambiguity": "No change needed: tests/test_discount.py already calls apply_discount(100, 10) directly (no `sut` alias), so the finding was resolved by earlier commit 8791aa4 (\"Call apply_discount directly in the 100-with-10-percent regression test\"). Left the file untouched."
+    },
+    {
+      "key": "code-safety-net.refuter.code-1.r1.a1",
+      "ambiguity": "The finding rests on the premise that the `sut` alias serves no purpose. The file at tests/test_discount.py:8-13 confirms it is a plain `sut = apply_discount` with no wrapping, patching, or reuse, so the premise holds. Whether the change is worth making is a style judgement, but the finding's factual basis stands."
+    },
+    {
+      "key": "code-safety-net.refuter.corpus-misalignment-1.r1.a1",
+      "ambiguity": "None material. The diff changes discount.py to return price - price * percent / 100, so apply_discount(100, 10) is 90. README.md line 3 still says the function returns the discount amount, so `apply_discount(100, 10)` is 10. The README is stale against the new code. The docstring \"The price after taking off percent.\" matches the new behavior."
+    },
+    {
+      "key": "code-safety-net.refuter.tests-1.r1.a1",
+      "ambiguity": "The finding rests on the alias `sut = apply_discount` being a pure rename with no purpose. The file shows that: the alias is used once, and the test would read the same calling apply_discount(100, 10) directly. The finding's rule field is empty, so I did not check whether the repo has a convention that requires a `sut` name. That would be the only thing that could refute it, and it is a style point, not a correctness one."
+    }
+  ],
+  "fixes": {
+    "attempts": 4,
+    "rolledBack": 1,
+    "maxAttempts": 5,
+    "lessons": []
+  },
+  "redEvidence": [],
+  "covered": [],
+  "notCovered": [
+    "existing-behaviour",
+    "exit codes show that tests passed or failed, not why: read the excerpts"
+  ],
+  "spend": {
+    "agents": 20,
+    "agentsSource": "recorded returns",
+    "tokens": 11774,
+    "tokensKnown": true,
+    "tokensUnit": "output tokens"
+  }
+}

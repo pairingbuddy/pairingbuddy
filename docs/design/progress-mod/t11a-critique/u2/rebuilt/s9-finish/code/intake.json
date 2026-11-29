@@ -1,0 +1,42 @@
+{
+  "stage": "intake",
+  "attempt": 1,
+  "runId": null,
+  "ran": {
+    "returns": [
+      "intake.classify-task.-.r1.a1",
+      "intake.lens.classification.r1.a1",
+      "intake.runner.-.r1.a1",
+      "intake.runner.-.r2.a1"
+    ],
+    "tests": [],
+    "checkpoints": [],
+    "voided": []
+  },
+  "survivors": [],
+  "refuted": [],
+  "gaps": [],
+  "uncovered": [],
+  "unrefuted": [],
+  "ambiguities": [],
+  "fixes": {
+    "attempts": 0,
+    "rolledBack": 0,
+    "maxAttempts": 5,
+    "lessons": []
+  },
+  "redEvidence": [],
+  "covered": [],
+  "notCovered": [
+    "the task type review could not check: I read discount.py, which is the only corpus file. The task type rubric itself (the bug_fix indicators and the regression-test rule the rationale cites) was not provided, so I judged the classification against the lens brief and the task text alone. The guidance file the rationale mentions was not available to check.",
+    "the full suite did not run in this stage",
+    "output tokens are unknown: this stage supplied no budget.spent() figure"
+  ],
+  "spend": {
+    "agents": 4,
+    "agentsSource": "recorded returns",
+    "tokens": 0,
+    "tokensKnown": false,
+    "tokensUnit": "output tokens"
+  }
+}

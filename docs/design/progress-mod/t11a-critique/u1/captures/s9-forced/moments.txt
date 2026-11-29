@@ -1,0 +1,27 @@
+# s9-forced: one entry per frame in frames.txt (same F ids)
+
+F01 · t=243.0s · 2026-11-26T12:37:39.629Z · kept run, live at its end (plan and unit.json rebuilt): code run 087e26ee-37aa-449c-9835-e06bd8a8cfc3 (.pairingbuddy/reports/runs/087e26ee-37aa-449c-9835-e06bd8a8cfc3)
+    band  Task 1: Fix apply_discount ⏎ ● all steps done · details: /pb · report: /pb-report · plan: /pb-plan
+    pane  STATUS ● working · next: write the pull request | REVIEW —
+    fx    ui.open({"id":"pairingbuddy","title":"Pairing Buddy","closeO
+F02 · t=244.0s · 2026-11-26T12:37:40.629Z · kept run ended (plan and unit.json rebuilt): .pairingbuddy/reports/runs/087e26ee-37aa-449c-9835-e06bd8a8cfc3
+    band  Task 1: Fix apply_discount ⏎ Pairing Buddy · last run finished · details: /pb · report: /pb-report · plan: /pb-plan
+    pane  STATUS ○ between runs · next: write the pull request | REVIEW review: 1 issue, all not a real problem
+F03 · t=346.1s · 2026-11-26T12:39:22.728Z · kept run, live at its end (plan and unit.json rebuilt): publish run db2cbf05-c04a-4786-ae80-72d830991e7d (.pairingbuddy/reports/runs/db2cbf05-c04a-4786-ae80-72d830991e7d)
+    band  Task 1: Fix apply_discount ⏎ ● all steps done · details: /pb · report: /pb-report · plan: /pb-plan
+    pane  STATUS ● working · all steps done | REVIEW review: 1 issue, all not a real problem
+    fx    ui.open({"id":"pairingbuddy","title":"Pairing Buddy","closeO
+F04 · t=347.1s · 2026-11-26T12:39:23.728Z · kept run ended (plan and unit.json rebuilt): .pairingbuddy/reports/runs/db2cbf05-c04a-4786-ae80-72d830991e7d
+    band  Task 1: Fix apply_discount ⏎ ✓ DONE · next in the plan: Discounted totals · details: /pb · report: /pb-report
+    pane  STATUS ✓ DONE · goal met · PR #7 opened · next in the plan: Discounted totals | REVIEW review: 1 issue, all not a real problem
+F05 · t=399.9s · 2026-11-26T12:40:16.453Z · live ledger left at the end: code intake/done needsHuman G:type
+    band  Task 2: Add discounted_total ⏎ ▲ NEEDS YOU · your OK on the task type │ details: /pb · report: /pb-report · plan: /pb-plan 
+    pane  STATUS ▲ NEEDS YOU · your OK on the task type | REVIEW —
+    fx    audio.play({"asset":"mod/assets/alert.wav"}) ; ui.status(needs you: your OK on the task type) ; ui.open({"id":"pairingbuddy","title":"Pairing Buddy","closeO
+F06 · t=2199.9s · 2026-11-26T13:10:16.453Z · same ledger, 30 min later (Solo has exited): a person opens a session in the repo
+    band  Task 2: Add discounted_total ⏎ ▲ NEEDS YOU · your OK on the task type │ details: /pb · report: /pb-report · plan: /pb-plan 
+    pane  STATUS ▲ NEEDS YOU · your OK on the task type | REVIEW —
+F07 · ledger gone (run ended) · 2026-11-26T13:10:18.453Z
+    band  Task 2: Add discounted_total ⏎ Pairing Buddy · last run finished · details: /pb · report: /pb-report · plan: /pb-plan
+    pane  STATUS ○ ended · not signed off | REVIEW —
+    fx    process.run(open /replay/repo/.pairingbuddy/reports/2026-11- ; ui.status()

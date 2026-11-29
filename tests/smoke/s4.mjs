@@ -36,7 +36,7 @@
 //
 //     node tests/smoke/s4.mjs [--type bug_fix|new_feature] [--budget-usd N] [--record-dir DIR] [--recording NAME] [--plugin-dir DIR]
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -52,7 +52,9 @@ import { Budget, REPO_ROOT, SmokeError, SpendCapError, cleanEnv, humanPb, readLe
 import { RunRecorder, transcriptDirs } from "./run-recorder.mjs";
 import { flagValues, installGhShim } from "../js/gh-shim.mjs";
 import { RECORDINGS, parseOptions, position } from "./s2.mjs";
-import { makeS3Repo } from "./s3.mjs";
+import { fixPublishGate, holdPublishGate, makeS3Repo } from "./s3.mjs";
+
+export { fixPublishGate };
 
 const STAGE = "code-scenarios";
 const TDD_STAGE = "code-tdd";
@@ -85,6 +87,8 @@ const STALE_DOCS = {
 export const MAX_HUMAN_APPROVALS = 4;
 // G:publish asking for this reason means the lens-record rule failed, which S4 never answers for the human.
 export const LENS_REASON = "no lens record yet for the safety net";
+// The outcome S4's setup fixes at G:publish: the gate passes by itself, whatever the model leaves open.
+export const PUBLISH_GATE_OUTCOME = "pass";
 // The whole run, scenarios to a draft PR, is longer than one S2 task.
 export const RUN_TIMEOUT_MS = 45 * 60_000;
 // What pb stage finish records for the safety net: names, models and counts, never a finding's words.
@@ -105,8 +109,18 @@ export function assertCleanEnv(env) {
   return env;
 }
 
+// A plain JS copy: cpSync aborts the whole node process (exit 134) when the folder is removed or locked midway, instead of throwing.
+function copyTree(from, to, { overwrite = true } = {}) {
+  mkdirSync(to, { recursive: true });
+  for (const entry of readdirSync(from, { withFileTypes: true })) {
+    const target = join(to, entry.name);
+    if (entry.isDirectory()) copyTree(join(from, entry.name), target, { overwrite });
+    else if (overwrite || !existsSync(target)) copyFileSync(join(from, entry.name), target);
+  }
+}
+
 // Copies the scenarios stage's report and artifacts the first time a ledger shows the stage done.
-class ScenariosRecorder extends RunRecorder {
+export class ScenariosRecorder extends RunRecorder {
   constructor(repo, out, options) {
     super(repo, out, options);
     this.runDir = join(repo, ".pairingbuddy", "run");
@@ -130,10 +144,10 @@ class ScenariosRecorder extends RunRecorder {
     if (entry === undefined) return;
     const dir = join(this.out, "scenarios");
     try {
-      cpSync(join(this.taskDir, "artifacts"), join(dir, "artifacts"), { recursive: true });
-      cpSync(join(this.taskDir, "report.json"), join(dir, "report.json"));
+      copyTree(join(this.taskDir, "artifacts"), join(dir, "artifacts"));
+      copyFileSync(join(this.taskDir, "report.json"), join(dir, "report.json"));
       // The whole run dir, snapshot files included: the gate check may need it back once pb task end has removed it.
-      cpSync(this.runDir, join(dir, "run"), { recursive: true });
+      copyTree(this.runDir, join(dir, "run"));
     } catch {
       return;
     }
@@ -144,7 +158,7 @@ class ScenariosRecorder extends RunRecorder {
   // The returns, the unit record and the private refs as they stand, before the task end and the publish remove them.
   pollRun() {
     try {
-      cpSync(join(this.taskDir, "artifacts"), this.allArtifacts, { recursive: true, force: true });
+      copyTree(join(this.taskDir, "artifacts"), this.allArtifacts);
     } catch {
       // no run/task yet, or it is between runs
     }
@@ -169,7 +183,7 @@ class ScenariosRecorder extends RunRecorder {
     if (entry === undefined) return;
     const dir = join(this.out, "tdd");
     try {
-      cpSync(join(this.taskDir, "artifacts"), join(dir, "artifacts"), { recursive: true });
+      copyTree(join(this.taskDir, "artifacts"), join(dir, "artifacts"));
     } catch {
       return;
     }
@@ -385,7 +399,7 @@ function assertOutOfCorpusReadDenied(captured, repo, record, agents) {
   // would read as a unit that never closed.
   const added = state === "captured" ? readdirSync(captured.run).filter((name) => !existsSync(join(runDir, name))) : [];
   const dirAdded = state === "captured" && !existsSync(runDir);
-  if (state === "captured") cpSync(captured.run, runDir, { recursive: true, force: false, errorOnExist: false });
+  if (state === "captured") copyTree(captured.run, runDir, { overwrite: false });
   const outsideFile = join(record, "outside-the-repo.txt");
   writeFileSync(outsideFile, "not in the corpus\n");
   const payload = (filePath) => ({
@@ -577,7 +591,10 @@ async function runS4(budget, record, out, type, task, pluginDir) {
   const env = assertCleanEnv({ ...cleanEnv(), ...gh.env(), PAIRINGBUDDY_GATE_TRACE: gateTrace });
   const recorder = new ScenariosRecorder(repo, out, { streamPath: join(record, "stream.jsonl") }).start();
   const result = { passed: false, cause: "", runNote: "", humanApprovals: [] };
+  let releaseGate = () => 0;
   try {
+    fixPublishGate(repo, PUBLISH_GATE_OUTCOME);
+    releaseGate = holdPublishGate(repo, PUBLISH_GATE_OUTCOME, pluginDir);
     let prompt = `/pairingbuddy:code ${task}`;
     let resume = null;
     for (;;) {
@@ -642,6 +659,7 @@ async function runS4(budget, record, out, type, task, pluginDir) {
     if (!(e instanceof SmokeError)) throw e;
     result.cause = `${e.message}; ${position(recorder.last)}`;
   } finally {
+    releaseGate();
     recorder.stop();
   }
   return { ...result, type, costUsd: Number(budget.spent.toFixed(6)), costKnown: budget.costKnown, seconds: Number(recorder.seconds().toFixed(1)) };

@@ -50,6 +50,7 @@ Return the result as your StructuredOutput with exactly these fields:
   "pb_key": "string (copied exactly from the prompt)",
   "finding_id": "string (the finding attacked: the item in its pb_key)",
   "verdict": "survives | refuted",
+  "reason": "string (why the verdict holds, in plain words: what the attack found)",
   "ambiguity": "string | null (only a question a human must answer before the work can be trusted, phrased as a question, in plain words, with no internal terms, or null)",
   "ambiguity_options": ["string (optional: up to three short answers you suggest for your question; leave the field out when you have none)"],
   "not_checked": "string | null (what you could not read or check, in plain words)"

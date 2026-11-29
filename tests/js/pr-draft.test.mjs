@@ -580,3 +580,30 @@ test("pr-draft-prompts-say-their-paths-are-relative-to-the-project-root", async 
     assert.match(prompt, /never .*plugin/, `${opts.label} says they are not under a skill's or the plugin's folder`);
   }
 });
+
+// S6's second PR draft was stacked on the first, so its draft carried a base and a coordination comment. The permanence lens,
+// told to flag stacking notes, flagged those two fields as a finding (where: the draft file, "(coordination, base)"). A redraft
+// cannot clear that finding: the stack needs the base, and the coordination comment is where text true only while the PR is open
+// belongs. The course-checker rejected five redrafts in a row for it, each rolled back as an artifact fix, and the stage hit
+// its cap of 5. The stage now drops a finding that names only those fields, whatever the lens says, so no redraft is asked for.
+const FIELD_FINDING = { rule: "permanence", severity: "high", kind: "fix-here", claim: "stacking note", where: ".pairingbuddy/run/task/artifacts/pr-draft.draft-pull-request.-.r1.a1.json (coordination, base)" };
+const permanenceAgent = (findings) => async (prompt, opts) => (opts.agentType === "pairingbuddy:lens" && lensNameOf({ opts }) === "permanence" ? { findings } : standIn(prompt, opts));
+
+test("pr-draft-artifact-fix-rollback-cause-pinned", async () => {
+  const { calls, result } = await runStage(ARGS, permanenceAgent([FIELD_FINDING]));
+
+  assert.equal(fixCallsOf(calls).length, 0, "a finding about the coordination and base fields asks for no redraft");
+  assert.equal(result.stopReason ?? null, null, "the stage is not stopped by it");
+  assertRanToFinal(calls);
+});
+
+test("pr-draft-a-permanence-finding-about-the-body-still-asks-for-a-redraft", async () => {
+  const bodyFinding = { ...FIELD_FINDING, claim: "says for now", where: ".pairingbuddy/run/pr-body.md:3" };
+  const mixed = { ...FIELD_FINDING, where: ".pairingbuddy/run/task/artifacts/pr-draft.draft-pull-request.-.r1.a1.json (title, base)" };
+
+  for (const finding of [bodyFinding, mixed]) {
+    const { calls } = await runStage(ARGS, permanenceAgent([finding]));
+
+    assert.equal(fixCallsOf(calls).length, 1, `a finding at ${finding.where} still gets its redraft`);
+  }
+});

@@ -1,0 +1,18 @@
+[
+  {
+    "argv": [
+      "pr",
+      "create",
+      "--title",
+      "fix: Make apply_discount return the price less the percent off",
+      "--body-file",
+      "/private/tmp/claude-501/-Users-alberto-src-pairingbuddy-pairingbuddy-worktrees-deterministic-workflows/fce2ce11-1879-43f6-a4eb-4c3cfd76c722/scratchpad/s9-record/finish/repo/.pairingbuddy/run/pr-body.74813.snapshot.md",
+      "--base",
+      "develop",
+      "--head",
+      "fix/apply-discount",
+      "--draft"
+    ],
+    "bodyFile": "## Summary\nFixes apply_discount, which returned the amount taken off instead of the discounted price.\n\n## Impact\napply_discount now returns the price less the percent off. Before, it returned only the percent off.\n\n## Changes\n- apply_discount returns the price less the percent off.\n\n## Verification\nThe full test suite passes, with a new regression test for the fixed case."
+  }
+]

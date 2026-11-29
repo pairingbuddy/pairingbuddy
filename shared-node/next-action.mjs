@@ -111,6 +111,16 @@ function unreadable(root, e) {
   return e instanceof LedgerShaMismatch ? shaMismatchRemedy(e.message, root) : `The run at ${root} cannot be read: ${e.message}. Report this to the human and go no further.`;
 }
 
+// With no task open, a unit that holds a finished task still has its publish run to open.
+function unpublishedAction(root) {
+  try {
+    const unit = JSON.parse(readFileSync(join(root, ".pairingbuddy", "run", "unit.json"), "utf8"));
+    return unit.tasks.length > 0 ? `No run is open, but the unit's finished task is not published yet: open the publish run with ${pbCommand("run open --kind publish")}` : null;
+  } catch {
+    return null;
+  }
+}
+
 // The run as its views and its session read it: a pb crash stands as its stop (crash.mjs).
 export function seenRun(ledger, taskDir) {
   const crash = readJsonOr(join(taskDir, CRASH_FILE), undefined);
@@ -131,7 +141,7 @@ export const UNIT_WITH_NO_RUN = "A unit is open with no run, and no human answer
 export function readRun(pluginRoot, root) {
   const taskDir = join(root, ".pairingbuddy", "run", "task");
   const ledgerPath = join(taskDir, "ledger.json");
-  if (!existsSync(ledgerPath)) return { root, taskDir, running: false, owner: null, lastSeen: null, status: null, action: null };
+  if (!existsSync(ledgerPath)) return { root, taskDir, running: false, owner: null, lastSeen: null, status: null, action: unpublishedAction(root) };
   try {
     const contract = loadStages(pluginRoot);
     const ledger = seenRun(readLedger(ledgerPath), taskDir);

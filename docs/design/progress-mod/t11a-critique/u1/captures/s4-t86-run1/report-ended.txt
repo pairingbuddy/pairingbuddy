@@ -1,0 +1,52 @@
+Run report
+GOAL
+Fix this bug in discount.py: apply_discount(100, 10) returns 10 and it should return 90.
+STATUS
+✓ DONE
+NEEDS YOU
+The new test assigns `sut = apply_discount` and calls · tests/test_discount.py:21-23
+The new test assigns `sut = apply_discount` and calls `sut(100, 10)`, an alias with no purpose. Calling `apply_discount(100, 10)` directly would be clearer and match the task's stated case.
+DONE
+Added 1 test, passing: apply discount 100 10 returns 90
+CHANGES
+The safety-net review had this fixed: README.md still says apply_discount returns the discount · README.md:3
+HOW IT RAN
+TASK
+Fix this bug in discount.py: apply_discount(100, 10) returns 10 and it should return 90. One regression test for exactly that case is the whole scope
+AT A GLANCE
+Task type bug fix
+Where it is finished
+Spent 42 agents · 3:52 · 30605 output tokens
+STEPS
+| Step | Started
+| work out the task type | not reached
+| write test scenarios | 0:00
+| build test by test | 0:21
+| safety-net review | 1:18
+| write the pull request | 2:52
+SCENARIOS
+apply_discount reduces a price by a percentage discount, as the task's single regression case requires.
+apply_discount(100, 10) returns 90 (a 10% discount on a price of 100).
+TESTS
+test 1 apply discount 100 10 returns 90
+| Step | Try | Total | Writing | Running | Result | Commit
+| RED | 1 | 0:10 | 0:06 | 0:03 | failed, as it should (exit 1) | 2854021
+| GREEN | 1 | 0:13 | 0:10 | 0:03 | passed (exit 0) | bd94170
+BUILT
+unknown
+REVIEW
+write test scenarios · no issues found
+safety-net review
+The new test assigns `sut = apply_discount` and calls · left as is · tests/test_discount.py:21-23
+The new test assigns `sut = apply_discount` and calls `sut(100, 10)`, an alias with no purpose. Calling `apply_discount(100, 10)` directly would be clearer and match the task's stated case.
+README.md still says apply_discount returns the discount · fixed · README.md:3
+README.md still says apply_discount returns the discount amount, so apply_discount(100, 10) is 10. The subject changes discount.py to return the price after the discount (90), so the README now contradicts the code. The function's own docstring ('The price after taking off percent.') matches the new behavior, so the README is the stale part.
+write the pull request
+The Verification section says the suite passes 'at the head · fixed · .pairingbuddy/run/pr-body.md:17
+The Verification section says the suite passes 'at the head commit', which points to a transient commit state. A reader a year later on main has no meaningful head commit to check against, so the sentence should state the verified fact without that reference.
+The Changes section repeats the Summary's example · fixed · .pairingbuddy/run/pr-body.md:11-13
+The Changes section repeats the Summary's example (apply_discount(100, 10) gives 90) and restates the formula already visible in the diff. The README bullet and regression-test bullet only describe diff contents that the reader can see in the commit.
+'It now returns the price after taking off the percent' uses · fixed · .pairingbuddy/run/pr-body.md:3
+'It now returns the price after taking off the percent' uses 'now' relative to the pre-fix behaviour. Once merged, the reader sees only the current behaviour, so the sentence can state what the function returns without the contrast.
+COMMITS
+unknown

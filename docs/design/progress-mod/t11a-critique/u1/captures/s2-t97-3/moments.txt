@@ -1,0 +1,128 @@
+# s2-t97-3: one entry per frame in frames.txt (same F ids)
+
+F01 · t=22.8s · 2026-11-12T17:55:25.552Z · rebuilt: unit.json opened for unit 1
+    band  Pairing Buddy · idle · details: /pb · report: /pb-report · plan: /pb-plan
+    pane  STATUS ○ no run | REVIEW —
+F02 · t=22.8s · 2026-11-12T17:55:25.553Z · ledger: seq 1 code -/-
+    band  Fix this bug in discount.py: apply_discount(100, 10) returns 10 and it should return 90. ⏎ ● between steps · next: work out the task type · details: /pb · report: /pb-report
+    pane  STATUS ● working · between steps · next: work out the task type | REVIEW —
+    fx    ui.open({"id":"pairingbuddy","title":"Pairing Buddy","closeO
+F03 · t=25.7s · 2026-11-12T17:55:28.507Z · ledger: seq 2 code intake/active
+    band  Fix this bug in discount.py: apply_discount(100, 10) returns 10 and it should return 90. ⏎ ● work out the task type │ 0:00 · 0 agents │ details: /pb · report: /pb-report · plan: /pb-plan 
+    pane  STATUS ● working · work out the task type | REVIEW —
+F04 · t=25.7s · 2026-11-12T17:55:28.527Z · spawn: pb1 intake - classify-task - r1
+    band  Fix this bug in discount.py: apply_discount(100, 10) returns 10 and it should return 90. ⏎ ● work out the task type │ 0:00 · 1 agent │ details: /pb · report: /pb-report · plan: /pb-plan 
+    pane  STATUS ● working · work out the task type | REVIEW —
+F05 · t=30.0s · 2026-11-12T17:55:32.813Z · ledger: seq 4 code intake/active
+    band  Fix this bug in discount.py: apply_discount(100, 10) returns 10 and it should return 90. ⏎ ● work out the task type │ 0:04 · 1 agent │ details: /pb · report: /pb-report · plan: /pb-plan 
+    pane  STATUS ● working · work out the task type | REVIEW —
+F06 · t=30.0s · 2026-11-12T17:55:32.838Z · spawn: pb1 intake - runner - r1
+    band  Fix this bug in discount.py: apply_discount(100, 10) returns 10 and it should return 90. ⏎ ● work out the task type │ 0:04 · 2 agents │ details: /pb · report: /pb-report · plan: /pb-plan 
+    pane  STATUS ● working · work out the task type | REVIEW —
+F07 · t=33.2s · 2026-11-12T17:55:35.966Z · spawn: pb1 intake - lens classification r1
+    band  Fix this bug in discount.py: apply_discount(100, 10) returns 10 and it should return 90. ⏎ ● work out the task type │ 0:07 · 3 agents │ details: /pb · report: /pb-report · plan: /pb-plan 
+    pane  STATUS ● working · work out the task type | REVIEW checking the task type
+F08 · t=35.4s · 2026-11-12T17:55:38.180Z · spawn: pb1 intake - runner - r2
+    band  Fix this bug in discount.py: apply_discount(100, 10) returns 10 and it should return 90. ⏎ ● work out the task type │ 0:09 · 4 agents │ details: /pb · report: /pb-report · plan: /pb-plan 
+    pane  STATUS ● working · work out the task type | REVIEW could not check: the task type
+F09 · t=36.5s · 2026-11-12T17:55:39.254Z · ledger: seq 5 code intake/done
+    band  Fix this bug in discount.py: apply_discount(100, 10) returns 10 and it should return 90. ⏎ ● between steps · next: write test scenarios · details: /pb · report: /pb-report
+    pane  STATUS ● working · between steps · next: write test scenarios | REVIEW could not check: the task type
+F10 · t=49.3s · 2026-11-12T17:55:52.105Z · ledger: seq 7 code code-scenarios/active
+    band  Fix this bug in discount.py: apply_discount(100, 10) returns 10 and it should return 90. ⏎ ● write test scenarios │ 0:23 · 4 agents │ details: /pb · report: /pb-report · plan: /pb-plan 
+    pane  STATUS ● working · write test scenarios | REVIEW —
+F11 · t=49.3s · 2026-11-12T17:55:52.148Z · spawn: pb1 code-scenarios - enumerate-scenarios-and-test-cases - r1
+    band  Fix this bug in discount.py: apply_discount(100, 10) returns 10 and it should return 90. ⏎ ● write test scenarios │ 0:23 · 5 agents │ details: /pb · report: /pb-report · plan: /pb-plan 
+    pane  STATUS ● working · write test scenarios | REVIEW —
+F12 · t=54.0s · 2026-11-12T17:55:56.799Z · spawn: pb1 code-scenarios - runner - r1
+    band  Fix this bug in discount.py: apply_discount(100, 10) returns 10 and it should return 90. ⏎ ● write test scenarios │ 0:28 · 6 agents │ details: /pb · report: /pb-report · plan: /pb-plan 
+    pane  STATUS ● working · write test scenarios | REVIEW —
+F13 · t=57.8s · 2026-11-12T17:56:00.622Z · spawn: pb1 code-scenarios - lens necessity r1
+    band  Fix this bug in discount.py: apply_discount(100, 10) returns 10 and it should return 90. ⏎ ● write test scenarios │ 0:32 · 7 agents │ details: /pb · report: /pb-report · plan: /pb-plan 
+    pane  STATUS ● working · write test scenarios | REVIEW checking needed or not
+F14 · t=59.7s · 2026-11-12T17:56:02.481Z · spawn: pb1 code-scenarios - runner - r2
+    band  Fix this bug in discount.py: apply_discount(100, 10) returns 10 and it should return 90. ⏎ ● write test scenarios │ 0:33 · 8 agents │ details: /pb · report: /pb-report · plan: /pb-plan 
+    pane  STATUS ● working · write test scenarios | REVIEW could not check: needed or not
+F15 · t=60.9s · 2026-11-12T17:56:03.714Z · ledger: seq 9 code code-scenarios/done
+    band  Fix this bug in discount.py: apply_discount(100, 10) returns 10 and it should return 90. ⏎ ● between steps · next: build test by test · details: /pb · report: /pb-report · plan: /pb-plan
+    pane  STATUS ● working · between steps · next: build test by test | REVIEW could not check: needed or not
+F16 · t=68.5s · 2026-11-12T17:56:11.352Z · ledger: seq 11 code code-tdd/active
+    band  Fix this bug in discount.py: apply_discount(100, 10) returns 10 and it should return 90. ⏎ ● build test by test │ 0:42 · 8 agents │ details: /pb · report: /pb-report · plan: /pb-plan 
+    pane  STATUS ● working · build test by test | REVIEW —
+F17 · t=68.6s · 2026-11-12T17:56:11.410Z · spawn: pb1 code-tdd - runner - r1
+    band  Fix this bug in discount.py: apply_discount(100, 10) returns 10 and it should return 90. ⏎ ● build test by test │ 0:42 · 9 agents │ details: /pb · report: /pb-report · plan: /pb-plan 
+    pane  STATUS ● working · build test by test | REVIEW —
+F18 · t=72.1s · 2026-11-12T17:56:14.930Z · spawn: pb1 code-tdd - create-test-placeholders - r1
+    band  Fix this bug in discount.py: apply_discount(100, 10) returns 10 and it should return 90. ⏎ ● build test by test │ 0:46 · 10 agents │ details: /pb · report: /pb-report · plan: /pb-plan 
+    pane  STATUS ● working · build test by test | REVIEW —
+F19 · t=84.5s · 2026-11-12T17:56:27.331Z · spawn: pb1 code-tdd - runner - r2
+    band  Fix this bug in discount.py: apply_discount(100, 10) returns 10 and it should return 90. ⏎ ● build test by test │ 0:58 · 11 agents │ details: /pb · report: /pb-report · plan: /pb-plan 
+    pane  STATUS ● working · build test by test | REVIEW —
+F20 · t=88.1s · 2026-11-12T17:56:30.874Z · spawn: pb1 code-tdd RED implement-tests apply-discount-100-by-10-returns-90 r1
+    band  Fix this bug in discount.py: apply_discount(100, 10) returns 10 and it should return 90. ⏎ ● build test by test │ 1:02 · 12 agents │ details: /pb · report: /pb-report · plan: /pb-plan 
+    pane  STATUS ● working | REVIEW —
+F21 · t=100.4s · 2026-11-12T17:56:43.241Z · spawn: pb1 code-tdd RED runner apply-discount-100-by-10-returns-90 r1
+    band  Fix this bug in discount.py: apply_discount(100, 10) returns 10 and it should return 90. ⏎ ● build test by test │ 1:14 · 13 agents │ details: /pb · report: /pb-report · plan: /pb-plan 
+    pane  STATUS ● working | REVIEW —
+F22 · t=102.2s · 2026-11-12T17:56:45.047Z · ledger: seq 14 code code-tdd/active
+    band  Fix this bug in discount.py: apply_discount(100, 10) returns 10 and it should return 90. ⏎ ● RED · apply discount 100 by 10 returns 90 │ 1:16 · 13 agents │ details: /pb 
+    pane  STATUS ● working | REVIEW —
+F23 · t=104.5s · 2026-11-12T17:56:47.336Z · spawn: pb1 code-tdd GREEN implement-code apply-discount-100-by-10-returns-90 r1
+    band  Fix this bug in discount.py: apply_discount(100, 10) returns 10 and it should return 90. ⏎ ● GREEN · apply discount 100 by 10 returns 90 │ 1:18 · 14 agents │ details: /pb 
+    pane  STATUS ● working | REVIEW —
+F24 · t=113.8s · 2026-11-12T17:56:56.652Z · spawn: pb1 code-tdd GREEN runner apply-discount-100-by-10-returns-90 r2
+    band  Fix this bug in discount.py: apply_discount(100, 10) returns 10 and it should return 90. ⏎ ● GREEN · apply discount 100 by 10 returns 90 │ 1:28 · 15 agents │ details: /pb 
+    pane  STATUS ● working | REVIEW —
+F25 · t=117.8s · 2026-11-12T17:57:00.606Z · spawn: pb1 code-tdd - verify-test-coverage - r1
+    band  Fix this bug in discount.py: apply_discount(100, 10) returns 10 and it should return 90. ⏎ ● GREEN · apply discount 100 by 10 returns 90 │ 1:32 · 16 agents │ details: /pb 
+    pane  STATUS ● working | REVIEW —
+F26 · t=125.9s · 2026-11-12T17:57:08.659Z · spawn: pb1 code-tdd - runner - r3
+    band  Fix this bug in discount.py: apply_discount(100, 10) returns 10 and it should return 90. ⏎ ● GREEN · apply discount 100 by 10 returns 90 │ 1:40 · 17 agents │ details: /pb 
+    pane  STATUS ● working | REVIEW —
+F27 · t=127.0s · 2026-11-12T17:57:09.780Z · ledger: seq 18 code code-tdd/done
+    band  Fix this bug in discount.py: apply_discount(100, 10) returns 10 and it should return 90. ⏎ ● between steps · next: safety-net review · details: /pb · report: /pb-report · plan: /pb-plan
+    pane  STATUS ● working · between steps · next: safety-net review | REVIEW —
+F28 · t=133.1s · 2026-11-12T17:57:15.867Z · ledger: seq 19 code code-safety-net/active
+    band  Fix this bug in discount.py: apply_discount(100, 10) returns 10 and it should return 90. ⏎ ● safety-net review │ 1:47 · 17 agents │ details: /pb · report: /pb-report · plan: /pb-plan 
+    pane  STATUS ● working · safety-net review | REVIEW —
+F29 · t=133.1s · 2026-11-12T17:57:15.892Z · spawn: pb1 code-safety-net - runner - r1
+    band  Fix this bug in discount.py: apply_discount(100, 10) returns 10 and it should return 90. ⏎ ● safety-net review │ 1:47 · 18 agents │ details: /pb · report: /pb-report · plan: /pb-plan 
+    pane  STATUS ● working · safety-net review | REVIEW —
+F30 · t=138.2s · 2026-11-12T17:57:20.983Z · spawn: pb1 code-safety-net - lens code r1
+    band  Fix this bug in discount.py: apply_discount(100, 10) returns 10 and it should return 90. ⏎ ● safety-net review │ 1:52 · 19 agents │ details: /pb · report: /pb-report · plan: /pb-plan 
+    pane  STATUS ● working · safety-net review | REVIEW checking the code
+F31 · t=138.2s · 2026-11-12T17:57:20.987Z · spawn: pb1 code-safety-net - lens tests r1
+    band  Fix this bug in discount.py: apply_discount(100, 10) returns 10 and it should return 90. ⏎ ● safety-net review │ 1:52 · 20 agents │ details: /pb · report: /pb-report · plan: /pb-plan 
+    pane  STATUS ● working · safety-net review | REVIEW checking the code, the tests
+F32 · t=138.2s · 2026-11-12T17:57:20.990Z · spawn: pb1 code-safety-net - lens corpus-misalignment r1
+    band  Fix this bug in discount.py: apply_discount(100, 10) returns 10 and it should return 90. ⏎ ● safety-net review │ 1:52 · 21 agents │ details: /pb · report: /pb-report · plan: /pb-plan 
+    pane  STATUS ● working · safety-net review | REVIEW checking the code, the tests, docs and plan
+F33 · t=143.0s · 2026-11-12T17:57:25.842Z · spawn: pb1 code-safety-net - refuter tests-1 r1
+    band  Fix this bug in discount.py: apply_discount(100, 10) returns 10 and it should return 90. ⏎ ● safety-net review │ 1:57 · 22 agents │ details: /pb · report: /pb-report · plan: /pb-plan 
+    pane  STATUS ● working · safety-net review | REVIEW could not check: the code, the tests, docs and plan
+F34 · t=147.8s · 2026-11-12T17:57:30.618Z · spawn: pb1 code-safety-net - fix g1 r2
+    band  Fix this bug in discount.py: apply_discount(100, 10) returns 10 and it should return 90. ⏎ ● safety-net review │ 2:02 · 23 agents │ details: /pb · report: /pb-report · plan: /pb-plan 
+    pane  STATUS ● working · safety-net review | REVIEW could not check: the code, the tests, docs and plan
+F35 · t=158.2s · 2026-11-12T17:57:41.050Z · spawn: pb1 code-safety-net - runner g1 r2
+    band  Fix this bug in discount.py: apply_discount(100, 10) returns 10 and it should return 90. ⏎ ● safety-net review │ 2:12 · 24 agents │ details: /pb · report: /pb-report · plan: /pb-plan 
+    pane  STATUS ● working · safety-net review | REVIEW could not check: the code, the tests, docs and plan
+F36 · t=162.2s · 2026-11-12T17:57:44.985Z · spawn: pb1 code-safety-net - course-checker g1 r2
+    band  Fix this bug in discount.py: apply_discount(100, 10) returns 10 and it should return 90. ⏎ ● safety-net review │ 2:16 · 25 agents │ details: /pb · report: /pb-report · plan: /pb-plan 
+    pane  STATUS ● working · safety-net review | REVIEW could not check: the code, the tests, docs and plan
+F37 · t=165.3s · 2026-11-12T17:57:48.093Z · spawn: pb1 code-safety-net - update-documentation - r1
+    band  Fix this bug in discount.py: apply_discount(100, 10) returns 10 and it should return 90. ⏎ ● safety-net review │ 2:19 · 26 agents │ details: /pb · report: /pb-report · plan: /pb-plan 
+    pane  STATUS ● working · safety-net review | REVIEW could not check: the code, the tests, docs and plan
+F38 · t=169.5s · 2026-11-12T17:57:52.338Z · spawn: pb1 code-safety-net - runner - r2
+    band  Fix this bug in discount.py: apply_discount(100, 10) returns 10 and it should return 90. ⏎ ● safety-net review │ 2:23 · 27 agents │ details: /pb · report: /pb-report · plan: /pb-plan 
+    pane  STATUS ● working · safety-net review | REVIEW could not check: the code, the tests, docs and plan
+F39 · t=173.3s · 2026-11-12T17:57:56.126Z · ledger: seq 25 code code-safety-net/done
+    band  Fix this bug in discount.py: apply_discount(100, 10) returns 10 and it should return 90. ⏎ ● all steps done · details: /pb · report: /pb-report · plan: /pb-plan
+    pane  STATUS ● working · next: write the pull request | REVIEW could not check: the code, the tests, docs and plan
+F40 · t=180.4s · 2026-11-12T17:58:03.228Z · ledger: seq 26 code code-safety-net/done needsHuman G:task-end
+    band  Fix this bug in discount.py: apply_discount(100, 10) returns 10 and it should return 90. ⏎ ▲ NEEDS YOU · your sign-off at the end │ details: /pb · report: /pb-report · plan: /pb-plan 
+    pane  STATUS ▲ NEEDS YOU · your sign-off at the end | REVIEW could not check: the code, the tests, docs and plan
+    fx    audio.play({"asset":"mod/assets/alert.wav"}) ; ui.status(needs you: your sign-off at the end) ; ui.open({"id":"pairingbuddy","title":"Pairing Buddy","closeO
+F41 · ledger gone (run ended) · 2026-11-12T17:58:06.226Z
+    band  Fix this bug in discount.py: apply_discount(100, 10) returns 10 and it should return 90. ⏎ Pairing Buddy · last run finished · details: /pb · report: /pb-report · plan: /pb-plan
+    pane  STATUS ○ ended · not signed off | REVIEW —
+    fx    process.run(git log --no-walk=unsorted --format=%H%x09%s 34f ; process.run(open /replay/repo/.pairingbuddy/reports/2026-11- ; ui.status()

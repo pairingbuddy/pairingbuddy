@@ -1,0 +1,31 @@
+Run report
+GOAL
+Task 2: Add discounted_total
+STATUS
+▲ NEEDS YOU · your OK on the task type
+NEEDS YOU
+Answer the question waiting for you: your OK on the task type.
+DONE
+Nothing yet.
+HOW IT RAN
+TASK
+Task 2: Add discounted_total
+**What to build:** Add discounted_total(price, percent, quantity) to discount.py: it returns apply_discount(price, percent) times quantity, so discounted_total(100, 10, 2) returns 180. One test for exactly that example is the whole scope.
+AT A GLANCE
+Task type bug fix
+Where it is finished
+Spent 6 agents · 0:42 · 6169 output tokens
+Waited 30m waiting for you
+STEPS
+| Step | Started
+| work out the task type | 0:00
+| write test scenarios | not reached
+| build test by test | not reached
+| safety-net review | not reached
+SCENARIOS
+unknown
+TESTS
+BUILT
+REVIEW
+no review round yet
+COMMITS

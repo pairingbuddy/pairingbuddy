@@ -17,10 +17,12 @@ import { parseArgs } from "node:util";
 import { installGhShim } from "../js/gh-shim.mjs";
 import { Budget, REPO_ROOT, SmokeError, cleanEnv, clampBudget } from "./claude-run.mjs";
 import { git } from "./s2.mjs";
-import { makeS3Repo } from "./s3.mjs";
+import { fixPublishGate, holdPublishGate, makeS3Repo } from "./s3.mjs";
 import { RUN_TIMEOUT_MS, assertCleanEnv } from "./s4.mjs";
 
 export const S9_BUDGET_USD = 6;
+export const PUBLISH_GATE_OUTCOME = "pass";
+export { fixPublishGate };
 
 const HEAD_FLAG = "--head";
 const DRAFT_FLAG = "--draft";
@@ -95,7 +97,7 @@ const EXIT_UNFINISHED = 1;
 const FORCE_RED = join(REPO_ROOT, "tests", "smoke", "force-red.mjs");
 const PR_LINE = /^PR: (\S+) branch: (\S+)$/gm;
 
-const SAMPLE_FILES = {
+export const SAMPLE_FILES = {
   ".gitignore": ".pairingbuddy/\n__pycache__/\n.pytest_cache/\ndocs/plans/\n",
   [PLAN_PATH]: `# Discounts
 
@@ -124,6 +126,9 @@ function check(condition, message) {
 // The units the plan names after the run: each "PR: <url> branch: <name>" line, in plan order.
 export const prLinesOf = (plan) => [...plan.matchAll(PR_LINE)].map(([, url, branch], i) => ({ unit: `unit ${i + 1}`, url, branch }));
 
+// The units the plan plans: one per "- [ ] **Task N:" line, whatever PR lines exist.
+export const plannedUnitsOf = (plan) => [...plan.matchAll(/^- \[[ x]\] \*\*Task \d+:/gm)].map((_, i) => ({ unit: `unit ${i + 1}` }));
+
 function runEnv(gh) {
   const env = { ...cleanEnv(), ...gh.env() };
   if (Object.hasOwn(env, "ANTHROPIC_API_KEY") || Object.hasOwn(env, "ANTHROPIC_AUTH_TOKEN")) throw new SmokeError("an Anthropic key would reach the run");
@@ -132,6 +137,8 @@ function runEnv(gh) {
 
 // Solo runs with no terminal of its own (a new session), so its summary goes to stdout and is captured.
 function runSolo(repo, pluginDir, capUsd, env) {
+  fixPublishGate(repo, PUBLISH_GATE_OUTCOME);
+  const releaseGate = holdPublishGate(repo, PUBLISH_GATE_OUTCOME, pluginDir);
   return new Promise((resolve, reject) => {
     const args = [join(pluginDir, ...SOLO_SCRIPT), "--plugin-dir", pluginDir, "--max-budget-usd", String(capUsd), PLAN_PATH];
     const child = spawn("bash", args, { cwd: repo, env, detached: true, stdio: ["ignore", "pipe", "pipe"] });
@@ -144,9 +151,13 @@ function runSolo(repo, pluginDir, capUsd, env) {
       timedOut = true;
       process.kill(-child.pid, "SIGKILL");
     }, RUN_TIMEOUT_MS);
-    child.once("error", (e) => reject(new SmokeError(`cannot run solo-buddy.sh: ${e.code ?? e.message}`)));
+    child.once("error", (e) => {
+      releaseGate();
+      reject(new SmokeError(`cannot run solo-buddy.sh: ${e.code ?? e.message}`));
+    });
     child.once("close", (code) => {
       clearTimeout(timer);
+      releaseGate();
       resolve({ code, stdout, stderr, timedOut });
     });
   });
@@ -172,6 +183,13 @@ function chargeFromStream(repo, budget, capUsd) {
   else {
     budget.charge(capUsd);
     budget.upperBound = true;
+  }
+}
+
+export function assertUnitsOnRemote({ units, remoteRefs: refs }) {
+  const pushed = refs.filter((ref) => units.some(({ branch }) => ref.startsWith(`refs/heads/${branch} `))).length;
+  if (pushed !== units.length) {
+    throw new Error(`the remote holds ${pushed} of the ${units.length} unit branches`);
   }
 }
 
@@ -203,14 +221,16 @@ async function finishPhase(budget, record, pluginDir) {
   check(!run.timedOut, "Solo timed out in the finishing phase");
   check(run.code === 0, `Solo exited ${run.code} in the finishing phase: ${run.stderr.trim()}`);
   check(run.stdout.includes(COMPLETE_MARKER), "the finishing phase summary does not say Session complete");
-  const units = prLinesOf(readPlan(repo));
+  const plan = readPlan(repo);
+  const units = prLinesOf(plan);
+  const planned = plannedUnitsOf(plan).length;
+  check(units.length === planned, `the plan names ${planned} units but holds ${units.length} PR lines`);
   const drafts = summarizeDraftPrs({ creates: gh.prCreates(), units });
   const urls = units.map(({ url }) => url);
   assertReportHasPrLinks({ report: run.stdout, urls });
   const listed = run.stdout.split("\n").filter((line) => urls.some((url) => line === `- ${url}`)).length;
   check(listed === units.length, `the exit summary lists ${listed} PR link lines, expected ${units.length}`);
-  const pushed = remoteRefs(remote).filter((ref) => units.some(({ branch }) => ref.startsWith(`refs/heads/${branch} `))).length;
-  check(pushed === units.length, `the remote holds ${pushed} of the ${units.length} unit branches`);
+  assertUnitsOnRemote({ units, remoteRefs: remoteRefs(remote) });
   return { ...drafts, urls };
 }
 

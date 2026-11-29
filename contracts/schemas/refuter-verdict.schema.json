@@ -3,7 +3,7 @@
   "title": "Refuter Verdict",
   "description": "Return of a refuter: the finding it attacked and whether that finding stood. The finding id is the same value as the item in its pb_key and label, so a verdict joins to its finding without reading text",
   "type": "object",
-  "required": ["pb_key", "finding_id", "verdict", "ambiguity", "not_checked"],
+  "required": ["pb_key", "finding_id", "verdict", "reason", "ambiguity", "not_checked"],
   "properties": {
     "pb_key": {
       "type": "string",
@@ -18,6 +18,11 @@
       "type": "string",
       "enum": ["survives", "refuted"],
       "description": "survives: the attack failed and the finding stands. refuted: the assumption it stood on does not hold"
+    },
+    "reason": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Why the verdict holds, in plain words: what the attack found. For refuted, the stage report shows it as the reason the finding was dropped"
     },
     "ambiguity": {
       "type": ["string", "null"],

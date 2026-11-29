@@ -1,0 +1,4 @@
+* 13c3cad fix: Fix apply_discount to return the price after percent off
+* 66d0ff2 test: Implement regression test for apply_discount(100, 10)
+* bcea78d test: Add placeholder test for apply_discount(100, 10)
+* f5da6be init

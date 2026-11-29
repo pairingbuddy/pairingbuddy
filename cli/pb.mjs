@@ -2159,6 +2159,15 @@ function artifactCheck(args) {
 // A human at a terminal reads plain lines (statusText); a pipe, as a model's Bash call is, and --json get the JSON.
 const NO_RUN_ACTION = "No run is open: no run here, so go on to the workflow.";
 
+// A unit with a finished task and no run open is waiting for its publish run.
+function unitHasFinishedTask(root) {
+  try {
+    return readUnitJson(root, "the plan cannot be read", "Nothing was written")?.tasks.length > 0;
+  } catch {
+    return false;
+  }
+}
+
 // pb unit open refuses a dirty tree, and the session asks the human about guidance before it gets there. So with no unit
 // open, the dirty files come first: the human is asked nothing only to be stopped after.
 function noRunAnswer() {
@@ -2168,6 +2177,7 @@ function noRunAnswer() {
   } catch {
     return { ok: true, run: null, action: NO_RUN_ACTION };
   }
+  if (unitHasFinishedTask(root)) return { ok: true, run: null, action: `No run is open, but the unit's finished task is not published yet: open the publish run with ${pbCommand("run open --kind publish")}` };
   const dirty = existsSync(unitPathOf(root)) ? [] : remainingFiles(root);
   if (dirty.length === 0) return { ok: true, run: null, action: NO_RUN_ACTION };
   const action = `No run is open (no run here), but the tree is dirty, so pb unit open would refuse: ${dirty.join(", ")}. Show the human these files and ask them to commit or remove them before you ask the human anything else, then go no further.`;

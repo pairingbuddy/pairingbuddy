@@ -683,3 +683,26 @@ describe("the task record carries the task ledger", IN_PARALLEL, () => {
     assert.equal(record.title, "Task A", "with no plan the task record's title stays the task text");
   });
 });
+
+test("next-action-after-refactoring-task-end-is-publish-run", () => {
+  const repo = makeRepoWithRemote({ openTask: false, remote: true });
+  assert.equal(pb(repo, "unit", "open", "--type", "refactor", "--slug", "x").status, 0, "unit open");
+  assert.equal(pb(repo, "run", "open", "--kind", "code").status, 0, "run open");
+  const head = git(repo.dir, "rev-parse", "HEAD");
+  const configText = readFileSync(join(repo.dir, ".pairingbuddy", "test-config.json"), "utf8");
+  writeLedger(join(repo.dir, ".pairingbuddy", "run", "task", "ledger.json"), withIntake({
+    ...repo.ledger(),
+    taskType: "refactoring",
+    task: "Task A",
+    configHash: createHash("sha256").update(configText).digest("hex"),
+    ...FINISHED,
+    stages: ["code-refactor-scope", "code-refactor-apply", NET].map((name) => ({ name, status: "done", attempt: 1 })),
+    gates: { "G:scope": { source: "auto" }, [GATE]: { source: "auto" } },
+    tests: { full: { stage: NET, attempt: 1, passed: true, red: false, runs: [], head } },
+  }));
+  ok(repo);
+
+  const { action } = JSON.parse(pb(repo, "status", "--action").stdout);
+
+  assert.match(action, /run open --kind publish/, "after a refactoring task ends, the next action opens the publish run");
+});

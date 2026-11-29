@@ -1,0 +1,8 @@
+{"at":"2026-11-26T12:28:17.488Z","call":"ui.open","args":["{\"id\":\"pairingbuddy\",\"title\":\"Pairing Buddy\",\"closeOnEscape\":true}"]}
+{"at":"2026-11-26T12:30:25.475Z","call":"ui.open","args":["{\"id\":\"pairingbuddy\",\"title\":\"Pairing Buddy\",\"closeOnEscape\":true}"]}
+{"at":"2026-11-26T12:32:34.515Z","call":"audio.play","args":["{\"asset\":\"mod/assets/alert.wav\"}"]}
+{"at":"2026-11-26T12:32:34.515Z","call":"ui.status","args":["needs you: your OK on the task type"]}
+{"at":"2026-11-26T12:32:34.515Z","call":"ui.open","args":["{\"id\":\"pairingbuddy\",\"title\":\"Pairing Buddy\",\"closeOnEscape\":true}"]}
+{"at":"2026-11-26T13:02:34.515Z","call":"process.run","args":["open /replay/repo/.pairingbuddy/reports/2026-11-26-140234-task-2-add-discounted-total-what-to-buil.html"]}
+{"at":"2026-11-26T13:02:36.515Z","call":"ui.status","args":[null]}
+{"at":"2026-11-26T13:02:36.515Z","call":"process.run","args":["open /replay/repo/.pairingbuddy/reports/2026-11-26-140236-task-2-add-discounted-total-what-to-buil.html"]}

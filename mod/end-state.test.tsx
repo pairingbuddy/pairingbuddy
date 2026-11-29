@@ -108,7 +108,7 @@ test('end-state-from-the-code-runs-end-through-the-publish', async ($, on) => {
   expect(drafting.slice(0, 4), `while the pull request is drafted: ${JSON.stringify(drafting)}`).toEqual([
     'GOAL     Add order_total to cart.py.',
     'STATUS   ● working · write the pull request',
-    'PR       —',
+    'PR       drafted · feat: add order_total',
     'BUILT    cart.py, tests/test_cart.py · 1 test passing',
   ])
 

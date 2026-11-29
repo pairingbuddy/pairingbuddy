@@ -25,7 +25,7 @@ import { installGhShim, viewsEnv } from "../js/gh-shim.mjs";
 import { Budget, KilledError, REPO_ROOT, SmokeError, SpendCapError, cleanEnv, humanPb, readLedgerOrNull, runClaude, sessionOf } from "./claude-run.mjs";
 import { RunRecorder } from "./run-recorder.mjs";
 import { RECORDINGS, position } from "./s2.mjs";
-import { makeS3Repo } from "./s3.mjs";
+import { fixPublishGate, holdPublishGate, makeS3Repo } from "./s3.mjs";
 import { LENS_REASON, RUN_TIMEOUT_MS, assertCleanEnv } from "./s4.mjs";
 
 export const PLAN_PATH = "docs/plans/discounts.md";
@@ -126,6 +126,11 @@ export function assertHumanStop({ plan, refusal, titlesRun, publishSeen, creates
   return { stoppedAt: HUMAN_TASK };
 }
 
+// A session that ends with no run snapshot opened no run: report it with the session's own notes as the cause.
+export function assertFirstSessionOpenedRun({ label, snapshots, notes }) {
+  check(snapshots.length > 0, `${label} opened no run${notes.length > 0 ? `: ${notes.join("; ")}` : ""}`);
+}
+
 const parsedOrNull = (text) => {
   try {
     return JSON.parse(text);
@@ -212,6 +217,8 @@ export const KILL_RUN_CAP_USD = 1.5;
 // Human answers across the whole plan: S4's four per task-to-PR, for two tasks and two publishes.
 export const MAX_HUMAN_APPROVALS = 8;
 const PUBLISH_GATE = "G:publish";
+export const PUBLISH_GATE_OUTCOME = "pass";
+export { fixPublishGate };
 const KILL_POLL_MS = 20;
 
 const PROMPTS = {
@@ -232,7 +239,9 @@ const SAMPLE_FILES = { ".gitignore": ".pairingbuddy/\n__pycache__/\n.pytest_cach
 // S3's repo with S2's discount bug, and the plan under docs/plans/, which is ignored, as this repo keeps its own plans:
 // pb task end ticks a box and pb publish writes a PR: line, and neither may dirty the tree.
 function makeS6Repo(record) {
-  return makeS3Repo(record, "bug_fix", SAMPLE_FILES);
+  const made = makeS3Repo(record, "bug_fix", SAMPLE_FILES);
+  fixPublishGate(made.repo, PUBLISH_GATE_OUTCOME);
+  return made;
 }
 
 const planPathOf = (repo) => join(repo, PLAN_PATH);
@@ -262,6 +271,7 @@ async function driveSession(ctx, label, prompt, { env, capUsd = Infinity, killAt
   recorder.mark(`${label} starts`);
   let next = prompt;
   let resume = null;
+  const releaseGate = holdPublishGate(repo, PUBLISH_GATE_OUTCOME, pluginDir);
   for (;;) {
     const controller = new AbortController();
     const watch = killAt && setInterval(() => {
@@ -292,6 +302,7 @@ async function driveSession(ctx, label, prompt, { env, capUsd = Infinity, killAt
     resume = sessionOf(recorder.stream.slice(from.stream));
     check(resume !== null, `${label}'s stream has no session id to resume`);
   }
+  releaseGate();
   recorder.mark(`${label} ends${session.killed ? " (killed)" : ""}`);
   session.snapshots = recorder.snapshots.slice(from.snapshots);
   result.sessions.push({ label, killed: session.killed, notes: session.notes });
@@ -371,6 +382,7 @@ async function runS6(budget, record, out, pluginDir) {
     result.phases.handTicked = assertHandTickRefused(handTickedRefusal(record, repo, gh, pluginDir));
 
     const first = await driveSession(ctx, "session 1", PROMPTS.start, { env: runEnv(gh.env()) });
+    assertFirstSessionOpenedRun(first);
     const unitA = readUnitOrNull(repo);
     result.phases.humanStop = assertHumanStop({
       plan: readPlan(repo),

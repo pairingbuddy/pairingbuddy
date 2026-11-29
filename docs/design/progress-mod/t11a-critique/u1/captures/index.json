@@ -1,0 +1,108 @@
+{
+  "replayedAt": "2026-11-26T13:06:41.369Z",
+  "sucrase": "npx cache",
+  "runs": [
+    {
+      "name": "s2-t97-3",
+      "frames": 41,
+      "effects": 9,
+      "reports": [
+        {
+          "phase": "live",
+          "outcome": "{\"path\":\"/replay/repo/.pairingbuddy/reports/2026-11-12-185804-fix-this-bug-in-discount-py-apply-discou.html\",\"opened\":false}",
+          "bytes": 5358
+        },
+        {
+          "phase": "ended",
+          "outcome": "{\"path\":\"/replay/repo/.pairingbuddy/reports/2026-11-12-185806-fix-this-bug-in-discount-py-apply-discou.html\",\"opened\":false}",
+          "bytes": 5358
+        }
+      ]
+    },
+    {
+      "name": "s2-human-answers-4",
+      "frames": 65,
+      "effects": 17,
+      "reports": [
+        {
+          "phase": "live",
+          "outcome": "{\"path\":\"/replay/repo/.pairingbuddy/reports/2026-11-12-200254-fix-this-bug-in-discount-py-apply-discou.html\",\"opened\":false}",
+          "bytes": 5252
+        },
+        {
+          "phase": "ended",
+          "outcome": "{\"path\":\"/replay/repo/.pairingbuddy/reports/2026-11-12-200256-fix-this-bug-in-discount-py-apply-discou.html\",\"opened\":false}",
+          "bytes": 5252
+        }
+      ]
+    },
+    {
+      "name": "s4-t86-run1",
+      "frames": 61,
+      "effects": 17,
+      "reports": [
+        {
+          "phase": "live",
+          "outcome": "{\"path\":\"/replay/repo/.pairingbuddy/reports/2026-11-11-153512-fix-this-bug-in-discount-py-apply-discou.html\",\"opened\":false}",
+          "bytes": 7646
+        },
+        {
+          "phase": "ended",
+          "outcome": "{\"path\":\"/replay/repo/.pairingbuddy/reports/2026-11-11-153514-fix-this-bug-in-discount-py-apply-discou.html\",\"opened\":false}",
+          "bytes": 7646
+        }
+      ]
+    },
+    {
+      "name": "s6-t103-run4",
+      "frames": 110,
+      "effects": 23,
+      "reports": [
+        {
+          "phase": "live",
+          "outcome": "{\"path\":\"/replay/repo/.pairingbuddy/reports/2026-11-13-094255-task-3-add-discounted-total-what-to-buil.html\",\"opened\":false}",
+          "bytes": 5718
+        },
+        {
+          "phase": "ended",
+          "outcome": "{\"path\":\"/replay/repo/.pairingbuddy/reports/2026-11-13-094257-task-3-add-discounted-total-what-to-buil.html\",\"opened\":false}",
+          "bytes": 5718
+        }
+      ]
+    },
+    {
+      "name": "s9-finish",
+      "frames": 7,
+      "effects": 8,
+      "reports": [
+        {
+          "phase": "live",
+          "outcome": "{\"path\":\"/replay/repo/.pairingbuddy/reports/2026-11-26-140234-task-2-add-discounted-total-what-to-buil.html\",\"opened\":false}",
+          "bytes": 4561
+        },
+        {
+          "phase": "ended",
+          "outcome": "{\"path\":\"/replay/repo/.pairingbuddy/reports/2026-11-26-140236-task-2-add-discounted-total-what-to-buil.html\",\"opened\":false}",
+          "bytes": 4553
+        }
+      ]
+    },
+    {
+      "name": "s9-forced",
+      "frames": 7,
+      "effects": 8,
+      "reports": [
+        {
+          "phase": "live",
+          "outcome": "{\"path\":\"/replay/repo/.pairingbuddy/reports/2026-11-26-141016-task-2-add-discounted-total-what-to-buil.html\",\"opened\":false}",
+          "bytes": 4557
+        },
+        {
+          "phase": "ended",
+          "outcome": "{\"path\":\"/replay/repo/.pairingbuddy/reports/2026-11-26-141018-task-2-add-discounted-total-what-to-buil.html\",\"opened\":false}",
+          "bytes": 4549
+        }
+      ]
+    }
+  ]
+}

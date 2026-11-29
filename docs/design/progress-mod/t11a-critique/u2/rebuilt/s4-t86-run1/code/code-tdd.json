@@ -1,0 +1,82 @@
+{
+  "stage": "code-tdd",
+  "attempt": 1,
+  "runId": "wf_9c7aaf21-f65",
+  "ran": {
+    "returns": [
+      "code-tdd.create-test-placeholders.-.r1.a1",
+      "code-tdd.implement-code.apply-discount-100-10-returns-90.r1.a1",
+      "code-tdd.implement-tests.apply-discount-100-10-returns-90.r1.a1",
+      "code-tdd.runner.-.r1.a1",
+      "code-tdd.runner.-.r2.a1",
+      "code-tdd.runner.-.r3.a1",
+      "code-tdd.runner.apply-discount-100-10-returns-90.r1.a1",
+      "code-tdd.runner.apply-discount-100-10-returns-90.r2.a1",
+      "code-tdd.verify-test-coverage.-.r1.a1"
+    ],
+    "tests": [],
+    "checkpoints": [
+      {
+        "step": "placeholders",
+        "key": "code-tdd.create-test-placeholders.-.r1.a1",
+        "committed": true,
+        "sha": "02ac80ee24492950311bc9e29ec0a20cc1456da7",
+        "base": "0ed4245c7450bf42d181310ff5cca99b35928fff",
+        "stage": "code-tdd",
+        "attempt": 1
+      },
+      {
+        "step": "red",
+        "key": "code-tdd.implement-tests.apply-discount-100-10-returns-90.r1.a1",
+        "committed": true,
+        "sha": "28540218cec46b5b1975eb075a03aa69db7400e2",
+        "stage": "code-tdd",
+        "attempt": 1
+      },
+      {
+        "step": "green",
+        "key": "code-tdd.implement-code.apply-discount-100-10-returns-90.r1.a1",
+        "committed": true,
+        "sha": "bd94170da75ce0fe4598308ae394995a12759e43",
+        "stage": "code-tdd",
+        "attempt": 1
+      }
+    ],
+    "voided": []
+  },
+  "survivors": [],
+  "refuted": [],
+  "gaps": [],
+  "uncovered": [],
+  "unrefuted": [],
+  "ambiguities": [],
+  "fixes": {
+    "attempts": 0,
+    "rolledBack": 0,
+    "maxAttempts": 5,
+    "lessons": []
+  },
+  "redEvidence": [
+    {
+      "test_id": "apply-discount-100-10-returns-90",
+      "attempt": 1,
+      "exitCodes": [
+        1
+      ],
+      "excerpt": "F                                                                        [100%]\n=================================== FAILURES ===================================\n______________ test_apply_discount_100_with_10_percent_returns_90 ______________\n\n    def test_apply_discount_100_with_10_percent_returns_90():\n        sut = apply_discount\n    \n        result = sut(100, 10)\n    \n>       assert result == 90, f\"expected 90 for a 10% discount on 100, got {result}\"\nE       AssertionError: expected 90 for a 10% discount on 100, got 10.0\nE       assert 10.0 == 90\n\ntests/test_discount.py:13: AssertionError\n=========================== short test summary info ============================\nFAILED tests/test_discount.py::test_apply_discount_100_with_10_percent_returns_90\n1 failed in 0.01s\n"
+    }
+  ],
+  "covered": [],
+  "notCovered": [
+    "the full suite did not run in this stage",
+    "no lens round ran in this stage",
+    "exit codes show that tests passed or failed, not why: read the excerpts"
+  ],
+  "spend": {
+    "agents": 9,
+    "agentsSource": "recorded returns",
+    "tokens": 8011,
+    "tokensKnown": true,
+    "tokensUnit": "output tokens"
+  }
+}
