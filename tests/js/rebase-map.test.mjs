@@ -1,4 +1,4 @@
-// Scenario: remap-commits-rule. Pure remapCommits({ recorded, range, merges }) maps each recorded commit to its rebased
+// Scenario: remap-commits-rule. Pure remapCommits({ recorded, range, foreignMerges }) maps each recorded commit to its rebased
 // counterpart or throws UnitStatusRefused. No I/O. Titles are the test case ids from .pairingbuddy/scenarios.json.
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
@@ -16,7 +16,7 @@ describe("remap-commits-rule", () => {
       { sha: "new2", patchId: "p2" },
     ];
 
-    const { mapping } = remapCommits({ recorded, range, merges: [] });
+    const { mapping } = remapCommits({ recorded, range, foreignMerges: [] });
 
     assert.deepEqual(mapping, { old1: "new1", old2: "new2" }, "each recorded sha maps to the range sha with the same patch-id");
   });
@@ -31,7 +31,7 @@ describe("remap-commits-rule", () => {
       { sha: "keep2", patchId: "changed" },
     ];
 
-    const { mapping } = remapCommits({ recorded, range, merges: [] });
+    const { mapping } = remapCommits({ recorded, range, foreignMerges: [] });
 
     assert.deepEqual(mapping, { keep1: "keep1", keep2: "keep2" }, "a recorded sha present in the range maps to itself, whatever its patch-id");
   });
@@ -46,7 +46,7 @@ describe("remap-commits-rule", () => {
       { sha: "new2", patchId: "same" },
     ];
 
-    const { mapping } = remapCommits({ recorded, range, merges: [] });
+    const { mapping } = remapCommits({ recorded, range, foreignMerges: [] });
 
     assert.deepEqual(mapping, { old1: "new1", old2: "new2" }, "two recorded commits sharing a patch-id map to two distinct range commits, each used once");
   });
@@ -61,20 +61,20 @@ describe("remap-commits-rule", () => {
       { sha: "Z", patchId: "p1" },
     ];
 
-    const { mapping } = remapCommits({ recorded, range, merges: [] });
+    const { mapping } = remapCommits({ recorded, range, foreignMerges: [] });
 
     assert.deepEqual(mapping, { X: "Z", Y: "Y" }, "the recorded commit kept at its sha claims that range commit, so an earlier recorded commit sharing its patch-id maps to the other one and no range commit is used twice");
   });
 
-  test("remap-refuses-merge-in-range", () => {
+  test("remap-refuses-a-merge-of-something-other-than-the-base", () => {
     const recorded = [{ sha: "old1", patchId: "p1" }];
     const range = [{ sha: "new1", patchId: "p1" }];
-    const merges = ["mergeSha9"];
+    const foreignMerges = ["mergeSha9"];
 
-    const sut = () => remapCommits({ recorded, range, merges });
+    const sut = () => remapCommits({ recorded, range, foreignMerges });
 
     assert.throws(sut, UnitStatusRefused, "a merge in the range refuses with UnitStatusRefused");
-    assert.throws(sut, { message: /mergeSha9[\s\S]*rebase instead of merging/i }, "the refusal names the merge sha and tells the human to rebase instead of merging");
+    assert.throws(sut, { message: /mergeSha9[\s\S]*git reset --keep mergeSha9~1/ }, "the refusal names the merge sha and how to undo it");
   });
 
   test("remap-refuses-unmatched-recorded", () => {
@@ -84,7 +84,7 @@ describe("remap-commits-rule", () => {
     ];
     const range = [{ sha: "new1", patchId: "p1" }];
 
-    const sut = () => remapCommits({ recorded, range, merges: [] });
+    const sut = () => remapCommits({ recorded, range, foreignMerges: [] });
 
     assert.throws(sut, UnitStatusRefused, "a recorded commit with no same-sha or same-patch-id range commit refuses with UnitStatusRefused");
     assert.throws(sut, { message: /changedSha7/ }, "the refusal names the recorded commit that no range commit matches");
@@ -97,7 +97,7 @@ describe("remap-commits-rule", () => {
       { sha: "extraSha5", patchId: "p5" },
     ];
 
-    const { mapping, adopted } = remapCommits({ recorded, range, merges: [] });
+    const { mapping, adopted } = remapCommits({ recorded, range, foreignMerges: [] });
 
     assert.deepEqual(mapping, { old1: "new1" }, "the recorded commit maps by patch-id as before");
     assert.deepEqual(adopted, ["extraSha5"], "a range commit no recorded commit matched is adopted, not refused: a human made it between runs");
@@ -113,7 +113,7 @@ describe("remap-commits-rule", () => {
       { sha: "new1", patchId: "p1" },
     ];
 
-    const sut = () => remapCommits({ recorded, range, merges: [] });
+    const sut = () => remapCommits({ recorded, range, foreignMerges: [] });
 
     assert.throws(sut, UnitStatusRefused, "recorded commits found out of their order mean the recorded history was rewritten, so it refuses");
     assert.throws(sut, { message: /order/i }, "the refusal says the recorded commits are out of order");
@@ -123,7 +123,7 @@ describe("remap-commits-rule", () => {
     const recorded = [{ sha: "nullOld3", patchId: null }];
     const range = [{ sha: "nullNew3", patchId: null }];
 
-    const sut = () => remapCommits({ recorded, range, merges: [] });
+    const sut = () => remapCommits({ recorded, range, foreignMerges: [] });
 
     assert.throws(sut, UnitStatusRefused, "a null patch-id never matches another null patch-id, so a different-sha recorded commit refuses with UnitStatusRefused");
     assert.throws(sut, { message: /nullOld3/ }, "the refusal names the recorded commit whose null patch-id could not match");

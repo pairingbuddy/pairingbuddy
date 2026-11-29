@@ -53,6 +53,22 @@ const autoWithHandDone = ({ approval, planHandDone }) => {
   return `G:publish was passed by the auto policy, but these tasks were done by hand and pb never reviewed them: ${list(planHandDone)}. The human approves with pb human approve G:publish`;
 };
 
+const LISTED_FILES = 8;
+
+// Why the unit's base merges need a human: the files written by hand in them, which no review has seen. Null when every
+// merge was git's own.
+export function handResolved(unit) {
+  const files = [...new Set((unit.baseMerges ?? []).flatMap((merge) => merge.resolved))];
+  if (files.length === 0) return null;
+  const more = files.length > LISTED_FILES ? ` and ${files.length - LISTED_FILES} more` : "";
+  return `files resolved by hand in a merge of the base, which pb never reviewed: ${list(files.slice(0, LISTED_FILES))}${more}`;
+}
+
+const autoWithHandResolved = ({ unit, approval }) => {
+  const reason = approval === "auto" ? handResolved(unit) : null;
+  return reason === null ? null : `G:publish was passed by the auto policy, but there are ${reason}. The human approves with pb human approve G:publish`;
+};
+
 // Defence in depth: an auto approval stands only if the PR lint passes at the body as it is now.
 const autoWithFailingLint = ({ approval, lint }) => {
   if (approval !== "auto" || lint?.ok === true) return null;
@@ -127,7 +143,7 @@ export const BRANCH_CHECKS = [branchUnusable, branchProtected, notOnUnitBranch, 
 // The evidence checks, in the order they are reported.
 export const EVIDENCE_CHECKS = [
   recordedTasks, untickedTasks, withoutSafetyNet, invalidGateSources, staleFullSuite, dirtyTree, openBlocking, changedConfig,
-  staleApproval, unapproved, autoWithoutLensRecord, autoWithHandDone, autoWithFailingLint, unrecordedCommits,
+  staleApproval, unapproved, autoWithoutLensRecord, autoWithHandDone, autoWithHandResolved, autoWithFailingLint, unrecordedCommits,
 ];
 
 // What closing in place of a push needs: the same fresh approval and unchanged config files as a publish.

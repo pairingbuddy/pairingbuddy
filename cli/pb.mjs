@@ -2818,7 +2818,10 @@ async function unitStatus() {
 function adoptHumanCommits(root, unit) {
   if (openRunOf(root) !== null) return [];
   const adopted = runGit(root, ["rev-list", "--reverse", `${unit.baseSha}..HEAD`], { context: "nothing was written" }).split("\n").filter((sha) => sha && !unit.commits.includes(sha));
-  if (adopted.length > 0) writeJsonAtomic(unitPathOf(root), { ...unit, commits: [...unit.commits, ...adopted], humanCommits: [...(unit.humanCommits ?? []), ...adopted] });
+  if (adopted.length === 0) return adopted;
+  const { foreignMerges, baseMerges } = mergesIn(root, `${unit.baseSha}..HEAD`, [unit.baseSha]);
+  refusingAs(() => remapCommits({ recorded: [], range: [], foreignMerges }));
+  writeJsonAtomic(unitPathOf(root), withBaseMerges(root, { ...unit, commits: [...unit.commits, ...adopted], humanCommits: [...(unit.humanCommits ?? []), ...adopted] }, baseMerges));
   return adopted;
 }
 
@@ -2850,15 +2853,20 @@ function rebasedWhenItCan(root, unit, gitConfig, result) {
   return baseStatusFor(root, unit, gitConfig);
 }
 
-// git rebase --onto the base's remote tip. A rebase that stops on a conflict is aborted, so the branch is as it was, and
-// the refusal names the conflicting files.
+// git rebase --onto the base's remote tip; a branch that has already merged its base is brought up by another merge, since
+// a rebase would replay the merged work. Either one that stops on a conflict is aborted, so the branch is as it was, and
+// the refusal names the conflicting files and the way through.
 function rebaseOntoBase(root, unit, gitConfig, result) {
-  const rebase = spawnSync("git", ["rebase", "--onto", `${gitConfig.remote}/${result.base}`, result.from, unit.branch], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
-  if (rebase.status === 0) return;
+  const target = `${gitConfig.remote}/${result.base}`;
+  const merging = (tryGit(root, ["rev-list", "--merges", "--first-parent", `${unit.baseSha}..HEAD`]) ?? "") !== "";
+  const how = merging ? "merge" : "rebase";
+  const argv = merging ? ["merge", "--no-edit", target] : ["rebase", "--onto", target, result.from, unit.branch];
+  const done = spawnSync("git", argv, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  if (done.status === 0) return;
   const conflicts = (tryGit(root, ["diff", "--name-only", "--diff-filter=U"]) ?? "").split("\n").filter(Boolean);
-  spawnSync("git", ["rebase", "--abort"], { cwd: root, stdio: "ignore" });
-  const where = conflicts.length > 0 ? `these files conflict: ${conflicts.join(", ")}` : (rebase.stderr || rebase.stdout).trim().split("\n").at(-1);
-  throw new Refusal(`the rebase of ${unit.branch} onto ${gitConfig.remote}/${result.base} stopped on a conflict, so it was aborted and the branch is as it was. A human resolves it, ${where}`);
+  spawnSync("git", [how, "--abort"], { cwd: root, stdio: "ignore" });
+  const where = conflicts.length > 0 ? `these files conflict: ${conflicts.join(", ")}` : (done.stderr || done.stdout).trim().split("\n").at(-1);
+  throw new Refusal(`the ${how} of ${unit.branch} ${merging ? "with" : "onto"} ${target} stopped on a conflict, so it was aborted and the branch is as it was; ${where}. To go on: run git merge ${target}, resolve those files, commit the merge, then run ${pbCommand("unit status")}; G:publish shows you what was resolved`);
 }
 
 // The patch-id of a commit's change. run reads the diff with the shared output limit, past the default 1 MB.
@@ -2885,13 +2893,33 @@ function remappedUnit(root, unit, result) {
   const gitLines = (args) => runGit(root, args, { context: "nothing was written" }).split("\n").filter(Boolean);
   const range = `${result.baseSha}..HEAD`;
   const rangeCommits = gitLines(["rev-list", "--reverse", range]).map((sha) => ({ sha, patchId: patchIdOf(root, sha) }));
-  const merges = gitLines(["rev-list", "--merges", range]);
+  const { foreignMerges, baseMerges } = mergesIn(root, range, [result.baseSha, unit.baseSha]);
   const recorded = unit.commits.map((sha) => ({ sha, patchId: patchIdOf(root, sha) }));
-  const { mapping, adopted } = refusingAs(() => remapCommits({ recorded, range: rangeCommits, merges }));
+  const { mapping, adopted } = refusingAs(() => remapCommits({ recorded, range: rangeCommits, foreignMerges }));
   const remap = (sha) => mapping[sha] ?? (sha === unit.baseSha ? result.baseSha : sha);
   const humanCommits = [...(unit.humanCommits ?? []).map(remap), ...adopted];
   const remapped = { ...unit, commits: [...unit.commits.map(remap), ...adopted], tasks: unit.tasks.map((task) => ({ ...task, headSha: remap(task.headSha) })) };
-  return { unit: humanCommits.length === 0 ? remapped : { ...remapped, humanCommits }, adopted };
+  return { unit: withBaseMerges(root, humanCommits.length === 0 ? remapped : { ...remapped, humanCommits }, baseMerges), adopted };
+}
+
+// The merge commits of a range, told apart: a two-parent merge with at most one parent outside the base brings the base
+// in; every other merge brings in something pb never saw.
+function mergesIn(root, range, baseShas) {
+  const onBase = (sha) => baseShas.some((base) => tryGit(root, ["merge-base", "--is-ancestor", sha, base]) !== null);
+  const merges = runGit(root, ["rev-list", "--merges", "--parents", range], { context: "nothing was written" }).split("\n").filter(Boolean).map((line) => line.split(" "));
+  const bringsBase = ([, ...parents]) => parents.length === 2 && parents.filter((parent) => !onBase(parent)).length <= 1;
+  return { baseMerges: merges.filter(bringsBase).map(([sha]) => sha).reverse(), foreignMerges: merges.filter((merge) => !bringsBase(merge)).map(([sha]) => sha) };
+}
+
+// The unit's base merges, each with the files whose merged content is not what git would have made by itself: those were
+// written by hand, so no review has seen them.
+function withBaseMerges(root, unit, shas) {
+  const known = unit.baseMerges ?? [];
+  const fresh = shas.filter((sha) => !known.some((merge) => merge.sha === sha)).map((sha) => ({
+    sha,
+    resolved: runGit(root, ["log", "-1", "--remerge-diff", "--name-only", "--format=", sha], { context: "nothing was written" }).split("\n").filter(Boolean),
+  }));
+  return fresh.length === 0 ? unit : { ...unit, baseMerges: [...known, ...fresh] };
 }
 
 // The full suite at the rebased HEAD, recorded as passed and the head it ran at.
