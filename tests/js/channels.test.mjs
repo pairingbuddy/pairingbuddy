@@ -3,7 +3,7 @@ import "./isolated-tmpdir.mjs";
 import { after, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -99,5 +99,18 @@ describe("channel guard hook", () => {
     const dirs = setup();
     rmSync(join(dirs.configDir, "settings.json"));
     assert.equal(guard("UserPromptSubmit", dirs), null);
+  });
+});
+
+describe("marketplace entries", () => {
+  // A "github" source is cloned over SSH, so an install fails on a machine with no GitHub SSH key.
+  test("documents both channels as HTTPS sources", () => {
+    const doc = readFileSync(join(ROOT, "CONTRIBUTING.md"), "utf8");
+    const block = doc.slice(doc.indexOf("### Updating the Marketplace")).match(/```json\n([\s\S]*?)```/)[1];
+    const entries = JSON.parse(`[${block}]`);
+    assert.deepEqual(
+      entries.map(({ source }) => [source.source, source.url]),
+      [STABLE, EXPERIMENTAL].map(() => ["url", "https://github.com/pairingbuddy/pairingbuddy.git"]),
+    );
   });
 });

@@ -187,18 +187,18 @@ Both tags carry the same `plugin.json` name, `pairingbuddy`, so skills, agents a
 
 ### Updating the Marketplace
 
-The two entries, with neither `version` set (the tag's `plugin.json` version governs updates):
+The two entries, with neither `version` set (the tag's `plugin.json` version governs updates). Keep `"source": "url"` with the HTTPS address: a `"github"` source is cloned over SSH, so the install fails on a machine with no GitHub SSH key.
 
 ```json
 {
   "name": "pairingbuddy",
-  "source": { "source": "github", "repo": "pairingbuddy/pairingbuddy", "ref": "vX.Y.Z" },
+  "source": { "source": "url", "url": "https://github.com/pairingbuddy/pairingbuddy.git", "ref": "vX.Y.Z" },
   "description": "Pairing Buddy, your pair-programming companion. Stable channel: release tags only.",
   "strict": true
 },
 {
   "name": "pairingbuddy-experimental",
-  "source": { "source": "github", "repo": "pairingbuddy/pairingbuddy", "ref": "vX.Y.Z-exp.N" },
+  "source": { "source": "url", "url": "https://github.com/pairingbuddy/pairingbuddy.git", "ref": "vX.Y.Z-exp.N" },
   "description": "Pairing Buddy, experimental channel: tags that passed the full suite and a smoke run. Turn stable off first.",
   "strict": true
 }
