@@ -54,10 +54,63 @@ import { refusalSummary, runSummary } from "../shared-node/run-summary.mjs";
 import { PrLintRunRefused, listRepoLabels, prBodyPath, prLintPath, newestDraftKey, readDraftArtifact, readPrSubject, readUnit, refreshBodyPathOf, refreshPathOf, runPrLint, sha256 } from "../shared-node/pr-lint-run.mjs";
 import { PROPOSABLE, ProposalRefused, parsedValue, readProposals, valueAt, withValue, writeProposals } from "../shared-node/config-propose.mjs";
 import { APPROVAL_GATE, CONFIG_GATE, CONFIG_WAIT_LINE, TYPED_FALLBACKS, approvalQuestion, configQuestion } from "../shared-node/config-wait.mjs";
-import { VERB_CLASSES, ensureShim, humanCommand, matchVerb, pbCommand, shaMismatchRemedy, typedCommand } from "../shared-node/verbs.mjs";
+import { VERB_CLASSES, ensureShim, humanCommand, isHelpLine, matchVerb, pbCommand, shaMismatchRemedy, typedCommand } from "../shared-node/verbs.mjs";
 
 export { KINDS };
 const RUN_OPEN_KINDS = KINDS.filter((k) => k !== "refresh");
+
+// The one line each verb's usage error names, and what pb --help and pb <verb> --help print, so the two never drift.
+export const USAGE = {
+  rollback: "pb rollback --from <key> | pb rollback --artifact --from <key>",
+  snapshot: "pb snapshot",
+  "unit open": "pb unit open --type <type> --slug <slug> [--branch <name>] [--plan <plan.md>]",
+  "unit fix": "pb unit fix (with the pull request's branch checked out)",
+  "unit status": "pb unit status",
+  "unit rebase": "pb unit rebase",
+  "git doctor": "pb git doctor",
+  "pr lint": "pb pr lint",
+  "run open": `pb run open --kind ${RUN_OPEN_KINDS.join("|")} | pb run open --kind code [--plan <plan.md>]`,
+  "pr refresh": "pb pr refresh",
+  "gate eval": "pb gate eval",
+  "human approve": "pb human approve <gate>",
+  "human abandon": "pb human abandon",
+  "human reopen": "pb human reopen --plan <plan.md>",
+  "human cut-test": "pb human cut-test <test_id>... --reason '<why>'",
+  "human adopt": "pb human adopt [--force]",
+  "human approve-config": "pb human approve-config",
+  "human accept": "pb human accept [--legacy <unit> --plan <plan.md>]",
+  "human answer": "pb human answer <question number> <your answer>",
+  "human config": "pb human config apply|refuse <n>",
+  "human leak": "pb human leak allow <n>",
+  "human task": "pb human task done <task number or title> [--plan <plan.md>] | pb human task skip <task number or title> [reason] [--plan <plan.md>]",
+  "human allow-folder": "pb human allow-folder add <folder> | remove <folder> | list",
+  test: "pb test [--full | --baseline]",
+  checkpoint: `pb checkpoint --step ${checkpointVerbSteps().join("|")} --from <key>`,
+  "plan next": "pb plan next <plan.md> [--dry-run]",
+  "question settle": "pb question settle <n> --rework | --keep",
+  "question add": "pb question add --text <words>",
+  "config propose": "pb config propose <test-config.json|git-config.json> <key> <value> --reason <words>",
+  checks: "pb checks",
+  "final-check": "pb final-check <id> --pass|--fail --note <what happened>",
+  "guidance record": "pb guidance record --mode auto|human --kept <n> --dropped <n> [--doubt <words>]",
+  "stage finish": "pb stage finish",
+  "stage stop": `pb stage stop ${Object.keys(STAGE_STOP_REASONS).join("|")}`,
+  "tdd state": "pb tdd state",
+  "refactor state": "pb refactor state",
+  "spike state": "pb spike state",
+  "spike write": "pb spike write",
+  "spike setup": "pb spike setup",
+  "stage fail": "pb stage fail",
+  "stage release": "pb stage release",
+  "stage report": "pb stage report",
+  "artifact check": "pb artifact check <key>",
+  status: "pb status [--action] [--json]",
+  "task end": "pb task end",
+  publish: "pb publish",
+};
+
+const usageLine = (verb) => `usage: ${USAGE[verb]}`;
+const usageError = (verb) => new UsageError(usageLine(verb));
 
 const PLUGIN_ROOT = fileURLToPath(new URL("..", import.meta.url)).replace(/\/$/, "");
 
@@ -107,7 +160,7 @@ function assertBranchNotProtected(gitConfig, root, branch, action, hint = "") {
 function parseKind(args) {
   const i = args.indexOf("--kind");
   const kind = i === -1 ? undefined : args[i + 1];
-  if (!RUN_OPEN_KINDS.includes(kind)) throw new UsageError(`usage: pb run open --kind ${RUN_OPEN_KINDS.join("|")}`);
+  if (!RUN_OPEN_KINDS.includes(kind)) throw usageError("run open");
   return kind;
 }
 
@@ -280,7 +333,7 @@ function runOpen(args) {
   const kind = parseKind(args);
   const planPath = flagValue(args, "--plan");
   const hasPlan = args.includes("--plan");
-  if (hasPlan && (kind !== "code" || planPath === undefined || planPath.startsWith("-"))) throw new UsageError("usage: pb run open --kind code [--plan <plan.md>]");
+  if (hasPlan && (kind !== "code" || planPath === undefined || planPath.startsWith("-"))) throw usageError("run open");
   const root = toplevel();
   assertNotStopped(root);
   if (kind === "publish") assertPublishable(root);
@@ -509,7 +562,7 @@ function writeWhole(path, text) {
 
 // Takes no arguments: the gate comes from the ledger, and the policy from what the gate hook recorded.
 function gateEval(args) {
-  if (args.length > 0) throw new UsageError("usage: pb gate eval");
+  if (args.length > 0) throw usageError("gate eval");
   const { root, path } = runLedgerPath();
   const current = readLedger(path);
   const { needsHuman } = current;
@@ -693,7 +746,7 @@ function repeatedAfter(contract, ledger, gate, root) {
 }
 
 function humanApprove(args) {
-  if (args.length !== 1) throw new UsageError("usage: pb human approve <gate>");
+  if (args.length !== 1) throw usageError("human approve");
   const [gate] = args;
   const { root, path } = runLedgerPath();
   updateLedger(path, (ledger) => approved(ledger, gate, root));
@@ -765,7 +818,7 @@ function humanCutTest(args) {
   const reasonAt = args.indexOf("--reason");
   const reason = reasonAt === -1 ? undefined : args[reasonAt + 1];
   const ids = reasonAt === -1 ? args : args.slice(0, reasonAt);
-  if (ids.length === 0 || !reason?.trim() || reason.startsWith("--") || args.length !== ids.length + 2) throw new UsageError("usage: pb human cut-test <test_id>... --reason '<why>'");
+  if (ids.length === 0 || !reason?.trim() || reason.startsWith("--") || args.length !== ids.length + 2) throw usageError("human cut-test");
   const { root, path } = runLedgerPath("no run here, so there is no test to cut");
   const ledger = readLedger(path);
   if (isPublishRun(ledger) || isRefreshRun(ledger)) throw new Refusal("this run publishes, so it has no tests to cut. Nothing was touched");
@@ -790,7 +843,7 @@ function humanCutTest(args) {
 // with all its commits on HEAD; then run/unit.json is written again with those records, as the unit had before the close.
 function humanReopen(args) {
   const plan = flagValue(args, "--plan");
-  if (!plan || plan.startsWith("--") || args.length !== 2) throw new UsageError("usage: pb human reopen --plan <plan.md>");
+  if (!plan || plan.startsWith("--") || args.length !== 2) throw usageError("human reopen");
   const root = toplevel();
   if (existsSync(unitPathOf(root))) throw new Refusal("a unit is already open (run/unit.json exists); nothing was touched");
   if (existsSync(taskDirOf(root))) throw new Refusal("a task is in flight (run/task exists), so no unit can be reopened; nothing was touched");
@@ -820,7 +873,7 @@ function humanReopen(args) {
 
 // Leaves the unit: everything under run/ goes except run/.gitignore. Commits, branch and working tree are not touched.
 function humanAbandon(args) {
-  if (args.length > 0) throw new UsageError("usage: pb human abandon");
+  if (args.length > 0) throw usageError("human abandon");
   const runDir = join(findRunRoot(process.cwd()) ?? toplevel(), ".pairingbuddy", "run");
   const names = abandonRun(runDir);
   if (names.length === 0) return { ok: true, result: "nothing-to-abandon", removed: [], message: "nothing to abandon: no unit or task is open" };
@@ -831,7 +884,7 @@ const minutesSince = (lastSeen) => Math.floor(ownerAgeMs(lastSeen) / 60_000);
 
 // Refuses when no run is open; a run with no owner has nothing to adopt, so that is an ok no-op.
 function humanAdopt(args) {
-  if (args.some((arg) => arg !== "--force")) throw new UsageError("usage: pb human adopt [--force]");
+  if (args.some((arg) => arg !== "--force")) throw usageError("human adopt");
   const force = args.includes("--force");
   const { root, path } = runLedgerPath("no run is open: nothing to adopt");
   const { owner } = readLedger(path);
@@ -852,7 +905,7 @@ function humanAdopt(args) {
 
 // Records that the human has seen this task's config diff. It lives in the task's ledger, so it goes with the task.
 function humanApproveConfig(args) {
-  if (args.length > 0) throw new UsageError("usage: pb human approve-config");
+  if (args.length > 0) throw usageError("human approve-config");
   const { path } = runLedgerPath();
   const ledger = readLedger(path);
   if (ledger.taskType !== "config_change") throw new Refusal(`no approval needed: this task is ${ledger.taskType ?? "not typed"}, not a config_change`);
@@ -928,7 +981,7 @@ function acceptLegacy(unit, plan) {
 function legacyArgs(args) {
   const [flag, unit, planFlag, plan] = args;
   const ok = args.length === 4 && flag === "--legacy" && planFlag === "--plan" && !unit.startsWith("-") && !plan.startsWith("-");
-  if (!ok) throw new UsageError("usage: pb human accept [--legacy <unit> --plan <plan.md>]");
+  if (!ok) throw usageError("human accept");
   return [unit, plan];
 }
 
@@ -949,7 +1002,7 @@ function answeredConfigWait(path) {
 // the gate refuses pb human from a model.
 function humanAnswer(args) {
   const [number, ...words] = args;
-  if (!/^\d+$/.test(number ?? "") || words.length === 0) throw new UsageError("usage: pb human answer <question number> <your answer>");
+  if (!/^\d+$/.test(number ?? "") || words.length === 0) throw usageError("human answer");
   const n = Number(number);
   try {
     const { open } = answerQuestionInUnit(toplevel(), n, words.join(" "));
@@ -964,7 +1017,7 @@ function humanAnswer(args) {
 // to the plan, --keep only records it.
 function questionSettle(args) {
   const [number, flag] = args;
-  if (!/^\d+$/.test(number ?? "") || !["--rework", "--keep"].includes(flag) || args.length !== 2) throw new UsageError("usage: pb question settle <n> --rework | --keep");
+  if (!/^\d+$/.test(number ?? "") || !["--rework", "--keep"].includes(flag) || args.length !== 2) throw usageError("question settle");
   const root = toplevel();
   if (openRunOf(root) !== null) throw new Refusal("a task's run is open, so the answer waits: answers are settled between tasks, when pb plan next asks. Nothing was touched");
   const n = Number(number);
@@ -983,7 +1036,7 @@ function questionSettle(args) {
 const taskTitleOf = (ledger) => ledger.plan?.title || String(ledger.task?.description ?? ledger.task ?? "").split("\n")[0];
 
 function questionAdd(args) {
-  const usage = "usage: pb question add --text <words>";
+  const usage = usageLine("question add");
   const at = args.indexOf("--text");
   const text = at === -1 ? "" : args.slice(at + 1).join(" ").trim();
   if (at !== 0 || text === "") throw new UsageError(usage);
@@ -1016,7 +1069,7 @@ function proposedFile(root, file, key, value) {
 
 // pb checks: the project's own checks (typecheck, lint, format) that the full suite does not run.
 function checks(args) {
-  if (args.length > 0) throw new UsageError("usage: pb checks");
+  if (args.length > 0) throw usageError("checks");
   const root = toplevel();
   const config = JSON.parse(readFileSync(join(root, ".pairingbuddy", "test-config.json"), "utf8"));
   const missing = missingChecks(config, root);
@@ -1028,7 +1081,7 @@ function checks(args) {
 // pb config propose <file> <key> <value> --reason <words>: a change to a config file a run protects, kept pending until
 // the human types pb human config apply. Nothing is written to the file here.
 function configPropose(args) {
-  const usage = "usage: pb config propose <test-config.json|git-config.json> <key> <value> --reason <words>";
+  const usage = usageLine("config propose");
   const [file, key, value, flag, ...reasonWords] = args;
   const reason = reasonWords.join(" ").trim();
   if (!PROPOSABLE.includes(file) || !key || value === undefined || flag !== "--reason" || reason === "") throw new UsageError(usage);
@@ -1052,7 +1105,7 @@ function configPropose(args) {
 function humanConfig(args) {
   const [action, number] = args;
   const n = Number(number);
-  if (!["apply", "refuse"].includes(action) || !Number.isInteger(n) || args.length !== 2) throw new UsageError("usage: pb human config apply|refuse <n>");
+  if (!["apply", "refuse"].includes(action) || !Number.isInteger(n) || args.length !== 2) throw usageError("human config");
   const root = toplevel();
   const proposals = readProposals(root);
   const proposal = proposals[n - 1];
@@ -1100,7 +1153,7 @@ function recordHomeRepo(root) {
 function humanLeak(args) {
   const [action, number] = args;
   const n = Number(number);
-  if (action !== "allow" || !Number.isInteger(n) || args.length !== 2) throw new UsageError("usage: pb human leak allow <n>");
+  if (action !== "allow" || !Number.isInteger(n) || args.length !== 2) throw usageError("human leak");
   const runDir = join(toplevel(), ".pairingbuddy", "run");
   const finding = existsSync(runDir) ? allowLeak(runDir, n) : null;
   if (finding === null) throw new Refusal(`there is no leak finding ${n} from the last pb publish. Nothing was allowed`);
@@ -1112,7 +1165,7 @@ function humanLeak(args) {
 function humanAllowFolder(args) {
   const [action, path] = args;
   const ok = (action === "list" && args.length === 1) || ((action === "add" || action === "remove") && args.length === 2 && path !== "");
-  if (!ok) throw new UsageError("usage: pb human allow-folder add <folder> | remove <folder> | list");
+  if (!ok) throw usageError("human allow-folder");
   if (action === "list") return { ok: true, folders: allowedFolders() };
   const folder = resolve(path.replace(/^~(?=\/|$)/, homedir()));
   if (action === "remove") {
@@ -1131,7 +1184,7 @@ function humanAllowFolder(args) {
 const TASK_NUMBER = /^Task\s+(\d+[a-z]?)\b/i;
 
 function humanTaskArgs(args) {
-  const usage = "usage: pb human task done <task number or title> [--plan <plan.md>] | pb human task skip <task number or title> [reason] [--plan <plan.md>]";
+  const usage = usageLine("human task");
   const at = args.indexOf("--plan");
   const plan = at === -1 ? null : (args[at + 1] ?? "");
   const [action, which, ...reason] = at === -1 ? args : [...args.slice(0, at), ...args.slice(at + 2)];
@@ -1172,7 +1225,7 @@ function humanTask(args) {
 // run no test covers), kept on the run's ledger, newest last. A failed one is no doubt for the inbox: G:task-end asks the
 // human while it stands, under auto too, and the report shows each result.
 function finalCheck(args) {
-  const usage = "usage: pb final-check <id> --pass|--fail --note <what happened>";
+  const usage = usageLine("final-check");
   const [id, verdict] = args;
   const at = args.indexOf("--note");
   const note = at === -1 ? "" : args.slice(at + 1).join(" ").trim();
@@ -1186,7 +1239,7 @@ function finalCheck(args) {
 // pb guidance record --mode auto|human --kept N --dropped M [--doubt <words>]: the curating-guidance skill's record of how it
 // carried the guidance over, kept on the open unit until pb run open moves it onto the task's run.
 function guidanceRecord(args) {
-  const usage = "usage: pb guidance record --mode auto|human --kept <n> --dropped <n> [--doubt <words>]";
+  const usage = usageLine("guidance record");
   const mode = flagValue(args, "--mode");
   const [kept, dropped] = ["--kept", "--dropped"].map((flag) => flagValue(args, flag));
   if (!["auto", "human"].includes(mode) || ![kept, dropped].every((n) => /^\d+$/.test(n ?? ""))) throw new UsageError(usage);
@@ -1226,7 +1279,7 @@ function runKind(args) {
   if (args.length === 0) return null;
   if (args.length === 1 && args[0] === "--full") return "full";
   if (args.length === 1 && args[0] === "--baseline") return "baseline";
-  throw new UsageError("usage: pb test [--full | --baseline]");
+  throw usageError("test");
 }
 
 function testPlans(kind, config, root, stage) {
@@ -1253,7 +1306,7 @@ async function runTests(args) {
 function parseCheckpoint(args) {
   const [stepFlag, step, fromFlag, key] = args;
   if (args.length !== 4 || stepFlag !== "--step" || fromFlag !== "--from" || !isCheckpointCall(step, key)) {
-    throw new UsageError(`usage: pb checkpoint --step ${checkpointVerbSteps().join("|")} --from <key>`);
+    throw usageError("checkpoint");
   }
   return { step, key };
 }
@@ -1851,7 +1904,7 @@ function noteRefusal(path, step, key, text) {
 }
 
 function assertNoArgs(args, verb) {
-  if (args.length > 0) throw new UsageError(`usage: pb ${verb}`);
+  if (args.length > 0) throw usageError(verb);
 }
 
 function assertStageActive(ledger, verb) {
@@ -1900,7 +1953,7 @@ function configRetype(artifactsDir, { name, attempt }) {
 
 // A stage's script stops a run this way, because it has no shell of its own. The first stop stands: it says why.
 function stageStop(args) {
-  if (args.length !== 1 || !Object.hasOwn(STAGE_STOP_REASONS, args[0])) throw new UsageError(`usage: pb stage stop ${Object.keys(STAGE_STOP_REASONS).join("|")}`);
+  if (args.length !== 1 || !Object.hasOwn(STAGE_STOP_REASONS, args[0])) throw usageError("stage stop");
   const code = args[0];
   const reason = STAGE_STOP_REASONS[code];
   let stop;
@@ -1940,7 +1993,7 @@ const doneAt = ({ perTest = {} }, step) => Object.keys(perTest).filter((id) => p
 // or a stop, since RED, GREEN and stage finish each read the ledger again. It reads the pinned test config, so a changed
 // config hash refuses here just as RED and GREEN do.
 function tddState(args) {
-  if (args.length > 0) throw new UsageError("usage: pb tdd state");
+  if (args.length > 0) throw usageError("tdd state");
   const { root, path } = runLedgerPath();
   const ledger = readLedger(path);
   assertStageActive(ledger, "report on");
@@ -1952,7 +2005,7 @@ function tddState(args) {
 
 // What the refactor-apply stage cannot see for itself: the scope's issues as numbered steps, code issues first.
 function refactorState(args) {
-  if (args.length > 0) throw new UsageError("usage: pb refactor state");
+  if (args.length > 0) throw usageError("refactor state");
   const { root, path } = runLedgerPath();
   const ledger = readLedger(path);
   assertStageActive(ledger, "report on");
@@ -1972,7 +2025,7 @@ function spikeFindings(ledger, units) {
 
 // What the spike unit stage cannot see for itself: the unit ids, which are explored, and the first unexplored unit.
 function spikeState(args) {
-  if (args.length > 0) throw new UsageError("usage: pb spike state");
+  if (args.length > 0) throw usageError("spike state");
   const { root, ledger } = spikeLedger("state");
   assertStageActive(ledger, "report on");
   const { units } = readSpikeSetup(root);
@@ -2066,7 +2119,7 @@ function stageReport(args) {
 }
 
 function parseArtifactKey(args) {
-  if (args.length !== 1 || !isKey(args[0])) throw new UsageError("usage: pb artifact check <key>");
+  if (args.length !== 1 || !isKey(args[0])) throw usageError("artifact check");
   return args[0];
 }
 
@@ -2109,7 +2162,7 @@ function hasRun() {
 }
 
 function status(args) {
-  if (args.some((arg) => arg !== "--action" && arg !== "--json") || new Set(args).size !== args.length) throw new UsageError("usage: pb status [--action] [--json]");
+  if (args.some((arg) => arg !== "--action" && arg !== "--json") || new Set(args).size !== args.length) throw usageError("status");
   const withAction = args.includes("--action");
   // No run yet is a normal answer for the one asking what to do next, so it is no refusal, which a session shows as an error.
   if (withAction && !hasRun()) return noRunAnswer();
@@ -2199,7 +2252,7 @@ function answersToSettle(root) {
 function planNext(args) {
   const paths = args.filter((a) => !a.startsWith("-"));
   const dryRun = args.includes("--dry-run");
-  if (paths.length !== 1 || args.some((a) => a.startsWith("-") && a !== "--dry-run")) throw new UsageError("usage: pb plan next <plan.md> [--dry-run]");
+  if (paths.length !== 1 || args.some((a) => a.startsWith("-") && a !== "--dry-run")) throw usageError("plan next");
   const [plan] = paths;
   if (!dryRun) {
     const { root, context, next, stop } = planStepOf(plan);
@@ -3027,7 +3080,7 @@ function reconciledUnit(unit, result) {
 function unitOpen(args) {
   const type = flagValue(args, "--type");
   const slug = flagValue(args, "--slug");
-  const usage = "usage: pb unit open --type <type> --slug <slug> [--branch <name>] [--plan <plan.md>]";
+  const usage = usageLine("unit open");
   if (args.includes("--yes")) throw new UsageError(`--yes is no longer accepted: pb unit open has no confirm step. ${usage}`);
   if (!type || !slug) throw new UsageError(usage);
   const plan = args.includes("--plan") ? flagValue(args, "--plan") : null;
@@ -3075,7 +3128,7 @@ function unitOpen(args) {
 // pb unit fix: a unit on a published branch whose pull request is still open, for a fix the PR needs (its CI failed, a
 // reviewer asked). The unit's work is only the commits past the PR's head, and publish pushes them to the same PR.
 function unitFix(args) {
-  if (args.length > 0) throw new UsageError("usage: pb unit fix (with the pull request's branch checked out)");
+  if (args.length > 0) throw usageError("unit fix");
   const root = toplevel();
   if (existsSync(unitPathOf(root))) throw new Refusal("a unit is already open (run/unit.json exists); nothing was touched");
   if (existsSync(taskDirOf(root))) throw new Refusal("a task is in flight (run/task exists), so no unit can open; nothing was touched");
@@ -3459,7 +3512,7 @@ function assertTreeRollsBack(root, record, own, ledger, key, repeated, dirty, ho
 // approach, which is record-only (no git work) when none of its own paths is dirty.
 // The inputs are all read and every refusal is checked before anything moves, so a refusal or a missing checker artifact changes nothing.
 function rollback(args) {
-  const usage = "usage: pb rollback --from <key> | pb rollback --artifact --from <key>";
+  const usage = usageLine("rollback");
   const parsed = parseRollbackArgs(args);
   if (parsed === null) throw new UsageError(usage);
   const { artifactForm, key } = parsed;
@@ -3648,10 +3701,30 @@ function keptWait(name, e) {
   return e;
 }
 
+// The verbs pb names to a session: the human's own lines reach the human through the views, not through a listing.
+const listedVerbs = () => Object.keys(VERBS).filter((verb) => !VERB_CLASSES.human.includes(verb));
+const helpList = (verbs) => ["pb verbs (pb <verb> --help shows one):", ...verbs.map((verb) => `  ${USAGE[verb]}`)].join("\n");
+
+// What pb prints for a help line (shared-node/verbs.mjs), else null. A first word that starts no verb falls through to the
+// unknown-verb error, which lists them all.
+function helpFor(argv) {
+  if (!isHelpLine(argv)) return null;
+  if (argv.length === 1) return helpList(listedVerbs());
+  const name = matchVerb(argv);
+  if (name !== undefined) return usageLine(name);
+  const verbs = listedVerbs().filter((verb) => verb.split(" ")[0] === argv[0]);
+  return verbs.length > 0 ? helpList(verbs) : null;
+}
+
 async function main(argv) {
+  const help = helpFor(argv);
+  if (help !== null) {
+    console.log(help);
+    return;
+  }
   const name = matchVerb(argv);
   if (!Object.hasOwn(VERBS, name)) {
-    const known = Object.keys(VERBS).filter((verb) => !VERB_CLASSES.human.includes(verb));
+    const known = listedVerbs();
     throw new UsageError(`unknown verb: ${argv.slice(0, 2).join(" ") || "(none)"}. Known: ${known.join(", ")}`);
   }
   const result = await runVerb(name, argv.slice(name.split(" ").length));

@@ -224,6 +224,7 @@ JS_TEST_FILES = [
     "tests/js/pb-human-cut-test.test.mjs",
     "tests/js/pb-human-reopen.test.mjs",
     "tests/js/pb-question-add.test.mjs",
+    "tests/js/pb-help.test.mjs",
     "tests/js/publish-retry-stop.test.mjs",
     "tests/js/smoke-s9.test.mjs",
     "tests/js/solo-exit-report.test.mjs",
