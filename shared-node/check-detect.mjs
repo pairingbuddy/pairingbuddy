@@ -1,7 +1,7 @@
 // The checks a project runs besides its tests: the typecheck, lint and format scripts of the packages pb's tests and
 // sources belong to, and ruff or mypy for a Python project. pb never edits test-config.json with them: it names the
 // ones lint_commands leaves out, and the human adds them. Node built-ins only.
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join, posix } from "node:path";
 
 const CHECK_SCRIPT = /^(type-?check|check-types|tsc|lint|lint:check|format:check|check)$/;
@@ -36,11 +36,83 @@ function foldersOf(config) {
   return [...folders].sort();
 }
 
+// The package manager of a folder: its own lock, else the repo root's, else npm.
+const managerOf = (root, folder) => [folder, "."].map((at) => LOCKS.find(([lock]) => existsSync(join(root, at, lock)))?.[1]).find(Boolean) ?? "npm";
+
+const checkScripts = (scripts) => Object.entries(scripts ?? {}).filter(([name, script]) => CHECK_SCRIPT.test(name) && !FIXES_FILES.test(script)).map(([name]) => name);
+
+// A pnpm-workspace.yaml's package globs: its packages list, one "- glob" a line, comments and negations left out.
+function pnpmGlobs(text) {
+  const globs = [];
+  let inPackages = false;
+  for (const line of text.split("\n")) {
+    if (/^\S/.test(line)) inPackages = /^packages:\s*$/.test(line);
+    const item = inPackages ? line.match(/^\s+-\s+["']?([^"'#\s]+)["']?/) : null;
+    if (item && !item[1].startsWith("!")) globs.push(item[1]);
+  }
+  return globs;
+}
+
+// A glob's folders, relative to the repo root: a plain path, or one whose last part is * (each folder in it).
+function membersOf(root, folder, globs) {
+  return globs.flatMap((glob) => {
+    const path = posix.normalize(posix.join(folder, glob.replace(/\/$/, "")));
+    if (!path.endsWith("/*")) return [path];
+    const parent = path.slice(0, -2);
+    try {
+      return readdirSync(join(root, parent), { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => posix.join(parent, entry.name)).sort();
+    } catch {
+      return [];
+    }
+  }).filter((member) => existsSync(join(root, member, "package.json")));
+}
+
+// package.json's workspaces: a list of globs, or { packages: [...] }.
+const packageGlobs = (manifest) => {
+  const globs = Array.isArray(manifest?.workspaces) ? manifest.workspaces : manifest?.workspaces?.packages;
+  return Array.isArray(globs) ? globs.filter((glob) => typeof glob === "string" && !glob.startsWith("!")) : null;
+};
+
+// The workspace a folder roots, or null: its member folders and package manager.
+function workspaceAt(root, folder) {
+  const yaml = read(join(root, folder, "pnpm-workspace.yaml"));
+  if (yaml !== null) return { folder, manager: "pnpm", members: membersOf(root, folder, pnpmGlobs(yaml)) };
+  const globs = packageGlobs(jsonOf(join(root, folder, "package.json")));
+  return globs === null ? null : { folder, manager: managerOf(root, folder), members: membersOf(root, folder, globs) };
+}
+
+// A run of one script in every member that has it. yarn has no form every version takes, so it runs member by member.
+const RECURSIVE = {
+  pnpm: (folder, name) => [`pnpm${folder === "." ? "" : ` --dir ${folder}`} -r --if-present run ${name}`],
+  npm: (folder, name) => [`npm${folder === "." ? "" : ` --prefix ${folder}`} run ${name} --workspaces --if-present`],
+  yarn: (folder, name, members) => members.map((member) => runIn("yarn", member, name)),
+};
+
+const runIn = (manager, folder, name) => (folder === "." ? `${manager} run ${name}` : `${manager} ${IN_FOLDER[manager]} ${folder} run ${name}`);
+
+// One check per script name across a workspace: the root's own script when it has one, which the project wrote to cover
+// the workspace, else the members' scripts run recursively. Each names the members whose script it runs and the members
+// with no such script; a root script's reach is the project's own, so it names none.
+function workspaceChecks(root, workspace) {
+  const own = checkScripts(jsonOf(join(root, workspace.folder, "package.json"))?.scripts);
+  const members = [...workspace.members].sort();
+  const scripts = Object.fromEntries(members.map((member) => [member, checkScripts(jsonOf(join(root, member, "package.json"))?.scripts)]));
+  const names = [...new Set([...own, ...Object.values(scripts).flat()])].sort();
+  return names.flatMap((name) => {
+    if (own.includes(name)) return [{ check: runIn(workspace.manager, workspace.folder, name) }];
+    const covers = members.filter((member) => scripts[member].includes(name));
+    const none = members.filter((member) => !covers.includes(member));
+    return RECURSIVE[workspace.manager](workspace.folder, name, covers).map((check) => ({ check, covers, none }));
+  });
+}
+
+// Every check the project's scripts give, each { check } or, in a workspace, { check, covers, none }.
 function scriptChecks(config, root) {
-  const manager = LOCKS.find(([lock]) => existsSync(join(root, lock)))?.[1] ?? "npm";
-  return foldersOf(config).flatMap((folder) => Object.entries(jsonOf(join(root, folder, "package.json"))?.scripts ?? {})
-    .filter(([name, script]) => CHECK_SCRIPT.test(name) && !FIXES_FILES.test(script))
-    .map(([name]) => (folder === "." ? `${manager} run ${name}` : `${manager} ${IN_FOLDER[manager]} ${folder} run ${name}`)));
+  const folders = foldersOf(config);
+  const workspaces = folders.map((folder) => workspaceAt(root, folder)).filter(Boolean);
+  const inWorkspace = (folder) => workspaces.some(({ folder: at, members }) => at === folder || members.includes(folder));
+  const own = folders.filter((folder) => !inWorkspace(folder)).flatMap((folder) => checkScripts(jsonOf(join(root, folder, "package.json"))?.scripts).map((name) => ({ check: runIn(managerOf(root, folder), folder, name) })));
+  return [...own, ...workspaces.flatMap((workspace) => workspaceChecks(root, workspace))];
 }
 
 function pythonChecks(root) {
@@ -52,5 +124,8 @@ function pythonChecks(root) {
 // The project's checks that test-config.json's lint_commands does not run.
 export function missingChecks(config, root) {
   const configured = new Set((config.lint_commands ?? []).map((command) => String(command).replace(/\s+/g, " ").trim()));
-  return [...scriptChecks(config, root), ...pythonChecks(root)].filter((check) => !configured.has(check));
+  return [...scriptChecks(config, root).map(({ check }) => check), ...pythonChecks(root)].filter((check) => !configured.has(check));
 }
+
+// What each workspace check reaches: the members it runs in (covers) and those with no such script (none).
+export const checkCoverage = (config, root) => scriptChecks(config, root).filter(({ covers }) => covers !== undefined);
