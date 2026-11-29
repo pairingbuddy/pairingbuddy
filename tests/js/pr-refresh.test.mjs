@@ -281,9 +281,9 @@ test("rollback-artifact-in-refresh", () => {
   assert.equal(existsSync(join(runDir, "task", "rejected", `${fixKey}.json`)), true, "the redraft is in rejected/");
   assert.equal(readFileSync(join(runDir, "pr-body.md"), "utf8"), CLEAN_BODY, "the first draft's body is back in pr-body.md");
   const ledger = JSON.parse(readFileSync(join(runDir, "task", "ledger.json"), "utf8"));
-  assert.deepEqual(ledger.fixes.rollbacks, [{ key: fixKey, kind: "artifact", ref: null, sha: null, base: null }], "the rollback is recorded in the ledger");
+  assert.deepEqual(ledger.fixes.rollbacks, [{ key: fixKey, kind: "lint", ref: null, sha: null, base: null }], "the rollback is recorded in the ledger");
   const out = JSON.parse(result.stdout);
-  assert.deepEqual({ failedAttempts: out.failedAttempts, maxAttempts: out.maxAttempts }, { failedAttempts: 1, maxAttempts: 5 }, "it counts one failed attempt toward the cap of 5");
+  assert.deepEqual({ failedAttempts: out.failedAttempts, maxAttempts: out.maxAttempts }, { failedAttempts: 0, maxAttempts: 5 }, "a lint-refused draft uses no fix attempt");
   assert.equal(existsSync(join(runDir, "unit.json")), false, "no unit.json is created");
 });
 

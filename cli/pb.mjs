@@ -2148,6 +2148,13 @@ function openRunOf(root) {
   return { kind: ledger.kind, title: ledger.plan?.title ?? "", planPath: ledger.plan?.path ?? "" };
 }
 
+// The open run that pins the unit's branch where it is. A publish run with no stage running pins nothing: pb publish asks
+// for a moved base to be brought in, and a new HEAD voids its approval, so refusing here would leave no way on.
+function branchHoldingRun(root) {
+  const open = openRunOf(root);
+  return open?.kind === "publish" && !isStageActive(readLedger(ledgerPathOf(root))) ? null : open;
+}
+
 // Refuses when a code run of this plan is open on a task other than the plan's next one.
 function assertOpenRunTakes(open, next, planPath) {
   if (open?.kind === "code" && open.planPath === planPath && open.title !== next?.title) {
@@ -2831,7 +2838,7 @@ function adoptHumanCommits(root, unit) {
 async function unitRebase() {
   const root = toplevel();
   const unit = readUnitOrRefuse(root);
-  const open = openRunOf(root);
+  const open = branchHoldingRun(root);
   if (open !== null) throw new Refusal(`a ${open.kind} run is open, so the unit's branch stays where it is. Nothing was touched: finish the run first`);
   const branch = currentBranch(root);
   if (branch !== unit.branch) throw new Refusal(`HEAD is on ${branch ?? "a detached HEAD"}, not the unit's branch ${unit.branch}. Nothing was touched`);
@@ -2848,7 +2855,7 @@ async function unitRebase() {
 // passes through and pb unit status refuses with the recipe.
 function rebasedWhenItCan(root, unit, gitConfig, result) {
   if (result.status !== "moved" && result.status !== "merged") return result;
-  if (openRunOf(root) !== null || currentBranch(root) !== unit.branch || remainingFiles(root).length > 0) return result;
+  if (branchHoldingRun(root) !== null || currentBranch(root) !== unit.branch || remainingFiles(root).length > 0) return result;
   rebaseOntoBase(root, unit, gitConfig, result);
   return baseStatusFor(root, unit, gitConfig);
 }
@@ -3255,7 +3262,7 @@ function failedLintAccount(root, key) {
   const lint = readLintResult(root);
   if (lint?.ok !== false || !Array.isArray(lint.failures)) return null;
   const body = String(readArtifact(root, key).body ?? "");
-  if (lint.bodyHash !== sha256(body)) return null;
+  if ((lint.draftHash ?? lint.bodyHash) !== sha256(body)) return null;
   return `The PR lint failed: ${lint.failures.map(({ rule, text }) => `${rule}: ${text}`).join("; ")}`;
 }
 
@@ -3309,10 +3316,10 @@ function checkerAccount(root, parts) {
 // The tail of each failed run's output, like the refusal for a step that is not met.
 const failedRunsExcerpts = ({ runs }) => failedRunsText(runs);
 
-// The note's entry number: one sequence per stage within this task, for all three kinds of rollback.
+// The note's entry number: one sequence per stage within this task, for every kind of rollback.
 // It is not the git ref number, which is the next free ref and can be higher because refs outlive the task.
-// Counts this rollback too, so it is both the failed-attempt count and the note entry number.
-const failedAttemptsOf = (ledger, stage) => rolledBackCount(ledger, stage) + 1;
+// Every rollback numbers a note, also the ones that use no fix attempt.
+const noteNumberOf = (ledger, stage) => (ledger.fixes?.rollbacks ?? []).filter((r) => parseKey(r.key).stage === stage).length + 1;
 
 // Add one entry to the stage's rollback notes, so the next attempt sees what went wrong.
 function appendRollbackNote(root, stage, number, key, body) {
@@ -3417,19 +3424,23 @@ function rollback(args) {
   const record = artifactForm ? undefined : (ledger.checkpoints ?? []).find((c) => c.key === key);
   const repeated = artifactForm || record ? null : repeatedApproach(root, ledger, key);
   const refusal = artifactForm || record ? undefined : (ledger.fixes?.hookRefusals ?? []).findLast((r) => r.key === key);
-  const kind = artifactForm ? "artifact" : record ? "commit" : repeated !== null ? "repeated" : refusal !== undefined ? "hook" : "red";
-  const own = kind === "artifact" ? [] : kind === "commit" ? pathsOfCommit(root, record.sha) : pathsOfArtifact(root, key);
+  const formatMiss = artifactForm && parts.stage === "pr-draft" && failedLintAccount(root, key) !== null;
+  const kind = formatMiss ? "lint" : artifactForm ? "artifact" : record ? "commit" : repeated !== null ? "repeated" : refusal !== undefined ? "hook" : "red";
+  const own = artifactForm ? [] : kind === "commit" ? pathsOfCommit(root, record.sha) : pathsOfArtifact(root, key);
   const { created, kept } = artifactForm ? { created: [], kept: [] } : untrackedSinceStart(root, ledger, parts);
   const dirty = artifactForm ? [] : remainingFiles(root).filter((p) => !created.includes(p) && !kept.includes(p));
   const ownChanged = dirty.some((p) => own.includes(p));
   if (!artifactForm) assertTreeRollsBack(root, record, own, ledger, key, repeated !== null, dirty, refusal !== undefined);
-  const failedAttempts = failedAttemptsOf(ledger, parts.stage);
+  const failedAttempts = rolledBackCount(ledger, parts.stage) + (formatMiss ? 0 : 1);
   const prefix = rollbackPrefix(branch, parts.stage);
+  const noteNumber = noteNumberOf(ledger, parts.stage);
   // Per kind: the note's account of what went wrong, and how the work is undone (the ledger entry it leaves).
   // A committed fix's or an artifact's note holds the checker's account; a red fix's holds the failed test runs' output.
   const none = { ref: null, sha: null, base: null };
   const steps = {
     artifact: { wrong: () => artifactAccount(root, parts, key), undo: () => rollbackArtifactStep(root, key, parts, ledger, none) },
+    // A draft the PR lint refused is a format miss, not a failed fix: noted, but it uses no fix attempt.
+    lint: { wrong: () => artifactAccount(root, parts, key), undo: () => rollbackArtifactStep(root, key, parts, ledger, none) },
     commit: { wrong: () => checkerAccount(root, parts), undo: () => rollbackCommitted(root, { key, prefix, sha: record.sha }) },
     red: { wrong: () => failedRunsExcerpts(ledger.tests.checkpoint), undo: () => rollbackUncommitted(root, { key, prefix, paths: own }) },
     // The hook's own words tell the next fixer what to change, as the failing runs do for a red fix.
@@ -3445,10 +3456,10 @@ function rollback(args) {
   const removed = removeCreated(root, { key, prefix, paths: created.filter((p) => !own.includes(p)) });
   const entry = { key, kind, ref: done.ref, sha: done.sha, base: done.base, ...(removed ? { removed } : {}) };
   const wrong = removed ? `${account}\n\nThe fix also left files it did not list, now removed (kept under ${removed.ref}): ${removed.paths.join(", ")}. Edit files with the Edit tool, never sed -i.` : account;
-  appendRollbackNote(root, parts.stage, failedAttempts, key, wrong);
+  appendRollbackNote(root, parts.stage, noteNumber, key, wrong);
   // The lenses contract test pins maxAttempts at 5, so it is always present here.
   const maxAttempts = LENS_MAP.maxAttempts;
-  const stopped = failedAttempts >= maxAttempts;
+  const stopped = !formatMiss && failedAttempts >= maxAttempts;
   const capReason = stopped ? `${ATTEMPT_CAP}: stage ${parts.stage} rolled back ${failedAttempts} fix attempts, its cap of ${maxAttempts}` : null;
   const restored = parts.stage === "intake" ? { restoredType: keptTypeOf(root, parts.attempt, ledger.task) } : {};
   recordRollback(path, entry, { droppedSha: record?.sha, capReason, ...restored });

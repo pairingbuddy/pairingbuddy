@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A pull request body that is too long no longer stops the run: the first draft is told how many words to cut, and `pb pr lint` trims a redraft that is still too long. A draft the lint refuses uses no fix attempt; after three such redrafts the miss is shown at the publish gate. A pr-draft run again starts with no used attempts.
+- `pb unit status` and `pb unit rebase` bring a moved base in while a publish run is open and no stage is running, so a refused publish has a way on.
+- A stop between stages shows in the band as it does in the pane, and a capped pull request stop names writing or publishing it.
+
 - The marketplace entries are documented as HTTPS `url` sources: a `github` source is cloned over SSH, so installing failed on a machine with no GitHub SSH key. The README updates the marketplace before switching channel.
 
 - A unit that merges its base into its branch is accepted, not refused: `pb unit status` keeps the recorded commits, records the merge, runs the full suite, and brings a merged branch up to a moved base by merging again. Files resolved by hand in such a merge make G:publish ask the human under auto. Merges of anything else are refused, and a rebase that conflicts now says to merge and resolve.
