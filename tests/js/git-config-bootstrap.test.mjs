@@ -331,11 +331,29 @@ test("no existing folder falls back to worktrees", (t) => {
   );
 });
 
-// Scenario: coding-skill-guidance. Placeholder: the body is written by implement-tests.
+// Scenario: coding-skill-guidance.
+function bootstrapSection() {
+  const skill = readFileSync(new URL("../../skills/coding/SKILL.md", import.meta.url), "utf8");
+  const start = skill.indexOf("### Bootstrap git-config.json");
+  const end = skill.indexOf("### State File Management");
+  return start === -1 || end === -1 ? "" : skill.slice(start, end);
+}
+
 test("skill names worktree_root and the auto gitignore entry", () => {
-  assert.fail("not implemented: skill names worktree_root and the auto gitignore entry");
+  const section = bootstrapSection();
+
+  assert.ok(section.includes("worktree_root"), "the git-config bootstrap section of the coding skill names worktree_root");
+  assert.ok(section.includes("worktrees/"), "the bootstrap section names the worktrees/ .gitignore entry");
+  assert.match(section, /\.gitignore/, "the bootstrap section says the entry goes into .gitignore");
+  assert.match(section, /auto[^.\n]*without asking|without asking[^.\n]*auto/i, "the bootstrap section says the entry is written under auto without asking");
 });
 
 test("skill tells session to adopt a docs stated worktree location", () => {
-  assert.fail("not implemented: skill tells session to adopt a docs stated worktree location");
+  const section = bootstrapSection();
+
+  assert.match(
+    section,
+    /(adopt|record)[^\n]*worktree[^\n]*(docs|CONTRIBUTING|CLAUDE\.md)[^\n]*worktree_root|(docs|CONTRIBUTING|CLAUDE\.md)[^\n]*worktree[^\n]*(adopt|record)[^\n]*worktree_root/i,
+    "the bootstrap section tells the session to adopt a worktree location stated in the repo's docs as worktree_root",
+  );
 });
