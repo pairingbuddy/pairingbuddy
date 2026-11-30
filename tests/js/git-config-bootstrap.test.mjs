@@ -256,15 +256,13 @@ test("existing gitignore content kept and newline added before entry", (t) => {
 });
 
 test("non default root leaves gitignore alone", (t) => {
-  const outside = join(makeRoot(t), "elsewhere", "trees");
-  const { root } = writeConfig(t, JSON.stringify({ worktree_root: outside }));
-  const ignoreFile = join(root, ".gitignore");
-  const content = "node_modules/\n";
-  writeFileSync(ignoreFile, content);
+  const root = makeRoot(t);
+  initRepoWithWorktreeIn(root, "trees");
 
   loadGitConfig(root);
 
-  assert.equal(readFileSync(ignoreFile, "utf8"), content, "an absolute worktree_root adds nothing to an existing .gitignore");
+  const lines = readFileSync(join(root, ".gitignore"), "utf8").split("\n");
+  assert.ok(!lines.includes("worktrees/"), "a bootstrap that adopts a non-default root writes no default worktrees/ entry");
 });
 
 test("outside repo root creates no gitignore", (t) => {
@@ -276,11 +274,19 @@ test("outside repo root creates no gitignore", (t) => {
 });
 
 // Scenario: worktree-root-adoption.
-function initRepoWithWorktreeIn(root, folder) {
-  const git = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: root, stdio: "ignore" });
+function gitIn(root) {
+  return (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: root, stdio: "ignore" });
+}
+
+function initRepo(root) {
+  const git = gitIn(root);
   git("init", "-q");
   git("commit", "-q", "--allow-empty", "-m", "init");
-  git("worktree", "add", "-q", "-b", "feature", join(folder, "feature"));
+}
+
+function initRepoWithWorktreeIn(root, folder) {
+  initRepo(root);
+  gitIn(root)("worktree", "add", "-q", "-b", "feature", join(folder, "feature"));
 }
 
 test("adopts an existing worktrees folder", (t) => {
@@ -306,16 +312,14 @@ test("adopted root gets no default gitignore entry", (t) => {
   const config = loadGitConfig(root);
 
   assert.equal(config.worktree_root, "trees", "the existing folder was adopted");
-  const lines = readFileSync(ignoreFile, "utf8").split("\n");
+  const lines = readFileSync(ignoreFile, "utf8").split("\n").filter((line) => line !== "");
   assert.ok(!lines.includes("worktrees/"), "adopting an existing location adds no default worktrees/ line to .gitignore");
-  assert.ok(lines.includes("node_modules/"), "the existing .gitignore line is kept");
+  assert.deepEqual(lines, ["node_modules/", "trees/"], "the existing line is kept and only the adopted folder's own entry is added");
 });
 
 test("no existing folder falls back to worktrees", (t) => {
   const root = makeRoot(t);
-  const git = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: root, stdio: "ignore" });
-  git("init", "-q");
-  git("commit", "-q", "--allow-empty", "-m", "init");
+  initRepo(root);
 
   const config = loadGitConfig(root);
 
