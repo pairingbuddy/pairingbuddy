@@ -2238,10 +2238,21 @@ function status(args) {
   const contract = loadStages(PLUGIN_ROOT);
   const ledger = seenRun(readLedger(path), dirname(path));
   const stalled = standingStall(ledger);
-  const state = { ...runStatus(contract, ledger, artifactsDirOf(root)), ...(stalled ? { stall: stallReport(stalled) } : {}) };
+  const worktree = unitWorktreeOf(root);
+  const state = { ...runStatus(contract, ledger, artifactsDirOf(root)), ...(stalled ? { stall: stallReport(stalled) } : {}), ...(worktree ? { worktree } : {}) };
   const result = withAction ? { ok: true, ...state, action: actionFor(contract, ledger, root, PLUGIN_ROOT) } : { ok: true, ...state };
   if (args.includes("--json") || !process.stdout.isTTY) return result;
   return new PlainText(statusText(state, { owner: ledger.owner.sessionId, lastSeen: ledger.owner.lastSeen, action: result.action }));
+}
+
+// The open unit's worktree path, or null when no unit is open, its record is unreadable, or it was opened the old way.
+function unitWorktreeOf(root) {
+  if (!unitIsOpen(root)) return null;
+  try {
+    return readUnit(root).worktree ?? null;
+  } catch {
+    return null;
+  }
 }
 
 // A verb's answer printed as it stands, not as JSON.

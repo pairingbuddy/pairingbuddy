@@ -227,6 +227,7 @@ export function statusText(status, { owner, lastSeen, now = Date.now(), action }
   if (stop) lines.push(line("Stopped", [plainName(stop.code), (stop.why ?? stop.reason) && forYou(stop.why ?? stop.reason)].filter(Boolean).join(": ") || "yes"));
   if (typeof stop?.detail === "string") lines.push(line("Why", stop.detail));
   if (Array.isArray(stop?.options)) stop.options.forEach((option, i) => lines.push(i === 0 ? line("You can", `1. ${option}`) : `${" ".repeat(11)}${i + 1}. ${option}`));
+  if (typeof status.worktree === "string") lines.push(line("Worktree", status.worktree));
   if (needsHuman?.gate) lines.push(line("Needs you", named(needsHuman.gate)));
   if (typeof status.stall?.what === "string") lines.push(line("Stalled", status.stall.what));
   lines.push(line("Next", nextLine(status, action)));
