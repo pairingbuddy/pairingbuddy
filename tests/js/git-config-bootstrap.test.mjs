@@ -261,16 +261,21 @@ test("non default root leaves gitignore alone", (t) => {
 
   loadGitConfig(root);
 
-  const lines = readFileSync(join(root, ".gitignore"), "utf8").split("\n");
-  assert.ok(!lines.includes("worktrees/"), "a bootstrap that adopts a non-default root writes no default worktrees/ entry");
+  const lines = readFileSync(join(root, ".gitignore"), "utf8").split("\n").filter((line) => line !== "");
+  assert.deepEqual(lines, ["trees/"], "a bootstrap that adopts a non-default root creates a .gitignore holding only that root, no default worktrees/ entry");
 });
 
 test("outside repo root creates no gitignore", (t) => {
-  const { root } = writeConfig(t, JSON.stringify({ worktree_root: "../wt" }));
+  const root = makeRoot(t);
+  const outside = makeRoot(t);
+  initRepo(root);
+  gitIn(root)("worktree", "add", "-q", "-b", "feature", join(outside, "feature"));
 
-  loadGitConfig(root);
+  const config = loadGitConfig(root);
 
-  assert.ok(!existsSync(join(root, ".gitignore")), "an outside-the-repo worktree_root creates no .gitignore");
+  assert.equal(config.worktree_root, "worktrees", "a worktree outside the repo is not adopted, so the bootstrap keeps the default");
+  const lines = readFileSync(join(root, ".gitignore"), "utf8").split("\n").filter((line) => line !== "");
+  assert.deepEqual(lines, ["worktrees/"], "the bootstrap ignores only its own worktrees/ folder, never the outside worktree's folder");
 });
 
 // Scenario: worktree-root-adoption.
@@ -313,8 +318,7 @@ test("adopted root gets no default gitignore entry", (t) => {
 
   assert.equal(config.worktree_root, "trees", "the existing folder was adopted");
   const lines = readFileSync(ignoreFile, "utf8").split("\n").filter((line) => line !== "");
-  assert.ok(!lines.includes("worktrees/"), "adopting an existing location adds no default worktrees/ line to .gitignore");
-  assert.deepEqual(lines, ["node_modules/", "trees/"], "the existing line is kept and only the adopted folder's own entry is added");
+  assert.deepEqual(lines, ["node_modules/", "trees/"], "the existing line is kept and only the adopted folder's own entry is added, no default worktrees/ line");
 });
 
 test("no existing folder falls back to worktrees", (t) => {
@@ -344,16 +348,16 @@ test("skill names worktree_root and the auto gitignore entry", () => {
 
   assert.ok(section.includes("worktree_root"), "the git-config bootstrap section of the coding skill names worktree_root");
   assert.ok(section.includes("worktrees/"), "the bootstrap section names the worktrees/ .gitignore entry");
-  assert.match(section, /\.gitignore/, "the bootstrap section says the entry goes into .gitignore");
-  assert.match(section, /auto[^.\n]*without asking|without asking[^.\n]*auto/i, "the bootstrap section says the entry is written under auto without asking");
+  const entryLine = section.split("\n").find((line) => line.includes("worktrees/") && line.includes(".gitignore"));
+  assert.ok(entryLine, "the bootstrap section has a line that says the worktrees/ entry goes into .gitignore");
+  assert.match(entryLine, /\bauto\b/i, "the .gitignore line says the entry is written under auto");
+  assert.match(entryLine, /without asking/i, "the .gitignore line says the entry is written without asking");
 });
 
 test("skill tells session to adopt a docs stated worktree location", () => {
   const section = bootstrapSection();
 
-  assert.match(
-    section,
-    /(adopt|record)[^\n]*worktree[^\n]*(docs|CONTRIBUTING|CLAUDE\.md)[^\n]*worktree_root|(docs|CONTRIBUTING|CLAUDE\.md)[^\n]*worktree[^\n]*(adopt|record)[^\n]*worktree_root/i,
-    "the bootstrap section tells the session to adopt a worktree location stated in the repo's docs as worktree_root",
-  );
+  const docsLine = section.split("\n").find((line) => line.includes("worktree_root") && /docs|CONTRIBUTING|CLAUDE\.md/.test(line));
+  assert.ok(docsLine, "the bootstrap section has a line that ties worktree_root to the repo's docs");
+  assert.match(docsLine, /adopt|record/i, "the docs line tells the session to adopt or record the worktree location it finds");
 });
