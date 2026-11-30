@@ -724,9 +724,16 @@ function stallItems({ task, unitStall }) {
   return stalls.map(({ action }) => `<li>The session stopped with no human to answer while its next step was its own: ${escape(action)} ${GO_ON_LINE}</li>`);
 }
 
+// A comment pb publish held back after an auto pass: nobody saw it, so pb did not post it as the human. The exact text and the
+// line that posts it, for the human to post or drop.
+function heldCommentItems({ task }) {
+  const held = task.map(({ ledger }) => ledger?.heldComment).filter((comment) => comment && typeof comment.text === "string");
+  return held.map(({ text, command }) => `<li>pb did not post this comment on the pull request, since no one saw it before it went out: <blockquote>${escape(text)}</blockquote>To post it as you, run <code>${escape(command)}</code>. Or leave it.</li>`);
+}
+
 function needsYouSection(context) {
   const { findings, doubts } = leftWithHuman(context);
-  const items = [...questionItem(context), ...stopItem(context), ...stallItems(context), ...findings.map(leftItem), ...doubts.map(looseItem), ...deferredItems(context), ...configItems(context), ...coveredItems(context), ...uncoveredItems(context)];
+  const items = [...questionItem(context), ...stopItem(context), ...stallItems(context), ...heldCommentItems(context), ...findings.map(leftItem), ...doubts.map(looseItem), ...deferredItems(context), ...configItems(context), ...coveredItems(context), ...uncoveredItems(context)];
   const nothing = outcome(context.ledger) === "RUNNING" ? "Nothing needs you right now: the run is still going." : "Nothing needs you.";
   const body = items.length > 0 ? `<ul>\n${items.join("\n")}\n</ul>` : `<p>${nothing}</p>`;
   return section("NEEDS YOU", body, `needs box is-${items.length > 0 ? "waiting" : "done"}`);

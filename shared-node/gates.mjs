@@ -1,5 +1,6 @@
 // Gates: which gate is due, why it must ask, and what counts as passing it. The policy itself is
 // recorded by the gate hook and read here from the ledger, so no caller can supply it. Node built-ins only.
+import { postableComment } from "./pr-comment.mjs";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -47,7 +48,15 @@ const PUBLISH_OPTIONS = [
   { label: "redo", description: "No, rewrite the pull request first." },
 ];
 
-const optionsOf = (gate) => (gate === PUBLISH_GATE ? PUBLISH_OPTIONS : GATE_OPTIONS);
+// With a comment to post, the publish choice says so: pb posts it under the human's account.
+const PUBLISH_WITH_COMMENT = { label: PUBLISH_LABEL, description: "Yes, push the branch, send the pull request and post the comment above as you." };
+const REFRESH_WITH_COMMENT = { label: PUBLISH_LABEL, description: "Yes, update the pull request and post the comment above as you." };
+
+const optionsOf = (gate, { facts = {}, refresh = false } = {}) => {
+  if (gate !== PUBLISH_GATE) return GATE_OPTIONS;
+  if (postableComment(facts.coordination) === null) return PUBLISH_OPTIONS;
+  return [refresh ? REFRESH_WITH_COMMENT : PUBLISH_WITH_COMMENT, ...PUBLISH_OPTIONS.slice(1)];
+};
 
 // After a human's stop at a gate, the question that asks them whether to go on: the way past their own stop, asked in the
 // session, so no one types a ! line. needsHuman.wait marks it, so the tap records it as this wait, never as the gate's answer.
@@ -202,7 +211,16 @@ function bodyRows(body, fullAt, bodyAt) {
   return summary === null ? [] : [summary, `Full description: ${bodyAt ?? fullAt}`];
 }
 
-const publishLines = ({ facts: { title, body, bodyAt }, fullAt }) => [...(typeof title === "string" ? [`Pull request: ${title}`] : []), ...bodyRows(body, fullAt, bodyAt)];
+// The comment pb would post as the human, whole on one line: what is not shown here is never posted.
+// A drafter's note to pb or the human is never posted; the human still sees it here, marked so.
+const oneLine = (text) => text.trim().replace(/\s+/g, " ");
+const commentRows = (coordination) => {
+  const comment = postableComment(coordination);
+  if (comment !== null) return [`Comment posted on it as you: ${oneLine(comment)}`];
+  return typeof coordination === "string" && coordination.trim() !== "" ? [`Note from the drafter, not posted: ${oneLine(coordination)}`] : [];
+};
+
+const publishLines = ({ facts: { title, body, bodyAt, coordination }, fullAt }) => [...(typeof title === "string" ? [`Pull request: ${title}`] : []), ...bodyRows(body, fullAt, bodyAt), ...commentRows(coordination)];
 
 // "it" needs the title line before it to name the pull request.
 function publishAsk(refresh, titled) {
@@ -325,7 +343,7 @@ function questionLines(gate, { reason = "", taskType = null, refresh = false, fa
 // fullAt: the file that holds the full question, which every fold names (pb gate eval passes its absolute path).
 export function gateQuestion(gate, { fullAt = QUESTION_FILE, ...asked } = {}) {
   const { header } = GATE_ASKS[gate] ?? OTHER_ASK;
-  return { question: questionLines(gate, asked, fullAt).join("\n"), header, options: optionsOf(gate), multiSelect: false };
+  return { question: questionLines(gate, asked, fullAt).join("\n"), header, options: optionsOf(gate, asked), multiSelect: false };
 }
 
 const isListRow = (line) => /^\s*- /.test(line);
@@ -826,6 +844,7 @@ function proposalsReason(root) {
 }
 
 export const autoPublishPasses = (ledger, root) => !isRefreshRun(ledger) && ledger.policy.mode === "auto" && publishLint(root).status === "ok" && unitHasLensRecords(readUnit(root)) && publishQuestionCount(readUnit(root)) === 0 && handDoneTasks(root).length === 0 && handResolved(readUnit(root)) === null && proposalsReason(root) === null;
+
 
 // The doubts auto passes deferred to the unit (questions.mjs): G:publish asks them all, under any policy, before anything goes out.
 function questionsReason(ledger, root) {

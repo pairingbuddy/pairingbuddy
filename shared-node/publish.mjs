@@ -1,5 +1,6 @@
 // Pure planning for pb publish: which evidence refuses, which steps run in which order, and the argv of the commands.
 // No I/O here; the CLI gathers the facts and executes what this plans.
+import { postableComment } from "./pr-comment.mjs";
 import { isHumanTitle } from "./plan.mjs";
 
 const GATE_SOURCES = ["auto", "human", "human-cli"];
@@ -235,13 +236,18 @@ export function publishSteps(facts) {
   const reasons = [...evidenceRefusals(facts), ...reasonsOf(BRANCH_CHECKS, facts)];
   if (reasons.length > 0) return refused(reasons);
   const { branch, pr } = facts.unit;
+  // Only a human who answered a question that showed the comment lets pb post it as them; an auto pass holds it back for them.
+  const text = postableComment(facts.coordination);
+  const comment = facts.approval === "human" ? text : null;
+  const held = facts.approval === "human" || text === null || pr?.commented === true ? [] : [{ do: "hold-comment", text }];
   return {
     refusals: [],
     steps: [
       ...(facts.remoteSha === facts.head ? [] : [{ do: "push", sha: facts.head, branch, ...(facts.remoteRebased && { leaseFrom: facts.remoteSha }) }]),
       { do: "set-upstream", branch },
       { do: "open-pr", recordedUrl: pr?.url ?? null },
-      ...(facts.coordination === null || pr?.commented === true ? [] : [{ do: "comment", text: facts.coordination }]),
+      ...(comment === null || pr?.commented === true ? [] : [{ do: "comment", text: comment }]),
+      ...held,
       { do: "plan-line" },
       { do: "delete-refs", prefix: unitRefPrefix(branch) },
       { do: "close", result: "published" },

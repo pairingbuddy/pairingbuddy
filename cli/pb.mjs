@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // pb: deterministic workflow CLI. Verbs live in the VERBS table; later tasks add more.
+import { postableComment } from "../shared-node/pr-comment.mjs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -524,7 +525,8 @@ function applyRefresh(root) {
   }
   refuseTextLeaks(root, draftTexts(bound), loadGitConfigOrRefuse(root), "not refreshed");
   withBodySnapshot(root, bound.body, (snapshot) => run(root, "gh", prEditArgv({ url, title: bound.draft.title, bodyFile: snapshot })));
-  const posted = bound.draft.coordination === null ? { warnings: [] } : postComment({ root }, url, bound.draft.coordination);
+  const comment = postableComment(bound.draft.coordination);
+  const posted = comment === null ? { warnings: [] } : postComment({ root }, url, comment);
   endRefreshRun(root);
   return { ok: true, result: "refreshed", url, warnings: posted.warnings, ...(posted.pendingComment === undefined ? {} : { pendingComment: posted.pendingComment }) };
 }
@@ -628,7 +630,7 @@ function gateEval(args) {
     const facts = gate === PUBLISH_GATE ? { shown: { headSha: shown.headSha, base: shown.base, target: shown.target } } : {};
     // The facts go into the stored text, so the session cannot change or misreport what the human judges by.
     // The body is named by its file, the exact bytes that go out, since a real body does not fit the question box.
-    const asked = gate === PUBLISH_GATE ? { title: shown.title, body: shown.body, bodyAt: resolve(prBodyPath(root)), ...gateFacts(gate, root, open, contract), ...publishQuestions(root) } : gateFacts(gate, root, open, contract);
+    const asked = gate === PUBLISH_GATE ? { title: shown.title, body: shown.body, bodyAt: resolve(prBodyPath(root)), coordination: shown.comment, ...gateFacts(gate, root, open, contract), ...publishQuestions(root) } : gateFacts(gate, root, open, contract);
     const shape = { reason, taskType: open.taskType, refresh: isRefreshRun(open), facts: asked };
     question = gateQuestion(gate, { ...shape, fullAt });
     full = fullQuestion(gate, shape);
@@ -706,6 +708,7 @@ function publishShown(root, ledger) {
     body: readFileSync(prBodyPath(root), "utf8"),
     lint: { ok: lint.ok, failures: lint.failures },
     coordination: draft.coordination ?? "no comment",
+    comment: draft.coordination ?? null,
     base,
     target,
     headSha,
@@ -2741,6 +2744,7 @@ function executePublish(steps, ctx) {
   let url = null;
   let warnings = [];
   let pendingComment;
+  let heldComment;
   for (const step of steps) {
     if (step.do === "push") {
       runGit(root, pushArgv(remote, step.sha, step.branch, step.leaseFrom), { context: "nothing was pushed or opened; the unit is intact" });
@@ -2752,6 +2756,10 @@ function executePublish(steps, ctx) {
       const posted = postComment(ctx, url, step.text);
       warnings = [...warnings, ...posted.warnings, ...(posted.posted ? recordCommented(root, unit, url) : [])];
       pendingComment = posted.pendingComment ?? pendingComment;
+    } else if (step.do === "hold-comment") {
+      heldComment = holdComment(root, url, step.text);
+      warnings = [...warnings, ...heldComment.warnings];
+      heldComment = heldComment.held;
     } else if (step.do === "plan-line") {
       warnings = [...warnings, ...recordPrLine(root, unit, url)];
     } else if (step.do === "delete-refs") {
@@ -2760,9 +2768,29 @@ function executePublish(steps, ctx) {
       if (isPublishRun(ctx.ledger)) keepRun(runDir, url === null ? {} : { prUrl: url });
       closeUnit(runDir);
       if (isPublishRun(ctx.ledger)) endRun(runDir);
-      return step.result === "published" ? { ok: true, result: "published", url, warnings, ...(pendingComment === undefined ? {} : { pendingComment }) } : { ok: true, result: step.result, reason: step.reason };
+      return step.result === "published" ? { ok: true, result: "published", url, warnings, ...(pendingComment === undefined ? {} : { pendingComment }), ...(heldComment === undefined ? {} : { heldComment }) } : { ok: true, result: step.result, reason: step.reason };
     }
   }
+}
+
+// After an auto pass nobody saw the comment, so pb does not post it as the human: it keeps the text in the per-PR file and
+// records it on the run's ledger (kept with the run), so the report's NEEDS YOU gives the text and the line to post it.
+function holdComment(root, url, text) {
+  const file = join(root, ".pairingbuddy", "pr-comments", `${url.match(/(\d+)$/)[1]}.md`);
+  const command = `gh pr comment ${url} --body-file ${file}`;
+  try {
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, text);
+  } catch (e) {
+    return { warnings: [`the comment was not posted on ${url}, and it could not be kept (${e.message}); its text: ${text}`] };
+  }
+  const held = { url, text, file, command };
+  try {
+    updateLedger(join(root, ".pairingbuddy", "run", "task", "ledger.json"), (ledger) => ({ ...ledger, heldComment: held }));
+  } catch (e) {
+    return { warnings: [`the comment was not posted on ${url}; it is kept in ${file}, but recording it failed (${e.message}); post it with: ${command}`], held };
+  }
+  return { warnings: [], held };
 }
 
 // Posts the coordination text on the PR from a kept per-PR file outside run/, deleted once it posts. A failure after the

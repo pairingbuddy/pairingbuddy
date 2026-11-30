@@ -863,7 +863,8 @@ describe("publish-adopts-its-own-pr", () => {
 
 function autoPassedUnit(label = "") {
   const lens = { lenses: ["bugs"], findings: 0 };
-  const unit = publishableUnit({ mode: "auto", approval: "none", tasks: [{ lenses: { "safety-net": lens } }] });
+  // No comment: after an auto pass pb holds a comment back, which publish-comment.test.mjs covers.
+  const unit = publishableUnit({ mode: "auto", approval: "none", coordination: null, tasks: [{ lenses: { "safety-net": lens } }] });
   assert.equal(evalGate(unit.repo).result, "auto-pass", `the auto policy passes G:publish by itself${label}`);
   return unit;
 }

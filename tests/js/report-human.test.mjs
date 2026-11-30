@@ -41,6 +41,15 @@ describe("report-leads-with-what-you-need", () => {
     assert.ok(sectionOf(html, "DOUBTS RAISED").includes("Should order_total round its sum to cents?"), "How it ran keeps it");
   });
 
+  test("NEEDS YOU names a comment pb held back after an auto pass, with its exact text and the line that posts it", () => {
+    const heldComment = { url: "https://github.com/o/r/pull/7", text: "Merge after #6: it builds on that branch.", file: "/repo/.pairingbuddy/pr-comments/7.md", command: "gh pr comment https://github.com/o/r/pull/7 --body-file /repo/.pairingbuddy/pr-comments/7.md" };
+
+    const section = sectionOf(renderReport({ ledger: { ...CODE_RUN, heldComment }, spawns: [] }), "NEEDS YOU");
+
+    assert.ok(section.includes("Merge after #6: it builds on that branch."), section);
+    assert.ok(section.includes(`<code>${heldComment.command}</code>`), section);
+  });
+
   test("NEEDS YOU of a stopped run says where it stopped, why, and how to go on", () => {
     const stopped = { ...CODE_RUN, stage: { ...CODE_RUN.stage, name: "code-tdd", status: "active" }, stages: CODE_RUN.stages.slice(0, 2), stop: { code: "step-failed", reason: "step-failed: past its retries", seq: 9 } };
     const section = sectionOf(renderReport({ ledger: stopped, spawns: [] }), "NEEDS YOU");

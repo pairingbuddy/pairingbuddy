@@ -4,7 +4,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 
-import { bashBoundaryDenial, homeRepoOf, outgoingTextDenial, repoSlug, writeBoundaryDenial } from "../../shared-node/repo-boundary.mjs";
+import { bashBoundaryDenial, commentDenial, homeRepoOf, outgoingTextDenial, repoSlug, writeBoundaryDenial } from "../../shared-node/repo-boundary.mjs";
 import { fakeRepo } from "./d17-repos.mjs";
 
 const originConfig = (url) => `[core]\n\tbare = false\n[remote "origin"]\n\turl = ${url}\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n`;
@@ -123,5 +123,13 @@ describe("text a gh call sends out", () => {
   test("clean text and the author's own address pass", () => {
     assert.equal(denial("gh pr create --title 'Fix the cache key' --body 'Reported by dev@acme-corp.se'"), null);
     assert.equal(denial("gh pr view 3"), null);
+  });
+});
+
+describe("a comment posted as the human", () => {
+  test("a session's gh pr comment, gh issue comment or gh pr review is denied: pb posts a comment only after the human saw it at a gate", () => {
+    for (const command of ["gh pr comment 12 --body 'Merge after #11.'", "gh issue comment 3 -F note.md", "gh pr review 12 --approve -b ok"]) {
+      assert.match(commentDenial({ command }) ?? "", /only the human/, command);
+    }
   });
 });

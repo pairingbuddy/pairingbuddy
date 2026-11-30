@@ -12,7 +12,7 @@ const task = (over = {}) => ({ title: "Task A", stages: ["code-safety-net"], gat
 // Facts under which a publish goes through; over replaces fields.
 const facts = (over = {}) => ({
   unit: { branch: "feat/x", tasks: [task()], commits: [HEAD] },
-  runStop: null, publishMode: undefined, commits: [HEAD], taskRunOpen: false, changedConfigs: [], approval: "human", voidReason: null, lint: { status: "ok", ok: true, failures: [] },
+  runStop: null, publishMode: undefined, coordination: "Merge after #2.", commits: [HEAD], taskRunOpen: false, changedConfigs: [], approval: "human", voidReason: null, lint: { status: "ok", ok: true, failures: [] },
   safetyNets: ["code-safety-net"], planBoxes: null, planProblem: null, head: HEAD, dirty: [],
   branchProblem: null, branchIsProtected: false, currentBranch: "feat/x", branchTip: HEAD, remoteSha: null,
   ...over,
@@ -36,7 +36,7 @@ describe("publishSteps: a publish", () => {
   });
 
   test("a retry with a recorded url carries it to open-pr, which verifies it", () => {
-    const plan = publishSteps(facts({ unit: { ...facts().unit, pr: { url: "https://github.com/o/r/pull/3" } } }));
+    const plan = publishSteps(facts({ coordination: "Merge after #2.", unit: { ...facts().unit, pr: { url: "https://github.com/o/r/pull/3" } } }));
 
     assert.equal(plan.steps.find((step) => step.do === "open-pr").recordedUrl, "https://github.com/o/r/pull/3");
   });
@@ -203,9 +203,22 @@ describe("publishSteps: the coordination comment", () => {
   });
 
   test("With a recorded url and commented unset, the comment step is still planned (the partner of the commented: true case)", () => {
-    const plan = publishSteps(facts({ unit: { ...facts().unit, pr: { url: "https://github.com/o/r/pull/3" } } }));
+    const plan = publishSteps(facts({ coordination: "Merge after #2.", unit: { ...facts().unit, pr: { url: "https://github.com/o/r/pull/3" } } }));
 
     assert.deepEqual(stepNames(plan), ["push", "set-upstream", "open-pr", "comment", "plan-line", "delete-refs", "close"]);
+  });
+
+  test("A coordination text that is a note to pb or the human plans no comment step", () => {
+    const plan = publishSteps(facts({ coordination: "The human approved this body, so it is kept verbatim." }));
+
+    assert.deepEqual(stepNames(plan), ["push", "set-upstream", "open-pr", "plan-line", "delete-refs", "close"]);
+  });
+
+  test("An auto pass posts no comment: it holds the text back for the human, who alone can post it as themselves", () => {
+    const plan = publishSteps(facts({ approval: "auto", unit: { ...facts().unit, tasks: [task({ lenses: { "safety-net": { code: {} } } })] } }));
+
+    assert.deepEqual(stepNames(plan), ["push", "set-upstream", "open-pr", "hold-comment", "plan-line", "delete-refs", "close"]);
+    assert.equal(plan.steps.find(({ do: name }) => name === "hold-comment").text, "Merge after #2.");
   });
 
   test("When unit.pr records commented: true, publishSteps plans no comment step (open-pr, plan-line, delete-refs, close remain)", () => {

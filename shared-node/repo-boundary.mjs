@@ -282,3 +282,20 @@ export function outgoingTextDenial({ command, cwd, allowedEmails = [] }) {
   }
   return null;
 }
+
+// ---------- a comment posted as the human ----------
+
+// gh verbs that post a comment or review under the human's account.
+const GH_COMMENTS = { pr: ["comment", "review"], issue: ["comment"] };
+
+// The reason to deny a session's gh call that posts a comment or review, or null. pb posts a comment only after a human
+// answered a gate question that showed its exact text; a session's own call has shown it to no one.
+export function commentDenial({ command }) {
+  for (const call of toolCalls(command, ["gh"], recognizes)) {
+    const { group, sub } = ghParts(call.rest);
+    if (GH_COMMENTS[group]?.includes(sub)) {
+      return `This gh call would post a comment or review on GitHub under the human's account, and no one has seen its text. pb posts a comment only after the human approves its exact text at the publish question, so the call is denied. Show the human the text; only the human can post it, by running the call themselves.`;
+    }
+  }
+  return null;
+}
