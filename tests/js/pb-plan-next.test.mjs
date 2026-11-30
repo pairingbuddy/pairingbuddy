@@ -68,7 +68,7 @@ function writeUnitJson(repo, unit, titles) {
 function finishPlanTaskThroughWorkflow(repo) {
   const git = (...args) => execFileSync("git", args, { cwd: repo.dir, encoding: "utf8", env: env() }).trim();
   const sha256 = (path) => createHash("sha256").update(readFileSync(join(repo.dir, path))).digest("hex");
-  writeFileSync(join(repo.dir, ".gitignore"), ".pairingbuddy/\n");
+  writeFileSync(join(repo.dir, ".gitignore"), ".pairingbuddy/\nworktrees/\n");
   git("add", "-A");
   git("commit", "-q", "-m", "docs: add the plan");
   mkdirSync(join(repo.dir, ".pairingbuddy", "run"), { recursive: true });

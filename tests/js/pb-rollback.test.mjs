@@ -54,6 +54,8 @@ function makeRepo({ committedFix = true, seedArtifacts = true, filesChanged = ["
   git(dir, "config", "user.name", "Test");
   git(dir, "config", "user.email", "test@example.com");
   writeFileSync(join(dir, "src.mjs"), "original code\n");
+  // The ignore file the git-config bootstrap would write, so a pb command that creates git-config.json leaves the tree as it was.
+  writeFileSync(join(dir, ".gitignore"), ".pairingbuddy/\nworktrees/\n");
   git(dir, "add", ".");
   git(dir, "commit", "-q", "-m", "seed");
   const seed = git(dir, "rev-parse", "HEAD");

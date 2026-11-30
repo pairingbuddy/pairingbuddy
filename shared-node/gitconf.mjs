@@ -32,6 +32,20 @@ const FILE_DEFAULTS = { ...DEFAULTS, worktree_root: "worktrees" };
 // A relative worktree_root sits under the repo root; an absolute one stands as it is.
 export const resolveWorktreeRoot = (worktreeRoot, repoRoot) => resolve(repoRoot, worktreeRoot);
 
+// The worktree_root a config carries after reading: a path below the repo root stays relative and tidy, one outside it
+// becomes absolute. A value that names the repo root itself (empty, ".") cannot hold worktrees, so it is refused.
+function normaliseWorktreeRoot(worktreeRoot, root) {
+  const absolute = resolveWorktreeRoot(worktreeRoot, root);
+  if (absolute === resolve(root)) throw new GitConfigRefused(`git-config.json: field "worktree_root" must name a folder other than the repo root, got ${JSON.stringify(worktreeRoot)}`);
+  return isInside(resolve(root), absolute) ? relative(resolve(root), absolute) : absolute;
+}
+
+function readNormalised(root, file, config) {
+  const read = readConfigFile(file, config);
+  read.worktree_root = normaliseWorktreeRoot(read.worktree_root, root);
+  return read;
+}
+
 export const gitConfigPath = (root) => join(root, ".pairingbuddy", "git-config.json");
 
 export function loadGitConfig(root) {
@@ -41,7 +55,7 @@ export function loadGitConfig(root) {
     const written = bootstrap(root, file, config);
     if (written) return written;
   }
-  return readConfigFile(file, config);
+  return readNormalised(root, file, config);
 }
 
 // Writes the defaults, adopting an existing worktrees folder, and ignores the folder; null when another process won.
@@ -92,7 +106,7 @@ function ignoreWorktreeRoot(root, worktreeRoot) {
 export function readGitConfig(root) {
   const file = gitConfigPath(root);
   if (!existsSync(file)) throw new GitConfigRefused("git-config.json is missing, so it was removed after the run opened; restore it");
-  return readConfigFile(file, structuredClone(FILE_DEFAULTS));
+  return readNormalised(root, file, structuredClone(FILE_DEFAULTS));
 }
 
 function readConfigFile(file, config) {

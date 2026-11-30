@@ -35,9 +35,10 @@ test("first-use-writes-d21-defaults", (t) => {
 
   const config = loadGitConfig(root);
 
-  assert.deepEqual(config, expected, "returned config equals the D21 defaults");
+  const withWorktreeRoot = { ...expected, worktree_root: "worktrees" };
+  assert.deepEqual(config, withWorktreeRoot, "returned config equals the D21 defaults plus the default worktree_root");
   assert.ok(existsSync(file), "git-config.json was written on first use");
-  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), expected, "written file holds the D21 defaults");
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), withWorktreeRoot, "written file holds the D21 defaults plus the default worktree_root");
   assert.deepEqual(DEFAULTS, expected, "DEFAULTS export equals the D21 defaults");
 });
 
@@ -169,6 +170,34 @@ test("trailing slash and dot segments resolve to the same path", (t) => {
 
   assert.equal(trailingSlash, plain, "worktrees/ resolves to the same path as worktrees");
   assert.equal(dotSegment, plain, "./worktrees resolves to the same path as worktrees");
+});
+
+// Scenario: worktree-root-normalised-on-read.
+test("loading normalises a worktree_root outside the repo to an absolute path", (t) => {
+  const parent = makeRoot(t);
+  const root = join(parent, "repo");
+  mkdirSync(join(root, ".pairingbuddy"), { recursive: true });
+  writeFileSync(join(root, ".pairingbuddy", "git-config.json"), '{ "worktree_root": "../wt" }\n');
+
+  const config = loadGitConfig(root);
+
+  assert.equal(config.worktree_root, join(parent, "wt"), "../wt loads as the absolute sibling folder");
+});
+
+test("loading tidies a worktree_root inside the repo and keeps it relative", (t) => {
+  const { root } = writeConfig(t, '{ "worktree_root": "./trees/" }\n');
+
+  const config = loadGitConfig(root);
+
+  assert.equal(config.worktree_root, "trees", "./trees/ loads as trees");
+});
+
+test("loading refuses a worktree_root that names the repo root", (t) => {
+  for (const value of ["", "."]) {
+    const { root } = writeConfig(t, JSON.stringify({ worktree_root: value }));
+
+    assert.throws(() => loadGitConfig(root), (err) => err.message.includes("worktree_root"), `worktree_root ${JSON.stringify(value)} is refused, naming the field`);
+  }
 });
 
 function gitIn(root) {
