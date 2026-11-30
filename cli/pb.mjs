@@ -3207,16 +3207,20 @@ function unitOpen(args) {
     else git("worktree", "add", "-b", branch, worktree, baseSha);
   } catch (e) {
     rmSync(unitPathOf(root), { force: true });
-    // A refused worktree add can leave the branch it was told to create: this open made it, so it goes too.
-    // The cleanup is best effort: if it fails too, the worktree-add error stays the one the human sees.
-    try {
-      if (!adopting && branchExists(root, branch)) git("branch", "-D", branch);
-    } catch { /* keep the original error */ }
+    if (!adopting) dropBranchBestEffort(root, branch);
     throw e;
   }
   recordHomeRepo(root);
   takePlanQuestions(root);
   return { ok: true, branch, base: parent, baseSha, ...(worktree ? { worktree } : {}), doctor: doctorReport(root) };
+}
+
+// A refused worktree add can leave the branch it was told to create: this open made it, so it goes too.
+// Best effort: if the cleanup fails too, the worktree-add error stays the one the human sees.
+function dropBranchBestEffort(root, branch) {
+  try {
+    if (branchExists(root, branch)) runGit(root, ["branch", "-D", branch]);
+  } catch { /* keep the original error */ }
 }
 
 // Where a unit's worktree lives: <worktree_root>/<branch>.
