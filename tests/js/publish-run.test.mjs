@@ -611,7 +611,16 @@ test("clean-worktree-removed-after-keep-local", () => {
 });
 
 test("branch-stays-after-removal", () => {
-  assert.fail("not implemented: the unit branch still exists after its worktree is removed");
+  const { repo, head, branch } = publishRun({ approve: false });
+  const worktree = join(repo.dir, "worktrees", "detached-unit-worktree");
+  git(repo, "worktree", "add", "-q", "--detach", worktree, head);
+  changeUnit(repo, { worktree });
+  const branchTipBefore = git(repo, "rev-parse", "--verify", `refs/heads/${branch}`);
+
+  keepLocalThroughTap(repo);
+
+  assert.equal(existsSync(worktree), false, "the worktree was removed at unit end");
+  assert.equal(git(repo, "rev-parse", "--verify", `refs/heads/${branch}`), branchTipBefore, "the unit branch still exists at the same commit");
 });
 
 test("dirty-worktree-kept-and-reported", () => {
