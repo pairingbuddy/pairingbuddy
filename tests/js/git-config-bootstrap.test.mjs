@@ -240,8 +240,18 @@ test("existing gitignore anchored worktrees entry not duplicated", (t) => {
   );
 });
 
-test("existing gitignore content kept and newline added before entry", () => {
-  assert.fail("not implemented: existing gitignore content kept and newline added before entry");
+test("existing gitignore content kept and newline added before entry", (t) => {
+  const root = makeRoot(t);
+  const ignoreFile = join(root, ".gitignore");
+  writeFileSync(ignoreFile, "node_modules/\ndist/");
+
+  loadGitConfig(root);
+
+  assert.equal(
+    readFileSync(ignoreFile, "utf8"),
+    "node_modules/\ndist/\nworktrees/\n",
+    "the existing lines are kept, a newline separates them from the new worktrees/ entry",
+  );
 });
 
 test("non default root leaves gitignore alone", () => {
