@@ -878,7 +878,18 @@ test("root-head-and-branch-unchanged", () => {
 });
 
 test("worktree-starts-at-base-tip", () => {
-  assert.fail("not implemented: a non-stacked unit's worktree HEAD is the fetched base tip, the recorded baseSha");
+  const repo = makeRepo({ openTask: false, remote: true });
+  const staleTip = gitIn(repo, "rev-parse", "origin/main");
+  const fetchedTip = pushFromSecondClone(repo, "main", "newer.txt");
+  assert.notEqual(fetchedTip, staleTip, "the second clone moved origin/main past the local ref");
+  const worktree = join(repo.dir, "worktrees", "feat", "my-slug");
+
+  const result = pbUnitOpen(repo, {}, "--type", "feat", "--slug", "my-slug");
+
+  assert.equal(result.code, 0, `pb unit open exits 0: ${result.stderr}`);
+  const worktreeHead = execFileSync("git", ["rev-parse", "HEAD"], { cwd: worktree, env: env(), encoding: "utf8" }).trim();
+  assert.equal(worktreeHead, fetchedTip, "the worktree HEAD is the fetched remote base tip, not the stale ref");
+  assert.equal(JSON.parse(readFileSync(unitPath(repo), "utf8")).baseSha, worktreeHead, "the recorded baseSha is the worktree's starting HEAD");
 });
 
 test("failed-worktree-add-removes-unit-record", () => {
