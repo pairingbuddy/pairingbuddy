@@ -1,10 +1,10 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, linkSync, mkdirSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from "node:fs";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 export class GitConfigRefused extends Error {}
 
-// Not in DEFAULTS: the D21 bootstrap and the schema parity tests pin DEFAULTS to the original fields.
+// Kept out of DEFAULTS on purpose: tests pin DEFAULTS to the fields the schema listed before worktree_root existed.
 const DEFAULT_WORKTREE_ROOT = "worktrees";
 
 export const DEFAULTS = {
@@ -28,11 +28,8 @@ export const DEFAULTS = {
   },
 };
 
-// The one place the worktree_root default joins a config; the first-use return stays the D21 DEFAULTS an existing test pins.
-const withWorktreeRoot = (config) => ({ ...config, worktree_root: DEFAULT_WORKTREE_ROOT });
-
-// What a loaded file is checked against: DEFAULTS plus worktree_root.
-const CHECKED_FIELDS = withWorktreeRoot(DEFAULTS);
+// DEFAULTS plus worktree_root: what a loaded file is checked against and merged over.
+const CHECKED_FIELDS = { ...DEFAULTS, worktree_root: DEFAULT_WORKTREE_ROOT };
 
 // A relative worktree_root sits under the repo root; an absolute one stands as it is.
 export const resolveWorktreeRoot = (worktreeRoot, repoRoot) => resolve(repoRoot, worktreeRoot);
@@ -65,10 +62,16 @@ function existingWorktreeFolder(root) {
   // The first entry is the main worktree itself, never a linked one.
   const linked = listing.split("\n").filter((line) => line.startsWith("worktree ")).slice(1);
   for (const line of linked) {
-    const folder = relative(top, dirname(line.slice("worktree ".length)));
-    if (folder && folder !== ".." && !folder.startsWith(`..${sep}`)) return folder;
+    const folder = dirname(line.slice("worktree ".length));
+    if (isInside(top, folder)) return relative(top, folder);
   }
   return null;
+}
+
+// True when path is strictly below top; false for top itself, a path outside it, or one on another drive.
+function isInside(top, path) {
+  const rel = relative(top, path);
+  return rel !== "" && rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
 }
 
 // The bootstrap keeps the worktrees folder it just wrote into the config out of git, once.
@@ -93,7 +96,7 @@ export function readGitConfig(root) {
 function readConfigFile(file, config) {
   const parsed = parseConfigFile(file);
   validateTypes(parsed, CHECKED_FIELDS);
-  return mergeOverDefaults(withWorktreeRoot(config), parsed);
+  return mergeOverDefaults({ ...config, worktree_root: DEFAULT_WORKTREE_ROOT }, parsed);
 }
 
 // Writes defaults to a temp file, then hard-links it into place; never overwrites. False when another process won.
