@@ -4,9 +4,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 export class GitConfigRefused extends Error {}
 
-// Kept out of DEFAULTS on purpose: tests pin DEFAULTS to the fields the schema listed before worktree_root existed.
-const DEFAULT_WORKTREE_ROOT = "worktrees";
-
+// worktree_root is kept out of DEFAULTS on purpose: tests pin DEFAULTS to the fields the schema listed before it existed.
 export const DEFAULTS = {
   remote: "origin",
   protected_branches: ["main", "master"],
@@ -28,8 +26,8 @@ export const DEFAULTS = {
   },
 };
 
-// DEFAULTS plus worktree_root: what a loaded file is checked against and merged over.
-const CHECKED_FIELDS = { ...DEFAULTS, worktree_root: DEFAULT_WORKTREE_ROOT };
+// DEFAULTS plus worktree_root: the one place a loaded file's defaults live, checked against and merged over.
+const CHECKED_FIELDS = { ...DEFAULTS, worktree_root: "worktrees" };
 
 // A relative worktree_root sits under the repo root; an absolute one stands as it is.
 export const resolveWorktreeRoot = (worktreeRoot, repoRoot) => resolve(repoRoot, worktreeRoot);
@@ -38,10 +36,10 @@ export const gitConfigPath = (root) => join(root, ".pairingbuddy", "git-config.j
 
 export function loadGitConfig(root) {
   const file = gitConfigPath(root);
-  const config = structuredClone(DEFAULTS);
+  const config = structuredClone(CHECKED_FIELDS);
   if (!existsSync(file)) {
     const adopted = existingWorktreeFolder(root);
-    const written = { ...config, worktree_root: adopted ?? DEFAULT_WORKTREE_ROOT };
+    const written = { ...config, worktree_root: adopted ?? config.worktree_root };
     if (bootstrapExclusively(file, written)) {
       ignoreWorktreeRoot(root, written.worktree_root);
       return written;
@@ -90,13 +88,13 @@ function ignoreWorktreeRoot(root, worktreeRoot) {
 export function readGitConfig(root) {
   const file = gitConfigPath(root);
   if (!existsSync(file)) throw new GitConfigRefused("git-config.json is missing, so it was removed after the run opened; restore it");
-  return readConfigFile(file, structuredClone(DEFAULTS));
+  return readConfigFile(file, structuredClone(CHECKED_FIELDS));
 }
 
 function readConfigFile(file, config) {
   const parsed = parseConfigFile(file);
   validateTypes(parsed, CHECKED_FIELDS);
-  return mergeOverDefaults({ ...config, worktree_root: DEFAULT_WORKTREE_ROOT }, parsed);
+  return mergeOverDefaults(config, parsed);
 }
 
 // Writes defaults to a temp file, then hard-links it into place; never overwrites. False when another process won.
