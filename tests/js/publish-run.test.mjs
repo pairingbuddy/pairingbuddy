@@ -18,7 +18,7 @@ import {
   CONTEXT, TASK, changeLedger, changeUnit, endedTaskUnit, ledgerFile, localRefs, makePrivateRefs, openRun, privateRefsOf, publishRun, publishUnit,
   publishableUnit, remoteRef, runDirOf, statusAction, taskDirOf, writeTaskJson,
 } from "./publishable-unit-fixture.mjs";
-import { sha256 } from "./tap-fixture.mjs";
+import { recordedAnswer, runTap, sha256 } from "./tap-fixture.mjs";
 
 const NO_RUN = /no run here/;
 
@@ -624,7 +624,19 @@ test("branch-stays-after-removal", () => {
 });
 
 test("dirty-worktree-kept-and-reported", () => {
-  assert.fail("not implemented: a worktree with uncommitted files is kept at unit end and the result reports its path and that it is dirty");
+  const { repo, head } = publishRun({ approve: false });
+  const worktree = join(repo.dir, "worktrees", "detached-unit-worktree");
+  git(repo, "worktree", "add", "-q", "--detach", worktree, head);
+  writeFileSync(join(worktree, "uncommitted.txt"), "work in progress\n");
+  changeUnit(repo, { worktree });
+  const gh = installGhShim();
+  const { question } = evalGate(repo);
+
+  const said = runTap(repo, recordedAnswer(repo, question, "keep local"), gh.env(), { prints: true });
+
+  assert.ok(existsSync(join(worktree, "uncommitted.txt")), "the dirty worktree and its file are kept");
+  assert.match(said, new RegExp(worktree.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")), "the end result names the worktree path");
+  assert.match(said, /dirty/, "the end result says it was kept because it is dirty");
 });
 
 // Scenario: legacy-unit-keeps-working
