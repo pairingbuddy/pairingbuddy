@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, linkSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 export class GitConfigRefused extends Error {}
 
@@ -31,7 +31,10 @@ export const DEFAULTS = {
 // What a loaded file is checked against: DEFAULTS plus worktree_root, which stays out of DEFAULTS itself.
 const CHECKED_FIELDS = { ...DEFAULTS, worktree_root: DEFAULT_WORKTREE_ROOT };
 
-export const gitConfigPath = (root) => join(root, ".pairingbuddy", "git-config.json");
+// A relative worktree_root sits under the repo root; an absolute one stands as it is.
+export const resolveWorktreeRoot = (worktreeRoot, repoRoot) => resolve(repoRoot, worktreeRoot);
+
+export const gitConfigPath =(root) => join(root, ".pairingbuddy", "git-config.json");
 
 // The one place the worktree_root default joins a config; the first-use return stays the D21 DEFAULTS an existing test pins.
 const withWorktreeRoot = (config) => ({ ...config, worktree_root: DEFAULT_WORKTREE_ROOT });
