@@ -139,8 +139,13 @@ test("relative-worktree-root-resolves-under-the-repo-root", (t) => {
   assert.equal(resolved, join(root, "worktrees"), "a relative worktree_root worktrees resolves to <repo root>/worktrees");
 });
 
-test("absolute worktree_root is accepted as is", () => {
-  assert.fail("not implemented: absolute worktree_root is accepted as is");
+test("absolute worktree_root is accepted as is", (t) => {
+  const root = makeRoot(t);
+  const absolute = join(makeRoot(t), "elsewhere", "trees");
+
+  const resolved = resolveWorktreeRoot(absolute, root);
+
+  assert.equal(resolved, absolute, "an absolute worktree_root resolves to that same absolute path, not under the repo root");
 });
 
 test("outside repo worktree_root is normalised to an absolute path", () => {
