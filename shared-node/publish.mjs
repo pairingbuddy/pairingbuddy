@@ -1,5 +1,6 @@
 // Pure planning for pb publish: which evidence refuses, which steps run in which order, and the argv of the commands.
 // No I/O here; the CLI gathers the facts and executes what this plans.
+import { postableComment } from "./pr-comment.mjs";
 import { isHumanTitle } from "./plan.mjs";
 
 const GATE_SOURCES = ["auto", "human", "human-cli"];
@@ -235,13 +236,14 @@ export function publishSteps(facts) {
   const reasons = [...evidenceRefusals(facts), ...reasonsOf(BRANCH_CHECKS, facts)];
   if (reasons.length > 0) return refused(reasons);
   const { branch, pr } = facts.unit;
+  const comment = facts.approval === "human" ? postableComment(facts.coordination) : null;
   return {
     refusals: [],
     steps: [
       ...(facts.remoteSha === facts.head ? [] : [{ do: "push", sha: facts.head, branch, ...(facts.remoteRebased && { leaseFrom: facts.remoteSha }) }]),
       { do: "set-upstream", branch },
       { do: "open-pr", recordedUrl: pr?.url ?? null },
-      ...(facts.coordination === null || pr?.commented === true ? [] : [{ do: "comment", text: facts.coordination }]),
+      ...(comment === null || pr?.commented === true ? [] : [{ do: "comment", text: comment }]),
       { do: "plan-line" },
       { do: "delete-refs", prefix: unitRefPrefix(branch) },
       { do: "close", result: "published" },

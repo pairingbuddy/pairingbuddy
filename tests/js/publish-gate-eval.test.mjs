@@ -138,6 +138,14 @@ describe("publish-gate-shown", () => {
     assert.match(question.question, /\nOpen it\?$/);
   });
 
+  test("the question the human answers shows the exact comment pb would post as them", () => {
+    const { repo } = publishRepo();
+
+    const { question } = evalGate(repo);
+
+    assert.ok(question.question.split("\n").includes(`Comment posted on it as you: ${COORDINATION}`), question.question);
+  });
+
   test("the question names the absolute pr-body.md that holds the exact body it shows", () => {
     const { repo } = publishRepo();
 
@@ -392,7 +400,7 @@ describe("auto-publish-lens-source", () => {
 
 describe("auto-publish-gate-pass", () => {
   test("auto-passes-with-binding-when-all-tasks-have-lens-and-lint-passes", () => {
-    const { repo, runDir, recorded, lint } = publishRepo({ mode: "auto" });
+    const { repo, runDir, recorded, lint } = publishRepo({ mode: "auto", coordination: null });
     assert.equal(lint.ok, true);
     seedTaskLensRecord(repo, recorded);
 
@@ -409,10 +417,21 @@ describe("auto-publish-gate-pass", () => {
     assert.equal(record.bodyHash, sha256(readFileSync(join(runDir, "pr-body.md"), "utf8")));
     assert.equal(record.titleHash, sha256(CLEAN_TITLE));
     assert.deepEqual(record.labels, []);
-    assert.equal(record.coordinationHash, sha256(COORDINATION));
+    assert.equal(record.coordinationHash, null);
     assert.equal(Object.hasOwn(record, "lintOk"), false, "no failed-lint marker rides on an auto pass");
     assert.equal(repo.ledger().needsHuman, null);
   });
+  test("a comment to post makes G:publish ask under auto: pb never posts as the human without asking them", () => {
+    const { repo, recorded } = publishRepo({ mode: "auto" });
+    seedTaskLensRecord(repo, recorded);
+
+    const asked = evalGate(repo);
+
+    assert.equal(asked.result, "needs-human");
+    assert.equal(asked.reason, "a comment would be posted on the pull request as you");
+    assert.equal(Object.hasOwn(repo.ledger().gates, GATE), false, "no auto-pass is recorded");
+  });
+
   test("open questions on the unit make G:publish ask under auto, with every question shown", () => {
     const { repo, recorded } = publishRepo({ mode: "auto" });
     seedTaskLensRecord(repo, recorded);
@@ -502,7 +521,7 @@ describe("auto-publish-gate-pass", () => {
   });
 
   test("auto-lint-rerun-failure-keeps-asking", () => {
-    const { repo, runDir, recorded, lint } = publishRepo({ mode: "auto" });
+    const { repo, runDir, recorded, lint } = publishRepo({ mode: "auto", coordination: null });
     assert.equal(lint.ok, true, "the lint on disk passed for the clean title");
     seedTaskLensRecord(repo, recorded);
     const draftPath = join(runDir, "task", "artifacts", `${DRAFT_KEY}.json`);
@@ -517,7 +536,7 @@ describe("auto-publish-gate-pass", () => {
   });
 
   test("a voided approval under auto asks with the void reason, even with every lens record and a passing lint", () => {
-    const { repo, recorded } = publishRepo({ mode: "auto" });
+    const { repo, recorded } = publishRepo({ mode: "auto", coordination: null });
     seedTaskLensRecord(repo, recorded);
     assert.equal(evalGate(repo).result, "auto-pass");
     const approval = repo.ledger().gates[GATE];

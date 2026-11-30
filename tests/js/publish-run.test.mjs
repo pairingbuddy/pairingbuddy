@@ -500,7 +500,7 @@ describe("pb-publish-uses-and-closes-publish-run", () => {
 describe("next-action-auto-pass", () => {
   test("next-action-names-pb-publish-for-bound-auto-pass", () => {
     const lens = { lenses: ["bugs"], findings: 0 };
-    const { repo } = publishRun({ approve: false, mode: "auto", cleanLenses: true, tasks: [{ lenses: { "safety-net": lens } }] });
+    const { repo } = publishRun({ approve: false, mode: "auto", cleanLenses: true, coordination: null, tasks: [{ lenses: { "safety-net": lens } }] });
     assert.equal(evalGate(repo).result, "auto-pass", "the auto policy passes G:publish by itself");
 
     const action = statusAction(repo);

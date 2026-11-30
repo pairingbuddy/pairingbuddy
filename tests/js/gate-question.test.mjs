@@ -223,6 +223,34 @@ describe("each gate asks in plain words", () => {
     assert.match(question, /\nUpdate it\?$/);
   });
 
+  test("G:publish shows the exact comment pb would post as the human, whole", () => {
+    const comment = "Merge after #12: it builds on that branch.";
+    const { question } = gateQuestion("G:publish", { reason: POLICY, facts: { title: "T", coordination: comment } });
+
+    assert.ok(question.split("\n").includes(`Comment posted on it as you: ${comment}`), question);
+  });
+
+  test("with a comment to post, the publish choice says it posts the comment above as the human", () => {
+    const { options } = gateQuestion("G:publish", { reason: POLICY, facts: { title: "T", coordination: "Merge after #12." } });
+
+    assert.match(options.find(({ label }) => label === "publish").description, /post the comment above as you/);
+  });
+
+  test("on a refresh with a comment to post, the publish choice says it updates the pull request and posts the comment as the human", () => {
+    const { options } = gateQuestion("G:publish", { reason: "a pull request refresh is approved by a human", refresh: true, facts: { title: "T", coordination: "Merge after #12." } });
+
+    assert.equal(options.find(({ label }) => label === "publish").description, "Yes, update the pull request and post the comment above as you.");
+  });
+
+  test("a drafter's note to pb or the human is shown as a note that is not posted, and the publish choice posts no comment", () => {
+    const note = "The human approved this body, so it is kept verbatim.";
+    const { question, options } = gateQuestion("G:publish", { reason: POLICY, facts: { title: "T", coordination: note } });
+
+    assert.ok(question.split("\n").includes(`Note from the drafter, not posted: ${note}`), question);
+    assert.equal(question.includes("Comment posted on it as you"), false, question);
+    assert.equal(options.find(({ label }) => label === "publish").description, "Yes, push the branch and send the pull request.");
+  });
+
   test("G:scope asks whether the tidy-up list is right", () => {
     const { header, question } = gateQuestion("G:scope", { reason: POLICY });
 
