@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0-exp.8] - 2026-11-30
+
 ### Added
 
 - A stall shows in the pane and the band as WAITING FOR YOU, with the step the session stopped on and what to do, until the run moves past it. `pb status` names it too. A stall with a unit open and no run is kept in `run/stall.json`, shown the same way, and cleared when a run opens or the unit moves on.
