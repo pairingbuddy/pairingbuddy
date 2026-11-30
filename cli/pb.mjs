@@ -3197,12 +3197,14 @@ function unitOpen(args) {
   if (adopting && git("rev-list", `${baseSha}..HEAD`) !== "") throw new Refusal(`branch ${branch} already exists and has commits of its own; choose another name. ${NOTHING_CHANGED_BUT_FETCH}`);
   ensureRunRoot(root);
   const unit = { ...newUnit({ branch, base: parent, baseSha, configHash, gitConfigHash }), type };
+  const worktree = unitWorktreePath(gitConfig, root, branch);
+  if (!adopting) unit.worktree = worktree;
   if (stackOn) unit.stackedOn = withoutDepth(stackOn);
   if (planned) Object.assign(unit, { unit: planned.next.unit, plan: planned.context.plan, tracer: planned.next.tracer });
   writeJsonAtomic(unitPathOf(root), unit, { exclusive: true });
   try {
     if (adopting) git("merge", "--ff-only", "-q", baseSha);
-    else git("worktree", "add", "-b", branch, unitWorktreePath(gitConfig, root, branch), baseSha);
+    else git("worktree", "add", "-b", branch, worktree, baseSha);
   } catch (e) {
     rmSync(unitPathOf(root), { force: true });
     // A refused worktree add can leave the branch it was told to create: this open made it, so it goes too.
