@@ -3187,8 +3187,6 @@ function unitOpen(args) {
   const chosen = chosenBranch(args);
   const root = toplevel();
   if (existsSync(unitPathOf(root))) throw new Refusal("a unit is already open (run/unit.json exists); nothing was touched");
-  const dirty = remainingFiles(root);
-  if (dirty.length > 0) throw new Refusal(`the tree is dirty, so the unit cannot open. Commit or remove these, nothing was touched: ${dirty.join(", ")}`);
   const planned = plan === null ? null : steppedPlan(plan);
   if (planned && !planned.next) throw new Refusal(`the plan ${plan} has no task left, nothing was touched`);
   const gitConfig = loadGitConfigOrRefuse(root);
@@ -3197,6 +3195,9 @@ function unitOpen(args) {
   // The branch already checked out, cut from the base with no commits of its own (a worktree made for this work), is adopted.
   const adopting = branchExists(root, branch) && currentBranch(root) === branch;
   if (branchExists(root, branch) && !adopting) throw new Refusal(`branch ${branch} already exists; choose another name`);
+  // A new unit gets a fresh worktree, so only an adopted checkout (the one already here) must be clean.
+  const dirty = adopting ? remainingFiles(root) : [];
+  if (dirty.length > 0) throw new Refusal(`the tree is dirty, so the unit cannot open. Commit or remove these, nothing was touched: ${dirty.join(", ")}`);
   const configHash = validatedConfigHash(root);
   const gitConfigHash = fileHash(gitConfigPath(root));
   const base = baseBranch(gitConfig, defaultBranchOf(root, gitConfig.remote));
