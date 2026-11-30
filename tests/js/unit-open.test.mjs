@@ -931,14 +931,14 @@ test("open-result-reports-worktree", () => {
 });
 
 test("status-shows-worktree", () => {
-  const repo = makeRepo({ remote: true });
+  const repo = makeRepo({ remote: true }); // keeps the default open task: pb status answers "no run here" without one
   const expected = mySlugWorktree(repo);
   assertOpened(openMySlug(repo));
 
-  const result = pb(repo, "status");
+  const result = pb(repo, "status", "--json");
 
   assert.equal(result.code, 0, `pb status exits 0: ${result.stderr}`);
-  assert.ok(result.stdout.includes(expected), `pb status prints the unit's worktree path ${expected}\nstdout: ${result.stdout}`);
+  assert.equal(JSON.parse(result.stdout).worktree, expected, "the JSON pb status prints names the unit's worktree path");
 });
 
 // Scenario: stacked-unit-worktree
