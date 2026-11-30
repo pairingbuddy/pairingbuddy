@@ -1295,8 +1295,11 @@ describe("code-scenarios and G:scenarios on the real contract", () => {
     return repo;
   };
 
-  function writeScenarios(repo, attempt, ambiguity, finalChecks, ambiguity_options) {
-    writeFileSync(join(repo.taskDir, "artifacts", `${keyAt(attempt)}.json`), JSON.stringify({ pb_key: keyAt(attempt), ambiguity, ambiguity_options, scenarios: [], ...(finalChecks ? { final_checks: finalChecks } : {}) }));
+  // One test case, since stage finish refuses a scenarios return the tests step could not start from.
+  const ONE_CASE = [{ scenario_id: "s1", description: "the bug", test_cases: [{ test_case_id: "t1", description: "it no longer happens" }] }];
+
+  function writeScenarios(repo, attempt, ambiguity, finalChecks, ambiguity_options, scenarios = []) {
+    writeFileSync(join(repo.taskDir, "artifacts", `${keyAt(attempt)}.json`), JSON.stringify({ pb_key: keyAt(attempt), ambiguity, ambiguity_options, scenarios, ...(finalChecks ? { final_checks: finalChecks } : {}) }));
   }
 
   const redo = (repo, asked, annotations = {}) => {
@@ -1499,7 +1502,7 @@ describe("code-scenarios and G:scenarios on the real contract", () => {
 
     runPb(repo, ["stage", "fail"]);
     updateLedger(repo.ledgerPath, (ledger) => ({ ...ledger, stage: { ...ledger.stage, status: "active", attempt: 3 } }));
-    writeScenarios(repo, 3, "");
+    writeScenarios(repo, 3, "", undefined, undefined, ONE_CASE);
 
     const finished = runPb(repo, ["stage", "finish"]);
     assert.equal(finished.code, 0, finished.stderr);

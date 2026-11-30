@@ -6,6 +6,7 @@ import { basename, dirname, join } from "node:path";
 
 import { REFACTOR_CODE_ROLE, REFACTOR_TESTS_ROLE } from "./checkpoint.mjs";
 import { parseFixNotes } from "./fix-notes.mjs";
+import { scenariosProblem } from "./handoffs.mjs";
 import { plainName } from "./plain-names.mjs";
 import { isStandingScenarios, newestKeyAmong } from "./standing-scenarios.mjs";
 import { lensSlug, parseKey } from "./keys.mjs";
@@ -79,7 +80,8 @@ export function refactorSteps(artifactsDir, ledger) {
 
 // ---------- evidence ----------
 
-function artifactProblem(role, { artifactsDir, ledger: { stage } }) {
+function artifactProblem(role, { artifactsDir, ledger }) {
+  const { stage } = ledger;
   const returns = stageReturns(artifactsDir, stage.name).filter((key) => key.role === role);
   const current = returns.filter(({ attempt }) => attempt === stage.attempt);
   if (current.length === 0) {
@@ -87,8 +89,18 @@ function artifactProblem(role, { artifactsDir, ledger: { stage } }) {
     return `artifact:${role} has no return at attempt ${stage.attempt}${others.length > 0 ? `, only at attempt ${others.join(", ")}` : ""}`;
   }
   const unreadable = current.find(({ pbKey }) => readReturn(artifactsDir, pbKey) === null);
-  return unreadable === undefined ? null : `artifact:${role} return ${unreadable.pbKey} cannot be read`;
+  if (unreadable !== undefined) return `artifact:${role} return ${unreadable.pbKey} cannot be read`;
+  return Object.hasOwn(HANDOFFS, role) ? HANDOFFS[role]({ artifactsDir, ledger }) : null;
 }
+
+// What the next stage needs from a return, checked where the return was made: a return the next stage cannot start
+// from does not finish its own stage, so the stop lands on the stage that failed and names it.
+const HANDOFFS = {
+  "enumerate-scenarios-and-test-cases": ({ artifactsDir, ledger }) => {
+    const key = standingScenariosKey(artifactsDir, ledger);
+    return key === null ? null : scenariosProblem(readReturn(artifactsDir, key));
+  },
+};
 
 const attemptCheckpoints = ({ checkpoints = [], stage }) => checkpoints.filter((record) => record.stage === stage.name && record.attempt === stage.attempt);
 

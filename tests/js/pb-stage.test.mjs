@@ -1543,3 +1543,21 @@ describe("late-safeguards", () => {
     assert.equal(JSON.parse(after.stdout).rolledBack, rolledBackBefore, "snapshot reports the same rolledBack count");
   });
 });
+
+// Scenario: empty-handoffs. A stage that made nothing the next stage can use does not finish: the scenarios stage with
+// no test case stops where it failed, and the stop names it in plain words.
+describe("stage finish refuses an empty hand-off", IN_PARALLEL, () => {
+  const SCENARIOS = "code-scenarios";
+  const ENUMERATED = key(SCENARIOS, "enumerate-scenarios-and-test-cases");
+
+  test("scenarios with no test case cannot finish the scenarios stage, and the stop says why", () => {
+    const repo = makeRepo({ stage: activeStage(SCENARIOS), ledger: { taskType: "new_feature" } });
+    writeReturn(repo, ENUMERATED, { notes: "", scenarios: [] });
+
+    assertRefused(pb(repo, "stage", "finish"), /the scenarios step returned no test cases/);
+
+    const { stop, stage } = repo.ledger();
+    assert.equal(stage.status, "active", "the stage is not done");
+    assert.match(stop?.reason ?? "", /the scenarios step returned no test cases/);
+  });
+});

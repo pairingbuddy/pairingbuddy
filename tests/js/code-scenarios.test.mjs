@@ -370,11 +370,13 @@ test("The built scenarios stage gives lensAttack the stage's maxAgents less the 
 });
 
 const keyOf = (prompt) => /Return pb_key exactly as: (\S+)/.exec(prompt)[1];
+// A scenarios return the tests step can start from: one scenario with one test case. An empty one is asked again.
+const ONE_CASE = [{ scenario_id: "s1", description: "the crash", test_cases: [{ test_case_id: "t1", description: "no crash on empty input" }] }];
 // The agent fake for the fix-loop tests: one finding survives, the checker says better, and `fix` answers the enumerator's fix call.
 const fixLoopAgent = ({ fix }) => async (prompt, { agentType }) => {
   if (agentType === "pairingbuddy:lens") return { pb_key: "k", ambiguity: null, findings: [finding("one claim")] };
   if (agentType === "pairingbuddy:refuter") return { pb_key: "k", finding_id: sentIdOf(prompt), verdict: "survives", ambiguity: null };
-  if (agentType === `pairingbuddy:${AGENT}`) return prompt.includes("code-scenarios.fix.") ? fix(prompt) : { pb_key: keyOf(prompt), ambiguity: "", scenarios: [] };
+  if (agentType === `pairingbuddy:${AGENT}`) return prompt.includes("code-scenarios.fix.") ? fix(prompt) : { pb_key: keyOf(prompt), ambiguity: "", scenarios: ONE_CASE };
   if (agentType === "pairingbuddy:course-checker") return { pb_key: keyOf(prompt), finding_id: JSON.parse(blockOf(prompt, "findings"))[0].id, verdict: "better", mistake: "none", what_went_wrong: "" };
   return relayed();
 };
@@ -441,4 +443,37 @@ test("code-scenarios-first-course-check-opus-after-rollback", async () => {
   const checks = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:course-checker");
   assert.ok(checks.length > 0, "a fix group ran and its course check was spawned");
   assert.equal(checks[0].opts.model, "opus", "the first course check after a rollback runs on opus");
+});
+
+// Scenario: empty-handoffs. A scenarios return with no test cases is refused where it was made, and asked again.
+
+test("code-scenarios asks the enumerator again, with the reason, when its return has no test cases", async () => {
+  const ENUMERATOR = `pairingbuddy:${AGENT}`;
+  let tries = 0;
+  const agent = async (prompt, opts) => {
+    if (opts.agentType === ENUMERATOR) {
+      tries += 1;
+      return { pb_key: keyOf(prompt), ambiguity: "", notes: "", scenarios: tries === 1 ? [] : ONE_CASE };
+    }
+    return standIn(prompt, opts);
+  };
+
+  const { calls, result } = await runStage(ARGS, agent);
+
+  const enumeratorCalls = calls.filter(({ opts }) => opts.agentType === ENUMERATOR);
+  assert.equal(enumeratorCalls.length, 2, "the empty return is asked again once");
+  assert.ok(enumeratorCalls[1].prompt.includes("Return pb_key exactly as: code-scenarios.enumerate-scenarios-and-test-cases.-.r2.a2"), "the second try has its own key");
+  assert.match(enumeratorCalls[1].prompt, /no test cases/, "the second try is told why the first was refused");
+  assert.equal(result.pbKey, "code-scenarios.enumerate-scenarios-and-test-cases.-.r2.a2", "the stage goes on with the return that has test cases");
+});
+
+test("code-scenarios stops asking after its tries, reviews nothing, and leaves the refusal to stage finish", async () => {
+  const ENUMERATOR = `pairingbuddy:${AGENT}`;
+  const agent = async (prompt, opts) => (opts.agentType === ENUMERATOR ? { pb_key: keyOf(prompt), ambiguity: "", notes: "", scenarios: [] } : standIn(prompt, opts));
+
+  const { calls } = await runStage(ARGS, agent);
+
+  assert.equal(countOf(calls, ENUMERATOR), 3, "the enumerator is tried three times");
+  assert.equal(countOf(calls, "pairingbuddy:lens"), 0, "no lens reviews a list with no test case");
+  assert.ok(blockOf(calls.at(-1).prompt, "commands").includes("pb.mjs stage finish"), "stage finish runs, and refuses the empty list");
 });
