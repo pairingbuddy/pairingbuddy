@@ -986,7 +986,13 @@ test("dirty-root-does-not-refuse-open", () => {
 });
 
 test("new-worktree-is-clean", () => {
-  assert.fail("not implemented: the freshly created worktree has a clean tree");
+  const repo = worktreeRepo();
+  const worktree = mySlugWorktree(repo);
+
+  const result = openMySlug(repo);
+
+  assertOpened(result);
+  assert.equal(gitInWorktree(worktree, "status", "--porcelain", "--untracked-files=all"), "", "the new worktree has no modified, staged or untracked files");
 });
 
 test("existing-refusals-still-touch-nothing", () => {
