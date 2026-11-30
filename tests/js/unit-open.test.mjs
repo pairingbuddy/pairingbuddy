@@ -931,7 +931,14 @@ test("open-result-reports-worktree", () => {
 });
 
 test("status-shows-worktree", () => {
-  assert.fail("not implemented: pb status with a unit open prints the unit's worktree path");
+  const repo = makeRepo({ remote: true });
+  const expected = mySlugWorktree(repo);
+  assertOpened(openMySlug(repo));
+
+  const result = pb(repo, "status");
+
+  assert.equal(result.code, 0, `pb status exits 0: ${result.stderr}`);
+  assert.ok(result.stdout.includes(expected), `pb status prints the unit's worktree path ${expected}\nstdout: ${result.stdout}`);
 });
 
 // Scenario: stacked-unit-worktree
