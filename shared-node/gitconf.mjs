@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, linkSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { existsSync, linkSync, mkdirSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 
 export class GitConfigRefused extends Error {}
 
@@ -44,12 +44,31 @@ export function loadGitConfig(root) {
   const config = structuredClone(DEFAULTS);
   if (!existsSync(file)) {
     const written = withWorktreeRoot(config);
+    const adopted = existingWorktreeFolder(root);
+    if (adopted) written.worktree_root = adopted;
     if (bootstrapExclusively(file, written)) {
       ignoreWorktreeRoot(root, written.worktree_root);
-      return config;
+      return adopted ? { ...config, worktree_root: adopted } : config;
     }
   }
   return readConfigFile(file, config);
+}
+
+// The folder, relative to the repo root, that git already lists as holding a linked worktree; null when there is none.
+function existingWorktreeFolder(root) {
+  let listing;
+  try {
+    listing = execFileSync("git", ["worktree", "list", "--porcelain"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  } catch {
+    return null;
+  }
+  const top = realpathSync(root);
+  for (const line of listing.split("\n")) {
+    if (!line.startsWith("worktree ")) continue;
+    const folder = relative(top, dirname(line.slice("worktree ".length)));
+    if (folder && !folder.startsWith("..") && !isAbsolute(folder)) return folder;
+  }
+  return null;
 }
 
 // The bootstrap keeps the worktrees folder it just wrote into the config out of git, once.
