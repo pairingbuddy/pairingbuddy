@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- With no human, the session that published a unit is told to open the plan's next unit when it ends its turn there, and is told again and its stall kept ("open the next unit") as at any other step. Where the plan stops (a [HUMAN] task, the plan done) it is told nothing, and a session with a human is never told.
 - A stall shows in the pane and the band as WAITING FOR YOU, with the step the session stopped on and what to do, until the run moves past it. `pb status` names it too. A stall with a unit open and no run is kept in `run/stall.json`, shown the same way, and cleared when a run opens or the unit moves on.
 - `pb --help`, `pb help` and `pb <verb> --help` print usage from the table every usage error uses; the gate lets a help line through with no prompt.
 - `pb checks` lists the project's typecheck, lint and format checks the full suite does not run; a full run's record names them.

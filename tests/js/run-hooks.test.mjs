@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 import { readLedger, updateLedger, writeLedger } from "../../shared-node/ledger.mjs";
 import { COMMIT_FAILED, HUMAN_STOPPED } from "../../shared-node/verbs.mjs";
 import { runReport } from "../../shared-node/next-action.mjs";
+import { BETWEEN_UNITS } from "../../shared-node/stall.mjs";
 import { gateQuestion } from "../../shared-node/gates.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
@@ -895,5 +896,75 @@ describe("Stop hook with no human: a session's own doubt does not hold the run",
     assertBlocks(first, /has stopped/);
     assert.doesNotMatch(stopReason(first), /pb question add/);
     assert.equal(again, "");
+  });
+});
+
+// After a publish closes its unit, no run and no unit are open, so pb had no next step and a session with no human that
+// stopped there, asking whether to go on, waited for good. The next step is the plan's next unit: the same pb plan next
+// names, for the session that published, so the no-human backstop covers it like any other step.
+const PLAN_PATH = "docs/plan.md";
+const UNIT_KEY = "feat/first abc123";
+const planWith = (lines) => ["## Tasks", "", "### Tracer 1: Skeleton", "", ...lines].join("\n");
+const PUBLISHED_FIRST = ["#### PR: First", "", "PR: https://example.com/pr/1 branch: feat/first", "", "- [x] **Task 1: One**", ""];
+
+function keptRun(dir, runId, { kind, owner = null, plan = "", endedAt, prUrl }) {
+  const runDir = join(dir, ".pairingbuddy", "reports", "runs", runId);
+  mkdirSync(runDir, { recursive: true });
+  writeFileSync(join(runDir, "ledger.json"), JSON.stringify({ runId, kind, owner: { sessionId: owner, lastSeen: null }, plan: { path: plan, title: "" } }));
+  writeFileSync(join(runDir, "kept.json"), JSON.stringify({ unit: UNIT_KEY, endedAt, ...(prUrl ? { prUrl } : {}) }));
+}
+
+function makePublished({ plan = planWith([...PUBLISHED_FIRST, "#### PR: Second", "", "- [ ] **Task 2: Two**", ""]), publisher = "publish-session", prUrl = "https://example.com/pr/1" } = {}) {
+  const dir = makeDir();
+  execFileSync("git", ["init", "-q"], { cwd: dir });
+  mkdirSync(join(dir, ".pairingbuddy", "run"), { recursive: true });
+  mkdirSync(join(dir, "docs"), { recursive: true });
+  writeFileSync(join(dir, PLAN_PATH), plan);
+  keptRun(dir, "wf_code", { kind: "code", plan: PLAN_PATH, endedAt: "2026-11-30T10:00:00Z" });
+  keptRun(dir, "wf_publish", { kind: "publish", owner: publisher, endedAt: "2026-11-30T10:05:00Z", prUrl });
+  return dir;
+}
+
+describe("Stop hook after a publish, with plan tasks left", () => {
+  const noHuman = (over = {}) => ({ session_id: "publish-session", permission_mode: "auto", ...over });
+
+  test("a session with no human that published is told to open the next unit from the plan", () => {
+    const dir = makePublished();
+
+    const first = stop(dir, noHuman(), { env: HUMAN_ENV });
+
+    assertBlocks(first, /pb(\.mjs)? plan next docs\/plan\.md[\s\S]*Task 2: Two/);
+  });
+
+  test("when the repeats run out, the stall is kept between units, with the step named plainly", () => {
+    const dir = makePublished();
+    stop(dir, noHuman(), { env: HUMAN_ENV });
+    for (let i = 0; i < 5; i += 1) stop(dir, noHuman({ stop_hook_active: true }), { env: HUMAN_ENV });
+
+    const kept = JSON.parse(readFileSync(join(dir, ".pairingbuddy", "run", "stall.json"), "utf8"));
+
+    assert.match(kept.action, /plan next/);
+    assert.equal(kept.session, "publish-session");
+    assert.equal(kept.unit, BETWEEN_UNITS, "kept as between units, so it clears once the next unit opens");
+  });
+
+  test("a session with a human is told nothing: it may be ending there on purpose", () => {
+    const dir = makePublished();
+
+    assert.equal(stop(dir, noHuman({ permission_mode: "default" }), { env: HUMAN_ENV }), "");
+  });
+
+  test("a session that did not run the publish is told nothing", () => {
+    const dir = makePublished({ publisher: "another-session" });
+
+    assert.equal(stop(dir, noHuman(), { env: HUMAN_ENV }), "");
+  });
+
+  test("where the plan stops, the hook is silent: a [HUMAN] task next, or the plan done", () => {
+    const humanNext = makePublished({ plan: planWith([...PUBLISHED_FIRST, "#### PR: Second", "", "- [ ] **Task 2: [HUMAN] Check it**", ""]) });
+    const done = makePublished({ plan: planWith(PUBLISHED_FIRST) });
+
+    assert.equal(stop(humanNext, noHuman(), { env: HUMAN_ENV }), "");
+    assert.equal(stop(done, noHuman(), { env: HUMAN_ENV }), "");
   });
 });

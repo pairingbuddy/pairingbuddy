@@ -2200,10 +2200,12 @@ function noRunAnswer() {
   return { ok: true, run: null, dirty, action };
 }
 
-// The stall the Stop hook kept for the open unit while no run is open, as { stall } while it stands, else nothing.
+// The stall the Stop hook kept while no run is open, for the open unit or, with none open, between units: as { stall } while
+// it stands, else nothing.
 function unitStallOf(root) {
   try {
-    const stall = standingUnitStall(JSON.parse(readFileSync(join(root, ".pairingbuddy", "run", UNIT_STALL_FILE), "utf8")), JSON.parse(readFileSync(unitPathOf(root), "utf8")));
+    const unitFile = existsSync(unitPathOf(root)) ? JSON.parse(readFileSync(unitPathOf(root), "utf8")) : undefined;
+    const stall = standingUnitStall(JSON.parse(readFileSync(join(root, ".pairingbuddy", "run", UNIT_STALL_FILE), "utf8")), unitFile);
     return stall ? { stall: stallReport(stall) } : {};
   } catch {
     return {};
