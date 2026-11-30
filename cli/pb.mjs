@@ -3206,7 +3206,10 @@ function unitOpen(args) {
   } catch (e) {
     rmSync(unitPathOf(root), { force: true });
     // A refused worktree add can leave the branch it was told to create: this open made it, so it goes too.
-    if (!adopting && branchExists(root, branch)) git("branch", "-D", branch);
+    // The cleanup is best effort: if it fails too, the worktree-add error stays the one the human sees.
+    try {
+      if (!adopting && branchExists(root, branch)) git("branch", "-D", branch);
+    } catch { /* keep the original error */ }
     throw e;
   }
   recordHomeRepo(root);
