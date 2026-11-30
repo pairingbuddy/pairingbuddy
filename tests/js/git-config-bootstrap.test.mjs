@@ -98,7 +98,7 @@ test("wrong-typed-field-refused", (t) => {
   assert.equal(readFileSync(file, "utf8"), wrongType, "wrong-typed file is left byte-identical");
 });
 
-// Scenario: worktree-root-default. Placeholder: the body is written by implement-tests.
+// Scenario: worktree-root-default. The tests after the first are placeholders: their bodies are written by implement-tests.
 test("missing worktree_root reads as worktrees", (t) => {
   const { root } = writeConfig(t, '{\n  "remote": "upstream"\n}\n');
 
