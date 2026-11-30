@@ -3202,7 +3202,7 @@ function unitOpen(args) {
   writeJsonAtomic(unitPathOf(root), unit, { exclusive: true });
   try {
     if (adopting) git("merge", "--ff-only", "-q", baseSha);
-    else git("worktree", "add", "-b", branch, join(resolveWorktreeRoot(gitConfig.worktree_root, root), branch), baseSha);
+    else git("worktree", "add", "-b", branch, unitWorktreePath(gitConfig, root, branch), baseSha);
   } catch (e) {
     rmSync(unitPathOf(root), { force: true });
     throw e;
@@ -3210,6 +3210,11 @@ function unitOpen(args) {
   recordHomeRepo(root);
   takePlanQuestions(root);
   return { ok: true, branch, base: parent, baseSha, doctor: doctorReport(root) };
+}
+
+// Where a unit's worktree lives: <worktree_root>/<branch>. One place to compute it, for open and for later removal.
+function unitWorktreePath(gitConfig, root, branch) {
+  return join(resolveWorktreeRoot(gitConfig.worktree_root, root), branch);
 }
 
 // pb unit fix: a unit on a published branch whose pull request is still open, for a fix the PR needs (its CI failed, a
