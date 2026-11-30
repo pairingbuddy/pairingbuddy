@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { writeLedger } from "../../shared-node/ledger.mjs";
@@ -854,15 +854,14 @@ test("worktree-created-at-root-branch-path", () => {
   const result = pbUnitOpen(repo, {}, "--type", "feat", "--slug", "my-slug");
 
   assert.equal(result.code, 0, `pb unit open exits 0: ${result.stderr}`);
-  assert.equal(existsSync(expected), true, "a folder exists at <worktree_root>/<branch>, nested by the slash in the branch");
+  assert.ok(
+    gitIn(repo, "worktree", "list", "--porcelain").split("\n").includes(`worktree ${expected}`),
+    "git lists <worktree_root>/<branch>, nested by the slash in the branch, as a worktree of the repo",
+  );
   assert.equal(
     execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: expected, env: env(), encoding: "utf8" }).trim(),
     "feat/my-slug",
     "the worktree has the unit branch checked out",
-  );
-  assert.ok(
-    gitIn(repo, "worktree", "list", "--porcelain").split("\n").includes(`worktree ${realpathSync(expected)}`),
-    "git lists the folder as a worktree of the repo",
   );
 });
 
