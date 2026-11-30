@@ -212,25 +212,30 @@ test("gitignore entry written once across two bootstraps", (t) => {
   assert.equal(entries.length, 1, "two bootstraps leave exactly one worktrees/ line in .gitignore");
 });
 
-test("existing gitignore worktrees entry not duplicated", (t) => {
-  const trailingSlashRoot = makeRoot(t);
-  const trailingSlashContent = "node_modules/\nworktrees/\n";
-  writeFileSync(join(trailingSlashRoot, ".gitignore"), trailingSlashContent);
-  const anchoredRoot = makeRoot(t);
-  const anchoredContent = "/worktrees\ndist/\n";
-  writeFileSync(join(anchoredRoot, ".gitignore"), anchoredContent);
+test("existing gitignore trailing slash worktrees entry not duplicated", (t) => {
+  const root = makeRoot(t);
+  const content = "node_modules/\nworktrees/\n";
+  writeFileSync(join(root, ".gitignore"), content);
 
-  loadGitConfig(trailingSlashRoot);
-  loadGitConfig(anchoredRoot);
+  loadGitConfig(root);
 
   assert.equal(
-    readFileSync(join(trailingSlashRoot, ".gitignore"), "utf8"),
-    trailingSlashContent,
+    readFileSync(join(root, ".gitignore"), "utf8"),
+    content,
     "a .gitignore that already holds worktrees/ is left unchanged",
   );
+});
+
+test("existing gitignore anchored worktrees entry not duplicated", (t) => {
+  const root = makeRoot(t);
+  const content = "/worktrees\ndist/\n";
+  writeFileSync(join(root, ".gitignore"), content);
+
+  loadGitConfig(root);
+
   assert.equal(
-    readFileSync(join(anchoredRoot, ".gitignore"), "utf8"),
-    anchoredContent,
+    readFileSync(join(root, ".gitignore"), "utf8"),
+    content,
     "a .gitignore that already holds /worktrees is left unchanged",
   );
 });
