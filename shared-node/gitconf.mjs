@@ -28,6 +28,9 @@ export const DEFAULTS = {
   },
 };
 
+// What a loaded file is checked against: DEFAULTS plus worktree_root, which stays out of DEFAULTS itself.
+const CHECKED_FIELDS = { ...DEFAULTS, worktree_root: DEFAULT_WORKTREE_ROOT };
+
 export const gitConfigPath = (root) => join(root, ".pairingbuddy", "git-config.json");
 
 // The one place the worktree_root default joins a config; the first-use return stays the D21 DEFAULTS an existing test pins.
@@ -50,7 +53,7 @@ export function readGitConfig(root) {
 
 function readConfigFile(file, config) {
   const parsed = parseConfigFile(file);
-  validateTypes(parsed, DEFAULTS);
+  validateTypes(parsed, CHECKED_FIELDS);
   return mergeOverDefaults(withWorktreeRoot(config), parsed);
 }
 
@@ -99,7 +102,7 @@ function describeGot(value) {
 }
 
 // The file's own object checked as loading it would check it; throws a GitConfigRefused.
-export const validateGitConfig = (parsed) => validateTypes(parsed, DEFAULTS);
+export const validateGitConfig = (parsed) => validateTypes(parsed, CHECKED_FIELDS);
 
 // Checks each known field against expectation(); nested objects recurse.
 function validateTypes(over, defaults, path = "") {
