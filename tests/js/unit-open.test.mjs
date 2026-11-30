@@ -924,7 +924,13 @@ test("record-holds-worktree-path", () => {
 });
 
 test("open-result-reports-worktree", () => {
-  assert.fail("not implemented: the pb unit open result includes the worktree path");
+  const repo = worktreeRepo();
+  const expected = mySlugWorktree(repo);
+
+  const result = openMySlug(repo);
+
+  assertOpened(result);
+  assert.equal(JSON.parse(result.stdout).worktree, expected, "the JSON pb unit open prints names the worktree path");
 });
 
 test("status-shows-worktree", () => {
