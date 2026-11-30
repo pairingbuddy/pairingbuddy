@@ -908,7 +908,13 @@ test("failed-worktree-add-removes-unit-record", () => {
 // Scenario: unit-record-names-worktree
 
 test("record-holds-worktree-path", () => {
-  assert.fail("not implemented: run/unit.json has a worktree field naming the created worktree path");
+  const repo = makeRepo({ openTask: false, remote: true });
+  const expected = join(repo.dir, "worktrees", "feat", "my-slug");
+
+  const result = pbUnitOpen(repo, {}, "--type", "feat", "--slug", "my-slug");
+
+  assert.equal(result.code, 0, `pb unit open exits 0: ${result.stderr}`);
+  assert.equal(JSON.parse(readFileSync(unitPath(repo), "utf8")).worktree, expected, "run/unit.json names the created worktree path");
 });
 
 test("open-result-reports-worktree", () => {
