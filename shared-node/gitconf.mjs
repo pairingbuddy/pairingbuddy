@@ -47,7 +47,7 @@ export function loadGitConfig(root) {
     const written = { ...config, worktree_root: adopted ?? DEFAULT_WORKTREE_ROOT };
     if (bootstrapExclusively(file, written)) {
       ignoreWorktreeRoot(root, written.worktree_root);
-      return adopted ? written : config;
+      return written;
     }
   }
   return readConfigFile(file, config);
