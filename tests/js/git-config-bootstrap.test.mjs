@@ -131,8 +131,13 @@ test("bootstrapped config holds worktree_root worktrees", (t) => {
 });
 
 // Scenario: worktree-root-resolution. Placeholder: the body is written by implement-tests.
-test("relative worktree_root resolves under the repo root", () => {
-  assert.fail("not implemented: relative worktree_root resolves under the repo root");
+test("relative worktree_root resolves under the repo root", async (t) => {
+  const { resolveWorktreeRoot } = await import("../../shared-node/gitconf.mjs");
+  const root = makeRoot(t);
+
+  const resolved = resolveWorktreeRoot("worktrees", root);
+
+  assert.equal(resolved, join(root, "worktrees"), "a relative worktree_root worktrees resolves to <repo root>/worktrees");
 });
 
 test("absolute worktree_root is accepted as is", () => {
