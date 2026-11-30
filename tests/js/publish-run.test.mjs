@@ -646,5 +646,16 @@ test("dirty-worktree-kept-and-reported", () => {
 // Scenario: legacy-unit-keeps-working
 
 test("legacy-unit-end-removes-nothing", () => {
-  assert.fail("not implemented: ending a legacy unit with no worktree path removes nothing and succeeds");
+  // A legacy unit record has no worktree field; another clean worktree exists that the unit does not own.
+  const { repo, head } = publishRun({ approve: false });
+  const bystander = addDetachedUnitWorktree(repo, head);
+  changeUnit(repo, { worktree: undefined });
+  assert.equal("worktree" in readUnitRecord(repo), false, "the legacy record names no worktree");
+  const worktreesBefore = git(repo, "worktree", "list", "--porcelain");
+
+  keepLocalThroughTap(repo);
+
+  assert.equal(existsSync(taskDirOf(repo)), false, "the unit ended: run/task is gone");
+  assert.ok(existsSync(bystander), "no worktree was removed at the end of a legacy unit");
+  assert.equal(git(repo, "worktree", "list", "--porcelain"), worktreesBefore, "git lists the same worktrees as before");
 });
