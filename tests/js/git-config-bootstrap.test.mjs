@@ -99,8 +99,13 @@ test("wrong-typed-field-refused", (t) => {
 });
 
 // Scenario: worktree-root-default. Placeholder: the body is written by implement-tests.
-test("missing worktree_root reads as worktrees", () => {
-  assert.fail("not implemented: missing worktree_root reads as worktrees");
+test("missing worktree_root reads as worktrees", (t) => {
+  const { root } = writeConfig(t, '{\n  "remote": "upstream"\n}\n');
+
+  const config = loadGitConfig(root);
+
+  assert.equal(config.worktree_root, "worktrees", "a git-config.json without worktree_root reads as worktrees");
+  assert.equal(config.remote, "upstream", "the human's other fields are still read");
 });
 
 test("explicit worktree_root overrides the default", () => {
