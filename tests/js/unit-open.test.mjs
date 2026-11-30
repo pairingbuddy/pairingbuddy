@@ -995,8 +995,31 @@ test("new-worktree-is-clean", () => {
   assert.equal(gitInWorktree(worktree, "status", "--porcelain", "--untracked-files=all"), "", "the new worktree has no modified, staged or untracked files");
 });
 
+const assertNoWorktreeCreated = (repo, label) => {
+  const listed = gitIn(repo, "worktree", "list", "--porcelain").split("\n").filter((line) => line.startsWith("worktree "));
+  assert.equal(listed.length, 1, `${label}: git lists only the root checkout as a worktree`);
+  assert.equal(existsSync(join(repo.dir, "worktrees")), false, `${label}: no worktree folder was created`);
+};
+
 test("existing-refusals-still-touch-nothing", () => {
-  assert.fail("not implemented: an open unit, a branch name collision and an unknown base still refuse with no worktree created");
+  const withUnit = worktreeRepo();
+  mkdirSync(join(withUnit.dir, ".pairingbuddy", "run"), { recursive: true });
+  writeFileSync(unitPath(withUnit), '{ "unit":"earlier", "branch":"feat/earlier" }\n');
+  const withBranch = worktreeRepo();
+  gitIn(withBranch, "branch", "feat/my-slug");
+  const unknownBase = worktreeRepo();
+  gitIn(unknownBase, "remote", "set-head", "origin", "-d");
+
+  const unitRefused = openMySlug(withUnit);
+  const branchRefused = openMySlug(withBranch);
+  const baseRefused = openMySlug(unknownBase);
+
+  assert.equal(unitRefused.code, 1, `an open unit still refuses: ${unitRefused.stderr}`);
+  assert.equal(branchRefused.code, 1, `a branch name collision still refuses: ${branchRefused.stderr}`);
+  assert.equal(baseRefused.code, 1, `an unknown base still refuses: ${baseRefused.stderr}`);
+  assertNoWorktreeCreated(withUnit, "open unit");
+  assertNoWorktreeCreated(withBranch, "branch collision");
+  assertNoWorktreeCreated(unknownBase, "unknown base");
 });
 
 // Scenario: legacy-unit-keeps-working
