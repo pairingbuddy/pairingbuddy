@@ -254,8 +254,20 @@ test("existing gitignore content kept and newline added before entry", (t) => {
   );
 });
 
-test("non default root leaves gitignore alone", () => {
-  assert.fail("not implemented: non default root leaves gitignore alone");
+test("non default root leaves gitignore alone", (t) => {
+  const outside = join(makeRoot(t), "elsewhere", "trees");
+  const { root } = writeConfig(t, JSON.stringify({ worktree_root: outside }));
+  const ignoreFile = join(root, ".gitignore");
+  const content = "node_modules/\n";
+  writeFileSync(ignoreFile, content);
+  const noIgnoreRoot = writeConfig(t, JSON.stringify({ worktree_root: "../wt" })).root;
+
+  const config = loadGitConfig(root);
+  loadGitConfig(noIgnoreRoot);
+
+  assert.equal(config.worktree_root, outside, "the absolute worktree_root outside the repo is the one loaded");
+  assert.equal(readFileSync(ignoreFile, "utf8"), content, "an absolute worktree_root adds nothing to an existing .gitignore");
+  assert.ok(!existsSync(join(noIgnoreRoot, ".gitignore")), "an outside-the-repo worktree_root creates no .gitignore");
 });
 
 // Scenario: worktree-root-adoption. Placeholder: the body is written by implement-tests.
