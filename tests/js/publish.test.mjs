@@ -1106,15 +1106,17 @@ describe("unticked-plan-box-blocks-publish", () => {
 
 // Scenario: unit-end-removes-worktree. Titles are the test case ids.
 describe("unit-end-removes-worktree", () => {
-  // Records a clean, real worktree of the repo as the unit's worktree. The unit branch is checked out in the root, where
-  // pb publish looks for it, so the recorded worktree is a detached one at the unit's HEAD.
-  function recordCleanWorktree({ repo, head }) {
+  // pb publish looks for the unit branch in the root checkout, so the branch is moved from the worktree that pb unit open
+  // made into the root. The recorded unit worktree is then a separate, detached, clean worktree at the unit's HEAD.
+  function checkOutUnitBranchInRoot(repo) {
     const { branch } = readUnitRecord(repo);
-    if (git(repo, "rev-parse", "--abbrev-ref", "HEAD") !== branch) {
-      git(repo, "worktree", "remove", join(repo.dir, "worktrees", branch));
-      git(repo, "checkout", "-q", "-B", branch);
-    }
-    const worktree = join(repo.dir, "worktrees", "unit-end-check");
+    git(repo, "worktree", "remove", join(repo.dir, "worktrees", branch));
+    git(repo, "checkout", "-q", "-B", branch);
+  }
+
+  function recordCleanWorktree({ repo, head }) {
+    checkOutUnitBranchInRoot(repo);
+    const worktree = join(repo.dir, "worktrees", "detached-unit-worktree");
     git(repo, "worktree", "add", "-q", "--detach", worktree, head);
     changeUnit(repo, { worktree });
     return worktree;
