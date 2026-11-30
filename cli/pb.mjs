@@ -3216,7 +3216,7 @@ function unitOpen(args) {
   }
   recordHomeRepo(root);
   takePlanQuestions(root);
-  return { ok: true, branch, base: parent, baseSha, doctor: doctorReport(root) };
+  return { ok: true, branch, base: parent, baseSha, ...(worktree ? { worktree } : {}), doctor: doctorReport(root) };
 }
 
 // Where a unit's worktree lives: <worktree_root>/<branch>.
