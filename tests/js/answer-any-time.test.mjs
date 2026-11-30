@@ -63,6 +63,29 @@ describe("pb plan next at the task boundary", () => {
     assert.equal(out.next.title, "Task 1: one");
     assert.equal(out.answered, undefined);
   });
+
+  test("a [HUMAN] task next is the stop it names first, with the answers to settle listed alongside, not hiding it", () => {
+    const repo = repoWithQuestions([{ ...QUESTION(1), answer: "Go on.", answeredAt: "t" }], { openTask: false, extra: { tasks: [{ title: "Task 1: one" }] } });
+    writePlan(repo, ["## Tasks", "### T1: tracer", "#### PR: T1a Solo", "- [x] **Task 1: one**", "  body one", "- [ ] **Task 2: [HUMAN] Check it**", "  check by hand", ""].join("\n"));
+
+    const { code, stdout, stderr } = pb(repo, "plan", "next", "docs/plan.md");
+    const said = `${stdout}${stderr}`;
+
+    assert.notEqual(code, 0, "a [HUMAN] task is a stop pb owns, so pb plan next refuses there");
+    assert.match(said, /is a human task/);
+    assert.ok(said.indexOf("is a human task") < said.indexOf("Doubt 1?"), "the stop comes first");
+    assert.match(said, /Doubt 1\?[\s\S]*Go on\.[\s\S]*pb question settle/);
+  });
+
+  test("pb status --action does not send a unit to publish while its plan's next task in it is a [HUMAN] task", () => {
+    const repo = repoWithQuestions([], { openTask: false, extra: { branch: "feature", tasks: [{ title: "Task 1: one" }] } });
+    writePlan(repo, ["## Tasks", "### T1: tracer", "#### PR: T1a Solo", "- [x] **Task 1: one**", "  body one", "- [ ] **Task 2: [HUMAN] Check it**", "  check by hand", ""].join("\n"));
+
+    const { code, stdout, stderr } = pb(repo, "status", "--action");
+
+    assert.equal(code, 0, stderr);
+    assert.doesNotMatch(JSON.parse(stdout).action, /run open --kind publish/);
+  });
 });
 
 describe("pb question settle", () => {

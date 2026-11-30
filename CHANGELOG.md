@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- With no human, the session that published a unit is told to open the plan's next unit when it ends its turn there, and is told again and its stall kept ("open the next unit") as at any other step. Where the plan stops (a [HUMAN] task, the plan done) it is told nothing, and a session with a human is never told.
 - A stall shows in the pane and the band as WAITING FOR YOU, with the step the session stopped on and what to do, until the run moves past it. `pb status` names it too. A stall with a unit open and no run is kept in `run/stall.json`, shown the same way, and cleared when a run opens or the unit moves on.
 - `pb --help`, `pb help` and `pb <verb> --help` print usage from the table every usage error uses; the gate lets a help line through with no prompt.
 - `pb checks` lists the project's typecheck, lint and format checks the full suite does not run; a full run's record names them.
@@ -20,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A [HUMAN] task next is a stop `pb plan next` names first, with any answers still to settle listed after it, rather than hidden behind them. A unit whose plan still has a task in it, a [HUMAN] one included, is no longer sent to the publish run by the Stop hook or `pb status --action`, and with no human the session is told to report a stop pb names, never to file a question about it.
 - With no human (auto or `claude -p`), a session that ends its turn on its own doubt while the next step is its own no longer holds the run for good: the Stop hook tells it again, at most twice in a chain, to set the doubt aside with `pb question add` and take the step; after that the stop goes through and the run records the stall, which the report shows under NEEDS YOU. A stop, a gate or a line only the human moves on is told once, as before. The SessionStart no-human note and the coding skill say the same.
 - A config change the session proposes no longer stops the run. The run goes on with the config as it stands; the next action, the pane's STATUS and the report name the change with its apply and refuse lines, and G:publish asks the human over it, under auto too.
 - `pb checks` in a pnpm, npm or yarn workspace proposes one check across every member, not one per package the tests name, uses the workspace root's own script when it has one, and says which members each check covers and which have no such script.
