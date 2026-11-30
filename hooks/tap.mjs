@@ -193,9 +193,12 @@ function removeUnitWorktree(modules, root) {
   const { worktree } = modules.readUnit(root);
   if (typeof worktree !== "string" || !existsSync(worktree)) return;
   try {
-    execFileSync("git", ["worktree", "remove", worktree], { cwd: root, stdio: "ignore" });
-  } catch {
-    say(`Pairing Buddy kept the unit's worktree at ${worktree} because it is dirty (it has uncommitted changes).`);
+    execFileSync("git", ["worktree", "remove", worktree], { cwd: root, encoding: "utf8", stdio: ["ignore", "ignore", "pipe"] });
+  } catch (e) {
+    // git names a dirty worktree as "modified or untracked files"; any other refusal is reported with git's own reason.
+    const reason = String(e.stderr ?? e.message).trim();
+    const why = /modified or untracked files/.test(reason) ? "it is dirty (it has uncommitted changes)" : `git would not remove it: ${reason}`;
+    say(`Pairing Buddy kept the unit's worktree at ${worktree} because ${why}.`);
   }
 }
 
