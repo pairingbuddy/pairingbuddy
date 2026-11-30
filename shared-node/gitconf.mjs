@@ -55,7 +55,7 @@ function readConfigFile(file, config) {
 function bootstrapExclusively(file, config) {
   mkdirSync(dirname(file), { recursive: true });
   const temp = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
-  writeFileSync(temp, JSON.stringify(config, null, 2) + "\n");
+  writeFileSync(temp, JSON.stringify({ ...config, worktree_root: DEFAULT_WORKTREE_ROOT }, null, 2) + "\n");
   try {
     linkSync(temp, file);
     return true;
