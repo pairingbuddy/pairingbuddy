@@ -3197,8 +3197,8 @@ function unitOpen(args) {
   if (adopting && git("rev-list", `${baseSha}..HEAD`) !== "") throw new Refusal(`branch ${branch} already exists and has commits of its own; choose another name. ${NOTHING_CHANGED_BUT_FETCH}`);
   ensureRunRoot(root);
   const unit = { ...newUnit({ branch, base: parent, baseSha, configHash, gitConfigHash }), type };
-  const worktree = unitWorktreePath(gitConfig, root, branch);
-  if (!adopting) unit.worktree = worktree;
+  const worktree = adopting ? null : unitWorktreePath(gitConfig, root, branch);
+  if (worktree) unit.worktree = worktree;
   if (stackOn) unit.stackedOn = withoutDepth(stackOn);
   if (planned) Object.assign(unit, { unit: planned.next.unit, plan: planned.context.plan, tracer: planned.next.tracer });
   writeJsonAtomic(unitPathOf(root), unit, { exclusive: true });
@@ -3219,7 +3219,7 @@ function unitOpen(args) {
   return { ok: true, branch, base: parent, baseSha, doctor: doctorReport(root) };
 }
 
-// Where a unit's worktree lives: <worktree_root>/<branch>. One place to compute it, for open and for later removal.
+// Where a unit's worktree lives: <worktree_root>/<branch>.
 function unitWorktreePath(gitConfig, root, branch) {
   return join(resolveWorktreeRoot(gitConfig.worktree_root, root), branch);
 }
