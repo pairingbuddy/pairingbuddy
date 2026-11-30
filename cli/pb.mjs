@@ -3196,8 +3196,10 @@ function unitOpen(args) {
   const adopting = branchExists(root, branch) && currentBranch(root) === branch;
   if (branchExists(root, branch) && !adopting) throw new Refusal(`branch ${branch} already exists; choose another name`);
   // A new unit gets a fresh worktree, so only an adopted checkout (the one already here) must be clean.
-  const dirty = adopting ? remainingFiles(root) : [];
-  if (dirty.length > 0) throw new Refusal(`the tree is dirty, so the unit cannot open. Commit or remove these, nothing was touched: ${dirty.join(", ")}`);
+  if (adopting) {
+    const dirty = remainingFiles(root);
+    if (dirty.length > 0) throw new Refusal(`the tree is dirty, so the unit cannot open. Commit or remove these, nothing was touched: ${dirty.join(", ")}`);
+  }
   const configHash = validatedConfigHash(root);
   const gitConfigHash = fileHash(gitConfigPath(root));
   const base = baseBranch(gitConfig, defaultBranchOf(root, gitConfig.remote));
@@ -3220,7 +3222,7 @@ function unitOpen(args) {
     else git("worktree", "add", "-b", branch, worktree, baseSha);
   } catch (e) {
     rmSync(unitPathOf(root), { force: true });
-    if (!adopting) dropBranchBestEffort(root, branch);
+    if (!adopting) dropBranchBestEffort(root, git, branch);
     throw e;
   }
   recordHomeRepo(root);
@@ -3230,9 +3232,9 @@ function unitOpen(args) {
 
 // A refused worktree add can leave the branch it was told to create: this open made it, so it goes too.
 // Best effort: if the cleanup fails too, the worktree-add error stays the one the human sees.
-function dropBranchBestEffort(root, branch) {
+function dropBranchBestEffort(root, git, branch) {
   try {
-    if (branchExists(root, branch)) runGit(root, ["branch", "-D", branch]);
+    if (branchExists(root, branch)) git("branch", "-D", branch);
   } catch { /* keep the original error */ }
 }
 
