@@ -1682,6 +1682,14 @@ const withCovered = (id, { exitCodes, timedOut, excerpt, head }, after, guard = 
 const GUARD_REASONS = {
   "no-human": "it passed before any code twice, and no human was there to decide",
   human: "kept as a regression guard: your choice, after its stop showed it passed before any code",
+  // Nothing was written: existing tests already check the case, and pb ran them (existingCoveredCheckpoint).
+  existing: "nothing to write: existing tests already cover it",
+};
+
+const guardReason = (covered) => {
+  if (covered.guard !== "existing") return GUARD_REASONS[covered.guard];
+  const names = (Array.isArray(covered.existing) ? covered.existing : []).map(({ test_function: name, test_file: file }) => `${name} in ${file}`).join(", ");
+  return `${GUARD_REASONS.existing} (${names}), and pb ran them`;
 };
 
 // Kept and committed as a test, with its GREEN skipped: the human sees it in the report and pb status.
@@ -1691,6 +1699,57 @@ function coveredCheckpoint(context, plan, head, id, record, after, guard = null)
   return { ...done, outcome: "covered", after };
 }
 
+// RED's agent may find nothing to write: the behaviour is already there and existing tests check it (a rebase, a test an
+// earlier change wrote). Its return names those tests in already_covered. Only a return that says so takes that path.
+function alreadyCoveredClaim(root, key) {
+  try {
+    const claim = JSON.parse(readFileSync(join(artifactsDirOf(root), `${key}.json`), "utf8"))?.already_covered;
+    return claim === undefined || claim === null ? null : claim;
+  } catch {
+    return null;
+  }
+}
+
+// The placeholder is still in its file while the file names its test function.
+function placeholderStillIn(root, row) {
+  try {
+    return new RegExp(`\\b${row.test_function.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(readFileSync(join(root, row.test_file), "utf8"));
+  } catch {
+    return false;
+  }
+}
+
+// The claim stands only on pb's own run: every existing test it names runs and passes, and the placeholder is out of its
+// file. Then the test is covered by them (guard "existing"), its GREEN is skipped, and the placeholder's removal commits.
+async function existingCoveredCheckpoint(context, config, row, claim) {
+  const { root, ledger } = context;
+  const id = row.test_id;
+  const existing = Array.isArray(claim.existing_tests) ? claim.existing_tests.filter((t) => typeof t?.test_file === "string" && typeof t?.test_function === "string") : [];
+  if (existing.length === 0 || typeof claim.reason !== "string" || claim.reason.trim() === "") {
+    throw new Refusal(`test ${id} says it is already covered, but already_covered names no existing test (test_file and test_function) or gives no reason, so nothing was committed`);
+  }
+  if (placeholderStillIn(root, row)) throw new Refusal(`test ${id} says it is already covered, but its placeholder ${row.test_function} is still in ${row.test_file}. Take the placeholder out and list the file, so nothing was committed`);
+  const rows = existing.map((t, i) => ({ ...row, test_id: `${id}~existing${i + 1}`, test_file: t.test_file, test_function: t.test_function }));
+  const plans = rows.map((r) => testPlan(config, r));
+  const head = headOf(root);
+  const ran = await suiteRecord(plans, root, ledger.stage);
+  const none = ran.runs.map((run, i) => ranNoTest(plans[i], run, rows[i])).map((why, i) => (why === null ? null : `${existing[i].test_function} in ${existing[i].test_file} ran no test: ${why}`)).filter(Boolean);
+  const record = { exitCodes: ran.runs.map(({ exitCode }) => exitCode), timedOut: ran.runs.some(({ timedOut }) => timedOut), excerpt: ran.runs.map(({ excerpt }) => excerpt).join("\n").slice(-EXCERPT_TAIL), head };
+  if (!ran.passed || none.length > 0) {
+    recordCycleRun(context, row, { ...record, passed: false });
+    throw new Refusal(`test ${id} says it is already covered, but the existing tests it names do not pass, so nothing was committed. ${[failedRunsText(ran.runs, rows), ...none].filter(Boolean).join("\n\n")}`);
+  }
+  recordCycleRun(context, row, { ...record, passed: true });
+  const plan = planFor(context, { testDirectories: [testDirectoryOf(config, row)], testFile: row.test_file });
+  const evidence = (sha) => (current) => {
+    const withIt = withCovered(id, record, null, "existing")(sha)(current);
+    const entry = perTestOf(withIt, id);
+    return withPerTest(withIt, id, { ...entry, covered: { ...entry.covered, existing, reason: claim.reason } });
+  };
+  const done = plan === null ? noChange(context, evidence(null)) : commitPlan(context, plan, head, evidence);
+  return { ...done, outcome: "covered", after: null };
+}
+
 // The run decides, and the key decides what runs. Nothing a caller says reaches the selection.
 async function cycleCheckpoint(context) {
   const { step, key, root, ledger } = context;
@@ -1698,6 +1757,8 @@ async function cycleCheckpoint(context) {
   const config = readTestConfig(root, ledger.configHash);
   const row = selectedRow(context, config, id);
   assertCycleOrder(step, id, perTestOf(ledger, id));
+  const claim = step === "red" ? alreadyCoveredClaim(root, key) : null;
+  if (claim !== null) return existingCoveredCheckpoint(context, config, row, claim);
   const test = testPlan(config, row);
   const plan = planFor(context, { testDirectories: [testDirectoryOf(config, row)], testFile: row.test_file });
   const head = headOf(root);
@@ -1724,6 +1785,13 @@ async function cycleCheckpoint(context) {
   return commitPlan(context, plan, head, (sha) => withCycleDone(step, id, sha));
 }
 
+// A test covered by existing tests has no test of its own left: those existing tests are what checks it.
+function checkedRowsOf(ledger, row) {
+  const existing = perTestOf(ledger, row.test_id).covered?.existing;
+  if (!Array.isArray(existing) || existing.length === 0) return [row];
+  return existing.map((t, i) => ({ ...row, test_id: `${row.test_id}~existing${i + 1}`, test_file: t.test_file, test_function: t.test_function }));
+}
+
 // What a cycle closed: RED and GREEN both done, or a covered pass. A row still at its placeholder fails by design.
 const isClosedCycle = ({ red, green, covered }) => covered?.done === true || (red?.done === true && green?.done === true);
 
@@ -1731,7 +1799,7 @@ const isClosedCycle = ({ red, green, covered }) => covered?.done === true || (re
 // waiting for their RED, which fail by design. A failed run is evidence, so it lands in the ledger before the refusal.
 // key: where the run lands in ledger.tests (refactor, or closed for a GREEN's check of the earlier tests).
 async function requireClosedTestsPass({ root, path, ledger }, config, rows, key = "refactor") {
-  const closedRows = rows.filter(({ test_id: id }) => isClosedCycle(perTestOf(ledger, id)));
+  const closedRows = rows.filter(({ test_id: id }) => isClosedCycle(perTestOf(ledger, id))).flatMap((row) => checkedRowsOf(ledger, row));
   if (closedRows.length === 0) return;
   const plans = closedRows.map((row) => testPlan(config, row));
   const head = headOf(root);
@@ -2510,7 +2578,7 @@ function taskEnd(args) {
   const cut = (Array.isArray(ledger.tests?.cut) ? ledger.tests.cut : []).map(({ id, reason }) => ({ id, reason }));
   // So are the tests kept as regression guards: by pb with nobody to decide (redPassesWithNoHuman), or by the human after
   // its stop (stopRedPasses).
-  const guards = Object.entries(ledger.tests?.perTest ?? {}).filter(([, record]) => Object.hasOwn(GUARD_REASONS, record?.covered?.guard)).map(([id, record]) => ({ id, reason: GUARD_REASONS[record.covered.guard] }));
+  const guards = Object.entries(ledger.tests?.perTest ?? {}).filter(([, record]) => Object.hasOwn(GUARD_REASONS, record?.covered?.guard)).map(([id, record]) => ({ id, reason: guardReason(record.covered) }));
   appendTaskRecord(opened);
   const dir = taskDirOf(root);
   keepRun(join(root, ".pairingbuddy", "run"));

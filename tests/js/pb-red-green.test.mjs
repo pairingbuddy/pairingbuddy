@@ -1254,3 +1254,61 @@ describe("the cut step removes a cut test left in its file", IN_PARALLEL, () => 
     assertRefused(repo, repo.head(), step(repo, "cut", NET_KEY), /t_cut.*still in tests\/a\.mjs/);
   });
 });
+
+// A task with no new behaviour (a rebase, a test already written): RED's agent names the existing tests that cover the
+// case and takes its placeholder out. pb runs those tests; when they pass, the test is covered by them, not failed.
+describe("RED with nothing to write: the case is already covered by existing tests", IN_PARALLEL, () => {
+  const coveredRepo = () => {
+    const repo = makeRepo({ outcomes: { "tests/a.mjs::existing_case": 0 } });
+    repo.write("tests/a.mjs", "def existing_case():\n    pass\n\ndef t1():\n    raise NotImplementedError\n");
+    git(repo.dir, "commit", "-q", "-am", "placeholders");
+    return repo;
+  };
+  const alreadyCovered = { existing_tests: [{ test_file: "tests/a.mjs", test_function: "existing_case" }], reason: "the behaviour is already there and existing_case checks it" };
+
+  test("the existing tests pass and the placeholder is gone: the test is covered by them, with the run as evidence", () => {
+    const repo = coveredRepo();
+    repo.write("tests/a.mjs", "def existing_case():\n    pass\n");
+    writeArtifact(repo, redKey(), fileReturn(redKey(), { commit_subject: "drop the placeholder, already covered", files_changed: ["tests/a.mjs"], already_covered: alreadyCovered }));
+
+    const done = assertPasses(step(repo, "red", redKey()));
+
+    assert.equal(done.outcome, "covered");
+    const covered = repo.ledger().tests.perTest.t1.covered;
+    assert.equal(covered.done, true);
+    assert.equal(covered.guard, "existing");
+    assert.deepEqual(covered.existing, alreadyCovered.existing_tests);
+    assert.deepEqual(covered.exitCodes, [0]);
+  });
+
+  test("a claim whose existing tests fail is refused, and the refusal says so", () => {
+    const repo = coveredRepo();
+    repo.outcomes({ "tests/a.mjs::existing_case": 1 });
+    repo.write("tests/a.mjs", "def existing_case():\n    pass\n");
+    writeArtifact(repo, redKey(), fileReturn(redKey(), { commit_subject: "drop the placeholder", files_changed: ["tests/a.mjs"], already_covered: alreadyCovered }));
+
+    assertRefused(repo, repo.head(), step(repo, "red", redKey()), /already covered, but the existing tests it names do not pass/);
+  });
+
+  test("a claim that leaves the placeholder in its file is refused", () => {
+    const repo = coveredRepo();
+    writeArtifact(repo, redKey(), fileReturn(redKey(), { files_changed: [], already_covered: alreadyCovered }));
+
+    assertRefused(repo, repo.head(), step(repo, "red", redKey()), /placeholder t1 is still in tests\/a\.mjs/);
+  });
+
+  test("a later GREEN checks the covered test through the existing tests it names, not its removed placeholder", () => {
+    const repo = makeRepo({ rows: [row("t1"), row("t2", { test_file: "tests/b.mjs" })], outcomes: { "tests/a.mjs::existing_case": 0, "tests/b.mjs::t2": 1 } });
+    repo.write("tests/a.mjs", "def existing_case():\n    pass\n");
+    writeArtifact(repo, redKey(), fileReturn(redKey(), { commit_subject: "drop the placeholder, already covered", files_changed: ["tests/a.mjs"], already_covered: alreadyCovered }));
+    assertPasses(step(repo, "red", redKey()));
+    repo.write("tests/b.mjs", "real test\n");
+    writeArtifact(repo, redKey("t2"), fileReturn(redKey("t2"), { commit_subject: "cover t2", files_changed: ["tests/b.mjs"] }));
+    assertPasses(step(repo, "red", redKey("t2")));
+    repo.outcomes({ "tests/a.mjs::existing_case": 0, "tests/b.mjs::t2": 0 });
+    repo.write("src.mjs", "fixed\n");
+    writeArtifact(repo, greenKey("t2"), fileReturn(greenKey("t2"), { commit_subject: "make t2 pass", files_changed: ["src.mjs"] }));
+
+    assertPasses(step(repo, "green", greenKey("t2")));
+  });
+});

@@ -144,6 +144,15 @@ describe("tests kept with no human to ask", IN_PARALLEL, () => {
 
     assert.deepEqual(printed.guards, [{ id: "kept-by-you", reason: "kept as a regression guard: your choice, after its stop showed it passed before any code" }]);
   });
+
+  test("a test covered by existing tests is named with them, since nothing was written for it", () => {
+    const perTest = { "already-checked": { covered: { done: true, after: null, guard: "existing", existing: [{ test_file: "tests/a.test.js", test_function: "keeps the total" }], reason: "no new behaviour" } } };
+    const repo = makeRepo({ ledger: { ...FINISHED, tests: { perTest } } });
+
+    const printed = ok(repo);
+
+    assert.deepEqual(printed.guards, [{ id: "already-checked", reason: "nothing to write: existing tests already cover it (keeps the total in tests/a.test.js), and pb ran them" }]);
+  });
 });
 
 describe("a dirty tree is refused, with the list, and nothing moves", IN_PARALLEL, () => {

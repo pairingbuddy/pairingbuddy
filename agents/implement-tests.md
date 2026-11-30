@@ -96,7 +96,7 @@ Apply any guidance from prior agents to avoid repeating mistakes or assumptions.
 
 Look at files with Read. Find and search with Glob and Grep when they exist, otherwise with one plain `find` or `grep` Bash command. Use Bash only for one plain command, such as running the tests or one git command: never with `&&`, `;`, `|`, `$(...)` or `cd`, and never to echo an environment variable. A compound command waits on a permission prompt that can hold the whole run.
 
-With a `<paths>` block: your batch is the one row `<test_id>` names, there is no `.pairingbuddy/test-state.json` to write, and you may run the test to check your work. The CLI records whether it failed, so do not report that. No human is reachable from a stage: where the steps below say to ask the human, do not guess, and ask the human about it in `ambiguity` instead. With nothing open, return an empty string. `ambiguity` is only a question a human must answer before the work can be trusted, phrased as a question. Never use it to report what you did, found or chose: explain your choices in `notes`. A test that passes after an earlier GREEN is the CLI's call, which records it as covered, so it is not a question: leave it out of `ambiguity`.
+With a `<paths>` block: your batch is the one row `<test_id>` names, there is no `.pairingbuddy/test-state.json` to write, and you may run the test to check your work. The CLI records whether it failed, so do not report that. No human is reachable from a stage: where the steps below say to ask the human, do not guess, and ask the human about it in `ambiguity` instead. With nothing open, return an empty string. `ambiguity` is only a question a human must answer before the work can be trusted, phrased as a question. Never use it to report what you did, found or chose: explain your choices in `notes`. A test that passes after an earlier GREEN is the CLI's call, which records it as covered, so it is not a question: leave it out of `ambiguity`. Never return nothing: a step with no return stops the run. When there is nothing to write, because the behaviour is already there and existing tests already check this test case (a rebase that adds no behaviour, say), take the placeholder out of its file, list the file in `files_changed`, and name those existing tests in `already_covered` with the reason. pb runs them, and when they pass the test is covered by them. When the behaviour is there but no test checks it yet, write the real test as usual: it passes before any code, and pb keeps it as a regression guard.
 
 1. Read the batch from `.pairingbuddy/current-batch.json`
 2. Read test configuration from `.pairingbuddy/test-config.json`
@@ -152,7 +152,11 @@ With a `<paths>` block, return the result as your StructuredOutput with exactly 
   "ambiguity": "string (only a question a human must answer before the work can be trusted, phrased as a question, or empty string)",
   "notes": "string (explanations of your choices, or empty string; no gate reads it)",
   "commit_subject": "string (proposed commit subject line, or empty string when nothing changed)",
-  "files_changed": ["string (repo-relative path of each modified file, never absolute)"]
+  "files_changed": ["string (repo-relative path of each modified file, never absolute)"],
+  "already_covered": {
+    "existing_tests": [{ "test_file": "string (optional field: only when there is nothing to write, repo-relative)", "test_function": "string (the existing test's name)" }],
+    "reason": "string (why those tests already cover the case)"
+  }
 }
 ```
 

@@ -122,6 +122,14 @@ describe("report-leads-with-what-you-need", () => {
     assert.ok(section.includes("Decide: the test empty order totals zero passed before any code twice, so with no human to ask it was kept as a regression guard. Cut it, keep it, or say what it should check."), `got ${section}`);
   });
 
+  test("NEEDS YOU names a test covered by existing tests, with them and the reason, as something to look over", () => {
+    const existing = [{ test_file: "tests/orders.test.js", test_function: "totals an empty order" }];
+    const perTest = { ...CODE_RUN.tests.perTest, "empty-order-totals-zero": { red: { done: false, passed: true, exitCodes: [0] }, covered: { done: true, stage: "code-tdd", after: null, guard: "existing", existing, reason: "the rebase adds no behaviour" } } };
+    const section = sectionOf(renderReport({ ledger: { ...CODE_RUN, tests: { perTest } }, spawns: [] }), "NEEDS YOU");
+
+    assert.ok(section.includes("Look over: nothing was written for the test empty order totals zero, because existing tests already cover it (totals an empty order in tests/orders.test.js): the rebase adds no behaviour. pb ran them and they pass."), `got ${section}`);
+  });
+
   test("NEEDS YOU names a turn a session with no human ended while its next step was its own to take", () => {
     const stalls = [{ action: "Every stage and gate is done. Run pb publish.", at: "2026-11-30T01:00:00.000Z", session: "s-1" }];
     const section = sectionOf(renderReport({ ledger: { ...CODE_RUN, stalls }, spawns: [] }), "NEEDS YOU");
