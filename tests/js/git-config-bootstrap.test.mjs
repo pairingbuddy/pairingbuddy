@@ -64,9 +64,14 @@ test("existing-file-never-overwritten", (t) => {
   assert.equal(readFileSync(file, "utf8"), edited, "file bytes are unchanged after loading");
 });
 
-function writeConfig(t, contents) {
+function makeRoot(t) {
   const root = mkdtempSync(join(tmpdir(), "gitconf-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
+  return root;
+}
+
+function writeConfig(t, contents) {
+  const root = makeRoot(t);
   const dir = join(root, ".pairingbuddy");
   const file = join(dir, "git-config.json");
   mkdirSync(dir, { recursive: true });
@@ -98,7 +103,7 @@ test("wrong-typed-field-refused", (t) => {
   assert.equal(readFileSync(file, "utf8"), wrongType, "wrong-typed file is left byte-identical");
 });
 
-// Scenario: worktree-root-default. The tests after the first are placeholders: their bodies are written by implement-tests.
+// Scenario: worktree-root-default.
 test("missing worktree_root reads as worktrees", (t) => {
   const { root } = writeConfig(t, '{\n  "remote": "upstream"\n}\n');
 
@@ -117,8 +122,7 @@ test("explicit worktree_root overrides the default", (t) => {
 });
 
 test("bootstrapped config holds worktree_root worktrees", (t) => {
-  const root = mkdtempSync(join(tmpdir(), "gitconf-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const root = makeRoot(t);
   const file = join(root, ".pairingbuddy", "git-config.json");
 
   loadGitConfig(root);
