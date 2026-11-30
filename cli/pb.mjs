@@ -44,8 +44,8 @@ import { KEY_TOKEN, buildKey, parseKey } from "../shared-node/keys.mjs";
 import { runStatus, statusText, actionFor, seenRun } from "../shared-node/next-action.mjs";
 import { plainName, stageRun } from "../shared-node/plain-names.mjs";
 import { needsTestSelection } from "../shared-node/stage-graph.mjs";
-import { LENS_MAP, buildReport, rolledBackCount, closeStage, finishProblems, keptIntakeReturn, lensRecordOf, newestReturn, newestReturnMatching, perTestOf, readReportOf, readReturn, refactorSteps, returnsAt, standingScenariosKey, standingScope, unknownSpend, writeReport } from "../shared-node/stage-run.mjs";
-import { FAILED_STATUS, REDO_STATUS, safetyNetStages, graphFor, isStageActive, isStageUnstarted, isVoidedAttempt, loadStages, nextAttempt, runTypeOf, nextStage } from "../shared-node/stages.mjs";
+import { LENS_MAP, buildReport, rolledBackCount, closeStage, finishProblems, handoffProblem, keptIntakeReturn, lensRecordOf, newestReturn, newestReturnMatching, perTestOf, readReportOf, readReturn, refactorSteps, returnsAt, standingScenariosKey, standingScope, unknownSpend, writeReport } from "../shared-node/stage-run.mjs";
+import { FAILED_STATUS, REDO_STATUS, safetyNetStages, graphFor, withStageStatus, isStageActive, isStageUnstarted, isVoidedAttempt, loadStages, nextAttempt, runTypeOf, nextStage } from "../shared-node/stages.mjs";
 import { declaredRenames, splitId } from "../shared-node/test-renames.mjs";
 import { ConfigHashChanged, TestRunRefused, collectedNoTest, cycleRun, failedRunsText, ranNoTest, fullSuitePlans, hasSelector, lintNote, meetsStep, readTestConfig, selectorAdvice, runPlan, runRecord, selectedPlans, testDirectoryOf, testPlan, testRows, validatedConfigHash } from "../shared-node/test-run.mjs";
 import { missingLabels, missingLabelText } from "../shared-node/pr-labels.mjs";
@@ -99,6 +99,7 @@ export const USAGE = {
   "guidance record": "pb guidance record --mode auto|human --kept <n> --dropped <n> [--doubt <words>]",
   "stage finish": "pb stage finish",
   "stage stop": `pb stage stop ${Object.keys(STAGE_STOP_REASONS).join("|")}`,
+  "stage back": "pb stage back",
   "tdd state": "pb tdd state",
   "refactor state": "pb refactor state",
   "spike state": "pb spike state",
@@ -2107,6 +2108,46 @@ function stageStop(args) {
   return { ok: true, stop };
 }
 
+// A stage handed what its upstream stage should never have passed (scenarios with no test case, say) sends the run back
+// to rerun that stage once: the stage's own attempt is void, the upstream stage runs again past its last attempt, and its
+// gate comes due again. A second time is a stop, named for the upstream stage, since rerunning it did not help.
+function stageBack(args) {
+  assertNoArgs(args, "stage back");
+  const { root, path } = runLedgerPath();
+  const contract = loadStages(PLUGIN_ROOT);
+  const artifactsDir = artifactsDirOf(root);
+  let back;
+  updateLedger(path, (ledger) => {
+    assertStageActive(ledger, "send back");
+    if (ledger.stop !== null) throw new Refusal(`the run has stopped: ${ledger.stop.reason}`);
+    const { stages } = graphFor(contract, ledger.taskType);
+    const upstream = stages[stages.indexOf(ledger.stage.name) - 1];
+    const problem = upstream === undefined ? null : handoffProblem(upstream, artifactsDir, ledger);
+    if (problem === null) throw new Refusal(`what ${ledger.stage.name} was handed is usable, so there is nothing to send back`);
+    const from = ledger.stage.name;
+    if ((ledger.sentBack ?? []).some(({ to }) => to === upstream)) {
+      const stop = sentBackStop(upstream, problem, ledger.seq + 1);
+      back = { from, to: upstream, problem, stop };
+      return { ...ledger, stop };
+    }
+    const closed = closeStage(ledger, FAILED_STATUS, unknownSpend(returnsAt(artifactsDir, ledger.stage).length));
+    const gates = gatesFor(contract, ledger.taskType).filter(({ stage }) => stage === upstream).map(({ name }) => name);
+    const kept = Object.fromEntries(Object.entries(closed.gates).filter(([name]) => !gates.includes(name)));
+    const sent = withStageStatus({ ...closed, gates: kept, sentBack: [...(ledger.sentBack ?? []), { from, to: upstream, seq: ledger.seq + 1 }] }, upstream, REDO_STATUS);
+    back = { from, to: upstream, problem, nextAttempt: nextAttempt(sent, upstream) };
+    return sent;
+  });
+  return { ok: true, ...back };
+}
+
+// The stop when a stage sent back already ran again and still made nothing the next stage can use: it names that stage.
+function sentBackStop(stage, problem, seq) {
+  const why = `${plainName(stage)}: ${problem}`;
+  const detail = `The ${plainName(stage)} step was sent back once and ran again, and ${problem.replace(/^the /, "its ")} again.`;
+  const options = ["Tell the session what the task needs (a case to test, or that it needs no new test), and it reruns the stage. pb stage fail clears the stop."];
+  return { reason: `step-failed: ${why}`, seq, code: "step-failed", why, detail, options };
+}
+
 const STEP_NAMES = { red: "RED", green: "GREEN", refactor: "the refactor", placeholders: "the test list", fix: "the fix", cut: "taking out a cut test" };
 const timesText = (count) => (count === 1 ? "once" : `${count} times`);
 
@@ -2143,7 +2184,9 @@ function tddState(args) {
   const artifactsDir = artifactsDirOf(root);
   const scenarios = standingScenariosKey(artifactsDir, ledger);
   if (scenarios === null) throw new Refusal("no scenarios return stands, so there is nothing to write tests from");
-  return { ok: true, taskType: ledger.taskType, scenarios: artifactPath(scenarios), tests: artifactPath(newestReturn(artifactsDir, TESTS_ROLE)), red: doneAt(ledger.tests, "red"), green: doneAt(ledger.tests, "green"), covered: doneAt(ledger.tests, "covered"), cut: cutIdsOf(ledger), cutPresent: cutTestRows(root, ledger), testRunners: testRunnersOf(readTestConfig(root, ledger.configHash)) };
+  // Scenarios the tests step cannot start from send the run back to the scenarios stage (pb stage back), once.
+  const problem = handoffProblem("code-scenarios", artifactsDir, ledger);
+  return { ok: true, ...(problem === null ? {} : { sendBack: problem }), taskType: ledger.taskType, scenarios: artifactPath(scenarios), tests: artifactPath(newestReturn(artifactsDir, TESTS_ROLE)), red: doneAt(ledger.tests, "red"), green: doneAt(ledger.tests, "green"), covered: doneAt(ledger.tests, "covered"), cut: cutIdsOf(ledger), cutPresent: cutTestRows(root, ledger), testRunners: testRunnersOf(readTestConfig(root, ledger.configHash)) };
 }
 
 // What the refactor-apply stage cannot see for itself: the scope's issues as numbered steps, code issues first.
@@ -3827,7 +3870,7 @@ export const VERBS = {
   snapshot,
   "unit open": unitOpen, "unit fix": unitFix, "unit status": unitStatus, "unit rebase": unitRebase, "git doctor": gitDoctor, "pr lint": prLint,
   "run open": runOpen, "pr refresh": prRefresh, "gate eval": gateEval, "human approve": humanApprove, "human abandon": humanAbandon, "human reopen": humanReopen, "human cut-test": humanCutTest, "human adopt": humanAdopt, "human approve-config": humanApproveConfig, "human accept": humanAccept, "human answer": humanAnswer, "human config": humanConfig, "human leak": humanLeak, "human task": humanTask, "human allow-folder": humanAllowFolder, test: runTests, checkpoint,
-  "plan next": planNext, "question settle": questionSettle, "question add": questionAdd, "config propose": configPropose, checks, "final-check": finalCheck, "guidance record": guidanceRecord, "stage finish": stageFinish, "stage stop": stageStop, "tdd state": tddState, "refactor state": refactorState, "spike state": spikeState, "spike write": spikeWrite, "spike setup": spikeSetup, "stage fail": stageFail, "stage release": stageRelease, "stage report": stageReport, "artifact check": artifactCheck, status, "task end": taskEnd, publish,
+  "plan next": planNext, "question settle": questionSettle, "question add": questionAdd, "config propose": configPropose, checks, "final-check": finalCheck, "guidance record": guidanceRecord, "stage finish": stageFinish, "stage stop": stageStop, "stage back": stageBack, "tdd state": tddState, "refactor state": refactorState, "spike state": spikeState, "spike write": spikeWrite, "spike setup": spikeSetup, "stage fail": stageFail, "stage release": stageRelease, "stage report": stageReport, "artifact check": artifactCheck, status, "task end": taskEnd, publish,
 };
 
 // The human changed test-config.json while a stage ran: the attempt ends and the run waits on the human, with no stop, so

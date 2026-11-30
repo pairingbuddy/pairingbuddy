@@ -242,6 +242,20 @@
         }
       }
     },
+    "sentBack": {
+      "description": "Each time a stage was handed what the stage before it should never have passed (scenarios with no test case) and sent the run back to rerun that stage: the stage it came from, the stage it went back to, and the seq of the write that did it. A second send-back to the same stage stops the run instead. pb stage back writes them. May be absent.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["from", "to", "seq"],
+        "properties": {
+          "from": { "type": "string", "minLength": 1 },
+          "to": { "type": "string", "minLength": 1 },
+          "seq": { "type": "integer" }
+        }
+      }
+    },
     "idleWaits": {
       "description": "Each gap of more than an hour between two ledger writes, oldest first: from the last write (askedAt) to the write that ended it (answeredAt). Every step, test run and owner's tool call writes the ledger, so nothing ran then (a night, a closed session). The ledger write sets them. May be absent.",
       "type": "array",

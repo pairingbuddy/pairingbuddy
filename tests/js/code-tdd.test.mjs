@@ -529,3 +529,15 @@ test("code-tdd-tells-the-placeholders-agent-to-remove-each-cut-test-whose-code-i
   assert.deepEqual(JSON.parse(blockOf(prompt, "cut_tests")), cutPresent);
   assert.match(prompt, /human cut/);
 });
+
+// Scenario: empty-handoffs. Scenarios with no test case are the scenarios stage's to fix: the tests stage sends the run
+// back there instead of spending its own tries and its own stop on them.
+test("code-tdd sends the run back to the scenarios stage when pb says the scenarios have no test case", async () => {
+  const problem = "the scenarios step returned no test cases, so the tests step would have nothing to write tests from";
+
+  const { calls, result } = await runStage({ state: { sendBack: problem } });
+
+  assert.deepEqual(stepsOf(calls), ["tdd state", "stage back"], "no placeholders agent is spawned");
+  assert.equal(result.stopReason, null, "the stage spends no stop of its own");
+  assert.equal(result.sentBack, problem);
+});

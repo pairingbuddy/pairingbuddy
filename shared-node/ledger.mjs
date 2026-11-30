@@ -38,7 +38,7 @@ export const ADOPT_RECENT_MS = 10 * 60_000;
 
 // Whether the owner was seen within ADOPT_RECENT_MS.
 export const seenRecently = (lastSeen) => ownerAgeMs(lastSeen) < ADOPT_RECENT_MS;
-const TOP_KEYS = ["v", "seq", "sha", "kind", "taskType", "owner", "task", "plan", "configHash", "gitConfigHash", "policy", "stage", "stages", "gates", "tests", "commits", "humanCommits", "finalChecks", "retries", "spend", "stop", "needsHuman", "acceptances", "configAcceptances", "checkpoints", "configApproval", "lenses", "fixes", "voidedGates", "gateWaits", "permissionWaits", "stopWaits", "idleWaits", "stalls", "heldComment", "guidance"];
+const TOP_KEYS = ["v", "seq", "sha", "kind", "taskType", "owner", "task", "plan", "configHash", "gitConfigHash", "policy", "stage", "stages", "gates", "tests", "commits", "humanCommits", "finalChecks", "retries", "spend", "stop", "needsHuman", "acceptances", "configAcceptances", "checkpoints", "configApproval", "lenses", "fixes", "voidedGates", "gateWaits", "permissionWaits", "stopWaits", "idleWaits", "stalls", "heldComment", "sentBack", "guidance"];
 
 // A ledger the CLI reports as a refusal rather than a crash.
 export class LedgerRefused extends Error {}
@@ -132,6 +132,9 @@ const isHeldComment = (x) => x !== null && typeof x === "object" && !Array.isArr
 
 const isStall = (x) => isObject(x) && isNonEmptyString(x.action) && isString(x.at) && isNonEmptyString(x.session) && (x.seq === undefined || Number.isInteger(x.seq)) && Object.keys(x).length === (x.seq === undefined ? 3 : 4);
 
+// A stage that sent the run back to the stage before it: from, to, and the seq of the write that did it.
+const isSentBack = (x) => isObject(x) && isNonEmptyString(x.from) && isNonEmptyString(x.to) && Number.isInteger(x.seq) && Object.keys(x).length === 3;
+
 export function validateLedger(ledger) {
   const errors = [];
   checkObject(ledger, "", {
@@ -170,9 +173,10 @@ export function validateLedger(ledger) {
     idleWaits: [Array.isArray, "an array"],
     stalls: [(x) => Array.isArray(x) && x.every(isStall), "an array of { action, at, session, seq? }"],
     heldComment: [isHeldComment, "{ url, text, file, command }, each a non-empty string"],
+    sentBack: [(x) => Array.isArray(x) && x.every(isSentBack), "an array of { from, to, seq }"],
     runId: [(x) => isString(x) && x !== "", "a non-empty string"],
     guidance: [isObject, "an object"],
-  }, errors, { optional: ["humanCommits", "finalChecks", "acceptances", "configAcceptances", "checkpoints", "runId", "gitConfigHash", "configApproval", "lenses", "fixes", "voidedGates", "gateWaits", "permissionWaits", "stopWaits", "idleWaits", "stalls", "heldComment", "guidance"] });
+  }, errors, { optional: ["humanCommits", "finalChecks", "acceptances", "configAcceptances", "checkpoints", "runId", "gitConfigHash", "configApproval", "lenses", "fixes", "voidedGates", "gateWaits", "permissionWaits", "stopWaits", "idleWaits", "stalls", "heldComment", "sentBack", "guidance"] });
   if (!isObject(ledger)) return { valid: false, errors };
 
   for (const key of TOP_KEYS) {

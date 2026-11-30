@@ -1561,3 +1561,55 @@ describe("stage finish refuses an empty hand-off", IN_PARALLEL, () => {
     assert.match(stop?.reason ?? "", /the scenarios step returned no test cases/);
   });
 });
+
+// Scenario: empty-handoffs. A stage handed something its upstream should never have passed sends the run back to rerun
+// that stage once, instead of spending its own stop.
+describe("stage back", IN_PARALLEL, () => {
+  const SCENARIOS = "code-scenarios";
+  const TDD = "code-tdd";
+  const EMPTY_AT_2 = key(SCENARIOS, "enumerate-scenarios-and-test-cases");
+
+  const tddOnEmptyScenarios = (ledger = {}) => {
+    const repo = makeRepo({
+      stage: activeStage(TDD, 1),
+      ledger: { taskType: "new_feature", stages: [{ name: SCENARIOS, status: "done", attempt: ATTEMPT }], gates: { "G:scenarios": { source: "auto" } }, ...ledger },
+    });
+    writeReturn(repo, EMPTY_AT_2, { notes: "", scenarios: [] });
+    return repo;
+  };
+
+  test("reruns the scenarios stage when the tests stage got no test case, with no stop", () => {
+    const repo = tddOnEmptyScenarios();
+
+    const result = ok(repo, "stage", "back");
+
+    assert.deepEqual([result.from, result.to, result.nextAttempt], [TDD, SCENARIOS, ATTEMPT + 1]);
+    const ledger = repo.ledger();
+    assert.equal(ledger.stop, null, "no stop for the human");
+    assert.equal(ledger.stage.status, "failed", "the tests stage's attempt is void");
+    assert.equal(ledger.stages.find(({ name }) => name === SCENARIOS).status, "redo");
+    assert.equal(Object.hasOwn(ledger.gates, "G:scenarios"), false, "the scenarios gate comes due again");
+    assert.equal(nextStage(graphFor(loadStages(ROOT), ledger.taskType), ledger), SCENARIOS);
+    assert.match(JSON.stringify(ok(repo, "status", "--action")), /pairingbuddy:code-scenarios by name with the args \{\\"attempt\\":3/, "pb names the scenarios stage, past its last attempt");
+  });
+
+  test("a second time stops the run, and the stop names the scenarios stage in plain words", () => {
+    const repo = tddOnEmptyScenarios();
+    ok(repo, "stage", "back");
+    // The scenarios stage reran at attempt 3, empty again, and the tests stage started on it at attempt 2.
+    writeReturn(repo, key(SCENARIOS, "enumerate-scenarios-and-test-cases", ATTEMPT + 1), { notes: "", scenarios: [] });
+    const rerun = repo.ledger();
+    writeLedger(repo.ledgerPath, {
+      ...rerun,
+      stages: rerun.stages.map((entry) => (entry.name === SCENARIOS ? { ...entry, status: "done", attempt: ATTEMPT + 1 } : entry)),
+      stage: activeStage(TDD, 2),
+    });
+
+    const result = ok(repo, "stage", "back");
+
+    const { stop } = repo.ledger();
+    assert.equal(result.stop.code, "step-failed");
+    assert.equal(stop.why, "write test scenarios: the scenarios step returned no test cases, so the tests step would have nothing to write tests from");
+    assert.match(stop.detail, /ran again/);
+  });
+});

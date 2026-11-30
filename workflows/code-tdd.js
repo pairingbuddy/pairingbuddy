@@ -2683,6 +2683,12 @@ async function recordStop(reason) {
 let tests = [];
 try {
   const state = await readState();
+  // Scenarios the tests step cannot start from are the scenarios stage's to redo: pb reruns it, once, and this stage
+  // spends no tries and no stop of its own on them.
+  if (typeof state.sendBack === 'string') {
+    const runner = await runStep(['stage back']);
+    return { started: true, stopReason: null, sentBack: state.sendBack, spawned, tests, covered, lightReviews, runner };
+  }
   cutIds = Array.isArray(state.cut) ? state.cut : [];
   cutPresent = Array.isArray(state.cutPresent) ? state.cutPresent : [];
   const refactors = state.taskType === REFACTORS_FOR;
