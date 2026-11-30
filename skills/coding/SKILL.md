@@ -342,7 +342,8 @@ Do this before the first `pb unit open` when `.pairingbuddy/git-config.json` is 
 2. When the convention is clearly documented, record it without asking: `branch_convention` with `description` (the convention in the repo's words), `examples` (real names that follow it) and `pattern` (a regular expression every branch name matches), and a commit-subject convention in words in `commit.conventions`
 3. When it is not clearly documented (branch names disagree, or nothing states it), or it needs a value the task or plan does not give, ask the human once: show what you found and your reading of it, and record their answer the same way. Follow it from then on. Under auto this is a setup question before any run opens, so it may be asked
 4. With no convention found and none from the human, write no `branch_convention`: branches stay `{type}/{slug}`
-5. Write the file, and say in one line of your report what you recorded and where you found it
+5. Record `worktree_root`, where the repo's worktrees live (default `worktrees`). When the default is used, the bootstrap adds `worktrees/` to `.gitignore` once, under auto without asking
+6. Write the file, and say in one line of your report what you recorded and where you found it
 
 When `branch_convention` is set, name each unit's branch by it yourself and pass the name with `pb unit open --branch <name>`; `pb unit open` refuses a name that fails its `pattern` and says what the convention expects. When the checkout is already on a branch made for this work (a worktree cut from the base, with no commits of its own), pass that branch's name: `pb unit open` adopts it rather than making a second branch. When the convention needs a value for the unit that you cannot derive from the task, the plan or the repo, ask the human for it before `pb unit open`, once per unit.
 
