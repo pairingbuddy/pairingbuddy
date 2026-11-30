@@ -121,10 +121,53 @@ function pythonChecks(root) {
   return [...(/^\[tool\.ruff/m.test(text) ? [`${run}ruff check .`] : []), ...(/^\[tool\.mypy/m.test(text) ? [`${run}mypy .`] : [])];
 }
 
+// uv run's own flags: they pick what is installed, not what the tool checks. Those that take a value take the next word.
+const UV_VALUE_FLAGS = new Set(["--extra", "--group", "--with", "--python", "-p", "--package", "--env-file"]);
+const UV_BARE_FLAG = /^--(all-extras|all-groups|dev|no-dev|frozen|locked|no-sync|isolated|offline|no-project|active|quiet|verbose)$|^-[qv]+$/;
+
+function dropUvFlags(words) {
+  const rest = [];
+  for (let at = 0; at < words.length; at += 1) {
+    if (UV_VALUE_FLAGS.has(words[at])) at += 1;
+    else if (/^--[a-z-]+=/.test(words[at]) && UV_VALUE_FLAGS.has(words[at].split("=")[0])) continue;
+    else if (!UV_BARE_FLAG.test(words[at])) return [...rest, ...words.slice(at)];
+  }
+  return rest;
+}
+
+// A package manager's script run: the folder it runs in, whether it runs across the workspace, and the script with its
+// arguments. Flag spelling and order, "run" itself, and --if-present (which only skips members without the script) are
+// left out.
+const FOLDER_FLAGS = { pnpm: ["--dir", "-C"], npm: ["--prefix"], yarn: ["--cwd"] };
+const ACROSS_FLAGS = { pnpm: ["-r", "--recursive"], npm: ["--workspaces", "-ws"], yarn: [] };
+
+function scriptRunKey(manager, words) {
+  let folder = ".";
+  let across = false;
+  const rest = [];
+  for (let at = 0; at < words.length; at += 1) {
+    const [flag, value] = words[at].split(/=(.*)/s);
+    if (FOLDER_FLAGS[manager].includes(flag)) folder = posix.normalize(value ?? words[(at += 1)] ?? ".").replace(/\/$/, "");
+    else if (ACROSS_FLAGS[manager].includes(words[at])) across = true;
+    else if (words[at] !== "--if-present") rest.push(words[at]);
+  }
+  if (rest[0] === "run" || rest[0] === "run-script") rest.shift();
+  return [manager, `@${folder}`, ...(across ? ["across"] : []), "run", ...rest].join(" ");
+}
+
+// What a command checks: its words with the runner's own flags left out, so two commands that run the same tool with the
+// same arguments compare equal.
+export function checkKey(command) {
+  const words = String(command).trim().split(/\s+/);
+  if (words[0] === "uv" && words[1] === "run") return ["uv", "run", ...dropUvFlags(words.slice(2))].join(" ");
+  if (words[0] in FOLDER_FLAGS) return scriptRunKey(words[0], words.slice(1));
+  return words.join(" ");
+}
+
 // The project's checks that test-config.json's lint_commands does not run.
 export function missingChecks(config, root) {
-  const configured = new Set((config.lint_commands ?? []).map((command) => String(command).replace(/\s+/g, " ").trim()));
-  return [...scriptChecks(config, root).map(({ check }) => check), ...pythonChecks(root)].filter((check) => !configured.has(check));
+  const configured = new Set((config.lint_commands ?? []).map(checkKey));
+  return [...scriptChecks(config, root).map(({ check }) => check), ...pythonChecks(root)].filter((check) => !configured.has(checkKey(check)));
 }
 
 // What each workspace check reaches: the members it runs in (covers) and those with no such script (none).

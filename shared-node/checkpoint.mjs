@@ -259,13 +259,33 @@ function commitType(step, taskType, paths, scope) {
   throw new CheckpointRefused(`step ${step} has no commit type for task type ${taskType}`);
 }
 
-function commitMessage(step, subject, taskType, paths, scope) {
-  if (typeof subject !== "string" || BREAKS_LINE.test(subject)) throw new CheckpointRefused(`commit_subject must be a single line: ${JSON.stringify(subject)}`);
-  // Peel every leading type prefix the model wrote, so the step's type never doubles; the rest stays as written.
-  let bare = subject.trim();
+// An issue key leading a subject, as in "ABC-12: …" or "ABC-12 …".
+const ISSUE_KEY = /^([A-Z][A-Z0-9]+-\d+):?\s+/;
+const HISTORY_SUBJECTS = 20;
+
+// The repo's own subjects lead with an issue key when most of its recent ones do; else none is assumed.
+function issueKeyLeads(root) {
+  const { status, stdout } = runGit(root, ["log", `-${HISTORY_SUBJECTS}`, "--no-merges", "--format=%s"]);
+  const subjects = status === 0 ? stdout.split("\n").filter(Boolean) : [];
+  return subjects.length > 0 && subjects.filter((subject) => ISSUE_KEY.test(subject)).length * 2 > subjects.length;
+}
+
+// Every leading type prefix the model wrote, peeled, so the step's type never doubles; the rest stays as written.
+function peelTypes(text) {
+  let bare = text.trim();
   for (let peeled = bare.replace(TYPE_PREFIX, "").trim(); peeled !== bare; peeled = bare.replace(TYPE_PREFIX, "").trim()) bare = peeled;
+  return bare;
+}
+
+// keyFirst: the repo leads its subjects with the issue key, so a subject that names one keeps it before the type.
+function commitMessage(step, subject, taskType, paths, scope, keyFirst = false) {
+  if (typeof subject !== "string" || BREAKS_LINE.test(subject)) throw new CheckpointRefused(`commit_subject must be a single line: ${JSON.stringify(subject)}`);
+  const bare = peelTypes(subject);
   if (bare === "") throw new CheckpointRefused(`commit_subject says nothing: ${JSON.stringify(subject)}`);
-  return `${commitType(step, taskType, paths, scope)}: ${bare}`;
+  const type = commitType(step, taskType, paths, scope);
+  const key = keyFirst ? bare.match(ISSUE_KEY) : null;
+  const rest = key === null ? "" : peelTypes(bare.slice(key[0].length));
+  return key === null || rest === "" ? `${type}: ${bare}` : `${key[1]}: ${type}: ${rest}`;
 }
 
 // ---------- the plan ----------
@@ -369,7 +389,7 @@ export function planCommit(root, artifactsDir, step, key, { alreadyCommitted = f
   SCOPE_CHECKS[step]?.(root, paths, scope);
   if (STEPS[step].provesChange && !alreadyCommitted) assertChangeProven(step, artifact, listed, paths);
   if (paths.length === 0) return null;
-  const message = commitMessage(step, artifact.commit_subject, taskType, paths, scope);
+  const message = commitMessage(step, artifact.commit_subject, taskType, paths, scope, issueKeyLeads(root));
   assertNothingElseStaged(root, listed);
   return { paths: [...paths, ...renamedFrom(root, paths)], message };
 }

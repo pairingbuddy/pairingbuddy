@@ -214,6 +214,32 @@ describe("a commit comes from the step and the artifact", IN_PARALLEL, () => {
     });
   }
 
+  // A repo whose own history leads its subjects with the issue key keeps that order: the key, then the step's type.
+  test("in a repo whose subjects lead with an issue key, the key stays first and the type follows it", () => {
+    const repo = changedRepo();
+    for (const subject of ["ABC-1: feat: add a", "ABC-2: fix: mend b", "ABC-3: chore: tidy c"]) git(repo.dir, "commit", "-q", "--allow-empty", "-m", subject);
+    writeArtifact(repo, CONFIG_KEY, configArtifact({ commit_subject: "ABC-12: set a" }));
+
+    checkpoint(repo);
+
+    assert.equal(repo.message(), "ABC-12: chore: set a");
+  });
+
+  for (const [subject, expected] of [
+    ["ABC-12: feat: set a", "ABC-12: chore: set a"],
+    ["set a", "chore: set a"],
+  ]) {
+    test(`in a repo whose subjects lead with an issue key, "${subject}" becomes "${expected}"`, () => {
+      const repo = changedRepo();
+      for (const leading of ["ABC-1: feat: add a", "ABC-2: fix: mend b"]) git(repo.dir, "commit", "-q", "--allow-empty", "-m", leading);
+      writeArtifact(repo, CONFIG_KEY, configArtifact({ commit_subject: subject }));
+
+      checkpoint(repo);
+
+      assert.equal(repo.message(), expected);
+    });
+  }
+
   test("a subject that merely has a colon keeps it", () => {
     const repo = changedRepo();
     writeArtifact(repo, CONFIG_KEY, configArtifact({ commit_subject: "timeout: raise to 30" }));

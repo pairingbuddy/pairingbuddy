@@ -814,6 +814,21 @@ describe("a test an earlier GREEN covered", IN_PARALLEL, () => {
     assert.equal(repo.ledger().stop, null);
   });
 
+  // The human was shown this test's stop and the run went on: what came next was their answer, not pb's default.
+  test("a test the human was stopped for, passing before any code again under auto, is kept at once as the human's guard", () => {
+    const repo = makeRepo({ outcomes: { "tests/a.mjs::t1": 0 } });
+    repo.write("tests/a.mjs", "real test\n");
+    writeArtifact(repo, redKey(), fileReturn(redKey(), { files_changed: ["tests/a.mjs"] }));
+    step(repo, "red", redKey());
+    updateLedger(repo.ledgerPath, (ledger) => ({ ...ledger, stop: null, ...AUTO }));
+    writeArtifact(repo, redKey("t1", 2), fileReturn(redKey("t1", 2), { commit_subject: "keep the total", files_changed: ["tests/a.mjs"] }));
+
+    const done = assertPasses(step(repo, "red", redKey("t1", 2)));
+
+    assert.equal(done.outcome, "covered");
+    assert.equal(repo.ledger().tests.perTest.t1.covered.guard, "human");
+  });
+
   test("the stop sums up the run that passed in one line and keeps its output apart", () => {
     const repo = makeRepo({ outcomes: { "tests/a.mjs::t1": 0 } });
     const seed = repo.head();

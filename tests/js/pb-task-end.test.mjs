@@ -135,6 +135,15 @@ describe("tests kept with no human to ask", IN_PARALLEL, () => {
 
     assert.deepEqual(printed.guards, [{ id: "already-there", reason: "it passed before any code twice, and no human was there to decide" }]);
   });
+
+  test("a guard the human chose is named as their choice, not as nobody's", () => {
+    const perTest = { "kept-by-you": { covered: { done: true, after: null, guard: "human" } } };
+    const repo = makeRepo({ ledger: { ...FINISHED, tests: { perTest } } });
+
+    const printed = ok(repo);
+
+    assert.deepEqual(printed.guards, [{ id: "kept-by-you", reason: "kept as a regression guard: your choice, after its stop showed it passed before any code" }]);
+  });
 });
 
 describe("a dirty tree is refused, with the list, and nothing moves", IN_PARALLEL, () => {
