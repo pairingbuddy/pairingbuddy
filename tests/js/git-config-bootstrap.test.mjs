@@ -116,8 +116,14 @@ test("explicit worktree_root overrides the default", (t) => {
   assert.equal(config.worktree_root, "trees", "a worktree_root set to trees loads as trees, not the default");
 });
 
-test("bootstrapped config holds worktree_root worktrees", () => {
-  assert.fail("not implemented: bootstrapped config holds worktree_root worktrees");
+test("bootstrapped config holds worktree_root worktrees", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "gitconf-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const file = join(root, ".pairingbuddy", "git-config.json");
+
+  loadGitConfig(root);
+
+  assert.equal(JSON.parse(readFileSync(file, "utf8")).worktree_root, "worktrees", "the freshly bootstrapped git-config.json holds worktree_root worktrees");
 });
 
 // Scenario: worktree-root-resolution. Placeholder: the body is written by implement-tests.
