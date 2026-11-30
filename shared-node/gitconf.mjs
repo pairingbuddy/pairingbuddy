@@ -45,8 +45,10 @@ export function readGitConfig(root) {
 function readConfigFile(file, config) {
   const parsed = parseConfigFile(file);
   validateTypes(parsed, DEFAULTS);
-  return mergeOverDefaults(config, parsed);
+  return mergeOverDefaults({ ...config, worktree_root: DEFAULT_WORKTREE_ROOT }, parsed);
 }
+
+const DEFAULT_WORKTREE_ROOT = "worktrees";
 
 // Writes defaults to a temp file, then hard-links it into place; never overwrites. False when another process won.
 function bootstrapExclusively(file, config) {
