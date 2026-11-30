@@ -35,3 +35,17 @@ test('with a unit open and no run, the stall kept for the unit reads as waiting 
   expect(firstGlance(lines)[0]).toBe('⏸ WAITING FOR YOU · the session stalled at: pb status')
   expect(lines.join('\n')).toContain('Tell it to go on, or say why it should not.')
 })
+
+test('after a publish, with no unit open, the stall kept between units reads as waiting for you', async ($, on) => {
+  const rig = setupReplay(on)
+  const action = 'The unit is published and the plan has tasks left: open the next unit. Run node /x/cli/pb.mjs plan next docs/plan.md, then open the run for its next task, "Task 2", as it says, and go on with the plan.'
+  const stall = { action, at: '2026-11-14T10:00:20.000Z', session: 's-1', unit: 'between units' }
+  await serve($, rig, { '.pairingbuddy/run/stall.json': stall })
+
+  const lines = await paneLines($, { bodyColumns: 120 })
+  const band = (await bandTexts($, { bodyColumns: 120 })).join('')
+
+  expect(firstGlance(lines)[0]).toBe('⏸ WAITING FOR YOU · the session stalled at: open the next unit')
+  expect(lines.join('\n')).toContain('Tell it to go on, or say why it should not.')
+  expect(band, 'the band').toContain('WAITING FOR YOU')
+})

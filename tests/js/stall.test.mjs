@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { GO_ON_LINE, STALL_GATE, unitStallKey, withStall } from "../../shared-node/stall.mjs";
+import { BETWEEN_UNITS, GO_ON_LINE, STALL_GATE, unitStallKey, withStall } from "../../shared-node/stall.mjs";
 
 const PUBLISH_ACTION = "Every stage and gate is done and G:publish is approved. Run node /x/cli/pb.mjs publish.";
 
@@ -58,7 +58,7 @@ test("once a run is open its ledger says what waits, not the unit's stall from b
 
 // pb status names a stall too, so a session or a human asking what is next hears that the run sat on a step with nobody to answer.
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -111,4 +111,27 @@ test("opening a run clears the stall kept for the unit, so a run closed with no 
 
   assert.equal(opened.status, 0, opened.stderr);
   assert.equal(existsSync(join(dir, ".pairingbuddy", "run", "stall.json")), false);
+});
+
+// After a publish no unit is open: a stall there is kept as between units, named by what the session was to do.
+const NEXT_UNIT_ACTION = 'The unit is published and the plan has tasks left: open the next unit. Run node /x/cli/pb.mjs plan next docs/plan.md, then open the run for its next task, "Task 2: Two", as it says, and go on with the plan.';
+
+test("a stall between units waits on the human and names the step as opening the next unit", () => {
+  const stall = { action: NEXT_UNIT_ACTION, at: "2026-11-30T01:00:00.000Z", session: "s-1", unit: BETWEEN_UNITS };
+
+  const { needsHuman } = withStall(undefined, { unitStall: stall, unitFile: undefined });
+
+  assert.equal(needsHuman.gate, STALL_GATE);
+  assert.match(needsHuman.why, /stalled at: open the next unit$/);
+});
+
+test("with no unit open, after a publish, pb status --action names the stall kept between units", () => {
+  const dir = unitOnlyRepo({ branch: "feat/x" }, { action: NEXT_UNIT_ACTION, at: "2026-11-30T01:00:00.000Z", session: "s-1", unit: BETWEEN_UNITS });
+  rmSync(join(dir, ".pairingbuddy", "run", "unit.json"));
+
+  const out = spawnSync("node", [CLI, "status", "--action"], { cwd: dir, encoding: "utf8" });
+  const said = JSON.parse(out.stdout);
+
+  assert.equal(said.run, null);
+  assert.equal(said.stall?.step, "open the next unit");
 });

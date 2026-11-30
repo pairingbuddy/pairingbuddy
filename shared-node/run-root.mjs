@@ -53,6 +53,20 @@ export function boundRunRoot(sessionId) {
 
 export const findSessionRoot = (cwd, sessionId) => findRunRoot(cwd) ?? boundRunRoot(sessionId);
 
+const holdsPairingBuddy = (dir) => existsSync(join(dir, ".pairingbuddy"));
+
+// Where a session works when its run has ended and no unit is open, as after a publish: the root it was bound to while it
+// still has .pairingbuddy/, else the first directory at or above the cwd that has one, within the same worktree.
+export function findSessionHome(cwd, sessionId) {
+  const pointer = pointerPath(sessionId);
+  const bound = pointer === null ? null : readPointer(pointer);
+  if (bound !== null && isAbsolute(bound) && holdsPairingBuddy(bound)) return bound;
+  for (let dir = cwd; ; dir = dirname(dir)) {
+    if (holdsPairingBuddy(dir)) return dir;
+    if (isLinkedWorktreeTop(dir) || dir === dirname(dir)) return null;
+  }
+}
+
 export function bindSession(sessionId, root) {
   const pointer = pointerPath(sessionId);
   if (pointer === null || readPointer(pointer) === root) return;

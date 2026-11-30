@@ -14,6 +14,7 @@ import { CONFIG_GATE, CONFIG_WAIT_LINE, TYPED_FALLBACKS } from "./config-wait.mj
 import { HUMAN_WAIT_FILE, pendingProposals, withHumanWait } from "./human-wait.mjs";
 import { CRASH_FILE, crashAction, withCrash } from "./crash.mjs";
 import { unitStatusRunning } from "./unit-status-mark.mjs";
+import { unitReadyToPublish } from "./next-unit.mjs";
 
 function nextStep(contract, ledger) {
   if (isStageActive(ledger)) return null;
@@ -112,11 +113,12 @@ function unreadable(root, e) {
   return e instanceof LedgerShaMismatch ? shaMismatchRemedy(e.message, root) : `The run at ${root} cannot be read: ${e.message}. Report this to the human and go no further.`;
 }
 
-// With no task open, a unit that holds a finished task still has its publish run to open.
+// With no task open, a unit that holds a finished task, and that its plan says is done, still has its publish run to open.
 function unpublishedAction(root) {
   try {
     const unit = JSON.parse(readFileSync(join(root, ".pairingbuddy", "run", "unit.json"), "utf8"));
-    return unit.tasks.length > 0 ? `No run is open, but the unit's finished task is not published yet: open the publish run with ${pbCommand("run open --kind publish")}` : null;
+    // A unit whose plan still has a task in it (a [HUMAN] one included) is not ready to publish.
+    return unit.tasks.length > 0 && unitReadyToPublish(root, unit) ? `No run is open, but the unit's finished task is not published yet: open the publish run with ${pbCommand("run open --kind publish")}` : null;
   } catch {
     return null;
   }
@@ -146,7 +148,7 @@ function withProposals(action, root) {
 // owner is null with no owner, and for a ledger that cannot say who owns it.
 // A unit open with no run: the session carries the guidance over and opens the next run. Only a session with no human is
 // told, since with a human the session may be rightly waiting on their answer there.
-export const UNIT_WITH_NO_RUN = "A unit is open with no run, and no human answers in this session. Do not wait for one: take the guidance step's no-human path (carry the guidance over as it stands and record it), then run pb status --action and go on with what it says, as opening the next task's run.";
+export const UNIT_WITH_NO_RUN = "A unit is open with no run, and no human answers in this session. Do not wait for one: take the guidance step's no-human path (carry the guidance over as it stands and record it), then run pb status --action and go on with what it says, as opening the next task's run. A stop pb names is not a doubt: at a [HUMAN] task, the plan done, or a line only the human types, do not file a question about it; report it and end the turn.";
 
 // humanHolds: only the human moves the run on from here (a stop, a gate or a line waiting on them, a ledger pb cannot
 // read), so a session that ends its turn is right to wait. Otherwise the next step is the session's own to take.

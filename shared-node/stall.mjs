@@ -13,9 +13,14 @@ export const GO_ON_LINE = "Tell it to go on, or say why it should not.";
 // pb verbs that take a second word, so the step names the whole verb.
 const TWO_WORD = new Set(["gate", "task", "unit", "stage", "run", "plan", "question", "pr", "refactor", "spike", "tdd", "guidance", "config", "artifact"]);
 
+// The step after a publish, and the words the action for it opens with (shared-node/next-unit.mjs), so a stall there names it.
+export const NEXT_UNIT_STEP = "open the next unit";
+export const NEXT_UNIT_LEAD = `The unit is published and the plan has tasks left: ${NEXT_UNIT_STEP}.`;
+
 // The step an action names, short: the workflow it starts by its plain name, else the pb verb it runs, else its first sentence.
 export function stepOf(action) {
   const text = String(action ?? "");
+  if (text.startsWith(NEXT_UNIT_LEAD)) return NEXT_UNIT_STEP;
   const workflow = /pairingbuddy:([a-z0-9-]+)/.exec(text);
   if (workflow) return plainName(workflow[1]) ?? workflow[1];
   const verb = /\bpb(?:\.mjs)? ([a-z-]+)(?: ([a-z-]+))?/.exec(text);
@@ -42,9 +47,12 @@ export const UNIT_STALL_FILE = "stall.json";
 // Where an open unit is: its branch and how many tasks it has recorded. A task that ends or a new unit moves it.
 export const unitStallKey = (unitFile) => `${String(unitFile?.branch)} ${Array.isArray(unitFile?.tasks) ? unitFile.tasks.length : 0}`;
 
-// A unit's stall stands while the unit is open where it stopped.
+// Where a stall after a publish is: no unit open, before the plan's next one opens.
+export const BETWEEN_UNITS = "between units";
+
+// A unit's stall stands while the unit is open where it stopped; one between units, while no unit is open.
 export const standingUnitStall = (unitStall, unitFile) =>
-  unitStall && typeof unitStall.action === "string" && unitFile && unitStall.unit === unitStallKey(unitFile) ? unitStall : undefined;
+  unitStall && typeof unitStall.action === "string" && unitStall.unit === (unitFile ? unitStallKey(unitFile) : BETWEEN_UNITS) ? unitStall : undefined;
 
 // A run's ledger, as against the wait a view reads with no run open (a unit's stall), which is marked noRun.
 export const isRun = (ledger) => Boolean(ledger) && ledger.noRun !== true;
