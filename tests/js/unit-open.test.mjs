@@ -850,6 +850,7 @@ test("unit-open-refuses-the-checked-out-branch-when-it-has-commits-of-its-own", 
 const worktreeRepo = () => makeRepo({ openTask: false, remote: true });
 const mySlugWorktree = (repo) => join(repo.dir, "worktrees", "feat", "my-slug");
 const openMySlug = (repo) => pbUnitOpen(repo, {}, "--type", "feat", "--slug", "my-slug");
+const gitInWorktree = (worktree, ...args) => execFileSync("git", args, { cwd: worktree, env: env(), encoding: "utf8" }).trim();
 const assertOpened = (result) => assert.equal(result.code, 0, `pb unit open exits 0: ${result.stderr}`);
 
 test("worktree-created-at-root-branch-path", () => {
@@ -863,11 +864,7 @@ test("worktree-created-at-root-branch-path", () => {
     gitIn(repo, "worktree", "list", "--porcelain").split("\n").includes(`worktree ${expected}`),
     "git lists <worktree_root>/<branch>, nested by the slash in the branch, as a worktree of the repo",
   );
-  assert.equal(
-    execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd: expected, env: env(), encoding: "utf8" }).trim(),
-    "feat/my-slug",
-    "the worktree has the unit branch checked out",
-  );
+  assert.equal(gitInWorktree(expected, "rev-parse", "--abbrev-ref", "HEAD"), "feat/my-slug", "the worktree has the unit branch checked out");
 });
 
 test("root-head-and-branch-unchanged", () => {
@@ -892,7 +889,7 @@ test("worktree-starts-at-base-tip", () => {
   const result = openMySlug(repo);
 
   assertOpened(result);
-  const worktreeHead = execFileSync("git", ["rev-parse", "HEAD"], { cwd: worktree, env: env(), encoding: "utf8" }).trim();
+  const worktreeHead = gitInWorktree(worktree, "rev-parse", "HEAD");
   assert.equal(worktreeHead, fetchedTip, "the worktree HEAD is the fetched remote base tip, not the stale ref");
   assert.equal(JSON.parse(readFileSync(unitPath(repo), "utf8")).baseSha, worktreeHead, "the recorded baseSha is the worktree's starting HEAD");
 });
