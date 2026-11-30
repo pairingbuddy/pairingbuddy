@@ -1106,7 +1106,30 @@ describe("unticked-plan-box-blocks-publish", () => {
 
 // Scenario: unit-end-removes-worktree. Titles are the test case ids.
 describe("unit-end-removes-worktree", () => {
+  // Records a clean, real worktree of the repo as the unit's worktree. The unit branch is checked out in the root, where
+  // pb publish looks for it, so the recorded worktree is a detached one at the unit's HEAD.
+  function recordCleanWorktree({ repo, head }) {
+    const { branch } = readUnitRecord(repo);
+    if (git(repo, "rev-parse", "--abbrev-ref", "HEAD") !== branch) {
+      git(repo, "worktree", "remove", join(repo.dir, "worktrees", branch));
+      git(repo, "checkout", "-q", "-B", branch);
+    }
+    const worktree = join(repo.dir, "worktrees", "unit-end-check");
+    git(repo, "worktree", "add", "-q", "--detach", worktree, head);
+    changeUnit(repo, { worktree });
+    return worktree;
+  }
+
   test("clean-worktree-removed-after-publish", () => {
-    assert.fail("not implemented: after pb publish ends the unit, a clean worktree folder is removed and not listed by git worktree list");
+    const unit = publishableUnit();
+    const worktree = recordCleanWorktree(unit);
+    assert.ok(existsSync(worktree), "the unit's worktree exists before publish");
+
+    const { result } = publishUnit(unit);
+
+    assert.equal(result.code, 0, `pb publish: ${result.stderr}`);
+    assert.equal(existsSync(worktree), false, "the clean worktree folder is gone after the unit ended");
+    const listed = git(unit.repo, "worktree", "list", "--porcelain").split("\n");
+    assert.equal(listed.includes(`worktree ${worktree}`), false, "git no longer lists the worktree");
   });
 });
