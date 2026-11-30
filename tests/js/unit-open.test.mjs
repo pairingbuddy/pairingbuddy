@@ -902,9 +902,7 @@ test("failed-worktree-add-removes-unit-record", () => {
   const result = pbUnitOpen(repo, {}, "--type", "feat", "--slug", "my-slug");
 
   assert.notEqual(result.code, 0, "pb unit open fails when the worktree cannot be created");
-  assert.equal(existsSync(unitPath(repo)), false, "run/unit.json is removed again");
-  assert.equal(gitIn(repo, "branch", "--list"), before.branches, "no branch is left without its record");
-  assert.equal(gitIn(repo, "rev-parse", "HEAD"), before.head, "the root checkout's HEAD did not move");
+  assertUntouched(repo, before, "a failed worktree add");
 });
 
 // Scenario: unit-record-names-worktree
