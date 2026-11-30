@@ -1025,5 +1025,16 @@ test("existing-refusals-still-touch-nothing", () => {
 // Scenario: legacy-unit-keeps-working
 
 test("legacy-record-status-without-worktree", () => {
-  assert.fail("not implemented: pb status on a unit record with no worktree field works and shows no worktree");
+  const repo = makeRepo({ remote: true }); // keeps the default open task: pb status answers "no run here" without one
+  assertOpened(openMySlug(repo));
+  const { worktree, ...legacyRecord } = JSON.parse(readFileSync(unitPath(repo), "utf8"));
+  writeFileSync(unitPath(repo), `${JSON.stringify(legacyRecord, null, 2)}\n`);
+
+  const result = pb(repo, "status", "--json");
+
+  assert.ok(worktree, "the record the test turned into a legacy one did hold a worktree path");
+  assert.equal(result.code, 0, `pb status exits 0 on a record with no worktree field: ${result.stderr}`);
+  const state = JSON.parse(result.stdout);
+  assert.equal(state.ok, true, "pb status answers ok on the legacy record");
+  assert.equal("worktree" in state, false, "pb status shows no worktree for a unit opened the old way");
 });
