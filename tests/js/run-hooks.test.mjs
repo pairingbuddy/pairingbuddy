@@ -832,6 +832,17 @@ test("stop-unit-with-no-run-keeps-the-stall-for-the-unit-when-the-repeats-run-ou
   assert.equal(kept.unit, "feat/x 0", "kept under where the unit was, so it clears once the unit moves on");
 });
 
+test("stop-unit-with-no-run-is-silent-where-its-plan-stops-at-a-human-task", () => {
+  const dir = makeUnitOnly();
+  mkdirSync(join(dir, "docs"), { recursive: true });
+  writeFileSync(join(dir, "docs", "plan.md"), ["## Tasks", "", "### Tracer 1: Skeleton", "", "#### PR: First", "", "- [x] **Task 1: One**", "- [ ] **Task 2: [HUMAN] Check it**", ""].join("\n"));
+  writeFileSync(join(dir, ".pairingbuddy", "run", "unit.json"), JSON.stringify({ unit: "First", plan: "docs/plan.md", branch: "feat/x", tasks: [{ title: "Task 1: One" }] }));
+
+  const output = stop(dir, { session_id: newSession(), permission_mode: "auto" }, { env: HUMAN_ENV });
+
+  assert.equal(output, "", "a [HUMAN] task next is a stop pb owns: the session reports it, so it is not told to go on");
+});
+
 test("stop-unit-with-no-run-tells-a-session-with-a-human-nothing", () => {
   const dir = makeUnitOnly();
 

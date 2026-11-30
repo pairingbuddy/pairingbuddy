@@ -37,6 +37,7 @@ import { shellWord } from "../shared-node/shell-word.mjs";
 import { findRunRoot } from "../shared-node/run-root.mjs";
 import { HUMAN_WAIT_FILE, humanLinesIn } from "../shared-node/human-wait.mjs";
 import { UNIT_STALL_FILE, standingStall, standingUnitStall, stallReport } from "../shared-node/stall.mjs";
+import { unitReadyToPublish } from "../shared-node/next-unit.mjs";
 import { CRASH_FILE } from "../shared-node/crash.mjs";
 import { KEY_TOKEN, buildKey, parseKey } from "../shared-node/keys.mjs";
 import { runStatus, statusText, actionFor, seenRun } from "../shared-node/next-action.mjs";
@@ -2175,9 +2176,12 @@ function artifactCheck(args) {
 const NO_RUN_ACTION = "No run is open: no run here, so go on to the workflow.";
 
 // A unit with a finished task and no run open is waiting for its publish run.
+// A unit with a finished task, that its plan says is done: one whose plan still has a task in it, a [HUMAN] one included, is
+// not ready to publish.
 function unitHasFinishedTask(root) {
   try {
-    return readUnitJson(root, "the plan cannot be read", "Nothing was written")?.tasks.length > 0;
+    const unit = readUnitJson(root, "the plan cannot be read", "Nothing was written");
+    return unit?.tasks.length > 0 && unitReadyToPublish(root, unit);
   } catch {
     return false;
   }
@@ -2306,6 +2310,13 @@ function answersToSettle(root) {
   return answeredQuestions(readUnit(root)).map(({ n, task, ambiguity, answer }) => ({ n, task, question: ambiguity, answer }));
 }
 
+// The answers waiting to be settled, as a stop lists them after itself; empty when there are none.
+function answeredAtStop(answered) {
+  if (answered.length === 0) return "";
+  const each = answered.map(({ n, question, answer }) => `${n}. ${question} Answer: ${answer}`).join("; ");
+  return `\nThe human also answered questions set aside for them: ${each}. Settle each with pb question settle <n> --keep, or --rework when the answer means work already done must change (that adds a task which runs before the human task), then run pb plan next again.`;
+}
+
 function planNext(args) {
   const paths = args.filter((a) => !a.startsWith("-"));
   const dryRun = args.includes("--dry-run");
@@ -2316,6 +2327,9 @@ function planNext(args) {
     const open = openRunOf(root);
     const openRun = open && { kind: open.kind, title: open.title };
     const answered = open ? [] : answersToSettle(root);
+    // A [HUMAN] task next is a stop the plan owns: it is named first, and answers waiting to be settled ride along, never
+    // hiding it. Settling one with --rework adds a task that runs before it.
+    if (stop?.reason === "human") throw new Refusal(`${planStopMessage(root, plan, stop)}${answeredAtStop(answered)}`);
     if (answered.length > 0) return { ok: true, plan, next: null, answered, settle: SETTLE_WORDS };
     // An open publish run on a unit that is done but unpublished is what to resume: the stop is data, not a refusal.
     if (stop?.reason === "unpublished" && open?.kind === "publish") return { ok: true, plan, next: null, stop, openRun };

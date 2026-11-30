@@ -48,7 +48,7 @@ if (process.env.PAIRINGBUDDY_GATE_POLICY === "auto" || process.env.CLAUDE_CODE_E
     "",
     "<pairingbuddy-no-human>",
     "No human answers in this session (the auto policy or claude -p). Ask nothing: where a Pairing Buddy skill checks for a human, this is the answer.",
-    "A turn you end waits for good, since nobody answers it. When you doubt the next step pb names (a fix it made, a deletion, a publish), do not hold the run on it: set the doubt aside with pb question add --text and the question in single quotes, then do the step. pb's gates decide what needs the human, and the human reads the question in the report and at the next gate that asks them.",
+    "A turn you end waits for good, since nobody answers it. When you doubt the next step pb names (a fix it made, a deletion, a publish), do not hold the run on it: set the doubt aside with pb question add --text and the question in single quotes, then do the step. pb's gates decide what needs the human, and the human reads the question in the report and at the next gate that asks them. A stop pb names is not a doubt: at a [HUMAN] task, the plan done, or a line only the human types, do not file a question about it; report it and end the turn.",
     "</pairingbuddy-no-human>"
   );
 }

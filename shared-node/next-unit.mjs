@@ -42,6 +42,36 @@ function publishedPlan(root, sessionId) {
   return earlier.filter(({ kept }) => kept.unit === last.kept.unit).map(({ ledger }) => ledger.plan?.path).find(inRepo) ?? null;
 }
 
+// The plan's step for the unit open as `openUnit`: { next, stop } from planStep, or null when the plan does not read or has
+// format problems.
+function planStepFor(root, plan, openUnit) {
+  let text;
+  try {
+    text = readFileSync(join(root, plan), "utf8");
+  } catch {
+    return null;
+  }
+  const { units, problems } = parsePlan(text);
+  return problems.length > 0 ? null : planStep(units, { plan, openUnit });
+}
+
+// The plan's step for an open unit, or null when the unit names no plan inside the repo or the plan does not read.
+export const unitPlanStep = (root, unitFile) => (inRepo(unitFile?.plan) ? planStepFor(root, unitFile.plan, unitFile) : null);
+
+// Whether the open unit's plan stops before its next task (a [HUMAN] task, a unit to publish or accept, the plan done):
+// a stop pb owns, which the session reports rather than goes on from. False with no plan, or one that does not read.
+export function unitPlanStops(root, unitFile) {
+  const step = unitPlanStep(root, unitFile);
+  return step !== null && step.next == null;
+}
+
+// Whether an open unit with a finished task is ready to publish: its plan says it is done but not published, or it has no
+// plan to say otherwise. A [HUMAN] task or another task still to do in it means it is not.
+export function unitReadyToPublish(root, unitFile) {
+  const step = unitPlanStep(root, unitFile);
+  return step === null || step.stop?.reason === "unpublished";
+}
+
 // What the session that published does next: open the plan's next task, as pb plan next names it. Null when no run or unit
 // should open: a run or unit is open, this session did not publish, the plan reads with problems, or it stops (a [HUMAN]
 // task, a unit to publish or accept, or the plan is done), since those are the human's or already told elsewhere.
@@ -50,15 +80,7 @@ export function nextUnitAction(root, sessionId) {
   if (existsSync(join(runDir, "task", "ledger.json")) || existsSync(join(runDir, "unit.json"))) return null;
   const plan = publishedPlan(root, sessionId);
   if (plan === null) return null;
-  let text;
-  try {
-    text = readFileSync(join(root, plan), "utf8");
-  } catch {
-    return null;
-  }
-  const { units, problems } = parsePlan(text);
-  if (problems.length > 0) return null;
-  const { next } = planStep(units, { plan, openUnit: null });
+  const next = planStepFor(root, plan, null)?.next;
   if (next == null) return null;
   return `${NEXT_UNIT_LEAD} Run ${pbCommand(`plan next ${plan}`)}, then open the run for its next task, "${next.title}", as it says, and go on with the plan.`;
 }

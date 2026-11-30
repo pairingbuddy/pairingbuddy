@@ -83,13 +83,16 @@ const noHumanAnswers = (payload) =>
   payload.permission_mode === "auto" || process.env.PAIRINGBUDDY_GATE_POLICY === "auto" || process.env.CLAUDE_CODE_ENTRYPOINT === "sdk-cli";
 
 // What a session with no human is told with the next step: its own doubt holds nothing up, since nobody would answer.
-const NO_HUMAN_RULE = "No human answers in this session, so a turn that ends here waits for good. If you doubt the next step, set the doubt aside with pb question add --text and the question in single quotes, then do the step anyway: pb's gates decide what needs the human.";
+const NO_HUMAN_RULE = "No human answers in this session, so a turn that ends here waits for good. If you doubt the next step, set the doubt aside with pb question add --text and the question in single quotes, then do the step anyway: pb's gates decide what needs the human. A stop pb names is not a doubt: at a [HUMAN] task, the plan done, or a line only the human types, do not file a question about it; report it and end the turn.";
 
 // A unit open with no run: readRun has no action there, since a session with a human may be rightly waiting on them. With
 // no human, the session is told to go on, once, with the notice kept in run/.
-function withUnitOnly(run, root, payload, action) {
+// Where the unit's plan stops (a [HUMAN] task, the plan done), the stop is pb's and the session reports it: nothing is told.
+async function withUnitOnly(run, root, payload, action) {
   const runDir = join(root, ".pairingbuddy", "run");
   if (run.action !== null || !existsSync(join(runDir, "unit.json")) || !noHumanAnswers(payload)) return run;
+  const { unitPlanStops } = await import("../shared-node/next-unit.mjs");
+  if (unitPlanStops(root, JSON.parse(readFileSync(join(runDir, "unit.json"), "utf8")))) return run;
   return { ...run, taskDir: runDir, action };
 }
 
@@ -111,7 +114,7 @@ async function tellNextAction() {
   const root = findSessionRoot(cwd, payload.session_id) ?? (noHumanAnswers(payload) ? findSessionHome(cwd, payload.session_id) : null);
   if (root === null) return;
   const { readRun, UNIT_WITH_NO_RUN } = await import("../shared-node/next-action.mjs");
-  const run = await withNextUnit(withUnitOnly(readRun(PLUGIN, root), root, payload, UNIT_WITH_NO_RUN), root, payload);
+  const run = await withNextUnit(await withUnitOnly(readRun(PLUGIN, root), root, payload, UNIT_WITH_NO_RUN), root, payload);
   // With no human, and nothing that only the human moves on, the next step is the session's to take whatever it doubts.
   const sessionsStep = noHumanAnswers(payload) && run.humanHolds !== true;
   if (!isForSession(run, payload.session_id)) return;
