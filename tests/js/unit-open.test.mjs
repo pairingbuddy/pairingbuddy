@@ -982,7 +982,7 @@ test("dirty-root-does-not-refuse-open", () => {
   assertOpened(result);
   assert.equal(readFileSync(join(repo.dir, "a.txt"), "utf8"), "changed\n", "the modified tracked file in the root is untouched");
   assert.equal(readFileSync(join(repo.dir, "scratch.txt"), "utf8"), "scratch\n", "the untracked file in the root is untouched");
-  assert.ok(existsSync(join(mySlugWorktree(repo), ".git")), "the unit's worktree was created despite the dirty root");
+  assert.equal(gitInWorktree(mySlugWorktree(repo), "rev-parse", "--abbrev-ref", "HEAD"), "feat/my-slug", "the unit's worktree was created with the unit branch despite the dirty root");
 });
 
 test("new-worktree-is-clean", () => {
