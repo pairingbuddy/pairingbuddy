@@ -847,13 +847,18 @@ test("unit-open-refuses-the-checked-out-branch-when-it-has-commits-of-its-own", 
 
 // Scenario: open-creates-worktree
 
+const worktreeRepo = () => makeRepo({ openTask: false, remote: true });
+const mySlugWorktree = (repo) => join(repo.dir, "worktrees", "feat", "my-slug");
+const openMySlug = (repo) => pbUnitOpen(repo, {}, "--type", "feat", "--slug", "my-slug");
+const assertOpened = (result) => assert.equal(result.code, 0, `pb unit open exits 0: ${result.stderr}`);
+
 test("worktree-created-at-root-branch-path", () => {
-  const repo = makeRepo({ openTask: false, remote: true });
-  const expected = join(repo.dir, "worktrees", "feat", "my-slug");
+  const repo = worktreeRepo();
+  const expected = mySlugWorktree(repo);
 
-  const result = pbUnitOpen(repo, {}, "--type", "feat", "--slug", "my-slug");
+  const result = openMySlug(repo);
 
-  assert.equal(result.code, 0, `pb unit open exits 0: ${result.stderr}`);
+  assertOpened(result);
   assert.ok(
     gitIn(repo, "worktree", "list", "--porcelain").split("\n").includes(`worktree ${expected}`),
     "git lists <worktree_root>/<branch>, nested by the slash in the branch, as a worktree of the repo",
@@ -866,40 +871,40 @@ test("worktree-created-at-root-branch-path", () => {
 });
 
 test("root-head-and-branch-unchanged", () => {
-  const repo = makeRepo({ openTask: false, remote: true });
+  const repo = worktreeRepo();
   const headBefore = gitIn(repo, "rev-parse", "HEAD");
   const branchBefore = gitIn(repo, "rev-parse", "--abbrev-ref", "HEAD");
 
-  const result = pbUnitOpen(repo, {}, "--type", "feat", "--slug", "my-slug");
+  const result = openMySlug(repo);
 
-  assert.equal(result.code, 0, `pb unit open exits 0: ${result.stderr}`);
+  assertOpened(result);
   assert.equal(gitIn(repo, "rev-parse", "--abbrev-ref", "HEAD"), branchBefore, "the root checkout stays on its branch");
   assert.equal(gitIn(repo, "rev-parse", "HEAD"), headBefore, "the root checkout's HEAD did not move");
 });
 
 test("worktree-starts-at-base-tip", () => {
-  const repo = makeRepo({ openTask: false, remote: true });
+  const repo = worktreeRepo();
   const staleTip = gitIn(repo, "rev-parse", "origin/main");
   const fetchedTip = pushFromSecondClone(repo, "main", "newer.txt");
   assert.notEqual(fetchedTip, staleTip, "the second clone moved origin/main past the local ref");
-  const worktree = join(repo.dir, "worktrees", "feat", "my-slug");
+  const worktree = mySlugWorktree(repo);
 
-  const result = pbUnitOpen(repo, {}, "--type", "feat", "--slug", "my-slug");
+  const result = openMySlug(repo);
 
-  assert.equal(result.code, 0, `pb unit open exits 0: ${result.stderr}`);
+  assertOpened(result);
   const worktreeHead = execFileSync("git", ["rev-parse", "HEAD"], { cwd: worktree, env: env(), encoding: "utf8" }).trim();
   assert.equal(worktreeHead, fetchedTip, "the worktree HEAD is the fetched remote base tip, not the stale ref");
   assert.equal(JSON.parse(readFileSync(unitPath(repo), "utf8")).baseSha, worktreeHead, "the recorded baseSha is the worktree's starting HEAD");
 });
 
 test("failed-worktree-add-removes-unit-record", () => {
-  const repo = makeRepo({ openTask: false, remote: true });
-  const blocked = join(repo.dir, "worktrees", "feat", "my-slug");
+  const repo = worktreeRepo();
+  const blocked = mySlugWorktree(repo);
   mkdirSync(blocked, { recursive: true });
   writeFileSync(join(blocked, "occupied.txt"), "git refuses to add a worktree into a folder with files in it\n");
   const before = snapshotRepo(repo);
 
-  const result = pbUnitOpen(repo, {}, "--type", "feat", "--slug", "my-slug");
+  const result = openMySlug(repo);
 
   assert.notEqual(result.code, 0, "pb unit open fails when the worktree cannot be created");
   assertUntouched(repo, before, "a failed worktree add");
@@ -908,13 +913,14 @@ test("failed-worktree-add-removes-unit-record", () => {
 // Scenario: unit-record-names-worktree
 
 test("record-holds-worktree-path", () => {
-  const repo = makeRepo({ openTask: false, remote: true });
-  const expected = join(repo.dir, "worktrees", "feat", "my-slug");
+  const repo = worktreeRepo();
+  const expected = mySlugWorktree(repo);
 
-  const result = pbUnitOpen(repo, {}, "--type", "feat", "--slug", "my-slug");
+  const result = openMySlug(repo);
 
-  assert.equal(result.code, 0, `pb unit open exits 0: ${result.stderr}`);
+  assertOpened(result);
   assert.equal(JSON.parse(readFileSync(unitPath(repo), "utf8")).worktree, expected, "run/unit.json names the created worktree path");
+  assert.ok(existsSync(join(expected, ".git")), "the recorded path is a real worktree folder, not just a string");
 });
 
 test("open-result-reports-worktree", () => {
