@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join, isAbsolute, sep } from "node:path";
 import { loadGitConfig, resolveWorktreeRoot, DEFAULTS } from "../../shared-node/gitconf.mjs";
@@ -271,8 +272,21 @@ test("non default root leaves gitignore alone", (t) => {
 });
 
 // Scenario: worktree-root-adoption. Placeholder: the body is written by implement-tests.
-test("adopts an existing worktrees folder", () => {
-  assert.fail("not implemented: adopts an existing worktrees folder");
+test("adopts an existing worktrees folder", (t) => {
+  const root = makeRoot(t);
+  const git = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: root, stdio: "ignore" });
+  git("init", "-q");
+  git("commit", "-q", "--allow-empty", "-m", "init");
+  git("worktree", "add", "-q", "-b", "feature", join("trees", "feature"));
+
+  const config = loadGitConfig(root);
+
+  assert.equal(config.worktree_root, "trees", "the bootstrapped worktree_root is the folder git already lists as holding a worktree");
+  assert.equal(
+    JSON.parse(readFileSync(join(root, ".pairingbuddy", "git-config.json"), "utf8")).worktree_root,
+    "trees",
+    "the written git-config.json holds the adopted folder",
+  );
 });
 
 test("adopted root gets no default gitignore entry", () => {
