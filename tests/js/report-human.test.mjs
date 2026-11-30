@@ -112,6 +112,13 @@ describe("report-leads-with-what-you-need", () => {
     assert.ok(section.includes("Decide: the test empty order totals zero passed before any code twice, so with no human to ask it was kept as a regression guard. Cut it, keep it, or say what it should check."), `got ${section}`);
   });
 
+  test("NEEDS YOU names a turn a session with no human ended while its next step was its own to take", () => {
+    const stalls = [{ action: "Every stage and gate is done. Run pb publish.", at: "2026-11-30T01:00:00.000Z", session: "s-1" }];
+    const section = sectionOf(renderReport({ ledger: { ...CODE_RUN, stalls }, spawns: [] }), "NEEDS YOU");
+
+    assert.ok(section.includes("The session stopped with no human to answer while its next step was its own: Every stage and gate is done. Run pb publish. Tell it to go on, or say why it should not."), `got ${section}`);
+  });
+
   test("NEEDS YOU asks for a check by hand of a scenario the last coverage check still found untested", () => {
     const coverage = (round, gaps) => ({ input: { pb_key: `code-tdd.verify-test-coverage.-.r${round}.a1`, ambiguity: "", status: gaps.length ? "incomplete" : "complete", gaps } });
     const gap = { scenario_id: "s2", description: "an empty order has no test" };

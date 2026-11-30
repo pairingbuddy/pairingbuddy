@@ -148,20 +148,25 @@ function withProposals(action, root) {
 // told, since with a human the session may be rightly waiting on their answer there.
 export const UNIT_WITH_NO_RUN = "A unit is open with no run, and no human answers in this session. Do not wait for one: take the guidance step's no-human path (carry the guidance over as it stands and record it), then run pb status --action and go on with what it says, as opening the next task's run.";
 
+// humanHolds: only the human moves the run on from here (a stop, a gate or a line waiting on them, a ledger pb cannot
+// read), so a session that ends its turn is right to wait. Otherwise the next step is the session's own to take.
 export function readRun(pluginRoot, root) {
   const taskDir = join(root, ".pairingbuddy", "run", "task");
   const ledgerPath = join(taskDir, "ledger.json");
-  if (!existsSync(ledgerPath)) return { root, taskDir, running: unitStatusRunning(root), owner: null, lastSeen: null, status: null, action: unpublishedAction(root) };
+  if (!existsSync(ledgerPath)) return { root, taskDir, running: unitStatusRunning(root), owner: null, lastSeen: null, status: null, action: unpublishedAction(root), humanHolds: false };
   try {
     const contract = loadStages(pluginRoot);
     const ledger = seenRun(readLedger(ledgerPath), taskDir);
     const status = runStatus(contract, ledger, join(taskDir, "artifacts"));
     const action = actionFor(contract, ledger, root, pluginRoot);
-    return { root, taskDir, running: isRunning(ledger) || unitStatusRunning(root), owner: ledger.owner.sessionId, lastSeen: ledger.owner.lastSeen, status, action };
+    return { root, taskDir, running: isRunning(ledger) || unitStatusRunning(root), owner: ledger.owner.sessionId, lastSeen: ledger.owner.lastSeen, status, action, humanHolds: humanHolds(contract, ledger, root) };
   } catch (e) {
-    return { root, taskDir, running: false, owner: null, lastSeen: null, status: null, action: unreadable(root, e) };
+    return { root, taskDir, running: false, owner: null, lastSeen: null, status: null, action: unreadable(root, e), humanHolds: true };
   }
 }
+
+const humanHolds = (contract, ledger, root) =>
+  ledger.stop !== null || ledger.needsHuman !== null || answeredGate(gatesFor(contract, ledger.taskType), ledger) !== undefined || humanLineAction(ledger, root) !== undefined;
 
 function readJsonOr(path, fallback) {
   try {

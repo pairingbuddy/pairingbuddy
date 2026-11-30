@@ -408,12 +408,16 @@ describe("Stop hook", () => {
 });
 
 describe("Stop hook cannot loop a turn", () => {
+  // With a human: a session told the step may be rightly waiting on them. With no human, see the no-human block below.
+  const withHuman = (over = {}) => ({ permission_mode: "default", ...over });
+
   test("the same next action is told once, whatever stop_hook_active says", () => {
     const { dir } = makeRun();
-    assertBlocks(stop(dir), /code-config/);
-    assert.equal(stop(dir, { stop_hook_active: true }), "");
-    assert.equal(stop(dir, { stop_hook_active: true }), "");
-    assert.equal(stop(dir, { stop_hook_active: false }), "");
+    const human = { env: HUMAN_ENV };
+    assertBlocks(stop(dir, withHuman(), human), /code-config/);
+    assert.equal(stop(dir, withHuman({ stop_hook_active: true }), human), "");
+    assert.equal(stop(dir, withHuman({ stop_hook_active: true }), human), "");
+    assert.equal(stop(dir, withHuman({ stop_hook_active: false }), human), "");
   });
 
   test("ledger writes that leave the next action alone do not retell it", () => {
@@ -470,7 +474,7 @@ describe("Stop hook cannot loop a turn", () => {
     const { dir } = makeRun();
     const [first, second] = [newSession(), newSession()];
     const told = [];
-    for (let i = 0; i < 12; i += 1) told.push(stop(dir, { session_id: i % 2 === 0 ? first : second, stop_hook_active: true }));
+    for (let i = 0; i < 12; i += 1) told.push(stop(dir, withHuman({ session_id: i % 2 === 0 ? first : second, stop_hook_active: true }), { env: HUMAN_ENV }));
     assert.equal(told.filter((stdout) => stdout !== "").length, 2);
   });
 
@@ -479,7 +483,7 @@ describe("Stop hook cannot loop a turn", () => {
     const { dir } = makeRun(OWNED(owner));
     const other = newSession();
     const told = [];
-    for (let i = 0; i < 12; i += 1) told.push(stop(dir, { session_id: i % 2 === 0 ? owner : other, stop_hook_active: true }));
+    for (let i = 0; i < 12; i += 1) told.push(stop(dir, withHuman({ session_id: i % 2 === 0 ? owner : other, stop_hook_active: true }), { env: HUMAN_ENV }));
     assert.equal(told.filter((stdout) => stdout !== "").length, 1);
     assert.notEqual(told[0], "", "the owner went first and was told");
   });
@@ -588,6 +592,13 @@ describe("SessionStart hook", () => {
       assert.match(sessionStart(makeDir(), "startup", newSession(), env), /<pairingbuddy-no-human>/);
     });
   }
+
+  test("with no human, says a doubt about pb's next step is set aside, not waited on", () => {
+    const context = sessionStart(makeDir(), "startup", newSession(), { CLAUDE_CODE_ENTRYPOINT: "sdk-cli" });
+    const block = context.slice(context.indexOf("<pairingbuddy-no-human>"));
+
+    assert.match(block, /next step[\s\S]*pb question add[\s\S]*do the step/);
+  });
 
   test("says nothing about a human in an interactive session", () => {
     assert.doesNotMatch(sessionStart(makeDir(), "startup"), /<pairingbuddy-no-human>/);
@@ -804,7 +815,7 @@ test("stop-unit-with-no-run-tells-a-no-human-session-to-go-on", () => {
   const again = stop(dir, { session_id: session, permission_mode: "auto", stop_hook_active: true }, { env: HUMAN_ENV });
 
   assertBlocks(first, /no human answers[\s\S]*guidance[\s\S]*pb status --action/i);
-  assert.equal(again, "", "the same notice is told once");
+  assertBlocks(again, /pb question add[\s\S]*guidance/, "a stop in the same chain is told again: nobody would answer it");
 });
 
 test("stop-unit-with-no-run-tells-a-session-with-a-human-nothing", () => {
@@ -813,4 +824,62 @@ test("stop-unit-with-no-run-tells-a-session-with-a-human-nothing", () => {
   const output = stop(dir, { session_id: newSession(), permission_mode: "default" }, { env: HUMAN_ENV });
 
   assert.equal(output, "", "with a human the session may be waiting on their answer");
+});
+
+// With no human, a session that ends its turn on its own doubt while pb has a next step holds the run for good, since
+// nobody answers. Inside the chain a block started, the Stop hook tells it again, a bounded number of times, with the rule:
+// set the doubt aside with pb question add and do the step.
+describe("Stop hook with no human: a session's own doubt does not hold the run", () => {
+  const noHuman = (over = {}) => ({ session_id: "doubt-session", permission_mode: "auto", ...over });
+
+  test("a stop in the same chain, on the same next step, is told again with the question add rule", () => {
+    const { dir } = makeRun();
+    stop(dir, noHuman(), { env: HUMAN_ENV });
+
+    const again = stop(dir, noHuman({ stop_hook_active: true }), { env: HUMAN_ENV });
+
+    assertBlocks(again, /pb question add[\s\S]*code-config/);
+  });
+
+  test("it is told again at most twice in a chain, then the stop goes through", () => {
+    const { dir } = makeRun();
+    const told = [stop(dir, noHuman(), { env: HUMAN_ENV })];
+    for (let i = 0; i < 6; i += 1) told.push(stop(dir, noHuman({ stop_hook_active: true }), { env: HUMAN_ENV }));
+
+    assert.deepEqual(told.map((stdout) => stdout !== ""), [true, true, true, false, false, false, false]);
+  });
+
+  test("when the repeats run out, the run records the stall once, with the step it stopped on", () => {
+    const { dir, ledgerPath } = makeRun();
+    stop(dir, noHuman(), { env: HUMAN_ENV });
+    for (let i = 0; i < 5; i += 1) stop(dir, noHuman({ stop_hook_active: true }), { env: HUMAN_ENV });
+
+    const { stalls } = readLedger(ledgerPath);
+
+    assert.equal(stalls.length, 1);
+    assert.match(stalls[0].action, /code-config/);
+    assert.equal(stalls[0].session, "doubt-session");
+    assert.ok(Number.isFinite(Date.parse(stalls[0].at)));
+  });
+
+  test("with a human, the step is told once and with no rule: the session may be waiting on them", () => {
+    const { dir } = makeRun();
+    const human = { session_id: "doubt-session", permission_mode: "default" };
+
+    const first = stop(dir, human, { env: HUMAN_ENV });
+
+    assertBlocks(first, /code-config/);
+    assert.doesNotMatch(stopReason(first), /pb question add/);
+  });
+
+  test("a stop only the human clears is told once with no rule, since the session is right to wait", () => {
+    const { dir } = makeRun({ stop: STOP });
+
+    const first = stop(dir, noHuman(), { env: HUMAN_ENV });
+    const again = stop(dir, noHuman({ stop_hook_active: true }), { env: HUMAN_ENV });
+
+    assertBlocks(first, /has stopped/);
+    assert.doesNotMatch(stopReason(first), /pb question add/);
+    assert.equal(again, "");
+  });
 });
