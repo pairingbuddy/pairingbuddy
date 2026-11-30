@@ -844,3 +844,65 @@ test("unit-open-refuses-the-checked-out-branch-when-it-has-commits-of-its-own", 
   assert.match(refused.stderr + refused.stdout, /branch feat\/x already exists and has commits of its own/);
   assertUntouched(repo, before, "own commits");
 });
+
+// Scenario: open-creates-worktree
+
+test("worktree-created-at-root-branch-path", () => {
+  assert.fail("not implemented: pb unit open creates the unit branch in a worktree at <worktree_root>/<branch>");
+});
+
+test("root-head-and-branch-unchanged", () => {
+  assert.fail("not implemented: the root checkout's HEAD and current branch are unchanged by pb unit open");
+});
+
+test("worktree-starts-at-base-tip", () => {
+  assert.fail("not implemented: a non-stacked unit's worktree HEAD is the fetched base tip, the recorded baseSha");
+});
+
+test("failed-worktree-add-removes-unit-record", () => {
+  assert.fail("not implemented: a failed worktree add removes run/unit.json and leaves no branch without its record");
+});
+
+// Scenario: unit-record-names-worktree
+
+test("record-holds-worktree-path", () => {
+  assert.fail("not implemented: run/unit.json has a worktree field naming the created worktree path");
+});
+
+test("open-result-reports-worktree", () => {
+  assert.fail("not implemented: the pb unit open result includes the worktree path");
+});
+
+test("status-shows-worktree", () => {
+  assert.fail("not implemented: pb status with a unit open prints the unit's worktree path");
+});
+
+// Scenario: stacked-unit-worktree
+
+test("stacked-worktree-starts-at-parent-tip", () => {
+  assert.fail("not implemented: a stacked unit's worktree HEAD equals the parent branch tip, recorded as baseSha");
+});
+
+test("stacked-record-keeps-stackedOn", () => {
+  assert.fail("not implemented: the stacked unit's record keeps stackedOn and base set to the parent branch with the worktree path");
+});
+
+// Scenario: clean-check-on-worktree
+
+test("dirty-root-does-not-refuse-open", () => {
+  assert.fail("not implemented: a dirty root checkout does not stop pb unit open and its dirty files stay untouched");
+});
+
+test("new-worktree-is-clean", () => {
+  assert.fail("not implemented: the freshly created worktree has a clean tree");
+});
+
+test("existing-refusals-still-touch-nothing", () => {
+  assert.fail("not implemented: an open unit, a branch name collision and an unknown base still refuse with no worktree created");
+});
+
+// Scenario: legacy-unit-keeps-working
+
+test("legacy-record-status-without-worktree", () => {
+  assert.fail("not implemented: pb status on a unit record with no worktree field works and shows no worktree");
+});

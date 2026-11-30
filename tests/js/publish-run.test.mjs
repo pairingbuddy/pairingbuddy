@@ -592,3 +592,23 @@ test("refactoring-unit-opens-publish-run", () => {
   assert.equal(printed.kind, "publish");
   assert.deepEqual(JSON.parse(pb(repo, "status").stdout).next, { stage: "pr-draft", attempt: 1 }, "the publish run starts at pr-draft");
 });
+
+// Scenario: unit-end-removes-worktree
+
+test("clean-worktree-removed-after-keep-local", () => {
+  assert.fail("not implemented: after keep-local ends the unit, a clean worktree is removed");
+});
+
+test("branch-stays-after-removal", () => {
+  assert.fail("not implemented: the unit branch still exists after its worktree is removed");
+});
+
+test("dirty-worktree-kept-and-reported", () => {
+  assert.fail("not implemented: a worktree with uncommitted files is kept at unit end and the result reports its path and that it is dirty");
+});
+
+// Scenario: legacy-unit-keeps-working
+
+test("legacy-unit-end-removes-nothing", () => {
+  assert.fail("not implemented: ending a legacy unit with no worktree path removes nothing and succeeds");
+});

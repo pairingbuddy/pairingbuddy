@@ -1103,3 +1103,10 @@ describe("unticked-plan-box-blocks-publish", () => {
     assert.equal(readFileSync(planFile(unit.repo), "utf8"), plan, "no PR: line is written");
   });
 });
+
+// Scenario: unit-end-removes-worktree. Titles are the test case ids.
+describe("unit-end-removes-worktree", () => {
+  test("clean-worktree-removed-after-publish", () => {
+    assert.fail("not implemented: after pb publish ends the unit, a clean worktree folder is removed and not listed by git worktree list");
+  });
+});
