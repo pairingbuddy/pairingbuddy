@@ -973,7 +973,16 @@ test("stacked-record-keeps-stackedOn", () => {
 // Scenario: clean-check-on-worktree
 
 test("dirty-root-does-not-refuse-open", () => {
-  assert.fail("not implemented: a dirty root checkout does not stop pb unit open and its dirty files stay untouched");
+  const repo = worktreeRepo();
+  writeFileSync(join(repo.dir, "a.txt"), "changed\n");
+  writeFileSync(join(repo.dir, "scratch.txt"), "scratch\n");
+
+  const result = openMySlug(repo);
+
+  assertOpened(result);
+  assert.equal(readFileSync(join(repo.dir, "a.txt"), "utf8"), "changed\n", "the modified tracked file in the root is untouched");
+  assert.equal(readFileSync(join(repo.dir, "scratch.txt"), "utf8"), "scratch\n", "the untracked file in the root is untouched");
+  assert.ok(existsSync(join(mySlugWorktree(repo), ".git")), "the unit's worktree was created despite the dirty root");
 });
 
 test("new-worktree-is-clean", () => {
