@@ -30,6 +30,9 @@ export const DEFAULTS = {
 
 export const gitConfigPath = (root) => join(root, ".pairingbuddy", "git-config.json");
 
+// The one place the worktree_root default joins a config; the first-use return stays the D21 DEFAULTS an existing test pins.
+const withWorktreeRoot = (config) => ({ ...config, worktree_root: DEFAULT_WORKTREE_ROOT });
+
 export function loadGitConfig(root) {
   const file = gitConfigPath(root);
   const config = structuredClone(DEFAULTS);
@@ -48,14 +51,14 @@ export function readGitConfig(root) {
 function readConfigFile(file, config) {
   const parsed = parseConfigFile(file);
   validateTypes(parsed, DEFAULTS);
-  return mergeOverDefaults({ ...config, worktree_root: DEFAULT_WORKTREE_ROOT }, parsed);
+  return mergeOverDefaults(withWorktreeRoot(config), parsed);
 }
 
 // Writes defaults to a temp file, then hard-links it into place; never overwrites. False when another process won.
 function bootstrapExclusively(file, config) {
   mkdirSync(dirname(file), { recursive: true });
   const temp = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
-  writeFileSync(temp, JSON.stringify({ ...config, worktree_root: DEFAULT_WORKTREE_ROOT }, null, 2) + "\n");
+  writeFileSync(temp, JSON.stringify(withWorktreeRoot(config), null, 2) + "\n");
   try {
     linkSync(temp, file);
     return true;
