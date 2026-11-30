@@ -713,9 +713,15 @@ function configItems({ ledger }) {
   return waits.map(({ change, apply, refuse }) => `<li>Apply or refuse ${escape(change)}: type <code>${escape(apply)}</code> to apply it, or <code>${escape(refuse)}</code> to refuse it. <small>(the run goes on with the config as it stands; the pull request waits for your answer)</small></li>`);
 }
 
+// A turn a session with no human ended while the next step was its own to take, after the Stop hook told it again: the
+// run sat there, and only the human can say go on, or why not.
+function stallItems({ task }) {
+  return task.flatMap(({ ledger }) => (Array.isArray(ledger?.stalls) ? ledger.stalls : [])).map(({ action }) => `<li>The session stopped with no human to answer while its next step was its own: ${escape(action)} Tell it to go on, or say why it should not.</li>`);
+}
+
 function needsYouSection(context) {
   const { findings, doubts } = leftWithHuman(context);
-  const items = [...questionItem(context), ...stopItem(context), ...findings.map(leftItem), ...doubts.map(looseItem), ...deferredItems(context), ...configItems(context), ...coveredItems(context), ...uncoveredItems(context)];
+  const items = [...questionItem(context), ...stopItem(context), ...stallItems(context), ...findings.map(leftItem), ...doubts.map(looseItem), ...deferredItems(context), ...configItems(context), ...coveredItems(context), ...uncoveredItems(context)];
   const nothing = outcome(context.ledger) === "RUNNING" ? "Nothing needs you right now: the run is still going." : "Nothing needs you.";
   const body = items.length > 0 ? `<ul>\n${items.join("\n")}\n</ul>` : `<p>${nothing}</p>`;
   return section("NEEDS YOU", body, `needs box is-${items.length > 0 ? "waiting" : "done"}`);

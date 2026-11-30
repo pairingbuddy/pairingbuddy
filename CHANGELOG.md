@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- With no human (auto or `claude -p`), a session that ends its turn on its own doubt while the next step is its own no longer holds the run for good: the Stop hook tells it again, at most twice in a chain, to set the doubt aside with `pb question add` and take the step; after that the stop goes through and the run records the stall, which the report shows under NEEDS YOU. A stop, a gate or a line only the human moves on is told once, as before. The SessionStart no-human note and the coding skill say the same.
 - A config change the session proposes no longer stops the run. The run goes on with the config as it stands; the next action, the pane's STATUS and the report name the change with its apply and refuse lines, and G:publish asks the human over it, under auto too.
 - `pb checks` in a pnpm, npm or yarn workspace proposes one check across every member, not one per package the tests name, uses the workspace root's own script when it has one, and says which members each check covers and which have no such script.
 - A turn that ends while `pb unit status` runs its full suite is no longer told to start the next stage, and a publish run opened from a plan carries the unit's tasks as its task, so the session is no longer asked to make one up.

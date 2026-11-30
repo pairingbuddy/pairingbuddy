@@ -7,6 +7,9 @@
 // MAX_CHAIN, which bounds a loop that a changing action would not. A session that does not own the run is told nothing,
 // unless the run has no owner, and Solo is told nothing, because its own Plan Loop drives the stages.
 // stop_hook_active cannot be the guard: it stays true down the chain, so it would leave a second stage untold.
+// With no human, a session that stops on its own doubt in the chain a block started, while the next step is its own, is
+// told again with the rule to set the doubt aside, at most MAX_REPEATS times; then the stop goes through and the run
+// records the stall. A fresh turn on the same action stays silent, so a human typing in an auto session is never overridden.
 // Any failure stays silent, because a hook that errors here must not cost a turn. Built-ins only outside a run.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join } from "node:path";
@@ -14,6 +17,8 @@ import { fileURLToPath } from "node:url";
 
 const PLUGIN = dirname(dirname(fileURLToPath(import.meta.url)));
 const MAX_CHAIN = 25;
+// With no human, a session that stops on its own doubt in the chain a block started is told again, at most this many times.
+const MAX_REPEATS = 2;
 
 const noticePath = (taskDir, sessionId) => join(taskDir, `stop-notice-${encodeURIComponent(sessionId)}.json`);
 
@@ -35,13 +40,29 @@ function writeNotice(path, notice) {
 }
 
 // A fresh turn starts a new chain. With no notice written the next call could not tell it had told, so inside a chain
-// an unwritable notice means silence, which leaves at most one block a turn.
-function shouldTell({ taskDir, action }, sessionId, inChain) {
+// an unwritable notice means silence, which leaves at most one block a turn. "tell" blocks the stop; "stall" lets it
+// through once the repeats a session with no human gets are spent, for the run to record; null lets it through.
+function decide({ taskDir, action }, sessionId, inChain, repeatable) {
   const path = noticePath(taskDir, sessionId);
   const prior = readNotice(path);
   const chain = inChain ? (prior?.chain ?? 0) + 1 : 1;
-  if (prior?.action === action || chain > MAX_CHAIN) return false;
-  return writeNotice(path, { action, chain }) || !inChain;
+  if (chain > MAX_CHAIN) return null;
+  if (prior?.action === action) {
+    const repeats = prior.repeats ?? 0;
+    if (!repeatable || !inChain || prior.stalled === true) return null;
+    if (repeats >= MAX_REPEATS) return writeNotice(path, { ...prior, chain, stalled: true }) ? "stall" : null;
+    return writeNotice(path, { action, chain, repeats: repeats + 1 }) ? "tell" : null;
+  }
+  return writeNotice(path, { action, chain }) || !inChain ? "tell" : null;
+}
+
+// The run keeps the stall, so the report can say the session stopped with a step to take and nobody to answer it.
+async function recordStall({ taskDir, action }, sessionId) {
+  const ledgerPath = join(taskDir, "ledger.json");
+  if (!existsSync(ledgerPath)) return;
+  const { updateLedger } = await import("../shared-node/ledger.mjs");
+  const stall = { action, at: new Date().toISOString(), session: sessionId };
+  updateLedger(ledgerPath, (ledger) => ({ ...ledger, stalls: [...(ledger.stalls ?? []), stall] }));
 }
 
 const isForSession = ({ running, action, owner }, sessionId) => !running && action !== null && (owner === null || owner === sessionId);
@@ -49,6 +70,9 @@ const isForSession = ({ running, action, owner }, sessionId) => !running && acti
 // The same test the gate and SessionStart use: the auto policy, or claude -p.
 const noHumanAnswers = (payload) =>
   payload.permission_mode === "auto" || process.env.PAIRINGBUDDY_GATE_POLICY === "auto" || process.env.CLAUDE_CODE_ENTRYPOINT === "sdk-cli";
+
+// What a session with no human is told with the next step: its own doubt holds nothing up, since nobody would answer.
+const NO_HUMAN_RULE = "No human answers in this session, so a turn that ends here waits for good. If you doubt the next step, set the doubt aside with pb question add --text and the question in single quotes, then do the step anyway: pb's gates decide what needs the human.";
 
 // A unit open with no run: readRun has no action there, since a session with a human may be rightly waiting on them. With
 // no human, the session is told to go on, once, with the notice kept in run/.
@@ -66,9 +90,14 @@ async function tellNextAction() {
   if (root === null) return;
   const { readRun, UNIT_WITH_NO_RUN } = await import("../shared-node/next-action.mjs");
   const run = withUnitOnly(readRun(PLUGIN, root), root, payload, UNIT_WITH_NO_RUN);
-  if (isForSession(run, payload.session_id) && shouldTell(run, payload.session_id, payload.stop_hook_active === true)) {
-    process.stdout.write(JSON.stringify({ decision: "block", reason: `Pairing Buddy run at ${root}. ${run.action}` }));
-  }
+  // With no human, and nothing that only the human moves on, the next step is the session's to take whatever it doubts.
+  const sessionsStep = noHumanAnswers(payload) && run.humanHolds !== true;
+  if (!isForSession(run, payload.session_id)) return;
+  const said = decide(run, payload.session_id, payload.stop_hook_active === true, sessionsStep);
+  if (said === "stall") await recordStall(run, payload.session_id);
+  if (said !== "tell") return;
+  const rule = sessionsStep ? ` ${NO_HUMAN_RULE}` : "";
+  process.stdout.write(JSON.stringify({ decision: "block", reason: `Pairing Buddy run at ${root}.${rule} ${run.action}` }));
 }
 
 try {
