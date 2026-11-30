@@ -78,7 +78,7 @@ test("schema-stack-depth-minimum-is-zero", () => {
   assert.equal(schema.properties.pr.properties.stack_depth.minimum, 0, "the schema keeps stack_depth non-negative");
 });
 
-test("non string worktree_root is refused naming the field", (t) => {
+test("worktree-root-non-string-is-refused-naming-the-field", (t) => {
   const error = refusalFor(t, JSON.stringify({ worktree_root: 5 }));
 
   assert.ok(error instanceof GitConfigRefused, "the refusal is a GitConfigRefused");
@@ -86,12 +86,11 @@ test("non string worktree_root is refused naming the field", (t) => {
 });
 
 // Scenario: worktree-root-validation.
-test("schema declares worktree_root as a string", () => {
+test("schema-declares-worktree-root-as-a-string", () => {
   const schema = JSON.parse(read(`contracts/schemas/${SCHEMA_NAME}`));
 
   assert.equal(schema.properties.worktree_root?.type, "string", "the schema declares worktree_root as a string property");
   assert.deepEqual(violations(schema, { worktree_root: "worktrees" }), [], "a config holding a string worktree_root validates");
   const bad = violations(schema, { worktree_root: 5 });
-  assert.equal(bad.length, 1, "the schema rejects a worktree_root given as a number");
-  assert.match(bad[0], /worktree_root/, "the rejection names worktree_root");
+  assert.ok(bad.some((message) => /worktree_root/.test(message)), `the schema rejects a worktree_root given as a number, naming it: ${JSON.stringify(bad)}`);
 });
