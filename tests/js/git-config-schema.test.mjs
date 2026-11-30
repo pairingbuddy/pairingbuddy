@@ -77,3 +77,12 @@ test("schema-stack-depth-minimum-is-zero", () => {
 
   assert.equal(schema.properties.pr.properties.stack_depth.minimum, 0, "the schema keeps stack_depth non-negative");
 });
+
+// Scenario: worktree-root-validation. Placeholder: the body is written by implement-tests.
+test("non string worktree_root is refused naming the field", () => {
+  assert.fail("not implemented: non string worktree_root is refused naming the field");
+});
+
+test("schema declares worktree_root as a string", () => {
+  assert.fail("not implemented: schema declares worktree_root as a string");
+});

@@ -97,3 +97,80 @@ test("wrong-typed-field-refused", (t) => {
   );
   assert.equal(readFileSync(file, "utf8"), wrongType, "wrong-typed file is left byte-identical");
 });
+
+// Scenario: worktree-root-default. Placeholder: the body is written by implement-tests.
+test("missing worktree_root reads as worktrees", () => {
+  assert.fail("not implemented: missing worktree_root reads as worktrees");
+});
+
+test("explicit worktree_root overrides the default", () => {
+  assert.fail("not implemented: explicit worktree_root overrides the default");
+});
+
+test("bootstrapped config holds worktree_root worktrees", () => {
+  assert.fail("not implemented: bootstrapped config holds worktree_root worktrees");
+});
+
+// Scenario: worktree-root-resolution. Placeholder: the body is written by implement-tests.
+test("relative worktree_root resolves under the repo root", () => {
+  assert.fail("not implemented: relative worktree_root resolves under the repo root");
+});
+
+test("absolute worktree_root is accepted as is", () => {
+  assert.fail("not implemented: absolute worktree_root is accepted as is");
+});
+
+test("outside repo worktree_root is normalised to an absolute path", () => {
+  assert.fail("not implemented: outside repo worktree_root is normalised to an absolute path");
+});
+
+test("trailing slash and dot segments resolve to the same path", () => {
+  assert.fail("not implemented: trailing slash and dot segments resolve to the same path");
+});
+
+// Scenario: gitignore-bootstrap. Placeholder: the body is written by implement-tests.
+test("default root adds gitignore entry", () => {
+  assert.fail("not implemented: default root adds gitignore entry");
+});
+
+test("gitignore created with worktrees entry when missing", () => {
+  assert.fail("not implemented: gitignore created with worktrees entry when missing");
+});
+
+test("gitignore entry written once across two bootstraps", () => {
+  assert.fail("not implemented: gitignore entry written once across two bootstraps");
+});
+
+test("existing gitignore worktrees entry not duplicated", () => {
+  assert.fail("not implemented: existing gitignore worktrees entry not duplicated");
+});
+
+test("existing gitignore content kept and newline added before entry", () => {
+  assert.fail("not implemented: existing gitignore content kept and newline added before entry");
+});
+
+test("non default root leaves gitignore alone", () => {
+  assert.fail("not implemented: non default root leaves gitignore alone");
+});
+
+// Scenario: worktree-root-adoption. Placeholder: the body is written by implement-tests.
+test("adopts an existing worktrees folder", () => {
+  assert.fail("not implemented: adopts an existing worktrees folder");
+});
+
+test("adopted root gets no default gitignore entry", () => {
+  assert.fail("not implemented: adopted root gets no default gitignore entry");
+});
+
+test("no existing folder falls back to worktrees", () => {
+  assert.fail("not implemented: no existing folder falls back to worktrees");
+});
+
+// Scenario: coding-skill-guidance. Placeholder: the body is written by implement-tests.
+test("skill names worktree_root and the auto gitignore entry", () => {
+  assert.fail("not implemented: skill names worktree_root and the auto gitignore entry");
+});
+
+test("skill tells session to adopt a docs stated worktree location", () => {
+  assert.fail("not implemented: skill tells session to adopt a docs stated worktree location");
+});
