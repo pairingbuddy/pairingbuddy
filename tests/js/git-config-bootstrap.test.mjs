@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadGitConfig, DEFAULTS } from "../../shared-node/gitconf.mjs";
+import { loadGitConfig, resolveWorktreeRoot, DEFAULTS } from "../../shared-node/gitconf.mjs";
 
 // Scenario: git-config-bootstrap (unit level, node:test against shared-node/gitconf.mjs in a temp dir).
 
@@ -104,7 +104,7 @@ test("wrong-typed-field-refused", (t) => {
 });
 
 // Scenario: worktree-root-default.
-test("missing worktree_root reads as worktrees", (t) => {
+test("missing-worktree-root-reads-as-worktrees", (t) => {
   const { root } = writeConfig(t, '{\n  "remote": "upstream"\n}\n');
 
   const config = loadGitConfig(root);
@@ -113,7 +113,7 @@ test("missing worktree_root reads as worktrees", (t) => {
   assert.equal(config.remote, "upstream", "the human's other fields are still read");
 });
 
-test("explicit worktree_root overrides the default", (t) => {
+test("explicit-worktree-root-overrides-the-default", (t) => {
   const { root } = writeConfig(t, '{\n  "worktree_root": "trees"\n}\n');
 
   const config = loadGitConfig(root);
@@ -121,7 +121,7 @@ test("explicit worktree_root overrides the default", (t) => {
   assert.equal(config.worktree_root, "trees", "a worktree_root set to trees loads as trees, not the default");
 });
 
-test("bootstrapped config holds worktree_root worktrees", (t) => {
+test("bootstrapped-config-holds-worktree-root-worktrees", (t) => {
   const root = makeRoot(t);
   const file = join(root, ".pairingbuddy", "git-config.json");
 
@@ -130,9 +130,8 @@ test("bootstrapped config holds worktree_root worktrees", (t) => {
   assert.equal(JSON.parse(readFileSync(file, "utf8")).worktree_root, "worktrees", "the freshly bootstrapped git-config.json holds worktree_root worktrees");
 });
 
-// Scenario: worktree-root-resolution. Placeholder: the body is written by implement-tests.
-test("relative worktree_root resolves under the repo root", async (t) => {
-  const { resolveWorktreeRoot } = await import("../../shared-node/gitconf.mjs");
+// Scenario: worktree-root-resolution.
+test("relative-worktree-root-resolves-under-the-repo-root", (t) => {
   const root = makeRoot(t);
 
   const resolved = resolveWorktreeRoot("worktrees", root);
