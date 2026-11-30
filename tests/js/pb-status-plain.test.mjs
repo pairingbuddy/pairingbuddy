@@ -136,3 +136,11 @@ test("a gate question's raw reason is told as you", async () => {
   assert.doesNotMatch(question, /the human/, question);
   assert.match(question, /your keep local answer/, question);
 });
+
+test("a human reading pb status sees a stall with the step and what to do", () => {
+  const status = { stage: { name: "code-config", status: "done", attempt: 1 }, stop: null, needsHuman: null, stall: { step: "pb publish", action: "Run pb publish.", what: "The session stalled at: pb publish. Tell it to go on, or say why it should not." } };
+
+  const text = statusText(status, { owner: "s-1", lastSeen: new Date().toISOString(), action: "Run pb publish." });
+
+  assert.match(text, /Stalled: +The session stalled at: pb publish\. Tell it to go on, or say why it should not\./);
+});

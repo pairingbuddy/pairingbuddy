@@ -17,6 +17,7 @@ import { goalOf } from "./end-state.mjs";
 import { permissionLine, withPermissionAsk } from "./permission-wait.mjs";
 import { finalCheckRows, isStandingScenarios, newestKeyAmong } from "./standing-scenarios.mjs";
 import { PAGE_CSS, pill, progressBar, slider } from "./page-design.mjs";
+import { GO_ON_LINE, STALL_GATE } from "./stall.mjs";
 
 const TASK_END = "G:task-end";
 
@@ -661,6 +662,8 @@ function questionItem({ ledger, task }) {
   const gate = ledger?.needsHuman?.gate;
   const prompt = permissionLine(gate);
   if (prompt) return [`<li>${escape(prompt)}: answer its prompt in the session.</li>`];
+  // A stall is named by stallItems, with the step it stopped on.
+  if (gate === STALL_GATE) return [];
   if (gate && gate !== TASK_END) return [`<li>Answer the question waiting for you: ${escape(gateLine(gate, ledger.needsHuman.question, Infinity))}.</li>`];
   return gate || awaitsSignOff(task) ? ["<li>Review the result and give your sign-off.</li>"] : [];
 }
@@ -715,8 +718,10 @@ function configItems({ ledger }) {
 
 // A turn a session with no human ended while the next step was its own to take, after the Stop hook told it again: the
 // run sat there, and only the human can say go on, or why not.
-function stallItems({ task }) {
-  return task.flatMap(({ ledger }) => (Array.isArray(ledger?.stalls) ? ledger.stalls : [])).map(({ action }) => `<li>The session stopped with no human to answer while its next step was its own: ${escape(action)} Tell it to go on, or say why it should not.</li>`);
+// unitStall: the one kept for a unit open with no run (run/stall.json), which no ledger holds.
+function stallItems({ task, unitStall }) {
+  const stalls = [...task.flatMap(({ ledger }) => (Array.isArray(ledger?.stalls) ? ledger.stalls : [])), ...(unitStall ? [unitStall] : [])];
+  return stalls.map(({ action }) => `<li>The session stopped with no human to answer while its next step was its own: ${escape(action)} ${GO_ON_LINE}</li>`);
 }
 
 function needsYouSection(context) {
@@ -894,7 +899,7 @@ function taskLedgerOf(task) {
 // The run that says what the task was: its code run, the first that is no publish run.
 const codeRunIn = (task) => task.find((run) => run.ledger?.kind !== PUBLISH_KIND) ?? task[0];
 
-export function renderReport({ ledger: given, spawns, calls, timing, commits, tests, testsComplete, endedAt, now, scenarios, changed, runs, prUrl } = {}) {
+export function renderReport({ ledger: given, spawns, calls, timing, commits, tests, testsComplete, endedAt, now, scenarios, changed, runs, prUrl, unitStall } = {}) {
   const task = taskRunsOf({ runs, ledger: given, calls, scenarios, endedAt });
   const last = task.at(-1);
   // Claude Code's permission prompt, while it stands, is the question waiting on the human.
@@ -914,7 +919,7 @@ ${REPORT_CSS}
 ${goalSection(code?.task ?? ledger?.task)}
 ${statusSection({ ledger, task, url })}
 </header>
-${needsYouSection({ ledger, task, spawns, tests })}
+${needsYouSection({ ledger, task, spawns, tests, unitStall })}
 ${finalChecksSection({ task })}${alreadyFailingSection({ task })}${doneSection({ task, changed })}${changesSection({ task, spawns })}
 <details>
 <summary>HOW IT RAN</summary>

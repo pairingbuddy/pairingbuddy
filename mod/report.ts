@@ -2,6 +2,7 @@ import type { EngineInterface } from 'claude-code'
 import { renderReport } from '../shared-node/report.mjs'
 import { taskCommitShas, taskRuns } from '../shared-node/task-runs.mjs'
 import { readInputs, readKeptRuns, readReportLists, type Call, type Inputs, type Spawn } from './inputs'
+import { isRun } from '../shared-node/stall.mjs'
 
 
 // The pane's one note line, as mod state: /pb-report writes what it came to, and the poller clears it.
@@ -84,9 +85,10 @@ export async function openReport($: EngineInterface, spawns: Spawn[], calls: Cal
     const live = await readInputs($, spawns)
     // The last poll's snapshot: with no live ledger the report is built from its ledger, and it names the unit the run was in.
     const snapshot = (await $.state.get(LAST_RUN)).value as Snapshot
-    const inputs = live.ledger ? live : fromSnapshot(snapshot, live)
+    // A unit's stall with no run open reads as a wait, not a run: the report is still of the last run.
+    const inputs = isRun(live.ledger) ? live : fromSnapshot(snapshot, live)
     // A report built from the last polled ledger is of a run that is gone: it is never measured to now.
-    const endedAt = live.ledger ? undefined : ((await $.state.get(ENDED_AT)).value as string | null | undefined) ?? undefined
+    const endedAt = isRun(live.ledger) ? undefined : ((await $.state.get(ENDED_AT)).value as string | null | undefined) ?? undefined
     const lists = await readReportLists($, inputs.ledger)
     // The task's runs: the reported one and the runs pb kept of the same unit, so the report describes the whole task.
     const runs = taskRuns({ ledger: inputs.ledger, kept: await readKeptRuns($), unitKey: snapshot?.unit?.key ?? null, calls, scenarios: lists.scenarios, endedAt, prUrl: snapshot?.prUrl ?? undefined })
@@ -98,7 +100,7 @@ export async function openReport($: EngineInterface, spawns: Spawn[], calls: Cal
     // Building and writing fail apart, so the note says which one did.
     let html: string
     try {
-      html = renderReport({ ...inputs, ...lists, calls, commits, endedAt, now: live.ledger ? inputs.now : undefined, runs })
+      html = renderReport({ ...inputs, ...lists, calls, commits, endedAt, now: isRun(live.ledger) ? inputs.now : undefined, runs, unitStall: live.unitStall })
     } catch {
       return failed($, "couldn't build the report from the run's records")
     }

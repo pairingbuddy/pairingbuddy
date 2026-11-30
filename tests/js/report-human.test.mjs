@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 
 import { renderReport } from "../../shared-node/report.mjs";
 import { taskRuns } from "../../shared-node/task-runs.mjs";
+import { withStall } from "../../shared-node/stall.mjs";
 import { CHANGED, CODE_RUN, KEPT_FILES } from "../../mod/fixtures/ended-task/index.ts";
 import { cardsOf, headerOf, recordedReportInput, sectionOf, spentOf, textOf } from "./report-fixture.mjs";
 
@@ -117,6 +118,21 @@ describe("report-leads-with-what-you-need", () => {
     const section = sectionOf(renderReport({ ledger: { ...CODE_RUN, stalls }, spawns: [] }), "NEEDS YOU");
 
     assert.ok(section.includes("The session stopped with no human to answer while its next step was its own: Every stage and gate is done. Run pb publish. Tell it to go on, or say why it should not."), `got ${section}`);
+  });
+
+  test("a stall the views read as the wait is named once, as the stall, never as a question to answer", () => {
+    const stalls = [{ action: "Every stage and gate is done. Run pb publish.", at: "2026-11-30T01:00:00.000Z", session: "s-1", seq: CODE_RUN.seq }];
+    const section = sectionOf(renderReport({ ledger: withStall({ ...CODE_RUN, stalls }), spawns: [] }), "NEEDS YOU");
+
+    assert.doesNotMatch(section, /Answer the question waiting for you/);
+    assert.equal(section.split("Tell it to go on").length - 1, 1, `got ${section}`);
+  });
+
+  test("NEEDS YOU names a stall kept for the open unit when no run was open, beside the last run's own items", () => {
+    const unitStall = { action: "A unit is open with no run. Run pb status --action.", at: "2026-11-30T02:00:00.000Z", session: "s-1", unit: "feat/x 1" };
+    const section = sectionOf(renderReport({ ledger: CODE_RUN, spawns: [], unitStall }), "NEEDS YOU");
+
+    assert.ok(section.includes("The session stopped with no human to answer while its next step was its own: A unit is open with no run. Run pb status --action. Tell it to go on, or say why it should not."), `got ${section}`);
   });
 
   test("NEEDS YOU asks for a check by hand of a scenario the last coverage check still found untested", () => {

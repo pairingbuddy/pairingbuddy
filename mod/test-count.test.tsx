@@ -131,7 +131,8 @@ test('a stopped run keeps its step age where the run stopped', async ($, on) => 
   const before = current(await paneLines($))
   expect(before, 'the TESTS row shows the current step with its age').toBeDefined()
 
-  await rig.clock.advance(60 * 60_000)
+  // Ten minutes is long enough for a running age to move, and short enough that the polls it runs stay inside the time limit.
+  await rig.clock.advance(10 * 60_000)
 
   const after = current(await paneLines($)) ?? (await paneLines($)).join('\n')
   expect(after, `the age stands still: ${before} then ${after}`).toBe(before)
