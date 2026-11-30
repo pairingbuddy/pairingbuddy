@@ -2129,7 +2129,8 @@ function stageBack(args) {
     if (problem === null) throw new Refusal(`what ${ledger.stage.name} was handed is usable, so there is nothing to send back`);
     const from = ledger.stage.name;
     if ((ledger.sentBack ?? []).some(({ to }) => to === upstream)) {
-      const stop = sentBackStop(upstream, problem, ledger.seq + 1);
+      const words = sentBackWords(upstream, problem);
+      const stop = { reason: `step-failed: ${words.why}`, seq: ledger.seq + 1, code: "step-failed", ...words };
       back = { from, to: upstream, problem, stop };
       return { ...ledger, stop };
     }
@@ -2143,12 +2144,12 @@ function stageBack(args) {
   return { ok: true, ...back };
 }
 
-// The stop when a stage sent back already ran again and still made nothing the next stage can use: it names that stage.
-function sentBackStop(stage, problem, seq) {
+// What the stop says when a stage sent back already ran again and still made nothing the next stage can use: it names that stage.
+function sentBackWords(stage, problem) {
   const why = `${plainName(stage)}: ${problem}`;
   const detail = `The ${plainName(stage)} step was sent back once and ran again, and ${problem.replace(/^the /, "its ")} again.`;
   const options = ["Tell the session what the task needs (a case to test, or that it needs no new test), and it reruns the stage. pb stage fail clears the stop."];
-  return { reason: `step-failed: ${why}`, seq, code: "step-failed", why, detail, options };
+  return { why, detail, options };
 }
 
 const STEP_NAMES = { red: "RED", green: "GREEN", refactor: "the refactor", placeholders: "the test list", fix: "the fix", cut: "taking out a cut test" };
