@@ -596,7 +596,18 @@ test("refactoring-unit-opens-publish-run", () => {
 // Scenario: unit-end-removes-worktree
 
 test("clean-worktree-removed-after-keep-local", () => {
-  assert.fail("not implemented: after keep-local ends the unit, a clean worktree is removed");
+  // The recorded unit worktree is a separate, detached, clean worktree at the unit's HEAD.
+  const { repo, head } = publishRun({ approve: false });
+  const worktree = join(repo.dir, "worktrees", "detached-unit-worktree");
+  git(repo, "worktree", "add", "-q", "--detach", worktree, head);
+  changeUnit(repo, { worktree });
+  assert.ok(existsSync(worktree), "the unit's worktree exists before keep-local");
+
+  keepLocalThroughTap(repo);
+
+  assert.equal(existsSync(worktree), false, "the clean worktree folder is gone after the unit ended");
+  const listed = git(repo, "worktree", "list", "--porcelain").split("\n");
+  assert.equal(listed.includes(`worktree ${worktree}`), false, "git no longer lists the worktree");
 });
 
 test("branch-stays-after-removal", () => {
