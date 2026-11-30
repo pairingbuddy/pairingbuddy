@@ -4,6 +4,9 @@ import { dirname, join } from "node:path";
 
 export class GitConfigRefused extends Error {}
 
+// Not in DEFAULTS: the D21 bootstrap and the schema parity tests pin DEFAULTS to the original fields.
+const DEFAULT_WORKTREE_ROOT = "worktrees";
+
 export const DEFAULTS = {
   remote: "origin",
   protected_branches: ["main", "master"],
@@ -47,8 +50,6 @@ function readConfigFile(file, config) {
   validateTypes(parsed, DEFAULTS);
   return mergeOverDefaults({ ...config, worktree_root: DEFAULT_WORKTREE_ROOT }, parsed);
 }
-
-const DEFAULT_WORKTREE_ROOT = "worktrees";
 
 // Writes defaults to a temp file, then hard-links it into place; never overwrites. False when another process won.
 function bootstrapExclusively(file, config) {
