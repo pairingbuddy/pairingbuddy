@@ -78,14 +78,14 @@ test("schema-stack-depth-minimum-is-zero", () => {
   assert.equal(schema.properties.pr.properties.stack_depth.minimum, 0, "the schema keeps stack_depth non-negative");
 });
 
-// Scenario: worktree-root-validation. Placeholder: the body is written by implement-tests.
 test("non string worktree_root is refused naming the field", (t) => {
   const error = refusalFor(t, JSON.stringify({ worktree_root: 5 }));
 
   assert.ok(error instanceof GitConfigRefused, "the refusal is a GitConfigRefused");
-  assert.match(error.message, /"worktree_root"/, `the refusal names worktree_root: ${error.message}`);
+  assert.equal(error.message, 'git-config.json: field "worktree_root" must be of type string, got 5', "the refusal names the field, the rule and the value");
 });
 
+// Scenario: worktree-root-validation. Placeholder: the body is written by implement-tests.
 test("schema declares worktree_root as a string", () => {
   assert.fail("not implemented: schema declares worktree_root as a string");
 });
