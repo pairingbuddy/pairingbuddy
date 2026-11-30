@@ -212,8 +212,27 @@ test("gitignore entry written once across two bootstraps", (t) => {
   assert.equal(entries.length, 1, "two bootstraps leave exactly one worktrees/ line in .gitignore");
 });
 
-test("existing gitignore worktrees entry not duplicated", () => {
-  assert.fail("not implemented: existing gitignore worktrees entry not duplicated");
+test("existing gitignore worktrees entry not duplicated", (t) => {
+  const trailingSlashRoot = makeRoot(t);
+  const trailingSlashContent = "node_modules/\nworktrees/\n";
+  writeFileSync(join(trailingSlashRoot, ".gitignore"), trailingSlashContent);
+  const anchoredRoot = makeRoot(t);
+  const anchoredContent = "/worktrees\ndist/\n";
+  writeFileSync(join(anchoredRoot, ".gitignore"), anchoredContent);
+
+  loadGitConfig(trailingSlashRoot);
+  loadGitConfig(anchoredRoot);
+
+  assert.equal(
+    readFileSync(join(trailingSlashRoot, ".gitignore"), "utf8"),
+    trailingSlashContent,
+    "a .gitignore that already holds worktrees/ is left unchanged",
+  );
+  assert.equal(
+    readFileSync(join(anchoredRoot, ".gitignore"), "utf8"),
+    anchoredContent,
+    "a .gitignore that already holds /worktrees is left unchanged",
+  );
 });
 
 test("existing gitignore content kept and newline added before entry", () => {
