@@ -42,8 +42,21 @@ export const gitConfigPath = (root) => join(root, ".pairingbuddy", "git-config.j
 export function loadGitConfig(root) {
   const file = gitConfigPath(root);
   const config = structuredClone(DEFAULTS);
-  if (!existsSync(file) && bootstrapExclusively(file, config)) return config;
+  if (!existsSync(file) && bootstrapExclusively(file, config)) {
+    ignoreDefaultWorktreeRoot(root);
+    return config;
+  }
   return readConfigFile(file, config);
+}
+
+// The bootstrap keeps the default worktrees folder out of git, once.
+function ignoreDefaultWorktreeRoot(root) {
+  const ignoreFile = join(root, ".gitignore");
+  const entry = `${DEFAULT_WORKTREE_ROOT}/`;
+  const current = existsSync(ignoreFile) ? readFileSync(ignoreFile, "utf8") : "";
+  if (current.split("\n").includes(entry)) return;
+  const separator = current === "" || current.endsWith("\n") ? "" : "\n";
+  writeFileSync(ignoreFile, `${current}${separator}${entry}\n`);
 }
 
 // The same config, never created: for hooks and for the binding and lint paths, where a run hashed the file at open and
