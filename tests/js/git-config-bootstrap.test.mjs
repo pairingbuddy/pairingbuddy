@@ -183,8 +183,18 @@ test("default-root-adds-gitignore-entry", (t) => {
   assert.ok(lines.includes("node_modules/"), "the existing .gitignore line is kept");
 });
 
-test("gitignore created with worktrees entry when missing", () => {
-  assert.fail("not implemented: gitignore created with worktrees entry when missing");
+test("gitignore created with worktrees entry when missing", (t) => {
+  const root = makeRoot(t);
+  const ignoreFile = join(root, ".gitignore");
+
+  loadGitConfig(root);
+
+  assert.ok(existsSync(ignoreFile), "bootstrapping creates a .gitignore when the repo has none");
+  assert.deepEqual(
+    readFileSync(ignoreFile, "utf8").split("\n").filter((line) => line !== ""),
+    ["worktrees/"],
+    "the created .gitignore holds the worktrees/ entry and nothing else",
+  );
 });
 
 test("gitignore entry written once across two bootstraps", () => {
