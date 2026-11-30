@@ -19,7 +19,7 @@ const LEDGER = { taskType: "spike", stage: { name: "code-spike-unit", status: "a
 
 // Builds a temp repo at the code-spike-unit stage holding the given files, plus a unit artifact claiming filesChanged.
 // A string spike is written as is (so it can be corrupt JSON), null writes no spike.json.
-function arrangeUnit(t, { files = {}, filesChanged = [], key = UNIT_KEY, spike = SPIKE, ledger = LEDGER }) {
+function arrangeUnit(t, { files = {}, filesChanged = [], key = UNIT_KEY, spike = SPIKE, ledger = LEDGER, summary = "it works" }) {
   const plugin = spikePlugin(t);
   const repo = makeRepo({ ledger });
   const taskDir = join(repo.dir, ".pairingbuddy", "run", "task");
@@ -28,7 +28,7 @@ function arrangeUnit(t, { files = {}, filesChanged = [], key = UNIT_KEY, spike =
     mkdirSync(dirname(join(repo.dir, path)), { recursive: true });
     writeFileSync(join(repo.dir, path), content);
   }
-  const artifact = { pb_key: key, ambiguity: "", unit_id: "u1", summary: "it works", code_references: [], recommendation: "use it", commit_subject: "try the probe", files_changed: filesChanged };
+  const artifact = { pb_key: key, ambiguity: "", unit_id: "u1", summary, code_references: [], recommendation: "use it", commit_subject: "try the probe", files_changed: filesChanged };
   writeFileSync(join(taskDir, "artifacts", `${key}.json`), JSON.stringify(artifact));
   return { plugin, repo, seed: git(repo.dir, "rev-parse", "HEAD") };
 }
@@ -95,4 +95,17 @@ test("spike-unit-checkpoint-refuses-cleanly", async (t) => {
       assert.ok(!repo.ledger().checkpoints.some((record) => record.key === key), "no checkpoint is recorded for the key");
     });
   }
+});
+
+// Scenario: empty-handoffs. A unit that found nothing it can say gives the spike document nothing to write, so the
+// unit's own checkpoint refuses it and the unit is explored again.
+test("spike-unit-checkpoint-refuses-an-empty-summary", (t) => {
+  const { plugin, repo, seed } = arrangeUnit(t, { summary: "  " });
+
+  const result = pbFrom(plugin, repo, "checkpoint", "--step", "spike-unit", "--from", UNIT_KEY);
+
+  assert.equal(result.code, 1, `refuses, stdout ${result.stdout}, stderr ${result.stderr}`);
+  assert.match(result.stderr, /the unit's finding \(summary\) is empty/);
+  assert.equal(git(repo.dir, "rev-parse", "HEAD"), seed, "nothing was committed");
+  assert.equal(repo.ledger().stop, null, "the unit is explored again, the run does not stop");
 });

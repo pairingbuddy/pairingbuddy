@@ -1913,6 +1913,9 @@ function spikeUnitCheckpoint(context) {
   const id = parseKey(context.key).item;
   const unit = readSpikeSetup(context.root).units.find((candidate) => candidate.id === id);
   if (unit === undefined) throw new Refusal(`unit ${id} is not in spike.json`);
+  // The spike document is written from each unit's finding, so a unit that says nothing is explored again.
+  const summary = readReturn(artifactsDirOf(context.root), context.key)?.summary;
+  if (typeof summary !== "string" || summary.trim() === "") throw new Refusal(`the unit's finding (summary) is empty: say what exploring unit ${id} found, even if the answer is that it does not work`);
   const plan = planFor(context, { workingDirectory: unit.execution?.working_directory });
   return plan === null ? noChange(context) : commitPlan(context, plan, headOf(context.root));
 }
