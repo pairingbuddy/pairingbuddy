@@ -187,14 +187,15 @@ function tapWaitAnswer(modules, root, ledgerPath, ledger, answer) {
   }
 }
 
-// Removes the unit's worktree while unit.json still names it. Without --force git refuses a dirty worktree, so it stays;
-// the branch stays too. Best effort: a unit opened the old way, or an unreadable record, has no worktree to remove.
-function removeUnitWorktree(root, runDir) {
+// Removes the unit's worktree while unit.json still names it. Without --force git refuses a dirty worktree, so it stays
+// (that refusal is not a failure); the branch stays too. A unit opened the old way has no worktree to remove.
+function removeUnitWorktree(modules, root) {
+  const { worktree } = modules.readUnit(root);
+  if (typeof worktree !== "string") return;
   try {
-    const { worktree } = JSON.parse(readFileSync(join(runDir, "unit.json"), "utf8"));
-    if (typeof worktree === "string") execFileSync("git", ["worktree", "remove", worktree], { cwd: root, stdio: "ignore" });
+    execFileSync("git", ["worktree", "remove", worktree], { cwd: root, stdio: "ignore" });
   } catch {
-    // nothing to remove
+    // a dirty worktree stays
   }
 }
 
@@ -212,7 +213,7 @@ function closeKeptLocal(modules, root, ledger) {
   };
   // Kept first, while unit.json still names the unit; keeping never throws.
   if (modules.isPublishRun(ledger)) modules.keepRun(runDir);
-  removeUnitWorktree(root, runDir);
+  attempt("the unit's worktree was not removed", () => removeUnitWorktree(modules, root));
   attempt("the unit files were not removed", () => modules.closeUnit(runDir));
   if (modules.isPublishRun(ledger)) attempt("the publish run was not ended", () => modules.endRun(runDir));
   if (failures.length > 0) say(`Pairing Buddy recorded keep local at G:publish but could not finish closing (${failures.join("; ")}). Run ${modules.pbCommand("publish")} to finish; it closes the unit and ends the run without pushing.`);
@@ -238,12 +239,13 @@ try {
   const { isPublishRun, readLedger, updateLedger } = await import("../shared-node/ledger.mjs");
   const { pbCommand } = await import("../shared-node/verbs.mjs");
   const { acceptConfigInUnit, clearQuestionsInUnit, closeUnit, endRun, keepRun } = await import("../shared-node/unit-files.mjs");
+  const { readUnit } = await import("../shared-node/pr-lint-run.mjs");
   const { findSessionRoot } = await import("../shared-node/run-root.mjs");
   const { loadStages, runTypeOf } = await import("../shared-node/stages.mjs");
   const { isHumanWait, recordWaitAnswer } = await import("../shared-node/human-waits.mjs");
   const input = JSON.parse(readFileSync(0, "utf8"));
   const root = findSessionRoot(input.cwd, input.session_id);
-  if (root !== null) tapRun({ acceptConfigInUnit, clearQuestionsInUnit, isHumanWait, recordWaitAnswer, KEEP_LOCAL_LABEL, PUBLISH_LABEL, appendRedoFeedback, closeUnit, endRun, keepRun, gateAnswer, gatesFor, isBindingRefusal, isPublishRun, loadStages, parseKey, pbCommand, publishBinding, readLedger, recordAnswer, untakenTypedAnswer, updateLedger, runTypeOf }, root, input);
+  if (root !== null) tapRun({ acceptConfigInUnit, clearQuestionsInUnit, isHumanWait, recordWaitAnswer, KEEP_LOCAL_LABEL, PUBLISH_LABEL, appendRedoFeedback, closeUnit, endRun, keepRun, gateAnswer, gatesFor, isBindingRefusal, isPublishRun, loadStages, parseKey, pbCommand, publishBinding, readLedger, readUnit, recordAnswer, untakenTypedAnswer, updateLedger, runTypeOf }, root, input);
 } catch {
   // not a run situation
 }
