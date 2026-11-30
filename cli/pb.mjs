@@ -55,6 +55,7 @@ import { HOME_REPO_FILE, authorEmails, crossRepo, homeRepoOf, identityOf } from 
 import { ATTEMPT_CAP, COMMIT_FAILED, COMMIT_PLAN_UNUSABLE, MISSING_ARTIFACT, NO_SELECTOR_TEMPLATE, PR_LABEL_MISSING, RED_PASSES, STAGE_STOP_REASONS } from "../shared-node/stop-codes.mjs";
 import { refusalSummary, runSummary } from "../shared-node/run-summary.mjs";
 import { withUnitStatusMark } from "../shared-node/unit-status-mark.mjs";
+import { failedTheSameWay } from "../shared-node/failure-signature.mjs";
 import { PrLintRunRefused, listRepoLabels, prBodyPath, prLintPath, newestDraftKey, readDraftArtifact, readPrSubject, readUnit, refreshBodyPathOf, refreshPathOf, runPrLint, sha256 } from "../shared-node/pr-lint-run.mjs";
 import { PROPOSABLE, ProposalRefused, parsedValue, readProposals, valueAt, withValue, writeProposals } from "../shared-node/config-propose.mjs";
 import { APPROVAL_GATE, CONFIG_GATE, CONFIG_WAIT_LINE, TYPED_FALLBACKS, approvalQuestion, configQuestion } from "../shared-node/config-wait.mjs";
@@ -1808,10 +1809,31 @@ async function cycleCheckpoint(context) {
     if (noHumanToAsk(ledger)) redPassesWithNoHuman(context, id, run);
     stopRedPasses(context, id, run);
   }
+  if (!passed && step === "green") sendBackWhenStuck(context, id, perTestOf(ledger, id), record, run);
   if (!passed) throw new Refusal(stepNotMet(step, id, run));
   if (step === "green") await requireEarlierTestsPass(context, config, id);
   if (plan === null) return noChange(context, withCycleDone(step, id));
   return commitPlan(context, plan, head, (sha) => withCycleDone(step, id, sha));
+}
+
+// The line the workflow reads to send a test back to RED: only the CLI's own first words count, as with a stop.
+export const SEND_BACK_TO_RED = "send the test back to RED";
+
+// Two GREEN tries of this attempt that failed the same way, whatever code each wrote, point at the test, not the code:
+// its RED opens again, the GREEN tries are void, and the refusal carries the evidence for the test writer. Once per test.
+function sendBackWhenStuck({ path, ledger }, id, entry, record, run) {
+  const earlier = entry.green;
+  const sameAttempt = earlier?.stage === ledger.stage.name && earlier?.attempt === ledger.stage.attempt;
+  if (!sameAttempt || !failedTheSameWay(earlier, record)) return;
+  const evidence = excerptTail(run.excerpt);
+  if (entry.sentBackToRed !== undefined) {
+    throw new Refusal(`test ${id} is not GREEN, and the test may be wrong: it was sent back to RED once and still fails the same way whatever the code does (exit ${run.exitCode}), so nothing was committed. Its output:\n${evidence}`);
+  }
+  updateLedger(path, (current) => {
+    const { green: _void, ...kept } = perTestOf(current, id);
+    return withPerTest(current, id, { ...kept, red: { ...kept.red, done: false }, sentBackToRed: { count: 1, seq: current.seq + 1, evidence } });
+  });
+  throw new Refusal(`${SEND_BACK_TO_RED}: test ${id} fails the same way whatever the code does, on two GREEN tries (exit ${run.exitCode}), so check the test's setup: it may fail before the code under test runs. Rewrite the test so it fails only for the missing behaviour. Its output:\n${evidence}`);
 }
 
 // A test covered by existing tests has no test of its own left: those existing tests are what checks it.
@@ -2152,6 +2174,8 @@ function sentBackWords(stage, problem) {
   return { why, detail, options };
 }
 
+const TEST_MAY_BE_WRONG = /^test \S+ is not GREEN, and the test may be wrong/;
+
 const STEP_NAMES = { red: "RED", green: "GREEN", refactor: "the refactor", placeholders: "the test list", fix: "the fix", cut: "taking out a cut test" };
 const timesText = (count) => (count === 1 ? "once" : `${count} times`);
 
@@ -2169,6 +2193,12 @@ function stepFailedWhy(last) {
   const summary = typeof last.summary === "string" ? last.summary : refusalSummary(last.text);
   // The stage the step belongs to leads, so the stop names where the run failed, not only the step.
   const where = typeof last.stage === "string" ? `${plainName(last.stage)}: ` : "";
+  if (last.step === "green" && TEST_MAY_BE_WRONG.test(last.text ?? "")) {
+    const mayBeWrong = [
+      "Read the test and the output: the test likely fails before the code it checks runs (its setup, a place pb refuses, a fixture). Tell the session how the test should set up its case, or cut the test, and it reruns the stage, which keeps every test already done.",
+    ];
+    return { why: `${where}${subject}: the test may be wrong`, detail: `${subject} was sent back to RED once, rewritten, and still fails the same way whatever the code does, so the stage stopped. The last refusal: ${summary}`, options: mayBeWrong, output: last.text };
+  }
   return { why: `${where}${subject} was refused ${timesText(last.count)}`, detail: `${subject} was refused ${timesText(last.count)}, so the stage stopped. The last refusal: ${summary}`, options, output: last.text };
 }
 

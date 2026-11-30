@@ -302,6 +302,62 @@ describe("GREEN", IN_PARALLEL, () => {
     assert.deepEqual([repo.ledger().tests.perTest.t1.green.done, repo.ledger().tests.perTest.t1.green.exitCodes], [false, [1]]);
   });
 
+  test("a second GREEN that fails the same way sends the test back to RED, with the evidence", () => {
+    const repo = makeRepo();
+    greenReady(repo, { outcomes: { "tests/a.mjs::t1": 1 } });
+    const seed = repo.head();
+    assertRefused(repo, seed, step(repo, "green", greenKey()), /not GREEN/);
+    repo.write("src.mjs", "fixed another way\n");
+    writeArtifact(repo, greenKey("t1", 2), fileReturn(greenKey("t1", 2), { commit_subject: "stop the crash", files_changed: ["src.mjs"] }));
+
+    assertRefused(repo, seed, step(repo, "green", greenKey("t1", 2)), /send the test back to RED.*fails the same way whatever the code does/s);
+
+    const entry = repo.ledger().tests.perTest.t1;
+    assert.equal(entry.red.done, false, "RED is open again");
+    assert.equal(entry.green, undefined, "the GREEN tries are void");
+    assert.equal(entry.sentBackToRed.count, 1);
+  });
+
+  test("a second GREEN that fails another way is refused as usual, and RED stays done", () => {
+    const repo = makeRepo();
+    greenReady(repo, { outcomes: { "tests/a.mjs::t1": 1 } });
+    const seed = repo.head();
+    step(repo, "green", greenKey());
+    repo.outcomes({ "tests/a.mjs::t1": 2 });
+    writeArtifact(repo, greenKey("t1", 2), fileReturn(greenKey("t1", 2), { commit_subject: "stop the crash", files_changed: ["src.mjs"] }));
+
+    const second = step(repo, "green", greenKey("t1", 2));
+
+    assertRefused(repo, seed, second, /not GREEN: exit 2/);
+    assert.doesNotMatch(second.stderr, /send the test back to RED/);
+    assert.equal(repo.ledger().tests.perTest.t1.red.done, true);
+  });
+
+  test("a test sent back once that still fails at GREEN is refused as a test that may be wrong, and not sent back again", () => {
+    const repo = makeRepo();
+    greenReady(repo, { outcomes: { "tests/a.mjs::t1": 1 } });
+    const seed = repo.head();
+    step(repo, "green", greenKey());
+    writeArtifact(repo, greenKey("t1", 2), fileReturn(greenKey("t1", 2), { commit_subject: "stop the crash", files_changed: ["src.mjs"] }));
+    step(repo, "green", greenKey("t1", 2));
+    repo.write("tests/a.mjs", "rewritten test\n");
+    writeArtifact(repo, redKey("t1", 2), fileReturn(redKey("t1", 2), { commit_subject: "cover the crash", files_changed: ["tests/a.mjs"] }));
+    assertPasses(step(repo, "red", redKey("t1", 2)));
+    const afterRed = repo.head();
+    for (const round of [3, 4]) {
+      repo.write("src.mjs", `try ${round}\n`);
+      writeArtifact(repo, greenKey("t1", round), fileReturn(greenKey("t1", round), { commit_subject: "stop the crash", files_changed: ["src.mjs"] }));
+    }
+
+    assertRefused(repo, afterRed, step(repo, "green", greenKey("t1", 3)), /not GREEN/);
+    const second = step(repo, "green", greenKey("t1", 4));
+
+    assertRefused(repo, afterRed, second, /the test may be wrong: it was sent back to RED once/);
+    assert.doesNotMatch(second.stderr, /send the test back to RED/);
+    assert.equal(repo.ledger().tests.perTest.t1.red.done, true, "RED stays done");
+    assert.notEqual(seed, afterRed);
+  });
+
   test("a GREEN that breaks a test an earlier cycle closed is refused, naming that test, and nothing is committed", () => {
     const closed = { selector: { runner_id: "fake", test_file: "tests/a.mjs", test_function: "t0" }, red: { done: true }, green: { done: true } };
     const repo = makeRepo({ rows: [row("t0"), row("t1")], outcomes: { "tests/a.mjs::t0": 0, "tests/a.mjs::t1": 1 }, ledger: { tests: { perTest: { t0: closed } } } });
@@ -1025,6 +1081,7 @@ describe("pb stage stop", IN_PARALLEL, () => {
     const repo = makeRepo();
     greenReady(repo, { outcomes: { "tests/a.mjs::t1": 1 } });
     step(repo, "green", greenKey());
+    repo.outcomes({ "tests/a.mjs::t1": 2 });
     writeArtifact(repo, greenKey("t1", 2), fileReturn(greenKey("t1", 2), { files_changed: ["src.mjs"] }));
     step(repo, "green", greenKey("t1", 2));
 
@@ -1032,11 +1089,34 @@ describe("pb stage stop", IN_PARALLEL, () => {
 
     const { stop } = repo.ledger();
     assert.equal(stop.why, "build test by test: GREEN for t1 was refused 2 times", "the stop names the stage the step belongs to");
-    assert.match(stop.detail, /The last refusal: test t1 is not GREEN: exit 1/);
+    assert.match(stop.detail, /The last refusal: test t1 is not GREEN: exit 2/);
     assert.ok(stop.options.length > 0, "it says what the human can do");
     assert.doesNotMatch(JSON.stringify(stop), /tests\{\}/, "no internal names");
     const status = assertPasses(pb(repo, "status"));
     assert.deepEqual([status.stop.why, status.stop.detail, status.stop.options], [stop.why, stop.detail, stop.options], "pb status gives them as fields");
+  });
+
+  test("step-failed after a send-back to RED says plainly that the test may be wrong, with its output", () => {
+    const repo = makeRepo();
+    greenReady(repo, { outcomes: { "tests/a.mjs::t1": 1 } });
+    step(repo, "green", greenKey());
+    writeArtifact(repo, greenKey("t1", 2), fileReturn(greenKey("t1", 2), { files_changed: ["src.mjs"] }));
+    step(repo, "green", greenKey("t1", 2));
+    repo.write("tests/a.mjs", "rewritten test\n");
+    writeArtifact(repo, redKey("t1", 2), fileReturn(redKey("t1", 2), { files_changed: ["tests/a.mjs"] }));
+    assertPasses(step(repo, "red", redKey("t1", 2)));
+    for (const round of [3, 4]) {
+      writeArtifact(repo, greenKey("t1", round), fileReturn(greenKey("t1", round), { files_changed: ["src.mjs"] }));
+      step(repo, "green", greenKey("t1", round));
+    }
+
+    assertPasses(pb(repo, "stage", "stop", "step-failed"));
+
+    const { stop } = repo.ledger();
+    assert.equal(stop.why, "build test by test: GREEN for t1: the test may be wrong");
+    assert.match(stop.detail, /sent back to RED once/);
+    assert.match(stop.output, /ran tests\/a\.mjs::t1/, "the failure output is kept");
+    assert.match(stop.options[0], /test/);
   });
 
   test("step-failed sums up the runner output its last refusal quoted, and keeps the raw text for the report", () => {
