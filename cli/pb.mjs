@@ -2770,11 +2770,18 @@ function executePublish(steps, ctx) {
       deleteUnitRefs(root, step.prefix, url);
     } else {
       if (isPublishRun(ctx.ledger)) keepRun(runDir, url === null ? {} : { prUrl: url });
+      removeUnitWorktree(root, unit);
       closeUnit(runDir);
       if (isPublishRun(ctx.ledger)) endRun(runDir);
       return step.result === "published" ? { ok: true, result: "published", url, warnings, ...(pendingComment === undefined ? {} : { pendingComment }) } : { ok: true, result: step.result, reason: step.reason };
     }
   }
+}
+
+// Removes the unit's worktree once the unit ended. Without --force git refuses a worktree with changes, so a dirty one stays;
+// the branch stays too. Best effort: a unit opened the old way has no worktree.
+function removeUnitWorktree(root, unit) {
+  if (typeof unit.worktree === "string") tryGit(root, ["worktree", "remove", unit.worktree]);
 }
 
 // Posts the coordination text on the PR from a kept per-PR file outside run/, deleted once it posts. A failure after the
