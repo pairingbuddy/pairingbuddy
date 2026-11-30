@@ -866,7 +866,15 @@ test("worktree-created-at-root-branch-path", () => {
 });
 
 test("root-head-and-branch-unchanged", () => {
-  assert.fail("not implemented: the root checkout's HEAD and current branch are unchanged by pb unit open");
+  const repo = makeRepo({ openTask: false, remote: true });
+  const headBefore = gitIn(repo, "rev-parse", "HEAD");
+  const branchBefore = gitIn(repo, "rev-parse", "--abbrev-ref", "HEAD");
+
+  const result = pbUnitOpen(repo, {}, "--type", "feat", "--slug", "my-slug");
+
+  assert.equal(result.code, 0, `pb unit open exits 0: ${result.stderr}`);
+  assert.equal(gitIn(repo, "rev-parse", "--abbrev-ref", "HEAD"), branchBefore, "the root checkout stays on its branch");
+  assert.equal(gitIn(repo, "rev-parse", "HEAD"), headBefore, "the root checkout's HEAD did not move");
 });
 
 test("worktree-starts-at-base-tip", () => {
