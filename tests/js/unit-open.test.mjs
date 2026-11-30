@@ -944,7 +944,16 @@ test("status-shows-worktree", () => {
 // Scenario: stacked-unit-worktree
 
 test("stacked-worktree-starts-at-parent-tip", () => {
-  assert.fail("not implemented: a stacked unit's worktree HEAD equals the parent branch tip, recorded as baseSha");
+  const repo = stackedOnOpenFirst();
+  const parentTip = pushFromSecondClone(repo, "first-branch", "dep.txt");
+  const worktree = join(repo.dir, "worktrees", "feat", "second");
+
+  const result = openPlanUnit(repo, "second", viewsEnv({ [FAKE_PR_URL]: { head: "first-branch", state: "OPEN" } }));
+
+  assert.equal(result.code, 0, `pb unit open --plan ${exitMessage(result)}`);
+  const worktreeHead = gitInWorktree(worktree, "rev-parse", "HEAD");
+  assert.equal(worktreeHead, parentTip, "the stacked unit's worktree HEAD is the parent branch's tip");
+  assert.equal(JSON.parse(readFileSync(unitPath(repo), "utf8")).baseSha, worktreeHead, "the recorded baseSha is the worktree's starting HEAD");
 });
 
 test("stacked-record-keeps-stackedOn", () => {
