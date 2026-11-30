@@ -167,3 +167,23 @@ test('pb-report after the task ended writes the whole task from the kept runs an
   expect(written.text, 'including the code run').toContain('build test by test')
   expect(result?.text, 'the answer names the report by its absolute path').toContain(written.path)
 })
+
+// With no run, a stall the Stop hook kept for the open unit (run/stall.json) is not a run: the report is still of the last
+// run, and its NEEDS YOU names the stall.
+test('with no run, the report of the last run names the stall kept for the open unit', async ($, on) => {
+  const rig = setupReplay(on)
+  const recorder = recordReportCalls(on)
+  serve(rig, { [LEDGER]: doneRun, [UNIT]: unitFile, [CHANGED]: changed })
+  await rig.clock.set(Date.parse('2026-11-14T10:02:30.000Z'))
+  await start($)
+  await rig.clock.advance(POLL_MS * 2)
+  const stall = { action: 'A unit is open with no run. Run pb status --action.', at: '2026-11-14T10:03:00.000Z', session: 's-1', unit: 'feat/order-total 0' }
+  serve(rig, { [UNIT]: unitFile, [CHANGED]: changed, '.pairingbuddy/run/stall.json': stall })
+  await rig.clock.advance(POLL_MS * 2)
+
+  await runPbReport($)
+
+  const html = recorder.writes.at(-1)?.text ?? ''
+  expect(html, 'the report is of the last run').toContain(TASK)
+  expect(html, 'and names the stall').toContain('A unit is open with no run. Run pb status --action. Tell it to go on, or say why it should not.')
+})

@@ -5,6 +5,7 @@ import { alertOn, noticeNewQuestions, openOnRunStart } from './alert'
 import { runStart } from '../shared-node/glance.mjs'
 import { codeRunOf, isUnitDone, nextUnitOf } from '../shared-node/end-state.mjs'
 import type { CodeRun, Spawn } from './inputs'
+import { isRun } from '../shared-node/stall.mjs'
 
 export const POLL_MS = 1000
 const INPUTS = { plugin: 'pairingbuddy', key: 'inputs' } as const
@@ -126,8 +127,9 @@ export async function startPoller($: EngineInterface, state: PollerState, option
       await alertOn($, polled.ledger, options, doneRunOf(polled), nextUnitOf(polled.plan))
       await openOnRunStart($, polled.ledger)
       await noticeNewQuestions($, polled.unit ?? null, options)
-      // The last ledger read is kept as the snapshot; a new one overwrites it, and a gone ledger leaves it.
-      if (polled.ledger) {
+      // The last ledger read is kept as the snapshot; a new one overwrites it, and a gone ledger leaves it. A wait read
+      // with no run open (a unit's stall) is no run, so it leaves the last run's snapshot as it is.
+      if (isRun(polled.ledger)) {
         await $.state.set(LAST_RUN, polled)
         await $.state.set(ENDED_AT, null)
       } else {

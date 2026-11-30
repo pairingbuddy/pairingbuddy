@@ -818,6 +818,19 @@ test("stop-unit-with-no-run-tells-a-no-human-session-to-go-on", () => {
   assertBlocks(again, /pb question add[\s\S]*guidance/, "a stop in the same chain is told again: nobody would answer it");
 });
 
+test("stop-unit-with-no-run-keeps-the-stall-for-the-unit-when-the-repeats-run-out", () => {
+  const dir = makeUnitOnly();
+  const session = newSession();
+  stop(dir, { session_id: session, permission_mode: "auto" }, { env: HUMAN_ENV });
+  for (let i = 0; i < 5; i += 1) stop(dir, { session_id: session, permission_mode: "auto", stop_hook_active: true }, { env: HUMAN_ENV });
+
+  const kept = JSON.parse(readFileSync(join(dir, ".pairingbuddy", "run", "stall.json"), "utf8"));
+
+  assert.match(kept.action, /guidance/);
+  assert.equal(kept.session, session);
+  assert.equal(kept.unit, "feat/x 0", "kept under where the unit was, so it clears once the unit moves on");
+});
+
 test("stop-unit-with-no-run-tells-a-session-with-a-human-nothing", () => {
   const dir = makeUnitOnly();
 
@@ -854,9 +867,10 @@ describe("Stop hook with no human: a session's own doubt does not hold the run",
     stop(dir, noHuman(), { env: HUMAN_ENV });
     for (let i = 0; i < 5; i += 1) stop(dir, noHuman({ stop_hook_active: true }), { env: HUMAN_ENV });
 
-    const { stalls } = readLedger(ledgerPath);
+    const { stalls, seq } = readLedger(ledgerPath);
 
     assert.equal(stalls.length, 1);
+    assert.equal(stalls[0].seq, seq, "recorded at the write that holds it, so the views know nothing moved since");
     assert.match(stalls[0].action, /code-config/);
     assert.equal(stalls[0].session, "doubt-session");
     assert.ok(Number.isFinite(Date.parse(stalls[0].at)));

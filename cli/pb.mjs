@@ -36,6 +36,7 @@ import { checkCoverage, missingChecks } from "../shared-node/check-detect.mjs";
 import { shellWord } from "../shared-node/shell-word.mjs";
 import { findRunRoot } from "../shared-node/run-root.mjs";
 import { HUMAN_WAIT_FILE, humanLinesIn } from "../shared-node/human-wait.mjs";
+import { UNIT_STALL_FILE, standingStall, standingUnitStall, stallReport } from "../shared-node/stall.mjs";
 import { CRASH_FILE } from "../shared-node/crash.mjs";
 import { KEY_TOKEN, buildKey, parseKey } from "../shared-node/keys.mjs";
 import { runStatus, statusText, actionFor, seenRun } from "../shared-node/next-action.mjs";
@@ -363,6 +364,9 @@ function runOpen(args) {
   if (planned?.namedUnit) writeJsonAtomic(unitPathOf(root), planned.namedUnit);
   if (curated) takeCurated(root, curated, task);
   if (kind === "publish") writeRepoLabels(dir);
+  // The run moved the unit on from where a session stalled with no run: its stall is over, and a run closed with no task
+  // recorded must not bring it back.
+  rmSync(join(root, ".pairingbuddy", "run", UNIT_STALL_FILE), { force: true });
   // The short pb a human's ! line names from here on.
   ensureShim(root);
   return { ok: true, kind, branch, runDir: dir };
@@ -2188,11 +2192,22 @@ function noRunAnswer() {
   } catch {
     return { ok: true, run: null, action: NO_RUN_ACTION };
   }
-  if (unitHasFinishedTask(root)) return { ok: true, run: null, action: `No run is open, but the unit's finished task is not published yet: open the publish run with ${pbCommand("run open --kind publish")}` };
+  const stall = unitStallOf(root);
+  if (unitHasFinishedTask(root)) return { ok: true, run: null, ...stall, action: `No run is open, but the unit's finished task is not published yet: open the publish run with ${pbCommand("run open --kind publish")}` };
   const dirty = existsSync(unitPathOf(root)) ? [] : remainingFiles(root);
-  if (dirty.length === 0) return { ok: true, run: null, action: NO_RUN_ACTION };
+  if (dirty.length === 0) return { ok: true, run: null, ...stall, action: NO_RUN_ACTION };
   const action = `No run is open (no run here), but the tree is dirty, so pb unit open would refuse: ${dirty.join(", ")}. Show the human these files and ask them to commit or remove them before you ask the human anything else, then go no further.`;
   return { ok: true, run: null, dirty, action };
+}
+
+// The stall the Stop hook kept for the open unit while no run is open, as { stall } while it stands, else nothing.
+function unitStallOf(root) {
+  try {
+    const stall = standingUnitStall(JSON.parse(readFileSync(join(root, ".pairingbuddy", "run", UNIT_STALL_FILE), "utf8")), JSON.parse(readFileSync(unitPathOf(root), "utf8")));
+    return stall ? { stall: stallReport(stall) } : {};
+  } catch {
+    return {};
+  }
 }
 
 function hasRun() {
@@ -2208,7 +2223,8 @@ function status(args) {
   const { root, path } = runLedgerPath();
   const contract = loadStages(PLUGIN_ROOT);
   const ledger = seenRun(readLedger(path), dirname(path));
-  const state = runStatus(contract, ledger, artifactsDirOf(root));
+  const stalled = standingStall(ledger);
+  const state = { ...runStatus(contract, ledger, artifactsDirOf(root)), ...(stalled ? { stall: stallReport(stalled) } : {}) };
   const result = withAction ? { ok: true, ...state, action: actionFor(contract, ledger, root, PLUGIN_ROOT) } : { ok: true, ...state };
   if (args.includes("--json") || !process.stdout.isTTY) return result;
   return new PlainText(statusText(state, { owner: ledger.owner.sessionId, lastSeen: ledger.owner.lastSeen, action: result.action }));

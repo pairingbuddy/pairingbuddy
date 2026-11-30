@@ -221,6 +221,7 @@ JS_TEST_FILES = [
     "tests/js/output-buffer.test.mjs",
     "tests/js/pb-final-check.test.mjs",
     "tests/js/no-human-doubt-skill.test.mjs",
+    "tests/js/stall.test.mjs",
     "tests/js/pb-guidance-record.test.mjs",
     "tests/js/pb-human-cut-test.test.mjs",
     "tests/js/pb-human-reopen.test.mjs",

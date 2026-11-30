@@ -56,16 +56,26 @@ function decide({ taskDir, action }, sessionId, inChain, repeatable) {
   return writeNotice(path, { action, chain }) || !inChain ? "tell" : null;
 }
 
-// The run keeps the stall, so the report can say the session stopped with a step to take and nobody to answer it.
+// The run keeps the stall, so the report can say the session stopped with a step to take and nobody to answer it. A unit
+// open with no run has no ledger, so its stall goes to run/stall.json under where the unit is, and clears once it moves on.
 async function recordStall({ taskDir, action }, sessionId) {
   const ledgerPath = join(taskDir, "ledger.json");
-  if (!existsSync(ledgerPath)) return;
-  const { updateLedger } = await import("../shared-node/ledger.mjs");
   const stall = { action, at: new Date().toISOString(), session: sessionId };
-  updateLedger(ledgerPath, (ledger) => ({ ...ledger, stalls: [...(ledger.stalls ?? []), stall] }));
+  if (!existsSync(ledgerPath)) return recordUnitStall(taskDir, stall);
+  const { updateLedger } = await import("../shared-node/ledger.mjs");
+  // seq: the write that holds it, so the views read it as standing until a later write moves the run on.
+  updateLedger(ledgerPath, (ledger) => ({ ...ledger, stalls: [...(ledger.stalls ?? []), { ...stall, seq: ledger.seq + 1 }] }));
 }
 
-const isForSession = ({ running, action, owner }, sessionId) => !running && action !== null && (owner === null || owner === sessionId);
+async function recordUnitStall(runDir, stall) {
+  const unitPath = join(runDir, "unit.json");
+  if (!existsSync(unitPath)) return;
+  const { UNIT_STALL_FILE, unitStallKey } = await import("../shared-node/stall.mjs");
+  const unit = unitStallKey(JSON.parse(readFileSync(unitPath, "utf8")));
+  writeFileSync(join(runDir, UNIT_STALL_FILE), JSON.stringify({ ...stall, unit }));
+}
+
+const isForSession =({ running, action, owner }, sessionId) => !running && action !== null && (owner === null || owner === sessionId);
 
 // The same test the gate and SessionStart use: the auto policy, or claude -p.
 const noHumanAnswers = (payload) =>

@@ -5,6 +5,7 @@ import { standingGateOff, withGateOff } from '../shared-node/gate-off.mjs'
 import { withStranded } from '../shared-node/stranded.mjs'
 import { pendingProposals, withHumanWait } from '../shared-node/human-wait.mjs'
 import { withCrash } from '../shared-node/crash.mjs'
+import { UNIT_STALL_FILE, standingUnitStall, withStall } from '../shared-node/stall.mjs'
 import { readLabel } from '../shared-node/labels.mjs'
 import { boxesUnder, humanTasksLeft } from '../shared-node/plan-text.mjs'
 import { parsePlan } from '../shared-node/plan.mjs'
@@ -20,6 +21,8 @@ const GATE_OFF = '.pairingbuddy/run/gate-off.json'
 // refusal whose only way through is a pb human verb.
 const PROPOSALS = '.pairingbuddy/run/config-proposals.json'
 const HUMAN_WAIT = '.pairingbuddy/run/human-wait.json'
+// A stall kept for a unit open with no run (shared-node/stall.mjs); a run's own stalls are in its ledger.
+const UNIT_STALL = `.pairingbuddy/run/${UNIT_STALL_FILE}`
 // A pb verb that failed with a bug in pb (shared-node/crash.mjs).
 const CRASH = '.pairingbuddy/run/task/crash.json'
 // The project's shim for pb (shared-node/verbs.mjs SHIM), which the take-over line names.
@@ -31,6 +34,9 @@ type Spend = { agents: number; tokens: number; tokensKnown: boolean }
 type StageEntry = { name: string; status?: string; attempt?: number; startedAt?: string; spend?: Spend }
 // The ledger as the mod reads it: every field is optional, since the file may be partial.
 export type Ledger = {
+  seq?: number
+  // A wait read with no run open (a unit's stall, shared-node/stall.mjs): no run, so never the last run's snapshot.
+  noRun?: boolean
   runId?: string
   kind?: string
   taskType?: string | null
@@ -76,7 +82,9 @@ export type TaskFacts = { spend: Spend; startedAt: string | null; endedAt: strin
 // What a live run's task spent in its earlier runs pb kept: agents and tokens summed, when the first began, the seconds they
 // ran (each its own span, NaN when unknown), their waits, and the returns they kept.
 export type EarlierSpend = { agents: number; tokens: number; tokensKnown: boolean; startedAt: string | null; ran?: number; waited: number; calls: Call[] }
-export type Inputs = { earlierAgents?: number; earlier?: EarlierSpend | null; plan?: PlanRead | null; planPath?: string | null; planUnit?: Unit | null; task?: TaskFacts | null; unitOpen?: boolean; ledger: Ledger; spawns: Spawn[]; calls?: Call[]; tests: string[]; testsComplete: boolean; now: number | undefined; unit?: Unit | null; since?: string; ranFor?: number; waited?: number; changed?: string[] | null; codeRun?: CodeRun | null; prUrl?: string | null; published?: Published | null }
+// unitStall: the stall the Stop hook kept for a unit open with no run (shared-node/stall.mjs), while it stands.
+export type UnitStall = { action: string; at?: string; session?: string; unit?: string }
+export type Inputs = { unitStall?: UnitStall; earlierAgents?: number; earlier?: EarlierSpend | null; plan?: PlanRead | null; planPath?: string | null; planUnit?: Unit | null; task?: TaskFacts | null; unitOpen?: boolean; ledger: Ledger; spawns: Spawn[]; calls?: Call[]; tests: string[]; testsComplete: boolean; now: number | undefined; unit?: Unit | null; since?: string; ranFor?: number; waited?: number; changed?: string[] | null; codeRun?: CodeRun | null; prUrl?: string | null; published?: Published | null }
 
 // Never throws: an absent, empty, truncated or unreadable file reads as undefined.
 async function readJson($: EngineInterface, relative: string): Promise<unknown> {
@@ -198,13 +206,16 @@ async function readGateOff($: EngineInterface): Promise<unknown> {
 // Claude Code's permission prompt, while it stands, reads as the question waiting on the human (withPermissionAsk), so STATUS,
 // the band and the alert treat it as any NEEDS YOU.
 async function readInputsAndTests($: EngineInterface, spawns: Spawn[]): Promise<Inputs> {
-  const [read, legacyFile, now, gateOff, ledgerWrittenMs, shim, proposalsFile, refusal, crash] = await Promise.all([readJson($, LEDGER) as Promise<Ledger>, readJson($, TESTS), readClock($), readGateOff($), writtenMs($, LEDGER), exists($, SHIM), readJson($, PROPOSALS), readJson($, HUMAN_WAIT), readJson($, CRASH)])
+  const [read, legacyFile, now, gateOff, ledgerWrittenMs, shim, proposalsFile, refusal, crash, unitStall] = await Promise.all([readJson($, LEDGER) as Promise<Ledger>, readJson($, TESTS), readClock($), readGateOff($), writtenMs($, LEDGER), exists($, SHIM), readJson($, PROPOSALS), readJson($, HUMAN_WAIT), readJson($, CRASH), readJson($, UNIT_STALL)])
+  // The unit record is read only for a kept stall, which stands while the unit is where it stopped.
+  const unitFile = unitStall === undefined ? undefined : await readJson($, UNIT)
   const last = spawns.at(-1)
   const stageRanHere = spawns.some(spawn => readLabel(spawn.name).stage === read?.stage?.name)
   const seen = { now, ledgerWrittenMs, spawnAt: last?.startedAt, spawnRunning: spawns.some(spawn => !spawn.finished), shim, stageRanHere }
-  const ledger = withConfigWaits(pausedAtLastWrite(withGateOff(withStranded(withHumanWait(withCrash(withPermissionAsk(read), crash), { refusal }), seen), gateOff) as Ledger, ledgerWrittenMs), proposalsFile)
+  const ledger = withConfigWaits(pausedAtLastWrite(withGateOff(withStranded(withHumanWait(withStall(withCrash(withPermissionAsk(read), crash), { unitStall, unitFile }) as Ledger, { refusal }), seen), gateOff) as Ledger, ledgerWrittenMs), proposalsFile)
   const testsFile = (await readStandingReturn($, ledger, isStandingTests)) ?? legacyFile
-  return inputsOf({ ledger, testsFile, now, spawns })
+  const standing = standingUnitStall(unitStall, unitFile) as UnitStall | undefined
+  return { ...inputsOf({ ledger, testsFile, now, spawns }), ...(standing ? { unitStall: standing } : {}) }
 }
 
 // A run's ledger with the config changes still waiting on the human's line, which STATUS names while the run goes on.

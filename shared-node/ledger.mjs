@@ -127,7 +127,7 @@ function checkNullableObject(value, path, shape, errors, options) {
 const isFinalCheck = (x) => isObject(x) && isString(x.id) && x.id !== "" && ["pass", "fail"].includes(x.result) && isString(x.note) && isString(x.at);
 
 // A turn a session with no human ended while the next step was its own to take, after the Stop hook told it again.
-const isStall = (x) => isObject(x) && isNonEmptyString(x.action) && isString(x.at) && isNonEmptyString(x.session) && Object.keys(x).length === 3;
+const isStall = (x) => isObject(x) && isNonEmptyString(x.action) && isString(x.at) && isNonEmptyString(x.session) && (x.seq === undefined || Number.isInteger(x.seq)) && Object.keys(x).length === (x.seq === undefined ? 3 : 4);
 
 export function validateLedger(ledger) {
   const errors = [];
@@ -165,7 +165,7 @@ export function validateLedger(ledger) {
     permissionWaits: [Array.isArray, "an array"],
     stopWaits: [Array.isArray, "an array"],
     idleWaits: [Array.isArray, "an array"],
-    stalls: [(x) => Array.isArray(x) && x.every(isStall), "an array of { action, at, session }"],
+    stalls: [(x) => Array.isArray(x) && x.every(isStall), "an array of { action, at, session, seq? }"],
     runId: [(x) => isString(x) && x !== "", "a non-empty string"],
     guidance: [isObject, "an object"],
   }, errors, { optional: ["humanCommits", "finalChecks", "acceptances", "configAcceptances", "checkpoints", "runId", "gitConfigHash", "configApproval", "lenses", "fixes", "voidedGates", "gateWaits", "permissionWaits", "stopWaits", "idleWaits", "stalls", "guidance"] });
