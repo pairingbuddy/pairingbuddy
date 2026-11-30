@@ -956,7 +956,7 @@ test("stacked-worktree-starts-at-parent-tip", () => {
   assert.equal(JSON.parse(readFileSync(unitPath(repo), "utf8")).baseSha, worktreeHead, "the recorded baseSha is the worktree's starting HEAD");
 });
 
-test("stacked-record-keeps-stackedOn", () => {
+test("stacked-record-keeps-stacked-on", () => {
   const repo = stackedOnOpenFirst();
   pushFromSecondClone(repo, "first-branch", "dep.txt");
   const worktree = join(repo.dir, "worktrees", "feat", "second");
