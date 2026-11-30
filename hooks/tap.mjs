@@ -191,11 +191,11 @@ function tapWaitAnswer(modules, root, ledgerPath, ledger, answer) {
 // (that refusal is not a failure); the branch stays too. A unit opened the old way has no worktree to remove.
 function removeUnitWorktree(modules, root) {
   const { worktree } = modules.readUnit(root);
-  if (typeof worktree !== "string") return;
+  if (typeof worktree !== "string" || !existsSync(worktree)) return;
   try {
     execFileSync("git", ["worktree", "remove", worktree], { cwd: root, stdio: "ignore" });
   } catch {
-    // a dirty worktree stays
+    say(`Pairing Buddy kept the unit's worktree at ${worktree} because it is dirty (it has uncommitted changes).`);
   }
 }
 
