@@ -170,8 +170,8 @@ test("trailing slash and dot segments resolve to the same path", (t) => {
   assert.equal(dotSegment, plain, "./worktrees resolves to the same path as worktrees");
 });
 
-// Scenario: gitignore-bootstrap. Placeholder: the body is written by implement-tests.
-test("default root adds gitignore entry", (t) => {
+// Scenario: gitignore-bootstrap.
+test("default-root-adds-gitignore-entry", (t) => {
   const root = makeRoot(t);
   const ignoreFile = join(root, ".gitignore");
   writeFileSync(ignoreFile, "node_modules/\n");
@@ -180,6 +180,7 @@ test("default root adds gitignore entry", (t) => {
 
   const lines = readFileSync(ignoreFile, "utf8").split("\n");
   assert.ok(lines.includes("worktrees/"), "bootstrapping with the default worktree_root adds a worktrees/ line to .gitignore");
+  assert.ok(lines.includes("node_modules/"), "the existing .gitignore line is kept");
 });
 
 test("gitignore created with worktrees entry when missing", () => {
