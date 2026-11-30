@@ -20,7 +20,7 @@ import { doctorWarnings } from "../shared-node/git-doctor.mjs";
 import { outsideGlobs } from "../shared-node/glob-match.mjs";
 import { PlanRefused, boxesUnder, planFile, replaceFile, tickPlanBox, withHandDone, withSkipped, writePrLine } from "../shared-node/plan-boxes.mjs";
 import { humanTasksLeft } from "../shared-node/plan-text.mjs";
-import { KEPT_LOCAL_REASON, NO_COMMITS_REASON, PR_URL, branchShapeProblem, foreignPrReason, prCreateArgv, prEditArgv, prRefreshViewArgv, prViewArgv, publishSteps, pushArgv, recordedSuites, recordedTasks, refreshPrReason, targetBranch, untickedTasks, upstreamArgv, unitRefPrefix } from "../shared-node/publish.mjs";
+import { KEPT_LOCAL_REASON, NO_COMMITS_REASON, PR_URL, isPureRebase, rewrittenBranch, branchShapeProblem, foreignPrReason, prCreateArgv, prEditArgv, prRefreshViewArgv, prViewArgv, publishSteps, pushArgv, recordedSuites, recordedTasks, refreshPrReason, targetBranch, untickedTasks, upstreamArgv, unitRefPrefix } from "../shared-node/publish.mjs";
 import { UnitStatusRefused, unitStatus as baseStatusOf } from "../shared-node/unit-status.mjs";
 import { remapCommits } from "../shared-node/rebase-map.mjs";
 import { UnitRefused, newTaskRecord, newUnit, renderBranch } from "../shared-node/unit.mjs";
@@ -590,6 +590,8 @@ function gateEval(args) {
   const answered = answeredGate(gatesFor(contract, current.taskType), current);
   if (answered !== undefined && answered.answer === "stop") return askGoOn(path, answered, root);
   if (answered !== undefined) return answeredResult(answered, current, root);
+  const rebase = pureRebaseAsk(contract, path, current, root);
+  if (rebase !== null) return rebase;
   const voided = refusing(() => publishVoidReason(current, root));
   const standing = voided === null ? current : voidPublish(current, voided);
   const skipped = publishSkip(contract, standing, root);
@@ -658,6 +660,32 @@ function deferFinalChecks(root, gate, path, contract) {
   if (!Array.isArray(finalChecks) || finalChecks.length === 0) return {};
   deferQuestionsInUnit(root, { gate, task: ledger.task, doubts: [finalChecksDoubt(finalChecks)] });
   return { finalChecks: finalChecks.length };
+}
+
+// The open unit when it is a fix unit only rebased onto its moved base, with no task commits; else null.
+function rebaseOnlyUnit(root) {
+  if (!unitIsOpen(root)) return null;
+  const unit = readUnitOrRefuse(root);
+  return unitCommits(root, unit).length === 0 && isPureRebase(unit) ? unit : null;
+}
+
+// What a human approves for a pure rebase is the rewritten HEAD the question showed: a commit since then is not approved.
+function rebaseBinding(root, shown) {
+  const head = headOf(root);
+  if (shown?.headSha !== undefined && shown.headSha !== head) throw new Refusal(`HEAD moved since the question: G:publish was shown ${shown.headSha.slice(0, 7)} and HEAD is ${head.slice(0, 7)}, so nothing was approved`);
+  return { headSha: head };
+}
+
+// A fix unit only rebased onto its moved base has no draft and no task commits: what G:publish decides is the force push
+// of a rewritten published branch, which always needs a human, under any policy. The human types the approve line, since
+// there is no draft body to bind an in-session answer to.
+function pureRebaseAsk(contract, path, ledger, root) {
+  if (dueGate(gatesFor(contract, ledger.taskType), ledger)?.name !== PUBLISH_GATE || isRefreshRun(ledger)) return null;
+  const unit = rebaseOnlyUnit(root);
+  if (unit === null) return null;
+  const reason = `${rewrittenBranch(unit)} of ${unit.fixOf}, and it has no other change: the new head is ${headOf(root).slice(0, 7)}, and the push is leased on the old one`;
+  updateLedger(path, (open) => ({ ...open, needsHuman: { gate: PUBLISH_GATE, reason, seq: open.seq + 1, askedAt: new Date().toISOString(), shown: { headSha: headOf(root), base: unit.base, target: unit.base }, question: { question: `${reason}. To push it, type: ${approveCommand(root, PUBLISH_GATE)}`, header: "Publish", options: [], multiSelect: false } } }));
+  return { ok: true, result: "needs-human-command", gate: PUBLISH_GATE, reason, humanCommand: approveCommand(root, PUBLISH_GATE) };
 }
 
 // A unit with no commits past its base has nothing to publish (D19): the gate is skipped and no approval is recorded.
@@ -753,7 +781,7 @@ function approved(ledger, gate, root) {
   }
   // The question's shown HEAD binds the answer here as it does in the tap: a commit since then is not approved.
   const shown = ledger.needsHuman?.gate === gate ? ledger.needsHuman.shown : null;
-  const binding = gate === PUBLISH_GATE ? refusing(() => publishBinding(root, ledger, shown)) : undefined;
+  const binding = gate !== PUBLISH_GATE ? undefined : rebaseOnlyUnit(root) ? rebaseBinding(root, shown) : refusing(() => publishBinding(root, ledger, shown));
   return repeatedAfter(contract, recordApproval(ledger, gate, gates, binding), gate, root);
 }
 
@@ -2674,18 +2702,21 @@ function publish(args) {
   const mode = gitConfig.pr?.publish;
   // The body bytes and the draft are read once: what the approval is checked against is what gh gets.
   const bound = commits.length === 0 ? null : readBound(root, ledger);
+  // A fix unit only rebased onto its moved base has no draft to bind: what goes out is HEAD, its rewritten branch.
+  const rebaseOnly = commits.length === 0 && isPureRebase(unit);
   const voidReason = bound === null ? null : refusing(() => publishVoidReason(ledger, root, bound.current));
   const facts = {
     unit, runStop: ledger.stop, publishMode: mode, coordination: bound?.draft.coordination ?? null, commits, changedConfigs: changedConfigs({ ...unit, acceptedConfigHash: keptAcceptedConfigHash(root, unit) }, root), approval: publishApproval(ledger), voidReason, lint: bound === null ? null : publishLint(root, bound.current.bodyHash),
     taskRunOpen: !isPublishRun(ledger), runSuite: ledger.tests?.full === undefined ? null : { passed: ledger.tests.full.passed, head: ledger.tests.full.head },
-    ...(bound === null || mode === "none" ? {} : publishingFacts(root, unit, gitConfig, bound.current.headSha)),
+    ...(rebaseOnly ? { approvedHead: ledger.gates[PUBLISH_GATE]?.headSha ?? null } : {}),
+    ...(mode === "none" ? {} : bound !== null ? publishingFacts(root, unit, gitConfig, bound.current.headSha) : rebaseOnly ? publishingFacts(root, unit, gitConfig, headOf(root)) : {}),
   };
   Object.assign(facts, suiteTreesOf(root, facts));
   if (voidReason !== null) updateLedger(path, (current) => voidPublish(current, voidReason));
   const plan = publishSteps(facts);
   if (plan.refusals.length > 0) throw new Refusal(`not published: ${plan.refusals.join("; ")}`);
   // publishSteps only emits a push in a plan that also has open-pr, so open-pr alone marks a publishing plan.
-  if (plan.steps.some((step) => step.do === "open-pr")) assertBaseCurrent(root, unit, gitConfig);
+  if (plan.steps.some((step) => step.do === "open-pr") || rebaseOnly) assertBaseCurrent(root, unit, gitConfig);
   const missing = missingDraftLabels(root, unit, gitConfig, plan.steps, bound);
   if (missing.length > 0) stopForMissingLabels(path, missing, "nothing was pushed or opened");
   if (plan.steps.some((step) => ["push", "open-pr", "comment"].includes(step.do))) {

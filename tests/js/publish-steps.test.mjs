@@ -3,7 +3,7 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 
 import { newTaskRecord } from "../../shared-node/unit.mjs";
-import { NO_COMMITS_REASON, isSpikeTask, PR_URL, branchShapeProblem, evidenceRefusals, foreignPrReason, publishSteps, pushArgv, unitHasLensRecords, unitRefPrefix } from "../../shared-node/publish.mjs";
+import { NO_COMMITS_REASON, rewrittenBranch, isSpikeTask, PR_URL, branchShapeProblem, evidenceRefusals, foreignPrReason, publishSteps, pushArgv, unitHasLensRecords, unitRefPrefix } from "../../shared-node/publish.mjs";
 
 const HEAD = "a".repeat(40);
 const OLD = "b".repeat(40);
@@ -321,3 +321,52 @@ describe("publish-spike-and-full-suite", () => {
     assert.match(reason, /pb human config apply/);
   });
 });
+
+// A fix unit whose branch was only rebased onto its moved base (pb unit fix, then pb unit status): no task commits, yet
+// the rewritten branch must reach its PR. Only a human's approval sends it, leased on the PR head pb rebased from.
+describe("publishSteps: a pure rebase of a published branch", () => {
+  const BEFORE = "c".repeat(40);
+  const rebasedUnit = { branch: "feat/x", tasks: [], commits: [], fixOf: "https://github.com/o/r/pull/3", pr: { url: "https://github.com/o/r/pull/3" }, rebased: { onto: "main", parentFrom: "d".repeat(40), parentTo: "e".repeat(40), headBefore: BEFORE }, rebaseSuite: { passed: true, head: HEAD } };
+  const rebaseFacts = (over = {}) => facts({ unit: rebasedUnit, commits: [], coordination: null, lint: null, remoteSha: BEFORE, approvedHead: HEAD, ...over });
+
+  test("pushes HEAD with a lease on the PR head it was rebased from, then closes as published", () => {
+    const plan = publishSteps(rebaseFacts());
+
+    assert.deepEqual(plan.refusals, []);
+    assert.deepEqual(stepNames(plan), ["push", "delete-refs", "close"]);
+    assert.deepEqual(plan.steps[0], { do: "push", sha: HEAD, branch: "feat/x", leaseFrom: BEFORE });
+    assert.equal(plan.steps.at(-1).result, "published");
+  });
+
+  test("an auto pass is not enough: the rewrite waits for a human", () => {
+    assert.match(publishSteps(rebaseFacts({ approval: "auto" })).refusals.join("; "), /only with a human's approval/);
+  });
+
+  test("a remote that moved since the rebase is refused, so nothing pushed since is lost", () => {
+    const plan = publishSteps(rebaseFacts({ remoteSha: OLD }));
+
+    assert.match(plan.refusals.join("; "), /someone pushed since/);
+    assert.deepEqual(plan.steps, []);
+  });
+
+  test("no full suite at HEAD after the rebase is refused", () => {
+    assert.match(publishSteps(rebaseFacts({ unit: { ...rebasedUnit, rebaseSuite: { passed: true, head: OLD } } })).refusals.join("; "), /no full suite passed at HEAD/);
+  });
+
+  test("an approval of another HEAD does not send this one", () => {
+    assert.match(publishSteps(rebaseFacts({ approvedHead: OLD })).refusals.join("; "), /HEAD moved since the approval/);
+  });
+
+  test("a rebased fix unit with task commits of its own pushes with the same lease", () => {
+    const plan = publishSteps(facts({ unit: { ...rebasedUnit, tasks: [task()], commits: [HEAD] }, remoteSha: BEFORE }));
+
+    assert.deepEqual(plan.refusals, []);
+    assert.deepEqual(plan.steps[0], { do: "push", sha: HEAD, branch: "feat/x", leaseFrom: BEFORE });
+  });
+
+  test("G:publish names a rewritten published branch as a reason to ask a human, under any policy", () => {
+    assert.match(rewrittenBranch(rebasedUnit), /feat\/x was rebased onto main.*force-push/);
+    assert.equal(rewrittenBranch({ branch: "feat/x", tasks: [], commits: [] }), null);
+  });
+});
+
