@@ -2247,11 +2247,12 @@ function status(args) {
 
 // The open unit's worktree path, or null when no unit is open, its record is unreadable, or it was opened the old way.
 function unitWorktreeOf(root) {
-  if (!unitIsOpen(root)) return null;
   try {
     return readUnit(root).worktree ?? null;
-  } catch {
-    return null;
+  } catch (e) {
+    // readUnit refuses with PrLintRunRefused for a missing or unreadable record; anything else is a real failure.
+    if (e instanceof PrLintRunRefused) return null;
+    throw e;
   }
 }
 
