@@ -15,8 +15,9 @@ export function refuse(reason) {
 }
 
 export function unitStatus({ unit, remote, baseTip, dependencyState, unstackedBase, unstackedTip, headContains }) {
-  // A fix of a published pull request (pb unit fix) starts at the PR's own head: its base is the PR's business.
-  if (unit.fixOf) return { status: "current" };
+  // A fix of a published pull request (pb unit fix) starts at the PR's own head (baseSha). The branch sits on its PR's
+  // base at fixBase: when that base moves (the PR below it in a stack changed), the whole branch is rebased onto it.
+  if (unit.fixOf) return fixStatus({ unit, remote, baseTip, headContains });
   if (unit.stackedOn) {
     if (dependencyState === "CLOSED") refuse(`${unit.stackedOn.unit}'s PR was closed without merging`);
     if (dependencyState !== "OPEN" && dependencyState !== "MERGED") {
@@ -42,4 +43,11 @@ export function unitStatus({ unit, remote, baseTip, dependencyState, unstackedBa
   if (baseTip === unit.baseSha) return { status: "current" };
   if (headContains(baseTip)) return { status: "reconciled", base: unit.base, baseSha: baseTip, unstack: false };
   return rebaseNeeded("moved", unit.base, baseTip);
+}
+
+// A fix unit recorded before fixBase existed, or whose base is gone, is left where it is, as before.
+function fixStatus({ unit, remote, baseTip, headContains }) {
+  if (typeof unit.fixBase !== "string" || baseTip === null || baseTip === unit.fixBase) return { status: "current" };
+  if (headContains(baseTip)) return { status: "reconciled", base: unit.base, fixBase: baseTip, fixRebased: true, unstack: false };
+  return { status: "moved", base: unit.base, from: unit.fixBase, to: baseTip, recipe: rebaseRecipe({ remote, base: unit.base, from: unit.fixBase, branch: unit.branch }) };
 }

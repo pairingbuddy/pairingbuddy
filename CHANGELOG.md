@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A RED with nothing to write no longer stops the run: implement-tests names the existing tests that already cover the case, pb runs them, and when they pass the test is covered by them and its GREEN skipped.
+- `pb unit fix` on a stacked branch records where the branch sits on its PR's base, so `pb unit status` rebases it when that base moves. A rebased fix unit publishes to its PR, with or without task commits of its own, after a human's approval at G:publish, pushed leased on the PR head it was rebased from.
 - pb posts no pull request comment the human did not see. The publish question shows the exact comment and its publish choice says it posts it as you; after an auto pass pb posts no comment and the report's NEEDS YOU gives its text and the `gh pr comment` line to post it; a drafter's note about its own draft or its approval is never posted; and a session's own `gh pr comment`, `gh issue comment` or `gh pr review` is denied.
 - With no human, the session that published a unit is told to open the plan's next unit when it ends its turn there, and is told again and its stall kept ("open the next unit") as at any other step. Where the plan stops (a [HUMAN] task, the plan done) it is told nothing, and a session with a human is never told.
 - A stall shows in the pane and the band as WAITING FOR YOU, with the step the session stopped on and what to do, until the run moves past it. `pb status` names it too. A stall with a unit open and no run is kept in `run/stall.json`, shown the same way, and cleared when a run opens or the unit moves on.

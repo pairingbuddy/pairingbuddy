@@ -17,7 +17,7 @@ const COVERAGE_FIELDS = ["status", "scenarios_covered", "scenarios_total", "test
 const AGENTS = [
   { name: "enumerate-scenarios-and-test-cases", paths: ["test_config", "human_guidance"], fields: ["pb_key", "ambiguity", "notes", "scenarios"], optional: ["final_checks"], legacy: ".pairingbuddy/scenarios.json", legacySchema: "scenarios.schema.json" },
   { name: "create-test-placeholders", paths: ["scenarios", "test_config", "human_guidance", "tests", "coverage_report"], fields: [...FILE_FIELDS, "tests"], legacy: ".pairingbuddy/tests.json", legacySchema: "tests.schema.json" },
-  { name: "implement-tests", paths: ["tests", "scenarios", "test_config", "human_guidance"], fields: FILE_FIELDS, legacy: ".pairingbuddy/test-state.json", legacySchema: "test-state.schema.json" },
+  { name: "implement-tests", paths: ["tests", "scenarios", "test_config", "human_guidance"], fields: FILE_FIELDS, optional: ["already_covered"], legacy: ".pairingbuddy/test-state.json", legacySchema: "test-state.schema.json" },
   { name: "implement-code", paths: ["tests", "test_config", "human_guidance"], fields: FILE_FIELDS, legacy: ".pairingbuddy/code-state.json", legacySchema: "code-state.schema.json" },
   { name: "identify-test-issues", paths: ["tests", "test_config", "human_guidance"], fields: ISSUE_FIELDS, legacy: ".pairingbuddy/test-issues.json", legacySchema: "issues.schema.json" },
   { name: "identify-code-issues", paths: ["code", "test_config", "human_guidance"], fields: ISSUE_FIELDS, legacy: ".pairingbuddy/code-issues.json", legacySchema: "issues.schema.json" },
@@ -273,3 +273,11 @@ for (const name of ["refactor-tests", "refactor-code"]) {
     assert.ok(sentences.some((sentence) => /never use it to report what you did, found or chose/i.test(sentence) && !/\b(except|unless|apart from|other than)\b/i.test(sentence)), "the never-report rule has no exception");
   });
 }
+
+test("implement-tests: with nothing to write, it names the existing tests that cover the case and never returns nothing", () => {
+  const text = textOf({ name: "implement-tests" });
+
+  assert.match(text, /already_covered/);
+  assert.match(text, /never return nothing/i);
+  assert.match(text, /take the placeholder out/i);
+});

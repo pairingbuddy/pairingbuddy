@@ -677,7 +677,20 @@ function coveredItems({ task }) {
   const perTest = taskLedgerOf(task).tests.perTest;
   return Object.entries(perTest)
     .filter(([, record]) => record?.covered?.done === true)
-    .map(([id, record]) => `<li>${record.covered.guard === NO_HUMAN_GUARD ? guardWords(id) : `Check by hand: the test ${escape(shortName(id))} passed before any new code was written, so it never failed first.`}</li>`);
+    .map(([id, record]) => `<li>${coveredWords(id, record.covered)}</li>`);
+}
+
+// A test with nothing to write: existing tests already check its case, and pb ran them before taking that.
+const EXISTING_GUARD = "existing";
+const existingWords = (id, { existing = [], reason = "" }) => {
+  const names = existing.map(({ test_function: name, test_file: file }) => `${name} in ${file}`).join(", ");
+  return `Look over: nothing was written for the test ${escape(shortName(id))}, because existing tests already cover it (${escape(names)}): ${escape(reason)}. pb ran them and they pass.`;
+};
+
+function coveredWords(id, covered) {
+  if (covered.guard === NO_HUMAN_GUARD) return guardWords(id);
+  if (covered.guard === EXISTING_GUARD) return existingWords(id, covered);
+  return `Check by hand: the test ${escape(shortName(id))} passed before any new code was written, so it never failed first.`;
 }
 
 const COVERAGE_ROLE = "verify-test-coverage";

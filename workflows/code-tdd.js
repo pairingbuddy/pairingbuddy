@@ -125,6 +125,46 @@ const TESTS_SCHEMA = {
         "type": "string",
         "pattern": "^(?!/)"
       }
+    },
+    "already_covered": {
+      "type": "object",
+      "description": "Only when there is nothing to write: the behaviour is already there and existing tests already check this test case (for example a rebase that adds no behaviour). Name those tests, take the placeholder out of its file and list the file. pb runs the named tests; when they pass, the test is covered by them and its GREEN is skipped. Leave it out otherwise",
+      "required": [
+        "existing_tests",
+        "reason"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "existing_tests": {
+          "type": "array",
+          "minItems": 1,
+          "description": "Each existing test that checks this test case",
+          "items": {
+            "type": "object",
+            "required": [
+              "test_file",
+              "test_function"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "test_file": {
+                "type": "string",
+                "pattern": "^(?!/)",
+                "description": "Repo-relative path of the test file"
+              },
+              "test_function": {
+                "type": "string",
+                "description": "The test's name, as the runner selects it"
+              }
+            }
+          }
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "description": "In plain words, why these tests already cover the case"
+        }
+      }
     }
   },
   "additionalProperties": false

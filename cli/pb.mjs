@@ -20,7 +20,7 @@ import { doctorWarnings } from "../shared-node/git-doctor.mjs";
 import { outsideGlobs } from "../shared-node/glob-match.mjs";
 import { PlanRefused, boxesUnder, planFile, replaceFile, tickPlanBox, withHandDone, withSkipped, writePrLine } from "../shared-node/plan-boxes.mjs";
 import { humanTasksLeft } from "../shared-node/plan-text.mjs";
-import { KEPT_LOCAL_REASON, NO_COMMITS_REASON, PR_URL, branchShapeProblem, foreignPrReason, prCreateArgv, prEditArgv, prRefreshViewArgv, prViewArgv, publishSteps, pushArgv, recordedSuites, recordedTasks, refreshPrReason, targetBranch, untickedTasks, upstreamArgv, unitRefPrefix } from "../shared-node/publish.mjs";
+import { KEPT_LOCAL_REASON, NO_COMMITS_REASON, PR_URL, isPureRebase, rewrittenBranch, branchShapeProblem, foreignPrReason, prCreateArgv, prEditArgv, prRefreshViewArgv, prViewArgv, publishSteps, pushArgv, recordedSuites, recordedTasks, refreshPrReason, targetBranch, untickedTasks, upstreamArgv, unitRefPrefix } from "../shared-node/publish.mjs";
 import { UnitStatusRefused, unitStatus as baseStatusOf } from "../shared-node/unit-status.mjs";
 import { remapCommits } from "../shared-node/rebase-map.mjs";
 import { UnitRefused, newTaskRecord, newUnit, renderBranch } from "../shared-node/unit.mjs";
@@ -590,6 +590,8 @@ function gateEval(args) {
   const answered = answeredGate(gatesFor(contract, current.taskType), current);
   if (answered !== undefined && answered.answer === "stop") return askGoOn(path, answered, root);
   if (answered !== undefined) return answeredResult(answered, current, root);
+  const rebase = pureRebaseAsk(contract, path, current, root);
+  if (rebase !== null) return rebase;
   const voided = refusing(() => publishVoidReason(current, root));
   const standing = voided === null ? current : voidPublish(current, voided);
   const skipped = publishSkip(contract, standing, root);
@@ -658,6 +660,32 @@ function deferFinalChecks(root, gate, path, contract) {
   if (!Array.isArray(finalChecks) || finalChecks.length === 0) return {};
   deferQuestionsInUnit(root, { gate, task: ledger.task, doubts: [finalChecksDoubt(finalChecks)] });
   return { finalChecks: finalChecks.length };
+}
+
+// The open unit when it is a fix unit only rebased onto its moved base, with no task commits; else null.
+function rebaseOnlyUnit(root) {
+  if (!unitIsOpen(root)) return null;
+  const unit = readUnitOrRefuse(root);
+  return unitCommits(root, unit).length === 0 && isPureRebase(unit) ? unit : null;
+}
+
+// What a human approves for a pure rebase is the rewritten HEAD the question showed: a commit since then is not approved.
+function rebaseBinding(root, shown) {
+  const head = headOf(root);
+  if (shown?.headSha !== undefined && shown.headSha !== head) throw new Refusal(`HEAD moved since the question: G:publish was shown ${shown.headSha.slice(0, 7)} and HEAD is ${head.slice(0, 7)}, so nothing was approved`);
+  return { headSha: head };
+}
+
+// A fix unit only rebased onto its moved base has no draft and no task commits: what G:publish decides is the force push
+// of a rewritten published branch, which always needs a human, under any policy. The human types the approve line, since
+// there is no draft body to bind an in-session answer to.
+function pureRebaseAsk(contract, path, ledger, root) {
+  if (dueGate(gatesFor(contract, ledger.taskType), ledger)?.name !== PUBLISH_GATE || isRefreshRun(ledger)) return null;
+  const unit = rebaseOnlyUnit(root);
+  if (unit === null) return null;
+  const reason = `${rewrittenBranch(unit)} of ${unit.fixOf}, and it has no other change: the new head is ${headOf(root).slice(0, 7)}, and the push is leased on the old one`;
+  updateLedger(path, (open) => ({ ...open, needsHuman: { gate: PUBLISH_GATE, reason, seq: open.seq + 1, askedAt: new Date().toISOString(), shown: { headSha: headOf(root), base: unit.base, target: unit.base }, question: { question: `${reason}. To push it, type: ${approveCommand(root, PUBLISH_GATE)}`, header: "Publish", options: [], multiSelect: false } } }));
+  return { ok: true, result: "needs-human-command", gate: PUBLISH_GATE, reason, humanCommand: approveCommand(root, PUBLISH_GATE) };
 }
 
 // A unit with no commits past its base has nothing to publish (D19): the gate is skipped and no approval is recorded.
@@ -753,7 +781,7 @@ function approved(ledger, gate, root) {
   }
   // The question's shown HEAD binds the answer here as it does in the tap: a commit since then is not approved.
   const shown = ledger.needsHuman?.gate === gate ? ledger.needsHuman.shown : null;
-  const binding = gate === PUBLISH_GATE ? refusing(() => publishBinding(root, ledger, shown)) : undefined;
+  const binding = gate !== PUBLISH_GATE ? undefined : rebaseOnlyUnit(root) ? rebaseBinding(root, shown) : refusing(() => publishBinding(root, ledger, shown));
   return repeatedAfter(contract, recordApproval(ledger, gate, gates, binding), gate, root);
 }
 
@@ -1682,6 +1710,14 @@ const withCovered = (id, { exitCodes, timedOut, excerpt, head }, after, guard = 
 const GUARD_REASONS = {
   "no-human": "it passed before any code twice, and no human was there to decide",
   human: "kept as a regression guard: your choice, after its stop showed it passed before any code",
+  // Nothing was written: existing tests already check the case, and pb ran them (existingCoveredCheckpoint).
+  existing: "nothing to write: existing tests already cover it",
+};
+
+const guardReason = (covered) => {
+  if (covered.guard !== "existing") return GUARD_REASONS[covered.guard];
+  const names = (Array.isArray(covered.existing) ? covered.existing : []).map(({ test_function: name, test_file: file }) => `${name} in ${file}`).join(", ");
+  return `${GUARD_REASONS.existing} (${names}), and pb ran them`;
 };
 
 // Kept and committed as a test, with its GREEN skipped: the human sees it in the report and pb status.
@@ -1691,6 +1727,57 @@ function coveredCheckpoint(context, plan, head, id, record, after, guard = null)
   return { ...done, outcome: "covered", after };
 }
 
+// RED's agent may find nothing to write: the behaviour is already there and existing tests check it (a rebase, a test an
+// earlier change wrote). Its return names those tests in already_covered. Only a return that says so takes that path.
+function alreadyCoveredClaim(root, key) {
+  try {
+    const claim = JSON.parse(readFileSync(join(artifactsDirOf(root), `${key}.json`), "utf8"))?.already_covered;
+    return claim === undefined || claim === null ? null : claim;
+  } catch {
+    return null;
+  }
+}
+
+// The placeholder is still in its file while the file names its test function.
+function placeholderStillIn(root, row) {
+  try {
+    return new RegExp(`\\b${row.test_function.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(readFileSync(join(root, row.test_file), "utf8"));
+  } catch {
+    return false;
+  }
+}
+
+// The claim stands only on pb's own run: every existing test it names runs and passes, and the placeholder is out of its
+// file. Then the test is covered by them (guard "existing"), its GREEN is skipped, and the placeholder's removal commits.
+async function existingCoveredCheckpoint(context, config, row, claim) {
+  const { root, ledger } = context;
+  const id = row.test_id;
+  const existing = Array.isArray(claim.existing_tests) ? claim.existing_tests.filter((t) => typeof t?.test_file === "string" && typeof t?.test_function === "string") : [];
+  if (existing.length === 0 || typeof claim.reason !== "string" || claim.reason.trim() === "") {
+    throw new Refusal(`test ${id} says it is already covered, but already_covered names no existing test (test_file and test_function) or gives no reason, so nothing was committed`);
+  }
+  if (placeholderStillIn(root, row)) throw new Refusal(`test ${id} says it is already covered, but its placeholder ${row.test_function} is still in ${row.test_file}. Take the placeholder out and list the file, so nothing was committed`);
+  const rows = existing.map((t, i) => ({ ...row, test_id: `${id}~existing${i + 1}`, test_file: t.test_file, test_function: t.test_function }));
+  const plans = rows.map((r) => testPlan(config, r));
+  const head = headOf(root);
+  const ran = await suiteRecord(plans, root, ledger.stage);
+  const none = ran.runs.map((run, i) => ranNoTest(plans[i], run, rows[i])).map((why, i) => (why === null ? null : `${existing[i].test_function} in ${existing[i].test_file} ran no test: ${why}`)).filter(Boolean);
+  const record = { exitCodes: ran.runs.map(({ exitCode }) => exitCode), timedOut: ran.runs.some(({ timedOut }) => timedOut), excerpt: ran.runs.map(({ excerpt }) => excerpt).join("\n").slice(-EXCERPT_TAIL), head };
+  if (!ran.passed || none.length > 0) {
+    recordCycleRun(context, row, { ...record, passed: false });
+    throw new Refusal(`test ${id} says it is already covered, but the existing tests it names do not pass, so nothing was committed. ${[failedRunsText(ran.runs, rows), ...none].filter(Boolean).join("\n\n")}`);
+  }
+  recordCycleRun(context, row, { ...record, passed: true });
+  const plan = planFor(context, { testDirectories: [testDirectoryOf(config, row)], testFile: row.test_file });
+  const evidence = (sha) => (current) => {
+    const withIt = withCovered(id, record, null, "existing")(sha)(current);
+    const entry = perTestOf(withIt, id);
+    return withPerTest(withIt, id, { ...entry, covered: { ...entry.covered, existing, reason: claim.reason } });
+  };
+  const done = plan === null ? noChange(context, evidence(null)) : commitPlan(context, plan, head, evidence);
+  return { ...done, outcome: "covered", after: null };
+}
+
 // The run decides, and the key decides what runs. Nothing a caller says reaches the selection.
 async function cycleCheckpoint(context) {
   const { step, key, root, ledger } = context;
@@ -1698,6 +1785,8 @@ async function cycleCheckpoint(context) {
   const config = readTestConfig(root, ledger.configHash);
   const row = selectedRow(context, config, id);
   assertCycleOrder(step, id, perTestOf(ledger, id));
+  const claim = step === "red" ? alreadyCoveredClaim(root, key) : null;
+  if (claim !== null) return existingCoveredCheckpoint(context, config, row, claim);
   const test = testPlan(config, row);
   const plan = planFor(context, { testDirectories: [testDirectoryOf(config, row)], testFile: row.test_file });
   const head = headOf(root);
@@ -1724,6 +1813,13 @@ async function cycleCheckpoint(context) {
   return commitPlan(context, plan, head, (sha) => withCycleDone(step, id, sha));
 }
 
+// A test covered by existing tests has no test of its own left: those existing tests are what checks it.
+function checkedRowsOf(ledger, row) {
+  const existing = perTestOf(ledger, row.test_id).covered?.existing;
+  if (!Array.isArray(existing) || existing.length === 0) return [row];
+  return existing.map((t, i) => ({ ...row, test_id: `${row.test_id}~existing${i + 1}`, test_file: t.test_file, test_function: t.test_function }));
+}
+
 // What a cycle closed: RED and GREEN both done, or a covered pass. A row still at its placeholder fails by design.
 const isClosedCycle = ({ red, green, covered }) => covered?.done === true || (red?.done === true && green?.done === true);
 
@@ -1731,7 +1827,7 @@ const isClosedCycle = ({ red, green, covered }) => covered?.done === true || (re
 // waiting for their RED, which fail by design. A failed run is evidence, so it lands in the ledger before the refusal.
 // key: where the run lands in ledger.tests (refactor, or closed for a GREEN's check of the earlier tests).
 async function requireClosedTestsPass({ root, path, ledger }, config, rows, key = "refactor") {
-  const closedRows = rows.filter(({ test_id: id }) => isClosedCycle(perTestOf(ledger, id)));
+  const closedRows = rows.filter(({ test_id: id }) => isClosedCycle(perTestOf(ledger, id))).flatMap((row) => checkedRowsOf(ledger, row));
   if (closedRows.length === 0) return;
   const plans = closedRows.map((row) => testPlan(config, row));
   const head = headOf(root);
@@ -2510,7 +2606,7 @@ function taskEnd(args) {
   const cut = (Array.isArray(ledger.tests?.cut) ? ledger.tests.cut : []).map(({ id, reason }) => ({ id, reason }));
   // So are the tests kept as regression guards: by pb with nobody to decide (redPassesWithNoHuman), or by the human after
   // its stop (stopRedPasses).
-  const guards = Object.entries(ledger.tests?.perTest ?? {}).filter(([, record]) => Object.hasOwn(GUARD_REASONS, record?.covered?.guard)).map(([id, record]) => ({ id, reason: GUARD_REASONS[record.covered.guard] }));
+  const guards = Object.entries(ledger.tests?.perTest ?? {}).filter(([, record]) => Object.hasOwn(GUARD_REASONS, record?.covered?.guard)).map(([id, record]) => ({ id, reason: guardReason(record.covered) }));
   appendTaskRecord(opened);
   const dir = taskDirOf(root);
   keepRun(join(root, ".pairingbuddy", "run"));
@@ -2606,18 +2702,21 @@ function publish(args) {
   const mode = gitConfig.pr?.publish;
   // The body bytes and the draft are read once: what the approval is checked against is what gh gets.
   const bound = commits.length === 0 ? null : readBound(root, ledger);
+  // A fix unit only rebased onto its moved base has no draft to bind: what goes out is HEAD, its rewritten branch.
+  const rebaseOnly = commits.length === 0 && isPureRebase(unit);
   const voidReason = bound === null ? null : refusing(() => publishVoidReason(ledger, root, bound.current));
   const facts = {
     unit, runStop: ledger.stop, publishMode: mode, coordination: bound?.draft.coordination ?? null, commits, changedConfigs: changedConfigs({ ...unit, acceptedConfigHash: keptAcceptedConfigHash(root, unit) }, root), approval: publishApproval(ledger), voidReason, lint: bound === null ? null : publishLint(root, bound.current.bodyHash),
     taskRunOpen: !isPublishRun(ledger), runSuite: ledger.tests?.full === undefined ? null : { passed: ledger.tests.full.passed, head: ledger.tests.full.head },
-    ...(bound === null || mode === "none" ? {} : publishingFacts(root, unit, gitConfig, bound.current.headSha)),
+    ...(rebaseOnly ? { approvedHead: ledger.gates[PUBLISH_GATE]?.headSha ?? null } : {}),
+    ...(mode === "none" ? {} : bound !== null ? publishingFacts(root, unit, gitConfig, bound.current.headSha) : rebaseOnly ? publishingFacts(root, unit, gitConfig, headOf(root)) : {}),
   };
   Object.assign(facts, suiteTreesOf(root, facts));
   if (voidReason !== null) updateLedger(path, (current) => voidPublish(current, voidReason));
   const plan = publishSteps(facts);
   if (plan.refusals.length > 0) throw new Refusal(`not published: ${plan.refusals.join("; ")}`);
   // publishSteps only emits a push in a plan that also has open-pr, so open-pr alone marks a publishing plan.
-  if (plan.steps.some((step) => step.do === "open-pr")) assertBaseCurrent(root, unit, gitConfig);
+  if (plan.steps.some((step) => step.do === "open-pr") || rebaseOnly) assertBaseCurrent(root, unit, gitConfig);
   const missing = missingDraftLabels(root, unit, gitConfig, plan.steps, bound);
   if (missing.length > 0) stopForMissingLabels(path, missing, "nothing was pushed or opened");
   if (plan.steps.some((step) => ["push", "open-pr", "comment"].includes(step.do))) {
@@ -2997,15 +3096,17 @@ async function unitStatus() {
 
 async function reconcileUnit(root, unit) {
   const gitConfig = loadGitConfigOrRefuse(root);
-  const result = rebasedWhenItCan(root, unit, gitConfig, baseStatusFor(root, unit, gitConfig));
-  refuseRebaseNeeded(unit, result);
-  if (result.status === "current") {
+  const result0 = rebasedWhenItCan(root, unit, gitConfig, baseStatusFor(root, unit, gitConfig));
+  refuseRebaseNeeded(unit, result0);
+  if (result0.status === "current") {
     const adopted = adoptHumanCommits(root, unit);
     return { ok: true, status: "current", base: unit.base, baseSha: unit.baseSha, ...(adopted.length > 0 && { adopted }) };
   }
+  const result = result0.fixRebased ? { ...result0, baseSha: rebasedPrHead(root, unit, result0.fixBase) } : result0;
   const hasTasks = unit.tasks.length > 0;
   const { unit: unitAfterRemap, adopted } = hasTasks ? remappedUnit(root, unit, result) : { unit, adopted: [] };
-  const suite = hasTasks ? await rebaseSuiteOf(root, unit) : null;
+  // A rebased fix unit has new commits for its whole PR, so the full suite runs even with no task of its own.
+  const suite = hasTasks || result.fixRebased ? await rebaseSuiteOf(root, unit) : null;
   const rebaseSuite = suite === null ? {} : { rebaseSuite: suite.rebaseSuite };
   writeJsonAtomic(unitPathOf(root), { ...reconciledUnit(unitAfterRemap, result), ...rebaseSuite });
   // The failed run is evidence, so it lands in the unit before the refusal.
@@ -3181,10 +3282,26 @@ function refuseRebaseNeeded(unit, result) {
   if (result.status === "merged") refuse(`${unit.stackedOn.unit}'s PR merged, so the unit moves onto ${result.base} at ${result.to}`);
 }
 
-// The unit record after a reconcile: the new base and tip, and stackedOn dropped only when the unit unstacks.
+// The unit record after a reconcile: the new base and tip, and stackedOn dropped only when the unit unstacks. A rebased
+// fix unit also moves fixBase and keeps, in rebased, the parent it moved across and the PR head the remote still has.
 function reconciledUnit(unit, result) {
   const { stackedOn, ...unstacked } = unit;
-  return { ...(result.unstack ? unstacked : unit), base: result.base, baseSha: result.baseSha };
+  const moved = { ...(result.unstack ? unstacked : unit), base: result.base, baseSha: result.baseSha };
+  if (!result.fixRebased) return moved;
+  const rebased = { onto: result.base, parentFrom: unit.rebased?.parentFrom ?? unit.fixBase, parentTo: result.fixBase, headBefore: unit.rebased?.headBefore ?? unit.baseSha };
+  return { ...moved, fixBase: result.fixBase, rebased };
+}
+
+// The PR head's copy after a fix unit's rebase: the newest PR commit whose change is still in the rebased range. A PR
+// whose every change the new base already holds starts at the base itself.
+function rebasedPrHead(root, unit, newBase) {
+  const lines = (args) => (tryGit(root, args) ?? "").split("\n").filter(Boolean);
+  const byPatch = new Map(lines(["rev-list", "--reverse", `${newBase}..HEAD`]).map((sha) => [patchIdOf(root, sha), sha]));
+  for (const old of lines(["rev-list", `${unit.fixBase}..${unit.baseSha}`])) {
+    const hit = byPatch.get(patchIdOf(root, old));
+    if (hit !== undefined) return hit;
+  }
+  return newBase;
 }
 
 // A plain call opens the template branch; --branch names another. The CLI reads no gate policy and asks nobody to confirm.
@@ -3256,7 +3373,9 @@ function unitFix(args) {
   // Commits already made past the PR's head are part of the fix: pb unit status adopts them.
   const head = view.headRefOid;
   if (tryGit(root, ["merge-base", "--is-ancestor", head, "HEAD"]) === null) throw new Refusal(`HEAD does not hold ${view.url}'s head ${String(head).slice(0, 7)}, so no unit was opened. Get the pull request's commits first (git pull --ff-only)`);
-  const record = { ...newUnit({ branch, base: view.baseRefName, baseSha: head, configHash: validatedConfigHash(root), gitConfigHash: fileHash(gitConfigPath(root)) }), type: branch.split("/")[0], pr: { url: view.url, commented: true }, fixOf: view.url };
+  // Where the branch sits on its PR's base, so a base that moves later (a stacked PR's parent) can be rebased onto.
+  const fixBase = tryGit(root, ["merge-base", `refs/remotes/${gitConfig.remote}/${view.baseRefName}`, "HEAD"]);
+  const record = { ...newUnit({ branch, base: view.baseRefName, baseSha: head, configHash: validatedConfigHash(root), gitConfigHash: fileHash(gitConfigPath(root)) }), type: branch.split("/")[0], pr: { url: view.url, commented: true }, fixOf: view.url, ...(fixBase ? { fixBase } : {}) };
   ensureRunRoot(root);
   writeJsonAtomic(unitPathOf(root), record, { exclusive: true });
   recordHomeRepo(root);
