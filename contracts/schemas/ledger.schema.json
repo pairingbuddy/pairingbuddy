@@ -215,6 +215,18 @@
         }
       }
     },
+    "heldComment": {
+      "description": "A comment pb publish did not post after an auto pass, since no human saw it: its PR, exact text, the file that keeps it, and the gh line the human can run to post it. May be absent.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["url", "text", "file", "command"],
+      "properties": {
+        "url": { "type": "string", "minLength": 1 },
+        "text": { "type": "string", "minLength": 1 },
+        "file": { "type": "string", "minLength": 1 },
+        "command": { "type": "string", "minLength": 1 }
+      }
+    },
     "stalls": {
       "description": "Each turn a session with no human to answer ended while the next step was its own to take, after the Stop hook had told it again as often as it tells: the step it stopped on (action), when (at), which session, and the seq of the write that recorded it. The Stop hook writes them. May be absent.",
       "type": "array",

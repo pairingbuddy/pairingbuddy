@@ -147,3 +147,26 @@ describe("pb publish: a failed comment and retries", () => {
     assert.match(readFileSync(planFile(unit.repo), "utf8"), prLinePattern(unit.branch), "the publish still finished");
   });
 });
+
+describe("pb publish after an auto pass: the comment is held back for the human", () => {
+  test("no gh pr comment runs; the text is kept in a file, publish names the gh pr comment line, and the publish run's kept ledger records it", async () => {
+    const { evalGate } = await import("./publish-fixture.mjs");
+    const { readdirSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const { publishRun } = await import("./publishable-unit-fixture.mjs");
+    const unit = publishRun({ approve: false, mode: "auto", cleanLenses: true, tasks: [{ lenses: { "safety-net": { lenses: ["bugs"], findings: 0 } } }] });
+    assert.equal(evalGate(unit.repo).result, "auto-pass");
+
+    const { gh, result } = publishUnit(unit);
+
+    assert.equal(result.code, 0, `pb publish: ${result.stderr}`);
+    assert.equal(gh.prComments().length, 0, "no comment is posted as the human");
+    const { heldComment, warnings } = JSON.parse(result.stdout);
+    assert.deepEqual(warnings, []);
+    assert.equal(readFileSync(heldComment.file, "utf8"), COORDINATION, "the kept file holds the exact text");
+    assert.equal(heldComment.command, commentCommand(heldComment.file), "the line the human can run");
+    const runs = join(unit.repo.dir, ".pairingbuddy", "reports", "runs");
+    const ledgers = readdirSync(runs).map((id) => JSON.parse(readFileSync(join(runs, id, "ledger.json"), "utf8")));
+    assert.deepEqual(ledgers.map((ledger) => ledger.heldComment).filter(Boolean), [{ url: FAKE_PR_URL, text: COORDINATION, file: heldComment.file, command: heldComment.command }]);
+  });
+});

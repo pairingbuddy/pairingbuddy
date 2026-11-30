@@ -214,10 +214,11 @@ describe("publishSteps: the coordination comment", () => {
     assert.deepEqual(stepNames(plan), ["push", "set-upstream", "open-pr", "plan-line", "delete-refs", "close"]);
   });
 
-  test("An auto pass plans no comment step: only a human who was shown the text lets pb post it as them", () => {
+  test("An auto pass posts no comment: it holds the text back for the human, who alone can post it as themselves", () => {
     const plan = publishSteps(facts({ approval: "auto", unit: { ...facts().unit, tasks: [task({ lenses: { "safety-net": { code: {} } } })] } }));
 
-    assert.deepEqual(stepNames(plan), ["push", "set-upstream", "open-pr", "plan-line", "delete-refs", "close"]);
+    assert.deepEqual(stepNames(plan), ["push", "set-upstream", "open-pr", "hold-comment", "plan-line", "delete-refs", "close"]);
+    assert.equal(plan.steps.find(({ do: name }) => name === "hold-comment").text, "Merge after #2.");
   });
 
   test("When unit.pr records commented: true, publishSteps plans no comment step (open-pr, plan-line, delete-refs, close remain)", () => {

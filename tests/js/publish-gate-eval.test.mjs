@@ -421,15 +421,14 @@ describe("auto-publish-gate-pass", () => {
     assert.equal(Object.hasOwn(record, "lintOk"), false, "no failed-lint marker rides on an auto pass");
     assert.equal(repo.ledger().needsHuman, null);
   });
-  test("a comment to post makes G:publish ask under auto: pb never posts as the human without asking them", () => {
+  test("a comment to post does not stall auto: G:publish passes by itself, and pb publish holds the comment back for the human", () => {
     const { repo, recorded } = publishRepo({ mode: "auto" });
     seedTaskLensRecord(repo, recorded);
 
-    const asked = evalGate(repo);
+    const passed = evalGate(repo);
 
-    assert.equal(asked.result, "needs-human");
-    assert.equal(asked.reason, "a comment would be posted on the pull request as you");
-    assert.equal(Object.hasOwn(repo.ledger().gates, GATE), false, "no auto-pass is recorded");
+    assert.equal(passed.result, "auto-pass");
+    assert.equal(repo.ledger().gates[GATE].source, "auto");
   });
 
   test("open questions on the unit make G:publish ask under auto, with every question shown", () => {

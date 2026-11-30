@@ -236,7 +236,10 @@ export function publishSteps(facts) {
   const reasons = [...evidenceRefusals(facts), ...reasonsOf(BRANCH_CHECKS, facts)];
   if (reasons.length > 0) return refused(reasons);
   const { branch, pr } = facts.unit;
-  const comment = facts.approval === "human" ? postableComment(facts.coordination) : null;
+  // Only a human who answered a question that showed the comment lets pb post it as them; an auto pass holds it back for them.
+  const text = postableComment(facts.coordination);
+  const comment = facts.approval === "human" ? text : null;
+  const held = facts.approval === "human" || text === null || pr?.commented === true ? [] : [{ do: "hold-comment", text }];
   return {
     refusals: [],
     steps: [
@@ -244,6 +247,7 @@ export function publishSteps(facts) {
       { do: "set-upstream", branch },
       { do: "open-pr", recordedUrl: pr?.url ?? null },
       ...(comment === null || pr?.commented === true ? [] : [{ do: "comment", text: comment }]),
+      ...held,
       { do: "plan-line" },
       { do: "delete-refs", prefix: unitRefPrefix(branch) },
       { do: "close", result: "published" },

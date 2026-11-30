@@ -263,7 +263,6 @@ const PLAIN_WHYS = [
   [/approval no longer holds/, "Something changed since your last OK."],
   [/^the PR lint /, "The pull request text has not passed its checks."],
   [/^a pull request refresh is approved by a human/, "Updating a pull request always asks you."],
-  [/^a comment would be posted on the pull request as you/, "Posting a comment as you always asks you."],
   [/^no lens record yet for the safety net/, "Not every task has had its safety-net review."],
   [/^questions for you are open/, "Doubts were set aside for you while the run went on."],
   [/^a config change waits for your answer/, (reason) => `The session proposed a config change while the run went on, which waits for your answer: ${reason.replace(/^a config change waits for your answer: /, "")}.`],
@@ -844,19 +843,8 @@ function proposalsReason(root) {
   return `a config change waits for your answer: ${each}`;
 }
 
-export const autoPublishPasses = (ledger, root) => !isRefreshRun(ledger) && ledger.policy.mode === "auto" && publishLint(root).status === "ok" && unitHasLensRecords(readUnit(root)) && publishQuestionCount(readUnit(root)) === 0 && handDoneTasks(root).length === 0 && handResolved(readUnit(root)) === null && proposalsReason(root) === null && commentReason(ledger, root) === null;
+export const autoPublishPasses = (ledger, root) => !isRefreshRun(ledger) && ledger.policy.mode === "auto" && publishLint(root).status === "ok" && unitHasLensRecords(readUnit(root)) && publishQuestionCount(readUnit(root)) === 0 && handDoneTasks(root).length === 0 && handResolved(readUnit(root)) === null && proposalsReason(root) === null;
 
-// A comment pb would post goes out under the human's account, so no policy passes it for them: they answer a question that shows it.
-const COMMENT_REASON = "a comment would be posted on the pull request as you";
-function commentReason(ledger, root) {
-  let draft;
-  try {
-    draft = readDraftArtifact(root, ledger.stage);
-  } catch {
-    return null;
-  }
-  return postableComment(draft?.coordination) === null ? null : COMMENT_REASON;
-}
 
 // The doubts auto passes deferred to the unit (questions.mjs): G:publish asks them all, under any policy, before anything goes out.
 function questionsReason(ledger, root) {
@@ -871,13 +859,7 @@ export const unitQuestionDoubts = (root) => publishQuestions(readUnit(root)).map
 // Why the publish gate asks whatever the policy says, or null. Under auto it passes once autoPublishPasses holds; any other policy is left to policyReason.
 function publishReason(ledger, root, voided) {
   if (voided === null && autoPublishPasses(ledger, root)) return null;
-  return voided ?? lintReason(root) ?? questionsReason(ledger, root) ?? proposalsReason(root) ?? handDoneReason(root) ?? (isRefreshRun(ledger) ? null : handResolved(readUnit(root))) ?? (isRefreshRun(ledger) ? "a pull request refresh is approved by a human" : null) ?? (ledger.policy.mode === "auto" ? autoMissing(root, ledger) : null);
-}
-
-// Under auto, what kept the gate from passing by itself once nothing above did: a task with no lens record, else the comment.
-function autoMissing(root, ledger) {
-  if (!unitHasLensRecords(readUnit(root))) return "no lens record yet for the safety net";
-  return commentReason(ledger, root) ?? "no lens record yet for the safety net";
+  return voided ?? lintReason(root) ?? questionsReason(ledger, root) ?? proposalsReason(root) ?? handDoneReason(root) ?? (isRefreshRun(ledger) ? null : handResolved(readUnit(root))) ?? (isRefreshRun(ledger) ? "a pull request refresh is approved by a human" : null) ?? (ledger.policy.mode === "auto" ? "no lens record yet for the safety net" : null);
 }
 
 const publishRecord = (ledger) => (Object.hasOwn(ledger.gates, PUBLISH_GATE) ? ledger.gates[PUBLISH_GATE] : undefined);
