@@ -108,8 +108,12 @@ test("missing worktree_root reads as worktrees", (t) => {
   assert.equal(config.remote, "upstream", "the human's other fields are still read");
 });
 
-test("explicit worktree_root overrides the default", () => {
-  assert.fail("not implemented: explicit worktree_root overrides the default");
+test("explicit worktree_root overrides the default", (t) => {
+  const { root } = writeConfig(t, '{\n  "worktree_root": "trees"\n}\n');
+
+  const config = loadGitConfig(root);
+
+  assert.equal(config.worktree_root, "trees", "a worktree_root set to trees loads as trees, not the default");
 });
 
 test("bootstrapped config holds worktree_root worktrees", () => {
