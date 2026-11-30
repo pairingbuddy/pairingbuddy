@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, isAbsolute, sep } from "node:path";
 import { loadGitConfig, resolveWorktreeRoot, DEFAULTS } from "../../shared-node/gitconf.mjs";
 
 // Scenario: git-config-bootstrap (unit level, node:test against shared-node/gitconf.mjs in a temp dir).
@@ -148,8 +148,15 @@ test("absolute worktree_root is accepted as is", (t) => {
   assert.equal(resolved, absolute, "an absolute worktree_root resolves to that same absolute path, not under the repo root");
 });
 
-test("outside repo worktree_root is normalised to an absolute path", () => {
-  assert.fail("not implemented: outside repo worktree_root is normalised to an absolute path");
+test("outside repo worktree_root is normalised to an absolute path", (t) => {
+  const parent = makeRoot(t);
+  const root = join(parent, "repo");
+
+  const resolved = resolveWorktreeRoot("../wt", root);
+
+  assert.equal(resolved, join(parent, "wt"), "a worktree_root of ../wt resolves to the sibling folder outside the repo");
+  assert.ok(isAbsolute(resolved), "the resolved path is absolute");
+  assert.ok(!resolved.split(sep).includes(".."), "the resolved path holds no .. segments");
 });
 
 test("trailing slash and dot segments resolve to the same path", () => {
