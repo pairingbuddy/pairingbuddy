@@ -197,8 +197,19 @@ test("gitignore created with worktrees entry when missing", (t) => {
   );
 });
 
-test("gitignore entry written once across two bootstraps", () => {
-  assert.fail("not implemented: gitignore entry written once across two bootstraps");
+test("gitignore entry written once across two bootstraps", (t) => {
+  const root = makeRoot(t);
+  const configFile = join(root, ".pairingbuddy", "git-config.json");
+  loadGitConfig(root);
+  rmSync(configFile);
+
+  loadGitConfig(root);
+
+  assert.ok(existsSync(configFile), "the second bootstrap wrote git-config.json again");
+  const entries = readFileSync(join(root, ".gitignore"), "utf8")
+    .split("\n")
+    .filter((line) => line === "worktrees/");
+  assert.equal(entries.length, 1, "two bootstraps leave exactly one worktrees/ line in .gitignore");
 });
 
 test("existing gitignore worktrees entry not duplicated", () => {
