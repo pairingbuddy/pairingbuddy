@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, linkSync, mkdirSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 
 export class GitConfigRefused extends Error {}
 
@@ -43,12 +43,11 @@ export function loadGitConfig(root) {
   const file = gitConfigPath(root);
   const config = structuredClone(DEFAULTS);
   if (!existsSync(file)) {
-    const written = withWorktreeRoot(config);
     const adopted = existingWorktreeFolder(root);
-    if (adopted) written.worktree_root = adopted;
+    const written = { ...config, worktree_root: adopted ?? DEFAULT_WORKTREE_ROOT };
     if (bootstrapExclusively(file, written)) {
       ignoreWorktreeRoot(root, written.worktree_root);
-      return adopted ? { ...config, worktree_root: adopted } : config;
+      return adopted ? written : config;
     }
   }
   return readConfigFile(file, config);
@@ -63,10 +62,11 @@ function existingWorktreeFolder(root) {
     return null;
   }
   const top = realpathSync(root);
-  for (const line of listing.split("\n")) {
-    if (!line.startsWith("worktree ")) continue;
+  // The first entry is the main worktree itself, never a linked one.
+  const linked = listing.split("\n").filter((line) => line.startsWith("worktree ")).slice(1);
+  for (const line of linked) {
     const folder = relative(top, dirname(line.slice("worktree ".length)));
-    if (folder && !folder.startsWith("..") && !isAbsolute(folder)) return folder;
+    if (folder && folder !== ".." && !folder.startsWith(`..${sep}`)) return folder;
   }
   return null;
 }
