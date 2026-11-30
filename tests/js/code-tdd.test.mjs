@@ -541,3 +541,28 @@ test("code-tdd sends the run back to the scenarios stage when pb says the scenar
   assert.equal(result.stopReason, null, "the stage spends no stop of its own");
   assert.equal(result.sentBack, problem);
 });
+
+test("code-tdd a GREEN that pb sends back to RED reruns RED with the evidence, then GREEN, and goes on", async () => {
+  let sendBacks = 1;
+  const { calls, result } = await runStage({
+    runner: ([command]) => {
+      if (!command.startsWith("checkpoint --step green") || sendBacks === 0) return undefined;
+      sendBacks -= 1;
+      return refused("send the test back to RED: test t1 fails the same way whatever the code does");
+    },
+  });
+
+  assert.deepEqual(stepsOf(calls).slice(3, 11), [
+    "implement-tests code-tdd.implement-tests.t1.r1.a1",
+    "checkpoint --step red --from code-tdd.implement-tests.t1.r1.a1",
+    "implement-code code-tdd.implement-code.t1.r1.a1",
+    "checkpoint --step green --from code-tdd.implement-code.t1.r1.a1",
+    "implement-tests code-tdd.implement-tests.t1.r2.a1",
+    "checkpoint --step red --from code-tdd.implement-tests.t1.r2.a1",
+    "implement-code code-tdd.implement-code.t1.r2.a1",
+    "checkpoint --step green --from code-tdd.implement-code.t1.r2.a1",
+  ]);
+  assert.match(blockOf(calls[7].prompt, "previous_refusal"), /fails the same way whatever the code does/);
+  assert.doesNotMatch(calls[9].prompt, /previous_refusal/, "the new GREEN starts fresh");
+  assert.equal(result.stopReason, null);
+});

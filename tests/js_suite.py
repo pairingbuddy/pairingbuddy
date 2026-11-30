@@ -147,6 +147,7 @@ JS_TEST_FILES = [
     "tests/js/pr-refresh.test.mjs",
     "tests/js/publish.test.mjs",
     "tests/js/pr-comment.test.mjs",
+    "tests/js/failure-signature.test.mjs",
     "tests/js/comment-gate.test.mjs",
     "tests/js/publish-steps.test.mjs",
     "tests/js/publish-gate-answers.test.mjs",

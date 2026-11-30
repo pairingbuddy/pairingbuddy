@@ -1,0 +1,25 @@
+// What a failed test run says once the parts that change from run to run are taken out: times, durations, temp paths and
+// hex ids. Two runs with the same signature failed the same way, whatever else changed between them.
+const TIMESTAMP = /\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?(?:Z|[+-]\d{2}:?\d{2})?/g;
+const CLOCK = /\b\d{1,2}:\d{2}:\d{2}(?:\.\d+)?\b/g;
+const DURATION = /\b\d+(?:\.\d+)?\s?(?:ms|s|sec|seconds|m|min)\b/g;
+const TEMP_PATH = /(?:\/private)?\/(?:tmp|var\/folders)\/[^\s:'"`)]*/g;
+const HEX_ID = /\b[0-9a-f]{7,64}\b/g;
+
+export function normalizedOutput(text) {
+  return String(text ?? "")
+    .replace(TIMESTAMP, "<time>")
+    .replace(TEMP_PATH, "<tmp>")
+    .replace(CLOCK, "<time>")
+    .replace(DURATION, "<duration>")
+    .replace(HEX_ID, "<id>")
+    .replace(/[ \t]+/g, " ")
+    .trim();
+}
+
+// A run record as the ledger keeps it: { exitCodes, timedOut, excerpt }. A timeout has no output worth comparing.
+export function failureSignature({ exitCodes = [], timedOut = false, excerpt = "" }) {
+  return `${timedOut ? "timeout" : exitCodes.join(",")}|${normalizedOutput(excerpt)}`;
+}
+
+export const failedTheSameWay = (a, b) => a?.passed === false && b?.passed === false && failureSignature(a) === failureSignature(b);

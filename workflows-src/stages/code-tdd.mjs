@@ -32,6 +32,8 @@ const REFACTORS_FOR = 'new_feature';
 const NO_STOP_NEEDED = 'run-stopped';
 // Only the CLI's own first word counts: a refusal also quotes the test's output, which can say anything.
 const RUN_STOPPED = /^pb: the run (?:has )?stopped/m;
+// A GREEN that failed the same way twice: pb opened the test's RED again, so the test writer gets the evidence.
+const SENT_BACK_TO_RED = /^pb: send the test back to RED/m;
 
 const TEST_CONFIG = '.pairingbuddy/test-config.json';
 const HUMAN_GUIDANCE = '.pairingbuddy/human-guidance.json';
@@ -131,14 +133,15 @@ async function spawnRole({ role, schema, instruction, paths, tddPhase = null, it
 }
 
 // One agent and the checkpoint that judges it. A refusal goes back to a new agent at the next round.
-async function untilAccepted(call) {
-  let refusal = null;
+async function untilAccepted(call, firstRefusal = null) {
+  let refusal = firstRefusal;
   for (let tries = 0; tries < MAX_TRIES; tries += 1) {
     const { pbKey, result } = await spawnRole(call, refusal);
     if (result !== null) {
       const { result: relay } = await runStep([`checkpoint --step ${call.step} --from ${pbKey}`], call);
       if (relay.cli_exit_code === 0) return { pbKey, result, relay };
       refusal = refusalText(relay.cli_output);
+      if (call.step === 'green' && SENT_BACK_TO_RED.test(relay.cli_output)) return { sentBack: refusal };
     }
   }
   throw new StageHalted('step-failed');
@@ -174,7 +177,7 @@ async function placeholders({ scenarios, tests, coverageReport = null }) {
   });
 }
 
-const redStep = (testId, testsPath, scenarios) => untilAccepted({
+const redStep = (testId, testsPath, scenarios, refusal = null) => untilAccepted({
   role: 'implement-tests',
   schema: TESTS_SCHEMA,
   instruction: 'Replace the placeholder of the one test named below with the real test. The paths are your inputs.',
@@ -182,7 +185,7 @@ const redStep = (testId, testsPath, scenarios) => untilAccepted({
   step: 'red',
   tddPhase: 'RED',
   item: testId,
-});
+}, refusal);
 
 const greenStep = (testId, testsPath) => untilAccepted({
   role: 'implement-code',
@@ -274,8 +277,16 @@ async function runCycles(ids, state, testsPath, refactors) {
       continue;
     }
     if (state.green.includes(id)) continue;
-    const green = await greenStep(id, testsPath);
-    if (refactors) await refactorCycle(id, testsPath, red, green, state.testRunners);
+    let green = await greenStep(id, testsPath);
+    let redDone = red;
+    // Once per test: pb sent it back, so its RED runs again with the evidence. A second send-back never comes, because
+    // pb keeps refusing GREEN as a test that may be wrong, and the step's tries run out into a stop that says so.
+    if (green.sentBack !== undefined) {
+      redDone = await redStep(id, testsPath, state.scenarios, green.sentBack);
+      green = await greenStep(id, testsPath);
+      if (green.sentBack !== undefined) throw new StageHalted('step-failed');
+    }
+    if (refactors) await refactorCycle(id, testsPath, redDone, green, state.testRunners);
   }
 }
 
