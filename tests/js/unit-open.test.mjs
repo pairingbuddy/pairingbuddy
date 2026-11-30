@@ -893,7 +893,18 @@ test("worktree-starts-at-base-tip", () => {
 });
 
 test("failed-worktree-add-removes-unit-record", () => {
-  assert.fail("not implemented: a failed worktree add removes run/unit.json and leaves no branch without its record");
+  const repo = makeRepo({ openTask: false, remote: true });
+  const blocked = join(repo.dir, "worktrees", "feat", "my-slug");
+  mkdirSync(blocked, { recursive: true });
+  writeFileSync(join(blocked, "occupied.txt"), "git refuses to add a worktree into a folder with files in it\n");
+  const before = snapshotRepo(repo);
+
+  const result = pbUnitOpen(repo, {}, "--type", "feat", "--slug", "my-slug");
+
+  assert.notEqual(result.code, 0, "pb unit open fails when the worktree cannot be created");
+  assert.equal(existsSync(unitPath(repo)), false, "run/unit.json is removed again");
+  assert.equal(gitIn(repo, "branch", "--list"), before.branches, "no branch is left without its record");
+  assert.equal(gitIn(repo, "rev-parse", "HEAD"), before.head, "the root checkout's HEAD did not move");
 });
 
 // Scenario: unit-record-names-worktree
