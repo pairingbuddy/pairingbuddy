@@ -281,7 +281,7 @@ function peelTypes(text) {
 function commitMessage(step, subject, taskType, paths, scope, keyFirst = false) {
   if (typeof subject !== "string" || BREAKS_LINE.test(subject)) throw new CheckpointRefused(`commit_subject must be a single line: ${JSON.stringify(subject)}`);
   const bare = peelTypes(subject);
-  if (bare === "") throw new CheckpointRefused(`commit_subject says nothing: ${JSON.stringify(subject)}`);
+  if (bare === "") throw new CheckpointRefused(`the commit subject (commit_subject) is empty: write one line that says what this change does, got ${JSON.stringify(subject)}`);
   const type = commitType(step, taskType, paths, scope);
   const key = keyFirst ? bare.match(ISSUE_KEY) : null;
   const rest = key === null ? "" : peelTypes(bare.slice(key[0].length));

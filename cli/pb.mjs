@@ -42,7 +42,7 @@ import { unitReadyToPublish } from "../shared-node/next-unit.mjs";
 import { CRASH_FILE } from "../shared-node/crash.mjs";
 import { KEY_TOKEN, buildKey, parseKey } from "../shared-node/keys.mjs";
 import { runStatus, statusText, actionFor, seenRun } from "../shared-node/next-action.mjs";
-import { stageRun } from "../shared-node/plain-names.mjs";
+import { plainName, stageRun } from "../shared-node/plain-names.mjs";
 import { needsTestSelection } from "../shared-node/stage-graph.mjs";
 import { LENS_MAP, buildReport, rolledBackCount, closeStage, finishProblems, keptIntakeReturn, lensRecordOf, newestReturn, newestReturnMatching, perTestOf, readReportOf, readReturn, refactorSteps, returnsAt, standingScenariosKey, standingScope, unknownSpend, writeReport } from "../shared-node/stage-run.mjs";
 import { FAILED_STATUS, REDO_STATUS, safetyNetStages, graphFor, isStageActive, isStageUnstarted, isVoidedAttempt, loadStages, nextAttempt, runTypeOf, nextStage } from "../shared-node/stages.mjs";
@@ -2122,7 +2122,9 @@ function stepFailedWhy(last) {
   const stepName = STEP_NAMES[last.step] ?? last.step;
   const subject = last.item === null ? stepName : `${stepName} for ${last.item}`;
   const summary = typeof last.summary === "string" ? last.summary : refusalSummary(last.text);
-  return { why: `${subject} was refused ${timesText(last.count)}`, detail: `${subject} was refused ${timesText(last.count)}, so the stage stopped. The last refusal: ${summary}`, options, output: last.text };
+  // The stage the step belongs to leads, so the stop names where the run failed, not only the step.
+  const where = typeof last.stage === "string" ? `${plainName(last.stage)}: ` : "";
+  return { why: `${where}${subject} was refused ${timesText(last.count)}`, detail: `${subject} was refused ${timesText(last.count)}, so the stage stopped. The last refusal: ${summary}`, options, output: last.text };
 }
 
 const artifactPath = (pbKey) => (pbKey === null ? null : `.pairingbuddy/run/task/artifacts/${pbKey}.json`);

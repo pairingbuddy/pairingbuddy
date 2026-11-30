@@ -324,8 +324,8 @@ test("A checkpoint refusal 'the commit hook refused the fix' rolls back like red
 // Test case: return-refused-fix-rolls-back-and-retries
 test("A checkpoint refusal 'the fix's return was refused' rolls back and retries with pb's words, as a hook refusal does", async () => {
   const config = baseConfig();
-  const refusal = "pb: the fix's return was refused, so nothing was committed: commit_subject says nothing: \"\"";
-  const note = "pb refused the fix's return:\ncommit_subject says nothing: \"\"";
+  const refusal = "pb: the fix's return was refused, so nothing was committed: the commit subject (commit_subject) is empty: write one line that says what this change does, got \"\"";
+  const note = "pb refused the fix's return:\nthe commit subject (commit_subject) is empty: write one line that says what this change does, got \"\"";
   const rollbacks = (n) => ({ cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, key: "k", note, failedAttempts: n, maxAttempts: MAX_ATTEMPTS, stopped: false }) });
   const { respond } = scriptedAgents({ lenses: { code: [finding("R1", "one")] }, checkpoints: [refusal, undefined], verdicts: ["better"], rollbacks });
 
@@ -333,7 +333,7 @@ test("A checkpoint refusal 'the fix's return was refused' rolls back and retries
 
   assert.equal(result.stopReason, null, "the loop goes on");
   assert.deepEqual(rollbackCallsOf(calls).map(({ prompt }) => commandsOf(prompt)[0]), [`node /plugin/cli/pb.mjs rollback --from ${fixKeyFor(config, "g1", 1)}`], "the refused fix is rolled back");
-  assert.ok(fixCallsOf(calls)[1].prompt.includes("commit_subject says nothing"), "the retry is told what pb refused");
+  assert.ok(fixCallsOf(calls)[1].prompt.includes("the commit subject (commit_subject) is empty"), "the retry is told what pb refused");
 });
 // Test case: cap-stops-loop-without-sixth-fix
 test("When the rollback relay says stopped true the loop ends with attempt-cap and no further fix agent is spawned; attempts count across groups", async () => {

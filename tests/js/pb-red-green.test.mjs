@@ -1019,7 +1019,7 @@ describe("pb stage stop", IN_PARALLEL, () => {
     assertPasses(pb(repo, "stage", "stop", "step-failed"));
 
     const { stop } = repo.ledger();
-    assert.equal(stop.why, "GREEN for t1 was refused 2 times");
+    assert.equal(stop.why, "build test by test: GREEN for t1 was refused 2 times", "the stop names the stage the step belongs to");
     assert.match(stop.detail, /The last refusal: test t1 is not GREEN: exit 1/);
     assert.ok(stop.options.length > 0, "it says what the human can do");
     assert.doesNotMatch(JSON.stringify(stop), /tests\{\}/, "no internal names");
