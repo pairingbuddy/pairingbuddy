@@ -311,8 +311,20 @@ test("adopted root gets no default gitignore entry", (t) => {
   assert.ok(lines.includes("node_modules/"), "the existing .gitignore line is kept");
 });
 
-test("no existing folder falls back to worktrees", () => {
-  assert.fail("not implemented: no existing folder falls back to worktrees");
+test("no existing folder falls back to worktrees", (t) => {
+  const root = makeRoot(t);
+  const git = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: root, stdio: "ignore" });
+  git("init", "-q");
+  git("commit", "-q", "--allow-empty", "-m", "init");
+
+  const config = loadGitConfig(root);
+
+  assert.equal(config.worktree_root, "worktrees", "with no existing worktrees folder the worktree_root stays worktrees");
+  assert.equal(
+    JSON.parse(readFileSync(join(root, ".pairingbuddy", "git-config.json"), "utf8")).worktree_root,
+    "worktrees",
+    "the written git-config.json holds the default",
+  );
 });
 
 // Scenario: coding-skill-guidance. Placeholder: the body is written by implement-tests.
