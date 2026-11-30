@@ -26,8 +26,8 @@ export const DEFAULTS = {
   },
 };
 
-// DEFAULTS plus worktree_root: the one place a loaded file's defaults live, checked against and merged over.
-const CHECKED_FIELDS = { ...DEFAULTS, worktree_root: "worktrees" };
+// The defaults a loaded file is checked against and merged over: DEFAULTS plus worktree_root.
+const FILE_DEFAULTS = { ...DEFAULTS, worktree_root: "worktrees" };
 
 // A relative worktree_root sits under the repo root; an absolute one stands as it is.
 export const resolveWorktreeRoot = (worktreeRoot, repoRoot) => resolve(repoRoot, worktreeRoot);
@@ -36,16 +36,20 @@ export const gitConfigPath = (root) => join(root, ".pairingbuddy", "git-config.j
 
 export function loadGitConfig(root) {
   const file = gitConfigPath(root);
-  const config = structuredClone(CHECKED_FIELDS);
+  const config = structuredClone(FILE_DEFAULTS);
   if (!existsSync(file)) {
-    const adopted = existingWorktreeFolder(root);
-    const written = { ...config, worktree_root: adopted ?? config.worktree_root };
-    if (bootstrapExclusively(file, written)) {
-      ignoreWorktreeRoot(root, written.worktree_root);
-      return written;
-    }
+    const written = bootstrap(root, file, config);
+    if (written) return written;
   }
   return readConfigFile(file, config);
+}
+
+// Writes the defaults, adopting an existing worktrees folder, and ignores the folder; null when another process won.
+function bootstrap(root, file, config) {
+  const written = { ...config, worktree_root: existingWorktreeFolder(root) ?? config.worktree_root };
+  if (!bootstrapExclusively(file, written)) return null;
+  ignoreWorktreeRoot(root, written.worktree_root);
+  return written;
 }
 
 // The folder, relative to the repo root, that git already lists as holding a linked worktree; null when there is none.
@@ -88,12 +92,12 @@ function ignoreWorktreeRoot(root, worktreeRoot) {
 export function readGitConfig(root) {
   const file = gitConfigPath(root);
   if (!existsSync(file)) throw new GitConfigRefused("git-config.json is missing, so it was removed after the run opened; restore it");
-  return readConfigFile(file, structuredClone(CHECKED_FIELDS));
+  return readConfigFile(file, structuredClone(FILE_DEFAULTS));
 }
 
 function readConfigFile(file, config) {
   const parsed = parseConfigFile(file);
-  validateTypes(parsed, CHECKED_FIELDS);
+  validateTypes(parsed, FILE_DEFAULTS);
   return mergeOverDefaults(config, parsed);
 }
 
@@ -142,7 +146,7 @@ function describeGot(value) {
 }
 
 // The file's own object checked as loading it would check it; throws a GitConfigRefused.
-export const validateGitConfig = (parsed) => validateTypes(parsed, CHECKED_FIELDS);
+export const validateGitConfig = (parsed) => validateTypes(parsed, FILE_DEFAULTS);
 
 // Checks each known field against expectation(); nested objects recurse.
 function validateTypes(over, defaults, path = "") {

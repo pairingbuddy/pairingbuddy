@@ -171,6 +171,21 @@ test("trailing slash and dot segments resolve to the same path", (t) => {
   assert.equal(dotSegment, plain, "./worktrees resolves to the same path as worktrees");
 });
 
+function gitIn(root) {
+  return (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: root, stdio: "ignore" });
+}
+
+function initRepo(root) {
+  const git = gitIn(root);
+  git("init", "-q");
+  git("commit", "-q", "--allow-empty", "-m", "init");
+}
+
+function initRepoWithWorktreeIn(root, folder) {
+  initRepo(root);
+  gitIn(root)("worktree", "add", "-q", "-b", "feature", join(folder, "feature"));
+}
+
 // Scenario: gitignore-bootstrap.
 test("default-root-adds-gitignore-entry", (t) => {
   const root = makeRoot(t);
@@ -279,21 +294,6 @@ test("outside repo root creates no gitignore", (t) => {
 });
 
 // Scenario: worktree-root-adoption.
-function gitIn(root) {
-  return (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: root, stdio: "ignore" });
-}
-
-function initRepo(root) {
-  const git = gitIn(root);
-  git("init", "-q");
-  git("commit", "-q", "--allow-empty", "-m", "init");
-}
-
-function initRepoWithWorktreeIn(root, folder) {
-  initRepo(root);
-  gitIn(root)("worktree", "add", "-q", "-b", "feature", join(folder, "feature"));
-}
-
 test("adopts an existing worktrees folder", (t) => {
   const root = makeRoot(t);
   initRepoWithWorktreeIn(root, "trees");
