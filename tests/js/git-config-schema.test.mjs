@@ -85,7 +85,13 @@ test("non string worktree_root is refused naming the field", (t) => {
   assert.equal(error.message, 'git-config.json: field "worktree_root" must be of type string, got 5', "the refusal names the field, the rule and the value");
 });
 
-// Scenario: worktree-root-validation. Placeholder: the body is written by implement-tests.
+// Scenario: worktree-root-validation.
 test("schema declares worktree_root as a string", () => {
-  assert.fail("not implemented: schema declares worktree_root as a string");
+  const schema = JSON.parse(read(`contracts/schemas/${SCHEMA_NAME}`));
+
+  assert.equal(schema.properties.worktree_root?.type, "string", "the schema declares worktree_root as a string property");
+  assert.deepEqual(violations(schema, { worktree_root: "worktrees" }), [], "a config holding a string worktree_root validates");
+  const bad = violations(schema, { worktree_root: 5 });
+  assert.equal(bad.length, 1, "the schema rejects a worktree_root given as a number");
+  assert.match(bad[0], /worktree_root/, "the rejection names worktree_root");
 });
