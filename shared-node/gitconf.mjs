@@ -57,7 +57,8 @@ function ignoreWorktreeRoot(root, worktreeRoot) {
   const ignoreFile = join(root, ".gitignore");
   const entry = `${worktreeRoot}/`;
   const current = existsSync(ignoreFile) ? readFileSync(ignoreFile, "utf8") : "";
-  if (current.split("\n").includes(entry)) return;
+  const spellings = [entry, `/${entry}`, worktreeRoot, `/${worktreeRoot}`];
+  if (current.split("\n").some((line) => spellings.includes(line.trim()))) return;
   const separator = current === "" || current.endsWith("\n") ? "" : "\n";
   writeFileSync(ignoreFile, `${current}${separator}${entry}\n`);
 }
