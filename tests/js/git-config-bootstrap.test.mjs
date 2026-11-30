@@ -159,8 +159,15 @@ test("outside repo worktree_root is normalised to an absolute path", (t) => {
   assert.ok(!resolved.split(sep).includes(".."), "the resolved path holds no .. segments");
 });
 
-test("trailing slash and dot segments resolve to the same path", () => {
-  assert.fail("not implemented: trailing slash and dot segments resolve to the same path");
+test("trailing slash and dot segments resolve to the same path", (t) => {
+  const root = makeRoot(t);
+
+  const plain = resolveWorktreeRoot("worktrees", root);
+  const trailingSlash = resolveWorktreeRoot("worktrees/", root);
+  const dotSegment = resolveWorktreeRoot("./worktrees", root);
+
+  assert.equal(trailingSlash, plain, "worktrees/ resolves to the same path as worktrees");
+  assert.equal(dotSegment, plain, "./worktrees resolves to the same path as worktrees");
 });
 
 // Scenario: gitignore-bootstrap. Placeholder: the body is written by implement-tests.
