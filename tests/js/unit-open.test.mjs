@@ -957,7 +957,17 @@ test("stacked-worktree-starts-at-parent-tip", () => {
 });
 
 test("stacked-record-keeps-stackedOn", () => {
-  assert.fail("not implemented: the stacked unit's record keeps stackedOn and base set to the parent branch with the worktree path");
+  const repo = stackedOnOpenFirst();
+  pushFromSecondClone(repo, "first-branch", "dep.txt");
+  const worktree = join(repo.dir, "worktrees", "feat", "second");
+
+  const result = openPlanUnit(repo, "second", viewsEnv({ [FAKE_PR_URL]: { head: "first-branch", state: "OPEN" } }));
+
+  assert.equal(result.code, 0, `pb unit open --plan ${exitMessage(result)}`);
+  const unit = JSON.parse(readFileSync(unitPath(repo), "utf8"));
+  assert.equal(unit.base, "first-branch", "unit.base is still the parent branch");
+  assert.deepEqual(unit.stackedOn, { unit: "First", pr: FAKE_PR_URL, branch: "first-branch" }, "unit.stackedOn is still recorded");
+  assert.equal(unit.worktree, worktree, "the record names the worktree path alongside stackedOn");
 });
 
 // Scenario: clean-check-on-worktree
