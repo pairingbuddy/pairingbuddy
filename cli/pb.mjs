@@ -1373,7 +1373,8 @@ function stopRedPasses({ step, key, path, root }, id, run) {
   ];
   updateLedger(path, (ledger) => {
     assertCurrentKey(step, key, ledger);
-    return { ...ledger, stop: { reason: detail, seq: ledger.seq + 1, code: RED_PASSES, why: `${id} passed before any code`, detail, options, output: excerptTail(run.excerpt).trim() } };
+    const asked = withPerTest(ledger, id, { ...perTestOf(ledger, id), humanAsked: true });
+    return { ...asked, stop: { reason: detail, seq: ledger.seq + 1, code: RED_PASSES, why: `${id} passed before any code`, detail, options, output: excerptTail(run.excerpt).trim() } };
   });
   throw new Refusal(`the run stopped: ${detail}`);
 }
@@ -1667,11 +1668,17 @@ function earliestGreen({ tests: { perTest = {} }, commits }) {
 
 const coveredBy = (step, run, ledger) => (step === "red" && run.exitCode === 0 ? earliestGreen(ledger) : null);
 
-// guard: "no-human" marks a test kept as a regression guard because nobody was there to decide (redPassesWithNoHuman).
+// guard: "no-human" marks a test kept as a regression guard because nobody was there to decide (redPassesWithNoHuman);
+// "human" one the human was stopped for (stopRedPasses) and let the run go on past, so keeping it was their answer.
 const withCovered = (id, { exitCodes, timedOut, excerpt, head }, after, guard = null) => (sha) => (ledger) => {
   const entry = perTestOf(ledger, id);
   const covered = { stage: ledger.stage.name, attempt: ledger.stage.attempt, done: true, exitCodes, timedOut, excerpt, head, sha: sha ?? entry.covered?.sha ?? null, after, ...(guard === null ? {} : { guard }) };
   return withPerTest(ledger, id, { ...entry, covered });
+};
+
+const GUARD_REASONS = {
+  "no-human": "it passed before any code twice, and no human was there to decide",
+  human: "kept as a regression guard: your choice, after its stop showed it passed before any code",
 };
 
 // Kept and committed as a test, with its GREEN skipped: the human sees it in the report and pb status.
@@ -1703,6 +1710,7 @@ async function cycleCheckpoint(context) {
   const after = passed ? null : coveredBy(step, run, ledger);
   if (after !== null) return coveredCheckpoint(context, plan, head, id, record, after);
   if (step === "red" && run.exitCode === 0) {
+    if (noHumanToAsk(ledger) && perTestOf(ledger, id).humanAsked === true) return coveredCheckpoint(context, plan, head, id, record, null, "human");
     if (noHumanToAsk(ledger) && (perTestOf(ledger, id).prePasses ?? 0) > 0) return coveredCheckpoint(context, plan, head, id, record, null, "no-human");
     if (noHumanToAsk(ledger)) redPassesWithNoHuman(context, id, run);
     stopRedPasses(context, id, run);
@@ -2497,8 +2505,9 @@ function taskEnd(args) {
   const branch = opened?.unit.branch ?? branchOf(root);
   // Tests the human cut are left to a person: the end names them, with the human's reasons.
   const cut = (Array.isArray(ledger.tests?.cut) ? ledger.tests.cut : []).map(({ id, reason }) => ({ id, reason }));
-  // So are the tests pb kept itself as regression guards with nobody to decide (redPassesWithNoHuman).
-  const guards = Object.entries(ledger.tests?.perTest ?? {}).filter(([, record]) => record?.covered?.guard === "no-human").map(([id]) => ({ id, reason: "it passed before any code twice, and no human was there to decide" }));
+  // So are the tests kept as regression guards: by pb with nobody to decide (redPassesWithNoHuman), or by the human after
+  // its stop (stopRedPasses).
+  const guards = Object.entries(ledger.tests?.perTest ?? {}).filter(([, record]) => Object.hasOwn(GUARD_REASONS, record?.covered?.guard)).map(([id, record]) => ({ id, reason: GUARD_REASONS[record.covered.guard] }));
   appendTaskRecord(opened);
   const dir = taskDirOf(root);
   keepRun(join(root, ".pairingbuddy", "run"));

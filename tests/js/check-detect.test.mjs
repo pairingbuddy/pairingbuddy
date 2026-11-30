@@ -33,6 +33,13 @@ describe("check detection", () => {
     assert.deepEqual(missingChecks(CONFIG, root), ["pnpm run lint", "pnpm --dir app/api run typecheck"]);
   });
 
+  // A configured command that runs the same tool with the same arguments is the same check, whatever runner flags it adds.
+  test("a check configured with extra runner flags is not proposed again", () => {
+    const root = project({ "uv.lock": "", "pyproject.toml": "[tool.ruff]\nline-length = 100\n" });
+
+    assert.deepEqual(missingChecks({ ...CONFIG, lint_commands: ["uv run --extra dev ruff check ."] }, root), []);
+  });
+
   // A workspace's members are checked as one: the tests name only some packages, and a check per package misses the rest.
   const WORKSPACE = {
     "web/pnpm-lock.yaml": "",
@@ -49,6 +56,30 @@ describe("check detection", () => {
     const root = project(WORKSPACE);
 
     assert.deepEqual(missingChecks(WEB_CONFIG, root), ["pnpm --dir web -r --if-present run lint", "pnpm --dir web -r --if-present run typecheck"]);
+  });
+
+  test("a pnpm workspace check configured with other spellings of the same flags is not proposed again", () => {
+    const root = project(WORKSPACE);
+    const lint_commands = ["pnpm -C web --recursive run lint", "pnpm --if-present -r --dir=web typecheck"];
+
+    assert.deepEqual(missingChecks({ ...WEB_CONFIG, lint_commands }, root), []);
+  });
+
+  test("the same script run in one package, or in another folder, is a different check", () => {
+    const root = project(WORKSPACE);
+    const lint_commands = ["pnpm --dir web run lint", "pnpm --dir web/api -r run typecheck"];
+
+    assert.deepEqual(missingChecks({ ...WEB_CONFIG, lint_commands }, root), ["pnpm --dir web -r --if-present run lint", "pnpm --dir web -r --if-present run typecheck"]);
+  });
+
+  test("an npm workspace check configured with its flags in another order is not proposed again", () => {
+    const root = project({
+      "web/package-lock.json": "",
+      "web/package.json": JSON.stringify({ private: true, workspaces: ["api"] }),
+      "web/api/package.json": JSON.stringify({ scripts: { lint: "eslint ." } }),
+    });
+
+    assert.deepEqual(missingChecks({ ...WEB_CONFIG, lint_commands: ["npm run lint --prefix web/ --if-present -ws"] }, root), []);
   });
 
   test("a workspace root's own script for a check is used in place of the recursive run", () => {
