@@ -297,8 +297,18 @@ test("adopts an existing worktrees folder", (t) => {
   );
 });
 
-test("adopted root gets no default gitignore entry", () => {
-  assert.fail("not implemented: adopted root gets no default gitignore entry");
+test("adopted root gets no default gitignore entry", (t) => {
+  const root = makeRoot(t);
+  initRepoWithWorktreeIn(root, "trees");
+  const ignoreFile = join(root, ".gitignore");
+  writeFileSync(ignoreFile, "node_modules/\n");
+
+  const config = loadGitConfig(root);
+
+  assert.equal(config.worktree_root, "trees", "the existing folder was adopted");
+  const lines = readFileSync(ignoreFile, "utf8").split("\n");
+  assert.ok(!lines.includes("worktrees/"), "adopting an existing location adds no default worktrees/ line to .gitignore");
+  assert.ok(lines.includes("node_modules/"), "the existing .gitignore line is kept");
 });
 
 test("no existing folder falls back to worktrees", () => {
