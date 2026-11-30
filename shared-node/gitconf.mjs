@@ -42,17 +42,20 @@ export const gitConfigPath = (root) => join(root, ".pairingbuddy", "git-config.j
 export function loadGitConfig(root) {
   const file = gitConfigPath(root);
   const config = structuredClone(DEFAULTS);
-  if (!existsSync(file) && bootstrapExclusively(file, config)) {
-    ignoreDefaultWorktreeRoot(root);
-    return config;
+  if (!existsSync(file)) {
+    const written = withWorktreeRoot(config);
+    if (bootstrapExclusively(file, written)) {
+      ignoreWorktreeRoot(root, written.worktree_root);
+      return config;
+    }
   }
   return readConfigFile(file, config);
 }
 
-// The bootstrap keeps the default worktrees folder out of git, once.
-function ignoreDefaultWorktreeRoot(root) {
+// The bootstrap keeps the worktrees folder it just wrote into the config out of git, once.
+function ignoreWorktreeRoot(root, worktreeRoot) {
   const ignoreFile = join(root, ".gitignore");
-  const entry = `${DEFAULT_WORKTREE_ROOT}/`;
+  const entry = `${worktreeRoot}/`;
   const current = existsSync(ignoreFile) ? readFileSync(ignoreFile, "utf8") : "";
   if (current.split("\n").includes(entry)) return;
   const separator = current === "" || current.endsWith("\n") ? "" : "\n";
@@ -77,7 +80,7 @@ function readConfigFile(file, config) {
 function bootstrapExclusively(file, config) {
   mkdirSync(dirname(file), { recursive: true });
   const temp = `${file}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
-  writeFileSync(temp, JSON.stringify(withWorktreeRoot(config), null, 2) + "\n");
+  writeFileSync(temp, JSON.stringify(config, null, 2) + "\n");
   try {
     linkSync(temp, file);
     return true;
