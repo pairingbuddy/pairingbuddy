@@ -299,7 +299,7 @@ test("existing gitignore content kept and newline added before entry", (t) => {
   );
 });
 
-test("non default root leaves gitignore alone", (t) => {
+test("adopted root creates a gitignore holding only that root", (t) => {
   const root = makeRoot(t);
   initRepoWithWorktreeIn(root, "trees");
 
@@ -309,7 +309,7 @@ test("non default root leaves gitignore alone", (t) => {
   assert.deepEqual(lines, ["trees/"], "a bootstrap that adopts a non-default root creates a .gitignore holding only that root, no default worktrees/ entry");
 });
 
-test("outside repo root creates no gitignore", (t) => {
+test("outside repo worktree is not adopted and not ignored", (t) => {
   const root = makeRoot(t);
   const outside = makeRoot(t);
   initRepo(root);
@@ -320,6 +320,28 @@ test("outside repo root creates no gitignore", (t) => {
   assert.equal(config.worktree_root, "worktrees", "a worktree outside the repo is not adopted, so the bootstrap keeps the default");
   const lines = readFileSync(join(root, ".gitignore"), "utf8").split("\n").filter((line) => line !== "");
   assert.deepEqual(lines, ["worktrees/"], "the bootstrap ignores only its own worktrees/ folder, never the outside worktree's folder");
+});
+
+test("loading accepts an absolute worktree_root and writes no gitignore entry", (t) => {
+  const absolute = join(makeRoot(t), "elsewhere", "trees");
+  const { root } = writeConfig(t, JSON.stringify({ worktree_root: absolute }));
+
+  const config = loadGitConfig(root);
+
+  assert.equal(config.worktree_root, absolute, "an absolute worktree_root passes validation and loads as that same path");
+  assert.ok(!existsSync(join(root, ".gitignore")), "no .gitignore entry is written for a worktree_root outside the repo");
+});
+
+test("loading accepts a ../ worktree_root and writes no gitignore entry", (t) => {
+  const parent = makeRoot(t);
+  const root = join(parent, "repo");
+  mkdirSync(join(root, ".pairingbuddy"), { recursive: true });
+  writeFileSync(join(root, ".pairingbuddy", "git-config.json"), '{ "worktree_root": "../wt" }\n');
+
+  const config = loadGitConfig(root);
+
+  assert.equal(config.worktree_root, join(parent, "wt"), "a ../ worktree_root passes validation and loads as the absolute sibling folder");
+  assert.ok(!existsSync(join(root, ".gitignore")), "no .gitignore entry is written for a worktree_root outside the repo");
 });
 
 // Scenario: worktree-root-adoption.
