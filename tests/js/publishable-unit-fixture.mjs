@@ -259,6 +259,11 @@ export function publishRun({ approve = true, mode = "default", cleanLenses = fal
   const draft = JSON.parse(readFileSync(join(taskDirOf(repo), "artifacts", `${DRAFT_KEY}.json`), "utf8"));
   rmSync(taskDirOf(repo), { recursive: true });
   writeTaskJson(repo);
+  // The unit's commits sit in the root checkout, which pb refuses to open a run on while it is on protected main, so the
+  // unit branch is moved from the worktree pb unit open made into the root.
+  const { branch } = JSON.parse(readFileSync(join(runDirOf(repo), "unit.json"), "utf8"));
+  git(repo, "worktree", "remove", join(repo.dir, "worktrees", branch));
+  git(repo, "checkout", "-q", "-B", branch);
   openRun(repo, "publish");
   startWorkflow(repo, mode);
   fileDraft(repo, draft);

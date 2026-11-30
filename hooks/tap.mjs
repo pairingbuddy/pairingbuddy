@@ -5,6 +5,7 @@
 // additionalContext, the channel the other hooks use.
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync, writeSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -186,6 +187,17 @@ function tapWaitAnswer(modules, root, ledgerPath, ledger, answer) {
   }
 }
 
+// Removes the unit's worktree while unit.json still names it. Without --force git refuses a dirty worktree, so it stays;
+// the branch stays too. Best effort: a unit opened the old way, or an unreadable record, has no worktree to remove.
+function removeUnitWorktree(root, runDir) {
+  try {
+    const { worktree } = JSON.parse(readFileSync(join(runDir, "unit.json"), "utf8"));
+    if (typeof worktree === "string") execFileSync("git", ["worktree", "remove", worktree], { cwd: root, stdio: "ignore" });
+  } catch {
+    // nothing to remove
+  }
+}
+
 // Keep local closes the unit, and a publish run ends with it. Each step runs whatever the other did, and a failure is
 // said through the hook, since the recorded answer stays: pb publish finishes what is left.
 function closeKeptLocal(modules, root, ledger) {
@@ -200,6 +212,7 @@ function closeKeptLocal(modules, root, ledger) {
   };
   // Kept first, while unit.json still names the unit; keeping never throws.
   if (modules.isPublishRun(ledger)) modules.keepRun(runDir);
+  removeUnitWorktree(root, runDir);
   attempt("the unit files were not removed", () => modules.closeUnit(runDir));
   if (modules.isPublishRun(ledger)) attempt("the publish run was not ended", () => modules.endRun(runDir));
   if (failures.length > 0) say(`Pairing Buddy recorded keep local at G:publish but could not finish closing (${failures.join("; ")}). Run ${modules.pbCommand("publish")} to finish; it closes the unit and ends the run without pushing.`);
