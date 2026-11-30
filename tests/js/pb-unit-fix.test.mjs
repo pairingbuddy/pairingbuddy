@@ -22,6 +22,8 @@ const commit = (repo, file) => {
 function publishedBranch() {
   const repo = makeRepo({ openTask: false, remote: true });
   git(repo, "switch", "-q", "-c", "feat/x");
+  writeFileSync(join(repo.dir, "fake.mjs"), "process.exit(0);\n"); // the test-config runner: a passing full suite
+  git(repo, "add", "fake.mjs");
   const head = commit(repo, "x.txt");
   git(repo, "push", "-q", "-u", "origin", "feat/x");
   const gh = installGhShim();
@@ -44,4 +46,28 @@ describe("unit fix", () => {
     assert.deepEqual(JSON.parse(status.stdout), { ok: true, status: "current", base: "main", baseSha: head, adopted: [early] });
     assert.equal(targetBranch({ pr: { base_branch: "develop" } }, unit), "main", "the PR keeps its own base");
   });
+
+  // A stacked PR whose parent branch moved (the PR below it changed): the branch is rebased onto the parent's new tip,
+  // and the unit's own start moves to the PR head's rebased copy.
+  test("a fix unit whose PR base moved is rebased onto it, and records where its work now starts", () => {
+    const { repo, head, pbPr } = publishedBranch();
+    const opened = pbPr({}, "unit", "fix");
+    assert.equal(opened.code, 0, opened.stderr);
+    git(repo, "switch", "-q", "main");
+    const moved = commit(repo, "parent.txt");
+    git(repo, "push", "-q", "origin", "main");
+    git(repo, "switch", "-q", "feat/x");
+
+    const status = pbPr({}, "unit", "status");
+
+    assert.equal(status.code, 0, status.stderr);
+    assert.equal(JSON.parse(status.stdout).status, "reconciled");
+    const unit = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), "utf8"));
+    const rebasedHead = git(repo, "rev-parse", "HEAD");
+    assert.notEqual(rebasedHead, head, "the PR's commit was rebased");
+    assert.equal(git(repo, "merge-base", "HEAD", "origin/main"), moved, "the branch sits on the parent's new tip");
+    assert.deepEqual([unit.fixBase, unit.baseSha], [moved, rebasedHead]);
+    assert.deepEqual(unit.rebased, { onto: "main", parentFrom: unit.rebased.parentFrom, parentTo: moved, headBefore: head });
+  });
 });
+

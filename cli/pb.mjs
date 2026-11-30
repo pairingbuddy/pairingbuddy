@@ -3065,15 +3065,17 @@ async function unitStatus() {
 
 async function reconcileUnit(root, unit) {
   const gitConfig = loadGitConfigOrRefuse(root);
-  const result = rebasedWhenItCan(root, unit, gitConfig, baseStatusFor(root, unit, gitConfig));
-  refuseRebaseNeeded(unit, result);
-  if (result.status === "current") {
+  const result0 = rebasedWhenItCan(root, unit, gitConfig, baseStatusFor(root, unit, gitConfig));
+  refuseRebaseNeeded(unit, result0);
+  if (result0.status === "current") {
     const adopted = adoptHumanCommits(root, unit);
     return { ok: true, status: "current", base: unit.base, baseSha: unit.baseSha, ...(adopted.length > 0 && { adopted }) };
   }
+  const result = result0.fixRebased ? { ...result0, baseSha: rebasedPrHead(root, unit, result0.fixBase) } : result0;
   const hasTasks = unit.tasks.length > 0;
   const { unit: unitAfterRemap, adopted } = hasTasks ? remappedUnit(root, unit, result) : { unit, adopted: [] };
-  const suite = hasTasks ? await rebaseSuiteOf(root, unit) : null;
+  // A rebased fix unit has new commits for its whole PR, so the full suite runs even with no task of its own.
+  const suite = hasTasks || result.fixRebased ? await rebaseSuiteOf(root, unit) : null;
   const rebaseSuite = suite === null ? {} : { rebaseSuite: suite.rebaseSuite };
   writeJsonAtomic(unitPathOf(root), { ...reconciledUnit(unitAfterRemap, result), ...rebaseSuite });
   // The failed run is evidence, so it lands in the unit before the refusal.
@@ -3249,10 +3251,26 @@ function refuseRebaseNeeded(unit, result) {
   if (result.status === "merged") refuse(`${unit.stackedOn.unit}'s PR merged, so the unit moves onto ${result.base} at ${result.to}`);
 }
 
-// The unit record after a reconcile: the new base and tip, and stackedOn dropped only when the unit unstacks.
+// The unit record after a reconcile: the new base and tip, and stackedOn dropped only when the unit unstacks. A rebased
+// fix unit also moves fixBase and keeps, in rebased, the parent it moved across and the PR head the remote still has.
 function reconciledUnit(unit, result) {
   const { stackedOn, ...unstacked } = unit;
-  return { ...(result.unstack ? unstacked : unit), base: result.base, baseSha: result.baseSha };
+  const moved = { ...(result.unstack ? unstacked : unit), base: result.base, baseSha: result.baseSha };
+  if (!result.fixRebased) return moved;
+  const rebased = { onto: result.base, parentFrom: unit.rebased?.parentFrom ?? unit.fixBase, parentTo: result.fixBase, headBefore: unit.rebased?.headBefore ?? unit.baseSha };
+  return { ...moved, fixBase: result.fixBase, rebased };
+}
+
+// The PR head's copy after a fix unit's rebase: the newest PR commit whose change is still in the rebased range. A PR
+// whose every change the new base already holds starts at the base itself.
+function rebasedPrHead(root, unit, newBase) {
+  const lines = (args) => (tryGit(root, args) ?? "").split("\n").filter(Boolean);
+  const byPatch = new Map(lines(["rev-list", "--reverse", `${newBase}..HEAD`]).map((sha) => [patchIdOf(root, sha), sha]));
+  for (const old of lines(["rev-list", `${unit.fixBase}..${unit.baseSha}`])) {
+    const hit = byPatch.get(patchIdOf(root, old));
+    if (hit !== undefined) return hit;
+  }
+  return newBase;
 }
 
 // A plain call opens the template branch; --branch names another. The CLI reads no gate policy and asks nobody to confirm.
@@ -3324,7 +3342,9 @@ function unitFix(args) {
   // Commits already made past the PR's head are part of the fix: pb unit status adopts them.
   const head = view.headRefOid;
   if (tryGit(root, ["merge-base", "--is-ancestor", head, "HEAD"]) === null) throw new Refusal(`HEAD does not hold ${view.url}'s head ${String(head).slice(0, 7)}, so no unit was opened. Get the pull request's commits first (git pull --ff-only)`);
-  const record = { ...newUnit({ branch, base: view.baseRefName, baseSha: head, configHash: validatedConfigHash(root), gitConfigHash: fileHash(gitConfigPath(root)) }), type: branch.split("/")[0], pr: { url: view.url, commented: true }, fixOf: view.url };
+  // Where the branch sits on its PR's base, so a base that moves later (a stacked PR's parent) can be rebased onto.
+  const fixBase = tryGit(root, ["merge-base", `refs/remotes/${gitConfig.remote}/${view.baseRefName}`, "HEAD"]);
+  const record = { ...newUnit({ branch, base: view.baseRefName, baseSha: head, configHash: validatedConfigHash(root), gitConfigHash: fileHash(gitConfigPath(root)) }), type: branch.split("/")[0], pr: { url: view.url, commented: true }, fixOf: view.url, ...(fixBase ? { fixBase } : {}) };
   ensureRunRoot(root);
   writeJsonAtomic(unitPathOf(root), record, { exclusive: true });
   recordHomeRepo(root);
