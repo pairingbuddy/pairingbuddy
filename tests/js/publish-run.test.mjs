@@ -595,11 +595,17 @@ test("refactoring-unit-opens-publish-run", () => {
 
 // Scenario: unit-end-removes-worktree
 
+// A separate, detached worktree at the unit's HEAD, standing in for the unit's own worktree.
+function addDetachedUnitWorktree(repo, head) {
+  const worktree = join(repo.dir, "worktrees", "detached-unit-worktree");
+  git(repo, "worktree", "add", "-q", "--detach", worktree, head);
+  return worktree;
+}
+
 test("clean-worktree-removed-after-keep-local", () => {
   // The recorded unit worktree is a separate, detached, clean worktree at the unit's HEAD.
   const { repo, head } = publishRun({ approve: false });
-  const worktree = join(repo.dir, "worktrees", "detached-unit-worktree");
-  git(repo, "worktree", "add", "-q", "--detach", worktree, head);
+  const worktree = addDetachedUnitWorktree(repo, head);
   changeUnit(repo, { worktree });
   assert.ok(existsSync(worktree), "the unit's worktree exists before keep-local");
 
@@ -612,8 +618,7 @@ test("clean-worktree-removed-after-keep-local", () => {
 
 test("branch-stays-after-removal", () => {
   const { repo, head, branch } = publishRun({ approve: false });
-  const worktree = join(repo.dir, "worktrees", "detached-unit-worktree");
-  git(repo, "worktree", "add", "-q", "--detach", worktree, head);
+  const worktree = addDetachedUnitWorktree(repo, head);
   changeUnit(repo, { worktree });
   const branchTipBefore = git(repo, "rev-parse", "--verify", `refs/heads/${branch}`);
 
@@ -625,8 +630,7 @@ test("branch-stays-after-removal", () => {
 
 test("dirty-worktree-kept-and-reported", () => {
   const { repo, head } = publishRun({ approve: false });
-  const worktree = join(repo.dir, "worktrees", "detached-unit-worktree");
-  git(repo, "worktree", "add", "-q", "--detach", worktree, head);
+  const worktree = addDetachedUnitWorktree(repo, head);
   writeFileSync(join(worktree, "uncommitted.txt"), "work in progress\n");
   changeUnit(repo, { worktree });
   const gh = installGhShim();
@@ -635,8 +639,8 @@ test("dirty-worktree-kept-and-reported", () => {
   const said = runTap(repo, recordedAnswer(repo, question, "keep local"), gh.env(), { prints: true });
 
   assert.ok(existsSync(join(worktree, "uncommitted.txt")), "the dirty worktree and its file are kept");
-  assert.match(said, new RegExp(worktree.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")), "the end result names the worktree path");
-  assert.match(said, /dirty/, "the end result says it was kept because it is dirty");
+  assert.ok(said.includes(worktree), "the end result names the worktree path");
+  assert.match(said, /worktree.*dirty|dirty.*worktree/i, "the end result says the worktree was kept because it is dirty");
 });
 
 // Scenario: legacy-unit-keeps-working
