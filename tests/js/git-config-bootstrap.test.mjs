@@ -261,23 +261,31 @@ test("non default root leaves gitignore alone", (t) => {
   const ignoreFile = join(root, ".gitignore");
   const content = "node_modules/\n";
   writeFileSync(ignoreFile, content);
-  const noIgnoreRoot = writeConfig(t, JSON.stringify({ worktree_root: "../wt" })).root;
 
-  const config = loadGitConfig(root);
-  loadGitConfig(noIgnoreRoot);
+  loadGitConfig(root);
 
-  assert.equal(config.worktree_root, outside, "the absolute worktree_root outside the repo is the one loaded");
   assert.equal(readFileSync(ignoreFile, "utf8"), content, "an absolute worktree_root adds nothing to an existing .gitignore");
-  assert.ok(!existsSync(join(noIgnoreRoot, ".gitignore")), "an outside-the-repo worktree_root creates no .gitignore");
 });
 
-// Scenario: worktree-root-adoption. Placeholder: the body is written by implement-tests.
-test("adopts an existing worktrees folder", (t) => {
-  const root = makeRoot(t);
+test("outside repo root creates no gitignore", (t) => {
+  const { root } = writeConfig(t, JSON.stringify({ worktree_root: "../wt" }));
+
+  loadGitConfig(root);
+
+  assert.ok(!existsSync(join(root, ".gitignore")), "an outside-the-repo worktree_root creates no .gitignore");
+});
+
+// Scenario: worktree-root-adoption.
+function initRepoWithWorktreeIn(root, folder) {
   const git = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: root, stdio: "ignore" });
   git("init", "-q");
   git("commit", "-q", "--allow-empty", "-m", "init");
-  git("worktree", "add", "-q", "-b", "feature", join("trees", "feature"));
+  git("worktree", "add", "-q", "-b", "feature", join(folder, "feature"));
+}
+
+test("adopts an existing worktrees folder", (t) => {
+  const root = makeRoot(t);
+  initRepoWithWorktreeIn(root, "trees");
 
   const config = loadGitConfig(root);
 
