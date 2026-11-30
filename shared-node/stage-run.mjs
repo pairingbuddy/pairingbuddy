@@ -6,6 +6,7 @@ import { basename, dirname, join } from "node:path";
 
 import { REFACTOR_CODE_ROLE, REFACTOR_TESTS_ROLE } from "./checkpoint.mjs";
 import { parseFixNotes } from "./fix-notes.mjs";
+import { scenariosProblem } from "./handoffs.mjs";
 import { plainName } from "./plain-names.mjs";
 import { isStandingScenarios, newestKeyAmong } from "./standing-scenarios.mjs";
 import { lensSlug, parseKey } from "./keys.mjs";
@@ -79,7 +80,8 @@ export function refactorSteps(artifactsDir, ledger) {
 
 // ---------- evidence ----------
 
-function artifactProblem(role, { artifactsDir, ledger: { stage } }) {
+function artifactProblem(role, { artifactsDir, ledger }) {
+  const { stage } = ledger;
   const returns = stageReturns(artifactsDir, stage.name).filter((key) => key.role === role);
   const current = returns.filter(({ attempt }) => attempt === stage.attempt);
   if (current.length === 0) {
@@ -87,8 +89,24 @@ function artifactProblem(role, { artifactsDir, ledger: { stage } }) {
     return `artifact:${role} has no return at attempt ${stage.attempt}${others.length > 0 ? `, only at attempt ${others.join(", ")}` : ""}`;
   }
   const unreadable = current.find(({ pbKey }) => readReturn(artifactsDir, pbKey) === null);
-  return unreadable === undefined ? null : `artifact:${role} return ${unreadable.pbKey} cannot be read`;
+  if (unreadable !== undefined) return `artifact:${role} return ${unreadable.pbKey} cannot be read`;
+  return Object.hasOwn(HANDOFFS, role) ? HANDOFFS[role]({ artifactsDir, ledger }) : null;
 }
+
+// The scenarios that stand, judged as the tests stage would take them, or null while none stands.
+function standingScenariosProblem({ artifactsDir, ledger }) {
+  const key = standingScenariosKey(artifactsDir, ledger);
+  return key === null ? null : scenariosProblem(readReturn(artifactsDir, key));
+}
+
+// What the next stage needs from a return, checked where the return was made: a return the next stage cannot start
+// from does not finish its own stage, so the stop lands on the stage that failed and names it.
+const HANDOFFS = { "enumerate-scenarios-and-test-cases": standingScenariosProblem };
+
+// The same checks by the stage that made the return: why the stage after it cannot use what it stands with, or null.
+const STAGE_HANDOFFS = { "code-scenarios": standingScenariosProblem };
+
+export const handoffProblem = (stage, artifactsDir, ledger) => (Object.hasOwn(STAGE_HANDOFFS, stage) ? STAGE_HANDOFFS[stage]({ artifactsDir, ledger }) : null);
 
 const attemptCheckpoints = ({ checkpoints = [], stage }) => checkpoints.filter((record) => record.stage === stage.name && record.attempt === stage.attempt);
 

@@ -313,3 +313,14 @@ test("pr-draft-stacked-unit-draft-passes-lint-first-time", () => {
   assert.equal(result.code, 0, result.stderr);
   assert.deepEqual(JSON.parse(result.stdout).failures, [], "the stacked unit's first draft raises no lint failure, so no fix loop starts");
 });
+
+// Scenario: empty-handoffs. A draft with no title or no body is nothing the publish step can send, so the draft's own
+// lint refuses it and the drafter writes it again.
+test("an empty title or an empty body is a lint failure, with what to write", () => {
+  const rulesOf = (title, body) => lintDraft({ title, body, diffLines: 10, titleTemplate: null }).failures.map(({ rule }) => rule);
+
+  assert.deepEqual(rulesOf("  ", "Fixes the crash on empty input."), ["title-empty"]);
+  assert.deepEqual(rulesOf(TITLE, " \n "), ["body-empty"]);
+  const [empty] = lintDraft({ title: "", body: "text", diffLines: 10, titleTemplate: null }).failures;
+  assert.match(empty.message, /Write a title/);
+});

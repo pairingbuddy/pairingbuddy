@@ -22,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A stage that makes nothing the next stage can use no longer stops the run downstream. Scenarios with no test case are asked for again inside the scenarios stage, and never finish it; a tests stage handed them anyway sends the run back to the scenarios stage once (`pb stage back`) instead of stopping, and a second time stops the run named for the scenarios stage. An empty pull request title or body fails the draft's own lint, and a spike unit with an empty finding is explored again.
+- Refusals and stops say what failed in plain words: an empty commit subject is "the commit subject (commit_subject) is empty", and a step-failed stop leads with its stage.
 - `pb checks` no longer proposes a check `lint_commands` already runs with other runner flags: `uv run --extra dev ruff check .` is the same check as `uv run ruff check .`, and a pnpm, npm or yarn script run is compared by its folder, whether it runs across the workspace, and the script, whatever the flags' spelling or order.
 - A test the human was stopped for, that passes before any code again with no human to ask, is kept as the human's regression guard at once, and `pb task end` names it as their choice, not as kept because no human was there.
 - In a repo whose recent subjects lead with an issue key, pb's commits keep the key first and the step's type after it (`KEY-12: test: …`), not `test: KEY-12: …`.

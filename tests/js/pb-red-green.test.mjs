@@ -903,8 +903,20 @@ describe("a test an earlier GREEN covered", IN_PARALLEL, () => {
 describe("pb tdd state", IN_PARALLEL, () => {
   const SCENARIOS_KEY = (attempt) => `code-scenarios.enumerate-scenarios-and-test-cases.-.r1.a${attempt}`;
   const path = (key) => `.pairingbuddy/run/task/artifacts/${key}.json`;
-  const scenarios = (repo, attempt) => writeArtifact(repo, SCENARIOS_KEY(attempt), { pb_key: SCENARIOS_KEY(attempt), ambiguity: "", scenarios: [] });
+  const ONE_CASE = [{ scenario_id: "s1", description: "the bug", test_cases: [{ test_case_id: "t1", description: "it no longer happens" }] }];
+  const scenarios = (repo, attempt, list = ONE_CASE) => writeArtifact(repo, SCENARIOS_KEY(attempt), { pb_key: SCENARIOS_KEY(attempt), ambiguity: "", scenarios: list });
   const stagesWith = (attempt) => ({ stages: [{ name: "code-scenarios", status: "done", attempt }] });
+
+  // Scenario: empty-handoffs. The tests stage cannot start from scenarios with no test case, so it is told to send the
+  // run back to the scenarios stage rather than spend its own tries on them.
+  test("says to send the run back when the scenarios that stand have no test case", () => {
+    const repo = makeRepo({ rows: null, ledger: stagesWith(1) });
+    scenarios(repo, 1, []);
+
+    const state = assertPasses(pb(repo, "tdd", "state"));
+
+    assert.equal(state.sendBack, "the scenarios step returned no test cases, so the tests step would have nothing to write tests from");
+  });
 
   test("names the scenarios of the attempt that stands, and no tests on a first run", () => {
     const repo = makeRepo({ rows: null, ledger: stagesWith(2) });
@@ -1019,7 +1031,7 @@ describe("pb stage stop", IN_PARALLEL, () => {
     assertPasses(pb(repo, "stage", "stop", "step-failed"));
 
     const { stop } = repo.ledger();
-    assert.equal(stop.why, "GREEN for t1 was refused 2 times");
+    assert.equal(stop.why, "build test by test: GREEN for t1 was refused 2 times", "the stop names the stage the step belongs to");
     assert.match(stop.detail, /The last refusal: test t1 is not GREEN: exit 1/);
     assert.ok(stop.options.length > 0, "it says what the human can do");
     assert.doesNotMatch(JSON.stringify(stop), /tests\{\}/, "no internal names");

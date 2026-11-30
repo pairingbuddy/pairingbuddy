@@ -45,3 +45,17 @@ test("next-agent-is-unknown-when-no-stage-is-active", () => {
 test("next-agent-is-unknown-for-a-stage-outside-the-graph", () => {
   assert.equal(nextAgent(contract, ledgerAt("nope"), []), undefined);
 });
+
+// Scenario: empty-handoffs. A stage sent back after a later stage ran starts again past its own last attempt, so its new
+// returns never land on the keys of the old ones.
+test("next-attempt-of-a-stage-sent-back-is-past-its-own-last-attempt", async () => {
+  const { nextAttempt } = await import("../../shared-node/stage-graph.mjs");
+  const ledger = {
+    stage: { name: "code-tdd", status: "failed", runId: "wf_2", attempt: 1, startedAt: null },
+    stages: [{ name: "code-scenarios", status: "redo", attempt: 2 }, { name: "code-tdd", status: "failed", attempt: 1 }],
+  };
+
+  assert.equal(nextAttempt(ledger, "code-scenarios"), 3);
+  assert.equal(nextAttempt(ledger, "code-tdd"), 2, "the current stage still goes one past its attempt");
+  assert.equal(nextAttempt(ledger, "code-safety-net"), 1, "a stage never run starts at 1");
+});
