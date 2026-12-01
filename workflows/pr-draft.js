@@ -13,7 +13,8 @@ const RESULT_SCHEMA = {
     "body",
     "labels",
     "base",
-    "coordination"
+    "coordination",
+    "drafter_notes"
   ],
   "properties": {
     "pb_key": {
@@ -45,6 +46,13 @@ const RESULT_SCHEMA = {
         "null"
       ],
       "description": "Text true only while the PR is open, posted as a comment, or null when there is none"
+    },
+    "drafter_notes": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "The drafter's notes for the human about how the draft was made, shown at the publish question and never posted, or null when there are none"
     }
   },
   "additionalProperties": false

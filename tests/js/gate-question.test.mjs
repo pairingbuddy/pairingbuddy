@@ -242,6 +242,14 @@ describe("each gate asks in plain words", () => {
     assert.equal(options.find(({ label }) => label === "publish").description, "Yes, update the pull request and post the comment above as you.");
   });
 
+  test("the drafter's own notes field is shown as a note that is not posted, beside a comment that is", () => {
+    const notes = "Facts come from the run record.";
+    const { question } = gateQuestion("G:publish", { reason: POLICY, facts: { title: "T", coordination: "Merge after #12.", drafterNotes: notes } });
+
+    assert.ok(question.split("\n").includes(`Note from the drafter, not posted: ${notes}`), question);
+    assert.ok(question.split("\n").includes("Comment posted on it as you: Merge after #12."), question);
+  });
+
   test("a drafter's note to pb or the human is shown as a note that is not posted, and the publish choice posts no comment", () => {
     const note = "The human approved this body, so it is kept verbatim.";
     const { question, options } = gateQuestion("G:publish", { reason: POLICY, facts: { title: "T", coordination: note } });

@@ -2,7 +2,8 @@
 // for reviewers: something true only while the PR is open ("merge after #12"). A note about how the draft was made, who
 // approved it or what pb did is written for pb or the human, never for a reviewer, so it is never posted.
 
-// Words that mark a note to pb or the human rather than to a reviewer: approval and provenance of the draft itself.
+// The drafter's own notes have their own field (drafter_notes), which pb never posts: that field is the mark. These words
+// are the backstop for a note that still lands in coordination: approval and provenance of the draft itself.
 const INTERNAL_NOTE = [
   /\bthe human\b/i,
   /\bverbatim\b/i,

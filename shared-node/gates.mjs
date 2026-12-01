@@ -214,13 +214,13 @@ function bodyRows(body, fullAt, bodyAt) {
 // The comment pb would post as the human, whole on one line: what is not shown here is never posted.
 // A drafter's note to pb or the human is never posted; the human still sees it here, marked so.
 const oneLine = (text) => text.trim().replace(/\s+/g, " ");
-const commentRows = (coordination) => {
+const noteRow = (text) => (typeof text === "string" && text.trim() !== "" ? [`Note from the drafter, not posted: ${oneLine(text)}`] : []);
+const commentRows = (coordination, drafterNotes) => {
   const comment = postableComment(coordination);
-  if (comment !== null) return [`Comment posted on it as you: ${oneLine(comment)}`];
-  return typeof coordination === "string" && coordination.trim() !== "" ? [`Note from the drafter, not posted: ${oneLine(coordination)}`] : [];
+  return [...(comment !== null ? [`Comment posted on it as you: ${oneLine(comment)}`] : noteRow(coordination)), ...noteRow(drafterNotes)];
 };
 
-const publishLines = ({ facts: { title, body, bodyAt, coordination }, fullAt }) => [...(typeof title === "string" ? [`Pull request: ${title}`] : []), ...bodyRows(body, fullAt, bodyAt), ...commentRows(coordination)];
+const publishLines = ({ facts: { title, body, bodyAt, coordination, drafterNotes }, fullAt }) => [...(typeof title === "string" ? [`Pull request: ${title}`] : []), ...bodyRows(body, fullAt, bodyAt), ...commentRows(coordination, drafterNotes)];
 
 // "it" needs the title line before it to name the pull request.
 function publishAsk(refresh, titled) {

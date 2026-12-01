@@ -26,7 +26,7 @@ export const git = (repo, ...args) => execFileSync("git", args, { cwd: repo.dir,
 // A repo with a unit open, `commits` commits on the unit branch, the draft artifacts the tap would have filed (one per
 // attempt in titles, keyed by attempt number), run/pr-body.md, and a ledger on the pr-draft stage at ledgerAttempt.
 // ledger overrides fields of that ledger. recorded lists the SHAs of the commits made.
-export function repoWithDrafts({ titles, body, ledgerAttempt = 1, commits = 1, coordination = null, ledger = {} }) {
+export function repoWithDrafts({ titles, body, ledgerAttempt = 1, commits = 1, coordination = null, drafterNotes, ledger = {} }) {
   const repo = makeRepo({ openTask: false, remote: true });
   const opened = pb(repo, "unit", "open", "--type", "feat", "--slug", "export");
   assert.equal(opened.code, 0, `unit open: ${opened.stderr}`);
@@ -41,7 +41,7 @@ export function repoWithDrafts({ titles, body, ledgerAttempt = 1, commits = 1, c
   mkdirSync(join(runDir, "task", "artifacts"), { recursive: true });
   writeFileSync(join(runDir, "pr-body.md"), body);
   for (const [attempt, title] of Object.entries(titles)) {
-    writeFileSync(join(runDir, "task", "artifacts", `${draftKey(attempt)}.json`), JSON.stringify({ pb_key: draftKey(attempt), title, body, labels: [], base: "main", coordination }));
+    writeFileSync(join(runDir, "task", "artifacts", `${draftKey(attempt)}.json`), JSON.stringify({ pb_key: draftKey(attempt), title, body, labels: [], base: "main", coordination, ...(drafterNotes === undefined ? {} : { drafter_notes: drafterNotes }) }));
   }
   writeLedger(join(runDir, "task", "ledger.json"), {
     ...baseLedger(),
@@ -74,8 +74,8 @@ export function setPolicyThroughGate(repo, mode) {
 // and `pb pr lint` already run, so G:publish is due. unit.json's commits are seeded with the SHAs made here: pb task
 // end is what fills them in a real run, and it removes run/task and needs a finished, green task, so driving it here
 // would test that command instead of the gate. The one test that needs the real writer says so where it is.
-export function publishRepo({ commits = 1, title = CLEAN_TITLE, body = CLEAN_BODY, coordination = COORDINATION, stageStatus = "done", mode = "default" } = {}) {
-  const { repo, runDir, recorded } = repoWithDrafts({ titles: { 1: title }, body, commits, coordination });
+export function publishRepo({ commits = 1, title = CLEAN_TITLE, body = CLEAN_BODY, coordination = COORDINATION, drafterNotes, stageStatus = "done", mode = "default" } = {}) {
+  const { repo, runDir, recorded } = repoWithDrafts({ titles: { 1: title }, body, commits, coordination, drafterNotes });
   const unitPath = join(runDir, "unit.json");
   writeFileSync(unitPath, JSON.stringify({ ...JSON.parse(readFileSync(unitPath, "utf8")), commits: recorded }, null, 2));
   const stage = { name: "pr-draft", status: stageStatus, runId: "r1", attempt: 1 };
