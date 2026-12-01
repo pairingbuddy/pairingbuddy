@@ -46,6 +46,12 @@ test('questions-the-unit-holds-are-counted-in-status-and-the-band', async ($, on
   expect(band, 'the band counts them too, and says how to answer').toContain('? 3 questions · /pb-questions')
 })
 
+test('questions-a-green-task-probably-settled-are-counted-with-the-line-that-closes-them', async ($, on) => {
+  const { lines } = await shown($, on, unitWith([{ ...question(1), likelySettled: true }, question(2), { ...question(3), likelySettled: true }]))
+
+  expect(statusText(lines), `STATUS says how many are probably settled and where to close them: ${JSON.stringify(lines)}`).toMatch(/· 3 questions for you · type \/pb-questions · 2 probably settled, close them in \/pb-questions$/)
+})
+
 // Three states: questions that wait while the run goes on are the quiet one: a blue count, no block, no bar.
 test('the-band-counts-questions-in-a-calm-blue-with-no-block', async ($, on) => {
   await shown($, on, unitWith([question(1), question(2)]))

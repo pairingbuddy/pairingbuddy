@@ -359,7 +359,8 @@ function withQuestions(view: View, unit: Inputs['unit']): View {
   const count = unit?.questions ?? 0
   const segment: Segment = { id: 'questions', text: `? ${count} ${count === 1 ? 'question' : 'questions'}${STATUS_PART}/pb-questions`, tone: QUESTION_COLOUR }
   const band = view.band.length === 0 ? view.band : [view.band[0], segment, ...view.band.slice(1)]
-  return { ...view, band, status: { ...view.status, questions: `${line}${STATUS_PART}type /pb-questions` } }
+  const settled = unit?.likelySettled ? `${STATUS_PART}${unit.likelySettled} probably settled, close them in /pb-questions` : ''
+  return { ...view, band, status: { ...view.status, questions: `${line}${STATUS_PART}type /pb-questions${settled}` } }
 }
 
 // The config changes the session proposed that wait on the human's apply or refuse, said after what STATUS says, as the
