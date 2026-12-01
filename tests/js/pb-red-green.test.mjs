@@ -1506,4 +1506,30 @@ describe("a step that names a blocker twice", IN_PARALLEL, () => {
     assert.match(stop.detail, /the test case needs a fixture the placeholders never made/);
     assert.match(stop.detail, /still no fixture for this case/);
   });
+
+  test("a refused try that names no blocker in between means the next blocker is a first one, and RED is refused as usual", () => {
+    const repo = makeRepo();
+    const seed = repo.head();
+    blockedRed(repo, 1, "the test case needs a fixture the placeholders never made");
+    blockedRed(repo, 2, "");
+
+    const third = blockedRed(repo, 3, "still no fixture for this case");
+
+    assertRefused(repo, seed, third, /^pb: tests\/a.mjs changed and is not listed/m);
+    assert.equal(repo.ledger().stop, null);
+  });
+
+  test("a step of another test in between does not count: each test's blockers are its own", () => {
+    const repo = makeRepo({ rows: [row("t1"), row("t2", { test_file: "tests/b.mjs" })] });
+    const seed = repo.head();
+    blockedRed(repo, 1, "the test case needs a fixture the placeholders never made");
+    repo.write("tests/b.mjs", "real test\n");
+    writeArtifact(repo, redKey("t2"), fileReturn(redKey("t2"), { files_changed: [], ambiguity: "t2 needs one too" }));
+    step(repo, "red", redKey("t2"));
+
+    const again = blockedRed(repo, 2, "still no fixture for this case");
+
+    assertRefused(repo, seed, again, /^pb: tests\/a.mjs changed and is not listed/m);
+    assert.equal(repo.ledger().stop, null);
+  });
 });
