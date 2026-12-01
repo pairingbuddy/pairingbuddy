@@ -562,7 +562,6 @@ function checkLedgerRun(root, { payload, targets, canonicalPath }) {
   if (payload.tool_name !== "Workflow") recordSession(ledgerPath, ledger, payload);
 }
 
-const ROOT_WRITE_TOOLS = ["Write", "Edit", "Bash"];
 const WRITING_COMMANDS = ["tee", "sed"];
 
 // The open unit's worktree when it is a folder apart from the run root, else null. A missing unit.json means no unit;
@@ -579,19 +578,33 @@ function unitWorktree(root) {
   return isFilledString(worktree) && worktree !== root ? worktree : null;
 }
 
+// The path words of a tee or sed run: its arguments that are not flags. Any other command names none.
+function writingCommandPaths(run) {
+  if (!WRITING_COMMANDS.includes(basename(run[0] ?? ""))) return [];
+  return run.slice(1).filter((word) => !word.startsWith("-"));
+}
+
 // The files a Bash command writes: its redirect targets, and the path words of tee and sed.
 function bashTargets(command, cwd) {
-  const words = shellCommands(command).flatMap(({ run, redirects }) => [...redirects, ...(WRITING_COMMANDS.includes(basename(run[0] ?? "")) ? run.slice(1).filter((word) => !word.startsWith("-")) : [])]);
+  const words = shellCommands(command).flatMap(({ run, redirects }) => [...redirects, ...writingCommandPaths(run)]);
   return words.map((word) => resolve(cwd, word));
 }
 
+// What each tool writes to: Write and Edit name their targets, and a Bash command's are read out of its text.
+const ROOT_WRITE_TARGETS = {
+  Write: ({ targets }) => targets,
+  Edit: ({ targets }) => targets,
+  Bash: ({ payload }) => bashTargets(payload.tool_input?.command ?? "", payload.cwd),
+};
+
 // A Write, Edit or Bash write aimed at the root checkout, outside .pairingbuddy/, goes to the unit's worktree instead.
-function assertNotRootWrite(root, { payload, targets }) {
-  if (!ROOT_WRITE_TOOLS.includes(payload.tool_name)) return;
+function assertNotRootWrite(root, context) {
+  const { payload } = context;
+  if (!Object.hasOwn(ROOT_WRITE_TARGETS, payload.tool_name)) return;
   const worktree = unitWorktree(root);
   if (worktree === null) return;
   const stateDir = join(root, ".pairingbuddy");
-  const aimedAt = payload.tool_name === "Bash" ? bashTargets(payload.tool_input?.command ?? "", payload.cwd) : targets;
+  const aimedAt = ROOT_WRITE_TARGETS[payload.tool_name](context);
   const aimed = aimedAt.find((target) => isWithin(target, root) && !isWithin(target, stateDir) && !isWithin(target, worktree));
   if (aimed !== undefined) throw new Denied(`${aimed} is in the root checkout, which is denied during a run. Write in the unit's worktree instead: ${worktree}.`);
 }
