@@ -3,6 +3,7 @@ import { expect, test } from 'claude-code/testing'
 import { paneLines, setupReplay } from './testing/replay'
 import { LEDGER_PATH, ROOT, SNAPSHOT_RUNNING, start } from './testing/band'
 import { POLL_MS } from './poll'
+import { cellsOf } from './testing/big-task'
 
 const UNIT_JSON = '.pairingbuddy/run/unit.json'
 const WORKTREE = '/work/shop/worktrees/feat-pay'
@@ -25,8 +26,20 @@ test('pane unit row shows the worktree path', async ($, on) => {
   ])
 })
 
-test('pane worktree path cut with ellipsis inside row limit', () => {
-  throw new Error('not implemented')
+test('pane worktree path cut with ellipsis inside row limit', async ($, on) => {
+  const columns = 40
+  const rig = setupReplay(on)
+  rig.served.set(LEDGER_PATH, JSON.stringify(SNAPSHOT_RUNNING))
+  rig.served.set(`${ROOT}/${UNIT_JSON}`, JSON.stringify({ unit: 'Pay', branch: 'feat/pay', base: 'main', baseSha: 'abc1234def5678', worktree: `${WORKTREE}/a/very/long/nested/path/that/runs/well/past/the/row/limit`, tasks: [], commits: [] }))
+  await start($)
+  await rig.clock.advance(POLL_MS * 2)
+
+  const lines = await paneLines($, { bodyColumns: columns })
+
+  const row = lines.find(line => line.includes('worktree '))
+  expect(row, `the unit row names the worktree: ${JSON.stringify(lines)}`).toBeDefined()
+  expect(cellsOf(row as string), `the worktree row fits ${columns} columns: ${row}`).toBeLessThanOrEqual(columns)
+  expect(row, 'the cut path is marked by an ellipsis').toMatch(/^ +worktree \/work\/\S*…$/)
 })
 
 test('pane unit row without worktree is unchanged', () => {
