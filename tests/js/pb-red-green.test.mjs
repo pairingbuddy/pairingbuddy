@@ -1481,3 +1481,29 @@ describe("RED with nothing to write: the case is already covered by existing tes
     assertPasses(step(repo, "green", greenKey("t2")));
   });
 });
+
+// A step that says in ambiguity what blocks it, on two refused tries in a row, is no mistake a third try fixes: only
+// another step or the human can clear it, so pb stops at once and says what blocks it.
+describe("a step that names a blocker twice", IN_PARALLEL, () => {
+  // RED refused for a test file it changed and did not list, each time saying why it cannot write the test as listed.
+  const blockedRed = (repo, round, ambiguity) => {
+    repo.write("tests/a.mjs", `real test ${round}\n`);
+    writeArtifact(repo, redKey("t1", round), fileReturn(redKey("t1", round), { commit_subject: "cover the crash", files_changed: [], ambiguity }));
+    return step(repo, "red", redKey("t1", round));
+  };
+
+  test("RED that names a blocker on two refused tries stops the run at once, with its words", () => {
+    const repo = makeRepo();
+    const seed = repo.head();
+    blockedRed(repo, 1, "the test case needs a fixture the placeholders never made");
+
+    const second = blockedRed(repo, 2, "still no fixture for this case");
+
+    assertRefused(repo, seed, second, /^pb: the run stopped: /m);
+    const { stop } = repo.ledger();
+    assert.equal(stop.code, "step-failed");
+    assert.match(stop.why, /RED for t1 is blocked/);
+    assert.match(stop.detail, /the test case needs a fixture the placeholders never made/);
+    assert.match(stop.detail, /still no fixture for this case/);
+  });
+});
