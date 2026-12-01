@@ -320,12 +320,38 @@ function ghPostUnseen(call) {
   return after.includes("graphql") && graphqlReadsOnly(after) ? null : "gh api call";
 }
 
+// GitHub's API hosts, GitHub Enterprise's /api/ paths included.
+const GITHUB_API = /^(?:https?:\/\/)?(?:(?:api|uploads)\.github\.com(?:[/:?]|$)|[\w.-]+\/api\/(?:v3|graphql|uploads)\b)/i;
+const CURL_SENDS = /^(?:-d|--data(?:-raw|-binary|-urlencode|-ascii)?|-F|--form(?:-string)?|--json|-T|--upload-file)(?:=|$)/;
+const WGET_SENDS = /^--(?:post-data|post-file|body-data|body-file)(?:=|$)/;
+
+// The methods a curl or wget call names: -X/--request (curl), --method (wget), glued or not.
+function httpMethods(rest) {
+  return rest.flatMap((word, i) => {
+    if (["--request", "--method"].includes(word) || /^-[a-zA-Z]*X$/.test(word)) return [rest[i + 1] ?? ""];
+    const glued = /^(?:-[a-zA-Z]*X|--request=|--method=)(.+)$/.exec(word);
+    return glued === null ? [] : [glued[1]];
+  });
+}
+
+// True when a curl or wget call sends something to GitHub's API: a body, an upload, or a method other than GET or HEAD.
+function httpWritesToGitHub({ name, rest }) {
+  if (!rest.some((word) => GITHUB_API.test(word))) return false;
+  // curl's short options group (-sd), and -d, -F and -T take their value glued or as the next word.
+  const curlShortSends = (word) => /^-[a-zA-Z]+$/.test(word) ? /[dFT]/.test(word.slice(1).split(/[XHoAeuUw]/)[0]) : /^-[dFT]./.test(word);
+  const sends = rest.some((word) => (name === "curl" ? CURL_SENDS.test(word) || curlShortSends(word) : WGET_SENDS.test(word)));
+  return sends || httpMethods(rest).some((method) => !["GET", "HEAD"].includes(method.toUpperCase()));
+}
+
 // The reason to deny a session's call that posts on GitHub, or null. pb posts only after a human answered a gate
 // question that showed the exact text; a session's own call has shown it to no one.
 export function commentDenial({ command }) {
   for (const call of toolCalls(command, ["gh"], recognizes)) {
     const what = ghPostUnseen(call);
     if (what !== null) return POSTED_UNSEEN(what);
+  }
+  for (const call of toolCalls(command, ["curl", "wget"], () => false)) {
+    if (httpWritesToGitHub(call)) return POSTED_UNSEEN(`${call.name} call`);
   }
   return null;
 }

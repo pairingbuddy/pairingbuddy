@@ -149,4 +149,16 @@ describe("a comment posted as the human", () => {
     assert.match(commentDenial({ command: `gh api graphql -f query='mutation { addComment(input: {subjectId: "x", body: "hi"}) { clientMutationId } }'` }) ?? "", /only the human/);
     assert.match(commentDenial({ command: "gh api graphql -F query=@mutation.graphql" }) ?? "", /only the human/);
   });
+
+  test("curl or wget that writes to GitHub's API is denied, and a read passes", () => {
+    const writes = [
+      `curl -H "Authorization: token abc" -d '{"body":"hi"}' https://api.github.com/repos/acme/app/issues/1/comments`,
+      "curl -X POST https://api.github.com/graphql --data @q.json",
+      "curl --json '{}' https://uploads.github.com/repos/acme/app/releases/1/assets",
+      "wget --post-data='x' https://api.github.com/repos/acme/app/issues",
+    ];
+    for (const command of writes) assert.match(commentDenial({ command }) ?? "", /only the human/, command);
+    assert.equal(commentDenial({ command: "curl -s https://api.github.com/repos/acme/app/pulls/1" }), null);
+    assert.equal(commentDenial({ command: "curl -d x=1 https://example.com/form" }), null);
+  });
 });
