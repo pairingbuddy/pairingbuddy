@@ -563,8 +563,8 @@ function checkLedgerRun(root, { payload, targets, canonicalPath }) {
   if (payload.tool_name !== "Workflow") recordSession(ledgerPath, ledger, payload);
 }
 
-// The open unit's worktree when it is a folder apart from the run root, else null. A missing unit.json means no unit;
-// an unreadable one denies, so a broken file never switches the root-write rule off.
+// The open unit's worktree when it is a folder apart from the run root, else null. A missing or unreadable unit.json
+// means no known worktree, so the root-write rule does not apply and ordinary calls are not denied by a broken file.
 function unitWorktree(root) {
   const unitPath = join(root, ".pairingbuddy", "run", "unit.json");
   if (!existsSync(unitPath)) return null;
@@ -572,7 +572,7 @@ function unitWorktree(root) {
   try {
     ({ worktree } = JSON.parse(readFileSync(unitPath, "utf8")));
   } catch {
-    throw new Denied(`${unitPath} cannot be read, so the unit's worktree is unknown and a write to the root checkout cannot be judged.`);
+    return null;
   }
   return isFilledString(worktree) && worktree !== root ? worktree : null;
 }

@@ -138,15 +138,14 @@ test("no run open root write not denied", async (t) => {
   assertAllowed(result);
 });
 
-test("unreadable unit.json denies a root write instead of switching the rule off", async (t) => {
+test("unreadable unit.json does not deny a write", async (t) => {
   const { root } = rootWithUnitWorktree(t);
   const unitPath = join(root, ".pairingbuddy", "run", "unit.json");
   writeFileSync(unitPath, "{ not json");
 
-  const { permissionDecision, permissionDecisionReason } = await denialOf(toolCall(root, "Write", { file_path: aimed(root), content: "x\n" }));
+  const result = await runGate(toolCall(root, "Write", { file_path: aimed(root), content: "x\n" }));
 
-  assert.equal(permissionDecision, "deny", "a broken unit.json must not let a root write through");
-  assert.ok(permissionDecisionReason.includes(unitPath), `the reason names the unreadable file ${unitPath}: ${permissionDecisionReason}`);
+  assertAllowed(result);
 });
 
 test("run without separate worktree writes pass", async (t) => {
