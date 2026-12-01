@@ -2,14 +2,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { writeLedger } from "../../shared-node/ledger.mjs";
 import { bindSession, findSessionRoot, sessionsDirectory } from "../../shared-node/run-root.mjs";
 import { resolveRunDirectory } from "../../shared-node/unit-worktree.mjs";
-import { env, makeRepo } from "./cli-repo-fixture.mjs";
+import { env, makeRepo, pb } from "./cli-repo-fixture.mjs";
 import { pbFrom, spikePlugin } from "./spike-plugin-fixture.mjs";
 
 // Tests created from the code scenarios artifact. A test that still calls
@@ -171,7 +171,21 @@ test("commit-runs-in-worktree", (t) => {
 });
 
 test("snapshot-and-checkpoint-in-worktree", () => {
-  assert.fail(PLACEHOLDER);
+  const repo = makeRepo({ openTask: false, remote: true, staysAtRoot: true });
+  const root = repo.dir;
+  const opened = pb(repo, "unit", "open", "--type", "feat", "--slug", "x");
+  assert.equal(opened.code, 0, `setup: pb unit open, stderr: ${opened.stderr}`);
+  const { worktree } = JSON.parse(readFileSync(join(root, ".pairingbuddy", "run", "unit.json"), "utf8"));
+  writeFileSync(join(worktree, "in-tree.txt"), "in the tree\n");
+  gitIn(worktree, "add", "in-tree.txt");
+  gitIn(worktree, "commit", "-q", "-m", "change in the tree");
+
+  const result = pb(repo, "snapshot");
+
+  assert.equal(result.code, 0, `pb snapshot succeeds from the root, stderr: ${result.stderr}`);
+  const runDir = join(root, ".pairingbuddy", "run");
+  assert.deepEqual(JSON.parse(readFileSync(join(runDir, "changed.json"), "utf8")), [{ path: "in-tree.txt", status: "A" }], "changed.json lists what the unit committed in the worktree, though the root checkout has no change");
+  assert.match(readFileSync(join(runDir, "subject.diff"), "utf8"), /diff --git a\/in-tree\.txt b\/in-tree\.txt/, "subject.diff holds the worktree's commit");
 });
 
 test("legacy-unit-commands-in-root", () => {
