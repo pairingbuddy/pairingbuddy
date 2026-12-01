@@ -244,11 +244,11 @@ function pruneKeptRuns(runsDir, keptRunId) {
 // Copies run/task (its ledger and returns) to reports/runs/<runId>/ before the run goes, with kept.json naming its unit and
 // what `extra` adds (the pull request a publish opened). Called while unit.json is still there. Best effort: the copy is
 // only for the report, so a failed one never stops a run from ending.
-export function keepRun(runDir, extra = {}) {
+export function keepRun(runDir, extra = {}, keptRunsDir = join(runDir, "..", ...KEPT_RUNS)) {
   const taskDir = join(runDir, "task");
   const runId = jsonOf(join(taskDir, "ledger.json"))?.runId;
   if (typeof runId !== "string" || !/^[\w-][\w.-]*$/.test(runId)) return;
-  const kept = join(runDir, "..", ...KEPT_RUNS, runId);
+  const kept = join(keptRunsDir, runId);
   try {
     cpSync(taskDir, kept, { recursive: true });
     writeFileSync(join(kept, "kept.json"), JSON.stringify({ unit: unitKeyOf(runDir), endedAt: new Date().toISOString(), ...extra }));

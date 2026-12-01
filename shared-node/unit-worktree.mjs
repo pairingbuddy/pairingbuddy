@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { dirname } from "node:path";
 import { PrLintRunRefused, readUnit } from "./pr-lint-run.mjs";
 
 // The worktree the open unit records, or null when no unit is open, its record is unreadable, or it was opened the old way.
@@ -14,6 +15,12 @@ export const unitWorktreeOf = (root) => {
 
 // The directory a run works in: the worktree the open unit records, or the root when there is none.
 export const resolveRunDirectory = (root) => unitWorktreeOf(root) ?? root;
+
+// The root checkout the directory belongs to: the directory itself in a plain checkout, the main checkout from a linked worktree.
+export const rootCheckoutOf = (dir) => {
+  const common = execFileSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd: dir, encoding: "utf8" }).trim();
+  return dirname(common);
+};
 
 // Removes a unit's worktree. Without --force git refuses a worktree with changes, so a dirty one stays (the branch stays
 // too). Returns null when it was removed, else the reason git kept it.

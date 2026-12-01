@@ -54,7 +54,7 @@ import { HOME_REPO_FILE, authorEmails, crossRepo, homeRepoOf, identityOf } from 
 import { ATTEMPT_CAP, COMMIT_FAILED, COMMIT_PLAN_UNUSABLE, MISSING_ARTIFACT, NO_SELECTOR_TEMPLATE, PR_LABEL_MISSING, RED_PASSES, STAGE_STOP_REASONS } from "../shared-node/stop-codes.mjs";
 import { refusalSummary, runSummary } from "../shared-node/run-summary.mjs";
 import { withUnitStatusMark } from "../shared-node/unit-status-mark.mjs";
-import { removeWorktree, resolveRunDirectory, unitWorktreeOf } from "../shared-node/unit-worktree.mjs";
+import { removeWorktree, resolveRunDirectory, rootCheckoutOf, unitWorktreeOf } from "../shared-node/unit-worktree.mjs";
 import { PrLintRunRefused, listRepoLabels, prBodyPath, prLintPath, newestDraftKey, readDraftArtifact, readPrSubject, readUnit, refreshBodyPathOf, refreshPathOf, runPrLint, sha256 } from "../shared-node/pr-lint-run.mjs";
 import { PROPOSABLE, ProposalRefused, parsedValue, readProposals, valueAt, withValue, writeProposals } from "../shared-node/config-propose.mjs";
 import { APPROVAL_GATE, CONFIG_GATE, CONFIG_WAIT_LINE, TYPED_FALLBACKS, approvalQuestion, configQuestion } from "../shared-node/config-wait.mjs";
@@ -2521,7 +2521,7 @@ function taskEnd(args) {
   const guards = Object.entries(ledger.tests?.perTest ?? {}).filter(([, record]) => Object.hasOwn(GUARD_REASONS, record?.covered?.guard)).map(([id, record]) => ({ id, reason: GUARD_REASONS[record.covered.guard] }));
   appendTaskRecord(opened);
   const dir = taskDirOf(root);
-  keepRun(join(root, ".pairingbuddy", "run"));
+  keepRun(join(root, ".pairingbuddy", "run"), {}, join(rootCheckoutOf(root), ".pairingbuddy", ...KEPT_RUNS));
   rmSync(dir, { recursive: true });
   if (ledger.taskType === "spike" && !unitHasTasksLeft(root, ledger.plan)) {
     closeUnit(join(root, ".pairingbuddy", "run"));
