@@ -6,11 +6,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { assertAllowed, fixture, runGate } from "./gate-harness.mjs";
-import { makeRepo } from "./workflow-fixture.mjs";
+import { makeLedger, makeRepo } from "./workflow-fixture.mjs";
 
 // A run root with an open unit whose worktree is a separate folder, both removed after the test.
-function rootWithUnitWorktree(t) {
-  const repo = makeRepo();
+function rootWithUnitWorktree(t, ledger = makeLedger()) {
+  const repo = makeRepo({ ledger });
   const worktree = realpathSync(mkdtempSync(join(tmpdir(), "gate-worktree-")));
   t.after(() => {
     repo.cleanup();
@@ -80,8 +80,16 @@ test("pairingbuddy write in root passes", async (t) => {
   assertAllowed(result);
 });
 
-test("plan tick in root plan file passes", () => {
-  assert.fail("not implemented");
+test("plan tick in root plan file passes", async (t) => {
+  const planPath = "docs/plans/plan.md";
+  const ledger = { ...makeLedger(), plan: { path: planPath, title: "Plan" } };
+  const { root } = rootWithUnitWorktree(t, ledger);
+  mkdirSync(join(root, "docs", "plans"), { recursive: true });
+  writeFileSync(join(root, planPath), "# Plan\n\n- [ ] Task 1: first\n  Notes: draft\n");
+
+  const result = await runGate(toolCall(root, "Edit", { file_path: join(root, planPath), old_string: "Notes: draft", new_string: "Notes: final" }));
+
+  assertAllowed(result);
 });
 
 test("write inside worktree passes", () => {
