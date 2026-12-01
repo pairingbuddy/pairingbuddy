@@ -35,8 +35,16 @@ test("root Write to source file is denied with worktree path", async (t) => {
   assert.ok(permissionDecisionReason.includes(worktree), `the reason names the worktree path ${worktree}: ${permissionDecisionReason}`);
 });
 
-test("root Edit to source file is denied with worktree path", () => {
-  assert.fail("not implemented");
+test("root Edit to source file is denied with worktree path", async (t) => {
+  const { root, worktree } = rootWithUnitWorktree(t);
+  const edit = { ...writeCall(root, join(root, "src", "app.js")), tool_name: "Edit", tool_input: { file_path: join(root, "src", "app.js"), old_string: "a", new_string: "b" } };
+
+  const result = await runGate(edit);
+
+  assert.equal(result.code, 0, `the JSON deny form needs exit 0; stderr: ${result.stderr}`);
+  const { permissionDecision, permissionDecisionReason } = JSON.parse(result.stdout).hookSpecificOutput;
+  assert.equal(permissionDecision, "deny", "an Edit aimed at the root checkout during a run is denied");
+  assert.ok(permissionDecisionReason.includes(worktree), `the reason names the worktree path ${worktree}: ${permissionDecisionReason}`);
 });
 
 test("root Bash write by redirect tee or sed is denied with worktree path", () => {
