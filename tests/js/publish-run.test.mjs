@@ -687,7 +687,17 @@ test("run-open-publish-needs-no-branch-checkout-in-root", () => {
 
 // Scenario keep-local-from-worktree: keep-local ends the unit with the branch only in its worktree.
 test("keep-local-succeeds-root-on-main", () => {
-  throw new Error("not implemented: keep-local-succeeds-root-on-main");
+  const { repo, branch } = publishRun({ approve: false, endsWorktree: true });
+  const worktree = readUnitRecord(repo).worktree;
+  assert.equal(worktree, repo.dir, "the unit end runs in the unit's worktree");
+  assert.equal(git(rootOf(repo), "rev-parse", "--abbrev-ref", "HEAD"), "main", "the root checkout is on main before the unit end");
+
+  const gh = keepLocalThroughTap(repo);
+
+  assert.equal(existsSync(taskDirOf(repo)), false, "the unit ended: run/task is gone");
+  assert.equal(existsSync(worktree), false, "the unit's worktree was removed at the end");
+  assert.equal(remoteRef(repo, `refs/heads/${branch}`), null, "nothing was pushed");
+  assert.deepEqual(gh.calls(), [], "gh was not called");
 });
 
 test("keep-local-keeps-branch-and-root-on-main", () => {
