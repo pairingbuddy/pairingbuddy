@@ -2,7 +2,7 @@
 // a Denied carries the reason meant for the caller, and any other error also denies.
 // Node built-ins only.
 import { existsSync, readFileSync, realpathSync } from "node:fs";
-import { basename, dirname, join, resolve, sep } from "node:path";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 
 import { isCheckpointCall, isKey, keyFitsStep, parseRollbackArgs } from "./checkpoint.mjs";
 import { parseKey } from "./keys.mjs";
@@ -606,7 +606,7 @@ function assertNotRootWrite(root, context) {
   const stateDir = join(root, ".pairingbuddy");
   const aimedAt = ROOT_WRITE_TARGETS[payload.tool_name](context);
   const aimed = aimedAt.find((target) => isWithin(target, root) && !isWithin(target, stateDir) && !isWithin(target, worktree));
-  if (aimed !== undefined) throw new Denied(`${aimed} is in the root checkout, which is denied during a run. Write in the unit's worktree instead: ${worktree}.`);
+  if (aimed !== undefined) throw new Denied(`${aimed} is in the root checkout, which is denied during a run. Write in the unit's worktree instead: ${join(worktree, relative(root, aimed))}.`);
 }
 
 function checkRun(root, context) {
