@@ -600,7 +600,7 @@ const rootOf = (repo) => ({ dir: repo.rootDir });
 const listedWorktrees = (repo) => git(rootOf(repo), "worktree", "list", "--porcelain").split("\n");
 
 test("clean-worktree-removed-after-keep-local", () => {
-  const { repo } = publishRun({ approve: false, endsWorktree: true });
+  const { repo } = publishRun({ approve: false });
   const worktree = readUnitRecord(repo).worktree;
   assert.equal(worktree, repo.dir, "the publish run runs in the worktree pb unit open made");
   assert.ok(existsSync(worktree), "the unit's worktree exists before keep-local");
@@ -612,7 +612,7 @@ test("clean-worktree-removed-after-keep-local", () => {
 });
 
 test("branch-stays-after-removal", () => {
-  const { repo, branch } = publishRun({ approve: false, endsWorktree: true });
+  const { repo, branch } = publishRun({ approve: false });
   const worktree = readUnitRecord(repo).worktree;
   const branchTipBefore = git(repo, "rev-parse", "--verify", `refs/heads/${branch}`);
 
@@ -623,7 +623,7 @@ test("branch-stays-after-removal", () => {
 });
 
 test("dirty-worktree-kept-and-reported", () => {
-  const { repo } = publishRun({ approve: false, endsWorktree: true });
+  const { repo } = publishRun({ approve: false });
   const worktree = readUnitRecord(repo).worktree;
   writeFileSync(join(worktree, "uncommitted.txt"), "work in progress\n");
   const gh = installGhShim();
@@ -656,7 +656,7 @@ test("legacy-unit-end-removes-nothing", () => {
 
 // Scenario publish-run-open-from-worktree: the unit branch is checked out only in its worktree, the root on main.
 test("run-open-publish-succeeds-root-on-main", () => {
-  const { repo, branch } = publishableUnit({ approval: "none", endsWorktree: true });
+  const { repo, branch } = publishableUnit({ approval: "none" });
   rmSync(taskDirOf(repo), { recursive: true });
   writeTaskJson(repo);
   const worktree = readUnitRecord(repo).worktree;
@@ -671,7 +671,7 @@ test("run-open-publish-succeeds-root-on-main", () => {
 });
 
 test("run-open-publish-needs-no-branch-checkout-in-root", () => {
-  const { repo, branch } = publishableUnit({ approval: "none", endsWorktree: true });
+  const { repo, branch } = publishableUnit({ approval: "none" });
   rmSync(taskDirOf(repo), { recursive: true });
   writeTaskJson(repo);
   const rootHeadBefore = git(rootOf(repo), "rev-parse", "HEAD");
@@ -687,7 +687,7 @@ test("run-open-publish-needs-no-branch-checkout-in-root", () => {
 
 // Scenario keep-local-from-worktree: keep-local ends the unit with the branch only in its worktree.
 test("keep-local-succeeds-root-on-main", () => {
-  const { repo, branch } = publishRun({ approve: false, endsWorktree: true });
+  const { repo, branch } = publishRun({ approve: false });
   const worktree = readUnitRecord(repo).worktree;
   assert.equal(worktree, repo.dir, "the unit end runs in the unit's worktree");
   assert.equal(git(rootOf(repo), "rev-parse", "--abbrev-ref", "HEAD"), "main", "the root checkout is on main before the unit end");
@@ -701,7 +701,7 @@ test("keep-local-succeeds-root-on-main", () => {
 });
 
 test("keep-local-keeps-branch-and-root-on-main", () => {
-  const { repo, branch } = publishRun({ approve: false, endsWorktree: true });
+  const { repo, branch } = publishRun({ approve: false });
   const branchTipBefore = git(rootOf(repo), "rev-parse", "--verify", `refs/heads/${branch}`);
   const rootHeadBefore = git(rootOf(repo), "rev-parse", "HEAD");
 

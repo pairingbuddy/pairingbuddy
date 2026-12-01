@@ -4,13 +4,13 @@ import "./isolated-tmpdir.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 import { branchOf, headOf } from "../../shared-node/checkpoint.mjs";
 import { buildKey } from "../../shared-node/keys.mjs";
 import { updateLedger } from "../../shared-node/ledger.mjs";
 import { newTaskRecord } from "../../shared-node/unit.mjs";
-import { dropRecordedWorktree, env, makeRepo, pb, pbWithEnv, ROOT } from "./cli-repo-fixture.mjs";
+import { env, makeRepo, pb, pbWithEnv, ROOT } from "./cli-repo-fixture.mjs";
 import { FAKE_PR_URL, installGhShim } from "./gh-shim-fixture.mjs";
 import { writeCleanLensReturn } from "./lens-return-fixture.mjs";
 import { SESSION, fixture, runTap, sha256 } from "./tap-fixture.mjs";
@@ -59,7 +59,8 @@ export const runFile = (repo, name) => join(repo.dir, ".pairingbuddy", "run", na
 
 // A sequenced plan: the unit is a level-4 "PR: <title>" heading under a higher-level one, with its task boxes below.
 export const PLAN = "# Plan\n\n## Phase one\n\n#### PR: Export\n\n- [x] Task A\n\n#### PR: Other\n\n- [ ] Task C\n";
-export const planFile = (repo) => join(repo.dir, ".pairingbuddy", "plan.md");
+// The plan is git-ignored, so it lives in the root checkout only; the unit's worktree has no copy.
+export const planFile = (repo) => join(repo.rootDir ?? repo.dir, ".pairingbuddy", "plan.md");
 
 // The PR: line pb publish writes into the plan for a unit on this branch.
 export const prLinePattern = (branch) => new RegExp(`^PR: ${FAKE_PR_URL.replace(/\./g, "\\.")} branch: ${branch}$`, "m");
@@ -79,6 +80,7 @@ export const planBecomesDirectoryAtPush = (repo) => installPrePushHook(repo, `rm
 
 // The unit's plan is a file in .pairingbuddy/ (git-ignored, so the tree stays clean) with the unit's heading in it.
 export function withPlan(repo, text = PLAN) {
+  mkdirSync(dirname(planFile(repo)), { recursive: true });
   writeFileSync(planFile(repo), text);
   changeUnit(repo, { plan: ".pairingbuddy/plan.md", unit: "Export" });
 }
@@ -193,7 +195,6 @@ export function endedTaskUnit({ tasks = [{}] } = {}) {
   const repo = makeRepo({ openTask: false, remote: true });
   const opened = pb(repo, "unit", "open", "--type", "chore", "--slug", "export");
   assert.equal(opened.code, 0, `unit open: ${opened.stderr}`);
-  dropRecordedWorktree(repo);
   writeFileSync(join(repo.dir, "export-1.txt"), "export 1\n");
   git(repo, "add", "export-1.txt");
   git(repo, "commit", "-q", "-m", "feat: add export 1");
@@ -255,7 +256,7 @@ function fileCleanPrDraftLenses(repo) {
 }
 
 export function publishRun({ approve = true, mode = "default", cleanLenses = false, ...options } = {}) {
-  const unit = publishableUnit({ approval: "none", mode, endsWorktree: true, ...options });
+  const unit = publishableUnit({ approval: "none", mode, ...options });
   const { repo } = unit;
   const draft = JSON.parse(readFileSync(join(taskDirOf(repo), "artifacts", `${DRAFT_KEY}.json`), "utf8"));
   rmSync(taskDirOf(repo), { recursive: true });

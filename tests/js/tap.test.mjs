@@ -651,7 +651,7 @@ test("an intake return that differs from the task's stated type leaves the state
 
 // Scenario run-reports-survive-worktree-removal: the tap hook run from a worktree files into the root checkout.
 test("reports-resolve-to-root-from-worktree-hook", () => {
-  const { repo } = publishRun({ approve: false, endsWorktree: true });
+  const { repo } = publishRun({ approve: false });
   const { runId } = JSON.parse(readFileSync(ledgerFile(repo), "utf8"));
   assert.notEqual(repo.rootDir, undefined, "setup: the unit was opened by pb unit open, so the hook runs in a worktree apart from the root");
   assert.notEqual(repo.dir, repo.rootDir, "setup: the hook's cwd is the worktree, not the root");

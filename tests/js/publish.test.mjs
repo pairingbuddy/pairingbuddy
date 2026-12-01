@@ -5,7 +5,7 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 import { targetBranch } from "../../shared-node/publish.mjs";
 import { FAKE_PR_URL, flagValues, GH_FAILURE, viewEnv } from "./gh-shim-fixture.mjs";
@@ -372,7 +372,7 @@ describe("publish-local-and-skip-modes", () => {
     assert.deepEqual(gh.calls(), [], "gh was not called");
     assert.equal(remoteRef(unit.repo, `refs/heads/${unit.branch}`), null, "nothing was pushed");
     for (const name of RUN_FILES) assert.equal(existsSync(runFile(unit.repo, name)), false, `${name} is closed`);
-    assert.equal(git(unit.repo, "rev-parse", "HEAD"), unit.head, "the commits are kept");
+    assert.equal(git(unit.repo, "rev-parse", unit.branch), unit.head, "the commits are kept");
     assert.equal(git(unit.repo, "rev-parse", "--verify", `refs/heads/${unit.branch}`), unit.head, "the branch is kept");
     assert.deepEqual(localRefs(unit.repo).sort(), privateRefsOf(unit.branch).sort(), "the refs/pairingbuddy refs remain");
     assert.equal(readFileSync(planFile(unit.repo), "utf8"), PLAN, "no PR: line is written");
@@ -505,6 +505,7 @@ describe("publish-records-and-closes-unit", () => {
 
   test("no-plan-path-writes-nothing-to-plan", () => {
     const unit = publishableUnit();
+    mkdirSync(dirname(planFile(unit.repo)), { recursive: true });
     writeFileSync(planFile(unit.repo), PLAN);
     changeUnit(unit.repo, { unit: "Export" });
 
@@ -1107,7 +1108,7 @@ describe("unticked-plan-box-blocks-publish", () => {
 // Scenario: unit-end-removes-worktree. Titles are the test case ids.
 describe("unit-end-removes-worktree", () => {
   test("clean-worktree-removed-after-publish", () => {
-    const unit = publishableUnit({ endsWorktree: true });
+    const unit = publishableUnit({});
     const worktree = readUnitRecord(unit.repo).worktree;
     assert.equal(worktree, unit.repo.dir, "pb publish runs in the worktree pb unit open made");
     assert.ok(existsSync(worktree), "the unit's worktree exists before publish");
@@ -1123,7 +1124,7 @@ describe("unit-end-removes-worktree", () => {
 
 // Scenario publish-from-worktree: pb publish works when the unit branch is checked out only in its worktree.
 test("publish-succeeds-root-on-main", () => {
-  const unit = publishableUnit({ endsWorktree: true });
+  const unit = publishableUnit({});
   const worktree = readUnitRecord(unit.repo).worktree;
   const root = { dir: unit.repo.rootDir };
   assert.equal(git(root, "rev-parse", "--abbrev-ref", "HEAD"), "main", "the root checkout is on main");
@@ -1137,7 +1138,7 @@ test("publish-succeeds-root-on-main", () => {
 });
 
 test("publish-removes-worktree-keeps-reports", () => {
-  const unit = publishableUnit({ endsWorktree: true });
+  const unit = publishableUnit({});
   const worktree = readUnitRecord(unit.repo).worktree;
   const rootReports = join(unit.repo.rootDir, ".pairingbuddy", "reports", "runs");
   assert.ok(existsSync(worktree), "the unit's worktree exists before publish");
@@ -1151,7 +1152,7 @@ test("publish-removes-worktree-keeps-reports", () => {
 });
 
 test("publish-leaves-root-on-main", () => {
-  const unit = publishableUnit({ endsWorktree: true });
+  const unit = publishableUnit({});
   const root = { dir: unit.repo.rootDir };
   const rootHeadBefore = git(root, "rev-parse", "HEAD");
 

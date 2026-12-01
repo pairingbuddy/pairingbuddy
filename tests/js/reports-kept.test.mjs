@@ -146,7 +146,7 @@ test("reports-written-in-root-pairingbuddy", () => {
 });
 
 test("reports-remain-after-unit-end-removes-worktree", () => {
-  const { repo } = publishRun({ approve: false, endsWorktree: true });
+  const { repo } = publishRun({ approve: false });
   const worktree = readUnitRecord(repo).worktree;
   const { runId } = JSON.parse(readFileSync(ledgerFile(repo), "utf8"));
   assert.equal(worktree, repo.dir, "setup: the publish run runs in the worktree pb unit open made");

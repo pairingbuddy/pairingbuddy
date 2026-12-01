@@ -4,7 +4,7 @@ import "./isolated-tmpdir.mjs";
 import { after } from "node:test";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -90,18 +90,15 @@ export function followUnitOpen(repo, args, status) {
   const { worktree } = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), "utf8"));
   if (typeof worktree !== "string") return;
   renameSync(join(repo.dir, ".pairingbuddy"), join(worktree, ".pairingbuddy"));
+  // The config is the root checkout's own: it stays there for a unit opened from the root later.
+  mkdirSync(join(repo.dir, ".pairingbuddy"), { recursive: true });
+  copyFileSync(join(worktree, ".pairingbuddy", "test-config.json"), join(repo.dir, ".pairingbuddy", "test-config.json"));
   const ledgerPath = join(worktree, ".pairingbuddy", "run", "task", "ledger.json");
-  repo.rootDir = repo.dir;
-  repo.dir = worktree;
+  const rootDir = repo.dir;
+  repo.rootDir = rootDir;
+  // Unit end removes the worktree; the repo then reads and runs in the root checkout, where the kept reports are.
+  Object.defineProperty(repo, "dir", { get: () => (existsSync(worktree) ? worktree : rootDir), configurable: true, enumerable: true });
   repo.ledger = () => readLedger(ledgerPath);
-}
-
-// The run state lives in the worktree, so unit end removing the worktree takes it along. Unless the test is about that
-// removal, the record's worktree field is dropped, as for a unit opened the old way, so unit end leaves the worktree alone.
-export function dropRecordedWorktree(repo) {
-  const unitPath = join(repo.dir, ".pairingbuddy", "run", "unit.json");
-  const { worktree: _worktree, ...legacyRecord } = JSON.parse(readFileSync(unitPath, "utf8"));
-  writeFileSync(unitPath, `${JSON.stringify(legacyRecord, null, 2)}\n`);
 }
 
 // Like pb, with extra environment variables (for example PAIRINGBUDDY_GATE_POLICY=auto). A successful pb unit open moves
