@@ -25,7 +25,7 @@ import { UnitStatusRefused, unitStatus as baseStatusOf } from "../shared-node/un
 import { remapCommits } from "../shared-node/rebase-map.mjs";
 import { UnitRefused, newTaskRecord, newUnit, renderBranch } from "../shared-node/unit.mjs";
 import { QuestionRefused, addQuestions, answeredQuestions, markLikelySettled, openQuestions } from "../shared-node/questions.mjs";
-import { SPIKE_SETUP_FILE, UnitConfigRefused, abandonRun, addPlanQuestion, readPlanQuestions, acceptConfigInUnit, pinGitConfigInUnit, answerQuestionInUnit, clearQuestionsInUnit, settleQuestionInUnit, closeUnit, deferQuestionsInUnit, takePlanQuestions, endRun, keepRun, KEPT_RUNS, keptAcceptedConfigHash, unitIsOpen } from "../shared-node/unit-files.mjs";
+import { SPIKE_SETUP_FILE, UnitConfigRefused, abandonRun, addPlanQuestion, readPlanQuestions, acceptConfigInUnit, pinGitConfigInUnit, answerQuestionInUnit, clearQuestionsInUnit, closeLikelySettledInUnit, settleQuestionInUnit, closeUnit, deferQuestionsInUnit, takePlanQuestions, endRun, keepRun, KEPT_RUNS, keptAcceptedConfigHash, unitIsOpen } from "../shared-node/unit-files.mjs";
 import { OUTPUT_MAX_BUFFER } from "../shared-node/output-buffer.mjs";
 import { CHANGED_FILE, CORPUS_FILE, GIT_ENV, SUBJECT_DIFF_FILE, boundDiff, buildCorpus, changedArgv, namedFiles, nearestFiles, parseChanged, parseTracked, repoRelative, subjectDiffArgv, subjectStatArgv, trackedFilesArgv } from "../shared-node/snapshot.mjs";
 import { RollbackRefused, pathsOfCommit, removeCreated, rollbackCommitted, rollbackUncommitted } from "../shared-node/rollback.mjs";
@@ -84,7 +84,7 @@ export const USAGE = {
   "human adopt": "pb human adopt [--force]",
   "human approve-config": "pb human approve-config",
   "human accept": "pb human accept [--legacy <unit> --plan <plan.md>]",
-  "human answer": "pb human answer <question number> <your answer>",
+  "human answer": "pb human answer <question number> <your answer> | pb human answer settled",
   "human config": "pb human config apply|refuse <n>",
   "human leak": "pb human leak allow <n>",
   "human task": "pb human task done <task number or title> [--plan <plan.md>] | pb human task skip <task number or title> [reason] [--plan <plan.md>]",
@@ -1049,6 +1049,14 @@ function answeredConfigWait(path) {
 // the gate refuses pb human from a model.
 function humanAnswer(args) {
   const [number, ...words] = args;
+  if (number === "settled" && words.length === 0) {
+    try {
+      return { ok: true, ...closeLikelySettledInUnit(toplevel()) };
+    } catch (e) {
+      if (e instanceof QuestionRefused) throw new Refusal(`${e.message}. Nothing was recorded.`);
+      throw e;
+    }
+  }
   if (!/^\d+$/.test(number ?? "") || words.length === 0) throw usageError("human answer");
   const n = Number(number);
   try {

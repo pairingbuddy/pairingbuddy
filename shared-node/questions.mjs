@@ -75,6 +75,19 @@ export function markLikelySettled(unit, task) {
   return { ...unit, questions: listed(unit).map((q) => (!isAnswered(q) && q.task === title ? { ...q, likelySettled: true } : q)) };
 }
 
+export const SETTLED_ANSWER = "Settled: the task that raised it ended with its full suite passing.";
+
+// The open questions marked probably settled, each with its number as /pb-questions shows it.
+export const likelySettledQuestions = (unit) => listed(unit).map((q, i) => ({ ...q, n: i + 1 })).filter((q) => !isAnswered(q) && q.likelySettled === true);
+
+// The human agreed the probably-settled questions are settled: each is answered and kept, so the session has nothing to
+// settle for them. Returns the unit and how many closed.
+export function closeLikelySettled(unit, at) {
+  const closing = new Set(likelySettledQuestions(unit).map(({ n }) => n - 1));
+  const questions = listed(unit).map((q, i) => (closing.has(i) ? { ...q, answer: SETTLED_ANSWER, answeredAt: at, settled: "keep" } : q));
+  return { unit: { ...unit, questions }, closed: closing.size };
+}
+
 // The open questions G:publish asks: a question about the plan (gate "plan", carried from between units) is not about
 // this unit's work, so it never holds its pull request.
 export function publishQuestions(unit) {

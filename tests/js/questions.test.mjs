@@ -91,6 +91,19 @@ describe("questions a finished task probably settled", () => {
     assert.deepEqual(next.questions.map((q) => q.likelySettled === true), [true, false, false]);
     assert.equal(openQuestions(next).count, 2, "nothing is answered for the human");
   });
+
+  test("the human closes every probably-settled question at once: answered, kept, and nothing left for the session to settle", async () => {
+    const { answeredQuestions, closeLikelySettled, markLikelySettled } = await import("../../shared-node/questions.mjs");
+    let asked = addQuestions(unit(), { gate: "G:task-end", task: "Task 1: one", doubts: [doubt(1), doubt(2)] });
+    asked = markLikelySettled(addQuestions(asked, { gate: "G:task-end", task: "Task 2: two", doubts: [doubt(3)] }), "Task 1: one");
+
+    const { unit: next, closed } = closeLikelySettled(asked, "t9");
+
+    assert.equal(closed, 2);
+    assert.deepEqual(next.questions.slice(0, 2).map(({ answer, answeredAt, settled }) => ({ answer, answeredAt, settled })), Array(2).fill({ answer: "Settled: the task that raised it ended with its full suite passing.", answeredAt: "t9", settled: "keep" }));
+    assert.equal(openQuestions(next).count, 1);
+    assert.deepEqual(answeredQuestions(next), []);
+  });
 });
 
 describe("answering a question for you", () => {

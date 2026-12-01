@@ -1,5 +1,5 @@
 // Closing a unit on disk (D19): the I/O half of the unit rules in unit.mjs, which stays pure. Node built-ins, and the pure questions list.
-import { addQuestions, answerQuestion, openQuestions, QuestionRefused, REWORKS_PER_UNIT, reworkCount, reworkTask, settleQuestion } from "./questions.mjs";
+import { addQuestions, answerQuestion, closeLikelySettled, openQuestions, QuestionRefused, REWORKS_PER_UNIT, reworkCount, reworkTask, settleQuestion } from "./questions.mjs";
 import { insertTaskInUnit } from "./plan-text.mjs";
 import { cpSync, existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -233,6 +233,17 @@ export function settleQuestionInUnit(root, n, how) {
   writeFileSync(planPath, insertTaskInUnit(readFileSync(planPath, "utf8"), unit.unit, text));
   writeJson(path, settled);
   return { settled: "rework", task: title };
+}
+
+// The human agreed the open unit's probably-settled questions are settled (pb human answer settled): each is closed at
+// once. Their answer guides nothing, so no guidance is added. Returns how many closed and how many stay open.
+export function closeLikelySettledInUnit(root, at = new Date().toISOString()) {
+  const path = join(root, ".pairingbuddy", "run", "unit.json");
+  if (!existsSync(path)) throw new QuestionRefused("no unit is open, so there is no question for you to close");
+  const { unit, closed } = closeLikelySettled(JSON.parse(readFileSync(path, "utf8")), at);
+  if (closed === 0) throw new QuestionRefused("no open question is marked probably settled");
+  writeJson(path, unit);
+  return { closed, open: openQuestions(unit).count };
 }
 
 export const unitIsOpen = (root) => existsSync(join(root, ".pairingbuddy", "run", "unit.json"));
