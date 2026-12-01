@@ -962,7 +962,7 @@ export function untakenTypedAnswer(ledger, toolResponse) {
 }
 
 // A redo sends the stage back and leaves no record, so the gate comes due again when the stage finishes.
-function reopenStage(ledger, name, gates) {
+export function reopenStage(ledger, name, gates) {
   const { [name]: _cleared, ...kept } = ledger.gates;
   const stage = gates.find((gate) => gate.name === name).stage;
   // The old run is over; a redone current stage must not offer it for resume.
