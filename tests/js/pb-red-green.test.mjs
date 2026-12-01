@@ -359,6 +359,23 @@ describe("GREEN", IN_PARALLEL, () => {
     assert.equal(repo.ledger().tests.perTest.t1.sentBackToRed.count, 1);
   });
 
+  // GREEN's ambiguity is its word that the test blocks it: two tries saying so are no code mistake to retry a third time.
+  test("a second failing GREEN that again names a blocker in ambiguity sends the test back to RED, with both its words", () => {
+    const repo = makeRepo();
+    greenReady(repo, { outcomes: { "tests/a.mjs::t1": 1 }, over: { ambiguity: "the test expects a file no code writes" } });
+    const seed = repo.head();
+    step(repo, "green", greenKey());
+    repo.outcomes({ "tests/a.mjs::t1": 2 });
+    writeArtifact(repo, greenKey("t1", 2), fileReturn(greenKey("t1", 2), { commit_subject: "stop the crash", files_changed: ["src.mjs"], ambiguity: "the test still expects that file" }));
+
+    const result = step(repo, "green", greenKey("t1", 2));
+
+    assertRefused(repo, seed, result, /^pb: send the test back to RED: test t1 is not GREEN on two tries, and GREEN said each time what in the test blocks it/m);
+    assert.match(result.stderr, /the test expects a file no code writes/);
+    assert.match(result.stderr, /the test still expects that file/);
+    assert.equal(repo.ledger().tests.perTest.t1.sentBackToRed.count, 1);
+  });
+
   test("a second GREEN that fails another way is refused as usual, and RED stays done", () => {
     const repo = makeRepo();
     greenReady(repo, { outcomes: { "tests/a.mjs::t1": 1 } });

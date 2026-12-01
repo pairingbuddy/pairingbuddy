@@ -1837,7 +1837,8 @@ async function cycleCheckpoint(context) {
     throw new Refusal(`test ${id} ran no test: ${none}, so nothing was committed. Check its test_function and test_file in the tests artifact against the test as written`);
   }
   const passed = meetsStep(step, test, run);
-  const record = { ...cycleRun(run, passed), head };
+  const said = step === "green" ? saidText(readReturnOf(root, key).ambiguity) : "";
+  const record = { ...cycleRun(run, passed), head, ...(said === "" ? {} : { ambiguity: said }) };
   recordCycleRun(context, row, record);
   const after = passed ? null : coveredBy(step, run, ledger);
   if (after !== null) return coveredCheckpoint(context, plan, head, id, record, after);
@@ -1898,15 +1899,18 @@ export const SEND_BACK_TO_RED = "send the test back to RED";
 function sendBackWhenStuck({ path, ledger }, id, entry, record, run) {
   const earlier = entry.green;
   const sameAttempt = earlier?.stage === ledger.stage.name && earlier?.attempt === ledger.stage.attempt;
-  if (!sameAttempt || !failedTheSameWay(earlier, record)) return;
-  const evidence = excerptTail(run.excerpt);
+  const sameWay = sameAttempt && failedTheSameWay(earlier, record);
+  const blockedTwice = sameAttempt && earlier?.passed === false && typeof earlier.ambiguity === "string" && typeof record.ambiguity === "string";
+  if (!sameWay && !blockedTwice) return;
+  const evidence = sameWay ? excerptTail(run.excerpt) : `GREEN said: ${earlier.ambiguity}\nThen: ${record.ambiguity}\nIts output:\n${excerptTail(run.excerpt)}`;
   if (entry.sentBackToRed !== undefined) {
-    throw new Refusal(`test ${id} is not GREEN, and the test may be wrong: it was sent back to RED once and still fails the same way whatever the code does (exit ${run.exitCode}), so nothing was committed. Its output:\n${evidence}`);
+    throw new Refusal(`test ${id} is not GREEN, and the test may be wrong: it was sent back to RED once and still ${sameWay ? "fails the same way whatever the code does" : "blocks GREEN, as GREEN said again"} (exit ${run.exitCode}), so nothing was committed. Its output:\n${evidence}`);
   }
   updateLedger(path, (current) => {
     const { green: _void, ...kept } = perTestOf(current, id);
     return withPerTest(current, id, { ...kept, red: { ...kept.red, done: false }, sentBackToRed: { count: 1, seq: current.seq + 1, evidence } });
   });
+  if (!sameWay) throw new Refusal(`${SEND_BACK_TO_RED}: test ${id} is not GREEN on two tries, and GREEN said each time what in the test blocks it, so check the test against what GREEN says. Rewrite the test so it fails only for the missing behaviour. ${evidence}`);
   throw new Refusal(`${SEND_BACK_TO_RED}: test ${id} fails the same way whatever the code does, on two GREEN tries (exit ${run.exitCode}), so check the test's setup: it may fail before the code under test runs. Rewrite the test so it fails only for the missing behaviour. Its output:\n${evidence}`);
 }
 
