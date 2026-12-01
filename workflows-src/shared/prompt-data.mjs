@@ -26,4 +26,4 @@ const PATH_RULE = 'Every path in this prompt that does not start with / is relat
 
 // Every agent a stage spawns goes through here, so each prompt opens with the tool rule and the path rule. They go first, so
 // a data block stays the prompt's last lines. A unit with a worktree gets every agent spawned there (args.worktree is its path).
-const pbAgent = (prompt, options) => agent(`${toolRuleFor(options?.agentType)}\n${PATH_RULE}\n\n${prompt}`, args?.worktree === undefined ? options : { ...options, cwd: args.worktree });
+const pbAgent = (prompt, options) => agent(`${toolRuleFor(options?.agentType)}\n${PATH_RULE}\n\n${prompt}`, args.worktree === undefined ? options : { ...options, cwd: args.worktree });
