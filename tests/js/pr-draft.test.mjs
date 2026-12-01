@@ -111,6 +111,20 @@ test("stage-call-order-draft-snapshot-lint-lenses-final", async () => {
   assert.deepEqual(commandsOf(calls[5].prompt), [`${PB} pr lint`, `${PB} stage finish`], "the final runner lints and then finishes");
 });
 
+// The publish run has no suite on HEAD (a commit after the last task ended): the draft stage runs it, so pb publish
+// finds one there and needs no human.
+test("suite-missing-final-runner-runs-the-full-suite-before-finishing", async () => {
+  const agent = async (prompt, opts) => {
+    if (isRunner(opts) && commandsOf(prompt).some((command) => command.endsWith(" snapshot"))) return { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, paths: ["CLAUDE.md"], suiteMissing: true }) };
+    return standIn(prompt, opts);
+  };
+
+  const { calls } = await runStage(ARGS, agent);
+
+  const last = calls.at(-1);
+  assert.deepEqual(commandsOf(last.prompt), [`${PB} pr lint`, `${PB} test --full`, `${PB} stage finish`], "the final runner lints, runs the full suite, then finishes");
+});
+
 test("both-lenses-run-at-sonnet", async () => {
   const { calls } = await runStage();
 

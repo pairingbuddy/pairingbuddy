@@ -1416,7 +1416,9 @@ function snapshotResult(run) {
   const rolledBack = Number.isInteger(printed.rolledBack) && printed.rolledBack >= 0 ? printed.rolledBack : 0;
   // The tests the human cut whose code is still in their files: a stage that runs the full suite removes them first.
   const cutPresent = Array.isArray(printed.cutPresent) ? printed.cutPresent : [];
-  return { paths: printed.paths, taskType: printed.taskType, rolledBack, cutPresent };
+  // In a publish run: no full suite ran on HEAD yet, so the draft stage runs it before it finishes.
+  const suiteMissing = printed.suiteMissing === true;
+  return { paths: printed.paths, taskType: printed.taskType, rolledBack, cutPresent, suiteMissing };
 }
 
 // What every stage does alike. RUNNER_SCHEMA comes from the stage's own pb-inline line, and buildKey, buildLabel,
@@ -1857,7 +1859,7 @@ const prompt = [
 const result = await pbAgent(prompt, { agentType: `pairingbuddy:${role}`, label, schema: pinnedKey(RESULT_SCHEMA, pbKey) });
 
 const snapshot = await runCommands(stage, ['snapshot'], { round: ROUND.snapshot });
-const { paths: corpus, rolledBack } = snapshotResult(snapshot);
+const { paths: corpus, rolledBack, suiteMissing } = snapshotResult(snapshot);
 
 // Spawns that are not fix-loop or lens agents: the draft, the snapshot runner and the first lint runner (the last one is spawned just below) and the finishing runner (still to come).
 const reserved = 4;
@@ -1958,7 +1960,9 @@ if (!lintBudgetEnded) {
   if (lensStopped !== null) return lensStopped;
 }
 
-const runner = await runCommands(stage, ['pr lint', 'stage finish'], { round: ROUND.finish });
+// With no full suite on HEAD (a commit after the last task ended), the stage runs it, so pb publish finds one there.
+const finish = suiteMissing ? ['pr lint', 'test --full', 'stage finish'] : ['pr lint', 'stage finish'];
+const runner = await runCommands(stage, finish, { round: ROUND.finish });
 
 // The draft the stage ends with is the last one a fix kept: the lens loop's, else the lint loop's, else the first.
 const end = endState({ review: reviewOf(lintBudgetEnded ? null : lensResult.review), final: (lintBudgetEnded ? undefined : lensResult.final) ?? lintLoop?.final }, result);
