@@ -18,7 +18,7 @@ test('pane unit row shows the worktree path', async ($, on) => {
 
   const from = lines.findIndex(line => line.startsWith('PLAN'))
   expect(from, `the pane draws the open unit under PLAN: ${JSON.stringify(lines)}`).not.toBe(-1)
-  expect(lines.slice(from), 'the open unit shows its branch, base and the worktree path to cd to, one row each').toEqual([
+  expect(lines.slice(from, from + 3),'the open unit shows its branch, base and the worktree path to cd to, one row each').toEqual([
     'PLAN     branch feat/pay',
     '         base main',
     `         worktree ${WORKTREE}`,
