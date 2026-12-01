@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { resolveRunDirectory } from "../../shared-node/unit-worktree.mjs";
@@ -11,9 +11,10 @@ import { resolveRunDirectory } from "../../shared-node/unit-worktree.mjs";
 
 const PLACEHOLDER = "placeholder: not implemented";
 
-// A run root whose run/unit.json holds the given record.
-const rootWithUnit = (record) => {
+// A run root whose run/unit.json holds the given record, removed after the test.
+const rootWithUnit = (t, record) => {
   const root = mkdtempSync(join(tmpdir(), "pb-unit-worktree-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
   mkdirSync(join(root, ".pairingbuddy", "run"), { recursive: true });
   writeFileSync(join(root, ".pairingbuddy", "run", "unit.json"), JSON.stringify(record));
   return root;
@@ -21,9 +22,9 @@ const rootWithUnit = (record) => {
 
 // Scenario: resolve-unit-worktree
 
-test("resolve-returns-open-unit-worktree", () => {
+test("resolve-returns-open-unit-worktree", (t) => {
   const worktree = join(tmpdir(), "pb-worktrees", "feat", "my-slug");
-  const root = rootWithUnit({ unit: "x", branch: "feat/my-slug", worktree });
+  const root = rootWithUnit(t, { unit: "x", branch: "feat/my-slug", worktree });
 
   const directory = resolveRunDirectory(root);
 
