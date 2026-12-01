@@ -751,5 +751,16 @@ test("fixture-has-no-stand-in-detached-worktree", () => {
 });
 
 test("fixture-no-dropRecordedWorktree-in-unit-end-tests", () => {
-  throw new Error("not implemented: fixture-no-dropRecordedWorktree-in-unit-end-tests");
+  const jsDir = join(ROOT, "tests", "js");
+  const definesIt = "cli-repo-fixture.mjs";
+  const standIn = new RegExp(`(?<![-\\w])(${["drop", "RecordedWorktree"].join("")}|${["ends", "Worktree"].join("")})(?![-\\w])`, "g");
+
+  const offenders = readdirSync(jsDir)
+    .filter((name) => name.endsWith(".mjs") && name !== definesIt)
+    .flatMap((name) => {
+      const found = readFileSync(join(jsDir, name), "utf8").match(standIn) ?? [];
+      return found.length > 0 ? [`${name}: ${found.length} use(s)`] : [];
+    });
+
+  assert.deepEqual(offenders, [], "no unit-end test or fixture helper drops the recorded worktree or opts out through the worktree flag");
 });
