@@ -221,8 +221,17 @@ test("legacy-unit-commands-in-root", (t) => {
 
 // Scenario: state-stays-in-root
 
-test("state-files-written-in-root", () => {
-  assert.fail(PLACEHOLDER);
+test("state-files-written-in-root", (t) => {
+  const { root, worktree } = rootWithOpenTaskAndWorktree(t);
+  const ledgerPath = join(root, ".pairingbuddy", "run", "task", "ledger.json");
+
+  const done = spawnSync(process.execPath, [CLI, "test", "--full"], { cwd: root, encoding: "utf8", timeout: 30_000 });
+
+  assert.equal(done.status, 0, `pb test --full reads the root's test config and records the run, stderr: ${done.stderr}`);
+  assert.equal(existsSync(join(worktree, "ran-in.txt")), true, "setup: the test command ran in the worktree, so the worktree is active");
+  const { tests } = JSON.parse(readFileSync(ledgerPath, "utf8"));
+  assert.equal(tests.full?.passed, true, "the full suite's record is written to the ledger under the root's .pairingbuddy/");
+  assert.equal(existsSync(join(root, ".pairingbuddy", "run", "unit.json")), true, "the unit record stays under the root's .pairingbuddy/");
 });
 
 test("no-pairingbuddy-dir-in-worktree", () => {
