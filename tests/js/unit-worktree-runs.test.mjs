@@ -39,8 +39,19 @@ test("resolve-legacy-unit-uses-root", (t) => {
   assert.equal(directory, root, "a unit opened the old way records no worktree, so the resolver returns the run root");
 });
 
-test("resolve-no-unit-uses-root", () => {
-  assert.fail(PLACEHOLDER);
+test("resolve-no-unit-uses-root", (t) => {
+  const withoutUnit = mkdtempSync(join(tmpdir(), "pb-unit-worktree-"));
+  t.after(() => rmSync(withoutUnit, { recursive: true, force: true }));
+  const withBrokenUnit = mkdtempSync(join(tmpdir(), "pb-unit-worktree-"));
+  t.after(() => rmSync(withBrokenUnit, { recursive: true, force: true }));
+  mkdirSync(join(withBrokenUnit, ".pairingbuddy", "run"), { recursive: true });
+  writeFileSync(join(withBrokenUnit, ".pairingbuddy", "run", "unit.json"), "{ not json");
+
+  const noUnitDirectory = resolveRunDirectory(withoutUnit);
+  const brokenUnitDirectory = resolveRunDirectory(withBrokenUnit);
+
+  assert.equal(noUnitDirectory, withoutUnit, "with no open unit the resolver returns the run root");
+  assert.equal(brokenUnitDirectory, withBrokenUnit, "with an unreadable unit record the resolver returns the run root");
 });
 
 test("resolve-from-worktree-cwd", () => {
