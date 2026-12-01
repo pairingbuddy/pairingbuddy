@@ -10,6 +10,8 @@
     "tracer": { "type": ["string", "null"] },
     "branch": { "type": "string" },
     "type": { "description": "The branch type pb unit open was given (feat, fix, chore, refactor, spike): the guess of the task type before intake, which pb run open checks the runners against. May be absent (units opened before it).", "type": "string" },
+    "worktree": { "description": "The absolute path of the unit's worktree (<worktree_root>/<branch>), set by pb unit open. Absent for a unit opened the old way or an adopted checkout.", "type": "string" },
+    "stackedOn": { "description": "The unit this one is stacked on (its name and pull request), set by pb unit open --plan when the dependency's pull request is open. May be absent.", "type": "object" },
     "base": { "type": "string" },
     "baseSha": { "type": "string" },
     "configHash": { "type": "string" },
