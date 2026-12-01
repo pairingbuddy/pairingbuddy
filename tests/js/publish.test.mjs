@@ -1123,7 +1123,17 @@ describe("unit-end-removes-worktree", () => {
 
 // Scenario publish-from-worktree: pb publish works when the unit branch is checked out only in its worktree.
 test("publish-succeeds-root-on-main", () => {
-  throw new Error("not implemented: publish-succeeds-root-on-main");
+  const unit = publishableUnit({ endsWorktree: true });
+  const worktree = readUnitRecord(unit.repo).worktree;
+  const root = { dir: unit.repo.rootDir };
+  assert.equal(git(root, "rev-parse", "--abbrev-ref", "HEAD"), "main", "the root checkout is on main");
+  assert.equal(worktree, unit.repo.dir, "the unit branch is checked out in the worktree pb unit open made");
+
+  const { gh, result } = publishUnit(unit);
+
+  assert.equal(result.code, 0, `pb publish: ${result.stderr}`);
+  assert.equal(remoteRef(unit.repo, `refs/heads/${unit.branch}`), unit.head, "the unit branch was pushed to the remote at HEAD");
+  assert.equal(gh.prCreates().length, 1, "gh pr create was called once");
 });
 
 test("publish-removes-worktree-keeps-reports", () => {
