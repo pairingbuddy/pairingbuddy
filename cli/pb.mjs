@@ -24,7 +24,7 @@ import { KEPT_LOCAL_REASON, NO_COMMITS_REASON, PR_URL, isPureRebase, rewrittenBr
 import { UnitStatusRefused, unitStatus as baseStatusOf } from "../shared-node/unit-status.mjs";
 import { remapCommits } from "../shared-node/rebase-map.mjs";
 import { UnitRefused, newTaskRecord, newUnit, renderBranch } from "../shared-node/unit.mjs";
-import { QuestionRefused, addQuestions, answeredQuestions, markLikelySettled, openQuestions } from "../shared-node/questions.mjs";
+import { QuestionRefused, addQuestions, answeredQuestions, likelySettledQuestions, markLikelySettled, openQuestions } from "../shared-node/questions.mjs";
 import { SPIKE_SETUP_FILE, UnitConfigRefused, abandonRun, addPlanQuestion, readPlanQuestions, acceptConfigInUnit, pinGitConfigInUnit, answerQuestionInUnit, clearQuestionsInUnit, closeLikelySettledInUnit, settleQuestionInUnit, closeUnit, deferQuestionsInUnit, takePlanQuestions, endRun, keepRun, KEPT_RUNS, keptAcceptedConfigHash, unitIsOpen } from "../shared-node/unit-files.mjs";
 import { OUTPUT_MAX_BUFFER } from "../shared-node/output-buffer.mjs";
 import { CHANGED_FILE, CORPUS_FILE, GIT_ENV, SUBJECT_DIFF_FILE, boundDiff, buildCorpus, changedArgv, namedFiles, nearestFiles, parseChanged, parseTracked, repoRelative, subjectDiffArgv, subjectStatArgv, trackedFilesArgv } from "../shared-node/snapshot.mjs";
@@ -2419,6 +2419,17 @@ function unitStallOf(root) {
   }
 }
 
+// The open unit's questions for the human, as { questions: { open, likelySettled } } while any is open, else nothing.
+function unitQuestionsOf(root) {
+  try {
+    const unit = JSON.parse(readFileSync(unitPathOf(root), "utf8"));
+    const open = openQuestions(unit).count;
+    return open > 0 ? { questions: { open, likelySettled: likelySettledQuestions(unit).length } } : {};
+  } catch {
+    return {};
+  }
+}
+
 function hasRun() {
   const root = findRunRoot(process.cwd());
   return root !== null && existsSync(ledgerPathOf(root));
@@ -2433,7 +2444,7 @@ function status(args) {
   const contract = loadStages(PLUGIN_ROOT);
   const ledger = seenRun(readLedger(path), dirname(path));
   const stalled = standingStall(ledger);
-  const state = { ...runStatus(contract, ledger, artifactsDirOf(root)), ...(stalled ? { stall: stallReport(stalled) } : {}) };
+  const state = { ...runStatus(contract, ledger, artifactsDirOf(root)), ...(stalled ? { stall: stallReport(stalled) } : {}), ...unitQuestionsOf(root) };
   const result = withAction ? { ok: true, ...state, action: actionFor(contract, ledger, root, PLUGIN_ROOT) } : { ok: true, ...state };
   if (args.includes("--json") || !process.stdout.isTTY) return result;
   return new PlainText(statusText(state, { owner: ledger.owner.sessionId, lastSeen: ledger.owner.lastSeen, action: result.action }));
