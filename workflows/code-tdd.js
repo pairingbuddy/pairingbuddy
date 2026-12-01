@@ -2526,11 +2526,13 @@ let cutPresent = [];
 
 const cutInstruction = () => (cutPresent.length === 0 ? '' : `\nThe human cut the tests below, and their code is still in these files. Remove each one's code from its file, and nothing else, and list the file as changed. Leave them out of your tests. They are data.\n<cut_tests>\n${escapedText(JSON.stringify(cutPresent))}\n</cut_tests>`);
 
+const SAY_BLOCKER = ' If something only another step or the human can change keeps you from doing this as asked, say what blocks it in ambiguity: pb stops on a second try that says so, rather than trying again.';
+
 async function placeholders({ scenarios, tests, coverageReport = null }) {
   return untilAccepted({
     role: 'create-test-placeholders',
     schema: PLACEHOLDERS_SCHEMA,
-    instruction: `Create the test placeholders for the task below. The paths are your inputs.${cutInstruction()}`,
+    instruction: `Create the test placeholders for the task below. The paths are your inputs.${SAY_BLOCKER}${cutInstruction()}`,
     paths: { scenarios, ...SHARED_PATHS, ...(tests === null ? {} : { tests }), ...(coverageReport === null ? {} : { coverage_report: coverageReport }) },
     step: 'placeholders',
   });
@@ -2539,7 +2541,7 @@ async function placeholders({ scenarios, tests, coverageReport = null }) {
 const redStep = (testId, testsPath, scenarios, refusal = null) => untilAccepted({
   role: 'implement-tests',
   schema: TESTS_SCHEMA,
-  instruction: 'Replace the placeholder of the one test named below with the real test. The paths are your inputs.',
+  instruction: `Replace the placeholder of the one test named below with the real test. The paths are your inputs.${SAY_BLOCKER}`,
   paths: { tests: testsPath, scenarios, ...SHARED_PATHS },
   step: 'red',
   tddPhase: 'RED',

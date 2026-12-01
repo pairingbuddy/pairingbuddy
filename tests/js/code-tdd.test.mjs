@@ -574,3 +574,12 @@ test("code-tdd-green-is-told-to-name-a-needed-change-to-its-tests-own-file-in-am
   const green = calls.find(({ prompt }) => prompt.includes("Write the least production code"));
   assert.match(green.prompt, /cannot pass without a change to its own test file, leave that file as it is and say so in ambiguity/);
 });
+
+// A blocker only another step or the human can clear is the step's to say, and pb stops on the second try that says it.
+test("code-tdd-red-and-placeholders-are-told-to-name-a-blocker-in-ambiguity", async () => {
+  const { calls } = await runStage({ tests: [row("t1")] });
+
+  const red = calls.find(({ prompt }) => prompt.includes("Replace the placeholder of the one test"));
+  const placeholders = calls.find(({ prompt }) => prompt.includes("Create the test placeholders"));
+  for (const { prompt } of [red, placeholders]) assert.match(prompt, /If something only another step or the human can change keeps you from doing this as asked, say what blocks it in ambiguity/);
+});
