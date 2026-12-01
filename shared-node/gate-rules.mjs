@@ -517,8 +517,8 @@ function isMainCommand({ tool_name: tool, tool_input: toolInput, ...payload }, v
 }
 
 // pb question add's doubt is free words, so it alone may end in one single-quoted argument with no quote inside, which the
-// shell takes literally: nothing in it runs.
-const QUOTED_QUESTION = /^question add --text '[^'\n]+'$/;
+// shell takes literally: nothing in it runs. --same-as <n> or --new may come first, once pb named a likely repeat.
+const QUOTED_QUESTION = /^question add (?:--same-as \d+ |--new )?--text '[^'\n]+'$/;
 
 // pb config propose's value and reason are free text too, a template's braces included: plain file and key words, then one
 // single-quoted value and one single-quoted reason, each with no quote inside.
