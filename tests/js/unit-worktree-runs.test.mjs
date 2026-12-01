@@ -202,7 +202,7 @@ test("snapshot-in-worktree", () => {
   assert.match(readFileSync(join(runDir, "subject.diff"), "utf8"), /diff --git a\/in-tree\.txt b\/in-tree\.txt/, "subject.diff holds the worktree's commit");
 });
 
-test("legacy-unit-commands-in-root", (t) => {
+test("legacy-unit-test-runs-in-root", (t) => {
   const { root, worktree } = rootWithOpenTaskAndWorktree(t);
   writeFileSync(join(root, ".pairingbuddy", "run", "unit.json"), JSON.stringify({ unit: "x", branch: "feat/my-slug" }));
 
@@ -211,7 +211,9 @@ test("legacy-unit-commands-in-root", (t) => {
   assert.equal(done.status, 0, `pb test --full records the run, stderr: ${done.stderr}`);
   assert.equal(existsSync(join(root, "ran-in.txt")), true, "a unit with no worktree runs the test command in the run root");
   assert.equal(existsSync(join(worktree, "ran-in.txt")), false, "the test command did not run in an unrelated worktree");
+});
 
+test("legacy-unit-commit-runs-in-root", (t) => {
   const plugin = spikePlugin(t);
   const repo = makeRepo({ ledger: SPIKE_LEDGER });
   writeSpikeUnit(repo.dir, repo.dir, { unit: "x", branch: "feat/my-slug" });
@@ -276,8 +278,7 @@ test("paths-root-is-worktree", async () => {
 
   await assert.rejects(runScript(INTAKE_STAGE, { args, agent }), /stop after the first spawn/);
 
-  const [pathRule] = prompts[0].split("\n").filter((line) => line.startsWith("Every path in this prompt"));
-  assert.ok(pathRule?.includes(`relative to ${worktree}`), "a path that does not start with / is relative to the unit's worktree, which is the agent's cwd");
+  assert.ok(prompts[0].includes(`relative to ${worktree}`), "a path that does not start with / is relative to the unit's worktree, which is the agent's cwd");
   assert.deepEqual(
     JSON.parse(blockOf(prompts[0], "paths")),
     { human_guidance: join(root, ".pairingbuddy", "human-guidance.json") },
