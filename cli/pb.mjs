@@ -1866,15 +1866,22 @@ function cyclePlan(context, config, row) {
 
 const saidText = (text) => (typeof text === "string" ? text.trim() : "");
 
-// GREEN's ambiguity names the change its test needs. Without it, the first such try is refused as GREEN's own mistake.
+// GREEN's ambiguity names the change its test needs. Without it, the first such try of an attempt is refused as GREEN's
+// own mistake, and a second one sends the test back all the same: two code writers found no way round the test's file.
 function sendBackForOwnFile({ root, key, path, ledger }, { test_id: id, test_file: testFile }, refusal) {
-  const ambiguity = saidText(readReturnOf(root, key).ambiguity);
-  if (ambiguity === "") return;
   const entry = perTestOf(ledger, id);
   if (entry.sentBackToRed !== undefined) return;
-  const evidence = `GREEN said: ${ambiguity}`;
+  const { ambiguity, notes } = readReturnOf(root, key);
+  const said = saidText(ambiguity) || saidText(notes);
+  const attempt = { stage: ledger.stage.name, attempt: ledger.stage.attempt };
+  const again = entry.ownFileRefused?.stage === attempt.stage && entry.ownFileRefused?.attempt === attempt.attempt;
+  if (saidText(ambiguity) === "" && !again) {
+    updateLedger(path, (current) => withPerTest(current, id, { ...perTestOf(current, id), ownFileRefused: attempt }));
+    return;
+  }
+  const evidence = said === "" ? "GREEN gave no reason." : `GREEN said: ${said}`;
   updateLedger(path, (current) => {
-    const { green: _void, ...kept } = perTestOf(current, id);
+    const { green: _void, ownFileRefused: _done, ...kept } = perTestOf(current, id);
     return withPerTest(current, id, { ...kept, red: { ...kept.red, done: false }, sentBackToRed: { count: 1, seq: current.seq + 1, evidence, ownFile: testFile } });
   });
   throw new Refusal(`${SEND_BACK_TO_RED}: test ${id} cannot pass without a change to its own file ${testFile}, which only RED writes (${refusal.message}). Make that change in the test's file as RED, so the test still fails only for the missing behaviour. ${evidence}`);

@@ -334,6 +334,31 @@ describe("GREEN", IN_PARALLEL, () => {
     assert.equal(entry.sentBackToRed.count, 1);
   });
 
+  test("a first GREEN that changes its own test file without a word is refused as its own mistake, and RED stays done", () => {
+    const repo = makeRepo();
+    greenReady(repo, { over: { files_changed: ["src.mjs", "tests/a.mjs"] } });
+    repo.write("tests/a.mjs", "real test, weakened\n");
+    const seed = repo.head();
+
+    const result = step(repo, "green", greenKey());
+
+    assertRefused(repo, seed, result, /tests\/a\.mjs changed: GREEN changes the code and leaves the test as RED committed it/);
+    assert.doesNotMatch(result.stderr, /send the test back to RED/);
+    assert.equal(repo.ledger().tests.perTest.t1.red.done, true);
+  });
+
+  test("a second GREEN that changes its own test file sends the test back to RED, even without a word", () => {
+    const repo = makeRepo();
+    greenReady(repo, { over: { files_changed: ["src.mjs", "tests/a.mjs"] } });
+    repo.write("tests/a.mjs", "real test, edited\n");
+    const seed = repo.head();
+    step(repo, "green", greenKey());
+    writeArtifact(repo, greenKey("t1", 2), fileReturn(greenKey("t1", 2), { commit_subject: "stop the crash", files_changed: ["src.mjs", "tests/a.mjs"] }));
+
+    assertRefused(repo, seed, step(repo, "green", greenKey("t1", 2)), /^pb: send the test back to RED: test t1 cannot pass without a change to its own file/m);
+    assert.equal(repo.ledger().tests.perTest.t1.sentBackToRed.count, 1);
+  });
+
   test("a second GREEN that fails another way is refused as usual, and RED stays done", () => {
     const repo = makeRepo();
     greenReady(repo, { outcomes: { "tests/a.mjs::t1": 1 } });
