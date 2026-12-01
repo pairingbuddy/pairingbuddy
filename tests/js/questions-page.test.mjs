@@ -103,3 +103,10 @@ test("probably-settled questions are marked, counted in the header with where to
   assert.ok(/Task 1: t1 · a reviewer at G:task-end · asked 3 times · probably settled/.test(text), text);
   assert.ok(!/Task 2: t2[^.]*probably settled/.test(text), "the other is not marked");
 });
+
+test("a question asked again shows each repeat's own words under it", () => {
+  const html = renderQuestionsPage({ unit: { unit: "T1a", questions: [question(1, { asked: 2, notes: ["tidying the code: Does <DEFAULTS> need it?"] })] } });
+
+  assert.ok(textOf(html).includes("Also asked as: tidying the code: Does <DEFAULTS> need it?"), textOf(html));
+  assert.ok(html.includes("&lt;DEFAULTS&gt;"), "escaped");
+});

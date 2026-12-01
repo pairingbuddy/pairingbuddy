@@ -22,7 +22,7 @@ function openItem(question, n) {
   return `<li class="question">
 <p><strong>${n}. ${escape(question.ambiguity)}</strong></p>
 <p class="facts">${escape([taskTitle(question.task), who, question.asked > 1 ? `asked ${question.asked} times` : "", question.likelySettled === true ? "probably settled" : ""].filter(Boolean).join(" · "))}</p>
-</li>`;
+${(Array.isArray(question.notes) ? question.notes : []).map((note) => `<p class="facts">Also asked as: ${escape(note)}</p>\n`).join("")}</li>`;
 }
 
 // When it was answered, to the minute in UTC, as pb stamps answeredAt; nothing when the stamp does not read as a time.
