@@ -251,3 +251,19 @@ test('pb-questions with no unit open walks the plan-level questions', async ($, 
 
   expect(runs.filter(r => r.argv[0] === 'node').map(r => r.argv.slice(4))).toEqual([['1', 'Yes.']])
 })
+
+test('pb-questions offers to close the probably-settled questions at once, through pb human answer settled', async ($, on) => {
+  const rig = setupReplay(on)
+  rig.served.set(UNIT, unitWith([question(1, { likelySettled: true }), question(2), question(3, { likelySettled: true })]))
+  recordWrites(on)
+  const runs = recordRuns(on, { exitCode: 0, stdout: JSON.stringify({ ok: true, closed: 2, open: 1 }) })
+  const asked = playDialogs(rig, ['Close the 2 probably settled'])
+  await start($)
+
+  const result: any = await $.command.run({ command: 'pb-questions', args: '' })
+
+  expect(asked[0].options).toEqual([...MENU, 'Close the 2 probably settled'])
+  expect(asked[0].question).toContain('2 of them came from tasks that ended with the full suite passing')
+  expect(runs.filter(r => r.argv[0] === 'node').map(r => r.argv.slice(2))).toEqual([['human', 'answer', 'settled']])
+  expect(result?.text).toBe('Pairing Buddy: closed 2 probably settled · 1 still open · /pb-questions to come back')
+})
