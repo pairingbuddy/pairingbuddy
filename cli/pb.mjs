@@ -1870,9 +1870,12 @@ const saidText = (text) => (typeof text === "string" ? text.trim() : "");
 // own mistake, and a second one sends the test back all the same: two code writers found no way round the test's file.
 function sendBackForOwnFile({ root, key, path, ledger }, { test_id: id, test_file: testFile }, refusal) {
   const entry = perTestOf(ledger, id);
-  if (entry.sentBackToRed !== undefined) return;
   const { ambiguity, notes } = readReturnOf(root, key);
   const said = saidText(ambiguity) || saidText(notes);
+  if (entry.sentBackToRed !== undefined) {
+    if (said === "") return;
+    throw new Refusal(`test ${id} is not GREEN, and the test may be wrong: it still cannot pass without a change to its own file ${testFile}, after it was sent back to RED once, so nothing was committed. GREEN said: ${said}`);
+  }
   const attempt = { stage: ledger.stage.name, attempt: ledger.stage.attempt };
   const again = entry.ownFileRefused?.stage === attempt.stage && entry.ownFileRefused?.attempt === attempt.attempt;
   if (saidText(ambiguity) === "" && !again) {
@@ -2268,7 +2271,7 @@ function stepFailedWhy(last) {
     const mayBeWrong = [
       "Read the test and the output: the test likely fails before the code it checks runs (its setup, a place pb refuses, a fixture). Tell the session how the test should set up its case, or cut the test, and it reruns the stage, which keeps every test already done.",
     ];
-    return { why: `${where}${subject}: the test may be wrong`, detail: `${subject} was sent back to RED once, rewritten, and still fails the same way whatever the code does, so the stage stopped. The last refusal: ${summary}`, options: mayBeWrong, output: last.text };
+    return { why: `${where}${subject}: the test may be wrong`, detail: `${subject} was sent back to RED once, rewritten, and still cannot pass at GREEN, so the stage stopped. The last refusal: ${summary}`, options: mayBeWrong, output: last.text };
   }
   return { why: `${where}${subject} was refused ${timesText(last.count)}`, detail: `${subject} was refused ${timesText(last.count)}, so the stage stopped. The last refusal: ${summary}`, options, output: last.text };
 }

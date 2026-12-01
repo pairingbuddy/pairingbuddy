@@ -1160,6 +1160,25 @@ describe("pb stage stop", IN_PARALLEL, () => {
     assert.match(stop.options[0], /test/);
   });
 
+  test("step-failed after a send-back for the test's own file says the test may be wrong, with GREEN's reason", () => {
+    const repo = makeRepo();
+    greenReady(repo, { over: { files_changed: ["src.mjs", "tests/a.mjs"], ambiguity: "the test bans a flag its own file uses" } });
+    repo.write("tests/a.mjs", "real test, flag removed\n");
+    step(repo, "green", greenKey());
+    repo.outcomes({ "tests/a.mjs::t1": 1 });
+    writeArtifact(repo, redKey("t1", 2), fileReturn(redKey("t1", 2), { files_changed: ["tests/a.mjs"] }));
+    assertPasses(step(repo, "red", redKey("t1", 2)));
+    repo.write("tests/a.mjs", "rewritten test, edited again\n");
+    writeArtifact(repo, greenKey("t1", 2), fileReturn(greenKey("t1", 2), { files_changed: ["src.mjs", "tests/a.mjs"], ambiguity: "the test still bans a flag its own file uses" }));
+    const refused = step(repo, "green", greenKey("t1", 2));
+
+    assert.match(refused.stderr, /^pb: test t1 is not GREEN, and the test may be wrong: it still cannot pass without a change to its own file tests\/a\.mjs/m);
+    assertPasses(pb(repo, "stage", "stop", "step-failed"));
+    const { stop } = repo.ledger();
+    assert.equal(stop.why, "build test by test: GREEN for t1: the test may be wrong");
+    assert.match(stop.output, /GREEN said: the test still bans a flag its own file uses/);
+  });
+
   test("step-failed sums up the runner output its last refusal quoted, and keeps the raw text for the report", () => {
     const repo = makeRepo();
     const text = "the tests failed, so nothing was committed. runner pytest failed with exit code 1. Its output:\nhe hash was recorded\\n ok 1 - a ledger\\n---\nFAILED tests/test_js_suite.py::test_js[gate] - AssertionError\n== 1 failed, 9 passed in 3.00s ==\n";
