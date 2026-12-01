@@ -609,15 +609,26 @@ const ROOT_WRITE_TARGETS = {
   Bash: ({ payload }) => bashTargets(payload.tool_input?.command ?? "", payload.cwd),
 };
 
-// A Write, Edit or Bash write aimed at the root checkout, outside .pairingbuddy/, goes to the unit's worktree instead.
+// The run's plan file as the ledger names it, or null when there is no ledger, no plan or the ledger cannot be read.
+function planFileOf(root, canonicalPath) {
+  try {
+    const { plan } = JSON.parse(readFileSync(join(root, ".pairingbuddy", "run", "task", "ledger.json"), "utf8"));
+    return isFilledString(plan?.path) ? canonicalPath(resolve(root, plan.path)) : null;
+  } catch {
+    return null;
+  }
+}
+
+// A Write, Edit or Bash write aimed at the root checkout, outside .pairingbuddy/ and the plan file, goes to the unit's worktree instead.
 function assertNotRootWrite(root, context) {
   const { payload } = context;
   if (!Object.hasOwn(ROOT_WRITE_TARGETS, payload.tool_name)) return;
   const worktree = unitWorktree(root);
   if (worktree === null) return;
   const stateDir = join(root, ".pairingbuddy");
+  const plan = planFileOf(root, context.canonicalPath);
   const aimedAt = ROOT_WRITE_TARGETS[payload.tool_name](context);
-  const aimed = aimedAt.find((target) => isWithin(target, root) && !isWithin(target, stateDir) && !isWithin(target, worktree));
+  const aimed = aimedAt.find((target) => isWithin(target, root) && !isWithin(target, stateDir) && !isWithin(target, worktree) && target !== plan);
   if (aimed !== undefined) throw new Denied(`${aimed} is in the root checkout, which is denied during a run. Write in the unit's worktree instead: ${join(worktree, relative(root, aimed))}.`);
 }
 
