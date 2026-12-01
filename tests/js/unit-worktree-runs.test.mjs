@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { bindSession, findSessionRoot, sessionsDirectory } from "../../shared-node/run-root.mjs";
 import { resolveRunDirectory } from "../../shared-node/unit-worktree.mjs";
 
 // Placeholders created from the code scenarios artifact. Each one fails
@@ -57,8 +58,22 @@ test("resolve-unreadable-unit-uses-root", (t) => {
   assert.equal(directory, root, "with an unreadable unit record the resolver returns the run root");
 });
 
-test("resolve-from-worktree-cwd", () => {
-  assert.fail(PLACEHOLDER);
+test("resolve-from-worktree-cwd", (t) => {
+  const worktree = mkdtempSync(join(tmpdir(), "pb-unit-worktree-top-"));
+  t.after(() => rmSync(worktree, { recursive: true, force: true }));
+  writeFileSync(join(worktree, ".git"), "gitdir: /repo/.git/worktrees/my-slug\n");
+  const cwd = join(worktree, "src", "deep");
+  mkdirSync(cwd, { recursive: true });
+  const root = rootWithUnit(t, { unit: "x", branch: "feat/my-slug", worktree });
+  const sessionId = `pb-test-${process.pid}-${Date.now()}`;
+  t.after(() => rmSync(join(sessionsDirectory(), sessionId), { force: true }));
+  bindSession(sessionId, root);
+
+  const foundRoot = findSessionRoot(cwd, sessionId);
+  const directory = resolveRunDirectory(foundRoot);
+
+  assert.equal(foundRoot, root, "a verb run from inside the worktree finds the run root its session is bound to, not null");
+  assert.equal(directory, worktree, "from that root the resolver gives the same worktree the cwd is in");
 });
 
 // Scenario: pb-commands-in-worktree
