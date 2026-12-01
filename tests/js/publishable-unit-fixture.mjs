@@ -255,7 +255,7 @@ function fileCleanPrDraftLenses(repo) {
 }
 
 export function publishRun({ approve = true, mode = "default", cleanLenses = false, ...options } = {}) {
-  const unit = publishableUnit({ approval: "none", mode, ...options });
+  const unit = publishableUnit({ approval: "none", mode, endsWorktree: true, ...options });
   const { repo } = unit;
   const draft = JSON.parse(readFileSync(join(taskDirOf(repo), "artifacts", `${DRAFT_KEY}.json`), "utf8"));
   rmSync(taskDirOf(repo), { recursive: true });
