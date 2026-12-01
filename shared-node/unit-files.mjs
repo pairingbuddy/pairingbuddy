@@ -246,7 +246,9 @@ function pruneKeptRuns(runsDir, keptRunId) {
 // only for the report, so a failed one never stops a run from ending.
 export function keepRun(runDir, extra = {}, keptRunsDir = join(runDir, "..", ...KEPT_RUNS)) {
   const taskDir = join(runDir, "task");
-  const runId = jsonOf(join(taskDir, "ledger.json"))?.runId;
+  const ledger = jsonOf(join(taskDir, "ledger.json"));
+  if (ledger === null) return;
+  const runId = ledger.runId ?? `run-${Date.now()}`;
   if (typeof runId !== "string" || !/^[\w-][\w.-]*$/.test(runId)) return;
   const kept = join(keptRunsDir, runId);
   try {
