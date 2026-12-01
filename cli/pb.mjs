@@ -2770,18 +2770,26 @@ function executePublish(steps, ctx) {
       deleteUnitRefs(root, step.prefix, url);
     } else {
       if (isPublishRun(ctx.ledger)) keepRun(runDir, url === null ? {} : { prUrl: url });
-      removeUnitWorktree(root, unit);
+      warnings = [...warnings, ...removeUnitWorktree(root, unit)];
       closeUnit(runDir);
       if (isPublishRun(ctx.ledger)) endRun(runDir);
-      return step.result === "published" ? { ok: true, result: "published", url, warnings, ...(pendingComment === undefined ? {} : { pendingComment }) } : { ok: true, result: step.result, reason: step.reason };
+      return step.result === "published" ? { ok: true, result: "published", url, warnings, ...(pendingComment === undefined ? {} : { pendingComment }) } : { ok: true, result: step.result, reason: step.reason, ...(warnings.length === 0 ? {} : { warnings }) };
     }
   }
 }
 
 // Removes the unit's worktree once the unit ended. Without --force git refuses a worktree with changes, so a dirty one stays;
-// the branch stays too. Best effort: a unit opened the old way has no worktree.
+// the branch stays too. A unit opened the old way has no worktree. Returns a warning when git kept the worktree.
 function removeUnitWorktree(root, unit) {
-  if (typeof unit.worktree === "string") tryGit(root, ["worktree", "remove", unit.worktree]);
+  if (typeof unit.worktree !== "string") return [];
+  try {
+    execFileSync("git", ["worktree", "remove", unit.worktree], { cwd: root, encoding: "utf8", stdio: ["ignore", "ignore", "pipe"] });
+    return [];
+  } catch (e) {
+    const reason = String(e.stderr ?? e.message).trim();
+    const why = /modified or untracked files/.test(reason) ? "it is dirty (it has uncommitted changes)" : `git would not remove it: ${reason}`;
+    return [`the unit's worktree was kept at ${unit.worktree} because ${why}`];
+  }
 }
 
 // Posts the coordination text on the PR from a kept per-PR file outside run/, deleted once it posts. A failure after the
