@@ -54,7 +54,7 @@ import { HOME_REPO_FILE, authorEmails, crossRepo, homeRepoOf, identityOf } from 
 import { ATTEMPT_CAP, COMMIT_FAILED, COMMIT_PLAN_UNUSABLE, MISSING_ARTIFACT, NO_SELECTOR_TEMPLATE, PR_LABEL_MISSING, RED_PASSES, STAGE_STOP_REASONS } from "../shared-node/stop-codes.mjs";
 import { refusalSummary, runSummary } from "../shared-node/run-summary.mjs";
 import { withUnitStatusMark } from "../shared-node/unit-status-mark.mjs";
-import { resolveRunDirectory, unitWorktreeOf } from "../shared-node/unit-worktree.mjs";
+import { removeWorktree, resolveRunDirectory, unitWorktreeOf } from "../shared-node/unit-worktree.mjs";
 import { PrLintRunRefused, listRepoLabels, prBodyPath, prLintPath, newestDraftKey, readDraftArtifact, readPrSubject, readUnit, refreshBodyPathOf, refreshPathOf, runPrLint, sha256 } from "../shared-node/pr-lint-run.mjs";
 import { PROPOSABLE, ProposalRefused, parsedValue, readProposals, valueAt, withValue, writeProposals } from "../shared-node/config-propose.mjs";
 import { APPROVAL_GATE, CONFIG_GATE, CONFIG_WAIT_LINE, TYPED_FALLBACKS, approvalQuestion, configQuestion } from "../shared-node/config-wait.mjs";
@@ -1855,7 +1855,9 @@ function spikeWrite(args) {
   const { root, path } = runLedgerPath();
   const ledger = readLedger(path);
   const key = standingSpikeDocument(ledger, artifactsDirOf(root));
-  const branch = assertMayCommit(SPIKE_DOC_STEP, key, ledger, root, root);
+  // The spike document is written in the root checkout, so the commit's directory is the root.
+  const directory = root;
+  const branch = assertMayCommit(SPIKE_DOC_STEP, key, ledger, root, directory);
   const docPath = checkedPath(root, readSpikeSetup(root).doc_path);
   const standing = readReturn(artifactsDirOf(root), key);
   if (standing === null) throw new Refusal(`the standing document-spike return ${key} cannot be read`);
@@ -1867,10 +1869,10 @@ function spikeWrite(args) {
   }
   mkdirSync(dirname(join(root, docPath)), { recursive: true });
   writeFileSync(join(root, docPath), document);
-  const context = { step: SPIKE_DOC_STEP, key, root, directory: root, path, branch, record: {} };
+  const context = { step: SPIKE_DOC_STEP, key, root, directory, path, branch, record: {} };
   if (!remainingFiles(root).includes(docPath)) return noChange(context);
   const plan = { paths: [docPath], message: `${stepCommitType(SPIKE_DOC_STEP)}: record the spike findings in ${docPath}` };
-  return commitPlan(context, plan, headOf(root));
+  return commitPlan(context, plan, headOf(directory));
 }
 
 const CHECKPOINT_FLOWS = {
@@ -2770,18 +2772,11 @@ function executePublish(steps, ctx) {
   }
 }
 
-// Removes the unit's worktree once the unit ended. Without --force git refuses a worktree with changes, so a dirty one stays;
-// the branch stays too. A unit opened the old way has no worktree. Returns a warning when git kept the worktree.
+// Removes the unit's worktree once the unit ended. A unit opened the old way has no worktree. Returns a warning when git kept it.
 function removeUnitWorktree(root, unit) {
   if (typeof unit.worktree !== "string") return [];
-  try {
-    execFileSync("git", ["worktree", "remove", unit.worktree], { cwd: root, encoding: "utf8", stdio: ["ignore", "ignore", "pipe"] });
-    return [];
-  } catch (e) {
-    const reason = String(e.stderr ?? e.message).trim();
-    const why = /modified or untracked files/.test(reason) ? "it is dirty (it has uncommitted changes)" : `git would not remove it: ${reason}`;
-    return [`the unit's worktree was kept at ${unit.worktree} because ${why}`];
-  }
+  const why = removeWorktree(root, unit.worktree);
+  return why === null ? [] : [`the unit's worktree was kept at ${unit.worktree} because ${why}`];
 }
 
 // Posts the coordination text on the PR from a kept per-PR file outside run/, deleted once it posts. A failure after the

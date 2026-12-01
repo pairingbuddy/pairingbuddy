@@ -5,7 +5,6 @@
 // additionalContext, the channel the other hooks use.
 
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync, writeSync } from "node:fs";
-import { execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -187,20 +186,14 @@ function tapWaitAnswer(modules, root, ledgerPath, ledger, answer) {
   }
 }
 
-// Removes the unit's worktree while unit.json still names it. Without --force git refuses a dirty worktree, so it stays
-// (that refusal is not a failure); the branch stays too. A unit opened the old way has no worktree to remove.
+// Removes the unit's worktree while unit.json still names it. A dirty worktree stays (that refusal is not a failure).
+// A unit opened the old way has no worktree to remove.
 function removeUnitWorktree(modules, root) {
   if (!existsSync(join(root, ".pairingbuddy", "run", "unit.json"))) return;
   const { worktree } = modules.readUnit(root);
   if (typeof worktree !== "string" || !existsSync(worktree)) return;
-  try {
-    execFileSync("git", ["worktree", "remove", worktree], { cwd: root, encoding: "utf8", stdio: ["ignore", "ignore", "pipe"] });
-  } catch (e) {
-    // git names a dirty worktree as "modified or untracked files"; any other refusal is reported with git's own reason.
-    const reason = String(e.stderr ?? e.message).trim();
-    const why = /modified or untracked files/.test(reason) ? "it is dirty (it has uncommitted changes)" : `git would not remove it: ${reason}`;
-    say(`Pairing Buddy kept the unit's worktree at ${worktree} because ${why}.`);
-  }
+  const why = modules.removeWorktree(root, worktree);
+  if (why !== null) say(`Pairing Buddy kept the unit's worktree at ${worktree} because ${why}.`);
 }
 
 // Keep local closes the unit, and a publish run ends with it. Each step runs whatever the other did, and a failure is
@@ -244,12 +237,13 @@ try {
   const { pbCommand } = await import("../shared-node/verbs.mjs");
   const { acceptConfigInUnit, clearQuestionsInUnit, closeUnit, endRun, keepRun } = await import("../shared-node/unit-files.mjs");
   const { readUnit } = await import("../shared-node/pr-lint-run.mjs");
+  const { removeWorktree } = await import("../shared-node/unit-worktree.mjs");
   const { findSessionRoot } = await import("../shared-node/run-root.mjs");
   const { loadStages, runTypeOf } = await import("../shared-node/stages.mjs");
   const { isHumanWait, recordWaitAnswer } = await import("../shared-node/human-waits.mjs");
   const input = JSON.parse(readFileSync(0, "utf8"));
   const root = findSessionRoot(input.cwd, input.session_id);
-  if (root !== null) tapRun({ acceptConfigInUnit, clearQuestionsInUnit, isHumanWait, recordWaitAnswer, KEEP_LOCAL_LABEL, PUBLISH_LABEL, appendRedoFeedback, closeUnit, endRun, keepRun, gateAnswer, gatesFor, isBindingRefusal, isPublishRun, loadStages, parseKey, pbCommand, publishBinding, readLedger, readUnit, recordAnswer, untakenTypedAnswer, updateLedger, runTypeOf }, root, input);
+  if (root !== null) tapRun({ acceptConfigInUnit, clearQuestionsInUnit, isHumanWait, recordWaitAnswer, KEEP_LOCAL_LABEL, PUBLISH_LABEL, appendRedoFeedback, closeUnit, endRun, keepRun, gateAnswer, gatesFor, isBindingRefusal, isPublishRun, loadStages, parseKey, pbCommand, publishBinding, readLedger, readUnit, recordAnswer, removeWorktree, untakenTypedAnswer, updateLedger, runTypeOf }, root, input);
 } catch {
   // not a run situation
 }
