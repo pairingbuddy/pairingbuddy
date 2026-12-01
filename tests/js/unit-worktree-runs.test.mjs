@@ -286,8 +286,27 @@ test("paths-root-is-worktree", async () => {
   );
 });
 
-test("workflow-legacy-unit-uses-root", () => {
-  assert.fail(PLACEHOLDER);
+test("workflow-legacy-unit-uses-root", async () => {
+  const root = join(tmpdir(), "pb-run-root");
+  const answer = { pb_key: "x", ambiguity: "", commit_subject: "chore: set x", files_changed: [], retype: "" };
+  const args = { attempt: 1, pluginRoot: "/plugins/pairingbuddy", task: { description: "set x" }, root };
+  const prompts = [];
+  const stopAfterFirstSpawn = async (prompt) => {
+    prompts.push(prompt);
+    throw new Error("stop after the first spawn");
+  };
+
+  const { calls } = await runScript(CONFIG_STAGE, { args, agent: async () => answer });
+  await assert.rejects(runScript(INTAKE_STAGE, { args, agent: stopAfterFirstSpawn }), /stop after the first spawn/);
+
+  assert.notEqual(calls.length, 0, "the stage spawned at least one agent");
+  assert.deepEqual(calls.map(({ opts }) => opts.cwd), calls.map(() => undefined), "with no worktree no agent gets a cwd of its own, so it works in the run root");
+  assert.ok(prompts[0].includes("relative to the project root"), "a path that does not start with / is relative to the run root");
+  assert.deepEqual(
+    JSON.parse(blockOf(prompts[0], "paths")),
+    { human_guidance: join(root, ".pairingbuddy", "human-guidance.json") },
+    "the state path the agent reads points at the root's .pairingbuddy/",
+  );
 });
 
 // Scenario: setup-commands
