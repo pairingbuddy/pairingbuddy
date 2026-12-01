@@ -4,7 +4,7 @@ import "./isolated-tmpdir.mjs";
 import { after } from "node:test";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -41,7 +41,7 @@ export const env = (extra = {}) => ({ ...process.env, ...ISOLATED_GIT, HOME: NO_
 // remote: true gives the repo a local bare origin with its default branch "main" pushed and refs/remotes/origin/HEAD set;
 // configGlobs writes .pairingbuddy/git-config.json with those config_globs; left out, there is no such file.
 // .pairingbuddy/ is git-ignored there, so only real changes make the tree dirty. The bare repo's path is returned as remoteDir.
-export function makeRepo({ ledger = {}, openTask = true, remote = false, configGlobs } = {}) {
+export function makeRepo({ ledger = {}, openTask = true, remote = false, configGlobs, staysAtRoot = false } = {}) {
   const dir = makeDir("pb-stop-code-");
   const remoteDir = remote ? makeDir("pb-remote-") : null;
   const git = (...args) => execFileSync("git", args, { cwd: dir, env: env(), stdio: "ignore" });
@@ -77,12 +77,38 @@ export function makeRepo({ ledger = {}, openTask = true, remote = false, configG
     ...ledger,
   }));
   if (!openTask) rmSync(taskDir, { recursive: true, force: true });
-  return { dir, remoteDir, ledger: () => readLedger(ledgerPath) };
+  return { dir, remoteDir, staysAtRoot, ledger: () => readLedger(ledgerPath) };
 }
 
-// Like pb, with extra environment variables (for example PAIRINGBUDDY_GATE_POLICY=auto).
+// After a successful pb unit open the repo is a session working in the unit's own worktree: the run state pb unit open wrote
+// at the root moves into the worktree (a worktree has its own run dir) and dir becomes the worktree, so the commands of the
+// test run there while the root checkout stays on main. rootDir keeps the root checkout. A unit that adopted the checkout it
+// was opened in has no worktree and the repo stays where it is. staysAtRoot: true keeps the repo at the root regardless,
+// for a test of what pb unit open itself does to the root and the worktree.
+export function followUnitOpen(repo, args, status) {
+  if (status !== 0 || args[0] !== "unit" || args[1] !== "open" || repo.staysAtRoot) return;
+  const { worktree } = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), "utf8"));
+  if (typeof worktree !== "string") return;
+  renameSync(join(repo.dir, ".pairingbuddy"), join(worktree, ".pairingbuddy"));
+  const ledgerPath = join(worktree, ".pairingbuddy", "run", "task", "ledger.json");
+  repo.rootDir = repo.dir;
+  repo.dir = worktree;
+  repo.ledger = () => readLedger(ledgerPath);
+}
+
+// The run state lives in the worktree, so unit end removing the worktree takes it along. Unless the test is about that
+// removal, the record's worktree field is dropped, as for a unit opened the old way, so unit end leaves the worktree alone.
+export function dropRecordedWorktree(repo) {
+  const unitPath = join(repo.dir, ".pairingbuddy", "run", "unit.json");
+  const { worktree: _worktree, ...legacyRecord } = JSON.parse(readFileSync(unitPath, "utf8"));
+  writeFileSync(unitPath, `${JSON.stringify(legacyRecord, null, 2)}\n`);
+}
+
+// Like pb, with extra environment variables (for example PAIRINGBUDDY_GATE_POLICY=auto). A successful pb unit open moves
+// the repo into the unit's worktree (see followUnitOpen).
 export function pbWithEnv(repo, extraEnv, ...args) {
   const { status, stdout, stderr } = spawnSync(process.execPath, [CLI, ...args], { cwd: repo.dir, encoding: "utf8", timeout: 30_000, env: env(extraEnv) });
+  followUnitOpen(repo, args, status);
   return { code: status, stdout, stderr };
 }
 

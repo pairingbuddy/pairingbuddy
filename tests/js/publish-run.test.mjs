@@ -595,44 +595,37 @@ test("refactoring-unit-opens-publish-run", () => {
 
 // Scenario: unit-end-removes-worktree
 
-// A separate, detached worktree at the unit's HEAD, standing in for the unit's own worktree.
-function addDetachedUnitWorktree(repo, head) {
-  const worktree = join(repo.dir, "worktrees", "detached-unit-worktree");
-  git(repo, "worktree", "add", "-q", "--detach", worktree, head);
-  return worktree;
-}
+// The root checkout, where git lists the worktrees: the unit's own worktree is the repo's dir and goes at unit end.
+const rootOf = (repo) => ({ dir: repo.rootDir });
+const listedWorktrees = (repo) => git(rootOf(repo), "worktree", "list", "--porcelain").split("\n");
 
 test("clean-worktree-removed-after-keep-local", () => {
-  // The recorded unit worktree is a separate, detached, clean worktree at the unit's HEAD.
-  const { repo, head } = publishRun({ approve: false });
-  const worktree = addDetachedUnitWorktree(repo, head);
-  changeUnit(repo, { worktree });
+  const { repo } = publishRun({ approve: false, endsWorktree: true });
+  const worktree = readUnitRecord(repo).worktree;
+  assert.equal(worktree, repo.dir, "the publish run runs in the worktree pb unit open made");
   assert.ok(existsSync(worktree), "the unit's worktree exists before keep-local");
 
   keepLocalThroughTap(repo);
 
   assert.equal(existsSync(worktree), false, "the clean worktree folder is gone after the unit ended");
-  const listed = git(repo, "worktree", "list", "--porcelain").split("\n");
-  assert.equal(listed.includes(`worktree ${worktree}`), false, "git no longer lists the worktree");
+  assert.equal(listedWorktrees(repo).includes(`worktree ${worktree}`), false, "git no longer lists the worktree");
 });
 
 test("branch-stays-after-removal", () => {
-  const { repo, head, branch } = publishRun({ approve: false });
-  const worktree = addDetachedUnitWorktree(repo, head);
-  changeUnit(repo, { worktree });
+  const { repo, branch } = publishRun({ approve: false, endsWorktree: true });
+  const worktree = readUnitRecord(repo).worktree;
   const branchTipBefore = git(repo, "rev-parse", "--verify", `refs/heads/${branch}`);
 
   keepLocalThroughTap(repo);
 
   assert.equal(existsSync(worktree), false, "the worktree was removed at unit end");
-  assert.equal(git(repo, "rev-parse", "--verify", `refs/heads/${branch}`), branchTipBefore, "the unit branch still exists at the same commit");
+  assert.equal(git(rootOf(repo), "rev-parse", "--verify", `refs/heads/${branch}`), branchTipBefore, "the unit branch still exists at the same commit");
 });
 
 test("dirty-worktree-kept-and-reported", () => {
-  const { repo, head } = publishRun({ approve: false });
-  const worktree = addDetachedUnitWorktree(repo, head);
+  const { repo } = publishRun({ approve: false, endsWorktree: true });
+  const worktree = readUnitRecord(repo).worktree;
   writeFileSync(join(worktree, "uncommitted.txt"), "work in progress\n");
-  changeUnit(repo, { worktree });
   const gh = installGhShim();
   const { question } = evalGate(repo);
 
@@ -648,14 +641,15 @@ test("dirty-worktree-kept-and-reported", () => {
 test("legacy-unit-end-removes-nothing", () => {
   // A legacy unit record has no worktree field; another clean worktree exists that the unit does not own.
   const { repo, head } = publishRun({ approve: false });
-  const bystander = addDetachedUnitWorktree(repo, head);
+  const bystander = join(repo.rootDir, "worktrees", "bystander-worktree");
+  git(rootOf(repo), "worktree", "add", "-q", "--detach", bystander, head);
   changeUnit(repo, { worktree: undefined });
   assert.equal("worktree" in readUnitRecord(repo), false, "the legacy record names no worktree");
-  const worktreesBefore = git(repo, "worktree", "list", "--porcelain");
+  const worktreesBefore = git(rootOf(repo), "worktree", "list", "--porcelain");
 
   keepLocalThroughTap(repo);
 
   assert.equal(existsSync(taskDirOf(repo)), false, "the unit ended: run/task is gone");
   assert.ok(existsSync(bystander), "no worktree was removed at the end of a legacy unit");
-  assert.equal(git(repo, "worktree", "list", "--porcelain"), worktreesBefore, "git lists the same worktrees as before");
+  assert.equal(git(rootOf(repo), "worktree", "list", "--porcelain"), worktreesBefore, "git lists the same worktrees as before");
 });

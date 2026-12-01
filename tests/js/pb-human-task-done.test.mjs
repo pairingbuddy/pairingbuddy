@@ -25,8 +25,9 @@ const planText = (firstBox) => [
   "",
 ].join("\n");
 
+// The plan is in the root checkout's git-ignored docs/, which no worktree has, so the session stays at the root.
 function repoWithPlan(firstBox) {
-  const repo = makeRepo({ openTask: false, remote: true });
+  const repo = makeRepo({ openTask: false, remote: true, staysAtRoot: true });
   const git = (...args) => execFileSync("git", args, { cwd: repo.dir, env: env(), encoding: "utf8" }).trim();
   appendFileSync(join(repo.dir, ".gitignore"), "docs/\n");
   git("add", ".gitignore");

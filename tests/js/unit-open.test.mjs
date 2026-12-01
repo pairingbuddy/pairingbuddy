@@ -274,13 +274,21 @@ test("branch-name-that-is-protected-or-invalid-refuses", () => {
 
 // Scenario: unit-open-guards-and-base
 
+// The clean-tree check applies to the checkout the unit is opened in when pb unit open adopts it (the unit branch is already
+// checked out there); a new unit gets a fresh worktree, so a dirty root does not matter (dirty-root-does-not-refuse-open).
+const adoptingRepo = () => {
+  const repo = makeRepo({ openTask: false, remote: true });
+  gitIn(repo, "checkout", "-q", "-b", "feat/x");
+  return repo;
+};
+
 test("dirty-tree-refuses-without-touching-anything", () => {
   const dirtyings = [
     { name: "a modified tracked file", file: "a.txt", content: "changed\n" },
     { name: "an untracked file outside .pairingbuddy/", file: "scratch.txt", content: "scratch\n" },
   ];
   for (const { name, file, content } of dirtyings) {
-    const repo = makeRepo({ openTask: false, remote: true });
+    const repo = adoptingRepo();
     mkdirSync(join(repo.dir, ".pairingbuddy"), { recursive: true });
     writeFileSync(join(repo.dir, ".pairingbuddy", "git-config.json"), "{}\n");
     writeFileSync(join(repo.dir, file), content);
@@ -294,7 +302,7 @@ test("dirty-tree-refuses-without-touching-anything", () => {
     assert.equal(readFileSync(join(repo.dir, file), "utf8"), content, `${name}: the dirty file is untouched`);
   }
 
-  const clean = makeRepo({ openTask: false, remote: true });
+  const clean = adoptingRepo();
   mkdirSync(join(clean.dir, ".pairingbuddy"), { recursive: true });
   writeFileSync(join(clean.dir, ".pairingbuddy", "git-config.json"), "{}\n");
   const opened = pbUnitOpen(clean, {}, "--type", "feat", "--slug", "x");
@@ -847,7 +855,7 @@ test("unit-open-refuses-the-checked-out-branch-when-it-has-commits-of-its-own", 
 
 // Scenario: open-creates-worktree
 
-const worktreeRepo = () => makeRepo({ openTask: false, remote: true });
+const worktreeRepo = () => makeRepo({ openTask: false, remote: true, staysAtRoot: true });
 const mySlugWorktree = (repo) => join(repo.dir, "worktrees", "feat", "my-slug");
 const openMySlug = (repo) => pbUnitOpen(repo, {}, "--type", "feat", "--slug", "my-slug");
 const gitInWorktree = (worktree, ...args) => execFileSync("git", args, { cwd: worktree, env: env(), encoding: "utf8" }).trim();

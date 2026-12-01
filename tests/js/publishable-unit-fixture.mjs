@@ -4,13 +4,13 @@ import "./isolated-tmpdir.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 import { branchOf, headOf } from "../../shared-node/checkpoint.mjs";
 import { buildKey } from "../../shared-node/keys.mjs";
 import { updateLedger } from "../../shared-node/ledger.mjs";
 import { newTaskRecord } from "../../shared-node/unit.mjs";
-import { env, makeRepo, pb, pbWithEnv, ROOT } from "./cli-repo-fixture.mjs";
+import { dropRecordedWorktree, env, makeRepo, pb, pbWithEnv, ROOT } from "./cli-repo-fixture.mjs";
 import { FAKE_PR_URL, installGhShim } from "./gh-shim-fixture.mjs";
 import { writeCleanLensReturn } from "./lens-return-fixture.mjs";
 import { SESSION, fixture, runTap, sha256 } from "./tap-fixture.mjs";
@@ -66,7 +66,7 @@ export const prLinePattern = (branch) => new RegExp(`^PR: ${FAKE_PR_URL.replace(
 
 // A pre-push hook in the repo that runs the shell command, so a test can change things between the checks and the push.
 export function installPrePushHook(repo, command) {
-  const hooks = join(repo.dir, git(repo, "rev-parse", "--git-path", "hooks"));
+  const hooks = resolve(repo.dir, git(repo, "rev-parse", "--git-path", "hooks"));
   const hook = join(hooks, "pre-push");
   mkdirSync(hooks, { recursive: true });
   writeFileSync(hook, `#!/bin/sh\n${command}\n`);
@@ -193,6 +193,7 @@ export function endedTaskUnit({ tasks = [{}] } = {}) {
   const repo = makeRepo({ openTask: false, remote: true });
   const opened = pb(repo, "unit", "open", "--type", "chore", "--slug", "export");
   assert.equal(opened.code, 0, `unit open: ${opened.stderr}`);
+  dropRecordedWorktree(repo);
   writeFileSync(join(repo.dir, "export-1.txt"), "export 1\n");
   git(repo, "add", "export-1.txt");
   git(repo, "commit", "-q", "-m", "feat: add export 1");
@@ -259,11 +260,6 @@ export function publishRun({ approve = true, mode = "default", cleanLenses = fal
   const draft = JSON.parse(readFileSync(join(taskDirOf(repo), "artifacts", `${DRAFT_KEY}.json`), "utf8"));
   rmSync(taskDirOf(repo), { recursive: true });
   writeTaskJson(repo);
-  // The unit's commits sit in the root checkout, which pb refuses to open a run on while it is on protected main, so the
-  // unit branch is moved from the worktree pb unit open made into the root.
-  const { branch, worktree } = JSON.parse(readFileSync(join(runDirOf(repo), "unit.json"), "utf8"));
-  git(repo, "worktree", "remove", worktree);
-  git(repo, "checkout", "-q", "-B", branch);
   openRun(repo, "publish");
   startWorkflow(repo, mode);
   fileDraft(repo, draft);

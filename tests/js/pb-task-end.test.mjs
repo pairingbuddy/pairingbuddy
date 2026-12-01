@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 
 import { readLedger, writeLedger } from "../../shared-node/ledger.mjs";
 import { COMMIT_FAILED, HUMAN_STOPPED } from "../../shared-node/verbs.mjs";
-import { makeRepo as makeRepoWithRemote, recordCleanLensReturns } from "./cli-repo-fixture.mjs";
+import { followUnitOpen, makeRepo as makeRepoWithRemote, recordCleanLensReturns } from "./cli-repo-fixture.mjs";
 import { readUnitRecord, unitFile } from "./publish-fixture.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
@@ -80,7 +80,11 @@ function makeRepo({ ledger = FINISHED, tracked = {}, ignored = ".pairingbuddy/\n
   return { dir, taskDir, ledgerPath, ledger: () => readLedger(ledgerPath) };
 }
 
-const pb = (repo, ...args) => spawnSync("node", [CLI, ...args], { cwd: repo.dir, encoding: "utf8", env: env() });
+const pb = (repo, ...args) => {
+  const result = spawnSync("node", [CLI, ...args], { cwd: repo.dir, encoding: "utf8", env: env() });
+  followUnitOpen(repo, args, result.status);
+  return result;
+};
 const taskEnd = (repo) => pb(repo, "task", "end");
 
 function ok(repo) {

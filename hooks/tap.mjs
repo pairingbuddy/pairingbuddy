@@ -190,6 +190,7 @@ function tapWaitAnswer(modules, root, ledgerPath, ledger, answer) {
 // Removes the unit's worktree while unit.json still names it. Without --force git refuses a dirty worktree, so it stays
 // (that refusal is not a failure); the branch stays too. A unit opened the old way has no worktree to remove.
 function removeUnitWorktree(modules, root) {
+  if (!existsSync(join(root, ".pairingbuddy", "run", "unit.json"))) return;
   const { worktree } = modules.readUnit(root);
   if (typeof worktree !== "string" || !existsSync(worktree)) return;
   try {

@@ -5,7 +5,7 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 
 import { targetBranch } from "../../shared-node/publish.mjs";
 import { FAKE_PR_URL, flagValues, GH_FAILURE, viewEnv } from "./gh-shim-fixture.mjs";
@@ -157,7 +157,7 @@ describe("publish-evidence-refusals", () => {
 
   test("full-suite-in-publish-run-counts: a stale task suite, then pb test --full passing at HEAD in the publish run, publishes", () => {
     const unit = publishableUnit({ fullSuite: { passed: true, head: "a".repeat(40) } });
-    appendFileSync(join(unit.repo.dir, ".git", "info", "exclude"), "fake.mjs\n");
+    appendFileSync(resolve(unit.repo.dir, git(unit.repo, "rev-parse", "--git-path", "info/exclude")), "fake.mjs\n");
     writeFileSync(join(unit.repo.dir, "fake.mjs"), "process.exit(0);\n");
 
     const full = pb(unit.repo, "test", "--full");
@@ -1106,32 +1106,17 @@ describe("unticked-plan-box-blocks-publish", () => {
 
 // Scenario: unit-end-removes-worktree. Titles are the test case ids.
 describe("unit-end-removes-worktree", () => {
-  // pb publish looks for the unit branch in the root checkout, so the branch is moved from the worktree that pb unit open
-  // made into the root. The recorded unit worktree is then a separate, detached, clean worktree at the unit's HEAD.
-  function checkOutUnitBranchInRoot(repo) {
-    const { branch } = readUnitRecord(repo);
-    git(repo, "worktree", "remove", join(repo.dir, "worktrees", branch));
-    git(repo, "checkout", "-q", "-B", branch);
-  }
-
-  function recordCleanWorktree({ repo, head }) {
-    checkOutUnitBranchInRoot(repo);
-    const worktree = join(repo.dir, "worktrees", "detached-unit-worktree");
-    git(repo, "worktree", "add", "-q", "--detach", worktree, head);
-    changeUnit(repo, { worktree });
-    return worktree;
-  }
-
   test("clean-worktree-removed-after-publish", () => {
-    const unit = publishableUnit();
-    const worktree = recordCleanWorktree(unit);
+    const unit = publishableUnit({ endsWorktree: true });
+    const worktree = readUnitRecord(unit.repo).worktree;
+    assert.equal(worktree, unit.repo.dir, "pb publish runs in the worktree pb unit open made");
     assert.ok(existsSync(worktree), "the unit's worktree exists before publish");
 
     const { result } = publishUnit(unit);
 
     assert.equal(result.code, 0, `pb publish: ${result.stderr}`);
     assert.equal(existsSync(worktree), false, "the clean worktree folder is gone after the unit ended");
-    const listed = git(unit.repo, "worktree", "list", "--porcelain").split("\n");
+    const listed = git({ dir: unit.repo.rootDir }, "worktree", "list", "--porcelain").split("\n");
     assert.equal(listed.includes(`worktree ${worktree}`), false, "git no longer lists the worktree");
   });
 });
