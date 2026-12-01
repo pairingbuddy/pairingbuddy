@@ -10,6 +10,8 @@ import { join } from "node:path";
 
 import { readLedger, writeLedger } from "../../shared-node/ledger.mjs";
 import { buildKey } from "../../shared-node/keys.mjs";
+import { keepLocalThroughTap } from "./publish-fixture.mjs";
+import { ledgerFile, publishRun } from "./publishable-unit-fixture.mjs";
 
 const ROOT = new URL("../..", import.meta.url).pathname;
 const TAP = join(ROOT, "hooks", "tap.mjs");
@@ -649,5 +651,14 @@ test("an intake return that differs from the task's stated type leaves the state
 
 // Scenario run-reports-survive-worktree-removal: the tap hook run from a worktree files into the root checkout.
 test("reports-resolve-to-root-from-worktree-hook", () => {
-  throw new Error("not implemented: reports-resolve-to-root-from-worktree-hook");
+  const { repo } = publishRun({ approve: false, endsWorktree: true });
+  const { runId } = JSON.parse(readFileSync(ledgerFile(repo), "utf8"));
+  assert.notEqual(repo.rootDir, undefined, "setup: the unit was opened by pb unit open, so the hook runs in a worktree apart from the root");
+  assert.notEqual(repo.dir, repo.rootDir, "setup: the hook's cwd is the worktree, not the root");
+
+  keepLocalThroughTap(repo);
+
+  const kept = join(repo.rootDir, ".pairingbuddy", "reports", "runs", runId);
+  assert.equal(JSON.parse(readFileSync(join(kept, "ledger.json"), "utf8")).kind, "publish", "the hook filed the ended run's report in the root's .pairingbuddy/");
+  assert.equal(existsSync(join(repo.dir, ".pairingbuddy", "reports", "runs", runId)), false, "and not in the worktree's .pairingbuddy/");
 });
