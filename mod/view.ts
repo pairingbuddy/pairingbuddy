@@ -335,9 +335,20 @@ function liveStatus(view: View, ledger: NonNullable<Ledger>, publishes: boolean,
   return { state: 'working', what: view.rows.now }
 }
 
+// A comment pb publish held back is named after the done status, cut at a word to at most HELD_CAP characters; the report has it whole with
+// the line to post it.
+const HELD_CAP = 40
+function heldLine(inputs: Inputs): string {
+  const text = prOf(inputs)?.heldComment?.trim().replace(/\s+/g, ' ')
+  if (!text) return ''
+  const head = text.slice(0, HELD_CAP)
+  const cut = text.length > HELD_CAP ? `${(head.includes(' ') ? head.slice(0, head.lastIndexOf(' ')) : head).trimEnd()}…` : text
+  return `${STATUS_PART}comment held, not posted: "${cut}"${STATUS_PART}post it from /pb-report`
+}
+
 // A run that is over: done, waiting on the publish run, or ended without the sign-off.
 function endedStatus(inputs: Inputs, end: { doneStatus?: string }): Status {
-  if (end.doneStatus) return { state: 'done', what: end.doneStatus }
+  if (end.doneStatus) return { state: 'done', what: `${end.doneStatus}${heldLine(inputs)}` }
   if (inputs.codeRun?.taskEndPassed === true) return { state: 'quiet', what: `between runs${STATUS_PART}${nextAfterCode(inputs.unit)}` }
   return { state: 'quiet', what: `ended${STATUS_PART}not signed off` }
 }
