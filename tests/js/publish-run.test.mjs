@@ -714,7 +714,18 @@ test("keep-local-keeps-branch-and-root-on-main", () => {
 
 // Scenario publish-run-fixture-real-worktree: the shared publishRun fixture uses the real worktree pb unit open makes.
 test("fixture-root-on-main-branch-not-in-root", () => {
-  throw new Error("not implemented: fixture-root-on-main-branch-not-in-root");
+  const { repo, branch } = publishRun({ approve: false });
+
+  const entries = listedWorktrees(repo).join("\n").split("\n\n").filter(Boolean);
+  const rootEntry = entries.find((entry) => entry.startsWith(`worktree ${repo.rootDir}\n`));
+  const checkedOutBranches = entries.flatMap((entry) => entry.split("\n").filter((line) => line === `branch refs/heads/${branch}`));
+
+  assert.notEqual(repo.dir, repo.rootDir, "the repo the fixture returns is not the root checkout");
+  assert.equal(git(rootOf(repo), "rev-parse", "--abbrev-ref", "HEAD"), "main", "the root checkout is on main");
+  assert.ok(rootEntry !== undefined, "git lists the root checkout");
+  assert.doesNotMatch(rootEntry, new RegExp(`branch refs/heads/${branch}$`, "m"), "the unit branch is not checked out in the root");
+  assert.equal(checkedOutBranches.length, 1, "the unit branch is checked out in exactly one worktree");
+  assert.ok(entries.some((entry) => entry.startsWith(`worktree ${repo.dir}\n`) && entry.includes(`branch refs/heads/${branch}`)), "that worktree is the one the fixture returns");
 });
 
 test("fixture-keeps-recorded-worktree", () => {
