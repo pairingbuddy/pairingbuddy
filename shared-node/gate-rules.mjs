@@ -579,9 +579,21 @@ function unitWorktree(root) {
 }
 
 // The path words of a tee or sed run: its arguments that are not flags. Any other command names none.
+// A sed script is no path: it is the word after -e or -f, or else the first word that is not a flag.
 function writingCommandPaths(run) {
-  if (!WRITING_COMMANDS.includes(basename(run[0] ?? ""))) return [];
-  return run.slice(1).filter((word) => !word.startsWith("-"));
+  const command = basename(run[0] ?? "");
+  if (!WRITING_COMMANDS.includes(command)) return [];
+  const words = [];
+  let scriptGiven = false;
+  let afterScriptFlag = false;
+  for (const word of run.slice(1)) {
+    if (afterScriptFlag) afterScriptFlag = false;
+    else if (word === "-e" || word === "-f") afterScriptFlag = scriptGiven = true;
+    else if (word.startsWith("-")) continue;
+    else if (command === "sed" && !scriptGiven) scriptGiven = true;
+    else words.push(word);
+  }
+  return words;
 }
 
 // The files a Bash command writes: its redirect targets, and the path words of tee and sed.
