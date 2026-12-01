@@ -1,5 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { resolveRunDirectory } from "../../shared-node/unit-worktree.mjs";
 
 // Placeholders created from the code scenarios artifact. Each one fails
 // until its implementation exists. Never use { skip } here: the JS suite
@@ -7,10 +11,23 @@ import assert from "node:assert/strict";
 
 const PLACEHOLDER = "placeholder: not implemented";
 
+// A run root whose run/unit.json holds the given record.
+const rootWithUnit = (record) => {
+  const root = mkdtempSync(join(tmpdir(), "pb-unit-worktree-"));
+  mkdirSync(join(root, ".pairingbuddy", "run"), { recursive: true });
+  writeFileSync(join(root, ".pairingbuddy", "run", "unit.json"), JSON.stringify(record));
+  return root;
+};
+
 // Scenario: resolve-unit-worktree
 
 test("resolve-returns-open-unit-worktree", () => {
-  assert.fail(PLACEHOLDER);
+  const worktree = join(tmpdir(), "pb-worktrees", "feat", "my-slug");
+  const root = rootWithUnit({ unit: "x", branch: "feat/my-slug", worktree });
+
+  const directory = resolveRunDirectory(root);
+
+  assert.equal(directory, worktree, "the resolver returns the worktree path the open unit records, not the run root");
 });
 
 test("resolve-legacy-unit-uses-root", () => {
