@@ -194,8 +194,29 @@ test("snapshot-in-worktree", () => {
   assert.match(readFileSync(join(runDir, "subject.diff"), "utf8"), /diff --git a\/in-tree\.txt b\/in-tree\.txt/, "subject.diff holds the worktree's commit");
 });
 
-test("legacy-unit-commands-in-root", () => {
-  assert.fail(PLACEHOLDER);
+test("legacy-unit-commands-in-root", (t) => {
+  const { root, worktree } = rootWithOpenTaskAndWorktree(t);
+  writeFileSync(join(root, ".pairingbuddy", "run", "unit.json"), JSON.stringify({ unit: "x", branch: "feat/my-slug" }));
+
+  const done = spawnSync(process.execPath, [CLI, "test", "--full"], { cwd: root, encoding: "utf8", timeout: 30_000 });
+
+  assert.equal(done.status, 0, `pb test --full records the run, stderr: ${done.stderr}`);
+  assert.equal(existsSync(join(root, "ran-in.txt")), true, "a unit with no worktree runs the test command in the run root");
+  assert.equal(existsSync(join(worktree, "ran-in.txt")), false, "the test command did not run in an unrelated worktree");
+
+  const plugin = spikePlugin(t);
+  const repo = makeRepo({ ledger: SPIKE_LEDGER });
+  writeFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), JSON.stringify({ unit: "x", branch: "feat/my-slug" }));
+  writeFileSync(join(repo.dir, ".pairingbuddy", "run", "task", "spike.json"), JSON.stringify(SPIKE));
+  mkdirSync(join(repo.dir, "spike", "u1"), { recursive: true });
+  writeFileSync(join(repo.dir, "spike", "u1", "try.py"), "print(1)\n");
+  const artifact = { pb_key: SPIKE_KEY, ambiguity: "", unit_id: "u1", summary: "it works", code_references: [], recommendation: "use it", commit_subject: "try the probe", files_changed: ["spike/u1/try.py"] };
+  writeFileSync(join(repo.dir, ".pairingbuddy", "run", "task", "artifacts", `${SPIKE_KEY}.json`), JSON.stringify(artifact));
+
+  const result = pbFrom(plugin, repo, "checkpoint", "--step", "spike-unit", "--from", SPIKE_KEY);
+
+  assert.equal(result.code, 0, `the checkpoint commits, stdout ${result.stdout}, stderr ${result.stderr}`);
+  assert.equal(gitIn(repo.dir, "log", "-1", "--format=%s"), "chore: try the probe", "a unit with no worktree commits in the run root");
 });
 
 // Scenario: state-stays-in-root
