@@ -180,6 +180,21 @@ describe("publish-evidence-refusals", () => {
     assert.equal(unit.repo.ledger().sentBack.length, 1);
   });
 
+  test("snapshot-says-suite-missing: in a publish run, pb snapshot says whether a full suite still has to run on HEAD", () => {
+    const unit = publishableUnit({ fullSuite: { passed: true, head: "a".repeat(40) } });
+    appendFileSync(join(unit.repo.dir, ".git", "info", "exclude"), "fake.mjs\n");
+    writeFileSync(join(unit.repo.dir, "fake.mjs"), "process.exit(0);\n");
+
+    const before = pb(unit.repo, "snapshot");
+    assert.equal(before.code, 0, before.stderr);
+    assert.equal(JSON.parse(before.stdout).suiteMissing, true, "no suite ran on HEAD");
+
+    assert.equal(pb(unit.repo, "test", "--full").code, 0);
+    const after = pb(unit.repo, "snapshot");
+
+    assert.equal(JSON.parse(after.stdout).suiteMissing, false, "the publish run's own suite ran on HEAD");
+  });
+
   test("stale-suite-with-another-refusal-stays: a stale suite beside another refusal sends nothing back", () => {
     const unit = publishableUnit({ fullSuite: { passed: true, head: "a".repeat(40) }, dirty: true });
 

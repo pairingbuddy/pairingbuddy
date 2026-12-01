@@ -3720,7 +3720,16 @@ function snapshot(args) {
   replaceFiles([[join(runDir, SUBJECT_DIFF_FILE), diff], [join(runDir, CHANGED_FILE), jsonText(changed)], [join(runDir, CORPUS_FILE), jsonText({ paths })]]);
   if (ledger !== null && ledger.stage.name !== "") recordUntrackedAtStart(ledgerPath, root, ledger.stage);
   const taskType = ledger === null ? null : ledger.taskType;
-  return { ok: true, paths, taskType, rolledBack: ledger === null ? 0 : rolledBackCount(ledger, ledger.stage.name), cutPresent: ledger === null ? [] : cutTestRows(root, ledger) };
+  const suite = ledger !== null && isPublishRun(ledger) ? { suiteMissing: suiteMissingInRun(root, ledger) } : {};
+  return { ok: true, paths, taskType, rolledBack: ledger === null ? 0 : rolledBackCount(ledger, ledger.stage.name), cutPresent: ledger === null ? [] : cutTestRows(root, ledger), ...suite };
+}
+
+// Whether the publish run still has to run the full suite: no suite the unit or this run recorded ran on HEAD's content.
+// The draft stage reads it from pb snapshot and runs the suite itself, so pb publish finds one there.
+function suiteMissingInRun(root, ledger) {
+  const unit = readUnitOrRefuse(root);
+  const facts = { unit, head: headOf(root), runSuite: ledger.tests?.full === undefined ? null : { passed: ledger.tests.full.passed, head: ledger.tests.full.head } };
+  return suiteMissingOnHead({ ...facts, ...suiteTreesOf(root, facts) });
 }
 
 // More untracked files than this and none is recorded, so no untracked file counts as a fix's: a rollback then refuses
