@@ -1419,9 +1419,9 @@ function recordCheckpoint(path, record, withEvidence = (ledger) => ledger) {
   if (orphaned !== null) throw new Refusal(`${record.committed ? `commit ${record.sha} landed, and it is no evidence: ` : ""}${orphaned.message}`);
 }
 
-function planFor({ step, key, root, path, ledger }, scope = null) {
+function planFor({ step, key, root, directory, path, ledger }, scope = null) {
   const alreadyCommitted = (ledger.checkpoints ?? []).some((record) => record.key === key && record.committed);
-  return orStop(path, { step, key }, COMMIT_PLAN_UNUSABLE, () => planCommit(root, artifactsDirOf(root), step, key, { alreadyCommitted, taskType: ledger.taskType, scope }));
+  return orStop(path, { step, key }, COMMIT_PLAN_UNUSABLE, () => planCommit(directory, artifactsDirOf(root), step, key, { alreadyCommitted, taskType: ledger.taskType, scope }));
 }
 
 function noChange({ step, key, path, record }, withEvidence) {
@@ -1468,9 +1468,9 @@ function returnRefusalOfFix({ root, path, key }, plan) {
 }
 
 // The attempt can end while the tests run, so that is looked at again here.
-function commitPlan({ step, key, root, path, branch, record }, plan, head, evidenceFor) {
+function commitPlan({ step, key, root, directory, path, branch, record }, plan, head, evidenceFor) {
   assertCommitAllowed(step, key, readLedger(path));
-  const commit = () => (step === "fix" ? hookRefusalOfFix(root, path, key, () => commitPaths(root, { ...plan, branch, head })) : commitPaths(root, { ...plan, branch, head }));
+  const commit = () => (step === "fix" ? hookRefusalOfFix(root, path, key, () => commitPaths(directory, { ...plan, branch, head })) : commitPaths(directory, { ...plan, branch, head }));
   const { sha, hookRetried } = orStop(path, { step, key }, COMMIT_FAILED, commit);
   recordCheckpoint(path, { step, key, committed: true, sha, ...record }, evidenceFor?.(sha));
   return { ok: true, step, key, committed: true, sha, message: plan.message, paths: plan.paths, hookRetried };
@@ -1488,7 +1488,7 @@ function scopeFor({ step, key, root, ledger }) {
 async function suiteCheckpoint(context) {
   const plan = context.step === "fix" ? returnRefusalOfFix(context, () => planFor(context, scopeFor(context))) : planFor(context, scopeFor(context));
   if (plan === null) return noChange(context);
-  const head = headOf(context.root);
+  const head = headOf(context.directory);
   if (context.step === "fix") await fixJudgedOnce(context, () => requirePassingTests(context.root, context.path, context.ledger));
   else await requirePassingTests(context.root, context.path, context.ledger);
   const done = commitPlan(context, plan, head);
@@ -1594,7 +1594,7 @@ function cutCheckpoint(context) {
   const config = readTestConfig(context.root, context.ledger.configHash);
   const plan = planFor(context, { testDirectories: Object.values(config.runners).map(({ test_directory: directory }) => directory) });
   if (plan === null) return noChange(context, withCutsRemoved(context.root, null));
-  return commitPlan(context, plan, headOf(context.root), (sha) => withCutsRemoved(context.root, sha));
+  return commitPlan(context, plan, headOf(context.directory), (sha) => withCutsRemoved(context.root, sha));
 }
 
 function placeholdersCheckpoint(context) {
@@ -1604,7 +1604,7 @@ function placeholdersCheckpoint(context) {
   assertRowsNew(context.root, base, scope.rows);
   const recorded = { ...context, record: { base } };
   const plan = planFor(context, scope);
-  return plan === null ? noChange(recorded) : commitPlan(recorded, plan, headOf(context.root));
+  return plan === null ? noChange(recorded) : commitPlan(recorded, plan, headOf(context.directory));
 }
 
 function assertCycleOrder(step, id, { red, green, covered }) {
@@ -1816,7 +1816,7 @@ function spikeUnitCheckpoint(context) {
   const unit = readSpikeSetup(context.root).units.find((candidate) => candidate.id === id);
   if (unit === undefined) throw new Refusal(`unit ${id} is not in spike.json`);
   const plan = planFor(context, { workingDirectory: unit.execution?.working_directory });
-  return plan === null ? noChange(context) : commitPlan(context, plan, headOf(context.root));
+  return plan === null ? noChange(context) : commitPlan(context, plan, headOf(context.directory));
 }
 
 const SPIKE_DOCUMENT_STAGE = "code-spike-document";
@@ -1867,7 +1867,7 @@ function spikeWrite(args) {
   }
   mkdirSync(dirname(join(root, docPath)), { recursive: true });
   writeFileSync(join(root, docPath), document);
-  const context = { step: SPIKE_DOC_STEP, key, root, path, branch, record: {} };
+  const context = { step: SPIKE_DOC_STEP, key, root, directory: root, path, branch, record: {} };
   if (!remainingFiles(root).includes(docPath)) return noChange(context);
   const plan = { paths: [docPath], message: `${stepCommitType(SPIKE_DOC_STEP)}: record the spike findings in ${docPath}` };
   return commitPlan(context, plan, headOf(root));
@@ -1887,10 +1887,10 @@ const CHECKPOINT_FLOWS = {
 };
 
 // The checks every commit shares, none of which costs a test run. Returns the branch the commit would land on.
-function assertMayCommit(step, key, ledger, root) {
+function assertMayCommit(step, key, ledger, root, directory = root) {
   assertCommitAllowed(step, key, ledger);
   if (!stepRunsFor(step, ledger.taskType)) throw new Refusal(`step ${step} runs for ${taskTypesOfStep(step).join(", ")} only, and this task is ${ledger.taskType}`);
-  const branch = currentBranch(root);
+  const branch = currentBranch(directory);
   assertBranchNotProtected(loadGitConfigOrRefuse(root), root, branch, "commit");
   return branch;
 }
@@ -1900,9 +1900,10 @@ async function checkpoint(args) {
   const { step, key } = parseCheckpoint(args);
   const { root, path } = runLedgerPath();
   const ledger = readLedger(path);
-  const branch = assertMayCommit(step, key, ledger, root);
+  const directory = resolveRunDirectory(root);
+  const branch = assertMayCommit(step, key, ledger, root, directory);
   try {
-    const done = await CHECKPOINT_FLOWS[step]({ step, key, root, path, ledger, branch });
+    const done = await CHECKPOINT_FLOWS[step]({ step, key, root, directory, path, ledger, branch });
     noteRefusal(path, step, key, null);
     return done;
   } catch (e) {
