@@ -9,6 +9,8 @@ import { join } from "node:path";
 import { writeLedger } from "../../shared-node/ledger.mjs";
 import { baseLedger, withIntake } from "./ledger-fixture.mjs";
 import { ROOT, env, makeRepo, pb } from "./cli-repo-fixture.mjs";
+import { keepLocalThroughTap, readUnitRecord } from "./publish-fixture.mjs";
+import { ledgerFile, publishRun } from "./publishable-unit-fixture.mjs";
 
 const NET = "code-safety-net";
 const REPORT_TEXT = "<!doctype html><title>Task 31</title><p>What changed, kept for the human.</p>\n";
@@ -144,7 +146,18 @@ test("reports-written-in-root-pairingbuddy", () => {
 });
 
 test("reports-remain-after-unit-end-removes-worktree", () => {
-  throw new Error("not implemented: reports-remain-after-unit-end-removes-worktree");
+  const { repo } = publishRun({ approve: false, endsWorktree: true });
+  const worktree = readUnitRecord(repo).worktree;
+  const { runId } = JSON.parse(readFileSync(ledgerFile(repo), "utf8"));
+  assert.equal(worktree, repo.dir, "setup: the publish run runs in the worktree pb unit open made");
+  assert.ok(existsSync(worktree), "setup: the worktree exists before the unit ends");
+
+  keepLocalThroughTap(repo);
+
+  assert.equal(existsSync(worktree), false, "unit end removed the worktree");
+  const kept = join(repo.rootDir, ".pairingbuddy", "reports", "runs", runId);
+  assert.equal(JSON.parse(readFileSync(join(kept, "ledger.json"), "utf8")).kind, "publish", "the ended run's ledger is still in the root's .pairingbuddy/");
+  assert.ok(existsSync(join(kept, "kept.json")), "its kept.json is still there too");
 });
 
 test("ended-run-reports-remain-after-worktree-removal", () => {
