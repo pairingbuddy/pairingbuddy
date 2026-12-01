@@ -671,7 +671,18 @@ test("run-open-publish-succeeds-root-on-main", () => {
 });
 
 test("run-open-publish-needs-no-branch-checkout-in-root", () => {
-  throw new Error("not implemented: run-open-publish-needs-no-branch-checkout-in-root");
+  const { repo, branch } = publishableUnit({ approval: "none", endsWorktree: true });
+  rmSync(taskDirOf(repo), { recursive: true });
+  writeTaskJson(repo);
+  const rootHeadBefore = git(rootOf(repo), "rev-parse", "HEAD");
+
+  const opened = pb(repo, "run", "open", "--kind", "publish");
+
+  assert.equal(opened.code, 0, `run open --kind publish from the worktree: ${opened.stderr}`);
+  assert.equal(git(rootOf(repo), "rev-parse", "--abbrev-ref", "HEAD"), "main", "the root checkout is still on main, not switched or detached");
+  assert.equal(git(rootOf(repo), "rev-parse", "HEAD"), rootHeadBefore, "the root checkout's HEAD did not move");
+  const rootEntry = listedWorktrees(repo).join("\n").split("\n\n")[0];
+  assert.doesNotMatch(rootEntry, new RegExp(`branch refs/heads/${branch}$`, "m"), "the unit branch is not checked out in the root");
 });
 
 // Scenario keep-local-from-worktree: keep-local ends the unit with the branch only in its worktree.
