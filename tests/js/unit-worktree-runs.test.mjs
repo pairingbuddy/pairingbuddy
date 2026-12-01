@@ -132,14 +132,20 @@ test("test-run-cwd-is-worktree", (t) => {
   assert.equal(existsSync(join(root, "ran-in.txt")), false, "the test command did not run in the run root");
 });
 
-test("commit-runs-in-worktree", (t) => {
-  const plugin = spikePlugin(t);
+// A spike repo with an open unit whose worktree is a separate git worktree holding an uncommitted spike/u1/try.py, and the
+// spike-unit artifact that names it, ready for pb checkpoint.
+const repoWithSpikeUnitInWorktree = (t) => {
   const repo = makeRepo({ ledger: SPIKE_LEDGER });
   const root = repo.dir;
-  const worktree = join(realpathSync(mkdtempSync(join(tmpdir(), "pb-unit-worktree-commit-"))), "tree");
+  const parent = realpathSync(mkdtempSync(join(tmpdir(), "pb-unit-worktree-commit-")));
+  const worktree = join(parent, "tree");
   t.after(() => {
-    execFileSync("git", ["worktree", "remove", "--force", worktree], { cwd: root, env: env(), stdio: "ignore" });
-    rmSync(join(worktree, ".."), { recursive: true, force: true });
+    try {
+      execFileSync("git", ["worktree", "remove", "--force", worktree], { cwd: root, env: env(), stdio: "ignore" });
+    } catch {
+      // The worktree was never created: nothing to remove, and the test's own failure stays visible.
+    }
+    rmSync(parent, { recursive: true, force: true });
   });
   gitIn(root, "worktree", "add", "-q", "-b", "feat/my-slug", worktree);
   writeFileSync(join(root, ".pairingbuddy", "run", "unit.json"), JSON.stringify({ unit: "x", branch: "feat/my-slug", worktree }));
@@ -148,12 +154,19 @@ test("commit-runs-in-worktree", (t) => {
   writeFileSync(join(worktree, "spike", "u1", "try.py"), "print(1)\n");
   const artifact = { pb_key: SPIKE_KEY, ambiguity: "", unit_id: "u1", summary: "it works", code_references: [], recommendation: "use it", commit_subject: "try the probe", files_changed: ["spike/u1/try.py"] };
   writeFileSync(join(root, ".pairingbuddy", "run", "task", "artifacts", `${SPIKE_KEY}.json`), JSON.stringify(artifact));
+  return { repo, root, worktree };
+};
+
+test("commit-runs-in-worktree", (t) => {
+  const plugin = spikePlugin(t);
+  const { repo, root, worktree } = repoWithSpikeUnitInWorktree(t);
   const rootHead = gitIn(root, "rev-parse", "HEAD");
 
   const result = pbFrom(plugin, repo, "checkpoint", "--step", "spike-unit", "--from", SPIKE_KEY);
 
   assert.equal(result.code, 0, `the checkpoint commits, stdout ${result.stdout}, stderr ${result.stderr}`);
   assert.equal(gitIn(worktree, "log", "-1", "--format=%s"), "chore: try the probe", "the commit landed on the unit's branch in the worktree");
+  assert.equal(gitIn(worktree, "show", "--name-only", "--format=", "HEAD"), "spike/u1/try.py", "the commit holds the spike file the unit wrote");
   assert.equal(gitIn(root, "rev-parse", "HEAD"), rootHead, "the root checkout's HEAD did not move");
 });
 
