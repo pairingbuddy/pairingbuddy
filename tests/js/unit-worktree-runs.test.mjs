@@ -10,9 +10,10 @@ import { writeLedger } from "../../shared-node/ledger.mjs";
 import { bindSession, findSessionRoot, sessionsDirectory } from "../../shared-node/run-root.mjs";
 import { resolveRunDirectory } from "../../shared-node/unit-worktree.mjs";
 
-// Placeholders created from the code scenarios artifact. Each one fails
-// until its implementation exists. Never use { skip } here: the JS suite
-// treats skipped tests as failures.
+// Tests created from the code scenarios artifact. A test that still calls
+// assert.fail(PLACEHOLDER) fails until its implementation exists; the others
+// are real. Never use { skip } here: the JS suite treats skipped tests as
+// failures.
 
 const PLACEHOLDER = "placeholder: not implemented";
 const CLI = join(fileURLToPath(new URL("../..", import.meta.url)), "cli", "pb.mjs");
@@ -24,6 +25,37 @@ const rootWithUnit = (t, record) => {
   mkdirSync(join(root, ".pairingbuddy", "run"), { recursive: true });
   writeFileSync(join(root, ".pairingbuddy", "run", "unit.json"), JSON.stringify(record));
   return root;
+};
+
+// A git root with an open task and a unit whose worktree is a separate folder. Both folders hold a runner that records the
+// directory it ran in next to itself (ran-in.txt), so whichever tree a test run used holds the record.
+const rootWithOpenTaskAndWorktree = (t) => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "pb-unit-worktree-root-")));
+  const worktree = realpathSync(mkdtempSync(join(tmpdir(), "pb-unit-worktree-tree-")));
+  t.after(() => {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(worktree, { recursive: true, force: true });
+  });
+  execFileSync("git", ["init", "-q"], { cwd: root });
+  const config = JSON.stringify({
+    source_directory: ".",
+    runners: { fake: { name: "fake", command: "node fake.mjs", test_directory: "tests", file_pattern: "*.mjs", run_args: [] } },
+    default_runner: "fake",
+  });
+  mkdirSync(join(root, ".pairingbuddy", "run", "task", "artifacts"), { recursive: true });
+  writeFileSync(join(root, ".pairingbuddy", "test-config.json"), config);
+  writeFileSync(join(root, ".pairingbuddy", "run", "unit.json"), JSON.stringify({ unit: "x", branch: "feat/my-slug", worktree }));
+  writeLedger(join(root, ".pairingbuddy", "run", "task", "ledger.json"), {
+    v: 1, seq: 0, sha: "0".repeat(64), kind: "code", taskType: null,
+    owner: { sessionId: null, lastSeen: null }, task: "Task 115c", plan: { path: "", title: "" },
+    configHash: createHash("sha256").update(config).digest("hex"), policy: { mode: "", source: "" },
+    stage: { name: "code-tdd", status: "active", runId: "wf_1", attempt: 1, startedAt: null },
+    stages: [], gates: {}, tests: {}, commits: [], retries: {}, spend: { agents: 0, tokens: 0 }, stop: null, needsHuman: null,
+  });
+  const runner = 'import { appendFileSync } from "node:fs";\nappendFileSync("ran-in.txt", process.cwd() + "\\n");\n';
+  writeFileSync(join(root, "fake.mjs"), runner);
+  writeFileSync(join(worktree, "fake.mjs"), runner);
+  return { root, worktree };
 };
 
 // Scenario: resolve-unit-worktree
@@ -84,32 +116,7 @@ test("resolve-from-worktree-cwd", (t) => {
 // Scenario: pb-commands-in-worktree
 
 test("test-run-cwd-is-worktree", (t) => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "pb-unit-worktree-root-")));
-  const worktree = realpathSync(mkdtempSync(join(tmpdir(), "pb-unit-worktree-tree-")));
-  t.after(() => {
-    rmSync(root, { recursive: true, force: true });
-    rmSync(worktree, { recursive: true, force: true });
-  });
-  execFileSync("git", ["init", "-q"], { cwd: root });
-  const config = JSON.stringify({
-    source_directory: ".",
-    runners: { fake: { name: "fake", command: "node fake.mjs", test_directory: "tests", file_pattern: "*.mjs", run_args: [] } },
-    default_runner: "fake",
-  });
-  mkdirSync(join(root, ".pairingbuddy", "run", "task", "artifacts"), { recursive: true });
-  writeFileSync(join(root, ".pairingbuddy", "test-config.json"), config);
-  writeFileSync(join(root, ".pairingbuddy", "run", "unit.json"), JSON.stringify({ unit: "x", branch: "feat/my-slug", worktree }));
-  writeLedger(join(root, ".pairingbuddy", "run", "task", "ledger.json"), {
-    v: 1, seq: 0, sha: "0".repeat(64), kind: "code", taskType: null,
-    owner: { sessionId: null, lastSeen: null }, task: "Task 115c", plan: { path: "", title: "" },
-    configHash: createHash("sha256").update(config).digest("hex"), policy: { mode: "", source: "" },
-    stage: { name: "code-tdd", status: "active", runId: "wf_1", attempt: 1, startedAt: null },
-    stages: [], gates: {}, tests: {}, commits: [], retries: {}, spend: { agents: 0, tokens: 0 }, stop: null, needsHuman: null,
-  });
-  // The runner records the directory it ran in, next to itself: whichever tree it ran in holds the record.
-  const runner = 'import { appendFileSync } from "node:fs";\nappendFileSync("ran-in.txt", process.cwd() + "\\n");\n';
-  writeFileSync(join(root, "fake.mjs"), runner);
-  writeFileSync(join(worktree, "fake.mjs"), runner);
+  const { root, worktree } = rootWithOpenTaskAndWorktree(t);
 
   const done = spawnSync(process.execPath, [CLI, "test", "--full"], { cwd: root, encoding: "utf8", timeout: 30_000 });
 
