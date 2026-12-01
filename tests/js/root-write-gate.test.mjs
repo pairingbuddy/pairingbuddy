@@ -21,6 +21,15 @@ function rootWithUnitWorktree(t, ledger = makeLedger()) {
   return { root: repo.dir, worktree };
 }
 
+// Same as rootWithUnitWorktree, with the run's plan file written in the root checkout.
+function rootWithPlanFile(t, content) {
+  const planPath = "docs/plans/plan.md";
+  const { root, worktree } = rootWithUnitWorktree(t, { ...makeLedger(), plan: { path: planPath, title: "Plan" } });
+  mkdirSync(join(root, "docs", "plans"), { recursive: true });
+  writeFileSync(join(root, planPath), content);
+  return { root, worktree, planPath };
+}
+
 const toolCall = (cwd, tool_name, tool_input) => ({ ...fixture("pretooluse-workflow.json"), cwd, tool_name, tool_input });
 
 async function denialOf(call) {
@@ -80,12 +89,8 @@ test("pairingbuddy write in root passes", async (t) => {
   assertAllowed(result);
 });
 
-test("plan tick in root plan file passes", async (t) => {
-  const planPath = "docs/plans/plan.md";
-  const ledger = { ...makeLedger(), plan: { path: planPath, title: "Plan" } };
-  const { root } = rootWithUnitWorktree(t, ledger);
-  mkdirSync(join(root, "docs", "plans"), { recursive: true });
-  writeFileSync(join(root, planPath), "# Plan\n\n- [ ] Task 1: first\n  Notes: draft\n");
+test("plan file edit in root passes", async (t) => {
+  const { root, planPath } = rootWithPlanFile(t, "# Plan\n\n- [ ] Task 1: first\n  Notes: draft\n");
 
   const result = await runGate(toolCall(root, "Edit", { file_path: join(root, planPath), old_string: "Notes: draft", new_string: "Notes: final" }));
 
