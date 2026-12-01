@@ -363,8 +363,9 @@ test("setup-commands-absent-ok", () => {
 
 test("setup-commands-config-validated", () => {
   const schema = JSON.parse(readFileSync(new URL("../../contracts/schemas/test-config.schema.json", import.meta.url), "utf8"));
-  const runner = { name: "node", command: "node --test", test_directory: "tests", file_pattern: "*.mjs", run_args: [] };
-  const config = { source_directory: ".", runners: { node: runner }, default_runner: "node" };
+  const repo = makeRepo({ openTask: false, remote: true, staysAtRoot: true });
+  const config = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "test-config.json"), "utf8"));
+  assert.deepEqual(violations(schema, config), [], "setup: the fixture's own test config validates before setup_commands are added");
 
   const accepted = violations(schema, { ...config, setup_commands: ["npm ci", "npm run build"] });
   const notAnArray = violations(schema, { ...config, setup_commands: "npm ci" });
