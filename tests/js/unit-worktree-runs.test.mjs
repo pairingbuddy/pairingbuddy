@@ -333,7 +333,18 @@ test("setup-commands-run-in-new-worktree", () => {
 });
 
 test("setup-commands-run-once", () => {
-  assert.fail(PLACEHOLDER);
+  const repo = makeRepo({ openTask: false, remote: true, staysAtRoot: true });
+  withSetupCommands(repo, SETUP_COMMANDS);
+  const opened = pb(repo, "unit", "open", "--type", "feat", "--slug", "x");
+  assert.equal(opened.code, 0, `setup: pb unit open succeeds, stderr: ${opened.stderr}`);
+  const { worktree } = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), "utf8"));
+
+  const reopened = pb(repo, "unit", "open", "--type", "feat", "--slug", "x");
+  const resolved = pb(repo, "snapshot");
+
+  assert.notEqual(reopened.code, 0, "opening the same unit again is refused");
+  assert.equal(resolved.code, 0, `pb snapshot resolves the open worktree, stderr: ${resolved.stderr}`);
+  assert.equal(readFileSync(join(worktree, SETUP_MARKER), "utf8"), "first\nsecond\n", "reopening and resolving the worktree did not run the setup commands again");
 });
 
 test("setup-commands-absent-ok", () => {
