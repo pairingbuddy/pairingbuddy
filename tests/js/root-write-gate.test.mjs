@@ -97,8 +97,12 @@ test("plan file edit in root passes", async (t) => {
   assertAllowed(result);
 });
 
-test("write inside worktree passes", () => {
-  assert.fail("not implemented");
+test("write inside worktree passes", async (t) => {
+  const { root, worktree } = rootWithUnitWorktree(t);
+
+  const result = await runGate(toolCall(root, "Write", { file_path: join(worktree, "src", "app.js"), content: "x\n" }));
+
+  assertAllowed(result);
 });
 
 test("exempt path still held to existing protections", () => {
