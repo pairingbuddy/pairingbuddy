@@ -170,15 +170,21 @@ test("commit-runs-in-worktree", (t) => {
   assert.equal(gitIn(root, "rev-parse", "HEAD"), rootHead, "the root checkout's HEAD did not move");
 });
 
-test("snapshot-and-checkpoint-in-worktree", () => {
+// A repo whose unit was opened by pb, with in-tree.txt committed in the unit's worktree only, ready for pb snapshot.
+const repoWithCommitInOpenedWorktree = () => {
   const repo = makeRepo({ openTask: false, remote: true, staysAtRoot: true });
-  const root = repo.dir;
   const opened = pb(repo, "unit", "open", "--type", "feat", "--slug", "x");
   assert.equal(opened.code, 0, `setup: pb unit open, stderr: ${opened.stderr}`);
-  const { worktree } = JSON.parse(readFileSync(join(root, ".pairingbuddy", "run", "unit.json"), "utf8"));
+  const { worktree } = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), "utf8"));
   writeFileSync(join(worktree, "in-tree.txt"), "in the tree\n");
   gitIn(worktree, "add", "in-tree.txt");
   gitIn(worktree, "commit", "-q", "-m", "change in the tree");
+  return repo;
+};
+
+test("snapshot-in-worktree", () => {
+  const repo = repoWithCommitInOpenedWorktree();
+  const root = repo.dir;
 
   const result = pb(repo, "snapshot");
 
