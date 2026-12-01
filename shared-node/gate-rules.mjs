@@ -14,7 +14,7 @@ import { checkboxes } from "./plan-boxes.mjs";
 import { bindSession, sessionsDirectory } from "./run-root.mjs";
 import { PLUGIN_ROOT, PREFIX, bundleHash, bundlePath, calledStage, matchesBundle, suppliedScripts, workflowName } from "./stage-calls.mjs";
 import { graphFor, isStageActive, isStageUnstarted, loadStages, nextAttempt, nextStage, pipelineAgents, startLeaseSecondsLeft } from "./stages.mjs";
-import { disguisesPb, pbInvocations, pbWithEnvironment } from "./shell-calls.mjs";
+import { disguisesPb, pbInvocations, pbWithEnvironment, shellCommands } from "./shell-calls.mjs";
 import { shellWord } from "./shell-word.mjs";
 import { STAGE_STOP_REASONS } from "./stop-codes.mjs";
 import { SHIM_DIR, VERB_CLASSES, classOf, humanCommand, isHelpLine, matchVerb, shaMismatchRemedy } from "./verbs.mjs";
@@ -562,7 +562,8 @@ function checkLedgerRun(root, { payload, targets, canonicalPath }) {
   if (payload.tool_name !== "Workflow") recordSession(ledgerPath, ledger, payload);
 }
 
-const ROOT_WRITE_TOOLS = ["Write", "Edit"];
+const ROOT_WRITE_TOOLS = ["Write", "Edit", "Bash"];
+const WRITING_COMMANDS = ["tee", "sed"];
 
 // The open unit's worktree when it is a folder apart from the run root, else null. A missing unit.json means no unit;
 // an unreadable one denies, so a broken file never switches the root-write rule off.
@@ -578,13 +579,20 @@ function unitWorktree(root) {
   return isFilledString(worktree) && worktree !== root ? worktree : null;
 }
 
-// A Write or Edit aimed at the root checkout, outside .pairingbuddy/, goes to the unit's worktree instead.
+// The files a Bash command writes: its redirect targets, and the path words of tee and sed.
+function bashTargets(command, cwd) {
+  const words = shellCommands(command).flatMap(({ run, redirects }) => [...redirects, ...(WRITING_COMMANDS.includes(basename(run[0] ?? "")) ? run.slice(1).filter((word) => !word.startsWith("-")) : [])]);
+  return words.map((word) => resolve(cwd, word));
+}
+
+// A Write, Edit or Bash write aimed at the root checkout, outside .pairingbuddy/, goes to the unit's worktree instead.
 function assertNotRootWrite(root, { payload, targets }) {
   if (!ROOT_WRITE_TOOLS.includes(payload.tool_name)) return;
   const worktree = unitWorktree(root);
   if (worktree === null) return;
   const stateDir = join(root, ".pairingbuddy");
-  const aimed = targets.find((target) => isWithin(target, root) && !isWithin(target, stateDir) && !isWithin(target, worktree));
+  const aimedAt = payload.tool_name === "Bash" ? bashTargets(payload.tool_input?.command ?? "", payload.cwd) : targets;
+  const aimed = aimedAt.find((target) => isWithin(target, root) && !isWithin(target, stateDir) && !isWithin(target, worktree));
   if (aimed !== undefined) throw new Denied(`${aimed} is in the root checkout, which is denied during a run. Write in the unit's worktree instead: ${worktree}.`);
 }
 
