@@ -562,8 +562,29 @@ function checkLedgerRun(root, { payload, targets, canonicalPath }) {
   if (payload.tool_name !== "Workflow") recordSession(ledgerPath, ledger, payload);
 }
 
+// The open unit's worktree when it is a folder apart from the run root, else null.
+function unitWorktree(root) {
+  try {
+    const { worktree } = JSON.parse(readFileSync(join(root, ".pairingbuddy", "run", "unit.json"), "utf8"));
+    return isFilledString(worktree) && worktree !== root ? worktree : null;
+  } catch {
+    return null;
+  }
+}
+
+// A Write or Edit aimed at the root checkout, outside .pairingbuddy/, goes to the unit's worktree instead.
+function assertNotRootWrite(root, { payload, targets }) {
+  if (payload.tool_name !== "Write" && payload.tool_name !== "Edit") return;
+  const worktree = unitWorktree(root);
+  if (worktree === null) return;
+  const stateDir = join(root, ".pairingbuddy");
+  const aimed = targets.find((target) => isWithin(target, root) && !isWithin(target, stateDir) && !isWithin(target, worktree));
+  if (aimed !== undefined) throw new Denied(`${aimed} is in the root checkout, which is denied during a run. Write in the unit's worktree instead: ${worktree}.`);
+}
+
 function checkRun(root, context) {
   assertNotProtected(root, context.targets, context.canonicalPath);
+  assertNotRootWrite(root, context);
   assertReadConfined(root, context, context.canonicalPath);
   try {
     checkLedgerRun(root, context);
