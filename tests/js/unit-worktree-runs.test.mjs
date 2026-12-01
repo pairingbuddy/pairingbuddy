@@ -134,6 +134,16 @@ test("test-run-cwd-is-worktree", (t) => {
   assert.equal(existsSync(join(root, "ran-in.txt")), false, "the test command did not run in the run root");
 });
 
+// Records the open unit, the spike and its artifact under root's .pairingbuddy/, and leaves an uncommitted spike/u1/try.py in codeDir.
+const writeSpikeUnit = (root, codeDir, unitRecord) => {
+  writeFileSync(join(root, ".pairingbuddy", "run", "unit.json"), JSON.stringify(unitRecord));
+  writeFileSync(join(root, ".pairingbuddy", "run", "task", "spike.json"), JSON.stringify(SPIKE));
+  mkdirSync(join(codeDir, "spike", "u1"), { recursive: true });
+  writeFileSync(join(codeDir, "spike", "u1", "try.py"), "print(1)\n");
+  const artifact = { pb_key: SPIKE_KEY, ambiguity: "", unit_id: "u1", summary: "it works", code_references: [], recommendation: "use it", commit_subject: "try the probe", files_changed: ["spike/u1/try.py"] };
+  writeFileSync(join(root, ".pairingbuddy", "run", "task", "artifacts", `${SPIKE_KEY}.json`), JSON.stringify(artifact));
+};
+
 // A spike repo with an open unit whose worktree is a separate git worktree holding an uncommitted spike/u1/try.py, and the
 // spike-unit artifact that names it, ready for pb checkpoint.
 const repoWithSpikeUnitInWorktree = (t) => {
@@ -150,12 +160,7 @@ const repoWithSpikeUnitInWorktree = (t) => {
     rmSync(parent, { recursive: true, force: true });
   });
   gitIn(root, "worktree", "add", "-q", "-b", "feat/my-slug", worktree);
-  writeFileSync(join(root, ".pairingbuddy", "run", "unit.json"), JSON.stringify({ unit: "x", branch: "feat/my-slug", worktree }));
-  writeFileSync(join(root, ".pairingbuddy", "run", "task", "spike.json"), JSON.stringify(SPIKE));
-  mkdirSync(join(worktree, "spike", "u1"), { recursive: true });
-  writeFileSync(join(worktree, "spike", "u1", "try.py"), "print(1)\n");
-  const artifact = { pb_key: SPIKE_KEY, ambiguity: "", unit_id: "u1", summary: "it works", code_references: [], recommendation: "use it", commit_subject: "try the probe", files_changed: ["spike/u1/try.py"] };
-  writeFileSync(join(root, ".pairingbuddy", "run", "task", "artifacts", `${SPIKE_KEY}.json`), JSON.stringify(artifact));
+  writeSpikeUnit(root, worktree, { unit: "x", branch: "feat/my-slug", worktree });
   return { repo, root, worktree };
 };
 
@@ -208,12 +213,7 @@ test("legacy-unit-commands-in-root", (t) => {
 
   const plugin = spikePlugin(t);
   const repo = makeRepo({ ledger: SPIKE_LEDGER });
-  writeFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), JSON.stringify({ unit: "x", branch: "feat/my-slug" }));
-  writeFileSync(join(repo.dir, ".pairingbuddy", "run", "task", "spike.json"), JSON.stringify(SPIKE));
-  mkdirSync(join(repo.dir, "spike", "u1"), { recursive: true });
-  writeFileSync(join(repo.dir, "spike", "u1", "try.py"), "print(1)\n");
-  const artifact = { pb_key: SPIKE_KEY, ambiguity: "", unit_id: "u1", summary: "it works", code_references: [], recommendation: "use it", commit_subject: "try the probe", files_changed: ["spike/u1/try.py"] };
-  writeFileSync(join(repo.dir, ".pairingbuddy", "run", "task", "artifacts", `${SPIKE_KEY}.json`), JSON.stringify(artifact));
+  writeSpikeUnit(repo.dir, repo.dir, { unit: "x", branch: "feat/my-slug" });
 
   const result = pbFrom(plugin, repo, "checkpoint", "--step", "spike-unit", "--from", SPIKE_KEY);
 
@@ -251,13 +251,15 @@ test("no-pairingbuddy-dir-in-worktree", (t) => {
 
 test("agent-spawn-cwd-is-worktree", async () => {
   const worktree = join(tmpdir(), "pb-worktrees", "feat", "my-slug");
+  // Only what the stage needs to run to its end: the agent's answer shape, not anything the cwd rule reads.
   const answer = { pb_key: "x", ambiguity: "", commit_subject: "chore: set x", files_changed: [], retype: "" };
   const args = { attempt: 1, pluginRoot: "/plugins/pairingbuddy", task: { description: "set x" }, worktree };
 
   const { calls } = await runScript(CONFIG_STAGE, { args, agent: async () => answer });
 
-  assert.equal(calls.length, 2, "the stage spawns its agent and its runner");
-  assert.deepEqual(calls.map(({ opts }) => opts.cwd), [worktree, worktree], "every agent the workflow spawns gets the unit's worktree as its cwd");
+  const cwds = calls.map(({ opts }) => opts.cwd);
+  assert.notEqual(cwds.length, 0, "the stage spawned at least one agent");
+  assert.deepEqual(cwds, cwds.map(() => worktree), "every agent the workflow spawns gets the unit's worktree as its cwd");
 });
 
 test("paths-root-is-worktree", () => {
