@@ -54,7 +54,7 @@ import { HOME_REPO_FILE, authorEmails, crossRepo, homeRepoOf, identityOf } from 
 import { ATTEMPT_CAP, COMMIT_FAILED, COMMIT_PLAN_UNUSABLE, MISSING_ARTIFACT, NO_SELECTOR_TEMPLATE, PR_LABEL_MISSING, RED_PASSES, STAGE_STOP_REASONS } from "../shared-node/stop-codes.mjs";
 import { refusalSummary, runSummary } from "../shared-node/run-summary.mjs";
 import { withUnitStatusMark } from "../shared-node/unit-status-mark.mjs";
-import { resolveRunDirectory } from "../shared-node/unit-worktree.mjs";
+import { resolveRunDirectory, unitWorktreeOf } from "../shared-node/unit-worktree.mjs";
 import { PrLintRunRefused, listRepoLabels, prBodyPath, prLintPath, newestDraftKey, readDraftArtifact, readPrSubject, readUnit, refreshBodyPathOf, refreshPathOf, runPrLint, sha256 } from "../shared-node/pr-lint-run.mjs";
 import { PROPOSABLE, ProposalRefused, parsedValue, readProposals, valueAt, withValue, writeProposals } from "../shared-node/config-propose.mjs";
 import { APPROVAL_GATE, CONFIG_GATE, CONFIG_WAIT_LINE, TYPED_FALLBACKS, approvalQuestion, configQuestion } from "../shared-node/config-wait.mjs";
@@ -2245,17 +2245,6 @@ function status(args) {
   const result = withAction ? { ok: true, ...state, action: actionFor(contract, ledger, root, PLUGIN_ROOT) } : { ok: true, ...state };
   if (args.includes("--json") || !process.stdout.isTTY) return result;
   return new PlainText(statusText(state, { owner: ledger.owner.sessionId, lastSeen: ledger.owner.lastSeen, action: result.action }));
-}
-
-// The open unit's worktree path, or null when no unit is open, its record is unreadable, or it was opened the old way.
-function unitWorktreeOf(root) {
-  try {
-    return readUnit(root).worktree ?? null;
-  } catch (e) {
-    // readUnit refuses with PrLintRunRefused for a missing or unreadable record; anything else is a real failure.
-    if (e instanceof PrLintRunRefused) return null;
-    throw e;
-  }
 }
 
 // A verb's answer printed as it stands, not as JSON.
