@@ -104,8 +104,43 @@ describe("reports-survive-task-end", () => {
 });
 
 // Scenario run-reports-survive-worktree-removal: reports are written to the root checkout's .pairingbuddy/.
+const RUN_ID = "code-run-wt";
+
+// A unit opened by the real pb unit open, so repo.dir is its worktree and repo.rootDir the root checkout (on main), with a
+// finished code run in the worktree whose ledger and one return are the run report pb task end keeps.
+function finishedRunInWorktree() {
+  const repo = makeRepo({ openTask: false, remote: true, configGlobs: ["**"] });
+  const opened = pb(repo, "unit", "open", "--type", "chore", "--slug", "export");
+  assert.equal(opened.code, 0, `unit open: ${opened.stderr}`);
+  const pairing = join(repo.dir, ".pairingbuddy");
+  const taskDir = join(pairing, "run", "task");
+  mkdirSync(join(taskDir, "artifacts"), { recursive: true });
+  const configText = readFileSync(join(pairing, "test-config.json"), "utf8");
+  const ledgerPath = join(taskDir, "ledger.json");
+  writeLedger(ledgerPath, withIntake({
+    ...baseLedger(),
+    runId: RUN_ID,
+    plan: { path: "", title: "" },
+    configHash: createHash("sha256").update(configText).digest("hex"),
+    stage: { name: NET, status: "done", runId: "wf_2", attempt: 1, startedAt: null },
+    stages: [{ name: "code-config", status: "done", attempt: 1 }, { name: NET, status: "done", attempt: 1 }],
+    gates: { "G:task-end": { source: "auto" } },
+  }));
+  writeFileSync(join(taskDir, "artifacts", "code-config.fix.-.r1.a1.json"), '{"scenarios":[]}');
+  return { repo, ledgerText: readFileSync(ledgerPath, "utf8") };
+}
+
+const keptRunIn = (checkout) => join(checkout, ".pairingbuddy", "reports", "runs", RUN_ID);
+
 test("reports-written-in-root-pairingbuddy", () => {
-  throw new Error("not implemented: reports-written-in-root-pairingbuddy");
+  const { repo, ledgerText } = finishedRunInWorktree();
+  assert.notEqual(repo.rootDir, undefined, "setup: pb unit open made a worktree, so the repo works in it and keeps the root as rootDir");
+
+  const result = pb(repo, "task", "end");
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(readFileSync(join(keptRunIn(repo.rootDir), "ledger.json"), "utf8"), ledgerText, "the run's report is under the root checkout's .pairingbuddy/");
+  assert.equal(existsSync(keptRunIn(repo.dir)), false, "no copy of it is under the worktree's .pairingbuddy/");
 });
 
 test("reports-remain-after-unit-end-removes-worktree", () => {
