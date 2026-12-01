@@ -1,10 +1,39 @@
 import "./isolated-tmpdir.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { fixture, runGate } from "./gate-harness.mjs";
+import { makeRepo } from "./workflow-fixture.mjs";
+
+// A run root with an open unit whose worktree is a separate folder, both removed after the test.
+function rootWithUnitWorktree(t) {
+  const repo = makeRepo();
+  const worktree = realpathSync(mkdtempSync(join(tmpdir(), "gate-worktree-")));
+  t.after(() => {
+    repo.cleanup();
+    rmSync(worktree, { recursive: true, force: true });
+  });
+  writeFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), JSON.stringify({ unit: "x", branch: "feat/my-slug", worktree }));
+  mkdirSync(join(repo.dir, "src"), { recursive: true });
+  return { root: repo.dir, worktree };
+}
+
+const writeCall = (cwd, file_path) => ({ ...fixture("pretooluse-workflow.json"), cwd, tool_name: "Write", tool_input: { file_path, content: "x\n" } });
 
 // Scenario root-write-denied: during a run, a write aimed at the root checkout is denied and the reason names the worktree path.
-test("root Write to source file is denied with worktree path", () => {
-  assert.fail("not implemented");
+test("root Write to source file is denied with worktree path", async (t) => {
+  const { root, worktree } = rootWithUnitWorktree(t);
+
+  const result = await runGate(writeCall(root, join(root, "src", "app.js")));
+
+  assert.equal(result.code, 0, `the JSON deny form needs exit 0; stderr: ${result.stderr}`);
+  assert.notEqual(result.stdout, "", "a Write aimed at the root checkout during a run is denied, not silently allowed");
+  const { permissionDecision, permissionDecisionReason } = JSON.parse(result.stdout).hookSpecificOutput;
+  assert.equal(permissionDecision, "deny", "a Write aimed at the root checkout during a run is denied");
+  assert.ok(permissionDecisionReason.includes(worktree), `the reason names the worktree path ${worktree}: ${permissionDecisionReason}`);
 });
 
 test("root Edit to source file is denied with worktree path", () => {
