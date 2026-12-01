@@ -288,14 +288,44 @@ export function outgoingTextDenial({ command, cwd, allowedEmails = [] }) {
 // gh verbs that post a comment or review under the human's account.
 const GH_COMMENTS = { pr: ["comment", "review"], issue: ["comment"] };
 
-// The reason to deny a session's gh call that posts a comment or review, or null. pb posts a comment only after a human
-// answered a gate question that showed its exact text; a session's own call has shown it to no one.
+const POSTED_UNSEEN = (what) =>
+  `This ${what} would post on GitHub under the human's account, and no one has seen what it sends. pb posts only what the human approved at a gate question that showed its exact text, so the call is denied. Show the human the text; only the human can post it, by running the call themselves.`;
+
+const API_FIELD_FLAGS = new Set(["-f", "-F", "--field", "--raw-field"]);
+
+// The values of a gh api call's fields, each as name=value.
+function apiFields(after) {
+  return after.flatMap((word, i) => {
+    if (API_FIELD_FLAGS.has(word)) return after[i + 1] === undefined ? [] : [after[i + 1]];
+    const glued = /^(--field|--raw-field)=(.*)$/.exec(word) ?? /^(-[fF])(.+)$/.exec(word);
+    return glued === null ? [] : [glued[2]];
+  });
+}
+
+// A gh api graphql call that only reads: no --input, and every query field is readable text that holds no mutation.
+function graphqlReadsOnly(after) {
+  if (after.some((word) => word === "--input" || word.startsWith("--input="))) return false;
+  const queries = apiFields(after).filter((field) => field.startsWith("query="));
+  return queries.every((field) => {
+    const text = field.slice("query=".length);
+    return !text.startsWith("@") && !/[$`]/.test(text) && !/\bmutation\b/i.test(text);
+  });
+}
+
+// What a session's gh call would post unseen, or null: a comment or review, or a gh api call that writes.
+function ghPostUnseen(call) {
+  const { group, sub, after } = ghParts(call.rest);
+  if (GH_COMMENTS[group]?.includes(sub)) return `gh ${group} ${sub}`;
+  if (group !== "api" || readsOnly(call)) return null;
+  return after.includes("graphql") && graphqlReadsOnly(after) ? null : "gh api call";
+}
+
+// The reason to deny a session's call that posts on GitHub, or null. pb posts only after a human answered a gate
+// question that showed the exact text; a session's own call has shown it to no one.
 export function commentDenial({ command }) {
   for (const call of toolCalls(command, ["gh"], recognizes)) {
-    const { group, sub } = ghParts(call.rest);
-    if (GH_COMMENTS[group]?.includes(sub)) {
-      return `This gh call would post a comment or review on GitHub under the human's account, and no one has seen its text. pb posts a comment only after the human approves its exact text at the publish question, so the call is denied. Show the human the text; only the human can post it, by running the call themselves.`;
-    }
+    const what = ghPostUnseen(call);
+    if (what !== null) return POSTED_UNSEEN(what);
   }
   return null;
 }

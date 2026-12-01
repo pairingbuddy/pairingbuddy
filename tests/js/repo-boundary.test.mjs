@@ -132,4 +132,21 @@ describe("a comment posted as the human", () => {
       assert.match(commentDenial({ command }) ?? "", /only the human/, command);
     }
   });
+
+  test("a gh api call that writes is denied: a comment, a review or anything else it would post", () => {
+    const commands = [
+      "gh api repos/acme/app/issues/12/comments -f body='Merge after #11.'",
+      "gh api -X POST repos/acme/app/pulls/12/reviews --input review.json",
+      "gh api --method PATCH repos/acme/app/issues/3 -F state=closed",
+      "gh api repos/acme/app/labels -X DELETE",
+    ];
+    for (const command of commands) assert.match(commentDenial({ command }) ?? "", /only the human/, command);
+  });
+
+  test("a gh api graphql query that only reads passes, a GET with fields too, and a mutation is denied", () => {
+    assert.equal(commentDenial({ command: "gh api graphql -f query='query { viewer { login } }'" }), null);
+    assert.equal(commentDenial({ command: "gh api -X GET repos/acme/app/pulls -f per_page=100" }), null);
+    assert.match(commentDenial({ command: `gh api graphql -f query='mutation { addComment(input: {subjectId: "x", body: "hi"}) { clientMutationId } }'` }) ?? "", /only the human/);
+    assert.match(commentDenial({ command: "gh api graphql -F query=@mutation.graphql" }) ?? "", /only the human/);
+  });
 });
