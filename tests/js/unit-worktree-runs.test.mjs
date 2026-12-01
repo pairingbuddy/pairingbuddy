@@ -9,6 +9,8 @@ import { fileURLToPath } from "node:url";
 import { writeLedger } from "../../shared-node/ledger.mjs";
 import { bindSession, findSessionRoot, sessionsDirectory } from "../../shared-node/run-root.mjs";
 import { resolveRunDirectory } from "../../shared-node/unit-worktree.mjs";
+import { env, makeRepo } from "./cli-repo-fixture.mjs";
+import { pbFrom, spikePlugin } from "./spike-plugin-fixture.mjs";
 
 // Tests created from the code scenarios artifact. A test that still calls
 // assert.fail(PLACEHOLDER) fails until its implementation exists; the others
@@ -57,6 +59,11 @@ const rootWithOpenTaskAndWorktree = (t) => {
   writeFileSync(join(worktree, "fake.mjs"), runner);
   return { root, worktree };
 };
+
+const gitIn = (dir, ...args) => execFileSync("git", args, { cwd: dir, encoding: "utf8", env: env() }).trim();
+const SPIKE_KEY = "code-spike-unit.explore-spike-unit.u1.r1.a1";
+const SPIKE = { goal: "Learn X", code_location: "spike", exploration_mode: "questions", doc_path: "docs/spikes/learn-x.md", units: [{ id: "u1", name: "Probe", description: "Does the probe work?", execution: { language: "python", run_command: "python try.py", working_directory: "spike/u1" } }] };
+const SPIKE_LEDGER = { taskType: "spike", stage: { name: "code-spike-unit", status: "active", runId: "wf_1", attempt: 1, startedAt: null }, stages: [{ name: "code-spike-unit", status: "active" }], checkpoints: [] };
 
 // Scenario: resolve-unit-worktree
 
@@ -125,8 +132,29 @@ test("test-run-cwd-is-worktree", (t) => {
   assert.equal(existsSync(join(root, "ran-in.txt")), false, "the test command did not run in the run root");
 });
 
-test("commit-runs-in-worktree", () => {
-  assert.fail(PLACEHOLDER);
+test("commit-runs-in-worktree", (t) => {
+  const plugin = spikePlugin(t);
+  const repo = makeRepo({ ledger: SPIKE_LEDGER });
+  const root = repo.dir;
+  const worktree = join(realpathSync(mkdtempSync(join(tmpdir(), "pb-unit-worktree-commit-"))), "tree");
+  t.after(() => {
+    execFileSync("git", ["worktree", "remove", "--force", worktree], { cwd: root, env: env(), stdio: "ignore" });
+    rmSync(join(worktree, ".."), { recursive: true, force: true });
+  });
+  gitIn(root, "worktree", "add", "-q", "-b", "feat/my-slug", worktree);
+  writeFileSync(join(root, ".pairingbuddy", "run", "unit.json"), JSON.stringify({ unit: "x", branch: "feat/my-slug", worktree }));
+  writeFileSync(join(root, ".pairingbuddy", "run", "task", "spike.json"), JSON.stringify(SPIKE));
+  mkdirSync(join(worktree, "spike", "u1"), { recursive: true });
+  writeFileSync(join(worktree, "spike", "u1", "try.py"), "print(1)\n");
+  const artifact = { pb_key: SPIKE_KEY, ambiguity: "", unit_id: "u1", summary: "it works", code_references: [], recommendation: "use it", commit_subject: "try the probe", files_changed: ["spike/u1/try.py"] };
+  writeFileSync(join(root, ".pairingbuddy", "run", "task", "artifacts", `${SPIKE_KEY}.json`), JSON.stringify(artifact));
+  const rootHead = gitIn(root, "rev-parse", "HEAD");
+
+  const result = pbFrom(plugin, repo, "checkpoint", "--step", "spike-unit", "--from", SPIKE_KEY);
+
+  assert.equal(result.code, 0, `the checkpoint commits, stdout ${result.stdout}, stderr ${result.stderr}`);
+  assert.equal(gitIn(worktree, "log", "-1", "--format=%s"), "chore: try the probe", "the commit landed on the unit's branch in the worktree");
+  assert.equal(gitIn(root, "rev-parse", "HEAD"), rootHead, "the root checkout's HEAD did not move");
 });
 
 test("snapshot-and-checkpoint-in-worktree", () => {
