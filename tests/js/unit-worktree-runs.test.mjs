@@ -203,8 +203,22 @@ test("snapshot-in-worktree", () => {
   assert.match(readFileSync(join(runDir, "subject.diff"), "utf8"), /diff --git a\/in-tree\.txt b\/in-tree\.txt/, "subject.diff holds the worktree's commit");
 });
 
-test("checkpoint-in-worktree", () => {
-  assert.fail(PLACEHOLDER);
+test("checkpoint-in-worktree", (t) => {
+  const plugin = spikePlugin(t);
+  const { repo, root, worktree } = repoWithSpikeUnitInWorktree(t);
+  const worktreeHeadBefore = gitIn(worktree, "rev-parse", "HEAD");
+
+  const result = pbFrom(plugin, repo, "checkpoint", "--step", "spike-unit", "--from", SPIKE_KEY);
+
+  assert.equal(result.code, 0, `the checkpoint succeeds from the root, stdout ${result.stdout}, stderr ${result.stderr}`);
+  const worktreeHead = gitIn(worktree, "rev-parse", "HEAD");
+  assert.notEqual(worktreeHead, worktreeHeadBefore, "the checkpoint moved the worktree's HEAD");
+  assert.equal(gitIn(worktree, "rev-parse", "HEAD~1"), worktreeHeadBefore, "the checkpoint commit is built on the worktree's own HEAD");
+  const ledger = JSON.parse(readFileSync(join(root, ".pairingbuddy", "run", "task", "ledger.json"), "utf8"));
+  const record = ledger.checkpoints.find(({ key }) => key === SPIKE_KEY);
+  assert.equal(record?.committed, true, "the ledger under the root records the checkpoint as committed");
+  assert.equal(record?.sha, worktreeHead, "the recorded sha is the worktree's commit, read from the worktree's git state");
+  assert.ok(ledger.commits.includes(worktreeHead), "the ledger lists the worktree's commit");
 });
 
 test("legacy-unit-test-runs-in-root", (t) => {
