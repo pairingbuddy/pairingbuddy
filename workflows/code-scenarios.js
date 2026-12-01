@@ -1476,7 +1476,9 @@ const toolRuleFor = (agentType) => (CONFINED_AGENT_TYPES.includes(agentType) ? C
 
 // Where a prompt's paths are: a redraft that loaded a skill read its inputs under the skill's plugin folder, found nothing
 // there, and its reads outside the project asked for permission.
-const PATH_RULE = 'Every path in this prompt that does not start with / is relative to the project root, your working directory: read and write it there, never under a skill\'s base directory or the plugin folder.';
+// A unit with a worktree has the worktree as its working directory, so a relative path is relative to it.
+const PATH_BASE = args.worktree === undefined ? 'the project root' : args.worktree;
+const PATH_RULE = `Every path in this prompt that does not start with / is relative to ${PATH_BASE}, your working directory: read and write it there, never under a skill's base directory or the plugin folder.`;
 
 // Every agent a stage spawns goes through here, so each prompt opens with the tool rule and the path rule. They go first, so
 // a data block stays the prompt's last lines. A unit with a worktree gets every agent spawned there (args.worktree is its path).
