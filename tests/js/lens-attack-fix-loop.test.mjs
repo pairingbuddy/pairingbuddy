@@ -815,3 +815,22 @@ test("A checkpoint relay broken twice whose rollback pb refuses (pb never ran th
   assert.equal(result.stopReason, "step-failed");
   assert.equal(fixCallsOf(calls).length, 1, "no retry");
 });
+
+// A fixer that says twice what blocks it (a change only another step could make) is not retried up to the cap: its
+// group is left as is after the second rollback, the blocker stays in its return for the human, and the next group runs.
+test("A group whose fix names a blocker in ambiguity on two rolled-back attempts is left as is, and the next group runs", async () => {
+  const config = baseConfig();
+  const refusal = "pb: the tests failed, so nothing was committed: exit codes 1";
+  const blocked = { ambiguity: "the finding needs a test change only the tests fixer may make" };
+  const { respond } = scriptedAgents({ lenses: { code: [finding("R1", "one")], tests: [finding("R3", "three")] }, checkpoints: [refusal, refusal, undefined], fixes: [blocked, { ambiguity: "still blocked by that test" }, undefined] });
+
+  const { calls, result } = await runFixLoop(config, guardFixSpawns(respond));
+
+  assert.deepEqual(fixCallsOf(calls).map(({ prompt }) => itemOfPrompt(prompt)), ["g1", "g1", "g2"], "g1 gets two tries, then g2 runs");
+  assert.equal(rollbackCallsOf(calls).length, 2);
+  assert.equal(result.stopReason, null);
+  assert.deepEqual(result.review.findings.map(({ id, outcome }) => ({ id, outcome })), [
+    { id: "code-1", outcome: "left as is" },
+    { id: "tests-1", outcome: "fixed" },
+  ]);
+});
