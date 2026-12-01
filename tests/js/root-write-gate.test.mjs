@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { fixture, runGate } from "./gate-harness.mjs";
+import { assertAllowed, fixture, runGate } from "./gate-harness.mjs";
 import { makeRepo } from "./workflow-fixture.mjs";
 
 // A run root with an open unit whose worktree is a separate folder, both removed after the test.
@@ -72,8 +72,12 @@ test("root write by a subagent is denied like the main context", async (t) => {
 });
 
 // Scenario root-write-exemptions: writes the run needs still pass.
-test("pairingbuddy write in root passes", () => {
-  assert.fail("not implemented");
+test("pairingbuddy write in root passes", async (t) => {
+  const { root } = rootWithUnitWorktree(t);
+
+  const result = await runGate(toolCall(root, "Write", { file_path: join(root, ".pairingbuddy", "human-guidance.json"), content: "{}\n" }));
+
+  assertAllowed(result);
 });
 
 test("plan tick in root plan file passes", () => {
