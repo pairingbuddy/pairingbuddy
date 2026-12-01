@@ -127,6 +127,13 @@ test("no run open root write not denied", async (t) => {
   assertAllowed(result);
 });
 
-test("run without separate worktree writes pass", () => {
-  assert.fail("not implemented");
+test("run without separate worktree writes pass", async (t) => {
+  const repo = makeRepo({ ledger: makeLedger() });
+  t.after(() => repo.cleanup());
+  mkdirSync(join(repo.dir, "src"), { recursive: true });
+  writeFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), JSON.stringify({ worktree: repo.dir }));
+
+  const result = await runGate(toolCall(repo.dir, "Write", { file_path: aimed(repo.dir), content: "x\n" }));
+
+  assertAllowed(result);
 });
