@@ -234,8 +234,15 @@ test("state-files-written-in-root", (t) => {
   assert.equal(existsSync(join(root, ".pairingbuddy", "run", "unit.json")), true, "the unit record stays under the root's .pairingbuddy/");
 });
 
-test("no-pairingbuddy-dir-in-worktree", () => {
-  assert.fail(PLACEHOLDER);
+test("no-pairingbuddy-dir-in-worktree", (t) => {
+  const { root, worktree } = rootWithOpenTaskAndWorktree(t);
+
+  const done = spawnSync(process.execPath, [CLI, "test", "--full"], { cwd: root, encoding: "utf8", timeout: 30_000 });
+
+  assert.equal(done.status, 0, `pb test --full records the run, stderr: ${done.stderr}`);
+  assert.equal(existsSync(join(worktree, "ran-in.txt")), true, "setup: the test command ran in the worktree, so the worktree is active");
+  assert.equal(existsSync(join(worktree, ".pairingbuddy")), false, "the verb run created no .pairingbuddy/ folder inside the worktree");
+  assert.equal(existsSync(join(root, ".pairingbuddy", "run", "task", "ledger.json")), true, "the run's state stayed in the root's .pairingbuddy/");
 });
 
 // Scenario: workflows-spawn-in-worktree
