@@ -311,18 +311,25 @@ test("workflow-legacy-unit-uses-root", async () => {
 
 // Scenario: setup-commands
 
+const SETUP_MARKER = "setup-ran.txt";
+const SETUP_COMMANDS = [`echo first >> ${SETUP_MARKER}`, `echo second >> ${SETUP_MARKER}`];
+
+const withSetupCommands = (repo, setupCommands) => {
+  const configPath = join(repo.dir, ".pairingbuddy", "test-config.json");
+  const config = JSON.parse(readFileSync(configPath, "utf8"));
+  writeFileSync(configPath, JSON.stringify({ ...config, setup_commands: setupCommands }));
+};
+
 test("setup-commands-run-in-new-worktree", () => {
   const repo = makeRepo({ openTask: false, remote: true, staysAtRoot: true });
-  const configPath = join(repo.dir, ".pairingbuddy", "test-config.json");
-  const config = { ...JSON.parse(readFileSync(configPath, "utf8")), setup_commands: ["echo first >> setup-ran.txt", "echo second >> setup-ran.txt"] };
-  writeFileSync(configPath, JSON.stringify(config));
+  withSetupCommands(repo, SETUP_COMMANDS);
 
   const opened = pb(repo, "unit", "open", "--type", "feat", "--slug", "x");
 
   assert.equal(opened.code, 0, `pb unit open succeeds, stderr: ${opened.stderr}`);
   const { worktree } = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), "utf8"));
-  assert.equal(readFileSync(join(worktree, "setup-ran.txt"), "utf8"), "first\nsecond\n", "each setup command ran in order with the new worktree as its cwd");
-  assert.equal(existsSync(join(repo.dir, "setup-ran.txt")), false, "no setup command ran in the run root");
+  assert.equal(readFileSync(join(worktree, SETUP_MARKER), "utf8"), "first\nsecond\n", "each setup command ran in order with the new worktree as its cwd");
+  assert.equal(existsSync(join(repo.dir, SETUP_MARKER)), false, "no setup command ran in the run root");
 });
 
 test("setup-commands-run-once", () => {
