@@ -11,6 +11,7 @@ import { bindSession, findSessionRoot, sessionsDirectory } from "../../shared-no
 import { resolveRunDirectory } from "../../shared-node/unit-worktree.mjs";
 import { env, makeRepo, pb } from "./cli-repo-fixture.mjs";
 import { pbFrom, spikePlugin } from "./spike-plugin-fixture.mjs";
+import { runScript } from "./harness.mjs";
 
 // Tests created from the code scenarios artifact. A test that still calls
 // assert.fail(PLACEHOLDER) fails until its implementation exists; the others
@@ -18,6 +19,7 @@ import { pbFrom, spikePlugin } from "./spike-plugin-fixture.mjs";
 // failures.
 
 const PLACEHOLDER = "placeholder: not implemented";
+const CONFIG_STAGE = join(fileURLToPath(new URL("../..", import.meta.url)), "workflows", "code-config.js");
 const CLI = join(fileURLToPath(new URL("../..", import.meta.url)), "cli", "pb.mjs");
 
 // A run root whose run/unit.json holds the given record, removed after the test.
@@ -247,8 +249,15 @@ test("no-pairingbuddy-dir-in-worktree", (t) => {
 
 // Scenario: workflows-spawn-in-worktree
 
-test("agent-spawn-cwd-is-worktree", () => {
-  assert.fail(PLACEHOLDER);
+test("agent-spawn-cwd-is-worktree", async () => {
+  const worktree = join(tmpdir(), "pb-worktrees", "feat", "my-slug");
+  const answer = { pb_key: "x", ambiguity: "", commit_subject: "chore: set x", files_changed: [], retype: "" };
+  const args = { attempt: 1, pluginRoot: "/plugins/pairingbuddy", task: { description: "set x" }, worktree };
+
+  const { calls } = await runScript(CONFIG_STAGE, { args, agent: async () => answer });
+
+  assert.equal(calls.length, 2, "the stage spawns its agent and its runner");
+  assert.deepEqual(calls.map(({ opts }) => opts.cwd), [worktree, worktree], "every agent the workflow spawns gets the unit's worktree as its cwd");
 });
 
 test("paths-root-is-worktree", () => {
