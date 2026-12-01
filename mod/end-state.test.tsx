@@ -131,6 +131,28 @@ test('end-state-from-the-code-runs-end-through-the-publish', async ($, on) => {
   expect(rowOf(published, 'REVIEW'), 'the end review is the work\'s, not the pull request draft\'s').toBe('REVIEW   review: 1 issue, all left as is')
 })
 
+test('a-comment-pb-held-back-at-publish-is-named-in-status-cut-short-with-where-to-post-it', async ($, on) => {
+  const rig = setupReplay(on)
+  serve(rig, { [LEDGER]: codeRun({ 'G:task-end': { source: 'human-cli', answer: 'approve' } }), [UNIT]: unitFile })
+  await rig.clock.set(Date.parse('2026-11-14T10:02:30.000Z'))
+  await start($)
+  await lensReturn($, 'code', [])
+  await lensReturn($, 'corpus-misalignment', [])
+  await rig.clock.advance(POLL_MS * 2)
+  const held = { url: 'https://github.com/o/r/pull/7', text: 'Merge after #6: this branch builds on its new cart totals and needs them first.', file: '/r/.pairingbuddy/pr-comments/7.md', command: 'gh pr comment https://github.com/o/r/pull/7 --body-file /r/.pairingbuddy/pr-comments/7.md' }
+  rig.toolResults.set('Bash', { stdout: `${JSON.stringify({ ok: true, result: 'published', url: held.url, warnings: [], heldComment: held })}\n`, stderr: '' })
+  await $.tool.call({ tool: 'Bash', tool_use_id: 'tu-publish', command: 'node /plugin/cli/pb.mjs publish' })
+  serve(rig, {})
+  await rig.clock.advance(POLL_MS * 2)
+
+  const lines = await paneLines($)
+  expect(lines.slice(1, 4), `STATUS says the comment was held, cut short at a word, and where to post it: ${JSON.stringify(lines)}`).toEqual([
+    'STATUS   ✓ DONE · goal met · PR #7 opened · ready for your next task',
+    '         comment held, not posted: "Merge after #6: this branch builds on…"',
+    '         post it from /pb-report',
+  ])
+})
+
 test('goal-row-wraps-onto-two-lines-and-only-past-them-cuts-at-a-clause', async ($, on) => {
   const rig = setupReplay(on)
   const task = 'Add order_total to cart.py so it sums price times quantity over every line, so the checkout can show one total. Then document it.'

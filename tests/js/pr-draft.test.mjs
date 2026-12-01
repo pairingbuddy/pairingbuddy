@@ -78,6 +78,13 @@ test("pr-draft-contract-requires-title-body-labels-base-and-coordination", () =>
   assert.deepEqual([...properties.coordination.type].sort(), ["null", "string"], "coordination is a string or null");
 });
 
+test("pr-draft-contract-keeps-the-drafters-own-notes-apart-from-coordination", () => {
+  const { required, properties } = contractOf(CONTRACT);
+
+  assert.ok(required.includes("drafter_notes"), "drafter_notes is required, so a note always has its own place");
+  assert.deepEqual([...properties.drafter_notes.type].sort(), ["null", "string"], "drafter_notes is a string or null");
+});
+
 test("pr-draft-lints-after-writer-records-hash-then-finishes", async () => {
   const lintFailed = JSON.stringify({ ok: false, failures: [{ rule: "hype", text: "seamless" }] });
   // Only the final runner, which also finishes the stage, relays the failed lint: the earlier runner calls pass so the stage reaches it.

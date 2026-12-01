@@ -132,4 +132,50 @@ describe("a comment posted as the human", () => {
       assert.match(commentDenial({ command }) ?? "", /only the human/, command);
     }
   });
+
+  test("a gh api call that writes is denied: a comment, a review or anything else it would post", () => {
+    const commands = [
+      "gh api repos/acme/app/issues/12/comments -f body='Merge after #11.'",
+      "gh api -X POST repos/acme/app/pulls/12/reviews --input review.json",
+      "gh api --method PATCH repos/acme/app/issues/3 -F state=closed",
+      "gh api repos/acme/app/labels -X DELETE",
+    ];
+    for (const command of commands) assert.match(commentDenial({ command }) ?? "", /only the human/, command);
+  });
+
+  test("a gh api graphql query that only reads passes, a GET with fields too, and a mutation is denied", () => {
+    assert.equal(commentDenial({ command: "gh api graphql -f query='query { viewer { login } }'" }), null);
+    assert.equal(commentDenial({ command: "gh api -X GET repos/acme/app/pulls -f per_page=100" }), null);
+    assert.match(commentDenial({ command: `gh api graphql -f query='mutation { addComment(input: {subjectId: "x", body: "hi"}) { clientMutationId } }'` }) ?? "", /only the human/);
+    assert.match(commentDenial({ command: "gh api graphql -F query=@mutation.graphql" }) ?? "", /only the human/);
+  });
+
+  test("curl or wget that writes to GitHub's API is denied, and a read passes", () => {
+    const writes = [
+      `curl -H "Authorization: token abc" -d '{"body":"hi"}' https://api.github.com/repos/acme/app/issues/1/comments`,
+      "curl -X POST https://api.github.com/graphql --data @q.json",
+      "curl --json '{}' https://uploads.github.com/repos/acme/app/releases/1/assets",
+      "wget --post-data='x' https://api.github.com/repos/acme/app/issues",
+    ];
+    for (const command of writes) assert.match(commentDenial({ command }) ?? "", /only the human/, command);
+    assert.equal(commentDenial({ command: "curl -s https://api.github.com/repos/acme/app/pulls/1" }), null);
+    assert.equal(commentDenial({ command: "curl -d x=1 https://example.com/form" }), null);
+  });
+
+  test("other gh calls that post text are denied in any session: issues, releases, a pull request's title and body", () => {
+    const posts = [
+      "gh issue create -t Bug -b 'It breaks'",
+      "gh issue edit 3 --body x",
+      "gh issue close 3 --comment 'fixed in #4'",
+      "gh issue reopen 3 -c why",
+      "gh release create v1.0.0 --notes x",
+      "gh release edit v1.0.0 --notes y",
+      "gh release upload v1.0.0 build.zip",
+      "gh pr create -t T -b B",
+      "gh pr edit 12 --body 'new text'",
+      "gh pr close 12 --comment bye",
+    ];
+    for (const command of posts) assert.match(commentDenial({ command }) ?? "", /only the human/, command);
+    for (const command of ["gh issue close 3", "gh pr view 12", "gh release list", "gh pr edit 12 --add-label ready"]) assert.equal(commentDenial({ command }), null, command);
+  });
 });

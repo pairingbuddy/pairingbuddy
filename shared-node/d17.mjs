@@ -484,14 +484,17 @@ function gitReadsOnly(verb, tail) {
 
 const GH_READ_ONLY = { pr: ["view", "list", "status", "checks", "diff"], issue: ["view", "list"], repo: ["view"], run: ["view", "list"] };
 
+// gh api sends fields as a POST body unless the method is GET, which turns them into query parameters.
 function ghApiReads(after) {
-  if (hasShortOption(after, "fF") || hasLongOption(after, "--field", "--raw-field", "--input")) return false;
+  if (hasLongOption(after, "--input")) return false;
+  const hasFields = hasShortOption(after, "fF") || hasLongOption(after, "--field", "--raw-field");
   const methods = [];
   after.forEach((word, i) => {
     if (word === "-X" || word === "--method") methods.push(after[i + 1]);
     else if (word.startsWith("--method=")) methods.push(word.slice("--method=".length));
     else if (word.startsWith("-X")) methods.push(word.slice(2));
   });
+  if (hasFields && methods.length === 0) return false;
   return methods.every((method) => method?.toUpperCase() === "GET");
 }
 

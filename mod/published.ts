@@ -18,12 +18,13 @@ export function publishedOf(command: unknown, ran: unknown): Published | null {
   if (typeof stdout !== 'string') return null
   const out = lastObject(stdout.split('\n'))
   if (typeof out?.result !== 'string') return null
-  return { result: out.result, ...(typeof out.url === 'string' && out.url !== '' ? { url: out.url } : {}) }
+  const held = (out.heldComment as { text?: unknown } | undefined)?.text
+  return { result: out.result, ...(typeof out.url === 'string' && out.url !== '' ? { url: out.url } : {}), ...(typeof held === 'string' && held.trim() !== '' ? { heldComment: held } : {}) }
 }
 
 // The last top-level JSON object in the lines: it opens on a line starting with `{` and closes on the first later line
 // that makes it parse. Lines that are not JSON, before or after it, are skipped.
-function lastObject(lines: string[]): { result?: unknown; url?: unknown } | null {
+function lastObject(lines: string[]): { result?: unknown; url?: unknown; heldComment?: unknown } | null {
   for (let start = lines.length - 1; start >= 0; start--) {
     if (!lines[start].startsWith('{')) continue
     for (let end = start; end < lines.length; end++) {

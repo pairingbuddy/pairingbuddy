@@ -138,6 +138,14 @@ describe("publish-gate-shown", () => {
     assert.match(question.question, /\nOpen it\?$/);
   });
 
+  test("the drafter's notes field reaches the question as a note that is not posted", () => {
+    const { repo } = publishRepo({ drafterNotes: "Facts come from the run record." });
+
+    const { question } = evalGate(repo);
+
+    assert.ok(question.question.split("\n").includes("Note from the drafter, not posted: Facts come from the run record."), question.question);
+  });
+
   test("the question the human answers shows the exact comment pb would post as them", () => {
     const { repo } = publishRepo();
 
