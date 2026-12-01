@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { targetBranch } from "../../shared-node/publish.mjs";
+import { withStageStatus } from "../../shared-node/stage-graph.mjs";
 import { FAKE_PR_URL, flagValues, GH_FAILURE, viewEnv } from "./gh-shim-fixture.mjs";
 import { pb, pushFromSecondClone } from "./cli-repo-fixture.mjs";
 import { recordedAnswer, runTap, sha256 } from "./tap-fixture.mjs";
@@ -135,13 +136,14 @@ describe("publish-evidence-refusals", () => {
   });
 
   test("refuses-last-task-full-suite-missing-or-red", () => {
-    const fullSuites = { missing: null, red: { passed: false } };
-    for (const [name, fullSuite] of Object.entries(fullSuites)) {
+    // A missing suite is first sent back to the draft stage, which runs it; a red one is the code's, or the human's rerun.
+    const fullSuites = { missing: [null, /sent back to the "write the pull request" step/], red: [{ passed: false }, /pb test --full/] };
+    for (const [name, [fullSuite, remedy]] of Object.entries(fullSuites)) {
       const unit = publishableUnit({ fullSuite });
 
       const stderr = refused(unit);
 
-      assert.match(stderr, /pb test --full/, `the refusal says to run pb test --full (full suite ${name})`);
+      assert.match(stderr, remedy, `the refusal names its remedy (full suite ${name})`);
     }
   });
 
@@ -153,6 +155,40 @@ describe("publish-evidence-refusals", () => {
 
     assert.ok(stderr.includes(old.slice(0, 7)), "the refusal names the recorded SHA");
     assert.ok(stderr.includes(unit.head.slice(0, 7)), "the refusal names the current HEAD");
+  });
+
+  // The draft stage runs the full suite when none ran on HEAD, so the session gets it rerun with no human: once.
+  test("stale-suite-sends-back-to-draft-once: no passing suite on HEAD sends the run back to the draft stage, then a second time asks the human", () => {
+    const old = "a".repeat(40);
+    const unit = publishableUnit({ fullSuite: { passed: true, head: old } });
+
+    const first = refused(unit);
+
+    assert.match(first, /sent back to the "write the pull request" step, which runs the full suite on HEAD/);
+    assert.doesNotMatch(first, /pb test --full/, "the session needs no human for the first rerun");
+    const ledger = unit.repo.ledger();
+    assert.equal(ledger.stages.find(({ name }) => name === "pr-draft").status, "redo");
+    assert.equal("G:publish" in ledger.gates, false, "the approval is voided, so the new draft is approved again");
+    assert.deepEqual(ledger.sentBack.map(({ from, to }) => ({ from, to })), [{ from: "publish", to: "pr-draft" }]);
+
+    // The draft stage ran again, and HEAD still has no suite (say it moved again): the stale suite is the human's now.
+    changeLedger(unit.repo, (current) => withStageStatus(current, "pr-draft", "done"));
+    approvedThroughTap(unit.repo);
+    const second = refused(unit);
+
+    assert.match(second, /pb test --full/, "a second stale suite is the human's");
+    assert.equal(unit.repo.ledger().sentBack.length, 1);
+  });
+
+  test("stale-suite-with-another-refusal-stays: a stale suite beside another refusal sends nothing back", () => {
+    const unit = publishableUnit({ fullSuite: { passed: true, head: "a".repeat(40) }, dirty: true });
+
+    const stderr = refused(unit);
+
+    assert.match(stderr, /uncommitted/);
+    assert.match(stderr, /pb test --full/);
+    assert.equal(unit.repo.ledger().sentBack, undefined, "nothing was sent back");
+    assert.ok("G:publish" in unit.repo.ledger().gates, "the approval stands");
   });
 
   test("full-suite-in-publish-run-counts: a stale task suite, then pb test --full passing at HEAD in the publish run, publishes", () => {

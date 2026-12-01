@@ -20,7 +20,7 @@ import { doctorWarnings } from "../shared-node/git-doctor.mjs";
 import { outsideGlobs } from "../shared-node/glob-match.mjs";
 import { PlanRefused, boxesUnder, planFile, replaceFile, tickPlanBox, withHandDone, withSkipped, writePrLine } from "../shared-node/plan-boxes.mjs";
 import { humanTasksLeft } from "../shared-node/plan-text.mjs";
-import { KEPT_LOCAL_REASON, NO_COMMITS_REASON, PR_URL, isPureRebase, rewrittenBranch, branchShapeProblem, foreignPrReason, prCreateArgv, prEditArgv, prRefreshViewArgv, prViewArgv, publishSteps, pushArgv, recordedSuites, recordedTasks, refreshPrReason, targetBranch, untickedTasks, upstreamArgv, unitRefPrefix } from "../shared-node/publish.mjs";
+import { KEPT_LOCAL_REASON, NO_COMMITS_REASON, PR_URL, isPureRebase, rewrittenBranch, branchShapeProblem, foreignPrReason, prCreateArgv, prEditArgv, prRefreshViewArgv, prViewArgv, publishSteps, pushArgv, recordedSuites, recordedTasks, SUITE_STAGE, suiteMissingOnHead, refreshPrReason, targetBranch, untickedTasks, upstreamArgv, unitRefPrefix } from "../shared-node/publish.mjs";
 import { UnitStatusRefused, unitStatus as baseStatusOf } from "../shared-node/unit-status.mjs";
 import { remapCommits } from "../shared-node/rebase-map.mjs";
 import { UnitRefused, newTaskRecord, newUnit, renderBranch } from "../shared-node/unit.mjs";
@@ -2868,8 +2868,15 @@ function publish(args) {
   };
   Object.assign(facts, suiteTreesOf(root, facts));
   if (voidReason !== null) updateLedger(path, (current) => voidPublish(current, voidReason));
+  // A suite missing on HEAD is sent back to the draft stage only when it is all that stands in the way: another refusal
+  // means the unit is not ready, and fixing it (pb unit status after a rebase, say) may run the suite itself.
+  const candidate = facts.head !== undefined && suiteMissingOnHead(facts) && !sentBackForSuite(ledger);
+  facts.suiteSendBack = candidate && publishSteps(facts).refusals.length === 1;
   const plan = publishSteps(facts);
-  if (plan.refusals.length > 0) throw new Refusal(`not published: ${plan.refusals.join("; ")}`);
+  if (plan.refusals.length > 0) {
+    if (facts.suiteSendBack) sendBackForSuite(path);
+    throw new Refusal(`not published: ${plan.refusals.join("; ")}`);
+  }
   // publishSteps only emits a push in a plan that also has open-pr, so open-pr alone marks a publishing plan.
   if (plan.steps.some((step) => step.do === "open-pr") || rebaseOnly) assertBaseCurrent(root, unit, gitConfig);
   const missing = missingDraftLabels(root, unit, gitConfig, plan.steps, bound);
@@ -2885,6 +2892,18 @@ function publish(args) {
     if (e instanceof Refusal) updateLedger(path, recordPublishFailure);
     throw e;
   }
+}
+
+const PUBLISH_SENDER = "publish";
+const sentBackForSuite = (ledger) => (ledger.sentBack ?? []).some(({ from, to }) => from === PUBLISH_SENDER && to === SUITE_STAGE);
+
+// No full suite ran on HEAD: the draft stage, which runs it when it is missing, goes again, once. Its G:publish approval
+// is voided, so the draft it writes is approved again. A second time is the human's pb test --full.
+function sendBackForSuite(path) {
+  updateLedger(path, (current) => ({
+    ...redoDraft(current, gatesFor(loadStages(PLUGIN_ROOT), current.taskType), "no full suite ran on HEAD"),
+    sentBack: [...(current.sentBack ?? []), { from: PUBLISH_SENDER, to: SUITE_STAGE, seq: current.seq + 1 }],
+  }));
 }
 
 // Refuses a push whose remote is not the unit's home repo (shared-node/repo-boundary.mjs): origin can be repointed after

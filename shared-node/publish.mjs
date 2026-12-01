@@ -90,7 +90,10 @@ const invalidGateSources = ({ unit }) => {
   return bad.length === 0 ? null : `invalid gate sources: ${list(bad)}`;
 };
 
-const RUN_FULL = "run pb test --full in this publish run, then pb publish again";
+const RUN_FULL = "the human runs pb test --full in this publish run, then pb publish again";
+// The stage the publish run sends back to when no suite ran on HEAD: it runs the full suite itself (pr-draft).
+export const SUITE_STAGE = "pr-draft";
+const SENT_BACK_FOR_SUITE = `the run was sent back to the "write the pull request" step, which runs the full suite on HEAD: run pb status --action and start the stage it names, then pb publish again`;
 
 // The full-suite results pb recorded for the unit, oldest first: each task's at its end, the suite after a rebase, then
 // one run in the publish run itself (a human's pb test --full included).
@@ -102,6 +105,10 @@ export const recordedSuites = ({ unit, runSuite }) => [
 // messages moves HEAD and changes no file. suiteTrees maps a recorded head to its tree, null when git no longer has it.
 const ranOnHead = ({ head, headTree, suiteTrees }) => (suite) => suite.head === head || (headTree != null && suiteTrees?.[suite.head] === headTree);
 
+// True when the unit has tasks and no full suite ran on HEAD's content: a run of the suite, not a code change, is what
+// is missing, so the draft stage can run it (facts.suiteSendBack says pb sent the run back for that).
+export const suiteMissingOnHead = (facts) => facts.unit.tasks.length > 0 && !recordedSuites(facts).some(ranOnHead(facts));
+
 // The newest result recorded on HEAD's content decides; with none there, the newest result says which head it was at.
 const staleFullSuite = (facts) => {
   const { unit, head } = facts;
@@ -109,9 +116,10 @@ const staleFullSuite = (facts) => {
   const suites = recordedSuites(facts);
   const atHead = suites.filter(ranOnHead(facts)).at(-1);
   if (atHead) return atHead.passed === true ? null : `the full suite failed at HEAD ${short(head)}${atHead.after ?? ""}; a new task of the unit fixes the code, or for a failure that was not the code, ${RUN_FULL}`;
+  const remedy = facts.suiteSendBack === true ? SENT_BACK_FOR_SUITE : RUN_FULL;
   const newest = suites.at(-1);
-  if (!newest) return `no full-suite result at HEAD is recorded for the unit; ${RUN_FULL}`;
-  return `the full suite ${newest.passed === true ? "passed" : "failed"} at ${short(newest.head)} but HEAD is ${short(head)}; ${RUN_FULL}`;
+  if (!newest) return `no full-suite result at HEAD is recorded for the unit; ${remedy}`;
+  return `the full suite ${newest.passed === true ? "passed" : "failed"} at ${short(newest.head)} but HEAD is ${short(head)}; ${remedy}`;
 };
 
 const dirtyTree = ({ dirty }) => (dirty.length === 0 ? null : `the tree has uncommitted files: ${list(dirty)}`);
