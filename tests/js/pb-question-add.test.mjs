@@ -42,3 +42,39 @@ test("a doubt that may repeat an open question is refused until the session says
   assert.match(stderr, /--new/);
   assert.equal(unitOf(repo).questions.length, 1);
 });
+
+test("--same-as n joins the doubt to open question n, which counts it and keeps its words as a note", () => {
+  const repo = makeRepo();
+  openUnit(repo);
+  pb(repo, "question", "add", "--text", "Should", "worktree_root", "move", "into", "DEFAULTS?");
+
+  const { code, stdout, stderr } = pb(repo, "question", "add", "--same-as", "1", "--text", "Does", "DEFAULTS", "need", "worktree_root?");
+
+  assert.equal(code, 0, stderr);
+  assert.deepEqual(JSON.parse(stdout), { ok: true, merged: true, n: 1, open: 1 });
+  const [question] = unitOf(repo).questions;
+  assert.equal(question.asked, 2);
+  assert.deepEqual(question.notes, ["the session: Does DEFAULTS need worktree_root?"]);
+});
+
+test("--new adds the doubt as its own question even though it names the same code", () => {
+  const repo = makeRepo();
+  openUnit(repo);
+  pb(repo, "question", "add", "--text", "Should", "worktree_root", "move", "into", "DEFAULTS?");
+
+  const { code, stdout, stderr } = pb(repo, "question", "add", "--new", "--text", "Is", "DEFAULTS", "read", "before", "worktree_root", "is", "set?");
+
+  assert.equal(code, 0, stderr);
+  assert.deepEqual(JSON.parse(stdout), { ok: true, added: true, open: 2 });
+});
+
+test("--same-as a number that is no open question refuses and adds nothing", () => {
+  const repo = makeRepo();
+  openUnit(repo);
+
+  const { code, stderr } = pb(repo, "question", "add", "--same-as", "4", "--text", "Anything?");
+
+  assert.equal(code, 1);
+  assert.match(stderr, /no open question 4/);
+  assert.equal(unitOf(repo).questions, undefined);
+});
