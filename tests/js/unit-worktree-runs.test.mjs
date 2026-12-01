@@ -203,6 +203,10 @@ test("snapshot-in-worktree", () => {
   assert.match(readFileSync(join(runDir, "subject.diff"), "utf8"), /diff --git a\/in-tree\.txt b\/in-tree\.txt/, "subject.diff holds the worktree's commit");
 });
 
+test("checkpoint-in-worktree", () => {
+  assert.fail(PLACEHOLDER);
+});
+
 test("legacy-unit-test-runs-in-root", (t) => {
   const { root, worktree } = rootWithOpenTaskAndWorktree(t);
   writeFileSync(join(root, ".pairingbuddy", "run", "unit.json"), JSON.stringify({ unit: "x", branch: "feat/my-slug" }));
