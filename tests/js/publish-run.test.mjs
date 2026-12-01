@@ -729,7 +729,14 @@ test("fixture-root-on-main-branch-not-in-root", () => {
 });
 
 test("fixture-keeps-recorded-worktree", () => {
-  throw new Error("not implemented: fixture-keeps-recorded-worktree");
+  const { repo } = publishRun({ approve: false });
+
+  const recorded = readUnitRecord(repo).worktree;
+  const listed = listedWorktrees(repo);
+
+  assert.equal(typeof recorded, "string", "unit.json keeps the worktree field pb unit open recorded");
+  assert.equal(recorded, repo.dir, "the recorded worktree is the one the fixture returns");
+  assert.ok(listed.includes(`worktree ${recorded}`), "git worktree list lists the recorded worktree");
 });
 
 test("fixture-has-no-stand-in-detached-worktree", () => {
