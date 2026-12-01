@@ -692,6 +692,16 @@ describe("the task record carries the task ledger", IN_PARALLEL, () => {
     assert.deepEqual(unit.humanCommits, [head], "the commits the run adopted from a human stay marked as the human's in the unit");
   });
 
+  test("task-end-with-the-suite-green-marks-the-task's-open-questions-probably-settled", () => {
+    const { repo } = finishedTaskInUnit({ task: "Task A" });
+    const asked = (task, ambiguity) => ({ gate: "G:task-end", task, step: "a reviewer", ambiguity });
+    writeFileSync(unitFile(repo), JSON.stringify({ ...readUnitRecord(repo), questions: [asked("Task A", "Doubt one?"), asked("Task B", "Doubt two?")] }));
+
+    ok(repo);
+
+    assert.deepEqual(readUnitRecord(repo).questions.map((q) => q.likelySettled === true), [true, false]);
+  });
+
   test("task-end-record-title-is-task-text-without-plan", () => {
     const { repo } = finishedTaskInUnit({ task: "Task A" });
 

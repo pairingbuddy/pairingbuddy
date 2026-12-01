@@ -229,6 +229,7 @@ export function statusText(status, { owner, lastSeen, now = Date.now(), action }
   if (Array.isArray(stop?.options)) stop.options.forEach((option, i) => lines.push(i === 0 ? line("You can", `1. ${option}`) : `${" ".repeat(11)}${i + 1}. ${option}`));
   if (needsHuman?.gate) lines.push(line("Needs you", named(needsHuman.gate)));
   if (typeof status.stall?.what === "string") lines.push(line("Stalled", status.stall.what));
+  if (status.questions?.open > 0) lines.push(line("Questions", `${status.questions.open} for you${status.questions.likelySettled > 0 ? `, ${status.questions.likelySettled} probably settled` : ""} · type /pb-questions`));
   lines.push(line("Next", nextLine(status, action)));
   return lines.join("\n");
 }

@@ -1,0 +1,82 @@
+{
+  "questions": [
+    {
+      "gate": "G:task-end",
+      "task": "Task 115a: `worktree_root` in git-config and the bootstrap",
+      "step": "fixing a finding",
+      "ambiguity": "Many tests/js pb CLI tests (pb-rollback, publish, unit status and others, over 150 in the full JS suite) fail because the git-config bootstrap now writes .gitignore on first use, so the tree is dirty outside the fix group (\"pb: the tree is dirty outside the fix group ... .gitignore\"). This comes from the earlier bootstrap commits, not from this fix. Should the bootstrap's .gitignore write be handled in a separate task, for example by the test fixtures pre-creating git-config.json, or by the bootstrap staging or committing the entry?"
+    },
+    {
+      "gate": "G:task-end",
+      "task": "Task 115a: `worktree_root` in git-config and the bootstrap",
+      "step": "making the test pass",
+      "ambiguity": "The test \"bootstrapped config holds worktree_root worktrees\" needs the bootstrapped git-config.json to hold worktree_root \"worktrees\". The earlier test \"first-use-writes-d21-defaults\" asserts that the same file deep-equals the D21 defaults without worktree_root, so it now fails. Both cannot pass. May that earlier test change to expect worktree_root in the written file, or should the bootstrap behave differently?"
+    },
+    {
+      "gate": "G:task-end",
+      "task": "Task 115a: `worktree_root` in git-config and the bootstrap",
+      "step": "tidying the code",
+      "ambiguity": "Should worktree_root move into DEFAULTS and the first-use return? Two tests pin the other way: first-use-writes-d21-defaults and schema-accepts-defaults-and-rejects-bad-types. Both already fail on the file the cycle wrote, because that file now holds worktree_root."
+    },
+    {
+      "gate": "G:task-end",
+      "task": "Task 115a: `worktree_root` in git-config and the bootstrap",
+      "step": "tidying the code",
+      "ambiguity": "Should the first-use loadGitConfig return include worktree_root, which means changing the older test first-use-writes-d21-defaults (it deep-equals the return to DEFAULTS)? That test is outside this cycle, so I left the return as it is."
+    },
+    {
+      "gate": "G:task-end",
+      "task": "Task 115a: `worktree_root` in git-config and the bootstrap",
+      "step": "tidying the code",
+      "ambiguity": "Two older tests fail and are not caused by this refactor: first-use-writes-d21-defaults (git-config-bootstrap.test.mjs) expects the bootstrapped config to equal DEFAULTS exactly, and schema-accepts-defaults-and-rejects-bad-types (git-config-schema.test.mjs) expects the schema's top-level keys to equal DEFAULTS' keys. Both break because worktree_root is in the schema and the written config but not in DEFAULTS. Should worktree_root move into DEFAULTS and those two pins be updated, which also removes the second defaults table?"
+    },
+    {
+      "gate": "G:task-end",
+      "task": "Task 115a: `worktree_root` in git-config and the bootstrap",
+      "step": "tidying the code",
+      "ambiguity": "Finding light-review-1 says resolveWorktreeRoot is used only by tests. Four tests in tests/js/git-config-bootstrap.test.mjs (relative root, absolute root, outside-the-repo root, trailing slash and dot segments) pin the \"accepted and normalised\" acceptance criterion through that function. Should it be removed together with those four tests, or kept as the tested home of the normalisation rule until production code uses it?"
+    },
+    {
+      "gate": "G:task-end",
+      "task": "Task 115a: `worktree_root` in git-config and the bootstrap",
+      "step": "tidying the code",
+      "ambiguity": "The older test first-use-writes-d21-defaults asserts the written git-config.json equals the D21 defaults with no worktree_root, which contradicts the new test \"bootstrapped config holds worktree_root worktrees\". Should the older test be updated to expect worktree_root in the written file?"
+    },
+    {
+      "gate": "G:task-end",
+      "task": "Task 115a: `worktree_root` in git-config and the bootstrap",
+      "step": "tidying the code",
+      "ambiguity": "Should worktree_root become a field of DEFAULTS (so validateTypes checks its type and a first-use bootstrap writes it)? Today the existing first-use-writes-d21-defaults test pins the bootstrapped config to the original fields, and the schema parity test needs the schema to describe every DEFAULTS field. Adding it now would break both, so this needs the schema change and those test updates from a later placeholder test."
+    },
+    {
+      "gate": "G:task-end",
+      "task": "Task 115a: `worktree_root` in git-config and the bootstrap",
+      "step": "tidying the tests",
+      "ambiguity": "The \"outside repo root creates no gitignore\" test still starts from an existing git-config.json, so it never reaches the bootstrap. Bootstrap cannot adopt an outside-the-repo folder: existingWorktreeFolder returns null for one, and the fallback then writes worktrees/. Should bootstrap write no gitignore entry when it finds a worktree outside the repo, and if so is that a behaviour change for a later cycle?"
+    },
+    {
+      "gate": "G:task-end",
+      "task": "Task 115a: `worktree_root` in git-config and the bootstrap",
+      "step": "tidying the tests",
+      "ambiguity": "The older test \"schema-accepts-defaults-and-rejects-bad-types\" (tests/js/git-config-schema.test.mjs:24) now fails: the schema declares worktree_root, which is deliberately not in DEFAULTS, so \"schema describes every top-level DEFAULTS field\" sees an extra key. This comes from the GREEN schema change, not from this refactor. Should worktree_root be added to that test's OPTIONAL list (older line, outside my scope), or should it be handled in another step?"
+    },
+    {
+      "gate": "G:task-end",
+      "task": "Task 115b: `pb unit open` creates the unit's worktree",
+      "step": "fixing a finding",
+      "ambiguity": "When a run is opened from inside the unit's own worktree (as the worktree model implies), `git worktree remove` at unit end also deletes that worktree's `.pairingbuddy/`, including `reports/runs/<id>` kept for the report. Is that intended, or should the kept report be written to the root checkout before the worktree is removed?"
+    },
+    {
+      "gate": "G:task-end",
+      "task": "Task 115b: `pb unit open` creates the unit's worktree",
+      "step": "fixing a finding",
+      "ambiguity": "The unit-end worktree tests (clean-worktree-removed-after-keep-local, branch-stays-after-removal, dirty-worktree-kept-and-reported, clean-worktree-removed-after-publish) still remove a detached worktree standing in for the unit's, not the one pb unit open makes. Should pb run open, keep-local and pb publish learn to work with the unit branch checked out only in the unit's worktree, so those tests can use the real one? Until then git cannot hold the branch in both the root and a worktree."
+    },
+    {
+      "gate": "G:task-end",
+      "task": "Task 115b: `pb unit open` creates the unit's worktree",
+      "step": "sketching the tests",
+      "ambiguity": "The human's note asks that clean-worktree-removed-after-keep-local open the publish run from the unit's worktree. The shared fixture publishRun in tests/js/publishable-unit-fixture.mjs removes the unit worktree and checks the unit branch out in the root, so changing only that one test body would leave the fixture doing the root checkout. Should the fix change publishRun for every test that uses it, or only this test's setup?"
+    }
+  ]
+}

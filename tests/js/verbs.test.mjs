@@ -869,10 +869,16 @@ describe("what counts as a run", IN_PARALLEL, () => {
   test("during a run the main context's pb question add with its single-quoted text is auto-allowed", async () => {
     assertMainAutoAllowed(await runGate(bashCall(QUESTION_ADD)));
   });
+  for (const flag of ["--same-as 3", "--new"]) {
+    test(`during a run pb question add ${flag} with its single-quoted text is auto-allowed`, async () => {
+      assertMainAutoAllowed(await runGate(bashCall(`${PB} question add ${flag} --text 'Should the report count re-runs?'`)));
+    });
+  }
   for (const [what, command] of [
     ["a quote ending the text early", `${PB} question add --text 'a' && rm -rf src '`],
     ["a quoted argument on another verb", `${PB} plan next 'docs/my plan.md'`],
     ["text that is not quoted", `${PB} question add --text Should it? $(rm -rf src)`],
+    ["a --same-as that is not a number", `${PB} question add --same-as $(rm) --text 'a'`],
   ]) {
     test(`pb question add's quoted text is allowed only whole and only for that verb: ${what} gets no decision`, async () => {
       assertSilent(await runGate(bashCall(command, { cwd: makeRepo(), session: NEVER_IN_A_RUN })));

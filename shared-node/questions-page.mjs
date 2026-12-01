@@ -2,7 +2,7 @@
 // open unit, in full, and those already answered. /pb-questions opens it on See them all first, to look before answering.
 // Pure; no I/O.
 import { escape, PAGE_CSS, pill } from "./page-design.mjs";
-import { openQuestions, taskTitle } from "./questions.mjs";
+import { likelySettledQuestions, openQuestions, taskTitle } from "./questions.mjs";
 
 const HOW = 'To answer: type /pb-questions in the Claude Code session and choose "Answer them now". You can stop at any question.';
 
@@ -21,8 +21,8 @@ function openItem(question, n) {
   const who = [question.step, question.gate].filter(Boolean).join(" at ");
   return `<li class="question">
 <p><strong>${n}. ${escape(question.ambiguity)}</strong></p>
-<p class="facts">${escape(taskTitle(question.task))}${who ? ` · ${escape(who)}` : ""}</p>
-</li>`;
+<p class="facts">${escape([taskTitle(question.task), who, question.asked > 1 ? `asked ${question.asked} times` : "", question.likelySettled === true ? "probably settled" : ""].filter(Boolean).join(" · "))}</p>
+${(Array.isArray(question.notes) ? question.notes : []).map((note) => `<p class="facts">Also asked as: ${escape(note)}</p>\n`).join("")}</li>`;
 }
 
 // When it was answered, to the minute in UTC, as pb stamps answeredAt; nothing when the stamp does not read as a time.
@@ -67,6 +67,7 @@ export function renderQuestionsPage({ unit } = {}) {
   const { more, count } = openQuestions(unit);
   const numbered = questions.map((question, i) => ({ question, n: i + 1 }));
   const answeredCount = questions.filter(isAnswered).length;
+  const settled = likelySettledQuestions(unit).length;
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Questions for you</title>
 <style>
@@ -79,7 +80,7 @@ ${QUESTION_STYLE}
 <h1>QUESTIONS FOR YOU</h1>
 <p>${pill("waiting", `${count} open`)}${answeredCount > 0 ? ` · ${pill("done", `${answeredCount} answered`)}` : ""}${unit?.unit ? ` · ${escape(unit.unit)}` : ""}</p>
 <p>${escape(HOW)}</p>
-</header>
+${settled > 0 ? `<p>${escape(`${settled} probably settled: ${settled === 1 ? "its task" : "their tasks"} ended with the full suite passing. Close them at once from /pb-questions.`)}</p>\n` : ""}</header>
 <ul>
 ${numbered.map(({ question, n }) => (isAnswered(question) ? answeredItem(question, n, unit?.unit) : openItem(question, n))).join("\n")}
 </ul>

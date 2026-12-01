@@ -94,3 +94,19 @@ test("the questions page wears the shared look: the shared stylesheet, one main 
   assert.match(html, /<body>\s*<main>[\s\S]*<\/main>\s*<\/body>/);
   assert.ok(html.includes(`${pill("waiting", "2 open")} · ${pill("done", "1 answered")} · T1a`), "open and answered in their states' colours");
 });
+
+test("probably-settled questions are marked, counted in the header with where to close them, and a repeat says how often it was asked", () => {
+  const html = renderQuestionsPage({ unit: { unit: "T1a", questions: [question(1, { likelySettled: true, asked: 3 }), question(2)] } });
+
+  const text = textOf(html);
+  assert.ok(text.includes("1 probably settled: its task ended with the full suite passing. Close them at once from /pb-questions"), text);
+  assert.ok(/Task 1: t1 · a reviewer at G:task-end · asked 3 times · probably settled/.test(text), text);
+  assert.ok(!/Task 2: t2[^.]*probably settled/.test(text), "the other is not marked");
+});
+
+test("a question asked again shows each repeat's own words under it", () => {
+  const html = renderQuestionsPage({ unit: { unit: "T1a", questions: [question(1, { asked: 2, notes: ["tidying the code: Does <DEFAULTS> need it?"] })] } });
+
+  assert.ok(textOf(html).includes("Also asked as: tidying the code: Does <DEFAULTS> need it?"), textOf(html));
+  assert.ok(html.includes("&lt;DEFAULTS&gt;"), "escaped");
+});

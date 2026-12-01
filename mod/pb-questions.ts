@@ -96,6 +96,21 @@ async function walk($: EngineInterface, unit: UnitRecord): Promise<string> {
   return `Pairing Buddy: answered ${answered} · ${open.length + more - answered} still open · /pb-questions to come back`
 }
 
+// The open questions a task that ended green probably settled.
+const settledCount = (unit: UnitRecord) => (Array.isArray(unit.questions) ? unit.questions.filter(q => !isAnswered(q) && (q as { likelySettled?: unknown }).likelySettled === true).length : 0)
+
+// Closes every probably-settled question through pb human answer settled, the one writer of answers.
+async function closeAllSettled($: EngineInterface): Promise<string> {
+  try {
+    const ran = await $.process.run(['node', `${$.plugin.root}/cli/pb.mjs`, 'human', 'answer', 'settled'], { cwd: await $.session.root() })
+    if (ran.exitCode !== 0) return `Pairing Buddy: the probably-settled questions were not closed: ${oneLine(ran.stderr).replace(/^pb:\s*/, '')}`
+    const { closed, open } = JSON.parse(ran.stdout)
+    return `Pairing Buddy: closed ${closed} probably settled · ${open} still open · /pb-questions to come back`
+  } catch (e) {
+    return `Pairing Buddy: the probably-settled questions were not closed: ${e instanceof Error ? e.message : String(e)}`
+  }
+}
+
 // The menu's two choices: answer the open questions now, one dialog each, or see them all on the page first.
 const ANSWER_NOW = 'Answer them now'
 const SEE_FIRST = 'See them all first'
@@ -116,12 +131,16 @@ export async function runQuestions($: EngineInterface, args = ''): Promise<strin
   if (SAYS_ANSWER.test(args)) return walk($, unit)
   if (SAYS_SEE.test(args)) return seePage($, unit, `${count} ${count === 1 ? 'question' : 'questions'} for you`)
   const closed = `Pairing Buddy: closed. Your ${count} ${count === 1 ? 'question is' : 'questions are'} still open · /pb-questions to come back`
+  const settled = settledCount(unit)
+  const closeSettled = `Close the ${settled} probably settled`
+  const why = settled > 0 ? ` ${settled} of them came from tasks that ended with the full suite passing, so they are probably settled.` : ''
   let choice: string
   try {
-    choice = await $.ui.ask(`${count} ${count === 1 ? 'question' : 'questions'} for you. Answer them now (one at a time, stop whenever you like), or see them all first on a page?`, { options: [ANSWER_NOW, SEE_FIRST], header: 'Questions' })
+    choice = await $.ui.ask(`${count} ${count === 1 ? 'question' : 'questions'} for you.${why} Answer them now (one at a time, stop whenever you like), or see them all first on a page?`, { options: [ANSWER_NOW, SEE_FIRST, ...(settled > 0 ? [closeSettled] : [])], header: 'Questions' })
   } catch (error) {
     return isDismissal(error) ? closed : dialogFailed($, unit, reasonOf(error))
   }
+  if (settled > 0 && choice === closeSettled) return closeAllSettled($)
   if (choice === ANSWER_NOW) return walk($, unit)
   if (choice === SEE_FIRST) return seePage($, unit, `${count} ${count === 1 ? 'question' : 'questions'} for you`)
   return closed

@@ -152,6 +152,12 @@ describe("report-leads-with-what-you-need", () => {
     assert.ok(section.includes("The session stopped with no human to answer while its next step was its own: A unit is open with no run. Run pb status --action. Tell it to go on, or say why it should not."), `got ${section}`);
   });
 
+  test("NEEDS YOU names the open unit's probably-settled questions and where to close them at once", () => {
+    const section = sectionOf(renderReport({ ledger: CODE_RUN, spawns: [], unit: { key: "feat/x 1", taskStages: [], questions: 13, likelySettled: 10 } }), "NEEDS YOU");
+
+    assert.ok(section.includes("10 of your 13 questions are probably settled: the tasks that raised them ended with the full suite passing. Close them at once from /pb-questions."), `got ${section}`);
+  });
+
   test("NEEDS YOU asks for a check by hand of a scenario the last coverage check still found untested", () => {
     const coverage = (round, gaps) => ({ input: { pb_key: `code-tdd.verify-test-coverage.-.r${round}.a1`, ambiguity: "", status: gaps.length ? "incomplete" : "complete", gaps } });
     const gap = { scenario_id: "s2", description: "an empty order has no test" };

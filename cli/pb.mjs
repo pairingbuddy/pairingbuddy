@@ -24,8 +24,8 @@ import { KEPT_LOCAL_REASON, NO_COMMITS_REASON, PR_URL, isPureRebase, rewrittenBr
 import { UnitStatusRefused, unitStatus as baseStatusOf } from "../shared-node/unit-status.mjs";
 import { remapCommits } from "../shared-node/rebase-map.mjs";
 import { UnitRefused, newTaskRecord, newUnit, renderBranch } from "../shared-node/unit.mjs";
-import { QuestionRefused, addQuestions, answeredQuestions, openQuestions } from "../shared-node/questions.mjs";
-import { SPIKE_SETUP_FILE, UnitConfigRefused, abandonRun, addPlanQuestion, acceptConfigInUnit, pinGitConfigInUnit, answerQuestionInUnit, clearQuestionsInUnit, settleQuestionInUnit, closeUnit, deferQuestionsInUnit, takePlanQuestions, endRun, keepRun, KEPT_RUNS, keptAcceptedConfigHash, unitIsOpen } from "../shared-node/unit-files.mjs";
+import { QuestionRefused, addQuestions, answeredQuestions, askedAgain, likelySettledQuestions, markLikelySettled, openQuestions, repeatCandidates } from "../shared-node/questions.mjs";
+import { SPIKE_SETUP_FILE, UnitConfigRefused, abandonRun, planQuestionsPathOf, readPlanQuestions, acceptConfigInUnit, pinGitConfigInUnit, answerQuestionInUnit, clearQuestionsInUnit, closeLikelySettledInUnit, settleQuestionInUnit, closeUnit, deferQuestionsInUnit, takePlanQuestions, endRun, keepRun, KEPT_RUNS, keptAcceptedConfigHash, unitIsOpen } from "../shared-node/unit-files.mjs";
 import { OUTPUT_MAX_BUFFER } from "../shared-node/output-buffer.mjs";
 import { CHANGED_FILE, CORPUS_FILE, GIT_ENV, SUBJECT_DIFF_FILE, boundDiff, buildCorpus, changedArgv, namedFiles, nearestFiles, parseChanged, parseTracked, repoRelative, subjectDiffArgv, subjectStatArgv, trackedFilesArgv } from "../shared-node/snapshot.mjs";
 import { RollbackRefused, pathsOfCommit, removeCreated, rollbackCommitted, rollbackUncommitted } from "../shared-node/rollback.mjs";
@@ -84,7 +84,7 @@ export const USAGE = {
   "human adopt": "pb human adopt [--force]",
   "human approve-config": "pb human approve-config",
   "human accept": "pb human accept [--legacy <unit> --plan <plan.md>]",
-  "human answer": "pb human answer <question number> <your answer>",
+  "human answer": "pb human answer <question number> <your answer> | pb human answer settled",
   "human config": "pb human config apply|refuse <n>",
   "human leak": "pb human leak allow <n>",
   "human task": "pb human task done <task number or title> [--plan <plan.md>] | pb human task skip <task number or title> [reason] [--plan <plan.md>]",
@@ -93,7 +93,7 @@ export const USAGE = {
   checkpoint: `pb checkpoint --step ${checkpointVerbSteps().join("|")} --from <key>`,
   "plan next": "pb plan next <plan.md> [--dry-run]",
   "question settle": "pb question settle <n> --rework | --keep",
-  "question add": "pb question add --text <words>",
+  "question add": "pb question add [--same-as <n> | --new] --text <words>",
   "config propose": "pb config propose <test-config.json|git-config.json> <key> <value> --reason <words>",
   checks: "pb checks",
   "final-check": "pb final-check <id> --pass|--fail --note <what happened>",
@@ -1049,6 +1049,14 @@ function answeredConfigWait(path) {
 // the gate refuses pb human from a model.
 function humanAnswer(args) {
   const [number, ...words] = args;
+  if (number === "settled" && words.length === 0) {
+    try {
+      return { ok: true, ...closeLikelySettledInUnit(toplevel()) };
+    } catch (e) {
+      if (e instanceof QuestionRefused) throw new Refusal(`${e.message}. Nothing was recorded.`);
+      throw e;
+    }
+  }
   if (!/^\d+$/.test(number ?? "") || words.length === 0) throw usageError("human answer");
   const n = Number(number);
   try {
@@ -1086,17 +1094,45 @@ function questionAdd(args) {
   const usage = usageLine("question add");
   const at = args.indexOf("--text");
   const text = at === -1 ? "" : args.slice(at + 1).join(" ").trim();
-  if (at !== 0 || text === "") throw new UsageError(usage);
+  const flags = at === -1 ? [] : args.slice(0, at);
+  const sameAs = flags.length === 2 && flags[0] === "--same-as" && /^\d+$/.test(flags[1]) ? Number(flags[1]) : null;
+  const asNew = flags.length === 1 && flags[0] === "--new";
+  if (at === -1 || text === "" || (flags.length > 0 && sameAs === null && !asNew)) throw new UsageError(usage);
   const root = toplevel();
-  const counted = (record) => ({ ok: true, added: true, open: openQuestions(record).count });
   const path = ledgerPathOf(root);
-  const task = existsSync(path) ? taskTitleOf(readLedger(path)) : "between tasks";
-  if (!existsSync(unitPathOf(root))) {
-    ensureRunRoot(root);
-    return counted(addPlanQuestion(root, { task: "the plan", ambiguity: text }));
-  }
-  deferQuestionsInUnit(root, { gate: "session", task, doubts: [{ step: "the session", ambiguity: text }] });
-  return counted(JSON.parse(readFileSync(unitPathOf(root), "utf8")));
+  const inUnit = existsSync(unitPathOf(root));
+  if (!inUnit) ensureRunRoot(root);
+  const file = inUnit ? unitPathOf(root) : planQuestionsPathOf(root);
+  const record = inUnit ? JSON.parse(readFileSync(file, "utf8")) : readPlanQuestions(root);
+  const question = inUnit
+    ? { gate: "session", task: existsSync(path) ? taskTitleOf(readLedger(path)) : "between tasks", step: "the session", ambiguity: text }
+    : { gate: "plan", task: "the plan", step: "the session", ambiguity: text };
+  if (sameAs !== null) return joinedAsSame(file, record, sameAs, question);
+  if (!asNew) refuseLikelyRepeat(repeatCandidates(record, question));
+  const added = addQuestions(record, { gate: question.gate, task: question.task, doubts: [{ step: question.step, ambiguity: text }] }, { joinRepeats: false });
+  writeJsonAtomic(file, added);
+  return { ok: true, added: true, open: openQuestions(added).count };
+}
+
+// The session said the doubt is open question n asked again: n counts it, and keeps its words as a note.
+function joinedAsSame(file, record, n, question) {
+  const questions = Array.isArray(record.questions) ? record.questions : [];
+  const target = questions[n - 1];
+  if (target === undefined || typeof target.answer === "string") throw new Refusal(`there is no open question ${n}, so nothing was added: rerun with --same-as and the number of an open question, or with --new`);
+  const joined = { ...record, questions: questions.map((q, i) => (i === n - 1 ? askedAgain(q, question) : q)) };
+  writeJsonAtomic(file, joined);
+  return { ok: true, merged: true, n, open: openQuestions(joined).count };
+}
+
+// A doubt that may repeat an open question waits for the session to say which it is: pb never merges or adds on a guess.
+const QUOTE_MAX = 100;
+function refuseLikelyRepeat(candidates) {
+  if (candidates.length === 0) return;
+  const quoted = candidates.map(({ n, ambiguity }) => {
+    const line = String(ambiguity).replace(/\s+/g, " ").trim();
+    return `${n}: "${line.length > QUOTE_MAX ? `${line.slice(0, QUOTE_MAX - 1).trimEnd()}…` : line}"`;
+  });
+  throw new Refusal(`this doubt may repeat an open question, so nothing was added. It may be: ${quoted.join("; ")}. If it is one of them, rerun with --same-as <n> before --text; if it is a different doubt, rerun with --new before --text`);
 }
 
 // The config file's own object with the change made, checked as pb checks the file when it loads it. Throws a Refusal.
@@ -2402,6 +2438,17 @@ function unitStallOf(root) {
   }
 }
 
+// The open unit's questions for the human, as { questions: { open, likelySettled } } while any is open, else nothing.
+function unitQuestionsOf(root) {
+  try {
+    const unit = JSON.parse(readFileSync(unitPathOf(root), "utf8"));
+    const open = openQuestions(unit).count;
+    return open > 0 ? { questions: { open, likelySettled: likelySettledQuestions(unit).length } } : {};
+  } catch {
+    return {};
+  }
+}
+
 function hasRun() {
   const root = findRunRoot(process.cwd());
   return root !== null && existsSync(ledgerPathOf(root));
@@ -2416,7 +2463,7 @@ function status(args) {
   const contract = loadStages(PLUGIN_ROOT);
   const ledger = seenRun(readLedger(path), dirname(path));
   const stalled = standingStall(ledger);
-  const state = { ...runStatus(contract, ledger, artifactsDirOf(root)), ...(stalled ? { stall: stallReport(stalled) } : {}) };
+  const state = { ...runStatus(contract, ledger, artifactsDirOf(root)), ...(stalled ? { stall: stallReport(stalled) } : {}), ...unitQuestionsOf(root) };
   const result = withAction ? { ok: true, ...state, action: actionFor(contract, ledger, root, PLUGIN_ROOT) } : { ok: true, ...state };
   if (args.includes("--json") || !process.stdout.isTTY) return result;
   return new PlainText(statusText(state, { owner: ledger.owner.sessionId, lastSeen: ledger.owner.lastSeen, action: result.action }));
@@ -2616,6 +2663,15 @@ function appendTaskRecord(opened) {
   writeJsonAtomic(path, unit);
 }
 
+// A task that ends with its full suite passing probably settled its own open questions: they are marked so, for the human
+// to close at once. Nothing is answered for them.
+function markTaskQuestions(opened, ledger) {
+  if (opened === null || ledger.tests?.full?.passed !== true) return;
+  const unit = JSON.parse(readFileSync(opened.path, "utf8"));
+  if (!Array.isArray(unit.questions)) return;
+  writeJsonAtomic(opened.path, markLikelySettled(unit, opened.record.title));
+}
+
 // Where the task's own commits start: the unit's last task, else the unit's base. With no unit, the parent of the run's
 // first commit (the ledger records no start commit), or null when the run committed nothing.
 function taskStart(root, { commits }, opened) {
@@ -2687,6 +2743,7 @@ function taskEnd(args) {
   // its stop (stopRedPasses).
   const guards = Object.entries(ledger.tests?.perTest ?? {}).filter(([, record]) => Object.hasOwn(GUARD_REASONS, record?.covered?.guard)).map(([id, record]) => ({ id, reason: guardReason(record.covered) }));
   appendTaskRecord(opened);
+  markTaskQuestions(opened, ledger);
   const dir = taskDirOf(root);
   keepRun(join(root, ".pairingbuddy", "run"));
   rmSync(dir, { recursive: true });

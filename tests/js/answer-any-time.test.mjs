@@ -4,7 +4,7 @@
 import "./isolated-tmpdir.mjs";
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { makeRepo, pb, writePlan } from "./cli-repo-fixture.mjs";
@@ -34,6 +34,17 @@ describe("pb human answer", () => {
     assert.equal(entry.context, "answer to a question for you, raised at G:task-end in Task 1: one");
     assert.equal(entry.feedback, "Question: Doubt 2?\nAnswer: Yes, always drafts.");
     assert.equal(entry.task_scoped, undefined, "the answer holds for the rest of the unit, not one task");
+  });
+
+  test("settled closes every probably-settled question at once, adds no guidance, and leaves the others open", () => {
+    const repo = repoWithQuestions([{ ...QUESTION(1), likelySettled: true }, QUESTION(2), { ...QUESTION(3), likelySettled: true }]);
+
+    const { code, stdout, stderr } = pb(repo, "human", "answer", "settled");
+
+    assert.equal(code, 0, stderr);
+    assert.deepEqual(JSON.parse(stdout), { ok: true, closed: 2, open: 1 });
+    assert.deepEqual(unitOf(repo).questions.map(({ settled }) => settled), ["keep", undefined, "keep"]);
+    assert.equal(existsSync(join(repo.dir, ".pairingbuddy", "human-guidance.json")), false, "a closed question guides nothing");
   });
 });
 

@@ -144,3 +144,22 @@ test("a human reading pb status sees a stall with the step and what to do", () =
 
   assert.match(text, /Stalled: +The session stalled at: pb publish\. Tell it to go on, or say why it should not\./);
 });
+
+test("a human reading pb status sees the questions for them, with how many are probably settled", () => {
+  const status = { stage: { name: "code-config", status: "done", attempt: 1 }, stop: null, needsHuman: null, questions: { open: 13, likelySettled: 10 } };
+
+  const text = statusText(status, { owner: null, lastSeen: null, now: NOW });
+
+  assert.match(text, /^Questions: 13 for you, 10 probably settled · type \/pb-questions$/m);
+});
+
+test("pb status carries the open unit's questions for the human, and how many are probably settled", () => {
+  const dir = openRun();
+  const asked = (n, extra = {}) => ({ gate: "G:task-end", task: "Task 1: one", step: "a reviewer", ambiguity: `Doubt ${n}?`, ...extra });
+  writeFileSync(join(dir, ".pairingbuddy", "run", "unit.json"), JSON.stringify({ unit: "T1a", tasks: [], commits: [], questions: [asked(1, { likelySettled: true }), asked(2), asked(3, { answer: "Yes.", answeredAt: "t" })] }));
+
+  const result = spawnSync("node", [CLI, "status"], { cwd: dir, encoding: "utf8" });
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout).questions, { open: 2, likelySettled: 1 });
+});

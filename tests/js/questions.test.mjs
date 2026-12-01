@@ -54,6 +54,68 @@ describe("the unit's questions list", () => {
   });
 });
 
+describe("a doubt asked again", () => {
+  const ask = (record, task, ambiguity, step = "tidying the code") => addQuestions(record, { gate: "G:task-end", task, doubts: [{ step, ambiguity }] });
+
+  test("the same doubt from the same step of the same task joins the open question and counts the repeat", () => {
+    const once = ask(unit(), "Task 1: one", "Should worktree_root move into DEFAULTS? Two older tests pin the other way.");
+
+    const twice = ask(once, "Task 1: one", "Should worktree_root move into DEFAULTS? The two older tests pin it the other way.");
+
+    assert.equal(twice.questions.length, 1);
+    assert.equal(twice.questions[0].asked, 2);
+    assert.equal(twice.questions[0].ambiguity, "Should worktree_root move into DEFAULTS? Two older tests pin the other way.");
+  });
+
+  test("a gate's doubt naming the same code from another step joins the open question, and keeps its own words as a note", () => {
+    const once = ask(unit(), "Task 1: one", "Should worktree_root move into DEFAULTS?", "making the test pass");
+
+    const twice = ask(once, "Task 1: one", "The test first-use pins DEFAULTS without worktree_root. Update it?", "tidying the code");
+
+    assert.equal(twice.questions.length, 1);
+    assert.equal(twice.questions[0].asked, 2);
+    assert.deepEqual(twice.questions[0].notes, ["tidying the code: The test first-use pins DEFAULTS without worktree_root. Update it?"]);
+  });
+
+  test("the same words from another task, or a different doubt from the same step, stay separate questions", () => {
+    const once = ask(unit(), "Task 1: one", "Should worktree_root move into DEFAULTS? Two older tests pin the other way.");
+
+    const other = ask(once, "Task 2: two", "Should worktree_root move into DEFAULTS? Two older tests pin the other way.");
+    const different = ask(once, "Task 1: one", "Is resolveWorktreeRoot used only by tests, and should it go?");
+
+    assert.equal(other.questions.length, 2);
+    assert.equal(different.questions.length, 2);
+    assert.equal("asked" in other.questions[0], false);
+  });
+});
+
+describe("questions a finished task probably settled", () => {
+  test("once the task ends with the suite passing, its open questions are marked probably settled, others untouched", async () => {
+    const { answerQuestion, markLikelySettled } = await import("../../shared-node/questions.mjs");
+    let asked = addQuestions(unit(), { gate: "G:task-end", task: "Task 1: one", doubts: [doubt(1), doubt(2)] });
+    asked = addQuestions(asked, { gate: "G:task-end", task: "Task 2: two", doubts: [doubt(3)] });
+    const answered = answerQuestion(asked, 2, "Keep it.", "t1");
+
+    const next = markLikelySettled(answered, "Task 1: one\n\n**Goal:** the whole text");
+
+    assert.deepEqual(next.questions.map((q) => q.likelySettled === true), [true, false, false]);
+    assert.equal(openQuestions(next).count, 2, "nothing is answered for the human");
+  });
+
+  test("the human closes every probably-settled question at once: answered, kept, and nothing left for the session to settle", async () => {
+    const { answeredQuestions, closeLikelySettled, markLikelySettled } = await import("../../shared-node/questions.mjs");
+    let asked = addQuestions(unit(), { gate: "G:task-end", task: "Task 1: one", doubts: [doubt(1), doubt(2)] });
+    asked = markLikelySettled(addQuestions(asked, { gate: "G:task-end", task: "Task 2: two", doubts: [doubt(3)] }), "Task 1: one");
+
+    const { unit: next, closed } = closeLikelySettled(asked, "t9");
+
+    assert.equal(closed, 2);
+    assert.deepEqual(next.questions.slice(0, 2).map(({ answer, answeredAt, settled }) => ({ answer, answeredAt, settled })), Array(2).fill({ answer: "Settled: the task that raised it ended with its full suite passing.", answeredAt: "t9", settled: "keep" }));
+    assert.equal(openQuestions(next).count, 1);
+    assert.deepEqual(answeredQuestions(next), []);
+  });
+});
+
 describe("answering a question for you", () => {
   test("an answered question leaves the open count but stays on the list with its answer", async () => {
     const { answerQuestion } = await import("../../shared-node/questions.mjs");
