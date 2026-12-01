@@ -44,6 +44,9 @@ export class CheckpointRefused extends Error {}
 // A failure that needs a human: the verb records it as the run's stop.
 export class CheckpointStopped extends Error {}
 
+// GREEN changed the test's own file, which only RED writes. pb may send the test back to RED for it.
+export class OwnTestFileChanged extends CheckpointRefused {}
+
 // A commit the repo's own hook refused (a lint or format check), with the hook's output. Other steps stop on it; a fix
 // group treats it like a red suite, since the fixer's change is what the hook refused.
 export class CommitHookRefused extends CheckpointStopped {
@@ -361,7 +364,7 @@ const SCOPE_CHECKS = {
     if (!listed.includes(normalize(testFile)) && statusEntries(root, [testFile]).length > 0) throw new CheckpointRefused(`${testFile} changed and is not listed, so the commit would miss the test`);
   },
   green(root, listed, { testFile }) {
-    if (listed.includes(normalize(testFile)) || statusEntries(root, [testFile]).length > 0) throw new CheckpointRefused(`${testFile} changed: GREEN changes the code and leaves the test as RED committed it`);
+    if (listed.includes(normalize(testFile)) || statusEntries(root, [testFile]).length > 0) throw new OwnTestFileChanged(`${testFile} changed: GREEN changes the code and leaves the test as RED committed it`);
   },
   refactor: refactorScope,
   "refactor-step": refactorScope,

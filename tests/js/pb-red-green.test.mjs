@@ -318,6 +318,22 @@ describe("GREEN", IN_PARALLEL, () => {
     assert.equal(entry.sentBackToRed.count, 1);
   });
 
+  // A test whose passing needs a change to its own file can never pass at GREEN, which leaves that file as RED wrote it.
+  test("a GREEN that changes its own test file and says why in ambiguity sends the test back to RED, with its words", () => {
+    const repo = makeRepo();
+    greenReady(repo, { over: { files_changed: ["src.mjs", "tests/a.mjs"], ambiguity: "the test bans a flag its own file still uses: may GREEN edit tests/a.mjs?" } });
+    repo.write("tests/a.mjs", "real test, flag removed\n");
+    const seed = repo.head();
+
+    const result = step(repo, "green", greenKey());
+
+    assertRefused(repo, seed, result, /^pb: send the test back to RED: test t1 cannot pass without a change to its own file tests\/a\.mjs/m);
+    assert.match(result.stderr, /may GREEN edit tests\/a\.mjs\?/, "GREEN's words reach the test writer");
+    const entry = repo.ledger().tests.perTest.t1;
+    assert.equal(entry.red.done, false, "RED is open again");
+    assert.equal(entry.sentBackToRed.count, 1);
+  });
+
   test("a second GREEN that fails another way is refused as usual, and RED stays done", () => {
     const repo = makeRepo();
     greenReady(repo, { outcomes: { "tests/a.mjs::t1": 1 } });

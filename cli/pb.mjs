@@ -9,7 +9,7 @@ import { basename, dirname, isAbsolute, join, posix, relative, resolve } from "n
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 
-import { REFACTOR_CODE_ROLE, REFACTOR_TESTS_ROLE, CheckpointRefused, isRetype, CheckpointStopped, CommitHookRefused, assertCurrentKey, assertKeyIsCurrent, branchOf, checkedPath, checkpointVerbSteps, commitPaths, diffOfCommit, fileAtCommit, headOf, treeOfCommit, workingTreeOf, isCheckpointCall, isKey, isOnHead, parseRollbackArgs, planCommit, remainingFiles, stepCommitType, stepRoles, stepRunsFor, taskTypesOfStep, typesByPaths, untrackedFiles, writesDiff } from "../shared-node/checkpoint.mjs";
+import { REFACTOR_CODE_ROLE, REFACTOR_TESTS_ROLE, CheckpointRefused, OwnTestFileChanged, isRetype, CheckpointStopped, CommitHookRefused, assertCurrentKey, assertKeyIsCurrent, branchOf, checkedPath, checkpointVerbSteps, commitPaths, diffOfCommit, fileAtCommit, headOf, treeOfCommit, workingTreeOf, isCheckpointCall, isKey, isOnHead, parseRollbackArgs, planCommit, remainingFiles, stepCommitType, stepRoles, stepRunsFor, taskTypesOfStep, typesByPaths, untrackedFiles, writesDiff } from "../shared-node/checkpoint.mjs";
 import { repeatAfterPass, repeatingNode } from "../shared-node/repeat.mjs";
 import { gateFacts } from "../shared-node/gate-facts.mjs";
 import { baselineFailures, judgedRecord } from "../shared-node/baseline.mjs";
@@ -1828,7 +1828,7 @@ async function cycleCheckpoint(context) {
   const claim = step === "red" ? alreadyCoveredClaim(root, key) : null;
   if (claim !== null) return existingCoveredCheckpoint(context, config, row, claim);
   const test = testPlan(config, row);
-  const plan = planFor(context, { testDirectories: [testDirectoryOf(config, row)], testFile: row.test_file });
+  const plan = cyclePlan(context, config, row);
   const head = headOf(root);
   const run = await runPlan(test, root);
   const none = ranNoTest(test, run, row);
@@ -1852,6 +1852,32 @@ async function cycleCheckpoint(context) {
   if (step === "green") await requireEarlierTestsPass(context, config, id);
   if (plan === null) return noChange(context, withCycleDone(step, id));
   return commitPlan(context, plan, head, (sha) => withCycleDone(step, id, sha));
+}
+
+// A GREEN that had to change its test's own file is a test that cannot pass as RED wrote it, when GREEN says so.
+function cyclePlan(context, config, row) {
+  try {
+    return planFor(context, { testDirectories: [testDirectoryOf(config, row)], testFile: row.test_file });
+  } catch (e) {
+    if (e instanceof OwnTestFileChanged) sendBackForOwnFile(context, row, e);
+    throw e;
+  }
+}
+
+const saidText = (text) => (typeof text === "string" ? text.trim() : "");
+
+// GREEN's ambiguity names the change its test needs. Without it, the first such try is refused as GREEN's own mistake.
+function sendBackForOwnFile({ root, key, path, ledger }, { test_id: id, test_file: testFile }, refusal) {
+  const ambiguity = saidText(readReturnOf(root, key).ambiguity);
+  if (ambiguity === "") return;
+  const entry = perTestOf(ledger, id);
+  if (entry.sentBackToRed !== undefined) return;
+  const evidence = `GREEN said: ${ambiguity}`;
+  updateLedger(path, (current) => {
+    const { green: _void, ...kept } = perTestOf(current, id);
+    return withPerTest(current, id, { ...kept, red: { ...kept.red, done: false }, sentBackToRed: { count: 1, seq: current.seq + 1, evidence, ownFile: testFile } });
+  });
+  throw new Refusal(`${SEND_BACK_TO_RED}: test ${id} cannot pass without a change to its own file ${testFile}, which only RED writes (${refusal.message}). Make that change in the test's file as RED, so the test still fails only for the missing behaviour. ${evidence}`);
 }
 
 // The line the workflow reads to send a test back to RED: only the CLI's own first words count, as with a stop.
