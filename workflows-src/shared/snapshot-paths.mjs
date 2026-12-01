@@ -10,5 +10,7 @@ function snapshotResult(run) {
   const rolledBack = Number.isInteger(printed.rolledBack) && printed.rolledBack >= 0 ? printed.rolledBack : 0;
   // The tests the human cut whose code is still in their files: a stage that runs the full suite removes them first.
   const cutPresent = Array.isArray(printed.cutPresent) ? printed.cutPresent : [];
-  return { paths: printed.paths, taskType: printed.taskType, rolledBack, cutPresent };
+  // In a publish run: no full suite ran on HEAD yet, so the draft stage runs it before it finishes.
+  const suiteMissing = printed.suiteMissing === true;
+  return { paths: printed.paths, taskType: printed.taskType, rolledBack, cutPresent, suiteMissing };
 }
