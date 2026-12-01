@@ -195,6 +195,7 @@ function openUnitLines(open: NonNullable<View['planOpen']>, indent: string, comm
   const facts = [
     ...(open.branch ? [`branch ${open.branch}`] : []),
     ...(open.base ? [`base ${open.base}`] : []),
+    ...(open.worktree ? [`worktree ${open.worktree}`] : []),
     ...commitRows(open.commits ?? [], commitMost).map((row: { sha?: string; earlier?: number }) => (row.sha ? `commit ${row.sha.slice(0, SHORT_SHA)}` : `${ELLIPSIS} ${row.earlier} earlier commits`)),
   ]
   return facts.map(text => [{ text: `${indent}${text}` }])
