@@ -562,19 +562,25 @@ function checkLedgerRun(root, { payload, targets, canonicalPath }) {
   if (payload.tool_name !== "Workflow") recordSession(ledgerPath, ledger, payload);
 }
 
-// The open unit's worktree when it is a folder apart from the run root, else null.
+const ROOT_WRITE_TOOLS = ["Write", "Edit"];
+
+// The open unit's worktree when it is a folder apart from the run root, else null. A missing unit.json means no unit;
+// an unreadable one denies, so a broken file never switches the root-write rule off.
 function unitWorktree(root) {
+  const unitPath = join(root, ".pairingbuddy", "run", "unit.json");
+  if (!existsSync(unitPath)) return null;
+  let worktree;
   try {
-    const { worktree } = JSON.parse(readFileSync(join(root, ".pairingbuddy", "run", "unit.json"), "utf8"));
-    return isFilledString(worktree) && worktree !== root ? worktree : null;
+    ({ worktree } = JSON.parse(readFileSync(unitPath, "utf8")));
   } catch {
-    return null;
+    throw new Denied(`${unitPath} cannot be read, so the unit's worktree is unknown and a write to the root checkout cannot be judged.`);
   }
+  return isFilledString(worktree) && worktree !== root ? worktree : null;
 }
 
 // A Write or Edit aimed at the root checkout, outside .pairingbuddy/, goes to the unit's worktree instead.
 function assertNotRootWrite(root, { payload, targets }) {
-  if (payload.tool_name !== "Write" && payload.tool_name !== "Edit") return;
+  if (!ROOT_WRITE_TOOLS.includes(payload.tool_name)) return;
   const worktree = unitWorktree(root);
   if (worktree === null) return;
   const stateDir = join(root, ".pairingbuddy");
