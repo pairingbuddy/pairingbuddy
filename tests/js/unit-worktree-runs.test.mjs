@@ -348,7 +348,16 @@ test("setup-commands-run-once", () => {
 });
 
 test("setup-commands-absent-ok", () => {
-  assert.fail(PLACEHOLDER);
+  const repo = makeRepo({ openTask: false, remote: true, staysAtRoot: true });
+  const config = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "test-config.json"), "utf8"));
+  assert.equal("setup_commands" in config, false, "setup: the test config names no setup_commands");
+
+  const opened = pb(repo, "unit", "open", "--type", "feat", "--slug", "x");
+
+  assert.equal(opened.code, 0, `pb unit open succeeds with no setup_commands, stderr: ${opened.stderr}`);
+  const { worktree } = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), "utf8"));
+  assert.equal(existsSync(worktree), true, "the worktree was opened");
+  assert.equal(existsSync(join(worktree, SETUP_MARKER)), false, "no setup step ran in the worktree");
 });
 
 test("setup-commands-config-validated", () => {
