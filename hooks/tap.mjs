@@ -209,7 +209,7 @@ function closeKeptLocal(modules, root, ledger) {
     }
   };
   // Kept first, while unit.json still names the unit; keeping never throws.
-  if (modules.isPublishRun(ledger)) modules.keepRun(runDir);
+  if (modules.isPublishRun(ledger)) modules.keepRun(runDir, {}, join(modules.rootCheckoutOf(root), ".pairingbuddy", ...modules.KEPT_RUNS));
   attempt("the unit's worktree was not removed", () => removeUnitWorktree(modules, root));
   attempt("the unit files were not removed", () => modules.closeUnit(runDir));
   if (modules.isPublishRun(ledger)) attempt("the publish run was not ended", () => modules.endRun(runDir));
@@ -235,15 +235,15 @@ try {
   const { parseKey } = await import("../shared-node/keys.mjs");
   const { isPublishRun, readLedger, updateLedger } = await import("../shared-node/ledger.mjs");
   const { pbCommand } = await import("../shared-node/verbs.mjs");
-  const { acceptConfigInUnit, clearQuestionsInUnit, closeUnit, endRun, keepRun } = await import("../shared-node/unit-files.mjs");
+  const { acceptConfigInUnit, clearQuestionsInUnit, closeUnit, endRun, keepRun, KEPT_RUNS } = await import("../shared-node/unit-files.mjs");
   const { readUnit } = await import("../shared-node/pr-lint-run.mjs");
-  const { removeWorktree } = await import("../shared-node/unit-worktree.mjs");
+  const { removeWorktree, rootCheckoutOf } = await import("../shared-node/unit-worktree.mjs");
   const { findSessionRoot } = await import("../shared-node/run-root.mjs");
   const { loadStages, runTypeOf } = await import("../shared-node/stages.mjs");
   const { isHumanWait, recordWaitAnswer } = await import("../shared-node/human-waits.mjs");
   const input = JSON.parse(readFileSync(0, "utf8"));
   const root = findSessionRoot(input.cwd, input.session_id);
-  if (root !== null) tapRun({ acceptConfigInUnit, clearQuestionsInUnit, isHumanWait, recordWaitAnswer, KEEP_LOCAL_LABEL, PUBLISH_LABEL, appendRedoFeedback, closeUnit, endRun, keepRun, gateAnswer, gatesFor, isBindingRefusal, isPublishRun, loadStages, parseKey, pbCommand, publishBinding, readLedger, readUnit, recordAnswer, removeWorktree, untakenTypedAnswer, updateLedger, runTypeOf }, root, input);
+  if (root !== null) tapRun({ acceptConfigInUnit, clearQuestionsInUnit, isHumanWait, recordWaitAnswer, KEEP_LOCAL_LABEL, PUBLISH_LABEL, appendRedoFeedback, closeUnit, endRun, keepRun, gateAnswer, gatesFor, isBindingRefusal, isPublishRun, loadStages, parseKey, pbCommand, publishBinding, readLedger, readUnit, recordAnswer, removeWorktree, rootCheckoutOf, KEPT_RUNS, untakenTypedAnswer, updateLedger, runTypeOf }, root, input);
 } catch {
   // not a run situation
 }

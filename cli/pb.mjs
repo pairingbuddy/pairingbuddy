@@ -2732,7 +2732,7 @@ function recordPublishFailure(ledger) {
 function finishKeptLocal(root, ledger) {
   if (ledger.stop !== null) throw new Refusal(`not published: the run stopped: ${ledger.stop.reason}`);
   const runDir = join(root, ".pairingbuddy", "run");
-  if (isPublishRun(ledger)) keepRun(runDir);
+  if (isPublishRun(ledger)) keepRun(runDir, {}, join(rootCheckoutOf(root), ".pairingbuddy", ...KEPT_RUNS));
   closeUnit(runDir);
   if (isPublishRun(ledger)) endRun(runDir);
   return { ok: true, result: "kept-local", reason: KEPT_LOCAL_REASON };
@@ -2768,7 +2768,7 @@ function executePublish(steps, ctx) {
     } else if (step.do === "delete-refs") {
       deleteUnitRefs(root, step.prefix, url);
     } else {
-      if (isPublishRun(ctx.ledger)) keepRun(runDir, url === null ? {} : { prUrl: url });
+      if (isPublishRun(ctx.ledger)) keepRun(runDir, url === null ? {} : { prUrl: url }, join(rootCheckoutOf(root), ".pairingbuddy", ...KEPT_RUNS));
       warnings = [...warnings, ...removeUnitWorktree(root, unit)];
       closeUnit(runDir);
       if (isPublishRun(ctx.ledger)) endRun(runDir);
