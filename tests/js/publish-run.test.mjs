@@ -656,7 +656,18 @@ test("legacy-unit-end-removes-nothing", () => {
 
 // Scenario publish-run-open-from-worktree: the unit branch is checked out only in its worktree, the root on main.
 test("run-open-publish-succeeds-root-on-main", () => {
-  throw new Error("not implemented: run-open-publish-succeeds-root-on-main");
+  const { repo, branch } = publishableUnit({ approval: "none", endsWorktree: true });
+  rmSync(taskDirOf(repo), { recursive: true });
+  writeTaskJson(repo);
+  const worktree = readUnitRecord(repo).worktree;
+  assert.equal(worktree, repo.dir, "the command runs in the unit's worktree");
+  assert.equal(git(rootOf(repo), "rev-parse", "--abbrev-ref", "HEAD"), "main", "the root checkout is on main");
+  assert.notEqual(branch, "main", "the unit branch is its own branch");
+
+  const opened = pb(repo, "run", "open", "--kind", "publish");
+
+  assert.equal(opened.code, 0, `run open --kind publish from the worktree: ${opened.stderr}`);
+  assert.equal(JSON.parse(opened.stdout).kind, "publish", "the publish run is opened");
 });
 
 test("run-open-publish-needs-no-branch-checkout-in-root", () => {
