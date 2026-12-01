@@ -3424,7 +3424,8 @@ function snapshot(args) {
   const root = toplevel();
   const subject = readPrSubjectOrRefuse(root);
   assertNoArgs(args, "snapshot");
-  const git = (argv) => runGit(root, argv, { trim: false, env: GIT_ENV });
+  const directory = resolveRunDirectory(root);
+  const git = (argv) => runGit(directory, argv, { trim: false, env: GIT_ENV });
   const diff = boundDiff(git(subjectDiffArgv(subject.baseSha)), git(subjectStatArgv(subject.baseSha)), subject.baseSha);
   const changed = parseChanged(git(changedArgv(subject.baseSha)));
   const ledgerPath = ledgerPathOf(root);
