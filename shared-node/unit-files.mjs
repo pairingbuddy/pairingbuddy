@@ -160,10 +160,16 @@ export function takePlanQuestions(root) {
   rmSync(path);
 }
 
+// The plan-level list as it stands, an empty record when there is none.
+export function readPlanQuestions(root) {
+  const path = planQuestionsPath(root);
+  return existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {};
+}
+
 // Adds the session's question to the plan-level list. Returns the list's record.
 export function addPlanQuestion(root, { task, ambiguity }) {
   const path = planQuestionsPath(root);
-  const current = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {};
+  const current = readPlanQuestions(root);
   const record = addQuestions(current, { gate: "plan", task, doubts: [{ step: "the session", ambiguity }] });
   writeJson(path, record);
   return record;

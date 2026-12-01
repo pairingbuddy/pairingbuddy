@@ -25,7 +25,7 @@ import { UnitStatusRefused, unitStatus as baseStatusOf } from "../shared-node/un
 import { remapCommits } from "../shared-node/rebase-map.mjs";
 import { UnitRefused, newTaskRecord, newUnit, renderBranch } from "../shared-node/unit.mjs";
 import { QuestionRefused, addQuestions, answeredQuestions, openQuestions } from "../shared-node/questions.mjs";
-import { SPIKE_SETUP_FILE, UnitConfigRefused, abandonRun, addPlanQuestion, acceptConfigInUnit, pinGitConfigInUnit, answerQuestionInUnit, clearQuestionsInUnit, settleQuestionInUnit, closeUnit, deferQuestionsInUnit, takePlanQuestions, endRun, keepRun, KEPT_RUNS, keptAcceptedConfigHash, unitIsOpen } from "../shared-node/unit-files.mjs";
+import { SPIKE_SETUP_FILE, UnitConfigRefused, abandonRun, addPlanQuestion, readPlanQuestions, acceptConfigInUnit, pinGitConfigInUnit, answerQuestionInUnit, clearQuestionsInUnit, settleQuestionInUnit, closeUnit, deferQuestionsInUnit, takePlanQuestions, endRun, keepRun, KEPT_RUNS, keptAcceptedConfigHash, unitIsOpen } from "../shared-node/unit-files.mjs";
 import { OUTPUT_MAX_BUFFER } from "../shared-node/output-buffer.mjs";
 import { CHANGED_FILE, CORPUS_FILE, GIT_ENV, SUBJECT_DIFF_FILE, boundDiff, buildCorpus, changedArgv, namedFiles, nearestFiles, parseChanged, parseTracked, repoRelative, subjectDiffArgv, subjectStatArgv, trackedFilesArgv } from "../shared-node/snapshot.mjs";
 import { RollbackRefused, pathsOfCommit, removeCreated, rollbackCommitted, rollbackUncommitted } from "../shared-node/rollback.mjs";
@@ -1088,15 +1088,24 @@ function questionAdd(args) {
   const text = at === -1 ? "" : args.slice(at + 1).join(" ").trim();
   if (at !== 0 || text === "") throw new UsageError(usage);
   const root = toplevel();
-  const counted = (record) => ({ ok: true, added: true, open: openQuestions(record).count });
   const path = ledgerPathOf(root);
   const task = existsSync(path) ? taskTitleOf(readLedger(path)) : "between tasks";
   if (!existsSync(unitPathOf(root))) {
     ensureRunRoot(root);
-    return counted(addPlanQuestion(root, { task: "the plan", ambiguity: text }));
+    const before = readPlanQuestions(root);
+    return addedOrMerged(before, addPlanQuestion(root, { task: "the plan", ambiguity: text }));
   }
+  const before = JSON.parse(readFileSync(unitPathOf(root), "utf8"));
   deferQuestionsInUnit(root, { gate: "session", task, doubts: [{ step: "the session", ambiguity: text }] });
-  return counted(JSON.parse(readFileSync(unitPathOf(root), "utf8")));
+  return addedOrMerged(before, JSON.parse(readFileSync(unitPathOf(root), "utf8")));
+}
+
+// What pb question add answers: the doubt was added, or it repeated open question n, which now counts it.
+function addedOrMerged(before, after) {
+  const open = openQuestions(after).count;
+  const was = before.questions ?? [];
+  const n = (after.questions ?? []).findIndex((question, i) => i < was.length && (question.asked ?? 1) !== (was[i].asked ?? 1)) + 1;
+  return n > 0 ? { ok: true, merged: true, n, open } : { ok: true, added: true, open };
 }
 
 // The config file's own object with the change made, checked as pb checks the file when it loads it. Throws a Refusal.

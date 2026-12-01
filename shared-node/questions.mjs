@@ -23,13 +23,36 @@ export function suggestedAnswers(options) {
     .slice(0, OPTIONS_KEPT);
 }
 
-// The unit with the gate's deferred doubts added, each with the gate and the task that raised it.
+// How alike two doubts' words must be to count as the same doubt asked again: the share of their words they have in
+// common, of all the words either uses. Set high on purpose, so only a near-verbatim repeat merges:
+// two distinct doubts from one step often name the same tests and files, and a wrong merge would hide a real question.
+export const SAME_DOUBT = 0.5;
+const wordsOf = (text) => new Set(String(text).toLowerCase().match(/[a-z0-9_]+/g) ?? []);
+function alike(a, b) {
+  const one = wordsOf(a);
+  const two = wordsOf(b);
+  const shared = [...one].filter((word) => two.has(word)).length;
+  const all = one.size + two.size - shared;
+  return all > 0 && shared / all >= SAME_DOUBT;
+}
+
+// The index of the open question a new doubt repeats: same gate, task and step, words alike. -1 when it is new.
+const repeatOf = (questions, question) =>
+  questions.findIndex((q) => !isAnswered(q) && q.gate === question.gate && q.task === question.task && q.step === question.step && alike(q.ambiguity, question.ambiguity));
+
+// The unit with the gate's deferred doubts added, each with the gate and the task that raised it. A doubt that repeats an
+// open question joins it instead: the question counts how often it was asked.
 export function addQuestions(unit, { gate, task, doubts }) {
-  const kept = Array.isArray(unit.questions) ? unit.questions : [];
-  const added = doubts.map(({ step, ambiguity, options }) => {
+  let kept = Array.isArray(unit.questions) ? unit.questions : [];
+  const added = [];
+  for (const { step, ambiguity, options } of doubts) {
     const suggested = suggestedAnswers(options);
-    return { gate, task: taskTitle(task), step, ambiguity, ...(suggested.length > 0 ? { options: suggested } : {}) };
-  });
+    const question = { gate, task: taskTitle(task), step, ambiguity, ...(suggested.length > 0 ? { options: suggested } : {}) };
+    const at = repeatOf([...kept, ...added], question);
+    if (at === -1) added.push(question);
+    else if (at < kept.length) kept = kept.map((q, i) => (i === at ? { ...q, asked: (q.asked ?? 1) + 1 } : q));
+    else added[at - kept.length] = { ...added[at - kept.length], asked: (added[at - kept.length].asked ?? 1) + 1 };
+  }
   const room = Math.max(0, QUESTIONS_KEPT - kept.length);
   const more = (unit.questionsMore ?? 0) + Math.max(0, added.length - room);
   return { ...unit, questions: [...kept, ...added.slice(0, room)], ...(more > 0 ? { questionsMore: more } : {}) };

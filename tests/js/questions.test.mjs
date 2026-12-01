@@ -54,6 +54,31 @@ describe("the unit's questions list", () => {
   });
 });
 
+describe("a doubt asked again", () => {
+  const ask = (record, task, ambiguity, step = "tidying the code") => addQuestions(record, { gate: "G:task-end", task, doubts: [{ step, ambiguity }] });
+
+  test("the same doubt from the same step of the same task joins the open question and counts the repeat", () => {
+    const once = ask(unit(), "Task 1: one", "Should worktree_root move into DEFAULTS? Two older tests pin the other way.");
+
+    const twice = ask(once, "Task 1: one", "Should worktree_root move into DEFAULTS? The two older tests pin it the other way.");
+
+    assert.equal(twice.questions.length, 1);
+    assert.equal(twice.questions[0].asked, 2);
+    assert.equal(twice.questions[0].ambiguity, "Should worktree_root move into DEFAULTS? Two older tests pin the other way.");
+  });
+
+  test("the same words from another task, or a different doubt from the same step, stay separate questions", () => {
+    const once = ask(unit(), "Task 1: one", "Should worktree_root move into DEFAULTS? Two older tests pin the other way.");
+
+    const other = ask(once, "Task 2: two", "Should worktree_root move into DEFAULTS? Two older tests pin the other way.");
+    const different = ask(once, "Task 1: one", "Is resolveWorktreeRoot used only by tests, and should it go?");
+
+    assert.equal(other.questions.length, 2);
+    assert.equal(different.questions.length, 2);
+    assert.equal("asked" in other.questions[0], false);
+  });
+});
+
 describe("answering a question for you", () => {
   test("an answered question leaves the open count but stays on the list with its answer", async () => {
     const { answerQuestion } = await import("../../shared-node/questions.mjs");

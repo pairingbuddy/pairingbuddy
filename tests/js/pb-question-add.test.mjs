@@ -26,3 +26,16 @@ test("adds the session's doubt to the open unit's questions, with the task it ar
   assert.equal(question.step, "the session");
   assert.equal(typeof question.task, "string");
 });
+
+test("a doubt the session already raised joins its open question: nothing is added, and the answer names the question", () => {
+  const repo = makeRepo();
+  openUnit(repo);
+  pb(repo, "question", "add", "--text", "Should", "the", "report", "count", "re-runs?");
+
+  const { code, stdout, stderr } = pb(repo, "question", "add", "--text", "Should", "the", "report", "count", "the", "re-runs?");
+
+  assert.equal(code, 0, stderr);
+  assert.deepEqual(JSON.parse(stdout), { ok: true, merged: true, n: 1, open: 1 });
+  assert.equal(unitOf(repo).questions.length, 1);
+  assert.equal(unitOf(repo).questions[0].asked, 2);
+});
