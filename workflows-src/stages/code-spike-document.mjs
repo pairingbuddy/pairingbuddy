@@ -46,7 +46,7 @@ phase(role);
 
 const pbKey = buildKey({ stage, role, item: null, round: 1, attempt: args.attempt });
 const label = buildLabel({ stage, phase: null, role, item: null, round: 1 });
-const paths = { spike: state.spike, findings: state.findings, human_guidance: '.pairingbuddy/human-guidance.json' };
+const paths = { spike: state.spike, findings: state.findings, human_guidance: statePath('.pairingbuddy/human-guidance.json') };
 
 const prompt = [
   'Write up the spike below. The paths are your inputs.',
@@ -64,7 +64,7 @@ const result = await pbAgent(prompt, { agentType: `pairingbuddy:${role}`, label,
 const snapshot = await runCommands(stage, ['snapshot'], { round: nextRound() });
 const { paths: corpus, rolledBack } = snapshotResult(snapshot);
 
-const draft = `.pairingbuddy/run/task/artifacts/${pbKey}.json`;
+const draft = statePath(`.pairingbuddy/run/task/artifacts/${pbKey}.json`);
 
 // Spawns that are not lens agents: the state runners actually spawned, the writer and the snapshot runner (already spawned), and the runner for the write and finish (still to come).
 const reserved = stateRuns + 3;

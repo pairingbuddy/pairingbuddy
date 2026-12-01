@@ -26,6 +26,10 @@ const toolRuleFor = (agentType) => (CONFINED_AGENT_TYPES.includes(agentType) ? C
 const PATH_BASE = args.worktree === undefined ? 'the project root' : args.worktree;
 const PATH_RULE = `Every path in this prompt that does not start with / is relative to ${PATH_BASE}, your working directory: read and write it there, never under a skill's base directory or the plugin folder.`;
 
+// A path under .pairingbuddy/. A unit with a worktree keeps that state in the run root (args.root), while its agents work
+// in the worktree, so there the path is absolute against the root; with no root it stays relative to the project root.
+const statePath = (path) => (args.root === undefined ? path : `${args.root.replace(/\/+$/, '')}/${path}`);
+
 // Every agent a stage spawns goes through here, so each prompt opens with the tool rule and the path rule. They go first, so
 // a data block stays the prompt's last lines. A unit with a worktree gets every agent spawned there (args.worktree is its path).
 const pbAgent = (prompt, options) => agent(`${toolRuleFor(options?.agentType)}\n${PATH_RULE}\n\n${prompt}`, args.worktree === undefined ? options : { ...options, cwd: args.worktree });

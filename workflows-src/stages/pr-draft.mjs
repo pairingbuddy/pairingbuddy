@@ -27,14 +27,14 @@ const ROUND = { draft: 1, snapshot: 1, lint: 2, finish: 3 };
 const pbKey = buildKey({ stage, role, item: null, round: ROUND.draft, attempt: args.attempt });
 const label = buildLabel({ stage, phase: null, role, item: null, round: ROUND.draft });
 const paths = {
-  unit: '.pairingbuddy/run/unit.json',
-  git_config: '.pairingbuddy/git-config.json',
-  human_guidance: '.pairingbuddy/human-guidance.json',
+  unit: statePath('.pairingbuddy/run/unit.json'),
+  git_config: statePath('.pairingbuddy/git-config.json'),
+  human_guidance: statePath('.pairingbuddy/human-guidance.json'),
   // The labels the repo has (pb run open writes it; labels is null when gh could not list them).
-  repo_labels: '.pairingbuddy/run/task/repo-labels.json',
+  repo_labels: statePath('.pairingbuddy/run/task/repo-labels.json'),
   // A refresh run has no unit record, so its agents read these instead.
-  refresh: '.pairingbuddy/run/refresh.json',
-  old_body: '.pairingbuddy/run/refresh-body.md',
+  refresh: statePath('.pairingbuddy/run/refresh.json'),
+  old_body: statePath('.pairingbuddy/run/refresh-body.md'),
 };
 
 const prompt = [
@@ -57,7 +57,7 @@ const { paths: corpus, rolledBack } = snapshotResult(snapshot);
 const reserved = 4;
 const maxAgents = STAGES.stageMaxAgents[stage] ?? STAGES.maxAgents;
 const agentBudget = maxAgents - reserved;
-const draftPath = `.pairingbuddy/run/task/artifacts/${pbKey}.json`;
+const draftPath = statePath(`.pairingbuddy/run/task/artifacts/${pbKey}.json`);
 
 // The redraft is the same for lint failures and lens findings: only the draft it starts from differs.
 const redraftFix = (before) => ({
@@ -125,10 +125,10 @@ if (!lintBudgetEnded) {
     : { spawned: lintLoop.spawned, priorRollbacks: lintLoop.failedAttempts, priorLintMisses: lintLoop.lintMisses, priorAttempts: lintLoop.attempts, priorLessons: lintLoop.lessons };
   // The lenses get the files' paths, not the draft's contents, so each lens reads what it needs itself.
   const lensSubject = {
-    pr_body: '.pairingbuddy/run/pr-body.md',
+    pr_body: statePath('.pairingbuddy/run/pr-body.md'),
     draft: lastGoodDraft,
     unit: paths.unit,
-    subject_diff: '.pairingbuddy/run/subject.diff',
+    subject_diff: statePath('.pairingbuddy/run/subject.diff'),
     refresh: paths.refresh,
     old_body: paths.old_body,
   };

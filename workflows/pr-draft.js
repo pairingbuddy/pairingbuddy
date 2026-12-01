@@ -1024,7 +1024,7 @@ const TESTS_FAILED = /^pb: the tests failed, so nothing was committed/m;
 const HOOK_REFUSED = /^pb: the commit hook refused the fix, so nothing was committed/m;
 // pb refused what the fixer returned (an empty commit subject, say): the fixer's mistake too, rolled back and retried.
 const RETURN_REFUSED = /^pb: the fix's return was refused, so nothing was committed/m;
-const FIX_DIFF_PATH = '.pairingbuddy/run/fix.diff';
+const fixDiffPath = () => statePath('.pairingbuddy/run/fix.diff');
 // Survivors grouped by the lens that found them (lensOfFinding), in survivor order, as g1, g2, ...
 function fixGroupsOf(survivors) {
   const byLens = new Map();
@@ -1035,7 +1035,7 @@ function fixGroupsOf(survivors) {
   return [...byLens].map(([lens, findings], i) => ({ id: `g${i + 1}`, lens, findings }));
 }
 
-const fixArtifactPathOf = (key) => `.pairingbuddy/run/task/artifacts/${key}.json`;
+const fixArtifactPathOf = (key) => statePath(`.pairingbuddy/run/task/artifacts/${key}.json`);
 
 // One fix attempt for attempt.group; attempt is { group, fixAttempt, notes, failedAttempts, before, artifactMode, retry, mustChangeApproach, rejectedApproaches (default []) }.
 // Returns { outcome, key }; red, lint-failed, rejected, repeated and kept also return the fix's approach, rejected also returns the verdict, and kept in artifact mode also returns the kept artifact's path and the fix's return (the artifact itself).
@@ -1108,7 +1108,7 @@ async function fixGroup(config, attempt, spent) {
     if (group.lens === LINT_LENS) return { outcome: 'kept', key, approach, checked: true, artifact: fixArtifactPathOf(key), final: fixed };
   }
   spent.count += 1;
-  const diff = artifactMode ? { before, after: fixArtifactPathOf(key) } : { fix_diff: FIX_DIFF_PATH };
+  const diff = artifactMode ? { before, after: fixArtifactPathOf(key) } : { fix_diff: fixDiffPath() };
   const verdict = await courseCheck({ stage: config.stage, attempt: config.attempt, group, fixAttempt, rollbacks: failedAttempts + (attempt.lintMisses ?? 0), diff, schema: config.checkSchema });
   if (verdict === null) return { outcome: 'failed', key };
   if (verdict.verdict !== 'better') return { outcome: 'rejected', key, verdict, approach };
@@ -1365,6 +1365,10 @@ const toolRuleFor = (agentType) => (CONFINED_AGENT_TYPES.includes(agentType) ? C
 const PATH_BASE = args.worktree === undefined ? 'the project root' : args.worktree;
 const PATH_RULE = `Every path in this prompt that does not start with / is relative to ${PATH_BASE}, your working directory: read and write it there, never under a skill's base directory or the plugin folder.`;
 
+// A path under .pairingbuddy/. A unit with a worktree keeps that state in the run root (args.root), while its agents work
+// in the worktree, so there the path is absolute against the root; with no root it stays relative to the project root.
+const statePath = (path) => (args.root === undefined ? path : `${args.root.replace(/\/+$/, '')}/${path}`);
+
 // Every agent a stage spawns goes through here, so each prompt opens with the tool rule and the path rule. They go first, so
 // a data block stays the prompt's last lines. A unit with a worktree gets every agent spawned there (args.worktree is its path).
 const pbAgent = (prompt, options) => agent(`${toolRuleFor(options?.agentType)}\n${PATH_RULE}\n\n${prompt}`, args.worktree === undefined ? options : { ...options, cwd: args.worktree });
@@ -1400,10 +1404,9 @@ function isBrokenRelay(relay) {
 
 // The refusal a retry is shown. A runner can relay a refused checkpoint as exit 1 with no output (live S4 run), which
 // tells the retry nothing; pb kept the refusal itself, so the retry is pointed at that record instead.
-const LAST_REFUSAL_PATH = '.pairingbuddy/run/task/last-refusal.json';
 function refusalText(output) {
   const text = output ?? '';
-  return text.trim() === '' ? `The runner lost pb's words. pb kept the refusal: read ${LAST_REFUSAL_PATH}, whose text and summary say what to fix.` : text;
+  return text.trim() === '' ? `The runner lost pb's words. pb kept the refusal: read ${statePath('.pairingbuddy/run/task/last-refusal.json')}, whose text and summary say what to fix.` : text;
 }
 
 // The corpus is what pb snapshot found, relayed by the runner as the JSON the CLI printed. A snapshot that failed is no
@@ -1835,14 +1838,14 @@ const ROUND = { draft: 1, snapshot: 1, lint: 2, finish: 3 };
 const pbKey = buildKey({ stage, role, item: null, round: ROUND.draft, attempt: args.attempt });
 const label = buildLabel({ stage, phase: null, role, item: null, round: ROUND.draft });
 const paths = {
-  unit: '.pairingbuddy/run/unit.json',
-  git_config: '.pairingbuddy/git-config.json',
-  human_guidance: '.pairingbuddy/human-guidance.json',
+  unit: statePath('.pairingbuddy/run/unit.json'),
+  git_config: statePath('.pairingbuddy/git-config.json'),
+  human_guidance: statePath('.pairingbuddy/human-guidance.json'),
   // The labels the repo has (pb run open writes it; labels is null when gh could not list them).
-  repo_labels: '.pairingbuddy/run/task/repo-labels.json',
+  repo_labels: statePath('.pairingbuddy/run/task/repo-labels.json'),
   // A refresh run has no unit record, so its agents read these instead.
-  refresh: '.pairingbuddy/run/refresh.json',
-  old_body: '.pairingbuddy/run/refresh-body.md',
+  refresh: statePath('.pairingbuddy/run/refresh.json'),
+  old_body: statePath('.pairingbuddy/run/refresh-body.md'),
 };
 
 const prompt = [
@@ -1865,7 +1868,7 @@ const { paths: corpus, rolledBack } = snapshotResult(snapshot);
 const reserved = 4;
 const maxAgents = STAGES.stageMaxAgents[stage] ?? STAGES.maxAgents;
 const agentBudget = maxAgents - reserved;
-const draftPath = `.pairingbuddy/run/task/artifacts/${pbKey}.json`;
+const draftPath = statePath(`.pairingbuddy/run/task/artifacts/${pbKey}.json`);
 
 // The redraft is the same for lint failures and lens findings: only the draft it starts from differs.
 const redraftFix = (before) => ({
@@ -1933,10 +1936,10 @@ if (!lintBudgetEnded) {
     : { spawned: lintLoop.spawned, priorRollbacks: lintLoop.failedAttempts, priorLintMisses: lintLoop.lintMisses, priorAttempts: lintLoop.attempts, priorLessons: lintLoop.lessons };
   // The lenses get the files' paths, not the draft's contents, so each lens reads what it needs itself.
   const lensSubject = {
-    pr_body: '.pairingbuddy/run/pr-body.md',
+    pr_body: statePath('.pairingbuddy/run/pr-body.md'),
     draft: lastGoodDraft,
     unit: paths.unit,
-    subject_diff: '.pairingbuddy/run/subject.diff',
+    subject_diff: statePath('.pairingbuddy/run/subject.diff'),
     refresh: paths.refresh,
     old_body: paths.old_body,
   };

@@ -19,7 +19,7 @@ const SCHEMAS = { 'refactor-code': REFACTOR_CODE_SCHEMA, 'refactor-tests': REFAC
 const NO_STOP_NEEDED = 'run-stopped';
 // Only the CLI's own first word counts: a refusal also quotes the test's output, which can say anything.
 const RUN_STOPPED = /^pb: the run (?:has )?stopped/m;
-const paths = { test_config: '.pairingbuddy/test-config.json', human_guidance: '.pairingbuddy/human-guidance.json' };
+const paths = { test_config: statePath('.pairingbuddy/test-config.json'), human_guidance: statePath('.pairingbuddy/human-guidance.json') };
 
 // Each item has its own run of runner rounds, so no two runner calls share a key.
 const runnerRounds = {};

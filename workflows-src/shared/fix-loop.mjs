@@ -31,7 +31,7 @@ const TESTS_FAILED = /^pb: the tests failed, so nothing was committed/m;
 const HOOK_REFUSED = /^pb: the commit hook refused the fix, so nothing was committed/m;
 // pb refused what the fixer returned (an empty commit subject, say): the fixer's mistake too, rolled back and retried.
 const RETURN_REFUSED = /^pb: the fix's return was refused, so nothing was committed/m;
-const FIX_DIFF_PATH = '.pairingbuddy/run/fix.diff';
+const fixDiffPath = () => statePath('.pairingbuddy/run/fix.diff');
 // Survivors grouped by the lens that found them (lensOfFinding), in survivor order, as g1, g2, ...
 function fixGroupsOf(survivors) {
   const byLens = new Map();
@@ -42,7 +42,7 @@ function fixGroupsOf(survivors) {
   return [...byLens].map(([lens, findings], i) => ({ id: `g${i + 1}`, lens, findings }));
 }
 
-const fixArtifactPathOf = (key) => `.pairingbuddy/run/task/artifacts/${key}.json`;
+const fixArtifactPathOf = (key) => statePath(`.pairingbuddy/run/task/artifacts/${key}.json`);
 
 // One fix attempt for attempt.group; attempt is { group, fixAttempt, notes, failedAttempts, before, artifactMode, retry, mustChangeApproach, rejectedApproaches (default []) }.
 // Returns { outcome, key }; red, lint-failed, rejected, repeated and kept also return the fix's approach, rejected also returns the verdict, and kept in artifact mode also returns the kept artifact's path and the fix's return (the artifact itself).
@@ -115,7 +115,7 @@ async function fixGroup(config, attempt, spent) {
     if (group.lens === LINT_LENS) return { outcome: 'kept', key, approach, checked: true, artifact: fixArtifactPathOf(key), final: fixed };
   }
   spent.count += 1;
-  const diff = artifactMode ? { before, after: fixArtifactPathOf(key) } : { fix_diff: FIX_DIFF_PATH };
+  const diff = artifactMode ? { before, after: fixArtifactPathOf(key) } : { fix_diff: fixDiffPath() };
   const verdict = await courseCheck({ stage: config.stage, attempt: config.attempt, group, fixAttempt, rollbacks: failedAttempts + (attempt.lintMisses ?? 0), diff, schema: config.checkSchema });
   if (verdict === null) return { outcome: 'failed', key };
   if (verdict.verdict !== 'better') return { outcome: 'rejected', key, verdict, approach };

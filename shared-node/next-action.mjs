@@ -15,6 +15,7 @@ import { HUMAN_WAIT_FILE, pendingProposals, withHumanWait } from "./human-wait.m
 import { CRASH_FILE, crashAction, withCrash } from "./crash.mjs";
 import { unitStatusRunning } from "./unit-status-mark.mjs";
 import { unitReadyToPublish } from "./next-unit.mjs";
+import { unitWorktreeOf } from "./unit-worktree.mjs";
 
 function nextStep(contract, ledger) {
   if (isStageActive(ledger)) return null;
@@ -42,17 +43,25 @@ const isStranded = (ledger) => isStageUnstarted(ledger) && startLeaseSecondsLeft
 const isRunning = (ledger) => isStageActive(ledger) && ledger.stop === null && !isStranded(ledger);
 
 // The full args, because the gate denies a start without them. A run that stored no task has none to give.
-function startAction({ stage, attempt }, pluginRoot, task) {
-  const start = (args) => `Start the workflow pairingbuddy:${stage} by name with the args ${JSON.stringify(args)}.`;
-  if (task === "") return `${start({ attempt, pluginRoot })} This run stored no task, so add the human's task as args.task, an object with a description.`;
-  return start({ attempt, pluginRoot, task: { description: task } });
+// A unit with a worktree has its agents work there while the run's state stays in the root, so the workflow is told both:
+// args.worktree is where it spawns agents, args.root is the base of its state paths. A unit with no worktree gets neither.
+function placementOf(root) {
+  const worktree = unitWorktreeOf(root);
+  return worktree === null ? {} : { root, worktree };
 }
 
-function activeAction(ledger, pluginRoot) {
+function startAction({ stage, attempt }, pluginRoot, task, root) {
+  const start = (args) => `Start the workflow pairingbuddy:${stage} by name with the args ${JSON.stringify(args)}.`;
+  const base = { attempt, pluginRoot, ...placementOf(root) };
+  if (task === "") return `${start(base)} This run stored no task, so add the human's task as args.task, an object with a description.`;
+  return start({ ...base, task: { description: task } });
+}
+
+function activeAction(ledger, pluginRoot, root) {
   const { name, attempt } = ledger.stage;
   const clears = `${pbCommand("stage fail")} clears the stage.`;
-  if (isStranded(ledger)) return `Stage ${name} has no recorded run and its start lease is over, so its workflow never started. ${startAction({ stage: name, attempt }, pluginRoot, ledger.task)} If it cannot start, ${clears}`;
-  if (isStageUnstarted(ledger)) return `Stage ${name} is active on ${stageRun(attempt)} with no recorded workflow yet. If its Workflow call was declined or failed before it ran, run ${pbCommand("stage release")} to free the start now. Then: ${startAction({ stage: name, attempt }, pluginRoot, ledger.task)} Otherwise wait for its workflow.`;
+  if (isStranded(ledger)) return `Stage ${name} has no recorded run and its start lease is over, so its workflow never started. ${startAction({ stage: name, attempt }, pluginRoot, ledger.task, root)} If it cannot start, ${clears}`;
+  if (isStageUnstarted(ledger)) return `Stage ${name} is active on ${stageRun(attempt)} with no recorded workflow yet. If its Workflow call was declined or failed before it ran, run ${pbCommand("stage release")} to free the start now. Then: ${startAction({ stage: name, attempt }, pluginRoot, ledger.task, root)} Otherwise wait for its workflow.`;
   return `Stage ${name} is active on ${stageRun(attempt)}. Wait for its workflow. If that workflow was killed or refused to start, ${clears}`;
 }
 
@@ -89,7 +98,7 @@ export function nextAction(contract, ledger, root, pluginRoot) {
   if (answered?.answer === "stop") return `The human answered stop at ${plainGate(answered.name)}, so the run stays stopped. Report ${pbCommand("status")} to them and go no further. Only if they say they want to go on, run ${pbCommand("gate eval")}: it gives the question that asks them, and only their answer lifts the stop.`;
   if (answered !== undefined) return `The human answered ${answered.answer} at ${plainGate(answered.name)}. Only they can go on: ask them to type ${humanCommand(root, `approve ${answered.name}`)}`;
   if (ledger.stop !== null) return `The run has stopped: ${stopCause(ledger.stop)} Nothing skips a stop, so report ${pbCommand("status")} to the human and go no further. Only if they say to go on, ${pbCommand("stage fail")} clears it.`;
-  if (isStageActive(ledger)) return activeAction(ledger, pluginRoot);
+  if (isStageActive(ledger)) return activeAction(ledger, pluginRoot, root);
   if (ledger.needsHuman?.gate === CONFIG_GATE) return `The run is waiting on the human: ${CONFIG_WAIT_LINE}. ${askHuman(root, CONFIG_GATE, ledger.needsHuman.question, humanCommand(root, TYPED_FALLBACKS[CONFIG_GATE]))}`;
   if (ledger.needsHuman !== null) {
     const { gate, reason } = ledger.needsHuman;
@@ -99,7 +108,7 @@ export function nextAction(contract, ledger, root, pluginRoot) {
   if (gate !== undefined) return `Gate ${gate.name} is due. Run ${pbCommand("gate eval")}.`;
   const step = nextStep(contract, ledger);
   if (ledger.taskType === "spike" && !existsSync(join(root, ".pairingbuddy", "run", "task", SPIKE_SETUP_FILE))) return `The task is a spike and its setup is not recorded yet. Run the setting-up-spike skill in this conversation, then run ${pbCommand("spike setup")}, then run ${pbCommand("status --action")} again.`;
-  if (step !== null) return startAction(step, pluginRoot, ledger.task);
+  if (step !== null) return startAction(step, pluginRoot, ledger.task, root);
   if (finishVerb !== null) {
     if (!isPublishApproved(ledger)) return `Gate ${PUBLISH_GATE} is due. Run ${pbCommand("gate eval")}.`;
     const publishFailures = ledger.retries?.publish?.used ?? 0;

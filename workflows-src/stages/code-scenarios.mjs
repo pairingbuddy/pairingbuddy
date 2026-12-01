@@ -24,7 +24,7 @@ phase(role);
 
 const pbKey = buildKey({ stage, role, item: null, round: 1, attempt: args.attempt });
 const label = buildLabel({ stage, phase: null, role, item: null, round: 1 });
-const paths = { test_config: '.pairingbuddy/test-config.json', human_guidance: '.pairingbuddy/human-guidance.json' };
+const paths = { test_config: statePath('.pairingbuddy/test-config.json'), human_guidance: statePath('.pairingbuddy/human-guidance.json') };
 
 const prompt = [
   'Enumerate the scenarios and test cases for the task below. The paths are your inputs.',
@@ -58,7 +58,7 @@ const lensResult = await lensAttack({
     schemaByAgentType: { [`pairingbuddy:${role}`]: RESULT_SCHEMA },
     instruction: 'Revise the scenarios at the scenarios path to resolve the findings below. Change only what the findings name.',
     paths,
-    before: `.pairingbuddy/run/task/artifacts/${pbKey}.json`,
+    before: statePath(`.pairingbuddy/run/task/artifacts/${pbKey}.json`),
   },
 });
 

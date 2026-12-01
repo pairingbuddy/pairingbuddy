@@ -458,7 +458,7 @@ const TESTS_FAILED = /^pb: the tests failed, so nothing was committed/m;
 const HOOK_REFUSED = /^pb: the commit hook refused the fix, so nothing was committed/m;
 // pb refused what the fixer returned (an empty commit subject, say): the fixer's mistake too, rolled back and retried.
 const RETURN_REFUSED = /^pb: the fix's return was refused, so nothing was committed/m;
-const FIX_DIFF_PATH = '.pairingbuddy/run/fix.diff';
+const fixDiffPath = () => statePath('.pairingbuddy/run/fix.diff');
 // Survivors grouped by the lens that found them (lensOfFinding), in survivor order, as g1, g2, ...
 function fixGroupsOf(survivors) {
   const byLens = new Map();
@@ -469,7 +469,7 @@ function fixGroupsOf(survivors) {
   return [...byLens].map(([lens, findings], i) => ({ id: `g${i + 1}`, lens, findings }));
 }
 
-const fixArtifactPathOf = (key) => `.pairingbuddy/run/task/artifacts/${key}.json`;
+const fixArtifactPathOf = (key) => statePath(`.pairingbuddy/run/task/artifacts/${key}.json`);
 
 // One fix attempt for attempt.group; attempt is { group, fixAttempt, notes, failedAttempts, before, artifactMode, retry, mustChangeApproach, rejectedApproaches (default []) }.
 // Returns { outcome, key }; red, lint-failed, rejected, repeated and kept also return the fix's approach, rejected also returns the verdict, and kept in artifact mode also returns the kept artifact's path and the fix's return (the artifact itself).
@@ -542,7 +542,7 @@ async function fixGroup(config, attempt, spent) {
     if (group.lens === LINT_LENS) return { outcome: 'kept', key, approach, checked: true, artifact: fixArtifactPathOf(key), final: fixed };
   }
   spent.count += 1;
-  const diff = artifactMode ? { before, after: fixArtifactPathOf(key) } : { fix_diff: FIX_DIFF_PATH };
+  const diff = artifactMode ? { before, after: fixArtifactPathOf(key) } : { fix_diff: fixDiffPath() };
   const verdict = await courseCheck({ stage: config.stage, attempt: config.attempt, group, fixAttempt, rollbacks: failedAttempts + (attempt.lintMisses ?? 0), diff, schema: config.checkSchema });
   if (verdict === null) return { outcome: 'failed', key };
   if (verdict.verdict !== 'better') return { outcome: 'rejected', key, verdict, approach };
@@ -799,6 +799,10 @@ const toolRuleFor = (agentType) => (CONFINED_AGENT_TYPES.includes(agentType) ? C
 const PATH_BASE = args.worktree === undefined ? 'the project root' : args.worktree;
 const PATH_RULE = `Every path in this prompt that does not start with / is relative to ${PATH_BASE}, your working directory: read and write it there, never under a skill's base directory or the plugin folder.`;
 
+// A path under .pairingbuddy/. A unit with a worktree keeps that state in the run root (args.root), while its agents work
+// in the worktree, so there the path is absolute against the root; with no root it stays relative to the project root.
+const statePath = (path) => (args.root === undefined ? path : `${args.root.replace(/\/+$/, '')}/${path}`);
+
 // Every agent a stage spawns goes through here, so each prompt opens with the tool rule and the path rule. They go first, so
 // a data block stays the prompt's last lines. A unit with a worktree gets every agent spawned there (args.worktree is its path).
 const pbAgent = (prompt, options) => agent(`${toolRuleFor(options?.agentType)}\n${PATH_RULE}\n\n${prompt}`, args.worktree === undefined ? options : { ...options, cwd: args.worktree });
@@ -834,10 +838,9 @@ function isBrokenRelay(relay) {
 
 // The refusal a retry is shown. A runner can relay a refused checkpoint as exit 1 with no output (live S4 run), which
 // tells the retry nothing; pb kept the refusal itself, so the retry is pointed at that record instead.
-const LAST_REFUSAL_PATH = '.pairingbuddy/run/task/last-refusal.json';
 function refusalText(output) {
   const text = output ?? '';
-  return text.trim() === '' ? `The runner lost pb's words. pb kept the refusal: read ${LAST_REFUSAL_PATH}, whose text and summary say what to fix.` : text;
+  return text.trim() === '' ? `The runner lost pb's words. pb kept the refusal: read ${statePath('.pairingbuddy/run/task/last-refusal.json')}, whose text and summary say what to fix.` : text;
 }
 
 // The corpus is what pb snapshot found, relayed by the runner as the JSON the CLI printed. A snapshot that failed is no
@@ -1140,7 +1143,7 @@ const maxAgents = STAGES.stageMaxAgents[stage] ?? STAGES.maxAgents;
 const NO_STOP_NEEDED = 'run-stopped';
 // Only the CLI's own first word counts: a refusal also quotes the test's output, which can say anything.
 const RUN_STOPPED = /^pb: the run (?:has )?stopped/m;
-const paths = { human_guidance: '.pairingbuddy/human-guidance.json' };
+const paths = { human_guidance: statePath('.pairingbuddy/human-guidance.json') };
 
 const runnerRounds = {};
 const nextRunnerRound = (item) => {

@@ -31,7 +31,8 @@ Reads from `.pairingbuddy/test-config.json`:
     }
   },
   "default_runner": "string (runner_id to use when not specified)",
-  "lint_commands": ["optional array of strings (lint and format checks the full suite runs after the tests, check-only)"]
+  "lint_commands": ["optional array of strings (lint and format checks the full suite runs after the tests, check-only)"],
+  "setup_commands": ["optional array of strings (commands that run once in a fresh unit worktree, such as an install step)"]
 }
 ```
 

@@ -18,7 +18,7 @@ const maxAgents = STAGES.stageMaxAgents[stage] ?? STAGES.maxAgents;
 const NO_STOP_NEEDED = 'run-stopped';
 // Only the CLI's own first word counts: a refusal also quotes the test's output, which can say anything.
 const RUN_STOPPED = /^pb: the run (?:has )?stopped/m;
-const paths = { human_guidance: '.pairingbuddy/human-guidance.json' };
+const paths = { human_guidance: statePath('.pairingbuddy/human-guidance.json') };
 
 const runnerRounds = {};
 const nextRunnerRound = (item) => {
