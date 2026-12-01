@@ -2615,9 +2615,14 @@ function assertGreenRunStands(root, path, ledger) {
   throw new Refusal(`${moved}, so the task cannot end yet. The run was sent back to the ${plainName(full.stage)}, which runs the full suite again on HEAD: run ${pbCommand("status --action")} and start the stage it names, then run ${pbCommand("task end")} again`);
 }
 
-function assertCleanTree(root, outcome = "the task cannot end") {
+// With the green run passed in, a dirty tree that is exactly what the run tested says so: committing it keeps the run
+// (assertGreenRunStands), so the session can commit it without asking anyone.
+function assertCleanTree(root, outcome = "the task cannot end", full = undefined) {
   const remaining = remainingFiles(root);
-  if (remaining.length > 0) throw new Refusal(`the tree is dirty, so ${outcome}. Commit or remove these, nothing was touched: ${remaining.join(", ")}`);
+  if (remaining.length === 0) return;
+  const tested = full?.passed === true && full.tree !== undefined && full.tree === workingTreeOf(root);
+  const keeps = tested ? " The full suite ran on these changes, so committing them keeps its green run." : "";
+  throw new Refusal(`the tree is dirty, so ${outcome}. Commit or remove these, nothing was touched: ${remaining.join(", ")}.${keeps}`);
 }
 
 function tickedPlan(root, { path, title }) {
@@ -2746,7 +2751,7 @@ function taskEnd(args) {
   assertTaskFinished(ledger);
   assertCommitsOnHead(root, ledger);
   assertGreenRunStands(root, path, ledger);
-  assertCleanTree(root);
+  assertCleanTree(root, undefined, ledger.tests.full);
   const opened = readUnitForRecord(root, ledger);
   assertConfigChangeInGlobs(root, path, ledger, opened);
   const plan = tickedPlan(root, ledger.plan);

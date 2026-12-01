@@ -360,6 +360,29 @@ describe("what the ledger recorded must still stand", IN_PARALLEL, () => {
     ok(repo);
   });
 
+  // The session cannot tell whether committing a leftover is safe; pb can, from the tree the green run recorded.
+  test("a dirty tree the green run ran on says committing it keeps the run", () => {
+    const repo = makeRepo({ ledger: FINISHED });
+    writeFileSync(join(repo.dir, "a.txt"), "left uncommitted\n");
+    assert.equal(pb(repo, "test", "--full").status, 0);
+
+    const result = taskEnd(repo);
+
+    assertRefused(result, /a\.txt/);
+    assert.match(result.stderr, /The full suite ran on these changes, so committing them keeps its green run/);
+  });
+
+  test("a dirty tree the green run did not run on says nothing about keeping the run", () => {
+    const repo = makeRepo({ ledger: FINISHED });
+    assert.equal(pb(repo, "test", "--full").status, 0);
+    writeFileSync(join(repo.dir, "a.txt"), "changed after the run\n");
+
+    const result = taskEnd(repo);
+
+    assertRefused(result, /a\.txt/);
+    assert.doesNotMatch(result.stderr, /keeps its green run/);
+  });
+
   test("the commit check comes before the dirty tree, so a reset is named first", () => {
     const repo = makeRepo();
     const lost = committed(repo);
