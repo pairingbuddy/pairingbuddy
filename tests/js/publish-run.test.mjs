@@ -740,7 +740,14 @@ test("fixture-keeps-recorded-worktree", () => {
 });
 
 test("fixture-has-no-stand-in-detached-worktree", () => {
-  throw new Error("not implemented: fixture-has-no-stand-in-detached-worktree");
+  const { repo } = publishRun({ approve: false });
+
+  const entries = listedWorktrees(repo).join("\n").split("\n\n").filter(Boolean);
+  const extras = entries.filter((entry) => !entry.startsWith(`worktree ${repo.rootDir}\n`));
+
+  assert.equal(extras.length, 1, "the unit's worktree is the only worktree besides the root");
+  assert.ok(extras[0].startsWith(`worktree ${repo.dir}\n`), "that worktree is the one pb unit open made");
+  assert.equal(entries.filter((entry) => /^detached$/m.test(entry)).length, 0, "no worktree is detached");
 });
 
 test("fixture-no-dropRecordedWorktree-in-unit-end-tests", () => {
