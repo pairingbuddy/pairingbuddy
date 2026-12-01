@@ -3,7 +3,7 @@
 import "./isolated-tmpdir.mjs";
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -1137,7 +1137,17 @@ test("publish-succeeds-root-on-main", () => {
 });
 
 test("publish-removes-worktree-keeps-reports", () => {
-  throw new Error("not implemented: publish-removes-worktree-keeps-reports");
+  const unit = publishableUnit({ endsWorktree: true });
+  const worktree = readUnitRecord(unit.repo).worktree;
+  const rootReports = join(unit.repo.rootDir, ".pairingbuddy", "reports", "runs");
+  assert.ok(existsSync(worktree), "the unit's worktree exists before publish");
+
+  const { result } = publishUnit(unit);
+
+  assert.equal(result.code, 0, `pb publish: ${result.stderr}`);
+  assert.equal(existsSync(worktree), false, "pb publish removed the unit's worktree");
+  assert.ok(existsSync(rootReports), "the root's .pairingbuddy/reports/runs is still there");
+  assert.ok(readdirSync(rootReports).length > 0, "the ended run's report is in the root's .pairingbuddy/ after the worktree is gone");
 });
 
 test("publish-leaves-root-on-main", () => {
