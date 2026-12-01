@@ -14,7 +14,8 @@ import { checkboxes } from "./plan-boxes.mjs";
 import { bindSession, sessionsDirectory } from "./run-root.mjs";
 import { PLUGIN_ROOT, PREFIX, bundleHash, bundlePath, calledStage, matchesBundle, suppliedScripts, workflowName } from "./stage-calls.mjs";
 import { graphFor, isStageActive, isStageUnstarted, loadStages, nextAttempt, nextStage, pipelineAgents, startLeaseSecondsLeft } from "./stages.mjs";
-import { disguisesPb, pbInvocations, pbWithEnvironment, shellCommands } from "./shell-calls.mjs";
+import { disguisesPb, pbInvocations, pbWithEnvironment } from "./shell-calls.mjs";
+import { writtenPaths } from "./shell-writes.mjs";
 import { shellWord } from "./shell-word.mjs";
 import { STAGE_STOP_REASONS } from "./stop-codes.mjs";
 import { SHIM_DIR, VERB_CLASSES, classOf, humanCommand, isHelpLine, matchVerb, shaMismatchRemedy } from "./verbs.mjs";
@@ -562,8 +563,6 @@ function checkLedgerRun(root, { payload, targets, canonicalPath }) {
   if (payload.tool_name !== "Workflow") recordSession(ledgerPath, ledger, payload);
 }
 
-const WRITING_COMMANDS = ["tee", "sed"];
-
 // The open unit's worktree when it is a folder apart from the run root, else null. A missing unit.json means no unit;
 // an unreadable one denies, so a broken file never switches the root-write rule off.
 function unitWorktree(root) {
@@ -578,35 +577,24 @@ function unitWorktree(root) {
   return isFilledString(worktree) && worktree !== root ? worktree : null;
 }
 
-// The path words of a tee or sed run: its arguments that are not flags. Any other command names none.
-// A sed script is no path: it is the word after -e or -f, or else the first word that is not a flag.
-function writingCommandPaths(run) {
-  const command = basename(run[0] ?? "");
-  if (!WRITING_COMMANDS.includes(command)) return [];
-  const words = [];
-  let scriptGiven = false;
-  let afterScriptFlag = false;
-  for (const word of run.slice(1)) {
-    if (afterScriptFlag) afterScriptFlag = false;
-    else if (word === "-e" || word === "-f") afterScriptFlag = scriptGiven = true;
-    else if (word.startsWith("-")) continue;
-    else if (command === "sed" && !scriptGiven) scriptGiven = true;
-    else words.push(word);
-  }
-  return words;
-}
-
-// The files a Bash command writes: its redirect targets, and the path words of tee and sed.
-function bashTargets(command, cwd) {
-  const words = shellCommands(command).flatMap(({ run, redirects }) => [...redirects, ...writingCommandPaths(run)]);
-  return words.map((word) => resolve(cwd, word));
+// The files a Bash command writes, as shell-writes.mjs reads them, canonicalised the way Write and Edit targets are.
+// link says the command acts on the name itself, so only its folder is resolved.
+function bashTargets(command, cwd, canonicalPath) {
+  return writtenPaths(command, cwd).map(({ path, link }) => {
+    try {
+      return link ? join(canonicalPath(dirname(path)), basename(path)) : canonicalPath(path);
+    } catch {
+      // A path that cannot be resolved compares as written.
+      return path;
+    }
+  });
 }
 
 // What each tool writes to: Write and Edit name their targets, and a Bash command's are read out of its text.
 const ROOT_WRITE_TARGETS = {
   Write: ({ targets }) => targets,
   Edit: ({ targets }) => targets,
-  Bash: ({ payload }) => bashTargets(payload.tool_input?.command ?? "", payload.cwd),
+  Bash: ({ payload, canonicalPath }) => bashTargets(payload.tool_input?.command ?? "", payload.cwd, canonicalPath),
 };
 
 // The run's plan file as the ledger names it, or null when there is no ledger, no plan or the ledger cannot be read.
