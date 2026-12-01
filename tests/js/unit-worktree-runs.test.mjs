@@ -31,8 +31,12 @@ test("resolve-returns-open-unit-worktree", (t) => {
   assert.equal(directory, worktree, "the resolver returns the worktree path the open unit records, not the run root");
 });
 
-test("resolve-legacy-unit-uses-root", () => {
-  assert.fail(PLACEHOLDER);
+test("resolve-legacy-unit-uses-root", (t) => {
+  const root = rootWithUnit(t, { unit: "x", branch: "feat/my-slug" });
+
+  const directory = resolveRunDirectory(root);
+
+  assert.equal(directory, root, "a unit opened the old way records no worktree, so the resolver returns the run root");
 });
 
 test("resolve-no-unit-uses-root", () => {
