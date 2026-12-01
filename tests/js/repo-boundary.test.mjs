@@ -161,4 +161,21 @@ describe("a comment posted as the human", () => {
     assert.equal(commentDenial({ command: "curl -s https://api.github.com/repos/acme/app/pulls/1" }), null);
     assert.equal(commentDenial({ command: "curl -d x=1 https://example.com/form" }), null);
   });
+
+  test("other gh calls that post text are denied in any session: issues, releases, a pull request's title and body", () => {
+    const posts = [
+      "gh issue create -t Bug -b 'It breaks'",
+      "gh issue edit 3 --body x",
+      "gh issue close 3 --comment 'fixed in #4'",
+      "gh issue reopen 3 -c why",
+      "gh release create v1.0.0 --notes x",
+      "gh release edit v1.0.0 --notes y",
+      "gh release upload v1.0.0 build.zip",
+      "gh pr create -t T -b B",
+      "gh pr edit 12 --body 'new text'",
+      "gh pr close 12 --comment bye",
+    ];
+    for (const command of posts) assert.match(commentDenial({ command }) ?? "", /only the human/, command);
+    for (const command of ["gh issue close 3", "gh pr view 12", "gh release list", "gh pr edit 12 --add-label ready"]) assert.equal(commentDenial({ command }), null, command);
+  });
 });

@@ -312,10 +312,25 @@ function graphqlReadsOnly(after) {
   });
 }
 
-// What a session's gh call would post unseen, or null: a comment or review, or a gh api call that writes.
-function ghPostUnseen(call) {
+// gh verbs that always post text, and the ones that post text only with these flags.
+const GH_ALWAYS_POSTS = { issue: ["create"], pr: ["create"], release: ["create", "edit", "upload"] };
+// During a run the D17 rules deny these already, naming pb publish and pb pr refresh as the route.
+const D17_PR_WRITES = ["create", "edit"];
+const GH_POSTS_WITH = {
+  edit: new Set(["-t", "--title", "-b", "--body", "-F", "--body-file"]),
+  close: new Set(["-c", "--comment"]),
+  reopen: new Set(["-c", "--comment"]),
+};
+const usesFlag = (words, flags) => words.some((word) => flags.has(word.includes("=") ? word.slice(0, word.indexOf("=")) : word));
+
+// What a session's gh call would post unseen, or null: a comment or review, an issue, a release, a pull request's
+// title or body, or a gh api call that writes.
+function ghPostUnseen(call, inRun) {
   const { group, sub, after } = ghParts(call.rest);
-  if (GH_COMMENTS[group]?.includes(sub)) return `gh ${group} ${sub}`;
+  const what = `gh ${group} ${sub}`;
+  if (inRun && group === "pr" && D17_PR_WRITES.includes(sub)) return null;
+  if (GH_COMMENTS[group]?.includes(sub) || GH_ALWAYS_POSTS[group]?.includes(sub)) return what;
+  if (["issue", "pr"].includes(group) && Object.hasOwn(GH_POSTS_WITH, sub) && usesFlag(after, GH_POSTS_WITH[sub])) return what;
   if (group !== "api" || readsOnly(call)) return null;
   return after.includes("graphql") && graphqlReadsOnly(after) ? null : "gh api call";
 }
@@ -345,9 +360,9 @@ function httpWritesToGitHub({ name, rest }) {
 
 // The reason to deny a session's call that posts on GitHub, or null. pb posts only after a human answered a gate
 // question that showed the exact text; a session's own call has shown it to no one.
-export function commentDenial({ command }) {
+export function commentDenial({ command, inRun = false }) {
   for (const call of toolCalls(command, ["gh"], recognizes)) {
-    const what = ghPostUnseen(call);
+    const what = ghPostUnseen(call, inRun);
     if (what !== null) return POSTED_UNSEEN(what);
   }
   for (const call of toolCalls(command, ["curl", "wget"], () => false)) {
