@@ -1,18 +1,25 @@
-// What a failed test run says once the parts that change from run to run are taken out: times, durations, temp paths and
-// hex ids. Two runs with the same signature failed the same way, whatever else changed between them.
+// What a failed test run says once the parts that change from run to run are taken out: times, durations, temp paths,
+// hex ids, line and column numbers, and stack frames, which move whenever the code under test does. Two runs with the
+// same signature failed the same way, whatever else changed between them.
 const TIMESTAMP = /\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:[.,]\d+)?(?:Z|[+-]\d{2}:?\d{2})?/g;
 const CLOCK = /\b\d{1,2}:\d{2}:\d{2}(?:\.\d+)?\b/g;
 const DURATION = /\b\d+(?:\.\d+)?\s?(?:ms|s|sec|seconds|m|min)\b/g;
 const TEMP_PATH = /(?:\/private)?\/(?:tmp|var\/folders)\/[^\s:'"`)]*/g;
 const HEX_ID = /\b[0-9a-f]{7,64}\b/g;
+const STACK_FRAME = /^[ \t]*at [^\n]*(?:\n|$)/gm;
+const PY_LINE = /, line \d+/g;
+const LINE_COLUMN = /:\d+(?::\d+)?\b/g;
 
 export function normalizedOutput(text) {
   return String(text ?? "")
+    .replace(STACK_FRAME, "")
     .replace(TIMESTAMP, "<time>")
     .replace(TEMP_PATH, "<tmp>")
     .replace(CLOCK, "<time>")
     .replace(DURATION, "<duration>")
     .replace(HEX_ID, "<id>")
+    .replace(PY_LINE, ", line <n>")
+    .replace(LINE_COLUMN, ":<n>")
     .replace(/[ \t]+/g, " ")
     .trim();
 }

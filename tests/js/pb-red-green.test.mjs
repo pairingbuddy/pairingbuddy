@@ -318,6 +318,64 @@ describe("GREEN", IN_PARALLEL, () => {
     assert.equal(entry.sentBackToRed.count, 1);
   });
 
+  // A test whose passing needs a change to its own file can never pass at GREEN, which leaves that file as RED wrote it.
+  test("a GREEN that changes its own test file and says why in ambiguity sends the test back to RED, with its words", () => {
+    const repo = makeRepo();
+    greenReady(repo, { over: { files_changed: ["src.mjs", "tests/a.mjs"], ambiguity: "the test bans a flag its own file still uses: may GREEN edit tests/a.mjs?" } });
+    repo.write("tests/a.mjs", "real test, flag removed\n");
+    const seed = repo.head();
+
+    const result = step(repo, "green", greenKey());
+
+    assertRefused(repo, seed, result, /^pb: send the test back to RED: test t1 cannot pass without a change to its own file tests\/a\.mjs/m);
+    assert.match(result.stderr, /may GREEN edit tests\/a\.mjs\?/, "GREEN's words reach the test writer");
+    const entry = repo.ledger().tests.perTest.t1;
+    assert.equal(entry.red.done, false, "RED is open again");
+    assert.equal(entry.sentBackToRed.count, 1);
+  });
+
+  test("a first GREEN that changes its own test file without a word is refused as its own mistake, and RED stays done", () => {
+    const repo = makeRepo();
+    greenReady(repo, { over: { files_changed: ["src.mjs", "tests/a.mjs"] } });
+    repo.write("tests/a.mjs", "real test, weakened\n");
+    const seed = repo.head();
+
+    const result = step(repo, "green", greenKey());
+
+    assertRefused(repo, seed, result, /tests\/a\.mjs changed: GREEN changes the code and leaves the test as RED committed it/);
+    assert.doesNotMatch(result.stderr, /send the test back to RED/);
+    assert.equal(repo.ledger().tests.perTest.t1.red.done, true);
+  });
+
+  test("a second GREEN that changes its own test file sends the test back to RED, even without a word", () => {
+    const repo = makeRepo();
+    greenReady(repo, { over: { files_changed: ["src.mjs", "tests/a.mjs"] } });
+    repo.write("tests/a.mjs", "real test, edited\n");
+    const seed = repo.head();
+    step(repo, "green", greenKey());
+    writeArtifact(repo, greenKey("t1", 2), fileReturn(greenKey("t1", 2), { commit_subject: "stop the crash", files_changed: ["src.mjs", "tests/a.mjs"] }));
+
+    assertRefused(repo, seed, step(repo, "green", greenKey("t1", 2)), /^pb: send the test back to RED: test t1 cannot pass without a change to its own file/m);
+    assert.equal(repo.ledger().tests.perTest.t1.sentBackToRed.count, 1);
+  });
+
+  // GREEN's ambiguity is its word that the test blocks it: two tries saying so are no code mistake to retry a third time.
+  test("a second failing GREEN that again names a blocker in ambiguity sends the test back to RED, with both its words", () => {
+    const repo = makeRepo();
+    greenReady(repo, { outcomes: { "tests/a.mjs::t1": 1 }, over: { ambiguity: "the test expects a file no code writes" } });
+    const seed = repo.head();
+    step(repo, "green", greenKey());
+    repo.outcomes({ "tests/a.mjs::t1": 2 });
+    writeArtifact(repo, greenKey("t1", 2), fileReturn(greenKey("t1", 2), { commit_subject: "stop the crash", files_changed: ["src.mjs"], ambiguity: "the test still expects that file" }));
+
+    const result = step(repo, "green", greenKey("t1", 2));
+
+    assertRefused(repo, seed, result, /^pb: send the test back to RED: test t1 is not GREEN on two tries, and GREEN said each time what in the test blocks it/m);
+    assert.match(result.stderr, /the test expects a file no code writes/);
+    assert.match(result.stderr, /the test still expects that file/);
+    assert.equal(repo.ledger().tests.perTest.t1.sentBackToRed.count, 1);
+  });
+
   test("a second GREEN that fails another way is refused as usual, and RED stays done", () => {
     const repo = makeRepo();
     greenReady(repo, { outcomes: { "tests/a.mjs::t1": 1 } });
@@ -1117,6 +1175,25 @@ describe("pb stage stop", IN_PARALLEL, () => {
     assert.match(stop.detail, /sent back to RED once/);
     assert.match(stop.output, /ran tests\/a\.mjs::t1/, "the failure output is kept");
     assert.match(stop.options[0], /test/);
+  });
+
+  test("step-failed after a send-back for the test's own file says the test may be wrong, with GREEN's reason", () => {
+    const repo = makeRepo();
+    greenReady(repo, { over: { files_changed: ["src.mjs", "tests/a.mjs"], ambiguity: "the test bans a flag its own file uses" } });
+    repo.write("tests/a.mjs", "real test, flag removed\n");
+    step(repo, "green", greenKey());
+    repo.outcomes({ "tests/a.mjs::t1": 1 });
+    writeArtifact(repo, redKey("t1", 2), fileReturn(redKey("t1", 2), { files_changed: ["tests/a.mjs"] }));
+    assertPasses(step(repo, "red", redKey("t1", 2)));
+    repo.write("tests/a.mjs", "rewritten test, edited again\n");
+    writeArtifact(repo, greenKey("t1", 2), fileReturn(greenKey("t1", 2), { files_changed: ["src.mjs", "tests/a.mjs"], ambiguity: "the test still bans a flag its own file uses" }));
+    const refused = step(repo, "green", greenKey("t1", 2));
+
+    assert.match(refused.stderr, /^pb: test t1 is not GREEN, and the test may be wrong: it still cannot pass without a change to its own file tests\/a\.mjs/m);
+    assertPasses(pb(repo, "stage", "stop", "step-failed"));
+    const { stop } = repo.ledger();
+    assert.equal(stop.why, "build test by test: GREEN for t1: the test may be wrong");
+    assert.match(stop.output, /GREEN said: the test still bans a flag its own file uses/);
   });
 
   test("step-failed sums up the runner output its last refusal quoted, and keeps the raw text for the report", () => {

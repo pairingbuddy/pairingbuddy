@@ -14,6 +14,14 @@ describe("failedTheSameWay", () => {
     assert.equal(failedTheSameWay(a, b), true);
   });
 
+  // The code under test moved between tries, so the same assertion fails at other lines with another stack.
+  test("ignores line and column numbers and stack frame lines", () => {
+    const a = failed("AssertionError: expected 3, got 2\n    at check (tests/js/a.test.mjs:41:7)\n    at node:internal/test_runner/test:1096:17\n  code: 'ERR_ASSERTION'");
+    const b = failed("AssertionError: expected 3, got 2\n    at check (tests/js/a.test.mjs:58:9)\n    at run (src/helper.mjs:12:3)\n    at node:internal/test_runner/test:1101:17\n  code: 'ERR_ASSERTION'");
+
+    assert.equal(failedTheSameWay(a, b), true);
+  });
+
   test("a different message, exit code or a timeout is another failure", () => {
     const base = failed("Error: refused");
 

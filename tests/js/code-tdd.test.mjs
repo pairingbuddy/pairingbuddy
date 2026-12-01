@@ -566,3 +566,11 @@ test("code-tdd a GREEN that pb sends back to RED reruns RED with the evidence, t
   assert.doesNotMatch(calls[9].prompt, /previous_refusal/, "the new GREEN starts fresh");
   assert.equal(result.stopReason, null);
 });
+
+// GREEN leaves the test's own file as RED wrote it, so a test that needs that file changed is GREEN's to say, not to edit.
+test("code-tdd-green-is-told-to-name-a-needed-change-to-its-tests-own-file-in-ambiguity", async () => {
+  const { calls } = await runStage({ tests: [row("t1")] });
+
+  const green = calls.find(({ prompt }) => prompt.includes("Write the least production code"));
+  assert.match(green.prompt, /cannot pass without a change to its own test file, leave that file as it is and say so in ambiguity/);
+});

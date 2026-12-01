@@ -9,7 +9,7 @@ import { basename, dirname, isAbsolute, join, posix, relative, resolve } from "n
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 
-import { REFACTOR_CODE_ROLE, REFACTOR_TESTS_ROLE, CheckpointRefused, isRetype, CheckpointStopped, CommitHookRefused, assertCurrentKey, assertKeyIsCurrent, branchOf, checkedPath, checkpointVerbSteps, commitPaths, diffOfCommit, fileAtCommit, headOf, treeOfCommit, workingTreeOf, isCheckpointCall, isKey, isOnHead, parseRollbackArgs, planCommit, remainingFiles, stepCommitType, stepRoles, stepRunsFor, taskTypesOfStep, typesByPaths, untrackedFiles, writesDiff } from "../shared-node/checkpoint.mjs";
+import { REFACTOR_CODE_ROLE, REFACTOR_TESTS_ROLE, CheckpointRefused, OwnTestFileChanged, isRetype, CheckpointStopped, CommitHookRefused, assertCurrentKey, assertKeyIsCurrent, branchOf, checkedPath, checkpointVerbSteps, commitPaths, diffOfCommit, fileAtCommit, headOf, treeOfCommit, workingTreeOf, isCheckpointCall, isKey, isOnHead, parseRollbackArgs, planCommit, remainingFiles, stepCommitType, stepRoles, stepRunsFor, taskTypesOfStep, typesByPaths, untrackedFiles, writesDiff } from "../shared-node/checkpoint.mjs";
 import { repeatAfterPass, repeatingNode } from "../shared-node/repeat.mjs";
 import { gateFacts } from "../shared-node/gate-facts.mjs";
 import { baselineFailures, judgedRecord } from "../shared-node/baseline.mjs";
@@ -1828,7 +1828,7 @@ async function cycleCheckpoint(context) {
   const claim = step === "red" ? alreadyCoveredClaim(root, key) : null;
   if (claim !== null) return existingCoveredCheckpoint(context, config, row, claim);
   const test = testPlan(config, row);
-  const plan = planFor(context, { testDirectories: [testDirectoryOf(config, row)], testFile: row.test_file });
+  const plan = cyclePlan(context, config, row);
   const head = headOf(root);
   const run = await runPlan(test, root);
   const none = ranNoTest(test, run, row);
@@ -1837,7 +1837,8 @@ async function cycleCheckpoint(context) {
     throw new Refusal(`test ${id} ran no test: ${none}, so nothing was committed. Check its test_function and test_file in the tests artifact against the test as written`);
   }
   const passed = meetsStep(step, test, run);
-  const record = { ...cycleRun(run, passed), head };
+  const said = step === "green" ? saidText(readReturnOf(root, key).ambiguity) : "";
+  const record = { ...cycleRun(run, passed), head, ...(said === "" ? {} : { ambiguity: said }) };
   recordCycleRun(context, row, record);
   const after = passed ? null : coveredBy(step, run, ledger);
   if (after !== null) return coveredCheckpoint(context, plan, head, id, record, after);
@@ -1854,6 +1855,42 @@ async function cycleCheckpoint(context) {
   return commitPlan(context, plan, head, (sha) => withCycleDone(step, id, sha));
 }
 
+// A GREEN that had to change its test's own file is a test that cannot pass as RED wrote it, when GREEN says so.
+function cyclePlan(context, config, row) {
+  try {
+    return planFor(context, { testDirectories: [testDirectoryOf(config, row)], testFile: row.test_file });
+  } catch (e) {
+    if (e instanceof OwnTestFileChanged) sendBackForOwnFile(context, row, e);
+    throw e;
+  }
+}
+
+const saidText = (text) => (typeof text === "string" ? text.trim() : "");
+
+// GREEN's ambiguity names the change its test needs. Without it, the first such try of an attempt is refused as GREEN's
+// own mistake, and a second one sends the test back all the same: two code writers found no way round the test's file.
+function sendBackForOwnFile({ root, key, path, ledger }, { test_id: id, test_file: testFile }, refusal) {
+  const entry = perTestOf(ledger, id);
+  const { ambiguity, notes } = readReturnOf(root, key);
+  const said = saidText(ambiguity) || saidText(notes);
+  if (entry.sentBackToRed !== undefined) {
+    if (said === "") return;
+    throw new Refusal(`test ${id} is not GREEN, and the test may be wrong: it still cannot pass without a change to its own file ${testFile}, after it was sent back to RED once, so nothing was committed. GREEN said: ${said}`);
+  }
+  const attempt = { stage: ledger.stage.name, attempt: ledger.stage.attempt };
+  const again = entry.ownFileRefused?.stage === attempt.stage && entry.ownFileRefused?.attempt === attempt.attempt;
+  if (saidText(ambiguity) === "" && !again) {
+    updateLedger(path, (current) => withPerTest(current, id, { ...perTestOf(current, id), ownFileRefused: attempt }));
+    return;
+  }
+  const evidence = said === "" ? "GREEN gave no reason." : `GREEN said: ${said}`;
+  updateLedger(path, (current) => {
+    const { green: _void, ownFileRefused: _done, ...kept } = perTestOf(current, id);
+    return withPerTest(current, id, { ...kept, red: { ...kept.red, done: false }, sentBackToRed: { count: 1, seq: current.seq + 1, evidence, ownFile: testFile } });
+  });
+  throw new Refusal(`${SEND_BACK_TO_RED}: test ${id} cannot pass without a change to its own file ${testFile}, which only RED writes (${refusal.message}). Make that change in the test's file as RED, so the test still fails only for the missing behaviour. ${evidence}`);
+}
+
 // The line the workflow reads to send a test back to RED: only the CLI's own first words count, as with a stop.
 export const SEND_BACK_TO_RED = "send the test back to RED";
 
@@ -1862,15 +1899,18 @@ export const SEND_BACK_TO_RED = "send the test back to RED";
 function sendBackWhenStuck({ path, ledger }, id, entry, record, run) {
   const earlier = entry.green;
   const sameAttempt = earlier?.stage === ledger.stage.name && earlier?.attempt === ledger.stage.attempt;
-  if (!sameAttempt || !failedTheSameWay(earlier, record)) return;
-  const evidence = excerptTail(run.excerpt);
+  const sameWay = sameAttempt && failedTheSameWay(earlier, record);
+  const blockedTwice = sameAttempt && earlier?.passed === false && typeof earlier.ambiguity === "string" && typeof record.ambiguity === "string";
+  if (!sameWay && !blockedTwice) return;
+  const evidence = sameWay ? excerptTail(run.excerpt) : `GREEN said: ${earlier.ambiguity}\nThen: ${record.ambiguity}\nIts output:\n${excerptTail(run.excerpt)}`;
   if (entry.sentBackToRed !== undefined) {
-    throw new Refusal(`test ${id} is not GREEN, and the test may be wrong: it was sent back to RED once and still fails the same way whatever the code does (exit ${run.exitCode}), so nothing was committed. Its output:\n${evidence}`);
+    throw new Refusal(`test ${id} is not GREEN, and the test may be wrong: it was sent back to RED once and still ${sameWay ? "fails the same way whatever the code does" : "blocks GREEN, as GREEN said again"} (exit ${run.exitCode}), so nothing was committed. Its output:\n${evidence}`);
   }
   updateLedger(path, (current) => {
     const { green: _void, ...kept } = perTestOf(current, id);
     return withPerTest(current, id, { ...kept, red: { ...kept.red, done: false }, sentBackToRed: { count: 1, seq: current.seq + 1, evidence } });
   });
+  if (!sameWay) throw new Refusal(`${SEND_BACK_TO_RED}: test ${id} is not GREEN on two tries, and GREEN said each time what in the test blocks it, so check the test against what GREEN says. Rewrite the test so it fails only for the missing behaviour. ${evidence}`);
   throw new Refusal(`${SEND_BACK_TO_RED}: test ${id} fails the same way whatever the code does, on two GREEN tries (exit ${run.exitCode}), so check the test's setup: it may fail before the code under test runs. Rewrite the test so it fails only for the missing behaviour. Its output:\n${evidence}`);
 }
 
@@ -2235,7 +2275,7 @@ function stepFailedWhy(last) {
     const mayBeWrong = [
       "Read the test and the output: the test likely fails before the code it checks runs (its setup, a place pb refuses, a fixture). Tell the session how the test should set up its case, or cut the test, and it reruns the stage, which keeps every test already done.",
     ];
-    return { why: `${where}${subject}: the test may be wrong`, detail: `${subject} was sent back to RED once, rewritten, and still fails the same way whatever the code does, so the stage stopped. The last refusal: ${summary}`, options: mayBeWrong, output: last.text };
+    return { why: `${where}${subject}: the test may be wrong`, detail: `${subject} was sent back to RED once, rewritten, and still cannot pass at GREEN, so the stage stopped. The last refusal: ${summary}`, options: mayBeWrong, output: last.text };
   }
   return { why: `${where}${subject} was refused ${timesText(last.count)}`, detail: `${subject} was refused ${timesText(last.count)}, so the stage stopped. The last refusal: ${summary}`, options, output: last.text };
 }
