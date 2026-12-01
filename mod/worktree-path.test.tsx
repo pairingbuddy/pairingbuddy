@@ -8,10 +8,14 @@ import { cellsOf } from './testing/big-task'
 const UNIT_JSON = '.pairingbuddy/run/unit.json'
 const WORKTREE = '/work/shop/worktrees/feat-pay'
 
+// Serves the open unit's record, with the given worktree path, to the replay.
+const serveUnit = (rig: ReturnType<typeof setupReplay>, worktree: string) =>
+  rig.served.set(`${ROOT}/${UNIT_JSON}`, JSON.stringify({ unit: 'Pay', branch: 'feat/pay', base: 'main', baseSha: 'abc1234def5678', worktree, tasks: [], commits: [] }))
+
 test('pane unit row shows the worktree path', async ($, on) => {
   const rig = setupReplay(on)
   rig.served.set(LEDGER_PATH, JSON.stringify(SNAPSHOT_RUNNING))
-  rig.served.set(`${ROOT}/${UNIT_JSON}`, JSON.stringify({ unit: 'Pay', branch: 'feat/pay', base: 'main', baseSha: 'abc1234def5678', worktree: WORKTREE, tasks: [], commits: [] }))
+  serveUnit(rig, WORKTREE)
   await start($)
   await rig.clock.advance(POLL_MS * 2)
 
@@ -19,7 +23,7 @@ test('pane unit row shows the worktree path', async ($, on) => {
 
   const from = lines.findIndex(line => line.startsWith('PLAN'))
   expect(from, `the pane draws the open unit under PLAN: ${JSON.stringify(lines)}`).not.toBe(-1)
-  expect(lines.slice(from, from + 3),'the open unit shows its branch, base and the worktree path to cd to, one row each').toEqual([
+  expect(lines.slice(from, from + 3), 'the open unit shows its branch, base and the worktree path to cd to, one row each').toEqual([
     'PLAN     branch feat/pay',
     '         base main',
     `         worktree ${WORKTREE}`,
@@ -30,7 +34,7 @@ test('pane worktree path cut with ellipsis inside row limit', async ($, on) => {
   const columns = 40
   const rig = setupReplay(on)
   rig.served.set(LEDGER_PATH, JSON.stringify(SNAPSHOT_RUNNING))
-  rig.served.set(`${ROOT}/${UNIT_JSON}`, JSON.stringify({ unit: 'Pay', branch: 'feat/pay', base: 'main', baseSha: 'abc1234def5678', worktree: `${WORKTREE}/a/very/long/nested/path/that/runs/well/past/the/row/limit`, tasks: [], commits: [] }))
+  serveUnit(rig, `${WORKTREE}/a/very/long/nested/path/that/runs/well/past/the/row/limit`)
   await start($)
   await rig.clock.advance(POLL_MS * 2)
 

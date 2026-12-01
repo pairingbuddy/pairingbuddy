@@ -190,7 +190,17 @@ function topRows(view: View, columns: number) {
 const NEST = '  '
 const SHORT_SHA = 7
 // A path row too wide for the room is cut by characters and marked by …; no room given cuts nothing.
-const cutPath = (text: string, room: number) => (!(room > 0) || cells(text) <= room ? text : `${[...text].slice(0, room - ELLIPSIS.length).join('')}${ELLIPSIS}`)
+function cutPath(text: string, room: number): string {
+  const hasRoom = room > 0
+  if (!hasRoom || cells(text) <= room) return text
+  const keep = room - cells(ELLIPSIS)
+  let kept = ''
+  for (const char of text) {
+    if (cells(kept + char) > keep) break
+    kept += char
+  }
+  return `${kept}${ELLIPSIS}`
+}
 
 // The open unit's branch, base and commits, each on its own line; a unit of many commits shows its latest (commitRows), at
 // most commitMost rows of them.
