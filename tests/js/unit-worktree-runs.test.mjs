@@ -148,8 +148,8 @@ const writeSpikeUnit = (root, codeDir, unitRecord) => {
 
 // A spike repo with an open unit whose worktree is a separate git worktree holding an uncommitted spike/u1/try.py, and the
 // spike-unit artifact that names it, ready for pb checkpoint.
-const repoWithSpikeUnitInWorktree = (t) => {
-  const repo = makeRepo({ ledger: SPIKE_LEDGER });
+const repoWithSpikeUnitInWorktree = (t, repoOptions = {}) => {
+  const repo = makeRepo({ ledger: SPIKE_LEDGER, ...repoOptions });
   const root = repo.dir;
   const parent = realpathSync(mkdtempSync(join(tmpdir(), "pb-unit-worktree-commit-")));
   const worktree = join(parent, "tree");
@@ -378,6 +378,24 @@ test("setup-commands-config-validated", () => {
 
 // Scenario: end-to-end-in-worktree
 
-test("run-writes-only-in-worktree", () => {
-  assert.fail(PLACEHOLDER);
+test("run-writes-only-in-worktree", (t) => {
+  const plugin = spikePlugin(t);
+  const { repo, root, worktree } = repoWithSpikeUnitInWorktree(t, { remote: true });
+  // The runner is only in the worktree: a test run anywhere else cannot find it.
+  writeFileSync(join(worktree, "fake.mjs"), 'import { appendFileSync } from "node:fs";\nappendFileSync("ran-in.txt", process.cwd() + "\\n");\n');
+  const rootHead = gitIn(root, "rev-parse", "HEAD");
+  const rootStatus = gitIn(root, "status", "--porcelain");
+
+  const tested = pb(repo, "test", "--full");
+  const checkpointed = pbFrom(plugin, repo, "checkpoint", "--step", "spike-unit", "--from", SPIKE_KEY);
+
+  assert.equal(tested.code, 0, `pb test --full from the root succeeds, stderr: ${tested.stderr}`);
+  assert.equal(checkpointed.code, 0, `the checkpoint from the root commits, stdout ${checkpointed.stdout}, stderr ${checkpointed.stderr}`);
+  assert.equal(gitIn(worktree, "log", "-1", "--format=%s"), "chore: try the probe", "the commit exists in the worktree");
+  assert.equal(gitIn(worktree, "show", "--name-only", "--format=", "HEAD"), "spike/u1/try.py", "the worktree's commit holds the file the unit wrote");
+  assert.equal(existsSync(join(worktree, "ran-in.txt")), true, "the test run happened in the worktree");
+  assert.equal(gitIn(root, "rev-parse", "HEAD"), rootHead, "the root checkout has no new commit");
+  assert.equal(gitIn(root, "status", "--porcelain"), rootStatus, "the root checkout has no source changes");
+  assert.equal(existsSync(join(root, "spike")), false, "the unit's file is not in the root checkout");
+  assert.equal(existsSync(join(root, "ran-in.txt")), false, "the test run left nothing in the root checkout");
 });
