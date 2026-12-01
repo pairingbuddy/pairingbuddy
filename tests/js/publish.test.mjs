@@ -1151,5 +1151,14 @@ test("publish-removes-worktree-keeps-reports", () => {
 });
 
 test("publish-leaves-root-on-main", () => {
-  throw new Error("not implemented: publish-leaves-root-on-main");
+  const unit = publishableUnit({ endsWorktree: true });
+  const root = { dir: unit.repo.rootDir };
+  const rootHeadBefore = git(root, "rev-parse", "HEAD");
+
+  const { result } = publishUnit(unit);
+
+  assert.equal(result.code, 0, `pb publish: ${result.stderr}`);
+  assert.equal(git(root, "rev-parse", "--abbrev-ref", "HEAD"), "main", "the root checkout is still on main after publish");
+  assert.equal(git(root, "rev-parse", "HEAD"), rootHeadBefore, "the root checkout's HEAD did not move");
+  assert.doesNotMatch(git(root, "worktree", "list", "--porcelain"), new RegExp(`branch refs/heads/${unit.branch}$`, "m"), "the unit branch is not checked out anywhere after publish");
 });
