@@ -3227,9 +3227,18 @@ function unitOpen(args) {
     if (!adopting) dropBranchBestEffort(root, git, branch);
     throw e;
   }
+  if (worktree) runSetupCommands(root, worktree);
   recordHomeRepo(root);
   takePlanQuestions(root);
   return { ok: true, branch, base: parent, baseSha, ...(worktree ? { worktree } : {}), doctor: doctorReport(root) };
+}
+
+// The test config's setup_commands (an install step) run in order, once, in a fresh worktree.
+function runSetupCommands(root, worktree) {
+  const path = join(root, ".pairingbuddy", "test-config.json");
+  if (!existsSync(path)) return;
+  const commands = JSON.parse(readFileSync(path, "utf8")).setup_commands ?? [];
+  for (const command of commands) execFileSync("sh", ["-c", command], { cwd: worktree, stdio: ["ignore", "ignore", "pipe"] });
 }
 
 // A refused worktree add can leave the branch it was told to create: this open made it, so it goes too.
