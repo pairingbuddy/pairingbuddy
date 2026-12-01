@@ -701,7 +701,15 @@ test("keep-local-succeeds-root-on-main", () => {
 });
 
 test("keep-local-keeps-branch-and-root-on-main", () => {
-  throw new Error("not implemented: keep-local-keeps-branch-and-root-on-main");
+  const { repo, branch } = publishRun({ approve: false, endsWorktree: true });
+  const branchTipBefore = git(rootOf(repo), "rev-parse", "--verify", `refs/heads/${branch}`);
+  const rootHeadBefore = git(rootOf(repo), "rev-parse", "HEAD");
+
+  keepLocalThroughTap(repo);
+
+  assert.equal(git(rootOf(repo), "rev-parse", "--verify", `refs/heads/${branch}`), branchTipBefore, "the unit branch still exists with its commits");
+  assert.equal(git(rootOf(repo), "rev-parse", "--abbrev-ref", "HEAD"), "main", "the root checkout is still on main");
+  assert.equal(git(rootOf(repo), "rev-parse", "HEAD"), rootHeadBefore, "the root checkout's HEAD did not move");
 });
 
 // Scenario publish-run-fixture-real-worktree: the shared publishRun fixture uses the real worktree pb unit open makes.
