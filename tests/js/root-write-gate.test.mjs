@@ -97,6 +97,17 @@ test("plan file edit in root passes", async (t) => {
   assertAllowed(result);
 });
 
+test("another file in the plan folder is still denied", async (t) => {
+  const { root, worktree, planPath } = rootWithPlanFile(t, "# Plan\n\n- [ ] Task 1: first\n");
+  const other = join(root, "docs", "plans", "other.md");
+
+  const { permissionDecision, permissionDecisionReason } = await denialOf(toolCall(root, "Write", { file_path: other, content: "x\n" }));
+
+  assert.notEqual(other, join(root, planPath), "the fixture's other file is not the plan file");
+  assert.equal(permissionDecision, "deny", "only the plan file is exempt, not the rest of its folder");
+  assert.ok(permissionDecisionReason.includes(worktree), `the reason names the worktree path ${worktree}: ${permissionDecisionReason}`);
+});
+
 test("write inside worktree passes", async (t) => {
   const { root, worktree } = rootWithUnitWorktree(t);
 
@@ -125,6 +136,17 @@ test("no run open root write not denied", async (t) => {
   const result = await runGate(toolCall(repo.dir, "Write", { file_path: aimed(repo.dir), content: "x\n" }));
 
   assertAllowed(result);
+});
+
+test("unreadable unit.json denies a root write instead of switching the rule off", async (t) => {
+  const { root } = rootWithUnitWorktree(t);
+  const unitPath = join(root, ".pairingbuddy", "run", "unit.json");
+  writeFileSync(unitPath, "{ not json");
+
+  const { permissionDecision, permissionDecisionReason } = await denialOf(toolCall(root, "Write", { file_path: aimed(root), content: "x\n" }));
+
+  assert.equal(permissionDecision, "deny", "a broken unit.json must not let a root write through");
+  assert.ok(permissionDecisionReason.includes(unitPath), `the reason names the unreadable file ${unitPath}: ${permissionDecisionReason}`);
 });
 
 test("run without separate worktree writes pass", async (t) => {
