@@ -9,11 +9,11 @@ import { basename, dirname, isAbsolute, join, posix, relative, resolve } from "n
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 
-import { REFACTOR_CODE_ROLE, REFACTOR_TESTS_ROLE, CheckpointRefused, isRetype, CheckpointStopped, CommitHookRefused, assertCurrentKey, assertKeyIsCurrent, branchOf, checkedPath, checkpointVerbSteps, commitPaths, diffOfCommit, fileAtCommit, headOf, isCheckpointCall, isKey, isOnHead, parseRollbackArgs, planCommit, remainingFiles, stepCommitType, stepRoles, stepRunsFor, taskTypesOfStep, typesByPaths, untrackedFiles, writesDiff } from "../shared-node/checkpoint.mjs";
+import { REFACTOR_CODE_ROLE, REFACTOR_TESTS_ROLE, CheckpointRefused, isRetype, CheckpointStopped, CommitHookRefused, assertCurrentKey, assertKeyIsCurrent, branchOf, checkedPath, checkpointVerbSteps, commitPaths, diffOfCommit, fileAtCommit, headOf, treeOfCommit, workingTreeOf, isCheckpointCall, isKey, isOnHead, parseRollbackArgs, planCommit, remainingFiles, stepCommitType, stepRoles, stepRunsFor, taskTypesOfStep, typesByPaths, untrackedFiles, writesDiff } from "../shared-node/checkpoint.mjs";
 import { repeatAfterPass, repeatingNode } from "../shared-node/repeat.mjs";
 import { gateFacts } from "../shared-node/gate-facts.mjs";
 import { baselineFailures, judgedRecord } from "../shared-node/baseline.mjs";
-import { GO_ON_WAIT, PUBLISH_GATE, answeredGate, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, changedConfigs, defersDoubts, finalChecksDoubt, unitQuestionDoubts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, defersScope, redoDraft, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, noHumanAnswers, typePassedOn, voidPublish } from "../shared-node/gates.mjs";
+import { GO_ON_WAIT, PUBLISH_GATE, answeredGate, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, changedConfigs, defersDoubts, finalChecksDoubt, unitQuestionDoubts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, defersScope, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, noHumanAnswers, typePassedOn, voidPublish } from "../shared-node/gates.mjs";
 import { KINDS, LEDGER_VERSION, UNOWNED, isPublishRun, isRefreshRun, ownerAgeMs, seenRecently, LedgerRefused, LedgerShaMismatch, NoHandEdit, acceptLedger, readLedger, updateLedger, writeLedger } from "../shared-node/ledger.mjs";
 import { GitConfigRefused, baseBranch, defaultBranchOf, gitConfigPath, isBranchProtected, loadGitConfig, protectedBranches, readGitConfig, validateGitConfig } from "../shared-node/gitconf.mjs";
 import { doctorWarnings } from "../shared-node/git-doctor.mjs";
@@ -1381,7 +1381,9 @@ async function runTests(args) {
   const { configHash, stage, tests } = readLedger(path);
   const { key, plans, selection } = testPlans(kind, readTestConfig(root, configHash), root, stage);
   const head = headOf(root);
-  const run = { ...(await suiteRecord(plans, root, stage)), ...selection, head };
+  // A full run also records the tree it ran on, so a later commit of exactly that tree keeps the run (assertGreenRunStands).
+  const tree = kind === "full" ? workingTreeOf(root) : null;
+  const run = { ...(await suiteRecord(plans, root, stage)), ...selection, head, ...(tree === null ? {} : { tree }) };
   const record = kind === "full" ? judgedRecord(run, tests?.baseline) : run;
   updateLedger(path, (ledger) => ({ ...ledger, tests: { ...ledger.tests, [key]: record } }));
   // The baseline says up front what already fails, a runner that could not start named broken, so it is seen once at task start.
@@ -2592,18 +2594,35 @@ function assertCommitsOnHead(root, { commits }) {
   if (missing.length > 0) throw new Refusal(`these commits of this run are no longer on HEAD, so the task cannot end. Restore them, nothing was touched: ${missing.join(", ")}`);
 }
 
-// A later commit undoes what the green run proved. The stage is done, so a human's own run is the way to prove it again.
-function assertGreenRunStands(root, { tests: { full } }) {
+const TASK_END_SENDER = "task end";
+
+// A later commit undoes what the green run proved, unless it holds exactly the tree the run tested. The stage that ran
+// the suite is sent back once, so the workflow proves HEAD again with no human (and reviews the change it never saw). A
+// second time, or a run from no stage pb can send back to, is a refusal a human's own run answers.
+function assertGreenRunStands(root, path, ledger) {
+  const full = ledger.tests.full;
   if (full === undefined) return;
   const rerun = `ask the human to type ${typedCommand(root, "test --full")}`;
   if (!full.passed) throw new Refusal(`the last full suite run failed, so the task cannot end. Nothing was touched: ${rerun}`);
   const head = headOf(root);
-  if (full.head !== head) throw new Refusal(`the full suite ran at ${full.head}, and HEAD is now ${head}, so the task cannot end. Nothing was touched: put HEAD back, or ${rerun}`);
+  if (full.head === head || (full.tree !== undefined && full.tree === treeOfCommit(root, head))) return;
+  const moved = `the full suite ran at ${full.head}, and HEAD is now ${head}`;
+  const gates = gatesFor(loadStages(PLUGIN_ROOT), ledger.taskType);
+  const gate = gates.find(({ stage }) => stage === full.stage);
+  const sentBefore = (ledger.sentBack ?? []).some(({ from, to }) => from === TASK_END_SENDER && to === full.stage);
+  if (gate === undefined || sentBefore) throw new Refusal(`${moved}, so the task cannot end. Nothing was touched: put HEAD back, or ${rerun}`);
+  updateLedger(path, (current) => ({ ...reopenStage(current, gate.name, gates), sentBack: [...(current.sentBack ?? []), { from: TASK_END_SENDER, to: full.stage, seq: current.seq + 1 }] }));
+  throw new Refusal(`${moved}, so the task cannot end yet. The run was sent back to the ${plainName(full.stage)}, which runs the full suite again on HEAD: run ${pbCommand("status --action")} and start the stage it names, then run ${pbCommand("task end")} again`);
 }
 
-function assertCleanTree(root, outcome = "the task cannot end") {
+// With the green run passed in, a dirty tree that is exactly what the run tested says so: committing it keeps the run
+// (assertGreenRunStands), so the session can commit it without asking anyone.
+function assertCleanTree(root, outcome = "the task cannot end", full = undefined) {
   const remaining = remainingFiles(root);
-  if (remaining.length > 0) throw new Refusal(`the tree is dirty, so ${outcome}. Commit or remove these, nothing was touched: ${remaining.join(", ")}`);
+  if (remaining.length === 0) return;
+  const tested = full?.passed === true && full.tree !== undefined && full.tree === workingTreeOf(root);
+  const keeps = tested ? " The full suite ran on these changes, so committing them keeps its green run." : "";
+  throw new Refusal(`the tree is dirty, so ${outcome}. Commit or remove these, nothing was touched: ${remaining.join(", ")}.${keeps}`);
 }
 
 function tickedPlan(root, { path, title }) {
@@ -2731,8 +2750,8 @@ function taskEnd(args) {
   if (ledger.plan?.title && isHumanTitle(ledger.plan.title)) throw new Refusal(`the task "${ledger.plan.title}" is a human task: only a person ticks its box, so the task cannot end. Nothing was touched`);
   assertTaskFinished(ledger);
   assertCommitsOnHead(root, ledger);
-  assertGreenRunStands(root, ledger);
-  assertCleanTree(root);
+  assertGreenRunStands(root, path, ledger);
+  assertCleanTree(root, undefined, ledger.tests.full);
   const opened = readUnitForRecord(root, ledger);
   assertConfigChangeInGlobs(root, path, ledger, opened);
   const plan = tickedPlan(root, ledger.plan);

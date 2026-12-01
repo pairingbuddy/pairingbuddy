@@ -275,28 +275,74 @@ describe("what the ledger recorded must still stand", IN_PARALLEL, () => {
 
   const greenRun = (head, over = {}) => ({ stage: NET, attempt: 1, passed: true, red: false, runs: [], head, ...over });
 
-  test("a commit after the green run is refused, naming both, what a human can type, and nothing moves", () => {
+  // The stage already went again once for a moved HEAD, so a second move is the human's.
+  const SENT_BACK_ONCE = [{ from: "task end", to: NET, seq: 0 }];
+
+  test("a commit after the green run of a stage already sent back is refused, naming both, what a human can type, and nothing moves", () => {
     const repo = makeRepo();
     const tested = headOf(repo);
-    withLedger(repo, { tests: { full: greenRun(tested) } });
+    withLedger(repo, { tests: { full: greenRun(tested) }, sentBack: SENT_BACK_ONCE });
     const moved = committed(repo);
+    const before = readFileSync(repo.ledgerPath, "utf8");
 
     const result = taskEnd(repo);
 
     assertRefused(result, new RegExp(`${tested}.*${moved}`));
     assert.match(result.stderr, /test --full/);
+    assert.equal(readFileSync(repo.ledgerPath, "utf8"), before, "the ledger is not touched");
     assertRunKept(repo);
   });
 
   test("the suite a human re-runs on the new HEAD lets the task end", () => {
     const repo = makeRepo({ ledger: FINISHED });
-    withLedger(repo, { tests: { full: greenRun(headOf(repo)) } });
+    withLedger(repo, { tests: { full: greenRun(headOf(repo)) }, sentBack: SENT_BACK_ONCE });
     committed(repo);
     assertRefused(taskEnd(repo), /test --full/);
 
     assert.equal(pb(repo, "test", "--full").status, 0);
 
     ok(repo);
+  });
+
+  // The suite ran on changes not yet committed, and the commit after it holds exactly those: the run proved HEAD's tree.
+  test("a commit of exactly the tree the green run tested keeps that run", () => {
+    const repo = makeRepo({ ledger: FINISHED });
+    writeFileSync(join(repo.dir, "a.txt"), "tested before the commit\n");
+    assert.equal(pb(repo, "test", "--full").status, 0);
+    git(repo.dir, "commit", "-q", "-am", "the change the suite ran on");
+
+    ok(repo);
+  });
+
+  // A change the suite never saw: the stage that runs it goes again, once, so the workflow proves HEAD with no human.
+  test("a change after the green run sends the run back to the safety-net stage once", () => {
+    const repo = makeRepo();
+    withLedger(repo, { tests: { full: greenRun(headOf(repo)) } });
+    committed(repo);
+
+    const result = taskEnd(repo);
+
+    assertRefused(result, /sent back to the safety-net review/);
+    assert.doesNotMatch(result.stderr, /ask the human/);
+    const ledger = repo.ledger();
+    assert.equal(ledger.stages.find(({ name }) => name === NET).status, "redo");
+    assert.equal(ledger.gates[GATE], undefined, "G:task-end comes due again");
+    assert.deepEqual(ledger.sentBack.map(({ from, to }) => ({ from, to })), [{ from: "task end", to: NET }]);
+    assertRunKept(repo);
+  });
+
+  test("after the send-back, the next action starts the safety-net stage again", () => {
+    const repo = makeRepo();
+    withLedger(repo, { tests: { full: greenRun(headOf(repo)) } });
+    committed(repo);
+    assertRefused(taskEnd(repo), /sent back/);
+
+    const status = pb(repo, "status", "--action");
+
+    assert.equal(status.status, 0, status.stderr);
+    const { action } = JSON.parse(status.stdout);
+    assert.match(action, /Start the workflow pairingbuddy:code-safety-net by name/);
+    assert.match(action, /"attempt":2/);
   });
 
   test("a failed run on the current HEAD is refused", () => {
@@ -312,6 +358,29 @@ describe("what the ledger recorded must still stand", IN_PARALLEL, () => {
     withLedger(repo, { tests: { full: greenRun(headOf(repo)) } });
 
     ok(repo);
+  });
+
+  // The session cannot tell whether committing a leftover is safe; pb can, from the tree the green run recorded.
+  test("a dirty tree the green run ran on says committing it keeps the run", () => {
+    const repo = makeRepo({ ledger: FINISHED });
+    writeFileSync(join(repo.dir, "a.txt"), "left uncommitted\n");
+    assert.equal(pb(repo, "test", "--full").status, 0);
+
+    const result = taskEnd(repo);
+
+    assertRefused(result, /a\.txt/);
+    assert.match(result.stderr, /The full suite ran on these changes, so committing them keeps its green run/);
+  });
+
+  test("a dirty tree the green run did not run on says nothing about keeping the run", () => {
+    const repo = makeRepo({ ledger: FINISHED });
+    assert.equal(pb(repo, "test", "--full").status, 0);
+    writeFileSync(join(repo.dir, "a.txt"), "changed after the run\n");
+
+    const result = taskEnd(repo);
+
+    assertRefused(result, /a\.txt/);
+    assert.doesNotMatch(result.stderr, /keeps its green run/);
   });
 
   test("the commit check comes before the dirty tree, so a reset is named first", () => {
