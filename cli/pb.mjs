@@ -1855,7 +1855,7 @@ function spikeWrite(args) {
   const { root, path } = runLedgerPath();
   const ledger = readLedger(path);
   const key = standingSpikeDocument(ledger, artifactsDirOf(root));
-  const branch = assertMayCommit(SPIKE_DOC_STEP, key, ledger, root);
+  const branch = assertMayCommit(SPIKE_DOC_STEP, key, ledger, root, root);
   const docPath = checkedPath(root, readSpikeSetup(root).doc_path);
   const standing = readReturn(artifactsDirOf(root), key);
   if (standing === null) throw new Refusal(`the standing document-spike return ${key} cannot be read`);
@@ -1887,7 +1887,7 @@ const CHECKPOINT_FLOWS = {
 };
 
 // The checks every commit shares, none of which costs a test run. Returns the branch the commit would land on.
-function assertMayCommit(step, key, ledger, root, directory = root) {
+function assertMayCommit(step, key, ledger, root, directory) {
   assertCommitAllowed(step, key, ledger);
   if (!stepRunsFor(step, ledger.taskType)) throw new Refusal(`step ${step} runs for ${taskTypesOfStep(step).join(", ")} only, and this task is ${ledger.taskType}`);
   const branch = currentBranch(directory);
