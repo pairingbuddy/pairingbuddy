@@ -11,7 +11,7 @@ import { bindSession, findSessionRoot, sessionsDirectory } from "../../shared-no
 import { resolveRunDirectory } from "../../shared-node/unit-worktree.mjs";
 import { env, makeRepo, pb } from "./cli-repo-fixture.mjs";
 import { pbFrom, spikePlugin } from "./spike-plugin-fixture.mjs";
-import { runScript } from "./harness.mjs";
+import { blockOf, runScript } from "./harness.mjs";
 
 // Tests created from the code scenarios artifact. A test that still calls
 // assert.fail(PLACEHOLDER) fails until its implementation exists; the others
@@ -20,6 +20,7 @@ import { runScript } from "./harness.mjs";
 
 const PLACEHOLDER = "placeholder: not implemented";
 const CONFIG_STAGE = join(fileURLToPath(new URL("../..", import.meta.url)), "workflows", "code-config.js");
+const INTAKE_STAGE = join(fileURLToPath(new URL("../..", import.meta.url)), "workflows", "intake.js");
 const CLI = join(fileURLToPath(new URL("../..", import.meta.url)), "cli", "pb.mjs");
 
 // A run root whose run/unit.json holds the given record, removed after the test.
@@ -262,8 +263,26 @@ test("agent-spawn-cwd-is-worktree", async () => {
   assert.deepEqual(cwds, cwds.map(() => worktree), "every agent the workflow spawns gets the unit's worktree as its cwd");
 });
 
-test("paths-root-is-worktree", () => {
-  assert.fail(PLACEHOLDER);
+test("paths-root-is-worktree", async () => {
+  const root = join(tmpdir(), "pb-run-root");
+  const worktree = join(tmpdir(), "pb-worktrees", "feat", "my-slug");
+  const args = { attempt: 1, pluginRoot: "/plugins/pairingbuddy", task: { description: "set x" }, root, worktree };
+  const prompts = [];
+  // The first prompt is the one that carries the paths block; the stage is not run past it.
+  const agent = async (prompt) => {
+    prompts.push(prompt);
+    throw new Error("stop after the first spawn");
+  };
+
+  await assert.rejects(runScript(INTAKE_STAGE, { args, agent }), /stop after the first spawn/);
+
+  const [pathRule] = prompts[0].split("\n").filter((line) => line.startsWith("Every path in this prompt"));
+  assert.ok(pathRule?.includes(`relative to ${worktree}`), "a path that does not start with / is relative to the unit's worktree, which is the agent's cwd");
+  assert.deepEqual(
+    JSON.parse(blockOf(prompts[0], "paths")),
+    { human_guidance: join(root, ".pairingbuddy", "human-guidance.json") },
+    "the state path the agent reads points at the root's .pairingbuddy/, not at the worktree",
+  );
 });
 
 test("workflow-legacy-unit-uses-root", () => {
