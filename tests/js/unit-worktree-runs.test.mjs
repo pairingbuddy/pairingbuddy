@@ -352,18 +352,17 @@ test("setup-commands-run-in-new-worktree", () => {
 });
 
 test("setup-commands-run-once", () => {
+  // The branch is already checked out at the root, so the open adopts that checkout instead of adding a fresh worktree.
   const repo = makeRepo({ openTask: false, remote: true, staysAtRoot: true });
+  gitIn(repo.dir, "checkout", "-q", "-b", "feat/x");
   withSetupCommands(repo, SETUP_COMMANDS);
+
   const opened = pb(repo, "unit", "open", "--type", "feat", "--slug", "x");
-  assert.equal(opened.code, 0, `setup: pb unit open succeeds, stderr: ${opened.stderr}`);
-  const { worktree } = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), "utf8"));
 
-  const reopened = pb(repo, "unit", "open", "--type", "feat", "--slug", "x");
-  const resolved = pb(repo, "snapshot");
-
-  assert.notEqual(reopened.code, 0, "opening the same unit again is refused");
-  assert.equal(resolved.code, 0, `pb snapshot resolves the open worktree, stderr: ${resolved.stderr}`);
-  assert.equal(readFileSync(join(worktree, SETUP_MARKER), "utf8"), "first\nsecond\n", "reopening and resolving the worktree did not run the setup commands again");
+  assert.equal(opened.code, 0, `pb unit open adopts the checked-out branch, stderr: ${opened.stderr}`);
+  const unit = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), "utf8"));
+  assert.equal("worktree" in unit, false, "setup: the adopted unit has no worktree of its own");
+  assert.equal(existsSync(join(repo.dir, SETUP_MARKER)), false, "setup commands run only in a fresh worktree, so an adopted checkout is not set up again");
 });
 
 test("setup-commands-absent-ok", () => {
