@@ -9,7 +9,7 @@ import { basename, dirname, isAbsolute, join, posix, relative, resolve } from "n
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 
-import { REFACTOR_CODE_ROLE, REFACTOR_TESTS_ROLE, CheckpointRefused, isRetype, CheckpointStopped, CommitHookRefused, assertCurrentKey, assertKeyIsCurrent, branchOf, checkedPath, checkpointVerbSteps, commitPaths, diffOfCommit, fileAtCommit, headOf, isCheckpointCall, isKey, isOnHead, parseRollbackArgs, planCommit, remainingFiles, stepCommitType, stepRoles, stepRunsFor, taskTypesOfStep, typesByPaths, untrackedFiles, writesDiff } from "../shared-node/checkpoint.mjs";
+import { REFACTOR_CODE_ROLE, REFACTOR_TESTS_ROLE, CheckpointRefused, isRetype, CheckpointStopped, CommitHookRefused, assertCurrentKey, assertKeyIsCurrent, branchOf, checkedPath, checkpointVerbSteps, commitPaths, diffOfCommit, fileAtCommit, headOf, treeOfCommit, workingTreeOf, isCheckpointCall, isKey, isOnHead, parseRollbackArgs, planCommit, remainingFiles, stepCommitType, stepRoles, stepRunsFor, taskTypesOfStep, typesByPaths, untrackedFiles, writesDiff } from "../shared-node/checkpoint.mjs";
 import { repeatAfterPass, repeatingNode } from "../shared-node/repeat.mjs";
 import { gateFacts } from "../shared-node/gate-facts.mjs";
 import { baselineFailures, judgedRecord } from "../shared-node/baseline.mjs";
@@ -1381,7 +1381,9 @@ async function runTests(args) {
   const { configHash, stage, tests } = readLedger(path);
   const { key, plans, selection } = testPlans(kind, readTestConfig(root, configHash), root, stage);
   const head = headOf(root);
-  const run = { ...(await suiteRecord(plans, root, stage)), ...selection, head };
+  // A full run also records the tree it ran on, so a later commit of exactly that tree keeps the run (assertGreenRunStands).
+  const tree = kind === "full" ? workingTreeOf(root) : null;
+  const run = { ...(await suiteRecord(plans, root, stage)), ...selection, head, ...(tree === null ? {} : { tree }) };
   const record = kind === "full" ? judgedRecord(run, tests?.baseline) : run;
   updateLedger(path, (ledger) => ({ ...ledger, tests: { ...ledger.tests, [key]: record } }));
   // The baseline says up front what already fails, a runner that could not start named broken, so it is seen once at task start.
@@ -2598,7 +2600,7 @@ function assertGreenRunStands(root, { tests: { full } }) {
   const rerun = `ask the human to type ${typedCommand(root, "test --full")}`;
   if (!full.passed) throw new Refusal(`the last full suite run failed, so the task cannot end. Nothing was touched: ${rerun}`);
   const head = headOf(root);
-  if (full.head !== head) throw new Refusal(`the full suite ran at ${full.head}, and HEAD is now ${head}, so the task cannot end. Nothing was touched: put HEAD back, or ${rerun}`);
+  if (full.head !== head && !(full.tree !== undefined && full.tree === treeOfCommit(root, head))) throw new Refusal(`the full suite ran at ${full.head}, and HEAD is now ${head}, so the task cannot end. Nothing was touched: put HEAD back, or ${rerun}`);
 }
 
 function assertCleanTree(root, outcome = "the task cannot end") {

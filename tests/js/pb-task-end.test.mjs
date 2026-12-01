@@ -299,6 +299,16 @@ describe("what the ledger recorded must still stand", IN_PARALLEL, () => {
     ok(repo);
   });
 
+  // The suite ran on changes not yet committed, and the commit after it holds exactly those: the run proved HEAD's tree.
+  test("a commit of exactly the tree the green run tested keeps that run", () => {
+    const repo = makeRepo({ ledger: FINISHED });
+    writeFileSync(join(repo.dir, "a.txt"), "tested before the commit\n");
+    assert.equal(pb(repo, "test", "--full").status, 0);
+    git(repo.dir, "commit", "-q", "-am", "the change the suite ran on");
+
+    ok(repo);
+  });
+
   test("a failed run on the current HEAD is refused", () => {
     const repo = makeRepo();
     withLedger(repo, { tests: { full: greenRun(headOf(repo), { passed: false }) } });

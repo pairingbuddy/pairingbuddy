@@ -149,6 +149,31 @@ export function headOf(root) {
   return status === 0 ? stdout.trim() : null;
 }
 
+// The tree the working copy holds now, untracked files included and ignored ones left out, as git would commit it with
+// `git add -A`. It is built in a throwaway index, so the real index stays untouched. Null when git cannot say.
+export function workingTreeOf(root) {
+  const scratch = mkdtempSync(join(tmpdir(), "pb-tree-"));
+  try {
+    const env = { env: { ...process.env, GIT_INDEX_FILE: join(scratch, "index") } };
+    const steps = [["read-tree", "HEAD"], ["add", "-A"], ["write-tree"]];
+    let out = null;
+    for (const args of steps) {
+      const { status, stdout } = runGit(root, args, env);
+      if (status !== 0) return null;
+      out = stdout.trim();
+    }
+    return out;
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
+// The tree a commit holds, or null where there is no such commit.
+export function treeOfCommit(root, sha) {
+  const { status, stdout } = runGit(root, ["rev-parse", "-q", "--verify", `${sha}^{tree}`]);
+  return status === 0 ? stdout.trim() : null;
+}
+
 // A file's text at a commit, or null where the commit has no such file.
 export function fileAtCommit(root, sha, path) {
   const { status, stdout } = runGit(root, ["show", `${sha}:${normalize(path)}`]);
