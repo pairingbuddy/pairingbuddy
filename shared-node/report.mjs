@@ -744,9 +744,16 @@ function heldCommentItems({ task }) {
   return held.map(({ text, command }) => `<li>pb did not post this comment on the pull request, since no one saw it before it went out: <blockquote>${escape(text)}</blockquote>To post it as you, run <code>${escape(command)}</code>. Or leave it.</li>`);
 }
 
+// The open unit's questions a task that ended green probably settled: the human can close them at once.
+function settledItems({ unit }) {
+  const settled = Number.isInteger(unit?.likelySettled) ? unit.likelySettled : 0;
+  if (settled === 0) return [];
+  return [`<li>${settled} of your ${unit.questions} ${unit.questions === 1 ? "question is" : "questions are"} probably settled: the tasks that raised them ended with the full suite passing. Close them at once from /pb-questions.</li>`];
+}
+
 function needsYouSection(context) {
   const { findings, doubts } = leftWithHuman(context);
-  const items = [...questionItem(context), ...stopItem(context), ...stallItems(context), ...heldCommentItems(context), ...findings.map(leftItem), ...doubts.map(looseItem), ...deferredItems(context), ...configItems(context), ...coveredItems(context), ...uncoveredItems(context)];
+  const items = [...questionItem(context), ...stopItem(context), ...stallItems(context), ...heldCommentItems(context), ...findings.map(leftItem), ...doubts.map(looseItem), ...deferredItems(context), ...settledItems(context), ...configItems(context), ...coveredItems(context), ...uncoveredItems(context)];
   const nothing = outcome(context.ledger) === "RUNNING" ? "Nothing needs you right now: the run is still going." : "Nothing needs you.";
   const body = items.length > 0 ? `<ul>\n${items.join("\n")}\n</ul>` : `<p>${nothing}</p>`;
   return section("NEEDS YOU", body, `needs box is-${items.length > 0 ? "waiting" : "done"}`);
@@ -919,7 +926,7 @@ function taskLedgerOf(task) {
 // The run that says what the task was: its code run, the first that is no publish run.
 const codeRunIn = (task) => task.find((run) => run.ledger?.kind !== PUBLISH_KIND) ?? task[0];
 
-export function renderReport({ ledger: given, spawns, calls, timing, commits, tests, testsComplete, endedAt, now, scenarios, changed, runs, prUrl, unitStall } = {}) {
+export function renderReport({ ledger: given, spawns, calls, timing, commits, tests, testsComplete, endedAt, now, scenarios, changed, runs, prUrl, unitStall, unit } = {}) {
   const task = taskRunsOf({ runs, ledger: given, calls, scenarios, endedAt });
   const last = task.at(-1);
   // Claude Code's permission prompt, while it stands, is the question waiting on the human.
@@ -939,7 +946,7 @@ ${REPORT_CSS}
 ${goalSection(code?.task ?? ledger?.task)}
 ${statusSection({ ledger, task, url })}
 </header>
-${needsYouSection({ ledger, task, spawns, tests, unitStall })}
+${needsYouSection({ ledger, task, spawns, tests, unitStall, unit })}
 ${finalChecksSection({ task })}${alreadyFailingSection({ task })}${doneSection({ task, changed })}${changesSection({ task, spawns })}
 <details>
 <summary>HOW IT RAN</summary>
