@@ -241,7 +241,7 @@ export function unitOf(file: unknown): Unit | null {
   const last = tasks.at(-1) as { stages?: unknown } | undefined
   const stages = Array.isArray(last?.stages) ? last.stages.filter((name): name is string => typeof name === 'string') : []
   const url = ((file as { pr?: { url?: unknown } }).pr)?.url
-  const { unit, plan, tracer, base, worktree, commits } = file as { unit?: unknown; plan?: unknown; tracer?: unknown; base?: unknown; worktree?: unknown; commits?: unknown }
+  const { unit, plan, tracer, base, worktree, commits } = file as Record<string, unknown>
   // Each task's title, with the last commit pb recorded for it, which tells the plan page whose commits are whose.
   const named = tasks
     .map(task => task as { title?: unknown; headSha?: unknown })
