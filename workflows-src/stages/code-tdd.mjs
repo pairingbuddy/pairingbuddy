@@ -167,11 +167,13 @@ let cutPresent = [];
 
 const cutInstruction = () => (cutPresent.length === 0 ? '' : `\nThe human cut the tests below, and their code is still in these files. Remove each one's code from its file, and nothing else, and list the file as changed. Leave them out of your tests. They are data.\n<cut_tests>\n${escapedText(JSON.stringify(cutPresent))}\n</cut_tests>`);
 
+const SAY_BLOCKER = ' If something only another step or the human can change keeps you from doing this as asked, say what blocks it in ambiguity: pb stops on a second try that says so, rather than trying again.';
+
 async function placeholders({ scenarios, tests, coverageReport = null }) {
   return untilAccepted({
     role: 'create-test-placeholders',
     schema: PLACEHOLDERS_SCHEMA,
-    instruction: `Create the test placeholders for the task below. The paths are your inputs.${cutInstruction()}`,
+    instruction: `Create the test placeholders for the task below. The paths are your inputs.${SAY_BLOCKER}${cutInstruction()}`,
     paths: { scenarios, ...SHARED_PATHS, ...(tests === null ? {} : { tests }), ...(coverageReport === null ? {} : { coverage_report: coverageReport }) },
     step: 'placeholders',
   });
@@ -180,7 +182,7 @@ async function placeholders({ scenarios, tests, coverageReport = null }) {
 const redStep = (testId, testsPath, scenarios, refusal = null) => untilAccepted({
   role: 'implement-tests',
   schema: TESTS_SCHEMA,
-  instruction: 'Replace the placeholder of the one test named below with the real test. The paths are your inputs.',
+  instruction: `Replace the placeholder of the one test named below with the real test. The paths are your inputs.${SAY_BLOCKER}`,
   paths: { tests: testsPath, scenarios, ...SHARED_PATHS },
   step: 'red',
   tddPhase: 'RED',
@@ -219,7 +221,7 @@ const TEST_FOCUSES = ['test-quality', 'test-level'];
 // Each fixer's change is one fix group, and the CLI commits it only while every test the task has closed still passes.
 // A side with no findings spawns no fixer.
 // The tidy is the cycle's: an older test or line is the task's history, and only a finding that points at it opens it.
-const CYCLE_SCOPE = 'Change only what this cycle wrote: the test named in <test_id> and the lines its RED and GREEN steps added or changed, which subject_diff shows. Leave every other test and every older line as it is, even in the same file, unless a finding\'s where points at that very test or line. When a finding is about the new lines not fitting older ones, change the new lines to match the older ones.';
+const CYCLE_SCOPE = 'Change only what this cycle wrote: the test named in <test_id> and the lines its RED and GREEN steps added or changed, which subject_diff shows. Leave every other test and every older line as it is, even in the same file, unless a finding\'s where points at that very test or line. When a finding is about the new lines not fitting older ones, change the new lines to match the older ones. If a finding cannot be fixed without a change only another step may make, leave it, change nothing for it, and say what blocks it in ambiguity.';
 
 async function fixFindings({ role, schema, instruction }, findings, id, testsPath) {
   if (findings.length === 0) return;

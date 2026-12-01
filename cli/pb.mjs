@@ -2107,9 +2107,51 @@ async function checkpoint(args) {
     noteRefusal(path, step, key, null);
     return done;
   } catch (e) {
-    if (e instanceof Refusal || e instanceof CheckpointRefused) noteRefusal(path, step, key, e.message);
+    if (!(e instanceof Refusal || e instanceof CheckpointRefused)) throw e;
+    const blocked = noteRefusal(path, step, key, e.message, BLOCKER_STEPS.has(step) ? returnAmbiguity(root, key) : "");
+    if (blocked !== null && step === "refactor") return leaveRefactorAsIs({ step, key, root, path, branch, ledger }, blocked);
+    if (blocked !== null) stopBlocked(path, { step, key }, blocked);
     throw e;
   }
+}
+
+// A cycle's refactor is a tidy, not the task: findings a fixer twice says it cannot fix are left as is rather than
+// stopping the run. Both tries' changes are undone (kept under a rollback ref) and the blocker stays in the fixer's
+// return, an open doubt the human sees at the gate.
+function leaveRefactorAsIs(context, { firstKey, then }) {
+  const { step, key, root, path, branch, ledger } = context;
+  const listed = [...new Set([firstKey, key].flatMap((k) => { try { return pathsOfArtifact(root, k); } catch { return []; } }))];
+  const dirty = remainingFiles(root).filter((p) => listed.includes(p));
+  if (dirty.length > 0) rollbackUncommitted(root, { key, prefix: rollbackPrefix(branch, ledger.stage.name), paths: dirty });
+  noteRefusal(path, step, key, null);
+  const done = noChange({ step, key, path, record: { leftAsIs: { blocker: then, undone: dirty } } });
+  return { ...done, leftAsIs: true, blocker: then, undone: dirty };
+}
+
+// GREEN has its own way with a blocker: the test goes back to RED (sendBackWhenStuck, sendBackForOwnFile).
+const BLOCKER_STEPS = new Set(Object.keys(CHECKPOINT_FLOWS).filter((step) => step !== "green"));
+
+// What a step's return says blocks it, or "" when it says nothing or cannot be read.
+function returnAmbiguity(root, key) {
+  try {
+    return saidText(readReturnOf(root, key).ambiguity);
+  } catch {
+    return "";
+  }
+}
+
+// Two refused tries in a row that each named a blocker: no third try clears what only another step or the human can,
+// so the run stops at once, in the step's own words.
+function stopBlocked(path, { step, key }, { stage, item, first, then }) {
+  const subject = item === null ? STEP_NAMES[step] ?? step : `${STEP_NAMES[step] ?? step} for ${item}`;
+  const why = `${plainName(stage) ?? stage}: ${subject} is blocked`;
+  const detail = `${subject} was refused twice, and each time it said what blocks it, so pb stopped instead of trying a third time. It said: ${first} Then: ${then}`;
+  const options = ["Read what it said: tell the session how to clear it (a change to make first, or another way to go), or that the step cannot be done as asked, and it reruns the stage, which keeps every test already done."];
+  updateLedger(path, (ledger) => {
+    assertCurrentKey(step, key, ledger);
+    return { ...ledger, stop: ledger.stop ?? { reason: `step-failed: ${why}`, seq: ledger.seq + 1, code: "step-failed", why, detail, options } };
+  });
+  throw new Refusal(`the run stopped: ${why}. ${detail}`);
 }
 
 // How much of a refusal the stop keeps: enough to say what failed, bounded because the main context reads it.
@@ -2127,25 +2169,29 @@ function readLastRefusal(ledgerPath, { name, attempt }) {
 }
 
 // Counted per step and item, or cleared by an accepted step. A key no longer current, or a run already stopped, notes
-// nothing: the stop it would explain is someone else's.
-function noteRefusal(path, step, key, text) {
+// nothing: the stop it would explain is someone else's. said is the blocker the refused return named in ambiguity, or "".
+// Returns { stage, item, first, then } when the refused try before it, of the same step and item, named one too; else null.
+function noteRefusal(path, step, key, text, said = "") {
   const ledger = readLedger(path);
-  if (ledger.stop !== null || !isStageActive(ledger)) return;
+  if (ledger.stop !== null || !isStageActive(ledger)) return null;
   try {
     assertCurrentKey(step, key, ledger);
   } catch {
-    return;
+    return null;
   }
   if (text === null) {
     rmSync(lastRefusalPath(path), { force: true });
-    return;
+    return null;
   }
   const item = parseKey(key).item;
   const last = readLastRefusal(path, ledger.stage);
-  const count = last?.step === step && last?.item === item ? last.count + 1 : 1;
+  const same = last?.step === step && last?.item === item;
+  const count = same ? last.count + 1 : 1;
   // The summary reads the whole text, since a run's failing tests come at the end of its output, past what text keeps.
-  const record = { stage: ledger.stage.name, attempt: ledger.stage.attempt, step, item, count, text: text.slice(0, REFUSAL_TEXT), summary: refusalSummary(text) };
+  const record = { stage: ledger.stage.name, attempt: ledger.stage.attempt, step, item, key, count, text: text.slice(0, REFUSAL_TEXT), summary: refusalSummary(text), ...(said === "" ? {} : { ambiguity: said }) };
   writeFileSync(lastRefusalPath(path), `${JSON.stringify(record, null, 2)}\n`);
+  const blocked = same && said !== "" && typeof last.ambiguity === "string" && last.ambiguity !== "";
+  return blocked ? { stage: ledger.stage.name, item, firstKey: last.key, first: last.ambiguity, then: said } : null;
 }
 
 function assertNoArgs(args, verb) {

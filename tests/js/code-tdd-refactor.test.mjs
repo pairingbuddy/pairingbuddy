@@ -163,6 +163,17 @@ test("code-tdd-each-refactor-fixer-is-held-to-the-cycle-s-own-lines", async () =
   }
 });
 
+// A finding the fixer cannot fix in its own files (a code fix a test pins, say) is its to name, not to force: pb leaves
+// the findings as is when a fixer says so twice.
+test("code-tdd-each-refactor-fixer-is-told-to-name-a-blocker-in-ambiguity-and-change-nothing-for-it", async () => {
+  const { calls } = await runStage();
+
+  for (const agentType of [FIX_TESTS, FIX_CODE]) {
+    const { prompt } = callsOf(calls, agentType)[0];
+    assert.match(prompt, /If a finding cannot be fixed without a change only another step may make, leave it, change nothing for it, and say what blocks it in ambiguity/, agentType);
+  }
+});
+
 for (const [name, schemaFile, agentType] of [
   ["refactor-tests", "refactor-tests-result", FIX_TESTS],
   ["refactor-code", "refactor-code-result", FIX_CODE],

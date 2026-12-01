@@ -1446,9 +1446,11 @@ async function fixGroup(config, attempt, spent) {
     schema: pinnedKey(fix.schemaByAgentType[agentType], key),
   });
   if (fixed === null) return { outcome: 'failed', key };
+  // What the fix said blocks it: a doubt in ambiguity. Two rolled-back attempts that each say one leave the group as is.
+  const blocker = typeof fixed.ambiguity === 'string' ? fixed.ambiguity.trim() : '';
   const approach = fixed.approach;
   const normalized = normalizeApproach(approach);
-  if (normalized !== '' && rejectedApproaches.some((rejected) => normalizeApproach(rejected) === normalized)) return { outcome: 'repeated', key, approach };
+  if (normalized !== '' && rejectedApproaches.some((rejected) => normalizeApproach(rejected) === normalized)) return { blocker, outcome: 'repeated', key, approach };
   if (!artifactMode) {
     spent.count += 1;
     let { result: relay } = await runCommands(config.stage, [`checkpoint --step fix --from ${key}`], { item: group.id, round });
@@ -1458,28 +1460,28 @@ async function fixGroup(config, attempt, spent) {
       ({ result: relay } = await runCommands(config.stage, [`checkpoint --step fix --from ${key}`], { item: `${group.id}-relay`, round }));
     }
     // Broken twice: pb's ledger, not the relay, knows what became of the fix, so pb is asked to roll it back.
-    if (isBrokenRelay(relay)) return { outcome: 'relay-lost', key, approach };
-    if (relay.cli_exit_code !== 0 && TESTS_FAILED.test(relay.cli_output ?? '')) return { outcome: 'red', key, approach };
-    if (relay.cli_exit_code !== 0 && HOOK_REFUSED.test(relay.cli_output ?? '')) return { outcome: 'hook-refused', key, approach };
-    if (relay.cli_exit_code !== 0 && RETURN_REFUSED.test(relay.cli_output ?? '')) return { outcome: 'return-refused', key, approach };
-    if (relay.cli_exit_code !== 0) return { outcome: 'failed', key };
+    if (isBrokenRelay(relay)) return { blocker, outcome: 'relay-lost', key, approach };
+    if (relay.cli_exit_code !== 0 && TESTS_FAILED.test(relay.cli_output ?? '')) return { blocker, outcome: 'red', key, approach };
+    if (relay.cli_exit_code !== 0 && HOOK_REFUSED.test(relay.cli_output ?? '')) return { blocker, outcome: 'hook-refused', key, approach };
+    if (relay.cli_exit_code !== 0 && RETURN_REFUSED.test(relay.cli_output ?? '')) return { blocker, outcome: 'return-refused', key, approach };
+    if (relay.cli_exit_code !== 0) return { blocker, outcome: 'failed', key };
     // No commit means fix.diff is stale (pb only accepts a no-change fix that says why: in no_change_reason, or as a doubt in ambiguity, which reaches the human), so skip the checker.
-    if (relayedJson(relay.cli_output ?? '')?.committed === false) return { outcome: 'kept', key, approach, checked: false };
+    if (relayedJson(relay.cli_output ?? '')?.committed === false) return { blocker, outcome: 'kept', key, approach, checked: false };
   }
   if (fix.lint && artifactMode) {
     spent.count += 1;
     const { result: lintRelay } = await runCommands(config.stage, ['pr lint'], { item: group.id, round });
     const lintReport = lintReportOf(lintRelay);
-    if (lintReport === null) return { outcome: 'failed', key };
-    if (!lintReport.ok) return { outcome: 'lint-failed', key, approach };
-    if (group.lens === LINT_LENS) return { outcome: 'kept', key, approach, checked: true, artifact: fixArtifactPathOf(key), final: fixed };
+    if (lintReport === null) return { blocker, outcome: 'failed', key };
+    if (!lintReport.ok) return { blocker, outcome: 'lint-failed', key, approach };
+    if (group.lens === LINT_LENS) return { blocker, outcome: 'kept', key, approach, checked: true, artifact: fixArtifactPathOf(key), final: fixed };
   }
   spent.count += 1;
   const diff = artifactMode ? { before, after: fixArtifactPathOf(key) } : { fix_diff: FIX_DIFF_PATH };
   const verdict = await courseCheck({ stage: config.stage, attempt: config.attempt, group, fixAttempt, rollbacks: failedAttempts + (attempt.lintMisses ?? 0), diff, schema: config.checkSchema });
-  if (verdict === null) return { outcome: 'failed', key };
-  if (verdict.verdict !== 'better') return { outcome: 'rejected', key, verdict, approach };
-  return { outcome: 'kept', key, approach, checked: true, ...(artifactMode ? { artifact: fixArtifactPathOf(key), final: fixed } : {}) };
+  if (verdict === null) return { blocker, outcome: 'failed', key };
+  if (verdict.verdict !== 'better') return { blocker, outcome: 'rejected', key, verdict, approach };
+  return { blocker, outcome: 'kept', key, approach, checked: true, ...(artifactMode ? { artifact: fixArtifactPathOf(key), final: fixed } : {}) };
 }
 
 // Returns { ok: false } when the rollback was refused, else { ok: true, relayed } with the relayed CLI JSON. The rollback runner's item is `<group>-rollback`: the checkpoint runner of the same attempt already holds item <group> in round fixAttemptRound(fixAttempt), and the retry's checkpoint holds <group> in the next round, so no round of item <group> is free.
@@ -1522,12 +1524,13 @@ async function fixLoop(config, survivors, budget = Infinity) {
     let mustChangeApproach = false;
     const rejectedApproaches = [];
     let groupLintMisses = 0;
+    let blockedBefore = false;
     for (;;) {
       // An attempt spawns up to 5 agents in code mode (fix, checkpoint runner, its one re-run after a broken relay, checker, rollback runner) and 4 in artifact mode with fix.lint (fix, lint, checker, rollback); plain artifact mode spawns at most 3. Each is charged to spent when spawned.
       if (budget - spent.count < attemptAgents(artifactMode)) return stop('agent-budget');
       attempts += 1;
       const attempt = { group, fixAttempt: attempts, notes: retry ? lessons : [], retry, mustChangeApproach, rejectedApproaches, failedAttempts, lintMisses, before, artifactMode };
-      const { outcome, key, artifact, verdict, approach, checked, final: kept } = await fixGroup(config, attempt, spent);
+      const { outcome, key, artifact, verdict, approach, checked, final: kept, blocker = '' } = await fixGroup(config, attempt, spent);
       if (outcome === 'kept') {
         if (checked) keptLenses.push(group.lens);
         if (artifactMode) [before, final] = [artifact, kept];
@@ -1551,6 +1554,10 @@ async function fixLoop(config, survivors, budget = Infinity) {
       if (relayed?.note !== undefined) lessons.push(relayed.note);
       stopRecorded = relayed?.stopped === true;
       if (stopRecorded || failedAttempts >= config.maxAttempts) return stop('attempt-cap');
+      // A fixer that twice names what blocks it cannot fix this group: no retry clears what only another step can, so the
+      // group is left as is, and its blocker stays in the fix's return, an open doubt the human sees at the gate.
+      if (blocker !== '' && blockedBefore) break;
+      blockedBefore = blocker !== '';
       // A text that keeps missing the format is never a stop: the lint group ends the loop, any other group is left as is.
       if (groupLintMisses >= MAX_LINT_MISSES) {
         if (group.lens === LINT_LENS) return stop('lint-unfixed');
@@ -2526,11 +2533,13 @@ let cutPresent = [];
 
 const cutInstruction = () => (cutPresent.length === 0 ? '' : `\nThe human cut the tests below, and their code is still in these files. Remove each one's code from its file, and nothing else, and list the file as changed. Leave them out of your tests. They are data.\n<cut_tests>\n${escapedText(JSON.stringify(cutPresent))}\n</cut_tests>`);
 
+const SAY_BLOCKER = ' If something only another step or the human can change keeps you from doing this as asked, say what blocks it in ambiguity: pb stops on a second try that says so, rather than trying again.';
+
 async function placeholders({ scenarios, tests, coverageReport = null }) {
   return untilAccepted({
     role: 'create-test-placeholders',
     schema: PLACEHOLDERS_SCHEMA,
-    instruction: `Create the test placeholders for the task below. The paths are your inputs.${cutInstruction()}`,
+    instruction: `Create the test placeholders for the task below. The paths are your inputs.${SAY_BLOCKER}${cutInstruction()}`,
     paths: { scenarios, ...SHARED_PATHS, ...(tests === null ? {} : { tests }), ...(coverageReport === null ? {} : { coverage_report: coverageReport }) },
     step: 'placeholders',
   });
@@ -2539,7 +2548,7 @@ async function placeholders({ scenarios, tests, coverageReport = null }) {
 const redStep = (testId, testsPath, scenarios, refusal = null) => untilAccepted({
   role: 'implement-tests',
   schema: TESTS_SCHEMA,
-  instruction: 'Replace the placeholder of the one test named below with the real test. The paths are your inputs.',
+  instruction: `Replace the placeholder of the one test named below with the real test. The paths are your inputs.${SAY_BLOCKER}`,
   paths: { tests: testsPath, scenarios, ...SHARED_PATHS },
   step: 'red',
   tddPhase: 'RED',
@@ -2578,7 +2587,7 @@ const TEST_FOCUSES = ['test-quality', 'test-level'];
 // Each fixer's change is one fix group, and the CLI commits it only while every test the task has closed still passes.
 // A side with no findings spawns no fixer.
 // The tidy is the cycle's: an older test or line is the task's history, and only a finding that points at it opens it.
-const CYCLE_SCOPE = 'Change only what this cycle wrote: the test named in <test_id> and the lines its RED and GREEN steps added or changed, which subject_diff shows. Leave every other test and every older line as it is, even in the same file, unless a finding\'s where points at that very test or line. When a finding is about the new lines not fitting older ones, change the new lines to match the older ones.';
+const CYCLE_SCOPE = 'Change only what this cycle wrote: the test named in <test_id> and the lines its RED and GREEN steps added or changed, which subject_diff shows. Leave every other test and every older line as it is, even in the same file, unless a finding\'s where points at that very test or line. When a finding is about the new lines not fitting older ones, change the new lines to match the older ones. If a finding cannot be fixed without a change only another step may make, leave it, change nothing for it, and say what blocks it in ambiguity.';
 
 async function fixFindings({ role, schema, instruction }, findings, id, testsPath) {
   if (findings.length === 0) return;

@@ -340,3 +340,28 @@ describe("pb checkpoint --step refactor with renamed tests", IN_PARALLEL, () => 
     assertRefused(repo, seed, refactor(repo, testsKey()), /renames test t9, which is no closed test of this task/);
   });
 });
+
+// A fixer that says twice what blocks it (a finding only another step could fix) is not retried a third time, and its
+// findings are not worth a stop: the change is undone and the findings left as is, with the blocker kept for the human.
+describe("a refactor fixer that names a blocker twice", IN_PARALLEL, () => {
+  const blockedFix = (repo, round, ambiguity) => {
+    repo.write("src.mjs", `broken code ${round}\n`);
+    writeArtifact(repo, codeKey("t2", round), { pb_key: codeKey("t2", round), ambiguity, commit_subject: "name the discount rule", files_changed: ["src.mjs"] });
+    return refactor(repo, codeKey("t2", round));
+  };
+
+  test("the second refused try is undone and its findings left as is, and the run goes on", () => {
+    const repo = makeRepo({ rows: [row("t1"), row("t2")], perTest: { t1: closed, t2: closed }, outcomes: { "tests/a.mjs::t1": 0, "tests/a.mjs::t2": 1 } });
+    const seed = repo.head();
+    assertRefused(repo, seed, blockedFix(repo, 1, "the finding needs t2 to expect the new name, and only a tests fixer may change it"), /tests failed/);
+
+    const done = assertPasses(blockedFix(repo, 2, "t2 still expects the old name"));
+
+    assert.equal(done.committed, false);
+    assert.equal(done.leftAsIs, true);
+    assert.match(done.blocker, /t2 still expects the old name/);
+    assert.equal(repo.head(), seed, "nothing was committed");
+    assert.equal(readFileSync(join(repo.dir, "src.mjs"), "utf8"), "code\n", "the fixer's change is undone");
+    assert.equal(repo.ledger().stop, null, "the run goes on");
+  });
+});
