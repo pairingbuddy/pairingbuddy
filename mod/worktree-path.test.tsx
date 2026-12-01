@@ -46,6 +46,17 @@ test('pane worktree path cut with ellipsis inside row limit', async ($, on) => {
   expect(row, 'the cut path is marked by an ellipsis').toMatch(/^ +worktree \/work\/\S*…$/)
 })
 
-test('pane unit row without worktree is unchanged', () => {
-  throw new Error('not implemented')
+test('pane unit row without worktree is unchanged', async ($, on) => {
+  const rig = setupReplay(on)
+  rig.served.set(LEDGER_PATH, JSON.stringify(SNAPSHOT_RUNNING))
+  rig.served.set(`${ROOT}/${UNIT_JSON}`, JSON.stringify({ unit: 'Pay', branch: 'feat/pay', base: 'main', baseSha: 'abc1234def5678', tasks: [], commits: [] }))
+  await start($)
+  await rig.clock.advance(POLL_MS * 2)
+
+  const lines = await paneLines($)
+
+  const from = lines.findIndex(line => line.startsWith('PLAN'))
+  expect(from, `the pane draws the open unit under PLAN: ${JSON.stringify(lines)}`).not.toBe(-1)
+  expect(lines.slice(from, from + 2), 'the unit still shows its branch and base').toEqual(['PLAN     branch feat/pay', '         base main'])
+  expect(lines.filter(line => line.includes('worktree')), 'a unit with no worktree shows no worktree row').toEqual([])
 })
