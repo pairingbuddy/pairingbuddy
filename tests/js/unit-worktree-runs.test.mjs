@@ -312,7 +312,17 @@ test("workflow-legacy-unit-uses-root", async () => {
 // Scenario: setup-commands
 
 test("setup-commands-run-in-new-worktree", () => {
-  assert.fail(PLACEHOLDER);
+  const repo = makeRepo({ openTask: false, remote: true, staysAtRoot: true });
+  const configPath = join(repo.dir, ".pairingbuddy", "test-config.json");
+  const config = { ...JSON.parse(readFileSync(configPath, "utf8")), setup_commands: ["echo first >> setup-ran.txt", "echo second >> setup-ran.txt"] };
+  writeFileSync(configPath, JSON.stringify(config));
+
+  const opened = pb(repo, "unit", "open", "--type", "feat", "--slug", "x");
+
+  assert.equal(opened.code, 0, `pb unit open succeeds, stderr: ${opened.stderr}`);
+  const { worktree } = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), "utf8"));
+  assert.equal(readFileSync(join(worktree, "setup-ran.txt"), "utf8"), "first\nsecond\n", "each setup command ran in order with the new worktree as its cwd");
+  assert.equal(existsSync(join(repo.dir, "setup-ran.txt")), false, "no setup command ran in the run root");
 });
 
 test("setup-commands-run-once", () => {
