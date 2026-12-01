@@ -63,6 +63,16 @@ export function repeatCandidates(record, { gate, task, ambiguity }) {
     .filter((q) => !isAnswered(q) && q.gate === gate && q.task === title && (sharedCode(q.ambiguity, ambiguity) >= SAME_CODE || alike(q.ambiguity, ambiguity)));
 }
 
+// How many of a repeat's own wordings a question keeps as notes; past that only asked counts.
+export const NOTES_KEPT = 5;
+
+// The question once a doubt repeated it: asked once more, with the repeat's own words kept as a note (step first).
+export function askedAgain(question, { step, ambiguity }) {
+  const notes = Array.isArray(question.notes) ? question.notes : [];
+  const note = [step, ambiguity].filter(Boolean).join(": ");
+  return { ...question, asked: (question.asked ?? 1) + 1, notes: notes.length < NOTES_KEPT ? [...notes, note] : notes };
+}
+
 const repeatOf = (questions, question) => (repeatCandidates({ questions }, question)[0]?.n ?? 0) - 1;
 
 // The unit with the gate's deferred doubts added, each with the gate and the task that raised it. A doubt that repeats an
@@ -75,8 +85,8 @@ export function addQuestions(unit, { gate, task, doubts }) {
     const question = { gate, task: taskTitle(task), step, ambiguity, ...(suggested.length > 0 ? { options: suggested } : {}) };
     const at = repeatOf([...kept, ...added], question);
     if (at === -1) added.push(question);
-    else if (at < kept.length) kept = kept.map((q, i) => (i === at ? { ...q, asked: (q.asked ?? 1) + 1 } : q));
-    else added[at - kept.length] = { ...added[at - kept.length], asked: (added[at - kept.length].asked ?? 1) + 1 };
+    else if (at < kept.length) kept = kept.map((q, i) => (i === at ? askedAgain(q, question) : q));
+    else added[at - kept.length] = askedAgain(added[at - kept.length], question);
   }
   const room = Math.max(0, QUESTIONS_KEPT - kept.length);
   const more = (unit.questionsMore ?? 0) + Math.max(0, added.length - room);

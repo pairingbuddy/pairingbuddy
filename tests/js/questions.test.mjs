@@ -67,6 +67,16 @@ describe("a doubt asked again", () => {
     assert.equal(twice.questions[0].ambiguity, "Should worktree_root move into DEFAULTS? Two older tests pin the other way.");
   });
 
+  test("a gate's doubt naming the same code from another step joins the open question, and keeps its own words as a note", () => {
+    const once = ask(unit(), "Task 1: one", "Should worktree_root move into DEFAULTS?", "making the test pass");
+
+    const twice = ask(once, "Task 1: one", "The test first-use pins DEFAULTS without worktree_root. Update it?", "tidying the code");
+
+    assert.equal(twice.questions.length, 1);
+    assert.equal(twice.questions[0].asked, 2);
+    assert.deepEqual(twice.questions[0].notes, ["tidying the code: The test first-use pins DEFAULTS without worktree_root. Update it?"]);
+  });
+
   test("the same words from another task, or a different doubt from the same step, stay separate questions", () => {
     const once = ask(unit(), "Task 1: one", "Should worktree_root move into DEFAULTS? Two older tests pin the other way.");
 

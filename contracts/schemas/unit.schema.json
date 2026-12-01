@@ -38,7 +38,8 @@
           "answeredAt": { "type": "string" },
           "settled": { "description": "How the session settled the answer at the next task boundary: rework (a rework task was added to the plan) or keep (it only guides the work to come).", "enum": ["rework", "keep"] },
           "rework": { "description": "The title of the rework task a settled-as-rework answer added to the plan.", "type": "string" },
-          "asked": { "description": "How often the doubt was raised: a later doubt from the same gate, task and step in nearly the same words joins it instead of adding a question. Absent means once.", "type": "integer", "minimum": 2 },
+          "asked": { "description": "How often the doubt was raised: a later doubt from the same gate and task that names the same code, or is in nearly the same words, joins it instead of adding a question. Absent means once.", "type": "integer", "minimum": 2 },
+          "notes": { "description": "The words each repeat of the doubt was raised in, its step first, at most 5.", "type": "array", "maxItems": 5, "items": { "type": "string" } },
           "likelySettled": { "description": "The task that raised it ended with its full suite passing, so the question is probably settled. It is still open: the human closes it, at once with the others (pb human dismiss). Absent means not known.", "const": true }
         }
       }
