@@ -1894,7 +1894,8 @@ const role = 'classify-task';
 const pbKey = buildKey({ stage, role, item: null, round: 1, attempt: args.attempt });
 const label = buildLabel({ stage, phase: null, role, item: null, round: 1 });
 // A unit with a worktree keeps its .pairingbuddy/ state in the root, so the state path is absolute there.
-const paths = { human_guidance: args.root === undefined ? '.pairingbuddy/human-guidance.json' : `${args.root}/.pairingbuddy/human-guidance.json` };
+const humanGuidancePath = '.pairingbuddy/human-guidance.json';
+const paths = { human_guidance: args.root === undefined ? humanGuidancePath : `${args.root.replace(/\/+$/, '')}/${humanGuidancePath}` };
 
 const prompt = [
   'Classify the task below into one task type. The paths are your inputs.',
