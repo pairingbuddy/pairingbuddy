@@ -23,9 +23,8 @@ export function suggestedAnswers(options) {
     .slice(0, OPTIONS_KEPT);
 }
 
-// How alike two doubts' words must be to count as the same doubt asked again: the share of their words they have in
-// common, of all the words either uses. Set high on purpose, so only a near-verbatim repeat merges:
-// two distinct doubts from one step often name the same tests and files, and a wrong merge would hide a real question.
+// How alike two doubts' words must be to count as the same doubt: the share of their words they have in common, of all
+// the words either uses.
 export const SAME_DOUBT = 0.5;
 const wordsOf = (text) => new Set(String(text).toLowerCase().match(/[a-z0-9_]+/g) ?? []);
 function alike(a, b) {
@@ -36,9 +35,35 @@ function alike(a, b) {
   return all > 0 && shared / all >= SAME_DOUBT;
 }
 
-// The index of the open question a new doubt repeats: same gate, task and step, words alike. -1 when it is new.
-const repeatOf = (questions, question) =>
-  questions.findIndex((q) => !isAnswered(q) && q.gate === question.gate && q.task === question.task && q.step === question.step && alike(q.ambiguity, question.ambiguity));
+// The code a doubt names: backticked spans, and words shaped like code (with - _ . / inside, camelCase, or ALL CAPS):
+// file paths, test names, keys and functions. A doubt asked again in other words still names the same code.
+export function identifiersOf(text) {
+  const found = new Set();
+  for (const [, span] of String(text).matchAll(/`([^`]+)`/g)) found.add(span.toLowerCase());
+  for (const raw of String(text).split(/[\s,;:()"“”?!]+/)) {
+    const word = raw.replace(/^[^A-Za-z0-9_]+|[^A-Za-z0-9_]+$/g, "");
+    if (/[a-z0-9][-_./][a-z0-9]/i.test(word) || /[a-z][A-Z]/.test(word) || /^[A-Z][A-Z0-9_]{2,}$/.test(word)) found.add(word.toLowerCase());
+  }
+  return found;
+}
+
+// How many identifiers two doubts must share to be the same doubt asked again.
+export const SAME_CODE = 2;
+const sharedCode = (a, b) => {
+  const two = identifiersOf(b);
+  return [...identifiersOf(a)].filter((id) => two.has(id)).length;
+};
+
+// The open questions a new doubt may repeat, each with its number: raised at the same gate in the same task (whatever
+// the step), naming at least SAME_CODE of the same identifiers, or in nearly the same words.
+export function repeatCandidates(record, { gate, task, ambiguity }) {
+  const title = taskTitle(task);
+  return listed(record)
+    .map((q, i) => ({ ...q, n: i + 1 }))
+    .filter((q) => !isAnswered(q) && q.gate === gate && q.task === title && (sharedCode(q.ambiguity, ambiguity) >= SAME_CODE || alike(q.ambiguity, ambiguity)));
+}
+
+const repeatOf = (questions, question) => (repeatCandidates({ questions }, question)[0]?.n ?? 0) - 1;
 
 // The unit with the gate's deferred doubts added, each with the gate and the task that raised it. A doubt that repeats an
 // open question joins it instead: the question counts how often it was asked.

@@ -135,6 +135,7 @@ JS_TEST_FILES = [
     "tests/js/questions-page.test.mjs",
     "tests/js/tracer-context.test.mjs",
     "tests/js/questions.test.mjs",
+    "tests/js/question-repeats.test.mjs",
     "tests/js/answer-any-time.test.mjs",
     "tests/js/stack-rule.test.mjs",
     "tests/js/pr-body-tap.test.mjs",
