@@ -76,8 +76,13 @@ test("root Bash sed write is denied with worktree path", async (t) => {
   assert.ok(permissionDecisionReason.includes(worktree), `the reason names the worktree path ${worktree}: ${permissionDecisionReason}`);
 });
 
-test("denial offers the worktree counterpart of the aimed path", () => {
-  assert.fail("not implemented");
+test("denial offers the worktree counterpart of the aimed path", async (t) => {
+  const { root, worktree } = rootWithUnitWorktree(t);
+  const counterpart = join(worktree, "src", "app.js");
+
+  const { permissionDecisionReason } = await denialOf(toolCall(root, "Write", { file_path: join(root, "src", "app.js"), content: "x\n" }));
+
+  assert.ok(permissionDecisionReason.includes(counterpart), `the reason offers ${counterpart}, the same path inside the worktree: ${permissionDecisionReason}`);
 });
 
 test("root write by a subagent is denied like the main context", () => {
