@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Questions for you no longer pile up. A doubt raised again in nearly the same words, from the same gate, task and step, joins its open question and counts the repeat. When a task ends with its full suite passing, its open questions are marked probably settled. The pane, `pb status`, `/pb-questions`, its page and the report say how many, and `/pb-questions` (or `pb human answer settled`) closes them all at once. Nothing is answered without the human.
 - A test that GREEN cannot make pass no longer burns every try: two GREEN tries that fail the same way send the test back to RED once with the evidence, and if the rewritten test still fails that way the stop says plainly that the test may be wrong.
 - A RED with nothing to write no longer stops the run: implement-tests names the existing tests that already cover the case, pb runs them, and when they pass the test is covered by them and its GREEN skipped.
 - `pb unit fix` on a stacked branch records where the branch sits on its PR's base, so `pb unit status` rebases it when that base moves. A rebased fix unit publishes to its PR, with or without task commits of its own, after a human's approval at G:publish, pushed leased on the PR head it was rebased from.
