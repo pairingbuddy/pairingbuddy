@@ -68,6 +68,13 @@ export function openQuestions(unit) {
   return { kept, more, count: kept.length + more };
 }
 
+// The unit once a task ended with its full suite passing: that task's open questions are marked probably settled, since
+// the work they doubted is done and green. Nothing is answered: the human still closes them, all at once if they agree.
+export function markLikelySettled(unit, task) {
+  const title = taskTitle(task);
+  return { ...unit, questions: listed(unit).map((q) => (!isAnswered(q) && q.task === title ? { ...q, likelySettled: true } : q)) };
+}
+
 // The open questions G:publish asks: a question about the plan (gate "plan", carried from between units) is not about
 // this unit's work, so it never holds its pull request.
 export function publishQuestions(unit) {

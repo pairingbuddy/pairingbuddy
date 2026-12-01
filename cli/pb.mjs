@@ -24,7 +24,7 @@ import { KEPT_LOCAL_REASON, NO_COMMITS_REASON, PR_URL, isPureRebase, rewrittenBr
 import { UnitStatusRefused, unitStatus as baseStatusOf } from "../shared-node/unit-status.mjs";
 import { remapCommits } from "../shared-node/rebase-map.mjs";
 import { UnitRefused, newTaskRecord, newUnit, renderBranch } from "../shared-node/unit.mjs";
-import { QuestionRefused, addQuestions, answeredQuestions, openQuestions } from "../shared-node/questions.mjs";
+import { QuestionRefused, addQuestions, answeredQuestions, markLikelySettled, openQuestions } from "../shared-node/questions.mjs";
 import { SPIKE_SETUP_FILE, UnitConfigRefused, abandonRun, addPlanQuestion, readPlanQuestions, acceptConfigInUnit, pinGitConfigInUnit, answerQuestionInUnit, clearQuestionsInUnit, settleQuestionInUnit, closeUnit, deferQuestionsInUnit, takePlanQuestions, endRun, keepRun, KEPT_RUNS, keptAcceptedConfigHash, unitIsOpen } from "../shared-node/unit-files.mjs";
 import { OUTPUT_MAX_BUFFER } from "../shared-node/output-buffer.mjs";
 import { CHANGED_FILE, CORPUS_FILE, GIT_ENV, SUBJECT_DIFF_FILE, boundDiff, buildCorpus, changedArgv, namedFiles, nearestFiles, parseChanged, parseTracked, repoRelative, subjectDiffArgv, subjectStatArgv, trackedFilesArgv } from "../shared-node/snapshot.mjs";
@@ -2625,6 +2625,15 @@ function appendTaskRecord(opened) {
   writeJsonAtomic(path, unit);
 }
 
+// A task that ends with its full suite passing probably settled its own open questions: they are marked so, for the human
+// to close at once. Nothing is answered for them.
+function markTaskQuestions(opened, ledger) {
+  if (opened === null || ledger.tests?.full?.passed !== true) return;
+  const unit = JSON.parse(readFileSync(opened.path, "utf8"));
+  if (!Array.isArray(unit.questions)) return;
+  writeJsonAtomic(opened.path, markLikelySettled(unit, opened.record.title));
+}
+
 // Where the task's own commits start: the unit's last task, else the unit's base. With no unit, the parent of the run's
 // first commit (the ledger records no start commit), or null when the run committed nothing.
 function taskStart(root, { commits }, opened) {
@@ -2696,6 +2705,7 @@ function taskEnd(args) {
   // its stop (stopRedPasses).
   const guards = Object.entries(ledger.tests?.perTest ?? {}).filter(([, record]) => Object.hasOwn(GUARD_REASONS, record?.covered?.guard)).map(([id, record]) => ({ id, reason: guardReason(record.covered) }));
   appendTaskRecord(opened);
+  markTaskQuestions(opened, ledger);
   const dir = taskDirOf(root);
   keepRun(join(root, ".pairingbuddy", "run"));
   rmSync(dir, { recursive: true });

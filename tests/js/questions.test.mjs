@@ -79,6 +79,20 @@ describe("a doubt asked again", () => {
   });
 });
 
+describe("questions a finished task probably settled", () => {
+  test("once the task ends with the suite passing, its open questions are marked probably settled, others untouched", async () => {
+    const { answerQuestion, markLikelySettled } = await import("../../shared-node/questions.mjs");
+    let asked = addQuestions(unit(), { gate: "G:task-end", task: "Task 1: one", doubts: [doubt(1), doubt(2)] });
+    asked = addQuestions(asked, { gate: "G:task-end", task: "Task 2: two", doubts: [doubt(3)] });
+    const answered = answerQuestion(asked, 2, "Keep it.", "t1");
+
+    const next = markLikelySettled(answered, "Task 1: one\n\n**Goal:** the whole text");
+
+    assert.deepEqual(next.questions.map((q) => q.likelySettled === true), [true, false, false]);
+    assert.equal(openQuestions(next).count, 2, "nothing is answered for the human");
+  });
+});
+
 describe("answering a question for you", () => {
   test("an answered question leaves the open count but stays on the list with its answer", async () => {
     const { answerQuestion } = await import("../../shared-node/questions.mjs");
