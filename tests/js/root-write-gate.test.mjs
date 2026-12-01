@@ -61,8 +61,14 @@ test("denial offers the worktree counterpart of the aimed path", async (t) => {
   assert.ok(permissionDecisionReason.includes(counterpart), `the reason offers ${counterpart}, the same path inside the worktree: ${permissionDecisionReason}`);
 });
 
-test("root write by a subagent is denied like the main context", () => {
-  assert.fail("not implemented");
+test("root write by a subagent is denied like the main context", async (t) => {
+  const { root, worktree } = rootWithUnitWorktree(t);
+  const subagentCall = { ...toolCall(root, "Write", { file_path: aimed(root), content: "x\n" }), agent_id: "agent-1", agent_type: "general-purpose" };
+
+  const { permissionDecision, permissionDecisionReason } = await denialOf(subagentCall);
+
+  assert.equal(permissionDecision, "deny", "a subagent's Write aimed at the root checkout during a run is denied");
+  assert.ok(permissionDecisionReason.includes(worktree), `the reason names the worktree path ${worktree}: ${permissionDecisionReason}`);
 });
 
 // Scenario root-write-exemptions: writes the run needs still pass.
