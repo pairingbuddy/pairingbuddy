@@ -31,50 +31,26 @@ async function denialOf(call) {
 }
 
 // Scenario root-write-denied: during a run, a write aimed at the root checkout is denied and the reason names the worktree path.
-test("root Write to source file is denied with worktree path", async (t) => {
-  const { root, worktree } = rootWithUnitWorktree(t);
+const aimed = (root) => join(root, "src", "app.js");
 
-  const { permissionDecision, permissionDecisionReason } = await denialOf(toolCall(root, "Write", { file_path: join(root, "src", "app.js"), content: "x\n" }));
+const deniedRootWrites = [
+  { name: "root Write to source file is denied with worktree path", tool: "Write", what: "a Write aimed at the root checkout", input: (root) => ({ file_path: aimed(root), content: "x\n" }) },
+  { name: "root Edit to source file is denied with worktree path", tool: "Edit", what: "an Edit aimed at the root checkout", input: (root) => ({ file_path: aimed(root), old_string: "a", new_string: "b" }) },
+  { name: "root Bash redirect write is denied with worktree path", tool: "Bash", what: "a Bash redirect into the root checkout", input: (root) => ({ command: `echo x > ${aimed(root)}` }) },
+  { name: "root Bash tee write is denied with worktree path", tool: "Bash", what: "a Bash tee into the root checkout", input: (root) => ({ command: `echo x | tee ${aimed(root)}` }) },
+  { name: "root Bash sed write is denied with worktree path", tool: "Bash", what: "a Bash sed into the root checkout", input: (root) => ({ command: `sed -i s/a/b/ ${aimed(root)}` }) },
+];
 
-  assert.equal(permissionDecision, "deny", "a Write aimed at the root checkout during a run is denied");
-  assert.ok(permissionDecisionReason.includes(worktree), `the reason names the worktree path ${worktree}: ${permissionDecisionReason}`);
-});
+for (const { name, tool, what, input } of deniedRootWrites) {
+  test(name, async (t) => {
+    const { root, worktree } = rootWithUnitWorktree(t);
 
-test("root Edit to source file is denied with worktree path", async (t) => {
-  const { root, worktree } = rootWithUnitWorktree(t);
+    const { permissionDecision, permissionDecisionReason } = await denialOf(toolCall(root, tool, input(root)));
 
-  const { permissionDecision, permissionDecisionReason } = await denialOf(toolCall(root, "Edit", { file_path: join(root, "src", "app.js"), old_string: "a", new_string: "b" }));
-
-  assert.equal(permissionDecision, "deny", "an Edit aimed at the root checkout during a run is denied");
-  assert.ok(permissionDecisionReason.includes(worktree), `the reason names the worktree path ${worktree}: ${permissionDecisionReason}`);
-});
-
-test("root Bash redirect write is denied with worktree path", async (t) => {
-  const { root, worktree } = rootWithUnitWorktree(t);
-
-  const { permissionDecision, permissionDecisionReason } = await denialOf(toolCall(root, "Bash", { command: `echo x > ${join(root, "src", "app.js")}` }));
-
-  assert.equal(permissionDecision, "deny", "a Bash redirect into the root checkout during a run is denied");
-  assert.ok(permissionDecisionReason.includes(worktree), `the reason names the worktree path ${worktree}: ${permissionDecisionReason}`);
-});
-
-test("root Bash tee write is denied with worktree path", async (t) => {
-  const { root, worktree } = rootWithUnitWorktree(t);
-
-  const { permissionDecision, permissionDecisionReason } = await denialOf(toolCall(root, "Bash", { command: `echo x | tee ${join(root, "src", "app.js")}` }));
-
-  assert.equal(permissionDecision, "deny", "a Bash tee into the root checkout during a run is denied");
-  assert.ok(permissionDecisionReason.includes(worktree), `the reason names the worktree path ${worktree}: ${permissionDecisionReason}`);
-});
-
-test("root Bash sed write is denied with worktree path", async (t) => {
-  const { root, worktree } = rootWithUnitWorktree(t);
-
-  const { permissionDecision, permissionDecisionReason } = await denialOf(toolCall(root, "Bash", { command: `sed -i s/a/b/ ${join(root, "src", "app.js")}` }));
-
-  assert.equal(permissionDecision, "deny", "a Bash sed into the root checkout during a run is denied");
-  assert.ok(permissionDecisionReason.includes(worktree), `the reason names the worktree path ${worktree}: ${permissionDecisionReason}`);
-});
+    assert.equal(permissionDecision, "deny", `${what} during a run is denied`);
+    assert.ok(permissionDecisionReason.includes(worktree), `the reason names the worktree path ${worktree}: ${permissionDecisionReason}`);
+  });
+}
 
 test("denial offers the worktree counterpart of the aimed path", async (t) => {
   const { root, worktree } = rootWithUnitWorktree(t);
