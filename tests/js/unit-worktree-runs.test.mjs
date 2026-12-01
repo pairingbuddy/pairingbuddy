@@ -12,6 +12,7 @@ import { resolveRunDirectory } from "../../shared-node/unit-worktree.mjs";
 import { env, makeRepo, pb } from "./cli-repo-fixture.mjs";
 import { pbFrom, spikePlugin } from "./spike-plugin-fixture.mjs";
 import { blockOf, runScript } from "./harness.mjs";
+import { violations } from "./schema-check.mjs";
 
 // Tests created from the code scenarios artifact. A test that still calls
 // assert.fail(PLACEHOLDER) fails until its implementation exists; the others
@@ -361,7 +362,17 @@ test("setup-commands-absent-ok", () => {
 });
 
 test("setup-commands-config-validated", () => {
-  assert.fail(PLACEHOLDER);
+  const schema = JSON.parse(readFileSync(new URL("../../contracts/schemas/test-config.schema.json", import.meta.url), "utf8"));
+  const runner = { name: "node", command: "node --test", test_directory: "tests", file_pattern: "*.mjs", run_args: [] };
+  const config = { source_directory: ".", runners: { node: runner }, default_runner: "node" };
+
+  const accepted = violations(schema, { ...config, setup_commands: ["npm ci", "npm run build"] });
+  const notAnArray = violations(schema, { ...config, setup_commands: "npm ci" });
+  const notStrings = violations(schema, { ...config, setup_commands: ["npm ci", 5] });
+
+  assert.deepEqual(accepted, [], "setup_commands given as an array of strings validates");
+  assert.ok(notAnArray.some((message) => /setup_commands/.test(message)), `a setup_commands given as a string is rejected, naming it: ${JSON.stringify(notAnArray)}`);
+  assert.ok(notStrings.some((message) => /setup_commands/.test(message)), `a setup_commands array holding a number is rejected, naming it: ${JSON.stringify(notStrings)}`);
 });
 
 // Scenario: end-to-end-in-worktree
