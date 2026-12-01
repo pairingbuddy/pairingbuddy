@@ -38,7 +38,7 @@ test('pane worktree path cut with ellipsis inside row limit', async ($, on) => {
 
   const row = lines.find(line => line.includes('worktree '))
   expect(row, `the unit row names the worktree: ${JSON.stringify(lines)}`).toBeDefined()
-  expect(cellsOf(row as string), `the worktree row fits ${columns} columns: ${row}`).toBeLessThanOrEqual(columns)
+  expect(cellsOf(row as string), `the worktree row is cut to fill exactly ${columns} columns: ${row}`).toBe(columns)
   expect(row, 'the cut path is marked by an ellipsis').toMatch(/^ +worktree \/work\/\S*…$/)
 })
 
