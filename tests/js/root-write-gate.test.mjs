@@ -117,8 +117,14 @@ test("exempt path still held to existing protections", async (t) => {
 });
 
 // Scenario root-write-rule-scope: the rule applies only while a run is open and a worktree exists.
-test("no run open root write not denied", () => {
-  assert.fail("not implemented");
+test("no run open root write not denied", async (t) => {
+  const repo = makeRepo({ ledger: null });
+  t.after(() => repo.cleanup());
+  mkdirSync(join(repo.dir, "src"), { recursive: true });
+
+  const result = await runGate(toolCall(repo.dir, "Write", { file_path: aimed(repo.dir), content: "x\n" }));
+
+  assertAllowed(result);
 });
 
 test("run without separate worktree writes pass", () => {
