@@ -105,8 +105,15 @@ test("write inside worktree passes", async (t) => {
   assertAllowed(result);
 });
 
-test("exempt path still held to existing protections", () => {
-  assert.fail("not implemented");
+test("exempt path still held to existing protections", async (t) => {
+  const { root } = rootWithUnitWorktree(t);
+
+  const { permissionDecision, permissionDecisionReason } = await denialOf(
+    toolCall(root, "Write", { file_path: join(root, ".pairingbuddy", "run", "task", "ledger.json"), content: "{}\n" }),
+  );
+
+  assert.equal(permissionDecision, "deny", "a write under .pairingbuddy/run stays denied although .pairingbuddy/ is exempt from the root-write rule");
+  assert.ok(permissionDecisionReason.includes(".pairingbuddy/run"), `the existing run-folder protection speaks: ${permissionDecisionReason}`);
 });
 
 // Scenario root-write-rule-scope: the rule applies only while a run is open and a worktree exists.
