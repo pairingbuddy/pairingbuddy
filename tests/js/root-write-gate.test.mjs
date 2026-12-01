@@ -47,8 +47,27 @@ test("root Edit to source file is denied with worktree path", async (t) => {
   assert.ok(permissionDecisionReason.includes(worktree), `the reason names the worktree path ${worktree}: ${permissionDecisionReason}`);
 });
 
-test("root Bash write by redirect tee or sed is denied with worktree path", () => {
-  assert.fail("not implemented");
+const bashCall = (cwd, command) => ({ ...fixture("pretooluse-workflow.json"), cwd, tool_name: "Bash", tool_input: { command } });
+
+async function denialOf(call) {
+  const result = await runGate(call);
+  assert.equal(result.code, 0, `the JSON deny form needs exit 0; stderr: ${result.stderr}`);
+  assert.notEqual(result.stdout.trim(), "", `the gate gave a decision for: ${call.tool_input.command}`);
+  return JSON.parse(result.stdout).hookSpecificOutput;
+}
+
+test("root Bash write by redirect tee or sed is denied with worktree path", async (t) => {
+  const { root, worktree } = rootWithUnitWorktree(t);
+  const target = join(root, "src", "app.js");
+  const commands = { redirect: `echo x > ${target}`, tee: `echo x | tee ${target}`, sed: `sed -i s/a/b/ ${target}` };
+
+  const denials = {};
+  for (const [kind, command] of Object.entries(commands)) denials[kind] = await denialOf(bashCall(root, command));
+
+  for (const [kind, { permissionDecision, permissionDecisionReason }] of Object.entries(denials)) {
+    assert.equal(permissionDecision, "deny", `a Bash ${kind} into the root checkout during a run is denied`);
+    assert.ok(permissionDecisionReason.includes(worktree), `the ${kind} reason names the worktree path ${worktree}: ${permissionDecisionReason}`);
+  }
 });
 
 test("denial offers the worktree counterpart of the aimed path", () => {
