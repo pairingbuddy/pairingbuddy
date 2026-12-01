@@ -148,11 +148,11 @@ export function deferQuestionsInUnit(root, { gate, task, doubts }) {
 
 // The questions the session raised with no unit open: about the plan, not a unit's work.
 export const PLAN_QUESTIONS_FILE = "plan-questions.json";
-const planQuestionsPath = (root) => join(root, ".pairingbuddy", "run", PLAN_QUESTIONS_FILE);
+export const planQuestionsPathOf = (root) => join(root, ".pairingbuddy", "run", PLAN_QUESTIONS_FILE);
 
 // A unit that opens carries the plan-level questions, so the human sees them beside its own.
 export function takePlanQuestions(root) {
-  const path = planQuestionsPath(root);
+  const path = planQuestionsPathOf(root);
   if (!existsSync(path)) return;
   const unitPath = join(root, ".pairingbuddy", "run", "unit.json");
   const unit = JSON.parse(readFileSync(unitPath, "utf8"));
@@ -162,17 +162,8 @@ export function takePlanQuestions(root) {
 
 // The plan-level list as it stands, an empty record when there is none.
 export function readPlanQuestions(root) {
-  const path = planQuestionsPath(root);
+  const path = planQuestionsPathOf(root);
   return existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {};
-}
-
-// Adds the session's question to the plan-level list. Returns the list's record.
-export function addPlanQuestion(root, { task, ambiguity }) {
-  const path = planQuestionsPath(root);
-  const current = readPlanQuestions(root);
-  const record = addQuestions(current, { gate: "plan", task, doubts: [{ step: "the session", ambiguity }] });
-  writeJson(path, record);
-  return record;
 }
 
 // The human approved G:publish over the unit's questions: they are answered, so they leave the unit. The gate record keeps
@@ -200,7 +191,7 @@ const writeJson = (path, value) => {
 // question and how many stay open. Throws a QuestionRefused with no unit open, no such question or no answer.
 export function answerQuestionInUnit(root, n, text, at = new Date().toISOString()) {
   const unitPath = join(root, ".pairingbuddy", "run", "unit.json");
-  const path = existsSync(unitPath) ? unitPath : planQuestionsPath(root);
+  const path = existsSync(unitPath) ? unitPath : planQuestionsPathOf(root);
   if (!existsSync(path)) throw new QuestionRefused("no unit is open, so there is no question for you to answer");
   const unit = answerQuestion(JSON.parse(readFileSync(path, "utf8")), n, text, at);
   writeJson(path, unit);

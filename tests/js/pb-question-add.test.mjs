@@ -27,15 +27,18 @@ test("adds the session's doubt to the open unit's questions, with the task it ar
   assert.equal(typeof question.task, "string");
 });
 
-test("a doubt the session already raised joins its open question: nothing is added, and the answer names the question", () => {
+test("a doubt that may repeat an open question is refused until the session says which it is, with the candidates named", () => {
   const repo = makeRepo();
   openUnit(repo);
-  pb(repo, "question", "add", "--text", "Should", "the", "report", "count", "re-runs?");
+  pb(repo, "question", "add", "--text", "Should", "worktree_root", "move", "into", "DEFAULTS?");
 
-  const { code, stdout, stderr } = pb(repo, "question", "add", "--text", "Should", "the", "report", "count", "the", "re-runs?");
+  const { code, stdout, stderr } = pb(repo, "question", "add", "--text", "Does", "DEFAULTS", "need", "worktree_root", "for", "the", "bootstrap?");
 
-  assert.equal(code, 0, stderr);
-  assert.deepEqual(JSON.parse(stdout), { ok: true, merged: true, n: 1, open: 1 });
+  assert.equal(code, 1);
+  assert.equal(stdout, "");
+  assert.match(stderr, /may repeat an open question, so nothing was added/);
+  assert.match(stderr, /1: "Should worktree_root move into DEFAULTS\?"/);
+  assert.match(stderr, /--same-as <n>/);
+  assert.match(stderr, /--new/);
   assert.equal(unitOf(repo).questions.length, 1);
-  assert.equal(unitOf(repo).questions[0].asked, 2);
 });

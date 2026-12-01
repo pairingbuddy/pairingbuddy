@@ -24,8 +24,8 @@ import { KEPT_LOCAL_REASON, NO_COMMITS_REASON, PR_URL, isPureRebase, rewrittenBr
 import { UnitStatusRefused, unitStatus as baseStatusOf } from "../shared-node/unit-status.mjs";
 import { remapCommits } from "../shared-node/rebase-map.mjs";
 import { UnitRefused, newTaskRecord, newUnit, renderBranch } from "../shared-node/unit.mjs";
-import { QuestionRefused, addQuestions, answeredQuestions, likelySettledQuestions, markLikelySettled, openQuestions } from "../shared-node/questions.mjs";
-import { SPIKE_SETUP_FILE, UnitConfigRefused, abandonRun, addPlanQuestion, readPlanQuestions, acceptConfigInUnit, pinGitConfigInUnit, answerQuestionInUnit, clearQuestionsInUnit, closeLikelySettledInUnit, settleQuestionInUnit, closeUnit, deferQuestionsInUnit, takePlanQuestions, endRun, keepRun, KEPT_RUNS, keptAcceptedConfigHash, unitIsOpen } from "../shared-node/unit-files.mjs";
+import { QuestionRefused, addQuestions, answeredQuestions, askedAgain, likelySettledQuestions, markLikelySettled, openQuestions, repeatCandidates } from "../shared-node/questions.mjs";
+import { SPIKE_SETUP_FILE, UnitConfigRefused, abandonRun, planQuestionsPathOf, readPlanQuestions, acceptConfigInUnit, pinGitConfigInUnit, answerQuestionInUnit, clearQuestionsInUnit, closeLikelySettledInUnit, settleQuestionInUnit, closeUnit, deferQuestionsInUnit, takePlanQuestions, endRun, keepRun, KEPT_RUNS, keptAcceptedConfigHash, unitIsOpen } from "../shared-node/unit-files.mjs";
 import { OUTPUT_MAX_BUFFER } from "../shared-node/output-buffer.mjs";
 import { CHANGED_FILE, CORPUS_FILE, GIT_ENV, SUBJECT_DIFF_FILE, boundDiff, buildCorpus, changedArgv, namedFiles, nearestFiles, parseChanged, parseTracked, repoRelative, subjectDiffArgv, subjectStatArgv, trackedFilesArgv } from "../shared-node/snapshot.mjs";
 import { RollbackRefused, pathsOfCommit, removeCreated, rollbackCommitted, rollbackUncommitted } from "../shared-node/rollback.mjs";
@@ -93,7 +93,7 @@ export const USAGE = {
   checkpoint: `pb checkpoint --step ${checkpointVerbSteps().join("|")} --from <key>`,
   "plan next": "pb plan next <plan.md> [--dry-run]",
   "question settle": "pb question settle <n> --rework | --keep",
-  "question add": "pb question add --text <words>",
+  "question add": "pb question add [--same-as <n> | --new] --text <words>",
   "config propose": "pb config propose <test-config.json|git-config.json> <key> <value> --reason <words>",
   checks: "pb checks",
   "final-check": "pb final-check <id> --pass|--fail --note <what happened>",
@@ -1094,26 +1094,45 @@ function questionAdd(args) {
   const usage = usageLine("question add");
   const at = args.indexOf("--text");
   const text = at === -1 ? "" : args.slice(at + 1).join(" ").trim();
-  if (at !== 0 || text === "") throw new UsageError(usage);
+  const flags = at === -1 ? [] : args.slice(0, at);
+  const sameAs = flags.length === 2 && flags[0] === "--same-as" && /^\d+$/.test(flags[1]) ? Number(flags[1]) : null;
+  const asNew = flags.length === 1 && flags[0] === "--new";
+  if (at === -1 || text === "" || (flags.length > 0 && sameAs === null && !asNew)) throw new UsageError(usage);
   const root = toplevel();
   const path = ledgerPathOf(root);
-  const task = existsSync(path) ? taskTitleOf(readLedger(path)) : "between tasks";
-  if (!existsSync(unitPathOf(root))) {
-    ensureRunRoot(root);
-    const before = readPlanQuestions(root);
-    return addedOrMerged(before, addPlanQuestion(root, { task: "the plan", ambiguity: text }));
-  }
-  const before = JSON.parse(readFileSync(unitPathOf(root), "utf8"));
-  deferQuestionsInUnit(root, { gate: "session", task, doubts: [{ step: "the session", ambiguity: text }] });
-  return addedOrMerged(before, JSON.parse(readFileSync(unitPathOf(root), "utf8")));
+  const inUnit = existsSync(unitPathOf(root));
+  if (!inUnit) ensureRunRoot(root);
+  const file = inUnit ? unitPathOf(root) : planQuestionsPathOf(root);
+  const record = inUnit ? JSON.parse(readFileSync(file, "utf8")) : readPlanQuestions(root);
+  const question = inUnit
+    ? { gate: "session", task: existsSync(path) ? taskTitleOf(readLedger(path)) : "between tasks", step: "the session", ambiguity: text }
+    : { gate: "plan", task: "the plan", step: "the session", ambiguity: text };
+  if (sameAs !== null) return joinedAsSame(file, record, sameAs, question);
+  if (!asNew) refuseLikelyRepeat(repeatCandidates(record, question));
+  const added = addQuestions(record, { gate: question.gate, task: question.task, doubts: [{ step: question.step, ambiguity: text }] }, { joinRepeats: false });
+  writeJsonAtomic(file, added);
+  return { ok: true, added: true, open: openQuestions(added).count };
 }
 
-// What pb question add answers: the doubt was added, or it repeated open question n, which now counts it.
-function addedOrMerged(before, after) {
-  const open = openQuestions(after).count;
-  const was = before.questions ?? [];
-  const n = (after.questions ?? []).findIndex((question, i) => i < was.length && (question.asked ?? 1) !== (was[i].asked ?? 1)) + 1;
-  return n > 0 ? { ok: true, merged: true, n, open } : { ok: true, added: true, open };
+// The session said the doubt is open question n asked again: n counts it, and keeps its words as a note.
+function joinedAsSame(file, record, n, question) {
+  const questions = Array.isArray(record.questions) ? record.questions : [];
+  const target = questions[n - 1];
+  if (target === undefined || typeof target.answer === "string") throw new Refusal(`there is no open question ${n}, so nothing was added: rerun with --same-as and the number of an open question, or with --new`);
+  const joined = { ...record, questions: questions.map((q, i) => (i === n - 1 ? askedAgain(q, question) : q)) };
+  writeJsonAtomic(file, joined);
+  return { ok: true, merged: true, n, open: openQuestions(joined).count };
+}
+
+// A doubt that may repeat an open question waits for the session to say which it is: pb never merges or adds on a guess.
+const QUOTE_MAX = 100;
+function refuseLikelyRepeat(candidates) {
+  if (candidates.length === 0) return;
+  const quoted = candidates.map(({ n, ambiguity }) => {
+    const line = String(ambiguity).replace(/\s+/g, " ").trim();
+    return `${n}: "${line.length > QUOTE_MAX ? `${line.slice(0, QUOTE_MAX - 1).trimEnd()}…` : line}"`;
+  });
+  throw new Refusal(`this doubt may repeat an open question, so nothing was added. It may be: ${quoted.join("; ")}. If it is one of them, rerun with --same-as <n> before --text; if it is a different doubt, rerun with --new before --text`);
 }
 
 // The config file's own object with the change made, checked as pb checks the file when it loads it. Throws a Refusal.

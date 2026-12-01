@@ -77,13 +77,13 @@ const repeatOf = (questions, question) => (repeatCandidates({ questions }, quest
 
 // The unit with the gate's deferred doubts added, each with the gate and the task that raised it. A doubt that repeats an
 // open question joins it instead: the question counts how often it was asked.
-export function addQuestions(unit, { gate, task, doubts }) {
+export function addQuestions(unit, { gate, task, doubts }, { joinRepeats = true } = {}) {
   let kept = Array.isArray(unit.questions) ? unit.questions : [];
   const added = [];
   for (const { step, ambiguity, options } of doubts) {
     const suggested = suggestedAnswers(options);
     const question = { gate, task: taskTitle(task), step, ambiguity, ...(suggested.length > 0 ? { options: suggested } : {}) };
-    const at = repeatOf([...kept, ...added], question);
+    const at = joinRepeats ? repeatOf([...kept, ...added], question) : -1;
     if (at === -1) added.push(question);
     else if (at < kept.length) kept = kept.map((q, i) => (i === at ? askedAgain(q, question) : q));
     else added[at - kept.length] = askedAgain(added[at - kept.length], question);
