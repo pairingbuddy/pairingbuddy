@@ -610,11 +610,14 @@ const ROOT_WRITE_TARGETS = {
 };
 
 // The run's plan file as the ledger names it, or null when there is no ledger, no plan or the ledger cannot be read.
+// Unlike unitWorktree, an unreadable ledger does not deny: null only drops the plan exemption, so the root-write rule
+// stays on and the call errs toward denial.
 function planFileOf(root, canonicalPath) {
   try {
     const { plan } = JSON.parse(readFileSync(join(root, ".pairingbuddy", "run", "task", "ledger.json"), "utf8"));
     return isFilledString(plan?.path) ? canonicalPath(resolve(root, plan.path)) : null;
   } catch {
+    // Missing or malformed ledger: no plan exemption, which only makes the rule stricter.
     return null;
   }
 }
