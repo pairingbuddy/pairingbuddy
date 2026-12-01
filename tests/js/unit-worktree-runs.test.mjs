@@ -40,18 +40,21 @@ test("resolve-legacy-unit-uses-root", (t) => {
 });
 
 test("resolve-no-unit-uses-root", (t) => {
-  const withoutUnit = mkdtempSync(join(tmpdir(), "pb-unit-worktree-"));
-  t.after(() => rmSync(withoutUnit, { recursive: true, force: true }));
-  const withBrokenUnit = mkdtempSync(join(tmpdir(), "pb-unit-worktree-"));
-  t.after(() => rmSync(withBrokenUnit, { recursive: true, force: true }));
-  mkdirSync(join(withBrokenUnit, ".pairingbuddy", "run"), { recursive: true });
-  writeFileSync(join(withBrokenUnit, ".pairingbuddy", "run", "unit.json"), "{ not json");
+  const root = mkdtempSync(join(tmpdir(), "pb-unit-worktree-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
 
-  const noUnitDirectory = resolveRunDirectory(withoutUnit);
-  const brokenUnitDirectory = resolveRunDirectory(withBrokenUnit);
+  const directory = resolveRunDirectory(root);
 
-  assert.equal(noUnitDirectory, withoutUnit, "with no open unit the resolver returns the run root");
-  assert.equal(brokenUnitDirectory, withBrokenUnit, "with an unreadable unit record the resolver returns the run root");
+  assert.equal(directory, root, "with no open unit the resolver returns the run root");
+});
+
+test("resolve-unreadable-unit-uses-root", (t) => {
+  const root = rootWithUnit(t, {});
+  writeFileSync(join(root, ".pairingbuddy", "run", "unit.json"), "{ not json");
+
+  const directory = resolveRunDirectory(root);
+
+  assert.equal(directory, root, "with an unreadable unit record the resolver returns the run root");
 });
 
 test("resolve-from-worktree-cwd", () => {
