@@ -102,3 +102,16 @@ describe("reports-survive-task-end", () => {
     }
   });
 });
+
+// Scenario run-reports-survive-worktree-removal: reports are written to the root checkout's .pairingbuddy/.
+test("reports-written-in-root-pairingbuddy", () => {
+  throw new Error("not implemented: reports-written-in-root-pairingbuddy");
+});
+
+test("reports-remain-after-unit-end-removes-worktree", () => {
+  throw new Error("not implemented: reports-remain-after-unit-end-removes-worktree");
+});
+
+test("ended-run-reports-remain-after-worktree-removal", () => {
+  throw new Error("not implemented: ended-run-reports-remain-after-worktree-removal");
+});

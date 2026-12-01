@@ -1120,3 +1120,16 @@ describe("unit-end-removes-worktree", () => {
     assert.equal(listed.includes(`worktree ${worktree}`), false, "git no longer lists the worktree");
   });
 });
+
+// Scenario publish-from-worktree: pb publish works when the unit branch is checked out only in its worktree.
+test("publish-succeeds-root-on-main", () => {
+  throw new Error("not implemented: publish-succeeds-root-on-main");
+});
+
+test("publish-removes-worktree-keeps-reports", () => {
+  throw new Error("not implemented: publish-removes-worktree-keeps-reports");
+});
+
+test("publish-leaves-root-on-main", () => {
+  throw new Error("not implemented: publish-leaves-root-on-main");
+});

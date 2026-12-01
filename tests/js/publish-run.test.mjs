@@ -653,3 +653,38 @@ test("legacy-unit-end-removes-nothing", () => {
   assert.ok(existsSync(bystander), "no worktree was removed at the end of a legacy unit");
   assert.equal(git(rootOf(repo), "worktree", "list", "--porcelain"), worktreesBefore, "git lists the same worktrees as before");
 });
+
+// Scenario publish-run-open-from-worktree: the unit branch is checked out only in its worktree, the root on main.
+test("run-open-publish-succeeds-root-on-main", () => {
+  throw new Error("not implemented: run-open-publish-succeeds-root-on-main");
+});
+
+test("run-open-publish-needs-no-branch-checkout-in-root", () => {
+  throw new Error("not implemented: run-open-publish-needs-no-branch-checkout-in-root");
+});
+
+// Scenario keep-local-from-worktree: keep-local ends the unit with the branch only in its worktree.
+test("keep-local-succeeds-root-on-main", () => {
+  throw new Error("not implemented: keep-local-succeeds-root-on-main");
+});
+
+test("keep-local-keeps-branch-and-root-on-main", () => {
+  throw new Error("not implemented: keep-local-keeps-branch-and-root-on-main");
+});
+
+// Scenario publish-run-fixture-real-worktree: the shared publishRun fixture uses the real worktree pb unit open makes.
+test("fixture-root-on-main-branch-not-in-root", () => {
+  throw new Error("not implemented: fixture-root-on-main-branch-not-in-root");
+});
+
+test("fixture-keeps-recorded-worktree", () => {
+  throw new Error("not implemented: fixture-keeps-recorded-worktree");
+});
+
+test("fixture-has-no-stand-in-detached-worktree", () => {
+  throw new Error("not implemented: fixture-has-no-stand-in-detached-worktree");
+});
+
+test("fixture-no-dropRecordedWorktree-in-unit-end-tests", () => {
+  throw new Error("not implemented: fixture-no-dropRecordedWorktree-in-unit-end-tests");
+});

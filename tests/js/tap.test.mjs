@@ -646,3 +646,8 @@ test("an intake return that differs from the task's stated type leaves the state
     assert.equal(res.code, 0);
     assert.equal(JSON.parse(readFileSync(repo.ledgerPath, "utf8")).taskType, "config_change", "the type the approved plan states wins over the classifier's");
   }));
+
+// Scenario run-reports-survive-worktree-removal: the tap hook run from a worktree files into the root checkout.
+test("reports-resolve-to-root-from-worktree-hook", () => {
+  throw new Error("not implemented: reports-resolve-to-root-from-worktree-hook");
+});
