@@ -39,7 +39,6 @@ const NO_HUMAN_GUARD = "no-human";
 // Why an entry stopped needing the human, in the words the report's resolved list shows.
 export const RESOLVED_WHY = {
   reviewedAgain: "the review ran again later",
-  endedByHuman: "you ended the task with it left as is",
   answered: "you answered it",
   wentOn: "the run went on after it",
 };
@@ -53,8 +52,9 @@ function latestRounds(entries) {
 
 // One entry standing for a group, at the place its first member had: the members are still listed in full elsewhere (the
 // report's REVIEW, TESTS), so a long run of them is one line with a count.
+// A group of one says less than its member, so one stays as it is.
 function grouped(items, kind, members) {
-  if (members.length === 0) return items;
+  if (members.length < 2) return items;
   const at = items.indexOf(members[0]);
   const rest = items.filter((item) => !members.includes(item));
   return [...rest.slice(0, at), { kind, key: kind, count: members.length, members }, ...rest.slice(at)];
@@ -78,7 +78,6 @@ export function needsYou(entries = [], { unit = null } = {}) {
     else if (standing === "settled") continue;
     else if (entry.kind === "stall" && entry.standing === false) resolved.push({ ...entry, why: RESOLVED_WHY.wentOn });
     else if (entry.kind === "finding" && entry.round < latest.get(entry.stage)) resolved.push({ ...entry, why: RESOLVED_WHY.reviewedAgain });
-    else if (entry.kind === "finding" && entry.taskEnded === "human") resolved.push({ ...entry, why: RESOLVED_WHY.endedByHuman });
     else items.push(entry);
   }
   // Findings a task left as is when it ended under the auto policy: the pull request's gate asks over them, so here they are one line.

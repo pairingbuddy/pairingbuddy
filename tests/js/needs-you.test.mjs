@@ -65,11 +65,15 @@ describe("a finding the review left with the human", () => {
     assert.deepEqual(items.map(({ kind, count }) => [kind, count]), [["findings-left", 2], ["stop", undefined]]);
   });
 
-  test("of a task the human ended stops being current: they saw it at the end of the task", () => {
-    const { items, resolved } = needsYou([finding("One", "code-safety-net", 1, { taskEnded: "human" })]);
+  test("of a task the human ended stays one entry each: they chose to leave it, and the report keeps their choice", () => {
+    const { items, resolved } = needsYou([finding("One", "code-safety-net", 1, { taskEnded: "human" }), finding("Two", "code-safety-net", 1, { taskEnded: "human" })]);
 
-    assert.deepEqual(items, []);
-    assert.deepEqual(resolved.map(({ why }) => why), ["you ended the task with it left as is"]);
+    assert.deepEqual(items.map((item) => item.label), ["One", "Two"]);
+    assert.deepEqual(resolved, []);
+  });
+
+  test("a single one of an auto-ended task keeps its own entry: a group of one says less", () => {
+    assert.deepEqual(needsYou([finding("One", "code-safety-net", 1, { taskEnded: "auto" })]).items.map((item) => item.kind), ["finding"]);
   });
 });
 
