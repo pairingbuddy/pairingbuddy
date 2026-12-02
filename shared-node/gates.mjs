@@ -21,6 +21,7 @@ import { readTestConfig, selectorAdvice } from "./test-run.mjs";
 import { targetBranch, unitHasLensRecords, handResolved, rewrittenBranch } from "./publish.mjs";
 import { headOf } from "./checkpoint.mjs";
 import { publishQuestionCount, publishQuestions, taskTitle } from "./questions.mjs";
+import { settledLine } from "./needs-you.mjs";
 import { parsePlan } from "./plan.mjs";
 import { pendingProposals } from "./human-wait.mjs";
 import { PrLintConfigRefused } from "./pr-lint.mjs";
@@ -336,7 +337,10 @@ const despite = (asked, doubts) => `${asked.replace(/\?$/, "")} despite ${doubts
 // The unit's questions the human already answered (pb human answer, from /pb-questions): G:publish lists them as handled, each
 // with its answer, and asks only the open ones.
 const handledLine = ({ task, ambiguity, answer }) => `Answered by you${task ? ` (${task})` : ""}: ${doubtText(ambiguity)} → ${doubtText(answer)}`;
-const handledLines = ({ handled } = {}, fullAt) => (Array.isArray(handled) && handled.length > 0 ? folded(handled.map(handledLine), MAX_DOUBTS, fullAt) : []);
+const handledLines = ({ handled, settled } = {}, fullAt) => [
+  ...(Array.isArray(handled) && handled.length > 0 ? folded(handled.map(handledLine), MAX_DOUBTS, fullAt) : []),
+  ...(Number.isInteger(settled) && settled > 0 ? [settledLine(settled)] : []),
+];
 
 function questionLines(gate, { reason = "", taskType = null, refresh = false, facts = {} }, fullAt) {
   const { ask, lines } = GATE_ASKS[gate] ?? OTHER_ASK;
@@ -865,7 +869,8 @@ function questionsReason(ledger, root) {
 }
 
 // The unit's questions as the doubts G:publish shows and its record keeps, each with the task that raised it.
-export const unitQuestionDoubts = (root) => publishQuestions(readUnit(root)).map(({ step, ambiguity, task }) => ({ step, ambiguity, ...(typeof task === "string" && task !== "" ? { task } : {}) }));
+// A probably settled one is not asked one by one: G:publish counts them in one line (settledLine).
+export const unitQuestionDoubts = (root) => publishQuestions(readUnit(root)).filter((question) => question.likelySettled !== true).map(({ step, ambiguity, task }) => ({ step, ambiguity, ...(typeof task === "string" && task !== "" ? { task } : {}) }));
 
 // Why the publish gate asks whatever the policy says, or null. Under auto it passes once autoPublishPasses holds; any other policy is left to policyReason.
 function publishReason(ledger, root, voided) {

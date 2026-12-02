@@ -18,6 +18,9 @@ export function unitNeeds(unit) {
   };
 }
 
+// The line that stands for the probably settled questions wherever they are counted rather than asked one by one.
+export const settledLine = (count) => `${count} ${count === 1 ? "question is" : "questions are"} probably settled: the tasks that raised them ended with the full suite passing. Close them at once from /pb-questions.`;
+
 const same = (a, b) => String(a ?? "").trim() === String(b ?? "").trim();
 
 // A question holds a doubt when the doubt is its text, or one of the repeats joined to it (a note is "step: ambiguity").
