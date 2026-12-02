@@ -31,6 +31,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A refused try's leftovers no longer trip the next step. When GREEN sends a test back to RED, pb puts every change of the GREEN tries back to the last commit, kept under a rollback ref the refusal names, so RED's rewrite starts from the test it committed. A GREEN refused for editing its own test file has just that file put back, keeping its code for the retry. A RED, placeholder or spike-unit try that listed files outside its place (the test directory, the unit's working_directory) has those files put away the same way before its retry.
+
 - A test sent back to RED whose rewrite passes at once, on code an earlier GREEN wrote, no longer stops the stage. pb kept such a test as covered, but the stage ran its GREEN again and counted each "is covered, so its GREEN is skipped" answer as a failed try, three times. The stage now ends the cycle as covered after the send-back RED, and pb's covered answer at GREEN always ends the cycle instead of spending a try.
 - A fix-loop rollback that pb refuses because there is nothing to undo (the fix changed none of its paths, or the group was already rolled back) no longer stops the stage: the group is tried again, as after any rollback.
 - A stage that makes nothing the next stage can use no longer stops the run downstream. Scenarios with no test case are asked for again inside the scenarios stage, and never finish it; a tests stage handed them anyway sends the run back to the scenarios stage once (`pb stage back`) instead of stopping, and a second time stops the run named for the scenarios stage. An empty pull request title or body fails the draft's own lint, and a spike unit with an empty finding is explored again.
