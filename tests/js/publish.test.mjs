@@ -15,6 +15,10 @@ import { recordedAnswer, runTap, sha256 } from "./tap-fixture.mjs";
 import { ACCEPT_CONFIG, CONFIG_GATE, configQuestion } from "../../shared-node/config-wait.mjs";
 import { violations } from "./schema-check.mjs";
 import { CLEAN_BODY, CLEAN_TITLE, DRAFT_KEY, commitMore, approvedThroughTap, evalGate, git, gitConfigPath, readUnitRecord, REFUSED, unitFile } from "./publish-fixture.mjs";
+import { readFileSync as readJsonFile } from "node:fs";
+import { ledgerFile as ledgerPathOf } from "./publishable-unit-fixture.mjs";
+
+const readLedger = (repo) => JSON.parse(readJsonFile(ledgerPathOf(repo), "utf8"));
 import {
   OTHER_UNIT_REF, PLAN, RUN_FILES, SAFETY_NET,
   changeLedger, changeUnit, divergeRemote, localRefs, makePrivateRefs, planFile, privateRefsOf, publishableUnit, publishUnit,
@@ -492,7 +496,9 @@ describe("publish-never-merges-or-forces", () => {
     const { gh, result } = publishUnit(unit);
 
     assert.equal(result.code, REFUSED, `pb publish refuses, stdout ${result.stdout}`);
-    assert.match(result.stderr, /git push .* failed:.*(rejected|non-fast-forward)/s, "the refusal comes from the rejected push");
+    assert.match(result.stderr, /has commits this unit does not have, so origin refused the push/, "the refusal says the remote refused the push, in plain words");
+    assert.equal(readLedger(unit.repo).stop?.why, `${unit.branch} on origin has commits this unit does not`, "a retry cannot help, so the run stops at once for the human");
+    assert.equal(readLedger(unit.repo).retries?.publish?.used ?? 0, 0, "no publish attempt is used");
     assert.deepEqual(gh.calls(), [], "no gh call was made");
     assert.equal(remoteRef(unit.repo, `refs/heads/${unit.branch}`), remoteSha, "the remote ref is unchanged");
     assert.ok(existsSync(unitFile(unit.repo)), "the unit is intact");

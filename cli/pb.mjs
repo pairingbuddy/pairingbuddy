@@ -3042,10 +3042,35 @@ function publish(args) {
   try {
     return executePublish(plan.steps, { root, unit, gitConfig, ledger, bound });
   } catch (e) {
+    if (e instanceof PushRejected) stopForRejectedPush(path, e);
     if (e instanceof LabelRefused) stopForMissingLabels(path, missingLabels([e.label], listRepoLabels(root) ?? []), `${unit.branch} is pushed to ${gitConfig.remote}, but no PR was opened; the push will not repeat`);
     if (e instanceof Refusal) updateLedger(path, recordPublishFailure);
     throw e;
   }
+}
+
+// The remote refused the push because its copy of the unit branch has commits this unit does not: someone else pushed
+// there. A retry cannot change that, and whose commits stand is the human's call, so the run stops at once, with no
+// publish attempt used and the options in plain words.
+const REJECTED_PUSH = /\[rejected\]|non-fast-forward|fetch first/;
+class PushRejected extends Error {
+  constructor(branch, remote) {
+    super(`${remote} refused the push of ${branch}`);
+    this.branch = branch;
+    this.remote = remote;
+  }
+}
+
+function stopForRejectedPush(path, { branch, remote }) {
+  const why = `${branch} on ${remote} has commits this unit does not`;
+  const detail = `${remote}'s copy of ${branch} has commits this unit does not have, so ${remote} refused the push: someone else pushed there. Nothing was pushed or opened, and the unit is intact. A retry cannot change that.`;
+  const options = [
+    `Look at what is on ${remote}/${branch} (git fetch ${remote}, then git log HEAD..${remote}/${branch}).`,
+    "If those commits belong in the unit, bring them in, then tell the session to go on: pb stage fail clears the stop.",
+    "If they do not, decide with whoever pushed them before anything is overwritten: pb never force-pushes.",
+  ];
+  updateLedger(path, (ledger) => ({ ...ledger, stop: { reason: detail, seq: ledger.seq + 1, code: "step-failed", why, detail, options } }));
+  throw new Refusal(`not published: ${detail} The run has stopped: tell the human what happened and what they can do: ${options.map((option, i) => `${i + 1}. ${option}`).join(" ")}`);
 }
 
 const PUBLISH_SENDER = "publish";
@@ -3185,7 +3210,12 @@ function executePublish(steps, ctx) {
   let heldComment;
   for (const step of steps) {
     if (step.do === "push") {
-      runGit(root, pushArgv(remote, step.sha, step.branch, step.leaseFrom), { context: "nothing was pushed or opened; the unit is intact" });
+      try {
+        runGit(root, pushArgv(remote, step.sha, step.branch, step.leaseFrom), { context: "nothing was pushed or opened; the unit is intact" });
+      } catch (e) {
+        if (REJECTED_PUSH.test(e.message ?? "")) throw new PushRejected(step.branch, remote);
+        throw e;
+      }
     } else if (step.do === "set-upstream") {
       runGit(root, upstreamArgv(remote, step.branch), { context: `${step.branch} is on ${remote} but its upstream is not set; run pb publish again, the push will not repeat` });
     } else if (step.do === "open-pr") {

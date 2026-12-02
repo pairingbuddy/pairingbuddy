@@ -122,7 +122,7 @@ const staleFullSuite = (facts) => {
   return `the full suite ${newest.passed === true ? "passed" : "failed"} at ${short(newest.head)} but HEAD is ${short(head)}; ${remedy}`;
 };
 
-const dirtyTree = ({ dirty }) => (dirty.length === 0 ? null : `the tree has uncommitted files: ${list(dirty)}`);
+const dirtyTree = ({ dirty }) => (dirty.length === 0 ? null : `the tree has uncommitted files: ${list(dirty)}. Commit them in a task, or remove them, then run pb publish again`);
 
 const openBlocking = ({ unit }) => {
   const open = unit.tasks.flatMap((task) => task.blocking);
@@ -145,7 +145,7 @@ const unapproved = ({ voidReason, approval }) => (voidReason !== null || approva
 
 const unrecordedCommits = ({ unit, commits }) => {
   const missing = commits.filter((sha) => !unit.commits.includes(sha));
-  return missing.length === 0 ? null : `commits not in the unit record: ${list(missing.map(short))}`;
+  return missing.length === 0 ? null : `commits not in the unit record: ${list(missing.map(short))}. A rebase is reconciled by pb unit status; any other commit belongs to a task, so run it through one, or drop it, then run pb publish again`;
 };
 
 const branchUnusable = ({ branchProblem }) => branchProblem ?? null;
