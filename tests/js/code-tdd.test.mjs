@@ -626,3 +626,28 @@ test("code-tdd-red-and-placeholders-are-told-to-name-a-blocker-in-ambiguity", as
   const placeholders = calls.find(({ prompt }) => prompt.includes("Create the test placeholders"));
   for (const { prompt } of [red, placeholders]) assert.match(prompt, /If something only another step or the human can change keeps you from doing this as asked, say what blocks it in ambiguity/);
 });
+
+test("code-tdd-a-done-test-the-finish-reopens-gets-its-green-with-the-failure-then-the-stage-finishes-again", async () => {
+  let finishes = 0;
+  const reopenedOutput = JSON.stringify({ ok: true, finished: false, stage: "code-tdd", reopened: ["t1"], evidence: "test t1 (test_t1 in tests/test_a.py) failed with exit code 1" });
+  const { calls, result } = await runStage({
+    tests: [row("t1"), row("t2")],
+    runner: (commands) => {
+      if (commands[0] !== "stage finish") return undefined;
+      finishes += 1;
+      return finishes === 1 ? { cli_exit_code: 0, cli_output: reopenedOutput } : undefined;
+    },
+    state: {},
+  });
+
+  const steps = stepsOf(calls);
+  assert.deepEqual(steps.slice(-4), [
+    "stage finish",
+    "implement-code code-tdd.implement-code.t1.r2.a1",
+    "checkpoint --step green --from code-tdd.implement-code.t1.r2.a1",
+    "stage finish",
+  ]);
+  const green = calls.find((call) => !isRunner(call) && pbKeyOf(call) === "code-tdd.implement-code.t1.r2.a1");
+  assert.match(blockOf(green.prompt, "previous_refusal"), /test t1 \(test_t1 in tests\/test_a\.py\) failed/);
+  assert.equal(result.stopReason, null);
+});
