@@ -334,7 +334,7 @@ function resumeDenial(stage, ledger, toolInput, scripts) {
     return `${called} is not the active stage, so it cannot be resumed. The active stage is ${workflowName(ledger.stage.name)}: resume that one, or run pb status for the next step.`;
   }
   if (ledger.stop !== null) {
-    return `The run has stopped: ${ledger.stop.reason}. Nothing skips a stop, so ${called} cannot be resumed. Run pb status and report it to the human.`;
+    return `The run has stopped: ${ledger.stop.reason}. Nothing skips a stop, so ${called} cannot be resumed. Run pb status and report it to the human, then wait: do not try to fix pb or start an agent to fix it.`;
   }
   if (ledger.stage.runId === null) {
     return `${called} has no recorded run, so there is no run to resume. Start it by name at attempt ${ledger.stage.attempt} instead.`;
