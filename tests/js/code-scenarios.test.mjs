@@ -515,3 +515,21 @@ test("code-scenarios stops asking a bug fix for its family after its tries, revi
   assert.match(result.empty ?? "", /name no family/, "the stage says why it went no further");
   assert.ok(blockOf(calls.at(-1).prompt, "commands").includes("pb.mjs stage finish"), "stage finish runs, and refuses it");
 });
+
+test("code-scenarios given a bug fix's task type asks for the family on its first try, and asks again before the snapshot", async () => {
+  const ENUMERATOR = `pairingbuddy:${AGENT}`;
+  let tries = 0;
+  const agent = async (prompt, opts) => {
+    if (opts.agentType === ENUMERATOR) {
+      tries += 1;
+      return { pb_key: keyOf(prompt), ambiguity: "", notes: "", scenarios: ONE_CASE, ...(tries === 1 ? {} : { family: [], family_none_reason: "searched every caller of the parser: none" }) };
+    }
+    return opts.agentType === "pairingbuddy:runner" && prompt.includes(" snapshot") ? bugFixSnapshot : standIn(prompt, opts);
+  };
+
+  const { calls, result } = await runStage({ ...ARGS, taskType: "bug_fix" }, agent);
+
+  assert.match(calls[0].prompt, /This task is a bug fix/, "the first try is told it is a bug fix and must name the family");
+  assert.deepEqual(calls.slice(0, 3).map(({ opts }) => opts.agentType), [ENUMERATOR, ENUMERATOR, "pairingbuddy:runner"], "the return with no family is asked again before the snapshot");
+  assert.equal(result.pbKey, "code-scenarios.enumerate-scenarios-and-test-cases.-.r2.a2");
+});
