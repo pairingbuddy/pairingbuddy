@@ -2454,7 +2454,7 @@ async function tddRecheck(args) {
   assertStageActive(ledger, "recheck");
   if (ledger.stop !== null) throw new Refusal(`the run has stopped: ${ledger.stop.reason}`);
   const config = readTestConfig(root, ledger.configHash);
-  const rows = testRows(config, artifactsDirOf(root), ledger.stage, ledger.tests?.renamed);
+  const rows = newestTestRows(root, config, ledger);
   const { failing, text } = await runClosedTests({ root, path, ledger }, config, rows, "recheck");
   if (failing.length === 0) {
     // With no closed test there was no run: the attempt still counts as checked, so pb tdd state stops asking.
@@ -2479,6 +2479,20 @@ async function tddRecheck(args) {
     return { ...current, tests: { ...current.tests, perTest: { ...current.tests.perTest, ...perTest }, reopened: { stage: name, attempt, ids: failing, seq } } };
   });
   return { ok: true, reopened: failing, evidence: text };
+}
+
+// The build's test list: this attempt's, or, before this attempt's placeholders ran (a build sent back runs the check
+// first), the newest earlier attempt's. With none at all, the refusal of this attempt's read stands.
+function newestTestRows(root, config, ledger) {
+  const earlier = (ledger.stages ?? []).filter(({ name }) => name === TDD_STAGE).map(({ attempt }) => attempt).sort((a, b) => b - a);
+  for (const attempt of [ledger.stage.attempt, ...earlier]) {
+    try {
+      return testRows(config, artifactsDirOf(root), { name: TDD_STAGE, attempt }, ledger.tests?.renamed);
+    } catch (e) {
+      if (!(e instanceof TestRunRefused) || attempt === earlier.at(-1)) throw e;
+    }
+  }
+  return testRows(config, artifactsDirOf(root), ledger.stage, ledger.tests?.renamed);
 }
 
 // A build with no test list or config to read has nothing to run again: stage finish names what is missing itself.
