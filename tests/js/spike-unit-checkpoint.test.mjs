@@ -58,6 +58,20 @@ test("spike-unit-checkpoint-refuses-path-outside", (t) => {
   assert.ok(!repo.ledger().checkpoints.some((record) => record.key === UNIT_KEY), "no checkpoint is recorded for the key");
 });
 
+// A spike unit can never commit a file outside its working_directory, so its retry would stumble on it again: pb puts
+// the stray away under a rollback ref and leaves the unit's own files for the retry.
+test("spike-unit-checkpoint-puts-away-path-outside", (t) => {
+  const { plugin, repo } = arrangeUnit(t, { files: { "spike/u1/try.py": "print(1)\n", "cart.py": "print(2)\n" }, filesChanged: ["spike/u1/try.py", "cart.py"] });
+
+  const result = pbFrom(plugin, repo, "checkpoint", "--step", "spike-unit", "--from", UNIT_KEY);
+
+  assert.equal(result.code, 1);
+  assert.equal(git(repo.dir, "status", "--porcelain", "--untracked-files=all", "--", ".", ":!.pairingbuddy"), "?? spike/u1/try.py", "only the unit's own file is left");
+  const refs = git(repo.dir, "for-each-ref", "--format=%(refname)", "refs/pairingbuddy/").split("\n").filter((ref) => ref.includes("/rollback/code-spike-unit/"));
+  assert.equal(refs.length, 1, "the stray is kept under one rollback ref");
+  assert.equal(git(repo.dir, "show", `${refs[0]}:cart.py`), "print(2)");
+});
+
 test("spike-unit-checkpoint-no-change-no-commit", (t) => {
   const { plugin, repo, seed } = arrangeUnit(t, { filesChanged: [] });
 
