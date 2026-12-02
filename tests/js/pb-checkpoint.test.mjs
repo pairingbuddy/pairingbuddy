@@ -458,46 +458,62 @@ describe("the config step must prove a no-change", IN_PARALLEL, () => {
     assert.equal(repo.testRuns(), 0);
   });
 
-  const STOPS = [
-    ["a listed file that did not change", configArtifact(), /a\.txt/],
-    ["a listed file that did not change, with an ambiguity", configArtifact({ ambiguity: OPEN_QUESTION }), /a\.txt/],
-    ["a listed file that never existed", configArtifact({ files_changed: ["never-existed.txt"] }), /never-existed\.txt/],
+  // A return that shows no change and asks nothing is the config agent's own miss: the next try is told what to fix, and
+  // the run does not stop (2026-12-02, the stop family). Only a question stops, since only the human can answer it.
+  const REFUSALS = [
+    ["a listed file that did not change", configArtifact(), /changed nothing/],
+    ["a listed file that never existed", configArtifact({ files_changed: ["never-existed.txt"] }), /changed nothing/],
     ["an empty list with no ambiguity", configArtifact({ files_changed: [] }), /ambiguity/],
     ["an empty list with a blank ambiguity", configArtifact({ files_changed: [], ambiguity: "  \n" }), /ambiguity/],
     ["an empty list with a non-string ambiguity", configArtifact({ files_changed: [], ambiguity: true }), /ambiguity/],
     ["an empty list with no ambiguity field", { pb_key: CONFIG_KEY, commit_subject: "set a", files_changed: [] }, /ambiguity/],
-    ["a null return", "null", /return/],
-    ["a return that is not JSON", "{nope", /return/],
+    ["a null return", "null", /return|cannot be read/],
+    ["a return that is not JSON", "{nope", /return|cannot be read/],
   ];
 
-  for (const [name, artifact, pattern] of STOPS) {
-    test(`${name} refuses and stops the run`, () => {
+  for (const [name, artifact, pattern] of REFUSALS) {
+    test(`${name} is refused for a retry, and stops nothing`, () => {
       const repo = makeRepo();
       writeArtifact(repo, CONFIG_KEY, artifact);
 
-      assertStops(repo, pattern);
+      const seed = repo.head();
+      const result = pb(repo, configArgs());
+      assertNoCommit(repo, seed, result, pattern);
+      assert.equal(repo.ledger().stop, null, "nothing stops");
       assert.deepEqual(repo.ledger().checkpoints ?? [], [], "no evidence is recorded");
-      assert.equal(repo.testRuns(), 0, "a stop here runs no tests");
+      assert.equal(repo.testRuns(), 0, "a refusal here runs no tests");
     });
   }
 
-  test("no return at all refuses and stops the run", () => {
+  test("a listed file that did not change, with an ambiguity, stops the run with the question", () => {
     const repo = makeRepo();
+    writeArtifact(repo, CONFIG_KEY, configArtifact({ ambiguity: OPEN_QUESTION }));
 
-    assertStops(repo, /return/);
+    assertStops(repo, /the config change changed nothing: Which file did the task mean\?/);
+    assert.equal(repo.testRuns(), 0, "a stop here runs no tests");
   });
 
-  test("a return listing a changed file and an unchanged one stops, and commits neither", () => {
+  test("no return at all is refused for a retry", () => {
+    const repo = makeRepo();
+
+    const result = pb(repo, configArgs());
+    assert.notEqual(result.status ?? result.code, 0);
+    assert.equal(repo.ledger().stop, null, "nothing stops");
+  });
+
+  test("a return listing a changed file and an unchanged one commits the changed one", () => {
     const repo = changedRepo();
     writeArtifact(repo, CONFIG_KEY, configArtifact({ files_changed: ["a.txt", "b.txt"] }));
 
-    assertStops(repo, /b\.txt/);
-    assert.equal(repo.staged(), "");
+    const result = checkpoint(repo);
+
+    assert.equal(result.committed, true);
+    assert.deepEqual(repo.committed(), ["a.txt"]);
   });
 
-  test("the stop tells the runner's reader the way out", () => {
+  test("the question stop tells the runner's reader the way out", () => {
     const repo = makeRepo();
-    writeArtifact(repo, CONFIG_KEY, configArtifact());
+    writeArtifact(repo, CONFIG_KEY, configArtifact({ ambiguity: OPEN_QUESTION }));
 
     assert.match(pb(repo, configArgs()).stderr, /pb stage fail/);
   });
@@ -1056,20 +1072,30 @@ describe("a commit hook", IN_PARALLEL, () => {
     assert.equal(checkpoint(repo).hookRetried, false);
   });
 
-  test("that fails twice stops the run", () => {
+  // The repo's own hook refusing a step's change (a lint or format check) is the agent's miss, as for a fix group: the
+  // step is refused with the hook's words, nothing stays staged, and the next try fixes it (2026-12-02, the stop family).
+  const assertHookRefused = (repo, pattern) => {
+    const seed = repo.head();
+    const result = pb(repo, configArgs());
+    assertNoCommit(repo, seed, result, pattern);
+    assert.equal(repo.ledger().stop, null, "the run does not stop");
+    assert.equal(repo.staged(), "", "nothing stays staged");
+  };
+
+  test("that fails twice refuses the step for a retry", () => {
     const repo = changedRepo();
     hook(repo, "pre-commit", "echo more >> a.txt\nexit 1");
 
-    assertStops(repo, /commit failed/);
+    assertHookRefused(repo, /commit hook refused/);
 
     assert.equal(hookCalls(repo), 2, "one retry and no more");
   });
 
-  test("that fails and changes nothing stops at once, since a retry would fail alike", () => {
+  test("that fails and changes nothing refuses the step at once, with the hook's words", () => {
     const repo = changedRepo();
     hook(repo, "pre-commit", "echo lint failed >&2\nexit 1");
 
-    assertStops(repo, /lint failed/);
+    assertHookRefused(repo, /lint failed/);
 
     assert.equal(hookCalls(repo), 1);
   });
@@ -1096,8 +1122,8 @@ describe("a commit hook", IN_PARALLEL, () => {
 
   test("a stopped run takes no further checkpoint", () => {
     const repo = changedRepo();
-    hook(repo, "pre-commit", "exit 1");
-    assertStops(repo, /commit failed/);
+    hook(repo, "pre-commit", "echo x > .pairingbuddy/hook.txt\nexit 1");
+    assertStops(repo, /\.pairingbuddy/);
 
     const seed = repo.head();
     assertNoCommit(repo, seed, pb(repo, configArgs()), /stopped/);

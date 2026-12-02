@@ -818,3 +818,45 @@ test("next-action-after-refactoring-task-end-is-publish-run", () => {
 
   assert.match(action, /run open --kind publish/, "after a refactoring task ends, the next action opens the publish run");
 });
+
+// The stop family at task end: whatever the session did after the green run, in any order of two, task end either ends
+// the task or says what the session itself does next (commit, or start the stage pb sent the run back to). A command
+// only the human types comes only after one send-back already happened (2026-12-02).
+describe("after the green run, two of the session's moves never hand the human a command", IN_PARALLEL, () => {
+  const headNow = (repo) => git(repo.dir, "rev-parse", "HEAD");
+  const MOVES = {
+    commitTested: (repo, n) => {
+      writeFileSync(join(repo.dir, "a.txt"), `tested ${n}\n`);
+      assert.equal(pb(repo, "test", "--full").status, 0);
+      git(repo.dir, "commit", "-q", "-am", `the change the suite ran on ${n}`);
+    },
+    commitUntested: (repo, n) => {
+      writeFileSync(join(repo.dir, "a.txt"), `untested ${n}\n`);
+      git(repo.dir, "commit", "-q", "-am", `a change after the run ${n}`);
+    },
+    leaveTested: (repo, n) => {
+      writeFileSync(join(repo.dir, "a.txt"), `tested, left ${n}\n`);
+      assert.equal(pb(repo, "test", "--full").status, 0);
+    },
+    leaveUntested: (repo, n) => writeFileSync(join(repo.dir, "a.txt"), `untested, left ${n}\n`),
+  };
+  const HUMAN_WORDS = /ask the human|the human (?:types|runs)|tell the human/i;
+
+  for (const first of Object.keys(MOVES)) {
+    for (const second of Object.keys(MOVES)) {
+      test(`${first} then ${second}`, () => {
+        const repo = makeRepo({ ledger: FINISHED });
+        assert.equal(pb(repo, "test", "--full").status, 0, "the green run");
+        assert.ok(headNow(repo));
+        MOVES[first](repo, 1);
+        MOVES[second](repo, 2);
+
+        const result = taskEnd(repo);
+
+        if (result.status === 0) return;
+        const sentBefore = (repo.ledger().sentBack ?? []).length > 0 && !/sent back/.test(result.stderr);
+        if (!sentBefore) assert.doesNotMatch(result.stderr, HUMAN_WORDS, `the session can clear this itself: ${result.stderr}`);
+      });
+    }
+  }
+});

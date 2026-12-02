@@ -84,5 +84,5 @@ async function lensAttack(config) {
     .filter((said) => typeof said?.not_checked === 'string' && said.not_checked.trim() !== '')
     .map(({ not_checked }) => `a reviewer could not check: ${not_checked.trim()}`);
   const review = { findings: findingOutcomes(settled, fixed?.keptLenses ?? []), notCovered: [...settled.uncovered, ...limits] };
-  return { review, ...settled, agentsUsed: results.length + attacked.length + (fixed?.spawned ?? 0), ...(fixed === null ? {} : { attempts: fixed.attempts, lessons: fixed.lessons, stopRecorded: fixed.stopRecorded, final: fixed.final }), stopReason };
+  return { review, ...settled, agentsUsed: results.length + attacked.length + (fixed?.spawned ?? 0), ...(fixed === null ? {} : { attempts: fixed.attempts, lessons: fixed.lessons, capped: fixed.capped, final: fixed.final }), stopReason };
 }

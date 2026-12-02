@@ -1,0 +1,135 @@
+// A scratch repo driven by the built code-tdd stage and the real pb CLI: the agents are stand-ins that write files and
+// their returns, and the runner runs each pb command for real. Shared by the live-path tests and the stop-family matrix.
+import { execFile, execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { blockOf } from "./harness.mjs";
+import { readLedger, writeLedger } from "../../shared-node/ledger.mjs";
+
+export const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
+export const CLI = join(ROOT, "cli", "pb.mjs");
+export const STAGE_SCRIPT = join(ROOT, "workflows", "code-tdd.js");
+const PB = `node ${ROOT}/cli/pb.mjs`;
+const RUNS = join(".git", "test-runs.log");
+const ISOLATED_GIT = { GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" };
+const SCENARIOS_KEY = "code-scenarios.enumerate-scenarios-and-test-cases.-.r1.a1";
+
+const tempDirs = [];
+export const removeTempDirs = () => {
+  for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+};
+
+const noHome = realpathSync(mkdtempSync(join(tmpdir(), "pb-e2e-home-")));
+tempDirs.push(noHome);
+// No human answers in these runs unless a test says so: the stage's own recovery is what is under test.
+export const gitEnv = () => ({ ...process.env, ...ISOLATED_GIT, HOME: noHome, XDG_CONFIG_HOME: noHome, PAIRINGBUDDY_SOLO: "", CLAUDE_CODE_ENTRYPOINT: "" });
+export const git = (dir, ...args) => execFileSync("git", args, { cwd: dir, encoding: "utf8", env: gitEnv(), stdio: ["ignore", "pipe", "pipe"] }).trim();
+
+// The fake runner exits with the outcome set for the selected test, so a stand-in agent "fixes" a test by setting it.
+// A failing test prints the message set for it, so two failures can look the same or differ.
+const FAKE_TESTS = `
+import { appendFileSync, readFileSync } from "node:fs";
+const [selected] = process.argv.slice(2);
+appendFileSync(${JSON.stringify(RUNS)}, JSON.stringify(selected) + "\\n");
+let outcomes = JSON.parse(readFileSync(".git/outcomes.json", "utf8"));
+let messages = outcomes.messages ?? {};
+delete outcomes.messages;
+// By content: a test passes when its file holds its real test and src.mjs holds the change, so undoing a step undoes
+// its outcome too. A "msg:" line in src.mjs is the failure the test prints.
+if (outcomes.byContent) {
+  const read = (path) => { try { return readFileSync(path, "utf8"); } catch { return ""; } };
+  const tests = read("tests/a.mjs");
+  const src = read("src.mjs");
+  const said = /^msg: (.*)$/m.exec(src)?.[1];
+  // A list of ids needs "the change"; a map names what each id needs in src.mjs.
+  const needs = Array.isArray(outcomes.byContent) ? Object.fromEntries(outcomes.byContent.map((id) => [id, ["the change"]])) : outcomes.byContent;
+  outcomes = Object.fromEntries(Object.entries(needs).map(([id, wanted]) => ["tests/a.mjs::" + id, tests.split("\\n").some((line) => line === "real " + id || line.startsWith("real " + id + " ")) && wanted.every((text) => src.includes(text)) ? 0 : 1]));
+  messages = Object.fromEntries(Object.keys(outcomes).map((name) => [name, said ?? "AssertionError: " + name + " failed"]));
+}
+console.log("ran " + selected);
+for (const [name, code] of Object.entries(outcomes)) if (code !== 0 && (selected === undefined || name.startsWith(selected))) console.log(messages[name] ?? ("AssertionError: " + name + " failed"));
+if (selected === undefined) process.exit(Object.values(outcomes).some((code) => code !== 0) ? 1 : 0);
+const inFile = Object.entries(outcomes).filter(([name]) => name.startsWith(selected + "::")).map(([, code]) => code);
+if (inFile.length > 0) process.exit(inFile.some((code) => code !== 0) ? 1 : 0);
+process.exit(Object.hasOwn(outcomes, selected) ? outcomes[selected] : 5);
+`;
+
+export const row = (id) => ({ test_id: id, test_case_id: id, scenario_id: "s1", runner_id: "fake", test_file: "tests/a.mjs", test_function: id });
+
+export function makeRepo({ ids = ["t0", "t1"], taskType = "bug_fix" } = {}) {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "pb-e2e-")));
+  tempDirs.push(dir);
+  git(dir, "init", "-q", "-b", "feature");
+  git(dir, "config", "user.name", "Test");
+  git(dir, "config", "user.email", "test@example.com");
+  mkdirSync(join(dir, "tests"));
+  writeFileSync(join(dir, "tests", "a.mjs"), "seed\n");
+  writeFileSync(join(dir, "src.mjs"), "seed\n");
+  writeFileSync(join(dir, "fake.mjs"), FAKE_TESTS);
+  git(dir, "add", ".");
+  git(dir, "commit", "-q", "-m", "seed");
+  const taskDir = join(dir, ".pairingbuddy", "run", "task");
+  mkdirSync(join(taskDir, "artifacts"), { recursive: true });
+  writeFileSync(join(dir, ".pairingbuddy", "run", ".gitignore"), "*\n");
+  // An open unit based at the seed, so a cycle's snapshot has a subject.
+  writeFileSync(join(dir, ".pairingbuddy", "run", "unit.json"), JSON.stringify({ branch: "feature", baseSha: git(dir, "rev-parse", "HEAD"), tasks: [] }));
+  const runner = { name: "fake", command: "node fake.mjs", test_directory: "tests", file_pattern: "*.mjs", run_args: [], selector_template: ["{test_file}::{test_function}"] };
+  const configText = JSON.stringify({ source_directory: ".", runners: { fake: runner }, default_runner: "fake" });
+  writeFileSync(join(dir, ".pairingbuddy", "test-config.json"), configText);
+  const ledgerPath = join(taskDir, "ledger.json");
+  writeLedger(ledgerPath, {
+    v: 1, seq: 0, sha: "0".repeat(64), kind: "code", taskType,
+    owner: { sessionId: null, lastSeen: null }, task: "Task 1", plan: { path: "", title: "" },
+    configHash: createHash("sha256").update(configText).digest("hex"), policy: { mode: "", source: "" },
+    stage: { name: "code-tdd", status: "active", runId: "wf_1", attempt: 1, startedAt: null },
+    stages: [{ name: "code-scenarios", status: "done", attempt: 1 }], gates: {}, tests: {}, commits: [], retries: {}, spend: { agents: 0, tokens: 0 }, stop: null, needsHuman: null,
+  });
+  const repo = {
+    dir,
+    ledger: () => readLedger(ledgerPath),
+    write: (name, text) => writeFileSync(join(dir, name), text),
+    outcomes: (next) => writeFileSync(join(dir, ".git", "outcomes.json"), JSON.stringify(next)),
+    artifact: (key, content) => writeFileSync(join(taskDir, "artifacts", `${key}.json`), JSON.stringify({ pb_key: key, ambiguity: "", ...content })),
+  };
+  repo.outcomes(Object.fromEntries(ids.map((id) => [`tests/a.mjs::${id}`, 1])));
+  repo.artifact(SCENARIOS_KEY, { scenarios: [{ scenario_id: "s1", description: "the change", test_cases: ids.map((id) => ({ test_case_id: id, description: id })) }], ...(taskType === "bug_fix" ? { family: [], family_none_reason: "no other place shares the mechanism" } : {}) });
+  return repo;
+}
+
+// The runner runs every pb command of its prompt for real, in order, and stops at the first that fails. Async, so cases
+// run side by side.
+function pbOnce(cwd, args) {
+  return new Promise((resolve) => {
+    execFile(process.execPath, [CLI, ...args], { cwd, encoding: "utf8", timeout: 30_000, env: gitEnv() }, (error, stdout, stderr) => {
+      resolve({ status: error ? (typeof error.code === "number" ? error.code : 1) : 0, stdout, stderr });
+    });
+  });
+}
+
+async function runPb(repo, prompt) {
+  let last = { cli_exit_code: 0, cli_output: "" };
+  for (const line of blockOf(prompt, "commands").split("\n")) {
+    const args = line.replace(`${PB} `, "").split(" ");
+    const { status, stdout, stderr } = await pbOnce(repo.dir, args);
+    last = { cli_exit_code: status, cli_output: status === 0 ? stdout : stderr };
+    if (status !== 0) break;
+  }
+  return last;
+}
+
+// Each stand-in agent does its step to the repo and writes its return, as the real agent and its hook do. An act that
+// returns null stands for an agent that came back with nothing: no return is written.
+export function agents(repo, act) {
+  return async (prompt, opts) => {
+    const pbKey = opts.schema.properties.pb_key.enum[0];
+    if (opts.agentType === "pairingbuddy:runner") return { pb_key: pbKey, ...(await runPb(repo, prompt)) };
+    const content = act(opts.agentType.replace("pairingbuddy:", ""), pbKey, prompt);
+    if (content === null) return null;
+    repo.artifact(pbKey, content);
+    return { pb_key: pbKey, ambiguity: "", ...content };
+  };
+}

@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Stops pb could recover from no longer wait for the human (the stop family, fixed as a family):
+  - A RED that changes nothing is refused: before, pb accepted it, the placeholder stayed, and GREEN chased a test that could never pass.
+  - A step's return that is missing or broken, a silent no-change, and a listed file that did not change are refused for the next try, not stopped. A listed unchanged file is simply left out of the commit.
+  - A config change pb refuses goes to a new agent with the refusal (up to 3 tries). Only a config change that asks a question stops.
+  - A change the repo's commit hook refuses is refused with the hook's words for every step, as it already was for a fix, so the next try fixes the lint.
+  - A cycle's refactor refused on every try is left as is (its tries put away under a rollback ref) and the run goes on.
+  - An agent that came back with nothing is still judged by pb from its return file, in the TDD stage and the fix loop.
+  - The fix loop's cap of 5 rolled-back attempts leaves the findings as is (`fixes.capped` in the ledger) and the stage goes on to the gate, instead of stopping the run.
+  - A draft label the repo lacks sends the draft back once to be written with the repo's labels; only a second miss stops.
+  - A refused cut-test removal in the safety net goes to a new agent with the refusal.
+- `tests/js/stop-family-matrix.test.mjs` runs the built code-tdd stage against the real CLI over generated sequences of step outcomes (refused, blocked, own-test-file edit, covered, stray files, empty, lost return, identical failure, a refactor that breaks the tests). About 100 cases in the normal suite; `PB_MATRIX=full` runs about 400.
+
 ### Added
 
 - Bug fixes are fixed twice: for the reported case and for its family, every other place the same mechanism can fail. The scenarios for a bug fix list each sibling under `family` with its test cases, or say in `family_none_reason` what was searched and why none matched. The scenarios stage asks again inside its tries when neither is given, and `pb stage finish` refuses it. The family tests are built like the reported one. The safety net for a bug fix adds a `family` lens that flags a missed sibling. The scenarios question, the report (SAME BUG ELSEWHERE) and the task record name the family, and the pull request draft says where else the bug was tested. The enumerating-tests skill lists the family-search techniques.

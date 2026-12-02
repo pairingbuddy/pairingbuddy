@@ -19,9 +19,10 @@ const passingSuite = (repo) => {
   writeFileSync(join(repo.dir, "fake.mjs"), "process.exit(0);\n");
   writeFileSync(join(repo.dir, ".git", "info", "exclude"), "fake.mjs\n");
 };
+// A hook that refuses is the step's own miss and only refuses it; one that writes where no checkpoint may stage stops.
 const refusingPreCommitHook = (repo) => {
   const hook = join(repo.dir, ".git", "hooks", "pre-commit");
-  writeFileSync(hook, "#!/bin/sh\nexit 1\n");
+  writeFileSync(hook, "#!/bin/sh\necho x > .pairingbuddy/hook.txt\nexit 1\n");
   chmodSync(hook, 0o755);
 };
 const returnOf = (key, over) => ({ pb_key: key, ambiguity: "", commit_subject: "set a", files_changed: [], ...over });
@@ -54,7 +55,7 @@ const STOPPING_PATHS = {
   "stage finish with no artifact": () => { const repo = makeRepo(); return { repo, result: pb(repo, "stage", "finish") }; },
   "commit plan that shows no change": () => {
     const repo = makeRepo();
-    writeArtifact(repo, CONFIG_KEY, returnOf(CONFIG_KEY, { files_changed: ["a.txt"] }));
+    writeArtifact(repo, CONFIG_KEY, returnOf(CONFIG_KEY, { files_changed: ["a.txt"], ambiguity: "Which timeout should change?" }));
     return { repo, result: pb(repo, "checkpoint", "--step", "config", "--from", CONFIG_KEY) };
   },
   "commit that git refuses": () => {
@@ -120,7 +121,7 @@ describe("or-stop-failure-writes-code", () => {
   test("a commit plan that shows no change writes commit-plan-unusable", () => {
     const { repo, result } = stopOn("commit plan that shows no change");
 
-    assert.equal(result.code, 1, `pb checkpoint lists a file that did not change, stderr: ${result.stderr}`);
+    assert.equal(result.code, 1, `pb checkpoint of a config change that changed nothing and asks, stderr: ${result.stderr}`);
     const { stop } = repo.ledger();
     assert.notEqual(stop, null, `the plan failure stops the run: ${result.stderr}`);
     assert.equal(stop.code, "commit-plan-unusable", "stop.code names the unusable commit plan");
@@ -190,11 +191,11 @@ describe("reason-text-unchanged", () => {
   });
 
   test("commit plan that shows no change", () => {
-    assert.equal(reasonOf("commit plan that shows no change"), "step config lists files that did not change: a.txt. pb stage fail clears this");
+    assert.equal(reasonOf("commit plan that shows no change"), "the config change changed nothing: Which timeout should change?. pb stage fail clears this");
   });
 
   test("commit that git refuses", () => {
-    assert.ok(reasonOf("commit that git refuses").startsWith("the commit failed: "), "the reason still opens with the commit failure");
+    assert.ok(reasonOf("commit that git refuses").startsWith("the commit failed"), "the reason still opens with the commit failure");
   });
 
   test("runner with no selector template", () => {

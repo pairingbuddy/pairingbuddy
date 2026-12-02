@@ -459,22 +459,17 @@ describe("stage finish", IN_PARALLEL, () => {
     ["a return saying nothing about its empty list", (repo) => writeReturn(repo, CONFIG_KEY, { files_changed: [] })],
     ["no return at all", () => {}],
   ]) {
-    test(`${name} leaves code-config short of done until stage fail clears it`, () => {
+    // The config agent's own miss: refused for the stage's next try, with no stop (2026-12-02, the stop family).
+    test(`${name} is refused for a retry, stops nothing, and leaves code-config short of done`, () => {
       const repo = makeRepo();
       arrange(repo);
 
       const refused = pb(repo, "checkpoint", "--step", "config", "--from", CONFIG_KEY);
 
       assert.equal(refused.code, 1, refused.stdout);
-      assert.notEqual(repo.ledger().stop, null, "the run stopped");
-      assertRefused(pb(repo, "stage", "finish"), /stopped/);
+      assert.equal(repo.ledger().stop, null, "nothing stops");
       assert.equal(repo.ledger().stage.status, "active");
       assert.deepEqual(workStages(repo.ledger()).filter(({ status }) => status === "done"), []);
-
-      ok(repo, "stage", "fail");
-
-      assert.equal(repo.ledger().stop, null);
-      assert.equal(repo.ledger().stage.status, "failed");
     });
   }
 
@@ -930,7 +925,7 @@ describe("a checkpoint orphaned by stage fail", { concurrency: 4 }, () => {
     release(repo);
     const result = await orphan.finished;
 
-    assertRefused(result, /attempt|active/);
+    assertRefused(result, /attempt|active|commit hook refused/);
     assert.equal(repo.ledger().stop, null);
   });
 
@@ -975,13 +970,13 @@ describe("a checkpoint orphaned by stage fail", { concurrency: 4 }, () => {
     ok(repo, "task", "end");
   });
 
-  test("a checkpoint of the current attempt still raises its stop", async () => {
+  test("a checkpoint of the current attempt whose hook refuses is refused with the hook's words, and nothing stops", async () => {
     const repo = orphanable();
     preCommitHook(repo, "echo lint failed >&2\nexit 1");
 
     assertRefused(pb(repo, "checkpoint", "--step", "config", "--from", KEY_ONE), /lint failed/);
 
-    assert.match(repo.ledger().stop.reason, /lint failed/);
+    assert.equal(repo.ledger().stop, null);
   });
 });
 

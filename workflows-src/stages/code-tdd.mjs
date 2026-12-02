@@ -134,18 +134,18 @@ async function spawnRole({ role, schema, instruction, paths, tddPhase = null, it
   return { pbKey, result };
 }
 
-// One agent and the checkpoint that judges it. A refusal goes back to a new agent at the next round.
+// One agent and the checkpoint that judges it. A refusal goes back to a new agent at the next round. An agent that came
+// back with nothing is judged too: its return file, or its absence, is what pb reads, so every try counts in pb's own
+// tally, which is what lets pb end a step on its own terms (a refactor left as is) rather than the stage stopping.
 async function untilAccepted(call, firstRefusal = null) {
   let refusal = firstRefusal;
   for (let tries = 0; tries < MAX_TRIES; tries += 1) {
     const { pbKey, result } = await spawnRole(call, refusal);
-    if (result !== null) {
-      const { result: relay } = await runStep([`checkpoint --step ${call.step} --from ${pbKey}`], call);
-      if (relay.cli_exit_code === 0) return { pbKey, result, relay };
-      refusal = refusalText(relay.cli_output);
-      if (call.step === 'green' && SENT_BACK_TO_RED.test(relay.cli_output)) return { sentBack: refusal };
-      if (call.step === 'green' && ALREADY_COVERED.test(relay.cli_output)) return { covered: true };
-    }
+    const { result: relay } = await runStep([`checkpoint --step ${call.step} --from ${pbKey}`], call);
+    if (relay.cli_exit_code === 0) return { pbKey, result: result ?? { files_changed: relayedJson(relay.cli_output)?.paths ?? [] }, relay };
+    refusal = refusalText(relay.cli_output);
+    if (call.step === 'green' && SENT_BACK_TO_RED.test(relay.cli_output)) return { sentBack: refusal };
+    if (call.step === 'green' && ALREADY_COVERED.test(relay.cli_output)) return { covered: true };
   }
   throw new StageHalted('step-failed');
 }

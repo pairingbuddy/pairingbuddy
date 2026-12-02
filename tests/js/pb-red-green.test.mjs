@@ -273,17 +273,28 @@ describe("RED", IN_PARALLEL, () => {
     assertRefused(repo, seed, step(repo, "red", redKey()), /tests\/a\.mjs.*not listed|not listed.*tests\/a\.mjs/s);
   });
 
-  test("a test with nothing to commit still needs its failing run, and then makes no commit", () => {
+  // A RED that changed nothing leaves the placeholder, whose failure proves nothing: GREEN would chase it (2026-12-02 matrix).
+  test("a RED that changed nothing is refused after its failing run, and its RED stays open", () => {
     const repo = makeRepo();
     const seed = repo.head();
     writeArtifact(repo, redKey(), fileReturn(redKey()));
 
-    const done = assertPasses(step(repo, "red", redKey()));
-
-    assert.equal(done.committed, false);
-    assert.equal(repo.head(), seed);
-    assert.equal(repo.ledger().tests.perTest.t1.red.done, true);
+    assertRefused(repo, seed, step(repo, "red", redKey()), /^pb: test t1 changed nothing at RED, so it is still the placeholder/m);
+    assert.notEqual(repo.ledger().tests.perTest?.t1?.red?.done, true);
     assert.equal(repo.runs().length, 1);
+  });
+
+  test("a repeat of a RED key that committed has nothing left to change, and passes with no commit", () => {
+    const repo = makeRepo();
+    repo.write("tests/a.mjs", "real test\n");
+    writeArtifact(repo, redKey(), fileReturn(redKey(), { files_changed: ["tests/a.mjs"] }));
+    assertPasses(step(repo, "red", redKey()));
+    const head = repo.head();
+
+    const again = assertPasses(step(repo, "red", redKey()));
+
+    assert.equal(again.committed, false);
+    assert.equal(repo.head(), head);
   });
 
   test("a test whose GREEN is done cannot go back to RED", () => {
@@ -568,7 +579,8 @@ describe("selectors come from the artifact alone", IN_PARALLEL, () => {
 
   test("a selector in the agent's own return is ignored", () => {
     const repo = makeRepo();
-    writeArtifact(repo, redKey(), fileReturn(redKey(), { test_file: "tests/other.mjs", test_function: "other", selector: "tests/other.mjs::other", tests: [row("t1", { test_function: "other" })] }));
+    repo.write("tests/a.mjs", "real test\n");
+    writeArtifact(repo, redKey(), fileReturn(redKey(), { files_changed: ["tests/a.mjs"], test_file: "tests/other.mjs", test_function: "other", selector: "tests/other.mjs::other", tests: [row("t1", { test_function: "other" })] }));
 
     assertPasses(step(repo, "red", redKey()));
 
@@ -1238,6 +1250,7 @@ describe("pb stage stop", IN_PARALLEL, () => {
     repo.write("tests/a.mjs", "real test, flag removed\n");
     step(repo, "green", greenKey());
     repo.outcomes({ "tests/a.mjs::t1": 1 });
+    repo.write("tests/a.mjs", "rewritten test\n");
     writeArtifact(repo, redKey("t1", 2), fileReturn(redKey("t1", 2), { files_changed: ["tests/a.mjs"] }));
     assertPasses(step(repo, "red", redKey("t1", 2)));
     repo.write("tests/a.mjs", "rewritten test, edited again\n");

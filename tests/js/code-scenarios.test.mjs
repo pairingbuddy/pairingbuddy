@@ -414,7 +414,7 @@ test("code-scenarios on step-failed runs stage stop step-failed and no finishing
   assert.ok(runners.every(({ prompt }) => !prompt.includes(" stage finish")), "no runner runs stage finish");
 });
 // Test case: scenarios-attempt-cap-at-max-attempts
-test("code-scenarios ends with attempt-cap after exactly maxAttempts rollbacks when every verdict is bad and the relay never says stopped", async () => {
+test("code-scenarios caps its fixes after exactly maxAttempts rollbacks when every verdict is bad, and goes on", async () => {
   const MAX_ATTEMPTS = contractOf(LENSES_CONTRACT).maxAttempts;
   const agent = async (prompt, opts) => {
     if (opts.agentType === "pairingbuddy:course-checker") return { pb_key: keyOf(prompt), finding_id: JSON.parse(blockOf(prompt, "findings"))[0].id, verdict: "wrong-direction", mistake: "wrong", what_went_wrong: "off course" };
@@ -426,7 +426,7 @@ test("code-scenarios ends with attempt-cap after exactly maxAttempts rollbacks w
   const fixCalls = calls.filter(({ opts, prompt }) => opts.agentType === `pairingbuddy:${AGENT}` && prompt.includes("code-scenarios.fix."));
   const rollbacks = calls.filter(({ opts, prompt }) => opts.agentType === "pairingbuddy:runner" && prompt.includes(" rollback "));
   assert.equal(MAX_ATTEMPTS, 5, "the contract's maxAttempts is 5");
-  assert.equal(result.stopReason, "attempt-cap", "the stage stops on the attempt cap");
+  assert.equal(result.stopReason ?? null, null, "the cap stops no run");
   assert.equal(fixCalls.length, MAX_ATTEMPTS, "exactly maxAttempts fix agents");
   assert.equal(rollbacks.length, MAX_ATTEMPTS, "exactly maxAttempts rollbacks");
 });
