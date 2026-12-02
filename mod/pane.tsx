@@ -172,10 +172,10 @@ const plainLines = (text: string, width: number, most: number): Part[][] => barL
 // only past its lines, so an option that fits is read whole, and the last line points at the report, which keeps it whole.
 // None for a stop that recorded nothing.
 function whyRows(status: Status, width: number) {
-  if (!status.cause) return []
+  if (!status.cause && !status.options?.length) return []
   const options = (status.options ?? []).slice(0, WHY_OPTIONS_MOST).map((option, i) => plainLines(`${i + 1}. ${option}`, width, WHY_OPTION_LINES))
-  // Plain: the bar above is the one thing in the state's colour.
-  const lines: Part[][] = [...plainLines(status.cause, width, WHY_CAUSE_LINES), ...options.flat()]
+  // Plain: the bar above is the one thing in the state's colour. A cause that only restated the bar was left out.
+  const lines: Part[][] = [...(status.cause ? plainLines(status.cause, width, WHY_CAUSE_LINES) : []), ...options.flat()]
   return rowLines('WHY', [...lines, [{ text: 'full text: /pb-report', props: { dimColor: true } }]], FIRST_GLANCE_LABEL)
 }
 

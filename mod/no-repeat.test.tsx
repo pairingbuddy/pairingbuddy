@@ -39,3 +39,16 @@ test('with-the-pane-closed-the-band-leads-with-the-task', async ($, on) => {
   const { band } = await screen($, on, false)
   expect(band.startsWith(`${TASK_TITLE} · TB12`), band).toBe(true)
 })
+
+test('the-pane-s-why-row-opens-on-what-the-stop-bar-does-not-already-say', async ($, on) => {
+  const { rig } = setupPlanReplay(on, PLAN)
+  on('ui.panes', () => ({ value: [] }))
+  const stop = { code: 'step-failed', seq: 9, reason: 'step-failed', why: 'build test by test: GREEN for fixture-x was refused 3 times', detail: 'GREEN for fixture-x was refused 3 times, so the stage stopped. The last refusal: test fixture-x is not GREEN: exit 1', options: ['Read the refusal.'] }
+  rig.served.set(LEDGER_PATH, JSON.stringify({ ...SNAPSHOT_RUNNING, task: TASK_TITLE, plan: { path: PLAN_PATH, title: TASK_TITLE }, stop }))
+  await start($)
+  await rig.clock.advance(POLL_MS * 2)
+  const pane = (await paneLines($, { bodyColumns: 160 })).join('\n')
+  expect(pane, 'the bar says why').toContain('GREEN for fixture-x was refused 3 times')
+  expect(pane.split('GREEN for fixture-x was refused 3 times').length - 1, `said once: ${pane}`).toBe(1)
+  expect(pane, 'WHY says what is new').toContain('The last refusal: test fixture-x is not GREEN')
+})

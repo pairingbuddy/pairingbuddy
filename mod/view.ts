@@ -5,7 +5,7 @@ import contract from '../shared-node/stages-contract.mjs'
 import { lensRound } from '../shared-node/lens-round.mjs'
 import type { LensRound } from '../shared-node/lens-round.mjs'
 import { unitStates } from '../shared-node/plan.mjs'
-import { tracerOf } from '../shared-node/tracer-context.mjs'
+import { causeBeyond, tracerOf } from '../shared-node/tracer-context.mjs'
 import { plainName } from '../shared-node/plain-names.mjs'
 import { questionsLine } from '../shared-node/questions.mjs'
 import { cycleMarker, progressRow, shortName, stepAge, testCounts } from '../shared-node/now-building.mjs'
@@ -136,10 +136,12 @@ type Stop = NonNullable<NonNullable<Ledger>['stop']>
 const stopWhat = (stop: Stop) => (typeof stop.why === 'string' && stop.why !== '' ? stop.why : stopName(stop))
 
 // What a stop recorded about what happened and what the human can do; nothing for one that recorded neither.
-function stopCause(stop: { detail?: string; options?: string[] }): Pick<Status, 'cause' | 'options'> {
+// The cause leaves out the sentence the bar above already says (one fact in one place).
+function stopCause(stop: { why?: string; detail?: string; options?: string[] }): Pick<Status, 'cause' | 'options'> {
   if (typeof stop.detail !== 'string' || stop.detail === '') return {}
   const options = Array.isArray(stop.options) ? stop.options.filter((option): option is string => typeof option === 'string') : []
-  return { cause: stop.detail, ...(options.length > 0 ? { options } : {}) }
+  const cause = causeBeyond(stop.why, stop.detail)
+  return { ...(cause ? { cause } : {}), ...(options.length > 0 ? { options } : {}) }
 }
 
 // A loud state's look: red only for a failure, amber for a run that waits on the human.

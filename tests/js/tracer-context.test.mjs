@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { parsePlan } from "../../shared-node/plan.mjs";
-import { tracerGoal, tracerOf } from "../../shared-node/tracer-context.mjs";
+import { causeBeyond, tracerGoal, tracerOf } from "../../shared-node/tracer-context.mjs";
 
 const PLAN = parsePlan(`# Plan
 
@@ -46,4 +46,13 @@ test("a-tracer-heading-with-no-id-is-its-own-tail-after-the-task", () => {
 
 test("a-goal-that-ends-its-sentence-drops-the-full-stop-before-the-tail", () => {
   assert.equal(tracerGoal(TRACER, `${TASK}.`, 200), `${TASK} · TB12`);
+});
+
+test("the-stop-detail-leaves-out-the-sentence-the-bar-already-says", () => {
+  const why = "build test by test: GREEN for fixture-x was refused 3 times";
+  const detail = "GREEN for fixture-x was refused 3 times, so the stage stopped. The last refusal: test fixture-x is not GREEN: exit 1";
+  assert.equal(causeBeyond(why, detail), "The last refusal: test fixture-x is not GREEN: exit 1");
+  assert.equal(causeBeyond(why, "GREEN for fixture-x was refused 3 times."), "", "a detail that only restates the bar says nothing more");
+  assert.equal(causeBeyond(why, "The hook refused the commit."), "The hook refused the commit.", "a detail with something new stays whole");
+  assert.equal(causeBeyond(undefined, "The hook refused the commit."), "The hook refused the commit.");
 });
