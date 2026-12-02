@@ -72,3 +72,45 @@ describe("a finding the review left with the human", () => {
     assert.deepEqual(resolved.map(({ why }) => why), ["you ended the task with it left as is"]);
   });
 });
+
+describe("a set-aside doubt as an entry", () => {
+  const unit = { questions: [question("Settled?", { likelySettled: true }), question("Answered?", { answer: "yes" })] };
+  const deferred = (ambiguity) => ({ kind: "deferred", key: ambiguity, label: ambiguity, ambiguity });
+
+  test("answered by the human is resolved, probably settled is left to the settled line, open is asked", () => {
+    const { items, resolved } = needsYou([deferred("Answered?"), deferred("Settled?"), deferred("Open?")], { unit });
+
+    assert.deepEqual(items.map((item) => item.label), ["Open?"]);
+    assert.deepEqual(resolved.map(({ label, why }) => [label, why]), [["Answered?", "you answered it"]]);
+  });
+});
+
+describe("tests that passed before their code", () => {
+  const covered = (id, guard) => ({ kind: "covered", key: id, label: id, id, ...(guard ? { guard } : {}) });
+
+  test("to check by hand are one line with a count; a guard kept with no human stays its own decision", () => {
+    const { items } = needsYou([covered("a"), covered("b", "no-human"), covered("c"), covered("d", "existing")]);
+
+    assert.deepEqual(items.map(({ kind, count, id }) => [kind, count ?? id]), [["covered-group", 3], ["covered", "b"]]);
+  });
+});
+
+describe("a stall", () => {
+  test("stops being current once the run moved on after it", () => {
+    const { items, resolved } = needsYou([
+      { kind: "stall", key: "s1", label: "stalled at the review", standing: false },
+      { kind: "stall", key: "s2", label: "stalled at the build", standing: true },
+    ]);
+
+    assert.deepEqual(items.map((item) => item.label), ["stalled at the build"]);
+    assert.deepEqual(resolved.map(({ why }) => why), ["the run went on after it"]);
+  });
+});
+
+describe("the same entry twice", () => {
+  test("is listed once", () => {
+    const held = { kind: "held", key: "held:post it", label: "post it" };
+
+    assert.deepEqual(needsYou([held, { ...held }]).items.map((item) => item.key), ["held:post it"]);
+  });
+});

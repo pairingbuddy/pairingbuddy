@@ -33,9 +33,15 @@ export function deferredStanding({ ambiguity }, unit) {
   return question.likelySettled === true ? "settled" : "ask";
 }
 
+// A test pb kept as a regression guard because no human was there to ask (report.mjs NO_HUMAN_GUARD).
+const NO_HUMAN_GUARD = "no-human";
+
 // Why an entry stopped needing the human, in the words the report's resolved list shows.
 export const RESOLVED_WHY = {
   reviewedAgain: "the review ran again later",
+  endedByHuman: "you ended the task with it left as is",
+  answered: "you answered it",
+  wentOn: "the run went on after it",
 };
 
 // The latest round of each review, by stage: a finding of an earlier round of the same review was looked at again.
@@ -45,15 +51,39 @@ function latestRounds(entries) {
   return latest;
 }
 
+// One entry standing for a group, at the place its first member had: the members are still listed in full elsewhere (the
+// report's REVIEW, TESTS), so a long run of them is one line with a count.
+function grouped(items, kind, members) {
+  if (members.length === 0) return items;
+  const at = items.indexOf(members[0]);
+  const rest = items.filter((item) => !members.includes(item));
+  return [...rest.slice(0, at), { kind, key: kind, count: members.length, members }, ...rest.slice(at)];
+}
+
 // Entries: { kind, key, label, ... } in the order the report lists them. Returns the entries still current, and the ones
 // that stopped being current, each with why.
-export function needsYou(entries = []) {
+// A finding carries its review's stage and round, and taskEnded: "human" or "auto" once its task's end gate passed.
+// A set-aside doubt ({ kind: "deferred", ambiguity }) stands as its unit question does (deferredStanding): a probably settled
+// one is left to the line that counts them.
+export function needsYou(entries = [], { unit = null } = {}) {
   const latest = latestRounds(entries);
   const items = [];
   const resolved = [];
+  const seen = new Set();
   for (const entry of entries) {
-    if (entry.kind === "finding" && entry.round < latest.get(entry.stage)) resolved.push({ ...entry, why: RESOLVED_WHY.reviewedAgain });
+    if (seen.has(`${entry.kind} ${entry.key}`)) continue;
+    seen.add(`${entry.kind} ${entry.key}`);
+    const standing = entry.kind === "deferred" ? deferredStanding(entry, unit) : null;
+    if (standing === "answered") resolved.push({ ...entry, why: RESOLVED_WHY.answered });
+    else if (standing === "settled") continue;
+    else if (entry.kind === "stall" && entry.standing === false) resolved.push({ ...entry, why: RESOLVED_WHY.wentOn });
+    else if (entry.kind === "finding" && entry.round < latest.get(entry.stage)) resolved.push({ ...entry, why: RESOLVED_WHY.reviewedAgain });
+    else if (entry.kind === "finding" && entry.taskEnded === "human") resolved.push({ ...entry, why: RESOLVED_WHY.endedByHuman });
     else items.push(entry);
   }
-  return { items, resolved };
+  // Findings a task left as is when it ended under the auto policy: the pull request's gate asks over them, so here they are one line.
+  const findingsLeft = grouped(items, "findings-left", items.filter((item) => item.kind === "finding" && item.taskEnded === "auto"));
+  // Tests that passed before their code, to look over by hand: one line, the names in the report's TESTS. A test kept as a
+  // guard with no human to ask is a decision, so it stays its own entry.
+  return { items: grouped(findingsLeft, "covered-group", findingsLeft.filter((item) => item.kind === "covered" && item.guard !== NO_HUMAN_GUARD)), resolved };
 }
