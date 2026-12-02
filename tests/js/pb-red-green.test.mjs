@@ -245,6 +245,25 @@ describe("RED", IN_PARALLEL, () => {
     assert.deepEqual(repo.runs(), []);
   });
 
+  // RED can never commit a file outside the test directory, so its retry would stumble on it again: pb puts it away
+  // (kept under a rollback ref) and leaves the test file RED is writing as it is.
+  test("a refused RED's files outside the test directory are put away under a rollback ref, and its test file stays", () => {
+    const repo = makeRepo();
+    const seed = repo.head();
+    repo.write("src.mjs", "sneaked in\n");
+    repo.write("tests/a.mjs", "real test\n");
+    writeArtifact(repo, redKey(), fileReturn(redKey(), { files_changed: ["src.mjs", "tests/a.mjs"] }));
+
+    const result = step(repo, "red", redKey());
+
+    assertRefused(repo, seed, result, /src\.mjs.*test_directory/);
+    assert.equal(git(repo.dir, "status", "--porcelain", "--", ".", ":!.pairingbuddy"), "M tests/a.mjs", "only the test file RED is writing is left");
+    const refs = git(repo.dir, "for-each-ref", "--format=%(refname)", "refs/pairingbuddy/feature/rollback/code-tdd/").split("\n").filter(Boolean);
+    assert.equal(refs.length, 1);
+    assert.equal(git(repo.dir, "show", `${refs[0]}:src.mjs`), "sneaked in");
+    assert.match(result.stderr, /kept at refs\/pairingbuddy\/feature\/rollback\/code-tdd\/1/);
+  });
+
   test("a changed test file the return left out is refused, so the commit cannot miss the test", () => {
     const repo = makeRepo();
     const seed = repo.head();

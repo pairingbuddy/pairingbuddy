@@ -47,6 +47,14 @@ export class CheckpointStopped extends Error {}
 // GREEN changed the test's own file, which only RED writes. pb may send the test back to RED for it.
 export class OwnTestFileChanged extends CheckpointRefused {}
 
+// A step that changes tests alone listed files outside the test directory, which it can never commit. paths names them all.
+export class OutsideTestDirectory extends CheckpointRefused {
+  constructor(message, paths) {
+    super(message);
+    this.paths = paths;
+  }
+}
+
 // A commit the repo's own hook refused (a lint or format check), with the hook's output. Other steps stop on it; a fix
 // group treats it like a red suite, since the fixer's change is what the hook refused.
 export class CommitHookRefused extends CheckpointStopped {
@@ -348,8 +356,8 @@ function assertChangeProven(step, { ambiguity, no_change_reason: noChangeReason,
 const isInside = (path, directory) => !isOutside(relative(directory, path));
 
 function assertInTestDirectory(listed, directories) {
-  const stray = listed.find((path) => !directories.some((directory) => isInside(path, directory)));
-  if (stray !== undefined) throw new CheckpointRefused(`${stray} is outside the test_directory ${directories.join(", ")}, and this step changes tests alone`);
+  const strays = listed.filter((path) => !directories.some((directory) => isInside(path, directory)));
+  if (strays.length > 0) throw new OutsideTestDirectory(`${strays.join(", ")} ${strays.length === 1 ? "is" : "are"} outside the test_directory ${directories.join(", ")}, and this step changes tests alone`, strays);
 }
 
 // What each step may touch, so a test cannot be written by the step that makes it pass, or left out of the commit
