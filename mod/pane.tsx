@@ -180,9 +180,22 @@ function whyRows(status: Status, width: number) {
 }
 
 // The first glance: GOAL, then STATUS, which answers "am I needed now?", then WHY when a stop says what happened.
+// One fact, one place: STEPS names every step, the running one marked, and TESTS marks the current test with its phase. A
+// working STATUS leaves out a part that only says one of those: a step's name (after "next:" too) and the step on the
+// current test ("writing a failing test for <its name>"). What only STATUS says stays: the test's place in the list, the
+// try, and that the last one is near.
+const STATUS_PARTS = ' · '
+function withoutRepeats(status: Status, view: Pick<View, 'steps' | 'progress' | 'test'>): Status {
+  if (status.state !== 'working' || !status.what) return status
+  const steps = new Set(view.steps.map(line => line.replace(/^\S+\s+/, '')))
+  const current = view.progress?.entries.find(entry => entry.mark === 'current')?.name ?? view.test?.current
+  const repeats = (part: string) => steps.has(part.replace(/^next: /, '')) || (current !== undefined && part.endsWith(` ${current}`))
+  return { ...status, what: status.what.split(STATUS_PARTS).filter(part => !repeats(part)).join(STATUS_PARTS) }
+}
+
 function topRows(view: View, columns: number) {
   const width = columns > 0 ? columns - LABEL_WIDTH : 0
-  const status = statusLines(view.status, width)
+  const status = statusLines(withoutRepeats(view.status, view), width)
   // A loud state with nothing beside its bar has no STATUS row: the bar is its status.
   const statusRows = status.length === 0 && isLoud(view.status) ? [] : rowLines('STATUS', status, FIRST_GLANCE_LABEL)
   return [...goalRows(view, columns), ...statusRows, ...whyRows(view.status, width)]

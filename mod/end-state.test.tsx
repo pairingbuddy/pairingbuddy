@@ -75,7 +75,7 @@ test('goal-leads-and-the-end-rows-read-a-dash-until-the-task-is-done', async ($,
 
   const lines = await paneLines($)
 
-  expect(lines.slice(0, 4), `the goal leads, then STATUS, PR and BUILT: ${JSON.stringify(lines)}`).toEqual(['GOAL     Add order_total to cart.py.', 'STATUS   ● working · safety-net review', 'PR       —', 'BUILT    —'])
+  expect(lines.slice(0, 4), `the goal leads, then STATUS, PR and BUILT: ${JSON.stringify(lines)}`).toEqual(['GOAL     Add order_total to cart.py.', 'STATUS   ● working', 'PR       —', 'BUILT    —'])
 })
 
 test('end-state-from-the-code-runs-end-through-the-publish', async ($, on) => {
@@ -91,7 +91,7 @@ test('end-state-from-the-code-runs-end-through-the-publish', async ($, on) => {
   const signedOff = await paneLines($)
   expect(signedOff.slice(0, 4), `after the task-end gate: ${JSON.stringify(signedOff)}`).toEqual([
     'GOAL     Add order_total to cart.py.',
-    'STATUS   ● working · next: write the pull request',
+    'STATUS   ● working',
     'PR       —',
     'BUILT    cart.py, tests/test_cart.py · 1 test passing',
   ])
@@ -107,7 +107,7 @@ test('end-state-from-the-code-runs-end-through-the-publish', async ($, on) => {
   const drafting = await paneLines($)
   expect(drafting.slice(0, 4), `while the pull request is drafted: ${JSON.stringify(drafting)}`).toEqual([
     'GOAL     Add order_total to cart.py.',
-    'STATUS   ● working · write the pull request',
+    'STATUS   ● working',
     'PR       drafted · feat: add order_total',
     'BUILT    cart.py, tests/test_cart.py · 1 test passing',
   ])
@@ -244,7 +244,7 @@ test('a plan the unit record names outside the repo is never read', async ($, on
   await rig.clock.advance(POLL_MS * 2)
 
   expect(rig.reads.has(resolved), 'the plan outside the repo is not read').toBe(false)
-  expect(rowOf(await paneLines($), 'STATUS')).toBe('STATUS   ● working · next: write the pull request')
+  expect(rowOf(await paneLines($), 'STATUS')).toBe('STATUS   ● working')
 })
 
 test('once a person ticks the unit\'s last [HUMAN] task, the pull request is next', async ($, on) => {
@@ -255,7 +255,7 @@ test('once a person ticks the unit\'s last [HUMAN] task, the pull request is nex
   await lensReturn($, 'corpus-misalignment', [])
   await rig.clock.advance(POLL_MS * 2)
 
-  expect(rowOf(await paneLines($), 'STATUS'), "another unit's [HUMAN] task is not this unit's").toBe('STATUS   ● working · next: write the pull request')
+  expect(rowOf(await paneLines($), 'STATUS'), "another unit's [HUMAN] task is not this unit's").toBe('STATUS   ● working')
 })
 
 // Scenario S6 frame 04: once unit A's PR opened, STATUS read "ready for your next task" while unit B was still to do in the
@@ -307,7 +307,7 @@ test('done with a unit left in the plan, the band and the done notice name that 
   expect([...new Set(notices)], 'the done notice names it too').toEqual(['done · next in the plan: Tax'])
 })
 
-test('the band says what the pane says once every step is done: next, write the pull request', async ($, on) => {
+test('once every step is done STEPS shows the pull request to come, and a closed pane\'s band names it next', async ($, on) => {
   const rig = setupReplay(on)
   serve(rig, { [LEDGER]: codeRun({ 'G:task-end': { source: 'human-cli', answer: 'approve' } }), [UNIT]: unitFile })
   await rig.clock.set(Date.parse('2026-11-14T10:02:30.000Z'))
@@ -315,7 +315,7 @@ test('the band says what the pane says once every step is done: next, write the 
   await lensReturn($, 'corpus-misalignment', [])
   await rig.clock.advance(POLL_MS * 2)
 
-  expect(rowOf(await paneLines($), 'STATUS')).toBe('STATUS   ● working · next: write the pull request')
+  expect(rowOf(await paneLines($), 'STATUS')).toBe('STATUS   ● working')
   const band = (await bandTexts($, { bodyColumns: 120 })).join('')
   expect(band, 'the band agrees').toContain('next: write the pull request')
   expect(band).not.toContain('all steps done')

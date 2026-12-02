@@ -826,6 +826,17 @@ describe("the placeholders step", IN_PARALLEL, () => {
     assert.equal(repo.ledger().stop, null, "a new placeholders agent can fix it");
   });
 
+  // The runners select a test by its exact name: a row that only differs from the file's name in letter case selects
+  // nothing, and coverage then reports the test as missing.
+  test("a row whose test_function differs from the file's name only in letter case is refused, naming the file's spelling", () => {
+    const repo = makeRepo();
+    repo.write("tests/a.mjs", 'test("fixture-no-dropRecordedWorktree", () => {})\n');
+    placeholders(repo, { tests: [row("fixture-no-droprecordedworktree")] });
+
+    assertRefused(repo, repo.head(), step(repo, "placeholders", TESTS_KEY), /fixture-no-droprecordedworktree.*tests\/a\.mjs.*fixture-no-dropRecordedWorktree/s);
+    assert.equal(repo.ledger().stop, null, "a new placeholders agent can fix it");
+  });
+
   test("a pytest class path is matched by its last name", () => {
     const repo = makeRepo();
     seedWith(repo, "class TestA:\n    def test_old(self):\n        pass\n");
@@ -1539,6 +1550,16 @@ describe("RED with nothing to write: the case is already covered by existing tes
     assert.equal(covered.guard, "existing");
     assert.deepEqual(covered.existing, alreadyCovered.existing_tests);
     assert.deepEqual(covered.exitCodes, [0]);
+  });
+
+  test("a claim naming an existing test in another letter case is refused, naming the file's spelling", () => {
+    const repo = coveredRepo();
+    repo.outcomes({ "tests/a.mjs::Existing_Case": 0 });
+    repo.write("tests/a.mjs", "def existing_case():\n    pass\n");
+    const claim = { existing_tests: [{ test_file: "tests/a.mjs", test_function: "Existing_Case" }], reason: alreadyCovered.reason };
+    writeArtifact(repo, redKey(), fileReturn(redKey(), { commit_subject: "drop the placeholder", files_changed: ["tests/a.mjs"], already_covered: claim }));
+
+    assertRefused(repo, repo.head(), step(repo, "red", redKey()), /Existing_Case.*declares it as existing_case/s);
   });
 
   test("a claim whose existing tests fail is refused, and the refusal says so", () => {

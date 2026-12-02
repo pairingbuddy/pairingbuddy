@@ -50,7 +50,7 @@ test('tests-status-and-the-band-name-a-test-by-its-short-name-not-its-scenario-s
   const band = (await bandTexts($, { bodyColumns: 120 })).join('')
 
   expect(lines.some(line => line.includes('▸ order total sums two lines')), `TESTS names the current test by its short name: ${JSON.stringify(lines)}`).toBe(true)
-  expect(lines.some(line => line.startsWith('STATUS') && line.includes('order total sums two lines')), 'STATUS names it the same way').toBe(true)
+  expect(lines.some(line => line.startsWith('STATUS') && line.includes('order total sums two lines')), 'STATUS leaves the name to TESTS: one fact, one place').toBe(false)
   expect(band, 'the band names it the same way').toContain('● GREEN · order total sums two lines · 1/2')
   expect([...lines, band].join(' '), 'the scenario sentence is not in the pane or the band').not.toContain('returns 30.0')
 })

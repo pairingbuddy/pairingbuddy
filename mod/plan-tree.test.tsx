@@ -371,7 +371,7 @@ async function showNoPlan($: Harness, on: On, extraFiles: Record<string, string>
 test('with no plan MD and no plan path in the ledger, the view renders a plain no-plan state and nothing else breaks', async ($, on) => {
   const lines = await showNoPlan($, on)
 
-  expect(lines.find(line => line.startsWith('STATUS')), 'the pane still draws the run\'s status row').toEqual('STATUS   ● working · write test scenarios')
+  expect(lines.find(line => line.startsWith('STATUS')), 'the pane still draws the run\'s status row').toEqual('STATUS   ● working')
   expect(lines.filter(line => line.startsWith('PLAN')), 'with no plan path in the ledger the pane draws no PLAN row and no tracer tree').toEqual([])
 })
 

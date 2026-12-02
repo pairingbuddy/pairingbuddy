@@ -9,6 +9,7 @@ import { basename, dirname, isAbsolute, join, posix, relative, resolve } from "n
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 
+import { caseMismatchText, caseOnlySpelling, isDefinedIn } from "../shared-node/test-names.mjs";
 import { REFACTOR_CODE_ROLE, REFACTOR_TESTS_ROLE, CheckpointRefused, OwnTestFileChanged, OutsideStepScope, isRetype, CheckpointStopped, CommitHookRefused, assertCurrentKey, assertKeyIsCurrent, branchOf, checkedPath, checkpointVerbSteps, commitPaths, diffOfCommit, fileAtCommit, headOf, treeOfCommit, workingTreeOf, isCheckpointCall, isKey, isOnHead, parseRollbackArgs, planCommit, remainingFiles, stepCommitType, stepRoles, stepRunsFor, taskTypesOfStep, typesByPaths, untrackedFiles, writesDiff } from "../shared-node/checkpoint.mjs";
 import { repeatAfterPass, repeatingNode } from "../shared-node/repeat.mjs";
 import { gateFacts } from "../shared-node/gate-facts.mjs";
@@ -1631,12 +1632,18 @@ function placeholdersBase({ root, ledger }) {
   return first?.base ?? headOf(root);
 }
 
-const escapedPattern = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-// pytest's class path names the test by its last part.
-function isDefinedIn(text, testFunction) {
-  const name = String(testFunction).split("::").at(-1);
-  return new RegExp(`(?<![\\w$])${escapedPattern(name)}(?![\\w$])`).test(text);
+// Each row's name as its file spells it, letter case included: one that differs in case only selects nothing.
+function assertNamesAsDeclared(root, rows) {
+  for (const row of rows) {
+    let text;
+    try {
+      text = readFileSync(join(root, row.test_file), "utf8");
+    } catch {
+      continue;
+    }
+    const spelled = caseOnlySpelling(text, row.test_function);
+    if (spelled !== null) throw new Refusal(caseMismatchText(row, spelled));
+  }
 }
 
 // A test already in the file passes at its first RED, so RED could only refuse it as one that proves nothing.
@@ -1700,6 +1707,7 @@ function placeholdersCheckpoint(context) {
   const scope = checkedRows(context);
   const base = placeholdersBase(context);
   assertRowsNew(context.root, base, scope.rows);
+  assertNamesAsDeclared(context.root, scope.rows);
   const recorded = { ...context, record: { base } };
   const plan = planFor(context, scope);
   return plan === null ? noChange(recorded) : commitPlan(recorded, plan, headOf(context.root));
@@ -1829,6 +1837,7 @@ async function existingCoveredCheckpoint(context, config, row, claim) {
   }
   if (placeholderStillIn(root, row)) throw new Refusal(`test ${id} says it is already covered, but its placeholder ${row.test_function} is still in ${row.test_file}. Take the placeholder out and list the file, so nothing was committed`);
   const rows = existing.map((t, i) => ({ ...row, test_id: `${id}~existing${i + 1}`, test_file: t.test_file, test_function: t.test_function }));
+  assertNamesAsDeclared(root, rows);
   const plans = rows.map((r) => testPlan(config, r));
   const head = headOf(root);
   const ran = await suiteRecord(plans, root, ledger.stage);
@@ -2032,6 +2041,8 @@ async function refactorCheckpoint(context) {
   if (unknown !== undefined) throw new Refusal(`the fix renames test ${unknown}, which is no closed test of this task, so nothing was committed. Only a test whose cycle closed can be renamed`);
   const renamed = { ...ledger.tests?.renamed, ...declared };
   const rows = testRows(config, artifactsDirOf(root), ledger.stage, renamed);
+  const byId = new Map(rows.map((row) => [row.test_id, row]));
+  assertNamesAsDeclared(root, Object.entries(declared).flatMap(([renamedId, to]) => to.map(({ test_function, test_file }) => ({ test_id: renamedId, test_function, test_file: test_file ?? byId.get(renamedId)?.test_file }))).filter(({ test_file }) => typeof test_file === "string"));
   const plan = planFor(context, { testDirectories: [...new Set(rows.map((row) => testDirectoryOf(config, row)))], role });
   if (plan === null) return noChange(context);
   const head = headOf(root);
