@@ -196,7 +196,8 @@ if task_type == "new_feature":
 elif task_type == "bug_fix":
     # Plan tasks and Solo only
     # Bug fix: add regression test first, then fix
-    scenarios = enumerate_scenarios_and_test_cases(task, test_config)  # describes the bug
+    # Fixed twice: the reported case and its family, every other place the same mechanism can fail
+    scenarios = enumerate_scenarios_and_test_cases(task, test_config)  # describes the bug and its family
     tests = create_test_placeholders(scenarios, test_config)
 
     for test in tests:
@@ -277,7 +278,7 @@ if _ask_human("All tests pass. Commit changes?"):
 | Task Type | Description | Example |
 |-----------|-------------|---------|
 | **new_feature** | Adding new functionality that requires new tests | "Add user authentication" |
-| **bug_fix** | Fixing incorrect behavior with a regression test | "Fix login failing for users with spaces in email" |
+| **bug_fix** | Fixing incorrect behavior, twice: a regression test for the reported case, and one for each other place the same mechanism can fail (its family) | "Fix login failing for users with spaces in email" |
 | **refactoring** | Improving code structure, no behavior change | "Extract payment logic into separate module" |
 | **config_change** | Changing configuration or CI files only | "Update API timeout to 30s" |
 | **spike** | Exploratory coding to answer questions, compare approaches, or evaluate technologies. No tests, throwaway code. | "Compare Redis vs Postgres for session storage" |

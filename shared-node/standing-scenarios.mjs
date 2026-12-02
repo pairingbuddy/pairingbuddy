@@ -40,3 +40,15 @@ export function finalCheckRows(checks) {
   const rows = checks.map((c) => ({ description: oneLine(c?.description), ...(oneLine(c?.command) ? { command: oneLine(c.command) } : {}), ...(oneLine(c?.why) ? { why: oneLine(c.why) } : {}) }));
   return rows.every(({ description }) => description !== undefined) ? rows : undefined;
 }
+
+// A bug fix's family as the scenarios question and the report show it: each sibling site with why it shares the bug's
+// mechanism, and the reason there is none when the list is empty. Undefined when the return names no family at all (any task
+// that is not a bug fix). A malformed member drops the whole list, as scenarioRows does.
+export function familyRows(standing) {
+  const family = standing?.family;
+  const none = oneLine(standing?.family_none_reason);
+  if (!Array.isArray(family) && none === undefined) return undefined;
+  const members = (Array.isArray(family) ? family : []).map((m) => ({ site: oneLine(m?.site), why: oneLine(m?.why) }));
+  if (!members.every(({ site, why }) => site !== undefined && why !== undefined)) return undefined;
+  return { members, ...(members.length === 0 && none !== undefined ? { none } : {}) };
+}

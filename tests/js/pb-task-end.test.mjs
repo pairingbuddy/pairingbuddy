@@ -771,6 +771,21 @@ describe("the task record carries the task ledger", IN_PARALLEL, () => {
     assert.deepEqual(readUnitRecord(repo).questions.map((q) => q.likelySettled === true), [true, false]);
   });
 
+  // Scenario: fix-twice. The task record keeps a bug fix's family, so the pull request can name it.
+  test("task-end-record-carries-a-bug-fix's-family", () => {
+    const { repo } = finishedTaskInUnit();
+    const artifacts = join(repo.dir, ".pairingbuddy", "run", "task", "artifacts");
+    mkdirSync(artifacts, { recursive: true });
+    const key = "code-scenarios.enumerate-scenarios-and-test-cases.-.r1.a1";
+    const family = [{ site: "the rename verb", why: "it trims the name the same way", test_case_ids: ["c2"] }];
+    writeFileSync(join(artifacts, `${key}.json`), JSON.stringify({ pb_key: key, ambiguity: "", notes: "", scenarios: [], family }));
+
+    ok(repo);
+
+    const [record] = readUnitRecord(repo).tasks;
+    assert.deepEqual(record.family, { members: [{ site: "the rename verb", why: "it trims the name the same way" }] });
+  });
+
   test("task-end-record-title-is-task-text-without-plan", () => {
     const { repo } = finishedTaskInUnit({ task: "Task A" });
 

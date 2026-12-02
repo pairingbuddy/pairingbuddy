@@ -45,6 +45,7 @@ import { runStatus, statusText, actionFor, seenRun } from "../shared-node/next-a
 import { plainName, stageRun } from "../shared-node/plain-names.mjs";
 import { needsTestSelection } from "../shared-node/stage-graph.mjs";
 import { LENS_MAP, buildReport, rolledBackCount, closeStage, finishProblems, handoffProblem, keptIntakeReturn, lensRecordOf, newestReturn, newestReturnMatching, perTestOf, readReportOf, readReturn, refactorSteps, returnsAt, standingScenariosKey, standingScope, unknownSpend, writeReport } from "../shared-node/stage-run.mjs";
+import { familyRows } from "../shared-node/standing-scenarios.mjs";
 import { FAILED_STATUS, REDO_STATUS, safetyNetStages, graphFor, withStageStatus, isStageActive, isStageUnstarted, isVoidedAttempt, loadStages, nextAttempt, runTypeOf, nextStage } from "../shared-node/stages.mjs";
 import { declaredRenames, splitId } from "../shared-node/test-renames.mjs";
 import { ConfigHashChanged, TestRunRefused, collectedNoTest, cycleRun, failedRunsText, ranNoTest, fullSuitePlans, hasSelector, lintNote, meetsStep, readTestConfig, selectorAdvice, runPlan, runRecord, selectedPlans, testDirectoryOf, testPlan, testRows, validatedConfigHash } from "../shared-node/test-run.mjs";
@@ -2812,7 +2813,15 @@ function readUnitForRecord(root, ledger) {
   const headSha = headOf(root);
   if (headSha === null) throw new Refusal("there is no commit yet, so the task cannot end. Nothing was touched");
   const lessons = taskLessons(root);
-  return { path, unit, record: newTaskRecord({ ledger, headSha, lessons }), commits: ledger.commits, humanCommits: ledger.humanCommits ?? [] };
+  return { path, unit, record: newTaskRecord({ ledger, headSha, lessons, family: taskFamily(root, ledger) }), commits: ledger.commits, humanCommits: ledger.humanCommits ?? [] };
+}
+
+// A bug fix's family as its standing scenarios return names it, so the pull request can say where else the bug was tested,
+// or null when the return names none.
+function taskFamily(root, ledger) {
+  const dir = artifactsDirOf(root);
+  const key = standingScenariosKey(dir, ledger);
+  return (key === null ? undefined : familyRows(readReturn(dir, key))) ?? null;
 }
 
 // A retry after a crash finds its own record last, and appends nothing more.

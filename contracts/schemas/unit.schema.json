@@ -76,6 +76,15 @@
             "type": ["object", "null"],
             "required": ["passed", "head"],
             "properties": { "passed": { "type": "boolean" }, "head": { "type": ["string", "null"] } }
+          },
+          "family": {
+            "description": "A bug fix's family, from its standing scenarios: the other places the same mechanism can fail, each tested too, or why none was found (none). Null when the scenarios named no family. May be absent.",
+            "type": ["object", "null"],
+            "required": ["members"],
+            "properties": {
+              "members": { "type": "array", "items": { "type": "object", "required": ["site", "why"], "properties": { "site": { "type": "string" }, "why": { "type": "string" } } } },
+              "none": { "type": "string" }
+            }
           }
         }
       }

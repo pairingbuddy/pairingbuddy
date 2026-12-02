@@ -99,7 +99,7 @@ export function makeRepo({ ids = ["t0", "t1"], taskType = "bug_fix" } = {}) {
     artifact: (key, content) => writeFileSync(join(taskDir, "artifacts", `${key}.json`), JSON.stringify({ pb_key: key, ambiguity: "", ...content })),
   };
   repo.outcomes(Object.fromEntries(ids.map((id) => [`tests/a.mjs::${id}`, 1])));
-  repo.artifact(SCENARIOS_KEY, { scenarios: [{ scenario_id: "s1", description: "the change", test_cases: ids.map((id) => ({ test_case_id: id, description: id })) }] });
+  repo.artifact(SCENARIOS_KEY, { scenarios: [{ scenario_id: "s1", description: "the change", test_cases: ids.map((id) => ({ test_case_id: id, description: id })) }], ...(taskType === "bug_fix" ? { family: [], family_none_reason: "no other place shares the mechanism" } : {}) });
   return repo;
 }
 

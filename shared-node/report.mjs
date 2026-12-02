@@ -15,7 +15,7 @@ import { taskEnded, taskSpend, taskWaited } from "./task-runs.mjs";
 import { shortName } from "./now-building.mjs";
 import { goalOf } from "./end-state.mjs";
 import { permissionLine, withPermissionAsk } from "./permission-wait.mjs";
-import { finalCheckRows, isStandingScenarios, newestKeyAmong } from "./standing-scenarios.mjs";
+import { familyRows, finalCheckRows, isStandingScenarios, newestKeyAmong } from "./standing-scenarios.mjs";
 import { PAGE_CSS, pill, progressBar, slider } from "./page-design.mjs";
 import { GO_ON_LINE, STALL_GATE } from "./stall.mjs";
 
@@ -380,16 +380,22 @@ function stepsSection({ task }) {
 // `scenarios` is [{ description, tests: [description] }], as the scenarios gate reads them; absent reads as unknown.
 const scenarioItem = ({ description, tests }) => `<li>${escape(description)}\n<ul>\n${tests.map((test) => `<li>${escape(test)}</li>`).join("\n")}\n</ul></li>`;
 
+// The scenarios return that stands, as the task's recorded calls hold it, or undefined when none does.
+function standingScenariosInput(task) {
+  const calls = task.flatMap((run) => (Array.isArray(run.calls) ? run.calls : []));
+  const byKey = new Map(calls.map(({ input }) => [input?.pb_key, input]).filter(([key]) => typeof key === "string"));
+  const key = newestKeyAmong([...byKey.keys()].map((pbKey) => `${pbKey}.json`), isStandingScenarios(codeRunIn(task)?.ledger ?? {}));
+  return key === null ? undefined : byKey.get(key);
+}
+
 // The final checks the standing scenarios return names: criteria only a live, paid or manual run can show, so the run built
 // no test for them and the human runs them. No section when there are none.
 function finalChecksSection({ task }) {
-  const calls = task.flatMap((run) => (Array.isArray(run.calls) ? run.calls : []));
-  const byKey = new Map(calls.map(({ input }) => [input?.pb_key, input]).filter(([key]) => typeof key === "string"));
   const ledger = codeRunIn(task)?.ledger ?? {};
-  const key = newestKeyAmong([...byKey.keys()].map((pbKey) => `${pbKey}.json`), isStandingScenarios(ledger));
-  const planned = key === null ? undefined : byKey.get(key)?.final_checks;
+  const standing = standingScenariosInput(task);
+  const planned = standing?.final_checks;
   // Each row keeps its check_id (the raw list's, by position), so the result the session recorded can sit beside it.
-  const rows = (key === null ? undefined : finalCheckRows(planned))?.map((row, i) => ({ ...row, id: planned[i]?.check_id })) ?? [];
+  const rows = (standing === undefined ? undefined : finalCheckRows(planned))?.map((row, i) => ({ ...row, id: planned[i]?.check_id })) ?? [];
   // A test the human took off the list with pb human cut-test is left to a person too, with their reason.
   const cuts = (Array.isArray(ledger.tests?.cut) ? ledger.tests.cut : []).map(({ id, reason }) => ({ id, description: id, why: `cut by you: ${reason}` }));
   // The results the session recorded with pb final-check, newest per id; a check run that no row names is listed by its id.
@@ -401,6 +407,16 @@ function finalChecksSection({ task }) {
   const result = (id) => (ran.has(id) ? ` <strong>${ran.get(id).result === "fail" ? "failed" : "passed"}: ${escape(ran.get(id).note)}</strong>` : "");
   const item = ({ id, description, command, why }) => `<li>${escape(description)}${command ? `: <code>${escape(command)}</code>` : ""}${why ? ` (${escape(why)})` : ""}${result(id)}</li>`;
   return section("FINAL CHECKS", `<p>They need a live, paid or manual run, so they were not built as tests. A result shows where the session ran one; the rest are left to a person.</p>\n<ul>\n${all.map(item).join("\n")}\n</ul>`);
+}
+
+// A bug fix is fixed twice: the other places the same mechanism can fail, which the run tested too, from the standing
+// scenarios return, or why the search found none. No section for a task with no family.
+function familySection({ task }) {
+  const family = familyRows(standingScenariosInput(task));
+  if (family === undefined) return "";
+  if (family.members.length === 0) return family.none === undefined ? "" : section("SAME BUG ELSEWHERE", `<p>None found. ${escape(family.none)}</p>`);
+  const item = ({ site, why }) => `<li>${escape(site)}: ${escape(why)}</li>`;
+  return section("SAME BUG ELSEWHERE", `<p>The same bug can show up in these places too, so each got its own test.</p>\n<ul>\n${family.members.map(item).join("\n")}\n</ul>`);
 }
 
 // What the full suite already failed before the task changed anything (its baseline): the run did not count these
@@ -947,7 +963,7 @@ ${goalSection(code?.task ?? ledger?.task)}
 ${statusSection({ ledger, task, url })}
 </header>
 ${needsYouSection({ ledger, task, spawns, tests, unitStall, unit })}
-${finalChecksSection({ task })}${alreadyFailingSection({ task })}${doneSection({ task, changed })}${changesSection({ task, spawns })}
+${familySection({ task })}${finalChecksSection({ task })}${alreadyFailingSection({ task })}${doneSection({ task, changed })}${changesSection({ task, spawns })}
 <details>
 <summary>HOW IT RAN</summary>
 ${taskSection(code?.task ?? ledger?.task)}${atAGlance({ ledger, spawns, ranFor: Number.isFinite(ranFor) ? ranFor : timing?.seconds, tests, testsComplete, task, taskType: code?.taskType, now })}${doubtsSection({ task })}

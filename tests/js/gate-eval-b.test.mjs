@@ -607,7 +607,7 @@ describe("code-scenarios and G:scenarios on the real contract", () => {
   const ONE_CASE = [{ scenario_id: "s1", description: "the bug", test_cases: [{ test_case_id: "t1", description: "it no longer happens" }] }];
 
   function writeScenarios(repo, attempt, ambiguity, finalChecks, ambiguity_options, scenarios = []) {
-    writeFileSync(join(repo.taskDir, "artifacts", `${keyAt(attempt)}.json`), JSON.stringify({ pb_key: keyAt(attempt), ambiguity, ambiguity_options, scenarios, ...(finalChecks ? { final_checks: finalChecks } : {}) }));
+    writeFileSync(join(repo.taskDir, "artifacts", `${keyAt(attempt)}.json`), JSON.stringify({ pb_key: keyAt(attempt), ambiguity, ambiguity_options, scenarios, family_none_reason: "no other place shares the mechanism", ...(finalChecks ? { final_checks: finalChecks } : {}) }));
   }
 
   const redo = (repo, asked, annotations = {}) => {

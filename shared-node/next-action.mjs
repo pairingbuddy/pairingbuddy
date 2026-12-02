@@ -41,18 +41,22 @@ const isStranded = (ledger) => isStageUnstarted(ledger) && startLeaseSecondsLeft
 // A stage that is really running owns the turn. A stop or a stranded stage is still active, and nothing is coming.
 const isRunning = (ledger) => isStageActive(ledger) && ledger.stop === null && !isStranded(ledger);
 
+// The stages that read the run's task type before their first agent: the scenarios stage asks a bug fix for its family at once.
+const TYPED_STAGES = new Set(["code-scenarios"]);
+
 // The full args, because the gate denies a start without them. A run that stored no task has none to give.
-function startAction({ stage, attempt }, pluginRoot, task) {
+function startAction({ stage, attempt }, pluginRoot, { task, taskType }) {
   const start = (args) => `Start the workflow pairingbuddy:${stage} by name with the args ${JSON.stringify(args)}.`;
-  if (task === "") return `${start({ attempt, pluginRoot })} This run stored no task, so add the human's task as args.task, an object with a description.`;
-  return start({ attempt, pluginRoot, task: { description: task } });
+  const typed = TYPED_STAGES.has(stage) && typeof taskType === "string" && taskType !== "" ? { taskType } : {};
+  if (task === "") return `${start({ attempt, pluginRoot, ...typed })} This run stored no task, so add the human's task as args.task, an object with a description.`;
+  return start({ attempt, pluginRoot, task: { description: task }, ...typed });
 }
 
 function activeAction(ledger, pluginRoot) {
   const { name, attempt } = ledger.stage;
   const clears = `${pbCommand("stage fail")} clears the stage.`;
-  if (isStranded(ledger)) return `Stage ${name} has no recorded run and its start lease is over, so its workflow never started. ${startAction({ stage: name, attempt }, pluginRoot, ledger.task)} If it cannot start, ${clears}`;
-  if (isStageUnstarted(ledger)) return `Stage ${name} is active on ${stageRun(attempt)} with no recorded workflow yet. If its Workflow call was declined or failed before it ran, run ${pbCommand("stage release")} to free the start now. Then: ${startAction({ stage: name, attempt }, pluginRoot, ledger.task)} Otherwise wait for its workflow.`;
+  if (isStranded(ledger)) return `Stage ${name} has no recorded run and its start lease is over, so its workflow never started. ${startAction({ stage: name, attempt }, pluginRoot, ledger)} If it cannot start, ${clears}`;
+  if (isStageUnstarted(ledger)) return `Stage ${name} is active on ${stageRun(attempt)} with no recorded workflow yet. If its Workflow call was declined or failed before it ran, run ${pbCommand("stage release")} to free the start now. Then: ${startAction({ stage: name, attempt }, pluginRoot, ledger)} Otherwise wait for its workflow.`;
   return `Stage ${name} is active on ${stageRun(attempt)}. Wait for its workflow. If that workflow was killed or refused to start, ${clears}`;
 }
 
@@ -99,7 +103,7 @@ export function nextAction(contract, ledger, root, pluginRoot) {
   if (gate !== undefined) return `Gate ${gate.name} is due. Run ${pbCommand("gate eval")}.`;
   const step = nextStep(contract, ledger);
   if (ledger.taskType === "spike" && !existsSync(join(root, ".pairingbuddy", "run", "task", SPIKE_SETUP_FILE))) return `The task is a spike and its setup is not recorded yet. Run the setting-up-spike skill in this conversation, then run ${pbCommand("spike setup")}, then run ${pbCommand("status --action")} again.`;
-  if (step !== null) return startAction(step, pluginRoot, ledger.task);
+  if (step !== null) return startAction(step, pluginRoot, ledger);
   if (finishVerb !== null) {
     if (!isPublishApproved(ledger)) return `Gate ${PUBLISH_GATE} is due. Run ${pbCommand("gate eval")}.`;
     const publishFailures = ledger.retries?.publish?.used ?? 0;
