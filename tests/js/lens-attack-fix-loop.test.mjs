@@ -162,7 +162,8 @@ const runUntilStopped = async (rollbacks) => {
   return { result, fixCount: fixCallsOf(calls).length, rollbackCount: rollbackCallsOf(calls).length };
 };
 const assertEndsAtMaxAttempts = (variant, outcome) => {
-  assert.equal(outcome.result.stopReason, "attempt-cap", `${variant}: the loop ends with attempt-cap`);
+  assert.equal(outcome.result.stopReason, null, "the cap stops no run");
+  assert.equal(outcome.result.capped, true, `${variant}: the loop ends capped, its findings left as is`);
   assert.equal(outcome.fixCount, MAX_ATTEMPTS, `${variant}: exactly maxAttempts fix agents`);
   assert.equal(outcome.rollbackCount, MAX_ATTEMPTS, `${variant}: exactly maxAttempts rollbacks`);
 };
@@ -336,7 +337,7 @@ test("A checkpoint refusal 'the fix's return was refused' rolls back and retries
   assert.ok(fixCallsOf(calls)[1].prompt.includes("the commit subject (commit_subject) is empty"), "the retry is told what pb refused");
 });
 // Test case: cap-stops-loop-without-sixth-fix
-test("When the rollback relay says stopped true the loop ends with attempt-cap and no further fix agent is spawned; attempts count across groups", async () => {
+test("When the rollback relay says stopped true the loop ends capped, its findings left as is and no further fix agent is spawned; attempts count across groups", async () => {
   const config = baseConfig();
   const bad = "wrong-direction";
   const rollbacks = (n) => ({ cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, key: "k", note: `note ${n}`, failedAttempts: n, maxAttempts: MAX_ATTEMPTS, stopped: n === MAX_ATTEMPTS }) });
@@ -349,7 +350,8 @@ test("When the rollback relay says stopped true the loop ends with attempt-cap a
 
   const fixCalls = fixCallsOf(calls);
   const lastRunner = callsOf(calls, RUNNER).at(-1);
-  assert.equal(result.stopReason, "attempt-cap", "the loop ends with attempt-cap");
+  assert.equal(result.stopReason, null, "the cap stops no run");
+  assert.equal(result.capped, true, "the loop ends capped, its findings left as is");
   assert.equal(fixCalls.length, 6, "3 fix calls for g1 and 3 for g2, none after the fifth rollback");
   assert.deepEqual(fixCalls.map(({ prompt }) => itemOfPrompt(prompt)), ["g1", "g1", "g1", "g2", "g2", "g2"], "attempts count across groups");
   assert.deepEqual(commandsOf(lastRunner.prompt), [`node /plugin/cli/pb.mjs rollback --from ${fixKeyFor(config, "g2", 6)}`], "the last runner is the fifth rollback, from g2's last fix key");
@@ -366,7 +368,8 @@ test("With a relay that never says stopped, the loop still ends with attempt-cap
 test("A relayed stage-wide count ahead of the loop's own ends the loop when it reaches maxAttempts", async () => {
   const ahead = await runUntilStopped((n) => ({ cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, key: "k", note: `note ${n}`, failedAttempts: n + 3, maxAttempts: MAX_ATTEMPTS, stopped: false }) }));
 
-  assert.equal(ahead.result.stopReason, "attempt-cap", "the loop ends with attempt-cap");
+  assert.equal(ahead.result.stopReason, null, "the cap stops no run");
+  assert.equal(ahead.result.capped, true, "the loop ends capped, its findings left as is");
   assert.equal(ahead.fixCount, 2, "the relayed count n + 3 reaches 5 at the second rollback, so 2 fix agents");
   assert.equal(ahead.rollbackCount, 2, "two rollbacks");
 });
@@ -434,16 +437,20 @@ test("The nothing-to-undo refusals the loop reads are the ones pb rollback print
   assert.match(cli, /none of the paths \$\{key\} lists has changed, so there is nothing to roll back/);
   assert.match(cli, /\$\{key\} was already rolled back, so nothing was touched/);
 });
-test("A fix agent that returned nothing ends the loop with step-failed", async () => {
-  const { respond } = scriptedAgents({ lenses: { code: [finding("R1", "one")] }, fixes: [null] });
+// pb reads the fixer's return file, not the relay: a fixer that came back with nothing goes to its checkpoint, and a
+// return pb cannot read is refused like any other, rolled back (nothing to undo) and tried again (2026-12-02).
+test("A fix agent that returned nothing still goes to its checkpoint, and a refused return is tried again", async () => {
+  const missing = "pb: the fix's return was refused, so nothing was committed: step fix has no usable return: the artifact x cannot be read";
+  const { respond } = scriptedAgents({ lenses: { code: [finding("R1", "one")] }, fixes: [null], checkpoints: [missing] });
 
   const { calls, result } = await runFixLoop(baseConfig(), guardFixSpawns(respond));
 
-  assert.equal(result.stopReason, "step-failed", "a failed fix call ends the loop with step-failed");
-  assert.equal(fixCallsOf(calls).length, 1, "exactly one fix call");
-  assert.equal(callsOf(calls, RUNNER).length, 0, "no runner after the fix call: no checkpoint and no rollback");
-  assert.equal(callsOf(calls, CHECKER).length, 0, "no checker call");
+  assert.equal(result.stopReason, null, "nothing stops");
+  assert.equal(fixCallsOf(calls).length, 2, "a second fix tries again");
+  assert.equal(rollbackCallsOf(calls).length, 1, "the refused try is rolled back first");
+  assert.equal(callsOf(calls, CHECKER).length, 1, "only the second fix reaches the checker");
 });
+
 // Test case: small-agent-budget-gives-agent-budget
 test("When fewer than 5 agents of budget remain before a code-mode attempt the loop ends with agent-budget", async () => {
   const lensAgents = 2;
@@ -666,7 +673,7 @@ test("rejected-approaches-listed-in-order: rejected_approaches lists the group's
   assert.deepEqual(dataBlock(fifthFix.prompt, "retry").rejected_approaches, ["Extract helper", "Inline the call"], "earlier approaches in order, without the empty or missing ones");
 });
 
-// Scenario: fix-loop-repeated-approach-refusal (refused repeats count as failed attempts; only the cap ends the loop).
+// Scenario: fix-loop-repeated-approach-refusal (refused repeats count as failed attempts; only the cap ends the loop, its findings left as is).
 test("repeated-approach-refused-and-rolled-back: a return whose normalized approach equals an earlier rejected approach runs no checkpoint and no course checker, runs 'rollback --from <fix key>', retries the same group, and counts toward maxAttempts", async () => {
   const config = baseConfig();
   const fixes = [{ approach: "Extract helper" }, { approach: "extract  HELPER!" }, { approach: "Inline the call" }];
@@ -683,13 +690,14 @@ test("repeated-approach-refused-and-rolled-back: a return whose normalized appro
   assert.ok(fixCalls[2].prompt.includes(`Return pb_key exactly as: ${fixKeyFor(config, "g1", 3)}`), "fix 3 is g1's third attempt");
   assert.equal(result.attempts, 3, "the loop counts three fix attempts");
 });
-test("five-repeated-approaches-end-with-attempt-cap: when every retry repeats the first rejected approach, the loop ends with attempt-cap at 5", async () => {
+test("five-repeated-approaches-end-with-attempt-cap: when every retry repeats the first rejected approach, the loop ends capped, its findings left as is at 5", async () => {
   const fixes = Array(MAX_ATTEMPTS).fill({ approach: "Extract helper" });
   const { respond } = scriptedAgents({ lenses: { code: [finding("R1", "one")] }, verdicts: ["wrong-direction"], fixes });
 
   const { calls, result } = await runFixLoop(baseConfig(), guardFixSpawns(respond));
 
-  assert.equal(result.stopReason, "attempt-cap", "only the cap ends the loop");
+  assert.equal(result.stopReason, null, "the cap stops no run");
+  assert.equal(result.capped, true, "only the cap ends the loop, its findings left as is");
   assert.equal(fixCallsOf(calls).length, MAX_ATTEMPTS, "exactly five fix agents, no sixth");
   assert.equal(callsOf(calls, CHECKER).length, 1, "only fix 1 reaches the course checker; fixes 2 to 5 are refused");
   assert.equal(rollbackCallsOf(calls).length, MAX_ATTEMPTS, "every attempt is rolled back");
@@ -783,7 +791,8 @@ test("prior-rollbacks-count-toward-the-cap", async () => {
 
   const { calls, result } = await runFixLoop(baseConfig({ priorRollbacks: MAX_ATTEMPTS - 1 }), guardFixSpawns(respond));
 
-  assert.equal(result.stopReason, "attempt-cap", "the loop ends with attempt-cap");
+  assert.equal(result.stopReason, null, "the cap stops no run");
+  assert.equal(result.capped, true, "the loop ends capped, its findings left as is");
   assert.equal(fixCallsOf(calls).length, 1, "one fix agent: the count starts at the prior rollbacks");
 });
 

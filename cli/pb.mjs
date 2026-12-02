@@ -3996,15 +3996,15 @@ function appendRollbackNote(root, stage, number, key, body) {
 }
 
 // Record a rollback in the ledger, optionally dropping a commit that is no longer one of the run's commits.
-// When `capReason` is given it becomes the run's stop in the same update, so the rollback and the stop land together.
+// When `capReason` is given the stage's fixes are capped in the same update: the fix loop fixes no more there, its
+// findings are left as is, and the run goes on.
 // `restoredType` is only given for an intake rollback, where null clears the type; leave the key out to keep it as is.
 function recordRollback(path, entry, { droppedSha, capReason, ...restored }) {
   updateLedger(path, (current) => ({
     ...current,
     ...("restoredType" in restored ? { taskType: restored.restoredType } : {}),
     commits: droppedSha ? current.commits.filter((c) => c !== droppedSha) : current.commits,
-    fixes: { ...current.fixes, rollbacks: [...(current.fixes?.rollbacks ?? []), entry] },
-    ...(capReason ? { stop: { reason: capReason, seq: current.seq + 1, code: ATTEMPT_CAP } } : {}),
+    fixes: { ...current.fixes, rollbacks: [...(current.fixes?.rollbacks ?? []), entry], ...(capReason ? { capped: [...(current.fixes?.capped ?? []), capReason] } : {}) },
   }));
 }
 
@@ -4126,12 +4126,12 @@ function rollback(args) {
   appendRollbackNote(root, parts.stage, noteNumber, key, wrong);
   // The lenses contract test pins maxAttempts at 5, so it is always present here.
   const maxAttempts = LENS_MAP.maxAttempts;
-  const stopped = !formatMiss && failedAttempts >= maxAttempts;
-  const capReason = stopped ? `${ATTEMPT_CAP}: stage ${parts.stage} rolled back ${failedAttempts} fix attempts, its cap of ${maxAttempts}` : null;
+  const capped = !formatMiss && failedAttempts >= maxAttempts;
+  const capReason = capped ? { stage: parts.stage, attempt: parts.attempt, reason: `stage ${parts.stage} rolled back ${failedAttempts} fix attempts, its cap of ${maxAttempts}, so the findings left are left as is` } : null;
   const restored = parts.stage === "intake" ? { restoredType: keptTypeOf(root, parts.attempt, ledger.task) } : {};
   recordRollback(path, entry, { droppedSha: record?.sha, capReason, ...restored });
-  if (stopped) writeReport(reportPathOf(root), buildReport(readLedger(path), artifactsDirOf(root)));
-  return { ok: true, key, note: wrong, failedAttempts, maxAttempts, stopped };
+  if (capped) writeReport(reportPathOf(root), buildReport(readLedger(path), artifactsDirOf(root)));
+  return { ok: true, key, note: wrong, failedAttempts, maxAttempts, capped, stopped: false };
 }
 
 // The untracked files that appeared since this stage attempt's snapshot (created: the fix's, removed on rollback) and the

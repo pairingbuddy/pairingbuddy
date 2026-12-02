@@ -212,7 +212,10 @@ export function validateLedger(ledger) {
         checkNullableObject(ledger.needsHuman, "needsHuman", { gate: [isNonEmptyString, "a non-empty string"], reason: [isString, "a string"], seq: [isCount, "a non-negative integer"], askedAt: [isTimestamp, "an ISO 8601 timestamp"], shown: [isObject, "an object"], question: [isObject, "an object"], doubts: [isDoubts, "a non-empty array of { step, ambiguity } non-empty strings"], fix: [isNonEmptyString, "a non-empty string"], wait: [isNonEmptyString, "a non-empty string"] }, errors, { optional: ["askedAt", "shown", "question", "doubts", "fix", "wait"] });
         break;
       case "fixes":
-        checkObject(ledger.fixes, "fixes", { rollbacks: [Array.isArray, "an array"], hookRefusals: [Array.isArray, "an array"], untrackedAtStart: [isObject, "an object"] }, errors, { optional: ["hookRefusals", "untrackedAtStart"] });
+        checkObject(ledger.fixes, "fixes", { rollbacks: [Array.isArray, "an array"], hookRefusals: [Array.isArray, "an array"], untrackedAtStart: [isObject, "an object"], capped: [Array.isArray, "an array"] }, errors, { optional: ["hookRefusals", "untrackedAtStart", "capped"] });
+        if (isObject(ledger.fixes) && Array.isArray(ledger.fixes.capped)) {
+          ledger.fixes.capped.forEach((c, i) => checkObject(c, `fixes.capped.${i}`, { stage: [isNonEmptyString, "a non-empty string"], attempt: [isCount, "a non-negative integer"], reason: [isNonEmptyString, "a non-empty string"] }, errors));
+        }
         if (isObject(ledger.fixes) && isObject(ledger.fixes.untrackedAtStart)) {
           checkObject(ledger.fixes.untrackedAtStart, "fixes.untrackedAtStart", { stage: [isNonEmptyString, "a non-empty string"], attempt: [isCount, "a non-negative integer"], paths: [(x) => Array.isArray(x) && x.every(isNonEmptyString), "an array of non-empty strings"] }, errors);
         }

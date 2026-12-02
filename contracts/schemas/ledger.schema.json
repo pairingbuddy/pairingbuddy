@@ -4,57 +4,155 @@
   "description": "Per-task run ledger written by deterministic code (shared-node/ledger.mjs). Must agree with validateLedger.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["v", "seq", "sha", "kind", "taskType", "owner", "task", "plan", "configHash", "policy", "stage", "stages", "gates", "tests", "commits", "retries", "spend", "stop", "needsHuman"],
+  "required": [
+    "v",
+    "seq",
+    "sha",
+    "kind",
+    "taskType",
+    "owner",
+    "task",
+    "plan",
+    "configHash",
+    "policy",
+    "stage",
+    "stages",
+    "gates",
+    "tests",
+    "commits",
+    "retries",
+    "spend",
+    "stop",
+    "needsHuman"
+  ],
   "properties": {
-    "v": { "const": 1 },
-    "seq": { "type": "integer", "minimum": 0 },
-    "sha": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
-    "kind": { "enum": ["code", "plan", "publish", "refresh"] },
-    "taskType": { "type": ["string", "null"] },
+    "v": {
+      "const": 1
+    },
+    "seq": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "sha": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "kind": {
+      "enum": [
+        "code",
+        "plan",
+        "publish",
+        "refresh"
+      ]
+    },
+    "taskType": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "owner": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["sessionId", "lastSeen"],
+      "required": [
+        "sessionId",
+        "lastSeen"
+      ],
       "properties": {
-        "sessionId": { "type": ["string", "null"] },
-        "lastSeen": { "type": ["string", "null"] }
+        "sessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "lastSeen": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
       }
     },
-    "task": { "type": "string" },
+    "task": {
+      "type": "string"
+    },
     "plan": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["path", "title"],
+      "required": [
+        "path",
+        "title"
+      ],
       "properties": {
-        "path": { "type": "string" },
-        "title": { "type": "string" }
+        "path": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
       }
     },
-    "configHash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
-    "gitConfigHash": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "sha256 of the bytes of .pairingbuddy/git-config.json recorded at pb run open, after the file is bootstrapped. May be absent on ledgers written before it existed." },
+    "configHash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "gitConfigHash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "sha256 of the bytes of .pairingbuddy/git-config.json recorded at pb run open, after the file is bootstrapped. May be absent on ledgers written before it existed."
+    },
     "policy": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["mode", "source"],
+      "required": [
+        "mode",
+        "source"
+      ],
       "properties": {
-        "mode": { "type": "string" },
-        "source": { "type": "string" }
+        "mode": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        }
       }
     },
     "stage": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["name", "status", "runId", "attempt"],
+      "required": [
+        "name",
+        "status",
+        "runId",
+        "attempt"
+      ],
       "properties": {
-        "name": { "type": "string" },
-        "status": { "type": "string" },
-        "runId": { "type": ["string", "null"] },
-        "attempt": { "type": "integer", "minimum": 0 },
+        "name": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "runId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "attempt": {
+          "type": "integer",
+          "minimum": 0
+        },
         "startedAt": {
           "description": "ISO 8601 time the gate last marked this stage active, or null. May be absent.",
           "oneOf": [
-            { "type": "null" },
-            { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$" }
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$"
+            }
           ]
         }
       }
@@ -63,111 +161,261 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["name", "status"],
+        "required": [
+          "name",
+          "status"
+        ],
         "properties": {
-          "name": { "type": "string" },
-          "status": { "type": "string" }
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
         }
       }
     },
-    "gates": { "type": "object" },
-    "tests": { "type": "object" },
-    "commits": { "type": "array", "items": { "type": "string" } },
-    "humanCommits": { "description": "Commits a human made while the run was stopped, adopted into commits when the stop was cleared. May be absent.", "type": "array", "items": { "type": "string" } },
+    "gates": {
+      "type": "object"
+    },
+    "tests": {
+      "type": "object"
+    },
+    "commits": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "humanCommits": {
+      "description": "Commits a human made while the run was stopped, adopted into commits when the stop was cleared. May be absent.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
     "finalChecks": {
       "description": "The final checks (live, paid or manual runs) the session ran and recorded with pb final-check, newest last; a later record for an id replaces the earlier one. A failed one keeps G:task-end from passing by itself. May be absent.",
       "type": "array",
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["id", "result", "note", "at"],
+        "required": [
+          "id",
+          "result",
+          "note",
+          "at"
+        ],
         "properties": {
-          "id": { "type": "string", "minLength": 1 },
-          "result": { "enum": ["pass", "fail"] },
-          "note": { "type": "string" },
-          "at": { "type": "string" }
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "result": {
+            "enum": [
+              "pass",
+              "fail"
+            ]
+          },
+          "note": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string"
+          }
         }
       }
     },
-    "runId": { "description": "Identifies this pb run (task) for its whole life; written once by pb run open and never changed. Not the same as stage.runId, which is the workflow run of the current stage attempt. May be absent on older ledgers.", "type": "string", "minLength": 1 },
+    "runId": {
+      "description": "Identifies this pb run (task) for its whole life; written once by pb run open and never changed. Not the same as stage.runId, which is the workflow run of the current stage attempt. May be absent on older ledgers.",
+      "type": "string",
+      "minLength": 1
+    },
     "checkpoints": {
       "description": "Each pb checkpoint that went through, a step with no change included. May be absent.",
       "type": "array",
-      "items": { "type": "object" }
+      "items": {
+        "type": "object"
+      }
     },
-    "retries": { "type": "object" },
+    "retries": {
+      "type": "object"
+    },
     "spend": {
       "type": "object",
-      "required": ["agents", "tokens"],
+      "required": [
+        "agents",
+        "tokens"
+      ],
       "properties": {
-        "agents": { "type": "integer", "minimum": 0 },
-        "tokens": { "type": "integer", "minimum": 0 }
+        "agents": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "tokens": {
+          "type": "integer",
+          "minimum": 0
+        }
       }
     },
     "stop": {
       "oneOf": [
-        { "type": "null" },
+        {
+          "type": "null"
+        },
         {
           "type": "object",
           "additionalProperties": false,
-          "required": ["reason", "seq", "code"],
+          "required": [
+            "reason",
+            "seq",
+            "code"
+          ],
           "properties": {
-            "reason": { "type": "string", "minLength": 1 },
-            "seq": { "type": "integer", "minimum": 0 },
-            "code": { "type": "string", "minLength": 1 },
-            "why": { "description": "The cause in a few words, for the bar. May be absent.", "type": "string", "minLength": 1 },
-            "detail": { "description": "What happened, in plain words. May be absent.", "type": "string", "minLength": 1 },
-            "options": { "description": "What the human can do. May be absent.", "type": "array", "items": { "type": "string", "minLength": 1 } },
-            "output": { "description": "The raw tail of the test run behind the stop, shown only in the report. May be absent.", "type": "string" }
+            "reason": {
+              "type": "string",
+              "minLength": 1
+            },
+            "seq": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "code": {
+              "type": "string",
+              "minLength": 1
+            },
+            "why": {
+              "description": "The cause in a few words, for the bar. May be absent.",
+              "type": "string",
+              "minLength": 1
+            },
+            "detail": {
+              "description": "What happened, in plain words. May be absent.",
+              "type": "string",
+              "minLength": 1
+            },
+            "options": {
+              "description": "What the human can do. May be absent.",
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "output": {
+              "description": "The raw tail of the test run behind the stop, shown only in the report. May be absent.",
+              "type": "string"
+            }
           }
         }
       ]
     },
     "needsHuman": {
       "oneOf": [
-        { "type": "null" },
+        {
+          "type": "null"
+        },
         {
           "type": "object",
           "additionalProperties": false,
-          "required": ["gate", "reason", "seq"],
+          "required": [
+            "gate",
+            "reason",
+            "seq"
+          ],
           "properties": {
-            "gate": { "type": "string", "minLength": 1 },
-            "reason": { "type": "string" },
-            "seq": { "type": "integer", "minimum": 0 },
-            "askedAt": { "description": "When gate eval asked the question: the wait on the human starts here and is no working time. May be absent (ledgers written before it).", "type": "string", "format": "date-time" },
+            "gate": {
+              "type": "string",
+              "minLength": 1
+            },
+            "reason": {
+              "type": "string"
+            },
+            "seq": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "askedAt": {
+              "description": "When gate eval asked the question: the wait on the human starts here and is no working time. May be absent (ledgers written before it).",
+              "type": "string",
+              "format": "date-time"
+            },
             "shown": {
               "description": "What gate eval showed the human at G:publish: the HEAD sha, the unit base and the PR target. May be absent. A publish answer is refused if HEAD is no longer headSha.",
               "type": "object",
               "additionalProperties": false,
-              "required": ["headSha", "base", "target"],
+              "required": [
+                "headSha",
+                "base",
+                "target"
+              ],
               "properties": {
-                "headSha": { "type": "string", "minLength": 1 },
-                "base": { "type": "string" },
-                "target": { "type": "string" }
+                "headSha": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "base": {
+                  "type": "string"
+                },
+                "target": {
+                  "type": "string"
+                }
               }
             },
             "question": {
               "description": "The question gate eval issued for this gate, exactly as the human is asked it. May be absent. The hooks record an answer only to this question.",
               "type": "object",
               "additionalProperties": false,
-              "required": ["question", "header", "options", "multiSelect"],
+              "required": [
+                "question",
+                "header",
+                "options",
+                "multiSelect"
+              ],
               "properties": {
-                "question": { "type": "string", "minLength": 1 },
-                "header": { "type": "string", "minLength": 1, "maxLength": 12 },
+                "question": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "header": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 12
+                },
                 "options": {
                   "type": "array",
                   "items": {
                     "type": "object",
                     "additionalProperties": false,
-                    "required": ["label", "description"],
-                    "properties": { "label": { "type": "string" }, "description": { "type": "string" } }
+                    "required": [
+                      "label",
+                      "description"
+                    ],
+                    "properties": {
+                      "label": {
+                        "type": "string"
+                      },
+                      "description": {
+                        "type": "string"
+                      }
+                    }
                   }
                 },
-                "multiSelect": { "type": "boolean" }
+                "multiSelect": {
+                  "type": "boolean"
+                }
               }
             },
-            "wait": { "description": "Marks a question that is no answer to the gate itself, such as go-on: whether to go on past the human's own stop at that gate. The tap records its answer as that wait. May be absent.", "type": "string", "minLength": 1 },
-            "fix": { "description": "What the views show under a wait the session asks about outside the gates, such as a changed test-config: answer the question, or the ! line to type when it cannot be asked. May be absent.", "type": "string", "minLength": 1 },
+            "wait": {
+              "description": "Marks a question that is no answer to the gate itself, such as go-on: whether to go on past the human's own stop at that gate. The tap records its answer as that wait. May be absent.",
+              "type": "string",
+              "minLength": 1
+            },
+            "fix": {
+              "description": "What the views show under a wait the session asks about outside the gates, such as a changed test-config: answer the question, or the ! line to type when it cannot be asked. May be absent.",
+              "type": "string",
+              "minLength": 1
+            },
             "doubts": {
               "description": "The open doubts the question names, in full (the question shows at most three, each whole on one line, and run/question.md holds them all), each with the plain name of the step that had it, so the run report holds them all. A reviewer's doubt also names the stage it reviewed (stage), so the report can say which review raised it. May be absent.",
               "type": "array",
@@ -175,12 +423,32 @@
               "items": {
                 "type": "object",
                 "additionalProperties": false,
-                "required": ["step", "ambiguity"],
+                "required": [
+                  "step",
+                  "ambiguity"
+                ],
                 "properties": {
-                  "step": { "type": "string", "minLength": 1 },
-                  "stage": { "type": "string", "minLength": 1 },
-                  "ambiguity": { "type": "string", "minLength": 1 },
-                  "options": { "description": "Answers the step suggested for its doubt, which /pb-questions offers as choices. May be absent.", "type": "array", "maxItems": 3, "items": { "type": "string", "minLength": 1 } }
+                  "step": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "stage": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "ambiguity": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "options": {
+                    "description": "Answers the step suggested for its doubt, which /pb-questions offers as choices. May be absent.",
+                    "type": "array",
+                    "maxItems": 3,
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
                 }
               }
             }
@@ -194,11 +462,24 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["gate", "askedAt", "answeredAt"],
+        "required": [
+          "gate",
+          "askedAt",
+          "answeredAt"
+        ],
         "properties": {
-          "gate": { "type": "string", "minLength": 1 },
-          "askedAt": { "type": "string", "format": "date-time" },
-          "answeredAt": { "type": "string", "format": "date-time" }
+          "gate": {
+            "type": "string",
+            "minLength": 1
+          },
+          "askedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "answeredAt": {
+            "type": "string",
+            "format": "date-time"
+          }
         }
       }
     },
@@ -208,10 +489,18 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["askedAt"],
+        "required": [
+          "askedAt"
+        ],
         "properties": {
-          "askedAt": { "type": "string", "format": "date-time" },
-          "answeredAt": { "type": "string", "format": "date-time" }
+          "askedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "answeredAt": {
+            "type": "string",
+            "format": "date-time"
+          }
         }
       }
     },
@@ -219,12 +508,29 @@
       "description": "A comment pb publish did not post after an auto pass, since no human saw it: its PR, exact text, the file that keeps it, and the gh line the human can run to post it. May be absent.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["url", "text", "file", "command"],
+      "required": [
+        "url",
+        "text",
+        "file",
+        "command"
+      ],
       "properties": {
-        "url": { "type": "string", "minLength": 1 },
-        "text": { "type": "string", "minLength": 1 },
-        "file": { "type": "string", "minLength": 1 },
-        "command": { "type": "string", "minLength": 1 }
+        "url": {
+          "type": "string",
+          "minLength": 1
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1
+        },
+        "file": {
+          "type": "string",
+          "minLength": 1
+        },
+        "command": {
+          "type": "string",
+          "minLength": 1
+        }
       }
     },
     "stalls": {
@@ -233,12 +539,28 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["action", "at", "session"],
+        "required": [
+          "action",
+          "at",
+          "session"
+        ],
         "properties": {
-          "action": { "type": "string", "minLength": 1 },
-          "at": { "type": "string", "format": "date-time" },
-          "session": { "type": "string", "minLength": 1 },
-          "seq": { "type": "integer", "description": "The ledger seq of the write that recorded it: the stall stands until a later write moves the run on." }
+          "action": {
+            "type": "string",
+            "minLength": 1
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "session": {
+            "type": "string",
+            "minLength": 1
+          },
+          "seq": {
+            "type": "integer",
+            "description": "The ledger seq of the write that recorded it: the stall stands until a later write moves the run on."
+          }
         }
       }
     },
@@ -248,11 +570,23 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["from", "to", "seq"],
+        "required": [
+          "from",
+          "to",
+          "seq"
+        ],
         "properties": {
-          "from": { "type": "string", "minLength": 1 },
-          "to": { "type": "string", "minLength": 1 },
-          "seq": { "type": "integer" }
+          "from": {
+            "type": "string",
+            "minLength": 1
+          },
+          "to": {
+            "type": "string",
+            "minLength": 1
+          },
+          "seq": {
+            "type": "integer"
+          }
         }
       }
     },
@@ -262,10 +596,19 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["askedAt", "answeredAt"],
+        "required": [
+          "askedAt",
+          "answeredAt"
+        ],
         "properties": {
-          "askedAt": { "type": "string", "format": "date-time" },
-          "answeredAt": { "type": "string", "format": "date-time" }
+          "askedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "answeredAt": {
+            "type": "string",
+            "format": "date-time"
+          }
         }
       }
     },
@@ -275,12 +618,29 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["askedAt", "seq"],
+        "required": [
+          "askedAt",
+          "seq"
+        ],
         "properties": {
-          "askedAt": { "type": "string", "format": "date-time" },
-          "seq": { "description": "The ledger seq the wait was opened at, so the alert fires once for it.", "type": "integer", "minimum": 0 },
-          "tool": { "description": "The tool the prompt asks for, as Claude Code names it. May be absent.", "type": "string", "minLength": 1 },
-          "answeredAt": { "type": "string", "format": "date-time" }
+          "askedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "seq": {
+            "description": "The ledger seq the wait was opened at, so the alert fires once for it.",
+            "type": "integer",
+            "minimum": 0
+          },
+          "tool": {
+            "description": "The tool the prompt asks for, as Claude Code names it. May be absent.",
+            "type": "string",
+            "minLength": 1
+          },
+          "answeredAt": {
+            "type": "string",
+            "format": "date-time"
+          }
         }
       }
     },
@@ -290,11 +650,22 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["gate", "record", "reason"],
+        "required": [
+          "gate",
+          "record",
+          "reason"
+        ],
         "properties": {
-          "gate": { "type": "string", "minLength": 1 },
-          "record": { "type": "object" },
-          "reason": { "type": "string" }
+          "gate": {
+            "type": "string",
+            "minLength": 1
+          },
+          "record": {
+            "type": "object"
+          },
+          "reason": {
+            "type": "string"
+          }
         }
       }
     },
@@ -305,50 +676,124 @@
         "safety-net": {
           "type": "object",
           "properties": {
-            "stage": { "type": "string" },
-            "attempt": { "type": "integer" },
+            "stage": {
+              "type": "string"
+            },
+            "attempt": {
+              "type": "integer"
+            },
             "lenses": {
               "type": "array",
               "items": {
                 "type": "object",
-                "properties": { "name": { "type": "string" }, "model": { "type": "string" } }
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "model": {
+                    "type": "string"
+                  }
+                }
               }
             },
-            "survivors": { "type": "integer", "minimum": 0 },
-            "refuted": { "type": "integer", "minimum": 0 },
-            "unrefuted": { "type": "integer", "minimum": 0 },
-            "uncovered": { "type": "array", "items": { "type": "string" } }
+            "survivors": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "refuted": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "unrefuted": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "uncovered": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
           }
         }
       },
-      "additionalProperties": { "type": "object" }
+      "additionalProperties": {
+        "type": "object"
+      }
     },
     "fixes": {
-      "description": "Fix bookkeeping. rollbacks lists each rolled-back fix group, oldest first: its key, kind (commit, red, artifact, repeated for a fix that repeated an approach already rolled back, or hook for a fix the repo's commit hook refused), the rollback ref that keeps the rejected work, sha (the commit that ref points at: the fix commit, or the commit holding the saved dirty paths), and base (HEAD after the rollback). ref is a string for kind commit, red or hook, and for kind repeated when the fix changed something; it is null for kind artifact, which records no git ref, and for kind repeated when the fix changed nothing. hookRefusals lists each fix whose commit the repo's commit hook refused, or whose return pb refused (source return): its key and the refusal's output, which its rollback note carries. May be absent; when present it has rollbacks, and hookRefusals once a hook refused a fix.",
+      "description": "Fix bookkeeping. rollbacks lists each rolled-back fix group, oldest first: its key, kind (commit, red, artifact, repeated for a fix that repeated an approach already rolled back, or hook for a fix the repo's commit hook refused), the rollback ref that keeps the rejected work, sha (the commit that ref points at: the fix commit, or the commit holding the saved dirty paths), and base (HEAD after the rollback). ref is a string for kind commit, red or hook, and for kind repeated when the fix changed something; it is null for kind artifact, which records no git ref, and for kind repeated when the fix changed nothing. hookRefusals lists each fix whose commit the repo's commit hook refused, or whose return pb refused (source return): its key and the refusal's output, which its rollback note carries. May be absent; when present it has rollbacks, and hookRefusals once a hook refused a fix. capped lists each stage whose fix attempts reached the cap, where its findings were left as is.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["rollbacks"],
+      "required": [
+        "rollbacks"
+      ],
       "properties": {
         "rollbacks": {
           "type": "array",
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["key", "kind", "ref", "sha", "base"],
+            "required": [
+              "key",
+              "kind",
+              "ref",
+              "sha",
+              "base"
+            ],
             "properties": {
-              "key": { "type": "string", "minLength": 1 },
-              "kind": { "enum": ["commit", "red", "artifact", "repeated", "hook"] },
-              "ref": { "type": ["string", "null"] },
-              "sha": { "type": ["string", "null"] },
-              "base": { "type": ["string", "null"] },
+              "key": {
+                "type": "string",
+                "minLength": 1
+              },
+              "kind": {
+                "enum": [
+                  "commit",
+                  "red",
+                  "artifact",
+                  "repeated",
+                  "hook"
+                ]
+              },
+              "ref": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "sha": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "base": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "removed": {
                 "description": "Untracked files the fix created without listing them (a sed backup, say), removed by the rollback and kept under ref. Absent when there were none.",
                 "type": "object",
                 "additionalProperties": false,
-                "required": ["ref", "paths"],
+                "required": [
+                  "ref",
+                  "paths"
+                ],
                 "properties": {
-                  "ref": { "type": "string", "minLength": 1 },
-                  "paths": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } }
+                  "ref": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "paths": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
                 }
               }
             }
@@ -358,11 +803,27 @@
           "description": "The untracked files present when the stage's snapshot ran (stage and attempt name it). A rollback of that stage and attempt removes any untracked file not listed here, keeping it under a rollback ref, and never touches a listed one. Absent when the snapshot found more than MAX_UNTRACKED_BASELINE files, so no untracked file counts as the fix's.",
           "type": "object",
           "additionalProperties": false,
-          "required": ["stage", "attempt", "paths"],
+          "required": [
+            "stage",
+            "attempt",
+            "paths"
+          ],
           "properties": {
-            "stage": { "type": "string", "minLength": 1 },
-            "attempt": { "type": "integer", "minimum": 0 },
-            "paths": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+            "stage": {
+              "type": "string",
+              "minLength": 1
+            },
+            "attempt": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "paths": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
           }
         },
         "hookRefusals": {
@@ -370,11 +831,51 @@
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["key", "output"],
+            "required": [
+              "key",
+              "output"
+            ],
             "properties": {
-              "key": { "type": "string", "minLength": 1 },
-              "output": { "type": "string" },
-              "source": { "enum": ["hook", "return"] }
+              "key": {
+                "type": "string",
+                "minLength": 1
+              },
+              "output": {
+                "type": "string"
+              },
+              "source": {
+                "enum": [
+                  "hook",
+                  "return"
+                ]
+              }
+            }
+          }
+        },
+        "capped": {
+          "description": "Each stage whose fix attempts reached the cap (contracts/lenses.json maxAttempts): its stage, attempt and a plain reason naming the count. The fix loop stops fixing there and leaves the findings left as is; the run goes on.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "stage",
+              "attempt",
+              "reason"
+            ],
+            "properties": {
+              "stage": {
+                "type": "string",
+                "minLength": 1
+              },
+              "attempt": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1
+              }
             }
           }
         }
@@ -386,11 +887,24 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["oldSha", "newSha", "seq"],
+        "required": [
+          "oldSha",
+          "newSha",
+          "seq"
+        ],
         "properties": {
-          "oldSha": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
-          "newSha": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
-          "seq": { "type": "integer", "minimum": 0 }
+          "oldSha": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "newSha": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": 0
+          }
         }
       }
     },
@@ -400,11 +914,24 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["oldHash", "newHash", "seq"],
+        "required": [
+          "oldHash",
+          "newHash",
+          "seq"
+        ],
         "properties": {
-          "oldHash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
-          "newHash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
-          "seq": { "type": "integer", "minimum": 0 }
+          "oldHash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "newHash": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "seq": {
+            "type": "integer",
+            "minimum": 0
+          }
         }
       }
     },
@@ -412,11 +939,26 @@
       "description": "How the curating-guidance skill left human-guidance.json before this run opened: mode auto when nobody was asked (auto mode, claude -p, or nothing changed), human when the human approved; kept and dropped count the entries. May be absent.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["mode", "kept", "dropped"],
+      "required": [
+        "mode",
+        "kept",
+        "dropped"
+      ],
       "properties": {
-        "mode": { "enum": ["auto", "human"] },
-        "kept": { "type": "integer", "minimum": 0 },
-        "dropped": { "type": "integer", "minimum": 0 }
+        "mode": {
+          "enum": [
+            "auto",
+            "human"
+          ]
+        },
+        "kept": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "dropped": {
+          "type": "integer",
+          "minimum": 0
+        }
       }
     }
   }
