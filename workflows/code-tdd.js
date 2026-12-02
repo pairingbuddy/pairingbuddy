@@ -2686,8 +2686,12 @@ async function redThenGreen(id, state, testsPath) {
   const red = skipsRed ? null : await redStep(id, testsPath, state.scenarios);
   if (state.covered.includes(id) || (red !== null && isCovered(red.relay))) return null;
   if (state.green.includes(id)) return { done: true };
-  return greenThenSentBack(id, state, testsPath, red, await greenStep(id, testsPath));
+  return greenThenSentBack(id, state, testsPath, red, await greenStep(id, testsPath, reopenedWhy[id] ?? null));
 }
+
+// What a reopened test's GREEN is told first: the failure that opened it again.
+const reopenedWhy = {};
+const reopenedText = (evidence) => `The tests already done ran again, and this one fails now. Make it pass again, and keep the others passing. ${evidence ?? ''}`;
 
 // A GREEN's outcome, and what follows a send-back to RED.
 async function greenThenSentBack(id, state, testsPath, red, green) {
@@ -2720,8 +2724,7 @@ async function finishStage(state) {
   const printed = finish.result.cli_exit_code === 0 ? relayedJson(finish.result.cli_output) : null;
   if (!Array.isArray(printed?.reopened) || printed.reopened.length === 0) return finish;
   for (const id of printed.reopened) {
-    const evidence = `The tests already done ran again before the build ended, and this one fails now. Make it pass again, and keep the others passing. ${printed.evidence ?? ''}`;
-    await greenThenSentBack(id, state, testsArtifact, null, await greenStep(id, testsArtifact, evidence));
+    await greenThenSentBack(id, state, testsArtifact, null, await greenStep(id, testsArtifact, reopenedText(printed.evidence)));
   }
   return runStep(['stage finish']);
 }
@@ -2771,9 +2774,19 @@ async function recordStop(reason) {
   return runCommands(stage, [`stage stop ${reason}`], { round: nextRunnerRound(null), spawn: spawnStop });
 }
 
+// A build the safety net sent back for a red suite opens the failing tests before anything else (pb tdd state says
+// recheckFirst), so no other step's check of the closed tests is refused for that red. Returns the state after it.
+async function recheckFirst(state) {
+  if (state.recheckFirst !== true) return state;
+  const { result } = await runStep(['tdd recheck']);
+  const printed = result.cli_exit_code === 0 ? relayedJson(result.cli_output) : null;
+  for (const id of Array.isArray(printed?.reopened) ? printed.reopened : []) reopenedWhy[id] = reopenedText(printed.evidence);
+  return readState();
+}
+
 let tests = [];
 try {
-  const state = await readState();
+  const state = await recheckFirst(await readState());
   // Scenarios the tests step cannot start from are the scenarios stage's to redo: pb reruns it, once, and this stage
   // spends no tries and no stop of its own on them.
   if (typeof state.sendBack === 'string') {

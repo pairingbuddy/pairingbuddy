@@ -745,14 +745,6 @@ describe("the placeholders step", IN_PARALLEL, () => {
     assert.deepEqual(repo.runs(), []);
   });
 
-  test("new placeholders that break a test an earlier cycle closed are refused, naming it", () => {
-    const repo = makeRepo({ outcomes: { "tests/a.mjs::t0": 1 }, ledger: { tests: { perTest: { t0: CLOSED_T0 } } } });
-    repo.write("tests/a.mjs", "t0, now broken\nplaceholder t1\n");
-    placeholders(repo, { tests: [row("t0"), row("t1")] });
-
-    assertRefused(repo, repo.head(), step(repo, "placeholders", TESTS_KEY), /the test list broke a test of this task[\s\S]*test t0 \(t0 in tests\/a\.mjs\) failed/);
-  });
-
   test("with nothing changed it makes no commit, and counts as done", () => {
     const repo = makeRepo();
     const seed = repo.head();
@@ -1515,18 +1507,6 @@ describe("the cut step removes a cut test left in its file", IN_PARALLEL, () => 
     assert.equal(repo.ledger().tests.cut[0].removed.sha, repo.head());
   });
 
-  test("a removal that breaks a test the task closed is refused, naming it, and nothing is committed", () => {
-    const closed = { selector: { runner_id: "fake", test_file: "tests/a.mjs", test_function: "t1" }, red: { done: true }, green: { done: true } };
-    const repo = makeRepo({ outcomes: { "tests/a.mjs::t1": 1 }, ledger: { stage: { name: "code-safety-net", status: "active", runId: "wf_1", attempt: 1, startedAt: null }, stages: [{ name: STAGE, attempt: ATTEMPT, status: "done" }], tests: { cut, perTest: { t1: closed } } } });
-    repo.write("tests/a.mjs", "def t1():\n    pass\n\ndef t_cut():\n    raise NotImplementedError\n");
-    git(repo.dir, "commit", "-q", "-am", "placeholders");
-    const key = "code-safety-net.refactor-tests.-.r1.a1";
-    repo.write("tests/a.mjs", "def t1():\n    broken\n");
-    writeArtifact(repo, key, fileReturn(key, { commit_subject: "remove the cut test", files_changed: ["tests/a.mjs"] }));
-
-    assertRefused(repo, repo.head(), step(repo, "cut", key), /taking out the cut tests broke a test of this task[\s\S]*test t1 \(t1 in tests\/a\.mjs\) failed/);
-  });
-
   test("a cut test still in its file is refused, naming it", () => {
     const repo = netRepo();
     writeArtifact(repo, NET_KEY, fileReturn(NET_KEY, { files_changed: [] }));
@@ -1714,6 +1694,16 @@ describe("pb tdd recheck: the tests already done run again before the build ends
     assert.deepEqual(done.reopened, ["t0"]);
     assert.equal(repo.ledger().stage.status, "active", "the build is still running");
     assert.equal(repo.ledger().stop, null);
+  });
+
+  test("pb tdd state asks for the check first when the safety net sent the build back for a red suite, and only once", () => {
+    const sentBack = { sentBack: [{ from: "code-safety-net", to: STAGE, seq: 1 }] };
+    const repo = makeRepo({ rows: [row("t0")], outcomes: { "tests/a.mjs::t0": 1 }, ledger: { ...sentBack, tests: { perTest: { t0: closed("t0") } } } });
+    writeArtifact(repo, `code-scenarios.enumerate-scenarios-and-test-cases.-.r1.a1`, { pb_key: "code-scenarios.enumerate-scenarios-and-test-cases.-.r1.a1", ambiguity: "", notes: "", scenarios: [{ scenario_id: "s", description: "d", test_cases: [{ test_case_id: "c", description: "d" }] }], family_none_reason: "searched the callers; none share it" });
+
+    assert.equal(assertPasses(pb(repo, "tdd", "state")).recheckFirst, true);
+    assertPasses(pb(repo, "tdd", "recheck"));
+    assert.equal(assertPasses(pb(repo, "tdd", "state")).recheckFirst, undefined, "the check ran at this attempt");
   });
 
   test("a second red in the same attempt stops the run, naming the tests, and the stop says to report and wait", () => {

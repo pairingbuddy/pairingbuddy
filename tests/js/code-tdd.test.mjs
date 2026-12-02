@@ -651,3 +651,27 @@ test("code-tdd-a-done-test-the-finish-reopens-gets-its-green-with-the-failure-th
   assert.match(blockOf(green.prompt, "previous_refusal"), /test t1 \(test_t1 in tests\/test_a\.py\) failed/);
   assert.equal(result.stopReason, null);
 });
+
+test("code-tdd-a-build-sent-back-for-a-red-suite-runs-the-check-first-and-builds-the-reopened-tests-green", async () => {
+  let states = 0;
+  const reopenedOutput = JSON.stringify({ ok: true, reopened: ["t1"], evidence: "test t1 (test_t1 in tests/test_a.py) failed with exit code 1" });
+  const { calls, result } = await runStage({
+    tests: [row("t1")],
+    runner: (commands) => {
+      if (commands[0] === "tdd state") {
+        states += 1;
+        return { cli_exit_code: 0, cli_output: stateOutput(states === 1 ? { recheckFirst: true, red: ["t1"], green: ["t1"] } : { red: ["t1"] }) };
+      }
+      if (commands[0] === "tdd recheck") return { cli_exit_code: 0, cli_output: reopenedOutput };
+      return undefined;
+    },
+  });
+
+  const steps = stepsOf(calls);
+  assert.deepEqual(steps.slice(0, 3), ["tdd state", "tdd recheck", "tdd state"]);
+  const green = calls.find((call) => !isRunner(call) && pbKeyOf(call) === "code-tdd.implement-code.t1.r1.a1");
+  assert.ok(green, `t1's GREEN ran: ${steps.join("\n")}`);
+  assert.match(blockOf(green.prompt, "previous_refusal"), /test t1 \(test_t1 in tests\/test_a\.py\) failed/);
+  assert.ok(!steps.some((step) => step.startsWith("implement-tests")), "no RED: the test is written");
+  assert.equal(result.stopReason, null);
+});

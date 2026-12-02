@@ -1680,26 +1680,26 @@ const withCutsRemoved = (root, sha) => (ledger) => {
 };
 
 // A cut test left in its file, taken out by a tests fixer: no test runs, since the full suite after it proves the rest.
-async function cutCheckpoint(context) {
+// No check of the task's closed tests here: a red the build left would refuse the removal for a failure it did not
+// cause. The safety net's full suite right after (suiteRed) catches a test the removal broke, and reruns the build.
+function cutCheckpoint(context) {
   assertCutTestsGone(context.root, context.ledger);
   const config = readTestConfig(context.root, context.ledger.configHash);
   const plan = planFor(context, { testDirectories: Object.values(config.runners).map(({ test_directory: directory }) => directory) });
   if (plan === null) return noChange(context, withCutsRemoved(context.root, null));
-  await requireTaskTestsPass(context, config, "taking out the cut tests");
   return commitPlan(context, plan, headOf(context.root), (sha) => withCutsRemoved(context.root, sha));
 }
 
-// The tests closed so far must still pass under the new placeholders: a coverage round edits files that hold them.
-async function placeholdersCheckpoint(context) {
+// No check of the closed tests here: a build sent back to mend a red one starts with placeholders, and the check would
+// refuse them for that red. The build's finish runs every closed test again (pb tdd recheck) and catches a break here.
+function placeholdersCheckpoint(context) {
   assertCutTestsGone(context.root, context.ledger);
   const scope = checkedRows(context);
   const base = placeholdersBase(context);
   assertRowsNew(context.root, base, scope.rows);
   const recorded = { ...context, record: { base } };
   const plan = planFor(context, scope);
-  if (plan === null) return noChange(recorded);
-  await requireTaskTestsPass(context, readTestConfig(context.root, context.ledger.configHash), "the test list");
-  return commitPlan(recorded, plan, headOf(context.root));
+  return plan === null ? noChange(recorded) : commitPlan(recorded, plan, headOf(context.root));
 }
 
 function assertCycleOrder(step, id, { red, green, covered }) {
@@ -2003,30 +2003,7 @@ async function runClosedTests({ root, path, ledger }, config, rows, key) {
 
 // A GREEN must not break a test an earlier cycle closed: its own test passing says nothing of theirs. They run as a
 // refactor's do, each by its own selector, and a failure names the test, so implement-code fixes it in its next try.
-// The task's test list as the build stage last wrote it: the newest code-tdd attempt that holds one. A stage after the
-// build (the safety net) checks the task's closed tests through it.
 const TDD_STAGE = "code-tdd";
-function taskTestRows(root, config, ledger) {
-  const attempts = [ledger.stage, ...(ledger.stages ?? [])].filter(({ name }) => name === TDD_STAGE).map(({ attempt }) => attempt).sort((a, b) => b - a);
-  for (const attempt of [...new Set(attempts)]) {
-    try {
-      return testRows(config, artifactsDirOf(root), { name: TDD_STAGE, attempt }, ledger.tests?.renamed);
-    } catch (e) {
-      if (!(e instanceof TestRunRefused)) throw e;
-    }
-  }
-  return [];
-}
-
-// A commit after the build (a cut test taken out) must keep every test the task closed passing, as a GREEN must.
-async function requireTaskTestsPass(context, config, what) {
-  try {
-    await requireClosedTestsPass(context, config, taskTestRows(context.root, config, context.ledger), "closed");
-  } catch (e) {
-    if (e instanceof Refusal) throw new Refusal(`${what} broke a test of this task. ${e.message.replace(/^the tests failed, so /, "So ")}`);
-    throw e;
-  }
-}
 
 // RED is checked the same way: a test file it rewrites (a shared fixture, say) can break a closed test just as code can.
 async function requireEarlierTestsPass(context, config, id, step) {
@@ -2463,7 +2440,7 @@ function tddState(args) {
   if (scenarios === null) throw new Refusal("no scenarios return stands, so there is nothing to write tests from");
   // Scenarios the tests step cannot start from send the run back to the scenarios stage (pb stage back), once.
   const problem = handoffProblem("code-scenarios", artifactsDir, ledger);
-  return { ok: true, ...(problem === null ? {} : { sendBack: problem }), taskType: ledger.taskType, scenarios: artifactPath(scenarios), tests: artifactPath(newestReturn(artifactsDir, TESTS_ROLE)), red: doneAt(ledger.tests, "red"), green: doneAt(ledger.tests, "green"), covered: doneAt(ledger.tests, "covered"), cut: cutIdsOf(ledger), cutPresent: cutTestRows(root, ledger), testRunners: testRunnersOf(readTestConfig(root, ledger.configHash)) };
+  return { ok: true, ...(problem === null ? {} : { sendBack: problem }), ...(recheckFirst(ledger) ? { recheckFirst: true } : {}), taskType: ledger.taskType, scenarios: artifactPath(scenarios), tests: artifactPath(newestReturn(artifactsDir, TESTS_ROLE)), red: doneAt(ledger.tests, "red"), green: doneAt(ledger.tests, "green"), covered: doneAt(ledger.tests, "covered"), cut: cutIdsOf(ledger), cutPresent: cutTestRows(root, ledger), testRunners: testRunnersOf(readTestConfig(root, ledger.configHash)) };
 }
 
 // Before the build stage ends, every test it closed runs again: a step after a test's GREEN (a RED that rewrote a shared
@@ -2479,7 +2456,11 @@ async function tddRecheck(args) {
   const config = readTestConfig(root, ledger.configHash);
   const rows = testRows(config, artifactsDirOf(root), ledger.stage, ledger.tests?.renamed);
   const { failing, text } = await runClosedTests({ root, path, ledger }, config, rows, "recheck");
-  if (failing.length === 0) return { ok: true, reopened: [] };
+  if (failing.length === 0) {
+    // With no closed test there was no run: the attempt still counts as checked, so pb tdd state stops asking.
+    updateLedger(path, (current) => (current.tests?.recheck?.attempt === current.stage.attempt && current.tests.recheck.stage === current.stage.name ? current : { ...current, tests: { ...current.tests, recheck: { stage: current.stage.name, attempt: current.stage.attempt, passed: true, runs: [] } } }));
+    return { ok: true, reopened: [] };
+  }
   const { name, attempt } = ledger.stage;
   const again = ledger.tests?.reopened?.stage === name && ledger.tests.reopened.attempt === attempt;
   const fixed = failing.filter((id) => (perTestOf(ledger, id).covered?.existing ?? []).length > 0);
@@ -2518,6 +2499,14 @@ function recheckWords(failing, text, why) {
     "Read the failures in /pb-report and tell the session what to change, or that the test is wrong. pb stage fail clears the stop and the build runs again, keeping every test that passes. Do not try to fix pb from this session: report and wait.",
   ];
   return { why: `${plainName("code-tdd")}: tests already done fail`, detail, options, output: text };
+}
+
+// A build the safety net sent back for a red suite runs its closed tests first (pb tdd recheck), so the failing ones
+// open before any other step there: a RED's own check of the closed tests would otherwise refuse it for that red.
+function recheckFirst(ledger) {
+  const sentBack = (ledger.sentBack ?? []).some(({ to }) => to === TDD_STAGE);
+  const recheck = ledger.tests?.recheck;
+  return sentBack && !(recheck?.stage === ledger.stage.name && recheck.attempt === ledger.stage.attempt);
 }
 
 // What the refactor-apply stage cannot see for itself: the scope's issues as numbered steps, code issues first.
