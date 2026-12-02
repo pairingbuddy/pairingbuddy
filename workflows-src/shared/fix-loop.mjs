@@ -87,10 +87,12 @@ async function fixGroup(config, attempt, spent) {
     label: buildLabel({ stage: config.stage, phase: null, role: 'fix', item: group.id, round }),
     schema: pinnedKey(fix.schemaByAgentType[agentType], key),
   });
-  if (fixed === null) return { outcome: 'failed', key };
+  // A fixer that came back with nothing may still have written its return file, which is what pb reads: in code mode its
+  // checkpoint judges it, and a missing return is refused like any other, so the group is rolled back and tried again.
+  if (fixed === null && artifactMode) return { outcome: 'failed', key };
   // What the fix said blocks it: a doubt in ambiguity. Two rolled-back attempts that each say one leave the group as is.
-  const blocker = typeof fixed.ambiguity === 'string' ? fixed.ambiguity.trim() : '';
-  const approach = fixed.approach;
+  const blocker = typeof fixed?.ambiguity === 'string' ? fixed.ambiguity.trim() : '';
+  const approach = fixed?.approach;
   const normalized = normalizeApproach(approach);
   if (normalized !== '' && rejectedApproaches.some((rejected) => normalizeApproach(rejected) === normalized)) return { blocker, outcome: 'repeated', key, approach };
   if (!artifactMode) {
@@ -155,12 +157,11 @@ async function fixLoop(config, survivors, budget = Infinity) {
   const lessons = [...(config.priorLessons ?? [])];
   const artifactMode = config.fix.mode === 'artifact';
   let before = config.fix.before;
-  let stopRecorded = false;
   const keptLenses = [];
   let final;
   // Loop-wide on purpose: a mistake key seen in any earlier fix group counts as a repeat in this stage.
   const seenMistakes = new Set();
-  const stop = (stopReason) => ({ spawned: spent.count, attempts, failedAttempts, lintMisses, lessons, stopReason, stopRecorded, before, keptLenses, final });
+  const stop = (stopReason, capped = false) => ({ spawned: spent.count, attempts, failedAttempts, lintMisses, lessons, stopReason, capped, before, keptLenses, final });
   for (const group of fixGroupsOf(survivors)) {
     let retry = false;
     let mustChangeApproach = false;
@@ -194,8 +195,8 @@ async function fixLoop(config, survivors, budget = Infinity) {
       // A re-run's CLI count is stage-wide and can be ahead of this loop's own count, so the larger wins; the loop's own count is the backstop when the relay is unreadable.
       if (Number.isInteger(relayed?.failedAttempts)) failedAttempts = Math.max(failedAttempts, relayed.failedAttempts);
       if (relayed?.note !== undefined) lessons.push(relayed.note);
-      stopRecorded = relayed?.stopped === true;
-      if (stopRecorded || failedAttempts >= config.maxAttempts) return stop('attempt-cap');
+      // The cap ends the fixing, not the run: this group and every later one are left as is, and the gate weighs them.
+      if (relayed?.capped === true || relayed?.stopped === true || failedAttempts >= config.maxAttempts) return stop(null, true);
       // A fixer that twice names what blocks it cannot fix this group: no retry clears what only another step can, so the
       // group is left as is, and its blocker stays in the fix's return, an open doubt the human sees at the gate.
       if (blocker !== '' && blockedBefore) break;

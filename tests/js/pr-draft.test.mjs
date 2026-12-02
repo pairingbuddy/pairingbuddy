@@ -430,7 +430,7 @@ test("lens-loop-fix-keys-continue-after-lint-loop", async () => {
   assert.equal(JSON.parse(blockOf(lensFix.prompt, "paths")).draft, lintRedraft, "the lens redraft starts from the lint redraft");
   assert.equal(JSON.parse(blockOf(checker.prompt, "diff")).before, lintRedraft, "the checker compares against the lint redraft");
 });
-test("fifth-failed-attempt-stops-attempt-cap: across the lint loop and the lens loop", async () => {
+test("fifth-failed-attempt-caps-the-fixes: across the lint loop and the lens loop", async () => {
   // Lint runs 1 to 3 fail (the first lint and redrafts 1 and 2), run 4 passes (redraft 3 is kept). The claims lens then finds one thing, its redrafts pass lint, and every checker says wrong-direction.
   // The relays count every rollback and never say stopped, so only the loop's own cap can stop the stage.
   const agent = scriptedStandIn({
@@ -448,10 +448,12 @@ test("fifth-failed-attempt-stops-attempt-cap: across the lint loop and the lens 
   assert.equal(rollbackCalls.length, 5, "exactly five rollbacks, no sixth");
   assert.equal(fixCallsOf(calls).length, 6, "3 lint-loop redrafts plus 3 lens-loop redrafts");
   assert.equal(callsOfType(calls.slice(lastRollbackIndex + 1), AGENT).length, 0, "no fix call after the fifth rollback");
-  assertStoppedWith(calls, result, "attempt-cap");
+  // The cap leaves the finding as is and stops no run: the draft goes to its final runner (2026-12-02).
+  assertRanToFinal(calls);
+  assert.equal(result.stopReason ?? null, null, "the cap stops no run");
   assert.deepEqual(result.lensAttack.lessons, ["n1", "n2", "n3", "n4", "n5"], "the stage's note holds the lint loop's notes and the lens loop's");
 });
-test("fifth-failed-attempt-stops-attempt-cap: a re-run's earlier rollbacks count toward the cap", async () => {
+test("fifth-failed-attempt-caps-the-fixes: a re-run's earlier rollbacks count toward the cap", async () => {
   // The snapshot says 4 rollbacks already happened, so the first rollback of this run is the fifth and must stop it.
   const agent = scriptedStandIn({ lints: [LINT_FAILED, LINT_FAILED], rollbackNotes: ["n5"], snapshot: { rolledBack: 4 } });
 
@@ -459,7 +461,9 @@ test("fifth-failed-attempt-stops-attempt-cap: a re-run's earlier rollbacks count
 
   assert.equal(fixCallsOf(calls).length, 1, "no second redraft after the one rollback");
   assert.equal(rollbacksOf(calls).length, 1, "a single rollback");
-  assertStoppedWith(calls, result, "attempt-cap");
+  // The cap leaves the finding as is and stops no run: the draft goes to its final runner (2026-12-02).
+  assertRanToFinal(calls);
+  assert.equal(result.stopReason ?? null, null, "the cap stops no run");
 });
 test("a draft the lint keeps refusing goes to the final runner after three redrafts, never to attempt-cap", async () => {
   const agent = scriptedStandIn({ lints: Array(10).fill(LINT_FAILED), rollbackNotes: ["n1", "n2", "n3", "n4", "n5"], relayCounts: false });
@@ -545,7 +549,9 @@ test("a re-run's rollbacks count toward the cap even when the relay gives no cou
   const { calls, result } = await runStage(ARGS, agent);
 
   assert.equal(fixCallsOf(calls).length, 1, "exactly one redraft");
-  assertStoppedWith(calls, result, "attempt-cap");
+  // The cap leaves the finding as is and stops no run: the draft goes to its final runner (2026-12-02).
+  assertRanToFinal(calls);
+  assert.equal(result.stopReason ?? null, null, "the cap stops no run");
 });
 test("the lens loop gets only the budget the lint loop left", async (t) => {
   // The first lint fails; redraft 1 fails lint and is rolled back; redraft 2 is kept. The claims lens then finds one thing and the checker rejects every lens redraft.

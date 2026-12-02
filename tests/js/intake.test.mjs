@@ -152,23 +152,23 @@ test("rejected-fix-rolled-back-and-retried-with-note", async () => {
   assert.ok(calls.indexOf(rollbacks[0]) < calls.indexOf(fixers[1]), "the second fixer runs after the rollback");
   assert.ok(fixers[1].prompt.includes("the fixer kept the wrong type"), "the second fixer's prompt carries the what-went-wrong note");
 });
-test("attempt-cap-stops-stage", async () => {
+test("attempt-cap-leaves-the-findings-and-goes-on", async () => {
   const MAX_ATTEMPTS = 5;
 
   const { calls, result } = await runScript(stagePath(), { args: ARGS, agent: fixLoopAgent({ verdict: "wrong-direction" }) });
 
-  assert.equal(result.stopReason, "attempt-cap", "the stage stops on the attempt cap");
+  assert.equal(result.stopReason ?? null, null, "the cap stops no run");
   assert.equal(rollbacksOf(calls).length, MAX_ATTEMPTS, "five rollbacks run");
   assert.equal(fixersOf(calls).length, MAX_ATTEMPTS, "no sixth fixer runs");
   const runners = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:runner");
-  assert.ok(blockOf(runners.at(-1).prompt, "commands").includes("stage stop attempt-cap"), "the last runner stops the stage with attempt-cap");
+  assert.ok(!runners.some(({ prompt }) => blockOf(prompt, "commands").includes("stage stop")), "no runner stops the stage");
 });
 test("cap-counts-prior-rollbacks-from-snapshot", async () => {
   const snapshot = { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, paths: ["CLAUDE.md"], rolledBack: 4 }) };
 
   const { calls, result } = await runScript(stagePath(), { args: ARGS, agent: fixLoopAgent({ verdict: "wrong-direction", snapshot }) });
 
-  assert.equal(result.stopReason, "attempt-cap", "one more rejected fix reaches the cap");
+  assert.equal(result.stopReason ?? null, null, "one more rejected fix reaches the cap, which stops no run");
   assert.equal(fixersOf(calls).length, 1, "only one fixer runs");
   assert.equal(rollbacksOf(calls).length, 1, "one rollback runs");
 });
@@ -205,12 +205,6 @@ test("result-is-the-kept-reclassification-behind-the-review", async () => {
   assert.deepEqual(Object.keys(result).slice(0, 3), ["started", "review", "result"], "the review comes first, then the result");
   assert.deepEqual(result.review.findings.map(({ outcome }) => outcome), ["fixed"], "the finding the kept fix answered reads fixed");
   assert.equal(result.result.task_type, "bug_fix", "the result is the classification the fix kept, not the first one");
-});
-test("attempt-cap-stop-runner-takes-round-2", async () => {
-  const { calls } = await runScript(stagePath(), { args: ARGS, agent: fixLoopAgent({ verdict: "wrong-direction" }) });
-
-  const runners = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:runner");
-  assert.equal(keyOf(runners.at(-1).prompt), "intake.runner.-.r2.a1", "the stop runner's key does not collide with the round-1 snapshot runner's");
 });
 test("agent-cap-counts-classifier-snapshot-and-finishing-runner", async (t) => {
   // maxAgents 7: the classifier, the snapshot runner and the finishing runner reserve 3 and the lens takes one, leaving 3,

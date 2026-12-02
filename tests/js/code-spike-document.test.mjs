@@ -105,9 +105,9 @@ test("stage-fix-loop-capped-at-five-attempts", async () => {
     Array.from({ length: 5 }, () => DRAFT_PATH),
     "every fix gets the standing document: the course checker rolls each fix back, so that stays the first draft",
   );
-  assert.equal(result.stopReason, "attempt-cap", "the stage stops on the attempt cap");
+  assert.equal(result.stopReason ?? null, null, "the cap stops no run: the first draft stands and its finding is left as is");
   const commands = calls.filter(({ opts }) => opts.agentType === RUNNER).flatMap(({ prompt }) => commandsOf(prompt));
-  assert.ok(!commands.some((command) => command.startsWith("spike write") || command.startsWith("stage finish")), `no spike write or stage finish runs: ${commands.join(" | ")}`);
+  assert.ok(!commands.some((command) => command.includes("stage stop")), `no stage stop runs: ${commands.join(" | ")}`);
 });
 test("stage-state-relay-retried-then-step-failed", async () => {
   const agent = async (prompt, opts) => {

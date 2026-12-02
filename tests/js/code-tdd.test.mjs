@@ -253,7 +253,9 @@ test("code-tdd-a-runner-lost-every-time-stops-within-its-bound", async () => {
   assert.equal(result.stopReason, "step-failed");
 });
 
-test("code-tdd-an-agent-that-returns-nothing-is-spawned-again-with-no-checkpoint", async () => {
+// pb reads the return file, not the relay: an agent that came back with nothing may still have written it, and a try pb
+// refuses for a missing file counts in pb's own tally of the step's tries.
+test("code-tdd-an-agent-that-returns-nothing-is-judged-by-pb-and-spawned-again-when-refused", async () => {
   let lost = 1;
   const { calls, result } = await runStage({
     worker: (agentType) => {
@@ -261,10 +263,11 @@ test("code-tdd-an-agent-that-returns-nothing-is-spawned-again-with-no-checkpoint
       lost -= 1;
       return null;
     },
+    runner: ([command]) => (command === "checkpoint --step red --from code-tdd.implement-tests.t1.r1.a1" ? refused("the artifact .pairingbuddy/run/task/artifacts/code-tdd.implement-tests.t1.r1.a1.json cannot be read") : undefined),
   });
 
   assert.equal(calls.filter(({ opts }) => opts.agentType === TESTS).length, 2);
-  assert.equal(calls.filter(({ prompt }) => prompt.includes("checkpoint --step red --from code-tdd.implement-tests.t1.r1.a1")).length, 0);
+  assert.equal(calls.filter(({ prompt }) => prompt.includes("checkpoint --step red --from code-tdd.implement-tests.t1.r1.a1")).length, 1);
   assert.equal(result.stopReason, null);
 });
 

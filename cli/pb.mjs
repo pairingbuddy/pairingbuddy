@@ -59,6 +59,7 @@ import { failedTheSameWay } from "../shared-node/failure-signature.mjs";
 import { PrLintRunRefused, listRepoLabels, prBodyPath, prLintPath, newestDraftKey, readDraftArtifact, readPrSubject, readUnit, refreshBodyPathOf, refreshPathOf, runPrLint, sha256 } from "../shared-node/pr-lint-run.mjs";
 import { PROPOSABLE, ProposalRefused, parsedValue, readProposals, valueAt, withValue, writeProposals } from "../shared-node/config-propose.mjs";
 import { APPROVAL_GATE, CONFIG_GATE, CONFIG_WAIT_LINE, TYPED_FALLBACKS, approvalQuestion, configQuestion } from "../shared-node/config-wait.mjs";
+import { MAX_TRIES } from "../shared-node/limits.mjs";
 import { VERB_CLASSES, ensureShim, humanCommand, isHelpLine, matchVerb, pbCommand, shaMismatchRemedy, typedCommand } from "../shared-node/verbs.mjs";
 
 export { KINDS };
@@ -1489,8 +1490,14 @@ function recordCheckpoint(path, record, withEvidence = (ledger) => ledger) {
   if (orphaned !== null) throw new Refusal(`${record.committed ? `commit ${record.sha} landed, and it is no evidence: ` : ""}${orphaned.message}`);
 }
 
+const keyCommitted = (ledger, key) => (ledger.checkpoints ?? []).some((record) => record.key === key && record.committed);
+
+// A RED that changed nothing leaves the test as the placeholders, or the RED before a send-back, wrote it: its failure
+// proves nothing about the change, and GREEN would chase it. Only a repeat of a key that committed has nothing to change.
+const redChangedNothing = (id, row) => `test ${id} changed nothing at RED, so it is still the placeholder or the test GREEN could not pass, and its failure proves nothing: write the real test in ${row.test_file} and list it. If something only another step or the human can change blocks it, say what in ambiguity. Nothing was committed`;
+
 function planFor({ step, key, root, path, ledger }, scope = null) {
-  const alreadyCommitted = (ledger.checkpoints ?? []).some((record) => record.key === key && record.committed);
+  const alreadyCommitted = keyCommitted(ledger, key);
   return orStop(path, { step, key }, COMMIT_PLAN_UNUSABLE, () => planCommit(root, artifactsDirOf(root), step, key, { alreadyCommitted, taskType: ledger.taskType, scope }));
 }
 
@@ -1509,6 +1516,18 @@ function hookRefusalOfFix(root, path, key, commit) {
     execFileSync("git", ["reset", "-q"], { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
     updateLedger(path, (ledger) => ({ ...ledger, fixes: { rollbacks: [], ...ledger.fixes, hookRefusals: [...(ledger.fixes?.hookRefusals ?? []), { key, output: e.output }] } }));
     throw new Refusal(`the commit hook refused the fix, so nothing was committed: ${e.output}`);
+  }
+}
+
+// Any other step's change the commit hook refused is its agent's miss too: nothing stays staged, the change stays in the
+// tree, and the step is refused with the hook's words, so the next try fixes what the hook names.
+function hookRefusalOfStep(root, step, commit) {
+  try {
+    return commit();
+  } catch (e) {
+    if (!(e instanceof CommitHookRefused)) throw e;
+    execFileSync("git", ["reset", "-q"], { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
+    throw new Refusal(`the commit hook refused step ${step}, so nothing was committed. Fix what it names in the files you changed: ${e.output}`);
   }
 }
 
@@ -1540,7 +1559,7 @@ function returnRefusalOfFix({ root, path, key }, plan) {
 // The attempt can end while the tests run, so that is looked at again here.
 function commitPlan({ step, key, root, path, branch, record }, plan, head, evidenceFor) {
   assertCommitAllowed(step, key, readLedger(path));
-  const commit = () => (step === "fix" ? hookRefusalOfFix(root, path, key, () => commitPaths(root, { ...plan, branch, head })) : commitPaths(root, { ...plan, branch, head }));
+  const commit = () => (step === "fix" ? hookRefusalOfFix(root, path, key, () => commitPaths(root, { ...plan, branch, head })) : hookRefusalOfStep(root, step, () => commitPaths(root, { ...plan, branch, head })));
   const { sha, hookRetried } = orStop(path, { step, key }, COMMIT_FAILED, commit);
   recordCheckpoint(path, { step, key, committed: true, sha, ...record }, evidenceFor?.(sha));
   return { ok: true, step, key, committed: true, sha, message: plan.message, paths: plan.paths, hookRetried };
@@ -1852,6 +1871,7 @@ async function cycleCheckpoint(context) {
   if (!passed && step === "green") sendBackWhenStuck(context, id, perTestOf(ledger, id), record, run);
   if (!passed) throw new Refusal(stepNotMet(step, id, run));
   if (step === "green") await requireEarlierTestsPass(context, config, id);
+  if (plan === null && step === "red" && !keyCommitted(ledger, key)) throw new Refusal(redChangedNothing(id, row));
   if (plan === null) return noChange(context, withCycleDone(step, id));
   return commitPlan(context, plan, head, (sha) => withCycleDone(step, id, sha));
 }
@@ -2132,6 +2152,7 @@ async function checkpoint(args) {
     if (e instanceof OutsideStepScope && SCOPED_STEPS.has(step)) e.message += undoneText(putAwayTries({ step, key, root, path, ledger, branch }, e.paths));
     const blocked = noteRefusal(path, step, key, e.message, BLOCKER_STEPS.has(step) ? returnAmbiguity(root, key) : "");
     if (blocked !== null && step === "refactor") return leaveRefactorAsIs({ step, key, root, path, branch, ledger }, blocked);
+    if (step === "refactor" && (readLastRefusal(path, ledger.stage)?.count ?? 0) >= MAX_TRIES) return leaveRefusedRefactor({ step, key, root, path, branch, ledger }, e.message);
     if (blocked !== null) stopBlocked(path, { step, key }, blocked);
     throw e;
   }
@@ -2153,6 +2174,17 @@ function leaveRefactorAsIs(context, { firstKey, then }) {
   noteRefusal(path, step, key, null);
   const done = noChange({ step, key, path, record: { leftAsIs: { blocker: then, undone: dirty } } });
   return { ...done, leftAsIs: true, blocker: then, undone: dirty };
+}
+
+// A cycle's refactor refused on every try the stage gives it is a tidy that did not work out, not a stop: its tries are
+// put away (kept under a rollback ref), the findings are left as is, and the run goes on to the next test.
+function leaveRefusedRefactor(context, refusal) {
+  const { step, key, path } = context;
+  const undone = putAwayTries(context);
+  noteRefusal(path, step, key, null);
+  const reason = `the refactor was refused ${MAX_TRIES} times, last: ${refusal}`.slice(0, REFUSAL_TEXT);
+  const done = noChange({ ...context, record: { leftAsIs: { refused: reason, ...undoneRecord(undone) } } });
+  return { ...done, leftAsIs: true, refused: reason, ...undoneRecord(undone) };
 }
 
 // GREEN has its own way with a blocker: the test goes back to RED (sendBackWhenStuck, sendBackForOwnFile).
@@ -3008,6 +3040,8 @@ function publish(args) {
 }
 
 const PUBLISH_SENDER = "publish";
+const LABELS_SENDER = "publish-labels";
+const sentBackForLabels = (ledger) => (ledger.sentBack ?? []).some(({ from }) => from === LABELS_SENDER);
 const sentBackForSuite = (ledger) => (ledger.sentBack ?? []).some(({ from, to }) => from === PUBLISH_SENDER && to === SUITE_STAGE);
 
 // No full suite ran on HEAD: the draft stage, which runs it when it is missing, goes again, once. Its G:publish approval
@@ -3073,6 +3107,15 @@ function missingDraftLabels(root, unit, gitConfig, steps, bound) {
 // labels (the lint checks them) and asks the human again.
 function stopForMissingLabels(path, missing, reached) {
   const named = missing.map(missingLabelText).join("; ");
+  // The first time, the draft goes back to be written with the repo's labels and approved again: no stop, since the human
+  // sees the new draft at G:publish anyway. Only a second miss stops.
+  if (!sentBackForLabels(readLedger(path))) {
+    updateLedger(path, (current) => ({
+      ...redoDraft(current, gatesFor(loadStages(PLUGIN_ROOT), current.taskType), `the draft's labels are not all in the repo: ${named}`),
+      sentBack: [...(current.sentBack ?? []), { from: LABELS_SENDER, to: SUITE_STAGE, seq: current.seq + 1 }],
+    }));
+    throw new Refusal(`not published: the approved pull request draft asks for labels the repo does not have: ${named}. gh refuses to open a PR with them, so ${reached}. The draft goes back to be written with labels the repo has and approved again: run pb status --action and start the step it names.`);
+  }
   const detail = `the approved pull request draft asks for labels the repo does not have: ${named}. gh refuses to open a PR with them, so ${reached}, and retrying the same draft cannot work.`;
   const options = [
     "Tell the session to go on: it clears the stop, rewrites the pull request draft with labels the repo has, and asks you to approve it again.",
@@ -3964,15 +4007,15 @@ function appendRollbackNote(root, stage, number, key, body) {
 }
 
 // Record a rollback in the ledger, optionally dropping a commit that is no longer one of the run's commits.
-// When `capReason` is given it becomes the run's stop in the same update, so the rollback and the stop land together.
+// When `capReason` is given the stage's fixes are capped in the same update: the fix loop fixes no more there, its
+// findings are left as is, and the run goes on.
 // `restoredType` is only given for an intake rollback, where null clears the type; leave the key out to keep it as is.
 function recordRollback(path, entry, { droppedSha, capReason, ...restored }) {
   updateLedger(path, (current) => ({
     ...current,
     ...("restoredType" in restored ? { taskType: restored.restoredType } : {}),
     commits: droppedSha ? current.commits.filter((c) => c !== droppedSha) : current.commits,
-    fixes: { ...current.fixes, rollbacks: [...(current.fixes?.rollbacks ?? []), entry] },
-    ...(capReason ? { stop: { reason: capReason, seq: current.seq + 1, code: ATTEMPT_CAP } } : {}),
+    fixes: { ...current.fixes, rollbacks: [...(current.fixes?.rollbacks ?? []), entry], ...(capReason ? { capped: [...(current.fixes?.capped ?? []), capReason] } : {}) },
   }));
 }
 
@@ -4094,12 +4137,12 @@ function rollback(args) {
   appendRollbackNote(root, parts.stage, noteNumber, key, wrong);
   // The lenses contract test pins maxAttempts at 5, so it is always present here.
   const maxAttempts = LENS_MAP.maxAttempts;
-  const stopped = !formatMiss && failedAttempts >= maxAttempts;
-  const capReason = stopped ? `${ATTEMPT_CAP}: stage ${parts.stage} rolled back ${failedAttempts} fix attempts, its cap of ${maxAttempts}` : null;
+  const capped = !formatMiss && failedAttempts >= maxAttempts;
+  const capReason = capped ? { stage: parts.stage, attempt: parts.attempt, reason: `stage ${parts.stage} rolled back ${failedAttempts} fix attempts, its cap of ${maxAttempts}, so the findings left are left as is` } : null;
   const restored = parts.stage === "intake" ? { restoredType: keptTypeOf(root, parts.attempt, ledger.task) } : {};
   recordRollback(path, entry, { droppedSha: record?.sha, capReason, ...restored });
-  if (stopped) writeReport(reportPathOf(root), buildReport(readLedger(path), artifactsDirOf(root)));
-  return { ok: true, key, note: wrong, failedAttempts, maxAttempts, stopped };
+  if (capped) writeReport(reportPathOf(root), buildReport(readLedger(path), artifactsDirOf(root)));
+  return { ok: true, key, note: wrong, failedAttempts, maxAttempts, capped, stopped: false };
 }
 
 // The untracked files that appeared since this stage attempt's snapshot (created: the fix's, removed on rollback) and the

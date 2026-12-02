@@ -223,10 +223,8 @@ function parsedOrNull(path) {
 function readArtifact(artifactsDir, step, key) {
   const path = join(artifactsDir, `${key}.json`);
   const artifact = parsedOrNull(path);
-  if (artifact === null) {
-    if (STEPS[step].provesChange) throw new CheckpointStopped(`step ${step} has no usable return in the artifact ${path}, so nothing shows what it did. pb stage fail clears this`);
-    throw new CheckpointRefused(`the artifact ${path} cannot be read`);
-  }
+  // A missing or broken return is the agent's own miss, for every step: the next try writes it.
+  if (artifact === null) throw new CheckpointRefused(`step ${step} has no usable return: the artifact ${path} cannot be read, so nothing shows what it did and nothing was committed. Write the return with every field`);
   if (artifact.pb_key !== key) throw new CheckpointRefused(`the artifact ${path} has pb_key ${JSON.stringify(artifact?.pb_key)}, not ${key}`);
   if (!Array.isArray(artifact.files_changed)) throw new CheckpointRefused(`the artifact ${path} has no files_changed list`);
   return artifact;
@@ -341,17 +339,17 @@ const isSaid = (text) => typeof text === "string" && text.trim() !== "";
 // A refused edit leaves the tree as it was and the agent's return may not say so. Only an empty list that says why is a
 // no-change anyone can trust: no_change_reason for nothing left to change (an earlier fix already resolved it), which no
 // human is asked about, or an ambiguity for a doubt (an edit that failed, a fix it could not make), which pb gate eval asks about.
-function assertChangeProven(step, { ambiguity, no_change_reason: noChangeReason, retype }, listed, paths) {
-  const unchanged = listed.filter((path) => !paths.includes(path));
-  if (unchanged.length > 0) throw new CheckpointStopped(`step ${step} lists files that did not change: ${unchanged.join(", ")}. pb stage fail clears this`);
-  if (listed.length > 0) return;
+// A listed file that did not change is left out of the commit, as for any step: only what changed proves a change.
+function assertChangeProven(step, { ambiguity, no_change_reason: noChangeReason, retype }, paths) {
+  if (paths.length > 0) return;
   // A config step that found the task is no config change names its real type; pb stage finish re-types the task.
   if (step === "config" && isRetype(retype)) return;
-  // A config change exists to change something, so a config step that changed nothing stops with its question: carrying
-  // on would tick the task with nothing built, and under auto mode the question would wait until the pull request.
-  if (step === "config") throw new CheckpointStopped(`the config change changed nothing: ${isSaid(ambiguity) ? ambiguity.trim() : "its return gives no ambiguity to say why"}. pb stage fail clears this`);
-  if (isSaid(ambiguity) || isSaid(noChangeReason)) return;
-  throw new CheckpointStopped(`step ${step} changed nothing and its return gives no no_change_reason or ambiguity to say why. pb stage fail clears this`);
+  // A config change exists to change something, so a config step that changed nothing and asks a question stops with
+  // it: carrying on would tick the task with nothing built, and under auto mode the question would wait until the pull
+  // request. One that asks nothing is refused like any silent no-change, so the next try makes the change.
+  if (step === "config" && isSaid(ambiguity)) throw new CheckpointStopped(`the config change changed nothing: ${ambiguity.trim()}. pb stage fail clears this`);
+  if (step !== "config" && (isSaid(ambiguity) || isSaid(noChangeReason))) return;
+  throw new CheckpointRefused(`step ${step} changed nothing and its return gives no no_change_reason or ambiguity to say why, so nothing was committed. Make the change, or say in no_change_reason why nothing is left to change, or in ambiguity what blocks it`);
 }
 
 const isInside = (path, directory) => !isOutside(relative(directory, path));
@@ -424,7 +422,7 @@ export function planCommit(root, artifactsDir, step, key, { alreadyCommitted = f
   const swept = paths.find((path) => !listed.includes(path));
   if (swept !== undefined) throw new CheckpointRefused(`${swept} is not listed: a listed path matched it, so that path is a directory that is gone. List its files.`);
   SCOPE_CHECKS[step]?.(root, paths, scope);
-  if (STEPS[step].provesChange && !alreadyCommitted) assertChangeProven(step, artifact, listed, paths);
+  if (STEPS[step].provesChange && !alreadyCommitted) assertChangeProven(step, artifact, paths);
   if (paths.length === 0) return null;
   const message = commitMessage(step, artifact.commit_subject, taskType, paths, scope, issueKeyLeads(root));
   assertNothingElseStaged(root, listed);
