@@ -46,6 +46,7 @@ JS_TEST_FILES = [
     "tests/js/duration-safeguards.test.mjs",
     "tests/js/full-suite-plan.test.mjs",
     "tests/js/gate-eval.test.mjs",
+    "tests/js/gate-eval-b.test.mjs",
     "tests/js/gate-watch.test.mjs",
     "tests/js/gate-facts.test.mjs",
     "tests/js/gate-question.test.mjs",
@@ -149,6 +150,7 @@ JS_TEST_FILES = [
     "tests/js/pr-lint-run-safeguards.test.mjs",
     "tests/js/pr-refresh.test.mjs",
     "tests/js/publish.test.mjs",
+    "tests/js/publish-b.test.mjs",
     "tests/js/pr-comment.test.mjs",
     "tests/js/failure-signature.test.mjs",
     "tests/js/comment-gate.test.mjs",
@@ -252,6 +254,50 @@ JS_TEST_FILES = [
     "tests/js/skipped-steps-shown-as-skipped.test.mjs",
     "tests/js/smoke-publish-gate.test.mjs",
 ]
+
+
+# The suite runs in shards, each its own `node --test` under its own time cap, so a
+# busy machine slows a shard rather than timing out the whole suite. Files are dealt
+# heaviest first onto the lightest shard. A file's weight is its CPU seconds, measured
+# on 2026-12-02 for the heavy ones (they spawn the CLI and git per test), else a flat
+# small weight; a stale weight only unbalances the shards a little, it never drops a file.
+JS_SHARDS = 4
+DEFAULT_WEIGHT = 3
+JS_WEIGHTS = {
+    "tests/js/publish.test.mjs": 49,
+    "tests/js/publish-b.test.mjs": 49,
+    "tests/js/stop-family-matrix.test.mjs": 81,
+    "tests/js/verbs.test.mjs": 80,
+    "tests/js/gate.test.mjs": 59,
+    "tests/js/gate-eval.test.mjs": 29,
+    "tests/js/gate-eval-b.test.mjs": 29,
+    "tests/js/pb-red-green.test.mjs": 52,
+    "tests/js/pb-stage.test.mjs": 40,
+    "tests/js/publish-run.test.mjs": 39,
+    "tests/js/pb-checkpoint.test.mjs": 33,
+    "tests/js/publish-gate-eval.test.mjs": 30,
+    "tests/js/publish-gate-answers.test.mjs": 24,
+    "tests/js/run-hooks.test.mjs": 23,
+    "tests/js/pb-task-end.test.mjs": 23,
+    "tests/js/unit-open.test.mjs": 19,
+    "tests/js/pb-rollback.test.mjs": 18,
+    "tests/js/pb-run-open.test.mjs": 18,
+    "tests/js/unit-status.test.mjs": 18,
+    "tests/js/pr-refresh.test.mjs": 17,
+    "tests/js/pb-test.test.mjs": 15,
+    "tests/js/ledger.test.mjs": 13,
+}
+
+
+def js_shards(files=None, count=JS_SHARDS, root=None):
+    files = list(JS_TEST_FILES if files is None else files)
+    shards = [[] for _ in range(count)]
+    loads = [0] * count
+    for name in sorted(files, key=lambda f: (-JS_WEIGHTS.get(f, DEFAULT_WEIGHT), f)):
+        lightest = loads.index(min(loads))
+        shards[lightest].append(name)
+        loads[lightest] += JS_WEIGHTS.get(name, DEFAULT_WEIGHT)
+    return [sorted(shard) for shard in shards]
 
 
 def _failed(command, stderr, stdout=""):

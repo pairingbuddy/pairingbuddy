@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.js_suite import JS_TEST_FILES, run_node_tests
+from tests.js_suite import JS_SHARDS, JS_TEST_FILES, js_shards, run_node_tests
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 FIXTURES = "tests/fixtures/js_harness"
@@ -35,14 +35,29 @@ def _wait_until_gone(pid, seconds=3.0):
     return not _is_alive(pid)
 
 
-def test_listed_js_files_pass():
+def test_listed_js_files_exist():
     missing = [f for f in JS_TEST_FILES if not (REPO_ROOT / f).is_file()]
-
-    result = run_node_tests(JS_TEST_FILES, cwd=REPO_ROOT)
 
     assert JS_TEST_FILES, "JS_TEST_FILES must not be empty"
     assert "tests/js/harness.test.mjs" in JS_TEST_FILES, "harness test must be listed"
     assert missing == [], f"listed JS test files do not exist: {missing}"
+
+
+def test_shards_hold_every_listed_file_once():
+    shards = js_shards(root=REPO_ROOT)
+
+    dealt = [f for shard in shards for f in shard]
+    assert len(shards) == JS_SHARDS
+    assert sorted(dealt) == sorted(JS_TEST_FILES), "every listed file runs in exactly one shard"
+    assert all(shards), "no shard is empty"
+
+
+@pytest.mark.parametrize("shard", range(JS_SHARDS))
+def test_listed_js_files_pass(shard):
+    files = js_shards(root=REPO_ROOT)[shard]
+
+    result = run_node_tests(files, cwd=REPO_ROOT)
+
     assert result.returncode == 0, f"node --test failed:\n{_output(result)}"
 
 
