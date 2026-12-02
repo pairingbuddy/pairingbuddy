@@ -2044,7 +2044,7 @@ const promptFor = (pbKey, refusal) => [
   JSON.stringify(paths),
   '</paths>',
   ...(refusal === null ? [] : [
-    'Your last try was refused, as below. List at least one test case: the tests step writes one test per case, and has nothing to do without them. If the task truly needs no new test, say why in notes and still list the case that shows the behaviour the task asks for.',
+    'Your last try was refused, as below. List at least one test case: the tests step writes one test per case, and has nothing to do without them. If the task truly needs no new test, say why in notes and still list the case that shows the behaviour the task asks for. When the refusal is about a bug fix\'s family, search for the other places the same mechanism can fail and list each under family with its test cases, or say in family_none_reason what you searched and why nothing matched.',
     '<previous_refusal>',
     refusal,
     '</previous_refusal>',
@@ -2052,24 +2052,25 @@ const promptFor = (pbKey, refusal) => [
   ...taskBlock(),
 ].join('\n');
 
-// A return the schema accepts can still list no test case, and the tests step cannot start from that. It is asked
-// again here, inside this stage's tries; stage finish refuses whatever is still empty after them.
-async function enumerate() {
-  let refusal = null;
+// A return the schema accepts can still list no test case, and the tests step cannot start from that; a bug fix's return
+// can name no family. It is asked again here, inside this stage's tries, from round `from` on; stage finish refuses
+// whatever is still short after them. The task type comes from pb snapshot, so the first call cannot know it yet.
+async function enumerate({ from = 1, refusal: given = null, taskType } = {}) {
+  let refusal = given;
   let last;
-  for (let round = 1; round <= MAX_TRIES; round += 1) {
+  for (let round = from; round <= MAX_TRIES; round += 1) {
     const pbKey = buildKey({ stage, role, item: null, round, attempt: args.attempt });
     const label = buildLabel({ stage, phase: null, role, item: null, round });
     const result = await pbAgent(promptFor(pbKey, refusal), { agentType: `pairingbuddy:${role}`, label, schema: pinnedKey(RESULT_SCHEMA, pbKey) });
     last = { pbKey, label, result, tries: round };
     if (!Array.isArray(result?.scenarios)) return last;
-    refusal = scenariosProblem(result);
+    refusal = scenariosProblem(result, taskType);
     if (refusal === null) return last;
   }
   return { ...last, refusal };
 }
 
-const { pbKey, label, result, tries, refusal } = await enumerate();
+let { pbKey, label, result, tries, refusal } = await enumerate();
 
 // Still nothing to write tests from after every try: no lens reviews an empty list. Stage finish refuses it and names why.
 if (refusal !== null && refusal !== undefined) {
@@ -2078,7 +2079,18 @@ if (refusal !== null && refusal !== undefined) {
 }
 
 const snapshot = await runCommands(stage, ['snapshot'], { round: 1 });
-const { paths: corpus, rolledBack } = snapshotResult(snapshot);
+const { paths: corpus, taskType, rolledBack } = snapshotResult(snapshot);
+
+// A bug fix is fixed twice: its return names the family of the bug, or says why there is none. Asked again in the tries left.
+const familyShort = () => (Array.isArray(result?.scenarios) ? scenariosProblem(result, taskType) : null);
+const firstShort = familyShort();
+if (firstShort !== null && tries < MAX_TRIES) ({ pbKey, label, result, tries } = await enumerate({ from: tries + 1, refusal: firstShort, taskType }));
+// Still no family after every try: no lens reviews it. Stage finish refuses it and names why.
+const stillShort = familyShort();
+if (stillShort !== null) {
+  const runner = await runCommands(stage, ['stage finish'], { round: 2 });
+  return { started: true, review: null, result, pbKey, label, empty: stillShort, snapshot, runner };
+}
 
 // Spawns that are not lens agents: each enumerator try and the snapshot runner (already spawned) and the finishing runner (still to come).
 const reserved = tries + 2;
