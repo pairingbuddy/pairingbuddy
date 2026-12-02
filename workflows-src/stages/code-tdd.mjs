@@ -285,6 +285,11 @@ async function runCycles(ids, state, testsPath, refactors) {
     // pb keeps refusing GREEN as a test that may be wrong, and the step's tries run out into a stop that says so.
     if (green.sentBack !== undefined) {
       redDone = await redStep(id, testsPath, state.scenarios, green.sentBack);
+      // The rewritten test may pass at once, on code an earlier GREEN wrote: pb keeps it as covered, with no GREEN to run.
+      if (isCovered(redDone.relay)) {
+        covered.push(id);
+        continue;
+      }
       green = await greenStep(id, testsPath);
       if (green.sentBack !== undefined) throw new StageHalted('step-failed');
     }

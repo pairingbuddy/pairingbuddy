@@ -567,6 +567,33 @@ test("code-tdd a GREEN that pb sends back to RED reruns RED with the evidence, t
   assert.equal(result.stopReason, null);
 });
 
+// The live stop on 2026-12-01: GREEN was blocked by its own test file, pb sent the test back, and the rewritten test
+// passed at RED, so pb kept it as covered. Its GREEN has nothing left to do, so the cycle ends there.
+test("code-tdd a test the send-back RED leaves covered runs no GREEN and the next test goes on", async () => {
+  const { calls, result } = await runStage({
+    tests: [row("t1"), row("t2")],
+    runner: ([command]) => {
+      if (command === "checkpoint --step green --from code-tdd.implement-code.t1.r1.a1") return refused("send the test back to RED: GREEN said each time what in the test blocks it");
+      if (command === "checkpoint --step red --from code-tdd.implement-tests.t1.r2.a1") return { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, step: "red", committed: true, outcome: "covered" }) };
+      if (command.startsWith("checkpoint --step green --from code-tdd.implement-code.t1.")) return refused("test t1 is covered: it passed at RED after an earlier GREEN, so its GREEN is skipped");
+      return undefined;
+    },
+  });
+
+  assert.deepEqual(stepsOf(calls).slice(3, 11), [
+    "implement-tests code-tdd.implement-tests.t1.r1.a1",
+    "checkpoint --step red --from code-tdd.implement-tests.t1.r1.a1",
+    "implement-code code-tdd.implement-code.t1.r1.a1",
+    "checkpoint --step green --from code-tdd.implement-code.t1.r1.a1",
+    "implement-tests code-tdd.implement-tests.t1.r2.a1",
+    "checkpoint --step red --from code-tdd.implement-tests.t1.r2.a1",
+    "implement-tests code-tdd.implement-tests.t2.r1.a1",
+    "checkpoint --step red --from code-tdd.implement-tests.t2.r1.a1",
+  ]);
+  assert.equal(result.stopReason, null);
+  assert.deepEqual(result.covered, ["t1"]);
+});
+
 // GREEN leaves the test's own file as RED wrote it, so a test that needs that file changed is GREEN's to say, not to edit.
 test("code-tdd-green-is-told-to-name-a-needed-change-to-its-tests-own-file-in-ambiguity", async () => {
   const { calls } = await runStage({ tests: [row("t1")] });
