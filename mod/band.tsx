@@ -1,7 +1,6 @@
 import { fitBand, SEPARATOR } from '../shared-node/glance.mjs'
 import { barLines, goalGist, nextWords } from '../shared-node/end-state.mjs'
 import { tracerGoal } from '../shared-node/tracer-context.mjs'
-import { cutAtWord } from '../shared-node/lens-round.mjs'
 import { PHASES } from '../shared-node/labels.mjs'
 import { ACCENT_COLOUR, PHASE_COLOURS, STATUS_LOOKS } from './pane'
 import type { Segment, Tags } from './view'
@@ -28,18 +27,11 @@ export const bandColumns = (columns: number, hint: string = '') => columns - CON
 
 // The goal's gist for the band's first row: the whole goal when it fits beside the [-] control, else cut at the last clause
 // break, else the last word, that fits (never with "…"); undefined while no run names its goal. No room known cuts nothing.
-// The tracer the task belongs to leads it, its name cut first ("TB12 › <goal>" at the least).
+// The task leads; the tracer it belongs to follows as a short tail ("<goal> · TB12") only when the whole line fits.
 export function bandGoal(goal: string | undefined, columns: number, tracer?: string) {
   if (!goal || goal === '—') return undefined
   const room = columns > 0 ? columns - CONTROL_WIDTH : 0
-  const text = goal.trim().replace(/\s+/g, ' ')
-  const led = tracerGoal(tracer, text, room)
-  if (!tracer || !(room > 0) || [...led].length <= room) return goalGist(led, room)
-  // The tracer kept what it could; the goal has the rest, cut at a clause that keeps most of it, else at a word.
-  const lead = led.slice(0, led.length - text.length)
-  const left = room - [...lead].length
-  const gist = goalGist(text, left)
-  return lead + ([...gist].length * 2 >= left ? gist : cutAtWord(text, left))
+  return goalGist(tracerGoal(tracer, goal.trim().replace(/\s+/g, ' '), room), room)
 }
 
 const LIT = { color: ACCENT_COLOUR, bold: true }

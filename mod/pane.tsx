@@ -96,15 +96,17 @@ function testsParts({ progress, test }: Pick<View, 'progress' | 'test'>, width: 
   return lines
 }
 
-// The GOAL row leads, bold, on up to two lines, the tracer before the task; a dash until the run names its task.
+// The GOAL row leads, bold, on up to two lines: the task, then the tracer's id as a short tail; a dash until the run names its task.
 const GOAL_LINES = 2
 const WRAP_SLACK = 12
 function goalRows(view: View, columns: number) {
   const width = columns > 0 ? columns - LABEL_WIDTH : 0
   const goal = view.goal ?? EMPTY
-  // The tracer leads the task, cut first so the task keeps its two lines; a word-wrapped line can come short of the width.
+  // The tracer's tail is dropped first so the task keeps its two lines; a word-wrapped line can come short of the width.
   const led = goal === EMPTY ? goal : tracerGoal(view.goalTracer, goal, width > 0 ? GOAL_LINES * width - WRAP_SLACK : 0)
-  const lines = led === EMPTY ? [emptyLine()] : goalLines(led, width, GOAL_LINES).map((text: string) => [{ text, props: { bold: true } }])
+  const lines: Part[][] = led === EMPTY ? [emptyLine()] : goalLines(led, width, GOAL_LINES).map((text: string) => [{ text, props: { bold: true } }])
+  // A goal on one line leaves its second line to the task's gist, dim and cut at a word with an ellipsis.
+  if (lines.length === 1 && led !== EMPTY && view.taskGist && width > 0) lines.push([{ text: cutName(view.taskGist, width), props: { dimColor: true } }])
   return rowLines('GOAL', lines, FIRST_GLANCE_LABEL)
 }
 
