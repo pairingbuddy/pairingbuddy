@@ -25,6 +25,10 @@ const stage = 'code-safety-net';
 // snapshot after the removal.
 const CUT_ROUNDS = [3, 5, 6];
 const RESNAPSHOT_ROUND = 4;
+// The runner round that sends the run back, or stops it, when the suite was red before the first fix.
+const SUITE_RED_ROUND = 7;
+// The full suite runs with the snapshot, before any fix: pb snapshot names it red (suiteRed) when it failed.
+const SNAPSHOT_COMMANDS = ['test --full', 'snapshot'];
 
 // A test the human cut whose code is still in its file fails the full suite, so every fix would be refused for a failure
 // it did not cause. A tests fixer takes it out, pb checks it is gone and commits that, and the stage snapshots again so
@@ -55,7 +59,7 @@ async function removeCutTests(cutPresent) {
   return false;
 }
 
-let snapshot = await runCommands(stage, ['snapshot'], { round: 1 });
+let snapshot = await runCommands(stage, SNAPSHOT_COMMANDS, { round: 1 });
 let cutSpawns = 0;
 const { cutPresent } = snapshotResult(snapshot);
 if (cutPresent.length > 0) {
@@ -64,10 +68,21 @@ if (cutPresent.length > 0) {
     const runner = await runCommands(stage, ['stage stop step-failed'], { round: 2 });
     return { started: true, stopReason: 'step-failed', runner };
   }
-  snapshot = await runCommands(stage, ['snapshot'], { round: RESNAPSHOT_ROUND });
+  snapshot = await runCommands(stage, SNAPSHOT_COMMANDS, { round: RESNAPSHOT_ROUND });
   cutSpawns += 1;
 }
-const { paths: corpus, taskType, rolledBack } = snapshotResult(snapshot);
+const { paths: corpus, taskType, rolledBack, suiteRed } = snapshotResult(snapshot);
+
+// A red suite before the first fix means the build left a test failing, and every fix would fail on it. pb stage back
+// reruns the build, whose finish opens the failing tests again. With no build to rerun (pb refuses), the stage stops.
+if (suiteRed) {
+  const back = await runCommands(stage, ['stage back'], { round: SUITE_RED_ROUND });
+  const printed = back.result?.cli_exit_code === 0 ? relayedJson(back.result.cli_output ?? '') : null;
+  if (printed?.ok === true && printed.stop === undefined) return { started: true, stopReason: null, sentBack: printed.to, runner: back };
+  if (printed?.ok === true) return { started: true, stopReason: 'step-failed', runner: back };
+  const runner = await runCommands(stage, ['stage stop tests-red'], { round: 2 });
+  return { started: true, stopReason: 'tests-red', runner };
+}
 
 // Spawns that are not lens agents: the snapshot runner (already spawned), the docs agent and the finishing runner (still
 // to come), and any spent taking out a cut test.

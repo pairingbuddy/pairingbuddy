@@ -2405,10 +2405,17 @@ function stageBack(args) {
 // What the stop says when a stage sent back already ran again and still made nothing the next stage can use: it names that stage.
 function sentBackWords(stage, problem) {
   const why = `${plainName(stage)}: ${problem}`;
+  if (Object.hasOwn(SUITE_SENT_BACK_OPTIONS, stage)) {
+    const detail = `The ${plainName(stage)} step was sent back once and ran again, and ${problem} again: the failing tests are not ones that step could open again (a test outside this task's, or one it cannot mend).`;
+    return { why, detail, options: SUITE_SENT_BACK_OPTIONS[stage] };
+  }
   const detail = `The ${plainName(stage)} step was sent back once and ran again, and ${problem.replace(/^the /, "its ")} again.`;
   const options = ["Tell the session what the task needs (a case to test, or that it needs no new test), and it reruns the stage. pb stage fail clears the stop."];
   return { why, detail, options };
 }
+
+const SUITE_RED_OPTION = "Read the failing runs in /pb-report and tell the session what to change, or which test is wrong. pb stage fail clears the stop and the stage runs again. Do not try to fix pb from this session: report and wait.";
+const SUITE_SENT_BACK_OPTIONS = { "code-tdd": [SUITE_RED_OPTION] };
 
 const TEST_MAY_BE_WRONG = /^test \S+ is not GREEN, and the test may be wrong/;
 
@@ -2477,9 +2484,9 @@ async function tddRecheck(args) {
   const again = ledger.tests?.reopened?.stage === name && ledger.tests.reopened.attempt === attempt;
   const fixed = failing.filter((id) => (perTestOf(ledger, id).covered?.existing ?? []).length > 0);
   if (again || fixed.length > 0) {
-    const stop = recheckStop(failing, text, again ? "they were opened again once and still fail" : `${fixed.join(", ")} ${fixed.length === 1 ? "is" : "are"} covered only by existing tests, so there is no GREEN of this task to open again`);
-    updateLedger(path, (current) => ({ ...current, stop: { ...stop, seq: current.seq + 1 } }));
-    throw new Refusal(`the run stopped: ${stop.detail}`);
+    const words = recheckWords(failing, text, again ? "they were opened again once and still fail" : `${fixed.join(", ")} ${fixed.length === 1 ? "is" : "are"} covered only by existing tests, so there is no GREEN of this task to open again`);
+    updateLedger(path, (current) => ({ ...current, stop: { reason: `step-failed: ${words.detail}`, seq: current.seq + 1, code: "step-failed", ...words } }));
+    throw new Refusal(`the run stopped: ${words.detail}`);
   }
   updateLedger(path, (current) => {
     const seq = current.seq + 1;
@@ -2505,12 +2512,12 @@ async function recheckForFinish() {
 
 // The stop when the tests already done fail at the end of the build and opening them again did not help. pb's own
 // steps had their chance, so the human decides: the session reports and waits, and does not try to fix pb.
-function recheckStop(failing, text, why) {
+function recheckWords(failing, text, why) {
   const detail = `The tests already done fail at the end of the build (${failing.join(", ")}), and ${why}.`;
   const options = [
     "Read the failures in /pb-report and tell the session what to change, or that the test is wrong. pb stage fail clears the stop and the build runs again, keeping every test that passes. Do not try to fix pb from this session: report and wait.",
   ];
-  return { reason: `step-failed: ${detail}`, code: "step-failed", why: `${plainName("code-tdd")}: tests already done fail`, detail, options, output: text };
+  return { why: `${plainName("code-tdd")}: tests already done fail`, detail, options, output: text };
 }
 
 // What the refactor-apply stage cannot see for itself: the scope's issues as numbered steps, code issues first.
@@ -4022,8 +4029,12 @@ function snapshot(args) {
   if (ledger !== null && ledger.stage.name !== "") recordUntrackedAtStart(ledgerPath, root, ledger.stage);
   const taskType = ledger === null ? null : ledger.taskType;
   const suite = ledger !== null && isPublishRun(ledger) ? { suiteMissing: suiteMissingInRun(root, ledger) } : {};
-  return { ok: true, paths, taskType, rolledBack: ledger === null ? 0 : rolledBackCount(ledger, ledger.stage.name), cutPresent: ledger === null ? [] : cutTestRows(root, ledger), ...suite };
+  const red = ledger !== null && suiteRedAtStage(ledger) ? { suiteRed: true } : {};
+  return { ok: true, paths, taskType, rolledBack: ledger === null ? 0 : rolledBackCount(ledger, ledger.stage.name), cutPresent: ledger === null ? [] : cutTestRows(root, ledger), ...suite, ...red };
 }
+
+// The full suite this stage attempt ran before its first fix failed (judged against the task's baseline).
+const suiteRedAtStage = ({ tests, stage }) => tests?.full?.passed === false && tests.full.stage === stage.name && tests.full.attempt === stage.attempt;
 
 // Whether the publish run still has to run the full suite: no suite the unit or this run recorded ran on HEAD's content.
 // The draft stage reads it from pb snapshot and runs the suite itself, so pb publish finds one there.

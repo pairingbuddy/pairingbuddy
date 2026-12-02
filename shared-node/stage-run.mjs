@@ -103,8 +103,17 @@ function standingScenariosProblem({ artifactsDir, ledger }) {
 // from does not finish its own stage, so the stop lands on the stage that failed and names it.
 const HANDOFFS = { "enumerate-scenarios-and-test-cases": standingScenariosProblem };
 
+// The full suite the stage after the build ran before its first fix, at this attempt, failed: the build left a test
+// failing, and every fix after it would fail on that. The build runs again, and its finish opens the failing tests.
+function suiteRedProblem({ ledger }) {
+  const full = ledger.tests?.full;
+  if (full?.passed !== false || full.stage !== ledger.stage?.name || full.attempt !== ledger.stage?.attempt) return null;
+  const failed = (full.runs ?? []).filter(({ exitCode, timedOut }) => exitCode !== 0 || timedOut).length;
+  return `the full suite fails before the first fix (${failed} ${failed === 1 ? "run" : "runs"} failed), so the build left a test failing`;
+}
+
 // The same checks by the stage that made the return: why the stage after it cannot use what it stands with, or null.
-const STAGE_HANDOFFS = { "code-scenarios": standingScenariosProblem };
+const STAGE_HANDOFFS = { "code-scenarios": standingScenariosProblem, "code-tdd": suiteRedProblem };
 
 export const handoffProblem = (stage, artifactsDir, ledger) => (Object.hasOwn(STAGE_HANDOFFS, stage) ? STAGE_HANDOFFS[stage]({ artifactsDir, ledger }) : null);
 
