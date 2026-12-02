@@ -9,7 +9,7 @@ import { tracerOf } from '../shared-node/tracer-context.mjs'
 import { plainName } from '../shared-node/plain-names.mjs'
 import { questionsLine } from '../shared-node/questions.mjs'
 import { cycleMarker, progressRow, shortName, stepAge, testCounts } from '../shared-node/now-building.mjs'
-import { doneStatus, endRows, goalOf, isUnitDone, nextUnitOf, prTitleOf, safetyNetRound } from '../shared-node/end-state.mjs'
+import { doneStatus, endRows, goalOf, isUnitDone, taskGist, nextUnitOf, prTitleOf, safetyNetRound } from '../shared-node/end-state.mjs'
 import type { Inputs, Ledger, OpenUnit } from './inputs'
 import { QUESTION_COLOUR, STATUS_LOOKS } from './pane'
 
@@ -52,7 +52,9 @@ export type View = {
   lensRound?: LensRound
   // The GOAL row: the task's first sentence from the moment the run knows its task, else a dash.
   goal: string
-  // The tracer bullet heading over the plan task the goal names, which the GOAL row and the band name before it.
+  // The first sentence of the task's description, drawn dim under a GOAL that keeps to one line; absent with none.
+  taskGist?: string
+  // The tracer bullet heading over the plan task the goal names, which the GOAL row and the band name as a short tail.
   goalTracer?: string
   // The STATUS row: what state the run is in (working, needs you, stopped, done, or quiet) and what about.
   status: Status
@@ -286,10 +288,11 @@ const goalText = ({ codeRun, ledger }: Inputs) => goalOf(codeRun?.task ?? ledger
 
 // The tracer over the plan task the goal names: the plan task the ledger names, else the task's first line (a publish run
 // keeps the code run's task).
-function goalTracer({ plan, codeRun, ledger }: Inputs): Pick<View, 'goalTracer'> {
+function goalTracer({ plan, codeRun, ledger }: Inputs): Pick<View, 'goalTracer' | 'taskGist'> {
   const titles = [ledger?.plan?.title, (codeRun?.task ?? ledger?.task)?.split('\n')[0]?.trim()]
   const tracer = titles.map(title => (title ? tracerOf(plan, title) : null)).find(Boolean)
-  return tracer ? { goalTracer: tracer } : {}
+  const gist = taskGist(codeRun?.task ?? ledger?.task)
+  return { ...(tracer ? { goalTracer: tracer } : {}), ...(gist ? { taskGist: gist } : {}) }
 }
 
 // The end rows once the task is done; while no stage runs, the work is finished and its review is told as one summary.
