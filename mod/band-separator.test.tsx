@@ -42,6 +42,8 @@ test('band-separator-keeps-existing-texts-and-single-content-line', async ($, on
   await draw('running-narrow', 30)
   run.serve(waiting)
   await $.session.start({ cwd: ROOT, surface: null, isInteractive: true })
+  // The person closed the pane the question opened, so the band carries it.
+  run.shown.clear()
   await draw('needs-you', 200)
 
   const expected = (ledger: any) => statusFirst(glance({ ledger, spawns: [], tests: [], now: 0 }).band).map((segment: any) => segment.text as string)

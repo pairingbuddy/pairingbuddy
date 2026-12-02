@@ -56,6 +56,8 @@ test('the-band-leads-with-done-and-ready-for-the-next-task', async ($, on) => {
   await clock.advance(POLL_MS)
   run.serve(null)
   await clock.advance(POLL_MS)
+  // The person closed the pane the alert opened, so the band carries the run (with it shown, the band repeats nothing).
+  run.shown.clear()
 
   const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
   const [head, rest] = (await band.findAll({ type: 'Text' })).filter((node: any) => !isSeparatorRule(node) && !isGoalRow(node))

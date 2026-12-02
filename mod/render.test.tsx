@@ -134,8 +134,10 @@ test('the commands hint is lowest priority: a narrow band drops whole commands f
 
 test('at 75 columns a standing stop has its bar whole and the details row under it fits with the hint only if it still fits', async ($, on) => {
   const COLUMNS = 75
-  bandEngine(on, stopped({ code: 'step-failed' }))
+  const run = bandEngine(on, stopped({ code: 'step-failed' }))
   await start($)
+  // The person closed the pane the stop opened, so the band carries the bar.
+  run.shown.clear()
 
   const shown = await bandTexts($, { bodyColumns: COLUMNS })
 
@@ -248,9 +250,12 @@ test('needs-you-and-stop-use-warning-or-error: a needs-you gate draws in warning
   const starting = (nodes: { text: string }[], prefix: string) => nodes.find(node => node.text.startsWith(prefix))!
 
   await start($)
+  // Each band is read with the pane closed: with it shown, the pane's bar carries the alert and the band repeats nothing.
+  run.shown.clear()
   const gateBand = await nodes(band)
   run.serve(stopped({ code: 'step-failed' }))
   await $.session.start({ cwd: ROOT, surface: null, isInteractive: true })
+  run.shown.clear()
   const stopBand = await nodes(band)
   const stopPane = await nodes(PANE)
 
@@ -264,8 +269,9 @@ test('needs-you-and-stop-use-warning-or-error: a needs-you gate draws in warning
 
 test('band-leads-with-needs-you-at-a-gate', async ($, on) => {
   const waiting = { ...BETWEEN_SCENARIOS_AND_TDD, needsHuman: { gate: 'G:scenarios', reason: 'the human decides', seq: 6 } }
-  bandEngine(on, waiting)
+  const run = bandEngine(on, waiting)
   await start($)
+  run.shown.clear()
 
   const band = await $.ui.mount({ ...BAND, props: { ...BAND.props, bodyColumns: 200 }, surface: 'terminal' })
   const nodes = (await band.findAll({ type: 'Text' })).filter((node: any) => !isSeparatorRule(node) && !isGoalRow(node) && !isBarPad(node))

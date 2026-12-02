@@ -51,7 +51,7 @@ test('units appear nested under their tracer, in plan order, each with its task 
 
   expect(lines, 'the PLAN rows: each tracer, its units nested one step in, each unit\'s tasks under it in plan order, ✓ for ticked and ○ for unticked').toEqual([
     'PLAN     Tracer 1: Cart',
-    '           Tracer 1: Cart',
+    '           unit',
     '             ✓ Task 1: Add an item',
     '             ○ Task 2: Remove an item',
     '         Tracer 2: Checkout',
@@ -106,26 +106,26 @@ test('each unit shows the state unitStates gives it: to do, hand-ticked, unpubli
 
   expect(lines, 'every unit row ends with the state unitStates gives that unit, each state shown once').toEqual([
     'PLAN     Tracer 1: Fresh',
-    '           Tracer 1: Fresh · to do',
+    '           unit · to do',
     '             ○ Task 1: Start',
     '         Tracer 2: Halfway',
-    '           Tracer 2: Halfway · hand-ticked',
+    '           unit · hand-ticked',
     '             ✓ Task 2: Ticked by hand',
     '             ○ Task 3: Still to do',
     '         Tracer 3: Done',
-    '           Tracer 3: Done · pull request not opened yet',
+    '           unit · pull request not opened yet',
     '             branch feat/done',
     '             base main',
     '             ✓ Task 4: Built',
     '         Tracer 4: Sent',
-    '           Tracer 4: Sent · published',
+    '           unit · published',
     '             PR https://github.com/acme/shop/pull/7',
     '             ✓ Task 5: Shipped',
     '         Tracer 5: Taken',
-    '           Tracer 5: Taken · accepted',
+    '           unit · accepted',
     '             ✓ Task 6: Old work',
     '         Tracer 6: Old',
-    '           Tracer 6: Old · legacy',
+    '           unit · legacy',
     '             ✓ Task 7: Before pb',
   ])
 })
@@ -139,9 +139,9 @@ test('while the publish run writes the open unit\'s pull request, the unit says 
   await start($)
   await rig.clock.advance(POLL_MS * 2)
 
-  const unitRow = planRows(await paneLines($)).find(line => line.includes('Tracer 3: Done ·'))
+  const unitRow = planRows(await paneLines($)).find(line => line.includes('unit ·') && line.includes('pull request'))
 
-  expect(unitRow).toBe('           Tracer 3: Done · writing the pull request')
+  expect(unitRow).toBe('           unit · writing the pull request')
 })
 
 const RECEIPT_DEPENDS_ON_PAY = [
@@ -299,7 +299,7 @@ test('when parsePlan reports problems, the view shows them instead of hiding the
 
   expect(lines, 'the well-formed Tracer 1 renders as a tree, then, after it, one row with the problem parsePlan reports for the stray task').toEqual([
     'PLAN     Tracer 1: Cart',
-    '           Tracer 1: Cart',
+    '           unit',
     '             ○ Task 1: Add an item',
     '         the task "Task 9: Stray" is not under a tracer',
   ])
@@ -322,7 +322,7 @@ test('an unchecked [HUMAN] task shows as waiting on a person, with its title', a
 
   expect(lines, 'Launch has its task to do and no record; its unchecked [HUMAN] task keeps its title and its row ends with "waiting on a person"').toEqual([
     'PLAN     Tracer 1: Launch',
-    '           Tracer 1: Launch · to do',
+    '           unit · to do',
     '             ○ Task 1: [HUMAN] Approve the pricing page · waiting on a person',
   ])
 })
@@ -335,7 +335,7 @@ test('a ticked [HUMAN] task no longer shows as waiting', async ($, on) => {
 
   expect(lines, 'the ticked [HUMAN] task keeps its title with a tick and no "waiting on a person" ending').toEqual([
     'PLAN     Tracer 1: Launch',
-    '           Tracer 1: Launch · legacy',
+    '           unit · legacy',
     '             ✓ Task 1: [HUMAN] Approve the pricing page',
   ])
 })
@@ -349,7 +349,7 @@ test('an unchecked agent task is not shown as waiting on a person', async ($, on
 
   expect(lines, 'the unchecked agent task is drawn unticked with its title and no "waiting on a person" ending').toEqual([
     'PLAN     Tracer 1: Launch',
-    '           Tracer 1: Launch',
+    '           unit',
     '             ○ Task 1: Build the pricing page',
   ])
 })
@@ -435,12 +435,12 @@ test('the task the live run is building is marked in progress, lit as the runnin
   const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
   const texts: any[] = await pane.findAll({ type: 'Text' })
   await pane.unmount()
-  const building = texts.find(node => String(node.text ?? '').includes('▸ Task 2: Remove an item'))
+  const building = texts.find(node => String(node.text ?? '').includes('▸ Task 2'))
 
-  expect(lines.slice(1, 4), 'Task 2 reads ▸, as the running step does; Task 4, not started, keeps ○').toEqual([
-    '           Tracer 1: Cart',
+  expect(lines.slice(1, 4), 'Task 2 reads ▸, as the running step does, by its id alone (GOAL has its title); Task 4, not started, keeps ○').toEqual([
+    '           unit',
     '             ✓ Task 1: Add an item',
-    '             ▸ Task 2: Remove an item',
+    '             ▸ Task 2',
   ])
   expect(lines.at(-1)).toBe('             ○ Task 4: Send receipt')
   expect(building?.props, 'in the accent, bold, as STEPS draws its ▸ line').toMatchObject({ color: ACCENT_COLOUR, bold: true })

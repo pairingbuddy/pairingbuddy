@@ -7,7 +7,7 @@ import { Pane } from './pane'
 import { openReport, reportLine } from './report'
 import { openPlan, planLine } from './plan-page'
 import { runQuestions } from './pb-questions'
-import { PANE_ID, type PbToggle, togglePane } from './pane-open'
+import { PANE_ID, type PbToggle, paneShown, togglePane } from './pane-open'
 import { buildEndedView, buildView, type Tags, type View } from './view'
 
 // The same key the poller writes (INPUTS in ./poll); the kit's scan reads the atom's literals from this file.
@@ -162,9 +162,10 @@ export const register: Register = (on, options) => {
     return next(e)
   })
 
-  on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => drawGlance($, e, next, spawns, calls, ({ Box, Text }, { band, goal, goalTracer, running, waiting, ended, done, between, planNext }) => (
-    <Band Box={Box} Text={Text} band={band} goal={goal} goalTracer={goalTracer} running={running} waiting={waiting} ended={ended} done={done} between={between} next={planNext} columns={e.props.bodyColumns} />
-  )))
+  // The band reads whether the pane is shown above it: then it repeats nothing the pane says.
+  on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => (e.props as { hasSurvey?: boolean }).hasSurvey ? next(e) : paneShown($).then(shown => drawGlance($, e, next, spawns, calls, ({ Box, Text }, { band, goal, goalTracer, running, waiting, ended, done, between, planNext }) => (
+    <Band Box={Box} Text={Text} band={band} goal={goal} goalTracer={goalTracer} running={running} waiting={waiting} ended={ended} done={done} between={between} next={planNext} columns={e.props.bodyColumns} paneShown={shown} />
+  ))))
 
   on('ui.render', { component: 'Pane', requestId: PANE_ID }, ($, e, next) => drawGlance($, e, next, spawns, calls, ({ Box, Text }, view, _opened, note) => (
     <Pane

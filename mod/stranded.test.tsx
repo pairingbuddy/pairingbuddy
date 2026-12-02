@@ -14,10 +14,11 @@ const statusOf = (lines: string[]) => firstGlance(lines)[0]
 
 // The run as SNAPSHOT_RUNNING left it (its ledger last written at epoch 0), seen this many minutes after its stage started.
 async function seenAfter($: any, on: Function, minutes: number, open?: () => unknown) {
-  engine(on, SNAPSHOT_RUNNING, open)
+  const run = engine(on, SNAPSHOT_RUNNING, open)
   const clock = mock.clock(on, { now: STARTED + minutes * MINUTE })
   await start($)
   await clock.advance(POLL_MS)
+  return run
 }
 
 test('a stage whose session is gone reads as stopped in red: take over the run', async ($, on) => {
@@ -89,11 +90,14 @@ test('while stranded the SPENT time stops at the last move and says it is paused
   expect(band, `the band says the same: ${band}`).toContain('0:00 paused · 0 agents')
 })
 
-test('the band keeps what it needs once the alert opened the pane', async ($, on) => {
-  await seenAfter($, on, 11)
+test('the band leaves the stop to the pane the alert opened, and asks for the human once it is closed', async ($, on) => {
+  const run = await seenAfter($, on, 11)
 
+  const whileShown = (await bandTexts($, { bodyColumns: 120 })).join('')
+  run.shown.clear()
   const row = (await bandTexts($, { bodyColumns: 120 })).join('')
 
+  expect(whileShown, `the pane's bar has the stop: ${whileShown}`).not.toContain('STOPPED')
   expect(row, `the band asks for the human, not "opened details": ${row}`).toMatch(/^✗ STOPPED · take over the run/)
 })
 

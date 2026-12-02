@@ -57,6 +57,8 @@ test('the-goal-has-a-row-of-its-own-between-steps-and-after-the-run-the-bar-take
   for (const [name, ledger] of states) {
     run.serve(ledger)
     await clock.advance(POLL_MS)
+    // The person closed the pane a question opened: with it shown, the band repeats nothing the pane says.
+    run.shown.clear()
     shown[name] = await bandRows($)
   }
 

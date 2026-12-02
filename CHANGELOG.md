@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The pane's GOAL and the band lead with the task being built, then the tracer bullet's id as a short tail ("Task 32: … · TB12"), the first thing cut when space runs out; the tracer's full name is on /pb-plan. A GOAL that keeps to one line shows the first sentence of the task's description under it, dim and cut with an ellipsis.
+- One fact in one place on screen. While the pane is shown, the band under it repeats nothing the pane says (task, step, time, questions, a stop's bar) and keeps only the commands; with the pane closed it leads with the task. The pane's WHY row opens on what the stop bar does not already say, PLAN names the task being built by its id (GOAL has its title), and a unit named as its tracer reads "unit" under it.
+
 ### Fixed
 
 - The task report's NEEDS YOU no longer piles up stale entries (pb's own build, 2026-12-02: the report of the fifth plan task in a unit listed 122 entries, now 3):
