@@ -1,0 +1,41 @@
+// Scenario no-repeat: one fact is shown in one place. While the pane is shown, the band below it says nothing the pane
+// already says (the task, the step, the time, the questions); with the pane closed, the band leads with the task.
+import { expect, test } from 'claude-code/testing'
+import { PLAN_PATH, paneLines, setupPlanReplay } from './testing/replay'
+import { BAND, LEDGER_PATH, SNAPSHOT_RUNNING, isSeparatorRule, start } from './testing/band'
+import { PANE_ID } from './pane-open'
+import { POLL_MS } from './poll'
+
+type Harness = Parameters<typeof paneLines>[0]
+type On = Parameters<typeof setupPlanReplay>[0]
+
+const TASK_TITLE = 'Task 32: Fetch the dependencies from the lockfile alone'
+const PLAN = ['# Build speed', '', '## Tasks', '', '### TB12: CI stack 4: image build cost', '', `- [ ] ${TASK_TITLE}`, ''].join('\n')
+
+async function screen($: Harness, on: On, paneShown: boolean) {
+  const { rig } = setupPlanReplay(on, PLAN)
+  on('ui.panes', () => ({ value: paneShown ? [{ id: PANE_ID, title: 'Pairing Buddy', isShown: true, isFocused: false, isPlaced: true }] : [] }))
+  rig.served.set(LEDGER_PATH, JSON.stringify({ ...SNAPSHOT_RUNNING, task: `${TASK_TITLE}.\n\nSteps follow.`, plan: { path: PLAN_PATH, title: TASK_TITLE } }))
+  await start($)
+  await rig.clock.advance(POLL_MS * 2)
+  const pane = await paneLines($, { bodyColumns: 120 })
+  const band = await $.ui.mount({ ...BAND, props: { ...BAND.props, bodyColumns: 120 }, surface: 'terminal' })
+  const texts = (await band.findAll({ type: 'Text' })).filter((node: any) => !isSeparatorRule(node)).map((node: any) => node.text as string)
+  await band.unmount()
+  return { pane, band: texts.join('') }
+}
+
+// The parts a line is made of: its " · " and " | " separated pieces, long enough to be a fact rather than a word.
+const facts = (text: string) => text.split(/ · | \| |\s{2,}/).map(part => part.trim()).filter(part => part.length >= 8)
+
+test('with-the-pane-shown-the-band-repeats-nothing-the-pane-says', async ($, on) => {
+  const { pane, band } = await screen($, on, true)
+  const paneText = pane.join('\n')
+  expect(band, 'the task is on GOAL').not.toContain('Task 32')
+  for (const fact of facts(band)) expect(paneText.includes(fact), `the band repeats "${fact}"`).toBe(false)
+})
+
+test('with-the-pane-closed-the-band-leads-with-the-task', async ($, on) => {
+  const { band } = await screen($, on, false)
+  expect(band.startsWith(`${TASK_TITLE} · TB12`), band).toBe(true)
+})

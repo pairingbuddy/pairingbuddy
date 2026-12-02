@@ -85,7 +85,8 @@ export function barRows(segment: Segment, room: number): string[][] {
 }
 
 // While a stage is active or a question waits, only the segments that fit; otherwise the quiet line. The commands hint follows.
-export function Band({ Box, Text, band, goal, goalTracer, columns, running, waiting, ended, done, between, next }: Pick<Tags, 'Box' | 'Text'> & {
+export function Band({ Box, Text, band, goal, goalTracer, columns, running, waiting, ended, done, between, next, paneShown }: Pick<Tags, 'Box' | 'Text'> & {
+  paneShown?: boolean
   band: Segment[]
   goal?: string
   goalTracer?: string
@@ -97,6 +98,18 @@ export function Band({ Box, Text, band, goal, goalTracer, columns, running, wait
   between?: string
   next?: string
 }) {
+  // The pane above says the task, the step, the time, the questions and any stop: the band repeats none of it, only the
+  // commands the pane does not name.
+  if (paneShown) {
+    const room = columns > 0 ? columns - CONTROL_WIDTH : Infinity
+    const hintText = HINTS.find(form => form.length <= room) ?? ''
+    return (
+      <Box flexDirection="column">
+      <Text key="rule" dimColor>{rule(columns)}</Text>
+      <Text key="quiet" dimColor wrap="truncate-end">{hintText}</Text>
+      </Box>
+    )
+  }
   // A question or a stop leads with what it needs or why, also once the alert opened the pane: the band is what a human
   // cycling sessions reads, and "opened details" told them nothing (live check, 2026-11-22).
   // A loud state takes a row of its own, a bar the band's whole width; the details and the commands go under it.
