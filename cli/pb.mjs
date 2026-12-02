@@ -3926,9 +3926,15 @@ function conventionPaths(root) {
 const readArtifact = (root, key) => JSON.parse(readFileSync(join(artifactsDirOf(root), `${key}.json`), "utf8"));
 
 // The paths a fix's artifact lists, checked and de-duplicated.
+// A return pb refused for being missing or broken lists nothing, so its rollback has no paths of its own to undo.
 function pathsOfArtifact(root, key) {
-  const artifact = readArtifact(root, key);
-  return [...new Set(artifact.files_changed.map((listed) => checkedPath(root, listed)))];
+  let artifact;
+  try {
+    artifact = readArtifact(root, key);
+  } catch {
+    return [];
+  }
+  return Array.isArray(artifact?.files_changed) ? [...new Set(artifact.files_changed.map((listed) => checkedPath(root, listed)))] : [];
 }
 
 // Where this stage's rollback refs live, under the unit's own ref prefix.
@@ -4026,9 +4032,13 @@ function rollbackArtifact(root, key) {
   renameSync(join(artifactsDirOf(root), `${key}.json`), join(rejected, `${key}.json`));
 }
 
-// A fix's approach as its artifact states it.
+// A fix's approach as its artifact states it; a fix with no readable return states none.
 function approachOf(root, key) {
-  return String(readArtifact(root, key).approach ?? "");
+  try {
+    return String(readArtifact(root, key).approach ?? "");
+  } catch {
+    return "";
+  }
 }
 
 // A fix repeats when its approach, normalized, equals one an earlier rolled-back fix of the same stage and item tried.
@@ -4122,7 +4132,8 @@ function rollback(args) {
     commit: { wrong: () => checkerAccount(root, parts), undo: () => rollbackCommitted(root, { key, prefix, sha: record.sha }) },
     red: { wrong: () => failedRunsExcerpts(ledger.tests.checkpoint), undo: () => rollbackUncommitted(root, { key, prefix, paths: own }) },
     // The hook's own words tell the next fixer what to change, as the failing runs do for a red fix.
-    hook: { wrong: () => `${refusal.source === "return" ? "pb refused the fix's return" : "The commit hook refused the fix"}:\n${refusal.output}`, undo: () => rollbackUncommitted(root, { key, prefix, paths: own }) },
+    // A refused return that changed none of its own paths (it changed nothing, or there was no return) is record-only.
+    hook: { wrong: () => `${refusal.source === "return" ? "pb refused the fix's return" : "The commit hook refused the fix"}:\n${refusal.output}`, undo: () => (ownChanged ? rollbackUncommitted(root, { key, prefix, paths: own }) : { ...none, base: headOf(root) }) },
     repeated: {
       wrong: () => `The fix repeated an approach already rolled back for this group: ${repeated}`,
       // Nothing of its own is dirty: record only, with the base at HEAD.
