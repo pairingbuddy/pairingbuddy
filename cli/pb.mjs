@@ -9,7 +9,7 @@ import { basename, dirname, isAbsolute, join, posix, relative, resolve } from "n
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 
-import { REFACTOR_CODE_ROLE, REFACTOR_TESTS_ROLE, CheckpointRefused, OwnTestFileChanged, isRetype, CheckpointStopped, CommitHookRefused, assertCurrentKey, assertKeyIsCurrent, branchOf, checkedPath, checkpointVerbSteps, commitPaths, diffOfCommit, fileAtCommit, headOf, treeOfCommit, workingTreeOf, isCheckpointCall, isKey, isOnHead, parseRollbackArgs, planCommit, remainingFiles, stepCommitType, stepRoles, stepRunsFor, taskTypesOfStep, typesByPaths, untrackedFiles, writesDiff } from "../shared-node/checkpoint.mjs";
+import { REFACTOR_CODE_ROLE, REFACTOR_TESTS_ROLE, CheckpointRefused, OwnTestFileChanged, OutsideStepScope, isRetype, CheckpointStopped, CommitHookRefused, assertCurrentKey, assertKeyIsCurrent, branchOf, checkedPath, checkpointVerbSteps, commitPaths, diffOfCommit, fileAtCommit, headOf, treeOfCommit, workingTreeOf, isCheckpointCall, isKey, isOnHead, parseRollbackArgs, planCommit, remainingFiles, stepCommitType, stepRoles, stepRunsFor, taskTypesOfStep, typesByPaths, untrackedFiles, writesDiff } from "../shared-node/checkpoint.mjs";
 import { repeatAfterPass, repeatingNode } from "../shared-node/repeat.mjs";
 import { gateFacts } from "../shared-node/gate-facts.mjs";
 import { baselineFailures, judgedRecord } from "../shared-node/baseline.mjs";
@@ -1870,34 +1870,53 @@ const saidText = (text) => (typeof text === "string" ? text.trim() : "");
 
 // GREEN's ambiguity names the change its test needs. Without it, the first such try of an attempt is refused as GREEN's
 // own mistake, and a second one sends the test back all the same: two code writers found no way round the test's file.
-function sendBackForOwnFile({ root, key, path, ledger }, { test_id: id, test_file: testFile }, refusal) {
+function sendBackForOwnFile(context, { test_id: id, test_file: testFile }, refusal) {
+  const { root, key, path, ledger } = context;
   const entry = perTestOf(ledger, id);
   const { ambiguity, notes } = readReturnOf(root, key);
   const said = saidText(ambiguity) || saidText(notes);
+  // GREEN's own mistake: the test file goes back as RED committed it, so the retry is not refused for it again.
+  const putTestFileBack = () => { refusal.message += undoneText(putAwayTries(context, [posix.normalize(testFile)])); };
   if (entry.sentBackToRed !== undefined) {
-    if (said === "") return;
+    if (said === "") return putTestFileBack();
     throw new Refusal(`test ${id} is not GREEN, and the test may be wrong: it still cannot pass without a change to its own file ${testFile}, after it was sent back to RED once, so nothing was committed. GREEN said: ${said}`);
   }
   const attempt = { stage: ledger.stage.name, attempt: ledger.stage.attempt };
   const again = entry.ownFileRefused?.stage === attempt.stage && entry.ownFileRefused?.attempt === attempt.attempt;
   if (saidText(ambiguity) === "" && !again) {
     updateLedger(path, (current) => withPerTest(current, id, { ...perTestOf(current, id), ownFileRefused: attempt }));
-    return;
+    return putTestFileBack();
   }
   const evidence = said === "" ? "GREEN gave no reason." : `GREEN said: ${said}`;
+  const undone = putAwayTries(context);
   updateLedger(path, (current) => {
     const { green: _void, ownFileRefused: _done, ...kept } = perTestOf(current, id);
-    return withPerTest(current, id, { ...kept, red: { ...kept.red, done: false }, sentBackToRed: { count: 1, seq: current.seq + 1, evidence, ownFile: testFile } });
+    return withPerTest(current, id, { ...kept, red: { ...kept.red, done: false }, sentBackToRed: { count: 1, seq: current.seq + 1, evidence, ownFile: testFile, ...undoneRecord(undone) } });
   });
-  throw new Refusal(`${SEND_BACK_TO_RED}: test ${id} cannot pass without a change to its own file ${testFile}, which only RED writes (${refusal.message}). Make that change in the test's file as RED, so the test still fails only for the missing behaviour. ${evidence}`);
+  throw new Refusal(`${SEND_BACK_TO_RED}: test ${id} cannot pass without a change to its own file ${testFile}, which only RED writes (${refusal.message}). Make that change in the test's file as RED, so the test still fails only for the missing behaviour. ${evidence}${undoneText(undone)}`);
 }
+
+// A refused try's changes, put away before another step starts on the tree: every dirty path but the untracked files the
+// stage found as it started, kept under the next rollback ref (git diff HEAD <ref> shows them), so nothing is lost and
+// the next step starts from the last commit. Returns null when nothing was dirty.
+function putAwayTries({ root, key, ledger, branch }, only = null) {
+  const { kept } = untrackedSinceStart(root, ledger, ledger.stage);
+  const dirty = remainingFiles(root).filter((p) => !kept.includes(p) && (only === null || only.includes(p)));
+  if (dirty.length === 0) return null;
+  const { ref } = rollbackUncommitted(root, { key, prefix: rollbackPrefix(branch ?? currentBranch(root), ledger.stage.name), paths: dirty });
+  return { ref, paths: dirty };
+}
+
+const undoneRecord = (undone) => (undone === null ? {} : { undone });
+const undoneText = (undone) => (undone === null ? "" : ` The refused tries' changes were put back to the last commit and kept at ${undone.ref} (git diff HEAD ${undone.ref} shows them): ${undone.paths.join(", ")}.`);
 
 // The line the workflow reads to send a test back to RED: only the CLI's own first words count, as with a stop.
 export const SEND_BACK_TO_RED = "send the test back to RED";
 
 // Two GREEN tries of this attempt that failed the same way, whatever code each wrote, point at the test, not the code:
 // its RED opens again, the GREEN tries are void, and the refusal carries the evidence for the test writer. Once per test.
-function sendBackWhenStuck({ path, ledger }, id, entry, record, run) {
+function sendBackWhenStuck(context, id, entry, record, run) {
+  const { path, ledger } = context;
   const earlier = entry.green;
   const sameAttempt = earlier?.stage === ledger.stage.name && earlier?.attempt === ledger.stage.attempt;
   const sameWay = sameAttempt && failedTheSameWay(earlier, record);
@@ -1907,12 +1926,13 @@ function sendBackWhenStuck({ path, ledger }, id, entry, record, run) {
   if (entry.sentBackToRed !== undefined) {
     throw new Refusal(`test ${id} is not GREEN, and the test may be wrong: it was sent back to RED once and still ${sameWay ? "fails the same way whatever the code does" : "blocks GREEN, as GREEN said again"} (exit ${run.exitCode}), so nothing was committed. Its output:\n${evidence}`);
   }
+  const undone = putAwayTries(context);
   updateLedger(path, (current) => {
     const { green: _void, ...kept } = perTestOf(current, id);
-    return withPerTest(current, id, { ...kept, red: { ...kept.red, done: false }, sentBackToRed: { count: 1, seq: current.seq + 1, evidence } });
+    return withPerTest(current, id, { ...kept, red: { ...kept.red, done: false }, sentBackToRed: { count: 1, seq: current.seq + 1, evidence, ...undoneRecord(undone) } });
   });
-  if (!sameWay) throw new Refusal(`${SEND_BACK_TO_RED}: test ${id} is not GREEN on two tries, and GREEN said each time what in the test blocks it, so check the test against what GREEN says. Rewrite the test so it fails only for the missing behaviour. ${evidence}`);
-  throw new Refusal(`${SEND_BACK_TO_RED}: test ${id} fails the same way whatever the code does, on two GREEN tries (exit ${run.exitCode}), so check the test's setup: it may fail before the code under test runs. Rewrite the test so it fails only for the missing behaviour. Its output:\n${evidence}`);
+  if (!sameWay) throw new Refusal(`${SEND_BACK_TO_RED}: test ${id} is not GREEN on two tries, and GREEN said each time what in the test blocks it, so check the test against what GREEN says. Rewrite the test so it fails only for the missing behaviour. ${evidence}${undoneText(undone)}`);
+  throw new Refusal(`${SEND_BACK_TO_RED}: test ${id} fails the same way whatever the code does, on two GREEN tries (exit ${run.exitCode}), so check the test's setup: it may fail before the code under test runs. Rewrite the test so it fails only for the missing behaviour. Its output:\n${evidence}${undoneText(undone)}`);
 }
 
 // A test covered by existing tests has no test of its own left: those existing tests are what checks it.
@@ -2109,12 +2129,18 @@ async function checkpoint(args) {
     return done;
   } catch (e) {
     if (!(e instanceof Refusal || e instanceof CheckpointRefused)) throw e;
+    if (e instanceof OutsideStepScope && SCOPED_STEPS.has(step)) e.message += undoneText(putAwayTries({ step, key, root, path, ledger, branch }, e.paths));
     const blocked = noteRefusal(path, step, key, e.message, BLOCKER_STEPS.has(step) ? returnAmbiguity(root, key) : "");
     if (blocked !== null && step === "refactor") return leaveRefactorAsIs({ step, key, root, path, branch, ledger }, blocked);
     if (blocked !== null) stopBlocked(path, { step, key }, blocked);
     throw e;
   }
 }
+
+// Steps with a place of their own (the test directory, a spike unit's working_directory): a file they list outside it can
+// never be theirs to commit, so a refused try's such files are put away before the retry, which would stumble on them
+// again. A refactor fixer is left out: its group has pb rollback.
+const SCOPED_STEPS = new Set(["placeholders", "red", "spike-unit"]);
 
 // A cycle's refactor is a tidy, not the task: findings a fixer twice says it cannot fix are left as is rather than
 // stopping the run. Both tries' changes are undone (kept under a rollback ref) and the blocker stays in the fixer's

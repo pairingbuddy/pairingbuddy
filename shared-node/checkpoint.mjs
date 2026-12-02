@@ -47,6 +47,15 @@ export class CheckpointStopped extends Error {}
 // GREEN changed the test's own file, which only RED writes. pb may send the test back to RED for it.
 export class OwnTestFileChanged extends CheckpointRefused {}
 
+// A step listed files outside the place it may change (the test directory, a spike unit's working_directory), which it
+// can never commit. paths names them all.
+export class OutsideStepScope extends CheckpointRefused {
+  constructor(message, paths) {
+    super(message);
+    this.paths = paths;
+  }
+}
+
 // A commit the repo's own hook refused (a lint or format check), with the hook's output. Other steps stop on it; a fix
 // group treats it like a red suite, since the fixer's change is what the hook refused.
 export class CommitHookRefused extends CheckpointStopped {
@@ -348,8 +357,8 @@ function assertChangeProven(step, { ambiguity, no_change_reason: noChangeReason,
 const isInside = (path, directory) => !isOutside(relative(directory, path));
 
 function assertInTestDirectory(listed, directories) {
-  const stray = listed.find((path) => !directories.some((directory) => isInside(path, directory)));
-  if (stray !== undefined) throw new CheckpointRefused(`${stray} is outside the test_directory ${directories.join(", ")}, and this step changes tests alone`);
+  const strays = listed.filter((path) => !directories.some((directory) => isInside(path, directory)));
+  if (strays.length > 0) throw new OutsideStepScope(`${strays.join(", ")} ${strays.length === 1 ? "is" : "are"} outside the test_directory ${directories.join(", ")}, and this step changes tests alone`, strays);
 }
 
 // What each step may touch, so a test cannot be written by the step that makes it pass, or left out of the commit
@@ -370,8 +379,8 @@ const SCOPE_CHECKS = {
   "refactor-step": refactorScope,
   "spike-unit"(_root, listed, { workingDirectory }) {
     if (typeof workingDirectory !== "string" || workingDirectory === "") throw new CheckpointRefused("the unit has no working_directory in spike.json, so its files have no place to be committed");
-    const stray = listed.find((path) => !isInside(path, workingDirectory));
-    if (stray !== undefined) throw new CheckpointRefused(`${stray} is outside the unit's working_directory ${workingDirectory}, and a spike unit changes files there alone`);
+    const strays = listed.filter((path) => !isInside(path, workingDirectory));
+    if (strays.length > 0) throw new OutsideStepScope(`${strays.join(", ")} ${strays.length === 1 ? "is" : "are"} outside the unit's working_directory ${workingDirectory}, and a spike unit changes files there alone`, strays);
   },
 };
 

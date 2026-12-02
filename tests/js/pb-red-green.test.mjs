@@ -245,6 +245,25 @@ describe("RED", IN_PARALLEL, () => {
     assert.deepEqual(repo.runs(), []);
   });
 
+  // RED can never commit a file outside the test directory, so its retry would stumble on it again: pb puts it away
+  // (kept under a rollback ref) and leaves the test file RED is writing as it is.
+  test("a refused RED's files outside the test directory are put away under a rollback ref, and its test file stays", () => {
+    const repo = makeRepo();
+    const seed = repo.head();
+    repo.write("src.mjs", "sneaked in\n");
+    repo.write("tests/a.mjs", "real test\n");
+    writeArtifact(repo, redKey(), fileReturn(redKey(), { files_changed: ["src.mjs", "tests/a.mjs"] }));
+
+    const result = step(repo, "red", redKey());
+
+    assertRefused(repo, seed, result, /src\.mjs.*test_directory/);
+    assert.equal(git(repo.dir, "status", "--porcelain", "--", ".", ":!.pairingbuddy"), "M tests/a.mjs", "only the test file RED is writing is left");
+    const refs = git(repo.dir, "for-each-ref", "--format=%(refname)", "refs/pairingbuddy/feature/rollback/code-tdd/").split("\n").filter(Boolean);
+    assert.equal(refs.length, 1);
+    assert.equal(git(repo.dir, "show", `${refs[0]}:src.mjs`), "sneaked in");
+    assert.match(result.stderr, /kept at refs\/pairingbuddy\/feature\/rollback\/code-tdd\/1/);
+  });
+
   test("a changed test file the return left out is refused, so the commit cannot miss the test", () => {
     const repo = makeRepo();
     const seed = repo.head();
@@ -334,6 +353,26 @@ describe("GREEN", IN_PARALLEL, () => {
     assert.equal(entry.sentBackToRed.count, 1);
   });
 
+  // A refused GREEN's code left in the tree would reach RED's rewrite: RED lists it, and pb refuses it as outside the
+  // test directory. So the send-back puts the tree back to what RED committed, and keeps GREEN's work under a ref.
+  test("a send-back to RED puts GREEN's changes away under a rollback ref, so RED starts from the test it committed", () => {
+    const repo = makeRepo();
+    greenReady(repo, { over: { files_changed: ["src.mjs", "tests/a.mjs", "helper.mjs"], ambiguity: "the test bans a flag its own file still uses" } });
+    repo.write("tests/a.mjs", "real test, flag removed\n");
+    repo.write("helper.mjs", "made by GREEN\n");
+    const seed = repo.head();
+
+    const result = step(repo, "green", greenKey());
+
+    assertRefused(repo, seed, result, /^pb: send the test back to RED/m);
+    assert.equal(git(repo.dir, "status", "--porcelain", "--", ".", ":!.pairingbuddy"), "", "the tree is as RED committed it");
+    const refs = git(repo.dir, "for-each-ref", "--format=%(refname)", "refs/pairingbuddy/feature/rollback/code-tdd/").split("\n").filter(Boolean);
+    assert.equal(refs.length, 1, "GREEN's work is kept under one rollback ref");
+    assert.equal(git(repo.dir, "show", `${refs[0]}:src.mjs`), "fixed");
+    assert.equal(git(repo.dir, "show", `${refs[0]}:helper.mjs`), "made by GREEN");
+    assert.match(result.stderr, new RegExp(refs[0].replace(/[/.]/g, "\\$&")), "the refusal names where GREEN's work is kept");
+  });
+
   test("a first GREEN that changes its own test file without a word is refused as its own mistake, and RED stays done", () => {
     const repo = makeRepo();
     greenReady(repo, { over: { files_changed: ["src.mjs", "tests/a.mjs"] } });
@@ -347,12 +386,28 @@ describe("GREEN", IN_PARALLEL, () => {
     assert.equal(repo.ledger().tests.perTest.t1.red.done, true);
   });
 
+  // Left in the tree, that edit would refuse every later GREEN whatever its code: only the test file is put away, and
+  // GREEN's code stays for its retry to build on.
+  test("a first GREEN refused for its own test file has that file put back as RED committed it, and keeps its code", () => {
+    const repo = makeRepo();
+    greenReady(repo, { over: { files_changed: ["src.mjs", "tests/a.mjs"] } });
+    repo.write("tests/a.mjs", "real test, weakened\n");
+
+    const result = step(repo, "green", greenKey());
+
+    assert.equal(result.code, 1);
+    assert.equal(git(repo.dir, "status", "--porcelain", "--", ".", ":!.pairingbuddy"), "M src.mjs", "GREEN's code stays, its test file edit does not");
+    assert.equal(readFileSync(join(repo.dir, "tests", "a.mjs"), "utf8"), "real test\n");
+    assert.match(result.stderr, /kept at refs\/pairingbuddy\/feature\/rollback\/code-tdd\/1/);
+  });
+
   test("a second GREEN that changes its own test file sends the test back to RED, even without a word", () => {
     const repo = makeRepo();
     greenReady(repo, { over: { files_changed: ["src.mjs", "tests/a.mjs"] } });
     repo.write("tests/a.mjs", "real test, edited\n");
     const seed = repo.head();
     step(repo, "green", greenKey());
+    repo.write("tests/a.mjs", "real test, edited again\n");
     writeArtifact(repo, greenKey("t1", 2), fileReturn(greenKey("t1", 2), { commit_subject: "stop the crash", files_changed: ["src.mjs", "tests/a.mjs"] }));
 
     assertRefused(repo, seed, step(repo, "green", greenKey("t1", 2)), /^pb: send the test back to RED: test t1 cannot pass without a change to its own file/m);
