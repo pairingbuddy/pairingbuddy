@@ -113,3 +113,15 @@ test("a job whose process died with no result is run again, not waited on", asyn
   assert.equal(second.code, 0, second.stderr);
   assert.equal(repo.calls().length, 2, "the dead job's suite started, then a new run");
 });
+
+test("a suite run nobody collected is not handed to a caller whose working tree changed since", () => {
+  const repo = makeRepo({ suiteMs: 600 });
+  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "start"], { cwd: repo.dir });
+  const first = pb(repo, ["test", "--full"], { waitMs: 50 });
+  assert.equal(first.code, STILL_RUNNING_EXIT, first.stderr);
+  spawnSync(process.execPath, ["-e", "setTimeout(() => {}, 1000)"]);
+  writeFileSync(join(repo.dir, "changed.txt"), "a change after the run started\n");
+  const second = pb(repo, ["test", "--full"], { waitMs: 10_000 });
+  assert.equal(second.code, 0, second.stderr);
+  assert.equal(repo.calls().length, 2, "the changed tree ran the suite again");
+});

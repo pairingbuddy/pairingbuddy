@@ -4472,20 +4472,23 @@ async function main(argv) {
     throw new UsageError(`unknown verb: ${argv.slice(0, 2).join(" ") || "(none)"}. Known: ${known.join(", ")}`);
   }
   const rest = argv.slice(name.split(" ").length);
-  const job = process.env[JOB_ENV] === undefined && isLongVerb(name, rest) ? jobScope() : null;
+  const job = process.env[JOB_ENV] === undefined && isLongVerb(name, rest) ? jobScope(name) : null;
   if (job !== null) return runJob(argv, job);
   const result = await runVerb(name, rest);
   console.log(result instanceof PlainText ? result.text : JSON.stringify(result));
 }
 
 // The stage attempt a long verb belongs to, so a later attempt never collects an earlier one's run; null outside a run,
-// where the verb runs in place and refuses as it always did.
-function jobScope() {
+// where the verb runs in place and refuses as it always did. A suite run is also tied to the commit and the working tree it
+// ran on, so a changed tree runs it again. Other verbs are not: a checkpoint moves HEAD itself, and its words name the one
+// return it commits.
+function jobScope(name) {
   const root = findRunRoot(process.cwd());
   if (root === null || !existsSync(ledgerPathOf(root))) return null;
   try {
     const { stage } = JSON.parse(readFileSync(ledgerPathOf(root), "utf8"));
-    return { root, scope: { stage: stage?.name ?? null, attempt: stage?.attempt ?? null }, head: headOf(root) };
+    const head = name === "test" ? `${headOf(root)}:${workingTreeOf(root)}` : null;
+    return { root, scope: { stage: stage?.name ?? null, attempt: stage?.attempt ?? null }, head };
   } catch {
     return null;
   }
