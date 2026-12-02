@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The pane's GOAL and the band lead with the task being built, then the tracer bullet's id as a short tail ("Task 32: … · TB12"), the first thing cut when space runs out; the tracer's full name is on /pb-plan. A GOAL that keeps to one line shows the first sentence of the task's description under it, dim and cut with an ellipsis.
+
 ### Fixed
 
 - The build no longer ends "done" with a test red, and the safety net no longer spends its fixes on a red it did not cause (live run, 2026-12-02: a send-back RED rewrote a shared fixture, two done tests broke, and the safety net rolled back five fixes and stopped):
