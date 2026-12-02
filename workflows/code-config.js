@@ -592,9 +592,51 @@ const taskBlock = () => ['<task>', JSON.stringify(args.task).replace(/</g, '\\u0
 
 const pbCommand = (words) => `node ${shellWord(`${args.pluginRoot}/cli/pb.mjs`)} ${words}`;
 
+// A runner's Bash call cut off while pb was still at work: pb's own "still running" (its job outlived the wait bound), or
+// a call stopped by a signal (143 at the Bash cap, 144 with no output) before pb printed a refusal. Neither is the command
+// failing: pb runs a long verb as a job, so the same words again attach to it or collect its result.
+const STILL_RUNNING_EXIT = 75;
+const STILL_RUNNING_LINE = /^pb: still running: /m;
+const PB_REFUSAL_LINE = /^pb: /m;
+// How often one runner call is run again after a cut-off: with pb's 9-minute wait, well over an hour of one suite.
+const MAX_CUT_OFFS = 8;
+
+function isCutOff(relay) {
+  const code = relay?.cli_exit_code;
+  const output = relay?.cli_output ?? '';
+  if (code === STILL_RUNNING_EXIT) return STILL_RUNNING_LINE.test(output);
+  return Number.isInteger(code) && code >= 128 && !PB_REFUSAL_LINE.test(output);
+}
+
+// The command that was cut off: the runner stops at the first command that exits non-zero, and each command before it
+// printed one JSON line, so the cut-off one is the next. A relay with no line to count starts again from the first.
+function cutOffIndex(relay, count) {
+  const printed = (relay.cli_output ?? '').split('\n').filter((line) => {
+    try {
+      return JSON.parse(line)?.ok === true;
+    } catch {
+      return false;
+    }
+  }).length;
+  return Math.min(printed, count - 1);
+}
+
+const cutOffItem = (item, n) => `${item ?? 'run'}-again${n}`;
+
 // The CLI commits and proves the evidence, so the runner only runs the words it is given. A stage that runs it more than
-// once gives each run its own round, since a key is one return. spawn counts it, for a stage that keeps a count.
+// once gives each run its own round, since a key is one return. spawn counts it, for a stage that keeps a count. A call
+// cut off mid-command is run again from that command, under its own key, and the stage sees only the last relay.
 async function runCommands(stage, commands, { tddPhase = null, item = null, round = 1, spawn = pbAgent } = {}) {
+  let run = await runOnce(stage, commands, { tddPhase, item, round, spawn });
+  let left = commands;
+  for (let n = 1; n <= MAX_CUT_OFFS && isCutOff(run.result); n += 1) {
+    left = left.slice(cutOffIndex(run.result, left.length));
+    run = await runOnce(stage, left, { tddPhase, item: cutOffItem(item, n), round, spawn });
+  }
+  return run;
+}
+
+async function runOnce(stage, commands, { tddPhase, item, round, spawn }) {
   phase('runner');
   const role = 'runner';
   const pbKey = buildKey({ stage, role, item, round, attempt: args.attempt });
