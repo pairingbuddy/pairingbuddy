@@ -1875,15 +1875,17 @@ function sendBackForOwnFile(context, { test_id: id, test_file: testFile }, refus
   const entry = perTestOf(ledger, id);
   const { ambiguity, notes } = readReturnOf(root, key);
   const said = saidText(ambiguity) || saidText(notes);
+  // GREEN's own mistake: the test file goes back as RED committed it, so the retry is not refused for it again.
+  const putTestFileBack = () => { refusal.message += undoneText(putAwayTries(context, [posix.normalize(testFile)])); };
   if (entry.sentBackToRed !== undefined) {
-    if (said === "") return;
+    if (said === "") return putTestFileBack();
     throw new Refusal(`test ${id} is not GREEN, and the test may be wrong: it still cannot pass without a change to its own file ${testFile}, after it was sent back to RED once, so nothing was committed. GREEN said: ${said}`);
   }
   const attempt = { stage: ledger.stage.name, attempt: ledger.stage.attempt };
   const again = entry.ownFileRefused?.stage === attempt.stage && entry.ownFileRefused?.attempt === attempt.attempt;
   if (saidText(ambiguity) === "" && !again) {
     updateLedger(path, (current) => withPerTest(current, id, { ...perTestOf(current, id), ownFileRefused: attempt }));
-    return;
+    return putTestFileBack();
   }
   const evidence = said === "" ? "GREEN gave no reason." : `GREEN said: ${said}`;
   const undone = putAwayTries(context);

@@ -386,12 +386,28 @@ describe("GREEN", IN_PARALLEL, () => {
     assert.equal(repo.ledger().tests.perTest.t1.red.done, true);
   });
 
+  // Left in the tree, that edit would refuse every later GREEN whatever its code: only the test file is put away, and
+  // GREEN's code stays for its retry to build on.
+  test("a first GREEN refused for its own test file has that file put back as RED committed it, and keeps its code", () => {
+    const repo = makeRepo();
+    greenReady(repo, { over: { files_changed: ["src.mjs", "tests/a.mjs"] } });
+    repo.write("tests/a.mjs", "real test, weakened\n");
+
+    const result = step(repo, "green", greenKey());
+
+    assert.equal(result.code, 1);
+    assert.equal(git(repo.dir, "status", "--porcelain", "--", ".", ":!.pairingbuddy"), "M src.mjs", "GREEN's code stays, its test file edit does not");
+    assert.equal(readFileSync(join(repo.dir, "tests", "a.mjs"), "utf8"), "real test\n");
+    assert.match(result.stderr, /kept at refs\/pairingbuddy\/feature\/rollback\/code-tdd\/1/);
+  });
+
   test("a second GREEN that changes its own test file sends the test back to RED, even without a word", () => {
     const repo = makeRepo();
     greenReady(repo, { over: { files_changed: ["src.mjs", "tests/a.mjs"] } });
     repo.write("tests/a.mjs", "real test, edited\n");
     const seed = repo.head();
     step(repo, "green", greenKey());
+    repo.write("tests/a.mjs", "real test, edited again\n");
     writeArtifact(repo, greenKey("t1", 2), fileReturn(greenKey("t1", 2), { commit_subject: "stop the crash", files_changed: ["src.mjs", "tests/a.mjs"] }));
 
     assertRefused(repo, seed, step(repo, "green", greenKey("t1", 2)), /^pb: send the test back to RED: test t1 cannot pass without a change to its own file/m);
