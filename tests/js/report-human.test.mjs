@@ -108,6 +108,26 @@ describe("report-leads-with-what-you-need", () => {
     assert.ok(sectionOf(html, "RESOLVED DURING THE TASK").includes(`${doubt.ambiguity} · you answered it`), html);
   });
 
+  test("the resolved list names at most ten, folded, and counts the rest", () => {
+    const doubts = Array.from({ length: 13 }, (_, i) => ({ step: "a reviewer", ambiguity: `Question ${i + 1}?` }));
+    const deferred = { ...CODE_RUN, gates: { ...CODE_RUN.gates, "G:task-end": { source: "auto", deferred: doubts } } };
+    const unit = { key: "feat/x 1", taskStages: [], asked: { count: 13, texts: doubts.map((doubt) => doubt.ambiguity) } };
+
+    const resolved = sectionOf(renderReport({ ledger: deferred, spawns: [], unit }), "RESOLVED DURING THE TASK");
+
+    assert.ok(resolved.includes("<details><summary>13 no longer need you</summary>"), resolved);
+    assert.equal((resolved.match(/ · you answered it/g) ?? []).length, 10);
+    assert.ok(resolved.includes("<li>and 3 more</li>"), resolved);
+  });
+
+  test("an earlier stall is resolved once the run went on after it", () => {
+    const stalls = [{ action: "Run pb publish.", at: "2026-11-30T01:00:00.000Z", session: "s-1", seq: 3 }];
+    const html = renderReport({ ledger: { ...CODE_RUN, seq: 9, stalls }, spawns: [] });
+
+    assert.ok(!sectionOf(html, "NEEDS YOU").includes("Run pb publish."), sectionOf(html, "NEEDS YOU"));
+    assert.ok(sectionOf(html, "RESOLVED DURING THE TASK").includes("The session stopped at: Run pb publish. · the run went on after it"), html);
+  });
+
   test("NEEDS YOU names a config change waiting on the human's line, with the lines that apply and refuse it", () => {
     const apply = "!.pairingbuddy/bin/pb human config apply 4";
     const refuse = "!.pairingbuddy/bin/pb human config refuse 4";
@@ -125,6 +145,15 @@ describe("report-leads-with-what-you-need", () => {
     const section = sectionOf(renderReport({ ledger: covered, spawns: [] }), "NEEDS YOU");
 
     assert.ok(section.includes("Check by hand: the test empty order totals zero passed before any new code was written, so it never failed first."), `got ${section}`);
+  });
+
+  test("NEEDS YOU counts many tests that never failed first in one line, naming the first few", () => {
+    const covered = { red: { done: true, passed: true, exitCodes: [0] }, covered: { done: true, stage: "code-tdd", after: "order-total-sums-two-lines" } };
+    const ids = ["t-one", "t-two", "t-three", "t-four", "t-five", "t-six", "t-seven"];
+    const perTest = { ...CODE_RUN.tests.perTest, ...Object.fromEntries(ids.map((id) => [id, covered])) };
+    const section = sectionOf(renderReport({ ledger: { ...CODE_RUN, tests: { perTest } }, spawns: [] }), "NEEDS YOU");
+
+    assert.ok(section.includes("Check by hand: 7 tests passed before any new code was written, so they never failed first: t one, t two, t three, t four, t five and 2 more."), `got ${section}`);
   });
 
   test("NEEDS YOU names a test kept as a regression guard with no human to ask as a decision to look at", () => {

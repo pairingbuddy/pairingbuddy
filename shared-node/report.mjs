@@ -801,11 +801,15 @@ function unitQuestions(unit) {
   return unit ? { questions: [...open, ...answered] } : null;
 }
 
+// How many tests a group's line names; the rest are counted, and all are in TESTS.
+const NAMES_SHOWN = 5;
+
 // A group's one line: the members are still in full below, in REVIEW or TESTS.
 const groupItem = ({ kind, count, members }) => {
   if (kind === "findings-left") return `<li>${count} review findings were left as is when the task ended under the auto policy. The pull request's gate asks over them; each is in REVIEW below.</li>`;
-  const names = members.map((member) => escape(member.label)).join(", ");
-  return `<li>Check by hand: ${count} tests passed before any new code was written, so they never failed first: ${names}.</li>`;
+  const names = members.slice(0, NAMES_SHOWN).map((member) => escape(member.label)).join(", ");
+  const more = count > NAMES_SHOWN ? ` and ${count - NAMES_SHOWN} more` : "";
+  return `<li>Check by hand: ${count} tests passed before any new code was written, so they never failed first: ${names}${more}.</li>`;
 };
 
 // How many resolved entries the report names; the rest are counted.
