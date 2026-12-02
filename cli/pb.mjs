@@ -1870,7 +1870,8 @@ const saidText = (text) => (typeof text === "string" ? text.trim() : "");
 
 // GREEN's ambiguity names the change its test needs. Without it, the first such try of an attempt is refused as GREEN's
 // own mistake, and a second one sends the test back all the same: two code writers found no way round the test's file.
-function sendBackForOwnFile({ root, key, path, ledger }, { test_id: id, test_file: testFile }, refusal) {
+function sendBackForOwnFile(context, { test_id: id, test_file: testFile }, refusal) {
+  const { root, key, path, ledger } = context;
   const entry = perTestOf(ledger, id);
   const { ambiguity, notes } = readReturnOf(root, key);
   const said = saidText(ambiguity) || saidText(notes);
@@ -1885,19 +1886,35 @@ function sendBackForOwnFile({ root, key, path, ledger }, { test_id: id, test_fil
     return;
   }
   const evidence = said === "" ? "GREEN gave no reason." : `GREEN said: ${said}`;
+  const undone = putAwayTries(context);
   updateLedger(path, (current) => {
     const { green: _void, ownFileRefused: _done, ...kept } = perTestOf(current, id);
-    return withPerTest(current, id, { ...kept, red: { ...kept.red, done: false }, sentBackToRed: { count: 1, seq: current.seq + 1, evidence, ownFile: testFile } });
+    return withPerTest(current, id, { ...kept, red: { ...kept.red, done: false }, sentBackToRed: { count: 1, seq: current.seq + 1, evidence, ownFile: testFile, ...undoneRecord(undone) } });
   });
-  throw new Refusal(`${SEND_BACK_TO_RED}: test ${id} cannot pass without a change to its own file ${testFile}, which only RED writes (${refusal.message}). Make that change in the test's file as RED, so the test still fails only for the missing behaviour. ${evidence}`);
+  throw new Refusal(`${SEND_BACK_TO_RED}: test ${id} cannot pass without a change to its own file ${testFile}, which only RED writes (${refusal.message}). Make that change in the test's file as RED, so the test still fails only for the missing behaviour. ${evidence}${undoneText(undone)}`);
 }
+
+// A refused try's changes, put away before another step starts on the tree: every dirty path but the untracked files the
+// stage found as it started, kept under the next rollback ref (git diff HEAD <ref> shows them), so nothing is lost and
+// the next step starts from the last commit. Returns null when nothing was dirty.
+function putAwayTries({ root, key, ledger, branch }, only = null) {
+  const { kept } = untrackedSinceStart(root, ledger, ledger.stage);
+  const dirty = remainingFiles(root).filter((p) => !kept.includes(p) && (only === null || only.includes(p)));
+  if (dirty.length === 0) return null;
+  const { ref } = rollbackUncommitted(root, { key, prefix: rollbackPrefix(branch ?? currentBranch(root), ledger.stage.name), paths: dirty });
+  return { ref, paths: dirty };
+}
+
+const undoneRecord = (undone) => (undone === null ? {} : { undone });
+const undoneText = (undone) => (undone === null ? "" : ` The refused tries' changes were put back to the last commit and kept at ${undone.ref} (git diff HEAD ${undone.ref} shows them): ${undone.paths.join(", ")}.`);
 
 // The line the workflow reads to send a test back to RED: only the CLI's own first words count, as with a stop.
 export const SEND_BACK_TO_RED = "send the test back to RED";
 
 // Two GREEN tries of this attempt that failed the same way, whatever code each wrote, point at the test, not the code:
 // its RED opens again, the GREEN tries are void, and the refusal carries the evidence for the test writer. Once per test.
-function sendBackWhenStuck({ path, ledger }, id, entry, record, run) {
+function sendBackWhenStuck(context, id, entry, record, run) {
+  const { path, ledger } = context;
   const earlier = entry.green;
   const sameAttempt = earlier?.stage === ledger.stage.name && earlier?.attempt === ledger.stage.attempt;
   const sameWay = sameAttempt && failedTheSameWay(earlier, record);
@@ -1907,12 +1924,13 @@ function sendBackWhenStuck({ path, ledger }, id, entry, record, run) {
   if (entry.sentBackToRed !== undefined) {
     throw new Refusal(`test ${id} is not GREEN, and the test may be wrong: it was sent back to RED once and still ${sameWay ? "fails the same way whatever the code does" : "blocks GREEN, as GREEN said again"} (exit ${run.exitCode}), so nothing was committed. Its output:\n${evidence}`);
   }
+  const undone = putAwayTries(context);
   updateLedger(path, (current) => {
     const { green: _void, ...kept } = perTestOf(current, id);
-    return withPerTest(current, id, { ...kept, red: { ...kept.red, done: false }, sentBackToRed: { count: 1, seq: current.seq + 1, evidence } });
+    return withPerTest(current, id, { ...kept, red: { ...kept.red, done: false }, sentBackToRed: { count: 1, seq: current.seq + 1, evidence, ...undoneRecord(undone) } });
   });
-  if (!sameWay) throw new Refusal(`${SEND_BACK_TO_RED}: test ${id} is not GREEN on two tries, and GREEN said each time what in the test blocks it, so check the test against what GREEN says. Rewrite the test so it fails only for the missing behaviour. ${evidence}`);
-  throw new Refusal(`${SEND_BACK_TO_RED}: test ${id} fails the same way whatever the code does, on two GREEN tries (exit ${run.exitCode}), so check the test's setup: it may fail before the code under test runs. Rewrite the test so it fails only for the missing behaviour. Its output:\n${evidence}`);
+  if (!sameWay) throw new Refusal(`${SEND_BACK_TO_RED}: test ${id} is not GREEN on two tries, and GREEN said each time what in the test blocks it, so check the test against what GREEN says. Rewrite the test so it fails only for the missing behaviour. ${evidence}${undoneText(undone)}`);
+  throw new Refusal(`${SEND_BACK_TO_RED}: test ${id} fails the same way whatever the code does, on two GREEN tries (exit ${run.exitCode}), so check the test's setup: it may fail before the code under test runs. Rewrite the test so it fails only for the missing behaviour. Its output:\n${evidence}${undoneText(undone)}`);
 }
 
 // A test covered by existing tests has no test of its own left: those existing tests are what checks it.

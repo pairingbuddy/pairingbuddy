@@ -334,6 +334,26 @@ describe("GREEN", IN_PARALLEL, () => {
     assert.equal(entry.sentBackToRed.count, 1);
   });
 
+  // A refused GREEN's code left in the tree would reach RED's rewrite: RED lists it, and pb refuses it as outside the
+  // test directory. So the send-back puts the tree back to what RED committed, and keeps GREEN's work under a ref.
+  test("a send-back to RED puts GREEN's changes away under a rollback ref, so RED starts from the test it committed", () => {
+    const repo = makeRepo();
+    greenReady(repo, { over: { files_changed: ["src.mjs", "tests/a.mjs", "helper.mjs"], ambiguity: "the test bans a flag its own file still uses" } });
+    repo.write("tests/a.mjs", "real test, flag removed\n");
+    repo.write("helper.mjs", "made by GREEN\n");
+    const seed = repo.head();
+
+    const result = step(repo, "green", greenKey());
+
+    assertRefused(repo, seed, result, /^pb: send the test back to RED/m);
+    assert.equal(git(repo.dir, "status", "--porcelain", "--", ".", ":!.pairingbuddy"), "", "the tree is as RED committed it");
+    const refs = git(repo.dir, "for-each-ref", "--format=%(refname)", "refs/pairingbuddy/feature/rollback/code-tdd/").split("\n").filter(Boolean);
+    assert.equal(refs.length, 1, "GREEN's work is kept under one rollback ref");
+    assert.equal(git(repo.dir, "show", `${refs[0]}:src.mjs`), "fixed");
+    assert.equal(git(repo.dir, "show", `${refs[0]}:helper.mjs`), "made by GREEN");
+    assert.match(result.stderr, new RegExp(refs[0].replace(/[/.]/g, "\\$&")), "the refusal names where GREEN's work is kept");
+  });
+
   test("a first GREEN that changes its own test file without a word is refused as its own mistake, and RED stays done", () => {
     const repo = makeRepo();
     greenReady(repo, { over: { files_changed: ["src.mjs", "tests/a.mjs"] } });
