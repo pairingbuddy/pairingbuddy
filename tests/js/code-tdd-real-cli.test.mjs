@@ -81,7 +81,7 @@ function makeRepo() {
     artifact: (key, content) => writeFileSync(join(taskDir, "artifacts", `${key}.json`), JSON.stringify({ pb_key: key, ambiguity: "", ...content })),
   };
   repo.outcomes({ "tests/a.mjs::t0": 1, "tests/a.mjs::t1": 1 });
-  repo.artifact(SCENARIOS_KEY, { scenarios: [{ scenario_id: "s1", description: "the change", test_cases: [{ test_case_id: "t0", description: "first" }, { test_case_id: "t1", description: "second" }] }] });
+  repo.artifact(SCENARIOS_KEY, { scenarios: [{ scenario_id: "s1", description: "the change", test_cases: [{ test_case_id: "t0", description: "first" }, { test_case_id: "t1", description: "second" }] }], family: [], family_none_reason: "no other place shares the mechanism" });
   return repo;
 }
 

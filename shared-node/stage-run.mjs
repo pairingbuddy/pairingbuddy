@@ -96,7 +96,7 @@ function artifactProblem(role, { artifactsDir, ledger }) {
 // The scenarios that stand, judged as the tests stage would take them, or null while none stands.
 function standingScenariosProblem({ artifactsDir, ledger }) {
   const key = standingScenariosKey(artifactsDir, ledger);
-  return key === null ? null : scenariosProblem(readReturn(artifactsDir, key));
+  return key === null ? null : scenariosProblem(readReturn(artifactsDir, key), ledger.taskType);
 }
 
 // What the next stage needs from a return, checked where the return was made: a return the next stage cannot start

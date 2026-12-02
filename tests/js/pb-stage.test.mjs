@@ -1560,6 +1560,16 @@ describe("stage finish refuses an empty hand-off", IN_PARALLEL, () => {
     assert.equal(stage.status, "active", "the stage is not done");
     assert.match(stop?.reason ?? "", /the scenarios step returned no test cases/);
   });
+
+  // Scenario: fix-twice. A bug fix's scenarios that name no family cannot finish the scenarios stage either.
+  test("a bug fix's scenarios with no family and no reason cannot finish the scenarios stage", () => {
+    const repo = makeRepo({ stage: activeStage(SCENARIOS), ledger: { taskType: "bug_fix" } });
+    writeReturn(repo, ENUMERATED, { notes: "", scenarios: [{ scenario_id: "crash", description: "the crash", test_cases: [{ test_case_id: "no-crash", description: "it does not crash" }] }] });
+
+    assertRefused(pb(repo, "stage", "finish"), /name no family/);
+
+    assert.equal(repo.ledger().stage.status, "active", "the stage is not done");
+  });
 });
 
 // Scenario: empty-handoffs. A stage handed something its upstream should never have passed sends the run back to rerun
