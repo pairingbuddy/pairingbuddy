@@ -826,6 +826,17 @@ describe("the placeholders step", IN_PARALLEL, () => {
     assert.equal(repo.ledger().stop, null, "a new placeholders agent can fix it");
   });
 
+  // The runners select a test by its exact name: a row that only differs from the file's name in letter case selects
+  // nothing, and coverage then reports the test as missing.
+  test("a row whose test_function differs from the file's name only in letter case is refused, naming the file's spelling", () => {
+    const repo = makeRepo();
+    repo.write("tests/a.mjs", 'test("fixture-no-dropRecordedWorktree", () => {})\n');
+    placeholders(repo, { tests: [row("fixture-no-droprecordedworktree")] });
+
+    assertRefused(repo, repo.head(), step(repo, "placeholders", TESTS_KEY), /fixture-no-droprecordedworktree.*tests\/a\.mjs.*fixture-no-dropRecordedWorktree/s);
+    assert.equal(repo.ledger().stop, null, "a new placeholders agent can fix it");
+  });
+
   test("a pytest class path is matched by its last name", () => {
     const repo = makeRepo();
     seedWith(repo, "class TestA:\n    def test_old(self):\n        pass\n");
