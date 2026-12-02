@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The build no longer ends "done" with a test red, and the safety net no longer spends its fixes on a red it did not cause (live run, 2026-12-02: a send-back RED rewrote a shared fixture, two done tests broke, and the safety net rolled back five fixes and stopped):
+  - Every RED now runs the task's closed tests before it commits, as GREEN does: a plain RED, a RED that passes at once and ends covered, and a claim that existing tests already cover the case. A RED that breaks one is refused, naming it.
+  - `pb stage finish` for the build first runs every test it closed again (`pb tdd recheck`). A failing one opens for its GREEN, which gets the failure as its refusal, and the stage finishes again. Once per attempt: a second red stops the run with the failures.
+  - The safety net runs the full suite before its first fix (`pb snapshot` reports `suiteRed`). A red suite sends the run back to the build (`pb stage back`), which opens the failing tests first, with no fix spent. A second red, or a task type with no build to rerun, stops the run (`tests-red`).
+  - A run already in that state recovers with one `pb stage fail`: the session then follows `pb status --action` back through the build to a green safety net (`tests/js/red-build-recovery.test.mjs`).
+  - A stop now tells the session to report and wait, never to fix pb or start an agent to fix it.
+  - New tests: the stop-family matrix checks a done stage ends green, with REDs that break an earlier test; real-CLI runs of each path above.
 - The stop family in the PR draft and publish, found by two new real-CLI matrices (`tests/js/stop-family-draft-matrix.test.mjs`, `tests/js/stop-family-publish-matrix.test.mjs`; a gh stand-in and a local bare remote, nothing reaches GitHub):
   - A PR drafter that came back with nothing is asked again (up to 3 tries) instead of the stage stopping on a lint with no draft to read.
   - A push the remote refuses because its copy of the unit branch has commits the unit lacks stops at once, in plain words with the options, and uses no publish attempt. Before, two raw git errors spent the publish cap and the run stopped as "pb publish failed 2 times".
