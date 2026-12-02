@@ -3,7 +3,7 @@ import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -138,18 +138,17 @@ test("refactor-step-red-suite-refuses-and-commits-nothing", () => {
   assert.ok(!hasCheckpointFor(repo, stepKey()), "no checkpoint record exists for the step key");
 });
 
-test("refactor-step-silent-no-change-stops-commit-plan-unusable", () => {
+// A step that changed nothing and said nothing tried and failed: the next try is told so, and the run does not stop.
+test("refactor-step-silent-no-change-is-refused-for-a-retry", () => {
   const repo = makeRepo({ changes: {}, ambiguity: "" });
 
   const result = checkpointStep(repo);
 
   assert.equal(result.code, 1, `a silent no-change exits 1, stdout ${result.stdout}, stderr ${result.stderr}`);
   assert.equal(repo.head(), repo.seed, "a silent no-change commits nothing");
-  const stop = repo.ledger().stop;
-  assert.notEqual(stop, null, "the ledger records a stop");
-  assert.equal(stop.code, "commit-plan-unusable", "the stop is commit-plan-unusable");
-  assert.match(stop.reason, /changed nothing/, "the stop says the step changed nothing");
-  assert.match(stop.reason, /ambiguity/, "the stop says no ambiguity was given");
+  assert.equal(repo.ledger().stop, null, "a silent no-change stops nothing");
+  assert.match(result.stderr, /changed nothing/, "the refusal says the step changed nothing");
+  assert.match(result.stderr, /no_change_reason or ambiguity/, "the refusal says how to say why");
 });
 
 test("refactor-step-no-change-with-ambiguity-records-checkpoint-without-commit", () => {
@@ -353,4 +352,18 @@ test("a-run-stopped-on-an-empty-plan-recovers-with-stage-fail-and-a-rerun", () =
 
   assert.equal(finished.code, 0, `the rerun finishes, stdout ${finished.stdout}, stderr ${finished.stderr}`);
   assert.equal(repo.ledger().stop, null, "the run has no stop");
+});
+
+// A listed file that did not change is no reason to stop: pb commits what did change, as for any step that need not
+// prove a change.
+test("refactor-step-a-listed-file-that-did-not-change-is-left-out-of-the-commit", () => {
+  const repo = makeRepo();
+  const artifact = join(repo.dir, ".pairingbuddy", "run", "task", "artifacts", `${stepKey()}.json`);
+  writeFileSync(artifact, JSON.stringify({ ...JSON.parse(readFileSync(artifact, "utf8")), files_changed: ["src.mjs", "tests/a.mjs"] }));
+
+  const result = checkpointStep(repo);
+
+  assert.equal(result.code, 0, `stdout ${result.stdout}, stderr ${result.stderr}`);
+  assert.equal(repo.ledger().stop, null, "nothing stops");
+  assert.deepEqual(JSON.parse(result.stdout).paths, ["src.mjs"], "only the changed file is committed");
 });
