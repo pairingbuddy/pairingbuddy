@@ -65,6 +65,40 @@
         "additionalProperties": false
       }
     },
+    "family": {
+      "type": "array",
+      "description": "Bug fixes only. Every other place the same mechanism can fail (the same function or pattern elsewhere, other callers, sibling stages or commands, other inputs, combinations with existing recovery paths), each with the test cases in scenarios that cover it. A bug fix lists at least one, or says in family_none_reason why there is none",
+      "items": {
+        "type": "object",
+        "required": [
+          "site",
+          "why",
+          "test_case_ids"
+        ],
+        "properties": {
+          "site": {
+            "type": "string",
+            "description": "Where the sibling is: a file and function, a command, a stage or an input"
+          },
+          "why": {
+            "type": "string",
+            "description": "Why it shares the reported bug's mechanism"
+          },
+          "test_case_ids": {
+            "type": "array",
+            "description": "The test_case_id of each test case in scenarios that covers this sibling",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "family_none_reason": {
+      "type": "string",
+      "description": "Bug fixes only, when family is empty: what you searched for siblings and why none shares the mechanism"
+    },
     "final_checks": {
       "type": "array",
       "description": "Optional. Acceptance criteria only a live, paid or manual run can show (a smoke run against a real model, a cost cap, a deploy, a human verdict, a file of live-run results), so no test can pass them. They run at the end and are never built as tests",

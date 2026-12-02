@@ -562,3 +562,18 @@ def test_agent_output_enum_values_match_canonical(agent_name, output_name, schem
                     f"  Missing in agent: {sorted(canonical_values - agent_values)}\n"
                     f"  Extra in agent: {sorted(agent_values - canonical_values)}"
                 )
+
+
+def test_scenarios_agent_names_a_bug_fix_family_or_why_there_is_none():
+    """A bug fix is fixed twice: the reported case and every place the same mechanism fails."""
+    content = (AGENTS_DIR / "enumerate-scenarios-and-test-cases.md").read_text()
+    instructions = content.split("## Instructions")[-1]
+    result_schema = SCHEMAS_DIR / "enumerate-scenarios-and-test-cases-result.schema.json"
+    schema = json.loads(result_schema.read_text())
+
+    member = schema["properties"]["family"]["items"]
+    assert sorted(member["required"]) == ["site", "test_case_ids", "why"]
+    assert "family_none_reason" in schema["properties"]
+    assert "family" not in schema["required"]
+    assert "same mechanism" in instructions
+    assert "family_none_reason" in instructions

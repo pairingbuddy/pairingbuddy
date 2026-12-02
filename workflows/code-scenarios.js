@@ -69,6 +69,40 @@ const RESULT_SCHEMA = {
         "additionalProperties": false
       }
     },
+    "family": {
+      "type": "array",
+      "description": "Bug fixes only. Every other place the same mechanism can fail (the same function or pattern elsewhere, other callers, sibling stages or commands, other inputs, combinations with existing recovery paths), each with the test cases in scenarios that cover it. A bug fix lists at least one, or says in family_none_reason why there is none",
+      "items": {
+        "type": "object",
+        "required": [
+          "site",
+          "why",
+          "test_case_ids"
+        ],
+        "properties": {
+          "site": {
+            "type": "string",
+            "description": "Where the sibling is: a file and function, a command, a stage or an input"
+          },
+          "why": {
+            "type": "string",
+            "description": "Why it shares the reported bug's mechanism"
+          },
+          "test_case_ids": {
+            "type": "array",
+            "description": "The test_case_id of each test case in scenarios that covers this sibling",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "family_none_reason": {
+      "type": "string",
+      "description": "Bug fixes only, when family is empty: what you searched for siblings and why none shares the mechanism"
+    },
     "final_checks": {
       "type": "array",
       "description": "Optional. Acceptance criteria only a live, paid or manual run can show (a smoke run against a real model, a cost cap, a deploy, a human verdict, a file of live-run results), so no test can pass them. They run at the end and are never built as tests",
@@ -1620,10 +1654,30 @@ function scenarioCaseCount(scenarios) {
   return scenarios.reduce((sum, scenario) => sum + (Array.isArray(scenario?.test_cases) ? scenario.test_cases.length : 0), 0);
 }
 
-// Why the tests stage cannot write tests from this scenarios return, in plain words, or null when it can.
-function scenariosProblem(result) {
-  if (scenarioCaseCount(result?.scenarios) > 0) return null;
-  return 'the scenarios step returned no test cases, so the tests step would have nothing to write tests from';
+// Why the tests stage cannot write tests from this scenarios return, in plain words, or null when it can. A bug fix is
+// fixed twice: for the reported case and for its family, so its return must also name the family (familyProblem).
+function scenariosProblem(result, taskType) {
+  if (scenarioCaseCount(result?.scenarios) === 0) return 'the scenarios step returned no test cases, so the tests step would have nothing to write tests from';
+  return taskType === 'bug_fix' ? familyProblem(result) : null;
+}
+
+const isBlank = (value) => typeof value !== 'string' || value.trim() === '';
+
+// Why a bug fix's scenarios do not cover the bug's family, or null when they do: each sibling site that shares the
+// bug's mechanism is listed under family with a test case, or family_none_reason says what was searched and why none matched.
+function familyProblem(result) {
+  const family = Array.isArray(result?.family) ? result.family : [];
+  if (family.length === 0 && isBlank(result?.family_none_reason)) {
+    return 'the scenarios for a bug fix name no family: list under family each other place the same mechanism can fail, with a test case for it, or say in family_none_reason what you searched and why nothing matched';
+  }
+  const listed = new Set((Array.isArray(result?.scenarios) ? result.scenarios : []).flatMap((scenario) => (Array.isArray(scenario?.test_cases) ? scenario.test_cases.map((testCase) => testCase?.test_case_id) : [])));
+  const untested = family.filter((member) => {
+    const ids = Array.isArray(member?.test_case_ids) ? member.test_case_ids : [];
+    return ids.length === 0 || ids.some((id) => !listed.has(id));
+  });
+  if (untested.length === 0) return null;
+  const sites = untested.map((member) => (isBlank(member?.site) ? 'a member with no site' : member.site)).join('; ');
+  return `the family of this bug fix lists places with no test case in the scenarios: ${sites}. Give each one a test case in the scenarios and name its test_case_id`;
 }
 
 // Stage keys: <stage>.<role>.<item>.r<round>.a<attempt>
