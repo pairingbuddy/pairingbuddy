@@ -7,7 +7,7 @@ import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -72,4 +72,44 @@ test("a full suite longer than the wait bound says it is still running, and the 
   assert.equal(JSON.parse(second.stdout).key, "full");
   assert.equal(repo.calls().length, 1, "the suite ran once");
   assert.equal(repo.ledger().tests.full.passed, true);
+});
+
+test("a caller killed mid-run leaves the suite running, and the same command again collects that run", async () => {
+  const repo = makeRepo({ suiteMs: 1500 });
+  const caller = spawn(process.execPath, [CLI, "test", "--full"], { cwd: repo.dir, stdio: "ignore" });
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  caller.kill("SIGKILL");
+  await new Promise((resolve) => caller.on("exit", resolve));
+  const again = pb(repo, ["test", "--full"], { waitMs: 10_000 });
+  assert.equal(again.code, 0, again.stderr);
+  assert.equal(JSON.parse(again.stdout).key, "full");
+  assert.equal(repo.calls().length, 1, "the suite ran once");
+});
+
+test("two callers at once share one suite run", async () => {
+  const repo = makeRepo({ suiteMs: 1200 });
+  const run = () => new Promise((resolve) => {
+    const child = spawn(process.execPath, [CLI, "test", "--full"], { cwd: repo.dir, env: { ...process.env, PB_JOB_WAIT_MS: "10000" } });
+    let stdout = "";
+    child.stdout.on("data", (chunk) => { stdout += chunk; });
+    child.on("exit", (code) => resolve({ code, stdout }));
+  });
+  const [a, b] = await Promise.all([run(), run()]);
+  assert.equal(a.code, 0);
+  assert.equal(b.code, 0);
+  assert.equal(repo.calls().length, 1, "the suite ran once");
+});
+
+test("a job whose process died with no result is run again, not waited on", async () => {
+  const repo = makeRepo({ suiteMs: 800 });
+  const first = pb(repo, ["test", "--full"], { waitMs: 100 });
+  assert.equal(first.code, STILL_RUNNING_EXIT, first.stderr);
+  // The job's own process is killed before it records a result, as a crash or a reboot would.
+  const jobs = join(repo.dir, ".pairingbuddy", "run", "jobs");
+  const job = JSON.parse(readFileSync(join(jobs, readdirSync(jobs).find((name) => name.endsWith(".json"))), "utf8"));
+  process.kill(job.pid, "SIGKILL");
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  const second = pb(repo, ["test", "--full"], { waitMs: 10_000 });
+  assert.equal(second.code, 0, second.stderr);
+  assert.equal(repo.calls().length, 2, "the dead job's suite started, then a new run");
 });

@@ -16,6 +16,8 @@ export const STILL_RUNNING = "still running";
 export const DEFAULT_WAIT_MS = 540_000;
 // A finished job nobody collected is a cut-off caller's result for this long; older, the words are run again.
 export const UNCOLLECTED_MS = 30 * 60_000;
+// A collected job still serves a caller that was waiting on it at the same time for this long, then the words run anew.
+export const SHARED_MS = 60_000;
 const POLL_MS = 100;
 // Set in the job's own process, so the job runs the verb itself and never starts another job.
 export const JOB_ENV = "PB_JOB_DONE";
@@ -90,7 +92,8 @@ function collectable(paths, head) {
   if (!existsSync(paths.done)) return false;
   const job = readJson(paths.job);
   const age = Date.now() - statSync(paths.done).mtimeMs;
-  return job !== null && age < UNCOLLECTED_MS && (job.head === null || head === null || job.head === head);
+  const shared = job?.collectedAt === undefined || Date.now() - job.collectedAt < SHARED_MS;
+  return job !== null && shared && age < UNCOLLECTED_MS && (job.head === null || head === null || job.head === head);
 }
 
 // A job file whose process is gone with no result: a crash or a kill. It is cleared and the words run again.
@@ -101,10 +104,12 @@ function isDead(paths) {
   return job.pid !== undefined && !isAlive(job.pid);
 }
 
+// The result stays a moment after it is collected, for a caller that waited on the same job.
 function collect(paths) {
   const code = Number.parseInt(readFileSync(paths.done, "utf8"), 10);
   const result = { code: Number.isInteger(code) ? code : 1, stdout: readFileSync(paths.out, "utf8"), stderr: readFileSync(paths.err, "utf8") };
-  clear(paths);
+  const job = readJson(paths.job);
+  if (job !== null && job.collectedAt === undefined) writeFileSync(paths.job, JSON.stringify({ ...job, collectedAt: Date.now() }));
   return result;
 }
 
