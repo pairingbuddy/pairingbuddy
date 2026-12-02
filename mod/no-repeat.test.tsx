@@ -52,3 +52,12 @@ test('the-pane-s-why-row-opens-on-what-the-stop-bar-does-not-already-say', async
   expect(pane.split('GREEN for fixture-x was refused 3 times').length - 1, `said once: ${pane}`).toBe(1)
   expect(pane, 'WHY says what is new').toContain('The last refusal: test fixture-x is not GREEN')
 })
+
+test('the-pane-names-the-task-and-its-tracer-once-each', async ($, on) => {
+  const { pane } = await screen($, on, true)
+  const text = pane.join('\n')
+  const count = (needle: string) => text.split(needle).length - 1
+  expect(count('Fetch the dependencies from the lockfile alone'), `the task's title is on GOAL alone: ${text}`).toBe(1)
+  expect(text, 'PLAN still marks where the task sits').toMatch(/▸ Task 32\b/)
+  expect(count('CI stack 4: image build cost'), `the tracer's name is on PLAN alone: ${text}`).toBeLessThanOrEqual(1)
+})

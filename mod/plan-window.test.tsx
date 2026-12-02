@@ -93,7 +93,7 @@ test('a unit of 50 tasks is windowed too: its tracer and unit rows stay above a 
   expect(rows.length <= PLAN_ROWS, `the block keeps to ${PLAN_ROWS} rows, got ${rows.length}`).toBe(true)
   expect(rows.slice(0, 3), 'the tracer and unit rows lead, then the cut of the unit\'s done tasks').toEqual([
     'PLAN     T1: Long',
-    '           T1: Long',
+    '           unit',
     expect.stringMatching(/^ {13}… \d+ tasks done$/),
   ])
   expect(rows, 'the next task is in the window').toContain('             ○ Task 31: Step 31')

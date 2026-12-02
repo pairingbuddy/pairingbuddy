@@ -232,12 +232,12 @@ type TreeRow = { parts: Part[]; needs: number[]; indent: string; task?: { checke
 // One unit's rows: its name and state, then what it is based on, the open unit's facts, its PR and its tasks, each a row of
 // the tree at `rows`' end. building: the title of the task the live run builds; publishing: a live publish run writes the
 // open unit's pull request; width: the room each row has. The focus task's row is noted in `focus`.
-function unitRows(rows: TreeRow[], unit: PlanUnit, group: number, state: string | undefined, open: View['planOpen'], indent: string, context: number[], focus: PlanFocus, building?: string, width = 0, publishing = false, commitMost = OPEN_COMMIT_ROWS) {
+function unitRows(rows: TreeRow[], unit: PlanUnit, group: number, state: string | undefined, open: View['planOpen'], indent: string, context: number[], focus: PlanFocus, building?: string, width = 0, publishing = false, commitMost = OPEN_COMMIT_ROWS, tracer?: string | null) {
   const contentIndent = indent + NEST
   const isOpen = Boolean(open && open.unit === unit.unit)
   const words = unitWords(state, isOpen || holdsBuilding(unit, building), publishing)
   const push = (parts: Part[], needs: number[], task?: TreeRow['task'], at = contentIndent) => rows.push({ parts, needs, indent: at, ...(task ? { task, group } : {}) }) - 1
-  const unitRow = push([{ text: titleRow(indent, unit.unit, words ? `${STATE_SEPARATOR}${words}` : '', width) }], context, undefined, indent)
+  const unitRow = push([{ text: titleRow(indent, restates(unit.unit, tracer) ? UNIT_WORD : unit.unit, words ? `${STATE_SEPARATOR}${words}` : '', width) }], context, undefined, indent)
   const header = [...context, unitRow]
   const facts = [
     ...(unit.dependsOn ? [[{ text: `${contentIndent}based on ${unit.dependsOn}` }]] : []),
@@ -253,10 +253,20 @@ function unitRows(rows: TreeRow[], unit: PlanUnit, group: number, state: string 
   }
 }
 
+// A unit named as its tracer ("T11w Worktrees by default" under "T11w: Worktrees by default — …") is not named again under
+// it: its row reads "unit" and its state.
+const UNIT_WORD = 'unit'
+const letters = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')
+const restates = (name: string, tracer?: string | null) => Boolean(tracer) && letters(name).length > 0 && letters(tracer!).startsWith(letters(name))
+
+// A task title's id ("Task 32" of "Task 32: Fetch …"); the whole title when it has none.
+const TASK_ID = /^([^:]{1,24}):\s/
+const taskId = (title: string) => TASK_ID.exec(title)?.[1] ?? title
+
 // A task's mark and title: ▸ for the one being built, as STEPS marks its running step, then an unticked [HUMAN] task's words
-// (humanWords), kept whole while the title gives way.
+// (humanWords), kept whole while the title gives way. The one being built is named by its id alone: GOAL says its title.
 function taskRow(task: PlanUnit['tasks'][number], inProgress: boolean, human: string, indent: string, width: number): string {
-  return titleRow(`${indent}${taskMark(task, inProgress)} `, task.title, human ? `${STATE_SEPARATOR}${human}` : '', width)
+  return titleRow(`${indent}${taskMark(task, inProgress)} `, inProgress ? taskId(task.title) : task.title, human ? `${STATE_SEPARATOR}${human}` : '', width)
 }
 
 // An unticked [HUMAN] task's row, in the colour NEEDS YOU's words take, so every person's task ahead stands out.
@@ -298,7 +308,7 @@ function planLines(plan: NonNullable<View['plan']>, states: string[] = [], rawOp
   const rows: TreeRow[] = []
   for (const { tracer, units } of tracerGroups(plan.units)) {
     const context = tracer ? [rows.push({ parts: [{ text: titleRow('', tracer, '', width) }], needs: [], indent: '' }) - 1] : []
-    for (const { unit, index } of units) unitRows(rows, unit, index, states[index], open, tracer ? NEST : '', context, focus, building, width, publishing, commitMost)
+    for (const { unit, index } of units) unitRows(rows, unit, index, states[index], open, tracer ? NEST : '', context, focus, building, width, publishing, commitMost, tracer)
   }
   // The problems are told first, so the tree has the room they leave.
   const problems = problemRows(plan.problems ?? [])
