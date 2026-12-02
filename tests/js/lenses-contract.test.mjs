@@ -183,3 +183,14 @@ test("the scenarios lens that runs flags a test that only a live, paid or manual
   assert.match(brief ?? "", /live/);
   assert.match(brief ?? "", /final_checks/);
 });
+
+// Scenario: fix-twice. The safety net for a bug fix checks the family claim: a sibling the fix and its tests miss is a finding.
+test("the bug fix safety net has a family lens that checks the family claim, and a new feature's has none", () => {
+  const lensNames = (taskType) => wiredLensConfig(REAL_LENS_MAP, "code-safety-net", taskType).lenses.map(({ name }) => name);
+  const family = wiredLensConfig(REAL_LENS_MAP, "code-safety-net", "bug_fix").lenses.find(({ name }) => name === "family");
+
+  assert.ok(lensNames("bug_fix").includes("family"), "a bug fix is checked for its family");
+  assert.ok(!lensNames("new_feature").includes("family"), "a new feature has no family to check");
+  assert.match(family?.brief ?? "", /family_none_reason/, "the lens weighs a stated reason for no family too");
+  for (const name of ["code", "existing-behaviour", "tests", "corpus-misalignment"]) assert.ok(lensNames("bug_fix").includes(name), `the bug fix safety net keeps ${name}`);
+});

@@ -278,10 +278,40 @@ const LENSES = {
       "fix": "none"
     },
     {
-      "row": "safety-net, new_feature and bug_fix",
+      "row": "safety-net, new_feature",
       "stage": "code-safety-net",
       "taskTypes": [
-        "new_feature",
+        "new_feature"
+      ],
+      "lenses": [
+        {
+          "name": "code",
+          "model": "sonnet"
+        },
+        {
+          "name": "existing-behaviour",
+          "model": "sonnet",
+          "brief": "Check the diff for any change to the behaviour of code that existed before the change: what a function, method, class or interface the base already had accepts, returns, raises or does. Flag every such change the task does not ask for, even when its tests were changed to match, as high severity when the task says existing code or its tests must keep working. New code that needs a stricter or different version of existing logic belongs in a new private helper, which is not a change; an existing public function made stricter, looser or different is."
+        },
+        {
+          "name": "tests",
+          "model": "sonnet"
+        },
+        {
+          "name": "corpus-misalignment",
+          "model": "sonnet",
+          "needsCorpus": true
+        }
+      ],
+      "refute": "one",
+      "maxRefuters": 6,
+      "maxFindingsPerLens": 10,
+      "fix": "course-checker"
+    },
+    {
+      "row": "safety-net, bug_fix",
+      "stage": "code-safety-net",
+      "taskTypes": [
         "bug_fix"
       ],
       "lenses": [
@@ -302,6 +332,11 @@ const LENSES = {
           "name": "corpus-misalignment",
           "model": "sonnet",
           "needsCorpus": true
+        },
+        {
+          "name": "family",
+          "model": "sonnet",
+          "brief": "This is a bug fix, and a bug fix is fixed twice: for the reported case and for its family, every other place the same mechanism can fail. Read the family claim in the standing scenarios return (the newest code-scenarios.enumerate-scenarios-and-test-cases return in .pairingbuddy/run/task/artifacts): its family list, or its family_none_reason when the list is empty. Find the mechanism in the diff, then search the corpus and the code around the diff for siblings: other callers of the changed function, the same pattern or check elsewhere, sibling commands, stages or handlers, other inputs that reach the same path, and retries, rollbacks or fallbacks that meet it. Flag every sibling the fix and its tests do not cover, naming the site and why it shares the mechanism, and flag a family_none_reason that your search shows to be wrong. A sibling that the family lists with a test is covered, even if its test passed at once."
         }
       ],
       "refute": "one",
