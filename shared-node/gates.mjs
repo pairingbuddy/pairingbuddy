@@ -101,9 +101,20 @@ const MAX_SCENARIOS = 15;
 
 // Every scenario with its tests when they all fit the list's rows; otherwise one line per scenario with its test count, so no
 // scenario is cut off part way through its tests.
-function scenarioLines({ facts: { scenarios, finalChecks }, fullAt }) {
+function scenarioLines({ facts: { scenarios, finalChecks, family }, fullAt }) {
   if (!Array.isArray(scenarios) || scenarios.length === 0) return [];
-  return [...testLines(scenarios, fullAt), ...finalCheckLines(finalChecks, fullAt)];
+  return [...testLines(scenarios, fullAt), ...familyLines(family, fullAt), ...finalCheckLines(finalChecks, fullAt)];
+}
+
+const MAX_FAMILY = 5;
+
+// A bug fix is fixed twice: after its tests, the other places the same mechanism can fail, which the tests cover too, or
+// why the search found none. Nothing for a task with no family.
+function familyLines(family, fullAt) {
+  if (family === undefined || family === null || !Array.isArray(family.members)) return [];
+  if (family.members.length === 0) return typeof family.none === "string" ? [`Same bug elsewhere: none found. ${family.none}`] : [];
+  const rows = family.members.map(({ site, why }) => `- ${site}: ${why}`);
+  return [`Same bug elsewhere, tested too (${family.members.length}):`, ...folded(rows, MAX_FAMILY, fullAt, (n) => ` ${n === 1 ? "place" : "places"}`)];
 }
 
 // One final check per row: what it shows, then its command and why it is no test, when given.

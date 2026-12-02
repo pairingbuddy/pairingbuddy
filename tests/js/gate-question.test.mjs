@@ -49,6 +49,21 @@ describe("each gate asks in plain words", () => {
     ]);
   });
 
+  // Scenario: fix-twice. A bug fix's question names the family its tests cover, or why there is none.
+  test("G:scenarios for a bug fix lists the family after the tests, or the reason there is none", () => {
+    const scenarios = [{ description: "the reported crash", tests: ["an empty name does not crash"] }];
+    const family = { members: [{ site: "the rename verb", why: "it trims the name the same way" }] };
+    const { question } = gateQuestion("G:scenarios", { reason: POLICY, facts: { scenarios, family } });
+    const none = gateQuestion("G:scenarios", { reason: POLICY, facts: { scenarios, family: { members: [], none: "only create trims names" } } }).question;
+
+    assert.deepEqual(question.split("\n").slice(3), [
+      "Same bug elsewhere, tested too (1):",
+      "- the rename verb: it trims the name the same way",
+      "Start building these?",
+    ]);
+    assert.deepEqual(none.split("\n").slice(3), ["Same bug elsewhere: none found. only create trims names", "Start building these?"]);
+  });
+
   test("G:scenarios that do not fit 12 lines with their tests show one line per scenario with its test count", () => {
     const scenarios = Array.from({ length: 5 }, (_, i) => ({ description: `scenario ${i + 1}`, tests: i === 0 ? ["test 1a"] : [`test ${i + 1}a`, `test ${i + 1}b`] }));
     const { question } = gateQuestion("G:scenarios", { reason: POLICY, facts: { scenarios } });
