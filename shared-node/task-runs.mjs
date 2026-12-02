@@ -1,6 +1,7 @@
 // The runs one task's report describes: the runs pb kept under reports/runs/ when they ended (keepRun in unit-files.mjs),
 // joined by the unit they name, so a code run and the publish run after it read as one task. Pure; no node: imports.
 import { runStart, waitedSeconds } from "./glance.mjs";
+import { taskTitle } from "./questions.mjs";
 
 // A kept run is { ledger, unit, endedAt?, prUrl?, calls?, scenarios? }; the reported run is the live or last polled ledger.
 // unitKey: the open unit as the pane last saw it, for a live run that is not kept yet. Returns the runs oldest first.
@@ -12,7 +13,22 @@ export function taskRuns({ ledger, kept = [], unitKey = null, calls, scenarios, 
   const current = own ?? { ledger, calls, scenarios, endedAt, prUrl };
   const unit = own?.unit ?? unitKey;
   const others = unit == null ? [] : runs.filter((run) => run !== own && run.unit === unit);
-  return [...others, current].filter((run) => run.ledger).sort((a, b) => startOf(a) - startOf(b));
+  const ordered = [...others, current].filter((run) => run.ledger).sort((a, b) => startOf(a) - startOf(b));
+  // A unit runs several plan tasks: only the runs of the reported one are its task's.
+  const titles = taskTitles(ordered);
+  return ordered.filter((run) => titles.get(run) === titles.get(current));
+}
+
+// Each run's task title, oldest first: a run that names no task (a publish run) belongs to the task that ran just before it.
+function taskTitles(ordered) {
+  const titles = new Map();
+  let last = "";
+  for (const run of ordered) {
+    const title = taskTitle(run.ledger?.task);
+    if (title !== "") last = title;
+    titles.set(run, last);
+  }
+  return titles;
 }
 
 // A run whose start is not known sorts last, as the live run is.

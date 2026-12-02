@@ -1,0 +1,663 @@
+{
+  "unit": "feat/worktrees-by-default 916b540ad648bb9f540be87bcb7073e33e07667a",
+  "liveRunId": "32ada435-a7da-44b0-a07a-dcca368982a7",
+  "runs": [
+    {
+      "runId": "2ac66276-77b8-46a9-8798-5103b9e39636",
+      "kind": "code",
+      "task": "Task 115b: `pb unit open` creates the unit's worktree",
+      "startedAt": "2026-11-30T15:55:38.967Z",
+      "endedAt": "2026-12-01T01:59:17.544Z",
+      "unit": "feat/worktrees-by-default 916b540ad648bb9f540be87bcb7073e33e07667a",
+      "taskEnd": "auto",
+      "deferred": [
+        {
+          "step": "fixing a finding",
+          "ambiguity": "When a run is opened from inside the unit's own worktree (as the worktree model implies), `git worktree remove` at unit end also deletes that worktree's `.pairingbuddy/`, including `reports/runs/<id>` kept for the report. Is that intended, or should the kept report be written to the root checkout before the worktree is removed?"
+        },
+        {
+          "step": "fixing a finding",
+          "ambiguity": "The unit-end worktree tests (clean-worktree-removed-after-keep-local, branch-stays-after-removal, dirty-worktree-kept-and-reported, clean-worktree-removed-after-publish) still remove a detached worktree standing in for the unit's, not the one pb unit open makes. Should pb run open, keep-local and pb publish learn to work with the unit branch checked out only in the unit's worktree, so those tests can use the real one? Until then git cannot hold the branch in both the root and a worktree."
+        },
+        {
+          "step": "sketching the tests",
+          "ambiguity": "The human's note asks that clean-worktree-removed-after-keep-local open the publish run from the unit's worktree. The shared fixture publishRun in tests/js/publishable-unit-fixture.mjs removes the unit worktree and checks the unit branch out in the root, so changing only that one test body would leave the fixture doing the root checkout. Should the fix change publishRun for every test that uses it, or only this test's setup?"
+        }
+      ],
+      "covered": [
+        {
+          "id": "root-head-and-branch-unchanged"
+        },
+        {
+          "id": "worktree-starts-at-base-tip"
+        },
+        {
+          "id": "stacked-worktree-starts-at-parent-tip"
+        },
+        {
+          "id": "stacked-record-keeps-stacked-on"
+        },
+        {
+          "id": "new-worktree-is-clean"
+        },
+        {
+          "id": "existing-refusals-still-touch-nothing"
+        },
+        {
+          "id": "legacy-record-status-without-worktree"
+        },
+        {
+          "id": "branch-stays-after-removal"
+        },
+        {
+          "id": "legacy-unit-end-removes-nothing"
+        }
+      ],
+      "findingsLeft": [
+        {
+          "gist": "Worktree removal runs from a root that may be the worktree",
+          "where": "cli/pb.mjs:2773, hooks/tap.mjs:175",
+          "stage": "code-safety-net"
+        },
+        {
+          "gist": "Config bootstrap dirties the root checkout's .gitignore",
+          "where": "shared-node/gitconf.mjs:270",
+          "stage": "code-safety-net"
+        },
+        {
+          "gist": "Adoption picks a nested folder for slashed branch names",
+          "where": "shared-node/gitconf.mjs:279",
+          "stage": "code-safety-net"
+        },
+        {
+          "gist": "Publish test fixture bypasses the worktree flow",
+          "where": "tests/js/publishable-unit-fixture.mjs:262, tests/js/publish-run.test.mjs:884",
+          "stage": "code-safety-net"
+        },
+        {
+          "gist": "Hook now runs git, contradicting ARCHITECTURE",
+          "where": "hooks/tap.mjs:190 vs ARCHITECTURE.md:227",
+          "stage": "code-safety-net"
+        },
+        {
+          "gist": "Coding skill still says adopt a checked-out branch only",
+          "where": "skills/coding/SKILL.md:363",
+          "stage": "code-safety-net"
+        },
+        {
+          "gist": "loadGitConfig bootstrap now edits .gitignore and the tree",
+          "where": "shared-node/gitconf.mjs:257-311; tests/js/cli-repo-fixture.mjs",
+          "stage": "code-safety-net"
+        },
+        {
+          "gist": "Existing loadGitConfig test expectation rewritten",
+          "where": "tests/js/git-config-bootstrap.test.mjs:36-41; shared-node/gitconf.mjs:257-327",
+          "stage": "code-safety-net"
+        },
+        {
+          "gist": "Shared publish fixture changed to fit the new unit open",
+          "where": "tests/js/publishable-unit-fixture.mjs:259-267",
+          "stage": "code-safety-net"
+        },
+        {
+          "gist": "Keep-local close now reports a failed worktree step",
+          "where": "hooks/tap.mjs:195",
+          "stage": "code-safety-net"
+        },
+        {
+          "gist": "unit open refusal order changed for dirty trees",
+          "where": "cli/pb.mjs:3194-3209",
+          "stage": "code-safety-net"
+        },
+        {
+          "gist": "Dirty-worktree report is tested only for keep-local",
+          "where": "tests/js/publish.test.mjs:951",
+          "stage": "code-safety-net"
+        },
+        {
+          "gist": "Adopted-checkout dirty check and absolute root untested",
+          "where": "tests/js/unit-open.test.mjs:1146",
+          "stage": "code-safety-net"
+        },
+        {
+          "gist": "Dirty-report assertion is a loose regex",
+          "where": "tests/js/publish-run.test.mjs:922",
+          "stage": "code-safety-net"
+        },
+        {
+          "gist": "Same gitignore line patched into many fixtures",
+          "where": "tests/js/pb-rollback.test.mjs:57",
+          "stage": "code-safety-net"
+        }
+      ]
+    },
+    {
+      "runId": "39d1d994-0bb0-4f7c-9269-9fec8a6f508d",
+      "kind": "code",
+      "task": "Task 115d: The gate keeps runs out of the root checkout",
+      "startedAt": "2026-12-01T06:32:13.669Z",
+      "endedAt": "2026-12-01T12:58:48.848Z",
+      "unit": "feat/worktrees-by-default 916b540ad648bb9f540be87bcb7073e33e07667a",
+      "taskEnd": "human",
+      "deferred": [],
+      "covered": [
+        {
+          "id": "rwd-edit-root-file"
+        },
+        {
+          "id": "rwd-subagent-write"
+        },
+        {
+          "id": "rwx-pairingbuddy-write"
+        },
+        {
+          "id": "rwx-write-in-worktree"
+        },
+        {
+          "id": "rwx-existing-protections"
+        },
+        {
+          "id": "rws-no-run"
+        },
+        {
+          "id": "rws-run-without-worktree"
+        },
+        {
+          "id": "wps-pane-without-worktree"
+        },
+        {
+          "id": "wps-pb-output"
+        }
+      ],
+      "findingsLeft": [
+        {
+          "gist": "sed reads in the root are denied as writes",
+          "where": "shared-node/gate-rules.mjs:583",
+          "stage": "code-safety-net"
+        },
+        {
+          "gist": "Bash root-write check misses most writing commands",
+          "where": "shared-node/gate-rules.mjs:565",
+          "stage": "code-safety-net"
+        },
+        {
+          "gist": "Worktree path is compared without canonicalising",
+          "where": "shared-node/gate-rules.mjs:578",
+          "stage": "code-safety-net"
+        },
+        {
+          "gist": "Unreadable unit.json denies even .pairingbuddy writes",
+          "where": "shared-node/gate-rules.mjs:575",
+          "stage": "code-safety-net"
+        },
+        {
+          "gist": "CHANGELOG and ARCHITECTURE omit root-write deny and pane row",
+          "where": "CHANGELOG.md, ARCHITECTURE.md",
+          "stage": "code-safety-net"
+        },
+        {
+          "gist": "Worktree row cut by character, not shown in full anywhere",
+          "where": "mod/pane.tsx:883-902",
+          "stage": "code-safety-net"
+        },
+        {
+          "gist": "pb unit open no longer refuses a dirty tree for new units",
+          "where": "cli/pb.mjs:3194 (unitOpen); tests/js/unit-open.test.mjs",
+          "stage": "code-safety-net"
+        },
+        {
+          "gist": "loadGitConfig now writes .gitignore and normalises config",
+          "where": "shared-node/gitconf.mjs:1149-1205; tests/js/pb-rollback*.test.mjs, tests/js/pb-task-end.test.mjs",
+          "stage": "code-safety-net"
+        },
+        {
+          "gist": "Publish and keep-local now remove the unit's worktree",
+          "where": "cli/pb.mjs:2769-2785; hooks/tap.mjs:206-240; tests/js/publish-fixture.mjs",
+          "stage": "code-safety-net"
+        },
+        {
+          "gist": "Existing assertions edited to match new code",
+          "where": "tests/js/pr-draft-contracts.test.mjs:48; tests/js/publish.test.mjs:157",
+          "stage": "code-safety-net"
+        },
+        {
+          "gist": "Existing pb commands now act in the worktree, not the root",
+          "where": "cli/pb.mjs (checkpoint, rollback, runTests, taskEnd, snapshot); shared-node/next-action.mjs:1251-1263",
+          "stage": "code-safety-net"
+        },
+        {
+          "gist": "Bash write forms and worktree nested in root untested",
+          "where": "tests/js/root-write-gate.test.mjs:45",
+          "stage": "code-safety-net"
+        },
+        {
+          "gist": "No test for /pb output without a worktree",
+          "where": "tests/js/worktree-path-pb.test.mjs:8",
+          "stage": "code-safety-net"
+        }
+      ]
+    },
+    {
+      "runId": "76c5f4bd-f741-4244-af12-cd8b4b2c93f1",
+      "kind": "code",
+      "task": "Task 115a: `worktree_root` in git-config and the bootstrap",
+      "startedAt": "2026-11-30T13:41:06.810Z",
+      "endedAt": "2026-11-30T15:55:25.724Z",
+      "unit": "feat/worktrees-by-default 916b540ad648bb9f540be87bcb7073e33e07667a",
+      "taskEnd": "auto",
+      "deferred": [
+        {
+          "step": "fixing a finding",
+          "ambiguity": "Many tests/js pb CLI tests (pb-rollback, publish, unit status and others, over 150 in the full JS suite) fail because the git-config bootstrap now writes .gitignore on first use, so the tree is dirty outside the fix group (\"pb: the tree is dirty outside the fix group ... .gitignore\"). This comes from the earlier bootstrap commits, not from this fix. Should the bootstrap's .gitignore write be handled in a separate task, for example by the test fixtures pre-creating git-config.json, or by the bootstrap staging or committing the entry?"
+        },
+        {
+          "step": "making the test pass",
+          "ambiguity": "The test \"bootstrapped config holds worktree_root worktrees\" needs the bootstrapped git-config.json to hold worktree_root \"worktrees\". The earlier test \"first-use-writes-d21-defaults\" asserts that the same file deep-equals the D21 defaults without worktree_root, so it now fails. Both cannot pass. May that earlier test change to expect worktree_root in the written file, or should the bootstrap behave differently?"
+        },
+        {
+          "step": "tidying the code",
+          "ambiguity": "Should worktree_root move into DEFAULTS and the first-use return? Two tests pin the other way: first-use-writes-d21-defaults and schema-accepts-defaults-and-rejects-bad-types. Both already fail on the file the cycle wrote, because that file now holds worktree_root."
+        },
+        {
+          "step": "tidying the code",
+          "ambiguity": "Should the first-use loadGitConfig return include worktree_root, which means changing the older test first-use-writes-d21-defaults (it deep-equals the return to DEFAULTS)? That test is outside this cycle, so I left the return as it is."
+        },
+        {
+          "step": "tidying the code",
+          "ambiguity": "Two older tests fail and are not caused by this refactor: first-use-writes-d21-defaults (git-config-bootstrap.test.mjs) expects the bootstrapped config to equal DEFAULTS exactly, and schema-accepts-defaults-and-rejects-bad-types (git-config-schema.test.mjs) expects the schema's top-level keys to equal DEFAULTS' keys. Both break because worktree_root is in the schema and the written config but not in DEFAULTS. Should worktree_root move into DEFAULTS and those two pins be updated, which also removes the second defaults table?"
+        },
+        {
+          "step": "tidying the code",
+          "ambiguity": "Finding light-review-1 says resolveWorktreeRoot is used only by tests. Four tests in tests/js/git-config-bootstrap.test.mjs (relative root, absolute root, outside-the-repo root, trailing slash and dot segments) pin the \"accepted and normalised\" acceptance criterion through that function. Should it be removed together with those four tests, or kept as the tested home of the normalisation rule until production code uses it?"
+        },
+        {
+          "step": "tidying the code",
+          "ambiguity": "The older test first-use-writes-d21-defaults asserts the written git-config.json equals the D21 defaults with no worktree_root, which contradicts the new test \"bootstrapped config holds worktree_root worktrees\". Should the older test be updated to expect worktree_root in the written file?"
+        },
+        {
+          "step": "tidying the code",
+          "ambiguity": "Should worktree_root become a field of DEFAULTS (so validateTypes checks its type and a first-use bootstrap writes it)? Today the existing first-use-writes-d21-defaults test pins the bootstrapped config to the original fields, and the schema parity test needs the schema to describe every DEFAULTS field. Adding it now would break both, so this needs the schema change and those test updates from a later placeholder test."
+        },
+        {
+          "step": "tidying the tests",
+          "ambiguity": "The \"outside repo root creates no gitignore\" test still starts from an existing git-config.json, so it never reaches the bootstrap. Bootstrap cannot adopt an outside-the-repo folder: existingWorktreeFolder returns null for one, and the fallback then writes worktrees/. Should bootstrap write no gitignore entry when it finds a worktree outside the repo, and if so is that a behaviour change for a later cycle?"
+        },
+        {
+          "step": "tidying the tests",
+          "ambiguity": "The older test \"schema-accepts-defaults-and-rejects-bad-types\" (tests/js/git-config-schema.test.mjs:24) now fails: the schema declares worktree_root, which is deliberately not in DEFAULTS, so \"schema describes every top-level DEFAULTS field\" sees an extra key. This comes from the GREEN schema change, not from this refactor. Should worktree_root be added to that test's OPTIONAL list (older line, outside my scope), or should it be handled in another step?"
+        }
+      ],
+      "covered": [
+        {
+          "id": "wr-explicit-overrides"
+        },
+        {
+          "id": "wr-absolute-as-is"
+        },
+        {
+          "id": "wr-outside-normalised"
+        },
+        {
+          "id": "wr-trailing-dot-same"
+        },
+        {
+          "id": "gi-created-when-missing"
+        },
+        {
+          "id": "gi-written-once"
+        },
+        {
+          "id": "gi-content-kept"
+        },
+        {
+          "id": "gi-non-default-alone"
+        },
+        {
+          "id": "gi-non-default-alone-2"
+        },
+        {
+          "id": "adopt-no-gitignore"
+        },
+        {
+          "id": "gi-not-duplicated-anchored"
+        }
+      ],
+      "findingsLeft": [
+        {
+          "gist": "Gitignore entry written after config, not atomic",
+          "where": "shared-node/gitconf.mjs:55",
+          "stage": "code-safety-net"
+        },
+        {
+          "gist": "Test name contradicts its assertion",
+          "where": "tests/js/git-config-bootstrap.test.mjs:341",
+          "stage": "code-safety-net"
+        },
+        {
+          "gist": "Normalisation helper is not applied to the loaded config",
+          "where": "shared-node/gitconf.mjs",
+          "stage": "code-safety-net"
+        },
+        {
+          "gist": "worktree_root default lives outside DEFAULTS",
+          "where": "shared-node/gitconf.mjs:26-35",
+          "stage": "code-safety-net"
+        },
+        {
+          "gist": "Non-string worktree_root now refused by existing validators",
+          "where": "shared-node/gitconf.mjs:109,118",
+          "stage": "code-safety-net"
+        },
+        {
+          "gist": "loadGitConfig bootstrap now writes .gitignore and runs git",
+          "where": "shared-node/gitconf.mjs:42-60",
+          "stage": "code-safety-net"
+        },
+        {
+          "gist": "readGitConfig and validateGitConfig defaults untested",
+          "where": "shared-node/gitconf.mjs:97",
+          "stage": "code-safety-net"
+        },
+        {
+          "gist": "Git fixture hides failures and depends on host git config",
+          "where": "tests/js/git-config-bootstrap.test.mjs:242",
+          "stage": "code-safety-net"
+        },
+        {
+          "gist": "Adoption and ignore-spelling edge cases untested",
+          "where": "shared-node/gitconf.mjs:62",
+          "stage": "code-safety-net"
+        },
+        {
+          "gist": "Skill tests pin prose wording",
+          "where": "tests/js/git-config-bootstrap.test.mjs:414",
+          "stage": "code-safety-net"
+        },
+        {
+          "gist": "Mixed test-name styles in one file",
+          "where": "tests/js/git-config-bootstrap.test.mjs:211",
+          "stage": "code-safety-net"
+        }
+      ]
+    },
+    {
+      "runId": "a23c012f-d4cc-4e02-a0d3-879b2a32e69b",
+      "kind": "code",
+      "task": "Task 115c: Runs work in the unit's worktree",
+      "startedAt": "2026-12-01T01:59:31.441Z",
+      "endedAt": "2026-12-01T06:32:00.239Z",
+      "unit": "feat/worktrees-by-default 916b540ad648bb9f540be87bcb7073e33e07667a",
+      "taskEnd": "human",
+      "deferred": [],
+      "covered": [
+        {
+          "id": "resolve-from-worktree-cwd"
+        },
+        {
+          "id": "legacy-unit-commands-in-root"
+        },
+        {
+          "id": "state-files-written-in-root"
+        },
+        {
+          "id": "no-pairingbuddy-dir-in-worktree"
+        },
+        {
+          "id": "legacy-unit-commands-in-root-2"
+        },
+        {
+          "id": "workflow-legacy-unit-uses-root"
+        },
+        {
+          "id": "setup-commands-run-once"
+        },
+        {
+          "id": "setup-commands-absent-ok"
+        },
+        {
+          "id": "run-writes-only-in-worktree"
+        },
+        {
+          "id": "checkpoint-in-worktree"
+        }
+      ],
+      "findingsLeft": [
+        {
+          "gist": "State location contradicts the task and the test fixture",
+          "where": "tests/js/cli-repo-fixture.mjs:598-607",
+          "stage": "code-safety-net"
+        },
+        {
+          "gist": "setup_commands run through sh -c, output discarded",
+          "where": "cli/pb.mjs:3251-3254",
+          "stage": "code-safety-net"
+        },
+        {
+          "gist": "Worktree removal is duplicated and unforced",
+          "where": "hooks/tap.mjs:189-198",
+          "stage": "code-safety-net"
+        },
+        {
+          "gist": "Spike document is still written and committed at the root",
+          "where": "cli/pb.mjs:1855-1875",
+          "stage": "code-safety-net"
+        },
+        {
+          "gist": "Docs omit setup_commands and the worktree cwd behaviour",
+          "where": "CHANGELOG.md; ARCHITECTURE.md",
+          "stage": "code-safety-net"
+        },
+        {
+          "gist": "Unit schema gains stackedOn unrelated to this task",
+          "where": "contracts/schemas/unit.schema.json:14",
+          "stage": "code-safety-net"
+        },
+        {
+          "gist": "pb unit open drops tree check and no longer switches",
+          "where": "cli/pb.mjs:3189-3237; tests/js/unit-open.test.mjs",
+          "stage": "code-safety-net"
+        },
+        {
+          "gist": "loadGitConfig now writes .gitignore and may refuse",
+          "where": "shared-node/gitconf.mjs:387-463; tests/js/git-config-bootstrap.test.mjs; tests/js/pb-rollback*.test.mjs",
+          "stage": "code-safety-net"
+        },
+        {
+          "gist": "Shared test helpers silently move repo.dir into the worktree",
+          "where": "tests/js/cli-repo-fixture.mjs:80-111",
+          "stage": "code-safety-net"
+        },
+        {
+          "gist": "Publish and keep-local now remove worktrees, add warnings",
+          "where": "cli/pb.mjs:2764-2780; hooks/tap.mjs:189-215",
+          "stage": "code-safety-net"
+        },
+        {
+          "gist": "Intake guidance path absolute whenever root is passed",
+          "where": "workflows-src/stages/intake.mjs:26-28; workflows/intake.js",
+          "stage": "code-safety-net"
+        },
+        {
+          "gist": "Existing publish test helpers edited for worktree layout",
+          "where": "tests/js/publish.test.mjs:160; tests/js/publishable-unit-fixture.mjs:69",
+          "stage": "code-safety-net"
+        },
+        {
+          "gist": "Failing setup_commands step is untested",
+          "where": "tests/js/unit-worktree-runs.test.mjs:1949",
+          "stage": "code-safety-net"
+        },
+        {
+          "gist": "Worktree checkpoint covers only the spike-unit step",
+          "where": "tests/js/unit-worktree-runs.test.mjs:1776",
+          "stage": "code-safety-net"
+        },
+        {
+          "gist": "Fixture moves run state into the worktree or fakes legacy",
+          "where": "tests/js/cli-repo-fixture.mjs:598",
+          "stage": "code-safety-net"
+        },
+        {
+          "gist": "Workflow cwd tested on two stages out of ten",
+          "where": "tests/js/unit-worktree-runs.test.mjs:1881",
+          "stage": "code-safety-net"
+        },
+        {
+          "gist": "Unused PLACEHOLDER constant and stale header comment",
+          "where": "tests/js/unit-worktree-runs.test.mjs:1624",
+          "stage": "code-safety-net"
+        },
+        {
+          "gist": "Dirty-worktree test may pass on any dirty message",
+          "where": "tests/js/publish-run.test.mjs:1224",
+          "stage": "code-safety-net"
+        }
+      ]
+    },
+    {
+      "runId": "32ada435-a7da-44b0-a07a-dcca368982a7",
+      "kind": "code",
+      "task": "Task 115d2: Unit end works from the unit's worktree",
+      "startedAt": "2026-12-01T12:59:13.673Z",
+      "endedAt": null,
+      "unit": "feat/worktrees-by-default 916b540ad648bb9f540be87bcb7073e33e07667a",
+      "taskEnd": null,
+      "deferred": [],
+      "covered": [
+        {
+          "id": "ended-run-reports-remain-after-worktree-removal"
+        },
+        {
+          "id": "reports-resolve-to-root-from-worktree-hook"
+        },
+        {
+          "id": "run-open-publish-succeeds-root-on-main"
+        },
+        {
+          "id": "run-open-publish-needs-no-branch-checkout-in-root"
+        },
+        {
+          "id": "keep-local-succeeds-root-on-main"
+        },
+        {
+          "id": "keep-local-keeps-branch-and-root-on-main"
+        },
+        {
+          "id": "publish-succeeds-root-on-main"
+        },
+        {
+          "id": "publish-leaves-root-on-main"
+        },
+        {
+          "id": "fixture-root-on-main-branch-not-in-root"
+        },
+        {
+          "id": "fixture-has-no-stand-in-detached-worktree"
+        },
+        {
+          "id": "fixture-no-droprecordedworktree-in-unit-end-tests"
+        }
+      ],
+      "findingsLeft": []
+    }
+  ],
+  "questions": [
+    {
+      "gate": "G:task-end",
+      "task": "Task 115a: `worktree_root` in git-config and the bootstrap",
+      "step": "fixing a finding",
+      "ambiguity": "Many tests/js pb CLI tests (pb-rollback, publish, unit status and others, over 150 in the full JS suite) fail because the git-config bootstrap now writes .gitignore on first use, so the tree is dirty outside the fix group (\"pb: the tree is dirty outside the fix group ... .gitignore\"). This comes from the earlier bootstrap commits, not from this fix. Should the bootstrap's .gitignore write be handled in a separate task, for example by the test fixtures pre-creating git-config.json, or by the bootstrap staging or committing the entry?",
+      "answer": "Settled: the JS suite passes and worktree_root is done. No change."
+    },
+    {
+      "gate": "G:task-end",
+      "task": "Task 115a: `worktree_root` in git-config and the bootstrap",
+      "step": "making the test pass",
+      "ambiguity": "The test \"bootstrapped config holds worktree_root worktrees\" needs the bootstrapped git-config.json to hold worktree_root \"worktrees\". The earlier test \"first-use-writes-d21-defaults\" asserts that the same file deep-equals the D21 defaults without worktree_root, so it now fails. Both cannot pass. May that earlier test change to expect worktree_root in the written file, or should the bootstrap behave differently?",
+      "answer": "Settled: the JS suite passes and worktree_root is done. No change."
+    },
+    {
+      "gate": "G:task-end",
+      "task": "Task 115a: `worktree_root` in git-config and the bootstrap",
+      "step": "tidying the code",
+      "ambiguity": "Should worktree_root move into DEFAULTS and the first-use return? Two tests pin the other way: first-use-writes-d21-defaults and schema-accepts-defaults-and-rejects-bad-types. Both already fail on the file the cycle wrote, because that file now holds worktree_root."
+    },
+    {
+      "gate": "G:task-end",
+      "task": "Task 115a: `worktree_root` in git-config and the bootstrap",
+      "step": "tidying the code",
+      "ambiguity": "Should the first-use loadGitConfig return include worktree_root, which means changing the older test first-use-writes-d21-defaults (it deep-equals the return to DEFAULTS)? That test is outside this cycle, so I left the return as it is.",
+      "answer": "Settled: the JS suite passes and worktree_root is done. No change."
+    },
+    {
+      "gate": "G:task-end",
+      "task": "Task 115a: `worktree_root` in git-config and the bootstrap",
+      "step": "tidying the code",
+      "ambiguity": "Two older tests fail and are not caused by this refactor: first-use-writes-d21-defaults (git-config-bootstrap.test.mjs) expects the bootstrapped config to equal DEFAULTS exactly, and schema-accepts-defaults-and-rejects-bad-types (git-config-schema.test.mjs) expects the schema's top-level keys to equal DEFAULTS' keys. Both break because worktree_root is in the schema and the written config but not in DEFAULTS. Should worktree_root move into DEFAULTS and those two pins be updated, which also removes the second defaults table?",
+      "answer": "Settled: the JS suite passes and worktree_root is done. No change."
+    },
+    {
+      "gate": "G:task-end",
+      "task": "Task 115a: `worktree_root` in git-config and the bootstrap",
+      "step": "tidying the code",
+      "ambiguity": "Finding light-review-1 says resolveWorktreeRoot is used only by tests. Four tests in tests/js/git-config-bootstrap.test.mjs (relative root, absolute root, outside-the-repo root, trailing slash and dot segments) pin the \"accepted and normalised\" acceptance criterion through that function. Should it be removed together with those four tests, or kept as the tested home of the normalisation rule until production code uses it?",
+      "answer": "Settled: the JS suite passes and worktree_root is done. No change."
+    },
+    {
+      "gate": "G:task-end",
+      "task": "Task 115a: `worktree_root` in git-config and the bootstrap",
+      "step": "tidying the code",
+      "ambiguity": "The older test first-use-writes-d21-defaults asserts the written git-config.json equals the D21 defaults with no worktree_root, which contradicts the new test \"bootstrapped config holds worktree_root worktrees\". Should the older test be updated to expect worktree_root in the written file?",
+      "answer": "Settled: the JS suite passes and worktree_root is done. No change."
+    },
+    {
+      "gate": "G:task-end",
+      "task": "Task 115a: `worktree_root` in git-config and the bootstrap",
+      "step": "tidying the code",
+      "ambiguity": "Should worktree_root become a field of DEFAULTS (so validateTypes checks its type and a first-use bootstrap writes it)? Today the existing first-use-writes-d21-defaults test pins the bootstrapped config to the original fields, and the schema parity test needs the schema to describe every DEFAULTS field. Adding it now would break both, so this needs the schema change and those test updates from a later placeholder test.",
+      "answer": "Settled: the JS suite passes and worktree_root is done. No change."
+    },
+    {
+      "gate": "G:task-end",
+      "task": "Task 115a: `worktree_root` in git-config and the bootstrap",
+      "step": "tidying the tests",
+      "ambiguity": "The \"outside repo root creates no gitignore\" test still starts from an existing git-config.json, so it never reaches the bootstrap. Bootstrap cannot adopt an outside-the-repo folder: existingWorktreeFolder returns null for one, and the fallback then writes worktrees/. Should bootstrap write no gitignore entry when it finds a worktree outside the repo, and if so is that a behaviour change for a later cycle?",
+      "answer": "Settled: the JS suite passes and worktree_root is done. No change."
+    },
+    {
+      "gate": "G:task-end",
+      "task": "Task 115a: `worktree_root` in git-config and the bootstrap",
+      "step": "tidying the tests",
+      "ambiguity": "The older test \"schema-accepts-defaults-and-rejects-bad-types\" (tests/js/git-config-schema.test.mjs:24) now fails: the schema declares worktree_root, which is deliberately not in DEFAULTS, so \"schema describes every top-level DEFAULTS field\" sees an extra key. This comes from the GREEN schema change, not from this refactor. Should worktree_root be added to that test's OPTIONAL list (older line, outside my scope), or should it be handled in another step?",
+      "answer": "Settled: the JS suite passes and worktree_root is done. No change."
+    },
+    {
+      "gate": "G:task-end",
+      "task": "Task 115b: `pb unit open` creates the unit's worktree",
+      "step": "fixing a finding",
+      "ambiguity": "When a run is opened from inside the unit's own worktree (as the worktree model implies), `git worktree remove` at unit end also deletes that worktree's `.pairingbuddy/`, including `reports/runs/<id>` kept for the report. Is that intended, or should the kept report be written to the root checkout before the worktree is removed?",
+      "answer": "Covered by Task 115d2."
+    },
+    {
+      "gate": "G:task-end",
+      "task": "Task 115b: `pb unit open` creates the unit's worktree",
+      "step": "fixing a finding",
+      "ambiguity": "The unit-end worktree tests (clean-worktree-removed-after-keep-local, branch-stays-after-removal, dirty-worktree-kept-and-reported, clean-worktree-removed-after-publish) still remove a detached worktree standing in for the unit's, not the one pb unit open makes. Should pb run open, keep-local and pb publish learn to work with the unit branch checked out only in the unit's worktree, so those tests can use the real one? Until then git cannot hold the branch in both the root and a worktree.",
+      "answer": "Covered by Task 115d2."
+    },
+    {
+      "gate": "G:task-end",
+      "task": "Task 115b: `pb unit open` creates the unit's worktree",
+      "step": "sketching the tests",
+      "ambiguity": "The human's note asks that clean-worktree-removed-after-keep-local open the publish run from the unit's worktree. The shared fixture publishRun in tests/js/publishable-unit-fixture.mjs removes the unit worktree and checks the unit branch out in the root, so changing only that one test body would leave the fixture doing the root checkout. Should the fix change publishRun for every test that uses it, or only this test's setup?",
+      "answer": "Covered by Task 115d2."
+    },
+    {
+      "gate": "session",
+      "task": "Task 115d: The gate keeps runs out of the root checkout",
+      "step": "the session",
+      "ambiguity": "Task 115d ended with tests/js_suite.py left uncommitted by the safety-net review (it lists root-write-gate.test.mjs and worktree-path-pb.test.mjs). The session committed it so pb task end could run. Should the safety-net stage commit such listings itself?",
+      "likelySettled": true
+    }
+  ]
+}

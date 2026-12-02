@@ -24,6 +24,7 @@ import { KEPT_LOCAL_REASON, NO_COMMITS_REASON, PR_URL, isPureRebase, rewrittenBr
 import { UnitStatusRefused, unitStatus as baseStatusOf } from "../shared-node/unit-status.mjs";
 import { remapCommits } from "../shared-node/rebase-map.mjs";
 import { UnitRefused, newTaskRecord, newUnit, renderBranch } from "../shared-node/unit.mjs";
+import { questionCounts } from "../shared-node/needs-you.mjs";
 import { QuestionRefused, addQuestions, answeredQuestions, askedAgain, likelySettledQuestions, markLikelySettled, openQuestions, repeatCandidates } from "../shared-node/questions.mjs";
 import { SPIKE_SETUP_FILE, UnitConfigRefused, abandonRun, planQuestionsPathOf, readPlanQuestions, acceptConfigInUnit, pinGitConfigInUnit, answerQuestionInUnit, clearQuestionsInUnit, closeLikelySettledInUnit, settleQuestionInUnit, closeUnit, deferQuestionsInUnit, takePlanQuestions, endRun, keepRun, KEPT_RUNS, keptAcceptedConfigHash, unitIsOpen } from "../shared-node/unit-files.mjs";
 import { OUTPUT_MAX_BUFFER } from "../shared-node/output-buffer.mjs";
@@ -559,7 +560,8 @@ function publishQuestions(root) {
   if (!unitIsOpen(root)) return {};
   const doubts = unitQuestionDoubts(root);
   const handled = (readUnit(root).questions ?? []).filter(({ answer }) => typeof answer === "string").map(({ task, ambiguity, answer }) => ({ task, ambiguity, answer }));
-  return { ...(doubts.length === 0 ? {} : { doubts }), ...(handled.length === 0 ? {} : { handled }) };
+  const settled = likelySettledQuestions(readUnit(root)).filter(({ gate }) => gate !== "plan").length;
+  return { ...(doubts.length === 0 ? {} : { doubts }), ...(handled.length === 0 ? {} : { handled }), ...(settled === 0 ? {} : { settled }) };
 }
 
 // An auto pass that deferred the gate's doubts keeps them on its record: passed by the policy, not approved by a human.
@@ -2707,8 +2709,8 @@ function unitStallOf(root) {
 function unitQuestionsOf(root) {
   try {
     const unit = JSON.parse(readFileSync(unitPathOf(root), "utf8"));
-    const open = openQuestions(unit).count;
-    return open > 0 ? { questions: { open, likelySettled: likelySettledQuestions(unit).length } } : {};
+    const { open, settled } = questionCounts(unit);
+    return open > 0 ? { questions: { open, likelySettled: settled } } : {};
   } catch {
     return {};
   }

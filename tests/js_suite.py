@@ -176,6 +176,8 @@ JS_TEST_FILES = [
     "tests/js/reports-kept.test.mjs",
     "tests/js/kept-runs-prune.test.mjs",
     "tests/js/task-runs.test.mjs",
+    "tests/js/needs-you.test.mjs",
+    "tests/js/needs-you-piled-up.test.mjs",
     "tests/js/channels.test.mjs",
     "tests/js/run-words.test.mjs",
     "tests/js/run-hooks.test.mjs",

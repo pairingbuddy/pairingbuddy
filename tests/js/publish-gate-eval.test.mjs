@@ -527,6 +527,21 @@ describe("auto-publish-gate-pass", () => {
     assert.match(asked.question.question, /Answered by you \(Task 1: one\): Should drafts open outside auto\? → Yes, always\./);
   });
 
+  test("probably settled questions are one line at G:publish, not asked one by one", () => {
+    const { repo, recorded } = publishRepo({ mode: "auto" });
+    seedTaskLensRecord(repo, recorded);
+    const open = { gate: "G:task-end", task: "Task 2: two", step: "a reviewer", ambiguity: "Is the retry path in scope?" };
+    const settled = (ambiguity) => ({ gate: "G:task-end", task: "Task 1: one", step: "a reviewer", ambiguity, likelySettled: true });
+    changeUnit(repo, { questions: [settled("Should drafts open outside auto?"), open, settled("Keep the old test?")] });
+
+    const asked = evalGate(repo);
+
+    assert.equal(asked.reason, "questions for you are open: 3", "they still hold the pull request until the human closes them");
+    assert.deepEqual(repo.ledger().needsHuman.doubts, [{ step: open.step, ambiguity: open.ambiguity, task: open.task }]);
+    assert.match(asked.question.question, /2 questions are probably settled: the tasks that raised them ended with the full suite passing\. Close them at once from \/pb-questions\./);
+    assert.doesNotMatch(asked.question.question, /Keep the old test\?/);
+  });
+
   test("auto-lint-rerun-failure-keeps-asking", () => {
     const { repo, runDir, recorded, lint } = publishRepo({ mode: "auto", coordination: null });
     assert.equal(lint.ok, true, "the lint on disk passed for the clean title");
