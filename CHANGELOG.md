@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The review's fix loop no longer stops the run when a fixer left no return, or listed a file it never changed: pb refuses the return, and its rollback is record-only (nothing of its own to undo), so the group is tried again. Found by a new real-CLI matrix of the safety net (`tests/js/stop-family-review-matrix.test.mjs`).
+- The pane's review line says when a stage's fixes reached the cap: "fixes capped at 5, the rest left as is", fitted to the pane's width.
+- The JS suite runs in four shards balanced by measured CPU weight, each its own `node --test` under its own five-minute cap, so a busy machine slows a shard instead of timing out the whole suite. Its two slowest files are split in two (`publish-b.test.mjs`, `gate-eval-b.test.mjs`) and the stop-family matrix runs about 60 cases by default (`PB_MATRIX=full` for all). On an idle machine each shard takes 45 to 65 seconds, and the whole suite about 3.5 minutes instead of 4.
+
+### Fixed
+
 - Stops pb could recover from no longer wait for the human (the stop family, fixed as a family):
   - A RED that changes nothing is refused: before, pb accepted it, the placeholder stayed, and GREEN chased a test that could never pass.
   - A step's return that is missing or broken, a silent no-change, and a listed file that did not change are refused for the next try, not stopped. A listed unchanged file is simply left out of the commit.

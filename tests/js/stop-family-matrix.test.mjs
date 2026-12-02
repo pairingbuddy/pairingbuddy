@@ -213,10 +213,10 @@ function queuesOf(outcomes, length) {
   return queuesOf(outcomes, length - 1).flatMap((queue) => outcomes.map((o) => [...queue, o]));
 }
 
-// A fixed sample, so a failure reproduces: every n-th queue. The whole matrix (about 400 runs of the stage, some two and a
-// half minutes) is too slow for the normal suite, which runs every JS file in one node --test under a five-minute cap, so
-// the normal suite takes every one-outcome queue and a fixed sample of the longer ones, about 100 runs. PB_MATRIX=full
-// runs every queue of one and two outcomes, and a larger sample of three.
+// A fixed sample, so a failure reproduces: every n-th queue. Each case runs the whole stage against the real CLI, some
+// fifteen CLI and git processes, so the matrix is the suite's heaviest file by CPU. The normal suite takes every
+// one-outcome queue and a small fixed sample of the longer ones, about 60 runs; PB_MATRIX=full runs every queue of one
+// and two outcomes and a larger sample of three, about 400.
 const FULL = process.env.PB_MATRIX === "full";
 const sample = (queues, count) => queues.filter((_, i) => i % Math.max(1, Math.floor(queues.length / count)) === 0).slice(0, count);
 const queues = (outcomes, twos, threes) => [
@@ -228,16 +228,16 @@ const single = Object.keys(GREEN).filter((o) => o !== "breaksEarlier");
 
 const CASES = [
   // One test: GREEN and RED queues.
-  ...queues(single, 12, 4).map((queue) => ({ world: "one", step: "green", id: "t0", queue })),
-  ...queues(Object.keys(RED), 8, 3).map((queue) => ({ world: "one", step: "red", id: "t0", queue })),
+  ...queues(single, 5, 2).map((queue) => ({ world: "one", step: "green", id: "t0", queue })),
+  ...queues(Object.keys(RED), 3, 1).map((queue) => ({ world: "one", step: "red", id: "t0", queue })),
   // A later test, with an earlier one to keep passing and the earlier commits under it.
-  ...queues(Object.keys(GREEN), 8, 2).map((queue) => ({ world: "two", step: "green", id: "t1", queue })),
-  ...queuesOf(Object.keys(RED), 1).map((queue) => ({ world: "two", step: "red", id: "t1", queue })),
+  ...queues(Object.keys(GREEN), 3, 0).map((queue) => ({ world: "two", step: "green", id: "t1", queue })),
+  ...(FULL ? queuesOf(Object.keys(RED), 1) : sample(queuesOf(Object.keys(RED), 1), 2)).map((queue) => ({ world: "two", step: "red", id: "t1", queue })),
   // A new feature's per-cycle tidy-up: its review and its fixer stumble. A tidy-up is never worth a stop.
-  ...queues(Object.keys(REFACTOR), 8, 2).map((queue) => ({ world: "feature", step: "refactor", id: "t0", queue })),
-  ...queues(Object.keys(LENS), 4, 1).map((queue) => ({ world: "feature", step: "lens", id: "t0", queue })),
+  ...queues(Object.keys(REFACTOR), 3, 1).map((queue) => ({ world: "feature", step: "refactor", id: "t0", queue })),
+  ...queues(Object.keys(LENS), 1, 0).map((queue) => ({ world: "feature", step: "lens", id: "t0", queue })),
   // The earlier test's GREEN stumbles, and the later test then passes at RED on its code.
-  ...queues(single, 4, 0).map((queue) => ({ world: "covered", step: "green", id: "t0", queue })),
+  ...(FULL ? queues(single, 4, 0) : sample(queuesOf(single, 1), 3)).map((queue) => ({ world: "covered", step: "green", id: "t0", queue })),
 ];
 
 describe("the stop family: a step that gets its job done within its tries finishes the stage", { concurrency: 8 }, () => {

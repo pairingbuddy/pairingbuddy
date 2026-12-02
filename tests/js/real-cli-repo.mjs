@@ -53,6 +53,9 @@ if (outcomes.byContent) {
 console.log("ran " + selected);
 for (const [name, code] of Object.entries(outcomes)) if (code !== 0 && (selected === undefined || name.startsWith(selected))) console.log(messages[name] ?? ("AssertionError: " + name + " failed"));
 if (selected === undefined) process.exit(Object.values(outcomes).some((code) => code !== 0) ? 1 : 0);
+// A directory or a file selects every test under it, as a real runner's full or per-file run does.
+const under = Object.entries(outcomes).filter(([name]) => name.startsWith(selected + "/") || name.startsWith(selected + "::"));
+if (under.length > 0) process.exit(under.some(([, code]) => code !== 0) ? 1 : 0);
 const inFile = Object.entries(outcomes).filter(([name]) => name.startsWith(selected + "::")).map(([, code]) => code);
 if (inFile.length > 0) process.exit(inFile.some((code) => code !== 0) ? 1 : 0);
 process.exit(Object.hasOwn(outcomes, selected) ? outcomes[selected] : 5);

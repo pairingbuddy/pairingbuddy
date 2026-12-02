@@ -333,7 +333,7 @@ function findingWord(verdict, ended) {
 
 /**
  * @typedef {{ stage: string, lenses: { name: string, state: string, found?: number }[], findings: { id: string, lens: string, where?: string, title?: string, claim?: string, verdict: string, word: string }[],
- *   counts: Record<string, number>, fixes: { group: string, round: number, outcome: string, why?: string, lens?: string }[], undone: number, cap: number, stopped: boolean }} LensRound
+ *   counts: Record<string, number>, fixes: { group: string, round: number, outcome: string, why?: string, lens?: string }[], undone: number, cap: number, stopped: boolean, capped: boolean }} LensRound
  */
 
 /**
@@ -349,8 +349,10 @@ export function lensRound({ ledger, calls: allCalls = [], spawns: allSpawns = []
   const stage = ledger.stage.name;
   const attempt = ledger.stage.attempt;
   const stopped = ledger.stop?.code === ATTEMPT_CAP;
+  // The stage's fixes reached the cap: its findings were left as is and the run went on (fixes.capped in the ledger).
+  const capped = (ledger.fixes?.capped ?? []).some((entry) => entry?.stage === stage && entry?.attempt === attempt);
   const { spawned, returned, nameOf, light } = reviewScope(roleSpawns(spawns, stage, "lens"), lensReturns(calls, stage, attempt));
-  if (!spawned.length && !returned.length && !stopped) return undefined;
+  if (!spawned.length && !returned.length && !stopped && !capped) return undefined;
   const sources = { calls, spawns, stage, attempt, stageRollbacks: stageRollbacksOf(ledger, stage) };
   const fixes = fixOutcomes(sources);
   const labels = stageLabels(spawns, stage);
@@ -369,6 +371,7 @@ export function lensRound({ ledger, calls: allCalls = [], spawns: allSpawns = []
     undone: sources.stageRollbacks.length,
     cap: MAX_FIX_UNDOS,
     stopped,
+    capped,
   };
 }
 
@@ -500,7 +503,8 @@ function lensHead(round, columns) {
   const lenses = round.lenses.length ? [{ text: lensParts(round.lenses).join(PART_BREAK), at: LENS_FOLDS }] : [];
   // A review still running has not found nothing yet, so "no issues found" waits for its end; issues it found already show.
   const running = round.lenses.some((lens) => lens.state === LENS_STATES.running);
-  const summary = running && !round.findings.length ? [] : [{ text: findingsSummary(round.findings) }];
+  const capNote = round.capped ? `${PART_BREAK}fixes capped at ${round.cap}, the rest left as is` : "";
+  const summary = running && !round.findings.length ? [] : [{ text: `${findingsSummary(round.findings)}${capNote}` }];
   return { lenses: lenses.flatMap((line) => fit(line, columns)), summary: summary.flatMap((line) => fit(line, columns)) };
 }
 
