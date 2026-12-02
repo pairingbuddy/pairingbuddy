@@ -1391,6 +1391,8 @@ const TESTS_FAILED = /^pb: the tests failed, so nothing was committed/m;
 const HOOK_REFUSED = /^pb: the commit hook refused the fix, so nothing was committed/m;
 // pb refused what the fixer returned (an empty commit subject, say): the fixer's mistake too, rolled back and retried.
 const RETURN_REFUSED = /^pb: the fix's return was refused, so nothing was committed/m;
+// pb's word that a rollback has nothing to undo: the tree is already where the rollback would leave it.
+const NOTHING_TO_ROLL_BACK = /^pb: (?:none of the paths \S+ lists has changed, so there is nothing to roll back|\S+ was already rolled back, so nothing was touched)/m;
 const FIX_DIFF_PATH = '.pairingbuddy/run/fix.diff';
 // Survivors grouped by the lens that found them (lensOfFinding), in survivor order, as g1, g2, ...
 function fixGroupsOf(survivors) {
@@ -1484,11 +1486,11 @@ async function fixGroup(config, attempt, spent) {
   return { blocker, outcome: 'kept', key, approach, checked: true, ...(artifactMode ? { artifact: fixArtifactPathOf(key), final: fixed } : {}) };
 }
 
-// Returns { ok: false } when the rollback was refused, else { ok: true, relayed } with the relayed CLI JSON. The rollback runner's item is `<group>-rollback`: the checkpoint runner of the same attempt already holds item <group> in round fixAttemptRound(fixAttempt), and the retry's checkpoint holds <group> in the next round, so no round of item <group> is free.
+// Returns { ok: false } when the rollback was refused (a refusal that only says there is nothing to undo is ok, with nothing relayed), else { ok: true, relayed } with the relayed CLI JSON. The rollback runner's item is `<group>-rollback`: the checkpoint runner of the same attempt already holds item <group> in round fixAttemptRound(fixAttempt), and the retry's checkpoint holds <group> in the next round, so no round of item <group> is free.
 async function rollbackGroup(config, { group, fixAttempt, artifactMode }, fixKey, spent) {
   spent.count += 1;
   const { result } = await runCommands(config.stage, [`rollback ${artifactMode ? '--artifact ' : ''}--from ${fixKey}`], { item: `${group.id}-rollback`, round: fixAttemptRound(fixAttempt) });
-  if (result.cli_exit_code !== 0) return { ok: false };
+  if (result.cli_exit_code !== 0) return NOTHING_TO_ROLL_BACK.test(result.cli_output ?? '') ? { ok: true, relayed: null } : { ok: false };
   return { ok: true, relayed: relayedJson(result.cli_output ?? '') };
 }
 
@@ -2400,6 +2402,8 @@ const NO_STOP_NEEDED = 'run-stopped';
 const RUN_STOPPED = /^pb: the run (?:has )?stopped/m;
 // A GREEN that failed the same way twice: pb opened the test's RED again, so the test writer gets the evidence.
 const SENT_BACK_TO_RED = /^pb: send the test back to RED/m;
+// pb's word that a GREEN has nothing left to do: the test passed at RED on code an earlier GREEN wrote. It ends the step.
+const ALREADY_COVERED = /^pb: test \S+ is covered: /m;
 
 const TEST_CONFIG = '.pairingbuddy/test-config.json';
 const HUMAN_GUIDANCE = '.pairingbuddy/human-guidance.json';
@@ -2508,6 +2512,7 @@ async function untilAccepted(call, firstRefusal = null) {
       if (relay.cli_exit_code === 0) return { pbKey, result, relay };
       refusal = refusalText(relay.cli_output);
       if (call.step === 'green' && SENT_BACK_TO_RED.test(relay.cli_output)) return { sentBack: refusal };
+      if (call.step === 'green' && ALREADY_COVERED.test(relay.cli_output)) return { covered: true };
     }
   }
   throw new StageHalted('step-failed');
@@ -2636,25 +2641,31 @@ const lightReviews = [];
 
 // One test at a time, because every agent works in the same tree. A re-run refactors no cycle whose GREEN was already
 // done: the safety net reviews the whole task at its end.
+// One test's RED and GREEN. Returns null when the test ends covered: it passed at RED on code an earlier GREEN wrote, so
+// GREEN has nothing to do. That holds for a RED rerun after a send-back too, and for pb's own word at GREEN.
+async function redThenGreen(id, state, testsPath) {
+  const skipsRed = state.red.includes(id) || state.covered.includes(id);
+  const red = skipsRed ? null : await redStep(id, testsPath, state.scenarios);
+  if (state.covered.includes(id) || (red !== null && isCovered(red.relay))) return null;
+  if (state.green.includes(id)) return { done: true };
+  const green = await greenStep(id, testsPath);
+  if (green.covered) return null;
+  if (green.sentBack === undefined) return { red, green };
+  // Once per test: pb sent it back, so its RED runs again with the evidence. A second send-back never comes, because
+  // pb keeps refusing GREEN as a test that may be wrong, and the step's tries run out into a stop that says so.
+  const redAgain = await redStep(id, testsPath, state.scenarios, green.sentBack);
+  if (isCovered(redAgain.relay)) return null;
+  const greenAgain = await greenStep(id, testsPath);
+  if (greenAgain.covered) return null;
+  if (greenAgain.sentBack !== undefined) throw new StageHalted('step-failed');
+  return { red: redAgain, green: greenAgain };
+}
+
 async function runCycles(ids, state, testsPath, refactors) {
   for (const id of ids) {
-    const skipsRed = state.red.includes(id) || state.covered.includes(id);
-    const red = skipsRed ? null : await redStep(id, testsPath, state.scenarios);
-    if (state.covered.includes(id) || (red !== null && isCovered(red.relay))) {
-      covered.push(id);
-      continue;
-    }
-    if (state.green.includes(id)) continue;
-    let green = await greenStep(id, testsPath);
-    let redDone = red;
-    // Once per test: pb sent it back, so its RED runs again with the evidence. A second send-back never comes, because
-    // pb keeps refusing GREEN as a test that may be wrong, and the step's tries run out into a stop that says so.
-    if (green.sentBack !== undefined) {
-      redDone = await redStep(id, testsPath, state.scenarios, green.sentBack);
-      green = await greenStep(id, testsPath);
-      if (green.sentBack !== undefined) throw new StageHalted('step-failed');
-    }
-    if (refactors) await refactorCycle(id, testsPath, redDone, green, state.testRunners);
+    const cycle = await redThenGreen(id, state, testsPath);
+    if (cycle === null) covered.push(id);
+    else if (refactors && !cycle.done) await refactorCycle(id, testsPath, cycle.red, cycle.green, state.testRunners);
   }
 }
 

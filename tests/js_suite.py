@@ -27,6 +27,7 @@ JS_TEST_FILES = [
     "tests/js/code-tdd.test.mjs",
     "tests/js/code-tdd-coverage.test.mjs",
     "tests/js/code-tdd-refactor.test.mjs",
+    "tests/js/code-tdd-real-cli.test.mjs",
     "tests/js/code-refactor-apply.test.mjs",
     "tests/js/code-spike-document.test.mjs",
     "tests/js/code-spike-unit.test.mjs",
