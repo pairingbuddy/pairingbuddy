@@ -114,3 +114,83 @@ test("a send-back RED starts from a clean tree: GREEN's leftovers are put away, 
   assert.equal(ledger.tests.perTest.t1.green?.done, true, "t1 closed by its own GREEN, not covered by leftovers");
   assert.match(ledger.tests.perTest.t1.sentBackToRed?.undone?.ref ?? "", /^refs\/pairingbuddy\/feature\/rollback\/code-tdd\/\d+$/);
 });
+
+// The live path of 2026-12-02, fixed: t1's rewrite passes at once on t0's code (covered), but it also changed a shared
+// fixture that breaks t0. pb refuses that RED, naming t0, so the next RED try keeps t0 passing, and the stage finishes
+// green, instead of ending "done" with t0 failing.
+test("a covered RED that breaks an earlier test is refused, the retry keeps it passing, and the stage finishes green", async () => {
+  const repo = makeRepo();
+  const reds = { t1: 0 };
+  const act = (role, key) => {
+    const id = key.split(".")[2];
+    if (role === "create-test-placeholders") {
+      repo.write("tests/a.mjs", "placeholder t0\nplaceholder t1\n");
+      return { commit_subject: "add placeholders", files_changed: ["tests/a.mjs"], tests: [row("t0"), row("t1")] };
+    }
+    if (role === "implement-tests" && id === "t0") {
+      repo.write("tests/a.mjs", "real t0\nplaceholder t1\n");
+      return { commit_subject: "cover t0", files_changed: ["tests/a.mjs"] };
+    }
+    if (role === "implement-code" && id === "t0") {
+      repo.write("src.mjs", "the change\n");
+      repo.outcomes({ "tests/a.mjs::t0": 0, "tests/a.mjs::t1": 1 });
+      return { commit_subject: "make t0 pass", files_changed: ["src.mjs"] };
+    }
+    if (role === "implement-tests") {
+      reds.t1 += 1;
+      // The first try rewrites the shared fixture in a way that breaks t0; the retry, told so, keeps t0 working.
+      repo.write("tests/fixture.mjs", reds.t1 === 1 ? "fixture that breaks t0\n" : "fixture both tests use\n");
+      repo.write("tests/a.mjs", "real t0\nreal t1\n");
+      repo.outcomes({ "tests/a.mjs::t0": reds.t1 === 1 ? 1 : 0, "tests/a.mjs::t1": 0 });
+      return { commit_subject: "cover t1", files_changed: ["tests/a.mjs", "tests/fixture.mjs"] };
+    }
+    if (role === "verify-test-coverage") return { status: "complete", scenarios_covered: 1, scenarios_total: 1, test_cases_covered: 2, test_cases_total: 2, gaps: [] };
+    throw new Error(`unexpected agent ${role}`);
+  };
+
+  const { result } = await runScript(STAGE_SCRIPT, { args: { attempt: 1, pluginRoot: ROOT, task: { description: "the change" } }, agent: agents(repo, act) });
+
+  assert.equal(result.stopReason, null, `no stop: ${JSON.stringify(repo.ledger().stop)}`);
+  assert.equal(reds.t1, 2, "the breaking RED was refused once");
+  const ledger = repo.ledger();
+  assert.equal(ledger.stage.status, "done");
+  assert.equal(ledger.tests.perTest.t1.covered?.done, true);
+  assert.equal(ledger.tests.recheck.passed, true, "the finish ran the done tests again, and they pass");
+});
+
+// A break no step's own check sees (here the coverage step's run leaves t0 failing) is caught at the finish: t0 opens
+// again, its GREEN gets the failure, mends it, and the stage finishes. Without the finish's check it ended "done" red.
+test("a done test that fails by the finish opens for its GREEN with the failure, and the stage finishes green", async () => {
+  const repo = makeRepo();
+  const greens = { t0: 0 };
+  const act = (role, key) => {
+    if (role === "create-test-placeholders") {
+      repo.write("tests/a.mjs", "placeholder t0\n");
+      return { commit_subject: "add placeholders", files_changed: ["tests/a.mjs"], tests: [row("t0")] };
+    }
+    if (role === "implement-tests") {
+      repo.write("tests/a.mjs", "real t0\n");
+      return { commit_subject: "cover t0", files_changed: ["tests/a.mjs"] };
+    }
+    if (role === "implement-code") {
+      greens.t0 += 1;
+      repo.write("src.mjs", `the change ${greens.t0}\n`);
+      repo.outcomes({ "tests/a.mjs::t0": 0 });
+      return { commit_subject: "make t0 pass", files_changed: ["src.mjs"] };
+    }
+    if (role === "verify-test-coverage") {
+      repo.outcomes({ "tests/a.mjs::t0": 1 });
+      return { status: "complete", scenarios_covered: 1, scenarios_total: 1, test_cases_covered: 1, test_cases_total: 1, gaps: [] };
+    }
+    throw new Error(`unexpected agent ${role}`);
+  };
+
+  const { result } = await runScript(STAGE_SCRIPT, { args: { attempt: 1, pluginRoot: ROOT, task: { description: "the change" } }, agent: agents(repo, act) });
+
+  assert.equal(result.stopReason, null, `no stop: ${JSON.stringify(repo.ledger().stop)}`);
+  assert.equal(greens.t0, 2, "t0's GREEN ran again after the finish opened it");
+  const ledger = repo.ledger();
+  assert.equal(ledger.stage.status, "done");
+  assert.deepEqual(ledger.tests.reopened.ids, ["t0"]);
+  assert.equal(ledger.tests.recheck.passed, true);
+});
