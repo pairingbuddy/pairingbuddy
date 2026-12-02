@@ -17,7 +17,7 @@ export function newUnit({ branch, base, baseSha, configHash, gitConfigHash }) {
 // The D19 record of one finished task; spend is not measured yet, so it starts empty.
 // The title is the plan box label when the task came from a plan, so publish evidence and
 // `pb plan next` can match it; otherwise it is the run's task text.
-export function newTaskRecord({ ledger, headSha, lessons }) {
+export function newTaskRecord({ ledger, headSha, lessons, family = null }) {
   const gateSources = Object.fromEntries(Object.entries(ledger.gates).map(([gate, entry]) => [gate, entry.source]));
   return {
     title: ledger.plan?.title || ledger.task,
@@ -32,5 +32,6 @@ export function newTaskRecord({ ledger, headSha, lessons }) {
     lessons,
     spend: null,
     fullSuite: ledger.tests?.full === undefined ? null : { passed: ledger.tests.full.passed, head: ledger.tests.full.head },
+    family,
   };
 }

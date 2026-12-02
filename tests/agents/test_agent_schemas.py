@@ -577,3 +577,11 @@ def test_scenarios_agent_names_a_bug_fix_family_or_why_there_is_none():
     assert "family" not in schema["required"]
     assert "same mechanism" in instructions
     assert "family_none_reason" in instructions
+
+
+def test_pr_drafter_names_a_bug_fixs_family_from_the_task_record():
+    """A bug fix's pull request says where else the same bug was tested, or why nowhere."""
+    content = (AGENTS_DIR / "draft-pull-request.md").read_text()
+
+    assert "`family`" in content
+    assert "where else the same bug was tested" in content

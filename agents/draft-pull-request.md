@@ -22,7 +22,7 @@ The prompt contains:
 
 Read these, using the entries in `<paths>`:
 
-- The unit record (`unit`): its `base`, its `baseSha` and its `tasks`. Each task record has `title`, `stages`, `gateSources`, `headSha`, `reportSummary`, `blocking`, `attempts`, `lessons` and `spend`. It has no findings or verification field.
+- The unit record (`unit`): its `base`, its `baseSha` and its `tasks`. Each task record has `title`, `stages`, `gateSources`, `headSha`, `reportSummary`, `blocking`, `attempts`, `lessons`, `spend` and, for a bug fix, `family`. It has no findings or verification field.
 - The pull request settings in the git config (`git_config`): under `pr`, the title template, base branch and conventions, and any labels.
 - The human guidance file (`human_guidance`), if it exists. Apply any guidance from prior agents.
 - The labels the repository has (`repo_labels`), if it exists: its `labels` list, or null when they could not be listed. Use only labels from `repo_labels` when the list is there: the host refuses a pull request with a label the repository does not have, and the PR lint refuses such a draft.
@@ -41,7 +41,7 @@ Look at files with Read. Find and search with Glob and Grep when they exist, oth
 
 1. Read the inputs above. Read only; change no files.
 2. Follow the creating-pull-requests skill for the title, the body sections, the labels and the banned content.
-3. Keep the body short and plain: lead with what changed, then why, how it was verified and what a reviewer must know. Cut any sentence a reader of main's log a year from now would not need, and do not restate the diff. Describe changes by behaviour, read from the diff. Take Findings from `lessons` and `blocking`, and Verification from `reportSummary` and `gateSources`. When a record has no value for a section, leave that section out. Never invent one.
+3. Keep the body short and plain: lead with what changed, then why, how it was verified and what a reviewer must know. Cut any sentence a reader of main's log a year from now would not need, and do not restate the diff. Describe changes by behaviour, read from the diff. Take Findings from `lessons` and `blocking`, and Verification from `reportSummary` and `gateSources`. For a bug fix, say where else the same bug was tested, from the task record's `family`: each member's `site`, or, when its `members` list is empty, that none was found and its `none` reason. When a record has no value for a section, leave that section out. Never invent one.
 4. Before you return, check the title and body against the PR lint. It runs right after you, and a draft it refuses is sent back. By default it refuses:
    - a title that does not follow the title template with a listed type (feat, fix, refactor, docs, test, chore), or is longer than 72 characters;
    - a body over 250 words (code blocks and tables not counted), or longer than the size budget for the diff. Aim for under 200: you cannot count exactly, and a redraft still over is cut by the lint;
