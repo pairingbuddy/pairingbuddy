@@ -641,3 +641,31 @@ test("code-safety-net-removes-a-cut-test-the-snapshot-names-before-its-review", 
   assert.deepEqual(steps, ["snapshot", "pairingbuddy:refactor-tests", "checkpoint --step cut --from code-safety-net.refactor-tests.-.r1.a2", "snapshot", "pairingbuddy:update-documentation", "checkpoint --step docs --from code-safety-net.update-documentation.-.r1.a2\ntest --full\nstage finish"]);
   assert.deepEqual(JSON.parse(blockOf(calls[1].prompt, "cut_tests")), cutPresent);
 });
+
+// Taking a cut test out is one agent's job: a try pb refuses goes to a new agent with the refusal, and only a removal
+// refused on every try stops the run (2026-12-02, the stop family).
+test("code-safety-net-a-refused-cut-removal-goes-to-a-new-agent-with-the-refusal", async () => {
+  const cutPresent = [{ id: "t2", test_file: "tests/test_a.py", test_function: "test_t2" }];
+  let snapshots = 0;
+  let cutCheckpoints = 0;
+  const agent = async (prompt, { agentType, schema }) => {
+    const pb_key = schema.properties.pb_key.enum[0];
+    if (agentType === "pairingbuddy:runner") {
+      if (prompt.includes(" snapshot")) {
+        snapshots += 1;
+        return { pb_key, cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, paths: [], taskType: "no_lenses", cutPresent: snapshots === 1 ? cutPresent : [] }) };
+      }
+      if (prompt.includes("checkpoint --step cut") && (cutCheckpoints += 1) === 1) return { pb_key, cli_exit_code: 1, cli_output: "pb: test t2 is still in tests/test_a.py, so nothing was committed" };
+      return { pb_key, cli_exit_code: 0, cli_output: "{\"ok\":true}" };
+    }
+    return { pb_key, ambiguity: "", commit_subject: "x", files_changed: [] };
+  };
+
+  const { calls, result } = await runStage(ARGS, agent);
+
+  const removers = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:refactor-tests");
+  assert.equal(removers.length, 2, "a second remover tries");
+  assert.match(removers[1].prompt, /still in tests\/test_a\.py/, "with the refusal");
+  assert.equal(result.stopReason ?? null, null, "nothing stops");
+  assert.ok(calls.some(({ prompt }) => prompt.includes("stage finish")), "the stage finishes");
+});
