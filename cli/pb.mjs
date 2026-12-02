@@ -1679,22 +1679,26 @@ const withCutsRemoved = (root, sha) => (ledger) => {
 };
 
 // A cut test left in its file, taken out by a tests fixer: no test runs, since the full suite after it proves the rest.
-function cutCheckpoint(context) {
+async function cutCheckpoint(context) {
   assertCutTestsGone(context.root, context.ledger);
   const config = readTestConfig(context.root, context.ledger.configHash);
   const plan = planFor(context, { testDirectories: Object.values(config.runners).map(({ test_directory: directory }) => directory) });
   if (plan === null) return noChange(context, withCutsRemoved(context.root, null));
+  await requireTaskTestsPass(context, config, "taking out the cut tests");
   return commitPlan(context, plan, headOf(context.root), (sha) => withCutsRemoved(context.root, sha));
 }
 
-function placeholdersCheckpoint(context) {
+// The tests closed so far must still pass under the new placeholders: a coverage round edits files that hold them.
+async function placeholdersCheckpoint(context) {
   assertCutTestsGone(context.root, context.ledger);
   const scope = checkedRows(context);
   const base = placeholdersBase(context);
   assertRowsNew(context.root, base, scope.rows);
   const recorded = { ...context, record: { base } };
   const plan = planFor(context, scope);
-  return plan === null ? noChange(recorded) : commitPlan(recorded, plan, headOf(context.root));
+  if (plan === null) return noChange(recorded);
+  await requireTaskTestsPass(context, readTestConfig(context.root, context.ledger.configHash), "the test list");
+  return commitPlan(recorded, plan, headOf(context.root));
 }
 
 function assertCycleOrder(step, id, { red, green, covered }) {
@@ -1782,7 +1786,9 @@ const guardReason = (covered) => {
 };
 
 // Kept and committed as a test, with its GREEN skipped: the human sees it in the report and pb status.
-function coveredCheckpoint(context, plan, head, id, record, after, guard = null) {
+// A covered test commits its test file too, so the tests closed before it must still pass, as at any RED.
+async function coveredCheckpoint(context, config, plan, head, id, record, after, guard = null) {
+  await requireEarlierTestsPass(context, config, id, "red");
   const evidence = withCovered(id, record, after, guard);
   const done = plan === null ? noChange(context, evidence()) : commitPlan(context, plan, head, evidence);
   return { ...done, outcome: "covered", after };
@@ -1829,6 +1835,7 @@ async function existingCoveredCheckpoint(context, config, row, claim) {
     throw new Refusal(`test ${id} says it is already covered, but the existing tests it names do not pass, so nothing was committed. ${[failedRunsText(ran.runs, rows), ...none].filter(Boolean).join("\n\n")}`);
   }
   recordCycleRun(context, row, { ...record, passed: true });
+  await requireEarlierTestsPass(context, config, id, "red");
   const plan = planFor(context, { testDirectories: [testDirectoryOf(config, row)], testFile: row.test_file });
   const evidence = (sha) => (current) => {
     const withIt = withCovered(id, record, null, "existing")(sha)(current);
@@ -1862,17 +1869,17 @@ async function cycleCheckpoint(context) {
   const record = { ...cycleRun(run, passed), head, ...(said === "" ? {} : { ambiguity: said }) };
   recordCycleRun(context, row, record);
   const after = passed ? null : coveredBy(step, run, ledger);
-  if (after !== null) return coveredCheckpoint(context, plan, head, id, record, after);
+  if (after !== null) return coveredCheckpoint(context, config, plan, head, id, record, after);
   if (step === "red" && run.exitCode === 0) {
-    if (noHumanToAsk(ledger) && perTestOf(ledger, id).humanAsked === true) return coveredCheckpoint(context, plan, head, id, record, null, "human");
-    if (noHumanToAsk(ledger) && (perTestOf(ledger, id).prePasses ?? 0) > 0) return coveredCheckpoint(context, plan, head, id, record, null, "no-human");
+    if (noHumanToAsk(ledger) && perTestOf(ledger, id).humanAsked === true) return coveredCheckpoint(context, config, plan, head, id, record, null, "human");
+    if (noHumanToAsk(ledger) && (perTestOf(ledger, id).prePasses ?? 0) > 0) return coveredCheckpoint(context, config, plan, head, id, record, null, "no-human");
     if (noHumanToAsk(ledger)) redPassesWithNoHuman(context, id, run);
     stopRedPasses(context, id, run);
   }
   if (!passed && step === "green") sendBackWhenStuck(context, id, perTestOf(ledger, id), record, run);
   if (!passed) throw new Refusal(stepNotMet(step, id, run));
-  if (step === "green") await requireEarlierTestsPass(context, config, id);
   if (plan === null && step === "red" && !keyCommitted(ledger, key)) throw new Refusal(redChangedNothing(id, row));
+  await requireEarlierTestsPass(context, config, id, step);
   if (plan === null) return noChange(context, withCycleDone(step, id));
   return commitPlan(context, plan, head, (sha) => withCycleDone(step, id, sha));
 }
@@ -1986,15 +1993,43 @@ async function requireClosedTestsPass({ root, path, ledger }, config, rows, key 
 
 // A GREEN must not break a test an earlier cycle closed: its own test passing says nothing of theirs. They run as a
 // refactor's do, each by its own selector, and a failure names the test, so implement-code fixes it in its next try.
-async function requireEarlierTestsPass(context, config, id) {
+// The task's test list as the build stage last wrote it: the newest code-tdd attempt that holds one. A stage after the
+// build (the safety net) checks the task's closed tests through it.
+const TDD_STAGE = "code-tdd";
+function taskTestRows(root, config, ledger) {
+  const attempts = [ledger.stage, ...(ledger.stages ?? [])].filter(({ name }) => name === TDD_STAGE).map(({ attempt }) => attempt).sort((a, b) => b - a);
+  for (const attempt of [...new Set(attempts)]) {
+    try {
+      return testRows(config, artifactsDirOf(root), { name: TDD_STAGE, attempt }, ledger.tests?.renamed);
+    } catch (e) {
+      if (!(e instanceof TestRunRefused)) throw e;
+    }
+  }
+  return [];
+}
+
+// A commit after the build (a cut test taken out) must keep every test the task closed passing, as a GREEN must.
+async function requireTaskTestsPass(context, config, what) {
+  try {
+    await requireClosedTestsPass(context, config, taskTestRows(context.root, config, context.ledger), "closed");
+  } catch (e) {
+    if (e instanceof Refusal) throw new Refusal(`${what} broke a test of this task. ${e.message.replace(/^the tests failed, so /, "So ")}`);
+    throw e;
+  }
+}
+
+// RED is checked the same way: a test file it rewrites (a shared fixture, say) can break a closed test just as code can.
+async function requireEarlierTestsPass(context, config, id, step) {
   const rows = testRows(config, artifactsDirOf(context.root), context.ledger.stage, context.ledger.tests?.renamed).filter(({ test_id: rowId }) => rowId !== id);
   try {
     await requireClosedTestsPass(context, config, rows, "closed");
   } catch (e) {
-    if (e instanceof Refusal) throw new Refusal(`test ${id} passes, but its GREEN broke an earlier test of this task. ${e.message.replace(/^the tests failed, so /, "So ")}`);
+    if (e instanceof Refusal) throw new Refusal(`${earlierBrokenLead(id, step)} broke an earlier test of this task. ${e.message.replace(/^the tests failed, so /, "So ")}`);
     throw e;
   }
 }
+
+const earlierBrokenLead = (id, step) => (step === "green" ? `test ${id} passes, but its GREEN` : step === "red" ? `test ${id}'s RED` : `test ${id}'s ${step}`);
 
 // One fix group of a cycle's refactor. It follows the cycle's GREEN, and every test the task has closed must still pass.
 async function refactorCheckpoint(context) {

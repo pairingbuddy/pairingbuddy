@@ -114,6 +114,9 @@ const writeTests = (repo, tests, key = TESTS_KEY) => writeArtifact(repo, key, { 
 const coverageKey = (attempt = ATTEMPT) => `${STAGE}.verify-test-coverage.-.r1.a${attempt}`;
 const coverageDone = (repo, attempt = ATTEMPT) => writeArtifact(repo, coverageKey(attempt), { pb_key: coverageKey(attempt), ambiguity: "", status: "complete", scenarios_covered: 1, scenarios_total: 1, test_cases_covered: 1, test_cases_total: 1, gaps: [] });
 
+// A test an earlier cycle closed, in the same file as t1.
+const CLOSED_T0 = { selector: { runner_id: "fake", test_file: "tests/a.mjs", test_function: "t0" }, red: { done: true }, green: { done: true } };
+
 const fileReturn = (key, over) => ({ pb_key: key, ambiguity: "", commit_subject: "cover the crash", files_changed: [], ...over });
 
 function pb(repo, ...args) {
@@ -305,6 +308,16 @@ describe("RED", IN_PARALLEL, () => {
     writeArtifact(repo, redKey("t1", 2), fileReturn(redKey("t1", 2)));
 
     assertRefused(repo, seed, step(repo, "red", redKey("t1", 2)), /t1 is finished/);
+  });
+
+  test("a RED that breaks a test an earlier cycle closed is refused, naming that test, and nothing is committed", () => {
+    const repo = makeRepo({ rows: [row("t0"), row("t1")], outcomes: { "tests/a.mjs::t0": 1, "tests/a.mjs::t1": 1 }, ledger: { tests: { perTest: { t0: CLOSED_T0 } } } });
+    const seed = repo.head();
+    repo.write("tests/a.mjs", "real test, and a shared fixture changed\n");
+    writeArtifact(repo, redKey(), fileReturn(redKey(), { files_changed: ["tests/a.mjs"] }));
+
+    assertRefused(repo, seed, step(repo, "red", redKey()), /test t1's RED broke an earlier test of this task[\s\S]*test t0 \(t0 in tests\/a\.mjs\) failed with exit code 1/);
+    assert.notEqual(repo.ledger().tests.perTest.t1?.red?.done, true, "RED stays open");
   });
 });
 
@@ -732,6 +745,14 @@ describe("the placeholders step", IN_PARALLEL, () => {
     assert.deepEqual(repo.runs(), []);
   });
 
+  test("new placeholders that break a test an earlier cycle closed are refused, naming it", () => {
+    const repo = makeRepo({ outcomes: { "tests/a.mjs::t0": 1 }, ledger: { tests: { perTest: { t0: CLOSED_T0 } } } });
+    repo.write("tests/a.mjs", "t0, now broken\nplaceholder t1\n");
+    placeholders(repo, { tests: [row("t0"), row("t1")] });
+
+    assertRefused(repo, repo.head(), step(repo, "placeholders", TESTS_KEY), /the test list broke a test of this task[\s\S]*test t0 \(t0 in tests\/a\.mjs\) failed/);
+  });
+
   test("with nothing changed it makes no commit, and counts as done", () => {
     const repo = makeRepo();
     const seed = repo.head();
@@ -921,6 +942,16 @@ describe("a test an earlier GREEN covered", IN_PARALLEL, () => {
     assert.equal(record.red.done, false, "it never failed, so it has no RED");
     assert.equal(record.green, undefined, "its GREEN is skipped");
     assert.ok(repo.ledger().commits.includes(repo.head()));
+  });
+
+  test("a covered RED that breaks a test an earlier cycle closed is refused, naming it, and is not covered", () => {
+    const repo = makeRepo({ rows: TWO });
+    coveredReady(repo);
+    const seed = repo.head();
+    repo.outcomes({ "tests/a.mjs::t1": 1, "tests/a.mjs::t2": 0 });
+
+    assertRefused(repo, seed, step(repo, "red", redKey("t2")), /test t2's RED broke an earlier test of this task[\s\S]*test t1 \(t1 in tests\/a\.mjs\) failed/);
+    assert.notEqual(repo.ledger().tests.perTest.t2?.covered?.done, true, "not covered");
   });
 
   test("names the earliest GREEN before it when several came first", () => {
@@ -1484,6 +1515,18 @@ describe("the cut step removes a cut test left in its file", IN_PARALLEL, () => 
     assert.equal(repo.ledger().tests.cut[0].removed.sha, repo.head());
   });
 
+  test("a removal that breaks a test the task closed is refused, naming it, and nothing is committed", () => {
+    const closed = { selector: { runner_id: "fake", test_file: "tests/a.mjs", test_function: "t1" }, red: { done: true }, green: { done: true } };
+    const repo = makeRepo({ outcomes: { "tests/a.mjs::t1": 1 }, ledger: { stage: { name: "code-safety-net", status: "active", runId: "wf_1", attempt: 1, startedAt: null }, stages: [{ name: STAGE, attempt: ATTEMPT, status: "done" }], tests: { cut, perTest: { t1: closed } } } });
+    repo.write("tests/a.mjs", "def t1():\n    pass\n\ndef t_cut():\n    raise NotImplementedError\n");
+    git(repo.dir, "commit", "-q", "-am", "placeholders");
+    const key = "code-safety-net.refactor-tests.-.r1.a1";
+    repo.write("tests/a.mjs", "def t1():\n    broken\n");
+    writeArtifact(repo, key, fileReturn(key, { commit_subject: "remove the cut test", files_changed: ["tests/a.mjs"] }));
+
+    assertRefused(repo, repo.head(), step(repo, "cut", key), /taking out the cut tests broke a test of this task[\s\S]*test t1 \(t1 in tests\/a\.mjs\) failed/);
+  });
+
   test("a cut test still in its file is refused, naming it", () => {
     const repo = netRepo();
     writeArtifact(repo, NET_KEY, fileReturn(NET_KEY, { files_changed: [] }));
@@ -1525,6 +1568,16 @@ describe("RED with nothing to write: the case is already covered by existing tes
     writeArtifact(repo, redKey(), fileReturn(redKey(), { commit_subject: "drop the placeholder", files_changed: ["tests/a.mjs"], already_covered: alreadyCovered }));
 
     assertRefused(repo, repo.head(), step(repo, "red", redKey()), /already covered, but the existing tests it names do not pass/);
+  });
+
+  test("a claim whose change breaks a test an earlier cycle closed is refused, naming it", () => {
+    const repo = makeRepo({ rows: [row("t0"), row("t1")], outcomes: { "tests/a.mjs::existing_case": 0, "tests/a.mjs::t0": 1 }, ledger: { tests: { perTest: { t0: CLOSED_T0 } } } });
+    repo.write("tests/a.mjs", "def existing_case():\n    pass\n\ndef t1():\n    raise NotImplementedError\n");
+    git(repo.dir, "commit", "-q", "-am", "placeholders");
+    repo.write("tests/a.mjs", "def existing_case():\n    pass\n");
+    writeArtifact(repo, redKey(), fileReturn(redKey(), { commit_subject: "drop the placeholder", files_changed: ["tests/a.mjs"], already_covered: alreadyCovered }));
+
+    assertRefused(repo, repo.head(), step(repo, "red", redKey()), /test t1's RED broke an earlier test of this task[\s\S]*test t0 \(t0 in tests\/a\.mjs\) failed/);
   });
 
   test("a claim that leaves the placeholder in its file is refused", () => {
