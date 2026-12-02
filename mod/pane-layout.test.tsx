@@ -28,7 +28,7 @@ test('every-row-is-drawn-in-order-with-a-fixed-label-width-and-a-dash-when-empty
 
   expect(labelsOf(lines), `the rows, in order: ${JSON.stringify(lines)}`).toEqual(ROWS)
   for (const label of ROWS) expect(rowOf(lines, label), `${label} sits in a ${LABEL_WIDTH}-wide label column: ${JSON.stringify(lines)}`).toBeDefined()
-  expect(rowOf(lines, 'STATUS'), 'STATUS says the run is working, on the active step').toBe('STATUS   ● working · write test scenarios')
+  expect(rowOf(lines, 'STATUS'), 'STATUS says the run is working; STEPS names the step').toBe('STATUS   ● working')
   for (const label of ['PR', 'BUILT', 'TESTS', 'REVIEW']) expect(rowOf(lines, label), `${label} has nothing to show yet, so it reads a dash`).toBe(`${label.padEnd(LABEL_WIDTH)}—`)
   expect(lines.some(line => /^(LEFT|OFF TRACK|NOW|DONE|LOOPING)\b/.test(line)), 'LEFT, OFF TRACK, NOW, DONE and LOOPING are gone (STATUS tells a retry)').toBe(false)
 })
@@ -100,11 +100,10 @@ test('status-working-leads-with-a-calm-mark-in-the-accent', async ($, on) => {
   await serve($, rig, { [LEDGER]: seenAt(SNAPSHOT_RUNNING, '2026-11-14T10:00:00.000Z') })
 
   const lines = await paneLines($)
-  const { head, rest } = statusOf(await paneNodes($))
+  const { head } = statusOf(await paneNodes($))
 
-  expect(rowOf(lines, 'STATUS'), 'a dot, the state, then the step').toBe('STATUS   ● working · write test scenarios')
+  expect(rowOf(lines, 'STATUS'), 'a dot and the state; STEPS names the step').toBe('STATUS   ● working')
   expect([head.text, head.props.color, head.props.bold, head.props.inverse], 'the mark and state in the accent, calm: not bold, no block').toEqual(['● working', ACCENT_COLOUR, undefined, undefined])
-  expect([rest.text, rest.props.color], 'the step after it is plain').toEqual([' · write test scenarios', undefined])
 })
 
 const UNIT = '.pairingbuddy/run/unit.json'
@@ -144,7 +143,7 @@ test('the-publish-run-lists-the-unit-tasks-steps-as-done-before-the-publish-step
   const lines = await paneLines($)
 
   expect(stepsOf(lines), 'the code steps stay, done').toEqual(['✓ work out the task type', '✓ write test scenarios', '✓ build test by test', '✓ safety-net review', '▸ write the pull request'])
-  expect(rowOf(lines, 'STATUS'), 'STATUS names the publish step').toBe('STATUS   ● working · write the pull request')
+  expect(rowOf(lines, 'STATUS'), 'STATUS says working; STEPS names the publish step').toBe('STATUS   ● working')
   expect(rowOf(lines, 'TESTS'), 'with no code run seen, the publish run lists none of tests.json as to do').toBe('TESTS    —')
 })
 

@@ -8,6 +8,7 @@ import { bandColumns, barRows, isLoud } from './band'
 import { namedWhere, statusFirst } from './view'
 import { ACCENT_COLOUR, PHASE_COLOURS } from './pane'
 import { POLL_MS } from './poll'
+import { repeatedFact } from './testing/no-repeat'
 import { fitBand, glance, runStart } from '../shared-node/glance.mjs'
 import { MAX_FIX_UNDOS } from '../shared-node/limits.mjs'
 import { PHASES, ROLES } from '../shared-node/labels.mjs'
@@ -135,7 +136,7 @@ test('with the pane open, every row in order, the step list in plain names with 
   expect(all.slice(0, 5), `the goal leads, then STATUS, and PR and BUILT read a dash before the task is done: ${JSON.stringify(all)}`).toEqual([
     'GOAL     Fix this bug in discount.py: apply_discount(100, 10) returns 10 and it',
     '         should return 90.',
-    'STATUS   ● working · safety-net review',
+    'STATUS   ● working',
     'PR       —',
     'BUILT    —',
   ])
@@ -160,8 +161,8 @@ test('replaying probe-2, STATUS tells the 2nd try and the 3rd as the last before
   const second = at(steps, 121.827)
   const pane = third.lines
   expect(third.band, 'band at the 3rd RED try').toEqual(expect.arrayContaining(['● RED · zero percent keeps full price · 2/2']))
-  expect(pane, `pane STATUS row in ${JSON.stringify(pane)}`).toEqual(expect.arrayContaining(['STATUS   ● working · writing a failing test for zero percent keeps full price', '         test 2 of 2 · try 3 of 3 · last try before it asks you']))
-  expect(second.lines, `STATUS at the 2nd try: ${JSON.stringify(second.lines)}`).toEqual(expect.arrayContaining(['STATUS   ● working · writing a failing test for zero percent keeps full price', '         test 2 of 2 · try 2 of 3']))
+  expect(pane, `pane STATUS row in ${JSON.stringify(pane)}`).toEqual(expect.arrayContaining(['STATUS   ● working · test 2 of 2 · try 3 of 3 · last try before it asks you']))
+  expect(second.lines, `STATUS at the 2nd try: ${JSON.stringify(second.lines)}`).toEqual(expect.arrayContaining(['STATUS   ● working · test 2 of 2 · try 2 of 3']))
   expect(steps.flatMap(step => [...step.lines, ...step.band]).some(line => /looping|LOOPING/.test(line)), 'neither the pane nor the band speaks of looping').toBe(false)
   expect(steps.flatMap(step => step.lines).some(line => line.includes('try 1 of')), 'a first try is never spelled out').toBe(false)
 })
@@ -441,3 +442,14 @@ test('replay-end-state-after-the-publish-says-done-goal-and-pr', async ($, on) =
   expect(review[0], 'the review is the work\'s, in one summary line').toBe('REVIEW   review: 3 issues, all fixed')
   expect(review.slice(1).every(line => !line.includes('…')), `no finding is cut with an ellipsis: ${JSON.stringify(review)}`).toBe(true)
 })
+
+for (const [name, recording] of [['g-open-1', gOpen1], ['probe-2', probe2], ['s4-rollback', s4Rollback]] as const) {
+  test(`in every replayed step of ${name}, no fact is shown on two rows of the pane`, async ($, on) => {
+    const rig = setupReplay(on)
+    const steps = await drawn($, rig, recording, TESTS[name as keyof typeof TESTS] ?? [])
+    for (const step of steps) {
+      const repeat = repeatedFact(step.lines)
+      expect(repeat, `${name}: ${JSON.stringify(repeat)}\n${step.lines.join('\n')}`).toBeUndefined()
+    }
+  })
+}

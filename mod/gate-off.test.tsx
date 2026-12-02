@@ -55,7 +55,7 @@ test('a restored gate-boot.mjs clears it at once, before any hook runs again', a
 
   const status = statusOf(await paneLines($, { bodyColumns: 120 }))
 
-  expect(status[0], 'the run reads as working again').toBe('● working · write test scenarios')
+  expect(status[0], 'the run reads as working again').toBe('● working')
 })
 
 // Live check on b3878b1: once the alert opened the pane the band read "✗ STOPPED · opened details".

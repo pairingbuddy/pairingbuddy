@@ -229,7 +229,7 @@ test('between-steps-the-pane-and-the-band-lead-with-the-working-mark', async ($,
   const [mark, rest] = (await mounted.findAll({ type: 'Text' })).filter((node: any) => node.text !== undefined && !/^─+$/.test(node.text) && !node.props.bold)
   await mounted.unmount()
 
-  expect(now, `STATUS reads the plain state: ${now}`).toBe('STATUS   ● working · between steps · next: build test by test')
+  expect(now, `STATUS reads the plain state: ${now}`).toBe('STATUS   ● working · between steps')
   expect([mark.text, mark.props.color], 'the band leads with the working mark in the accent').toEqual(['● ', ACCENT_COLOUR])
   expect([rest.text, rest.props.dimColor], 'then the quiet line, dim, with no "Pairing Buddy" label: the goal row above names the session').toEqual(['between steps · next: build test by test · details: /pb · report: /pb-report · plan: /pb-plan', true])
 })
@@ -418,7 +418,7 @@ test('pane-draws-the-review-row-and-no-test-in-the-safety-net-review', async ($,
     '         1 issue found · 1 to fix',
     '           to fix · rounds the wrong way · discount.py:3',
   ])
-  expect(lines, 'STATUS names the review, not the last test').toContain('STATUS   ● working · safety-net review')
+  expect(lines, 'STATUS names no test; STEPS names the review').toContain('STATUS   ● working')
   expect(lines, 'no test is current outside build test by test').toContain('TESTS    —')
   expect(lines.some(line => line.startsWith('TEST ')), 'there is no TEST row').toBe(false)
   expect(lines.some(line => /agents? of \d+/.test(line)), 'no "n agents of 1000" line').toBe(false)

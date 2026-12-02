@@ -5,6 +5,7 @@ import { PLAN_PATH, paneLines, setupPlanReplay } from './testing/replay'
 import { BAND, LEDGER_PATH, SNAPSHOT_RUNNING, isSeparatorRule, start } from './testing/band'
 import { PANE_ID } from './pane-open'
 import { POLL_MS } from './poll'
+import { facts, repeatedFact } from './testing/no-repeat'
 
 type Harness = Parameters<typeof paneLines>[0]
 type On = Parameters<typeof setupPlanReplay>[0]
@@ -25,8 +26,6 @@ async function screen($: Harness, on: On, paneShown: boolean) {
   return { pane, band: texts.join('') }
 }
 
-// The parts a line is made of: its " · " and " | " separated pieces, long enough to be a fact rather than a word.
-const facts = (text: string) => text.split(/ · | \| |\s{2,}/).map(part => part.trim()).filter(part => part.length >= 8)
 
 test('with-the-pane-shown-the-band-repeats-nothing-the-pane-says', async ($, on) => {
   const { pane, band } = await screen($, on, true)
@@ -60,4 +59,17 @@ test('the-pane-names-the-task-and-its-tracer-once-each', async ($, on) => {
   expect(count('Fetch the dependencies from the lockfile alone'), `the task's title is on GOAL alone: ${text}`).toBe(1)
   expect(text, 'PLAN still marks where the task sits').toMatch(/▸ Task 32\b/)
   expect(count('CI stack 4: image build cost'), `the tracer's name is on PLAN alone: ${text}`).toBeLessThanOrEqual(1)
+})
+
+
+test('within-the-pane-no-fact-is-shown-on-two-rows-at-any-height', async ($, on) => {
+  const { rig } = setupPlanReplay(on, PLAN)
+  on('ui.panes', () => ({ value: [{ id: PANE_ID, title: 'Pairing Buddy', isShown: true, isFocused: false, isPlaced: true }] }))
+  rig.served.set(LEDGER_PATH, JSON.stringify({ ...SNAPSHOT_RUNNING, task: TASK_TITLE, plan: { path: PLAN_PATH, title: TASK_TITLE } }))
+  await start($)
+  await rig.clock.advance(POLL_MS * 2)
+  for (const room of [undefined, 40, 24, 16, 12]) {
+    const repeat = repeatedFact(await paneLines($, { bodyColumns: 160, ...(room === undefined ? {} : { room }) }))
+    expect(repeat, `room ${room}: ${JSON.stringify(repeat)}`).toBeUndefined()
+  }
 })

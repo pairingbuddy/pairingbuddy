@@ -30,7 +30,7 @@ test('a stage whose session is gone reads as stopped in red: take over the run',
 test('a stage moved within the last ten minutes still reads as working', async ($, on) => {
   await seenAfter($, on, 9)
 
-  expect(statusOf(await paneLines($, { bodyColumns: 120 })), 'STATUS stays calm').toBe('● working · write test scenarios')
+  expect(statusOf(await paneLines($, { bodyColumns: 120 })), 'STATUS stays calm').toBe('● working')
 })
 
 test('a stage this session is still running an agent for reads as working', async ($, on) => {
