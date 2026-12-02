@@ -594,6 +594,19 @@ test("code-tdd a test the send-back RED leaves covered runs no GREEN and the nex
   assert.deepEqual(result.covered, ["t1"]);
 });
 
+// pb's word that the test is already covered is the step done, not a failed try: whatever got the stage there, GREEN is
+// not spawned again for it and no tries are spent.
+test("code-tdd a GREEN pb answers with covered ends the cycle as covered after one try", async () => {
+  const { calls, result } = await runStage({
+    tests: [row("t1"), row("t2")],
+    runner: ([command]) => (command.startsWith("checkpoint --step green --from code-tdd.implement-code.t1.") ? refused("test t1 is covered: it passed at RED after an earlier GREEN, so its GREEN is skipped") : undefined),
+  });
+
+  assert.equal(calls.filter(({ prompt, opts }) => opts.agentType === CODE && prompt.includes("<test_id>\nt1\n")).length, 1);
+  assert.equal(result.stopReason, null);
+  assert.deepEqual(result.covered, ["t1"]);
+});
+
 // GREEN leaves the test's own file as RED wrote it, so a test that needs that file changed is GREEN's to say, not to edit.
 test("code-tdd-green-is-told-to-name-a-needed-change-to-its-tests-own-file-in-ambiguity", async () => {
   const { calls } = await runStage({ tests: [row("t1")] });
