@@ -452,3 +452,18 @@ test("snapshot_names_each_cut_test_still_in_its_file", () => {
 
   assert.deepEqual(printed.cutPresent, [{ id: "t_left", test_file: "test_cut.py", test_function: "t_left" }]);
 });
+
+// The safety net runs the full suite with its first snapshot. A red one at this attempt is named, so the stage sends
+// the run back to the build instead of spending fixes that would each fail on it.
+for (const [name, attempt, expected] of [["a red full suite of this attempt", 1, true], ["a red full suite of an earlier attempt", 0, undefined]]) {
+  test(`snapshot_names_${name.replaceAll(" ", "_")}`, () => {
+    const full = { stage: "code-safety-net", attempt, passed: false, red: false, runs: [{ argv: ["x"], exitCode: 1, timedOut: false, excerpt: "" }] };
+    const repo = makeRepo({ openTask: true, remote: true, ledger: { stage: { name: "code-safety-net", status: "active", runId: "wf_1", attempt: 1, startedAt: null }, tests: { full } } });
+    assert.equal(pb(repo, "unit", "open", "--type", "feat", "--slug", "x").code, 0);
+
+    const result = pb(repo, "snapshot");
+
+    assert.equal(result.code, 0, result.stderr);
+    assert.equal(JSON.parse(result.stdout).suiteRed, expected);
+  });
+}

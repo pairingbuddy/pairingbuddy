@@ -343,6 +343,12 @@ describe("Stop hook", () => {
     assert.doesNotMatch(JSON.parse(stdout).reason, /task end|pairingbuddy:code/);
   });
 
+  test("a stop tells the session to report and wait, not to fix pb itself", () => {
+    const reason = stopReason(stop(makeRun(allDone({ stop: STOP })).dir));
+
+    assert.match(reason, /Do not try to fix pb or start an agent to fix it/);
+  });
+
   test("a human's stop sends the model to the human, whose go-on is asked by gate eval", () => {
     const gates = { [TASK_END]: { source: "human", answer: "stop" } };
     const stdout = stop(makeRun(allDone({ gates, stop: { reason: "the human answered stop", seq: 1, code: HUMAN_STOPPED } })).dir);

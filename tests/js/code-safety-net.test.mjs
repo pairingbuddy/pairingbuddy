@@ -169,7 +169,33 @@ test("code-safety-net-snapshot-runner-first", async () => {
 
   const [first] = calls;
   assert.equal(first.opts.agentType, "pairingbuddy:runner", "the first spawn is a runner, before the docs agent");
-  assert.deepEqual(blockOf(first.prompt, "commands").split("\n"), [`node ${PLUGIN_ROOT}/cli/pb.mjs snapshot`]);
+  assert.deepEqual(blockOf(first.prompt, "commands").split("\n"), [`node ${PLUGIN_ROOT}/cli/pb.mjs test --full`, `node ${PLUGIN_ROOT}/cli/pb.mjs snapshot`], "the full suite runs before the first fix, and the snapshot reports it");
+});
+
+// A red full suite before the first fix: the build left a test failing, so every fix would fail on it. The stage sends
+// the run back to the build and spends no lens, fix or docs agent.
+const redSnapshotThen = (back) => async (prompt, { agentType }) => {
+  if (agentType !== "pairingbuddy:runner") return {};
+  if (blockOf(prompt, "commands").includes("stage back")) return back;
+  return { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, paths: [], taskType: "new_feature", suiteRed: true }) };
+};
+
+test("code-safety-net-a-red-suite-before-the-first-fix-sends-the-run-back-to-the-build", async () => {
+  const back = { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, from: "code-safety-net", to: "code-tdd", problem: "the full suite fails before the first fix (1 run failed), so the build left a test failing", nextAttempt: 4 }) };
+  const { calls, result } = await runStage(ARGS, redSnapshotThen(back));
+
+  assert.deepEqual(calls.map(({ opts }) => opts.agentType), ["pairingbuddy:runner", "pairingbuddy:runner"], "no lens, fix or docs agent");
+  assert.match(blockOf(calls[1].prompt, "commands"), /stage back$/);
+  assert.equal(result.stopReason, null);
+  assert.equal(result.sentBack, "code-tdd");
+});
+
+test("code-safety-net-a-red-suite-with-no-build-to-send-back-to-stops-as-tests-red", async () => {
+  const refusedBack = { cli_exit_code: 1, cli_output: "pb: what code-config was handed is usable, so there is nothing to send back" };
+  const { calls, result } = await runStage(ARGS, redSnapshotThen(refusedBack));
+
+  assert.match(blockOf(calls.at(-1).prompt, "commands"), /stage stop tests-red$/);
+  assert.equal(result.stopReason, "tests-red");
 });
 
 const LENSES_URL = new URL("../../contracts/lenses.json", import.meta.url);
@@ -639,7 +665,7 @@ test("code-safety-net-removes-a-cut-test-the-snapshot-names-before-its-review", 
   const { calls } = await runStage(ARGS, agent);
 
   const steps = calls.map(({ prompt, opts }) => (opts.agentType === "pairingbuddy:runner" ? blockOf(prompt, "commands").replace(/node \S+ /g, "") : opts.agentType));
-  assert.deepEqual(steps, ["snapshot", "pairingbuddy:refactor-tests", "checkpoint --step cut --from code-safety-net.refactor-tests.-.r1.a2", "snapshot", "pairingbuddy:update-documentation", "checkpoint --step docs --from code-safety-net.update-documentation.-.r1.a2\ntest --full\nstage finish"]);
+  assert.deepEqual(steps, ["test --full\nsnapshot", "pairingbuddy:refactor-tests", "checkpoint --step cut --from code-safety-net.refactor-tests.-.r1.a2", "test --full\nsnapshot", "pairingbuddy:update-documentation", "checkpoint --step docs --from code-safety-net.update-documentation.-.r1.a2\ntest --full\nstage finish"]);
   assert.deepEqual(JSON.parse(blockOf(calls[1].prompt, "cut_tests")), cutPresent);
 });
 

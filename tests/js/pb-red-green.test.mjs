@@ -114,6 +114,9 @@ const writeTests = (repo, tests, key = TESTS_KEY) => writeArtifact(repo, key, { 
 const coverageKey = (attempt = ATTEMPT) => `${STAGE}.verify-test-coverage.-.r1.a${attempt}`;
 const coverageDone = (repo, attempt = ATTEMPT) => writeArtifact(repo, coverageKey(attempt), { pb_key: coverageKey(attempt), ambiguity: "", status: "complete", scenarios_covered: 1, scenarios_total: 1, test_cases_covered: 1, test_cases_total: 1, gaps: [] });
 
+// A test an earlier cycle closed, in the same file as t1.
+const CLOSED_T0 = { selector: { runner_id: "fake", test_file: "tests/a.mjs", test_function: "t0" }, red: { done: true }, green: { done: true } };
+
 const fileReturn = (key, over) => ({ pb_key: key, ambiguity: "", commit_subject: "cover the crash", files_changed: [], ...over });
 
 function pb(repo, ...args) {
@@ -305,6 +308,16 @@ describe("RED", IN_PARALLEL, () => {
     writeArtifact(repo, redKey("t1", 2), fileReturn(redKey("t1", 2)));
 
     assertRefused(repo, seed, step(repo, "red", redKey("t1", 2)), /t1 is finished/);
+  });
+
+  test("a RED that breaks a test an earlier cycle closed is refused, naming that test, and nothing is committed", () => {
+    const repo = makeRepo({ rows: [row("t0"), row("t1")], outcomes: { "tests/a.mjs::t0": 1, "tests/a.mjs::t1": 1 }, ledger: { tests: { perTest: { t0: CLOSED_T0 } } } });
+    const seed = repo.head();
+    repo.write("tests/a.mjs", "real test, and a shared fixture changed\n");
+    writeArtifact(repo, redKey(), fileReturn(redKey(), { files_changed: ["tests/a.mjs"] }));
+
+    assertRefused(repo, seed, step(repo, "red", redKey()), /test t1's RED broke an earlier test of this task[\s\S]*test t0 \(t0 in tests\/a\.mjs\) failed with exit code 1/);
+    assert.notEqual(repo.ledger().tests.perTest.t1?.red?.done, true, "RED stays open");
   });
 });
 
@@ -923,6 +936,16 @@ describe("a test an earlier GREEN covered", IN_PARALLEL, () => {
     assert.ok(repo.ledger().commits.includes(repo.head()));
   });
 
+  test("a covered RED that breaks a test an earlier cycle closed is refused, naming it, and is not covered", () => {
+    const repo = makeRepo({ rows: TWO });
+    coveredReady(repo);
+    const seed = repo.head();
+    repo.outcomes({ "tests/a.mjs::t1": 1, "tests/a.mjs::t2": 0 });
+
+    assertRefused(repo, seed, step(repo, "red", redKey("t2")), /test t2's RED broke an earlier test of this task[\s\S]*test t1 \(t1 in tests\/a\.mjs\) failed/);
+    assert.notEqual(repo.ledger().tests.perTest.t2?.covered?.done, true, "not covered");
+  });
+
   test("names the earliest GREEN before it when several came first", () => {
     const repo = makeRepo({ rows: [row("t1"), row("t2"), row("t3")] });
     greenReady(repo, { outcomes: { "tests/a.mjs::t1": 0, "tests/a.mjs::t2": 1 } });
@@ -1527,6 +1550,16 @@ describe("RED with nothing to write: the case is already covered by existing tes
     assertRefused(repo, repo.head(), step(repo, "red", redKey()), /already covered, but the existing tests it names do not pass/);
   });
 
+  test("a claim whose change breaks a test an earlier cycle closed is refused, naming it", () => {
+    const repo = makeRepo({ rows: [row("t0"), row("t1")], outcomes: { "tests/a.mjs::existing_case": 0, "tests/a.mjs::t0": 1 }, ledger: { tests: { perTest: { t0: CLOSED_T0 } } } });
+    repo.write("tests/a.mjs", "def existing_case():\n    pass\n\ndef t1():\n    raise NotImplementedError\n");
+    git(repo.dir, "commit", "-q", "-am", "placeholders");
+    repo.write("tests/a.mjs", "def existing_case():\n    pass\n");
+    writeArtifact(repo, redKey(), fileReturn(redKey(), { commit_subject: "drop the placeholder", files_changed: ["tests/a.mjs"], already_covered: alreadyCovered }));
+
+    assertRefused(repo, repo.head(), step(repo, "red", redKey()), /test t1's RED broke an earlier test of this task[\s\S]*test t0 \(t0 in tests\/a\.mjs\) failed/);
+  });
+
   test("a claim that leaves the placeholder in its file is refused", () => {
     const repo = coveredRepo();
     writeArtifact(repo, redKey(), fileReturn(redKey(), { files_changed: [], already_covered: alreadyCovered }));
@@ -1599,5 +1632,92 @@ describe("a step that names a blocker twice", IN_PARALLEL, () => {
 
     assertRefused(repo, seed, again, /^pb: tests\/a.mjs changed and is not listed/m);
     assert.equal(repo.ledger().stop, null);
+  });
+});
+
+// Before the build stage ends, every test it closed runs again: a later step (a RED that rewrote a shared fixture, say)
+// can have broken one. A failing test opens again for its GREEN, once per attempt; only a second red stops the run.
+describe("pb tdd recheck: the tests already done run again before the build ends", IN_PARALLEL, () => {
+  const closed = (id) => ({ selector: { runner_id: "fake", test_file: "tests/a.mjs", test_function: id }, red: { done: true }, green: { done: true } });
+  const coveredEntry = (id) => ({ selector: { runner_id: "fake", test_file: "tests/a.mjs", test_function: id }, red: { done: false }, covered: { done: true } });
+  const recheckRepo = (outcomes, perTest) => makeRepo({ rows: [row("t0"), row("t1")], outcomes, ledger: { tests: { perTest } } });
+
+  test("with every done test passing it reopens nothing and records the run", () => {
+    const repo = recheckRepo({ "tests/a.mjs::t0": 0, "tests/a.mjs::t1": 0 }, { t0: closed("t0"), t1: closed("t1") });
+
+    const done = assertPasses(pb(repo, "tdd", "recheck"));
+
+    assert.deepEqual(done.reopened, []);
+    assert.equal(repo.ledger().tests.recheck.passed, true);
+  });
+
+  test("a done test that fails opens again for its GREEN, keeping its RED, and the run goes on", () => {
+    const repo = recheckRepo({ "tests/a.mjs::t0": 1, "tests/a.mjs::t1": 0 }, { t0: closed("t0"), t1: closed("t1") });
+
+    const done = assertPasses(pb(repo, "tdd", "recheck"));
+
+    assert.deepEqual(done.reopened, ["t0"]);
+    assert.match(done.evidence, /test t0 \(t0 in tests\/a\.mjs\) failed with exit code 1/);
+    const entry = repo.ledger().tests.perTest.t0;
+    assert.equal(entry.red.done, true);
+    assert.equal(entry.green, undefined, "its GREEN is open again");
+    assert.equal(repo.ledger().tests.perTest.t1.green.done, true, "a passing test stays done");
+    assert.equal(repo.ledger().stop, null);
+  });
+
+  test("a covered test that fails opens for a GREEN too: it stands on its passed run as its RED", () => {
+    const repo = recheckRepo({ "tests/a.mjs::t0": 0, "tests/a.mjs::t1": 1 }, { t0: closed("t0"), t1: coveredEntry("t1") });
+
+    assert.deepEqual(assertPasses(pb(repo, "tdd", "recheck")).reopened, ["t1"]);
+
+    const entry = repo.ledger().tests.perTest.t1;
+    assert.equal(entry.covered, undefined);
+    assert.equal(entry.red.done, true);
+    assert.equal(entry.green, undefined, "so pb tdd state lists it under red only, and the build runs its GREEN");
+  });
+
+  test("a failing test only existing tests cover has no GREEN to open, so the run stops at once, naming it", () => {
+    const existing = { ...coveredEntry("t1"), covered: { done: true, guard: "existing", existing: [{ test_file: "tests/a.mjs", test_function: "old_case" }] } };
+    const repo = recheckRepo({ "tests/a.mjs::t0": 0, "tests/a.mjs::old_case": 1 }, { t0: closed("t0"), t1: existing });
+
+    assertRefused(repo, repo.head(), pb(repo, "tdd", "recheck"), /the run stopped/);
+
+    assert.match(repo.ledger().stop.detail, /t1 is covered only by existing tests/);
+  });
+
+  test("stage finish of the build runs that check first: a failing done test opens again instead of the stage finishing", () => {
+    const repo = recheckRepo({ "tests/a.mjs::t0": 1, "tests/a.mjs::t1": 0 }, { t0: closed("t0"), t1: closed("t1") });
+
+    const done = assertPasses(pb(repo, "stage", "finish"));
+
+    assert.equal(done.finished, false);
+    assert.deepEqual(done.reopened, ["t0"]);
+    assert.equal(repo.ledger().stage.status, "active", "the build is still running");
+    assert.equal(repo.ledger().stop, null);
+  });
+
+  test("pb tdd state asks for the check first when the safety net sent the build back for a red suite, and only once", () => {
+    const sentBack = { sentBack: [{ from: "code-safety-net", to: STAGE, seq: 1 }] };
+    const repo = makeRepo({ rows: [row("t0")], outcomes: { "tests/a.mjs::t0": 1 }, ledger: { ...sentBack, tests: { perTest: { t0: closed("t0") } } } });
+    writeArtifact(repo, `code-scenarios.enumerate-scenarios-and-test-cases.-.r1.a1`, { pb_key: "code-scenarios.enumerate-scenarios-and-test-cases.-.r1.a1", ambiguity: "", notes: "", scenarios: [{ scenario_id: "s", description: "d", test_cases: [{ test_case_id: "c", description: "d" }] }], family_none_reason: "searched the callers; none share it" });
+
+    assert.equal(assertPasses(pb(repo, "tdd", "state")).recheckFirst, true);
+    assertPasses(pb(repo, "tdd", "recheck"));
+    assert.equal(assertPasses(pb(repo, "tdd", "state")).recheckFirst, undefined, "the check ran at this attempt");
+  });
+
+  test("a second red in the same attempt stops the run, naming the tests, and the stop says to report and wait", () => {
+    const repo = recheckRepo({ "tests/a.mjs::t0": 1, "tests/a.mjs::t1": 0 }, { t0: closed("t0"), t1: closed("t1") });
+    assertPasses(pb(repo, "tdd", "recheck"));
+    updateLedger(repo.ledgerPath, (ledger) => ({ ...ledger, tests: { ...ledger.tests, perTest: { ...ledger.tests.perTest, t0: closed("t0") } } }));
+    const seed = repo.head();
+
+    assertRefused(repo, seed, pb(repo, "tdd", "recheck"), /the run stopped/);
+
+    const { stop } = repo.ledger();
+    assert.equal(stop.code, "step-failed");
+    assert.match(stop.why, /tests already done fail/);
+    assert.match(stop.detail, /t0/);
+    assert.match(stop.options.join(" "), /do not try to fix pb/i);
   });
 });

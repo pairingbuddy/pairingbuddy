@@ -128,3 +128,43 @@ const CASES = [
 describe("the stop family in the review: a fix loop that stumbles still lets the safety net finish", { concurrency: 8 }, () => {
   for (const queue of CASES) test(`${queue.join(" → ")} → done`, () => runCase(queue));
 });
+
+// The live stop of 2026-12-02: the build ended with a test red, and the safety net spent its five fixes on a failure
+// none of them caused. Now the suite runs before the first fix: red, the run goes back to the build, with no fix spent
+// and no stop; red again after the build reran, it stops, and the stop says to report and wait.
+describe("a suite already red when the safety net starts", () => {
+  const redReview = (ledgerOver = {}) => {
+    const repo = reviewRepo();
+    repo.write("tests/a.mjs", "broken t0\n");
+    git(repo.dir, "commit", "-q", "-am", "test: a shared fixture change that broke t0");
+    writeLedger(join(repo.dir, ".pairingbuddy", "run", "task", "ledger.json"), { ...repo.ledger(), ...ledgerOver });
+    return repo;
+  };
+  const noFixer = (role) => {
+    if (["refactor-code", "refactor-tests", "lens", "update-documentation"].includes(role)) throw new Error(`no ${role} should run on a red suite`);
+    throw new Error(`unexpected agent ${role}`);
+  };
+
+  test("sends the run back to the build, with no fix spent and no stop", async () => {
+    const repo = redReview();
+
+    const { result } = await runScript(STAGE_SCRIPT, { args: { attempt: 1, pluginRoot: ROOT, task: { description: "the change" } }, agent: agents(repo, noFixer) });
+
+    const ledger = repo.ledger();
+    assert.equal(ledger.stop, null, JSON.stringify(ledger.stop));
+    assert.equal(result.sentBack, "code-tdd");
+    assert.equal(ledger.stage.status, "failed", "the safety net's attempt is void");
+    assert.equal(ledger.stages.find(({ name }) => name === "code-tdd").status, "redo");
+    assert.equal((ledger.fixes?.rollbacks ?? []).length, 0, "no fix was tried");
+  });
+
+  test("a second red after the build reran stops the run, saying to report and wait", async () => {
+    const repo = redReview({ sentBack: [{ from: SAFETY_NET, to: "code-tdd", seq: 1 }] });
+
+    await runScript(STAGE_SCRIPT, { args: { attempt: 1, pluginRoot: ROOT, task: { description: "the change" } }, agent: agents(repo, noFixer) });
+
+    const { stop } = repo.ledger();
+    assert.equal(stop?.code, "step-failed");
+    assert.match(stop.options.join(" "), /do not try to fix pb/i);
+  });
+});

@@ -104,6 +104,7 @@ export const USAGE = {
   "stage stop": `pb stage stop ${Object.keys(STAGE_STOP_REASONS).join("|")}`,
   "stage back": "pb stage back",
   "tdd state": "pb tdd state",
+  "tdd recheck": "pb tdd recheck",
   "refactor state": "pb refactor state",
   "spike state": "pb spike state",
   "spike write": "pb spike write",
@@ -1679,6 +1680,8 @@ const withCutsRemoved = (root, sha) => (ledger) => {
 };
 
 // A cut test left in its file, taken out by a tests fixer: no test runs, since the full suite after it proves the rest.
+// No check of the task's closed tests here: a red the build left would refuse the removal for a failure it did not
+// cause. The safety net's full suite right after (suiteRed) catches a test the removal broke, and reruns the build.
 function cutCheckpoint(context) {
   assertCutTestsGone(context.root, context.ledger);
   const config = readTestConfig(context.root, context.ledger.configHash);
@@ -1687,6 +1690,8 @@ function cutCheckpoint(context) {
   return commitPlan(context, plan, headOf(context.root), (sha) => withCutsRemoved(context.root, sha));
 }
 
+// No check of the closed tests here: a build sent back to mend a red one starts with placeholders, and the check would
+// refuse them for that red. The build's finish runs every closed test again (pb tdd recheck) and catches a break here.
 function placeholdersCheckpoint(context) {
   assertCutTestsGone(context.root, context.ledger);
   const scope = checkedRows(context);
@@ -1782,7 +1787,9 @@ const guardReason = (covered) => {
 };
 
 // Kept and committed as a test, with its GREEN skipped: the human sees it in the report and pb status.
-function coveredCheckpoint(context, plan, head, id, record, after, guard = null) {
+// A covered test commits its test file too, so the tests closed before it must still pass, as at any RED.
+async function coveredCheckpoint(context, config, plan, head, id, record, after, guard = null) {
+  await requireEarlierTestsPass(context, config, id, "red");
   const evidence = withCovered(id, record, after, guard);
   const done = plan === null ? noChange(context, evidence()) : commitPlan(context, plan, head, evidence);
   return { ...done, outcome: "covered", after };
@@ -1829,6 +1836,7 @@ async function existingCoveredCheckpoint(context, config, row, claim) {
     throw new Refusal(`test ${id} says it is already covered, but the existing tests it names do not pass, so nothing was committed. ${[failedRunsText(ran.runs, rows), ...none].filter(Boolean).join("\n\n")}`);
   }
   recordCycleRun(context, row, { ...record, passed: true });
+  await requireEarlierTestsPass(context, config, id, "red");
   const plan = planFor(context, { testDirectories: [testDirectoryOf(config, row)], testFile: row.test_file });
   const evidence = (sha) => (current) => {
     const withIt = withCovered(id, record, null, "existing")(sha)(current);
@@ -1862,17 +1870,17 @@ async function cycleCheckpoint(context) {
   const record = { ...cycleRun(run, passed), head, ...(said === "" ? {} : { ambiguity: said }) };
   recordCycleRun(context, row, record);
   const after = passed ? null : coveredBy(step, run, ledger);
-  if (after !== null) return coveredCheckpoint(context, plan, head, id, record, after);
+  if (after !== null) return coveredCheckpoint(context, config, plan, head, id, record, after);
   if (step === "red" && run.exitCode === 0) {
-    if (noHumanToAsk(ledger) && perTestOf(ledger, id).humanAsked === true) return coveredCheckpoint(context, plan, head, id, record, null, "human");
-    if (noHumanToAsk(ledger) && (perTestOf(ledger, id).prePasses ?? 0) > 0) return coveredCheckpoint(context, plan, head, id, record, null, "no-human");
+    if (noHumanToAsk(ledger) && perTestOf(ledger, id).humanAsked === true) return coveredCheckpoint(context, config, plan, head, id, record, null, "human");
+    if (noHumanToAsk(ledger) && (perTestOf(ledger, id).prePasses ?? 0) > 0) return coveredCheckpoint(context, config, plan, head, id, record, null, "no-human");
     if (noHumanToAsk(ledger)) redPassesWithNoHuman(context, id, run);
     stopRedPasses(context, id, run);
   }
   if (!passed && step === "green") sendBackWhenStuck(context, id, perTestOf(ledger, id), record, run);
   if (!passed) throw new Refusal(stepNotMet(step, id, run));
-  if (step === "green") await requireEarlierTestsPass(context, config, id);
   if (plan === null && step === "red" && !keyCommitted(ledger, key)) throw new Refusal(redChangedNothing(id, row));
+  await requireEarlierTestsPass(context, config, id, step);
   if (plan === null) return noChange(context, withCycleDone(step, id));
   return commitPlan(context, plan, head, (sha) => withCycleDone(step, id, sha));
 }
@@ -1969,9 +1977,16 @@ const isClosedCycle = ({ red, green, covered }) => covered?.done === true || (re
 // Every test of the task a cycle closed, each by its own selector: the full suite would run the placeholders still
 // waiting for their RED, which fail by design. A failed run is evidence, so it lands in the ledger before the refusal.
 // key: where the run lands in ledger.tests (refactor, or closed for a GREEN's check of the earlier tests).
-async function requireClosedTestsPass({ root, path, ledger }, config, rows, key = "refactor") {
+async function requireClosedTestsPass(context, config, rows, key = "refactor") {
+  const checked = await runClosedTests(context, config, rows, key);
+  if (checked.failing.length > 0) throw new Refusal(`the tests failed, so nothing was committed. ${checked.text}`);
+}
+
+// Runs the closed tests and records the run under key. Returns the ids of the tests that failed (a test covered by
+// existing tests under its own id) and the text that names each failure.
+async function runClosedTests({ root, path, ledger }, config, rows, key) {
   const closedRows = rows.filter(({ test_id: id }) => isClosedCycle(perTestOf(ledger, id))).flatMap((row) => checkedRowsOf(ledger, row));
-  if (closedRows.length === 0) return;
+  if (closedRows.length === 0) return { failing: [], text: "" };
   const plans = closedRows.map((row) => testPlan(config, row));
   const head = headOf(root);
   const ran = { ...(await suiteRecord(plans, root, ledger.stage)), head };
@@ -1980,21 +1995,28 @@ async function requireClosedTestsPass({ root, path, ledger }, config, rows, key 
   const record = empty.some((why) => why !== null) ? { ...ran, passed: false } : ran;
   updateLedger(path, (current) => ({ ...current, tests: { ...current.tests, [key]: record } }));
   const none = empty.map((why, i) => (why === null ? null : `test ${closedRows[i].test_id} (${closedRows[i].test_function} in ${closedRows[i].test_file}) ran no test: ${why}`)).filter(Boolean);
-  if (!record.passed) throw new Refusal(`the tests failed, so nothing was committed. ${[failedRunsText(record.runs, closedRows), ...none].filter(Boolean).join("\n\n")}`);
+  const failed = closedRows.filter((_, i) => ran.runs[i].exitCode !== 0 || ran.runs[i].timedOut || empty[i] !== null);
+  const failing = [...new Set(failed.map(({ test_id: id }) => id.replace(/~existing\d+$/, "")))];
+  return { failing, text: [failedRunsText(record.runs, closedRows), ...none].filter(Boolean).join("\n\n") };
 }
 
 
 // A GREEN must not break a test an earlier cycle closed: its own test passing says nothing of theirs. They run as a
 // refactor's do, each by its own selector, and a failure names the test, so implement-code fixes it in its next try.
-async function requireEarlierTestsPass(context, config, id) {
+const TDD_STAGE = "code-tdd";
+
+// RED is checked the same way: a test file it rewrites (a shared fixture, say) can break a closed test just as code can.
+async function requireEarlierTestsPass(context, config, id, step) {
   const rows = testRows(config, artifactsDirOf(context.root), context.ledger.stage, context.ledger.tests?.renamed).filter(({ test_id: rowId }) => rowId !== id);
   try {
     await requireClosedTestsPass(context, config, rows, "closed");
   } catch (e) {
-    if (e instanceof Refusal) throw new Refusal(`test ${id} passes, but its GREEN broke an earlier test of this task. ${e.message.replace(/^the tests failed, so /, "So ")}`);
+    if (e instanceof Refusal) throw new Refusal(`${earlierBrokenLead(id, step)} broke an earlier test of this task. ${e.message.replace(/^the tests failed, so /, "So ")}`);
     throw e;
   }
 }
+
+const earlierBrokenLead = (id, step) => (step === "green" ? `test ${id} passes, but its GREEN` : step === "red" ? `test ${id}'s RED` : `test ${id}'s ${step}`);
 
 // One fix group of a cycle's refactor. It follows the cycle's GREEN, and every test the task has closed must still pass.
 async function refactorCheckpoint(context) {
@@ -2264,9 +2286,16 @@ function assertStageActive(ledger, verb) {
 
 // Takes the stage from the ledger, because a model must not name what it is proving. A call on no active stage changes
 // nothing, so that a runner orphaned by stage fail cannot halt the run. Missing evidence stops it, and stage fail clears that.
-function stageFinish(args) {
+// The build stage first runs every test it closed again (tddRecheck): a failing one opens for its GREEN and the stage
+// does not finish yet, so the workflow builds it and finishes again.
+async function stageFinish(args) {
   assertNoArgs(args, "stage finish");
   const { root, path } = runLedgerPath();
+  const active = readLedger(path);
+  if (isStageActive(active) && active.stop === null && active.stage.name === TDD_STAGE) {
+    const rechecked = await recheckForFinish();
+    if (rechecked.reopened.length > 0) return { ok: true, finished: false, stage: TDD_STAGE, reopened: rechecked.reopened, evidence: rechecked.evidence };
+  }
   const contract = loadStages(PLUGIN_ROOT);
   const artifactsDir = artifactsDirOf(root);
   const head = headOf(root);
@@ -2353,10 +2382,17 @@ function stageBack(args) {
 // What the stop says when a stage sent back already ran again and still made nothing the next stage can use: it names that stage.
 function sentBackWords(stage, problem) {
   const why = `${plainName(stage)}: ${problem}`;
+  if (Object.hasOwn(SUITE_SENT_BACK_OPTIONS, stage)) {
+    const detail = `The ${plainName(stage)} step was sent back once and ran again, and ${problem} again: the failing tests are not ones that step could open again (a test outside this task's, or one it cannot mend).`;
+    return { why, detail, options: SUITE_SENT_BACK_OPTIONS[stage] };
+  }
   const detail = `The ${plainName(stage)} step was sent back once and ran again, and ${problem.replace(/^the /, "its ")} again.`;
   const options = ["Tell the session what the task needs (a case to test, or that it needs no new test), and it reruns the stage. pb stage fail clears the stop."];
   return { why, detail, options };
 }
+
+const SUITE_RED_OPTION = "Read the failing runs in /pb-report and tell the session what to change, or which test is wrong. pb stage fail clears the stop and the stage runs again. Do not try to fix pb from this session: report and wait.";
+const SUITE_SENT_BACK_OPTIONS = { "code-tdd": [SUITE_RED_OPTION] };
 
 const TEST_MAY_BE_WRONG = /^test \S+ is not GREEN, and the test may be wrong/;
 
@@ -2404,7 +2440,87 @@ function tddState(args) {
   if (scenarios === null) throw new Refusal("no scenarios return stands, so there is nothing to write tests from");
   // Scenarios the tests step cannot start from send the run back to the scenarios stage (pb stage back), once.
   const problem = handoffProblem("code-scenarios", artifactsDir, ledger);
-  return { ok: true, ...(problem === null ? {} : { sendBack: problem }), taskType: ledger.taskType, scenarios: artifactPath(scenarios), tests: artifactPath(newestReturn(artifactsDir, TESTS_ROLE)), red: doneAt(ledger.tests, "red"), green: doneAt(ledger.tests, "green"), covered: doneAt(ledger.tests, "covered"), cut: cutIdsOf(ledger), cutPresent: cutTestRows(root, ledger), testRunners: testRunnersOf(readTestConfig(root, ledger.configHash)) };
+  return { ok: true, ...(problem === null ? {} : { sendBack: problem }), ...(recheckFirst(ledger) ? { recheckFirst: true } : {}), taskType: ledger.taskType, scenarios: artifactPath(scenarios), tests: artifactPath(newestReturn(artifactsDir, TESTS_ROLE)), red: doneAt(ledger.tests, "red"), green: doneAt(ledger.tests, "green"), covered: doneAt(ledger.tests, "covered"), cut: cutIdsOf(ledger), cutPresent: cutTestRows(root, ledger), testRunners: testRunnersOf(readTestConfig(root, ledger.configHash)) };
+}
+
+// Before the build stage ends, every test it closed runs again: a step after a test's GREEN (a RED that rewrote a shared
+// fixture, say) can have broken it, and the build must not end red. A failing test opens again for its GREEN, keeping
+// its RED (a covered test stands on its passed run as its RED), once per attempt. A second red, or a test only existing
+// tests cover, stops the run: reopening did not help, and pb has nothing else to try.
+async function tddRecheck(args) {
+  assertNoArgs(args, "tdd recheck");
+  const { root, path } = runLedgerPath();
+  const ledger = readLedger(path);
+  assertStageActive(ledger, "recheck");
+  if (ledger.stop !== null) throw new Refusal(`the run has stopped: ${ledger.stop.reason}`);
+  const config = readTestConfig(root, ledger.configHash);
+  const rows = newestTestRows(root, config, ledger);
+  const { failing, text } = await runClosedTests({ root, path, ledger }, config, rows, "recheck");
+  if (failing.length === 0) {
+    // With no closed test there was no run: the attempt still counts as checked, so pb tdd state stops asking.
+    updateLedger(path, (current) => (current.tests?.recheck?.attempt === current.stage.attempt && current.tests.recheck.stage === current.stage.name ? current : { ...current, tests: { ...current.tests, recheck: { stage: current.stage.name, attempt: current.stage.attempt, passed: true, runs: [] } } }));
+    return { ok: true, reopened: [] };
+  }
+  const { name, attempt } = ledger.stage;
+  const again = ledger.tests?.reopened?.stage === name && ledger.tests.reopened.attempt === attempt;
+  const fixed = failing.filter((id) => (perTestOf(ledger, id).covered?.existing ?? []).length > 0);
+  if (again || fixed.length > 0) {
+    const words = recheckWords(failing, text, again ? "they were opened again once and still fail" : `${fixed.join(", ")} ${fixed.length === 1 ? "is" : "are"} covered only by existing tests, so there is no GREEN of this task to open again`);
+    updateLedger(path, (current) => ({ ...current, stop: { reason: `step-failed: ${words.detail}`, seq: current.seq + 1, code: "step-failed", ...words } }));
+    throw new Refusal(`the run stopped: ${words.detail}`);
+  }
+  updateLedger(path, (current) => {
+    const seq = current.seq + 1;
+    const perTest = Object.fromEntries(failing.map((id) => {
+      const { green: _open, covered, ...kept } = perTestOf(current, id);
+      const red = covered === undefined ? kept.red : { ...covered, ...kept.red, done: true };
+      return [id, { ...kept, red: { ...red, done: true }, reopened: { stage: name, attempt, seq } }];
+    }));
+    return { ...current, tests: { ...current.tests, perTest: { ...current.tests.perTest, ...perTest }, reopened: { stage: name, attempt, ids: failing, seq } } };
+  });
+  return { ok: true, reopened: failing, evidence: text };
+}
+
+// The build's test list: this attempt's, or, before this attempt's placeholders ran (a build sent back runs the check
+// first), the newest earlier attempt's. With none at all, the refusal of this attempt's read stands.
+function newestTestRows(root, config, ledger) {
+  const earlier = (ledger.stages ?? []).filter(({ name }) => name === TDD_STAGE).map(({ attempt }) => attempt).sort((a, b) => b - a);
+  for (const attempt of [ledger.stage.attempt, ...earlier]) {
+    try {
+      return testRows(config, artifactsDirOf(root), { name: TDD_STAGE, attempt }, ledger.tests?.renamed);
+    } catch (e) {
+      if (!(e instanceof TestRunRefused) || attempt === earlier.at(-1)) throw e;
+    }
+  }
+  return testRows(config, artifactsDirOf(root), ledger.stage, ledger.tests?.renamed);
+}
+
+// A build with no test list or config to read has nothing to run again: stage finish names what is missing itself.
+async function recheckForFinish() {
+  try {
+    return await tddRecheck([]);
+  } catch (e) {
+    if (e instanceof TestRunRefused || e instanceof ConfigHashChanged) return { reopened: [] };
+    throw e;
+  }
+}
+
+// The stop when the tests already done fail at the end of the build and opening them again did not help. pb's own
+// steps had their chance, so the human decides: the session reports and waits, and does not try to fix pb.
+function recheckWords(failing, text, why) {
+  const detail = `The tests already done fail at the end of the build (${failing.join(", ")}), and ${why}.`;
+  const options = [
+    "Read the failures in /pb-report and tell the session what to change, or that the test is wrong. pb stage fail clears the stop and the build runs again, keeping every test that passes. Do not try to fix pb from this session: report and wait.",
+  ];
+  return { why: `${plainName("code-tdd")}: tests already done fail`, detail, options, output: text };
+}
+
+// A build the safety net sent back for a red suite runs its closed tests first (pb tdd recheck), so the failing ones
+// open before any other step there: a RED's own check of the closed tests would otherwise refuse it for that red.
+function recheckFirst(ledger) {
+  const sentBack = (ledger.sentBack ?? []).some(({ to }) => to === TDD_STAGE);
+  const recheck = ledger.tests?.recheck;
+  return sentBack && !(recheck?.stage === ledger.stage.name && recheck.attempt === ledger.stage.attempt);
 }
 
 // What the refactor-apply stage cannot see for itself: the scope's issues as numbered steps, code issues first.
@@ -3916,8 +4032,12 @@ function snapshot(args) {
   if (ledger !== null && ledger.stage.name !== "") recordUntrackedAtStart(ledgerPath, root, ledger.stage);
   const taskType = ledger === null ? null : ledger.taskType;
   const suite = ledger !== null && isPublishRun(ledger) ? { suiteMissing: suiteMissingInRun(root, ledger) } : {};
-  return { ok: true, paths, taskType, rolledBack: ledger === null ? 0 : rolledBackCount(ledger, ledger.stage.name), cutPresent: ledger === null ? [] : cutTestRows(root, ledger), ...suite };
+  const red = ledger !== null && suiteRedAtStage(ledger) ? { suiteRed: true } : {};
+  return { ok: true, paths, taskType, rolledBack: ledger === null ? 0 : rolledBackCount(ledger, ledger.stage.name), cutPresent: ledger === null ? [] : cutTestRows(root, ledger), ...suite, ...red };
 }
+
+// The full suite this stage attempt ran before its first fix failed (judged against the task's baseline).
+const suiteRedAtStage = ({ tests, stage }) => tests?.full?.passed === false && tests.full.stage === stage.name && tests.full.attempt === stage.attempt;
 
 // Whether the publish run still has to run the full suite: no suite the unit or this run recorded ran on HEAD's content.
 // The draft stage reads it from pb snapshot and runs the suite itself, so pb publish finds one there.
@@ -4214,7 +4334,7 @@ export const VERBS = {
   snapshot,
   "unit open": unitOpen, "unit fix": unitFix, "unit status": unitStatus, "unit rebase": unitRebase, "git doctor": gitDoctor, "pr lint": prLint,
   "run open": runOpen, "pr refresh": prRefresh, "gate eval": gateEval, "human approve": humanApprove, "human abandon": humanAbandon, "human reopen": humanReopen, "human cut-test": humanCutTest, "human adopt": humanAdopt, "human approve-config": humanApproveConfig, "human accept": humanAccept, "human answer": humanAnswer, "human config": humanConfig, "human leak": humanLeak, "human task": humanTask, "human allow-folder": humanAllowFolder, test: runTests, checkpoint,
-  "plan next": planNext, "question settle": questionSettle, "question add": questionAdd, "config propose": configPropose, checks, "final-check": finalCheck, "guidance record": guidanceRecord, "stage finish": stageFinish, "stage stop": stageStop, "stage back": stageBack, "tdd state": tddState, "refactor state": refactorState, "spike state": spikeState, "spike write": spikeWrite, "spike setup": spikeSetup, "stage fail": stageFail, "stage release": stageRelease, "stage report": stageReport, "artifact check": artifactCheck, status, "task end": taskEnd, publish,
+  "plan next": planNext, "question settle": questionSettle, "question add": questionAdd, "config propose": configPropose, checks, "final-check": finalCheck, "guidance record": guidanceRecord, "stage finish": stageFinish, "stage stop": stageStop, "stage back": stageBack, "tdd state": tddState, "tdd recheck": tddRecheck, "refactor state": refactorState, "spike state": spikeState, "spike write": spikeWrite, "spike setup": spikeSetup, "stage fail": stageFail, "stage release": stageRelease, "stage report": stageReport, "artifact check": artifactCheck, status, "task end": taskEnd, publish,
 };
 
 // The human changed test-config.json while a stage ran: the attempt ends and the run waits on the human, with no stop, so

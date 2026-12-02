@@ -1617,4 +1617,43 @@ describe("stage back", IN_PARALLEL, () => {
     assert.equal(stop.why, "write test scenarios: the scenarios step returned no test cases, so the tests step would have nothing to write tests from");
     assert.match(stop.detail, /ran again/);
   });
+
+  // The safety net runs the full suite before its first fix: a red one means the build left a test failing, so the
+  // review's fixes would each fail on it. The build runs again instead, and its finish opens the failing tests.
+  const NET = "code-safety-net";
+  const redSuite = (attempt = 1) => ({ stage: NET, attempt, passed: false, red: false, runs: [{ argv: ["pytest"], exitCode: 1, timedOut: false, excerpt: "FAILED tests/test_a.py::test_t0" }] });
+  const netOnRedSuite = (ledger = {}) => makeRepo({
+    stage: activeStage(NET, 1),
+    ledger: { taskType: "new_feature", stages: [{ name: SCENARIOS, status: "done", attempt: 1 }, { name: TDD, status: "done", attempt: ATTEMPT }], gates: { "G:scenarios": { source: "auto" } }, tests: { full: redSuite() }, ...ledger },
+  });
+
+  test("a red full suite at the safety net's start reruns the build, with no stop", () => {
+    const repo = netOnRedSuite();
+
+    const result = ok(repo, "stage", "back");
+
+    assert.deepEqual([result.from, result.to, result.nextAttempt], [NET, TDD, ATTEMPT + 1]);
+    assert.match(result.problem, /the full suite fails/);
+    const ledger = repo.ledger();
+    assert.equal(ledger.stop, null);
+    assert.equal(ledger.stages.find(({ name }) => name === TDD).status, "redo");
+    assert.equal(nextStage(graphFor(loadStages(ROOT), ledger.taskType), ledger), TDD);
+  });
+
+  test("a full suite from an earlier attempt sends nothing back", () => {
+    const repo = netOnRedSuite({ tests: { full: redSuite(0) } });
+
+    assertRefused(pb(repo, "stage", "back"), /nothing to send back/);
+  });
+
+  test("a second red suite after the build reran stops the run: the failure is not one the build can mend", () => {
+    const repo = netOnRedSuite({ sentBack: [{ from: NET, to: TDD, seq: 1 }] });
+
+    const result = ok(repo, "stage", "back");
+
+    const { stop } = repo.ledger();
+    assert.equal(result.stop.code, "step-failed");
+    assert.match(stop.why, /the full suite fails/);
+    assert.match(stop.options.join(" "), /do not try to fix pb/i);
+  });
 });

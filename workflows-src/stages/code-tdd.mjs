@@ -192,7 +192,7 @@ const redStep = (testId, testsPath, scenarios, refusal = null) => untilAccepted(
   item: testId,
 }, refusal);
 
-const greenStep = (testId, testsPath) => untilAccepted({
+const greenStep = (testId, testsPath, refusal = null) => untilAccepted({
   role: 'implement-code',
   schema: CODE_SCHEMA,
   instruction: 'Write the least production code that makes the one test named below pass. Every test an earlier cycle of this task closed must still pass: the commit check runs them, and names any that fails. When your change breaks one, fix your code so both pass. Change an earlier test only when the task itself requires behaviour that it contradicts, and say in notes which test and why. If the named test cannot pass without a change to its own test file, leave that file as it is and say so in ambiguity, naming the change: pb sends the test back to RED, which writes that file. The paths are your inputs.',
@@ -200,7 +200,7 @@ const greenStep = (testId, testsPath) => untilAccepted({
   step: 'green',
   tddPhase: 'GREEN',
   item: testId,
-});
+}, refusal);
 
 // ---------- the per-cycle refactor ----------
 
@@ -280,7 +280,15 @@ async function redThenGreen(id, state, testsPath) {
   const red = skipsRed ? null : await redStep(id, testsPath, state.scenarios);
   if (state.covered.includes(id) || (red !== null && isCovered(red.relay))) return null;
   if (state.green.includes(id)) return { done: true };
-  const green = await greenStep(id, testsPath);
+  return greenThenSentBack(id, state, testsPath, red, await greenStep(id, testsPath, reopenedWhy[id] ?? null));
+}
+
+// What a reopened test's GREEN is told first: the failure that opened it again.
+const reopenedWhy = {};
+const reopenedText = (evidence) => `The tests already done ran again, and this one fails now. Make it pass again, and keep the others passing. ${evidence ?? ''}`;
+
+// A GREEN's outcome, and what follows a send-back to RED.
+async function greenThenSentBack(id, state, testsPath, red, green) {
   if (green.covered) return null;
   if (green.sentBack === undefined) return { red, green };
   // Once per test: pb sent it back, so its RED runs again with the evidence. A second send-back never comes, because
@@ -299,6 +307,20 @@ async function runCycles(ids, state, testsPath, refactors) {
     if (cycle === null) covered.push(id);
     else if (refactors && !cycle.done) await refactorCycle(id, testsPath, cycle.red, cycle.green, state.testRunners);
   }
+}
+
+// pb's stage finish runs every test the build closed again first. One that fails opens for its GREEN, which gets the
+// failure as its refusal, and the stage finishes again. A second red there is pb's stop, so no loop is needed.
+let testsArtifact = null;
+
+async function finishStage(state) {
+  const finish = await runStep(['stage finish']);
+  const printed = finish.result.cli_exit_code === 0 ? relayedJson(finish.result.cli_output) : null;
+  if (!Array.isArray(printed?.reopened) || printed.reopened.length === 0) return finish;
+  for (const id of printed.reopened) {
+    await greenThenSentBack(id, state, testsArtifact, null, await greenStep(id, testsArtifact, reopenedText(printed.evidence)));
+  }
+  return runStep(['stage finish']);
 }
 
 // ---------- the coverage loop ----------
@@ -321,7 +343,8 @@ const idsOf = ({ result }) => result.tests.map(({ test_id: id }) => id).filter((
 async function closeGaps(state, created, refactors) {
   let current = created;
   for (let loop = 0; ; loop += 1) {
-    const coverage = await checkCoverage(state.scenarios, artifactPathOf(current.pbKey));
+    testsArtifact = artifactPathOf(current.pbKey);
+    const coverage = await checkCoverage(state.scenarios, testsArtifact);
     if (!hasGaps(coverage) || loop >= MAX_COVERAGE_LOOPS) return idsOf(current);
     const known = idsOf(current);
     current = await placeholders({ scenarios: state.scenarios, tests: artifactPathOf(current.pbKey), coverageReport: artifactPathOf(coverage.pbKey) });
@@ -345,9 +368,19 @@ async function recordStop(reason) {
   return runCommands(stage, [`stage stop ${reason}`], { round: nextRunnerRound(null), spawn: spawnStop });
 }
 
+// A build the safety net sent back for a red suite opens the failing tests before anything else (pb tdd state says
+// recheckFirst), so no other step's check of the closed tests is refused for that red. Returns the state after it.
+async function recheckFirst(state) {
+  if (state.recheckFirst !== true) return state;
+  const { result } = await runStep(['tdd recheck']);
+  const printed = result.cli_exit_code === 0 ? relayedJson(result.cli_output) : null;
+  for (const id of Array.isArray(printed?.reopened) ? printed.reopened : []) reopenedWhy[id] = reopenedText(printed.evidence);
+  return readState();
+}
+
 let tests = [];
 try {
-  const state = await readState();
+  const state = await recheckFirst(await readState());
   // Scenarios the tests step cannot start from are the scenarios stage's to redo: pb reruns it, once, and this stage
   // spends no tries and no stop of its own on them.
   if (typeof state.sendBack === 'string') {
@@ -361,7 +394,7 @@ try {
   tests = idsOf(created);
   await runCycles(tests, state, artifactPathOf(created.pbKey), refactors);
   tests = await closeGaps(state, created, refactors);
-  const runner = await runStep(['stage finish']);
+  const runner = await finishStage(state);
   return { started: true, stopReason: null, spawned, tests, covered, lightReviews, runner };
 } catch (error) {
   if (!(error instanceof StageHalted)) throw error;

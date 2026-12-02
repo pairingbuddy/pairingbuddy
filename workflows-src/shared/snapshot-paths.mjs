@@ -12,5 +12,7 @@ function snapshotResult(run) {
   const cutPresent = Array.isArray(printed.cutPresent) ? printed.cutPresent : [];
   // In a publish run: no full suite ran on HEAD yet, so the draft stage runs it before it finishes.
   const suiteMissing = printed.suiteMissing === true;
-  return { paths: printed.paths, taskType: printed.taskType, rolledBack, cutPresent, suiteMissing };
+  // The full suite this stage ran before its first fix failed: the stage sends the run back rather than fix on it.
+  const suiteRed = printed.suiteRed === true;
+  return { paths: printed.paths, taskType: printed.taskType, rolledBack, cutPresent, suiteMissing, suiteRed };
 }
