@@ -1,6 +1,7 @@
 import "./isolated-tmpdir.mjs";
 import { after, describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -109,9 +110,19 @@ const RED = {
     repo.write("tests/scratch.mjs", "scratch\n");
     return { commit_subject: `cover ${id}`, files_changed: ["tests/a.mjs"] };
   },
+  // Writes this test and, through a shared line, breaks an earlier one (only in a world with one before it): the live
+  // stop of 2026-12-02, where a RED rewrote a shared fixture.
+  breaksEarlier: ({ t, id, world }) => {
+    t.testLine(id, `real ${id}`);
+    for (const each of world.ids.slice(0, world.ids.indexOf(id))) t.testLine(each, `broken ${each}`);
+    return { commit_subject: `cover ${id}`, files_changed: ["tests/a.mjs"] };
+  },
 };
 
-const redDone = ({ t, id, n }) => {
+// What a RED writes when it does its job: its own test, and every earlier test as it was, so a RED after a refused try
+// that broke an earlier test mends it, as the refusal asks.
+const redDone = ({ t, id, n, world }) => {
+  for (const each of world.ids.slice(0, world.ids.indexOf(id))) t.testLine(each, `real ${each}`);
   t.testLine(id, `real ${id} (${n})`);
   return { commit_subject: `cover ${id}`, files_changed: ["tests/a.mjs"] };
 };
@@ -204,6 +215,9 @@ async function runCase(spec) {
   }
   assert.equal(result.stopReason, null, `${label(spec)}: the stage stopped with no stop in the ledger`);
   assert.equal(ledger.stage.status, "done", `${label(spec)}: the stage did not finish`);
+  // Done means green: every test the stage built passes at its end (the 2026-12-02 stop ended "done" with tests red).
+  const full = spawnSync(process.execPath, ["fake.mjs"], { cwd: repo.dir, encoding: "utf8" });
+  assert.equal(full.status, 0, `${label(spec)}: the stage finished with a test failing:\n${full.stdout}`);
   if (spec.world === "covered") assert.deepEqual(result.covered, ["t1"], `${label(spec)}: t1 passed at RED on t0's code, so it ends covered`);
 }
 
@@ -229,13 +243,16 @@ const single = Object.keys(GREEN).filter((o) => o !== "breaksEarlier");
 const CASES = [
   // One test: GREEN and RED queues.
   ...queues(single, 5, 2).map((queue) => ({ world: "one", step: "green", id: "t0", queue })),
-  ...queues(Object.keys(RED), 3, 1).map((queue) => ({ world: "one", step: "red", id: "t0", queue })),
+  ...queues(Object.keys(RED).filter((o) => o !== "breaksEarlier"), 3, 1).map((queue) => ({ world: "one", step: "red", id: "t0", queue })),
   // A later test, with an earlier one to keep passing and the earlier commits under it.
   ...queues(Object.keys(GREEN), 3, 0).map((queue) => ({ world: "two", step: "green", id: "t1", queue })),
   ...(FULL ? queuesOf(Object.keys(RED), 1) : sample(queuesOf(Object.keys(RED), 1), 2)).map((queue) => ({ world: "two", step: "red", id: "t1", queue })),
   // A new feature's per-cycle tidy-up: its review and its fixer stumble. A tidy-up is never worth a stop.
   ...queues(Object.keys(REFACTOR), 3, 1).map((queue) => ({ world: "feature", step: "refactor", id: "t0", queue })),
   ...queues(Object.keys(LENS), 1, 0).map((queue) => ({ world: "feature", step: "lens", id: "t0", queue })),
+  // A later test's RED breaks the earlier test, alone and with the other ways a RED stumbles, in both worlds: t1 then
+  // either goes on to its GREEN (two) or ends covered on t0's code (covered), and the stage must finish green.
+  ...["two", "covered"].flatMap((world) => [["breaksEarlier"], ["breaksEarlier", "breaksEarlier"], ...sample(queuesOf(Object.keys(RED), 2).filter((q) => q.includes("breaksEarlier")), FULL ? 20 : 3)].map((queue) => ({ world, step: "red", id: "t1", queue }))),
   // The earlier test's GREEN stumbles, and the later test then passes at RED on its code.
   ...(FULL ? queues(single, 4, 0) : sample(queuesOf(single, 1), 3)).map((queue) => ({ world: "covered", step: "green", id: "t0", queue })),
 ];
