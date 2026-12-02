@@ -2,6 +2,7 @@ export const meta = { name: 'pr-draft', description: 'Internal stage, started by
 
 // pb-inline-module shared-node/keys.mjs
 // pb-inline-module shared-node/labels.mjs
+// pb-inline-module shared-node/limits.mjs
 // pb-inline-module shared-node/lens-merge.mjs
 // pb-inline-module shared-node/mistake-check.mjs
 // pb-inline-module shared-node/shell-word.mjs
@@ -48,7 +49,12 @@ const prompt = [
   ...taskBlock(),
 ].join('\n');
 
-const result = await pbAgent(prompt, { agentType: `pairingbuddy:${role}`, label, schema: pinnedKey(RESULT_SCHEMA, pbKey) });
+// A drafter that came back with nothing wrote no draft for the lint to read: it is asked again, under the same key, since
+// no draft stands there to overwrite. Only a drafter that returns nothing on every try leaves the lint with nothing.
+let result = null;
+for (let tries = 0; tries < MAX_TRIES && result === null; tries += 1) {
+  result = await pbAgent(prompt, { agentType: `pairingbuddy:${role}`, label, schema: pinnedKey(RESULT_SCHEMA, pbKey) });
+}
 
 const snapshot = await runCommands(stage, ['snapshot'], { round: ROUND.snapshot });
 const { paths: corpus, rolledBack, suiteMissing } = snapshotResult(snapshot);

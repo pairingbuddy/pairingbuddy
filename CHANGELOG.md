@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The stop family in the PR draft and publish, found by two new real-CLI matrices (`tests/js/stop-family-draft-matrix.test.mjs`, `tests/js/stop-family-publish-matrix.test.mjs`; a gh stand-in and a local bare remote, nothing reaches GitHub):
+  - A PR drafter that came back with nothing is asked again (up to 3 tries) instead of the stage stopping on a lint with no draft to read.
+  - A push the remote refuses because its copy of the unit branch has commits the unit lacks stops at once, in plain words with the options, and uses no publish attempt. Before, two raw git errors spent the publish cap and the run stopped as "pb publish failed 2 times".
+  - `pb publish`'s refusals for commits not in the unit record and for a dirty tree now say what the session does next.
+
+### Fixed
+
 - The review's fix loop no longer stops the run when a fixer left no return, or listed a file it never changed: pb refuses the return, and its rollback is record-only (nothing of its own to undo), so the group is tried again. Found by a new real-CLI matrix of the safety net (`tests/js/stop-family-review-matrix.test.mjs`).
 - The pane's review line says when a stage's fixes reached the cap: "fixes capped at 5, the rest left as is", fitted to the pane's width.
 - The JS suite runs in four shards balanced by measured CPU weight, each its own `node --test` under its own five-minute cap, so a busy machine slows a shard instead of timing out the whole suite. Its two slowest files are split in two (`publish-b.test.mjs`, `gate-eval-b.test.mjs`) and the stop-family matrix runs about 60 cases by default (`PB_MATRIX=full` for all). On an idle machine each shard takes 45 to 65 seconds, and the whole suite about 3.5 minutes instead of 4.
