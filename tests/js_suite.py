@@ -24,6 +24,7 @@ JS_TEST_FILES = [
     "tests/js/code-safety-net.test.mjs",
     "tests/js/code-refactor-scope.test.mjs",
     "tests/js/code-scenarios.test.mjs",
+    "tests/js/fix-family.test.mjs",
     "tests/js/code-tdd.test.mjs",
     "tests/js/code-tdd-coverage.test.mjs",
     "tests/js/code-tdd-refactor.test.mjs",

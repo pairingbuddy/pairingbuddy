@@ -342,10 +342,12 @@ task → classify_task → enumerate_scenarios_and_test_cases
 | Task Type | Description | Workflow |
 |-----------|-------------|----------|
 | **new_feature** | Adding new functionality | Full TDD with coverage verification loop |
-| **bug_fix** | Fixing incorrect behavior | Regression test + fix |
+| **bug_fix** | Fixing incorrect behavior | Regression test + fix, for the reported case and its family |
 | **refactoring** | Improving structure | Verify tests pass → scope → refactor → verify |
 | **config_change** | Configuration only | Make change → verify tests pass |
 | **spike** | Exploratory coding | Setup → explore units → document findings |
+
+**Bug fixes are fixed twice:** once for the reported case and once for its family, every other place the same mechanism can fail (other callers, the same pattern elsewhere, sibling commands or stages, other inputs, combinations with recovery paths). The scenarios return lists each sibling under `family` with its test cases, or says in `family_none_reason` what was searched and why none matched; the scenarios stage asks again inside its tries and `pb stage finish` refuses a bug fix with neither. The family tests go through the same RED and GREEN as the reported case. The safety net adds a `family` lens that flags a sibling the fix missed, and the scenarios question, the report and the task record (which the pull request draft reads) name the family.
 
 **Spike Flow:**
 ```

@@ -187,12 +187,13 @@ test("code-safety-net-new-feature-lens-round", async () => {
   assert.deepEqual(spawnedLenses(calls), expectedLenses(row), "the round spawns the contract's lenses at the contract's models");
 });
 
-test("code-safety-net-bug-fix-shares-new-feature-lenses", async () => {
+// A bug fix is fixed twice, so its safety net adds the family lens to a new feature's lenses.
+test("code-safety-net-bug-fix-adds-the-family-lens-to-new-feature-lenses", async () => {
   const row = rowFor("bug_fix");
   assert.ok(row, "lenses.json has a safety-net row for bug_fix");
   const { calls } = await runStage(ARGS, agentRelaying("bug_fix", { findings: [] }, ["CLAUDE.md"]));
 
-  assert.deepEqual(spawnedLenses(calls), expectedLenses(rowFor("new_feature")), "bug_fix spawns the same lenses at the same models as new_feature");
+  assert.deepEqual(spawnedLenses(calls), [...expectedLenses(rowFor("new_feature")), { name: "family", model: "sonnet" }], "bug_fix spawns a new feature's lenses, then the family lens");
   assert.deepEqual(spawnedLenses(calls), expectedLenses(row), "and they are the contract's lenses");
 });
 

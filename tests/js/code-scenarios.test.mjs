@@ -477,3 +477,59 @@ test("code-scenarios stops asking after its tries, reviews nothing, and leaves t
   assert.equal(countOf(calls, "pairingbuddy:lens"), 0, "no lens reviews a list with no test case");
   assert.ok(blockOf(calls.at(-1).prompt, "commands").includes("pb.mjs stage finish"), "stage finish runs, and refuses the empty list");
 });
+
+// Scenario: fix-twice. A bug fix's scenarios that name no family, and no reason for none, are asked again inside the stage.
+const bugFixSnapshot = { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, paths: CORPUS, taskType: "bug_fix" }) };
+
+test("code-scenarios asks the enumerator again, with the reason, when a bug fix's return names no family", async () => {
+  const ENUMERATOR = `pairingbuddy:${AGENT}`;
+  let tries = 0;
+  const agent = async (prompt, opts) => {
+    if (opts.agentType === ENUMERATOR) {
+      tries += 1;
+      return { pb_key: keyOf(prompt), ambiguity: "", notes: "", scenarios: ONE_CASE, ...(tries === 1 ? {} : { family: [], family_none_reason: "searched every caller of the parser: none" }) };
+    }
+    return opts.agentType === "pairingbuddy:runner" && prompt.includes(" snapshot") ? bugFixSnapshot : standIn(prompt, opts);
+  };
+
+  const { calls, result } = await runStage(ARGS, agent);
+
+  const enumeratorCalls = calls.filter(({ opts }) => opts.agentType === ENUMERATOR);
+  assert.equal(enumeratorCalls.length, 2, "the return with no family is asked again once");
+  assert.match(enumeratorCalls[1].prompt, /name no family/, "the second try is told why the first was refused");
+  assert.equal(result.pbKey, "code-scenarios.enumerate-scenarios-and-test-cases.-.r2.a2", "the stage goes on with the return that names the family");
+  assert.ok(countOf(calls, "pairingbuddy:lens") > 0, "the lenses review the return that stands");
+});
+
+test("code-scenarios stops asking a bug fix for its family after its tries, reviews nothing, and leaves the refusal to stage finish", async () => {
+  const ENUMERATOR = `pairingbuddy:${AGENT}`;
+  const agent = async (prompt, opts) => {
+    if (opts.agentType === ENUMERATOR) return { pb_key: keyOf(prompt), ambiguity: "", notes: "", scenarios: ONE_CASE };
+    return opts.agentType === "pairingbuddy:runner" && prompt.includes(" snapshot") ? bugFixSnapshot : standIn(prompt, opts);
+  };
+
+  const { calls, result } = await runStage(ARGS, agent);
+
+  assert.equal(countOf(calls, ENUMERATOR), 3, "the enumerator is tried three times in all");
+  assert.equal(countOf(calls, "pairingbuddy:lens"), 0, "no lens reviews a bug fix with no family");
+  assert.match(result.empty ?? "", /name no family/, "the stage says why it went no further");
+  assert.ok(blockOf(calls.at(-1).prompt, "commands").includes("pb.mjs stage finish"), "stage finish runs, and refuses it");
+});
+
+test("code-scenarios given a bug fix's task type asks for the family on its first try, and asks again before the snapshot", async () => {
+  const ENUMERATOR = `pairingbuddy:${AGENT}`;
+  let tries = 0;
+  const agent = async (prompt, opts) => {
+    if (opts.agentType === ENUMERATOR) {
+      tries += 1;
+      return { pb_key: keyOf(prompt), ambiguity: "", notes: "", scenarios: ONE_CASE, ...(tries === 1 ? {} : { family: [], family_none_reason: "searched every caller of the parser: none" }) };
+    }
+    return opts.agentType === "pairingbuddy:runner" && prompt.includes(" snapshot") ? bugFixSnapshot : standIn(prompt, opts);
+  };
+
+  const { calls, result } = await runStage({ ...ARGS, taskType: "bug_fix" }, agent);
+
+  assert.match(calls[0].prompt, /This task is a bug fix/, "the first try is told it is a bug fix and must name the family");
+  assert.deepEqual(calls.slice(0, 3).map(({ opts }) => opts.agentType), [ENUMERATOR, ENUMERATOR, "pairingbuddy:runner"], "the return with no family is asked again before the snapshot");
+  assert.equal(result.pbKey, "code-scenarios.enumerate-scenarios-and-test-cases.-.r2.a2");
+});

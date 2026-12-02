@@ -82,6 +82,18 @@ describe("G:scenarios", () => {
       { description: "S1 to S6 pass live within their caps", command: "node tests/smoke/run.mjs S1-S6", why: "smoke runs against a real model, about $21" },
     ]);
   });
+
+  // Scenario: fix-twice. A bug fix's question shows the family the scenarios cover, or why there is none.
+  test("gives a bug fix's family: each sibling with why it shares the mechanism, or the reason there is none", () => {
+    const root = makeRoot();
+    const family = [{ site: "rename\n verb", why: "trims the name the same way", test_case_ids: ["c1"] }];
+    writeReturn(root, "code-scenarios.enumerate-scenarios-and-test-cases.-.r1.a1", { scenarios: [scenario("order total", "sums")], family });
+    const none = makeRoot();
+    writeReturn(none, "code-scenarios.enumerate-scenarios-and-test-cases.-.r1.a1", { scenarios: [scenario("order total", "sums")], family: [], family_none_reason: "only create trims names" });
+
+    assert.deepEqual(gateFacts("G:scenarios", root, atStage("code-scenarios")).family, { members: [{ site: "rename verb", why: "trims the name the same way" }] });
+    assert.deepEqual(gateFacts("G:scenarios", none, atStage("code-scenarios")).family, { members: [], none: "only create trims names" });
+  });
 });
 
 const writeState = (root, name, body) => writeFileSync(join(root, ".pairingbuddy", name), typeof body === "string" ? body : JSON.stringify(body));
