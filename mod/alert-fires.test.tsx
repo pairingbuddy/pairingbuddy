@@ -217,6 +217,8 @@ for (const [name, store] of [
     const next = stopped({ seq: 5 })
     run.serve({ ...next, stage: { ...next.stage, name: 'code-tdd' } })
     await clock.advance(POLL_MS)
+    // The person closed the pane the alert opened, so the band carries the run (with it shown, the band repeats nothing).
+    run.shown.clear()
 
     expect((await bandTexts($)).join(' '), 'the poll kept running, so the band shows the next ledger\'s stage').toContain(plainName('code-tdd'))
     expect(run.calls.played.length, 'the new event alerted again on the next poll').toBe(2)

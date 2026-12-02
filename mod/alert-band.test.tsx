@@ -6,15 +6,19 @@ import { alertEngine, cleared, needingHuman, sameEventPolledThenNewEvent, stoppe
 import { PANE } from './testing/replay'
 import { POLL_MS } from './poll'
 
-// Live check of --gate-boot-parse: the band read "✗ STOPPED · opened details" while the pane said why. The band says why too.
-test('band-gives-the-stop-reason-once-the-pane-opened', async ($, on) => {
-  alertEngine(on, { ledger: stopped(), open: 'ok' })
+// One fact in one place: once the alert opened the pane, the stop and why are on the pane's bar, and the band does not
+// repeat them; once the person closes the pane, the band leads with them again (it never said "opened details").
+test('band-gives-the-stop-reason-once-the-pane-closes-and-leaves-it-to-the-pane-while-shown', async ($, on) => {
+  const run = alertEngine(on, { ledger: stopped(), open: 'ok' })
   await start($)
 
+  const whileShown = await bandTexts($)
+  run.shown.clear()
   const shown = await bandTexts($)
 
-  expect(shown[0], `the band leads with the stop and why once the pane is placed: ${JSON.stringify(shown)}`).toBe(STOPPED_LEAD)
-  expect(shown.some(text => text.includes('opened details')), `no "opened details": ${JSON.stringify(shown)}`).toBe(false)
+  expect(whileShown.some(text => text.includes('STOPPED')), `the pane's bar has the stop: ${JSON.stringify(whileShown)}`).toBe(false)
+  expect(shown[0], `the band leads with the stop and why once the pane is closed: ${JSON.stringify(shown)}`).toBe(STOPPED_LEAD)
+  expect([...whileShown, ...shown].some(text => text.includes('opened details')), 'no "opened details"').toBe(false)
 })
 
 test('band-shows-needs-you-without-opened-when-pane-unseated', async ($, on) => {
@@ -29,13 +33,16 @@ test('band-shows-needs-you-without-opened-when-pane-unseated', async ($, on) => 
 })
 
 test('band-for-stop-and-for-needs-human: needs human, placed', async ($, on) => {
-  // The stop's band is band-gives-the-stop-reason-once-the-pane-opened; this is the needsHuman kind, placed: the band says what it needs.
-  alertEngine(on, { ledger: needingHuman({ gate: 'G:task-end' }), open: 'ok' })
+  // The stop's case is the test above; this is the needsHuman kind, placed: the pane says what it needs, then the band once closed.
+  const run = alertEngine(on, { ledger: needingHuman({ gate: 'G:task-end' }), open: 'ok' })
   await start($)
 
+  const whileShown = await bandTexts($)
+  run.shown.clear()
   const shown = await bandTexts($)
 
-  expect(shown[0], `the band leads with what the gate needs, also once the pane is placed: ${JSON.stringify(shown)}`).toBe(NEEDS_YOU_LEAD)
+  expect(whileShown.some(text => text.includes('WAITING FOR YOU')), `the pane's bar has it: ${JSON.stringify(whileShown)}`).toBe(false)
+  expect(shown[0], `the band leads with what the gate needs once the pane is closed: ${JSON.stringify(shown)}`).toBe(NEEDS_YOU_LEAD)
 })
 
 test('band-for-stop-and-for-needs-human: needs human, unseated', async ($, on) => {
@@ -55,6 +62,8 @@ test('band-clears-when-event-clears', async ($, on) => {
   await start($)
   run.serve(stopped({ code: 'step-failed' }))
   await clock.advance(POLL_MS)
+  // The person closed the pane the alert opened, so the band carries the run.
+  run.shown.clear()
   // A wide terminal, so the calm band has room to show its needs-you segment.
   const alerting = await bandTexts($, { bodyColumns: 200 })
   run.serve(cleared())

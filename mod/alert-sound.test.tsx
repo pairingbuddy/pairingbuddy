@@ -12,6 +12,8 @@ for (const play of ['reject', 'throw'] as const) {
   test(`audio-play-rejects-band-and-status-remain: ${play}`, async ($, on) => {
     const run = alertEngine(on, { ledger: stopped({ code: 'step-failed' }), play })
     await start($)
+    // The person closed the pane the alert opened, so the band carries the stop (with it shown, the pane's bar does).
+    run.shown.clear()
 
     const shown = await bandTexts($)
 
@@ -94,6 +96,7 @@ test('sound-off-keeps-status-line', { options: { alertSound: false } }, async ($
 test('sound-off-keeps-band', { options: { alertSound: false } }, async ($, on) => {
   const run = alertEngine(on, { ledger: stopped(), open: 'ok' })
   await start($)
+  run.shown.clear()
 
   const shown = await bandTexts($)
 

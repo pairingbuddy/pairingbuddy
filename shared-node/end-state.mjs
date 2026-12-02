@@ -141,6 +141,16 @@ export function goalGist(text, room) {
 // The goal the pane leads with: the task's first sentence, its first line only (a task's context follows a blank line).
 export const goalOf = (task) => (typeof task === "string" ? firstSentence(task.trim().split("\n")[0]) : "");
 
+// A plan task's gist: the first sentence of its description (the paragraph after the title), without a leading
+// "**Label:**" or markdown marks; empty when the task has no description.
+export function taskGist(task) {
+  if (typeof task !== "string") return "";
+  const [, ...rest] = task.trim().split("\n");
+  const first = rest.join("\n").trim().split(/\n\s*\n/)[0] ?? "";
+  const plain = first.replace(/^\*\*[^*]+:\*\*\s*/, "").replace(/\*\*|`/g, "").replace(/\s+/g, " ");
+  return firstSentence(plain);
+}
+
 // Text of " · " parts wrapped into lines of at most `room`: whole parts first, a part wider than the room at its words.
 export function wrapAtParts(text, room) {
   if (!(room > 0) || [...text].length <= room) return [text];

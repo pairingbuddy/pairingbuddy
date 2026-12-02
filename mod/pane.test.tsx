@@ -280,12 +280,14 @@ test('pane-now-names-what-is-needed-in-the-strongest-treatment', async ($, on) =
 })
 
 // Claude Code's own permission prompt, unanswered (hooks/permission.mjs opened the wait): the human is needed, as at a gate.
-test('pane-and-band-say-needs-you-while-claude-code-asks-permission', async ($, on) => {
+test('pane-and-band-say-needs-you-while-claude-code-asks-permission-the-band-once-the-pane-is-closed', async ($, on) => {
   const asking = { ...AFTER_SCENARIOS, permissionWaits: [{ askedAt: '2026-11-04T08:14:00.000Z', seq: 7, tool: 'Workflow' }] }
-  engine(on, asking)
+  const run = engine(on, asking)
   await start($)
 
   const { head } = await barNodes($)
+  // With the pane the alert opened shown, the band repeats nothing; the person closed it, so the band carries it.
+  run.shown.clear()
   const band = (await bandTexts($, { bodyColumns: 200 })).join('')
 
   // Wider than a 70-column pane, the bar wraps at words onto a second line, never cut.
@@ -327,7 +329,8 @@ test('pane-says-why-a-stop-happened-and-what-the-human-can-do', async ($, on) =>
   expect(lines[0].trimEnd(), 'the bar says why in short').toBe('✗ STOPPED · GREEN for t1 was refused 3 times')
   expect(why, 'WHY follows the first glance').toBeGreaterThan(lines.findIndex(line => line.startsWith('GOAL')))
   const parts = rows.map(line => line.replace(/^(WHY)?\s+/, ''))
-  expect(parts[0], 'the cause leads').toMatch(/^GREEN for t1 was refused 3 times, so the stage stopped\./)
+  expect(parts[0], 'the cause leads with what the bar does not already say').toMatch(/^The last refusal:/)
+  expect(rows.join(' '), 'the bar\'s sentence is not said again').not.toContain('was refused 3 times')
   expect(parts.findIndex(part => part.endsWith('x…')), 'the cause is cut with an ellipsis').toBeGreaterThan(0)
   expect(parts.filter(part => /^\d\. /.test(part)), 'then each option, numbered').toEqual(['1. Read the refusal and tell the session what to change.', '2. Cut it:'])
   expect(parts.some(part => part.endsWith('y…')), 'a long option is cut with an ellipsis').toBe(true)

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { parsePlan } from "../../shared-node/plan.mjs";
-import { tracerGoal, tracerOf } from "../../shared-node/tracer-context.mjs";
+import { causeBeyond, tracerGoal, tracerOf } from "../../shared-node/tracer-context.mjs";
 
 const PLAN = parsePlan(`# Plan
 
@@ -27,23 +27,32 @@ test("the-tracer-of-a-task-is-the-tracer-heading-its-unit-sits-under", () => {
 const TRACER = "TB12: CI stack 4: docker build cost on PRs (candidate)";
 const TASK = "Task 32: Fetch dependencies from the lockfile alone";
 
-test("the-goal-line-names-the-tracer-before-the-task-when-it-fits", () => {
-  assert.equal(tracerGoal(TRACER, TASK, 200), `TB12 · CI stack 4: docker build cost on PRs (candidate) › ${TASK}`);
+test("the-goal-line-leads-with-the-task-and-names-the-tracer-id-after-it-when-it-fits", () => {
+  assert.equal(tracerGoal(TRACER, TASK, 200), `${TASK} · TB12`);
 });
 
-test("short-of-room-the-tracer-name-is-cut-first-and-its-id-stays", () => {
-  const cut = tracerGoal(TRACER, TASK, 80);
-  assert.ok([...cut].length <= 80, cut);
-  assert.ok(cut.startsWith("TB12 · CI stack 4"), cut);
-  assert.ok(cut.endsWith(` › ${TASK}`), cut);
-  assert.ok(cut.includes("… › "), cut);
-  assert.equal(tracerGoal(TRACER, TASK, 60), `TB12 › ${TASK}`);
+test("short-of-room-the-tracer-tail-is-dropped-first-and-the-task-stays-whole", () => {
+  assert.equal(tracerGoal(TRACER, TASK, [...TASK].length + 7), `${TASK} · TB12`);
+  assert.equal(tracerGoal(TRACER, TASK, [...TASK].length + 6), TASK);
 });
 
 test("with-no-tracer-the-goal-line-is-the-task-alone", () => {
   assert.equal(tracerGoal(null, TASK, 80), TASK);
 });
 
-test("a-tracer-heading-with-no-id-is-cut-as-a-whole-before-the-task", () => {
-  assert.equal(tracerGoal("Baseline", TASK, 200), `Baseline › ${TASK}`);
+test("a-tracer-heading-with-no-id-is-its-own-tail-after-the-task", () => {
+  assert.equal(tracerGoal("Baseline", TASK, 200), `${TASK} · Baseline`);
+});
+
+test("a-goal-that-ends-its-sentence-drops-the-full-stop-before-the-tail", () => {
+  assert.equal(tracerGoal(TRACER, `${TASK}.`, 200), `${TASK} · TB12`);
+});
+
+test("the-stop-detail-leaves-out-the-sentence-the-bar-already-says", () => {
+  const why = "build test by test: GREEN for fixture-x was refused 3 times";
+  const detail = "GREEN for fixture-x was refused 3 times, so the stage stopped. The last refusal: test fixture-x is not GREEN: exit 1";
+  assert.equal(causeBeyond(why, detail), "The last refusal: test fixture-x is not GREEN: exit 1");
+  assert.equal(causeBeyond(why, "GREEN for fixture-x was refused 3 times."), "", "a detail that only restates the bar says nothing more");
+  assert.equal(causeBeyond(why, "The hook refused the commit."), "The hook refused the commit.", "a detail with something new stays whole");
+  assert.equal(causeBeyond(undefined, "The hook refused the commit."), "The hook refused the commit.");
 });
