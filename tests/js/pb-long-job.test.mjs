@@ -104,7 +104,8 @@ test("a job whose process died with no result is run again, not waited on", asyn
   const repo = makeRepo({ suiteMs: 800 });
   const first = pb(repo, ["test", "--full"], { waitMs: 100 });
   assert.equal(first.code, STILL_RUNNING_EXIT, first.stderr);
-  // The job's own process is killed before it records a result, as a crash or a reboot would.
+  // The job's own process is killed before it records a result, as a crash or a reboot would, once its suite has started.
+  for (let waited = 0; repo.calls().length === 0 && waited < 10_000; waited += 50) await new Promise((resolve) => setTimeout(resolve, 50));
   const jobs = join(repo.dir, ".pairingbuddy", "run", "jobs");
   const job = JSON.parse(readFileSync(join(jobs, readdirSync(jobs).find((name) => name.endsWith(".json"))), "utf8"));
   process.kill(job.pid, "SIGKILL");

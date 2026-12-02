@@ -9,7 +9,7 @@
 // for the next call with the same words.
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { constants } from "node:os";
 import { join } from "node:path";
 
@@ -67,9 +67,15 @@ function waiterPids(paths) {
   return readdirSync(paths.dir).filter((name) => name.startsWith(prefix)).map((name) => Number.parseInt(name.slice(prefix.length), 10)).filter(Number.isInteger);
 }
 
+// The folder goes with its last job, so a run leaves no trace of the jobs it ran.
 function clear(paths) {
   for (const pid of waiterPids(paths)) rmSync(paths.waiter(pid), { force: true });
   for (const path of [paths.done, paths.out, paths.err, paths.job]) rmSync(path, { force: true });
+  try {
+    rmdirSync(paths.dir);
+  } catch {
+    // Another job is still there.
+  }
 }
 
 // A job file is claimed exclusively, so of two callers that start at once only one starts the job.
@@ -153,6 +159,8 @@ export async function runAsJob({ cli, root, words, scope, head, waitMs = DEFAULT
   const paths = jobPaths(root, words, scope);
   if (existsSync(paths.done) && !collectable(paths, head)) clear(paths);
   if (isDead(paths)) clear(paths);
+  // A clear may have taken the emptied folder.
+  mkdirSync(paths.dir, { recursive: true });
   if (!existsSync(paths.job) && claim(paths, { words, head, startedAt: Date.now() })) start({ cli, words, paths, head });
   writeFileSync(paths.waiter(process.pid), "");
   const stopForwarding = stopJobOnSignal(paths);
