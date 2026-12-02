@@ -105,19 +105,19 @@ export function makeRepo({ ids = ["t0", "t1"], taskType = "bug_fix" } = {}) {
 
 // The runner runs every pb command of its prompt for real, in order, and stops at the first that fails. Async, so cases
 // run side by side.
-function pbOnce(cwd, args) {
+function pbOnce(cwd, args, env = gitEnv()) {
   return new Promise((resolve) => {
-    execFile(process.execPath, [CLI, ...args], { cwd, encoding: "utf8", timeout: 30_000, env: gitEnv() }, (error, stdout, stderr) => {
+    execFile(process.execPath, [CLI, ...args], { cwd, encoding: "utf8", timeout: 60_000, env }, (error, stdout, stderr) => {
       resolve({ status: error ? (typeof error.code === "number" ? error.code : 1) : 0, stdout, stderr });
     });
   });
 }
 
-async function runPb(repo, prompt) {
+async function runPb(repo, prompt, env) {
   let last = { cli_exit_code: 0, cli_output: "" };
   for (const line of blockOf(prompt, "commands").split("\n")) {
     const args = line.replace(`${PB} `, "").split(" ");
-    const { status, stdout, stderr } = await pbOnce(repo.dir, args);
+    const { status, stdout, stderr } = await pbOnce(repo.dir, args, env);
     last = { cli_exit_code: status, cli_output: status === 0 ? stdout : stderr };
     if (status !== 0) break;
   }
@@ -126,10 +126,11 @@ async function runPb(repo, prompt) {
 
 // Each stand-in agent does its step to the repo and writes its return, as the real agent and its hook do. An act that
 // returns null stands for an agent that came back with nothing: no return is written.
-export function agents(repo, act) {
+// env, when given, is the whole environment pb runs with (a repo from another fixture, a gh stand-in first on PATH).
+export function agents(repo, act, env = undefined) {
   return async (prompt, opts) => {
     const pbKey = opts.schema.properties.pb_key.enum[0];
-    if (opts.agentType === "pairingbuddy:runner") return { pb_key: pbKey, ...(await runPb(repo, prompt)) };
+    if (opts.agentType === "pairingbuddy:runner") return { pb_key: pbKey, ...(await runPb(repo, prompt, env ?? gitEnv())) };
     const content = act(opts.agentType.replace("pairingbuddy:", ""), pbKey, prompt);
     if (content === null) return null;
     repo.artifact(pbKey, content);

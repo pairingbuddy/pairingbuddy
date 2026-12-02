@@ -1708,6 +1708,15 @@ function readLabel(text) {
   }
 }
 
+// Limits shared by the workflow stages and the progress view.
+// No imports, no Node APIs. The export sits alone at the start of a line so a bundler can inline this file by stripping `export `.
+
+// How often one step is tried before the stage stops: a re-run starts these over, and a human stands between re-runs.
+const MAX_TRIES = 3;
+
+// How many fix attempts the lenses allow before the stage stops; keep equal to maxAttempts in contracts/lenses.json.
+const MAX_FIX_UNDOS = 5;
+
 // Ranks, caps and settles what the lenses returned. Pure, with no imports, so the bundler can inline it into a workflow
 // and the stage report can run the same rules over the recorded returns.
 
@@ -1909,7 +1918,12 @@ const prompt = [
   ...taskBlock(),
 ].join('\n');
 
-const result = await pbAgent(prompt, { agentType: `pairingbuddy:${role}`, label, schema: pinnedKey(RESULT_SCHEMA, pbKey) });
+// A drafter that came back with nothing wrote no draft for the lint to read: it is asked again, under the same key, since
+// no draft stands there to overwrite. Only a drafter that returns nothing on every try leaves the lint with nothing.
+let result = null;
+for (let tries = 0; tries < MAX_TRIES && result === null; tries += 1) {
+  result = await pbAgent(prompt, { agentType: `pairingbuddy:${role}`, label, schema: pinnedKey(RESULT_SCHEMA, pbKey) });
+}
 
 const snapshot = await runCommands(stage, ['snapshot'], { round: ROUND.snapshot });
 const { paths: corpus, rolledBack, suiteMissing } = snapshotResult(snapshot);
