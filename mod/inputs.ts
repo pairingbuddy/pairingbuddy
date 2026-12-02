@@ -9,7 +9,8 @@ import { UNIT_STALL_FILE, standingUnitStall, withStall } from '../shared-node/st
 import { readLabel } from '../shared-node/labels.mjs'
 import { boxesUnder, humanTasksLeft } from '../shared-node/plan-text.mjs'
 import { parsePlan } from '../shared-node/plan.mjs'
-import { likelySettledQuestions, openQuestions } from '../shared-node/questions.mjs'
+import { openQuestions } from '../shared-node/questions.mjs'
+import { questionCounts } from '../shared-node/needs-you.mjs'
 
 const TESTS = '.pairingbuddy/tests.json'
 const LEDGER = '.pairingbuddy/run/task/ledger.json'
@@ -259,7 +260,7 @@ export function unitOf(file: unknown): Unit | null {
   const listed = Array.isArray((file as { questions?: unknown }).questions) ? ((file as { questions: { ambiguity?: unknown }[] }).questions) : []
   const asked = { count: listed.length + more, texts: listed.map(question => String(question?.ambiguity ?? '')) }
   // The open ones a task that ended green probably settled, which the human can close at once.
-  const likelySettled = likelySettledQuestions(file).length
+  const likelySettled = questionCounts(file).settled
   return { key: `${branch} ${String(baseSha)}`, taskStages: [...new Set(stages)], ...(typeof url === 'string' && url !== '' ? { prUrl: url } : {}), open, ...(count > 0 ? { questions: count } : {}), ...(likelySettled > 0 ? { likelySettled } : {}), ...(asked.count > 0 ? { asked } : {}) }
 }
 

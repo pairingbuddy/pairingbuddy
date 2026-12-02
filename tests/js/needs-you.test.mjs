@@ -3,7 +3,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 
-import { deferredStanding, needsYou, unitNeeds } from "../../shared-node/needs-you.mjs";
+import { deferredStanding, needsYou, questionCounts, unitNeeds } from "../../shared-node/needs-you.mjs";
 
 const question = (ambiguity, extra = {}) => ({ gate: "G:task-end", task: "Task 1: one", step: "making the test pass", ambiguity, ...extra });
 
@@ -16,6 +16,18 @@ describe("the unit's questions", () => {
     assert.deepEqual(ask.map((q) => q.ambiguity), ["Open?"]);
     assert.deepEqual(settled.map((q) => q.ambiguity), ["Settled?"]);
     assert.deepEqual(answered.map((q) => q.ambiguity), ["Answered?"]);
+  });
+});
+
+describe("the counts every surface shows", () => {
+  test("are the open questions, counted ones included, and how many of them are probably settled", () => {
+    const unit = { questions: [question("Open?"), question("Settled?", { likelySettled: true }), question("Answered?", { answer: "yes" })], questionsMore: 2 };
+
+    assert.deepEqual(questionCounts(unit), { open: 4, settled: 1 });
+  });
+
+  test("are none for no unit", () => {
+    assert.deepEqual(questionCounts(null), { open: 0, settled: 0 });
   });
 });
 

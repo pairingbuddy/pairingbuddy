@@ -21,6 +21,14 @@ export function unitNeeds(unit) {
 // The line that stands for the probably settled questions wherever they are counted rather than asked one by one.
 export const settledLine = (count) => `${count} ${count === 1 ? "question is" : "questions are"} probably settled: the tasks that raised them ended with the full suite passing. Close them at once from /pb-questions.`;
 
+// What the pane, the band, pb status and the report count: every open question (the ones only counted included) and how
+// many of them are probably settled.
+export function questionCounts(unit) {
+  const { ask, settled } = unitNeeds(unit);
+  const more = Number.isInteger(unit?.questionsMore) ? unit.questionsMore : 0;
+  return { open: ask.length + settled.length + more, settled: settled.length };
+}
+
 const same = (a, b) => String(a ?? "").trim() === String(b ?? "").trim();
 
 // A question holds a doubt when the doubt is its text, or one of the repeats joined to it (a note is "step: ambiguity").
