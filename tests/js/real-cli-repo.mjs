@@ -45,7 +45,9 @@ if (outcomes.byContent) {
   const tests = read("tests/a.mjs");
   const src = read("src.mjs");
   const said = /^msg: (.*)$/m.exec(src)?.[1];
-  outcomes = Object.fromEntries(outcomes.byContent.map((id) => ["tests/a.mjs::" + id, tests.split("\\n").some((line) => line === "real " + id || line.startsWith("real " + id + " ")) && src.includes("the change") ? 0 : 1]));
+  // A list of ids needs "the change"; a map names what each id needs in src.mjs.
+  const needs = Array.isArray(outcomes.byContent) ? Object.fromEntries(outcomes.byContent.map((id) => [id, ["the change"]])) : outcomes.byContent;
+  outcomes = Object.fromEntries(Object.entries(needs).map(([id, wanted]) => ["tests/a.mjs::" + id, tests.split("\\n").some((line) => line === "real " + id || line.startsWith("real " + id + " ")) && wanted.every((text) => src.includes(text)) ? 0 : 1]));
   messages = Object.fromEntries(Object.keys(outcomes).map((name) => [name, said ?? "AssertionError: " + name + " failed"]));
 }
 console.log("ran " + selected);
@@ -73,6 +75,8 @@ export function makeRepo({ ids = ["t0", "t1"], taskType = "bug_fix" } = {}) {
   const taskDir = join(dir, ".pairingbuddy", "run", "task");
   mkdirSync(join(taskDir, "artifacts"), { recursive: true });
   writeFileSync(join(dir, ".pairingbuddy", "run", ".gitignore"), "*\n");
+  // An open unit based at the seed, so a cycle's snapshot has a subject.
+  writeFileSync(join(dir, ".pairingbuddy", "run", "unit.json"), JSON.stringify({ branch: "feature", baseSha: git(dir, "rev-parse", "HEAD"), tasks: [] }));
   const runner = { name: "fake", command: "node fake.mjs", test_directory: "tests", file_pattern: "*.mjs", run_args: [], selector_template: ["{test_file}::{test_function}"] };
   const configText = JSON.stringify({ source_directory: ".", runners: { fake: runner }, default_runner: "fake" });
   writeFileSync(join(dir, ".pairingbuddy", "test-config.json"), configText);

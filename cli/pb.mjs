@@ -59,6 +59,7 @@ import { failedTheSameWay } from "../shared-node/failure-signature.mjs";
 import { PrLintRunRefused, listRepoLabels, prBodyPath, prLintPath, newestDraftKey, readDraftArtifact, readPrSubject, readUnit, refreshBodyPathOf, refreshPathOf, runPrLint, sha256 } from "../shared-node/pr-lint-run.mjs";
 import { PROPOSABLE, ProposalRefused, parsedValue, readProposals, valueAt, withValue, writeProposals } from "../shared-node/config-propose.mjs";
 import { APPROVAL_GATE, CONFIG_GATE, CONFIG_WAIT_LINE, TYPED_FALLBACKS, approvalQuestion, configQuestion } from "../shared-node/config-wait.mjs";
+import { MAX_TRIES } from "../shared-node/limits.mjs";
 import { VERB_CLASSES, ensureShim, humanCommand, isHelpLine, matchVerb, pbCommand, shaMismatchRemedy, typedCommand } from "../shared-node/verbs.mjs";
 
 export { KINDS };
@@ -2139,6 +2140,7 @@ async function checkpoint(args) {
     if (e instanceof OutsideStepScope && SCOPED_STEPS.has(step)) e.message += undoneText(putAwayTries({ step, key, root, path, ledger, branch }, e.paths));
     const blocked = noteRefusal(path, step, key, e.message, BLOCKER_STEPS.has(step) ? returnAmbiguity(root, key) : "");
     if (blocked !== null && step === "refactor") return leaveRefactorAsIs({ step, key, root, path, branch, ledger }, blocked);
+    if (step === "refactor" && (readLastRefusal(path, ledger.stage)?.count ?? 0) >= MAX_TRIES) return leaveRefusedRefactor({ step, key, root, path, branch, ledger }, e.message);
     if (blocked !== null) stopBlocked(path, { step, key }, blocked);
     throw e;
   }
@@ -2160,6 +2162,17 @@ function leaveRefactorAsIs(context, { firstKey, then }) {
   noteRefusal(path, step, key, null);
   const done = noChange({ step, key, path, record: { leftAsIs: { blocker: then, undone: dirty } } });
   return { ...done, leftAsIs: true, blocker: then, undone: dirty };
+}
+
+// A cycle's refactor refused on every try the stage gives it is a tidy that did not work out, not a stop: its tries are
+// put away (kept under a rollback ref), the findings are left as is, and the run goes on to the next test.
+function leaveRefusedRefactor(context, refusal) {
+  const { step, key, path } = context;
+  const undone = putAwayTries(context);
+  noteRefusal(path, step, key, null);
+  const reason = `the refactor was refused ${MAX_TRIES} times, last: ${refusal}`.slice(0, REFUSAL_TEXT);
+  const done = noChange({ ...context, record: { leftAsIs: { refused: reason, ...undoneRecord(undone) } } });
+  return { ...done, leftAsIs: true, refused: reason, ...undoneRecord(undone) };
 }
 
 // GREEN has its own way with a blocker: the test goes back to RED (sendBackWhenStuck, sendBackForOwnFile).
