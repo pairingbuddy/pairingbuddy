@@ -411,6 +411,29 @@ test("A rollback relay that is not exit 0 ends the loop with step-failed", async
   assert.equal(fixCallsOf(calls).length, 1, "exactly one fix call: no retry");
   assert.equal(rollbackRunners.length, 1, "exactly one rollback runner");
 });
+// pb refuses a rollback that has nothing to undo: the fix changed none of its paths, or the group was already undone.
+// The tree is already where a rollback would leave it, so the group is retried, as after any rollback.
+for (const text of [
+  "pb: none of the paths code-tdd.fix.g1.r1.a1 lists has changed, so there is nothing to roll back and nothing was touched",
+  "pb: code-tdd.fix.g1.r1.a1 was already rolled back, so nothing was touched",
+]) {
+  test(`A rollback with nothing to undo retries the group instead of stopping: ${text.slice(4, 40)}`, async () => {
+    const nothing = { cli_exit_code: 1, cli_output: text };
+    const { respond } = scriptedAgents({ lenses: { code: [finding("R1", "one")] }, verdicts: ["wrong-direction", "better"], rollbacks: () => nothing });
+
+    const { calls, result } = await runFixLoop(baseConfig(), guardFixSpawns(respond));
+
+    assert.equal(result.stopReason, null);
+    assert.equal(fixCallsOf(calls).length, 2, "the group is tried again");
+  });
+}
+// The loop reads pb's words, so the words it reads must stay pb's: a reworded refusal would stop the stage again.
+test("The nothing-to-undo refusals the loop reads are the ones pb rollback prints", () => {
+  const cli = readFileSync(join(REPO, "cli/pb.mjs"), "utf8");
+
+  assert.match(cli, /none of the paths \$\{key\} lists has changed, so there is nothing to roll back/);
+  assert.match(cli, /\$\{key\} was already rolled back, so nothing was touched/);
+});
 test("A fix agent that returned nothing ends the loop with step-failed", async () => {
   const { respond } = scriptedAgents({ lenses: { code: [finding("R1", "one")] }, fixes: [null] });
 

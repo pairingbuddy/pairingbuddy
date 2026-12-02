@@ -1032,6 +1032,8 @@ const TESTS_FAILED = /^pb: the tests failed, so nothing was committed/m;
 const HOOK_REFUSED = /^pb: the commit hook refused the fix, so nothing was committed/m;
 // pb refused what the fixer returned (an empty commit subject, say): the fixer's mistake too, rolled back and retried.
 const RETURN_REFUSED = /^pb: the fix's return was refused, so nothing was committed/m;
+// pb's word that a rollback has nothing to undo: the tree is already where the rollback would leave it.
+const NOTHING_TO_ROLL_BACK = /^pb: (?:none of the paths \S+ lists has changed, so there is nothing to roll back|\S+ was already rolled back, so nothing was touched)/m;
 const FIX_DIFF_PATH = '.pairingbuddy/run/fix.diff';
 // Survivors grouped by the lens that found them (lensOfFinding), in survivor order, as g1, g2, ...
 function fixGroupsOf(survivors) {
@@ -1125,11 +1127,11 @@ async function fixGroup(config, attempt, spent) {
   return { blocker, outcome: 'kept', key, approach, checked: true, ...(artifactMode ? { artifact: fixArtifactPathOf(key), final: fixed } : {}) };
 }
 
-// Returns { ok: false } when the rollback was refused, else { ok: true, relayed } with the relayed CLI JSON. The rollback runner's item is `<group>-rollback`: the checkpoint runner of the same attempt already holds item <group> in round fixAttemptRound(fixAttempt), and the retry's checkpoint holds <group> in the next round, so no round of item <group> is free.
+// Returns { ok: false } when the rollback was refused (a refusal that only says there is nothing to undo is ok, with nothing relayed), else { ok: true, relayed } with the relayed CLI JSON. The rollback runner's item is `<group>-rollback`: the checkpoint runner of the same attempt already holds item <group> in round fixAttemptRound(fixAttempt), and the retry's checkpoint holds <group> in the next round, so no round of item <group> is free.
 async function rollbackGroup(config, { group, fixAttempt, artifactMode }, fixKey, spent) {
   spent.count += 1;
   const { result } = await runCommands(config.stage, [`rollback ${artifactMode ? '--artifact ' : ''}--from ${fixKey}`], { item: `${group.id}-rollback`, round: fixAttemptRound(fixAttempt) });
-  if (result.cli_exit_code !== 0) return { ok: false };
+  if (result.cli_exit_code !== 0) return NOTHING_TO_ROLL_BACK.test(result.cli_output ?? '') ? { ok: true, relayed: null } : { ok: false };
   return { ok: true, relayed: relayedJson(result.cli_output ?? '') };
 }
 
