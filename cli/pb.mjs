@@ -1489,8 +1489,14 @@ function recordCheckpoint(path, record, withEvidence = (ledger) => ledger) {
   if (orphaned !== null) throw new Refusal(`${record.committed ? `commit ${record.sha} landed, and it is no evidence: ` : ""}${orphaned.message}`);
 }
 
+const keyCommitted = (ledger, key) => (ledger.checkpoints ?? []).some((record) => record.key === key && record.committed);
+
+// A RED that changed nothing leaves the test as the placeholders, or the RED before a send-back, wrote it: its failure
+// proves nothing about the change, and GREEN would chase it. Only a repeat of a key that committed has nothing to change.
+const redChangedNothing = (id, row) => `test ${id} changed nothing at RED, so it is still the placeholder or the test GREEN could not pass, and its failure proves nothing: write the real test in ${row.test_file} and list it. If something only another step or the human can change blocks it, say what in ambiguity. Nothing was committed`;
+
 function planFor({ step, key, root, path, ledger }, scope = null) {
-  const alreadyCommitted = (ledger.checkpoints ?? []).some((record) => record.key === key && record.committed);
+  const alreadyCommitted = keyCommitted(ledger, key);
   return orStop(path, { step, key }, COMMIT_PLAN_UNUSABLE, () => planCommit(root, artifactsDirOf(root), step, key, { alreadyCommitted, taskType: ledger.taskType, scope }));
 }
 
@@ -1852,6 +1858,7 @@ async function cycleCheckpoint(context) {
   if (!passed && step === "green") sendBackWhenStuck(context, id, perTestOf(ledger, id), record, run);
   if (!passed) throw new Refusal(stepNotMet(step, id, run));
   if (step === "green") await requireEarlierTestsPass(context, config, id);
+  if (plan === null && step === "red" && !keyCommitted(ledger, key)) throw new Refusal(redChangedNothing(id, row));
   if (plan === null) return noChange(context, withCycleDone(step, id));
   return commitPlan(context, plan, head, (sha) => withCycleDone(step, id, sha));
 }
