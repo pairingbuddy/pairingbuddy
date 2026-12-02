@@ -96,6 +96,18 @@ describe("report-leads-with-what-you-need", () => {
     assert.ok(!html.includes("DOUBTS RAISED"), "it is not counted as answered");
   });
 
+  test("NEEDS YOU leaves out a set-aside doubt the human answered since, and lists it as resolved", () => {
+    const doubt = { step: "a reviewer", ambiguity: "Should drafts open outside auto?" };
+    const deferred = { ...CODE_RUN, gates: { ...CODE_RUN.gates, "G:task-end": { source: "auto", deferred: [doubt] } } };
+    // The unit as the mod reads it (unitOf in mod/inputs.ts): no open question, every asked one's text.
+    const unit = { key: "feat/x 1", taskStages: [], asked: { count: 1, texts: [doubt.ambiguity] } };
+
+    const html = renderReport({ ledger: deferred, spawns: [], unit });
+
+    assert.ok(!sectionOf(html, "NEEDS YOU").includes(doubt.ambiguity), sectionOf(html, "NEEDS YOU"));
+    assert.ok(sectionOf(html, "RESOLVED DURING THE TASK").includes(`${doubt.ambiguity} · you answered it`), html);
+  });
+
   test("NEEDS YOU names a config change waiting on the human's line, with the lines that apply and refuse it", () => {
     const apply = "!.pairingbuddy/bin/pb human config apply 4";
     const refuse = "!.pairingbuddy/bin/pb human config refuse 4";
