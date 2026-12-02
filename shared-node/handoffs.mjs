@@ -25,5 +25,12 @@ export function familyProblem(result) {
   if (family.length === 0 && isBlank(result?.family_none_reason)) {
     return 'the scenarios for a bug fix name no family: list under family each other place the same mechanism can fail, with a test case for it, or say in family_none_reason what you searched and why nothing matched';
   }
-  return null;
+  const listed = new Set((Array.isArray(result?.scenarios) ? result.scenarios : []).flatMap((scenario) => (Array.isArray(scenario?.test_cases) ? scenario.test_cases.map((testCase) => testCase?.test_case_id) : [])));
+  const untested = family.filter((member) => {
+    const ids = Array.isArray(member?.test_case_ids) ? member.test_case_ids : [];
+    return ids.length === 0 || ids.some((id) => !listed.has(id));
+  });
+  if (untested.length === 0) return null;
+  const sites = untested.map((member) => (isBlank(member?.site) ? 'a member with no site' : member.site)).join('; ');
+  return `the family of this bug fix lists places with no test case in the scenarios: ${sites}. Give each one a test case in the scenarios and name its test_case_id`;
 }
