@@ -46,3 +46,76 @@ for (const [name, cut] of [["killed", KILLED], ["timed out", TIMED_OUT], ["still
     assert.equal(result.stopReason, undefined);
   });
 }
+
+// Answers every agent the way the stage needs to go on, and cuts the runner off the first time `cutAt` is its first command.
+function standInCutOffAt(cutAt, cut, green) {
+  let cutOff = false;
+  return async (prompt, { agentType, schema }) => {
+    const pb_key = schema?.properties?.pb_key?.enum?.[0];
+    if (agentType === "pairingbuddy:runner") {
+      const commands = commandsOf(prompt);
+      if (commands[0] === cutAt && !cutOff) {
+        cutOff = true;
+        return cut;
+      }
+      return { pb_key, ...green };
+    }
+    if (agentType === "pairingbuddy:lens") return { pb_key, ambiguity: null, findings: [] };
+    if (agentType === "pairingbuddy:scope-refactoring") return { pb_key, ambiguity: "", code_issues: [], test_issues: [] };
+    return { pb_key };
+  };
+}
+
+const runnerCommands = (calls) => calls.filter(({ opts }) => opts.agentType === "pairingbuddy:runner").map(({ prompt }) => commandsOf(prompt));
+
+test("intake: a baseline cut off mid-run is run again from the baseline", async () => {
+  const green = { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, paths: ["CLAUDE.md"] }) };
+  const { calls, result } = await runScript(stagePath("intake"), { args: ARGS, agent: standInCutOffAt("test --baseline", KILLED, green) });
+
+  const runs = runnerCommands(calls);
+  assert.deepEqual(runs.slice(-2), [["test --baseline", "stage finish"], ["test --baseline", "stage finish"]]);
+  assert.equal(result.started, true);
+});
+
+test("refactor scope: a first suite cut off mid-run is run again, not taken for a red suite", async () => {
+  const green = { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, key: "full", passed: true, runs: [{ exitCode: 0 }] }) };
+  const { calls, result } = await runScript(stagePath("code-refactor-scope"), { args: ARGS, agent: standInCutOffAt("test --full", TIMED_OUT, green) });
+
+  assert.deepEqual(runnerCommands(calls).slice(0, 2), [["test --full"], ["test --full"]]);
+  assert.ok(calls.some(({ opts }) => opts.agentType === "pairingbuddy:scope-refactoring"), "the stage went on to scope the refactoring");
+  assert.notEqual(result.stopReason, "step-failed");
+});
+
+test("a command that really failed is not run again: a pb refusal is relayed as it is", async () => {
+  const refused = { cli_exit_code: 1, cli_output: "pb: the run has stopped: x" };
+  let runs = 0;
+  const agent = async (_prompt, { agentType }) => {
+    if (agentType !== "pairingbuddy:runner") return {};
+    runs += 1;
+    return refused;
+  };
+  await assert.rejects(runScript(stagePath("code-safety-net"), { args: ARGS, agent }), /gave no corpus \(exit 1\)/);
+  assert.equal(runs, 1);
+});
+
+test("a call cut off every time is run again 8 times, then the last relay stands", async () => {
+  let runs = 0;
+  const agent = async (_prompt, { agentType }) => {
+    if (agentType !== "pairingbuddy:runner") return {};
+    runs += 1;
+    return KILLED;
+  };
+  await assert.rejects(runScript(stagePath("code-safety-net"), { args: ARGS, agent }), /gave no corpus \(exit 144\)/);
+  assert.equal(runs, 9);
+});
+
+test("every built stage runs its runner through the one call that runs a cut-off call again", async () => {
+  const { readdirSync, readFileSync } = await import("node:fs");
+  const dir = fileURLToPath(new URL("../../workflows/", import.meta.url));
+  for (const name of readdirSync(dir).filter((file) => file.endsWith(".js"))) {
+    const text = readFileSync(`${dir}${name}`, "utf8");
+    if (!text.includes("'pairingbuddy:runner'")) continue;
+    assert.equal(text.match(/agentType: 'pairingbuddy:runner'/g)?.length, 1, `${name} spawns the runner in one place`);
+    assert.ok(text.includes("isCutOff(run.result)"), `${name} runs a cut-off call again`);
+  }
+});

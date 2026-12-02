@@ -675,3 +675,27 @@ test("code-tdd-a-build-sent-back-for-a-red-suite-runs-the-check-first-and-builds
   assert.ok(!steps.some((step) => step.startsWith("implement-tests")), "no RED: the test is written");
   assert.equal(result.stopReason, null);
 });
+
+// The recheck runs every closed test, so on a big suite its runner call can be cut off: it is run again, not a failure.
+test("code-tdd-a-recheck-cut-off-mid-run-is-run-again", async () => {
+  let states = 0;
+  let rechecks = 0;
+  const reopenedOutput = JSON.stringify({ ok: true, reopened: ["t1"], evidence: "test t1 (test_t1 in tests/test_a.py) failed with exit code 1" });
+  const { calls, result } = await runStage({
+    tests: [row("t1")],
+    runner: (commands) => {
+      if (commands[0] === "tdd state") {
+        states += 1;
+        return { cli_exit_code: 0, cli_output: stateOutput(states === 1 ? { recheckFirst: true, red: ["t1"], green: ["t1"] } : { red: ["t1"] }) };
+      }
+      if (commands[0] === "tdd recheck") {
+        rechecks += 1;
+        return rechecks === 1 ? { cli_exit_code: 144, cli_output: "Exit code 144" } : { cli_exit_code: 0, cli_output: reopenedOutput };
+      }
+      return undefined;
+    },
+  });
+
+  assert.deepEqual(stepsOf(calls).slice(0, 4), ["tdd state", "tdd recheck", "tdd recheck", "tdd state"]);
+  assert.equal(result.stopReason, null);
+});
