@@ -939,3 +939,29 @@ test("a-finding-no-refuter-was-sent-is-left-as-is-though-a-kept-fix-answered-its
 
   assert.deepEqual(round.findings.map(({ title, word }) => `${word} · ${title}`), ["fixed · Upheld", "left as is · Past the cut"], "the fix loop is given only the findings a refuter upheld, as pb counts them");
 });
+
+// A stage whose fixes reached the cap goes on with its findings left as is: the round says so, in one bounded part of
+// its summary line, so the human sees why the findings stand (2026-12-02, the stop family).
+const cappedLedger = () => ({ ...ledgerFor({ status: "done" }), fixes: { rollbacks: [], capped: [{ stage: REVIEW_STAGE, attempt: 1, reason: `stage ${REVIEW_STAGE} rolled back ${MAX_FIX_UNDOS} fix attempts` }] } });
+
+test("round-capped-when-the-ledger-caps-the-stage", () => {
+  const round = lensRound({ ledger: cappedLedger(), calls: [], spawns: [], contract });
+
+  assert.notEqual(round, undefined, "a capped stage shows its round even with no spawns left in view");
+  assert.equal(round.capped, true);
+});
+
+test("round-not-capped-for-another-stage-or-attempt", () => {
+  const ledger = { ...cappedLedger(), stage: { name: REVIEW_STAGE, status: "done", runId: "r", attempt: 2, startedAt: null } };
+
+  assert.equal(lensRound({ ledger, calls: [], spawns: [], contract })?.capped ?? false, false);
+});
+
+test("capped-round-summary-says-the-findings-left-stand-and-stays-in-bounds", () => {
+  const round = lensRound({ ledger: cappedLedger(), calls: [], spawns: [], contract });
+
+  const lines = lensLines(round, 40).map(({ text }) => text);
+
+  assert.ok(lines.some((line) => /fixes capped at 5/.test(line)), lines.join(" / "));
+  assert.ok(lines.every((line) => [...line].length <= 40), "every line fits the columns");
+});
