@@ -19,9 +19,10 @@ const passingSuite = (repo) => {
   writeFileSync(join(repo.dir, "fake.mjs"), "process.exit(0);\n");
   writeFileSync(join(repo.dir, ".git", "info", "exclude"), "fake.mjs\n");
 };
+// A hook that refuses is the step's own miss and only refuses it; one that writes where no checkpoint may stage stops.
 const refusingPreCommitHook = (repo) => {
   const hook = join(repo.dir, ".git", "hooks", "pre-commit");
-  writeFileSync(hook, "#!/bin/sh\nexit 1\n");
+  writeFileSync(hook, "#!/bin/sh\necho x > .pairingbuddy/hook.txt\nexit 1\n");
   chmodSync(hook, 0o755);
 };
 const returnOf = (key, over) => ({ pb_key: key, ambiguity: "", commit_subject: "set a", files_changed: [], ...over });
@@ -194,7 +195,7 @@ describe("reason-text-unchanged", () => {
   });
 
   test("commit that git refuses", () => {
-    assert.ok(reasonOf("commit that git refuses").startsWith("the commit failed: "), "the reason still opens with the commit failure");
+    assert.ok(reasonOf("commit that git refuses").startsWith("the commit failed"), "the reason still opens with the commit failure");
   });
 
   test("runner with no selector template", () => {

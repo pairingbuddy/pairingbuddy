@@ -1072,20 +1072,30 @@ describe("a commit hook", IN_PARALLEL, () => {
     assert.equal(checkpoint(repo).hookRetried, false);
   });
 
-  test("that fails twice stops the run", () => {
+  // The repo's own hook refusing a step's change (a lint or format check) is the agent's miss, as for a fix group: the
+  // step is refused with the hook's words, nothing stays staged, and the next try fixes it (2026-12-02, the stop family).
+  const assertHookRefused = (repo, pattern) => {
+    const seed = repo.head();
+    const result = pb(repo, configArgs());
+    assertNoCommit(repo, seed, result, pattern);
+    assert.equal(repo.ledger().stop, null, "the run does not stop");
+    assert.equal(repo.staged(), "", "nothing stays staged");
+  };
+
+  test("that fails twice refuses the step for a retry", () => {
     const repo = changedRepo();
     hook(repo, "pre-commit", "echo more >> a.txt\nexit 1");
 
-    assertStops(repo, /commit failed/);
+    assertHookRefused(repo, /commit hook refused/);
 
     assert.equal(hookCalls(repo), 2, "one retry and no more");
   });
 
-  test("that fails and changes nothing stops at once, since a retry would fail alike", () => {
+  test("that fails and changes nothing refuses the step at once, with the hook's words", () => {
     const repo = changedRepo();
     hook(repo, "pre-commit", "echo lint failed >&2\nexit 1");
 
-    assertStops(repo, /lint failed/);
+    assertHookRefused(repo, /lint failed/);
 
     assert.equal(hookCalls(repo), 1);
   });
@@ -1112,8 +1122,8 @@ describe("a commit hook", IN_PARALLEL, () => {
 
   test("a stopped run takes no further checkpoint", () => {
     const repo = changedRepo();
-    hook(repo, "pre-commit", "exit 1");
-    assertStops(repo, /commit failed/);
+    hook(repo, "pre-commit", "echo x > .pairingbuddy/hook.txt\nexit 1");
+    assertStops(repo, /\.pairingbuddy/);
 
     const seed = repo.head();
     assertNoCommit(repo, seed, pb(repo, configArgs()), /stopped/);

@@ -1519,6 +1519,18 @@ function hookRefusalOfFix(root, path, key, commit) {
   }
 }
 
+// Any other step's change the commit hook refused is its agent's miss too: nothing stays staged, the change stays in the
+// tree, and the step is refused with the hook's words, so the next try fixes what the hook names.
+function hookRefusalOfStep(root, step, commit) {
+  try {
+    return commit();
+  } catch (e) {
+    if (!(e instanceof CommitHookRefused)) throw e;
+    execFileSync("git", ["reset", "-q"], { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
+    throw new Refusal(`the commit hook refused step ${step}, so nothing was committed. Fix what it names in the files you changed: ${e.output}`);
+  }
+}
+
 // A fix is judged on its first test run: once red, a run of the same key again repeats the red verdict, so a runner that
 // retries a refused command cannot turn the red fix into a commit, and the fix loop still rolls it back.
 async function fixJudgedOnce({ key, path, ledger }, run) {
@@ -1547,7 +1559,7 @@ function returnRefusalOfFix({ root, path, key }, plan) {
 // The attempt can end while the tests run, so that is looked at again here.
 function commitPlan({ step, key, root, path, branch, record }, plan, head, evidenceFor) {
   assertCommitAllowed(step, key, readLedger(path));
-  const commit = () => (step === "fix" ? hookRefusalOfFix(root, path, key, () => commitPaths(root, { ...plan, branch, head })) : commitPaths(root, { ...plan, branch, head }));
+  const commit = () => (step === "fix" ? hookRefusalOfFix(root, path, key, () => commitPaths(root, { ...plan, branch, head })) : hookRefusalOfStep(root, step, () => commitPaths(root, { ...plan, branch, head })));
   const { sha, hookRetried } = orStop(path, { step, key }, COMMIT_FAILED, commit);
   recordCheckpoint(path, { step, key, committed: true, sha, ...record }, evidenceFor?.(sha));
   return { ok: true, step, key, committed: true, sha, message: plan.message, paths: plan.paths, hookRetried };
