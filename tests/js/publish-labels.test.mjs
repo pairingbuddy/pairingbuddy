@@ -1,5 +1,6 @@
-// pb publish and the draft's labels: a label the repo does not have is refused before anything is pushed, and the run
-// stops at once as a wait on the human, since a retry with the same approved draft can only fail the same way.
+// pb publish and the draft's labels: a label the repo does not have is refused before anything is pushed. A retry with the
+// same approved draft can only fail the same way, so the draft is written again with the repo's labels, once, and asked
+// again; only a second miss stops the run (2026-12-02, the stop family).
 import "./isolated-tmpdir.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -9,6 +10,7 @@ import { REFUSED } from "./publish-fixture.mjs";
 import { join } from "node:path";
 
 import { pb, pbWithEnv } from "./cli-repo-fixture.mjs";
+import { writeLedger } from "../../shared-node/ledger.mjs";
 import { FAKE_PR_URL, installGhShim, viewEnv } from "./gh-shim-fixture.mjs";
 import { endedTaskUnit, ledgerFile, publishableUnit, publishUnit, remoteRef, statusAction } from "./publishable-unit-fixture.mjs";
 
@@ -26,29 +28,31 @@ test("missing-label-refused-before-push", () => {
   assert.deepEqual(gh.prCreates(), [], "no gh pr create");
 });
 
-test("missing-label-stops-at-once-without-a-retry", () => {
+test("missing-label-sends-the-draft-back-once-without-a-stop-or-a-retry", () => {
   const unit = publishableUnit({ labels: ["area:api-docs"] });
 
-  publishUnit(unit, repoLabels(["area:api", "docs"]));
-  const ledger = readLedger(unit.repo);
-
-  assert.equal(ledger.stop?.code, "pr-label-missing", `the run stops at once: ${JSON.stringify(ledger.stop)}`);
-  assert.equal(ledger.retries?.publish?.used ?? 0, 0, "the refusal uses no publish attempt");
-  assert.match(ledger.stop.why, /area:api-docs/, "the why names the label");
-});
-
-test("going-on-after-a-missing-label-redrafts-the-pull-request", () => {
-  const unit = publishableUnit({ labels: ["area:api-docs"] });
-  publishUnit(unit, repoLabels(["area:api", "docs"]));
-
-  const cleared = pb(unit.repo, "stage", "fail");
+  const { result } = publishUnit(unit, repoLabels(["area:api", "docs"]));
   const ledger = readLedger(unit.repo);
   const action = statusAction(unit.repo);
 
-  assert.equal(cleared.code, 0, `pb stage fail clears the stop: ${cleared.stderr}`);
+  assert.equal(ledger.stop, null, `nothing stops: ${JSON.stringify(ledger.stop)}`);
+  assert.equal(ledger.retries?.publish?.used ?? 0, 0, "the refusal uses no publish attempt");
+  assert.match(result.stderr, /area:api-docs/, "the refusal names the label");
   assert.equal("G:publish" in ledger.gates, false, "the approval of the old draft is void");
   assert.match(action, /pr-draft/, `the next action writes the draft again: ${action}`);
 });
+
+test("a-missing-label-after-the-draft-went-back-once-stops-the-run", () => {
+  const unit = publishableUnit({ labels: ["area:api-docs"] });
+  const ledger = readLedger(unit.repo);
+  writeLedger(ledgerFile(unit.repo), { ...ledger, sentBack: [{ from: "publish-labels", to: "pr-draft", seq: ledger.seq }] });
+
+  publishUnit(unit, repoLabels(["area:api", "docs"]));
+
+  assert.equal(readLedger(unit.repo).stop?.code, "pr-label-missing", "a second miss stops");
+  assert.match(readLedger(unit.repo).stop.why, /area:api-docs/, "the why names the label");
+});
+
 
 test("publish-run-gives-the-draft-the-repo-labels", () => {
   const repo = endedTaskUnit();
@@ -62,16 +66,16 @@ test("publish-run-gives-the-draft-the-repo-labels", () => {
 });
 
 // The repo's labels could not be listed before the push, so gh itself refuses the label: the same stop, pushed branch kept.
-test("gh-refusing-a-label-after-the-push-stops-at-once", () => {
+test("gh-refusing-a-label-after-the-push-sends-the-draft-back", () => {
   const unit = publishableUnit({ labels: ["area:api-docs"] });
 
   const { result } = publishUnit(unit, { GH_SHIM_FAIL: "pr create", GH_SHIM_FAIL_MESSAGE: "could not add label: 'area:api-docs' not found" });
   const ledger = readLedger(unit.repo);
 
   assert.equal(result.code, REFUSED);
-  assert.equal(ledger.stop?.code, "pr-label-missing", `the run stops at once: ${JSON.stringify(ledger.stop)}`);
+  assert.equal(ledger.stop, null, `the draft goes back instead of a stop: ${JSON.stringify(ledger.stop)}`);
   assert.equal(ledger.retries?.publish?.used ?? 0, 0, "no publish attempt is used");
-  assert.match(ledger.stop.detail, new RegExp(`${unit.branch}.*pushed`), `says the branch is pushed: ${ledger.stop.detail}`);
+  assert.match(result.stderr, new RegExp(`${unit.branch}.*pushed`), `says the branch is pushed: ${result.stderr}`);
 });
 
 // A run stopped at its publish cap, then the human opened the PR by hand: going on adopts that PR, labels and all.

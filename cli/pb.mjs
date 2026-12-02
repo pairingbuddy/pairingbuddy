@@ -3040,6 +3040,8 @@ function publish(args) {
 }
 
 const PUBLISH_SENDER = "publish";
+const LABELS_SENDER = "publish-labels";
+const sentBackForLabels = (ledger) => (ledger.sentBack ?? []).some(({ from }) => from === LABELS_SENDER);
 const sentBackForSuite = (ledger) => (ledger.sentBack ?? []).some(({ from, to }) => from === PUBLISH_SENDER && to === SUITE_STAGE);
 
 // No full suite ran on HEAD: the draft stage, which runs it when it is missing, goes again, once. Its G:publish approval
@@ -3105,6 +3107,15 @@ function missingDraftLabels(root, unit, gitConfig, steps, bound) {
 // labels (the lint checks them) and asks the human again.
 function stopForMissingLabels(path, missing, reached) {
   const named = missing.map(missingLabelText).join("; ");
+  // The first time, the draft goes back to be written with the repo's labels and approved again: no stop, since the human
+  // sees the new draft at G:publish anyway. Only a second miss stops.
+  if (!sentBackForLabels(readLedger(path))) {
+    updateLedger(path, (current) => ({
+      ...redoDraft(current, gatesFor(loadStages(PLUGIN_ROOT), current.taskType), `the draft's labels are not all in the repo: ${named}`),
+      sentBack: [...(current.sentBack ?? []), { from: LABELS_SENDER, to: SUITE_STAGE, seq: current.seq + 1 }],
+    }));
+    throw new Refusal(`not published: the approved pull request draft asks for labels the repo does not have: ${named}. gh refuses to open a PR with them, so ${reached}. The draft goes back to be written with labels the repo has and approved again: run pb status --action and start the step it names.`);
+  }
   const detail = `the approved pull request draft asks for labels the repo does not have: ${named}. gh refuses to open a PR with them, so ${reached}, and retrying the same draft cannot work.`;
   const options = [
     "Tell the session to go on: it clears the stop, rewrites the pull request draft with labels the repo has, and asks you to approve it again.",
