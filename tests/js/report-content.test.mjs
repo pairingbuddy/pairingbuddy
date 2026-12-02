@@ -328,6 +328,19 @@ describe("report-content", () => {
     assert.ok(section.includes("not built as tests"), "says why they are no tests");
   });
 
+  // Scenario: fix-twice. A bug fix's report names the family its tests cover, or why the search found none.
+  test("report-family: a bug fix's report lists each other place the same bug was tested, or why there is none", async () => {
+    const input = await recordedReportInput("probe-2", { outcome: "done" });
+    const key = "code-scenarios.enumerate-scenarios-and-test-cases.-.r1.a1";
+    const withFamily = (family) => [...(input.calls ?? []), { input: { pb_key: key, ambiguity: "", scenarios: [], ...family } }];
+
+    const found = sectionOf(renderReport({ ...input, calls: withFamily({ family: [{ site: "the rename verb", why: "it trims the name the same way", test_case_ids: ["c2"] }] }) }), "SAME BUG ELSEWHERE");
+    const none = sectionOf(renderReport({ ...input, calls: withFamily({ family: [], family_none_reason: "only create trims names" }) }), "SAME BUG ELSEWHERE");
+
+    assert.ok(found.includes("the rename verb") && found.includes("it trims the name the same way"), found);
+    assert.ok(none.includes("only create trims names"), none);
+  });
+
   test("report-final-checks-cut: tests the human cut are final checks too, each with the human's reason", async () => {
     const input = await recordedReportInput("probe-2", { outcome: "done" });
     const cut = [{ id: "s9-reruns-green", reason: "needs a live S9 run", at: "2026-11-26T19:00:00Z", selector: { runner_id: "node", test_file: "tests/js/smokes.test.mjs", test_function: "s9-reruns-green" }, red: "b".repeat(40) }];
