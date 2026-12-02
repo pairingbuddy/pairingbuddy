@@ -97,6 +97,7 @@ const PLAIN_NAMES = {
   "permanence": "how long it lasts",
   "behaviour-preservation": "same behaviour",
   "existing-behaviour": "existing code kept",
+  "family": "same bug elsewhere",
   "config-fit": "fit with the config",
   "scope-serves-intent": "scope fits the goal",
   "claims-against-recorded-evidence": "claims checked against evidence",
