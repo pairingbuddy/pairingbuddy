@@ -634,3 +634,22 @@ test("pr-draft-a-permanence-finding-about-the-body-still-asks-for-a-redraft", as
     assert.equal(fixCallsOf(calls).length, 1, `a finding at ${finding.where} still gets its redraft`);
   }
 });
+
+// The draft stage's full suite runs in its final runner call, which a long suite can outlast: it is run again from the
+// suite, not counted as a failed finish.
+test("suite-missing-final-runner-cut-off-runs-again-from-the-suite", async () => {
+  let cut = false;
+  const agent = async (prompt, opts) => {
+    if (isRunner(opts) && commandsOf(prompt).some((command) => command.endsWith(" snapshot"))) return { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, paths: ["CLAUDE.md"], suiteMissing: true }) };
+    if (isRunner(opts) && commandsOf(prompt).some((command) => command.endsWith(" test --full")) && !cut) {
+      cut = true;
+      return { cli_exit_code: 143, cli_output: `${JSON.stringify({ ok: true, errors: [] })}\nExit code 143\nCommand timed out after 10m 0s` };
+    }
+    return standIn(prompt, opts);
+  };
+
+  const { calls, result } = await runStage(ARGS, agent);
+
+  assert.deepEqual(commandsOf(calls.at(-1).prompt), [`${PB} test --full`, `${PB} stage finish`], "the run again starts at the suite, after the lint that printed");
+  assert.equal(result.started, true);
+});

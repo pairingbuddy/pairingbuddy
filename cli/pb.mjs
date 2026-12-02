@@ -61,6 +61,7 @@ import { PrLintRunRefused, listRepoLabels, prBodyPath, prLintPath, newestDraftKe
 import { PROPOSABLE, ProposalRefused, parsedValue, readProposals, valueAt, withValue, writeProposals } from "../shared-node/config-propose.mjs";
 import { APPROVAL_GATE, CONFIG_GATE, CONFIG_WAIT_LINE, TYPED_FALLBACKS, approvalQuestion, configQuestion } from "../shared-node/config-wait.mjs";
 import { MAX_TRIES } from "../shared-node/limits.mjs";
+import { JOB_ENV, isLongVerb, recordJobExit, runAsJob } from "../shared-node/long-job.mjs";
 import { VERB_CLASSES, ensureShim, humanCommand, isHelpLine, matchVerb, pbCommand, shaMismatchRemedy, typedCommand } from "../shared-node/verbs.mjs";
 
 export { KINDS };
@@ -4470,8 +4471,35 @@ async function main(argv) {
     const known = listedVerbs();
     throw new UsageError(`unknown verb: ${argv.slice(0, 2).join(" ") || "(none)"}. Known: ${known.join(", ")}`);
   }
-  const result = await runVerb(name, argv.slice(name.split(" ").length));
+  const rest = argv.slice(name.split(" ").length);
+  const job = process.env[JOB_ENV] === undefined && isLongVerb(name, rest) ? jobScope(name) : null;
+  if (job !== null) return runJob(argv, job);
+  const result = await runVerb(name, rest);
   console.log(result instanceof PlainText ? result.text : JSON.stringify(result));
+}
+
+// The stage attempt a long verb belongs to, so a later attempt never collects an earlier one's run; null outside a run,
+// where the verb runs in place and refuses as it always did. A suite run is also tied to the commit and the working tree it
+// ran on, so a changed tree runs it again. Other verbs are not: a checkpoint moves HEAD itself, and its words name the one
+// return it commits.
+function jobScope(name) {
+  const root = findRunRoot(process.cwd());
+  if (root === null || !existsSync(ledgerPathOf(root))) return null;
+  try {
+    const { stage } = JSON.parse(readFileSync(ledgerPathOf(root), "utf8"));
+    const head = name === "test" ? `${headOf(root)}:${workingTreeOf(root)}` : null;
+    return { root, scope: { stage: stage?.name ?? null, attempt: stage?.attempt ?? null }, head };
+  } catch {
+    return null;
+  }
+}
+
+async function runJob(words, { root, scope, head }) {
+  const waitMs = Number.parseInt(process.env.PB_JOB_WAIT_MS ?? "", 10);
+  const { code, stdout, stderr } = await runAsJob({ root, cli: fileURLToPath(import.meta.url), words, scope, head, ...(Number.isInteger(waitMs) && waitMs >= 0 ? { waitMs } : {}) });
+  process.stdout.write(stdout);
+  process.stderr.write(stderr);
+  process.exitCode = code;
 }
 
 function isEntryPoint() {
@@ -4483,6 +4511,7 @@ function isEntryPoint() {
 }
 
 if (isEntryPoint()) {
+  if (process.env[JOB_ENV] !== undefined) recordJobExit(process.env[JOB_ENV]);
   try {
     await main(process.argv.slice(2));
   } catch (e) {

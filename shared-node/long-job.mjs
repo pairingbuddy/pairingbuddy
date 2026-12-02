@@ -1,0 +1,194 @@
+// A long pb verb runs as a detached job, so the Bash call that started it can be cut off without losing the run: a
+// workflow's runner is stopped at its 10-minute cap (exit 143) or sooner with no output (exit 144), while the suite goes on.
+// The job is keyed by the verb's words and the stage attempt. A caller waits within a bound below the runner's cap, then
+// says the job is still running (STILL_RUNNING_EXIT), and the workflow runs the same command again: that caller attaches
+// to the running job, or collects the result a cut-off caller left behind, so the suite runs once.
+//
+// Each waiting caller leaves a waiter mark. The last live waiter to collect a result clears the job, so a later call with the
+// same words is a new run. A result with no live waiter (its caller was cut off, or gave up with "still running") stays
+// for the next call with the same words.
+import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { constants } from "node:os";
+import { join } from "node:path";
+
+// EX_TEMPFAIL: try again later.
+export const STILL_RUNNING_EXIT = 75;
+export const STILL_RUNNING = "still running";
+// Below the runner's 600000 ms Bash timeout, so a caller always prints before it is cut off.
+export const DEFAULT_WAIT_MS = 540_000;
+// A result nobody collected is a cut-off caller's for this long; older, the words are run again.
+export const UNCOLLECTED_MS = 30 * 60_000;
+const POLL_MS = 100;
+// Set in the job's own process, so the job runs the verb itself and never starts another job.
+export const JOB_ENV = "PB_JOB_DONE";
+// A caller stopped on purpose stops its job, as a pb run in place always did. A caller cut off with no signal it can catch
+// (the case this file exists for) leaves the job running.
+const FORWARDED_SIGNALS = ["SIGTERM", "SIGINT", "SIGHUP"];
+
+const FLAGGED_TEST = new Set(["--full", "--baseline"]);
+
+// The verbs that run a suite and so can take longer than a Bash call is allowed.
+export function isLongVerb(name, args) {
+  if (name === "test") return args.length === 1 && FLAGGED_TEST.has(args[0]);
+  return name === "tdd recheck" || name === "checkpoint" || name === "stage finish";
+}
+
+const jobsDirOf = (root) => join(root, ".pairingbuddy", "run", "jobs");
+
+function jobPaths(root, words, scope) {
+  const id = createHash("sha256").update(JSON.stringify({ words, scope })).digest("hex").slice(0, 16);
+  const base = join(jobsDirOf(root), id);
+  return { id, dir: jobsDirOf(root), job: `${base}.json`, out: `${base}.out`, err: `${base}.err`, done: `${base}.done`, waiter: (pid) => `${base}.wait-${pid}` };
+}
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function isAlive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return e.code === "EPERM";
+  }
+}
+
+const readJson = (path) => {
+  try {
+    return JSON.parse(readFileSync(path, "utf8"));
+  } catch {
+    return null;
+  }
+};
+
+function waiterPids(paths) {
+  const prefix = `${paths.id}.wait-`;
+  return readdirSync(paths.dir).filter((name) => name.startsWith(prefix)).map((name) => Number.parseInt(name.slice(prefix.length), 10)).filter(Number.isInteger);
+}
+
+// The folder goes with its last job, so a run leaves no trace of the jobs it ran.
+function clear(paths) {
+  for (const pid of waiterPids(paths)) rmSync(paths.waiter(pid), { force: true });
+  for (const path of [paths.done, paths.out, paths.err, paths.job]) rmSync(path, { force: true });
+  try {
+    rmdirSync(paths.dir);
+  } catch {
+    // Another job is still there.
+  }
+}
+
+// A job file is claimed exclusively, so of two callers that start at once only one starts the job.
+function claim(paths, record) {
+  try {
+    writeFileSync(paths.job, JSON.stringify(record), { flag: "wx" });
+    return true;
+  } catch (e) {
+    if (e.code === "EEXIST") return false;
+    throw e;
+  }
+}
+
+function start({ cli, words, paths, head }) {
+  const out = openSync(paths.out, "w");
+  const err = openSync(paths.err, "w");
+  try {
+    const child = spawn(process.execPath, [cli, ...words], {
+      cwd: process.cwd(), detached: true, stdio: ["ignore", out, err], env: { ...process.env, [JOB_ENV]: paths.done },
+    });
+    child.unref();
+    writeFileSync(paths.job, JSON.stringify({ pid: child.pid, words, head, startedAt: Date.now() }));
+  } finally {
+    closeSync(out);
+    closeSync(err);
+  }
+}
+
+// A finished result is kept for a caller when it is fresh and, for a suite run, ran on the tree the caller is at.
+function collectable(paths, head) {
+  const job = readJson(paths.job);
+  if (job === null || !existsSync(paths.done)) return false;
+  const fresh = Date.now() - statSync(paths.done).mtimeMs < UNCOLLECTED_MS;
+  return fresh && (job.head === null || job.head === undefined || job.head === head);
+}
+
+// A job file whose process is gone with no result: a crash or a kill. It is cleared and the words run again.
+function isDead(paths) {
+  if (existsSync(paths.done)) return false;
+  const job = readJson(paths.job);
+  return job !== null && job.pid !== undefined && !isAlive(job.pid);
+}
+
+// The last live waiter to collect clears the job; one still waiting reads the same result after it.
+function collect(paths) {
+  const code = Number.parseInt(readFileSync(paths.done, "utf8"), 10);
+  const result = { code: Number.isInteger(code) ? code : 1, stdout: readFileSync(paths.out, "utf8"), stderr: readFileSync(paths.err, "utf8") };
+  rmSync(paths.waiter(process.pid), { force: true });
+  if (!waiterPids(paths).some(isAlive)) clear(paths);
+  return result;
+}
+
+const stillRunning = (words, id, startedAt) => ({
+  code: STILL_RUNNING_EXIT,
+  stdout: "",
+  stderr: `pb: ${STILL_RUNNING}: pb ${words.join(" ")} (job ${id}, started ${new Date(startedAt).toISOString()}). Nothing was lost: run the same command again to wait for it.\n`,
+});
+
+function stopJobOnSignal(paths) {
+  const handlers = FORWARDED_SIGNALS.map((signal) => [signal, () => {
+    const pid = readJson(paths.job)?.pid;
+    if (pid !== undefined) {
+      try {
+        process.kill(pid, signal);
+      } catch {
+        // Already gone.
+      }
+    }
+    clear(paths);
+    process.exit(128 + constants.signals[signal]);
+  }]);
+  for (const [signal, handler] of handlers) process.once(signal, handler);
+  return () => {
+    for (const [signal, handler] of handlers) process.off(signal, handler);
+  };
+}
+
+// Runs `words` as a job, or attaches to the one already running, and returns { code, stdout, stderr } to print.
+export async function runAsJob({ cli, root, words, scope, head, waitMs = DEFAULT_WAIT_MS }) {
+  mkdirSync(jobsDirOf(root), { recursive: true });
+  const paths = jobPaths(root, words, scope);
+  if (existsSync(paths.done) && !collectable(paths, head)) clear(paths);
+  if (isDead(paths)) clear(paths);
+  // A clear may have taken the emptied folder.
+  mkdirSync(paths.dir, { recursive: true });
+  if (!existsSync(paths.job) && claim(paths, { words, head, startedAt: Date.now() })) start({ cli, words, paths, head });
+  writeFileSync(paths.waiter(process.pid), "");
+  const stopForwarding = stopJobOnSignal(paths);
+  try {
+    const startedAt = readJson(paths.job)?.startedAt ?? Date.now();
+    const until = Date.now() + waitMs;
+    for (;;) {
+      if (existsSync(paths.done)) return collect(paths);
+      if (isDead(paths)) {
+        clear(paths);
+        return { code: 1, stdout: "", stderr: `pb: unexpected failure: the job for pb ${words.join(" ")} ended without a result. Run the same command again.\n` };
+      }
+      if (Date.now() >= until) {
+        rmSync(paths.waiter(process.pid), { force: true });
+        return stillRunning(words, paths.id, startedAt);
+      }
+      await sleep(POLL_MS);
+    }
+  } finally {
+    stopForwarding();
+  }
+}
+
+// In the job's own process: the exit code lands in the done file, which is what a caller waits for.
+export function recordJobExit(donePath) {
+  process.on("exit", (code) => {
+    // Written aside and renamed, so a caller never reads a half-written code.
+    writeFileSync(`${donePath}.tmp`, String(code ?? process.exitCode ?? 0));
+    renameSync(`${donePath}.tmp`, donePath);
+  });
+}
