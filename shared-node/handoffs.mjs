@@ -9,8 +9,21 @@ export function scenarioCaseCount(scenarios) {
   return scenarios.reduce((sum, scenario) => sum + (Array.isArray(scenario?.test_cases) ? scenario.test_cases.length : 0), 0);
 }
 
-// Why the tests stage cannot write tests from this scenarios return, in plain words, or null when it can.
-export function scenariosProblem(result) {
-  if (scenarioCaseCount(result?.scenarios) > 0) return null;
-  return 'the scenarios step returned no test cases, so the tests step would have nothing to write tests from';
+// Why the tests stage cannot write tests from this scenarios return, in plain words, or null when it can. A bug fix is
+// fixed twice: for the reported case and for its family, so its return must also name the family (familyProblem).
+export function scenariosProblem(result, taskType) {
+  if (scenarioCaseCount(result?.scenarios) === 0) return 'the scenarios step returned no test cases, so the tests step would have nothing to write tests from';
+  return taskType === 'bug_fix' ? familyProblem(result) : null;
+}
+
+const isBlank = (value) => typeof value !== 'string' || value.trim() === '';
+
+// Why a bug fix's scenarios do not cover the bug's family, or null when they do: each sibling site that shares the
+// bug's mechanism is listed under family with a test case, or family_none_reason says what was searched and why none matched.
+export function familyProblem(result) {
+  const family = Array.isArray(result?.family) ? result.family : [];
+  if (family.length === 0 && isBlank(result?.family_none_reason)) {
+    return 'the scenarios for a bug fix name no family: list under family each other place the same mechanism can fail, with a test case for it, or say in family_none_reason what you searched and why nothing matched';
+  }
+  return null;
 }
