@@ -293,6 +293,14 @@ describe("pb checkpoint --step refactor with renamed tests", IN_PARALLEL, () => 
     assert.deepEqual(repo.runs(), [["tests/a.mjs::bills_two_minutes"]], "the new name selects the test");
   });
 
+  test("a rename that differs from the file's name only in letter case is refused, naming the file's spelling", () => {
+    const repo = makeRepo({ outcomes: { "tests/a.mjs::Bills_Two_Minutes": 0 } });
+    repo.write("tests/a.mjs", "def bills_two_minutes():\n    pass\n");
+    renamedFix(repo, testsKey(), [{ test_id: "t1", to: [{ test_function: "Bills_Two_Minutes" }] }]);
+
+    assertRefused(repo, repo.head(), refactor(repo, testsKey()), /Bills_Two_Minutes.*declares it as bills_two_minutes/s);
+  });
+
   test("a later fix group runs the renamed test by its new name too", () => {
     const repo = makeRepo({ outcomes: { "tests/a.mjs::bills_two_minutes": 0 } });
     repo.write("tests/a.mjs", "renamed test\n");

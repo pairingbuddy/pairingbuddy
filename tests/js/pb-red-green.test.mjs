@@ -1552,6 +1552,16 @@ describe("RED with nothing to write: the case is already covered by existing tes
     assert.deepEqual(covered.exitCodes, [0]);
   });
 
+  test("a claim naming an existing test in another letter case is refused, naming the file's spelling", () => {
+    const repo = coveredRepo();
+    repo.outcomes({ "tests/a.mjs::Existing_Case": 0 });
+    repo.write("tests/a.mjs", "def existing_case():\n    pass\n");
+    const claim = { existing_tests: [{ test_file: "tests/a.mjs", test_function: "Existing_Case" }], reason: alreadyCovered.reason };
+    writeArtifact(repo, redKey(), fileReturn(redKey(), { commit_subject: "drop the placeholder", files_changed: ["tests/a.mjs"], already_covered: claim }));
+
+    assertRefused(repo, repo.head(), step(repo, "red", redKey()), /Existing_Case.*declares it as existing_case/s);
+  });
+
   test("a claim whose existing tests fail is refused, and the refusal says so", () => {
     const repo = coveredRepo();
     repo.outcomes({ "tests/a.mjs::existing_case": 1 });

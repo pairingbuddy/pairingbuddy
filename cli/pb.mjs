@@ -1837,6 +1837,7 @@ async function existingCoveredCheckpoint(context, config, row, claim) {
   }
   if (placeholderStillIn(root, row)) throw new Refusal(`test ${id} says it is already covered, but its placeholder ${row.test_function} is still in ${row.test_file}. Take the placeholder out and list the file, so nothing was committed`);
   const rows = existing.map((t, i) => ({ ...row, test_id: `${id}~existing${i + 1}`, test_file: t.test_file, test_function: t.test_function }));
+  assertNamesAsDeclared(root, rows);
   const plans = rows.map((r) => testPlan(config, r));
   const head = headOf(root);
   const ran = await suiteRecord(plans, root, ledger.stage);
@@ -2040,6 +2041,8 @@ async function refactorCheckpoint(context) {
   if (unknown !== undefined) throw new Refusal(`the fix renames test ${unknown}, which is no closed test of this task, so nothing was committed. Only a test whose cycle closed can be renamed`);
   const renamed = { ...ledger.tests?.renamed, ...declared };
   const rows = testRows(config, artifactsDirOf(root), ledger.stage, renamed);
+  const byId = new Map(rows.map((row) => [row.test_id, row]));
+  assertNamesAsDeclared(root, Object.entries(declared).flatMap(([renamedId, to]) => to.map(({ test_function, test_file }) => ({ test_id: renamedId, test_function, test_file: test_file ?? byId.get(renamedId)?.test_file }))).filter(({ test_file }) => typeof test_file === "string"));
   const plan = planFor(context, { testDirectories: [...new Set(rows.map((row) => testDirectoryOf(config, row)))], role });
   if (plan === null) return noChange(context);
   const head = headOf(root);
