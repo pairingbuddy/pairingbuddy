@@ -177,6 +177,40 @@ export function fullSuitePlans(config, root) {
   return [...tests, ...lintPlans(config)];
 }
 
+// The usual test file names, for a runner whose config names no file_pattern.
+const USUAL_TEST_FILE = /(?:^|\/)(?:test_[^/]*\.py|[^/]*_test\.(?:py|go)|[^/]*\.(?:test|spec)\.[cm]?[jt]sx?)$/;
+const isGoRunner = ({ command }) => basename(command[0]) === "go";
+const inFolder = (directory, path) => directory === "." || path.startsWith(`${directory.replace(/^\.\/|\/$/g, "")}/`);
+
+function runnerTakes(runner, filePattern, path) {
+  if (isGoRunner(runner)) return /_test\.go$/.test(path);
+  if (!inFolder(runner.testDirectory, path)) return false;
+  return typeof filePattern === "string" && filePattern !== "" ? matchesGlob(filePattern, path) : USUAL_TEST_FILE.test(path);
+}
+
+// Whether any runner counts a path as one of its test files.
+export function isTestFileOf(config) {
+  const runners = Object.keys(config.runners).map((id) => [checkedRunner(config, id), config.runners[id].file_pattern]);
+  return (path) => runners.some(([runner, pattern]) => runnerTakes(runner, pattern, path));
+}
+
+// One plan per runner that runs the named files it counts as its own, as its full run takes a folder: what a build step's
+// change to a shared test file reaches. go test takes packages, not files, so a go runner runs its whole folder.
+export function filePlans(config, files) {
+  return Object.keys(config.runners).flatMap((id) => {
+    const runner = checkedRunner(config, id);
+    const own = files.filter((path) => runnerTakes(runner, config.runners[id].file_pattern, path));
+    if (own.length === 0) return [];
+    return [planFor(runner, isGoRunner(runner) ? [runner.testDirectory] : own)];
+  });
+}
+
+// Every file under each runner's folder, which a shared change could reach through an import.
+export function testSideFiles(config, root) {
+  const folders = [...new Set(Object.keys(config.runners).map((id) => checkedRunner(config, id).testDirectory))];
+  return [...new Set(folders.flatMap((folder) => filesUnder(root, folder)))].sort();
+}
+
 // The project's lint and format checks run with the full suite, so a clean suite means a clean build: a commit the
 // repo's hook would refuse, or a pull request on code its CI would reject, never starts from a "passing" suite.
 const LINT_RUNNER = "lint";
