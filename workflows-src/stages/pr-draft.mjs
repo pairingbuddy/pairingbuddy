@@ -56,8 +56,9 @@ for (let tries = 0; tries < MAX_TRIES && result === null; tries += 1) {
   result = await pbAgent(prompt, { agentType: `pairingbuddy:${role}`, label, schema: pinnedKey(RESULT_SCHEMA, pbKey) });
 }
 
-const snapshot = await runCommands(stage, ['snapshot'], { round: ROUND.snapshot });
-const { paths: corpus, rolledBack, suiteMissing } = snapshotResult(snapshot);
+const read = await snapshotOrStop(stage, ['snapshot'], { round: ROUND.snapshot });
+if (read.stopped) return read.stopped;
+const { run: snapshot, paths: corpus, rolledBack, suiteMissing } = read;
 
 // Spawns that are not fix-loop or lens agents: the draft, the snapshot runner and the first lint runner (the last one is spawned just below) and the finishing runner (still to come).
 const reserved = 4;

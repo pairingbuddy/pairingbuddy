@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A step that runs two pb commands no longer crashes its stage (pb's own build, 2026-12-03: the safety net ran the full suite, then the snapshot, and died with "pb snapshot gave no corpus (exit 0)", so a red suite never went back to the build). The runner relays every command's output, and the stages read each JSON document apart: a snapshot step reads the snapshot's own. A snapshot relay with no corpus in it runs the step once more; a refusal, or a second unreadable relay, records a step-failed stop instead of leaving the stage active with its workflow dead. Applies to every stage that snapshots: intake, scenarios, safety net, PR draft and spike write-up.
 - A test name that differs from its file's only in letter case is refused with the file's spelling, at the placeholders step, in a refactor's declared rename and in an already-covered claim. The runners select a test by its exact name, so such a row selected nothing and coverage later reported the test as missing.
 - The task report's NEEDS YOU no longer piles up stale entries (pb's own build, 2026-12-02: the report of the fifth plan task in a unit listed 122 entries, now 3):
   - A task's report joins only its own runs. A unit with several plan tasks no longer lists the other tasks' findings, doubts and tests, and the report is named after the task it is of. A publish run belongs to the task that ran just before it.

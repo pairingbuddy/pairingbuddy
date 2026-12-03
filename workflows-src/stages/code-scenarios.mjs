@@ -76,8 +76,9 @@ if (refusal !== null && refusal !== undefined) {
   return { started: true, review: null, result, pbKey, label, empty: refusal, runner };
 }
 
-const snapshot = await runCommands(stage, ['snapshot'], { round: 1 });
-const { paths: corpus, taskType, rolledBack } = snapshotResult(snapshot);
+const read = await snapshotOrStop(stage, ['snapshot'], { round: 1 });
+if (read.stopped) return read.stopped;
+const { run: snapshot, paths: corpus, taskType, rolledBack } = read;
 
 // A bug fix is fixed twice: its return names the family of the bug, or says why there is none. The ledger's task type decides,
 // for a run started with none in its args; asked again in the tries left.

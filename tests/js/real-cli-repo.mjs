@@ -103,8 +103,9 @@ export function makeRepo({ ids = ["t0", "t1"], taskType = "bug_fix" } = {}) {
   return repo;
 }
 
-// The runner runs every pb command of its prompt for real, in order, and stops at the first that fails. Async, so cases
-// run side by side.
+// The runner runs every pb command of its prompt for real, in order, stops at the first that fails, and relays what each
+// one printed, in order, as the runner agent does: a step of two commands holds two documents. Async, so cases run side
+// by side.
 function pbOnce(cwd, args, env = gitEnv()) {
   return new Promise((resolve) => {
     execFile(process.execPath, [CLI, ...args], { cwd, encoding: "utf8", timeout: 60_000, env }, (error, stdout, stderr) => {
@@ -114,14 +115,16 @@ function pbOnce(cwd, args, env = gitEnv()) {
 }
 
 async function runPb(repo, prompt, env) {
-  let last = { cli_exit_code: 0, cli_output: "" };
+  const printed = [];
+  let code = 0;
   for (const line of blockOf(prompt, "commands").split("\n")) {
     const args = line.replace(`${PB} `, "").split(" ");
     const { status, stdout, stderr } = await pbOnce(repo.dir, args, env);
-    last = { cli_exit_code: status, cli_output: status === 0 ? stdout : stderr };
+    code = status;
+    printed.push(status === 0 ? stdout : stderr);
     if (status !== 0) break;
   }
-  return last;
+  return { cli_exit_code: code, cli_output: printed.join("") };
 }
 
 // Each stand-in agent does its step to the repo and writes its return, as the real agent and its hook do. An act that

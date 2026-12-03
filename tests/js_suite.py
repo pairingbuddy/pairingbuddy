@@ -32,6 +32,7 @@ JS_TEST_FILES = [
     "tests/js/red-build-recovery.test.mjs",
     "tests/js/pb-long-job.test.mjs",
     "tests/js/runner-cut-off.test.mjs",
+    "tests/js/multi-json-relay.test.mjs",
     "tests/js/stop-family-matrix.test.mjs",
     "tests/js/stop-family-review-matrix.test.mjs",
     "tests/js/stop-family-draft-matrix.test.mjs",

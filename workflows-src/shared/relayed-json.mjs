@@ -1,11 +1,48 @@
-// The JSON object a relayed CLI printed, or null when there is none. The relay may carry text around the JSON, so this slices from the first '{' to the last '}'. A missing output (undefined) yields null too.
-function relayedJson(text) {
-  try {
-    return JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));
-  } catch {
-    return null;
+// Where the JSON object starting at text[start] ends (the index of its closing brace), or -1. Braces inside strings do not count.
+function jsonObjectEnd(text, start) {
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < text.length; i += 1) {
+    const c = text[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (c === '\\') escaped = true;
+      else if (c === '"') inString = false;
+    } else if (c === '"') inString = true;
+    else if (c === '{') depth += 1;
+    else if (c === '}') {
+      depth -= 1;
+      if (depth === 0) return i;
+    }
   }
+  return -1;
 }
+
+// Every JSON object a relay holds, in order. The runner relays what each command it ran printed, so a step of two pb
+// commands holds two documents (live Task 115d2: test --full, then snapshot), and text may surround them (a command line,
+// a note with a stray brace). A missing output (undefined) holds none.
+function relayedJsons(text) {
+  const source = typeof text === 'string' ? text : '';
+  const docs = [];
+  let from = source.indexOf('{');
+  while (from !== -1) {
+    const end = jsonObjectEnd(source, from);
+    let doc;
+    try {
+      doc = end === -1 ? undefined : JSON.parse(source.slice(from, end + 1));
+    } catch {
+      doc = undefined;
+    }
+    if (doc !== undefined) docs.push(doc);
+    from = source.indexOf('{', doc === undefined ? from + 1 : end + 1);
+  }
+  return docs;
+}
+
+// The JSON object the last command of a relay printed, or null when there is none: what a step of one command, or the
+// last of several, answered.
+const relayedJson = (text) => relayedJsons(text).at(-1) ?? null;
 
 // The verdict of a relayed 'pr lint' run as { ok, failures }, or null when the step is broken: the JSON is unreadable, ok is
 // not a boolean, ok is false without a failures array, or a pass comes with an exit code other than 0. failures is [] when ok
