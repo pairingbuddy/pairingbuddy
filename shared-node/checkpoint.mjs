@@ -26,6 +26,8 @@ const STEPS = {
   red: { type: "test", roles: ["implement-tests"], provesChange: false, tests: "selected", item: "test" },
   green: { types: { bug_fix: "fix", new_feature: "feat" }, roles: ["implement-code"], provesChange: false, tests: "selected", item: "test" },
   fix: { typeOfPaths: true, writesDiff: true, roles: ["fix"], provesChange: true, tests: "full", item: "group" },
+  // A build sent back for a red suite mends the failing tests, outside the task too (a shared fixture its RED rewrote).
+  mend: { type: "fix", roles: ["implement-code"], provesChange: true, tests: "full" },
   refactor: { typeOfPaths: true, roles: REFACTOR_ROLES, provesChange: false, tests: "closed", item: "test", taskTypes: REFACTOR_TASK_TYPES },
   "refactor-step": { typeOfPaths: true, roles: REFACTOR_ROLES, provesChange: true, tests: "full", item: "step", taskTypes: ["refactoring"] },
   "spike-unit": { type: "chore", roles: ["explore-spike-unit"], provesChange: false, tests: "none", item: "unit", taskTypes: ["spike"] },

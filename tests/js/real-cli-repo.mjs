@@ -32,12 +32,20 @@ export const git = (dir, ...args) => execFileSync("git", args, { cwd: dir, encod
 // The fake runner exits with the outcome set for the selected test, so a stand-in agent "fixes" a test by setting it.
 // A failing test prints the message set for it, so two failures can look the same or differ.
 const FAKE_TESTS = `
-import { appendFileSync, readFileSync } from "node:fs";
-const [selected] = process.argv.slice(2);
-appendFileSync(${JSON.stringify(RUNS)}, JSON.stringify(selected) + "\\n");
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
+const picked = process.argv.slice(2);
+const [selected] = picked;
+appendFileSync(${JSON.stringify(RUNS)}, JSON.stringify(picked.length > 1 ? picked.join(" ") : selected) + "\\n");
 let outcomes = JSON.parse(readFileSync(".git/outcomes.json", "utf8"));
 let messages = outcomes.messages ?? {};
+// needsFiles: a test that passes only while each named file holds its text (a test that uses a shared fixture).
+const needsFiles = outcomes.needsFiles ?? {};
+// marks: a failing test also prints a "✖ name" line, as node --test does, so pb can read which tests failed.
+const marks = outcomes.marks === true;
 delete outcomes.messages;
+delete outcomes.needsFiles;
+delete outcomes.marks;
+const readText = (path) => { try { return readFileSync(path, "utf8"); } catch { return ""; } };
 // By content: a test passes when its file holds its real test and src.mjs holds the change, so undoing a step undoes
 // its outcome too. A "msg:" line in src.mjs is the failure the test prints.
 if (outcomes.byContent) {
@@ -50,14 +58,25 @@ if (outcomes.byContent) {
   outcomes = Object.fromEntries(Object.entries(needs).map(([id, wanted]) => ["tests/a.mjs::" + id, tests.split("\\n").some((line) => line === "real " + id || line.startsWith("real " + id + " ")) && wanted.every((text) => src.includes(text)) ? 0 : 1]));
   messages = Object.fromEntries(Object.keys(outcomes).map((name) => [name, said ?? "AssertionError: " + name + " failed"]));
 }
+for (const [name, wanted] of Object.entries(needsFiles)) outcomes[name] = wanted.every(([path, text]) => readText(path).includes(text)) ? 0 : 1;
 console.log("ran " + selected);
-for (const [name, code] of Object.entries(outcomes)) if (code !== 0 && (selected === undefined || name.startsWith(selected))) console.log(messages[name] ?? ("AssertionError: " + name + " failed"));
+for (const [name, code] of Object.entries(outcomes)) if (code !== 0 && (selected === undefined || picked.some((one) => name.startsWith(one)))) {
+  if (marks) console.log("✖ " + name);
+  console.log(messages[name] ?? ("AssertionError: " + name + " failed"));
+}
 if (selected === undefined) process.exit(Object.values(outcomes).some((code) => code !== 0) ? 1 : 0);
+// Several files: every test under any of them, as a real runner's run of several files does.
+if (picked.length > 1) {
+  const named = Object.entries(outcomes).filter(([name]) => picked.some((one) => name.startsWith(one + "/") || name.startsWith(one + "::")));
+  process.exit(named.some(([, code]) => code !== 0) ? 1 : 0);
+}
 // A directory or a file selects every test under it, as a real runner's full or per-file run does.
 const under = Object.entries(outcomes).filter(([name]) => name.startsWith(selected + "/") || name.startsWith(selected + "::"));
 if (under.length > 0) process.exit(under.some(([, code]) => code !== 0) ? 1 : 0);
 const inFile = Object.entries(outcomes).filter(([name]) => name.startsWith(selected + "::")).map(([, code]) => code);
 if (inFile.length > 0) process.exit(inFile.some((code) => code !== 0) ? 1 : 0);
+// A file with no test in it passes, as node --test does: a helper the config's pattern also matches.
+if (!Object.hasOwn(outcomes, selected) && !selected.includes("::") && existsSync(selected)) process.exit(0);
 process.exit(Object.hasOwn(outcomes, selected) ? outcomes[selected] : 5);
 `;
 

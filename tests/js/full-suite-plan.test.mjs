@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { TestRunRefused, failedRunsText, fullSuitePlans } from "../../shared-node/test-run.mjs";
+import { TestRunRefused, failedRunsText, filePlans, fullSuitePlans, isTestFileOf } from "../../shared-node/test-run.mjs";
 
 const tempDirs = [];
 after(() => {
@@ -101,5 +101,36 @@ describe("a failed run, in words", () => {
     const text = failedRunsText([run({ runner: "py", argv: ["uv", "run", "pytest", "tests/test_a.py::test_x"], exitCode: 5 })]);
 
     assert.match(text, /runner py collected no test \(pytest exit code 5\)/, text);
+  });
+});
+
+// What a build step's change to a shared test file reaches: each runner runs only its own test files of the ones named.
+describe("the plan for named test files", () => {
+  const two = { runners: { py: { command: "uv run pytest", test_directory: "tests", file_pattern: "test_*.py", run_args: ["-v"] }, node: { command: "node --test", test_directory: "tests/js", file_pattern: "*.test.mjs", run_args: [] } }, default_runner: "py" };
+
+  test("each runner gets the named files under its folder that its file_pattern matches", () => {
+    const plans = filePlans(two, ["tests/js/a.test.mjs", "tests/test_b.py", "tests/js/helper.mjs"]);
+    assert.deepEqual(plans.map(({ runner, argv }) => [runner, argv]), [["py", ["uv", "run", "pytest", "tests/test_b.py", "-v"]], ["node", ["node", "--test", "tests/js/a.test.mjs"]]]);
+  });
+
+  test("a runner with none of the files runs nothing", () => {
+    assert.deepEqual(filePlans(two, ["tests/js/a.test.mjs"]).map(({ runner }) => runner), ["node"]);
+  });
+
+  test("a runner with no file_pattern takes the usual test file names", () => {
+    const plain = { runners: { r: { command: "npx vitest run", test_directory: "src", run_args: [] } }, default_runner: "r" };
+    assert.deepEqual(filePlans(plain, ["src/a.test.ts", "src/b.ts", "src/c.spec.tsx"])[0].argv, ["npx", "vitest", "run", "src/a.test.ts", "src/c.spec.tsx"]);
+  });
+
+  test("a go runner runs its whole folder: go test takes packages, not files", () => {
+    const go = { runners: { g: { command: "go test", test_directory: "./...", run_args: [] } }, default_runner: "g" };
+    assert.deepEqual(filePlans(go, ["pkg/a_test.go"])[0].argv, ["go", "test", "./..."]);
+  });
+
+  test("isTestFileOf says which files a runner counts as tests", () => {
+    const isTest = isTestFileOf(two);
+    assert.equal(isTest("tests/js/a.test.mjs"), true);
+    assert.equal(isTest("tests/js/helper.mjs"), false);
+    assert.equal(isTest("tests/helpers/test_x.py"), true);
   });
 });
