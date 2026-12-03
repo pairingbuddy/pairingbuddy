@@ -61,8 +61,9 @@ const prompt = [
 
 const result = await pbAgent(prompt, { agentType: `pairingbuddy:${role}`, label, schema: pinnedKey(RESULT_SCHEMA, pbKey) });
 
-const snapshot = await runCommands(stage, ['snapshot'], { round: nextRound() });
-const { paths: corpus, rolledBack } = snapshotResult(snapshot);
+const read = await snapshotOrStop(stage, ['snapshot'], { round: nextRound() });
+if (read.stopped) return read.stopped;
+const { run: snapshot, paths: corpus, rolledBack } = read;
 
 const draft = `.pairingbuddy/run/task/artifacts/${pbKey}.json`;
 

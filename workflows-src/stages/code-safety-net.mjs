@@ -59,19 +59,21 @@ async function removeCutTests(cutPresent) {
   return false;
 }
 
-let snapshot = await runCommands(stage, SNAPSHOT_COMMANDS, { round: 1 });
+let snapshot = await snapshotOrStop(stage, SNAPSHOT_COMMANDS, { round: 1 });
+if (snapshot.stopped) return snapshot.stopped;
 let cutSpawns = 0;
-const { cutPresent } = snapshotResult(snapshot);
+const { cutPresent } = snapshot;
 if (cutPresent.length > 0) {
   const removed = await removeCutTests(cutPresent);
   if (!removed) {
     const runner = await runCommands(stage, ['stage stop step-failed'], { round: 2 });
     return { started: true, stopReason: 'step-failed', runner };
   }
-  snapshot = await runCommands(stage, SNAPSHOT_COMMANDS, { round: RESNAPSHOT_ROUND });
+  snapshot = await snapshotOrStop(stage, SNAPSHOT_COMMANDS, { round: RESNAPSHOT_ROUND });
+  if (snapshot.stopped) return snapshot.stopped;
   cutSpawns += 1;
 }
-const { paths: corpus, taskType, rolledBack, suiteRed } = snapshotResult(snapshot);
+const { paths: corpus, taskType, rolledBack, suiteRed } = snapshot;
 
 // A red suite before the first fix means the build left a test failing, and every fix would fail on it. pb stage back
 // reruns the build, whose finish opens the failing tests again. With no build to rerun (pb refuses), the stage stops.

@@ -94,19 +94,22 @@ test("a command that really failed is not run again: a pb refusal is relayed as 
     runs += 1;
     return refused;
   };
-  await assert.rejects(runScript(stagePath("code-safety-net"), { args: ARGS, agent }), /gave no corpus \(exit 1\)/);
-  assert.equal(runs, 1);
+  const { result } = await runScript(stagePath("code-safety-net"), { args: ARGS, agent });
+  assert.equal(runs, 2, "the snapshot ran once, then the stop was recorded");
+  assert.equal(result.stopReason, "step-failed");
 });
 
-test("a call cut off every time is run again 8 times, then the last relay stands", async () => {
-  let runs = 0;
-  const agent = async (_prompt, { agentType }) => {
+test("a call cut off every time is run again 8 times, the step once more, then the stage stops as step-failed", async () => {
+  const commands = [];
+  const agent = async (prompt, { agentType }) => {
     if (agentType !== "pairingbuddy:runner") return {};
-    runs += 1;
-    return KILLED;
+    commands.push(commandsOf(prompt));
+    return commandsOf(prompt)[0] === "stage stop step-failed" ? { cli_exit_code: 0, cli_output: "{}" } : KILLED;
   };
-  await assert.rejects(runScript(stagePath("code-safety-net"), { args: ARGS, agent }), /gave no corpus \(exit 144\)/);
-  assert.equal(runs, 9);
+  const { result } = await runScript(stagePath("code-safety-net"), { args: ARGS, agent });
+  assert.equal(commands.filter((cmds) => cmds.at(-1) === "snapshot").length, 18, "9 runs of the step, twice");
+  assert.deepEqual(commands.at(-1), ["stage stop step-failed"]);
+  assert.equal(result.stopReason, "step-failed");
 });
 
 test("every built stage runs its runner through the one call that runs a cut-off call again", async () => {

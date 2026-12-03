@@ -46,13 +46,7 @@ function isCutOff(relay) {
 // The command that was cut off: the runner stops at the first command that exits non-zero, and each command before it
 // printed one JSON line, so the cut-off one is the next. A relay with no line to count starts again from the first.
 function cutOffIndex(relay, count) {
-  const printed = (relay.cli_output ?? '').split('\n').filter((line) => {
-    try {
-      return JSON.parse(line)?.ok === true;
-    } catch {
-      return false;
-    }
-  }).length;
+  const printed = relayedJsons(relay.cli_output).filter((doc) => doc?.ok === true).length;
   return Math.min(printed, count - 1);
 }
 

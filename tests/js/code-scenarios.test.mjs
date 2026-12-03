@@ -177,7 +177,8 @@ for (const [name, relay] of [
     const calls = [];
     const agent = async (_prompt, { agentType }) => { calls.push(agentType); return agentType === "pairingbuddy:runner" ? relay : {}; };
 
-    await assert.rejects(runStage(ARGS, agent), /pb snapshot/, "the stage fails loudly");
+    const { result } = await runStage(ARGS, agent);
+    assert.equal(result.stopReason, "step-failed", "the stage records a stop, never a dead workflow");
     assert.ok(!calls.includes("pairingbuddy:lens"), "no lens runs without a corpus");
   });
 }

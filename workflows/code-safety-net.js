@@ -1607,14 +1607,51 @@ const PATH_RULE = 'Every path in this prompt that does not start with / is relat
 // a data block stays the prompt's last lines.
 const pbAgent = (prompt, options) => agent(`${toolRuleFor(options?.agentType)}\n${PATH_RULE}\n\n${prompt}`, options);
 
-// The JSON object a relayed CLI printed, or null when there is none. The relay may carry text around the JSON, so this slices from the first '{' to the last '}'. A missing output (undefined) yields null too.
-function relayedJson(text) {
-  try {
-    return JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));
-  } catch {
-    return null;
+// Where the JSON object starting at text[start] ends (the index of its closing brace), or -1. Braces inside strings do not count.
+function jsonObjectEnd(text, start) {
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < text.length; i += 1) {
+    const c = text[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (c === '\\') escaped = true;
+      else if (c === '"') inString = false;
+    } else if (c === '"') inString = true;
+    else if (c === '{') depth += 1;
+    else if (c === '}') {
+      depth -= 1;
+      if (depth === 0) return i;
+    }
   }
+  return -1;
 }
+
+// Every JSON object a relay holds, in order. The runner relays what each command it ran printed, so a step of two pb
+// commands holds two documents (live Task 115d2: test --full, then snapshot), and text may surround them (a command line,
+// a note with a stray brace). A missing output (undefined) holds none.
+function relayedJsons(text) {
+  const source = typeof text === 'string' ? text : '';
+  const docs = [];
+  let from = source.indexOf('{');
+  while (from !== -1) {
+    const end = jsonObjectEnd(source, from);
+    let doc;
+    try {
+      doc = end === -1 ? undefined : JSON.parse(source.slice(from, end + 1));
+    } catch {
+      doc = undefined;
+    }
+    if (doc !== undefined) docs.push(doc);
+    from = source.indexOf('{', doc === undefined ? from + 1 : end + 1);
+  }
+  return docs;
+}
+
+// The JSON object the last command of a relay printed, or null when there is none: what a step of one command, or the
+// last of several, answered.
+const relayedJson = (text) => relayedJsons(text).at(-1) ?? null;
 
 // The verdict of a relayed 'pr lint' run as { ok, failures }, or null when the step is broken: the JSON is unreadable, ok is
 // not a boolean, ok is false without a failures array, or a pass comes with an exit code other than 0. failures is [] when ok
@@ -1644,15 +1681,15 @@ function refusalText(output) {
   return text.trim() === '' ? `The runner lost pb's words. pb kept the refusal: read ${LAST_REFUSAL_PATH}, whose text and summary say what to fix.` : text;
 }
 
-// The corpus is what pb snapshot found, relayed by the runner as the JSON the CLI printed. A snapshot that failed is no
-// corpus. Returns { paths, taskType, rolledBack, cutPresent }: the paths to attack, the task type pb snapshot printed beside them
+// The corpus is what pb snapshot found, relayed by the runner as the JSON the CLI printed: the last document that names
+// paths, since the step may run another pb command first (the safety net's full suite). A snapshot that failed, or a
+// relay with no such document, is no corpus: null. Returns { paths, taskType, rolledBack, cutPresent }: the paths to attack, the task type pb snapshot printed beside them
 // (for choosing the lens row), and rolledBack, the stage's rollbacks already made as printed (0 unless a non-negative integer).
-function snapshotResult(run) {
-  const { cli_exit_code: exitCode, cli_output: output } = run.result;
-  // The relay may carry text around the JSON (the command line, a note), so it is read as relayedJson reads any relay.
-  const printed = relayedJson(output ?? '');
-  const usable = exitCode === 0 && printed !== null && printed.ok === true && Array.isArray(printed.paths) && printed.paths.every((p) => typeof p === 'string');
-  if (!usable) throw new Error(`pb snapshot gave no corpus (exit ${exitCode}): ${output}`);
+function snapshotResult(relay) {
+  const { cli_exit_code: exitCode, cli_output: output } = relay ?? {};
+  const isCorpus = (doc) => doc?.ok === true && Array.isArray(doc.paths) && doc.paths.every((p) => typeof p === 'string');
+  const printed = exitCode === 0 ? relayedJsons(output).filter(isCorpus).at(-1) : undefined;
+  if (printed === undefined) return null;
   const rolledBack = Number.isInteger(printed.rolledBack) && printed.rolledBack >= 0 ? printed.rolledBack : 0;
   // The tests the human cut whose code is still in their files: a stage that runs the full suite removes them first.
   const cutPresent = Array.isArray(printed.cutPresent) ? printed.cutPresent : [];
@@ -1661,6 +1698,22 @@ function snapshotResult(run) {
   // The full suite this stage ran before its first fix failed: the stage sends the run back rather than fix on it.
   const suiteRed = printed.suiteRed === true;
   return { paths: printed.paths, taskType: printed.taskType, rolledBack, cutPresent, suiteMissing, suiteRed };
+}
+
+// Runs a stage's snapshot step and reads its corpus, or stops the stage. A relay with no corpus in it runs the same step
+// once more (the runner may have mangled pb's words); a refusal pb printed, or a second relay with no corpus, records a
+// step-failed stop, so the stage never ends with its workflow dead and the run still marked active.
+// Returns { run, ...snapshotResult } to go on with, or { stopped } for the stage to return.
+async function snapshotOrStop(stage, commands, { round = 1 } = {}) {
+  const first = await runCommands(stage, commands, { round });
+  const read = snapshotResult(first.result);
+  if (read !== null) return { run: first, ...read };
+  const refused = first.result?.cli_exit_code !== 0 && /^pb: /m.test(first.result?.cli_output ?? '');
+  const again = refused ? first : await runCommands(stage, commands, { round, item: 'snapshot-unread' });
+  const reread = refused ? null : snapshotResult(again.result);
+  if (reread !== null) return { run: again, ...reread };
+  const runner = await runCommands(stage, ['stage stop step-failed'], { round, item: 'snapshot-unread-stop' });
+  return { stopped: { started: true, stopReason: 'step-failed', snapshot: again, runner } };
 }
 
 // What every stage does alike. RUNNER_SCHEMA comes from the stage's own pb-inline line, and buildKey, buildLabel,
@@ -1711,13 +1764,7 @@ function isCutOff(relay) {
 // The command that was cut off: the runner stops at the first command that exits non-zero, and each command before it
 // printed one JSON line, so the cut-off one is the next. A relay with no line to count starts again from the first.
 function cutOffIndex(relay, count) {
-  const printed = (relay.cli_output ?? '').split('\n').filter((line) => {
-    try {
-      return JSON.parse(line)?.ok === true;
-    } catch {
-      return false;
-    }
-  }).length;
+  const printed = relayedJsons(relay.cli_output).filter((doc) => doc?.ok === true).length;
   return Math.min(printed, count - 1);
 }
 
@@ -2156,19 +2203,21 @@ async function removeCutTests(cutPresent) {
   return false;
 }
 
-let snapshot = await runCommands(stage, SNAPSHOT_COMMANDS, { round: 1 });
+let snapshot = await snapshotOrStop(stage, SNAPSHOT_COMMANDS, { round: 1 });
+if (snapshot.stopped) return snapshot.stopped;
 let cutSpawns = 0;
-const { cutPresent } = snapshotResult(snapshot);
+const { cutPresent } = snapshot;
 if (cutPresent.length > 0) {
   const removed = await removeCutTests(cutPresent);
   if (!removed) {
     const runner = await runCommands(stage, ['stage stop step-failed'], { round: 2 });
     return { started: true, stopReason: 'step-failed', runner };
   }
-  snapshot = await runCommands(stage, SNAPSHOT_COMMANDS, { round: RESNAPSHOT_ROUND });
+  snapshot = await snapshotOrStop(stage, SNAPSHOT_COMMANDS, { round: RESNAPSHOT_ROUND });
+  if (snapshot.stopped) return snapshot.stopped;
   cutSpawns += 1;
 }
-const { paths: corpus, taskType, rolledBack, suiteRed } = snapshotResult(snapshot);
+const { paths: corpus, taskType, rolledBack, suiteRed } = snapshot;
 
 // A red suite before the first fix means the build left a test failing, and every fix would fail on it. pb stage back
 // reruns the build, whose finish opens the failing tests again. With no build to rerun (pb refuses), the stage stops.

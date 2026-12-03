@@ -39,8 +39,9 @@ const prompt = [
 
 const result = await pbAgent(prompt, { agentType: `pairingbuddy:${role}`, label, schema: pinnedKey(RESULT_SCHEMA, pbKey) });
 
-const snapshot = await runCommands(stage, ['snapshot'], { round: 1 });
-const { paths: corpus, rolledBack } = snapshotResult(snapshot);
+const read = await snapshotOrStop(stage, ['snapshot'], { round: 1 });
+if (read.stopped) return read.stopped;
+const { run: snapshot, paths: corpus, rolledBack } = read;
 
 // Spawns that are not lens agents: the classifier and the snapshot runner (already spawned) and the finishing runner (still to come).
 const reserved = 3;
