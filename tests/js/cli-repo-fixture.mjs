@@ -4,7 +4,7 @@ import "./isolated-tmpdir.mjs";
 import { after } from "node:test";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -87,10 +87,20 @@ export function pbWithEnv(repo, extraEnv, ...args) {
 
 export const pb = (repo, ...args) => pbWithEnv(repo, {}, ...args);
 
-// Writes content to docs/plan.md in the repo, creating docs/ when needed.
+// Writes content to docs/plan.md in the repo, creating docs/ when needed. git ignores it, as pb needs of a plan it writes
+// into (docs/plans/ in pb's own repo).
 export function writePlan(repo, content) {
   mkdirSync(join(repo.dir, "docs"), { recursive: true });
+  ignorePlan(repo.dir, "docs/plan.md");
   writeFileSync(join(repo.dir, "docs", "plan.md"), content);
+}
+
+// Has git ignore a plan path through the repo's own exclude file, so the tree stays clean.
+export function ignorePlan(dir, path) {
+  const exclude = join(dir, ".git", "info", "exclude");
+  mkdirSync(join(dir, ".git", "info"), { recursive: true });
+  const text = existsSync(exclude) ? readFileSync(exclude, "utf8") : "";
+  if (!text.split("\n").includes(path)) writeFileSync(exclude, `${text}${text === "" || text.endsWith("\n") ? "" : "\n"}${path}\n`);
 }
 
 // Records a clean lens return for every lens of the stage's row for the task type, at the stage's current attempt, so a

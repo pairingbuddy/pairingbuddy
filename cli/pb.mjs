@@ -1003,10 +1003,44 @@ function acceptedConfig(root, path) {
   return accepted;
 }
 
+// The plan's real path under root, for a plan pb may read and write. The plan is the human's working document: pb writes
+// into it as the work goes (a task's tick at pb task end, a unit's PR: line at pb publish). Tracked by git, those writes
+// would be left uncommitted, and a dirty tree stops publish and the next unit, or would need commits the pull request
+// cannot carry (the PR: line is written after its head is pushed, and the base never gets it). So pb works only from a
+// plan git does not track, as docs/plans/ in pb's own repo, and refuses one it tracks before it writes anything. A plan
+// git does not track has no copy in a linked worktree: one only in the main checkout is named there.
+function checkedPlanFile(root, plan) {
+  let file;
+  try {
+    file = planFile(root, plan);
+  } catch (e) {
+    const main = e instanceof PlanRefused && / cannot be read: ENOENT$/.test(e.message) ? mainCheckoutHolding(root, plan) : null;
+    if (main !== null) throw new PlanRefused(`the plan ${plan} is not in this checkout (${realpathSync(root)}): it is in the main checkout ${main}, and a linked worktree has no copy of a plan git does not track. Run pb from ${main}; nothing was written`);
+    throw e;
+  }
+  if (tryGit(root, ["ls-files", "--error-unmatch", "--", plan]) !== null) {
+    throw new PlanRefused(`the plan ${plan} is tracked by git, and pb writes into it as the work goes (a task's tick, a unit's PR: line) where no commit of the pull request can carry it, so nothing was written. Keep the plan out of git, as docs/plans/ is: add ${plan} to .gitignore and run git rm --cached ${plan} (the file stays), commit that, then run the command again`);
+  }
+  return file;
+}
+
+// The main checkout of a linked worktree when it holds path, else null.
+function mainCheckoutHolding(root, path) {
+  const common = tryGit(root, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
+  if (common === null) return null;
+  const main = dirname(common);
+  try {
+    if (realpathSync(main) === realpathSync(root)) return null;
+  } catch {
+    return null;
+  }
+  return existsSync(join(main, path)) ? main : null;
+}
+
 // The repo toplevel, the plan's resolved path and its text, for the verbs that read a plan.
 function readPlan(plan) {
   const root = toplevel();
-  const realPlan = planFile(root, plan);
+  const realPlan = checkedPlanFile(root, plan);
   return { root, realPlan, text: readFileSync(realPlan, "utf8") };
 }
 
@@ -3383,6 +3417,7 @@ function taskEnd(args) {
   if (isPublishRun(ledger)) throw new Refusal(`this is a publish run, which has no task to end. Nothing was touched: run ${pbCommand("publish")} once G:publish is approved`);
   if (isRefreshRun(ledger)) throw new Refusal(`a refresh run has no task to end. Nothing was touched: run ${pbCommand("pr refresh")} once G:publish is approved`);
   if (ledger.plan?.title && isHumanTitle(ledger.plan.title)) throw new Refusal(`the task "${ledger.plan.title}" is a human task: only a person ticks its box, so the task cannot end. Nothing was touched`);
+  if (typeof ledger.plan?.path === "string" && ledger.plan.path !== "") checkedPlanFile(root, ledger.plan.path);
   assertTaskFinished(ledger);
   assertCommitsOnHead(root, ledger);
   assertGreenRunStands(root, path, ledger);
@@ -3487,6 +3522,8 @@ function publish(args) {
   if (!isPublishRun(ledger)) throw new Refusal(`pb publish needs a publish run, and the open run is a ${ledger.kind} run. Nothing was touched: end the task with ${pbCommand("task end")}, then open the publish run with ${pbCommand("run open --kind publish")}`);
   if (publishApproval(ledger) === "keep-local") return finishKeptLocal(root, ledger);
   const unit = readUnitOrRefuse(root);
+  // Its PR: line is written once the PR is open, so a plan pb cannot write is refused before anything is pushed.
+  if (typeof unit.plan === "string" && unit.plan !== "") checkedPlanFile(root, unit.plan);
   const gitConfig = loadGitConfigOrRefuse(root);
   const commits = unitCommits(root, unit);
   const mode = gitConfig.pr?.publish;

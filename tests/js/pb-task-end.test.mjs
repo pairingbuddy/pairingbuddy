@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url";
 
 import { readLedger, writeLedger } from "../../shared-node/ledger.mjs";
 import { COMMIT_FAILED, HUMAN_STOPPED } from "../../shared-node/verbs.mjs";
-import { makeRepo as makeRepoWithRemote, recordCleanLensReturns } from "./cli-repo-fixture.mjs";
+import { ignorePlan, makeRepo as makeRepoWithRemote, recordCleanLensReturns } from "./cli-repo-fixture.mjs";
 import { readUnitRecord, unitFile } from "./publish-fixture.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
@@ -51,7 +51,8 @@ const FINISHED = {
 };
 
 // configGlobs: the config_globs written to git-config.json; a config_change task may end only on files they cover.
-function makeRepo({ ledger = FINISHED, tracked = {}, ignored = ".pairingbuddy/\n", configGlobs = ["**"] } = {}) {
+// untracked: files written after the seed commit, git ignoring each (a plan lives so, as docs/plans/ does).
+function makeRepo({ ledger = FINISHED, tracked = {}, untracked = {}, ignored = ".pairingbuddy/\n", configGlobs = ["**"] } = {}) {
   const dir = makeDir("pb-task-end-");
   git(dir, "init", "-q", "-b", "feature");
   git(dir, "config", "user.name", "Test");
@@ -60,8 +61,10 @@ function makeRepo({ ledger = FINISHED, tracked = {}, ignored = ".pairingbuddy/\n
   writeFileSync(join(dir, "a.txt"), "a\n");
   writeFileSync(join(dir, "fake.mjs"), "");
   for (const [path, text] of Object.entries(tracked)) writeFileSync(join(dir, path), text);
+  for (const path of Object.keys(untracked)) writeFileSync(join(dir, ".gitignore"), `${readFileSync(join(dir, ".gitignore"), "utf8")}${path}\n`);
   git(dir, "add", "-A");
   git(dir, "commit", "-q", "-m", "seed");
+  for (const [path, text] of Object.entries(untracked)) writeFileSync(join(dir, path), text);
   const taskDir = join(dir, ".pairingbuddy", "run", "task");
   mkdirSync(join(taskDir, "artifacts"), { recursive: true });
   writeFileSync(join(dir, ".pairingbuddy", "run", ".gitignore"), "*\n");
@@ -482,7 +485,9 @@ const TITLE = "Task 2: The second task";
 const PLAN_TEXT = ["# Plan", "", "- [x] **Task 1: The first task**", "", "  **Goal:** done.", "", `- [ ] **${TITLE}**`, "", "- [ ] **Task 3: The third task**", ""].join("\n");
 const planLedger = (title = TITLE, path = PLAN_PATH) => ({ ...FINISHED, plan: { path, title } });
 const planOf = (repo) => readFileSync(join(repo.dir, PLAN_PATH), "utf8");
-const untouchedPlanRepo = (ledger = planLedger(), text = PLAN_TEXT) => makeRepo({ ledger, tracked: { [PLAN_PATH]: text } });
+// The plan is the human's working document, which git does not track (as docs/plans/ in pb's own repo).
+const untouchedPlanRepo = (ledger = planLedger(), text = PLAN_TEXT) => makeRepo({ ledger, untracked: { [PLAN_PATH]: text } });
+const status = (repo) => git(repo.dir, "status", "--porcelain", "--untracked-files=all");
 
 describe("the plan checkbox", IN_PARALLEL, () => {
   test("the box with this title is ticked, and nothing else in the plan changes", () => {
@@ -524,7 +529,7 @@ describe("the plan checkbox", IN_PARALLEL, () => {
   });
 
   test("no plan writes nothing about one", () => {
-    const repo = makeRepo({ tracked: { [PLAN_PATH]: PLAN_TEXT } });
+    const repo = makeRepo({ untracked: { [PLAN_PATH]: PLAN_TEXT } });
 
     const printed = ok(repo);
 
@@ -703,9 +708,8 @@ describe("the task record carries the task ledger", IN_PARALLEL, () => {
     const run = pb(repo, "run", "open", "--kind", "code");
     assert.equal(run.status, 0, `run open: ${run.stderr}`);
     if (plan) {
+      ignorePlan(repo.dir, PLAN_PATH);
       writeFileSync(join(repo.dir, PLAN_PATH), `- [ ] **${plan.title}**\n`);
-      git(repo.dir, "add", PLAN_PATH);
-      git(repo.dir, "commit", "-q", "-m", "docs: add the plan");
     }
     const head = git(repo.dir, "rev-parse", "HEAD");
     const configText = readFileSync(join(repo.dir, ".pairingbuddy", "test-config.json"), "utf8");
@@ -859,4 +863,53 @@ describe("after the green run, two of the session's moves never hand the human a
       });
     }
   }
+});
+
+// Where the plan lives decides whether pb's writes into it (a task's tick here, a unit's PR: line at publish) can be left
+// uncommitted. An ignored plan never is. A tracked one would be: the tick dirties the tree that publish and the next unit
+// need clean, and the PR: line is written after the PR's head is pushed, so no commit of the PR can carry it. pb works
+// only from an untracked plan, and says so before it writes anything.
+describe("where the plan lives", IN_PARALLEL, () => {
+  test("an ignored plan is ticked and the tree stays clean", () => {
+    const repo = untouchedPlanRepo();
+
+    ok(repo);
+
+    assert.match(planOf(repo), /- \[x\] \*\*Task 2: The second task\*\*/);
+    assert.equal(status(repo), "", "nothing is left uncommitted");
+  });
+
+  test("a plan git tracks is refused before anything is written, saying why and how to untrack it", () => {
+    const repo = makeRepo({ ledger: planLedger(), tracked: { [PLAN_PATH]: PLAN_TEXT } });
+
+    const result = taskEnd(repo);
+
+    assertRefused(result, /the plan plan\.md is tracked by git/);
+    assert.match(result.stderr, /\.gitignore/);
+    assert.match(result.stderr, /git rm --cached plan\.md/);
+    assert.equal(planOf(repo), PLAN_TEXT, "the plan is not ticked");
+    assert.equal(status(repo), "");
+    assertRunKept(repo);
+  });
+
+  test("a plan only in the main checkout is named there when pb runs in a linked worktree", () => {
+    const repo = makeRepo({ untracked: { [PLAN_PATH]: PLAN_TEXT } });
+    const worktree = join(makeDir("pb-plan-wt-"), "unit");
+    git(repo.dir, "worktree", "add", "-q", "-b", "unit", worktree);
+
+    const result = spawnSync("node", [CLI, "plan", "next", PLAN_PATH], { cwd: worktree, encoding: "utf8", env: env() });
+
+    assert.equal(result.status, 1, result.stdout);
+    assert.match(result.stderr, /not in this checkout/);
+    assert.match(result.stderr, new RegExp(`main checkout ${repo.dir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
+  });
+
+  test("pb plan next refuses a tracked plan, writing nothing", () => {
+    const repo = makeRepo({ tracked: { [PLAN_PATH]: PLAN_TEXT } });
+
+    const result = pb(repo, "plan", "next", PLAN_PATH);
+
+    assert.equal(result.status, 1, result.stdout);
+    assert.match(result.stderr, /tracked by git/);
+  });
 });

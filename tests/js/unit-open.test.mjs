@@ -541,11 +541,10 @@ const planUnit = (name, { pr, branch, dependsOn, tasks = [] } = {}) => [
 ];
 const tracerPlan = (title, ...units) => ["## Tasks", "", `### ${title}`, "", ...units.flat()];
 
-// Commits the plan lines as docs/plan.md, pushes it to origin/main and returns the base tip.
+// Writes the plan lines as docs/plan.md, which git ignores (pb refuses a plan it tracks), pushes main to origin and
+// returns the base tip.
 const publishPlan = (repo, lines) => {
   writePlan(repo, lines.join("\n"));
-  gitIn(repo, "add", "docs/plan.md");
-  gitIn(repo, "commit", "-q", "-m", "add plan");
   gitIn(repo, "push", "-q", "origin", "main");
   return gitIn(repo, "rev-parse", "origin/main");
 };

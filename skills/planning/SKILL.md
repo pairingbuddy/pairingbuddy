@@ -134,6 +134,7 @@ _stop("Plan complete. Find your plan at: " + plan_config.output_path)
 ### State File Management
 
 1. At workflow start, verify `.pairingbuddy/` is in `.gitignore`
+1. The plan MD `output_path` must be a path git does not track (in `.gitignore`, as `docs/plans/` is): pb ticks its boxes and writes PR lines into it as the work goes, and `pb run open`, `pb plan next`, `pb task end` and `pb publish` refuse a tracked plan. Suggest an ignored folder and check it with `git check-ignore`
 2. Invoke `curate_guidance` agent (before cleanup):
    - If `human-guidance.json` has entries: review/curate existing guidance
    - If empty or missing: offer to add new persistent guidance
