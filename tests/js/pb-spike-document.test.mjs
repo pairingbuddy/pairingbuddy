@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { env, makeRepo } from "./cli-repo-fixture.mjs";
+import { env, ignorePlan, makeRepo } from "./cli-repo-fixture.mjs";
 import { pbFrom, spikePlugin } from "./spike-plugin-fixture.mjs";
 
 // Placeholders for the spike document verbs: pb spike state (findings), pb spike write, and pb task end on a spike.
@@ -262,9 +262,9 @@ test("task-end-spike-in-plan-says-the-loop-goes-on", (t) => {
     },
   });
   const { git } = gitIn(repo);
+  // git ignores the plan, as pb needs of a plan it writes into.
+  ignorePlan(repo.dir, "plan.md");
   writeFileSync(join(repo.dir, "plan.md"), `- [ ] **${title}**\n- [ ] **Task 4: Build it**\n`);
-  git("add", "plan.md");
-  git("commit", "-q", "-m", "docs: add the plan");
   git("push", "-q", "origin", "HEAD");
   const opened = pbFrom(plugin, repo, "unit", "open", "--type", "spike", "--slug", "data");
   assert.equal(opened.code, 0, `unit open succeeds, stderr ${opened.stderr}`);
@@ -294,9 +294,8 @@ function spikeInUnitRepo(t, title) {
     },
   });
   const { git } = gitIn(repo);
+  ignorePlan(repo.dir, "plan.md");
   writeFileSync(join(repo.dir, "plan.md"), UNIT_PLAN(title));
-  git("add", "plan.md");
-  git("commit", "-q", "-m", "docs: add the plan");
   git("push", "-q", "origin", "HEAD");
   const opened = pbFrom(plugin, repo, "unit", "open", "--type", "chore", "--slug", "critique", "--plan", "plan.md");
   assert.equal(opened.code, 0, `unit open succeeds, stderr ${opened.stderr}`);

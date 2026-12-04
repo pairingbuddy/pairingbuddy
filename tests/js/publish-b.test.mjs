@@ -84,6 +84,34 @@ describe("publish-records-and-closes-unit", () => {
     assert.equal(lines.join("\n"), PLAN, "the rest of the file is byte-identical");
   });
 
+  // The PR: line is pb's write into the plan after the PR's head is pushed: an ignored plan takes it and the tree stays
+  // clean for the next unit; a plan git tracks is refused before anything is pushed, since no commit of the PR can carry it.
+  test("an ignored plan takes the PR line and the tree stays clean", () => {
+    const unit = publishableUnit();
+    withPlan(unit.repo);
+
+    const { result } = publishUnit(unit);
+
+    assert.equal(result.code, 0, `pb publish: ${result.stderr}`);
+    assert.match(readFileSync(planFile(unit.repo), "utf8"), prLinePattern(unit.branch));
+    assert.equal(git(unit.repo, "status", "--porcelain", "--untracked-files=all"), "", "nothing is left uncommitted");
+  });
+
+  test("a plan git tracks is refused before the push, naming why, and nothing is pushed or written", () => {
+    const unit = publishableUnit();
+    mkdirSync(join(unit.repo.dir, "docs"), { recursive: true });
+    writeFileSync(join(unit.repo.dir, "docs", "plan.md"), PLAN);
+    git(unit.repo, "add", "docs/plan.md");
+    changeUnit(unit.repo, { plan: "docs/plan.md", unit: "Export" });
+
+    const { gh, result } = publishUnit(unit);
+
+    assert.equal(result.code, 1, result.stdout);
+    assert.match(result.stderr, /the plan docs\/plan\.md is tracked by git/);
+    assert.deepEqual(gh.prCreates(), [], "no PR was opened");
+    assert.equal(readFileSync(join(unit.repo.dir, "docs", "plan.md"), "utf8"), PLAN, "the plan is not written");
+  });
+
   test("no-plan-path-writes-nothing-to-plan", () => {
     const unit = publishableUnit();
     writeFileSync(planFile(unit.repo), PLAN);
