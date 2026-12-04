@@ -3,14 +3,15 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { writeLedger } from "../../shared-node/ledger.mjs";
 import { baseLedger, withIntake } from "./ledger-fixture.mjs";
 import { ROOT, env, makeRepo, pb } from "./cli-repo-fixture.mjs";
-import { keepLocalThroughTap, readUnitRecord } from "./publish-fixture.mjs";
-import { FAKE_PR_URL } from "./gh-shim-fixture.mjs";
+import { evalGate, keepLocalThroughTap, readUnitRecord } from "./publish-fixture.mjs";
+import { recordedAnswer, runTap } from "./tap-fixture.mjs";
+import { FAKE_PR_URL, installGhShim } from "./gh-shim-fixture.mjs";
 import { changeLedger, ledgerFile, publishRun, publishUnit } from "./publishable-unit-fixture.mjs";
 
 const NET = "code-safety-net";
@@ -190,4 +191,30 @@ test("reports-kept-after-pb-publish-removes-worktree", () => {
   assert.equal(JSON.parse(readFileSync(join(kept, "ledger.json"), "utf8")).kind, "publish", "the publish run's ledger is in the root's .pairingbuddy/reports/runs");
   const { endedAt: _endedAt, ...named } = JSON.parse(readFileSync(join(kept, "kept.json"), "utf8"));
   assert.deepEqual(named, { unit: `${branch} ${baseSha}`, prUrl: FAKE_PR_URL }, "its kept.json names the unit and the PR url");
+});
+
+test("reports-kept-after-keep-local-via-pb-publish", () => {
+  const { repo } = publishRun({ approve: false });
+  const worktree = readUnitRecord(repo).worktree;
+  const { runId } = JSON.parse(readFileSync(ledgerFile(repo), "utf8"));
+  assert.equal(worktree, repo.dir, "setup: the publish run runs in the worktree pb unit open made");
+  // The tap records keep local, but with run/ read-only its own cleanup finishes nothing, so pb publish has to.
+  const { question } = evalGate(repo);
+  const runDir = join(worktree, ".pairingbuddy", "run");
+  chmodSync(runDir, 0o500);
+  try {
+    runTap(repo, recordedAnswer(repo, question, "keep local"), installGhShim().env(), { prints: true });
+  } finally {
+    chmodSync(runDir, 0o700);
+  }
+  assert.ok(existsSync(worktree), "setup: the tap left the unit's worktree for pb publish to finish");
+
+  const result = pb(repo, "publish");
+
+  assert.equal(result.code, 0, `pb publish: ${result.stderr}`);
+  assert.equal(JSON.parse(result.stdout).result, "kept-local", "pb publish finished the keep-local answer");
+  assert.equal(existsSync(worktree), false, "the unit's worktree is gone");
+  const kept = join(repo.rootDir, ".pairingbuddy", "reports", "runs", runId);
+  assert.equal(JSON.parse(readFileSync(join(kept, "ledger.json"), "utf8")).kind, "publish", "the publish run's ledger is in the root's .pairingbuddy/reports/runs");
+  assert.ok(existsSync(join(kept, "kept.json")), "its kept.json is there too");
 });
