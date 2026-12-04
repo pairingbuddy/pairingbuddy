@@ -967,6 +967,19 @@ describe("a checkpoint orphaned by stage fail", { concurrency: 4 }, () => {
     ok(repo, "checkpoint", "--step", "docs", "--from", docsKey);
     ok(repo, "test", "--full");
     recordCleanLensReturns(repo, NET, "config_change", ATTEMPT);
+    // The void attempt's edit is still in the tree, and the second attempt said it had nothing left to change: a stage
+    // never finishes with a change of the run uncommitted, so the human puts it back first.
+    assertRefused(pb(repo, "stage", "finish"), /a\.txt/);
+    assert.equal(repo.ledger().stop?.code, "uncommitted");
+    git(repo.dir, "checkout", "--", "a.txt");
+    ok(repo, "stage", "fail");
+    const thirdKey = key(NET, "update-documentation", 3);
+    assert.equal(startStage(repo, plugin, NET, 3).kind, "none");
+    recordRun(repo, NET, 3, "wf_3");
+    deliverReturn(repo, thirdKey, { commit_subject: "", files_changed: [], ambiguity: "" , no_change_reason: "nothing is left to change" });
+    ok(repo, "checkpoint", "--step", "docs", "--from", thirdKey);
+    ok(repo, "test", "--full");
+    recordCleanLensReturns(repo, NET, "config_change", 3);
     ok(repo, "stage", "finish");
     assert.equal(ok(repo, "gate", "eval").result, "auto-pass");
 
@@ -974,7 +987,6 @@ describe("a checkpoint orphaned by stage fail", { concurrency: 4 }, () => {
     assertRefused(await orphan.finished, /stage|attempt/);
 
     assert.equal(repo.ledger().stop, null);
-    git(repo.dir, "checkout", "--", "a.txt");
     ok(repo, "task", "end");
   });
 

@@ -2,11 +2,11 @@ import "./isolated-tmpdir.mjs";
 import { after, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { runScript } from "./harness.mjs";
-import { ROOT, STAGE_SCRIPT, agents, makeRepo, removeTempDirs, row } from "./real-cli-repo.mjs";
+import { ROOT, STAGE_SCRIPT, agents, git, makeRepo, removeTempDirs, row } from "./real-cli-repo.mjs";
 
 // The stop family: pb stopped, or asked the human, for something it could recover from itself, and recovery paths broke
 // when combined. Each case scripts one step's tries for one test as a queue of outcomes, then the step does its job; the
@@ -89,7 +89,13 @@ const GREEN = {
   },
 };
 
-const greenDone = ({ t, id, world }) => {
+// The files a "stray" outcome writes and lists nowhere. pb refuses every step while one is in the tree, and asks it to be
+// listed or put back: an outcome that does its job puts back what an earlier try left.
+const STRAYS = ["notes.txt", "tests/scratch.mjs"];
+const putBackStrays = (repo) => STRAYS.forEach((path) => rmSync(join(repo.dir, path), { force: true }));
+
+const greenDone = ({ repo, t, id, world }) => {
+  putBackStrays(repo);
   t.src(doneTokens(world, id, t));
   return { commit_subject: `make ${id} pass`, files_changed: ["src.mjs"] };
 };
@@ -121,7 +127,8 @@ const RED = {
 
 // What a RED writes when it does its job: its own test, and every earlier test as it was, so a RED after a refused try
 // that broke an earlier test mends it, as the refusal asks.
-const redDone = ({ t, id, n, world }) => {
+const redDone = ({ repo, t, id, n, world }) => {
+  putBackStrays(repo);
   for (const each of world.ids.slice(0, world.ids.indexOf(id))) t.testLine(each, `real ${each}`);
   t.testLine(id, `real ${id} (${n})`);
   return { commit_subject: `cover ${id}`, files_changed: ["tests/a.mjs"] };
@@ -151,7 +158,8 @@ const REFACTOR = {
   },
 };
 
-const refactorDone = ({ t }) => {
+const refactorDone = ({ repo, t }) => {
+  putBackStrays(repo);
   t.src([...t.srcTokens(), "tidied"]);
   return { ambiguity: "", notes: "", approach: "rename the helper", no_change_reason: null, commit_subject: "tidy the change", files_changed: ["src.mjs"] };
 };
@@ -218,6 +226,9 @@ async function runCase(spec) {
   // Done means green: every test the stage built passes at its end (the 2026-12-02 stop ended "done" with tests red).
   const full = spawnSync(process.execPath, ["fake.mjs"], { cwd: repo.dir, encoding: "utf8" });
   assert.equal(full.status, 0, `${label(spec)}: the stage finished with a test failing:\n${full.stdout}`);
+  // Done means committed too: no change of the run is left in the tree (Task 115d left tests/js_suite.py uncommitted).
+  const uncommitted = git(repo.dir, "status", "--porcelain", "--untracked-files=all").split("\n").filter((line) => line !== "" && !line.slice(3).startsWith(".pairingbuddy/"));
+  assert.deepEqual(uncommitted, [], `${label(spec)}: the stage finished with changes uncommitted`);
   if (spec.world === "covered") assert.deepEqual(result.covered, ["t1"], `${label(spec)}: t1 passed at RED on t0's code, so it ends covered`);
 }
 

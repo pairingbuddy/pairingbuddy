@@ -21,8 +21,11 @@ export const RED_PASSES = "red-passes";
 // A draft label the repo does not have: the approved draft cannot change between publish retries, so the run stops at
 // once and the draft is written again.
 export const PR_LABEL_MISSING = "pr-label-missing";
+// A stage that would finish with changes made during the run still uncommitted: ones no step listed, which pb never
+// commits, or ones a step listed whose commit failed (shared-node/leftovers.mjs).
+export const UNCOMMITTED = "uncommitted";
 // The views' own stop: no ledger holds it. They read it from the marker hooks/gate-watch.mjs leaves (shared-node/gate-off.mjs).
 export const GATE_OFF = "gate-off";
 // The views' stop for a pb verb that failed with a bug in pb: no ledger holds it (shared-node/crash.mjs).
 export const PB_CRASH = "pb-crash";
-export const STOP_CODES = [PB_CRASH, MISSING_ARTIFACT, COMMIT_PLAN_UNUSABLE, COMMIT_FAILED, NO_SELECTOR_TEMPLATE, HUMAN_STOPPED, RED_PASSES, PR_LABEL_MISSING, GATE_OFF, ...Object.keys(STAGE_STOP_REASONS)];
+export const STOP_CODES = [PB_CRASH, MISSING_ARTIFACT, UNCOMMITTED, COMMIT_PLAN_UNUSABLE, COMMIT_FAILED, NO_SELECTOR_TEMPLATE, HUMAN_STOPPED, RED_PASSES, PR_LABEL_MISSING, GATE_OFF, ...Object.keys(STAGE_STOP_REASONS)];

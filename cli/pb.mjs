@@ -57,7 +57,7 @@ import { missingLabels, missingLabelText } from "../shared-node/pr-labels.mjs";
 import { addAllowedFolder, allowedFolders, isInside, removeAllowedFolder } from "../shared-node/allowed-folders.mjs";
 import { allowLeak, leakRefusalText, outgoingFindings, pendingLeaks } from "../shared-node/leak-check.mjs";
 import { HOME_REPO_FILE, authorEmails, crossRepo, homeRepoOf, identityOf } from "../shared-node/repo-boundary.mjs";
-import { ATTEMPT_CAP, COMMIT_FAILED, COMMIT_PLAN_UNUSABLE, MISSING_ARTIFACT, NO_SELECTOR_TEMPLATE, PR_LABEL_MISSING, RED_PASSES, STAGE_STOP_REASONS } from "../shared-node/stop-codes.mjs";
+import { ATTEMPT_CAP, COMMIT_FAILED, COMMIT_PLAN_UNUSABLE, MISSING_ARTIFACT, NO_SELECTOR_TEMPLATE, PR_LABEL_MISSING, RED_PASSES, STAGE_STOP_REASONS, UNCOMMITTED } from "../shared-node/stop-codes.mjs";
 import { refusalSummary, runSummary } from "../shared-node/run-summary.mjs";
 import { withUnitStatusMark } from "../shared-node/unit-status-mark.mjs";
 import { failedTheSameWay } from "../shared-node/failure-signature.mjs";
@@ -66,6 +66,7 @@ import { PROPOSABLE, ProposalRefused, parsedValue, readProposals, valueAt, withV
 import { APPROVAL_GATE, CONFIG_GATE, CONFIG_WAIT_LINE, TYPED_FALLBACKS, approvalQuestion, configQuestion } from "../shared-node/config-wait.mjs";
 import { MAX_TRIES } from "../shared-node/limits.mjs";
 import { JOB_ENV, isLongVerb, recordJobExit, runAsJob } from "../shared-node/long-job.mjs";
+import { changedSince, dirtyOids, treeRecord, withWritten, writtenDuring } from "../shared-node/leftovers.mjs";
 import { withRelaySum } from "../shared-node/relay-sum.mjs";
 import { VERB_CLASSES, ensureShim, humanCommand, isHelpLine, matchVerb, pbCommand, shaMismatchRemedy, typedCommand } from "../shared-node/verbs.mjs";
 
@@ -284,6 +285,7 @@ function claimRun({ root, kind, taskType, task, configHash, plan = { path: "", t
       stages: [], gates: {}, tests: {}, commits: [], retries: {},
       spend: { agents: 0, tokens: 0 }, stop: null, needsHuman: null,
       ...(guidance ? { guidance } : {}),
+      tree: treeRecord(dirtyOids(root)) ?? { at: null },
     });
   } catch (e) {
     rmSync(dir, { recursive: true, force: true });
@@ -1521,9 +1523,13 @@ const keyCommitted = (ledger, key) => (ledger.checkpoints ?? []).some((record) =
 // proves nothing about the change, and GREEN would chase it. Only a repeat of a key that committed has nothing to change.
 const redChangedNothing = (id, row) => `test ${id} changed nothing at RED, so it is still the placeholder or the test GREEN could not pass, and its failure proves nothing: write the real test in ${row.test_file} and list it. If something only another step or the human can change blocks it, say what in ambiguity. Nothing was committed`;
 
+// The step's own checks come first, so their refusals (and the recoveries some of them start) stand as they were; then
+// no change of the run may be left out of every step's list.
 function planFor({ step, key, root, path, ledger }, scope = null) {
   const alreadyCommitted = keyCommitted(ledger, key);
-  return orStop(path, { step, key }, COMMIT_PLAN_UNUSABLE, () => planCommit(root, artifactsDirOf(root), step, key, { alreadyCommitted, taskType: ledger.taskType, scope }));
+  const plan = orStop(path, { step, key }, COMMIT_PLAN_UNUSABLE, () => planCommit(root, artifactsDirOf(root), step, key, { alreadyCommitted, taskType: ledger.taskType, scope }));
+  assertNoUnlistedChange(root, path);
+  return plan;
 }
 
 function noChange({ step, key, path, record }, withEvidence) {
@@ -1594,12 +1600,14 @@ function commitPlan({ step, key, root, path, branch, record }, plan, head, evide
 function scopeFor({ step, key, root, ledger }) {
   if (!typesByPaths(step)) return null;
   const config = readTestConfig(root, ledger.configHash);
-  return { testDirectories: Object.values(config.runners).map(({ test_directory: directory }) => directory), role: parseKey(key).role };
+  return { testDirectories: allTestDirectories(config), role: parseKey(key).role };
 }
 
 // A step with no change runs no test. The tests run code in the repo, so what they could change is looked at again
 // before the commit.
 async function suiteCheckpoint(context) {
+  // A fix that already ran red keeps its verdict whatever the tree holds now, so it is refused before anything else.
+  if (context.step === "fix" && (context.ledger.tests?.redFixes ?? []).includes(context.key)) await fixJudgedOnce(context, async () => {});
   const plan = context.step === "fix" ? returnRefusalOfFix(context, () => planFor(context, scopeFor(context))) : planFor(context, scopeFor(context));
   if (plan === null) return noChange(context);
   const head = headOf(context.root);
@@ -1637,12 +1645,21 @@ function assertSelectable(config, rows) {
   if (row !== undefined) throw new CheckpointStopped(`runner ${row.runner_id} has no selector_template in test-config.json, so RED cannot speak for one test. Tell the human, who owns that file. pb stage fail clears this`);
 }
 
+// Every runner's test folder: a test step may change any of them. A repo's list of test files (tests/js_suite.py names the
+// JS files pytest runs) can sit in another runner's folder than the test it lists, and refusing it there left it
+// uncommitted (Task 115d, 2026-12-01).
+// Each row's runner is checked first, so a row naming no runner of the config is refused as before.
+function allTestDirectories(config, rows = []) {
+  for (const row of rows) testDirectoryOf(config, row);
+  return [...new Set(Object.values(config.runners).map(({ test_directory: directory }) => directory))];
+}
+
 function checkedRows({ step, key, root, path, ledger }) {
   const config = readTestConfig(root, ledger.configHash);
   const rows = testRows(config, artifactsDirOf(root), ledger.stage, ledger.tests?.renamed);
   assertRowsKept(rows, ledger, root);
   orStop(path, { step, key }, NO_SELECTOR_TEMPLATE, () => assertSelectable(config, rows));
-  return { rows, testDirectories: [...new Set(rows.map((row) => testDirectoryOf(config, row)))] };
+  return { rows, testDirectories: allTestDirectories(config, rows) };
 }
 
 // The commit before this task's first placeholders, so a re-run does not find its own placeholders there.
@@ -1714,7 +1731,7 @@ const withCutsRemoved = (root, sha) => (ledger) => {
 async function cutCheckpoint(context) {
   assertCutTestsGone(context.root, context.ledger);
   const config = readTestConfig(context.root, context.ledger.configHash);
-  const plan = planFor(context, { testDirectories: Object.values(config.runners).map(({ test_directory: directory }) => directory) });
+  const plan = planFor(context, { testDirectories: allTestDirectories(config) });
   if (plan === null) return noChange(context, withCutsRemoved(context.root, null));
   const own = (context.ledger.tests?.cut ?? []).map(({ selector }) => selector?.test_file).filter((file) => typeof file === "string");
   await requireSharedTestsPass(context, config, { paths: plan.paths, own, lead: "taking out a cut test" });
@@ -1874,7 +1891,7 @@ async function existingCoveredCheckpoint(context, config, row, claim) {
   }
   recordCycleRun(context, row, { ...record, passed: true });
   await requireEarlierTestsPass(context, config, id, "red");
-  const plan = planFor(context, { testDirectories: [testDirectoryOf(config, row)], testFile: row.test_file });
+  const plan = planFor(context, { testDirectories: allTestDirectories(config, [row]), testFile: row.test_file });
   if (plan !== null) await requireSharedTestsPass(context, config, { paths: plan.paths, own: [row.test_file], lead: earlierBrokenLead(id, "red") });
   const evidence = (sha) => (current) => {
     const withIt = withCovered(id, record, null, "existing")(sha)(current);
@@ -1927,7 +1944,7 @@ async function cycleCheckpoint(context) {
 // A GREEN that had to change its test's own file is a test that cannot pass as RED wrote it, when GREEN says so.
 function cyclePlan(context, config, row) {
   try {
-    return planFor(context, { testDirectories: [testDirectoryOf(config, row)], testFile: row.test_file });
+    return planFor(context, { testDirectories: allTestDirectories(config, [row]), testFile: row.test_file });
   } catch (e) {
     if (e instanceof OwnTestFileChanged) sendBackForOwnFile(context, row, e);
     throw e;
@@ -2066,7 +2083,7 @@ const earlierBrokenLead = (id, step) => (step === "green" ? `test ${id} passes, 
 // design), does not count; a run that ran no test in files that hold tests does. own: the files the step may change freely.
 async function requireSharedTestsPass(context, config, { paths, own, lead }) {
   const { root, path, ledger } = context;
-  const testDirectories = Object.values(config.runners).map(({ test_directory: directory }) => directory);
+  const testDirectories = allTestDirectories(config);
   const isTestFile = isTestFileOf(config);
   const shared = sharedChanges({ paths, own, testDirectories });
   const code = codeChanges({ paths, testDirectories });
@@ -2192,7 +2209,7 @@ async function refactorCheckpoint(context) {
   const rows = testRows(config, artifactsDirOf(root), ledger.stage, renamed);
   const byId = new Map(rows.map((row) => [row.test_id, row]));
   assertNamesAsDeclared(root, Object.entries(declared).flatMap(([renamedId, to]) => to.map(({ test_function, test_file }) => ({ test_id: renamedId, test_function, test_file: test_file ?? byId.get(renamedId)?.test_file }))).filter(({ test_file }) => typeof test_file === "string"));
-  const plan = planFor(context, { testDirectories: [...new Set(rows.map((row) => testDirectoryOf(config, row)))], role });
+  const plan = planFor(context, { testDirectories: allTestDirectories(config, rows), role });
   if (plan === null) return noChange(context);
   const head = headOf(root);
   const withRenames = (current) => renamedLedger(current, declared, rows);
@@ -2474,6 +2491,8 @@ async function stageFinish(args) {
   }
   const contract = loadStages(PLUGIN_ROOT);
   const artifactsDir = artifactsDirOf(root);
+  // Only a stage that would finish settles what it leaves uncommitted: missing evidence or a red suite says more first.
+  if (isStageActive(active) && active.stop === null && finishProblems(contract, readLedger(path), artifactsDir, headOf(root), () => readTestConfig(root, active.configHash)).length === 0) await settleUncommitted(root, path);
   const head = headOf(root);
   let missing = null;
   let suiteRed = null;
@@ -2505,6 +2524,63 @@ async function stageFinish(args) {
   if (missing !== null) throw new Refusal(`${missing}. The run stopped: pb stage fail clears it`);
   if (suiteRed !== null) throw new Refusal(suiteRed);
   return { ok: true, finished: true, ...finished, report: reportPathOf(root) };
+}
+
+// A stage never finishes with a change made during the run still uncommitted: pb task end would refuse the dirty tree, and
+// the session would commit it by hand (Task 115d, 2026-12-01). One a step listed is that step's work, which its own commit
+// missed (a retry that dropped it from its list): pb commits it here once the tests that use it pass. One no step listed
+// may be the human's, so pb never commits it: the run stops and names it.
+async function settleUncommitted(root, path) {
+  const { stage } = readLedger(path);
+  const { claimed, unclaimed } = uncommittedChanges(root, path, stage);
+  if (unclaimed.length > 0) {
+    const w = theseOrThis(unclaimed);
+    stopUncommitted(path, {
+      why: `${plainName(stage.name)}: ${unclaimed.join(", ")} changed during the run, and no step of this stage listed ${w.it}`,
+      detail: `${unclaimed.join(", ")} changed during the run and ${w.is} not committed, and no step of this stage attempt listed ${w.it}, so pb did not commit ${w.it} and the stage did not finish. pb never commits a change the finishing stage did not claim: it may be yours, or left by an attempt that was given up.`,
+      options: [
+        `If ${w.it} ${w.is} yours, commit ${w.it} yourself or move ${w.it} out of the repo, then tell the session to run pb stage fail, then pb status --action.`,
+        `If ${w.it} ${w.is} not, delete or undo ${w.it}, then tell the session to run pb stage fail, then pb status --action. The stage runs again and keeps every test already done.`,
+      ],
+    });
+  }
+  if (claimed.length === 0) return;
+  await commitClaimed(root, path, stage, claimed);
+}
+
+function stopUncommitted(path, { why, detail, options, output }) {
+  updateLedger(path, (ledger) => ({ ...ledger, stop: ledger.stop ?? { reason: `${UNCOMMITTED}: ${why}`, seq: ledger.seq + 1, code: UNCOMMITTED, why, detail, options, ...(output === undefined ? {} : { output }) } }));
+  throw new Refusal(`the run stopped: ${why}. ${detail}`);
+}
+
+// The tests that use the listed changes run first, as for any step's commit. A full suite this attempt ran on exactly this
+// tree still stands for the commit: it ran with these changes in the tree.
+async function commitClaimed(root, path, stage, paths) {
+  const w = theseOrThis(paths);
+  const failed = (text) => stopUncommitted(path, {
+    why: `${plainName(stage.name)}: ${paths.join(", ")}, which a step listed, could not be committed`,
+    detail: `A step of the run listed ${paths.join(", ")} and its commit did not take ${w.it}, so pb tried to commit ${w.it} as the stage ended, and could not: ${text}`.slice(0, 1200),
+    options: ["Read why in /pb-report and tell the session what to change: keep the change (fix what failed) or undo it. pb stage fail clears the stop, and the stage runs again."],
+    output: text,
+  });
+  try {
+    const ledger = readLedger(path);
+    const branch = currentBranch(root);
+    assertBranchNotProtected(loadGitConfigOrRefuse(root), root, branch, "commit");
+    await requireSharedTestsPass({ root, path, ledger }, readTestConfig(root, ledger.configHash), { paths, own: [], lead: `the changes ${plainName(stage.name)} left uncommitted` });
+    const head = headOf(root);
+    const tree = workingTreeOf(root);
+    const shown = paths.length > 3 ? `${paths.slice(0, 3).join(", ")} and ${paths.length - 3} more` : paths.join(", ");
+    const { sha } = commitPaths(root, { paths, message: `chore: commit ${shown}, which ${plainName(stage.name)} left uncommitted`, branch, head });
+    updateLedger(path, (current) => {
+      const full = current.tests?.full;
+      const stands = full?.head === head && typeof full.tree === "string" && full.tree === tree;
+      return { ...current, commits: [...current.commits, sha], ...(stands ? { tests: { ...current.tests, full: { ...full, head: sha } } } : {}) };
+    });
+  } catch (e) {
+    if (e instanceof Refusal || e instanceof CheckpointRefused || e instanceof CheckpointStopped || e instanceof CommitHookRefused || e instanceof TestRunRefused) failed(e.message);
+    throw e;
+  }
 }
 
 // The type a code-config return re-routed its task to, or null: a config step that found the task is no config change
@@ -4391,6 +4467,103 @@ function pathsOfArtifact(root, key) {
   return Array.isArray(artifact?.files_changed) ? [...new Set(artifact.files_changed.map((listed) => checkedPath(root, listed)))] : [];
 }
 
+// ---------- what a run leaves uncommitted (shared-node/leftovers.mjs) ----------
+
+// Every path a return of this run lists in files_changed, refused tries' returns too: a step that listed a file owns it.
+// With a stage attempt, only that attempt's returns: what pb stage finish commits is the finishing attempt's own work.
+function claimedPaths(root, attempt = null) {
+  const claimed = new Set();
+  let names;
+  try {
+    names = readdirSync(artifactsDirOf(root)).filter((name) => name.endsWith(".json"));
+  } catch {
+    return claimed;
+  }
+  for (const name of names) {
+    const key = name.slice(0, -".json".length);
+    if (attempt !== null && !ofAttempt(key, attempt)) continue;
+    for (const listed of pathsOfArtifact(root, key)) claimed.add(listed);
+  }
+  return claimed;
+}
+
+function ofAttempt(key, { name, attempt }) {
+  try {
+    const parts = parseKey(key);
+    return parts.stage === name && parts.attempt === attempt;
+  } catch {
+    return false;
+  }
+}
+
+// What the run accounts as no step's change: the tree pb run open found. A run opened before pb kept it takes the tree as
+// this call finds it, less every path a step listed, which stays the step's. null: too many dirty paths to keep a record.
+function treeAtOf(root, path) {
+  const kept = readLedger(path).tree;
+  if (kept !== undefined) return kept.at;
+  const claimed = claimedPaths(root);
+  const found = Object.fromEntries(Object.entries(dirtyOids(root)).filter(([listed]) => !claimed.has(listed)));
+  updateLedger(path, (current) => (current.tree !== undefined ? current : { ...current, tree: treeRecord(found) ?? { at: null } }));
+  return readLedger(path).tree.at;
+}
+
+// The changes made during the run that are not committed yet: those a step listed (claimed) and those none did (unclaimed).
+// attempt: count only that stage attempt's returns as claiming.
+function uncommittedChanges(root, path, attempt = null) {
+  const at = treeAtOf(root, path);
+  if (at === null) return { claimed: [], unclaimed: [] };
+  const claimed = claimedPaths(root, attempt);
+  const changed = changedSince(dirtyOids(root), at);
+  return { claimed: changed.filter((listed) => claimed.has(listed)), unclaimed: changed.filter((listed) => !claimed.has(listed)) };
+}
+
+// The verbs that run the project's tests: what a test run writes (a coverage or cache file the repo does not ignore) is no
+// step's change, so it joins what the run accounts for, and the next step is not refused over it.
+const TREE_ACCOUNTED_VERBS = new Set(["test", "checkpoint", "tdd recheck", "stage finish"]);
+
+async function accountingRunFiles(run) {
+  const root = findRunRoot(process.cwd());
+  const path = root === null ? null : ledgerPathOf(root);
+  const before = path !== null && hasTreeAccount(path) ? dirtyOids(root) : null;
+  try {
+    return await run();
+  } finally {
+    if (before !== null) accountWritten(root, path, before);
+  }
+}
+
+function hasTreeAccount(path) {
+  try {
+    const at = existsSync(path) ? readLedger(path).tree?.at : null;
+    return typeof at === "object" && at !== null;
+  } catch {
+    return false;
+  }
+}
+
+function accountWritten(root, path, before) {
+  try {
+    if (!existsSync(path)) return;
+    const after = dirtyOids(root);
+    const written = writtenDuring(before, after, claimedPaths(root));
+    if (written.length === 0) return;
+    updateLedger(path, (current) => (current.tree?.at ? { ...current, tree: { at: withWritten(current.tree.at, written, after) } } : current));
+  } catch {
+    // Keeping the account never fails the verb: at worst the next step names a file a test run wrote.
+  }
+}
+
+const theseOrThis = (paths) => (paths.length === 1 ? { it: "it", is: "is", was: "was" } : { it: "them", is: "are", was: "were" });
+
+// A step's change it did not list never lands in its commit and would stay uncommitted to the task's end, so the step is
+// refused and told to list it or put it back. A file a step listed, on any try, is that step's: a retry builds on it.
+function assertNoUnlistedChange(root, path) {
+  const { unclaimed } = uncommittedChanges(root, path);
+  if (unclaimed.length === 0) return;
+  const w = theseOrThis(unclaimed);
+  throw new Refusal(`${unclaimed.join(", ")} changed during the run and ${w.is} not listed by any step, so nothing was committed, and ${w.it} would stay uncommitted. If this step changed ${w.it} for the task, list ${w.it} in files_changed. If not, put ${w.it} back as ${w.it} ${w.was}. If the human changed ${w.it}, say so in ambiguity and leave ${w.it} as ${w.is}`);
+}
+
 // Where this stage's rollback refs live, under the unit's own ref prefix.
 const rollbackPrefix = (branch, stage) => `${unitRefPrefix(branch)}rollback/${stage}/`;
 
@@ -4721,7 +4894,7 @@ const REFUSALS = [Refusal, LedgerRefused, TestRunRefused, CheckpointRefused, Pla
 
 async function runVerb(name, args) {
   try {
-    const result = await VERBS[name](args);
+    const result = await (TREE_ACCOUNTED_VERBS.has(name) ? accountingRunFiles(() => VERBS[name](args)) : VERBS[name](args));
     clearHumanWait(name);
     clearCrash(name);
     return result;
