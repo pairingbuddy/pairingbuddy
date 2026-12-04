@@ -21,9 +21,10 @@ const SNAPSHOT = { ok: true, paths: PATHS, taskType: "new_feature", rolledBack: 
 const FULL_RED = { ok: true, key: "full", passed: false, runs: [{ runner: "fake", exitCode: 1, failures: [{ name: "t0", message: "AssertionError: {x} != {y}" }] }] };
 const FULL_GREEN = { ok: true, key: "full", passed: true, runs: [{ runner: "fake", exitCode: 0 }] };
 
-// Every stage that snapshots, with the commands of its snapshot step.
+// Every stage that snapshots, with the commands of its snapshot step. The safety net runs its suite in a step of its own
+// before it, so a long suite output never shares a relay with the snapshot.
 const SNAPSHOT_STAGES = [
-  ["code-safety-net", ["test --full", "snapshot"]],
+  ["code-safety-net", ["snapshot"]],
   ["code-scenarios", ["snapshot"]],
   ["intake", ["snapshot"]],
   ["pr-draft", ["snapshot"]],
@@ -31,12 +32,17 @@ const SNAPSHOT_STAGES = [
 ];
 
 // Answers every agent so the stage goes on; the snapshot step gets `snapshotRelay(commands, n)` for its n-th call.
-function standIn(snapshotRelay, { back } = {}) {
+function standIn(snapshotRelay, { back, suite } = {}) {
   let snapshots = 0;
+  let suites = 0;
   return async (prompt, { agentType, schema }) => {
     const pb_key = schema?.properties?.pb_key?.enum?.[0];
     if (agentType === "pairingbuddy:runner") {
       const commands = commandsOf(prompt);
+      if (suite && commands.length === 1 && commands[0] === "test --full") {
+        suites += 1;
+        return { pb_key, ...suite(suites) };
+      }
       if (commands.at(-1) === "snapshot") {
         snapshots += 1;
         return { pb_key, ...snapshotRelay(commands, snapshots) };
@@ -98,20 +104,21 @@ for (const [name, commands] of SNAPSHOT_STAGES) {
 // The live case, and the path #131 meant: the suite is red before the first fix, so the run goes back to the build.
 const SENT_BACK = { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, from: "code-safety-net", to: "code-tdd", problem: "the full suite fails before the first fix", nextAttempt: 5 }) };
 
-test("safety net: the live two-document relay with a red suite sends the run back to the build, spending no fix", async () => {
-  const relay = () => relayOf(FULL_RED, { ...SNAPSHOT, paths: ["cli/pb.mjs"], suiteRed: true });
-  const { calls, result } = await runScript(stagePath("code-safety-net"), { args: ARGS, agent: standIn(relay, { back: SENT_BACK }) });
+test("safety net: a red suite, then its snapshot, sends the run back to the build, spending no fix", async () => {
+  const relay = () => relayOf({ ...SNAPSHOT, paths: ["cli/pb.mjs"], suiteRun: true, suiteRed: true });
+  const { calls, result } = await runScript(stagePath("code-safety-net"), { args: ARGS, agent: standIn(relay, { back: SENT_BACK, suite: () => relayOf(FULL_RED) }) });
 
   assert.equal(result.sentBack, "code-tdd", JSON.stringify(result));
-  assert.deepEqual(calls.map(({ opts }) => opts.agentType), ["pairingbuddy:runner", "pairingbuddy:runner"], "no lens, fix or docs agent");
+  assert.deepEqual(calls.map(({ opts }) => opts.agentType), ["pairingbuddy:runner", "pairingbuddy:runner", "pairingbuddy:runner"], "the suite, the snapshot and the send-back: no lens, fix or docs agent");
 });
 
-test("safety net: a suite cut off as a job, then relayed with the snapshot, still sends a red run back", async () => {
+test("safety net: a suite cut off as a job, then run again, still sends a red run back", async () => {
   const stillRunning = { cli_exit_code: 75, cli_output: "pb: still running: pb test --full (job 0123456789abcdef, started 2026-12-03T08:07:36.950Z). Nothing was lost: run the same command again to wait for it." };
-  const relay = (_commands, n) => (n === 1 ? stillRunning : relayOf(FULL_RED, { ...SNAPSHOT, suiteRed: true }));
-  const { calls, result } = await runScript(stagePath("code-safety-net"), { args: ARGS, agent: standIn(relay, { back: SENT_BACK }) });
+  const suite = (n) => (n === 1 ? stillRunning : relayOf(FULL_RED));
+  const relay = () => relayOf({ ...SNAPSHOT, suiteRun: true, suiteRed: true });
+  const { calls, result } = await runScript(stagePath("code-safety-net"), { args: ARGS, agent: standIn(relay, { back: SENT_BACK, suite }) });
 
-  assert.deepEqual(runnerCommands(calls).slice(0, 2), [["test --full", "snapshot"], ["test --full", "snapshot"]]);
+  assert.deepEqual(runnerCommands(calls).slice(0, 3), [["test --full"], ["test --full"], ["snapshot"]]);
   assert.equal(result.sentBack, "code-tdd", JSON.stringify(result));
 });
 

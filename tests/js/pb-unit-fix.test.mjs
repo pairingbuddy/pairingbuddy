@@ -12,6 +12,7 @@ import { writeLedger } from "../../shared-node/ledger.mjs";
 import { baseLedger } from "./ledger-fixture.mjs";
 import { env, makeRepo, pbWithEnv } from "./cli-repo-fixture.mjs";
 import { installGhShim, viewEnv, FAKE_PR_URL } from "./gh-shim-fixture.mjs";
+import { pbJson } from "./pb-json.mjs";
 
 const git = (repo, ...args) => execFileSync("git", args, { cwd: repo.dir, env: env(), encoding: "utf8" }).trim();
 const commit = (repo, file) => {
@@ -45,7 +46,7 @@ describe("unit fix", () => {
     const unit = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), "utf8"));
     assert.deepEqual([unit.branch, unit.base, unit.baseSha, unit.pr, unit.fixOf], ["feat/x", "main", head, { url: FAKE_PR_URL, commented: true }, FAKE_PR_URL]);
     assert.equal(status.code, 0, status.stderr);
-    assert.deepEqual(JSON.parse(status.stdout), { ok: true, status: "current", base: "main", baseSha: head, adopted: [early] });
+    assert.deepEqual(pbJson(status.stdout), { ok: true, status: "current", base: "main", baseSha: head, adopted: [early] });
     assert.equal(targetBranch({ pr: { base_branch: "develop" } }, unit), "main", "the PR keeps its own base");
   });
 
@@ -63,7 +64,7 @@ describe("unit fix", () => {
     const status = pbPr({}, "unit", "status");
 
     assert.equal(status.code, 0, status.stderr);
-    assert.equal(JSON.parse(status.stdout).status, "reconciled");
+    assert.equal(pbJson(status.stdout).status, "reconciled");
     const unit = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), "utf8"));
     const rebasedHead = git(repo, "rev-parse", "HEAD");
     assert.notEqual(rebasedHead, head, "the PR's commit was rebased");
@@ -90,7 +91,7 @@ describe("unit fix", () => {
     const published = pbPr({ headRefOid: head }, "publish");
 
     assert.equal(published.code, 0, published.stderr);
-    assert.equal(JSON.parse(published.stdout).result, "published");
+    assert.equal(pbJson(published.stdout).result, "published");
     assert.equal(git(repo, "rev-parse", "origin/feat/x"), rebasedHead, "the remote branch is the rebased one");
     assert.notEqual(rebasedHead, head);
   });
@@ -111,7 +112,7 @@ describe("unit fix", () => {
     const asked = pbPr({ headRefOid: head }, "gate", "eval");
 
     assert.equal(asked.code, 0, asked.stderr);
-    const result = JSON.parse(asked.stdout);
+    const result = pbJson(asked.stdout);
     assert.equal(result.result, "needs-human-command");
     assert.equal(result.gate, "G:publish");
     for (const sha of [head, rebasedHead, moved]) assert.ok(result.reason.includes(sha.slice(0, 7)), `names ${sha.slice(0, 7)}: ${result.reason}`);

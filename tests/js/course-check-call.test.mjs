@@ -15,6 +15,7 @@ import { buildLabel } from "../../shared-node/labels.mjs";
 const REPO = fileURLToPath(new URL("../../", import.meta.url));
 const WRAPPER_STAGE = [
   "export const meta = { name: 'course-check-wrapper', description: 'test wrapper' };",
+  "// pb-inline-module shared-node/relay-sum.mjs",
   "// pb-inline-module shared-node/keys.mjs",
   "// pb-inline-module shared-node/labels.mjs",
   "",

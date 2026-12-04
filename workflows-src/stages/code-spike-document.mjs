@@ -1,5 +1,6 @@
 export const meta = { name: 'code-spike-document', description: 'Internal stage, started by the coding skill inside a run. Do not call it directly: use /pairingbuddy:code' };
 
+// pb-inline-module shared-node/relay-sum.mjs
 // pb-inline-module shared-node/keys.mjs
 // pb-inline-module shared-node/labels.mjs
 // pb-inline-module shared-node/lens-merge.mjs
@@ -92,6 +93,6 @@ const lensResult = await lensAttack({
 const stopped = await fixStop(stage, lensResult, nextRound());
 if (stopped !== null) return stopped;
 
-const runner = await runCommands(stage, ['spike write', 'stage finish'], { round: nextRound() });
+const end = await endStage(stage, ['spike write', 'stage finish'], { round: nextRound() });
 
-return { started: true, ...endState(lensResult, result), pbKey, label, snapshot, lensAttack: lensResult, runner };
+return { started: true, ...endState(lensResult, result), pbKey, label, snapshot, lensAttack: lensResult, ...endOutcome(end) };

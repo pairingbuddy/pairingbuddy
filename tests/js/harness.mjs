@@ -284,7 +284,28 @@ const BOOTSTRAP = `(function (bridge, metaJson, argsJson, spentJson) {
     );
 })`;
 
-export async function runScript(path, { args, agent, workflow, spent } = {}) {
+// pb's own finish document, as pb prints it for a stage that finished. A stand-in runner written before stages checked
+// their end replied to stage finish with no such document; with pbFinish (the default) the harness adds the one pb
+// would have printed to a relay that exits 0 and lacks it, so those stand-ins stay true to pb. Tests of how a stage
+// ends pass pbFinish: false and answer stage finish themselves.
+const FINISH_LINE = /(?:^|\s)stage finish$/;
+const RETURN_KEY_LINE = /^Return pb_key exactly as: (\S+)$/m;
+
+function withPbFinish(prompt, opts, result) {
+  if (opts.agentType !== "pairingbuddy:runner" || result === null || typeof result !== "object") return result;
+  const commands = (/<commands>\n([\s\S]*?)\n<\/commands>/.exec(prompt)?.[1] ?? "").split("\n");
+  if (!FINISH_LINE.test(commands.at(-1) ?? "")) return result;
+  // A stand-in that answered the finish with an empty object took it for done.
+  if (result.cli_exit_code === undefined && result.cli_output === undefined) return withPbFinish(prompt, opts, { ...result, cli_exit_code: 0, cli_output: "" });
+  if (result.cli_exit_code !== 0) return result;
+  const output = typeof result.cli_output === "string" ? result.cli_output : "";
+  if (/"finished"\s*:/.test(output)) return result;
+  const stage = RETURN_KEY_LINE.exec(prompt)?.[1]?.split(".")[0];
+  const finish = JSON.stringify({ ok: true, finished: true, stage, attempt: 1 });
+  return { ...result, cli_output: output === "" ? finish : `${output}\n${finish}` };
+}
+
+export async function runScript(path, { args, agent, workflow, spent, pbFinish = true } = {}) {
   const source = readFileSync(path, "utf8");
   const { meta, body } = parseMeta(source);
   const calls = [];
@@ -313,7 +334,8 @@ export async function runScript(path, { args, agent, workflow, spent } = {}) {
       }
       if (!agent) fail("agent() was called but no agent responder was supplied");
       calls.push({ prompt, opts });
-      const result = await agent(prompt, opts);
+      const answered = await agent(prompt, opts);
+      const result = pbFinish ? withPbFinish(prompt, opts, answered) : answered;
       if (opts.schema !== undefined && result !== null && (typeof result !== "object" || Array.isArray(result))) {
         fail("agent() with a schema must return an object");
       }

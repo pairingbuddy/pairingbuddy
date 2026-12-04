@@ -1,5 +1,6 @@
 export const meta = { name: 'code-tdd', description: 'Internal stage, started by the coding skill inside a run. Do not call it directly: use /pairingbuddy:code' };
 
+// pb-inline-module shared-node/relay-sum.mjs
 // pb-inline-module shared-node/keys.mjs
 // pb-inline-module shared-node/labels.mjs
 // pb-inline-module shared-node/lens-merge.mjs
@@ -322,6 +323,11 @@ async function finishStage(state) {
   let finish = await runStep(['stage finish']);
   for (let round = 1; round < MAX_FINISHES; round += 1) {
     const printed = finish.result.cli_exit_code === 0 ? relayedJson(finish.result.cli_output) : null;
+    // A finish whose answer the runner lost or changed is asked again: pb says the same, and a finished stage says so.
+    if (finish.result.cli_exit_code === 0 && printed === null) {
+      finish = await runStep(['stage finish']);
+      continue;
+    }
     if (Array.isArray(printed?.reopened) && printed.reopened.length > 0) {
       for (const id of printed.reopened) {
         await greenThenSentBack(id, state, testsArtifact, null, await greenStep(id, testsArtifact, reopenedText(printed.evidence)));
@@ -396,7 +402,9 @@ async function recordStop(reason) {
 // recheckFirst), so no other step's check of the closed tests is refused for that red. Returns the state after it.
 async function recheckFirst(state) {
   if (state.recheckFirst !== true) return state;
-  const { result } = await runStep(['tdd recheck']);
+  let { result } = await runStep(['tdd recheck']);
+  // An answer the runner lost or changed is asked for again: pb's recheck says the same of the same tree.
+  if (result.cli_exit_code === 0 && relayedJson(result.cli_output) === null) ({ result } = await runStep(['tdd recheck'], { item: 'recheck-again' }));
   const printed = result.cli_exit_code === 0 ? relayedJson(result.cli_output) : null;
   for (const id of Array.isArray(printed?.reopened) ? printed.reopened : []) reopenedWhy[id] = reopenedText(printed.evidence);
   return readState();
@@ -418,8 +426,8 @@ try {
   tests = idsOf(created);
   await runCycles(tests, state, artifactPathOf(created.pbKey), refactors);
   tests = await closeGaps(state, created, refactors);
-  const runner = await finishStage(state);
-  return { started: true, stopReason: null, spawned, tests, covered, lightReviews, runner };
+  const end = await settleEnd(stage, await finishStage(state), { spawn: spawnStop });
+  return { started: true, stopReason: null, spawned, tests, covered, lightReviews, ...endOutcome(end) };
 } catch (error) {
   if (!(error instanceof StageHalted)) throw error;
   const runner = await recordStop(error.message);

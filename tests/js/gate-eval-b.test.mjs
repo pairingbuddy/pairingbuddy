@@ -26,6 +26,7 @@ import { fullQuestion, gateQuestion } from "../../shared-node/gates.mjs";
 import { readLedger, updateLedger, writeLedger } from "../../shared-node/ledger.mjs";
 import { COMMIT_FAILED } from "../../shared-node/verbs.mjs";
 import { fixture, recordedAnswer, sha256, SESSION } from "./tap-fixture.mjs";
+import { pbJson } from "./pb-json.mjs";
 
 const AGENT_BUDGET = "agent-budget";
 
@@ -114,7 +115,7 @@ function stageCall(repo, stage, mode = "default") {
   };
 }
 
-const decisionOf = (result) => (result.stdout === "" ? null : JSON.parse(result.stdout).hookSpecificOutput);
+const decisionOf = (result) => (result.stdout === "" ? null : pbJson(result.stdout).hookSpecificOutput);
 
 function assertNotDenied(result) {
   assert.equal(result.code, 0, `the hook exits 0: ${result.stderr}`);
@@ -132,7 +133,7 @@ function gateEval(repo, mode = "default", { hookEnv, cliEnv } = {}) {
   assertNotDenied(runGate(repo, mainBash(repo, evalCommand(repo), mode), { env: hookEnv }));
   const result = runPb(repo, ["gate", "eval"], { env: cliEnv });
   assert.equal(result.code, 0, `pb gate eval exits 0, stdout ${result.stdout}, stderr ${result.stderr}`);
-  return JSON.parse(result.stdout);
+  return pbJson(result.stdout);
 }
 
 function assertAsks(output, gate = TASK_END) {
@@ -219,7 +220,7 @@ describe("a human's stop sets ledger.stop", () => {
   test("gate eval asks the human whether to go on, as a question, with the approve line as the fallback", () => {
     const repo = stopped();
 
-    const output = JSON.parse(runPb(repo).stdout);
+    const output = pbJson(runPb(repo).stdout);
 
     assert.equal(output.result, "needs-human");
     assert.equal(output.gate, G_FIRST);
@@ -234,7 +235,7 @@ describe("a human's stop sets ledger.stop", () => {
   test("the next action sends the session to gate eval, which asks, not to a ! line", () => {
     const repo = stopped();
 
-    const { action } = JSON.parse(runPb(repo, ["status", "--action"]).stdout);
+    const { action } = pbJson(runPb(repo, ["status", "--action"]).stdout);
 
     assert.match(action, /gate eval/, action);
     assert.doesNotMatch(action, /type .*human approve/, action);
@@ -242,16 +243,16 @@ describe("a human's stop sets ledger.stop", () => {
 
   test("while the go-on question waits, the next action asks it exactly, past the stop", () => {
     const repo = stopped();
-    const { question } = JSON.parse(runPb(repo).stdout);
+    const { question } = pbJson(runPb(repo).stdout);
 
-    const { action } = JSON.parse(runPb(repo, ["status", "--action"]).stdout);
+    const { action } = pbJson(runPb(repo, ["status", "--action"]).stdout);
 
     assert.ok(action.includes(JSON.stringify({ questions: [question] })), action);
   });
 
   test("the human's Go on, recorded by the tap, approves the gate and lifts their stop", () => {
     const repo = stopped();
-    const { question } = JSON.parse(runPb(repo).stdout);
+    const { question } = pbJson(runPb(repo).stdout);
 
     runTap(repo, recordedAnswer(repo, question, "Go on"));
 
@@ -263,7 +264,7 @@ describe("a human's stop sets ledger.stop", () => {
 
   test("the human's Stay stopped, recorded by the tap, keeps the stop and asks no more", () => {
     const repo = stopped();
-    const { question } = JSON.parse(runPb(repo).stdout);
+    const { question } = pbJson(runPb(repo).stdout);
 
     runTap(repo, recordedAnswer(repo, question, "Stay stopped"));
 
@@ -275,7 +276,7 @@ describe("a human's stop sets ledger.stop", () => {
 
   test("typed words at the go-on question change nothing, and the tap says to pick one of the listed answers", () => {
     const repo = stopped();
-    const { question } = JSON.parse(runPb(repo).stdout);
+    const { question } = pbJson(runPb(repo).stdout);
 
     const tapped = runTap(repo, recordedAnswer(repo, question, "keep going please"));
 
@@ -886,7 +887,7 @@ describe("code-scenarios and G:scenarios on the real contract", () => {
     const { repo, asked } = askedAtScenarios({ ambiguity: "Which path?" });
     redo(repo, asked, { [asked.question.question]: { notes: "The retry path" } });
 
-    assert.equal(JSON.parse(runPb(repo, ["status"]).stdout).next.attempt, 2);
+    assert.equal(pbJson(runPb(repo, ["status"]).stdout).next.attempt, 2);
     const call = stageCall(repo, SCENARIOS);
     assertDenied(runGate(repo, call), /Use attempt 2/);
 

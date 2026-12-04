@@ -20,6 +20,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { readLedger, updateLedger, writeLedger } from "../../shared-node/ledger.mjs";
+import { pbJson } from "./pb-json.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 const CLI = join(ROOT, "cli", "pb.mjs");
@@ -128,7 +129,7 @@ const step = (repo, name, key) => pb(repo, "checkpoint", "--step", name, "--from
 
 function assertPasses(result) {
   assert.equal(result.code, 0, `succeeds, stderr: ${result.stderr}`);
-  return JSON.parse(result.stdout);
+  return pbJson(result.stdout);
 }
 
 function assertRefused(repo, seed, result, pattern, code = 1) {

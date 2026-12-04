@@ -1,5 +1,6 @@
 export const meta = { name: 'intake', description: 'Internal stage, started by the coding skill inside a run. Do not call it directly: use /pairingbuddy:code' };
 
+// pb-inline-module shared-node/relay-sum.mjs
 // pb-inline-module shared-node/keys.mjs
 // pb-inline-module shared-node/labels.mjs
 // pb-inline-module shared-node/lens-merge.mjs
@@ -68,6 +69,6 @@ if (stopped !== null) return stopped;
 
 // The full suite before the task changes anything: the baseline later runs are judged against, so a failure that was
 // already there never rolls back a fix or blocks the task.
-const runner = await runCommands(stage, ['test --baseline', 'stage finish'], { round: 2 });
+const end = await endStage(stage, ['test --baseline', 'stage finish'], { round: 2 });
 
-return { started: true, ...endState(lensResult, result), pbKey, label, snapshot, lensAttack: lensResult, runner };
+return { started: true, ...endState(lensResult, result), pbKey, label, snapshot, lensAttack: lensResult, ...endOutcome(end) };
