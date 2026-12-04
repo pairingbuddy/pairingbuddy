@@ -10,7 +10,8 @@ import { writeLedger } from "../../shared-node/ledger.mjs";
 import { baseLedger, withIntake } from "./ledger-fixture.mjs";
 import { ROOT, env, makeRepo, pb } from "./cli-repo-fixture.mjs";
 import { keepLocalThroughTap, readUnitRecord } from "./publish-fixture.mjs";
-import { ledgerFile, publishRun } from "./publishable-unit-fixture.mjs";
+import { FAKE_PR_URL } from "./gh-shim-fixture.mjs";
+import { changeLedger, ledgerFile, publishRun, publishUnit } from "./publishable-unit-fixture.mjs";
 
 const NET = "code-safety-net";
 const REPORT_TEXT = "<!doctype html><title>Task 31</title><p>What changed, kept for the human.</p>\n";
@@ -171,4 +172,22 @@ test("ended-run-reports-remain-after-worktree-removal", () => {
   assert.equal(existsSync(worktree), false, "the worktree directory no longer exists");
   assert.equal(readFileSync(join(keptRunIn(repo.rootDir), "ledger.json"), "utf8"), ledgerText, "the ended run's ledger is still in the root's .pairingbuddy/");
   assert.equal(readFileSync(join(keptRunIn(repo.rootDir), "artifacts", "code-config.fix.-.r1.a1.json"), "utf8"), '{"scenarios":[]}', "its returns are still there too");
+});
+
+test("reports-kept-after-pb-publish-removes-worktree", () => {
+  const unit = publishRun({ approve: true });
+  const { repo } = unit;
+  const runId = "publish-run-kept";
+  changeLedger(repo, () => ({ runId }));
+  const { branch, baseSha, worktree } = readUnitRecord(repo);
+  assert.equal(worktree, repo.dir, "setup: the publish run runs in the worktree pb unit open made");
+
+  const { result } = publishUnit(unit);
+
+  assert.equal(result.code, 0, `pb publish: ${result.stderr}`);
+  assert.equal(existsSync(worktree), false, "pb publish removed the unit's worktree");
+  const kept = join(repo.rootDir, ".pairingbuddy", "reports", "runs", runId);
+  assert.equal(JSON.parse(readFileSync(join(kept, "ledger.json"), "utf8")).kind, "publish", "the publish run's ledger is in the root's .pairingbuddy/reports/runs");
+  const { endedAt: _endedAt, ...named } = JSON.parse(readFileSync(join(kept, "kept.json"), "utf8"));
+  assert.deepEqual(named, { unit: `${branch} ${baseSha}`, prUrl: FAKE_PR_URL }, "its kept.json names the unit and the PR url");
 });
