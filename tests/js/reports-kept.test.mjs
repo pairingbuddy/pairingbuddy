@@ -162,12 +162,13 @@ test("reports-remain-after-unit-end-removes-worktree", () => {
 
 test("ended-run-reports-remain-after-worktree-removal", () => {
   const { repo, ledgerText } = finishedRunInWorktree();
+  const worktree = repo.dir;
   const result = pb(repo, "task", "end");
   assert.equal(result.code, 0, `setup: pb task end from the worktree: ${result.stderr}`);
 
-  execFileSync("git", ["worktree", "remove", "--force", repo.dir], { cwd: repo.rootDir, env: env() });
+  execFileSync("git", ["worktree", "remove", "--force", worktree], { cwd: repo.rootDir, env: env() });
 
-  assert.equal(existsSync(repo.dir), false, "the worktree directory no longer exists");
+  assert.equal(existsSync(worktree), false, "the worktree directory no longer exists");
   assert.equal(readFileSync(join(keptRunIn(repo.rootDir), "ledger.json"), "utf8"), ledgerText, "the ended run's ledger is still in the root's .pairingbuddy/");
   assert.equal(readFileSync(join(keptRunIn(repo.rootDir), "artifacts", "code-config.fix.-.r1.a1.json"), "utf8"), '{"scenarios":[]}', "its returns are still there too");
 });
