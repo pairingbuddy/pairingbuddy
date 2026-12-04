@@ -168,3 +168,83 @@ describe("a suite already red when the safety net starts", () => {
     assert.match(stop.options.join(" "), /do not try to fix pb/i);
   });
 });
+
+// The live stop of 2026-12-04: the suite was red at the start, but the runner relayed the snapshot without its suiteRed,
+// so the review ran, the docs commit was refused, and the stage was left active. Every way the runner can slip on a red
+// start, with the stage's fixes used or not and docs that change a file or none, ends in a send-back to the build (or a
+// stop pb holds), never a stage left active, and never with a docs edit left in the tree.
+describe("a red start whatever the runner relays", { concurrency: 8 }, () => {
+  const SUM = "pbSum";
+  const SLIPS = {
+    none: () => undefined,
+    // The live slip: the snapshot cut after its path list, sum and all, on its first relay.
+    "snapshot cut short once": (commands, relay, n) => {
+      if (commands.at(-1) !== "snapshot" || n > 1 || relay.cli_exit_code !== 0) return undefined;
+      const doc = JSON.parse(relay.cli_output);
+      return { ...relay, cli_output: JSON.stringify({ [SUM]: doc[SUM], ok: true, paths: doc.paths }) };
+    },
+    // Worse than live: every snapshot relayed with no sum and no word of the suite, so the stage cannot tell.
+    "snapshot stripped every time": (commands, relay) => {
+      if (commands.at(-1) !== "snapshot" || relay.cli_exit_code !== 0) return undefined;
+      const { [SUM]: _s, suiteRed: _r, suiteRun: _u, ...doc } = JSON.parse(relay.cli_output);
+      return { ...relay, cli_output: JSON.stringify(doc) };
+    },
+    // The suite's long output relayed as a summary.
+    "suite relayed as words": (commands, relay) => (commands.length === 1 && commands[0] === "test --full" && relay.cli_exit_code === 0 ? { ...relay, cli_output: "The suite ran; some tests failed." } : undefined),
+    // The finish's answer lost.
+    "finish relay lost": (commands, relay) => (commands.at(-1) === "stage finish" && relay.cli_exit_code === 0 ? { ...relay, cli_output: "" } : undefined),
+  };
+  const FIXES_USED = { "no fix used": [], "all five fixes used": [1, 2, 3, 4, 5] };
+  const DOCS = { "docs change a file": true, "docs change nothing": false };
+
+  const redRepo = (rollbacks) => {
+    const repo = reviewRepo();
+    repo.write("CHANGELOG.md", "# Changelog\n");
+    repo.write("tests/a.mjs", "broken t0\n");
+    git(repo.dir, "add", ".");
+    git(repo.dir, "commit", "-q", "-m", "test: a shared fixture change that broke t0");
+    const ledger = repo.ledger();
+    writeLedger(join(repo.dir, ".pairingbuddy", "run", "task", "ledger.json"), {
+      ...ledger,
+      fixes: { ...(ledger.fixes ?? {}), rollbacks: rollbacks.map((n) => ({ key: `${SAFETY_NET}.fix.g1.r${n + 1}.a1`, kind: "red", ref: `refs/pairingbuddy/rollback/${n}`, sha: "1".repeat(40), base: "0".repeat(40) })) },
+    });
+    return repo;
+  };
+
+  for (const [slipName, slip] of Object.entries(SLIPS)) {
+    for (const [usedName, used] of Object.entries(FIXES_USED)) {
+      for (const [docsName, docsWrite] of Object.entries(DOCS)) {
+        test(`${slipName}, ${usedName}, ${docsName}: back to the build, nothing left in the tree`, async () => {
+          const repo = redRepo(used);
+          const act = (role) => {
+            if (role === "lens") return { ambiguity: null, not_checked: null, findings: [] };
+            if (role === "update-documentation") {
+              if (!docsWrite) return { ambiguity: "", notes: "", commit_subject: "docs: nothing to add", files_changed: [], no_change_reason: "no doc names this" };
+              repo.write("CHANGELOG.md", "# Changelog\n\n- the change\n");
+              return { ambiguity: "", notes: "", commit_subject: "docs: the change", files_changed: ["CHANGELOG.md"] };
+            }
+            throw new Error(`unexpected agent ${role}`);
+          };
+          const real = agents(repo, act);
+          const seen = {};
+          const agent = async (prompt, opts) => {
+            const relay = await real(prompt, opts);
+            if (opts.agentType !== "pairingbuddy:runner" || relay === null) return relay;
+            const commands = blockOf(prompt, "commands").split("\n").map((line) => line.replace(/^node \S+ /, ""));
+            const words = commands.join(" && ");
+            seen[words] = (seen[words] ?? 0) + 1;
+            return slip(commands, relay, seen[words]) ?? relay;
+          };
+
+          const { result } = await runScript(STAGE_SCRIPT, { args: { attempt: 1, pluginRoot: ROOT, task: { description: "the change" } }, agent });
+
+          const ledger = repo.ledger();
+          assert.ok(ledger.stage.status !== "active" || ledger.stop !== null, `the stage is never left active with nothing recorded: ${JSON.stringify({ stage: ledger.stage, stopReason: result.stopReason })}`);
+          assert.equal(ledger.stop, null, `a red start is the build's to mend, not a stop: ${JSON.stringify(ledger.stop)}`);
+          assert.equal(result.sentBack, "code-tdd", JSON.stringify({ stopReason: result.stopReason, sentBack: result.sentBack }));
+          assert.equal(git(repo.dir, "status", "--porcelain", "--", "CHANGELOG.md"), "", "no docs edit is left in the tree");
+        });
+      }
+    }
+  }
+});

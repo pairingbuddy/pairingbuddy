@@ -1,5 +1,6 @@
 export const meta = { name: 'code-refactor-apply', description: 'Internal stage, started by the coding skill inside a run. Do not call it directly: use /pairingbuddy:code' };
 
+// pb-inline-module shared-node/relay-sum.mjs
 // pb-inline-module shared-node/keys.mjs
 // pb-inline-module shared-node/labels.mjs
 // pb-inline-module shared-node/limits.mjs
@@ -123,8 +124,8 @@ try {
     phase(step.role);
     await untilAccepted(step);
   }
-  const runner = await runStep(['stage finish']);
-  return { started: true, stopReason: null, spawned, steps: steps.map(({ item }) => item), runner };
+  const end = await settleEnd(stage, await runStep(['stage finish']), { spawn: spawnStop });
+  return { started: true, stopReason: null, spawned, steps: steps.map(({ item }) => item), ...endOutcome(end) };
 } catch (error) {
   if (!(error instanceof StageHalted)) throw error;
   const runner = await recordStop(error.message);

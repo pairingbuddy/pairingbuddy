@@ -44,9 +44,10 @@ function isCutOff(relay) {
 }
 
 // The command that was cut off: the runner stops at the first command that exits non-zero, and each command before it
-// printed one JSON line, so the cut-off one is the next. A relay with no line to count starts again from the first.
+// printed one JSON line, so the cut-off one is the next. A relay with no line to count starts again from the first. A line
+// the runner changed still shows its command ran, so it counts.
 function cutOffIndex(relay, count) {
-  const printed = relayedJsons(relay.cli_output).filter((doc) => doc?.ok === true).length;
+  const printed = parsedJsons(relay.cli_output).filter((doc) => doc?.ok === true).length;
   return Math.min(printed, count - 1);
 }
 
@@ -97,3 +98,62 @@ async function fixStop(stage, lensResult, round) {
   const runner = await runCommands(stage, [`stage stop ${reason}`], { round });
   return { ...early, runner };
 }
+
+// ---------- how every stage ends ----------
+// A stage's workflow never returns with its stage still active: pb then shows "its workflow ended without finishing", and
+// a restart takes the same path (live safety net, 2026-12-04: the docs commit was refused for a red suite, the runner
+// stopped there, and the stage returned as if it had finished). Its last step ends in pb's finish of this stage, a stop pb
+// recorded, or a send-back.
+// A commit or a finish pb refused for a failing full suite.
+const END_TESTS_FAILED = /^pb: the tests failed, so (?:nothing was committed|the stage cannot finish)/m;
+const END_RUN_STOPPED = /^pb: the run (?:has )?stopped/m;
+
+// Whether a relay holds pb's finish of this stage.
+function finishedIn(relay, stage) {
+  if (relay?.cli_exit_code !== 0) return false;
+  const doc = relayedJson(relay.cli_output ?? '');
+  return doc?.ok === true && doc.finished === true && doc.stage === stage;
+}
+
+const isRefusalRelay = (relay) => Number.isInteger(relay?.cli_exit_code) && relay.cli_exit_code !== 0 && /^pb: /m.test(relay.cli_output ?? '');
+
+// A red suite at the stage's end: the run goes back to the stage before it when pb finds that stage left it red (the
+// build), else the stage stops as tests-red, since no fix of this stage may land on a red suite.
+async function suiteRedEnd(stage, { round, spawn }) {
+  const back = await runCommands(stage, ['stage back'], { round, item: 'end-back', spawn });
+  const printed = back.result?.cli_exit_code === 0 ? relayedJson(back.result.cli_output ?? '') : null;
+  if (printed?.ok === true && printed.stop === undefined && typeof printed.to === 'string') return { runner: back, stopReason: null, sentBack: printed.to };
+  if (printed?.ok === true && printed.stop !== undefined) return { runner: back, stopReason: 'step-failed' };
+  // pb refused the send-back: tests-red. A reply it could not read says nothing of the suite.
+  const reason = unusableReplyStop(back.result) === 'relay-unread' ? 'relay-unread' : 'tests-red';
+  const stop = await runCommands(stage, [`stage stop ${reason}`], { round, item: 'end-stop', spawn });
+  return { runner: stop, stopReason: reason };
+}
+
+// What a stage's last runner call ended in, settled so pb has it: { runner, stopReason, sentBack? }. stopReason is null
+// for a finished stage or a send-back, 'run-stopped' when pb already holds the stop, else the stop this records. A relay
+// with no finish in it (exit 0, the runner lost or changed pb's words) asks pb to finish once more: a stage that finished
+// says so again, and one that did not finishes now.
+async function settleEnd(stage, runner, { round = 1, spawn = pbAgent } = {}) {
+  if (finishedIn(runner.result, stage)) return { runner, stopReason: null };
+  let last = runner;
+  if (!isRefusalRelay(last.result)) {
+    last = await runCommands(stage, ['stage finish'], { round, item: 'finish-again', spawn });
+    if (finishedIn(last.result, stage)) return { runner: last, stopReason: null };
+  }
+  const output = last.result?.cli_output ?? '';
+  if (isRefusalRelay(last.result) && END_RUN_STOPPED.test(output)) return { runner: last, stopReason: 'run-stopped' };
+  if (isRefusalRelay(last.result) && END_TESTS_FAILED.test(output)) return suiteRedEnd(stage, { round, spawn });
+  // A finish pb refused is a step that failed; one whose reply never came through, twice, is a reply it could not read.
+  const reason = unusableReplyStop(last.result);
+  const stop = await runCommands(stage, [`stage stop ${reason}`], { round, item: 'end-stop', spawn });
+  return { runner: stop, stopReason: reason };
+}
+
+// Runs a stage's last step (its commands end in stage finish) and settles how it ended.
+async function endStage(stage, commands, { round = 1, spawn = pbAgent } = {}) {
+  return settleEnd(stage, await runCommands(stage, commands, { round, spawn }), { round, spawn });
+}
+
+// The fields a stage's return takes from how it ended: its last runner, the stop (when there is one) and the send-back.
+const endOutcome = (end) => ({ runner: end.runner, ...(end.stopReason === null ? {} : { stopReason: end.stopReason }), ...(end.sentBack === undefined ? {} : { sentBack: end.sentBack }) });

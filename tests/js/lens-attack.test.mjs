@@ -17,6 +17,7 @@ import { buildReport } from "../../shared-node/stage-run.mjs";
 const REPO = fileURLToPath(new URL("../../", import.meta.url));
 const WRAPPER_STAGE = [
   "export const meta = { name: 'lens-wrapper', description: 'test wrapper' };",
+  "// pb-inline-module shared-node/relay-sum.mjs",
   "// pb-inline-module shared-node/keys.mjs",
   "// pb-inline-module shared-node/labels.mjs",
   "// pb-inline-module shared-node/lens-merge.mjs",

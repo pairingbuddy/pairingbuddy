@@ -1,5 +1,6 @@
 export const meta = { name: 'code-safety-net', description: 'Internal stage, started by the coding skill inside a run. Do not call it directly: use /pairingbuddy:code' };
 
+// pb-inline-module shared-node/relay-sum.mjs
 // pb-inline-module shared-node/keys.mjs
 // pb-inline-module shared-node/labels.mjs
 // pb-inline-module shared-node/limits.mjs
@@ -27,8 +28,11 @@ const CUT_ROUNDS = [3, 5, 6];
 const RESNAPSHOT_ROUND = 4;
 // The runner round that sends the run back, or stops it, when the suite was red before the first fix.
 const SUITE_RED_ROUND = 7;
-// The full suite runs with the snapshot, before any fix: pb snapshot names it red (suiteRed) when it failed.
-const SNAPSHOT_COMMANDS = ['test --full', 'snapshot'];
+// The full suite runs before the snapshot and before any fix, in a runner call of its own: its output is long, and a
+// runner relaying it and the snapshot together dropped the snapshot's fields (live, 2026-12-04). pb snapshot names the
+// suite red (suiteRed) when it failed, and says whether it ran at this attempt (suiteRun).
+const SUITE_COMMANDS = ['test --full'];
+const SNAPSHOT_COMMANDS = ['snapshot'];
 
 // A test the human cut whose code is still in its file fails the full suite, so every fix would be refused for a failure
 // it did not cause. A tests fixer takes it out, pb checks it is gone and commits that, and the stage snapshots again so
@@ -59,7 +63,26 @@ async function removeCutTests(cutPresent) {
   return false;
 }
 
-let snapshot = await snapshotOrStop(stage, SNAPSHOT_COMMANDS, { round: 1 });
+// The suite, then the snapshot that says how it went. A suite pb refused, or one still cut off after every rerun, stops the
+// stage: no snapshot can say how a suite went that never ran. A snapshot that finds no suite of this attempt on record
+// means the suite's run never landed: the suite runs once more, and a second miss stops the stage, which cannot tell green
+// from red.
+async function suiteThenSnapshot(round) {
+  // A suite still cut off after every rerun never answered: relay-unread. pb's refusal, or a suite that never landed, is
+  // a step that failed.
+  let reason = 'step-failed';
+  for (let tries = 1; tries <= 2; tries += 1) {
+    const suite = await runCommands(stage, SUITE_COMMANDS, { round, item: tries === 1 ? 'suite' : 'suite-again' });
+    if (isCutOff(suite.result)) reason = 'relay-unread';
+    if (isCutOff(suite.result) || isRefusalRelay(suite.result)) break;
+    const read = await snapshotOrStop(stage, SNAPSHOT_COMMANDS, { round, item: tries === 1 ? null : 'after-suite-again' });
+    if (read.stopped || read.suiteRun !== false) return read;
+  }
+  const runner = await runCommands(stage, [`stage stop ${reason}`], { round, item: 'suite-stop' });
+  return { stopped: { started: true, stopReason: reason, runner } };
+}
+
+let snapshot = await suiteThenSnapshot(1);
 if (snapshot.stopped) return snapshot.stopped;
 let cutSpawns = 0;
 const { cutPresent } = snapshot;
@@ -69,9 +92,9 @@ if (cutPresent.length > 0) {
     const runner = await runCommands(stage, ['stage stop step-failed'], { round: 2 });
     return { started: true, stopReason: 'step-failed', runner };
   }
-  snapshot = await snapshotOrStop(stage, SNAPSHOT_COMMANDS, { round: RESNAPSHOT_ROUND });
+  snapshot = await suiteThenSnapshot(RESNAPSHOT_ROUND);
   if (snapshot.stopped) return snapshot.stopped;
-  cutSpawns += 1;
+  cutSpawns += 2;
 }
 const { paths: corpus, taskType, rolledBack, suiteRed } = snapshot;
 
@@ -88,9 +111,9 @@ if (suiteRed) {
   return { started: true, stopReason: reason, runner };
 }
 
-// Spawns that are not lens agents: the snapshot runner (already spawned), the docs agent and the finishing runner (still
-// to come), and any spent taking out a cut test.
-const reserved = 3 + cutSpawns;
+// Spawns that are not lens agents: the suite and snapshot runners (already spawned), the docs agent and the finishing
+// runner (still to come), and any spent taking out a cut test.
+const reserved = 4 + cutSpawns;
 const maxAgents = STAGES.stageMaxAgents[stage] ?? STAGES.maxAgents;
 const agentBudget = maxAgents - reserved;
 
@@ -139,6 +162,8 @@ const prompt = [
 
 const result = await pbAgent(prompt, { agentType: 'pairingbuddy:update-documentation', label, schema: pinnedKey(RESULT_SCHEMA, pbKey) });
 
-const runner = await runCommands(stage, [`checkpoint --step docs --from ${pbKey}`, 'test --full', 'stage finish'], { round: 2 });
+// A docs commit pb refuses for a red suite sends the run back to the build (or stops as tests-red), never a stage left
+// active with its workflow done.
+const end = await endStage(stage, [`checkpoint --step docs --from ${pbKey}`, 'test --full', 'stage finish'], { round: 2 });
 
-return { started: true, ...endState(lensResult, result), pbKey, label, lensAttack: lensResult, runner };
+return { started: true, ...endState(lensResult, result), pbKey, label, lensAttack: lensResult, ...endOutcome(end) };

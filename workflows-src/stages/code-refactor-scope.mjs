@@ -1,5 +1,6 @@
 export const meta = { name: 'code-refactor-scope', description: 'Internal stage, started by the coding skill inside a run. Do not call it directly: use /pairingbuddy:code' };
 
+// pb-inline-module shared-node/relay-sum.mjs
 // pb-inline-module shared-node/keys.mjs
 // pb-inline-module shared-node/labels.mjs
 // pb-inline-module shared-node/lens-merge.mjs
@@ -71,6 +72,6 @@ const lensResult = await lensAttack({
   stage, attempt: args.attempt, ...wiredLensConfig(LENSES, stage), subject: result, schema: LENS_SCHEMA,
 });
 
-const runner = await runCommands(stage, ['stage finish'], { round: nextRound() });
+const end = await endStage(stage, ['stage finish'], { round: nextRound() });
 
-return { started: true, ...endState(lensResult, result), pbKey, label, lensAttack: lensResult, runner };
+return { started: true, ...endState(lensResult, result), pbKey, label, lensAttack: lensResult, ...endOutcome(end) };

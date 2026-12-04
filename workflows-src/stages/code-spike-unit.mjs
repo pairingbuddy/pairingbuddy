@@ -1,5 +1,6 @@
 export const meta = { name: 'code-spike-unit', description: 'Internal stage, started by the coding skill inside a run. Do not call it directly: use /pairingbuddy:code' };
 
+// pb-inline-module shared-node/relay-sum.mjs
 // pb-inline-module shared-node/keys.mjs
 // pb-inline-module shared-node/labels.mjs
 // pb-inline-module shared-node/limits.mjs
@@ -118,8 +119,8 @@ try {
   units = [state.next.id];
   phase(role);
   await explore(state.next, state.spike);
-  const runner = await runStep(['stage finish']);
-  return { started: true, stopReason: null, spawned, units, runner };
+  const end = await settleEnd(stage, await runStep(['stage finish']), { spawn: spawnStop });
+  return { started: true, stopReason: null, spawned, units, ...endOutcome(end) };
 } catch (error) {
   if (!(error instanceof StageHalted)) throw error;
   const runner = await recordStop(error.message);

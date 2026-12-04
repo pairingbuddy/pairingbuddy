@@ -19,10 +19,10 @@ function jsonObjectEnd(text, start) {
   return -1;
 }
 
-// Every JSON object a relay holds, in order. The runner relays what each command it ran printed, so a step of two pb
-// commands holds two documents (live Task 115d2: test --full, then snapshot), and text may surround them (a command line,
-// a note with a stray brace). A missing output (undefined) holds none.
-function relayedJsons(text) {
+// Every JSON object a relay holds, in order, as parsed: also those the runner changed. The runner relays what each command it
+// ran printed, so a step of two pb commands holds two documents (live Task 115d2: test --full, then snapshot), and text may
+// surround them (a command line, a note with a stray brace). A missing output (undefined) holds none.
+function parsedJsons(text) {
   const source = typeof text === 'string' ? text : '';
   const docs = [];
   let from = source.indexOf('{');
@@ -40,9 +40,20 @@ function relayedJsons(text) {
   return docs;
 }
 
-// The JSON object the last command of a relay printed, or null when there is none: what a step of one command, or the
-// last of several, answered.
-const relayedJson = (text) => relayedJsons(text).at(-1) ?? null;
+// The documents of a relay a stage may act on: every one but those whose relay sum shows the runner changed them (live
+// safety net, 2026-12-04: a snapshot relayed without its suiteRed field read as a green suite). A document with no sum is
+// not pb's own printing, a stand-in's, and is read as it is.
+const relayedJsons = (text) => parsedJsons(text).filter((doc) => relayIntact(doc) !== false);
+
+// Whether a relay holds a document of pb's the runner changed: the step's answer cannot be trusted, so it runs again.
+const hasChangedDocument = (text) => parsedJsons(text).some((doc) => relayIntact(doc) === false);
+
+// The JSON object the last command of a relay printed, or null when there is none or the runner changed it: what a step of
+// one command, or the last of several, answered. An earlier command's document never stands in for a changed last one.
+function relayedJson(text) {
+  const last = parsedJsons(text).at(-1);
+  return last === undefined || relayIntact(last) === false ? null : last;
+}
 
 // The stop for a step whose reply never came through usable, given the last relay: pb's own refusal is a step that
 // failed, and its words say why (step-failed: a "pb: " line, or its JSON with ok false); anything else, a relay with no pb word in it or none at all, is a reply

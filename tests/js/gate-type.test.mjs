@@ -10,6 +10,7 @@ import { openDoubts } from "../../shared-node/gates.mjs";
 import { loadStages } from "../../shared-node/stages.mjs";
 import { RUNNER_WITHOUT_SELECTOR, makeRepo, pb, pbWithEnv } from "./cli-repo-fixture.mjs";
 import { INTAKE_DONE } from "./ledger-fixture.mjs";
+import { pbJson } from "./pb-json.mjs";
 
 // Placeholders for Task 92. Each one becomes a real test before its code is written.
 
@@ -51,12 +52,12 @@ test("gate-type-passes-when-certain-under-auto", () => {
   const result = pb(repo, "gate", "eval");
 
   assert.equal(result.code, 0, `pb gate eval exits 0, stderr ${result.stderr}`);
-  assert.deepEqual(JSON.parse(result.stdout), { ok: true, result: "auto-pass", gate: G_TYPE, source: "auto" }, "a certain classification passes G:type under auto");
+  assert.deepEqual(pbJson(result.stdout), { ok: true, result: "auto-pass", gate: G_TYPE, source: "auto" }, "a certain classification passes G:type under auto");
 });
 function evalNeedsHuman(repo) {
   const result = pb(repo, "gate", "eval");
   assert.equal(result.code, 0, `pb gate eval exits 0, stderr ${result.stderr}`);
-  return JSON.parse(result.stdout);
+  return pbJson(result.stdout);
 }
 
 test("gate-type-asks-when-unsure", () => {
@@ -77,7 +78,7 @@ for (const [label, noHuman] of [["solo", { PAIRINGBUDDY_SOLO: "true" }], ["claud
     const result = pbWithEnv(repo, noHuman, "gate", "eval");
 
     assert.equal(result.code, 0, `pb gate eval exits 0, stderr ${result.stderr}`);
-    assert.equal(JSON.parse(result.stdout).result, "auto-pass", "no human answers, so the classifier's type stands");
+    assert.equal(pbJson(result.stdout).result, "auto-pass", "no human answers, so the classifier's type stands");
     const ledger = readLedger(join(repo.dir, ".pairingbuddy", "run", "task", "ledger.json"));
     assert.deepEqual(ledger.gates[G_TYPE], { source: "auto", confidence: "unsure", noHuman: true }, "the record says it passed unsure with no human");
   });
@@ -97,7 +98,7 @@ test("gate-type-passes-when-likely-with-no-doubt-under-auto", () => {
   const result = pb(repo, "gate", "eval");
 
   assert.equal(result.code, 0, `pb gate eval exits 0, stderr ${result.stderr}`);
-  assert.deepEqual(JSON.parse(result.stdout), { ok: true, result: "auto-pass", gate: G_TYPE, source: "auto" }, "a likely classification with no open question passes G:type under auto");
+  assert.deepEqual(pbJson(result.stdout), { ok: true, result: "auto-pass", gate: G_TYPE, source: "auto" }, "a likely classification with no open question passes G:type under auto");
 });
 
 test("gate-type-records-a-pass-on-likely-so-the-report-can-say-so", () => {
@@ -188,7 +189,7 @@ test("gate-type-passes-when-every-runner-has-a-selector-template", () => {
   const result = pb(repo, "gate", "eval");
 
   assert.equal(result.code, 0, `pb gate eval exits 0, stderr ${result.stderr}`);
-  assert.deepEqual(JSON.parse(result.stdout), { ok: true, result: "auto-pass", gate: G_TYPE, source: "auto" }, "a certain bug_fix whose runners all select one test passes G:type");
+  assert.deepEqual(pbJson(result.stdout), { ok: true, result: "auto-pass", gate: G_TYPE, source: "auto" }, "a certain bug_fix whose runners all select one test passes G:type");
 });
 
 test("gate-type-names-the-missing-selector-before-the-classifier", () => {
@@ -213,7 +214,7 @@ test("certain-kept-fix-after-likely-first-passes", () => {
   const result = pb(repo, "gate", "eval");
 
   assert.equal(result.code, 0, `pb gate eval exits 0, stderr ${result.stderr}`);
-  assert.deepEqual(JSON.parse(result.stdout), { ok: true, result: "auto-pass", gate: G_TYPE, source: "auto" }, "the kept fix's certain classification, not the likely first one, decides G:type");
+  assert.deepEqual(pbJson(result.stdout), { ok: true, result: "auto-pass", gate: G_TYPE, source: "auto" }, "the kept fix's certain classification, not the likely first one, decides G:type");
 });
 test("unsure-kept-fix-after-certain-first-asks", () => {
   const repo = repoAtTypeGate({ confidence: "certain", extraReturns: [{ role: "fix", item: "g1", round: 2, confidence: "unsure" }] });
@@ -242,7 +243,7 @@ test("survivor-with-kept-fix-passes", () => {
   const result = pb(repo, "gate", "eval");
 
   assert.equal(result.code, 0, `pb gate eval exits 0, stderr ${result.stderr}`);
-  assert.deepEqual(JSON.parse(result.stdout), { ok: true, result: "auto-pass", gate: G_TYPE, source: "auto" }, "a kept fix return stands in for the open classification finding, so G:type passes under auto");
+  assert.deepEqual(pbJson(result.stdout), { ok: true, result: "auto-pass", gate: G_TYPE, source: "auto" }, "a kept fix return stands in for the open classification finding, so G:type passes under auto");
 });
 test("non-blocking-survivor-passes", () => {
   const repo = repoAtTypeGate({ confidence: "certain" });
@@ -252,7 +253,7 @@ test("non-blocking-survivor-passes", () => {
   const result = pb(repo, "gate", "eval");
 
   assert.equal(result.code, 0, `pb gate eval exits 0, stderr ${result.stderr}`);
-  assert.deepEqual(JSON.parse(result.stdout), { ok: true, result: "auto-pass", gate: G_TYPE, source: "auto" }, "a non-blocking survivor is not an open finding, so G:type passes under auto");
+  assert.deepEqual(pbJson(result.stdout), { ok: true, result: "auto-pass", gate: G_TYPE, source: "auto" }, "a non-blocking survivor is not an open finding, so G:type passes under auto");
 });
 
 const BLOCKING_SURVIVOR = { id: "f1", lens: "classification", class: "fix", blocking: true, rule: "type-fits-task", message: "the task reads as a bug fix, not a config change" };
@@ -291,7 +292,7 @@ test("another-stage-fix-return-does-not-decide-g-type", () => {
   const result = pb(repo, "gate", "eval");
 
   assert.equal(result.code, 0, `pb gate eval exits 0, stderr ${result.stderr}`);
-  assert.deepEqual(JSON.parse(result.stdout), { ok: true, result: "auto-pass", gate: G_TYPE, source: "auto" }, "only intake's own returns decide G:type");
+  assert.deepEqual(pbJson(result.stdout), { ok: true, result: "auto-pass", gate: G_TYPE, source: "auto" }, "only intake's own returns decide G:type");
 });
 
 // ---------- a doubt the fix answered ----------
@@ -307,7 +308,7 @@ test("a lens doubt and a fix doubt pass once the check kept the fix", () => {
   const result = pb(repo, "gate", "eval");
 
   assert.equal(result.code, 0, `pb gate eval exits 0, stderr ${result.stderr}`);
-  assert.deepEqual(JSON.parse(result.stdout), { ok: true, result: "auto-pass", gate: G_TYPE, source: "auto" }, "the kept fix answered the lens's finding, so neither doubt stands");
+  assert.deepEqual(pbJson(result.stdout), { ok: true, result: "auto-pass", gate: G_TYPE, source: "auto" }, "the kept fix answered the lens's finding, so neither doubt stands");
 });
 
 const LENS_FILE = "intake.lens.classification.r1.a1.json";
@@ -338,7 +339,7 @@ test("gate-type-passes-under-auto-when-the-task-states-its-type-and-the-classifi
   const result = pb(repo, "gate", "eval");
 
   assert.equal(result.code, 0, `pb gate eval exits 0, stderr ${result.stderr}`);
-  assert.deepEqual(JSON.parse(result.stdout), { ok: true, result: "auto-pass", gate: G_TYPE, source: "auto", stated: "config_change" }, "the type the approved plan states is certain, whatever the classifier thought");
+  assert.deepEqual(pbJson(result.stdout), { ok: true, result: "auto-pass", gate: G_TYPE, source: "auto", stated: "config_change" }, "the type the approved plan states is certain, whatever the classifier thought");
 });
 
 const STATED_TASK = "Task 4: Cache the build\n\nType: config_change. Only CI files change.\n";
@@ -349,7 +350,7 @@ test("gate-type-passes-a-stated-type-under-a-non-auto-policy", () => {
   const result = pb(repo, "gate", "eval");
 
   assert.equal(result.code, 0, `pb gate eval exits 0, stderr ${result.stderr}`);
-  assert.equal(JSON.parse(result.stdout).result, "auto-pass", "the type the approved plan states needs no human, whatever the policy");
+  assert.equal(pbJson(result.stdout).result, "auto-pass", "the type the approved plan states needs no human, whatever the policy");
 });
 
 test("gate-type-passes-a-stated-type-with-no-question-on-a-classifier-doubt", () => {

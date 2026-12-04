@@ -9,6 +9,7 @@ import { readLedger, writeLedger } from "../../shared-node/ledger.mjs";
 import { makeRepo, pb as pbCli, env as cliEnv } from "./cli-repo-fixture.mjs";
 import { withIntake } from "./ledger-fixture.mjs";
 import { pbFrom, spikePlugin } from "./spike-plugin-fixture.mjs";
+import { pbJson } from "./pb-json.mjs";
 
 // Scenario spike-state-verb: pb spike state reports unit progress from the ledger.
 // Real tests run on temp repos only.
@@ -31,7 +32,7 @@ test("spike-state-prints-next-unit", (t) => {
   const r = spikeStateIn(plugin, { explored: ["u1"] });
 
   assert.equal(r.code, 0, `spike state succeeds, stdout ${r.stdout}, stderr ${r.stderr}`);
-  assert.deepEqual(JSON.parse(r.stdout), { ok: true, taskType: "spike", spike: ".pairingbuddy/run/task/spike.json", units: ["u1", "u2"], explored: ["u1"], next: U2, findings: [] }, "state lists the unit ids, the explored ids and the first unexplored unit in full");
+  assert.deepEqual(pbJson(r.stdout), { ok: true, taskType: "spike", spike: ".pairingbuddy/run/task/spike.json", units: ["u1", "u2"], explored: ["u1"], next: U2, findings: [] }, "state lists the unit ids, the explored ids and the first unexplored unit in full");
 });
 
 test("spike-state-refuses-when-all-explored", (t) => {
@@ -91,8 +92,8 @@ test("spike-still-opens-no-publish-run", () => {
   }));
 
   const ended = pbCli(repo, "task", "end");
-  const printed = JSON.parse(ended.stdout || "{}");
-  const { action } = JSON.parse(pbCli(repo, "status", "--action").stdout);
+  const printed = pbJson(ended.stdout || "{}");
+  const { action } = pbJson(pbCli(repo, "status", "--action").stdout);
 
   assert.equal(ended.code, 0, `task end succeeds, stderr ${ended.stderr}`);
   assert.equal(printed.closed, "kept-local", "a spike's task end reports the unit closed");

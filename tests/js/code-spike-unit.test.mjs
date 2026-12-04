@@ -26,7 +26,8 @@ const UNIT_1 = {
   execution: { language: "python", run_command: "python spike/u1.py", working_directory: "spike" },
 };
 
-const STAGE_FINISH_REPLY = "{\"ok\":true}";
+// What pb prints when the stage finishes.
+const STAGE_FINISH_REPLY = JSON.stringify({ ok: true, finished: true, stage: "code-spike-unit", attempt: 1 });
 const pbKeyOf = (opts) => opts.schema.properties.pb_key.enum[0];
 // Every runner command must go through the plugin's pb CLI; the prefix is asserted, then stripped.
 const commandsOf = (prompt) =>

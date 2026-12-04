@@ -10,6 +10,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFil
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { makeRepo, pb, env } from "./cli-repo-fixture.mjs";
+import { pbJson } from "./pb-json.mjs";
 
 // A repo with an open unit and one commit after the unit's base, so HEAD differs from baseSha.
 function repoWithOpenUnitAndCommits() {
@@ -455,15 +456,32 @@ test("snapshot_names_each_cut_test_still_in_its_file", () => {
 
 // The safety net runs the full suite with its first snapshot. A red one at this attempt is named, so the stage sends
 // the run back to the build instead of spending fixes that would each fail on it.
-for (const [name, attempt, expected] of [["a red full suite of this attempt", 1, true], ["a red full suite of an earlier attempt", 0, undefined]]) {
+// Both are said either way inside a run, and the decisive fields come before the path list, so a relay cut short loses
+// the paths first.
+for (const [name, attempt, passed, expected] of [
+  ["a red full suite of this attempt", 1, false, { suiteRun: true, suiteRed: true }],
+  ["a green full suite of this attempt", 1, true, { suiteRun: true, suiteRed: false }],
+  ["a red full suite of an earlier attempt", 0, false, { suiteRun: false, suiteRed: false }],
+]) {
   test(`snapshot_names_${name.replaceAll(" ", "_")}`, () => {
-    const full = { stage: "code-safety-net", attempt, passed: false, red: false, runs: [{ argv: ["x"], exitCode: 1, timedOut: false, excerpt: "" }] };
+    const full = { stage: "code-safety-net", attempt, passed, red: false, runs: [{ argv: ["x"], exitCode: passed ? 0 : 1, timedOut: false, excerpt: "" }] };
     const repo = makeRepo({ openTask: true, remote: true, ledger: { stage: { name: "code-safety-net", status: "active", runId: "wf_1", attempt: 1, startedAt: null }, tests: { full } } });
     assert.equal(pb(repo, "unit", "open", "--type", "feat", "--slug", "x").code, 0);
 
     const result = pb(repo, "snapshot");
 
     assert.equal(result.code, 0, result.stderr);
-    assert.equal(JSON.parse(result.stdout).suiteRed, expected);
+    const printed = pbJson(result.stdout);
+    assert.deepEqual({ suiteRun: printed.suiteRun, suiteRed: printed.suiteRed }, expected);
+    const keys = Object.keys(printed);
+    assert.ok(keys.indexOf("suiteRed") < keys.indexOf("paths") && keys.indexOf("suiteRun") < keys.indexOf("paths"), `the decisive fields come before the paths: ${keys.join(", ")}`);
+    assert.equal(Object.keys(JSON.parse(result.stdout))[0], "pbSum", "the relay sum comes first");
   });
 }
+
+test("snapshot_outside_a_run_says_nothing_of_a_suite", () => {
+  const repo = makeRepo({ openTask: true, remote: true });
+  assert.equal(pb(repo, "unit", "open", "--type", "feat", "--slug", "x").code, 0);
+  const printed = pbJson(pb(repo, "snapshot").stdout);
+  assert.equal(Object.hasOwn(printed, "suiteRun"), Object.hasOwn(printed, "suiteRed"));
+});

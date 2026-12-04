@@ -88,7 +88,8 @@ test("pr-draft-contract-keeps-the-drafters-own-notes-apart-from-coordination", (
 test("pr-draft-lints-after-writer-records-hash-then-finishes", async () => {
   const lintFailed = JSON.stringify({ ok: false, failures: [{ rule: "hype", text: "seamless" }] });
   // Only the final runner, which also finishes the stage, relays the failed lint: the earlier runner calls pass so the stage reaches it.
-  const agent = async (prompt, opts) => (isFinalRunner(prompt, opts) ? { cli_exit_code: 0, cli_output: lintFailed } : standIn(prompt, opts));
+  const finished = JSON.stringify({ ok: true, finished: true, stage: "pr-draft", attempt: 1 });
+  const agent = async (prompt, opts) => (isFinalRunner(prompt, opts) ? { cli_exit_code: 0, cli_output: `${lintFailed}\n${finished}` } : standIn(prompt, opts));
 
   const { calls, result } = await runStage(ARGS, agent);
 
@@ -100,7 +101,8 @@ test("pr-draft-lints-after-writer-records-hash-then-finishes", async () => {
     `${PB} stage finish`,
   ], "lint first, then finish, in one runner call");
   assert.equal(result.runner.pbKey, "pr-draft.runner.-.r3.a1");
-  assert.equal(result.runner.result.cli_output, lintFailed, "a failed lint is relayed and does not stop the stage finishing");
+  assert.equal(result.runner.result.cli_output, `${lintFailed}\n${finished}`, "a failed lint is relayed and does not stop the stage finishing");
+  assert.equal(result.stopReason ?? null, null, "the stage finished");
   assert.equal(result.started, true, "the stage started");
 });
 

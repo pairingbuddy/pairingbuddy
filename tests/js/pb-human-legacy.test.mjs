@@ -8,6 +8,7 @@ import { readFileSync, statSync, utimesSync } from "node:fs";
 import { join } from "node:path";
 
 import { makeRepo, pb, writePlan } from "./cli-repo-fixture.mjs";
+import { pbJson } from "./pb-json.mjs";
 
 const PLAN_LINES = [
   "# Plan",
@@ -52,10 +53,10 @@ describe("human-accept-legacy", () => {
     const expected = withLineAfter("#### PR: Done", "Legacy: accepted");
     assert.equal(stopped.code, 1, `plan next stops on the legacy unit (stderr: ${stopped.stderr})`);
     assert.equal(accepted.code, 0, `accept exit code (stderr: ${accepted.stderr})`);
-    assert.deepEqual(JSON.parse(accepted.stdout), { ok: true, unit: "Done", plan: "docs/plan.md", legacy: "accepted" }, "accept output");
+    assert.deepEqual(pbJson(accepted.stdout), { ok: true, unit: "Done", plan: "docs/plan.md", legacy: "accepted" }, "accept output");
     assert.equal(text, expected, "the plan gains only the Legacy line, directly under the unit heading");
     assert.equal(next.code, 0, `plan next exit code after accept (stderr: ${next.stderr})`);
-    assert.equal(JSON.parse(next.stdout).next.title, "Build it", "plan next goes on to the next unit");
+    assert.equal(pbJson(next.stdout).next.title, "Build it", "plan next goes on to the next unit");
   });
 
   // Each bad target exits 1 with the reason on stderr and leaves the plan file byte-identical
@@ -124,7 +125,7 @@ describe("human-accept-legacy", () => {
     const text = readFileSync(planPath, "utf8");
 
     assert.equal(accepted.code, 0, `accept exit code (stderr: ${accepted.stderr})`);
-    assert.deepEqual(JSON.parse(accepted.stdout), { ok: true, unit: "Done", plan: "docs/plan.md", legacy: "already accepted" }, "accept output");
+    assert.deepEqual(pbJson(accepted.stdout), { ok: true, unit: "Done", plan: "docs/plan.md", legacy: "already accepted" }, "accept output");
     assert.equal(text, plan, "the plan file is byte-identical");
     assert.equal(statSync(planPath).mtimeMs, mtimeBefore, "the plan file is not rewritten");
   });

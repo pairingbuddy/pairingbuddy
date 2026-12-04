@@ -66,6 +66,7 @@ import { PROPOSABLE, ProposalRefused, parsedValue, readProposals, valueAt, withV
 import { APPROVAL_GATE, CONFIG_GATE, CONFIG_WAIT_LINE, TYPED_FALLBACKS, approvalQuestion, configQuestion } from "../shared-node/config-wait.mjs";
 import { MAX_TRIES } from "../shared-node/limits.mjs";
 import { JOB_ENV, isLongVerb, recordJobExit, runAsJob } from "../shared-node/long-job.mjs";
+import { withRelaySum } from "../shared-node/relay-sum.mjs";
 import { VERB_CLASSES, ensureShim, humanCommand, isHelpLine, matchVerb, pbCommand, shaMismatchRemedy, typedCommand } from "../shared-node/verbs.mjs";
 
 export { KINDS };
@@ -2337,6 +2338,7 @@ async function checkpoint(args) {
   } catch (e) {
     if (!(e instanceof Refusal || e instanceof CheckpointRefused)) throw e;
     if (e instanceof OutsideStepScope && SCOPED_STEPS.has(step)) e.message += undoneText(putAwayTries({ step, key, root, path, ledger, branch }, e.paths));
+    if (PUT_AWAY_WHEN_REFUSED.has(step)) e.message += undoneText(putAwayTries({ step, key, root, path, ledger, branch }, pathsOfArtifact(root, key)));
     const blocked = noteRefusal(path, step, key, e.message, BLOCKER_STEPS.has(step) ? returnAmbiguity(root, key) : "");
     if (blocked !== null && step === "refactor") return leaveRefactorAsIs({ step, key, root, path, branch, ledger }, blocked);
     if (step === "refactor" && (readLastRefusal(path, ledger.stage)?.count ?? 0) >= MAX_TRIES) return leaveRefusedRefactor({ step, key, root, path, branch, ledger }, e.message);
@@ -2349,6 +2351,11 @@ async function checkpoint(args) {
 // never be theirs to commit, so a refused try's such files are put away before the retry, which would stumble on them
 // again. A refactor fixer is left out: its group has pb rollback.
 const SCOPED_STEPS = new Set(["placeholders", "red", "spike-unit"]);
+
+// Steps no retry of the stage builds on: the docs step runs once, at the stage's end. Its refused edits are put away (kept
+// under a rollback ref) at once, so they never sit in the tree of the build a red suite sends the run back to, or of the
+// stage's next attempt, where every commit would trip on them (live safety net, 2026-12-04).
+const PUT_AWAY_WHEN_REFUSED = new Set(["docs"]);
 
 // A cycle's refactor is a tidy, not the task: findings a fixer twice says it cannot fix are left as is rather than
 // stopping the run. Both tries' changes are undone (kept under a rollback ref) and the blocker stays in the fixer's
@@ -2456,6 +2463,9 @@ async function stageFinish(args) {
   assertNoArgs(args, "stage finish");
   const { root, path } = runLedgerPath();
   const active = readLedger(path);
+  // A second finish of the stage that just finished says so and changes nothing: a stage whose runner relay came back
+  // unreadable asks again rather than guess, and a stage that ended is not stopped for it.
+  if (active.stage.status === "done" && active.stop === null) return { ok: true, finished: true, stage: active.stage.name, attempt: active.stage.attempt, already: true, report: reportPathOf(root) };
   if (isStageActive(active) && active.stop === null && active.stage.name === TDD_STAGE) {
     const rechecked = await recheckForFinish();
     if (rechecked.reopened.length > 0) return { ok: true, finished: false, stage: TDD_STAGE, reopened: rechecked.reopened, evidence: rechecked.evidence };
@@ -2466,12 +2476,19 @@ async function stageFinish(args) {
   const artifactsDir = artifactsDirOf(root);
   const head = headOf(root);
   let missing = null;
+  let suiteRed = null;
   let finished;
   updateLedger(path, (ledger) => {
     assertStageActive(ledger, "finish");
     if (ledger.stop !== null) throw new Refusal(`the run has stopped: ${ledger.stop.reason}`);
     const { name, attempt } = ledger.stage;
     const problems = finishProblems(contract, ledger, artifactsDir, head, () => readTestConfig(root, ledger.configHash));
+    // A full suite that failed is no missing evidence: the stage before may have left it red, so the stage's workflow sends
+    // the run back (pb stage back) or stops as tests-red. No stop is set here, or the send-back would be refused.
+    if (problems.length > 0 && problems.every((problem) => problem.startsWith("tests:full failed"))) {
+      suiteRed = `the tests failed, so the stage cannot finish: ${problems.join("; ")}`;
+      return ledger;
+    }
     if (problems.length > 0) {
       missing = `stage ${name} cannot finish at attempt ${attempt}: ${problems.join("; ")}`;
       return { ...ledger, stop: { reason: missing, seq: ledger.seq + 1, code: MISSING_ARTIFACT } };
@@ -2486,7 +2503,8 @@ async function stageFinish(args) {
     return { ...closed, lenses: { ...closed.lenses, "safety-net": lensRecordOf(ledger, report) } };
   });
   if (missing !== null) throw new Refusal(`${missing}. The run stopped: pb stage fail clears it`);
-  return { ok: true, ...finished, report: reportPathOf(root) };
+  if (suiteRed !== null) throw new Refusal(suiteRed);
+  return { ok: true, finished: true, ...finished, report: reportPathOf(root) };
 }
 
 // The type a code-config return re-routed its task to, or null: a config step that found the task is no config change
@@ -2839,9 +2857,22 @@ function failActiveStage(root, ledger, { keepStop = false } = {}) {
   return { ledger: keepStop ? closed : { ...closed, stop: null }, failed: { stage: name, attempt, nextAttempt: nextAttempt(closed, name), clearedStop } };
 }
 
+// The edits of a refused docs step that are still in the tree as the stage is failed: put away (kept under a rollback ref),
+// so the next attempt starts from the last commit. Edits a pb from before docs refusals put them away left behind, or a
+// workflow that died after the refusal. Returns { ref, paths } or null.
+function putAwayRefusedLeftovers(root, path, ledger) {
+  if (!isStageActive(ledger)) return null;
+  const last = readLastRefusal(path, ledger.stage);
+  if (last === undefined || !PUT_AWAY_WHEN_REFUSED.has(last.step) || typeof last.key !== "string") return null;
+  const listed = pathsOfArtifact(root, last.key);
+  if (listed.length === 0) return null;
+  return putAwayTries({ step: last.step, key: last.key, root, path, ledger }, listed);
+}
+
 function stageFail(args) {
   assertNoArgs(args, "stage fail");
   const { root, path } = runLedgerPath();
+  const putAway = putAwayRefusedLeftovers(root, path, readLedger(path));
   let failed;
   updateLedger(path, (current) => {
     assertNotHumanStop(current, root);
@@ -2855,7 +2886,7 @@ function stageFail(args) {
     failed = result.failed;
     return result.ledger;
   });
-  return { ok: true, ...failed };
+  return { ok: true, ...failed, ...(putAway === null ? {} : { putAway }) };
 }
 
 // A human may commit while the run is stopped, say to clear what stopped it. When the stop is cleared, those commits
@@ -4290,12 +4321,18 @@ function snapshot(args) {
   if (ledger !== null && ledger.stage.name !== "") recordUntrackedAtStart(ledgerPath, root, ledger.stage);
   const taskType = ledger === null ? null : ledger.taskType;
   const suite = ledger !== null && isPublishRun(ledger) ? { suiteMissing: suiteMissingInRun(root, ledger) } : {};
-  const red = ledger !== null && suiteRedAtStage(ledger) ? { suiteRed: true } : {};
-  return { ok: true, paths, taskType, rolledBack: ledger === null ? 0 : rolledBackCount(ledger, ledger.stage.name), cutPresent: ledger === null ? [] : cutTestRows(root, ledger), ...suite, ...red };
+  // Said either way inside a run, so a relay that lost it reads as unread, never as a green suite.
+  const atStage = ledger === null ? {} : { suiteRun: suiteRunAtStage(ledger), suiteRed: suiteRedAtStage(ledger) };
+  // What the stage decides on comes before the path list, the longest part, which a runner is likeliest to cut short.
+  return { ok: true, taskType, rolledBack: ledger === null ? 0 : rolledBackCount(ledger, ledger.stage.name), cutPresent: ledger === null ? [] : cutTestRows(root, ledger), ...suite, ...atStage, paths };
 }
 
+// A full suite this stage attempt ran is on record: the safety net runs it before its snapshot, so one missing means its
+// run never landed, and the stage cannot tell a green suite from a red one.
+const suiteRunAtStage = ({ tests, stage }) => tests?.full !== undefined && tests.full.stage === stage.name && tests.full.attempt === stage.attempt;
+
 // The full suite this stage attempt ran before its first fix failed (judged against the task's baseline).
-const suiteRedAtStage = ({ tests, stage }) => tests?.full?.passed === false && tests.full.stage === stage.name && tests.full.attempt === stage.attempt;
+const suiteRedAtStage = (ledger) => suiteRunAtStage(ledger) && ledger.tests.full.passed === false;
 
 // Whether the publish run still has to run the full suite: no suite the unit or this run recorded ran on HEAD's content.
 // The draft stage reads it from pb snapshot and runs the suite itself, so pb publish finds one there.
@@ -4732,7 +4769,8 @@ async function main(argv) {
   const job = process.env[JOB_ENV] === undefined && isLongVerb(name, rest) ? jobScope(name) : null;
   if (job !== null) return runJob(argv, job);
   const result = await runVerb(name, rest);
-  console.log(result instanceof PlainText ? result.text : JSON.stringify(result));
+  // The sum lets a stage tell the document pb printed from one its runner relayed short (shared-node/relay-sum.mjs).
+  console.log(result instanceof PlainText ? result.text : JSON.stringify(withRelaySum(result)));
 }
 
 // The stage attempt a long verb belongs to, so a later attempt never collects an earlier one's run; null outside a run,

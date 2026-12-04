@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 
 import { blockOf, runScript } from "./harness.mjs";
 import { readLabel } from "../../shared-node/labels.mjs";
+import { withRelaySum } from "../../shared-node/relay-sum.mjs";
 
 // Control-flow tests for the built code-tdd stage. The agents are recording stand-ins, and a runner stand-in answers
 // the way the runner relays the CLI: a run of commands, the exit code of the last, and what it printed.
@@ -673,6 +674,33 @@ test("code-tdd-a-build-sent-back-for-a-red-suite-runs-the-check-first-and-builds
   assert.ok(green, `t1's GREEN ran: ${steps.join("\n")}`);
   assert.match(blockOf(green.prompt, "previous_refusal"), /test t1 \(test_t1 in tests\/test_a\.py\) failed/);
   assert.ok(!steps.some((step) => step.startsWith("implement-tests")), "no RED: the test is written");
+  assert.equal(result.stopReason, null);
+});
+
+// A recheck whose answer the runner lost or changed (its relay sum broken) is asked again, so the reopened tests are not
+// skipped for a relay slip.
+test("code-tdd-a-recheck-relay-it-cannot-read-is-asked-again", async () => {
+  let states = 0;
+  let rechecks = 0;
+  const reopened = withRelaySum({ ok: true, reopened: ["t1"], evidence: "test t1 (test_t1 in tests/test_a.py) failed with exit code 1" });
+  const changed = JSON.stringify({ ...reopened, reopened: [] });
+  const { calls, result } = await runStage({
+    tests: [row("t1")],
+    runner: (commands) => {
+      if (commands[0] === "tdd state") {
+        states += 1;
+        return { cli_exit_code: 0, cli_output: stateOutput(states === 1 ? { recheckFirst: true, red: ["t1"], green: ["t1"] } : { red: ["t1"] }) };
+      }
+      if (commands[0] === "tdd recheck") {
+        rechecks += 1;
+        return { cli_exit_code: 0, cli_output: rechecks === 1 ? changed : JSON.stringify(reopened) };
+      }
+      return undefined;
+    },
+  });
+
+  assert.deepEqual(stepsOf(calls).slice(0, 4), ["tdd state", "tdd recheck", "tdd recheck", "tdd state"]);
+  assert.ok(calls.some((call) => !isRunner(call) && pbKeyOf(call) === "code-tdd.implement-code.t1.r1.a1"), "t1's GREEN ran on the reopened test");
   assert.equal(result.stopReason, null);
 });
 

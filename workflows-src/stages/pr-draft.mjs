@@ -1,5 +1,6 @@
 export const meta = { name: 'pr-draft', description: 'Internal stage, started by the coding skill inside a run. Do not call it directly: use /pairingbuddy:code' };
 
+// pb-inline-module shared-node/relay-sum.mjs
 // pb-inline-module shared-node/keys.mjs
 // pb-inline-module shared-node/labels.mjs
 // pb-inline-module shared-node/limits.mjs
@@ -162,8 +163,8 @@ if (!lintBudgetEnded) {
 
 // With no full suite on HEAD (a commit after the last task ended), the stage runs it, so pb publish finds one there.
 const finish = suiteMissing ? ['pr lint', 'test --full', 'stage finish'] : ['pr lint', 'stage finish'];
-const runner = await runCommands(stage, finish, { round: ROUND.finish });
+const ended = await endStage(stage, finish, { round: ROUND.finish });
 
 // The draft the stage ends with is the last one a fix kept: the lens loop's, else the lint loop's, else the first.
 const end = endState({ review: reviewOf(lintBudgetEnded ? null : lensResult.review), final: (lintBudgetEnded ? undefined : lensResult.final) ?? lintLoop?.final }, result);
-return { started: true, ...end, pbKey, label, snapshot, lint, lensAttack: lensResult, runner };
+return { started: true, ...end, pbKey, label, snapshot, lint, lensAttack: lensResult, ...endOutcome(ended) };

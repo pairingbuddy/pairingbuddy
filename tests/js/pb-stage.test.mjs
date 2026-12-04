@@ -491,18 +491,26 @@ describe("stage finish", IN_PARALLEL, () => {
     assert.equal(repo.ledger().stage.status, "active");
   });
 
-  for (const [state, prepare] of [
-    ["a stage already done", (repo) => ok(repo, "stage", "finish")],
-    ["a failed stage", (repo) => ok(repo, "stage", "fail")],
-  ]) {
-    test(`on ${state} it refuses and sets no stop, so an orphan cannot halt the run`, () => {
-      const repo = finishableConfig();
-      prepare(repo);
-      const before = repo.ledger();
-      assertRefused(pb(repo, "stage", "finish"), /no stage is active/);
-      assert.deepEqual(repo.ledger(), before);
-    });
-  }
+  test("on a failed stage it refuses and sets no stop, so an orphan cannot halt the run", () => {
+    const repo = finishableConfig();
+    ok(repo, "stage", "fail");
+    const before = repo.ledger();
+    assertRefused(pb(repo, "stage", "finish"), /no stage is active/);
+    assert.deepEqual(repo.ledger(), before);
+  });
+
+  // A stage whose finish relay came back unreadable asks again: the stage that finished says so and nothing changes.
+  test("on a stage already done it says it finished, changes nothing and sets no stop", () => {
+    const repo = finishableConfig();
+    const first = ok(repo, "stage", "finish");
+    const before = repo.ledger();
+    const again = ok(repo, "stage", "finish");
+    assert.equal(again.finished, true);
+    assert.equal(again.already, true);
+    assert.equal(again.stage, first.stage);
+    assert.equal(again.attempt, first.attempt);
+    assert.deepEqual(repo.ledger(), before);
+  });
 
   test("refuses when nothing has started", () => {
     const repo = makeRepo({ stage: { name: "", status: "", runId: null, attempt: 0, startedAt: null } });

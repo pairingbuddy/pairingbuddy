@@ -7,12 +7,13 @@ import { describe, test } from "node:test";
 import { ATTEMPT, makeRepo, pb } from "./cli-repo-fixture.mjs";
 import { INTAKE_DONE, workStages } from "./ledger-fixture.mjs";
 import { ATTEMPT_CAP, HUMAN_STOPPED, STAGE_STOP_REASONS } from "../../shared-node/stop-codes.mjs";
+import { pbJson } from "./pb-json.mjs";
 
 // Shared by the adopt tests: exit 0, the adopted JSON, owner cleared, the active stage failed.
 function assertAdopted(repo, result, { owner, activeName }) {
   assert.equal(result.code, 0, `exits 0: stdout ${result.stdout}, stderr ${result.stderr}`);
   assert.deepEqual(
-    JSON.parse(result.stdout),
+    pbJson(result.stdout),
     { ok: true, adopted: true, previousOwner: owner, failedStage: { stage: activeName, attempt: ATTEMPT, nextAttempt: ATTEMPT + 1 } },
     "it reports the adoption and the stage it failed",
   );
@@ -50,7 +51,7 @@ describe("human-adopt", () => {
     const result = pb(repo, "human", "adopt");
 
     assert.equal(result.code, 0, `exits 0: stdout ${result.stdout}, stderr ${result.stderr}`);
-    const out = JSON.parse(result.stdout);
+    const out = pbJson(result.stdout);
     assert.equal(out.ok, true, "the call is ok");
     assert.equal(out.adopted, false, "nothing was adopted");
     assert.match(out.message, /no owner/i, "it says the run has no owner");
@@ -107,7 +108,7 @@ describe("human-adopt", () => {
     const result = pb(repo, "human", "adopt");
 
     assert.equal(result.code, 0, `exits 0: stdout ${result.stdout}, stderr ${result.stderr}`);
-    assert.deepEqual(JSON.parse(result.stdout), { ok: true, adopted: true, previousOwner: owner, failedStage: null }, "it reports the adoption and no failed stage");
+    assert.deepEqual(pbJson(result.stdout), { ok: true, adopted: true, previousOwner: owner, failedStage: null }, "it reports the adoption and no failed stage");
     const ledger = repo.ledger();
     assert.deepEqual(ledger.owner, { sessionId: null, lastSeen: null }, "the owner is cleared");
     assert.deepEqual(ledger.stage, before.stage, "the stage is unchanged");
