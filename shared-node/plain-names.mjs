@@ -70,6 +70,7 @@ const PLAIN_NAMES = {
   "tests-red": "the tests were not green",
   "gate-off": "safety checks are off",
   "pb-crash": "pb hit a bug of its own",
+  "uncommitted": "changes were left out of the commits",
   // task types
   "config_change": "config change",
   "bug_fix": "bug fix",

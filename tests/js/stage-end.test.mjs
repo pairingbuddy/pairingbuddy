@@ -86,6 +86,8 @@ const CASES = {
     ends: "finished",
   },
   "a run pb has already stopped": { finish: () => refusal("the run has stopped: the commit could not be signed"), ends: "stopped" },
+  // pb's finish refuses while a change made during the run is uncommitted that no step listed, and holds the stop itself.
+  "a finish pb refused for a change left uncommitted": { finish: () => refusal("the run stopped: build test by test: stray.txt changed during the run, and no step listed it. pb never commits a change no step claimed"), ends: "stopped" },
   "a red suite at the last commit, with no stage to send back to": { finish: () => refusal("the tests failed, so nothing was committed. runner fake failed with exit code 1"), ends: "stopped" },
 };
 

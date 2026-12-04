@@ -960,6 +960,26 @@
           "minimum": 0
         }
       }
+    },
+    "tree": {
+      "description": "The dirty paths the run accounts as no step's change, each with the git blob of its content then: what pb run open found (a run opened before pb kept it takes the tree as its first step finds it, less what a step listed), and files pb's own test runs wrote. A path dirty with other content is a change made during the run: a step must list it, and pb stage finish commits one a step listed or stops on one no step did (shared-node/leftovers.mjs). at is null when there were too many dirty paths to keep. May be absent.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "at"
+      ],
+      "properties": {
+        "at": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
     }
   }
 }
