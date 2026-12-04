@@ -23,7 +23,8 @@ const STEPS = [
   { item: "step2", role: "refactor-tests", issue: ISSUE_2 },
 ];
 
-const STAGE_FINISH_REPLY = "{\"ok\":true}";
+// What pb prints when the stage finishes.
+const STAGE_FINISH_REPLY = JSON.stringify({ ok: true, finished: true, stage: "code-refactor-apply", attempt: 1 });
 const pbKeyOf = (opts) => opts.schema.properties.pb_key.enum[0];
 // Every runner command must go through the plugin's pb CLI; the prefix is asserted, then stripped.
 const commandsOf = (prompt) =>

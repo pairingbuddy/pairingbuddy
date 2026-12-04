@@ -26,6 +26,7 @@ import { fullQuestion, gateQuestion } from "../../shared-node/gates.mjs";
 import { readLedger, updateLedger, writeLedger } from "../../shared-node/ledger.mjs";
 import { COMMIT_FAILED } from "../../shared-node/verbs.mjs";
 import { fixture, recordedAnswer, sha256, SESSION } from "./tap-fixture.mjs";
+import { pbJson } from "./pb-json.mjs";
 
 const AGENT_BUDGET = "agent-budget";
 
@@ -114,7 +115,7 @@ function stageCall(repo, stage, mode = "default") {
   };
 }
 
-const decisionOf = (result) => (result.stdout === "" ? null : JSON.parse(result.stdout).hookSpecificOutput);
+const decisionOf = (result) => (result.stdout === "" ? null : pbJson(result.stdout).hookSpecificOutput);
 
 function assertNotDenied(result) {
   assert.equal(result.code, 0, `the hook exits 0: ${result.stderr}`);
@@ -132,7 +133,7 @@ function gateEval(repo, mode = "default", { hookEnv, cliEnv } = {}) {
   assertNotDenied(runGate(repo, mainBash(repo, evalCommand(repo), mode), { env: hookEnv }));
   const result = runPb(repo, ["gate", "eval"], { env: cliEnv });
   assert.equal(result.code, 0, `pb gate eval exits 0, stdout ${result.stdout}, stderr ${result.stderr}`);
-  return JSON.parse(result.stdout);
+  return pbJson(result.stdout);
 }
 
 function assertAsks(output, gate = TASK_END) {
@@ -366,7 +367,7 @@ describe("any other mode asks", () => {
     const result = runPb(repo);
 
     assert.equal(result.code, 0, `exit 0 expected: ${result.stderr}`);
-    assertAsks(JSON.parse(result.stdout));
+    assertAsks(pbJson(result.stdout));
   });
 });
 

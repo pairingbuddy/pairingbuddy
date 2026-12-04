@@ -13,6 +13,7 @@ import { newUnit } from "../../shared-node/unit.mjs";
 import { withIntake } from "./ledger-fixture.mjs";
 
 import { env, makeRepo, pb, pbWithEnv, writePlan } from "./cli-repo-fixture.mjs";
+import { pbJson } from "./pb-json.mjs";
 
 const PLAN = [
   "# Plan",
@@ -139,7 +140,7 @@ describe("pb-plan-next-cli", () => {
     assert.match(unpublished.stderr, /run open --kind publish/, "unpublished stderr names the publish command");
     assert.deepEqual(snapshot(unpublishedRepo.dir), unpublishedBefore, "unpublished stop writes nothing");
     assert.equal(skipped.code, 0, `skip exit code (stderr: ${skipped.stderr})`);
-    assert.equal(JSON.parse(skipped.stdout).next.title, "Three", "the published unit is skipped, next is the second unit's task");
+    assert.equal(pbJson(skipped.stdout).next.title, "Three", "the published unit is skipped, next is the second unit's task");
   });
 
   // --dry-run names every unit's state in order and reports the first stop with next null (a stop means no skip-ahead), writing nothing
@@ -165,7 +166,7 @@ describe("pb-plan-next-cli", () => {
     const result = pb(repo, "plan", "next", "docs/plan.md", "--dry-run");
 
     assert.equal(result.code, 0, `exit code (stderr: ${result.stderr})`);
-    const out = JSON.parse(result.stdout);
+    const out = pbJson(result.stdout);
     assert.deepEqual(
       out.units.map((u) => [u.unit, u.state]),
       [["Shipped", "published"], ["Old", "accepted"], ["Done", "legacy"], ["Also done", "legacy"], ["Todo", "open"]],
@@ -203,7 +204,7 @@ describe("pb-plan-next-cli", () => {
     const result = pb(repo, "plan", "next", "docs/plan.md", "--dry-run");
 
     assert.equal(result.code, 0, `exit code (stderr: ${result.stderr})`);
-    const out = JSON.parse(result.stdout);
+    const out = pbJson(result.stdout);
     assert.equal(out.ok, true, "ok");
     assert.equal(out.dryRun, true, "dryRun");
     assert.equal(out.plan, "docs/plan.md", "plan");
@@ -240,7 +241,7 @@ describe("pb-plan-next-cli", () => {
     const clean = pb(repo, "plan", "next", "docs/plan.md");
 
     assert.equal(clean.code, 0, `clean exit code (stderr: ${clean.stderr})`);
-    assert.deepEqual(JSON.parse(clean.stdout), { ok: true, plan: "docs/plan.md", next: { unit: "Tracer 1: Skeleton", tracer: "Tracer 1: Skeleton", title: "Only task", body: "Do it." } }, "ok, plan and next only");
+    assert.deepEqual(pbJson(clean.stdout), { ok: true, plan: "docs/plan.md", next: { unit: "Tracer 1: Skeleton", tracer: "Tracer 1: Skeleton", title: "Only task", body: "Do it." } }, "ok, plan and next only");
     assert.deepEqual(snapshot(repo.dir), cleanBefore, "nothing written for a clean plan");
   });
 
@@ -254,9 +255,9 @@ describe("pb-plan-next-cli", () => {
     const second = pb(repo, "plan", "next", "docs/plan.md");
 
     assert.equal(first.code, 0, `first exit code (stderr: ${first.stderr})`);
-    assert.equal(JSON.parse(first.stdout).next.title, "Old name", "first call reports the original task");
+    assert.equal(pbJson(first.stdout).next.title, "Old name", "first call reports the original task");
     assert.equal(second.code, 0, `second exit code (stderr: ${second.stderr})`);
-    assert.deepEqual(JSON.parse(second.stdout).next, { unit: "Tracer 1: Skeleton", tracer: "Tracer 1: Skeleton", title: "New name", body: "New body." }, "second call reflects the edited title and body");
+    assert.deepEqual(pbJson(second.stdout).next, { unit: "Tracer 1: Skeleton", tracer: "Tracer 1: Skeleton", title: "New name", body: "New body." }, "second call reflects the edited title and body");
   });
 
   // No plan path or an unknown flag exits 2; a missing plan or a path outside the repo refuses with PlanRefused (exit 1)
@@ -367,7 +368,7 @@ describe("pb-plan-next-cli", () => {
     const result = pb(repo, "plan", "next", "docs/plan.md", "--dry-run");
 
     assert.equal(result.code, 0, `exit code (stderr: ${result.stderr})`);
-    const out = JSON.parse(result.stdout);
+    const out = pbJson(result.stdout);
     assert.deepEqual(
       out.units[0].tasks,
       [{ title: "[HUMAN] Sign the release", checked: false, human: true }, { title: "Build it", checked: false, human: false }],
@@ -398,7 +399,7 @@ describe("pb-plan-next-cli", () => {
     const next = pb(repo, "plan", "next", "docs/plan.md");
 
     assert.equal(next.code, 0, `plan next exit code (stderr: ${next.stderr})`);
-    assert.equal(JSON.parse(next.stdout).next.title, "Task 2", "the next task is the one after the task that ended");
+    assert.equal(pbJson(next.stdout).next.title, "Task 2", "the next task is the one after the task that ended");
   });
 
   // In a dry run at a stop, stop.says is the plain sentence the refusal prints for the same plan and state; a hand-ticked unit with only [HUMAN] tasks left carries the options in that sentence
@@ -414,7 +415,7 @@ describe("pb-plan-next-cli", () => {
     assert.equal(dryRun.code, 0, `dry-run exit code (stderr: ${dryRun.stderr})`);
     const message = refusal.stderr.replace(/^pb: /, "").replace(/\n$/, "");
     assert.ok(message.includes("accept --legacy"), `the refusal carries the options (stderr: ${refusal.stderr})`);
-    assert.equal(JSON.parse(dryRun.stdout).stop.says, message, "the dry run's stop.says is the refusal's message");
+    assert.equal(pbJson(dryRun.stdout).stop.says, message, "the dry run's stop.says is the refusal's message");
   });
 });
 
@@ -430,7 +431,7 @@ describe("pb-plan-next-dry-run-depends-on", () => {
     const result = pb(repo, "plan", "next", "docs/plan.md", "--dry-run");
 
     assert.equal(result.code, 0, `exit code (stderr: ${result.stderr})`);
-    const out = JSON.parse(result.stdout);
+    const out = pbJson(result.stdout);
     assert.deepEqual(
       out.units.map((u) => [u.unit, u.dependsOn]),
       [["Parser", null], ["Verb", "Parser"]],
@@ -451,7 +452,7 @@ describe("plan-next-open-run", () => {
     const result = pb(repo, "plan", "next", "docs/plan.md");
 
     assert.equal(result.code, 0, `exit code (stderr: ${result.stderr})`);
-    const out = JSON.parse(result.stdout);
+    const out = pbJson(result.stdout);
     assert.deepEqual(out.openRun, { kind: "code", title: "Only task" }, "openRun names the open run's kind and plan title");
     assert.equal(out.next.title, "Only task", "next is still reported alongside openRun");
   });
@@ -478,7 +479,7 @@ describe("plan-next-open-run", () => {
     const result = pb(repo, "plan", "next", "docs/plan.md");
 
     assert.equal(result.code, 0, `exit code (stderr: ${result.stderr})`);
-    const out = JSON.parse(result.stdout);
+    const out = pbJson(result.stdout);
     assert.equal(out.openRun.title, "Other plan task", "openRun names the open run");
     assert.equal(out.next.title, "Only task", "next is the plan's next task");
   });
@@ -491,7 +492,7 @@ describe("plan-next-open-run", () => {
     const result = pb(repo, "plan", "next", "docs/plan.md");
 
     assert.equal(result.code, 0, `exit code (stderr: ${result.stderr})`);
-    assert.equal(JSON.parse(result.stdout).next.title, "Only task", "next is the plan's next task");
+    assert.equal(pbJson(result.stdout).next.title, "Only task", "next is the plan's next task");
   });
 
   test("plan-next-open-publish-run-with-unit-done-unpublished-returns-ok", () => {
@@ -502,7 +503,7 @@ describe("plan-next-open-run", () => {
     const result = pb(repo, "plan", "next", "docs/plan.md");
 
     assert.equal(result.code, 0, `exit code (stderr: ${result.stderr})`);
-    const out = JSON.parse(result.stdout);
+    const out = pbJson(result.stdout);
     assert.deepEqual(out.openRun, { kind: "publish", title: "" }, "openRun names the open publish run and its empty plan title");
     assert.equal(out.next, null, "there is no next task");
     assert.equal(out.stop.reason, "unpublished", "the unit's stop is returned as data");

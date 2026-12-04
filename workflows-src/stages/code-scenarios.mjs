@@ -1,5 +1,6 @@
 export const meta = { name: 'code-scenarios', description: 'Internal stage, started by the coding skill inside a run. Do not call it directly: use /pairingbuddy:code' };
 
+// pb-inline-module shared-node/relay-sum.mjs
 // pb-inline-module shared-node/handoffs.mjs
 // pb-inline-module shared-node/keys.mjs
 // pb-inline-module shared-node/limits.mjs
@@ -72,8 +73,8 @@ let { pbKey, label, result, tries, refusal } = await enumerate({ taskType: given
 
 // Still nothing to write tests from after every try: no lens reviews an empty list. Stage finish refuses it and names why.
 if (refusal !== null && refusal !== undefined) {
-  const runner = await runCommands(stage, ['stage finish'], { round: 1 });
-  return { started: true, review: null, result, pbKey, label, empty: refusal, runner };
+  const end = await endStage(stage, ['stage finish'], { round: 1 });
+  return { started: true, review: null, result, pbKey, label, empty: refusal, ...endOutcome(end) };
 }
 
 const read = await snapshotOrStop(stage, ['snapshot'], { round: 1 });
@@ -88,8 +89,8 @@ if (firstShort !== null && tries < MAX_TRIES) ({ pbKey, label, result, tries } =
 // Still no family after every try: no lens reviews it. Stage finish refuses it and names why.
 const stillShort = familyShort();
 if (stillShort !== null) {
-  const runner = await runCommands(stage, ['stage finish'], { round: 2 });
-  return { started: true, review: null, result, pbKey, label, empty: stillShort, snapshot, runner };
+  const end = await endStage(stage, ['stage finish'], { round: 2 });
+  return { started: true, review: null, result, pbKey, label, empty: stillShort, snapshot, ...endOutcome(end) };
 }
 
 // Spawns that are not lens agents: each enumerator try and the snapshot runner (already spawned) and the finishing runner (still to come).
@@ -115,6 +116,6 @@ const lensResult = await lensAttack({
 const stopped = await fixStop(stage, lensResult, 2);
 if (stopped !== null) return stopped;
 
-const runner = await runCommands(stage, ['stage finish'], { round: 2 });
+const end = await endStage(stage, ['stage finish'], { round: 2 });
 
-return { started: true, ...endState(lensResult, result), pbKey, label, snapshot, lensAttack: lensResult, runner };
+return { started: true, ...endState(lensResult, result), pbKey, label, snapshot, lensAttack: lensResult, ...endOutcome(end) };

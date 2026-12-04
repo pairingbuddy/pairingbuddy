@@ -7,6 +7,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { makeRepo, pb } from "./cli-repo-fixture.mjs";
+import { pbJson } from "./pb-json.mjs";
 
 const unitPath = (repo) => join(repo.dir, ".pairingbuddy", "run", "unit.json");
 const unitOf = (repo) => JSON.parse(readFileSync(unitPath(repo), "utf8"));
@@ -23,7 +24,7 @@ test("records how the guidance was carried over on the open unit", () => {
   const { code, stdout, stderr } = pb(repo, "guidance", "record", "--mode", "auto", "--kept", "3", "--dropped", "1");
 
   assert.equal(code, 0, stderr);
-  assert.deepEqual(JSON.parse(stdout), { ok: true, recorded: true });
+  assert.deepEqual(pbJson(stdout), { ok: true, recorded: true });
   assert.deepEqual(unitOf(repo).curated, { mode: "auto", kept: 3, dropped: 1 });
 });
 
@@ -42,5 +43,5 @@ test("with no unit open it records nothing and says so, so the skill's task goes
   const { code, stdout, stderr } = pb(repo, "guidance", "record", "--mode", "auto", "--kept", "0", "--dropped", "0");
 
   assert.equal(code, 0, stderr);
-  assert.deepEqual(JSON.parse(stdout), { ok: true, recorded: false, reason: "no unit is open, so there is no run to report it on" });
+  assert.deepEqual(pbJson(stdout), { ok: true, recorded: false, reason: "no unit is open, so there is no run to report it on" });
 });

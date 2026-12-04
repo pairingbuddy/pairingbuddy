@@ -1,5 +1,6 @@
 export const meta = { name: 'code-config', description: 'Internal stage, started by the coding skill inside a run. Do not call it directly: use /pairingbuddy:code' };
 
+// pb-inline-module shared-node/relay-sum.mjs
 // pb-inline-module shared-node/keys.mjs
 // pb-inline-module shared-node/labels.mjs
 // pb-inline-module shared-node/limits.mjs
@@ -41,9 +42,12 @@ for (let round = 1; round <= MAX_TRIES; round += 1) {
   const runner = await runCommands(stage, [`checkpoint --step config --from ${pbKey}`, 'stage finish'], { round });
   last = { started: true, pbKey, label, result, runner };
   const relay = runner.result;
-  if (!Number.isInteger(relay?.cli_exit_code) || relay.cli_exit_code === 0) return last;
-  const output = relay.cli_output ?? '';
-  if (RUN_STOPPED.test(output) || FINISH_REFUSED.test(output)) return last;
+  const output = relay?.cli_output ?? '';
+  // The change is in, or pb stopped the run, or the relay says nothing: settled so pb has the finish or a stop.
+  if (!Number.isInteger(relay?.cli_exit_code) || relay.cli_exit_code === 0 || RUN_STOPPED.test(output) || FINISH_REFUSED.test(output)) {
+    const end = await settleEnd(stage, runner, { round });
+    return { ...last, ...endOutcome(end) };
+  }
   refusal = refusalText(output);
 }
 const stop = await runCommands(stage, ['stage stop step-failed'], { round: MAX_TRIES + 1 });

@@ -8,6 +8,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { makeRepo, pb, writePlan } from "./cli-repo-fixture.mjs";
+import { pbJson } from "./pb-json.mjs";
 
 const QUESTION = (n) => ({ gate: "G:task-end", task: "Task 1: one", step: "a reviewer", ambiguity: `Doubt ${n}?` });
 const unitPath = (repo) => join(repo.dir, ".pairingbuddy", "run", "unit.json");
@@ -27,7 +28,7 @@ describe("pb human answer", () => {
     const { code, stdout, stderr } = pb(repo, "human", "answer", "2", "Yes,", "always", "drafts.");
 
     assert.equal(code, 0, stderr);
-    assert.deepEqual(JSON.parse(stdout), { ok: true, n: 2, open: 1 });
+    assert.deepEqual(pbJson(stdout), { ok: true, n: 2, open: 1 });
     assert.equal(unitOf(repo).questions[1].answer, "Yes, always drafts.");
     assert.equal(unitOf(repo).questions[0].answer, undefined);
     const [entry] = guidanceOf(repo);
@@ -42,7 +43,7 @@ describe("pb human answer", () => {
     const { code, stdout, stderr } = pb(repo, "human", "answer", "settled");
 
     assert.equal(code, 0, stderr);
-    assert.deepEqual(JSON.parse(stdout), { ok: true, closed: 2, open: 1 });
+    assert.deepEqual(pbJson(stdout), { ok: true, closed: 2, open: 1 });
     assert.deepEqual(unitOf(repo).questions.map(({ settled }) => settled), ["keep", undefined, "keep"]);
     assert.equal(existsSync(join(repo.dir, ".pairingbuddy", "human-guidance.json")), false, "a closed question guides nothing");
   });
@@ -58,7 +59,7 @@ describe("pb plan next at the task boundary", () => {
     const { code, stdout, stderr } = pb(repo, "plan", "next", "docs/plan.md");
 
     assert.equal(code, 0, stderr);
-    const out = JSON.parse(stdout);
+    const out = pbJson(stdout);
     assert.equal(out.next, null);
     assert.deepEqual(out.answered, [{ n: 2, task: "Task 1: one", question: "Doubt 2?", answer: "Change it." }]);
     assert.match(out.settle, /pb question settle <n> --rework/);
@@ -69,7 +70,7 @@ describe("pb plan next at the task boundary", () => {
     const repo = repoWithQuestions([{ ...QUESTION(1), answer: "Keep it.", answeredAt: "t", settled: "keep" }], { openTask: false });
     writePlan(repo, PLAN);
 
-    const out = JSON.parse(pb(repo, "plan", "next", "docs/plan.md").stdout);
+    const out = pbJson(pb(repo, "plan", "next", "docs/plan.md").stdout);
 
     assert.equal(out.next.title, "Task 1: one");
     assert.equal(out.answered, undefined);
@@ -95,7 +96,7 @@ describe("pb plan next at the task boundary", () => {
     const { code, stdout, stderr } = pb(repo, "status", "--action");
 
     assert.equal(code, 0, stderr);
-    assert.doesNotMatch(JSON.parse(stdout).action, /run open --kind publish/);
+    assert.doesNotMatch(pbJson(stdout).action, /run open --kind publish/);
   });
 });
 
@@ -109,7 +110,7 @@ describe("pb question settle", () => {
     const { code, stdout, stderr } = pb(repo, "question", "settle", "1", "--keep");
 
     assert.equal(code, 0, stderr);
-    assert.deepEqual(JSON.parse(stdout), { ok: true, n: 1, settled: "keep" });
+    assert.deepEqual(pbJson(stdout), { ok: true, n: 1, settled: "keep" });
     assert.equal(unitOf(repo).questions[0].settled, "keep");
     assert.equal(readFileSync(join(repo.dir, "docs", "plan.md"), "utf8"), PLAN);
   });
@@ -122,9 +123,9 @@ describe("pb question settle", () => {
 
     assert.equal(code, 0, stderr);
     const title = "Rework 1 in T1a Solo: Doubt 1?";
-    assert.deepEqual(JSON.parse(stdout), { ok: true, n: 1, settled: "rework", task: title });
+    assert.deepEqual(pbJson(stdout), { ok: true, n: 1, settled: "rework", task: title });
     assert.deepEqual([unitOf(repo).questions[0].settled, unitOf(repo).questions[0].rework], ["rework", title]);
-    assert.equal(JSON.parse(pb(repo, "plan", "next", "docs/plan.md").stdout).next.title, title);
+    assert.equal(pbJson(pb(repo, "plan", "next", "docs/plan.md").stdout).next.title, title);
   });
 
   test("a fourth rework in one unit is refused, to ask the human whether it has become a re-plan", () => {

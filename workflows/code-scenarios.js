@@ -1582,10 +1582,10 @@ function jsonObjectEnd(text, start) {
   return -1;
 }
 
-// Every JSON object a relay holds, in order. The runner relays what each command it ran printed, so a step of two pb
-// commands holds two documents (live Task 115d2: test --full, then snapshot), and text may surround them (a command line,
-// a note with a stray brace). A missing output (undefined) holds none.
-function relayedJsons(text) {
+// Every JSON object a relay holds, in order, as parsed: also those the runner changed. The runner relays what each command it
+// ran printed, so a step of two pb commands holds two documents (live Task 115d2: test --full, then snapshot), and text may
+// surround them (a command line, a note with a stray brace). A missing output (undefined) holds none.
+function parsedJsons(text) {
   const source = typeof text === 'string' ? text : '';
   const docs = [];
   let from = source.indexOf('{');
@@ -1603,9 +1603,20 @@ function relayedJsons(text) {
   return docs;
 }
 
-// The JSON object the last command of a relay printed, or null when there is none: what a step of one command, or the
-// last of several, answered.
-const relayedJson = (text) => relayedJsons(text).at(-1) ?? null;
+// The documents of a relay a stage may act on: every one but those whose relay sum shows the runner changed them (live
+// safety net, 2026-12-04: a snapshot relayed without its suiteRed field read as a green suite). A document with no sum is
+// not pb's own printing, a stand-in's, and is read as it is.
+const relayedJsons = (text) => parsedJsons(text).filter((doc) => relayIntact(doc) !== false);
+
+// Whether a relay holds a document of pb's the runner changed: the step's answer cannot be trusted, so it runs again.
+const hasChangedDocument = (text) => parsedJsons(text).some((doc) => relayIntact(doc) === false);
+
+// The JSON object the last command of a relay printed, or null when there is none or the runner changed it: what a step of
+// one command, or the last of several, answered. An earlier command's document never stands in for a changed last one.
+function relayedJson(text) {
+  const last = parsedJsons(text).at(-1);
+  return last === undefined || relayIntact(last) === false ? null : last;
+}
 
 // The verdict of a relayed 'pr lint' run as { ok, failures }, or null when the step is broken: the JSON is unreadable, ok is
 // not a boolean, ok is false without a failures array, or a pass comes with an exit code other than 0. failures is [] when ok
@@ -1651,22 +1662,24 @@ function snapshotResult(relay) {
   const suiteMissing = printed.suiteMissing === true;
   // The full suite this stage ran before its first fix failed: the stage sends the run back rather than fix on it.
   const suiteRed = printed.suiteRed === true;
-  return { paths: printed.paths, taskType: printed.taskType, rolledBack, cutPresent, suiteMissing, suiteRed };
+  // Whether a full suite of this stage attempt is on record; null when pb did not say (outside a run).
+  const suiteRun = typeof printed.suiteRun === 'boolean' ? printed.suiteRun : null;
+  return { paths: printed.paths, taskType: printed.taskType, rolledBack, cutPresent, suiteMissing, suiteRed, suiteRun };
 }
 
 // Runs a stage's snapshot step and reads its corpus, or stops the stage. A relay with no corpus in it runs the same step
 // once more (the runner may have mangled pb's words); a refusal pb printed, or a second relay with no corpus, records a
 // step-failed stop, so the stage never ends with its workflow dead and the run still marked active.
 // Returns { run, ...snapshotResult } to go on with, or { stopped } for the stage to return.
-async function snapshotOrStop(stage, commands, { round = 1 } = {}) {
-  const first = await runCommands(stage, commands, { round });
+async function snapshotOrStop(stage, commands, { round = 1, item = null } = {}) {
+  const first = await runCommands(stage, commands, { round, item });
   const read = snapshotResult(first.result);
   if (read !== null) return { run: first, ...read };
   const refused = first.result?.cli_exit_code !== 0 && /^pb: /m.test(first.result?.cli_output ?? '');
-  const again = refused ? first : await runCommands(stage, commands, { round, item: 'snapshot-unread' });
+  const again = refused ? first : await runCommands(stage, commands, { round, item: item === null ? 'snapshot-unread' : `${item}-unread` });
   const reread = refused ? null : snapshotResult(again.result);
   if (reread !== null) return { run: again, ...reread };
-  const runner = await runCommands(stage, ['stage stop step-failed'], { round, item: 'snapshot-unread-stop' });
+  const runner = await runCommands(stage, ['stage stop step-failed'], { round, item: item === null ? 'snapshot-unread-stop' : `${item}-unread-stop` });
   return { stopped: { started: true, stopReason: 'step-failed', snapshot: again, runner } };
 }
 
@@ -1716,9 +1729,10 @@ function isCutOff(relay) {
 }
 
 // The command that was cut off: the runner stops at the first command that exits non-zero, and each command before it
-// printed one JSON line, so the cut-off one is the next. A relay with no line to count starts again from the first.
+// printed one JSON line, so the cut-off one is the next. A relay with no line to count starts again from the first. A line
+// the runner changed still shows its command ran, so it counts.
 function cutOffIndex(relay, count) {
-  const printed = relayedJsons(relay.cli_output).filter((doc) => doc?.ok === true).length;
+  const printed = parsedJsons(relay.cli_output).filter((doc) => doc?.ok === true).length;
   return Math.min(printed, count - 1);
 }
 
@@ -1768,6 +1782,97 @@ async function fixStop(stage, lensResult, round) {
   const early = { started: true, stopReason: reason, review: lensResult.review, lensAttack: lensResult };
   const runner = await runCommands(stage, [`stage stop ${reason}`], { round });
   return { ...early, runner };
+}
+
+// ---------- how every stage ends ----------
+// A stage's workflow never returns with its stage still active: pb then shows "its workflow ended without finishing", and
+// a restart takes the same path (live safety net, 2026-12-04: the docs commit was refused for a red suite, the runner
+// stopped there, and the stage returned as if it had finished). Its last step ends in pb's finish of this stage, a stop pb
+// recorded, or a send-back.
+// A commit or a finish pb refused for a failing full suite.
+const END_TESTS_FAILED = /^pb: the tests failed, so (?:nothing was committed|the stage cannot finish)/m;
+const END_RUN_STOPPED = /^pb: the run (?:has )?stopped/m;
+
+// Whether a relay holds pb's finish of this stage.
+function finishedIn(relay, stage) {
+  if (relay?.cli_exit_code !== 0) return false;
+  const doc = relayedJson(relay.cli_output ?? '');
+  return doc?.ok === true && doc.finished === true && doc.stage === stage;
+}
+
+const isRefusalRelay = (relay) => Number.isInteger(relay?.cli_exit_code) && relay.cli_exit_code !== 0 && /^pb: /m.test(relay.cli_output ?? '');
+
+// A red suite at the stage's end: the run goes back to the stage before it when pb finds that stage left it red (the
+// build), else the stage stops as tests-red, since no fix of this stage may land on a red suite.
+async function suiteRedEnd(stage, { round, spawn }) {
+  const back = await runCommands(stage, ['stage back'], { round, item: 'end-back', spawn });
+  const printed = back.result?.cli_exit_code === 0 ? relayedJson(back.result.cli_output ?? '') : null;
+  if (printed?.ok === true && printed.stop === undefined && typeof printed.to === 'string') return { runner: back, stopReason: null, sentBack: printed.to };
+  if (printed?.ok === true && printed.stop !== undefined) return { runner: back, stopReason: 'step-failed' };
+  const stop = await runCommands(stage, ['stage stop tests-red'], { round, item: 'end-stop', spawn });
+  return { runner: stop, stopReason: 'tests-red' };
+}
+
+// What a stage's last runner call ended in, settled so pb has it: { runner, stopReason, sentBack? }. stopReason is null
+// for a finished stage or a send-back, 'run-stopped' when pb already holds the stop, else the stop this records. A relay
+// with no finish in it (exit 0, the runner lost or changed pb's words) asks pb to finish once more: a stage that finished
+// says so again, and one that did not finishes now.
+async function settleEnd(stage, runner, { round = 1, spawn = pbAgent } = {}) {
+  if (finishedIn(runner.result, stage)) return { runner, stopReason: null };
+  let last = runner;
+  if (!isRefusalRelay(last.result)) {
+    last = await runCommands(stage, ['stage finish'], { round, item: 'finish-again', spawn });
+    if (finishedIn(last.result, stage)) return { runner: last, stopReason: null };
+  }
+  const output = last.result?.cli_output ?? '';
+  if (isRefusalRelay(last.result) && END_RUN_STOPPED.test(output)) return { runner: last, stopReason: 'run-stopped' };
+  if (isRefusalRelay(last.result) && END_TESTS_FAILED.test(output)) return suiteRedEnd(stage, { round, spawn });
+  const stop = await runCommands(stage, ['stage stop step-failed'], { round, item: 'end-stop', spawn });
+  return { runner: stop, stopReason: 'step-failed' };
+}
+
+// Runs a stage's last step (its commands end in stage finish) and settles how it ended.
+async function endStage(stage, commands, { round = 1, spawn = pbAgent } = {}) {
+  return settleEnd(stage, await runCommands(stage, commands, { round, spawn }), { round, spawn });
+}
+
+// The fields a stage's return takes from how it ended: its last runner, the stop (when there is one) and the send-back.
+const endOutcome = (end) => ({ runner: end.runner, ...(end.stopReason === null ? {} : { stopReason: end.stopReason }), ...(end.sentBack === undefined ? {} : { sentBack: end.sentBack }) });
+
+// Every JSON document pb prints carries a sum of its own content, first, so a stage can tell a document the runner relayed
+// whole from one it shortened or rewrote. The runner is a model: on the live safety net of 2026-12-04 it relayed a
+// `pb snapshot` without the fields after its path list (suiteRed among them), and the stage went on as if the suite were
+// green. The sum is over the document as JSON.stringify writes it, so whitespace and escaping the runner changes do not
+// count, and a dropped, added or changed field does. It comes first because a model that cuts a document short cuts its end.
+// Workflow bundles inline this file, so it imports nothing.
+const SUM_FIELD = 'pbSum';
+
+// FNV-1a, 32 bits, over the UTF-16 code units: enough to tell a changed document from the one pb printed, not a guard
+// against anyone forging one.
+function fnv1a(text) {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i += 1) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(16).padStart(8, '0');
+}
+
+// The sum of a document without its own sum field.
+function relaySum(doc) {
+  const { [SUM_FIELD]: _sum, ...rest } = doc;
+  return fnv1a(JSON.stringify(rest));
+}
+
+// The document as pb prints it: its sum first, then its own fields in their order. Anything but an object prints as is.
+const withRelaySum = (doc) => (doc !== null && typeof doc === 'object' && !Array.isArray(doc) ? { [SUM_FIELD]: relaySum(doc), ...doc } : doc);
+
+// Whether a relayed document is the one pb printed: true for a document that carries a matching sum, false for one whose
+// sum does not match (the runner changed it), and null for one with no sum (not printed by this pb: a stand-in's, or
+// another command's).
+function relayIntact(doc) {
+  if (doc === null || typeof doc !== 'object' || Array.isArray(doc) || !Object.hasOwn(doc, SUM_FIELD)) return null;
+  return doc[SUM_FIELD] === relaySum(doc);
 }
 
 // What one stage hands the next, checked where it is made: a return the next stage cannot use is refused by the stage
@@ -2208,8 +2313,8 @@ let { pbKey, label, result, tries, refusal } = await enumerate({ taskType: given
 
 // Still nothing to write tests from after every try: no lens reviews an empty list. Stage finish refuses it and names why.
 if (refusal !== null && refusal !== undefined) {
-  const runner = await runCommands(stage, ['stage finish'], { round: 1 });
-  return { started: true, review: null, result, pbKey, label, empty: refusal, runner };
+  const end = await endStage(stage, ['stage finish'], { round: 1 });
+  return { started: true, review: null, result, pbKey, label, empty: refusal, ...endOutcome(end) };
 }
 
 const read = await snapshotOrStop(stage, ['snapshot'], { round: 1 });
@@ -2224,8 +2329,8 @@ if (firstShort !== null && tries < MAX_TRIES) ({ pbKey, label, result, tries } =
 // Still no family after every try: no lens reviews it. Stage finish refuses it and names why.
 const stillShort = familyShort();
 if (stillShort !== null) {
-  const runner = await runCommands(stage, ['stage finish'], { round: 2 });
-  return { started: true, review: null, result, pbKey, label, empty: stillShort, snapshot, runner };
+  const end = await endStage(stage, ['stage finish'], { round: 2 });
+  return { started: true, review: null, result, pbKey, label, empty: stillShort, snapshot, ...endOutcome(end) };
 }
 
 // Spawns that are not lens agents: each enumerator try and the snapshot runner (already spawned) and the finishing runner (still to come).
@@ -2251,6 +2356,6 @@ const lensResult = await lensAttack({
 const stopped = await fixStop(stage, lensResult, 2);
 if (stopped !== null) return stopped;
 
-const runner = await runCommands(stage, ['stage finish'], { round: 2 });
+const end = await endStage(stage, ['stage finish'], { round: 2 });
 
-return { started: true, ...endState(lensResult, result), pbKey, label, snapshot, lensAttack: lensResult, runner };
+return { started: true, ...endState(lensResult, result), pbKey, label, snapshot, lensAttack: lensResult, ...endOutcome(end) };

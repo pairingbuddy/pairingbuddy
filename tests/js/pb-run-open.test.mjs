@@ -8,6 +8,7 @@ import { join } from "node:path";
 
 import { readLedger, validateLedger, writeLedger } from "../../shared-node/ledger.mjs";
 import { COMMIT_FAILED } from "../../shared-node/verbs.mjs";
+import { pbJson } from "./pb-json.mjs";
 
 const PB = new URL("../../cli/pb.mjs", import.meta.url).pathname;
 const PLUGIN = new URL("../..", import.meta.url).pathname.replace(/\/$/, "");
@@ -109,7 +110,7 @@ test("open-prints-one-line-json", (t) => {
 
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /^[^\n]+\n?$/, "stdout is exactly one line");
-  assert.deepEqual(JSON.parse(r.stdout), { ok: true, kind: "code", branch: "feature/x", runDir: runDir(root) }, "the output contract");
+  assert.deepEqual(pbJson(r.stdout), { ok: true, kind: "code", branch: "feature/x", runDir: runDir(root) }, "the output contract");
 });
 
 test("open-from-subdirectory-uses-toplevel", (t) => {
@@ -157,7 +158,7 @@ test("runs-when-invoked-through-a-symlink", (t) => {
   const r = spawnSync("node", [link, "run", "open", "--kind", "code"], { cwd: root, encoding: "utf8" });
 
   assert.equal(r.status, 0, r.stderr);
-  assert.equal(JSON.parse(r.stdout).ok, true, "the symlinked entry point still runs main");
+  assert.equal(pbJson(r.stdout).ok, true, "the symlinked entry point still runs main");
 });
 
 test("run-open-refuses-kind-refresh", (t) => {
@@ -305,7 +306,7 @@ test("importing-pb-does-not-run-main-and-the-kinds-are-shared", (t) => {
   const r = spawnSync("node", ["--input-type=module", "-e", script], { cwd: root, encoding: "utf8" });
 
   assert.equal(r.status, 0, `importing must not run main or exit: ${r.stderr}`);
-  assert.deepEqual(JSON.parse(r.stdout), { same: true, kinds: ["code", "plan", "publish", "refresh"] }, "pb.mjs and ledger.mjs export one KINDS constant");
+  assert.deepEqual(pbJson(r.stdout), { same: true, kinds: ["code", "plan", "publish", "refresh"] }, "pb.mjs and ledger.mjs export one KINDS constant");
 });
 
 test("open-writes-a-gitignore-that-hides-run-state", (t) => {
@@ -476,7 +477,7 @@ test("plain pb status gives no action, and any other argument is a usage error",
   const root = makeRepo(t);
   assert.equal(open(root).status, 0);
 
-  assert.equal(Object.hasOwn(JSON.parse(pb(root, "status").stdout), "action"), false);
+  assert.equal(Object.hasOwn(pbJson(pb(root, "status").stdout), "action"), false);
   const usage = pb(root, "status", "--nope");
   assert.equal(usage.status, 2);
   assert.match(usage.stderr, /usage: pb status \[--action\]/);
@@ -489,7 +490,7 @@ test("pb status --action answers no run with exit 0, while plain status refuses"
   const r = pb(root, "status", "--action");
 
   assert.equal(r.status, 0, r.stderr);
-  assert.equal(JSON.parse(r.stdout).run, null);
+  assert.equal(pbJson(r.stdout).run, null);
   assertCleanRefusal(pb(root, "status"), /no run here/);
 });
 
@@ -498,7 +499,7 @@ test("pb status --action gives the next action, whose args the gate takes", (t) 
   writeTask(root, JSON.stringify({ description: "Set the port" }));
   assert.equal(open(root).status, 0);
 
-  const { action, next } = JSON.parse(pb(root, "status", "--action").stdout);
+  const { action, next } = pbJson(pb(root, "status", "--action").stdout);
 
   assert.deepEqual(next, { stage: "intake", attempt: 1 });
   const args = JSON.parse(action.match(/with the args (\{.*\})\./)[1]);

@@ -22,6 +22,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { readLedger, writeLedger } from "../../shared-node/ledger.mjs";
 import { HUMAN_STOPPED } from "../../shared-node/verbs.mjs";
+import { pbJson } from "./pb-json.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 const PAYLOADS = join(ROOT, "tests", "probes", "fixtures", "payloads");
@@ -108,12 +109,12 @@ function runGate(repo, payload) {
   return { code: status, stdout, stderr };
 }
 
-const decisionOf = (result) => (result.stdout === "" ? null : JSON.parse(result.stdout).hookSpecificOutput);
+const decisionOf = (result) => (result.stdout === "" ? null : pbJson(result.stdout).hookSpecificOutput);
 
 function succeeded(result) {
   assert.equal(result.code, 0, `the verb succeeds, stderr: ${result.stderr}`);
   assert.equal(result.stderr, "");
-  return JSON.parse(result.stdout);
+  return pbJson(result.stdout);
 }
 
 // Every refusal is a clean one: a `pb:` line naming the problem, no crash, and an untouched ledger.

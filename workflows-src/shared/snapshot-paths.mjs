@@ -14,21 +14,23 @@ function snapshotResult(relay) {
   const suiteMissing = printed.suiteMissing === true;
   // The full suite this stage ran before its first fix failed: the stage sends the run back rather than fix on it.
   const suiteRed = printed.suiteRed === true;
-  return { paths: printed.paths, taskType: printed.taskType, rolledBack, cutPresent, suiteMissing, suiteRed };
+  // Whether a full suite of this stage attempt is on record; null when pb did not say (outside a run).
+  const suiteRun = typeof printed.suiteRun === 'boolean' ? printed.suiteRun : null;
+  return { paths: printed.paths, taskType: printed.taskType, rolledBack, cutPresent, suiteMissing, suiteRed, suiteRun };
 }
 
 // Runs a stage's snapshot step and reads its corpus, or stops the stage. A relay with no corpus in it runs the same step
 // once more (the runner may have mangled pb's words); a refusal pb printed, or a second relay with no corpus, records a
 // step-failed stop, so the stage never ends with its workflow dead and the run still marked active.
 // Returns { run, ...snapshotResult } to go on with, or { stopped } for the stage to return.
-async function snapshotOrStop(stage, commands, { round = 1 } = {}) {
-  const first = await runCommands(stage, commands, { round });
+async function snapshotOrStop(stage, commands, { round = 1, item = null } = {}) {
+  const first = await runCommands(stage, commands, { round, item });
   const read = snapshotResult(first.result);
   if (read !== null) return { run: first, ...read };
   const refused = first.result?.cli_exit_code !== 0 && /^pb: /m.test(first.result?.cli_output ?? '');
-  const again = refused ? first : await runCommands(stage, commands, { round, item: 'snapshot-unread' });
+  const again = refused ? first : await runCommands(stage, commands, { round, item: item === null ? 'snapshot-unread' : `${item}-unread` });
   const reread = refused ? null : snapshotResult(again.result);
   if (reread !== null) return { run: again, ...reread };
-  const runner = await runCommands(stage, ['stage stop step-failed'], { round, item: 'snapshot-unread-stop' });
+  const runner = await runCommands(stage, ['stage stop step-failed'], { round, item: item === null ? 'snapshot-unread-stop' : `${item}-unread-stop` });
   return { stopped: { started: true, stopReason: 'step-failed', snapshot: again, runner } };
 }

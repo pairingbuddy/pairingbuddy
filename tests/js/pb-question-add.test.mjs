@@ -7,6 +7,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { makeRepo, pb } from "./cli-repo-fixture.mjs";
+import { pbJson } from "./pb-json.mjs";
 
 const unitPath = (repo) => join(repo.dir, ".pairingbuddy", "run", "unit.json");
 const unitOf = (repo) => JSON.parse(readFileSync(unitPath(repo), "utf8"));
@@ -19,7 +20,7 @@ test("adds the session's doubt to the open unit's questions, with the task it ar
   const { code, stdout, stderr } = pb(repo, "question", "add", "--text", "Should", "the", "report", "count", "re-runs?");
 
   assert.equal(code, 0, stderr);
-  assert.deepEqual(JSON.parse(stdout), { ok: true, added: true, open: 1 });
+  assert.deepEqual(pbJson(stdout), { ok: true, added: true, open: 1 });
   const [question] = unitOf(repo).questions;
   assert.equal(question.ambiguity, "Should the report count re-runs?");
   assert.equal(question.gate, "session");
@@ -51,7 +52,7 @@ test("--same-as n joins the doubt to open question n, which counts it and keeps 
   const { code, stdout, stderr } = pb(repo, "question", "add", "--same-as", "1", "--text", "Does", "DEFAULTS", "need", "worktree_root?");
 
   assert.equal(code, 0, stderr);
-  assert.deepEqual(JSON.parse(stdout), { ok: true, merged: true, n: 1, open: 1 });
+  assert.deepEqual(pbJson(stdout), { ok: true, merged: true, n: 1, open: 1 });
   const [question] = unitOf(repo).questions;
   assert.equal(question.asked, 2);
   assert.deepEqual(question.notes, ["the session: Does DEFAULTS need worktree_root?"]);
@@ -65,7 +66,7 @@ test("--new adds the doubt as its own question even though it names the same cod
   const { code, stdout, stderr } = pb(repo, "question", "add", "--new", "--text", "Is", "DEFAULTS", "read", "before", "worktree_root", "is", "set?");
 
   assert.equal(code, 0, stderr);
-  assert.deepEqual(JSON.parse(stdout), { ok: true, added: true, open: 2 });
+  assert.deepEqual(pbJson(stdout), { ok: true, added: true, open: 2 });
 });
 
 test("--same-as a number that is no open question refuses and adds nothing", () => {

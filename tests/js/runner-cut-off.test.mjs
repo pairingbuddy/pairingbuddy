@@ -40,8 +40,9 @@ for (const [name, cut] of [["killed", KILLED], ["timed out", TIMED_OUT], ["still
     const { calls, result } = await runScript(stagePath("code-safety-net"), { args: ARGS, agent: cutOffOnce(cut, snapshotRelay) });
 
     const runners = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:runner");
-    assert.deepEqual(commandsOf(runners[0].prompt), ["test --full", "snapshot"]);
-    assert.deepEqual(commandsOf(runners[1].prompt), ["test --full", "snapshot"], "the cut-off command runs again");
+    assert.deepEqual(commandsOf(runners[0].prompt), ["test --full"]);
+    assert.deepEqual(commandsOf(runners[1].prompt), ["test --full"], "the cut-off command runs again");
+    assert.deepEqual(commandsOf(runners[2].prompt), ["snapshot"], "then the snapshot");
     assert.equal(result.started, true);
     assert.equal(result.stopReason, undefined);
   });
@@ -95,7 +96,7 @@ test("a command that really failed is not run again: a pb refusal is relayed as 
     return refused;
   };
   const { result } = await runScript(stagePath("code-safety-net"), { args: ARGS, agent });
-  assert.equal(runs, 2, "the snapshot ran once, then the stop was recorded");
+  assert.equal(runs, 2, "the suite ran once, then the stop was recorded");
   assert.equal(result.stopReason, "step-failed");
 });
 
@@ -107,7 +108,8 @@ test("a call cut off every time is run again 8 times, the step once more, then t
     return commandsOf(prompt)[0] === "stage stop step-failed" ? { cli_exit_code: 0, cli_output: "{}" } : KILLED;
   };
   const { result } = await runScript(stagePath("code-safety-net"), { args: ARGS, agent });
-  assert.equal(commands.filter((cmds) => cmds.at(-1) === "snapshot").length, 18, "9 runs of the step, twice");
+  assert.equal(commands.filter((cmds) => cmds.at(-1) === "test --full").length, 9, "9 runs of the suite step");
+  assert.equal(commands.filter((cmds) => cmds.at(-1) === "snapshot").length, 0, "no snapshot of a suite that never ran");
   assert.deepEqual(commands.at(-1), ["stage stop step-failed"]);
   assert.equal(result.stopReason, "step-failed");
 });

@@ -7,6 +7,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { env, makeRepo, pb, pbWithEnv, pushFromSecondClone, rebasedUnitRepo } from "./cli-repo-fixture.mjs";
 import { FAKE_PR_URL, installGhShim, viewsEnv } from "./gh-shim-fixture.mjs";
+import { pbJson } from "./pb-json.mjs";
 
 const REMOTE_REPO = { openTask: false, remote: true };
 const unitPath = (repo) => join(repo.dir, ".pairingbuddy", "run", "unit.json");
@@ -77,7 +78,7 @@ describe("pb-unit-status-cli", () => {
     const result = pb(repo, "unit", "status");
 
     assert.equal(result.code, 0, `pb unit status exits 0 when the base has not moved: ${outputOf(result)}`);
-    assert.deepEqual(JSON.parse(result.stdout), { ok: true, status: "current", base: "main", baseSha: originTip }, "the JSON reports current with the base and its tip");
+    assert.deepEqual(pbJson(result.stdout), { ok: true, status: "current", base: "main", baseSha: originTip }, "the JSON reports current with the base and its tip");
   });
   test("cli-current-adopts-human-commit", () => {
     const { repo, originTip } = openUnitRepo();
@@ -89,7 +90,7 @@ describe("pb-unit-status-cli", () => {
     const result = pb(repo, "unit", "status");
 
     assert.equal(result.code, 0, `pb unit status exits 0: ${outputOf(result)}`);
-    assert.deepEqual(JSON.parse(result.stdout), { ok: true, status: "current", base: "main", baseSha: originTip, adopted: [byHand] }, "the JSON reports current and the adopted commit");
+    assert.deepEqual(pbJson(result.stdout), { ok: true, status: "current", base: "main", baseSha: originTip, adopted: [byHand] }, "the JSON reports current and the adopted commit");
     const unit = JSON.parse(readFileSync(unitPath(repo), "utf8"));
     assert.deepEqual(unit.commits, [byHand], "the commit joins the unit's commits");
     assert.deepEqual(unit.humanCommits, [byHand], "the unit marks it as a human commit");
@@ -126,7 +127,7 @@ describe("pb-unit-status-cli", () => {
     const result = pb(repo, "unit", "status");
 
     assert.equal(result.code, 0, `pb unit status rebases onto the moved base by itself, no human step: ${outputOf(result)}`);
-    const { status, baseSha } = JSON.parse(result.stdout);
+    const { status, baseSha } = pbJson(result.stdout);
     assert.deepEqual({ status, baseSha }, { status: "reconciled", baseSha: newSha }, "the JSON reports reconciled onto the new base tip");
     assert.equal(git(repo, "rev-parse", `${unitBranch}~1`), newSha, "the unit branch now sits on the new base tip");
     assert.equal(git(repo, "rev-parse", "--abbrev-ref", "HEAD"), unitBranch, "HEAD is still on the unit branch");
@@ -169,7 +170,7 @@ describe("pb-unit-status-cli", () => {
     const result = pb(repo, "unit", "status");
 
     assert.equal(result.code, 0, `pb unit status exits 0 once the unit is rebased: ${outputOf(result)}`);
-    const { ok, status, base, baseSha, unstack } = JSON.parse(result.stdout);
+    const { ok, status, base, baseSha, unstack } = pbJson(result.stdout);
     assert.deepEqual({ ok, status, base, baseSha, unstack }, { ok: true, status: "reconciled", base: "main", baseSha: newSha, unstack: false }, "the JSON reports reconciled with the base and its new tip, without unstacking");
     assert.deepEqual(JSON.parse(readFileSync(unitPath(repo), "utf8")), { ...unitBefore, baseSha: newSha }, "unit.json has the new baseSha and nothing else changed");
   });
@@ -194,8 +195,8 @@ describe("pb-unit-status-cli", () => {
     const reconciled = statusWith(repo, ghEnv);
 
     assert.equal(reconciled.code, 0, `pb unit status exits 0 once the unit is rebased: ${outputOf(reconciled)}`);
-    assert.equal(JSON.parse(reconciled.stdout).status, "reconciled", "the JSON reports reconciled");
-    assert.equal(JSON.parse(reconciled.stdout).unstack, true, "the JSON reports the unit was unstacked");
+    assert.equal(pbJson(reconciled.stdout).status, "reconciled", "the JSON reports reconciled");
+    assert.equal(pbJson(reconciled.stdout).unstack, true, "the JSON reports the unit was unstacked");
     const { stackedOn, ...unstackedBefore } = JSON.parse(unitBefore);
     assert.deepEqual(JSON.parse(readFileSync(unitPath(repo), "utf8")), { ...unstackedBefore, base: "main", baseSha: newMain }, "unit.json is on main at the new tip, without stackedOn, and nothing else changed");
   });
@@ -255,7 +256,7 @@ describe("pb-unit-status-cli", () => {
     const result = statusWith(repo, openEnv);
 
     assert.equal(result.code, 0, `pb unit status exits 0 once the unit is rebased: ${outputOf(result)}`);
-    assert.equal(JSON.parse(result.stdout).status, "reconciled", "the JSON reports reconciled");
+    assert.equal(pbJson(result.stdout).status, "reconciled", "the JSON reports reconciled");
     const after = JSON.parse(readFileSync(unitPath(repo), "utf8"));
     assert.deepEqual(after.stackedOn, unitBefore.stackedOn, "the unit stays stacked");
     assert.equal(after.baseSha, newTip, "baseSha is the new dependency tip");
@@ -286,7 +287,7 @@ describe("unit-status-rebase-cli", () => {
 
     assert.equal(result.code, 0, `pb unit status exits 0 after a clean rebase: ${outputOf(result)}`);
     const rebaseSuite = { passed: true, head: newSecond };
-    assert.deepEqual(JSON.parse(result.stdout).rebaseSuite, rebaseSuite, "the OK JSON includes the rebase suite at the new HEAD");
+    assert.deepEqual(pbJson(result.stdout).rebaseSuite, rebaseSuite, "the OK JSON includes the rebase suite at the new HEAD");
     const unit = JSON.parse(readFileSync(unitFile, "utf8"));
     assert.deepEqual(unit, expectedReconciledUnit(fixture, rebaseSuite), "unit.json records the new base tip, the rebased commits, remapped task head shas and the rebase suite at the new HEAD, and nothing else changed");
   });
@@ -329,7 +330,7 @@ describe("unit-status-rebase-cli", () => {
     const result = pb(repo, "unit", "status");
 
     assert.equal(result.code, 0, `pb unit status adopts a commit a human made between runs instead of refusing: ${outputOf(result)}`);
-    assert.deepEqual(JSON.parse(result.stdout).adopted, [extra], "the OK JSON names the adopted commit");
+    assert.deepEqual(pbJson(result.stdout).adopted, [extra], "the OK JSON names the adopted commit");
     const unit = JSON.parse(readFileSync(unitFile, "utf8"));
     assert.deepEqual(unit.commits, [fixture.newFirst, fixture.newSecond, extra], "the adopted commit joins the unit's commits after the remapped ones");
     assert.deepEqual(unit.humanCommits, [extra], "the unit marks it as a human commit");
@@ -343,7 +344,7 @@ describe("unit-status-rebase-cli", () => {
     const result = pb(repo, "unit", "status");
 
     assert.equal(result.code, 0, `pb unit status exits 0 for a rebased unit with no tasks, so no failing suite ran: ${outputOf(result)}`);
-    assert.equal("rebaseSuite" in JSON.parse(result.stdout), false, "the OK JSON has no rebaseSuite");
+    assert.equal("rebaseSuite" in pbJson(result.stdout), false, "the OK JSON has no rebaseSuite");
     assert.deepEqual(JSON.parse(readFileSync(unitFile, "utf8")), { ...noTasks, baseSha: newMain }, "unit.json has only the new baseSha changed, with no rebaseSuite");
   });
 
@@ -442,7 +443,7 @@ describe("pb-unit-rebase", () => {
     assert.equal(git(repo, "rev-parse", "--abbrev-ref", "HEAD"), branch, "the unit branch stays checked out");
     assert.equal(git(repo, "rev-parse", "HEAD~1"), newSha, "the unit's own commit sits on the new base tip");
     assert.equal(JSON.parse(readFileSync(unitPath(repo), "utf8")).baseSha, newSha, "unit.json has the new baseSha");
-    assert.equal(JSON.parse(result.stdout).status, "reconciled");
+    assert.equal(pbJson(result.stdout).status, "reconciled");
   });
 });
 
@@ -457,7 +458,7 @@ describe("the mark pb unit status keeps while it runs", () => {
     const result = pb(repo, "unit", "status");
 
     assert.equal(result.code, 0, outputOf(result));
-    assert.equal(JSON.parse(result.stdout).rebaseSuite.passed, true, "the suite saw the mark");
+    assert.equal(pbJson(result.stdout).rebaseSuite.passed, true, "the suite saw the mark");
     assert.equal(existsSync(join(repo.dir, MARK)), false, "the mark is cleared at the end");
   });
 

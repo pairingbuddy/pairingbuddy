@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { writeLedger } from "../../shared-node/ledger.mjs";
 import { makeRepo } from "./cli-repo-fixture.mjs";
 import { pbFrom, spikePlugin } from "./spike-plugin-fixture.mjs";
+import { pbJson } from "./pb-json.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 
@@ -69,7 +70,7 @@ test("spike-setup-copies-setup-into-spike-json", (t) => {
   assert.equal(r.code, 0, `spike setup must succeed: ${r.stderr}`);
   const spike = JSON.parse(readFileSync(spikeJsonPath(repo.dir), "utf8"));
   assert.deepEqual(spike, { ...SPIKE_CONFIG, units: [{ id: "u1", name: "Probe", description: "Does the probe work?", execution: EXECUTION }] }, "spike.json holds the setup, with units reduced to id, name, description and execution");
-  assert.deepEqual(JSON.parse(r.stdout), { ok: true, spike: ".pairingbuddy/run/task/spike.json" }, "stdout names where the setup was recorded");
+  assert.deepEqual(pbJson(r.stdout), { ok: true, spike: ".pairingbuddy/run/task/spike.json" }, "stdout names where the setup was recorded");
 });
 test("spike-setup-refuses-extra-arguments", (t) => {
   const plugin = spikePlugin(t);
@@ -227,7 +228,7 @@ test("next-action-names-setting-up-spike-and-pb-spike-setup", (t) => {
   const r = pbFrom(plugin, repo, "status", "--action");
 
   assert.equal(r.code, 0, `status --action must succeed: ${r.stderr}`);
-  const { action } = JSON.parse(r.stdout);
+  const { action } = pbJson(r.stdout);
   assert.match(action, /setting-up-spike/, "the action names the setting-up-spike skill");
   assert.match(action, /node \S*pb\.mjs\S* spike setup/, "the action names the pb spike setup command in the pbCommand form");
   assert.doesNotMatch(action, /Start the workflow pairingbuddy:code-spike-unit/, "the action does not start the spike workflow before the setup");
@@ -241,7 +242,7 @@ test("next-action-starts-the-spike-workflow-once-the-setup-is-recorded", (t) => 
   const r = pbFrom(plugin, repo, "status", "--action");
 
   assert.equal(r.code, 0, `status --action must succeed: ${r.stderr}`);
-  const { action } = JSON.parse(r.stdout);
+  const { action } = pbJson(r.stdout);
   assert.match(action, /Start the workflow pairingbuddy:code-spike-unit/, "with spike.json in place the action starts the spike workflow");
   assert.doesNotMatch(action, /setting-up-spike/, "the action no longer asks for the setup");
 });
@@ -252,7 +253,7 @@ test("next-action-does-not-ask-a-non-spike-task-for-a-spike-setup", (t) => {
   const r = pbFrom(plugin, repo, "status", "--action");
 
   assert.equal(r.code, 0, `status --action must succeed: ${r.stderr}`);
-  const { action } = JSON.parse(r.stdout);
+  const { action } = pbJson(r.stdout);
   assert.match(action, /Start the workflow pairingbuddy:code-scenarios/, "a bug_fix past G:type starts its first stage");
   assert.doesNotMatch(action, /setting-up-spike/, "a non-spike task is never asked for a spike setup");
 });
