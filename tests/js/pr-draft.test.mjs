@@ -238,23 +238,24 @@ const assertRanToFinal = (calls) => {
 
 // What a lint runner relays when the lint itself could not run, or ran and said nothing usable. Both lint loops must stop on these.
 // Both the stage's first lint and a redraft's lint read the relay the same way, so each case stops either one.
+// pb refusing the lint is a step that failed; a reply the stage cannot read as a verdict stops as relay-unread.
 const runnerFailures = [
-  ["a refusal with exit 1", { cli_exit_code: 1, cli_output: "pb: refused, no run in progress" }],
-  ["exit 1 with JSON that says ok true", { cli_exit_code: 1, cli_output: JSON.stringify({ ok: true, failures: [], bodyHash: "h" }) }],
-  ["exit 0 with output that is not JSON", { cli_exit_code: 0, cli_output: "lint ran fine, trust me" }],
-  ["exit 0 with JSON that has no ok", { cli_exit_code: 0, cli_output: JSON.stringify({ bodyHash: "h" }) }],
-  ["exit 0 with ok that is not a boolean", { cli_exit_code: 0, cli_output: JSON.stringify({ ok: "yes", failures: [], bodyHash: "h" }) }],
-  ["exit 0 with ok false and no failures list", { cli_exit_code: 0, cli_output: JSON.stringify({ ok: false, bodyHash: "h" }) }],
+  ["a refusal with exit 1", { cli_exit_code: 1, cli_output: "pb: refused, no run in progress" }, "step-failed"],
+  ["exit 1 with JSON that says ok true", { cli_exit_code: 1, cli_output: JSON.stringify({ ok: true, failures: [], bodyHash: "h" }) }, "relay-unread"],
+  ["exit 0 with output that is not JSON", { cli_exit_code: 0, cli_output: "lint ran fine, trust me" }, "relay-unread"],
+  ["exit 0 with JSON that has no ok", { cli_exit_code: 0, cli_output: JSON.stringify({ bodyHash: "h" }) }, "relay-unread"],
+  ["exit 0 with ok that is not a boolean", { cli_exit_code: 0, cli_output: JSON.stringify({ ok: "yes", failures: [], bodyHash: "h" }) }, "relay-unread"],
+  ["exit 0 with ok false and no failures list", { cli_exit_code: 0, cli_output: JSON.stringify({ ok: false, bodyHash: "h" }) }, "relay-unread"],
 ];
-for (const [name, relay] of runnerFailures) {
-  test(`lint-runner-failure-stops-step-failed: ${name}`, async () => {
+for (const [name, relay, stop] of runnerFailures) {
+  test(`lint-runner-failure-stops-${stop}: ${name}`, async () => {
     const agent = async (prompt, opts) => (isLintRunner(prompt, opts) ? relay : standIn(prompt, opts));
 
     const { calls, result } = await runStage(ARGS, agent);
 
     assert.equal(callsOfType(calls, "lens").length, 0, "no lens is spawned after a lint runner failure");
     assert.equal(callsOfType(calls, AGENT).length, 1, "no second draft is requested");
-    assertStoppedWith(calls, result, "step-failed");
+    assertStoppedWith(calls, result, stop);
     assert.equal(result.started, true, "the stage started");
   });
 }

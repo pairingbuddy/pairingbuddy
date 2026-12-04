@@ -44,6 +44,16 @@ function relayedJsons(text) {
 // last of several, answered.
 const relayedJson = (text) => relayedJsons(text).at(-1) ?? null;
 
+// The stop for a step whose reply never came through usable, given the last relay: pb's own refusal is a step that
+// failed, and its words say why (step-failed: a "pb: " line, or its JSON with ok false); anything else, a relay with no pb word in it or none at all, is a reply
+// the stage could not read (relay-unread), which says so instead of pointing at a refusal there is none of.
+const PB_REFUSED_LINE = /^pb: /m;
+function unusableReplyStop(relay) {
+  const output = relay?.cli_output ?? '';
+  const saidNo = PB_REFUSED_LINE.test(output) || relayedJsons(output).some((doc) => doc?.ok === false);
+  return Number.isInteger(relay?.cli_exit_code) && relay.cli_exit_code !== 0 && saidNo ? 'step-failed' : 'relay-unread';
+}
+
 // The verdict of a relayed 'pr lint' run as { ok, failures }, or null when the step is broken: the JSON is unreadable, ok is
 // not a boolean, ok is false without a failures array, or a pass comes with an exit code other than 0. failures is [] when ok
 // is true. pb prints the lint's JSON only when the lint ran, so a failing verdict stands whatever exit the runner claims (T10a

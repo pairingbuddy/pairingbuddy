@@ -20,6 +20,9 @@ function excused(run, baseRun) {
   return now.every((line) => then.includes(line));
 }
 
+// Whether the task's baseline excuses a failing run: the same check failed the same way before the task.
+export const excusedByBaseline = (run, baseline) => Array.isArray(baseline?.runs) && excused(run, baseline.runs.find((each) => runKey(each) === runKey(run)));
+
 // The failures a baseline excuses, per check: broken when the check names no failing test (it could not run any).
 const preexistingRow = (run) => ({ runner: runKey(run), failures: run.failures ?? [], broken: (run.failures ?? []).length === 0 });
 

@@ -12,6 +12,7 @@ import { keptIntakeReturn, lensRoundAt, readReturn, returnsAt } from "./stage-ru
 import { statedType } from "./stated-type.mjs";
 import { acceptVerdict, findingOutcomes, lensOfFinding } from "./lens-merge.mjs";
 import { isPassed } from "./gate-passed.mjs";
+import { flakyTestName } from "./flaky.mjs";
 import { forYou, plainName } from "./plain-names.mjs";
 import { HUMAN_STOPPED } from "./stop-codes.mjs";
 import { GitConfigRefused, gitConfigPath, readGitConfig } from "./gitconf.mjs";
@@ -164,6 +165,15 @@ const lintLine = (note) => (typeof note === "string" && note !== "" ? [`Lint: ${
 const preexistingPart = ({ runner, failures, broken }) => (broken ? `runner ${runner} could not run` : `runner ${runner}, ${counted(failures.length, "test")}`);
 const preexistingLine = (rows) => (Array.isArray(rows) && rows.length > 0 ? [`Already failing before this task, so not counted: ${rows.map(preexistingPart).join("; ")}.`] : []);
 
+// The tests that failed and then passed on the same code, which the run did not count: named, so the human can fix them.
+const FLAKY_NAMES_SHOWN = 3;
+const flakyPart = ({ runner, tests }) => {
+  const names = tests.map(flakyTestName);
+  const shown = names.slice(0, FLAKY_NAMES_SHOWN).join(", ") + (names.length > FLAKY_NAMES_SHOWN ? `, + ${names.length - FLAKY_NAMES_SHOWN} more` : "");
+  return `runner ${runner}, ${counted(names.length, "test")} (${shown})`;
+};
+const flakyLine = (rows) => (Array.isArray(rows) && rows.length > 0 ? [`Flaky, so not counted: they failed and then passed on the same code: ${rows.map(flakyPart).join("; ")}.`] : []);
+
 function reviewLine(outcomes) {
   if (!Array.isArray(outcomes)) return [];
   if (outcomes.length === 0) return ["Review: no issues."];
@@ -195,7 +205,7 @@ function ranFinalCheckLines(finalChecks) {
 
 function taskEndLines({ facts, fullAt }) {
   const goal = fullAt === null ? trimmed(facts.goal) : firstSentence(facts.goal);
-  return [...(goal === null ? [] : [`Goal: ${goal}`]), ...builtLine(facts, fullAt), ...ranFinalCheckLines(facts.finalChecks), ...preexistingLine(facts.preexisting), ...lintLine(facts.lint), ...reviewLine(facts.review), ...goalCheckLine(facts.goalCheck, fullAt)];
+  return [...(goal === null ? [] : [`Goal: ${goal}`]), ...builtLine(facts, fullAt), ...ranFinalCheckLines(facts.finalChecks), ...preexistingLine(facts.preexisting), ...flakyLine(facts.flaky), ...lintLine(facts.lint), ...reviewLine(facts.review), ...goalCheckLine(facts.goalCheck, fullAt)];
 }
 
 const isHeading = (line) => /^#{1,6}\s/.test(line.trim());

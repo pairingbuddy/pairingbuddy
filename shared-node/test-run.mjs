@@ -372,6 +372,8 @@ function outputTail() {
 const MAX_FAILURE_LINES = 500;
 const ANSI = /\x1b\[[0-9;]*[A-Za-z]/g;
 const FAILURE_LINE = /^(?:FAIL|FAILED|ERROR|×|✗|✖|●|not ok \d+ -|--- FAIL:)\s+\S/;
+// A reporter's heading over the failures it lists again, not a failure of its own (node's spec reporter).
+const SUMMARY_LINE = /^✖ failing tests:$/;
 const normalFailure = (line) =>
   line
     .replace(/^(FAILED|ERROR)(\s+\S+::\S+?)\s+-\s.*$/, "$1$2")
@@ -384,7 +386,7 @@ function failureScanner() {
   let partial = "";
   const take = (line) => {
     const clean = line.replace(ANSI, "").trim();
-    if (found.size < MAX_FAILURE_LINES && FAILURE_LINE.test(clean)) found.add(normalFailure(clean));
+    if (found.size < MAX_FAILURE_LINES && FAILURE_LINE.test(clean) && !SUMMARY_LINE.test(clean)) found.add(normalFailure(clean));
   };
   return {
     add(chunk) {
@@ -528,4 +530,31 @@ export function ranNoTest({ argv }, { exitCode, excerpt }, { test_function: name
   if (exitCode !== 0 || !isNodeTestArgv(argv)) return null;
   const passed = new RegExp(`^\\s*(?:✔|ok \\d+ -) ${escapedPattern(name)}(?:\\s\\(|\\s*$)`, "m");
   return passed.test(String(excerpt ?? "")) ? null : `its selector matched none: node --test passed without running ${name}`;
+}
+
+// ---------- a run of named files that ran no test ----------
+
+// Whether a file's text defines tests: a test function (Python, Go) or a test call (node:test, mocha, jest, vitest).
+const TEST_DEFINITION = /^\s*(?:async\s+)?def\s+test|(?<![\w.])(?:test|it|describe)(?:\.\w+)?\s*\(|^\s*func\s+Test/m;
+export const definesTests = (text) => TEST_DEFINITION.test(String(text ?? ""));
+
+// The names a node spec report passed or failed: "✔ name (1.2ms)".
+const NODE_RESULT_LINE = /^\s*[✔✖] (.+?)(?: \([\d.]+m?s\))?\s*$/gm;
+const NODE_SUMMARY = /^ℹ tests \d+/m;
+
+// Why a run of whole test files ran no test though one of them holds tests, or null when it ran some, failed (its
+// failures judge it), or its output cannot tell. pytest exits 5 when it collected nothing; node --test passes a file with
+// no test (or none matching) as one test named for the file. A file that holds no test is a helper the runner's pattern
+// also matched: nothing there to run. holdsTests(file) says whether a file defines tests.
+export function ranNoTestIn({ argv = [], exitCode, excerpt }, holdsTests) {
+  const text = String(excerpt ?? "");
+  const nodeNone = () => {
+    if (exitCode !== 0 || !NODE_SUMMARY.test(text)) return false;
+    const names = [...text.matchAll(NODE_RESULT_LINE)].map(([, name]) => name);
+    return names.every((name) => argv.some((word) => word === name || word.endsWith(`/${name}`) || name.endsWith(`/${word}`)));
+  };
+  if (!(collectedNoTest({ argv, exitCode }) || nodeNone())) return null;
+  const withTests = argv.filter((word) => holdsTests(word));
+  if (withTests.length === 0) return null;
+  return `ran no test, though ${withTests.join(", ")} ${withTests.length === 1 ? "holds" : "hold"} tests: check the runner's config (its file pattern, its collection settings) reaches them`;
 }

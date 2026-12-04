@@ -9,6 +9,7 @@ import { REVIEWER, firstSentence, keptFixLenses, openDoubts } from "./gates.mjs"
 import { findingOutcomes, lensOfFinding } from "./lens-merge.mjs";
 import { mostOpen, samePlaceGroups } from "./lens-round.mjs";
 import { plainName } from "./plain-names.mjs";
+import { flakyRows } from "./flaky.mjs";
 import { returnFileKey } from "./stages.mjs";
 import { keptIntakeReturn, lensRoundAt, readReturn, returnsAt, standingScenariosKey } from "./stage-run.mjs";
 import { familyRows, finalCheckRows, scenarioRows } from "./standing-scenarios.mjs";
@@ -66,6 +67,9 @@ const lintNoteOf = ({ tests: { full } }) => (typeof full?.lint === "string" ? fu
 // The failures the task's baseline already had, which the full run was excused (judgedRecord in test-run.mjs).
 const preexistingOf = ({ tests: { full } }) => (Array.isArray(full?.preexisting) && full.preexisting.length > 0 ? full.preexisting : undefined);
 
+// The tests of the full run that failed and then passed on the same tree (shared-node/flaky.mjs), which it did not count.
+const flakyOf = ({ tests: { full } }) => { const rows = flakyRows(full); return rows.length > 0 ? rows : undefined; };
+
 // The final checks the session ran and recorded with pb final-check, as the ledger keeps them.
 const ranFinalChecksOf = ({ finalChecks }) => (Array.isArray(finalChecks) && finalChecks.length > 0 ? finalChecks : undefined);
 
@@ -100,6 +104,7 @@ function taskEndFacts(root, ledger) {
     passing: fact(() => fullSuitePassed(ledger)),
     lint: fact(() => lintNoteOf(ledger)),
     preexisting: fact(() => preexistingOf(ledger)),
+    flaky: fact(() => flakyOf(ledger)),
     finalChecks: fact(() => ranFinalChecksOf(ledger)),
     ...fact(() => reviewOf(root, ledger)),
   };

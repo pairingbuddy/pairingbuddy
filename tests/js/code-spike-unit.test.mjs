@@ -157,14 +157,14 @@ test("stage-state-relay-safeguards", async (t) => {
     assert.equal(result.stopReason, null, "the stage still finished");
   });
 
-  await t.test("a state relay lacking spike is not accepted: retried, then step-failed", async () => {
+  await t.test("a state relay lacking spike is not accepted: retried, then relay-unread", async () => {
     const { ok, taskType, units, explored, next } = STATE_REPLY;
 
     const { calls, result } = await runStage({ runner: (command) => (command === "spike state" ? { cli_exit_code: 0, cli_output: JSON.stringify({ ok, taskType, units, explored, next }) } : undefined) });
 
     assert.equal(spikeStateCalls(calls), MAX_TRIES, "spike state ran MAX_TRIES times");
     assert.equal(explorerSpawns(calls).length, 0, "no explorer was spawned");
-    assert.equal(result.stopReason, "step-failed");
+    assert.equal(result.stopReason, "relay-unread");
     assert.deepEqual(result.units, [], "no unit was reached");
   });
 });

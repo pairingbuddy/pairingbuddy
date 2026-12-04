@@ -64,6 +64,7 @@ const PLAIN_NAMES = {
   "attempt-cap": "it ran out of fix attempts",
   "agent-budget": "the agent budget ran out",
   "step-failed": "a step kept failing",
+  "relay-unread": "pb's reply could not be read",
   "red-passes": "a test passed before any code",
   "pr-label-missing": "a PR label is not in the repo",
   "tests-red": "the tests were not green",

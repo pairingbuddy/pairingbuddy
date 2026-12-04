@@ -47,8 +47,8 @@ const UNUSABLE_RELAYS = {
 };
 
 for (const [kind, unusable] of Object.entries(UNUSABLE_RELAYS)) {
-  test(`unusable-relay-retried-then-step-failed: ${kind}`, async () => {
-    // An unusable test relay (non-zero exit, unparseable JSON, ok not true, passed not boolean or a lost runner returning null) is retried up to MAX_TRIES, then the stage stops with 'stage stop step-failed' and spawns no scope agent and no lens.
+  test(`unusable-relay-retried-then-relay-unread: ${kind}`, async () => {
+    // An unusable test relay (non-zero exit, unparseable JSON, ok not true, passed not boolean or a lost runner returning null) is retried up to MAX_TRIES, then the stage stops with 'stage stop relay-unread' (pb's reply never came through as a usable answer) and spawns no scope agent and no lens.
     const agent = async (_prompt, { agentType, schema }) => {
       if (agentType !== "pairingbuddy:runner") return {};
       return unusable(schema.properties.pb_key.enum[0]);
@@ -58,11 +58,11 @@ for (const [kind, unusable] of Object.entries(UNUSABLE_RELAYS)) {
 
     assert.deepEqual(
       runnerCommandsOf(calls),
-      [...Array(MAX_TRIES).fill(pb("test --full")), pb("stage stop step-failed")],
-      `test --full runs ${MAX_TRIES} times, then the step-failed stop, and nothing else`,
+      [...Array(MAX_TRIES).fill(pb("test --full")), pb("stage stop relay-unread")],
+      `test --full runs ${MAX_TRIES} times, then the relay-unread stop, and nothing else`,
     );
     assert.equal(spawnedScopeOrLens(calls), false, "no scope agent and no lens");
-    assert.equal(result.stopReason, "step-failed", "the stage returns stopReason step-failed");
+    assert.equal(result.stopReason, "relay-unread", "the stage returns stopReason relay-unread");
   });
 }
 

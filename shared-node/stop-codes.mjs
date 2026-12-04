@@ -5,6 +5,8 @@ export const STAGE_STOP_REASONS = {
   "attempt-cap": "attempt-cap: the stage reached its cap of fix attempts, see pb status for the attempts and lessons",
   "tests-red": "tests-red: refactoring and the review's fixes start only from green tests, and the full suite was not green when the stage started",
   "step-failed": "step-failed: a step of the stage failed past its retries, and a re-run keeps every test already done",
+  // pb was never heard: the runner relayed something else, or nothing, on every try. No step failed and nothing changed.
+  "relay-unread": "relay-unread: the stage could not read pb's reply to a step on any of its tries, so it stopped before acting on it; a re-run keeps every test already done",
 };
 
 // Stop codes the CLI writes itself; STOP_CODES adds the stage stops.

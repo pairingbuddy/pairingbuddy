@@ -84,7 +84,7 @@ async function runStep(commands, { tddPhase = null, item = null } = {}) {
     if (run.result?.cli_exit_code !== 0 && RUN_STOPPED.test(run.result?.cli_output ?? '')) throw new StageHalted(NO_STOP_NEEDED);
     if (isRelayed(run)) return run;
   }
-  throw new StageHalted('step-failed');
+  throw new StageHalted('relay-unread');
 }
 
 const LISTS = ['red', 'green', 'covered'];
@@ -101,11 +101,14 @@ const isCovered = (relay) => relayedJson(relay.cli_output)?.outcome === 'covered
 // The script has no shell, so the CLI's word comes through the runner. A wrong relay costs a refusal or a stop, because
 // RED, GREEN and stage finish each read the ledger again.
 async function readState() {
+  let last = null;
   for (let tries = 0; tries < MAX_TRIES; tries += 1) {
-    const state = parsedState(await runStep(['tdd state']));
+    const run = await runStep(['tdd state']);
+    last = run.result;
+    const state = parsedState(run);
     if (state !== null) return state;
   }
-  throw new StageHalted('step-failed');
+  throw new StageHalted(unusableReplyStop(last));
 }
 
 const escapedText = (text) => String(text).replace(/</g, '\\u003c');

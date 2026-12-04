@@ -52,6 +52,7 @@ const STOPPING_PATHS = {
   "stage stop step-failed": () => { const repo = makeRepo(); return { repo, result: pb(repo, "stage", "stop", "step-failed") }; },
   "stage stop attempt-cap": () => { const repo = makeRepo(); return { repo, result: pb(repo, "stage", "stop", "attempt-cap") }; },
   "stage stop tests-red": () => { const repo = makeRepo(); return { repo, result: pb(repo, "stage", "stop", "tests-red") }; },
+  "stage stop relay-unread": () => { const repo = makeRepo(); return { repo, result: pb(repo, "stage", "stop", "relay-unread") }; },
   "stage finish with no artifact": () => { const repo = makeRepo(); return { repo, result: pb(repo, "stage", "finish") }; },
   "commit plan that shows no change": () => {
     const repo = makeRepo();
@@ -76,7 +77,7 @@ const STOPPING_PATHS = {
 };
 const stopOn = (name) => STOPPING_PATHS[name]();
 
-const COVERED_REASONS = ["agent-budget", "attempt-cap", "step-failed", "tests-red"];
+const COVERED_REASONS = ["agent-budget", "attempt-cap", "relay-unread", "step-failed", "tests-red"];
 
 describe("stage-stop-writes-code-per-reason", () => {
   test("the reasons covered are the reasons that exist", () => {

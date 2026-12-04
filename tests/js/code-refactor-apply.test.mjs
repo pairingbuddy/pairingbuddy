@@ -172,19 +172,20 @@ for (const refusal of RUN_STOPPED_REFUSALS) {
   });
 }
 
+// pb refusing the state is a step that failed; a reply the stage cannot use is one it could not read.
 const UNUSABLE_STATE_REPLIES = {
-  "the relay refused": { cli_exit_code: 1, cli_output: JSON.stringify({ ok: false, reason: "no scope" }) },
-  "steps is not an array": { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, steps: "not-an-array" }) },
+  "the relay refused": [{ cli_exit_code: 1, cli_output: JSON.stringify({ ok: false, reason: "no scope" }) }, "step-failed"],
+  "steps is not an array": [{ cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, steps: "not-an-array" }) }, "relay-unread"],
 };
-for (const [name, reply] of Object.entries(UNUSABLE_STATE_REPLIES)) {
-  test(`apply-stops-step-failed-after-max-tries: an unusable refactor state relay is retried, then stops step-failed: ${name}`, async () => {
+for (const [name, [reply, stop]] of Object.entries(UNUSABLE_STATE_REPLIES)) {
+  test(`apply-stops-after-max-tries: an unusable refactor state relay is retried, then stops ${stop}: ${name}`, async () => {
     const { calls, result } = await runStage({ runner: ([command]) => (command === "refactor state" ? reply : undefined) });
 
     const stateCalls = calls.filter(({ opts, prompt }) => opts.agentType === RUNNER && commandsOf(prompt)[0] === "refactor state");
     assert.equal(stateCalls.length, MAX_TRIES, "the state relay is tried exactly MAX_TRIES times");
     assert.equal(calls.some(({ opts }) => opts.agentType !== RUNNER), false, "no step agent is spawned");
-    assert.deepEqual(commandsOf(calls.at(-1).prompt), ["stage stop step-failed"], "the last call is the stop runner");
-    assert.equal(result.stopReason, "step-failed");
+    assert.deepEqual(commandsOf(calls.at(-1).prompt), [`stage stop ${stop}`], "the last call is the stop runner");
+    assert.equal(result.stopReason, stop);
   });
 }
 

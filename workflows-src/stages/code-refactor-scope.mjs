@@ -35,12 +35,14 @@ const stop = async (reason) => ({
 
 let tests = null;
 let tries = 0;
+let lastRun = null;
 while (tests === null && tries < MAX_TRIES) {
   tries += 1;
-  tests = usableTests(await runCommands(stage, ['test --full'], { round: nextRound() }));
+  lastRun = await runCommands(stage, ['test --full'], { round: nextRound() });
+  tests = usableTests(lastRun);
 }
 
-if (tests === null) return stop('step-failed');
+if (tests === null) return stop(unusableReplyStop(lastRun?.result));
 if (tests.passed === false) return stop('tests-red');
 
 const role = 'scope-refactoring';

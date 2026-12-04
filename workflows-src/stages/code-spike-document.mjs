@@ -26,9 +26,11 @@ let runnerRound = 0;
 const nextRound = () => (runnerRound += 1);
 
 // The script has no shell, so the CLI's word comes through the runner. An unusable relay runs again.
+let lastStateRun = null;
 async function readState() {
   for (let tries = 0; tries < MAX_TRIES; tries += 1) {
     const run = await runCommands(stage, ['spike state'], { round: nextRound() });
+    lastStateRun = run;
     const state = relayedJson(run.result?.cli_output ?? '');
     if (state?.ok === true && typeof state.spike === 'string' && Array.isArray(state.findings)) return state;
   }
@@ -38,8 +40,9 @@ async function readState() {
 const state = await readState();
 const stateRuns = runnerRound;
 if (state === null) {
-  const runner = await runCommands(stage, ['stage stop step-failed'], { round: nextRound() });
-  return { started: true, stopReason: 'step-failed', runner };
+  const reason = unusableReplyStop(lastStateRun?.result);
+  const runner = await runCommands(stage, [`stage stop ${reason}`], { round: nextRound() });
+  return { started: true, stopReason: reason, runner };
 }
 
 phase(role);

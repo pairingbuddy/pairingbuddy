@@ -81,8 +81,9 @@ const redraftFix = (before) => ({
 const lint = await runCommands(stage, ['pr lint'], { round: ROUND.lint });
 const lintReport = lintReportOf(lint.result);
 
-// A lint run that did not exit 0, or printed no readable verdict, is a broken step, not a verdict on the draft: stop the stage.
-if (lintReport === null) return fixStop(stage, { stopReason: 'step-failed' }, ROUND.finish);
+// A lint run that did not exit 0, or printed no readable verdict, is a broken step, not a verdict on the draft: stop the
+// stage, as relay-unread when pb's reply never came through.
+if (lintReport === null) return fixStop(stage, { stopReason: unusableReplyStop(lint.result) }, ROUND.finish);
 
 // A lint that failed is fixed first: its failures become findings for a redraft loop, and no lens runs while that loop stops the stage.
 let lintLoop = null;

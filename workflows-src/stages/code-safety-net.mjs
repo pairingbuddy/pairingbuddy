@@ -82,8 +82,10 @@ if (suiteRed) {
   const printed = back.result?.cli_exit_code === 0 ? relayedJson(back.result.cli_output ?? '') : null;
   if (printed?.ok === true && printed.stop === undefined) return { started: true, stopReason: null, sentBack: printed.to, runner: back };
   if (printed?.ok === true) return { started: true, stopReason: 'step-failed', runner: back };
-  const runner = await runCommands(stage, ['stage stop tests-red'], { round: 2 });
-  return { started: true, stopReason: 'tests-red', runner };
+  // pb refused the send-back: the stage stops for its red suite. A reply it could not read says nothing of the suite.
+  const reason = unusableReplyStop(back.result) === 'relay-unread' ? 'relay-unread' : 'tests-red';
+  const runner = await runCommands(stage, [`stage stop ${reason}`], { round: 2 });
+  return { started: true, stopReason: reason, runner };
 }
 
 // Spawns that are not lens agents: the snapshot runner (already spawned), the docs agent and the finishing runner (still

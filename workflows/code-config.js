@@ -553,6 +553,16 @@ function relayedJsons(text) {
 // last of several, answered.
 const relayedJson = (text) => relayedJsons(text).at(-1) ?? null;
 
+// The stop for a step whose reply never came through usable, given the last relay: pb's own refusal is a step that
+// failed, and its words say why (step-failed: a "pb: " line, or its JSON with ok false); anything else, a relay with no pb word in it or none at all, is a reply
+// the stage could not read (relay-unread), which says so instead of pointing at a refusal there is none of.
+const PB_REFUSED_LINE = /^pb: /m;
+function unusableReplyStop(relay) {
+  const output = relay?.cli_output ?? '';
+  const saidNo = PB_REFUSED_LINE.test(output) || relayedJsons(output).some((doc) => doc?.ok === false);
+  return Number.isInteger(relay?.cli_exit_code) && relay.cli_exit_code !== 0 && saidNo ? 'step-failed' : 'relay-unread';
+}
+
 // The verdict of a relayed 'pr lint' run as { ok, failures }, or null when the step is broken: the JSON is unreadable, ok is
 // not a boolean, ok is false without a failures array, or a pass comes with an exit code other than 0. failures is [] when ok
 // is true. pb prints the lint's JSON only when the lint ran, so a failing verdict stands whatever exit the runner claims (T10a
@@ -602,7 +612,7 @@ function snapshotResult(relay) {
 
 // Runs a stage's snapshot step and reads its corpus, or stops the stage. A relay with no corpus in it runs the same step
 // once more (the runner may have mangled pb's words); a refusal pb printed, or a second relay with no corpus, records a
-// step-failed stop, so the stage never ends with its workflow dead and the run still marked active.
+// step-failed stop, and a relay never read a relay-unread one, so the stage never ends with its workflow dead and the run still marked active.
 // Returns { run, ...snapshotResult } to go on with, or { stopped } for the stage to return.
 async function snapshotOrStop(stage, commands, { round = 1 } = {}) {
   const first = await runCommands(stage, commands, { round });
@@ -612,8 +622,9 @@ async function snapshotOrStop(stage, commands, { round = 1 } = {}) {
   const again = refused ? first : await runCommands(stage, commands, { round, item: 'snapshot-unread' });
   const reread = refused ? null : snapshotResult(again.result);
   if (reread !== null) return { run: again, ...reread };
-  const runner = await runCommands(stage, ['stage stop step-failed'], { round, item: 'snapshot-unread-stop' });
-  return { stopped: { started: true, stopReason: 'step-failed', snapshot: again, runner } };
+  const reason = unusableReplyStop(again.result);
+  const runner = await runCommands(stage, [`stage stop ${reason}`], { round, item: 'snapshot-unread-stop' });
+  return { stopped: { started: true, stopReason: reason, snapshot: again, runner } };
 }
 
 // What every stage does alike. RUNNER_SCHEMA comes from the stage's own pb-inline line, and buildKey, buildLabel,
@@ -706,11 +717,11 @@ async function runOnce(stage, commands, { tddPhase, item, round, spawn }) {
 // pre-fix lists stay behind these, under lensAttack.
 const endState = (lensResult, result) => ({ review: lensResult.review, result: lensResult.final ?? result });
 
-// The early return for a lens round that stopped the stage, or null to carry on. Only a step-failed stop ends it here:
+// The early return for a lens round that stopped the stage, or null to carry on. Only a step-failed or relay-unread stop ends it here:
 // a fix loop that reached its cap leaves its findings as is and the stage goes on.
 async function fixStop(stage, lensResult, round) {
   const reason = lensResult.stopReason;
-  if (reason !== 'step-failed') return null;
+  if (reason !== 'step-failed' && reason !== 'relay-unread') return null;
   const early = { started: true, stopReason: reason, review: lensResult.review, lensAttack: lensResult };
   const runner = await runCommands(stage, [`stage stop ${reason}`], { round });
   return { ...early, runner };
