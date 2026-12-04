@@ -68,14 +68,18 @@ async function removeCutTests(cutPresent) {
 // means the suite's run never landed: the suite runs once more, and a second miss stops the stage, which cannot tell green
 // from red.
 async function suiteThenSnapshot(round) {
+  // A suite still cut off after every rerun never answered: relay-unread. pb's refusal, or a suite that never landed, is
+  // a step that failed.
+  let reason = 'step-failed';
   for (let tries = 1; tries <= 2; tries += 1) {
     const suite = await runCommands(stage, SUITE_COMMANDS, { round, item: tries === 1 ? 'suite' : 'suite-again' });
+    if (isCutOff(suite.result)) reason = 'relay-unread';
     if (isCutOff(suite.result) || isRefusalRelay(suite.result)) break;
     const read = await snapshotOrStop(stage, SNAPSHOT_COMMANDS, { round, item: tries === 1 ? null : 'after-suite-again' });
     if (read.stopped || read.suiteRun !== false) return read;
   }
-  const runner = await runCommands(stage, ['stage stop step-failed'], { round, item: 'suite-stop' });
-  return { stopped: { started: true, stopReason: 'step-failed', runner } };
+  const runner = await runCommands(stage, [`stage stop ${reason}`], { round, item: 'suite-stop' });
+  return { stopped: { started: true, stopReason: reason, runner } };
 }
 
 let snapshot = await suiteThenSnapshot(1);
@@ -101,8 +105,10 @@ if (suiteRed) {
   const printed = back.result?.cli_exit_code === 0 ? relayedJson(back.result.cli_output ?? '') : null;
   if (printed?.ok === true && printed.stop === undefined) return { started: true, stopReason: null, sentBack: printed.to, runner: back };
   if (printed?.ok === true) return { started: true, stopReason: 'step-failed', runner: back };
-  const runner = await runCommands(stage, ['stage stop tests-red'], { round: 2 });
-  return { started: true, stopReason: 'tests-red', runner };
+  // pb refused the send-back: the stage stops for its red suite. A reply it could not read says nothing of the suite.
+  const reason = unusableReplyStop(back.result) === 'relay-unread' ? 'relay-unread' : 'tests-red';
+  const runner = await runCommands(stage, [`stage stop ${reason}`], { round: 2 });
+  return { started: true, stopReason: reason, runner };
 }
 
 // Spawns that are not lens agents: the suite and snapshot runners (already spawned), the docs agent and the finishing

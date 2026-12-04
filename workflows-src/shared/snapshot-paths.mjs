@@ -21,7 +21,7 @@ function snapshotResult(relay) {
 
 // Runs a stage's snapshot step and reads its corpus, or stops the stage. A relay with no corpus in it runs the same step
 // once more (the runner may have mangled pb's words); a refusal pb printed, or a second relay with no corpus, records a
-// step-failed stop, so the stage never ends with its workflow dead and the run still marked active.
+// step-failed stop, and a relay never read a relay-unread one, so the stage never ends with its workflow dead and the run still marked active.
 // Returns { run, ...snapshotResult } to go on with, or { stopped } for the stage to return.
 async function snapshotOrStop(stage, commands, { round = 1, item = null } = {}) {
   const first = await runCommands(stage, commands, { round, item });
@@ -31,6 +31,7 @@ async function snapshotOrStop(stage, commands, { round = 1, item = null } = {}) 
   const again = refused ? first : await runCommands(stage, commands, { round, item: item === null ? 'snapshot-unread' : `${item}-unread` });
   const reread = refused ? null : snapshotResult(again.result);
   if (reread !== null) return { run: again, ...reread };
-  const runner = await runCommands(stage, ['stage stop step-failed'], { round, item: item === null ? 'snapshot-unread-stop' : `${item}-unread-stop` });
-  return { stopped: { started: true, stopReason: 'step-failed', snapshot: again, runner } };
+  const reason = unusableReplyStop(again.result);
+  const runner = await runCommands(stage, [`stage stop ${reason}`], { round, item: item === null ? 'snapshot-unread-stop' : `${item}-unread-stop` });
+  return { stopped: { started: true, stopReason: reason, snapshot: again, runner } };
 }

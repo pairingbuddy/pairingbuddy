@@ -32,7 +32,7 @@ export const git = (dir, ...args) => execFileSync("git", args, { cwd: dir, encod
 // The fake runner exits with the outcome set for the selected test, so a stand-in agent "fixes" a test by setting it.
 // A failing test prints the message set for it, so two failures can look the same or differ.
 const FAKE_TESTS = `
-import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 const picked = process.argv.slice(2);
 const [selected] = picked;
 appendFileSync(${JSON.stringify(RUNS)}, JSON.stringify(picked.length > 1 ? picked.join(" ") : selected) + "\\n");
@@ -42,9 +42,15 @@ let messages = outcomes.messages ?? {};
 const needsFiles = outcomes.needsFiles ?? {};
 // marks: a failing test also prints a "✖ name" line, as node --test does, so pb can read which tests failed.
 const marks = outcomes.marks === true;
+// noTestsIn: files a run of runs no test in, as node --test reports it: the file itself passes as one test.
+const noTestsIn = outcomes.noTestsIn ?? [];
+// flips: tests that fail on their first run, pass on the next, and so on, on the same tree (a flaky test).
+const flips = outcomes.flips ?? [];
+delete outcomes.flips;
 delete outcomes.messages;
 delete outcomes.needsFiles;
 delete outcomes.marks;
+delete outcomes.noTestsIn;
 const readText = (path) => { try { return readFileSync(path, "utf8"); } catch { return ""; } };
 // By content: a test passes when its file holds its real test and src.mjs holds the change, so undoing a step undoes
 // its outcome too. A "msg:" line in src.mjs is the failure the test prints.
@@ -59,6 +65,20 @@ if (outcomes.byContent) {
   messages = Object.fromEntries(Object.keys(outcomes).map((name) => [name, said ?? "AssertionError: " + name + " failed"]));
 }
 for (const [name, wanted] of Object.entries(needsFiles)) outcomes[name] = wanted.every(([path, text]) => readText(path).includes(text)) ? 0 : 1;
+if (flips.length > 0) {
+  const counts = JSON.parse(readText(".git/flips.json") || "{}");
+  for (const name of flips) {
+    if (picked.length > 0 && !picked.some((one) => name.startsWith(one))) continue;
+    counts[name] = (counts[name] ?? 0) + 1;
+    outcomes[name] = counts[name] % 2 === 1 ? 1 : 0;
+  }
+  writeFileSync(".git/flips.json", JSON.stringify(counts));
+}
+if (picked.length > 0 && picked.every((one) => noTestsIn.includes(one))) {
+  for (const one of picked) console.log("✔ " + one + " (1ms)");
+  console.log("ℹ tests " + picked.length);
+  process.exit(0);
+}
 console.log("ran " + selected);
 for (const [name, code] of Object.entries(outcomes)) if (code !== 0 && (selected === undefined || picked.some((one) => name.startsWith(one)))) {
   if (marks) console.log("✖ " + name);

@@ -251,7 +251,7 @@ test("code-tdd-a-runner-lost-every-time-stops-within-its-bound", async () => {
   const { calls, result } = await runStage({ runner: ([command]) => (command.startsWith("checkpoint --step red") ? null : undefined) });
 
   assert.equal(calls.filter(({ prompt }) => prompt.includes("checkpoint --step red")).length, 3);
-  assert.equal(result.stopReason, "step-failed");
+  assert.equal(result.stopReason, "relay-unread", "pb's reply never came, so the stop says so");
 });
 
 // pb reads the return file, not the relay: an agent that came back with nothing may still have written it, and a try pb
@@ -369,7 +369,7 @@ for (const [name, output] of [["not JSON", "I ran it"], ["a refusal", "{\"ok\":f
 
     assert.equal(calls.every(isRunner), true);
     assert.equal(calls.filter(({ prompt }) => prompt.includes("tdd state")).length, 3);
-    assert.equal(result.stopReason, "step-failed");
+    assert.equal(result.stopReason, "relay-unread");
   });
 }
 

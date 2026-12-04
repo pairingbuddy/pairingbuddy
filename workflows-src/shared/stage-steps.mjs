@@ -89,11 +89,11 @@ async function runOnce(stage, commands, { tddPhase, item, round, spawn }) {
 // pre-fix lists stay behind these, under lensAttack.
 const endState = (lensResult, result) => ({ review: lensResult.review, result: lensResult.final ?? result });
 
-// The early return for a lens round that stopped the stage, or null to carry on. Only a step-failed stop ends it here:
+// The early return for a lens round that stopped the stage, or null to carry on. Only a step-failed or relay-unread stop ends it here:
 // a fix loop that reached its cap leaves its findings as is and the stage goes on.
 async function fixStop(stage, lensResult, round) {
   const reason = lensResult.stopReason;
-  if (reason !== 'step-failed') return null;
+  if (reason !== 'step-failed' && reason !== 'relay-unread') return null;
   const early = { started: true, stopReason: reason, review: lensResult.review, lensAttack: lensResult };
   const runner = await runCommands(stage, [`stage stop ${reason}`], { round });
   return { ...early, runner };
@@ -124,8 +124,10 @@ async function suiteRedEnd(stage, { round, spawn }) {
   const printed = back.result?.cli_exit_code === 0 ? relayedJson(back.result.cli_output ?? '') : null;
   if (printed?.ok === true && printed.stop === undefined && typeof printed.to === 'string') return { runner: back, stopReason: null, sentBack: printed.to };
   if (printed?.ok === true && printed.stop !== undefined) return { runner: back, stopReason: 'step-failed' };
-  const stop = await runCommands(stage, ['stage stop tests-red'], { round, item: 'end-stop', spawn });
-  return { runner: stop, stopReason: 'tests-red' };
+  // pb refused the send-back: tests-red. A reply it could not read says nothing of the suite.
+  const reason = unusableReplyStop(back.result) === 'relay-unread' ? 'relay-unread' : 'tests-red';
+  const stop = await runCommands(stage, [`stage stop ${reason}`], { round, item: 'end-stop', spawn });
+  return { runner: stop, stopReason: reason };
 }
 
 // What a stage's last runner call ended in, settled so pb has it: { runner, stopReason, sentBack? }. stopReason is null
@@ -142,8 +144,10 @@ async function settleEnd(stage, runner, { round = 1, spawn = pbAgent } = {}) {
   const output = last.result?.cli_output ?? '';
   if (isRefusalRelay(last.result) && END_RUN_STOPPED.test(output)) return { runner: last, stopReason: 'run-stopped' };
   if (isRefusalRelay(last.result) && END_TESTS_FAILED.test(output)) return suiteRedEnd(stage, { round, spawn });
-  const stop = await runCommands(stage, ['stage stop step-failed'], { round, item: 'end-stop', spawn });
-  return { runner: stop, stopReason: 'step-failed' };
+  // A finish pb refused is a step that failed; one whose reply never came through, twice, is a reply it could not read.
+  const reason = unusableReplyStop(last.result);
+  const stop = await runCommands(stage, [`stage stop ${reason}`], { round, item: 'end-stop', spawn });
+  return { runner: stop, stopReason: reason };
 }
 
 // Runs a stage's last step (its commands end in stage finish) and settles how it ended.

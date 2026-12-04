@@ -378,6 +378,20 @@ describe("report-content", () => {
     assert.ok(!section.includes("worker"), "a runner that passed is not listed");
   });
 
+  test("report-flaky: a test that failed and then passed on the same code is listed by runner, as not counted", async () => {
+    const input = await recordedReportInput("probe-2", { outcome: "done" });
+    const run = (runner, flaky) => ({ runner, argv: [], exitCode: 0, signal: null, timedOut: false, durationMs: 1, excerpt: "", excerptTruncated: false, ...(flaky ? { flaky, firstExitCode: 1 } : {}) });
+    const full = { stage: "code-safety-net", attempt: 1, passed: true, red: false, runs: [run("node", ["✖ keep-local-ends-publish-run"]), run("pytest")] };
+    const ledger = { ...input.ledger, tests: { ...input.ledger.tests, full } };
+
+    const section = sectionOf(renderReport({ ...input, ledger }), "FLAKY TESTS");
+
+    assert.ok(section.includes("keep-local-ends-publish-run"), section);
+    assert.ok(section.includes("node"), section);
+    assert.ok(!section.includes("pytest"), "a runner with no flaky test is not listed");
+    assert.match(section, /failed and then passed/);
+  });
+
   test("report-built: every changed file is listed", async () => {
     const input = await recordedReportInput("probe-2", { outcome: "done" });
     const changed = Array.from({ length: 7 }, (_, i) => `src/file_${i + 1}.py`);

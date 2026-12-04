@@ -10,6 +10,7 @@ import contract from "./stages-contract.mjs";
 import { FINDING_WORDS, distinctFindings, findingGist, lensRound } from "./lens-round.mjs";
 import { parseKey } from "./keys.mjs";
 import { baselineFailures } from "./baseline.mjs";
+import { flakyRows } from "./flaky.mjs";
 import { lensOfFinding } from "./lens-merge.mjs";
 import { taskEnded, taskSpend, taskWaited } from "./task-runs.mjs";
 import { shortName } from "./now-building.mjs";
@@ -428,6 +429,15 @@ function alreadyFailingSection({ task }) {
   const item = ({ runner, failures, broken }) =>
     broken ? `<li>runner ${escape(runner)}: could not run any test</li>` : `<li>runner ${escape(runner)}:\n<ul>\n${failures.map((line) => `<li>${escape(line)}</li>`).join("\n")}\n</ul></li>`;
   return section("ALREADY FAILING", `<p>These failed before the task changed anything, so the run did not count them against its work.</p>\n<ul>\n${rows.map(item).join("\n")}\n</ul>`);
+}
+
+// The tests that failed and then passed on the same code in the task's full run: pb did not count them, red or green, so
+// they are listed here for someone to fix. No section when none flipped.
+function flakySection({ task }) {
+  const rows = flakyRows(codeRunIn(task)?.ledger?.tests?.full);
+  if (rows.length === 0) return "";
+  const item = ({ runner, tests }) => `<li>runner ${escape(runner)}:\n<ul>\n${tests.map((line) => `<li>${escape(line)}</li>`).join("\n")}\n</ul></li>`;
+  return section("FLAKY TESTS", `<p>These failed and then passed on the same code, so the run counted them neither as failing nor as passing. They need fixing on their own.</p>\n<ul>\n${rows.map(item).join("\n")}\n</ul>`);
 }
 
 function scenariosSection({ scenarios }) {
@@ -1032,7 +1042,7 @@ ${goalSection(code?.task ?? ledger?.task)}
 ${statusSection({ ledger, task, url })}
 </header>
 ${needsYouSection({ ledger, task, spawns, tests, unitStall, unit })}
-${familySection({ task })}${finalChecksSection({ task })}${alreadyFailingSection({ task })}${doneSection({ task, changed })}${changesSection({ task, spawns })}
+${familySection({ task })}${finalChecksSection({ task })}${alreadyFailingSection({ task })}${flakySection({ task })}${doneSection({ task, changed })}${changesSection({ task, spawns })}
 <details>
 <summary>HOW IT RAN</summary>
 ${taskSection(code?.task ?? ledger?.task)}${atAGlance({ ledger, spawns, ranFor: Number.isFinite(ranFor) ? ranFor : timing?.seconds, tests, testsComplete, task, taskType: code?.taskType, now })}${doubtsSection({ task })}

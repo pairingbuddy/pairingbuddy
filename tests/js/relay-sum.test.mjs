@@ -93,8 +93,8 @@ test("safety net: a snapshot shortened every time stops the stage, and never rev
   const { agent, calls } = safetyNet(() => shortened());
   const { result } = await runScript(stagePath, { args: ARGS, agent });
 
-  assert.equal(result.stopReason, "step-failed");
-  assert.deepEqual(calls, ["test --full", "snapshot", "snapshot", "stage stop step-failed"]);
+  assert.equal(result.stopReason, "relay-unread", "pb's own reply never came through whole, so the stop says so");
+  assert.deepEqual(calls, ["test --full", "snapshot", "snapshot", "stage stop relay-unread"]);
 });
 
 test("safety net: a snapshot that finds no suite of this attempt runs the suite once more, then stops", async () => {

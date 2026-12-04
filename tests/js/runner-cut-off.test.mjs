@@ -100,18 +100,18 @@ test("a command that really failed is not run again: a pb refusal is relayed as 
   assert.equal(result.stopReason, "step-failed");
 });
 
-test("a call cut off every time is run again 8 times, the step once more, then the stage stops as step-failed", async () => {
+test("a call cut off every time is run again 8 times, the step once more, then the stage stops as relay-unread", async () => {
   const commands = [];
   const agent = async (prompt, { agentType }) => {
     if (agentType !== "pairingbuddy:runner") return {};
     commands.push(commandsOf(prompt));
-    return commandsOf(prompt)[0] === "stage stop step-failed" ? { cli_exit_code: 0, cli_output: "{}" } : KILLED;
+    return commandsOf(prompt)[0].startsWith("stage stop") ? { cli_exit_code: 0, cli_output: "{}" } : KILLED;
   };
   const { result } = await runScript(stagePath("code-safety-net"), { args: ARGS, agent });
   assert.equal(commands.filter((cmds) => cmds.at(-1) === "test --full").length, 9, "9 runs of the suite step");
   assert.equal(commands.filter((cmds) => cmds.at(-1) === "snapshot").length, 0, "no snapshot of a suite that never ran");
-  assert.deepEqual(commands.at(-1), ["stage stop step-failed"]);
-  assert.equal(result.stopReason, "step-failed");
+  assert.deepEqual(commands.at(-1), ["stage stop relay-unread"], "pb's reply never came through, so the stop says so");
+  assert.equal(result.stopReason, "relay-unread");
 });
 
 test("every built stage runs its runner through the one call that runs a cut-off call again", async () => {

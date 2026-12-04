@@ -167,18 +167,19 @@ test("code-scenarios-passes-the-snapshot-paths-to-lensAttack-as-config-corpus", 
   assert.deepEqual(withNone.result.lensAttack.uncovered, [SCENARIOS_LENS], "a corpus lens is uncovered when the snapshot named none");
 });
 
-for (const [name, relay] of [
-  ["a failing snapshot", { cli_exit_code: 1, cli_output: "pb: no unit is open" }],
-  ["an output that is not JSON", { cli_exit_code: 0, cli_output: "done" }],
-  ["a result without paths", { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true }) }],
-  ["a refused result", { cli_exit_code: 0, cli_output: JSON.stringify({ ok: false, paths: [] }) }],
+// pb refusing the snapshot is a step that failed; a reply the stage cannot use is one it could not read.
+for (const [name, relay, stop] of [
+  ["a failing snapshot", { cli_exit_code: 1, cli_output: "pb: no unit is open" }, "step-failed"],
+  ["an output that is not JSON", { cli_exit_code: 0, cli_output: "done" }, "relay-unread"],
+  ["a result without paths", { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true }) }, "relay-unread"],
+  ["a refused result", { cli_exit_code: 0, cli_output: JSON.stringify({ ok: false, paths: [] }) }, "relay-unread"],
 ]) {
   test(`code-scenarios-stops-before-the-lens-call-on-${name.replaceAll(" ", "-")}`, async () => {
     const calls = [];
     const agent = async (_prompt, { agentType }) => { calls.push(agentType); return agentType === "pairingbuddy:runner" ? relay : {}; };
 
     const { result } = await runStage(ARGS, agent);
-    assert.equal(result.stopReason, "step-failed", "the stage records a stop, never a dead workflow");
+    assert.equal(result.stopReason, stop, "the stage records a stop, never a dead workflow");
     assert.ok(!calls.includes("pairingbuddy:lens"), "no lens runs without a corpus");
   });
 }

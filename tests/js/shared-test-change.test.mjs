@@ -124,7 +124,8 @@ test("the task's own tests still at their placeholder do not refuse a shared cha
   const { result } = await runBuild(repo, stand);
   assert.equal(result.stopReason, null, JSON.stringify(repo.ledger().stop));
   assert.equal(stand.tries["implement-tests t0"], 1, JSON.stringify(stand.refusals));
-  assert.match(runs(repo), /"tests\/a\.mjs tests\/b\.mjs/, "both files that use the fixture ran");
+  assert.match(runs(repo), /"tests\/b\.mjs/, "the other file that uses the fixture ran");
+  assert.match(runs(repo), /^"tests\/a\.mjs"$/m, "and the file holding the task's placeholders ran on its own, so it hides no failure beside it");
 });
 
 // GREEN's own code is its own: a helper in the test folder it changes is shared, as at RED.
@@ -207,4 +208,110 @@ test("a RED sent back from GREEN that breaks a shared fixture is refused", async
   await runBuild(repo, stand);
   assert.ok(stand.refusals.some(({ name, refusal }) => name === "implement-tests t0" && /tests\/b\.mjs/.test(refusal)), JSON.stringify(stand.refusals.map(({ name, refusal }) => [name, refusal.slice(0, 160)])));
   assert.equal(git(repo.dir, "show", "HEAD:tests/fixture.mjs") + "\n", GOOD, "no commit holds the broken fixture");
+});
+
+// ---------- production code and the step's own test file ----------
+
+// An older test outside the task that uses the production code GREEN changes: it passes while src.mjs keeps its line.
+function repoWithCodeUser() {
+  const repo = makeRepo({ taskType: "bug_fix" });
+  repo.write("src.mjs", "seed\nkeeps older\n");
+  repo.write("tests/b.mjs", 'import "../src.mjs";\ntest("older", () => {});\n');
+  git(repo.dir, "add", ".");
+  git(repo.dir, "commit", "-q", "-m", "an older test that uses the code");
+  repo.outcomes({ byContent: { t0: ["the change"], t1: ["the change"] }, needsFiles: { "tests/b.mjs::older": [["src.mjs", "keeps older"]] } });
+  return repo;
+}
+
+test("a GREEN whose code breaks a test outside the task is refused, names it, and its retry commits", async () => {
+  const repo = repoWithCodeUser();
+  const stand = build(repo, {
+    "implement-code": (id, tries) => {
+      if (id !== "t0") return undefined;
+      repo.write("src.mjs", tries === 1 ? "the change\n" : "the change\nkeeps older\n");
+      return { commit_subject: "make t0 pass", files_changed: ["src.mjs"] };
+    },
+  });
+  const { result } = await runBuild(repo, stand);
+  assert.equal(result.stopReason, null, JSON.stringify(repo.ledger().stop));
+  const refused = stand.refusals.find(({ name }) => name === "implement-code t0");
+  assert.ok(refused, JSON.stringify(stand.tries));
+  assert.match(refused.refusal, /src\.mjs/, "the refusal names the code it changed");
+  assert.match(refused.refusal, /tests\/b\.mjs/, "and the test file that broke");
+  assert.match(git(repo.dir, "show", "HEAD:src.mjs"), /keeps older/, "no commit holds the breaking code");
+});
+
+test("a GREEN whose code keeps the tests that use it green commits at once, and ran them", async () => {
+  const repo = repoWithCodeUser();
+  const stand = build(repo, {
+    "implement-code": (id) => {
+      repo.write("src.mjs", "the change\nkeeps older\n");
+      return { commit_subject: `make ${id} pass`, files_changed: ["src.mjs"] };
+    },
+  });
+  const { result } = await runBuild(repo, stand);
+  assert.equal(result.stopReason, null, JSON.stringify(repo.ledger().stop));
+  assert.equal(stand.tries["implement-code t0"], 1, JSON.stringify(stand.refusals));
+  assert.match(runs(repo), /tests\/b\.mjs/, "pb ran the test file that uses the code");
+});
+
+test("a RED that rewrites its own test file and breaks an older test in it is refused, and its retry commits", async () => {
+  const repo = makeRepo({ taskType: "bug_fix" });
+  repo.write("tests/a.mjs", 'older stays\ntest("older", () => {});\n');
+  git(repo.dir, "add", ".");
+  git(repo.dir, "commit", "-q", "-m", "an older test in the file the task adds to");
+  repo.outcomes({ marks: true, byContent: { t0: ["the change"], t1: ["the change"] }, needsFiles: { "tests/a.mjs::older": [["tests/a.mjs", "older stays"]] } });
+  const stand = build(repo, {
+    "create-test-placeholders": () => {
+      repo.write("tests/a.mjs", "older stays\nplaceholder t0\nplaceholder t1\n");
+      return { commit_subject: "add placeholders", files_changed: ["tests/a.mjs"], tests: [row("t0"), row("t1")] };
+    },
+    "implement-tests": (id, tries) => {
+      const keep = id !== "t0" || tries > 1 ? "older stays\n" : "";
+      repo.write("tests/a.mjs", id === "t0" ? `${keep}real t0\nplaceholder t1\n` : `${keep}real t0\nreal t1\n`);
+      return { commit_subject: `cover ${id}`, files_changed: ["tests/a.mjs"] };
+    },
+  });
+  const { result } = await runBuild(repo, stand);
+  assert.equal(result.stopReason, null, JSON.stringify(repo.ledger().stop));
+  const refused = stand.refusals.find(({ name }) => name === "implement-tests t0");
+  assert.ok(refused, JSON.stringify(stand.tries));
+  assert.match(refused.refusal, /older/, "the refusal names the older test it broke");
+  assert.match(git(repo.dir, "show", "HEAD:tests/a.mjs"), /older stays/);
+});
+
+test("a shared check that ran no test in files that hold tests is refused, not a silent pass", async () => {
+  const repo = repoWithSharedFixture();
+  repo.write("tests/b.mjs", 'import { fixture } from "./fixture.mjs";\ntest("older", () => {});\n');
+  git(repo.dir, "commit", "-qam", "b holds a test");
+  repo.outcomes({ byContent: { t0: ["the change"], t1: ["the change"] }, noTestsIn: ["tests/b.mjs", "tests/fixture.mjs"] });
+  const stand = build(repo, {
+    "implement-tests": (id, tries) => {
+      if (id !== "t0") return undefined;
+      repo.write("tests/a.mjs", "real t0\nplaceholder t1\n");
+      if (tries === 1) repo.write("tests/fixture.mjs", `${GOOD}// tidied\n`);
+      return { commit_subject: "cover t0", files_changed: tries === 1 ? ["tests/a.mjs", "tests/fixture.mjs"] : ["tests/a.mjs"] };
+    },
+  });
+  await runBuild(repo, stand);
+  const refused = stand.refusals.find(({ name }) => name === "implement-tests t0");
+  assert.ok(refused, JSON.stringify(stand.tries));
+  assert.match(refused.refusal, /ran no test/);
+  assert.match(refused.refusal, /tests\/b\.mjs/);
+});
+
+test("a flaky test in a shared check (it fails, then passes on the same tree) refuses nothing and is recorded", async () => {
+  const repo = repoWithCodeUser();
+  repo.outcomes({ marks: true, byContent: { t0: ["the change"], t1: ["the change"] }, flips: ["tests/b.mjs::older"] });
+  const stand = build(repo, {
+    "implement-code": (id) => {
+      repo.write("src.mjs", "the change\nkeeps older\n");
+      return { commit_subject: `make ${id} pass`, files_changed: ["src.mjs"] };
+    },
+  });
+  const { result } = await runBuild(repo, stand);
+  assert.equal(result.stopReason, null, JSON.stringify(repo.ledger().stop));
+  assert.equal(stand.tries["implement-code t0"], 1, JSON.stringify(stand.refusals));
+  const bRuns = runs(repo).split("\n").filter((line) => line.includes("tests/b.mjs"));
+  assert.equal(bRuns.length, 2, `the failing check ran once more, and passed: ${runs(repo)}`);
 });

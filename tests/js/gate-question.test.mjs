@@ -160,6 +160,15 @@ describe("each gate asks in plain words", () => {
     ].join("\n"));
   });
 
+  test("G:task-end names the flaky tests, which failed and then passed on the same code and were not counted", () => {
+    const flaky = [{ runner: "node", tests: ["✖ keep-local-ends-publish-run", "✖ publish-records-and-closes-unit"] }];
+    const facts = { goal: "Add order_total.", files: ["cart.py"], tests: 1, passing: true, flaky };
+
+    const { question } = gateQuestion("G:task-end", { reason: POLICY, facts });
+
+    assert.ok(question.split("\n").includes("Flaky, so not counted: they failed and then passed on the same code: runner node, 2 tests (keep-local-ends-publish-run, publish-records-and-closes-unit)."), question);
+  });
+
   test("G:task-end gives each final check the session ran, with its result and note", () => {
     const finalChecks = [{ id: "smokes", result: "fail", note: "S4 and S5 failed live" }, { id: "deploy", result: "pass", note: "staging is up" }];
     const facts = { goal: "Add order_total.", files: ["cart.py"], tests: 1, passing: true, finalChecks };

@@ -83,11 +83,11 @@ for (const [name, commands] of SNAPSHOT_STAGES) {
     assert.ok(lensCorpora(calls).length > 0, "the stage went on to its review");
   });
 
-  test(`${name}: a snapshot it can never read stops the stage as step-failed, never a crash`, async () => {
+  test(`${name}: a snapshot it can never read stops the stage as relay-unread, never a crash`, async () => {
     const { calls, result } = await runScript(stagePath(name), { args: ARGS, agent: standIn(() => relayOf("{ not json")) });
 
-    assert.equal(result.stopReason, "step-failed");
-    assert.deepEqual(runnerCommands(calls).at(-1), ["stage stop step-failed"], "the stop is recorded, so the stage is not left active");
+    assert.equal(result.stopReason, "relay-unread");
+    assert.deepEqual(runnerCommands(calls).at(-1), ["stage stop relay-unread"], "the stop is recorded, so the stage is not left active");
     assert.equal(lensCorpora(calls).length, 0, "no review runs on a corpus it never read");
   });
 

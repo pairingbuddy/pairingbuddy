@@ -61,16 +61,18 @@ async function runStep(commands, item = null) {
     const run = await runCommands(stage, commands, { item, round: nextRunnerRound(item), spawn });
     if (isRelayed(run)) return run;
   }
-  throw new StageHalted('step-failed');
+  throw new StageHalted('relay-unread');
 }
 
 // The script has no shell, so the CLI's word comes through the runner. An unusable relay runs again.
 async function readState() {
+  let last = null;
   for (let tries = 0; tries < MAX_TRIES; tries += 1) {
-    const state = relayedJson((await runStep(['spike state'])).result.cli_output);
+    last = (await runStep(['spike state'])).result;
+    const state = relayedJson(last.cli_output);
     if (state?.ok === true && typeof state.spike === 'string') return state;
   }
-  throw new StageHalted('step-failed');
+  throw new StageHalted(unusableReplyStop(last));
 }
 
 const escapedText = (text) => String(text).replace(/</g, '\\u003c');
