@@ -1163,3 +1163,21 @@ test("publish-leaves-root-on-main", () => {
   assert.equal(git(root, "rev-parse", "HEAD"), rootHeadBefore, "the root checkout's HEAD did not move");
   assert.doesNotMatch(git(root, "worktree", "list", "--porcelain"), new RegExp(`branch refs/heads/${unit.branch}$`, "m"), "the unit branch is not checked out anywhere after publish");
 });
+
+// Scenario pb-publish-from-unit-worktree: with the root on main, pb publish reports the PR, pushes the unit tip and writes the PR: line.
+test("publish-root-on-main-publishes", () => {
+  const unit = publishableUnit({});
+  withPlan(unit.repo);
+  const root = { dir: unit.repo.rootDir };
+  assert.equal(git(root, "rev-parse", "--abbrev-ref", "HEAD"), "main", "the root checkout is on main");
+  assert.equal(readUnitRecord(unit.repo).worktree, unit.repo.dir, "the unit branch is checked out only in the worktree pb unit open made");
+
+  const { result } = publishUnit(unit);
+
+  assert.equal(result.code, 0, `pb publish: ${result.stderr}`);
+  const printed = JSON.parse(result.stdout);
+  assert.equal(printed.result, "published", "pb publish reports result published");
+  assert.equal(printed.url, FAKE_PR_URL, "the result carries the PR url");
+  assert.equal(remoteRef(unit.repo, `refs/heads/${unit.branch}`), unit.head, "the unit branch tip was pushed to the remote");
+  assert.match(readFileSync(planFile(unit.repo), "utf8"), prLinePattern(unit.branch), "the PR: line is written into the plan");
+});
