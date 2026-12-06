@@ -793,3 +793,20 @@ test("run-open-publish-still-refuses-unit-on-protected-branch", () => {
   assertRefused(opened, new RegExp(`protected branch ${branch}`));
   assert.equal(existsSync(ledgerFile(repo)), false, "no publish run was opened");
 });
+
+// Scenario run-open-publish-from-unit-worktree: dirtiness is judged in the unit's worktree, not in the root.
+test("run-open-publish-refuses-dirty-unit-worktree-not-root", () => {
+  const { repo } = publishableUnit({ approval: "none" });
+  rmSync(taskDirOf(repo), { recursive: true });
+  writeTaskJson(repo);
+  writeFileSync(join(rootOf(repo).dir, "root-only.txt"), "not the unit's work\n");
+  writeFileSync(join(repo.dir, "worktree-only.txt"), "the unit's work in progress\n");
+  assert.notEqual(repo.dir, repo.rootDir, "the unit's worktree is not the root checkout");
+
+  const opened = pb(repo, "run", "open", "--kind", "publish");
+
+  assertRefused(opened, /dirty/);
+  assert.match(opened.stderr, /worktree-only\.txt/, "the refusal names the file dirty in the unit's worktree");
+  assert.doesNotMatch(opened.stderr, /root-only\.txt/, "the file dirty only in the root is not the unit's and is not named");
+  assert.equal(existsSync(ledgerFile(repo)), false, "no publish run was opened");
+});
