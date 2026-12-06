@@ -5,7 +5,7 @@
 import "./isolated-tmpdir.mjs";
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { updateLedger, validateLedger } from "../../shared-node/ledger.mjs";
@@ -847,4 +847,45 @@ test("run-open-publish-refuses-dirty-unit-worktree-not-root", () => {
   assert.match(opened.stderr, /worktree-only\.txt/, "the refusal names the file dirty in the unit's worktree");
   assert.doesNotMatch(opened.stderr, /root-only\.txt/, "the file dirty only in the root is not the unit's and is not named");
   assert.equal(existsSync(ledgerFile(repo)), false, "no publish run was opened");
+});
+
+// Scenario old-way-unit-without-worktree: a unit opened the old way (the branch checked out in the root, no worktree
+// recorded) still opens its publish run and publishes in the root checkout. The unit's state moves from the worktree
+// pb unit open made into the root, as pb unit open leaves it for a unit that adopts the checkout it was opened in.
+function intoRootCheckout(unit) {
+  const { repo, branch } = unit;
+  const worktree = readUnitRecord(repo).worktree;
+  const root = repo.rootDir;
+  for (const name of readdirSync(join(worktree, ".pairingbuddy")).filter((entry) => entry !== "test-config.json")) {
+    renameSync(join(worktree, ".pairingbuddy", name), join(root, ".pairingbuddy", name));
+  }
+  git({ dir: root }, "worktree", "remove", "--force", worktree);
+  git({ dir: root }, "checkout", "-q", branch);
+  changeUnit(repo, { worktree: undefined });
+  return unit;
+}
+
+test("old-unit-publish-run-open-and-publish", () => {
+  const opening = intoRootCheckout(publishableUnit({ approval: "none" }));
+  const { repo } = opening;
+  rmSync(taskDirOf(repo), { recursive: true });
+  writeTaskJson(repo);
+  assert.equal(repo.dir, repo.rootDir, "the old-way unit runs in the root checkout");
+  assert.equal("worktree" in readUnitRecord(repo), false, "unit.json records no worktree");
+  assert.equal(git(repo, "rev-parse", "--abbrev-ref", "HEAD"), opening.branch, "the root has the unit branch checked out");
+
+  const opened = pb(repo, "run", "open", "--kind", "publish");
+
+  assert.equal(opened.code, 0, `run open --kind publish on the root's own unit branch: ${opened.stderr}`);
+  assert.equal(JSON.parse(opened.stdout).kind, "publish", "the publish run is opened");
+
+  const unit = intoRootCheckout(publishableUnit({}));
+  const { gh, result } = publishUnit(unit);
+
+  assert.equal(result.code, 0, `pb publish on the root's own unit branch: ${result.stderr}`);
+  assert.equal(JSON.parse(result.stdout).result, "published", "pb publish reports published");
+  assert.equal(remoteRef(unit.repo, `refs/heads/${unit.branch}`), unit.head, "the unit branch was pushed at HEAD");
+  assert.equal(gh.prCreates().length, 1, "gh pr create was called once");
+  const reports = join(unit.repo.rootDir, ".pairingbuddy", "reports", "runs");
+  assert.ok(existsSync(reports) && readdirSync(reports).length > 0, "the ended run's report is in the root's reports/runs");
 });
