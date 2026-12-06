@@ -670,6 +670,20 @@ test("run-open-publish-succeeds-root-on-main", () => {
   assert.equal(JSON.parse(opened.stdout).kind, "publish", "the publish run is opened");
 });
 
+// Scenario run-open-publish-from-unit-worktree: the run's branch is the unit's, not the root's main.
+test("run-open-publish-root-on-main", () => {
+  const { repo, branch } = publishableUnit({ approval: "none" });
+  rmSync(taskDirOf(repo), { recursive: true });
+  writeTaskJson(repo);
+  assert.equal(git(rootOf(repo), "rev-parse", "--abbrev-ref", "HEAD"), "main", "the root checkout is on main");
+  assert.notEqual(branch, "main", "the unit branch is its own branch");
+
+  const opened = pb(repo, "run", "open", "--kind", "publish");
+
+  assert.equal(opened.code, 0, `run open --kind publish from the worktree: ${opened.stderr}`);
+  assert.equal(JSON.parse(opened.stdout).branch, branch, "the run reports the unit branch, not main, as its branch");
+});
+
 test("run-open-publish-needs-no-branch-checkout-in-root", () => {
   const { repo, branch } = publishableUnit({ approval: "none" });
   rmSync(taskDirOf(repo), { recursive: true });
