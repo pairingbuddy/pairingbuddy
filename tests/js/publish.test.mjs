@@ -1198,3 +1198,20 @@ test("publish-counts-unit-commits-from-unit-branch", () => {
   assert.equal(JSON.parse(result.stdout).result, "published", "pb publish reports result published");
   assert.equal(gh.prCreates().length, 1, "gh pr create was called once for the unit's commits");
 });
+
+// Scenario pb-publish-from-unit-worktree: head, current branch and dirty files are read from the unit's worktree, so the approved head matches.
+test("publish-head-and-current-branch-facts-from-worktree", () => {
+  const unit = publishableUnit({});
+  const root = { dir: unit.repo.rootDir };
+  writeFileSync(join(unit.repo.rootDir, "root-only-scratch.txt"), "not the unit's work\n");
+  assert.equal(git(root, "rev-parse", "--abbrev-ref", "HEAD"), "main", "the root checkout is on main, not the unit branch");
+  assert.notEqual(git(root, "rev-parse", "HEAD"), unit.head, "the root's HEAD is not the unit's approved head");
+  assert.equal(git({ dir: unit.repo.dir }, "rev-parse", "HEAD"), unit.head, "the worktree's HEAD is the approved head");
+
+  const { gh, result } = publishUnit(unit);
+
+  assert.equal(result.code, 0, `pb publish: ${result.stderr}`);
+  assert.doesNotMatch(`${result.stderr}${result.stdout}`, /checked-out branch|but HEAD is|uncommitted files/, "no branch, head or dirty-tree refusal");
+  assert.equal(remoteRef(unit.repo, `refs/heads/${unit.branch}`), unit.head, "the push carries the approved head");
+  assert.equal(gh.prCreates().length, 1, "gh pr create was called once");
+});
