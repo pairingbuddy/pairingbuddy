@@ -1237,3 +1237,27 @@ test("publish-head-and-current-branch-facts-from-worktree", () => {
   assert.equal(remoteRef(unit.repo, `refs/heads/${unit.branch}`), unit.head, "the push carries the approved head");
   assert.equal(gh.prCreates().length, 1, "gh pr create was called once");
 });
+
+// Scenario pb-publish-from-unit-worktree: a worktree that turns dirty after the checks is kept, with a warning naming it, and the publish still finishes.
+test("publish-dirty-worktree-keeps-worktree-with-warning", () => {
+  const unit = publishableUnit({});
+  const runId = "publish-run-dirty-worktree";
+  changeLedger(unit.repo, () => ({ runId }));
+  const worktree = readUnitRecord(unit.repo).worktree;
+  const root = { dir: unit.repo.rootDir };
+  installPrePushHook(unit.repo, `echo "left behind" > "${join(worktree, "left-behind.txt")}"`);
+
+  const { result } = publishUnit(unit);
+
+  assert.equal(result.code, 0, `pb publish: ${result.stderr}`);
+  const printed = JSON.parse(result.stdout);
+  assert.equal(printed.result, "published", "pb publish still reports result published");
+  assert.ok(existsSync(join(worktree, "left-behind.txt")), "the dirty file is still there");
+  assert.ok(existsSync(worktree), "the dirty worktree folder is kept");
+  assert.ok(git(root, "worktree", "list", "--porcelain").split("\n").includes(`worktree ${worktree}`), "git still lists the worktree");
+  assert.equal(printed.warnings.length, 1, "pb publish warns once about the kept worktree");
+  assert.ok(printed.warnings[0].includes(worktree), "the warning names the worktree path");
+  assert.match(printed.warnings[0], /dirty|uncommitted/, "the warning says why the worktree was kept");
+  assert.equal(existsSync(join(worktree, ".pairingbuddy", "run", "unit.json")), false, "the unit file is still closed");
+  assert.ok(existsSync(join(unit.repo.rootDir, ".pairingbuddy", "reports", "runs", runId, "kept.json")), "the publish run's report is kept in the root");
+});
