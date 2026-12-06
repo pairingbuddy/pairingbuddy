@@ -8,6 +8,7 @@ import { join } from "node:path";
 
 import { readLedger, validateLedger, writeLedger } from "../../shared-node/ledger.mjs";
 import { COMMIT_FAILED } from "../../shared-node/verbs.mjs";
+import { makeRepo as fixtureRepo, pb as fixturePb } from "./cli-repo-fixture.mjs";
 
 const PB = new URL("../../cli/pb.mjs", import.meta.url).pathname;
 const PLUGIN = new URL("../..", import.meta.url).pathname.replace(/\/$/, "");
@@ -885,4 +886,23 @@ test("a doubt the curation left for the human becomes one of the open unit's que
   assert.equal(r.status, 0, r.stderr);
   const { questions } = JSON.parse(readFileSync(unitPath(dir), "utf8"));
   assert.deepEqual(questions, [{ gate: "guidance", task: "Task 4: Baseline", step: "guidance carried over", ambiguity: doubt }]);
+});
+
+// Scenario task-end-and-other-run-kinds-from-worktree: the root is on main and the unit branch is checked out only in
+// the worktree pb unit open made, the layout every unit-end command runs in.
+test("run-open-code-root-on-main", () => {
+  const repo = fixtureRepo({ openTask: false, remote: true });
+  const opened = fixturePb(repo, "unit", "open", "--type", "chore", "--slug", "export");
+  assert.equal(opened.code, 0, `unit open: ${opened.stderr}`);
+  const unitBranch = JSON.parse(readFileSync(unitPath(repo.dir), "utf8")).branch;
+  assert.notEqual(repo.dir, repo.rootDir, "the commands run in the unit's worktree, not the root checkout");
+  assert.equal(git(repo.rootDir, "rev-parse", "--abbrev-ref", "HEAD"), "main", "the root checkout is on main");
+  assert.notEqual(unitBranch, "main", "the unit branch is its own branch");
+
+  const r = fixturePb(repo, "run", "open", "--kind", "code");
+
+  assert.equal(r.code, 0, `run open --kind code from the worktree: ${r.stderr}`);
+  assert.equal(JSON.parse(r.stdout).branch, unitBranch, "the run is on the unit branch, not the root's main");
+  assert.ok(existsSync(ledgerPath(repo.dir)), "the run is opened in the unit's worktree");
+  assert.equal(existsSync(runDir(repo.rootDir)), false, "the root checkout has no run of its own");
 });
