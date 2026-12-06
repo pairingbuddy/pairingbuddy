@@ -687,6 +687,21 @@ describe("the task record carries the task ledger", IN_PARALLEL, () => {
     assert.deepEqual(unit.humanCommits, [head], "the commits the run adopted from a human stay marked as the human's in the unit");
   });
 
+  test("task-end-keeps-report-in-root", () => {
+    const runId = "code-run-in-worktree";
+    const { repo } = finishedTaskInUnit({ runId });
+    const { worktree } = readUnitRecord(repo);
+    assert.equal(worktree, repo.dir, "setup: the task runs in the worktree pb unit open made");
+    assert.equal(git(repo.rootDir, "branch", "--show-current"), "main", "setup: the root checkout stays on main");
+
+    ok(repo);
+
+    const kept = join(repo.rootDir, ".pairingbuddy", "reports", "runs", runId);
+    assert.equal(JSON.parse(readFileSync(join(kept, "ledger.json"), "utf8")).runId, runId, "the task run's report is in the root's reports/runs");
+    assert.equal(existsSync(join(worktree, ".pairingbuddy", "reports", "runs", runId)), false, "no copy of it is under the worktree's .pairingbuddy/");
+    assert.equal(git(repo.rootDir, "branch", "--show-current"), "main", "the root is still on main");
+  });
+
   test("task-end-record-title-is-task-text-without-plan", () => {
     const { repo } = finishedTaskInUnit({ task: "Task A" });
 
