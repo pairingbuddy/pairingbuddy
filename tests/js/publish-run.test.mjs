@@ -714,6 +714,25 @@ test("keep-local-succeeds-root-on-main", () => {
   assert.deepEqual(gh.calls(), [], "gh was not called");
 });
 
+test("keep-local-publish-root-on-main", () => {
+  const unit = publishRun({ approve: false });
+  const { repo, branch } = unit;
+  const worktree = readUnitRecord(repo).worktree;
+  assert.equal(worktree, repo.dir, "the unit end runs in the unit's worktree");
+  assert.equal(git(rootOf(repo), "rev-parse", "--abbrev-ref", "HEAD"), "main", "the root checkout is on main");
+  changeLedger(repo, (ledger) => ({ gates: { ...ledger.gates, "G:publish": { source: "human", answer: "keep-local" } } }));
+
+  const { gh, result } = publishUnit(unit);
+
+  assert.equal(result.code, 0, `pb publish from the unit's worktree: ${result.stderr}`);
+  assert.equal(JSON.parse(result.stdout).result, "kept-local", "pb publish reports the unit kept local");
+  assert.equal(existsSync(unitFile(repo)), false, "the unit files are closed");
+  assert.equal(existsSync(taskDirOf(repo)), false, "the publish run is ended");
+  assert.equal(existsSync(worktree), false, "the unit's worktree was removed");
+  assert.equal(remoteRef(repo, `refs/heads/${branch}`), null, "nothing was pushed");
+  assert.deepEqual(gh.calls(), [], "gh was not called");
+});
+
 test("keep-local-keeps-branch-and-root-on-main", () => {
   const { repo, branch } = publishRun({ approve: false });
   const branchTipBefore = git(rootOf(repo), "rev-parse", "--verify", `refs/heads/${branch}`);
