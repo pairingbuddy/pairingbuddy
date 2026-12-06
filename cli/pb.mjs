@@ -247,6 +247,9 @@ function assertPublishable(root) {
   if (unrecorded !== null) throw new Refusal(`${unrecorded}, so no publish run was opened. End each task with ${pbCommand("task end")} first`);
   const unticked = untickedTasks(facts);
   if (unticked !== null) throw new Refusal(`${unticked}, so no publish run was opened`);
+  // The unit's own checkout is judged, which is its worktree: files dirty only in the root are not the unit's.
+  const dirty = remainingFiles(root);
+  if (dirty.length > 0) throw new Refusal(`the tree is dirty, so no publish run was opened. Commit or remove these: ${dirty.join(", ")}`);
 }
 
 // Claims run/task and writes the first ledger; a failed write removes the claim.
@@ -2540,7 +2543,7 @@ const unitCommits = (root, unit) => runGit(root, ["rev-list", "--reverse", `${un
 function unitPlan(root, unit) {
   if (typeof unit.plan !== "string" || unit.plan === "" || typeof unit.unit !== "string" || unit.unit === "") return { planBoxes: null, planUnticked: null, planProblem: null };
   try {
-    const text = readFileSync(join(root, unit.plan), "utf8");
+    const text = readFileSync(join(planRootOf(root, unit.plan), unit.plan), "utf8");
     const tasks = parsePlan(text).units.find((u) => u.unit === unit.unit)?.tasks ?? [];
     const planHandDone = tasks.filter((task) => task.handDone).map((task) => task.title);
     // A task the human skipped is no part of the unit: it needs no record and no tick.
@@ -2732,10 +2735,26 @@ function recordPublishFailure(ledger) {
 function finishKeptLocal(root, ledger) {
   if (ledger.stop !== null) throw new Refusal(`not published: the run stopped: ${ledger.stop.reason}`);
   const runDir = join(root, ".pairingbuddy", "run");
-  if (isPublishRun(ledger)) keepRun(runDir, {}, join(rootCheckoutOf(root), ".pairingbuddy", ...KEPT_RUNS));
+  const rootCheckout = rootCheckoutOf(root);
+  if (isPublishRun(ledger)) keepRun(runDir, {}, join(rootCheckout, ".pairingbuddy", ...KEPT_RUNS));
+  const warnings = removeKeptLocalWorktree(root, rootCheckout);
   closeUnit(runDir);
   if (isPublishRun(ledger)) endRun(runDir);
-  return { ok: true, result: "kept-local", reason: KEPT_LOCAL_REASON };
+  return { ok: true, result: "kept-local", reason: KEPT_LOCAL_REASON, ...(warnings.length === 0 ? {} : { warnings }) };
+}
+
+// Removes the unit's worktree, if it still stands, from the root checkout. A worktree git already unregistered but could
+// not delete is removed by hand: nothing in it is kept once the unit is closed.
+function removeKeptLocalWorktree(root, rootCheckout) {
+  const worktree = unitWorktreeOf(root);
+  if (typeof worktree !== "string" || !existsSync(worktree)) return [];
+  const why = removeWorktree(rootCheckout, worktree);
+  if (why === null) return [];
+  if (/is not a working tree/.test(why)) {
+    rmSync(worktree, { recursive: true, force: true });
+    return [];
+  }
+  return [`the unit's worktree was kept at ${worktree} because ${why}`];
 }
 
 // The draft artifact and the body bytes as they stand, with the binding they make.
@@ -2891,11 +2910,16 @@ function deleteUnitRefs(root, prefix, url) {
   runGit(root, ["update-ref", "--stdin"], { input: refs.map((ref) => `delete ${ref}\n`).join(""), context: `the PR is open at ${url}; run pb publish again` });
 }
 
+// The plan is git-ignored, so a unit's worktree has no copy: it is read from the root checkout unless the directory has one.
+function planRootOf(root, plan) {
+  return existsSync(join(root, plan)) ? root : rootCheckoutOf(root);
+}
+
 // Writes "PR: <url> branch: <branch>" under the unit's heading in its plan. Warnings for what is only worth reporting.
 function recordPrLine(root, unit, url) {
   if (typeof unit.plan !== "string" || unit.plan === "") return [];
   try {
-    const found = writePrLine(root, unit.plan, unit.unit, `PR: ${url} branch: ${unit.branch}`);
+    const found = writePrLine(planRootOf(root, unit.plan), unit.plan, unit.unit, `PR: ${url} branch: ${unit.branch}`);
     return found ? [] : [`the plan ${unit.plan} has no heading for the unit ${JSON.stringify(unit.unit)}, so no PR: line was written`];
   } catch (e) {
     throw new Refusal(`the PR was opened (${url}) but the plan ${unit.plan} could not be written: ${e.message}; run pb publish again`);
