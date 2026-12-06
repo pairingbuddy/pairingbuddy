@@ -6,7 +6,7 @@ import { loadStages } from "../../shared-node/stages.mjs";
 import { classOf, matchVerb } from "../../shared-node/verbs.mjs";
 import { updateLedger, validateLedger, writeLedger } from "../../shared-node/ledger.mjs";
 import { baseLedger } from "./ledger-fixture.mjs";
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CLEAN_BODY, CLEAN_TITLE, COORDINATION, approvedThroughTap, draftKey, keepLocalThroughTap, setPolicyThroughGate } from "./publish-fixture.mjs";
 import { PrLintRunRefused, readPrSubject } from "../../shared-node/pr-lint-run.mjs";
@@ -76,6 +76,28 @@ test("open-base-ref-prefers-remote", () => {
   assert.equal(result.code, 0, `pb pr refresh exits 0, stdout ${result.stdout}, stderr ${result.stderr}`);
   const record = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "refresh.json"), "utf8"));
   assert.equal(record.baseSha, remoteBaseSha, "baseSha is the merge-base with the remote-tracking base, not the local branch");
+});
+
+// Scenario task-end-and-other-run-kinds-from-worktree: the root is on main and the PR's branch is checked out only in a
+// worktree, the layout a unit leaves; the refresh judges branch and cleanliness in the worktree it runs in.
+test("pr-refresh-root-on-main", () => {
+  const { repo, ghEnv, url } = refreshRepo();
+  const worktree = join(repo.dir, "worktrees", "refresh-me");
+  git(repo, "checkout", "-q", BASE);
+  git(repo, "worktree", "add", "-q", worktree, BRANCH);
+  mkdirSync(join(worktree, ".pairingbuddy"), { recursive: true });
+  copyFileSync(join(repo.dir, ".pairingbuddy", "test-config.json"), join(worktree, ".pairingbuddy", "test-config.json"));
+  writeFileSync(join(repo.dir, "root-only.txt"), "dirty root\n");
+  assert.equal(git(repo, "rev-parse", "--abbrev-ref", "HEAD"), BASE, "the root checkout is on main");
+
+  const result = pbWithEnv({ dir: worktree }, ghEnv(), "pr", "refresh");
+
+  assert.equal(result.code, 0, `pb pr refresh from the worktree exits 0, stdout ${result.stdout}, stderr ${result.stderr}`);
+  const out = JSON.parse(result.stdout);
+  assert.deepEqual({ ok: out?.ok, result: out?.result, kind: out?.kind, url: out?.url }, { ok: true, result: "opened", kind: "refresh", url }, "it reports a refresh run opened");
+  const record = JSON.parse(readFileSync(join(worktree, ".pairingbuddy", "run", "refresh.json"), "utf8"));
+  assert.equal(record.branch, BRANCH, "the refresh record is on the PR's branch, not the root's main");
+  assert.equal(existsSync(join(repo.dir, ".pairingbuddy", "run", "refresh.json")), false, "the root checkout has no refresh record");
 });
 
 // A refused phase 1: exit 1, stderr names what refused, no refresh.json was written. By default gh was not asked;
