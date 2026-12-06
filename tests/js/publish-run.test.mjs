@@ -745,6 +745,25 @@ test("keep-local-keeps-branch-and-root-on-main", () => {
   assert.equal(git(rootOf(repo), "rev-parse", "HEAD"), rootHeadBefore, "the root checkout's HEAD did not move");
 });
 
+// Scenario keep-local-from-unit-worktree: the unit branch and its commits outlive the removed worktree.
+test("keep-local-leaves-unit-branch-and-commits", () => {
+  const unit = publishRun({ approve: false, commits: 2 });
+  const { repo, branch } = unit;
+  const worktree = readUnitRecord(repo).worktree;
+  const branchTipBefore = git(rootOf(repo), "rev-parse", "--verify", `refs/heads/${branch}`);
+  const commitsBefore = git(rootOf(repo), "rev-list", "--count", `main..${branch}`);
+  assert.equal(commitsBefore, "2", "the unit branch has its two commits before keep-local");
+  changeLedger(repo, (ledger) => ({ gates: { ...ledger.gates, "G:publish": { source: "human", answer: "keep-local" } } }));
+
+  const { result } = publishUnit(unit);
+
+  assert.equal(result.code, 0, `pb publish from the unit's worktree: ${result.stderr}`);
+  assert.equal(JSON.parse(result.stdout).result, "kept-local", "pb publish reports the unit kept local");
+  assert.equal(existsSync(worktree), false, "the unit's worktree was removed");
+  assert.equal(git(rootOf(repo), "rev-parse", "--verify", `refs/heads/${branch}`), branchTipBefore, "the unit branch still exists at the same commit");
+  assert.equal(git(rootOf(repo), "rev-list", "--count", `main..${branch}`), commitsBefore, "the unit's commits are all still on the branch");
+});
+
 // Scenario publish-run-fixture-real-worktree: the shared publishRun fixture uses the real worktree pb unit open makes.
 test("fixture-root-on-main-branch-not-in-root", () => {
   const { repo, branch } = publishRun({ approve: false });
