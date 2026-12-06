@@ -1199,6 +1199,28 @@ test("publish-counts-unit-commits-from-unit-branch", () => {
   assert.equal(gh.prCreates().length, 1, "gh pr create was called once for the unit's commits");
 });
 
+// Scenario pb-publish-from-unit-worktree: after a successful pb publish the unit's worktree is removed, its files closed and the publish run ended.
+test("publish-removes-worktree-and-closes-unit", () => {
+  const unit = publishableUnit({});
+  const runId = "publish-run-closes";
+  changeLedger(unit.repo, () => ({ runId }));
+  const worktree = readUnitRecord(unit.repo).worktree;
+  const root = { dir: unit.repo.rootDir };
+  assert.equal(git(root, "rev-parse", "--abbrev-ref", "HEAD"), "main", "the root checkout is on main");
+  assert.ok(existsSync(worktree), "the unit's worktree exists before publish");
+
+  const { result } = publishUnit(unit);
+
+  assert.equal(result.code, 0, `pb publish: ${result.stderr}`);
+  assert.equal(JSON.parse(result.stdout).result, "published", "pb publish reports result published");
+  assert.equal(existsSync(worktree), false, "the unit's worktree folder is removed");
+  assert.equal(git(root, "worktree", "list", "--porcelain").split("\n").includes(`worktree ${worktree}`), false, "git no longer lists the worktree");
+  assert.equal(existsSync(join(worktree, ".pairingbuddy", "run", "unit.json")), false, "the unit file is closed");
+  for (const name of RUN_FILES) assert.equal(existsSync(runFile(unit.repo, name)), false, `${name} is closed`);
+  const kept = join(unit.repo.rootDir, ".pairingbuddy", "reports", "runs", runId);
+  assert.ok(Number.isFinite(Date.parse(JSON.parse(readFileSync(join(kept, "kept.json"), "utf8")).endedAt)), "the publish run is ended and its report kept in the root");
+});
+
 // Scenario pb-publish-from-unit-worktree: head, current branch and dirty files are read from the unit's worktree, so the approved head matches.
 test("publish-head-and-current-branch-facts-from-worktree", () => {
   const unit = publishableUnit({});
