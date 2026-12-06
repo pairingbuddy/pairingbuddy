@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { writeLedger } from "../../shared-node/ledger.mjs";
 import { baseLedger, withIntake } from "./ledger-fixture.mjs";
@@ -236,4 +236,27 @@ test("reports-kept-after-publish-mode-none", () => {
   const kept = join(repo.rootDir, ".pairingbuddy", "reports", "runs", runId);
   assert.equal(JSON.parse(readFileSync(join(kept, "ledger.json"), "utf8")).kind, "publish", "the publish run's ledger is in the root's .pairingbuddy/reports/runs");
   assert.ok(existsSync(join(kept, "kept.json")), "its kept.json is there too");
+});
+
+test("report-keep-before-worktree-removal-when-run-from-worktree", () => {
+  const unit = publishRun({ approve: true });
+  const { repo } = unit;
+  const runId = "publish-run-before-removal";
+  changeLedger(repo, () => ({ runId }));
+  const worktree = readUnitRecord(repo).worktree;
+  assert.equal(worktree, repo.dir, "setup: pb publish runs with the worktree pb unit open made as its cwd");
+  // With the folder holding the worktree read-only, git cannot delete it: the removal fails after the report is kept.
+  const holder = dirname(worktree);
+  chmodSync(holder, 0o500);
+  let result;
+  try {
+    ({ result } = publishUnit(unit));
+  } finally {
+    chmodSync(holder, 0o700);
+  }
+
+  assert.equal(result.code, 0, `pb publish: ${result.stderr}`);
+  const kept = join(repo.rootDir, ".pairingbuddy", "reports", "runs", runId);
+  assert.equal(JSON.parse(readFileSync(join(kept, "ledger.json"), "utf8")).kind, "publish", "the report was kept in the root checkout before the worktree went");
+  assert.equal(existsSync(join(worktree, ".pairingbuddy", "reports", "runs", runId)), false, "no copy of the report was written inside the worktree");
 });
