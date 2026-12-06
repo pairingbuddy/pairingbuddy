@@ -778,3 +778,18 @@ test("fixture-no-dropRecordedWorktree-in-unit-end-tests", () => {
 
   assert.deepEqual(offenders, [], "no unit-end test or fixture helper drops the recorded worktree or opts out through the worktree flag");
 });
+
+// Scenario run-open-publish-from-unit-worktree: the protected-branch guard judges the unit's own checkout, not the root's.
+test("run-open-publish-still-refuses-unit-on-protected-branch", () => {
+  const { repo, branch } = publishableUnit({ approval: "none" });
+  rmSync(taskDirOf(repo), { recursive: true });
+  writeTaskJson(repo);
+  writeFileSync(gitConfigPath(repo), JSON.stringify({ protected_branches: [branch] }));
+  assert.equal(git(rootOf(repo), "rev-parse", "--abbrev-ref", "HEAD"), "main", "the root checkout is on main");
+  assert.equal(git(repo, "rev-parse", "--abbrev-ref", "HEAD"), branch, "the unit's worktree is on the unit branch");
+
+  const opened = pb(repo, "run", "open", "--kind", "publish");
+
+  assertRefused(opened, new RegExp(`protected branch ${branch}`));
+  assert.equal(existsSync(ledgerFile(repo)), false, "no publish run was opened");
+});
