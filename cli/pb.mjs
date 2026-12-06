@@ -2807,7 +2807,7 @@ function removeUnitWorktree(root, unit) {
 // PR is open never stops the caller: the file stays, and the warning has gh's reason and the one command to post it by
 // hand. A failed post is not retried.
 function postComment({ root }, url, text) {
-  const kept = join(root, ".pairingbuddy", "pr-comments", `${url.match(/(\d+)$/)[1]}.md`);
+  const kept = join(rootCheckoutOf(root), ".pairingbuddy", "pr-comments", `${url.match(/(\d+)$/)[1]}.md`);
   try {
     mkdirSync(dirname(kept), { recursive: true });
     writeFileSync(kept, text);

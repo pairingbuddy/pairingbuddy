@@ -265,7 +265,8 @@ describe("publish-run-action-walks-pr-draft-then-gate", () => {
 
     assert.match(action, /Start the workflow pairingbuddy:pr-draft by name/);
     const args = JSON.parse(/with the args (\{.*\})\./.exec(action)[1]);
-    assert.deepEqual(args, { attempt: 1, pluginRoot: ROOT, task: { description: `${TASK}\n\n${CONTEXT}` } });
+    // The unit has a real worktree, so the workflow is told where it works and where the run's state is, as for any unit.
+    assert.deepEqual(args, { attempt: 1, pluginRoot: ROOT, root: repo.dir, worktree: repo.dir, task: { description: `${TASK}\n\n${CONTEXT}` } });
   });
 
   test("action-says-gate-eval-after-draft", () => {
@@ -376,10 +377,11 @@ describe("keep-local-ends-publish-run", () => {
 
     const gh = keepLocalThroughTap(repo);
 
-    assert.deepEqual(readdirSync(runDirOf(repo)).sort(), [".gitignore"], "only run/.gitignore remains");
+    // The unit's worktree went with its run/, so nothing of the run is left in the checkout the repo reads from now.
+    assert.equal(existsSync(runDirOf(repo)), false, "the unit's run/ went with its worktree");
     assert.equal(existsSync(taskDirOf(repo)), false, "run/task is gone");
     assert.equal(git(repo, "rev-parse", branch), tip, "the branch tip is unchanged");
-    assert.equal(git(repo, "rev-list", "--reverse", `${baseSha}..HEAD`), commits, "the commits are unchanged");
+    assert.equal(git(repo, "rev-list", "--reverse", `${baseSha}..${branch}`), commits, "the commits are unchanged");
     assert.deepEqual(localRefs(repo).sort(), refsBefore, "the refs/pairingbuddy refs survive");
     assert.deepEqual(refsBefore, privateRefsOf(branch).sort(), "the unit's own refs were there to survive");
     assert.equal(remoteRef(repo, `refs/heads/${branch}`), null, "nothing was pushed");
