@@ -218,3 +218,22 @@ test("reports-kept-after-keep-local-via-pb-publish", () => {
   assert.equal(JSON.parse(readFileSync(join(kept, "ledger.json"), "utf8")).kind, "publish", "the publish run's ledger is in the root's .pairingbuddy/reports/runs");
   assert.ok(existsSync(join(kept, "kept.json")), "its kept.json is there too");
 });
+
+test("reports-kept-after-publish-mode-none", () => {
+  const unit = publishRun({ approve: true, publishMode: "none" });
+  const { repo } = unit;
+  const runId = "publish-run-none";
+  changeLedger(repo, () => ({ runId }));
+  const worktree = readUnitRecord(repo).worktree;
+  assert.equal(worktree, repo.dir, "setup: the publish run runs in the worktree pb unit open made");
+
+  const { gh, result } = publishUnit(unit);
+
+  assert.equal(result.code, 0, `pb publish: ${result.stderr}`);
+  assert.equal(JSON.parse(result.stdout).result, "local", "publish mode none closes the unit without a push");
+  assert.deepEqual(gh.calls(), [], "gh was not called");
+  assert.equal(existsSync(worktree), false, "pb publish removed the unit's worktree");
+  const kept = join(repo.rootDir, ".pairingbuddy", "reports", "runs", runId);
+  assert.equal(JSON.parse(readFileSync(join(kept, "ledger.json"), "utf8")).kind, "publish", "the publish run's ledger is in the root's .pairingbuddy/reports/runs");
+  assert.ok(existsSync(join(kept, "kept.json")), "its kept.json is there too");
+});
