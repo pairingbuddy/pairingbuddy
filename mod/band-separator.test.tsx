@@ -3,8 +3,9 @@ import { expect, test } from 'claude-code/testing'
 import { glance } from '../shared-node/glance.mjs'
 import { BAND, engine, isSeparatorRule, ROOT, SNAPSHOT_RUNNING, start } from './testing/band'
 import { statusFirst } from './view'
+import { HEAVY } from './testing/time'
 
-test('band-draws-dim-separator-above-band-text', async ($, on) => {
+test('band-draws-dim-separator-above-band-text', HEAVY, async ($, on) => {
   engine(on)
   await start($)
   const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
@@ -23,7 +24,7 @@ test('band-draws-dim-separator-above-band-text', async ($, on) => {
   expect(JSON.stringify(nodes[separator].props), 'the separator uses no raw colour value').not.toMatch(/#|rgb|ansi/i)
 })
 
-test('band-separator-keeps-existing-texts-and-single-content-line', async ($, on) => {
+test('band-separator-keeps-existing-texts-and-single-content-line', HEAVY, async ($, on) => {
   const waiting = { ...SNAPSHOT_RUNNING, needsHuman: { gate: 'G:scenarios', reason: 'the human decides', seq: 6 } }
   const run = engine(on, null)
   await start($)

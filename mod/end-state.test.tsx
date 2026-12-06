@@ -5,8 +5,9 @@ import { PANE, paneLines, setupReplay, type Rig } from './testing/replay'
 import { LEDGER, ROOT, SNAPSHOT_RUNNING, bandTexts, start } from './testing/band'
 import { POLL_MS } from './poll'
 import { publishedOf } from './published'
+import { HEAVY } from './testing/time'
 
-test('published-reads-only-what-pb-publish-printed', () => {
+test('published-reads-only-what-pb-publish-printed', HEAVY, () => {
   const ran = (stdout: string) => ({ result: { stdout, stderr: '' } })
   const opened = ran('pushing...\n{"ok":true,"result":"published","url":"https://github.com/o/r/pull/7","warnings":[]}\n')
 
@@ -18,7 +19,7 @@ test('published-reads-only-what-pb-publish-printed', () => {
   expect(publishedOf('pb publish', { deny: 'no' }), 'a denied call records nothing').toBeNull()
 })
 
-test('published-reads-a-pretty-printed-publish-before-the-exit-line', () => {
+test('published-reads-a-pretty-printed-publish-before-the-exit-line', HEAVY, () => {
   const printed = JSON.stringify({ ok: true, result: 'published', url: 'https://github.com/o/r/pull/8', warnings: ['the plan has no PR: line'], pendingComment: { body: 'x' } }, null, 2)
   const ran = { result: { stdout: `pushing...\n${printed}\nexit=0\n`, stderr: '' } }
 
@@ -66,7 +67,7 @@ async function lensReturn($: any, lens: string, findings: unknown[]) {
   await $.tool.call({ tool: 'StructuredOutput', tool_use_id: `tu-${lens}`, pb_key: `code-safety-net.lens.${lens}.r1.a1`, ambiguity: null, findings, agentId: spawned.agentId })
 }
 
-test('goal-leads-and-the-end-rows-read-a-dash-until-the-task-is-done', async ($, on) => {
+test('goal-leads-and-the-end-rows-read-a-dash-until-the-task-is-done', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   serve(rig, { [LEDGER]: codeRun({}, 'active'), [UNIT]: unitFile })
   await rig.clock.set(Date.parse('2026-11-14T10:02:30.000Z'))
@@ -78,7 +79,7 @@ test('goal-leads-and-the-end-rows-read-a-dash-until-the-task-is-done', async ($,
   expect(lines.slice(0, 4), `the goal leads, then STATUS, PR and BUILT: ${JSON.stringify(lines)}`).toEqual(['GOAL     Add order_total to cart.py.', 'STATUS   ● working', 'PR       —', 'BUILT    —'])
 })
 
-test('end-state-from-the-code-runs-end-through-the-publish', async ($, on) => {
+test('end-state-from-the-code-runs-end-through-the-publish', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   serve(rig, { [LEDGER]: codeRun({ 'G:task-end': { source: 'human-cli', answer: 'approve' } }), [UNIT]: unitFile, [CHANGED]: [{ path: 'cart.py', status: 'M' }, { path: 'tests/test_cart.py', status: 'A' }] })
   await rig.clock.set(Date.parse('2026-11-14T10:02:30.000Z'))
@@ -131,7 +132,7 @@ test('end-state-from-the-code-runs-end-through-the-publish', async ($, on) => {
   expect(rowOf(published, 'REVIEW'), 'the end review is the work\'s, not the pull request draft\'s').toBe('REVIEW   review: 1 issue, all left as is')
 })
 
-test('a-comment-pb-held-back-at-publish-is-named-in-status-cut-short-with-where-to-post-it', async ($, on) => {
+test('a-comment-pb-held-back-at-publish-is-named-in-status-cut-short-with-where-to-post-it', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   serve(rig, { [LEDGER]: codeRun({ 'G:task-end': { source: 'human-cli', answer: 'approve' } }), [UNIT]: unitFile })
   await rig.clock.set(Date.parse('2026-11-14T10:02:30.000Z'))
@@ -153,7 +154,7 @@ test('a-comment-pb-held-back-at-publish-is-named-in-status-cut-short-with-where-
   ])
 })
 
-test('goal-row-wraps-onto-two-lines-and-only-past-them-cuts-at-a-clause', async ($, on) => {
+test('goal-row-wraps-onto-two-lines-and-only-past-them-cuts-at-a-clause', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   const task = 'Add order_total to cart.py so it sums price times quantity over every line, so the checkout can show one total. Then document it.'
   serve(rig, { [LEDGER]: { ...codeRun({ 'G:task-end': { source: 'human-cli', answer: 'approve' } }), task }, [UNIT]: unitFile })
@@ -175,7 +176,7 @@ test('goal-row-wraps-onto-two-lines-and-only-past-them-cuts-at-a-clause', async 
   ])
 })
 
-test('tests-row-keeps-the-code-runs-tests-through-the-publish', async ($, on) => {
+test('tests-row-keeps-the-code-runs-tests-through-the-publish', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   const perTest = Object.fromEntries(['t1', 't2', 't3', 't4', 't5'].map(id => [id, { red: { done: true }, green: { passed: true, done: true } }]))
   const signedOffRun = { ...codeRun({ 'G:task-end': { source: 'human-cli', answer: 'approve' } }), tests: { perTest } }
@@ -206,7 +207,7 @@ const planUnit = { ...unitFile, unit: 'T1: Order total', plan: PLAN, tracer: 'T1
 
 // Live Task 107 run: the code run ended with the plan's next task a [HUMAN] one, and STATUS read
 // "between runs · next: write the pull request", though pb publishes nothing until a person ticks that task.
-test('between runs, a person-only task left in the unit is next, not the pull request', async ($, on) => {
+test('between runs, a person-only task left in the unit is next, not the pull request', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   serve(rig, { [LEDGER]: codeRun({ 'G:task-end': { source: 'human-cli', answer: 'approve' } }), [UNIT]: planUnit, [PLAN]: planText(' ') })
   await rig.clock.set(Date.parse('2026-11-14T10:02:30.000Z'))
@@ -220,7 +221,7 @@ test('between runs, a person-only task left in the unit is next, not the pull re
   expect(rowOf(await paneLines($), 'STATUS')).toBe('STATUS   ○ between runs · next: you do Task 2 and tick its box')
 })
 
-test('once every step is done, a person-only task left in the unit is next, not the pull request', async ($, on) => {
+test('once every step is done, a person-only task left in the unit is next, not the pull request', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   serve(rig, { [LEDGER]: codeRun({ 'G:task-end': { source: 'human-cli', answer: 'approve' } }), [UNIT]: planUnit, [PLAN]: planText(' ') })
   await rig.clock.set(Date.parse('2026-11-14T10:02:30.000Z'))
@@ -231,7 +232,7 @@ test('once every step is done, a person-only task left in the unit is next, not 
   expect(rowOf(await paneLines($), 'STATUS')).toBe('STATUS   ● working · next: you do Task 2 and tick its box')
 })
 
-test('a plan the unit record names outside the repo is never read', async ($, on) => {
+test('a plan the unit record names outside the repo is never read', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   const outside = { ...planUnit, plan: '../elsewhere/cart.md' }
   serve(rig, { [LEDGER]: codeRun({ 'G:task-end': { source: 'human-cli', answer: 'approve' } }), [UNIT]: outside })
@@ -247,7 +248,7 @@ test('a plan the unit record names outside the repo is never read', async ($, on
   expect(rowOf(await paneLines($), 'STATUS')).toBe('STATUS   ● working')
 })
 
-test('once a person ticks the unit\'s last [HUMAN] task, the pull request is next', async ($, on) => {
+test('once a person ticks the unit\'s last [HUMAN] task, the pull request is next', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   serve(rig, { [LEDGER]: codeRun({ 'G:task-end': { source: 'human-cli', answer: 'approve' } }), [UNIT]: planUnit, [PLAN]: planText('x') })
   await rig.clock.set(Date.parse('2026-11-14T10:02:30.000Z'))
@@ -266,7 +267,7 @@ const TWO_UNITS = [
   '#### PR: Tax', '', '- [ ] **Task 2: Add tax**', '',
 ].join('\n')
 
-test('done with a unit left in the plan, STATUS names that unit as next', async ($, on) => {
+test('done with a unit left in the plan, STATUS names that unit as next', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   const signedOff = { ...codeRun({ 'G:task-end': { source: 'human-cli', answer: 'approve' } }), plan: { path: PLAN, title: 'Task 1: Add order_total' } }
   serve(rig, { [LEDGER]: signedOff, [UNIT]: { ...planUnit, unit: 'Order total', tracer: 'T1: Cart' }, [PLAN]: TWO_UNITS })
@@ -286,7 +287,7 @@ test('done with a unit left in the plan, STATUS names that unit as next', async 
 
 // Scenario S6 frame 04: the band's done line and the done notice still read "ready for your next task" while STATUS named
 // unit B. They name the plan's next unit too.
-test('done with a unit left in the plan, the band and the done notice name that unit as next', async ($, on) => {
+test('done with a unit left in the plan, the band and the done notice name that unit as next', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   const notices: string[] = []
   on('ui.notify', (_: unknown, e: { text: string }) => { notices.push(e.text); return { value: undefined } })
@@ -307,7 +308,7 @@ test('done with a unit left in the plan, the band and the done notice name that 
   expect([...new Set(notices)], 'the done notice names it too').toEqual(['done · next in the plan: Tax'])
 })
 
-test('once every step is done STEPS shows the pull request to come, and a closed pane\'s band names it next', async ($, on) => {
+test('once every step is done STEPS shows the pull request to come, and a closed pane\'s band names it next', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   serve(rig, { [LEDGER]: codeRun({ 'G:task-end': { source: 'human-cli', answer: 'approve' } }), [UNIT]: unitFile })
   await rig.clock.set(Date.parse('2026-11-14T10:02:30.000Z'))

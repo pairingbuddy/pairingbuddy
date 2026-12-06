@@ -5,6 +5,7 @@ import { BAND, SNAPSHOT_NO_STAGE, SNAPSHOT_RUNNING, engine, isSeparatorRule, sta
 import { needingHuman } from './testing/alert'
 import { POLL_MS } from './poll'
 import { goalGist, goalOf } from '../shared-node/end-state.mjs'
+import { HEAVY } from './testing/time'
 
 // The band's row gets this many fewer cells than bodyColumns: the pane's [-] control sits beside it.
 const CONTROL_WIDTH = 4
@@ -17,7 +18,7 @@ async function bandNodes($: any, bodyColumns: number) {
   return found as { text: string; props: Record<string, unknown> }[]
 }
 
-test('the-band-leads-with-the-goal-gist-in-bold-at-50-80-and-139-columns', async ($, on) => {
+test('the-band-leads-with-the-goal-gist-in-bold-at-50-80-and-139-columns', HEAVY, async ($, on) => {
   engine(on, SNAPSHOT_RUNNING)
   await start($)
 

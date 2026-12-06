@@ -6,6 +6,7 @@ import { PANE, setupPlanReplay, setupReplay } from './testing/replay'
 import { bigBuild, bigEnd } from './testing/big-task'
 import { ROOT, start } from './testing/band'
 import { POLL_MS } from './poll'
+import { HEAVY } from './testing/time'
 
 type Harness = Parameters<typeof start>[0]
 type On = Parameters<typeof setupPlanReplay>[0]
@@ -49,7 +50,7 @@ async function servePlan($: Harness, on: On, planText: string, files: Record<str
 
 const rowOf = (rows: string[], name: string) => rows.findIndex(row => row.startsWith(name.padEnd(9)))
 
-test('in a room of 18 rows a 150-task plan still shows: STEPS folds to one line and the pane keeps to the room', async ($, on) => {
+test('in a room of 18 rows a 150-task plan still shows: STEPS folds to one line and the pane keeps to the room', HEAVY, async ($, on) => {
   await servePlan($, on, bigPlan(15, 100))
 
   const rows = await bodyRows($, 18)
@@ -67,7 +68,7 @@ function rowLinesOf(rows: string[], name: string): string[] {
   return from < 0 ? [] : rows.slice(from, to < 0 ? undefined : to)
 }
 
-test('mid-build a short room folds TESTS to its count and the running test, after STEPS', async ($, on) => {
+test('mid-build a short room folds TESTS to its count and the running test, after STEPS', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   await bigBuild($, rig)
 
@@ -81,7 +82,7 @@ test('mid-build a short room folds TESTS to its count and the running test, afte
   ])
 })
 
-test('at the end a short room folds TESTS to its settled count and REVIEW to its summary line', async ($, on) => {
+test('at the end a short room folds TESTS to its settled count and REVIEW to its summary line', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   await bigEnd($, rig)
 
@@ -91,7 +92,7 @@ test('at the end a short room folds TESTS to its settled count and REVIEW to its
   expect(rowLinesOf(rows, 'REVIEW'), 'REVIEW is its summary line').toEqual([expect.stringMatching(/^REVIEW   review: 8 issues/)])
 })
 
-test('when even the folds leave too little room, the last row it shows counts the rows below and how to reach them', async ($, on) => {
+test('when even the folds leave too little room, the last row it shows counts the rows below and how to reach them', HEAVY, async ($, on) => {
   await servePlan($, on, bigPlan(15, 100))
 
   const rows = await bodyRows($, 12)
@@ -104,7 +105,7 @@ test('when even the folds leave too little room, the last row it shows counts th
   expect(focused[11], 'once the pane has the keys, the arrows scroll it').toBe(`↓ ${scrolled.length - 11} more rows · arrows scroll`)
 })
 
-test('labels pb cannot read take at most three rows, the latest ones, with the count of all of them under', async ($, on) => {
+test('labels pb cannot read take at most three rows, the latest ones, with the count of all of them under', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   await bigBuild($, rig)
   const raws = Array.from({ length: 6 }, (_, i) => `not a pb1 label ${i + 1}`)
@@ -116,7 +117,7 @@ test('labels pb cannot read take at most three rows, the latest ones, with the c
   expect(rows, 'then the count of all six').toContain('6 labels unknown')
 })
 
-test('at the end of a run REVIEW folds to its summary first, since the report holds its findings', async ($, on) => {
+test('at the end of a run REVIEW folds to its summary first, since the report holds its findings', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   await bigEnd($, rig)
   const whole = await bodyRows($, undefined)

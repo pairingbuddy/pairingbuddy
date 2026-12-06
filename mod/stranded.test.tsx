@@ -5,6 +5,7 @@ import { LEDGER_PATH, ROOT, SNAPSHOT_RUNNING, bandTexts, engine, start } from '.
 import { paneLines } from './testing/replay'
 import { firstGlance } from './testing/glance'
 import { POLL_MS } from './poll'
+import { HEAVY } from './testing/time'
 
 const STARTED = Date.parse(SNAPSHOT_RUNNING.stage.startedAt)
 const MINUTE = 60_000
@@ -21,19 +22,19 @@ async function seenAfter($: any, on: Function, minutes: number, open?: () => unk
   return run
 }
 
-test('a stage whose session is gone reads as stopped in red: take over the run', async ($, on) => {
+test('a stage whose session is gone reads as stopped in red: take over the run', HEAVY, async ($, on) => {
   await seenAfter($, on, 11)
 
   expect(statusOf(await paneLines($, { bodyColumns: 120 })), 'STATUS asks the human to take over').toBe('✗ STOPPED · take over the run: its session is gone')
 })
 
-test('a stage moved within the last ten minutes still reads as working', async ($, on) => {
+test('a stage moved within the last ten minutes still reads as working', HEAVY, async ($, on) => {
   await seenAfter($, on, 9)
 
   expect(statusOf(await paneLines($, { bodyColumns: 120 })), 'STATUS stays calm').toBe('● working')
 })
 
-test('a stage this session is still running an agent for reads as working', async ($, on) => {
+test('a stage this session is still running an agent for reads as working', HEAVY, async ($, on) => {
   engine(on, SNAPSHOT_RUNNING)
   const clock = mock.clock(on, { now: STARTED + 11 * MINUTE })
   await start($)
@@ -43,7 +44,7 @@ test('a stage this session is still running an agent for reads as working', asyn
   expect(statusOf(await paneLines($, { bodyColumns: 120 })), 'its own agent is still on it').toMatch(/^● working/)
 })
 
-test('the band leads with it too', async ($, on) => {
+test('the band leads with it too', HEAVY, async ($, on) => {
   // The pane is not seated, so the band carries what is needed, not "opened details".
   await seenAfter($, on, 11, () => ({ value: { isPlaced: false } }))
 
@@ -68,7 +69,7 @@ async function withShim($: any, on: Function, minutes: number) {
   await clock.advance(POLL_MS)
 }
 
-test('with the project shim, STATUS gives the line that takes the run over', async ($, on) => {
+test('with the project shim, STATUS gives the line that takes the run over', HEAVY, async ($, on) => {
   await withShim($, on, 11)
 
   const glance = firstGlance(await paneLines($, { bodyColumns: 120 }))
@@ -76,7 +77,7 @@ test('with the project shim, STATUS gives the line that takes the run over', asy
   expect(glance[1], 'the adopt line, under the bar').toBe('type: !.pairingbuddy/bin/pb human adopt')
 })
 
-test('while stranded the SPENT time stops at the last move and says it is paused, in the pane and the band', async ($, on) => {
+test('while stranded the SPENT time stops at the last move and says it is paused, in the pane and the band', HEAVY, async ($, on) => {
   engine(on, SNAPSHOT_RUNNING, () => ({ value: { isPlaced: false } }))
   const clock = mock.clock(on, { now: STARTED + 11 * MINUTE })
   await start($)
@@ -90,7 +91,7 @@ test('while stranded the SPENT time stops at the last move and says it is paused
   expect(band, `the band says the same: ${band}`).toContain('0:00 paused · 0 agents')
 })
 
-test('the band leaves the stop to the pane the alert opened, and asks for the human once it is closed', async ($, on) => {
+test('the band leaves the stop to the pane the alert opened, and asks for the human once it is closed', HEAVY, async ($, on) => {
   const run = await seenAfter($, on, 11)
 
   const whileShown = (await bandTexts($, { bodyColumns: 120 })).join('')
@@ -103,7 +104,7 @@ test('the band leaves the stop to the pane the alert opened, and asks for the hu
 
 // T4d run: the safety net's workflow threw, the session that ran it was alive, and the pane said its session was gone.
 // A stage this session ran agents for, and none of them still runs, has a workflow that ended without finishing.
-test('a stage whose workflow ended in this session reads as restart the step, not take over', async ($, on) => {
+test('a stage whose workflow ended in this session reads as restart the step, not take over', HEAVY, async ($, on) => {
   engine(on, SNAPSHOT_RUNNING)
   const clock = mock.clock(on, { now: STARTED + MINUTE })
   await start($)

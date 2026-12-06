@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 
 import { plainName } from "../../shared-node/plain-names.mjs";
 import * as verbs from "../../shared-node/verbs.mjs";
-import { STOP_CODES, ATTEMPT_CAP, MISSING_ARTIFACT, COMMIT_PLAN_UNUSABLE, COMMIT_FAILED, NO_SELECTOR_TEMPLATE, HUMAN_STOPPED, GATE_OFF, PB_CRASH, PR_LABEL_MISSING, RED_PASSES, UNCOMMITTED } from "../../shared-node/verbs.mjs";
+import { STOP_CODES, ATTEMPT_CAP, CHECK_FAILED, MISSING_ARTIFACT, COMMIT_PLAN_UNUSABLE, COMMIT_FAILED, NO_SELECTOR_TEMPLATE, HUMAN_STOPPED, GATE_OFF, PB_CRASH, PR_LABEL_MISSING, RED_PASSES, UNCOMMITTED } from "../../shared-node/verbs.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 
@@ -105,7 +105,7 @@ test("unmapped-code-detected: the source writes exactly the known codes", () => 
   const codes = [...new Set(written.map(({ code }) => code))].sort();
 
   // step-failed: also written by pb stage back when a stage sent back once still hands on nothing usable.
-  assert.deepEqual(codes, [ATTEMPT_CAP, COMMIT_FAILED, COMMIT_PLAN_UNUSABLE, GATE_OFF, HUMAN_STOPPED, MISSING_ARTIFACT, NO_SELECTOR_TEMPLATE, PB_CRASH, PR_LABEL_MISSING, RED_PASSES, UNCOMMITTED, "step-failed"].sort());
+  assert.deepEqual(codes, [ATTEMPT_CAP, CHECK_FAILED, COMMIT_FAILED, COMMIT_PLAN_UNUSABLE, GATE_OFF, HUMAN_STOPPED, MISSING_ARTIFACT, NO_SELECTOR_TEMPLATE, PB_CRASH, PR_LABEL_MISSING, RED_PASSES, UNCOMMITTED, "step-failed"].sort());
 });
 
 test("unmapped-code-detected: the stage codes come through the shorthand stop in cli/pb.mjs", () => {

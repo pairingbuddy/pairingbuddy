@@ -49,6 +49,11 @@
             "minItems": 1,
             "description": "Argument words that select one test, in place of its file. {test_file} and {test_function} are filled in, and {test_function} is required, for example [\"{test_file}::{test_function}\"] for pytest. A word is passed as it is, with no shell and no regex escaping, so a name-pattern runner needs anchors of its own. RED and GREEN refuse a runner with none"
           },
+          "files_form": {
+            "type": "string",
+            "enum": ["list", "file", "suite"],
+            "description": "How the runner takes several test files when pb runs the files a change reaches: list, all in one run; file, one run per file; suite, only its whole run (test_directory). Omitted, pb reads it from selector_template: a file and a name as two bare words take one file (several run whole), anything else takes a list"
+          },
           "timeout_seconds": {
             "type": "number",
             "exclusiveMinimum": 0,

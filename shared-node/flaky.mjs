@@ -35,5 +35,5 @@ export function flakyRows(record) {
   return runs.filter((run) => Array.isArray(run.flaky) && run.flaky.length > 0).map(({ runner, flaky }) => ({ runner, tests: flaky }));
 }
 
-// A failure line told as its test: without the reporter's mark ("✖ ", "FAILED ", "not ok 3 - ").
-export const flakyTestName = (line) => String(line).replace(/^(?:FAIL|FAILED|ERROR|×|✗|✖|●|not ok \d+ -|--- FAIL:)\s+/, "");
+// A failure line told as its test: without the reporter's mark ("✖ ", "FAILED ", "not ok 3 - ", "(fail) ").
+export const flakyTestName = (line) => String(line).replace(/^(?:FAIL|FAILED|ERROR|×|✗|✖|●|not ok \d+ -|--- FAIL:|\(fail\))\s+/, "");

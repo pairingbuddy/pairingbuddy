@@ -8,6 +8,7 @@ import { setupReplay } from './testing/replay'
 import { alertEngine } from './testing/alert'
 import { PANE_ID } from './pane-open'
 import { POLL_MS } from './poll'
+import { HEAVY } from './testing/time'
 
 // A code run whose task-end gate passed and whose stages are all done: pb task end removes its ledger next.
 const SIGNED_OFF = {
@@ -20,7 +21,7 @@ const DONE_WORDS = 'done · ready for your next task'
 const UNIT = '.pairingbuddy/run/unit.json'
 const UNIT_FILE = { unit: null, plan: null, tracer: null, branch: 'fix/discount', base: 'main', baseSha: 'abc', tasks: [{ stages: ['intake', 'code-scenarios', 'code-tdd', 'code-safety-net'] }], commits: [] }
 
-test('done-alerts-once-with-sound-notice-and-pane-and-no-status-line', async ($, on) => {
+test('done-alerts-once-with-sound-notice-and-pane-and-no-status-line', HEAVY, async ($, on) => {
   const clock = mock.clock(on, { now: 0 })
   const run = alertEngine(on, { ledger: SIGNED_OFF })
   await start($)
@@ -39,7 +40,7 @@ test('done-alerts-once-with-sound-notice-and-pane-and-no-status-line', async ($,
   expect(run.calls.opened.slice(atStart).map(open => open.id), 'the done alert opens the pane once').toEqual([PANE_ID])
 })
 
-test('a-stop-after-the-sign-off-alerts-as-a-stop-never-as-done', async ($, on) => {
+test('a-stop-after-the-sign-off-alerts-as-a-stop-never-as-done', HEAVY, async ($, on) => {
   const clock = mock.clock(on, { now: 0 })
   const run = alertEngine(on, { ledger: { ...SIGNED_OFF, stop: { code: 'commit-failed', reason: 'the commit failed', seq: 9 } } })
   await start($)
@@ -49,7 +50,7 @@ test('a-stop-after-the-sign-off-alerts-as-a-stop-never-as-done', async ($, on) =
   expect(run.calls.status.map(status => status.text), 'as a stop').toEqual(['stopped: the commit failed'])
 })
 
-test('the-band-leads-with-done-and-ready-for-the-next-task', async ($, on) => {
+test('the-band-leads-with-done-and-ready-for-the-next-task', HEAVY, async ($, on) => {
   const clock = mock.clock(on, { now: 0 })
   const run = alertEngine(on, { ledger: SIGNED_OFF })
   await start($)
@@ -70,7 +71,7 @@ test('the-band-leads-with-done-and-ready-for-the-next-task', async ($, on) => {
   expect((await bandTexts($, { bodyColumns: 50 })).join(''), 'at 50 columns the hint gives way first').toBe('✓ DONE · ready for your next task')
 })
 
-test('no-done-alert-while-the-open-unit-still-publishes-then-one-once-it-closes', async ($, on) => {
+test('no-done-alert-while-the-open-unit-still-publishes-then-one-once-it-closes', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   const played: unknown[] = []
   const statuses: string[] = []

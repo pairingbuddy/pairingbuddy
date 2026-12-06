@@ -5,6 +5,7 @@ import { paneLines, setupReplay } from './testing/replay'
 import { LEDGER, SNAPSHOT_RUNNING, bandTexts } from './testing/band'
 import { serve } from './testing/big-task'
 import { firstGlance } from './testing/glance'
+import { HEAVY } from './testing/time'
 
 const STOPPED = {
   ...SNAPSHOT_RUNNING,
@@ -14,7 +15,7 @@ const STOPPED = {
   stop: { code: 'attempt-cap', reason: 'attempt-cap: pb publish failed 3 times, its cap of 3 attempts', seq: 2 },
 }
 
-test('a stopped publish reads as stopped in the band too, naming publishing', async ($, on) => {
+test('a stopped publish reads as stopped in the band too, naming publishing', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   await serve($, rig, { [LEDGER]: STOPPED })
 

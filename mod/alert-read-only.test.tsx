@@ -7,6 +7,7 @@ import { PANE } from './testing/replay'
 import { openedKey, seenKey, startOpenedKey } from './alert'
 import { refuseWorldChanges } from './testing/refuse'
 import { alertEngine, needingHuman, stopped } from './testing/alert'
+import { HEAVY } from './testing/time'
 
 const STANDING = {
   stop: () => stopped({ code: 'step-failed' }),
@@ -14,7 +15,7 @@ const STANDING = {
 }
 
 for (const [standing, ledger] of Object.entries(STANDING)) {
-  test(`alert-hooks-never-deny: ${standing}`, async ($, on) => {
+  test(`alert-hooks-never-deny: ${standing}`, HEAVY, async ($, on) => {
     const clock = mock.clock(on, { now: 0 })
     const run = alertEngine(on, { ledger: ledger(), play: 'reject', store: 'reject', open: 'reject' })
     // The test's own bottom hook answers the StructuredOutput call the mod's hook hands on.
@@ -48,7 +49,7 @@ for (const [standing, ledger] of Object.entries(STANDING)) {
 }
 
 for (const [standing, ledger] of Object.entries(STANDING)) {
-  test(`alert-writes-no-run-state: ${standing}`, async ($, on) => {
+  test(`alert-writes-no-run-state: ${standing}`, HEAVY, async ($, on) => {
     const clock = mock.clock(on, { now: 0 })
     const run = alertEngine(on, { ledger: ledger() })
     const touched: string[] = []
@@ -83,7 +84,7 @@ const QUIET: Record<string, (run: ReturnType<typeof alertEngine>) => void> = {
 }
 
 for (const [shown, serve] of Object.entries(QUIET)) {
-  test(`alert-without-ledger-is-quiet: ${shown}`, async ($, on) => {
+  test(`alert-without-ledger-is-quiet: ${shown}`, HEAVY, async ($, on) => {
     const clock = mock.clock(on, { now: 0 })
     // The baseline is a stop that would alert, so a case that fails to apply its override cannot pass quietly.
     const run = alertEngine(on, { ledger: stopped() })

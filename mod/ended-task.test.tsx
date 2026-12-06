@@ -6,6 +6,7 @@ import { PANE, paneLines, setupReplay, type Rig } from './testing/replay'
 import { LEDGER, ROOT, start } from './testing/band'
 import { POLL_MS } from './poll'
 import { CHANGED, CODE_RUN, KEPT_FILES, PUBLISH_RUN, UNIT_FILE } from './fixtures/ended-task'
+import { HEAVY } from './testing/time'
 
 const UNIT = '.pairingbuddy/run/unit.json'
 const CHANGED_PATH = '.pairingbuddy/run/changed.json'
@@ -30,7 +31,7 @@ async function endTheTask($: any, rig: Rig) {
 
 const row = (lines: string[], label: string) => lines.find(line => line.startsWith(label))
 
-test('ended-task-spent-counts-the-agents-its-runs-recorded', async ($, on) => {
+test('ended-task-spent-counts-the-agents-its-runs-recorded', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   await endTheTask($, rig)
 
@@ -39,7 +40,7 @@ test('ended-task-spent-counts-the-agents-its-runs-recorded', async ($, on) => {
   expect(spent, 'the build\'s 32 agents and the publish run\'s 9, and both runs\' tokens').toMatch(/^SPENT\s+41 agents · \S+ · 39856 output tokens$/)
 })
 
-test('ended-task-review-is-the-safety-net-round-its-runs-kept', async ($, on) => {
+test('ended-task-review-is-the-safety-net-round-its-runs-kept', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   await endTheTask($, rig)
 
@@ -50,7 +51,7 @@ test('ended-task-review-is-the-safety-net-round-its-runs-kept', async ($, on) =>
   expect(review[1], 'named by its gist').toContain('left as is · Float sum of cent-rounded totals may drift')
 })
 
-test('ended-task-status-reads-the-goal-verdict-its-runs-kept', async ($, on) => {
+test('ended-task-status-reads-the-goal-verdict-its-runs-kept', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   await endTheTask($, rig)
 
@@ -60,7 +61,7 @@ test('ended-task-status-reads-the-goal-verdict-its-runs-kept', async ($, on) => 
 })
 
 // The poll runs every second; a run pb kept never changes once its kept.json is written, so it is read once.
-test('ended-task-kept-runs-are-read-once', async ($, on) => {
+test('ended-task-kept-runs-are-read-once', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   await endTheTask($, rig)
   const ledgerPath = [...rig.served.keys()].find(path => path.endsWith(`${CODE_RUN.runId}/ledger.json`))!
@@ -73,7 +74,7 @@ test('ended-task-kept-runs-are-read-once', async ($, on) => {
 })
 
 // The publish question waited four hours on the human; that wait is no working time, so SPENT leaves it out.
-test('ended-task-spent-leaves-out-the-time-its-questions-waited', async ($, on) => {
+test('ended-task-spent-leaves-out-the-time-its-questions-waited', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   const publishLedger = `.pairingbuddy/reports/runs/${PUBLISH_RUN.runId}/ledger.json`
   const waited = { ...PUBLISH_RUN, gates: { 'G:publish': { ...PUBLISH_RUN.gates['G:publish'], askedAt: '2026-11-16T15:42:30.000Z', answeredAt: '2026-11-16T19:43:50.000Z' } } }
@@ -91,7 +92,7 @@ test('ended-task-spent-leaves-out-the-time-its-questions-waited', async ($, on) 
 
 // Scenario S6: SPENT's time ran on between the code run's end and the publish run's start (a person doing the [HUMAN] task,
 // a new session). Nothing ran then, so an ended task's time is each run's own, from its start to its end, added up.
-test('ended-task-spent-leaves-out-the-time-between-its-runs', async ($, on) => {
+test('ended-task-spent-leaves-out-the-time-between-its-runs', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   await endTheTask($, rig)
 
@@ -101,7 +102,7 @@ test('ended-task-spent-leaves-out-the-time-between-its-runs', async ($, on) => {
 })
 
 // A reload while the publish run is live empties the session's agents; the code run pb kept still counts toward SPENT.
-test('live-publish-run-spent-counts-the-kept-code-run-after-a-reload', async ($, on) => {
+test('live-publish-run-spent-counts-the-kept-code-run-after-a-reload', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   const live = { ...PUBLISH_RUN, stage: { ...PUBLISH_RUN.stage, status: 'active' }, stages: [], spend: { agents: 0, tokens: 0, tokensKnown: true } }
   const codeRunKept = Object.fromEntries(Object.entries(KEPT_FILES).filter(([path]) => path.includes(CODE_RUN.runId)))
@@ -118,7 +119,7 @@ test('live-publish-run-spent-counts-the-kept-code-run-after-a-reload', async ($,
 // Scenario S6 unit A: the code run ended in an earlier session, and this session starts at the publish run, whose ledger
 // names no task. The code run pb kept stands in for the one the session never saw, so the goal and the end state read as
 // they do for a unit whose code run the session watched.
-test('a session that starts at the publish run reads the code run pb kept: its goal, then done with its PR', async ($, on) => {
+test('a session that starts at the publish run reads the code run pb kept: its goal, then done with its PR', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   const live = { ...PUBLISH_RUN, task: '', stage: { ...PUBLISH_RUN.stage, status: 'active' }, stages: [], spend: { agents: 0, tokens: 0, tokensKnown: true } }
   const codeRunKept = Object.fromEntries(Object.entries(KEPT_FILES).filter(([path]) => path.includes(CODE_RUN.runId)))
@@ -139,7 +140,7 @@ test('a session that starts at the publish run reads the code run pb kept: its g
 
 // Scenario S6 with the mod's state kept across sessions: a publish whose code run the pane never knew opened PR #1, and the
 // next unit's code run is signed off. The PR row is the next unit's, not unit A's number under unit B's title.
-test('a PR opened for a code run the pane did not know is not the next unit\'s PR', async ($, on) => {
+test('a PR opened for a code run the pane did not know is not the next unit\'s PR', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   const unitA = { ...UNIT_FILE, branch: 'fix/a', baseSha: 'aaaaaaa' }
   const publishingA = { ...PUBLISH_RUN, runId: 'publish-a', task: '', stage: { ...PUBLISH_RUN.stage, status: 'active' }, stages: [] }
@@ -159,7 +160,7 @@ test('a PR opened for a code run the pane did not know is not the next unit\'s P
 
 // Scenario S6 unit A, SPENT while the publish run drafts: the agents already count the kept code run, so the time and the
 // tokens count it too. One scope, the whole task: from the code run's start, with both runs' tokens.
-test('live-publish-run-spent-counts-the-kept-code-run-time-and-tokens-too', async ($, on) => {
+test('live-publish-run-spent-counts-the-kept-code-run-time-and-tokens-too', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   const live = { ...PUBLISH_RUN, stage: { ...PUBLISH_RUN.stage, status: 'active' }, stages: [], spend: { agents: 0, tokens: 0, tokensKnown: true } }
   const codeRunKept = Object.fromEntries(Object.entries(KEPT_FILES).filter(([path]) => path.includes(CODE_RUN.runId)))
@@ -176,7 +177,7 @@ test('live-publish-run-spent-counts-the-kept-code-run-time-and-tokens-too', asyn
 // Scenario S6: REVIEW read the PR draft's review while unit A's PR was drafted, and the code review once unit B's draft was
 // done. One rule: once the code is signed off, REVIEW is the code review, in the publish run too, read from the kept code run
 // after a reload.
-test('live-publish-run-review-is-the-code-review-its-code-run-kept', async ($, on) => {
+test('live-publish-run-review-is-the-code-review-its-code-run-kept', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   const live = { ...PUBLISH_RUN, stage: { ...PUBLISH_RUN.stage, status: 'active' }, stages: [], spend: { agents: 0, tokens: 0, tokensKnown: true } }
   const codeRunKept = Object.fromEntries(Object.entries(KEPT_FILES).filter(([path]) => path.includes(CODE_RUN.runId)))
@@ -193,7 +194,7 @@ test('live-publish-run-review-is-the-code-review-its-code-run-kept', async ($, o
 
 // Scenario S6 unit A, frame 03: while the publish run drafted, SPENT's time counted from the code run's start, so the time
 // between the runs (a person doing the [HUMAN] task, a new session) counted too. It is the code run's span and the live run's own.
-test('live-publish-run-spent-leaves-out-the-time-between-the-runs', async ($, on) => {
+test('live-publish-run-spent-leaves-out-the-time-between-the-runs', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   const live = { ...PUBLISH_RUN, stage: { ...PUBLISH_RUN.stage, status: 'active' }, stages: [], spend: { agents: 0, tokens: 0, tokensKnown: true } }
   const codeRunKept = Object.fromEntries(Object.entries(KEPT_FILES).filter(([path]) => path.includes(CODE_RUN.runId)))
@@ -209,7 +210,7 @@ test('live-publish-run-spent-leaves-out-the-time-between-the-runs', async ($, on
 
 // Scenario S6 unit A, frame 03: the publish run had closed no attempt yet, so its spend carried no tokensKnown, and SPENT
 // dropped the code run's known tokens. No attempt counted is still known (addSpend in stage-run.mjs).
-test('live-publish-run-with-no-attempt-closed-still-shows-the-kept-code-run-tokens', async ($, on) => {
+test('live-publish-run-with-no-attempt-closed-still-shows-the-kept-code-run-tokens', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   const live = { ...PUBLISH_RUN, stage: { ...PUBLISH_RUN.stage, status: 'active' }, stages: [], spend: { agents: 0, tokens: 0 } }
   const codeRunKept = Object.fromEntries(Object.entries(KEPT_FILES).filter(([path]) => path.includes(CODE_RUN.runId)))

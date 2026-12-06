@@ -5,8 +5,9 @@ import { alertEngine, needingHuman, stopped } from './testing/alert'
 import { bandTexts, start } from './testing/band'
 import { POLL_MS } from './poll'
 import { stopLine } from '../shared-node/glance.mjs'
+import { HEAVY } from './testing/time'
 
-test('gate-status-has-no-plugin-name', async ($, on) => {
+test('gate-status-has-no-plugin-name', HEAVY, async ($, on) => {
   const clock = mock.clock(on, { now: 0 })
   const run = alertEngine(on)
   await start($)

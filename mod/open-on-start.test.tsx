@@ -6,8 +6,9 @@ import { alertEngine, needingHuman } from './testing/alert'
 import { closeWithPb } from './testing/replay'
 import { PANE_ID } from './pane-open'
 import { POLL_MS } from './poll'
+import { HEAVY } from './testing/time'
 
-test('the-pane-opens-unfocused-when-a-run-starts', async ($, on) => {
+test('the-pane-opens-unfocused-when-a-run-starts', HEAVY, async ($, on) => {
   mock.clock(on, { now: 0 })
   const run = alertEngine(on, { ledger: SNAPSHOT_RUNNING, startOpened: false })
 
@@ -17,7 +18,7 @@ test('the-pane-opens-unfocused-when-a-run-starts', async ($, on) => {
   expect(run.calls.opened[0].focus, 'the pane never takes the keyboard from a person typing').toBeFalsy()
 })
 
-test('it-opens-once-per-run-and-again-for-the-next-run', async ($, on) => {
+test('it-opens-once-per-run-and-again-for-the-next-run', HEAVY, async ($, on) => {
   const clock = mock.clock(on, { now: 0 })
   const run = alertEngine(on, { ledger: { ...SNAPSHOT_RUNNING, runId: 'code-run' }, startOpened: false })
   await start($)
@@ -31,7 +32,7 @@ test('it-opens-once-per-run-and-again-for-the-next-run', async ($, on) => {
   expect(run.calls.opened.length, 'the next run opens the pane once more').toBe(2)
 })
 
-test('a-pane-closed-for-a-run-never-opens-again-for-it-also-after-a-reload', async ($, on) => {
+test('a-pane-closed-for-a-run-never-opens-again-for-it-also-after-a-reload', HEAVY, async ($, on) => {
   const clock = mock.clock(on, { now: 0 })
   const run = alertEngine(on, { ledger: SNAPSHOT_RUNNING, startOpened: false })
   await start($)
@@ -46,7 +47,7 @@ test('a-pane-closed-for-a-run-never-opens-again-for-it-also-after-a-reload', asy
   expect(run.calls.opened.length, 'the run start opened it once, and nothing opened it again').toBe(1)
 })
 
-test('a-start-open-that-is-not-placed-says-once-how-to-open-the-pane', async ($, on) => {
+test('a-start-open-that-is-not-placed-says-once-how-to-open-the-pane', HEAVY, async ($, on) => {
   const clock = mock.clock(on, { now: 0 })
   const reason = 'the terminal is narrower than 144 columns'
   const run = alertEngine(on, { ledger: SNAPSHOT_RUNNING, startOpened: false, open: () => ({ value: { isPlaced: false, reason } }) })
@@ -65,7 +66,7 @@ test('a-start-open-that-is-not-placed-says-once-how-to-open-the-pane', async ($,
   expect(logged[0], 'it names no band button').not.toContain('▸ details')
 })
 
-test('a-run-first-seen-with-a-question-opens-the-pane-once-for-the-alert', async ($, on) => {
+test('a-run-first-seen-with-a-question-opens-the-pane-once-for-the-alert', HEAVY, async ($, on) => {
   const clock = mock.clock(on, { now: 0 })
   const run = alertEngine(on, { ledger: needingHuman(), startOpened: false })
   await start($)
@@ -75,7 +76,7 @@ test('a-run-first-seen-with-a-question-opens-the-pane-once-for-the-alert', async
   expect(run.calls.opened.length, 'one open, not one for the start and one for the alert').toBe(1)
 })
 
-test('a-store-that-fails-opens-nothing-so-a-close-is-never-undone', async ($, on) => {
+test('a-store-that-fails-opens-nothing-so-a-close-is-never-undone', HEAVY, async ($, on) => {
   const clock = mock.clock(on, { now: 0 })
   const run = alertEngine(on, { ledger: SNAPSHOT_RUNNING, startOpened: false, store: { get: 'reject' } })
   await start($)

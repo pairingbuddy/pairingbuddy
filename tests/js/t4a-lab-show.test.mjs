@@ -20,7 +20,7 @@ test("show-latest-lab", () => {
     const subject = "add notes for the newer lab";
     writeFileSync(join(newer.repo, "notes.txt"), "x\n");
     execFileSync("git", ["add", "notes.txt"], { cwd: newer.repo });
-    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-m", subject], { cwd: newer.repo });
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-m", subject], { cwd: newer.repo });
 
     const report = showLab({ root: labsRoot });
 

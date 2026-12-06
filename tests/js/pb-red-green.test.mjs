@@ -1317,7 +1317,7 @@ describe("pb stage stop", IN_PARALLEL, () => {
     // The runner itself is committed: a change to a tracked file during the run is a step's to list.
     const loud = `console.log(${JSON.stringify(`${"noise line\n".repeat(80)}FAILED tests/a.mjs::t1 - boom`)}); process.exit(1);`;
     repo.write("fake.mjs", loud);
-    execFileSync("git", ["commit", "-q", "-am", "a loud runner"], { cwd: repo.dir, stdio: "ignore" });
+    git(repo.dir, "commit", "-q", "-am", "a loud runner");
     greenReady(repo, { outcomes: { "tests/a.mjs::t1": 1 } });
     step(repo, "green", greenKey());
 

@@ -5,6 +5,7 @@ import { engine, ROOT, start } from './testing/band'
 import { POLL_MS } from './poll'
 import { REPORTS_DIR } from './report'
 import { recordReportCalls } from './testing/report'
+import { HEAVY } from './testing/time'
 
 // Starts a live run on a mock clock with the report calls recorded, then runs /pb-report.
 async function runPbReport($: any, on: Function, failure: Parameters<typeof recordReportCalls>[1] = {}) {
@@ -17,7 +18,7 @@ async function runPbReport($: any, on: Function, failure: Parameters<typeof reco
   return { ...rig, ...recorder, clock, result }
 }
 
-test('pb-report is registered as a command that runs while Claude is working', async ($, on) => {
+test('pb-report is registered as a command that runs while Claude is working', HEAVY, async ($, on) => {
   const { calls } = engine(on)
 
   await start($)
@@ -28,7 +29,7 @@ test('pb-report is registered as a command that runs while Claude is working', a
   expect(spec.description.length, 'it has a one-line description').toBeGreaterThan(0)
 })
 
-test('pb-report on a live run writes the report, opens it and answers with its absolute path', async ($, on) => {
+test('pb-report on a live run writes the report, opens it and answers with its absolute path', HEAVY, async ($, on) => {
   const { writes, calls, result } = await runPbReport($, on)
 
   expect(writes.length, 'the command writes one report').toBe(1)
@@ -48,7 +49,7 @@ test('pb-report still gives the path when the report could not be opened', async
   expect(result.text, 'it does not claim the report opened').not.toContain('opened in your browser')
 })
 
-test('pb-report with no run writes nothing and says plainly there is no run to report', async ($, on) => {
+test('pb-report with no run writes nothing and says plainly there is no run to report', HEAVY, async ($, on) => {
   const { serve } = engine(on, null)
   serve(null)
   const clock = mock.clock(on, { now: Date.parse('2026-11-03T06:40:00Z') })

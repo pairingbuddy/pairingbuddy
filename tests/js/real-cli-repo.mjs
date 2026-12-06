@@ -105,7 +105,8 @@ process.exit(Object.hasOwn(outcomes, selected) ? outcomes[selected] : 5);
 
 export const row = (id) => ({ test_id: id, test_case_id: id, scenario_id: "s1", runner_id: "fake", test_file: "tests/a.mjs", test_function: id });
 
-export function makeRepo({ ids = ["t0", "t1"], taskType = "bug_fix" } = {}) {
+// runners: more runners for the test-config, beside the fake one (another test folder, another call form).
+export function makeRepo({ ids = ["t0", "t1"], taskType = "bug_fix", runners = {} } = {}) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "pb-e2e-")));
   tempDirs.push(dir);
   git(dir, "init", "-q", "-b", "feature");
@@ -123,7 +124,7 @@ export function makeRepo({ ids = ["t0", "t1"], taskType = "bug_fix" } = {}) {
   // An open unit based at the seed, so a cycle's snapshot has a subject.
   writeFileSync(join(dir, ".pairingbuddy", "run", "unit.json"), JSON.stringify({ branch: "feature", baseSha: git(dir, "rev-parse", "HEAD"), tasks: [] }));
   const runner = { name: "fake", command: "node fake.mjs", test_directory: "tests", file_pattern: "*.mjs", run_args: [], selector_template: ["{test_file}::{test_function}"] };
-  const configText = JSON.stringify({ source_directory: ".", runners: { fake: runner }, default_runner: "fake" });
+  const configText = JSON.stringify({ source_directory: ".", runners: { fake: runner, ...runners }, default_runner: "fake" });
   writeFileSync(join(dir, ".pairingbuddy", "test-config.json"), configText);
   const ledgerPath = join(taskDir, "ledger.json");
   writeLedger(ledgerPath, {

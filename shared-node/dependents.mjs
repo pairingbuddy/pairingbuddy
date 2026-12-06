@@ -99,6 +99,37 @@ function pythonNames(path) {
   return parts.map((_, i) => parts.slice(i).join(".")).filter((name) => name !== "");
 }
 
+// A file's code without its comments, so a mention in a comment is no use: // and /* */ in a JS-like file, # in Python
+// (and in shell). Strings are kept whole, so "https://x" or "#top" inside one cuts nothing. Other languages as they are.
+const HASH_COMMENTS = /\.(?:py|sh|bash|zsh|rb|pl|ex|exs)$/;
+export function withoutComments(file, text) {
+  const js = JS_LIKE.test(file);
+  const hash = HASH_COMMENTS.test(file);
+  if (!js && !hash) return text;
+  let out = "";
+  let i = 0;
+  while (i < text.length) {
+    const ch = text[i];
+    if (ch === '"' || ch === "'" || ch === "`") {
+      let j = i + 1;
+      while (j < text.length && text[j] !== ch && !(ch !== "`" && text[j] === "\n")) j += text[j] === "\\" ? 2 : 1;
+      out += text.slice(i, j + 1);
+      i = j + 1;
+    } else if (js && ch === "/" && text[i + 1] === "/") {
+      while (i < text.length && text[i] !== "\n") i += 1;
+    } else if (js && ch === "/" && text[i + 1] === "*") {
+      const end = text.indexOf("*/", i + 2);
+      i = end === -1 ? text.length : end + 2;
+    } else if (hash && ch === "#") {
+      while (i < text.length && text[i] !== "\n") i += 1;
+    } else {
+      out += ch;
+      i += 1;
+    }
+  }
+  return out;
+}
+
 // Whether file's text uses target: imports it, or names it to run.
 function uses(file, text, target) {
   if (posix.extname(target) === ".py" && file.endsWith(".py")) {
@@ -120,12 +151,17 @@ export function codeDependentTestFiles({ changed, files, readText, isTestFile })
   const setup = changed.find(isSetup);
   if (setup !== undefined) return { full: true, why: `${setup} sets up how the tests run, so pb cannot tell which tests it reaches`, files: [] };
   const reached = new Set(changed);
+  const stripped = new Map();
+  const code = (file) => {
+    if (!stripped.has(file)) stripped.set(file, withoutComments(file, readText(file)));
+    return stripped.get(file);
+  };
   let frontier = changed.filter((path) => !isTestFile(path));
   while (frontier.length > 0) {
     const next = [];
     for (const file of files) {
       if (reached.has(file)) continue;
-      const text = readText(file);
+      const text = code(file);
       if (text === "") continue;
       const hit = frontier.some((target) => (traced(target) ? uses(file, text, target) : namePattern(target).test(text)));
       if (!hit) continue;

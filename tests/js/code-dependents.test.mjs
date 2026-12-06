@@ -99,3 +99,24 @@ test("setup pb cannot trace runs the full suite", () => {
 test("a change nothing reaches runs no test file", () => {
   assert.deepEqual(reach(["docs/readme.md"], { "docs/readme.md": "", "tests/js/a.test.mjs": "" }), { full: false, files: [] });
 });
+
+// A file that only mentions the changed one in a comment does not use it (mod/published.ts says "pb.mjs" in a comment,
+// which carried every mod test along with a change to cli/pb.mjs, 2026-12-05).
+test("a mention in a comment is no use of the changed file", () => {
+  const found = reach(["cli/pb.mjs"], {
+    "cli/pb.mjs": "",
+    "mod/published.ts": "// A shell command that runs pb publish (`node .../pb.mjs publish`)\n/* see ../cli/pb.mjs */\nexport const x = 1;\n",
+    "mod/published.test.tsx": 'import { x } from "./published.ts";\n',
+    "tests/test_tool.py": "# runs cli/pb.mjs by hand\ndef test_x():\n    pass\n",
+  });
+  assert.deepEqual(found.files, []);
+});
+
+test("code after a string holding // or # is still read", () => {
+  const found = reach(["cli/pb.mjs"], {
+    "cli/pb.mjs": "",
+    "tests/js/url.test.mjs": 'const url = "https://example.com/#top"; const PB = join(ROOT, "cli", "pb.mjs");\n',
+    "tests/test_url.py": 'URL = "https://example.com/#x"\nPB = ROOT / "cli" / "pb.mjs"\n',
+  });
+  assert.deepEqual(found.files, ["tests/js/url.test.mjs", "tests/test_url.py"]);
+});

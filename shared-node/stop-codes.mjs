@@ -24,8 +24,12 @@ export const PR_LABEL_MISSING = "pr-label-missing";
 // A stage that would finish with changes made during the run still uncommitted: ones no step listed, which pb never
 // commits, or ones a step listed whose commit failed (shared-node/leftovers.mjs).
 export const UNCOMMITTED = "uncommitted";
+// pb's own check of a step's tests failed in a way that says nothing of the step's work: a runner it could not start, a
+// run past the runner's timeout naming no test, a runner error naming no test even in its whole run. No retry of the step
+// mends that, so the run stops at once and spends no try (2026-12-05).
+export const CHECK_FAILED = "check-failed";
 // The views' own stop: no ledger holds it. They read it from the marker hooks/gate-watch.mjs leaves (shared-node/gate-off.mjs).
 export const GATE_OFF = "gate-off";
 // The views' stop for a pb verb that failed with a bug in pb: no ledger holds it (shared-node/crash.mjs).
 export const PB_CRASH = "pb-crash";
-export const STOP_CODES = [PB_CRASH, MISSING_ARTIFACT, UNCOMMITTED, COMMIT_PLAN_UNUSABLE, COMMIT_FAILED, NO_SELECTOR_TEMPLATE, HUMAN_STOPPED, RED_PASSES, PR_LABEL_MISSING, GATE_OFF, ...Object.keys(STAGE_STOP_REASONS)];
+export const STOP_CODES = [PB_CRASH, MISSING_ARTIFACT, UNCOMMITTED, CHECK_FAILED, COMMIT_PLAN_UNUSABLE, COMMIT_FAILED, NO_SELECTOR_TEMPLATE, HUMAN_STOPPED, RED_PASSES, PR_LABEL_MISSING, GATE_OFF, ...Object.keys(STAGE_STOP_REASONS)];

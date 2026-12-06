@@ -6,6 +6,7 @@ import { paneLines, setupPlanReplay } from './testing/replay'
 import { ROOT, start } from './testing/band'
 import { POLL_MS } from './poll'
 import { PLAN_ROWS } from '../shared-node/plan-window.mjs'
+import { HEAVY } from './testing/time'
 
 type Harness = Parameters<typeof paneLines>[0]
 type On = Parameters<typeof setupPlanReplay>[0]
@@ -38,7 +39,7 @@ async function planBlock($: Harness, on: On, planText: string, files: Record<str
   return lines.slice(lines.findIndex(line => line.startsWith('PLAN')))
 }
 
-test('a 150-task plan draws a window around the next task in at most PLAN_ROWS rows, each cut end marked', async ($, on) => {
+test('a 150-task plan draws a window around the next task in at most PLAN_ROWS rows, each cut end marked', HEAVY, async ($, on) => {
   const rows = await planBlock($, on, bigPlan(15, 100))
 
   expect(rows.length <= PLAN_ROWS, `the block keeps to ${PLAN_ROWS} rows, got ${rows.length}:\n${rows.join('\n')}`).toBe(true)
@@ -47,7 +48,7 @@ test('a 150-task plan draws a window around the next task in at most PLAN_ROWS r
   expect(rows.at(-1), 'the last row says what is cut below').toMatch(/^ {9}… \d+ tasks to do below/)
 })
 
-test('above the focus one ellipsis row opens the block, however many units it hides, even one under a shown tracer', async ($, on) => {
+test('above the focus one ellipsis row opens the block, however many units it hides, even one under a shown tracer', HEAVY, async ($, on) => {
   const rows = await planBlock($, on, bigPlan(15, 100))
 
   expect(rows.slice(0, 4), 'T10a, cut under its tracer, is counted in the one row above, not given a row of its own').toEqual([
@@ -63,7 +64,7 @@ const ONE_UNIT = ['# Shop', '', '## Tasks', '', '### T1: Pay', '', '- [x] Task 1
 const sha = (n: number) => String(n).padStart(7, '0') + 'f'.repeat(33)
 const openWithCommits = (count: number) => JSON.stringify({ unit: 'T1: Pay', plan: 'docs/plans/shop.md', tracer: 'T1: Pay', branch: 'feat/pay', base: 'main', baseSha: 'abc', tasks: [{ title: 'Task 1: Take payment' }], commits: Array.from({ length: count }, (_, i) => sha(i + 1)) })
 
-test('the open unit shows at most four commit rows: past four, a count of the earlier ones and the latest three', async ($, on) => {
+test('the open unit shows at most four commit rows: past four, a count of the earlier ones and the latest three', HEAVY, async ($, on) => {
   const rows = await planBlock($, on, ONE_UNIT, { '.pairingbuddy/run/unit.json': openWithCommits(12) })
 
   expect(rows.filter(row => /commit/.test(row)), 'the newest commits, the earlier ones counted').toEqual([
@@ -74,7 +75,7 @@ test('the open unit shows at most four commit rows: past four, a count of the ea
   ])
 })
 
-test('plan problems take at most three rows, the rest counted, and the block with them keeps to PLAN_ROWS', async ($, on) => {
+test('plan problems take at most three rows, the rest counted, and the block with them keeps to PLAN_ROWS', HEAVY, async ($, on) => {
   const strays = Array.from({ length: 10 }, (_, i) => `- [ ] Stray ${i + 1}`)
   const rows = await planBlock($, on, bigPlan(15, 100).replace('## Tasks\n', `## Tasks\n\n${strays.join('\n')}\n`))
 
@@ -86,7 +87,7 @@ test('plan problems take at most three rows, the rest counted, and the block wit
   ])
 })
 
-test('a unit of 50 tasks is windowed too: its tracer and unit rows stay above a window over its tasks', async ($, on) => {
+test('a unit of 50 tasks is windowed too: its tracer and unit rows stay above a window over its tasks', HEAVY, async ($, on) => {
   const boxes = Array.from({ length: 50 }, (_, i) => `- [${i < 30 ? 'x' : ' '}] Task ${i + 1}: Step ${i + 1}`)
   const rows = await planBlock($, on, ['# Long', '', '## Tasks', '', '### T1: Long', '', ...boxes, ''].join('\n'))
 
@@ -100,14 +101,14 @@ test('a unit of 50 tasks is windowed too: its tracer and unit rows stay above a 
   expect(rows.at(-1)).toMatch(/^ {13}… \d+ tasks to do below/)
 })
 
-test('the cut at the tree\'s end names /pb-plan, which shows the whole plan, shortened to fit a narrow pane', async ($, on) => {
+test('the cut at the tree\'s end names /pb-plan, which shows the whole plan, shortened to fit a narrow pane', HEAVY, async ($, on) => {
   const wide = await planBlock($, on, bigPlan(15, 100))
 
   expect(wide.at(-1), 'the cut below says how to see it all').toBe('         … 40 tasks to do below · /pb-plan shows all')
   expect(wide.filter(row => row.includes('/pb-plan')).length, 'named once').toBe(1)
 })
 
-test('in a narrow pane the hint on the cut gives way to its short form, and never runs past the width', async ($, on) => {
+test('in a narrow pane the hint on the cut gives way to its short form, and never runs past the width', HEAVY, async ($, on) => {
   const narrow = await planBlock($, on, bigPlan(15, 150), {}, 50)
 
   expect(narrow[0], 'all done: the only cut is above, and it carries the hint').toBe('PLAN     … 135 tasks done above · /pb-plan')
@@ -116,14 +117,14 @@ test('in a narrow pane the hint on the cut gives way to its short form, and neve
 // The open unit once pb has built and ticked all its tasks (first..last): its pull request is not opened yet.
 const openUnit = (name: string, tracer: string, first: number, last: number) => JSON.stringify({ unit: name, plan: 'docs/plans/shop.md', tracer, branch: 'feat/t3b', base: 'main', baseSha: 'abc', tasks: Array.from({ length: last - first + 1 }, (_, i) => ({ title: `Task ${first + i}: Do step ${first + i}` })), commits: [] })
 
-test('an open unit whose pull request is not opened yet is the focus, not the next unticked task', async ($, on) => {
+test('an open unit whose pull request is not opened yet is the focus, not the next unticked task', HEAVY, async ($, on) => {
   const rows = await planBlock($, on, bigPlan(15, 100), { '.pairingbuddy/run/unit.json': openUnit('T3b Unit', 'T3: Tracer 3', 26, 30) })
 
   expect(rows, `the open unit's title and its last task show:\n${rows.join('\n')}`).toEqual(expect.arrayContaining(['           T3b Unit · pull request not opened yet', '             ✓ Task 30: Do step 30']))
   expect(rows.some(row => row.includes('Task 101')), 'the next unticked task is far below, cut').toBe(false)
 })
 
-test('in a short pane the open unit shows two commit rows, the earlier ones counted, so its tasks still fit', async ($, on) => {
+test('in a short pane the open unit shows two commit rows, the earlier ones counted, so its tasks still fit', HEAVY, async ($, on) => {
   const rows = await planBlock($, on, ONE_UNIT, { '.pairingbuddy/run/unit.json': openWithCommits(12) }, 140, 14)
 
   expect(rows.filter(row => /commit/.test(row)), `the latest commit, the rest counted:\n${rows.join('\n')}`).toEqual(['             … 11 earlier commits', '             commit 0000012'])

@@ -8,8 +8,9 @@ import { LEDGER, ROOT, SNAPSHOT_RUNNING, engine, start } from './testing/band'
 import { POLL_MS } from './poll'
 import { fromPolled } from './inputs'
 import { buildEndedView } from './view'
+import { HEAVY } from './testing/time'
 
-test('pane-draws-one-tests-row-with-a-line-per-test', async ($, on) => {
+test('pane-draws-one-tests-row-with-a-line-per-test', HEAVY, async ($, on) => {
   const clock = mock.clock(on, { now: Date.parse('2026-11-04T08:20:00.000Z') })
   const record = (passed: boolean) => ({ stage: 'code-tdd', attempt: 1, done: passed, passed, exitCodes: [passed ? 0 : 1], timedOut: false, excerpt: '' })
   const selector = (id: string) => ({ runner_id: 'pytest', test_file: 'tests/test_discount.py', test_function: id })
@@ -52,7 +53,7 @@ test('pane-draws-one-tests-row-with-a-line-per-test', async ($, on) => {
   }
 })
 
-test('marker-lights-the-live-phase-in-its-colour', async ($, on) => {
+test('marker-lights-the-live-phase-in-its-colour', HEAVY, async ($, on) => {
   mock.clock(on, { now: Date.parse('2026-11-04T08:20:00.000Z') })
   const ID = 'ten-percent-off'
   engine(on, {
@@ -79,7 +80,7 @@ test('marker-lights-the-live-phase-in-its-colour', async ($, on) => {
   }
 })
 
-test('marker-is-hidden-when-no-phase-is-known', async ($, on) => {
+test('marker-is-hidden-when-no-phase-is-known', HEAVY, async ($, on) => {
   mock.clock(on, { now: Date.parse('2026-11-04T08:20:00.000Z') })
   const ID = 'ten-percent-off'
   engine(on, {
@@ -96,7 +97,7 @@ test('marker-is-hidden-when-no-phase-is-known', async ($, on) => {
 })
 
 // Whatever tests.json and scenarios.json hold, TESTS names the test by its short name: the scenario's sentence is the report's.
-test('poller-names-the-test-by-its-short-name-whatever-the-files-hold', async ($, on) => {
+test('poller-names-the-test-by-its-short-name-whatever-the-files-hold', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   const ID = 'ten-percent-off-100-returns-90'
   const DESCRIPTION = 'Ten percent off 100 gives 90'
@@ -152,7 +153,7 @@ test('poller-names-the-test-by-its-short-name-whatever-the-files-hold', async ($
   }
 })
 
-test('replay-matches-recorded-run', async ($, on) => {
+test('replay-matches-recorded-run', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   const run = async (recording: Parameters<typeof replay>[2]) => {
     const steps: { t: number; kind: string; name: unknown; shown: string[] }[] = []
@@ -196,7 +197,7 @@ test('replay-matches-recorded-run', async ($, on) => {
   expect(loopingSteps.flatMap(step => step.shown).some(text => text.includes('REFACTOR')), 'a bug_fix run has no REFACTOR step').toBe(false)
 })
 
-test('replay-keeps-one-layout-and-fits-at-widths', async ($, on) => {
+test('replay-keeps-one-layout-and-fits-at-widths', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   const WIDTHS = [50, 80, 140]
   const BODY_ROWS = 30
@@ -228,7 +229,7 @@ test('replay-keeps-one-layout-and-fits-at-widths', async ($, on) => {
   }
 })
 
-test('from-polled-without-tests-complete-is-incomplete', async () => {
+test('from-polled-without-tests-complete-is-incomplete', HEAVY, async () => {
   const polled = { ledger: null, tests: ['ten-percent-off'], now: null }
 
   const inputs = fromPolled(polled, [])
@@ -236,7 +237,7 @@ test('from-polled-without-tests-complete-is-incomplete', async () => {
   expect(inputs.testsComplete).toBe(false)
 })
 
-test('a-test-in-refactor-shows-once-as-the-current-line', async ($, on) => {
+test('a-test-in-refactor-shows-once-as-the-current-line', HEAVY, async ($, on) => {
   mock.clock(on, { now: Date.parse('2026-11-04T08:20:00.000Z') })
   const ID = 'order-total-sums-two-lines'
   const passed = { stage: 'code-tdd', attempt: 1, done: true, passed: true, exitCodes: [0], timedOut: false, excerpt: '' }
@@ -257,7 +258,7 @@ test('a-test-in-refactor-shows-once-as-the-current-line', async ($, on) => {
   expect(tests[0], 'that line is the current one, with its marker').toMatch(/^TESTS {4}▸ order total sums two lines {2}✓RED ✓GREEN ●REFACTOR/)
 })
 
-test('an-ended-run-shows-its-last-test-done-not-current', () => {
+test('an-ended-run-shows-its-last-test-done-not-current', HEAVY, () => {
   const ID = 'order-total'
   const ledger = { taskType: 'new_feature', stage: { name: 'code-tdd', status: 'done' }, tests: { perTest: { [ID]: { green: { passed: true } } } } }
   const spawns = [{ kind: 'workflow_agent' as const, name: `pb1 code-tdd REFACTOR refactor-code ${ID} r1` }]

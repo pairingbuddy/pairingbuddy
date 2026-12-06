@@ -2,13 +2,14 @@
 // Placeholders: each fails until implemented.
 import { expect, test } from 'claude-code/testing'
 import { BAND, engine, isGoalRow, isSeparatorRule, start } from './testing/band'
+import { HEAVY } from './testing/time'
 
 // The region the live band gets is narrower than bodyColumns: the pane's [-] control sits beside it.
 const CONTROL_WIDTH = 4
 
 // The kit never paints, so wrapping is read from what the engine would lay out: the width of every
 // non-rule Text in the band's row. A row wider than its region is what splits 'write / scenarios'.
-test('band-renders-single-row-at-55-66-columns', async ($, on) => {
+test('band-renders-single-row-at-55-66-columns', HEAVY, async ($, on) => {
   engine(on)
   await start($)
   const drawn: Record<number, { widths: number; shown: string[] }> = {}
@@ -29,7 +30,7 @@ test('band-renders-single-row-at-55-66-columns', async ($, on) => {
   }
 })
 
-test('band-drops-whole-segments-not-truncates', async ($, on) => {
+test('band-drops-whole-segments-not-truncates', HEAVY, async ($, on) => {
   engine(on)
   await start($)
   const fragments: Record<number, string[]> = {}
@@ -51,7 +52,7 @@ test('band-drops-whole-segments-not-truncates', async ($, on) => {
   }
 })
 
-test('band-segments-never-wrap-onto-a-second-row', async ($, on) => {
+test('band-segments-never-wrap-onto-a-second-row', HEAVY, async ($, on) => {
   engine(on)
   await start($)
   const wrapping: Record<number, string[]> = {}
