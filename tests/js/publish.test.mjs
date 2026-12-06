@@ -1181,3 +1181,20 @@ test("publish-root-on-main-publishes", () => {
   assert.equal(remoteRef(unit.repo, `refs/heads/${unit.branch}`), unit.head, "the unit branch tip was pushed to the remote");
   assert.match(readFileSync(planFile(unit.repo), "utf8"), prLinePattern(unit.branch), "the PR: line is written into the plan");
 });
+
+// Scenario pb-publish-from-unit-worktree: the commits to publish are counted from the unit branch tip, not the root's HEAD (main).
+test("publish-counts-unit-commits-from-unit-branch", () => {
+  const unit = publishableUnit({});
+  const root = { dir: unit.repo.rootDir };
+  const { baseSha } = readUnitRecord(unit.repo);
+  assert.equal(git(root, "rev-parse", "--abbrev-ref", "HEAD"), "main", "the root checkout is on main");
+  assert.equal(git(root, "rev-list", `${baseSha}..HEAD`), "", "the root's HEAD has no commits past the unit's base");
+  assert.notEqual(git(root, "rev-list", `${baseSha}..${unit.branch}`), "", "the unit branch has commits past its base");
+
+  const { gh, result } = publishUnit(unit);
+
+  assert.equal(result.code, 0, `pb publish: ${result.stderr}`);
+  assert.doesNotMatch(result.stdout, /nothing to publish/, "the unit with commits is not treated as having nothing to publish");
+  assert.equal(JSON.parse(result.stdout).result, "published", "pb publish reports result published");
+  assert.equal(gh.prCreates().length, 1, "gh pr create was called once for the unit's commits");
+});
