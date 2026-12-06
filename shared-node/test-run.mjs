@@ -127,6 +127,33 @@ function selectorTemplate(id, { selector_template: template }) {
   return words;
 }
 
+// How a runner takes several test files: "list", all in one run; "file", one run per file; "suite", only its whole run.
+// "pair" is read from a template whose file and name are two bare words (`mod-test-one.mjs <file> <name>`): its second
+// word is a name, so one file runs alone and several run as its whole run. Never a file in a name's slot (2026-12-05).
+const FILES_FORMS = ["list", "file", "suite"];
+
+// A word that sets a flag and takes the next word as its value ("-t", "--grep"), as against one that holds its own value
+// ("--test-name-pattern=x") or stands alone.
+const takesValue = (word) => /^-/.test(word) && !word.includes("=");
+const bareSlot = (template, i) => !/^-/.test(template[i]) && !(i > 0 && takesValue(template[i - 1]));
+
+// What a runner's own words say of its files, or its files_form when the human set one.
+export function filesForm(runner) {
+  const set = runner?.files_form;
+  if (set !== undefined) return set;
+  const template = runner?.selector_template;
+  if (!Array.isArray(template)) return "list";
+  const nameAt = template.findIndex((word) => typeof word === "string" && word.includes("{test_function}"));
+  const fileAt = template.findIndex((word) => typeof word === "string" && word.includes("{test_file}"));
+  if (nameAt === -1 || !bareSlot(template, nameAt) || nameAt === fileAt) return "list";
+  return fileAt === -1 ? "suite" : bareSlot(template, fileAt) ? "pair" : "suite";
+}
+
+function checkedFilesForm(id, runner) {
+  if (runner.files_form !== undefined && !FILES_FORMS.includes(runner.files_form)) throw new TestRunRefused(`runner ${id} needs files_form to be one of ${FILES_FORMS.join(", ")}`);
+  return filesForm(runner);
+}
+
 function checkedRunner(config, id) {
   const runners = config?.runners ?? {};
   if (!Object.hasOwn(runners, id)) throw new TestRunRefused(`runner ${id} is not in test-config.json`);
@@ -134,7 +161,7 @@ function checkedRunner(config, id) {
   const { run_args: runArgs, test_directory: testDirectory } = runner;
   if (!Array.isArray(runArgs) || !runArgs.every((arg) => typeof arg === "string")) throw new TestRunRefused(`runner ${id} needs run_args to be a list of strings`);
   if (typeof testDirectory !== "string" || testDirectory === "") throw new TestRunRefused(`runner ${id} needs a test_directory`);
-  return { id, command: commandWords(id, runner), runArgs, testDirectory, failureCodes: failureCodes(id, runner), timeoutMs: timeoutMs(id, runner), template: selectorTemplate(id, runner) };
+  return { id, command: commandWords(id, runner), runArgs, testDirectory, failureCodes: failureCodes(id, runner), timeoutMs: timeoutMs(id, runner), template: selectorTemplate(id, runner), filesForm: checkedFilesForm(id, runner) };
 }
 
 // One pass over each word, so a name that holds a field's own spelling stays that name. A row cannot start a word with
@@ -194,16 +221,37 @@ export function isTestFileOf(config) {
   return (path) => runners.some(([runner, pattern]) => runnerTakes(runner, pattern, path));
 }
 
-// One plan per runner that runs the named files it counts as its own, as its full run takes a folder: what a build step's
-// change to a shared test file reaches. go test takes packages, not files, so a go runner runs its whole folder.
-export function filePlans(config, files) {
+// The plans that run the named files of a runner, in the form it takes (filesForm). go test takes packages, not files, so
+// a go runner runs its whole folder.
+function runnerFilePlans(runner, own, filePattern, root) {
+  const whole = () => [planFor(runner, suitePaths(runner, filePattern, root))];
+  if (isGoRunner(runner)) return [planFor(runner, [runner.testDirectory])];
+  if (runner.filesForm === "suite") return whole();
+  if (runner.filesForm === "file") return own.map((file) => planFor(runner, [file]));
+  if (runner.filesForm === "pair") return own.length === 1 ? [planFor(runner, own)] : whole();
+  return [planFor(runner, own)];
+}
+
+// Plans that run the named files each runner counts as its own: what a build step's change reaches. root: where the
+// run's files are, for a runner whose whole run names its files.
+export function filePlans(config, files, root) {
   return Object.keys(config.runners).flatMap((id) => {
     const runner = checkedRunner(config, id);
     const own = files.filter((path) => runnerTakes(runner, config.runners[id].file_pattern, path));
     if (own.length === 0) return [];
-    return [planFor(runner, isGoRunner(runner) ? [runner.testDirectory] : own)];
+    return runnerFilePlans(runner, own, config.runners[id].file_pattern, root);
   });
 }
+
+// The whole run of a runner, in the form pb's full suite uses: the form pb trusts when a run of named files cannot be read.
+export function wholeRunnerPlan(config, id, root) {
+  const runner = checkedRunner(config, id);
+  return planFor(runner, suitePaths(runner, config.runners[id].file_pattern, root));
+}
+
+const argvKey = ({ argv }) => JSON.stringify(argv);
+// Plans with the same argv once: a runner whose files run as its whole run reaches the same plan from every file list.
+export const distinctPlans = (plans) => plans.filter((plan, i) => plans.findIndex((other) => argvKey(other) === argvKey(plan)) === i);
 
 // Every file under each runner's folder, which a shared change could reach through an import.
 export function testSideFiles(config, root) {
@@ -301,10 +349,12 @@ function runnerRows(rows) {
 const selection = (runner, rows) => (runner.template === null ? [...new Set(rows.map((row) => row.test_file))] : rows.flatMap((row) => selectorWords(runner, row)));
 
 // One plan per runner, plus every test id they cover and whether the run speaks for each test or only for its file.
+// A runner whose bare words are a file and a name takes one test per run: several selectors in one argv would put a file
+// in a name's slot, and the rest would go unrun.
 export function selectedPlans(config, artifactsDir, stage) {
   const rows = testRows(config, artifactsDir, stage);
   const runners = [...runnerRows(rows)].map(([id, own]) => ({ runner: checkedRunner(config, id), own }));
-  const plans = runners.map(({ runner, own }) => planFor(runner, selection(runner, own)));
+  const plans = runners.flatMap(({ runner, own }) => (runner.template !== null && runner.filesForm !== "list" ? own.map((row) => planFor(runner, selection(runner, [row]))) : [planFor(runner, selection(runner, own))]));
   const attribution = runners.every(({ runner }) => runner.template !== null) ? "test" : "file";
   return { plans, testIds: rows.map((row) => row.test_id), attribution };
 }
@@ -367,11 +417,11 @@ function outputTail() {
 
 // The lines that name a failing test, read from the whole output (not only the tail), so a later run can be told apart
 // from the baseline by which tests fail, not only by its exit code. Runner spellings: vitest and jest (FAIL, ×, ●), pytest
-// (FAILED, ERROR), node --test (✖, not ok), go (--- FAIL). Durations and pytest's message are dropped, as they change
+// (FAILED, ERROR), node --test (✖, not ok), go (--- FAIL), bun and claude plugin test ((fail)). Durations and pytest's message are dropped, as they change
 // from run to run. Bounded, like the excerpt.
 const MAX_FAILURE_LINES = 500;
 const ANSI = /\x1b\[[0-9;]*[A-Za-z]/g;
-const FAILURE_LINE = /^(?:FAIL|FAILED|ERROR|×|✗|✖|●|not ok \d+ -|--- FAIL:)\s+\S/;
+const FAILURE_LINE = /^(?:FAIL|FAILED|ERROR|×|✗|✖|●|not ok \d+ -|--- FAIL:|\(fail\))\s+\S/;
 // A reporter's heading over the failures it lists again, not a failure of its own (node's spec reporter).
 const SUMMARY_LINE = /^✖ failing tests:$/;
 const normalFailure = (line) =>
@@ -379,6 +429,7 @@ const normalFailure = (line) =>
     .replace(/^(FAILED|ERROR)(\s+\S+::\S+?)\s+-\s.*$/, "$1$2")
     .replace(/\s*\(\d+(?:\.\d+)?\s*m?s\)\s*$/, "")
     .replace(/\s+\d+(?:\.\d+)?\s*m?s\s*$/, "")
+    .replace(/\s*\[\d+(?:\.\d+)?\s*m?s\]\s*$/, "")
     .trim();
 
 function failureScanner() {

@@ -35,6 +35,10 @@ JS_TEST_FILES = [
     "tests/js/dependents.test.mjs",
     "tests/js/code-dependents.test.mjs",
     "tests/js/shared-check-runs.test.mjs",
+    "tests/js/runner-forms.test.mjs",
+    "tests/js/runner-call-forms.test.mjs",
+    "tests/js/real-runners-self-check.test.mjs",
+    "tests/js/mod-heavy-tests.test.mjs",
     "tests/js/flaky.test.mjs",
     "tests/js/flaky-cli.test.mjs",
     "tests/js/relay-unread.test.mjs",
@@ -313,6 +317,9 @@ JS_WEIGHTS = {
     "tests/js/pr-refresh.test.mjs": 17,
     "tests/js/pb-test.test.mjs": 15,
     "tests/js/ledger.test.mjs": 13,
+    # Runs this repo's real runners: the mod suite (`claude plugin test`) alone is ~90 CPU seconds.
+    "tests/js/real-runners-self-check.test.mjs": 105,
+    "tests/js/runner-call-forms.test.mjs": 15,
 }
 
 

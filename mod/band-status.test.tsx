@@ -3,6 +3,7 @@
 import { expect, test } from 'claude-code/testing'
 import { BAND, SNAPSHOT_RUNNING, engine, isGoalRow, isSeparatorRule, start } from './testing/band'
 import { ACCENT_COLOUR, PHASE_COLOURS } from './pane'
+import { HEAVY } from './testing/time'
 
 const NOT_PLACED = () => ({ value: { isPlaced: false } })
 
@@ -14,7 +15,7 @@ async function rowNodes($: any, bodyColumns = 120) {
   return found as { text: string; props: Record<string, unknown> }[]
 }
 
-test('a-working-band-leads-with-the-accent-dot-and-says-nothing-of-needs-you', async ($, on) => {
+test('a-working-band-leads-with-the-accent-dot-and-says-nothing-of-needs-you', HEAVY, async ($, on) => {
   engine(on, SNAPSHOT_RUNNING)
   await start($)
 

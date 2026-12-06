@@ -7,8 +7,9 @@ import { alertEngine, cleared, needingHuman, stopped } from './testing/alert'
 import { PANE_ID } from './pane-open'
 import { startOpenedKey } from './alert'
 import { POLL_MS } from './poll'
+import { HEAVY } from './testing/time'
 
-test('stop-plays-one-sound', async ($, on) => {
+test('stop-plays-one-sound', HEAVY, async ($, on) => {
   const clock = mock.clock(on, { now: 0 })
   const run = alertEngine(on)
   await start($)
@@ -30,7 +31,7 @@ test('needs-human-plays-one-sound', async ($, on) => {
   expect(run.calls.played.length, 'the first poll that shows needsHuman plays one sound').toBe(1)
 })
 
-test('stop-sets-status-line', async ($, on) => {
+test('stop-sets-status-line', HEAVY, async ($, on) => {
   const clock = mock.clock(on, { now: 0 })
   const run = alertEngine(on)
   await start($)
@@ -121,7 +122,7 @@ test('repeated-polls-do-not-realert', async ($, on) => {
   expect(run.calls.opened.length, 'several polls of the same stop open the pane once').toBe(1)
 })
 
-test('no-toast', async ($, on) => {
+test('no-toast', HEAVY, async ($, on) => {
   const clock = mock.clock(on, { now: 0 })
   const run = alertEngine(on)
   await start($)
@@ -179,7 +180,7 @@ test('sound-plays-bundled-asset', async ($, on) => {
   expect(run.calls.played[0].clip, 'the clip is the plugin\'s bundled alert file, asked for by asset path').toEqual({ asset: 'mod/assets/alert.wav' })
 })
 
-test('seen-record-keyed-by-run-kind-seq', async ($, on) => {
+test('seen-record-keyed-by-run-kind-seq', HEAVY, async ($, on) => {
   const clock = mock.clock(on, { now: 0 })
   const run = alertEngine(on)
   const key = `alert-seen:${ROOT}`

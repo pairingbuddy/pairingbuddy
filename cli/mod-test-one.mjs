@@ -2,13 +2,15 @@
 // A test command for a Claude Code mod, for .pairingbuddy/test-config.json. `claude plugin test .` has no name filter, so
 // this runs the whole suite and speaks for one test: `node mod-test-one.mjs <test_file> <test_function>` exits 0 when every
 // row of that name in that file passed (a parametrized test's cases are `<name>: <case>`), and 1 when one failed or none
-// was found. With no arguments it is the whole suite, with the suite's own exit code.
+// was found. With no arguments, or a file alone, it is the whole suite, with the suite's own exit code. A call it does not
+// take (a second file where the name goes, more words) or a claude it cannot start exits 2: no test failed.
 import { spawnSync } from "node:child_process";
 import { OUTPUT_MAX_BUFFER } from "../shared-node/output-buffer.mjs";
 import { existsSync, readdirSync, rmSync } from "node:fs";
 import { normalize } from "node:path";
 
 const FILE_HEAD = /^(\S.*\.test\.[cm]?[jt]sx?):$/;
+const FILE_NAME = /\.test\.[cm]?[jt]sx?$/;
 const ROW = /^\((pass|fail|skip|todo)\) (.+?)(?: \[[\d.]+m?s\])?$/;
 
 // The rows of the suite's output that belong to the named test in the named file.
@@ -39,11 +41,20 @@ function runSuite() {
   return run;
 }
 
-function main([file, name]) {
+// Not a failing test: a call this helper does not take, or a suite it cannot start. Outside the failure codes ([1]), so
+// pb tells it apart from a red test.
+const USAGE = 2;
+
+function main(args) {
+  const [file, name] = args;
+  if (args.length > 2 || (name !== undefined && FILE_NAME.test(name))) {
+    process.stderr.write(`mod-test-one: usage: mod-test-one.mjs [<test_file> [<test_function>]]; got ${args.length} words${name !== undefined && FILE_NAME.test(name) ? `, and ${JSON.stringify(name)} is a test file, not a test name` : ""}\n`);
+    return USAGE;
+  }
   const run = runSuite();
   if (run.error) {
     process.stderr.write(`mod-test-one: cannot run claude: ${run.error.code ?? run.error.message}\n`);
-    return 1;
+    return USAGE;
   }
   const output = `${run.stdout ?? ""}${run.stderr ?? ""}`;
   if (file === undefined || name === undefined) {

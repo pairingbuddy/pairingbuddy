@@ -5,6 +5,7 @@ import { PANE, setupReplay, type Rig } from './testing/replay'
 import { LEDGER, ROOT, SNAPSHOT_RUNNING, start } from './testing/band'
 import { POLL_MS } from './poll'
 import { recordReportCalls, runPbReport, reportConfirmation, writtenFileName } from './testing/report'
+import { HEAVY } from './testing/time'
 
 const UNIT = '.pairingbuddy/run/unit.json'
 const CHANGED = '.pairingbuddy/run/changed.json'
@@ -53,7 +54,7 @@ async function lensReturn($: any, lens: string, findings: unknown[]) {
   await $.tool.call({ tool: 'StructuredOutput', tool_use_id: `tu-${lens}`, pb_key: `code-safety-net.lens.${lens}.r1.a1`, ambiguity: null, findings, agentId: spawned.agentId })
 }
 
-test('report-of-an-ended-run-is-written-and-opened', async ($, on) => {
+test('report-of-an-ended-run-is-written-and-opened', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   const recorder = recordReportCalls(on)
   serve(rig, { [LEDGER]: doneRun, [UNIT]: unitFile, [CHANGED]: changed })
@@ -86,7 +87,7 @@ test('report-of-an-ended-run-is-written-and-opened', async ($, on) => {
 // An agent's turn ends as the engine raises it, with how long the turn took.
 const finish = ($: any, agentId: string, seconds: number) => $.turn.complete({ answer: '', durationMs: seconds * 1000, isAborted: false, turnId: `turn-${agentId}`, agentId, reason: 'answer' })
 
-test('report-times-each-try-from-its-agents-turns', async ($, on) => {
+test('report-times-each-try-from-its-agents-turns', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   const recorder = recordReportCalls(on)
   serve(rig, { [LEDGER]: doneRun, [UNIT]: unitFile, [CHANGED]: changed })
@@ -120,7 +121,7 @@ const keptFiles = {
   [`${KEPT}/publish-run/ledger.json`]: keptPublishRun,
 }
 
-test('report-of-an-ended-task-describes-both-runs', async ($, on) => {
+test('report-of-an-ended-task-describes-both-runs', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   const recorder = recordReportCalls(on)
   serve(rig, { [LEDGER]: doneRun, [UNIT]: unitFile, [CHANGED]: changed })
@@ -148,7 +149,7 @@ test('report-of-an-ended-task-describes-both-runs', async ($, on) => {
   expect(html.includes('unknown type'), 'the type is known').toBe(false)
 })
 
-test('pb-report after the task ended writes the whole task from the kept runs and names its path', async ($, on) => {
+test('pb-report after the task ended writes the whole task from the kept runs and names its path', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   const recorder = recordReportCalls(on)
   serve(rig, { [LEDGER]: doneRun, [UNIT]: unitFile, [CHANGED]: changed })
@@ -170,7 +171,7 @@ test('pb-report after the task ended writes the whole task from the kept runs an
 
 // With no run, a stall the Stop hook kept for the open unit (run/stall.json) is not a run: the report is still of the last
 // run, and its NEEDS YOU names the stall.
-test('with no run, the report of the last run names the stall kept for the open unit', async ($, on) => {
+test('with no run, the report of the last run names the stall kept for the open unit', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   const recorder = recordReportCalls(on)
   serve(rig, { [LEDGER]: doneRun, [UNIT]: unitFile, [CHANGED]: changed })

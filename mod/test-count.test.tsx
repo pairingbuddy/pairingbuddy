@@ -3,6 +3,7 @@ import { expect, test } from 'claude-code/testing'
 import { paneLines, setupReplay } from './testing/replay'
 import { LEDGER, ROOT, SNAPSHOT_RUNNING, bandTexts, start } from './testing/band'
 import { POLL_MS } from './poll'
+import { HEAVY } from './testing/time'
 
 const ARTIFACTS = `${ROOT}/.pairingbuddy/run/task/artifacts`
 const PLACEHOLDERS_KEY = 'code-tdd.create-test-placeholders.-.r1.a1'
@@ -30,7 +31,7 @@ async function serve($: any, on: Function, ledger: unknown, files: Record<string
   return rig
 }
 
-test('status-counts-the-tests-the-placeholders-return-lists', async ($, on) => {
+test('status-counts-the-tests-the-placeholders-return-lists', HEAVY, async ($, on) => {
   await serve($, on, building, { [`${ARTIFACTS}/${PLACEHOLDERS_KEY}.json`]: placeholders }, `pb1 code-tdd GREEN implement-code ${FIRST} r1`)
 
   const lines = await paneLines($)
@@ -40,7 +41,7 @@ test('status-counts-the-tests-the-placeholders-return-lists', async ($, on) => {
 })
 
 // Tenth watched run: a test reads by its short name (its id, spaced out), never its whole scenario sentence, which the report's SCENARIOS keeps.
-test('tests-status-and-the-band-name-a-test-by-its-short-name-not-its-scenario-sentence', async ($, on) => {
+test('tests-status-and-the-band-name-a-test-by-its-short-name-not-its-scenario-sentence', HEAVY, async ($, on) => {
   const key = 'code-scenarios.enumerate-scenarios-and-test-cases.-.r1.a1'
   const sentence = 'order_total([(10, 2), (4, 1)]) returns 30.0, which is line_total(10, 2) = 25.0 plus line_total(4, 1) = 5.0.'
   const scenarios = { pb_key: key, scenarios: [{ scenario_id: 'order-total', description: 'Order total', test_cases: [{ test_case_id: 'two-lines', description: sentence }, { test_case_id: 'no-lines', description: 'No lines total zero' }] }] }
@@ -55,7 +56,7 @@ test('tests-status-and-the-band-name-a-test-by-its-short-name-not-its-scenario-s
   expect([...lines, band].join(' '), 'the scenario sentence is not in the pane or the band').not.toContain('returns 30.0')
 })
 
-test('the-band-gives-the-position-after-the-test-name-while-it-fits', async ($, on) => {
+test('the-band-gives-the-position-after-the-test-name-while-it-fits', HEAVY, async ($, on) => {
   await serve($, on, building, { [`${ARTIFACTS}/${PLACEHOLDERS_KEY}.json`]: placeholders }, `pb1 code-tdd GREEN implement-code ${FIRST} r1`)
 
   const row = (await bandTexts($, { bodyColumns: 120 })).join('')
@@ -63,7 +64,7 @@ test('the-band-gives-the-position-after-the-test-name-while-it-fits', async ($, 
   expect(row, 'the band reads the position against the total after the name').toContain('● GREEN · order total sums two lines · 1/2 │ ')
 })
 
-test('the-place-gives-way-before-the-test-name-is-cut', async ($, on) => {
+test('the-place-gives-way-before-the-test-name-is-cut', HEAVY, async ($, on) => {
   await serve($, on, building, { [`${ARTIFACTS}/${PLACEHOLDERS_KEY}.json`]: placeholders }, `pb1 code-tdd GREEN implement-code ${FIRST} r1`)
 
   const row = (await bandTexts($, { bodyColumns: 44 })).join('')
@@ -73,7 +74,7 @@ test('the-place-gives-way-before-the-test-name-is-cut', async ($, on) => {
 
 const testsRow = (lines: string[]) => lines.slice(lines.findIndex(line => line.startsWith('TESTS')), lines.findIndex(line => line.startsWith('REVIEW')))
 
-test('tests-leads-with-how-many-are-done-of-the-total', async ($, on) => {
+test('tests-leads-with-how-many-are-done-of-the-total', HEAVY, async ($, on) => {
   await serve($, on, building, { [`${ARTIFACTS}/${PLACEHOLDERS_KEY}.json`]: placeholders }, `pb1 code-tdd GREEN implement-code ${FIRST} r1`)
 
   const row = testsRow(await paneLines($))
@@ -84,7 +85,7 @@ test('tests-leads-with-how-many-are-done-of-the-total', async ($, on) => {
 
 // Scenario S6 at 60 columns: `▸ apply discount 100 10 returns` read as if whole, its "90" cut with no mark. A test name too long
 // for the room is cut at a word and ends in …, as plan titles and REVIEW titles are.
-test('a-test-name-too-long-for-the-room-is-cut-at-a-word-and-ends-in-an-ellipsis', async ($, on) => {
+test('a-test-name-too-long-for-the-room-is-cut-at-a-word-and-ends-in-an-ellipsis', HEAVY, async ($, on) => {
   await serve($, on, building, { [`${ARTIFACTS}/${PLACEHOLDERS_KEY}.json`]: placeholders }, `pb1 code-tdd GREEN implement-code ${FIRST} r1`)
 
   const narrow = testsRow(await paneLines($, { bodyColumns: 40 }))
@@ -103,7 +104,7 @@ const built = {
   tests: { perTest: Object.fromEntries([FIRST, SECOND].map(id => [id, { selector: selectorOf(id), red: record, green: passedRecord }])) },
 }
 
-test('after-the-build-tests-reads-as-a-settled-summary', async ($, on) => {
+test('after-the-build-tests-reads-as-a-settled-summary', HEAVY, async ($, on) => {
   await serve($, on, built, { [`${ARTIFACTS}/${PLACEHOLDERS_KEY}.json`]: placeholders }, 'pb1 code-safety-net - corpus-misalignment - r1')
 
   const row = testsRow(await paneLines($))
@@ -113,7 +114,7 @@ test('after-the-build-tests-reads-as-a-settled-summary', async ($, on) => {
 
 // T4d publish run: under `✓ 17 of 17 passing · 8 covered`, a covered test's `◌` read as not started. Once the build is over a
 // covered test passes too, so its row says it passes and was already covered.
-test('after-the-build-a-covered-test-reads-as-passing-and-covered', async ($, on) => {
+test('after-the-build-a-covered-test-reads-as-passing-and-covered', HEAVY, async ($, on) => {
   const covered = { stage: 'code-tdd', attempt: 1, done: true }
   const ledger = { ...built, tests: { perTest: { ...built.tests.perTest, [SECOND]: { selector: selectorOf(SECOND), red: { ...record, done: false, passed: false }, covered } } } }
   await serve($, on, ledger, { [`${ARTIFACTS}/${PLACEHOLDERS_KEY}.json`]: placeholders }, 'pb1 code-safety-net - corpus-misalignment - r1')
@@ -124,7 +125,7 @@ test('after-the-build-a-covered-test-reads-as-passing-and-covered', async ($, on
 })
 
 // T4d run: a stopped run's TEST age ran on for hours ("REFACTOR 9:57:19") while SPENT said paused.
-test('a stopped run keeps its step age where the run stopped', async ($, on) => {
+test('a stopped run keeps its step age where the run stopped', HEAVY, async ($, on) => {
   const stopped = { ...building, stop: { reason: 'a step failed', seq: 1, code: 'step-failed' }, pausedAt: Date.parse('2026-11-04T08:20:00.000Z') }
   const rig = await serve($, on, stopped, { [`${ARTIFACTS}/${PLACEHOLDERS_KEY}.json`]: placeholders }, `pb1 code-tdd GREEN implement-code ${FIRST} r1`)
   const current = (lines: string[]) => lines.find(line => /GREEN.*\d:\d\d$/.test(line))
@@ -138,7 +139,7 @@ test('a stopped run keeps its step age where the run stopped', async ($, on) => 
   expect(after, `the age stands still: ${before} then ${after}`).toBe(before)
 })
 
-test('a-test-the-human-cut-is-not-counted-even-while-the-test-list-still-holds-it', async ($, on) => {
+test('a-test-the-human-cut-is-not-counted-even-while-the-test-list-still-holds-it', HEAVY, async ($, on) => {
   const cut = { ...building, tests: { ...building.tests, cut: [{ id: SECOND, reason: 'already covered', at: '2026-11-04T08:19:30.000Z', selector: { runner_id: 'pytest', test_file: 'tests/test_cart.py', test_function: SECOND } }] } }
   await serve($, on, cut, { [`${ARTIFACTS}/${PLACEHOLDERS_KEY}.json`]: placeholders }, `pb1 code-tdd GREEN implement-code ${FIRST} r1`)
 

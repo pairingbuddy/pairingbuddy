@@ -7,9 +7,10 @@ import { outcome, isDeny } from './testing/hooks'
 import { PANE_ID } from './pane-open'
 import { alertOn } from './alert'
 import { alertEngine, alertOnlyEngine, needingHuman, sameEventPolledThenNewEvent, stopped } from './testing/alert'
+import { HEAVY } from './testing/time'
 
 for (const play of ['reject', 'throw'] as const) {
-  test(`audio-play-rejects-band-and-status-remain: ${play}`, async ($, on) => {
+  test(`audio-play-rejects-band-and-status-remain: ${play}`, HEAVY, async ($, on) => {
     const run = alertEngine(on, { ledger: stopped({ code: 'step-failed' }), play })
     await start($)
     // The person closed the pane the alert opened, so the band carries the stop (with it shown, the pane's bar does).
@@ -25,7 +26,7 @@ for (const play of ['reject', 'throw'] as const) {
   })
 }
 
-test('audio-failure-not-retried-for-same-event', async ($, on) => {
+test('audio-failure-not-retried-for-same-event', HEAVY, async ($, on) => {
   const clock = mock.clock(on, { now: 0 })
   const run = alertEngine(on, { play: 'reject' })
   await start($)

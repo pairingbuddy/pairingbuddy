@@ -5,8 +5,9 @@ import { engine, start, ROOT, SNAPSHOT_RUNNING } from './testing/band'
 import { commitsArgv, REPORTS_DIR } from './report'
 import { POLL_MS } from './poll'
 import { recordReportCalls, runPbReport, REPORT_SLUG, paneTexts, runReportCommand, reportConfirmation, reportOpenFailure, reportRenderFailure, reportWriteFailure, REPORT_OPENED, writtenFileName } from './testing/report'
+import { HEAVY } from './testing/time'
 
-test('open-report-writes-html-under-reports-dir', async ($, on) => {
+test('open-report-writes-html-under-reports-dir', HEAVY, async ($, on) => {
   const day = '2026-11-03'
 
   const { writes } = await runReportCommand($, on, { now: Date.parse(`${day}T06:40:00Z`) })
@@ -21,7 +22,7 @@ test('open-report-writes-html-under-reports-dir', async ($, on) => {
   expect(written.text, 'the report holds the task text').toContain(SNAPSHOT_RUNNING.task.slice(0, 30))
 })
 
-test('open-report-opens-written-file', async ($, on) => {
+test('open-report-opens-written-file', HEAVY, async ($, on) => {
   const { writes, calls } = await runReportCommand($, on)
 
   expect(writes.length, 'the report was written before it can be opened').toBe(1)
@@ -34,7 +35,7 @@ test('open-report-opens-written-file', async ($, on) => {
   expect(openAt, 'the open happens after the write').toBeGreaterThan(writeAt)
 })
 
-test('open-report-confirms-in-pane', async ($, on) => {
+test('open-report-confirms-in-pane', HEAVY, async ($, on) => {
   const { writes } = await runReportCommand($, on)
   const fileName = writtenFileName(writes, 'the press wrote no report, so there is no file name to confirm')
 
@@ -43,7 +44,7 @@ test('open-report-confirms-in-pane', async ($, on) => {
   expect(drawn, 'the pane confirms the file name, not the full path, and the browser open').toContain(reportConfirmation(fileName))
 })
 
-test('open-report-failure-shown-not-thrown: the write rejects', async ($, on) => {
+test('open-report-failure-shown-not-thrown: the write rejects', HEAVY, async ($, on) => {
   const { calls } = await runReportCommand($, on, { failWrite: true })
 
   const drawn = await paneTexts($)
@@ -53,7 +54,7 @@ test('open-report-failure-shown-not-thrown: the write rejects', async ($, on) =>
   expect(drawn.some((t) => t.includes(REPORT_OPENED)), 'the pane does not claim the report was opened').toBe(false)
 })
 
-test('open-report-failure-shown-not-thrown: the report cannot be built', async ($, on) => {
+test('open-report-failure-shown-not-thrown: the report cannot be built', HEAVY, async ($, on) => {
   // The mod reads the ledger unchecked: a doubt that is not an object cannot be drawn.
   const ledger = { ...SNAPSHOT_RUNNING, needsHuman: { gate: 'G:task-end', reason: 'open doubts', seq: 3, doubts: [null] } }
 
@@ -65,7 +66,7 @@ test('open-report-failure-shown-not-thrown: the report cannot be built', async (
   expect(drawn, 'a build failure is not shown as a write failure').not.toContain(reportWriteFailure)
 })
 
-test('open-report-failure-shown-not-thrown: the open rejects', async ($, on) => {
+test('open-report-failure-shown-not-thrown: the open rejects', HEAVY, async ($, on) => {
   const { writes, calls } = await runReportCommand($, on, { failRun: true })
   const fileName = writtenFileName(writes, 'the report was written before the open failed')
 
@@ -76,7 +77,7 @@ test('open-report-failure-shown-not-thrown: the open rejects', async ($, on) => 
   expect(drawn.some((t) => t.includes(REPORT_OPENED)), 'the pane does not claim the report was opened').toBe(false)
 })
 
-test('open-report-failure-shown-not-thrown: the open exits non-zero', async ($, on) => {
+test('open-report-failure-shown-not-thrown: the open exits non-zero', HEAVY, async ($, on) => {
   const { writes } = await runReportCommand($, on, { exitCode: 1 })
   const fileName = writtenFileName(writes, 'the report was written before the open failed')
 

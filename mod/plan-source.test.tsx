@@ -4,6 +4,7 @@ import { expect, test } from 'claude-code/testing'
 import { PLAN_FILE, PLAN_PATH, paneLines, setupPlanReplay } from './testing/replay'
 import { LEDGER_PATH, ROOT, SNAPSHOT_RUNNING, start } from './testing/band'
 import { POLL_MS } from './poll'
+import { HEAVY } from './testing/time'
 
 const UNIT_JSON = `${ROOT}/.pairingbuddy/run/unit.json`
 
@@ -36,7 +37,7 @@ function planRows(lines: string[]): string[] {
   return at === -1 ? [] : lines.slice(at)
 }
 
-test('a publish run, whose ledger names no plan, shows the plan the open unit.json names', async ($, on) => {
+test('a publish run, whose ledger names no plan, shows the plan the open unit.json names', HEAVY, async ($, on) => {
   const { rig } = setupPlanReplay(on, PAY_AND_RECEIPT)
   rig.served.set(LEDGER_PATH, JSON.stringify(PUBLISHING))
   rig.served.set(UNIT_JSON, JSON.stringify(PAY_RECORD))
@@ -70,7 +71,7 @@ const PAY_THEN_HUMAN = [
   '',
 ].join('\n')
 
-test('once the run has ended at a [HUMAN] task, the tree still shows it waiting on a person', async ($, on) => {
+test('once the run has ended at a [HUMAN] task, the tree still shows it waiting on a person', HEAVY, async ($, on) => {
   const { rig } = setupPlanReplay(on, PAY_THEN_HUMAN)
   rig.served.set(UNIT_JSON, JSON.stringify(PAY_RECORD))
   await start($)
@@ -101,7 +102,7 @@ function keepRun(served: Map<string, string>, runId: string, ledger: Record<stri
   served.set(`${ROOT}/.pairingbuddy/reports/runs/${runId}/kept.json`, JSON.stringify(kept))
 }
 
-test('with no run going and no unit open, the tree is the plan the kept runs name, the last one first', async ($, on) => {
+test('with no run going and no unit open, the tree is the plan the kept runs name, the last one first', HEAVY, async ($, on) => {
   const { rig } = setupPlanReplay(on, BOTH_PUBLISHED)
   rig.served.delete(LEDGER_PATH)
   const elsewhere = 'docs/plans/old.md'

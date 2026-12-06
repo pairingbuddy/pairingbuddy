@@ -5,6 +5,7 @@ import { REPORTS_DIR } from './report'
 import { ROOT, start } from './testing/band'
 import { POLL_MS } from './poll'
 import type { Polled } from './inputs'
+import { HEAVY } from './testing/time'
 
 const INPUTS = { key: 'inputs' } as const
 const TWO_POLLS_MS = POLL_MS * 2
@@ -39,7 +40,7 @@ async function pollKeptInputs($: any, on: Function, planText: string): Promise<P
   return (await startPolling($, on, planText)).keptInputs()
 }
 
-test('with a ledger naming a plan path and a plan MD on disk, the poll returns the parsed plan units', async ($, on) => {
+test('with a ledger naming a plan path and a plan MD on disk, the poll returns the parsed plan units', HEAVY, async ($, on) => {
   const polled = await pollKeptInputs($, on, PLAN)
 
   expect(polled.plan?.units, 'the one tracer unit, with its two tasks and their ticked state').toMatchObject([
@@ -54,7 +55,7 @@ test('with a ledger naming a plan path and a plan MD on disk, the poll returns t
   ])
 })
 
-test('after the plan MD changes between polls (a box is ticked), the next poll returns the updated tree', async ($, on) => {
+test('after the plan MD changes between polls (a box is ticked), the next poll returns the updated tree', HEAVY, async ($, on) => {
   const { rig, keptInputs } = await startPolling($, on, PLAN)
   const before = await keptInputs()
   expect(before.plan?.units[0].tasks[1], 'Task 2 starts unticked').toMatchObject({ title: 'Task 2: Remove an item', checked: false })
@@ -65,7 +66,7 @@ test('after the plan MD changes between polls (a box is ticked), the next poll r
   expect(after.plan?.units[0].tasks[1], 'the next poll sees Task 2 ticked').toMatchObject({ title: 'Task 2: Remove an item', checked: true })
 })
 
-test('a plan path that is missing, empty or unreadable yields no plan and does not throw', async ($, on) => {
+test('a plan path that is missing, empty or unreadable yields no plan and does not throw', HEAVY, async ($, on) => {
   const { rig, keptInputs } = await startPolling($, on, PLAN)
   expect((await keptInputs()).plan?.units, 'the plan reads while the file is fine').toHaveLength(1)
 
@@ -83,7 +84,7 @@ test('a plan path that is missing, empty or unreadable yields no plan and does n
   expect(unreadable.ledger, 'the rest of the poll still carries the ledger').not.toBeNull()
 })
 
-test('polling and rendering the plan tree writes no file outside reports/', async ($, on) => {
+test('polling and rendering the plan tree writes no file outside reports/', HEAVY, async ($, on) => {
   const { writes, touched } = recordWrites(on)
   const { keptInputs } = await startPolling($, on, PLAN)
 

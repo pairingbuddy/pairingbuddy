@@ -4,6 +4,7 @@ import { expect, test } from 'claude-code/testing'
 import { BAND, LEDGER_PATH, ROOT, SNAPSHOT_RUNNING, bandRowTexts, start } from './testing/band'
 import { paneLines } from './testing/replay'
 import { firstGlance } from './testing/glance'
+import { HEAVY } from './testing/time'
 
 const PLUGIN = '/plugins/pairingbuddy'
 const GATE_BOOT = `${PLUGIN}/hooks/gate-boot.mjs`
@@ -29,7 +30,7 @@ function engineWithMarker(on: Function, gateBoot: { mtimeMs: number; size: numbe
 // The bar, then STATUS's own lines (the fix).
 const statusOf = (lines: string[]) => firstGlance(lines).slice(0, 2)
 
-test('the pane says the run stopped with the safety checks off, and gives the fix line', async ($, on) => {
+test('the pane says the run stopped with the safety checks off, and gives the fix line', HEAVY, async ($, on) => {
   engineWithMarker(on)
   await start($)
 
@@ -38,7 +39,7 @@ test('the pane says the run stopped with the safety checks off, and gives the fi
   expect(status, 'STATUS leads with the stop, then the one fix line').toEqual(['✗ STOPPED · safety checks are off', `fix: git -C ${PLUGIN} checkout -- hooks`])
 })
 
-test('the band leads with the same stop', async ($, on) => {
+test('the band leads with the same stop', HEAVY, async ($, on) => {
   engineWithMarker(on)
   await start($)
 
@@ -49,7 +50,7 @@ test('the band leads with the same stop', async ($, on) => {
   expect(row, `the band leads with the stop: ${row}`).toMatch(/^✗ STOPPED · safety checks are off/)
 })
 
-test('a restored gate-boot.mjs clears it at once, before any hook runs again', async ($, on) => {
+test('a restored gate-boot.mjs clears it at once, before any hook runs again', HEAVY, async ($, on) => {
   engineWithMarker(on, { mtimeMs: MARKER.mtimeMs + 5000, size: MARKER.size + 3 })
   await start($)
 
@@ -59,7 +60,7 @@ test('a restored gate-boot.mjs clears it at once, before any hook runs again', a
 })
 
 // Live check on b3878b1: once the alert opened the pane the band read "✗ STOPPED · opened details".
-test('the band keeps the reason once the alert opened the pane', async ($, on) => {
+test('the band keeps the reason once the alert opened the pane', HEAVY, async ($, on) => {
   engineWithMarker(on, undefined, true)
   on('ui.status', () => ({ value: undefined }))
   on('ui.panes', () => ({ value: [] }))

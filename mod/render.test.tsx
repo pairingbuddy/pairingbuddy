@@ -7,6 +7,7 @@ import { POLL_MS } from './poll'
 import { needingHuman, stopped } from './testing/alert'
 import { PANE } from './testing/replay'
 import { BAND, bandTexts, isBarPad, isGoalRow, isSeparatorRule, engine as bandEngine, LEDGER_PATH, SNAPSHOT_NO_STAGE, SNAPSHOT_RUNNING, SURFACES, ROOT, serveLedger, start, without, type Served } from './testing/band'
+import { HEAVY } from './testing/time'
 
 // The band draws what the session's poll read, so each test starts a session first; the poll runs at session start.
 function engine(on: Function, served: Served) {
@@ -30,7 +31,7 @@ async function drawnOnEverySurface($: any): Promise<Record<string, string>> {
   return drawn
 }
 
-test('band draws the where segment of the current stage on every surface when the ledger has one', async ($, on) => {
+test('band draws the where segment of the current stage on every surface when the ledger has one', HEAVY, async ($, on) => {
   const served: Served = { ledger: json(SNAPSHOT_RUNNING), asked: [] }
   engine(on, served)
   await start($)
@@ -43,7 +44,7 @@ test('band draws the where segment of the current stage on every surface when th
   expect(served.asked, 'the band read <root>/<LEDGER>').toContain(LEDGER_PATH)
 })
 
-test('band draws one dim "Pairing Buddy · idle" on every surface without throwing when the ledger is absent, empty, truncated or missing its stage fields', async ($, on) => {
+test('band draws one dim "Pairing Buddy · idle" on every surface without throwing when the ledger is absent, empty, truncated or missing its stage fields', HEAVY, async ($, on) => {
   const whole = json(SNAPSHOT_RUNNING)
   const ledgers: Record<string, string | undefined> = {
     absent: undefined,
@@ -74,7 +75,7 @@ test('band draws one dim "Pairing Buddy · idle" on every surface without throwi
   }
 })
 
-test('before any poll the band draws one dim "Pairing Buddy · idle" on every surface and reads no file', async ($, on) => {
+test('before any poll the band draws one dim "Pairing Buddy · idle" on every surface and reads no file', HEAVY, async ($, on) => {
   const served: Served = { ledger: json(SNAPSHOT_RUNNING), asked: [] }
   engine(on, served)
 
@@ -90,7 +91,7 @@ test('before any poll the band draws one dim "Pairing Buddy · idle" on every su
 const isSeparator = (text: string) => /^\s*[·│]\s*$/.test(text)
 const WIDE = { bodyColumns: 200 }
 
-test("the running band puts a separator between each glance segment", async ($, on) => {
+test("the running band puts a separator between each glance segment", HEAVY, async ($, on) => {
   bandEngine(on)
   await start($)
 
@@ -102,7 +103,7 @@ test("the running band puts a separator between each glance segment", async ($, 
   expect(shown.join(''), `no segment runs into the next: ${JSON.stringify(shown)}`).not.toMatch(/scenarios\d|scenariostime/)
 })
 
-test("the running band ends with the commands hint, set off from the last segment by a separator", async ($, on) => {
+test("the running band ends with the commands hint, set off from the last segment by a separator", HEAVY, async ($, on) => {
   bandEngine(on)
   await start($)
 
@@ -113,7 +114,7 @@ test("the running band ends with the commands hint, set off from the last segmen
   expect(shown.join(' '), 'the band never names ctrl+x or a key it cannot back').not.toMatch(/ctrl\+x|tab\b/i)
 })
 
-test('the commands hint is lowest priority: a narrow band drops whole commands from the right, plan first, then report', async ($, on) => {
+test('the commands hint is lowest priority: a narrow band drops whole commands from the right, plan first, then report', HEAVY, async ($, on) => {
   const content = statusFirst(glance({ ledger: SNAPSHOT_RUNNING, spawns: [], tests: [], now: 0 }).band)
   const fits = (columns: number, hint?: string) => JSON.stringify(fitBand(content, bandColumns(columns, hint))) === JSON.stringify(content)
   const widest = (hint: string) => Array.from({ length: 300 }, (_, i) => i).find(columns => fits(columns, hint) && !fits(columns, HINT))
@@ -132,7 +133,7 @@ test('the commands hint is lowest priority: a narrow band drops whole commands f
   expect(detailsAlone, `at ${onlyDetails} columns no content is cut: ${detailsAlone}`).toContain(content[content.length - 1].text)
 })
 
-test('at 75 columns a standing stop has its bar whole and the details row under it fits with the hint only if it still fits', async ($, on) => {
+test('at 75 columns a standing stop has its bar whole and the details row under it fits with the hint only if it still fits', HEAVY, async ($, on) => {
   const COLUMNS = 75
   const run = bandEngine(on, stopped({ code: 'step-failed' }))
   await start($)
@@ -150,7 +151,7 @@ test('at 75 columns a standing stop has its bar whole and the details row under 
   expect(joined.length, `the details row is within ${COLUMNS} columns: ${JSON.stringify(shown)}`).toBeLessThanOrEqual(COLUMNS)
 })
 
-test("the idle band draws without error and names no focus key it cannot back", async ($, on) => {
+test("the idle band draws without error and names no focus key it cannot back", HEAVY, async ($, on) => {
   const clock = mock.clock(on, { now: 0 })
   const run = bandEngine(on, null)
   await start($)
@@ -180,7 +181,7 @@ const BETWEEN_SCENARIOS_AND_TDD = {
 // Seq 2 of the same recording: right after pb run open, no stage yet.
 const JUST_OPENED = { ...SNAPSHOT_NO_STAGE, seq: 2, owner: { sessionId: '3855343a-c693-4213-9f52-91a2ff2021ef', lastSeen: '2026-11-04T08:13:24.369Z' }, policy: { mode: 'auto', source: 'permission_mode' } }
 
-test('between-stages-band-shows-next-step: a live ledger with stage not active and stages done up to a known point draws a band without idle that reads between steps with the next stage plain name', async ($, on) => {
+test('between-stages-band-shows-next-step: a live ledger with stage not active and stages done up to a known point draws a band without idle that reads between steps with the next stage plain name', HEAVY, async ($, on) => {
   const cases: [string, unknown, string][] = [
     ['right after run open', JUST_OPENED, plainName('intake')],
     ['between code-scenarios and code-tdd', BETWEEN_SCENARIOS_AND_TDD, plainName('code-tdd')],
@@ -198,7 +199,7 @@ test('between-stages-band-shows-next-step: a live ledger with stage not active a
   }
 })
 
-test('live-ledger-without-known-next-never-idle: a live ledger where no next stage can be named still draws a non-idle band saying the run is open with no invented step name', async ($, on) => {
+test('live-ledger-without-known-next-never-idle: a live ledger where no next stage can be named still draws a non-idle band saying the run is open with no invented step name', HEAVY, async ($, on) => {
   const everyStageDone = { ...BETWEEN_SCENARIOS_AND_TDD, stages: ['intake', 'code-scenarios', 'code-tdd', 'code-safety-net'].map(doneStage) }
   const ledgers: Record<string, unknown> = {
     'every stage done': everyStageDone,
@@ -218,7 +219,7 @@ test('live-ledger-without-known-next-never-idle: a live ledger where no next sta
   }
 })
 
-test('no-ledger-no-snapshot-stays-idle: with no ledger and no snapshot the band reads the dim idle text, and with no ledger but a snapshot it reads last run finished', async ($, on) => {
+test('no-ledger-no-snapshot-stays-idle: with no ledger and no snapshot the band reads the dim idle text, and with no ledger but a snapshot it reads last run finished', HEAVY, async ($, on) => {
   const clock = mock.clock(on, { now: 0 })
   const run = bandEngine(on, null)
   await start($)
@@ -238,7 +239,7 @@ test('no-ledger-no-snapshot-stays-idle: with no ledger and no snapshot the band 
   expect(ended.join(''), `no ledger but a snapshot: last run finished: ${JSON.stringify(ended)}`).toContain('Pairing Buddy · last run finished')
 })
 
-test('needs-you-and-stop-use-warning-or-error: a needs-you gate draws in warning and a stop in error in pane and band, while the spend stays dimColor and an unknown band segment is not drawn', async ($, on) => {
+test('needs-you-and-stop-use-warning-or-error: a needs-you gate draws in warning and a stop in error in pane and band, while the spend stays dimColor and an unknown band segment is not drawn', HEAVY, async ($, on) => {
   const run = bandEngine(on, needingHuman())
   const nodes = async (surface: Record<string, unknown>): Promise<{ text: string; props: Record<string, unknown> }[]> => {
     const mounted = await $.ui.mount({ ...surface, surface: 'terminal' })
@@ -267,7 +268,7 @@ test('needs-you-and-stop-use-warning-or-error: a needs-you gate draws in warning
   expect(starting(stopPane, '0 agents').props.dimColor, 'the pane SPENT row is dim').toBe(true)
 })
 
-test('band-leads-with-needs-you-at-a-gate', async ($, on) => {
+test('band-leads-with-needs-you-at-a-gate', HEAVY, async ($, on) => {
   const waiting = { ...BETWEEN_SCENARIOS_AND_TDD, needsHuman: { gate: 'G:scenarios', reason: 'the human decides', seq: 6 } }
   const run = bandEngine(on, waiting)
   await start($)

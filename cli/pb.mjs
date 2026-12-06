@@ -52,12 +52,12 @@ import { LENS_MAP, buildReport, rolledBackCount, closeStage, finishProblems, han
 import { familyRows } from "../shared-node/standing-scenarios.mjs";
 import { FAILED_STATUS, REDO_STATUS, safetyNetStages, graphFor, withStageStatus, isStageActive, isStageUnstarted, isVoidedAttempt, loadStages, nextAttempt, runTypeOf, nextStage } from "../shared-node/stages.mjs";
 import { declaredRenames, splitId } from "../shared-node/test-renames.mjs";
-import { ConfigHashChanged, TestRunRefused, collectedNoTest, cycleRun, definesTests, ranNoTestIn, failedRunsText, filePlans, isTestFileOf, ranNoTest, fullSuitePlans, hasSelector, lintNote, meetsStep, readTestConfig, selectorAdvice, runPlan, runRecord, selectedPlans, testDirectoryOf, testPlan, testRows, testSideFiles, validatedConfigHash } from "../shared-node/test-run.mjs";
+import { ConfigHashChanged, TestRunRefused, collectedNoTest, cycleRun, definesTests, distinctPlans, ranNoTestIn, failedRunsText, filePlans, wholeRunnerPlan, isTestFileOf, ranNoTest, fullSuitePlans, hasSelector, lintNote, meetsStep, readTestConfig, selectorAdvice, runPlan, runRecord, selectedPlans, testDirectoryOf, testPlan, testRows, testSideFiles, validatedConfigHash } from "../shared-node/test-run.mjs";
 import { missingLabels, missingLabelText } from "../shared-node/pr-labels.mjs";
 import { addAllowedFolder, allowedFolders, isInside, removeAllowedFolder } from "../shared-node/allowed-folders.mjs";
 import { allowLeak, leakRefusalText, outgoingFindings, pendingLeaks } from "../shared-node/leak-check.mjs";
 import { HOME_REPO_FILE, authorEmails, crossRepo, homeRepoOf, identityOf } from "../shared-node/repo-boundary.mjs";
-import { ATTEMPT_CAP, COMMIT_FAILED, COMMIT_PLAN_UNUSABLE, MISSING_ARTIFACT, NO_SELECTOR_TEMPLATE, PR_LABEL_MISSING, RED_PASSES, STAGE_STOP_REASONS, UNCOMMITTED } from "../shared-node/stop-codes.mjs";
+import { ATTEMPT_CAP, CHECK_FAILED, COMMIT_FAILED, COMMIT_PLAN_UNUSABLE, MISSING_ARTIFACT, NO_SELECTOR_TEMPLATE, PR_LABEL_MISSING, RED_PASSES, STAGE_STOP_REASONS, UNCOMMITTED } from "../shared-node/stop-codes.mjs";
 import { refusalSummary, runSummary } from "../shared-node/run-summary.mjs";
 import { withUnitStatusMark } from "../shared-node/unit-status-mark.mjs";
 import { failedTheSameWay } from "../shared-node/failure-signature.mjs";
@@ -1410,11 +1410,14 @@ async function suiteRecord(plans, root, stage) {
 // it fails again on the same tree: each failing plan whose failure would count runs once more, and what passed the second
 // time is listed as flaky (shared-node/flaky.mjs), not counted. A green suite runs once, and so does a failure that would
 // not count anyway (counts(run) false: the baseline's, a placeholder's), so a red that changes nothing costs no rerun.
-async function settledSuiteRecord(plans, root, stage, counts = () => true) {
+// tolerant: a runner that cannot start is a run that says so (pb's own check judges it), not a refusal.
+async function settledSuiteRecord(plans, root, stage, counts = () => true, { tolerant = false } = {}) {
+  const run1 = (plan) => (tolerant ? tolerantRun(plan, root) : runPlan(plan, root));
   const runs = [];
-  for (const plan of plans) runs.push(await runPlan(plan, root));
+  for (const plan of plans) runs.push(await run1(plan));
   for (const [i, run] of runs.entries()) {
-    if ((run.exitCode !== 0 || run.timedOut) && counts(run)) runs[i] = settleFlaky(run, await runPlan(plans[i], root));
+    if (typeof run.cannotRun === "string") continue;
+    if ((run.exitCode !== 0 || run.timedOut) && counts(run)) runs[i] = settleFlaky(run, await run1(plans[i]));
   }
   return runRecord(plans, runs, stage);
 }
@@ -2074,12 +2077,22 @@ async function requireClosedTestsPass(context, config, rows, key = "refactor") {
 
 // Runs the closed tests and records the run under key. Returns the ids of the tests that failed (a test covered by
 // existing tests under its own id) and the text that names each failure.
-async function runClosedTests({ root, path, ledger }, config, rows, key) {
+async function runClosedTests(context, config, rows, key) {
+  const { root, path, ledger } = context;
   const closedRows = rows.filter(({ test_id: id }) => isClosedCycle(perTestOf(ledger, id))).flatMap((row) => checkedRowsOf(ledger, row));
   if (closedRows.length === 0) return { failing: [], text: "" };
   const plans = closedRows.map((row) => testPlan(config, row));
   const head = headOf(root);
-  const ran = { ...(await suiteRecord(plans, root, ledger.stage)), head };
+  const runs = [];
+  for (const plan of plans) runs.push(await tolerantRun(plan, root));
+  const ran = { ...runRecord(plans, runs, ledger.stage), head };
+  // A runner pb cannot start says nothing of the step. A closed test that times out does: it runs alone, under its
+  // runner's own timeout, so a hang there is the code's (unlike a check of many files at once, judgedCheckRuns).
+  const cannot = runs.filter((run) => typeof run.cannotRun === "string");
+  if (cannot.length > 0) {
+    updateLedger(path, (current) => ({ ...current, tests: { ...current.tests, [key]: { ...ran, passed: false } } }));
+    stopCheckFailed(context, cannot.map((run) => ({ why: faultOf(run), run })), "the step");
+  }
   // A run that passed without running its test proves nothing: it counts as failed, and the refusal says why.
   const empty = ran.runs.map((run, i) => ranNoTest(plans[i], run, closedRows[i]));
   const record = empty.some((why) => why !== null) ? { ...ran, passed: false } : ran;
@@ -2132,13 +2145,20 @@ async function requireSharedTestsPass(context, config, { paths, own, lead }) {
   // Files that hold a test of this task still waiting for its cycle run on their own: when a runner prints no failure
   // line pb can read, such a run cannot count against the step, and it must not hide a failure in a file beside it.
   const waiting = openTaskFiles(ledger, config, root);
-  const plans = full !== null ? fullSuitePlans(config, root) : [...filePlans(config, files.filter((file) => !waiting.has(file))), ...filePlans(config, files.filter((file) => waiting.has(file)))];
+  const plans = full !== null ? fullSuitePlans(config, root) : distinctPlans([...filePlans(config, files.filter((file) => !waiting.has(file)), root), ...filePlans(config, files.filter((file) => waiting.has(file)), root)]);
   if (plans.length === 0) return;
   const head = headOf(root);
   const counts = (run) => sharedFailures([run], ledger, config, root).length > 0;
-  const ran = { ...(await settledSuiteRecord(plans, root, ledger.stage, counts)), head, shared, ...(code.length === 0 ? {} : { code }), ...(rewritten.length === 0 ? {} : { rewritten }), ...(full !== null ? { full } : { files }) };
+  const settled = await settledSuiteRecord(plans, root, ledger.stage, counts, { tolerant: true });
+  const holdsTests = (file) => isTestFile(file) && definesTests(readText(file));
+  const { runs, checkFault, faults } = await judgedCheckRuns(config, root, plans, settled.runs, holdsTests);
+  const ran = { ...settled, runs, passed: runs.every(({ exitCode }) => exitCode === 0), head, shared, ...(code.length === 0 ? {} : { code }), ...(rewritten.length === 0 ? {} : { rewritten }), ...(full !== null ? { full } : { files }), ...(checkFault.length === 0 ? {} : { checkFault }) };
+  if (faults.length > 0) {
+    updateLedger(path, (current) => ({ ...current, tests: { ...current.tests, shared: { ...ran, passed: false } } }));
+    stopCheckFailed(context, faults, lead);
+  }
   const failing = sharedFailures(ran.runs, ledger, config, root);
-  const empty = ran.runs.map((run) => ranNoTestIn(run, (file) => isTestFile(file) && definesTests(readText(file)))).filter((why) => why !== null);
+  const empty = ran.runs.map((run) => ranNoTestIn(run, holdsTests)).filter((why) => why !== null);
   const record = { ...ran, passed: failing.length === 0 && empty.length === 0 };
   updateLedger(path, (current) => ({ ...current, tests: { ...current.tests, shared: record } }));
   if (record.passed) return;
@@ -2151,6 +2171,98 @@ async function requireSharedTestsPass(context, config, { paths, own, lead }) {
   const outcome = failing.length > 0 ? "now fail" : "ran no test";
   const fix = "Make them pass again: change it so every test that uses it still checks what it checked, or leave it as it was.";
   throw new Refusal(`${lead} changed ${changed}, and ${reached} ${outcome}, so nothing was committed. ${fix} ${[failedRunsText(failing), ...empty.map((why) => `A run ${why}.`)].filter(Boolean).join("\n\n")}`);
+}
+
+// ---------- pb's own check, told apart from the step's work ----------
+
+const isLintRun = ({ runner }) => runner === "lint";
+const failedRun = ({ exitCode, timedOut }) => exitCode !== 0 || timedOut === true;
+const namesNoTest = (run) => (run.failures ?? []).length === 0;
+
+// Why a run of pb's check says nothing of the step's work, or null when it does: a runner pb could not start, or a run
+// past its timeout that named no failing test.
+function faultOf(run) {
+  if (typeof run.cannotRun === "string") return `pb's own check could not run runner ${run.runner}: ${run.cannotRun}`;
+  if (run.timedOut && namesNoTest(run)) return `pb's own check of runner ${run.runner} timed out after ${Math.round((run.durationMs ?? 0) / 1000)}s (\`${run.argv.join(" ")}\`) and named no failing test`;
+  return null;
+}
+
+// Each run of pb's check, judged: a failing run that names no test and whose runner did not exit with one of its failure
+// codes may be pb's call gone wrong (a usage error, a form the runner does not take), so the runner runs whole, in the
+// form pb's full suite uses. What that run says stands; when it passes, the first run was pb's fault and is recorded in
+// checkFault, refusing nothing. A run that still fails naming no test, with no failure code of the runner, is a fault
+// too: pb cannot tell what failed. A run of named files that ran no test though they hold tests (the runner's own args
+// may leave them out: a marker, a tag) runs whole the same way, and its whole run passing stands for them, as the full
+// suite would. plans: the runs' plans, in order. holdsTests(file): whether a file defines tests.
+async function judgedCheckRuns(config, root, plans, runs, holdsTests) {
+  const out = [];
+  const checkFault = [];
+  const faults = [];
+  for (const [i, run] of runs.entries()) {
+    const fault = faultOf(run);
+    if (fault !== null) {
+      faults.push({ why: fault, run });
+      out.push(run);
+      continue;
+    }
+    const none = isLintRun(run) ? null : ranNoTestIn(run, holdsTests);
+    const usage = none !== null || (failedRun(run) && namesNoTest(run) && !isLintRun(run) && !collectedNoTest(run) && !plans[i].failureCodes.includes(run.exitCode));
+    if (!usage) {
+      out.push(run);
+      continue;
+    }
+    const whole = wholeRunnerPlan(config, run.runner, root);
+    const again = JSON.stringify(whole.argv) === JSON.stringify(run.argv) ? run : await tolerantRun(whole, root);
+    const wholeFault = faultOf(again);
+    if (wholeFault !== null) {
+      faults.push({ why: wholeFault, run: again });
+      out.push(again);
+      continue;
+    }
+    if (failedRun(again) && namesNoTest(again) && !whole.failureCodes.includes(again.exitCode)) {
+      faults.push({ why: `pb's own check of runner ${run.runner} failed with exit code ${again.exitCode}, which is none of its failure_exit_codes (${whole.failureCodes.join(", ")}), and named no failing test, even in its whole run (\`${again.argv.join(" ")}\`)`, run: again });
+      out.push(again);
+      continue;
+    }
+    // A whole run that ran no test either, or failed, leaves the first run standing: its refusal says what it saw.
+    if (none !== null && (failedRun(again) || ranNoTestIn(again, holdsTests) !== null)) {
+      out.push(run);
+      continue;
+    }
+    const first = none !== null ? `the run of the named files ${none}` : `the run of the named files failed with exit code ${run.exitCode} and named no failing test`;
+    if (again !== run) checkFault.push({ runner: run.runner, argv: run.argv, exitCode: run.exitCode, why: `${first}; the runner's whole run ${failedRun(again) ? "fails too, and stands" : "passes, so the first run was pb's call, not the code"}` });
+    out.push(again);
+  }
+  return { runs: out, checkFault, faults };
+}
+
+// A run that cannot start is a record that says so, not a refusal: pb's check, not the step, is at fault.
+async function tolerantRun(plan, root) {
+  try {
+    return await runPlan(plan, root);
+  } catch (e) {
+    if (!(e instanceof TestRunRefused)) throw e;
+    return { runner: plan.runner, argv: plan.argv, exitCode: null, signal: null, timedOut: false, durationMs: 0, excerpt: "", excerptTruncated: false, cannotRun: e.message };
+  }
+}
+
+// pb's own check failed: no try of the step can mend it, so the run stops at once with what happened and the ways on. A
+// key that is no longer current is refused, as in orStop.
+function stopCheckFailed(context, faults, lead) {
+  const { path, root, step, key } = context;
+  const why = `pb's own check failed, not the work: ${faults[0].why}`;
+  const detail = `${lead} was not judged: ${faults.map(({ why: one }) => one).join("; ")}. This is pb's own check of the tests that use the change, not the step's work, so no retry of the step can mend it, and none was spent. Report it.`;
+  const options = [
+    "Report it to whoever looks after Pairing Buddy, with the full text from /pb-report.",
+    `If a runner in .pairingbuddy/test-config.json is wrong (its command, its timeout_seconds, how it takes files: files_form), fix it or ask the session to run pb config propose, then type ${humanCommand(root, "accept")}.`,
+    "Then tell the session to run pb stage fail, then pb status --action. The stage runs again and keeps every test already done.",
+  ];
+  const output = faults.map(({ run }) => `$ ${run.argv.join(" ")}\n${String(run.excerpt ?? run.cannotRun ?? "").slice(-1500)}`).join("\n\n");
+  updateLedger(path, (ledger) => {
+    if (step !== undefined && key !== undefined) assertCurrentKey(step, key, ledger);
+    return { ...ledger, stop: ledger.stop ?? { reason: `${CHECK_FAILED}: ${why}`, seq: ledger.seq + 1, code: CHECK_FAILED, why, detail, options, output } };
+  });
+  throw new Refusal(`the run stopped: ${why}. ${detail}`);
 }
 
 // Whether a test file held tests before this task changed anything: then its other tests are not the task's, and a step

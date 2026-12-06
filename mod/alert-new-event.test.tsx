@@ -5,8 +5,9 @@ import { alertEngine, cleared, needingHuman, seenInEarlierSession, stopped } fro
 import { closeWithPb } from './testing/replay'
 import { PANE_ID } from './pane-open'
 import { POLL_MS } from './poll'
+import { HEAVY } from './testing/time'
 
-test('new-stop-after-cleared-stop-alerts', async ($, on) => {
+test('new-stop-after-cleared-stop-alerts', HEAVY, async ($, on) => {
   const clock = mock.clock(on, { now: 0 })
   const run = alertEngine(on)
   await start($)
@@ -24,7 +25,7 @@ test('new-stop-after-cleared-stop-alerts', async ($, on) => {
   expect(run.calls.opened.length, 'the first stop and the new stop each open the pane').toBe(2)
 })
 
-test('stop-then-different-stop-alerts', async ($, on) => {
+test('stop-then-different-stop-alerts', HEAVY, async ($, on) => {
   const clock = mock.clock(on, { now: 0 })
   const run = alertEngine(on)
   await start($)
@@ -39,7 +40,7 @@ test('stop-then-different-stop-alerts', async ($, on) => {
   expect(run.calls.opened.length, 'the first stop and the different stop each open the pane').toBe(2)
 })
 
-test('needs-human-then-new-gate-alerts', async ($, on) => {
+test('needs-human-then-new-gate-alerts', HEAVY, async ($, on) => {
   const clock = mock.clock(on, { now: 0 })
   const run = alertEngine(on)
   await start($)
@@ -54,7 +55,7 @@ test('needs-human-then-new-gate-alerts', async ($, on) => {
   expect(run.calls.opened.length, 'the first wait and the new wait each open the pane').toBe(2)
 })
 
-test('stop-then-needs-human-alerts', async ($, on) => {
+test('stop-then-needs-human-alerts', HEAVY, async ($, on) => {
   const clock = mock.clock(on, { now: 0 })
   const run = alertEngine(on)
   await start($)
@@ -69,7 +70,7 @@ test('stop-then-needs-human-alerts', async ($, on) => {
   expect(run.calls.opened.length, 'the stop and the wait each open the pane').toBe(2)
 })
 
-test('same-event-after-clear-and-reappear-with-same-seq', async ($, on) => {
+test('same-event-after-clear-and-reappear-with-same-seq', HEAVY, async ($, on) => {
   const clock = mock.clock(on, { now: 0 })
   const run = alertEngine(on)
   await start($)
@@ -87,7 +88,7 @@ test('same-event-after-clear-and-reappear-with-same-seq', async ($, on) => {
   expect(run.calls.opened.length, 'the same stop shown again does not open the pane a second time').toBe(1)
 })
 
-test('pane-reopens-for-new-event', async ($, on) => {
+test('pane-reopens-for-new-event', HEAVY, async ($, on) => {
   const clock = mock.clock(on, { now: 0 })
   const run = alertEngine(on)
   await start($)
@@ -102,7 +103,7 @@ test('pane-reopens-for-new-event', async ($, on) => {
   expect(run.calls.opened.map(open => open.id), 'the new stop opens the pane again after the human closed it').toEqual([PANE_ID, PANE_ID])
 })
 
-test('seen-event-in-store-never-realerts', async ($, on) => {
+test('seen-event-in-store-never-realerts', HEAVY, async ($, on) => {
   const clock = mock.clock(on, { now: 0 })
   const seen = await seenInEarlierSession(stopped({ seq: 3 }))
   expect(seen.size, 'the earlier session alerted, so its store holds the seen record').toBe(1)
@@ -119,7 +120,7 @@ test('seen-event-in-store-never-realerts', async ($, on) => {
 
 // Also covers same-run-twice-new-run-id-alerts: the same task run twice, each run opened by `pb run open` with its own runId.
 // The two ledgers share the task and the empty plan.path `pb run open` writes, so only the runId tells the runs apart.
-test('same-seq-different-run-alerts', async ($, on) => {
+test('same-seq-different-run-alerts', HEAVY, async ($, on) => {
   const clock = mock.clock(on, { now: 0 })
   const earlierRun = stopped({ seq: 3, runId: 'run-a' })
   const laterRun = stopped({ seq: 3, runId: 'run-b' })
@@ -136,7 +137,7 @@ test('same-seq-different-run-alerts', async ($, on) => {
   expect(run.calls.opened.length, 'the re-run stop opens the pane').toBe(1)
 })
 
-test('stop-and-needs-human-same-seq-both-alert', async ($, on) => {
+test('stop-and-needs-human-same-seq-both-alert', HEAVY, async ($, on) => {
   const clock = mock.clock(on, { now: 0 })
   const run = alertEngine(on)
   await start($)
@@ -151,7 +152,7 @@ test('stop-and-needs-human-same-seq-both-alert', async ($, on) => {
   expect(run.calls.opened.length, 'the stop and the wait each open the pane').toBe(2)
 })
 
-test('status-cleared-when-new-run-starts', async ($, on) => {
+test('status-cleared-when-new-run-starts', HEAVY, async ($, on) => {
   const clock = mock.clock(on, { now: 0 })
   const run = alertEngine(on)
   await start($)
