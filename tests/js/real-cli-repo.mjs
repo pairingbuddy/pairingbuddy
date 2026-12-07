@@ -57,6 +57,16 @@ delete outcomes.needsFiles;
 delete outcomes.marks;
 delete outcomes.noTestsIn;
 const readText = (path) => { try { return readFileSync(path, "utf8"); } catch { return ""; } };
+// A test file holding BROKEN does not load: every run of it fails naming no test, as a syntax error does.
+if (readText("tests/a.mjs").includes("BROKEN")) { console.log("SyntaxError: Unexpected identifier 'BROKEN' in tests/a.mjs:1"); process.exit(1); }
+// selectedExit: a run of one test (file::name) exits with this code and names nothing, as a call the runner does not
+// take does; a run of the file is as usual. zeroSelected: a run of one test passes saying it ran none.
+const selectedExit = outcomes.selectedExit;
+const zeroSelected = outcomes.zeroSelected === true;
+delete outcomes.selectedExit;
+delete outcomes.zeroSelected;
+if (typeof selectedExit === "number" && picked.length === 1 && selected.includes("::")) { console.log("usage: fake [file]"); process.exit(selectedExit); }
+if (zeroSelected && picked.length === 1 && selected.includes("::")) { console.log("Ran 0 tests"); process.exit(0); }
 // By content: a test passes when its file holds its real test and src.mjs holds the change, so undoing a step undoes
 // its outcome too. A "msg:" line in src.mjs is the failure the test prints.
 if (outcomes.byContent) {
@@ -85,6 +95,7 @@ if (picked.length > 0 && picked.every((one) => noTestsIn.includes(one))) {
   process.exit(0);
 }
 console.log("ran " + selected);
+for (const [name, code] of Object.entries(outcomes)) if (code === 0 && marks && (selected === undefined || picked.some((one) => name.startsWith(one)))) console.log("✔ " + name);
 for (const [name, code] of Object.entries(outcomes)) if (code !== 0 && (selected === undefined || picked.some((one) => name.startsWith(one)))) {
   if (marks) console.log("✖ " + name);
   console.log(messages[name] ?? ("AssertionError: " + name + " failed"));

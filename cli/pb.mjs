@@ -52,7 +52,7 @@ import { LENS_MAP, buildReport, rolledBackCount, closeStage, finishProblems, han
 import { familyRows } from "../shared-node/standing-scenarios.mjs";
 import { FAILED_STATUS, REDO_STATUS, safetyNetStages, graphFor, withStageStatus, isStageActive, isStageUnstarted, isVoidedAttempt, loadStages, nextAttempt, runTypeOf, nextStage } from "../shared-node/stages.mjs";
 import { declaredRenames, splitId } from "../shared-node/test-renames.mjs";
-import { ConfigHashChanged, TestRunRefused, collectedNoTest, cycleRun, definesTests, distinctPlans, ranNoTestIn, failedRunsText, filePlans, wholeRunnerPlan, isTestFileOf, ranNoTest, fullSuitePlans, hasSelector, lintNote, meetsStep, readTestConfig, selectorAdvice, runPlan, runRecord, selectedPlans, testDirectoryOf, testPlan, testRows, testSideFiles, validatedConfigHash } from "../shared-node/test-run.mjs";
+import { ConfigHashChanged, TestRunRefused, collectedNoTest, namesTest, ownFilePlan, cycleRun, definesTests, distinctPlans, ranNoTestIn, failedRunsText, filePlans, wholeRunnerPlan, isTestFileOf, ranNoTest, fullSuitePlans, hasSelector, lintNote, meetsStep, readTestConfig, selectorAdvice, runPlan, runRecord, selectedPlans, testDirectoryOf, testPlan, testRows, testSideFiles, validatedConfigHash } from "../shared-node/test-run.mjs";
 import { missingLabels, missingLabelText } from "../shared-node/pr-labels.mjs";
 import { addAllowedFolder, allowedFolders, isInside, removeAllowedFolder } from "../shared-node/allowed-folders.mjs";
 import { allowLeak, leakRefusalText, outgoingFindings, pendingLeaks } from "../shared-node/leak-check.mjs";
@@ -1960,9 +1960,10 @@ async function cycleCheckpoint(context) {
     recordCycleRun(context, row, { ...cycleRun(run, false), head });
     throw new Refusal(`test ${id} ran no test: ${none}, so nothing was committed. Check its test_function and test_file in the tests artifact against the test as written`);
   }
-  const passed = meetsStep(step, test, run);
+  const judged = await judgedCycleRun(context, config, row, step, test, run, head);
+  const passed = judged.passed ?? meetsStep(step, test, run);
   const said = step === "green" ? saidText(readReturnOf(root, key).ambiguity) : "";
-  const record = { ...cycleRun(run, passed), head, ...(said === "" ? {} : { ambiguity: said }) };
+  const record = { ...cycleRun(run, passed), head, ...(said === "" ? {} : { ambiguity: said }), ...(judged.fileRun === undefined ? {} : { fileRun: judged.fileRun }) };
   recordCycleRun(context, row, record);
   const after = passed ? null : coveredBy(step, run, ledger);
   if (after !== null) return coveredCheckpoint(context, config, plan, head, id, record, after);
@@ -1979,6 +1980,51 @@ async function cycleCheckpoint(context) {
   if (plan !== null) await requireSharedTestsPass(context, config, { paths: plan.paths, own: [row.test_file], lead: earlierBrokenLead(id, step) });
   if (plan === null) return noChange(context, withCycleDone(step, id));
   return commitPlan(context, plan, head, (sha) => withCycleDone(step, id, sha));
+}
+
+// ---------- a test run that fails for the wrong reason ----------
+
+// A RED counts only when the runner names the test as failing: a run that fails without naming it (its file does not
+// load, a syntax error, a call the runner does not take) fails for another reason than the missing behaviour, and GREEN
+// would chase it. The same run naming no test with an exit code outside the runner's failure codes, at RED or GREEN, may
+// be pb's call gone wrong. Either way the test's own file runs, in a form its runner takes, and decides:
+// - it names the test failing: the test does fail on its own. A RED that failed with a failure code stands on it; one
+//   that exited outside them, or a GREEN, was pb's call gone wrong: check-failed, no try spent.
+// - it names the test as run and passing: pb's call of the test alone failed where the test passes: check-failed.
+// - it does not name the test: pb cannot tell a broken test from a selector that names none, so it is the step's: RED is
+//   refused as failing for the wrong reason, with the error, and the step mends its test; GREEN is refused as not GREEN.
+// Returns { passed } to override meetsStep, with fileRun, or {} when the run speaks for the test.
+async function judgedCycleRun(context, config, row, step, test, run, head) {
+  const odd = run.exitCode !== 0 && !run.timedOut && !test.failureCodes.includes(run.exitCode) && (run.failures ?? []).length === 0 && !collectedNoTest(run);
+  const unnamed = step === "red" && test.failureCodes.includes(run.exitCode) && !run.timedOut && !namesTest(run, row);
+  if (!odd && !unnamed) return {};
+  const plan = ownFilePlan(config, row, context.root);
+  const again = await tolerantRun(plan, context.root);
+  const fileRun = { argv: again.argv, exitCode: again.exitCode, timedOut: again.timedOut, excerpt: String(again.excerpt ?? again.cannotRun ?? "").slice(-1500) };
+  const fault = faultOf(again);
+  const lead = `${step.toUpperCase()} for test ${row.test_id}`;
+  const checkFailed = (why) => {
+    recordCycleRun(context, row, { ...cycleRun(run, false), head, fileRun });
+    stopCheckFailed(context, [{ why, run: again }], lead, "pb's own call of the test's runner");
+  };
+  if (fault !== null) checkFailed(fault);
+  const firstCall = `pb's run of test ${row.test_id} alone (\`${run.argv.join(" ")}\`) exited ${run.exitCode} and named no failing test`;
+  if (namesTest(again, row)) {
+    // A runner that lists its failing tests and leaves this one out ran it and passed it.
+    const listed = again.failures ?? [];
+    const failing = failedRun(again) && (listed.length === 0 || listed.some((line) => line.includes(row.test_function)));
+    if (failing && unnamed && !odd) return { passed: true, fileRun };
+    checkFailed(`${firstCall}, while a run of its file names it ${failing ? "failing" : "as run"} (\`${again.argv.join(" ")}\`)`);
+  }
+  if (step === "green") return { fileRun };
+  recordCycleRun(context, row, { ...cycleRun(run, false), head, fileRun });
+  throw new Refusal(wrongReason(row, run, again));
+}
+
+// The refusal for a test that fails for another reason than its assertion: the error, so the next try mends the test.
+function wrongReason(row, run, again) {
+  const tail = (one) => String(one.excerpt ?? "").trim().slice(-1200);
+  return `test ${row.test_id} is not RED: it fails for the wrong reason. Its run (exit ${run.exitCode}) does not name ${row.test_function} as failing, and neither does a run of its file ${row.test_file} (exit ${again.exitCode}), so it fails before or apart from its assertion: a file that does not load, a syntax error, a missing import or fixture. Make ${row.test_function} run and fail on an assertion about the missing behaviour. Nothing was committed. Its output:\n${tail(run)}${tail(again) === tail(run) ? "" : `\n\nThe run of its file:\n${tail(again)}`}\n\nIf the runner never prints the names of failing tests (a quiet reporter, pytest -rN), its config in .pairingbuddy/test-config.json needs to: tell the human.`;
 }
 
 // A GREEN that had to change its test's own file is a test that cannot pass as RED wrote it, when GREEN says so.
@@ -2251,10 +2297,10 @@ async function tolerantRun(plan, root) {
 
 // pb's own check failed: no try of the step can mend it, so the run stops at once with what happened and the ways on. A
 // key that is no longer current is refused, as in orStop.
-function stopCheckFailed(context, faults, lead) {
+function stopCheckFailed(context, faults, lead, what = "pb's own check of the tests that use the change") {
   const { path, root, step, key } = context;
   const why = `pb's own check failed, not the work: ${faults[0].why}`;
-  const detail = `${lead} was not judged: ${faults.map(({ why: one }) => one).join("; ")}. This is pb's own check of the tests that use the change, not the step's work, so no retry of the step can mend it, and none was spent. Report it.`;
+  const detail = `${lead} was not judged: ${faults.map(({ why: one }) => one).join("; ")}. This is ${what}, not the step's work, so no retry of the step can mend it, and none was spent. Report it.`;
   const options = [
     "Report it to whoever looks after Pairing Buddy, with the full text from /pb-report.",
     `If a runner in .pairingbuddy/test-config.json is wrong (its command, its timeout_seconds, how it takes files: files_form), fix it or ask the session to run pb config propose, then type ${humanCommand(root, "accept")}.`,

@@ -115,6 +115,31 @@ const BUILD_STOPS = [
     first: (repo) => runScript(STAGE_SCRIPT, { ...stageArgs(1), agent: agents(repo, stand(repo, greenWithHelper(repo, "the change\n")).act) }),
   },
   {
+    kind: "a RED failing for the wrong reason (its file does not load) past its tries",
+    code: "step-failed",
+    first: (repo) => {
+      const s = stand(repo, {
+        "implement-tests": (id) => {
+          if (id !== "t0") return undefined;
+          repo.write("tests/a.mjs", "real t0 BROKEN\nplaceholder t1\n");
+          repo.write("tests/helper.mjs", "export const help = 1;\n");
+          return { commit_subject: "cover t0", files_changed: ["tests/a.mjs", "tests/helper.mjs"] };
+        },
+      });
+      return runScript(STAGE_SCRIPT, { ...stageArgs(1), agent: agents(repo, s.act) });
+    },
+  },
+  {
+    kind: "pb's call of the test alone failing at RED (check-failed)",
+    code: "check-failed",
+    first: (repo) => {
+      repo.outcomes({ byContent: { t0: ["the change"], t1: ["the change"] }, selectedExit: 3 });
+      return runScript(STAGE_SCRIPT, { ...stageArgs(1), agent: agents(repo, stand(repo).act) });
+    },
+    // The human mends the runner's config, as the stop's option says.
+    human: (repo) => repo.outcomes({ byContent: { t0: ["the change"], t1: ["the change"] } }),
+  },
+  {
     kind: "a change no step listed (uncommitted)",
     code: "uncommitted",
     first: (repo) => {

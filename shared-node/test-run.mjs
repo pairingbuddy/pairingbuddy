@@ -243,6 +243,13 @@ export function filePlans(config, files, root) {
   });
 }
 
+// The run of one test's own file, by the test's runner in a form it takes: what pb asks when a run of the test alone
+// cannot be read (it failed naming no test). Its runner's whole run when the runner takes no file.
+export function ownFilePlan(config, { runner_id: id, test_file: file }, root) {
+  const runner = checkedRunner(config, id);
+  return runnerFilePlans(runner, [file], config.runners[id].file_pattern, root)[0];
+}
+
 // The whole run of a runner, in the form pb's full suite uses: the form pb trusts when a run of named files cannot be read.
 export function wholeRunnerPlan(config, id, root) {
   const runner = checkedRunner(config, id);
@@ -577,10 +584,30 @@ const isNodeTestArgv = (argv) => basename(argv[0] ?? "") === "node" && argv.incl
 // Why a selected run that exited 0 ran no test, or null when it did or the output cannot tell. node --test exits 0 when
 // --test-name-pattern matches nothing, counting the file itself as one passing test, so the test must be named as passing
 // (spec "✔ name" or TAP "ok N - name"). pytest's no-test exit 5 is no pass already, and the mod helper exits 1 itself.
+// Any other runner that says it ran no test passes nothing either: "0 tests ran" is no pass (jest, vitest, go, bun, a
+// runner of its own).
 export function ranNoTest({ argv }, { exitCode, excerpt }, { test_function: name }) {
-  if (exitCode !== 0 || !isNodeTestArgv(argv)) return null;
+  if (exitCode !== 0) return null;
+  const text = String(excerpt ?? "");
+  if (!isNodeTestArgv(argv)) {
+    const said = NO_TEST_RAN.find((pattern) => pattern.test(text));
+    return said === undefined ? null : `its runner passed saying it ran no test ("${said.exec(text)[0].trim()}"), so ${name} did not run`;
+  }
   const passed = new RegExp(`^\\s*(?:✔|ok \\d+ -) ${escapedPattern(name)}(?:\\s\\(|\\s*$)`, "m");
-  return passed.test(String(excerpt ?? "")) ? null : `its selector matched none: node --test passed without running ${name}`;
+  return passed.test(text) ? null : `its selector matched none: node --test passed without running ${name}`;
+}
+
+// How runners say a run ran no test while exiting 0.
+const NO_TEST_RAN = [/^\s*ℹ tests 0\b/m, /\bno tests? (?:ran|found|to run|were found)\b/i, /\bno test files(?: found)?\b/i, /\bTests:\s+0 total\b/, /\bRan 0 tests?\b/, /^\s*0 tests?(?: passed)?\s*$/m];
+
+// ---------- a test that fails for the wrong reason ----------
+
+// Whether a failing run speaks for the test: the runner names it as failing, or names it in its output while it exits
+// with a failure code. A run that fails without naming it (a file that does not load, a syntax error, a call the runner
+// does not take) fails for some other reason than the test's assertion.
+export function namesTest({ failures = [], excerpt }, { test_function: name }) {
+  if (failures.some((line) => line.includes(name))) return true;
+  return String(excerpt ?? "").includes(name);
 }
 
 // ---------- a run of named files that ran no test ----------
