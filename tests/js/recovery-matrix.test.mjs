@@ -140,6 +140,16 @@ const BUILD_STOPS = [
     human: (repo) => repo.outcomes({ byContent: { t0: ["the change"], t1: ["the change"] } }),
   },
   {
+    kind: "a runner that names no test (runner-names-no-test)",
+    code: "runner-names-no-test",
+    first: (repo) => {
+      repo.outcomes({ byContent: { t0: ["the change"], t1: ["the change"] }, quiet: true });
+      return runScript(STAGE_SCRIPT, { ...stageArgs(1), agent: agents(repo, stand(repo).act) });
+    },
+    // The human sets a reporter that names failing tests, as the stop's option says.
+    human: (repo) => repo.outcomes({ byContent: { t0: ["the change"], t1: ["the change"] } }),
+  },
+  {
     kind: "a change no step listed (uncommitted)",
     code: "uncommitted",
     first: (repo) => {

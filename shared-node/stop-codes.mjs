@@ -28,8 +28,12 @@ export const UNCOMMITTED = "uncommitted";
 // run past the runner's timeout naming no test, a runner error naming no test even in its whole run. No retry of the step
 // mends that, so the run stops at once and spends no try (2026-12-05).
 export const CHECK_FAILED = "check-failed";
+// A runner whose output never names a test, failing or not: pb cannot tell a test that fails for the wrong reason from
+// one that fails on its assertion, so a RED it cannot judge stops at once as a config problem, spending no try. The fix is
+// the runner's reporter in test-config.json, often proposed (shared-node/runner-names.mjs).
+export const RUNNER_NAMES_NO_TEST = "runner-names-no-test";
 // The views' own stop: no ledger holds it. They read it from the marker hooks/gate-watch.mjs leaves (shared-node/gate-off.mjs).
 export const GATE_OFF = "gate-off";
 // The views' stop for a pb verb that failed with a bug in pb: no ledger holds it (shared-node/crash.mjs).
 export const PB_CRASH = "pb-crash";
-export const STOP_CODES = [PB_CRASH, MISSING_ARTIFACT, UNCOMMITTED, CHECK_FAILED, COMMIT_PLAN_UNUSABLE, COMMIT_FAILED, NO_SELECTOR_TEMPLATE, HUMAN_STOPPED, RED_PASSES, PR_LABEL_MISSING, GATE_OFF, ...Object.keys(STAGE_STOP_REASONS)];
+export const STOP_CODES = [PB_CRASH, MISSING_ARTIFACT, UNCOMMITTED, CHECK_FAILED, RUNNER_NAMES_NO_TEST, COMMIT_PLAN_UNUSABLE, COMMIT_FAILED, NO_SELECTOR_TEMPLATE, HUMAN_STOPPED, RED_PASSES, PR_LABEL_MISSING, GATE_OFF, ...Object.keys(STAGE_STOP_REASONS)];

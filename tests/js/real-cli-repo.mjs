@@ -33,7 +33,8 @@ export const git = (dir, ...args) => execFileSync("git", args, { cwd: dir, encod
 // A failing test prints the message set for it, so two failures can look the same or differ.
 const FAKE_TESTS = `
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
-const picked = process.argv.slice(2);
+const picked = process.argv.slice(2).filter((word) => word !== "-rfE");
+const shortSummary = process.argv.includes("-rfE");
 const [selected] = picked;
 appendFileSync(${JSON.stringify(RUNS)}, JSON.stringify(picked.length > 1 ? picked.join(" ") : selected) + "\\n");
 let outcomes = JSON.parse(readFileSync(".git/outcomes.json", "utf8"));
@@ -58,7 +59,12 @@ delete outcomes.marks;
 delete outcomes.noTestsIn;
 const readText = (path) => { try { return readFileSync(path, "utf8"); } catch { return ""; } };
 // A test file holding BROKEN does not load: every run of it fails naming no test, as a syntax error does.
-if (readText("tests/a.mjs").includes("BROKEN")) { console.log("SyntaxError: Unexpected identifier 'BROKEN' in tests/a.mjs:1"); process.exit(1); }
+// node --test lists such a file as a failing test of its own name.
+if (readText("tests/a.mjs").includes("BROKEN")) { console.log("SyntaxError: Unexpected identifier 'BROKEN' in tests/a.mjs:1"); console.log("✖ tests/a.mjs"); process.exit(1); }
+// quiet: the runner names no test, failing or not, as a reporter that prints only counts does; a run given -rfE (pytest's
+// short summary of failures and errors) names its failing tests again.
+const quiet = outcomes.quiet === true && !shortSummary;
+delete outcomes.quiet;
 // selectedExit: a run of one test (file::name) exits with this code and names nothing, as a call the runner does not
 // take does; a run of the file is as usual. zeroSelected: a run of one test passes saying it ran none.
 const selectedExit = outcomes.selectedExit;
@@ -94,10 +100,12 @@ if (picked.length > 0 && picked.every((one) => noTestsIn.includes(one))) {
   console.log("ℹ tests " + picked.length);
   process.exit(0);
 }
-console.log("ran " + selected);
-for (const [name, code] of Object.entries(outcomes)) if (code === 0 && marks && (selected === undefined || picked.some((one) => name.startsWith(one)))) console.log("✔ " + name);
-for (const [name, code] of Object.entries(outcomes)) if (code !== 0 && (selected === undefined || picked.some((one) => name.startsWith(one)))) {
-  if (marks) console.log("✖ " + name);
+if (!quiet) console.log("ran " + selected);
+const failingHere = Object.entries(outcomes).filter(([name, code]) => code !== 0 && (selected === undefined || picked.some((one) => name.startsWith(one))));
+if (quiet && failingHere.length > 0) console.log(failingHere.length + " failing");
+for (const [name, code] of Object.entries(quiet ? {} : outcomes)) if (code === 0 && marks && (selected === undefined || picked.some((one) => name.startsWith(one)))) console.log("✔ " + name);
+for (const [name, code] of Object.entries(quiet ? {} : outcomes)) if (code !== 0 && (selected === undefined || picked.some((one) => name.startsWith(one)))) {
+  if (marks || shortSummary) console.log((shortSummary ? "FAILED " : "✖ ") + name);
   console.log(messages[name] ?? ("AssertionError: " + name + " failed"));
 }
 if (selected === undefined) process.exit(Object.values(outcomes).some((code) => code !== 0) ? 1 : 0);

@@ -57,7 +57,8 @@ import { missingLabels, missingLabelText } from "../shared-node/pr-labels.mjs";
 import { addAllowedFolder, allowedFolders, isInside, removeAllowedFolder } from "../shared-node/allowed-folders.mjs";
 import { allowLeak, leakRefusalText, outgoingFindings, pendingLeaks } from "../shared-node/leak-check.mjs";
 import { HOME_REPO_FILE, authorEmails, crossRepo, homeRepoOf, identityOf } from "../shared-node/repo-boundary.mjs";
-import { ATTEMPT_CAP, CHECK_FAILED, COMMIT_FAILED, COMMIT_PLAN_UNUSABLE, MISSING_ARTIFACT, NO_SELECTOR_TEMPLATE, PR_LABEL_MISSING, RED_PASSES, STAGE_STOP_REASONS, UNCOMMITTED } from "../shared-node/stop-codes.mjs";
+import { keepRunnerNames, namingRunArgs, runNamesTests, runnerNames } from "../shared-node/runner-names.mjs";
+import { ATTEMPT_CAP, CHECK_FAILED, RUNNER_NAMES_NO_TEST, COMMIT_FAILED, COMMIT_PLAN_UNUSABLE, MISSING_ARTIFACT, NO_SELECTOR_TEMPLATE, PR_LABEL_MISSING, RED_PASSES, STAGE_STOP_REASONS, UNCOMMITTED } from "../shared-node/stop-codes.mjs";
 import { refusalSummary, runSummary } from "../shared-node/run-summary.mjs";
 import { withUnitStatusMark } from "../shared-node/unit-status-mark.mjs";
 import { failedTheSameWay } from "../shared-node/failure-signature.mjs";
@@ -1222,15 +1223,22 @@ function configPropose(args) {
   if (!existsSync(join(root, ".pairingbuddy", "run"))) throw new Refusal(`no run or unit is open, so ${file} is not pinned: edit .pairingbuddy/${file} directly`);
   // git-config's old value is the one in force, a default included; test-config has no defaults.
   const current = file === "git-config.json" ? loadGitConfigOrRefuse(root) : JSON.parse(readFileSync(join(root, ".pairingbuddy", file), "utf8"));
-  const proposed = parsedValue(value);
+  const proposal = addProposal(root, file, key, parsedValue(value), reason, current);
+  return { ok: true, proposal, apply: proposal.lines.apply, refuse: proposal.lines.refuse, next: "Show the human the file, key, old and new value and the reason, with both lines. Then go on with the run on the config as it stands: nothing waits for their answer but the publish gate, and an applied change takes effect at the next check run" };
+}
+
+// A proposal on file's key, for the human to apply or refuse. One already pending with the same key and value stands.
+function addProposal(root, file, key, proposed, reason, current) {
   proposedFile(root, file, key, proposed); // refuses a change the file would not accept
   const proposals = readProposals(root);
+  const same = proposals.find((one) => one.status === "pending" && one.file === file && one.key === key && JSON.stringify(one.new) === JSON.stringify(proposed));
+  if (same !== undefined) return same;
   const n = proposals.length + 1;
   const typed = (action) => humanCommand(root, `config ${action} ${n}`);
   // The lines and the time ride on the record, so the views show the wait and what to type while it stands.
   const proposal = { n, file, key, old: valueAt(current, key) ?? null, new: proposed, reason, status: "pending", at: new Date().toISOString(), lines: { apply: typed("apply"), refuse: typed("refuse") } };
   writeProposals(root, [...proposals, proposal]);
-  return { ok: true, proposal, apply: typed("apply"), refuse: typed("refuse"), next: "Show the human the file, key, old and new value and the reason, with both lines. Then go on with the run on the config as it stands: nothing waits for their answer but the publish gate, and an applied change takes effect at the next check run" };
+  return proposal;
 }
 
 // pb human config apply|refuse <n>: the human's answer to proposal n. Apply writes the change and pins the new file in
@@ -1455,8 +1463,11 @@ async function runTests(args) {
   const run = { ...(await (kind === null ? suiteRecord(plans, root, stage) : settledSuiteRecord(plans, root, stage, kind === "full" ? notInBaseline(tests?.baseline) : undefined))), ...selection, head, ...(tree === null ? {} : { tree }) };
   const record = kind === "full" ? judgedRecord(run, tests?.baseline) : run;
   updateLedger(path, (ledger) => ({ ...ledger, tests: { ...ledger.tests, [key]: record } }));
+  // The first use of the config: whether each runner names its failing tests, kept, with a reporter proposed for one that
+  // does not (a RED it cannot judge then stops as a config problem, not as the step's).
+  const unnamed = kind === null ? [] : keptRunnerNamings(root, configHash, run.runs ?? []);
   // The baseline says up front what already fails, a runner that could not start named broken, so it is seen once at task start.
-  return { ok: true, key, ...record, ...(kind === "baseline" ? { alreadyFailing: baselineFailures(record) } : {}), ...(healed === null ? {} : { putAway: healed }) };
+  return { ok: true, key, ...record, ...(kind === "baseline" ? { alreadyFailing: baselineFailures(record) } : {}), ...(healed === null ? {} : { putAway: healed }), ...(unnamed.length === 0 ? {} : { runnersNameNoTest: unnamed }) };
 }
 
 function parseCheckpoint(args) {
@@ -2018,7 +2029,74 @@ async function judgedCycleRun(context, config, row, step, test, run, head) {
   }
   if (step === "green") return { fileRun };
   recordCycleRun(context, row, { ...cycleRun(run, false), head, fileRun });
+  // Only a runner that names its tests can say this test fails for the wrong reason; one that names none is the config's.
+  if (!(await runnerNamesItsTests(context, config, row, [run, again]))) stopRunnerNamesNoTest(context, config, row, run);
   throw new Refusal(wrongReason(row, run, again));
+}
+
+// Whether the row's runner names its tests: from these runs, else as kept for this config, else from its whole run once.
+async function runnerNamesItsTests({ root, ledger }, config, row, runs) {
+  const id = row.runner_id;
+  const said = runs.map(runNamesTests);
+  if (said.includes(true)) {
+    keepRunnerNames(root, ledger.configHash, id, true, "a failing run named its tests");
+    return true;
+  }
+  const kept = runnerNames(root, ledger.configHash, id);
+  if (kept !== null) return kept;
+  const whole = await tolerantRun(wholeRunnerPlan(config, id, root), root);
+  const named = runNamesTests(whole);
+  if (named === null) return true;
+  keepRunnerNames(root, ledger.configHash, id, named, `its whole run (\`${whole.argv.join(" ")}\`) failed ${named ? "naming tests" : "naming none"}`);
+  return named;
+}
+
+// Each runner's naming, read off a full or baseline run: kept, with a reporter proposed for a runner that names none.
+// Returns the runners that name none, each with its proposal if pb knows one.
+function keptRunnerNamings(root, configHash, runs) {
+  const config = readTestConfig(root, configHash);
+  const unnamed = [];
+  for (const run of runs) {
+    const said = runNamesTests(run);
+    if (said === null || !Object.hasOwn(config.runners, run.runner)) continue;
+    keepRunnerNames(root, configHash, run.runner, said, `a ${said ? "failing run named its tests" : "failing run named none"}`);
+    if (!said) unnamed.push({ runner: run.runner, ...proposalFor(root, config, run.runner, run.argv) });
+  }
+  return unnamed;
+}
+
+// A reporter that names failing tests, proposed through pb config propose, when pb knows the runner. {} when not.
+function proposalFor(root, config, id, argv) {
+  const args = namingRunArgs(argv, config.runners[id].run_args ?? []);
+  if (args === null) return {};
+  try {
+    const current = JSON.parse(readFileSync(join(root, ".pairingbuddy", "test-config.json"), "utf8"));
+    return { proposal: addProposal(root, "test-config.json", `runners.${id}.run_args`, args, `runner ${id} names no failing test, so pb cannot tell a test that fails for the wrong reason from one that fails on its assertion`, current) };
+  } catch (e) {
+    if (e instanceof Refusal) return {};
+    throw e;
+  }
+}
+
+// A RED pb cannot judge because its runner names no test is the config's problem: the run stops at once, spending no try,
+// with the reporter fix proposed when pb knows the runner.
+function stopRunnerNamesNoTest(context, config, row, run) {
+  const { path, root, step, key } = context;
+  const id = row.runner_id;
+  const { proposal } = proposalFor(root, config, id, run.argv);
+  const why = `runner ${id} never names its tests, so pb cannot judge RED for test ${row.test_id}`;
+  const detail = `RED for test ${row.test_id} failed (exit ${run.exitCode}) without naming it, and runner ${id} names no test even in a failing run (\`${run.argv.join(" ")}\`), so pb cannot tell a test that fails on its assertion from one that fails for another reason. This is the runner's config in .pairingbuddy/test-config.json, not the step's work, so no try was spent.`;
+  const options = [
+    ...(proposal === undefined
+      ? [`Set runner ${id}'s reporter in .pairingbuddy/test-config.json so a failing run names the failing test (its run_args), or ask the session to run pb config propose, then type ${humanCommand(root, "accept")}.`]
+      : [`pb proposed run_args ${JSON.stringify(proposal.new)} for runner ${id}, so a failing run names its tests: type ${proposal.lines.apply} to apply it, or ${proposal.lines.refuse} and set the reporter yourself.`]),
+    "Then tell the session to run pb stage fail, then pb status --action. The stage runs again and keeps every test already done.",
+  ];
+  updateLedger(path, (ledger) => {
+    if (step !== undefined && key !== undefined) assertCurrentKey(step, key, ledger);
+    return { ...ledger, stop: ledger.stop ?? { reason: `${RUNNER_NAMES_NO_TEST}: ${why}`, seq: ledger.seq + 1, code: RUNNER_NAMES_NO_TEST, why, detail, options, output: String(run.excerpt ?? "").slice(-1500) } };
+  });
+  throw new Refusal(`the run stopped: ${why}. ${detail}`);
 }
 
 // The refusal for a test that fails for another reason than its assertion: the error, so the next try mends the test.

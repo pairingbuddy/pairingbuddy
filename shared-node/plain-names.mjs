@@ -72,6 +72,7 @@ const PLAIN_NAMES = {
   "pb-crash": "pb hit a bug of its own",
   "uncommitted": "changes were left out of the commits",
   "check-failed": "pb's own test check failed",
+  "runner-names-no-test": "a test runner that never names its tests",
   // task types
   "config_change": "config change",
   "bug_fix": "bug fix",
