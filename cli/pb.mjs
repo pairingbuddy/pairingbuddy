@@ -960,7 +960,8 @@ function humanAdopt(args) {
     if (result) failedStage = { stage: result.failed.stage, attempt: result.failed.attempt, nextAttempt: result.failed.nextAttempt };
     return { ...(result?.ledger ?? ledger), owner: UNOWNED };
   });
-  return { ok: true, adopted: true, previousOwner: owner.sessionId, failedStage };
+  const healed = failedStage === null ? null : putAwayGivenUp(root, path);
+  return { ok: true, adopted: true, previousOwner: owner.sessionId, failedStage, ...(healed === null ? {} : { putAway: healed }) };
 }
 
 // Records that the human has seen this task's config diff. It lives in the task's ledger, so it goes with the task.
@@ -1444,6 +1445,8 @@ function testPlans(kind, config, root, stage) {
 async function runTests(args) {
   const kind = runKind(args);
   const { root, path } = runLedgerPath();
+  // A suite run on a given-up attempt's leftovers says nothing about the work: they go first.
+  const healed = kind === "baseline" ? null : putAwayGivenUp(root, path);
   const { configHash, stage, tests } = readLedger(path);
   const { key, plans, selection } = testPlans(kind, readTestConfig(root, configHash), root, stage);
   const head = headOf(root);
@@ -1453,7 +1456,7 @@ async function runTests(args) {
   const record = kind === "full" ? judgedRecord(run, tests?.baseline) : run;
   updateLedger(path, (ledger) => ({ ...ledger, tests: { ...ledger.tests, [key]: record } }));
   // The baseline says up front what already fails, a runner that could not start named broken, so it is seen once at task start.
-  return { ok: true, key, ...record, ...(kind === "baseline" ? { alreadyFailing: baselineFailures(record) } : {}) };
+  return { ok: true, key, ...record, ...(kind === "baseline" ? { alreadyFailing: baselineFailures(record) } : {}), ...(healed === null ? {} : { putAway: healed }) };
 }
 
 function parseCheckpoint(args) {
@@ -2492,14 +2495,18 @@ function assertMayCommit(step, key, ledger, root) {
 async function checkpoint(args) {
   const { step, key } = parseCheckpoint(args);
   const { root, path } = runLedgerPath();
+  assertMayCommit(step, key, readLedger(path), root);
+  // A given-up attempt's leftovers go before any check: no test passes on them, and no commit trips on them.
+  const healed = putAwayGivenUp(root, path);
   const ledger = readLedger(path);
-  const branch = assertMayCommit(step, key, ledger, root);
+  const branch = currentBranch(root);
   try {
     const done = await CHECKPOINT_FLOWS[step]({ step, key, root, path, ledger, branch });
     noteRefusal(path, step, key, null);
-    return done;
+    return healed === null ? done : { ...done, putAway: healed };
   } catch (e) {
     if (!(e instanceof Refusal || e instanceof CheckpointRefused)) throw e;
+    e.message += putAwayText(healed);
     if (e instanceof OutsideStepScope && SCOPED_STEPS.has(step)) e.message += undoneText(putAwayTries({ step, key, root, path, ledger, branch }, e.paths));
     if (PUT_AWAY_WHEN_REFUSED.has(step)) e.message += undoneText(putAwayTries({ step, key, root, path, ledger, branch }, pathsOfArtifact(root, key)));
     const blocked = noteRefusal(path, step, key, e.message, BLOCKER_STEPS.has(step) ? returnAmbiguity(root, key) : "");
@@ -2625,6 +2632,7 @@ function assertStageActive(ledger, verb) {
 async function stageFinish(args) {
   assertNoArgs(args, "stage finish");
   const { root, path } = runLedgerPath();
+  putAwayGivenUp(root, path);
   const active = readLedger(path);
   // A second finish of the stage that just finished says so and changes nothing: a stage whose runner relay came back
   // unreadable asks again rather than guess, and a stage that ended is not stopped for it.
@@ -2676,26 +2684,47 @@ async function stageFinish(args) {
 // the session would commit it by hand (Task 115d, 2026-12-01). One a step listed is that step's work, which its own commit
 // missed (a retry that dropped it from its list): pb commits it here once the tests that use it pass. One no step listed
 // may be the human's, so pb never commits it: the run stops and names it.
+// A change only a given-up attempt listed is put away first: pb knows it is its own, so it never asks (putAwayGivenUp).
 async function settleUncommitted(root, path) {
+  putAwayGivenUp(root, path);
   const { stage } = readLedger(path);
   const { claimed, unclaimed } = uncommittedChanges(root, path, stage);
-  if (unclaimed.length > 0) {
-    const w = theseOrThis(unclaimed);
-    stopUncommitted(path, {
-      why: `${plainName(stage.name)}: ${unclaimed.join(", ")} changed during the run, and no step of this stage listed ${w.it}`,
-      detail: `${unclaimed.join(", ")} changed during the run and ${w.is} not committed, and no step of this stage attempt listed ${w.it}, so pb did not commit ${w.it} and the stage did not finish. pb never commits a change the finishing stage did not claim: it may be yours, or left by an attempt that was given up.`,
-      options: [
-        `If ${w.it} ${w.is} yours, commit ${w.it} yourself or move ${w.it} out of the repo, then tell the session to run pb stage fail, then pb status --action.`,
-        `If ${w.it} ${w.is} not, delete or undo ${w.it}, then tell the session to run pb stage fail, then pb status --action. The stage runs again and keeps every test already done.`,
-      ],
-    });
-  }
+  if (unclaimed.length > 0) stopUncommitted(path, uncommittedWords(root, path, unclaimed, "the stage did not finish"));
   if (claimed.length === 0) return;
   await commitClaimed(root, path, stage, claimed);
 }
 
+// The stop for changes the finishing attempt did not list. It says, per file, which step of the run listed it, if one
+// did, so the human can tell pb's from their own, and that no test was closed on it. pb asks only here: a change from
+// before the run is the human's and is never counted, and one only a given-up attempt listed was already put away.
+function uncommittedWords(root, path, paths, consequence) {
+  const ledger = readLedger(path);
+  const w = theseOrThis(paths);
+  const listers = claimsByStanding(root, ledger).live;
+  const origin = paths.map((one) => {
+    const keys = (listers.get(one) ?? []).filter((key) => !ofAttempt(key, ledger.stage));
+    if (keys.length === 0) return `no step of the run listed ${one}, so pb cannot tell whose it is`;
+    const { stage, attempt, role } = parseKey(keys.at(-1));
+    return `${one} was listed by ${role} in ${plainName(stage)} attempt ${attempt} (${keys.at(-1)}), not by this attempt`;
+  });
+  const tdd = ledger.stage.name === TDD_STAGE;
+  return {
+    why: `${plainName(ledger.stage.name)}: ${paths.join(", ")} changed during the run, and no step of this stage listed ${w.it}`,
+    detail: `${paths.join(", ")} changed during the run and ${w.is} not committed, and no step of this stage attempt listed ${w.it}, so pb did not commit ${w.it} and ${consequence}. ${origin.join("; ")}. pb closed no test while ${w.it} ${w.was} in the tree: a step is refused while a change no step listed is there${tdd ? ", and the build's next attempt runs every test already done again first" : ""}.`,
+    options: [
+      `If ${w.it} ${w.is} yours, commit ${w.it} yourself or move ${w.it} out of the repo, then tell the session to run pb stage fail, then pb status --action.`,
+      `If ${w.it} ${w.is} not, delete or undo ${w.it}, then tell the session to run pb stage fail, then pb status --action. The stage runs again and keeps every test already done.`,
+    ],
+  };
+}
+
+// The build's next attempt runs its closed tests again first: one may have passed with the change there.
 function stopUncommitted(path, { why, detail, options, output }) {
-  updateLedger(path, (ledger) => ({ ...ledger, stop: ledger.stop ?? { reason: `${UNCOMMITTED}: ${why}`, seq: ledger.seq + 1, code: UNCOMMITTED, why, detail, options, ...(output === undefined ? {} : { output }) } }));
+  updateLedger(path, (ledger) => {
+    const closed = Object.values(ledger.tests?.perTest ?? {}).some((entry) => isClosedCycle(entry));
+    const due = closed && ledger.stop === null ? { tests: { ...ledger.tests, recheckDue: { seq: ledger.seq + 1 } } } : {};
+    return { ...ledger, ...due, stop: ledger.stop ?? { reason: `${UNCOMMITTED}: ${why}`, seq: ledger.seq + 1, code: UNCOMMITTED, why, detail, options, ...(output === undefined ? {} : { output }) } };
+  });
   throw new Refusal(`the run stopped: ${why}. ${detail}`);
 }
 
@@ -2782,7 +2811,9 @@ function stageBack(args) {
     back = { from, to: upstream, problem, nextAttempt: nextAttempt(sent, upstream) };
     return sent;
   });
-  return { ok: true, ...back };
+  // The attempt sent back is given up: what only it left uncommitted goes, so the stage it goes back to starts clean.
+  const healed = back.stop === undefined ? putAwayGivenUp(root, path) : null;
+  return { ok: true, ...back, ...(healed === null ? {} : { putAway: healed }) };
 }
 
 // What the stop says when a stage sent back already ran again and still made nothing the next stage can use: it names that stage.
@@ -2870,16 +2901,17 @@ function tddState(args) {
 async function tddRecheck(args) {
   assertNoArgs(args, "tdd recheck");
   const { root, path } = runLedgerPath();
-  const ledger = readLedger(path);
-  assertStageActive(ledger, "recheck");
-  if (ledger.stop !== null) throw new Refusal(`the run has stopped: ${ledger.stop.reason}`);
+  const before = readLedger(path);
+  assertStageActive(before, "recheck");
+  if (before.stop !== null) throw new Refusal(`the run has stopped: ${before.stop.reason}`);
+  const { ledger, healed } = recheckOnCleanTree(root, path);
   const config = readTestConfig(root, ledger.configHash);
   const rows = newestTestRows(root, config, ledger);
   const { failing, text } = await runClosedTests({ root, path, ledger }, config, rows, "recheck");
   if (failing.length === 0) {
     // With no closed test there was no run: the attempt still counts as checked, so pb tdd state stops asking.
-    updateLedger(path, (current) => (current.tests?.recheck?.attempt === current.stage.attempt && current.tests.recheck.stage === current.stage.name ? current : { ...current, tests: { ...current.tests, recheck: { stage: current.stage.name, attempt: current.stage.attempt, passed: true, runs: [] } } }));
-    return { ok: true, reopened: [] };
+    updateLedger(path, (current) => withoutRecheckDue(current.tests?.recheck?.attempt === current.stage.attempt && current.tests.recheck.stage === current.stage.name ? current : { ...current, tests: { ...current.tests, recheck: { stage: current.stage.name, attempt: current.stage.attempt, passed: true, runs: [] } } }));
+    return { ok: true, reopened: [], ...(healed === null ? {} : { putAway: healed }) };
   }
   const { name, attempt } = ledger.stage;
   const again = ledger.tests?.reopened?.stage === name && ledger.tests.reopened.attempt === attempt;
@@ -2896,10 +2928,25 @@ async function tddRecheck(args) {
       const red = covered === undefined ? kept.red : { ...covered, ...kept.red, done: true };
       return [id, { ...kept, red: { ...red, done: true }, reopened: { stage: name, attempt, seq } }];
     }));
-    return { ...current, tests: { ...current.tests, perTest: { ...current.tests.perTest, ...perTest }, reopened: { stage: name, attempt, ids: failing, seq } } };
+    return withoutRecheckDue({ ...current, tests: { ...current.tests, perTest: { ...current.tests.perTest, ...perTest }, reopened: { stage: name, attempt, ids: failing, seq } } });
   });
-  return { ok: true, reopened: failing, evidence: text };
+  return { ok: true, reopened: failing, evidence: text, ...(healed === null ? {} : { putAway: healed }) };
 }
+
+// The tests already done run again only on a tree with nothing in it no standing step listed: a given-up attempt's
+// leftovers are put away first, and a change of unknown origin stops the run rather than let a test pass on it.
+function recheckOnCleanTree(root, path) {
+  const healed = putAwayGivenUp(root, path);
+  const unlisted = unlistedChanges(root, path);
+  if (unlisted.length > 0) stopUncommitted(path, uncommittedWords(root, path, unlisted, "the tests already done cannot run again on it"));
+  return { ledger: readLedger(path), healed };
+}
+
+const withoutRecheckDue = (ledger) => {
+  if (ledger.tests?.recheckDue === undefined) return ledger;
+  const { recheckDue: _done, ...tests } = ledger.tests;
+  return { ...ledger, tests };
+};
 
 // The build's test list: this attempt's, or, before this attempt's placeholders ran (a build sent back runs the check
 // first), the newest earlier attempt's. With none at all, the refusal of this attempt's read stands.
@@ -3016,6 +3063,9 @@ async function mendCheckpoint(context) {
 // A build the safety net sent back for a red suite runs its closed tests first (pb tdd recheck), so the failing ones
 // open before any other step there: a RED's own check of the closed tests would otherwise refuse it for that red.
 function recheckFirst(ledger) {
+  // Leftovers of a given-up attempt were put away, or a change no step listed stopped the build: a test closed while they
+  // were in the tree may have passed on them, so every closed test runs again before anything else.
+  if (ledger.tests?.recheckDue !== undefined) return true;
   const sentBack = (ledger.sentBack ?? []).some(({ to }) => to === TDD_STAGE);
   const recheck = ledger.tests?.recheck;
   return sentBack && !(recheck?.stage === ledger.stage.name && recheck.attempt === ledger.stage.attempt);
@@ -3108,7 +3158,12 @@ function stageFail(args) {
     failed = result.failed;
     return result.ledger;
   });
-  return { ok: true, ...failed, ...(putAway === null ? {} : { putAway }) };
+  // With the attempt failed, whatever only it (or an earlier given-up attempt) listed and left uncommitted goes too, so the
+  // next attempt starts from the last commit: a refused GREEN's code, a fixer's, a crashed step's.
+  const healed = putAwayGivenUp(root, path);
+  const both = [putAway, healed].filter((one) => one !== null);
+  const merged = both.length === 0 ? null : { ref: both.at(-1).ref, paths: [...new Set(both.flatMap(({ paths }) => paths))].sort(), ...(both.length > 1 ? { refs: both.map(({ ref }) => ref) } : {}) };
+  return { ok: true, ...failed, ...(merged === null ? {} : { putAway: merged, said: `The edits the failed attempt left were put away and kept at ${merged.ref} (git diff HEAD ${merged.ref} shows them): ${merged.paths.join(", ")}. The tree is back at the last commit.` }) };
 }
 
 // A human may commit while the run is stopped, say to clear what stopped it. When the stop is cleared, those commits
@@ -4618,6 +4673,65 @@ function pathsOfArtifact(root, key) {
 
 // ---------- what a run leaves uncommitted (shared-node/leftovers.mjs) ----------
 
+// The paths the run's returns list, split by whether their attempt stands: live (an attempt still standing, the active one
+// with its refused tries too) or voided (an attempt that failed, or that a later attempt replaced), each with the keys that
+// list it.
+function claimsByStanding(root, ledger) {
+  const live = new Map();
+  const voided = new Map();
+  let names;
+  try {
+    names = readdirSync(artifactsDirOf(root)).filter((name) => name.endsWith(".json"));
+  } catch {
+    return { live, voided };
+  }
+  for (const name of names) {
+    const key = name.slice(0, -".json".length);
+    let parts;
+    let listed;
+    try {
+      parts = parseKey(key);
+      listed = pathsOfArtifact(root, key);
+    } catch {
+      continue;
+    }
+    const given = isVoidedAttempt(ledger, parts.stage, parts.attempt);
+    const into = given ? voided : live;
+    for (const one of listed) into.set(one, [...(into.get(one) ?? []), key]);
+  }
+  return { live, voided };
+}
+
+// A change made during the run, still uncommitted, that only a given-up attempt's returns list is no live step's work: pb
+// gave up on that attempt, so pb puts the change away itself (kept under a rollback ref, git diff HEAD <ref> shows it) and
+// never asks the human whose it is. Every test closed while it may have been there runs again before the build ends.
+// Live case, Task 115d2 (2026-12-05): a GREEN refused past its tries left cli/pb.mjs and shared-node/unit-worktree.mjs in
+// the tree, pb stage fail kept them, the next attempt recorded a test covered on them, and the build stopped "uncommitted"
+// asking the human about a file pb's own given-up attempt had listed. Returns { ref, paths, from } or null.
+function putAwayGivenUp(root, path) {
+  const ledger = readLedger(path);
+  // Only a run with a given-up attempt has anything to put away: a run whose attempts all stand reads nothing more.
+  if (!(ledger.stages ?? []).some(({ name, attempt }) => isVoidedAttempt(ledger, name, attempt)) && !isVoidedAttempt(ledger, ledger.stage.name, ledger.stage.attempt)) return null;
+  const at = treeAtOf(root, path, { keep: false });
+  if (at === null) return null;
+  const changed = changedSince(dirtyOids(root), at);
+  if (changed.length === 0) return null;
+  const { live, voided } = claimsByStanding(root, ledger);
+  const paths = changed.filter((one) => voided.has(one) && !live.has(one));
+  if (paths.length === 0) return null;
+  const from = [...new Set(paths.flatMap((one) => voided.get(one)))].sort((a, b) => parseKey(a).attempt - parseKey(b).attempt || a.localeCompare(b));
+  const { ref } = rollbackUncommitted(root, { key: from.at(-1), prefix: rollbackPrefix(currentBranch(root), parseKey(from.at(-1)).stage), paths });
+  const attempts = [...new Set(from.map((key) => { const { stage, attempt } = parseKey(key); return `${plainName(stage)} attempt ${attempt}`; }))];
+  updateLedger(path, (current) => {
+    const seq = current.seq + 1;
+    const closed = Object.values(current.tests?.perTest ?? {}).some((entry) => isClosedCycle(entry));
+    return { ...current, leftovers: [...(current.leftovers ?? []), { ref, paths, from, seq }], ...(closed ? { tests: { ...current.tests, recheckDue: { seq, ref } } } : {}) };
+  });
+  return { ref, paths, from, attempts };
+}
+
+const putAwayText = (healed) => (healed === null ? "" : ` pb put away what its given-up ${healed.attempts.join(", ")} left in the tree (${healed.paths.join(", ")}), kept at ${healed.ref} (git diff HEAD ${healed.ref} shows it).`);
+
 // Every path a return of this run lists in files_changed, refused tries' returns too: a step that listed a file owns it.
 // With a stage attempt, only that attempt's returns: what pb stage finish commits is the finishing attempt's own work.
 function claimedPaths(root, attempt = null) {
@@ -4647,11 +4761,13 @@ function ofAttempt(key, { name, attempt }) {
 
 // What the run accounts as no step's change: the tree pb run open found. A run opened before pb kept it takes the tree as
 // this call finds it, less every path a step listed, which stays the step's. null: too many dirty paths to keep a record.
-function treeAtOf(root, path) {
+// keep false: only read, as a verb that must leave the ledger alone when it refuses (pb test) does.
+function treeAtOf(root, path, { keep = true } = {}) {
   const kept = readLedger(path).tree;
   if (kept !== undefined) return kept.at;
   const claimed = claimedPaths(root);
   const found = Object.fromEntries(Object.entries(dirtyOids(root)).filter(([listed]) => !claimed.has(listed)));
+  if (!keep) return (treeRecord(found) ?? { at: null }).at;
   updateLedger(path, (current) => (current.tree !== undefined ? current : { ...current, tree: treeRecord(found) ?? { at: null } }));
   return readLedger(path).tree.at;
 }
@@ -4664,6 +4780,14 @@ function uncommittedChanges(root, path, attempt = null) {
   const claimed = claimedPaths(root, attempt);
   const changed = changedSince(dirtyOids(root), at);
   return { claimed: changed.filter((listed) => claimed.has(listed)), unclaimed: changed.filter((listed) => !claimed.has(listed)) };
+}
+
+// The changes made during the run, not committed yet, that no standing attempt's step listed.
+function unlistedChanges(root, path) {
+  const at = treeAtOf(root, path);
+  if (at === null) return [];
+  const { live } = claimsByStanding(root, readLedger(path));
+  return changedSince(dirtyOids(root), at).filter((one) => !live.has(one));
 }
 
 // The verbs that run the project's tests: what a test run writes (a coverage or cache file the repo does not ignore) is no
@@ -4706,8 +4830,9 @@ const theseOrThis = (paths) => (paths.length === 1 ? { it: "it", is: "is", was: 
 
 // A step's change it did not list never lands in its commit and would stay uncommitted to the task's end, so the step is
 // refused and told to list it or put it back. A file a step listed, on any try, is that step's: a retry builds on it.
+// Only a standing attempt's list counts: what a given-up attempt alone listed is put away (putAwayGivenUp), never built on.
 function assertNoUnlistedChange(root, path) {
-  const { unclaimed } = uncommittedChanges(root, path);
+  const unclaimed = unlistedChanges(root, path);
   if (unclaimed.length === 0) return;
   const w = theseOrThis(unclaimed);
   throw new Refusal(`${unclaimed.join(", ")} changed during the run and ${w.is} not listed by any step, so nothing was committed, and ${w.it} would stay uncommitted. If this step changed ${w.it} for the task, list ${w.it} in files_changed. If not, put ${w.it} back as ${w.it} ${w.was}. If the human changed ${w.it}, say so in ambiguity and leave ${w.it} as ${w.is}`);

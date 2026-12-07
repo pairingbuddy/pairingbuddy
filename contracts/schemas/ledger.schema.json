@@ -980,6 +980,40 @@
           }
         }
       }
+    },
+    "leftovers": {
+      "description": "What pb put away of its own given-up stage attempts (failed, or replaced by a later attempt): changes made during the run, uncommitted, that only such an attempt's returns listed. Each kept under a rollback ref, never asked of the human.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "ref",
+          "paths",
+          "from",
+          "seq"
+        ],
+        "properties": {
+          "ref": {
+            "type": "string"
+          },
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "from": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "seq": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false
+      }
     }
   }
 }
