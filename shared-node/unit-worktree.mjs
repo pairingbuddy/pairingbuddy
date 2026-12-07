@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { dirname } from "node:path";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { PrLintRunRefused, readUnit } from "./pr-lint-run.mjs";
 
 // The worktree the open unit records, or null when no unit is open, its record is unreadable, or it was opened the old way.
@@ -18,8 +19,25 @@ export const resolveRunDirectory = (root) => unitWorktreeOf(root) ?? root;
 
 // The root checkout the directory belongs to: the directory itself in a plain checkout, the main checkout from a linked worktree.
 export const rootCheckoutOf = (dir) => {
-  const common = execFileSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd: dir, encoding: "utf8" }).trim();
-  return dirname(common);
+  try {
+    const common = execFileSync("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+    return dirname(common);
+  } catch (e) {
+    const unregistered = unregisteredWorktreeRoot(dir);
+    if (unregistered === null) throw e;
+    return unregistered;
+  }
+};
+
+// The root checkout a worktree names in its .git file when git already unregistered it (the file points at a gitdir
+// <root>/.git/worktrees/<name> that is gone), or null when the directory is not such a leftover.
+const unregisteredWorktreeRoot = (dir) => {
+  try {
+    const match = readFileSync(join(dir, ".git"), "utf8").match(/^gitdir:\s*(.+)$/m);
+    return match === null ? null : dirname(dirname(dirname(match[1].trim())));
+  } catch {
+    return null;
+  }
 };
 
 // Removes a unit's worktree. Without --force git refuses a worktree with changes, so a dirty one stays (the branch stays
