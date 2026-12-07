@@ -46,6 +46,8 @@ const marks = outcomes.marks === true;
 const noTestsIn = outcomes.noTestsIn ?? [];
 // flips: tests that fail on their first run, pass on the next, and so on, on the same tree (a flaky test).
 const flips = outcomes.flips ?? [];
+// oddExit: every run exits 3 naming no test, as a runner pb calls wrongly does: pb's own check failed, not the code.
+if (outcomes.oddExit === true) { console.log("usage: fake <file>"); process.exit(3); }
 // junk: a file every run writes, as a coverage or cache file the repo does not ignore.
 if (typeof outcomes.junk === "string") writeFileSync(outcomes.junk, "written by a test run\\n");
 delete outcomes.junk;

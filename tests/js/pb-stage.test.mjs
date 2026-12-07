@@ -964,22 +964,13 @@ describe("a checkpoint orphaned by stage fail", { concurrency: 4 }, () => {
     writeFileSync(join(repo.dir, ".git", "hold"), "");
     const orphan = await heldCheckpoint(repo, "docs", firstKey);
     const docsKey = restartAtTwo(repo, plugin, NET, "update-documentation");
+    // The void attempt's edit was left in the tree. Only that given-up attempt listed it, so pb stage fail put it away
+    // itself (kept under a rollback ref) and never asks the human whose it is.
+    assert.notEqual(readFileSync(join(repo.dir, "a.txt"), "utf8"), "changed\n", "a.txt is back at the last commit");
+    assert.ok((repo.ledger().leftovers ?? []).some(({ paths }) => paths.includes("a.txt")), JSON.stringify(repo.ledger().leftovers));
     ok(repo, "checkpoint", "--step", "docs", "--from", docsKey);
     ok(repo, "test", "--full");
     recordCleanLensReturns(repo, NET, "config_change", ATTEMPT);
-    // The void attempt's edit is still in the tree, and the second attempt said it had nothing left to change: a stage
-    // never finishes with a change of the run uncommitted, so the human puts it back first.
-    assertRefused(pb(repo, "stage", "finish"), /a\.txt/);
-    assert.equal(repo.ledger().stop?.code, "uncommitted");
-    git(repo.dir, "checkout", "--", "a.txt");
-    ok(repo, "stage", "fail");
-    const thirdKey = key(NET, "update-documentation", 3);
-    assert.equal(startStage(repo, plugin, NET, 3).kind, "none");
-    recordRun(repo, NET, 3, "wf_3");
-    deliverReturn(repo, thirdKey, { commit_subject: "", files_changed: [], ambiguity: "" , no_change_reason: "nothing is left to change" });
-    ok(repo, "checkpoint", "--step", "docs", "--from", thirdKey);
-    ok(repo, "test", "--full");
-    recordCleanLensReturns(repo, NET, "config_change", 3);
     ok(repo, "stage", "finish");
     assert.equal(ok(repo, "gate", "eval").result, "auto-pass");
 
