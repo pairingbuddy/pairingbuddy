@@ -56,9 +56,11 @@ appendFileSync(${JSON.stringify(RUNS)}, JSON.stringify(argv) + "\\n");
 const outcomes = JSON.parse(readFileSync(".git/outcomes.json", "utf8"));
 const [selected] = argv;
 console.log("ran " + selected);
+// A failing run names what it ran as failing, as a real runner names a failing test (pytest's FAILED line).
+const exit = (code) => { if (code !== 0 && code !== 5) console.log("FAILED " + argv.join(" ")); process.exit(code); };
 const inFile = Object.entries(outcomes).filter(([name]) => name.startsWith(selected + "::")).map(([, code]) => code);
-if (inFile.length > 0) process.exit(inFile.some((code) => code !== 0) ? 1 : 0);
-process.exit(Object.hasOwn(outcomes, selected) ? outcomes[selected] : 5);
+if (inFile.length > 0) exit(inFile.some((code) => code !== 0) ? 1 : 0);
+exit(Object.hasOwn(outcomes, selected) ? outcomes[selected] : 5);
 `;
 
 const runner = (over) => ({ name: "fake", command: "node fake.mjs", test_directory: "tests", file_pattern: "*.mjs", run_args: [], selector_template: PYTEST_TEMPLATE, ...over });

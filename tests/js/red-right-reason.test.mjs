@@ -1,0 +1,154 @@
+// A RED counts only when its test fails for the right reason: the runner names the test as failing. A run that fails
+// naming no test (its file does not load, a syntax error, a call the runner does not take) proves nothing about the
+// missing behaviour, and GREEN would chase it. pb runs the test's own file to tell the two apart: the file naming the test
+// failing, or passing, means pb's call of the test alone went wrong (check-failed, no try spent); else the test is broken
+// and RED is refused with the error, so its next try mends it. A pass counts only when the test ran: a runner that passes
+// saying it ran no test passes nothing. Against the built code-tdd stage and the real pb CLI.
+import "./isolated-tmpdir.mjs";
+import { after, test } from "node:test";
+import assert from "node:assert/strict";
+
+import { runScript } from "./harness.mjs";
+import { ROOT, STAGE_SCRIPT, agents, makeRepo, removeTempDirs, row } from "./real-cli-repo.mjs";
+
+after(removeTempDirs);
+
+const OUTCOMES = { byContent: { t0: ["the change"], t1: ["the change"] } };
+
+function build(repo, hooks = {}) {
+  const tries = {};
+  const refusals = [];
+  const act = (role, key, prompt) => {
+    const id = key.split(".")[2];
+    const name = `${role} ${id}`;
+    tries[name] = (tries[name] ?? 0) + 1;
+    if (prompt.includes("<previous_refusal>")) refusals.push({ name, text: prompt.slice(prompt.indexOf("<previous_refusal>")) });
+    const hooked = hooks[role]?.(id, tries[name]);
+    if (hooked !== undefined) return hooked;
+    if (role === "create-test-placeholders") {
+      repo.write("tests/a.mjs", "placeholder t0\nplaceholder t1\n");
+      return { commit_subject: "add placeholders", files_changed: ["tests/a.mjs"], tests: [row("t0"), row("t1")] };
+    }
+    if (role === "implement-tests") {
+      repo.write("tests/a.mjs", id === "t0" ? "real t0\nplaceholder t1\n" : "real t0\nreal t1\n");
+      return { commit_subject: `cover ${id}`, files_changed: ["tests/a.mjs"] };
+    }
+    if (role === "implement-code") {
+      repo.write("src.mjs", "the change\n");
+      return { commit_subject: `make ${id} pass`, files_changed: ["src.mjs"] };
+    }
+    if (role === "verify-test-coverage") return { status: "complete", scenarios_covered: 1, scenarios_total: 1, test_cases_covered: 2, test_cases_total: 2, gaps: [] };
+    throw new Error(`unexpected agent ${role}`);
+  };
+  return { act, tries, refusals };
+}
+
+function repoWith(outcomes = OUTCOMES) {
+  const repo = makeRepo({ taskType: "bug_fix" });
+  repo.outcomes(outcomes);
+  return repo;
+}
+
+const run = (repo, stand) => runScript(STAGE_SCRIPT, { args: { attempt: 1, pluginRoot: ROOT, task: { description: "the change" } }, agent: agents(repo, stand.act) });
+
+test("a RED whose test file does not load is refused as failing for the wrong reason, with the error, and its next try that mends the test stands", async () => {
+  const repo = repoWith();
+  const stand = build(repo, {
+    "implement-tests": (id, tries) => {
+      if (id !== "t0") return undefined;
+      repo.write("tests/a.mjs", tries === 1 ? "real t0 BROKEN\nplaceholder t1\n" : "real t0\nplaceholder t1\n");
+      return { commit_subject: "cover t0", files_changed: ["tests/a.mjs"] };
+    },
+  });
+  const { result } = await run(repo, stand);
+  assert.equal(result.stopReason, null, JSON.stringify(repo.ledger().stop));
+  assert.equal(stand.tries["implement-tests t0"], 2);
+  const refused = stand.refusals.find(({ name }) => name === "implement-tests t0");
+  assert.match(refused.text, /fails for the wrong reason/);
+  assert.match(refused.text, /SyntaxError/, "the refusal carries the error");
+  assert.equal(repo.ledger().tests.perTest.t0.red.done, true);
+});
+
+test("a RED whose test file never loads stops the build past its tries, not as a valid RED", async () => {
+  const repo = repoWith();
+  const stand = build(repo, {
+    "implement-tests": (id) => {
+      if (id !== "t0") return undefined;
+      repo.write("tests/a.mjs", "real t0 BROKEN\nplaceholder t1\n");
+      return { commit_subject: "cover t0", files_changed: ["tests/a.mjs"] };
+    },
+  });
+  const { result } = await run(repo, stand);
+  assert.equal(result.stopReason, "step-failed");
+  assert.match(repo.ledger().stop.detail, /wrong reason/);
+  assert.notEqual(repo.ledger().tests.perTest.t0?.red?.done, true, "no RED is recorded");
+  assert.equal(stand.tries["implement-code t0"], undefined, "GREEN never chased it");
+});
+
+test("a RED whose run of the test alone exits outside the failure codes naming nothing, while its file names it failing, is pb's call: check-failed, no try spent", async () => {
+  const repo = repoWith({ ...OUTCOMES, selectedExit: 3 });
+  const stand = build(repo);
+  const { result } = await run(repo, stand);
+  const { stop } = repo.ledger();
+  assert.equal(stop?.code, "check-failed", JSON.stringify(stop));
+  assert.notEqual(result.stopReason, "step-failed");
+  assert.equal(stand.tries["implement-tests t0"], 1, "no retry: the step is not at fault");
+  assert.match(stop.detail, /pb's own call of the test's runner/);
+});
+
+test("a RED whose run of the test alone fails naming nothing, while a run of its file names it as run and passing, is pb's call: check-failed", async () => {
+  // marks: the runner names each test it ran, "✔ name" or "✖ name", as node --test does.
+  const repo = repoWith({ byContent: { t0: [""] }, marks: true, selectedExit: 1 });
+  const stand = build(repo);
+  await run(repo, stand);
+  const { stop } = repo.ledger();
+  assert.equal(stop?.code, "check-failed", JSON.stringify(stop));
+  assert.match(stop.detail, /names it as run/);
+  assert.equal(stand.tries["implement-tests t0"], 1);
+});
+
+test("a GREEN whose run of the test alone exits outside the failure codes naming nothing, while its file passes, is pb's call: check-failed", async () => {
+  const repo = repoWith();
+  const stand = build(repo, {
+    "implement-code": (id) => {
+      repo.write("src.mjs", "the change\n");
+      // marks: a failing test prints "✖ name", as node --test does, so the file's run names t1 (still a placeholder).
+      if (id === "t0") repo.outcomes({ ...OUTCOMES, marks: true, selectedExit: 3 });
+      return { commit_subject: `make ${id} pass`, files_changed: ["src.mjs"] };
+    },
+  });
+  await run(repo, stand);
+  const { stop } = repo.ledger();
+  assert.equal(stop?.code, "check-failed", JSON.stringify(stop));
+  assert.equal(stand.tries["implement-code t0"], 1, "no retry of GREEN");
+});
+
+test("a GREEN whose runner passes saying it ran no test is not GREEN: the refusal says the test did not run", async () => {
+  const repo = repoWith();
+  const stand = build(repo, {
+    "implement-code": (id, tries) => {
+      repo.write("src.mjs", "the change\n");
+      if (id === "t0") repo.outcomes(tries === 1 ? { ...OUTCOMES, zeroSelected: true } : OUTCOMES);
+      return { commit_subject: `make ${id} pass`, files_changed: ["src.mjs"] };
+    },
+  });
+  const { result } = await run(repo, stand);
+  assert.equal(result.stopReason, null, JSON.stringify(repo.ledger().stop));
+  assert.equal(stand.tries["implement-code t0"], 2, "the pass that ran nothing was refused");
+  assert.match(stand.refusals.find(({ name }) => name === "implement-code t0").text, /ran no test/);
+});
+
+test("a closed test whose runner passes saying it ran nothing fails the recheck at the build's end", async () => {
+  const repo = repoWith();
+  const stand = build(repo, {
+    "verify-test-coverage": () => {
+      repo.outcomes({ ...OUTCOMES, zeroSelected: true });
+      return { status: "complete", scenarios_covered: 1, scenarios_total: 1, test_cases_covered: 2, test_cases_total: 2, gaps: [] };
+    },
+  });
+  const { result } = await run(repo, stand);
+  const { stop, stage } = repo.ledger();
+  assert.notEqual(result.stopReason ?? null, null, "the build does not end green on runs that ran nothing");
+  assert.notEqual(stage.status, "done");
+  assert.match(JSON.stringify(stop), /ran no test/, JSON.stringify(stop));
+});
