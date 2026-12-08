@@ -115,6 +115,10 @@ test("missing-worktree-root-reads-as-worktrees", (t) => {
   assert.equal(config.remote, "upstream", "the human's other fields are still read");
 });
 
+test("no-second-defaults-table", () => {
+  assert.fail("not implemented");
+});
+
 test("explicit-worktree-root-overrides-the-default", (t) => {
   const { root } = writeConfig(t, '{\n  "worktree_root": "trees"\n}\n');
 
