@@ -43,11 +43,20 @@ export function dependentTestFiles({ changed, files, readText, isTestFile }) {
     const dir = posix.dirname(conftest);
     for (const file of files) if (under(dir, file)) reached.add(file);
   }
+  // A name only in a comment is no use of the file (tests that mention tests/js_suite.py in a comment do not run it).
+  const code = new Map();
+  const codeOf = (file) => {
+    if (!code.has(file)) code.set(file, withoutComments(file, readText(file)));
+    return code.get(file);
+  };
   let frontier = [...changed];
   while (frontier.length > 0) {
     const patterns = frontier.map(namePattern);
-    frontier = files.filter((file) => !reached.has(file) && patterns.some((pattern) => pattern.test(readText(file))));
-    for (const file of frontier) reached.add(file);
+    const next = files.filter((file) => !reached.has(file) && patterns.some((pattern) => pattern.test(codeOf(file))));
+    for (const file of next) reached.add(file);
+    // A test file reached is not followed further: another test naming it (a failure line it parses, a list of test files)
+    // does not use what changed. Helpers and fixtures are followed.
+    frontier = next.filter((file) => !isTestFile(file));
   }
   return { full: false, files: [...reached].filter(isTestFile).sort() };
 }
@@ -76,14 +85,17 @@ const RELATIVE_LITERAL = /["'`](\.\.?\/[^"'`\s$]*)["'`]/g;
 // A file named with its extension, as a test that runs a script names it: join(ROOT, "cli", "pb.mjs").
 const fileNamePattern = (path) => new RegExp(`(?<![\\w-])${escaped(posix.basename(path))}(?![\\w-])`);
 
-const PY_FROM = /^\s*from\s+(\.*)([\w.]*)\s+import\s+\(?([\w\s,*]+)/gm;
-const PY_IMPORT = /^\s*import\s+([\w.]+(?:\s*(?:as\s+\w+)?\s*,\s*[\w.]+)*)/gm;
+// The names after import: a parenthesised list may span lines; a bare one ends with its line, or it would run on into the
+// next import and hide it.
+const PY_FROM = /^[ \t]*from[ \t]+(\.*)([\w.]*)[ \t]+import[ \t]+(?:\(([^)]*)\)|([\w \t,*]+))/gm;
+const PY_IMPORT = /^[ \t]*import[ \t]+([\w.]+(?:[ \t]*(?:as[ \t]+\w+)?[ \t]*,[ \t]*[\w.]+)*)/gm;
 
 // The dotted modules a Python file imports, relative ones made absolute from its own folder.
 function pythonImports(file, text) {
   const dir = posix.dirname(file).split("/").filter((part) => part !== ".");
   const modules = [];
-  for (const [, dots, module, names] of text.matchAll(PY_FROM)) {
+  for (const [, dots, module, listed, bare] of text.matchAll(PY_FROM)) {
+    const names = listed ?? bare;
     const base = dots.length === 0 ? module : [...dir.slice(0, dir.length - (dots.length - 1)), ...(module === "" ? [] : [module])].join(".");
     modules.push(base);
     for (const name of names.split(",").map((part) => part.trim().split(/\s+/)[0]).filter((name) => name !== "" && name !== "*")) modules.push(`${base}.${name}`);
@@ -242,4 +254,116 @@ export function enumeratingTests({ added, files, readText, isTestFile }) {
     out.push({ file, tests: names.includes(null) ? null : [...new Set(names)] });
   }
   return out;
+}
+
+// ---------- suite wrappers ----------
+
+// A suite wrapper is a test that runs other test files through the project's own test runner, as tests/test_js_suite.py's
+// shard tests run every node test file. pb's check of a step's dependents runs those files directly when they are
+// dependents, so a wrapper only reruns them: a step that touched tests/js_suite.py reran the whole JS suite (#146).
+const SPAWN = /(?<![\w$])(?:subprocess\.(?:run|Popen|call|check_call|check_output)|Popen|spawnSync|spawn|execFileSync|execFile|execSync|execa|os\.system)\s*\(/;
+// A test runner on a command line: its program or its test flag, as a word of its own.
+const RUNNER_WORD = /["'`](?:--test|pytest|jest|vitest|mocha|playwright|unittest)["'`]|["'`][^"'`\n]*(?:\bnode --test\b|\bpytest\b|\bgo test\b|\bbun test\b|\bnpm (?:run )?test\b|\bnpx (?:jest|vitest|mocha|playwright)\b|\bplugin test\b|\bmod-test-one\b)/;
+// A literal that names a test file: a test that runs one it names checks the runner on a fixture, not the project's tests.
+const TEST_FILE_LITERAL = /["'`][^"'`\n]*(?:\.(?:test|spec)\.[cm]?[jt]sx?|(?:^|\/)test_\w+\.py|_test\.(?:py|go))["'`]/;
+
+// Each block of a file: a header line (a def, a function, a test call) and the lines under it, up to the next line at
+// its indent or less that is not a closer.
+function blocksOf(text, header) {
+  const lines = text.split("\n");
+  const out = [];
+  for (let i = 0; i < lines.length; i += 1) {
+    const found = header.exec(lines[i]);
+    if (found === null) continue;
+    const indent = indentOf(lines[i]);
+    let j = i + 1;
+    while (j < lines.length && (lines[j].trim() === "" || indentOf(lines[j]) > indent || /^\s*[)\]}]/.test(lines[j]))) j += 1;
+    out.push({ name: found[found.length - 1], indent, body: lines.slice(i, j).join("\n") });
+  }
+  return out;
+}
+
+const FUNCTION_HEADER = /^\s*(?:async\s+)?(?:def|function)\s+(\w+)\s*\(|^\s*(?:export\s+)?(?:const|let)\s+(\w+)\s*=\s*(?:async\s*)?(?:\([^)]*\)|\w+)\s*=>/;
+const spawnsRunner = (body) => SPAWN.test(body) && RUNNER_WORD.test(body);
+
+// The functions of a text that spawn a test runner, by name.
+function spawnersIn(text) {
+  return blocksOf(text, FUNCTION_HEADER).map((block) => ({ ...block, name: FUNCTION_HEADER.exec(block.body.split("\n")[0]).slice(1).find(Boolean) })).filter(({ body }) => spawnsRunner(body)).map(({ name }) => name);
+}
+
+// The repo files a file imports: Python modules by name, JS-like relative paths.
+function importedFiles(file, text, files) {
+  if (file.endsWith(".py")) {
+    const modules = new Set(pythonImports(file, text));
+    return files.filter((other) => other.endsWith(".py") && pythonNames(other).some((name) => modules.has(name)));
+  }
+  const out = [];
+  for (const [, literal] of text.matchAll(RELATIVE_LITERAL)) {
+    const base = posix.normalize(posix.join(posix.dirname(file), literal));
+    const hit = JS_EXTENSIONS.map((ext) => `${base}${ext}`).find((path) => files.includes(path));
+    if (hit !== undefined) out.push(hit);
+  }
+  return out;
+}
+
+// The names that hold the project's list of test files: a top-level name set to a list of at least two test file paths,
+// and the functions that build on one (a shard of it), followed until nothing new is found.
+// A name used as itself: not a member of something else (obj.name), though a spread (...name) is a use.
+const nameUsed = (name) => new RegExp(`(?<![\\w$])(?<![^.]\\.)${escaped(name)}(?![\\w$])`);
+const TEST_FILE_LITERALS = new RegExp(TEST_FILE_LITERAL.source, "g");
+const ASSIGNMENT = /^(?:export\s+)?(?:const\s+|let\s+|var\s+)?([A-Za-z_]\w*)\s*(?::[^=]*)?=(?!=)/;
+function suiteListsIn(texts, testFilesIn) {
+  const lists = new Set();
+  const blocks = texts.flatMap((text) => [...blocksOf(text, ASSIGNMENT).filter(({ indent }) => indent === 0), ...blocksOf(text, FUNCTION_HEADER).map((block) => ({ ...block, name: FUNCTION_HEADER.exec(block.body.split("\n")[0]).slice(1).find(Boolean) }))]);
+  for (const { name, body } of blocks) if (testFilesIn(body) >= 2) lists.add(name);
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const { name, body } of blocks) {
+      if (lists.has(name) || ![...lists].some((list) => nameUsed(list).test(body.split("\n").slice(1).join("\n")))) continue;
+      lists.add(name);
+      grew = true;
+    }
+  }
+  return lists;
+}
+
+const TEST_HEADERS = {
+  py: { header: /^(?:async\s+)?def\s+(test\w*)\s*\(/, nested: /^\s*class\s+Test\w*/m },
+  js: { header: /^(?:test|it)\s*\(\s*(["'`])(.*?)\1/, nested: /^\s*describe(?:\.\w+)?\s*\(/m },
+};
+
+// file: a test file. files: every file of the repo pb may read. overrides: "<test_file>::<test_function>" to true (a
+// wrapper) or false (never one), from test-config's wrapper_tests. Returns the file's top-level tests by name, or tests:
+// null when they cannot be named one by one (in a class, a describe, a name built at run time), and which are wrappers.
+export function suiteWrappers({ file, files, readText, overrides = {}, isTestFile = () => false }) {
+  const text = withoutComments(file, readText(file));
+  const kind = file.endsWith(".py") ? TEST_HEADERS.py : JS_LIKE.test(file) ? TEST_HEADERS.js : null;
+  if (kind === null || kind.nested.test(text)) return { tests: null, wrappers: [] };
+  const tests = blocksOf(text, kind.header).filter(({ indent }) => indent === 0);
+  if (tests.some(({ name }) => name.includes("${"))) return { tests: null, wrappers: [] };
+  const texts = [text, ...importedFiles(file, text, files).map((other) => withoutComments(other, readText(other)))];
+  const spawners = new Set(texts.flatMap(spawnersIn));
+  // A literal names a test file by the common shapes, or by the project's own runners' patterns.
+  const namesTestFile = (body) => TEST_FILE_LITERAL.test(body) || literalsOf(body).some((literal) => isTestFile(literal));
+  const lists = suiteListsIn(texts, (body) => (body.match(TEST_FILE_LITERALS) ?? []).length + literalsOf(body).filter((literal) => !TEST_FILE_LITERAL.test(`"${literal}"`) && isTestFile(literal)).length);
+  const uses = (names, body) => [...names].some((name) => nameUsed(name).test(body));
+  const calls = (body) => [...spawners].some((name) => new RegExp(`(?<![\\w$.])${escaped(name)}\\s*\\(`).test(body));
+  // A wrapper runs the project's own tests: it spawns a runner (itself or through a helper) over the project's list of
+  // test files (a name that holds or builds that list), or over a folder it lists, and names no test file of its own.
+  // What a call passes the runner: the call's line, and the line that set a name it passes (one step back).
+  const fed = (body) => {
+    const lines = body.split("\n");
+    const callLines = lines.filter((line) => (calls(line) || SPAWN.test(line)));
+    const passed = callLines.flatMap((line) => line.match(/[A-Za-z_]\w*/g) ?? []);
+    const setters = lines.filter((line) => passed.some((word) => new RegExp(`^\\s*(?:const\\s+|let\\s+)?${escaped(word)}\\s*=(?!=)`).test(line)));
+    return [...callLines, ...setters].join("\n");
+  };
+  const wrapping = ({ name, body }) => {
+    const said = overrides[`${file}::${name}`];
+    if (typeof said === "boolean") return said;
+    if (!(calls(body) || spawnsRunner(body)) || namesTestFile(body)) return false;
+    const args = fed(body);
+    return uses(lists, args) || LISTING.test(args);
+  };
+  return { tests: tests.map(({ name }) => name), wrappers: tests.filter(wrapping).map(({ name }) => name) };
 }

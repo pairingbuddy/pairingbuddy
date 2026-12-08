@@ -53,6 +53,8 @@ JS_TEST_FILES = [
     "tests/js/red-right-reason.test.mjs",
     "tests/js/runner-names.test.mjs",
     "tests/js/enumerating-tests.test.mjs",
+    "tests/js/suite-wrappers.test.mjs",
+    "tests/js/suite-wrapper-cli.test.mjs",
     "tests/js/placeholder-covered.test.mjs",
     "tests/js/red-start-seen.test.mjs",
     "tests/js/stop-family-matrix.test.mjs",

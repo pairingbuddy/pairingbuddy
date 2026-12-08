@@ -15,7 +15,7 @@ import { repeatAfterPass, repeatingNode } from "../shared-node/repeat.mjs";
 import { gateFacts } from "../shared-node/gate-facts.mjs";
 import { baselineFailures, excusedByBaseline, judgedRecord, runKey } from "../shared-node/baseline.mjs";
 import { settleFlaky } from "../shared-node/flaky.mjs";
-import { codeChanges, codeDependentTestFiles, dependentTestFiles, enumeratingTests, sharedChanges } from "../shared-node/dependents.mjs";
+import { codeChanges, codeDependentTestFiles, dependentTestFiles, enumeratingTests, sharedChanges, suiteWrappers } from "../shared-node/dependents.mjs";
 import { GO_ON_WAIT, PUBLISH_GATE, answeredGate, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, changedConfigs, defersDoubts, finalChecksDoubt, unitQuestionDoubts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, defersScope, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, noHumanAnswers, typePassedOn, voidPublish } from "../shared-node/gates.mjs";
 import { KINDS, LEDGER_VERSION, UNOWNED, isPublishRun, isRefreshRun, ownerAgeMs, seenRecently, LedgerRefused, LedgerShaMismatch, NoHandEdit, acceptLedger, readLedger, updateLedger, writeLedger } from "../shared-node/ledger.mjs";
 import { GitConfigRefused, baseBranch, defaultBranchOf, gitConfigPath, isBranchProtected, loadGitConfig, protectedBranches, readGitConfig, validateGitConfig } from "../shared-node/gitconf.mjs";
@@ -52,7 +52,7 @@ import { LENS_MAP, buildReport, rolledBackCount, closeStage, finishProblems, han
 import { familyRows } from "../shared-node/standing-scenarios.mjs";
 import { FAILED_STATUS, REDO_STATUS, safetyNetStages, graphFor, withStageStatus, isStageActive, isStageUnstarted, isVoidedAttempt, loadStages, nextAttempt, runTypeOf, nextStage } from "../shared-node/stages.mjs";
 import { declaredRenames, splitId } from "../shared-node/test-renames.mjs";
-import { ConfigHashChanged, TestRunRefused, collectedNoTest, namesTest, ownFilePlan, cycleRun, definesTests, distinctPlans, ranNoTestIn, failedRunsText, filePlans, wholeRunnerPlan, isTestFileOf, ranNoTest, fullSuitePlans, hasSelector, lintNote, meetsStep, readTestConfig, selectorAdvice, runPlan, runRecord, runnerIdOfFile, selectedPlans, testDirectoryOf, testPlan, testRows, testSideFiles, validatedConfigHash } from "../shared-node/test-run.mjs";
+import { ConfigHashChanged, TestRunRefused, collectedNoTest, namesTest, ownFilePlan, cycleRun, definesTests, distinctPlans, ranNoTestIn, failedRunsText, filePlans, wholeRunnerPlan, isTestFileOf, ranNoTest, fullSuitePlans, hasSelector, lintNote, meetsStep, readTestConfig, selectorAdvice, runPlan, runRecord, runnerIdOfFile, namedTestPlans, wrapperOverrides, selectedPlans, testDirectoryOf, testPlan, testRows, testSideFiles, validatedConfigHash } from "../shared-node/test-run.mjs";
 import { missingLabels, missingLabelText } from "../shared-node/pr-labels.mjs";
 import { addAllowedFolder, allowedFolders, isInside, removeAllowedFolder } from "../shared-node/allowed-folders.mjs";
 import { allowLeak, leakRefusalText, outgoingFindings, pendingLeaks } from "../shared-node/leak-check.mjs";
@@ -2364,14 +2364,18 @@ async function requireSharedTestsPass(context, config, { paths, own, lead }) {
   // line pb can read, such a run cannot count against the step, and it must not hide a failure in a file beside it.
   const waiting = openTaskFiles(ledger, config, root);
   const guardPlans = full !== null ? [] : guards.flatMap((guard) => guardPlansOf(config, root, guard)).filter((plan) => !files.includes(plan.argv.at(-1)));
-  const plans = full !== null ? fullSuitePlans(config, root) : distinctPlans([...filePlans(config, files.filter((file) => !waiting.has(file)), root), ...filePlans(config, files.filter((file) => waiting.has(file)), root), ...guardPlans]);
+  // A suite wrapper among them (a test that runs other test files through the runner) only reruns files pb runs here
+  // when they reach the change: its file's other tests run by name, and the wrapper does not.
+  const wrapped = full !== null ? { whole: files, named: [], skipped: [] } : splitWrappers(config, root, files, readText);
+  const whole = wrapped.whole;
+  const plans = full !== null ? fullSuitePlans(config, root) : distinctPlans([...filePlans(config, whole.filter((file) => !waiting.has(file)), root), ...filePlans(config, whole.filter((file) => waiting.has(file)), root), ...wrapped.named.flatMap(({ plans: named }) => named), ...guardPlans]);
   if (plans.length === 0) return;
   const head = headOf(root);
   const counts = (run) => sharedFailures([run], ledger, config, root).length > 0;
   const settled = await settledSuiteRecord(plans, root, ledger.stage, counts, { tolerant: true });
   const holdsTests = (file) => isTestFile(file) && definesTests(readText(file));
   const { runs, checkFault, faults } = await judgedCheckRuns(config, root, plans, settled.runs, holdsTests);
-  const ran = { ...settled, runs, passed: runs.every(({ exitCode }) => exitCode === 0), head, shared, ...(code.length === 0 ? {} : { code }), ...(rewritten.length === 0 ? {} : { rewritten }), ...(full !== null ? { full } : { files }), ...(checkFault.length === 0 ? {} : { checkFault }) };
+  const ran = { ...settled, runs, passed: runs.every(({ exitCode }) => exitCode === 0), head, shared, ...(wrapped.skipped.length === 0 ? {} : { wrappersSkipped: wrapped.skipped }), ...(code.length === 0 ? {} : { code }), ...(rewritten.length === 0 ? {} : { rewritten }), ...(full !== null ? { full } : { files }), ...(checkFault.length === 0 ? {} : { checkFault }) };
   if (faults.length > 0) {
     updateLedger(path, (current) => ({ ...current, tests: { ...current.tests, shared: { ...ran, passed: false } } }));
     stopCheckFailed(context, faults, lead);
@@ -2493,6 +2497,31 @@ function stopCheckFailed(context, faults, lead, what = "pb's own check of the te
 function existedBeforeTask(root, ledger, file) {
   const start = ledger.commits?.[0] === undefined ? "HEAD" : `${ledger.commits[0]}^`;
   return tryGit(root, ["cat-file", "-e", `${start}:${file}`]) !== null;
+}
+
+// The dependent test files split by suite wrappers: files with none run whole; a file with wrappers runs its other tests
+// by name (none left: it does not run); a file whose tests pb cannot name one by one, or whose runner has no selector,
+// runs whole. test-config's wrapper_tests marks a test a wrapper or never one.
+function splitWrappers(config, root, files, readText) {
+  const overrides = wrapperOverrides(config);
+  const all = repoFiles(root);
+  const out = { whole: [], named: [], skipped: [] };
+  for (const file of files) {
+    const { tests, wrappers } = suiteWrappers({ file, files: all, readText, overrides, isTestFile: isTestFileOf(config) });
+    if (tests === null || wrappers.length === 0) {
+      out.whole.push(file);
+      continue;
+    }
+    const rest = tests.filter((name) => !wrappers.includes(name));
+    const plans = rest.length === 0 ? [] : namedTestPlans(config, file, rest);
+    if (plans === null) {
+      out.whole.push(file);
+      continue;
+    }
+    out.skipped.push({ file, wrappers });
+    if (plans.length > 0) out.named.push({ file, plans });
+  }
+  return out;
 }
 
 // The runs of a test that lists a new file's folder: the tests in it that make the listing, each alone, or its whole file.

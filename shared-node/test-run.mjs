@@ -216,6 +216,29 @@ function runnerTakes(runner, filePattern, path) {
 }
 
 // Whether any runner counts a path as one of its test files.
+// The runs of the named tests of one file, by its runner's selector: one run when the selector is a single word (pytest's
+// file::name, several in one call), else one run per test. null when the file's runner has no selector.
+export function namedTestPlans(config, file, names) {
+  const id = runnerIdOfFile(config, file);
+  if (id === null) return null;
+  const runner = checkedRunner(config, id);
+  if (runner.template === null || names.length === 0) return null;
+  const rows = names.map((name) => ({ test_id: `${file}::${name}`, runner_id: id, test_file: file, test_function: name }));
+  if (runner.template.length === 1) return [planFor(runner, rows.flatMap((row) => selectorWords(runner, row)))];
+  return rows.map((row) => planFor(runner, selectorWords(runner, row)));
+}
+
+// What test-config's wrapper_tests says of a test: "<test_file>::<test_function>" to true (a suite wrapper: it runs other
+// test files through the runner) or false (never one). {} when it says nothing.
+export function wrapperOverrides(config) {
+  const said = config.wrapper_tests;
+  if (said === undefined) return {};
+  if (said === null || typeof said !== "object" || Array.isArray(said) || !Object.values(said).every((value) => typeof value === "boolean")) {
+    throw new TestRunRefused('test-config.json needs wrapper_tests to map "<test_file>::<test_function>" to true or false');
+  }
+  return said;
+}
+
 // The runner whose folder and file pattern take path, or null.
 export function runnerIdOfFile(config, path) {
   return Object.keys(config.runners).find((id) => runnerTakes(checkedRunner(config, id), config.runners[id].file_pattern, path)) ?? null;
