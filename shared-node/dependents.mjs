@@ -172,3 +172,74 @@ export function codeDependentTestFiles({ changed, files, readText, isTestFile })
   }
   return { full: false, files: [...reached].filter(isTestFile).sort() };
 }
+
+// ---------- tests that list a test folder's files ----------
+
+// A call that lists the files of a folder. A test that makes one checks the folder's files themselves (each is in a suite
+// list, each follows a rule), so a new file there is its business though nothing imports it: pb's own build left a new
+// test file out of its suite list, and only the full suite's test_every_js_test_file_is_listed said so (2026-12-07).
+const LISTING = /(?<![\w$])(?:readdirSync|readdir|opendirSync|opendir|globSync|glob|iglob|rglob|listdir|scandir|iterdir|walkSync|walk|Walk|WalkDir|Glob|ReadDir)\s*\(/;
+const RECURSIVE = /\b(?:rglob|walkSync|walk|Walk|WalkDir)\s*\(|\*\*|recursive\s*[:=]\s*(?:true|True)/;
+const LITERAL = /(["'`])((?:\\.|(?!\1)[^\\\n])*)\1/g;
+
+// The folders a file's string literals name, as written: "tests/js", or the end of a joined path ".../tests/js".
+const literalsOf = (text) => [...text.matchAll(LITERAL)].map(([, , body]) => body.replace(/\/+$/, ""));
+
+// Whether a literal names dir, or (for a recursive listing) a folder above it.
+function namesFolder(literals, dir, recursive) {
+  const folders = recursive ? dir.split("/").map((_, i, parts) => parts.slice(0, i + 1).join("/")) : [dir];
+  return literals.some((literal) => folders.some((folder) => literal === folder || literal.endsWith(`/${folder}`)));
+}
+
+// The test that holds line i, by the nearest definition above it with less indent: a Python def, a JS test() or it(), a
+// Go func Test. null when the line is at module level or in a helper, so the whole file runs.
+const DEFINITIONS = [
+  { pattern: /^(\s*)def\s+(\w+)\s*\(/, test: (name) => name.startsWith("test") },
+  { pattern: /^(\s*)(?:test|it)\s*\(\s*(["'`])(.*?)\2/, name: 3, test: (name) => !name.includes("${") },
+  { pattern: /^(\s*)func\s+(\w+)\s*\(/, test: (name) => /^Test/.test(name) },
+];
+const indentOf = (line) => /^\s*/.exec(line)[0].length;
+
+function enclosingTest(lines, i) {
+  const indent = indentOf(lines[i]);
+  for (let j = i - 1; j >= 0; j -= 1) {
+    for (const { pattern, name: group = 2, test } of DEFINITIONS) {
+      const found = pattern.exec(lines[j]);
+      if (found === null || found[1].length >= indent) continue;
+      return test(found[group]) ? found[group] : null;
+    }
+    if (lines[j].trim() !== "" && indentOf(lines[j]) === 0) return null;
+  }
+  return null;
+}
+
+// added: the test files a step created (new in this task). files: every test-side file. Returns each other test file that
+// lists the folder of an added file, with the tests in it that make the listing, or tests: null when a listing sits
+// outside any test, so the whole file runs. A listing named only in a comment does not count.
+export function enumeratingTests({ added, files, readText, isTestFile }) {
+  if (added.length === 0) return [];
+  const dirs = [...new Set(added.map((path) => posix.dirname(path)))];
+  const out = [];
+  for (const file of files) {
+    if (added.includes(file) || !isTestFile(file)) continue;
+    const code = withoutComments(file, readText(file));
+    if (!LISTING.test(code)) continue;
+    const lines = code.split("\n");
+    // The folder must be named where the listing is made (its line, or the two above it, as a path built first), so a
+    // test that lists a temp folder of its own and names the test folder elsewhere is not reached.
+    const at = lines.flatMap((line, i) => (LISTING.test(line) ? [i] : []));
+    // A name on the listing's line set elsewhere to a path (const MOD = ".../mod") counts as naming it there.
+    const definedAt = (name) => lines.find((line) => new RegExp(`^\\s*(?:(?:export\\s+)?(?:const|let|var)\\s+)?${name}\\s*(?::[^=]*)?=(?!=)`).test(line)) ?? "";
+    const near = (i) => {
+      const window = lines.slice(Math.max(0, i - 2), i + 1).join("\n");
+      const names = [...new Set(lines[i].match(/[A-Za-z_]\w*/g) ?? [])];
+      return [window, ...names.map(definedAt)].join("\n");
+    };
+    const listsIt = (i) => dirs.some((dir) => namesFolder(literalsOf(near(i)), dir, RECURSIVE.test(lines[i])));
+    const hits = at.filter(listsIt);
+    if (hits.length === 0) continue;
+    const names = hits.map((i) => enclosingTest(lines, i));
+    out.push({ file, tests: names.includes(null) ? null : [...new Set(names)] });
+  }
+  return out;
+}

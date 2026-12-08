@@ -392,6 +392,19 @@ describe("report-content", () => {
     assert.match(section, /failed and then passed/);
   });
 
+  test("report-built-again: a test whose records pb dropped is listed with why, and no section when none were", async () => {
+    const input = await recordedReportInput("probe-2", { outcome: "done" });
+    const healed = [{ id: "t1", why: "its row now names t1 in tests/c.mjs, not t1 in tests/a.mjs, where its records were made", dropped: ["red", "green", "covered"], stage: "code-tdd", attempt: 3, seq: 9 }];
+    const ledger = { ...input.ledger, tests: { ...input.ledger.tests, healed } };
+
+    const section = sectionOf(renderReport({ ...input, ledger }), "BUILT AGAIN");
+
+    assert.ok(section.includes("t1"), section);
+    assert.ok(section.includes("tests/c.mjs"), section);
+    assert.match(section, /no longer held/);
+    assert.doesNotMatch(renderReport(input), /BUILT AGAIN/, "no section when no record was dropped");
+  });
+
   test("report-built: every changed file is listed", async () => {
     const input = await recordedReportInput("probe-2", { outcome: "done" });
     const changed = Array.from({ length: 7 }, (_, i) => `src/file_${i + 1}.py`);

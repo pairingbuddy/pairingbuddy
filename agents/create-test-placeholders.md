@@ -230,7 +230,7 @@ After approval, for each test_case to process:
 
 ### File Creation Restrictions
 
-With a `<paths>` block: write only test files. Your StructuredOutput return is the output, captured by the tap as an artifact.
+With a `<paths>` block: write only test files. A test file you create goes wherever the repo requires its test files to be listed (a suite list or registry that one of its tests checks), in this same change: that list is a test file too, so list it in `files_changed`. Your StructuredOutput return is the output, captured by the tap as an artifact.
 
 **You may ONLY write to:**
 - `.pairingbuddy/tests.json` (your JSON output)

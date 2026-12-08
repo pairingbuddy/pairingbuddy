@@ -10,8 +10,8 @@ import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { codeDependentTestFiles } from "../../shared-node/dependents.mjs";
-import { definesTests, filePlans, fullSuitePlans, isTestFileOf, ranNoTestIn, runPlan } from "../../shared-node/test-run.mjs";
+import { codeDependentTestFiles, enumeratingTests } from "../../shared-node/dependents.mjs";
+import { definesTests, filePlans, fullSuitePlans, isTestFileOf, ranNoTestIn, runPlan, runnerIdOfFile, testPlan, testSideFiles } from "../../shared-node/test-run.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 
@@ -80,4 +80,24 @@ test("each real runner, called in pb's form for files the change reaches, runs t
     assert.equal(run.exitCode, 0, said);
     assert.equal(ranNoTestIn(run, (file) => definesTests(readText(file))), null, said);
   }
+});
+
+// A new test file in tests/js is checked by the pytest test that lists that folder against JS_TEST_FILES, the guard that
+// caught pb's own build leaving tests/js/reports-kept-tap.test.mjs unlisted only at its end (2026-12-07). pb finds it,
+// selects its one test in the form pytest takes, and that run passes on this repo as it stands (every file is listed).
+test("a new tests/js file reaches the suite-list guard, and pytest runs that one test in pb's form", async () => {
+  const readText = (file) => {
+    try {
+      return readFileSync(join(ROOT, file), "utf8");
+    } catch {
+      return "";
+    }
+  };
+  const guards = enumeratingTests({ added: ["tests/js/zz-brand-new.test.mjs"], files: testSideFiles(CONFIG, ROOT), readText, isTestFile: isTestFileOf(CONFIG) });
+  assert.deepEqual(guards, [{ file: "tests/test_js_suite.py", tests: ["test_every_js_test_file_is_listed"] }]);
+  const plan = testPlan(CONFIG, { test_id: "guard", runner_id: runnerIdOfFile(CONFIG, guards[0].file), test_file: guards[0].file, test_function: guards[0].tests[0] });
+  const run = await runPlan({ ...plan, timeoutMs: 300_000 }, ROOT);
+  const said = `${plan.argv.join(" ")} exited ${run.exitCode}:\n${run.excerpt.slice(-1500)}`;
+  assert.equal(run.exitCode, 0, said);
+  assert.match(run.excerpt, /1 passed/, said);
 });

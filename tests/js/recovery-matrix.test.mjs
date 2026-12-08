@@ -42,9 +42,17 @@ process.exit(readFileSync("src.mjs", "utf8").includes("keeps older") ? 0 : 3);
 `;
 const ODD = { name: "other", command: "node other.mjs", test_directory: "other", file_pattern: "*.check.mjs", run_args: [], selector_template: ["{test_file}", "{test_function}"] };
 
-function buildRepo({ odd = false } = {}) {
+// registry: a test lists tests/ and fails unless every file there is named in tests/registry.txt; t1 lives in tests/c.mjs.
+const REGISTRY = { test: "tests/registry.mjs::every_file_listed", dir: "tests", list: "tests/registry.txt" };
+const MOVED = { ...row("t1"), test_file: "tests/c.mjs" };
+
+function buildRepo({ odd = false, registry = false } = {}) {
   const repo = makeRepo({ taskType: "bug_fix", ...(odd ? { runners: { other: ODD } } : {}) });
   repo.write("src.mjs", "seed\nkeeps older\n");
+  if (registry) {
+    repo.write("tests/registry.mjs", 'import { readdirSync } from "node:fs";\ntest("every_file_listed", () => {\n  const files = readdirSync("tests");\n});\n');
+    repo.write("tests/registry.txt", "tests/a.mjs\ntests/registry.mjs\n");
+  }
   if (odd) {
     repo.write("other.mjs", ODD_RUNNER);
     mkdirSync(join(repo.dir, "other"));
@@ -52,7 +60,7 @@ function buildRepo({ odd = false } = {}) {
   }
   git(repo.dir, "add", ".");
   git(repo.dir, "commit", "-q", "-m", "older code and tests");
-  repo.outcomes({ byContent: { t0: ["the change"], t1: ["the change"] } });
+  repo.outcomes({ byContent: { t0: ["the change"], t1: ["the change"] }, ...(registry ? { marks: true, registry: REGISTRY, inFile: { t1: "tests/c.mjs" } } : {}) });
   updateLedger(ledgerPathOf(repo), (ledger) => ({ ...ledger, tree: { at: {} }, stages: [{ name: "intake", status: "done", attempt: 1 }, ...ledger.stages], gates: { "G:type": { source: "auto" }, "G:scenarios": { source: "auto" } } }));
   return repo;
 }
@@ -205,9 +213,53 @@ const BUILD_STOPS = [
   },
 ];
 
-for (const { kind, code, first, human, odd, next: nextHooks } of BUILD_STOPS) {
+// The placeholders step that puts t1 in a new file, tests/c.mjs, listing it in the registry or not; its RED and GREEN.
+const movedRow = (repo, { lists }) => ({
+  "create-test-placeholders": () => {
+    repo.write("tests/a.mjs", "placeholder t0\n");
+    repo.write("tests/c.mjs", "placeholder t1\n");
+    if (lists) repo.write("tests/registry.txt", "tests/a.mjs\ntests/c.mjs\ntests/registry.mjs\n");
+    return { commit_subject: "add placeholders", files_changed: ["tests/a.mjs", "tests/c.mjs", ...(lists ? ["tests/registry.txt"] : [])], tests: [row("t0"), MOVED] };
+  },
+  "implement-tests": (id) => {
+    repo.write(id === "t0" ? "tests/a.mjs" : "tests/c.mjs", `real ${id}\n`);
+    return { commit_subject: `cover ${id}`, files_changed: [id === "t0" ? "tests/a.mjs" : "tests/c.mjs"] };
+  },
+});
+
+BUILD_STOPS.push(
+  {
+    // The live state of Task 115d2 (2026-12-07): t1 recorded covered with no commit on record while its file held its
+    // placeholder, and the build sent back for a red suite stopped "the same tests still fail".
+    kind: "a test recorded covered on its placeholder, and the same tests still failing at the end",
+    code: "step-failed",
+    first: (repo) => {
+      const base = git(repo.dir, "rev-parse", "HEAD");
+      repo.write("tests/a.mjs", "real t0\nplaceholder t1\n");
+      repo.write("src.mjs", "the change\nkeeps older\n");
+      git(repo.dir, "commit", "-q", "-am", "t0 built, t1 at its placeholder");
+      const sha = git(repo.dir, "rev-parse", "HEAD");
+      repo.artifact("code-tdd.create-test-placeholders.-.r1.a1", { commit_subject: "x", files_changed: [], tests: [row("t0"), row("t1")] });
+      const selector = (id) => ({ runner_id: "fake", test_file: "tests/a.mjs", test_function: id });
+      updateLedger(ledgerPathOf(repo), (ledger) => ({ ...ledger, commits: [sha], checkpoints: [{ step: "placeholders", key: "code-tdd.create-test-placeholders.-.r1.a1", committed: false, sha: null, base }], tests: { ...ledger.tests, perTest: {
+        t0: { selector: selector("t0"), red: { done: true, sha }, green: { done: true, sha } },
+        t1: { selector: selector("t1"), covered: { done: true, sha: null, after: null } },
+      } }, stop: { reason: "step-failed: the same tests still fail", seq: ledger.seq + 1, code: "step-failed", why: "build test by test: the same tests still fail", detail: "x", options: ["x"] } }));
+    },
+  },
+  {
+    // The placeholders step made a test file the repo's suite list does not name, on every try.
+    kind: "a new test file left out of the suite list, refused past its tries",
+    code: "step-failed",
+    registry: true,
+    first: (repo) => runScript(STAGE_SCRIPT, { ...stageArgs(1), agent: agents(repo, stand(repo, movedRow(repo, { lists: false })).act) }),
+    next: (repo) => movedRow(repo, { lists: true }),
+  },
+);
+
+for (const { kind, code, first, human, odd, registry, next: nextHooks } of BUILD_STOPS) {
   test(`build: ${kind}, then pb stage fail, then a good attempt finishes clean`, async () => {
-    const repo = buildRepo({ odd });
+    const repo = buildRepo({ odd, registry });
     await first(repo);
     const stopped = repo.ledger();
     assert.equal(stopped.stop?.code ?? null, code, `attempt 1 ends as expected: ${JSON.stringify(stopped.stop)} ${JSON.stringify(stopped.stage)}`);

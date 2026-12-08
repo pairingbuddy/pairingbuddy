@@ -45,29 +45,49 @@ test("a build sent back for a red suite gets the failing tests outside the task,
   assert.equal(repo.ledger().stage.status, "done");
 });
 
-test("a mend that leaves the same tests failing twice stops in plain words, with no loop", async () => {
-  const { repo, act, prompts } = await builtThenBroken((r, n) => {
-    r.write("src.mjs", `the change\n// try ${n}\n`);
-    return { commit_subject: "try to mend", files_changed: ["src.mjs"] };
+test("a mend that leaves the same tests failing in its code and in its tests stops in plain words, with no loop", async () => {
+  const roles = [];
+  const { repo, act, prompts } = await builtThenBroken((r, n, role) => {
+    roles.push(role);
+    const file = role === "implement-tests" ? "tests/c.mjs" : "src.mjs";
+    r.write(file, `the change\n// try ${n}\n`);
+    return { commit_subject: "try to mend", files_changed: [file] };
   });
   const rebuilt = await safetyNetThenBuild(repo, act);
   const { stop } = repo.ledger();
   assert.ok(stop, "the run stopped");
   assert.equal(stop.code, "step-failed");
   assert.match(stop.why, /same tests/, JSON.stringify(stop));
+  assert.match(stop.detail, /in its code and in its tests/);
   assert.match(stop.detail, /tests\/b\.mjs::older/);
-  assert.ok(prompts.length <= 2, `at most two mend tries: ${prompts.length}`);
+  assert.deepEqual([...new Set(roles)], ["implement-code", "implement-tests"], "the test side had its turn before the stop");
+  assert.ok(prompts.length <= 4, `at most two tries each way: ${prompts.length}`);
   assert.notEqual(rebuilt.result.stopReason, null);
   assert.equal(git(repo.dir, "show", "HEAD:src.mjs"), "the change", "no failed mend was committed");
+  assert.deepEqual(git(repo.dir, "status", "--porcelain", "--untracked-files=all").split("\n").filter((line) => line !== "" && !line.slice(3).startsWith(".pairingbuddy/")), [], "the given-up tries were put away");
 });
 
-test("a mend that changes nothing and says why stops when the same failures come back", async () => {
+test("a mend that changes nothing and says why hands the test side its turn, then stops when the same failures come back", async () => {
   const { repo, act, prompts } = await builtThenBroken(() => ({ commit_subject: "nothing", files_changed: [], ambiguity: "the fixture is outside what I may change" }));
   await safetyNetThenBuild(repo, act);
   const { stop } = repo.ledger();
   assert.ok(stop, "the run stopped");
   assert.match(stop.why, /same tests/, JSON.stringify(stop));
-  assert.equal(prompts.length, 1, "no second mend for failures that did not move");
+  assert.equal(prompts.length, 2, "one mend each way, none for failures that did not move");
+});
+
+test("a failure the code mend cannot move is mended on the test side, and the build ends green", async () => {
+  const roles = [];
+  const { repo, act } = await builtThenBroken((r, n, role) => {
+    roles.push(role);
+    if (role === "implement-code") return { commit_subject: "nothing", files_changed: [], ambiguity: "the failing test is a fixture, not code" };
+    r.write("tests/fixture.mjs", GOOD);
+    return { commit_subject: "put the shared fixture back", files_changed: ["tests/fixture.mjs"] };
+  });
+  const rebuilt = await safetyNetThenBuild(repo, act);
+  assert.equal(rebuilt.result.stopReason, null, JSON.stringify(repo.ledger().stop));
+  assert.deepEqual(roles, ["implement-code", "implement-tests"]);
+  assert.equal(repo.ledger().tests.full.passed, true);
 });
 
 test("a build sent back whose full suite is green at finish ends with no mend", async () => {

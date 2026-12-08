@@ -216,6 +216,11 @@ function runnerTakes(runner, filePattern, path) {
 }
 
 // Whether any runner counts a path as one of its test files.
+// The runner whose folder and file pattern take path, or null.
+export function runnerIdOfFile(config, path) {
+  return Object.keys(config.runners).find((id) => runnerTakes(checkedRunner(config, id), config.runners[id].file_pattern, path)) ?? null;
+}
+
 export function isTestFileOf(config) {
   const runners = Object.keys(config.runners).map((id) => [checkedRunner(config, id), config.runners[id].file_pattern]);
   return (path) => runners.some(([runner, pattern]) => runnerTakes(runner, pattern, path));

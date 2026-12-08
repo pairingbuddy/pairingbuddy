@@ -128,7 +128,7 @@ If a test fails for the wrong reason (`failing_wrong_reason`):
 
 ### File Creation Restrictions
 
-With a `<paths>` block: change only that row's test file. Your StructuredOutput return is the output, captured by the tap as an artifact.
+With a `<paths>` block: change only that row's test file, and, when that file is new, the list the repo requires its test files in (a suite list or registry that one of its tests checks), listed in `files_changed` too. Your StructuredOutput return is the output, captured by the tap as an artifact.
 
 **You may ONLY modify:**
 - Test files referenced in `current-batch.json`
