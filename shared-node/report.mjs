@@ -440,6 +440,15 @@ function flakySection({ task }) {
   return section("FLAKY TESTS", `<p>These failed and then passed on the same code, so the run counted them neither as failing nor as passing. They need fixing on their own.</p>\n<ul>\n${rows.map(item).join("\n")}\n</ul>`);
 }
 
+// The tests whose records pb dropped because they no longer held (a row moved to a new file, a commit gone, covered with
+// no commit on record): each went back to its RED, so the human sees why a test was built twice. No section when none.
+function builtAgainSection({ task }) {
+  const healed = codeRunIn(task)?.ledger?.tests?.healed;
+  if (!Array.isArray(healed) || healed.length === 0) return "";
+  const item = ({ id, why }) => `<li>${escape(id)}: ${escape(why)}</li>`;
+  return section("BUILT AGAIN", `<p>pb's records of these tests no longer held, so each went back to its RED and was built again.</p>\n<ul>\n${healed.map(item).join("\n")}\n</ul>`);
+}
+
 function scenariosSection({ scenarios }) {
   if (!Array.isArray(scenarios)) return "";
   return section("SCENARIOS", `<ul>\n${scenarios.map(scenarioItem).join("\n")}\n</ul>`);
@@ -1042,7 +1051,7 @@ ${goalSection(code?.task ?? ledger?.task)}
 ${statusSection({ ledger, task, url })}
 </header>
 ${needsYouSection({ ledger, task, spawns, tests, unitStall, unit })}
-${familySection({ task })}${finalChecksSection({ task })}${alreadyFailingSection({ task })}${flakySection({ task })}${doneSection({ task, changed })}${changesSection({ task, spawns })}
+${familySection({ task })}${finalChecksSection({ task })}${alreadyFailingSection({ task })}${flakySection({ task })}${builtAgainSection({ task })}${doneSection({ task, changed })}${changesSection({ task, spawns })}
 <details>
 <summary>HOW IT RAN</summary>
 ${taskSection(code?.task ?? ledger?.task)}${atAGlance({ ledger, spawns, ranFor: Number.isFinite(ranFor) ? ranFor : timing?.seconds, tests, testsComplete, task, taskType: code?.taskType, now })}${doubtsSection({ task })}

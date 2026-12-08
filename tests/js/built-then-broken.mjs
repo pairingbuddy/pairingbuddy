@@ -39,13 +39,14 @@ export async function builtThenBroken(mend) {
       if (key.endsWith(".a1")) repo.write("tests/a.mjs", "placeholder t0\nplaceholder t1\n");
       return { commit_subject: "add placeholders", files_changed: key.endsWith(".a1") ? ["tests/a.mjs"] : [], tests: [row("t0"), row("t1")] };
     }
+    // A mend: the code first, then the test side when the code left the same tests failing. role says which.
+    if ((role === "implement-code" || role === "implement-tests") && id === "-") {
+      prompts.push(prompt);
+      return mend(repo, prompts.length, role);
+    }
     if (role === "implement-tests") {
       repo.write("tests/a.mjs", id === "t0" ? "real t0\nplaceholder t1\n" : "real t0\nreal t1\n");
       return { commit_subject: `cover ${id}`, files_changed: ["tests/a.mjs"] };
-    }
-    if (role === "implement-code" && id === "-") {
-      prompts.push(prompt);
-      return mend(repo, prompts.length);
     }
     if (role === "implement-code") {
       repo.write("src.mjs", "the change\n");

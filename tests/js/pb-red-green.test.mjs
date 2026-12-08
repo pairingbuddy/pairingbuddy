@@ -1361,16 +1361,22 @@ describe("stage finish and the report", IN_PARALLEL, () => {
     assertPasses(step(repo, "placeholders", TESTS_KEY));
   };
 
-  test("a test with no GREEN keeps the stage from finishing", () => {
+  test("a test with no GREEN keeps the stage from finishing: it goes back to its cycle once, then stops the run", () => {
     const repo = finishable();
     placeholdersDone(repo);
     redDone(repo);
 
+    const first = assertPasses(pb(repo, "stage", "finish"));
+
+    assert.equal(first.finished, false);
+    assert.deepEqual(first.rebuild, [{ id: "t1", why: "its cycle never closed" }]);
+    assert.equal(repo.ledger().stop, null);
+
     const result = pb(repo, "stage", "finish");
 
     assert.equal(result.code, 1);
-    assert.match(result.stderr, /tests:cycle.*t1/);
-    assert.notEqual(repo.ledger().stop, null);
+    assert.match(result.stderr, /tests of this task not built \(t1\)/);
+    assert.match(repo.ledger().stop.why, /tests not built/);
   });
 
   test("a test the human cut, still in the test list, does not keep the stage from finishing", () => {
@@ -1665,7 +1671,8 @@ describe("a step that names a blocker twice", IN_PARALLEL, () => {
 // can have broken one. A failing test opens again for its GREEN, once per attempt; only a second red stops the run.
 describe("pb tdd recheck: the tests already done run again before the build ends", IN_PARALLEL, () => {
   const closed = (id) => ({ selector: { runner_id: "fake", test_file: "tests/a.mjs", test_function: id }, red: { done: true }, green: { done: true } });
-  const coveredEntry = (id) => ({ selector: { runner_id: "fake", test_file: "tests/a.mjs", test_function: id }, red: { done: false }, covered: { done: true } });
+  // A covered record names the commit it passed on; "HEAD" stands for one in the branch.
+  const coveredEntry = (id) => ({ selector: { runner_id: "fake", test_file: "tests/a.mjs", test_function: id }, red: { done: false }, covered: { done: true, sha: "HEAD" } });
   const recheckRepo = (outcomes, perTest) => makeRepo({ rows: [row("t0"), row("t1")], outcomes, ledger: { tests: { perTest } } });
 
   test("with every done test passing it reopens nothing and records the run", () => {

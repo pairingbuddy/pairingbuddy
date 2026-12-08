@@ -15,7 +15,7 @@ import { repeatAfterPass, repeatingNode } from "../shared-node/repeat.mjs";
 import { gateFacts } from "../shared-node/gate-facts.mjs";
 import { baselineFailures, excusedByBaseline, judgedRecord, runKey } from "../shared-node/baseline.mjs";
 import { settleFlaky } from "../shared-node/flaky.mjs";
-import { codeChanges, codeDependentTestFiles, dependentTestFiles, sharedChanges } from "../shared-node/dependents.mjs";
+import { codeChanges, codeDependentTestFiles, dependentTestFiles, enumeratingTests, sharedChanges } from "../shared-node/dependents.mjs";
 import { GO_ON_WAIT, PUBLISH_GATE, answeredGate, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, changedConfigs, defersDoubts, finalChecksDoubt, unitQuestionDoubts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, defersScope, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, noHumanAnswers, typePassedOn, voidPublish } from "../shared-node/gates.mjs";
 import { KINDS, LEDGER_VERSION, UNOWNED, isPublishRun, isRefreshRun, ownerAgeMs, seenRecently, LedgerRefused, LedgerShaMismatch, NoHandEdit, acceptLedger, readLedger, updateLedger, writeLedger } from "../shared-node/ledger.mjs";
 import { GitConfigRefused, baseBranch, defaultBranchOf, gitConfigPath, isBranchProtected, loadGitConfig, protectedBranches, readGitConfig, validateGitConfig } from "../shared-node/gitconf.mjs";
@@ -52,7 +52,7 @@ import { LENS_MAP, buildReport, rolledBackCount, closeStage, finishProblems, han
 import { familyRows } from "../shared-node/standing-scenarios.mjs";
 import { FAILED_STATUS, REDO_STATUS, safetyNetStages, graphFor, withStageStatus, isStageActive, isStageUnstarted, isVoidedAttempt, loadStages, nextAttempt, runTypeOf, nextStage } from "../shared-node/stages.mjs";
 import { declaredRenames, splitId } from "../shared-node/test-renames.mjs";
-import { ConfigHashChanged, TestRunRefused, collectedNoTest, namesTest, ownFilePlan, cycleRun, definesTests, distinctPlans, ranNoTestIn, failedRunsText, filePlans, wholeRunnerPlan, isTestFileOf, ranNoTest, fullSuitePlans, hasSelector, lintNote, meetsStep, readTestConfig, selectorAdvice, runPlan, runRecord, selectedPlans, testDirectoryOf, testPlan, testRows, testSideFiles, validatedConfigHash } from "../shared-node/test-run.mjs";
+import { ConfigHashChanged, TestRunRefused, collectedNoTest, namesTest, ownFilePlan, cycleRun, definesTests, distinctPlans, ranNoTestIn, failedRunsText, filePlans, wholeRunnerPlan, isTestFileOf, ranNoTest, fullSuitePlans, hasSelector, lintNote, meetsStep, readTestConfig, selectorAdvice, runPlan, runRecord, runnerIdOfFile, selectedPlans, testDirectoryOf, testPlan, testRows, testSideFiles, validatedConfigHash } from "../shared-node/test-run.mjs";
 import { missingLabels, missingLabelText } from "../shared-node/pr-labels.mjs";
 import { addAllowedFolder, allowedFolders, isInside, removeAllowedFolder } from "../shared-node/allowed-folders.mjs";
 import { allowLeak, leakRefusalText, outgoingFindings, pendingLeaks } from "../shared-node/leak-check.mjs";
@@ -1570,6 +1570,25 @@ function recordCheckpoint(path, record, withEvidence = (ledger) => ledger) {
 
 const keyCommitted = (ledger, key) => (ledger.checkpoints ?? []).some((record) => record.key === key && record.committed);
 
+// A test whose records pb dropped (they no longer held) may already be written, by a RED of an earlier attempt: its RED
+// then stands on the committed test, which fails for the right reason, with nothing to change. Only when the test's file
+// was last changed by a commit other than a placeholders step's, so a placeholder never stands as a written test.
+function standsOnWrittenTest(root, ledger, row) {
+  if (!(ledger.tests?.healed ?? []).some(({ id }) => id === row.test_id)) return false;
+  if (perTestOf(ledger, row.test_id).sentBackToRed !== undefined) return false;
+  return !stillPlaceholder(root, ledger, row);
+}
+
+// Whether a row's test is still as the placeholders step wrote it: its file was last changed by a placeholders commit (or
+// is not committed at all), and is unchanged in the tree since.
+function stillPlaceholder(root, ledger, row) {
+  if (!placeholderStillIn(root, row)) return false;
+  const last = tryGit(root, ["log", "-1", "--format=%H", "--", row.test_file]);
+  if (last === null || last === "") return true;
+  if (tryGit(root, ["diff", "--quiet", "HEAD", "--", row.test_file]) === null) return false;
+  return (ledger.checkpoints ?? []).some(({ step, sha }) => step === "placeholders" && sha === last);
+}
+
 // A RED that changed nothing leaves the test as the placeholders, or the RED before a send-back, wrote it: its failure
 // proves nothing about the change, and GREEN would chase it. Only a repeat of a key that committed has nothing to change.
 const redChangedNothing = (id, row) => `test ${id} changed nothing at RED, so it is still the placeholder or the test GREEN could not pass, and its failure proves nothing: write the real test in ${row.test_file} and list it. If something only another step or the human can change blocks it, say what in ambiguity. Nothing was committed`;
@@ -1799,10 +1818,15 @@ async function placeholdersCheckpoint(context) {
   assertNamesAsDeclared(context.root, scope.rows);
   const recorded = { ...context, record: { base } };
   const plan = planFor(context, scope);
-  if (plan === null) return noChange(recorded);
-  const config = readTestConfig(context.root, context.ledger.configHash);
-  await requireSharedTestsPass(context, config, { paths: plan.paths, own: [...new Set(scope.rows.map(({ test_file: file }) => file))], lead: "the test placeholders" });
-  return commitPlan(recorded, plan, headOf(context.root));
+  if (plan !== null) {
+    const config = readTestConfig(context.root, context.ledger.configHash);
+    await requireSharedTestsPass(context, config, { paths: plan.paths, own: [...new Set(scope.rows.map(({ test_file: file }) => file))], lead: "the test placeholders" });
+  }
+  const done = plan === null ? noChange(recorded) : commitPlan(recorded, plan, headOf(context.root));
+  // A row this step moved (a new file for its test) no longer carries the records made on its old one: pb drops them
+  // here and names them, so the build cycles the test again.
+  const healed = healStaleRecords(context.root, context.path, scope.rows.filter(({ test_id: id }) => cutTestOf(context.ledger, id) === undefined));
+  return healed.length === 0 ? done : { ...done, healed };
 }
 
 function assertCycleOrder(step, id, { red, green, covered }) {
@@ -1895,7 +1919,8 @@ async function coveredCheckpoint(context, config, plan, head, id, record, after,
   await requireEarlierTestsPass(context, config, id, "red");
   if (plan !== null) await requireSharedTestsPass(context, config, { paths: plan.paths, own: ownTestFiles(context, config, [id]), lead: earlierBrokenLead(id, "red") });
   const evidence = withCovered(id, record, after, guard);
-  const done = plan === null ? noChange(context, evidence()) : commitPlan(context, plan, head, evidence);
+  // Nothing to commit: the commit it passed on stands as its record, so a covered test always names one.
+  const done = plan === null ? noChange(context, evidence(head)) : commitPlan(context, plan, head, evidence);
   return { ...done, outcome: "covered", after };
 }
 
@@ -1949,7 +1974,7 @@ async function existingCoveredCheckpoint(context, config, row, claim) {
     const entry = perTestOf(withIt, id);
     return withPerTest(withIt, id, { ...entry, covered: { ...entry.covered, existing, reason: claim.reason } });
   };
-  const done = plan === null ? noChange(context, evidence(null)) : commitPlan(context, plan, head, evidence);
+  const done = plan === null ? noChange(context, evidence(head)) : commitPlan(context, plan, head, evidence);
   return { ...done, outcome: "covered", after: null };
 }
 
@@ -1986,7 +2011,7 @@ async function cycleCheckpoint(context) {
   }
   if (!passed && step === "green") sendBackWhenStuck(context, id, perTestOf(ledger, id), record, run);
   if (!passed) throw new Refusal(stepNotMet(step, id, run));
-  if (plan === null && step === "red" && !keyCommitted(ledger, key)) throw new Refusal(redChangedNothing(id, row));
+  if (plan === null && step === "red" && !keyCommitted(ledger, key) && !standsOnWrittenTest(root, ledger, row)) throw new Refusal(redChangedNothing(id, row));
   await requireEarlierTestsPass(context, config, id, step);
   if (plan !== null) await requireSharedTestsPass(context, config, { paths: plan.paths, own: [row.test_file], lead: earlierBrokenLead(id, step) });
   if (plan === null) return noChange(context, withCycleDone(step, id));
@@ -2194,6 +2219,68 @@ function checkedRowsOf(ledger, row) {
 // What a cycle closed: RED and GREEN both done, or a covered pass. A row still at its placeholder fails by design.
 const isClosedCycle = ({ red, green, covered }) => covered?.done === true || (red?.done === true && green?.done === true);
 
+// ---------- cycle records that no longer hold ----------
+
+// A record holds only for the test it was made on, at a commit still in the branch. pb's own build, Task 115d2
+// (2026-12-07): a test recorded covered by existing tests (sha null) in one attempt had its row moved to a new file holding
+// its placeholder by the next attempt's placeholders step; the record stood, the build never wrote the test, and the full
+// suite failed on the placeholder at the end, where the mend could not write a test. pb tdd state and pb tdd recheck drop
+// such records, so the test goes back to its RED.
+const CYCLE_STEPS = ["red", "green", "covered"];
+const LATER_STEPS = { red: ["red", "green", "covered"], green: ["green"], covered: ["covered"] };
+const sameSelector = (a, b) => SELECTOR_FIELDS.every((field) => a?.[field] === b[field]);
+const inBranch = (root, sha) => tryGit(root, ["merge-base", "--is-ancestor", sha, "HEAD"]) !== null;
+
+// Why one row's records no longer hold, with the steps to drop, or null when they hold.
+function staleRecord(root, entry, row) {
+  const done = CYCLE_STEPS.filter((step) => entry[step]?.done === true);
+  if (done.length === 0) return null;
+  if (entry.selector !== undefined && !sameSelector(entry.selector, row)) {
+    return { why: `its row now names ${row.test_function} in ${row.test_file}, not ${entry.selector.test_function} in ${entry.selector.test_file}, where its records were made`, drop: CYCLE_STEPS };
+  }
+  const { covered } = entry;
+  if (covered?.done === true && covered.guard === "existing" && placeholderStillIn(root, row)) {
+    return { why: `${row.test_file} now holds ${row.test_function} (its placeholder, or a test of its own), so the existing tests it was covered by no longer stand for it`, drop: CYCLE_STEPS };
+  }
+  if (covered?.done === true && covered.guard !== "existing" && typeof covered.sha !== "string") {
+    return { why: "it was recorded covered with no commit on record, so nothing shows the test it passed on", drop: CYCLE_STEPS };
+  }
+  const gone = done.find((step) => typeof entry[step].sha === "string" && !inBranch(root, entry[step].sha));
+  if (gone !== undefined) return { why: `its ${gone === "covered" ? "covered" : gone.toUpperCase()} commit ${entry[gone].sha.slice(0, 12)} is no longer in the branch`, drop: LATER_STEPS[gone] };
+  return null;
+}
+
+// Drops every record of the rows that no longer holds, and keeps why in tests.healed. Returns [{ id, why }].
+function healStaleRecords(root, path, rows) {
+  const ledger = readLedger(path);
+  const stale = rows.map((row) => ({ id: row.test_id, found: staleRecord(root, perTestOf(ledger, row.test_id), row) })).filter(({ found }) => found !== null);
+  if (stale.length === 0) return [];
+  updateLedger(path, (current) => {
+    const seq = current.seq + 1;
+    let next = current;
+    for (const { id, found } of stale) {
+      const kept = Object.fromEntries(Object.entries(perTestOf(next, id)).filter(([step]) => !found.drop.includes(step) && !(found.drop.includes("red") && step === "reopened")));
+      next = withPerTest(next, id, kept);
+    }
+    const healed = [...(current.tests?.healed ?? []), ...stale.map(({ id, found }) => ({ id, why: found.why, dropped: found.drop, stage: current.stage.name, attempt: current.stage.attempt, seq }))];
+    return { ...next, tests: { ...next.tests, healed } };
+  });
+  return stale.map(({ id, found }) => ({ id, why: found.why }));
+}
+
+// The same, for the build's newest test list; with none yet there is nothing to check.
+function healBuildRecords(root, path) {
+  const ledger = readLedger(path);
+  let rows;
+  try {
+    rows = newestTestRows(root, readTestConfig(root, ledger.configHash), ledger);
+  } catch (e) {
+    if (e instanceof TestRunRefused || e instanceof ConfigHashChanged) return [];
+    throw e;
+  }
+  return healStaleRecords(root, path, rows.filter(({ test_id: id }) => cutTestOf(ledger, id) === undefined));
+}
+
 // Every test of the task a cycle closed, each by its own selector: the full suite would run the placeholders still
 // waiting for their RED, which fail by design. A failed run is evidence, so it lands in the ledger before the refusal.
 // key: where the run lands in ledger.tests (refactor, or closed for a GREEN's check of the earlier tests).
@@ -2262,8 +2349,12 @@ async function requireSharedTestsPass(context, config, { paths, own, lead }) {
   const shared = sharedChanges({ paths, own, testDirectories });
   const code = codeChanges({ paths, testDirectories });
   const rewritten = own.filter((file) => paths.includes(file) && isTestFile(file) && heldTestsBeforeTask(root, ledger, file));
-  if (shared.length === 0 && code.length === 0 && rewritten.length === 0) return;
   const readText = memoText(root);
+  // A test file this task made is the business of every test that lists its folder (a suite list, a naming rule), though
+  // nothing imports it: those tests run too, so a new file left out of a list is refused at the step that made it.
+  const added = paths.filter((file) => isTestFile(file) && !existedBeforeTask(root, ledger, file));
+  const guards = enumeratingTests({ added, files: testSideFiles(config, root), readText, isTestFile });
+  if (shared.length === 0 && code.length === 0 && rewritten.length === 0 && guards.length === 0) return;
   const none = { full: false, files: [] };
   const sharedReach = shared.length === 0 ? none : dependentTestFiles({ changed: shared, files: testSideFiles(config, root), readText, isTestFile });
   const codeReach = code.length === 0 ? none : codeDependentTestFiles({ changed: code, files: repoFiles(root), readText, isTestFile });
@@ -2272,7 +2363,8 @@ async function requireSharedTestsPass(context, config, { paths, own, lead }) {
   // Files that hold a test of this task still waiting for its cycle run on their own: when a runner prints no failure
   // line pb can read, such a run cannot count against the step, and it must not hide a failure in a file beside it.
   const waiting = openTaskFiles(ledger, config, root);
-  const plans = full !== null ? fullSuitePlans(config, root) : distinctPlans([...filePlans(config, files.filter((file) => !waiting.has(file)), root), ...filePlans(config, files.filter((file) => waiting.has(file)), root)]);
+  const guardPlans = full !== null ? [] : guards.flatMap((guard) => guardPlansOf(config, root, guard)).filter((plan) => !files.includes(plan.argv.at(-1)));
+  const plans = full !== null ? fullSuitePlans(config, root) : distinctPlans([...filePlans(config, files.filter((file) => !waiting.has(file)), root), ...filePlans(config, files.filter((file) => waiting.has(file)), root), ...guardPlans]);
   if (plans.length === 0) return;
   const head = headOf(root);
   const counts = (run) => sharedFailures([run], ledger, config, root).length > 0;
@@ -2284,19 +2376,24 @@ async function requireSharedTestsPass(context, config, { paths, own, lead }) {
     updateLedger(path, (current) => ({ ...current, tests: { ...current.tests, shared: { ...ran, passed: false } } }));
     stopCheckFailed(context, faults, lead);
   }
-  const failing = sharedFailures(ran.runs, ledger, config, root);
+  // A listing check that fails naming a file this step made is this step's, whatever the baseline or the last red suite
+  // already had: only the step that made the file can list it.
+  const namesAdded = (run) => failedRun(run) && added.some((file) => run.excerpt.includes(file) || run.excerpt.includes(posix.basename(file)));
+  const failing = [...new Set([...sharedFailures(ran.runs, ledger, config, root), ...ran.runs.filter(namesAdded)])];
   const empty = ran.runs.map((run) => ranNoTestIn(run, holdsTests)).filter((why) => why !== null);
-  const record = { ...ran, passed: failing.length === 0 && empty.length === 0 };
+  const record = { ...ran, passed: failing.length === 0 && empty.length === 0, ...(guards.length === 0 ? {} : { guards: guards.map(({ file, tests }) => ({ file, tests })), added }) };
   updateLedger(path, (current) => ({ ...current, tests: { ...current.tests, shared: record } }));
   if (record.passed) return;
   const changed = [
+    ...(added.length === 0 || guards.length === 0 ? [] : [`new test ${added.length === 1 ? "file" : "files"} ${added.join(", ")}, which ${guards.map(({ file }) => file).join(", ")} ${guards.length === 1 ? "checks" : "check"} by listing ${added.length === 1 ? "its" : "their"} folder`]),
     ...(shared.length === 0 ? [] : [`shared test ${shared.length === 1 ? "file" : "files"} ${shared.join(", ")}`]),
     ...(code.length === 0 ? [] : [`code ${code.join(", ")}`]),
     ...(rewritten.length === 0 ? [] : [`its own test ${rewritten.length === 1 ? "file" : "files"} ${rewritten.join(", ")}, whose other tests are not this task's`]),
   ].join(", and ");
-  const reached = full !== null ? `the full suite (${full})` : `the test files that use what it changed (${files.join(", ")})`;
+  const listing = guards.map(({ file }) => file);
+  const reached = full !== null ? `the full suite (${full})` : [...(files.length === 0 ? [] : [`the test files that use what it changed (${files.join(", ")})`]), ...(listing.length === 0 ? [] : [`the ${listing.length === 1 ? "test" : "tests"} that list${listing.length === 1 ? "s" : ""} its folder (${listing.join(", ")})`])].join(" and ");
   const outcome = failing.length > 0 ? "now fail" : "ran no test";
-  const fix = "Make them pass again: change it so every test that uses it still checks what it checked, or leave it as it was.";
+  const fix = `Make them pass again: change it so every test that uses it still checks what it checked, or leave it as it was.${guards.length === 0 ? "" : " A new test file goes wherever the repo's own checks require it (a suite list, a registry): add it there in this same step, as the failing check says."}`;
   throw new Refusal(`${lead} changed ${changed}, and ${reached} ${outcome}, so nothing was committed. ${fix} ${[failedRunsText(failing), ...empty.map((why) => `A run ${why}.`)].filter(Boolean).join("\n\n")}`);
 }
 
@@ -2390,6 +2487,20 @@ function stopCheckFailed(context, faults, lead, what = "pb's own check of the te
     return { ...ledger, stop: ledger.stop ?? { reason: `${CHECK_FAILED}: ${why}`, seq: ledger.seq + 1, code: CHECK_FAILED, why, detail, options, output } };
   });
   throw new Refusal(`the run stopped: ${why}. ${detail}`);
+}
+
+// Whether a file was in the tree before this task's first commit: one that was not is a file this task made.
+function existedBeforeTask(root, ledger, file) {
+  const start = ledger.commits?.[0] === undefined ? "HEAD" : `${ledger.commits[0]}^`;
+  return tryGit(root, ["cat-file", "-e", `${start}:${file}`]) !== null;
+}
+
+// The runs of a test that lists a new file's folder: the tests in it that make the listing, each alone, or its whole file.
+function guardPlansOf(config, root, { file, tests }) {
+  const runner = runnerIdOfFile(config, file);
+  if (runner === null) return [];
+  if (tests === null || !hasSelector(config, { runner_id: runner })) return filePlans(config, [file], root);
+  return tests.map((name) => testPlan(config, { test_id: `${file}::${name}`, runner_id: runner, test_file: file, test_function: name }));
 }
 
 // Whether a test file held tests before this task changed anything: then its other tests are not the task's, and a step
@@ -2764,6 +2875,8 @@ async function stageFinish(args) {
   if (isStageActive(active) && active.stop === null && active.stage.name === TDD_STAGE) {
     const rechecked = await recheckForFinish();
     if (rechecked.reopened.length > 0) return { ok: true, finished: false, stage: TDD_STAGE, reopened: rechecked.reopened, evidence: rechecked.evidence };
+    const rebuild = testsToRebuild(root, path);
+    if (rebuild.length > 0) return { ok: true, finished: false, stage: TDD_STAGE, rebuild };
     const mend = await redSuiteToMend(root, path);
     if (mend !== null) return { ok: true, finished: false, stage: TDD_STAGE, mend };
   }
@@ -3008,14 +3121,16 @@ const doneAt = ({ perTest = {} }, step) => Object.keys(perTest).filter((id) => p
 function tddState(args) {
   if (args.length > 0) throw usageError("tdd state");
   const { root, path } = runLedgerPath();
-  const ledger = readLedger(path);
+  let ledger = readLedger(path);
   assertStageActive(ledger, "report on");
   const artifactsDir = artifactsDirOf(root);
   const scenarios = standingScenariosKey(artifactsDir, ledger);
   if (scenarios === null) throw new Refusal("no scenarios return stands, so there is nothing to write tests from");
+  const healed = ledger.stop === null ? healBuildRecords(root, path) : [];
+  if (healed.length > 0) ledger = readLedger(path);
   // Scenarios the tests step cannot start from send the run back to the scenarios stage (pb stage back), once.
   const problem = handoffProblem("code-scenarios", artifactsDir, ledger);
-  return { ok: true, ...(problem === null ? {} : { sendBack: problem }), ...(recheckFirst(ledger) ? { recheckFirst: true } : {}), taskType: ledger.taskType, scenarios: artifactPath(scenarios), tests: artifactPath(newestReturn(artifactsDir, TESTS_ROLE)), red: doneAt(ledger.tests, "red"), green: doneAt(ledger.tests, "green"), covered: doneAt(ledger.tests, "covered"), cut: cutIdsOf(ledger), cutPresent: cutTestRows(root, ledger), testRunners: testRunnersOf(readTestConfig(root, ledger.configHash)) };
+  return { ok: true, ...(problem === null ? {} : { sendBack: problem }), ...(recheckFirst(ledger) ? { recheckFirst: true } : {}), ...(healed.length === 0 ? {} : { healed }), taskType: ledger.taskType, scenarios: artifactPath(scenarios), tests: artifactPath(newestReturn(artifactsDir, TESTS_ROLE)), red: doneAt(ledger.tests, "red"), green: doneAt(ledger.tests, "green"), covered: doneAt(ledger.tests, "covered"), cut: cutIdsOf(ledger), cutPresent: cutTestRows(root, ledger), testRunners: testRunnersOf(readTestConfig(root, ledger.configHash)) };
 }
 
 // Before the build stage ends, every test it closed runs again: a step after a test's GREEN (a RED that rewrote a shared
@@ -3028,14 +3143,16 @@ async function tddRecheck(args) {
   const before = readLedger(path);
   assertStageActive(before, "recheck");
   if (before.stop !== null) throw new Refusal(`the run has stopped: ${before.stop.reason}`);
-  const { ledger, healed } = recheckOnCleanTree(root, path);
+  const { healed } = recheckOnCleanTree(root, path);
+  const dropped = healBuildRecords(root, path);
+  const ledger = readLedger(path);
   const config = readTestConfig(root, ledger.configHash);
   const rows = newestTestRows(root, config, ledger);
   const { failing, text } = await runClosedTests({ root, path, ledger }, config, rows, "recheck");
   if (failing.length === 0) {
     // With no closed test there was no run: the attempt still counts as checked, so pb tdd state stops asking.
     updateLedger(path, (current) => withoutRecheckDue(current.tests?.recheck?.attempt === current.stage.attempt && current.tests.recheck.stage === current.stage.name ? current : { ...current, tests: { ...current.tests, recheck: { stage: current.stage.name, attempt: current.stage.attempt, passed: true, runs: [] } } }));
-    return { ok: true, reopened: [], ...(healed === null ? {} : { putAway: healed }) };
+    return { ok: true, reopened: [], ...(healed === null ? {} : { putAway: healed }), ...(dropped.length === 0 ? {} : { rebuild: dropped }) };
   }
   const { name, attempt } = ledger.stage;
   const again = ledger.tests?.reopened?.stage === name && ledger.tests.reopened.attempt === attempt;
@@ -3054,7 +3171,7 @@ async function tddRecheck(args) {
     }));
     return withoutRecheckDue({ ...current, tests: { ...current.tests, perTest: { ...current.tests.perTest, ...perTest }, reopened: { stage: name, attempt, ids: failing, seq } } });
   });
-  return { ok: true, reopened: failing, evidence: text, ...(healed === null ? {} : { putAway: healed }) };
+  return { ok: true, reopened: failing, evidence: text, ...(healed === null ? {} : { putAway: healed }), ...(dropped.length === 0 ? {} : { rebuild: dropped }) };
 }
 
 // The tests already done run again only on a tree with nothing in it no standing step listed: a given-up attempt's
@@ -3106,12 +3223,41 @@ function recheckWords(failing, text, why) {
   return { why: `${plainName("code-tdd")}: tests already done fail`, detail, options, output: text };
 }
 
+// The tests of this build whose cycle is not closed as it would finish: a record that no longer held was dropped (pb tdd
+// recheck), or a run ended before them. Each goes back to its RED and GREEN, once per attempt: the same tests open again
+// stop the run, as building them did not close them. Returns [{ id, why }].
+function testsToRebuild(root, path) {
+  const ledger = readLedger(path);
+  let rows;
+  try {
+    rows = newestTestRows(root, readTestConfig(root, ledger.configHash), ledger);
+  } catch (e) {
+    if (e instanceof TestRunRefused || e instanceof ConfigHashChanged) return [];
+    throw e;
+  }
+  const open = rows.filter(({ test_id: id }) => cutTestOf(ledger, id) === undefined && !isClosedCycle(perTestOf(ledger, id)));
+  if (open.length === 0) return [];
+  const { name, attempt } = ledger.stage;
+  const ids = open.map(({ test_id: id }) => id);
+  const asked = ledger.tests?.rebuildAsked?.stage === name && ledger.tests.rebuildAsked.attempt === attempt ? ledger.tests.rebuildAsked : null;
+  const again = ids.filter((id) => asked?.ids.includes(id));
+  if (again.length > 0) {
+    const detail = `The build was about to finish with tests of this task not built (${again.join(", ")}): they were sent back to their RED and GREEN once in this attempt and are still not done.`;
+    const options = ["Read the runs of those tests in /pb-report and tell the session what to change, or cut the test. pb stage fail clears the stop and the build runs again, keeping every test that passes. Do not try to fix pb from this session: report and wait."];
+    updateLedger(path, (current) => ({ ...current, stop: { reason: `step-failed: ${detail}`, seq: current.seq + 1, code: "step-failed", why: `${plainName(TDD_STAGE)}: tests not built`, detail, options } }));
+    throw new Refusal(`the run stopped: ${detail}`);
+  }
+  const healed = new Map((ledger.tests?.healed ?? []).map(({ id, why }) => [id, why]));
+  updateLedger(path, (current) => ({ ...current, tests: { ...current.tests, rebuildAsked: { stage: name, attempt, ids: [...(asked?.ids ?? []), ...ids] } } }));
+  return ids.map((id) => ({ id, why: healed.get(id) ?? "its cycle never closed" }));
+}
+
 // A build sent back for a red suite ends only on a green full suite: the failing tests may lie outside the task (a shared
 // fixture its RED rewrote), where pb tdd recheck, which runs the task's own tests, cannot see them. pb runs the full suite
 // here, or keeps the red one already run on this very tree. A red suite hands the build its failing tests to mend (stage
 // finish says finished: false and mend); a green one recorded on this tree lets the build finish. The same failures as
 // the last time it asked, or a third ask, stop the run: mending did not move them, and the human decides.
-const MAX_MEND_ASKS = 2;
+const MAX_MEND_ASKS = 4;
 
 async function redSuiteToMend(root, path) {
   const ledger = readLedger(path);
@@ -3126,10 +3272,17 @@ async function redSuiteToMend(root, path) {
   const signature = suiteSignature(failing);
   const { name, attempt } = ledger.stage;
   const asked = ledger.tests?.mendAsked?.stage === name && ledger.tests.mendAsked.attempt === attempt ? ledger.tests.mendAsked : null;
-  if (asked !== null && (asked.signature === signature || asked.count >= MAX_MEND_ASKS)) stopSameFailures(path, failing, asked.signature === signature ? "the build tried to mend them, and the same tests still fail" : `the build tried to mend them ${timesText(asked.count)}, and tests still fail`);
-  updateLedger(path, (current) => ({ ...current, tests: { ...current.tests, mendAsked: { stage: name, attempt, count: (asked?.count ?? 0) + 1, signature } } }));
-  return { failing: failing.map(failingRow), evidence: failedRunsText(failing) };
+  // Each way to mend gets its turn before the run stops: the code first, then the test side (a suite list, a fixture, a
+  // registration), which a code mend may not touch. The same failures after every way, or too many asks, stop the run.
+  const tried = asked?.roles ?? (asked === null ? [] : [MEND_ROLES[0]]);
+  const role = asked === null ? MEND_ROLES[0] : asked.signature === signature ? MEND_ROLES.find((one) => !tried.includes(one)) : (asked.role ?? MEND_ROLES[0]);
+  if (asked !== null && (role === undefined || asked.count >= MAX_MEND_ASKS)) stopSameFailures(path, failing, asked.signature === signature ? "the build tried to mend them in its code and in its tests, and the same tests still fail" : `the build tried to mend them ${timesText(asked.count)}, and tests still fail`);
+  updateLedger(path, (current) => ({ ...current, tests: { ...current.tests, mendAsked: { stage: name, attempt, count: (asked?.count ?? 0) + 1, signature, role, roles: [...new Set([...tried, role])] } } }));
+  return { failing: failing.map(failingRow), evidence: failedRunsText(failing), role };
 }
+
+// The ways a red suite is mended, in turn: the code, then the test side.
+const MEND_ROLES = ["implement-code", "implement-tests"];
 
 // The full suite now, judged against the task's baseline and recorded as the stage's full run, with the tree it ran on.
 async function fullSuiteNow(root, path, ledger, tree = workingTreeOf(root)) {
@@ -3177,8 +3330,15 @@ async function mendCheckpoint(context) {
     const signature = suiteSignature(failing);
     const { name, attempt } = ledger.stage;
     const last = ledger.tests?.mendTry;
-    if (last?.stage === name && last.attempt === attempt && last.signature === signature) stopSameFailures(path, failing, "two tries to mend them left the same tests failing");
-    updateLedger(path, (current) => ({ ...current, tests: { ...current.tests, mendTry: { stage: name, attempt, signature } } }));
+    const role = parseKey(context.key).role;
+    // Two tries of one way that leave the same tests failing end that way, not the run: its edits are put away, and the
+    // build's finish hands the next way its turn (redSuiteToMend), or stops when every way was tried.
+    if (last?.stage === name && last.attempt === attempt && last.signature === signature && (last.role ?? MEND_ROLES[0]) === role) {
+      const undone = putAwayTries(context);
+      updateLedger(path, (current) => ({ ...current, tests: { ...current.tests, mendTry: { ...last, gaveUp: true } } }));
+      return { ...noChange(context), gaveUp: true, said: `two tries to mend them as ${role} left the same tests failing, so this way ends.${undoneText(undone)}` };
+    }
+    updateLedger(path, (current) => ({ ...current, tests: { ...current.tests, mendTry: { stage: name, attempt, signature, role } } }));
     throw new Refusal(`the full suite still fails, so nothing was committed. Make these tests pass, and keep every other test passing:\n${failedRunsText(failing)}`);
   }
   return commitPlan(context, plan, head);

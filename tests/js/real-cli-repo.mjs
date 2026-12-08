@@ -32,7 +32,7 @@ export const git = (dir, ...args) => execFileSync("git", args, { cwd: dir, encod
 // The fake runner exits with the outcome set for the selected test, so a stand-in agent "fixes" a test by setting it.
 // A failing test prints the message set for it, so two failures can look the same or differ.
 const FAKE_TESTS = `
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 const picked = process.argv.slice(2).filter((word) => word !== "-rfE");
 const shortSummary = process.argv.includes("-rfE");
 const [selected] = picked;
@@ -41,6 +41,9 @@ let outcomes = JSON.parse(readFileSync(".git/outcomes.json", "utf8"));
 let messages = outcomes.messages ?? {};
 // needsFiles: a test that passes only while each named file holds its text (a test that uses a shared fixture).
 const needsFiles = outcomes.needsFiles ?? {};
+const registry = outcomes.registry;
+delete outcomes.registry;
+const movedTo = outcomes.inFile ?? {};
 // marks: a failing test also prints a "✖ name" line, as node --test does, so pb can read which tests failed.
 const marks = outcomes.marks === true;
 // noTestsIn: files a run of runs no test in, as node --test reports it: the file itself passes as one test.
@@ -55,6 +58,7 @@ delete outcomes.junk;
 delete outcomes.flips;
 delete outcomes.messages;
 delete outcomes.needsFiles;
+delete outcomes.inFile;
 delete outcomes.marks;
 delete outcomes.noTestsIn;
 const readText = (path) => { try { return readFileSync(path, "utf8"); } catch { return ""; } };
@@ -82,8 +86,25 @@ if (outcomes.byContent) {
   const said = /^msg: (.*)$/m.exec(src)?.[1];
   // A list of ids needs "the change"; a map names what each id needs in src.mjs.
   const needs = Array.isArray(outcomes.byContent) ? Object.fromEntries(outcomes.byContent.map((id) => [id, ["the change"]])) : outcomes.byContent;
-  outcomes = Object.fromEntries(Object.entries(needs).map(([id, wanted]) => ["tests/a.mjs::" + id, tests.split("\\n").some((line) => line === "real " + id || line.startsWith("real " + id + " ")) && wanted.every((text) => src.includes(text)) ? 0 : 1]));
+  // inFile: ids whose test lives in another file than tests/a.mjs (a row the placeholders step moved).
+  const fileOf = (id) => movedTo[id] ?? "tests/a.mjs";
+  const holds = (id) => (movedTo[id] === undefined ? tests : read(movedTo[id])).split("\\n").some((line) => line === "real " + id || line.startsWith("real " + id + " "));
+  outcomes = Object.fromEntries(Object.entries(needs).map(([id, wanted]) => [fileOf(id) + "::" + id, holds(id) && wanted.every((text) => src.includes(text)) ? 0 : 1]));
   messages = Object.fromEntries(Object.keys(outcomes).map((name) => [name, said ?? "AssertionError: " + name + " failed"]));
+  // A test still at its placeholder fails as one: the "placeholder" line in its file is its failure.
+  for (const name of Object.keys(outcomes)) {
+    const [file, id] = name.split("::");
+    if (read(file).split("\\n").includes("placeholder " + id)) messages[name] = "placeholder: not implemented";
+  }
+}
+// registry: a test that lists the test folder and fails unless every test file there is named in the list file, as a
+// suite list's guard does (tests/test_js_suite.py's test_every_js_test_file_is_listed).
+if (registry !== undefined) {
+  const listed = readText(registry.list).split("\\n");
+  const onDisk = readdirSync(registry.dir).filter((name) => name.endsWith(".mjs")).map((name) => registry.dir + "/" + name);
+  const unlisted = onDisk.filter((file) => !listed.includes(file));
+  outcomes[registry.test] = unlisted.length === 0 ? 0 : 1;
+  messages[registry.test] = "AssertionError: add these to " + registry.list + ": " + unlisted.join(", ");
 }
 for (const [name, wanted] of Object.entries(needsFiles)) outcomes[name] = wanted.every(([path, text]) => readText(path).includes(text)) ? 0 : 1;
 if (flips.length > 0) {
