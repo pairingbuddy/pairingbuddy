@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Unit end works from the unit's worktree: with the unit branch checked out only in its worktree and the root on main, `pb run open --kind publish`, keep-local and `pb publish` succeed, run reports and the PR coordination comment file stay in the root checkout's `.pairingbuddy/` so removing the worktree loses none, and the tap's keep local keeps the report. The unit-end tests all use the real worktree `pb unit open` makes.
 - `pb checks` no longer proposes a check `lint_commands` already runs with other runner flags: `uv run --extra dev ruff check .` is the same check as `uv run ruff check .`, and a pnpm, npm or yarn script run is compared by its folder, whether it runs across the workspace, and the script, whatever the flags' spelling or order.
 - A test the human was stopped for, that passes before any code again with no human to ask, is kept as the human's regression guard at once, and `pb task end` names it as their choice, not as kept because no human was there.
 - In a repo whose recent subjects lead with an issue key, pb's commits keep the key first and the step's type after it (`KEY-12: test: …`), not `test: KEY-12: …`.
