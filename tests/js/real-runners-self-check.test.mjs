@@ -10,8 +10,8 @@ import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { codeDependentTestFiles, enumeratingTests } from "../../shared-node/dependents.mjs";
-import { definesTests, filePlans, fullSuitePlans, isTestFileOf, ranNoTestIn, runPlan, runnerIdOfFile, testPlan, testSideFiles } from "../../shared-node/test-run.mjs";
+import { codeDependentTestFiles, dependentTestFiles, enumeratingTests, suiteWrappers } from "../../shared-node/dependents.mjs";
+import { definesTests, filePlans, fullSuitePlans, isTestFileOf, namedTestPlans, ranNoTestIn, runPlan, runnerIdOfFile, testPlan, testSideFiles } from "../../shared-node/test-run.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 
@@ -100,4 +100,32 @@ test("a new tests/js file reaches the suite-list guard, and pytest runs that one
   const said = `${plan.argv.join(" ")} exited ${run.exitCode}:\n${run.excerpt.slice(-1500)}`;
   assert.equal(run.exitCode, 0, said);
   assert.match(run.excerpt, /1 passed/, said);
+});
+
+// A step that touches tests/js_suite.py reached tests/test_js_suite.py, whose shard tests rerun the whole JS suite: about
+// 7 minutes on this repo (measured 2026-12-08: 423 s before, 4 s after). pb finds the shard test a suite wrapper and runs
+// the file's other tests by name, in one pytest call that passes here.
+test("a change to tests/js_suite.py runs tests/test_js_suite.py without its shard tests, by name, in seconds", async () => {
+  const readText = (file) => {
+    try {
+      return readFileSync(join(ROOT, file), "utf8");
+    } catch {
+      return "";
+    }
+  };
+  const isTestFile = isTestFileOf(CONFIG);
+  const { files } = dependentTestFiles({ changed: ["tests/js_suite.py"], files: testSideFiles(CONFIG, ROOT), readText, isTestFile });
+  assert.ok(files.includes("tests/test_js_suite.py"), JSON.stringify(files));
+  assert.ok(files.length < 10, `the change reaches only what uses the list: ${JSON.stringify(files)}`);
+  const all = execFileSync("git", ["ls-files", "-co", "--exclude-standard"], { cwd: ROOT, encoding: "utf8" }).split("\n");
+  const { tests, wrappers } = suiteWrappers({ file: "tests/test_js_suite.py", files: all, readText, isTestFile });
+  assert.deepEqual(wrappers, ["test_listed_js_files_pass"]);
+  const plans = namedTestPlans(CONFIG, "tests/test_js_suite.py", tests.filter((name) => !wrappers.includes(name)));
+  assert.equal(plans.length, 1, "pytest takes every named test in one call");
+  const started = Date.now();
+  const run = await runPlan({ ...plans[0], timeoutMs: 300_000 }, ROOT);
+  const said = `${plans[0].argv.join(" ")} exited ${run.exitCode}:\n${run.excerpt.slice(-1500)}`;
+  assert.equal(run.exitCode, 0, said);
+  assert.doesNotMatch(run.excerpt, /test_listed_js_files_pass/, said);
+  assert.ok(Date.now() - started < 120_000, `it took ${Math.round((Date.now() - started) / 1000)} s`);
 });

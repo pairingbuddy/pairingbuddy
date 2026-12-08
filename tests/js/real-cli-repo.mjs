@@ -2,7 +2,7 @@
 // their returns, and the runner runs each pb command for real. Shared by the live-path tests and the stop-family matrix.
 import { execFile, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -98,7 +98,7 @@ if (outcomes.byContent) {
   }
 }
 // registry: a test that lists the test folder and fails unless every test file there is named in the list file, as a
-// suite list's guard does (tests/test_js_suite.py's test_every_js_test_file_is_listed).
+// suite list's guard does (a test that every JS test file is listed).
 if (registry !== undefined) {
   const listed = readText(registry.list).split("\\n");
   const onDisk = readdirSync(registry.dir).filter((name) => name.endsWith(".mjs")).map((name) => registry.dir + "/" + name);
@@ -145,10 +145,13 @@ if (!Object.hasOwn(outcomes, selected) && !selected.includes("::") && existsSync
 process.exit(Object.hasOwn(outcomes, selected) ? outcomes[selected] : 5);
 `;
 
+export const runsOf = (repo) => readFileSync(join(repo.dir, RUNS), "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line));
+
 export const row = (id) => ({ test_id: id, test_case_id: id, scenario_id: "s1", runner_id: "fake", test_file: "tests/a.mjs", test_function: id });
 
 // runners: more runners for the test-config, beside the fake one (another test folder, another call form).
-export function makeRepo({ ids = ["t0", "t1"], taskType = "bug_fix", runners = {} } = {}) {
+// config: more top-level test-config fields (wrapper_tests, say).
+export function makeRepo({ ids = ["t0", "t1"], taskType = "bug_fix", runners = {}, config = {} } = {}) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), "pb-e2e-")));
   tempDirs.push(dir);
   git(dir, "init", "-q", "-b", "feature");
@@ -166,7 +169,7 @@ export function makeRepo({ ids = ["t0", "t1"], taskType = "bug_fix", runners = {
   // An open unit based at the seed, so a cycle's snapshot has a subject.
   writeFileSync(join(dir, ".pairingbuddy", "run", "unit.json"), JSON.stringify({ branch: "feature", baseSha: git(dir, "rev-parse", "HEAD"), tasks: [] }));
   const runner = { name: "fake", command: "node fake.mjs", test_directory: "tests", file_pattern: "*.mjs", run_args: [], selector_template: ["{test_file}::{test_function}"] };
-  const configText = JSON.stringify({ source_directory: ".", runners: { fake: runner, ...runners }, default_runner: "fake" });
+  const configText = JSON.stringify({ source_directory: ".", runners: { fake: runner, ...runners }, default_runner: "fake", ...config });
   writeFileSync(join(dir, ".pairingbuddy", "test-config.json"), configText);
   const ledgerPath = join(taskDir, "ledger.json");
   writeLedger(ledgerPath, {

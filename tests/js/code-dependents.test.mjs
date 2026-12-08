@@ -120,3 +120,14 @@ test("code after a string holding // or # is still read", () => {
   });
   assert.deepEqual(found.files, ["tests/js/url.test.mjs", "tests/test_url.py"]);
 });
+
+// A bare `from x import y` ends with its line: the names ran on into the next line, so an import right after it was hidden
+// (found while marking tests/test_js_suite.py's wrappers, 2026-12-08).
+test("a Python import right after another from-import is seen", () => {
+  const found = reach(["pkg/widget.py"], {
+    "pkg/widget.py": "",
+    "tests/test_widget.py": "from pathlib import Path\nfrom pkg.widget import thing\n",
+    "tests/test_multi.py": "from pkg import (\n    other,\n    widget,\n)\n",
+  });
+  assert.deepEqual(found.files, ["tests/test_multi.py", "tests/test_widget.py"]);
+});

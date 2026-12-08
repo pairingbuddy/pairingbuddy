@@ -81,3 +81,16 @@ test("a step that changed only its own test file and code shares nothing", () =>
 test("a test directory of . counts every file but the step's own as test-side", () => {
   assert.deepEqual(sharedChanges({ paths: ["a.test.mjs", "helper.mjs"], own: ["a.test.mjs"], testDirectories: ["."] }), ["helper.mjs"]);
 });
+
+// A step that touched tests/js_suite.py reached ~30 test files: a comment that named it, and every test that names
+// test_js_suite.py (a failure line it parses) through that test file, though none of them use the list (2026-12-08).
+test("a name in a comment is no use, and a test file reached is not followed to the tests that name it", () => {
+  const { files, readText } = tree({
+    "tests/js_suite.py": "JS_TEST_FILES = []\n",
+    "tests/test_js_suite.py": "from tests.js_suite import JS_TEST_FILES\n",
+    "tests/js/mentions.test.mjs": "// tests/js_suite.py lists this file\ntest('x', () => {});\n",
+    "tests/js/parses.test.mjs": 'const line = "FAILED tests/test_js_suite.py::test_js[gate]";\n',
+  });
+  const found = dependentTestFiles({ changed: ["tests/js_suite.py"], files, readText, isTestFile });
+  assert.deepEqual(found, { full: false, files: ["tests/test_js_suite.py"] });
+});
