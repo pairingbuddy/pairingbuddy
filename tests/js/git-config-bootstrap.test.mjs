@@ -115,8 +115,15 @@ test("missing-worktree-root-reads-as-worktrees", (t) => {
   assert.equal(config.remote, "upstream", "the human's other fields are still read");
 });
 
-test("no-second-defaults-table", () => {
-  assert.fail("not implemented");
+test("no-second-defaults-table", (t) => {
+  const source = readFileSync(new URL("../../shared-node/gitconf.mjs", import.meta.url), "utf8");
+  const { root } = writeConfig(t, '{\n  "remote": "upstream"\n}\n');
+
+  const config = loadGitConfig(root);
+
+  assert.ok(!source.includes("FILE_DEFAULTS"), "gitconf.mjs defines no second defaults table");
+  assert.equal(DEFAULTS.worktree_root, "worktrees", "DEFAULTS itself holds worktree_root");
+  assert.equal(config.worktree_root, "worktrees", "a file without worktree_root still reads as worktrees, merged from DEFAULTS");
 });
 
 test("explicit-worktree-root-overrides-the-default", (t) => {
