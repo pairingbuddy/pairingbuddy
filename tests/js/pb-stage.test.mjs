@@ -1518,9 +1518,11 @@ describe("spend tokens read from the harness transcript", IN_PARALLEL, () => {
   });
 });
 
-// Scenario late-safeguards: a stage that fails and is started again keeps its rollback notes and its rolledBack count.
+// Scenario late-safeguards: a stage that fails and is started again keeps its rollback notes, so the next fixer learns from
+// them, and starts a fresh fix cap: the earlier attempt's fixes are put away and the code moved. Live, 2026-12-08: a cap
+// carried from an attempt on a red suite left the next attempt one try, and its real findings were left as is.
 describe("late-safeguards", () => {
-  test("rerun-after-stage-fail-keeps-notes-and-rolled-back-count", () => {
+  test("rerun-after-stage-fail-keeps-notes-and-starts-a-fresh-cap", () => {
     const rollback = (item) => ({ key: buildKey({ stage: NET, role: "fix", item, round: 2, attempt: 1 }), kind: "commit", ref: null, sha: "a".repeat(40), base: "b".repeat(40) });
     const repo = makeUnitRepo({
       openTask: true,
@@ -1546,7 +1548,7 @@ describe("late-safeguards", () => {
     assert.ok(readFileSync(notesPath).equals(notesBefore), "the notes file is byte-identical at the next attempt");
     const after = unitPb(repo, "snapshot");
     assert.equal(after.code, 0, `pb snapshot at the next attempt, stderr: ${after.stderr}`);
-    assert.equal(JSON.parse(after.stdout).rolledBack, rolledBackBefore, "snapshot reports the same rolledBack count");
+    assert.equal(JSON.parse(after.stdout).rolledBack, 0, "the next attempt's cap counts only its own rollbacks");
   });
 });
 

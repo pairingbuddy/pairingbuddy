@@ -35,7 +35,7 @@ You have Read, Grep and Glob, and no Bash: the gate denies every other tool. Loo
 2. Read only what the diff touches. Do not change anything.
 3. Give one verdict for the whole group, the worst one when findings differ: broke-something is worse than wrong-direction, which is worse than better.
 4. Set `finding_id` to the id of one of the findings in `<findings>`: the one the fix went wrong on, or any of them (the first by convention) when the fix went well.
-5. Set `mistake` to one value: `none` (only with `better`), `missed-finding` (the fix does not resolve the finding), `changed-behaviour` (it changes behaviour the finding did not ask to change), `out-of-scope` (it touches code the finding does not name), `weakened-tests` (it removes or loosens a test or assertion), `new-defect` (it introduces a new problem), `other` (none of these). Never use `tests-red`; that is code's own value.
+5. Set `mistake` to one value: `none` (only with `better`), `missed-finding` (the fix does not resolve the finding; when it resolved the group's other findings, name the one it missed in `finding_id`, and the fix is kept while a retry takes that one), `changed-behaviour` (it changes behaviour the finding did not ask to change), `out-of-scope` (it touches code the finding does not name), `weakened-tests` (it removes or loosens a test or assertion), `new-defect` (it introduces a new problem), `other` (none of these). Never use `tests-red`; that is code's own value.
 
 ## Output
 

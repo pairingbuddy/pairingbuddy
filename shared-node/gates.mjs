@@ -8,7 +8,7 @@ import { isDeepStrictEqual } from "node:util";
 
 import { REDO_STATUS, graphFor, isVoidedAttempt, returnFileKey, withStageStatus } from "./stages.mjs";
 import { buildFindingId, buildKey } from "./keys.mjs";
-import { keptIntakeReturn, lensRoundAt, readReturn, returnsAt } from "./stage-run.mjs";
+import { LENS_MAP, keptIntakeReturn, lensRoundAt, readReturn, returnsAt } from "./stage-run.mjs";
 import { statedType } from "./stated-type.mjs";
 import { acceptVerdict, findingOutcomes, lensOfFinding } from "./lens-merge.mjs";
 import { isPassed } from "./gate-passed.mjs";
@@ -205,7 +205,13 @@ function ranFinalCheckLines(finalChecks) {
 
 function taskEndLines({ facts, fullAt }) {
   const goal = fullAt === null ? trimmed(facts.goal) : firstSentence(facts.goal);
-  return [...(goal === null ? [] : [`Goal: ${goal}`]), ...builtLine(facts, fullAt), ...ranFinalCheckLines(facts.finalChecks), ...preexistingLine(facts.preexisting), ...flakyLine(facts.flaky), ...lintLine(facts.lint), ...reviewLine(facts.review), ...goalCheckLine(facts.goalCheck, fullAt)];
+  return [...(goal === null ? [] : [`Goal: ${goal}`]), ...builtLine(facts, fullAt), ...ranFinalCheckLines(facts.finalChecks), ...preexistingLine(facts.preexisting), ...flakyLine(facts.flaky), ...lintLine(facts.lint), ...reviewLine(facts.review), ...unfixedLines(facts.unfixed), ...goalCheckLine(facts.goalCheck, fullAt)];
+}
+
+// The real problems the review could not fix, each named, and what the two answers do with them.
+function unfixedLines(gists) {
+  if (!Array.isArray(gists) || gists.length === 0) return [];
+  return ["Not fixed:", ...gists.map((gist) => `- ${gist}`), "Approve only to accept these as they are. Redo runs the review again with fresh fix tries."];
 }
 
 const isHeading = (line) => /^#{1,6}\s/.test(line.trim());
@@ -281,6 +287,7 @@ const PLAIN_WHYS = [
   [/^a decide finding survived/, "A review found something only you can decide."],
   [/^a lens is uncovered/, "One review did not get done."],
   [/^an unrefuted high-severity finding/, "A serious review finding is still open."],
+  [/^the review left \d+ real problems? unfixed/, "The review found real problems it could not fix. Approve only to accept them as they are; redo runs the review again with fresh fix tries."],
   [/cannot be read$/, "A step's result could not be read."],
   [/approval no longer holds/, "Something changed since your last OK."],
   [/^the PR lint /, "The pull request text has not passed its checks."],
@@ -537,6 +544,66 @@ export function keptFixLenses(dir, stage, ledger) {
   return new Set(keptFixes(dir, stage, ledger).map(({ lens }) => lens));
 }
 
+// The real problems a stage attempt's review found that no kept fix answered: the blocking survivors left as is (a fix
+// rolled back at the cap, one the course checker did not keep, or a group never tried). A task is never done on them
+// without the human: G:task-end asks, and a task that ended so carries them into the unit's questions. Live, 2026-12-08:
+// Task 115d2 was ticked done under auto with five such problems after its only fix was rolled back at the cap.
+export function unfixedRealFindings(dir, stage, ledger) {
+  if (!returnsAt(dir, stage).some(({ role }) => role === "lens")) return [];
+  let round;
+  try {
+    round = lensRoundAt(dir, stage, ledger.taskType);
+  } catch {
+    return [];
+  }
+  const open = new Set(findingOutcomes(round, keptFixLenses(dir, stage, ledger)).filter(({ outcome }) => outcome === "left as is").map(({ id }) => id));
+  return blockingSurvivors(round).filter(({ id }) => open.has(id));
+}
+
+// A finding told on one line: its title, or its claim's first sentence, with where it is.
+export function findingGist({ title, claim, where }) {
+  const gist = typeof title === "string" && title.trim() !== "" ? title.trim() : firstSentence(String(claim ?? ""));
+  return typeof where === "string" && where.trim() !== "" ? `${gist} (${where.trim()})` : gist;
+}
+
+// Whether a stage's review has a fix loop (its lens row fixes through the course checker), so a real finding it leaves is a
+// fix that did not stick. A review with no fixer (the scope lens, the build's tidy-ups) hands its findings on otherwise.
+function reviewFixes(stageName, taskType) {
+  const rows = LENS_MAP.rows.filter((row) => row.stage === stageName || `code-${row.stage}` === stageName);
+  const row = rows.find((candidate) => candidate.taskTypes?.includes(taskType)) ?? rows.find((candidate) => candidate.taskTypes === undefined);
+  return row?.fix === "course-checker";
+}
+
+// G:type weighs intake's own review (lensReason); a stated type settles it. G:publish weighs the PR draft's.
+const OWN_GATE_REVIEWS = ["intake", "pr-draft"];
+
+// The real problems the run's reviews left unfixed, over every stage attempt that stands: the safety net, and earlier
+// reviews an auto pass let through (the scenarios review). A stage a human approved at its gate is settled: they saw it.
+export function runUnfixedFindings(dir, ledger, contract) {
+  const settled = contract === undefined ? new Set() : settledStages(contract, ledger);
+  const standing = (Array.isArray(ledger.stages) ? ledger.stages : []).map(({ name, attempt }) => ({ name, attempt: Number.isInteger(attempt) ? attempt : 1 }));
+  const current = ledger.stage === null || ledger.stage === undefined ? [] : [ledger.stage];
+  const stages = [...standing.filter(({ name }) => name !== ledger.stage?.name), ...current];
+  return stages
+    .filter(({ name }) => !OWN_GATE_REVIEWS.includes(name) && !settled.has(name) && reviewFixes(name, ledger.taskType))
+    .flatMap((stage) => unfixedRealFindings(dir, stage, ledger));
+}
+
+const UNFIXED_PREFIX = "the review left";
+const unfixedText = (left, where = "") => `${UNFIXED_PREFIX} ${counted(left.length, "real problem")} unfixed${where}: ${left.map(findingGist).join("; ")}`;
+
+function unfixedReason(root, ledger, contract) {
+  const left = runUnfixedFindings(artifactsDir(root), ledger, contract);
+  return left.length === 0 ? null : unfixedText(left);
+}
+
+// The PR draft's review (claims, permanence) left real problems in the text that goes out: G:publish never passes on them.
+function draftUnfixedReason(root, ledger) {
+  if (ledger.stage?.name !== "pr-draft") return null;
+  const left = unfixedRealFindings(artifactsDir(root), ledger.stage, ledger);
+  return left.length === 0 ? null : unfixedText(left, " in the pull request text");
+}
+
 // The outcome of each finding of a stage attempt's lens round, by id; null when the record cannot settle the round.
 function outcomesAt(dir, stage, ledger) {
   try {
@@ -758,7 +825,7 @@ function finalCheckReason(ledger) {
 
 // The reasons only one gate has, by gate name.
 const GATE_REASONS = {
-  [TASK_END_GATE]: ({ ledger }) => finalCheckReason(ledger),
+  [TASK_END_GATE]: ({ root, ledger, contract }) => finalCheckReason(ledger) ?? unfixedReason(root, ledger, contract),
   [SCOPE_GATE]: ({ root, ledger }) => scopeReason(root, ledger),
   [TYPE_GATE]: ({ root, ledger, contract }) => typeReason(root, ledger, contract),
   [PUBLISH_GATE]: ({ root, ledger, voided }) => publishReason(ledger, root, voided),
@@ -868,7 +935,7 @@ function proposalsReason(root) {
   return `a config change waits for your answer: ${each}`;
 }
 
-export const autoPublishPasses = (ledger, root) => !isRefreshRun(ledger) && ledger.policy.mode === "auto" && publishLint(root).status === "ok" && unitHasLensRecords(readUnit(root)) && publishQuestionCount(readUnit(root)) === 0 && handDoneTasks(root).length === 0 && handResolved(readUnit(root)) === null && rewrittenBranch(readUnit(root)) === null && proposalsReason(root) === null;
+export const autoPublishPasses = (ledger, root) => !isRefreshRun(ledger) && ledger.policy.mode === "auto" && publishLint(root).status === "ok" && draftUnfixedReason(root, ledger) === null && unitHasLensRecords(readUnit(root)) && publishQuestionCount(readUnit(root)) === 0 && handDoneTasks(root).length === 0 && handResolved(readUnit(root)) === null && rewrittenBranch(readUnit(root)) === null && proposalsReason(root) === null;
 
 
 // The doubts auto passes deferred to the unit (questions.mjs): G:publish asks them all, under any policy, before anything goes out.
@@ -885,7 +952,7 @@ export const unitQuestionDoubts = (root) => publishQuestions(readUnit(root)).fil
 // Why the publish gate asks whatever the policy says, or null. Under auto it passes once autoPublishPasses holds; any other policy is left to policyReason.
 function publishReason(ledger, root, voided) {
   if (voided === null && autoPublishPasses(ledger, root)) return null;
-  return voided ?? lintReason(root) ?? questionsReason(ledger, root) ?? proposalsReason(root) ?? handDoneReason(root) ?? (isRefreshRun(ledger) ? null : handResolved(readUnit(root)) ?? rewrittenBranch(readUnit(root))) ?? (isRefreshRun(ledger) ? "a pull request refresh is approved by a human" : null) ?? (ledger.policy.mode === "auto" ? "no lens record yet for the safety net" : null);
+  return voided ?? lintReason(root) ?? draftUnfixedReason(root, ledger) ?? questionsReason(ledger, root) ?? proposalsReason(root) ?? handDoneReason(root) ?? (isRefreshRun(ledger) ? null : handResolved(readUnit(root)) ?? rewrittenBranch(readUnit(root))) ?? (isRefreshRun(ledger) ? "a pull request refresh is approved by a human" : null) ?? (ledger.policy.mode === "auto" ? "no lens record yet for the safety net" : null);
 }
 
 const publishRecord = (ledger) => (Object.hasOwn(ledger.gates, PUBLISH_GATE) ? ledger.gates[PUBLISH_GATE] : undefined);

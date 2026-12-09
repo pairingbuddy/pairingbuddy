@@ -397,11 +397,13 @@ function coverageGaps(current, returns) {
 
 // The fix attempts of the stage: distinct fix keys across its checkpoints, rollbacks and filed fix returns (an
 // artifact-mode fix has no checkpoint, so a kept one shows only as its return), and the lessons its notes hold.
-// The rollbacks that count toward the stage's cap. A lint-refused PR draft is no failed fix, and a PR draft run again
-// starts over: its earlier attempts wrote text only, so their count does not carry.
+// The rollbacks that count toward the stage's cap. A lint-refused PR draft is no failed fix. A stage run again (a send-back,
+// a redo, a restart after a stop) starts over: its earlier attempts' fixes are put away under rollback refs, and the code
+// they were tried on has moved. Live, 2026-12-08: five rollbacks of a first safety-net attempt, made on a suite already
+// red, left the seventh attempt one try, and its real findings were left as is.
 export const rolledBackCount = (ledger, stage) => (ledger.fixes?.rollbacks ?? [])
   .filter((r) => r.kind !== "lint" && parseKey(r.key).stage === stage)
-  .filter((r) => stage !== "pr-draft" || ledger.stage?.name !== stage || parseKey(r.key).attempt === ledger.stage.attempt).length;
+  .filter((r) => ledger.stage?.name !== stage || parseKey(r.key).attempt === ledger.stage.attempt).length;
 
 export function fixesOf(ledger, artifactsDir, lensMap = LENS_MAP) {
   const { name } = ledger.stage;

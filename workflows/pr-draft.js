@@ -1160,9 +1160,15 @@ async function fixGroup(config, attempt, spent) {
   const diff = artifactMode ? { before, after: fixArtifactPathOf(key) } : { fix_diff: FIX_DIFF_PATH };
   const verdict = await courseCheck({ stage: config.stage, attempt: config.attempt, group, fixAttempt, rollbacks: failedAttempts + (attempt.lintMisses ?? 0), diff, schema: config.checkSchema });
   if (verdict === null) return { blocker, outcome: 'failed', key };
+  // A committed fix that answered part of a group of several findings and missed one (the checker names it) is kept: its
+  // tests passed and its work stands. Rolling it back threw away good fixes (live, 2026-12-08). The retry gets the missed one.
+  if (verdict.verdict !== 'better' && partialFix(verdict, group, artifactMode)) return { blocker, outcome: 'partial', key, verdict, approach };
   if (verdict.verdict !== 'better') return { blocker, outcome: 'rejected', key, verdict, approach };
   return { blocker, outcome: 'kept', key, approach, checked: true, ...(artifactMode ? { artifact: fixArtifactPathOf(key), final: fixed } : {}) };
 }
+
+// A missed-finding verdict on a code fix of a group of several findings: the fix answered the others.
+const partialFix = (verdict, group, artifactMode) => !artifactMode && verdict.mistake === 'missed-finding' && group.findings.length > 1 && group.findings.some((finding) => finding.id === verdict.finding_id);
 
 // Returns { ok: false } when the rollback was refused (a refusal that only says there is nothing to undo is ok, with nothing relayed), else { ok: true, relayed } with the relayed CLI JSON. The rollback runner's item is `<group>-rollback`: the checkpoint runner of the same attempt already holds item <group> in round fixAttemptRound(fixAttempt), and the retry's checkpoint holds <group> in the next round, so no round of item <group> is free.
 async function rollbackGroup(config, { group, fixAttempt, artifactMode }, fixKey, spent) {
@@ -1197,8 +1203,14 @@ async function fixLoop(config, survivors, budget = Infinity) {
   let final;
   // Loop-wide on purpose: a mistake key seen in any earlier fix group counts as a repeat in this stage.
   const seenMistakes = new Set();
-  const stop = (stopReason, capped = false) => ({ spawned: spent.count, attempts, failedAttempts, lintMisses, lessons, stopReason, capped, before, keptLenses, final });
+  // The cap ends the retries, not the review: once reached, each later group still gets one try, so a lens's real
+  // findings are never left untried because an earlier group used the cap (live, 2026-12-08).
+  let capped = false;
+  const stop = (stopReason, wasCapped = capped) => ({ spawned: spent.count, attempts, failedAttempts, lintMisses, lessons, stopReason, capped: wasCapped, before, keptLenses, final });
   for (const group of fixGroupsOf(survivors)) {
+    const oneTry = capped;
+    // The findings this group's next try is given: all of them, then only the one a partial fix missed.
+    let current = group;
     let retry = false;
     let mustChangeApproach = false;
     const rejectedApproaches = [];
@@ -1208,7 +1220,7 @@ async function fixLoop(config, survivors, budget = Infinity) {
       // An attempt spawns up to 5 agents in code mode (fix, checkpoint runner, its one re-run after a broken relay, checker, rollback runner) and 4 in artifact mode with fix.lint (fix, lint, checker, rollback); plain artifact mode spawns at most 3. Each is charged to spent when spawned.
       if (budget - spent.count < attemptAgents(artifactMode)) return stop('agent-budget');
       attempts += 1;
-      const attempt = { group, fixAttempt: attempts, notes: retry ? lessons : [], retry, mustChangeApproach, rejectedApproaches, failedAttempts, lintMisses, before, artifactMode };
+      const attempt = { group: current, fixAttempt: attempts, notes: retry ? lessons : [], retry, mustChangeApproach, rejectedApproaches, failedAttempts, lintMisses, before, artifactMode };
       const { outcome, key, artifact, verdict, approach, checked, final: kept, blocker = '' } = await fixGroup(config, attempt, spent);
       if (outcome === 'kept') {
         if (checked) keptLenses.push(group.lens);
@@ -1216,6 +1228,15 @@ async function fixLoop(config, survivors, budget = Infinity) {
         break;
       }
       if (outcome === 'failed') return stop('step-failed');
+      if (outcome === 'partial') {
+        failedAttempts += 1;
+        if (typeof verdict.what_went_wrong === 'string' && verdict.what_went_wrong !== '') lessons.push(verdict.what_went_wrong);
+        current = { ...group, findings: group.findings.filter((finding) => finding.id === verdict.finding_id) };
+        retry = true;
+        if (failedAttempts >= config.maxAttempts) capped = true;
+        if (capped) break;
+        continue;
+      }
       const rollback = await rollbackGroup(config, attempt, key, spent);
       if (!rollback.ok) return stop('step-failed');
       const relayed = rollback.relayed;
@@ -1228,11 +1249,12 @@ async function fixLoop(config, survivors, budget = Infinity) {
       const keys = outcome === 'repeated' ? [] : mistakeKeysOf(outcome, group, verdict);
       mustChangeApproach = outcome === 'repeated' || keys.some((k) => seenMistakes.has(k));
       keys.forEach((k) => seenMistakes.add(k));
-      // A re-run's CLI count is stage-wide and can be ahead of this loop's own count, so the larger wins; the loop's own count is the backstop when the relay is unreadable.
+      // The CLI's count covers the stage attempt and can be ahead of this loop's own count, so the larger wins; the loop's own count is the backstop when the relay is unreadable.
       if (Number.isInteger(relayed?.failedAttempts)) failedAttempts = Math.max(failedAttempts, relayed.failedAttempts);
       if (relayed?.note !== undefined) lessons.push(relayed.note);
-      // The cap ends the fixing, not the run: this group and every later one are left as is, and the gate weighs them.
-      if (relayed?.capped === true || relayed?.stopped === true || failedAttempts >= config.maxAttempts) return stop(null, true);
+      // The cap ends this group's retries, not the run: the findings left go to G:task-end, which asks the human about them.
+      if (relayed?.capped === true || relayed?.stopped === true || failedAttempts >= config.maxAttempts) capped = true;
+      if (capped || oneTry) break;
       // A fixer that twice names what blocks it cannot fix this group: no retry clears what only another step can, so the
       // group is left as is, and its blocker stays in the fix's return, an open doubt the human sees at the gate.
       if (blocker !== '' && blockedBefore) break;
