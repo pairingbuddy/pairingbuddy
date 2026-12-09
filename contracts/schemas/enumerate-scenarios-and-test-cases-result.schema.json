@@ -56,6 +56,26 @@
                 "description": {
                   "type": "string",
                   "description": "Specific condition to verify"
+                },
+                "existing_test": {
+                  "type": "object",
+                  "required": [
+                    "test_file",
+                    "test_function"
+                  ],
+                  "properties": {
+                    "test_file": {
+                      "type": "string",
+                      "description": "Repo-relative path of the test file that declares it",
+                      "pattern": "^(?![/@-])(?!.*::)[^\\r\\n]+$"
+                    },
+                    "test_function": {
+                      "type": "string",
+                      "description": "The older test's name exactly as its file declares it"
+                    }
+                  },
+                  "additionalProperties": false,
+                  "description": "Only when this test case changes a test that was in the repo before the task (it pins the old behaviour): that test. Its RED changes it to check the new behaviour, instead of writing a new test beside it"
                 }
               },
               "additionalProperties": false

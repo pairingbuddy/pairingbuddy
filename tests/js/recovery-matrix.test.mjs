@@ -48,9 +48,18 @@ const ODD = { name: "other", command: "node other.mjs", test_directory: "other",
 const REGISTRY = { test: "tests/registry.mjs::every_file_listed", dir: "tests", list: "tests/registry.txt" };
 const MOVED = { ...row("t1"), test_file: "tests/c.mjs" };
 
-function buildRepo({ odd = false, registry = false } = {}) {
+// An older test the task changes: "old" in tests/b.mjs passes as it was (v1), and once its RED changes it (v2) only with
+// the change. The scenarios name it ("the older test old").
+const OLD_TEST = (version) => `test("old", () => {\nreal old ${version}\n});\n`;
+const OLD_ROW = { test_id: "old-updated", test_case_id: "old-updated", scenario_id: "s1", runner_id: "fake", test_file: "tests/b.mjs", test_function: "old", existing: true };
+
+function buildRepo({ odd = false, registry = false, older = false } = {}) {
   const repo = makeRepo({ taskType: "bug_fix", ...(odd ? { runners: { other: ODD } } : {}) });
   repo.write("src.mjs", "seed\nkeeps older\n");
+  if (older) {
+    repo.write("tests/b.mjs", OLD_TEST("v1"));
+    repo.artifact("code-scenarios.enumerate-scenarios-and-test-cases.-.r1.a1", { scenarios: [{ scenario_id: "s1", description: "the change", test_cases: [{ test_case_id: "old-updated", description: "The older test old expects the change" }, { test_case_id: "t0", description: "t0" }, { test_case_id: "t1", description: "t1" }] }], family: [], family_none_reason: "no other place shares the mechanism" });
+  }
   if (registry) {
     repo.write("tests/registry.mjs", 'import { readdirSync } from "node:fs";\ntest("every_file_listed", () => {\n  const files = readdirSync("tests");\n});\n');
     repo.write("tests/registry.txt", "tests/a.mjs\ntests/registry.mjs\n");
@@ -62,7 +71,7 @@ function buildRepo({ odd = false, registry = false } = {}) {
   }
   git(repo.dir, "add", ".");
   git(repo.dir, "commit", "-q", "-m", "older code and tests");
-  repo.outcomes({ byContent: { t0: ["the change"], t1: ["the change"] }, ...(registry ? { marks: true, registry: REGISTRY, inFile: { t1: "tests/c.mjs" } } : {}) });
+  repo.outcomes({ byContent: { t0: ["the change"], t1: ["the change"] }, ...(registry ? { marks: true, registry: REGISTRY, inFile: { t1: "tests/c.mjs" } } : {}), ...(older ? { marks: true, versions: { "tests/b.mjs::old": { "real old v1": [], "real old v2": ["the change"] } } } : {}) });
   updateLedger(ledgerPathOf(repo), (ledger) => ({ ...ledger, tree: { at: {} }, stages: [{ name: "intake", status: "done", attempt: 1 }, ...ledger.stages], gates: { "G:type": { source: "auto" }, "G:scenarios": { source: "auto" } } }));
   return repo;
 }
@@ -259,9 +268,53 @@ BUILD_STOPS.push(
   },
 );
 
-for (const { kind, code, first, human, odd, registry, next: nextHooks } of BUILD_STOPS) {
+// The good build of a task that changes the older test: placeholders list it as existing, and its RED changes it.
+const withOlderRow = (repo) => ({
+  "create-test-placeholders": () => {
+    if (!git(repo.dir, "show", "HEAD:tests/a.mjs").includes("t0")) repo.write("tests/a.mjs", "placeholder t0\nplaceholder t1\n");
+    return { commit_subject: "add placeholders", files_changed: ["tests/a.mjs"], tests: [OLD_ROW, row("t0"), row("t1")] };
+  },
+  "implement-tests": (id) => {
+    if (id !== "old-updated") return undefined;
+    repo.write("tests/b.mjs", OLD_TEST("v2"));
+    return { commit_subject: "the older test expects the change", files_changed: ["tests/b.mjs"] };
+  },
+});
+
+BUILD_STOPS.push(
+  {
+    // pb's own build, Rework 1 in T11w (2026-12-08): the placeholders step leaves out the older test the scenarios name.
+    kind: "placeholders that leave out an older test the task changes, refused past its tries",
+    code: "step-failed",
+    older: true,
+    first: (repo) => runScript(STAGE_SCRIPT, { ...stageArgs(1), agent: agents(repo, stand(repo).act) }),
+    next: withOlderRow,
+  },
+  {
+    // Its RED: the RED for a new test also rewrites the older test, another test case, on every try.
+    kind: "a RED that also changes another test of the task, refused past its tries",
+    code: "step-failed",
+    older: true,
+    first: (repo) => runScript(STAGE_SCRIPT, { ...stageArgs(1), agent: agents(repo, stand(repo, {
+      ...withOlderRow(repo),
+      "create-test-placeholders": () => {
+        repo.write("tests/a.mjs", "placeholder t0\nplaceholder t1\n");
+        return { commit_subject: "add placeholders", files_changed: ["tests/a.mjs"], tests: [row("t0"), row("t1"), OLD_ROW] };
+      },
+      "implement-tests": (id) => {
+        if (id !== "t0") return undefined;
+        repo.write("tests/a.mjs", "real t0\nplaceholder t1\n");
+        repo.write("tests/b.mjs", OLD_TEST("v2"));
+        return { commit_subject: "cover t0", files_changed: ["tests/a.mjs", "tests/b.mjs"] };
+      },
+    }).act) }),
+    next: withOlderRow,
+  },
+);
+
+for (const { kind, code, first, human, odd, registry, older, next: nextHooks } of BUILD_STOPS) {
   test(`build: ${kind}, then pb stage fail, then a good attempt finishes clean`, async () => {
-    const repo = buildRepo({ odd, registry });
+    const repo = buildRepo({ odd, registry, older });
     await first(repo);
     const stopped = repo.ledger();
     assert.equal(stopped.stop?.code ?? null, code, `attempt 1 ends as expected: ${JSON.stringify(stopped.stop)} ${JSON.stringify(stopped.stage)}`);
