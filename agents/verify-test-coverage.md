@@ -40,7 +40,8 @@ Reads from `.pairingbuddy/scenarios.json`:
       "test_cases": [
         {
           "test_case_id": "string (unique identifier)",
-          "description": "string (specific condition to verify)"
+          "description": "string (specific condition to verify)",
+          "existing_test": { "test_file": "string (optional: only for a test case that changes a test already in the repo, the file that declares it)", "test_function": "string (that older test's name exactly as its file declares it)" }
         }
       ]
     }
@@ -59,7 +60,8 @@ Reads from `.pairingbuddy/tests.json`:
       "scenario_id": "string (back-reference to scenario)",
       "runner_id": "string (which runner from test-config)",
       "test_file": "string (path to test file)",
-      "test_function": "string (test function name)"
+      "test_function": "string (test function name)",
+      "existing": "boolean (optional: true only for a test already in the repo that this task changes)"
     }
   ]
 }

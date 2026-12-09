@@ -467,11 +467,20 @@ const normalFailure = (line) =>
     .replace(/\s*\[\d+(?:\.\d+)?\s*m?s\]\s*$/, "")
     .trim();
 
+// pytest's "E" lines hold what a failing test printed: a suite wrapper's report of the runner it ran (node --test).
+const PYTEST_E_LINE = /^E\s+/;
+
 function failureScanner() {
   const found = new Set();
+  const nested = new Set();
   let partial = "";
   const take = (line) => {
     const clean = line.replace(ANSI, "").trim();
+    if (PYTEST_E_LINE.test(clean)) {
+      const inner = clean.replace(PYTEST_E_LINE, "");
+      if (nested.size < MAX_FAILURE_LINES && FAILURE_LINE.test(inner) && !SUMMARY_LINE.test(inner)) nested.add(normalFailure(inner));
+      return;
+    }
     if (found.size < MAX_FAILURE_LINES && FAILURE_LINE.test(clean) && !SUMMARY_LINE.test(clean)) found.add(normalFailure(clean));
   };
   return {
@@ -485,6 +494,7 @@ function failureScanner() {
       partial = "";
       return [...found];
     },
+    nested: () => [...nested],
   };
 }
 
@@ -534,7 +544,8 @@ export function runPlan({ runner, argv, timeoutMs: limit }, cwd) {
       child.stdout.destroy();
       child.stderr.destroy();
       const failures = exitCode === 0 && !timedOut ? [] : scanner.lines();
-      resolve({ runner, argv, exitCode, signal, timedOut, durationMs: Date.now() - started, excerpt: tail.text(), excerptTruncated: tail.truncated(), ...(failures.length > 0 ? { failures } : {}) });
+      const nested = failures.length === 0 ? [] : scanner.nested();
+      resolve({ runner, argv, exitCode, signal, timedOut, durationMs: Date.now() - started, excerpt: tail.text(), excerptTruncated: tail.truncated(), ...(failures.length > 0 ? { failures } : {}), ...(nested.length > 0 ? { nested } : {}) });
     };
     child.once("spawn", () => {
       stopForwarding = forwardSignals(child.pid);

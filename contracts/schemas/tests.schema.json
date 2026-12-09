@@ -34,6 +34,10 @@
           "test_function": {
             "type": "string",
             "description": "Test function name"
+          },
+          "existing": {
+            "type": "boolean",
+            "description": "true only for a test that was in the repo before the task, which this task changes: no placeholder is written for it"
           }
         },
         "additionalProperties": false

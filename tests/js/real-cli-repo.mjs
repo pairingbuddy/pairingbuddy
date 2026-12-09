@@ -44,6 +44,14 @@ const needsFiles = outcomes.needsFiles ?? {};
 const registry = outcomes.registry;
 delete outcomes.registry;
 const movedTo = outcomes.inFile ?? {};
+// versions: a test whose outcome follows the line its file holds, as an older test a task changes: { "file::name":
+// { "<line>": [texts src.mjs needs] } }. A file holding none of the lines fails it.
+const versions = outcomes.versions ?? {};
+delete outcomes.versions;
+// wrapper: a test that runs the listed files' tests through the runner, as a suite wrapper does; it fails when any of
+// them fails, printing their failures under pytest's E lines.
+const wrapper = outcomes.wrapper;
+delete outcomes.wrapper;
 // marks: a failing test also prints a "✖ name" line, as node --test does, so pb can read which tests failed.
 const marks = outcomes.marks === true;
 // noTestsIn: files a run of runs no test in, as node --test reports it: the file itself passes as one test.
@@ -107,6 +115,16 @@ if (registry !== undefined) {
   messages[registry.test] = "AssertionError: add these to " + registry.list + ": " + unlisted.join(", ");
 }
 for (const [name, wanted] of Object.entries(needsFiles)) outcomes[name] = wanted.every(([path, text]) => readText(path).includes(text)) ? 0 : 1;
+for (const [name, lines] of Object.entries(versions)) {
+  const held = readText(name.split("::")[0]).split("\\n");
+  const hit = Object.entries(lines).find(([line]) => held.includes(line));
+  outcomes[name] = hit !== undefined && hit[1].every((text) => readText("src.mjs").includes(text)) ? 0 : 1;
+}
+if (wrapper !== undefined) {
+  const failing = Object.entries(outcomes).filter(([name, code]) => code !== 0 && wrapper.files.some((file) => name.startsWith(file + "::")));
+  outcomes[wrapper.test] = failing.length === 0 ? 0 : 1;
+  messages[wrapper.test] = ["E       AssertionError: node --test failed:", ...failing.map(([name], i) => "E         not ok " + (i + 1) + " - " + name)].join("\\n");
+}
 if (flips.length > 0) {
   const counts = JSON.parse(readText(".git/flips.json") || "{}");
   for (const name of flips) {
