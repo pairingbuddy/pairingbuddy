@@ -5,7 +5,7 @@ import { suggestedAnswers } from "./questions.mjs";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { REVIEWER, firstSentence, keptFixLenses, openDoubts } from "./gates.mjs";
+import { REVIEWER, findingGist, firstSentence, keptFixLenses, openDoubts, runUnfixedFindings } from "./gates.mjs";
 import { findingOutcomes, lensOfFinding } from "./lens-merge.mjs";
 import { mostOpen, samePlaceGroups } from "./lens-round.mjs";
 import { plainName } from "./plain-names.mjs";
@@ -96,7 +96,13 @@ function reviewOf(root, ledger) {
   return { review, ...(goalCheck.length > 0 && { goalCheck }) };
 }
 
-function taskEndFacts(root, ledger) {
+// The real problems the review left unfixed, one line each, which G:task-end names and asks about under any policy.
+function unfixedOf(root, ledger, contract) {
+  const left = runUnfixedFindings(artifactsDirOf(root), ledger, contract);
+  return left.length > 0 ? left.map(findingGist) : undefined;
+}
+
+function taskEndFacts(root, ledger, contract) {
   const facts = {
     goal: fact(() => goalOf(root)),
     files: fact(() => changedFiles(root)),
@@ -106,6 +112,7 @@ function taskEndFacts(root, ledger) {
     preexisting: fact(() => preexistingOf(ledger)),
     flaky: fact(() => flakyOf(ledger)),
     finalChecks: fact(() => ranFinalChecksOf(ledger)),
+    unfixed: fact(() => unfixedOf(root, ledger, contract)),
     ...fact(() => reviewOf(root, ledger)),
   };
   return Object.fromEntries(Object.entries(facts).filter(([, value]) => value !== undefined));
@@ -144,5 +151,5 @@ function doubtsOf(root, ledger, contract) {
 // The contract settles which doubts a human already approved; without it no doubt is read.
 export function gateFacts(gate, root, ledger, contract) {
   const doubts = contract === undefined ? undefined : fact(() => doubtsOf(root, ledger, contract));
-  return { ...(fact(() => READERS[gate]?.(root, ledger)) ?? {}), ...(doubts === undefined ? {} : { doubts }) };
+  return { ...(fact(() => READERS[gate]?.(root, ledger, contract)) ?? {}), ...(doubts === undefined ? {} : { doubts }) };
 }

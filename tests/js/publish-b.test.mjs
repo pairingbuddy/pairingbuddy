@@ -536,6 +536,35 @@ describe("pb-publish-accepts-auto-pass", () => {
   });
 });
 
+// The PR draft's review checks the text that goes out. A real problem it found that no fix answered (a claim the diff does
+// not show, say) never goes out under the auto policy: G:publish asks the human.
+describe("publish-draft-review-left-unfixed", () => {
+  const draftReviewKey = (role, item) => `pr-draft.${role}.${item}.r1.a1`;
+  const writeDraftReview = (repo, findings) => {
+    const dir = join(repo.dir, ".pairingbuddy", "run", "task", "artifacts");
+    writeFileSync(join(dir, `${draftReviewKey("lens", "claims")}.json`), JSON.stringify({ pb_key: draftReviewKey("lens", "claims"), ambiguity: "", findings }));
+    writeFileSync(join(dir, `${draftReviewKey("lens", "permanence")}.json`), JSON.stringify({ pb_key: draftReviewKey("lens", "permanence"), ambiguity: "", findings: [] }));
+  };
+  const unfixedClaim = { rule: "claims", severity: "high", kind: "fix-here", title: "Body claims a CSV export the diff lacks", claim: "The body says the button exports CSV; the diff adds no CSV code.", where: "pr-body.md" };
+
+  test("G:publish asks under auto while the draft's review left a real problem unfixed, and names it", () => {
+    const unit = publishableUnit({ mode: "auto", approval: "none", coordination: null, tasks: [{ lenses: { "safety-net": { lenses: ["bugs"], findings: 0 } } }] });
+    writeDraftReview(unit.repo, [unfixedClaim]);
+
+    const asked = evalGate(unit.repo);
+
+    assert.equal(asked.result, "needs-human", `G:publish asks: ${JSON.stringify(asked)}`);
+    assert.match(asked.reason, /the review left 1 real problem unfixed in the pull request text: Body claims a CSV export the diff lacks \(pr-body\.md\)/);
+  });
+
+  test("a draft review with no real problem left still auto-passes", () => {
+    const unit = publishableUnit({ mode: "auto", approval: "none", coordination: null, tasks: [{ lenses: { "safety-net": { lenses: ["bugs"], findings: 0 } } }] });
+    writeDraftReview(unit.repo, []);
+
+    assert.equal(evalGate(unit.repo).result, "auto-pass");
+  });
+});
+
 describe("publish-moved-base-guard", () => {
   test("publish-refuses-on-moved-base-before-push", () => {
     const unit = publishableUnit();

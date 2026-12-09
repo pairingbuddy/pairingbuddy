@@ -867,3 +867,75 @@ test("A group whose fix names a blocker in ambiguity on two rolled-back attempts
     { id: "tests-1", outcome: "fixed" },
   ]);
 });
+
+// ---- Live, 2026-12-08 (Task 115d2's safety net): a fix that answered two of a group's three findings was rolled back
+// whole because it missed the third, and the cap that rollback reached left the family lens's group never tried. ----
+
+// Test case: missed-finding-keeps-the-partial-fix
+test("A fix that answered part of its group (missed-finding) is kept, not rolled back, and the retry is given only the missed finding", async () => {
+  const config = baseConfig();
+  const first = finding("R1", "one");
+  const missed = finding("R2", "two");
+  const { respond } = scriptedAgents({ lenses: { code: [first, missed] }, verdicts: [{ verdict: "wrong-direction", mistake: "missed-finding", finding_index: 1 }, "better"] });
+
+  const { calls, result } = await runFixLoop(config, guardFixSpawns(respond));
+
+  const [, retry] = fixCallsOf(calls);
+  assert.equal(rollbackCallsOf(calls).length, 0, "the partial fix's commit stays: it passed its tests and answered findings");
+  assert.ok(retry, "the group is tried again");
+  assert.deepEqual(dataBlock(retry.prompt, "findings").map(({ claim }) => claim), [missed.claim], "the retry is given only the finding the checker named");
+  assert.ok(retry.prompt.includes("<what_went_wrong>"), "the retry carries what the checker said was missed");
+  assert.equal(result.capped, false);
+  assert.deepEqual(result.review.findings.map(({ id, outcome }) => ({ id, outcome })), [
+    { id: "code-1", outcome: "fixed" },
+    { id: "code-2", outcome: "fixed" },
+  ], "the retry kept: the group is answered");
+});
+
+// Test case: missed-finding-on-one-finding-is-rejected
+test("A missed-finding verdict on a group of one finding is rolled back as before: nothing of the group was answered", async () => {
+  const { respond } = scriptedAgents({ lenses: { code: [finding("R1", "one")] }, verdicts: [{ verdict: "wrong-direction", mistake: "missed-finding" }, "better"] });
+
+  const { calls } = await runFixLoop(baseConfig(), guardFixSpawns(respond));
+
+  assert.equal(rollbackCallsOf(calls).length, 1);
+});
+
+// Test case: partial-fixes-count-toward-the-cap
+test("Partial fixes count toward the cap, so a fixer that keeps missing ends the loop capped", async () => {
+  const missedEach = Array(30).fill({ verdict: "wrong-direction", mistake: "missed-finding", finding_index: 0 });
+  const { respond } = scriptedAgents({ lenses: { code: [finding("R1", "one"), finding("R2", "two")] }, verdicts: missedEach });
+
+  const { calls, result } = await runFixLoop(baseConfig(), guardFixSpawns(respond));
+
+  assert.equal(result.capped, true, "the loop ends capped");
+  assert.equal(fixCallsOf(calls).length, MAX_ATTEMPTS, "no more fix agents than the cap");
+});
+
+// Test case: capped-loop-still-tries-every-group
+test("After the cap is reached in one group, each later group still gets one try, and its findings are fixed when it is kept", async () => {
+  const config = baseConfig();
+  const bad = "wrong-direction";
+  const rollbacks = (n) => ({ cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, key: "k", note: `note ${n}`, failedAttempts: n, maxAttempts: MAX_ATTEMPTS, capped: n >= MAX_ATTEMPTS, stopped: false }) });
+  const { respond } = scriptedAgents({ lenses: { code: [finding("R1", "one")], tests: [finding("R3", "three")] }, verdicts: [bad, bad, bad, bad, bad, "better"], rollbacks });
+
+  const { calls, result } = await runFixLoop(config, guardFixSpawns(respond));
+
+  assert.deepEqual(fixCallsOf(calls).map(({ prompt }) => itemOfPrompt(prompt)), ["g1", "g1", "g1", "g1", "g1", "g2"], "g2 is tried once after g1 used the cap");
+  assert.equal(result.capped, true, "the loop still says it was capped");
+  assert.deepEqual(result.review.findings.map(({ id, outcome }) => ({ id, outcome })), [
+    { id: "code-1", outcome: "left as is" },
+    { id: "tests-1", outcome: "fixed" },
+  ]);
+});
+
+// Test case: capped-group-try-is-one-try
+test("A group tried after the cap gets exactly one try: a rejected fix is rolled back and not retried", async () => {
+  const bad = "wrong-direction";
+  const rollbacks = (n) => ({ cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, key: "k", note: `note ${n}`, failedAttempts: n, maxAttempts: MAX_ATTEMPTS, capped: n >= MAX_ATTEMPTS, stopped: false }) });
+  const { respond } = scriptedAgents({ lenses: { code: [finding("R1", "one")], tests: [finding("R3", "three")], "existing-behaviour": [finding("R5", "five")] }, verdicts: Array(30).fill(bad), rollbacks });
+
+  const { calls } = await runFixLoop(baseConfig({ lenses: [{ name: "code", model: "sonnet" }, { name: "tests", model: "sonnet" }, { name: "existing-behaviour", model: "sonnet" }] }), guardFixSpawns(respond));
+
+  assert.deepEqual(fixCallsOf(calls).map(({ prompt }) => itemOfPrompt(prompt)), ["g1", "g1", "g1", "g1", "g1", "g2", "g3"]);
+});

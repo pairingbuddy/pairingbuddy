@@ -144,11 +144,11 @@ describe("pb rollback attempt cap", () => {
   });
 
   // Test case: fifth-rollback-caps-the-fixes
-  test("The fifth rollback, counted across fix groups and stage attempts, caps the stage's fixes, names the stage and count, and stops nothing", () => {
+  test("The fifth rollback, counted across the fix groups of one stage attempt, caps the stage's fixes, names the stage and count, and stops nothing", () => {
     const repo = makeRepo({ attempt: 2 });
-    seedRollbacks(repo, MAX_ATTEMPTS - 3, { attempt: 1, group: 1 });
-    seedRollbacks(repo, 1, { attempt: 1, group: 2, firstRound: 5 });
-    seedRollbacks(repo, 1, { attempt: 2, group: 1 });
+    seedRollbacks(repo, MAX_ATTEMPTS - 3, { attempt: 2, group: 1, firstRound: 3 });
+    seedRollbacks(repo, 1, { attempt: 2, group: 2, firstRound: 5 });
+    seedRollbacks(repo, 1, { attempt: 2, group: 1, firstRound: 6 });
     landFixGroup(repo, { attempt: 2 });
 
     const result = rollback(repo, "--from", `${STAGE}.fix.g1.r2.a2`);
@@ -162,6 +162,22 @@ describe("pb rollback attempt cap", () => {
     const capped = repo.ledger().fixes?.capped ?? [];
     assert.equal(capped.at(-1)?.stage, STAGE, "the cap names the stage");
     assert.match(capped.at(-1)?.reason ?? "", new RegExp(`\\b${MAX_ATTEMPTS}\\b`), "the cap names the count");
+  });
+
+  // Test case: earlier-attempts-do-not-count. Live, 2026-12-08: five rollbacks from a first safety-net attempt, made while
+  // the suite was red before any fix, left the seventh attempt one try, and its real findings were left as is.
+  test("Rollbacks of an earlier stage attempt do not count: a new attempt starts with its full cap", () => {
+    const repo = makeRepo({ attempt: 2 });
+    seedRollbacks(repo, MAX_ATTEMPTS, { attempt: 1, group: 1 });
+    landFixGroup(repo, { attempt: 2 });
+
+    const result = rollback(repo, "--from", `${STAGE}.fix.g1.r2.a2`);
+
+    assert.equal(result.code, 0, `exits 0, stderr: ${result.stderr}`);
+    const printed = JSON.parse(result.stdout);
+    assert.equal(printed.failedAttempts, 1, "only this attempt's rollback counts");
+    assert.strictEqual(printed.capped, false, "the new attempt is not capped by the old one's rollbacks");
+    assert.deepEqual(repo.ledger().fixes?.capped ?? [], [], "no cap is recorded");
   });
 
   // Test case: capping-rollback-writes-report

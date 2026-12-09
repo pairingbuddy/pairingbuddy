@@ -16,7 +16,7 @@ import { gateFacts } from "../shared-node/gate-facts.mjs";
 import { baselineFailures, excusedByBaseline, judgedRecord, runKey } from "../shared-node/baseline.mjs";
 import { settleFlaky } from "../shared-node/flaky.mjs";
 import { codeChanges, codeDependentTestFiles, dependentTestFiles, enumeratingTests, sharedChanges, suiteWrappers } from "../shared-node/dependents.mjs";
-import { GO_ON_WAIT, PUBLISH_GATE, answeredGate, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, changedConfigs, defersDoubts, finalChecksDoubt, unitQuestionDoubts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, defersScope, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, noHumanAnswers, typePassedOn, voidPublish } from "../shared-node/gates.mjs";
+import { GO_ON_WAIT, PUBLISH_GATE, answeredGate, findingGist, isHumanApproved, runUnfixedFindings, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, changedConfigs, defersDoubts, finalChecksDoubt, unitQuestionDoubts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, defersScope, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, noHumanAnswers, typePassedOn, voidPublish } from "../shared-node/gates.mjs";
 import { KINDS, LEDGER_VERSION, UNOWNED, isPublishRun, isRefreshRun, ownerAgeMs, seenRecently, LedgerRefused, LedgerShaMismatch, NoHandEdit, acceptLedger, readLedger, updateLedger, writeLedger } from "../shared-node/ledger.mjs";
 import { GitConfigRefused, baseBranch, defaultBranchOf, gitConfigPath, isBranchProtected, loadGitConfig, protectedBranches, readGitConfig, validateGitConfig } from "../shared-node/gitconf.mjs";
 import { doctorWarnings } from "../shared-node/git-doctor.mjs";
@@ -28,7 +28,7 @@ import { UnitStatusRefused, unitStatus as baseStatusOf } from "../shared-node/un
 import { remapCommits } from "../shared-node/rebase-map.mjs";
 import { UnitRefused, newTaskRecord, newUnit, renderBranch } from "../shared-node/unit.mjs";
 import { questionCounts } from "../shared-node/needs-you.mjs";
-import { QuestionRefused, addQuestions, answeredQuestions, askedAgain, likelySettledQuestions, markLikelySettled, openQuestions, repeatCandidates } from "../shared-node/questions.mjs";
+import { QuestionRefused, addQuestions, taskTitle, answeredQuestions, askedAgain, likelySettledQuestions, markLikelySettled, openQuestions, repeatCandidates } from "../shared-node/questions.mjs";
 import { SPIKE_SETUP_FILE, UnitConfigRefused, abandonRun, planQuestionsPathOf, readPlanQuestions, acceptConfigInUnit, pinGitConfigInUnit, answerQuestionInUnit, clearQuestionsInUnit, closeLikelySettledInUnit, settleQuestionInUnit, closeUnit, deferQuestionsInUnit, takePlanQuestions, endRun, keepRun, KEPT_RUNS, keptAcceptedConfigHash, unitIsOpen } from "../shared-node/unit-files.mjs";
 import { OUTPUT_MAX_BUFFER } from "../shared-node/output-buffer.mjs";
 import { CHANGED_FILE, CORPUS_FILE, GIT_ENV, SUBJECT_DIFF_FILE, boundDiff, buildCorpus, changedArgv, namedFiles, nearestFiles, parseChanged, parseTracked, repoRelative, subjectDiffArgv, subjectStatArgv, trackedFilesArgv } from "../shared-node/snapshot.mjs";
@@ -3597,8 +3597,48 @@ function hasRun() {
   return root !== null && existsSync(ledgerPathOf(root));
 }
 
+// A task that ended (its run kept under reports/runs/) while its review's real problems had no fix that stuck, and no human
+// approved G:task-end on them, carries them into the open unit's questions, once per kept run, so they are not lost: the
+// human reworks them or leaves them. Tasks ended before G:task-end asked about them (live, 2026-12-08: Task 115d2) heal so.
+const CARRIED_REVIEWS = "reviewsCarried";
+function carryUnfixedReviews(root) {
+  const unitPath = unitPathOf(root);
+  const runsDir = join(root, ".pairingbuddy", ...KEPT_RUNS);
+  if (!existsSync(unitPath) || !existsSync(runsDir)) return;
+  const unit = jsonOrNull(unitPath);
+  if (typeof unit?.branch !== "string") return;
+  const key = `${unit.branch} ${unit.baseSha}`;
+  const carried = new Set(Array.isArray(unit[CARRIED_REVIEWS]) ? unit[CARRIED_REVIEWS] : []);
+  const looked = [];
+  const contract = loadStages(PLUGIN_ROOT);
+  let next = unit;
+  for (const runId of readdirSync(runsDir).sort()) {
+    if (carried.has(runId) || jsonOrNull(join(runsDir, runId, "kept.json"))?.unit !== key) continue;
+    const ledger = jsonOrNull(join(runsDir, runId, "ledger.json"));
+    if (ledger?.stage === undefined || ledger.stage === null || typeof ledger.gates !== "object") continue;
+    looked.push(runId);
+    if (isHumanApproved(ledger, "G:task-end")) continue;
+    const left = runUnfixedFindings(join(runsDir, runId, "artifacts"), ledger, contract);
+    if (left.length === 0) continue;
+    const ambiguity = `${taskTitle(ledger.task) || "A task"} was ticked done while its review had found ${left.length === 1 ? "a real problem" : `${left.length} real problems`} that no fix answered: ${left.map(findingGist).join("; ")}. Should they be reworked?`;
+    next = addQuestions(next, { gate: "G:task-end", task: ledger.task, doubts: [{ step: "the final review", ambiguity, options: ["Rework them in this unit", "Leave them as they are"] }] }, { joinRepeats: false });
+  }
+  if (looked.length === 0) return;
+  writeJsonAtomic(unitPath, { ...next, [CARRIED_REVIEWS]: [...carried, ...looked] });
+}
+
+function jsonOrNull(path) {
+  try {
+    return JSON.parse(readFileSync(path, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
 function status(args) {
   if (args.some((arg) => arg !== "--action" && arg !== "--json") || new Set(args).size !== args.length) throw usageError("status");
+  const unitRoot = findRunRoot(process.cwd());
+  if (unitRoot !== null) carryUnfixedReviews(unitRoot);
   const withAction = args.includes("--action");
   // No run yet is a normal answer for the one asking what to do next, so it is no refusal, which a session shows as an error.
   if (withAction && !hasRun()) return noRunAnswer();
@@ -3728,6 +3768,19 @@ function assertTaskFinished(ledger) {
   if (ledger.stop !== null) throw new Refusal(`the run has stopped: ${ledger.stop.reason}`);
   const gate = blockingGate(gatesFor(contract, ledger.taskType), ledger);
   if (gate !== undefined) throw new Refusal(`gate ${gate.name} has not passed, so the task cannot end. Run pb gate eval.`);
+}
+
+// An auto pass of G:task-end never ends a task whose review left real problems unfixed: an older pb recorded such passes
+// (live, 2026-12-08: Task 115d2). The pass is withdrawn, so pb gate eval asks the human. A human's approval stands.
+function assertReviewSettled(root, path, ledger) {
+  if (ledger.gates?.["G:task-end"]?.source !== "auto") return;
+  const left = runUnfixedFindings(artifactsDirOf(root), ledger, loadStages(PLUGIN_ROOT));
+  if (left.length === 0) return;
+  updateLedger(path, (current) => {
+    const { "G:task-end": _withdrawn, ...gates } = current.gates;
+    return { ...current, gates };
+  });
+  throw new Refusal(`G:task-end was passed by the auto policy, but the review left ${left.length === 1 ? "1 real problem" : `${left.length} real problems`} unfixed: ${left.map(findingGist).join("; ")}. The auto pass is withdrawn and the task did not end: run ${pbCommand("gate eval")}, which asks the human`);
 }
 
 function assertCommitsOnHead(root, { commits }) {
@@ -3899,6 +3952,7 @@ function taskEnd(args) {
   if (ledger.plan?.title && isHumanTitle(ledger.plan.title)) throw new Refusal(`the task "${ledger.plan.title}" is a human task: only a person ticks its box, so the task cannot end. Nothing was touched`);
   if (typeof ledger.plan?.path === "string" && ledger.plan.path !== "") checkedPlanFile(root, ledger.plan.path);
   assertTaskFinished(ledger);
+  assertReviewSettled(root, path, ledger);
   assertCommitsOnHead(root, ledger);
   assertGreenRunStands(root, path, ledger);
   assertCleanTree(root, undefined, ledger.tests.full);
