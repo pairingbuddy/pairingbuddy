@@ -105,3 +105,31 @@ test("the test-config override marks a test a wrapper, or never one", () => {
 
   assert.deepEqual(found.wrappers, ["test_listed_js_files_exist"]);
 });
+
+// pb's own build, Rework 1 in T11w (2026-12-08): the branch's wrapper also asserts that one file is in the list. That
+// literal sat in the wrapper's body, so pb read it as a test that runs a fixture it names, ran the wrapper whole, and
+// every RED that changed a JS test file was refused for the wrapper's failure. Only a test file fed to the runner makes
+// a test a fixture check: one the test only checks against the list does not.
+test("a wrapper that also asserts a test file is in the list is still a wrapper", () => {
+  const branchWrapper = [
+    "from tests.js_suite import JS_TEST_FILES, run_node_tests",
+    "",
+    "def test_listed_js_files_pass():",
+    "    missing = [f for f in JS_TEST_FILES if not (REPO_ROOT / f).is_file()]",
+    "",
+    "    result = run_node_tests(JS_TEST_FILES, cwd=REPO_ROOT)",
+    "",
+    '    assert JS_TEST_FILES, "JS_TEST_FILES must not be empty"',
+    '    assert "tests/js/harness.test.mjs" in JS_TEST_FILES, "harness test must be listed"',
+    "    assert result.returncode == 0",
+    "",
+    "def test_passing_fixture_passes():",
+    '    result = run_node_tests(["tests/fixtures/js_harness/passes.test.mjs"], cwd=REPO_ROOT)',
+    "    assert result.returncode == 0",
+    "",
+  ].join("\n");
+
+  const found = reach("tests/test_js_suite.py", { "tests/test_js_suite.py": branchWrapper, "tests/js_suite.py": HELPERS });
+
+  assert.deepEqual(found.wrappers, ["test_listed_js_files_pass"]);
+});

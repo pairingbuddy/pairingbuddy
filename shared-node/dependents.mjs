@@ -361,8 +361,11 @@ export function suiteWrappers({ file, files, readText, overrides = {}, isTestFil
   const wrapping = ({ name, body }) => {
     const said = overrides[`${file}::${name}`];
     if (typeof said === "boolean") return said;
-    if (!(calls(body) || spawnsRunner(body)) || namesTestFile(body)) return false;
+    if (!(calls(body) || spawnsRunner(body))) return false;
+    // A test file named in what the runner is fed makes it a check of the runner on a fixture; one the test only checks
+    // against the list (an assert that a file is listed) does not (pb's own build, Rework 1 in T11w, 2026-12-08).
     const args = fed(body);
+    if (namesTestFile(args)) return false;
     return uses(lists, args) || LISTING.test(args);
   };
   return { tests: tests.map(({ name }) => name), wrappers: tests.filter(wrapping).map(({ name }) => name) };

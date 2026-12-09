@@ -40,7 +40,8 @@ Reads from `.pairingbuddy/scenarios.json`:
       "test_cases": [
         {
           "test_case_id": "string (unique identifier)",
-          "description": "string (specific condition to verify)"
+          "description": "string (specific condition to verify)",
+          "existing_test": { "test_file": "string (optional: only for a test case that changes a test already in the repo, the file that declares it)", "test_function": "string (that older test's name exactly as its file declares it)" }
         }
       ]
     }
@@ -102,7 +103,8 @@ Also reads `.pairingbuddy/test-config.json`:
       "scenario_id": "string (back-reference to scenario)",
       "runner_id": "string (which runner from test-config)",
       "test_file": "string (path to test file)",
-      "test_function": "string (test function name)"
+      "test_function": "string (test function name)",
+      "existing": "boolean (optional: true only for a test already in the repo that this task changes)"
     }
   ]
 }
@@ -200,7 +202,7 @@ Should I proceed with this approach?"
 
 ### Step 4: Output
 
-With a `<paths>` block: A placeholder asserts nothing about the code: its body only fails with a not-implemented message. `implement-tests` writes the real test next, so writing it here leaves RED nothing to commit. Create the placeholders as below with no approval to wait for, skip the JSON file steps, and return your Output as StructuredOutput. Each row is the selector the CLI runs, so give each test its own row: `test_id` is lowercase letters, digits, `-` or `_`, `runner_id` is a runner in the test config, `test_file` is a repo-relative path and nothing else, and `test_function` is the name exactly as the file declares it, letter case included (a lowercase `test_id` does not make the name lowercase), and nothing else, or `Class::test_name` for a test nested in a class. Never join `test_file` and `test_function` into a `file::name` string, and add no flags. `tests` lists every test of the task, the rows in the `tests` path included, because the CLI reads this one return. Every other row is a placeholder you create in this try: never list a test that was in the repo before the task, even one that covers a test case, because it passes before any code changes, so RED refuses it as proving nothing. The CLI refuses a row whose `test_function` is already in its `test_file`, so give each new test a name its file does not have yet. `files_changed` lists the test files you changed.
+With a `<paths>` block: A placeholder asserts nothing about the code: its body only fails with a not-implemented message. `implement-tests` writes the real test next, so writing it here leaves RED nothing to commit. Create the placeholders as below with no approval to wait for, skip the JSON file steps, and return your Output as StructuredOutput. Each row is the selector the CLI runs, so give each test its own row: `test_id` is lowercase letters, digits, `-` or `_`, `runner_id` is a runner in the test config, `test_file` is a repo-relative path and nothing else, and `test_function` is the name exactly as the file declares it, letter case included (a lowercase `test_id` does not make the name lowercase), and nothing else, or `Class::test_name` for a test nested in a class. Never join `test_file` and `test_function` into a `file::name` string, and add no flags. `tests` lists every test of the task, the rows in the `tests` path included, because the CLI reads this one return. Every other row is a placeholder you create in this try, with one exception: a test case that changes a test already in the repo (its `existing_test` names it, or its description names an older or existing test) gets a row naming that older test as its file declares it, with `"existing": true`, and no placeholder: its RED changes that test to check the new behaviour. Never write a new test beside such an older test, and never list any other test that was in the repo before the task, even one that covers a test case, because it passes before any code changes, so RED refuses it as proving nothing. The CLI refuses a row without `existing` whose `test_function` is already in its `test_file`, so give each new test a name its file does not have yet, and it refuses a test case that changes an older test with no `existing` row for it. `files_changed` lists the test files you changed.
 
 **MANDATORY: You MUST write to ALL output files listed in the Output section before completing.**
 
@@ -264,7 +266,8 @@ With a `<paths>` block, return the result as your StructuredOutput with exactly 
       "scenario_id": "string (back-reference to scenario)",
       "runner_id": "string (which runner from test-config)",
       "test_file": "string (repo-relative path to test file, nothing else)",
-      "test_function": "string (test name as the file declares it, or Class::test_name for a test nested in a class, nothing else)"
+      "test_function": "string (test name as the file declares it, or Class::test_name for a test nested in a class, nothing else)",
+      "existing": "boolean (optional: true only for a test already in the repo that this task changes; no placeholder is written for it)"
     }
   ]
 }
@@ -283,7 +286,8 @@ Appends to `.pairingbuddy/tests.json`:
       "scenario_id": "string (back-reference to scenario)",
       "runner_id": "string (which runner from test-config)",
       "test_file": "string (path to test file)",
-      "test_function": "string (test function name)"
+      "test_function": "string (test function name)",
+      "existing": "boolean (optional: true only for a test already in the repo that this task changes)"
     }
   ]
 }

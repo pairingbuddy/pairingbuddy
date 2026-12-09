@@ -50,6 +50,10 @@ A bug fix is fixed twice: the reported case, and its family. First name the mech
 
 Each sibling found gets a test case. A search that finds none says what it searched and why nothing matched. A sibling that turns out to work still keeps its test as a guard.
 
+### Changing an Older Test
+
+When the task changes behaviour an older test pins (a rework from the human's answer, a bug whose wrong result a test asserts), the test case changes that older test rather than adding one beside it: give it `existing_test` with the older test's file and name. Its RED changes the older test to expect the new behaviour, and it fails until GREEN. A new test beside an older one that still asserts the old behaviour can never pass with it.
+
 ### Key Principles
 
 1. **One test per behavior** - not one test per permutation
