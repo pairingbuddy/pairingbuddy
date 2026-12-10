@@ -26,7 +26,14 @@ test("schema-rejects-cleanup-remote-branch-other-value", () => {
 });
 
 test("schema-rejects-cleanup-local-string", () => {
-  assert.fail("not implemented: schema-rejects-cleanup-local-string");
+  const schema = readSchema();
+
+  const bad = violations(schema, { cleanup: { local: "false" } });
+
+  assert.equal(bad.length, 1, `the schema rejects cleanup.local "false" as a string: ${JSON.stringify(bad)}`);
+  assert.match(bad[0], /local/, "the rejection names local");
+  assert.deepEqual(violations(schema, { cleanup: { local: false } }), [], "a boolean false is accepted");
+  assert.deepEqual(violations(schema, { cleanup: { local: true } }), [], "a boolean true is accepted");
 });
 
 test("schema-rejects-cleanup-tracker-convention-string", () => {
