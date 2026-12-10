@@ -421,3 +421,25 @@ test("skill tells session to adopt a docs stated worktree location", () => {
   assert.ok(docsLine, "the bootstrap section has a line that ties worktree_root to the repo's docs");
   assert.match(docsLine, /adopt|record/i, "the docs line tells the session to adopt or record the worktree location it finds");
 });
+
+// Scenario: bootstrap-leaves-tree-clean.
+test("bootstrap leaves git status clean", () => {
+  assert.fail("not implemented: bootstrap leaves git status clean");
+});
+
+// Scenario: bootstrap-family-and-edges.
+test("linked worktree root writes the exclude entry to the common exclude file", () => {
+  assert.fail("not implemented: linked worktree root writes the exclude entry to the common exclude file");
+});
+
+test("non git root bootstrap writes config and no gitignore", () => {
+  assert.fail("not implemented: non git root bootstrap writes config and no gitignore");
+});
+
+test("read git config on a missing file refuses and writes no exclude entry", () => {
+  assert.fail("not implemented: read git config on a missing file refuses and writes no exclude entry");
+});
+
+test("concurrent bootstrap loser adds no exclude entry", () => {
+  assert.fail("not implemented: concurrent bootstrap loser adds no exclude entry");
+});

@@ -55,6 +55,7 @@ JS_TEST_FILES = [
     "tests/js/gate-type.test.mjs",
     "tests/js/git-config-bootstrap.test.mjs",
     "tests/js/git-config-schema.test.mjs",
+    "tests/js/git-config-tree-clean.test.mjs",
     "tests/js/glob-match.test.mjs",
     "tests/js/git-doctor-cli.test.mjs",
     "tests/js/git-doctor.test.mjs",
