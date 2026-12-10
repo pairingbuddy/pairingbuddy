@@ -256,6 +256,7 @@ test("gitignore created with worktrees entry when missing", (t) => {
 
 test("gitignore entry written once across two bootstraps", (t) => {
   const root = makeRoot(t);
+  initRepo(root);
   const configFile = join(root, ".pairingbuddy", "git-config.json");
   loadGitConfig(root);
   rmSync(configFile);
@@ -263,10 +264,11 @@ test("gitignore entry written once across two bootstraps", (t) => {
   loadGitConfig(root);
 
   assert.ok(existsSync(configFile), "the second bootstrap wrote git-config.json again");
-  const entries = readFileSync(join(root, ".gitignore"), "utf8")
+  const entries = readFileSync(join(root, ".git", "info", "exclude"), "utf8")
     .split("\n")
     .filter((line) => line === "worktrees/");
-  assert.equal(entries.length, 1, "two bootstraps leave exactly one worktrees/ line in .gitignore");
+  assert.equal(entries.length, 1, "two bootstraps leave exactly one worktrees/ line in info/exclude");
+  assert.equal(existsSync(join(root, ".gitignore")), false, "no .gitignore is created");
 });
 
 test("existing gitignore trailing slash worktrees entry not duplicated", (t) => {
