@@ -347,8 +347,11 @@ test("outside repo worktree is not adopted and not ignored", (t) => {
   const config = loadGitConfig(root);
 
   assert.equal(config.worktree_root, "worktrees", "a worktree outside the repo is not adopted, so the bootstrap keeps the default");
-  const lines = readFileSync(join(root, ".gitignore"), "utf8").split("\n").filter((line) => line !== "");
-  assert.deepEqual(lines, ["worktrees/"], "the bootstrap ignores only its own worktrees/ folder, never the outside worktree's folder");
+  const entries = readFileSync(join(root, ".git", "info", "exclude"), "utf8")
+    .split("\n")
+    .filter((line) => line !== "" && !line.startsWith("#"));
+  assert.deepEqual(entries, ["worktrees/"], "the bootstrap excludes only its own worktrees/ folder, never the outside worktree's folder");
+  assert.ok(!existsSync(join(root, ".gitignore")), "the bootstrap leaves .gitignore untouched");
 });
 
 test("loading accepts an absolute worktree_root and writes no gitignore entry", (t) => {
