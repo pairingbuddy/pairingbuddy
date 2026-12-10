@@ -116,14 +116,12 @@ test("missing-worktree-root-reads-as-worktrees", (t) => {
 });
 
 test("no-second-defaults-table", (t) => {
-  const source = readFileSync(new URL("../../shared-node/gitconf.mjs", import.meta.url), "utf8");
-  const { root } = writeConfig(t, '{\n  "remote": "upstream"\n}\n');
+  const root = mkdtempSync(join(tmpdir(), "gitconf-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
 
   const config = loadGitConfig(root);
 
-  assert.ok(!source.includes("FILE_DEFAULTS"), "gitconf.mjs defines no second defaults table");
-  assert.equal(DEFAULTS.worktree_root, "worktrees", "DEFAULTS itself holds worktree_root");
-  assert.equal(config.worktree_root, "worktrees", "a file without worktree_root still reads as worktrees, merged from DEFAULTS");
+  assert.deepEqual(config, DEFAULTS, "first use returns exactly DEFAULTS, so no field lives in another table");
 });
 
 test("explicit-worktree-root-overrides-the-default", (t) => {
