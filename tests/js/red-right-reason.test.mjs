@@ -1,9 +1,9 @@
 // A RED counts only when its test fails for the right reason: the runner names the test as failing. A run that fails
 // naming no test (its file does not load, a syntax error, a call the runner does not take) proves nothing about the
 // missing behaviour, and GREEN would chase it. pb runs the test's own file to tell the two apart: the file naming the test
-// failing, or passing, means pb's call of the test alone went wrong (check-failed, no try spent); else the test is broken
-// and RED is refused with the error, so its next try mends it. A pass counts only when the test ran: a runner that passes
-// saying it ran no test passes nothing. Against the built code-tdd stage and the real pb CLI.
+// means pb's call of the test alone went wrong, and the file's run judges the step (no stop, no try spent); else the test
+// is broken and RED is refused with the error, so its next try mends it. A pass counts only when the test ran: a runner
+// that passes saying it ran no test passes nothing. Against the built code-tdd stage and the real pb CLI.
 import "./isolated-tmpdir.mjs";
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
@@ -69,7 +69,7 @@ test("a RED whose test file does not load is refused as failing for the wrong re
   assert.equal(repo.ledger().tests.perTest.t0.red.done, true);
 });
 
-test("a RED whose test file never loads stops the build past its tries, not as a valid RED", async () => {
+test("a RED whose test file never loads is never a valid RED: the build's end leaves it to the human, and GREEN never chases it", async () => {
   const repo = repoWith();
   const stand = build(repo, {
     "implement-tests": (id) => {
@@ -78,36 +78,38 @@ test("a RED whose test file never loads stops the build past its tries, not as a
       return { commit_subject: "cover t0", files_changed: ["tests/a.mjs"] };
     },
   });
-  const { result } = await run(repo, stand);
-  assert.equal(result.stopReason, "step-failed");
-  assert.match(repo.ledger().stop.detail, /wrong reason/);
+  await run(repo, stand);
+  assert.equal(repo.ledger().stop?.code, "tests-not-built", JSON.stringify(repo.ledger().stop));
+  assert.ok((repo.ledger().advice ?? []).some(({ step, item, text }) => step === "skip" && item === "t0" && /wrong reason/.test(text)), "the advice keeps why");
   assert.notEqual(repo.ledger().tests.perTest.t0?.red?.done, true, "no RED is recorded");
   assert.equal(stand.tries["implement-code t0"], undefined, "GREEN never chased it");
 });
 
-test("a RED whose run of the test alone exits outside the failure codes naming nothing, while its file names it failing, is pb's call: check-failed, no try spent", async () => {
-  const repo = repoWith({ ...OUTCOMES, selectedExit: 3 });
+test("a RED whose run of the test alone exits outside the failure codes naming nothing, while its file names it failing, stands on the file's run: no stop, no try spent", async () => {
+  // marks: the runner names each test it ran, "✔ name" or "✖ name", as node --test does, so its file's run speaks for t0.
+  const repo = repoWith({ ...OUTCOMES, marks: true, selectedExit: 3 });
   const stand = build(repo);
   const { result } = await run(repo, stand);
-  const { stop } = repo.ledger();
-  assert.equal(stop?.code, "check-failed", JSON.stringify(stop));
-  assert.notEqual(result.stopReason, "step-failed");
+  const { stop, tests } = repo.ledger();
+  assert.equal(stop, null, JSON.stringify(stop));
+  assert.equal(result.stopReason, null);
   assert.equal(stand.tries["implement-tests t0"], 1, "no retry: the step is not at fault");
-  assert.match(stop.detail, /pb's own call of the test's runner/);
+  assert.equal(tests.perTest.t0.red.done, true);
+  assert.match(tests.perTest.t0.red.excerpt ?? "", /a run of its file/);
 });
 
-test("a RED whose run of the test alone fails naming nothing, while a run of its file names it as run and passing, is pb's call: check-failed", async () => {
+test("a RED whose run of the test alone fails naming nothing, while a run of its file names it passing, is a test that passes before any code", async () => {
   // marks: the runner names each test it ran, "✔ name" or "✖ name", as node --test does.
   const repo = repoWith({ byContent: { t0: [""] }, marks: true, selectedExit: 1 });
   const stand = build(repo);
   await run(repo, stand);
   const { stop } = repo.ledger();
-  assert.equal(stop?.code, "check-failed", JSON.stringify(stop));
-  assert.match(stop.detail, /names it as run/);
-  assert.equal(stand.tries["implement-tests t0"], 1);
+  assert.equal(stop?.code === "check-failed", false, JSON.stringify(stop));
+  const refused = stand.refusals.find(({ name }) => name === "implement-tests t0");
+  assert.match(refused.text, /already passes, before any code was written/);
 });
 
-test("a GREEN whose run of the test alone exits outside the failure codes naming nothing, while its file passes, is pb's call: check-failed", async () => {
+test("a GREEN whose run of the test alone exits outside the failure codes naming nothing, while its file names it passing, stands on the file's run", async () => {
   const repo = repoWith();
   const stand = build(repo, {
     "implement-code": (id) => {
@@ -118,9 +120,10 @@ test("a GREEN whose run of the test alone exits outside the failure codes naming
     },
   });
   await run(repo, stand);
-  const { stop } = repo.ledger();
-  assert.equal(stop?.code, "check-failed", JSON.stringify(stop));
+  const { stop, tests } = repo.ledger();
+  assert.equal(stop?.code === "check-failed", false, JSON.stringify(stop));
   assert.equal(stand.tries["implement-code t0"], 1, "no retry of GREEN");
+  assert.equal(tests.perTest.t0.green.done, true);
 });
 
 test("a GREEN whose runner passes saying it ran no test is not GREEN: the refusal says the test did not run", async () => {
@@ -147,8 +150,9 @@ test("a closed test whose runner passes saying it ran nothing fails the recheck 
     },
   });
   const { result } = await run(repo, stand);
-  const { stop, stage } = repo.ledger();
+  const { stop, stage, advice } = repo.ledger();
   assert.notEqual(result.stopReason ?? null, null, "the build does not end green on runs that ran nothing");
   assert.notEqual(stage.status, "done");
-  assert.match(JSON.stringify(stop), /ran no test/, JSON.stringify(stop));
+  assert.equal(stop?.code, "tests-not-built", JSON.stringify(stop));
+  assert.match(JSON.stringify(advice), /ran no test/, "the advice says why");
 });

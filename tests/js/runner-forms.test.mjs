@@ -1,12 +1,11 @@
-// How pb hands a runner several test files. The live case, 2026-12-05 (Task 115d2): a GREEN's check of the test files that
-// use its change ran the mod runner as `node mod-test-one.mjs mod/a.test.tsx mod/b.test.tsx ...`. That runner takes one
-// file and a test name, so it read the second file as a test name, failed with "no test named ...", and pb refused a
-// GREEN whose every test passed, three times. A runner is called only in a form it takes: what its selector_template says
-// of its words, or its files_form in test-config.json.
+// How pb hands a runner a test file. The live case, 2026-12-05 (Task 115d2): pb ran the mod runner as
+// `node mod-test-one.mjs mod/a.test.tsx mod/b.test.tsx ...`. That runner takes one file and a test name, so it read the
+// second file as a test name and failed with "no test named ...". pb now hands a runner one test, one test's own file, or
+// its whole run, each in a form it takes: what its selector_template says of its words, or its files_form.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { TestRunRefused, filePlans, filesForm, fullSuitePlans, runPlan, selectedPlans } from "../../shared-node/test-run.mjs";
+import { TestRunRefused, filesForm, fullSuitePlans, ownFilePlan, runPlan, selectedPlans } from "../../shared-node/test-run.mjs";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -33,31 +32,18 @@ test("files_form in test-config.json overrides what the template says", () => {
   assert.equal(filesForm(runner({ selector_template: ["{test_file}", "{test_function}"], files_form: "list" })), "list");
   assert.equal(filesForm(runner({ files_form: "file" })), "file");
   assert.equal(filesForm(runner({ files_form: "suite" })), "suite");
-  assert.throws(() => filePlans(config({ r: runner({ files_form: "many" }) }), ["tests/a.test.x"]), TestRunRefused);
+  assert.throws(() => ownFilePlan(config({ r: runner({ files_form: "many" }) }), { runner_id: "r", test_file: "tests/a.test.x" }), TestRunRefused);
 });
 
-test("a pair-form runner never gets a file in its name slot: one file alone, several as its whole run", () => {
-  const cfg = config({ mod: MOD });
-  assert.deepEqual(filePlans(cfg, ["mod/a.test.tsx"]).map(({ argv }) => argv), [["node", "cli/mod-test-one.mjs", "mod/a.test.tsx"]]);
-  const many = filePlans(cfg, ["mod/a.test.tsx", "mod/b.test.tsx", "mod/c.test.tsx"]);
-  assert.equal(many.length, 1, "one run, not one per file: each would run the whole mod suite");
-  assert.deepEqual(many[0].argv, fullSuitePlans(cfg)[0].argv, "its whole run, in the form pb's full suite already uses");
-});
+// A test's own file: what pb runs when a run of the test alone cannot be read.
+const ownFile = (cfg, id, file) => ownFilePlan(cfg, { runner_id: id, test_file: file }).argv;
 
-test("a file-form runner runs once per file, a suite-form runner once as a whole", () => {
-  const one = filePlans(config({ r: runner({ files_form: "file" }) }), ["tests/a.test.x", "tests/b.test.x"]);
-  assert.deepEqual(one.map(({ argv }) => argv), [["run-tests", "tests/a.test.x"], ["run-tests", "tests/b.test.x"]]);
-  const suite = filePlans(config({ r: runner({ files_form: "suite" }) }), ["tests/a.test.x", "tests/b.test.x"]);
-  assert.deepEqual(suite.map(({ argv }) => argv), [["run-tests", "tests"]]);
-});
-
-test("list-form runners keep one run of all their files, with run_args after them", () => {
-  const cfg = config({ pytest: PYTEST, node: NODE, mod: MOD });
-  const plans = filePlans(cfg, ["tests/test_a.py", "tests/test_b.py", "tests/js/a.test.mjs", "tests/js/b.test.mjs", "mod/a.test.tsx", "mod/b.test.tsx"]);
-  const by = Object.fromEntries(plans.map((plan) => [plan.runner, plan.argv]));
-  assert.deepEqual(by.pytest, ["uv", "run", "--extra", "dev", "pytest", "tests/test_a.py", "tests/test_b.py", "-v"]);
-  assert.deepEqual(by.node, ["node", "--test", "tests/js/a.test.mjs", "tests/js/b.test.mjs"]);
-  assert.deepEqual(by.mod, ["node", "cli/mod-test-one.mjs", "mod"]);
+test("a test's own file runs alone, in the form each runner takes; a suite-form runner runs whole", () => {
+  assert.deepEqual(ownFile(config({ mod: MOD }), "mod", "mod/a.test.tsx"), ["node", "cli/mod-test-one.mjs", "mod/a.test.tsx"], "a pair-form runner gets the file, and nothing in its name slot");
+  assert.deepEqual(ownFile(config({ r: runner({ files_form: "file" }) }), "r", "tests/a.test.x"), ["run-tests", "tests/a.test.x"]);
+  assert.deepEqual(ownFile(config({ r: runner({ files_form: "suite" }) }), "r", "tests/a.test.x"), ["run-tests", "tests"]);
+  assert.deepEqual(ownFile(config({ pytest: PYTEST }), "pytest", "tests/test_a.py"), ["uv", "run", "--extra", "dev", "pytest", "tests/test_a.py", "-v"], "run_args after the file");
+  assert.deepEqual(ownFile(config({ node: NODE }), "node", "tests/js/a.test.mjs"), ["node", "--test", "tests/js/a.test.mjs"]);
 });
 
 test("the selected tests of a pair-form runner run one by one, never as one argv of every file and name", () => {
@@ -89,10 +75,8 @@ test("a monorepo's runners each get their own form", () => {
     e2e: runner({ command: "npx playwright test", test_directory: "e2e", file_pattern: "*.spec.ts", selector_template: ["{test_file}", "--grep", "{test_function}"] }),
     tool: runner({ command: "scripts/test-one.sh", test_directory: "tools", file_pattern: "*_test.sh", selector_template: ["{test_file}", "{test_function}"] }),
   });
-  const plans = filePlans(cfg, ["apps/web/a.test.ts", "apps/web/b.test.ts", "services/api/tests/test_a.py", "services/api/tests/test_b.py", "e2e/a.spec.ts", "e2e/b.spec.ts", "tools/a_test.sh", "tools/b_test.sh"]);
-  const by = Object.fromEntries(plans.map((plan) => [plan.runner, plan.argv]));
-  assert.deepEqual(by.web, ["pnpm", "--filter", "web", "exec", "vitest", "run", "apps/web/a.test.ts", "apps/web/b.test.ts"]);
-  assert.deepEqual(by.api, ["uv", "run", "pytest", "services/api/tests/test_a.py", "services/api/tests/test_b.py", "-m", "not slow"]);
-  assert.deepEqual(by.e2e, ["npx", "playwright", "test", "e2e/a.spec.ts", "e2e/b.spec.ts"]);
-  assert.deepEqual(by.tool, ["scripts/test-one.sh", "tools"], "a file-and-name script runs whole for several files");
+  assert.deepEqual(ownFile(cfg, "web", "apps/web/a.test.ts"), ["pnpm", "--filter", "web", "exec", "vitest", "run", "apps/web/a.test.ts"]);
+  assert.deepEqual(ownFile(cfg, "api", "services/api/tests/test_a.py"), ["uv", "run", "pytest", "services/api/tests/test_a.py", "-m", "not slow"]);
+  assert.deepEqual(ownFile(cfg, "e2e", "e2e/a.spec.ts"), ["npx", "playwright", "test", "e2e/a.spec.ts"]);
+  assert.deepEqual(ownFile(cfg, "tool", "tools/a_test.sh"), ["scripts/test-one.sh", "tools/a_test.sh"], "a file-and-name script gets its one file");
 });

@@ -129,6 +129,9 @@ async function spawnRole({ role, schema, instruction, paths, tddPhase = null, it
 // One agent and the checkpoint that judges it. A refusal goes back to a new agent at the next round. An agent that came
 // back with nothing is judged too: its return file, or its absence, is what pb reads, so every try counts in pb's own
 // tally, which is what lets pb end a step on its own terms (a refactor left as is) rather than the stage stopping.
+// A test's RED or GREEN whose tries ran out never stops the stage: pb puts its tries away and leaves the test for the
+// build's end (pb tdd skip), which builds it once more and asks the human only then (docs/design/strict-at-the-edges.md).
+// A mend whose tries ran out goes back to the build's finish, which hands the next way its turn.
 async function untilAccepted(call, firstRefusal = null) {
   let refusal = firstRefusal;
   for (let tries = 0; tries < MAX_TRIES; tries += 1) {
@@ -139,7 +142,14 @@ async function untilAccepted(call, firstRefusal = null) {
     if (call.step === 'green' && SENT_BACK_TO_RED.test(relay.cli_output)) return { sentBack: refusal };
     if (call.step === 'green' && ALREADY_COVERED.test(relay.cli_output)) return { covered: true };
   }
+  if (call.step === 'red' || call.step === 'green') return skipTest(call.item);
+  if (call.step === 'mend') return { gaveUp: true };
   throw new StageHalted('step-failed');
+}
+
+async function skipTest(id) {
+  await runStep([`tdd skip ${id}`]);
+  return { skipped: true };
 }
 
 // One agent whose return is all there is to its step: a finder, or the coverage check. Nothing to commit, so no checkpoint.
@@ -278,6 +288,7 @@ const lightReviews = [];
 async function redThenGreen(id, state, testsPath) {
   const skipsRed = state.red.includes(id) || state.covered.includes(id);
   const red = skipsRed ? null : await redStep(id, testsPath, state.scenarios);
+  if (red?.skipped) return { skipped: true };
   if (state.covered.includes(id) || (red !== null && isCovered(red.relay))) return null;
   if (state.green.includes(id)) return { done: true };
   return greenThenSentBack(id, state, testsPath, red, await greenStep(id, testsPath, reopenedWhy[id] ?? null));
@@ -290,14 +301,16 @@ const reopenedText = (evidence) => `The tests already done ran again, and this o
 // A GREEN's outcome, and what follows a send-back to RED.
 async function greenThenSentBack(id, state, testsPath, red, green) {
   if (green.covered) return null;
+  if (green.skipped) return { skipped: true };
   if (green.sentBack === undefined) return { red, green };
   // Once per test: pb sent it back, so its RED runs again with the evidence. A second send-back never comes, because
-  // pb keeps refusing GREEN as a test that may be wrong, and the step's tries run out into a stop that says so.
+  // pb keeps refusing GREEN as a test that may be wrong, and the step's tries run out: the test is left for the build's end.
   const redAgain = await redStep(id, testsPath, state.scenarios, green.sentBack);
+  if (redAgain.skipped) return { skipped: true };
   if (isCovered(redAgain.relay)) return null;
   const greenAgain = await greenStep(id, testsPath);
   if (greenAgain.covered) return null;
-  if (greenAgain.sentBack !== undefined) throw new StageHalted('step-failed');
+  if (greenAgain.skipped || greenAgain.sentBack !== undefined) return greenAgain.skipped ? { skipped: true } : skipTest(id);
   return { red: redAgain, green: greenAgain };
 }
 
@@ -305,7 +318,7 @@ async function runCycles(ids, state, testsPath, refactors) {
   for (const id of ids) {
     const cycle = await redThenGreen(id, state, testsPath);
     if (cycle === null) covered.push(id);
-    else if (refactors && !cycle.done) await refactorCycle(id, testsPath, cycle.red, cycle.green, state.testRunners);
+    else if (refactors && !cycle.done && !cycle.skipped) await refactorCycle(id, testsPath, cycle.red, cycle.green, state.testRunners);
   }
 }
 

@@ -31,12 +31,7 @@ JS_TEST_FILES = [
     "tests/js/code-tdd-real-cli.test.mjs",
     "tests/js/red-build-recovery.test.mjs",
     "tests/js/red-suite-mend.test.mjs",
-    "tests/js/shared-test-change.test.mjs",
-    "tests/js/dependents.test.mjs",
-    "tests/js/code-dependents.test.mjs",
-    "tests/js/shared-check-runs.test.mjs",
     "tests/js/runner-forms.test.mjs",
-    "tests/js/runner-call-forms.test.mjs",
     "tests/js/real-runners-self-check.test.mjs",
     "tests/js/mod-heavy-tests.test.mjs",
     "tests/js/flaky.test.mjs",
@@ -52,11 +47,9 @@ JS_TEST_FILES = [
     "tests/js/given-up-leftovers.test.mjs",
     "tests/js/clean-attempts.test.mjs",
     "tests/js/recovery-matrix.test.mjs",
+    "tests/js/soak.test.mjs",
     "tests/js/red-right-reason.test.mjs",
     "tests/js/runner-names.test.mjs",
-    "tests/js/enumerating-tests.test.mjs",
-    "tests/js/suite-wrappers.test.mjs",
-    "tests/js/suite-wrapper-cli.test.mjs",
     "tests/js/placeholder-covered.test.mjs",
     "tests/js/unfixed-findings.test.mjs",
     "tests/js/red-on-existing-tests.test.mjs",
@@ -312,6 +305,7 @@ JS_WEIGHTS = {
     "tests/js/given-up-leftovers.test.mjs": 22,
     "tests/js/clean-attempts.test.mjs": 6,
     "tests/js/recovery-matrix.test.mjs": 68,
+    "tests/js/soak.test.mjs": 80,
     "tests/js/unfixed-findings.test.mjs": 6,
     "tests/js/red-right-reason.test.mjs": 14,
     "tests/js/runner-names.test.mjs": 10,
@@ -339,8 +333,7 @@ JS_WEIGHTS = {
     "tests/js/pb-test.test.mjs": 15,
     "tests/js/ledger.test.mjs": 13,
     # Runs this repo's real runners: the mod suite (`claude plugin test`) alone is ~90 CPU seconds.
-    "tests/js/real-runners-self-check.test.mjs": 105,
-    "tests/js/runner-call-forms.test.mjs": 15,
+    "tests/js/real-runners-self-check.test.mjs": 130,
 }
 
 

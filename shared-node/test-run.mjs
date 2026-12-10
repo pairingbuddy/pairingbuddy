@@ -215,35 +215,6 @@ function runnerTakes(runner, filePattern, path) {
   return typeof filePattern === "string" && filePattern !== "" ? matchesGlob(filePattern, path) : USUAL_TEST_FILE.test(path);
 }
 
-// Whether any runner counts a path as one of its test files.
-// The runs of the named tests of one file, by its runner's selector: one run when the selector is a single word (pytest's
-// file::name, several in one call), else one run per test. null when the file's runner has no selector.
-export function namedTestPlans(config, file, names) {
-  const id = runnerIdOfFile(config, file);
-  if (id === null) return null;
-  const runner = checkedRunner(config, id);
-  if (runner.template === null || names.length === 0) return null;
-  const rows = names.map((name) => ({ test_id: `${file}::${name}`, runner_id: id, test_file: file, test_function: name }));
-  if (runner.template.length === 1) return [planFor(runner, rows.flatMap((row) => selectorWords(runner, row)))];
-  return rows.map((row) => planFor(runner, selectorWords(runner, row)));
-}
-
-// What test-config's wrapper_tests says of a test: "<test_file>::<test_function>" to true (a suite wrapper: it runs other
-// test files through the runner) or false (never one). {} when it says nothing.
-export function wrapperOverrides(config) {
-  const said = config.wrapper_tests;
-  if (said === undefined) return {};
-  if (said === null || typeof said !== "object" || Array.isArray(said) || !Object.values(said).every((value) => typeof value === "boolean")) {
-    throw new TestRunRefused('test-config.json needs wrapper_tests to map "<test_file>::<test_function>" to true or false');
-  }
-  return said;
-}
-
-// The runner whose folder and file pattern take path, or null.
-export function runnerIdOfFile(config, path) {
-  return Object.keys(config.runners).find((id) => runnerTakes(checkedRunner(config, id), config.runners[id].file_pattern, path)) ?? null;
-}
-
 export function isTestFileOf(config) {
   const runners = Object.keys(config.runners).map((id) => [checkedRunner(config, id), config.runners[id].file_pattern]);
   return (path) => runners.some(([runner, pattern]) => runnerTakes(runner, pattern, path));
@@ -260,17 +231,6 @@ function runnerFilePlans(runner, own, filePattern, root) {
   return [planFor(runner, own)];
 }
 
-// Plans that run the named files each runner counts as its own: what a build step's change reaches. root: where the
-// run's files are, for a runner whose whole run names its files.
-export function filePlans(config, files, root) {
-  return Object.keys(config.runners).flatMap((id) => {
-    const runner = checkedRunner(config, id);
-    const own = files.filter((path) => runnerTakes(runner, config.runners[id].file_pattern, path));
-    if (own.length === 0) return [];
-    return runnerFilePlans(runner, own, config.runners[id].file_pattern, root);
-  });
-}
-
 // The run of one test's own file, by the test's runner in a form it takes: what pb asks when a run of the test alone
 // cannot be read (it failed naming no test). Its runner's whole run when the runner takes no file.
 export function ownFilePlan(config, { runner_id: id, test_file: file }, root) {
@@ -282,16 +242,6 @@ export function ownFilePlan(config, { runner_id: id, test_file: file }, root) {
 export function wholeRunnerPlan(config, id, root) {
   const runner = checkedRunner(config, id);
   return planFor(runner, suitePaths(runner, config.runners[id].file_pattern, root));
-}
-
-const argvKey = ({ argv }) => JSON.stringify(argv);
-// Plans with the same argv once: a runner whose files run as its whole run reaches the same plan from every file list.
-export const distinctPlans = (plans) => plans.filter((plan, i) => plans.findIndex((other) => argvKey(other) === argvKey(plan)) === i);
-
-// Every file under each runner's folder, which a shared change could reach through an import.
-export function testSideFiles(config, root) {
-  const folders = [...new Set(Object.keys(config.runners).map((id) => checkedRunner(config, id).testDirectory))];
-  return [...new Set(folders.flatMap((folder) => filesUnder(root, folder)))].sort();
 }
 
 // The project's lint and format checks run with the full suite, so a clean suite means a clean build: a commit the
@@ -649,29 +599,3 @@ export function namesTest({ failures = [], excerpt }, { test_function: name }) {
   return String(excerpt ?? "").includes(name);
 }
 
-// ---------- a run of named files that ran no test ----------
-
-// Whether a file's text defines tests: a test function (Python, Go) or a test call (node:test, mocha, jest, vitest).
-const TEST_DEFINITION = /^\s*(?:async\s+)?def\s+test|(?<![\w.])(?:test|it|describe)(?:\.\w+)?\s*\(|^\s*func\s+Test/m;
-export const definesTests = (text) => TEST_DEFINITION.test(String(text ?? ""));
-
-// The names a node spec report passed or failed: "✔ name (1.2ms)".
-const NODE_RESULT_LINE = /^\s*[✔✖] (.+?)(?: \([\d.]+m?s\))?\s*$/gm;
-const NODE_SUMMARY = /^ℹ tests \d+/m;
-
-// Why a run of whole test files ran no test though one of them holds tests, or null when it ran some, failed (its
-// failures judge it), or its output cannot tell. pytest exits 5 when it collected nothing; node --test passes a file with
-// no test (or none matching) as one test named for the file. A file that holds no test is a helper the runner's pattern
-// also matched: nothing there to run. holdsTests(file) says whether a file defines tests.
-export function ranNoTestIn({ argv = [], exitCode, excerpt }, holdsTests) {
-  const text = String(excerpt ?? "");
-  const nodeNone = () => {
-    if (exitCode !== 0 || !NODE_SUMMARY.test(text)) return false;
-    const names = [...text.matchAll(NODE_RESULT_LINE)].map(([, name]) => name);
-    return names.every((name) => argv.some((word) => word === name || word.endsWith(`/${name}`) || name.endsWith(`/${word}`)));
-  };
-  if (!(collectedNoTest({ argv, exitCode }) || nodeNone())) return null;
-  const withTests = argv.filter((word) => holdsTests(word));
-  if (withTests.length === 0) return null;
-  return `ran no test, though ${withTests.join(", ")} ${withTests.length === 1 ? "holds" : "hold"} tests: check the runner's config (its file pattern, its collection settings) reaches them`;
-}

@@ -980,28 +980,10 @@ describe("a test an earlier GREEN covered", IN_PARALLEL, () => {
     assert.deepEqual(done.after, { test_id: "t1", sha: firstGreen });
   });
 
-  // A retry cannot change it: the behaviour is already there, so only the human can say cut it or keep it.
-  test("a test that passes before any GREEN stops the run at once, saying what passed and what the human can do", () => {
+  // A test that passes before any code never stops the run (a check inside a step is feedback): the test writer gets one
+  // more try with the evidence, and a second pass is kept as a regression guard the task's end names.
+  test("a first pass before any code is refused back to the test writer with the evidence, and the run goes on", () => {
     const repo = makeRepo({ outcomes: { "tests/a.mjs::t1": 0 } });
-    const seed = repo.head();
-    repo.write("tests/a.mjs", "real test\n");
-    writeArtifact(repo, redKey(), fileReturn(redKey(), { files_changed: ["tests/a.mjs"] }));
-
-    assertRefused(repo, seed, step(repo, "red", redKey()), /^pb: the run stopped: /m);
-
-    const { stop } = repo.ledger();
-    assert.equal(stop.code, "red-passes");
-    assert.equal(stop.why, "t1 passed before any code");
-    assert.match(stop.detail, /test t1 already passes, before any code was written/);
-    assert.match(stop.options.join("\n"), /human cut-test t1 --reason '/);
-    assert.match(stop.options.join("\n"), /regression guard/);
-  });
-
-  // With no human to answer, a stop waits forever: the test writer gets one more try with the evidence instead.
-  const AUTO = { policy: { mode: "auto", source: "permission_mode" } };
-
-  test("with no human, a first pass before any code is refused back to the test writer with the evidence, and the run goes on", () => {
-    const repo = makeRepo({ outcomes: { "tests/a.mjs::t1": 0 }, ledger: AUTO });
     const seed = repo.head();
     repo.write("tests/a.mjs", "real test\n");
     writeArtifact(repo, redKey(), fileReturn(redKey(), { files_changed: ["tests/a.mjs"] }));
@@ -1014,8 +996,8 @@ describe("a test an earlier GREEN covered", IN_PARALLEL, () => {
     assert.equal(repo.ledger().stop, null);
   });
 
-  test("with no human, a second pass before any code is kept as a regression guard, its GREEN skipped, and logged for the human", () => {
-    const repo = makeRepo({ outcomes: { "tests/a.mjs::t1": 0 }, ledger: AUTO });
+  test("a second pass before any code is kept as a regression guard, its GREEN skipped, and logged for the human", () => {
+    const repo = makeRepo({ outcomes: { "tests/a.mjs::t1": 0 } });
     repo.write("tests/a.mjs", "real test\n");
     writeArtifact(repo, redKey(), fileReturn(redKey(), { files_changed: ["tests/a.mjs"] }));
     step(repo, "red", redKey());
@@ -1028,36 +1010,20 @@ describe("a test an earlier GREEN covered", IN_PARALLEL, () => {
     assert.equal(repo.message(), "test: pin the total");
     const { covered } = repo.ledger().tests.perTest.t1;
     assert.equal(covered.done, true);
-    assert.equal(covered.guard, "no-human", "kept with nobody to ask, so the report names it as a decision to look at");
+    assert.equal(covered.guard, "no-human", "kept by pb, so the task's end names it as a decision to look at");
     assert.equal(repo.ledger().stop, null);
   });
 
-  // The human was shown this test's stop and the run went on: what came next was their answer, not pb's default.
-  test("a test the human was stopped for, passing before any code again under auto, is kept at once as the human's guard", () => {
-    const repo = makeRepo({ outcomes: { "tests/a.mjs::t1": 0 } });
-    repo.write("tests/a.mjs", "real test\n");
-    writeArtifact(repo, redKey(), fileReturn(redKey(), { files_changed: ["tests/a.mjs"] }));
-    step(repo, "red", redKey());
-    updateLedger(repo.ledgerPath, (ledger) => ({ ...ledger, stop: null, ...AUTO }));
-    writeArtifact(repo, redKey("t1", 2), fileReturn(redKey("t1", 2), { commit_subject: "keep the total", files_changed: ["tests/a.mjs"] }));
-
-    const done = assertPasses(step(repo, "red", redKey("t1", 2)));
-
-    assert.equal(done.outcome, "covered");
-    assert.equal(repo.ledger().tests.perTest.t1.covered.guard, "human");
-  });
-
-  test("the stop sums up the run that passed in one line and keeps its output apart", () => {
+  test("the refusal sums up the run that passed in one line and keeps its output", () => {
     const repo = makeRepo({ outcomes: { "tests/a.mjs::t1": 0 } });
     const seed = repo.head();
     repo.write("tests/a.mjs", "real test\n");
     writeArtifact(repo, redKey(), fileReturn(redKey(), { files_changed: ["tests/a.mjs"] }));
 
-    assertRefused(repo, seed, step(repo, "red", redKey()), /^pb: the run stopped: /m);
+    const result = step(repo, "red", redKey());
 
-    const { stop } = repo.ledger();
-    assert.match(stop.detail, /Its run: it exited 0\.$/);
-    assert.match(stop.output, /ran tests\/a\.mjs/);
+    assertRefused(repo, seed, result, /Its run: it exited 0\./);
+    assert.match(result.stderr, /ran tests\/a\.mjs/);
   });
 
   test("only exit 0 is covered: a code that is neither RED nor a pass is refused after a GREEN too", () => {
@@ -1634,7 +1600,7 @@ describe("a step that names a blocker twice", IN_PARALLEL, () => {
 
     assertRefused(repo, seed, second, /^pb: the run stopped: /m);
     const { stop } = repo.ledger();
-    assert.equal(stop.code, "step-failed");
+    assert.equal(stop.code, "blocked");
     assert.match(stop.why, /RED for t1 is blocked/);
     assert.match(stop.detail, /the test case needs a fixture the placeholders never made/);
     assert.match(stop.detail, /still no fixture for this case/);
@@ -1748,7 +1714,7 @@ describe("pb tdd recheck: the tests already done run again before the build ends
     assertRefused(repo, seed, pb(repo, "tdd", "recheck"), /the run stopped/);
 
     const { stop } = repo.ledger();
-    assert.equal(stop.code, "step-failed");
+    assert.equal(stop.code, "tests-red");
     assert.match(stop.why, /tests already done fail/);
     assert.match(stop.detail, /t0/);
     assert.match(stop.options.join(" "), /do not try to fix pb/i);

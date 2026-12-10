@@ -68,8 +68,7 @@ Also reads `.pairingbuddy/test-config.json`:
     }
   },
   "default_runner": "string (runner ID to use when not specified)",
-  "lint_commands": ["optional array of strings (lint and format checks the full suite runs after the tests, check-only)"],
-  "wrapper_tests": "optional object: \"<test_file>::<test_function>\" to true (a test that runs other test files through the runner) or false (never one)"
+  "lint_commands": ["optional array of strings (lint and format checks the full suite runs after the tests, check-only)"]
 }
 ```
 
@@ -233,7 +232,7 @@ After approval, for each test_case to process:
 
 ### File Creation Restrictions
 
-With a `<paths>` block: write only test files. A test file you create goes wherever the repo requires its test files to be listed (a suite list or registry that one of its tests checks), in this same change: that list is a test file too, so list it in `files_changed`. Your StructuredOutput return is the output, captured by the tap as an artifact.
+With a `<paths>` block: write only test files. A test file you create goes wherever the repo requires its test files to be listed (a suite list or registry that one of its tests checks), in this same change: that list is a test file too, so list it in `files_changed`. List every file you change in `files_changed`: pb commits only what is listed, and puts any other change away (kept under a rollback ref, never committed). Your StructuredOutput return is the output, captured by the tap as an artifact.
 
 **You may ONLY write to:**
 - `.pairingbuddy/tests.json` (your JSON output)

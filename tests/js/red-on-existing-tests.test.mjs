@@ -145,81 +145,6 @@ test("real CLI: a RED that also changes another test of the task still waiting f
   assert.match(git(repo.dir, "log", "--format=%s", "--", "tests/b.mjs"), /the older test expects the change/, "and its own RED changed it");
 });
 
-test("real CLI: a RED that breaks an older test the task did not name is still refused", async () => {
-  const repo = repoWithOlderTest({ withOther: true });
-  const s = stand(repo, { hooks: { "implement-tests": (id, tries) => {
-    if (id !== "old-updated") return undefined;
-    repo.write("tests/b.mjs", OLD("v2") + OTHER(tries === 1 ? "broken" : "v1"));
-    return { commit_subject: "the older test expects the change", files_changed: ["tests/b.mjs"] };
-  } } });
-
-  const { result } = await runAttempt(repo, s.act);
-
-  assert.equal(result.stopReason, null, JSON.stringify(repo.ledger().stop));
-  const told = s.refusals["implement-tests old-updated"][0];
-  assert.match(told, /tests\/b\.mjs::other/, "the refusal names the test the task did not name");
-  assert.equal(s.tries["implement-tests old-updated"], 2, "the retry that left the other test alone went through, though the task's own older test still failed");
-  assert.match(git(repo.dir, "show", "HEAD:tests/b.mjs"), /real other v1/);
-});
-
-test("real CLI: a suite wrapper that fails only on the task's own waiting tests does not refuse a step, and one that fails on another test does", async () => {
-  const repo = makeRepo({ ids: ["t0", "t1"], taskType: "new_feature" });
-  repo.write("tests/b.mjs", OTHER("v1"));
-  repo.write("tests/suite.mjs", [
-    'import { spawnSync } from "node:child_process";',
-    'const LISTED = ["tests/a.mjs", "tests/b.mjs"];',
-    'test("all_pass", () => {',
-    '  const r = spawnSync(process.execPath, ["--test", ...LISTED]);',
-    '  assert.ok(LISTED.includes("tests/a.mjs"));',
-    "});",
-    "",
-  ].join("\n"));
-  repo.write("tests/tsconfig.json", "{}\n");
-  git(repo.dir, "add", ".");
-  git(repo.dir, "commit", "-q", "-m", "a suite wrapper and an older test");
-  const wrapped = { test: "tests/suite.mjs::all_pass", files: ["tests/a.mjs", "tests/b.mjs"] };
-  repo.outcomes({ marks: true, byContent: { t0: ["the change"], t1: ["the change", "t1 code"] }, versions: { "tests/b.mjs::other": { "real other v1": [] } }, wrapper: wrapped });
-  updateLedger(ledgerPathOf(repo), (ledger) => ({ ...ledger, tree: { at: {} }, stages: [{ name: "intake", status: "done", attempt: 1 }, ...ledger.stages], gates: { "G:type": { source: "auto" }, "G:scenarios": { source: "auto" } } }));
-  // RED for t0 also touches tests/tsconfig.json, setup pb cannot trace, so the whole suite runs, the wrapper with it.
-  const tries = {};
-  const refusals = [];
-  const act = (role, key, prompt) => {
-    const id = key.split(".")[2];
-    tries[`${role} ${id}`] = (tries[`${role} ${id}`] ?? 0) + 1;
-    if (prompt.includes("<previous_refusal>")) refusals.push(blockOf(prompt, "previous_refusal"));
-    if (role === "create-test-placeholders") {
-      repo.write("tests/a.mjs", "placeholder t0\nplaceholder t1\n");
-      return { commit_subject: "add placeholders", files_changed: ["tests/a.mjs"], tests: [row("t0"), row("t1")] };
-    }
-    if (role === "implement-tests" && id === "t0") {
-      const first = tries[`${role} ${id}`] === 1;
-      repo.write("tests/a.mjs", "real t0\nplaceholder t1\n");
-      repo.write("tests/tsconfig.json", '{"compilerOptions":{}}\n');
-      // The first try also breaks the older test, which the wrapper runs; the retry puts it back.
-      repo.write("tests/b.mjs", OTHER(first ? "broken" : "v1"));
-      return { commit_subject: "cover t0", files_changed: ["tests/a.mjs", "tests/tsconfig.json", "tests/b.mjs"] };
-    }
-    if (role === "implement-tests") {
-      repo.write("tests/a.mjs", "real t0\nreal t1\n");
-      return { commit_subject: `cover ${id}`, files_changed: ["tests/a.mjs"] };
-    }
-    if (role === "implement-code") {
-      repo.write("src.mjs", id === "t0" ? "the change\n" : "the change\nt1 code\n");
-      return { commit_subject: `make ${id} pass`, files_changed: ["src.mjs"] };
-    }
-    if (role === "verify-test-coverage") return { status: "complete", scenarios_covered: 1, scenarios_total: 1, test_cases_covered: 2, test_cases_total: 2, gaps: [] };
-    if (role === "lens") return { ambiguity: null, not_checked: null, findings: [] };
-    throw new Error(`unexpected agent ${role} ${key}`);
-  };
-
-  const { result } = await runAttempt(repo, act);
-
-  assert.equal(result.stopReason, null, JSON.stringify(repo.ledger().stop));
-  assert.equal(tries["implement-tests t0"], 2, "the try that broke the older test was refused, the next went through");
-  assert.match(refusals[0], /tests\/b\.mjs::other/);
-  assert.ok(repo.ledger().tests.perTest.t0.red.done);
-});
-
 // ---------- the live state heals on restart ----------
 
 // Rework 1's exact state: the scenarios name two older tests (old in tests/a.mjs, other in tests/b.mjs) and a new test
@@ -318,14 +243,13 @@ test("real CLI: Rework 1's stopped state heals on restart: the leftovers are put
 
 test("real CLI: an older test the human cuts after its RED is put back as it was before the task, and the build finishes without it", async () => {
   const repo = repoWithOlderTest();
-  // Attempt 1: the older test's RED lands, then its GREEN never gets through.
+  // Attempt 1: the older test's RED lands, then no GREEN ever gets through, so the build's end leaves it to the human.
   const first = stand(repo, { hooks: { "implement-code": (id, tries) => {
-    if (id !== "old-updated") return undefined;
     repo.write("src.mjs", `msg: try ${tries}\n`);
     return { commit_subject: "try", files_changed: ["src.mjs"] };
   } } });
   const one = await runAttempt(repo, first.act);
-  assert.equal(one.result.stopReason, "step-failed");
+  assert.equal(repo.ledger().stop?.code, "tests-not-built", `the build's end leaves the test to the human: ${JSON.stringify(one.result).slice(0, 300)}`);
   assert.match(git(repo.dir, "show", "HEAD:tests/b.mjs"), /real old v2/, "the older test's RED was committed");
 
   pb(repo, "human", "cut-test", "old-updated", "--reason", "keep the older test as it is");

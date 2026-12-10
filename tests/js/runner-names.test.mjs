@@ -1,8 +1,8 @@
 // A test runner whose output never names a test, failing or not, leaves pb unable to tell a RED that fails on its
 // assertion from one that fails for another reason. pb checks it once per test-config and runner (at the baseline, the
 // config's first use, or at the first RED it cannot judge), keeps the answer, proposes a reporter that names failing tests
-// when it knows the runner (pb config propose), and stops such a RED at once as a config problem, spending no try. Against
-// the built code-tdd stage and the real pb CLI.
+// when it knows the runner (pb config propose), and takes such a RED on its failing exit, with advice: it never stops the
+// run (docs/design/strict-at-the-edges.md). Against the built code-tdd stage and the real pb CLI.
 import "./isolated-tmpdir.mjs";
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
@@ -15,7 +15,6 @@ import { runScript } from "./harness.mjs";
 import { CLI, ROOT, STAGE_SCRIPT, agents, git, gitEnv, makeRepo, removeTempDirs, row } from "./real-cli-repo.mjs";
 import { updateLedger } from "../../shared-node/ledger.mjs";
 import { namingRunArgs, runNamesTests } from "../../shared-node/runner-names.mjs";
-import { startNamed } from "./built-then-broken.mjs";
 
 after(removeTempDirs);
 
@@ -69,39 +68,16 @@ function build(repo) {
 
 const run = (repo, stand, attempt = 1) => runScript(STAGE_SCRIPT, { args: { attempt, pluginRoot: ROOT, task: { description: "the change" } }, agent: agents(repo, stand.act) });
 
-test("a RED under a runner that names no test stops at once as a config problem, spending no try", async () => {
+test("a RED under a runner that names no test stands on its failing exit, with advice to set the reporter, and the build finishes", async () => {
   const repo = quietRepo("fake.mjs");
   const stand = build(repo);
   const { result } = await run(repo, stand);
-  const { stop } = repo.ledger();
-  assert.equal(stop?.code, "runner-names-no-test", JSON.stringify(stop));
-  assert.notEqual(result.stopReason, "step-failed");
+  const ledger = repo.ledger();
+  assert.equal(ledger.stop, null, JSON.stringify(ledger.stop));
+  assert.equal(result.stopReason, null);
+  assert.equal(ledger.stages.at(-1).status, "done");
   assert.equal(stand.tries["implement-tests t0"], 1, "no retry: the step is not at fault");
-  assert.match(stop.detail, /not the step's work/);
-  assert.match(stop.options.join(" "), /reporter/);
-});
-
-test("for a runner pb knows, the stop proposes a reporter that names failing tests, and once applied the build goes on and finishes", async () => {
-  const repo = quietRepo("pytest");
-  const first = await run(repo, build(repo));
-  const { stop } = repo.ledger();
-  assert.equal(stop?.code, "runner-names-no-test", JSON.stringify(first.result).slice(0, 300));
-  const proposals = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "config-proposals.json"), "utf8"));
-  const proposal = (Array.isArray(proposals) ? proposals : proposals.proposals).at(-1);
-  assert.equal(proposal.key, "runners.fake.run_args");
-  assert.deepEqual(proposal.new, ["-rfE"]);
-  assert.match(stop.options.join(" "), /config apply/);
-
-  const applied = pb(repo, "human", "config", "apply", String(proposal.n));
-  assert.equal(applied.status, 0, applied.stderr);
-  assert.equal(pb(repo, "stage", "fail").status, 0);
-  // The next attempt starts through the real gate, from the last commit, once the stages before the build stand.
-  updateLedger(ledgerPathOf(repo), (ledger) => ({ ...ledger, stages: [{ name: "intake", status: "done", attempt: 1 }, ...ledger.stages], gates: { ...ledger.gates, "G:type": { source: "auto" }, "G:scenarios": { source: "auto" } } }));
-  const { attempt } = startNamed(repo);
-
-  const again = await run(repo, build(repo), attempt);
-  assert.equal(again.result.stopReason, null, JSON.stringify(repo.ledger().stop));
-  assert.equal(repo.ledger().stages.at(-1).status, "done");
+  assert.ok((ledger.advice ?? []).some(({ step, item, text }) => step === "red" && item === "t0" && /never names its tests/.test(text) && /reporter/.test(text)), JSON.stringify(ledger.advice));
 });
 
 test("the baseline checks each runner once: one whose failing run names no test is kept as such, with a reporter proposed", () => {

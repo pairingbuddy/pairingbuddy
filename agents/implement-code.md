@@ -56,8 +56,7 @@ Also reads `.pairingbuddy/test-config.json`:
     }
   },
   "default_runner": "string (runner ID to use when not specified)",
-  "lint_commands": ["optional array of strings (lint and format checks the full suite runs after the tests, check-only)"],
-  "wrapper_tests": "optional object: \"<test_file>::<test_function>\" to true (a test that runs other test files through the runner) or false (never one)"
+  "lint_commands": ["optional array of strings (lint and format checks the full suite runs after the tests, check-only)"]
 }
 ```
 
@@ -116,7 +115,7 @@ If a test doesn't pass after implementation:
 
 ### File Creation Restrictions
 
-With a `<paths>` block: change only production code within `source_directory`. Your StructuredOutput return is the output, captured by the tap as an artifact.
+With a `<paths>` block: change only production code within `source_directory`. List every file you change in `files_changed`: pb commits only what is listed, and puts any other change away (kept under a rollback ref, never committed). Your StructuredOutput return is the output, captured by the tap as an artifact.
 
 **You may ONLY write to:**
 - Production code files within `source_directory` from `test-config.json`
