@@ -3056,6 +3056,7 @@ function keptResult(reason) {
 // checkout, deletes the local branch, prunes worktrees and closes the unit.
 async function unitCleanup() {
   const root = toplevel();
+  if (!existsSync(unitPathOf(root))) return keptResult("no unit is open: it was already cleaned up");
   const unit = readUnitOrRefuse(root);
   const rootCheckout = rootCheckoutOf(root);
   if (!localCleanupOn(root)) return keptResult("cleanup.local is off in git-config");
