@@ -91,5 +91,19 @@ test("cleanup-local-false-turns-off", () => {
 
 // Unknown keys under cleanup are kept when git-config is read and rewritten.
 test("cleanup-unknown-keys-kept", () => {
-  assert.fail("not implemented: cleanup-unknown-keys-kept");
+  const root = mkdtempSync(join(tmpdir(), "cleanup-config-"));
+  try {
+    mkdirSync(join(root, ".pairingbuddy"));
+    writeFileSync(
+      join(root, ".pairingbuddy", "git-config.json"),
+      JSON.stringify({ cleanup: { local: true, remote_branch: "delete", future_key: "kept" } }),
+    );
+
+    const config = readGitConfig(root);
+
+    assert.strictEqual(config.cleanup.future_key, "kept", "an unknown key under cleanup is kept when git-config is read");
+    assert.strictEqual(config.cleanup.remote_branch, "delete", "the known remote_branch value is kept beside it");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
