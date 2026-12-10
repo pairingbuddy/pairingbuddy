@@ -49,7 +49,19 @@ test("remote-practice-unrecorded-asks-once", () => {
 // Recording the identified or answered practice writes cleanup.remote_branch to git-config and later runs follow it
 // without asking.
 test("remote-practice-recorded-after-answer", () => {
-  assert.fail("placeholder: not implemented");
+  const before = { branch_convention: "feat/{slug}", cleanup: { local: true } };
+
+  const recorded = publish.recordRemoteBranchPractice(before, "delete");
+
+  assert.equal(recorded.cleanup.remote_branch, "delete", "the answered practice is written to cleanup.remote_branch");
+  assert.equal(recorded.cleanup.local, true, "the other cleanup keys are kept");
+  assert.equal(recorded.branch_convention, "feat/{slug}", "the rest of git-config is kept");
+  assert.equal(before.cleanup.remote_branch, undefined, "the config passed in is not changed");
+  assert.equal(
+    publish.remoteBranchAction({ hostDeletesHeadBranches: false, practice: recorded.cleanup.remote_branch }),
+    publish.REMOTE_BRANCH_DELETE,
+    "a later run follows the recorded practice without asking",
+  );
 });
 
 // A remote branch the host already removed does not fail clean-up.
