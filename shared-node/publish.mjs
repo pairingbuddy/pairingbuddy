@@ -208,6 +208,16 @@ export const remoteBranchDeleteOutcome = ({ status, stderr } = {}) => {
   return { ok: false, alreadyGone: false };
 };
 
+// The ordered remote clean-up steps: every open child PR stacked on the branch is retargeted to the base first, then the
+// branch itself is deleted when the action says delete.
+export const remoteCleanupSteps = ({ action, branch, base, childPrs = [] } = {}) => {
+  if (action !== REMOTE_BRANCH_DELETE) return [];
+  const retargets = childPrs
+    .filter((pr) => pr.baseRefName === branch)
+    .map((pr) => ({ step: "retarget", number: pr.number, base }));
+  return [...retargets, { step: "delete", branch }];
+};
+
 // git-config with the remote branch practice written to cleanup.remote_branch; the config passed in is not changed.
 export const recordRemoteBranchPractice = (gitConfig, practice) => ({
   ...gitConfig,
