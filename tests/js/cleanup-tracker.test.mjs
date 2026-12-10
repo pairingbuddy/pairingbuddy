@@ -1,6 +1,8 @@
+import "./isolated-tmpdir.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as publish from "../../shared-node/publish.mjs";
+import { cleanUpMergedUnit } from "./cleanup-cli-fixture.mjs";
 
 const { trackerCleanup } = publish;
 
@@ -35,4 +37,24 @@ test("tracker-convention-missing-asks-once", () => {
   assert.equal(later.action, "follow", "later runs follow the recorded convention without asking again");
   assert.deepEqual(later.convention, convention, "the recorded convention is the one surfaced");
   assert.equal(unrecorded.cleanup.tracker_convention, undefined, "the config passed in is not changed");
+});
+
+// Through the CLI: pb unit cleanup surfaces the recorded convention, or says to ask, in its own result.
+
+test("cli-cleanup-surfaces-recorded-tracker-convention", () => {
+  const convention = { description: "Move the ticket to Done in Jira", examples: ["PB-12 -> Done"] };
+
+  const { result, out } = cleanUpMergedUnit({ cleanup: { tracker_convention: convention } });
+
+  assert.equal(result.code, 0, `pb unit cleanup: ${result.stderr}`);
+  assert.equal(out.result, "cleaned", `the unit is cleaned, stdout ${result.stdout}`);
+  assert.equal(out.tracker.action, "follow", "a recorded convention is followed, not asked about");
+  assert.deepEqual(out.tracker.convention, convention, "the recorded convention is in the clean-up result for the session");
+});
+
+test("cli-cleanup-without-tracker-convention-says-ask", () => {
+  const { result, out } = cleanUpMergedUnit();
+
+  assert.equal(result.code, 0, `pb unit cleanup: ${result.stderr}`);
+  assert.equal(out.tracker.action, "ask", "with no recorded convention the result tells the session to identify it or ask once");
 });

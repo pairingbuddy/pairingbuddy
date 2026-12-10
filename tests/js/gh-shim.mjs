@@ -12,6 +12,9 @@
 //
 // GH_SHIM_REPO_PRIVATE ("true" or "false") is what `gh repo view --json isPrivate` answers; unset, it prints nothing.
 //
+// GH_SHIM_DELETE_BRANCH_ON_MERGE ("true" or "false") is what `gh repo view --json deleteBranchOnMerge` answers; unset, it prints
+// nothing. GH_SHIM_PR_LIST is the JSON `gh pr list` prints (the open PRs stacked on a branch); unset, an empty list.
+//
 // GH_SHIM_VIEWS (see viewsEnv) is an optional JSON map from the last argument of `gh pr view` (the branch or PR url) to
 // its answer; an argument it does not name falls back to the rules above.
 //
@@ -51,6 +54,12 @@ if (argv[0] === "pr" && argv[1] === "view") {
 }
 if (argv[0] === "label" && argv[1] === "list" && process.env.GH_SHIM_LABELS) {
   process.stdout.write(JSON.stringify(JSON.parse(process.env.GH_SHIM_LABELS).map((name) => ({ name }))) + "\\n");
+}
+if (argv[0] === "repo" && argv[1] === "view" && argv.includes("deleteBranchOnMerge") && process.env.GH_SHIM_DELETE_BRANCH_ON_MERGE) {
+  process.stdout.write(JSON.stringify({ deleteBranchOnMerge: process.env.GH_SHIM_DELETE_BRANCH_ON_MERGE === "true" }) + "\\n");
+}
+if (argv[0] === "pr" && argv[1] === "list") {
+  process.stdout.write((process.env.GH_SHIM_PR_LIST ?? "[]") + "\\n");
 }
 if (argv[0] === "repo" && argv[1] === "view" && process.env.GH_SHIM_REPO_PRIVATE) {
   process.stdout.write(JSON.stringify({ isPrivate: process.env.GH_SHIM_REPO_PRIVATE === "true" }) + "\\n");

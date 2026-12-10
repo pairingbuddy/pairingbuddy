@@ -19,7 +19,7 @@ import { doctorWarnings } from "../shared-node/git-doctor.mjs";
 import { outsideGlobs } from "../shared-node/glob-match.mjs";
 import { PlanRefused, boxesUnder, planFile, replaceFile, tickPlanBox, withHandDone, withSkipped, writePrLine } from "../shared-node/plan-boxes.mjs";
 import { humanTasksLeft } from "../shared-node/plan-text.mjs";
-import { KEPT_LOCAL_REASON, NO_COMMITS_REASON, PR_URL, branchShapeProblem, foreignPrReason, prCreateArgv, prEditArgv, prMergeCheckViewArgv, prMergedOnHost, prRefreshViewArgv, prViewArgv, publishSteps, pushArgv, recordedSuites, recordedTasks, refreshPrReason, targetBranch, untickedTasks, upstreamArgv, unitRefPrefix } from "../shared-node/publish.mjs";
+import { KEPT_LOCAL_REASON, NO_COMMITS_REASON, PR_URL, branchShapeProblem, foreignPrReason, prCreateArgv, prEditArgv, prMergeCheckViewArgv, prMergedOnHost, prRefreshViewArgv, prViewArgv, publishSteps, pushArgv, recordedSuites, recordedTasks, refreshPrReason, REMOTE_BRANCH_DELETE, remoteBranchAction, remoteBranchDeleteOutcome, remoteCleanupSteps, runRemoteCleanupSteps, targetBranch, trackerCleanup, untickedTasks, upstreamArgv, unitRefPrefix } from "../shared-node/publish.mjs";
 import { UnitStatusRefused, unitStatus as baseStatusOf } from "../shared-node/unit-status.mjs";
 import { remapCommits } from "../shared-node/rebase-map.mjs";
 import { UnitRefused, newTaskRecord, newUnit, renderBranch } from "../shared-node/unit.mjs";
@@ -3070,12 +3070,53 @@ async function unitCleanup() {
   const view = viewPr(root, unit.branch, "so the merge could not be checked", prMergeCheckViewArgv(unit.branch));
   if (!prMergedOnHost(view)) return keptResult(`the PR for ${unit.branch} is not merged`);
   if (!mergeIncludesBranchTip(rootCheckout, unit.branch, view)) return keptResult(`${unit.branch} holds commits the merge on the host did not include`);
+  const gitConfig = loadGitConfigOrRefuse(root);
+  const remote = remoteCleanup(rootCheckout, unit, gitConfig);
+  const followUp = { remote: remote.report, tracker: trackerCleanup(gitConfig) };
+  if (!remote.ok) return { ...keptResult(remote.reason), ...followUp };
   const warnings = removeUnitWorktree(rootCheckout, unit);
-  if (warnings.length > 0) return keptResult(warnings.join("; "));
+  if (warnings.length > 0) return { ...keptResult(warnings.join("; ")), ...followUp };
   runGit(rootCheckout, ["branch", "-D", unit.branch]);
   runGit(rootCheckout, ["worktree", "prune"]);
   closeUnit(join(root, ".pairingbuddy", "run"));
-  return { ok: true, result: "cleaned", ...(warnings.length === 0 ? {} : { warnings }) };
+  return { ok: true, result: "cleaned", ...followUp };
+}
+
+// True when the host deletes head branches on merge; a host that cannot say counts as not deleting, so the recorded
+// practice decides.
+function hostDeletesHeadBranches(root) {
+  try {
+    return JSON.parse(execFileSync("gh", ["repo", "view", "--json", "deleteBranchOnMerge"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })).deleteBranchOnMerge === true;
+  } catch {
+    return false;
+  }
+}
+
+function openChildPrs(root, branch) {
+  return JSON.parse(run(root, "gh", ["pr", "list", "--state", "open", "--base", branch, "--json", "number,headRefName,baseRefName"], { context: `the PRs stacked on ${branch} could not be listed, so its remote branch was not touched` }));
+}
+
+// One remote clean-up step: a child PR retargeted to the merged unit's base, or the unit's remote branch deleted. A branch
+// the host already removed is no failure.
+function runRemoteStep(root, remote, step) {
+  if (step.step === "retarget") {
+    const done = spawnSync("gh", ["pr", "edit", String(step.number), "--base", step.base], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    return done.status === 0 ? { ok: true } : { ok: false, message: `gh could not retarget PR ${step.number} to ${step.base}: ${String(done.stderr).trim()}` };
+  }
+  const done = spawnSync("git", ["push", remote, "--delete", step.branch], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  const outcome = remoteBranchDeleteOutcome({ status: done.status, stderr: done.stderr });
+  return outcome.ok ? { ok: true } : { ok: false, message: `git could not delete ${step.branch} on ${remote}: ${String(done.stderr).trim()}` };
+}
+
+// The remote side of clean-up: nothing when the host deletes head branches itself or the recorded practice is keep; "ask"
+// (nothing deleted) while no practice is recorded; else every child PR stacked on the unit retargeted, then the branch
+// deleted. A failed step stops the rest and keeps the unit open.
+function remoteCleanup(root, unit, gitConfig) {
+  const action = remoteBranchAction({ hostDeletesHeadBranches: hostDeletesHeadBranches(root), practice: gitConfig.cleanup?.remote_branch });
+  if (action !== REMOTE_BRANCH_DELETE) return { ok: true, report: { action } };
+  const steps = remoteCleanupSteps({ action, branch: unit.branch, base: targetBranch(gitConfig, unit), childPrs: openChildPrs(root, unit.branch) });
+  const outcome = runRemoteCleanupSteps(steps, (step) => runRemoteStep(root, gitConfig.remote, step));
+  return outcome.ok ? { ok: true, report: { action, steps } } : { ok: false, reason: outcome.message, report: { action, failed: outcome.failed } };
 }
 
 // Rebases the open unit's branch onto its moved base, then reconciles as pb unit status does. Refused while a run is open,
