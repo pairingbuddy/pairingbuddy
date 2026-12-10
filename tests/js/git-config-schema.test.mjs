@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DEFAULTS, GitConfigRefused, loadGitConfig } from "../../shared-node/gitconf.mjs";
+import { DEFAULTS, GitConfigRefused, loadWorktreeGitConfig as loadGitConfig } from "../../shared-node/gitconf.mjs";
 import { violations } from "./schema-check.mjs";
 
 const SCHEMA_NAME = "git-config.schema.json";

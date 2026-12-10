@@ -14,7 +14,7 @@ import { gateFacts } from "../shared-node/gate-facts.mjs";
 import { baselineFailures, judgedRecord } from "../shared-node/baseline.mjs";
 import { GO_ON_WAIT, PUBLISH_GATE, answeredGate, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, changedConfigs, defersDoubts, finalChecksDoubt, unitQuestionDoubts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, defersScope, redoDraft, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, noHumanAnswers, typePassedOn, voidPublish } from "../shared-node/gates.mjs";
 import { KINDS, LEDGER_VERSION, UNOWNED, isPublishRun, isRefreshRun, ownerAgeMs, seenRecently, LedgerRefused, LedgerShaMismatch, NoHandEdit, acceptLedger, readLedger, updateLedger, writeLedger } from "../shared-node/ledger.mjs";
-import { GitConfigRefused, baseBranch, defaultBranchOf, gitConfigPath, isBranchProtected, loadGitConfig, protectedBranches, readGitConfig, resolveWorktreeRoot, validateGitConfig } from "../shared-node/gitconf.mjs";
+import { GitConfigRefused, baseBranch, defaultBranchOf, gitConfigPath, isBranchProtected, loadWorktreeGitConfig, protectedBranches, readWorktreeGitConfig, resolveWorktreeRoot, validateGitConfig } from "../shared-node/gitconf.mjs";
 import { doctorWarnings } from "../shared-node/git-doctor.mjs";
 import { outsideGlobs } from "../shared-node/glob-match.mjs";
 import { PlanRefused, boxesUnder, planFile, replaceFile, tickPlanBox, withHandDone, withSkipped, writePrLine } from "../shared-node/plan-boxes.mjs";
@@ -24,7 +24,7 @@ import { UnitStatusRefused, unitStatus as baseStatusOf } from "../shared-node/un
 import { remapCommits } from "../shared-node/rebase-map.mjs";
 import { UnitRefused, newTaskRecord, newUnit, renderBranch } from "../shared-node/unit.mjs";
 import { QuestionRefused, addQuestions, answeredQuestions, openQuestions } from "../shared-node/questions.mjs";
-import { SPIKE_SETUP_FILE, UnitConfigRefused, abandonRun, addPlanQuestion, acceptConfigInUnit, pinGitConfigInUnit, answerQuestionInUnit, clearQuestionsInUnit, settleQuestionInUnit, closeUnit, deferQuestionsInUnit, takePlanQuestions, endRun, keepRun, KEPT_RUNS, keptAcceptedConfigHash, mainCheckoutOrSelf, unitIsOpen } from "../shared-node/unit-files.mjs";
+import { SPIKE_SETUP_FILE, UnitConfigRefused, abandonRun, addPlanQuestion, acceptConfigInUnit, pinGitConfigInUnit, answerQuestionInUnit, clearQuestionsInUnit, settleQuestionInUnit, closeUnit, deferQuestionsInUnit, takePlanQuestions, endRun, keepRunAt, KEPT_RUNS, keptAcceptedConfigHash, mainCheckoutOrSelf, unitIsOpen } from "../shared-node/unit-files.mjs";
 import { OUTPUT_MAX_BUFFER } from "../shared-node/output-buffer.mjs";
 import { CHANGED_FILE, CORPUS_FILE, GIT_ENV, SUBJECT_DIFF_FILE, boundDiff, buildCorpus, changedArgv, namedFiles, nearestFiles, parseChanged, parseTracked, repoRelative, subjectDiffArgv, subjectStatArgv, trackedFilesArgv } from "../shared-node/snapshot.mjs";
 import { RollbackRefused, pathsOfCommit, removeCreated, rollbackCommitted, rollbackUncommitted } from "../shared-node/rollback.mjs";
@@ -145,7 +145,7 @@ function currentBranch(root) {
 
 function loadGitConfigOrRefuse(root) {
   try {
-    return loadGitConfig(root);
+    return loadWorktreeGitConfig(root);
   } catch (e) {
     if (e instanceof GitConfigRefused) throw new Refusal(e.message);
     throw e;
@@ -2524,7 +2524,7 @@ function taskEnd(args) {
   const guards = Object.entries(ledger.tests?.perTest ?? {}).filter(([, record]) => Object.hasOwn(GUARD_REASONS, record?.covered?.guard)).map(([id, record]) => ({ id, reason: GUARD_REASONS[record.covered.guard] }));
   appendTaskRecord(opened);
   const dir = taskDirOf(root);
-  keepRun(join(root, ".pairingbuddy", "run"), {}, join(rootCheckoutOf(root), ".pairingbuddy", ...KEPT_RUNS));
+  keepRunAt(join(root, ".pairingbuddy", "run"), {}, join(rootCheckoutOf(root), ".pairingbuddy", ...KEPT_RUNS));
   rmSync(dir, { recursive: true });
   if (ledger.taskType === "spike" && !unitHasTasksLeft(root, ledger.plan)) {
     closeUnit(join(root, ".pairingbuddy", "run"));
@@ -2736,7 +2736,7 @@ function finishKeptLocal(root, ledger) {
   if (ledger.stop !== null) throw new Refusal(`not published: the run stopped: ${ledger.stop.reason}`);
   const runDir = join(root, ".pairingbuddy", "run");
   const rootCheckout = rootCheckoutOf(root);
-  if (isPublishRun(ledger)) keepRun(runDir, {}, join(rootCheckout, ".pairingbuddy", ...KEPT_RUNS));
+  if (isPublishRun(ledger)) keepRunAt(runDir, {}, join(rootCheckout, ".pairingbuddy", ...KEPT_RUNS));
   const warnings = removeKeptLocalWorktree(root, rootCheckout);
   closeUnit(runDir);
   if (isPublishRun(ledger)) endRun(runDir);
@@ -2787,7 +2787,7 @@ function executePublish(steps, ctx) {
     } else if (step.do === "delete-refs") {
       deleteUnitRefs(root, step.prefix, url);
     } else {
-      if (isPublishRun(ctx.ledger)) keepRun(runDir, url === null ? {} : { prUrl: url }, join(rootCheckoutOf(root), ".pairingbuddy", ...KEPT_RUNS));
+      if (isPublishRun(ctx.ledger)) keepRunAt(runDir, url === null ? {} : { prUrl: url }, join(rootCheckoutOf(root), ".pairingbuddy", ...KEPT_RUNS));
       warnings = [...warnings, ...removeUnitWorktree(root, unit)];
       closeUnit(runDir);
       if (isPublishRun(ctx.ledger)) endRun(runDir);
@@ -3516,7 +3516,7 @@ function insideRepo(root, candidates) {
 
 function conventionPaths(root) {
   try {
-    const config = readGitConfig(root);
+    const config = readWorktreeGitConfig(root);
     return [...(config.commit?.conventions ?? []), ...(config.pr?.conventions ?? [])];
   } catch {
     return [];

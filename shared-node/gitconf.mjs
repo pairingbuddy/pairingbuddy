@@ -45,7 +45,17 @@ function readNormalised(root, file, config) {
 
 export const gitConfigPath = (root) => join(root, ".pairingbuddy", "git-config.json");
 
+// The config as the file holds it over the defaults; a missing file is created with the defaults.
 export function loadGitConfig(root) {
+  const file = gitConfigPath(root);
+  const config = structuredClone(DEFAULTS);
+  if (!existsSync(file) && bootstrapExclusively(file, config)) return config;
+  return readConfigFile(file, config);
+}
+
+// loadGitConfig for a run that keeps its units in worktrees: the first use adopts an existing worktrees folder and keeps it
+// out of git, and the worktree_root read is normalised (a value naming the repo root is refused).
+export function loadWorktreeGitConfig(root) {
   const file = gitConfigPath(root);
   const config = structuredClone(DEFAULTS);
   if (!existsSync(file)) {
@@ -117,6 +127,13 @@ function excludeFilePath(root) {
 // The same config, never created: for hooks and for the binding and lint paths, where a run hashed the file at open and
 // a missing file means someone removed it, so defaults must not take the human's place.
 export function readGitConfig(root) {
+  const file = gitConfigPath(root);
+  if (!existsSync(file)) throw new GitConfigRefused("git-config.json is missing, so it was removed after the run opened; restore it");
+  return readConfigFile(file, structuredClone(DEFAULTS));
+}
+
+// readGitConfig with the worktree_root normalised, as loadWorktreeGitConfig reads it.
+export function readWorktreeGitConfig(root) {
   const file = gitConfigPath(root);
   if (!existsSync(file)) throw new GitConfigRefused("git-config.json is missing, so it was removed after the run opened; restore it");
   return readNormalised(root, file, structuredClone(DEFAULTS));

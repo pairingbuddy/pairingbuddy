@@ -257,11 +257,22 @@ function pruneKeptRuns(runsDir, keptRunId) {
 // Copies run/task (its ledger and returns) to reports/runs/<runId>/ before the run goes, with kept.json naming its unit and
 // what `extra` adds (the pull request a publish opened). Called while unit.json is still there. Best effort: the copy is
 // only for the report, so a failed one never stops a run from ending.
-export function keepRun(runDir, extra = {}, keptRunsDir = join(runDir, "..", ...KEPT_RUNS)) {
-  const taskDir = join(runDir, "task");
-  const ledger = jsonOf(join(taskDir, "ledger.json"));
+export function keepRun(runDir, extra = {}) {
+  const runId = jsonOf(join(runDir, "task", "ledger.json"))?.runId;
+  if (typeof runId !== "string") return;
+  copyRunTo(runDir, runId, join(runDir, "..", ...KEPT_RUNS), extra);
+}
+
+// keepRun for a run in a linked worktree: the copy goes to keptRunsDir (the main checkout's), and a ledger with no runId
+// is kept under a name made from the time. An unreadable ledger keeps nothing.
+export function keepRunAt(runDir, extra, keptRunsDir) {
+  const ledger = jsonOf(join(runDir, "task", "ledger.json"));
   if (ledger === null) return;
-  const runId = ledger.runId ?? `run-${Date.now()}`;
+  copyRunTo(runDir, ledger.runId ?? `run-${Date.now()}`, keptRunsDir, extra);
+}
+
+function copyRunTo(runDir, runId, keptRunsDir, extra) {
+  const taskDir = join(runDir, "task");
   if (typeof runId !== "string" || !/^[\w-][\w.-]*$/.test(runId)) return;
   const kept = join(keptRunsDir, runId);
   try {

@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync, rmSync
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join, isAbsolute, sep } from "node:path";
-import { loadGitConfig, readGitConfig, GitConfigRefused, resolveWorktreeRoot, DEFAULTS } from "../../shared-node/gitconf.mjs";
+import { loadWorktreeGitConfig as loadGitConfig, readWorktreeGitConfig as readGitConfig, GitConfigRefused, resolveWorktreeRoot, DEFAULTS } from "../../shared-node/gitconf.mjs";
 
 // Scenario: git-config-bootstrap (unit level, node:test against shared-node/gitconf.mjs in a temp dir).
 

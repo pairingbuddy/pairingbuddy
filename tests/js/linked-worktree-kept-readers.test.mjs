@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { keepRun, keptAcceptedConfigHash } from '../../shared-node/unit-files.mjs';
+import { keepRunAt, keptAcceptedConfigHash } from '../../shared-node/unit-files.mjs';
 import { nextUnitAction } from '../../shared-node/next-unit.mjs';
 import { readLedger, writeLedger } from '../../shared-node/ledger.mjs';
 import { env, makeRepo, pb, writePlan } from './cli-repo-fixture.mjs';
@@ -47,7 +47,7 @@ test('keptAcceptedConfigHash reads acceptance from main checkout kept runs', (t)
   mkdirSync(join(runDir, 'task'), { recursive: true });
   writeFileSync(join(runDir, 'unit.json'), JSON.stringify(unit));
   writeFileSync(join(runDir, 'task', 'ledger.json'), JSON.stringify({ runId: 'run-1', configAcceptances: [{ seq: 1, oldHash: 'hash-1', newHash: 'hash-2' }] }));
-  keepRun(runDir, {}, join(main, '.pairingbuddy', 'reports', 'runs'));
+  keepRunAt(runDir, {}, join(main, '.pairingbuddy', 'reports', 'runs'));
 
   const accepted = keptAcceptedConfigHash(worktree, unit);
 
