@@ -272,17 +272,21 @@ test("gitignore entry written once across two bootstraps", (t) => {
 });
 
 test("existing gitignore trailing slash worktrees entry not duplicated", (t) => {
-  const root = makeRoot(t);
-  const content = "node_modules/\nworktrees/\n";
-  writeFileSync(join(root, ".gitignore"), content);
+  for (const content of ["tmp/\nworktrees/\n", "tmp/\n/worktrees\n", "tmp/\nworktrees\n", "tmp/\n/worktrees/\n"]) {
+    const root = makeRoot(t);
+    initRepo(root);
+    const excludeFile = join(root, ".git", "info", "exclude");
+    writeFileSync(excludeFile, content);
 
-  loadGitConfig(root);
+    loadGitConfig(root);
 
-  assert.equal(
-    readFileSync(join(root, ".gitignore"), "utf8"),
-    content,
-    "a .gitignore that already holds worktrees/ is left unchanged",
-  );
+    assert.equal(
+      readFileSync(excludeFile, "utf8"),
+      content,
+      `an info/exclude that already holds the worktrees entry in the form ${JSON.stringify(content)} is left byte-for-byte unchanged`,
+    );
+    assert.equal(existsSync(join(root, ".gitignore")), false, "no .gitignore is created");
+  }
 });
 
 test("existing gitignore anchored worktrees entry not duplicated", (t) => {
