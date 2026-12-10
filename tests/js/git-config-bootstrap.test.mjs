@@ -310,15 +310,16 @@ test("existing gitignore anchored worktrees entry not duplicated", (t) => {
 
 test("existing gitignore content kept and newline added before entry", (t) => {
   const root = makeRoot(t);
-  const ignoreFile = join(root, ".gitignore");
-  writeFileSync(ignoreFile, "node_modules/\ndist/");
+  initRepo(root);
+  const excludeFile = join(root, ".git", "info", "exclude");
+  writeFileSync(excludeFile, "node_modules/\ndist/");
 
   loadGitConfig(root);
 
   assert.equal(
-    readFileSync(ignoreFile, "utf8"),
+    readFileSync(excludeFile, "utf8"),
     "node_modules/\ndist/\nworktrees/\n",
-    "the existing lines are kept, a newline separates them from the new worktrees/ entry",
+    "the existing info/exclude lines are kept, a newline separates them from the new worktrees/ entry",
   );
 });
 
