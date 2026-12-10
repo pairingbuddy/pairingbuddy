@@ -197,7 +197,7 @@ export const REMOTE_BRANCH_ASK = "ask";
 export const remoteBranchAction = ({ hostDeletesHeadBranches, practice } = {}) => {
   if (hostDeletesHeadBranches) return REMOTE_BRANCH_NO_ACTION;
   if (practice === REMOTE_BRANCH_PRACTICE_DELETE) return REMOTE_BRANCH_DELETE;
-  return practice === undefined ? REMOTE_BRANCH_ASK : REMOTE_BRANCH_NO_ACTION;
+  return practice == null ? REMOTE_BRANCH_ASK : REMOTE_BRANCH_NO_ACTION;
 };
 
 // Why a PR found by `gh pr view` is not this unit's, or null when it is.
