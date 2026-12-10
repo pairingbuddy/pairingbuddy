@@ -4,7 +4,7 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { parsePlan, planStep } from "./plan.mjs";
 import { NEXT_UNIT_LEAD } from "./stall.mjs";
-import { KEPT_RUNS } from "./unit-files.mjs";
+import { KEPT_RUNS, mainCheckoutOrSelf } from "./unit-files.mjs";
 import { pbCommand } from "./verbs.mjs";
 
 const jsonOf = (path) => {
@@ -25,7 +25,7 @@ const endedAt = ({ kept }) => {
 
 // The kept runs, newest first, each with its kept.json and ledger.
 function keptRuns(root) {
-  const runsDir = join(root, ".pairingbuddy", ...KEPT_RUNS);
+  const runsDir = join(mainCheckoutOrSelf(root), ".pairingbuddy", ...KEPT_RUNS);
   if (!existsSync(runsDir)) return [];
   return readdirSync(runsDir)
     .map((runId) => ({ kept: jsonOf(join(runsDir, runId, "kept.json")), ledger: jsonOf(join(runsDir, runId, "ledger.json")) }))
