@@ -456,8 +456,21 @@ test("bootstrap leaves git status clean", (t) => {
 });
 
 // Scenario: bootstrap-family-and-edges.
-test("linked worktree root writes the exclude entry to the common exclude file", () => {
-  assert.fail("not implemented: linked worktree root writes the exclude entry to the common exclude file");
+test("linked worktree root writes the exclude entry to the common exclude file", (t) => {
+  const main = makeRoot(t);
+  initRepo(main);
+  const linked = join(makeRoot(t), "linked");
+  gitIn(main)("worktree", "add", "-q", "-b", "feature", linked);
+
+  loadGitConfig(linked);
+
+  const commonExclude = join(main, ".git", "info", "exclude");
+  assert.ok(
+    readFileSync(commonExclude, "utf8").split("\n").includes("worktrees/"),
+    "the worktrees/ entry lands in the common info/exclude of the main repo",
+  );
+  assert.equal(existsSync(join(linked, ".git", "info", "exclude")), false, "the linked worktree has no exclude file of its own");
+  assert.equal(existsSync(join(linked, ".gitignore")), false, "no .gitignore is created in the linked worktree");
 });
 
 test("non git root bootstrap writes config and no gitignore", () => {
