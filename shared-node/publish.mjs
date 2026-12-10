@@ -200,6 +200,14 @@ export const remoteBranchAction = ({ hostDeletesHeadBranches, practice } = {}) =
   return practice == null ? REMOTE_BRANCH_ASK : REMOTE_BRANCH_NO_ACTION;
 };
 
+// The outcome of the remote branch delete: a remote ref the host already removed is not a clean-up failure.
+const REMOTE_REF_GONE = /remote ref does not exist/;
+export const remoteBranchDeleteOutcome = ({ status, stderr } = {}) => {
+  if (status === 0) return { ok: true, alreadyGone: false };
+  if (REMOTE_REF_GONE.test(String(stderr ?? ""))) return { ok: true, alreadyGone: true };
+  return { ok: false, alreadyGone: false, stderr };
+};
+
 // git-config with the remote branch practice written to cleanup.remote_branch; the config passed in is not changed.
 export const recordRemoteBranchPractice = (gitConfig, practice) => ({
   ...gitConfig,
