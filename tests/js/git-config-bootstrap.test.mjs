@@ -326,11 +326,16 @@ test("existing gitignore content kept and newline added before entry", (t) => {
 test("adopted root creates a gitignore holding only that root", (t) => {
   const root = makeRoot(t);
   initRepoWithWorktreeIn(root, "trees");
+  const ignoreFile = join(root, ".gitignore");
+  writeFileSync(ignoreFile, "node_modules/\n");
 
   loadGitConfig(root);
 
-  const lines = readFileSync(join(root, ".gitignore"), "utf8").split("\n").filter((line) => line !== "");
-  assert.deepEqual(lines, ["trees/"], "a bootstrap that adopts a non-default root creates a .gitignore holding only that root, no default worktrees/ entry");
+  const entries = readFileSync(join(root, ".git", "info", "exclude"), "utf8")
+    .split("\n")
+    .filter((line) => line !== "" && !line.startsWith("#"));
+  assert.deepEqual(entries, ["trees/"], "a bootstrap that adopts a non-default root writes only that root to info/exclude, no default worktrees/ entry");
+  assert.equal(readFileSync(ignoreFile, "utf8"), "node_modules/\n", ".gitignore keeps its exact bytes");
 });
 
 test("outside repo worktree is not adopted and not ignored", (t) => {
@@ -381,19 +386,6 @@ test("adopts an existing worktrees folder", (t) => {
     "trees",
     "the written git-config.json holds the adopted folder",
   );
-});
-
-test("adopted root gets no default gitignore entry", (t) => {
-  const root = makeRoot(t);
-  initRepoWithWorktreeIn(root, "trees");
-  const ignoreFile = join(root, ".gitignore");
-  writeFileSync(ignoreFile, "node_modules/\n");
-
-  const config = loadGitConfig(root);
-
-  assert.equal(config.worktree_root, "trees", "the existing folder was adopted");
-  const lines = readFileSync(ignoreFile, "utf8").split("\n").filter((line) => line !== "");
-  assert.deepEqual(lines, ["node_modules/", "trees/"], "the existing line is kept and only the adopted folder's own entry is added, no default worktrees/ line");
 });
 
 test("no existing folder falls back to worktrees", (t) => {
