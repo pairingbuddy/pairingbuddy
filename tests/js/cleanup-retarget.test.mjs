@@ -36,7 +36,7 @@ test("retarget-failure-keeps-parent-branch", () => {
   assert.deepEqual(
     attempted,
     [{ step: "retarget", number: 12, base: "main" }],
-    "the parent's remote branch is not deleted after the retarget failed",
+    "only the one failed retarget was attempted, so no delete step ran and the parent's remote branch is kept",
   );
   assert.equal(result.ok, false, "the failed retarget makes the clean-up fail");
   assert.deepEqual(result.failed, { step: "retarget", number: 12, base: "main" }, "the failure names the retarget step that failed");
