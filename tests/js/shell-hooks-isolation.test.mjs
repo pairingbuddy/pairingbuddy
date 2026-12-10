@@ -29,6 +29,7 @@ const PAYLOAD_FOR = {
   "SessionStart[compact]": sessionStart("compact"),
   "PreToolUse[Workflow|Agent|Write|Edit|NotebookEdit|Bash|AskUserQuestion|Read|Grep|Glob|Skill]": payload("pretooluse-workflow-agent-bash.json"),
   "PreToolUse[]": payload("pretooluse-workflow-agent-bash.json"),
+  "PreToolUse[StructuredOutput]": payload("pretooluse-structuredoutput.json"),
   "PostToolUse[]": payload("posttooluse-workflow.json"),
   "PostToolUse[AskUserQuestion]": payload("posttooluse-askuserquestion.json"),
   "PostToolUse[StructuredOutput|Workflow]": payload("posttooluse-workflow.json"),

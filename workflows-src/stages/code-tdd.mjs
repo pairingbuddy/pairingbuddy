@@ -1,6 +1,5 @@
 export const meta = { name: 'code-tdd', description: 'Internal stage, started by the coding skill inside a run. Do not call it directly: use /pairingbuddy:code' };
 
-// pb-inline-module shared-node/relay-sum.mjs
 // pb-inline-module shared-node/keys.mjs
 // pb-inline-module shared-node/labels.mjs
 // pb-inline-module shared-node/lens-merge.mjs
@@ -74,42 +73,31 @@ function nextAgentRound(role, item) {
   return agentRounds[name];
 }
 
-// A relay that shows pb never answered (isBrokenRelay) says nothing about the command either, so it runs again too.
-const isRelayed = (run) => Number.isInteger(run.result?.cli_exit_code) && !isBrokenRelay(run.result);
-
-// A runner that came back with nothing says nothing about the command, so it runs again. A run the CLI already stopped,
-// or set waiting on the human (a changed test-config), ends the stage at once: no retry helps, and the ledger has it.
+// A call pb never answered, after runCommands ran it again, stops the stage. A run the CLI already stopped, or set waiting
+// on the human (a changed test-config), ends the stage at once: no retry helps, and the ledger has it.
 async function runStep(commands, { tddPhase = null, item = null } = {}) {
-  for (let tries = 0; tries < MAX_TRIES; tries += 1) {
-    const run = await runCommands(stage, commands, { tddPhase, item, round: nextRunnerRound(item), spawn });
-    if (run.result?.cli_exit_code !== 0 && RUN_STOPPED.test(run.result?.cli_output ?? '')) throw new StageHalted(NO_STOP_NEEDED);
-    if (isRelayed(run)) return run;
-  }
-  throw new StageHalted('relay-unread');
+  const run = await runCommands(stage, commands, { tddPhase, item, round: nextRunnerRound(item), spawn });
+  if (pbRefused(run.result) && RUN_STOPPED.test(run.result.cli_output ?? '')) throw new StageHalted(NO_STOP_NEEDED);
+  if (!pbAnswered(run.result)) throw new StageHalted('relay-unread');
+  return run;
 }
 
 const LISTS = ['red', 'green', 'covered'];
 
 function parsedState(run) {
-  const state = relayedJson(run.result.cli_output);
+  const state = pbDoc(run.result);
   return state?.ok === true && LISTS.every((list) => Array.isArray(state[list])) ? state : null;
 }
 
-// A RED that passed after an earlier GREEN of this task: the CLI kept it as covered, so it has no GREEN to run. A wrong
-// relay costs a refusal or a stop, because GREEN refuses a covered test and stage finish reads the ledger again.
-const isCovered = (relay) => relayedJson(relay.cli_output)?.outcome === 'covered';
+// A RED that passed after an earlier GREEN of this task: the CLI kept it as covered, so it has no GREEN to run.
+const isCovered = (relay) => pbDoc(relay)?.outcome === 'covered';
 
-// The script has no shell, so the CLI's word comes through the runner. A wrong relay costs a refusal or a stop, because
-// RED, GREEN and stage finish each read the ledger again.
+// The script has no shell, so the CLI's word comes through the runner's call, read from pb's own record.
 async function readState() {
-  let last = null;
-  for (let tries = 0; tries < MAX_TRIES; tries += 1) {
-    const run = await runStep(['tdd state']);
-    last = run.result;
-    const state = parsedState(run);
-    if (state !== null) return state;
-  }
-  throw new StageHalted(unusableReplyStop(last));
+  const run = await runStep(['tdd state']);
+  const state = parsedState(run);
+  if (state === null) throw new StageHalted(unusableReplyStop(run.result));
+  return state;
 }
 
 const escapedText = (text) => String(text).replace(/</g, '\\u003c');
@@ -146,7 +134,7 @@ async function untilAccepted(call, firstRefusal = null) {
   for (let tries = 0; tries < MAX_TRIES; tries += 1) {
     const { pbKey, result } = await spawnRole(call, refusal);
     const { result: relay } = await runStep([`checkpoint --step ${call.step} --from ${pbKey}`], call);
-    if (relay.cli_exit_code === 0) return { pbKey, result: result ?? { files_changed: relayedJson(relay.cli_output)?.paths ?? [] }, relay };
+    if (relay.cli_exit_code === 0) return { pbKey, result: result ?? { files_changed: pbDoc(relay)?.paths ?? [] }, relay };
     refusal = refusalText(relay.cli_output);
     if (call.step === 'green' && SENT_BACK_TO_RED.test(relay.cli_output)) return { sentBack: refusal };
     if (call.step === 'green' && ALREADY_COVERED.test(relay.cli_output)) return { covered: true };
@@ -179,7 +167,7 @@ const SAY_BLOCKER = ' If something only another step or the human can change kee
 // The placeholders step may move a row (a new file for its test): pb's checkpoint drops the records that no longer hold
 // and names them (healed), so the cycles start from what pb says now, not from the state read before the step.
 function withoutHealed(state, created) {
-  const healed = relayedJson(created.relay?.cli_output ?? '')?.healed;
+  const healed = pbDoc(created.relay)?.healed;
   if (!Array.isArray(healed) || healed.length === 0) return state;
   const ids = healed.map(({ id }) => id);
   const keep = (list) => list.filter((id) => !ids.includes(id));
@@ -219,18 +207,16 @@ const greenStep = (testId, testsPath, refusal = null) => untilAccepted({
 // ---------- the per-cycle refactor ----------
 
 function parsedPaths(result) {
-  const printed = relayedJson(result.cli_output);
+  const printed = pbDoc(result);
   return Array.isArray(printed?.paths) && printed.paths.every((p) => typeof p === 'string') ? printed.paths : null;
 }
 
-// One snapshot gives the reviewer its corpus. A relay that is no usable path list runs again, as a lost runner does.
+// One snapshot gives the reviewer its corpus. A snapshot pb refused stops the stage.
 async function snapshotCorpus(id) {
-  for (let tries = 0; tries < MAX_TRIES; tries += 1) {
-    const { result } = await runStep(['snapshot'], { tddPhase: 'REFACTOR', item: id });
-    const paths = parsedPaths(result);
-    if (paths !== null) return paths;
-  }
-  throw new StageHalted('step-failed');
+  const { result } = await runStep(['snapshot'], { tddPhase: 'REFACTOR', item: id });
+  const paths = parsedPaths(result);
+  if (paths === null) throw new StageHalted('step-failed');
+  return paths;
 }
 
 const TEST_FOCUSES = ['test-quality', 'test-level'];
@@ -329,18 +315,13 @@ let testsArtifact = null;
 
 // A build sent back for a red suite finishes only on a green full suite: pb's finish runs it and, when it is red, hands
 // the failing tests (outside the task too) to one mend, then the stage finishes again. The same failures twice, or a
-// third ask, is pb's stop, so the bound here only keeps a wrong relay from looping.
+// third ask, is pb's stop, so the bound here only keeps the stage from looping.
 const MAX_FINISHES = 6;
 
 async function finishStage(state) {
   let finish = await runStep(['stage finish']);
   for (let round = 1; round < MAX_FINISHES; round += 1) {
-    const printed = finish.result.cli_exit_code === 0 ? relayedJson(finish.result.cli_output) : null;
-    // A finish whose answer the runner lost or changed is asked again: pb says the same, and a finished stage says so.
-    if (finish.result.cli_exit_code === 0 && printed === null) {
-      finish = await runStep(['stage finish']);
-      continue;
-    }
+    const printed = finish.result.cli_exit_code === 0 ? pbDoc(finish.result) : null;
     if (Array.isArray(printed?.reopened) && printed.reopened.length > 0) {
       for (const id of printed.reopened) {
         await greenThenSentBack(id, state, testsArtifact, null, await greenStep(id, testsArtifact, reopenedText(printed.evidence)));
@@ -420,10 +401,8 @@ async function recordStop(reason) {
 // recheckFirst), so no other step's check of the closed tests is refused for that red. Returns the state after it.
 async function recheckFirst(state) {
   if (state.recheckFirst !== true) return state;
-  let { result } = await runStep(['tdd recheck']);
-  // An answer the runner lost or changed is asked for again: pb's recheck says the same of the same tree.
-  if (result.cli_exit_code === 0 && relayedJson(result.cli_output) === null) ({ result } = await runStep(['tdd recheck'], { item: 'recheck-again' }));
-  const printed = result.cli_exit_code === 0 ? relayedJson(result.cli_output) : null;
+  const { result } = await runStep(['tdd recheck']);
+  const printed = result.cli_exit_code === 0 ? pbDoc(result) : null;
   for (const id of Array.isArray(printed?.reopened) ? printed.reopened : []) reopenedWhy[id] = reopenedText(printed.evidence);
   return readState();
 }

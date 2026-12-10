@@ -314,19 +314,15 @@ test("code-tdd-light-review-uncovered-reviewer-retried-then-stops", async () => 
   assert.deepEqual(commandsOf(always.calls.at(-1)), ["stage stop step-failed"]);
 });
 
-test("code-tdd-light-review-unusable-snapshot-relay-retried-then-stops", async () => {
-  const unusable = (commands) => (commands[0] === "snapshot" ? { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, paths: [1] }) } : undefined);
-  let relays = 0;
-  const once = await runStage({ runner: (commands) => (commands[0] === "snapshot" && ++relays === 1 ? unusable(commands) : undefined) });
-  const always = await runStage({ runner: unusable });
+// pb's own snapshot answer with no usable path list is a step that failed: asking pb again gives the same answer.
+test("code-tdd-light-review-snapshot-with-no-usable-paths-stops-step-failed", async () => {
+  for (const answer of [{ ok: true, paths: [1] }, { ok: true }]) {
+    const { calls, result } = await runStage({ runner: (commands) => (commands[0] === "snapshot" ? { cli_exit_code: 0, cli_output: JSON.stringify(answer) } : undefined) });
 
-  const snapshotRelays = (calls) => calls.filter((call) => isRunner(call) && commandsOf(call)[0] === "snapshot").length;
-  assert.equal(snapshotRelays(once.calls), 2, "the unusable relay is asked for again");
-  assert.equal(callsOf(once.calls, LENS).length, 1, "the retry's paths reach the lens");
-  assert.equal(once.result.stopReason, null);
-  assert.equal(snapshotRelays(always.calls), 3, "the relay is retried to its bound");
-  assert.equal(callsOf(always.calls, LENS).length, 0, "no lens runs on an unusable relay");
-  assert.equal(always.result.stopReason, "step-failed");
+    assert.equal(calls.filter((call) => isRunner(call) && commandsOf(call)[0] === "snapshot").length, 1, "pb is not asked again");
+    assert.equal(callsOf(calls, LENS).length, 0, "no lens runs without a corpus");
+    assert.equal(result.stopReason, "step-failed");
+  }
 });
 
 test("code-tdd-light-review-stage-return-record-per-cycle", async () => {
@@ -347,14 +343,6 @@ test("built-code-tdd-has-no-identify-reference", () => {
   const built = readFileSync(STAGE, "utf8");
 
   assert.doesNotMatch(built, /pairingbuddy:identify-(test|code)-issues/, "the built stage names no identify agent");
-});
-
-test("code-tdd-light-review-snapshot-relay-with-no-paths-is-retried", async () => {
-  let relays = 0;
-  const { calls, result } = await runStage({ runner: (commands) => (commands[0] === "snapshot" && ++relays === 1 ? { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true }) } : undefined) });
-
-  assert.equal(calls.filter((call) => isRunner(call) && commandsOf(call)[0] === "snapshot").length, 2);
-  assert.equal(result.stopReason, null);
 });
 
 test("code-tdd-light-review-snapshot-runner-is-labelled-refactor-for-the-cycle", async () => {

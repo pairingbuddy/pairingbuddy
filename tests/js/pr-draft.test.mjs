@@ -35,7 +35,7 @@ const standIn = async (prompt, opts) => {
   const commands = commandsOf(prompt);
   if (commands.some((command) => command.endsWith(" snapshot"))) return { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, paths: ["CLAUDE.md"] }) };
   if (isLintRunner(prompt, opts)) return { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, failures: [], bodyHash: "h" }) };
-  return { cli_exit_code: 0, cli_output: "" };
+  return { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true }) };
 };
 const runStage = (args = ARGS, agent = standIn) => runScript(STAGE, { args, agent });
 
@@ -240,10 +240,11 @@ const assertRanToFinal = (calls) => {
 
 // What a lint runner relays when the lint itself could not run, or ran and said nothing usable. Both lint loops must stop on these.
 // Both the stage's first lint and a redraft's lint read the relay the same way, so each case stops either one.
-// pb refusing the lint is a step that failed; a reply the stage cannot read as a verdict stops as relay-unread.
+// pb refusing the lint (any non-zero exit pb recorded) is a step that failed; a lint pb printed no verdict for, or never
+// answered after every rerun, stops as relay-unread.
 const runnerFailures = [
   ["a refusal with exit 1", { cli_exit_code: 1, cli_output: "pb: refused, no run in progress" }, "step-failed"],
-  ["exit 1 with JSON that says ok true", { cli_exit_code: 1, cli_output: JSON.stringify({ ok: true, failures: [], bodyHash: "h" }) }, "relay-unread"],
+  ["exit 1 with JSON that says ok true", { cli_exit_code: 1, cli_output: JSON.stringify({ ok: true, failures: [], bodyHash: "h" }) }, "step-failed"],
   ["exit 0 with output that is not JSON", { cli_exit_code: 0, cli_output: "lint ran fine, trust me" }, "relay-unread"],
   ["exit 0 with JSON that has no ok", { cli_exit_code: 0, cli_output: JSON.stringify({ bodyHash: "h" }) }, "relay-unread"],
   ["exit 0 with ok that is not a boolean", { cli_exit_code: 0, cli_output: JSON.stringify({ ok: "yes", failures: [], bodyHash: "h" }) }, "relay-unread"],
@@ -333,7 +334,8 @@ test("lint-passing-redraft-kept-without-checker", async () => {
   assert.ok(!result.stopReason, "the stage is not stopped");
   assert.deepEqual(result.review.findings.map(({ id, outcome }) => ({ id, outcome })), [{ id: "lint-1", outcome: "fixed" }], "the lint failure the kept redraft passed reads fixed");
 });
-for (const [name, relay] of runnerFailures) {
+// A lint pb never answered is run again, and the stand-in's next lint passes: that is no failure of the redraft's lint.
+for (const [name, relay] of runnerFailures.filter(([, { cli_output: output }]) => output.startsWith("pb: ") || output.startsWith("{"))) {
   test(`redraft-lint-runner-failure-stops-step-failed: ${name}`, async () => {
     // The first lint fails, so the redraft is requested; the runner that lints the redraft is the one that breaks.
     const agent = scriptedStandIn({ lints: [LINT_FAILED, relay] });

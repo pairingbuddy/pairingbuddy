@@ -4,6 +4,7 @@
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
 
+import { withoutCall } from "./call-results.mjs";
 import { isCheckpointCall, isKey, keyFitsStep, parseRollbackArgs } from "./checkpoint.mjs";
 import { parseKey } from "./keys.mjs";
 import { answeredGate, blockingGate, gatesFor, isGateQuestionCall, pendingQuestion } from "./gates.mjs";
@@ -496,8 +497,12 @@ function isRollbackCommand(command) {
   return parsed !== null && parseKey(parsed.key).role === "fix";
 }
 
-const isRunnerCommand = ({ tool_name: tool, agent_type: agentType, tool_input: toolInput }) =>
-  tool === "Bash" && agentType === RUNNER_AGENT && (RUNNER_COMMANDS.includes(toolInput.command) || isCheckpointCommand(toolInput.command) || isArtifactCheckCommand(toolInput.command) || isRollbackCommand(toolInput.command));
+// A stage's command ends in the call key pb keeps its words under (shared-node/call-results.mjs); the command is judged without it.
+function isRunnerCommand({ tool_name: tool, agent_type: agentType, tool_input: toolInput }) {
+  if (tool !== "Bash" || agentType !== RUNNER_AGENT || typeof toolInput?.command !== "string") return false;
+  const command = withoutCall(toolInput.command);
+  return RUNNER_COMMANDS.includes(command) || isCheckpointCommand(command) || isArtifactCheckCommand(command) || isRollbackCommand(command);
+}
 
 // The main verbs that push or edit a pull request keep their permission prompt, so the human sees the one call that reaches out.
 const MAIN_AUTO_VERBS = VERB_CLASSES.main.filter((verb) => !["publish", "pr refresh"].includes(verb));

@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { blockOf } from "./harness.mjs";
+import { rawBlockOf } from "./harness.mjs";
 import { readLedger, writeLedger } from "../../shared-node/ledger.mjs";
 
 export const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
@@ -209,9 +209,9 @@ export function makeRepo({ ids = ["t0", "t1"], taskType = "bug_fix", runners = {
   return repo;
 }
 
-// The runner runs every pb command of its prompt for real, in order, stops at the first that fails, and relays what each
-// one printed, in order, as the runner agent does: a step of two commands holds two documents. Async, so cases run side
-// by side.
+// The runner runs every pb command of its prompt for real, in order, and stops at the first that fails, as the runner
+// agent does. What it says it saw is its own words (runnerSays may garble them); the runner-return hook then puts pb's
+// own record in their place, as it does live, so the stage reads what pb printed. Async, so cases run side by side.
 function pbOnce(cwd, args, env = gitEnv()) {
   return new Promise((resolve) => {
     execFile(process.execPath, [CLI, ...args], { cwd, encoding: "utf8", timeout: 60_000, env }, (error, stdout, stderr) => {
@@ -220,26 +220,39 @@ function pbOnce(cwd, args, env = gitEnv()) {
   });
 }
 
-async function runPb(repo, prompt, env) {
+const HOOK = join(ROOT, "hooks", "runner-return.mjs");
+
+function runnerReturnHook(cwd, toolInput, env) {
+  return new Promise((resolve, reject) => {
+    const child = execFile(process.execPath, [HOOK], { cwd, encoding: "utf8", timeout: 60_000, env }, (error, stdout) => {
+      if (error) reject(error);
+      else resolve(stdout.trim() === "" ? toolInput : JSON.parse(stdout).hookSpecificOutput.updatedInput);
+    });
+    child.stdin.end(JSON.stringify({ hook_event_name: "PreToolUse", tool_name: "StructuredOutput", agent_type: "pairingbuddy:runner", cwd, session_id: "real-cli-repo", tool_input: toolInput }));
+  });
+}
+
+async function runPb(repo, prompt, env, pbKey, runnerSays = (output) => output) {
   const printed = [];
   let code = 0;
-  for (const line of blockOf(prompt, "commands").split("\n")) {
+  for (const line of rawBlockOf(prompt, "commands").split("\n")) {
     const args = line.replace(`${PB} `, "").split(" ");
     const { status, stdout, stderr } = await pbOnce(repo.dir, args, env);
     code = status;
     printed.push(status === 0 ? stdout : stderr);
     if (status !== 0) break;
   }
-  return { cli_exit_code: code, cli_output: printed.join("") };
+  return runnerReturnHook(repo.dir, { pb_key: pbKey, cli_exit_code: code, cli_output: runnerSays(printed.join("")) }, env);
 }
 
 // Each stand-in agent does its step to the repo and writes its return, as the real agent and its hook do. An act that
 // returns null stands for an agent that came back with nothing: no return is written.
 // env, when given, is the whole environment pb runs with (a repo from another fixture, a gh stand-in first on PATH).
-export function agents(repo, act, env = undefined) {
+// runnerSays, when given, is what the runner makes of pb's words before it returns them: the hook replaces them all the same.
+export function agents(repo, act, env = undefined, { runnerSays } = {}) {
   return async (prompt, opts) => {
     const pbKey = opts.schema.properties.pb_key.enum[0];
-    if (opts.agentType === "pairingbuddy:runner") return { pb_key: pbKey, ...(await runPb(repo, prompt, env ?? gitEnv())) };
+    if (opts.agentType === "pairingbuddy:runner") return runPb(repo, prompt, env ?? gitEnv(), pbKey, runnerSays);
     const content = act(opts.agentType.replace("pairingbuddy:", ""), pbKey, prompt);
     if (content === null) return null;
     repo.artifact(pbKey, content);

@@ -1,6 +1,5 @@
 export const meta = { name: 'code-refactor-apply', description: 'Internal stage, started by the coding skill inside a run. Do not call it directly: use /pairingbuddy:code' };
 
-// pb-inline-module shared-node/relay-sum.mjs
 // pb-inline-module shared-node/keys.mjs
 // pb-inline-module shared-node/labels.mjs
 // pb-inline-module shared-node/limits.mjs
@@ -57,25 +56,18 @@ async function spawnStop(prompt, options) {
   }
 }
 
-const isRelayed = (run) => Number.isInteger(run.result?.cli_exit_code);
-
-// A runner that came back with nothing says nothing about the command, so it runs again.
+// A call pb never answered, after runCommands ran it again, stops the stage.
 async function runStep(commands, item = null) {
-  for (let tries = 0; tries < MAX_TRIES; tries += 1) {
-    const run = await runCommands(stage, commands, { item, round: nextRunnerRound(item), spawn });
-    if (isRelayed(run)) return run;
-  }
-  throw new StageHalted('relay-unread');
+  const run = await runCommands(stage, commands, { item, round: nextRunnerRound(item), spawn });
+  if (!pbAnswered(run.result)) throw new StageHalted('relay-unread');
+  return run;
 }
 
-// The script has no shell, so the CLI's word comes through the runner. An unusable relay runs again.
+// The script has no shell, so the CLI's word comes through the runner's call, read from pb's own record.
 async function readState() {
-  let last = null;
-  for (let tries = 0; tries < MAX_TRIES; tries += 1) {
-    last = (await runStep(['refactor state'])).result;
-    const state = relayedJson(last.cli_output);
-    if (state?.ok === true && Array.isArray(state.steps)) return state;
-  }
+  const last = (await runStep(['refactor state'])).result;
+  const state = pbDoc(last);
+  if (state?.ok === true && Array.isArray(state.steps)) return state;
   throw new StageHalted(unusableReplyStop(last));
 }
 

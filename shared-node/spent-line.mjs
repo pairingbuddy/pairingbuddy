@@ -22,5 +22,9 @@ export const spentTokensOf = (line) => {
 // Whether a command words string finishes the stage.
 export const isFinishWords = (words) => words === FINISH_WORDS;
 
-// Whether a rendered command line is the stage finish command: a pb.mjs path, shell-quoted or not, then the finish words.
-export const isFinishCommand = (line) => line.endsWith(`pb.mjs ${FINISH_WORDS}`) || line.endsWith(`pb.mjs' ${FINISH_WORDS}`);
+// Whether a rendered command line is the stage finish command: a pb.mjs path, shell-quoted or not, then the finish words,
+// then the call key a stage adds (shared-node/call-results.mjs).
+export const isFinishCommand = (line) => {
+  const words = line.replace(/ --call [a-z0-9][a-z0-9_.-]*$/, '');
+  return words.endsWith(`pb.mjs ${FINISH_WORDS}`) || words.endsWith(`pb.mjs' ${FINISH_WORDS}`);
+};

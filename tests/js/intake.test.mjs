@@ -41,7 +41,7 @@ test("intake-runs-stage-finish-after-classifier", async () => {
 
   assert.deepEqual(calls.map(({ opts }) => opts.agentType), ["pairingbuddy:classify-task", "pairingbuddy:runner", "pairingbuddy:lens", "pairingbuddy:runner"], "the classifier, the snapshot runner, the lens, then the finishing runner");
   const prompt = calls[3].prompt;
-  const commands = prompt.slice(prompt.indexOf("<commands>\n") + "<commands>\n".length, prompt.indexOf("\n</commands>")).split("\n");
+  const commands = blockOf(prompt, "commands").split("\n");
   assert.deepEqual(commands, [`node /plugins/pairingbuddy/cli/pb.mjs test --baseline`, `node /plugins/pairingbuddy/cli/pb.mjs stage finish`], "the runner records the baseline, before any change, then runs stage finish");
 });
 test("intake-prompt-names-its-key-the-guidance-path-and-the-task-as-data", async () => {

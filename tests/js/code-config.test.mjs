@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { runScript } from "./harness.mjs";
+import { blockOf, runScript } from "./harness.mjs";
 
 // Control-flow tests for the built code-config stage. The agent is a recording stand-in.
 const STAGE = fileURLToPath(new URL("../../workflows/code-config.js", import.meta.url));
@@ -167,7 +167,7 @@ test("code-config-runner-gets-the-checkpoint-then-stage-finish-exactly", async (
   const { calls } = await runWith({ attempt: 2, task: "t" });
 
   const prompt = calls[1].prompt;
-  const commands = prompt.slice(prompt.indexOf("<commands>\n") + "<commands>\n".length, prompt.indexOf("\n</commands>")).split("\n");
+  const commands = blockOf(prompt, "commands").split("\n");
   assert.deepEqual(commands, [
     `node ${PLUGIN_ROOT}/cli/pb.mjs checkpoint --step config --from code-config.apply-config-change.-.r1.a2`,
     `node ${PLUGIN_ROOT}/cli/pb.mjs stage finish`,

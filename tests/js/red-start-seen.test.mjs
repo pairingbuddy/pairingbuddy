@@ -1,8 +1,8 @@
 // Live safety net, 2026-12-04 (Task 115d2, attempt 5): the suite failed at the stage's start, but the snapshot the runner
 // relayed had lost its suiteRed field, so the stage reviewed, wrote docs, and pb refused the docs commit for the red suite.
 // The workflow then returned with the stage still active, the docs edits left in the tree, and every restart took the same
-// path. Against the built safety net and the real pb CLI: a red start is seen however the relay comes back, a refused
-// docs commit sends the run back or stops it, its edits are put away, and a restart puts away what an older pb left.
+// path. Against the built safety net and the real pb CLI: a red start is seen whatever the runner makes of pb's words (the
+// stage reads pb's own record), a refused docs commit stops the stage, and a restart puts away what an older pb left.
 import "./isolated-tmpdir.mjs";
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
@@ -13,7 +13,6 @@ import { join } from "node:path";
 import { runScript } from "./harness.mjs";
 import { CLI, agents, git, gitEnv, removeTempDirs } from "./real-cli-repo.mjs";
 import { updateLedger } from "../../shared-node/ledger.mjs";
-import { SUM_FIELD } from "../../shared-node/relay-sum.mjs";
 import { GOOD, SAFETY_NET_SCRIPT, builtThenBroken, pb, stageArgs, startNamed } from "./built-then-broken.mjs";
 
 after(removeTempDirs);
@@ -26,32 +25,11 @@ const pbAsync = (repo, args, env = {}) => new Promise((resolve) => {
   execFile(process.execPath, [CLI, ...args], { cwd: repo.dir, encoding: "utf8", env: { ...gitEnv(), ...env } }, (error, stdout, stderr) => resolve({ code: error ? error.code : 0, stdout, stderr }));
 });
 
-// A stage's runner that relays pb's real output, then changes it as `change(commands, relay, n)` says: the live runner's
-// slips, against the real CLI.
-function changingRunner(repo, act, change) {
-  const real = agents(repo, act);
-  const seen = {};
-  return async (prompt, opts) => {
-    const relay = await real(prompt, opts);
-    if (opts.agentType !== "pairingbuddy:runner" || relay === null) return relay;
-    const commands = /<commands>\n([\s\S]*?)\n<\/commands>/.exec(prompt)[1].split("\n").map((line) => line.replace(/^node \S+ /, ""));
-    const words = commands.join(" && ");
-    seen[words] = (seen[words] ?? 0) + 1;
-    return change(commands, relay, seen[words]) ?? relay;
-  };
-}
-
-// The live slip: the snapshot's document cut after its path list and closed off, sum and all.
-const cutAfterPaths = (relay) => {
-  const doc = JSON.parse(relay.cli_output);
-  return { ...relay, cli_output: JSON.stringify({ [SUM_FIELD]: doc[SUM_FIELD], ok: true, paths: doc.paths }) };
-};
-// A worse slip than the live one: the runner also dropped the sum, so the stage cannot tell; the docs commit pb refuses
-// is then what sends the run back.
-const strippedOfSumAndSuite = (relay) => {
-  const { [SUM_FIELD]: _sum, suiteRed: _red, suiteRun: _run, ...doc } = JSON.parse(relay.cli_output);
-  return { ...relay, cli_output: JSON.stringify(doc) };
-};
+// The runner's slips, against the real CLI: what it says pb printed, before the runner-return hook puts pb's record there.
+// The live slip: the snapshot's document cut after its path list and closed off.
+const cutAfterPaths = (output) => output.replace(/"suiteRun":(true|false),"suiteRed":(true|false),/g, "");
+// A worse slip than the live one: every word of the suite and its verdict gone.
+const nothingAboutTheSuite = () => "Ran the commands. The suite passed and the snapshot listed the paths.";
 
 test("real CLI: a snapshot right after the suite ran as a detached job sees the red suite", async () => {
   const { repo } = await builtThenBroken(NO_MEND);
@@ -79,46 +57,27 @@ test("real CLI: a snapshot taken while the suite's job is still running never re
   assert.equal(JSON.parse((await pbAsync(repo, ["snapshot"])).stdout).suiteRed, true);
 });
 
-test("real CLI: the live shortened snapshot runs again, and the red start goes back to the build with no review or docs", async () => {
-  const { repo, act } = await builtThenBroken(NO_MEND);
-  assert.deepEqual(startNamed(repo), { name: "code-safety-net", attempt: 1 });
-  const roles = [];
-  const agent = changingRunner(repo, (role, key, prompt) => {
-    roles.push(role);
-    return act(role, key, prompt);
-  }, (commands, relay, n) => (commands.at(-1) === "snapshot" && n === 1 ? cutAfterPaths(relay) : undefined));
+for (const [slip, runnerSays] of [["cuts the snapshot short, as live", cutAfterPaths], ["says nothing of the suite at all", nothingAboutTheSuite]]) {
+  test(`real CLI: a runner that ${slip} cannot hide the red start: the run goes back to the build with no review or docs`, async () => {
+    const { repo, act } = await builtThenBroken(NO_MEND);
+    writeFileSync(join(repo.dir, "CHANGELOG.md"), "# Changelog\n");
+    git(repo.dir, "add", "CHANGELOG.md");
+    git(repo.dir, "commit", "-q", "-m", "a changelog");
+    assert.deepEqual(startNamed(repo), { name: "code-safety-net", attempt: 1 });
+    const roles = [];
+    const agent = agents(repo, (role, key, prompt) => {
+      roles.push(role);
+      return act(role, key, prompt);
+    }, undefined, { runnerSays });
 
-  const net = await runScript(SAFETY_NET_SCRIPT, { ...stageArgs(1), agent });
+    const net = await runScript(SAFETY_NET_SCRIPT, { ...stageArgs(1), agent });
 
-  assert.equal(net.result.sentBack, "code-tdd", JSON.stringify(net.result).slice(0, 400));
-  assert.deepEqual(roles, [], "no lens, fix or docs agent ran on a red suite");
-  assert.deepEqual(startNamed(repo), { name: "code-tdd", attempt: 2 }, "the build runs next");
-});
-
-test("real CLI: a red start the relay hid entirely still ends in a send-back at the refused docs commit, its edits put away", async () => {
-  const { repo, act } = await builtThenBroken(NO_MEND);
-  writeFileSync(join(repo.dir, "CHANGELOG.md"), "# Changelog\n");
-  git(repo.dir, "add", "CHANGELOG.md");
-  git(repo.dir, "commit", "-q", "-m", "a changelog");
-  startNamed(repo);
-  const docsAct = (role, key, prompt) => {
-    if (role !== "update-documentation") return act(role, key, prompt);
-    writeFileSync(join(repo.dir, "CHANGELOG.md"), "# Changelog\n\n- the change\n");
-    return { ambiguity: "", notes: "", commit_subject: "docs: the change", files_changed: ["CHANGELOG.md"] };
-  };
-  const agent = changingRunner(repo, docsAct, (commands, relay) => (commands.at(-1) === "snapshot" && relay.cli_exit_code === 0 ? strippedOfSumAndSuite(relay) : undefined));
-
-  const net = await runScript(SAFETY_NET_SCRIPT, { ...stageArgs(1), agent });
-
-  assert.equal(net.result.sentBack, "code-tdd", JSON.stringify({ stopReason: net.result.stopReason, stop: repo.ledger().stop }));
-  assert.equal(repo.ledger().stop, null);
-  assert.equal(readFileSync(join(repo.dir, "CHANGELOG.md"), "utf8"), "# Changelog\n", "the refused docs edit is out of the tree");
-  assert.equal(git(repo.dir, "status", "--porcelain", "--", "CHANGELOG.md"), "");
-  const refs = git(repo.dir, "for-each-ref", "--format=%(refname)", "refs/").split("\n").filter((ref) => ref.includes("/rollback/code-safety-net/"));
-  assert.equal(refs.length, 1, `the edit is kept under one rollback ref: ${refs.join(", ")}`);
-  assert.match(git(repo.dir, "diff", "HEAD", refs[0], "--", "CHANGELOG.md"), /\+- the change/);
-  assert.deepEqual(startNamed(repo), { name: "code-tdd", attempt: 2 });
-});
+    assert.equal(net.result.sentBack, "code-tdd", JSON.stringify(net.result).slice(0, 400));
+    assert.deepEqual(roles, [], "no lens, fix or docs agent ran on a red suite");
+    assert.equal(git(repo.dir, "status", "--porcelain", "--", "CHANGELOG.md"), "", "no docs edit was made");
+    assert.deepEqual(startNamed(repo), { name: "code-tdd", attempt: 2 }, "the build runs next");
+  });
+}
 
 test("real CLI: a docs commit refused on a suite that was green at the start stops as tests-red, never active", async () => {
   const { repo, act } = await builtThenBroken(NO_MEND);
