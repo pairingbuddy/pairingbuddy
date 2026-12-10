@@ -47,7 +47,7 @@ const stateJson = (root, name) => JSON.parse(readFileSync(join(root, ".pairingbu
 
 const goalOf = (root) => text(stateJson(root, "task.json")?.description);
 
-// The files pb snapshot recorded as changed since the unit's base.
+// The files pb snapshot recorded as changed: the task's own changes in a task run, the unit's in a publish run.
 function changedFiles(root) {
   const changed = stateJson(root, "run/changed.json");
   if (!Array.isArray(changed) || changed.length === 0) return undefined;

@@ -221,12 +221,15 @@ function parsedPaths(result) {
   return Array.isArray(printed?.paths) && printed.paths.every((p) => typeof p === 'string') ? printed.paths : null;
 }
 
-// One snapshot gives the reviewer its corpus. A snapshot pb refused stops the stage.
+// One snapshot gives the reviewer the cycle's own RED and GREEN, as pb cut them: the corpus paths and, for a diff too big
+// for one read, its pieces. A snapshot pb refused stops the stage.
 async function snapshotCorpus(id) {
-  const { result } = await runStep(['snapshot'], { tddPhase: 'REFACTOR', item: id });
+  const { result } = await runStep([`snapshot --cycle ${id}`], { tddPhase: 'REFACTOR', item: id });
   const paths = parsedPaths(result);
   if (paths === null) throw new StageHalted('step-failed');
-  return paths;
+  const printed = pbDoc(result);
+  const pieces = Array.isArray(printed?.pieces) && printed.pieces.length > 1 && printed.pieces.every((p) => typeof p === 'string') ? printed.pieces : [];
+  return { paths, pieces };
 }
 
 const TEST_FOCUSES = ['test-quality', 'test-level'];
@@ -254,7 +257,7 @@ async function untilCovered(config) {
 // One light review per cycle, then tests first, then code, as the old new_feature path did. The review's record is kept
 // before any fixer runs, so a stop in a fix still reports the review that cycle ran.
 async function refactorCycle(id, testsPath, red, green, testRunners) {
-  const corpus = await snapshotCorpus(id);
+  const { paths: corpus, pieces } = await snapshotCorpus(id);
   const changed = [...(red?.result.files_changed ?? []), ...green.result.files_changed];
   const review = await untilCovered({
     stage,
@@ -265,7 +268,7 @@ async function refactorCycle(id, testsPath, red, green, testRunners) {
     changed,
     testConfig: { runners: testRunners },
     lightReview: LENSES.lightReview,
-    subject: { test_id: id, files_changed: changed, subject_diff: `${RUN_DIR}/${SUBJECT_DIFF_FILE}` },
+    subject: { test_id: id, files_changed: changed, subject_diff: `${RUN_DIR}/${SUBJECT_DIFF_FILE}`, ...(pieces.length > 0 ? { pieces } : {}) },
     corpus,
     schema: LIGHT_REVIEW_SCHEMA,
   });

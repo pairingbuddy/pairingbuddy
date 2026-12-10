@@ -727,3 +727,60 @@ test("A lens with a brief gets a <brief> block after its </lens> line holding th
   assert.ok(briefed.indexOf("<brief>") > briefed.indexOf("</lens>"), "the <brief> block comes after the </lens> line");
   assert.ok(!plain.includes("<brief"), "the lens without a brief has no <brief> tag");
 });
+
+// lens-pieces: a subject cut into pieces is read whole, by parts of each lens, and unread pieces are read again.
+const piecesOf = (n) => Array.from({ length: n }, (_, i) => `.pairingbuddy/run/subject/piece-${String(i + 1).padStart(2, "0")}.diff`);
+const piecesIn = (prompt) => piecesOf(20).filter((piece) => prompt.includes(piece));
+const readAll = async (prompt) => ({ pb_key: "k", ambiguity: null, not_checked: null, findings: [], pieces_read: piecesIn(prompt) });
+
+test("a subject in a few pieces goes whole to each lens, which is told to read every piece", async () => {
+  const config = { ...TWO_LENSES, pieces: piecesOf(3) };
+
+  const { calls } = await runLensAttack(config, readAll);
+
+  assert.equal(calls.length, 2, "one call per lens");
+  for (const { prompt } of calls) {
+    assert.deepEqual(piecesIn(prompt), piecesOf(3));
+    assert.match(prompt, /pieces_read/);
+  }
+});
+
+test("a subject in many pieces is split across parts of each lens, and every piece goes to one part of each lens", async () => {
+  const config = { ...ONE_LENS, pieces: piecesOf(9) };
+
+  const { calls, result } = await runLensAttack(config, readAll);
+
+  assert.equal(calls.length, 3, "nine pieces at four per part: three parts");
+  assert.deepEqual(calls.flatMap(({ prompt }) => piecesIn(prompt)).sort(), piecesOf(9).sort(), "each piece once");
+  assert.deepEqual(calls.map(({ opts }) => opts.label), ["pb1 scenarios - lens necessity r1", "pb1 scenarios - lens necessity-part2 r1", "pb1 scenarios - lens necessity-part3 r1"]);
+  assert.deepEqual(result.review.notCovered, [], "all read, nothing left uncovered");
+});
+
+test("a lens that did not read some pieces is run again on only those, and its findings count", async () => {
+  const config = { ...ONE_LENS, pieces: piecesOf(3) };
+  let first = true;
+  const agent = async (prompt) => {
+    if (first) {
+      first = false;
+      return { pb_key: "k", ambiguity: null, not_checked: "too big", findings: [], pieces_read: [piecesOf(3)[0]] };
+    }
+    return { pb_key: "k", ambiguity: null, not_checked: null, findings: [ranked(1)], pieces_read: piecesIn(prompt) };
+  };
+
+  const { calls, result } = await runLensAttack(config, agent);
+
+  assert.equal(calls.length, 2, "one rerun");
+  assert.deepEqual(piecesIn(calls[1].prompt), piecesOf(3).slice(1), "the rerun gets only the unread pieces");
+  assert.equal(result.survivors.length + result.unrefuted.length, 1, "the rerun's finding is in the round");
+  assert.ok(result.review.notCovered.every((line) => !/did not read/.test(line)), "nothing is left unread");
+});
+
+test("pieces still unread after the rerun are named in what the review did not cover", async () => {
+  const config = { ...ONE_LENS, pieces: piecesOf(2) };
+  const agent = async () => ({ pb_key: "k", ambiguity: null, not_checked: null, findings: [], pieces_read: [] });
+
+  const { calls, result } = await runLensAttack(config, agent);
+
+  assert.equal(calls.length, 2, "one rerun, no more");
+  assert.ok(result.review.notCovered.some((line) => line.includes("necessity") && piecesOf(2).every((piece) => line.includes(piece))), `got ${JSON.stringify(result.review.notCovered)}`);
+});

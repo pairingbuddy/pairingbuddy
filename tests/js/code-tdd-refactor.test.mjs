@@ -60,7 +60,7 @@ const stepsOf = (calls) => calls.map((call) => (isRunner(call) ? commandsOf(call
 const callsOf = (calls, agentType) => calls.filter(({ opts }) => opts.agentType === agentType);
 
 const refactorSteps = (id, round = 1) => [
-  "snapshot",
+  `snapshot --cycle ${id}`,
   `lens code-tdd.lens.${id}.r${round}.a1`,
   `refactor-tests code-tdd.refactor-tests.${id}.r${round}.a1`,
   `checkpoint --step refactor --from code-tdd.refactor-tests.${id}.r${round}.a1`,
@@ -93,7 +93,7 @@ for (const [name, taskType] of [["bug_fix", "bug_fix"], ["a state with no task t
     const { calls, result } = await runStage({ state: { taskType } });
 
     for (const agentType of [LENS, FIX_TESTS, FIX_CODE]) assert.equal(callsOf(calls, agentType).length, 0, agentType);
-    assert.equal(calls.some((call) => isRunner(call) && commandsOf(call)[0] === "snapshot"), false);
+    assert.equal(calls.some((call) => isRunner(call) && commandsOf(call)[0].startsWith("snapshot")), false);
     assert.equal(calls.some(({ prompt }) => prompt.includes("--step refactor")), false);
     assert.deepEqual(result.lightReviews, []);
     assert.equal(result.stopReason, null);
@@ -317,9 +317,9 @@ test("code-tdd-light-review-uncovered-reviewer-retried-then-stops", async () => 
 // pb's own snapshot answer with no usable path list is a step that failed: asking pb again gives the same answer.
 test("code-tdd-light-review-snapshot-with-no-usable-paths-stops-step-failed", async () => {
   for (const answer of [{ ok: true, paths: [1] }, { ok: true }]) {
-    const { calls, result } = await runStage({ runner: (commands) => (commands[0] === "snapshot" ? { cli_exit_code: 0, cli_output: JSON.stringify(answer) } : undefined) });
+    const { calls, result } = await runStage({ runner: (commands) => (commands[0].startsWith("snapshot") ? { cli_exit_code: 0, cli_output: JSON.stringify(answer) } : undefined) });
 
-    assert.equal(calls.filter((call) => isRunner(call) && commandsOf(call)[0] === "snapshot").length, 1, "pb is not asked again");
+    assert.equal(calls.filter((call) => isRunner(call) && commandsOf(call)[0].startsWith("snapshot")).length, 1, "pb is not asked again");
     assert.equal(callsOf(calls, LENS).length, 0, "no lens runs without a corpus");
     assert.equal(result.stopReason, "step-failed");
   }
@@ -348,9 +348,25 @@ test("built-code-tdd-has-no-identify-reference", () => {
 test("code-tdd-light-review-snapshot-runner-is-labelled-refactor-for-the-cycle", async () => {
   const { calls } = await runStage();
 
-  const snapshot = calls.find((call) => isRunner(call) && commandsOf(call)[0] === "snapshot");
+  const snapshot = calls.find((call) => isRunner(call) && commandsOf(call)[0].startsWith("snapshot"));
   assert.equal(readLabel(snapshot.opts.label).phase, "REFACTOR");
   assert.equal(readLabel(snapshot.opts.label).item, "t1");
+});
+
+// The light review reads the cycle's own RED and GREEN, not the task so far.
+test("code-tdd-light-review-snapshot-is-the-cycle-s-own", async () => {
+  const { calls } = await runStage();
+
+  const snapshot = calls.find((call) => isRunner(call) && commandsOf(call)[0].startsWith("snapshot"));
+  assert.equal(commandsOf(snapshot)[0], "snapshot --cycle t1");
+});
+
+test("code-tdd-light-review-gets-the-pieces-of-a-cycle-too-big-for-one-read", async () => {
+  const pieces = [".pairingbuddy/run/subject/piece-01.diff", ".pairingbuddy/run/subject/piece-02.diff"];
+  const { calls } = await runStage({ runner: (commands) => (commands[0].startsWith("snapshot") ? { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, paths: ["CLAUDE.md"], pieces }) } : undefined) });
+
+  const subject = JSON.parse(blockOf(callsOf(calls, LENS)[0].prompt, "subject"));
+  assert.deepEqual(subject.pieces, pieces);
 });
 
 test("code-tdd-light-review-subject-names-the-cycle-and-the-snapshot-diff", async () => {
@@ -363,7 +379,7 @@ test("code-tdd-light-review-subject-names-the-cycle-and-the-snapshot-diff", asyn
 
 test("code-tdd-light-review-corpus-is-the-snapshot-paths", async () => {
   const paths = ["CLAUDE.md", "docs/a.md"];
-  const { calls } = await runStage({ runner: (commands) => (commands[0] === "snapshot" ? { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, paths }) } : undefined) });
+  const { calls } = await runStage({ runner: (commands) => (commands[0].startsWith("snapshot") ? { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, paths }) } : undefined) });
 
   assert.deepEqual(blockOf(callsOf(calls, LENS)[0].prompt, "corpus").split("\n").map((line) => JSON.parse(line)), paths);
 });

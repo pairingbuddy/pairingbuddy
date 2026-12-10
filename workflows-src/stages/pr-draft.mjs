@@ -58,7 +58,7 @@ for (let tries = 0; tries < MAX_TRIES && result === null; tries += 1) {
 
 const read = await snapshotOrStop(stage, ['snapshot'], { round: ROUND.snapshot });
 if (read.stopped) return read.stopped;
-const { run: snapshot, paths: corpus, rolledBack, suiteMissing } = read;
+const { run: snapshot, paths: corpus, rolledBack, suiteMissing, pieces } = read;
 
 // Spawns that are not fix-loop or lens agents: the draft, the snapshot runner and the first lint runner (the last one is spawned just below) and the finishing runner (still to come).
 const reserved = 4;
@@ -147,6 +147,7 @@ if (!lintBudgetEnded) {
     agentBudget: agentBudget - carried.spawned,
     corpus,
     subject: lensSubject,
+    pieces,
     schema: LENS_SCHEMA,
     checkSchema: COURSE_VERDICT_SCHEMA,
     maxAttempts: LENSES.maxAttempts,

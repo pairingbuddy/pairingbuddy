@@ -63,7 +63,7 @@ async function fixGroup(config, attempt, spent) {
   const { group, fixAttempt, notes, failedAttempts, before, artifactMode, retry, mustChangeApproach, rejectedApproaches = [] } = attempt;
   const fix = config.fix;
   const round = fixAttemptRound(fixAttempt);
-  const agentType = fix.agentTypeByLens?.[group.lens] ?? fix.agentType;
+  const agentType = fix.agentTypeByLens?.[lensOfPart(group.lens)] ?? fix.agentType;
   const key = buildKey({ stage: config.stage, role: 'fix', item: group.id, round, attempt: config.attempt });
   const prompt = [
     fix.instruction,

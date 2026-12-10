@@ -116,6 +116,16 @@ test("lens-returned-with-found-count", () => {
   assert.equal(round.lenses[0].found, 3, "a returned lens reports found equal to its findings length");
   assert.deepEqual(round.lenses.map((lens) => lens.id), ["code", "tests"], "each lens keeps its id, so a reader can pick one lens out");
 });
+// A subject too big for one lens is read by parts of it (tests, tests-part2): the pane names each part by its lens.
+test("lens-part-shown-by-its-lens-name-and-part-number", () => {
+  const spawns = [spawnFor({ item: "tests" }), spawnFor({ item: "tests-part2" })];
+  const calls = [callFor({ item: "tests-part2", findings: [{ where: "a.mjs:1", claim: "one" }] })];
+
+  const round = lensRound({ ledger: ledgerFor(), calls, spawns, contract });
+
+  assert.deepEqual(round.lenses.map((lens) => lens.name), [plainName("tests"), `${plainName("tests")}, part 2`]);
+  assert.equal(round.findings[0].lens, `${plainName("tests")}, part 2`);
+});
 test("lens-uncovered-on-return-without-findings", () => {
   const spawns = [spawnFor({ item: "code" })];
   const calls = [callFor({ item: "code" })];

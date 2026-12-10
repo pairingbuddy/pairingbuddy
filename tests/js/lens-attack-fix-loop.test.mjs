@@ -937,3 +937,22 @@ test("A group tried after the cap gets exactly one try: a rejected fix is rolled
 
   assert.deepEqual(fixCallsOf(calls).map(({ prompt }) => itemOfPrompt(prompt)), ["g1", "g1", "g1", "g1", "g1", "g2", "g3"]);
 });
+
+// Test case: a lens part's finding goes to that lens's fixer. A subject in five pieces is read by tests and tests-part2.
+test("A finding from a part of the tests lens is fixed by the tests fixer", async () => {
+  const pieces = Array.from({ length: 5 }, (_, n) => `.pairingbuddy/run/subject/piece-0${n + 1}.diff`);
+  const config = baseConfig({ lenses: [{ name: "tests", model: "sonnet" }], pieces });
+  const { respond } = scriptedAgents();
+  const agent = async (prompt, opts) => {
+    if (opts.agentType !== LENS) return respond(prompt, opts);
+    const read = pieces.filter((piece) => prompt.includes(piece));
+    const findings = itemOfPrompt(prompt) === "tests-part2" ? [finding("R1", "in the second part")] : [];
+    return { pb_key: keyOfPrompt(prompt), ambiguity: null, not_checked: null, findings, pieces_read: read };
+  };
+
+  const { calls } = await runFixLoop(config, agent);
+
+  const [fix] = fixCallsOf(calls);
+  assert.equal(fix.opts.agentType, FIX_TESTS);
+  assert.deepEqual(dataBlock(fix.prompt, "findings").map(({ id }) => id), ["tests-part2-1"]);
+});

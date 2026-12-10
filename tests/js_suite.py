@@ -275,7 +275,7 @@ JS_TEST_FILES = [
     "tests/js/solo-output-format.test.mjs",
     "tests/js/pr-text-fit.test.mjs",
     "tests/js/solo-renderer-state.test.mjs",
-    "tests/js/subject-diff-bound.test.mjs",
+    "tests/js/subject-pieces.test.mjs",
     "tests/js/band-and-pane-agree.test.mjs",
     "tests/js/duplicate-findings-merged.test.mjs",
     "tests/js/gates-show-what-is-decided.test.mjs",
