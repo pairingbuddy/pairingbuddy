@@ -1,5 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { violations } from "./schema-check.mjs";
+
+const readSchema = () => JSON.parse(readFileSync(new URL("../../contracts/schemas/git-config.schema.json", import.meta.url), "utf8"));
 
 // Scenario cleanup-config: git-config carries cleanup.local, cleanup.remote_branch and a tracker convention, validated by
 // the schema, with local on by default.
@@ -11,7 +15,14 @@ test("schema-accepts-cleanup", () => {
 });
 
 test("schema-rejects-cleanup-remote-branch-other-value", () => {
-  assert.fail("not implemented: schema-rejects-cleanup-remote-branch-other-value");
+  const schema = readSchema();
+
+  const bad = violations(schema, { cleanup: { remote_branch: "archive" } });
+
+  assert.equal(bad.length, 1, `the schema rejects remote_branch "archive": ${JSON.stringify(bad)}`);
+  assert.match(bad[0], /remote_branch/, "the rejection names remote_branch");
+  assert.deepEqual(violations(schema, { cleanup: { remote_branch: "delete" } }), [], "delete is accepted");
+  assert.deepEqual(violations(schema, { cleanup: { remote_branch: "keep" } }), [], "keep is accepted");
 });
 
 test("schema-rejects-cleanup-local-string", () => {
