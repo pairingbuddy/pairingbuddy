@@ -205,7 +205,7 @@ const REMOTE_REF_GONE = /remote ref does not exist/;
 export const remoteBranchDeleteOutcome = ({ status, stderr } = {}) => {
   if (status === 0) return { ok: true, alreadyGone: false };
   if (REMOTE_REF_GONE.test(String(stderr ?? ""))) return { ok: true, alreadyGone: true };
-  return { ok: false, alreadyGone: false, stderr };
+  return { ok: false, alreadyGone: false };
 };
 
 // git-config with the remote branch practice written to cleanup.remote_branch; the config passed in is not changed.
