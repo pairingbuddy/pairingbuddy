@@ -30,7 +30,14 @@ test("open-pr-not-merged", () => {
 
 // A unit with no PR on the host is not treated as merged.
 test("no-pr-not-merged", () => {
-  assert.fail("placeholder: not implemented");
+  const noViewFromHost = null;
+  const missingView = undefined;
+
+  const nullMerged = prMergedOnHost(noViewFromHost);
+  const undefinedMerged = prMergedOnHost(missingView);
+
+  assert.equal(nullMerged, false, "a unit with no PR view from the host is not merged");
+  assert.equal(undefinedMerged, false, "a missing PR view is not merged");
 });
 
 // Scenario local-cleanup
