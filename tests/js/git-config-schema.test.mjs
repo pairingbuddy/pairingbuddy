@@ -25,6 +25,10 @@ test("schema-accepts-defaults-and-rejects-bad-types", () => {
   const bad = violations(schema, { ...DEFAULTS, protected_branches: "main" });
   assert.equal(bad.length, 1, "schema rejects protected_branches given as a string");
   assert.match(bad[0], /protected_branches/, "the rejection names protected_branches");
+  assert.equal(DEFAULTS.worktree_root, "worktrees", "worktree_root is one of the DEFAULTS the schema accepts");
+  const badRoot = violations(schema, { ...DEFAULTS, worktree_root: 5 });
+  assert.equal(badRoot.length, 1, "schema rejects worktree_root given as a number");
+  assert.match(badRoot[0], /worktree_root/, "the rejection names worktree_root");
 });
 
 test("state-cleanup-keeps-git-config", () => {
