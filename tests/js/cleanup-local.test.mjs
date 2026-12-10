@@ -103,7 +103,21 @@ test("cleanup-local-off-leaves-all", () => {
 
 // Running clean-up again after it finished, with worktree and branch already gone, succeeds without error.
 test("cleanup-is-idempotent", () => {
-  assert.fail("placeholder: not implemented");
+  const { repo, branch } = publishRun({ approve: false });
+  const worktree = readUnitRecord(repo).worktree;
+  const root = { dir: repo.rootDir };
+  const gh = installGhShim();
+  const merged = viewEnv({ head: branch, base: "main", state: "MERGED" });
+  const first = pbWithEnv(repo, gh.env(merged), "unit", "cleanup");
+  assert.equal(first.code, 0, `the first pb unit cleanup: ${first.stderr}`);
+  assert.equal(existsSync(worktree), false, "the first clean-up removed the worktree");
+  assert.equal(git(root, "branch", "--list", branch), "", "the first clean-up deleted the local branch");
+
+  const second = pbWithEnv(repo, gh.env(merged), "unit", "cleanup");
+
+  assert.equal(second.code, 0, `pb unit cleanup run again after it finished: ${second.stderr}`);
+  assert.equal(existsSync(worktree), false, "the worktree stays gone");
+  assert.equal(git(root, "branch", "--list", branch), "", "the local branch stays gone");
 });
 
 // Scenario dirty-and-unmerged-safety
