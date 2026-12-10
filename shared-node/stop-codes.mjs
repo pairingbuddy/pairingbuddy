@@ -16,24 +16,26 @@ export const COMMIT_FAILED = "commit-failed";
 export const NO_SELECTOR_TEMPLATE = "no-selector-template";
 export const HUMAN_STOPPED = "human-stopped";
 export const ATTEMPT_CAP = "attempt-cap";
-// A test that passes at RED before any code: no retry can change that, so the CLI stops at the first one.
-export const RED_PASSES = "red-passes";
 // A draft label the repo does not have: the approved draft cannot change between publish retries, so the run stops at
 // once and the draft is written again.
 export const PR_LABEL_MISSING = "pr-label-missing";
-// A stage that would finish with changes made during the run still uncommitted: ones no step listed, which pb never
-// commits, or ones a step listed whose commit failed (shared-node/leftovers.mjs).
-export const UNCOMMITTED = "uncommitted";
 // pb's own check of a step's tests failed in a way that says nothing of the step's work: a runner it could not start, a
 // run past the runner's timeout naming no test, a runner error naming no test even in its whole run. No retry of the step
 // mends that, so the run stops at once and spends no try (2026-12-05).
 export const CHECK_FAILED = "check-failed";
-// A runner whose output never names a test, failing or not: pb cannot tell a test that fails for the wrong reason from
-// one that fails on its assertion, so a RED it cannot judge stops at once as a config problem, spending no try. The fix is
-// the runner's reporter in test-config.json, often proposed (shared-node/runner-names.mjs).
-export const RUNNER_NAMES_NO_TEST = "runner-names-no-test";
 // The views' own stop: no ledger holds it. They read it from the marker hooks/gate-watch.mjs leaves (shared-node/gate-off.mjs).
 export const GATE_OFF = "gate-off";
 // The views' stop for a pb verb that failed with a bug in pb: no ledger holds it (shared-node/crash.mjs).
 export const PB_CRASH = "pb-crash";
-export const STOP_CODES = [PB_CRASH, MISSING_ARTIFACT, UNCOMMITTED, CHECK_FAILED, RUNNER_NAMES_NO_TEST, COMMIT_PLAN_UNUSABLE, COMMIT_FAILED, NO_SELECTOR_TEMPLATE, HUMAN_STOPPED, RED_PASSES, PR_LABEL_MISSING, GATE_OFF, ...Object.keys(STAGE_STOP_REASONS)];
+// Tests of the task the build could not close, after its own tries and one more round at its end: the human decides
+// what the test should check, or cuts it (the build's end, docs/design/strict-at-the-edges.md).
+export const TESTS_NOT_BUILT = "tests-not-built";
+// A step said twice that only the human (or another step) can clear what blocks it: the human's word is the way on.
+export const BLOCKED = "blocked";
+export const STOP_CODES = [PB_CRASH, MISSING_ARTIFACT, CHECK_FAILED, COMMIT_PLAN_UNUSABLE, COMMIT_FAILED, NO_SELECTOR_TEMPLATE, HUMAN_STOPPED, PR_LABEL_MISSING, GATE_OFF, TESTS_NOT_BUILT, BLOCKED, ...Object.keys(STAGE_STOP_REASONS)];
+
+// pb is strict only at the edges (docs/design/strict-at-the-edges.md): a stop is either a decision that is the human's
+// to make, at the build's end, the task's end or publish, or pb unable to go on at all. A check inside a step is feedback
+// to the step's next try, never a stop. Every code is in exactly one list (tests/js/soak.test.mjs).
+export const DECISION_STOPS = [HUMAN_STOPPED, "tests-red", TESTS_NOT_BUILT, BLOCKED, PR_LABEL_MISSING];
+export const CANNOT_GO_ON_STOPS = [PB_CRASH, GATE_OFF, MISSING_ARTIFACT, COMMIT_PLAN_UNUSABLE, COMMIT_FAILED, NO_SELECTOR_TEMPLATE, CHECK_FAILED, "agent-budget", "attempt-cap", "step-failed", "relay-unread"];

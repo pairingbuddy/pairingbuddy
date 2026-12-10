@@ -86,7 +86,7 @@ test('a-band-waiting-on-you-draws-an-amber-bar-the-whole-width-then-the-details-
 // Live 2026-11-27: the band cut the bar's end with "…", where the why is. Wider than the band, it wraps onto a second row.
 test('a-band-bar-wider-than-the-band-wraps-onto-a-second-row-never-cut', async ($, on) => {
   const why = 's4-registration passed before any code, so its RED proves nothing'
-  engine(on, { ...SNAPSHOT_RUNNING, stop: { code: 'red-passes', reason: 'r', seq: 3, why } }, NOT_PLACED)
+  engine(on, { ...SNAPSHOT_RUNNING, stop: { code: 'blocked', reason: 'r', seq: 3, why } }, NOT_PLACED)
   await start($)
 
   const band = await $.ui.mount({ ...BAND, props: { ...BAND.props, bodyColumns: 60 }, surface: 'terminal' })

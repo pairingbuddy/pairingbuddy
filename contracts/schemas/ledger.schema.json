@@ -1033,6 +1033,46 @@
           }
         ]
       }
+    },
+    "advice": {
+      "description": "What a check inside a step said on the step's last try: pb records it instead of refusing the step, so a check inside a step is feedback and never a stop (docs/design/strict-at-the-edges.md). The checks at the build's end, the task's end and publish decide.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "stage",
+          "attempt",
+          "step",
+          "item",
+          "text",
+          "seq"
+        ],
+        "properties": {
+          "stage": {
+            "type": "string"
+          },
+          "attempt": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "step": {
+            "type": "string"
+          },
+          "item": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "text": {
+            "type": "string"
+          },
+          "seq": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false
+      }
     }
   }
 }

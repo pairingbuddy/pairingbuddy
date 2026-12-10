@@ -164,7 +164,7 @@ describe("a suite already red when the safety net starts", () => {
     await runScript(STAGE_SCRIPT, { args: { attempt: 1, pluginRoot: ROOT, task: { description: "the change" } }, agent: agents(repo, noFixer) });
 
     const { stop } = repo.ledger();
-    assert.equal(stop?.code, "step-failed");
+    assert.equal(stop?.code, "tests-red");
     assert.match(stop.options.join(" "), /do not try to fix pb/i);
   });
 });

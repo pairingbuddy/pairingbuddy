@@ -1,8 +1,9 @@
 // A stage attempt pb gives up on leaves nothing for the next one: every attempt starts from the last commit (the gate's
-// start, shared-node/attempt-start.mjs). The live case, Task 115d2 (2026-12-05): a GREEN refused three times stopped the
-// build as step-failed, with its edits to cli/pb.mjs and shared-node/unit-worktree.mjs still in the tree; the next attempt
-// ran every test with them there, recorded one covered (sha null) on them, and ended stopped "uncommitted" asking the human
-// whose they were. Against the built code-tdd stage, the real gate and the real pb CLI.
+// start, shared-node/attempt-start.mjs). The live case, Task 115d2 (2026-12-05): an attempt ended with a GREEN's edits to
+// cli/pb.mjs and shared-node/unit-worktree.mjs still in the tree; the next attempt ran every test with them there, recorded
+// one covered (sha null) on them, and ended stopped asking the human whose they were. Here the attempt ends as a session's
+// workflow that died mid-step (a step refused past its tries no longer stops the build). Against the built code-tdd
+// stage, the real gate and the real pb CLI.
 import "./isolated-tmpdir.mjs";
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
@@ -58,27 +59,25 @@ function stand(repo, hooks = {}) {
   return { act, tries };
 }
 
-// A GREEN for t0 that never passes, each try another way, and leaves src.mjs and a helper behind: refused past its tries.
-const refusedGreen = (repo) => ({
-  "implement-code": (id, tries) => {
-    if (id !== "t0") return undefined;
-    repo.write("src.mjs", `msg: try ${tries} is not it\n`);
-    repo.write("helper.mjs", "export const help = 1;\n");
-    return { commit_subject: "make t0 pass", files_changed: ["src.mjs", "helper.mjs"] };
-  },
-});
-
+// The build got as far as t0's GREEN, whose agent wrote src.mjs and a helper, and the session's workflow died before the
+// GREEN's checkpoint: the stage is active with no stop, and the edits are in the tree.
 async function stoppedOnRefusedGreen() {
   const repo = repoFor();
-  const first = await runAttempt(repo, stand(repo, refusedGreen(repo)).act, 1);
-  assert.equal(first.result.stopReason, "step-failed", JSON.stringify(repo.ledger().stop));
-  assert.ok(existsSync(join(repo.dir, "helper.mjs")), "the refused GREEN left its helper in the tree");
+  const s = stand(repo);
+  for (const [role, key] of [["create-test-placeholders", "code-tdd.create-test-placeholders.-.r1.a1"], ["implement-tests", "code-tdd.implement-tests.t0.r1.a1"]]) {
+    repo.artifact(key, s.act(role, key, ""));
+    pb(repo, "checkpoint", "--step", role === "implement-tests" ? "red" : "placeholders", "--from", key);
+  }
+  repo.write("src.mjs", "msg: try 1 is not it\n");
+  repo.write("helper.mjs", "export const help = 1;\n");
+  repo.artifact("code-tdd.implement-code.t0.r1.a1", { commit_subject: "make t0 pass", files_changed: ["src.mjs", "helper.mjs"] });
+  assert.equal(repo.ledger().stage.status, "active", "the stage is left active, with no stop");
   return repo;
 }
 
 // ---------- the case: the next attempt starts from the last commit ----------
 
-test("real CLI: after a GREEN refused past its tries and pb stage fail, the next attempt starts clean and finishes with nothing left uncommitted", async () => {
+test("real CLI: after a GREEN's workflow died with its edits in the tree and pb stage fail, the next attempt starts clean and finishes with nothing left uncommitted", async () => {
   const repo = await stoppedOnRefusedGreen();
   pb(repo, "stage", "fail");
   assert.deepEqual(startNamed(repo), { name: "code-tdd", attempt: 2 });
@@ -151,9 +150,9 @@ test("real CLI: the live state heals on restart: the orphan is put away, the cov
   assert.equal(repo.ledger().stages.at(-1).status, "done");
 });
 
-// ---------- a change no step listed: the stop, then the next attempt puts it away ----------
+// ---------- a change no step listed: put away, never committed, never a stop ----------
 
-test("real CLI: a stray file no step listed still stops the build at its end, and the next attempt starts without it", async () => {
+test("real CLI: a stray file no step listed is put away at the build's end, never committed, and the build finishes", async () => {
   const repo = repoFor();
   const s = stand(repo, {
     "verify-test-coverage": () => {
@@ -162,36 +161,29 @@ test("real CLI: a stray file no step listed still stops the build at its end, an
     },
   });
   const first = await runAttempt(repo, s.act, 1);
-  const { stop } = repo.ledger();
-  assert.equal(stop?.code, "uncommitted", JSON.stringify(first.result).slice(0, 300));
-  assert.match(stop.detail, /no step of it listed/);
-  assert.match(stop.detail, /closed no test while/);
-  assert.match(stop.options.at(-1), /next attempt starts from the last commit and puts it away/);
+  assert.equal(first.result.stopReason, null, JSON.stringify(repo.ledger().stop));
+  assert.equal(repo.ledger().stages.at(-1).status, "done");
   assert.equal(committed(repo, "stray.txt"), false);
-
-  pb(repo, "stage", "fail");
-  startNamed(repo);
-
   assert.deepEqual(status(repo), []);
-  assert.deepEqual(repo.ledger().leftovers.at(-1).paths, ["stray.txt"]);
+  assert.ok(repo.ledger().leftovers.some(({ paths }) => paths.includes("stray.txt")));
 });
 
 // ---------- no test closes while a change no step listed is in the tree ----------
 
-test("real CLI: a RED that would pass as covered is refused while a change no step listed is in the tree, and is covered once it is gone", async () => {
+test("real CLI: a change no step listed is put away before a RED runs, so the test is judged without it and covered", async () => {
   const repo = repoFor();
   repo.outcomes({ byContent: { t0: ["the change"], t1: ["the change"] } });
   const s = stand(repo, {
     "implement-tests": (id, tries) => {
       repo.write("tests/a.mjs", id === "t0" ? "real t0\nplaceholder t1\n" : "real t0\nreal t1\n");
       if (id === "t1" && tries === 1) repo.write("stray.txt", "not listed\n");
-      if (id === "t1" && tries === 2) git(repo.dir, "clean", "-q", "-f", "--", "stray.txt");
       return { commit_subject: `cover ${id}`, files_changed: ["tests/a.mjs"] };
     },
   });
   const first = await runAttempt(repo, s.act, 1);
   assert.equal(first.result.stopReason, null, JSON.stringify(repo.ledger().stop));
-  assert.equal(s.tries["implement-tests t1"], 2, "the try with the stray in the tree was refused");
-  assert.equal(repo.ledger().tests.perTest.t1.covered?.done, true, "covered once the tree held nothing unlisted");
+  assert.equal(s.tries["implement-tests t1"], 1, "no try spent on it");
+  assert.equal(repo.ledger().tests.perTest.t1.covered?.done, true);
   assert.equal(committed(repo, "stray.txt"), false);
+  assert.ok(repo.ledger().leftovers.some(({ paths }) => paths.includes("stray.txt")));
 });

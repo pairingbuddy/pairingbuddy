@@ -287,6 +287,7 @@ const PLAIN_WHYS = [
   [/^a decide finding survived/, "A review found something only you can decide."],
   [/^a lens is uncovered/, "One review did not get done."],
   [/^an unrefuted high-severity finding/, "A serious review finding is still open."],
+  [/^the refactoring left \d+ refactoring steps? undone/, "Some refactoring steps could not land: each broke the tests on every try and was put away. Approve to end the task without them, or tell the session what to change."],
   [/^the review left \d+ real problems? unfixed/, "The review found real problems it could not fix. Approve only to accept them as they are; redo runs the review again with fresh fix tries."],
   [/cannot be read$/, "A step's result could not be read."],
   [/approval no longer holds/, "Something changed since your last OK."],
@@ -818,6 +819,17 @@ export function failedFinalChecks(ledger) {
   return [...latest.values()].filter(({ result }) => result === "fail");
 }
 
+// A refactoring step refused on every try is left as is, and the run goes on (a check inside a step never stops it): the
+// task's end is where the human decides whether the task stands without it (docs/design/strict-at-the-edges.md).
+function undoneRefactorReason(ledger) {
+  const steps = (ledger.checkpoints ?? []).filter(({ step, stage }) => step === "refactor-step" && stage === "code-refactor-apply");
+  const newest = Math.max(0, ...steps.map(({ attempt }) => attempt ?? 0));
+  const undone = steps.filter(({ leftAsIs, attempt }) => leftAsIs !== undefined && (attempt ?? 0) === newest);
+  if (undone.length === 0) return null;
+  const items = [...new Set(undone.map(({ key }) => String(key).split(".")[2]))];
+  return `the refactoring left ${counted(items.length, "refactoring step")} undone: ${items.join(", ")}`;
+}
+
 function finalCheckReason(ledger) {
   const failed = failedFinalChecks(ledger).map(({ id }) => id);
   return failed.length === 0 ? null : `a final check failed: ${failed.join(", ")}`;
@@ -825,7 +837,7 @@ function finalCheckReason(ledger) {
 
 // The reasons only one gate has, by gate name.
 const GATE_REASONS = {
-  [TASK_END_GATE]: ({ root, ledger, contract }) => finalCheckReason(ledger) ?? unfixedReason(root, ledger, contract),
+  [TASK_END_GATE]: ({ root, ledger, contract }) => finalCheckReason(ledger) ?? unfixedReason(root, ledger, contract) ?? undoneRefactorReason(ledger),
   [SCOPE_GATE]: ({ root, ledger }) => scopeReason(root, ledger),
   [TYPE_GATE]: ({ root, ledger, contract }) => typeReason(root, ledger, contract),
   [PUBLISH_GATE]: ({ root, ledger, voided }) => publishReason(ledger, root, voided),

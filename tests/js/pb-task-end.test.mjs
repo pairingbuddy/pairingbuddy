@@ -129,23 +129,14 @@ describe("tests the human cut", IN_PARALLEL, () => {
   });
 });
 
-describe("tests kept with no human to ask", IN_PARALLEL, () => {
+describe("tests kept as regression guards", IN_PARALLEL, () => {
   test("the end names each test pb kept as a regression guard, as a decision left to a person", () => {
     const perTest = { "already-there": { covered: { done: true, after: null, guard: "no-human" } }, "covered-early": { covered: { done: true, after: { test_id: "first", sha: "abc" } } } };
     const repo = makeRepo({ ledger: { ...FINISHED, tests: { perTest } } });
 
     const printed = ok(repo);
 
-    assert.deepEqual(printed.guards, [{ id: "already-there", reason: "it passed before any code twice, and no human was there to decide" }]);
-  });
-
-  test("a guard the human chose is named as their choice, not as nobody's", () => {
-    const perTest = { "kept-by-you": { covered: { done: true, after: null, guard: "human" } } };
-    const repo = makeRepo({ ledger: { ...FINISHED, tests: { perTest } } });
-
-    const printed = ok(repo);
-
-    assert.deepEqual(printed.guards, [{ id: "kept-by-you", reason: "kept as a regression guard: your choice, after its stop showed it passed before any code" }]);
+    assert.deepEqual(printed.guards, [{ id: "already-there", reason: "it passed before any code twice, so pb kept it as a regression guard: cut it if it checks nothing new" }]);
   });
 
   test("a test covered by existing tests is named with them, since nothing was written for it", () => {

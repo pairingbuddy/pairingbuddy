@@ -49,8 +49,7 @@ Also reads `.pairingbuddy/test-config.json`:
     }
   },
   "default_runner": "string (runner ID to use when not specified)",
-  "lint_commands": ["optional array of strings (lint and format checks the full suite runs after the tests, check-only)"],
-  "wrapper_tests": "optional object: \"<test_file>::<test_function>\" to true (a test that runs other test files through the runner) or false (never one)"
+  "lint_commands": ["optional array of strings (lint and format checks the full suite runs after the tests, check-only)"]
 }
 ```
 

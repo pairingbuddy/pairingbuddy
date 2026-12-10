@@ -72,11 +72,6 @@
       "items": { "type": "string", "minLength": 1 },
       "minItems": 1,
       "description": "Lint and format checks that run with the full suite, each a command with no shell, after the tests. A check that fails fails the full suite. Check-only: a command that fixes files in place is no check. Omitted, the full run records that no lint was configured"
-    },
-    "wrapper_tests": {
-      "type": "object",
-      "additionalProperties": { "type": "boolean" },
-      "description": "Suite wrappers, keyed \"<test_file>::<test_function>\": true for a test that runs other test files through the runner (pb's check of a step's dependents runs those files itself and skips the wrapper), false for one pb must never take for a wrapper. Omitted, pb finds wrappers itself: a test that spawns a test runner over the project's own list of test files"
     }
   },
   "additionalProperties": false

@@ -117,46 +117,30 @@ test("a RED that lists a file in another runner's test folder commits it", async
 
 // ---------- the family: a step's change it did not list ----------
 
-test("a step that changes a file it does not list is refused, names the file, and its retry that undoes it commits", async () => {
+// A change no step listed never lands in a commit, and it never stops the run: pb puts it away (kept under a rollback ref,
+// named in the ledger's leftovers) before the step commits, so the step is judged on what it listed
+// (docs/design/strict-at-the-edges.md).
+const putAway = (repo, file) => (repo.ledger().leftovers ?? []).some(({ paths, ref }) => paths.includes(file) && typeof ref === "string");
+
+test("a step that changes a file it does not list is not refused for it: pb puts the file away, and the step commits", async () => {
   const repo = repoFor();
   atRunOpen(repo);
   const stand = build(repo, {
     "implement-code": (id, tries) => {
       repo.write("src.mjs", "the change\n");
       if (id === "t0" && tries === 1) repo.write("notes.txt", "scratch\n");
-      if (id === "t0" && tries === 2) rmSync(join(repo.dir, "notes.txt"), { force: true });
       return { commit_subject: `make ${id} pass`, files_changed: ["src.mjs"] };
     },
   });
   const { result } = await runBuild(repo, stand);
   assert.equal(result.stopReason, null, JSON.stringify(repo.ledger().stop));
-  const refused = stand.refusals.find(({ name }) => name === "implement-code t0");
-  assert.ok(refused, JSON.stringify(stand.tries));
-  assert.match(refused.refusal, /notes\.txt/, "the refusal names the file");
-  assert.match(refused.refusal, /not listed/, "and says no step listed it");
+  assert.equal(stand.tries["implement-code t0"], 1, "no try spent on it");
+  assert.ok(putAway(repo, "notes.txt"), JSON.stringify(repo.ledger().leftovers));
   assert.equal(committed(repo, "notes.txt"), false, "pb never committed it");
   assert.deepEqual(status(repo), []);
 });
 
-test("a step refused for a file it did not list commits it once its retry lists it", async () => {
-  const repo = repoFor();
-  atRunOpen(repo);
-  const stand = build(repo, {
-    "create-test-placeholders": (_id, tries) => {
-      repo.write("tests/a.mjs", "placeholder t0\nplaceholder t1\n");
-      repo.write("tests/list.mjs", "a.mjs\n");
-      return { commit_subject: "add placeholders", files_changed: tries === 1 ? ["tests/a.mjs"] : ["tests/a.mjs", "tests/list.mjs"], tests: [row("t0"), row("t1")] };
-    },
-  });
-  const { result } = await runBuild(repo, stand);
-  assert.equal(result.stopReason, null, JSON.stringify(repo.ledger().stop));
-  assert.equal(stand.tries["create-test-placeholders -"], 2);
-  assert.match(stand.refusals[0].refusal, /tests\/list\.mjs/);
-  assert.ok(committed(repo, "tests/list.mjs"));
-  assert.deepEqual(status(repo), []);
-});
-
-test("a step that keeps changing a file it does not list stops the run, and pb never commits the file", async () => {
+test("a step that keeps changing a file it does not list never stops the run, and pb never commits the file", async () => {
   const repo = repoFor();
   atRunOpen(repo);
   const stand = build(repo, {
@@ -167,10 +151,10 @@ test("a step that keeps changing a file it does not list stops the run, and pb n
     },
   });
   const { result } = await runBuild(repo, stand);
-  assert.notEqual(result.stopReason ?? null, null, "the stage stopped");
-  assert.match(JSON.stringify(repo.ledger().stop), /notes\.txt/, "the stop names the file");
+  assert.equal(result.stopReason, null, JSON.stringify(repo.ledger().stop));
   assert.equal(committed(repo, "notes.txt"), false);
-  assert.ok(existsSync(join(repo.dir, "notes.txt")), "and left it where it was");
+  assert.ok(putAway(repo, "notes.txt"));
+  assert.deepEqual(status(repo), []);
 });
 
 // ---------- the stage's end ----------
@@ -198,7 +182,7 @@ test("a file an earlier refused try listed and left in the tree is committed at 
   assert.equal(repo.ledger().stages.at(-1).status, "done");
 });
 
-test("a file no step listed, changed after the last commit, stops the stage at its end and is never committed", async () => {
+test("a file no step listed, changed after the last commit, is put away at the stage's end, never committed, and the stage finishes", async () => {
   const repo = repoFor("new_feature");
   atRunOpen(repo);
   const stand = build(repo, {
@@ -208,13 +192,11 @@ test("a file no step listed, changed after the last commit, stops the stage at i
     },
   });
   const { result } = await runBuild(repo, stand);
-  assert.notEqual(result.stopReason ?? null, null, "the stage did not finish");
-  const { stop } = repo.ledger();
-  assert.equal(stop?.code, "uncommitted", JSON.stringify(stop));
-  assert.match(stop.why, /stray\.txt/);
-  assert.ok(stop.options.length > 0);
+  assert.equal(result.stopReason, null, JSON.stringify(repo.ledger().stop));
+  assert.equal(repo.ledger().stages.at(-1).status, "done");
   assert.equal(committed(repo, "stray.txt"), false, "pb never commits a file no step listed");
-  assert.ok(existsSync(join(repo.dir, "stray.txt")));
+  assert.ok(putAway(repo, "stray.txt"));
+  assert.deepEqual(status(repo), []);
 });
 
 test("a file dirty before the run is the human's: never committed, never refused, and the stage finishes", async () => {
@@ -258,21 +240,21 @@ async function greenSafetyNet() {
   return { repo, act };
 }
 
-test("real CLI: a safety-net reviewer that writes a file no step lists stops the stage at its end, never left active", async () => {
+test("real CLI: a safety-net reviewer that writes a file no step lists: it is put away, never committed, and the stage finishes", async () => {
   const { repo, act } = await greenSafetyNet();
   const reviewer = (role, key, prompt) => {
     if (role === "lens") repo.write("stray.txt", "a reviewer wrote this\n");
     return act(role, key, prompt);
   };
   const net = await runScript(SAFETY_NET_SCRIPT, { ...stageArgs(1), agent: agents(repo, reviewer) });
-  const { stop, stage } = repo.ledger();
-  assert.notEqual(net.result.stopReason ?? null, null, JSON.stringify(net.result).slice(0, 300));
-  assert.ok(stop !== null, `pb holds a stop, so the stage is not left active with nothing recorded: ${JSON.stringify(stage)}`);
-  assert.match(JSON.stringify(stop), /stray\.txt/);
+  assert.equal(net.result.stopReason ?? null, null, JSON.stringify(repo.ledger().stop));
+  assert.equal(repo.ledger().stage.status, "done");
   assert.equal(committed(repo, "stray.txt"), false);
+  assert.ok(putAway(repo, "stray.txt"));
+  assert.deepEqual(status(repo), []);
 });
 
-test("real CLI: a safety-net docs step that changes a file it does not list is refused, and that file is never committed", async () => {
+test("real CLI: a safety-net docs step that changes a file it does not list commits its own, and the other is put away", async () => {
   const { repo, act } = await greenSafetyNet();
   const docs = (role, key, prompt) => {
     if (role !== "update-documentation") return act(role, key, prompt);
@@ -281,9 +263,11 @@ test("real CLI: a safety-net docs step that changes a file it does not list is r
     return { ambiguity: "", notes: "", commit_subject: "docs: the change", files_changed: ["CHANGELOG.md"] };
   };
   const net = await runScript(SAFETY_NET_SCRIPT, { ...stageArgs(1), agent: agents(repo, docs) });
-  assert.notEqual(net.result.stopReason ?? null, null);
-  assert.match(JSON.stringify(repo.ledger().stop), /suite\.txt/, "the stop names the file");
+  assert.equal(net.result.stopReason ?? null, null, JSON.stringify(repo.ledger().stop));
+  assert.ok(committed(repo, "CHANGELOG.md"));
   assert.equal(committed(repo, "suite.txt"), false);
+  assert.ok(putAway(repo, "suite.txt"));
+  assert.deepEqual(status(repo), []);
 });
 
 test("real CLI: a safety-net docs step that lists every file it changes commits them, and the stage finishes clean", async () => {

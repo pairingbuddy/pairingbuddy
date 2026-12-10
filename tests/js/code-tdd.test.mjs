@@ -218,16 +218,17 @@ test("code-tdd-a-refused-red-sends-the-refusal-back-to-implement-tests-at-the-ne
   assert.equal(result.stopReason, null);
 });
 
-for (const [step, agentType, stepOffset] of [["red", TESTS, 0], ["green", CODE, 2]]) {
-  test(`code-tdd-a-${step}-that-keeps-failing-stops-within-its-bound`, async () => {
-    const { calls, result } = await runStage({ tests: [row("t1"), row("t2")], runner: ([command]) => (command.startsWith(`checkpoint --step ${step}`) ? refused("no") : undefined) });
+// A check inside a step is feedback, never a stop (docs/design/strict-at-the-edges.md): a test whose RED or GREEN is
+// refused on every try is left for the build's end (pb tdd skip), and the next test starts.
+for (const [step, agentType] of [["red", TESTS], ["green", CODE]]) {
+  test(`code-tdd-a-${step}-that-keeps-failing-is-left-for-the-build-end-within-its-bound`, async () => {
+    const { calls, result } = await runStage({ tests: [row("t1"), row("t2")], runner: ([command]) => (command.startsWith(`checkpoint --step ${step} --from code-tdd.${agentType.replace("pairingbuddy:", "")}.t1.`) ? refused("no") : undefined) });
 
-    assert.equal(calls.filter(({ opts }) => opts.agentType === agentType).length, 3, "three tries");
-    assert.equal(result.stopReason, "step-failed");
-    assert.deepEqual(commandsOf(calls.at(-1)), ["stage stop step-failed"]);
-    assert.equal(calls.length, 3 + stepOffset + 6 + 1);
-    assert.equal(calls.some(({ prompt }) => prompt.includes("<test_id>\nt2\n")), false, "the next test does not start");
-    assert.equal(calls.some(({ prompt }) => prompt.includes("stage finish")), false);
+    assert.equal(calls.filter(({ opts, prompt }) => opts.agentType === agentType && prompt.includes("<test_id>\nt1\n")).length, 3, "three tries");
+    assert.ok(calls.some((call) => isRunner(call) && commandsOf(call)[0] === "tdd skip t1"), "t1 is left for the build's end");
+    assert.ok(calls.some(({ prompt }) => prompt.includes("<test_id>\nt2\n")), "the next test starts");
+    assert.equal(calls.some(({ prompt }) => prompt.includes("stage stop")), false, "no stop");
+    assert.equal(result.stopReason, null);
   });
 }
 
@@ -290,7 +291,7 @@ test("code-tdd-a-stop-that-cannot-be-recorded-still-ends-the-stage", async () =>
   const { result } = await runStage({
     tests: [row("t1")],
     runner: ([command]) => {
-      if (command.startsWith("checkpoint --step red")) return refused("no");
+      if (command.startsWith("checkpoint --step placeholders")) return refused("no");
       if (command.startsWith("stage stop")) return null;
       return undefined;
     },

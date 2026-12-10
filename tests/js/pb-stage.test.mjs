@@ -1626,7 +1626,7 @@ describe("stage back", IN_PARALLEL, () => {
     const result = ok(repo, "stage", "back");
 
     const { stop } = repo.ledger();
-    assert.equal(result.stop.code, "step-failed");
+    assert.equal(result.stop.code, "blocked");
     assert.equal(stop.why, "write test scenarios: the scenarios step returned no test cases, so the tests step would have nothing to write tests from");
     assert.match(stop.detail, /ran again/);
   });
@@ -1665,7 +1665,7 @@ describe("stage back", IN_PARALLEL, () => {
     const result = ok(repo, "stage", "back");
 
     const { stop } = repo.ledger();
-    assert.equal(result.stop.code, "step-failed");
+    assert.equal(result.stop.code, "tests-red");
     assert.match(stop.why, /the full suite fails/);
     assert.match(stop.options.join(" "), /do not try to fix pb/i);
   });

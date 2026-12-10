@@ -56,7 +56,7 @@ test("a mend that leaves the same tests failing in its code and in its tests sto
   const rebuilt = await safetyNetThenBuild(repo, act);
   const { stop } = repo.ledger();
   assert.ok(stop, "the run stopped");
-  assert.equal(stop.code, "step-failed");
+  assert.equal(stop.code, "tests-red");
   assert.match(stop.why, /same tests/, JSON.stringify(stop));
   assert.match(stop.detail, /in its code and in its tests/);
   assert.match(stop.detail, /tests\/b\.mjs::older/);

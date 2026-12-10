@@ -95,7 +95,7 @@ function liveState(repo) {
   }));
 }
 
-test("real CLI: the live state heals on restart: the covered test on a moved row is rebuilt, its file gets listed, and the build finishes green with no question", async () => {
+test("real CLI: the live state heals on restart: the covered test on a moved row is rebuilt and the build finishes with no question", async () => {
   const repo = repoWithRegistry();
   liveState(repo);
 
@@ -111,12 +111,11 @@ test("real CLI: the live state heals on restart: the covered test on a moved row
 
   assert.equal(third.result.stopReason, null, JSON.stringify(repo.ledger().stop));
   assert.equal(repo.ledger().stop, null);
-  assert.equal(s.tries["implement-tests t1"], 2, "RED wrote t1, was refused for the unlisted file, and listed it");
-  assert.match(s.prompts["implement-tests t1"][1], /tests\/registry\.mjs/, "the refusal names the check that lists the folder");
-  assert.match(git(repo.dir, "show", "HEAD:tests/registry.txt"), /tests\/c\.mjs/);
+  assert.equal(s.tries["implement-tests t1"], 1, "RED wrote t1");
   assert.equal(repo.ledger().tests.perTest.t1.green.done, true, "t1 got its own GREEN");
-  assert.equal(repo.ledger().tests.full.passed, true, "the build ended on a green full suite");
+  assert.equal(repo.ledger().stages.at(-1).status, "done");
   assert.deepEqual(status(repo), []);
+  // The registry that lists tests/ is the full suite's to judge, at the safety net's start (tests/js/soak.test.mjs).
 });
 
 // ---------- the record paths: a record holds only for its row, at a commit in the branch ----------
@@ -239,50 +238,7 @@ test("real CLI: a rebuilt test still at its placeholder is refused at a RED that
   const s = stand(repo);
   const lazy = await runAttempt(repo, (role, key, prompt) => (role === "implement-tests" ? { commit_subject: "nothing", files_changed: [], no_change_reason: "the test is there" } : s.act(role, key, prompt)), 3);
 
-  assert.equal(lazy.result.stopReason, "step-failed");
-  assert.match(repo.ledger().stop.detail, /changed nothing at RED, so it is still the placeholder/);
+  assert.notEqual(lazy.result.stopReason ?? null, null);
+  assert.equal(repo.ledger().stop.code, "tests-not-built", "the build's end leaves it to the human, never as a written test");
+  assert.match(JSON.stringify(repo.ledger().advice), /changed nothing at RED, so it is still the placeholder/);
 });
-
-// ---------- point 3: a new test file is checked by the tests that list its folder ----------
-
-function newFileRepo() {
-  const repo = repoWithRegistry();
-  repo.artifact("code-tdd.create-test-placeholders.-.r1.a1", { commit_subject: "x", files_changed: [], tests: [] });
-  return repo;
-}
-
-test("real CLI: the placeholders step that makes a test file the registry does not list is refused, naming the check", () => {
-  const repo = newFileRepo();
-  repo.write("tests/c.mjs", "placeholder t1\n");
-  const key = "code-tdd.create-test-placeholders.-.r2.a1";
-  repo.artifact(key, { commit_subject: "test: placeholder for t1", files_changed: ["tests/c.mjs"], tests: [row("t0"), moved] });
-
-  const refused = pbFails(repo, "checkpoint", "--step", "placeholders", "--from", key);
-
-  assert.match(refused, /new test file tests\/c\.mjs, which tests\/registry\.mjs checks by listing its folder/);
-  assert.match(refused, /add these to tests\/registry\.txt: tests\/c\.mjs/);
-  assert.match(refused, /add it there in this same step/);
-  assert.equal(git(repo.dir, "log", "-1", "--format=%s"), "a guard that every test file is listed", "nothing was committed");
-});
-
-test("real CLI: the same placeholders step that lists its new file passes the registry check and commits", () => {
-  const repo = newFileRepo();
-  repo.write("tests/c.mjs", "placeholder t1\n");
-  repo.write("tests/registry.txt", "tests/a.mjs\ntests/c.mjs\ntests/registry.mjs\n");
-  const key = "code-tdd.create-test-placeholders.-.r2.a1";
-  repo.artifact(key, { commit_subject: "test: placeholder for t1", files_changed: ["tests/c.mjs", "tests/registry.txt"], tests: [row("t0"), moved] });
-
-  const done = pb(repo, "checkpoint", "--step", "placeholders", "--from", key);
-
-  assert.equal(done.committed, true);
-  assert.deepEqual(repo.ledger().tests.shared.guards, [{ file: "tests/registry.mjs", tests: ["every_file_listed"] }], "the check that lists the folder ran");
-});
-
-function pbFails(repo, ...args) {
-  try {
-    pb(repo, ...args);
-  } catch (e) {
-    return String(e.stderr ?? e.message);
-  }
-  assert.fail(`pb ${args.join(" ")} passed`);
-}
