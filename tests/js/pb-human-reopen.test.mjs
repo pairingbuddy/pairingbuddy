@@ -37,7 +37,7 @@ function strandedRepo() {
   const ledgerPath = join(runDirOf(repo), "task", "ledger.json");
   const runId = "1c117df7-f388-4d61-a988-19a2a1392763";
   writeLedger(ledgerPath, { ...readLedger(ledgerPath), runId, commits: [commit] });
-  const kept = join(repo.dir, ".pairingbuddy", "reports", "runs", runId);
+  const kept = join(repo.rootDir ?? repo.dir, ".pairingbuddy", "reports", "runs", runId);
   mkdirSync(kept, { recursive: true });
   cpSync(join(runDirOf(repo), "task"), kept, { recursive: true });
   writeFileSync(join(kept, "kept.json"), JSON.stringify({ unit: `${branch} ${baseSha}`, endedAt: "2026-11-26T14:26:12.459Z" }));
@@ -68,7 +68,7 @@ test("reopen-rebuilds-the-unit-a-spike-closed-so-the-plan-goes-on", () => {
 
 test("reopen-refuses-a-box-ticked-by-hand-with-no-kept-spike-run", () => {
   const { repo } = strandedRepo();
-  rmSync(join(repo.dir, ".pairingbuddy", "reports", "runs"), { recursive: true });
+  rmSync(join(repo.rootDir ?? repo.dir,".pairingbuddy", "reports", "runs"), { recursive: true });
 
   const r = pb(repo, "human", "reopen", "--plan", "docs/plan.md");
 
@@ -88,7 +88,7 @@ test("plan-next-names-the-reopen-line-when-kept-spike-runs-cover-the-ticks", () 
 
 test("plan-next-names-no-reopen-line-for-a-box-ticked-by-hand", () => {
   const { repo } = strandedRepo();
-  rmSync(join(repo.dir, ".pairingbuddy", "reports", "runs"), { recursive: true });
+  rmSync(join(repo.rootDir ?? repo.dir,".pairingbuddy", "reports", "runs"), { recursive: true });
 
   const r = pb(repo, "plan", "next", "docs/plan.md");
 

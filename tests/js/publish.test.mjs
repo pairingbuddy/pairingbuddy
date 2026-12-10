@@ -224,7 +224,7 @@ describe("publish-evidence-refusals", () => {
     appendFileSync(configPath, "\n");
     const newHash = sha256(readFileSync(configPath, "utf8"));
     changeLedger(unit.repo, () => ({ configHash: newHash }));
-    const kept = join(unit.repo.dir, ".pairingbuddy", "reports", "runs", "code-run-1");
+    const kept = join(unit.repo.rootDir ?? unit.repo.dir, ".pairingbuddy", "reports", "runs", "code-run-1");
     mkdirSync(kept, { recursive: true });
     writeFileSync(join(kept, "ledger.json"), JSON.stringify({ kind: "code", configHash: newHash, configAcceptances: [{ oldHash: configHash, newHash, seq: 7 }] }));
     writeFileSync(join(kept, "kept.json"), JSON.stringify({ unit: unitKeyOf(readUnitRecord(unit.repo)), endedAt: "2026-11-23T20:28:07.351Z" }));
