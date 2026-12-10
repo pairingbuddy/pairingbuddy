@@ -87,15 +87,31 @@ function isInside(top, path) {
   return rel !== "" && rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
 }
 
-// The bootstrap keeps the worktrees folder it just wrote into the config out of git, once.
+// The bootstrap keeps the worktrees folder it just wrote into the config out of git, once, through the repo's own
+// .git/info/exclude so no tracked file changes. A root that is not a git repo has nothing to exclude from.
 function ignoreWorktreeRoot(root, worktreeRoot) {
-  const ignoreFile = join(root, ".gitignore");
+  const excludeFile = excludeFilePath(root);
+  if (!excludeFile) return;
   const entry = `${worktreeRoot}/`;
-  const current = existsSync(ignoreFile) ? readFileSync(ignoreFile, "utf8") : "";
   const spellings = [entry, `/${entry}`, worktreeRoot, `/${worktreeRoot}`];
+  const ignoreFile = join(root, ".gitignore");
+  const tracked = existsSync(ignoreFile) ? readFileSync(ignoreFile, "utf8") : "";
+  if (tracked.split("\n").some((line) => spellings.includes(line.trim()))) return;
+  mkdirSync(dirname(excludeFile), { recursive: true });
+  const current = existsSync(excludeFile) ? readFileSync(excludeFile, "utf8") : "";
   if (current.split("\n").some((line) => spellings.includes(line.trim()))) return;
   const separator = current === "" || current.endsWith("\n") ? "" : "\n";
-  writeFileSync(ignoreFile, `${current}${separator}${entry}\n`);
+  writeFileSync(excludeFile, `${current}${separator}${entry}\n`);
+}
+
+// The exclude file shared by the repo and all its linked worktrees; null when root is not inside a git repo.
+function excludeFilePath(root) {
+  try {
+    const path = execFileSync("git", ["rev-parse", "--git-path", "info/exclude"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    return resolve(root, path);
+  } catch {
+    return null;
+  }
 }
 
 // The same config, never created: for hooks and for the binding and lint paths, where a run hashed the file at open and
