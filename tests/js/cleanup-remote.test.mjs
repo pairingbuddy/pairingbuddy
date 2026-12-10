@@ -37,7 +37,14 @@ test("remote-keep-recorded", () => {
 // With no recorded practice and host auto-delete off, bootstrap reports the practice as unknown to be identified from the
 // repo or asked once; nothing is deleted meanwhile.
 test("remote-practice-unrecorded-asks-once", () => {
-  assert.fail("placeholder: not implemented");
+  const action = publish.remoteBranchAction({ hostDeletesHeadBranches: false, practice: undefined });
+
+  assert.equal(
+    action,
+    publish.REMOTE_BRANCH_ASK,
+    "host auto-delete off and no recorded practice: the practice is reported as unknown to identify or ask once, and nothing is deleted",
+  );
+  assert.notEqual(action, publish.REMOTE_BRANCH_DELETE, "nothing is deleted while the practice is unknown");
 });
 
 // Recording the identified or answered practice writes cleanup.remote_branch to git-config and later runs follow it
