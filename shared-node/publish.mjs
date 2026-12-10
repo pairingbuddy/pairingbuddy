@@ -184,8 +184,8 @@ export const upstreamArgv = (remote, branch) => ["branch", `--set-upstream-to=${
 // What `gh pr view` has to say about the unit branch's PR, and the shape of a PR URL.
 export const prViewArgv = (branch) => ["pr", "view", "--json", "url,headRefName,baseRefName", "--", branch];
 export const prRefreshViewArgv = (branch) => ["pr", "view", "--json", "url,number,title,body,headRefName,baseRefName,headRefOid,state", "--", branch];
+export const PR_URL = /^https:\/\/[^\s/]+\/[^\s]+\/pull\/\d+$/;
 export const prMergedOnHost = (view) => view?.state === "MERGED";
-export const PR_URL =/^https:\/\/[^\s/]+\/[^\s]+\/pull\/\d+$/;
 
 // Why a PR found by `gh pr view` is not this unit's, or null when it is.
 export function foreignPrReason(view, { branch, target }) {
