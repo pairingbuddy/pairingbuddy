@@ -1,7 +1,8 @@
 import "./isolated-tmpdir.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { appendFileSync, existsSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 
 import { prMergedOnHost } from "../../shared-node/publish.mjs";
 import { pbWithEnv } from "./cli-repo-fixture.mjs";
@@ -70,7 +71,20 @@ test("squash-merge-removes-worktree-and-branch", () => {
 
 // A worktree holding only ignored files counts as clean and is removed.
 test("ignored-files-do-not-block", () => {
-  assert.fail("not implemented: ignored-files-do-not-block");
+  const { repo, branch } = publishRun({ approve: false });
+  const worktree = readUnitRecord(repo).worktree;
+  const root = { dir: repo.rootDir };
+  appendFileSync(join(git(root, "rev-parse", "--absolute-git-dir"), "info", "exclude"), "build-output.log\n");
+  writeFileSync(join(worktree, "build-output.log"), "ignored build output\n");
+  assert.equal(git({ dir: worktree }, "status", "--porcelain"), "", "the ignored file leaves the worktree clean for git");
+  const gh = installGhShim();
+  const merged = viewEnv({ head: branch, base: "main", state: "MERGED", mergeCommit: { oid: "squash123" } });
+
+  const result = pbWithEnv(repo, gh.env(merged), "unit", "cleanup");
+
+  assert.equal(result.code, 0, `pb unit cleanup with only ignored files in the worktree: ${result.stderr}`);
+  assert.equal(existsSync(worktree), false, "the worktree holding only ignored files is removed");
+  assert.equal(git(root, "branch", "--list", branch), "", "the local branch is deleted");
 });
 
 // With cleanup.local false, a merged unit's worktree and branch are left and nothing is deleted.
