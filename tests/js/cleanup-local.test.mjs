@@ -18,7 +18,14 @@ test("merged-by-host-state", () => {
 
 // An open or closed-unmerged PR does not count as merged and nothing is removed.
 test("open-pr-not-merged", () => {
-  assert.fail("not implemented: open-pr-not-merged");
+  const openView = { state: "OPEN", headRefName: "unit-1", mergeCommit: null };
+  const closedUnmergedView = { state: "CLOSED", headRefName: "unit-1", mergeCommit: null };
+
+  const openMerged = prMergedOnHost(openView);
+  const closedMerged = prMergedOnHost(closedUnmergedView);
+
+  assert.equal(openMerged, false, "an OPEN PR does not count as merged");
+  assert.equal(closedMerged, false, "a CLOSED PR that was not merged does not count as merged");
 });
 
 // A unit with no PR on the host is not treated as merged.
