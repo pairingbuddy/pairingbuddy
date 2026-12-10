@@ -369,6 +369,16 @@ test("code-tdd-light-review-gets-the-pieces-of-a-cycle-too-big-for-one-read", as
   assert.deepEqual(subject.pieces, pieces);
 });
 
+test("code-tdd-light-review-reads-skipped-pieces-again-and-records-what-nobody-read", async () => {
+  const pieces = [".pairingbuddy/run/subject/piece-01.diff", ".pairingbuddy/run/subject/piece-02.diff"];
+  const skipsAll = (agentType, pb_key) => (agentType === LENS ? { ...lensReturn(pb_key), pieces_read: [] } : undefined);
+  const { calls, result } = await runStage({ worker: skipsAll, runner: (commands) => (commands[0].startsWith("snapshot") ? { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, paths: ["CLAUDE.md"], pieces }) } : undefined) });
+
+  assert.equal(callsOf(calls, LENS).length, 2, "the cycle's review reads the skipped pieces once more");
+  assert.deepEqual(JSON.parse(blockOf(callsOf(calls, LENS)[1].prompt, "subject")).pieces, pieces);
+  assert.ok(result.lightReviews[0].notCovered.some((line) => pieces.every((piece) => line.includes(piece))), JSON.stringify(result.lightReviews));
+});
+
 test("code-tdd-light-review-subject-names-the-cycle-and-the-snapshot-diff", async () => {
   const { calls } = await runStage();
 
