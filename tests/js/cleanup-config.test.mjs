@@ -14,7 +14,14 @@ const readSchema = () => JSON.parse(readFileSync(new URL("../../contracts/schema
 // git-config schema accepts cleanup.local boolean, cleanup.remote_branch of delete or keep, and a tracker convention
 // object, and rejects other remote_branch values.
 test("schema-accepts-cleanup", () => {
-  assert.fail("not implemented: schema-accepts-cleanup");
+  const schema = readSchema();
+  const tracker_convention = { description: "Move the ticket to Done", examples: ["PROJ-1"] };
+
+  const withDelete = violations(schema, { cleanup: { local: true, remote_branch: "delete", tracker_convention } });
+  const withKeep = violations(schema, { cleanup: { local: true, remote_branch: "keep", tracker_convention } });
+
+  assert.deepEqual(withDelete, [], "local, remote_branch delete and a tracker convention are accepted");
+  assert.deepEqual(withKeep, [], "local, remote_branch keep and a tracker convention are accepted");
 });
 
 test("schema-rejects-cleanup-remote-branch-other-value", () => {
