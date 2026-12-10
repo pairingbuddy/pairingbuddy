@@ -3052,6 +3052,13 @@ function keptResult(reason) {
   return { ok: true, result: "kept", reason };
 }
 
+// True when the branch tip is the head the host merged or an ancestor of it; a view without a head sha cannot say otherwise.
+function mergeIncludesBranchTip(root, branch, view) {
+  if (!view.headRefOid) return true;
+  const tip = tryGit(root, ["rev-parse", `refs/heads/${branch}`]);
+  return tip === view.headRefOid || tryGit(root, ["merge-base", "--is-ancestor", tip, view.headRefOid]) !== null;
+}
+
 // When the host shows the open unit's PR merged (a squash or rebase merge counts), removes its worktree from the root
 // checkout, deletes the local branch, prunes worktrees and closes the unit.
 async function unitCleanup() {
@@ -3062,6 +3069,7 @@ async function unitCleanup() {
   if (!localCleanupOn(root)) return keptResult("cleanup.local is off in git-config");
   const view = viewPr(root, unit.branch, "so the merge could not be checked", prMergeCheckViewArgv(unit.branch));
   if (!prMergedOnHost(view)) return keptResult(`the PR for ${unit.branch} is not merged`);
+  if (!mergeIncludesBranchTip(rootCheckout, unit.branch, view)) return keptResult(`${unit.branch} holds commits the merge on the host did not include`);
   const warnings = removeUnitWorktree(rootCheckout, unit);
   if (warnings.length > 0) return keptResult(warnings.join("; "));
   runGit(rootCheckout, ["branch", "-D", unit.branch]);
