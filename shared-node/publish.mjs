@@ -188,6 +188,9 @@ export const prMergeCheckViewArgv = (branch) => ["pr", "view", "--json", "state"
 export const PR_URL = /^https:\/\/[^\s/]+\/[^\s]+\/pull\/\d+$/;
 export const prMergedOnHost = (view) => view?.state === "MERGED";
 
+// What pb does about the unit's remote branch after merge: "none" when the host already deletes head branches.
+export const remoteBranchAction = () => "none";
+
 // Why a PR found by `gh pr view` is not this unit's, or null when it is.
 export function foreignPrReason(view, { branch, target }) {
   if (typeof view?.url !== "string" || !PR_URL.test(view.url)) return `gh gave ${JSON.stringify(view?.url)}, which is not a pull request URL`;
