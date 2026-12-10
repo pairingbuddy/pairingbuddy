@@ -635,10 +635,11 @@ test("dirty-worktree-kept-and-reported", () => {
 
   assert.equal(result.code, 0, `pb unit cleanup with a dirty worktree: ${result.stderr}`);
   assert.ok(existsSync(join(worktree, "uncommitted.txt")), "the dirty worktree and its file are kept");
-  const said = JSON.parse(result.stdout);
+  let said;
+  assert.doesNotThrow(() => { said = JSON.parse(result.stdout); }, `the clean-up prints JSON, stdout ${result.stdout}`);
   assert.equal(said.result, "kept", "the clean-up reports the unit as kept");
-  assert.ok(JSON.stringify(said).includes(worktree), "the report names the worktree path");
-  assert.match(JSON.stringify(said), /worktree.*dirty|dirty.*worktree/i, "the report says the worktree was kept because it is dirty");
+  assert.ok(said.reason.includes(worktree), `the reason names the worktree path, reason ${said.reason}`);
+  assert.match(said.reason, /worktree.*dirty|dirty.*worktree/i, "the reason says the worktree was kept because it is dirty");
 });
 
 // Scenario: legacy-unit-keeps-working
