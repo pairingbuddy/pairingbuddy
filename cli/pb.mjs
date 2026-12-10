@@ -774,7 +774,7 @@ function humanApprove(args) {
 
 // The spike runs pb kept under reports/runs, each with its ledger and the unit key ("<branch> <baseSha>") it ran in.
 function keptSpikeRuns(root) {
-  const runsDir = join(mainCheckoutOrSelf(root),".pairingbuddy", ...KEPT_RUNS);
+  const runsDir = join(mainCheckoutOrSelf(root), ".pairingbuddy", ...KEPT_RUNS);
   if (!existsSync(runsDir)) return [];
   return readdirSync(runsDir).flatMap((runId) => {
     try {
