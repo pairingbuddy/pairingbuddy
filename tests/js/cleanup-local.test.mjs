@@ -7,7 +7,7 @@ import { prMergedOnHost } from "../../shared-node/publish.mjs";
 import { pbWithEnv } from "./cli-repo-fixture.mjs";
 import { installGhShim, viewEnv } from "./gh-shim-fixture.mjs";
 import { git, readUnitRecord } from "./publish-fixture.mjs";
-import { publishRun, setGitConfig } from "./publishable-unit-fixture.mjs";
+import { publishRun, remoteRef, setGitConfig } from "./publishable-unit-fixture.mjs";
 
 // Scenarios merged-detection, local-cleanup and dirty-and-unmerged-safety: pb sees a unit's PR as merged from the host,
 // clean-up removes a clean merged unit's worktree and branch, and a dirty or unmerged unit is kept.
@@ -142,7 +142,22 @@ test("dirty-keeps-branch", () => {
 
 // A unit whose PR is not merged keeps its worktree, local branch and remote branch.
 test("unmerged-pr-deletes-nothing", () => {
-  assert.fail("placeholder: not implemented");
+  const { repo, branch } = publishRun({ approve: false });
+  const worktree = readUnitRecord(repo).worktree;
+  const root = { dir: repo.rootDir };
+  git(root, "push", "-q", "origin", branch);
+  const remoteTipBefore = remoteRef(repo, `refs/heads/${branch}`);
+  assert.notEqual(remoteTipBefore, null, "the unit branch is on the remote before clean-up");
+  const gh = installGhShim();
+  const open = viewEnv({ head: branch, base: "main", state: "OPEN" });
+
+  const result = pbWithEnv(repo, gh.env(open), "unit", "cleanup");
+
+  assert.equal(result.code, 0, `pb unit cleanup with an unmerged PR: ${result.stderr}`);
+  assert.equal(existsSync(worktree), true, "the unmerged unit's worktree is kept");
+  assert.equal(git(root, "branch", "--list", "--format=%(refname:short)", branch), branch, "the local branch is kept");
+  assert.equal(remoteRef(repo, `refs/heads/${branch}`), remoteTipBefore, "the remote branch is kept at the same tip");
+  assert.equal(existsSync(join(repo.dir, ".pairingbuddy", "run", "unit.json")), true, "the unit is not closed");
 });
 
 // Clean-up never force-removes a worktree or force-deletes a branch to get past a refusal; the refusal is reported.
