@@ -590,6 +590,13 @@ export function runUnfixedFindings(dir, ledger, contract) {
     .flatMap((stage) => unfixedRealFindings(dir, stage, ledger));
 }
 
+// The unit question a ticked task's unfixed review problems become (pb status carries them; the question recovery rebuilds it).
+export const carriedReviewDoubt = (ledger, left) => ({
+  step: "the final review",
+  ambiguity: `${taskTitle(ledger.task) || "A task"} was ticked done while its review had found ${left.length === 1 ? "a real problem" : `${left.length} real problems`} that no fix answered: ${left.map(findingGist).join("; ")}. Should they be reworked?`,
+  options: ["Rework them in this unit", "Leave them as they are"],
+});
+
 const UNFIXED_PREFIX = "the review left";
 const unfixedText = (left, where = "") => `${UNFIXED_PREFIX} ${counted(left.length, "real problem")} unfixed${where}: ${left.map(findingGist).join("; ")}`;
 

@@ -140,7 +140,7 @@ describe("answering a question for you", () => {
     const next = answerQuestion(asked, 2, "  Yes, drafts always.  ", "2026-11-26T10:00:00.000Z");
 
     assert.deepEqual(next.questions[1], { gate: "G:task-end", task: "Task 1: one", step: "a reviewer", ambiguity: "Doubt 2?", answer: "Yes, drafts always.", answeredAt: "2026-11-26T10:00:00.000Z" });
-    assert.deepEqual(openQuestions(next), { kept: [next.questions[0]], more: 0, count: 1 });
+    assert.deepEqual(openQuestions(next), { kept: [next.questions[0]], count: 1 });
   });
 });
 

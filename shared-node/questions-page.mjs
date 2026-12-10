@@ -64,7 +64,7 @@ const answeredItem = (question, n, unitName) => {
 // unit: the open unit record (run/unit.json), or null when none is open.
 export function renderQuestionsPage({ unit } = {}) {
   const questions = Array.isArray(unit?.questions) ? unit.questions : [];
-  const { more, count } = openQuestions(unit);
+  const { count } = openQuestions(unit);
   const numbered = questions.map((question, i) => ({ question, n: i + 1 }));
   const answeredCount = questions.filter(isAnswered).length;
   const settled = likelySettledQuestions(unit).length;
@@ -84,6 +84,6 @@ ${settled > 0 ? `<p>${escape(`${settled} probably settled: ${settled === 1 ? "it
 <ul>
 ${numbered.map(({ question, n }) => (isAnswered(question) ? answeredItem(question, n, unit?.unit) : openItem(question, n))).join("\n")}
 </ul>
-${more > 0 ? `<p class="facts">+${more} more, only counted: the report has their text</p>\n` : ""}</main>
+</main>
 </body></html>`;
 }

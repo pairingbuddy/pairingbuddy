@@ -406,7 +406,7 @@ describe("a unit left with questions kept only as a count gets them back", () =>
     const unit = unitOf(repo);
     assert.equal(Object.hasOwn(unit, "questionsMore"), false);
     assert.equal(unit.questions.length, 2);
-    for (const question of unit.questions) assert.match(question.ambiguity, /kept only as a count.*text is lost.*pb question add/s);
+    for (const question of unit.questions) assert.match(question.ambiguity, /only as a count.*text is lost.*pb question add/s);
     assert.deepEqual(status.questionsRecovered, { rebuilt: 0, lost: 2 });
     const answered = runPb(repo, ["human", "answer", "1", "Added", "again"]);
     assert.equal(answered.code, 0, answered.stderr);

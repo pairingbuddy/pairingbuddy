@@ -2,10 +2,6 @@
 // live in run/unit.json, so they outlive the task and the run that raised them, and G:publish asks them all at once before
 // the unit's pull request goes out. Pure, with no imports, so the mod can load it.
 
-// How many deferred doubts the unit keeps in full. The rest are counted in questionsMore; their text stays in the gate
-// records of the kept runs, where the report reads it.
-export const QUESTIONS_KEPT = 20;
-
 // A task's title: the first line of its plan text, without bold markers. The ledger keeps the task's whole text, and a
 // question names its task by title only; an old record with the whole text reads the same way.
 export const taskTitle = (task) => String(task ?? "").trim().split("\n")[0].replace(/\*\*/g, "").trim();
@@ -76,7 +72,8 @@ export function askedAgain(question, { step, ambiguity }) {
 const repeatOf = (questions, question) => (repeatCandidates({ questions }, question)[0]?.n ?? 0) - 1;
 
 // The unit with the gate's deferred doubts added, each with the gate and the task that raised it. A doubt that repeats an
-// open question joins it instead: the question counts how often it was asked.
+// open question joins it instead: the question counts how often it was asked. Every question is kept in full: a question
+// that exists only as a count can be neither shown nor answered, so none is ever only counted.
 export function addQuestions(unit, { gate, task, doubts }, { joinRepeats = true } = {}) {
   let kept = Array.isArray(unit.questions) ? unit.questions : [];
   const added = [];
@@ -88,19 +85,21 @@ export function addQuestions(unit, { gate, task, doubts }, { joinRepeats = true 
     else if (at < kept.length) kept = kept.map((q, i) => (i === at ? askedAgain(q, question) : q));
     else added[at - kept.length] = askedAgain(added[at - kept.length], question);
   }
-  const room = Math.max(0, QUESTIONS_KEPT - kept.length);
-  const more = (unit.questionsMore ?? 0) + Math.max(0, added.length - room);
-  return { ...unit, questions: [...kept, ...added.slice(0, room)], ...(more > 0 ? { questionsMore: more } : {}) };
+  return { ...unit, questions: [...kept, ...added] };
 }
+
+const same = (a, b) => String(a ?? "").trim() === String(b ?? "").trim();
+
+// A question holds a doubt when the doubt is its text, or one of the repeats joined to it (a note is "step: ambiguity").
+export const holdsDoubt = (question, ambiguity) => same(question.ambiguity, ambiguity) || (Array.isArray(question.notes) && question.notes.some((note) => String(note).trim().endsWith(String(ambiguity).trim())));
 
 const listed = (unit) => (Array.isArray(unit?.questions) ? unit.questions : []);
 const isAnswered = (question) => typeof question.answer === "string";
 
-// The questions still open on a unit: those kept in full and not yet answered, how many more were only counted, and the total.
+// The questions still open on a unit, those not yet answered, and how many. Only questions the unit lists count.
 export function openQuestions(unit) {
   const kept = listed(unit).filter((question) => !isAnswered(question));
-  const more = Number.isInteger(unit?.questionsMore) ? unit.questionsMore : 0;
-  return { kept, more, count: kept.length + more };
+  return { kept, count: kept.length };
 }
 
 // The unit once a task ended with its full suite passing: that task's open questions are marked probably settled, since
@@ -130,7 +129,7 @@ export function publishQuestions(unit) {
 }
 
 export function publishQuestionCount(unit) {
-  return publishQuestions(unit).length + openQuestions(unit).more;
+  return publishQuestions(unit).length;
 }
 
 // The unit with the human's answer on its question number n (1-based, as /pb-questions shows them). The question stays on the

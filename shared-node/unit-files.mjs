@@ -171,8 +171,8 @@ export function readPlanQuestions(root) {
 export function clearQuestionsInUnit(root) {
   const path = join(root, ".pairingbuddy", "run", "unit.json");
   if (!existsSync(path)) return;
-  const { questions, questionsMore, ...unit } = JSON.parse(readFileSync(path, "utf8"));
-  if (questions === undefined && questionsMore === undefined) return;
+  const { questions, ...unit } = JSON.parse(readFileSync(path, "utf8"));
+  if (questions === undefined) return;
   const plans = (questions ?? []).filter(({ gate }) => gate === "plan");
   if (plans.length > 0) unit.questions = plans;
   const temp = `${path}.${process.pid}.tmp`;

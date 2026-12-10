@@ -2,6 +2,7 @@
 // surface shows an entry another has already let go. An entry stops being current once it is answered, cleared,
 // superseded by a later event, or ended with its task; the report then lists it under a short "resolved" list instead.
 // Pure, with no node: imports, so the mod can load it.
+import { holdsDoubt } from "./questions.mjs";
 
 const listed = (unit) => (Array.isArray(unit?.questions) ? unit.questions : []);
 const isAnswered = (question) => typeof question?.answer === "string";
@@ -21,24 +22,18 @@ export function unitNeeds(unit) {
 // The line that stands for the probably settled questions wherever they are counted rather than asked one by one.
 export const settledLine = (count) => `${count} ${count === 1 ? "question is" : "questions are"} probably settled: the tasks that raised them ended with the full suite passing. Close them at once from /pb-questions.`;
 
-// What the pane, the band, pb status and the report count: every open question (the ones only counted included) and how
-// many of them are probably settled.
+// What the pane, the band, pb status and the report count: every open question the unit lists, and how many of them are
+// probably settled.
 export function questionCounts(unit) {
   const { ask, settled } = unitNeeds(unit);
-  const more = Number.isInteger(unit?.questionsMore) ? unit.questionsMore : 0;
-  return { open: ask.length + settled.length + more, settled: settled.length };
+  return { open: ask.length + settled.length, settled: settled.length };
 }
-
-const same = (a, b) => String(a ?? "").trim() === String(b ?? "").trim();
-
-// A question holds a doubt when the doubt is its text, or one of the repeats joined to it (a note is "step: ambiguity").
-const holds = (question, ambiguity) => same(question.ambiguity, ambiguity) || (Array.isArray(question.notes) && question.notes.some((note) => String(note).trim().endsWith(String(ambiguity).trim())));
 
 // Where a doubt an auto pass set aside stands, as its unit question says: "ask" while it is open, "settled" once a task
 // that ended green probably settled it, "answered" once the human answered it. A doubt the unit does not hold, or with
 // no unit known, is still asked.
 export function deferredStanding({ ambiguity }, unit) {
-  const question = listed(unit).find((each) => holds(each, ambiguity));
+  const question = listed(unit).find((each) => holdsDoubt(each, ambiguity));
   if (question === undefined) return "ask";
   if (isAnswered(question)) return "answered";
   return question.likelySettled === true ? "settled" : "ask";

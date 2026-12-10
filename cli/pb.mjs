@@ -16,7 +16,7 @@ import { repeatAfterPass, repeatingNode } from "../shared-node/repeat.mjs";
 import { gateFacts } from "../shared-node/gate-facts.mjs";
 import { baselineFailures, excusedByBaseline, judgedRecord, runKey } from "../shared-node/baseline.mjs";
 import { settleFlaky } from "../shared-node/flaky.mjs";
-import { GO_ON_WAIT, PUBLISH_GATE, answeredGate, findingGist, isHumanApproved, runUnfixedFindings, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, changedConfigs, defersDoubts, finalChecksDoubt, unitQuestionDoubts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, defersScope, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, typePassedOn, voidPublish } from "../shared-node/gates.mjs";
+import { GO_ON_WAIT, PUBLISH_GATE, answeredGate, carriedReviewDoubt, findingGist, isHumanApproved, runUnfixedFindings, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, changedConfigs, defersDoubts, finalChecksDoubt, unitQuestionDoubts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, defersScope, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, typePassedOn, voidPublish } from "../shared-node/gates.mjs";
 import { KINDS, LEDGER_VERSION, UNOWNED, isPublishRun, isRefreshRun, ownerAgeMs, seenRecently, LedgerRefused, LedgerShaMismatch, NoHandEdit, acceptLedger, readLedger, updateLedger, writeLedger } from "../shared-node/ledger.mjs";
 import { GitConfigRefused, baseBranch, defaultBranchOf, gitConfigPath, isBranchProtected, loadGitConfig, protectedBranches, readGitConfig, validateGitConfig } from "../shared-node/gitconf.mjs";
 import { doctorWarnings } from "../shared-node/git-doctor.mjs";
@@ -40,6 +40,7 @@ import { isHumanTitle, parsePlan, planStep, unitStates } from "../shared-node/pl
 import { checkCoverage, missingChecks } from "../shared-node/check-detect.mjs";
 import { shellWord } from "../shared-node/shell-word.mjs";
 import { findRunRoot } from "../shared-node/run-root.mjs";
+import { recoverCountedQuestions } from "../shared-node/question-recovery.mjs";
 import { HUMAN_WAIT_FILE, humanLinesIn } from "../shared-node/human-wait.mjs";
 import { UNIT_STALL_FILE, standingStall, standingUnitStall, stallReport } from "../shared-node/stall.mjs";
 import { unitReadyToPublish } from "../shared-node/next-unit.mjs";
@@ -1163,7 +1164,10 @@ function questionAdd(args) {
   if (!asNew) refuseLikelyRepeat(repeatCandidates(record, question));
   const added = addQuestions(record, { gate: question.gate, task: question.task, doubts: [{ step: question.step, ambiguity: text }] }, { joinRepeats: false });
   writeJsonAtomic(file, added);
-  return { ok: true, added: true, open: openQuestions(added).count };
+  // Its number, as /pb-questions shows it: added always means stored in full.
+  const n = added.questions.findLastIndex((q) => q.ambiguity === text && q.gate === question.gate) + 1;
+  if (n === 0) throw new Error("the question was not stored");
+  return { ok: true, added: true, n, open: openQuestions(added).count };
 }
 
 // The session said the doubt is open question n asked again: n counts it, and keeps its words as a note.
@@ -3411,8 +3415,7 @@ function carryUnfixedReviews(root) {
     if (isHumanApproved(ledger, "G:task-end")) continue;
     const left = runUnfixedFindings(join(runsDir, runId, "artifacts"), ledger, contract);
     if (left.length === 0) continue;
-    const ambiguity = `${taskTitle(ledger.task) || "A task"} was ticked done while its review had found ${left.length === 1 ? "a real problem" : `${left.length} real problems`} that no fix answered: ${left.map(findingGist).join("; ")}. Should they be reworked?`;
-    next = addQuestions(next, { gate: "G:task-end", task: ledger.task, doubts: [{ step: "the final review", ambiguity, options: ["Rework them in this unit", "Leave them as they are"] }] }, { joinRepeats: false });
+    next = addQuestions(next, { gate: "G:task-end", task: ledger.task, doubts: [carriedReviewDoubt(ledger, left)] }, { joinRepeats: false });
   }
   if (looked.length === 0) return;
   writeJsonAtomic(unitPath, { ...next, [CARRIED_REVIEWS]: [...carried, ...looked] });
@@ -5344,8 +5347,27 @@ async function main(argv) {
   const rest = argv.slice(name.split(" ").length);
   const job = process.env[JOB_ENV] === undefined && isLongVerb(name, rest) ? jobScope(name) : null;
   if (job !== null) return runJob(argv, job);
+  const recovered = recoverQuestionsInUnit();
   const result = await runVerb(name, rest);
-  console.log(result instanceof PlainText ? result.text : JSON.stringify(result));
+  const shown = recovered !== null && result !== null && typeof result === "object" && !(result instanceof PlainText) && !Array.isArray(result) ? { ...result, questionsRecovered: recovered } : result;
+  console.log(shown instanceof PlainText ? shown.text : JSON.stringify(shown));
+}
+
+// An older pb kept questions past 20 only as a count (unit.json questionsMore). Before any verb reads the unit, pb rebuilds
+// them from where it still holds their text, and turns the rest into questions saying their text is lost
+// (shared-node/question-recovery.mjs). Gives { rebuilt, lost } when it healed, else null; never stops the verb.
+function recoverQuestionsInUnit() {
+  try {
+    const root = findRunRoot(process.cwd());
+    if (root === null || !existsSync(unitPathOf(root))) return null;
+    const unit = JSON.parse(readFileSync(unitPathOf(root), "utf8"));
+    const healed = recoverCountedQuestions(root, unit, loadStages(PLUGIN_ROOT));
+    if (healed === null) return null;
+    writeJsonAtomic(unitPathOf(root), healed.unit);
+    return { rebuilt: healed.rebuilt, lost: healed.lost };
+  } catch {
+    return null;
+  }
 }
 
 // A stage's command ends in --call <key>: pb keeps what it printed and how it exited under that key, so the stage reads
