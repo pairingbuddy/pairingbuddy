@@ -22,7 +22,9 @@ test("host-auto-deletes-no-action", () => {
 
 // With host auto-delete off and cleanup.remote_branch delete, pb deletes the unit's remote branch.
 test("remote-delete-recorded", () => {
-  assert.fail("placeholder: not implemented");
+  const action = publish.remoteBranchAction({ hostDeletesHeadBranches: false, practice: "delete" });
+
+  assert.equal(action, "delete", "host auto-delete off and recorded practice delete: pb deletes the unit's remote branch");
 });
 
 // With cleanup.remote_branch keep, the remote branch is left.
