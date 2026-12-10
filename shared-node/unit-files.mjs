@@ -3,6 +3,7 @@ import { addQuestions, answerQuestion, openQuestions, QuestionRefused, REWORKS_P
 import { insertTaskInUnit } from "./plan-text.mjs";
 import { cpSync, existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { rootCheckoutOf } from "./unit-worktree.mjs";
 
 // The files that belong to one unit: its record and the PR draft's body and lint result.
 // home-repo.json and the leak files hold for one unit only (shared-node/repo-boundary.mjs, shared-node/leak-check.mjs).
@@ -78,11 +79,20 @@ function keptTasks(runsDir) {
   return [...tasks.values()].sort((a, b) => b.endedAt - a.endedAt);
 }
 
+// Kept runs live under the main checkout, also when the run's root is a linked worktree. A directory git does not know is its own root.
+const mainCheckoutOrSelf = (root) => {
+  try {
+    return rootCheckoutOf(root);
+  } catch {
+    return root;
+  }
+};
+
 // The test-config hash the human last accepted in this unit's kept runs: the acceptances are followed from the unit's own
 // hash, run by run in the order they ended, so only a chain that starts at the unit counts. Null when there is none. Runs
 // of other units never count.
 export function keptAcceptedConfigHash(root, unit) {
-  const runsDir = join(root, ".pairingbuddy", ...KEPT_RUNS);
+  const runsDir = join(mainCheckoutOrSelf(root), ".pairingbuddy", ...KEPT_RUNS);
   const key = keyOf(unit);
   if (key === null || !existsSync(runsDir)) return null;
   const acceptances = keptRecords(runsDir)
