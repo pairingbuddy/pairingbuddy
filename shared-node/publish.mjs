@@ -218,6 +218,15 @@ export const remoteCleanupSteps = ({ action, branch, base, childPrs = [] } = {})
   return [...retargets, { step: "delete", branch }];
 };
 
+// Runs the steps in order through runStep; stops at the first one that fails and reports it.
+export const runRemoteCleanupSteps = (steps, runStep) => {
+  for (const step of steps) {
+    const outcome = runStep(step);
+    if (!outcome.ok) return { ok: false, failed: step, message: outcome.message };
+  }
+  return { ok: true };
+};
+
 // git-config with the remote branch practice written to cleanup.remote_branch; the config passed in is not changed.
 export const recordRemoteBranchPractice = (gitConfig, practice) => ({
   ...gitConfig,
