@@ -17,6 +17,7 @@ import { graphFor, isStageActive, isStageUnstarted, loadStages, nextAttempt, nex
 import { disguisesPb, pbInvocations, pbWithEnvironment } from "./shell-calls.mjs";
 import { shellWord } from "./shell-word.mjs";
 import { STAGE_STOP_REASONS } from "./stop-codes.mjs";
+import { cleanAttemptLedger } from "./attempt-start.mjs";
 import { SHIM_DIR, VERB_CLASSES, classOf, humanCommand, isHelpLine, matchVerb, shaMismatchRemedy } from "./verbs.mjs";
 
 // Strips the quoting a shell removes before it reads words.
@@ -314,12 +315,22 @@ function scriptDenial(stage, called, scripts) {
   return null;
 }
 
+// An allowed start begins its attempt from the last commit (shared-node/attempt-start.mjs): what the run left uncommitted
+// is put away and only committed cycle records carry over, in the same locked write that marks the stage. A start the
+// gate refuses touches nothing.
 function startStage(ledgerPath, stage, graph, payload, scripts) {
   const { tool_input: toolInput } = payload;
   updateLedger(ledgerPath, (ledger) => {
     const reason = stageDenial(stage, ledger, graph, toolInput, scripts);
     if (reason) throw new Denied(reason);
-    return { ...withSession(ledger, payload), stage: { name: stage, status: "active", runId: null, attempt: toolInput.args.attempt, scriptHash: bundleHash(stage), startedAt: new Date().toISOString() } };
+    const attempt = toolInput.args.attempt;
+    let clean;
+    try {
+      clean = cleanAttemptLedger(graph.root, ledger, { stage, attempt });
+    } catch (e) {
+      throw new Denied(`Cannot start ${workflowName(stage)} from the last commit: pb could not put away what the run left uncommitted (${e.message}). Run git status, then pb status, and report it to the human.`);
+    }
+    return { ...withSession(clean, payload), stage: { name: stage, status: "active", runId: null, attempt, scriptHash: bundleHash(stage), startedAt: new Date().toISOString() } };
   });
 }
 

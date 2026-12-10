@@ -178,8 +178,9 @@ export function validateLedger(ledger) {
     guidance: [isObject, "an object"],
     // The dirty paths the run accounts as no step's change, with their blobs (shared-node/leftovers.mjs); at null: too many to keep.
     tree: [(x) => isObject(x) && (x.at === null || (isObject(x.at) && Object.values(x.at).every(isNonEmptyString))), "{ at: null or an object of path to blob }"],
-    // What pb put away of its own given-up stage attempts, each kept under a rollback ref (cli/pb.mjs putAwayGivenUp).
-    leftovers: [(x) => Array.isArray(x) && x.every((entry) => isObject(entry) && isNonEmptyString(entry.ref) && Array.isArray(entry.paths) && entry.paths.every(isString) && Array.isArray(entry.from) && entry.from.every(isString) && Number.isInteger(entry.seq)), "an array of { ref, paths, from, seq }"],
+    // What an attempt's clean start put away (shared-node/attempt-start.mjs); entries from before it name the given-up keys (from).
+    leftovers: [(x) => Array.isArray(x) && x.every((entry) => isObject(entry) && isNonEmptyString(entry.ref) && Array.isArray(entry.paths) && entry.paths.every(isString) && Number.isInteger(entry.seq)
+      && ((isNonEmptyString(entry.stage) && Number.isInteger(entry.attempt)) || (Array.isArray(entry.from) && entry.from.every(isString)))), "an array of { stage, attempt, ref, paths, seq }"],
   }, errors, { optional: ["humanCommits", "finalChecks", "acceptances", "configAcceptances", "checkpoints", "runId", "gitConfigHash", "configApproval", "lenses", "fixes", "voidedGates", "gateWaits", "permissionWaits", "stopWaits", "idleWaits", "stalls", "heldComment", "sentBack", "guidance", "tree", "leftovers"] });
   if (!isObject(ledger)) return { valid: false, errors };
 

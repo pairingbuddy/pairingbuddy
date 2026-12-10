@@ -982,14 +982,13 @@
       }
     },
     "leftovers": {
-      "description": "What pb put away of its own given-up stage attempts (failed, or replaced by a later attempt): changes made during the run, uncommitted, that only such an attempt's returns listed. Each kept under a rollback ref, never asked of the human.",
+      "description": "What pb put away when a stage attempt started from the last commit (shared-node/attempt-start.mjs): every change made during the run and still uncommitted, kept under a rollback ref (git diff HEAD <ref> shows it). The human's changes from before the run (tree.at) are never in it. Entries written before the clean start name the given-up attempt's keys in from instead of stage and attempt.",
       "type": "array",
       "items": {
         "type": "object",
         "required": [
           "ref",
           "paths",
-          "from",
           "seq"
         ],
         "properties": {
@@ -1010,9 +1009,29 @@
           },
           "seq": {
             "type": "integer"
+          },
+          "stage": {
+            "type": "string"
+          },
+          "attempt": {
+            "type": "integer",
+            "minimum": 1
           }
         },
-        "additionalProperties": false
+        "additionalProperties": false,
+        "anyOf": [
+          {
+            "required": [
+              "stage",
+              "attempt"
+            ]
+          },
+          {
+            "required": [
+              "from"
+            ]
+          }
+        ]
       }
     }
   }

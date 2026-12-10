@@ -144,7 +144,7 @@ test("real CLI: a docs commit refused on a suite that was green at the start sto
   assert.equal(readFileSync(join(repo.dir, "CHANGELOG.md"), "utf8"), "# Changelog\nkeep me\n", "the refused docs edit is put away");
 });
 
-test("real CLI: pb stage fail puts away the edits a refused docs step left (an older pb's leftovers), so the restart starts clean", async () => {
+test("real CLI: the next attempt starts with the edits a refused docs step left put away", async () => {
   const { repo } = await builtThenBroken(NO_MEND);
   writeFileSync(join(repo.dir, "CHANGELOG.md"), "# Changelog\n");
   git(repo.dir, "add", "CHANGELOG.md");
@@ -157,14 +157,16 @@ test("real CLI: pb stage fail puts away the edits a refused docs step left (an o
   writeFileSync(join(repo.dir, "CHANGELOG.md"), "# Changelog\n\n- left behind\n");
   writeFileSync(join(repo.dir, ".pairingbuddy", "run", "task", "last-refusal.json"), JSON.stringify({ stage: "code-safety-net", attempt: 1, step: "docs", item: null, key, count: 1, text: "the tests failed, so nothing was committed.", summary: "the tests failed" }));
 
-  const failed = pb(repo, "stage", "fail");
+  pb(repo, "stage", "fail");
+  startNamed(repo);
 
-  assert.deepEqual(failed.putAway?.paths, ["CHANGELOG.md"], JSON.stringify(failed));
+  const kept = repo.ledger().leftovers.at(-1);
+  assert.deepEqual(kept.paths, ["CHANGELOG.md"]);
   assert.equal(readFileSync(join(repo.dir, "CHANGELOG.md"), "utf8"), "# Changelog\n");
-  assert.match(git(repo.dir, "diff", "HEAD", failed.putAway.ref, "--", "CHANGELOG.md"), /\+- left behind/);
+  assert.match(git(repo.dir, "diff", "HEAD", kept.ref, "--", "CHANGELOG.md"), /\+- left behind/);
 });
 
-test("real CLI: pb stage fail leaves the tree as it is when the attempt's last refusal was not a docs step's", async () => {
+test("real CLI: pb stage fail itself leaves the tree as it is: the next attempt's start is what puts edits away", async () => {
   const { repo } = await builtThenBroken(NO_MEND);
   startNamed(repo);
   writeFileSync(join(repo.dir, "src.mjs"), "the change\n// the human's own edit\n");
