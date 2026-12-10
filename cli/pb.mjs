@@ -31,7 +31,7 @@ import { questionCounts } from "../shared-node/needs-you.mjs";
 import { QuestionRefused, addQuestions, taskTitle, answeredQuestions, askedAgain, likelySettledQuestions, markLikelySettled, openQuestions, repeatCandidates } from "../shared-node/questions.mjs";
 import { SPIKE_SETUP_FILE, UnitConfigRefused, abandonRun, planQuestionsPathOf, readPlanQuestions, acceptConfigInUnit, pinGitConfigInUnit, answerQuestionInUnit, clearQuestionsInUnit, closeLikelySettledInUnit, settleQuestionInUnit, closeUnit, deferQuestionsInUnit, takePlanQuestions, endRun, keepRun, KEPT_RUNS, keptAcceptedConfigHash, unitIsOpen } from "../shared-node/unit-files.mjs";
 import { OUTPUT_MAX_BUFFER } from "../shared-node/output-buffer.mjs";
-import { CHANGED_FILE, CORPUS_FILE, GIT_ENV, SUBJECT_DIFF_FILE, boundDiff, buildCorpus, changedArgv, namedFiles, nearestFiles, parseChanged, parseTracked, repoRelative, subjectDiffArgv, subjectStatArgv, trackedFilesArgv } from "../shared-node/snapshot.mjs";
+import { CHANGED_FILE, CORPUS_FILE, GIT_ENV, SUBJECT_DIFF_FILE, SUBJECT_PIECES_DIR, buildCorpus, changedArgv, namedFiles, nearestFiles, parseChanged, parseTracked, piecePath, repoRelative, cycleBaseOf, reviewBaseOf, subjectDiffArgv, subjectIndex, subjectPieces, subjectStatArgv, trackedFilesArgv } from "../shared-node/snapshot.mjs";
 import { RollbackRefused, pathsOfCommit, removeCreated, rollbackCommitted, rollbackUncommitted } from "../shared-node/rollback.mjs";
 import { normalizeApproach } from "../shared-node/mistake-check.mjs";
 import { parseFixNotes, rollbackHeading } from "../shared-node/fix-notes.mjs";
@@ -78,7 +78,7 @@ const RUN_OPEN_KINDS = KINDS.filter((k) => k !== "refresh");
 // The one line each verb's usage error names, and what pb --help and pb <verb> --help print, so the two never drift.
 export const USAGE = {
   rollback: "pb rollback --from <key> | pb rollback --artifact --from <key>",
-  snapshot: "pb snapshot",
+  snapshot: "pb snapshot [--cycle <test_id>]",
   "unit open": "pb unit open --type <type> --slug <slug> [--branch <name>] [--plan <plan.md>]",
   "unit fix": "pb unit fix (with the pull request's branch checked out)",
   "unit status": "pb unit status",
@@ -4744,17 +4744,22 @@ const jsonText = (value) => JSON.stringify(value, null, 2) + "\n";
 function snapshot(args) {
   const root = toplevel();
   const subject = readPrSubjectOrRefuse(root);
-  assertNoArgs(args, "snapshot");
+  const cycle = args.length === 2 && args[0] === "--cycle" && KEY_TOKEN.test(args[1]) ? args[1] : null;
+  if (cycle === null) assertNoArgs(args, "snapshot");
   const git = (argv) => runGit(root, argv, { trim: false, env: GIT_ENV });
-  const diff = boundDiff(git(subjectDiffArgv(subject.baseSha)), git(subjectStatArgv(subject.baseSha)), subject.baseSha);
-  const changed = parseChanged(git(changedArgv(subject.baseSha)));
   const ledgerPath = ledgerPathOf(root);
   const ledger = existsSync(ledgerPath) ? readLedger(ledgerPath) : null;
+  // A task run reviews its own changes, a TDD cycle its own RED and GREEN; the PR (publish, refresh) and a snapshot outside
+  // a run review the whole unit.
+  // A cycle pb has no commit of reads the task's changes instead: a review step never stops the build over its subject.
+  const base = (cycle === null ? null : cycleBaseOf(ledger?.tests?.perTest?.[cycle])) ?? reviewBaseOf({ unit: subject, ledger });
+  const runDir = join(root, ".pairingbuddy", "run");
+  const { diff, pieces } = writeSubjectPieces(runDir, git(subjectDiffArgv(base)), () => git(subjectStatArgv(base)), `${base}..HEAD`);
+  const changed = parseChanged(git(changedArgv(base)));
   const tracked = parseTracked(git(trackedFilesArgv()));
   const nearest = nearestFiles(tracked, changed.map((c) => c.path));
   const named = namedFiles(tracked, ledger?.task);
   const paths = buildCorpus(insideRepo(root, [...inRepoDocs(root), ...conventionPaths(root), "CLAUDE.md", ...named, ...nearest]), (p) => existsSync(join(root, p)));
-  const runDir = join(root, ".pairingbuddy", "run");
   replaceFiles([[join(runDir, SUBJECT_DIFF_FILE), diff], [join(runDir, CHANGED_FILE), jsonText(changed)], [join(runDir, CORPUS_FILE), jsonText({ paths })]]);
   if (ledger !== null && ledger.stage.name !== "") recordUntrackedAtStart(ledgerPath, root, ledger.stage);
   const taskType = ledger === null ? null : ledger.taskType;
@@ -4762,7 +4767,21 @@ function snapshot(args) {
   // Said either way inside a run, so a relay that lost it reads as unread, never as a green suite.
   const atStage = ledger === null ? {} : { suiteRun: suiteRunAtStage(ledger), suiteRed: suiteRedAtStage(ledger) };
   // What the stage decides on comes before the path list, the longest part, which a runner is likeliest to cut short.
-  return { ok: true, taskType, rolledBack: ledger === null ? 0 : rolledBackCount(ledger, ledger.stage.name), cutPresent: ledger === null ? [] : cutTestRows(root, ledger), ...suite, ...atStage, paths };
+  return { ok: true, taskType, rolledBack: ledger === null ? 0 : rolledBackCount(ledger, ledger.stage.name), cutPresent: ledger === null ? [] : cutTestRows(root, ledger), ...suite, ...atStage, pieces, paths };
+}
+
+// The subject in pieces a reviewer reads whole, under run/subject/, replacing the last snapshot's. Returns the pieces' paths
+// and subject.diff's text: the diff itself when it is one piece, else an index naming each piece.
+function writeSubjectPieces(runDir, whole, statOf, range) {
+  const parts = subjectPieces(whole);
+  const paths = parts.map((_, i) => `.pairingbuddy/run/${piecePath(i + 1)}`);
+  const dir = join(runDir, SUBJECT_PIECES_DIR);
+  const temp = join(runDir, `${SUBJECT_PIECES_DIR}.${randomUUID()}.tmp`);
+  mkdirSync(temp, { recursive: true });
+  parts.forEach(({ text }, i) => writeFileSync(join(temp, piecePath(i + 1).slice(SUBJECT_PIECES_DIR.length + 1)), text));
+  rmSync(dir, { recursive: true, force: true });
+  renameSync(temp, dir);
+  return { diff: parts.length <= 1 ? whole : subjectIndex(parts, paths, statOf(), range), pieces: paths };
 }
 
 // A full suite this stage attempt ran is on record: the safety net runs it before its snapshot, so one missing means its

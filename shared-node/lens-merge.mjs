@@ -7,6 +7,22 @@ function tagFinding(lensName, finding, n) {
   return { ...finding, id: `${lensName}-${n + 1}`, ...(hasRule ? { blocking: true } : { blocking: false, severity: 'low' }) };
 }
 
+// A lens reads at most this many subject pieces in one call; a subject in more is split over parts of the lens.
+export const PIECES_PER_LENS = 4;
+
+// The pieces each part of a lens reads, in order, every piece in exactly one part. No pieces: one part, reading the subject as given.
+export function lensParts(pieces, perLens = PIECES_PER_LENS) {
+  if (pieces.length === 0) return [[]];
+  const parts = [];
+  for (let at = 0; at < pieces.length; at += perLens) parts.push(pieces.slice(at, at + perLens));
+  return parts;
+}
+
+// Part n (from 2) of a lens is named <lens>-part<n>, so its key, label and finding ids stay its own; the lens it is a part of
+// is the name without that suffix, which picks its fixer and its plain name.
+export const lensPartName = (name, n) => (n === 1 ? name : `${name}-part${n}`);
+export const lensOfPart = (name) => String(name).replace(/-part\d+$/, '');
+
 // The lens a finding came from: tagFinding's id rule (`<lens>-<n>`) read backwards. Keep the two together.
 export function lensOfFinding(finding) {
   return finding.id.replace(/-\d+$/, '');

@@ -377,6 +377,24 @@ test("code-safety-net-lens-prompts-name-the-snapshot-subject-diff-and-changed-fi
   }
 });
 
+// A subject pb cut into pieces: every lens is given its pieces and told to read each whole.
+test("code-safety-net-lens-prompts-carry-the-subject-pieces-the-snapshot-listed", async () => {
+  const pieces = [".pairingbuddy/run/subject/piece-01.diff", ".pairingbuddy/run/subject/piece-02.diff"];
+  const agent = async (prompt, { agentType }) => {
+    if (agentType === "pairingbuddy:runner") return { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, paths: ["CLAUDE.md"], taskType: "new_feature", pieces }) };
+    return agentType === "pairingbuddy:lens" ? { findings: [], pieces_read: pieces } : {};
+  };
+
+  const { calls } = await runStage(ARGS, agent);
+
+  const prompts = lensPrompts(calls);
+  assert.ok(prompts.length > 0, "the round spawns lenses");
+  for (const prompt of prompts) {
+    assert.deepEqual(JSON.parse(blockOf(prompt, "subject")).pieces, pieces, "each lens gets the pieces");
+    assert.match(prompt, /Read every one of those files whole/);
+  }
+});
+
 // Scenario: stage-wiring. code-safety-net and code-scenarios wire the fix loop and handle its stop reasons
 // Test case: safety-net-wires-commit-mode-agents
 const FIXERS = ["pairingbuddy:refactor-code", "pairingbuddy:refactor-tests"];

@@ -15,6 +15,11 @@
       "type": ["string", "null"],
       "description": "What the lens could not read or check, so the review does not cover it, or null. It goes to the report, never to the gate"
     },
+    "pieces_read": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "When the subject lists pieces: each piece you read whole, copied exactly. A piece left out is read again by another reviewer"
+    },
     "findings": {
       "type": "array",
       "items": {

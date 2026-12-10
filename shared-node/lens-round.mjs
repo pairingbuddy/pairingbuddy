@@ -9,7 +9,12 @@ import { ATTEMPT_CAP } from "./stop-codes.mjs";
 import { plural } from "./glance.mjs";
 
 // The plain name for an id, or the id with its dashes as spaces when there is none.
-const shownName = (id) => plainName(id) ?? id.replaceAll("-", " ");
+const lensShownName = (id) => plainName(id) ?? id.replaceAll("-", " ");
+// A part of a lens (<lens>-part<n>, when the subject was too big for one reader) shows as its lens and the part number.
+const shownName = (id) => {
+  const part = /^(.+)-part(\d+)$/.exec(id);
+  return part === null ? lensShownName(id) : `${lensShownName(part[1])}, part ${part[2]}`;
+};
 
 // The spawns whose label is known and names this stage, with their finished flag and start time.
 function stageLabels(spawns, stage) {

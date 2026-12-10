@@ -107,3 +107,8 @@ test("a reviewer may suggest up to three answers to its question, as ambiguity_o
   assert.ok(!violations(refuter, { ...verdict, ambiguity_options: ["0", "None"] }).some((v) => v.includes("ambiguity_options")), "the refuter too");
   assert.ok(!violations(light, { pb_key: "k", ambiguity: "q?", ambiguity_options: ["0"], not_checked: null, focus_changes: [], findings: [] }).some((v) => v.includes("ambiguity_options")), "and a light review");
 });
+
+test("a result may list the subject pieces it read whole, as strings", () => {
+  assert.deepEqual(violations(schema, { ...valid(), pieces_read: [".pairingbuddy/run/subject/piece-01.diff"] }), []);
+  assert.notDeepEqual(violations(schema, { ...valid(), pieces_read: [1] }), [], "a piece is a path");
+});

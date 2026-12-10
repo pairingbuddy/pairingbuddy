@@ -41,7 +41,8 @@ You have Read, Grep and Glob, and no Bash: the gate denies every other tool. Loo
 3. For each finding, give the rule it breaks (an empty string if no rule applies), its severity (`high`, `medium` or `low`), a title (the gist in at most 60 characters, like the first line of a commit message: the reader sees it first and reads the claim only for detail), the claim (what is wrong, in one or two sentences, grounded in evidence you read) and where it is (a file path with an optional line, or the subject item).
 4. `ambiguity` is only a question a human must answer before the work can be trusted, phrased as a question, such as what the task wants where it does not say. An explanation of a finding goes in the finding, never in `ambiguity`. Write it to the human in plain words, with no internal terms (corpus, subject, lens, hunk, focus). Otherwise use null. When the question has likely answers, give up to three of them, each a few words, in `ambiguity_options`, so the human can pick one; leave the field out otherwise.
 5. What you could not read or check goes in `not_checked`, never in `ambiguity`: a file you did not read, a corpus given as `none`, a claim you could not verify. Say it in plain words. Otherwise use null.
-6. Light review only (when `<focuses>` is given instead of `<lens>`): you may add a focus from `<catalog>` or drop a given one, only with a stated reason, and keep at most two focuses. Record each change in `focus_changes` and tag each finding with its focus.
+6. When the `<subject>` lists `pieces`, the change is cut into those files, each small enough to read whole. Read every one whole with Read, and list each piece you read whole in `pieces_read`, copied exactly. A piece you leave out is read again by another reviewer.
+7. Light review only (when `<focuses>` is given instead of `<lens>`): you may add a focus from `<catalog>` or drop a given one, only with a stated reason, and keep at most two focuses. Record each change in `focus_changes` and tag each finding with its focus.
 
 ## Output
 
@@ -53,6 +54,7 @@ For a lens review (`<lens>` given), return the result as your StructuredOutput w
   "ambiguity": "string or null (only a question a human must answer before the work can be trusted, phrased as a question, in plain words, with no internal terms, or null)",
   "ambiguity_options": ["string (optional: up to three short answers you suggest for your question; leave the field out when you have none)"],
   "not_checked": "string or null (what you could not read or check, in plain words)",
+  "pieces_read": ["string (only when the subject lists pieces: each piece you read whole, copied exactly)"],
   "findings": [
     {
       "rule": "string (rule the finding breaks, may be empty)",

@@ -84,7 +84,7 @@ if (cutPresent.length > 0) {
   if (snapshot.stopped) return snapshot.stopped;
   cutSpawns += 1;
 }
-const { paths: corpus, taskType, rolledBack, suiteRed } = snapshot;
+const { paths: corpus, taskType, rolledBack, suiteRed, pieces } = snapshot;
 
 // A red suite before the first fix means the build left a test failing, and every fix would fail on it. pb stage back
 // reruns the build, whose finish opens the failing tests again. With no build to rerun (pb refuses), the stage stops.
@@ -113,6 +113,7 @@ const lensResult = await lensAttack({
   priorRollbacks: rolledBack,
   corpus,
   subject: { subject_diff: '.pairingbuddy/run/subject.diff', changed: '.pairingbuddy/run/changed.json' },
+  pieces,
   schema: LENS_SCHEMA,
   refuterSchema: REFUTER_SCHEMA,
   checkSchema: COURSE_VERDICT_SCHEMA,
