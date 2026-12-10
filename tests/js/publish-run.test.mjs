@@ -12,7 +12,7 @@ import { updateLedger, validateLedger } from "../../shared-node/ledger.mjs";
 import { readRun } from "../../shared-node/next-action.mjs";
 import { pbCommand } from "../../shared-node/verbs.mjs";
 import { makeRepo, pb, pbWithEnv, pushFromSecondClone, ROOT } from "./cli-repo-fixture.mjs";
-import { FAKE_PR_URL, installGhShim } from "./gh-shim-fixture.mjs";
+import { FAKE_PR_URL, installGhShim, viewEnv } from "./gh-shim-fixture.mjs";
 import { REFUSED, evalGate, git, gitConfigPath, keepLocalThroughTap, readUnitRecord, unitFile } from "./publish-fixture.mjs";
 import {
   CONTEXT, TASK, changeLedger, changeUnit, endedTaskUnit, ledgerFile, localRefs, makePrivateRefs, openRun, privateRefsOf, publishRun, publishUnit,
@@ -625,17 +625,20 @@ test("branch-stays-after-removal", () => {
 });
 
 test("dirty-worktree-kept-and-reported", () => {
-  const { repo } = publishRun({ approve: false });
+  const { repo, branch } = publishRun({ approve: false });
   const worktree = readUnitRecord(repo).worktree;
   writeFileSync(join(worktree, "uncommitted.txt"), "work in progress\n");
   const gh = installGhShim();
-  const { question } = evalGate(repo);
+  const merged = viewEnv({ head: branch, base: "main", state: "MERGED" });
 
-  const said = runTap(repo, recordedAnswer(repo, question, "keep local"), gh.env(), { prints: true });
+  const result = pbWithEnv(repo, gh.env(merged), "unit", "cleanup");
 
+  assert.equal(result.code, 0, `pb unit cleanup with a dirty worktree: ${result.stderr}`);
   assert.ok(existsSync(join(worktree, "uncommitted.txt")), "the dirty worktree and its file are kept");
-  assert.ok(said.includes(worktree), "the end result names the worktree path");
-  assert.match(said, /worktree.*dirty|dirty.*worktree/i, "the end result says the worktree was kept because it is dirty");
+  const said = JSON.parse(result.stdout);
+  assert.equal(said.result, "kept", "the clean-up reports the unit as kept");
+  assert.ok(JSON.stringify(said).includes(worktree), "the report names the worktree path");
+  assert.match(JSON.stringify(said), /worktree.*dirty|dirty.*worktree/i, "the report says the worktree was kept because it is dirty");
 });
 
 // Scenario: legacy-unit-keeps-working
