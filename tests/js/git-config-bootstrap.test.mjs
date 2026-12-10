@@ -498,6 +498,27 @@ test("read git config on a missing file refuses and writes no exclude entry", (t
   assert.equal(existsSync(join(root, ".gitignore")), false, "the read creates no .gitignore");
 });
 
-test("concurrent bootstrap loser adds no exclude entry", () => {
-  assert.fail("not implemented: concurrent bootstrap loser adds no exclude entry");
+test("concurrent bootstrap loser adds no exclude entry", (t) => {
+  const root = makeRoot(t);
+  initRepo(root);
+  const excludeFile = join(root, ".git", "info", "exclude");
+  const excludeBefore = readFileSync(excludeFile, "utf8");
+  const realGit = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+  const winnerFile = join(root, ".pairingbuddy", "git-config.json");
+  const shimDir = mkdtempSync(join(tmpdir(), "git-shim-"));
+  t.after(() => rmSync(shimDir, { recursive: true, force: true }));
+  // The shim plays the other process: on the worktree listing, which the bootstrap runs before it writes, it wins the race.
+  const shim = `#!/bin/sh\nif [ "$1" = "worktree" ] && [ ! -e "${winnerFile}" ]; then\n  mkdir -p "$(dirname "${winnerFile}")"\n  printf '{"worktree_root":"winner-trees"}\\n' > "${winnerFile}"\nfi\nexec "${realGit}" "$@"\n`;
+  writeFileSync(join(shimDir, "git"), shim, { mode: 0o755 });
+  const originalPath = process.env.PATH;
+  process.env.PATH = `${shimDir}:${originalPath}`;
+  t.after(() => {
+    process.env.PATH = originalPath;
+  });
+
+  const config = loadGitConfig(root);
+
+  assert.equal(config.worktree_root, "winner-trees", "the loser returns the config the winner wrote");
+  assert.equal(readFileSync(excludeFile, "utf8"), excludeBefore, "the loser adds no entry to the exclude file");
+  assert.equal(existsSync(join(root, ".gitignore")), false, "the loser creates no .gitignore");
 });
