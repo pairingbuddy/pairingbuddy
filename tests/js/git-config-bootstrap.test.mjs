@@ -39,7 +39,7 @@ test("first-use-writes-d21-defaults", (t) => {
   assert.deepEqual(config, withWorktreeRoot, "returned config equals the D21 defaults plus the default worktree_root");
   assert.ok(existsSync(file), "git-config.json was written on first use");
   assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), withWorktreeRoot, "written file holds the D21 defaults plus the default worktree_root");
-  assert.deepEqual(DEFAULTS, expected, "DEFAULTS export equals the D21 defaults");
+  assert.deepEqual(DEFAULTS, withWorktreeRoot, "DEFAULTS export equals the D21 defaults plus the default worktree_root");
 });
 
 test("existing-file-never-overwritten", (t) => {
