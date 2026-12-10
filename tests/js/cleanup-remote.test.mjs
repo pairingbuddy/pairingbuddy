@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { recordRemoteBranchPractice, remoteBranchAction } from "../../shared-node/publish.mjs";
 
 // Scenario remote-branch-practice: a remote branch is deleted only when the recorded practice says so, and never when the
 // host already deletes head branches on merge.
@@ -33,7 +34,16 @@ test("remote-practice-recorded-after-answer", () => {
 
 // Later runs follow the recorded practice without asking.
 test("remote-practice-recorded-followed-without-asking", () => {
-  assert.fail("not implemented: remote-practice-recorded-followed-without-asking");
+  const recordedDelete = recordRemoteBranchPractice({ pr: { base_branch: "main" } }, "delete");
+  const recordedKeep = recordRemoteBranchPractice({ pr: { base_branch: "main" } }, "keep");
+
+  const afterDelete = remoteBranchAction({ hostDeletesHeadBranches: false, practice: recordedDelete.cleanup.remote_branch });
+  const afterKeep = remoteBranchAction({ hostDeletesHeadBranches: false, practice: recordedKeep.cleanup.remote_branch });
+
+  assert.equal(afterDelete, "delete", "a recorded delete practice is followed without asking");
+  assert.equal(afterKeep, "none", "a recorded keep practice is followed without asking");
+  assert.notEqual(afterDelete, "ask", "a recorded delete practice never asks again");
+  assert.notEqual(afterKeep, "ask", "a recorded keep practice never asks again");
 });
 
 // A remote branch the host already removed does not fail clean-up.
