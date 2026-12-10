@@ -25,7 +25,9 @@ test("remote-delete-recorded", () => {
 
 // With cleanup.remote_branch keep, the remote branch is left.
 test("remote-keep-recorded", () => {
-  assert.fail("not implemented: remote-keep-recorded");
+  const action = remoteBranchAction({ hostDeletesHeadBranches: false, practice: "keep" });
+
+  assert.equal(action, "none", "host auto-delete off and recorded practice keep leaves the remote branch");
 });
 
 // With no recorded practice and host auto-delete off, bootstrap reports the practice as unknown to be identified from the
