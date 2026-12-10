@@ -23,6 +23,16 @@ function mainWithLinkedWorktree() {
   return { base, main, worktree };
 }
 
+const PUBLISH_SESSION = 'publish-session';
+
+// Writes one kept run (its ledger and kept.json) under a checkout's reports/runs folder.
+function writeKeptRun(checkout, runId, ledger, kept) {
+  const dir = join(checkout, '.pairingbuddy', 'reports', 'runs', runId);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'ledger.json'), JSON.stringify({ runId, ...ledger }));
+  writeFileSync(join(dir, 'kept.json'), JSON.stringify(kept));
+}
+
 test('keptAcceptedConfigHash reads acceptance from main checkout kept runs', (t) => {
   const { base, main, worktree } = mainWithLinkedWorktree();
   t.after(() => rmSync(base, { recursive: true, force: true }));
@@ -44,18 +54,13 @@ test('published plan lookup reads main checkout kept runs', (t) => {
   const plan = ['## Tasks', '', '### Tracer 1: Skeleton', '', '#### PR: First', '', 'PR: https://example.com/pr/1 branch: feat/first', '', '- [x] **Task 1: One**', '', '#### PR: Second', '', '- [ ] **Task 2: Two**', ''].join('\n');
   mkdirSync(join(worktree, 'docs'));
   writeFileSync(join(worktree, 'docs', 'plan.md'), plan);
-  const keptRunDir = (runId, ledger, kept) => {
-    const dir = join(main, '.pairingbuddy', 'reports', 'runs', runId);
-    mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, 'ledger.json'), JSON.stringify({ runId, ...ledger }));
-    writeFileSync(join(dir, 'kept.json'), JSON.stringify(kept));
-  };
-  keptRunDir('wf_code', { kind: 'code', owner: { sessionId: null }, plan: { path: 'docs/plan.md', title: '' } }, { unit: 'feat/first abc123', endedAt: '2026-11-30T10:00:00Z' });
-  keptRunDir('wf_publish', { kind: 'publish', owner: { sessionId: 'publish-session' } }, { unit: 'feat/first abc123', endedAt: '2026-11-30T10:05:00Z', prUrl: 'https://example.com/pr/1' });
+  const unit = 'feat/first abc123';
+  writeKeptRun(main, 'wf_code', { kind: 'code', owner: { sessionId: null }, plan: { path: 'docs/plan.md', title: '' } }, { unit, endedAt: '2026-11-30T10:00:00Z' });
+  writeKeptRun(main, 'wf_publish', { kind: 'publish', owner: { sessionId: PUBLISH_SESSION } }, { unit, endedAt: '2026-11-30T10:05:00Z', prUrl: 'https://example.com/pr/1' });
 
-  const action = nextUnitAction(worktree, 'publish-session');
+  const action = nextUnitAction(worktree, PUBLISH_SESSION);
 
-  assert.match(action ?? '', /plan next docs\/plan\.md[\s\S]*Task 2: Two/, 'the publish run kept under the main checkout names the plan from the linked worktree root');
+  assert.match(action ?? '', /plan next docs\/plan\.md[^"]*, then open the run for its next task, "Task 2: Two"/, 'the publish run kept under the main checkout names the plan from the linked worktree root');
 });
 
 test('pb human reopen rebuilds spike from main checkout kept runs', () => {
