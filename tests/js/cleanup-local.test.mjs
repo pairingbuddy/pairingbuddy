@@ -162,5 +162,20 @@ test("unmerged-pr-deletes-nothing", () => {
 
 // Clean-up never force-removes a worktree or force-deletes a branch to get past a refusal; the refusal is reported.
 test("no-force-delete-of-unmerged-commits", () => {
-  assert.fail("placeholder: not implemented");
+  const { repo, branch } = publishRun({ approve: false });
+  const worktree = readUnitRecord(repo).worktree;
+  const root = { dir: repo.rootDir };
+  git(root, "worktree", "lock", "--reason", "held by a person", worktree);
+  const gh = installGhShim();
+  const merged = viewEnv({ head: branch, base: "main", state: "MERGED" });
+
+  const result = pbWithEnv(repo, gh.env(merged), "unit", "cleanup");
+
+  assert.equal(result.code, 0, `pb unit cleanup with a worktree git refuses to remove: ${result.stderr}`);
+  const report = JSON.parse(result.stdout);
+  assert.equal(report.result, "kept", "the refusal leaves the unit kept, not cleaned");
+  assert.match(report.reason, /git would not remove it/, "the refusal is reported with git's own reason");
+  assert.equal(existsSync(worktree), true, "the locked worktree is not force-removed");
+  assert.equal(git(root, "branch", "--list", "--format=%(refname:short)", branch), branch, "the local branch is not force-deleted");
+  assert.equal(existsSync(join(repo.dir, ".pairingbuddy", "run", "unit.json")), true, "the unit is not closed");
 });
