@@ -13,8 +13,6 @@ import { withIntake } from './ledger-fixture.mjs';
 import { installPrePushHook, publishRun, publishUnit } from './publishable-unit-fixture.mjs';
 import { SESSION } from './tap-fixture.mjs';
 
-const NOT_IMPLEMENTED = 'not implemented: placeholder for a linked-worktree kept-run reader';
-
 const sha256 = (text) => createHash('sha256').update(text).digest('hex');
 
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'ignore' });
@@ -187,6 +185,15 @@ test('publish run kept from linked worktree is named by next unit', (t) => {
   assert.match(action ?? '', /plan next docs\/plan\.md[^"]*, then open the run for its next task, "Task 2: Two"/, 'the publish run kept by pb publish is read from the linked worktree root and names the plan');
 });
 
-test('unregistered worktree root still resolves to main checkout for kept runs', () => {
-  throw new Error(NOT_IMPLEMENTED);
+test('unregistered worktree root still resolves to main checkout for kept runs', (t) => {
+  const { base, main, worktree } = mainWithLinkedWorktree();
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const unit = { branch: 'unit-branch', baseSha: 'abc123', configHash: 'hash-1' };
+  writeKeptRun(main, 'run-main', { configAcceptances: [{ seq: 1, oldHash: 'hash-1', newHash: 'hash-2' }] }, { unit: 'unit-branch abc123', endedAt: '2026-11-30T10:00:00Z' });
+  rmSync(join(main, '.git', 'worktrees'), { recursive: true });
+  assert.throws(() => execFileSync('git', ['rev-parse', '--git-common-dir'], { cwd: worktree, stdio: 'ignore' }), 'setup: git no longer knows the worktree');
+
+  const accepted = keptAcceptedConfigHash(worktree, unit);
+
+  assert.equal(accepted, 'hash-2', 'the kept run under the main checkout is found from the worktree git already unregistered');
 });
