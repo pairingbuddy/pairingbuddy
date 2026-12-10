@@ -7,7 +7,13 @@ import { recordRemoteBranchPractice, remoteBranchAction } from "../../shared-nod
 
 // When the host deletes head branches on merge, pb issues no remote delete whatever cleanup.remote_branch says.
 test("host-auto-deletes-no-action", () => {
-  assert.fail("not implemented: host-auto-deletes-no-action");
+  const withDelete = remoteBranchAction({ hostDeletesHeadBranches: true, practice: "delete" });
+  const withKeep = remoteBranchAction({ hostDeletesHeadBranches: true, practice: "keep" });
+  const withNoPractice = remoteBranchAction({ hostDeletesHeadBranches: true, practice: undefined });
+
+  assert.equal(withDelete, "none", "practice delete");
+  assert.equal(withKeep, "none", "practice keep");
+  assert.equal(withNoPractice, "none", "no practice recorded");
 });
 
 // With host auto-delete off and cleanup.remote_branch delete, pb deletes the unit's remote branch.
