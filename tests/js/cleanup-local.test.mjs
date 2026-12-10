@@ -7,8 +7,8 @@ import { join } from "node:path";
 import { prMergedOnHost } from "../../shared-node/publish.mjs";
 import { pbWithEnv } from "./cli-repo-fixture.mjs";
 import { installGhShim, viewEnv } from "./gh-shim-fixture.mjs";
-import { git, readUnitRecord } from "./publish-fixture.mjs";
-import { publishRun } from "./publishable-unit-fixture.mjs";
+import { git, readUnitRecord, unitFile } from "./publish-fixture.mjs";
+import { publishRun, setGitConfig } from "./publishable-unit-fixture.mjs";
 
 // Scenarios merged-detection, local-cleanup and dirty-and-unmerged-safety: pb sees a unit's PR as merged from the host,
 // clean-up removes a clean merged unit's worktree and branch, and a dirty or unmerged unit is kept.
@@ -89,7 +89,21 @@ test("ignored-files-do-not-block", () => {
 
 // With cleanup.local false, a merged unit's worktree and branch are left and nothing is deleted.
 test("cleanup-local-off-leaves-all", () => {
-  assert.fail("not implemented: cleanup-local-off-leaves-all");
+  const { repo, branch } = publishRun({ approve: false });
+  const root = { dir: repo.rootDir };
+  const worktree = readUnitRecord(repo).worktree;
+  setGitConfig(repo, { cleanup: { local: false } });
+  const gh = installGhShim();
+  const merged = viewEnv({ head: branch, base: "main", state: "MERGED", mergeCommit: { oid: "squash123" } });
+
+  const result = pbWithEnv(repo, gh.env(merged), "unit", "cleanup");
+
+  assert.equal(result.code, 0, `pb unit cleanup with cleanup.local off: ${result.stderr}`);
+  assert.equal(JSON.parse(result.stdout).result, "kept", `the clean-up reports the unit as kept, stdout ${result.stdout}`);
+  assert.equal(existsSync(worktree), true, "the unit's worktree folder is still there");
+  assert.equal(git(root, "worktree", "list", "--porcelain").includes(`worktree ${worktree}`), true, "git still lists the worktree");
+  assert.notEqual(git(root, "branch", "--list", branch), "", "the local branch is not deleted");
+  assert.equal(existsSync(unitFile(repo)), true, "the unit stays open: its record is still there");
 });
 
 // Running clean-up again after it finished, with worktree and branch already gone, succeeds without error.
