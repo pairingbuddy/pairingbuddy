@@ -4762,6 +4762,7 @@ function snapshot(args) {
   const paths = buildCorpus(insideRepo(root, [...inRepoDocs(root), ...conventionPaths(root), "CLAUDE.md", ...named, ...nearest]), (p) => existsSync(join(root, p)));
   replaceFiles([[join(runDir, SUBJECT_DIFF_FILE), diff], [join(runDir, CHANGED_FILE), jsonText(changed)], [join(runDir, CORPUS_FILE), jsonText({ paths })]]);
   if (ledger !== null && ledger.stage.name !== "") recordUntrackedAtStart(ledgerPath, root, ledger.stage);
+  if (ledger !== null && ledger.stage.name !== "" && cycle === null) recordStageSubject(ledgerPath, ledger.stage, pieces);
   const taskType = ledger === null ? null : ledger.taskType;
   const suite = ledger !== null && isPublishRun(ledger) ? { suiteMissing: suiteMissingInRun(root, ledger) } : {};
   // Said either way inside a run, so a relay that lost it reads as unread, never as a green suite.
@@ -4804,6 +4805,16 @@ function suiteMissingInRun(root, ledger) {
 const MAX_UNTRACKED_BASELINE = 1000;
 
 // The untracked files present as the stage starts, so a rollback can remove the ones a fix creates and leave these be.
+// The pieces this stage attempt's review reads, one record per attempt (the last snapshot's): the stage report, the pane and
+// the HTML report rebuild the review's coverage record (pieceCoverage) from them and the reviewers' pieces_read. A cycle's
+// light review is not recorded: its coverage is in its own lightReviews entry.
+function recordStageSubject(ledgerPath, { name, attempt }, pieces) {
+  updateLedger(ledgerPath, (current) => {
+    const others = (current.subjects ?? []).filter((one) => !(one.stage === name && one.attempt === attempt));
+    return { ...current, subjects: [...others, { stage: name, attempt, pieces }] };
+  });
+}
+
 function recordUntrackedAtStart(ledgerPath, root, { name, attempt }) {
   const paths = untrackedFiles(root);
   updateLedger(ledgerPath, (current) => {

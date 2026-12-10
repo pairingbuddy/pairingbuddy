@@ -4,7 +4,7 @@ import { parseKey, buildFindingId } from "./keys.mjs";
 import { readLabel } from "./labels.mjs";
 import { plainName } from "./plain-names.mjs";
 import { MAX_FIX_UNDOS } from "./limits.mjs";
-import { acceptVerdict, lensOfFinding } from "./lens-merge.mjs";
+import { acceptVerdict, lensOfFinding, lensOfPart, pieceCoverage, subjectPiecesAt } from "./lens-merge.mjs";
 import { ATTEMPT_CAP } from "./stop-codes.mjs";
 import { plural } from "./glance.mjs";
 
@@ -44,7 +44,22 @@ function keyedCalls(calls, { role, stage, attempt }) {
 }
 
 function lensReturns(calls, stage, attempt) {
-  return keyedCalls(calls, { role: "lens", stage, attempt }).map(({ key, input }) => ({ key, findings: Array.isArray(input.findings) ? input.findings : null }));
+  return keyedCalls(calls, { role: "lens", stage, attempt }).map(({ key, input }) => ({ key, findings: Array.isArray(input.findings) ? input.findings : null, piecesRead: input.pieces_read }));
+}
+
+// The lens states as the coverage record has them (pieceCoverage over the returns' pieces_read), for a subject in pieces:
+// a part whose retry read every piece it skipped is not shown as could not check (its retry shows), and a retry that still
+// left pieces unread is. With no pieces the states are as the spawns and returns say.
+function coveredStates(lenses, returned, pieces) {
+  if (pieces.length === 0) return lenses;
+  const byItem = new Map(returned.map((one) => [one.key.item, one]));
+  const readers = [...new Set(lenses.map(({ id }) => lensOfPart(id)))];
+  const coverage = pieceCoverage({ readers, pieces, resultOf: (name) => (byItem.has(name) ? { pieces_read: byItem.get(name).piecesRead } : null) });
+  const healed = new Set(coverage.healed);
+  const leftUnread = new Set(coverage.parts.filter(({ name, rerunOf }) => rerunOf !== undefined && coverage.answered.includes(name)).map(({ name }) => name));
+  return lenses
+    .filter((lens) => !(healed.has(lens.id) && lens.state === LENS_STATES.uncovered))
+    .map((lens) => (leftUnread.has(lens.id) && lens.state === LENS_STATES.returned ? { id: lens.id, name: lens.name, state: LENS_STATES.uncovered } : lens));
 }
 
 // The break lines fold at when too long for the pane; every joined line and fit's split use it.
@@ -369,7 +384,7 @@ export function lensRound({ ledger, calls: allCalls = [], spawns: allSpawns = []
   const findings = light ? worded : samePlaceFindings(worded, ended);
   return {
     stage: shownName(stage),
-    lenses: lensStates(spawned, returned, nameOf),
+    lenses: light ? lensStates(spawned, returned, nameOf) : coveredStates(lensStates(spawned, returned, nameOf), returned, subjectPiecesAt(ledger, current)),
     findings,
     counts: verdictCounts(findings),
     fixes,
