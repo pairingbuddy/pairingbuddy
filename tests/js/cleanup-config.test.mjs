@@ -62,7 +62,17 @@ test("schema-rejects-cleanup-tracker-convention-string", () => {
 
 // With no cleanup key in git-config, local clean-up is on; cleanup.local false turns it off.
 test("cleanup-local-default-on", () => {
-  assert.fail("not implemented: cleanup-local-default-on");
+  const root = mkdtempSync(join(tmpdir(), "cleanup-config-"));
+  try {
+    mkdirSync(join(root, ".pairingbuddy"));
+    writeFileSync(join(root, ".pairingbuddy", "git-config.json"), JSON.stringify({}));
+
+    const config = readGitConfig(root);
+
+    assert.strictEqual(config.cleanup.local, true, "a git-config with no cleanup key reads cleanup.local as on");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test("cleanup-local-false-turns-off", () => {
