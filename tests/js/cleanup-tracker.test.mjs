@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { trackerCleanup } from "../../shared-node/publish.mjs";
+import * as publish from "../../shared-node/publish.mjs";
+
+const { trackerCleanup } = publish;
 
 // Scenario tracker-convention: closing a ticket or moving it to done follows a convention pb identifies or asks about once,
 // like branch_convention. pb has no tracker knowledge of its own.
@@ -20,5 +22,17 @@ test("tracker-convention-recorded-is-followed", () => {
 // With no recorded tracker convention, the clean-up result says to identify or ask once, and records the answer so later
 // runs do not ask again.
 test("tracker-convention-missing-asks-once", () => {
-  assert.fail("not implemented: tracker-convention-missing-asks-once");
+  const convention = { description: "Close the GitHub issue", examples: ["#12 closed"] };
+  const unrecorded = { cleanup: { local: true } };
+
+  const first = trackerCleanup(unrecorded);
+  const recorded = publish.recordTrackerConvention(unrecorded, convention);
+  const later = trackerCleanup(recorded);
+
+  assert.equal(first.action, "ask", "with no recorded convention the session identifies or asks once");
+  assert.deepEqual(recorded.cleanup.tracker_convention, convention, "the answer is written to cleanup.tracker_convention");
+  assert.equal(recorded.cleanup.local, true, "other cleanup keys are kept when the answer is recorded");
+  assert.equal(later.action, "follow", "later runs follow the recorded convention without asking again");
+  assert.deepEqual(later.convention, convention, "the recorded convention is the one surfaced");
+  assert.equal(unrecorded.cleanup.tracker_convention, undefined, "the config passed in is not changed");
 });
