@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { prMergedOnHost } from "../../shared-node/publish.mjs";
 import { pbWithEnv } from "./cli-repo-fixture.mjs";
 import { installGhShim, viewEnv } from "./gh-shim-fixture.mjs";
-import { git, readUnitRecord, unitFile } from "./publish-fixture.mjs";
+import { commitMore, git, readUnitRecord, unitFile } from "./publish-fixture.mjs";
 import { publishRun, remoteRef, setGitConfig } from "./publishable-unit-fixture.mjs";
 
 // Scenarios merged-detection, local-cleanup and dirty-and-unmerged-safety: pb sees a unit's PR as merged from the host,
@@ -173,5 +173,23 @@ test("unmerged-pr-deletes-nothing", () => {
 
 // Clean-up never force-removes a worktree or force-deletes a branch to get past a refusal; the refusal is reported.
 test("no-force-delete-of-unmerged-commits", () => {
-  assert.fail("not implemented: no-force-delete-of-unmerged-commits");
+  const { repo, branch } = publishRun({ approve: false });
+  const root = { dir: repo.rootDir };
+  const worktree = readUnitRecord(repo).worktree;
+  const mergedTip = git({ dir: worktree }, "rev-parse", "HEAD");
+  commitMore({ dir: worktree }, "after-the-merge");
+  const unmergedTip = git({ dir: worktree }, "rev-parse", "HEAD");
+  assert.notEqual(unmergedTip, mergedTip, "the unit's branch holds a commit the host's merge did not include");
+  assert.equal(git({ dir: worktree }, "status", "--porcelain"), "", "the worktree is clean, so only the unmerged commit stands in the way");
+  const gh = installGhShim();
+  const merged = viewEnv({ head: branch, base: "main", state: "MERGED", mergeCommit: { oid: "squash123" }, headRefOid: mergedTip });
+
+  const result = pbWithEnv(repo, gh.env(merged), "unit", "cleanup");
+
+  assert.equal(result.code, 0, `pb unit cleanup with a commit the merge did not include: ${result.stderr}`);
+  const out = JSON.parse(result.stdout);
+  assert.equal(out.result, "kept", `the clean-up reports the unit as kept, stdout ${result.stdout}`);
+  assert.ok(out.reason.includes(branch), `the refusal is reported with the branch it keeps, reason ${out.reason}`);
+  assert.equal(git(root, "rev-parse", `refs/heads/${branch}`), unmergedTip, "the local branch is not force-deleted: it still holds the unmerged commit");
+  assert.equal(existsSync(unitFile(repo)), true, "the unit stays open: its record is still there");
 });
