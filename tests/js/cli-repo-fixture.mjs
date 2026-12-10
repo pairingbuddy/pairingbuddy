@@ -51,8 +51,8 @@ export function makeRepo({ ledger = {}, openTask = true, remote = false, configG
   writeFileSync(join(dir, "a.txt"), "a\n");
   git("add", "a.txt");
   if (remote) {
-    // worktrees/ is the entry the git-config bootstrap would add, so a pb command that creates git-config.json leaves the tree clean.
-    writeFileSync(join(dir, ".gitignore"), ".pairingbuddy/\nworktrees/\n");
+    // No worktrees/ entry: the git-config bootstrap excludes it through .git/info/exclude and leaves the tree clean.
+    writeFileSync(join(dir, ".gitignore"), ".pairingbuddy/\n");
     git("add", ".gitignore");
   }
   git("commit", "-q", "-m", "seed");
