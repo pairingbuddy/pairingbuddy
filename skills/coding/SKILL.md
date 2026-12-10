@@ -348,6 +348,12 @@ Do this before the first `pb unit open` when `.pairingbuddy/git-config.json` is 
 
 When `branch_convention` is set, name each unit's branch by it yourself and pass the name with `pb unit open --branch <name>`; `pb unit open` refuses a name that fails its `pattern` and says what the convention expects. When the checkout is already on a branch made for this work (a worktree cut from the base, with no commits of its own), pass that branch's name: `pb unit open` adopts it rather than making a second branch. When the convention needs a value for the unit that you cannot derive from the task, the plan or the repo, ask the human for it before `pb unit open`, once per unit.
 
+### Clean up after a unit's PR merges
+
+When the host shows a unit's PR merged (squash and rebase merges count), run `pb unit cleanup`. Local clean-up follows `cleanup.local`, on unless git-config turns it off: it removes the unit's worktree when clean (ignored files aside; a dirty one is kept and reported), deletes the local branch, prunes worktrees and closes the unit. Nothing unmerged is deleted.
+
+Remote clean-up respects the repo's practice. When the host already deletes head branches on merge, do nothing. Otherwise identify the repo's practice during the git-config bootstrap, or ask the human once, and record it as `cleanup.remote_branch` (`delete` or `keep`); follow it from then on. A stacked child's PR is retargeted before its parent's branch is deleted. Anything outside git hosting (closing a ticket, moving it to done) follows a convention you identify or ask about once, like `branch_convention`; pb has no tracker knowledge of its own.
+
 ### State File Management
 
 1. At cycle start, verify `.pairingbuddy/` is in `.gitignore`
