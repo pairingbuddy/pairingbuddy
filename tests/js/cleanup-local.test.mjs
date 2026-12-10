@@ -126,7 +126,18 @@ test("cleanup-is-idempotent", () => {
 // When the worktree is kept as dirty, the local branch is not deleted either, since git refuses to delete a branch
 // checked out in a worktree.
 test("dirty-keeps-branch", () => {
-  assert.fail("placeholder: not implemented");
+  const { repo, branch } = publishRun({ approve: false });
+  const worktree = readUnitRecord(repo).worktree;
+  const root = { dir: repo.rootDir };
+  writeFileSync(join(worktree, "uncommitted.txt"), "work in progress\n");
+  const gh = installGhShim();
+  const merged = viewEnv({ head: branch, base: "main", state: "MERGED" });
+
+  const result = pbWithEnv(repo, gh.env(merged), "unit", "cleanup");
+
+  assert.equal(result.code, 0, `pb unit cleanup with a dirty worktree: ${result.stderr}`);
+  assert.equal(existsSync(worktree), true, "the dirty worktree is kept");
+  assert.equal(git(root, "branch", "--list", "--format=%(refname:short)", branch), branch, "the local branch is not deleted either");
 });
 
 // A unit whose PR is not merged keeps its worktree, local branch and remote branch.
