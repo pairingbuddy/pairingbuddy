@@ -12,7 +12,7 @@ const UNIT = '.pairingbuddy/run/unit.json'
 const PLAN_QUESTIONS = '.pairingbuddy/run/plan-questions.json'
 
 type Question = { task?: unknown; step?: unknown; ambiguity?: unknown; answer?: unknown; options?: unknown }
-type UnitRecord = { unit?: unknown; questions?: Question[]; questionsMore?: unknown }
+type UnitRecord = { unit?: unknown; questions?: Question[] }
 
 const oneLine = (text: unknown) => String(text ?? '').replace(/\s+/g, ' ').trim()
 const isAnswered = (question: Question) => typeof question.answer === 'string'
@@ -78,7 +78,6 @@ async function writeQuestionsPage($: EngineInterface, unit: UnitRecord): Promise
 async function walk($: EngineInterface, unit: UnitRecord): Promise<string> {
   const questions = Array.isArray(unit.questions) ? unit.questions : []
   const open = questions.map((question, i) => ({ question, n: i + 1 })).filter(({ question }) => !isAnswered(question))
-  const more = Number.isInteger(unit.questionsMore) ? Number(unit.questionsMore) : 0
   let answered = 0
   for (const [i, { question, n }] of open.entries()) {
     let reply: string
@@ -93,7 +92,7 @@ async function walk($: EngineInterface, unit: UnitRecord): Promise<string> {
     if (!recorded.ok) return `Pairing Buddy: answered ${answered}, then question ${n} was not recorded: ${recorded.why}`
     answered++
   }
-  return `Pairing Buddy: answered ${answered} · ${open.length + more - answered} still open · /pb-questions to come back`
+  return `Pairing Buddy: answered ${answered} · ${open.length - answered} still open · /pb-questions to come back`
 }
 
 // The open questions a task that ended green probably settled.
@@ -115,8 +114,8 @@ async function closeAllSettled($: EngineInterface): Promise<string> {
 const ANSWER_NOW = 'Answer them now'
 const SEE_FIRST = 'See them all first'
 
+// Only questions the unit lists count: a question that is no more than a count could be neither shown nor answered.
 const openCount = (unit: UnitRecord) => (Array.isArray(unit.questions) ? unit.questions.filter(q => !isAnswered(q)).length : 0)
-  + (Number.isInteger(unit.questionsMore) ? Number(unit.questionsMore) : 0)
 
 // Words after the command pick the menu's choice: "answer now" walks the questions, "see all" opens the page.
 const SAYS_ANSWER = /\banswer/i

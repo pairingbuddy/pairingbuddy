@@ -21,8 +21,8 @@ test("the header counts the open questions, names the unit, and says how to answ
   const html = renderQuestionsPage({ unit: { unit: "T1a Solo", questions: [question(1), question(2)], questionsMore: 3 } });
 
   const text = textOf(html);
-  assert.ok(text.includes("5 open · T1a Solo"), text);
-  assert.ok(text.includes("+3 more, only counted: the report has their text"), "those past the bound are counted");
+  assert.ok(text.includes("2 open · T1a Solo"), text);
+  assert.ok(!/only counted/.test(text), "no count of questions the page cannot show");
 });
 
 test("the page sends the human to the walk: one plain line, no per-question command, no button and no script", () => {

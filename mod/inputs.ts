@@ -63,7 +63,7 @@ export type Call = { agentId?: unknown; at?: string; input: Record<string, unkno
 // prUrl: the pull request the unit record names, once pb publish has opened it.
 // humanLeft: the unit's [HUMAN] tasks its plan still has unticked, which a person does before pb publishes the unit.
 // open: the unit record as unitStates reads it, to tell each plan unit's state.
-export type OpenUnit = { unit?: string; plan?: string; tracer?: string; tasks: { title: string; headSha?: string }[]; branch?: string; base?: string; commits?: string[]; questions?: unknown[]; questionsMore?: number }
+export type OpenUnit = { unit?: string; plan?: string; tracer?: string; tasks: { title: string; headSha?: string }[]; branch?: string; base?: string; commits?: string[]; questions?: unknown[] }
 // questions: how many doubts auto passes set aside for the human, waiting on the unit until G:publish asks them.
 // asked: every question the unit was ever given, answered or not, with the text of those kept in full, for the quiet notice.
 export type Unit = { key: string; taskStages: string[]; prUrl?: string; humanLeft?: string[]; open?: OpenUnit; questions?: number; likelySettled?: number; asked?: { count: number; texts: string[] } }
@@ -254,11 +254,11 @@ export function unitOf(file: unknown): Unit | null {
     unit: text(unit), plan: text(plan), tracer: text(tracer), tasks: named,
     branch, base: text(base), commits: Array.isArray(commits) ? commits.filter((sha): sha is string => typeof sha === 'string') : [],
   }
-  const { kept, more, count } = openQuestions(file)
-  // The questions ride on the open unit too, so the /pb-plan page lists them under it (bounded by QUESTIONS_KEPT).
-  if (count > 0) Object.assign(open, { questions: kept, ...(more > 0 ? { questionsMore: more } : {}) })
+  const { kept, count } = openQuestions(file)
+  // The questions ride on the open unit too, so the /pb-plan page lists them under it (the page bounds what it shows).
+  if (count > 0) Object.assign(open, { questions: kept })
   const listed = Array.isArray((file as { questions?: unknown }).questions) ? ((file as { questions: { ambiguity?: unknown }[] }).questions) : []
-  const asked = { count: listed.length + more, texts: listed.map(question => String(question?.ambiguity ?? '')) }
+  const asked = { count: listed.length, texts: listed.map(question => String(question?.ambiguity ?? '')) }
   // The open ones a task that ended green probably settled, which the human can close at once.
   const likelySettled = questionCounts(file).settled
   return { key: `${branch} ${String(baseSha)}`, taskStages: [...new Set(stages)], ...(typeof url === 'string' && url !== '' ? { prUrl: url } : {}), open, ...(count > 0 ? { questions: count } : {}), ...(likelySettled > 0 ? { likelySettled } : {}), ...(asked.count > 0 ? { asked } : {}) }

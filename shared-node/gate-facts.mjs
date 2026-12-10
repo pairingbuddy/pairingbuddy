@@ -24,6 +24,16 @@ function typeFacts(root, ledger) {
   return Object.fromEntries(Object.entries(facts).filter(([, value]) => value !== undefined));
 }
 
+// The final checks of the scenarios that stand in a run's artifacts folder, as G:scenarios shows them; undefined when none.
+export function standingFinalChecks(artifactsDir, ledger) {
+  try {
+    const key = standingScenariosKey(artifactsDir, ledger);
+    return key === null ? undefined : finalCheckRows(readReturn(artifactsDir, key)?.final_checks);
+  } catch {
+    return undefined;
+  }
+}
+
 function scenarioFacts(root, ledger) {
   const dir = artifactsDirOf(root);
   const key = standingScenariosKey(dir, ledger);
