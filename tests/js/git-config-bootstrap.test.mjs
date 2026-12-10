@@ -473,8 +473,15 @@ test("linked worktree root writes the exclude entry to the common exclude file",
   assert.equal(existsSync(join(linked, ".gitignore")), false, "no .gitignore is created in the linked worktree");
 });
 
-test("non git root bootstrap writes config and no gitignore", () => {
-  assert.fail("not implemented: non git root bootstrap writes config and no gitignore");
+test("non git root bootstrap writes config and no gitignore", (t) => {
+  const root = makeRoot(t);
+
+  const config = loadGitConfig(root);
+
+  assert.equal(config.worktree_root, DEFAULTS.worktree_root, "the returned config holds the default worktree_root");
+  assert.equal(existsSync(join(root, ".pairingbuddy", "git-config.json")), true, "git-config.json is written");
+  assert.equal(existsSync(join(root, ".gitignore")), false, "no .gitignore is created outside a git repo");
+  assert.equal(existsSync(join(root, ".git")), false, "no .git folder is created, so no exclude file exists");
 });
 
 test("read git config on a missing file refuses and writes no exclude entry", () => {
