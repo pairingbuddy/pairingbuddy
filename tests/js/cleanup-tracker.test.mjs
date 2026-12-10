@@ -13,9 +13,11 @@ test("tracker-convention-recorded-is-followed", () => {
 
   const result = publish.trackerCleanup(gitConfig);
 
-  assert.deepEqual(result.convention, convention, "the recorded convention is surfaced for the session to carry out");
-  assert.equal(result.action, "follow", "a recorded convention is followed, not asked about again");
-  assert.equal(result.command, undefined, "pb runs no tracker command of its own");
+  assert.deepEqual(
+    result,
+    { action: "follow", convention },
+    "the recorded convention is surfaced to follow, not asked about again, and carries nothing pb would run itself",
+  );
 });
 
 // With no recorded tracker convention, the clean-up result says to identify or ask once, and records the answer so later
