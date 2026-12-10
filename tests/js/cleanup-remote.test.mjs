@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { recordRemoteBranchPractice, remoteBranchAction } from "../../shared-node/publish.mjs";
+import { recordRemoteBranchPractice, remoteBranchAction, remoteBranchDeleteOutcome } from "../../shared-node/publish.mjs";
 
 // Scenario remote-branch-practice: a remote branch is deleted only when the recorded practice says so, and never when the
 // host already deletes head branches on merge.
@@ -72,5 +72,11 @@ test("remote-practice-recorded-followed-without-asking", () => {
 
 // A remote branch the host already removed does not fail clean-up.
 test("remote-delete-already-gone", () => {
-  assert.fail("not implemented: remote-delete-already-gone");
+  const alreadyGone = remoteBranchDeleteOutcome({ status: 1, stderr: "error: unable to delete 'unit': remote ref does not exist" });
+  const deleted = remoteBranchDeleteOutcome({ status: 0, stderr: "" });
+  const realFailure = remoteBranchDeleteOutcome({ status: 1, stderr: "fatal: could not read from remote repository" });
+
+  assert.deepEqual(alreadyGone, { ok: true, alreadyGone: true }, "a branch the host already removed does not fail clean-up");
+  assert.deepEqual(deleted, { ok: true, alreadyGone: false }, "a delete that worked is not reported as already gone");
+  assert.equal(realFailure.ok, false, "any other delete failure still fails clean-up");
 });
