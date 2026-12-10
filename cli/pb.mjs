@@ -3043,15 +3043,24 @@ function adoptHumanCommits(root, unit) {
   return adopted;
 }
 
+// Local clean-up is on unless git-config sets cleanup.local to false.
+function localCleanupOn(root) {
+  return loadGitConfigOrRefuse(root).cleanup?.local !== false;
+}
+
+function keptResult(reason) {
+  return { ok: true, result: "kept", reason };
+}
+
 // When the host shows the open unit's PR merged (a squash or rebase merge counts), removes its worktree from the root
 // checkout, deletes the local branch, prunes worktrees and closes the unit.
 async function unitCleanup() {
   const root = toplevel();
   const unit = readUnitOrRefuse(root);
   const rootCheckout = rootCheckoutOf(root);
-  if (loadGitConfigOrRefuse(root).cleanup?.local === false) return { ok: true, result: "kept", reason: "cleanup.local is off in git-config" };
+  if (!localCleanupOn(root)) return keptResult("cleanup.local is off in git-config");
   const view = viewPr(root, unit.branch, "so the merge could not be checked", prMergeCheckViewArgv(unit.branch));
-  if (!prMergedOnHost(view)) return { ok: true, result: "kept", reason: `the PR for ${unit.branch} is not merged` };
+  if (!prMergedOnHost(view)) return keptResult(`the PR for ${unit.branch} is not merged`);
   const warnings = removeUnitWorktree(rootCheckout, unit);
   runGit(rootCheckout, ["branch", "-D", unit.branch]);
   runGit(rootCheckout, ["worktree", "prune"]);
