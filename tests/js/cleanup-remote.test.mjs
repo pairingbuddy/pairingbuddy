@@ -57,6 +57,12 @@ test("remote-practice-recorded-after-answer", () => {
   assert.equal(recorded.cleanup.local, true, "the other cleanup keys are kept");
   assert.equal(recorded.branch_convention, "feat/{slug}", "the rest of git-config is kept");
   assert.equal(before.cleanup.remote_branch, undefined, "the config passed in is not changed");
+});
+
+// Later runs follow the recorded practice without asking.
+test("remote-practice-recorded-followed-without-asking", () => {
+  const recorded = publish.recordRemoteBranchPractice({ cleanup: { local: true } }, "delete");
+
   assert.equal(
     publish.remoteBranchAction({ hostDeletesHeadBranches: false, practice: recorded.cleanup.remote_branch }),
     publish.REMOTE_BRANCH_DELETE,
