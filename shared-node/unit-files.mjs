@@ -79,12 +79,15 @@ function keptTasks(runsDir) {
   return [...tasks.values()].sort((a, b) => b.endedAt - a.endedAt);
 }
 
-// Kept runs live under the main checkout, also when the run's root is a linked worktree. A directory git does not know is its own root.
+// Kept runs live under the main checkout, also when the run's root is a linked worktree. A directory git does not know
+// (git exits 128: not a repository) is its own root; any other failure, such as a missing git, is not hidden.
+const GIT_NOT_A_REPOSITORY = 128;
 const mainCheckoutOrSelf = (root) => {
   try {
     return rootCheckoutOf(root);
-  } catch {
-    return root;
+  } catch (e) {
+    if (e?.status === GIT_NOT_A_REPOSITORY) return root;
+    throw e;
   }
 };
 
