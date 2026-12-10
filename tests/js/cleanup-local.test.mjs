@@ -129,7 +129,24 @@ test("cleanup-is-idempotent", () => {
 // When the worktree is kept as dirty, the local branch is not deleted either, since git refuses to delete a branch
 // checked out in a worktree.
 test("dirty-keeps-branch", () => {
-  assert.fail("not implemented: dirty-keeps-branch");
+  const { repo, branch } = publishRun({ approve: false });
+  const root = { dir: repo.rootDir };
+  const worktree = readUnitRecord(repo).worktree;
+  writeFileSync(join(worktree, "uncommitted-work.txt"), "work not yet committed\n");
+  assert.notEqual(git({ dir: worktree }, "status", "--porcelain"), "", "the uncommitted file makes the worktree dirty");
+  const gh = installGhShim();
+  const merged = viewEnv({ head: branch, base: "main", state: "MERGED", mergeCommit: { oid: "squash123" } });
+
+  const result = pbWithEnv(repo, gh.env(merged), "unit", "cleanup");
+
+  assert.equal(result.code, 0, `pb unit cleanup with a dirty worktree: ${result.stderr}`);
+  const out = JSON.parse(result.stdout);
+  assert.equal(out.result, "kept", `the clean-up reports the unit as kept, stdout ${result.stdout}`);
+  assert.ok(out.reason.includes(worktree), `the dirty worktree is reported by its path, reason ${out.reason}`);
+  assert.equal(existsSync(join(worktree, "uncommitted-work.txt")), true, "the uncommitted file is still there");
+  assert.equal(git(root, "worktree", "list", "--porcelain").includes(`worktree ${worktree}`), true, "git still lists the worktree");
+  assert.notEqual(git(root, "branch", "--list", branch), "", "the local branch is not deleted");
+  assert.equal(existsSync(unitFile(repo)), true, "the unit stays open: its record is still there");
 });
 
 // A unit whose PR is not merged keeps its worktree, local branch and remote branch.
