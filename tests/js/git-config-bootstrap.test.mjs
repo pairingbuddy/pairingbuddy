@@ -357,11 +357,16 @@ test("outside repo worktree is not adopted and not ignored", (t) => {
 test("loading accepts an absolute worktree_root and writes no gitignore entry", (t) => {
   const absolute = join(makeRoot(t), "elsewhere", "trees");
   const { root } = writeConfig(t, JSON.stringify({ worktree_root: absolute }));
+  initRepo(root);
+  const excludeFile = join(root, ".git", "info", "exclude");
+  const excludeBefore = existsSync(excludeFile) ? readFileSync(excludeFile, "utf8") : "";
 
   const config = loadGitConfig(root);
 
   assert.equal(config.worktree_root, absolute, "an absolute worktree_root passes validation and loads as that same path");
   assert.ok(!existsSync(join(root, ".gitignore")), "no .gitignore entry is written for a worktree_root outside the repo");
+  const excludeAfter = existsSync(excludeFile) ? readFileSync(excludeFile, "utf8") : "";
+  assert.equal(excludeAfter, excludeBefore, "no info/exclude entry is written for a worktree_root outside the repo");
 });
 
 test("loading accepts a ../ worktree_root and writes no gitignore entry", (t) => {
