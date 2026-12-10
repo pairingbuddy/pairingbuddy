@@ -37,7 +37,17 @@ test("schema-rejects-cleanup-local-string", () => {
 });
 
 test("schema-rejects-cleanup-tracker-convention-string", () => {
-  assert.fail("not implemented: schema-rejects-cleanup-tracker-convention-string");
+  const schema = readSchema();
+
+  const bad = violations(schema, { cleanup: { tracker_convention: "close the ticket" } });
+
+  assert.equal(bad.length, 1, `the schema rejects tracker_convention as a string: ${JSON.stringify(bad)}`);
+  assert.match(bad[0], /tracker_convention/, "the rejection names tracker_convention");
+  assert.deepEqual(
+    violations(schema, { cleanup: { tracker_convention: { description: "Move the ticket to Done", examples: ["PROJ-1"] } } }),
+    [],
+    "a tracker convention object is accepted",
+  );
 });
 
 // With no cleanup key in git-config, local clean-up is on; cleanup.local false turns it off.
