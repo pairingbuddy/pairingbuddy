@@ -234,10 +234,10 @@ export const recordRemoteBranchPractice = (gitConfig, practice) => ({
 });
 
 // A recorded tracker convention (cleanup.tracker_convention) is surfaced for the session to follow; pb runs no tracker command.
-export const trackerCleanup = (gitConfig) => ({
-  action: "follow",
-  convention: gitConfig?.cleanup?.tracker_convention,
-});
+export const trackerCleanup = (gitConfig) => {
+  const convention = gitConfig?.cleanup?.tracker_convention;
+  return convention ? { action: "follow", convention } : { action: "ask" };
+};
 
 // Why a PR found by `gh pr view` is not this unit's, or null when it is.
 export function foreignPrReason(view, { branch, target }) {
