@@ -4,8 +4,8 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 export class GitConfigRefused extends Error {}
 
-// worktree_root is kept out of DEFAULTS on purpose: tests pin DEFAULTS to the fields the schema listed before it existed.
 export const DEFAULTS = {
+  worktree_root: "worktrees",
   remote: "origin",
   protected_branches: ["main", "master"],
   branch_template: "{type}/{slug}",
@@ -25,9 +25,6 @@ export const DEFAULTS = {
     conventions: [],
   },
 };
-
-// The defaults a loaded file is checked against and merged over: DEFAULTS plus worktree_root.
-const FILE_DEFAULTS = { ...DEFAULTS, worktree_root: "worktrees" };
 
 // A relative worktree_root sits under the repo root; an absolute one stands as it is.
 export const resolveWorktreeRoot = (worktreeRoot, repoRoot) => resolve(repoRoot, worktreeRoot);
@@ -50,7 +47,7 @@ export const gitConfigPath = (root) => join(root, ".pairingbuddy", "git-config.j
 
 export function loadGitConfig(root) {
   const file = gitConfigPath(root);
-  const config = structuredClone(FILE_DEFAULTS);
+  const config = structuredClone(DEFAULTS);
   if (!existsSync(file)) {
     const written = bootstrap(root, file, config);
     if (written) return written;
@@ -106,12 +103,12 @@ function ignoreWorktreeRoot(root, worktreeRoot) {
 export function readGitConfig(root) {
   const file = gitConfigPath(root);
   if (!existsSync(file)) throw new GitConfigRefused("git-config.json is missing, so it was removed after the run opened; restore it");
-  return readNormalised(root, file, structuredClone(FILE_DEFAULTS));
+  return readNormalised(root, file, structuredClone(DEFAULTS));
 }
 
 function readConfigFile(file, config) {
   const parsed = parseConfigFile(file);
-  validateTypes(parsed, FILE_DEFAULTS);
+  validateTypes(parsed, DEFAULTS);
   return mergeOverDefaults(config, parsed);
 }
 
@@ -160,7 +157,7 @@ function describeGot(value) {
 }
 
 // The file's own object checked as loading it would check it; throws a GitConfigRefused.
-export const validateGitConfig = (parsed) => validateTypes(parsed, FILE_DEFAULTS);
+export const validateGitConfig = (parsed) => validateTypes(parsed, DEFAULTS);
 
 // Checks each known field against expectation(); nested objects recurse.
 function validateTypes(over, defaults, path = "") {
