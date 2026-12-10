@@ -46,19 +46,28 @@ test("schema-rejects-cleanup-tracker-convention-string", () => {
 });
 
 // With no cleanup key in git-config, local clean-up is on; cleanup.local false turns it off.
-test("cleanup-local-default-on", (t) => {
+function rootWithGitConfig(t, gitConfig) {
   const root = mkdtempSync(join(tmpdir(), "cleanup-config-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   mkdirSync(join(root, ".pairingbuddy"));
-  const file = join(root, ".pairingbuddy", "git-config.json");
-  writeFileSync(file, JSON.stringify({ remote: "origin" }));
+  writeFileSync(join(root, ".pairingbuddy", "git-config.json"), JSON.stringify(gitConfig));
+  return root;
+}
 
-  const withoutKey = readGitConfig(root);
-  writeFileSync(file, JSON.stringify({ cleanup: { local: false } }));
-  const turnedOff = readGitConfig(root);
+test("cleanup-local-default-on", (t) => {
+  const root = rootWithGitConfig(t, { remote: "origin" });
 
-  assert.equal(withoutKey.cleanup?.local, true, "with no cleanup key, local clean-up is on");
-  assert.equal(turnedOff.cleanup?.local, false, "cleanup.local false turns local clean-up off");
+  const config = readGitConfig(root);
+
+  assert.equal(config.cleanup?.local, true, "with no cleanup key, local clean-up is on");
+});
+
+test("cleanup-local-false-turns-off", (t) => {
+  const root = rootWithGitConfig(t, { cleanup: { local: false } });
+
+  const config = readGitConfig(root);
+
+  assert.equal(config.cleanup?.local, false, "cleanup.local false turns local clean-up off");
 });
 
 // Unknown keys under cleanup are kept when git-config is read and rewritten.
