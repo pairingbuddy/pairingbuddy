@@ -19,7 +19,7 @@ import { doctorWarnings } from "../shared-node/git-doctor.mjs";
 import { outsideGlobs } from "../shared-node/glob-match.mjs";
 import { PlanRefused, boxesUnder, planFile, replaceFile, tickPlanBox, withHandDone, withSkipped, writePrLine } from "../shared-node/plan-boxes.mjs";
 import { humanTasksLeft } from "../shared-node/plan-text.mjs";
-import { KEPT_LOCAL_REASON, NO_COMMITS_REASON, PR_URL, branchShapeProblem, foreignPrReason, prCreateArgv, prEditArgv, prRefreshViewArgv, prViewArgv, publishSteps, pushArgv, recordedSuites, recordedTasks, refreshPrReason, targetBranch, untickedTasks, upstreamArgv, unitRefPrefix } from "../shared-node/publish.mjs";
+import { KEPT_LOCAL_REASON, NO_COMMITS_REASON, PR_URL, branchShapeProblem, foreignPrReason, prCreateArgv, prEditArgv, prMergedOnHost, prRefreshViewArgv, prViewArgv, publishSteps, pushArgv, recordedSuites, recordedTasks, refreshPrReason, targetBranch, untickedTasks, upstreamArgv, unitRefPrefix } from "../shared-node/publish.mjs";
 import { UnitStatusRefused, unitStatus as baseStatusOf } from "../shared-node/unit-status.mjs";
 import { remapCommits } from "../shared-node/rebase-map.mjs";
 import { UnitRefused, newTaskRecord, newUnit, renderBranch } from "../shared-node/unit.mjs";
@@ -71,6 +71,7 @@ export const USAGE = {
   "unit fix": "pb unit fix (with the pull request's branch checked out)",
   "unit status": "pb unit status",
   "unit rebase": "pb unit rebase",
+  "unit cleanup": "pb unit cleanup",
   "git doctor": "pb git doctor",
   "pr lint": "pb pr lint",
   "run open": `pb run open --kind ${RUN_OPEN_KINDS.join("|")} | pb run open --kind code [--plan <plan.md>]`,
@@ -3042,6 +3043,21 @@ function adoptHumanCommits(root, unit) {
   return adopted;
 }
 
+// When the host shows the open unit's PR merged (a squash or rebase merge counts), removes its worktree from the root
+// checkout, deletes the local branch, prunes worktrees and closes the unit.
+async function unitCleanup() {
+  const root = toplevel();
+  const unit = readUnitOrRefuse(root);
+  const rootCheckout = rootCheckoutOf(root);
+  const view = viewPr(root, unit.branch, "so the merge could not be checked", prRefreshViewArgv(unit.branch));
+  if (!prMergedOnHost(view)) return { ok: true, result: "kept", reason: `the PR for ${unit.branch} is not merged` };
+  const warnings = removeUnitWorktree(rootCheckout, unit);
+  runGit(rootCheckout, ["branch", "-D", unit.branch]);
+  runGit(rootCheckout, ["worktree", "prune"]);
+  closeUnit(join(root, ".pairingbuddy", "run"));
+  return { ok: true, result: "cleaned", ...(warnings.length === 0 ? {} : { warnings }) };
+}
+
 // Rebases the open unit's branch onto its moved base, then reconciles as pb unit status does. Refused while a run is open,
 // on a dirty tree, or off the unit's branch; a rebase that stops on a conflict is aborted, so the branch is as it was.
 // Pushing the rebased branch, when it was pushed before, stays the human's.
@@ -3764,7 +3780,7 @@ function keptTypeOf(root, attempt, task) {
 export const VERBS = {
   rollback,
   snapshot,
-  "unit open": unitOpen, "unit fix": unitFix, "unit status": unitStatus, "unit rebase": unitRebase, "git doctor": gitDoctor, "pr lint": prLint,
+  "unit open": unitOpen, "unit fix": unitFix, "unit status": unitStatus, "unit rebase": unitRebase, "unit cleanup": unitCleanup, "git doctor": gitDoctor, "pr lint": prLint,
   "run open": runOpen, "pr refresh": prRefresh, "gate eval": gateEval, "human approve": humanApprove, "human abandon": humanAbandon, "human reopen": humanReopen, "human cut-test": humanCutTest, "human adopt": humanAdopt, "human approve-config": humanApproveConfig, "human accept": humanAccept, "human answer": humanAnswer, "human config": humanConfig, "human leak": humanLeak, "human task": humanTask, "human allow-folder": humanAllowFolder, test: runTests, checkpoint,
   "plan next": planNext, "question settle": questionSettle, "question add": questionAdd, "config propose": configPropose, checks, "final-check": finalCheck, "guidance record": guidanceRecord, "stage finish": stageFinish, "stage stop": stageStop, "tdd state": tddState, "refactor state": refactorState, "spike state": spikeState, "spike write": spikeWrite, "spike setup": spikeSetup, "stage fail": stageFail, "stage release": stageRelease, "stage report": stageReport, "artifact check": artifactCheck, status, "task end": taskEnd, publish,
 };
