@@ -3063,6 +3063,7 @@ async function unitCleanup() {
   const view = viewPr(root, unit.branch, "so the merge could not be checked", prMergeCheckViewArgv(unit.branch));
   if (!prMergedOnHost(view)) return keptResult(`the PR for ${unit.branch} is not merged`);
   const warnings = removeUnitWorktree(rootCheckout, unit);
+  if (warnings.length > 0) return keptResult(warnings.join("; "));
   runGit(rootCheckout, ["branch", "-D", unit.branch]);
   runGit(rootCheckout, ["worktree", "prune"]);
   closeUnit(join(root, ".pairingbuddy", "run"));
