@@ -446,12 +446,12 @@ describe("auto-publish-gate-pass", () => {
       { gate: "G:task-end", task: "Task 1: one", step: "a reviewer", ambiguity: "Should drafts open outside auto?" },
       { gate: "G:scenarios", task: "Task 2: two", step: "listing scenarios", ambiguity: "Is the retry path in scope?" },
     ];
-    changeUnit(repo, { questions, questionsMore: 1 });
+    changeUnit(repo, { questions });
 
     const asked = evalGate(repo);
 
     assert.equal(asked.result, "needs-human");
-    assert.equal(asked.reason, "questions for you are open: 3");
+    assert.equal(asked.reason, "questions for you are open: 2");
     assert.deepEqual(repo.ledger().needsHuman.doubts, questions.map(({ step, ambiguity, task }) => ({ step, ambiguity, task })));
     assert.equal(Object.hasOwn(repo.ledger().gates, GATE), false, "no auto-pass is recorded");
   });

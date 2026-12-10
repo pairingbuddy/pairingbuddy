@@ -40,11 +40,20 @@ function statusText(lines: string[]): string {
 }
 
 test('questions-the-unit-holds-are-counted-in-status-and-the-band', HEAVY, async ($, on) => {
-  const { lines, band } = await shown($, on, unitWith([question(1), question(2)], 1))
+  const { lines, band } = await shown($, on, unitWith([question(1), question(2), question(3)]))
 
   const status = statusText(lines)
   expect(status, `STATUS adds the count after what the run is doing, and how to answer: ${JSON.stringify(lines)}`).toMatch(/· 3 questions for you · type \/pb-questions$/)
   expect(band, 'the band counts them too, and says how to answer').toContain('? 3 questions · /pb-questions')
+})
+
+// Live case (2026-12-10): an older pb left questionsMore: 6 with no text, and the pane counted six questions /pb-questions
+// could not show. Only questions the unit lists are counted.
+test('a bare count of questions with no text is never counted in status or the band', HEAVY, async ($, on) => {
+  const { lines, band } = await shown($, on, unitWith([question(1)], 6))
+
+  expect(statusText(lines), `only the listed one counts: ${JSON.stringify(lines)}`).toMatch(/· 1 question for you · type \/pb-questions$/)
+  expect(band).toContain('? 1 question · /pb-questions')
 })
 
 test('questions-a-green-task-probably-settled-are-counted-with-the-line-that-closes-them', HEAVY, async ($, on) => {

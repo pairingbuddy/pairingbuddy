@@ -20,10 +20,10 @@ describe("the unit's questions", () => {
 });
 
 describe("the counts every surface shows", () => {
-  test("are the open questions, counted ones included, and how many of them are probably settled", () => {
+  test("are the open questions the unit can list, and how many of them are probably settled; a bare count is never shown", () => {
     const unit = { questions: [question("Open?"), question("Settled?", { likelySettled: true }), question("Answered?", { answer: "yes" })], questionsMore: 2 };
 
-    assert.deepEqual(questionCounts(unit), { open: 4, settled: 1 });
+    assert.deepEqual(questionCounts(unit), { open: 2, settled: 1 });
   });
 
   test("are none for no unit", () => {

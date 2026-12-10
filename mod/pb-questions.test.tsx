@@ -10,7 +10,7 @@ import { HEAVY } from './testing/time'
 
 const UNIT = `${ROOT}/.pairingbuddy/run/unit.json`
 const question = (n: number, extra = {}) => ({ gate: 'G:task-end', task: `Task ${n}: t${n}`, step: 'a reviewer', ambiguity: `Doubt ${n}?`, ...extra })
-const unitWith = (questions: unknown[]) => JSON.stringify({ unit: 'T1a Solo', plan: 'docs/plan.md', tasks: [], commits: [], questions })
+const unitWith = (questions: unknown[], more?: number) => JSON.stringify({ unit: 'T1a Solo', plan: 'docs/plan.md', tasks: [], commits: [], questions, ...(more === undefined ? {} : { questionsMore: more }) })
 
 function recordRuns(on: Function, reply: { exitCode: number; stdout?: string; stderr?: string }) {
   const runs: { argv: string[]; cwd?: string }[] = []
@@ -55,6 +55,21 @@ test('pb-questions stops the walk at once when a question dialog is dismissed wi
   expect(asked.length, 'the menu, then no dialog after the dismissed one').toBe(3)
   expect(runs.filter(r => r.argv[0] === 'node').map(r => r.argv[4])).toEqual(['1'])
   expect(result?.text).toBe('Pairing Buddy: answered 1 · 2 still open · /pb-questions to come back')
+})
+
+// A bare count an older pb left (questionsMore) is no question the walk can show, so it is never counted as still open.
+test('pb-questions counts as still open only the questions it can show', HEAVY, async ($, on) => {
+  const rig = setupReplay(on)
+  rig.served.set(UNIT, unitWith([question(1), question(2)], 6))
+  recordWrites(on)
+  recordRuns(on, { exitCode: 0, stdout: JSON.stringify({ ok: true, open: 1 }) })
+  const asked = playDialogs(rig, ['Answer them now', 'Yes.', 'Stop answering'])
+  await start($)
+
+  const result: any = await $.command.run({ command: 'pb-questions', args: '' })
+
+  expect(asked[0].question, 'the menu counts the listed ones').toMatch(/^2 questions for you/)
+  expect(result?.text).toBe('Pairing Buddy: answered 1 · 1 still open · /pb-questions to come back')
 })
 
 test('pb-questions skips a question when told and goes on to the next, leaving the skipped one open', HEAVY, async ($, on) => {

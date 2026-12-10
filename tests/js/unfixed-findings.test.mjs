@@ -357,3 +357,93 @@ describe("pb status carries a ticked task's unfixed problems into the unit's que
     assert.equal(unitOf(repo).questions.length, 1);
   });
 });
+
+// Live case (2026-12-10, unit T11w): an older pb kept questions past 20 only as a count (questionsMore: 6), their text
+// gone from the unit, and /pb-questions could show none of them. The next pb call rebuilds each one from where pb still
+// holds its text, and turns each it cannot rebuild into a question that says so, so every question counted can be listed.
+describe("a unit left with questions kept only as a count gets them back", () => {
+  const withCount = (repo, questionsMore, { questions = [], reviewsCarried } = {}) => {
+    withUnit(repo, questions);
+    const unit = unitOf(repo);
+    writeFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), JSON.stringify({ ...unit, questionsMore, ...(reviewsCarried ? { reviewsCarried } : {}) }));
+  };
+  const DEFERRED = { step: "a reviewer", ambiguity: "Should the report keep the tap run?" };
+  const scenariosWithFinalChecks = (artifacts) => writeFileSync(join(artifacts, "code-scenarios.enumerate-scenarios-and-test-cases.-.r1.a1.json"), JSON.stringify({
+    pb_key: "code-scenarios.enumerate-scenarios-and-test-cases.-.r1.a1", ambiguity: "",
+    scenarios: [{ description: "totals", tests: ["totals-count-quantity"] }],
+    final_checks: [{ description: "Run the live smoke against a real session", command: "node smoke.mjs", why: "it costs money" }],
+  }));
+  const currentRunPassedScenarios = () => {
+    const repo = makeRepo({ task: TASK, stage: { name: "code-tdd", status: "active", runId: "wf_2", attempt: 1, startedAt: null }, stages: [{ name: "code-scenarios", status: "done", attempt: 1 }, { name: "code-tdd", status: "active", attempt: 1 }], gates: { "G:scenarios": { source: "auto" } } });
+    scenariosWithFinalChecks(join(repo.taskDir, "artifacts"));
+    return repo;
+  };
+
+  test("rebuilds a gate's deferred doubt, a carried review and the final checks, and keeps no count", () => {
+    const repo = currentRunPassedScenarios();
+    withCount(repo, 3, { reviewsCarried: ["run-a"] });
+    keptRun(repo, "run-a", { taskEnd: { source: "auto", deferred: [DEFERRED] } });
+
+    const status = pbJson(runPb(repo, ["status", "--json"]).stdout);
+
+    const unit = unitOf(repo);
+    assert.equal(Object.hasOwn(unit, "questionsMore"), false, "no bare count is left");
+    const texts = unit.questions.map(({ ambiguity }) => ambiguity);
+    assert.equal(texts.length, 3, JSON.stringify(texts));
+    assert.ok(texts.includes(DEFERRED.ambiguity), "the deferred doubt, from the kept run's gate record");
+    assert.ok(texts.some((text) => /ticked done/.test(text) && /order_total ignores quantity/.test(text)), "the carried review, from the kept run's review");
+    assert.ok(texts.some((text) => /Run the live smoke against a real session/.test(text)), "the final checks, from the run's scenarios");
+    assert.deepEqual(status.questionsRecovered, { rebuilt: 3, lost: 0 });
+    assert.equal(status.questions?.open, 3, "every question counted is one the unit lists");
+  });
+
+  test("a question whose text is nowhere comes back as one that says so, which the human can see and answer", () => {
+    const repo = freshRun();
+    withCount(repo, 2);
+
+    const status = pbJson(runPb(repo, ["status", "--json"]).stdout);
+
+    const unit = unitOf(repo);
+    assert.equal(Object.hasOwn(unit, "questionsMore"), false);
+    assert.equal(unit.questions.length, 2);
+    for (const question of unit.questions) assert.match(question.ambiguity, /kept only as a count.*text is lost.*pb question add/s);
+    assert.deepEqual(status.questionsRecovered, { rebuilt: 0, lost: 2 });
+    const answered = runPb(repo, ["human", "answer", "1", "Added", "again"]);
+    assert.equal(answered.code, 0, answered.stderr);
+  });
+
+  test("a doubt the unit still holds is not added twice, and only what is still missing is lost", () => {
+    const repo = freshRun();
+    withCount(repo, 2, { questions: [{ gate: TASK_END, task: "Task 6: Unit end", step: DEFERRED.step, ambiguity: DEFERRED.ambiguity }], reviewsCarried: ["run-a"] });
+    keptRun(repo, "run-a", { taskEnd: { source: "auto", deferred: [DEFERRED] }, check: "better" });
+
+    const status = pbJson(runPb(repo, ["status", "--json"]).stdout);
+
+    assert.equal(unitOf(repo).questions.filter(({ ambiguity }) => ambiguity === DEFERRED.ambiguity).length, 1);
+    assert.deepEqual(status.questionsRecovered, { rebuilt: 0, lost: 2 });
+  });
+
+  test("runs once: the next pb call finds no count and adds nothing", () => {
+    const repo = freshRun();
+    withCount(repo, 1);
+    runPb(repo, ["status", "--json"]);
+
+    const again = pbJson(runPb(repo, ["status", "--json"]).stdout);
+
+    assert.equal(unitOf(repo).questions.length, 1);
+    assert.equal(Object.hasOwn(again, "questionsRecovered"), false);
+  });
+
+  test("any pb call heals it, not only status", () => {
+    const repo = freshRun();
+    withCount(repo, 1);
+
+    const added = runPb(repo, ["question", "add", "--new", "--text", "Rework", "the", "bugs?"]);
+
+    assert.equal(added.code, 0, added.stderr);
+    const unit = unitOf(repo);
+    assert.equal(Object.hasOwn(unit, "questionsMore"), false);
+    assert.equal(unit.questions.length, 2);
+    assert.equal(pbJson(added.stdout).open, 2);
+  });
+});

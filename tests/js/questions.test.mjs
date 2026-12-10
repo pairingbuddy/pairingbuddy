@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import { violations } from "./schema-check.mjs";
-import { QUESTIONS_KEPT, addQuestions, openQuestions, questionsLine } from "../../shared-node/questions.mjs";
+import { addQuestions, openQuestions, questionsLine } from "../../shared-node/questions.mjs";
 
 const doubt = (n) => ({ step: "a reviewer", ambiguity: `Doubt ${n}?` });
 const unit = (over = {}) => ({ unit: "T1a", tasks: [], commits: [], ...over });
@@ -15,7 +15,7 @@ describe("the unit's questions list", () => {
     const next = addQuestions(unit(), { gate: "G:task-end", task: "Task 1: one", doubts: [doubt(1)] });
 
     assert.deepEqual(next.questions, [{ gate: "G:task-end", task: "Task 1: one", step: "a reviewer", ambiguity: "Doubt 1?" }]);
-    assert.deepEqual(openQuestions(next), { kept: next.questions, more: 0, count: 1 });
+    assert.deepEqual(openQuestions(next), { kept: next.questions, count: 1 });
   });
 
   test("a doubt's suggested answers ride on its question: at most three, each a short line, none when it has none", () => {
@@ -36,15 +36,31 @@ describe("the unit's questions list", () => {
     assert.equal(next.questions[0].task, "Task 113: Critique the code path");
   });
 
-  test("past the bound the list keeps the first in full and only counts the rest", () => {
-    const many = Array.from({ length: QUESTIONS_KEPT + 3 }, (_, i) => doubt(i + 1));
+  test("every question is kept in full, however many: none is ever only counted", () => {
+    const many = Array.from({ length: 23 }, (_, i) => doubt(i + 1));
     const once = addQuestions(unit(), { gate: "G:task-end", task: "Task 1: one", doubts: many });
     const twice = addQuestions(once, { gate: "G:task-end", task: "Task 2: two", doubts: [doubt(99)] });
 
-    assert.equal(QUESTIONS_KEPT, 20);
-    assert.equal(twice.questions.length, 20);
-    assert.equal(twice.questions.at(-1).ambiguity, "Doubt 20?");
-    assert.deepEqual(openQuestions(twice), { kept: twice.questions, more: 4, count: 24 });
+    assert.equal(twice.questions.length, 24);
+    assert.equal(twice.questions.at(-1).ambiguity, "Doubt 99?");
+    assert.equal(Object.hasOwn(twice, "questionsMore"), false, "no bare count");
+    assert.deepEqual(openQuestions(twice), { kept: twice.questions, count: 24 });
+  });
+
+  test("answered and settled questions never crowd out a new one", () => {
+    const settled = Array.from({ length: 20 }, (_, i) => ({ gate: "G:task-end", task: "Task 1: one", step: "a reviewer", ambiguity: `Old ${i}?`, answer: "yes", answeredAt: "t", settled: "keep" }));
+
+    const next = addQuestions(unit({ questions: settled }), { gate: "session", task: "Task 2: two", doubts: [doubt(1)] });
+
+    assert.equal(next.questions.length, 21);
+    assert.equal(next.questions[20].ambiguity, "Doubt 1?");
+    assert.deepEqual(openQuestions(next), { kept: [next.questions[20]], count: 1 });
+  });
+
+  test("a bare count left by an older pb is never counted: only questions with their text are", () => {
+    const next = { ...unit({ questions: [{ gate: "G:task-end", task: "T", step: "s", ambiguity: "Kept?" }] }), questionsMore: 6 };
+
+    assert.equal(openQuestions(next).count, 1);
   });
 
   test("the line the pane and band show counts them, in the singular for one", () => {
