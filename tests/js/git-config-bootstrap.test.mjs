@@ -16,6 +16,7 @@ test("first-use-writes-d21-defaults", (t) => {
     remote: "origin",
     protected_branches: ["main", "master"],
     branch_template: "{type}/{slug}",
+    worktree_root: "worktrees",
     config_globs: [],
     commit: {
       red_commits: true,
@@ -35,11 +36,10 @@ test("first-use-writes-d21-defaults", (t) => {
 
   const config = loadGitConfig(root);
 
-  const withWorktreeRoot = { ...expected, worktree_root: "worktrees" };
-  assert.deepEqual(config, withWorktreeRoot, "returned config equals the D21 defaults plus the default worktree_root");
+  assert.deepEqual(config, expected, "returned config equals the defaults");
   assert.ok(existsSync(file), "git-config.json was written on first use");
-  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), withWorktreeRoot, "written file holds the D21 defaults plus the default worktree_root");
-  assert.deepEqual(DEFAULTS, withWorktreeRoot, "DEFAULTS export equals the D21 defaults plus the default worktree_root");
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), expected, "written file holds the defaults");
+  assert.deepEqual(DEFAULTS, expected, "DEFAULTS export equals the defaults");
 });
 
 test("existing-file-never-overwritten", (t) => {
