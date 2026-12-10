@@ -1,6 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { readGitConfig } from "../../shared-node/gitconf.mjs";
 import { violations } from "./schema-check.mjs";
 
 const readSchema = () => JSON.parse(readFileSync(new URL("../../contracts/schemas/git-config.schema.json", import.meta.url), "utf8"));
@@ -56,7 +59,17 @@ test("cleanup-local-default-on", () => {
 });
 
 test("cleanup-local-false-turns-off", () => {
-  assert.fail("not implemented: cleanup-local-false-turns-off");
+  const root = mkdtempSync(join(tmpdir(), "cleanup-config-"));
+  try {
+    mkdirSync(join(root, ".pairingbuddy"));
+    writeFileSync(join(root, ".pairingbuddy", "git-config.json"), JSON.stringify({ cleanup: { local: false } }));
+
+    const config = readGitConfig(root);
+
+    assert.strictEqual(config.cleanup.local, false, "cleanup.local false reads as off, not replaced by the default");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 // Unknown keys under cleanup are kept when git-config is read and rewritten.
