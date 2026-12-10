@@ -3049,6 +3049,7 @@ async function unitCleanup() {
   const root = toplevel();
   const unit = readUnitOrRefuse(root);
   const rootCheckout = rootCheckoutOf(root);
+  if (loadGitConfigOrRefuse(root).cleanup?.local === false) return { ok: true, result: "kept", reason: "cleanup.local is off in git-config" };
   const view = viewPr(root, unit.branch, "so the merge could not be checked", prMergeCheckViewArgv(unit.branch));
   if (!prMergedOnHost(view)) return { ok: true, result: "kept", reason: `the PR for ${unit.branch} is not merged` };
   const warnings = removeUnitWorktree(rootCheckout, unit);
