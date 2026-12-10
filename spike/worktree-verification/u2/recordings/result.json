@@ -1,0 +1,74 @@
+{
+  "exitCode": 1,
+  "s6": {
+    "passed": false,
+    "cause": "session 1 opened no run; no ledger was seen",
+    "phases": {
+      "handTicked": {
+        "refused": "Task 1: Fix apply_discount"
+      }
+    },
+    "sessions": [
+      {
+        "label": "session 1",
+        "killed": false,
+        "notes": []
+      }
+    ],
+    "humanApprovals": [],
+    "capped": false,
+    "repo": "/private/tmp/claude-501/-Users-alberto-src-pairingbuddy-pairingbuddy-worktrees-deterministic-workflows/fce2ce11-1879-43f6-a4eb-4c3cfd76c722/scratchpad/s6-u2/repo",
+    "costUsd": 0.02334,
+    "costUpperBound": false,
+    "costKnown": true,
+    "seconds": 53.8
+  },
+  "s6Tail": "FAIL S6, $0.02334, repo in /private/tmp/claude-501/-Users-alberto-src-pairingbuddy-pairingbuddy-worktrees-deterministic-workflows/fce2ce11-1879-43f6-a4eb-4c3cfd76c722/scratchpad/s6-u2, recorded in /Users/alberto/src/pairingbuddy/pairingbuddy/worktrees/deterministic-workflows/tests/smoke/recordings/spike-115e-u2-s6",
+  "stderrTail": "",
+  "before": {
+    "at": "2026-12-10T13:57:58.225Z",
+    "branch": "main",
+    "head": "a7fbaf349420e5934a3e8f97d4c51c8c47e058c0",
+    "tree": "c63374432a756e2196e11c58a3ef6280db706308",
+    "status": "",
+    "statusIgnored": "!! .pairingbuddy/doc-config.json\n!! .pairingbuddy/test-config.json\n!! docs/plans/discounts.md",
+    "branches": "* main                a7fbaf3 init\n  remotes/origin/HEAD -> origin/main\n  remotes/origin/main a7fbaf3 init",
+    "worktrees": "worktree /private/tmp/claude-501/-Users-alberto-src-pairingbuddy-pairingbuddy-worktrees-deterministic-workflows/fce2ce11-1879-43f6-a4eb-4c3cfd76c722/scratchpad/s6-u2/repo\nHEAD a7fbaf349420e5934a3e8f97d4c51c8c47e058c0\nbranch refs/heads/main",
+    "gitignore": ".pairingbuddy/\n__pycache__/\n.pytest_cache/\ndocs/plans/\n",
+    "log": "a7fbaf3 HEAD -> main, origin/main, origin/HEAD init"
+  },
+  "after": {
+    "at": "2026-12-10T13:58:52.109Z",
+    "branch": "main",
+    "head": "a7fbaf349420e5934a3e8f97d4c51c8c47e058c0",
+    "tree": "c63374432a756e2196e11c58a3ef6280db706308",
+    "status": "?? worktrees/fix/apply-discount/",
+    "statusIgnored": "?? worktrees/fix/apply-discount/\n!! .pairingbuddy/doc-config.json\n!! .pairingbuddy/git-config.json\n!! .pairingbuddy/hooks/b923d542-f615-459d-acd9-78ce2fbd6f63.json\n!! .pairingbuddy/human-guidance.json\n!! .pairingbuddy/run/.gitignore\n!! .pairingbuddy/run/home-repo.json\n!! .pairingbuddy/run/stall.json\n!! .pairingbuddy/run/stop-notice-b923d542-f615-459d-acd9-78ce2fbd6f63.json\n!! .pairingbuddy/run/unit.json\n!! .pairingbuddy/test-config.json\n!! docs/plans/discounts.md",
+    "branches": "+ fix/apply-discount     a7fbaf3 (/private/tmp/claude-501/-Users-alberto-src-pairingbuddy-pairingbuddy-worktrees-deterministic-workflows/fce2ce11-1879-43f6-a4eb-4c3cfd76c722/scratchpad/s6-u2/repo/worktrees/fix/apply-discount) init\n* main                   a7fbaf3 init\n  remotes/origin/HEAD    -> origin/main\n  remotes/origin/develop a7fbaf3 init\n  remotes/origin/main    a7fbaf3 init",
+    "worktrees": "worktree /private/tmp/claude-501/-Users-alberto-src-pairingbuddy-pairingbuddy-worktrees-deterministic-workflows/fce2ce11-1879-43f6-a4eb-4c3cfd76c722/scratchpad/s6-u2/repo\nHEAD a7fbaf349420e5934a3e8f97d4c51c8c47e058c0\nbranch refs/heads/main\n\nworktree /private/tmp/claude-501/-Users-alberto-src-pairingbuddy-pairingbuddy-worktrees-deterministic-workflows/fce2ce11-1879-43f6-a4eb-4c3cfd76c722/scratchpad/s6-u2/repo/worktrees/fix/apply-discount\nHEAD a7fbaf349420e5934a3e8f97d4c51c8c47e058c0\nbranch refs/heads/fix/apply-discount",
+    "gitignore": ".pairingbuddy/\n__pycache__/\n.pytest_cache/\ndocs/plans/\n",
+    "log": "a7fbaf3 HEAD -> main, origin/main, origin/develop, origin/HEAD, fix/apply-discount init"
+  },
+  "worktrees": [
+    {
+      "path": "/private/tmp/claude-501/-Users-alberto-src-pairingbuddy-pairingbuddy-worktrees-deterministic-workflows/fce2ce11-1879-43f6-a4eb-4c3cfd76c722/scratchpad/s6-u2/repo/worktrees/fix/apply-discount",
+      "underWorktrees": true,
+      "branch": "refs/heads/fix/apply-discount",
+      "head": "a7fbaf349420e5934a3e8f97d4c51c8c47e058c0",
+      "status": "",
+      "log": "a7fbaf3 init"
+    }
+  ],
+  "worktreePathsSeen": [
+    "/private/tmp/claude-501/-Users-alberto-src-pairingbuddy-pairingbuddy-worktrees-deterministic-workflows/fce2ce11-1879-43f6-a4eb-4c3cfd76c722/scratchpad/s6-u2/repo/worktrees/fix/apply-discount"
+  ],
+  "worktreesOnDisk": [
+    "fix",
+    "fix/apply-discount"
+  ],
+  "prCreates": [],
+  "ghCalls": [
+    "repo view"
+  ],
+  "record": "/private/tmp/claude-501/-Users-alberto-src-pairingbuddy-pairingbuddy-worktrees-deterministic-workflows/fce2ce11-1879-43f6-a4eb-4c3cfd76c722/scratchpad/s6-u2"
+}

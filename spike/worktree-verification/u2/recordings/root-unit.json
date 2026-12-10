@@ -1,0 +1,19 @@
+{
+  "unit": "Discount fix",
+  "plan": "docs/plans/discounts.md",
+  "tracer": "T1: Discounts — Prices come out right",
+  "branch": "fix/apply-discount",
+  "base": "develop",
+  "baseSha": "a7fbaf349420e5934a3e8f97d4c51c8c47e058c0",
+  "configHash": "7f0e44e3b566f99a7f833786814dd84e0df93b5f018ef8b1b74f0681cec6d54d",
+  "gitConfigHash": "a225fefcbc17cd5287e2ce8fa9203ce2bca20108fc8fe387b6baff4be4c7716a",
+  "tasks": [],
+  "commits": [],
+  "type": "fix",
+  "worktree": "/private/tmp/claude-501/-Users-alberto-src-pairingbuddy-pairingbuddy-worktrees-deterministic-workflows/fce2ce11-1879-43f6-a4eb-4c3cfd76c722/scratchpad/s6-u2/repo/worktrees/fix/apply-discount",
+  "curated": {
+    "mode": "auto",
+    "kept": 0,
+    "dropped": 0
+  }
+}
