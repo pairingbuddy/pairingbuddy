@@ -422,11 +422,13 @@ test("skill names worktree_root and the auto gitignore entry", () => {
   const section = bootstrapSection();
 
   assert.ok(section.includes("worktree_root"), "the git-config bootstrap section of the coding skill names worktree_root");
-  assert.ok(section.includes("worktrees/"), "the bootstrap section names the worktrees/ .gitignore entry");
-  const entryLine = section.split("\n").find((line) => line.includes("worktrees/") && line.includes(".gitignore"));
-  assert.ok(entryLine, "the bootstrap section has a line that says the worktrees/ entry goes into .gitignore");
-  assert.match(entryLine, /\bauto\b/i, "the .gitignore line says the entry is written under auto");
-  assert.match(entryLine, /without asking/i, "the .gitignore line says the entry is written without asking");
+  assert.ok(section.includes("worktrees/"), "the bootstrap section names the worktrees/ entry");
+  const entryLine = section.split("\n").find((line) => line.includes("worktrees/") && /exclude/i.test(line));
+  assert.ok(entryLine, "the bootstrap section has a line that says the worktrees/ entry goes into the local exclude file");
+  assert.match(entryLine, /info\/exclude/, "the exclude line names the repo's info/exclude file");
+  assert.match(entryLine, /\bauto\b/i, "the exclude line says the entry is written under auto");
+  assert.match(entryLine, /without asking/i, "the exclude line says the entry is written without asking");
+  assert.doesNotMatch(section, /worktrees\/[^\n]*\.gitignore|\.gitignore[^\n]*worktrees\//, "the bootstrap section no longer says the worktrees/ entry goes into .gitignore");
 });
 
 test("skill tells session to adopt a docs stated worktree location", () => {
