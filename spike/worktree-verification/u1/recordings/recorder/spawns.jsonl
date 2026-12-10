@@ -1,0 +1,28 @@
+{"t":1.94,"kind":"Skill","name":"pairingbuddy:coding"}
+{"t":39.978,"kind":"Workflow"}
+{"t":42.833,"kind":"Workflow","name":"pairingbuddy:intake"}
+{"t":43.079,"kind":"task_started","name":"Internal stage, started by the coding skill inside a run. Do not call it directly: use /pairingbuddy:code","id":"wecpsmtee"}
+{"t":43.087,"kind":"workflow_agent","name":"pb1 intake - classify-task - r1","id":"ac723634d5c87fc88","agentType":"pairingbuddy:classify-task","phase":"classify-task","seconds":2.993}
+{"t":43.102,"kind":"task_progress","name":"classify-task: pb1 intake - classify-task - r1","id":"wecpsmtee"}
+{"t":44.948,"kind":"task_progress","name":"classify-task: pb1 intake - classify-task - r1","id":"wecpsmtee"}
+{"t":45.889,"kind":"task_progress","name":"classify-task: pb1 intake - classify-task - r1","id":"wecpsmtee"}
+{"t":46.089,"kind":"workflow_agent","name":"pb1 intake - runner - r1","id":"a410178566d4a61d3","agentType":"pairingbuddy:runner","phase":"runner","seconds":4.029}
+{"t":46.103,"kind":"task_progress","name":"runner: pb1 intake - runner - r1","id":"wecpsmtee"}
+{"t":47.315,"kind":"task_progress","name":"runner: pb1 intake - runner - r1","id":"wecpsmtee"}
+{"t":50.024,"kind":"task_progress","name":"runner: pb1 intake - runner - r1","id":"wecpsmtee"}
+{"t":50.429,"kind":"task_progress","name":"runner: pb1 intake - runner - r1","id":"wecpsmtee"}
+{"t":50.429,"kind":"task_notification","name":"failed","id":"wecpsmtee"}
+{"t":63.28,"kind":"Workflow","name":"pairingbuddy:intake"}
+{"t":63.464,"kind":"task_started","name":"Internal stage, started by the coding skill inside a run. Do not call it directly: use /pairingbuddy:code","id":"w5nc0817u"}
+{"t":63.469,"kind":"workflow_agent","name":"pb1 intake - classify-task - r1","id":"ab0945a239d75bb37","agentType":"pairingbuddy:classify-task","phase":"classify-task","seconds":4.487}
+{"t":63.484,"kind":"task_progress","name":"classify-task: pb1 intake - classify-task - r1","id":"w5nc0817u"}
+{"t":65.266,"kind":"task_progress","name":"classify-task: pb1 intake - classify-task - r1","id":"w5nc0817u"}
+{"t":65.818,"kind":"task_progress","name":"classify-task: pb1 intake - classify-task - r1","id":"w5nc0817u"}
+{"t":67.032,"kind":"task_progress","name":"classify-task: pb1 intake - classify-task - r1","id":"w5nc0817u"}
+{"t":67.838,"kind":"task_progress","name":"classify-task: pb1 intake - classify-task - r1","id":"w5nc0817u"}
+{"t":68.002,"kind":"workflow_agent","name":"pb1 intake - runner - r1","id":"aec70c6f7f173086c","agentType":"pairingbuddy:runner","phase":"runner","seconds":3.992}
+{"t":68.017,"kind":"task_progress","name":"runner: pb1 intake - runner - r1","id":"w5nc0817u"}
+{"t":69.197,"kind":"task_progress","name":"runner: pb1 intake - runner - r1","id":"w5nc0817u"}
+{"t":71.875,"kind":"task_progress","name":"runner: pb1 intake - runner - r1","id":"w5nc0817u"}
+{"t":72.198,"kind":"task_progress","name":"runner: pb1 intake - runner - r1","id":"w5nc0817u"}
+{"t":72.199,"kind":"task_notification","name":"failed","id":"w5nc0817u"}

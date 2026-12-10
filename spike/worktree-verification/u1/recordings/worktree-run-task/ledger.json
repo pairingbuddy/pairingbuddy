@@ -1,0 +1,56 @@
+{
+  "v": 1,
+  "seq": 9,
+  "sha": "67ec32330f69f983bccd2ace1a17d0c3fd6bbaa2145d0ab278ebdf4a94ae9021",
+  "kind": "code",
+  "taskType": "bug_fix",
+  "runId": "8c2fba9d-5415-41b1-bf74-c6a329e307a8",
+  "owner": {
+    "sessionId": "4273a216-ccb6-445b-8cb4-ea1e618f5245",
+    "lastSeen": "2026-12-10T13:42:03.848Z"
+  },
+  "task": "Fix this bug in discount.py: apply_discount(100, 10) returns 10 and it should return 90. One regression test for exactly that case is the whole scope.\n\nBug: apply_discount(price, percent) returns price * percent / 100, which is the discount amount, not the discounted price. Expected: apply_discount(100, 10) == 90. Scope: add exactly one regression test for apply_discount(100, 10) == 90 in tests/test_discount.py, and fix discount.py. No other tests or behavior changes.",
+  "plan": {
+    "path": "",
+    "title": ""
+  },
+  "configHash": "f6a6a4dcdeed31d45cdd3c5f76e5479947e753204f3a1a87a943195abcd6ad1e",
+  "gitConfigHash": "1f9c3e4d5283141c4d1245f6ca504e1e4b29bf43074b75a339b8abc0c17aff78",
+  "policy": {
+    "mode": "auto",
+    "source": "permission_mode"
+  },
+  "stage": {
+    "name": "intake",
+    "status": "active",
+    "runId": "wf_99a8732e-b21",
+    "attempt": 2,
+    "scriptHash": "94a569b4ef22cf884524fe38e1dc05b499ba613e71e2d8af3f44fbf7f71d5b99",
+    "startedAt": "2026-12-10T13:42:29.383Z",
+    "transcriptDir": "/Users/alberto/.claude/projects/-private-tmp-claude-501--Users-alberto-src-pairingbuddy-pairingbuddy-worktrees-deterministic-workflows-fce2ce11-1879-43f6-a4eb-4c3cfd76c722-scratchpad-s2-u1-repo/4273a216-ccb6-445b-8cb4-ea1e618f5245/subagents/workflows/wf_99a8732e-b21"
+  },
+  "stages": [
+    {
+      "name": "intake",
+      "status": "failed",
+      "attempt": 1,
+      "startedAt": "2026-12-10T13:42:08.939Z",
+      "spend": {
+        "agents": 2,
+        "tokens": 0,
+        "tokensKnown": false
+      }
+    }
+  ],
+  "gates": {},
+  "tests": {},
+  "commits": [],
+  "retries": {},
+  "spend": {
+    "agents": 2,
+    "tokens": 0,
+    "tokensKnown": false
+  },
+  "stop": null,
+  "needsHuman": null
+}
