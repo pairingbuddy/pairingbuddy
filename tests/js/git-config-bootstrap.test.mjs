@@ -291,16 +291,21 @@ test("existing gitignore trailing slash worktrees entry not duplicated", (t) => 
 
 test("existing gitignore anchored worktrees entry not duplicated", (t) => {
   const root = makeRoot(t);
+  initRepo(root);
   const content = "/worktrees\ndist/\n";
   writeFileSync(join(root, ".gitignore"), content);
+  const excludeFile = join(root, ".git", "info", "exclude");
+  const excludeBefore = existsSync(excludeFile) ? readFileSync(excludeFile, "utf8") : "";
 
   loadGitConfig(root);
 
   assert.equal(
     readFileSync(join(root, ".gitignore"), "utf8"),
     content,
-    "a .gitignore that already holds /worktrees is left unchanged",
+    "a tracked .gitignore that already holds /worktrees is left unchanged",
   );
+  const excludeAfter = existsSync(excludeFile) ? readFileSync(excludeFile, "utf8") : "";
+  assert.equal(excludeAfter, excludeBefore, "info/exclude gets no duplicate worktrees entry");
 });
 
 test("existing gitignore content kept and newline added before entry", (t) => {
