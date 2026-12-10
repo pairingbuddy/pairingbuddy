@@ -1,11 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { keepRun, keptAcceptedConfigHash } from '../../shared-node/unit-files.mjs';
 import { nextUnitAction } from '../../shared-node/next-unit.mjs';
+import { readLedger, writeLedger } from '../../shared-node/ledger.mjs';
+import { env, makeRepo, pb, writePlan } from './cli-repo-fixture.mjs';
 
 const NOT_IMPLEMENTED = 'not implemented: placeholder for a linked-worktree kept-run reader';
 
@@ -64,7 +66,42 @@ test('published plan lookup reads main checkout kept runs', (t) => {
 });
 
 test('pb human reopen rebuilds spike from main checkout kept runs', () => {
-  throw new Error(NOT_IMPLEMENTED);
+  const SPIKE = 'Task 113: Critique the code path';
+  const plan = ['## Tasks', '', '### T1: Critique', '', '#### PR: Critique and fixes', '', `- [x] **${SPIKE}**`, '', '- [ ] **Task 114: Apply the findings**', ''].join('\n');
+  const repo = makeRepo({ remote: true, ledger: { taskType: 'spike', plan: { path: 'docs/plan.md', title: SPIKE }, stages: [{ name: 'code-spike-unit', status: 'done' }, { name: 'code-spike-document', status: 'done' }], gates: { 'G:task-end': { source: 'auto' } } } });
+  const sh = (cwd, ...args) => execFileSync('git', args, { cwd, env: env(), encoding: 'utf8' }).trim();
+  appendFileSync(join(repo.dir, '.gitignore'), 'docs/\n');
+  sh(repo.dir, 'add', '.gitignore');
+  sh(repo.dir, 'commit', '-q', '-m', 'ignore docs');
+  sh(repo.dir, 'push', '-q', 'origin', 'main');
+  writePlan(repo, plan.replace('[x]', '[ ]'));
+  const opened = pb(repo, 'unit', 'open', '--type', 'chore', '--slug', 'critique', '--plan', 'docs/plan.md');
+  assert.equal(opened.code, 0, `setup: unit open, stderr ${opened.stderr}`);
+  const { branch, baseSha } = JSON.parse(opened.stdout);
+  writeFileSync(join(repo.dir, 'critique.md'), 'findings\n');
+  sh(repo.dir, 'add', 'critique.md');
+  sh(repo.dir, 'commit', '-q', '-m', 'docs: record the critique');
+  const commit = sh(repo.dir, 'rev-parse', 'HEAD');
+  const runDir = join(repo.dir, '.pairingbuddy', 'run');
+  const runId = '1c117df7-f388-4d61-a988-19a2a1392763';
+  const ledgerPath = join(runDir, 'task', 'ledger.json');
+  writeLedger(ledgerPath, { ...readLedger(ledgerPath), runId, commits: [commit] });
+  const kept = join(repo.rootDir, '.pairingbuddy', 'reports', 'runs', runId);
+  mkdirSync(kept, { recursive: true });
+  cpSync(join(runDir, 'task'), kept, { recursive: true });
+  writeFileSync(join(kept, 'kept.json'), JSON.stringify({ unit: `${branch} ${baseSha}`, endedAt: '2026-11-26T14:26:12.459Z' }));
+  rmSync(join(runDir, 'task'), { recursive: true });
+  rmSync(join(runDir, 'unit.json'));
+  writePlan(repo, plan);
+  assert.notEqual(repo.dir, repo.rootDir, 'setup: the run root is a linked worktree of the main checkout, and the kept run is only in the main checkout');
+  const worktree = repo.dir;
+
+  const r = pb(repo,'human', 'reopen', '--plan', 'docs/plan.md');
+
+  assert.equal(r.code, 0, `reopen from the linked worktree succeeds, stdout ${r.stdout}, stderr ${r.stderr}`);
+  const unit = JSON.parse(readFileSync(join(worktree, '.pairingbuddy', 'run', 'unit.json'), 'utf8'));
+  assert.deepEqual(unit.tasks.map(({ title }) => title), [SPIKE], 'the spike kept under the main checkout is rebuilt into the unit');
+  assert.deepEqual(unit.commits, [commit], "its commits are the unit's");
 });
 
 test('kept run only under main checkout is still found from linked worktree', () => {
