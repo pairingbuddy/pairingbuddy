@@ -227,14 +227,16 @@ function initRepoWithWorktreeIn(root, folder) {
 // Scenario: gitignore-bootstrap.
 test("default-root-adds-gitignore-entry", (t) => {
   const root = makeRoot(t);
+  initRepo(root);
   const ignoreFile = join(root, ".gitignore");
   writeFileSync(ignoreFile, "node_modules/\n");
+  const excludeFile = join(root, ".git", "info", "exclude");
 
   loadGitConfig(root);
 
-  const lines = readFileSync(ignoreFile, "utf8").split("\n");
-  assert.ok(lines.includes("worktrees/"), "bootstrapping with the default worktree_root adds a worktrees/ line to .gitignore");
-  assert.ok(lines.includes("node_modules/"), "the existing .gitignore line is kept");
+  const excludeLines = readFileSync(excludeFile, "utf8").split("\n");
+  assert.ok(excludeLines.includes("worktrees/"), "bootstrapping with the default worktree_root adds a worktrees/ line to info/exclude");
+  assert.equal(readFileSync(ignoreFile, "utf8"), "node_modules/\n", ".gitignore keeps its exact bytes");
 });
 
 test("gitignore created with worktrees entry when missing", (t) => {
