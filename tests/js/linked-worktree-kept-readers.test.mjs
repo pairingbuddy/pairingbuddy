@@ -10,6 +10,8 @@ import { nextUnitAction } from '../../shared-node/next-unit.mjs';
 import { readLedger, writeLedger } from '../../shared-node/ledger.mjs';
 import { env, makeRepo, pb, writePlan } from './cli-repo-fixture.mjs';
 import { withIntake } from './ledger-fixture.mjs';
+import { installPrePushHook, publishRun, publishUnit } from './publishable-unit-fixture.mjs';
+import { SESSION } from './tap-fixture.mjs';
 
 const NOT_IMPLEMENTED = 'not implemented: placeholder for a linked-worktree kept-run reader';
 
@@ -160,8 +162,29 @@ test('task end then publish from linked worktree sees accepted config', () => {
   assert.doesNotMatch(published.stderr, /changed since the unit opened/, `the acceptance kept from the code run is seen by the publish run, stdout ${published.stdout}`);
 });
 
-test('publish run kept from linked worktree is named by next unit', () => {
-  throw new Error(NOT_IMPLEMENTED);
+test('publish run kept from linked worktree is named by next unit', (t) => {
+  const unit = publishRun();
+  const { repo } = unit;
+  const worktree = repo.dir;
+  assert.notEqual(worktree, repo.rootDir, 'setup: the run root is a linked worktree of the main checkout');
+  installPrePushHook(repo, `echo "left behind" > "${join(worktree, 'left-behind.txt')}"`);
+  const { result } = publishUnit(unit);
+  assert.equal(result.code, 0, `setup: pb publish, stderr ${result.stderr}`);
+  assert.ok(existsSync(worktree), 'setup: the dirty worktree is kept, so it is still the run root');
+  const reports = join(repo.rootDir, '.pairingbuddy', 'reports', 'runs');
+  const [publishRunId] = readdirSync(reports);
+  const publishKept = JSON.parse(readFileSync(join(reports, publishRunId, 'kept.json'), 'utf8'));
+  assert.equal(typeof publishKept.prUrl, 'string', 'setup: the publish run is kept with the PR it opened');
+  assert.equal(JSON.parse(readFileSync(join(reports, publishRunId, 'ledger.json'), 'utf8')).owner.sessionId, SESSION, 'setup: this session ran the publish');
+  const plan = ['## Tasks', '', '### Tracer 1: Skeleton', '', '#### PR: First', '', 'PR: https://example.com/pr/1 branch: feat/first', '', '- [x] **Task 1: One**', '', '#### PR: Second', '', '- [ ] **Task 2: Two**', ''].join('\n');
+  mkdirSync(join(worktree, 'docs'), { recursive: true });
+  writeFileSync(join(worktree, 'docs', 'plan.md'), plan);
+  writeKeptRun(repo.rootDir, 'wf_code', { kind: 'code', owner: { sessionId: null }, plan: { path: 'docs/plan.md', title: '' } }, { unit: publishKept.unit, endedAt: '2000-01-01T00:00:00Z' });
+  assert.equal(existsSync(join(worktree, '.pairingbuddy', 'reports', 'runs')), false, 'setup: nothing is kept under the worktree own folder');
+
+  const action = nextUnitAction(worktree, SESSION);
+
+  assert.match(action ?? '', /plan next docs\/plan\.md[^"]*, then open the run for its next task, "Task 2: Two"/, 'the publish run kept by pb publish is read from the linked worktree root and names the plan');
 });
 
 test('unregistered worktree root still resolves to main checkout for kept runs', () => {
