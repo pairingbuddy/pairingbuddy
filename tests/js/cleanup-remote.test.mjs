@@ -45,7 +45,15 @@ test("remote-practice-unrecorded-asks-once", () => {
 // Recording the identified or answered practice writes cleanup.remote_branch to git-config and later runs follow it
 // without asking.
 test("remote-practice-recorded-after-answer", () => {
-  assert.fail("not implemented: remote-practice-recorded-after-answer");
+  const gitConfig = { pr: { base_branch: "main" } };
+
+  const recordedDelete = recordRemoteBranchPractice(gitConfig, "delete");
+  const recordedKeep = recordRemoteBranchPractice(gitConfig, "keep");
+
+  assert.equal(recordedDelete.cleanup.remote_branch, "delete", "the answered delete practice is written to cleanup.remote_branch");
+  assert.equal(recordedKeep.cleanup.remote_branch, "keep", "the answered keep practice is written to cleanup.remote_branch");
+  assert.equal(recordedDelete.pr.base_branch, "main", "the rest of git-config is kept");
+  assert.equal(gitConfig.cleanup, undefined, "the passed config is left unchanged");
 });
 
 // Later runs follow the recorded practice without asking.
