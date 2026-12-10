@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { keepRun, keptAcceptedConfigHash } from '../../shared-node/unit-files.mjs';
+import { nextUnitAction } from '../../shared-node/next-unit.mjs';
 
 const NOT_IMPLEMENTED = 'not implemented: placeholder for a linked-worktree kept-run reader';
 
@@ -37,8 +38,24 @@ test('keptAcceptedConfigHash reads acceptance from main checkout kept runs', (t)
   assert.equal(accepted, 'hash-2', 'the acceptance kept under the main checkout is found from the linked worktree root');
 });
 
-test('published plan lookup reads main checkout kept runs', () => {
-  throw new Error(NOT_IMPLEMENTED);
+test('published plan lookup reads main checkout kept runs', (t) => {
+  const { base, main, worktree } = mainWithLinkedWorktree();
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const plan = ['## Tasks', '', '### Tracer 1: Skeleton', '', '#### PR: First', '', 'PR: https://example.com/pr/1 branch: feat/first', '', '- [x] **Task 1: One**', '', '#### PR: Second', '', '- [ ] **Task 2: Two**', ''].join('\n');
+  mkdirSync(join(worktree, 'docs'));
+  writeFileSync(join(worktree, 'docs', 'plan.md'), plan);
+  const keptRunDir = (runId, ledger, kept) => {
+    const dir = join(main, '.pairingbuddy', 'reports', 'runs', runId);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'ledger.json'), JSON.stringify({ runId, ...ledger }));
+    writeFileSync(join(dir, 'kept.json'), JSON.stringify(kept));
+  };
+  keptRunDir('wf_code', { kind: 'code', owner: { sessionId: null }, plan: { path: 'docs/plan.md', title: '' } }, { unit: 'feat/first abc123', endedAt: '2026-11-30T10:00:00Z' });
+  keptRunDir('wf_publish', { kind: 'publish', owner: { sessionId: 'publish-session' } }, { unit: 'feat/first abc123', endedAt: '2026-11-30T10:05:00Z', prUrl: 'https://example.com/pr/1' });
+
+  const action = nextUnitAction(worktree, 'publish-session');
+
+  assert.match(action ?? '', /plan next docs\/plan\.md[\s\S]*Task 2: Two/, 'the publish run kept under the main checkout names the plan from the linked worktree root');
 });
 
 test('pb human reopen rebuilds spike from main checkout kept runs', () => {
