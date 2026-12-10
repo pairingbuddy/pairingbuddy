@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import * as publish from "../../shared-node/publish.mjs";
 
 // Scenarios merged-detection, local-cleanup and dirty-and-unmerged-safety: pb sees a unit's PR as merged from the host,
 // clean-up removes a clean merged unit's worktree and branch, and a dirty or unmerged unit is kept.
@@ -8,7 +9,12 @@ import assert from "node:assert/strict";
 
 // A PR the host reports as MERGED counts as merged even when the branch tip is not an ancestor of the base (squash merge).
 test("merged-by-host-state", () => {
-  assert.fail("placeholder: not implemented");
+  const squashMergedView = { state: "MERGED", headRefName: "unit/a", baseRefName: "main", headRefOid: "tip-not-in-main" };
+
+  assert.equal(typeof publish.prMergedOnHost, "function", "publish.mjs exports prMergedOnHost");
+  const merged = publish.prMergedOnHost(squashMergedView);
+
+  assert.equal(merged, true, "a PR the host reports MERGED counts as merged without any ancestry check");
 });
 
 // An open or closed-unmerged PR does not count as merged and nothing is removed.
