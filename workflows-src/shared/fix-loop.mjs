@@ -4,7 +4,7 @@
 //   lensOfFinding: the pb-inline-module line for shared-node/lens-merge.mjs
 //   mistakeKey, normalizeApproach: the pb-inline-module line for shared-node/mistake-check.mjs
 //   asPromptData, pinnedKey, taskBlock: the other shared sources
-//   relayedJson, lintReportOf, isBrokenRelay: relayed-json.mjs
+//   pbAnswered, pbDoc, lintReportOf: pb-answer.mjs
 //   courseCheck: course-check.mjs
 //   runCommands: the stage runtime; agent: the workflow runtime
 // Config fields read:
@@ -50,13 +50,13 @@ const fixArtifactPathOf = (key) => `.pairingbuddy/run/task/artifacts/${key}.json
 // Returns { outcome, key }; red, lint-failed, rejected, repeated and kept also return the fix's approach, rejected also returns the verdict, and kept in artifact mode also returns the kept artifact's path and the fix's return (the artifact itself).
 // A kept outcome is checked (checked: true) when a check passed it: the checker said better, or the lint passed a lint group. A kept fix that committed nothing is not checked: it changed nothing, so it answered nothing.
 // Outcomes:
-//   'failed': no fix returned, the checkpoint was refused for a reason other than red tests, the lint relay (fix.lint) was not a readable verdict, or the checker gave no verdict (null); nothing is rolled back and the loop stops.
+//   'failed': no fix returned, the checkpoint was refused for a reason other than red tests, the lint (fix.lint) printed no verdict, or the checker gave no verdict (null); nothing is rolled back and the loop stops.
 //   'red': the tests failed, so the fix is rolled back (code mode only: artifact mode has no checkpoint, so it never goes red).
 //   'hook-refused': the repo's commit hook refused the fix's commit (code mode only), so it is rolled back as red is, its note the hook's output.
 //   'kept': the checker found it better, or (fix.lint, a LINT_LENS group) the lint passed, with no checker; in artifact mode the kept artifact becomes the next group's `before`.
 //   'lint-failed' (artifact mode with fix.lint only): the lint ran and reported ok false, so the redraft is rolled back without a checker.
 //   'rejected': any other verdict, rolled back.
-//   'relay-lost': the checkpoint relay was broken twice, so pb rolls the fix back from its own ledger and a fresh fix is tried; a rollback pb refuses (it never ran the fix) ends the loop with step-failed.
+//   'relay-lost': pb never answered the checkpoint, so pb rolls the fix back from its own ledger and a fresh fix is tried; a rollback pb refuses (it never ran the fix) ends the loop with step-failed.
 //   'repeated': the fix's approach equals (once normalized) one of attempt.rejectedApproaches; refused before any checkpoint or checker, rolled back.
 // (fixLoop also stops with step-failed when a rollback is refused.)
 async function fixGroup(config, attempt, spent) {
@@ -97,20 +97,15 @@ async function fixGroup(config, attempt, spent) {
   if (normalized !== '' && rejectedApproaches.some((rejected) => normalizeApproach(rejected) === normalized)) return { blocker, outcome: 'repeated', key, approach };
   if (!artifactMode) {
     spent.count += 1;
-    let { result: relay } = await runCommands(config.stage, [`checkpoint --step fix --from ${key}`], { item: group.id, round });
-    // A relay that shows pb never answered is no verdict on the fix: its runner runs once more, under a key of its own.
-    if (isBrokenRelay(relay)) {
-      spent.count += 1;
-      ({ result: relay } = await runCommands(config.stage, [`checkpoint --step fix --from ${key}`], { item: `${group.id}-relay`, round }));
-    }
-    // Broken twice: pb's ledger, not the relay, knows what became of the fix, so pb is asked to roll it back.
-    if (isBrokenRelay(relay)) return { blocker, outcome: 'relay-lost', key, approach };
+    const { result: relay } = await runCommands(config.stage, [`checkpoint --step fix --from ${key}`], { item: group.id, round });
+    // pb never answered, after runCommands ran it again: pb's ledger knows what became of the fix, so pb is asked to roll it back.
+    if (!pbAnswered(relay)) return { blocker, outcome: 'relay-lost', key, approach };
     if (relay.cli_exit_code !== 0 && TESTS_FAILED.test(relay.cli_output ?? '')) return { blocker, outcome: 'red', key, approach };
     if (relay.cli_exit_code !== 0 && HOOK_REFUSED.test(relay.cli_output ?? '')) return { blocker, outcome: 'hook-refused', key, approach };
     if (relay.cli_exit_code !== 0 && RETURN_REFUSED.test(relay.cli_output ?? '')) return { blocker, outcome: 'return-refused', key, approach };
     if (relay.cli_exit_code !== 0) return { blocker, outcome: 'failed', key };
     // No commit means fix.diff is stale (pb only accepts a no-change fix that says why: in no_change_reason, or as a doubt in ambiguity, which reaches the human), so skip the checker.
-    if (relayedJson(relay.cli_output ?? '')?.committed === false) return { blocker, outcome: 'kept', key, approach, checked: false };
+    if (pbDoc(relay)?.committed === false) return { blocker, outcome: 'kept', key, approach, checked: false };
   }
   if (fix.lint && artifactMode) {
     spent.count += 1;
@@ -134,12 +129,12 @@ async function fixGroup(config, attempt, spent) {
 // A missed-finding verdict on a code fix of a group of several findings: the fix answered the others.
 const partialFix = (verdict, group, artifactMode) => !artifactMode && verdict.mistake === 'missed-finding' && group.findings.length > 1 && group.findings.some((finding) => finding.id === verdict.finding_id);
 
-// Returns { ok: false } when the rollback was refused (a refusal that only says there is nothing to undo is ok, with nothing relayed), else { ok: true, relayed } with the relayed CLI JSON. The rollback runner's item is `<group>-rollback`: the checkpoint runner of the same attempt already holds item <group> in round fixAttemptRound(fixAttempt), and the retry's checkpoint holds <group> in the next round, so no round of item <group> is free.
+// Returns { ok: false } when the rollback was refused (a refusal that only says there is nothing to undo is ok, with nothing printed), else { ok: true, printed } with the JSON pb printed. The rollback runner's item is `<group>-rollback`: the checkpoint runner of the same attempt already holds item <group> in round fixAttemptRound(fixAttempt), and the retry's checkpoint holds <group> in the next round, so no round of item <group> is free.
 async function rollbackGroup(config, { group, fixAttempt, artifactMode }, fixKey, spent) {
   spent.count += 1;
   const { result } = await runCommands(config.stage, [`rollback ${artifactMode ? '--artifact ' : ''}--from ${fixKey}`], { item: `${group.id}-rollback`, round: fixAttemptRound(fixAttempt) });
-  if (result.cli_exit_code !== 0) return NOTHING_TO_ROLL_BACK.test(result.cli_output ?? '') ? { ok: true, relayed: null } : { ok: false };
-  return { ok: true, relayed: relayedJson(result.cli_output ?? '') };
+  if (result.cli_exit_code !== 0) return NOTHING_TO_ROLL_BACK.test(result.cli_output ?? '') ? { ok: true, printed: null } : { ok: false };
+  return { ok: true, printed: pbDoc(result) };
 }
 
 // The mistake keys of one rolled-back attempt: a red rollback has one 'tests-red' key per finding in the group, a lint-failed one has one 'lint-failed' key per finding, a rejected verdict has its one key. The verdict's finding_id always names a group finding: courseCheck (acceptGroupVerdict) turns any other verdict into null, which stops the loop before this runs.
@@ -203,7 +198,7 @@ async function fixLoop(config, survivors, budget = Infinity) {
       }
       const rollback = await rollbackGroup(config, attempt, key, spent);
       if (!rollback.ok) return stop('step-failed');
-      const relayed = rollback.relayed;
+      const printed = rollback.printed;
       if (outcome === 'lint-failed') {
         lintMisses += 1;
         groupLintMisses += 1;
@@ -213,11 +208,11 @@ async function fixLoop(config, survivors, budget = Infinity) {
       const keys = outcome === 'repeated' ? [] : mistakeKeysOf(outcome, group, verdict);
       mustChangeApproach = outcome === 'repeated' || keys.some((k) => seenMistakes.has(k));
       keys.forEach((k) => seenMistakes.add(k));
-      // The CLI's count covers the stage attempt and can be ahead of this loop's own count, so the larger wins; the loop's own count is the backstop when the relay is unreadable.
-      if (Number.isInteger(relayed?.failedAttempts)) failedAttempts = Math.max(failedAttempts, relayed.failedAttempts);
-      if (relayed?.note !== undefined) lessons.push(relayed.note);
+      // The CLI's count covers the stage attempt and can be ahead of this loop's own count, so the larger wins; the loop's own count is the backstop when pb's answer carries no count.
+      if (Number.isInteger(printed?.failedAttempts)) failedAttempts = Math.max(failedAttempts, printed.failedAttempts);
+      if (printed?.note !== undefined) lessons.push(printed.note);
       // The cap ends this group's retries, not the run: the findings left go to G:task-end, which asks the human about them.
-      if (relayed?.capped === true || relayed?.stopped === true || failedAttempts >= config.maxAttempts) capped = true;
+      if (printed?.capped === true || printed?.stopped === true || failedAttempts >= config.maxAttempts) capped = true;
       if (capped || oneTry) break;
       // A fixer that twice names what blocks it cannot fix this group: no retry clears what only another step can, so the
       // group is left as is, and its blocker stays in the fix's return, an open doubt the human sees at the gate.

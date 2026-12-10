@@ -1,6 +1,5 @@
 export const meta = { name: 'code-refactor-scope', description: 'Internal stage, started by the coding skill inside a run. Do not call it directly: use /pairingbuddy:code' };
 
-// pb-inline-module shared-node/relay-sum.mjs
 // pb-inline-module shared-node/keys.mjs
 // pb-inline-module shared-node/labels.mjs
 // pb-inline-module shared-node/lens-merge.mjs
@@ -20,7 +19,7 @@ const stage = 'code-refactor-scope';
 
 const usableTests = (run) => {
   if (run.result?.cli_exit_code !== 0) return null;
-  const tests = relayedJson(run.result.cli_output ?? '');
+  const tests = pbDoc(run.result);
   return tests?.ok === true && typeof tests.passed === 'boolean' ? tests : null;
 };
 
@@ -34,14 +33,8 @@ const stop = async (reason) => ({
   runner: await runCommands(stage, [`stage stop ${reason}`], { round: nextRound() }),
 });
 
-let tests = null;
-let tries = 0;
-let lastRun = null;
-while (tests === null && tries < MAX_TRIES) {
-  tries += 1;
-  lastRun = await runCommands(stage, ['test --full'], { round: nextRound() });
-  tests = usableTests(lastRun);
-}
+const lastRun = await runCommands(stage, ['test --full'], { round: nextRound() });
+const tests = usableTests(lastRun);
 
 if (tests === null) return stop(unusableReplyStop(lastRun?.result));
 if (tests.passed === false) return stop('tests-red');

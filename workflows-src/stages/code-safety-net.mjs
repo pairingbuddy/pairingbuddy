@@ -1,6 +1,5 @@
 export const meta = { name: 'code-safety-net', description: 'Internal stage, started by the coding skill inside a run. Do not call it directly: use /pairingbuddy:code' };
 
-// pb-inline-module shared-node/relay-sum.mjs
 // pb-inline-module shared-node/keys.mjs
 // pb-inline-module shared-node/labels.mjs
 // pb-inline-module shared-node/limits.mjs
@@ -28,11 +27,9 @@ const CUT_ROUNDS = [3, 5, 6];
 const RESNAPSHOT_ROUND = 4;
 // The runner round that sends the run back, or stops it, when the suite was red before the first fix.
 const SUITE_RED_ROUND = 7;
-// The full suite runs before the snapshot and before any fix, in a runner call of its own: its output is long, and a
-// runner relaying it and the snapshot together dropped the snapshot's fields (live, 2026-12-04). pb snapshot names the
-// suite red (suiteRed) when it failed, and says whether it ran at this attempt (suiteRun).
-const SUITE_COMMANDS = ['test --full'];
-const SNAPSHOT_COMMANDS = ['snapshot'];
+// The full suite runs before the snapshot and before any fix, in the same runner call: pb snapshot names the suite red
+// (suiteRed) when it failed, and says whether it ran at this attempt (suiteRun).
+const START_COMMANDS = ['test --full', 'snapshot'];
 
 // A test the human cut whose code is still in its file fails the full suite, so every fix would be refused for a failure
 // it did not cause. A tests fixer takes it out, pb checks it is gone and commits that, and the stage snapshots again so
@@ -63,23 +60,14 @@ async function removeCutTests(cutPresent) {
   return false;
 }
 
-// The suite, then the snapshot that says how it went. A suite pb refused, or one still cut off after every rerun, stops the
-// stage: no snapshot can say how a suite went that never ran. A snapshot that finds no suite of this attempt on record
-// means the suite's run never landed: the suite runs once more, and a second miss stops the stage, which cannot tell green
-// from red.
+// The suite, then the snapshot that says how it went. A suite pb refused, or one pb never answered, stops the stage
+// (snapshotOrStop). A snapshot that finds no suite of this attempt on record, right after pb ran it, cannot tell green
+// from red: the stage stops.
 async function suiteThenSnapshot(round) {
-  // A suite still cut off after every rerun never answered: relay-unread. pb's refusal, or a suite that never landed, is
-  // a step that failed.
-  let reason = 'step-failed';
-  for (let tries = 1; tries <= 2; tries += 1) {
-    const suite = await runCommands(stage, SUITE_COMMANDS, { round, item: tries === 1 ? 'suite' : 'suite-again' });
-    if (isCutOff(suite.result)) reason = 'relay-unread';
-    if (isCutOff(suite.result) || isRefusalRelay(suite.result)) break;
-    const read = await snapshotOrStop(stage, SNAPSHOT_COMMANDS, { round, item: tries === 1 ? null : 'after-suite-again' });
-    if (read.stopped || read.suiteRun !== false) return read;
-  }
-  const runner = await runCommands(stage, [`stage stop ${reason}`], { round, item: 'suite-stop' });
-  return { stopped: { started: true, stopReason: reason, runner } };
+  const read = await snapshotOrStop(stage, START_COMMANDS, { round });
+  if (read.stopped || read.suiteRun !== false) return read;
+  const runner = await runCommands(stage, ['stage stop step-failed'], { round, item: 'suite-stop' });
+  return { stopped: { started: true, stopReason: 'step-failed', runner } };
 }
 
 let snapshot = await suiteThenSnapshot(1);
@@ -94,7 +82,7 @@ if (cutPresent.length > 0) {
   }
   snapshot = await suiteThenSnapshot(RESNAPSHOT_ROUND);
   if (snapshot.stopped) return snapshot.stopped;
-  cutSpawns += 2;
+  cutSpawns += 1;
 }
 const { paths: corpus, taskType, rolledBack, suiteRed } = snapshot;
 
@@ -102,7 +90,7 @@ const { paths: corpus, taskType, rolledBack, suiteRed } = snapshot;
 // reruns the build, whose finish opens the failing tests again. With no build to rerun (pb refuses), the stage stops.
 if (suiteRed) {
   const back = await runCommands(stage, ['stage back'], { round: SUITE_RED_ROUND });
-  const printed = back.result?.cli_exit_code === 0 ? relayedJson(back.result.cli_output ?? '') : null;
+  const printed = back.result?.cli_exit_code === 0 ? pbDoc(back.result) : null;
   if (printed?.ok === true && printed.stop === undefined) return { started: true, stopReason: null, sentBack: printed.to, runner: back };
   if (printed?.ok === true) return { started: true, stopReason: 'step-failed', runner: back };
   // pb refused the send-back: the stage stops for its red suite. A reply it could not read says nothing of the suite.
@@ -111,9 +99,9 @@ if (suiteRed) {
   return { started: true, stopReason: reason, runner };
 }
 
-// Spawns that are not lens agents: the suite and snapshot runners (already spawned), the docs agent and the finishing
+// Spawns that are not lens agents: the suite and snapshot runner (already spawned), the docs agent and the finishing
 // runner (still to come), and any spent taking out a cut test.
-const reserved = 4 + cutSpawns;
+const reserved = 3 + cutSpawns;
 const maxAgents = STAGES.stageMaxAgents[stage] ?? STAGES.maxAgents;
 const agentBudget = maxAgents - reserved;
 

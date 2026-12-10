@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { MAX_TRIES } from "../../shared-node/limits.mjs";
 import { blockOf, runScript } from "./harness.mjs";
 
 const PLUGIN_ROOT = "/plugins/pairingbuddy";
@@ -38,31 +37,31 @@ test("red-tests-stop-tests-red", async () => {
 
 const GREEN_RELAY = { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, key: "full", passed: true, runs: [{ exitCode: 0 }] }) };
 
+// What pb's record of the suite run can say that the stage cannot start from. pb refused it: step-failed. pb answered
+// without a usable verdict: relay-unread. pb never answered (a lost runner, or one that ran nothing): the call runs again,
+// up to its reruns, then relay-unread.
+const RERUNS = 8;
 const UNUSABLE_RELAYS = {
-  "non-zero cli_exit_code": (key) => ({ pb_key: key, cli_exit_code: 1, cli_output: JSON.stringify({ ok: true, key: "full", passed: true }) }),
-  "unparseable cli_output": (key) => ({ pb_key: key, cli_exit_code: 0, cli_output: "not json {" }),
-  "ok not true": (key) => ({ pb_key: key, cli_exit_code: 0, cli_output: JSON.stringify({ ok: false, key: "full", passed: true }) }),
-  "passed not a boolean": (key) => ({ pb_key: key, cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, key: "full", passed: "yes" }) }),
-  "lost runner (null)": () => null,
+  "pb refused": [(key) => ({ pb_key: key, cli_exit_code: 1, cli_output: "pb: no run here" }), 1, "step-failed"],
+  "ok not true": [(key) => ({ pb_key: key, cli_exit_code: 0, cli_output: JSON.stringify({ ok: false, key: "full", passed: true }) }), 1, "relay-unread"],
+  "passed not a boolean": [(key) => ({ pb_key: key, cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, key: "full", passed: "yes" }) }), 1, "relay-unread"],
+  "pb never answered": [(key) => ({ pb_key: key, cli_exit_code: 0, cli_output: "not json {" }), 1 + RERUNS, "relay-unread"],
+  "lost runner (null)": [() => null, 1 + RERUNS, "relay-unread"],
 };
 
-for (const [kind, unusable] of Object.entries(UNUSABLE_RELAYS)) {
-  test(`unusable-relay-retried-then-relay-unread: ${kind}`, async () => {
-    // An unusable test relay (non-zero exit, unparseable JSON, ok not true, passed not boolean or a lost runner returning null) is retried up to MAX_TRIES, then the stage stops with 'stage stop relay-unread' (pb's reply never came through as a usable answer) and spawns no scope agent and no lens.
-    const agent = async (_prompt, { agentType, schema }) => {
+for (const [kind, [unusable, runs, stop]] of Object.entries(UNUSABLE_RELAYS)) {
+  test(`unusable-suite-answer-stops: ${kind}`, async () => {
+    const agent = async (prompt, { agentType, schema }) => {
       if (agentType !== "pairingbuddy:runner") return {};
+      if (blockOf(prompt, "commands").includes(" stage stop ")) return { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true }) };
       return unusable(schema.properties.pb_key.enum[0]);
     };
 
     const { calls, result } = await runScript(stagePath(), { args: ARGS, agent });
 
-    assert.deepEqual(
-      runnerCommandsOf(calls),
-      [...Array(MAX_TRIES).fill(pb("test --full")), pb("stage stop relay-unread")],
-      `test --full runs ${MAX_TRIES} times, then the relay-unread stop, and nothing else`,
-    );
+    assert.deepEqual(runnerCommandsOf(calls), [...Array(runs).fill(pb("test --full")), pb(`stage stop ${stop}`)], `test --full runs ${runs} times, then the ${stop} stop, and nothing else`);
     assert.equal(spawnedScopeOrLens(calls), false, "no scope agent and no lens");
-    assert.equal(result.stopReason, "relay-unread", "the stage returns stopReason relay-unread");
+    assert.equal(result.stopReason, stop);
   });
 }
 
@@ -170,7 +169,7 @@ test("stage-finish-runs-last", async () => {
 
 // Scenario: refactor-scope-start-requires-green
 test("green-after-a-lost-relay-keeps-runner-keys-unique", async () => {
-  // When the first test --full relay is unusable and the second is green, every runner pb_key across the run is distinct and the finishing runner's key is round 3.
+  // When pb never answers the first test --full and the rerun is green, every runner pb_key across the run is distinct and the finishing runner's key is round 2.
   let relays = 0;
   const agent = async (_prompt, { agentType, schema }) => {
     const pb_key = schema.properties.pb_key.enum[0];
@@ -183,8 +182,9 @@ test("green-after-a-lost-relay-keeps-runner-keys-unique", async () => {
 
   const runnerKeys = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:runner").map(({ opts }) => opts.schema.properties.pb_key.enum[0]);
   assert.equal(new Set(runnerKeys).size, runnerKeys.length, "all runner keys are distinct");
-  assert.equal(runnerKeys.length, 3, "two test relays and one finishing runner");
-  assert.equal(runnerKeys[runnerKeys.length - 1], `code-refactor-scope.runner.-.r3.a${ARGS.attempt}`, "the finishing runner's key is round 3");
+  assert.equal(runnerKeys.length, 3, "two suite runners and one finishing runner");
+  assert.equal(runnerKeys[1], `code-refactor-scope.runner.run-again1.r1.a${ARGS.attempt}`, "the rerun has a key of its own");
+  assert.equal(runnerKeys[runnerKeys.length - 1], `code-refactor-scope.runner.-.r2.a${ARGS.attempt}`, "the finishing runner's key is round 2");
 });
 
 // Scenario: refactor-scope-agent-and-lens

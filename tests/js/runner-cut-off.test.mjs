@@ -33,16 +33,15 @@ function cutOffOnce(cut, relay) {
   };
 }
 
-const snapshotRelay = () => ({ cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, paths: [], taskType: "no_lenses" }) });
+const snapshotRelay = (commands) => ({ cli_exit_code: 0, cli_output: [...(commands[0] === "test --full" ? [JSON.stringify({ ok: true, key: "full", passed: true })] : []), JSON.stringify({ ok: true, paths: [], taskType: "no_lenses" })].join("\n") });
 
 for (const [name, cut] of [["killed", KILLED], ["timed out", TIMED_OUT], ["still running", STILL_RUNNING]]) {
   test(`safety net: a first suite ${name} is run again, and the stage goes on`, async () => {
     const { calls, result } = await runScript(stagePath("code-safety-net"), { args: ARGS, agent: cutOffOnce(cut, snapshotRelay) });
 
     const runners = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:runner");
-    assert.deepEqual(commandsOf(runners[0].prompt), ["test --full"]);
-    assert.deepEqual(commandsOf(runners[1].prompt), ["test --full"], "the cut-off command runs again");
-    assert.deepEqual(commandsOf(runners[2].prompt), ["snapshot"], "then the snapshot");
+    assert.deepEqual(commandsOf(runners[0].prompt), ["test --full", "snapshot"]);
+    assert.deepEqual(commandsOf(runners[1].prompt), ["test --full", "snapshot"], "the cut-off command runs again, then the snapshot");
     assert.equal(result.started, true);
     assert.equal(result.stopReason, undefined);
   });
@@ -100,7 +99,7 @@ test("a command that really failed is not run again: a pb refusal is relayed as 
   assert.equal(result.stopReason, "step-failed");
 });
 
-test("a call cut off every time is run again 8 times, the step once more, then the stage stops as relay-unread", async () => {
+test("a call cut off every time is run again 8 times, then the stage stops as relay-unread", async () => {
   const commands = [];
   const agent = async (prompt, { agentType }) => {
     if (agentType !== "pairingbuddy:runner") return {};
@@ -108,8 +107,7 @@ test("a call cut off every time is run again 8 times, the step once more, then t
     return commandsOf(prompt)[0].startsWith("stage stop") ? { cli_exit_code: 0, cli_output: "{}" } : KILLED;
   };
   const { result } = await runScript(stagePath("code-safety-net"), { args: ARGS, agent });
-  assert.equal(commands.filter((cmds) => cmds.at(-1) === "test --full").length, 9, "9 runs of the suite step");
-  assert.equal(commands.filter((cmds) => cmds.at(-1) === "snapshot").length, 0, "no snapshot of a suite that never ran");
+  assert.equal(commands.filter((cmds) => cmds[0] === "test --full").length, 9, "the call and its 8 reruns");
   assert.deepEqual(commands.at(-1), ["stage stop relay-unread"], "pb's reply never came through, so the stop says so");
   assert.equal(result.stopReason, "relay-unread");
 });
@@ -121,6 +119,6 @@ test("every built stage runs its runner through the one call that runs a cut-off
     const text = readFileSync(`${dir}${name}`, "utf8");
     if (!text.includes("'pairingbuddy:runner'")) continue;
     assert.equal(text.match(/agentType: 'pairingbuddy:runner'/g)?.length, 1, `${name} spawns the runner in one place`);
-    assert.ok(text.includes("isCutOff(run.result)"), `${name} runs a cut-off call again`);
+    assert.ok(text.includes("resumeAt(run.result"), `${name} runs a cut-off call again`);
   }
 });

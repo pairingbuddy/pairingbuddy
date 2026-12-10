@@ -1,6 +1,5 @@
 export const meta = { name: 'code-spike-document', description: 'Internal stage, started by the coding skill inside a run. Do not call it directly: use /pairingbuddy:code' };
 
-// pb-inline-module shared-node/relay-sum.mjs
 // pb-inline-module shared-node/keys.mjs
 // pb-inline-module shared-node/labels.mjs
 // pb-inline-module shared-node/lens-merge.mjs
@@ -26,16 +25,13 @@ const role = 'document-spike';
 let runnerRound = 0;
 const nextRound = () => (runnerRound += 1);
 
-// The script has no shell, so the CLI's word comes through the runner. An unusable relay runs again.
+// The script has no shell, so the CLI's word comes through the runner's call, read from pb's own record.
 let lastStateRun = null;
 async function readState() {
-  for (let tries = 0; tries < MAX_TRIES; tries += 1) {
-    const run = await runCommands(stage, ['spike state'], { round: nextRound() });
-    lastStateRun = run;
-    const state = relayedJson(run.result?.cli_output ?? '');
-    if (state?.ok === true && typeof state.spike === 'string' && Array.isArray(state.findings)) return state;
-  }
-  return null;
+  const run = await runCommands(stage, ['spike state'], { round: nextRound() });
+  lastStateRun = run;
+  const state = pbDoc(run.result);
+  return state?.ok === true && typeof state.spike === 'string' && Array.isArray(state.findings) ? state : null;
 }
 
 const state = await readState();

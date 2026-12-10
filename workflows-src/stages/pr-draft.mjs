@@ -1,6 +1,5 @@
 export const meta = { name: 'pr-draft', description: 'Internal stage, started by the coding skill inside a run. Do not call it directly: use /pairingbuddy:code' };
 
-// pb-inline-module shared-node/relay-sum.mjs
 // pb-inline-module shared-node/keys.mjs
 // pb-inline-module shared-node/labels.mjs
 // pb-inline-module shared-node/limits.mjs
@@ -82,8 +81,8 @@ const redraftFix = (before) => ({
 const lint = await runCommands(stage, ['pr lint'], { round: ROUND.lint });
 const lintReport = lintReportOf(lint.result);
 
-// A lint run that did not exit 0, or printed no readable verdict, is a broken step, not a verdict on the draft: stop the
-// stage, as relay-unread when pb's reply never came through.
+// A lint run that printed no verdict is a broken step, not a verdict on the draft: stop the stage, as relay-unread when
+// pb never answered.
 if (lintReport === null) return fixStop(stage, { stopReason: unusableReplyStop(lint.result) }, ROUND.finish);
 
 // A lint that failed is fixed first: its failures become findings for a redraft loop, and no lens runs while that loop stops the stage.

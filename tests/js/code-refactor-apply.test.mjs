@@ -146,7 +146,8 @@ test("apply-retries-a-lost-agent-at-the-next-round-without-a-checkpoint", async 
   assert.equal(result.stopReason, null);
 });
 
-const refusedCheckpoint = (text) => ({ cli_exit_code: 1, cli_output: text });
+// pb's record of a refused checkpoint: exit 1 and the words pb printed, which may be none.
+const refusedCheckpoint = (text) => ({ cli_exit_code: 1, cli_output: text, pb_ran: 1, pb_docs: [null] });
 const isStep1Checkpoint = (command) => command.startsWith("checkpoint") && command.includes(".step1.");
 
 test("apply-stops-step-failed-after-max-tries", async () => {
@@ -173,17 +174,17 @@ for (const refusal of RUN_STOPPED_REFUSALS) {
   });
 }
 
-// pb refusing the state is a step that failed; a reply the stage cannot use is one it could not read.
+// pb refusing the state is a step that failed; an answer the stage cannot use is one it could not read.
 const UNUSABLE_STATE_REPLIES = {
-  "the relay refused": [{ cli_exit_code: 1, cli_output: JSON.stringify({ ok: false, reason: "no scope" }) }, "step-failed"],
+  "pb refused": [{ cli_exit_code: 1, cli_output: "pb: no scope" }, "step-failed"],
   "steps is not an array": [{ cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, steps: "not-an-array" }) }, "relay-unread"],
 };
 for (const [name, [reply, stop]] of Object.entries(UNUSABLE_STATE_REPLIES)) {
-  test(`apply-stops-after-max-tries: an unusable refactor state relay is retried, then stops ${stop}: ${name}`, async () => {
+  test(`apply-stops-on-an-unusable-refactor-state: ${stop}: ${name}`, async () => {
     const { calls, result } = await runStage({ runner: ([command]) => (command === "refactor state" ? reply : undefined) });
 
     const stateCalls = calls.filter(({ opts, prompt }) => opts.agentType === RUNNER && commandsOf(prompt)[0] === "refactor state");
-    assert.equal(stateCalls.length, MAX_TRIES, "the state relay is tried exactly MAX_TRIES times");
+    assert.equal(stateCalls.length, 1, "pb's own answer is not asked for again");
     assert.equal(calls.some(({ opts }) => opts.agentType !== RUNNER), false, "no step agent is spawned");
     assert.deepEqual(commandsOf(calls.at(-1).prompt), [`stage stop ${stop}`], "the last call is the stop runner");
     assert.equal(result.stopReason, stop);
@@ -249,8 +250,8 @@ test("apply-retried-prompt-carries-the-refusal-lead-line-before-the-block", asyn
   assert.ok(retry.indexOf(lead) < retry.indexOf("<previous_refusal>"), "the lead line comes before the block");
 });
 
-// Live S4 run: a runner relayed a refused checkpoint as exit 1 with no output, so the retry was told nothing. pb keeps the
-// stage's last refusal in run/task/last-refusal.json; with the relay empty, the retry is pointed at it.
+// A refusal that printed no words tells the retry nothing. pb keeps the stage's last refusal in
+// run/task/last-refusal.json; with no words, the retry is pointed at it.
 test("apply-retry-after-an-empty-refusal-relay-reads-pb-s-own-record", async () => {
   let step1Checkpoints = 0;
 

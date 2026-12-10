@@ -4,6 +4,7 @@
 //   allow: [{tool, match}]          auto-allow, for the default-mode probe
 //   stop: [{if, unless, reason}]    paths are relative to the payload cwd
 //   tap:  {sleepMs}                 PostToolUse StructuredOutput capture by pb_key
+//   rewrite: [{tool, field, value}] PreToolUse: the tool's input with one field replaced (updatedInput)
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -33,6 +34,16 @@ if (event === 'PreToolUse') {
     if (r.tool !== input.tool_name || !text.includes(r.match)) continue
     console.log(JSON.stringify({
       hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow', permissionDecisionReason: 'probe auto-allow' },
+    }))
+    process.exit(0)
+  }
+}
+
+if (event === 'PreToolUse') {
+  for (const r of rules.rewrite ?? []) {
+    if (r.tool !== input.tool_name) continue
+    console.log(JSON.stringify({
+      hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'allow', updatedInput: { ...input.tool_input, [r.field]: r.value } },
     }))
     process.exit(0)
   }

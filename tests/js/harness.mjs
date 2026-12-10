@@ -288,7 +288,7 @@ const BOOTSTRAP = `(function (bridge, metaJson, argsJson, spentJson) {
 // their end replied to stage finish with no such document; with pbFinish (the default) the harness adds the one pb
 // would have printed to a relay that exits 0 and lacks it, so those stand-ins stay true to pb. Tests of how a stage
 // ends pass pbFinish: false and answer stage finish themselves.
-const FINISH_LINE = /(?:^|\s)stage finish$/;
+const FINISH_LINE = /(?:^|\s)stage finish(?: --call \S+)?$/;
 const RETURN_KEY_LINE = /^Return pb_key exactly as: (\S+)$/m;
 
 function withPbFinish(prompt, opts, result) {
@@ -303,6 +303,76 @@ function withPbFinish(prompt, opts, result) {
   const stage = RETURN_KEY_LINE.exec(prompt)?.[1]?.split(".")[0];
   const finish = JSON.stringify({ ok: true, finished: true, stage, attempt: 1 });
   return { ...result, cli_output: output === "" ? finish : `${output}\n${finish}` };
+}
+
+// A stand-in runner answers with pb's words in cli_output, as the runner agent once relayed them. Live, the runner-return
+// hook puts pb's own record in the return instead (shared-node/call-results.mjs: pb_ran, pb_docs). This reads a stand-in's
+// words as the record pb would have kept for them, so control-flow tests keep their stand-ins; real-CLI tests go through
+// the real hook (real-cli-repo.mjs). A return that already carries pb_ran is pb's record and passes as it is.
+function jsonObjectEnd(text, start) {
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < text.length; i += 1) {
+    const c = text[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (c === "\\") escaped = true;
+      else if (c === '"') inString = false;
+    } else if (c === '"') inString = true;
+    else if (c === "{") depth += 1;
+    else if (c === "}") {
+      depth -= 1;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+function parsedJsons(text) {
+  const docs = [];
+  let from = text.indexOf("{");
+  while (from !== -1) {
+    const end = jsonObjectEnd(text, from);
+    let doc;
+    try {
+      doc = end === -1 ? undefined : JSON.parse(text.slice(from, end + 1));
+    } catch {
+      doc = undefined;
+    }
+    if (doc !== undefined) docs.push(doc);
+    from = text.indexOf("{", doc === undefined ? from + 1 : end + 1);
+  }
+  return docs;
+}
+
+const commandCount = (prompt) => (/<commands>\n([\s\S]*?)\n<\/commands>/.exec(prompt)?.[1] ?? "").split("\n").filter(Boolean).length;
+
+export function asPbRecord(prompt, opts, result) {
+  if (opts.agentType !== "pairingbuddy:runner" || result === null || typeof result !== "object" || result.pb_ran !== undefined) return result;
+  const count = Math.max(1, commandCount(prompt));
+  const code = result.cli_exit_code;
+  const text = typeof result.cli_output === "string" ? result.cli_output : "";
+  const docs = parsedJsons(text);
+  const refusal = /^pb: /m.test(text);
+  const none = { ...result, cli_exit_code: -1, cli_output: "", pb_ran: 0, pb_docs: [] };
+  // A stand-in that says nothing of the call does not care how it went: pb answered each command.
+  if (code === undefined && result.cli_output === undefined) return { ...result, cli_exit_code: 0, cli_output: "", pb_ran: count, pb_docs: Array(count).fill({ ok: true }) };
+  if (!Number.isInteger(code) || (!refusal && docs.length === 0)) return none;
+  const okDocs = docs.filter((doc) => doc?.ok === true);
+  // A Bash call stopped by a signal before pb said anything: pb answered the commands before it.
+  if (code >= 128 && !refusal) {
+    const ran = Math.min(okDocs.length, count - 1);
+    return ran === 0 ? none : { ...result, cli_exit_code: 0, pb_ran: ran, pb_docs: okDocs.slice(0, ran) };
+  }
+  if (code === 0) {
+    const kept = docs.slice(-count);
+    return { ...result, pb_ran: count, pb_docs: [...Array(count - kept.length).fill(null), ...kept] };
+  }
+  const ran = Math.min(count, okDocs.length + 1);
+  const before = okDocs.slice(0, ran - 1);
+  const last = refusal ? null : docs.at(-1) ?? null;
+  return { ...result, pb_ran: ran, pb_docs: [...before, ...Array(ran - 1 - before.length).fill(null), last] };
 }
 
 export async function runScript(path, { args, agent, workflow, spent, pbFinish = true } = {}) {
@@ -335,7 +405,7 @@ export async function runScript(path, { args, agent, workflow, spent, pbFinish =
       if (!agent) fail("agent() was called but no agent responder was supplied");
       calls.push({ prompt, opts });
       const answered = await agent(prompt, opts);
-      const result = pbFinish ? withPbFinish(prompt, opts, answered) : answered;
+      const result = asPbRecord(prompt, opts, pbFinish ? withPbFinish(prompt, opts, answered) : answered);
       if (opts.schema !== undefined && result !== null && (typeof result !== "object" || Array.isArray(result))) {
         fail("agent() with a schema must return an object");
       }
@@ -372,4 +442,8 @@ export async function runScript(path, { args, agent, workflow, spent, pbFinish =
 }
 
 // Text between <tag>\n and \n</tag> in a spawn prompt.
-export const blockOf = (prompt, tag) => prompt.slice(prompt.indexOf(`<${tag}>\n`) + tag.length + 3, prompt.indexOf(`\n</${tag}>`));
+export const rawBlockOf = (prompt, tag) => prompt.slice(prompt.indexOf(`<${tag}>\n`) + tag.length + 3, prompt.indexOf(`\n</${tag}>`));
+// A runner's command lines end in the call key pb keeps their words under (shared-node/call-results.mjs), which is the
+// prompt's own pb_key: the commands block reads without it, as the commands are.
+export const CALL_SUFFIX = / --call [a-z0-9][a-z0-9_.-]*$/gm;
+export const blockOf = (prompt, tag) => (tag === "commands" ? rawBlockOf(prompt, tag).replace(CALL_SUFFIX, "") : rawBlockOf(prompt, tag));

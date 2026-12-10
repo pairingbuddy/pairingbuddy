@@ -475,7 +475,6 @@ for (const [name, attempt, passed, expected] of [
     assert.deepEqual({ suiteRun: printed.suiteRun, suiteRed: printed.suiteRed }, expected);
     const keys = Object.keys(printed);
     assert.ok(keys.indexOf("suiteRed") < keys.indexOf("paths") && keys.indexOf("suiteRun") < keys.indexOf("paths"), `the decisive fields come before the paths: ${keys.join(", ")}`);
-    assert.equal(Object.keys(JSON.parse(result.stdout))[0], "pbSum", "the relay sum comes first");
   });
 }
 

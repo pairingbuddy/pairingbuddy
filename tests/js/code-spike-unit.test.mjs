@@ -40,6 +40,9 @@ const commandsOf = (prompt) =>
 const stepsOf = (calls) =>
   calls.map(({ prompt, opts }) => (opts.agentType === RUNNER ? `runner [${commandsOf(prompt).join(" && ")}]` : `${opts.agentType} ${pbKeyOf(opts)}`));
 
+// A call pb has no record of: the runner ran nothing, or came back before pb answered.
+const NEVER_ANSWERED = { cli_exit_code: 0, cli_output: "" };
+
 function standIn(runnerOverride = () => undefined) {
   return async (prompt, opts) => {
     const pb_key = pbKeyOf(opts);
@@ -82,7 +85,8 @@ test("stage-runs-one-explore-agent-then-checkpoint-and-finish", async () => {
   assert.ok(calls.every(({ opts }) => opts.agentType === RUNNER || opts.agentType === EXPLORER), "only the runner and the explorer are called");
 });
 
-const refusedCheckpoint = (text) => ({ cli_exit_code: 1, cli_output: text });
+// pb's record of a refused checkpoint: exit 1 and the words pb printed, which may be none.
+const refusedCheckpoint = (text) => ({ cli_exit_code: 1, cli_output: text, pb_ran: 1, pb_docs: [null] });
 const isCheckpoint = (command) => command.startsWith("checkpoint");
 const explorerSpawns = (calls) => calls.filter(({ opts }) => opts.agentType === EXPLORER);
 const runnerCommands = (calls) => calls.filter(({ opts }) => opts.agentType === RUNNER).flatMap(({ prompt }) => commandsOf(prompt));
@@ -139,31 +143,31 @@ test("stage-keys-end-in-the-attempt", async () => {
 });
 
 test("stage-state-relay-safeguards", async (t) => {
-  await t.test("a state runner relay without cli_exit_code is run again", async () => {
+  await t.test("a state call pb never answered is run again", async () => {
     let seen = 0;
 
-    const { calls, result } = await runStage({ runner: (command) => (command === "spike state" && (seen += 1) === 1 ? {} : undefined) });
+    const { calls, result } = await runStage({ runner: (command) => (command === "spike state" && (seen += 1) === 1 ? NEVER_ANSWERED : undefined) });
 
     assert.equal(spikeStateCalls(calls), 2, "spike state ran twice");
     assert.equal(result.stopReason, null, "the stage still finished");
   });
 
-  await t.test("a checkpoint runner relay without cli_exit_code is run again, not read as a refusal", async () => {
+  await t.test("a checkpoint pb never answered is run again, not read as a refusal", async () => {
     let seen = 0;
 
-    const { calls, result } = await runStage({ runner: (command) => (isCheckpoint(command) && (seen += 1) === 1 ? {} : undefined) });
+    const { calls, result } = await runStage({ runner: (command) => (isCheckpoint(command) && (seen += 1) === 1 ? NEVER_ANSWERED : undefined) });
 
     assert.equal(checkpointKeys(calls).length, 2, "the checkpoint ran twice");
     assert.equal(explorerSpawns(calls).length, 1, "the explorer was not spawned again");
     assert.equal(result.stopReason, null, "the stage still finished");
   });
 
-  await t.test("a state relay lacking spike is not accepted: retried, then relay-unread", async () => {
+  await t.test("a state lacking spike is not accepted: relay-unread", async () => {
     const { ok, taskType, units, explored, next } = STATE_REPLY;
 
     const { calls, result } = await runStage({ runner: (command) => (command === "spike state" ? { cli_exit_code: 0, cli_output: JSON.stringify({ ok, taskType, units, explored, next }) } : undefined) });
 
-    assert.equal(spikeStateCalls(calls), MAX_TRIES, "spike state ran MAX_TRIES times");
+    assert.equal(spikeStateCalls(calls), 1, "pb's own answer is not asked for again");
     assert.equal(explorerSpawns(calls).length, 0, "no explorer was spawned");
     assert.equal(result.stopReason, "relay-unread");
     assert.deepEqual(result.units, [], "no unit was reached");
