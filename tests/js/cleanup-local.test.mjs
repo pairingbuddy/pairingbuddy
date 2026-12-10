@@ -1,6 +1,13 @@
+import "./isolated-tmpdir.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+
 import { prMergedOnHost } from "../../shared-node/publish.mjs";
+import { pbWithEnv } from "./cli-repo-fixture.mjs";
+import { installGhShim, viewEnv } from "./gh-shim-fixture.mjs";
+import { git, readUnitRecord } from "./publish-fixture.mjs";
+import { publishRun } from "./publishable-unit-fixture.mjs";
 
 // Scenarios merged-detection, local-cleanup and dirty-and-unmerged-safety: pb sees a unit's PR as merged from the host,
 // clean-up removes a clean merged unit's worktree and branch, and a dirty or unmerged unit is kept.
@@ -44,7 +51,21 @@ test("no-pr-not-merged", () => {
 
 // After a squash merge on the shim, the clean worktree is removed and the local branch deleted.
 test("squash-merge-removes-worktree-and-branch", () => {
-  assert.fail("not implemented: squash-merge-removes-worktree-and-branch");
+  const { repo, branch } = publishRun({ approve: false });
+  const root = { dir: repo.rootDir };
+  const worktree = readUnitRecord(repo).worktree;
+  assert.ok(existsSync(worktree), "the unit's clean worktree exists before clean-up");
+  const gh = installGhShim();
+  const squashMerged = viewEnv({ head: branch, base: "main", state: "MERGED", mergeCommit: { oid: "squash123" } });
+
+  const result = pbWithEnv(repo, gh.env(squashMerged), "unit", "cleanup");
+
+  assert.equal(result.code, 0, `pb unit cleanup: ${result.stderr}`);
+  assert.equal(JSON.parse(result.stdout).result, "cleaned", `the clean-up reports the unit as cleaned, stdout ${result.stdout}`);
+  assert.equal(existsSync(worktree), false, "the unit's worktree folder is gone");
+  assert.equal(git(root, "worktree", "list", "--porcelain").includes(`worktree ${worktree}`), false, "git no longer lists the worktree");
+  assert.equal(git(root, "branch", "--list", branch), "", "the local branch is deleted");
+  assert.equal(existsSync(`${repo.rootDir}/.pairingbuddy/run/unit.json`), false, "the unit is closed: its record is gone");
 });
 
 // A worktree holding only ignored files counts as clean and is removed.
