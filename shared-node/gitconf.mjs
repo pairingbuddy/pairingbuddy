@@ -142,7 +142,14 @@ export function readWorktreeGitConfig(root) {
 function readConfigFile(file, config) {
   const parsed = parseConfigFile(file);
   validateTypes(parsed, DEFAULTS);
-  return mergeOverDefaults(config, parsed);
+  return withLocalCleanupOn(mergeOverDefaults(config, parsed));
+}
+
+// cleanup has no default in the file: a config that does not say cleanup.local reads as on.
+function withLocalCleanupOn(config) {
+  if (!isPlainObject(config.cleanup)) config.cleanup = {};
+  config.cleanup.local ??= true;
+  return config;
 }
 
 // Writes defaults to a temp file, then hard-links it into place; never overwrites. False when another process won.
