@@ -1,15 +1,19 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { keepRun, keptAcceptedConfigHash } from '../../shared-node/unit-files.mjs';
 import { nextUnitAction } from '../../shared-node/next-unit.mjs';
 import { readLedger, writeLedger } from '../../shared-node/ledger.mjs';
 import { env, makeRepo, pb, writePlan } from './cli-repo-fixture.mjs';
+import { withIntake } from './ledger-fixture.mjs';
 
 const NOT_IMPLEMENTED = 'not implemented: placeholder for a linked-worktree kept-run reader';
+
+const sha256 = (text) => createHash('sha256').update(text).digest('hex');
 
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'ignore' });
 
@@ -119,7 +123,41 @@ test('kept run only under main checkout is still found from linked worktree', (t
 });
 
 test('task end then publish from linked worktree sees accepted config', () => {
-  throw new Error(NOT_IMPLEMENTED);
+  const repo = makeRepo({ openTask: false, remote: true });
+  const opened = pb(repo, 'unit', 'open', '--type', 'chore', '--slug', 'x');
+  assert.equal(opened.code, 0, `setup: unit open, stderr ${opened.stderr}`);
+  const run = pb(repo, 'run', 'open', '--kind', 'code');
+  assert.equal(run.code, 0, `setup: run open, stderr ${run.stderr}`);
+  assert.notEqual(repo.dir, repo.rootDir, 'setup: the run root is a linked worktree of the main checkout');
+  const sh = (...args) => execFileSync('git', args, { cwd: repo.dir, env: env(), encoding: 'utf8' }).trim();
+  const head = sh('rev-parse', 'HEAD');
+  const configPath = join(repo.dir, '.pairingbuddy', 'test-config.json');
+  const oldHash = sha256(readFileSync(configPath, 'utf8'));
+  appendFileSync(configPath, '\n');
+  const newHash = sha256(readFileSync(configPath, 'utf8'));
+  const ledgerPath = join(repo.dir, '.pairingbuddy', 'run', 'task', 'ledger.json');
+  const NET = 'code-safety-net';
+  writeLedger(ledgerPath, withIntake({
+    ...readLedger(ledgerPath),
+    task: 'Task A',
+    configHash: newHash,
+    configAcceptances: [{ seq: 1, oldHash, newHash }],
+    stage: { name: NET, status: 'done', runId: 'wf_2', attempt: 1, startedAt: null },
+    stages: [{ name: 'code-config', status: 'done', attempt: 1 }, { name: NET, status: 'done', attempt: 1 }],
+    gates: { 'G:task-end': { source: 'auto' } },
+    tests: { full: { stage: NET, attempt: 1, passed: true, red: false, runs: [], head } },
+  }));
+  const ended = pb(repo, 'task', 'end');
+  assert.equal(ended.code, 0, `setup: task end, stderr ${ended.stderr}`);
+  assert.equal(readdirSync(join(repo.rootDir, '.pairingbuddy', 'reports', 'runs')).length, 1, 'setup: the code run is kept under the main checkout');
+  const unitPath = join(repo.dir, '.pairingbuddy', 'run', 'unit.json');
+  assert.equal(JSON.parse(readFileSync(unitPath, 'utf8')).configHash, oldHash, 'setup: the unit still has the hash it opened with');
+  const publishRun = pb(repo, 'run', 'open', '--kind', 'publish');
+  assert.equal(publishRun.code, 0, `setup: publish run open, stderr ${publishRun.stderr}`);
+
+  const published = pb(repo, 'publish');
+
+  assert.doesNotMatch(published.stderr, /changed since the unit opened/, `the acceptance kept from the code run is seen by the publish run, stdout ${published.stdout}`);
 });
 
 test('publish run kept from linked worktree is named by next unit', () => {
