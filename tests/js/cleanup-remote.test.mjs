@@ -72,5 +72,10 @@ test("remote-practice-recorded-followed-without-asking", () => {
 
 // A remote branch the host already removed does not fail clean-up.
 test("remote-delete-already-gone", () => {
-  assert.fail("placeholder: not implemented");
+  const gone = { status: 1, stderr: "error: unable to delete 'feat/unit-a': remote ref does not exist\nerror: failed to push some refs to 'origin'\n" };
+
+  const outcome = publish.remoteBranchDeleteOutcome(gone);
+
+  assert.equal(outcome.ok, true, "a remote ref the host already removed is not a clean-up failure");
+  assert.equal(outcome.alreadyGone, true, "the outcome says the branch was already gone, so the report can say so");
 });
