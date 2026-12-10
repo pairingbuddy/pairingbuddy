@@ -110,12 +110,13 @@ test("cleanup-is-idempotent", () => {
   const merged = viewEnv({ head: branch, base: "main", state: "MERGED" });
   const first = pbWithEnv(repo, gh.env(merged), "unit", "cleanup");
   assert.equal(first.code, 0, `the first pb unit cleanup: ${first.stderr}`);
-  assert.equal(existsSync(worktree), false, "the first clean-up removed the worktree");
-  assert.equal(git(root, "branch", "--list", branch), "", "the first clean-up deleted the local branch");
 
   const second = pbWithEnv(repo, gh.env(merged), "unit", "cleanup");
 
   assert.equal(second.code, 0, `pb unit cleanup run again after it finished: ${second.stderr}`);
+  const secondResult = JSON.parse(second.stdout);
+  assert.equal(secondResult.result, "kept", "the second clean-up reports the unit as kept, not cleaned again");
+  assert.match(secondResult.reason, /already cleaned up/, "the second clean-up says it was already cleaned up");
   assert.equal(existsSync(worktree), false, "the worktree stays gone");
   assert.equal(git(root, "branch", "--list", branch), "", "the local branch stays gone");
 });
