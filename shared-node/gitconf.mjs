@@ -145,10 +145,11 @@ function readConfigFile(file, config) {
   return withLocalCleanupOn(mergeOverDefaults(config, parsed));
 }
 
-// cleanup has no default in the file: a config that does not say cleanup.local reads as on.
+// cleanup has no default in the file: a config that does not say cleanup.local reads as on. A cleanup value that is not
+// an object is the human's mistake: it is passed through as written, never replaced.
 function withLocalCleanupOn(config) {
-  if (!isPlainObject(config.cleanup)) config.cleanup = {};
-  config.cleanup.local ??= true;
+  if (config.cleanup === undefined) config.cleanup = {};
+  if (isPlainObject(config.cleanup)) config.cleanup.local ??= true;
   return config;
 }
 
