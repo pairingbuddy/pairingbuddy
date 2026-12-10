@@ -71,6 +71,15 @@ test("cleanup-local-false-turns-off", (t) => {
 });
 
 // Unknown keys under cleanup are kept when git-config is read and rewritten.
-test("cleanup-unknown-keys-kept", () => {
-  assert.fail("placeholder: not implemented");
+test("cleanup-unknown-keys-kept", (t) => {
+  const tracker = { description: "Move the ticket to Done", future_field: ["a", "b"] };
+  const root = rootWithGitConfig(t, { cleanup: { local: false, remote_branch: "keep", tracker_convention: tracker, archive_after_days: 30, notes: { owner: "ops" } } });
+
+  const config = readGitConfig(root);
+
+  assert.deepEqual(
+    config.cleanup,
+    { local: false, remote_branch: "keep", tracker_convention: tracker, archive_after_days: 30, notes: { owner: "ops" } },
+    "unknown keys under cleanup stay as written next to the known ones",
+  );
 });
