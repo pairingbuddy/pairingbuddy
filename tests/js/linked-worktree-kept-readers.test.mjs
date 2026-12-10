@@ -104,8 +104,18 @@ test('pb human reopen rebuilds spike from main checkout kept runs', () => {
   assert.deepEqual(unit.commits, [commit], "its commits are the unit's");
 });
 
-test('kept run only under main checkout is still found from linked worktree', () => {
-  throw new Error(NOT_IMPLEMENTED);
+test('kept run only under main checkout is still found from linked worktree', (t) => {
+  const { base, main, worktree } = mainWithLinkedWorktree();
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const unit = { branch: 'unit-branch', baseSha: 'abc123', configHash: 'hash-1' };
+  const key = 'unit-branch abc123';
+  writeKeptRun(main, 'run-main', { configAcceptances: [{ seq: 1, oldHash: 'hash-1', newHash: 'hash-2' }] }, { unit: key, endedAt: '2026-11-30T10:00:00Z' });
+  writeKeptRun(worktree, 'run-stray', { configAcceptances: [{ seq: 1, oldHash: 'hash-2', newHash: 'hash-3' }] }, { unit: key, endedAt: '2026-11-30T10:05:00Z' });
+  assert.equal(existsSync(join(worktree, '.pairingbuddy', 'reports', 'runs', 'run-main')), false, 'setup: the kept run is not in the worktree own folder');
+
+  const accepted = keptAcceptedConfigHash(worktree, unit);
+
+  assert.equal(accepted, 'hash-2', 'the run under the main checkout is found and the stray run under the worktree own folder is not read');
 });
 
 test('task end then publish from linked worktree sees accepted config', () => {
