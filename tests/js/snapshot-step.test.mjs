@@ -1,14 +1,13 @@
-// The runner relays what every command it ran printed, in order. A step that runs two pb commands gets two JSON
-// documents back (live run, Task 115d2: the safety net's `test --full` then `snapshot`), and a stage that sliced from the
-// first '{' to the last '}' read neither and died with the stage left active. Every stage that snapshots reads the
-// snapshot's own document, and a relay it still cannot read stops the stage with a clear reason instead of a crash.
+// Every stage that snapshots reads pb's own record of its snapshot step (the runner-return hook puts it in the runner's
+// return), so no slip of the runner's changes the corpus. A snapshot pb refused, or never answered after every rerun,
+// stops the stage with a clear reason instead of a crash or a stage left active (live run, Task 115d2).
 import "./isolated-tmpdir.mjs";
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 
 import { blockOf, runScript } from "./harness.mjs";
-import { agents, makeRepo, removeTempDirs } from "./real-cli-repo.mjs";
+import { CLI, agents, makeRepo, removeTempDirs } from "./real-cli-repo.mjs";
 
 after(removeTempDirs);
 
@@ -21,10 +20,9 @@ const SNAPSHOT = { ok: true, paths: PATHS, taskType: "new_feature", rolledBack: 
 const FULL_RED = { ok: true, key: "full", passed: false, runs: [{ runner: "fake", exitCode: 1, failures: [{ name: "t0", message: "AssertionError: {x} != {y}" }] }] };
 const FULL_GREEN = { ok: true, key: "full", passed: true, runs: [{ runner: "fake", exitCode: 0 }] };
 
-// Every stage that snapshots, with the commands of its snapshot step. The safety net runs its suite in a step of its own
-// before it, so a long suite output never shares a relay with the snapshot.
+// Every stage that snapshots, with the commands of its snapshot step. The safety net runs its suite first, in the same call.
 const SNAPSHOT_STAGES = [
-  ["code-safety-net", ["snapshot"]],
+  ["code-safety-net", ["test --full", "snapshot"]],
   ["code-scenarios", ["snapshot"]],
   ["intake", ["snapshot"]],
   ["pr-draft", ["snapshot"]],
@@ -63,7 +61,7 @@ const lensCorpora = (calls) => calls.filter(({ opts }) => opts.agentType === "pa
 const relayOf = (...docs) => ({ cli_exit_code: 0, cli_output: docs.map((doc) => (typeof doc === "string" ? doc : JSON.stringify(doc))).join("\n") });
 
 for (const [name, commands] of SNAPSHOT_STAGES) {
-  test(`${name}: a snapshot relayed after another command's JSON reads the snapshot's own document`, async () => {
+  test(`${name}: the snapshot step runs its commands and its review gets the corpus pb printed`, async () => {
     const { calls, result } = await runScript(stagePath(name), { args: ARGS, agent: standIn(() => relayOf(FULL_GREEN, SNAPSHOT)) });
 
     assert.deepEqual(runnerCommands(calls).find((cmds) => cmds.at(-1) === "snapshot"), commands);
@@ -73,17 +71,16 @@ for (const [name, commands] of SNAPSHOT_STAGES) {
     for (const corpus of corpora) assert.deepEqual(corpus, PATHS);
   });
 
-  test(`${name}: a relay with no readable snapshot runs the snapshot step once more`, async () => {
-    const relay = (_commands, n) => (n === 1 ? relayOf("the runner said something else") : relayOf(SNAPSHOT));
+  test(`${name}: a snapshot pb never answered runs again`, async () => {
+    const relay = (_commands, n) => (n === 1 ? relayOf("the runner said something else") : relayOf(FULL_GREEN, SNAPSHOT));
     const { calls, result } = await runScript(stagePath(name), { args: ARGS, agent: standIn(relay) });
 
-    const snaps = runnerCommands(calls).filter((cmds) => cmds.at(-1) === "snapshot");
-    assert.deepEqual(snaps, [commands, commands], "the same step runs again");
+    assert.equal(runnerCommands(calls).filter((cmds) => cmds.at(-1) === "snapshot").length, 2, "the step runs again");
     assert.notEqual(result.stopReason, "step-failed");
     assert.ok(lensCorpora(calls).length > 0, "the stage went on to its review");
   });
 
-  test(`${name}: a snapshot it can never read stops the stage as relay-unread, never a crash`, async () => {
+  test(`${name}: a snapshot pb never answers stops the stage as relay-unread, never a crash`, async () => {
     const { calls, result } = await runScript(stagePath(name), { args: ARGS, agent: standIn(() => relayOf("{ not json")) });
 
     assert.equal(result.stopReason, "relay-unread");
@@ -105,42 +102,31 @@ for (const [name, commands] of SNAPSHOT_STAGES) {
 const SENT_BACK = { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, from: "code-safety-net", to: "code-tdd", problem: "the full suite fails before the first fix", nextAttempt: 5 }) };
 
 test("safety net: a red suite, then its snapshot, sends the run back to the build, spending no fix", async () => {
-  const relay = () => relayOf({ ...SNAPSHOT, paths: ["cli/pb.mjs"], suiteRun: true, suiteRed: true });
-  const { calls, result } = await runScript(stagePath("code-safety-net"), { args: ARGS, agent: standIn(relay, { back: SENT_BACK, suite: () => relayOf(FULL_RED) }) });
+  const relay = () => relayOf(FULL_RED, { ...SNAPSHOT, paths: ["cli/pb.mjs"], suiteRun: true, suiteRed: true });
+  const { calls, result } = await runScript(stagePath("code-safety-net"), { args: ARGS, agent: standIn(relay, { back: SENT_BACK }) });
 
   assert.equal(result.sentBack, "code-tdd", JSON.stringify(result));
-  assert.deepEqual(calls.map(({ opts }) => opts.agentType), ["pairingbuddy:runner", "pairingbuddy:runner", "pairingbuddy:runner"], "the suite, the snapshot and the send-back: no lens, fix or docs agent");
+  assert.deepEqual(calls.map(({ opts }) => opts.agentType), ["pairingbuddy:runner", "pairingbuddy:runner"], "the suite and snapshot, then the send-back: no lens, fix or docs agent");
 });
 
 test("safety net: a suite cut off as a job, then run again, still sends a red run back", async () => {
   const stillRunning = { cli_exit_code: 75, cli_output: "pb: still running: pb test --full (job 0123456789abcdef, started 2026-12-03T08:07:36.950Z). Nothing was lost: run the same command again to wait for it." };
-  const suite = (n) => (n === 1 ? stillRunning : relayOf(FULL_RED));
-  const relay = () => relayOf({ ...SNAPSHOT, suiteRun: true, suiteRed: true });
-  const { calls, result } = await runScript(stagePath("code-safety-net"), { args: ARGS, agent: standIn(relay, { back: SENT_BACK, suite }) });
+  const relay = (_commands, n) => (n === 1 ? stillRunning : relayOf(FULL_RED, { ...SNAPSHOT, suiteRun: true, suiteRed: true }));
+  const { calls, result } = await runScript(stagePath("code-safety-net"), { args: ARGS, agent: standIn(relay, { back: SENT_BACK }) });
 
-  assert.deepEqual(runnerCommands(calls).slice(0, 3), [["test --full"], ["test --full"], ["snapshot"]]);
+  assert.deepEqual(runnerCommands(calls).slice(0, 2), [["test --full", "snapshot"], ["test --full", "snapshot"]], "the cut-off suite runs again, with its snapshot");
   assert.equal(result.sentBack, "code-tdd", JSON.stringify(result));
 });
 
-test("safety net: the snapshot document is found whatever surrounds it: pretty-printed, a note with a brace, braces in strings", async () => {
-  const pretty = JSON.stringify({ ...SNAPSHOT, note: "a } and a { in a string" }, null, 2);
-  const relay = () => relayOf("note: {not json here", FULL_GREEN, pretty, "done");
-  const { calls, result } = await runScript(stagePath("code-safety-net"), { args: ARGS, agent: standIn(relay) });
-
-  assert.notEqual(result.stopReason, "step-failed", JSON.stringify(result));
-  for (const corpus of lensCorpora(calls)) assert.deepEqual(corpus, PATHS);
-  assert.ok(lensCorpora(calls).length > 0);
-});
-
-// The stand-in runner of the real-CLI tests relays as the runner agent does: every command's output, in order. A stand-in
-// that kept only the last command's output is why no real-CLI test saw the live crash.
-test("real CLI: the stand-in runner relays every command's output, as the runner agent does", async () => {
+// pb keeps every command of a call under the call's key, in order, and the hook hands the stage all of them.
+test("real CLI: a call of two commands comes back as pb's two records, in order", async () => {
   const repo = makeRepo();
   const run = agents(repo, () => ({}));
-  const prompt = ["<commands>", "node x/cli/pb.mjs status", "node x/cli/pb.mjs status", "</commands>"].join("\n").replace(/node x\/cli\/pb\.mjs/g, `node ${fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "")}/cli/pb.mjs`);
-  const relay = await run(prompt, { agentType: "pairingbuddy:runner", schema: { properties: { pb_key: { enum: ["k"] } } } });
+  const prompt = ["Return pb_key exactly as: k", "<commands>", `node ${CLI} tdd state --call code-tdd.runner.-.r1.a1`, `node ${CLI} snapshot --call code-tdd.runner.-.r1.a1`, "</commands>"].join("\n");
+  const relay = await run(prompt, { agentType: "pairingbuddy:runner", schema: { properties: { pb_key: { enum: ["code-tdd.runner.-.r1.a1"] } } } });
 
-  assert.equal(relay.cli_exit_code, 0);
-  const starts = relay.cli_output.split("\n").filter((line) => line.startsWith("{"));
-  assert.equal(starts.length, 2, `two JSON documents relayed: ${relay.cli_output.slice(0, 200)}`);
+  assert.equal(relay.pb_ran, 2);
+  assert.equal(relay.cli_exit_code, 0, relay.cli_output);
+  assert.ok(Array.isArray(relay.pb_docs[0].red), "the first record is the state");
+  assert.ok(Array.isArray(relay.pb_docs[1].paths), "the second is the snapshot");
 });

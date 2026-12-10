@@ -69,7 +69,7 @@ import { APPROVAL_GATE, CONFIG_GATE, CONFIG_WAIT_LINE, TYPED_FALLBACKS, approval
 import { MAX_TRIES } from "../shared-node/limits.mjs";
 import { JOB_ENV, isLongVerb, recordJobExit, runAsJob } from "../shared-node/long-job.mjs";
 import { changedSince, dirtyOids, treeRecord, withWritten, writtenDuring } from "../shared-node/leftovers.mjs";
-import { withRelaySum } from "../shared-node/relay-sum.mjs";
+import { appendCallResult, splitCall } from "../shared-node/call-results.mjs";
 import { VERB_CLASSES, ensureShim, humanCommand, isHelpLine, matchVerb, pbCommand, shaMismatchRemedy, typedCommand } from "../shared-node/verbs.mjs";
 
 export { KINDS };
@@ -3254,10 +3254,10 @@ function relayUnreadWhy(stage) {
   const where = typeof stage?.name === "string" ? `${plainName(stage.name)}: ` : "";
   return {
     why: `${where}pb's reply to a step could not be read`,
-    detail: "The runner relayed pb's reply to a step of the stage on every try, but none of them held the JSON the stage needed (it relayed something else, or nothing). The stage stopped before acting on it, so nothing was changed by that step.",
+    detail: "pb has no answer of its own to a step of the stage that the stage can use: the runner never ran the command on any of its reruns, or pb's answer lacked what the stage needed. The stage stopped before acting on it, so nothing was changed by that step.",
     options: [
       "Restart the step: tell the session to run pb stage fail, then pb status --action. The stage runs again and keeps every test already done.",
-      "If it stops here again, the runner is losing pb's replies: report it with /pb-report and wait, rather than working around it.",
+      "If it stops here again, the runner is not running pb's commands: report it with /pb-report and wait, rather than working around it.",
     ],
   };
 }
@@ -5727,8 +5727,29 @@ async function main(argv) {
   const job = process.env[JOB_ENV] === undefined && isLongVerb(name, rest) ? jobScope(name) : null;
   if (job !== null) return runJob(argv, job);
   const result = await runVerb(name, rest);
-  // The sum lets a stage tell the document pb printed from one its runner relayed short (shared-node/relay-sum.mjs).
-  console.log(result instanceof PlainText ? result.text : JSON.stringify(withRelaySum(result)));
+  console.log(result instanceof PlainText ? result.text : JSON.stringify(result));
+}
+
+// A stage's command ends in --call <key>: pb keeps what it printed and how it exited under that key, so the stage reads
+// pb's own words, never the runner's copy of them (shared-node/call-results.mjs). Outside a run there is nothing to keep.
+function keepCall(key, words) {
+  const root = findRunRoot(process.cwd());
+  if (root === null) return;
+  let output = "";
+  for (const stream of [process.stdout, process.stderr]) {
+    const write = stream.write.bind(stream);
+    stream.write = (chunk, ...rest) => {
+      output += typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8");
+      return write(chunk, ...rest);
+    };
+  }
+  process.on("exit", (code) => {
+    try {
+      appendCallResult(root, key, { words, exitCode: code, output });
+    } catch {
+      // A record pb could not keep reads as a command pb never answered: the stage runs it again.
+    }
+  });
 }
 
 // The stage attempt a long verb belongs to, so a later attempt never collects an earlier one's run; null outside a run,
@@ -5765,8 +5786,10 @@ function isEntryPoint() {
 
 if (isEntryPoint()) {
   if (process.env[JOB_ENV] !== undefined) recordJobExit(process.env[JOB_ENV]);
+  const { key: callKey, words } = splitCall(process.argv.slice(2));
+  if (callKey !== null) keepCall(callKey, words);
   try {
-    await main(process.argv.slice(2));
+    await main(words);
   } catch (e) {
     const expected = e instanceof Refusal || e instanceof UsageError || e instanceof LedgerRefused || e instanceof TestRunRefused || e instanceof CheckpointRefused || e instanceof PlanRefused || e instanceof RollbackRefused;
     console.error(`pb: ${expected ? e.message : `unexpected failure: ${e.message}`}`);

@@ -1,9 +1,9 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Runner Result",
-  "description": "Return of the runner agent: the pb key it was given and the CLI's last exit code and its output, relayed unchanged. Evidence lives in the ledger, written by the CLI",
+  "description": "Return of the runner agent: the pb key it was given and the exit code of the last command it ran. The runner-return hook replaces the rest with pb's own record of every command (shared-node/call-results.mjs), so a stage never reads the runner's own words. Evidence lives in the ledger, written by the CLI",
   "type": "object",
-  "required": ["pb_key", "cli_exit_code", "cli_output"],
+  "required": ["pb_key", "cli_exit_code"],
   "properties": {
     "pb_key": {
       "type": "string",
@@ -11,11 +11,19 @@
     },
     "cli_exit_code": {
       "type": "integer",
-      "description": "Exit code of the last pb command run: 0 when it was recorded, not when the tests passed"
+      "description": "Exit code of the last pb command run; the hook sets it from pb's record (-1 when pb answered none)"
     },
     "cli_output": {
       "type": "string",
-      "description": "What each pb command printed, unchanged, in order, with no command line or prompt added"
+      "description": "Set by the hook: what each command pb answered printed, in order. The runner leaves it empty"
+    },
+    "pb_ran": {
+      "type": "integer",
+      "description": "Set by the hook: how many of the commands pb answered"
+    },
+    "pb_docs": {
+      "type": "array",
+      "description": "Set by the hook: the JSON document each answered command printed, or null"
     }
   },
   "additionalProperties": false

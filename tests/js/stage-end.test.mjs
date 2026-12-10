@@ -10,14 +10,13 @@ import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { blockOf, runScript } from "./harness.mjs";
-import { withRelaySum } from "../../shared-node/relay-sum.mjs";
 
 const WORKFLOWS = fileURLToPath(new URL("../../workflows/", import.meta.url));
 const STAGES = readdirSync(WORKFLOWS).filter((file) => file.endsWith(".js")).map((file) => file.replace(/\.js$/, "")).sort();
 const ARGS = { attempt: 1, pluginRoot: "/plugins/pairingbuddy", task: { description: "set x" } };
 const commandsOf = (prompt) => blockOf(prompt, "commands").split("\n").map((line) => line.replace(/^node \S+ /, ""));
 const stageOfKey = (prompt) => /^Return pb_key exactly as: ([^.\s]+)\./m.exec(prompt)[1];
-const json = (doc) => ({ cli_exit_code: 0, cli_output: JSON.stringify(withRelaySum(doc)) });
+const json = (doc) => ({ cli_exit_code: 0, cli_output: JSON.stringify(doc) });
 const refusal = (text) => ({ cli_exit_code: 1, cli_output: `pb: ${text}` });
 
 const row = { test_id: "t1", test_case_id: "c", scenario_id: "s", runner_id: "node", test_file: "tests/a.test.mjs", test_function: "t1" };
@@ -75,16 +74,9 @@ const finishedDoc = (stage) => json({ ok: true, finished: true, stage, attempt: 
 const CASES = {
   "pb finished the stage": { finish: (_n, stage) => finishedDoc(stage), ends: "finished" },
   "a refusal pb did not plan for": { finish: () => refusal("unexpected: the ledger moved under the stage"), ends: "stopped" },
-  "a relay with no finish in it, then the finish": { finish: (n, stage) => (n === 1 ? { cli_exit_code: 0, cli_output: "Done. All commands ran." } : finishedDoc(stage)), ends: "finished" },
-  "a relay that never holds the finish": { finish: () => ({ cli_exit_code: 0, cli_output: "Done." }), ends: "stopped" },
-  "a finish the runner changed (its relay sum does not match), then the finish": {
-    finish: (n, stage) => {
-      if (n > 1) return finishedDoc(stage);
-      const doc = JSON.parse(finishedDoc(stage).cli_output);
-      return { cli_exit_code: 0, cli_output: JSON.stringify({ ...doc, stage: "another-stage" }) };
-    },
-    ends: "finished",
-  },
+  // pb has no record of the call (the runner ran nothing, or came back before pb answered): it runs again.
+  "a finish pb never answered, then the finish": { finish: (n, stage) => (n === 1 ? { cli_exit_code: 0, cli_output: "Done. All commands ran." } : finishedDoc(stage)), ends: "finished" },
+  "a finish pb never answers": { finish: () => ({ cli_exit_code: 0, cli_output: "Done." }), ends: "stopped" },
   "a run pb has already stopped": { finish: () => refusal("the run has stopped: the commit could not be signed"), ends: "stopped" },
   // pb's finish refuses while a change made during the run is uncommitted that no step listed, and holds the stop itself.
   "a finish pb refused for a change left uncommitted": { finish: () => refusal("the run stopped: build test by test: stray.txt changed during the run, and no step listed it. pb never commits a change no step claimed"), ends: "stopped" },
@@ -105,7 +97,7 @@ for (const name of STAGES) {
     });
   }
 
-  test(`${name}: a finish whose reply never comes through stops as relay-unread; a refusal pb did not plan for, as step-failed`, async () => {
+  test(`${name}: a finish pb never answers stops as relay-unread; a refusal pb did not plan for, as step-failed`, async () => {
     for (const [finish, stop] of [[() => ({ cli_exit_code: 0, cli_output: "Done." }), "relay-unread"], [() => refusal("unexpected: the ledger moved under the stage"), "step-failed"]]) {
       const { agent } = standInPb(finish);
       const { result } = await runScript(fileURLToPath(new URL(`${name}.js`, `file://${WORKFLOWS}`)), { args: ARGS, agent, pbFinish: false });
@@ -114,7 +106,7 @@ for (const name of STAGES) {
     }
   });
 
-  test(`${name}: a red suite at the end whose send-back reply is lost stops as relay-unread, not tests-red`, async () => {
+  test(`${name}: a red suite at the end whose send-back pb never answers stops as relay-unread, not tests-red`, async () => {
     const finish = () => refusal("the tests failed, so nothing was committed. runner fake failed with exit code 1");
     finish.back = () => ({ cli_exit_code: 0, cli_output: "Sent back." });
     const { agent } = standInPb(finish);

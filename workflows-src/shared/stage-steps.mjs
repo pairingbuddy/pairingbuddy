@@ -27,40 +27,34 @@ const taskBlock = () => ['<task>', JSON.stringify(args.task).replace(/</g, '\\u0
 
 const pbCommand = (words) => `node ${shellWord(`${args.pluginRoot}/cli/pb.mjs`)} ${words}`;
 
-// A runner's Bash call cut off while pb was still at work: pb's own "still running" (its job outlived the wait bound), or
-// a call stopped by a signal (143 at the Bash cap, 144 with no output) before pb printed a refusal. Neither is the command
-// failing: pb runs a long verb as a job, so the same words again attach to it or collect its result.
+// pb answers every command of a call under its key (pb_ran). A call pb did not answer to the end is run again from the first
+// command it did not answer: one cut off with no answer (a Bash call stopped at its cap, or a runner that ran nothing), and
+// one pb's long job outlived ("pb: still running", exit 75), whose same words attach to the job or collect its result. A
+// command pb refused ends the call, as the runner stops there.
 const STILL_RUNNING_EXIT = 75;
 const STILL_RUNNING_LINE = /^pb: still running: /m;
-const PB_REFUSAL_LINE = /^pb: /m;
-// How often one runner call is run again after a cut-off: with pb's 9-minute wait, well over an hour of one suite.
+// How often one runner call is run again: with pb's 9-minute wait, well over an hour of one suite.
 const MAX_CUT_OFFS = 8;
 
-function isCutOff(relay) {
-  const code = relay?.cli_exit_code;
-  const output = relay?.cli_output ?? '';
-  if (code === STILL_RUNNING_EXIT) return STILL_RUNNING_LINE.test(output);
-  return Number.isInteger(code) && code >= 128 && !PB_REFUSAL_LINE.test(output);
-}
-
-// The command that was cut off: the runner stops at the first command that exits non-zero, and each command before it
-// printed one JSON line, so the cut-off one is the next. A relay with no line to count starts again from the first. A line
-// the runner changed still shows its command ran, so it counts.
-function cutOffIndex(relay, count) {
-  const printed = parsedJsons(relay.cli_output).filter((doc) => doc?.ok === true).length;
-  return Math.min(printed, count - 1);
+// The index of the command to run again, or -1 when pb answered the call to its end or refused it.
+function resumeAt(relay, count) {
+  const ran = pbRan(relay);
+  if (ran > 0 && relay.cli_exit_code === STILL_RUNNING_EXIT && STILL_RUNNING_LINE.test(relay.cli_output ?? '')) return ran - 1;
+  if (ran < count && (ran === 0 || relay.cli_exit_code === 0)) return ran;
+  return -1;
 }
 
 const cutOffItem = (item, n) => `${item ?? 'run'}-again${n}`;
 
-// The CLI commits and proves the evidence, so the runner only runs the words it is given. A stage that runs it more than
-// once gives each run its own round, since a key is one return. spawn counts it, for a stage that keeps a count. A call
-// cut off mid-command is run again from that command, under its own key, and the stage sees only the last relay.
+// The CLI commits and proves the evidence, so the runner only runs the words it is given, each with this call's key, under
+// which pb keeps what it printed. A stage that runs it more than once gives each run its own round, since a key is one
+// return. spawn counts it, for a stage that keeps a count. A call pb did not answer to the end is run again from the first
+// command it did not answer, under its own key, and the stage sees only the last return.
 async function runCommands(stage, commands, { tddPhase = null, item = null, round = 1, spawn = pbAgent } = {}) {
   let run = await runOnce(stage, commands, { tddPhase, item, round, spawn });
   let left = commands;
-  for (let n = 1; n <= MAX_CUT_OFFS && isCutOff(run.result); n += 1) {
-    left = left.slice(cutOffIndex(run.result, left.length));
+  for (let n = 1, at = resumeAt(run.result, left.length); n <= MAX_CUT_OFFS && at !== -1; n += 1, at = resumeAt(run.result, left.length)) {
+    left = left.slice(at);
     run = await runOnce(stage, left, { tddPhase, item: cutOffItem(item, n), round, spawn });
   }
   return run;
@@ -77,7 +71,7 @@ async function runOnce(stage, commands, { tddPhase, item, round, spawn }) {
     ...spentLines(commands),
     '',
     '<commands>',
-    ...commands.map(pbCommand),
+    ...commands.map((words) => pbCommand(`${words} --call ${pbKey}`)),
     '</commands>',
   ].join('\n');
   const result = await spawn(prompt, { agentType: 'pairingbuddy:runner', label, schema: pinnedKey(RUNNER_SCHEMA, pbKey) });
@@ -108,20 +102,19 @@ async function fixStop(stage, lensResult, round) {
 const END_TESTS_FAILED = /^pb: the tests failed, so (?:nothing was committed|the stage cannot finish)/m;
 const END_RUN_STOPPED = /^pb: the run (?:has )?stopped/m;
 
-// Whether a relay holds pb's finish of this stage.
+// Whether pb's record of a call holds its finish of this stage.
 function finishedIn(relay, stage) {
   if (relay?.cli_exit_code !== 0) return false;
-  const doc = relayedJson(relay.cli_output ?? '');
+  const doc = pbDoc(relay);
   return doc?.ok === true && doc.finished === true && doc.stage === stage;
 }
 
-const isRefusalRelay = (relay) => Number.isInteger(relay?.cli_exit_code) && relay.cli_exit_code !== 0 && /^pb: /m.test(relay.cli_output ?? '');
 
 // A red suite at the stage's end: the run goes back to the stage before it when pb finds that stage left it red (the
 // build), else the stage stops as tests-red, since no fix of this stage may land on a red suite.
 async function suiteRedEnd(stage, { round, spawn }) {
   const back = await runCommands(stage, ['stage back'], { round, item: 'end-back', spawn });
-  const printed = back.result?.cli_exit_code === 0 ? relayedJson(back.result.cli_output ?? '') : null;
+  const printed = back.result?.cli_exit_code === 0 ? pbDoc(back.result) : null;
   if (printed?.ok === true && printed.stop === undefined && typeof printed.to === 'string') return { runner: back, stopReason: null, sentBack: printed.to };
   if (printed?.ok === true && printed.stop !== undefined) return { runner: back, stopReason: 'step-failed' };
   // pb refused the send-back: tests-red. A reply it could not read says nothing of the suite.
@@ -131,20 +124,20 @@ async function suiteRedEnd(stage, { round, spawn }) {
 }
 
 // What a stage's last runner call ended in, settled so pb has it: { runner, stopReason, sentBack? }. stopReason is null
-// for a finished stage or a send-back, 'run-stopped' when pb already holds the stop, else the stop this records. A relay
-// with no finish in it (exit 0, the runner lost or changed pb's words) asks pb to finish once more: a stage that finished
-// says so again, and one that did not finishes now.
+// for a finished stage or a send-back, 'run-stopped' when pb already holds the stop, else the stop this records. An answer
+// with no finish in it (pb ran the commands before the finish, and not the finish) asks pb to finish once more: a stage
+// that finished says so again, and one that did not finishes now.
 async function settleEnd(stage, runner, { round = 1, spawn = pbAgent } = {}) {
   if (finishedIn(runner.result, stage)) return { runner, stopReason: null };
   let last = runner;
-  if (!isRefusalRelay(last.result)) {
+  if (!pbRefused(last.result)) {
     last = await runCommands(stage, ['stage finish'], { round, item: 'finish-again', spawn });
     if (finishedIn(last.result, stage)) return { runner: last, stopReason: null };
   }
   const output = last.result?.cli_output ?? '';
-  if (isRefusalRelay(last.result) && END_RUN_STOPPED.test(output)) return { runner: last, stopReason: 'run-stopped' };
-  if (isRefusalRelay(last.result) && END_TESTS_FAILED.test(output)) return suiteRedEnd(stage, { round, spawn });
-  // A finish pb refused is a step that failed; one whose reply never came through, twice, is a reply it could not read.
+  if (pbRefused(last.result) && END_RUN_STOPPED.test(output)) return { runner: last, stopReason: 'run-stopped' };
+  if (pbRefused(last.result) && END_TESTS_FAILED.test(output)) return suiteRedEnd(stage, { round, spawn });
+  // A finish pb refused is a step that failed; one pb never answered, twice, is a reply the stage could not read.
   const reason = unusableReplyStop(last.result);
   const stop = await runCommands(stage, [`stage stop ${reason}`], { round, item: 'end-stop', spawn });
   return { runner: stop, stopReason: reason };

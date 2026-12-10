@@ -170,29 +170,19 @@ describe("a suite already red when the safety net starts", () => {
 });
 
 // The live stop of 2026-12-04: the suite was red at the start, but the runner relayed the snapshot without its suiteRed,
-// so the review ran, the docs commit was refused, and the stage was left active. Every way the runner can slip on a red
-// start, with the stage's fixes used or not and docs that change a file or none, ends in a send-back to the build (or a
-// stop pb holds), never a stage left active, and never with a docs edit left in the tree.
+// so the review ran, the docs commit was refused, and the stage was left active. The stage now reads pb's own record of
+// its commands (the runner-return hook), so whatever the runner says it saw, with the stage's fixes used or not and docs
+// that change a file or none, a red start ends in a send-back to the build, never a stage left active, and never with a
+// docs edit left in the tree.
 describe("a red start whatever the runner relays", { concurrency: 8 }, () => {
-  const SUM = "pbSum";
+  // What the runner says pb printed, before the hook puts pb's record in its place.
   const SLIPS = {
-    none: () => undefined,
-    // The live slip: the snapshot cut after its path list, sum and all, on its first relay.
-    "snapshot cut short once": (commands, relay, n) => {
-      if (commands.at(-1) !== "snapshot" || n > 1 || relay.cli_exit_code !== 0) return undefined;
-      const doc = JSON.parse(relay.cli_output);
-      return { ...relay, cli_output: JSON.stringify({ [SUM]: doc[SUM], ok: true, paths: doc.paths }) };
-    },
-    // Worse than live: every snapshot relayed with no sum and no word of the suite, so the stage cannot tell.
-    "snapshot stripped every time": (commands, relay) => {
-      if (commands.at(-1) !== "snapshot" || relay.cli_exit_code !== 0) return undefined;
-      const { [SUM]: _s, suiteRed: _r, suiteRun: _u, ...doc } = JSON.parse(relay.cli_output);
-      return { ...relay, cli_output: JSON.stringify(doc) };
-    },
-    // The suite's long output relayed as a summary.
-    "suite relayed as words": (commands, relay) => (commands.length === 1 && commands[0] === "test --full" && relay.cli_exit_code === 0 ? { ...relay, cli_output: "The suite ran; some tests failed." } : undefined),
-    // The finish's answer lost.
-    "finish relay lost": (commands, relay) => (commands.at(-1) === "stage finish" && relay.cli_exit_code === 0 ? { ...relay, cli_output: "" } : undefined),
+    none: undefined,
+    // The live slip: the snapshot cut after its path list.
+    "snapshot cut short": (output) => output.replace(/"suiteRun":(true|false),"suiteRed":(true|false),/g, ""),
+    "every output cut in half": (output) => output.slice(0, Math.floor(output.length / 2)),
+    "the outputs relayed as words": () => "The suite ran; some tests failed. The snapshot listed the paths.",
+    "nothing relayed": () => "",
   };
   const FIXES_USED = { "no fix used": [], "all five fixes used": [1, 2, 3, 4, 5] };
   const DOCS = { "docs change a file": true, "docs change nothing": false };
@@ -225,16 +215,7 @@ describe("a red start whatever the runner relays", { concurrency: 8 }, () => {
             }
             throw new Error(`unexpected agent ${role}`);
           };
-          const real = agents(repo, act);
-          const seen = {};
-          const agent = async (prompt, opts) => {
-            const relay = await real(prompt, opts);
-            if (opts.agentType !== "pairingbuddy:runner" || relay === null) return relay;
-            const commands = blockOf(prompt, "commands").split("\n").map((line) => line.replace(/^node \S+ /, ""));
-            const words = commands.join(" && ");
-            seen[words] = (seen[words] ?? 0) + 1;
-            return slip(commands, relay, seen[words]) ?? relay;
-          };
+          const agent = agents(repo, act, undefined, { runnerSays: slip });
 
           const { result } = await runScript(STAGE_SCRIPT, { args: { attempt: 1, pluginRoot: ROOT, task: { description: "the change" } }, agent });
 

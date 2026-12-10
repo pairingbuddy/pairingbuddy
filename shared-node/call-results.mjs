@@ -1,0 +1,70 @@
+// What each runner call printed, kept by pb itself, so a stage reads pb's own words and never the runner's copy of them.
+// The runner is a model: it has relayed pb's JSON short, changed, or not at all (live safety net, 2026-12-04). A stage
+// gives every command a trailing `--call <key>`, pb appends what that command printed and how it exited to
+// .pairingbuddy/run/task/results/<key>.json, and the runner-return hook (hooks/runner-return.mjs) replaces the runner's
+// return with those records before the stage sees it. Hooks import this, so it uses only built-ins and never calls git.
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+export const CALL_FLAG = "--call";
+
+// A stage key's characters: anything else is no call, and stays among the verb's words for the verb to refuse.
+const CALL_KEY = /^[a-z0-9][a-z0-9_.-]{0,255}$/;
+const CALL_SUFFIX = / --call [a-z0-9][a-z0-9_.-]{0,255}$/;
+
+// The call a command line names with its trailing `--call <key>`, and the verb's own words without it.
+export function splitCall(argv) {
+  const key = argv.at(-1);
+  if (argv.length >= 2 && argv.at(-2) === CALL_FLAG && CALL_KEY.test(key)) return { key, words: argv.slice(0, -2) };
+  return { key: null, words: argv };
+}
+
+// A command line as the gate knows it: without the call suffix a stage adds.
+export const withoutCall = (command) => command.replace(CALL_SUFFIX, "");
+
+const resultsPath = (root, key) => join(root, ".pairingbuddy", "run", "task", "results", `${key}.json`);
+
+// The JSON document a command printed: pb prints at most one, on a line of its own, last. Plain text and refusals print none.
+export function printedDoc(output) {
+  const lines = String(output ?? "").split("\n").map((line) => line.trim()).filter((line) => line !== "");
+  try {
+    const doc = JSON.parse(lines.at(-1) ?? "");
+    return doc !== null && typeof doc === "object" && !Array.isArray(doc) ? doc : null;
+  } catch {
+    return null;
+  }
+}
+
+export function readCallResults(root, key) {
+  const path = resultsPath(root, key);
+  if (!existsSync(path)) return [];
+  try {
+    const records = JSON.parse(readFileSync(path, "utf8"));
+    return Array.isArray(records) ? records : [];
+  } catch {
+    return [];
+  }
+}
+
+// One more command under the key, after those already run: written whole or not at all.
+export function appendCallResult(root, key, { words, exitCode, output }) {
+  const path = resultsPath(root, key);
+  mkdirSync(join(root, ".pairingbuddy", "run", "task", "results"), { recursive: true });
+  const records = [...readCallResults(root, key), { words, exitCode, output, doc: printedDoc(output) }];
+  const temp = `${path}.${process.pid}.tmp`;
+  writeFileSync(temp, JSON.stringify(records));
+  renameSync(temp, path);
+}
+
+// The runner's return as the stage reads it: pb's records in place of whatever the runner wrote. pb_ran counts the
+// commands pb answered, pb_docs holds each one's document (null for a refusal), and cli_exit_code and cli_output are the
+// last command's exit and every command's words, in order. With no record pb never answered: exit -1, no words.
+export function runnerReturn(toolInput, records) {
+  return {
+    ...toolInput,
+    cli_exit_code: records.length === 0 ? -1 : records.at(-1).exitCode,
+    cli_output: records.map((record) => record.output).join(""),
+    pb_ran: records.length,
+    pb_docs: records.map((record) => record.doc ?? null),
+  };
+}

@@ -6,7 +6,6 @@ import { fileURLToPath } from "node:url";
 
 import { blockOf, runScript } from "./harness.mjs";
 import { readLabel } from "../../shared-node/labels.mjs";
-import { withRelaySum } from "../../shared-node/relay-sum.mjs";
 
 // Control-flow tests for the built code-tdd stage. The agents are recording stand-ins, and a runner stand-in answers
 // the way the runner relays the CLI: a run of commands, the exit code of the last, and what it printed.
@@ -242,15 +241,16 @@ test("code-tdd-a-runner-that-comes-back-with-nothing-is-run-again-and-the-agent-
     },
   });
 
+  const reds = calls.filter((call) => isRunner(call) && commandsOf(call)[0].startsWith("checkpoint --step red"));
   assert.equal(calls.filter(({ opts }) => opts.agentType === TESTS).length, 1);
-  assert.deepEqual(calls.filter(isRunner).map(({ opts }) => opts.label).slice(2, 4), ["pb1 code-tdd RED runner t1 r1", "pb1 code-tdd RED runner t1 r2"]);
+  assert.deepEqual(reds.map(({ opts }) => opts.label), ["pb1 code-tdd RED runner t1 r1", "pb1 code-tdd RED runner t1-again1 r1"], "the same checkpoint runs again, under a key of its own");
   assert.equal(result.stopReason, null);
 });
 
 test("code-tdd-a-runner-lost-every-time-stops-within-its-bound", async () => {
   const { calls, result } = await runStage({ runner: ([command]) => (command.startsWith("checkpoint --step red") ? null : undefined) });
 
-  assert.equal(calls.filter(({ prompt }) => prompt.includes("checkpoint --step red")).length, 3);
+  assert.equal(calls.filter(({ prompt }) => prompt.includes("checkpoint --step red")).length, 9, "the call and its eight reruns");
   assert.equal(result.stopReason, "relay-unread", "pb's reply never came, so the stop says so");
 });
 
@@ -363,12 +363,13 @@ test("code-tdd-refused-placeholders-retry-then-stop", async () => {
   assert.equal(result.stopReason, "step-failed");
 });
 
-for (const [name, output] of [["not JSON", "I ran it"], ["a refusal", "{\"ok\":false}"], ["no list", "{\"ok\":true,\"scenarios\":\"x\"}"], ["no covered list", "{\"ok\":true,\"scenarios\":\"x\",\"red\":[],\"green\":[]}"]]) {
+// pb never answering the state runs it again; an answer pb gave that the stage cannot use is not asked for again.
+for (const [name, output, runs] of [["never answered", "I ran it", 9], ["not ok", "{\"ok\":false}", 1], ["no list", "{\"ok\":true,\"scenarios\":\"x\"}", 1], ["no covered list", "{\"ok\":true,\"scenarios\":\"x\",\"red\":[],\"green\":[]}", 1]]) {
   test(`code-tdd-a-state-that-is-${name.replaceAll(" ", "-")}-stops-with-no-agent-spawned`, async () => {
     const { calls, result } = await runStage({ runner: ([command]) => (command === "tdd state" ? { cli_exit_code: 0, cli_output: output } : undefined) });
 
     assert.equal(calls.every(isRunner), true);
-    assert.equal(calls.filter(({ prompt }) => prompt.includes("tdd state")).length, 3);
+    assert.equal(calls.filter(({ prompt }) => prompt.includes("tdd state")).length, runs);
     assert.equal(result.stopReason, "relay-unread");
   });
 }
@@ -674,33 +675,6 @@ test("code-tdd-a-build-sent-back-for-a-red-suite-runs-the-check-first-and-builds
   assert.ok(green, `t1's GREEN ran: ${steps.join("\n")}`);
   assert.match(blockOf(green.prompt, "previous_refusal"), /test t1 \(test_t1 in tests\/test_a\.py\) failed/);
   assert.ok(!steps.some((step) => step.startsWith("implement-tests")), "no RED: the test is written");
-  assert.equal(result.stopReason, null);
-});
-
-// A recheck whose answer the runner lost or changed (its relay sum broken) is asked again, so the reopened tests are not
-// skipped for a relay slip.
-test("code-tdd-a-recheck-relay-it-cannot-read-is-asked-again", async () => {
-  let states = 0;
-  let rechecks = 0;
-  const reopened = withRelaySum({ ok: true, reopened: ["t1"], evidence: "test t1 (test_t1 in tests/test_a.py) failed with exit code 1" });
-  const changed = JSON.stringify({ ...reopened, reopened: [] });
-  const { calls, result } = await runStage({
-    tests: [row("t1")],
-    runner: (commands) => {
-      if (commands[0] === "tdd state") {
-        states += 1;
-        return { cli_exit_code: 0, cli_output: stateOutput(states === 1 ? { recheckFirst: true, red: ["t1"], green: ["t1"] } : { red: ["t1"] }) };
-      }
-      if (commands[0] === "tdd recheck") {
-        rechecks += 1;
-        return { cli_exit_code: 0, cli_output: rechecks === 1 ? changed : JSON.stringify(reopened) };
-      }
-      return undefined;
-    },
-  });
-
-  assert.deepEqual(stepsOf(calls).slice(0, 4), ["tdd state", "tdd recheck", "tdd recheck", "tdd state"]);
-  assert.ok(calls.some((call) => !isRunner(call) && pbKeyOf(call) === "code-tdd.implement-code.t1.r1.a1"), "t1's GREEN ran on the reopened test");
   assert.equal(result.stopReason, null);
 });
 

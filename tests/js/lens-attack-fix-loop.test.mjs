@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { runScript } from "./harness.mjs";
+import { blockOf, runScript } from "./harness.mjs";
 import { buildKey, fixAttemptRound, parseKey } from "../../shared-node/keys.mjs";
 import { buildLabel } from "../../shared-node/labels.mjs";
 import { lensOfFinding } from "../../shared-node/lens-merge.mjs";
@@ -17,7 +17,6 @@ const REPO = fileURLToPath(new URL("../../", import.meta.url));
 const readJson = (path) => JSON.parse(readFileSync(join(REPO, path), "utf8"));
 const WRAPPER_STAGE = [
   "export const meta = { name: 'lens-fix-wrapper', description: 'test wrapper' };",
-  "// pb-inline-module shared-node/relay-sum.mjs",
   "// pb-inline-module shared-node/keys.mjs",
   "// pb-inline-module shared-node/labels.mjs",
   "// pb-inline-module shared-node/lens-merge.mjs",
@@ -88,7 +87,7 @@ const FIX_AGENT_TYPES = [FIX_CODE, FIX_TESTS, ENUMERATE];
 const fixCallsOf = (calls) => calls.filter(({ opts }) => FIX_AGENT_TYPES.includes(opts.agentType));
 const rollbackCallsOf = (calls) => callsOf(calls, RUNNER).filter(({ prompt }) => commandsOf(prompt)[0].includes(" rollback "));
 const dataBlock = (prompt, tag) => JSON.parse(new RegExp(`<${tag}>\\n([\\s\\S]*?)\\n</${tag}>`).exec(prompt)[1]);
-const commandsOf = (prompt) => /<commands>\n([\s\S]*?)\n<\/commands>/.exec(prompt)[1].split("\n");
+const commandsOf = (prompt) => blockOf(prompt, "commands").split("\n");
 
 // ---- Fixture: scripted stand-in agent ----
 // lenses: { <lens name>: findings[] }. verdicts: list answered per checker call in order (default: better), each "better" | "wrong-direction" | "broke-something" | null, or an object { verdict, mistake, finding_index } naming which group finding (default the first) the verdict is about.
@@ -359,10 +358,8 @@ test("When the rollback relay says stopped true the loop ends capped, its findin
 });
 // Test case: local-backstop-stops-at-max-attempts
 test("With a relay that never says stopped, the loop still ends with attempt-cap at maxAttempts fix agents", async () => {
-  const unparseable = await runUntilStopped(() => ({ cli_exit_code: 0, cli_output: "ok" }));
   const omitting = await runUntilStopped(() => ({ cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, key: "k", note: "a note" }) }));
 
-  assertEndsAtMaxAttempts("unparseable relay", unparseable);
   assertEndsAtMaxAttempts("relay omitting stopped and failedAttempts", omitting);
 });
 // Test case: relayed-count-ahead-stops-early
@@ -787,8 +784,8 @@ test("empty-normalized-approach-never-repeats: an approach that normalizes to em
 
 // Test case: prior-rollbacks-count-toward-the-cap
 test("prior-rollbacks-count-toward-the-cap", async () => {
-  const unreadable = () => ({ cli_exit_code: 0, cli_output: "no json here" });
-  const { respond } = scriptedAgents({ lenses: { code: [finding("R1", "one")] }, verdicts: Array(30).fill("wrong-direction"), rollbacks: unreadable });
+  const noCount = () => ({ cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, key: "k", note: "a note" }) });
+  const { respond } = scriptedAgents({ lenses: { code: [finding("R1", "one")] }, verdicts: Array(30).fill("wrong-direction"), rollbacks: noCount });
 
   const { calls, result } = await runFixLoop(baseConfig({ priorRollbacks: MAX_ATTEMPTS - 1 }), guardFixSpawns(respond));
 
@@ -812,8 +809,8 @@ test("review-says-what-became-of-each-finding: a group the checker found better 
 });
 
 // T4d run: the relayed user request said "pb stage fail", the runner ran that instead, the guard blocked it, and the runner
-// returned exit 1 "not run". A relay that shows pb never answered is a broken relay, not a failed fix.
-test("A checkpoint relay that shows pb never ran is run again once, with no fix attempt spent and nothing rolled back", async () => {
+// returned exit 1 "not run". pb never answered the checkpoint, which is no verdict on the fix: it runs again.
+test("A checkpoint pb never answered is run again, with no fix attempt spent and nothing rolled back", async () => {
   const { respond } = scriptedAgents({ lenses: { code: [finding("R1", "one")] }, checkpoints: ["not run: the guard blocked pb stage fail"] });
 
   const { calls, result } = await runFixLoop(baseConfig(), guardFixSpawns(respond));
@@ -827,10 +824,11 @@ test("A checkpoint relay that shows pb never ran is run again once, with no fix 
   assert.equal(result.stopReason, null);
 });
 
-// Live S4 run: the fix ran red, and both checkpoint runners relayed exit 1 with no output. pb knew the fix was red; the
-// loop stopped step-failed on a relay. A relay broken twice asks pb to roll the fix back, and pb decides from its ledger.
-test("A checkpoint relay broken twice asks pb to roll the fix back, and a fresh fix is tried", async () => {
-  const { respond } = scriptedAgents({ lenses: { code: [finding("R1", "one")] }, checkpoints: ["", "", undefined] });
+// Live S4 run: the fix ran red, and both checkpoint runners came back with nothing. pb knew the fix was red. A checkpoint
+// pb never answered, after every rerun, asks pb to roll the fix back, and pb decides from its ledger.
+const NEVER_ANSWERED = Array(9).fill("");
+test("A checkpoint pb never answered, after every rerun, asks pb to roll the fix back, and a fresh fix is tried", async () => {
+  const { respond } = scriptedAgents({ lenses: { code: [finding("R1", "one")] }, checkpoints: [...NEVER_ANSWERED, undefined] });
 
   const { calls, result } = await runFixLoop(baseConfig(), guardFixSpawns(respond));
 
@@ -839,9 +837,9 @@ test("A checkpoint relay broken twice asks pb to roll the fix back, and a fresh 
   assert.equal(result.stopReason, null);
 });
 
-test("A checkpoint relay broken twice whose rollback pb refuses (pb never ran the fix) ends the loop with step-failed", async () => {
+test("A checkpoint pb never answered whose rollback pb refuses (pb never ran the fix) ends the loop with step-failed", async () => {
   const refused = { cli_exit_code: 1, cli_output: "pb: code-safety-net.fix.g1.r1.a1 has no commit and no red test run, so there is nothing to roll back and nothing was touched" };
-  const { respond } = scriptedAgents({ lenses: { code: [finding("R1", "one")] }, checkpoints: ["not run", "not run either"], rollbacks: () => refused });
+  const { respond } = scriptedAgents({ lenses: { code: [finding("R1", "one")] }, checkpoints: NEVER_ANSWERED, rollbacks: () => refused });
 
   const { calls, result } = await runFixLoop(baseConfig(), guardFixSpawns(respond));
 

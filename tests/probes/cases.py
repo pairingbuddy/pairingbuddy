@@ -723,6 +723,49 @@ case("P6", run_p6, judge_p6)
 case("P7", run_p7, judge_p7)
 case("P8", run_p8, judge_p8)
 case("P9", run_p9, judge_p9)
+# P22: a PreToolUse hook's updatedInput replaces a workflow agent's StructuredOutput, so the
+# workflow reads the hook's value, not the agent's. pb's runner-return hook rests on this
+# (shared-node/call-results.mjs).
+P22_RULES = {"rewrite": [{"tool": "StructuredOutput", "field": "content", "value": "PB-REWRITTEN"}]}
+
+
+def run_p22(ctx: Context) -> None:
+    ctx.setup(P22_RULES)
+    ctx.claude(
+        f"{call('readonly')} Wait for it to finish, then reply with its result exactly, then stop."
+    )
+
+
+def reader_events(ctx: Context, event: str) -> list[dict]:
+    hooks = ctx.hooks(event, "StructuredOutput")
+    return [h for h in hooks if h.get("agent_type") == "pbprobe:reader"]
+
+
+def judge_p22(ctx: Context) -> Verdict:
+    pre = reader_events(ctx, "PreToolUse")
+    post = reader_events(ctx, "PostToolUse")
+    # The workflow runs in the background: its result is the output file the harness keeps.
+    outputs = sorted((ctx.dir / "outputs").glob("*.json"))
+    done = [json.loads(path.read_text()).get("result") for path in outputs]
+    if not pre or not done:
+        seen = f"reader PreToolUse events {len(pre)}, workflow results {len(done)}"
+        return Verdict("INCONCLUSIVE", seen, "None")
+    returned = json.dumps(done[-1])
+    agent_wrote = "PB-NOTES-CONTENT" in json.dumps(pre[0]["tool_input"])
+    stored = post[0]["tool_input"].get("content") if post else None
+    hook_value = "PB-REWRITTEN" in returned
+    agent_value = "PB-NOTES-CONTENT" in returned
+    ok = agent_wrote and hook_value and not agent_value
+    return Verdict(
+        "PASS" if ok else "FAIL",
+        f"the agent wrote the file's text={agent_wrote}; PostToolUse saw content={stored!r}; "
+        f"the workflow's result holds the hook's value={hook_value} and the agent's={agent_value}",
+        "the runner-return hook stands"
+        if ok
+        else "NO FALLBACK: the stage cannot read pb's record through the runner's return",
+    )
+
+
 case("P10", run_p10, judge_p10)
 case("P11", run_p11, judge_p11)
 case("P14", run_p14, judge_p14)
@@ -730,4 +773,5 @@ case("P15", run_p15, judge_p15)
 case("P16", run_p16, judge_p16)
 case("P17", run_p17, judge_p17)
 case("P21", run_p21, judge_p21)
+case("P22", run_p22, judge_p22)
 case("U", run_u, judge_u)

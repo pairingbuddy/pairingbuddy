@@ -258,7 +258,9 @@ export function keepRun(runDir, extra = {}) {
   if (typeof runId !== "string" || !/^[\w-][\w.-]*$/.test(runId)) return;
   const kept = join(runDir, "..", ...KEPT_RUNS, runId);
   try {
-    cpSync(taskDir, kept, { recursive: true });
+    // pb's record of each runner call is also in the runner's return, which the tap keeps as the call's artifact.
+    const results = join(taskDir, "results");
+    cpSync(taskDir, kept, { recursive: true, filter: (source) => source !== results });
     writeFileSync(join(kept, "kept.json"), JSON.stringify({ unit: unitKeyOf(runDir), endedAt: new Date().toISOString(), ...extra }));
     pruneKeptRuns(join(kept, ".."), runId);
   } catch {
