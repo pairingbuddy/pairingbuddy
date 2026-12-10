@@ -44,5 +44,11 @@ test("retarget-failure-keeps-parent-branch", () => {
 
 // A merged unit with no stacked child issues no retarget.
 test("no-child-no-retarget", () => {
-  assert.fail("not implemented: no-child-no-retarget");
+  const steps = publish.remoteCleanupSteps({ action: publish.REMOTE_BRANCH_DELETE, branch: "feat/unit-a", base: "main", childPrs: [] });
+
+  assert.deepEqual(
+    steps,
+    [{ step: "delete", branch: "feat/unit-a" }],
+    "with no stacked child PR, the clean-up only deletes the merged unit's remote branch and issues no retarget",
+  );
 });
