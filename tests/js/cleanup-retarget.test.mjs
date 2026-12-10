@@ -11,13 +11,14 @@ test("child-retargeted-before-parent-delete", () => {
 
   const steps = publish.remoteCleanupSteps({ action: publish.REMOTE_BRANCH_DELETE, branch: "feat/unit-a", base: "main", childPrs });
 
-  const retargetAt = steps.findIndex((step) => step.step === "retarget");
-  const deleteAt = steps.findIndex((step) => step.step === "delete");
-  assert.notEqual(retargetAt, -1, "the open stacked child PR is retargeted");
-  assert.notEqual(deleteAt, -1, "the parent's remote branch is deleted");
-  assert.deepEqual(steps[retargetAt], { step: "retarget", number: 12, base: "main" }, "the child PR is retargeted to the merged unit's base");
-  assert.ok(retargetAt < deleteAt, "the retarget comes before the deletion of the parent's remote branch");
-  assert.equal(steps[deleteAt].branch, "feat/unit-a", "the branch deleted is the merged unit's");
+  assert.deepEqual(
+    steps,
+    [
+      { step: "retarget", number: 12, base: "main" },
+      { step: "delete", branch: "feat/unit-a" },
+    ],
+    "the child PR is retargeted to the merged unit's base, then the merged unit's remote branch is deleted",
+  );
 });
 
 // If retargeting the child fails, the parent's remote branch is not deleted and the failure is reported.
