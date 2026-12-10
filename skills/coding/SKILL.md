@@ -352,7 +352,7 @@ When `branch_convention` is set, name each unit's branch by it yourself and pass
 
 When the host shows a unit's PR merged (squash and rebase merges count), run `pb unit cleanup`. Local clean-up follows `cleanup.local`, on unless git-config turns it off: it removes the unit's worktree when clean (ignored files aside; a dirty one is kept and reported), deletes the local branch, prunes worktrees and closes the unit. Nothing unmerged is deleted.
 
-Remote clean-up respects the repo's practice. When the host already deletes head branches on merge, do nothing. Otherwise identify the repo's practice during the git-config bootstrap, or ask the human once, and record it as `cleanup.remote_branch` (`delete` or `keep`); follow it from then on. A stacked child's PR is retargeted before its parent's branch is deleted. Anything outside git hosting (closing a ticket, moving it to done) follows a convention you identify or ask about once, like `branch_convention`; pb has no tracker knowledge of its own.
+Remote clean-up respects the repo's practice. When the host already deletes head branches on merge, do nothing. Otherwise identify the repo's practice during the git-config bootstrap, or ask the human once, and record it as `cleanup.remote_branch` (`delete` or `keep`); follow it from then on. A stacked child's PR is retargeted before its parent's branch is deleted. Anything outside git hosting (closing the work item, moving it to done) follows a convention you identify or ask about once, like `branch_convention`; pb has no tracker knowledge of its own.
 
 ### State File Management
 
