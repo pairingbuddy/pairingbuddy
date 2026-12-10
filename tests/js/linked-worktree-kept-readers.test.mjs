@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { keepRun, keptAcceptedConfigHash } from '../../shared-node/unit-files.mjs';
@@ -93,13 +93,13 @@ test('pb human reopen rebuilds spike from main checkout kept runs', () => {
   rmSync(join(runDir, 'task'), { recursive: true });
   rmSync(join(runDir, 'unit.json'));
   writePlan(repo, plan);
-  assert.notEqual(repo.dir, repo.rootDir, 'setup: the run root is a linked worktree of the main checkout, and the kept run is only in the main checkout');
-  const worktree = repo.dir;
+  assert.notEqual(repo.dir, repo.rootDir, 'setup: the run root is a linked worktree of the main checkout');
+  assert.equal(existsSync(join(repo.dir, '.pairingbuddy', 'reports', 'runs', runId)), false, 'setup: the kept run is only in the main checkout');
 
-  const r = pb(repo,'human', 'reopen', '--plan', 'docs/plan.md');
+  const r = pb(repo, 'human', 'reopen', '--plan', 'docs/plan.md');
 
   assert.equal(r.code, 0, `reopen from the linked worktree succeeds, stdout ${r.stdout}, stderr ${r.stderr}`);
-  const unit = JSON.parse(readFileSync(join(worktree, '.pairingbuddy', 'run', 'unit.json'), 'utf8'));
+  const unit = JSON.parse(readFileSync(join(repo.dir, '.pairingbuddy', 'run', 'unit.json'), 'utf8'));
   assert.deepEqual(unit.tasks.map(({ title }) => title), [SPIKE], 'the spike kept under the main checkout is rebuilt into the unit');
   assert.deepEqual(unit.commits, [commit], "its commits are the unit's");
 });
