@@ -102,9 +102,9 @@ test("real CLI: the live state heals on restart: the covered test on a moved row
   pb(repo, "stage", "fail");
   assert.deepEqual(startNamed(repo), { name: "code-tdd", attempt: 3 });
   const state = pb(repo, "tdd", "state");
-  assert.deepEqual(state.covered, [], "the record made on the old row is dropped");
-  assert.equal(state.healed?.[0]?.id, "t1");
-  assert.match(state.healed[0].why, /now names t1 in tests\/c\.mjs, not t1 in tests\/a\.mjs/);
+  assert.deepEqual(state.covered, [], "the record with no commit did not carry over to the attempt");
+  const healed = repo.ledger().tests.healed.find(({ id }) => id === "t1");
+  assert.match(healed.why, /covered record did not carry over to the attempt: it was recorded with no commit/);
 
   const s = stand(repo);
   const third = await runAttempt(repo, s.act, 3);
@@ -160,18 +160,25 @@ test("real CLI: a test covered by existing tests whose own file now holds it (it
   assert.match(state.healed[0].why, /tests\/a\.mjs now holds t1 \(its placeholder, or a test of its own\)/);
 });
 
-test("real CLI: a covered record with no commit on record is dropped, so the test passes its RED again before it counts", () => {
+// A record from an earlier attempt reaches the next only with its commit still in the branch (shared-node/attempt-start.mjs).
+const failAndRestart = (repo) => {
+  updateLedger(ledgerPathOf(repo), (ledger) => ({ ...ledger, stop: { reason: "step-failed: x", seq: ledger.seq + 1, code: "step-failed" } }));
+  pb(repo, "stage", "fail");
+  return startNamed(repo);
+};
+
+test("real CLI: a covered record with no commit on record does not carry over to the next attempt, so the test passes its RED again before it counts", () => {
   const repo = repoWithRegistry();
   closedThenMoved(repo, { sha: null });
   repo.artifact("code-tdd.create-test-placeholders.-.r1.a1", { commit_subject: "x", files_changed: [], tests: [row("t0"), row("t1")] });
 
-  const state = pb(repo, "tdd", "state");
+  assert.deepEqual(failAndRestart(repo), { name: "code-tdd", attempt: 2 });
 
-  assert.deepEqual(state.covered, []);
-  assert.match(state.healed[0].why, /no commit on record/);
+  assert.deepEqual(pb(repo, "tdd", "state").covered, []);
+  assert.match(repo.ledger().tests.healed.at(-1).why, /recorded with no commit/);
 });
 
-test("real CLI: a GREEN whose commit is no longer in the branch is dropped, and its RED stays", () => {
+test("real CLI: a GREEN whose commit is no longer in the branch does not carry over to the next attempt, and its RED does", () => {
   const repo = repoWithRegistry();
   repo.write("tests/a.mjs", "real t0\n");
   git(repo.dir, "commit", "-q", "-am", "t0 RED");
@@ -183,11 +190,12 @@ test("real CLI: a GREEN whose commit is no longer in the branch is dropped, and 
   repo.artifact("code-tdd.create-test-placeholders.-.r1.a1", { commit_subject: "x", files_changed: [], tests: [row("t0")] });
   updateLedger(ledgerPathOf(repo), (ledger) => ({ ...ledger, commits: [red], tests: { ...ledger.tests, perTest: { t0: { selector: selectorOf(row("t0")), red: { done: true, sha: red }, green: { done: true, sha: green } } } } }));
 
-  const state = pb(repo, "tdd", "state");
+  failAndRestart(repo);
 
+  const state = pb(repo, "tdd", "state");
   assert.deepEqual(state.green, []);
   assert.deepEqual(state.red, ["t0"]);
-  assert.match(state.healed[0].why, new RegExp(`GREEN commit ${green.slice(0, 12)} is no longer in the branch`));
+  assert.match(repo.ledger().tests.healed.at(-1).why, new RegExp(`GREEN record did not carry over to the attempt: its commit ${green.slice(0, 12)} is no longer in the branch`));
 });
 
 test("real CLI: a RED that passes after an earlier GREEN and changes nothing is recorded covered on the commit it passed on, never with no sha", async () => {

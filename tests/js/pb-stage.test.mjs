@@ -964,8 +964,8 @@ describe("a checkpoint orphaned by stage fail", { concurrency: 4 }, () => {
     writeFileSync(join(repo.dir, ".git", "hold"), "");
     const orphan = await heldCheckpoint(repo, "docs", firstKey);
     const docsKey = restartAtTwo(repo, plugin, NET, "update-documentation");
-    // The void attempt's edit was left in the tree. Only that given-up attempt listed it, so pb stage fail put it away
-    // itself (kept under a rollback ref) and never asks the human whose it is.
+    // The void attempt's edit was left in the tree: attempt 2 starts from the last commit, so its start put the edit away
+    // (kept under a rollback ref) and never asks the human whose it is.
     assert.notEqual(readFileSync(join(repo.dir, "a.txt"), "utf8"), "changed\n", "a.txt is back at the last commit");
     assert.ok((repo.ledger().leftovers ?? []).some(({ paths }) => paths.includes("a.txt")), JSON.stringify(repo.ledger().leftovers));
     ok(repo, "checkpoint", "--step", "docs", "--from", docsKey);

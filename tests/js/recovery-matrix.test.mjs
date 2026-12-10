@@ -1,8 +1,8 @@
 // Every stop pb can record in the build and the safety net, each with a step's edits left in the tree, then pb stage
-// fail, then the next attempt with stand-ins that do their job: the stage must finish, with a clean tree and no new stop.
-// Recovery paths were added one at a time (#126 refused tries, #138 docs edits, #140 unlisted changes), and their
-// combination failed live (Task 115d2, 2026-12-05): a GREEN refused past its tries left its edits through pb stage fail,
-// and the next attempt ended stopped "uncommitted" on them. Against the built stages and the real pb CLI.
+// fail, then the next attempt, started through the real gate, with stand-ins that do their job: the attempt starts from
+// the last commit, and the stage must finish with a clean tree and no new stop. Recovery paths added one at a time once
+// combined badly live (Task 115d2, 2026-12-05); one rule now covers them (shared-node/attempt-start.mjs). Against the
+// built stages and the real pb CLI.
 import "./isolated-tmpdir.mjs";
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
@@ -322,9 +322,9 @@ for (const { kind, code, first, human, odd, registry, older, next: nextHooks } o
 
     const failed = pb(repo, "stage", "fail");
     assert.equal(failed.stage, "code-tdd");
-    assert.deepEqual(status(repo), [], `pb stage fail leaves the tree clean: ${JSON.stringify(failed)}`);
     const next = startNamed(repo);
     assert.equal(next.name, "code-tdd");
+    assert.deepEqual(status(repo), [], "the next attempt starts from the last commit");
 
     const s = stand(repo, nextHooks?.(repo) ?? {});
     const again = await runScript(STAGE_SCRIPT, { ...stageArgs(next.attempt), agent: agents(repo, s.act) });
@@ -414,9 +414,9 @@ for (const { kind, code, first, human } of NET_STOPS) {
     human?.(repo);
 
     pb(repo, "stage", "fail");
-    assert.deepEqual(status(repo), [], "pb stage fail leaves the tree clean");
     const next = startNamed(repo);
     assert.equal(next.name, "code-safety-net");
+    assert.deepEqual(status(repo), [], "the next attempt starts from the last commit");
 
     const again = await runScript(SAFETY_NET_SCRIPT, { ...stageArgs(next.attempt), agent: agents(repo, docsWith(repo, act)) });
 
@@ -474,7 +474,8 @@ test("safety net: real findings its capped fixes left make G:task-end ask under 
   const fixed = repo.ledger();
   assert.equal(fixed.stop, null, JSON.stringify(fixed.stop));
   assert.equal(fixed.stages.at(-1).status, "done");
-  assert.equal(pb(repo, "gate", "eval").result, "auto-pass", "the fix stuck, so the task ends");
+  const ended = pb(repo, "gate", "eval");
+  assert.equal(ended.result, "auto-pass", `the fix stuck, so the task ends: ${JSON.stringify(ended)}`);
   assert.deepEqual(status(repo), [], "nothing left uncommitted");
 });
 

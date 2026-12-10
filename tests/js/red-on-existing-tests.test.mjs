@@ -260,10 +260,10 @@ function liveState() {
 test("real CLI: Rework 1's stopped state heals on restart: the leftovers are put away, the older tests become rows, and the build finishes with no question", async () => {
   const repo = liveState();
 
-  const failed = pb(repo, "stage", "fail");
-  assert.deepEqual(failed.putAway?.paths, ["tests/a.mjs", "tests/b.mjs"], JSON.stringify(failed));
-  assert.deepEqual(status(repo), [], "the refused RED's edits are put away");
+  pb(repo, "stage", "fail");
   assert.deepEqual(startNamed(repo), { name: "code-tdd", attempt: 2 });
+  assert.deepEqual(repo.ledger().leftovers.at(-1).paths, ["tests/a.mjs", "tests/b.mjs"]);
+  assert.deepEqual(status(repo), [], "the next attempt starts with the refused RED's edits put away");
 
   const rows = [
     { test_id: "old-with-root", test_case_id: "old-with-root", scenario_id: "s1", runner_id: "fake", test_file: "tests/a.mjs", test_function: "old", existing: true },

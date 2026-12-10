@@ -15,6 +15,7 @@ import { runScript } from "./harness.mjs";
 import { CLI, ROOT, STAGE_SCRIPT, agents, git, gitEnv, makeRepo, removeTempDirs, row } from "./real-cli-repo.mjs";
 import { updateLedger } from "../../shared-node/ledger.mjs";
 import { namingRunArgs, runNamesTests } from "../../shared-node/runner-names.mjs";
+import { startNamed } from "./built-then-broken.mjs";
 
 after(removeTempDirs);
 
@@ -94,8 +95,9 @@ test("for a runner pb knows, the stop proposes a reporter that names failing tes
   const applied = pb(repo, "human", "config", "apply", String(proposal.n));
   assert.equal(applied.status, 0, applied.stderr);
   assert.equal(pb(repo, "stage", "fail").status, 0);
-  const attempt = 2;
-  updateLedger(ledgerPathOf(repo), (ledger) => ({ ...ledger, stage: { name: "code-tdd", status: "active", runId: "wf_2", attempt, startedAt: null } }));
+  // The next attempt starts through the real gate, from the last commit, once the stages before the build stand.
+  updateLedger(ledgerPathOf(repo), (ledger) => ({ ...ledger, stages: [{ name: "intake", status: "done", attempt: 1 }, ...ledger.stages], gates: { ...ledger.gates, "G:type": { source: "auto" }, "G:scenarios": { source: "auto" } } }));
+  const { attempt } = startNamed(repo);
 
   const again = await run(repo, build(repo), attempt);
   assert.equal(again.result.stopReason, null, JSON.stringify(repo.ledger().stop));

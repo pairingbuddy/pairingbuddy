@@ -1,7 +1,7 @@
 // A build that ended green on the task's own tests, then a commit that broke a shared fixture: the live state of
 // 2026-12-03, a red full suite whose failing test is outside the task. Shared by the red-suite tests against the real CLI.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { join } from "node:path";
 
 import { runScript } from "./harness.mjs";
@@ -10,13 +10,27 @@ import { updateLedger } from "../../shared-node/ledger.mjs";
 
 export const SAFETY_NET_SCRIPT = join(ROOT, "workflows", "code-safety-net.js");
 export const pb = (repo, ...args) => JSON.parse(execFileSync(process.execPath, [CLI, ...args], { cwd: repo.dir, encoding: "utf8", env: gitEnv() }));
+// A stage start through the real gate hook, as the session's Workflow call reaches it: the hook starts the attempt (and
+// puts away what the run left uncommitted) or denies it. Returns { decision, text }.
+export function gateStart(repo, name, attempt) {
+  // The session's mode as the run already holds it, so a start through the gate keeps the run's gate policy.
+  const mode = repo.ledger().policy?.mode || "default";
+  const payload = { session_id: "e2e", cwd: repo.dir, tool_name: "Workflow", permission_mode: mode, tool_input: { name: `pairingbuddy:${name}`, args: { attempt, pluginRoot: ROOT, task: { description: "the change" } } } };
+  const ran = spawnSync(process.execPath, [join(ROOT, "hooks", "gate-boot.mjs")], { input: JSON.stringify(payload), cwd: repo.dir, env: { ...gitEnv(), CLAUDE_PLUGIN_ROOT: ROOT }, encoding: "utf8" });
+  const out = ran.stdout.trim() === "" ? {} : JSON.parse(ran.stdout).hookSpecificOutput ?? {};
+  return { decision: out.permissionDecision ?? (ran.status === 0 ? "allow" : "deny"), text: `${out.permissionDecisionReason ?? ""}${ran.stderr}` };
+}
+
+// The stage pb status --action names, started through the real gate hook at the attempt it names.
 export const startNamed = (repo) => {
   const { action } = pb(repo, "status", "--action");
   const named = /pairingbuddy:(\S+) by name with the args \{"attempt":(\d+)/.exec(action);
   assert.ok(named, `pb names a stage to start: ${action}`);
   const [, name, attemptText] = named;
   const attempt = Number(attemptText);
-  updateLedger(join(repo.dir, ".pairingbuddy", "run", "task", "ledger.json"), (ledger) => ({ ...ledger, stage: { name, status: "active", runId: `wf_${name}_${attempt}`, attempt, startedAt: null } }));
+  const started = gateStart(repo, name, attempt);
+  assert.equal(started.decision, "allow", `the gate starts ${name} at attempt ${attempt}: ${started.text}`);
+  updateLedger(join(repo.dir, ".pairingbuddy", "run", "task", "ledger.json"), (ledger) => ({ ...ledger, stage: { ...ledger.stage, runId: `wf_${name}_${attempt}` } }));
   return { name, attempt };
 };
 
