@@ -3,7 +3,7 @@
 import "./isolated-tmpdir.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
 import { branchOf, headOf } from "../../shared-node/checkpoint.mjs";
@@ -121,6 +121,14 @@ function configureGit(repo, pr) {
     // no git-config.json yet
   }
   writeFileSync(path, JSON.stringify({ ...current, pr: { ...current.pr, ...pr } }));
+  changeUnit(repo, { gitConfigHash: sha256(readFileSync(path, "utf8")) });
+}
+
+// Merges the given top-level sections into git-config.json and makes the unit's git-config hash the file's.
+export function setGitConfig(repo, sections) {
+  const path = gitConfigPath(repo);
+  const current = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {};
+  writeFileSync(path, JSON.stringify({ ...current, ...sections }));
   changeUnit(repo, { gitConfigHash: sha256(readFileSync(path, "utf8")) });
 }
 

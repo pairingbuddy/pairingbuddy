@@ -1,14 +1,13 @@
 import "./isolated-tmpdir.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { prMergedOnHost } from "../../shared-node/publish.mjs";
 import { pbWithEnv } from "./cli-repo-fixture.mjs";
 import { installGhShim, viewEnv } from "./gh-shim-fixture.mjs";
-import { gitConfigPath, git, readUnitRecord } from "./publish-fixture.mjs";
-import { changeUnit, publishRun } from "./publishable-unit-fixture.mjs";
-import { sha256 } from "./tap-fixture.mjs";
+import { git, readUnitRecord } from "./publish-fixture.mjs";
+import { publishRun, setGitConfig } from "./publishable-unit-fixture.mjs";
 
 // Scenarios merged-detection, local-cleanup and dirty-and-unmerged-safety: pb sees a unit's PR as merged from the host,
 // clean-up removes a clean merged unit's worktree and branch, and a dirty or unmerged unit is kept.
@@ -90,11 +89,7 @@ test("cleanup-local-off-leaves-all", () => {
   const { repo, branch } = publishRun({ approve: false });
   const worktree = readUnitRecord(repo).worktree;
   const root = { dir: repo.rootDir };
-  const path = gitConfigPath(repo);
-  let current = {};
-  if (existsSync(path)) current = JSON.parse(readFileSync(path, "utf8"));
-  writeFileSync(path, JSON.stringify({ ...current, cleanup: { local: false } }));
-  changeUnit(repo, { gitConfigHash: sha256(readFileSync(path, "utf8")) });
+  setGitConfig(repo, { cleanup: { local: false } });
   const gh = installGhShim();
   const merged = viewEnv({ head: branch, base: "main", state: "MERGED" });
 
@@ -102,7 +97,7 @@ test("cleanup-local-off-leaves-all", () => {
 
   assert.equal(result.code, 0, `pb unit cleanup with cleanup.local false: ${result.stderr}`);
   assert.equal(existsSync(worktree), true, "the merged unit's worktree is left");
-  assert.equal(git(root, "branch", "--list", branch).includes(branch), true, "the local branch is left");
+  assert.equal(git(root, "branch", "--list", "--format=%(refname:short)", branch), branch, "the local branch is left");
   assert.equal(existsSync(join(repo.dir, ".pairingbuddy", "run", "unit.json")), true, "the unit is not closed");
 });
 
