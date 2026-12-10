@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { keptAcceptedConfigHash } from '../../shared-node/unit-files.mjs';
+import { keepRun, keptAcceptedConfigHash } from '../../shared-node/unit-files.mjs';
 
 const NOT_IMPLEMENTED = 'not implemented: placeholder for a linked-worktree kept-run reader';
 
@@ -19,16 +19,18 @@ function mainWithLinkedWorktree() {
   git(main, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '--allow-empty', '-q', '-m', 'init');
   const worktree = join(base, 'linked');
   git(main, 'worktree', 'add', '-q', '-b', 'unit-branch', worktree);
-  return { main, worktree };
+  return { base, main, worktree };
 }
 
-test('keptAcceptedConfigHash reads acceptance from main checkout kept runs', () => {
-  const { main, worktree } = mainWithLinkedWorktree();
+test('keptAcceptedConfigHash reads acceptance from main checkout kept runs', (t) => {
+  const { base, main, worktree } = mainWithLinkedWorktree();
+  t.after(() => rmSync(base, { recursive: true, force: true }));
   const unit = { branch: 'unit-branch', baseSha: 'abc123', configHash: 'hash-1' };
-  const keptRun = join(main, '.pairingbuddy', 'reports', 'runs', 'run-1');
-  mkdirSync(keptRun, { recursive: true });
-  writeFileSync(join(keptRun, 'kept.json'), JSON.stringify({ unit: 'unit-branch abc123', endedAt: '2026-01-01T00:00:00Z' }));
-  writeFileSync(join(keptRun, 'ledger.json'), JSON.stringify({ configAcceptances: [{ seq: 1, oldHash: 'hash-1', newHash: 'hash-2' }] }));
+  const runDir = join(main, '.pairingbuddy', 'run');
+  mkdirSync(join(runDir, 'task'), { recursive: true });
+  writeFileSync(join(runDir, 'unit.json'), JSON.stringify(unit));
+  writeFileSync(join(runDir, 'task', 'ledger.json'), JSON.stringify({ runId: 'run-1', configAcceptances: [{ seq: 1, oldHash: 'hash-1', newHash: 'hash-2' }] }));
+  keepRun(runDir, {}, join(main, '.pairingbuddy', 'reports', 'runs'));
 
   const accepted = keptAcceptedConfigHash(worktree, unit);
 
