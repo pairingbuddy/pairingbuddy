@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync, rmSync
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join, isAbsolute, sep } from "node:path";
-import { loadGitConfig, resolveWorktreeRoot, DEFAULTS } from "../../shared-node/gitconf.mjs";
+import { loadGitConfig, readGitConfig, GitConfigRefused, resolveWorktreeRoot, DEFAULTS } from "../../shared-node/gitconf.mjs";
 
 // Scenario: git-config-bootstrap (unit level, node:test against shared-node/gitconf.mjs in a temp dir).
 
@@ -484,8 +484,18 @@ test("non git root bootstrap writes config and no gitignore", (t) => {
   assert.equal(existsSync(join(root, ".git")), false, "no .git folder is created, so no exclude file exists");
 });
 
-test("read git config on a missing file refuses and writes no exclude entry", () => {
-  assert.fail("not implemented: read git config on a missing file refuses and writes no exclude entry");
+test("read git config on a missing file refuses and writes no exclude entry", (t) => {
+  const root = makeRoot(t);
+  initRepo(root);
+  const excludeFile = join(root, ".git", "info", "exclude");
+  const excludeBefore = existsSync(excludeFile) ? readFileSync(excludeFile, "utf8") : null;
+
+  assert.throws(() => readGitConfig(root), (err) => err instanceof GitConfigRefused, "reading a missing git-config.json refuses");
+
+  const excludeAfter = existsSync(excludeFile) ? readFileSync(excludeFile, "utf8") : null;
+  assert.equal(excludeAfter, excludeBefore, "the exclude file is untouched by the read");
+  assert.equal(existsSync(join(root, ".pairingbuddy", "git-config.json")), false, "the read does not create git-config.json");
+  assert.equal(existsSync(join(root, ".gitignore")), false, "the read creates no .gitignore");
 });
 
 test("concurrent bootstrap loser adds no exclude entry", () => {
