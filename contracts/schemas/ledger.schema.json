@@ -1073,6 +1073,34 @@
         },
         "additionalProperties": false
       }
+    },
+    "subjects": {
+      "description": "The subject pieces each stage attempt's review read, as pb snapshot recorded them (the last snapshot of the attempt; a cycle's snapshot is not recorded). May be absent.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "stage",
+          "attempt",
+          "pieces"
+        ],
+        "properties": {
+          "stage": {
+            "type": "string"
+          },
+          "attempt": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "pieces": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
     }
   }
 }

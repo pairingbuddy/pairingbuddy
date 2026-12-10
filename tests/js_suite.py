@@ -277,6 +277,7 @@ JS_TEST_FILES = [
     "tests/js/solo-renderer-state.test.mjs",
     "tests/js/subject-pieces.test.mjs",
     "tests/js/review-pieces.test.mjs",
+    "tests/js/coverage-record.test.mjs",
     "tests/js/band-and-pane-agree.test.mjs",
     "tests/js/duplicate-findings-merged.test.mjs",
     "tests/js/gates-show-what-is-decided.test.mjs",

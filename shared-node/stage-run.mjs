@@ -10,7 +10,7 @@ import { scenariosProblem } from "./handoffs.mjs";
 import { plainName } from "./plain-names.mjs";
 import { isStandingScenarios, newestKeyAmong } from "./standing-scenarios.mjs";
 import { lensSlug, parseKey } from "./keys.mjs";
-import { acceptVerdict, mergeLensReturns, wiredLensConfig } from "./lens-merge.mjs";
+import { acceptVerdict, lensOfPart, mergeLensReturns, pieceCoverage, subjectPiecesAt, wiredLensConfig } from "./lens-merge.mjs";
 import { TOKENS_UNIT, isFinishCommand, returnKeyOf, spentTokensOf } from "./spent-line.mjs";
 import { evidenceFor, isVoidedAttempt, maxAgentsOf, returnFileKey } from "./stages.mjs";
 import { TestRunRefused, testRows } from "./test-run.mjs";
@@ -309,11 +309,14 @@ export const coveredTests = ({ tests: { perTest = {} } }) =>
 
 // What each lens or refuter of the attempt said it could not read or check: a gap in the review, never a question for the
 // human, so the gate does not stop on it. A lens names the review it limits; a return with no not_checked adds nothing.
-function reviewLimits(current, returns) {
+// A lens part whose words about skipped pieces the coverage record answers (answered) adds nothing: the record's own lines
+// say what nobody read.
+function reviewLimits(current, returns, answered = []) {
   return current.flatMap(({ role, item }, i) => {
     const said = returns[i].not_checked;
     if (![LENS_ROLE, REFUTER_ROLE].includes(role) || typeof said !== "string" || said.trim() === "") return [];
-    const lens = role === LENS_ROLE ? plainName(item ?? "") : undefined;
+    if (role === LENS_ROLE && answered.includes(item)) return [];
+    const lens = role === LENS_ROLE ? plainName(lensOfPart(item ?? "")) ?? plainName(item ?? "") : undefined;
     const finding = typeof returns[i].finding_id === "string" && returns[i].finding_id !== "" ? returns[i].finding_id : undefined;
     const who = lens !== undefined ? `${lens} review` : finding !== undefined ? `the refuter of finding ${finding}` : "a reviewer";
     return [`${who} could not check: ${said.trim()}`];
@@ -369,24 +372,34 @@ function corpusPaths(artifactsDir) {
   return paths;
 }
 
-function mergedLensRound(current, artifactsDir, stageName, lensMap, taskType) {
+// pieces: the subject pieces the attempt's review read (subjectPiecesAt). Every part of each lens counts, as in the workflow:
+// the parts and the coverage record come from pieceCoverage over the recorded returns, and a part a retry made whole is not
+// uncovered.
+function mergedLensRound(current, artifactsDir, stageName, lensMap, taskType, pieces = []) {
   const recorded = current.filter(({ role }) => role === LENS_ROLE);
   const config = { ...wiredLensConfig(lensMap, stageName, taskType), corpus: corpusPaths(artifactsDir) };
-  const latestByLens = config.lenses.map((lens) => ({
-    lens,
-    latest: recorded.filter(({ item }) => item === lensSlug(lens.name)).sort((a, b) => b.round - a.round)[0],
-  }));
+  const latestOf = (name) => recorded.filter(({ item }) => item === lensSlug(name)).sort((a, b) => b.round - a.round)[0];
+  const resultOf = (name) => {
+    const latest = latestOf(name);
+    return latest === undefined ? null : readReturn(artifactsDir, latest.pbKey);
+  };
+  const byName = new Map(config.lenses.map((lens) => [lens.name, lens]));
+  const coverage = pieceCoverage({ readers: config.lenses.map(({ name }) => name), pieces, resultOf });
+  const latestByLens = coverage.parts.map(({ reader, name }) => ({ lens: { ...byName.get(reader), name }, latest: latestOf(name) }));
   const returns = latestByLens.map(({ lens, latest }) => ({ lens, result: latest === undefined ? null : readReturn(artifactsDir, latest.pbKey) }));
   // A verdict counts for the finding its refuter was sent, which its key names as the item. Of the rounds recorded for one
   // finding the latest speaks, even when it is dropped; mergeLensReturns ignores verdicts when the stage does not refute.
   const latestVerdicts = new Map(current.filter(({ role }) => role === REFUTER_ROLE).sort((a, b) => a.round - b.round)
     .map(({ item, pbKey }) => [item, acceptVerdict(item, readReturn(artifactsDir, pbKey))]));
   const verdicts = [...latestVerdicts.values()].filter((verdict) => verdict !== null);
-  return { merged: mergeLensReturns(returns, config, verdicts), lensRan: latestByLens.some(({ latest }) => latest !== undefined) };
+  const merged = mergeLensReturns(returns, config, verdicts);
+  const healed = new Set(coverage.healed);
+  return { merged: { ...merged, uncovered: merged.uncovered.filter((name) => !healed.has(name)) }, lensRan: latestByLens.some(({ latest }) => latest !== undefined), coverage };
 }
 
 // The settled lens round of one stage attempt (survivors, refuted, unrefuted), by the same merge the report uses.
-export const lensRoundAt = (artifactsDir, stage, taskType, lensMap = LENS_MAP) => mergedLensRound(returnsAt(artifactsDir, stage), artifactsDir, stage.name, lensMap, taskType).merged;
+export const lensRoundAt = (artifactsDir, stage, taskType, lensMap = LENS_MAP, ledger = null) =>
+  mergedLensRound(returnsAt(artifactsDir, stage), artifactsDir, stage.name, lensMap, taskType, subjectPiecesAt(ledger, stage)).merged;
 
 // Each coverage round returns the gaps it still sees, so the newest round of the attempt speaks for the stage.
 function coverageGaps(current, returns) {
@@ -437,7 +450,7 @@ export function buildReport(ledger, artifactsDir, lensMap = LENS_MAP) {
   const returns = current.map(({ pbKey }) => readReturn(artifactsDir, pbKey) ?? {});
   const lensReturns = returns.filter((_, i) => ![COVERAGE_ROLE, LENS_ROLE, REFUTER_ROLE].includes(current[i].role));
   const found = Object.fromEntries(REPORT_LISTS.map((key) => [key, lensReturns.flatMap((artifact) => artifact[key] ?? [])]));
-  const { merged, lensRan } = mergedLensRound(current, artifactsDir, name, lensMap, ledger.taskType);
+  const { merged, lensRan, coverage } = mergedLensRound(current, artifactsDir, name, lensMap, ledger.taskType, subjectPiecesAt(ledger, ledger.stage));
   const lists = {
     ...found,
     survivors: [...found.survivors, ...merged.survivors].map((survivor) => withOutcome(survivor, current, returns, ledger)),
@@ -467,7 +480,7 @@ export function buildReport(ledger, artifactsDir, lensMap = LENS_MAP) {
     redEvidence: red,
     greenEvidence: greenEvidence(ledger),
     covered: coveredEvidence(ledger),
-    notCovered: notCovered(lists, tests, lensReturns, red, lensRan, spent.tokensKnown, [...reviewLimits(current, returns), ...notRefutedLine(merged, wiredLensConfig(lensMap, name, ledger.taskType))]),
+    notCovered: notCovered(lists, tests, lensReturns, red, lensRan, spent.tokensKnown, [...coverage.lines, ...reviewLimits(current, returns, coverage.answered), ...notRefutedLine(merged, wiredLensConfig(lensMap, name, ledger.taskType))]),
     spend: { agents: current.length + (finisherUncounted ? 1 : 0), agentsSource: finisherUncounted ? "recorded returns, and the runner that ran stage finish" : "recorded returns", ...spent, tokensUnit: TOKENS_UNIT },
   };
 }

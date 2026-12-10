@@ -11,7 +11,7 @@ import { FINDING_WORDS, distinctFindings, findingGist, lensRound } from "./lens-
 import { parseKey } from "./keys.mjs";
 import { baselineFailures } from "./baseline.mjs";
 import { flakyRows } from "./flaky.mjs";
-import { lensOfFinding } from "./lens-merge.mjs";
+import { lensOfFinding, lensOfPart, pieceCoverage } from "./lens-merge.mjs";
 import { taskEnded, taskSpend, taskWaited } from "./task-runs.mjs";
 import { shortName } from "./now-building.mjs";
 import { goalOf } from "./end-state.mjs";
@@ -757,6 +757,22 @@ function uncoveredItems({ task }) {
   return gaps.map((gap) => `<li>Check by hand: a scenario has no test: ${escape(gap?.description)}.</li>`);
 }
 
+// The subject pieces a review left unread even when asked again, from the same coverage record the review and the stage
+// report use (pieceCoverage over the lenses' pieces_read), for the newest attempt of each stage a run recorded a subject of.
+function unreadPieceItems({ task }) {
+  return task.flatMap((run) => {
+    const subjects = Array.isArray(run.ledger?.subjects) ? run.ledger.subjects : [];
+    const newest = subjects.filter((one) => !subjects.some((other) => other.stage === one.stage && other.attempt > one.attempt));
+    const lensCalls = (Array.isArray(run.calls) ? run.calls : []).map((call) => ({ key: keyOf(call?.input?.pb_key), input: call?.input })).filter(({ key }) => key?.role === "lens");
+    return newest.flatMap(({ stage, attempt, pieces }) => {
+      const own = lensCalls.filter(({ key }) => key.stage === stage && key.attempt === attempt).sort((a, b) => a.key.round - b.key.round);
+      const readers = [...new Set(own.map(({ key }) => lensOfPart(key.item)))];
+      const resultOf = (name) => own.findLast(({ key }) => key.item === name)?.input ?? null;
+      return pieceCoverage({ readers, pieces, resultOf }).lines.map((line) => `<li>Check by hand: ${escape(line)}.</li>`);
+    });
+  });
+}
+
 // The doubts an auto pass set aside for the human (a gate record's deferred), still open until the human approves
 // G:publish, which asks them all; that answer's record keeps them, and DOUBTS RAISED shows them as answered.
 const PUBLISH_GATE_NAME = "G:publish";
@@ -855,6 +871,7 @@ function needsYouSection(context) {
     ...entriesOf("config", configItems(context)),
     ...coveredEntries(context),
     ...entriesOf("uncovered", uncoveredItems(context)),
+    ...entriesOf("uncovered", unreadPieceItems(context)),
   ];
   const { items, resolved } = needsYou(entries, { unit: unitQuestions(context.unit) });
   const lines = items.map((item) => item.html ?? groupItem(item));

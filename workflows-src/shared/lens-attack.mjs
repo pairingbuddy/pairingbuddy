@@ -84,8 +84,9 @@ async function lensAttack(config) {
   const stopReason = fixed?.stopReason ?? roundStop;
   // review is what the session reports from: each finding's end, by the rule the gate reads too. survivors and the other lists are the round before any fix.
   // What a lens or refuter said it could not read or check is a gap in the review, never a doubt for the human.
-  // A part's own words about the pieces it skipped are answered by its retry; what no part read is named instead.
-  const limits = [...results.filter((_, i) => !answered.has(parts[i])), ...verdicts]
+  // What a part said about pieces it skipped is answered by the coverage record: its retry read them, or the record's line
+  // names what nobody read. The stage report, the pane and the HTML report read the same record.
+  const limits = [...results.filter((_, i) => !answered.has(parts[i].lens.name)), ...verdicts]
     .filter((said) => typeof said?.not_checked === 'string' && said.not_checked.trim() !== '')
     .map(({ not_checked }) => `a reviewer could not check: ${not_checked.trim()}`);
   const review = { findings: findingOutcomes(settled, fixed?.keptLenses ?? []), notCovered: [...settled.uncovered, ...unreadLines, ...limits] };

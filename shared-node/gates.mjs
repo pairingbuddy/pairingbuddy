@@ -553,7 +553,7 @@ export function unfixedRealFindings(dir, stage, ledger) {
   if (!returnsAt(dir, stage).some(({ role }) => role === "lens")) return [];
   let round;
   try {
-    round = lensRoundAt(dir, stage, ledger.taskType);
+    round = lensRoundAt(dir, stage, ledger.taskType, undefined, ledger);
   } catch {
     return [];
   }
@@ -608,7 +608,7 @@ function draftUnfixedReason(root, ledger) {
 // The outcome of each finding of a stage attempt's lens round, by id; null when the record cannot settle the round.
 function outcomesAt(dir, stage, ledger) {
   try {
-    return new Map(findingOutcomes(lensRoundAt(dir, stage, ledger.taskType), keptFixLenses(dir, stage, ledger)).map(({ id, outcome }) => [id, outcome]));
+    return new Map(findingOutcomes(lensRoundAt(dir, stage, ledger.taskType, undefined, ledger), keptFixLenses(dir, stage, ledger)).map(({ id, outcome }) => [id, outcome]));
   } catch {
     return null;
   }

@@ -582,3 +582,30 @@ test("snapshot_refuses_a_cycle_flag_without_a_test_id", () => {
   assert.notEqual(result.code, 0);
   assert.match(result.stderr, /usage: pb snapshot/);
 });
+
+// Test case: snapshot-records-the-stage-subject. The pieces a stage attempt's review read are on record in the ledger, so
+// the stage report, the pane and the HTML report rebuild the same coverage record the review used (pieceCoverage).
+test("snapshot_records_the_stage_attempt_s_pieces_in_the_ledger", () => {
+  const repo = makeRepo({ openTask: true, remote: true, ledger: { stage: { name: "code-safety-net", status: "active", runId: "wf_1", attempt: 2, startedAt: null } } });
+  assert.equal(pb(repo, "unit", "open", "--type", "feat", "--slug", "x").code, 0);
+  writeFileSync(join(repo.dir, "a.txt"), "a\nmore\n");
+
+  const first = pbJson(pb(repo, "snapshot").stdout);
+  const again = pbJson(pb(repo, "snapshot").stdout);
+
+  const ledger = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "task", "ledger.json"), "utf8"));
+  assert.deepEqual(ledger.subjects, [{ stage: "code-safety-net", attempt: 2, pieces: again.pieces }], "one record per stage attempt, the last snapshot's");
+  assert.deepEqual(first.pieces, again.pieces);
+});
+
+test("snapshot_for_a_cycle_or_outside_a_stage_records_no_stage_subject", () => {
+  const idle = makeRepo({ openTask: true, remote: true, ledger: { stage: { name: "", status: "idle", runId: null, attempt: 0, startedAt: null } } });
+  assert.equal(pb(idle, "unit", "open", "--type", "feat", "--slug", "x").code, 0);
+  assert.equal(pb(idle, "snapshot").code, 0);
+  assert.equal(JSON.parse(readFileSync(join(idle.dir, ".pairingbuddy", "run", "task", "ledger.json"), "utf8")).subjects, undefined);
+
+  const cycle = makeRepo({ openTask: true, remote: true, ledger: { stage: { name: "code-tdd", status: "active", runId: "wf_1", attempt: 1, startedAt: null } } });
+  assert.equal(pb(cycle, "unit", "open", "--type", "feat", "--slug", "x").code, 0);
+  assert.equal(pb(cycle, "snapshot", "--cycle", "t-one").code, 0);
+  assert.equal(JSON.parse(readFileSync(join(cycle.dir, ".pairingbuddy", "run", "task", "ledger.json"), "utf8")).subjects, undefined, "a cycle's light review keeps its own record");
+});

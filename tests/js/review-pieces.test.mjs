@@ -43,6 +43,7 @@ const PATHS = {
     reply: (read, findings = []) => ({ pb_key: "k", ambiguity: null, not_checked: null, findings: findings.map(({ focus, ...rest }) => rest), pieces_read: read }),
     notCovered: (result) => result.review.notCovered,
     findings: (result) => result.survivors.length + result.unrefuted.length,
+    reader: "code lens",
   },
   "the build's per-test light review": {
     file: () => built.light,
@@ -50,6 +51,7 @@ const PATHS = {
     reply: (read, findings = []) => ({ pb_key: "k", ambiguity: null, not_checked: null, focus_changes: [], findings, pieces_read: read }),
     notCovered: (result) => result.notCovered,
     findings: (result) => result.survivors.length,
+    reader: "t1 light review",
   },
 };
 
@@ -86,6 +88,18 @@ for (const [name, path] of Object.entries(PATHS)) {
     assert.deepEqual(piecesIn(calls[1].prompt), piecesOf(3).slice(1), "the retry reads only the skipped pieces");
     assert.equal(path.findings(result), 1, "the retry's finding is in the review");
     assert.deepEqual(path.notCovered(result), [], "nothing is left unread");
+  });
+
+  test(`${name}: readers' own notes about pieces they skipped are not shown; the coverage record speaks`, async () => {
+    let n = 0;
+    const agent = async () => {
+      n += 1;
+      return { ...path.reply(n === 1 ? [piecesOf(2)[0]] : []), not_checked: "I skipped part of the diff." };
+    };
+
+    const { result } = await run(piecesOf(2), agent);
+
+    assert.deepEqual(path.notCovered(result), [`the ${path.reader} did not read ${piecesOf(2)[1]}, even when asked again`]);
   });
 
   test(`${name}: pieces nobody read after the retry are named as not covered`, async () => {

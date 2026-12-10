@@ -23,6 +23,53 @@ export function lensParts(pieces, perLens = PIECES_PER_LENS) {
 export const lensPartName = (name, n) => (n === 1 ? name : `${name}-part${n}`);
 export const lensOfPart = (name) => String(name).replace(/-part\d+$/, '');
 
+// The pieces of a part its reader did not list in pieces_read; all of them when the reader returned nothing.
+const unreadOf = (part, result) => part.pieces.filter((piece) => !(Array.isArray(result?.pieces_read) && result.pieces_read.includes(piece)));
+
+// The first parts of each reader (names), every piece in one part of each: { reader, name, pieces }.
+export const firstPieceParts = (readers, pieces) =>
+  readers.flatMap((reader) => lensParts(Array.isArray(pieces) ? pieces : []).map((own, i) => ({ reader, name: lensPartName(reader, i + 1), pieces: own })));
+
+// One retry per first part that left pieces unread, on only those, numbered after the reader's first parts:
+// { reader, name, pieces, rerunOf }. resultOf(name) is that part's return, or null when it gave none.
+export function retryPieceParts(firstParts, resultOf) {
+  const next = new Map();
+  for (const { reader } of firstParts) next.set(reader, (next.get(reader) ?? 1) + 1);
+  return firstParts.flatMap((part) => {
+    const unread = unreadOf(part, resultOf(part.name));
+    if (unread.length === 0) return [];
+    const n = next.get(part.reader);
+    next.set(part.reader, n + 1);
+    return [{ reader: part.reader, name: lensPartName(part.reader, n), pieces: unread, rerunOf: part.name }];
+  });
+}
+
+// The coverage record of a review of a subject in pieces: the one source every surface (the workflow's review, the stage
+// report, the pane, the HTML report) shows coverage from, rebuilt from the readers' own pieces_read, never from what a
+// reader said in not_checked. parts: every part read, retries last. readers: each reader's pieces still unread after its
+// retry. answered: the parts whose not_checked the record replaces (a part that got a retry, and a retry that still left
+// pieces unread, which its line names). healed: the first parts whose retry read every piece they skipped. lines: one
+// not-covered line per retry that still left pieces unread. kind names the reader in the lines ("lens", "light review").
+export function pieceCoverage({ readers, pieces, resultOf, kind = 'lens' }) {
+  const first = firstPieceParts(readers, pieces);
+  const retries = retryPieceParts(first, resultOf);
+  const left = retries.map((part) => ({ part, unread: unreadOf(part, resultOf(part.name)) })).filter(({ unread }) => unread.length > 0);
+  return {
+    parts: [...first, ...retries],
+    readers: readers.map((name) => ({ name, unread: left.filter(({ part }) => part.reader === name).flatMap(({ unread }) => unread) })),
+    answered: [...retries.map(({ rerunOf }) => rerunOf), ...left.map(({ part }) => part.name)],
+    healed: retries.filter((part) => !left.some((one) => one.part === part)).map(({ rerunOf }) => rerunOf),
+    lines: left.map(({ part, unread }) => `the ${part.reader} ${kind} did not read ${unread.join(', ')}, even when asked again`),
+  };
+}
+
+// The pieces of the subject a stage attempt reviewed, as pb snapshot recorded them in the ledger (the last snapshot of
+// that attempt); none when it recorded none (one piece or less is recorded too, and reads as one part per reader).
+export function subjectPiecesAt(ledger, { name, attempt }) {
+  const record = (Array.isArray(ledger?.subjects) ? ledger.subjects : []).findLast((one) => one?.stage === name && one?.attempt === attempt);
+  return Array.isArray(record?.pieces) ? record.pieces : [];
+}
+
 // The lens a finding came from: tagFinding's id rule (`<lens>-<n>`) read backwards. Keep the two together.
 export function lensOfFinding(finding) {
   return finding.id.replace(/-\d+$/, '');
