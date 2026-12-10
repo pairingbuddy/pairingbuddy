@@ -6,6 +6,7 @@ import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { keepRunAt, keptAcceptedConfigHash } from '../../shared-node/unit-files.mjs';
+import { NO_COMMITS_REASON } from '../../shared-node/publish.mjs';
 import { nextUnitAction } from '../../shared-node/next-unit.mjs';
 import { readLedger, writeLedger } from '../../shared-node/ledger.mjs';
 import { env, makeRepo, pb, writePlan } from './cli-repo-fixture.mjs';
@@ -157,7 +158,8 @@ test('task end then publish from linked worktree sees accepted config', () => {
 
   const published = pb(repo, 'publish');
 
-  assert.doesNotMatch(published.stderr, /changed since the unit opened/, `the acceptance kept from the code run is seen by the publish run, stdout ${published.stdout}`);
+  assert.equal(published.code, 0, `the config check passes, so publish is not refused for the changed config, stdout ${published.stdout}, stderr ${published.stderr}`);
+  assert.deepEqual(JSON.parse(published.stdout), { ok: true, result: 'skip', reason: NO_COMMITS_REASON }, 'the acceptance kept from the code run is seen by the publish run, so publish reaches its end: nothing to publish');
 });
 
 test('publish run kept from linked worktree is named by next unit', (t) => {
