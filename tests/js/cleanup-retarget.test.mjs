@@ -23,7 +23,23 @@ test("child-retargeted-before-parent-delete", () => {
 
 // If retargeting the child fails, the parent's remote branch is not deleted and the failure is reported.
 test("retarget-failure-keeps-parent-branch", () => {
-  assert.fail("not implemented: retarget-failure-keeps-parent-branch");
+  const childPrs = [{ number: 12, headRefName: "feat/unit-b", baseRefName: "feat/unit-a" }];
+  const steps = publish.remoteCleanupSteps({ action: publish.REMOTE_BRANCH_DELETE, branch: "feat/unit-a", base: "main", childPrs });
+  const ran = [];
+
+  const result = publish.runRemoteCleanupSteps(steps, (step) => {
+    ran.push(step);
+    return step.step === "retarget" ? { ok: false, message: "gh: could not retarget PR 12" } : { ok: true };
+  });
+
+  assert.equal(result.ok, false, "a failed retarget fails the clean-up");
+  assert.deepEqual(result.failed, { step: "retarget", number: 12, base: "main" }, "the failure names the retarget step");
+  assert.match(result.message, /could not retarget PR 12/, "the failure message from the step is reported");
+  assert.equal(
+    ran.some((step) => step.step === "delete"),
+    false,
+    "the parent's remote branch is not deleted after the retarget failed",
+  );
 });
 
 // A merged unit with no stacked child issues no retarget.
