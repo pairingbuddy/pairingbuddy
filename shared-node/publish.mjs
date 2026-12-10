@@ -239,6 +239,12 @@ export const trackerCleanup = (gitConfig) => {
   return convention ? { action: "follow", convention } : { action: "ask" };
 };
 
+// The answer to the one ask is written to cleanup.tracker_convention, on a copy: the config passed in is not changed.
+export const recordTrackerConvention = (gitConfig, convention) => ({
+  ...gitConfig,
+  cleanup: { ...gitConfig?.cleanup, tracker_convention: convention },
+});
+
 // Why a PR found by `gh pr view` is not this unit's, or null when it is.
 export function foreignPrReason(view, { branch, target }) {
   if (typeof view?.url !== "string" || !PR_URL.test(view.url)) return `gh gave ${JSON.stringify(view?.url)}, which is not a pull request URL`;
