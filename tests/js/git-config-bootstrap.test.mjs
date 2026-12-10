@@ -241,15 +241,16 @@ test("default-root-adds-gitignore-entry", (t) => {
 
 test("gitignore created with worktrees entry when missing", (t) => {
   const root = makeRoot(t);
+  initRepo(root);
   const ignoreFile = join(root, ".gitignore");
+  const excludeFile = join(root, ".git", "info", "exclude");
 
   loadGitConfig(root);
 
-  assert.ok(existsSync(ignoreFile), "bootstrapping creates a .gitignore when the repo has none");
-  assert.deepEqual(
-    readFileSync(ignoreFile, "utf8").split("\n").filter((line) => line !== ""),
-    ["worktrees/"],
-    "the created .gitignore holds the worktrees/ entry and nothing else",
+  assert.equal(existsSync(ignoreFile), false, "bootstrapping creates no .gitignore when the repo has none");
+  assert.ok(
+    readFileSync(excludeFile, "utf8").split("\n").includes("worktrees/"),
+    "the worktrees/ entry goes to info/exclude",
   );
 });
 
