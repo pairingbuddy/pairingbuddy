@@ -51,7 +51,7 @@ const FINISHED = {
 };
 
 // configGlobs: the config_globs written to git-config.json; a config_change task may end only on files they cover.
-function makeRepo({ ledger = FINISHED, tracked = {}, ignored = ".pairingbuddy/\nworktrees/\n", configGlobs = ["**"] } = {}) {
+function makeRepo({ ledger = FINISHED, tracked = {}, ignored = ".pairingbuddy/\n", configGlobs = ["**"] } = {}) {
   const dir = makeDir("pb-task-end-");
   git(dir, "init", "-q", "-b", "feature");
   git(dir, "config", "user.name", "Test");

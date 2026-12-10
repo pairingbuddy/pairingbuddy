@@ -47,8 +47,8 @@ function makeRepo({ changes = { "src.mjs": "fixed code\n" }, ambiguity = "", noC
   writeFileSync(join(dir, "src.mjs"), "original code\n");
   writeFileSync(join(dir, "tests", "a.mjs"), "original test\n");
   writeFileSync(join(dir, "fake.mjs"), runnerPasses ? "// a passing runner\n" : "console.log(\"FAIL tests/a.mjs\");\nprocess.exit(1);\n");
-  // The ignore file the git-config bootstrap would write, so a pb command that creates git-config.json leaves the tree as it was.
-  writeFileSync(join(dir, ".gitignore"), ".pairingbuddy/\nworktrees/\n");
+  // The bootstrap writes the worktrees entry to info/exclude, so the seed ignores only the state folder and a dirtied tree shows.
+  writeFileSync(join(dir, ".gitignore"), ".pairingbuddy/\n");
   git(dir, "add", ".");
   git(dir, "commit", "-q", "-m", "seed");
   const seed = git(dir, "rev-parse", "HEAD");

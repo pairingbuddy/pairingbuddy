@@ -21,7 +21,7 @@ const REPORT_TEXT = "<!doctype html><title>Task 31</title><p>What changed, kept 
 function finishedRepo() {
   const repo = makeRepo({ configGlobs: ["**"] });
   const pairing = join(repo.dir, ".pairingbuddy");
-  writeFileSync(join(repo.dir, ".gitignore"), ".pairingbuddy/\nworktrees/\n");
+  writeFileSync(join(repo.dir, ".gitignore"), ".pairingbuddy/\n");
   execFileSync("git", ["add", ".gitignore"], { cwd: repo.dir, env: env() });
   execFileSync("git", ["commit", "-q", "-m", "ignore state"], { cwd: repo.dir, env: env() });
   const configText = readFileSync(join(pairing, "test-config.json"), "utf8");

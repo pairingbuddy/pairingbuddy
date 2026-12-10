@@ -51,7 +51,7 @@ function openRun(dir) {
 function makeCheckouts() {
   const main = makeDir("linked-main-");
   git(main, "init", "-q", "-b", "main");
-  writeFileSync(join(main, ".gitignore"), ".pairingbuddy/\nworktrees/\n");
+  writeFileSync(join(main, ".gitignore"), ".pairingbuddy/\n");
   git(main, "add", ".gitignore");
   git(main, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "init");
   const linked = join(main, "worktrees", "linked");
