@@ -23,5 +23,13 @@ test("tracker-convention-recorded-is-followed", () => {
 // With no recorded tracker convention, the clean-up result says to identify or ask once, and records the answer so later
 // runs do not ask again.
 test("tracker-convention-missing-asks-once", () => {
-  assert.fail("placeholder: not implemented");
+  const gitConfig = { cleanup: { local: true } };
+
+  const result = publish.trackerCleanup(gitConfig);
+
+  assert.deepEqual(
+    result,
+    { action: "ask" },
+    "no recorded convention: the result says to identify or ask once, and carries no convention to follow",
+  );
 });
