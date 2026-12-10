@@ -1,12 +1,24 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import * as publish from "../../shared-node/publish.mjs";
 
 // Scenario stacked-retarget: a stacked child's PR is retargeted before its parent's branch is deleted.
 
 // When the merged unit has an open stacked child PR, the child PR is retargeted to the merged unit's base, and that step
 // comes before any deletion of the parent's remote branch.
 test("child-retargeted-before-parent-delete", () => {
-  assert.fail("not implemented: child-retargeted-before-parent-delete");
+  const childPrs = [{ number: 12, headRefName: "feat/unit-b", baseRefName: "feat/unit-a" }];
+
+  const steps = publish.remoteCleanupSteps({ action: publish.REMOTE_BRANCH_DELETE, branch: "feat/unit-a", base: "main", childPrs });
+
+  assert.deepEqual(
+    steps,
+    [
+      { step: "retarget", number: 12, base: "main" },
+      { step: "delete", branch: "feat/unit-a" },
+    ],
+    "the child PR is retargeted to the merged unit's base, then the merged unit's remote branch is deleted",
+  );
 });
 
 // If retargeting the child fails, the parent's remote branch is not deleted and the failure is reported.
