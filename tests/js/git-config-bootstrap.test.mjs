@@ -423,8 +423,21 @@ test("skill tells session to adopt a docs stated worktree location", () => {
 });
 
 // Scenario: bootstrap-leaves-tree-clean.
-test("bootstrap leaves git status clean", () => {
-  assert.fail("not implemented: bootstrap leaves git status clean");
+test("bootstrap leaves git status clean", (t) => {
+  const root = makeRoot(t);
+  initRepo(root);
+  writeFileSync(join(root, ".gitignore"), "node_modules/\n");
+  const git = gitIn(root);
+  git("add", ".gitignore");
+  git("commit", "-q", "-m", "add gitignore");
+
+  loadGitConfig(root);
+  git("worktree", "add", "-q", "-b", "feature", join("worktrees", "feature"));
+
+  const status = execFileSync("git", ["status", "--porcelain"], { cwd: root, encoding: "utf8" })
+    .split("\n")
+    .filter((line) => line !== "" && !line.slice(3).startsWith(".pairingbuddy"));
+  assert.deepEqual(status, [], "git status lists nothing outside .pairingbuddy/ after the bootstrap and a worktree under worktrees/");
 });
 
 // Scenario: bootstrap-family-and-edges.
