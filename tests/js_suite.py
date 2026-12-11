@@ -48,6 +48,8 @@ JS_TEST_FILES = [
     "tests/js/clean-attempts.test.mjs",
     "tests/js/recovery-matrix.test.mjs",
     "tests/js/soak.test.mjs",
+    "tests/js/refused-finish.test.mjs",
+    "tests/js/loses-work-findings.test.mjs",
     "tests/js/red-right-reason.test.mjs",
     "tests/js/runner-names.test.mjs",
     "tests/js/placeholder-covered.test.mjs",

@@ -700,7 +700,7 @@ describe("rebase-publish-end-to-end", () => {
     const { repo, branch, oldHead, newHead } = unit;
     assert.notEqual(newHead, oldHead, "the rebase moved HEAD");
     approvedThroughTap(repo);
-    assert.match(refused(unit), /commits not in the unit record/, "without pb unit status, pb publish refuses: the rebased commits are not in the unit record");
+    assert.match(refused(unit), /needs reconciling.*unit status first/, "without pb unit status, pb publish names it, and the approval stands");
 
     const status = pb(repo, "unit", "status");
     const { gh, result } = publishUnit(unit);

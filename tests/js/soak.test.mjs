@@ -318,6 +318,39 @@ for (const { name, hooks, setup, outcomes, scenarios, decision } of CASES) {
   });
 }
 
+// Task 115d (2026-12-01): a new test file's suite listing left uncommitted made the session commit it by hand, and that
+// commit then sat outside every task. The RED that makes the file lists the registry with it, so both land in one commit
+// of the task and the task ends with nothing to commit by hand.
+test("soak: a RED in a new test file commits the suite listing with the test", async () => {
+  const repo = soakRepo({
+    setup: (r) => {
+      r.write("tests/registry.mjs", 'import { readdirSync } from "node:fs";\ntest("every_file_listed", () => readdirSync("tests"));\n');
+      r.write("tests/registry.txt", "tests/a.mjs\ntests/b.mjs\ntests/fixture.mjs\ntests/registry.mjs\n");
+    },
+    outcomes: { registry: { test: "tests/registry.mjs::every_file_listed", dir: "tests", list: "tests/registry.txt" }, inFile: { t1: "tests/c.mjs" } },
+  });
+  const s = stand(repo, {
+    "create-test-placeholders": () => {
+      repo.write("tests/a.mjs", "placeholder t0\n");
+      repo.write("tests/c.mjs", "placeholder t1\n");
+      repo.write("tests/registry.txt", "tests/a.mjs\ntests/b.mjs\ntests/c.mjs\ntests/fixture.mjs\ntests/registry.mjs\n");
+      return { commit_subject: "add placeholders", files_changed: ["tests/a.mjs", "tests/c.mjs", "tests/registry.txt"], tests: [row("t0"), { ...row("t1"), test_file: "tests/c.mjs" }] };
+    },
+    "implement-tests": (id) => {
+      if (id === "-") return undefined;
+      writeReal(repo, id === "t1" ? "tests/c.mjs" : "tests/a.mjs", id);
+      return { commit_subject: `cover ${id}`, files_changed: [id === "t1" ? "tests/c.mjs" : "tests/a.mjs"] };
+    },
+  });
+  const ended = await drive(repo, s.act);
+  assertDone(repo, ended);
+  const listedIn = git(repo.dir, "log", "--format=%H", "--", "tests/registry.txt").split("\n").filter(Boolean);
+  const madeIn = git(repo.dir, "log", "--format=%H", "--diff-filter=A", "--", "tests/c.mjs").split("\n").filter(Boolean);
+  assert.ok(madeIn.length === 1 && listedIn.includes(madeIn[0]), "the listing lands in the commit that makes the test file");
+  const commits = new Set(repo.ledger().commits);
+  for (const sha of listedIn.filter((sha) => sha !== listedIn.at(-1))) assert.ok(commits.has(sha), `the listing commit ${sha.slice(0, 7)} is the task's`);
+});
+
 // ---------- a new feature: the per-cycle refactor too ----------
 
 test("soak: a new feature whose cycle refactor keeps breaking a test is left as is, and the task ends", async () => {
