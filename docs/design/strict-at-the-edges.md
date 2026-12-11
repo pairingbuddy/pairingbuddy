@@ -49,6 +49,7 @@ own build each check caused, by the PR that fixed them.
 | `assertRowsKept` (a test with evidence dropped from the list) | H3 | H | — | kept |
 | G:task-end on unfixed real findings, `assertReviewSettled` | H4 | H | #149 | kept |
 | G:task-end on refactoring steps left undone | H4 | H | — | new: the step is left as is, the task's end asks |
+| a finding that loses the human's work or data is never demoted (`losesWork`) | H4, H5 | H | — | new: blocking and high whatever its rule and severity, ranked first |
 | `tree.at`, `assertCleanTree` | H5 | H | — | kept |
 | protected branch, commit signing (`commit-failed`) | S | S | — | kept, cannot go on |
 | `gate-off`, `pb-crash`, ledger hand edit, changed config (waits on the human) | S | S | — | kept |
@@ -88,14 +89,15 @@ own build each check caused, by the PR that fixed them.
 | a mend whose tries ran out | #137 | F | — | goes back to the build's finish, which hands the next way its turn |
 | a RED that changed nothing | — | F | #146 | kept as the step's own definition, and stands when the test is already written in its file |
 | a RED not failing, a GREEN not passing, failing for the wrong reason | — | F | — | kept as the step's own definition: feedback to the next try |
+| a commit on the branch that no task recorded refuses `pb publish` (`unrecordedCommits`) | — | F | 18 h at T11w's publish | removed: listed as `outsideTasks`; the full suite on HEAD, the leak scan and G:publish already cover it |
 
 ## Counts
 
 | Class | Checks | Kept | Now feedback, advice or a route | Removed |
 |---|---|---|---|---|
-| H | 15 | 15: five stop as a decision for the human, the rest refuse or ask at a gate | — | — |
+| H | 16 | 16: five stop as a decision for the human, the rest refuse or ask at a gate | — | — |
 | S | 9 | 9: two are the human's decision, the rest pb unable to go on | — | — |
-| F | 24 | 0 stop the run | 12 | 12 |
+| F | 25 | 0 stop the run | 12 | 13 |
 
 ## How it is tested
 

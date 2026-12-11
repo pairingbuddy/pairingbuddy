@@ -23,7 +23,7 @@ import { doctorWarnings } from "../shared-node/git-doctor.mjs";
 import { outsideGlobs } from "../shared-node/glob-match.mjs";
 import { PlanRefused, boxesUnder, planFile, replaceFile, tickPlanBox, withHandDone, withSkipped, writePrLine } from "../shared-node/plan-boxes.mjs";
 import { humanTasksLeft } from "../shared-node/plan-text.mjs";
-import { KEPT_LOCAL_REASON, NO_COMMITS_REASON, PR_URL, isPureRebase, rewrittenBranch, branchShapeProblem, foreignPrReason, prCreateArgv, prEditArgv, prRefreshViewArgv, prViewArgv, publishSteps, pushArgv, recordedSuites, recordedTasks, SUITE_STAGE, suiteMissingOnHead, refreshPrReason, targetBranch, untickedTasks, upstreamArgv, unitRefPrefix } from "../shared-node/publish.mjs";
+import { KEPT_LOCAL_REASON, NO_COMMITS_REASON, commitsOutsideTasks, PR_URL, isPureRebase, rewrittenBranch, branchShapeProblem, foreignPrReason, prCreateArgv, prEditArgv, prRefreshViewArgv, prViewArgv, publishSteps, pushArgv, recordedSuites, recordedTasks, SUITE_STAGE, suiteMissingOnHead, refreshPrReason, targetBranch, untickedTasks, upstreamArgv, unitRefPrefix } from "../shared-node/publish.mjs";
 import { UnitStatusRefused, unitStatus as baseStatusOf } from "../shared-node/unit-status.mjs";
 import { remapCommits } from "../shared-node/rebase-map.mjs";
 import { UnitRefused, newTaskRecord, newUnit, renderBranch } from "../shared-node/unit.mjs";
@@ -42,6 +42,7 @@ import { shellWord } from "../shared-node/shell-word.mjs";
 import { findRunRoot } from "../shared-node/run-root.mjs";
 import { recoverCountedQuestions } from "../shared-node/question-recovery.mjs";
 import { HUMAN_WAIT_FILE, humanLinesIn } from "../shared-node/human-wait.mjs";
+import { FINISH_VERBS, refusalState, standingRefusal } from "../shared-node/refused-verb.mjs";
 import { UNIT_STALL_FILE, standingStall, standingUnitStall, stallReport } from "../shared-node/stall.mjs";
 import { unitReadyToPublish } from "../shared-node/next-unit.mjs";
 import { CRASH_FILE } from "../shared-node/crash.mjs";
@@ -3868,6 +3869,9 @@ function publish(args) {
   };
   Object.assign(facts, suiteTreesOf(root, facts));
   if (voidReason !== null) updateLedger(path, (current) => voidPublish(current, voidReason));
+  // Commits outside the unit record may be a rebase: pb unit status reconciles that (and runs the suite on it) without
+  // sending the approved draft back, so it is named before a missing suite would void the approval.
+  if (voidReason === null && facts.head !== undefined && commitsOutsideTasks(facts).length > 0) assertBaseCurrent(root, unit, gitConfig);
   // A suite missing on HEAD is sent back to the draft stage only when it is all that stands in the way: another refusal
   // means the unit is not ready, and fixing it (pb unit status after a rebase, say) may run the suite itself.
   const candidate = facts.head !== undefined && suiteMissingOnHead(facts) && !sentBackForSuite(ledger);
@@ -3886,7 +3890,7 @@ function publish(args) {
     refuseLeaks(root, unit, bound, gitConfig);
   }
   try {
-    return executePublish(plan.steps, { root, unit, gitConfig, ledger, bound });
+    return executePublish(plan.steps, { root, unit, gitConfig, ledger, bound, outsideTasks: commitsOutsideTasks(facts) });
   } catch (e) {
     if (e instanceof PushRejected) stopForRejectedPush(path, e);
     if (e instanceof LabelRefused) stopForMissingLabels(path, missingLabels([e.label], listRepoLabels(root) ?? []), `${unit.branch} is pushed to ${gitConfig.remote}, but no PR was opened; the push will not repeat`);
@@ -4079,10 +4083,12 @@ function executePublish(steps, ctx) {
     } else if (step.do === "delete-refs") {
       deleteUnitRefs(root, step.prefix, url);
     } else {
-      if (isPublishRun(ctx.ledger)) keepRun(runDir, url === null ? {} : { prUrl: url });
+      const outside = ctx.outsideTasks ?? [];
+      const listed = outside.length === 0 ? {} : { outsideTasks: outside };
+      if (isPublishRun(ctx.ledger)) keepRun(runDir, { ...(url === null ? {} : { prUrl: url }), ...listed });
       closeUnit(runDir);
       if (isPublishRun(ctx.ledger)) endRun(runDir);
-      return step.result === "published" ? { ok: true, result: "published", url, warnings, ...(pendingComment === undefined ? {} : { pendingComment }), ...(heldComment === undefined ? {} : { heldComment }) } : { ok: true, result: step.result, reason: step.reason };
+      return step.result === "published" ? { ok: true, result: "published", url, warnings, ...listed, ...(pendingComment === undefined ? {} : { pendingComment }), ...(heldComment === undefined ? {} : { heldComment }) } : { ok: true, result: step.result, reason: step.reason };
     }
   }
 }
@@ -5251,11 +5257,24 @@ function keepHumanWait(name, e) {
     const where = humanWaitPath();
     if (where === undefined) return;
     const lines = humanLinesIn(e.message, typedCommand(where.root, ""));
-    if (lines.length === 0) return;
+    if (lines.length === 0) return keepFinishRefusal(where, name, e);
     writeFileSync(where.path, `${JSON.stringify({ verb: name, message: e.message, lines, at: new Date().toISOString() }, null, 2)}\n`);
   } catch {
     // The refusal stands as it is.
   }
+}
+
+// A finishing verb's refusal with no line for the human is kept with the state it refused on, so status does not name the
+// verb again on that state (shared-node/refused-verb.mjs). A wait on the human's line already there stands.
+function keepFinishRefusal(where, name, e) {
+  if (!FINISH_VERBS.includes(name)) return;
+  const kept = existsSync(where.path) ? JSON.parse(readFileSync(where.path, "utf8")) : null;
+  if (Array.isArray(kept?.lines) && kept.lines.length > 0) return;
+  const seq = ledgerSeqAt(where.root);
+  // A refusal that moved the run on (a send-back to a stage) leaves status a new step to name: nothing to keep.
+  if (seq !== seqBeforeVerb) return;
+  const record = { verb: name, message: e.message, lines: [], seq, state: refusalState(where.root), at: new Date().toISOString() };
+  writeFileSync(where.path, `${JSON.stringify(record, null, 2)}\n`);
 }
 
 // The human's own verb, or the refused verb going through, ends the wait.
@@ -5263,8 +5282,10 @@ function clearHumanWait(name) {
   try {
     const where = humanWaitPath();
     if (where === undefined || !existsSync(where.path)) return;
-    const { verb } = JSON.parse(readFileSync(where.path, "utf8"));
-    if (name.startsWith("human ") || name === verb) rmSync(where.path, { force: true });
+    const kept = JSON.parse(readFileSync(where.path, "utf8"));
+    // A kept finishing refusal goes too once the state it refused on has moved, so the views stop saying WAITING.
+    const moved = Array.isArray(kept.lines) && kept.lines.length === 0 && standingRefusal(where.root, kept) === undefined;
+    if (name.startsWith("human ") || name === kept.verb || moved) rmSync(where.path, { force: true });
   } catch {
     // A wait that does not read clears on the next human verb's write.
   }
@@ -5298,7 +5319,22 @@ function clearCrash(name) {
 
 const REFUSALS = [Refusal, LedgerRefused, TestRunRefused, CheckpointRefused, PlanRefused, RollbackRefused];
 
+// The open run's ledger seq, or null with no ledger.
+function ledgerSeqAt(root) {
+  const path = join(root, ".pairingbuddy", "run", "task", "ledger.json");
+  try {
+    return existsSync(path) ? (JSON.parse(readFileSync(path, "utf8")).seq ?? null) : null;
+  } catch {
+    return null;
+  }
+}
+
+// The ledger seq as the verb started, so a kept refusal can tell whether the verb moved the run on before it refused.
+let seqBeforeVerb = null;
+
 async function runVerb(name, args) {
+  const where = FINISH_VERBS.includes(name) ? humanWaitPath() : undefined;
+  seqBeforeVerb = where === undefined ? null : ledgerSeqAt(where.root);
   try {
     const result = await (TREE_ACCOUNTED_VERBS.has(name) ? accountingRunFiles(() => VERBS[name](args)) : VERBS[name](args));
     clearHumanWait(name);

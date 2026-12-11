@@ -382,12 +382,29 @@ describe("publish-evidence-refusals", () => {
     }
   });
 
-  test("refuses-commit-not-in-unit-record", () => {
+  // A commit on the branch that no task recorded (a session's fix-up, say) is not a guarantee: the full suite ran on it,
+  // the leak scan reads it and the human saw it at G:publish. So it is published and listed, never refused.
+  test("publishes-and-lists-commit-outside-a-task", () => {
     const unit = publishableUnit({ unrecordedCommit: true });
+    const runId = "publish-run-outside";
+    changeLedger(unit.repo, () => ({ runId }));
 
-    const stderr = refused(unit);
+    const { printed } = (() => {
+      const { gh, result } = publishUnit(unit);
+      assert.equal(result.code, 0, `pb publish: ${result.stderr}`);
+      assert.equal(gh.prCreates().length, 1, "the PR is opened");
+      return { printed: JSON.parse(result.stdout) };
+    })();
 
-    assert.match(stderr, new RegExp(`not in the unit record: .*${unit.head.slice(0, 7)}`), "the refusal lists the commit that unit.commits lacks");
+    assert.deepEqual(printed.outsideTasks, [unit.head], "the result lists the commit no task recorded");
+    const kept = JSON.parse(readFileSync(join(unit.repo.dir, ".pairingbuddy", "reports", "runs", runId, "kept.json"), "utf8"));
+    assert.deepEqual(kept.outsideTasks, [unit.head], "the kept publish run lists it for the task report");
+  });
+
+  test("a publish with every commit in tasks lists none outside", () => {
+    const { printed } = published();
+
+    assert.equal(printed.outsideTasks, undefined, "nothing outside a task, nothing listed");
   });
 });
 

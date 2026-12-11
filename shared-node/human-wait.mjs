@@ -29,8 +29,16 @@ export const pendingProposals = (proposals) =>
 // question waiting on the human. A pending config proposal is not: the run goes on with the config as it stands, and only
 // G:publish waits for the answer (pendingProposals).
 export function withHumanWait(ledger, { refusal } = {}) {
-  if (ledger?.stop || ledger?.needsHuman) return ledger;
-  return refusal?.verb ? { ...(ledger ?? {}), needsHuman: refusalWait(refusal) } : ledger;
+  if (ledger?.stop || ledger?.needsHuman || !refusal?.verb) return ledger;
+  if (Array.isArray(refusal.lines) && refusal.lines.length === 0) return refusal.seq === (ledger?.seq ?? null) ? { ...(ledger ?? {}), needsHuman: repeatWait(refusal) } : ledger;
+  return { ...(ledger ?? {}), needsHuman: refusalWait(refusal) };
+}
+
+// A finishing verb pb refused on the run as it stands (shared-node/refused-verb.mjs): a rerun only repeats the refusal,
+// so the views say WAITING with its reason until the run moves. The CLI also checks HEAD and the tree; the views read
+// the ledger only.
+function repeatWait(refusal) {
+  return { gate: HUMAN_LINE, why: `pb ${refusal.verb} refused and would refuse again`, detail: String(refusal.message ?? ""), options: ["Tell the session how to go on, or say why it should not"], seq: seqOf(refusal.at, 1) };
 }
 
 // Where a typed line ends inside a refusal's words: the next clause ("; or …", ", then …"), the next sentence, or the end.

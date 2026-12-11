@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { readLedger, writeLedger } from "../../shared-node/ledger.mjs";
+import { readRun } from "../../shared-node/next-action.mjs";
 import { COMMIT_FAILED, HUMAN_STOPPED } from "../../shared-node/verbs.mjs";
 import { ignorePlan, makeRepo as makeRepoWithRemote, recordCleanLensReturns } from "./cli-repo-fixture.mjs";
 import { readUnitRecord, unitFile } from "./publish-fixture.mjs";
@@ -337,6 +338,17 @@ describe("what the ledger recorded must still stand", IN_PARALLEL, () => {
     const { action } = JSON.parse(status.stdout);
     assert.match(action, /Start the workflow pairingbuddy:code-safety-net by name/);
     assert.match(action, /"attempt":2/);
+  });
+
+  test("a task end refusal that sends the run back keeps nothing: status names the stage, and the views do not wait", () => {
+    const repo = makeRepo();
+    withLedger(repo, { tests: { full: greenRun(headOf(repo)) } });
+    committed(repo);
+  
+    assertRefused(taskEnd(repo), /sent back/);
+  
+    assert.equal(existsSync(join(repo.dir, ".pairingbuddy", "run", "human-wait.json")), false, "no refusal is kept");
+    assert.equal(readRun(ROOT, repo.dir).humanHolds, false);
   });
 
   test("a failed run on the current HEAD is refused", () => {
@@ -902,5 +914,23 @@ describe("where the plan lives", IN_PARALLEL, () => {
 
     assert.equal(result.status, 1, result.stdout);
     assert.match(result.stderr, /tracked by git/);
+  });
+});
+
+// The family in refused-finish.test.mjs: after pb task end refuses, status does not name it again on the same state.
+describe("a refused task end is not named again on the same state", () => {
+  test("status names the refusal and its route until the tree moves", () => {
+    const repo = makeRepo();
+    const action = () => JSON.parse(pb(repo, "status", "--action").stdout).action;
+    assert.match(action(), /Run node \S+ task end/);
+    writeFileSync(join(repo.dir, "a.txt"), "changed\n");
+
+    assertRefused(taskEnd(repo), /the tree is dirty/);
+
+    assert.doesNotMatch(action(), /Run node \S+ task end/, "status does not send the session back to the refusal");
+    assert.match(action(), /refused[\s\S]*the tree is dirty/, "status carries the refusal and its route");
+    assert.equal(readRun(ROOT, repo.dir).humanHolds, true, "the stop hook lets the turn end");
+    git(repo.dir, "checkout", "--", "a.txt");
+    assert.match(action(), /Run node \S+ task end/, "once the tree moves, status names task end again");
   });
 });
