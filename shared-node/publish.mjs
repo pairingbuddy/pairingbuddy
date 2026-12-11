@@ -143,10 +143,9 @@ const UNAPPROVED = {
 
 const unapproved = ({ voidReason, approval }) => (voidReason !== null || approval === "human" || approval === "auto" ? null : UNAPPROVED[approval]);
 
-const unrecordedCommits = ({ unit, commits }) => {
-  const missing = commits.filter((sha) => !unit.commits.includes(sha));
-  return missing.length === 0 ? null : `commits not in the unit record: ${list(missing.map(short))}. A rebase is reconciled by pb unit status; any other commit belongs to a task, so run it through one, or drop it, then run pb publish again`;
-};
+// The unit's commits no task recorded: a session's fix-up between stages, say. They are not refused: the full suite on
+// HEAD covers them, the leak scan reads the whole diff and the human saw them at G:publish. Publish lists them instead.
+export const commitsOutsideTasks = ({ unit, commits }) => commits.filter((sha) => !unit.commits.includes(sha));
 
 const branchUnusable = ({ branchProblem }) => branchProblem ?? null;
 const branchProtected = ({ branchIsProtected, unit }) => (branchIsProtected ? `the unit branch ${unit.branch} is protected` : null);
@@ -160,7 +159,7 @@ export const BRANCH_CHECKS = [branchUnusable, branchProtected, notOnUnitBranch, 
 // The evidence checks, in the order they are reported.
 export const EVIDENCE_CHECKS = [
   recordedTasks, untickedTasks, withoutSafetyNet, invalidGateSources, staleFullSuite, dirtyTree, openBlocking, changedConfig,
-  staleApproval, unapproved, autoWithoutLensRecord, autoWithHandDone, autoWithHandResolved, autoWithFailingLint, unrecordedCommits,
+  staleApproval, unapproved, autoWithoutLensRecord, autoWithHandDone, autoWithHandResolved, autoWithFailingLint,
 ];
 
 // What closing in place of a push needs: the same fresh approval and unchanged config files as a publish.

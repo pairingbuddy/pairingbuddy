@@ -12,6 +12,7 @@ import { SPIKE_SETUP_FILE } from "./unit-files.mjs";
 import { fixesLine, forYou, plainName, stageRun } from "./plain-names.mjs";
 import { CONFIG_GATE, CONFIG_WAIT_LINE, TYPED_FALLBACKS } from "./config-wait.mjs";
 import { HUMAN_WAIT_FILE, pendingProposals, withHumanWait } from "./human-wait.mjs";
+import { FINISH_VERBS, refusedAction, standingRefusal } from "./refused-verb.mjs";
 import { CRASH_FILE, crashAction, withCrash } from "./crash.mjs";
 import { unitStatusRunning } from "./unit-status-mark.mjs";
 import { unitReadyToPublish } from "./next-unit.mjs";
@@ -136,7 +137,22 @@ export function seenRun(ledger, taskDir) {
 
 export function actionFor(contract, ledger, root, pluginRoot) {
   if (ledger.crashed !== undefined) return crashAction(ledger.stop, pbCommand(ledger.crashed));
-  return humanLineAction(ledger, root) ?? withProposals(nextAction(contract, ledger, root, pluginRoot), root);
+  return humanLineAction(ledger, root) ?? withProposals(unlessRefused(nextAction(contract, ledger, root, pluginRoot), root), root);
+}
+
+// The finishing verb an action names as the next step ("Run <pb> publish."), or null.
+const namedVerb = (action) => FINISH_VERBS.find((verb) => typeof action === "string" && action.includes(`Run ${pbCommand(verb)}`)) ?? null;
+
+// The kept refusal of the verb the action names, while the state it refused on stands (shared-node/refused-verb.mjs).
+function repeatedRefusal(action, root) {
+  const verb = namedVerb(action);
+  return verb === null ? undefined : standingRefusal(root, readJsonOr(join(root, ".pairingbuddy", "run", HUMAN_WAIT_FILE), undefined), verb);
+}
+
+// An action that would send the session back to a verb pb just refused on this same state names the refusal instead.
+function unlessRefused(action, root) {
+  const refusal = repeatedRefusal(action, root);
+  return refusal === undefined ? action : refusedAction(refusal);
 }
 
 // The next action, with the config changes still waiting on the human named after it: the run goes on with the config as
@@ -165,7 +181,7 @@ export function readRun(pluginRoot, root) {
     const ledger = seenRun(readLedger(ledgerPath), taskDir);
     const status = runStatus(contract, ledger, join(taskDir, "artifacts"));
     const action = actionFor(contract, ledger, root, pluginRoot);
-    return { root, taskDir, running: isRunning(ledger) || unitStatusRunning(root), owner: ledger.owner.sessionId, lastSeen: ledger.owner.lastSeen, status, action, humanHolds: humanHolds(contract, ledger, root) };
+    return { root, taskDir, running: isRunning(ledger) || unitStatusRunning(root), owner: ledger.owner.sessionId, lastSeen: ledger.owner.lastSeen, status, action, humanHolds: humanHolds(contract, ledger, root) || repeatedRefusal(nextAction(contract, ledger, root, pluginRoot), root) !== undefined };
   } catch (e) {
     return { root, taskDir, running: false, owner: null, lastSeen: null, status: null, action: unreadable(root, e), humanHolds: true };
   }
@@ -187,6 +203,7 @@ function readJsonOr(path, fallback) {
 function humanLineAction(ledger, root) {
   const run = join(root, ".pairingbuddy", "run");
   const refusal = readJsonOr(join(run, HUMAN_WAIT_FILE), undefined);
+  if (Array.isArray(refusal?.lines) && refusal.lines.length === 0) return undefined;
   const wait = withHumanWait(ledger, { refusal })?.needsHuman;
   if (wait === ledger.needsHuman || wait?.gate === undefined) return undefined;
   const lines = wait.options.map((option) => (option.endsWith(".") ? option : `${option}.`)).join(" ");

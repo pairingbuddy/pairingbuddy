@@ -1,10 +1,33 @@
 // Ranks, caps and settles what the lenses returned. Pure, with no imports, so the bundler can inline it into a workflow
 // and the stage report can run the same rules over the recorded returns.
 
-// A finding with a rule is blocking; one without is demoted to low severity.
+// Words that say a change can lose the human's work or data: a force delete or overwrite, a discarded commit or file, a
+// safety guard that fails open.
+const HELD = String.raw`(?:\S+\s+){0,5}?(?:work|data|commits?|changes?|edits?|files?|notes?|branch(?:es)?|worktrees?|runs?|records?|history)\b`;
+const LOSES_WORK = [
+  /\bbranch\s+-D\b/i, /\breset\s+--hard\b/i, /\brm\s+-r?f/i, /\bclean\s+-[a-z]*f/i, /--force\b/i, /\bforce[- ]?(?:delete|push|remove|overwrite)s?\b/i,
+  /\bfails?\s+open\b/i,
+  new RegExp(String.raw`\b(?:discard|overwrit|lose|loses|lost|wipe|erase|clobber)\w*\s+${HELD}`, 'i'),
+  /\b(?:work|data|commits?|changes?|edits?|files?)\s+(?:is|are|get|gets)?\s*(?:lost|gone)\b/i,
+  /\b(?:deletes?|removes?)\b[^.]*\b(?:unmerged|unpushed|uncommitted|untracked)\b/i,
+  /\b(?:deletes?|removes?)\s+the\s+human'?s\b/i,
+];
+
+// True when a finding says the change can lose the human's work or data: the lens said so (loses_work), or its words do.
+export function losesWork(finding) {
+  if (finding?.loses_work === true || finding?.losesWork === true) return true;
+  const text = `${finding?.title ?? ''} ${finding?.claim ?? ''}`;
+  return LOSES_WORK.some((words) => words.test(text));
+}
+
+// A finding with a rule is blocking; one without is demoted to low severity. A finding that the change can lose the
+// human's work or data (guarantee 4 at its sharpest) blocks whatever its rule and severity, as high, so a cap or a
+// refuter cut never drops it before the human sees it.
 function tagFinding(lensName, finding, n) {
+  const id = `${lensName}-${n + 1}`;
+  if (losesWork(finding)) return { ...finding, id, blocking: true, severity: 'high', losesWork: true };
   const hasRule = String(finding.rule ?? '').trim() !== '';
-  return { ...finding, id: `${lensName}-${n + 1}`, ...(hasRule ? { blocking: true } : { blocking: false, severity: 'low' }) };
+  return { ...finding, id, ...(hasRule ? { blocking: true } : { blocking: false, severity: 'low' }) };
 }
 
 // A lens reads at most this many subject pieces in one call; a subject in more is split over parts of the lens.
@@ -103,7 +126,8 @@ const rankIn = (field, order) => (finding) => {
 };
 const kindRank = rankIn('kind', KIND_ORDER);
 const severityRank = rankIn('severity', SEVERITY_ORDER);
-const byRank = (a, b) => kindRank(a) - kindRank(b) || severityRank(a) - severityRank(b);
+const lossRank = (finding) => (finding.losesWork === true ? 0 : 1);
+const byRank = (a, b) => lossRank(a) - lossRank(b) || kindRank(a) - kindRank(b) || severityRank(a) - severityRank(b);
 
 const hasFindings = (result) => result !== null && result !== undefined && Array.isArray(result.findings);
 

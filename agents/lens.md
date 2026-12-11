@@ -62,7 +62,8 @@ For a lens review (`<lens>` given), return the result as your StructuredOutput w
       "kind": "fix-here | risk | drift",
       "title": "string (the gist, at most 60 characters, like a commit subject)",
       "claim": "string (what is wrong, one or two sentences, grounded in evidence read)",
-      "where": "string (file path with optional line, or the subject item)"
+      "where": "string (file path with optional line, or the subject item)",
+      "loses_work": "boolean (optional: true when the change can lose the human's work or data, such as a force delete or overwrite, a discarded commit or file, or a safety guard that fails open; such a finding blocks whatever its rule and severity, so never leave it out to soften it)"
     }
   ]
 }
@@ -91,7 +92,8 @@ For a light review (`<focuses>` given), return exactly these fields instead:
       "kind": "fix-here | risk | drift",
       "title": "string (the gist, at most 60 characters, like a commit subject)",
       "claim": "string (what is wrong, one or two sentences, grounded in evidence read)",
-      "where": "string (file path with optional line, or the subject item)"
+      "where": "string (file path with optional line, or the subject item)",
+      "loses_work": "boolean (optional: true when the change can lose the human's work or data, such as a force delete or overwrite, a discarded commit or file, or a safety guard that fails open; such a finding blocks whatever its rule and severity, so never leave it out to soften it)"
     }
   ]
 }

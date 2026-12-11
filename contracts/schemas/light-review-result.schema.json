@@ -46,7 +46,8 @@
           "kind": { "type": "string", "enum": ["fix-here", "risk", "drift"] },
           "title": { "type": "string", "maxLength": 60, "description": "The gist of the finding in at most 60 characters, like a commit subject" },
           "claim": { "type": "string", "description": "What is wrong, in one or two sentences, grounded in evidence the agent read" },
-          "where": { "type": "string", "description": "A file path with an optional line, or the subject item" }
+          "where": { "type": "string", "description": "A file path with an optional line, or the subject item" },
+          "loses_work": { "type": "boolean", "description": "True when the change can lose the human's work or data (a force delete or overwrite, a discarded commit or file, a safety guard that fails open); such a finding blocks whatever its rule and severity" }
         }
       }
     }
