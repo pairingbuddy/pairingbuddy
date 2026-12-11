@@ -13,6 +13,7 @@ import { VERBS } from "../../cli/pb.mjs";
 import { HUMAN_STOPPED, VERB_CLASSES, humanCommand } from "../../shared-node/verbs.mjs";
 import { makeRepo, pb, pbWithEnv } from "./cli-repo-fixture.mjs";
 import { publishUnit, unitWithRecordedPr } from "./publishable-unit-fixture.mjs";
+import { pbJson } from "./pb-json.mjs";
 
 const TASK_END = "G:task-end";
 const SCENARIOS = "G:scenarios";
@@ -47,7 +48,7 @@ function refused(result, code = 1) {
 
 function succeeded(result) {
   assert.equal(result.code, 0, `exit 0: stderr ${result.stderr}`);
-  return JSON.parse(result.stdout);
+  return pbJson(result.stdout);
 }
 
 describe("pb gate eval reports a gate a human answered", () => {

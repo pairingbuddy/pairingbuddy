@@ -106,14 +106,13 @@ describe("publish-binding", () => {
 
   test("a publish answer to the unit's questions clears them from the unit and keeps them on the gate record", () => {
     const { repo } = publishRepo();
-    changeUnit(repo, { questions: [QUESTION], questionsMore: 2 });
+    changeUnit(repo, { questions: [QUESTION] });
     const { question } = evalGate(repo);
 
     runTap(repo, recordedAnswer(repo, question, "publish"));
 
     const unit = unitOf(repo);
     assert.equal(Object.hasOwn(unit, "questions"), false, "the answered questions leave the unit");
-    assert.equal(Object.hasOwn(unit, "questionsMore"), false);
     assert.deepEqual(repo.ledger().gates[GATE].doubts, [{ step: QUESTION.step, ambiguity: QUESTION.ambiguity, task: QUESTION.task }], "the gate record keeps what the human approved over");
   });
 

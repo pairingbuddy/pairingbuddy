@@ -22,7 +22,7 @@ The prompt contains:
 
 Read these, using the entries in `<paths>`:
 
-- The unit record (`unit`): its `base`, its `baseSha` and its `tasks`. Each task record has `title`, `stages`, `gateSources`, `headSha`, `reportSummary`, `blocking`, `attempts`, `lessons` and `spend`. It has no findings or verification field.
+- The unit record (`unit`): its `base`, its `baseSha` and its `tasks`. Each task record has `title`, `stages`, `gateSources`, `headSha`, `reportSummary`, `blocking`, `attempts`, `lessons`, `spend` and, for a bug fix, `family`. It has no findings or verification field.
 - The pull request settings in the git config (`git_config`): under `pr`, the title template, base branch and conventions, and any labels.
 - The human guidance file (`human_guidance`), if it exists. Apply any guidance from prior agents.
 - The labels the repository has (`repo_labels`), if it exists: its `labels` list, or null when they could not be listed. Use only labels from `repo_labels` when the list is there: the host refuses a pull request with a label the repository does not have, and the PR lint refuses such a draft.
@@ -41,7 +41,7 @@ Look at files with Read. Find and search with Glob and Grep when they exist, oth
 
 1. Read the inputs above. Read only; change no files.
 2. Follow the creating-pull-requests skill for the title, the body sections, the labels and the banned content.
-3. Keep the body short and plain: lead with what changed, then why, how it was verified and what a reviewer must know. Cut any sentence a reader of main's log a year from now would not need, and do not restate the diff. Describe changes by behaviour, read from the diff. Take Findings from `lessons` and `blocking`, and Verification from `reportSummary` and `gateSources`. When a record has no value for a section, leave that section out. Never invent one.
+3. Keep the body short and plain: lead with what changed, then why, how it was verified and what a reviewer must know. Cut any sentence a reader of main's log a year from now would not need, and do not restate the diff. Describe changes by behaviour, read from the diff. Take Findings from `lessons` and `blocking`, and Verification from `reportSummary` and `gateSources`. For a bug fix, say where else the same bug was tested, from the task record's `family`: each member's `site`, or, when its `members` list is empty, that none was found and its `none` reason. When a record has no value for a section, leave that section out. Never invent one.
 4. Before you return, check the title and body against the PR lint. It runs right after you, and a draft it refuses is sent back. By default it refuses:
    - a title that does not follow the title template with a listed type (feat, fix, refactor, docs, test, chore), or is longer than 72 characters;
    - a body over 250 words (code blocks and tables not counted), or longer than the size budget for the diff. Aim for under 200: you cannot count exactly, and a redraft still over is cut by the lint;
@@ -50,7 +50,7 @@ Look at files with Read. Find and search with Glob and Grep when they exist, oth
    - a list of three or more file paths;
    - text that expires at merge: "this PR", "this pull request", "for now", "WIP", "temporary fix", a plan task number such as "Task 110", any path into the hidden pairingbuddy state folder (the folder your input paths live in), and `TODO`.
    The git config's `pr.lint` can add to these lists. Rewrite a task title that carries a task number or a state-folder path.
-5. Put anything true only while the pull request is open in `coordination`. Use null when there is none.
+5. Put anything true only while the pull request is open in `coordination`. Use null when there is none. Coordination is posted on the pull request as the human, for reviewers only. Never put a note about how you wrote the draft, where its facts come from, who approved it, or what pb did: those are for no reviewer. Put such a note in `drafter_notes` instead: the human sees it at the publish question, and pb never posts it. Use null when there is none.
 6. Copy `base` from the unit record's `base`. Do not choose it.
 7. Do not push, open the pull request or post the comment. A later stage does that.
 
@@ -65,7 +65,8 @@ Return the result as your StructuredOutput with exactly these fields, matching `
   "body": "string (written for main's log)",
   "labels": ["string (label for the pull request)"],
   "base": "string (base branch)",
-  "coordination": "string or null (text true only while the PR is open)"
+  "coordination": "string or null (text true only while the PR is open)",
+  "drafter_notes": "string or null (notes for the human about the draft, never posted)"
 }
 ```
 

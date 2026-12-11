@@ -57,9 +57,11 @@ test("a-stop-that-recorded-why-says-why-on-the-bar-and-the-status-line", () => {
   assert.equal(alertLine({ stop }), "stopped: GREEN for t1 was refused 3 times");
 });
 
-// Nothing broke: the code already does what the test checks, and only the human can say cut it or keep it.
-test("a-test-that-passed-before-any-code-waits-on-the-human-and-is-no-failure", () => {
-  assert.equal(alertKind({ stop: { code: "red-passes", seq: 4 } }), WAITING);
+// Nothing broke: a decision at the edge (tests the build could not close, a step that needs the human's word) waits on the
+// human, and only a stop where pb cannot go on is a failure (shared-node/stop-codes.mjs).
+test("a-decision-at-the-edge-waits-on-the-human-and-is-no-failure", () => {
+  for (const code of ["tests-not-built", "blocked", "tests-red"]) assert.equal(alertKind({ stop: { code, seq: 4 } }), WAITING, code);
+  for (const code of ["step-failed", "check-failed", "relay-unread"]) assert.equal(alertKind({ stop: { code, seq: 4 } }), FAILED, code);
 });
 
 // Nothing broke either: the draft names a label the repo does not have, and the human approves the new draft or makes the label.

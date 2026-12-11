@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { runScript } from "./harness.mjs";
+import { blockOf, runScript } from "./harness.mjs";
 import { buildKey, fixAttemptRound, parseKey } from "../../shared-node/keys.mjs";
 import { buildLabel } from "../../shared-node/labels.mjs";
 import { lensOfFinding } from "../../shared-node/lens-merge.mjs";
@@ -87,7 +87,7 @@ const FIX_AGENT_TYPES = [FIX_CODE, FIX_TESTS, ENUMERATE];
 const fixCallsOf = (calls) => calls.filter(({ opts }) => FIX_AGENT_TYPES.includes(opts.agentType));
 const rollbackCallsOf = (calls) => callsOf(calls, RUNNER).filter(({ prompt }) => commandsOf(prompt)[0].includes(" rollback "));
 const dataBlock = (prompt, tag) => JSON.parse(new RegExp(`<${tag}>\\n([\\s\\S]*?)\\n</${tag}>`).exec(prompt)[1]);
-const commandsOf = (prompt) => /<commands>\n([\s\S]*?)\n<\/commands>/.exec(prompt)[1].split("\n");
+const commandsOf = (prompt) => blockOf(prompt, "commands").split("\n");
 
 // ---- Fixture: scripted stand-in agent ----
 // lenses: { <lens name>: findings[] }. verdicts: list answered per checker call in order (default: better), each "better" | "wrong-direction" | "broke-something" | null, or an object { verdict, mistake, finding_index } naming which group finding (default the first) the verdict is about.
@@ -162,7 +162,8 @@ const runUntilStopped = async (rollbacks) => {
   return { result, fixCount: fixCallsOf(calls).length, rollbackCount: rollbackCallsOf(calls).length };
 };
 const assertEndsAtMaxAttempts = (variant, outcome) => {
-  assert.equal(outcome.result.stopReason, "attempt-cap", `${variant}: the loop ends with attempt-cap`);
+  assert.equal(outcome.result.stopReason, null, "the cap stops no run");
+  assert.equal(outcome.result.capped, true, `${variant}: the loop ends capped, its findings left as is`);
   assert.equal(outcome.fixCount, MAX_ATTEMPTS, `${variant}: exactly maxAttempts fix agents`);
   assert.equal(outcome.rollbackCount, MAX_ATTEMPTS, `${variant}: exactly maxAttempts rollbacks`);
 };
@@ -324,8 +325,8 @@ test("A checkpoint refusal 'the commit hook refused the fix' rolls back like red
 // Test case: return-refused-fix-rolls-back-and-retries
 test("A checkpoint refusal 'the fix's return was refused' rolls back and retries with pb's words, as a hook refusal does", async () => {
   const config = baseConfig();
-  const refusal = "pb: the fix's return was refused, so nothing was committed: commit_subject says nothing: \"\"";
-  const note = "pb refused the fix's return:\ncommit_subject says nothing: \"\"";
+  const refusal = "pb: the fix's return was refused, so nothing was committed: the commit subject (commit_subject) is empty: write one line that says what this change does, got \"\"";
+  const note = "pb refused the fix's return:\nthe commit subject (commit_subject) is empty: write one line that says what this change does, got \"\"";
   const rollbacks = (n) => ({ cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, key: "k", note, failedAttempts: n, maxAttempts: MAX_ATTEMPTS, stopped: false }) });
   const { respond } = scriptedAgents({ lenses: { code: [finding("R1", "one")] }, checkpoints: [refusal, undefined], verdicts: ["better"], rollbacks });
 
@@ -333,10 +334,10 @@ test("A checkpoint refusal 'the fix's return was refused' rolls back and retries
 
   assert.equal(result.stopReason, null, "the loop goes on");
   assert.deepEqual(rollbackCallsOf(calls).map(({ prompt }) => commandsOf(prompt)[0]), [`node /plugin/cli/pb.mjs rollback --from ${fixKeyFor(config, "g1", 1)}`], "the refused fix is rolled back");
-  assert.ok(fixCallsOf(calls)[1].prompt.includes("commit_subject says nothing"), "the retry is told what pb refused");
+  assert.ok(fixCallsOf(calls)[1].prompt.includes("the commit subject (commit_subject) is empty"), "the retry is told what pb refused");
 });
 // Test case: cap-stops-loop-without-sixth-fix
-test("When the rollback relay says stopped true the loop ends with attempt-cap and no further fix agent is spawned; attempts count across groups", async () => {
+test("When the rollback relay says stopped true the loop ends capped, its findings left as is and no further fix agent is spawned; attempts count across groups", async () => {
   const config = baseConfig();
   const bad = "wrong-direction";
   const rollbacks = (n) => ({ cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, key: "k", note: `note ${n}`, failedAttempts: n, maxAttempts: MAX_ATTEMPTS, stopped: n === MAX_ATTEMPTS }) });
@@ -349,24 +350,24 @@ test("When the rollback relay says stopped true the loop ends with attempt-cap a
 
   const fixCalls = fixCallsOf(calls);
   const lastRunner = callsOf(calls, RUNNER).at(-1);
-  assert.equal(result.stopReason, "attempt-cap", "the loop ends with attempt-cap");
+  assert.equal(result.stopReason, null, "the cap stops no run");
+  assert.equal(result.capped, true, "the loop ends capped, its findings left as is");
   assert.equal(fixCalls.length, 6, "3 fix calls for g1 and 3 for g2, none after the fifth rollback");
   assert.deepEqual(fixCalls.map(({ prompt }) => itemOfPrompt(prompt)), ["g1", "g1", "g1", "g2", "g2", "g2"], "attempts count across groups");
   assert.deepEqual(commandsOf(lastRunner.prompt), [`node /plugin/cli/pb.mjs rollback --from ${fixKeyFor(config, "g2", 6)}`], "the last runner is the fifth rollback, from g2's last fix key");
 });
 // Test case: local-backstop-stops-at-max-attempts
 test("With a relay that never says stopped, the loop still ends with attempt-cap at maxAttempts fix agents", async () => {
-  const unparseable = await runUntilStopped(() => ({ cli_exit_code: 0, cli_output: "ok" }));
   const omitting = await runUntilStopped(() => ({ cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, key: "k", note: "a note" }) }));
 
-  assertEndsAtMaxAttempts("unparseable relay", unparseable);
   assertEndsAtMaxAttempts("relay omitting stopped and failedAttempts", omitting);
 });
 // Test case: relayed-count-ahead-stops-early
 test("A relayed stage-wide count ahead of the loop's own ends the loop when it reaches maxAttempts", async () => {
   const ahead = await runUntilStopped((n) => ({ cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, key: "k", note: `note ${n}`, failedAttempts: n + 3, maxAttempts: MAX_ATTEMPTS, stopped: false }) }));
 
-  assert.equal(ahead.result.stopReason, "attempt-cap", "the loop ends with attempt-cap");
+  assert.equal(ahead.result.stopReason, null, "the cap stops no run");
+  assert.equal(ahead.result.capped, true, "the loop ends capped, its findings left as is");
   assert.equal(ahead.fixCount, 2, "the relayed count n + 3 reaches 5 at the second rollback, so 2 fix agents");
   assert.equal(ahead.rollbackCount, 2, "two rollbacks");
 });
@@ -411,16 +412,43 @@ test("A rollback relay that is not exit 0 ends the loop with step-failed", async
   assert.equal(fixCallsOf(calls).length, 1, "exactly one fix call: no retry");
   assert.equal(rollbackRunners.length, 1, "exactly one rollback runner");
 });
-test("A fix agent that returned nothing ends the loop with step-failed", async () => {
-  const { respond } = scriptedAgents({ lenses: { code: [finding("R1", "one")] }, fixes: [null] });
+// pb refuses a rollback that has nothing to undo: the fix changed none of its paths, or the group was already undone.
+// The tree is already where a rollback would leave it, so the group is retried, as after any rollback.
+for (const text of [
+  "pb: none of the paths code-tdd.fix.g1.r1.a1 lists has changed, so there is nothing to roll back and nothing was touched",
+  "pb: code-tdd.fix.g1.r1.a1 was already rolled back, so nothing was touched",
+]) {
+  test(`A rollback with nothing to undo retries the group instead of stopping: ${text.slice(4, 40)}`, async () => {
+    const nothing = { cli_exit_code: 1, cli_output: text };
+    const { respond } = scriptedAgents({ lenses: { code: [finding("R1", "one")] }, verdicts: ["wrong-direction", "better"], rollbacks: () => nothing });
+
+    const { calls, result } = await runFixLoop(baseConfig(), guardFixSpawns(respond));
+
+    assert.equal(result.stopReason, null);
+    assert.equal(fixCallsOf(calls).length, 2, "the group is tried again");
+  });
+}
+// The loop reads pb's words, so the words it reads must stay pb's: a reworded refusal would stop the stage again.
+test("The nothing-to-undo refusals the loop reads are the ones pb rollback prints", () => {
+  const cli = readFileSync(join(REPO, "cli/pb.mjs"), "utf8");
+
+  assert.match(cli, /none of the paths \$\{key\} lists has changed, so there is nothing to roll back/);
+  assert.match(cli, /\$\{key\} was already rolled back, so nothing was touched/);
+});
+// pb reads the fixer's return file, not the relay: a fixer that came back with nothing goes to its checkpoint, and a
+// return pb cannot read is refused like any other, rolled back (nothing to undo) and tried again (2026-12-02).
+test("A fix agent that returned nothing still goes to its checkpoint, and a refused return is tried again", async () => {
+  const missing = "pb: the fix's return was refused, so nothing was committed: step fix has no usable return: the artifact x cannot be read";
+  const { respond } = scriptedAgents({ lenses: { code: [finding("R1", "one")] }, fixes: [null], checkpoints: [missing] });
 
   const { calls, result } = await runFixLoop(baseConfig(), guardFixSpawns(respond));
 
-  assert.equal(result.stopReason, "step-failed", "a failed fix call ends the loop with step-failed");
-  assert.equal(fixCallsOf(calls).length, 1, "exactly one fix call");
-  assert.equal(callsOf(calls, RUNNER).length, 0, "no runner after the fix call: no checkpoint and no rollback");
-  assert.equal(callsOf(calls, CHECKER).length, 0, "no checker call");
+  assert.equal(result.stopReason, null, "nothing stops");
+  assert.equal(fixCallsOf(calls).length, 2, "a second fix tries again");
+  assert.equal(rollbackCallsOf(calls).length, 1, "the refused try is rolled back first");
+  assert.equal(callsOf(calls, CHECKER).length, 1, "only the second fix reaches the checker");
 });
+
 // Test case: small-agent-budget-gives-agent-budget
 test("When fewer than 5 agents of budget remain before a code-mode attempt the loop ends with agent-budget", async () => {
   const lensAgents = 2;
@@ -643,7 +671,7 @@ test("rejected-approaches-listed-in-order: rejected_approaches lists the group's
   assert.deepEqual(dataBlock(fifthFix.prompt, "retry").rejected_approaches, ["Extract helper", "Inline the call"], "earlier approaches in order, without the empty or missing ones");
 });
 
-// Scenario: fix-loop-repeated-approach-refusal (refused repeats count as failed attempts; only the cap ends the loop).
+// Scenario: fix-loop-repeated-approach-refusal (refused repeats count as failed attempts; only the cap ends the loop, its findings left as is).
 test("repeated-approach-refused-and-rolled-back: a return whose normalized approach equals an earlier rejected approach runs no checkpoint and no course checker, runs 'rollback --from <fix key>', retries the same group, and counts toward maxAttempts", async () => {
   const config = baseConfig();
   const fixes = [{ approach: "Extract helper" }, { approach: "extract  HELPER!" }, { approach: "Inline the call" }];
@@ -660,13 +688,14 @@ test("repeated-approach-refused-and-rolled-back: a return whose normalized appro
   assert.ok(fixCalls[2].prompt.includes(`Return pb_key exactly as: ${fixKeyFor(config, "g1", 3)}`), "fix 3 is g1's third attempt");
   assert.equal(result.attempts, 3, "the loop counts three fix attempts");
 });
-test("five-repeated-approaches-end-with-attempt-cap: when every retry repeats the first rejected approach, the loop ends with attempt-cap at 5", async () => {
+test("five-repeated-approaches-end-with-attempt-cap: when every retry repeats the first rejected approach, the loop ends capped, its findings left as is at 5", async () => {
   const fixes = Array(MAX_ATTEMPTS).fill({ approach: "Extract helper" });
   const { respond } = scriptedAgents({ lenses: { code: [finding("R1", "one")] }, verdicts: ["wrong-direction"], fixes });
 
   const { calls, result } = await runFixLoop(baseConfig(), guardFixSpawns(respond));
 
-  assert.equal(result.stopReason, "attempt-cap", "only the cap ends the loop");
+  assert.equal(result.stopReason, null, "the cap stops no run");
+  assert.equal(result.capped, true, "only the cap ends the loop, its findings left as is");
   assert.equal(fixCallsOf(calls).length, MAX_ATTEMPTS, "exactly five fix agents, no sixth");
   assert.equal(callsOf(calls, CHECKER).length, 1, "only fix 1 reaches the course checker; fixes 2 to 5 are refused");
   assert.equal(rollbackCallsOf(calls).length, MAX_ATTEMPTS, "every attempt is rolled back");
@@ -755,12 +784,13 @@ test("empty-normalized-approach-never-repeats: an approach that normalizes to em
 
 // Test case: prior-rollbacks-count-toward-the-cap
 test("prior-rollbacks-count-toward-the-cap", async () => {
-  const unreadable = () => ({ cli_exit_code: 0, cli_output: "no json here" });
-  const { respond } = scriptedAgents({ lenses: { code: [finding("R1", "one")] }, verdicts: Array(30).fill("wrong-direction"), rollbacks: unreadable });
+  const noCount = () => ({ cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, key: "k", note: "a note" }) });
+  const { respond } = scriptedAgents({ lenses: { code: [finding("R1", "one")] }, verdicts: Array(30).fill("wrong-direction"), rollbacks: noCount });
 
   const { calls, result } = await runFixLoop(baseConfig({ priorRollbacks: MAX_ATTEMPTS - 1 }), guardFixSpawns(respond));
 
-  assert.equal(result.stopReason, "attempt-cap", "the loop ends with attempt-cap");
+  assert.equal(result.stopReason, null, "the cap stops no run");
+  assert.equal(result.capped, true, "the loop ends capped, its findings left as is");
   assert.equal(fixCallsOf(calls).length, 1, "one fix agent: the count starts at the prior rollbacks");
 });
 
@@ -779,8 +809,8 @@ test("review-says-what-became-of-each-finding: a group the checker found better 
 });
 
 // T4d run: the relayed user request said "pb stage fail", the runner ran that instead, the guard blocked it, and the runner
-// returned exit 1 "not run". A relay that shows pb never answered is a broken relay, not a failed fix.
-test("A checkpoint relay that shows pb never ran is run again once, with no fix attempt spent and nothing rolled back", async () => {
+// returned exit 1 "not run". pb never answered the checkpoint, which is no verdict on the fix: it runs again.
+test("A checkpoint pb never answered is run again, with no fix attempt spent and nothing rolled back", async () => {
   const { respond } = scriptedAgents({ lenses: { code: [finding("R1", "one")] }, checkpoints: ["not run: the guard blocked pb stage fail"] });
 
   const { calls, result } = await runFixLoop(baseConfig(), guardFixSpawns(respond));
@@ -794,10 +824,11 @@ test("A checkpoint relay that shows pb never ran is run again once, with no fix 
   assert.equal(result.stopReason, null);
 });
 
-// Live S4 run: the fix ran red, and both checkpoint runners relayed exit 1 with no output. pb knew the fix was red; the
-// loop stopped step-failed on a relay. A relay broken twice asks pb to roll the fix back, and pb decides from its ledger.
-test("A checkpoint relay broken twice asks pb to roll the fix back, and a fresh fix is tried", async () => {
-  const { respond } = scriptedAgents({ lenses: { code: [finding("R1", "one")] }, checkpoints: ["", "", undefined] });
+// Live S4 run: the fix ran red, and both checkpoint runners came back with nothing. pb knew the fix was red. A checkpoint
+// pb never answered, after every rerun, asks pb to roll the fix back, and pb decides from its ledger.
+const NEVER_ANSWERED = Array(9).fill("");
+test("A checkpoint pb never answered, after every rerun, asks pb to roll the fix back, and a fresh fix is tried", async () => {
+  const { respond } = scriptedAgents({ lenses: { code: [finding("R1", "one")] }, checkpoints: [...NEVER_ANSWERED, undefined] });
 
   const { calls, result } = await runFixLoop(baseConfig(), guardFixSpawns(respond));
 
@@ -806,12 +837,122 @@ test("A checkpoint relay broken twice asks pb to roll the fix back, and a fresh 
   assert.equal(result.stopReason, null);
 });
 
-test("A checkpoint relay broken twice whose rollback pb refuses (pb never ran the fix) ends the loop with step-failed", async () => {
+test("A checkpoint pb never answered whose rollback pb refuses (pb never ran the fix) ends the loop with step-failed", async () => {
   const refused = { cli_exit_code: 1, cli_output: "pb: code-safety-net.fix.g1.r1.a1 has no commit and no red test run, so there is nothing to roll back and nothing was touched" };
-  const { respond } = scriptedAgents({ lenses: { code: [finding("R1", "one")] }, checkpoints: ["not run", "not run either"], rollbacks: () => refused });
+  const { respond } = scriptedAgents({ lenses: { code: [finding("R1", "one")] }, checkpoints: NEVER_ANSWERED, rollbacks: () => refused });
 
   const { calls, result } = await runFixLoop(baseConfig(), guardFixSpawns(respond));
 
   assert.equal(result.stopReason, "step-failed");
   assert.equal(fixCallsOf(calls).length, 1, "no retry");
+});
+
+// A fixer that says twice what blocks it (a change only another step could make) is not retried up to the cap: its
+// group is left as is after the second rollback, the blocker stays in its return for the human, and the next group runs.
+test("A group whose fix names a blocker in ambiguity on two rolled-back attempts is left as is, and the next group runs", async () => {
+  const config = baseConfig();
+  const refusal = "pb: the tests failed, so nothing was committed: exit codes 1";
+  const blocked = { ambiguity: "the finding needs a test change only the tests fixer may make" };
+  const { respond } = scriptedAgents({ lenses: { code: [finding("R1", "one")], tests: [finding("R3", "three")] }, checkpoints: [refusal, refusal, undefined], fixes: [blocked, { ambiguity: "still blocked by that test" }, undefined] });
+
+  const { calls, result } = await runFixLoop(config, guardFixSpawns(respond));
+
+  assert.deepEqual(fixCallsOf(calls).map(({ prompt }) => itemOfPrompt(prompt)), ["g1", "g1", "g2"], "g1 gets two tries, then g2 runs");
+  assert.equal(rollbackCallsOf(calls).length, 2);
+  assert.equal(result.stopReason, null);
+  assert.deepEqual(result.review.findings.map(({ id, outcome }) => ({ id, outcome })), [
+    { id: "code-1", outcome: "left as is" },
+    { id: "tests-1", outcome: "fixed" },
+  ]);
+});
+
+// ---- Live, 2026-12-08 (Task 115d2's safety net): a fix that answered two of a group's three findings was rolled back
+// whole because it missed the third, and the cap that rollback reached left the family lens's group never tried. ----
+
+// Test case: missed-finding-keeps-the-partial-fix
+test("A fix that answered part of its group (missed-finding) is kept, not rolled back, and the retry is given only the missed finding", async () => {
+  const config = baseConfig();
+  const first = finding("R1", "one");
+  const missed = finding("R2", "two");
+  const { respond } = scriptedAgents({ lenses: { code: [first, missed] }, verdicts: [{ verdict: "wrong-direction", mistake: "missed-finding", finding_index: 1 }, "better"] });
+
+  const { calls, result } = await runFixLoop(config, guardFixSpawns(respond));
+
+  const [, retry] = fixCallsOf(calls);
+  assert.equal(rollbackCallsOf(calls).length, 0, "the partial fix's commit stays: it passed its tests and answered findings");
+  assert.ok(retry, "the group is tried again");
+  assert.deepEqual(dataBlock(retry.prompt, "findings").map(({ claim }) => claim), [missed.claim], "the retry is given only the finding the checker named");
+  assert.ok(retry.prompt.includes("<what_went_wrong>"), "the retry carries what the checker said was missed");
+  assert.equal(result.capped, false);
+  assert.deepEqual(result.review.findings.map(({ id, outcome }) => ({ id, outcome })), [
+    { id: "code-1", outcome: "fixed" },
+    { id: "code-2", outcome: "fixed" },
+  ], "the retry kept: the group is answered");
+});
+
+// Test case: missed-finding-on-one-finding-is-rejected
+test("A missed-finding verdict on a group of one finding is rolled back as before: nothing of the group was answered", async () => {
+  const { respond } = scriptedAgents({ lenses: { code: [finding("R1", "one")] }, verdicts: [{ verdict: "wrong-direction", mistake: "missed-finding" }, "better"] });
+
+  const { calls } = await runFixLoop(baseConfig(), guardFixSpawns(respond));
+
+  assert.equal(rollbackCallsOf(calls).length, 1);
+});
+
+// Test case: partial-fixes-count-toward-the-cap
+test("Partial fixes count toward the cap, so a fixer that keeps missing ends the loop capped", async () => {
+  const missedEach = Array(30).fill({ verdict: "wrong-direction", mistake: "missed-finding", finding_index: 0 });
+  const { respond } = scriptedAgents({ lenses: { code: [finding("R1", "one"), finding("R2", "two")] }, verdicts: missedEach });
+
+  const { calls, result } = await runFixLoop(baseConfig(), guardFixSpawns(respond));
+
+  assert.equal(result.capped, true, "the loop ends capped");
+  assert.equal(fixCallsOf(calls).length, MAX_ATTEMPTS, "no more fix agents than the cap");
+});
+
+// Test case: capped-loop-still-tries-every-group
+test("After the cap is reached in one group, each later group still gets one try, and its findings are fixed when it is kept", async () => {
+  const config = baseConfig();
+  const bad = "wrong-direction";
+  const rollbacks = (n) => ({ cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, key: "k", note: `note ${n}`, failedAttempts: n, maxAttempts: MAX_ATTEMPTS, capped: n >= MAX_ATTEMPTS, stopped: false }) });
+  const { respond } = scriptedAgents({ lenses: { code: [finding("R1", "one")], tests: [finding("R3", "three")] }, verdicts: [bad, bad, bad, bad, bad, "better"], rollbacks });
+
+  const { calls, result } = await runFixLoop(config, guardFixSpawns(respond));
+
+  assert.deepEqual(fixCallsOf(calls).map(({ prompt }) => itemOfPrompt(prompt)), ["g1", "g1", "g1", "g1", "g1", "g2"], "g2 is tried once after g1 used the cap");
+  assert.equal(result.capped, true, "the loop still says it was capped");
+  assert.deepEqual(result.review.findings.map(({ id, outcome }) => ({ id, outcome })), [
+    { id: "code-1", outcome: "left as is" },
+    { id: "tests-1", outcome: "fixed" },
+  ]);
+});
+
+// Test case: capped-group-try-is-one-try
+test("A group tried after the cap gets exactly one try: a rejected fix is rolled back and not retried", async () => {
+  const bad = "wrong-direction";
+  const rollbacks = (n) => ({ cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, key: "k", note: `note ${n}`, failedAttempts: n, maxAttempts: MAX_ATTEMPTS, capped: n >= MAX_ATTEMPTS, stopped: false }) });
+  const { respond } = scriptedAgents({ lenses: { code: [finding("R1", "one")], tests: [finding("R3", "three")], "existing-behaviour": [finding("R5", "five")] }, verdicts: Array(30).fill(bad), rollbacks });
+
+  const { calls } = await runFixLoop(baseConfig({ lenses: [{ name: "code", model: "sonnet" }, { name: "tests", model: "sonnet" }, { name: "existing-behaviour", model: "sonnet" }] }), guardFixSpawns(respond));
+
+  assert.deepEqual(fixCallsOf(calls).map(({ prompt }) => itemOfPrompt(prompt)), ["g1", "g1", "g1", "g1", "g1", "g2", "g3"]);
+});
+
+// Test case: a lens part's finding goes to that lens's fixer. A subject in five pieces is read by tests and tests-part2.
+test("A finding from a part of the tests lens is fixed by the tests fixer", async () => {
+  const pieces = Array.from({ length: 5 }, (_, n) => `.pairingbuddy/run/subject/piece-0${n + 1}.diff`);
+  const config = baseConfig({ lenses: [{ name: "tests", model: "sonnet" }], pieces });
+  const { respond } = scriptedAgents();
+  const agent = async (prompt, opts) => {
+    if (opts.agentType !== LENS) return respond(prompt, opts);
+    const read = pieces.filter((piece) => prompt.includes(piece));
+    const findings = itemOfPrompt(prompt) === "tests-part2" ? [finding("R1", "in the second part")] : [];
+    return { pb_key: keyOfPrompt(prompt), ambiguity: null, not_checked: null, findings, pieces_read: read };
+  };
+
+  const { calls } = await runFixLoop(config, agent);
+
+  const [fix] = fixCallsOf(calls);
+  assert.equal(fix.opts.agentType, FIX_TESTS);
+  assert.deepEqual(dataBlock(fix.prompt, "findings").map(({ id }) => id), ["tests-part2-1"]);
 });

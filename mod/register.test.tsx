@@ -2,8 +2,9 @@ import { expect, test } from 'claude-code/testing'
 import { BAND, engine, start } from './testing/band'
 import { PANE_ID } from './pane-open'
 import { recordHooks } from './testing/hooks'
+import { HEAVY } from './testing/time'
 
-test('registers with the kit and loads without error under claude plugin test', async ($) => {
+test('registers with the kit and loads without error under claude plugin test', HEAVY, async ($) => {
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
 
   const drawn = await ui.find({ type: 'Text' })

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // pb: deterministic workflow CLI. Verbs live in the VERBS table; later tasks add more.
+import { postableComment } from "../shared-node/pr-comment.mjs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -8,25 +9,29 @@ import { basename, dirname, isAbsolute, join, posix, relative, resolve } from "n
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 
-import { REFACTOR_CODE_ROLE, REFACTOR_TESTS_ROLE, CheckpointRefused, isRetype, CheckpointStopped, CommitHookRefused, assertCurrentKey, assertKeyIsCurrent, branchOf, checkedPath, checkpointVerbSteps, commitPaths, diffOfCommit, fileAtCommit, headOf, isCheckpointCall, isKey, isOnHead, parseRollbackArgs, planCommit, remainingFiles, stepCommitType, stepRoles, stepRunsFor, taskTypesOfStep, typesByPaths, untrackedFiles, writesDiff } from "../shared-node/checkpoint.mjs";
+import { caseMismatchText, caseOnlySpelling, declaresTest, isDefinedIn, testBlockOf } from "../shared-node/test-names.mjs";
+import { existingTestsOfCases, namesOfCases } from "../shared-node/existing-tests.mjs";
+import { REFACTOR_CODE_ROLE, REFACTOR_TESTS_ROLE, CheckpointRefused, OwnTestFileChanged, OutsideStepScope, isRetype, CheckpointStopped, CommitHookRefused, assertCurrentKey, assertKeyIsCurrent, branchOf, checkedPath, checkpointVerbSteps, commitPaths, diffOfCommit, fileAtCommit, headOf, treeOfCommit, workingTreeOf, isCheckpointCall, isKey, isOnHead, parseRollbackArgs, planCommit, remainingFiles, stepCommitType, stepRoles, stepRunsFor, taskTypesOfStep, typesByPaths, untrackedFiles, writesDiff } from "../shared-node/checkpoint.mjs";
 import { repeatAfterPass, repeatingNode } from "../shared-node/repeat.mjs";
 import { gateFacts } from "../shared-node/gate-facts.mjs";
-import { baselineFailures, judgedRecord } from "../shared-node/baseline.mjs";
-import { GO_ON_WAIT, PUBLISH_GATE, answeredGate, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, changedConfigs, defersDoubts, finalChecksDoubt, unitQuestionDoubts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, defersScope, redoDraft, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, noHumanAnswers, typePassedOn, voidPublish } from "../shared-node/gates.mjs";
+import { baselineFailures, excusedByBaseline, judgedRecord, runKey } from "../shared-node/baseline.mjs";
+import { settleFlaky } from "../shared-node/flaky.mjs";
+import { GO_ON_WAIT, PUBLISH_GATE, answeredGate, carriedReviewDoubt, findingGist, isHumanApproved, runUnfixedFindings, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, changedConfigs, defersDoubts, finalChecksDoubt, unitQuestionDoubts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, defersScope, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, typePassedOn, voidPublish } from "../shared-node/gates.mjs";
 import { KINDS, LEDGER_VERSION, UNOWNED, isPublishRun, isRefreshRun, ownerAgeMs, seenRecently, LedgerRefused, LedgerShaMismatch, NoHandEdit, acceptLedger, readLedger, updateLedger, writeLedger } from "../shared-node/ledger.mjs";
 import { GitConfigRefused, baseBranch, defaultBranchOf, gitConfigPath, isBranchProtected, loadWorktreeGitConfig, protectedBranches, readWorktreeGitConfig, resolveWorktreeRoot, validateGitConfig } from "../shared-node/gitconf.mjs";
 import { doctorWarnings } from "../shared-node/git-doctor.mjs";
 import { outsideGlobs } from "../shared-node/glob-match.mjs";
 import { PlanRefused, boxesUnder, planFile, replaceFile, tickPlanBox, withHandDone, withSkipped, writePrLine } from "../shared-node/plan-boxes.mjs";
 import { humanTasksLeft } from "../shared-node/plan-text.mjs";
-import { KEPT_LOCAL_REASON, NO_COMMITS_REASON, PR_URL, branchShapeProblem, foreignPrReason, prCreateArgv, prEditArgv, prMergeCheckViewArgv, prMergedOnHost, prRefreshViewArgv, prViewArgv, publishSteps, pushArgv, recordedSuites, recordedTasks, refreshPrReason, REMOTE_BRANCH_DELETE, remoteBranchAction, remoteBranchDeleteOutcome, remoteCleanupSteps, runRemoteCleanupSteps, targetBranch, trackerCleanup, untickedTasks, upstreamArgv, unitRefPrefix } from "../shared-node/publish.mjs";
+import { KEPT_LOCAL_REASON, NO_COMMITS_REASON, commitsOutsideTasks, PR_URL, isPureRebase, rewrittenBranch, branchShapeProblem, foreignPrReason, prCreateArgv, prEditArgv, prRefreshViewArgv, prViewArgv, publishSteps, pushArgv, recordedSuites, recordedTasks, SUITE_STAGE, suiteMissingOnHead, refreshPrReason, targetBranch, untickedTasks, upstreamArgv, unitRefPrefix, prMergeCheckViewArgv, prMergedOnHost, REMOTE_BRANCH_DELETE, remoteBranchAction, remoteBranchDeleteOutcome, remoteCleanupSteps, runRemoteCleanupSteps, trackerCleanup } from "../shared-node/publish.mjs";
 import { UnitStatusRefused, unitStatus as baseStatusOf } from "../shared-node/unit-status.mjs";
 import { remapCommits } from "../shared-node/rebase-map.mjs";
 import { UnitRefused, newTaskRecord, newUnit, renderBranch } from "../shared-node/unit.mjs";
-import { QuestionRefused, addQuestions, answeredQuestions, openQuestions } from "../shared-node/questions.mjs";
-import { SPIKE_SETUP_FILE, UnitConfigRefused, abandonRun, addPlanQuestion, acceptConfigInUnit, pinGitConfigInUnit, answerQuestionInUnit, clearQuestionsInUnit, settleQuestionInUnit, closeUnit, deferQuestionsInUnit, takePlanQuestions, endRun, keepRunAt, KEPT_RUNS, keptAcceptedConfigHash, mainCheckoutOrSelf, unitIsOpen } from "../shared-node/unit-files.mjs";
+import { questionCounts } from "../shared-node/needs-you.mjs";
+import { QuestionRefused, addQuestions, taskTitle, answeredQuestions, askedAgain, likelySettledQuestions, markLikelySettled, openQuestions, repeatCandidates } from "../shared-node/questions.mjs";
+import { SPIKE_SETUP_FILE, UnitConfigRefused, abandonRun, planQuestionsPathOf, readPlanQuestions, acceptConfigInUnit, pinGitConfigInUnit, answerQuestionInUnit, clearQuestionsInUnit, closeLikelySettledInUnit, settleQuestionInUnit, closeUnit, deferQuestionsInUnit, takePlanQuestions, endRun, KEPT_RUNS, keptAcceptedConfigHash, unitIsOpen, keepRunAt, mainCheckoutOrSelf } from "../shared-node/unit-files.mjs";
 import { OUTPUT_MAX_BUFFER } from "../shared-node/output-buffer.mjs";
-import { CHANGED_FILE, CORPUS_FILE, GIT_ENV, SUBJECT_DIFF_FILE, boundDiff, buildCorpus, changedArgv, namedFiles, nearestFiles, parseChanged, parseTracked, repoRelative, subjectDiffArgv, subjectStatArgv, trackedFilesArgv } from "../shared-node/snapshot.mjs";
+import { CHANGED_FILE, CORPUS_FILE, GIT_ENV, SUBJECT_DIFF_FILE, SUBJECT_PIECES_DIR, buildCorpus, changedArgv, namedFiles, nearestFiles, parseChanged, parseTracked, piecePath, repoRelative, cycleBaseOf, reviewBaseOf, subjectDiffArgv, subjectIndex, subjectPieces, subjectStatArgv, trackedFilesArgv } from "../shared-node/snapshot.mjs";
 import { RollbackRefused, pathsOfCommit, removeCreated, rollbackCommitted, rollbackUncommitted } from "../shared-node/rollback.mjs";
 import { normalizeApproach } from "../shared-node/mistake-check.mjs";
 import { parseFixNotes, rollbackHeading } from "../shared-node/fix-notes.mjs";
@@ -35,29 +40,39 @@ import { isHumanTitle, parsePlan, planStep, unitStates } from "../shared-node/pl
 import { checkCoverage, missingChecks } from "../shared-node/check-detect.mjs";
 import { shellWord } from "../shared-node/shell-word.mjs";
 import { findRunRoot } from "../shared-node/run-root.mjs";
+import { recoverCountedQuestions } from "../shared-node/question-recovery.mjs";
 import { HUMAN_WAIT_FILE, humanLinesIn } from "../shared-node/human-wait.mjs";
+import { FINISH_VERBS, refusalState, standingRefusal } from "../shared-node/refused-verb.mjs";
 import { UNIT_STALL_FILE, standingStall, standingUnitStall, stallReport } from "../shared-node/stall.mjs";
 import { unitReadyToPublish } from "../shared-node/next-unit.mjs";
 import { CRASH_FILE } from "../shared-node/crash.mjs";
 import { KEY_TOKEN, buildKey, parseKey } from "../shared-node/keys.mjs";
 import { runStatus, statusText, actionFor, seenRun } from "../shared-node/next-action.mjs";
-import { stageRun } from "../shared-node/plain-names.mjs";
+import { plainName, stageRun } from "../shared-node/plain-names.mjs";
 import { needsTestSelection } from "../shared-node/stage-graph.mjs";
-import { LENS_MAP, buildReport, rolledBackCount, closeStage, finishProblems, keptIntakeReturn, lensRecordOf, newestReturn, newestReturnMatching, perTestOf, readReportOf, readReturn, refactorSteps, returnsAt, standingScenariosKey, standingScope, unknownSpend, writeReport } from "../shared-node/stage-run.mjs";
-import { FAILED_STATUS, REDO_STATUS, safetyNetStages, graphFor, isStageActive, isStageUnstarted, isVoidedAttempt, loadStages, nextAttempt, runTypeOf, nextStage } from "../shared-node/stages.mjs";
+import { LENS_MAP, buildReport, rolledBackCount, closeStage, finishProblems, handoffProblem, keptIntakeReturn, lensRecordOf, newestReturn, newestReturnMatching, perTestOf, readReportOf, readReturn, refactorSteps, returnsAt, standingScenariosKey, standingScope, unknownSpend, writeReport } from "../shared-node/stage-run.mjs";
+import { familyRows } from "../shared-node/standing-scenarios.mjs";
+import { FAILED_STATUS, REDO_STATUS, safetyNetStages, graphFor, withStageStatus, isStageActive, isStageUnstarted, isVoidedAttempt, loadStages, nextAttempt, runTypeOf, nextStage } from "../shared-node/stages.mjs";
 import { declaredRenames, splitId } from "../shared-node/test-renames.mjs";
-import { ConfigHashChanged, TestRunRefused, collectedNoTest, cycleRun, failedRunsText, ranNoTest, fullSuitePlans, hasSelector, lintNote, meetsStep, readTestConfig, selectorAdvice, runPlan, runRecord, selectedPlans, testDirectoryOf, testPlan, testRows, validatedConfigHash } from "../shared-node/test-run.mjs";
+import { ConfigHashChanged, TestRunRefused, collectedNoTest, namesTest, ownFilePlan, cycleRun, failedRunsText, wholeRunnerPlan, isTestFileOf, ranNoTest, fullSuitePlans, hasSelector, lintNote, meetsStep, readTestConfig, selectorAdvice, runPlan, runRecord, selectedPlans, testDirectoryOf, testPlan, testRows, validatedConfigHash } from "../shared-node/test-run.mjs";
 import { missingLabels, missingLabelText } from "../shared-node/pr-labels.mjs";
 import { addAllowedFolder, allowedFolders, isInside, removeAllowedFolder } from "../shared-node/allowed-folders.mjs";
 import { allowLeak, leakRefusalText, outgoingFindings, pendingLeaks } from "../shared-node/leak-check.mjs";
 import { HOME_REPO_FILE, authorEmails, crossRepo, homeRepoOf, identityOf } from "../shared-node/repo-boundary.mjs";
-import { ATTEMPT_CAP, COMMIT_FAILED, COMMIT_PLAN_UNUSABLE, MISSING_ARTIFACT, NO_SELECTOR_TEMPLATE, PR_LABEL_MISSING, RED_PASSES, STAGE_STOP_REASONS } from "../shared-node/stop-codes.mjs";
+import { keepRunnerNames, namingRunArgs, runNamesTests, runnerNames } from "../shared-node/runner-names.mjs";
+import { ATTEMPT_CAP, BLOCKED, CHECK_FAILED, COMMIT_FAILED, COMMIT_PLAN_UNUSABLE, MISSING_ARTIFACT, NO_SELECTOR_TEMPLATE, PR_LABEL_MISSING, STAGE_STOP_REASONS, TESTS_NOT_BUILT } from "../shared-node/stop-codes.mjs";
 import { refusalSummary, runSummary } from "../shared-node/run-summary.mjs";
 import { withUnitStatusMark } from "../shared-node/unit-status-mark.mjs";
 import { removeWorktree, resolveRunDirectory, rootCheckoutOf, unitWorktreeOf } from "../shared-node/unit-worktree.mjs";
+import { failedTheSameWay } from "../shared-node/failure-signature.mjs";
 import { PrLintRunRefused, listRepoLabels, prBodyPath, prLintPath, newestDraftKey, readDraftArtifact, readPrSubject, readUnit, refreshBodyPathOf, refreshPathOf, runPrLint, sha256 } from "../shared-node/pr-lint-run.mjs";
 import { PROPOSABLE, ProposalRefused, parsedValue, readProposals, valueAt, withValue, writeProposals } from "../shared-node/config-propose.mjs";
 import { APPROVAL_GATE, CONFIG_GATE, CONFIG_WAIT_LINE, TYPED_FALLBACKS, approvalQuestion, configQuestion } from "../shared-node/config-wait.mjs";
+import { MAX_TRIES } from "../shared-node/limits.mjs";
+import { JOB_ENV, isLongVerb, recordJobExit, runAsJob } from "../shared-node/long-job.mjs";
+import { changedSince, dirtyOids, treeRecord, withWritten, writtenDuring } from "../shared-node/leftovers.mjs";
+import { putAwayAtStart } from "../shared-node/attempt-start.mjs";
+import { appendCallResult, splitCall } from "../shared-node/call-results.mjs";
 import { VERB_CLASSES, ensureShim, humanCommand, isHelpLine, matchVerb, pbCommand, shaMismatchRemedy, typedCommand } from "../shared-node/verbs.mjs";
 
 export { KINDS };
@@ -66,7 +81,7 @@ const RUN_OPEN_KINDS = KINDS.filter((k) => k !== "refresh");
 // The one line each verb's usage error names, and what pb --help and pb <verb> --help print, so the two never drift.
 export const USAGE = {
   rollback: "pb rollback --from <key> | pb rollback --artifact --from <key>",
-  snapshot: "pb snapshot",
+  snapshot: "pb snapshot [--cycle <test_id>]",
   "unit open": "pb unit open --type <type> --slug <slug> [--branch <name>] [--plan <plan.md>]",
   "unit fix": "pb unit fix (with the pull request's branch checked out)",
   "unit status": "pb unit status",
@@ -84,7 +99,7 @@ export const USAGE = {
   "human adopt": "pb human adopt [--force]",
   "human approve-config": "pb human approve-config",
   "human accept": "pb human accept [--legacy <unit> --plan <plan.md>]",
-  "human answer": "pb human answer <question number> <your answer>",
+  "human answer": "pb human answer <question number> <your answer> | pb human answer settled",
   "human config": "pb human config apply|refuse <n>",
   "human leak": "pb human leak allow <n>",
   "human task": "pb human task done <task number or title> [--plan <plan.md>] | pb human task skip <task number or title> [reason] [--plan <plan.md>]",
@@ -93,14 +108,17 @@ export const USAGE = {
   checkpoint: `pb checkpoint --step ${checkpointVerbSteps().join("|")} --from <key>`,
   "plan next": "pb plan next <plan.md> [--dry-run]",
   "question settle": "pb question settle <n> --rework | --keep",
-  "question add": "pb question add --text <words>",
+  "question add": "pb question add [--same-as <n> | --new] --text <words>",
   "config propose": "pb config propose <test-config.json|git-config.json> <key> <value> --reason <words>",
   checks: "pb checks",
   "final-check": "pb final-check <id> --pass|--fail --note <what happened>",
   "guidance record": "pb guidance record --mode auto|human --kept <n> --dropped <n> [--doubt <words>]",
   "stage finish": "pb stage finish",
   "stage stop": `pb stage stop ${Object.keys(STAGE_STOP_REASONS).join("|")}`,
+  "stage back": "pb stage back",
   "tdd state": "pb tdd state",
+  "tdd recheck": "pb tdd recheck",
+  "tdd skip": "pb tdd skip <test_id>",
   "refactor state": "pb refactor state",
   "spike state": "pb spike state",
   "spike write": "pb spike write",
@@ -277,6 +295,7 @@ function claimRun({ root, kind, taskType, task, configHash, plan = { path: "", t
       stages: [], gates: {}, tests: {}, commits: [], retries: {},
       spend: { agents: 0, tokens: 0 }, stop: null, needsHuman: null,
       ...(guidance ? { guidance } : {}),
+      tree: treeRecord(dirtyOids(resolveRunDirectory(root))) ?? { at: null },
     });
   } catch (e) {
     rmSync(dir, { recursive: true, force: true });
@@ -529,7 +548,8 @@ function applyRefresh(root) {
   }
   refuseTextLeaks(root, draftTexts(bound), loadGitConfigOrRefuse(root), "not refreshed");
   withBodySnapshot(root, bound.body, (snapshot) => run(root, "gh", prEditArgv({ url, title: bound.draft.title, bodyFile: snapshot })));
-  const posted = bound.draft.coordination === null ? { warnings: [] } : postComment({ root }, url, bound.draft.coordination);
+  const comment = postableComment(bound.draft.coordination);
+  const posted = comment === null ? { warnings: [] } : postComment({ root }, url, comment);
   endRefreshRun(root);
   return { ok: true, result: "refreshed", url, warnings: posted.warnings, ...(posted.pendingComment === undefined ? {} : { pendingComment: posted.pendingComment }) };
 }
@@ -556,7 +576,8 @@ function publishQuestions(root) {
   if (!unitIsOpen(root)) return {};
   const doubts = unitQuestionDoubts(root);
   const handled = (readUnit(root).questions ?? []).filter(({ answer }) => typeof answer === "string").map(({ task, ambiguity, answer }) => ({ task, ambiguity, answer }));
-  return { ...(doubts.length === 0 ? {} : { doubts }), ...(handled.length === 0 ? {} : { handled }) };
+  const settled = likelySettledQuestions(readUnit(root)).filter(({ gate }) => gate !== "plan").length;
+  return { ...(doubts.length === 0 ? {} : { doubts }), ...(handled.length === 0 ? {} : { handled }), ...(settled === 0 ? {} : { settled }) };
 }
 
 // An auto pass that deferred the gate's doubts keeps them on its record: passed by the policy, not approved by a human.
@@ -593,6 +614,8 @@ function gateEval(args) {
   const answered = answeredGate(gatesFor(contract, current.taskType), current);
   if (answered !== undefined && answered.answer === "stop") return askGoOn(path, answered, root);
   if (answered !== undefined) return answeredResult(answered, current, root);
+  const rebase = pureRebaseAsk(contract, path, current, root);
+  if (rebase !== null) return rebase;
   const voided = refusing(() => publishVoidReason(current, root));
   const standing = voided === null ? current : voidPublish(current, voided);
   const skipped = publishSkip(contract, standing, root);
@@ -633,7 +656,7 @@ function gateEval(args) {
     const facts = gate === PUBLISH_GATE ? { shown: { headSha: shown.headSha, base: shown.base, target: shown.target } } : {};
     // The facts go into the stored text, so the session cannot change or misreport what the human judges by.
     // The body is named by its file, the exact bytes that go out, since a real body does not fit the question box.
-    const asked = gate === PUBLISH_GATE ? { title: shown.title, body: shown.body, bodyAt: resolve(prBodyPath(root)), ...gateFacts(gate, root, open, contract), ...publishQuestions(root) } : gateFacts(gate, root, open, contract);
+    const asked = gate === PUBLISH_GATE ? { title: shown.title, body: shown.body, bodyAt: resolve(prBodyPath(root)), coordination: shown.comment, drafterNotes: shown.drafterNotes, ...gateFacts(gate, root, open, contract), ...publishQuestions(root) } : gateFacts(gate, root, open, contract);
     const shape = { reason, taskType: open.taskType, refresh: isRefreshRun(open), facts: asked };
     question = gateQuestion(gate, { ...shape, fullAt });
     full = fullQuestion(gate, shape);
@@ -661,6 +684,32 @@ function deferFinalChecks(root, gate, path, contract) {
   if (!Array.isArray(finalChecks) || finalChecks.length === 0) return {};
   deferQuestionsInUnit(root, { gate, task: ledger.task, doubts: [finalChecksDoubt(finalChecks)] });
   return { finalChecks: finalChecks.length };
+}
+
+// The open unit when it is a fix unit only rebased onto its moved base, with no task commits; else null.
+function rebaseOnlyUnit(root) {
+  if (!unitIsOpen(root)) return null;
+  const unit = readUnitOrRefuse(root);
+  return unitCommits(root, unit).length === 0 && isPureRebase(unit) ? unit : null;
+}
+
+// What a human approves for a pure rebase is the rewritten HEAD the question showed: a commit since then is not approved.
+function rebaseBinding(root, shown) {
+  const head = headOf(root);
+  if (shown?.headSha !== undefined && shown.headSha !== head) throw new Refusal(`HEAD moved since the question: G:publish was shown ${shown.headSha.slice(0, 7)} and HEAD is ${head.slice(0, 7)}, so nothing was approved`);
+  return { headSha: head };
+}
+
+// A fix unit only rebased onto its moved base has no draft and no task commits: what G:publish decides is the force push
+// of a rewritten published branch, which always needs a human, under any policy. The human types the approve line, since
+// there is no draft body to bind an in-session answer to.
+function pureRebaseAsk(contract, path, ledger, root) {
+  if (dueGate(gatesFor(contract, ledger.taskType), ledger)?.name !== PUBLISH_GATE || isRefreshRun(ledger)) return null;
+  const unit = rebaseOnlyUnit(root);
+  if (unit === null) return null;
+  const reason = `${rewrittenBranch(unit)} of ${unit.fixOf}, and it has no other change: the new head is ${headOf(root).slice(0, 7)}, and the push is leased on the old one`;
+  updateLedger(path, (open) => ({ ...open, needsHuman: { gate: PUBLISH_GATE, reason, seq: open.seq + 1, askedAt: new Date().toISOString(), shown: { headSha: headOf(root), base: unit.base, target: unit.base }, question: { question: `${reason}. To push it, type: ${approveCommand(root, PUBLISH_GATE)}`, header: "Publish", options: [], multiSelect: false } } }));
+  return { ok: true, result: "needs-human-command", gate: PUBLISH_GATE, reason, humanCommand: approveCommand(root, PUBLISH_GATE) };
 }
 
 // A unit with no commits past its base has nothing to publish (D19): the gate is skipped and no approval is recorded.
@@ -711,6 +760,8 @@ function publishShown(root, ledger) {
     body: readFileSync(prBodyPath(root), "utf8"),
     lint: { ok: lint.ok, failures: lint.failures },
     coordination: draft.coordination ?? "no comment",
+    comment: draft.coordination ?? null,
+    drafterNotes: draft.drafter_notes ?? null,
     base,
     target,
     headSha,
@@ -755,7 +806,7 @@ function approved(ledger, gate, root) {
   }
   // The question's shown HEAD binds the answer here as it does in the tap: a commit since then is not approved.
   const shown = ledger.needsHuman?.gate === gate ? ledger.needsHuman.shown : null;
-  const binding = gate === PUBLISH_GATE ? refusing(() => publishBinding(root, ledger, shown)) : undefined;
+  const binding = gate !== PUBLISH_GATE ? undefined : rebaseOnlyUnit(root) ? rebaseBinding(root, shown) : refusing(() => publishBinding(root, ledger, shown));
   return repeatedAfter(contract, recordApproval(ledger, gate, gates, binding), gate, root);
 }
 
@@ -849,7 +900,9 @@ function humanCutTest(args) {
   const at = new Date().toISOString();
   const selectorFor = (id) => perTest[id]?.selector ?? selectorOf(planned.find(({ test_id: rowId }) => rowId === id));
   const shas = (id) => ({ ...(perTest[id]?.red?.sha ? { red: perTest[id].red.sha } : {}), ...(perTest[id]?.green?.sha ? { green: perTest[id].green.sha } : {}) });
-  const cuts = ids.map((id) => ({ id, reason: reason.trim(), at, selector: selectorFor(id), ...shas(id) }));
+  // A cut older test the task was to change stays in its file: the cut only means the task leaves it as it was.
+  const older = (id) => isExistingRow(planned.find(({ test_id: rowId }) => rowId === id));
+  const cuts = ids.map((id) => ({ id, reason: reason.trim(), at, selector: selectorFor(id), ...shas(id), ...(older(id) ? { existing: true } : {}) }));
   updateLedger(path, (current) => {
     const kept = Object.fromEntries(Object.entries(current.tests?.perTest ?? {}).filter(([id]) => !ids.includes(id)));
     return { ...current, tests: { ...current.tests, perTest: kept, cut: [...(current.tests?.cut ?? []), ...cuts] } };
@@ -962,10 +1015,44 @@ function acceptedConfig(root, path) {
   return accepted;
 }
 
+// The plan's real path under root, for a plan pb may read and write. The plan is the human's working document: pb writes
+// into it as the work goes (a task's tick at pb task end, a unit's PR: line at pb publish). Tracked by git, those writes
+// would be left uncommitted, and a dirty tree stops publish and the next unit, or would need commits the pull request
+// cannot carry (the PR: line is written after its head is pushed, and the base never gets it). So pb works only from a
+// plan git does not track, as docs/plans/ in pb's own repo, and refuses one it tracks before it writes anything. A plan
+// git does not track has no copy in a linked worktree: one only in the main checkout is named there.
+function checkedPlanFile(root, plan) {
+  let file;
+  try {
+    file = planFile(root, plan);
+  } catch (e) {
+    const main = e instanceof PlanRefused && / cannot be read: ENOENT$/.test(e.message) ? mainCheckoutHolding(root, plan) : null;
+    if (main !== null) throw new PlanRefused(`the plan ${plan} is not in this checkout (${realpathSync(root)}): it is in the main checkout ${main}, and a linked worktree has no copy of a plan git does not track. Run pb from ${main}; nothing was written`);
+    throw e;
+  }
+  if (tryGit(root, ["ls-files", "--error-unmatch", "--", plan]) !== null) {
+    throw new PlanRefused(`the plan ${plan} is tracked by git, and pb writes into it as the work goes (a task's tick, a unit's PR: line) where no commit of the pull request can carry it, so nothing was written. Keep the plan out of git, as docs/plans/ is: add ${plan} to .gitignore and run git rm --cached ${plan} (the file stays), commit that, then run the command again`);
+  }
+  return file;
+}
+
+// The main checkout of a linked worktree when it holds path, else null.
+function mainCheckoutHolding(root, path) {
+  const common = tryGit(root, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
+  if (common === null) return null;
+  const main = dirname(common);
+  try {
+    if (realpathSync(main) === realpathSync(root)) return null;
+  } catch {
+    return null;
+  }
+  return existsSync(join(main, path)) ? main : null;
+}
+
 // The repo toplevel, the plan's resolved path and its text, for the verbs that read a plan.
 function readPlan(plan) {
   const root = toplevel();
-  const realPlan = planFile(root, plan);
+  const realPlan = checkedPlanFile(root, plan);
   return { root, realPlan, text: readFileSync(realPlan, "utf8") };
 }
 
@@ -1021,6 +1108,14 @@ function answeredConfigWait(path) {
 // the gate refuses pb human from a model.
 function humanAnswer(args) {
   const [number, ...words] = args;
+  if (number === "settled" && words.length === 0) {
+    try {
+      return { ok: true, ...closeLikelySettledInUnit(toplevel()) };
+    } catch (e) {
+      if (e instanceof QuestionRefused) throw new Refusal(`${e.message}. Nothing was recorded.`);
+      throw e;
+    }
+  }
   if (!/^\d+$/.test(number ?? "") || words.length === 0) throw usageError("human answer");
   const n = Number(number);
   try {
@@ -1058,17 +1153,48 @@ function questionAdd(args) {
   const usage = usageLine("question add");
   const at = args.indexOf("--text");
   const text = at === -1 ? "" : args.slice(at + 1).join(" ").trim();
-  if (at !== 0 || text === "") throw new UsageError(usage);
+  const flags = at === -1 ? [] : args.slice(0, at);
+  const sameAs = flags.length === 2 && flags[0] === "--same-as" && /^\d+$/.test(flags[1]) ? Number(flags[1]) : null;
+  const asNew = flags.length === 1 && flags[0] === "--new";
+  if (at === -1 || text === "" || (flags.length > 0 && sameAs === null && !asNew)) throw new UsageError(usage);
   const root = toplevel();
-  const counted = (record) => ({ ok: true, added: true, open: openQuestions(record).count });
   const path = ledgerPathOf(root);
-  const task = existsSync(path) ? taskTitleOf(readLedger(path)) : "between tasks";
-  if (!existsSync(unitPathOf(root))) {
-    ensureRunRoot(root);
-    return counted(addPlanQuestion(root, { task: "the plan", ambiguity: text }));
-  }
-  deferQuestionsInUnit(root, { gate: "session", task, doubts: [{ step: "the session", ambiguity: text }] });
-  return counted(JSON.parse(readFileSync(unitPathOf(root), "utf8")));
+  const inUnit = existsSync(unitPathOf(root));
+  if (!inUnit) ensureRunRoot(root);
+  const file = inUnit ? unitPathOf(root) : planQuestionsPathOf(root);
+  const record = inUnit ? JSON.parse(readFileSync(file, "utf8")) : readPlanQuestions(root);
+  const question = inUnit
+    ? { gate: "session", task: existsSync(path) ? taskTitleOf(readLedger(path)) : "between tasks", step: "the session", ambiguity: text }
+    : { gate: "plan", task: "the plan", step: "the session", ambiguity: text };
+  if (sameAs !== null) return joinedAsSame(file, record, sameAs, question);
+  if (!asNew) refuseLikelyRepeat(repeatCandidates(record, question));
+  const added = addQuestions(record, { gate: question.gate, task: question.task, doubts: [{ step: question.step, ambiguity: text }] }, { joinRepeats: false });
+  writeJsonAtomic(file, added);
+  // Its number, as /pb-questions shows it: added always means stored in full.
+  const n = added.questions.findLastIndex((q) => q.ambiguity === text && q.gate === question.gate) + 1;
+  if (n === 0) throw new Error("the question was not stored");
+  return { ok: true, added: true, n, open: openQuestions(added).count };
+}
+
+// The session said the doubt is open question n asked again: n counts it, and keeps its words as a note.
+function joinedAsSame(file, record, n, question) {
+  const questions = Array.isArray(record.questions) ? record.questions : [];
+  const target = questions[n - 1];
+  if (target === undefined || typeof target.answer === "string") throw new Refusal(`there is no open question ${n}, so nothing was added: rerun with --same-as and the number of an open question, or with --new`);
+  const joined = { ...record, questions: questions.map((q, i) => (i === n - 1 ? askedAgain(q, question) : q)) };
+  writeJsonAtomic(file, joined);
+  return { ok: true, merged: true, n, open: openQuestions(joined).count };
+}
+
+// A doubt that may repeat an open question waits for the session to say which it is: pb never merges or adds on a guess.
+const QUOTE_MAX = 100;
+function refuseLikelyRepeat(candidates) {
+  if (candidates.length === 0) return;
+  const quoted = candidates.map(({ n, ambiguity }) => {
+    const line = String(ambiguity).replace(/\s+/g, " ").trim();
+    return `${n}: "${line.length > QUOTE_MAX ? `${line.slice(0, QUOTE_MAX - 1).trimEnd()}…` : line}"`;
+  });
+  throw new Refusal(`this doubt may repeat an open question, so nothing was added. It may be: ${quoted.join("; ")}. If it is one of them, rerun with --same-as <n> before --text; if it is a different doubt, rerun with --new before --text`);
 }
 
 // The config file's own object with the change made, checked as pb checks the file when it loads it. Throws a Refusal.
@@ -1110,15 +1236,22 @@ function configPropose(args) {
   if (!existsSync(join(root, ".pairingbuddy", "run"))) throw new Refusal(`no run or unit is open, so ${file} is not pinned: edit .pairingbuddy/${file} directly`);
   // git-config's old value is the one in force, a default included; test-config has no defaults.
   const current = file === "git-config.json" ? loadGitConfigOrRefuse(root) : JSON.parse(readFileSync(join(root, ".pairingbuddy", file), "utf8"));
-  const proposed = parsedValue(value);
+  const proposal = addProposal(root, file, key, parsedValue(value), reason, current);
+  return { ok: true, proposal, apply: proposal.lines.apply, refuse: proposal.lines.refuse, next: "Show the human the file, key, old and new value and the reason, with both lines. Then go on with the run on the config as it stands: nothing waits for their answer but the publish gate, and an applied change takes effect at the next check run" };
+}
+
+// A proposal on file's key, for the human to apply or refuse. One already pending with the same key and value stands.
+function addProposal(root, file, key, proposed, reason, current) {
   proposedFile(root, file, key, proposed); // refuses a change the file would not accept
   const proposals = readProposals(root);
+  const same = proposals.find((one) => one.status === "pending" && one.file === file && one.key === key && JSON.stringify(one.new) === JSON.stringify(proposed));
+  if (same !== undefined) return same;
   const n = proposals.length + 1;
   const typed = (action) => humanCommand(root, `config ${action} ${n}`);
   // The lines and the time ride on the record, so the views show the wait and what to type while it stands.
   const proposal = { n, file, key, old: valueAt(current, key) ?? null, new: proposed, reason, status: "pending", at: new Date().toISOString(), lines: { apply: typed("apply"), refuse: typed("refuse") } };
   writeProposals(root, [...proposals, proposal]);
-  return { ok: true, proposal, apply: typed("apply"), refuse: typed("refuse"), next: "Show the human the file, key, old and new value and the reason, with both lines. Then go on with the run on the config as it stands: nothing waits for their answer but the publish gate, and an applied change takes effect at the next check run" };
+  return proposal;
 }
 
 // pb human config apply|refuse <n>: the human's answer to proposal n. Apply writes the change and pins the new file in
@@ -1296,6 +1429,26 @@ async function suiteRecord(plans, root, stage) {
   return runRecord(plans, runs, stage);
 }
 
+// A run of many tests (the full suite, a step's check of the tests outside its own) believes a failing check only once
+// it fails again on the same tree: each failing plan whose failure would count runs once more, and what passed the second
+// time is listed as flaky (shared-node/flaky.mjs), not counted. A green suite runs once, and so does a failure that would
+// not count anyway (counts(run) false: the baseline's, a placeholder's), so a red that changes nothing costs no rerun.
+// tolerant: a runner that cannot start is a run that says so (pb's own check judges it), not a refusal.
+async function settledSuiteRecord(plans, root, stage, counts = () => true, { tolerant = false } = {}) {
+  const directory = resolveRunDirectory(root);
+  const run1 = (plan) => (tolerant ? tolerantRun(plan, directory) : runPlan(plan, directory));
+  const runs = [];
+  for (const plan of plans) runs.push(await run1(plan));
+  for (const [i, run] of runs.entries()) {
+    if (typeof run.cannotRun === "string") continue;
+    if ((run.exitCode !== 0 || run.timedOut) && counts(run)) runs[i] = settleFlaky(run, await run1(plans[i]));
+  }
+  return runRecord(plans, runs, stage);
+}
+
+// A full run's failure counts unless the task's baseline already had it.
+const notInBaseline = (baseline) => (run) => !excusedByBaseline(run, baseline);
+
 // Which run: null for the selected tests, "full" for the full suite, "baseline" for the full suite before the task changed anything.
 function runKind(args) {
   if (args.length === 0) return null;
@@ -1320,11 +1473,16 @@ async function runTests(args) {
   const directory = resolveRunDirectory(root);
   const { key, plans, selection } = testPlans(kind, readTestConfig(root, configHash), root, stage, directory);
   const head = headOf(directory);
-  const run = { ...(await suiteRecord(plans, root, stage)), ...selection, head };
+  // A full run also records the tree it ran on, so a later commit of exactly that tree keeps the run (assertGreenRunStands).
+  const tree = kind === "full" ? workingTreeOf(directory) : null;
+  const run = { ...(await (kind === null ? suiteRecord(plans, root, stage) : settledSuiteRecord(plans, root, stage, kind === "full" ? notInBaseline(tests?.baseline) : undefined))), ...selection, head, ...(tree === null ? {} : { tree }) };
   const record = kind === "full" ? judgedRecord(run, tests?.baseline) : run;
   updateLedger(path, (ledger) => ({ ...ledger, tests: { ...ledger.tests, [key]: record } }));
+  // The first use of the config: whether each runner names its failing tests, kept, with a reporter proposed for one that
+  // does not (a RED it cannot judge then stands on its failing exit, with advice to set the reporter).
+  const unnamed = kind === null ? [] : keptRunnerNamings(root, configHash, run.runs ?? []);
   // The baseline says up front what already fails, a runner that could not start named broken, so it is seen once at task start.
-  return { ok: true, key, ...record, ...(kind === "baseline" ? { alreadyFailing: baselineFailures(record) } : {}) };
+  return { ok: true, key, ...record, ...(kind === "baseline" ? { alreadyFailing: baselineFailures(record) } : {}), ...(unnamed.length === 0 ? {} : { runnersNameNoTest: unnamed }) };
 }
 
 function parseCheckpoint(args) {
@@ -1340,7 +1498,7 @@ function parseCheckpoint(args) {
 async function requirePassingTests(root, path, { configHash, stage, tests }) {
   const directory = resolveRunDirectory(root);
   const plans = fullSuitePlans(readTestConfig(root, configHash), directory);
-  const record = judgedRecord(await suiteRecord(plans, root, stage), tests?.baseline);
+  const record = judgedRecord(await settledSuiteRecord(plans, root, stage, notInBaseline(tests?.baseline)), tests?.baseline);
   updateLedger(path, (ledger) => ({ ...ledger, tests: { ...ledger.tests, checkpoint: record } }));
   if (!record.passed) throw new Refusal(`the tests failed, so nothing was committed. ${cutTestsCause(directory, { tests })}${failedRunsText(record.runs)}`);
 }
@@ -1371,29 +1529,10 @@ function orStop(path, { step, key }, code, action) {
   }
 }
 
-// A test that passes at RED before any code: no retry can change that, so the run stops at once and says what happened
-// and what the human can do. Only a current key raises it, as in orStop.
-function stopRedPasses({ step, key, path, root }, id, run) {
-  const detail = `test ${id} already passes, before any code was written, so its RED proves nothing, and no retry can change that: what it checks is already there. Its run: ${runSummary(run.excerpt, run.exitCode)}.`;
-  const options = [
-    `Cut it, if the code already does what it checks: type ${humanCommand(root, `cut-test ${id} --reason '<why>'`)}, then tell the session to go on.`,
-    "Keep it as a regression guard: tell the session to run it after a test that fails first, so it passes as covered.",
-    "Or the test is wrong: tell the session what it should check, so it fails before the code.",
-  ];
-  updateLedger(path, (ledger) => {
-    assertCurrentKey(step, key, ledger);
-    const asked = withPerTest(ledger, id, { ...perTestOf(ledger, id), humanAsked: true });
-    return { ...asked, stop: { reason: detail, seq: ledger.seq + 1, code: RED_PASSES, why: `${id} passed before any code`, detail, options, output: excerptTail(run.excerpt).trim() } };
-  });
-  throw new Refusal(`the run stopped: ${detail}`);
-}
-
-// No human answers: the auto policy the gate recorded, Solo, or claude -p. A stop there waits forever.
-const noHumanToAsk = (ledger) => ledger.policy?.mode === "auto" || noHumanAnswers();
-
-// With no human, a test that passes before any code goes back to its writer once, with the evidence: a first try often
-// checks what is already there. The pass is counted on the test's record, so a second one is kept as a regression guard.
-function redPassesWithNoHuman({ step, key, path }, id, run) {
+// A test that passes before any code goes back to its writer once, with the evidence: a first try often checks what is
+// already there. The pass is counted on the test's record, so a second one is kept as a regression guard, which the
+// task's end names. It never stops the run: whether to keep it is the human's to say at the task's end.
+function redPassesOnce({ step, key, path }, id, run) {
   updateLedger(path, (ledger) => {
     assertCurrentKey(step, key, ledger);
     return withPerTest(ledger, id, { ...perTestOf(ledger, id), prePasses: (perTestOf(ledger, id).prePasses ?? 0) + 1 });
@@ -1426,9 +1565,75 @@ function recordCheckpoint(path, record, withEvidence = (ledger) => ledger) {
   if (orphaned !== null) throw new Refusal(`${record.committed ? `commit ${record.sha} landed, and it is no evidence: ` : ""}${orphaned.message}`);
 }
 
-function planFor({ step, key, root, directory, path, ledger }, scope = null) {
-  const alreadyCommitted = (ledger.checkpoints ?? []).some((record) => record.key === key && record.committed);
-  return orStop(path, { step, key }, COMMIT_PLAN_UNUSABLE, () => planCommit(directory, artifactsDirOf(root), step, key, { alreadyCommitted, taskType: ledger.taskType, scope }));
+const keyCommitted = (ledger, key) => (ledger.checkpoints ?? []).some((record) => record.key === key && record.committed);
+
+// Whether a row's test is still as the placeholders step wrote it: its file was last changed by a placeholders commit (or
+// is not committed at all), and is unchanged in the tree since.
+function stillPlaceholder(root, ledger, row) {
+  const directory = resolveRunDirectory(root);
+  // An older test the task changes has no placeholder: it is still as the placeholders step left it while its own lines
+  // are as they were before the task.
+  if (isExistingRow(row)) return !existingTestChanged(root, ledger, row);
+  if (!placeholderStillIn(root, row)) return false;
+  const last = tryGit(directory, ["log", "-1", "--format=%H", "--", row.test_file]);
+  if (last === null || last === "") return true;
+  if (tryGit(directory, ["diff", "--quiet", "HEAD", "--", row.test_file]) === null) return false;
+  return (ledger.checkpoints ?? []).some(({ step, sha }) => step === "placeholders" && sha === last);
+}
+
+// Whether an older test the task changes differs, in its own lines, from what it was before the task.
+function existingTestChanged(root, ledger, row) {
+  const directory = resolveRunDirectory(root);
+  const before = fileAtCommit(directory, placeholdersBase({ directory, ledger }), row.test_file);
+  if (before === null) return true;
+  let now = null;
+  try {
+    now = readFileSync(join(directory, row.test_file), "utf8");
+  } catch {
+    return true;
+  }
+  return testBlockOf(before, row.test_function) !== testBlockOf(now, row.test_function);
+}
+
+// A RED that changed nothing leaves the test as the placeholders, or the RED before a send-back, wrote it: its failure
+// proves nothing about the change, and GREEN would chase it. Only a repeat of a key that committed has nothing to change.
+const redChangedNothing = (id, row) =>
+  isExistingRow(row)
+    ? `test ${id} changed nothing at RED, so the older test ${row.test_function} in ${row.test_file} still checks what it checked before the task: change it, keeping its name, so it checks what its test case describes, and list the file. If something only another step or the human can change blocks it, say what in ambiguity. Nothing was committed`
+    : `test ${id} changed nothing at RED, so it is still the placeholder or the test GREEN could not pass, and its failure proves nothing: write the real test in ${row.test_file} and list it. If something only another step or the human can change blocks it, say what in ambiguity. Nothing was committed`;
+
+// One RED per test case: a RED that changes another test of the task still waiting for its cycle (its placeholder, or
+// an older test the task changes) takes that test's own RED away from it, and the check of the tests outside the step
+// cannot tell its failure from a break. pb's own build, Rework 1 in T11w (2026-12-08): RED for no-second-defaults-table
+// also rewrote the older schema test, another test case. Each RED changes only its own test.
+function assertOwnTestOnly(context, config, row, paths) {
+  const { root, directory, ledger } = context;
+  const others = testRows(config, artifactsDirOf(root), ledger.stage, ledger.tests?.renamed).filter((other) => other.test_id !== row.test_id && paths.includes(other.test_file) && !isClosedCycle(perTestOf(ledger, other.test_id)));
+  const changed = others.filter((other) => {
+    const before = fileAtCommit(directory, "HEAD", other.test_file);
+    const block = before === null ? null : testBlockOf(before, other.test_function);
+    if (block === null) return false;
+    let now = "";
+    try {
+      now = readFileSync(join(directory, other.test_file), "utf8");
+    } catch {
+      return true;
+    }
+    return testBlockOf(now, other.test_function) !== block;
+  });
+  if (changed.length === 0) return;
+  const names = changed.map((other) => `test ${other.test_id} (${other.test_function} in ${other.test_file})`).join(", ");
+  advise(context, `test ${row.test_id}'s RED also changed ${names}, ${changed.length === 1 ? "another test" : "other tests"} of this task with ${changed.length === 1 ? "its" : "their"} own RED still to come, so nothing was committed. Change only ${row.test_function} in ${row.test_file}, and leave ${changed.length === 1 ? "that test" : "those tests"} as ${changed.length === 1 ? "it was" : "they were"}: ${changed.length === 1 ? "its" : "their"} own RED changes ${changed.length === 1 ? "it" : "them"}`);
+}
+
+// The step's own checks come first, so their refusals (and the recoveries some of them start) stand as they were; then
+// a change of the run no step listed is put away.
+function planFor(context, scope = null) {
+  const { step, key, root, directory, path, ledger } = context;
+  const alreadyCommitted = keyCommitted(ledger, key);
+  const plan = orStop(path, { step, key }, COMMIT_PLAN_UNUSABLE, () => planCommit(directory, artifactsDirOf(root), step, key, { alreadyCommitted, taskType: ledger.taskType, scope }));
+  putAwayUnlisted(context);
+  return plan;
 }
 
 function noChange({ step, key, path, record }, withEvidence) {
@@ -1446,6 +1651,18 @@ function hookRefusalOfFix(directory, path, key, commit) {
     execFileSync("git", ["reset", "-q"], { cwd: directory, stdio: ["ignore", "pipe", "pipe"] });
     updateLedger(path, (ledger) => ({ ...ledger, fixes: { rollbacks: [], ...ledger.fixes, hookRefusals: [...(ledger.fixes?.hookRefusals ?? []), { key, output: e.output }] } }));
     throw new Refusal(`the commit hook refused the fix, so nothing was committed: ${e.output}`);
+  }
+}
+
+// Any other step's change the commit hook refused is its agent's miss too: nothing stays staged, the change stays in the
+// tree, and the step is refused with the hook's words, so the next try fixes what the hook names.
+function hookRefusalOfStep(directory, step, commit) {
+  try {
+    return commit();
+  } catch (e) {
+    if (!(e instanceof CommitHookRefused)) throw e;
+    execFileSync("git", ["reset", "-q"], { cwd: directory, stdio: ["ignore", "pipe", "pipe"] });
+    throw new Refusal(`the commit hook refused step ${step}, so nothing was committed. Fix what it names in the files you changed: ${e.output}`);
   }
 }
 
@@ -1477,7 +1694,7 @@ function returnRefusalOfFix({ directory, path, key }, plan) {
 // The attempt can end while the tests run, so that is looked at again here.
 function commitPlan({ step, key, directory, path, branch, record }, plan, head, evidenceFor) {
   assertCommitAllowed(step, key, readLedger(path));
-  const commit = () => (step === "fix" ? hookRefusalOfFix(directory, path, key, () => commitPaths(directory, { ...plan, branch, head })) : commitPaths(directory, { ...plan, branch, head }));
+  const commit = () => (step === "fix" ? hookRefusalOfFix(directory, path, key, () => commitPaths(directory, { ...plan, branch, head })) : hookRefusalOfStep(directory, step, () => commitPaths(directory, { ...plan, branch, head })));
   const { sha, hookRetried } = orStop(path, { step, key }, COMMIT_FAILED, commit);
   recordCheckpoint(path, { step, key, committed: true, sha, ...record }, evidenceFor?.(sha));
   return { ok: true, step, key, committed: true, sha, message: plan.message, paths: plan.paths, hookRetried };
@@ -1487,12 +1704,14 @@ function commitPlan({ step, key, directory, path, branch, record }, plan, head, 
 function scopeFor({ step, key, root, ledger }) {
   if (!typesByPaths(step)) return null;
   const config = readTestConfig(root, ledger.configHash);
-  return { testDirectories: Object.values(config.runners).map(({ test_directory: directory }) => directory), role: parseKey(key).role };
+  return { testDirectories: allTestDirectories(config), role: parseKey(key).role };
 }
 
 // A step with no change runs no test. The tests run code in the repo, so what they could change is looked at again
 // before the commit.
 async function suiteCheckpoint(context) {
+  // A fix that already ran red keeps its verdict whatever the tree holds now, so it is refused before anything else.
+  if (context.step === "fix" && (context.ledger.tests?.redFixes ?? []).includes(context.key)) await fixJudgedOnce(context, async () => {});
   const plan = context.step === "fix" ? returnRefusalOfFix(context, () => planFor(context, scopeFor(context))) : planFor(context, scopeFor(context));
   if (plan === null) return noChange(context);
   const head = headOf(context.directory);
@@ -1530,12 +1749,21 @@ function assertSelectable(config, rows) {
   if (row !== undefined) throw new CheckpointStopped(`runner ${row.runner_id} has no selector_template in test-config.json, so RED cannot speak for one test. Tell the human, who owns that file. pb stage fail clears this`);
 }
 
+// Every runner's test folder: a test step may change any of them. A repo's list of test files (tests/js_suite.py names the
+// JS files pytest runs) can sit in another runner's folder than the test it lists, and refusing it there left it
+// uncommitted (Task 115d, 2026-12-01).
+// Each row's runner is checked first, so a row naming no runner of the config is refused as before.
+function allTestDirectories(config, rows = []) {
+  for (const row of rows) testDirectoryOf(config, row);
+  return [...new Set(Object.values(config.runners).map(({ test_directory: directory }) => directory))];
+}
+
 function checkedRows({ step, key, root, path, ledger }) {
   const config = readTestConfig(root, ledger.configHash);
   const rows = testRows(config, artifactsDirOf(root), ledger.stage, ledger.tests?.renamed);
   assertRowsKept(rows, ledger, root);
   orStop(path, { step, key }, NO_SELECTOR_TEMPLATE, () => assertSelectable(config, rows));
-  return { rows, testDirectories: [...new Set(rows.map((row) => testDirectoryOf(config, row)))] };
+  return { rows, testDirectories: allTestDirectories(config, rows) };
 }
 
 // The commit before this task's first placeholders, so a re-run does not find its own placeholders there.
@@ -1544,47 +1772,114 @@ function placeholdersBase({ directory, ledger }) {
   return first?.base ?? headOf(directory);
 }
 
-const escapedPattern = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-// pytest's class path names the test by its last part.
-function isDefinedIn(text, testFunction) {
-  const name = String(testFunction).split("::").at(-1);
-  return new RegExp(`(?<![\\w$])${escapedPattern(name)}(?![\\w$])`).test(text);
+// Each row's name as its file spells it, letter case included: one that differs in case only selects nothing.
+function assertNamesAsDeclared(context, rows) {
+  const { directory } = context;
+  for (const row of rows) {
+    let text;
+    try {
+      text = readFileSync(join(directory, row.test_file), "utf8");
+    } catch {
+      continue;
+    }
+    const spelled = caseOnlySpelling(text, row.test_function);
+    if (spelled !== null) return advise(context, caseMismatchText(row, spelled));
+  }
 }
 
-// A test already in the file passes at its first RED, so RED could only refuse it as one that proves nothing.
-function assertRowsNew(root, base, rows) {
+// A test already in the file passes at its first RED, so RED could only refuse it as one that proves nothing. A row that
+// says existing is the exception: an older test the task changes, whose RED changes it (assertExistingRows).
+const isExistingRow = (row) => row?.existing === true;
+
+function assertRowsNew(context, base, rows) {
+  const { directory } = context;
   if (base === null) return;
-  const row = rows.find(({ test_file, test_function }) => {
-    const text = fileAtCommit(root, base, test_file);
+  const row = rows.filter((one) => !isExistingRow(one)).find(({ test_file, test_function }) => {
+    const text = fileAtCommit(directory, base, test_file);
     return text !== null && isDefinedIn(text, test_function);
   });
-  if (row !== undefined) throw new Refusal(`${row.test_function} (test ${row.test_id}) is already in ${row.test_file} at ${base.slice(0, 12)}, the commit before the placeholders, so it passes before any GREEN and proves nothing. List only the tests you create`);
+  if (row !== undefined) advise(context, `${row.test_function} (test ${row.test_id}) is already in ${row.test_file} at ${base.slice(0, 12)}, the commit before the placeholders, so it passes before any GREEN and proves nothing. List only the tests you create`);
 }
+
+// ---------- older tests a task changes ----------
+
+// The scenarios' test cases, from the standing scenarios return, or none when there is none to read.
+function scenarioCases(root, ledger) {
+  const dir = artifactsDirOf(root);
+  const key = standingScenariosKey(dir, ledger);
+  if (key === null) return [];
+  try {
+    const read = JSON.parse(readFileSync(join(dir, `${key}.json`), "utf8"));
+    return (Array.isArray(read?.scenarios) ? read.scenarios : []).flatMap(({ test_cases: cases }) => (Array.isArray(cases) ? cases : []));
+  } catch {
+    return [];
+  }
+}
+
+// The older tests the scenarios' test cases change: named by the case (existing_test), or read from its id or words
+// ("the older test X") against the test files as they were at base. A scenarios return written before existing_test
+// existed maps the same way, so a run already past its scenarios needs no new ones.
+function existingTestsOfTask(root, ledger, config, base) {
+  const directory = resolveRunDirectory(root);
+  const cases = scenarioCases(root, ledger);
+  if (cases.length === 0 || base === null) return [];
+  const names = namesOfCases(cases);
+  const folders = [...new Set(Object.keys(config.runners).map((id) => testDirectoryOf(config, { runner_id: id })))];
+  const grep = tryGit(directory, ["grep", "-l", "-F", ...names.flatMap((name) => ["-e", name]), base, "--", ...folders]);
+  const isTestFile = isTestFileOf(config);
+  const testFiles = (grep ?? "").split("\n").filter(Boolean).map((line) => line.slice(base.length + 1)).filter(isTestFile);
+  return existingTestsOfCases(cases, { testFiles, readAtBase: (file) => fileAtCommit(directory, base, file) });
+}
+
+// Every row that says existing names a test its file declared before the task; every test case that changes an older
+// test has such a row, naming it. pb's own build, Rework 1 in T11w (2026-12-08): the placeholders step could list only
+// tests it created, so the two older tests the human's answer changed were no test of the task, and every RED that
+// changed them was refused for breaking tests that were not the task's.
+function assertExistingRows(context, config, base, rows) {
+  const { root, directory, ledger } = context;
+  if (base === null) return;
+  for (const row of rows.filter(isExistingRow)) {
+    const text = fileAtCommit(directory, base, row.test_file);
+    if (text === null || !isDefinedIn(text, row.test_function)) return advise(context, `test ${row.test_id} says existing, but ${row.test_file} had no test ${row.test_function} at ${base.slice(0, 12)}, the commit before the placeholders, so it is no older test. Name the older test exactly as its file declares it, or make it a new test with a placeholder and no existing`);
+  }
+  const same = (file, name) => (selector) => selector?.test_file === file && lastNameOf(selector?.test_function) === lastNameOf(name);
+  // An older test the human cut is off the task: it needs no row.
+  const cut = (Array.isArray(ledger.tests?.cut) ? ledger.tests.cut : []).map(({ selector }) => selector);
+  const missing = existingTestsOfTask(root, ledger, config, base).filter(({ test_file: file, test_function: name }) => !rows.some((row) => isExistingRow(row) && same(file, name)(row)) && !cut.some(same(file, name)));
+  if (missing.length === 0) return;
+  const lines = missing.map(({ test_case_id: caseId, test_file: file, test_function: name, said }) => `test case ${caseId} changes the older test ${name} in ${file} (${said ? "its existing_test names it" : "the scenarios name it"}): add the row {"test_id": "<id>", "test_case_id": "${caseId}", "scenario_id": "<its scenario>", "runner_id": "<runner of ${file}>", "test_file": "${file}", "test_function": "${name}", "existing": true}`);
+  advise(context, `${missing.length === 1 ? "a test case changes an older test" : "test cases change older tests"} with no row for ${missing.length === 1 ? "it" : "them"}, so nothing was committed. ${lines.join("; ")}. Write no placeholder for such a test and no new test beside it: its RED changes the older test, and the task owns it from now on`);
+}
+
+const lastNameOf = (name) => String(name).split("::").at(-1);
 
 // The tests the human cut whose code is still in the working tree: a placeholder left behind fails the full suite later,
 // where the fix that meets it is refused for a failure it did not cause. pb finds each by name in its file, as it does a
 // test already there (isDefinedIn): a file or name that is gone selects nothing.
 function cutTestsPresent(root, ledger) {
+  const directory = resolveRunDirectory(root);
   const cuts = Array.isArray(ledger.tests?.cut) ? ledger.tests.cut : [];
-  return cuts.filter(({ selector }) => {
+  return cuts.filter(({ selector, existing }) => {
     if (typeof selector?.test_file !== "string" || typeof selector?.test_function !== "string") return false;
+    // An older test the task was to change stays: it is "still there" only while it differs from before the task.
+    if (existing === true) return existingTestChanged(root, ledger, { ...selector, existing: true });
     try {
-      return isDefinedIn(readFileSync(join(root, selector.test_file), "utf8"), selector.test_function);
+      return isDefinedIn(readFileSync(join(directory, selector.test_file), "utf8"), selector.test_function);
     } catch {
       return false;
     }
   });
 }
 
-// What a stage hands the agent that takes a cut test out: the test and where it is.
-const cutTestRows = (root, ledger) => cutTestsPresent(root, ledger).map(({ id, selector }) => ({ id, test_file: selector.test_file, test_function: selector.test_function }));
+// What a stage hands the agent that takes a cut test out: the test and where it is. An older test the task was to change
+// is put back as it was before the task (restore), not taken out.
+const cutTestRows = (root, ledger) => cutTestsPresent(root, ledger).map(({ id, selector, existing }) => ({ id, test_file: selector.test_file, test_function: selector.test_function, ...(existing === true ? { restore: true } : {}) }));
 
-const cutTestsText = (present) => present.map(({ id, selector }) => `test ${id} (${selector.test_function}) is still in ${selector.test_file}`).join("; ");
+const cutTestsText = (present) => present.map(({ id, selector, existing }) => (existing === true ? `test ${id} (${selector.test_function}) in ${selector.test_file} is changed from before the task: put it back as it was` : `test ${id} (${selector.test_function}) is still in ${selector.test_file}`)).join("; ");
 
-function assertCutTestsGone(root, ledger) {
-  const present = cutTestsPresent(root, ledger);
-  if (present.length > 0) throw new Refusal(`the human cut ${present.length === 1 ? "a test" : "tests"} whose code is still there: ${cutTestsText(present)}. Remove ${present.length === 1 ? "its" : "their"} code from the file, and nothing else, and list the file as changed: a placeholder left there fails the full suite later`);
+function assertCutTestsGone(context, refuse = (text) => { throw new Refusal(text); }) {
+  const present = cutTestsPresent(context.root, context.ledger);
+  if (present.length > 0) refuse(`the human cut ${present.length === 1 ? "a test" : "tests"} whose code is still there: ${cutTestsText(present)}. Remove ${present.length === 1 ? "its" : "their"} code from the file, and nothing else, and list the file as changed: a placeholder left there fails the full suite later`);
 }
 
 // Every cut whose code is gone carries the commit that took it out, or null when it was never in the tree.
@@ -1596,22 +1891,32 @@ const withCutsRemoved = (root, sha) => (ledger) => {
 };
 
 // A cut test left in its file, taken out by a tests fixer: no test runs, since the full suite after it proves the rest.
-function cutCheckpoint(context) {
-  assertCutTestsGone(context.directory, context.ledger);
+// No check of the task's closed tests here: a red the build left would refuse the removal for a failure it did not
+// cause. The safety net's full suite right after (suiteRed) catches a test the removal broke, and reruns the build.
+async function cutCheckpoint(context) {
+  assertCutTestsGone(context);
   const config = readTestConfig(context.root, context.ledger.configHash);
-  const plan = planFor(context, { testDirectories: Object.values(config.runners).map(({ test_directory: directory }) => directory) });
+  const plan = planFor(context, { testDirectories: allTestDirectories(config) });
   if (plan === null) return noChange(context, withCutsRemoved(context.directory, null));
   return commitPlan(context, plan, headOf(context.directory), (sha) => withCutsRemoved(context.directory, sha));
 }
 
-function placeholdersCheckpoint(context) {
-  assertCutTestsGone(context.directory, context.ledger);
+// No check of the closed tests here: a build sent back to mend a red one starts with placeholders, and the check would
+// refuse them for that red. The build's finish runs every closed test again (pb tdd recheck) and catches a break here.
+async function placeholdersCheckpoint(context) {
+  assertCutTestsGone(context, (text) => advise(context, text));
   const scope = checkedRows(context);
   const base = placeholdersBase(context);
-  assertRowsNew(context.directory, base, scope.rows);
+  assertRowsNew(context, base, scope.rows);
+  assertNamesAsDeclared(context, scope.rows);
+  assertExistingRows(context, readTestConfig(context.root, context.ledger.configHash), base, scope.rows);
   const recorded = { ...context, record: { base } };
   const plan = planFor(context, scope);
-  return plan === null ? noChange(recorded) : commitPlan(recorded, plan, headOf(context.directory));
+  const done = plan === null ? noChange(recorded) : commitPlan(recorded, plan, headOf(context.directory));
+  // A row this step moved (a new file for its test) no longer carries the records made on its old one: pb drops them
+  // here and names them, so the build cycles the test again.
+  const healed = healStaleRecords(context.root, context.path, scope.rows.filter(({ test_id: id }) => cutTestOf(context.ledger, id) === undefined));
+  return healed.length === 0 ? done : { ...done, healed };
 }
 
 function assertCycleOrder(step, id, { red, green, covered }) {
@@ -1677,8 +1982,7 @@ function earliestGreen({ tests: { perTest = {} }, commits }) {
 
 const coveredBy = (step, run, ledger) => (step === "red" && run.exitCode === 0 ? earliestGreen(ledger) : null);
 
-// guard: "no-human" marks a test kept as a regression guard because nobody was there to decide (redPassesWithNoHuman);
-// "human" one the human was stopped for (stopRedPasses) and let the run go on past, so keeping it was their answer.
+// guard: "no-human" marks a test kept as a regression guard because it passed before any code twice (redPassesOnce).
 const withCovered = (id, { exitCodes, timedOut, excerpt, head }, after, guard = null) => (sha) => (ledger) => {
   const entry = perTestOf(ledger, id);
   const covered = { stage: ledger.stage.name, attempt: ledger.stage.attempt, done: true, exitCodes, timedOut, excerpt, head, sha: sha ?? entry.covered?.sha ?? null, after, ...(guard === null ? {} : { guard }) };
@@ -1686,15 +1990,80 @@ const withCovered = (id, { exitCodes, timedOut, excerpt, head }, after, guard = 
 };
 
 const GUARD_REASONS = {
-  "no-human": "it passed before any code twice, and no human was there to decide",
-  human: "kept as a regression guard: your choice, after its stop showed it passed before any code",
+  "no-human": "it passed before any code twice, so pb kept it as a regression guard: cut it if it checks nothing new",
+  // Nothing was written: existing tests already check the case, and pb ran them (existingCoveredCheckpoint).
+  existing: "nothing to write: existing tests already cover it",
+};
+
+const guardReason = (covered) => {
+  if (covered.guard !== "existing") return GUARD_REASONS[covered.guard];
+  const names = (Array.isArray(covered.existing) ? covered.existing : []).map(({ test_function: name, test_file: file }) => `${name} in ${file}`).join(", ");
+  return `${GUARD_REASONS.existing} (${names}), and pb ran them`;
 };
 
 // Kept and committed as a test, with its GREEN skipped: the human sees it in the report and pb status.
-function coveredCheckpoint(context, plan, head, id, record, after, guard = null) {
+// A covered test commits its test file too, so the tests closed before it must still pass, as at any RED.
+async function coveredCheckpoint(context, config, plan, head, id, record, after, guard = null) {
+  await requireEarlierTestsPass(context, config, id, "red");
   const evidence = withCovered(id, record, after, guard);
-  const done = plan === null ? noChange(context, evidence()) : commitPlan(context, plan, head, evidence);
+  // Nothing to commit: the commit it passed on stands as its record, so a covered test always names one.
+  const done = plan === null ? noChange(context, evidence(head)) : commitPlan(context, plan, head, evidence);
   return { ...done, outcome: "covered", after };
+}
+
+// RED's agent may find nothing to write: the behaviour is already there and existing tests check it (a rebase, a test an
+// earlier change wrote). Its return names those tests in already_covered. Only a return that says so takes that path.
+function alreadyCoveredClaim(root, key) {
+  try {
+    const claim = JSON.parse(readFileSync(join(artifactsDirOf(root), `${key}.json`), "utf8"))?.already_covered;
+    return claim === undefined || claim === null ? null : claim;
+  } catch {
+    return null;
+  }
+}
+
+// The placeholder is still in its file while the file names its test function.
+function placeholderStillIn(root, row) {
+  const directory = resolveRunDirectory(root);
+  try {
+    return new RegExp(`\\b${row.test_function.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(readFileSync(join(directory, row.test_file), "utf8"));
+  } catch {
+    return false;
+  }
+}
+
+// The claim stands only on pb's own run: every existing test it names runs and passes, and the placeholder is out of its
+// file. Then the test is covered by them (guard "existing"), its GREEN is skipped, and the placeholder's removal commits.
+async function existingCoveredCheckpoint(context, config, row, claim) {
+  const { root, directory, ledger } = context;
+  const id = row.test_id;
+  const existing = Array.isArray(claim.existing_tests) ? claim.existing_tests.filter((t) => typeof t?.test_file === "string" && typeof t?.test_function === "string") : [];
+  if (isExistingRow(row)) throw new Refusal(`test ${id} is the older test ${row.test_function} in ${row.test_file}, which this task changes, so other tests cannot stand for it and it has no placeholder to take out. Leave already_covered out: change the test at RED so it checks what its test case describes. Nothing was committed`);
+  if (existing.length === 0 || typeof claim.reason !== "string" || claim.reason.trim() === "") {
+    throw new Refusal(`test ${id} says it is already covered, but already_covered names no existing test (test_file and test_function) or gives no reason, so nothing was committed`);
+  }
+  if (placeholderStillIn(root, row)) throw new Refusal(`test ${id} says it is already covered, but its placeholder ${row.test_function} is still in ${row.test_file}. Take the placeholder out and list the file, so nothing was committed`);
+  const rows = existing.map((t, i) => ({ ...row, test_id: `${id}~existing${i + 1}`, test_file: t.test_file, test_function: t.test_function }));
+  assertNamesAsDeclared(context, rows);
+  const plans = rows.map((r) => testPlan(config, r));
+  const head = headOf(directory);
+  const ran = await suiteRecord(plans, root, ledger.stage);
+  const none = ran.runs.map((run, i) => ranNoTest(plans[i], run, rows[i])).map((why, i) => (why === null ? null : `${existing[i].test_function} in ${existing[i].test_file} ran no test: ${why}`)).filter(Boolean);
+  const record = { exitCodes: ran.runs.map(({ exitCode }) => exitCode), timedOut: ran.runs.some(({ timedOut }) => timedOut), excerpt: ran.runs.map(({ excerpt }) => excerpt).join("\n").slice(-EXCERPT_TAIL), head };
+  if (!ran.passed || none.length > 0) {
+    recordCycleRun(context, row, { ...record, passed: false });
+    throw new Refusal(`test ${id} says it is already covered, but the existing tests it names do not pass, so nothing was committed. ${[failedRunsText(ran.runs, rows), ...none].filter(Boolean).join("\n\n")}`);
+  }
+  recordCycleRun(context, row, { ...record, passed: true });
+  await requireEarlierTestsPass(context, config, id, "red");
+  const plan = planFor(context, { testDirectories: allTestDirectories(config, [row]), testFile: row.test_file });
+  const evidence = (sha) => (current) => {
+    const withIt = withCovered(id, record, null, "existing")(sha)(current);
+    const entry = perTestOf(withIt, id);
+    return withPerTest(withIt, id, { ...entry, covered: { ...entry.covered, existing, reason: claim.reason } });
+  };
+  const done = plan === null ? noChange(context, evidence(head)) : commitPlan(context, plan, head, evidence);
+  return { ...done, outcome: "covered", after: null };
 }
 
 // The run decides, and the key decides what runs. Nothing a caller says reaches the selection.
@@ -1704,63 +2073,386 @@ async function cycleCheckpoint(context) {
   const config = readTestConfig(root, ledger.configHash);
   const row = selectedRow(context, config, id);
   assertCycleOrder(step, id, perTestOf(ledger, id));
+  const claim = step === "red" ? alreadyCoveredClaim(root, key) : null;
+  if (claim !== null) return existingCoveredCheckpoint(context, config, row, claim);
   const test = testPlan(config, row);
-  const plan = planFor(context, { testDirectories: [testDirectoryOf(config, row)], testFile: row.test_file });
+  const plan = cyclePlan(context, config, row);
+  if (step === "red" && plan !== null) assertOwnTestOnly(context, config, row, plan.paths);
   const head = headOf(directory);
-  const run = await runPlan(test, directory);
+  let run = await runPlan(test, directory);
   const none = ranNoTest(test, run, row);
   if (none !== null) {
     recordCycleRun(context, row, { ...cycleRun(run, false), head });
     throw new Refusal(`test ${id} ran no test: ${none}, so nothing was committed. Check its test_function and test_file in the tests artifact against the test as written`);
   }
-  const passed = meetsStep(step, test, run);
-  const record = { ...cycleRun(run, passed), head };
+  const judged = await judgedCycleRun(context, config, row, step, test, run, head);
+  run = judged.run ?? run;
+  const passed = judged.passed ?? meetsStep(step, test, run);
+  const said = step === "green" ? saidText(readReturnOf(root, key).ambiguity) : "";
+  const record = { ...cycleRun(run, passed), head, ...(said === "" ? {} : { ambiguity: said }), ...(judged.fileRun === undefined ? {} : { fileRun: judged.fileRun }) };
   recordCycleRun(context, row, record);
   const after = passed ? null : coveredBy(step, run, ledger);
-  if (after !== null) return coveredCheckpoint(context, plan, head, id, record, after);
+  if (after !== null) return coveredCheckpoint(context, config, plan, head, id, record, after);
   if (step === "red" && run.exitCode === 0) {
-    if (noHumanToAsk(ledger) && perTestOf(ledger, id).humanAsked === true) return coveredCheckpoint(context, plan, head, id, record, null, "human");
-    if (noHumanToAsk(ledger) && (perTestOf(ledger, id).prePasses ?? 0) > 0) return coveredCheckpoint(context, plan, head, id, record, null, "no-human");
-    if (noHumanToAsk(ledger)) redPassesWithNoHuman(context, id, run);
-    stopRedPasses(context, id, run);
+    if ((perTestOf(ledger, id).prePasses ?? 0) > 0) return coveredCheckpoint(context, config, plan, head, id, record, null, "no-human");
+    redPassesOnce(context, id, run);
   }
+  if (!passed && step === "green") sendBackWhenStuck(context, id, perTestOf(ledger, id), record, run);
   if (!passed) throw new Refusal(stepNotMet(step, id, run));
-  if (step === "green") await requireEarlierTestsPass(context, config, id);
+  // A RED with nothing to commit stands when its test is already written in its file (by an earlier try, another step, a
+  // rework): a test missing from its file, one still at its placeholder, or one GREEN sent back to be rewritten has to change.
+  const written = placeholderStillIn(root, row) && !stillPlaceholder(root, ledger, row);
+  if (plan === null && step === "red" && !keyCommitted(ledger, key) && (!written || perTestOf(ledger, id).sentBackToRed !== undefined)) throw new Refusal(redChangedNothing(id, row));
+  await requireEarlierTestsPass(context, config, id, step);
   if (plan === null) return noChange(context, withCycleDone(step, id));
   return commitPlan(context, plan, head, (sha) => withCycleDone(step, id, sha));
+}
+
+// ---------- a test run that fails for the wrong reason ----------
+
+// A RED counts only when the runner names the test as failing: a run that fails without naming it (its file does not
+// load, a syntax error, a call the runner does not take) fails for another reason than the missing behaviour, and GREEN
+// would chase it. The same run naming no test with an exit code outside the runner's failure codes, at RED or GREEN, may
+// be pb's call gone wrong. Either way the test's own file runs, in a form its runner takes, and decides:
+// - it names the test: that run judges the step (the test failing is RED; passing is GREEN). pb's own call of the test
+//   alone never stops the run (live, 2026-12-05).
+// - it does not name the test: RED is refused as failing for the wrong reason, with the error, and the step mends its
+//   test; GREEN is refused as not GREEN. A runner that never names its tests cannot say that: its failing exit stands
+//   as RED, and the advice says to set its reporter.
+// - its runner cannot start at all: pb cannot judge any test, so the run stops (check-failed). A timeout is the test's.
+// Returns { run } to judge the step by in place of the first run, or { passed } to override meetsStep, with fileRun; {}
+// when the first run speaks for the test.
+async function judgedCycleRun(context, config, row, step, test, run, head) {
+  const odd = run.exitCode !== 0 && !run.timedOut && !test.failureCodes.includes(run.exitCode) && (run.failures ?? []).length === 0 && !collectedNoTest(run);
+  const unnamed = step === "red" && test.failureCodes.includes(run.exitCode) && !run.timedOut && !namesTest(run, row);
+  if (!odd && !unnamed) return {};
+  const plan = ownFilePlan(config, row, context.directory);
+  const again = await tolerantRun(plan, context.directory);
+  const fileRun = { argv: again.argv, exitCode: again.exitCode, timedOut: again.timedOut, excerpt: String(again.excerpt ?? again.cannotRun ?? "").slice(-1500) };
+  if (typeof again.cannotRun === "string") {
+    recordCycleRun(context, row, { ...cycleRun(run, false), head, fileRun });
+    stopCheckFailed(context, [{ why: faultOf(again), run: again }], `${step.toUpperCase()} for test ${row.test_id}`, "pb's own call of the test's runner");
+  }
+  if (again.timedOut) return { passed: false, fileRun };
+  if (namesTest(again, row)) {
+    // A runner that lists its failing tests and leaves this one out ran it and passed it.
+    const listed = again.failures ?? [];
+    const failing = failedRun(again) && (listed.length === 0 || listed.some((line) => line.includes(row.test_function)));
+    return { run: { ...run, exitCode: failing ? (test.failureCodes[0] ?? 1) : 0, failures: failing ? [row.test_function] : [], excerpt: `pb's run of ${row.test_function} alone exited ${run.exitCode} naming no test; a run of its file (\`${again.argv.join(" ")}\`) names it ${failing ? "failing" : "passing"}.\n${String(again.excerpt ?? "").slice(-1200)}` }, fileRun };
+  }
+  if (step === "green") return { fileRun };
+  recordCycleRun(context, row, { ...cycleRun(run, false), head, fileRun });
+  // Only a runner that names its tests can say this test fails for the wrong reason: one that names none is taken at its
+  // failing exit, and the advice says to set its reporter.
+  if (unnamed && !odd && !(await runnerNamesItsTests(context, config, row, [run, again]))) {
+    note(context, `runner ${row.runner_id} never names its tests, so pb took RED for test ${row.test_id} on its failing exit (${run.exitCode}) without telling a broken test from a failing one. Set the runner's reporter in .pairingbuddy/test-config.json so a failing run names its tests (pb config propose).`);
+    return { passed: true, fileRun };
+  }
+  throw new Refusal(wrongReason(row, run, again));
+}
+
+// Whether the row's runner names its tests: from these runs, else as kept for this config, else from its whole run once.
+async function runnerNamesItsTests({ root, directory, ledger }, config, row, runs) {
+  const id = row.runner_id;
+  const said = runs.map(runNamesTests);
+  if (said.includes(true)) {
+    keepRunnerNames(root, ledger.configHash, id, true, "a failing run named its tests");
+    return true;
+  }
+  const kept = runnerNames(root, ledger.configHash, id);
+  if (kept !== null) return kept;
+  const whole = await tolerantRun(wholeRunnerPlan(config, id, directory), directory);
+  const named = runNamesTests(whole);
+  if (named === null) return true;
+  keepRunnerNames(root, ledger.configHash, id, named, `its whole run (\`${whole.argv.join(" ")}\`) failed ${named ? "naming tests" : "naming none"}`);
+  return named;
+}
+
+// Each runner's naming, read off a full or baseline run: kept, with a reporter proposed for a runner that names none.
+// Returns the runners that name none, each with its proposal if pb knows one.
+function keptRunnerNamings(root, configHash, runs) {
+  const config = readTestConfig(root, configHash);
+  const unnamed = [];
+  for (const run of runs) {
+    const said = runNamesTests(run);
+    if (said === null || !Object.hasOwn(config.runners, run.runner)) continue;
+    keepRunnerNames(root, configHash, run.runner, said, `a ${said ? "failing run named its tests" : "failing run named none"}`);
+    if (!said) unnamed.push({ runner: run.runner, ...proposalFor(root, config, run.runner, run.argv) });
+  }
+  return unnamed;
+}
+
+// A reporter that names failing tests, proposed through pb config propose, when pb knows the runner. {} when not.
+function proposalFor(root, config, id, argv) {
+  const args = namingRunArgs(argv, config.runners[id].run_args ?? []);
+  if (args === null) return {};
+  try {
+    const current = JSON.parse(readFileSync(join(root, ".pairingbuddy", "test-config.json"), "utf8"));
+    return { proposal: addProposal(root, "test-config.json", `runners.${id}.run_args`, args, `runner ${id} names no failing test, so pb cannot tell a test that fails for the wrong reason from one that fails on its assertion`, current) };
+  } catch (e) {
+    if (e instanceof Refusal) return {};
+    throw e;
+  }
+}
+
+// The refusal for a test that fails for another reason than its assertion: the error, so the next try mends the test.
+function wrongReason(row, run, again) {
+  const tail = (one) => String(one.excerpt ?? "").trim().slice(-1200);
+  return `test ${row.test_id} is not RED: it fails for the wrong reason. Its run (exit ${run.exitCode}) does not name ${row.test_function} as failing, and neither does a run of its file ${row.test_file} (exit ${again.exitCode}), so it fails before or apart from its assertion: a file that does not load, a syntax error, a missing import or fixture. Make ${row.test_function} run and fail on an assertion about the missing behaviour. Nothing was committed. Its output:\n${tail(run)}${tail(again) === tail(run) ? "" : `\n\nThe run of its file:\n${tail(again)}`}\n\nIf the runner never prints the names of failing tests (a quiet reporter, pytest -rN), its config in .pairingbuddy/test-config.json needs to: tell the human.`;
+}
+
+// A GREEN that had to change its test's own file is a test that cannot pass as RED wrote it, when GREEN says so.
+function cyclePlan(context, config, row) {
+  try {
+    return planFor(context, { testDirectories: allTestDirectories(config, [row]), testFile: row.test_file });
+  } catch (e) {
+    if (e instanceof OwnTestFileChanged) sendBackForOwnFile(context, row, e);
+    throw e;
+  }
+}
+
+const saidText = (text) => (typeof text === "string" ? text.trim() : "");
+
+// GREEN's ambiguity names the change its test needs. Without it, the first such try of an attempt is refused as GREEN's
+// own mistake, and a second one sends the test back all the same: two code writers found no way round the test's file.
+function sendBackForOwnFile(context, { test_id: id, test_file: testFile }, refusal) {
+  const { root, key, path, ledger } = context;
+  const entry = perTestOf(ledger, id);
+  const { ambiguity, notes } = readReturnOf(root, key);
+  const said = saidText(ambiguity) || saidText(notes);
+  // GREEN's own mistake: the test file goes back as RED committed it, so the retry is not refused for it again.
+  const putTestFileBack = () => { refusal.message += undoneText(putAwayTries(context, [posix.normalize(testFile)])); };
+  if (entry.sentBackToRed !== undefined) {
+    if (said === "") return putTestFileBack();
+    throw new Refusal(`test ${id} is not GREEN, and the test may be wrong: it still cannot pass without a change to its own file ${testFile}, after it was sent back to RED once, so nothing was committed. GREEN said: ${said}`);
+  }
+  const attempt = { stage: ledger.stage.name, attempt: ledger.stage.attempt };
+  const again = entry.ownFileRefused?.stage === attempt.stage && entry.ownFileRefused?.attempt === attempt.attempt;
+  if (saidText(ambiguity) === "" && !again) {
+    updateLedger(path, (current) => withPerTest(current, id, { ...perTestOf(current, id), ownFileRefused: attempt }));
+    return putTestFileBack();
+  }
+  const evidence = said === "" ? "GREEN gave no reason." : `GREEN said: ${said}`;
+  const undone = putAwayTries(context);
+  updateLedger(path, (current) => {
+    const { green: _void, ownFileRefused: _done, ...kept } = perTestOf(current, id);
+    return withPerTest(current, id, { ...kept, red: { ...kept.red, done: false }, sentBackToRed: { count: 1, seq: current.seq + 1, evidence, ownFile: testFile, ...undoneRecord(undone) } });
+  });
+  throw new Refusal(`${SEND_BACK_TO_RED}: test ${id} cannot pass without a change to its own file ${testFile}, which only RED writes (${refusal.message}). Make that change in the test's file as RED, so the test still fails only for the missing behaviour. ${evidence}${undoneText(undone)}`);
+}
+
+// A refused try's changes, put away before another step starts on the tree: every dirty path but the untracked files the
+// stage found as it started, kept under the next rollback ref (git diff HEAD <ref> shows them), so nothing is lost and
+// the next step starts from the last commit. Returns null when nothing was dirty.
+function putAwayTries({ root, key, ledger, branch }, only = null) {
+  const directory = resolveRunDirectory(root);
+  const { kept } = untrackedSinceStart(directory, ledger, ledger.stage);
+  const dirty = remainingFiles(directory).filter((p) => !kept.includes(p) && (only === null || only.includes(p)));
+  if (dirty.length === 0) return null;
+  const { ref } = rollbackUncommitted(directory, { key, prefix: rollbackPrefix(branch ?? currentBranch(directory), ledger.stage.name), paths: dirty });
+  return { ref, paths: dirty };
+}
+
+const undoneRecord = (undone) => (undone === null ? {} : { undone });
+const undoneText = (undone) => (undone === null ? "" : ` The refused tries' changes were put back to the last commit and kept at ${undone.ref} (git diff HEAD ${undone.ref} shows them): ${undone.paths.join(", ")}.`);
+
+// The line the workflow reads to send a test back to RED: only the CLI's own first words count, as with a stop.
+export const SEND_BACK_TO_RED = "send the test back to RED";
+
+// Two GREEN tries of this attempt that failed the same way, whatever code each wrote, point at the test, not the code:
+// its RED opens again, the GREEN tries are void, and the refusal carries the evidence for the test writer. Once per test.
+function sendBackWhenStuck(context, id, entry, record, run) {
+  const { path, ledger } = context;
+  const earlier = entry.green;
+  const sameAttempt = earlier?.stage === ledger.stage.name && earlier?.attempt === ledger.stage.attempt;
+  const sameWay = sameAttempt && failedTheSameWay(earlier, record);
+  const blockedTwice = sameAttempt && earlier?.passed === false && typeof earlier.ambiguity === "string" && typeof record.ambiguity === "string";
+  if (!sameWay && !blockedTwice) return;
+  const evidence = sameWay ? excerptTail(run.excerpt) : `GREEN said: ${earlier.ambiguity}\nThen: ${record.ambiguity}\nIts output:\n${excerptTail(run.excerpt)}`;
+  if (entry.sentBackToRed !== undefined) {
+    throw new Refusal(`test ${id} is not GREEN, and the test may be wrong: it was sent back to RED once and still ${sameWay ? "fails the same way whatever the code does" : "blocks GREEN, as GREEN said again"} (exit ${run.exitCode}), so nothing was committed. Its output:\n${evidence}`);
+  }
+  const undone = putAwayTries(context);
+  updateLedger(path, (current) => {
+    const { green: _void, ...kept } = perTestOf(current, id);
+    return withPerTest(current, id, { ...kept, red: { ...kept.red, done: false }, sentBackToRed: { count: 1, seq: current.seq + 1, evidence, ...undoneRecord(undone) } });
+  });
+  if (!sameWay) throw new Refusal(`${SEND_BACK_TO_RED}: test ${id} is not GREEN on two tries, and GREEN said each time what in the test blocks it, so check the test against what GREEN says. Rewrite the test so it fails only for the missing behaviour. ${evidence}${undoneText(undone)}`);
+  throw new Refusal(`${SEND_BACK_TO_RED}: test ${id} fails the same way whatever the code does, on two GREEN tries (exit ${run.exitCode}), so check the test's setup: it may fail before the code under test runs. Rewrite the test so it fails only for the missing behaviour. Its output:\n${evidence}${undoneText(undone)}`);
+}
+
+// A test covered by existing tests has no test of its own left: those existing tests are what checks it.
+function checkedRowsOf(ledger, row) {
+  const existing = perTestOf(ledger, row.test_id).covered?.existing;
+  if (!Array.isArray(existing) || existing.length === 0) return [row];
+  return existing.map((t, i) => ({ ...row, test_id: `${row.test_id}~existing${i + 1}`, test_file: t.test_file, test_function: t.test_function }));
 }
 
 // What a cycle closed: RED and GREEN both done, or a covered pass. A row still at its placeholder fails by design.
 const isClosedCycle = ({ red, green, covered }) => covered?.done === true || (red?.done === true && green?.done === true);
 
+// ---------- cycle records that no longer hold ----------
+
+// A record holds only for the test it was made on. pb's own build, Task 115d2 (2026-12-07): a test recorded covered by
+// existing tests in one attempt had its row moved to a new file holding its placeholder by a later placeholders step; the
+// record stood, the build never wrote the test, and the full suite failed on the placeholder at the end. pb tdd state, the
+// placeholders checkpoint and pb tdd recheck drop such records, so the test goes back to its RED. A record whose commit is
+// not in the branch never reaches an attempt: only committed records carry over to one (shared-node/attempt-start.mjs).
+const CYCLE_STEPS = ["red", "green", "covered"];
+const sameSelector = (a, b) => SELECTOR_FIELDS.every((field) => a?.[field] === b[field]);
+
+// Why one row's records no longer hold, with the steps to drop, or null when they hold.
+function staleRecord(root, entry, row) {
+  const done = CYCLE_STEPS.filter((step) => entry[step]?.done === true);
+  if (done.length === 0) return null;
+  if (entry.selector !== undefined && !sameSelector(entry.selector, row)) {
+    return { why: `its row now names ${row.test_function} in ${row.test_file}, not ${entry.selector.test_function} in ${entry.selector.test_file}, where its records were made`, drop: CYCLE_STEPS };
+  }
+  const { covered } = entry;
+  if (covered?.done === true && covered.guard === "existing" && placeholderStillIn(root, row)) {
+    return { why: `${row.test_file} now holds ${row.test_function} (its placeholder, or a test of its own), so the existing tests it was covered by no longer stand for it`, drop: CYCLE_STEPS };
+  }
+  return null;
+}
+
+// Drops every record of the rows that no longer holds, and keeps why in tests.healed. Returns [{ id, why }].
+function healStaleRecords(root, path, rows) {
+  const ledger = readLedger(path);
+  const stale = rows.map((row) => ({ id: row.test_id, found: staleRecord(root, perTestOf(ledger, row.test_id), row) })).filter(({ found }) => found !== null);
+  if (stale.length === 0) return [];
+  updateLedger(path, (current) => {
+    const seq = current.seq + 1;
+    let next = current;
+    for (const { id, found } of stale) {
+      const kept = Object.fromEntries(Object.entries(perTestOf(next, id)).filter(([step]) => !found.drop.includes(step) && !(found.drop.includes("red") && step === "reopened")));
+      next = withPerTest(next, id, kept);
+    }
+    const healed = [...(current.tests?.healed ?? []), ...stale.map(({ id, found }) => ({ id, why: found.why, dropped: found.drop, stage: current.stage.name, attempt: current.stage.attempt, seq }))];
+    return { ...next, tests: { ...next.tests, healed } };
+  });
+  return stale.map(({ id, found }) => ({ id, why: found.why }));
+}
+
+// The same, for the build's newest test list; with none yet there is nothing to check.
+function healBuildRecords(root, path) {
+  const ledger = readLedger(path);
+  let rows;
+  try {
+    rows = newestTestRows(root, readTestConfig(root, ledger.configHash), ledger);
+  } catch (e) {
+    if (e instanceof TestRunRefused || e instanceof ConfigHashChanged) return [];
+    throw e;
+  }
+  return healStaleRecords(root, path, rows.filter(({ test_id: id }) => cutTestOf(ledger, id) === undefined));
+}
+
 // Every test of the task a cycle closed, each by its own selector: the full suite would run the placeholders still
 // waiting for their RED, which fail by design. A failed run is evidence, so it lands in the ledger before the refusal.
 // key: where the run lands in ledger.tests (refactor, or closed for a GREEN's check of the earlier tests).
-async function requireClosedTestsPass({ root, directory, path, ledger }, config, rows, key = "refactor") {
-  const closedRows = rows.filter(({ test_id: id }) => isClosedCycle(perTestOf(ledger, id)));
-  if (closedRows.length === 0) return;
+async function requireClosedTestsPass(context, config, rows, key = "refactor") {
+  const checked = await runClosedTests(context, config, rows, key);
+  if (checked.failing.length > 0) throw new Refusal(`the tests failed, so nothing was committed. ${checked.text}`);
+}
+
+// Runs the closed tests and records the run under key. Returns the ids of the tests that failed (a test covered by
+// existing tests under its own id) and the text that names each failure.
+// A test run alone that exits outside its runner's failure codes naming no test may be pb's call gone wrong, not the
+// test: the test's own file runs, and when it names the test, that run says whether it passes (live, 2026-12-05). Any
+// other run stands as it was.
+async function judgedAlone(config, row, plan, run, directory) {
+  const odd = run.exitCode !== 0 && run.exitCode !== null && !run.timedOut && !plan.failureCodes.includes(run.exitCode) && !namesTest(run, row) && !collectedNoTest(run);
+  if (!odd) return run;
+  const again = await tolerantRun(ownFilePlan(config, row, directory), directory);
+  if (typeof again.cannotRun === "string" || again.timedOut || !namesTest(again, row)) return run;
+  const listed = again.failures ?? [];
+  const failing = failedRun(again) && (listed.length === 0 || listed.some((line) => line.includes(row.test_function)));
+  return { ...run, exitCode: failing ? plan.failureCodes[0] ?? 1 : 0, excerpt: `pb's run of ${row.test_function} alone exited ${run.exitCode} naming no test; a run of its file (\`${again.argv.join(" ")}\`) names it ${failing ? "failing" : "passing"}.\n${String(again.excerpt ?? "").slice(-1200)}` };
+}
+
+async function runClosedTests(context, config, rows, key) {
+  const { directory, path, ledger } = context;
+  const closedRows = rows.filter(({ test_id: id }) => isClosedCycle(perTestOf(ledger, id))).flatMap((row) => checkedRowsOf(ledger, row));
+  if (closedRows.length === 0) return { failing: [], text: "" };
   const plans = closedRows.map((row) => testPlan(config, row));
   const head = headOf(directory);
-  const ran = { ...(await suiteRecord(plans, root, ledger.stage)), head };
+  const runs = [];
+  for (const [i, plan] of plans.entries()) runs.push(await judgedAlone(config, closedRows[i], plan, await tolerantRun(plan, directory), directory));
+  const ran = { ...runRecord(plans, runs, ledger.stage), head };
+  // A runner pb cannot start says nothing of the step. A closed test that times out does: it runs alone, under its
+  // runner's own timeout, so a hang there is the code's.
+  const cannot = runs.filter((run) => typeof run.cannotRun === "string");
+  if (cannot.length > 0) {
+    updateLedger(path, (current) => ({ ...current, tests: { ...current.tests, [key]: { ...ran, passed: false } } }));
+    stopCheckFailed(context, cannot.map((run) => ({ why: faultOf(run), run })), "the step");
+  }
   // A run that passed without running its test proves nothing: it counts as failed, and the refusal says why.
   const empty = ran.runs.map((run, i) => ranNoTest(plans[i], run, closedRows[i]));
   const record = empty.some((why) => why !== null) ? { ...ran, passed: false } : ran;
   updateLedger(path, (current) => ({ ...current, tests: { ...current.tests, [key]: record } }));
   const none = empty.map((why, i) => (why === null ? null : `test ${closedRows[i].test_id} (${closedRows[i].test_function} in ${closedRows[i].test_file}) ran no test: ${why}`)).filter(Boolean);
-  if (!record.passed) throw new Refusal(`the tests failed, so nothing was committed. ${[failedRunsText(record.runs, closedRows), ...none].filter(Boolean).join("\n\n")}`);
+  const failed = closedRows.filter((_, i) => ran.runs[i].exitCode !== 0 || ran.runs[i].timedOut || empty[i] !== null);
+  const failing = [...new Set(failed.map(({ test_id: id }) => id.replace(/~existing\d+$/, "")))];
+  return { failing, text: [failedRunsText(record.runs, closedRows), ...none].filter(Boolean).join("\n\n") };
 }
 
 
 // A GREEN must not break a test an earlier cycle closed: its own test passing says nothing of theirs. They run as a
 // refactor's do, each by its own selector, and a failure names the test, so implement-code fixes it in its next try.
-async function requireEarlierTestsPass(context, config, id) {
+const TDD_STAGE = "code-tdd";
+
+// RED is checked the same way: a test file it rewrites (a shared fixture, say) can break a closed test just as code can.
+async function requireEarlierTestsPass(context, config, id, step) {
   const rows = testRows(config, artifactsDirOf(context.root), context.ledger.stage, context.ledger.tests?.renamed).filter(({ test_id: rowId }) => rowId !== id);
   try {
     await requireClosedTestsPass(context, config, rows, "closed");
   } catch (e) {
-    if (e instanceof Refusal) throw new Refusal(`test ${id} passes, but its GREEN broke an earlier test of this task. ${e.message.replace(/^the tests failed, so /, "So ")}`);
-    throw e;
+    if (!(e instanceof Refusal) || /^the run stopped/.test(e.message)) throw e;
+    advise(context, `${earlierBrokenLead(id, step)} broke an earlier test of this task. ${e.message.replace(/^the tests failed, so /, "So ")}`);
   }
+}
+
+const earlierBrokenLead = (id, step) => (step === "green" ? `test ${id} passes, but its GREEN` : step === "red" ? `test ${id}'s RED` : `test ${id}'s ${step}`);
+
+// ---------- pb's own check, told apart from the step's work ----------
+
+const failedRun = ({ exitCode, timedOut }) => exitCode !== 0 || timedOut === true;
+const namesNoTest = (run) => (run.failures ?? []).length === 0;
+
+// Why a run of pb's check says nothing of the step's work, or null when it does: a runner pb could not start, or a run
+// past its timeout that named no failing test.
+function faultOf(run) {
+  if (typeof run.cannotRun === "string") return `pb's own check could not run runner ${run.runner}: ${run.cannotRun}`;
+  if (run.timedOut && namesNoTest(run)) return `pb's own check of runner ${run.runner} timed out after ${Math.round((run.durationMs ?? 0) / 1000)}s (\`${run.argv.join(" ")}\`) and named no failing test`;
+  return null;
+}
+
+// A run that cannot start is a record that says so, not a refusal: pb's check, not the step, is at fault.
+async function tolerantRun(plan, directory) {
+  try {
+    return await runPlan(plan, directory);
+  } catch (e) {
+    if (!(e instanceof TestRunRefused)) throw e;
+    return { runner: plan.runner, argv: plan.argv, exitCode: null, signal: null, timedOut: false, durationMs: 0, excerpt: "", excerptTruncated: false, cannotRun: e.message };
+  }
+}
+
+// pb's own check failed: no try of the step can mend it, so the run stops at once with what happened and the ways on. A
+// key that is no longer current is refused, as in orStop.
+function stopCheckFailed(context, faults, lead, what = "pb's own check of the tests that use the change") {
+  const { path, root, step, key } = context;
+  const why = `pb's own check failed, not the work: ${faults[0].why}`;
+  const detail = `${lead} was not judged: ${faults.map(({ why: one }) => one).join("; ")}. This is ${what}, not the step's work, so no retry of the step can mend it, and none was spent. Report it.`;
+  const options = [
+    "Report it to whoever looks after Pairing Buddy, with the full text from /pb-report.",
+    `If a runner in .pairingbuddy/test-config.json is wrong (its command, its timeout_seconds, how it takes files: files_form), fix it or ask the session to run pb config propose, then type ${humanCommand(root, "accept")}.`,
+    "Then tell the session to run pb stage fail, then pb status --action. The stage runs again and keeps every test already done.",
+  ];
+  const output = faults.map(({ run }) => `$ ${run.argv.join(" ")}\n${String(run.excerpt ?? run.cannotRun ?? "").slice(-1500)}`).join("\n\n");
+  updateLedger(path, (ledger) => {
+    if (step !== undefined && key !== undefined) assertCurrentKey(step, key, ledger);
+    return { ...ledger, stop: ledger.stop ?? { reason: `${CHECK_FAILED}: ${why}`, seq: ledger.seq + 1, code: CHECK_FAILED, why, detail, options, output } };
+  });
+  throw new Refusal(`the run stopped: ${why}. ${detail}`);
 }
 
 // One fix group of a cycle's refactor. It follows the cycle's GREEN, and every test the task has closed must still pass.
@@ -1774,7 +2466,9 @@ async function refactorCheckpoint(context) {
   if (unknown !== undefined) throw new Refusal(`the fix renames test ${unknown}, which is no closed test of this task, so nothing was committed. Only a test whose cycle closed can be renamed`);
   const renamed = { ...ledger.tests?.renamed, ...declared };
   const rows = testRows(config, artifactsDirOf(root), ledger.stage, renamed);
-  const plan = planFor(context, { testDirectories: [...new Set(rows.map((row) => testDirectoryOf(config, row)))], role });
+  const byId = new Map(rows.map((row) => [row.test_id, row]));
+  assertNamesAsDeclared(context, Object.entries(declared).flatMap(([renamedId, to]) => to.map(({ test_function, test_file }) => ({ test_id: renamedId, test_function, test_file: test_file ?? byId.get(renamedId)?.test_file }))).filter(({ test_file }) => typeof test_file === "string"));
+  const plan = planFor(context, { testDirectories: allTestDirectories(config, rows), role });
   if (plan === null) return noChange(context);
   const head = headOf(directory);
   const withRenames = (current) => renamedLedger(current, declared, rows);
@@ -1822,6 +2516,9 @@ function spikeUnitCheckpoint(context) {
   const id = parseKey(context.key).item;
   const unit = readSpikeSetup(context.root).units.find((candidate) => candidate.id === id);
   if (unit === undefined) throw new Refusal(`unit ${id} is not in spike.json`);
+  // The spike document is written from each unit's finding, so a unit that says nothing is explored again.
+  const summary = readReturn(artifactsDirOf(context.root), context.key)?.summary;
+  if (typeof summary !== "string" || summary.trim() === "") throw new Refusal(`the unit's finding (summary) is empty: say what exploring unit ${id} found, even if the answer is that it does not work`);
   const plan = planFor(context, { workingDirectory: unit.execution?.working_directory });
   return plan === null ? noChange(context) : commitPlan(context, plan, headOf(context.directory));
 }
@@ -1886,6 +2583,7 @@ const CHECKPOINT_FLOWS = {
   config: suiteCheckpoint,
   docs: suiteCheckpoint,
   fix: suiteCheckpoint,
+  mend: mendCheckpoint,
   "refactor-step": suiteCheckpoint,
   placeholders: placeholdersCheckpoint,
   cut: cutCheckpoint,
@@ -1908,21 +2606,115 @@ function assertMayCommit(step, key, ledger, root, directory) {
 async function checkpoint(args) {
   const { step, key } = parseCheckpoint(args);
   const { root, path } = runLedgerPath();
-  const ledger = readLedger(path);
   const directory = resolveRunDirectory(root);
-  const branch = assertMayCommit(step, key, ledger, root, directory);
+  assertMayCommit(step, key, readLedger(path), root, directory);
+  const ledger = readLedger(path);
+  const branch = currentBranch(directory);
   try {
-    const done = await CHECKPOINT_FLOWS[step]({ step, key, root, directory, path, ledger, branch });
+    const done = await CHECKPOINT_FLOWS[step]({ step, key, root, directory, path, ledger, branch, lastTry: isLastTry(path, ledger, step, key) });
     noteRefusal(path, step, key, null);
     return done;
   } catch (e) {
-    if (e instanceof Refusal || e instanceof CheckpointRefused) noteRefusal(path, step, key, e.message);
+    if (!(e instanceof Refusal || e instanceof CheckpointRefused)) throw e;
+    if (e instanceof OutsideStepScope && SCOPED_STEPS.has(step)) e.message += undoneText(putAwayTries({ step, key, root, directory, path, ledger, branch }, e.paths));
+    if (PUT_AWAY_WHEN_REFUSED.has(step)) e.message += undoneText(putAwayTries({ step, key, root, directory, path, ledger, branch }, pathsOfArtifact(root, key)));
+    const blocked = noteRefusal(path, step, key, e.message, BLOCKER_STEPS.has(step) ? returnAmbiguity(root, key) : "");
+    if (blocked !== null && step === "refactor") return leaveRefactorAsIs({ step, key, root, directory, path, branch, ledger }, blocked);
+    if (LEFT_AS_IS_STEPS.has(step) && (readLastRefusal(path, ledger.stage)?.count ?? 0) >= MAX_TRIES) return leaveRefusedRefactor({ step, key, root, directory, path, branch, ledger }, e.message);
+    if (blocked !== null) stopBlocked(path, { step, key }, blocked);
     throw e;
   }
 }
 
+// Steps with a place of their own (the test directory, a spike unit's working_directory): a file they list outside it can
+// never be theirs to commit, so a refused try's such files are put away before the retry, which would stumble on them
+// again. A refactor fixer is left out: its group has pb rollback.
+const SCOPED_STEPS = new Set(["placeholders", "red", "spike-unit"]);
+
+// Steps no retry of the stage builds on: the docs step runs once, at the stage's end. Its refused edits are put away (kept
+// under a rollback ref) at once, so they never sit in the tree of the build a red suite sends the run back to, or of the
+// stage's next attempt, where every commit would trip on them (live safety net, 2026-12-04).
+const PUT_AWAY_WHEN_REFUSED = new Set(["docs"]);
+
+// A cycle's refactor is a tidy, not the task: findings a fixer twice says it cannot fix are left as is rather than
+// stopping the run. Both tries' changes are undone (kept under a rollback ref) and the blocker stays in the fixer's
+// return, an open doubt the human sees at the gate.
+function leaveRefactorAsIs(context, { firstKey, then }) {
+  const { step, key, root, directory, path, branch, ledger } = context;
+  const listed = [...new Set([firstKey, key].flatMap((k) => { try { return pathsOfArtifact(root, k); } catch { return []; } }))];
+  const dirty = remainingFiles(directory).filter((p) => listed.includes(p));
+  if (dirty.length > 0) rollbackUncommitted(directory, { key, prefix: rollbackPrefix(branch, ledger.stage.name), paths: dirty });
+  noteRefusal(path, step, key, null);
+  const done = noChange({ step, key, path, record: { leftAsIs: { blocker: then, undone: dirty } } });
+  return { ...done, leftAsIs: true, blocker: then, undone: dirty };
+}
+
+// A cycle's refactor refused on every try the stage gives it is a tidy that did not work out, not a stop: its tries are
+// put away (kept under a rollback ref), the findings are left as is, and the run goes on to the next test.
+function leaveRefusedRefactor(context, refusal) {
+  const { step, key, path } = context;
+  const undone = putAwayTries(context);
+  noteRefusal(path, step, key, null);
+  const reason = `the refactor was refused ${MAX_TRIES} times, last: ${refusal}`.slice(0, REFUSAL_TEXT);
+  const done = noChange({ ...context, record: { leftAsIs: { refused: reason, ...undoneRecord(undone) } } });
+  return { ...done, leftAsIs: true, refused: reason, ...undoneRecord(undone) };
+}
+
+// A tidy refused on every try the stage gives it is left as is and the run goes on: a cycle's refactor, and a refactoring
+// task's step, whose undone steps the task's end then asks the human about (G:task-end).
+const LEFT_AS_IS_STEPS = new Set(["refactor", "refactor-step"]);
+
+// GREEN has its own way with a blocker: the test goes back to RED (sendBackWhenStuck, sendBackForOwnFile).
+const BLOCKER_STEPS = new Set(Object.keys(CHECKPOINT_FLOWS).filter((step) => step !== "green"));
+
+// What a step's return says blocks it, or "" when it says nothing or cannot be read.
+function returnAmbiguity(root, key) {
+  try {
+    return saidText(readReturnOf(root, key).ambiguity);
+  } catch {
+    return "";
+  }
+}
+
+// Two refused tries in a row that each named a blocker: no third try clears what only another step or the human can,
+// so the run stops at once, in the step's own words.
+function stopBlocked(path, { step, key }, { stage, item, first, then }) {
+  const subject = item === null ? STEP_NAMES[step] ?? step : `${STEP_NAMES[step] ?? step} for ${item}`;
+  const why = `${plainName(stage) ?? stage}: ${subject} is blocked`;
+  const detail = `${subject} was refused twice, and each time it said what blocks it, so pb stopped instead of trying a third time. It said: ${first} Then: ${then}`;
+  const options = ["Read what it said: tell the session how to clear it (a change to make first, or another way to go), or that the step cannot be done as asked, and it reruns the stage, which keeps every test already done."];
+  updateLedger(path, (ledger) => {
+    assertCurrentKey(step, key, ledger);
+    return { ...ledger, stop: ledger.stop ?? { reason: `${BLOCKED}: ${why}`, seq: ledger.seq + 1, code: BLOCKED, why, detail, options } };
+  });
+  throw new Refusal(`the run stopped: ${why}. ${detail}`);
+}
+
 // How much of a refusal the stop keeps: enough to say what failed, bounded because the main context reads it.
 const REFUSAL_TEXT = 600;
+
+// ---------- advice: a check inside a step is feedback, never a stop ----------
+// pb is strict at the edges (the build's end, the task's end, publish) and forgiving inside a step
+// (docs/design/strict-at-the-edges.md). A check inside a step whose ground the end checks cover anyway (a test of the task
+// broken by another step, a row named another way than its file spells it, a RED that also changed another test of the
+// task) refuses the step's tries as feedback, so the next try fixes what it names; on the step's last try it is recorded
+// in the ledger's advice and lets the step through. The full suite and the build's recheck at its end decide.
+
+// Whether this checkpoint is its step's last try: the tries before it, of the same step and item, were refused.
+function isLastTry(path, ledger, step, key) {
+  const last = readLastRefusal(path, ledger.stage);
+  return last?.step === step && last?.item === parseKey(key).item && last.count >= MAX_TRIES - 1;
+}
+
+function advise(context, text) {
+  if (!context.lastTry) throw new Refusal(text);
+  note(context, text);
+}
+
+// What a step's check says without refusing it: kept in the ledger's advice, which the report shows.
+function note({ path, step, key }, text) {
+  updateLedger(path, (ledger) => ({ ...ledger, advice: [...(ledger.advice ?? []), { stage: ledger.stage.name, attempt: ledger.stage.attempt, step, item: parseKey(key).item, text: String(text).slice(0, REFUSAL_TEXT), seq: ledger.seq + 1 }] }));
+}
 // The stage's newest checkpoint refusal, beside the ledger so a refusal still leaves the ledger alone.
 const lastRefusalPath = (ledgerPath) => join(dirname(ledgerPath), "last-refusal.json");
 
@@ -1936,25 +2728,29 @@ function readLastRefusal(ledgerPath, { name, attempt }) {
 }
 
 // Counted per step and item, or cleared by an accepted step. A key no longer current, or a run already stopped, notes
-// nothing: the stop it would explain is someone else's.
-function noteRefusal(path, step, key, text) {
+// nothing: the stop it would explain is someone else's. said is the blocker the refused return named in ambiguity, or "".
+// Returns { stage, item, first, then } when the refused try before it, of the same step and item, named one too; else null.
+function noteRefusal(path, step, key, text, said = "") {
   const ledger = readLedger(path);
-  if (ledger.stop !== null || !isStageActive(ledger)) return;
+  if (ledger.stop !== null || !isStageActive(ledger)) return null;
   try {
     assertCurrentKey(step, key, ledger);
   } catch {
-    return;
+    return null;
   }
   if (text === null) {
     rmSync(lastRefusalPath(path), { force: true });
-    return;
+    return null;
   }
   const item = parseKey(key).item;
   const last = readLastRefusal(path, ledger.stage);
-  const count = last?.step === step && last?.item === item ? last.count + 1 : 1;
+  const same = last?.step === step && last?.item === item;
+  const count = same ? last.count + 1 : 1;
   // The summary reads the whole text, since a run's failing tests come at the end of its output, past what text keeps.
-  const record = { stage: ledger.stage.name, attempt: ledger.stage.attempt, step, item, count, text: text.slice(0, REFUSAL_TEXT), summary: refusalSummary(text) };
+  const record = { stage: ledger.stage.name, attempt: ledger.stage.attempt, step, item, key, count, text: text.slice(0, REFUSAL_TEXT), summary: refusalSummary(text), ...(said === "" ? {} : { ambiguity: said }) };
   writeFileSync(lastRefusalPath(path), `${JSON.stringify(record, null, 2)}\n`);
+  const blocked = same && said !== "" && typeof last.ambiguity === "string" && last.ambiguity !== "";
+  return blocked ? { stage: ledger.stage.name, item, firstKey: last.key, first: last.ambiguity, then: said } : null;
 }
 
 function assertNoArgs(args, verb) {
@@ -1967,19 +2763,43 @@ function assertStageActive(ledger, verb) {
 
 // Takes the stage from the ledger, because a model must not name what it is proving. A call on no active stage changes
 // nothing, so that a runner orphaned by stage fail cannot halt the run. Missing evidence stops it, and stage fail clears that.
-function stageFinish(args) {
+// The build stage first runs every test it closed again (tddRecheck): a failing one opens for its GREEN and the stage
+// does not finish yet, so the workflow builds it and finishes again.
+async function stageFinish(args) {
   assertNoArgs(args, "stage finish");
   const { root, path } = runLedgerPath();
+  const directory = resolveRunDirectory(root);
+  const active = readLedger(path);
+  // A second finish of the stage that just finished says so and changes nothing: a stage whose runner relay came back
+  // unreadable asks again rather than guess, and a stage that ended is not stopped for it.
+  if (active.stage.status === "done" && active.stop === null) return { ok: true, finished: true, stage: active.stage.name, attempt: active.stage.attempt, already: true, report: reportPathOf(root) };
+  if (isStageActive(active) && active.stop === null && active.stage.name === TDD_STAGE) {
+    const rechecked = await recheckForFinish();
+    if (rechecked.reopened.length > 0) return { ok: true, finished: false, stage: TDD_STAGE, reopened: rechecked.reopened, evidence: rechecked.evidence };
+    const rebuild = testsToRebuild(root, path);
+    if (rebuild.length > 0) return { ok: true, finished: false, stage: TDD_STAGE, rebuild };
+    const mend = await redSuiteToMend(root, path);
+    if (mend !== null) return { ok: true, finished: false, stage: TDD_STAGE, mend };
+  }
   const contract = loadStages(PLUGIN_ROOT);
   const artifactsDir = artifactsDirOf(root);
-  const head = headOf(resolveRunDirectory(root));
+  // Only a stage that would finish settles what it leaves uncommitted: missing evidence or a red suite says more first.
+  if (isStageActive(active) && active.stop === null && finishProblems(contract, readLedger(path), artifactsDir, headOf(directory), () => readTestConfig(root, active.configHash)).length === 0) await settleUncommitted(root, path);
+  const head = headOf(directory);
   let missing = null;
+  let suiteRed = null;
   let finished;
   updateLedger(path, (ledger) => {
     assertStageActive(ledger, "finish");
     if (ledger.stop !== null) throw new Refusal(`the run has stopped: ${ledger.stop.reason}`);
     const { name, attempt } = ledger.stage;
     const problems = finishProblems(contract, ledger, artifactsDir, head, () => readTestConfig(root, ledger.configHash));
+    // A full suite that failed is no missing evidence: the stage before may have left it red, so the stage's workflow sends
+    // the run back (pb stage back) or stops as tests-red. No stop is set here, or the send-back would be refused.
+    if (problems.length > 0 && problems.every((problem) => problem.startsWith("tests:full failed"))) {
+      suiteRed = `the tests failed, so the stage cannot finish: ${problems.join("; ")}`;
+      return ledger;
+    }
     if (problems.length > 0) {
       missing = `stage ${name} cannot finish at attempt ${attempt}: ${problems.join("; ")}`;
       return { ...ledger, stop: { reason: missing, seq: ledger.seq + 1, code: MISSING_ARTIFACT } };
@@ -1994,7 +2814,41 @@ function stageFinish(args) {
     return { ...closed, lenses: { ...closed.lenses, "safety-net": lensRecordOf(ledger, report) } };
   });
   if (missing !== null) throw new Refusal(`${missing}. The run stopped: pb stage fail clears it`);
-  return { ok: true, ...finished, report: reportPathOf(root) };
+  if (suiteRed !== null) throw new Refusal(suiteRed);
+  return { ok: true, finished: true, ...finished, report: reportPathOf(root) };
+}
+
+// A stage never finishes with a change made during the run still uncommitted: pb task end would refuse the dirty tree, and
+// the session would commit it by hand (Task 115d, 2026-12-01). One a step of this attempt listed is that step's work, which
+// its own commit missed (a retry that dropped it from its list): pb commits it here. One no step listed never lands in a
+// commit: pb puts it away, kept under a rollback ref, and the stage finishes. The human's changes from before the run are
+// never touched (tree.at). The full suite at the safety net's start judges what was committed.
+async function settleUncommitted(root, path) {
+  const directory = resolveRunDirectory(root);
+  const { stage } = readLedger(path);
+  const branch = currentBranch(directory);
+  const key = `${stage.name} attempt ${stage.attempt} finish`;
+  putAwayUnlisted({ root, path, key, branch });
+  const { claimed } = uncommittedChanges(root, path, stage);
+  if (claimed.length === 0) return;
+  try {
+    assertBranchNotProtected(loadGitConfigOrRefuse(root), root, branch, "commit");
+    const head = headOf(directory);
+    const tree = workingTreeOf(directory);
+    const shown = claimed.length > 3 ? `${claimed.slice(0, 3).join(", ")} and ${claimed.length - 3} more` : claimed.join(", ");
+    const { sha } = commitPaths(directory, { paths: claimed, message: `chore: commit ${shown}, which ${plainName(stage.name)} left uncommitted`, branch, head });
+    updateLedger(path, (current) => {
+      const full = current.tests?.full;
+      const stands = full?.head === head && typeof full.tree === "string" && full.tree === tree;
+      return { ...current, commits: [...current.commits, sha], ...(stands ? { tests: { ...current.tests, full: { ...full, head: sha } } } : {}) };
+    });
+  } catch (e) {
+    if (!(e instanceof Refusal || e instanceof CheckpointRefused || e instanceof CheckpointStopped || e instanceof CommitHookRefused)) throw e;
+    // A commit that could not land (a hook refused it): the change is put away like any other, so the stage still ends
+    // clean, and the report shows where it is.
+    const { ref } = rollbackUncommitted(directory, { key, prefix: rollbackPrefix(branch, stage.name), paths: claimed });
+    updateLedger(path, (current) => ({ ...current, leftovers: [...(current.leftovers ?? []), { stage: current.stage.name, attempt: current.stage.attempt, ref, paths: claimed, seq: current.seq + 1 }], advice: [...(current.advice ?? []), { stage: current.stage.name, attempt: current.stage.attempt, step: "finish", item: null, text: `pb could not commit ${claimed.join(", ")} as the stage ended, so it put ${claimed.length === 1 ? "it" : "them"} away at ${ref}: ${e.message}`.slice(0, REFUSAL_TEXT), seq: current.seq + 1 }] }));
+  }
 }
 
 // The type a code-config return re-routed its task to, or null: a config step that found the task is no config change
@@ -2014,17 +2868,84 @@ function stageStop(args) {
   const { path } = runLedgerPath();
   updateLedger(path, (ledger) => {
     assertStageActive(ledger, "stop");
-    stop = ledger.stop ?? { reason, seq: ledger.seq + 1, code, ...(code === "step-failed" ? stepFailedWhy(readLastRefusal(path, ledger.stage)) : {}) };
+    stop = ledger.stop ?? { reason, seq: ledger.seq + 1, code, ...(code === "step-failed" ? stepFailedWhy(readLastRefusal(path, ledger.stage)) : {}), ...(code === RELAY_UNREAD ? relayUnreadWhy(ledger.stage) : {}) };
     return { ...ledger, stop };
   });
   return { ok: true, stop };
 }
+
+// A stage handed what its upstream stage should never have passed (scenarios with no test case, say) sends the run back
+// to rerun that stage once: the stage's own attempt is void, the upstream stage runs again past its last attempt, and its
+// gate comes due again. A second time is a stop, named for the upstream stage, since rerunning it did not help.
+function stageBack(args) {
+  assertNoArgs(args, "stage back");
+  const { root, path } = runLedgerPath();
+  const contract = loadStages(PLUGIN_ROOT);
+  const artifactsDir = artifactsDirOf(root);
+  let back;
+  updateLedger(path, (ledger) => {
+    assertStageActive(ledger, "send back");
+    if (ledger.stop !== null) throw new Refusal(`the run has stopped: ${ledger.stop.reason}`);
+    const { stages } = graphFor(contract, ledger.taskType);
+    const upstream = stages[stages.indexOf(ledger.stage.name) - 1];
+    const problem = upstream === undefined ? null : handoffProblem(upstream, artifactsDir, ledger);
+    if (problem === null) throw new Refusal(`what ${ledger.stage.name} was handed is usable, so there is nothing to send back`);
+    const from = ledger.stage.name;
+    if ((ledger.sentBack ?? []).some(({ to }) => to === upstream)) {
+      const words = sentBackWords(upstream, problem);
+      // A suite the build left red twice is the human's to judge at the edge (tests-red); scenarios the next stage cannot
+      // use twice need the human's word on what the task needs (blocked).
+      const code = Object.hasOwn(SUITE_SENT_BACK_OPTIONS, upstream) ? "tests-red" : BLOCKED;
+      const stop = { reason: `${code}: ${words.why}`, seq: ledger.seq + 1, code, ...words };
+      back = { from, to: upstream, problem, stop };
+      return { ...ledger, stop };
+    }
+    const closed = closeStage(ledger, FAILED_STATUS, unknownSpend(returnsAt(artifactsDir, ledger.stage).length));
+    const gates = gatesFor(contract, ledger.taskType).filter(({ stage }) => stage === upstream).map(({ name }) => name);
+    const kept = Object.fromEntries(Object.entries(closed.gates).filter(([name]) => !gates.includes(name)));
+    const sent = withStageStatus({ ...closed, gates: kept, sentBack: [...(ledger.sentBack ?? []), { from, to: upstream, seq: ledger.seq + 1 }] }, upstream, REDO_STATUS);
+    back = { from, to: upstream, problem, nextAttempt: nextAttempt(sent, upstream) };
+    return sent;
+  });
+  return { ok: true, ...back };
+}
+
+// What the stop says when a stage sent back already ran again and still made nothing the next stage can use: it names that stage.
+function sentBackWords(stage, problem) {
+  const why = `${plainName(stage)}: ${problem}`;
+  if (Object.hasOwn(SUITE_SENT_BACK_OPTIONS, stage)) {
+    const detail = `The ${plainName(stage)} step was sent back once, ran again and ended on a green full suite, and ${problem} again: something after it broke the suite, or a test passes only some of the time.`;
+    return { why, detail, options: SUITE_SENT_BACK_OPTIONS[stage] };
+  }
+  const detail = `The ${plainName(stage)} step was sent back once and ran again, and ${problem.replace(/^the /, "its ")} again.`;
+  const options = ["Tell the session what the task needs (a case to test, or that it needs no new test), and it reruns the stage. pb stage fail clears the stop."];
+  return { why, detail, options };
+}
+
+const SUITE_RED_OPTION = "Read the failing runs in /pb-report and tell the session what to change, or which test is wrong. pb stage fail clears the stop and the stage runs again. Do not try to fix pb from this session: report and wait.";
+const SUITE_SENT_BACK_OPTIONS = { "code-tdd": [SUITE_RED_OPTION] };
+
+const TEST_MAY_BE_WRONG = /^test \S+ is not GREEN, and the test may be wrong/;
 
 const STEP_NAMES = { red: "RED", green: "GREEN", refactor: "the refactor", placeholders: "the test list", fix: "the fix", cut: "taking out a cut test" };
 const timesText = (count) => (count === 1 ? "once" : `${count} times`);
 
 // What a step-failed stop can say from the CLI's own record: the step whose tries ran out and its last refusal. With no
 // refusal recorded, the step's agent or runner never came back with anything the CLI could judge.
+// pb was never heard, so there is no refusal to read: the stop says what happened and how to go on.
+const RELAY_UNREAD = "relay-unread";
+function relayUnreadWhy(stage) {
+  const where = typeof stage?.name === "string" ? `${plainName(stage.name)}: ` : "";
+  return {
+    why: `${where}pb's reply to a step could not be read`,
+    detail: "pb has no answer of its own to a step of the stage that the stage can use: the runner never ran the command on any of its reruns, or pb's answer lacked what the stage needed. The stage stopped before acting on it, so nothing was changed by that step.",
+    options: [
+      "Restart the step: tell the session to run pb stage fail, then pb status --action. The stage runs again and keeps every test already done.",
+      "If it stops here again, the runner is not running pb's commands: report it with /pb-report and wait, rather than working around it.",
+    ],
+  };
+}
+
 function stepFailedWhy(last) {
   const options = [
     "Read the refusal: it names what the step got wrong. Tell the session what to change, or that the step cannot be done as asked, and it reruns the stage, which keeps every test already done.",
@@ -2035,7 +2956,15 @@ function stepFailedWhy(last) {
   const stepName = STEP_NAMES[last.step] ?? last.step;
   const subject = last.item === null ? stepName : `${stepName} for ${last.item}`;
   const summary = typeof last.summary === "string" ? last.summary : refusalSummary(last.text);
-  return { why: `${subject} was refused ${timesText(last.count)}`, detail: `${subject} was refused ${timesText(last.count)}, so the stage stopped. The last refusal: ${summary}`, options, output: last.text };
+  // The stage the step belongs to leads, so the stop names where the run failed, not only the step.
+  const where = typeof last.stage === "string" ? `${plainName(last.stage)}: ` : "";
+  if (last.step === "green" && TEST_MAY_BE_WRONG.test(last.text ?? "")) {
+    const mayBeWrong = [
+      "Read the test and the output: the test likely fails before the code it checks runs (its setup, a place pb refuses, a fixture). Tell the session how the test should set up its case, or cut the test, and it reruns the stage, which keeps every test already done.",
+    ];
+    return { why: `${where}${subject}: the test may be wrong`, detail: `${subject} was sent back to RED once, rewritten, and still cannot pass at GREEN, so the stage stopped. The last refusal: ${summary}`, options: mayBeWrong, output: last.text };
+  }
+  return { why: `${where}${subject} was refused ${timesText(last.count)}`, detail: `${subject} was refused ${timesText(last.count)}, so the stage stopped. The last refusal: ${summary}`, options, output: last.text };
 }
 
 const artifactPath = (pbKey) => (pbKey === null ? null : `.pairingbuddy/run/task/artifacts/${pbKey}.json`);
@@ -2049,12 +2978,245 @@ const doneAt = ({ perTest = {} }, step) => Object.keys(perTest).filter((id) => p
 function tddState(args) {
   if (args.length > 0) throw usageError("tdd state");
   const { root, path } = runLedgerPath();
-  const ledger = readLedger(path);
+  let ledger = readLedger(path);
   assertStageActive(ledger, "report on");
   const artifactsDir = artifactsDirOf(root);
   const scenarios = standingScenariosKey(artifactsDir, ledger);
   if (scenarios === null) throw new Refusal("no scenarios return stands, so there is nothing to write tests from");
-  return { ok: true, taskType: ledger.taskType, scenarios: artifactPath(scenarios), tests: artifactPath(newestReturn(artifactsDir, TESTS_ROLE)), red: doneAt(ledger.tests, "red"), green: doneAt(ledger.tests, "green"), covered: doneAt(ledger.tests, "covered"), cut: cutIdsOf(ledger), cutPresent: cutTestRows(resolveRunDirectory(root), ledger), testRunners: testRunnersOf(readTestConfig(root, ledger.configHash)) };
+  const healed = ledger.stop === null ? healBuildRecords(root, path) : [];
+  if (healed.length > 0) ledger = readLedger(path);
+  // Scenarios the tests step cannot start from send the run back to the scenarios stage (pb stage back), once.
+  const problem = handoffProblem("code-scenarios", artifactsDir, ledger);
+  return { ok: true, ...(problem === null ? {} : { sendBack: problem }), ...(recheckFirst(ledger) ? { recheckFirst: true } : {}), ...(healed.length === 0 ? {} : { healed }), taskType: ledger.taskType, scenarios: artifactPath(scenarios), tests: artifactPath(newestReturn(artifactsDir, TESTS_ROLE)), red: doneAt(ledger.tests, "red"), green: doneAt(ledger.tests, "green"), covered: doneAt(ledger.tests, "covered"), cut: cutIdsOf(ledger), cutPresent: cutTestRows(resolveRunDirectory(root), ledger), testRunners: testRunnersOf(readTestConfig(root, ledger.configHash)) };
+}
+
+// Before the build stage ends, every test it closed runs again: a step after a test's GREEN (a RED that rewrote a shared
+// fixture, say) can have broken it, and the build must not end red. A failing test opens again for its GREEN, keeping
+// its RED (a covered test stands on its passed run as its RED), once per attempt. A second red, or a test only existing
+// tests cover, stops the run: reopening did not help, and pb has nothing else to try.
+async function tddRecheck(args) {
+  assertNoArgs(args, "tdd recheck");
+  const { root, path } = runLedgerPath();
+  const directory = resolveRunDirectory(root);
+  const before = readLedger(path);
+  assertStageActive(before, "recheck");
+  if (before.stop !== null) throw new Refusal(`the run has stopped: ${before.stop.reason}`);
+  // The tests already done run again only on a tree with nothing in it no step of this attempt listed: such a change is
+  // put away first, so no test passes on it.
+  putAwayUnlisted({ root, path, key: `${before.stage.name} attempt ${before.stage.attempt} recheck`, branch: currentBranch(directory) });
+  const dropped = healBuildRecords(root, path);
+  const ledger = readLedger(path);
+  const config = readTestConfig(root, ledger.configHash);
+  const rows = newestTestRows(root, config, ledger);
+  const { failing, text } = await runClosedTests({ root, directory, path, ledger }, config, rows, "recheck");
+  if (failing.length === 0) {
+    // With no closed test there was no run: the attempt still counts as checked, so pb tdd state stops asking.
+    updateLedger(path, (current) => (current.tests?.recheck?.attempt === current.stage.attempt && current.tests.recheck.stage === current.stage.name ? current : { ...current, tests: { ...current.tests, recheck: { stage: current.stage.name, attempt: current.stage.attempt, passed: true, runs: [] } } }));
+    return { ok: true, reopened: [], ...(dropped.length === 0 ? {} : { rebuild: dropped }) };
+  }
+  const { name, attempt } = ledger.stage;
+  const again = ledger.tests?.reopened?.stage === name && ledger.tests.reopened.attempt === attempt;
+  const fixed = failing.filter((id) => (perTestOf(ledger, id).covered?.existing ?? []).length > 0);
+  if (again || fixed.length > 0) {
+    const words = recheckWords(failing, text, again ? "they were opened again once and still fail" : `${fixed.join(", ")} ${fixed.length === 1 ? "is" : "are"} covered only by existing tests, so there is no GREEN of this task to open again`);
+    updateLedger(path, (current) => ({ ...current, stop: { reason: `tests-red: ${words.detail}`, seq: current.seq + 1, code: "tests-red", ...words } }));
+    throw new Refusal(`the run stopped: ${words.detail}`);
+  }
+  updateLedger(path, (current) => {
+    const seq = current.seq + 1;
+    const perTest = Object.fromEntries(failing.map((id) => {
+      const { green: _open, covered, ...kept } = perTestOf(current, id);
+      const red = covered === undefined ? kept.red : { ...covered, ...kept.red, done: true };
+      return [id, { ...kept, red: { ...red, done: true }, reopened: { stage: name, attempt, seq } }];
+    }));
+    return { ...current, tests: { ...current.tests, perTest: { ...current.tests.perTest, ...perTest }, reopened: { stage: name, attempt, ids: failing, seq } } };
+  });
+  return { ok: true, reopened: failing, evidence: text, ...(dropped.length === 0 ? {} : { rebuild: dropped }) };
+}
+
+
+// A test whose RED or GREEN ran out of tries is left for the build's end, not stopped on: a check inside a step is never
+// a stop (docs/design/strict-at-the-edges.md). Its tries' changes are put away (kept under a rollback ref), the last
+// refusal is kept as advice, and the build goes on to its next test. Its finish sends every test not closed back to its
+// RED and GREEN once more (testsToRebuild); still not closed there, the human decides (tests-not-built).
+function tddSkip(args) {
+  if (args.length !== 1 || !KEY_TOKEN.test(args[0])) throw usageError("tdd skip");
+  const [id] = args;
+  const { root, path } = runLedgerPath();
+  const ledger = readLedger(path);
+  assertStageActive(ledger, "skip a test of");
+  if (ledger.stage.name !== TDD_STAGE) throw new Refusal(`pb tdd skip is for the build's tests, and the active stage is ${ledger.stage.name}`);
+  if (ledger.stop !== null) throw new Refusal(`the run has stopped: ${ledger.stop.reason}`);
+  const last = readLastRefusal(path, ledger.stage);
+  const undone = putAwayTries({ root, key: `${TDD_STAGE} skip ${id}`, ledger, branch: currentBranch(resolveRunDirectory(root)) });
+  rmSync(lastRefusalPath(path), { force: true });
+  const said = last?.item === id ? `${STEP_NAMES[last.step] ?? last.step} for ${id} was refused ${timesText(last.count)}, last: ${last.summary ?? last.text}` : `the steps for ${id} came back with nothing pb could judge`;
+  updateLedger(path, (current) => ({ ...current, advice: [...(current.advice ?? []), { stage: current.stage.name, attempt: current.stage.attempt, step: "skip", item: id, text: `${said}. Left for the build's end.${undoneText(undone)}`.slice(0, REFUSAL_TEXT), seq: current.seq + 1 }] }));
+  return { ok: true, skipped: id, ...undoneRecord(undone) };
+}
+
+// The build's test list: this attempt's, or, before this attempt's placeholders ran (a build sent back runs the check
+// first), the newest earlier attempt's. With none at all, the refusal of this attempt's read stands.
+function newestTestRows(root, config, ledger) {
+  const earlier = (ledger.stages ?? []).filter(({ name }) => name === TDD_STAGE).map(({ attempt }) => attempt).sort((a, b) => b - a);
+  for (const attempt of [ledger.stage.attempt, ...earlier]) {
+    try {
+      return testRows(config, artifactsDirOf(root), { name: TDD_STAGE, attempt }, ledger.tests?.renamed);
+    } catch (e) {
+      if (!(e instanceof TestRunRefused) || attempt === earlier.at(-1)) throw e;
+    }
+  }
+  return testRows(config, artifactsDirOf(root), ledger.stage, ledger.tests?.renamed);
+}
+
+// A build with no test list or config to read has nothing to run again: stage finish names what is missing itself.
+async function recheckForFinish() {
+  try {
+    return await tddRecheck([]);
+  } catch (e) {
+    if (e instanceof TestRunRefused || e instanceof ConfigHashChanged) return { reopened: [] };
+    throw e;
+  }
+}
+
+// The stop when the tests already done fail at the end of the build and opening them again did not help. pb's own
+// steps had their chance, so the human decides: the session reports and waits, and does not try to fix pb.
+function recheckWords(failing, text, why) {
+  const detail = `The tests already done fail at the end of the build (${failing.join(", ")}), and ${why}.`;
+  const options = [
+    "Read the failures in /pb-report and tell the session what to change, or that the test is wrong. pb stage fail clears the stop and the build runs again, keeping every test that passes. Do not try to fix pb from this session: report and wait.",
+  ];
+  return { why: `${plainName("code-tdd")}: tests already done fail`, detail, options, output: text };
+}
+
+// The tests of this build whose cycle is not closed as it would finish: a record that no longer held was dropped (pb tdd
+// recheck), or a run ended before them. Each goes back to its RED and GREEN, once per attempt: the same tests open again
+// stop the run, as building them did not close them. Returns [{ id, why }].
+function testsToRebuild(root, path) {
+  const ledger = readLedger(path);
+  let rows;
+  try {
+    rows = newestTestRows(root, readTestConfig(root, ledger.configHash), ledger);
+  } catch (e) {
+    if (e instanceof TestRunRefused || e instanceof ConfigHashChanged) return [];
+    throw e;
+  }
+  const open = rows.filter(({ test_id: id }) => cutTestOf(ledger, id) === undefined && !isClosedCycle(perTestOf(ledger, id)));
+  if (open.length === 0) return [];
+  const { name, attempt } = ledger.stage;
+  const ids = open.map(({ test_id: id }) => id);
+  const asked = ledger.tests?.rebuildAsked?.stage === name && ledger.tests.rebuildAsked.attempt === attempt ? ledger.tests.rebuildAsked : null;
+  const again = ids.filter((id) => asked?.ids.includes(id));
+  if (again.length > 0) {
+    const detail = `The build was about to finish with tests of this task not built (${again.join(", ")}): they were sent back to their RED and GREEN once in this attempt and are still not done.`;
+    const options = ["Read the runs of those tests in /pb-report and tell the session what to change, or cut the test. pb stage fail clears the stop and the build runs again, keeping every test that passes. Do not try to fix pb from this session: report and wait."];
+    updateLedger(path, (current) => ({ ...current, stop: { reason: `${TESTS_NOT_BUILT}: ${detail}`, seq: current.seq + 1, code: TESTS_NOT_BUILT, why: `${plainName(TDD_STAGE)}: tests not built`, detail, options } }));
+    throw new Refusal(`the run stopped: ${detail}`);
+  }
+  const healed = new Map([...(ledger.advice ?? []).filter((entry) => entry.step === "skip" && entry.stage === name && entry.attempt === attempt).map(({ item, text }) => [item, text]), ...(ledger.tests?.healed ?? []).map(({ id, why }) => [id, why])]);
+  updateLedger(path, (current) => ({ ...current, tests: { ...current.tests, rebuildAsked: { stage: name, attempt, ids: [...(asked?.ids ?? []), ...ids] } } }));
+  return ids.map((id) => ({ id, why: healed.get(id) ?? "its cycle never closed" }));
+}
+
+// A build sent back for a red suite ends only on a green full suite: the failing tests may lie outside the task (a shared
+// fixture its RED rewrote), where pb tdd recheck, which runs the task's own tests, cannot see them. pb runs the full suite
+// here, or keeps the red one already run on this very tree. A red suite hands the build its failing tests to mend (stage
+// finish says finished: false and mend); a green one recorded on this tree lets the build finish. The same failures as
+// the last time it asked, or a third ask, stop the run: mending did not move them, and the human decides.
+const MAX_MEND_ASKS = 4;
+
+async function redSuiteToMend(root, path) {
+  const ledger = readLedger(path);
+  if (!(ledger.sentBack ?? []).some(({ to }) => to === TDD_STAGE)) return null;
+  const tree = workingTreeOf(resolveRunDirectory(root));
+  const known = ledger.tests?.full;
+  const thisTree = known?.tree === tree && (known.stage === TDD_STAGE ? known.attempt === ledger.stage.attempt : known.passed === false);
+  if (thisTree && known.passed === true) return null;
+  const record = thisTree ? known : await fullSuiteNow(root, path, ledger, tree);
+  if (record.passed) return null;
+  const failing = countedFailures(record);
+  const signature = suiteSignature(failing);
+  const { name, attempt } = ledger.stage;
+  const asked = ledger.tests?.mendAsked?.stage === name && ledger.tests.mendAsked.attempt === attempt ? ledger.tests.mendAsked : null;
+  // Each way to mend gets its turn before the run stops: the code first, then the test side (a suite list, a fixture, a
+  // registration), which a code mend may not touch. The same failures after every way, or too many asks, stop the run.
+  const tried = asked?.roles ?? (asked === null ? [] : [MEND_ROLES[0]]);
+  const role = asked === null ? MEND_ROLES[0] : asked.signature === signature ? MEND_ROLES.find((one) => !tried.includes(one)) : (asked.role ?? MEND_ROLES[0]);
+  if (asked !== null && (role === undefined || asked.count >= MAX_MEND_ASKS)) stopSameFailures(path, failing, asked.signature === signature ? "the build tried to mend them in its code and in its tests, and the same tests still fail" : `the build tried to mend them ${timesText(asked.count)}, and tests still fail`);
+  updateLedger(path, (current) => ({ ...current, tests: { ...current.tests, mendAsked: { stage: name, attempt, count: (asked?.count ?? 0) + 1, signature, role, roles: [...new Set([...tried, role])] } } }));
+  return { failing: failing.map(failingRow), evidence: failedRunsText(failing), role };
+}
+
+// The ways a red suite is mended, in turn: the code, then the test side.
+const MEND_ROLES = ["implement-code", "implement-tests"];
+
+// The full suite now, judged against the task's baseline and recorded as the stage's full run, with the tree it ran on.
+async function fullSuiteNow(root, path, ledger, tree = workingTreeOf(resolveRunDirectory(root))) {
+  const directory = resolveRunDirectory(root);
+  const config = readTestConfig(root, ledger.configHash);
+  const run = { ...(await settledSuiteRecord(fullSuitePlans(config, directory), root, ledger.stage, notInBaseline(ledger.tests?.baseline))), ...lintNote(config, directory), head: headOf(directory), tree };
+  const record = judgedRecord(run, ledger.tests?.baseline);
+  updateLedger(path, (current) => ({ ...current, tests: { ...current.tests, full: record } }));
+  return record;
+}
+
+// The failing runs of a full record that count: a run the baseline excused (listed in preexisting) does not.
+function countedFailures(record) {
+  const excused = new Set((record.preexisting ?? []).map(({ runner }) => runner));
+  return record.runs.filter((run) => (run.exitCode !== 0 || run.timedOut) && !excused.has(runKey(run)));
+}
+
+// What the build is handed for each failing run: its runner, the failing tests it named, and how it ended.
+const failingRow = (run) => ({ runner: runKey(run), tests: run.failures ?? [], exitCode: run.exitCode, timedOut: run.timedOut === true });
+
+// Which tests fail, so two red runs can be told the same: the named failures, or a run's exit when it names none.
+const suiteSignature = (failing) => JSON.stringify(failing.map((run) => [runKey(run), ...((run.failures ?? []).length > 0 ? [...run.failures].sort() : [`exit ${run.exitCode}${run.timedOut ? " timed out" : ""}`])]).sort());
+
+function stopSameFailures(path, failing, why) {
+  const names = failing.flatMap((run) => ((run.failures ?? []).length > 0 ? run.failures : [`runner ${runKey(run)} (exit ${run.exitCode})`]));
+  const shown = names.slice(0, 10).join(", ") + (names.length > 10 ? `, and ${names.length - 10} more` : "");
+  const detail = `The build was sent back because the full suite fails, and ${why}: ${shown}.`;
+  const options = [
+    "Read the failing runs in /pb-report and tell the session what to change, or which test is wrong. pb stage fail clears the stop and the build runs again, keeping every test that passes. Do not try to fix pb from this session: report and wait.",
+  ];
+  updateLedger(path, (current) => ({ ...current, stop: { reason: `tests-red: ${detail}`, seq: current.seq + 1, code: "tests-red", why: `${plainName(TDD_STAGE)}: the same tests still fail`, detail, options, output: failedRunsText(failing).slice(-4000) } }));
+  throw new Refusal(`the run stopped: ${detail}`);
+}
+
+// One try to mend the tests a red full suite names. Any change, proved by the full suite: it commits only on a green one
+// (judged against the task's baseline), recorded as the stage's full run on that tree. A try that leaves the same tests
+// failing as the try before it stops the run, as at finish.
+async function mendCheckpoint(context) {
+  const { root, directory, path, ledger } = context;
+  const plan = planFor(context);
+  if (plan === null) return noChange(context);
+  const head = headOf(directory);
+  const record = await fullSuiteNow(root, path, ledger);
+  if (!record.passed) {
+    const failing = countedFailures(record);
+    const signature = suiteSignature(failing);
+    const { name, attempt } = ledger.stage;
+    const last = ledger.tests?.mendTry;
+    const role = parseKey(context.key).role;
+    // Two tries of one way that leave the same tests failing end that way, not the run: its edits are put away, and the
+    // build's finish hands the next way its turn (redSuiteToMend), or stops when every way was tried.
+    if (last?.stage === name && last.attempt === attempt && last.signature === signature && (last.role ?? MEND_ROLES[0]) === role) {
+      const undone = putAwayTries(context);
+      updateLedger(path, (current) => ({ ...current, tests: { ...current.tests, mendTry: { ...last, gaveUp: true } } }));
+      return { ...noChange(context), gaveUp: true, said: `two tries to mend them as ${role} left the same tests failing, so this way ends.${undoneText(undone)}` };
+    }
+    updateLedger(path, (current) => ({ ...current, tests: { ...current.tests, mendTry: { stage: name, attempt, signature, role } } }));
+    throw new Refusal(`the full suite still fails, so nothing was committed. Make these tests pass, and keep every other test passing:\n${failedRunsText(failing)}`);
+  }
+  return commitPlan(context, plan, head);
+}
+
+// A build the safety net sent back for a red suite runs its closed tests first (pb tdd recheck), so the failing ones
+// open before any other step there: a RED's own check of the closed tests would otherwise refuse it for that red.
+function recheckFirst(ledger) {
+  const sentBack = (ledger.sentBack ?? []).some(({ to }) => to === TDD_STAGE);
+  const recheck = ledger.tests?.recheck;
+  return sentBack && !(recheck?.stage === ledger.stage.name && recheck.attempt === ledger.stage.attempt);
 }
 
 // What the refactor-apply stage cannot see for itself: the scope's issues as numbered steps, code issues first.
@@ -2131,6 +3293,8 @@ function stageFail(args) {
     failed = result.failed;
     return result.ledger;
   });
+  // The tree is left as it is: the next attempt starts from the last commit, and its start puts away what the run left
+  // uncommitted (shared-node/attempt-start.mjs).
   return { ok: true, ...failed };
 }
 
@@ -2140,7 +3304,7 @@ function stageFail(args) {
 function withHumanCommits(root, ledger) {
   const start = ledger.commits.at(-1) ?? (unitIsOpen(root) ? (readUnit(root).tasks.at(-1)?.headSha ?? readUnit(root).baseSha) : null);
   if (!start) return ledger;
-  const since = tryGit(root, ["rev-list", "--reverse", `${start}..HEAD`]);
+  const since = tryGit(resolveRunDirectory(root), ["rev-list", "--reverse", `${start}..HEAD`]);
   const adopted = (since ?? "").split("\n").filter((sha) => sha && !ledger.commits.includes(sha));
   if (adopted.length === 0) return ledger;
   return { ...ledger, commits: [...ledger.commits, ...adopted], humanCommits: [...(ledger.humanCommits ?? []), ...adopted] };
@@ -2236,13 +3400,63 @@ function unitStallOf(root) {
   }
 }
 
+// The open unit's questions for the human, as { questions: { open, likelySettled } } while any is open, else nothing.
+function unitQuestionsOf(root) {
+  try {
+    const unit = JSON.parse(readFileSync(unitPathOf(root), "utf8"));
+    const { open, settled } = questionCounts(unit);
+    return open > 0 ? { questions: { open, likelySettled: settled } } : {};
+  } catch {
+    return {};
+  }
+}
+
 function hasRun() {
   const root = findRunRoot(process.cwd());
   return root !== null && existsSync(ledgerPathOf(root));
 }
 
+// A task that ended (its run kept under reports/runs/) while its review's real problems had no fix that stuck, and no human
+// approved G:task-end on them, carries them into the open unit's questions, once per kept run, so they are not lost: the
+// human reworks them or leaves them. Tasks ended before G:task-end asked about them (live, 2026-12-08: Task 115d2) heal so.
+const CARRIED_REVIEWS = "reviewsCarried";
+function carryUnfixedReviews(root) {
+  const unitPath = unitPathOf(root);
+  const runsDir = join(mainCheckoutOrSelf(root), ".pairingbuddy", ...KEPT_RUNS);
+  if (!existsSync(unitPath) || !existsSync(runsDir)) return;
+  const unit = jsonOrNull(unitPath);
+  if (typeof unit?.branch !== "string") return;
+  const key = `${unit.branch} ${unit.baseSha}`;
+  const carried = new Set(Array.isArray(unit[CARRIED_REVIEWS]) ? unit[CARRIED_REVIEWS] : []);
+  const looked = [];
+  const contract = loadStages(PLUGIN_ROOT);
+  let next = unit;
+  for (const runId of readdirSync(runsDir).sort()) {
+    if (carried.has(runId) || jsonOrNull(join(runsDir, runId, "kept.json"))?.unit !== key) continue;
+    const ledger = jsonOrNull(join(runsDir, runId, "ledger.json"));
+    if (ledger?.stage === undefined || ledger.stage === null || typeof ledger.gates !== "object") continue;
+    looked.push(runId);
+    if (isHumanApproved(ledger, "G:task-end")) continue;
+    const left = runUnfixedFindings(join(runsDir, runId, "artifacts"), ledger, contract);
+    if (left.length === 0) continue;
+    next = addQuestions(next, { gate: "G:task-end", task: ledger.task, doubts: [carriedReviewDoubt(ledger, left)] }, { joinRepeats: false });
+  }
+  if (looked.length === 0) return;
+  writeJsonAtomic(unitPath, { ...next, [CARRIED_REVIEWS]: [...carried, ...looked] });
+}
+
+function jsonOrNull(path) {
+  try {
+    return JSON.parse(readFileSync(path, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
 function status(args) {
   if (args.some((arg) => arg !== "--action" && arg !== "--json") || new Set(args).size !== args.length) throw usageError("status");
+  const unitRoot = findRunRoot(process.cwd());
+  if (unitRoot !== null) carryUnfixedReviews(unitRoot);
   const withAction = args.includes("--action");
   // No run yet is a normal answer for the one asking what to do next, so it is no refusal, which a session shows as an error.
   if (withAction && !hasRun()) return noRunAnswer();
@@ -2251,7 +3465,8 @@ function status(args) {
   const ledger = seenRun(readLedger(path), dirname(path));
   const stalled = standingStall(ledger);
   const worktree = unitWorktreeOf(root);
-  const state = { ...runStatus(contract, ledger, artifactsDirOf(root)), ...(stalled ? { stall: stallReport(stalled) } : {}), ...(worktree ? { worktree } : {}) };
+  const putAway = putAwayAtStart(ledger);
+  const state = { ...runStatus(contract, ledger, artifactsDirOf(root)), ...(stalled ? { stall: stallReport(stalled) } : {}), ...(putAway === null ? {} : { putAway }), ...(worktree ? { worktree } : {}), ...unitQuestionsOf(root) };
   const result = withAction ? { ok: true, ...state, action: actionFor(contract, ledger, root, PLUGIN_ROOT) } : { ok: true, ...state };
   if (args.includes("--json") || !process.stdout.isTTY) return result;
   return new PlainText(statusText(state, { owner: ledger.owner.sessionId, lastSeen: ledger.owner.lastSeen, action: result.action }));
@@ -2375,27 +3590,57 @@ function assertTaskFinished(ledger) {
   if (gate !== undefined) throw new Refusal(`gate ${gate.name} has not passed, so the task cannot end. Run pb gate eval.`);
 }
 
+// An auto pass of G:task-end never ends a task whose review left real problems unfixed: an older pb recorded such passes
+// (live, 2026-12-08: Task 115d2). The pass is withdrawn, so pb gate eval asks the human. A human's approval stands.
+function assertReviewSettled(root, path, ledger) {
+  if (ledger.gates?.["G:task-end"]?.source !== "auto") return;
+  const left = runUnfixedFindings(artifactsDirOf(root), ledger, loadStages(PLUGIN_ROOT));
+  if (left.length === 0) return;
+  updateLedger(path, (current) => {
+    const { "G:task-end": _withdrawn, ...gates } = current.gates;
+    return { ...current, gates };
+  });
+  throw new Refusal(`G:task-end was passed by the auto policy, but the review left ${left.length === 1 ? "1 real problem" : `${left.length} real problems`} unfixed: ${left.map(findingGist).join("; ")}. The auto pass is withdrawn and the task did not end: run ${pbCommand("gate eval")}, which asks the human`);
+}
+
 function assertCommitsOnHead(root, { commits }) {
   const missing = commits.filter((sha) => !isOnHead(root, sha));
   if (missing.length > 0) throw new Refusal(`these commits of this run are no longer on HEAD, so the task cannot end. Restore them, nothing was touched: ${missing.join(", ")}`);
 }
 
-// A later commit undoes what the green run proved. The stage is done, so a human's own run is the way to prove it again.
-function assertGreenRunStands(root, directory, { tests: { full } }) {
+const TASK_END_SENDER = "task end";
+
+// A later commit undoes what the green run proved, unless it holds exactly the tree the run tested. The stage that ran
+// the suite is sent back once, so the workflow proves HEAD again with no human (and reviews the change it never saw). A
+// second time, or a run from no stage pb can send back to, is a refusal a human's own run answers.
+function assertGreenRunStands(root, directory, path, ledger) {
+  const full = ledger.tests.full;
   if (full === undefined) return;
   const rerun = `ask the human to type ${typedCommand(root, "test --full")}`;
   if (!full.passed) throw new Refusal(`the last full suite run failed, so the task cannot end. Nothing was touched: ${rerun}`);
   const head = headOf(directory);
-  if (full.head !== head) throw new Refusal(`the full suite ran at ${full.head}, and HEAD is now ${head}, so the task cannot end. Nothing was touched: put HEAD back, or ${rerun}`);
+  if (full.head === head || (full.tree !== undefined && full.tree === treeOfCommit(directory, head))) return;
+  const moved = `the full suite ran at ${full.head}, and HEAD is now ${head}`;
+  const gates = gatesFor(loadStages(PLUGIN_ROOT), ledger.taskType);
+  const gate = gates.find(({ stage }) => stage === full.stage);
+  const sentBefore = (ledger.sentBack ?? []).some(({ from, to }) => from === TASK_END_SENDER && to === full.stage);
+  if (gate === undefined || sentBefore) throw new Refusal(`${moved}, so the task cannot end. Nothing was touched: put HEAD back, or ${rerun}`);
+  updateLedger(path, (current) => ({ ...reopenStage(current, gate.name, gates), sentBack: [...(current.sentBack ?? []), { from: TASK_END_SENDER, to: full.stage, seq: current.seq + 1 }] }));
+  throw new Refusal(`${moved}, so the task cannot end yet. The run was sent back to the ${plainName(full.stage)}, which runs the full suite again on HEAD: run ${pbCommand("status --action")} and start the stage it names, then run ${pbCommand("task end")} again`);
 }
 
-function assertCleanTree(root, outcome = "the task cannot end") {
+// With the green run passed in, a dirty tree that is exactly what the run tested says so: committing it keeps the run
+// (assertGreenRunStands), so the session can commit it without asking anyone.
+function assertCleanTree(root, outcome = "the task cannot end", full = undefined) {
   const remaining = remainingFiles(root);
-  if (remaining.length > 0) throw new Refusal(`the tree is dirty, so ${outcome}. Commit or remove these, nothing was touched: ${remaining.join(", ")}`);
+  if (remaining.length === 0) return;
+  const tested = full?.passed === true && full.tree !== undefined && full.tree === workingTreeOf(root);
+  const keeps = tested ? " The full suite ran on these changes, so committing them keeps its green run." : "";
+  throw new Refusal(`the tree is dirty, so ${outcome}. Commit or remove these, nothing was touched: ${remaining.join(", ")}.${keeps}`);
 }
 
 function tickedPlan(root, { path, title }) {
-  return path === "" ? null : { path, title, ticked: tickPlanBox(root, { path, title }) };
+  return path === "" ? null : { path, title, ticked: tickPlanBox(planRootOf(root, path), { path, title }) };
 }
 
 const unitPathOf = (root) => join(root, ".pairingbuddy", "run", "unit.json");
@@ -2436,7 +3681,15 @@ function readUnitForRecord(root, ledger) {
   const headSha = headOf(resolveRunDirectory(root));
   if (headSha === null) throw new Refusal("there is no commit yet, so the task cannot end. Nothing was touched");
   const lessons = taskLessons(root);
-  return { path, unit, record: newTaskRecord({ ledger, headSha, lessons }), commits: ledger.commits, humanCommits: ledger.humanCommits ?? [] };
+  return { path, unit, record: newTaskRecord({ ledger, headSha, lessons, family: taskFamily(root, ledger) }), commits: ledger.commits, humanCommits: ledger.humanCommits ?? [] };
+}
+
+// A bug fix's family as its standing scenarios return names it, so the pull request can say where else the bug was tested,
+// or null when the return names none.
+function taskFamily(root, ledger) {
+  const dir = artifactsDirOf(root);
+  const key = standingScenariosKey(dir, ledger);
+  return (key === null ? undefined : familyRows(readReturn(dir, key))) ?? null;
 }
 
 // A retry after a crash finds its own record last, and appends nothing more.
@@ -2449,6 +3702,15 @@ function appendTaskRecord(opened) {
   unit.commits = [...new Set([...unit.commits, ...commits])];
   if (humanCommits.length > 0) unit.humanCommits = [...new Set([...(unit.humanCommits ?? []), ...humanCommits])];
   writeJsonAtomic(path, unit);
+}
+
+// A task that ends with its full suite passing probably settled its own open questions: they are marked so, for the human
+// to close at once. Nothing is answered for them.
+function markTaskQuestions(opened, ledger) {
+  if (opened === null || ledger.tests?.full?.passed !== true) return;
+  const unit = JSON.parse(readFileSync(opened.path, "utf8"));
+  if (!Array.isArray(unit.questions)) return;
+  writeJsonAtomic(opened.path, markLikelySettled(unit, opened.record.title));
 }
 
 // Where the task's own commits start: the unit's last task, else the unit's base. With no unit, the parent of the run's
@@ -2496,7 +3758,7 @@ function assertConfigChangeInGlobs(root, path, ledger, opened) {
 // task, the spike is a unit of its own.
 function unitHasTasksLeft(root, { path, title }) {
   if (path === "") return false;
-  const { units } = parsePlan(readFileSync(join(root, path), "utf8"));
+  const { units } = parsePlan(readFileSync(join(planRootOf(root, path), path), "utf8"));
   const unit = units.find(({ tasks }) => tasks.some((task) => task.title === title));
   return unit !== undefined && unit.tasks.some((task) => !task.checked);
 }
@@ -2509,21 +3771,23 @@ function taskEnd(args) {
   if (isPublishRun(ledger)) throw new Refusal(`this is a publish run, which has no task to end. Nothing was touched: run ${pbCommand("publish")} once G:publish is approved`);
   if (isRefreshRun(ledger)) throw new Refusal(`a refresh run has no task to end. Nothing was touched: run ${pbCommand("pr refresh")} once G:publish is approved`);
   if (ledger.plan?.title && isHumanTitle(ledger.plan.title)) throw new Refusal(`the task "${ledger.plan.title}" is a human task: only a person ticks its box, so the task cannot end. Nothing was touched`);
+  if (typeof ledger.plan?.path === "string" && ledger.plan.path !== "") checkedPlanFile(planRootOf(root, ledger.plan.path), ledger.plan.path);
   assertTaskFinished(ledger);
+  assertReviewSettled(root, path, ledger);
   const directory = resolveRunDirectory(root);
   assertCommitsOnHead(directory, ledger);
-  assertGreenRunStands(root, directory, ledger);
-  assertCleanTree(directory);
+  assertGreenRunStands(root, directory, path, ledger);
+  assertCleanTree(directory, undefined, ledger.tests.full);
   const opened = readUnitForRecord(root, ledger);
   assertConfigChangeInGlobs(root, path, ledger, opened);
   const plan = tickedPlan(root, ledger.plan);
   const branch = opened?.unit.branch ?? branchOf(root);
   // Tests the human cut are left to a person: the end names them, with the human's reasons.
   const cut = (Array.isArray(ledger.tests?.cut) ? ledger.tests.cut : []).map(({ id, reason }) => ({ id, reason }));
-  // So are the tests kept as regression guards: by pb with nobody to decide (redPassesWithNoHuman), or by the human after
-  // its stop (stopRedPasses).
-  const guards = Object.entries(ledger.tests?.perTest ?? {}).filter(([, record]) => Object.hasOwn(GUARD_REASONS, record?.covered?.guard)).map(([id, record]) => ({ id, reason: GUARD_REASONS[record.covered.guard] }));
+  // So are the tests kept as regression guards: each passed before any code twice (redPassesOnce).
+  const guards = Object.entries(ledger.tests?.perTest ?? {}).filter(([, record]) => Object.hasOwn(GUARD_REASONS, record?.covered?.guard)).map(([id, record]) => ({ id, reason: guardReason(record.covered) }));
   appendTaskRecord(opened);
+  markTaskQuestions(opened, ledger);
   const dir = taskDirOf(root);
   keepRunAt(join(root, ".pairingbuddy", "run"), {}, join(rootCheckoutOf(root), ".pairingbuddy", ...KEPT_RUNS));
   rmSync(dir, { recursive: true });
@@ -2613,23 +3877,38 @@ function publish(args) {
   if (!isPublishRun(ledger)) throw new Refusal(`pb publish needs a publish run, and the open run is a ${ledger.kind} run. Nothing was touched: end the task with ${pbCommand("task end")}, then open the publish run with ${pbCommand("run open --kind publish")}`);
   if (publishApproval(ledger) === "keep-local") return finishKeptLocal(root, ledger);
   const unit = readUnitOrRefuse(root);
+  // Its PR: line is written once the PR is open, so a plan pb cannot write is refused before anything is pushed.
+  if (typeof unit.plan === "string" && unit.plan !== "") checkedPlanFile(planRootOf(root, unit.plan), unit.plan);
   const gitConfig = loadGitConfigOrRefuse(root);
   const commits = unitCommits(root, unit);
   const mode = gitConfig.pr?.publish;
   // The body bytes and the draft are read once: what the approval is checked against is what gh gets.
   const bound = commits.length === 0 ? null : readBound(root, ledger);
+  // A fix unit only rebased onto its moved base has no draft to bind: what goes out is HEAD, its rewritten branch.
+  const rebaseOnly = commits.length === 0 && isPureRebase(unit);
   const voidReason = bound === null ? null : refusing(() => publishVoidReason(ledger, root, bound.current));
   const facts = {
     unit, runStop: ledger.stop, publishMode: mode, coordination: bound?.draft.coordination ?? null, commits, changedConfigs: changedConfigs({ ...unit, acceptedConfigHash: keptAcceptedConfigHash(root, unit) }, root), approval: publishApproval(ledger), voidReason, lint: bound === null ? null : publishLint(root, bound.current.bodyHash),
     taskRunOpen: !isPublishRun(ledger), runSuite: ledger.tests?.full === undefined ? null : { passed: ledger.tests.full.passed, head: ledger.tests.full.head },
-    ...(bound === null || mode === "none" ? {} : publishingFacts(root, unit, gitConfig, bound.current.headSha)),
+    ...(rebaseOnly ? { approvedHead: ledger.gates[PUBLISH_GATE]?.headSha ?? null } : {}),
+    ...(mode === "none" ? {} : bound !== null ? publishingFacts(root, unit, gitConfig, bound.current.headSha) : rebaseOnly ? publishingFacts(root, unit, gitConfig, headOf(root)) : {}),
   };
   Object.assign(facts, suiteTreesOf(root, facts));
   if (voidReason !== null) updateLedger(path, (current) => voidPublish(current, voidReason));
+  // Commits outside the unit record may be a rebase: pb unit status reconciles that (and runs the suite on it) without
+  // sending the approved draft back, so it is named before a missing suite would void the approval.
+  if (voidReason === null && facts.head !== undefined && commitsOutsideTasks(facts).length > 0) assertBaseCurrent(root, unit, gitConfig);
+  // A suite missing on HEAD is sent back to the draft stage only when it is all that stands in the way: another refusal
+  // means the unit is not ready, and fixing it (pb unit status after a rebase, say) may run the suite itself.
+  const candidate = facts.head !== undefined && suiteMissingOnHead(facts) && !sentBackForSuite(ledger);
+  facts.suiteSendBack = candidate && publishSteps(facts).refusals.length === 1;
   const plan = publishSteps(facts);
-  if (plan.refusals.length > 0) throw new Refusal(`not published: ${plan.refusals.join("; ")}`);
+  if (plan.refusals.length > 0) {
+    if (facts.suiteSendBack) sendBackForSuite(path);
+    throw new Refusal(`not published: ${plan.refusals.join("; ")}`);
+  }
   // publishSteps only emits a push in a plan that also has open-pr, so open-pr alone marks a publishing plan.
-  if (plan.steps.some((step) => step.do === "open-pr")) assertBaseCurrent(root, unit, gitConfig);
+  if (plan.steps.some((step) => step.do === "open-pr") || rebaseOnly) assertBaseCurrent(root, unit, gitConfig);
   const missing = missingDraftLabels(root, unit, gitConfig, plan.steps, bound);
   if (missing.length > 0) stopForMissingLabels(path, missing, "nothing was pushed or opened");
   if (plan.steps.some((step) => ["push", "open-pr", "comment"].includes(step.do))) {
@@ -2637,12 +3916,51 @@ function publish(args) {
     refuseLeaks(root, unit, bound, gitConfig);
   }
   try {
-    return executePublish(plan.steps, { root, unit, gitConfig, ledger, bound });
+    return executePublish(plan.steps, { root, unit, gitConfig, ledger, bound, outsideTasks: commitsOutsideTasks(facts) });
   } catch (e) {
+    if (e instanceof PushRejected) stopForRejectedPush(path, e);
     if (e instanceof LabelRefused) stopForMissingLabels(path, missingLabels([e.label], listRepoLabels(root) ?? []), `${unit.branch} is pushed to ${gitConfig.remote}, but no PR was opened; the push will not repeat`);
     if (e instanceof Refusal) updateLedger(path, recordPublishFailure);
     throw e;
   }
+}
+
+// The remote refused the push because its copy of the unit branch has commits this unit does not: someone else pushed
+// there. A retry cannot change that, and whose commits stand is the human's call, so the run stops at once, with no
+// publish attempt used and the options in plain words.
+const REJECTED_PUSH = /\[rejected\]|non-fast-forward|fetch first/;
+class PushRejected extends Error {
+  constructor(branch, remote) {
+    super(`${remote} refused the push of ${branch}`);
+    this.branch = branch;
+    this.remote = remote;
+  }
+}
+
+function stopForRejectedPush(path, { branch, remote }) {
+  const why = `${branch} on ${remote} has commits this unit does not`;
+  const detail = `${remote}'s copy of ${branch} has commits this unit does not have, so ${remote} refused the push: someone else pushed there. Nothing was pushed or opened, and the unit is intact. A retry cannot change that.`;
+  const options = [
+    `Look at what is on ${remote}/${branch} (git fetch ${remote}, then git log HEAD..${remote}/${branch}).`,
+    "If those commits belong in the unit, bring them in, then tell the session to go on: pb stage fail clears the stop.",
+    "If they do not, decide with whoever pushed them before anything is overwritten: pb never force-pushes.",
+  ];
+  updateLedger(path, (ledger) => ({ ...ledger, stop: { reason: detail, seq: ledger.seq + 1, code: BLOCKED, why, detail, options } }));
+  throw new Refusal(`not published: ${detail} The run has stopped: tell the human what happened and what they can do: ${options.map((option, i) => `${i + 1}. ${option}`).join(" ")}`);
+}
+
+const PUBLISH_SENDER = "publish";
+const LABELS_SENDER = "publish-labels";
+const sentBackForLabels = (ledger) => (ledger.sentBack ?? []).some(({ from }) => from === LABELS_SENDER);
+const sentBackForSuite = (ledger) => (ledger.sentBack ?? []).some(({ from, to }) => from === PUBLISH_SENDER && to === SUITE_STAGE);
+
+// No full suite ran on HEAD: the draft stage, which runs it when it is missing, goes again, once. Its G:publish approval
+// is voided, so the draft it writes is approved again. A second time is the human's pb test --full.
+function sendBackForSuite(path) {
+  updateLedger(path, (current) => ({
+    ...redoDraft(current, gatesFor(loadStages(PLUGIN_ROOT), current.taskType), "no full suite ran on HEAD"),
+    sentBack: [...(current.sentBack ?? []), { from: PUBLISH_SENDER, to: SUITE_STAGE, seq: current.seq + 1 }],
+  }));
 }
 
 // Refuses a push whose remote is not the unit's home repo (shared-node/repo-boundary.mjs): origin can be repointed after
@@ -2699,6 +4017,15 @@ function missingDraftLabels(root, unit, gitConfig, steps, bound) {
 // labels (the lint checks them) and asks the human again.
 function stopForMissingLabels(path, missing, reached) {
   const named = missing.map(missingLabelText).join("; ");
+  // The first time, the draft goes back to be written with the repo's labels and approved again: no stop, since the human
+  // sees the new draft at G:publish anyway. Only a second miss stops.
+  if (!sentBackForLabels(readLedger(path))) {
+    updateLedger(path, (current) => ({
+      ...redoDraft(current, gatesFor(loadStages(PLUGIN_ROOT), current.taskType), `the draft's labels are not all in the repo: ${named}`),
+      sentBack: [...(current.sentBack ?? []), { from: LABELS_SENDER, to: SUITE_STAGE, seq: current.seq + 1 }],
+    }));
+    throw new Refusal(`not published: the approved pull request draft asks for labels the repo does not have: ${named}. gh refuses to open a PR with them, so ${reached}. The draft goes back to be written with labels the repo has and approved again: run pb status --action and start the step it names.`);
+  }
   const detail = `the approved pull request draft asks for labels the repo does not have: ${named}. gh refuses to open a PR with them, so ${reached}, and retrying the same draft cannot work.`;
   const options = [
     "Tell the session to go on: it clears the stop, rewrites the pull request draft with labels the repo has, and asks you to approve it again.",
@@ -2772,9 +4099,15 @@ function executePublish(steps, ctx) {
   let url = null;
   let warnings = [];
   let pendingComment;
+  let heldComment;
   for (const step of steps) {
     if (step.do === "push") {
-      runGit(root, pushArgv(remote, step.sha, step.branch, step.leaseFrom), { context: "nothing was pushed or opened; the unit is intact" });
+      try {
+        runGit(root, pushArgv(remote, step.sha, step.branch, step.leaseFrom), { context: "nothing was pushed or opened; the unit is intact" });
+      } catch (e) {
+        if (REJECTED_PUSH.test(e.message ?? "")) throw new PushRejected(step.branch, remote);
+        throw e;
+      }
     } else if (step.do === "set-upstream") {
       runGit(root, upstreamArgv(remote, step.branch), { context: `${step.branch} is on ${remote} but its upstream is not set; run pb publish again, the push will not repeat` });
     } else if (step.do === "open-pr") {
@@ -2783,16 +4116,22 @@ function executePublish(steps, ctx) {
       const posted = postComment(ctx, url, step.text);
       warnings = [...warnings, ...posted.warnings, ...(posted.posted ? recordCommented(root, unit, url) : [])];
       pendingComment = posted.pendingComment ?? pendingComment;
+    } else if (step.do === "hold-comment") {
+      heldComment = holdComment(root, url, step.text);
+      warnings = [...warnings, ...heldComment.warnings];
+      heldComment = heldComment.held;
     } else if (step.do === "plan-line") {
       warnings = [...warnings, ...recordPrLine(root, unit, url)];
     } else if (step.do === "delete-refs") {
       deleteUnitRefs(root, step.prefix, url);
     } else {
-      if (isPublishRun(ctx.ledger)) keepRunAt(runDir, url === null ? {} : { prUrl: url }, join(rootCheckoutOf(root), ".pairingbuddy", ...KEPT_RUNS));
+      const outside = ctx.outsideTasks ?? [];
+      const listed = outside.length === 0 ? {} : { outsideTasks: outside };
+      if (isPublishRun(ctx.ledger)) keepRunAt(runDir, { ...(url === null ? {} : { prUrl: url }), ...listed }, join(rootCheckoutOf(root), ".pairingbuddy", ...KEPT_RUNS));
       warnings = [...warnings, ...removeUnitWorktree(root, unit)];
       closeUnit(runDir);
       if (isPublishRun(ctx.ledger)) endRun(runDir);
-      return step.result === "published" ? { ok: true, result: "published", url, warnings, ...(pendingComment === undefined ? {} : { pendingComment }) } : { ok: true, result: step.result, reason: step.reason, ...(warnings.length === 0 ? {} : { warnings }) };
+      return step.result === "published" ? { ok: true, result: "published", url, warnings, ...listed, ...(pendingComment === undefined ? {} : { pendingComment }), ...(heldComment === undefined ? {} : { heldComment }) } : { ok: true, result: step.result, reason: step.reason, ...(warnings.length === 0 ? {} : { warnings }) };
     }
   }
 }
@@ -2802,6 +4141,26 @@ function removeUnitWorktree(root, unit) {
   if (typeof unit.worktree !== "string") return [];
   const why = removeWorktree(root, unit.worktree);
   return why === null ? [] : [`the unit's worktree was kept at ${unit.worktree} because ${why}`];
+}
+
+// After an auto pass nobody saw the comment, so pb does not post it as the human: it keeps the text in the per-PR file and
+// records it on the run's ledger (kept with the run), so the report's NEEDS YOU gives the text and the line to post it.
+function holdComment(root, url, text) {
+  const file = join(rootCheckoutOf(root), ".pairingbuddy", "pr-comments", `${url.match(/(\d+)$/)[1]}.md`);
+  const command = `gh pr comment ${url} --body-file ${file}`;
+  try {
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, text);
+  } catch (e) {
+    return { warnings: [`the comment was not posted on ${url}, and it could not be kept (${e.message}); its text: ${text}`] };
+  }
+  const held = { url, text, file, command };
+  try {
+    updateLedger(join(root, ".pairingbuddy", "run", "task", "ledger.json"), (ledger) => ({ ...ledger, heldComment: held }));
+  } catch (e) {
+    return { warnings: [`the comment was not posted on ${url}; it is kept in ${file}, but recording it failed (${e.message}); post it with: ${command}`], held };
+  }
+  return { warnings: [], held };
 }
 
 // Posts the coordination text on the PR from a kept per-PR file outside run/, deleted once it posts. A failure after the
@@ -3013,15 +4372,17 @@ async function unitStatus() {
 
 async function reconcileUnit(root, unit) {
   const gitConfig = loadGitConfigOrRefuse(root);
-  const result = rebasedWhenItCan(root, unit, gitConfig, baseStatusFor(root, unit, gitConfig));
-  refuseRebaseNeeded(unit, result);
-  if (result.status === "current") {
+  const result0 = rebasedWhenItCan(root, unit, gitConfig, baseStatusFor(root, unit, gitConfig));
+  refuseRebaseNeeded(unit, result0);
+  if (result0.status === "current") {
     const adopted = adoptHumanCommits(root, unit);
     return { ok: true, status: "current", base: unit.base, baseSha: unit.baseSha, ...(adopted.length > 0 && { adopted }) };
   }
+  const result = result0.fixRebased ? { ...result0, baseSha: rebasedPrHead(root, unit, result0.fixBase) } : result0;
   const hasTasks = unit.tasks.length > 0;
   const { unit: unitAfterRemap, adopted } = hasTasks ? remappedUnit(root, unit, result) : { unit, adopted: [] };
-  const suite = hasTasks ? await rebaseSuiteOf(root, unit) : null;
+  // A rebased fix unit has new commits for its whole PR, so the full suite runs even with no task of its own.
+  const suite = hasTasks || result.fixRebased ? await rebaseSuiteOf(root, unit) : null;
   const rebaseSuite = suite === null ? {} : { rebaseSuite: suite.rebaseSuite };
   writeJsonAtomic(unitPathOf(root), { ...reconciledUnit(unitAfterRemap, result), ...rebaseSuite });
   // The failed run is evidence, so it lands in the unit before the refusal.
@@ -3219,7 +4580,7 @@ function withBaseMerges(root, unit, shas) {
 // The full suite at the rebased HEAD, recorded as passed and the head it ran at.
 async function rebaseSuiteOf(root, unit) {
   const plans = fullSuitePlans(readTestConfig(root, unit.configHash), root);
-  const record = await suiteRecord(plans, root, { name: "rebase", attempt: 1 });
+  const record = await settledSuiteRecord(plans, root, { name: "rebase", attempt: 1 });
   return { rebaseSuite: { passed: record.passed, head: headOf(root) }, exitCodes: record.runs.map(({ exitCode }) => exitCode) };
 }
 
@@ -3273,10 +4634,26 @@ function refuseRebaseNeeded(unit, result) {
   if (result.status === "merged") refuse(`${unit.stackedOn.unit}'s PR merged, so the unit moves onto ${result.base} at ${result.to}`);
 }
 
-// The unit record after a reconcile: the new base and tip, and stackedOn dropped only when the unit unstacks.
+// The unit record after a reconcile: the new base and tip, and stackedOn dropped only when the unit unstacks. A rebased
+// fix unit also moves fixBase and keeps, in rebased, the parent it moved across and the PR head the remote still has.
 function reconciledUnit(unit, result) {
   const { stackedOn, ...unstacked } = unit;
-  return { ...(result.unstack ? unstacked : unit), base: result.base, baseSha: result.baseSha };
+  const moved = { ...(result.unstack ? unstacked : unit), base: result.base, baseSha: result.baseSha };
+  if (!result.fixRebased) return moved;
+  const rebased = { onto: result.base, parentFrom: unit.rebased?.parentFrom ?? unit.fixBase, parentTo: result.fixBase, headBefore: unit.rebased?.headBefore ?? unit.baseSha };
+  return { ...moved, fixBase: result.fixBase, rebased };
+}
+
+// The PR head's copy after a fix unit's rebase: the newest PR commit whose change is still in the rebased range. A PR
+// whose every change the new base already holds starts at the base itself.
+function rebasedPrHead(root, unit, newBase) {
+  const lines = (args) => (tryGit(root, args) ?? "").split("\n").filter(Boolean);
+  const byPatch = new Map(lines(["rev-list", "--reverse", `${newBase}..HEAD`]).map((sha) => [patchIdOf(root, sha), sha]));
+  for (const old of lines(["rev-list", `${unit.fixBase}..${unit.baseSha}`])) {
+    const hit = byPatch.get(patchIdOf(root, old));
+    if (hit !== undefined) return hit;
+  }
+  return newBase;
 }
 
 // A plain call opens the template branch; --branch names another. The CLI reads no gate policy and asks nobody to confirm.
@@ -3390,7 +4767,9 @@ function unitFix(args) {
   // Commits already made past the PR's head are part of the fix: pb unit status adopts them.
   const head = view.headRefOid;
   if (tryGit(root, ["merge-base", "--is-ancestor", head, "HEAD"]) === null) throw new Refusal(`HEAD does not hold ${view.url}'s head ${String(head).slice(0, 7)}, so no unit was opened. Get the pull request's commits first (git pull --ff-only)`);
-  const record = { ...newUnit({ branch, base: view.baseRefName, baseSha: head, configHash: validatedConfigHash(root), gitConfigHash: fileHash(gitConfigPath(root)) }), type: branch.split("/")[0], pr: { url: view.url, commented: true }, fixOf: view.url };
+  // Where the branch sits on its PR's base, so a base that moves later (a stacked PR's parent) can be rebased onto.
+  const fixBase = tryGit(root, ["merge-base", `refs/remotes/${gitConfig.remote}/${view.baseRefName}`, "HEAD"]);
+  const record = { ...newUnit({ branch, base: view.baseRefName, baseSha: head, configHash: validatedConfigHash(root), gitConfigHash: fileHash(gitConfigPath(root)) }), type: branch.split("/")[0], pr: { url: view.url, commented: true }, fixOf: view.url, ...(fixBase ? { fixBase } : {}) };
   ensureRunRoot(root);
   writeJsonAtomic(unitPathOf(root), record, { exclusive: true });
   recordHomeRepo(root);
@@ -3547,27 +4926,79 @@ const jsonText = (value) => JSON.stringify(value, null, 2) + "\n";
 function snapshot(args) {
   const root = toplevel();
   const subject = readPrSubjectOrRefuse(root);
-  assertNoArgs(args, "snapshot");
+  const cycle = args.length === 2 && args[0] === "--cycle" && KEY_TOKEN.test(args[1]) ? args[1] : null;
+  if (cycle === null) assertNoArgs(args, "snapshot");
   const directory = resolveRunDirectory(root);
   const git = (argv) => runGit(directory, argv, { trim: false, env: GIT_ENV });
-  const diff = boundDiff(git(subjectDiffArgv(subject.baseSha)), git(subjectStatArgv(subject.baseSha)), subject.baseSha);
-  const changed = parseChanged(git(changedArgv(subject.baseSha)));
   const ledgerPath = ledgerPathOf(root);
   const ledger = existsSync(ledgerPath) ? readLedger(ledgerPath) : null;
+  // A task run reviews its own changes, a TDD cycle its own RED and GREEN; the PR (publish, refresh) and a snapshot outside
+  // a run review the whole unit.
+  // A cycle pb has no commit of reads the task's changes instead: a review step never stops the build over its subject.
+  const base = (cycle === null ? null : cycleBaseOf(ledger?.tests?.perTest?.[cycle])) ?? reviewBaseOf({ unit: subject, ledger });
+  const runDir = join(root, ".pairingbuddy", "run");
+  const { diff, pieces } = writeSubjectPieces(runDir, directory === root ? "" : `${root}/`, git(subjectDiffArgv(base)), () => git(subjectStatArgv(base)), `${base}..HEAD`);
+  const changed = parseChanged(git(changedArgv(base)));
   const tracked = parseTracked(git(trackedFilesArgv()));
   const nearest = nearestFiles(tracked, changed.map((c) => c.path));
   const named = namedFiles(tracked, ledger?.task);
-  const paths = buildCorpus(insideRepo(root, [...inRepoDocs(root), ...conventionPaths(root), "CLAUDE.md", ...named, ...nearest]), (p) => existsSync(join(root, p)));
-  const runDir = join(root, ".pairingbuddy", "run");
+  const paths = buildCorpus(insideRepo(directory, [...inRepoDocs(root), ...conventionPaths(root), "CLAUDE.md", ...named, ...nearest]), (p) => existsSync(join(directory, p)));
   replaceFiles([[join(runDir, SUBJECT_DIFF_FILE), diff], [join(runDir, CHANGED_FILE), jsonText(changed)], [join(runDir, CORPUS_FILE), jsonText({ paths })]]);
   if (ledger !== null && ledger.stage.name !== "") recordUntrackedAtStart(ledgerPath, directory, ledger.stage);
+  if (ledger !== null && ledger.stage.name !== "" && cycle === null) recordStageSubject(ledgerPath, ledger.stage, pieces);
   const taskType = ledger === null ? null : ledger.taskType;
-  return { ok: true, paths, taskType, rolledBack: ledger === null ? 0 : rolledBackCount(ledger, ledger.stage.name), cutPresent: ledger === null ? [] : cutTestRows(directory, ledger) };
+  const suite = ledger !== null && isPublishRun(ledger) ? { suiteMissing: suiteMissingInRun(root, ledger) } : {};
+  // Said either way inside a run, so a relay that lost it reads as unread, never as a green suite.
+  const atStage = ledger === null ? {} : { suiteRun: suiteRunAtStage(ledger), suiteRed: suiteRedAtStage(ledger) };
+  // What the stage decides on comes before the path list, the longest part, which a runner is likeliest to cut short.
+  return { ok: true, taskType, rolledBack: ledger === null ? 0 : rolledBackCount(ledger, ledger.stage.name), cutPresent: ledger === null ? [] : cutTestRows(directory, ledger), ...suite, ...atStage, pieces, paths };
+}
+
+// The subject in pieces a reviewer reads whole, under run/subject/, replacing the last snapshot's. Returns the pieces' paths
+// and subject.diff's text: the diff itself when it is one piece, else an index naming each piece. The paths start with
+// prefix: the root, when the reviewers work in the unit's worktree, which holds no run state. The index, the ledger and the
+// workflow all use these same paths, so what a reviewer lists in pieces_read matches what the coverage record expects.
+function writeSubjectPieces(runDir, prefix, whole, statOf, range) {
+  const parts = subjectPieces(whole);
+  const paths = parts.map((_, i) => `${prefix}.pairingbuddy/run/${piecePath(i + 1)}`);
+  const dir = join(runDir, SUBJECT_PIECES_DIR);
+  const temp = join(runDir, `${SUBJECT_PIECES_DIR}.${randomUUID()}.tmp`);
+  mkdirSync(temp, { recursive: true });
+  parts.forEach(({ text }, i) => writeFileSync(join(temp, piecePath(i + 1).slice(SUBJECT_PIECES_DIR.length + 1)), text));
+  rmSync(dir, { recursive: true, force: true });
+  renameSync(temp, dir);
+  return { diff: parts.length <= 1 ? whole : subjectIndex(parts, paths, statOf(), range), pieces: paths };
+}
+
+// A full suite this stage attempt ran is on record: the safety net runs it before its snapshot, so one missing means its
+// run never landed, and the stage cannot tell a green suite from a red one.
+const suiteRunAtStage = ({ tests, stage }) => tests?.full !== undefined && tests.full.stage === stage.name && tests.full.attempt === stage.attempt;
+
+// The full suite this stage attempt ran before its first fix failed (judged against the task's baseline).
+const suiteRedAtStage = (ledger) => suiteRunAtStage(ledger) && ledger.tests.full.passed === false;
+
+// Whether the publish run still has to run the full suite: no suite the unit or this run recorded ran on HEAD's content.
+// The draft stage reads it from pb snapshot and runs the suite itself, so pb publish finds one there.
+function suiteMissingInRun(root, ledger) {
+  const directory = resolveRunDirectory(root);
+  const unit = readUnitOrRefuse(root);
+  const facts = { unit, head: headOf(directory), runSuite: ledger.tests?.full === undefined ? null : { passed: ledger.tests.full.passed, head: ledger.tests.full.head } };
+  return suiteMissingOnHead({ ...facts, ...suiteTreesOf(directory, facts) });
 }
 
 // More untracked files than this and none is recorded, so no untracked file counts as a fix's: a rollback then refuses
 // over them, as it did before the record existed, rather than keep an unbounded list in the ledger.
 const MAX_UNTRACKED_BASELINE = 1000;
+
+// The pieces this stage attempt's review reads, one record per attempt (the last snapshot's): the stage report, the pane and
+// the HTML report rebuild the review's coverage record (pieceCoverage) from them and the reviewers' pieces_read. A cycle's
+// light review is not recorded: its coverage is in its own lightReviews entry.
+function recordStageSubject(ledgerPath, { name, attempt }, pieces) {
+  updateLedger(ledgerPath, (current) => {
+    const others = (current.subjects ?? []).filter((one) => !(one.stage === name && one.attempt === attempt));
+    return { ...current, subjects: [...others, { stage: name, attempt, pieces }] };
+  });
+}
 
 // The untracked files present as the stage starts, so a rollback can remove the ones a fix creates and leave these be.
 function recordUntrackedAtStart(ledgerPath, directory, { name, attempt }) {
@@ -3603,9 +5034,125 @@ function conventionPaths(root) {
 const readArtifact = (root, key) => JSON.parse(readFileSync(join(artifactsDirOf(root), `${key}.json`), "utf8"));
 
 // The paths a fix's artifact lists, checked and de-duplicated.
+// A return pb refused for being missing or broken lists nothing, so its rollback has no paths of its own to undo.
 function pathsOfArtifact(root, key) {
-  const artifact = readArtifact(root, key);
-  return [...new Set(artifact.files_changed.map((listed) => checkedPath(root, listed)))];
+  const directory = resolveRunDirectory(root);
+  let artifact;
+  try {
+    artifact = readArtifact(root, key);
+  } catch {
+    return [];
+  }
+  return Array.isArray(artifact?.files_changed) ? [...new Set(artifact.files_changed.map((listed) => checkedPath(directory, listed)))] : [];
+}
+
+// ---------- what a run leaves uncommitted (shared-node/leftovers.mjs) ----------
+
+// Every path a return of this run lists in files_changed, refused tries' returns too: a step that listed a file owns it.
+// With a stage attempt, only that attempt's returns: what pb stage finish commits is the finishing attempt's own work.
+function claimedPaths(root, attempt = null) {
+  const claimed = new Set();
+  let names;
+  try {
+    names = readdirSync(artifactsDirOf(root)).filter((name) => name.endsWith(".json"));
+  } catch {
+    return claimed;
+  }
+  for (const name of names) {
+    const key = name.slice(0, -".json".length);
+    if (attempt !== null && !ofAttempt(key, attempt)) continue;
+    for (const listed of pathsOfArtifact(root, key)) claimed.add(listed);
+  }
+  return claimed;
+}
+
+function ofAttempt(key, { name, attempt }) {
+  try {
+    const parts = parseKey(key);
+    return parts.stage === name && parts.attempt === attempt;
+  } catch {
+    return false;
+  }
+}
+
+// What the run accounts as no step's change: the tree pb run open found. A run opened before pb kept it takes the tree as
+// this call finds it, less every path a step listed, which stays the step's. null: too many dirty paths to keep a record.
+// keep false: only read, as a verb that must leave the ledger alone when it refuses (pb test) does.
+function treeAtOf(root, path, { keep = true } = {}) {
+  const kept = readLedger(path).tree;
+  if (kept !== undefined) return kept.at;
+  const claimed = claimedPaths(root);
+  const found = Object.fromEntries(Object.entries(dirtyOids(resolveRunDirectory(root))).filter(([listed]) => !claimed.has(listed)));
+  if (!keep) return (treeRecord(found) ?? { at: null }).at;
+  updateLedger(path, (current) => (current.tree !== undefined ? current : { ...current, tree: treeRecord(found) ?? { at: null } }));
+  return readLedger(path).tree.at;
+}
+
+// The changes made during the run that are not committed yet: those a step listed (claimed) and those none did (unclaimed).
+// attempt: count only that stage attempt's returns as claiming.
+function uncommittedChanges(root, path, attempt = null) {
+  const at = treeAtOf(root, path);
+  if (at === null) return { claimed: [], unclaimed: [] };
+  const claimed = claimedPaths(root, attempt);
+  const changed = changedSince(dirtyOids(resolveRunDirectory(root)), at);
+  return { claimed: changed.filter((listed) => claimed.has(listed)), unclaimed: changed.filter((listed) => !claimed.has(listed)) };
+}
+
+// The changes made during the run, not committed yet, that no step of the active attempt listed. Every attempt starts from
+// the last commit, so no earlier attempt's list can claim anything still in the tree.
+function unlistedChanges(root, path) {
+  return uncommittedChanges(root, path, readLedger(path).stage).unclaimed;
+}
+
+// The verbs that run the project's tests: what a test run writes (a coverage or cache file the repo does not ignore) is no
+// step's change, so it joins what the run accounts for, and the next step is not refused over it.
+const TREE_ACCOUNTED_VERBS = new Set(["test", "checkpoint", "tdd recheck", "stage finish"]);
+
+async function accountingRunFiles(run) {
+  const root = findRunRoot(process.cwd());
+  const path = root === null ? null : ledgerPathOf(root);
+  const before = path !== null && hasTreeAccount(path) ? dirtyOids(resolveRunDirectory(root)) : null;
+  try {
+    return await run();
+  } finally {
+    if (before !== null) accountWritten(root, path, before);
+  }
+}
+
+function hasTreeAccount(path) {
+  try {
+    const at = existsSync(path) ? readLedger(path).tree?.at : null;
+    return typeof at === "object" && at !== null;
+  } catch {
+    return false;
+  }
+}
+
+function accountWritten(root, path, before) {
+  try {
+    if (!existsSync(path)) return;
+    const after = dirtyOids(resolveRunDirectory(root));
+    const written = writtenDuring(before, after, claimedPaths(root));
+    if (written.length === 0) return;
+    updateLedger(path, (current) => (current.tree?.at ? { ...current, tree: { at: withWritten(current.tree.at, written, after) } } : current));
+  } catch {
+    // Keeping the account never fails the verb: at worst the next step names a file a test run wrote.
+  }
+}
+
+const theseOrThis = (paths) => (paths.length === 1 ? { it: "it", is: "is", was: "was" } : { it: "them", is: "are", was: "were" });
+
+// A change made during the run that no step of this attempt listed never lands in a commit, and it never stops the run:
+// pb puts it away (kept under a rollback ref, named in leftovers), so the step is judged on what it listed. The human's
+// changes from before the run (tree.at) are never in it. Returns { ref, paths }, or null when there was none.
+function putAwayUnlisted({ root, path, key, branch }) {
+  const directory = resolveRunDirectory(root);
+  const unclaimed = unlistedChanges(root, path);
+  if (unclaimed.length === 0) return null;
+  const { stage } = readLedger(path);
+  const { ref } = rollbackUncommitted(directory, { key, prefix: rollbackPrefix(branch ?? currentBranch(directory), stage.name), paths: unclaimed });
+  updateLedger(path, (current) => ({ ...current, leftovers: [...(current.leftovers ?? []), { stage: current.stage.name, attempt: current.stage.attempt, ref, paths: unclaimed, seq: current.seq + 1 }] }));
+  return { ref, paths: unclaimed };
 }
 
 // Where this stage's rollback refs live, under the unit's own ref prefix.
@@ -3684,15 +5231,15 @@ function appendRollbackNote(root, stage, number, key, body) {
 }
 
 // Record a rollback in the ledger, optionally dropping a commit that is no longer one of the run's commits.
-// When `capReason` is given it becomes the run's stop in the same update, so the rollback and the stop land together.
+// When `capReason` is given the stage's fixes are capped in the same update: the fix loop fixes no more there, its
+// findings are left as is, and the run goes on.
 // `restoredType` is only given for an intake rollback, where null clears the type; leave the key out to keep it as is.
 function recordRollback(path, entry, { droppedSha, capReason, ...restored }) {
   updateLedger(path, (current) => ({
     ...current,
     ...("restoredType" in restored ? { taskType: restored.restoredType } : {}),
     commits: droppedSha ? current.commits.filter((c) => c !== droppedSha) : current.commits,
-    fixes: { ...current.fixes, rollbacks: [...(current.fixes?.rollbacks ?? []), entry] },
-    ...(capReason ? { stop: { reason: capReason, seq: current.seq + 1, code: ATTEMPT_CAP } } : {}),
+    fixes: { ...current.fixes, rollbacks: [...(current.fixes?.rollbacks ?? []), entry], ...(capReason ? { capped: [...(current.fixes?.capped ?? []), capReason] } : {}) },
   }));
 }
 
@@ -3703,9 +5250,13 @@ function rollbackArtifact(root, key) {
   renameSync(join(artifactsDirOf(root), `${key}.json`), join(rejected, `${key}.json`));
 }
 
-// A fix's approach as its artifact states it.
+// A fix's approach as its artifact states it; a fix with no readable return states none.
 function approachOf(root, key) {
-  return String(readArtifact(root, key).approach ?? "");
+  try {
+    return String(readArtifact(root, key).approach ?? "");
+  } catch {
+    return "";
+  }
 }
 
 // A fix repeats when its approach, normalized, equals one an earlier rolled-back fix of the same stage and item tried.
@@ -3801,7 +5352,8 @@ function rollback(args) {
     commit: { wrong: () => checkerAccount(root, parts), undo: () => rollbackCommitted(directory, { key, prefix, sha: record.sha }) },
     red: { wrong: () => failedRunsExcerpts(ledger.tests.checkpoint), undo: () => rollbackUncommitted(directory, { key, prefix, paths: own }) },
     // The hook's own words tell the next fixer what to change, as the failing runs do for a red fix.
-    hook: { wrong: () => `${refusal.source === "return" ? "pb refused the fix's return" : "The commit hook refused the fix"}:\n${refusal.output}`, undo: () => rollbackUncommitted(directory, { key, prefix, paths: own }) },
+    // A refused return that changed none of its own paths (it changed nothing, or there was no return) is record-only.
+    hook: { wrong: () => `${refusal.source === "return" ? "pb refused the fix's return" : "The commit hook refused the fix"}:\n${refusal.output}`, undo: () => (ownChanged ? rollbackUncommitted(directory, { key, prefix, paths: own }) : { ...none, base: headOf(directory) }) },
     repeated: {
       wrong: () => `The fix repeated an approach already rolled back for this group: ${repeated}`,
       // Nothing of its own is dirty: record only, with the base at HEAD.
@@ -3816,12 +5368,12 @@ function rollback(args) {
   appendRollbackNote(root, parts.stage, noteNumber, key, wrong);
   // The lenses contract test pins maxAttempts at 5, so it is always present here.
   const maxAttempts = LENS_MAP.maxAttempts;
-  const stopped = !formatMiss && failedAttempts >= maxAttempts;
-  const capReason = stopped ? `${ATTEMPT_CAP}: stage ${parts.stage} rolled back ${failedAttempts} fix attempts, its cap of ${maxAttempts}` : null;
+  const capped = !formatMiss && failedAttempts >= maxAttempts;
+  const capReason = capped ? { stage: parts.stage, attempt: parts.attempt, reason: `stage ${parts.stage} rolled back ${failedAttempts} fix attempts, its cap of ${maxAttempts}, so the findings left are left as is` } : null;
   const restored = parts.stage === "intake" ? { restoredType: keptTypeOf(root, parts.attempt, ledger.task) } : {};
   recordRollback(path, entry, { droppedSha: record?.sha, capReason, ...restored });
-  if (stopped) writeReport(reportPathOf(root), buildReport(readLedger(path), artifactsDirOf(root)));
-  return { ok: true, key, note: wrong, failedAttempts, maxAttempts, stopped };
+  if (capped) writeReport(reportPathOf(root), buildReport(readLedger(path), artifactsDirOf(root)));
+  return { ok: true, key, note: wrong, failedAttempts, maxAttempts, capped, stopped: false };
 }
 
 // The untracked files that appeared since this stage attempt's snapshot (created: the fix's, removed on rollback) and the
@@ -3843,7 +5395,7 @@ export const VERBS = {
   snapshot,
   "unit open": unitOpen, "unit fix": unitFix, "unit status": unitStatus, "unit rebase": unitRebase, "unit cleanup": unitCleanup, "git doctor": gitDoctor, "pr lint": prLint,
   "run open": runOpen, "pr refresh": prRefresh, "gate eval": gateEval, "human approve": humanApprove, "human abandon": humanAbandon, "human reopen": humanReopen, "human cut-test": humanCutTest, "human adopt": humanAdopt, "human approve-config": humanApproveConfig, "human accept": humanAccept, "human answer": humanAnswer, "human config": humanConfig, "human leak": humanLeak, "human task": humanTask, "human allow-folder": humanAllowFolder, test: runTests, checkpoint,
-  "plan next": planNext, "question settle": questionSettle, "question add": questionAdd, "config propose": configPropose, checks, "final-check": finalCheck, "guidance record": guidanceRecord, "stage finish": stageFinish, "stage stop": stageStop, "tdd state": tddState, "refactor state": refactorState, "spike state": spikeState, "spike write": spikeWrite, "spike setup": spikeSetup, "stage fail": stageFail, "stage release": stageRelease, "stage report": stageReport, "artifact check": artifactCheck, status, "task end": taskEnd, publish,
+  "plan next": planNext, "question settle": questionSettle, "question add": questionAdd, "config propose": configPropose, checks, "final-check": finalCheck, "guidance record": guidanceRecord, "stage finish": stageFinish, "stage stop": stageStop, "stage back": stageBack, "tdd state": tddState, "tdd recheck": tddRecheck, "tdd skip": tddSkip, "refactor state": refactorState, "spike state": spikeState, "spike write": spikeWrite, "spike setup": spikeSetup, "stage fail": stageFail, "stage release": stageRelease, "stage report": stageReport, "artifact check": artifactCheck, status, "task end": taskEnd, publish,
 };
 
 // The human changed test-config.json while a stage ran: the attempt ends and the run waits on the human, with no stop, so
@@ -3886,11 +5438,24 @@ function keepHumanWait(name, e) {
     const where = humanWaitPath();
     if (where === undefined) return;
     const lines = humanLinesIn(e.message, typedCommand(where.root, ""));
-    if (lines.length === 0) return;
+    if (lines.length === 0) return keepFinishRefusal(where, name, e);
     writeFileSync(where.path, `${JSON.stringify({ verb: name, message: e.message, lines, at: new Date().toISOString() }, null, 2)}\n`);
   } catch {
     // The refusal stands as it is.
   }
+}
+
+// A finishing verb's refusal with no line for the human is kept with the state it refused on, so status does not name the
+// verb again on that state (shared-node/refused-verb.mjs). A wait on the human's line already there stands.
+function keepFinishRefusal(where, name, e) {
+  if (!FINISH_VERBS.includes(name)) return;
+  const kept = existsSync(where.path) ? JSON.parse(readFileSync(where.path, "utf8")) : null;
+  if (Array.isArray(kept?.lines) && kept.lines.length > 0) return;
+  const seq = ledgerSeqAt(where.root);
+  // A refusal that moved the run on (a send-back to a stage) leaves status a new step to name: nothing to keep.
+  if (seq !== seqBeforeVerb) return;
+  const record = { verb: name, message: e.message, lines: [], seq, state: refusalState(where.root), at: new Date().toISOString() };
+  writeFileSync(where.path, `${JSON.stringify(record, null, 2)}\n`);
 }
 
 // The human's own verb, or the refused verb going through, ends the wait.
@@ -3898,8 +5463,10 @@ function clearHumanWait(name) {
   try {
     const where = humanWaitPath();
     if (where === undefined || !existsSync(where.path)) return;
-    const { verb } = JSON.parse(readFileSync(where.path, "utf8"));
-    if (name.startsWith("human ") || name === verb) rmSync(where.path, { force: true });
+    const kept = JSON.parse(readFileSync(where.path, "utf8"));
+    // A kept finishing refusal goes too once the state it refused on has moved, so the views stop saying WAITING.
+    const moved = Array.isArray(kept.lines) && kept.lines.length === 0 && standingRefusal(where.root, kept) === undefined;
+    if (name.startsWith("human ") || name === kept.verb || moved) rmSync(where.path, { force: true });
   } catch {
     // A wait that does not read clears on the next human verb's write.
   }
@@ -3933,9 +5500,24 @@ function clearCrash(name) {
 
 const REFUSALS = [Refusal, LedgerRefused, TestRunRefused, CheckpointRefused, PlanRefused, RollbackRefused];
 
-async function runVerb(name, args) {
+// The open run's ledger seq, or null with no ledger.
+function ledgerSeqAt(root) {
+  const path = join(root, ".pairingbuddy", "run", "task", "ledger.json");
   try {
-    const result = await VERBS[name](args);
+    return existsSync(path) ? (JSON.parse(readFileSync(path, "utf8")).seq ?? null) : null;
+  } catch {
+    return null;
+  }
+}
+
+// The ledger seq as the verb started, so a kept refusal can tell whether the verb moved the run on before it refused.
+let seqBeforeVerb = null;
+
+async function runVerb(name, args) {
+  const where = FINISH_VERBS.includes(name) ? humanWaitPath() : undefined;
+  seqBeforeVerb = where === undefined ? null : ledgerSeqAt(where.root);
+  try {
+    const result = await (TREE_ACCOUNTED_VERBS.has(name) ? accountingRunFiles(() => VERBS[name](args)) : VERBS[name](args));
     clearHumanWait(name);
     clearCrash(name);
     return result;
@@ -3979,8 +5561,76 @@ async function main(argv) {
     const known = listedVerbs();
     throw new UsageError(`unknown verb: ${argv.slice(0, 2).join(" ") || "(none)"}. Known: ${known.join(", ")}`);
   }
-  const result = await runVerb(name, argv.slice(name.split(" ").length));
-  console.log(result instanceof PlainText ? result.text : JSON.stringify(result));
+  const rest = argv.slice(name.split(" ").length);
+  const job = process.env[JOB_ENV] === undefined && isLongVerb(name, rest) ? jobScope(name) : null;
+  if (job !== null) return runJob(argv, job);
+  const recovered = recoverQuestionsInUnit();
+  const result = await runVerb(name, rest);
+  const shown = recovered !== null && result !== null && typeof result === "object" && !(result instanceof PlainText) && !Array.isArray(result) ? { ...result, questionsRecovered: recovered } : result;
+  console.log(shown instanceof PlainText ? shown.text : JSON.stringify(shown));
+}
+
+// An older pb kept questions past 20 only as a count (unit.json questionsMore). Before any verb reads the unit, pb rebuilds
+// them from where it still holds their text, and turns the rest into questions saying their text is lost
+// (shared-node/question-recovery.mjs). Gives { rebuilt, lost } when it healed, else null; never stops the verb.
+function recoverQuestionsInUnit() {
+  try {
+    const root = findRunRoot(process.cwd());
+    if (root === null || !existsSync(unitPathOf(root))) return null;
+    const unit = JSON.parse(readFileSync(unitPathOf(root), "utf8"));
+    const healed = recoverCountedQuestions(root, unit, loadStages(PLUGIN_ROOT));
+    if (healed === null) return null;
+    writeJsonAtomic(unitPathOf(root), healed.unit);
+    return { rebuilt: healed.rebuilt, lost: healed.lost };
+  } catch {
+    return null;
+  }
+}
+
+// A stage's command ends in --call <key>: pb keeps what it printed and how it exited under that key, so the stage reads
+// pb's own words, never the runner's copy of them (shared-node/call-results.mjs). Outside a run there is nothing to keep.
+function keepCall(key, words) {
+  const root = findRunRoot(process.cwd());
+  if (root === null) return;
+  let output = "";
+  for (const stream of [process.stdout, process.stderr]) {
+    const write = stream.write.bind(stream);
+    stream.write = (chunk, ...rest) => {
+      output += typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8");
+      return write(chunk, ...rest);
+    };
+  }
+  process.on("exit", (code) => {
+    try {
+      appendCallResult(root, key, { words, exitCode: code, output });
+    } catch {
+      // A record pb could not keep reads as a command pb never answered: the stage runs it again.
+    }
+  });
+}
+
+// The stage attempt a long verb belongs to, so a later attempt never collects an earlier one's run; null outside a run,
+// where the verb runs in place and refuses as it always did. A suite run is also tied to the commit and the working tree it
+// ran on, so a changed tree runs it again. Other verbs are not: a checkpoint moves HEAD itself, and its words name the one
+// return it commits.
+function jobScope(name) {
+  const root = findRunRoot(process.cwd());
+  if (root === null || !existsSync(ledgerPathOf(root))) return null;
+  try {
+    const { stage } = JSON.parse(readFileSync(ledgerPathOf(root), "utf8"));
+    const head = name === "test" ? `${headOf(resolveRunDirectory(root))}:${workingTreeOf(resolveRunDirectory(root))}` : null;
+    return { root, scope: { stage: stage?.name ?? null, attempt: stage?.attempt ?? null }, head };
+  } catch {
+    return null;
+  }
+}
+
+async function runJob(words, { root, scope, head }) {
+  const waitMs = Number.parseInt(process.env.PB_JOB_WAIT_MS ?? "", 10);
+  const { code, stdout, stderr } = await runAsJob({ root, cli: fileURLToPath(import.meta.url), words, scope, head, ...(Number.isInteger(waitMs) && waitMs >= 0 ? { waitMs } : {}) });
+  process.stdout.write(stdout);
+  process.stderr.write(stderr);
+  process.exitCode = code;
 }
 
 function isEntryPoint() {
@@ -3992,8 +5642,11 @@ function isEntryPoint() {
 }
 
 if (isEntryPoint()) {
+  if (process.env[JOB_ENV] !== undefined) recordJobExit(process.env[JOB_ENV]);
+  const { key: callKey, words } = splitCall(process.argv.slice(2));
+  if (callKey !== null) keepCall(callKey, words);
   try {
-    await main(process.argv.slice(2));
+    await main(words);
   } catch (e) {
     const expected = e instanceof Refusal || e instanceof UsageError || e instanceof LedgerRefused || e instanceof TestRunRefused || e instanceof CheckpointRefused || e instanceof PlanRefused || e instanceof RollbackRefused;
     console.error(`pb: ${expected ? e.message : `unexpected failure: ${e.message}`}`);

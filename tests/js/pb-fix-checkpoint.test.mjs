@@ -146,7 +146,8 @@ test("A failing suite refuses with 'the tests failed', records tests.checkpoint 
 });
 
 // Test case: fix-with-no-change-stops-run
-test("A fix that changed nothing and gave no ambiguity stops the run", () => {
+// The fixer's own miss: refused as its return, so the fix loop rolls it back and tries again (2026-12-02, the stop family).
+test("A fix that changed nothing and gave no ambiguity is refused as its return, and nothing stops", () => {
   const repo = makeRepo({ changes: {}, ambiguity: "" });
   const headBefore = repo.head();
 
@@ -154,9 +155,8 @@ test("A fix that changed nothing and gave no ambiguity stops the run", () => {
 
   assert.equal(result.code, 1, `exits 1, stderr: ${result.stderr}`);
   assert.equal(repo.head(), headBefore, "no commit is made");
-  const stop = repo.ledger().stop;
-  assert.notEqual(stop, null, "the ledger records a stop");
-  assert.match(JSON.stringify(stop), /changed nothing/, "the stop reason says the fix changed nothing");
+  assert.equal(repo.ledger().stop, null, "nothing stops");
+  assert.match(result.stderr, /^pb: the fix's return was refused, so nothing was committed: .*changed nothing/m, "the fix loop reads it as a refused return");
 });
 
 // Test case: fix-with-no-change-and-a-reason-commits-nothing
@@ -276,7 +276,7 @@ test("fix-return-refused-does-not-stop", () => {
   const result = checkpointFix(repo);
 
   assert.notEqual(result.code, 0, "the checkpoint is refused");
-  assert.match(result.stderr, /^pb: the fix's return was refused, so nothing was committed: commit_subject says nothing/m);
+  assert.match(result.stderr, /^pb: the fix's return was refused, so nothing was committed: the commit subject \(commit_subject\) is empty: write one line that says what this change does/m);
   assert.equal(repo.ledger().stop, null, "the run goes on");
   assert.equal(repo.head(), repo.seed, "nothing was committed");
   assert.equal(git(repo.dir, "diff", "--cached", "--name-only"), "", "nothing stays staged");
@@ -293,7 +293,7 @@ test("fix-return-refused-rolls-back-with-pbs-words", () => {
   assert.equal(result.code, 0, `exits 0, stderr: ${result.stderr}`);
   const relayed = JSON.parse(result.stdout);
   assert.equal(relayed.failedAttempts, 1, "it counts toward the attempt cap");
-  assert.match(relayed.note, /^pb refused the fix's return:\ncommit_subject says nothing/);
+  assert.match(relayed.note, /^pb refused the fix's return:\nthe commit subject \(commit_subject\) is empty/);
   assert.equal(readFileSync(join(repo.dir, "src.mjs"), "utf8"), "original code\n", "the tree is back to HEAD");
 });
 

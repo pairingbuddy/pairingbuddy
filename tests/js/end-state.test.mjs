@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { barLines, codeRunOf, doneStatus, endRows, endReviewLines, goalGist, goalLines, goalOf, isUnitDone, prTitleOf, safetyNetRound, wrapAtParts } from "../../shared-node/end-state.mjs";
+import { barLines, codeRunOf, doneStatus, endRows, endReviewLines, goalGist, goalLines, goalOf, isUnitDone, taskGist, prTitleOf, safetyNetRound, wrapAtParts } from "../../shared-node/end-state.mjs";
 
 const DASH = "—";
 const TASK = "Add order_total to cart.py. It sums the line totals.";
@@ -206,4 +206,11 @@ test("a-bar-past-its-most-lines-cuts-only-its-last-line-at-a-word", () => {
   const lines = barLines("✗ STOPPED · one two three four five six seven eight nine ten", 20, 2);
 
   assert.deepEqual(lines, ["✗ STOPPED · one two", "three four five six…"]);
+});
+
+test("a plan task's gist is the first sentence of its description, without its label or markdown", () => {
+  const task = "Task 115d2: Unit end works from the unit's worktree\n\n**Goal:** A unit whose branch is in its `worktree` opens its run. Then more.\n\n**What to build:** Reports stay.";
+  assert.equal(taskGist(task), "A unit whose branch is in its worktree opens its run.");
+  assert.equal(taskGist("Add order_total to cart.py"), "", "a task with no description has no gist");
+  assert.equal(taskGist(undefined), "");
 });

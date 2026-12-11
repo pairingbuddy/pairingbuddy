@@ -1,0 +1,116 @@
+// One rule for stage attempts: every attempt starts from the last commit with a clean tree, and only committed cycle
+// records carry over to it. Whatever the run left uncommitted (a refused try's code, a crashed step's edit, a change no
+// step listed) is put away under a rollback ref when the next attempt starts; the human's own changes from before the run
+// are never touched. A record carries over only with its commit still in the branch; everything else an attempt kept
+// (counts, send-backs, covered records with no commit) starts again. Through the real gate hook and the real pb CLI.
+import "./isolated-tmpdir.mjs";
+import { after, test } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { git, makeRepo, removeTempDirs } from "./real-cli-repo.mjs";
+import { gateStart, pb } from "./built-then-broken.mjs";
+import { updateLedger } from "../../shared-node/ledger.mjs";
+import { dirtyOids } from "../../shared-node/leftovers.mjs";
+
+after(removeTempDirs);
+
+const ledgerPathOf = (repo) => join(repo.dir, ".pairingbuddy", "run", "task", "ledger.json");
+const status = (repo) => git(repo.dir, "status", "--porcelain", "--untracked-files=all").split("\n").filter((line) => line !== "" && !line.slice(3).startsWith(".pairingbuddy/"));
+
+// A build at attempt 1 that pb gave up on (stopped, then failed): the tree as the run found it is tree.at.
+function failedBuild({ before = () => {} } = {}) {
+  const repo = makeRepo({ taskType: "bug_fix" });
+  before(repo);
+  updateLedger(ledgerPathOf(repo), (ledger) => ({ ...ledger, tree: { at: dirtyOids(repo.dir) }, stages: [{ name: "intake", status: "done", attempt: 1 }, ...ledger.stages], gates: { "G:type": { source: "auto" }, "G:scenarios": { source: "auto" } } }));
+  return repo;
+}
+
+const stopAndFail = (repo) => {
+  updateLedger(ledgerPathOf(repo), (ledger) => ({ ...ledger, stop: { reason: "step-failed: a GREEN was refused 3 times", seq: ledger.seq + 1, code: "step-failed" } }));
+  return pb(repo, "stage", "fail");
+};
+
+test("real gate: the next attempt starts from the last commit, with what the run left uncommitted kept under a rollback ref", () => {
+  const repo = failedBuild();
+  // A refused GREEN's code (listed by its step) and an edit no step listed, both left by attempt 1.
+  repo.write("src.mjs", "a refused try\n");
+  repo.write("helper.mjs", "export const help = 1;\n");
+  repo.artifact("code-tdd.implement-code.t0.r3.a1", { commit_subject: "make t0 pass", files_changed: ["src.mjs", "helper.mjs"] });
+  repo.write("tests/a.mjs", "an edit no step listed\n");
+  stopAndFail(repo);
+
+  const started = gateStart(repo, "code-tdd", 2);
+
+  assert.equal(started.decision, "allow", started.text);
+  assert.deepEqual(status(repo), [], "the attempt starts on a clean tree");
+  const kept = repo.ledger().leftovers.at(-1);
+  assert.equal(kept.stage, "code-tdd");
+  assert.equal(kept.attempt, 2);
+  assert.deepEqual(kept.paths, ["helper.mjs", "src.mjs", "tests/a.mjs"]);
+  assert.match(kept.ref, /^refs\/pairingbuddy\/feature\/rollback\/code-tdd\/\d+$/);
+  assert.match(git(repo.dir, "diff", "HEAD", kept.ref, "--", "helper.mjs"), /\+export const help = 1;/, "the edits stay reachable at the ref");
+  assert.match(pb(repo, "status").putAway ?? "", /helper\.mjs/, "pb status says what was put away and where");
+});
+
+test("real gate: the human's own changes from before the run are never put away, even when they changed again since", () => {
+  const repo = failedBuild({
+    before: (r) => {
+      r.write("notes.txt", "the human's notes\n");
+      r.write("src.mjs", "the human's edit\n");
+    },
+  });
+  repo.write("src.mjs", "the human's edit, changed again\n");
+  repo.write("helper.mjs", "left by the run\n");
+  stopAndFail(repo);
+
+  gateStart(repo, "code-tdd", 2);
+
+  assert.equal(readFileSync(join(repo.dir, "notes.txt"), "utf8"), "the human's notes\n");
+  assert.equal(readFileSync(join(repo.dir, "src.mjs"), "utf8"), "the human's edit, changed again\n");
+  assert.ok(!existsSync(join(repo.dir, "helper.mjs")), "what the run left goes");
+  assert.deepEqual(repo.ledger().leftovers.at(-1).paths, ["helper.mjs"]);
+});
+
+test("real gate: only committed cycle records carry over to the next attempt; the rest of what an attempt kept starts again", () => {
+  const repo = failedBuild();
+  repo.write("tests/a.mjs", "real t0\n");
+  git(repo.dir, "add", "tests/a.mjs");
+  git(repo.dir, "commit", "-q", "-m", "t0 built");
+  const sha = git(repo.dir, "rev-parse", "HEAD");
+  const selector = { runner_id: "fake", test_file: "tests/a.mjs", test_function: "t0" };
+  updateLedger(ledgerPathOf(repo), (ledger) => ({
+    ...ledger,
+    tests: {
+      ...ledger.tests,
+      perTest: {
+        t0: { selector, humanAsked: true, prePasses: 2, ownFileRefused: { stage: "code-tdd", attempt: 1 }, reopened: { stage: "code-tdd", attempt: 1, seq: 3 }, red: { done: true, sha }, green: { done: true, sha } },
+        t1: { covered: { done: true, sha: null } },
+        t2: { red: { done: true, sha: "0123456789abcdef0123456789abcdef01234567" } },
+        t3: { red: { done: true, sha }, sentBackToRed: { count: 1, seq: 4 } },
+      },
+    },
+  }));
+  stopAndFail(repo);
+
+  gateStart(repo, "code-tdd", 2);
+
+  const { perTest } = repo.ledger().tests;
+  assert.deepEqual(perTest.t0, { selector, humanAsked: true, red: { done: true, sha }, green: { done: true, sha } }, "committed RED and GREEN carry over, with the test's selector and the human's answer");
+  assert.equal(perTest.t1, undefined, "a covered record with no commit does not carry over");
+  assert.equal(perTest.t2, undefined, "a record whose commit left the branch does not carry over");
+  assert.deepEqual(perTest.t3, { red: { done: true, sha } }, "a committed RED carries over, its send-back count does not");
+});
+
+test("real gate: a start the gate refuses puts nothing away", () => {
+  const repo = failedBuild();
+  repo.write("helper.mjs", "left by the run\n");
+  stopAndFail(repo);
+
+  const refused = gateStart(repo, "code-tdd", 5);
+
+  assert.equal(refused.decision, "deny", refused.text);
+  assert.ok(existsSync(join(repo.dir, "helper.mjs")));
+  assert.equal(repo.ledger().leftovers, undefined);
+});

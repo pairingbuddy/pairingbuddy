@@ -1,10 +1,96 @@
 // Ranks, caps and settles what the lenses returned. Pure, with no imports, so the bundler can inline it into a workflow
 // and the stage report can run the same rules over the recorded returns.
 
-// A finding with a rule is blocking; one without is demoted to low severity.
+// Words that say a change can lose the human's work or data: a force delete or overwrite, a discarded commit or file, a
+// safety guard that fails open.
+const HELD = String.raw`(?:\S+\s+){0,5}?(?:work|data|commits?|changes?|edits?|files?|notes?|branch(?:es)?|worktrees?|runs?|records?|history)\b`;
+const LOSES_WORK = [
+  /\bbranch\s+-D\b/i, /\breset\s+--hard\b/i, /\brm\s+-r?f/i, /\bclean\s+-[a-z]*f/i, /--force\b/i, /\bforce[- ]?(?:delete|push|remove|overwrite)s?\b/i,
+  /\bfails?\s+open\b/i,
+  new RegExp(String.raw`\b(?:discard|overwrit|lose|loses|lost|wipe|erase|clobber)\w*\s+${HELD}`, 'i'),
+  /\b(?:work|data|commits?|changes?|edits?|files?)\s+(?:is|are|get|gets)?\s*(?:lost|gone)\b/i,
+  /\b(?:deletes?|removes?)\b[^.]*\b(?:unmerged|unpushed|uncommitted|untracked)\b/i,
+  /\b(?:deletes?|removes?)\s+the\s+human'?s\b/i,
+];
+
+// True when a finding says the change can lose the human's work or data: the lens said so (loses_work), or its words do.
+export function losesWork(finding) {
+  if (finding?.loses_work === true || finding?.losesWork === true) return true;
+  const text = `${finding?.title ?? ''} ${finding?.claim ?? ''}`;
+  return LOSES_WORK.some((words) => words.test(text));
+}
+
+// A finding with a rule is blocking; one without is demoted to low severity. A finding that the change can lose the
+// human's work or data (guarantee 4 at its sharpest) blocks whatever its rule and severity, as high, so a cap or a
+// refuter cut never drops it before the human sees it.
 function tagFinding(lensName, finding, n) {
+  const id = `${lensName}-${n + 1}`;
+  if (losesWork(finding)) return { ...finding, id, blocking: true, severity: 'high', losesWork: true };
   const hasRule = String(finding.rule ?? '').trim() !== '';
-  return { ...finding, id: `${lensName}-${n + 1}`, ...(hasRule ? { blocking: true } : { blocking: false, severity: 'low' }) };
+  return { ...finding, id, ...(hasRule ? { blocking: true } : { blocking: false, severity: 'low' }) };
+}
+
+// A lens reads at most this many subject pieces in one call; a subject in more is split over parts of the lens.
+export const PIECES_PER_LENS = 4;
+
+// The pieces each part of a lens reads, in order, every piece in exactly one part. No pieces: one part, reading the subject as given.
+export function lensParts(pieces, perLens = PIECES_PER_LENS) {
+  if (pieces.length === 0) return [[]];
+  const parts = [];
+  for (let at = 0; at < pieces.length; at += perLens) parts.push(pieces.slice(at, at + perLens));
+  return parts;
+}
+
+// Part n (from 2) of a lens is named <lens>-part<n>, so its key, label and finding ids stay its own; the lens it is a part of
+// is the name without that suffix, which picks its fixer and its plain name.
+export const lensPartName = (name, n) => (n === 1 ? name : `${name}-part${n}`);
+export const lensOfPart = (name) => String(name).replace(/-part\d+$/, '');
+
+// The pieces of a part its reader did not list in pieces_read; all of them when the reader returned nothing.
+const unreadOf = (part, result) => part.pieces.filter((piece) => !(Array.isArray(result?.pieces_read) && result.pieces_read.includes(piece)));
+
+// The first parts of each reader (names), every piece in one part of each: { reader, name, pieces }.
+export const firstPieceParts = (readers, pieces) =>
+  readers.flatMap((reader) => lensParts(Array.isArray(pieces) ? pieces : []).map((own, i) => ({ reader, name: lensPartName(reader, i + 1), pieces: own })));
+
+// One retry per first part that left pieces unread, on only those, numbered after the reader's first parts:
+// { reader, name, pieces, rerunOf }. resultOf(name) is that part's return, or null when it gave none.
+export function retryPieceParts(firstParts, resultOf) {
+  const next = new Map();
+  for (const { reader } of firstParts) next.set(reader, (next.get(reader) ?? 1) + 1);
+  return firstParts.flatMap((part) => {
+    const unread = unreadOf(part, resultOf(part.name));
+    if (unread.length === 0) return [];
+    const n = next.get(part.reader);
+    next.set(part.reader, n + 1);
+    return [{ reader: part.reader, name: lensPartName(part.reader, n), pieces: unread, rerunOf: part.name }];
+  });
+}
+
+// The coverage record of a review of a subject in pieces: the one source every surface (the workflow's review, the stage
+// report, the pane, the HTML report) shows coverage from, rebuilt from the readers' own pieces_read, never from what a
+// reader said in not_checked. parts: every part read, retries last. readers: each reader's pieces still unread after its
+// retry. answered: the parts whose not_checked the record replaces (a part that got a retry, and a retry that still left
+// pieces unread, which its line names). healed: the first parts whose retry read every piece they skipped. lines: one
+// not-covered line per retry that still left pieces unread. kind names the reader in the lines ("lens", "light review").
+export function pieceCoverage({ readers, pieces, resultOf, kind = 'lens' }) {
+  const first = firstPieceParts(readers, pieces);
+  const retries = retryPieceParts(first, resultOf);
+  const left = retries.map((part) => ({ part, unread: unreadOf(part, resultOf(part.name)) })).filter(({ unread }) => unread.length > 0);
+  return {
+    parts: [...first, ...retries],
+    readers: readers.map((name) => ({ name, unread: left.filter(({ part }) => part.reader === name).flatMap(({ unread }) => unread) })),
+    answered: [...retries.map(({ rerunOf }) => rerunOf), ...left.map(({ part }) => part.name)],
+    healed: retries.filter((part) => !left.some((one) => one.part === part)).map(({ rerunOf }) => rerunOf),
+    lines: left.map(({ part, unread }) => `the ${part.reader} ${kind} did not read ${unread.join(', ')}, even when asked again`),
+  };
+}
+
+// The pieces of the subject a stage attempt reviewed, as pb snapshot recorded them in the ledger (the last snapshot of
+// that attempt); none when it recorded none (one piece or less is recorded too, and reads as one part per reader).
+export function subjectPiecesAt(ledger, { name, attempt }) {
+  const record = (Array.isArray(ledger?.subjects) ? ledger.subjects : []).findLast((one) => one?.stage === name && one?.attempt === attempt);
+  return Array.isArray(record?.pieces) ? record.pieces : [];
 }
 
 // The lens a finding came from: tagFinding's id rule (`<lens>-<n>`) read backwards. Keep the two together.
@@ -40,7 +126,8 @@ const rankIn = (field, order) => (finding) => {
 };
 const kindRank = rankIn('kind', KIND_ORDER);
 const severityRank = rankIn('severity', SEVERITY_ORDER);
-const byRank = (a, b) => kindRank(a) - kindRank(b) || severityRank(a) - severityRank(b);
+const lossRank = (finding) => (finding.losesWork === true ? 0 : 1);
+const byRank = (a, b) => lossRank(a) - lossRank(b) || kindRank(a) - kindRank(b) || severityRank(a) - severityRank(b);
 
 const hasFindings = (result) => result !== null && result !== undefined && Array.isArray(result.findings);
 

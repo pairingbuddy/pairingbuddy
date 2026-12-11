@@ -4,6 +4,7 @@ import { paneLines, setupReplay } from './testing/replay'
 import { LEDGER_PATH, ROOT, SNAPSHOT_RUNNING, start } from './testing/band'
 import { POLL_MS } from './poll'
 import { cellsOf } from './testing/big-task'
+import { HEAVY } from './testing/time'
 
 const UNIT_JSON = '.pairingbuddy/run/unit.json'
 const WORKTREE = '/work/shop/worktrees/feat-pay'
@@ -12,7 +13,7 @@ const WORKTREE = '/work/shop/worktrees/feat-pay'
 const serveUnit = (rig: ReturnType<typeof setupReplay>, worktree: string) =>
   rig.served.set(`${ROOT}/${UNIT_JSON}`, JSON.stringify({ unit: 'Pay', branch: 'feat/pay', base: 'main', baseSha: 'abc1234def5678', worktree, tasks: [], commits: [] }))
 
-test('pane unit row shows the worktree path', async ($, on) => {
+test('pane unit row shows the worktree path', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   rig.served.set(LEDGER_PATH, JSON.stringify(SNAPSHOT_RUNNING))
   serveUnit(rig, WORKTREE)
@@ -30,7 +31,7 @@ test('pane unit row shows the worktree path', async ($, on) => {
   ])
 })
 
-test('pane worktree path cut with ellipsis inside row limit', async ($, on) => {
+test('pane worktree path cut with ellipsis inside row limit', HEAVY, async ($, on) => {
   const columns = 40
   const rig = setupReplay(on)
   rig.served.set(LEDGER_PATH, JSON.stringify(SNAPSHOT_RUNNING))
@@ -46,7 +47,7 @@ test('pane worktree path cut with ellipsis inside row limit', async ($, on) => {
   expect(row, 'the cut path is marked by an ellipsis').toMatch(/^ +worktree \/work\/\S*…$/)
 })
 
-test('pane unit row without worktree is unchanged', async ($, on) => {
+test('pane unit row without worktree is unchanged', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   rig.served.set(LEDGER_PATH, JSON.stringify(SNAPSHOT_RUNNING))
   rig.served.set(`${ROOT}/${UNIT_JSON}`, JSON.stringify({ unit: 'Pay', branch: 'feat/pay', base: 'main', baseSha: 'abc1234def5678', tasks: [], commits: [] }))

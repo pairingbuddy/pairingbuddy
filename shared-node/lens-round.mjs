@@ -4,12 +4,17 @@ import { parseKey, buildFindingId } from "./keys.mjs";
 import { readLabel } from "./labels.mjs";
 import { plainName } from "./plain-names.mjs";
 import { MAX_FIX_UNDOS } from "./limits.mjs";
-import { acceptVerdict, lensOfFinding } from "./lens-merge.mjs";
+import { acceptVerdict, lensOfFinding, lensOfPart, pieceCoverage, subjectPiecesAt } from "./lens-merge.mjs";
 import { ATTEMPT_CAP } from "./stop-codes.mjs";
 import { plural } from "./glance.mjs";
 
 // The plain name for an id, or the id with its dashes as spaces when there is none.
-const shownName = (id) => plainName(id) ?? id.replaceAll("-", " ");
+const lensShownName = (id) => plainName(id) ?? id.replaceAll("-", " ");
+// A part of a lens (<lens>-part<n>, when the subject was too big for one reader) shows as its lens and the part number.
+const shownName = (id) => {
+  const part = /^(.+)-part(\d+)$/.exec(id);
+  return part === null ? lensShownName(id) : `${lensShownName(part[1])}, part ${part[2]}`;
+};
 
 // The spawns whose label is known and names this stage, with their finished flag and start time.
 function stageLabels(spawns, stage) {
@@ -39,7 +44,22 @@ function keyedCalls(calls, { role, stage, attempt }) {
 }
 
 function lensReturns(calls, stage, attempt) {
-  return keyedCalls(calls, { role: "lens", stage, attempt }).map(({ key, input }) => ({ key, findings: Array.isArray(input.findings) ? input.findings : null }));
+  return keyedCalls(calls, { role: "lens", stage, attempt }).map(({ key, input }) => ({ key, findings: Array.isArray(input.findings) ? input.findings : null, piecesRead: input.pieces_read }));
+}
+
+// The lens states as the coverage record has them (pieceCoverage over the returns' pieces_read), for a subject in pieces:
+// a part whose retry read every piece it skipped is not shown as could not check (its retry shows), and a retry that still
+// left pieces unread is. With no pieces the states are as the spawns and returns say.
+function coveredStates(lenses, returned, pieces) {
+  if (pieces.length === 0) return lenses;
+  const byItem = new Map(returned.map((one) => [one.key.item, one]));
+  const readers = [...new Set(lenses.map(({ id }) => lensOfPart(id)))];
+  const coverage = pieceCoverage({ readers, pieces, resultOf: (name) => (byItem.has(name) ? { pieces_read: byItem.get(name).piecesRead } : null) });
+  const healed = new Set(coverage.healed);
+  const leftUnread = new Set(coverage.parts.filter(({ name, rerunOf }) => rerunOf !== undefined && coverage.answered.includes(name)).map(({ name }) => name));
+  return lenses
+    .filter((lens) => !(healed.has(lens.id) && lens.state === LENS_STATES.uncovered))
+    .map((lens) => (leftUnread.has(lens.id) && lens.state === LENS_STATES.returned ? { id: lens.id, name: lens.name, state: LENS_STATES.uncovered } : lens));
 }
 
 // The break lines fold at when too long for the pane; every joined line and fit's split use it.
@@ -333,7 +353,7 @@ function findingWord(verdict, ended) {
 
 /**
  * @typedef {{ stage: string, lenses: { name: string, state: string, found?: number }[], findings: { id: string, lens: string, where?: string, title?: string, claim?: string, verdict: string, word: string }[],
- *   counts: Record<string, number>, fixes: { group: string, round: number, outcome: string, why?: string, lens?: string }[], undone: number, cap: number, stopped: boolean }} LensRound
+ *   counts: Record<string, number>, fixes: { group: string, round: number, outcome: string, why?: string, lens?: string }[], undone: number, cap: number, stopped: boolean, capped: boolean }} LensRound
  */
 
 /**
@@ -349,8 +369,10 @@ export function lensRound({ ledger, calls: allCalls = [], spawns: allSpawns = []
   const stage = ledger.stage.name;
   const attempt = ledger.stage.attempt;
   const stopped = ledger.stop?.code === ATTEMPT_CAP;
+  // The stage's fixes reached the cap: its findings were left as is and the run went on (fixes.capped in the ledger).
+  const capped = (ledger.fixes?.capped ?? []).some((entry) => entry?.stage === stage && entry?.attempt === attempt);
   const { spawned, returned, nameOf, light } = reviewScope(roleSpawns(spawns, stage, "lens"), lensReturns(calls, stage, attempt));
-  if (!spawned.length && !returned.length && !stopped) return undefined;
+  if (!spawned.length && !returned.length && !stopped && !capped) return undefined;
   const sources = { calls, spawns, stage, attempt, stageRollbacks: stageRollbacksOf(ledger, stage) };
   const fixes = fixOutcomes(sources);
   const labels = stageLabels(spawns, stage);
@@ -362,13 +384,14 @@ export function lensRound({ ledger, calls: allCalls = [], spawns: allSpawns = []
   const findings = light ? worded : samePlaceFindings(worded, ended);
   return {
     stage: shownName(stage),
-    lenses: lensStates(spawned, returned, nameOf),
+    lenses: light ? lensStates(spawned, returned, nameOf) : coveredStates(lensStates(spawned, returned, nameOf), returned, subjectPiecesAt(ledger, current)),
     findings,
     counts: verdictCounts(findings),
     fixes,
     undone: sources.stageRollbacks.length,
     cap: MAX_FIX_UNDOS,
     stopped,
+    capped,
   };
 }
 
@@ -500,7 +523,8 @@ function lensHead(round, columns) {
   const lenses = round.lenses.length ? [{ text: lensParts(round.lenses).join(PART_BREAK), at: LENS_FOLDS }] : [];
   // A review still running has not found nothing yet, so "no issues found" waits for its end; issues it found already show.
   const running = round.lenses.some((lens) => lens.state === LENS_STATES.running);
-  const summary = running && !round.findings.length ? [] : [{ text: findingsSummary(round.findings) }];
+  const capNote = round.capped ? `${PART_BREAK}fixes capped at ${round.cap}, the rest left as is` : "";
+  const summary = running && !round.findings.length ? [] : [{ text: `${findingsSummary(round.findings)}${capNote}` }];
   return { lenses: lenses.flatMap((line) => fit(line, columns)), summary: summary.flatMap((line) => fit(line, columns)) };
 }
 

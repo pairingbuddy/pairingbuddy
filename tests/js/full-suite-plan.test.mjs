@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { TestRunRefused, failedRunsText, fullSuitePlans } from "../../shared-node/test-run.mjs";
+import { TestRunRefused, failedRunsText, fullSuitePlans, isTestFileOf } from "../../shared-node/test-run.mjs";
 
 const tempDirs = [];
 after(() => {
@@ -101,5 +101,17 @@ describe("a failed run, in words", () => {
     const text = failedRunsText([run({ runner: "py", argv: ["uv", "run", "pytest", "tests/test_a.py::test_x"], exitCode: 5 })]);
 
     assert.match(text, /runner py collected no test \(pytest exit code 5\)/, text);
+  });
+});
+
+// Which files a runner counts as its tests.
+describe("the test files of each runner", () => {
+  const two = { runners: { py: { command: "uv run pytest", test_directory: "tests", file_pattern: "test_*.py", run_args: ["-v"] }, node: { command: "node --test", test_directory: "tests/js", file_pattern: "*.test.mjs", run_args: [] } }, default_runner: "py" };
+
+  test("isTestFileOf says which files a runner counts as tests", () => {
+    const isTest = isTestFileOf(two);
+    assert.equal(isTest("tests/js/a.test.mjs"), true);
+    assert.equal(isTest("tests/js/helper.mjs"), false);
+    assert.equal(isTest("tests/helpers/test_x.py"), true);
   });
 });

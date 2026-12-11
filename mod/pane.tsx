@@ -96,15 +96,17 @@ function testsParts({ progress, test }: Pick<View, 'progress' | 'test'>, width: 
   return lines
 }
 
-// The GOAL row leads, bold, on up to two lines, the tracer before the task; a dash until the run names its task.
+// The GOAL row leads, bold, on up to two lines: the task, then the tracer's id as a short tail; a dash until the run names its task.
 const GOAL_LINES = 2
 const WRAP_SLACK = 12
 function goalRows(view: View, columns: number) {
   const width = columns > 0 ? columns - LABEL_WIDTH : 0
   const goal = view.goal ?? EMPTY
-  // The tracer leads the task, cut first so the task keeps its two lines; a word-wrapped line can come short of the width.
+  // The tracer's tail is dropped first so the task keeps its two lines; a word-wrapped line can come short of the width.
   const led = goal === EMPTY ? goal : tracerGoal(view.goalTracer, goal, width > 0 ? GOAL_LINES * width - WRAP_SLACK : 0)
-  const lines = led === EMPTY ? [emptyLine()] : goalLines(led, width, GOAL_LINES).map((text: string) => [{ text, props: { bold: true } }])
+  const lines: Part[][] = led === EMPTY ? [emptyLine()] : goalLines(led, width, GOAL_LINES).map((text: string) => [{ text, props: { bold: true } }])
+  // A goal on one line leaves its second line to the task's gist, dim and cut at a word with an ellipsis.
+  if (lines.length === 1 && led !== EMPTY && view.taskGist && width > 0) lines.push([{ text: cutName(view.taskGist, width), props: { dimColor: true } }])
   return rowLines('GOAL', lines, FIRST_GLANCE_LABEL)
 }
 
@@ -170,17 +172,30 @@ const plainLines = (text: string, width: number, most: number): Part[][] => barL
 // only past its lines, so an option that fits is read whole, and the last line points at the report, which keeps it whole.
 // None for a stop that recorded nothing.
 function whyRows(status: Status, width: number) {
-  if (!status.cause) return []
+  if (!status.cause && !status.options?.length) return []
   const options = (status.options ?? []).slice(0, WHY_OPTIONS_MOST).map((option, i) => plainLines(`${i + 1}. ${option}`, width, WHY_OPTION_LINES))
-  // Plain: the bar above is the one thing in the state's colour.
-  const lines: Part[][] = [...plainLines(status.cause, width, WHY_CAUSE_LINES), ...options.flat()]
+  // Plain: the bar above is the one thing in the state's colour. A cause that only restated the bar was left out.
+  const lines: Part[][] = [...(status.cause ? plainLines(status.cause, width, WHY_CAUSE_LINES) : []), ...options.flat()]
   return rowLines('WHY', [...lines, [{ text: 'full text: /pb-report', props: { dimColor: true } }]], FIRST_GLANCE_LABEL)
 }
 
 // The first glance: GOAL, then STATUS, which answers "am I needed now?", then WHY when a stop says what happened.
+// One fact, one place: STEPS names every step, the running one marked, and TESTS marks the current test with its phase. A
+// working STATUS leaves out a part that only says one of those: a step's name (after "next:" too) and the step on the
+// current test ("writing a failing test for <its name>"). What only STATUS says stays: the test's place in the list, the
+// try, and that the last one is near.
+const STATUS_PARTS = ' · '
+function withoutRepeats(status: Status, view: Pick<View, 'steps' | 'progress' | 'test'>): Status {
+  if (status.state !== 'working' || !status.what) return status
+  const steps = new Set(view.steps.map(line => line.replace(/^\S+\s+/, '')))
+  const current = view.progress?.entries.find(entry => entry.mark === 'current')?.name ?? view.test?.current
+  const repeats = (part: string) => steps.has(part.replace(/^next: /, '')) || (current !== undefined && part.endsWith(` ${current}`))
+  return { ...status, what: status.what.split(STATUS_PARTS).filter(part => !repeats(part)).join(STATUS_PARTS) }
+}
+
 function topRows(view: View, columns: number) {
   const width = columns > 0 ? columns - LABEL_WIDTH : 0
-  const status = statusLines(view.status, width)
+  const status = statusLines(withoutRepeats(view.status, view), width)
   // A loud state with nothing beside its bar has no STATUS row: the bar is its status.
   const statusRows = status.length === 0 && isLoud(view.status) ? [] : rowLines('STATUS', status, FIRST_GLANCE_LABEL)
   return [...goalRows(view, columns), ...statusRows, ...whyRows(view.status, width)]
@@ -244,12 +259,12 @@ type TreeRow = { parts: Part[]; needs: number[]; indent: string; task?: { checke
 // One unit's rows: its name and state, then what it is based on, the open unit's facts, its PR and its tasks, each a row of
 // the tree at `rows`' end. building: the title of the task the live run builds; publishing: a live publish run writes the
 // open unit's pull request; width: the room each row has. The focus task's row is noted in `focus`.
-function unitRows(rows: TreeRow[], unit: PlanUnit, group: number, state: string | undefined, open: View['planOpen'], indent: string, context: number[], focus: PlanFocus, building?: string, width = 0, publishing = false, commitMost = OPEN_COMMIT_ROWS) {
+function unitRows(rows: TreeRow[], unit: PlanUnit, group: number, state: string | undefined, open: View['planOpen'], indent: string, context: number[], focus: PlanFocus, building?: string, width = 0, publishing = false, commitMost = OPEN_COMMIT_ROWS, tracer?: string | null) {
   const contentIndent = indent + NEST
   const isOpen = Boolean(open && open.unit === unit.unit)
   const words = unitWords(state, isOpen || holdsBuilding(unit, building), publishing)
   const push = (parts: Part[], needs: number[], task?: TreeRow['task'], at = contentIndent) => rows.push({ parts, needs, indent: at, ...(task ? { task, group } : {}) }) - 1
-  const unitRow = push([{ text: titleRow(indent, unit.unit, words ? `${STATE_SEPARATOR}${words}` : '', width) }], context, undefined, indent)
+  const unitRow = push([{ text: titleRow(indent, restates(unit.unit, tracer) ? UNIT_WORD : unit.unit, words ? `${STATE_SEPARATOR}${words}` : '', width) }], context, undefined, indent)
   const header = [...context, unitRow]
   const facts = [
     ...(unit.dependsOn ? [[{ text: `${contentIndent}based on ${unit.dependsOn}` }]] : []),
@@ -265,10 +280,20 @@ function unitRows(rows: TreeRow[], unit: PlanUnit, group: number, state: string 
   }
 }
 
+// A unit named as its tracer ("T11w Worktrees by default" under "T11w: Worktrees by default — …") is not named again under
+// it: its row reads "unit" and its state.
+const UNIT_WORD = 'unit'
+const letters = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '')
+const restates = (name: string, tracer?: string | null) => Boolean(tracer) && letters(name).length > 0 && letters(tracer!).startsWith(letters(name))
+
+// A task title's id ("Task 32" of "Task 32: Fetch …"); the whole title when it has none.
+const TASK_ID = /^([^:]{1,24}):\s/
+const taskId = (title: string) => TASK_ID.exec(title)?.[1] ?? title
+
 // A task's mark and title: ▸ for the one being built, as STEPS marks its running step, then an unticked [HUMAN] task's words
-// (humanWords), kept whole while the title gives way.
+// (humanWords), kept whole while the title gives way. The one being built is named by its id alone: GOAL says its title.
 function taskRow(task: PlanUnit['tasks'][number], inProgress: boolean, human: string, indent: string, width: number): string {
-  return titleRow(`${indent}${taskMark(task, inProgress)} `, task.title, human ? `${STATE_SEPARATOR}${human}` : '', width)
+  return titleRow(`${indent}${taskMark(task, inProgress)} `, inProgress ? taskId(task.title) : task.title, human ? `${STATE_SEPARATOR}${human}` : '', width)
 }
 
 // An unticked [HUMAN] task's row, in the colour NEEDS YOU's words take, so every person's task ahead stands out.
@@ -310,7 +335,7 @@ function planLines(plan: NonNullable<View['plan']>, states: string[] = [], rawOp
   const rows: TreeRow[] = []
   for (const { tracer, units } of tracerGroups(plan.units)) {
     const context = tracer ? [rows.push({ parts: [{ text: titleRow('', tracer, '', width) }], needs: [], indent: '' }) - 1] : []
-    for (const { unit, index } of units) unitRows(rows, unit, index, states[index], open, tracer ? NEST : '', context, focus, building, width, publishing, commitMost)
+    for (const { unit, index } of units) unitRows(rows, unit, index, states[index], open, tracer ? NEST : '', context, focus, building, width, publishing, commitMost, tracer)
   }
   // The problems are told first, so the tree has the room they leave.
   const problems = problemRows(plan.problems ?? [])

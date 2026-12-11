@@ -344,12 +344,14 @@ const BOUNDARY_TOOLS = ["Bash", ...Object.keys(TARGET_KEYS)];
 
 async function crossRepoDenial(payload, cwd, targets, homeRoot) {
   if (homeRoot === null || !BOUNDARY_TOOLS.includes(payload?.tool_name)) return null;
-  const { authorEmails, bashBoundaryDenial, homeRepoOf, outgoingTextDenial, writeBoundaryDenial } = await import("../shared-node/repo-boundary.mjs");
+  const { authorEmails, bashBoundaryDenial, commentDenial, homeRepoOf, outgoingTextDenial, writeBoundaryDenial } = await import("../shared-node/repo-boundary.mjs");
   const home = homeRepoOf(homeRoot);
   if (payload.tool_name !== "Bash") return writeBoundaryDenial(targets, home);
   const command = payload.tool_input?.command;
   if (typeof command !== "string") return null;
-  return bashBoundaryDenial({ command, cwd, home, canonical: canonicalPath }) ?? outgoingTextDenial({ command, cwd, allowedEmails: authorEmails(homeRoot) });
+  // A leak names what to take out, and during a run the D17 rules name pb publish as the route for a pull request: both
+  // say more than the plain posting denial, so they come first.
+  return bashBoundaryDenial({ command, cwd, home, canonical: canonicalPath }) ?? outgoingTextDenial({ command, cwd, allowedEmails: authorEmails(homeRoot) }) ?? commentDenial({ command, inRun: runRoots.size > 0 });
 }
 
 // The folders the human allowed outside a home repo are listed in the user's config folder. In every session, run or

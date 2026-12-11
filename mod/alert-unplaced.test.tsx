@@ -8,8 +8,9 @@ import { alertEngine, needingHuman } from './testing/alert'
 import { bandTexts } from './testing/band'
 import { openedKey } from './alert'
 import { POLL_MS } from './poll'
+import { HEAVY } from './testing/time'
 
-test('unplaced-open-recorded-as-not-shown-and-logged', async ($, on) => {
+test('unplaced-open-recorded-as-not-shown-and-logged', HEAVY, async ($, on) => {
   const clock = mock.clock(on, { now: 0 })
   const reason = 'no room beside the chat'
   const logged: any[] = []
@@ -57,7 +58,7 @@ test('band-keeps-what-is-needed-whole-while-the-pane-waits-undrawn', async ($, o
   }
 })
 
-test('alert-still-beeps-and-sets-status-when-unplaced', async ($, on) => {
+test('alert-still-beeps-and-sets-status-when-unplaced', HEAVY, async ($, on) => {
   const clock = mock.clock(on, { now: 0 })
   const run = alertEngine(on, { open: () => ({ value: { isPlaced: false, reason: 'no room beside the chat' } }) })
   await start($)

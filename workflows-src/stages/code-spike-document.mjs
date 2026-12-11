@@ -25,21 +25,21 @@ const role = 'document-spike';
 let runnerRound = 0;
 const nextRound = () => (runnerRound += 1);
 
-// The script has no shell, so the CLI's word comes through the runner. An unusable relay runs again.
+// The script has no shell, so the CLI's word comes through the runner's call, read from pb's own record.
+let lastStateRun = null;
 async function readState() {
-  for (let tries = 0; tries < MAX_TRIES; tries += 1) {
-    const run = await runCommands(stage, ['spike state'], { round: nextRound() });
-    const state = relayedJson(run.result?.cli_output ?? '');
-    if (state?.ok === true && typeof state.spike === 'string' && Array.isArray(state.findings)) return state;
-  }
-  return null;
+  const run = await runCommands(stage, ['spike state'], { round: nextRound() });
+  lastStateRun = run;
+  const state = pbDoc(run.result);
+  return state?.ok === true && typeof state.spike === 'string' && Array.isArray(state.findings) ? state : null;
 }
 
 const state = await readState();
 const stateRuns = runnerRound;
 if (state === null) {
-  const runner = await runCommands(stage, ['stage stop step-failed'], { round: nextRound() });
-  return { started: true, stopReason: 'step-failed', runner };
+  const reason = unusableReplyStop(lastStateRun?.result);
+  const runner = await runCommands(stage, [`stage stop ${reason}`], { round: nextRound() });
+  return { started: true, stopReason: reason, runner };
 }
 
 phase(role);
@@ -61,8 +61,9 @@ const prompt = [
 
 const result = await pbAgent(prompt, { agentType: `pairingbuddy:${role}`, label, schema: pinnedKey(RESULT_SCHEMA, pbKey) });
 
-const snapshot = await runCommands(stage, ['snapshot'], { round: nextRound() });
-const { paths: corpus, rolledBack } = snapshotResult(snapshot);
+const read = await snapshotOrStop(stage, ['snapshot'], { round: nextRound() });
+if (read.stopped) return read.stopped;
+const { run: snapshot, paths: corpus, rolledBack } = read;
 
 const draft = statePath(`.pairingbuddy/run/task/artifacts/${pbKey}.json`);
 
@@ -91,6 +92,6 @@ const lensResult = await lensAttack({
 const stopped = await fixStop(stage, lensResult, nextRound());
 if (stopped !== null) return stopped;
 
-const runner = await runCommands(stage, ['spike write', 'stage finish'], { round: nextRound() });
+const end = await endStage(stage, ['spike write', 'stage finish'], { round: nextRound() });
 
-return { started: true, ...endState(lensResult, result), pbKey, label, snapshot, lensAttack: lensResult, runner };
+return { started: true, ...endState(lensResult, result), pbKey, label, snapshot, lensAttack: lensResult, ...endOutcome(end) };

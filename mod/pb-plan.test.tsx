@@ -6,10 +6,11 @@ import { ROOT, start } from './testing/band'
 import { recordReportCalls } from './testing/report'
 import { POLL_MS } from './poll'
 import { commitsArgv, REPORTS_DIR } from './report'
+import { HEAVY } from './testing/time'
 
 const PLAN = ['# Shop', '', '## Tasks', '', '### T1: Cart', '', '- [x] Task 1: Add an item', '- [ ] Task 2: Remove an item', ''].join('\n')
 
-test('pb-plan writes the whole plan as a page under the reports folder, opens it and answers with its path', async ($, on) => {
+test('pb-plan writes the whole plan as a page under the reports folder, opens it and answers with its path', HEAVY, async ($, on) => {
   const { rig } = setupPlanReplay(on, PLAN)
   const { writes, calls } = recordReportCalls(on)
   await start($)
@@ -25,7 +26,7 @@ test('pb-plan writes the whole plan as a page under the reports folder, opens it
   expect(result?.text, 'the answer names the absolute path, so it can be clicked').toBe(`Pairing Buddy plan: ${path} · opened in your browser`)
 })
 
-test('pb-plan with no plan writes nothing and says plainly there is no plan to show', async ($, on) => {
+test('pb-plan with no plan writes nothing and says plainly there is no plan to show', HEAVY, async ($, on) => {
   const { rig } = setupPlanReplay(on, PLAN)
   rig.served.clear()
   const { writes } = recordReportCalls(on)
@@ -43,7 +44,7 @@ const sha = (digit: string) => digit.repeat(40)
 const OPEN_ADD = JSON.stringify({ unit: 'Add', plan: 'docs/plans/shop.md', tracer: 'T1: Cart', branch: 'feat/add', base: 'main', baseSha: 'abc', tasks: [{ title: 'Task 1: Add an item', headSha: sha('2') }], commits: [sha('1'), sha('2'), sha('3')] })
 
 // The page's commit subjects come from one read-only git call over the unit's own commits, as /pb-report reads a run's.
-test('pb-plan reads the open unit\'s commit subjects with git and groups the commits under the task the record says', async ($, on) => {
+test('pb-plan reads the open unit\'s commit subjects with git and groups the commits under the task the record says', HEAVY, async ($, on) => {
   const { rig } = setupPlanReplay(on, PR_PLAN)
   rig.served.set(`${ROOT}/.pairingbuddy/run/unit.json`, OPEN_ADD)
   const writes: { path: string; text: string }[] = []
@@ -66,7 +67,7 @@ test('pb-plan reads the open unit\'s commit subjects with git and groups the com
   expect(text.indexOf('after the last finished task') < text.indexOf('Task 1: Add an item\n<ul>'), 'Task 1 holds its two commits; the third comes after it').toBe(true)
 })
 
-test('pb-plan lists the open unit questions for you on the page', async ($, on) => {
+test('pb-plan lists the open unit questions for you on the page', HEAVY, async ($, on) => {
   const { rig } = setupPlanReplay(on, PLAN)
   const question = { gate: 'G:task-end', task: 'Task 1: Add an item', step: 'a reviewer', ambiguity: 'Should removing the last item empty the cart?' }
   rig.served.set(`${ROOT}/.pairingbuddy/run/unit.json`, JSON.stringify({

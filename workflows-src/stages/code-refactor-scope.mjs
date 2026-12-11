@@ -19,7 +19,7 @@ const stage = 'code-refactor-scope';
 
 const usableTests = (run) => {
   if (run.result?.cli_exit_code !== 0) return null;
-  const tests = relayedJson(run.result.cli_output ?? '');
+  const tests = pbDoc(run.result);
   return tests?.ok === true && typeof tests.passed === 'boolean' ? tests : null;
 };
 
@@ -33,14 +33,10 @@ const stop = async (reason) => ({
   runner: await runCommands(stage, [`stage stop ${reason}`], { round: nextRound() }),
 });
 
-let tests = null;
-let tries = 0;
-while (tests === null && tries < MAX_TRIES) {
-  tries += 1;
-  tests = usableTests(await runCommands(stage, ['test --full'], { round: nextRound() }));
-}
+const lastRun = await runCommands(stage, ['test --full'], { round: nextRound() });
+const tests = usableTests(lastRun);
 
-if (tests === null) return stop('step-failed');
+if (tests === null) return stop(unusableReplyStop(lastRun?.result));
 if (tests.passed === false) return stop('tests-red');
 
 const role = 'scope-refactoring';
@@ -69,6 +65,6 @@ const lensResult = await lensAttack({
   stage, attempt: args.attempt, ...wiredLensConfig(LENSES, stage), subject: result, schema: LENS_SCHEMA,
 });
 
-const runner = await runCommands(stage, ['stage finish'], { round: nextRound() });
+const end = await endStage(stage, ['stage finish'], { round: nextRound() });
 
-return { started: true, ...endState(lensResult, result), pbKey, label, lensAttack: lensResult, runner };
+return { started: true, ...endState(lensResult, result), pbKey, label, lensAttack: lensResult, ...endOutcome(end) };

@@ -3,6 +3,7 @@ import { plainName } from '../shared-node/plain-names.mjs'
 import { BAND, isGoalRow, isSeparatorRule, LEDGER_PATH, ROOT, SNAPSHOT_RUNNING, serveLedger, start, type Served } from './testing/band'
 import { eventsFor, recordHooks } from './testing/hooks'
 import { recordOther, recordWrite, refuseWorldChanges } from './testing/refuse'
+import { HEAVY } from './testing/time'
 
 // A run's state: a ledger and what sits beside it. The mod only ever reads this.
 const FIXTURE: Record<string, string> = {
@@ -50,7 +51,7 @@ function recordingEngine(files: Map<string, string>, touched: string[], where: s
   return new Proxy({}, { get: (_, key) => engine[String(key)] }) as never
 }
 
-test('running hooks and band against a fixture ledger leaves .pairingbuddy/ unchanged and makes no $.fs write', async ($, on) => {
+test('running hooks and band against a fixture ledger leaves .pairingbuddy/ unchanged and makes no $.fs write', HEAVY, async ($, on) => {
   const files = new Map(Object.entries(FIXTURE))
   const before = JSON.stringify([...files])
   const touched: string[] = []

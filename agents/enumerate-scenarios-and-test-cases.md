@@ -55,6 +55,7 @@ Also reads `.pairingbuddy/test-config.json`:
       "run_args": ["array of strings appended after test path"],
       "failure_exit_codes": ["optional array of integers (exit codes that count as RED, default [1])"],
       "selector_template": ["optional array of strings (argument words that select one test, naming {test_function} and optionally {test_file})"],
+      "files_form": "optional string: list, file or suite (how the runner takes several test files; read from selector_template when omitted)",
       "timeout_seconds": "optional number (pb test kills the process group after this long, default 540)"
     }
   },
@@ -105,10 +106,12 @@ Apply any guidance from prior agents to avoid repeating mistakes or assumptions.
 5. For each scenario, enumerate test cases (specific conditions to verify)
 6. Use kebab-case IDs (e.g., `user-login`, `add-positive-numbers`)
 7. A criterion that only a live, paid or manual run can show is never a test case: a smoke run against a real model, "passes within its $ cap", a deploy, a human's verdict, or anything that passes only once a file of live-run results exists. No code change can make such a test pass, so the build would stop on it. With a `<paths>` block, list each in `final_checks` instead, with the command a person runs for it when the task or the repo names one, and why it is no test (its cost or time when known). It runs at the end, and the human decides when. A test of the code that a live run uses (the smoke runner's parsing, the cap check on a recorded run) is still a test case.
+8. When a test case changes a test that is already in the repo, because that older test pins the behaviour the task changes (a rework from the human's answer, a bug whose old behaviour a test pinned), give it `existing_test` naming that test's file and its name exactly as the file declares it. Its RED changes that older test to check the new behaviour instead of writing a new test beside it, and the task owns it, so it may fail until GREEN. Leave `existing_test` out for every other test case.
+9. When the task fixes a bug, it is fixed twice: once for the reported case and once for its family, every other place where the same mechanism can fail. First find the mechanism: what in the code makes the reported case go wrong. Then search for siblings that share it, using the family-search techniques in your skill. List the reported case as its own scenario. Then list each sibling under `family`, with its `site`, `why` it shares the mechanism, and the `test_case_ids` of the test cases that cover it, and add those test cases to the scenarios. When the search finds none, leave `family` empty and say in `family_none_reason` what you searched and why nothing matched. A bug fix with neither is refused. A sibling that turns out not to have the bug still gets its test: it passes at once and stays as a guard. Leave out `family` and `family_none_reason` for any task that is not a bug fix.
 
 ### Step 3: Human Review
 
-With a `<paths>` block: skip Step 3. No human is reachable from a stage, and the human reviews at the `G:scenarios` gate. If the task leaves what to test unresolved, do not guess: return the scenarios you are sure of and ask the open question in `ambiguity`, which sends the gate to the human. A case the task does not mention is out of scope: leave it out, and it is no ambiguity. Tests run one at a time and RED refuses a test that already passes, so leave out any case the task does not name that the fix for an earlier case would already make pass. A case the task names stays a test even if the fix for an earlier case will also make it pass: the CLI records it as covered, so keeping it is no ambiguity. With nothing open, return an empty string. `ambiguity` is only a question a human must answer before the work can be trusted, phrased as a question. Never use it to report what you did, found or chose: explain your choices in `notes`.
+With a `<paths>` block: skip Step 3. No human is reachable from a stage, and the human reviews at the `G:scenarios` gate. If the task leaves what to test unresolved, do not guess: return the scenarios you are sure of and ask the open question in `ambiguity`, which sends the gate to the human. A case the task does not mention is out of scope: leave it out, and it is no ambiguity. The one exception is a bug fix's family (Step 2): its siblings are in scope even though the task does not name them. Tests run one at a time and RED refuses a test that already passes, so leave out any case the task does not name that the fix for an earlier case would already make pass. A case the task names stays a test even if the fix for an earlier case will also make it pass: the CLI records it as covered, so keeping it is no ambiguity. With nothing open, return an empty string. `ambiguity` is only a question a human must answer before the work can be trusted, phrased as a question. Never use it to report what you did, found or chose: explain your choices in `notes`.
 
 Present your analysis to the human operator for review using AskUserQuestion.
 
@@ -209,11 +212,20 @@ With a `<paths>` block, return the result as your StructuredOutput with exactly 
       "test_cases": [
         {
           "test_case_id": "string (unique identifier)",
-          "description": "string (specific condition to verify)"
+          "description": "string (specific condition to verify)",
+          "existing_test": { "test_file": "string (optional: only for a test case that changes a test already in the repo, the file that declares it)", "test_function": "string (that older test's name exactly as its file declares it)" }
         }
       ]
     }
   ],
+  "family": [
+    {
+      "site": "string (where the sibling is: a file and function, a command, a stage or an input)",
+      "why": "string (why it shares the reported bug's mechanism)",
+      "test_case_ids": ["string (test_case_id of each test case in scenarios that covers it)"]
+    }
+  ],
+  "family_none_reason": "string (when family is empty: what you searched and why nothing shares the mechanism)",
   "final_checks": [
     {
       "check_id": "string (unique identifier)",
@@ -225,7 +237,7 @@ With a `<paths>` block, return the result as your StructuredOutput with exactly 
 }
 ```
 
-`final_checks` is optional: leave it out when every criterion is a test.
+`final_checks` is optional: leave it out when every criterion is a test. `family` and `family_none_reason` are for a bug fix only: it gives one of them (Step 2), and any other task leaves both out.
 
 With no `<paths>` block:
 
@@ -240,7 +252,8 @@ Writes to `.pairingbuddy/scenarios.json`:
       "test_cases": [
         {
           "test_case_id": "string (unique identifier)",
-          "description": "string (specific condition to verify)"
+          "description": "string (specific condition to verify)",
+          "existing_test": { "test_file": "string (optional: only for a test case that changes a test already in the repo, the file that declares it)", "test_function": "string (that older test's name exactly as its file declares it)" }
         }
       ]
     }

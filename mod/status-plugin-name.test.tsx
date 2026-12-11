@@ -5,8 +5,9 @@ import { alertEngine, needingHuman, stopped } from './testing/alert'
 import { bandTexts, start } from './testing/band'
 import { POLL_MS } from './poll'
 import { stopLine } from '../shared-node/glance.mjs'
+import { HEAVY } from './testing/time'
 
-test('gate-status-has-no-plugin-name', async ($, on) => {
+test('gate-status-has-no-plugin-name', HEAVY, async ($, on) => {
   const clock = mock.clock(on, { now: 0 })
   const run = alertEngine(on)
   await start($)
@@ -43,6 +44,8 @@ test('status-clears-and-band-text-unchanged', async ($, on) => {
   await clock.advance(POLL_MS)
   run.serve(null)
   await clock.advance(POLL_MS)
+  // The person closed the pane the question opened, so the band carries the run's end.
+  run.shown.clear()
   const band = (await bandTexts($, { bodyColumns: 200 })).join('')
 
   expect(run.calls.status.length, 'one call set the line and one cleared it when the run ended').toBe(2)

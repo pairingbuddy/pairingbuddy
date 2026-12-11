@@ -3,7 +3,7 @@
   "title": "Draft Pull Request Result",
   "description": "Return of the draft-pull-request agent: the pb key it was given, and the pull request title, body, labels, base branch and the coordination comment for text that is true only while the PR is open",
   "type": "object",
-  "required": ["pb_key", "title", "body", "labels", "base", "coordination"],
+  "required": ["pb_key", "title", "body", "labels", "base", "coordination", "drafter_notes"],
   "properties": {
     "pb_key": {
       "type": "string",
@@ -29,6 +29,10 @@
     "coordination": {
       "type": ["string", "null"],
       "description": "Text true only while the PR is open, posted as a comment, or null when there is none"
+    },
+    "drafter_notes": {
+      "type": ["string", "null"],
+      "description": "The drafter's notes for the human about how the draft was made, shown at the publish question and never posted, or null when there are none"
     }
   },
   "additionalProperties": false

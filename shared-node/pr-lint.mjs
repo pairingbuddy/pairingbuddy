@@ -45,6 +45,8 @@ function mergedRules(defaults, config) {
 const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 const MESSAGES = {
+  "title-empty": "Write a title: one line that says what the pull request changes.",
+  "body-empty": "Write the body: what changed, why, and how it was verified.",
   "title-form": "Rewrite the title to follow the repository's title template, with a listed type.",
   "title-length": "Shorten the title to the maximum length.",
   "size-budget": "Cut the body to fit the size budget; drop detail the diff already shows.",
@@ -68,6 +70,7 @@ function titleFormPattern(template, types) {
 const bodyLines = (body) => body.split("\n").map((text, index) => ({ text, line: index + 1 }));
 
 function titleFailures(title, template, rules) {
+  if (title.trim() === "") return [failure("title-empty", title, null)];
   const failures = [];
   if (template && !titleFormPattern(template, rules.title_types).test(title)) failures.push(failure("title-form", title, null));
   if (title.length > rules.title_max_length) failures.push(failure("title-length", title, null));
@@ -126,6 +129,7 @@ export function lintDraft({ title, body, diffLines, titleTemplate, config = {}, 
   const lines = bodyLines(body);
   const failures = [
     ...titleFailures(title, titleTemplate, rules),
+    ...(body.trim() === "" ? [failure("body-empty", body, null)] : []),
     ...budgetFailures(body, diffLines, rules),
     ...wordCountFailures(lines, rules.body_max_words),
     ...attributionFailures(lines, rules.attribution_patterns),

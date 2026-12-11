@@ -127,6 +127,33 @@ function selectorTemplate(id, { selector_template: template }) {
   return words;
 }
 
+// How a runner takes several test files: "list", all in one run; "file", one run per file; "suite", only its whole run.
+// "pair" is read from a template whose file and name are two bare words (`mod-test-one.mjs <file> <name>`): its second
+// word is a name, so one file runs alone and several run as its whole run. Never a file in a name's slot (2026-12-05).
+const FILES_FORMS = ["list", "file", "suite"];
+
+// A word that sets a flag and takes the next word as its value ("-t", "--grep"), as against one that holds its own value
+// ("--test-name-pattern=x") or stands alone.
+const takesValue = (word) => /^-/.test(word) && !word.includes("=");
+const bareSlot = (template, i) => !/^-/.test(template[i]) && !(i > 0 && takesValue(template[i - 1]));
+
+// What a runner's own words say of its files, or its files_form when the human set one.
+export function filesForm(runner) {
+  const set = runner?.files_form;
+  if (set !== undefined) return set;
+  const template = runner?.selector_template;
+  if (!Array.isArray(template)) return "list";
+  const nameAt = template.findIndex((word) => typeof word === "string" && word.includes("{test_function}"));
+  const fileAt = template.findIndex((word) => typeof word === "string" && word.includes("{test_file}"));
+  if (nameAt === -1 || !bareSlot(template, nameAt) || nameAt === fileAt) return "list";
+  return fileAt === -1 ? "suite" : bareSlot(template, fileAt) ? "pair" : "suite";
+}
+
+function checkedFilesForm(id, runner) {
+  if (runner.files_form !== undefined && !FILES_FORMS.includes(runner.files_form)) throw new TestRunRefused(`runner ${id} needs files_form to be one of ${FILES_FORMS.join(", ")}`);
+  return filesForm(runner);
+}
+
 function checkedRunner(config, id) {
   const runners = config?.runners ?? {};
   if (!Object.hasOwn(runners, id)) throw new TestRunRefused(`runner ${id} is not in test-config.json`);
@@ -134,7 +161,7 @@ function checkedRunner(config, id) {
   const { run_args: runArgs, test_directory: testDirectory } = runner;
   if (!Array.isArray(runArgs) || !runArgs.every((arg) => typeof arg === "string")) throw new TestRunRefused(`runner ${id} needs run_args to be a list of strings`);
   if (typeof testDirectory !== "string" || testDirectory === "") throw new TestRunRefused(`runner ${id} needs a test_directory`);
-  return { id, command: commandWords(id, runner), runArgs, testDirectory, failureCodes: failureCodes(id, runner), timeoutMs: timeoutMs(id, runner), template: selectorTemplate(id, runner) };
+  return { id, command: commandWords(id, runner), runArgs, testDirectory, failureCodes: failureCodes(id, runner), timeoutMs: timeoutMs(id, runner), template: selectorTemplate(id, runner), filesForm: checkedFilesForm(id, runner) };
 }
 
 // One pass over each word, so a name that holds a field's own spelling stays that name. A row cannot start a word with
@@ -175,6 +202,46 @@ export function fullSuitePlans(config, root) {
     return planFor(runner, suitePaths(runner, config.runners[id].file_pattern, root));
   });
   return [...tests, ...lintPlans(config)];
+}
+
+// The usual test file names, for a runner whose config names no file_pattern.
+const USUAL_TEST_FILE = /(?:^|\/)(?:test_[^/]*\.py|[^/]*_test\.(?:py|go)|[^/]*\.(?:test|spec)\.[cm]?[jt]sx?)$/;
+const isGoRunner = ({ command }) => basename(command[0]) === "go";
+const inFolder = (directory, path) => directory === "." || path.startsWith(`${directory.replace(/^\.\/|\/$/g, "")}/`);
+
+function runnerTakes(runner, filePattern, path) {
+  if (isGoRunner(runner)) return /_test\.go$/.test(path);
+  if (!inFolder(runner.testDirectory, path)) return false;
+  return typeof filePattern === "string" && filePattern !== "" ? matchesGlob(filePattern, path) : USUAL_TEST_FILE.test(path);
+}
+
+export function isTestFileOf(config) {
+  const runners = Object.keys(config.runners).map((id) => [checkedRunner(config, id), config.runners[id].file_pattern]);
+  return (path) => runners.some(([runner, pattern]) => runnerTakes(runner, pattern, path));
+}
+
+// The plans that run the named files of a runner, in the form it takes (filesForm). go test takes packages, not files, so
+// a go runner runs its whole folder.
+function runnerFilePlans(runner, own, filePattern, root) {
+  const whole = () => [planFor(runner, suitePaths(runner, filePattern, root))];
+  if (isGoRunner(runner)) return [planFor(runner, [runner.testDirectory])];
+  if (runner.filesForm === "suite") return whole();
+  if (runner.filesForm === "file") return own.map((file) => planFor(runner, [file]));
+  if (runner.filesForm === "pair") return own.length === 1 ? [planFor(runner, own)] : whole();
+  return [planFor(runner, own)];
+}
+
+// The run of one test's own file, by the test's runner in a form it takes: what pb asks when a run of the test alone
+// cannot be read (it failed naming no test). Its runner's whole run when the runner takes no file.
+export function ownFilePlan(config, { runner_id: id, test_file: file }, root) {
+  const runner = checkedRunner(config, id);
+  return runnerFilePlans(runner, [file], config.runners[id].file_pattern, root)[0];
+}
+
+// The whole run of a runner, in the form pb's full suite uses: the form pb trusts when a run of named files cannot be read.
+export function wholeRunnerPlan(config, id, root) {
+  const runner = checkedRunner(config, id);
+  return planFor(runner, suitePaths(runner, config.runners[id].file_pattern, root));
 }
 
 // The project's lint and format checks run with the full suite, so a clean suite means a clean build: a commit the
@@ -267,10 +334,12 @@ function runnerRows(rows) {
 const selection = (runner, rows) => (runner.template === null ? [...new Set(rows.map((row) => row.test_file))] : rows.flatMap((row) => selectorWords(runner, row)));
 
 // One plan per runner, plus every test id they cover and whether the run speaks for each test or only for its file.
+// A runner whose bare words are a file and a name takes one test per run: several selectors in one argv would put a file
+// in a name's slot, and the rest would go unrun.
 export function selectedPlans(config, artifactsDir, stage) {
   const rows = testRows(config, artifactsDir, stage);
   const runners = [...runnerRows(rows)].map(([id, own]) => ({ runner: checkedRunner(config, id), own }));
-  const plans = runners.map(({ runner, own }) => planFor(runner, selection(runner, own)));
+  const plans = runners.flatMap(({ runner, own }) => (runner.template !== null && runner.filesForm !== "list" ? own.map((row) => planFor(runner, selection(runner, [row]))) : [planFor(runner, selection(runner, own))]));
   const attribution = runners.every(({ runner }) => runner.template !== null) ? "test" : "file";
   return { plans, testIds: rows.map((row) => row.test_id), attribution };
 }
@@ -333,24 +402,36 @@ function outputTail() {
 
 // The lines that name a failing test, read from the whole output (not only the tail), so a later run can be told apart
 // from the baseline by which tests fail, not only by its exit code. Runner spellings: vitest and jest (FAIL, ×, ●), pytest
-// (FAILED, ERROR), node --test (✖, not ok), go (--- FAIL). Durations and pytest's message are dropped, as they change
+// (FAILED, ERROR), node --test (✖, not ok), go (--- FAIL), bun and claude plugin test ((fail)). Durations and pytest's message are dropped, as they change
 // from run to run. Bounded, like the excerpt.
 const MAX_FAILURE_LINES = 500;
 const ANSI = /\x1b\[[0-9;]*[A-Za-z]/g;
-const FAILURE_LINE = /^(?:FAIL|FAILED|ERROR|×|✗|✖|●|not ok \d+ -|--- FAIL:)\s+\S/;
+const FAILURE_LINE = /^(?:FAIL|FAILED|ERROR|×|✗|✖|●|not ok \d+ -|--- FAIL:|\(fail\))\s+\S/;
+// A reporter's heading over the failures it lists again, not a failure of its own (node's spec reporter).
+const SUMMARY_LINE = /^✖ failing tests:$/;
 const normalFailure = (line) =>
   line
     .replace(/^(FAILED|ERROR)(\s+\S+::\S+?)\s+-\s.*$/, "$1$2")
     .replace(/\s*\(\d+(?:\.\d+)?\s*m?s\)\s*$/, "")
     .replace(/\s+\d+(?:\.\d+)?\s*m?s\s*$/, "")
+    .replace(/\s*\[\d+(?:\.\d+)?\s*m?s\]\s*$/, "")
     .trim();
+
+// pytest's "E" lines hold what a failing test printed: a suite wrapper's report of the runner it ran (node --test).
+const PYTEST_E_LINE = /^E\s+/;
 
 function failureScanner() {
   const found = new Set();
+  const nested = new Set();
   let partial = "";
   const take = (line) => {
     const clean = line.replace(ANSI, "").trim();
-    if (found.size < MAX_FAILURE_LINES && FAILURE_LINE.test(clean)) found.add(normalFailure(clean));
+    if (PYTEST_E_LINE.test(clean)) {
+      const inner = clean.replace(PYTEST_E_LINE, "");
+      if (nested.size < MAX_FAILURE_LINES && FAILURE_LINE.test(inner) && !SUMMARY_LINE.test(inner)) nested.add(normalFailure(inner));
+      return;
+    }
+    if (found.size < MAX_FAILURE_LINES && FAILURE_LINE.test(clean) && !SUMMARY_LINE.test(clean)) found.add(normalFailure(clean));
   };
   return {
     add(chunk) {
@@ -363,6 +444,7 @@ function failureScanner() {
       partial = "";
       return [...found];
     },
+    nested: () => [...nested],
   };
 }
 
@@ -412,7 +494,8 @@ export function runPlan({ runner, argv, timeoutMs: limit }, cwd) {
       child.stdout.destroy();
       child.stderr.destroy();
       const failures = exitCode === 0 && !timedOut ? [] : scanner.lines();
-      resolve({ runner, argv, exitCode, signal, timedOut, durationMs: Date.now() - started, excerpt: tail.text(), excerptTruncated: tail.truncated(), ...(failures.length > 0 ? { failures } : {}) });
+      const nested = failures.length === 0 ? [] : scanner.nested();
+      resolve({ runner, argv, exitCode, signal, timedOut, durationMs: Date.now() - started, excerpt: tail.text(), excerptTruncated: tail.truncated(), ...(failures.length > 0 ? { failures } : {}), ...(nested.length > 0 ? { nested } : {}) });
     };
     child.once("spawn", () => {
       stopForwarding = forwardSignals(child.pid);
@@ -490,8 +573,29 @@ const isNodeTestArgv = (argv) => basename(argv[0] ?? "") === "node" && argv.incl
 // Why a selected run that exited 0 ran no test, or null when it did or the output cannot tell. node --test exits 0 when
 // --test-name-pattern matches nothing, counting the file itself as one passing test, so the test must be named as passing
 // (spec "✔ name" or TAP "ok N - name"). pytest's no-test exit 5 is no pass already, and the mod helper exits 1 itself.
+// Any other runner that says it ran no test passes nothing either: "0 tests ran" is no pass (jest, vitest, go, bun, a
+// runner of its own).
 export function ranNoTest({ argv }, { exitCode, excerpt }, { test_function: name }) {
-  if (exitCode !== 0 || !isNodeTestArgv(argv)) return null;
+  if (exitCode !== 0) return null;
+  const text = String(excerpt ?? "");
+  if (!isNodeTestArgv(argv)) {
+    const said = NO_TEST_RAN.find((pattern) => pattern.test(text));
+    return said === undefined ? null : `its runner passed saying it ran no test ("${said.exec(text)[0].trim()}"), so ${name} did not run`;
+  }
   const passed = new RegExp(`^\\s*(?:✔|ok \\d+ -) ${escapedPattern(name)}(?:\\s\\(|\\s*$)`, "m");
-  return passed.test(String(excerpt ?? "")) ? null : `its selector matched none: node --test passed without running ${name}`;
+  return passed.test(text) ? null : `its selector matched none: node --test passed without running ${name}`;
 }
+
+// How runners say a run ran no test while exiting 0.
+const NO_TEST_RAN = [/^\s*ℹ tests 0\b/m, /\bno tests? (?:ran|found|to run|were found)\b/i, /\bno test files(?: found)?\b/i, /\bTests:\s+0 total\b/, /\bRan 0 tests?\b/, /^\s*0 tests?(?: passed)?\s*$/m];
+
+// ---------- a test that fails for the wrong reason ----------
+
+// Whether a failing run speaks for the test: the runner names it as failing, or names it in its output while it exits
+// with a failure code. A run that fails without naming it (a file that does not load, a syntax error, a call the runner
+// does not take) fails for some other reason than the test's assertion.
+export function namesTest({ failures = [], excerpt }, { test_function: name }) {
+  if (failures.some((line) => line.includes(name))) return true;
+  return String(excerpt ?? "").includes(name);
+}
+

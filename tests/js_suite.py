@@ -10,6 +10,7 @@ JS_TEST_FILES = [
     "tests/js/alert-config.test.mjs",
     "tests/js/root-write-gate.test.mjs",
     "tests/js/worktree-path-pb.test.mjs",
+    "tests/js/worktree-layout.test.mjs",
     "tests/js/leak-scan.test.mjs",
     "tests/js/leak-check.test.mjs",
     "tests/js/repo-boundary.test.mjs",
@@ -26,9 +27,43 @@ JS_TEST_FILES = [
     "tests/js/code-safety-net.test.mjs",
     "tests/js/code-refactor-scope.test.mjs",
     "tests/js/code-scenarios.test.mjs",
+    "tests/js/fix-family.test.mjs",
     "tests/js/code-tdd.test.mjs",
     "tests/js/code-tdd-coverage.test.mjs",
     "tests/js/code-tdd-refactor.test.mjs",
+    "tests/js/code-tdd-real-cli.test.mjs",
+    "tests/js/red-build-recovery.test.mjs",
+    "tests/js/red-suite-mend.test.mjs",
+    "tests/js/runner-forms.test.mjs",
+    "tests/js/real-runners-self-check.test.mjs",
+    "tests/js/mod-heavy-tests.test.mjs",
+    "tests/js/flaky.test.mjs",
+    "tests/js/flaky-cli.test.mjs",
+    "tests/js/relay-unread.test.mjs",
+    "tests/js/pb-long-job.test.mjs",
+    "tests/js/runner-cut-off.test.mjs",
+    "tests/js/snapshot-step.test.mjs",
+    "tests/js/call-results.test.mjs",
+    "tests/js/runner-return.test.mjs",
+    "tests/js/stage-end.test.mjs",
+    "tests/js/stage-leaves-no-edits.test.mjs",
+    "tests/js/given-up-leftovers.test.mjs",
+    "tests/js/clean-attempts.test.mjs",
+    "tests/js/recovery-matrix.test.mjs",
+    "tests/js/soak.test.mjs",
+    "tests/js/refused-finish.test.mjs",
+    "tests/js/loses-work-findings.test.mjs",
+    "tests/js/red-right-reason.test.mjs",
+    "tests/js/runner-names.test.mjs",
+    "tests/js/placeholder-covered.test.mjs",
+    "tests/js/unfixed-findings.test.mjs",
+    "tests/js/red-on-existing-tests.test.mjs",
+    "tests/js/existing-tests.test.mjs",
+    "tests/js/red-start-seen.test.mjs",
+    "tests/js/stop-family-matrix.test.mjs",
+    "tests/js/stop-family-review-matrix.test.mjs",
+    "tests/js/stop-family-draft-matrix.test.mjs",
+    "tests/js/stop-family-publish-matrix.test.mjs",
     "tests/js/code-refactor-apply.test.mjs",
     "tests/js/code-spike-document.test.mjs",
     "tests/js/code-spike-unit.test.mjs",
@@ -46,6 +81,7 @@ JS_TEST_FILES = [
     "tests/js/duration-safeguards.test.mjs",
     "tests/js/full-suite-plan.test.mjs",
     "tests/js/gate-eval.test.mjs",
+    "tests/js/gate-eval-b.test.mjs",
     "tests/js/gate-watch.test.mjs",
     "tests/js/gate-facts.test.mjs",
     "tests/js/gate-question.test.mjs",
@@ -138,6 +174,7 @@ JS_TEST_FILES = [
     "tests/js/questions-page.test.mjs",
     "tests/js/tracer-context.test.mjs",
     "tests/js/questions.test.mjs",
+    "tests/js/question-repeats.test.mjs",
     "tests/js/answer-any-time.test.mjs",
     "tests/js/stack-rule.test.mjs",
     "tests/js/pr-body-tap.test.mjs",
@@ -149,6 +186,10 @@ JS_TEST_FILES = [
     "tests/js/pr-lint-run-safeguards.test.mjs",
     "tests/js/pr-refresh.test.mjs",
     "tests/js/publish.test.mjs",
+    "tests/js/publish-b.test.mjs",
+    "tests/js/pr-comment.test.mjs",
+    "tests/js/failure-signature.test.mjs",
+    "tests/js/comment-gate.test.mjs",
     "tests/js/publish-steps.test.mjs",
     "tests/js/publish-gate-answers.test.mjs",
     "tests/js/publish-gate-eval.test.mjs",
@@ -165,6 +206,8 @@ JS_TEST_FILES = [
     "tests/js/reports-kept-tap.test.mjs",
     "tests/js/kept-runs-prune.test.mjs",
     "tests/js/task-runs.test.mjs",
+    "tests/js/needs-you.test.mjs",
+    "tests/js/needs-you-piled-up.test.mjs",
     "tests/js/channels.test.mjs",
     "tests/js/run-words.test.mjs",
     "tests/js/run-hooks.test.mjs",
@@ -245,7 +288,9 @@ JS_TEST_FILES = [
     "tests/js/solo-output-format.test.mjs",
     "tests/js/pr-text-fit.test.mjs",
     "tests/js/solo-renderer-state.test.mjs",
-    "tests/js/subject-diff-bound.test.mjs",
+    "tests/js/subject-pieces.test.mjs",
+    "tests/js/review-pieces.test.mjs",
+    "tests/js/coverage-record.test.mjs",
     "tests/js/band-and-pane-agree.test.mjs",
     "tests/js/duplicate-findings-merged.test.mjs",
     "tests/js/gates-show-what-is-decided.test.mjs",
@@ -258,6 +303,66 @@ JS_TEST_FILES = [
     "tests/js/unit-worktree-runs.test.mjs",
     "tests/js/linked-worktree-kept-readers.test.mjs",
 ]
+
+
+# The suite runs in shards, each its own `node --test` under its own time cap, so a
+# busy machine slows a shard rather than timing out the whole suite. Files are dealt
+# heaviest first onto the lightest shard. A file's weight is its CPU seconds, measured
+# on 2026-12-02 for the heavy ones (they spawn the CLI and git per test), else a flat
+# small weight; a stale weight only unbalances the shards a little, it never drops a file.
+JS_SHARDS = 4
+DEFAULT_WEIGHT = 3
+JS_WEIGHTS = {
+    "tests/js/publish.test.mjs": 49,
+    "tests/js/publish-b.test.mjs": 49,
+    "tests/js/stop-family-matrix.test.mjs": 81,
+    "tests/js/stop-family-review-matrix.test.mjs": 52,
+    "tests/js/red-start-seen.test.mjs": 20,
+    "tests/js/stage-leaves-no-edits.test.mjs": 25,
+    "tests/js/given-up-leftovers.test.mjs": 22,
+    "tests/js/clean-attempts.test.mjs": 6,
+    "tests/js/recovery-matrix.test.mjs": 68,
+    "tests/js/soak.test.mjs": 80,
+    "tests/js/unfixed-findings.test.mjs": 6,
+    "tests/js/red-right-reason.test.mjs": 14,
+    "tests/js/runner-names.test.mjs": 10,
+    "tests/js/placeholder-covered.test.mjs": 14,
+    "tests/js/red-on-existing-tests.test.mjs": 22,
+    "tests/js/stop-family-draft-matrix.test.mjs": 16,
+    "tests/js/stop-family-publish-matrix.test.mjs": 12,
+    "tests/js/verbs.test.mjs": 80,
+    "tests/js/gate.test.mjs": 59,
+    "tests/js/gate-eval.test.mjs": 29,
+    "tests/js/gate-eval-b.test.mjs": 29,
+    "tests/js/pb-red-green.test.mjs": 52,
+    "tests/js/pb-stage.test.mjs": 40,
+    "tests/js/publish-run.test.mjs": 39,
+    "tests/js/pb-checkpoint.test.mjs": 33,
+    "tests/js/publish-gate-eval.test.mjs": 30,
+    "tests/js/publish-gate-answers.test.mjs": 24,
+    "tests/js/run-hooks.test.mjs": 23,
+    "tests/js/pb-task-end.test.mjs": 23,
+    "tests/js/unit-open.test.mjs": 19,
+    "tests/js/pb-rollback.test.mjs": 18,
+    "tests/js/pb-run-open.test.mjs": 18,
+    "tests/js/unit-status.test.mjs": 18,
+    "tests/js/pr-refresh.test.mjs": 17,
+    "tests/js/pb-test.test.mjs": 15,
+    "tests/js/ledger.test.mjs": 13,
+    # Runs this repo's real runners: the mod suite (`claude plugin test`) alone is ~90 CPU seconds.
+    "tests/js/real-runners-self-check.test.mjs": 130,
+}
+
+
+def js_shards(files=None, count=JS_SHARDS, root=None):
+    files = list(JS_TEST_FILES if files is None else files)
+    shards = [[] for _ in range(count)]
+    loads = [0] * count
+    for name in sorted(files, key=lambda f: (-JS_WEIGHTS.get(f, DEFAULT_WEIGHT), f)):
+        lightest = loads.index(min(loads))
+        shards[lightest].append(name)
+        loads[lightest] += JS_WEIGHTS.get(name, DEFAULT_WEIGHT)
+    return [sorted(shard) for shard in shards]
 
 
 def _failed(command, stderr, stdout=""):

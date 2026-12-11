@@ -52,24 +52,19 @@ async function spawnStop(prompt, options) {
   }
 }
 
-const isRelayed = (run) => Number.isInteger(run.result?.cli_exit_code);
-
-// A runner that came back with nothing says nothing about the command, so it runs again.
+// A call pb never answered, after runCommands ran it again, stops the stage.
 async function runStep(commands, item = null) {
-  for (let tries = 0; tries < MAX_TRIES; tries += 1) {
-    const run = await runCommands(stage, commands, { item, round: nextRunnerRound(item), spawn });
-    if (isRelayed(run)) return run;
-  }
-  throw new StageHalted('step-failed');
+  const run = await runCommands(stage, commands, { item, round: nextRunnerRound(item), spawn });
+  if (!pbAnswered(run.result)) throw new StageHalted('relay-unread');
+  return run;
 }
 
-// The script has no shell, so the CLI's word comes through the runner. An unusable relay runs again.
+// The script has no shell, so the CLI's word comes through the runner's call, read from pb's own record.
 async function readState() {
-  for (let tries = 0; tries < MAX_TRIES; tries += 1) {
-    const state = relayedJson((await runStep(['spike state'])).result.cli_output);
-    if (state?.ok === true && typeof state.spike === 'string') return state;
-  }
-  throw new StageHalted('step-failed');
+  const last = (await runStep(['spike state'])).result;
+  const state = pbDoc(last);
+  if (state?.ok === true && typeof state.spike === 'string') return state;
+  throw new StageHalted(unusableReplyStop(last));
 }
 
 const escapedText = (text) => String(text).replace(/</g, '\\u003c');
@@ -116,8 +111,8 @@ try {
   units = [state.next.id];
   phase(role);
   await explore(state.next, state.spike);
-  const runner = await runStep(['stage finish']);
-  return { started: true, stopReason: null, spawned, units, runner };
+  const end = await settleEnd(stage, await runStep(['stage finish']), { spawn: spawnStop });
+  return { started: true, stopReason: null, spawned, units, ...endOutcome(end) };
 } catch (error) {
   if (!(error instanceof StageHalted)) throw error;
   const runner = await recordStop(error.message);

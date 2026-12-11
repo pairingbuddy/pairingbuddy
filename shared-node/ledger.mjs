@@ -38,7 +38,7 @@ export const ADOPT_RECENT_MS = 10 * 60_000;
 
 // Whether the owner was seen within ADOPT_RECENT_MS.
 export const seenRecently = (lastSeen) => ownerAgeMs(lastSeen) < ADOPT_RECENT_MS;
-const TOP_KEYS = ["v", "seq", "sha", "kind", "taskType", "owner", "task", "plan", "configHash", "gitConfigHash", "policy", "stage", "stages", "gates", "tests", "commits", "humanCommits", "finalChecks", "retries", "spend", "stop", "needsHuman", "acceptances", "configAcceptances", "checkpoints", "configApproval", "lenses", "fixes", "voidedGates", "gateWaits", "permissionWaits", "stopWaits", "idleWaits", "stalls", "guidance"];
+const TOP_KEYS = ["v", "seq", "sha", "kind", "taskType", "owner", "task", "plan", "configHash", "gitConfigHash", "policy", "stage", "stages", "gates", "tests", "commits", "humanCommits", "finalChecks", "retries", "spend", "stop", "needsHuman", "acceptances", "configAcceptances", "checkpoints", "configApproval", "lenses", "fixes", "voidedGates", "gateWaits", "permissionWaits", "stopWaits", "idleWaits", "stalls", "heldComment", "sentBack", "guidance", "tree", "leftovers", "advice", "subjects"];
 
 // A ledger the CLI reports as a refusal rather than a crash.
 export class LedgerRefused extends Error {}
@@ -127,7 +127,13 @@ function checkNullableObject(value, path, shape, errors, options) {
 const isFinalCheck = (x) => isObject(x) && isString(x.id) && x.id !== "" && ["pass", "fail"].includes(x.result) && isString(x.note) && isString(x.at);
 
 // A turn a session with no human ended while the next step was its own to take, after the Stop hook told it again.
+// A comment pb publish held back after an auto pass (cli/pb.mjs holdComment).
+const isHeldComment = (x) => x !== null && typeof x === "object" && !Array.isArray(x) && Object.keys(x).length === 4 && ["url", "text", "file", "command"].every((key) => typeof x[key] === "string" && x[key] !== "");
+
 const isStall = (x) => isObject(x) && isNonEmptyString(x.action) && isString(x.at) && isNonEmptyString(x.session) && (x.seq === undefined || Number.isInteger(x.seq)) && Object.keys(x).length === (x.seq === undefined ? 3 : 4);
+
+// A stage that sent the run back to the stage before it: from, to, and the seq of the write that did it.
+const isSentBack = (x) => isObject(x) && isNonEmptyString(x.from) && isNonEmptyString(x.to) && Number.isInteger(x.seq) && Object.keys(x).length === 3;
 
 export function validateLedger(ledger) {
   const errors = [];
@@ -166,9 +172,20 @@ export function validateLedger(ledger) {
     stopWaits: [Array.isArray, "an array"],
     idleWaits: [Array.isArray, "an array"],
     stalls: [(x) => Array.isArray(x) && x.every(isStall), "an array of { action, at, session, seq? }"],
+    heldComment: [isHeldComment, "{ url, text, file, command }, each a non-empty string"],
+    sentBack: [(x) => Array.isArray(x) && x.every(isSentBack), "an array of { from, to, seq }"],
     runId: [(x) => isString(x) && x !== "", "a non-empty string"],
     guidance: [isObject, "an object"],
-  }, errors, { optional: ["humanCommits", "finalChecks", "acceptances", "configAcceptances", "checkpoints", "runId", "gitConfigHash", "configApproval", "lenses", "fixes", "voidedGates", "gateWaits", "permissionWaits", "stopWaits", "idleWaits", "stalls", "guidance"] });
+    // The dirty paths the run accounts as no step's change, with their blobs (shared-node/leftovers.mjs); at null: too many to keep.
+    tree: [(x) => isObject(x) && (x.at === null || (isObject(x.at) && Object.values(x.at).every(isNonEmptyString))), "{ at: null or an object of path to blob }"],
+    // What an attempt's clean start put away (shared-node/attempt-start.mjs); entries from before it name the given-up keys (from).
+    leftovers: [(x) => Array.isArray(x) && x.every((entry) => isObject(entry) && isNonEmptyString(entry.ref) && Array.isArray(entry.paths) && entry.paths.every(isString) && Number.isInteger(entry.seq)
+      && ((isNonEmptyString(entry.stage) && Number.isInteger(entry.attempt)) || (Array.isArray(entry.from) && entry.from.every(isString)))), "an array of { stage, attempt, ref, paths, seq }"],
+    // What a check inside a step said on the step's last try, recorded instead of refused (docs/design/strict-at-the-edges.md).
+    advice: [(x) => Array.isArray(x) && x.every((entry) => isObject(entry) && isNonEmptyString(entry.stage) && Number.isInteger(entry.attempt) && isNonEmptyString(entry.step) && (entry.item === null || isString(entry.item)) && isString(entry.text) && Number.isInteger(entry.seq)), "an array of { stage, attempt, step, item, text, seq }"],
+    // The subject pieces each stage attempt's review read (pb snapshot), from which every surface rebuilds its coverage record.
+    subjects: [(x) => Array.isArray(x) && x.every((entry) => isObject(entry) && isNonEmptyString(entry.stage) && Number.isInteger(entry.attempt) && Array.isArray(entry.pieces) && entry.pieces.every(isString)), "an array of { stage, attempt, pieces }"],
+  }, errors, { optional: ["humanCommits", "finalChecks", "acceptances", "configAcceptances", "checkpoints", "runId", "gitConfigHash", "configApproval", "lenses", "fixes", "voidedGates", "gateWaits", "permissionWaits", "stopWaits", "idleWaits", "stalls", "heldComment", "sentBack", "guidance", "tree", "leftovers", "advice", "subjects"] });
   if (!isObject(ledger)) return { valid: false, errors };
 
   for (const key of TOP_KEYS) {
@@ -204,7 +221,10 @@ export function validateLedger(ledger) {
         checkNullableObject(ledger.needsHuman, "needsHuman", { gate: [isNonEmptyString, "a non-empty string"], reason: [isString, "a string"], seq: [isCount, "a non-negative integer"], askedAt: [isTimestamp, "an ISO 8601 timestamp"], shown: [isObject, "an object"], question: [isObject, "an object"], doubts: [isDoubts, "a non-empty array of { step, ambiguity } non-empty strings"], fix: [isNonEmptyString, "a non-empty string"], wait: [isNonEmptyString, "a non-empty string"] }, errors, { optional: ["askedAt", "shown", "question", "doubts", "fix", "wait"] });
         break;
       case "fixes":
-        checkObject(ledger.fixes, "fixes", { rollbacks: [Array.isArray, "an array"], hookRefusals: [Array.isArray, "an array"], untrackedAtStart: [isObject, "an object"] }, errors, { optional: ["hookRefusals", "untrackedAtStart"] });
+        checkObject(ledger.fixes, "fixes", { rollbacks: [Array.isArray, "an array"], hookRefusals: [Array.isArray, "an array"], untrackedAtStart: [isObject, "an object"], capped: [Array.isArray, "an array"] }, errors, { optional: ["hookRefusals", "untrackedAtStart", "capped"] });
+        if (isObject(ledger.fixes) && Array.isArray(ledger.fixes.capped)) {
+          ledger.fixes.capped.forEach((c, i) => checkObject(c, `fixes.capped.${i}`, { stage: [isNonEmptyString, "a non-empty string"], attempt: [isCount, "a non-negative integer"], reason: [isNonEmptyString, "a non-empty string"] }, errors));
+        }
         if (isObject(ledger.fixes) && isObject(ledger.fixes.untrackedAtStart)) {
           checkObject(ledger.fixes.untrackedAtStart, "fixes.untrackedAtStart", { stage: [isNonEmptyString, "a non-empty string"], attempt: [isCount, "a non-negative integer"], paths: [(x) => Array.isArray(x) && x.every(isNonEmptyString), "an array of non-empty strings"] }, errors);
         }

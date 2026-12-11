@@ -6,11 +6,12 @@ import { firstGlance } from './testing/glance'
 import { PANE_ID } from './pane-open'
 import { ACCENT_COLOUR } from './pane'
 import { POLL_MS } from './poll'
+import { HEAVY } from './testing/time'
 
 const IDLE = 'Pairing Buddy · idle · details: /pb · report: /pb-report · plan: /pb-plan'
 
 // The classic renderer has no mouse, and reaching a band button takes ctrl+x tab, tab, enter: the band names commands instead.
-test('the band draws no button, in any state', async ($, on) => {
+test('the band draws no button, in any state', HEAVY, async ($, on) => {
   const { serve } = engine(on)
   const clock = mock.clock(on, { now: 0 })
   await start($)
@@ -27,7 +28,7 @@ test('the band draws no button, in any state', async ($, on) => {
   expect(buttons, 'no state of the band draws a button').toEqual({ running: [], 'between steps': [], idle: [] })
 })
 
-test('the mod registers /pb at session start, and running it opens the same pane closeable by esc', async ($, on) => {
+test('the mod registers /pb at session start, and running it opens the same pane closeable by esc', HEAVY, async ($, on) => {
   const { calls } = engine(on)
   await start($)
 
@@ -39,7 +40,7 @@ test('the mod registers /pb at session start, and running it opens the same pane
 })
 
 // Nobody reaches a pane button (ctrl+x tab, then tab and enter): /pb closes the pane and /pb-report writes the report.
-test('the pane draws no button, in any state', async ($, on) => {
+test('the pane draws no button, in any state', HEAVY, async ($, on) => {
   const { serve } = engine(on)
   const clock = mock.clock(on, { now: 0 })
   await start($)
@@ -57,7 +58,7 @@ test('the pane draws no button, in any state', async ($, on) => {
 })
 
 // Typing into the pane took its focus first.
-test('the pane draws no input, in any state', async ($, on) => {
+test('the pane draws no input, in any state', HEAVY, async ($, on) => {
   const { serve } = engine(on)
   const clock = mock.clock(on, { now: 0 })
   await start($)
@@ -74,7 +75,7 @@ test('the pane draws no input, in any state', async ($, on) => {
   expect(inputs, 'no state of the pane draws an input').toEqual({ running: [], 'between steps': [], ended: [] })
 })
 
-test('the band\'s width budget fits its segments beside the [-] control', async ($, on) => {
+test('the band\'s width budget fits its segments beside the [-] control', HEAVY, async ($, on) => {
   engine(on)
   await start($)
 
@@ -93,7 +94,7 @@ test('the band\'s width budget fits its segments beside the [-] control', async 
   expect(drawn, `the segments (${drawn}) fit the 40 columns`).toBeLessThanOrEqual(40)
 })
 
-test('a spawn with an unparseable label shows the raw label text in the pane and is counted as unknown, without throwing', async ($, on) => {
+test('a spawn with an unparseable label shows the raw label text in the pane and is counted as unknown, without throwing', HEAVY, async ($, on) => {
   engine(on)
   await start($)
   const raw = 'not a pb1 label at all'
@@ -107,7 +108,7 @@ test('a spawn with an unparseable label shows the raw label text in the pane and
   expect(shown.some(text => /1 label unknown/.test(text)), 'the footer counts it: "1 label unknown"').toBe(true)
 })
 
-test('in the pane the unknown-label count sits straight after the raw labels, and no "only watches" footer is drawn', async ($, on) => {
+test('in the pane the unknown-label count sits straight after the raw labels, and no "only watches" footer is drawn', HEAVY, async ($, on) => {
   engine(on)
   await start($)
   const raws = ['not a pb1 label at all', 'neither is this one']
@@ -124,7 +125,7 @@ test('in the pane the unknown-label count sits straight after the raw labels, an
   expect(shown.some(text => /only watches/.test(text)), 'the footer is gone: it read as false and took a row').toBe(false)
 })
 
-test('with the band mounted, a ledger that goes from idle to an active stage changes what it draws only when the poll interval has passed, with no new mount', async ($, on) => {
+test('with the band mounted, a ledger that goes from idle to an active stage changes what it draws only when the poll interval has passed, with no new mount', HEAVY, async ($, on) => {
   const clock = mock.clock(on, { now: 0 })
   const { served } = engine(on, null)
   await start($)
@@ -144,7 +145,7 @@ test('with the band mounted, a ledger that goes from idle to an active stage cha
   await band.unmount()
 })
 
-test("with no ledger the pane lists no step lines, neither the config change steps nor the safety-net review", async ($, on) => {
+test("with no ledger the pane lists no step lines, neither the config change steps nor the safety-net review", HEAVY, async ($, on) => {
   // What the human saw: the run closed (no ledger), the session still holds spawns from it.
   engine(on, null)
   await start($)
@@ -161,7 +162,7 @@ test("with no ledger the pane lists no step lines, neither the config change ste
   }
   expect(shown.some(text => /^[▸✓○] /.test(text)), `no step marker line in ${JSON.stringify(shown)}`).toBe(false)
 })
-test("after a poll saw a ledger and then the task file is gone, the pane shows the last run as finished", async ($, on) => {
+test("after a poll saw a ledger and then the task file is gone, the pane shows the last run as finished", HEAVY, async ($, on) => {
   const clock = mock.clock(on, { now: 0 })
   const { serve } = engine(on)
   await start($)
@@ -173,7 +174,7 @@ test("after a poll saw a ledger and then the task file is gone, the pane shows t
   expect(shown.some(text => /^[✓○] /.test(text) && text.includes(plainName('code-scenarios'))), `the last run's steps stay: ${JSON.stringify(shown)}`).toBe(true)
   expect(shown.some(text => text.startsWith('▸ ')), `no step is marked as running in ${JSON.stringify(shown)}`).toBe(false)
 })
-test("before any ledger was polled and with no live ledger the pane shows no steps", async ($, on) => {
+test("before any ledger was polled and with no live ledger the pane shows no steps", HEAVY, async ($, on) => {
   // A ledger is on disk, but no poll has read it: the render must not read it, nor invent a snapshot.
   engine(on)
 
@@ -182,7 +183,7 @@ test("before any ledger was polled and with no live ledger the pane shows no ste
   expect(shown.some(text => /^[▸✓○] /.test(text)), `no step line in ${JSON.stringify(shown)}`).toBe(false)
 })
 
-test('pane-step-lines-use-marks-and-light-only-the-current-one: the current step is bold in the accent colour, no other step line is coloured', async ($, on) => {
+test('pane-step-lines-use-marks-and-light-only-the-current-one: the current step is bold in the accent colour, no other step line is coloured', HEAVY, async ($, on) => {
   // code-scenarios is done, code-tdd is running, the safety-net review has not started.
   engine(on, {
     ...SNAPSHOT_RUNNING,
@@ -220,7 +221,7 @@ const nowRow = (shown: string[]) => shown.find(text => text.startsWith('STATUS')
 const RETURNED_LENS = 'REVIEW   checked: the code'
 const hasReturnedLens = (lines: string[]) => lines.includes(RETURNED_LENS)
 
-test('between-steps-the-pane-and-the-band-lead-with-the-working-mark', async ($, on) => {
+test('between-steps-the-pane-and-the-band-lead-with-the-working-mark', HEAVY, async ($, on) => {
   engine(on, AFTER_SCENARIOS)
   await start($)
 
@@ -229,12 +230,12 @@ test('between-steps-the-pane-and-the-band-lead-with-the-working-mark', async ($,
   const [mark, rest] = (await mounted.findAll({ type: 'Text' })).filter((node: any) => node.text !== undefined && !/^─+$/.test(node.text) && !node.props.bold)
   await mounted.unmount()
 
-  expect(now, `STATUS reads the plain state: ${now}`).toBe('STATUS   ● working · between steps · next: build test by test')
+  expect(now, `STATUS reads the plain state: ${now}`).toBe('STATUS   ● working · between steps')
   expect([mark.text, mark.props.color], 'the band leads with the working mark in the accent').toEqual(['● ', ACCENT_COLOUR])
   expect([rest.text, rest.props.dimColor], 'then the quiet line, dim, with no "Pairing Buddy" label: the goal row above names the session').toEqual(['between steps · next: build test by test · details: /pb · report: /pb-report · plan: /pb-plan', true])
 })
 
-test('pane-now-run-open-has-no-band-label', async ($, on) => {
+test('pane-now-run-open-has-no-band-label', HEAVY, async ($, on) => {
   const { stage: _stage, ...noStage } = AFTER_SCENARIOS
   engine(on, noStage)
   await start($)
@@ -245,7 +246,7 @@ test('pane-now-run-open-has-no-band-label', async ($, on) => {
   expect(now, `STATUS carries no band label: ${now}`).not.toContain('Pairing Buddy ·')
 })
 
-test('all-steps-done-before-task-end', async ($, on) => {
+test('all-steps-done-before-task-end', HEAVY, async ($, on) => {
   const everyStageDone = { ...AFTER_SCENARIOS, stages: ['intake', 'code-scenarios', 'code-tdd', 'code-safety-net'].map(doneStage) }
   engine(on, everyStageDone)
   await start($)
@@ -268,7 +269,7 @@ async function barNodes($: any) {
   return { head: bar[0], text: bar.map(node => node.text).join('').trimEnd() }
 }
 
-test('pane-now-names-what-is-needed-in-the-strongest-treatment', async ($, on) => {
+test('pane-now-names-what-is-needed-in-the-strongest-treatment', HEAVY, async ($, on) => {
   const waiting = { ...AFTER_SCENARIOS, needsHuman: { gate: 'G:scenarios', reason: 'the human decides', seq: 6 } }
   engine(on, waiting)
   await start($)
@@ -280,12 +281,14 @@ test('pane-now-names-what-is-needed-in-the-strongest-treatment', async ($, on) =
 })
 
 // Claude Code's own permission prompt, unanswered (hooks/permission.mjs opened the wait): the human is needed, as at a gate.
-test('pane-and-band-say-needs-you-while-claude-code-asks-permission', async ($, on) => {
+test('pane-and-band-say-needs-you-while-claude-code-asks-permission-the-band-once-the-pane-is-closed', HEAVY, async ($, on) => {
   const asking = { ...AFTER_SCENARIOS, permissionWaits: [{ askedAt: '2026-11-04T08:14:00.000Z', seq: 7, tool: 'Workflow' }] }
-  engine(on, asking)
+  const run = engine(on, asking)
   await start($)
 
   const { head } = await barNodes($)
+  // With the pane the alert opened shown, the band repeats nothing; the person closed it, so the band carries it.
+  run.shown.clear()
   const band = (await bandTexts($, { bodyColumns: 200 })).join('')
 
   // Wider than a 70-column pane, the bar wraps at words onto a second line, never cut.
@@ -296,7 +299,7 @@ test('pane-and-band-say-needs-you-while-claude-code-asks-permission', async ($, 
   expect(band, `the band leads with it and says what it asks: ${band}`).toMatch(/^⏸ WAITING FOR YOU · Claude Code is asking your permission/)
 })
 
-test('pane-status-says-why-it-stopped-as-strongly-in-red', async ($, on) => {
+test('pane-status-says-why-it-stopped-as-strongly-in-red', HEAVY, async ($, on) => {
   engine(on, { ...SNAPSHOT_RUNNING, stop: { code: 'step-failed', reason: 'the stage failed three times', seq: 3 } })
   await start($)
 
@@ -316,7 +319,7 @@ const EXPLAINED_STOP = {
   options: ['Read the refusal and tell the session what to change.', `Cut it: ${'y'.repeat(300)}`],
 }
 
-test('pane-says-why-a-stop-happened-and-what-the-human-can-do', async ($, on) => {
+test('pane-says-why-a-stop-happened-and-what-the-human-can-do', HEAVY, async ($, on) => {
   engine(on, { ...SNAPSHOT_RUNNING, stop: EXPLAINED_STOP })
   await start($)
 
@@ -327,7 +330,8 @@ test('pane-says-why-a-stop-happened-and-what-the-human-can-do', async ($, on) =>
   expect(lines[0].trimEnd(), 'the bar says why in short').toBe('✗ STOPPED · GREEN for t1 was refused 3 times')
   expect(why, 'WHY follows the first glance').toBeGreaterThan(lines.findIndex(line => line.startsWith('GOAL')))
   const parts = rows.map(line => line.replace(/^(WHY)?\s+/, ''))
-  expect(parts[0], 'the cause leads').toMatch(/^GREEN for t1 was refused 3 times, so the stage stopped\./)
+  expect(parts[0], 'the cause leads with what the bar does not already say').toMatch(/^The last refusal:/)
+  expect(rows.join(' '), 'the bar\'s sentence is not said again').not.toContain('was refused 3 times')
   expect(parts.findIndex(part => part.endsWith('x…')), 'the cause is cut with an ellipsis').toBeGreaterThan(0)
   expect(parts.filter(part => /^\d\. /.test(part)), 'then each option, numbered').toEqual(['1. Read the refusal and tell the session what to change.', '2. Cut it:'])
   expect(parts.some(part => part.endsWith('y…')), 'a long option is cut with an ellipsis').toBe(true)
@@ -337,7 +341,7 @@ test('pane-says-why-a-stop-happened-and-what-the-human-can-do', async ($, on) =>
 
 // An option that fits in two lines of a 120-column pane is shown whole: its end ("then tell the session to go on") is
 // what the human acts on.
-test('pane-shows-an-option-whole-when-it-fits-in-two-lines', async ($, on) => {
+test('pane-shows-an-option-whole-when-it-fits-in-two-lines', HEAVY, async ($, on) => {
   const cut = "Cut it, if the code already does what it checks: type !.pairingbuddy/bin/pb human cut-test s4-gate-denies-outside --reason '<why>', then tell the session to go on."
   engine(on, { ...SNAPSHOT_RUNNING, stop: { ...EXPLAINED_STOP, options: [cut] } })
   await start($)
@@ -350,7 +354,7 @@ test('pane-shows-an-option-whole-when-it-fits-in-two-lines', async ($, on) => {
 })
 
 // Three states: the human's own stop is no failure, so it waits in amber and red stays for what went wrong.
-test('pane-status-draws-the-humans-own-stop-as-waiting-not-as-a-failure', async ($, on) => {
+test('pane-status-draws-the-humans-own-stop-as-waiting-not-as-a-failure', HEAVY, async ($, on) => {
   engine(on, { ...SNAPSHOT_RUNNING, stop: { code: 'human-stopped', reason: 'the human answered stop at G:scenarios', seq: 3 } })
   await start($)
 
@@ -368,7 +372,7 @@ async function paneTop($: any, columns = 80) {
   return nodes.slice(0, goal)
 }
 
-test('pane-draws-a-red-bar-the-whole-width-across-its-top-for-a-failure-stop', async ($, on) => {
+test('pane-draws-a-red-bar-the-whole-width-across-its-top-for-a-failure-stop', HEAVY, async ($, on) => {
   engine(on, { ...SNAPSHOT_RUNNING, stop: { code: 'step-failed', reason: 'the stage failed three times', seq: 3 } })
   await start($)
 
@@ -380,7 +384,7 @@ test('pane-draws-a-red-bar-the-whole-width-across-its-top-for-a-failure-stop', a
   expect(bar.every(node => node.props.color === 'error' && node.props.inverse === true && node.props.bold === true), 'all of it in red reverse, bold').toBe(true)
 })
 
-test('pane-draws-no-bar-while-the-run-works', async ($, on) => {
+test('pane-draws-no-bar-while-the-run-works', HEAVY, async ($, on) => {
   engine(on, SNAPSHOT_RUNNING)
   await start($)
 
@@ -396,7 +400,7 @@ const lensLedger = (stage: string) => ({
   stage: { name: stage, status: 'active', runId: null, attempt: 1, startedAt: STAGE_STARTED },
 })
 
-test('pane-draws-the-review-row-and-no-test-in-the-safety-net-review', async ($, on) => {
+test('pane-draws-the-review-row-and-no-test-in-the-safety-net-review', HEAVY, async ($, on) => {
   const clock = mock.clock(on, { now: Date.parse(AFTER_STAGE_START) })
   on('tool.call', () => ({ result: 'ok' }))
   engine(on, lensLedger('code-safety-net'))
@@ -415,13 +419,13 @@ test('pane-draws-the-review-row-and-no-test-in-the-safety-net-review', async ($,
     '         1 issue found · 1 to fix',
     '           to fix · rounds the wrong way · discount.py:3',
   ])
-  expect(lines, 'STATUS names the review, not the last test').toContain('STATUS   ● working · safety-net review')
+  expect(lines, 'STATUS names no test; STEPS names the review').toContain('STATUS   ● working')
   expect(lines, 'no test is current outside build test by test').toContain('TESTS    —')
   expect(lines.some(line => line.startsWith('TEST ')), 'there is no TEST row').toBe(false)
   expect(lines.some(line => /agents? of \d+/.test(line)), 'no "n agents of 1000" line').toBe(false)
 })
 
-test('pane-draws-no-lens-lines-without-a-review-round', async ($, on) => {
+test('pane-draws-no-lens-lines-without-a-review-round', HEAVY, async ($, on) => {
   const clock = mock.clock(on, { now: Date.parse(AFTER_STAGE_START) })
   on('tool.call', () => ({ result: 'ok' }))
   engine(on, lensLedger('code-tdd'))
@@ -442,7 +446,7 @@ const recordLensCall = async ($: any) => {
   await $.tool.call({ tool: 'StructuredOutput', tool_use_id: 'tu1', pb_key: 'code-safety-net.lens.code.r1.a1', findings: [{ where: 'discount.py:3', claim: 'rounds the wrong way' }], agentId: spawned.agentId })
 }
 
-test('pane-wraps-lens-lines-at-a-narrow-width-into-indented-continuation-rows', async ($, on) => {
+test('pane-wraps-lens-lines-at-a-narrow-width-into-indented-continuation-rows', HEAVY, async ($, on) => {
   const clock = mock.clock(on, { now: Date.parse(AFTER_STAGE_START) })
   on('tool.call', () => ({ result: 'ok' }))
   engine(on, lensLedger('code-safety-net'))
@@ -457,7 +461,7 @@ test('pane-wraps-lens-lines-at-a-narrow-width-into-indented-continuation-rows', 
   expect(review.every(line => line.length <= 30), `no review row is wider than the pane: ${JSON.stringify(review)}`).toBe(true)
 })
 
-test('pane-forgets-recorded-lens-calls-on-session-start-and-on-clear', async ($, on) => {
+test('pane-forgets-recorded-lens-calls-on-session-start-and-on-clear', HEAVY, async ($, on) => {
   const clock = mock.clock(on, { now: Date.parse(AFTER_STAGE_START) })
   on('tool.call', () => ({ result: 'ok' }))
   engine(on, lensLedger('code-safety-net'))
@@ -480,7 +484,7 @@ test('pane-forgets-recorded-lens-calls-on-session-start-and-on-clear', async ($,
   expect(hasReturnedLens(afterStart), `no returned lens remains after a session start: ${JSON.stringify(afterStart)}`).toBe(false)
 })
 
-test('pane-does-not-count-a-lens-call-made-before-the-stage-started', async ($, on) => {
+test('pane-does-not-count-a-lens-call-made-before-the-stage-started', HEAVY, async ($, on) => {
   const clock = mock.clock(on, { now: Date.parse(BEFORE_STAGE_START) })
   on('tool.call', () => ({ result: 'ok' }))
   engine(on, lensLedger('code-safety-net'))
@@ -494,7 +498,7 @@ test('pane-does-not-count-a-lens-call-made-before-the-stage-started', async ($, 
 })
 
 // Live 2026-11-27: STOPPED drawn in the bar and again on STATUS read as noise. The bar says it; nothing else in the pane repeats it.
-test('pane-says-a-loud-state-once-in-its-bar', async ($, on) => {
+test('pane-says-a-loud-state-once-in-its-bar', HEAVY, async ($, on) => {
   engine(on, { ...SNAPSHOT_RUNNING, stop: { code: 'step-failed', reason: 'the stage failed three times', seq: 3 } })
   await start($)
 
@@ -504,7 +508,7 @@ test('pane-says-a-loud-state-once-in-its-bar', async ($, on) => {
 })
 
 // Live 2026-11-27: "a lot of red there". The bar is the one red thing; what happened and the options under it read plain.
-test('pane-draws-why-in-plain-text-under-the-red-bar', async ($, on) => {
+test('pane-draws-why-in-plain-text-under-the-red-bar', HEAVY, async ($, on) => {
   engine(on, { ...SNAPSHOT_RUNNING, stop: EXPLAINED_STOP })
   await start($)
   const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })

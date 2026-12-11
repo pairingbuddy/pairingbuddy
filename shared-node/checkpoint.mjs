@@ -26,6 +26,8 @@ const STEPS = {
   red: { type: "test", roles: ["implement-tests"], provesChange: false, tests: "selected", item: "test" },
   green: { types: { bug_fix: "fix", new_feature: "feat" }, roles: ["implement-code"], provesChange: false, tests: "selected", item: "test" },
   fix: { typeOfPaths: true, writesDiff: true, roles: ["fix"], provesChange: true, tests: "full", item: "group" },
+  // A build sent back for a red suite mends the failing tests, outside the task too (a shared fixture its RED rewrote).
+  mend: { type: "fix", roles: ["implement-code", "implement-tests"], provesChange: true, tests: "full" },
   refactor: { typeOfPaths: true, roles: REFACTOR_ROLES, provesChange: false, tests: "closed", item: "test", taskTypes: REFACTOR_TASK_TYPES },
   "refactor-step": { typeOfPaths: true, roles: REFACTOR_ROLES, provesChange: true, tests: "full", item: "step", taskTypes: ["refactoring"] },
   "spike-unit": { type: "chore", roles: ["explore-spike-unit"], provesChange: false, tests: "none", item: "unit", taskTypes: ["spike"] },
@@ -43,6 +45,18 @@ const REASON_CHARS = 500;
 export class CheckpointRefused extends Error {}
 // A failure that needs a human: the verb records it as the run's stop.
 export class CheckpointStopped extends Error {}
+
+// GREEN changed the test's own file, which only RED writes. pb may send the test back to RED for it.
+export class OwnTestFileChanged extends CheckpointRefused {}
+
+// A step listed files outside the place it may change (the test directory, a spike unit's working_directory), which it
+// can never commit. paths names them all.
+export class OutsideStepScope extends CheckpointRefused {
+  constructor(message, paths) {
+    super(message);
+    this.paths = paths;
+  }
+}
 
 // A commit the repo's own hook refused (a lint or format check), with the hook's output. Other steps stop on it; a fix
 // group treats it like a red suite, since the fixer's change is what the hook refused.
@@ -149,6 +163,31 @@ export function headOf(root) {
   return status === 0 ? stdout.trim() : null;
 }
 
+// The tree the working copy holds now, untracked files included and ignored ones left out, as git would commit it with
+// `git add -A`. It is built in a throwaway index, so the real index stays untouched. Null when git cannot say.
+export function workingTreeOf(root) {
+  const scratch = mkdtempSync(join(tmpdir(), "pb-tree-"));
+  try {
+    const env = { env: { ...process.env, GIT_INDEX_FILE: join(scratch, "index") } };
+    const steps = [["read-tree", "HEAD"], ["add", "-A"], ["write-tree"]];
+    let out = null;
+    for (const args of steps) {
+      const { status, stdout } = runGit(root, args, env);
+      if (status !== 0) return null;
+      out = stdout.trim();
+    }
+    return out;
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
+// The tree a commit holds, or null where there is no such commit.
+export function treeOfCommit(root, sha) {
+  const { status, stdout } = runGit(root, ["rev-parse", "-q", "--verify", `${sha}^{tree}`]);
+  return status === 0 ? stdout.trim() : null;
+}
+
 // A file's text at a commit, or null where the commit has no such file.
 export function fileAtCommit(root, sha, path) {
   const { status, stdout } = runGit(root, ["show", `${sha}:${normalize(path)}`]);
@@ -186,10 +225,8 @@ function parsedOrNull(path) {
 function readArtifact(artifactsDir, step, key) {
   const path = join(artifactsDir, `${key}.json`);
   const artifact = parsedOrNull(path);
-  if (artifact === null) {
-    if (STEPS[step].provesChange) throw new CheckpointStopped(`step ${step} has no usable return in the artifact ${path}, so nothing shows what it did. pb stage fail clears this`);
-    throw new CheckpointRefused(`the artifact ${path} cannot be read`);
-  }
+  // A missing or broken return is the agent's own miss, for every step: the next try writes it.
+  if (artifact === null) throw new CheckpointRefused(`step ${step} has no usable return: the artifact ${path} cannot be read, so nothing shows what it did and nothing was committed. Write the return with every field`);
   if (artifact.pb_key !== key) throw new CheckpointRefused(`the artifact ${path} has pb_key ${JSON.stringify(artifact?.pb_key)}, not ${key}`);
   if (!Array.isArray(artifact.files_changed)) throw new CheckpointRefused(`the artifact ${path} has no files_changed list`);
   return artifact;
@@ -281,7 +318,7 @@ function peelTypes(text) {
 function commitMessage(step, subject, taskType, paths, scope, keyFirst = false) {
   if (typeof subject !== "string" || BREAKS_LINE.test(subject)) throw new CheckpointRefused(`commit_subject must be a single line: ${JSON.stringify(subject)}`);
   const bare = peelTypes(subject);
-  if (bare === "") throw new CheckpointRefused(`commit_subject says nothing: ${JSON.stringify(subject)}`);
+  if (bare === "") throw new CheckpointRefused(`the commit subject (commit_subject) is empty: write one line that says what this change does, got ${JSON.stringify(subject)}`);
   const type = commitType(step, taskType, paths, scope);
   const key = keyFirst ? bare.match(ISSUE_KEY) : null;
   const rest = key === null ? "" : peelTypes(bare.slice(key[0].length));
@@ -304,24 +341,24 @@ const isSaid = (text) => typeof text === "string" && text.trim() !== "";
 // A refused edit leaves the tree as it was and the agent's return may not say so. Only an empty list that says why is a
 // no-change anyone can trust: no_change_reason for nothing left to change (an earlier fix already resolved it), which no
 // human is asked about, or an ambiguity for a doubt (an edit that failed, a fix it could not make), which pb gate eval asks about.
-function assertChangeProven(step, { ambiguity, no_change_reason: noChangeReason, retype }, listed, paths) {
-  const unchanged = listed.filter((path) => !paths.includes(path));
-  if (unchanged.length > 0) throw new CheckpointStopped(`step ${step} lists files that did not change: ${unchanged.join(", ")}. pb stage fail clears this`);
-  if (listed.length > 0) return;
+// A listed file that did not change is left out of the commit, as for any step: only what changed proves a change.
+function assertChangeProven(step, { ambiguity, no_change_reason: noChangeReason, retype }, paths) {
+  if (paths.length > 0) return;
   // A config step that found the task is no config change names its real type; pb stage finish re-types the task.
   if (step === "config" && isRetype(retype)) return;
-  // A config change exists to change something, so a config step that changed nothing stops with its question: carrying
-  // on would tick the task with nothing built, and under auto mode the question would wait until the pull request.
-  if (step === "config") throw new CheckpointStopped(`the config change changed nothing: ${isSaid(ambiguity) ? ambiguity.trim() : "its return gives no ambiguity to say why"}. pb stage fail clears this`);
-  if (isSaid(ambiguity) || isSaid(noChangeReason)) return;
-  throw new CheckpointStopped(`step ${step} changed nothing and its return gives no no_change_reason or ambiguity to say why. pb stage fail clears this`);
+  // A config change exists to change something, so a config step that changed nothing and asks a question stops with
+  // it: carrying on would tick the task with nothing built, and under auto mode the question would wait until the pull
+  // request. One that asks nothing is refused like any silent no-change, so the next try makes the change.
+  if (step === "config" && isSaid(ambiguity)) throw new CheckpointStopped(`the config change changed nothing: ${ambiguity.trim()}. pb stage fail clears this`);
+  if (step !== "config" && (isSaid(ambiguity) || isSaid(noChangeReason))) return;
+  throw new CheckpointRefused(`step ${step} changed nothing and its return gives no no_change_reason or ambiguity to say why, so nothing was committed. Make the change, or say in no_change_reason why nothing is left to change, or in ambiguity what blocks it`);
 }
 
 const isInside = (path, directory) => !isOutside(relative(directory, path));
 
 function assertInTestDirectory(listed, directories) {
-  const stray = listed.find((path) => !directories.some((directory) => isInside(path, directory)));
-  if (stray !== undefined) throw new CheckpointRefused(`${stray} is outside the test_directory ${directories.join(", ")}, and this step changes tests alone`);
+  const strays = listed.filter((path) => !directories.some((directory) => isInside(path, directory)));
+  if (strays.length > 0) throw new OutsideStepScope(`${strays.join(", ")} ${strays.length === 1 ? "is" : "are"} outside the test_directory ${directories.join(", ")}, and this step changes tests alone`, strays);
 }
 
 // What each step may touch, so a test cannot be written by the step that makes it pass, or left out of the commit
@@ -336,14 +373,14 @@ const SCOPE_CHECKS = {
     if (!listed.includes(normalize(testFile)) && statusEntries(root, [testFile]).length > 0) throw new CheckpointRefused(`${testFile} changed and is not listed, so the commit would miss the test`);
   },
   green(root, listed, { testFile }) {
-    if (listed.includes(normalize(testFile)) || statusEntries(root, [testFile]).length > 0) throw new CheckpointRefused(`${testFile} changed: GREEN changes the code and leaves the test as RED committed it`);
+    if (listed.includes(normalize(testFile)) || statusEntries(root, [testFile]).length > 0) throw new OwnTestFileChanged(`${testFile} changed: GREEN changes the code and leaves the test as RED committed it`);
   },
   refactor: refactorScope,
   "refactor-step": refactorScope,
   "spike-unit"(_root, listed, { workingDirectory }) {
     if (typeof workingDirectory !== "string" || workingDirectory === "") throw new CheckpointRefused("the unit has no working_directory in spike.json, so its files have no place to be committed");
-    const stray = listed.find((path) => !isInside(path, workingDirectory));
-    if (stray !== undefined) throw new CheckpointRefused(`${stray} is outside the unit's working_directory ${workingDirectory}, and a spike unit changes files there alone`);
+    const strays = listed.filter((path) => !isInside(path, workingDirectory));
+    if (strays.length > 0) throw new OutsideStepScope(`${strays.join(", ")} ${strays.length === 1 ? "is" : "are"} outside the unit's working_directory ${workingDirectory}, and a spike unit changes files there alone`, strays);
   },
 };
 
@@ -387,7 +424,7 @@ export function planCommit(root, artifactsDir, step, key, { alreadyCommitted = f
   const swept = paths.find((path) => !listed.includes(path));
   if (swept !== undefined) throw new CheckpointRefused(`${swept} is not listed: a listed path matched it, so that path is a directory that is gone. List its files.`);
   SCOPE_CHECKS[step]?.(root, paths, scope);
-  if (STEPS[step].provesChange && !alreadyCommitted) assertChangeProven(step, artifact, listed, paths);
+  if (STEPS[step].provesChange && !alreadyCommitted) assertChangeProven(step, artifact, paths);
   if (paths.length === 0) return null;
   const message = commitMessage(step, artifact.commit_subject, taskType, paths, scope, issueKeyLeads(root));
   assertNothingElseStaged(root, listed);

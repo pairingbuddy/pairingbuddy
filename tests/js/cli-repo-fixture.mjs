@@ -6,7 +6,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { readLedger, writeLedger } from "../../shared-node/ledger.mjs";
@@ -111,10 +111,21 @@ export function pbWithEnv(repo, extraEnv, ...args) {
 
 export const pb = (repo, ...args) => pbWithEnv(repo, {}, ...args);
 
-// Writes content to docs/plan.md in the repo, creating docs/ when needed.
+// Writes content to docs/plan.md in the repo, creating docs/ when needed. git ignores it, as pb needs of a plan it writes
+// into (docs/plans/ in pb's own repo).
 export function writePlan(repo, content) {
   mkdirSync(join(repo.dir, "docs"), { recursive: true });
+  ignorePlan(repo.dir, "docs/plan.md");
   writeFileSync(join(repo.dir, "docs", "plan.md"), content);
+}
+
+// Has git ignore a plan path through the repo's own exclude file, so the tree stays clean.
+export function ignorePlan(dir, path) {
+  // A linked worktree's .git is a file, so git says where its exclude file is.
+  const exclude = resolve(dir, execFileSync("git", ["rev-parse", "--git-path", "info/exclude"], { cwd: dir, env: env(), encoding: "utf8" }).trim());
+  mkdirSync(dirname(exclude), { recursive: true });
+  const text = existsSync(exclude) ? readFileSync(exclude, "utf8") : "";
+  if (!text.split("\n").includes(path)) writeFileSync(exclude, `${text}${text === "" || text.endsWith("\n") ? "" : "\n"}${path}\n`);
 }
 
 // Records a clean lens return for every lens of the stage's row for the task type, at the stage's current attempt, so a

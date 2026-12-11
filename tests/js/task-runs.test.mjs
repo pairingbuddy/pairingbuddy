@@ -43,6 +43,27 @@ describe("report-joins-the-runs-of-a-task", () => {
     assert.deepEqual(taskRuns({ ledger: loose.ledger, kept: [loose, keptRun("other-loose", "code", "2026-11-16T12:00:00.000Z", null)] }).map((run) => run.ledger.runId), ["loose-run"]);
   });
 
+  test("a unit's other plan tasks are not joined: each task reports its own runs", () => {
+    const titled = (run, task) => ({ ...run, ledger: { ...run.ledger, task } });
+    const taskA = titled(keptRun("task-a", "code", "2026-11-16T08:00:00.000Z"), "Task 1a: the config\n\n**Goal:** one");
+    const taskB = titled(keptRun("task-b", "code", "2026-11-16T09:00:00.000Z"), "Task 1b: the open\n\n**Goal:** two");
+    const taskBAgain = titled(keptRun("task-b-again", "code", "2026-11-16T09:30:00.000Z"), "Task 1b: the open\n\n**Goal:** two");
+
+    const runs = taskRuns({ ledger: taskBAgain.ledger, kept: [taskA, taskB, taskBAgain] });
+
+    assert.deepEqual(runs.map((run) => run.ledger.runId), ["task-b", "task-b-again"]);
+  });
+
+  test("a publish run belongs to the task that ran just before it", () => {
+    const titled = (run, task) => ({ ...run, ledger: { ...run.ledger, task } });
+    const taskA = titled(keptRun("task-a", "code", "2026-11-16T08:00:00.000Z"), "Task 1a: the config");
+    const taskB = titled(keptRun("task-b", "code", "2026-11-16T09:00:00.000Z"), "Task 1b: the open");
+
+    const runs = taskRuns({ ledger: PUBLISH.ledger, kept: [taskA, taskB, PUBLISH] });
+
+    assert.deepEqual(runs.map((run) => run.ledger.runId), ["task-b", "publish-run"]);
+  });
+
   test("the task's commits are every run's, in run order, each once", () => {
     const runs = [{ ledger: ledgerOf("a", "code", "2026-11-16T10:00:00.000Z", ["s1", "s2"]) }, { ledger: ledgerOf("b", "code", "2026-11-16T10:05:00.000Z", ["s2", "s3"]) }];
 

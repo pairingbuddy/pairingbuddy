@@ -16,6 +16,7 @@ import { COMMIT_FAILED, HUMAN_STOPPED } from "../../shared-node/verbs.mjs";
 import { runReport } from "../../shared-node/next-action.mjs";
 import { BETWEEN_UNITS } from "../../shared-node/stall.mjs";
 import { gateQuestion } from "../../shared-node/gates.mjs";
+import { pbJson } from "./pb-json.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 const hook = (name) => join(ROOT, "hooks", name);
@@ -90,12 +91,12 @@ function stop(cwd, over = {}, opts = {}) {
 }
 
 function assertBlocks(stdout, pattern) {
-  const output = JSON.parse(stdout);
+  const output = pbJson(stdout);
   assert.equal(output.decision, "block");
   assert.match(output.reason, pattern);
 }
 
-const stopReason = (stdout) => JSON.parse(stdout).reason;
+const stopReason = (stdout) => pbJson(stdout).reason;
 
 // ---------- a run reached through the real gate and CLI ----------
 
@@ -136,7 +137,7 @@ function gate(cwd, tool, toolInput, session = "stop-session") {
   const payload = { session_id: session, cwd, tool_name: tool, permission_mode: "default", tool_input: toolInput };
   const r = spawnSync("node", [hook("gate-boot.mjs")], { input: JSON.stringify(payload), cwd, encoding: "utf8", env: { ...CLI_ENV(), CLAUDE_PLUGIN_ROOT: ROOT } });
   assert.equal(r.status, 0, r.stderr);
-  return r.stdout === "" ? null : JSON.parse(r.stdout).hookSpecificOutput;
+  return r.stdout === "" ? null : pbJson(r.stdout).hookSpecificOutput;
 }
 
 const startCall = (attempt = 1) => ({ name: `pairingbuddy:${CONFIG}`, args: { attempt, pluginRoot: ROOT, task: { description: TASK } } });
@@ -340,7 +341,13 @@ describe("Stop hook", () => {
   test("a stop gives its reason and no way past it", () => {
     const stdout = stop(makeRun(allDone({ stop: STOP })).dir);
     assertBlocks(stdout, /hook refused the commit/);
-    assert.doesNotMatch(JSON.parse(stdout).reason, /task end|pairingbuddy:code/);
+    assert.doesNotMatch(pbJson(stdout).reason, /task end|pairingbuddy:code/);
+  });
+
+  test("a stop tells the session to report and wait, not to fix pb itself", () => {
+    const reason = stopReason(stop(makeRun(allDone({ stop: STOP })).dir));
+
+    assert.match(reason, /Do not try to fix pb or start an agent to fix it/);
   });
 
   test("a human's stop sends the model to the human, whose go-on is asked by gate eval", () => {
@@ -716,7 +723,7 @@ describe("guardian", () => {
     const { dir } = makeRun();
     const context = guardian(dir, { args: ["always"] });
     const printed = spawnSync("node", [join(ROOT, "cli", "pb.mjs"), "status"], { cwd: dir, encoding: "utf8" });
-    const { ok, ...status } = JSON.parse(printed.stdout);
+    const { ok, ...status } = pbJson(printed.stdout);
     assert.equal(ok, true);
     assert.deepEqual(JSON.parse(context.match(/pb status: (\{.*\})/)[1]), status);
   });
@@ -725,7 +732,7 @@ describe("guardian", () => {
     const { dir } = makeRun();
     const context = guardian(dir, { args: ["always"] });
     const printed = spawnSync("node", [join(ROOT, "cli", "pb.mjs"), "status", "--action"], { cwd: dir, encoding: "utf8" });
-    assert.ok(context.includes(`Next action: ${JSON.parse(printed.stdout).action}`));
+    assert.ok(context.includes(`Next action: ${pbJson(printed.stdout).action}`));
   });
 
   test("with a ledger it cannot read, after compaction it still answers", () => {

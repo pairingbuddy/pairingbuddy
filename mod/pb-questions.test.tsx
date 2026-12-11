@@ -6,10 +6,11 @@ import { setupReplay } from './testing/replay'
 import { ROOT, start } from './testing/band'
 import { recordReportCalls } from './testing/report'
 import { REPORTS_DIR } from './report'
+import { HEAVY } from './testing/time'
 
 const UNIT = `${ROOT}/.pairingbuddy/run/unit.json`
 const question = (n: number, extra = {}) => ({ gate: 'G:task-end', task: `Task ${n}: t${n}`, step: 'a reviewer', ambiguity: `Doubt ${n}?`, ...extra })
-const unitWith = (questions: unknown[]) => JSON.stringify({ unit: 'T1a Solo', plan: 'docs/plan.md', tasks: [], commits: [], questions })
+const unitWith = (questions: unknown[], more?: number) => JSON.stringify({ unit: 'T1a Solo', plan: 'docs/plan.md', tasks: [], commits: [], questions, ...(more === undefined ? {} : { questionsMore: more }) })
 
 function recordRuns(on: Function, reply: { exitCode: number; stdout?: string; stderr?: string }) {
   const runs: { argv: string[]; cwd?: string }[] = []
@@ -41,7 +42,7 @@ function playDialogs(rig: { onToolCall?: (e: any) => unknown }, replies: (string
   return asked
 }
 
-test('pb-questions stops the walk at once when a question dialog is dismissed with Esc, and records nothing more', async ($, on) => {
+test('pb-questions stops the walk at once when a question dialog is dismissed with Esc, and records nothing more', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   rig.served.set(UNIT, unitWith([question(1), question(2), question(3)]))
   recordWrites(on)
@@ -56,7 +57,22 @@ test('pb-questions stops the walk at once when a question dialog is dismissed wi
   expect(result?.text).toBe('Pairing Buddy: answered 1 · 2 still open · /pb-questions to come back')
 })
 
-test('pb-questions skips a question when told and goes on to the next, leaving the skipped one open', async ($, on) => {
+// A bare count an older pb left (questionsMore) is no question the walk can show, so it is never counted as still open.
+test('pb-questions counts as still open only the questions it can show', HEAVY, async ($, on) => {
+  const rig = setupReplay(on)
+  rig.served.set(UNIT, unitWith([question(1), question(2)], 6))
+  recordWrites(on)
+  recordRuns(on, { exitCode: 0, stdout: JSON.stringify({ ok: true, open: 1 }) })
+  const asked = playDialogs(rig, ['Answer them now', 'Yes.', 'Stop answering'])
+  await start($)
+
+  const result: any = await $.command.run({ command: 'pb-questions', args: '' })
+
+  expect(asked[0].question, 'the menu counts the listed ones').toMatch(/^2 questions for you/)
+  expect(result?.text).toBe('Pairing Buddy: answered 1 · 1 still open · /pb-questions to come back')
+})
+
+test('pb-questions skips a question when told and goes on to the next, leaving the skipped one open', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   rig.served.set(UNIT, unitWith([question(1), question(2, { answer: 'Done.', answeredAt: 't' }), question(3)]))
   recordWrites(on)
@@ -71,7 +87,7 @@ test('pb-questions skips a question when told and goes on to the next, leaving t
   expect(result?.text).toBe('Pairing Buddy: answered 1 · 1 still open · /pb-questions to come back')
 })
 
-test('pb-questions offers up to two of the reviewer suggested answers first, and records the one chosen as the answer', async ($, on) => {
+test('pb-questions offers up to two of the reviewer suggested answers first, and records the one chosen as the answer', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   rig.served.set(UNIT, unitWith([question(1, { options: ['Always draft', 'Draft on main only', 'Never draft'] })]))
   recordWrites(on)
@@ -87,7 +103,7 @@ test('pb-questions offers up to two of the reviewer suggested answers first, and
 
 const MENU = ['Answer them now', 'See them all first']
 
-test('pb-questions opens a menu, and Answer them now walks the open questions one dialog at a time', async ($, on) => {
+test('pb-questions opens a menu, and Answer them now walks the open questions one dialog at a time', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   rig.served.set(UNIT, unitWith([question(1), question(2), question(3)]))
   recordWrites(on)
@@ -104,7 +120,7 @@ test('pb-questions opens a menu, and Answer them now walks the open questions on
   expect(result?.text).toBe('Pairing Buddy: answered 1 · 2 still open · /pb-questions to come back')
 })
 
-test('pb-questions See them all first writes the questions page, opens it, asks no question, and answers in one line', async ($, on) => {
+test('pb-questions See them all first writes the questions page, opens it, asks no question, and answers in one line', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   rig.served.set(UNIT, unitWith([question(1), question(2, { answer: 'Yes.', answeredAt: 't' }), question(3)]))
   const { writes, calls } = recordReportCalls(on)
@@ -122,7 +138,7 @@ test('pb-questions See them all first writes the questions page, opens it, asks 
   expect(result?.text).toBe(`Pairing Buddy: 2 questions for you, opened in your browser: ${path} · to answer, type /pb-questions again`)
 })
 
-test('pb-questions closed with Esc at the menu records nothing, writes no page, and says so', async ($, on) => {
+test('pb-questions closed with Esc at the menu records nothing, writes no page, and says so', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   rig.served.set(UNIT, unitWith([question(1)]))
   const writes = recordWrites(on)
@@ -138,7 +154,7 @@ test('pb-questions closed with Esc at the menu records nothing, writes no page, 
   expect(result?.text).toBe('Pairing Buddy: closed. Your 1 question is still open · /pb-questions to come back')
 })
 
-test('pb-questions with no questions at all asks nothing and says so', async ($, on) => {
+test('pb-questions with no questions at all asks nothing and says so', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   rig.served.set(UNIT, unitWith([]))
   const writes = recordWrites(on)
@@ -152,7 +168,7 @@ test('pb-questions with no questions at all asks nothing and says so', async ($,
   expect(result?.text).toBe('Pairing Buddy: no questions for you right now')
 })
 
-test('pb-questions with none open but some answered offers to see what was answered, and opens the page on that choice', async ($, on) => {
+test('pb-questions with none open but some answered offers to see what was answered, and opens the page on that choice', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   rig.served.set(UNIT, unitWith([question(1, { answer: 'Yes.', answeredAt: 't' }), question(2, { answer: 'No.', answeredAt: 't' })]))
   const { writes } = recordReportCalls(on)
@@ -174,7 +190,7 @@ function gateDeniesQuestions(on: Function) {
   on('classic.PreToolUse', (_: unknown, e: { tool: string }, next: Function) => (e.tool === 'AskUserQuestion' ? { deny: GATE_DENY } : next(e)))
 }
 
-test('pb-questions opens its menu and walks the questions even where the gate denies the session its own questions', async ($, on) => {
+test('pb-questions opens its menu and walks the questions even where the gate denies the session its own questions', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   rig.served.set(UNIT, unitWith([question(1), question(2)]))
   gateDeniesQuestions(on)
@@ -190,7 +206,7 @@ test('pb-questions opens its menu and walks the questions even where the gate de
   expect(result?.text).toBe('Pairing Buddy: answered 1 · 1 still open · /pb-questions to come back')
 })
 
-test('the session own question stays denied where the gate denies it: only this plugin dialogs are let through', async ($, on) => {
+test('the session own question stays denied where the gate denies it: only this plugin dialogs are let through', HEAVY, async ($, on) => {
   setupReplay(on)
   gateDeniesQuestions(on)
   await start($)
@@ -201,7 +217,7 @@ test('the session own question stays denied where the gate denies it: only this 
   expect({ isError: asked.isError, text: asked.text }).toEqual({ isError: true, text: GATE_DENY })
 })
 
-test('pb-questions opens the page instead when its dialog cannot open, and says so, rather than reading it as Esc', async ($, on) => {
+test('pb-questions opens the page instead when its dialog cannot open, and says so, rather than reading it as Esc', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   rig.served.set(UNIT, unitWith([question(1), question(2)]))
   const { writes } = recordReportCalls(on)
@@ -214,7 +230,7 @@ test('pb-questions opens the page instead when its dialog cannot open, and says 
   expect(result?.text).toBe(`Pairing Buddy: couldn't open the dialog (no answer (no one to ask in a -p run)); opened the page instead: ${writes[0].path}`)
 })
 
-test('pb-questions with words that say answer goes straight to the questions, skipping the menu', async ($, on) => {
+test('pb-questions with words that say answer goes straight to the questions, skipping the menu', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   rig.served.set(UNIT, unitWith([question(1)]))
   recordWrites(on)
@@ -227,7 +243,7 @@ test('pb-questions with words that say answer goes straight to the questions, sk
   expect(asked.map(a => a.header)).toEqual(['Q 1 of 1'])
 })
 
-test('pb-questions with words that say see all opens the page, skipping the menu', async ($, on) => {
+test('pb-questions with words that say see all opens the page, skipping the menu', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   rig.served.set(UNIT, unitWith([question(1)]))
   const { writes } = recordReportCalls(on)
@@ -239,7 +255,7 @@ test('pb-questions with words that say see all opens the page, skipping the menu
   expect({ dialogs: asked.length, pages: writes.length }).toEqual({ dialogs: 0, pages: 1 })
 })
 
-test('pb-questions with no unit open walks the plan-level questions', async ($, on) => {
+test('pb-questions with no unit open walks the plan-level questions', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   rig.served.set(`${ROOT}/.pairingbuddy/run/plan-questions.json`, JSON.stringify({ questions: [question(1, { gate: 'plan' })] }))
   recordWrites(on)
@@ -250,4 +266,20 @@ test('pb-questions with no unit open walks the plan-level questions', async ($, 
   await $.command.run({ command: 'pb-questions', args: '' })
 
   expect(runs.filter(r => r.argv[0] === 'node').map(r => r.argv.slice(4))).toEqual([['1', 'Yes.']])
+})
+
+test('pb-questions offers to close the probably-settled questions at once, through pb human answer settled', HEAVY, async ($, on) => {
+  const rig = setupReplay(on)
+  rig.served.set(UNIT, unitWith([question(1, { likelySettled: true }), question(2), question(3, { likelySettled: true })]))
+  recordWrites(on)
+  const runs = recordRuns(on, { exitCode: 0, stdout: JSON.stringify({ ok: true, closed: 2, open: 1 }) })
+  const asked = playDialogs(rig, ['Close the 2 probably settled'])
+  await start($)
+
+  const result: any = await $.command.run({ command: 'pb-questions', args: '' })
+
+  expect(asked[0].options).toEqual([...MENU, 'Close the 2 probably settled'])
+  expect(asked[0].question).toContain('2 of them came from tasks that ended with the full suite passing')
+  expect(runs.filter(r => r.argv[0] === 'node').map(r => r.argv.slice(2))).toEqual([['human', 'answer', 'settled']])
+  expect(result?.text).toBe('Pairing Buddy: closed 2 probably settled · 1 still open · /pb-questions to come back')
 })

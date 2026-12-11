@@ -1,5 +1,5 @@
 // Scenario: rollback-attempt-cap. pb rollback reports the failed attempts and the cap, and the fifth rollback of a
-// stage stops the run. Every test drives the real CLI as a subprocess in a temp git repo.
+// stage caps its fixes: the findings left are left as is and the run goes on (2026-12-02, the stop family). Every test drives the real CLI as a subprocess in a temp git repo.
 import "./isolated-tmpdir.mjs";
 import { after, describe, test } from "node:test";
 import assert from "node:assert/strict";
@@ -11,7 +11,6 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { readLedger, writeLedger } from "../../shared-node/ledger.mjs";
-import { ATTEMPT_CAP } from "../../shared-node/verbs.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 const CLI = join(ROOT, "cli", "pb.mjs");
@@ -146,12 +145,12 @@ describe("pb rollback attempt cap", () => {
     assert.equal(repo.ledger().stop, null, "no stop is recorded in the ledger");
   });
 
-  // Test case: fifth-rollback-records-attempt-cap-stop
-  test("The fifth rollback, counted across fix groups and stage attempts, records stop code attempt-cap with a reason naming the stage and count and prints stopped true", () => {
+  // Test case: fifth-rollback-caps-the-fixes
+  test("The fifth rollback, counted across the fix groups of one stage attempt, caps the stage's fixes, names the stage and count, and stops nothing", () => {
     const repo = makeRepo({ attempt: 2 });
-    seedRollbacks(repo, MAX_ATTEMPTS - 3, { attempt: 1, group: 1 });
-    seedRollbacks(repo, 1, { attempt: 1, group: 2, firstRound: 5 });
-    seedRollbacks(repo, 1, { attempt: 2, group: 1 });
+    seedRollbacks(repo, MAX_ATTEMPTS - 3, { attempt: 2, group: 1, firstRound: 3 });
+    seedRollbacks(repo, 1, { attempt: 2, group: 2, firstRound: 5 });
+    seedRollbacks(repo, 1, { attempt: 2, group: 1, firstRound: 6 });
     landFixGroup(repo, { attempt: 2 });
 
     const result = rollback(repo, "--from", `${STAGE}.fix.g1.r2.a2`);
@@ -159,11 +158,28 @@ describe("pb rollback attempt cap", () => {
     assert.equal(result.code, 0, `exits 0, stderr: ${result.stderr}`);
     const printed = JSON.parse(result.stdout);
     assert.equal(printed.failedAttempts, MAX_ATTEMPTS, "the fifth rollback is held for the stage");
-    assert.strictEqual(printed.stopped, true, "the fifth rollback stops the run");
-    const stop = repo.ledger().stop;
-    assert.equal(stop?.code, ATTEMPT_CAP, "the stop code is the attempt cap");
-    assert.ok(stop?.reason?.includes(STAGE), `the reason names the stage: ${stop?.reason}`);
-    assert.match(stop?.reason, new RegExp(`\\b${printed.failedAttempts}\\b`), `the reason names the count: ${stop?.reason}`);
+    assert.strictEqual(printed.capped, true, "the fifth rollback caps the fixes");
+    assert.strictEqual(printed.stopped, false, "and stops nothing");
+    assert.equal(repo.ledger().stop, null, "no stop is recorded in the ledger");
+    const capped = repo.ledger().fixes?.capped ?? [];
+    assert.equal(capped.at(-1)?.stage, STAGE, "the cap names the stage");
+    assert.match(capped.at(-1)?.reason ?? "", new RegExp(`\\b${MAX_ATTEMPTS}\\b`), "the cap names the count");
+  });
+
+  // Test case: earlier-attempts-do-not-count. Live, 2026-12-08: five rollbacks from a first safety-net attempt, made while
+  // the suite was red before any fix, left the seventh attempt one try, and its real findings were left as is.
+  test("Rollbacks of an earlier stage attempt do not count: a new attempt starts with its full cap", () => {
+    const repo = makeRepo({ attempt: 2 });
+    seedRollbacks(repo, MAX_ATTEMPTS, { attempt: 1, group: 1 });
+    landFixGroup(repo, { attempt: 2 });
+
+    const result = rollback(repo, "--from", `${STAGE}.fix.g1.r2.a2`);
+
+    assert.equal(result.code, 0, `exits 0, stderr: ${result.stderr}`);
+    const printed = JSON.parse(result.stdout);
+    assert.equal(printed.failedAttempts, 1, "only this attempt's rollback counts");
+    assert.strictEqual(printed.capped, false, "the new attempt is not capped by the old one's rollbacks");
+    assert.deepEqual(repo.ledger().fixes?.capped ?? [], [], "no cap is recorded");
   });
 
   // Test case: capping-rollback-writes-report
@@ -186,17 +202,4 @@ describe("pb rollback attempt cap", () => {
     assert.equal(lessons.at(-1)?.text, WHAT_WENT_WRONG, "the last lesson text is the checker's what_went_wrong");
   });
 
-  // Test case: capping-rollback-stop-seq-is-ledger-seq
-  test("The attempt-cap stop carries the seq of the ledger write that recorded it", () => {
-    const repo = makeRepo();
-    seedRollbacks(repo, MAX_ATTEMPTS - 1);
-    landFixGroup(repo);
-
-    const result = rollback(repo, "--from", FIX_KEY);
-
-    assert.equal(result.code, 0, `exits 0, stderr: ${result.stderr}`);
-    const ledger = repo.ledger();
-    assert.equal(ledger.stop?.code, ATTEMPT_CAP, "the run is stopped by the cap");
-    assert.equal(ledger.stop.seq, ledger.seq, "the stop's seq equals the ledger's seq after the update");
-  });
 });

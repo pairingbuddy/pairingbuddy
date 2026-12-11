@@ -5,8 +5,9 @@ import { POLL_MS } from './poll'
 import { engine, SNAPSHOT_RUNNING, seenAt, start } from './testing/band'
 import { paneLines } from './testing/replay'
 import { recordReportCalls, runPbReport } from './testing/report'
+import { HEAVY } from './testing/time'
 
-test('poller-records-ended-at-when-ledger-disappears', async ($, on) => {
+test('poller-records-ended-at-when-ledger-disappears', HEAVY, async ($, on) => {
   const clock = mock.clock(on, { now: Date.parse('2026-11-04T10:00:00.000Z') })
   const run = engine(on)
   on('audio.play', () => ({ value: undefined }))
@@ -29,7 +30,7 @@ test('poller-records-ended-at-when-ledger-disappears', async ($, on) => {
   expect(endedAt, 'ended-at is the mock clock time of the poll that saw the ledger gone').toBe(new Date(Date.parse('2026-11-04T10:00:00.000Z') + POLL_MS * 2).toISOString())
 })
 
-test('report-after-run-end-shows-same-run-time-as-pane', async ($, on) => {
+test('report-after-run-end-shows-same-run-time-as-pane', HEAVY, async ($, on) => {
   const runStart = '2026-11-04T09:58:00.000Z'
   const ledger = { ...SNAPSHOT_RUNNING, stages: [{ name: 'code-scenarios', status: 'done', attempt: 1, startedAt: runStart }] }
   const clock = mock.clock(on, { now: Date.parse('2026-11-04T10:00:00.000Z') })
@@ -60,7 +61,7 @@ test('report-after-run-end-shows-same-run-time-as-pane', async ($, on) => {
   expect(glanceSpent.match(time)?.[0], `the AT A GLANCE Spent shows the same run time as the ended pane: ${glanceSpent}`).toBe(paneTime)
 })
 
-test('ended-at-is-written-once-per-run', async ($, on) => {
+test('ended-at-is-written-once-per-run', HEAVY, async ($, on) => {
   const clock = mock.clock(on, { now: Date.parse('2026-11-04T10:00:00.000Z') })
   const run = engine(on)
   on('audio.play', () => ({ value: undefined }))
@@ -90,7 +91,7 @@ test('ended-at-is-written-once-per-run', async ($, on) => {
   expect(endedAtWrites.length, 'ended-at is stamped exactly once while the ledger stays gone').toBe(1)
 })
 
-test('new-run-clears-ended-at', async ($, on) => {
+test('new-run-clears-ended-at', HEAVY, async ($, on) => {
   const firstStart = '2026-11-04T09:58:00.000Z'
   const secondStart = '2026-11-04T10:00:03.000Z'
   const firstRun = { ...SNAPSHOT_RUNNING, stages: [{ name: 'code-scenarios', status: 'done', attempt: 1, startedAt: firstStart }] }
@@ -124,7 +125,7 @@ test('new-run-clears-ended-at', async ($, on) => {
   expect(html, 'the live report is of the running run').toContain('● working')
 })
 
-test('report-without-recorded-end-leaves-the-time-out', async ($, on) => {
+test('report-without-recorded-end-leaves-the-time-out', HEAVY, async ($, on) => {
   const runStart = '2026-11-04T09:58:00.000Z'
   const ledger = { ...SNAPSHOT_RUNNING, stages: [{ name: 'code-scenarios', status: 'done', attempt: 1, startedAt: runStart }] }
   const clock = mock.clock(on, { now: Date.parse('2026-11-04T10:00:00.000Z') })

@@ -57,7 +57,9 @@ describe("the repo boundary in the gate", { concurrency: 4 }, () => {
     mkdirSync(join(dir, ".pairingbuddy"));
     const secret = reasonOf(await runGate(call(dir, "Bash", { command: `gh pr create --title fix --body 'token ${["gh", "p_", "q7Lx2Vz9Rk4mWp8Tn3BfY6cJ1sD5hG0eK9uA"].join("")}'` }), { processCwd: dir }));
     assert.match(secret?.permissionDecisionReason ?? "", /github-token/);
-    const own = await runGate(call(dir, "Bash", { command: "gh pr create --title fix --body 'by dev@acme-corp.se'" }), { processCwd: dir });
-    assert.equal(own.stdout, "");
+    // A session posts no text the human has not seen, so the call is still denied, but not as a leak.
+    const own = reasonOf(await runGate(call(dir, "Bash", { command: "gh pr create --title fix --body 'by dev@acme-corp.se'" }), { processCwd: dir }));
+    assert.doesNotMatch(own?.permissionDecisionReason ?? "", /personal data/);
+    assert.match(own?.permissionDecisionReason ?? "", /no one has seen what it sends/);
   });
 });

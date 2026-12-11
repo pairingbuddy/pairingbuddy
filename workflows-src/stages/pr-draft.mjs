@@ -2,6 +2,7 @@ export const meta = { name: 'pr-draft', description: 'Internal stage, started by
 
 // pb-inline-module shared-node/keys.mjs
 // pb-inline-module shared-node/labels.mjs
+// pb-inline-module shared-node/limits.mjs
 // pb-inline-module shared-node/lens-merge.mjs
 // pb-inline-module shared-node/mistake-check.mjs
 // pb-inline-module shared-node/shell-word.mjs
@@ -48,10 +49,16 @@ const prompt = [
   ...taskBlock(),
 ].join('\n');
 
-const result = await pbAgent(prompt, { agentType: `pairingbuddy:${role}`, label, schema: pinnedKey(RESULT_SCHEMA, pbKey) });
+// A drafter that came back with nothing wrote no draft for the lint to read: it is asked again, under the same key, since
+// no draft stands there to overwrite. Only a drafter that returns nothing on every try leaves the lint with nothing.
+let result = null;
+for (let tries = 0; tries < MAX_TRIES && result === null; tries += 1) {
+  result = await pbAgent(prompt, { agentType: `pairingbuddy:${role}`, label, schema: pinnedKey(RESULT_SCHEMA, pbKey) });
+}
 
-const snapshot = await runCommands(stage, ['snapshot'], { round: ROUND.snapshot });
-const { paths: corpus, rolledBack } = snapshotResult(snapshot);
+const read = await snapshotOrStop(stage, ['snapshot'], { round: ROUND.snapshot });
+if (read.stopped) return read.stopped;
+const { run: snapshot, paths: corpus, rolledBack, suiteMissing, pieces } = read;
 
 // Spawns that are not fix-loop or lens agents: the draft, the snapshot runner and the first lint runner (the last one is spawned just below) and the finishing runner (still to come).
 const reserved = 4;
@@ -74,8 +81,9 @@ const redraftFix = (before) => ({
 const lint = await runCommands(stage, ['pr lint'], { round: ROUND.lint });
 const lintReport = lintReportOf(lint.result);
 
-// A lint run that did not exit 0, or printed no readable verdict, is a broken step, not a verdict on the draft: stop the stage.
-if (lintReport === null) return fixStop(stage, { stopReason: 'step-failed' }, ROUND.finish);
+// A lint run that printed no verdict is a broken step, not a verdict on the draft: stop the stage, as relay-unread when
+// pb never answered.
+if (lintReport === null) return fixStop(stage, { stopReason: unusableReplyStop(lint.result) }, ROUND.finish);
 
 // A lint that failed is fixed first: its failures become findings for a redraft loop, and no lens runs while that loop stops the stage.
 let lintLoop = null;
@@ -139,6 +147,7 @@ if (!lintBudgetEnded) {
     agentBudget: agentBudget - carried.spawned,
     corpus,
     subject: lensSubject,
+    pieces,
     schema: LENS_SCHEMA,
     checkSchema: COURSE_VERDICT_SCHEMA,
     maxAttempts: LENSES.maxAttempts,
@@ -152,8 +161,10 @@ if (!lintBudgetEnded) {
   if (lensStopped !== null) return lensStopped;
 }
 
-const runner = await runCommands(stage, ['pr lint', 'stage finish'], { round: ROUND.finish });
+// With no full suite on HEAD (a commit after the last task ended), the stage runs it, so pb publish finds one there.
+const finish = suiteMissing ? ['pr lint', 'test --full', 'stage finish'] : ['pr lint', 'stage finish'];
+const ended = await endStage(stage, finish, { round: ROUND.finish });
 
 // The draft the stage ends with is the last one a fix kept: the lens loop's, else the lint loop's, else the first.
 const end = endState({ review: reviewOf(lintBudgetEnded ? null : lensResult.review), final: (lintBudgetEnded ? undefined : lensResult.final) ?? lintLoop?.final }, result);
-return { started: true, ...end, pbKey, label, snapshot, lint, lensAttack: lensResult, runner };
+return { started: true, ...end, pbKey, label, snapshot, lint, lensAttack: lensResult, ...endOutcome(ended) };

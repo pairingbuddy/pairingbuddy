@@ -4,12 +4,15 @@ import "./isolated-tmpdir.mjs";
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { targetBranch } from "../../shared-node/publish.mjs";
+import { writeLedger } from "../../shared-node/ledger.mjs";
+import { baseLedger } from "./ledger-fixture.mjs";
 import { env, makeRepo, pbWithEnv } from "./cli-repo-fixture.mjs";
 import { installGhShim, viewEnv, FAKE_PR_URL } from "./gh-shim-fixture.mjs";
+import { pbJson } from "./pb-json.mjs";
 
 const git = (repo, ...args) => execFileSync("git", args, { cwd: repo.dir, env: env(), encoding: "utf8" }).trim();
 const commit = (repo, file) => {
@@ -22,6 +25,8 @@ const commit = (repo, file) => {
 function publishedBranch() {
   const repo = makeRepo({ openTask: false, remote: true });
   git(repo, "switch", "-q", "-c", "feat/x");
+  writeFileSync(join(repo.dir, "fake.mjs"), "process.exit(0);\n"); // the test-config runner: a passing full suite
+  git(repo, "add", "fake.mjs");
   const head = commit(repo, "x.txt");
   git(repo, "push", "-q", "-u", "origin", "feat/x");
   const gh = installGhShim();
@@ -41,7 +46,82 @@ describe("unit fix", () => {
     const unit = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), "utf8"));
     assert.deepEqual([unit.branch, unit.base, unit.baseSha, unit.pr, unit.fixOf], ["feat/x", "main", head, { url: FAKE_PR_URL, commented: true }, FAKE_PR_URL]);
     assert.equal(status.code, 0, status.stderr);
-    assert.deepEqual(JSON.parse(status.stdout), { ok: true, status: "current", base: "main", baseSha: head, adopted: [early] });
+    assert.deepEqual(pbJson(status.stdout), { ok: true, status: "current", base: "main", baseSha: head, adopted: [early] });
     assert.equal(targetBranch({ pr: { base_branch: "develop" } }, unit), "main", "the PR keeps its own base");
   });
+
+  // A stacked PR whose parent branch moved (the PR below it changed): the branch is rebased onto the parent's new tip,
+  // and the unit's own start moves to the PR head's rebased copy.
+  test("a fix unit whose PR base moved is rebased onto it, and records where its work now starts", () => {
+    const { repo, head, pbPr } = publishedBranch();
+    const opened = pbPr({}, "unit", "fix");
+    assert.equal(opened.code, 0, opened.stderr);
+    git(repo, "switch", "-q", "main");
+    const moved = commit(repo, "parent.txt");
+    git(repo, "push", "-q", "origin", "main");
+    git(repo, "switch", "-q", "feat/x");
+
+    const status = pbPr({}, "unit", "status");
+
+    assert.equal(status.code, 0, status.stderr);
+    assert.equal(pbJson(status.stdout).status, "reconciled");
+    const unit = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), "utf8"));
+    const rebasedHead = git(repo, "rev-parse", "HEAD");
+    assert.notEqual(rebasedHead, head, "the PR's commit was rebased");
+    assert.equal(git(repo, "merge-base", "HEAD", "origin/main"), moved, "the branch sits on the parent's new tip");
+    assert.deepEqual([unit.fixBase, unit.baseSha], [moved, rebasedHead]);
+    assert.deepEqual(unit.rebased, { onto: "main", parentFrom: unit.rebased.parentFrom, parentTo: moved, headBefore: head });
+  });
+
+  // The rebased branch has no task commits, so the only thing to publish is the rewrite: pb pushes it to the same PR,
+  // leased on the PR head it was rebased from, once a human approved G:publish.
+  test("a pure rebase publishes to the same PR with a lease, after a human's approval", () => {
+    const { repo, head, pbPr } = publishedBranch();
+    assert.equal(pbPr({}, "unit", "fix").code, 0);
+    git(repo, "switch", "-q", "main");
+    commit(repo, "parent.txt");
+    git(repo, "push", "-q", "origin", "main");
+    git(repo, "switch", "-q", "feat/x");
+    assert.equal(pbPr({}, "unit", "status").code, 0);
+    const rebasedHead = git(repo, "rev-parse", "HEAD");
+    const taskDir = join(repo.dir, ".pairingbuddy", "run", "task");
+    mkdirSync(taskDir, { recursive: true });
+    writeLedger(join(taskDir, "ledger.json"), { ...baseLedger(), kind: "publish", taskType: "publish", stage: { name: "pr-draft", status: "done", runId: "r1", attempt: 1 }, stages: [{ name: "pr-draft", status: "done" }], gates: { "G:publish": { source: "human", answer: "approve", headSha: rebasedHead } } });
+
+    const published = pbPr({ headRefOid: head }, "publish");
+
+    assert.equal(published.code, 0, published.stderr);
+    assert.equal(pbJson(published.stdout).result, "published");
+    assert.equal(git(repo, "rev-parse", "origin/feat/x"), rebasedHead, "the remote branch is the rebased one");
+    assert.notEqual(rebasedHead, head);
+  });
+
+  test("under auto, G:publish on a pure rebase asks the human, naming the parent it moved across and both heads", () => {
+    const { repo, head, pbPr } = publishedBranch();
+    assert.equal(pbPr({}, "unit", "fix").code, 0);
+    git(repo, "switch", "-q", "main");
+    const moved = commit(repo, "parent.txt");
+    git(repo, "push", "-q", "origin", "main");
+    git(repo, "switch", "-q", "feat/x");
+    assert.equal(pbPr({}, "unit", "status").code, 0);
+    const rebasedHead = git(repo, "rev-parse", "HEAD");
+    const taskDir = join(repo.dir, ".pairingbuddy", "run", "task");
+    mkdirSync(taskDir, { recursive: true });
+    writeLedger(join(taskDir, "ledger.json"), { ...baseLedger(), kind: "publish", taskType: "publish", policy: { mode: "auto", source: "permission_mode" }, stage: { name: "pr-draft", status: "done", runId: "r1", attempt: 1 }, stages: [{ name: "pr-draft", status: "done" }] });
+
+    const asked = pbPr({ headRefOid: head }, "gate", "eval");
+
+    assert.equal(asked.code, 0, asked.stderr);
+    const result = pbJson(asked.stdout);
+    assert.equal(result.result, "needs-human-command");
+    assert.equal(result.gate, "G:publish");
+    for (const sha of [head, rebasedHead, moved]) assert.ok(result.reason.includes(sha.slice(0, 7)), `names ${sha.slice(0, 7)}: ${result.reason}`);
+    assert.match(result.humanCommand, /human approve G:publish/);
+    const approvedNow = pbPr({}, "human", "approve", "G:publish");
+    assert.equal(approvedNow.code, 0, approvedNow.stderr);
+    const published = pbPr({ headRefOid: head }, "publish");
+    assert.equal(published.code, 0, published.stderr);
+    assert.equal(git(repo, "rev-parse", "origin/feat/x"), rebasedHead, "the human's approval sent the rebased branch");
+  });
 });
+

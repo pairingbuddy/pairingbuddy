@@ -4,6 +4,7 @@ import { paneLines, setupReplay } from './testing/replay'
 import { recordReportCalls, runPbReport } from './testing/report'
 import { LEDGER, SNAPSHOT_RUNNING } from './testing/band'
 import { BIG_FILES, TDD_START, bigBuild, bigEnd, serve, tooWide } from './testing/big-task'
+import { HEAVY } from './testing/time'
 
 const LABEL_WIDTH = 9
 const WIDTHS = [60, 100]
@@ -16,7 +17,7 @@ function rowLinesOf(lines: string[], name: string): string[] {
 }
 const testsRow = (lines: string[]) => rowLinesOf(lines, 'TESTS')
 
-test('tests-the-row-hides-are-counted-so-far-while-the-total-is-unknown', async ($, on) => {
+test('tests-the-row-hides-are-counted-so-far-while-the-total-is-unknown', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   // No tests.json: the ledger's seen tests are the list, so the total is not known.
   const perTest = Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`t${i + 1}`, i < 3 ? { green: { passed: true } } : {}]))
@@ -42,7 +43,7 @@ async function pressReport($: any) {
 
 const sectionOf = (html: string, name: string) => html.match(new RegExp(`<h2>${name}</h2>[\\s\\S]*?</section>`))?.[0] ?? ''
 
-test('the-report-lists-the-standing-scenarios-and-every-changed-file', async ($, on) => {
+test('the-report-lists-the-standing-scenarios-and-every-changed-file', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   const recorder = recordReportCalls(on)
   const ledger = { ...SNAPSHOT_RUNNING, stage: { name: 'code-tdd', status: 'active', runId: null, attempt: 1, startedAt: TDD_START }, stages: [{ name: 'code-scenarios', status: 'done', attempt: 1, startedAt: TDD_START }] }
@@ -61,7 +62,7 @@ test('the-report-lists-the-standing-scenarios-and-every-changed-file', async ($,
 
 
 for (const columns of WIDTHS) {
-  test(`a-big-task-mid-build-fits-${columns}-columns-and-keeps-tests-to-five-lines`, async ($, on) => {
+  test(`a-big-task-mid-build-fits-${columns}-columns-and-keeps-tests-to-five-lines`, HEAVY, async ($, on) => {
     const rig = setupReplay(on)
     await bigBuild($, rig)
 
@@ -77,7 +78,7 @@ for (const columns of WIDTHS) {
     expect(lines.filter(line => line.includes('…')).every(line => /^ +left as is · \S.*\S…$/.test(line)), `only finding titles are cut with an ellipsis: ${JSON.stringify(lines)}`).toBe(true)
   })
 
-  test(`a-big-task-at-its-end-fits-${columns}-columns-with-built-wrapped-whole-and-review-in-five`, async ($, on) => {
+  test(`a-big-task-at-its-end-fits-${columns}-columns-with-built-wrapped-whole-and-review-in-five`, HEAVY, async ($, on) => {
     const rig = setupReplay(on)
     await bigEnd($, rig)
 

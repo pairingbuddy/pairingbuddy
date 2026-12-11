@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import { violations } from "./schema-check.mjs";
-import { QUESTIONS_KEPT, addQuestions, openQuestions, questionsLine } from "../../shared-node/questions.mjs";
+import { addQuestions, openQuestions, questionsLine } from "../../shared-node/questions.mjs";
 
 const doubt = (n) => ({ step: "a reviewer", ambiguity: `Doubt ${n}?` });
 const unit = (over = {}) => ({ unit: "T1a", tasks: [], commits: [], ...over });
@@ -15,7 +15,7 @@ describe("the unit's questions list", () => {
     const next = addQuestions(unit(), { gate: "G:task-end", task: "Task 1: one", doubts: [doubt(1)] });
 
     assert.deepEqual(next.questions, [{ gate: "G:task-end", task: "Task 1: one", step: "a reviewer", ambiguity: "Doubt 1?" }]);
-    assert.deepEqual(openQuestions(next), { kept: next.questions, more: 0, count: 1 });
+    assert.deepEqual(openQuestions(next), { kept: next.questions, count: 1 });
   });
 
   test("a doubt's suggested answers ride on its question: at most three, each a short line, none when it has none", () => {
@@ -36,21 +36,99 @@ describe("the unit's questions list", () => {
     assert.equal(next.questions[0].task, "Task 113: Critique the code path");
   });
 
-  test("past the bound the list keeps the first in full and only counts the rest", () => {
-    const many = Array.from({ length: QUESTIONS_KEPT + 3 }, (_, i) => doubt(i + 1));
+  test("every question is kept in full, however many: none is ever only counted", () => {
+    const many = Array.from({ length: 23 }, (_, i) => doubt(i + 1));
     const once = addQuestions(unit(), { gate: "G:task-end", task: "Task 1: one", doubts: many });
     const twice = addQuestions(once, { gate: "G:task-end", task: "Task 2: two", doubts: [doubt(99)] });
 
-    assert.equal(QUESTIONS_KEPT, 20);
-    assert.equal(twice.questions.length, 20);
-    assert.equal(twice.questions.at(-1).ambiguity, "Doubt 20?");
-    assert.deepEqual(openQuestions(twice), { kept: twice.questions, more: 4, count: 24 });
+    assert.equal(twice.questions.length, 24);
+    assert.equal(twice.questions.at(-1).ambiguity, "Doubt 99?");
+    assert.equal(Object.hasOwn(twice, "questionsMore"), false, "no bare count");
+    assert.deepEqual(openQuestions(twice), { kept: twice.questions, count: 24 });
+  });
+
+  test("answered and settled questions never crowd out a new one", () => {
+    const settled = Array.from({ length: 20 }, (_, i) => ({ gate: "G:task-end", task: "Task 1: one", step: "a reviewer", ambiguity: `Old ${i}?`, answer: "yes", answeredAt: "t", settled: "keep" }));
+
+    const next = addQuestions(unit({ questions: settled }), { gate: "session", task: "Task 2: two", doubts: [doubt(1)] });
+
+    assert.equal(next.questions.length, 21);
+    assert.equal(next.questions[20].ambiguity, "Doubt 1?");
+    assert.deepEqual(openQuestions(next), { kept: [next.questions[20]], count: 1 });
+  });
+
+  test("a bare count left by an older pb is never counted: only questions with their text are", () => {
+    const next = { ...unit({ questions: [{ gate: "G:task-end", task: "T", step: "s", ambiguity: "Kept?" }] }), questionsMore: 6 };
+
+    assert.equal(openQuestions(next).count, 1);
   });
 
   test("the line the pane and band show counts them, in the singular for one", () => {
     assert.equal(questionsLine(0), null);
     assert.equal(questionsLine(1), "1 question for you");
     assert.equal(questionsLine(4), "4 questions for you");
+  });
+});
+
+describe("a doubt asked again", () => {
+  const ask = (record, task, ambiguity, step = "tidying the code") => addQuestions(record, { gate: "G:task-end", task, doubts: [{ step, ambiguity }] });
+
+  test("the same doubt from the same step of the same task joins the open question and counts the repeat", () => {
+    const once = ask(unit(), "Task 1: one", "Should worktree_root move into DEFAULTS? Two older tests pin the other way.");
+
+    const twice = ask(once, "Task 1: one", "Should worktree_root move into DEFAULTS? The two older tests pin it the other way.");
+
+    assert.equal(twice.questions.length, 1);
+    assert.equal(twice.questions[0].asked, 2);
+    assert.equal(twice.questions[0].ambiguity, "Should worktree_root move into DEFAULTS? Two older tests pin the other way.");
+  });
+
+  test("a gate's doubt naming the same code from another step joins the open question, and keeps its own words as a note", () => {
+    const once = ask(unit(), "Task 1: one", "Should worktree_root move into DEFAULTS?", "making the test pass");
+
+    const twice = ask(once, "Task 1: one", "The test first-use pins DEFAULTS without worktree_root. Update it?", "tidying the code");
+
+    assert.equal(twice.questions.length, 1);
+    assert.equal(twice.questions[0].asked, 2);
+    assert.deepEqual(twice.questions[0].notes, ["tidying the code: The test first-use pins DEFAULTS without worktree_root. Update it?"]);
+  });
+
+  test("the same words from another task, or a different doubt from the same step, stay separate questions", () => {
+    const once = ask(unit(), "Task 1: one", "Should worktree_root move into DEFAULTS? Two older tests pin the other way.");
+
+    const other = ask(once, "Task 2: two", "Should worktree_root move into DEFAULTS? Two older tests pin the other way.");
+    const different = ask(once, "Task 1: one", "Is resolveWorktreeRoot used only by tests, and should it go?");
+
+    assert.equal(other.questions.length, 2);
+    assert.equal(different.questions.length, 2);
+    assert.equal("asked" in other.questions[0], false);
+  });
+});
+
+describe("questions a finished task probably settled", () => {
+  test("once the task ends with the suite passing, its open questions are marked probably settled, others untouched", async () => {
+    const { answerQuestion, markLikelySettled } = await import("../../shared-node/questions.mjs");
+    let asked = addQuestions(unit(), { gate: "G:task-end", task: "Task 1: one", doubts: [doubt(1), doubt(2)] });
+    asked = addQuestions(asked, { gate: "G:task-end", task: "Task 2: two", doubts: [doubt(3)] });
+    const answered = answerQuestion(asked, 2, "Keep it.", "t1");
+
+    const next = markLikelySettled(answered, "Task 1: one\n\n**Goal:** the whole text");
+
+    assert.deepEqual(next.questions.map((q) => q.likelySettled === true), [true, false, false]);
+    assert.equal(openQuestions(next).count, 2, "nothing is answered for the human");
+  });
+
+  test("the human closes every probably-settled question at once: answered, kept, and nothing left for the session to settle", async () => {
+    const { answeredQuestions, closeLikelySettled, markLikelySettled } = await import("../../shared-node/questions.mjs");
+    let asked = addQuestions(unit(), { gate: "G:task-end", task: "Task 1: one", doubts: [doubt(1), doubt(2)] });
+    asked = markLikelySettled(addQuestions(asked, { gate: "G:task-end", task: "Task 2: two", doubts: [doubt(3)] }), "Task 1: one");
+
+    const { unit: next, closed } = closeLikelySettled(asked, "t9");
+
+    assert.equal(closed, 2);
+    assert.deepEqual(next.questions.slice(0, 2).map(({ answer, answeredAt, settled }) => ({ answer, answeredAt, settled })), Array(2).fill({ answer: "Settled: the task that raised it ended with its full suite passing.", answeredAt: "t9", settled: "keep" }));
+    assert.equal(openQuestions(next).count, 1);
+    assert.deepEqual(answeredQuestions(next), []);
   });
 });
 
@@ -62,7 +140,7 @@ describe("answering a question for you", () => {
     const next = answerQuestion(asked, 2, "  Yes, drafts always.  ", "2026-11-26T10:00:00.000Z");
 
     assert.deepEqual(next.questions[1], { gate: "G:task-end", task: "Task 1: one", step: "a reviewer", ambiguity: "Doubt 2?", answer: "Yes, drafts always.", answeredAt: "2026-11-26T10:00:00.000Z" });
-    assert.deepEqual(openQuestions(next), { kept: [next.questions[0]], more: 0, count: 1 });
+    assert.deepEqual(openQuestions(next), { kept: [next.questions[0]], count: 1 });
   });
 });
 

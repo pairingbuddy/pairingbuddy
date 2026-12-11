@@ -161,14 +161,18 @@ function taskItem(task, { inProgress, reached, isFocus }) {
   return `<li ${attrs}><details${isFocus ? " open" : ""}>\n<summary>${row}</summary>\n<div class="body">\n${bodyHtml(body)}\n</div>\n</details></li>`;
 }
 
+// How many open questions the plan page shows under the open unit; /pb-questions lists every one in full.
+export const QUESTIONS_SHOWN = 20;
+
 // The open unit's questions for you: the doubts auto passes set aside, which G:publish asks before the pull request. The
-// unit keeps at most QUESTIONS_KEPT in full, so the list is bounded; the rest are counted.
+// first QUESTIONS_SHOWN are listed; the rest are named where they can be read.
 function questionsItems(open) {
-  const { kept, more, count } = openQuestions(open);
+  const { kept, count } = openQuestions(open);
   if (count === 0) return [];
   const head = `<li class="waiting">${count} ${count === 1 ? "question" : "questions"} for you, asked before the pull request</li>`;
-  const each = kept.map(({ ambiguity, task }) => `<li class="facts">${escape(`${ambiguity}${task ? ` (${taskTitle(task)})` : ""}`)}</li>`);
-  return [head, ...each, ...(more > 0 ? [`<li class="facts">+${more} more in the report</li>`] : [])];
+  const each = kept.slice(0, QUESTIONS_SHOWN).map(({ ambiguity, task }) => `<li class="facts">${escape(`${ambiguity}${task ? ` (${taskTitle(task)})` : ""}`)}</li>`);
+  const rest = count - Math.min(count, QUESTIONS_SHOWN);
+  return [head, ...each, ...(rest > 0 ? [`<li class="facts">+${rest} more on /pb-questions</li>`] : [])];
 }
 
 function unitSection(unit, { state, open, building, publishing, focusTask, reached, subjects }) {

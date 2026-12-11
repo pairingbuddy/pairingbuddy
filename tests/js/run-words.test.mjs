@@ -23,7 +23,8 @@ test("run-words: an active stage is told by its run, restarts counted, never by 
   const action = nextAction(CONTRACT, LIVE, "/repo", PLUGIN_ROOT);
 
   assert.match(action, /^Stage code-safety-net is active on run 6 \(restarted 5 times\)\. Wait for its workflow\./);
-  assert.doesNotMatch(action, /attempt/);
+  // The words only: the plugin's own path (a checkout's folder name) is no part of what the stage is told by.
+  assert.doesNotMatch(action.replaceAll(PLUGIN_ROOT, ""), /attempt/);
 });
 
 test("run-words: a stage whose workflow has not started yet is told by its run too", () => {

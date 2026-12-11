@@ -35,6 +35,25 @@ Reference material for discovering and listing test scenarios before writing cod
 | **Integration Points** | External system interactions |
 | **State Transitions** | Different states the system can be in |
 
+### Bug Fix Family Search
+
+A bug fix is fixed twice: the reported case, and its family. First name the mechanism: the wrong assumption, missing check or bad combination that makes the reported case fail, not just the line where it shows. Then search for every other place it can bite:
+
+| Technique | What to Look For |
+|-----------|------------------|
+| **Same function, other callers** | Every caller of the function that holds the bug, and every input they can pass it |
+| **Same pattern elsewhere** | Grep for the same expression, check or copy-pasted logic in other files |
+| **Sibling entry points** | Other commands, routes, verbs, stages or handlers that do the same job the same way |
+| **Other inputs** | Inputs that reach the same faulty path: empty, missing, duplicated, out of order, from another source |
+| **Recovery paths combined** | Retries, rollbacks, fallbacks and send-backs that meet this path: does the bug come back when two of them run one after the other? |
+| **Mirror operations** | The reverse or paired operation (write and read, open and close, encode and decode) with the same assumption |
+
+Each sibling found gets a test case. A search that finds none says what it searched and why nothing matched. A sibling that turns out to work still keeps its test as a guard.
+
+### Changing an Older Test
+
+When the task changes behaviour an older test pins (a rework from the human's answer, a bug whose wrong result a test asserts), the test case changes that older test rather than adding one beside it: give it `existing_test` with the older test's file and name. Its RED changes the older test to expect the new behaviour, and it fails until GREEN. A new test beside an older one that still asserts the old behaviour can never pass with it.
+
 ### Key Principles
 
 1. **One test per behavior** - not one test per permutation

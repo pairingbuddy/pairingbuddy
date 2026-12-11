@@ -24,7 +24,7 @@ const IN_PARALLEL = { concurrency: 8 };
 const PB = `node ${CLI}`;
 
 // D5, written out here so the test does not read its answer from the table it checks.
-const RUNNER_VERBS = ["test", "checkpoint", "stage finish", "stage stop", "tdd state", "refactor state", "spike state", "spike write", "snapshot", "artifact check", "pr lint", "rollback"];
+const RUNNER_VERBS = ["test", "checkpoint", "stage finish", "stage stop", "stage back", "tdd state", "tdd recheck", "tdd skip", "refactor state", "spike state", "spike write", "snapshot", "artifact check", "pr lint", "rollback"];
 const MAIN_VERBS = ["unit open", "unit fix", "unit status", "unit rebase", "unit cleanup", "run open", "stage report", "stage fail", "stage release", "gate eval", "task end", "spike setup", "plan next", "question settle", "question add", "config propose", "checks", "final-check", "guidance record", "publish", "pr refresh", "status", "git doctor"];
 const HUMAN_VERBS = ["human approve", "human abandon", "human approve-config", "human accept", "human adopt", "human answer", "human reopen", "human cut-test", "human config", "human leak", "human task", "human allow-folder"];
 
@@ -869,10 +869,16 @@ describe("what counts as a run", IN_PARALLEL, () => {
   test("during a run the main context's pb question add with its single-quoted text is auto-allowed", async () => {
     assertMainAutoAllowed(await runGate(bashCall(QUESTION_ADD)));
   });
+  for (const flag of ["--same-as 3", "--new"]) {
+    test(`during a run pb question add ${flag} with its single-quoted text is auto-allowed`, async () => {
+      assertMainAutoAllowed(await runGate(bashCall(`${PB} question add ${flag} --text 'Should the report count re-runs?'`)));
+    });
+  }
   for (const [what, command] of [
     ["a quote ending the text early", `${PB} question add --text 'a' && rm -rf src '`],
     ["a quoted argument on another verb", `${PB} plan next 'docs/my plan.md'`],
     ["text that is not quoted", `${PB} question add --text Should it? $(rm -rf src)`],
+    ["a --same-as that is not a number", `${PB} question add --same-as $(rm) --text 'a'`],
   ]) {
     test(`pb question add's quoted text is allowed only whole and only for that verb: ${what} gets no decision`, async () => {
       assertSilent(await runGate(bashCall(command, { cwd: makeRepo(), session: NEVER_IN_A_RUN })));

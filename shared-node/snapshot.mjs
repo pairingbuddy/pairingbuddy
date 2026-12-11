@@ -70,38 +70,71 @@ export const namedFiles = (tracked, taskText) => {
   return [...new Set(named)].sort(byCodePoint).slice(0, NEAREST_TOTAL_CAP);
 };
 
-// How much of the unit's diff the agents get in subject.diff. A whole diff of tens of thousands of lines buries the change
-// and has crashed a step; past these bounds the file holds the diffstat and each file's diff cut short.
-export const SUBJECT_DIFF_MAX_LINES = 8000;
-export const SUBJECT_FILE_MAX_LINES = 400;
+// Where a review's subject starts. A task run in a unit reviews its own changes: from where the unit's last ended task left
+// HEAD, or the unit's base for its first task. Only publish and refresh runs (the PR) and a snapshot outside a run review the
+// whole unit, so a rework on a long branch is never reviewed as the whole branch.
+export const reviewBaseOf = ({ unit, ledger }) => {
+  if (ledger === null || ledger === undefined || ledger.kind === "publish" || ledger.kind === "refresh") return unit.baseSha;
+  const last = Array.isArray(unit.tasks) ? unit.tasks.at(-1) : undefined;
+  return typeof last?.headSha === "string" && last.headSha !== "" ? last.headSha : unit.baseSha;
+};
 
-const lineCount = (text) => text.split("\n").length;
+// Where a TDD cycle's light review starts: the parent of the cycle's RED commit, else of its GREEN commit (no RED commit
+// when red_commits is off), so it reads only what that cycle wrote. null when pb has no commit of the cycle.
+export const cycleBaseOf = (record) => {
+  const sha = [record?.red?.sha, record?.green?.sha].find((one) => typeof one === "string" && one !== "");
+  return sha === undefined ? null : `${sha}^`;
+};
+
+// A piece of the subject is what one reviewer can read whole in one Read: at most these lines and bytes.
+export const PIECE_MAX_LINES = 1000;
+export const PIECE_MAX_BYTES = 60000;
+export const SUBJECT_PIECES_DIR = "subject";
+export const piecePath = (n) => `${SUBJECT_PIECES_DIR}/piece-${String(n).padStart(2, "0")}.diff`;
+
 const nameOfChunk = (chunk) => chunk.slice(0, chunk.indexOf("\n")).replace(/^diff --git a\/.* b\//, "");
-
-// One file's diff, cut after its first SUBJECT_FILE_MAX_LINES lines with a line that says how many it left out.
-const cutChunk = (chunk) => {
-  const lines = chunk.replace(/\n$/, "").split("\n");
-  if (lines.length <= SUBJECT_FILE_MAX_LINES) return lines.join("\n");
-  return [...lines.slice(0, SUBJECT_FILE_MAX_LINES), `… ${lines.length - SUBJECT_FILE_MAX_LINES} more lines of ${nameOfChunk(chunk)}`].join("\n");
-};
-
-// The diff the agents read: whole while within SUBJECT_DIFF_MAX_LINES; past it, a note, the diffstat, then each file's
-// diff in git's order, cut at SUBJECT_FILE_MAX_LINES, until the bound, and a last line counting the files left out.
-export const boundDiff = (diff, stat, baseSha) => {
-  if (lineCount(diff) <= SUBJECT_DIFF_MAX_LINES) return diff;
-  const whole = `git diff ${baseSha}..HEAD`;
-  const head = [`This change is too big to show whole (${lineCount(diff)} lines). Below: the diffstat, then each file's diff cut at ${SUBJECT_FILE_MAX_LINES} lines. Run ${whole} for the rest.`, "", stat.replace(/\n$/, ""), ""];
-  const chunks = diff.split(/^(?=diff --git )/m).filter((chunk) => chunk.startsWith("diff --git "));
-  const out = [...head];
-  let used = lineCount(head.join("\n"));
-  let shown = 0;
-  for (const chunk of chunks) {
-    const cut = cutChunk(chunk);
-    if (used + lineCount(cut) > SUBJECT_DIFF_MAX_LINES) break;
-    out.push(cut);
-    used += lineCount(cut);
-    shown += 1;
+// UTF-8 bytes, counted by hand: this file is inlined into workflows, where Node's Buffer is not there.
+const bytes = (text) => {
+  let n = 0;
+  for (const ch of text) {
+    const cp = ch.codePointAt(0);
+    n += cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4;
   }
-  if (shown < chunks.length) out.push(`… ${chunks.length - shown} more files, see ${whole}`);
-  return `${out.join("\n")}\n`;
+  return n;
 };
+
+// The diff as pieces { text, files }, in git's order: whole files packed together while they fit, a file too big for one piece
+// cut at line ends over several. Joined, the pieces are the diff byte for byte, so no reviewer ever gets a cut-short subject.
+export const subjectPieces = (diff) => {
+  const pieces = [];
+  let open = { lines: [], size: 0, files: [] };
+  const close = () => {
+    if (open.lines.length > 0) pieces.push({ text: open.lines.join(""), files: open.files });
+    open = { lines: [], size: 0, files: [] };
+  };
+  const chunks = diff.split(/^(?=diff --git )/m).filter((chunk) => chunk !== "");
+  for (const chunk of chunks) {
+    const name = chunk.startsWith("diff --git ") ? nameOfChunk(chunk) : "(preamble)";
+    const lines = chunk.match(/[^\n]*\n|[^\n]+$/g) ?? [];
+    const size = bytes(chunk);
+    if (open.lines.length > 0 && (open.lines.length + lines.length > PIECE_MAX_LINES || open.size + size > PIECE_MAX_BYTES)) close();
+    for (const line of lines) {
+      if (open.lines.length > 0 && (open.lines.length + 1 > PIECE_MAX_LINES || open.size + bytes(line) > PIECE_MAX_BYTES)) close();
+      if (!open.files.includes(name)) open.files.push(name);
+      open.lines.push(line);
+      open.size += bytes(line);
+    }
+  }
+  close();
+  return pieces;
+};
+
+// subject.diff for a subject in more than one piece: what to read, where, and the diffstat to see the whole at a glance.
+export const subjectIndex = (pieces, paths, stat, range) => [
+  `This change is in ${pieces.length} pieces (git diff ${range}). Read each piece whole; each fits one read. Together they are the whole diff.`,
+  "",
+  ...pieces.map(({ files }, i) => `${paths[i]}: ${files.join(", ")}`),
+  "",
+  stat.replace(/\n$/, ""),
+  "",
+].join("\n");

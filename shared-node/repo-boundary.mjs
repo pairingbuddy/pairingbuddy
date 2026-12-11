@@ -282,3 +282,91 @@ export function outgoingTextDenial({ command, cwd, allowedEmails = [] }) {
   }
   return null;
 }
+
+// ---------- a comment posted as the human ----------
+
+// gh verbs that post a comment or review under the human's account.
+const GH_COMMENTS = { pr: ["comment", "review"], issue: ["comment"] };
+
+const POSTED_UNSEEN = (what) =>
+  `This ${what} would post on GitHub under the human's account, and no one has seen what it sends. pb posts only what the human approved at a gate question that showed its exact text, so the call is denied. Show the human the text; only the human can post it, by running the call themselves.`;
+
+const API_FIELD_FLAGS = new Set(["-f", "-F", "--field", "--raw-field"]);
+
+// The values of a gh api call's fields, each as name=value.
+function apiFields(after) {
+  return after.flatMap((word, i) => {
+    if (API_FIELD_FLAGS.has(word)) return after[i + 1] === undefined ? [] : [after[i + 1]];
+    const glued = /^(--field|--raw-field)=(.*)$/.exec(word) ?? /^(-[fF])(.+)$/.exec(word);
+    return glued === null ? [] : [glued[2]];
+  });
+}
+
+// A gh api graphql call that only reads: no --input, and every query field is readable text that holds no mutation.
+function graphqlReadsOnly(after) {
+  if (after.some((word) => word === "--input" || word.startsWith("--input="))) return false;
+  const queries = apiFields(after).filter((field) => field.startsWith("query="));
+  return queries.every((field) => {
+    const text = field.slice("query=".length);
+    return !text.startsWith("@") && !/[$`]/.test(text) && !/\bmutation\b/i.test(text);
+  });
+}
+
+// gh verbs that always post text, and the ones that post text only with these flags.
+const GH_ALWAYS_POSTS = { issue: ["create"], pr: ["create"], release: ["create", "edit", "upload"] };
+// During a run the D17 rules deny these already, naming pb publish and pb pr refresh as the route.
+const D17_PR_WRITES = ["create", "edit"];
+const GH_POSTS_WITH = {
+  edit: new Set(["-t", "--title", "-b", "--body", "-F", "--body-file"]),
+  close: new Set(["-c", "--comment"]),
+  reopen: new Set(["-c", "--comment"]),
+};
+const usesFlag = (words, flags) => words.some((word) => flags.has(word.includes("=") ? word.slice(0, word.indexOf("=")) : word));
+
+// What a session's gh call would post unseen, or null: a comment or review, an issue, a release, a pull request's
+// title or body, or a gh api call that writes.
+function ghPostUnseen(call, inRun) {
+  const { group, sub, after } = ghParts(call.rest);
+  const what = `gh ${group} ${sub}`;
+  if (inRun && group === "pr" && D17_PR_WRITES.includes(sub)) return null;
+  if (GH_COMMENTS[group]?.includes(sub) || GH_ALWAYS_POSTS[group]?.includes(sub)) return what;
+  if (["issue", "pr"].includes(group) && Object.hasOwn(GH_POSTS_WITH, sub) && usesFlag(after, GH_POSTS_WITH[sub])) return what;
+  if (group !== "api" || readsOnly(call)) return null;
+  return after.includes("graphql") && graphqlReadsOnly(after) ? null : "gh api call";
+}
+
+// GitHub's API hosts, GitHub Enterprise's /api/ paths included.
+const GITHUB_API = /^(?:https?:\/\/)?(?:(?:api|uploads)\.github\.com(?:[/:?]|$)|[\w.-]+\/api\/(?:v3|graphql|uploads)\b)/i;
+const CURL_SENDS = /^(?:-d|--data(?:-raw|-binary|-urlencode|-ascii)?|-F|--form(?:-string)?|--json|-T|--upload-file)(?:=|$)/;
+const WGET_SENDS = /^--(?:post-data|post-file|body-data|body-file)(?:=|$)/;
+
+// The methods a curl or wget call names: -X/--request (curl), --method (wget), glued or not.
+function httpMethods(rest) {
+  return rest.flatMap((word, i) => {
+    if (["--request", "--method"].includes(word) || /^-[a-zA-Z]*X$/.test(word)) return [rest[i + 1] ?? ""];
+    const glued = /^(?:-[a-zA-Z]*X|--request=|--method=)(.+)$/.exec(word);
+    return glued === null ? [] : [glued[1]];
+  });
+}
+
+// True when a curl or wget call sends something to GitHub's API: a body, an upload, or a method other than GET or HEAD.
+function httpWritesToGitHub({ name, rest }) {
+  if (!rest.some((word) => GITHUB_API.test(word))) return false;
+  // curl's short options group (-sd), and -d, -F and -T take their value glued or as the next word.
+  const curlShortSends = (word) => /^-[a-zA-Z]+$/.test(word) ? /[dFT]/.test(word.slice(1).split(/[XHoAeuUw]/)[0]) : /^-[dFT]./.test(word);
+  const sends = rest.some((word) => (name === "curl" ? CURL_SENDS.test(word) || curlShortSends(word) : WGET_SENDS.test(word)));
+  return sends || httpMethods(rest).some((method) => !["GET", "HEAD"].includes(method.toUpperCase()));
+}
+
+// The reason to deny a session's call that posts on GitHub, or null. pb posts only after a human answered a gate
+// question that showed the exact text; a session's own call has shown it to no one.
+export function commentDenial({ command, inRun = false }) {
+  for (const call of toolCalls(command, ["gh"], recognizes)) {
+    const what = ghPostUnseen(call, inRun);
+    if (what !== null) return POSTED_UNSEEN(what);
+  }
+  for (const call of toolCalls(command, ["curl", "wget"], () => false)) {
+    if (httpWritesToGitHub(call)) return POSTED_UNSEEN(`${call.name} call`);
+  }
+  return null;
+}

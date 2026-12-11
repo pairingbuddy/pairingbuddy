@@ -116,6 +116,16 @@ test("lens-returned-with-found-count", () => {
   assert.equal(round.lenses[0].found, 3, "a returned lens reports found equal to its findings length");
   assert.deepEqual(round.lenses.map((lens) => lens.id), ["code", "tests"], "each lens keeps its id, so a reader can pick one lens out");
 });
+// A subject too big for one lens is read by parts of it (tests, tests-part2): the pane names each part by its lens.
+test("lens-part-shown-by-its-lens-name-and-part-number", () => {
+  const spawns = [spawnFor({ item: "tests" }), spawnFor({ item: "tests-part2" })];
+  const calls = [callFor({ item: "tests-part2", findings: [{ where: "a.mjs:1", claim: "one" }] })];
+
+  const round = lensRound({ ledger: ledgerFor(), calls, spawns, contract });
+
+  assert.deepEqual(round.lenses.map((lens) => lens.name), [plainName("tests"), `${plainName("tests")}, part 2`]);
+  assert.equal(round.findings[0].lens, `${plainName("tests")}, part 2`);
+});
 test("lens-uncovered-on-return-without-findings", () => {
   const spawns = [spawnFor({ item: "code" })];
   const calls = [callFor({ item: "code" })];
@@ -938,4 +948,30 @@ test("a-finding-no-refuter-was-sent-is-left-as-is-though-a-kept-fix-answered-its
   const round = lensRound({ ledger: ledgerFor({ status: "done" }), calls, spawns: [spawnFor({ item: "code" })], contract });
 
   assert.deepEqual(round.findings.map(({ title, word }) => `${word} · ${title}`), ["fixed · Upheld", "left as is · Past the cut"], "the fix loop is given only the findings a refuter upheld, as pb counts them");
+});
+
+// A stage whose fixes reached the cap goes on with its findings left as is: the round says so, in one bounded part of
+// its summary line, so the human sees why the findings stand (2026-12-02, the stop family).
+const cappedLedger = () => ({ ...ledgerFor({ status: "done" }), fixes: { rollbacks: [], capped: [{ stage: REVIEW_STAGE, attempt: 1, reason: `stage ${REVIEW_STAGE} rolled back ${MAX_FIX_UNDOS} fix attempts` }] } });
+
+test("round-capped-when-the-ledger-caps-the-stage", () => {
+  const round = lensRound({ ledger: cappedLedger(), calls: [], spawns: [], contract });
+
+  assert.notEqual(round, undefined, "a capped stage shows its round even with no spawns left in view");
+  assert.equal(round.capped, true);
+});
+
+test("round-not-capped-for-another-stage-or-attempt", () => {
+  const ledger = { ...cappedLedger(), stage: { name: REVIEW_STAGE, status: "done", runId: "r", attempt: 2, startedAt: null } };
+
+  assert.equal(lensRound({ ledger, calls: [], spawns: [], contract })?.capped ?? false, false);
+});
+
+test("capped-round-summary-says-the-findings-left-stand-and-stays-in-bounds", () => {
+  const round = lensRound({ ledger: cappedLedger(), calls: [], spawns: [], contract });
+
+  const lines = lensLines(round, 40).map(({ text }) => text);
+
+  assert.ok(lines.some((line) => /fixes capped at 5/.test(line)), lines.join(" / "));
+  assert.ok(lines.every((line) => [...line].length <= 40), "every line fits the columns");
 });

@@ -49,6 +49,21 @@ describe("each gate asks in plain words", () => {
     ]);
   });
 
+  // Scenario: fix-twice. A bug fix's question names the family its tests cover, or why there is none.
+  test("G:scenarios for a bug fix lists the family after the tests, or the reason there is none", () => {
+    const scenarios = [{ description: "the reported crash", tests: ["an empty name does not crash"] }];
+    const family = { members: [{ site: "the rename verb", why: "it trims the name the same way" }] };
+    const { question } = gateQuestion("G:scenarios", { reason: POLICY, facts: { scenarios, family } });
+    const none = gateQuestion("G:scenarios", { reason: POLICY, facts: { scenarios, family: { members: [], none: "only create trims names" } } }).question;
+
+    assert.deepEqual(question.split("\n").slice(3), [
+      "Same bug elsewhere, tested too (1):",
+      "- the rename verb: it trims the name the same way",
+      "Start building these?",
+    ]);
+    assert.deepEqual(none.split("\n").slice(3), ["Same bug elsewhere: none found. only create trims names", "Start building these?"]);
+  });
+
   test("G:scenarios that do not fit 12 lines with their tests show one line per scenario with its test count", () => {
     const scenarios = Array.from({ length: 5 }, (_, i) => ({ description: `scenario ${i + 1}`, tests: i === 0 ? ["test 1a"] : [`test ${i + 1}a`, `test ${i + 1}b`] }));
     const { question } = gateQuestion("G:scenarios", { reason: POLICY, facts: { scenarios } });
@@ -145,6 +160,15 @@ describe("each gate asks in plain words", () => {
     ].join("\n"));
   });
 
+  test("G:task-end names the flaky tests, which failed and then passed on the same code and were not counted", () => {
+    const flaky = [{ runner: "node", tests: ["✖ keep-local-ends-publish-run", "✖ publish-records-and-closes-unit"] }];
+    const facts = { goal: "Add order_total.", files: ["cart.py"], tests: 1, passing: true, flaky };
+
+    const { question } = gateQuestion("G:task-end", { reason: POLICY, facts });
+
+    assert.ok(question.split("\n").includes("Flaky, so not counted: they failed and then passed on the same code: runner node, 2 tests (keep-local-ends-publish-run, publish-records-and-closes-unit)."), question);
+  });
+
   test("G:task-end gives each final check the session ran, with its result and note", () => {
     const finalChecks = [{ id: "smokes", result: "fail", note: "S4 and S5 failed live" }, { id: "deploy", result: "pass", note: "staging is up" }];
     const facts = { goal: "Add order_total.", files: ["cart.py"], tests: 1, passing: true, finalChecks };
@@ -221,6 +245,42 @@ describe("each gate asks in plain words", () => {
 
     assert.match(question, /^Pull request: T\n/);
     assert.match(question, /\nUpdate it\?$/);
+  });
+
+  test("G:publish shows the exact comment pb would post as the human, whole", () => {
+    const comment = "Merge after #12: it builds on that branch.";
+    const { question } = gateQuestion("G:publish", { reason: POLICY, facts: { title: "T", coordination: comment } });
+
+    assert.ok(question.split("\n").includes(`Comment posted on it as you: ${comment}`), question);
+  });
+
+  test("with a comment to post, the publish choice says it posts the comment above as the human", () => {
+    const { options } = gateQuestion("G:publish", { reason: POLICY, facts: { title: "T", coordination: "Merge after #12." } });
+
+    assert.match(options.find(({ label }) => label === "publish").description, /post the comment above as you/);
+  });
+
+  test("on a refresh with a comment to post, the publish choice says it updates the pull request and posts the comment as the human", () => {
+    const { options } = gateQuestion("G:publish", { reason: "a pull request refresh is approved by a human", refresh: true, facts: { title: "T", coordination: "Merge after #12." } });
+
+    assert.equal(options.find(({ label }) => label === "publish").description, "Yes, update the pull request and post the comment above as you.");
+  });
+
+  test("the drafter's own notes field is shown as a note that is not posted, beside a comment that is", () => {
+    const notes = "Facts come from the run record.";
+    const { question } = gateQuestion("G:publish", { reason: POLICY, facts: { title: "T", coordination: "Merge after #12.", drafterNotes: notes } });
+
+    assert.ok(question.split("\n").includes(`Note from the drafter, not posted: ${notes}`), question);
+    assert.ok(question.split("\n").includes("Comment posted on it as you: Merge after #12."), question);
+  });
+
+  test("a drafter's note to pb or the human is shown as a note that is not posted, and the publish choice posts no comment", () => {
+    const note = "The human approved this body, so it is kept verbatim.";
+    const { question, options } = gateQuestion("G:publish", { reason: POLICY, facts: { title: "T", coordination: note } });
+
+    assert.ok(question.split("\n").includes(`Note from the drafter, not posted: ${note}`), question);
+    assert.equal(question.includes("Comment posted on it as you"), false, question);
+    assert.equal(options.find(({ label }) => label === "publish").description, "Yes, push the branch and send the pull request.");
   });
 
   test("G:scope asks whether the tidy-up list is right", () => {

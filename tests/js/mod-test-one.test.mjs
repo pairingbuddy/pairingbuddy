@@ -105,4 +105,28 @@ describe("one mod test", () => {
     assert.equal(existsSync(join(dir, "node_modules", "left-pad")), true);
     assert.equal(existsSync(join(dir, "node_modules", ".vite")), false);
   });
+
+  // pb's check of the files a change reaches once handed it fifty files (2026-12-05): it read the second as a test name.
+  // Words it does not take are a usage error (exit 2, no test failure), said before the suite runs.
+  test("a second file where the name goes, or more than two words, is a usage error, not a failing test", () => {
+    for (const args of [["mod/pane.test.tsx", "mod/band.test.tsx"], ["mod/pane.test.tsx", "the pane opens", "extra"]]) {
+      const dir = project({ code: 0 });
+      const result = helper(dir, ...args);
+      assert.equal(result.code, 2, JSON.stringify(args));
+      assert.match(result.stderr, /usage/);
+      assert.equal(existsSync(join(dir, "argv.txt")), false, "the suite did not run");
+    }
+  });
+
+  test("a file alone is the whole suite, with the suite's exit code", () => {
+    const result = helper(project({ code: 0 }), "mod/pane.test.tsx");
+    assert.equal(result.code, 0);
+    assert.match(result.stdout, /4 pass/);
+  });
+
+  test("claude that cannot start is no failing test: exit 2", () => {
+    const { status, stderr } = spawnSync(process.execPath, [HELPER, "mod/pane.test.tsx", "the pane opens"], { cwd: project(), encoding: "utf8", env: { ...process.env, PATH: "/nonexistent" } });
+    assert.equal(status, 2);
+    assert.match(stderr, /cannot run claude/);
+  });
 });

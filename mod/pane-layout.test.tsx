@@ -4,6 +4,7 @@ import { PANE, paneLines, setupReplay, type Rig } from './testing/replay'
 import { LEDGER, ROOT, SNAPSHOT_RUNNING, seenAt, start } from './testing/band'
 import { POLL_MS } from './poll'
 import { ACCENT_COLOUR } from './pane'
+import { HEAVY } from './testing/time'
 
 const ROWS = ['GOAL', 'STATUS', 'PR', 'BUILT', 'SPENT', 'STEPS', 'TESTS', 'REVIEW']
 const LABEL_WIDTH = 9
@@ -20,7 +21,7 @@ async function serve($: any, rig: Rig, files: Record<string, unknown>, at = '202
   await rig.clock.advance(POLL_MS * 2)
 }
 
-test('every-row-is-drawn-in-order-with-a-fixed-label-width-and-a-dash-when-empty', async ($, on) => {
+test('every-row-is-drawn-in-order-with-a-fixed-label-width-and-a-dash-when-empty', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   await serve($, rig, { [LEDGER]: seenAt(SNAPSHOT_RUNNING, '2026-11-14T10:00:00.000Z') })
 
@@ -28,12 +29,12 @@ test('every-row-is-drawn-in-order-with-a-fixed-label-width-and-a-dash-when-empty
 
   expect(labelsOf(lines), `the rows, in order: ${JSON.stringify(lines)}`).toEqual(ROWS)
   for (const label of ROWS) expect(rowOf(lines, label), `${label} sits in a ${LABEL_WIDTH}-wide label column: ${JSON.stringify(lines)}`).toBeDefined()
-  expect(rowOf(lines, 'STATUS'), 'STATUS says the run is working, on the active step').toBe('STATUS   ● working · write test scenarios')
+  expect(rowOf(lines, 'STATUS'), 'STATUS says the run is working; STEPS names the step').toBe('STATUS   ● working')
   for (const label of ['PR', 'BUILT', 'TESTS', 'REVIEW']) expect(rowOf(lines, label), `${label} has nothing to show yet, so it reads a dash`).toBe(`${label.padEnd(LABEL_WIDTH)}—`)
   expect(lines.some(line => /^(LEFT|OFF TRACK|NOW|DONE|LOOPING)\b/.test(line)), 'LEFT, OFF TRACK, NOW, DONE and LOOPING are gone (STATUS tells a retry)').toBe(false)
 })
 
-test('goal-leads-the-pane-from-the-task-bold-wrapped-onto-two-lines', async ($, on) => {
+test('goal-leads-the-pane-from-the-task-bold-wrapped-onto-two-lines', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   await serve($, rig, { [LEDGER]: seenAt(SNAPSHOT_RUNNING, '2026-11-14T10:00:00.000Z') })
 
@@ -59,7 +60,7 @@ async function paneNodes($: any): Promise<{ text: string; props: Record<string, 
 }
 const isRule = (node: { text: string; props: Record<string, unknown> }) => node.props.dimColor === true && /^─{3,}$/.test(node.text)
 
-test('the-first-glance-is-goal-then-status-with-the-rule-under-them', async ($, on) => {
+test('the-first-glance-is-goal-then-status-with-the-rule-under-them', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   await serve($, rig, { [LEDGER]: seenAt(SNAPSHOT_RUNNING, '2026-11-14T10:00:00.000Z') })
 
@@ -73,7 +74,7 @@ test('the-first-glance-is-goal-then-status-with-the-rule-under-them', async ($, 
   expect(drawn.filter(isRule).length, 'one rule').toBe(1)
 })
 
-test('the-first-glance-labels-are-bold-and-the-detail-labels-dim-with-their-values-at-full-strength', async ($, on) => {
+test('the-first-glance-labels-are-bold-and-the-detail-labels-dim-with-their-values-at-full-strength', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   await serve($, rig, { [LEDGER]: seenAt(SNAPSHOT_RUNNING, '2026-11-14T10:00:00.000Z') })
 
@@ -95,16 +96,15 @@ function statusOf(drawn: { text: string; props: Record<string, unknown> }[]) {
   return { head: drawn[at + 1], rest: drawn[at + 2] }
 }
 
-test('status-working-leads-with-a-calm-mark-in-the-accent', async ($, on) => {
+test('status-working-leads-with-a-calm-mark-in-the-accent', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   await serve($, rig, { [LEDGER]: seenAt(SNAPSHOT_RUNNING, '2026-11-14T10:00:00.000Z') })
 
   const lines = await paneLines($)
-  const { head, rest } = statusOf(await paneNodes($))
+  const { head } = statusOf(await paneNodes($))
 
-  expect(rowOf(lines, 'STATUS'), 'a dot, the state, then the step').toBe('STATUS   ● working · write test scenarios')
+  expect(rowOf(lines, 'STATUS'), 'a dot and the state; STEPS names the step').toBe('STATUS   ● working')
   expect([head.text, head.props.color, head.props.bold, head.props.inverse], 'the mark and state in the accent, calm: not bold, no block').toEqual(['● working', ACCENT_COLOUR, undefined, undefined])
-  expect([rest.text, rest.props.color], 'the step after it is plain').toEqual([' · write test scenarios', undefined])
 })
 
 const UNIT = '.pairingbuddy/run/unit.json'
@@ -123,39 +123,39 @@ const PUBLISH_RUN = {
   stages: [],
 }
 
-test('in-a-unit-the-code-run-lists-its-steps-then-the-publish-step', async ($, on) => {
+test('in-a-unit-the-code-run-lists-its-steps-then-the-publish-step', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   await serve($, rig, { [LEDGER]: SNAPSHOT_RUNNING, [UNIT]: unitFile() })
 
   expect(stepsOf(await paneLines($)), 'the whole unit: the bug fix steps, then the pull request').toEqual(['○ work out the task type', '▸ write test scenarios', '○ build test by test', '○ safety-net review', '○ write the pull request'])
 })
 
-test('a-spike-unit-has-no-publish-step-since-it-closes-kept-local', async ($, on) => {
+test('a-spike-unit-has-no-publish-step-since-it-closes-kept-local', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   await serve($, rig, { [LEDGER]: { ...SNAPSHOT_RUNNING, taskType: 'spike', stage: { ...SNAPSHOT_RUNNING.stage, name: 'code-spike-unit' } }, [UNIT]: unitFile() })
 
   expect(stepsOf(await paneLines($)), 'the spike steps alone').toEqual(['○ work out the task type', '▸ try one experiment', '○ write up the findings'])
 })
 
-test('the-publish-run-lists-the-unit-tasks-steps-as-done-before-the-publish-step', async ($, on) => {
+test('the-publish-run-lists-the-unit-tasks-steps-as-done-before-the-publish-step', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   // The code run's tests.json is still on disk, but no code run was seen: TESTS shows only a seen code run's tests.
   await serve($, rig, { [LEDGER]: PUBLISH_RUN, [UNIT]: unitFile([{ stages: BUG_FIX_STEPS }]), '.pairingbuddy/tests.json': { tests: [{ test_id: 'order-total' }] } }, '2026-11-14T10:03:10.000Z')
   const lines = await paneLines($)
 
   expect(stepsOf(lines), 'the code steps stay, done').toEqual(['✓ work out the task type', '✓ write test scenarios', '✓ build test by test', '✓ safety-net review', '▸ write the pull request'])
-  expect(rowOf(lines, 'STATUS'), 'STATUS names the publish step').toBe('STATUS   ● working · write the pull request')
+  expect(rowOf(lines, 'STATUS'), 'STATUS says working; STEPS names the publish step').toBe('STATUS   ● working')
   expect(rowOf(lines, 'TESTS'), 'with no code run seen, the publish run lists none of tests.json as to do').toBe('TESTS    —')
 })
 
-test('the-publish-run-shows-one-done-line-when-the-unit-does-not-say-its-steps', async ($, on) => {
+test('the-publish-run-shows-one-done-line-when-the-unit-does-not-say-its-steps', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   await serve($, rig, { [LEDGER]: PUBLISH_RUN, [UNIT]: unitFile() }, '2026-11-14T10:03:10.000Z')
 
   expect(stepsOf(await paneLines($)), 'one done line stands for the code steps').toEqual(['✓ build the change', '▸ write the pull request'])
 })
 
-test('spent-counts-the-whole-unit-when-the-publish-run-starts', async ($, on) => {
+test('spent-counts-the-whole-unit-when-the-publish-run-starts', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   const CODE_RUN = { ...SNAPSHOT_RUNNING, runId: 'code-run', stage: { ...SNAPSHOT_RUNNING.stage, startedAt: '2026-11-14T10:00:00.000Z' } }
   await serve($, rig, { [LEDGER]: CODE_RUN, [UNIT]: unitFile() }, '2026-11-14T10:00:30.000Z')
@@ -173,7 +173,7 @@ test('spent-counts-the-whole-unit-when-the-publish-run-starts', async ($, on) =>
   expect(rowOf(await paneLines($), 'SPENT'), 'agents and time both count the code run, its 2:50 and the publish run\'s 0:35, not the 10 s between').toBe('SPENT    2 agents · 3:25')
 })
 
-test('after-the-run-no-test-is-current-and-the-last-review-stays', async ($, on) => {
+test('after-the-run-no-test-is-current-and-the-last-review-stays', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   const REVIEW = { ...SNAPSHOT_RUNNING, stage: { name: 'code-safety-net', status: 'active', runId: null, attempt: 1, startedAt: '2026-11-14T09:59:00.000Z' } }
   await serve($, rig, { [LEDGER]: REVIEW })

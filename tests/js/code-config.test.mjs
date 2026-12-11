@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { runScript } from "./harness.mjs";
+import { blockOf, runScript } from "./harness.mjs";
 
 // Control-flow tests for the built code-config stage. The agent is a recording stand-in.
 const STAGE = fileURLToPath(new URL("../../workflows/code-config.js", import.meta.url));
@@ -167,7 +167,7 @@ test("code-config-runner-gets-the-checkpoint-then-stage-finish-exactly", async (
   const { calls } = await runWith({ attempt: 2, task: "t" });
 
   const prompt = calls[1].prompt;
-  const commands = prompt.slice(prompt.indexOf("<commands>\n") + "<commands>\n".length, prompt.indexOf("\n</commands>")).split("\n");
+  const commands = blockOf(prompt, "commands").split("\n");
   assert.deepEqual(commands, [
     `node ${PLUGIN_ROOT}/cli/pb.mjs checkpoint --step config --from code-config.apply-config-change.-.r1.a2`,
     `node ${PLUGIN_ROOT}/cli/pb.mjs stage finish`,
@@ -231,4 +231,41 @@ test("code-config-agent-makes-the-sensible-change-and-asks-or-hands-back-the-rea
   assert.match(agent, /one reading is the most sensible, make the change that reading gives, and put the choice in `ambiguity`/);
   assert.match(agent, /Only when no reading is sensible at all, make no change/);
   assert.match(agent, /If the task is no configuration change, make no change[^\n]*set `retype` to the type it is/);
+});
+
+// A config change pb refused (a silent no-change, a return it cannot read) is the agent's own miss: a new agent tries
+// again with the refusal, and only a step that keeps failing stops the run (2026-12-02, the stop family).
+const configStage = async ({ refusals }) => {
+  let left = refusals;
+  return runScript(STAGE, {
+    args: { attempt: 1, pluginRoot: PLUGIN_ROOT, task: { description: "set x" } },
+    agent: async (prompt, opts) => {
+      const pbKey = opts.schema.properties.pb_key.enum[0];
+      if (opts.agentType !== "pairingbuddy:runner") return { pb_key: pbKey, ambiguity: "", commit_subject: "chore: set x", files_changed: ["a.json"] };
+      if (prompt.includes("stage stop")) return { pb_key: pbKey, cli_exit_code: 0, cli_output: "{\"ok\":true}" };
+      if (left > 0) {
+        left -= 1;
+        return { pb_key: pbKey, cli_exit_code: 1, cli_output: "pb: step config changed nothing and its return gives no no_change_reason or ambiguity to say why, so nothing was committed" };
+      }
+      return { pb_key: pbKey, cli_exit_code: 0, cli_output: "{\"ok\":true}" };
+    },
+  });
+};
+
+test("code-config-a-refused-change-goes-to-a-new-agent-with-the-refusal", async () => {
+  const { calls, result } = await configStage({ refusals: 1 });
+
+  const agents = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:apply-config-change");
+  assert.equal(agents.length, 2, "a second agent tries");
+  assert.match(agents[1].prompt, /changed nothing/, "with the refusal");
+  assert.deepEqual(agents[1].opts.schema.properties.pb_key.enum, ["code-config.apply-config-change.-.r2.a1"]);
+  assert.equal(result.stopReason ?? null, null);
+});
+
+test("code-config-a-change-refused-on-every-try-stops-with-step-failed", async () => {
+  const { calls, result } = await configStage({ refusals: 3 });
+
+  assert.equal(calls.filter(({ opts }) => opts.agentType === "pairingbuddy:apply-config-change").length, 3);
+  assert.equal(result.stopReason, "step-failed");
+  assert.ok(calls.some(({ prompt }) => prompt.includes("stage stop step-failed")), "the stop is recorded");
 });

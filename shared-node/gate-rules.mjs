@@ -4,6 +4,7 @@
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 
+import { withoutCall } from "./call-results.mjs";
 import { isCheckpointCall, isKey, keyFitsStep, parseRollbackArgs } from "./checkpoint.mjs";
 import { parseKey } from "./keys.mjs";
 import { answeredGate, blockingGate, gatesFor, isGateQuestionCall, pendingQuestion } from "./gates.mjs";
@@ -18,6 +19,7 @@ import { disguisesPb, pbInvocations, pbWithEnvironment } from "./shell-calls.mjs
 import { writtenPaths } from "./shell-writes.mjs";
 import { shellWord } from "./shell-word.mjs";
 import { STAGE_STOP_REASONS } from "./stop-codes.mjs";
+import { cleanAttemptLedger } from "./attempt-start.mjs";
 import { SHIM_DIR, VERB_CLASSES, classOf, humanCommand, isHelpLine, matchVerb, shaMismatchRemedy } from "./verbs.mjs";
 
 // Strips the quoting a shell removes before it reads words.
@@ -315,12 +317,22 @@ function scriptDenial(stage, called, scripts) {
   return null;
 }
 
+// An allowed start begins its attempt from the last commit (shared-node/attempt-start.mjs): what the run left uncommitted
+// is put away and only committed cycle records carry over, in the same locked write that marks the stage. A start the
+// gate refuses touches nothing.
 function startStage(ledgerPath, stage, graph, payload, scripts) {
   const { tool_input: toolInput } = payload;
   updateLedger(ledgerPath, (ledger) => {
     const reason = stageDenial(stage, ledger, graph, toolInput, scripts);
     if (reason) throw new Denied(reason);
-    return { ...withSession(ledger, payload), stage: { name: stage, status: "active", runId: null, attempt: toolInput.args.attempt, scriptHash: bundleHash(stage), startedAt: new Date().toISOString() } };
+    const attempt = toolInput.args.attempt;
+    let clean;
+    try {
+      clean = cleanAttemptLedger(graph.root, ledger, { stage, attempt });
+    } catch (e) {
+      throw new Denied(`Cannot start ${workflowName(stage)} from the last commit: pb could not put away what the run left uncommitted (${e.message}). Run git status, then pb status, and report it to the human.`);
+    }
+    return { ...withSession(clean, payload), stage: { name: stage, status: "active", runId: null, attempt, scriptHash: bundleHash(stage), startedAt: new Date().toISOString() } };
   });
 }
 
@@ -335,7 +347,7 @@ function resumeDenial(stage, ledger, toolInput, scripts) {
     return `${called} is not the active stage, so it cannot be resumed. The active stage is ${workflowName(ledger.stage.name)}: resume that one, or run pb status for the next step.`;
   }
   if (ledger.stop !== null) {
-    return `The run has stopped: ${ledger.stop.reason}. Nothing skips a stop, so ${called} cannot be resumed. Run pb status and report it to the human.`;
+    return `The run has stopped: ${ledger.stop.reason}. Nothing skips a stop, so ${called} cannot be resumed. Run pb status and report it to the human, then wait: do not try to fix pb or start an agent to fix it.`;
   }
   if (ledger.stage.runId === null) {
     return `${called} has no recorded run, so there is no run to resume. Start it by name at attempt ${ledger.stage.attempt} instead.`;
@@ -497,8 +509,12 @@ function isRollbackCommand(command) {
   return parsed !== null && parseKey(parsed.key).role === "fix";
 }
 
-const isRunnerCommand = ({ tool_name: tool, agent_type: agentType, tool_input: toolInput }) =>
-  tool === "Bash" && agentType === RUNNER_AGENT && (RUNNER_COMMANDS.includes(toolInput.command) || isCheckpointCommand(toolInput.command) || isArtifactCheckCommand(toolInput.command) || isRollbackCommand(toolInput.command));
+// A stage's command ends in the call key pb keeps its words under (shared-node/call-results.mjs); the command is judged without it.
+function isRunnerCommand({ tool_name: tool, agent_type: agentType, tool_input: toolInput }) {
+  if (tool !== "Bash" || agentType !== RUNNER_AGENT || typeof toolInput?.command !== "string") return false;
+  const command = withoutCall(toolInput.command);
+  return RUNNER_COMMANDS.includes(command) || isCheckpointCommand(command) || isArtifactCheckCommand(command) || isRollbackCommand(command);
+}
 
 // The main verbs that push or edit a pull request keep their permission prompt, so the human sees the one call that reaches out.
 const MAIN_AUTO_VERBS = VERB_CLASSES.main.filter((verb) => !["publish", "pr refresh"].includes(verb));
@@ -518,8 +534,8 @@ function isMainCommand({ tool_name: tool, tool_input: toolInput, ...payload }, v
 }
 
 // pb question add's doubt is free words, so it alone may end in one single-quoted argument with no quote inside, which the
-// shell takes literally: nothing in it runs.
-const QUOTED_QUESTION = /^question add --text '[^'\n]+'$/;
+// shell takes literally: nothing in it runs. --same-as <n> or --new may come first, once pb named a likely repeat.
+const QUOTED_QUESTION = /^question add (?:--same-as \d+ |--new )?--text '[^'\n]+'$/;
 
 // pb config propose's value and reason are free text too, a template's braces included: plain file and key words, then one
 // single-quoted value and one single-quoted reason, each with no quote inside.

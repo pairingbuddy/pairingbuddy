@@ -3,6 +3,7 @@
 import { expect, test } from 'claude-code/testing'
 import { BAND, SNAPSHOT_RUNNING, engine, isGoalRow, isSeparatorRule, start } from './testing/band'
 import { ACCENT_COLOUR, PHASE_COLOURS } from './pane'
+import { HEAVY } from './testing/time'
 
 const NOT_PLACED = () => ({ value: { isPlaced: false } })
 
@@ -14,7 +15,7 @@ async function rowNodes($: any, bodyColumns = 120) {
   return found as { text: string; props: Record<string, unknown> }[]
 }
 
-test('a-working-band-leads-with-the-accent-dot-and-says-nothing-of-needs-you', async ($, on) => {
+test('a-working-band-leads-with-the-accent-dot-and-says-nothing-of-needs-you', HEAVY, async ($, on) => {
   engine(on, SNAPSHOT_RUNNING)
   await start($)
 
@@ -85,7 +86,7 @@ test('a-band-waiting-on-you-draws-an-amber-bar-the-whole-width-then-the-details-
 // Live 2026-11-27: the band cut the bar's end with "…", where the why is. Wider than the band, it wraps onto a second row.
 test('a-band-bar-wider-than-the-band-wraps-onto-a-second-row-never-cut', async ($, on) => {
   const why = 's4-registration passed before any code, so its RED proves nothing'
-  engine(on, { ...SNAPSHOT_RUNNING, stop: { code: 'red-passes', reason: 'r', seq: 3, why } }, NOT_PLACED)
+  engine(on, { ...SNAPSHOT_RUNNING, stop: { code: 'blocked', reason: 'r', seq: 3, why } }, NOT_PLACED)
   await start($)
 
   const band = await $.ui.mount({ ...BAND, props: { ...BAND.props, bodyColumns: 60 }, surface: 'terminal' })

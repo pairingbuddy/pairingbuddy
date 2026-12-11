@@ -1,9 +1,10 @@
-// Scenario goal-tracer: in a plan with tracer bullets, the pane's GOAL and the band's first row name the tracer the task
-// being built belongs to, before the task; a plan with no tracer heading over the task shows the task alone.
+// Scenario goal-tracer: in a plan with tracer bullets, the pane's GOAL and the band's first row lead with the task being
+// built, then the tracer's id as a short tail, the first thing cut; a plan with no tracer heading shows the task alone.
 import { expect, test } from 'claude-code/testing'
 import { PLAN_PATH, paneLines, setupPlanReplay } from './testing/replay'
 import { BAND, LEDGER_PATH, SNAPSHOT_RUNNING, isSeparatorRule, start } from './testing/band'
 import { POLL_MS } from './poll'
+import { HEAVY } from './testing/time'
 
 type Harness = Parameters<typeof paneLines>[0]
 type On = Parameters<typeof setupPlanReplay>[0]
@@ -29,27 +30,33 @@ async function showGoal($: Harness, on: On, planText: string, columns: number) {
   return { goal: lines.slice(goalAt, statusAt), band: (first as any).text as string }
 }
 
-test('at-120-columns-the-goal-names-the-tracer-before-the-task', async ($, on) => {
+test('at-120-columns-the-goal-leads-with-the-task-and-the-tracer-id-follows', HEAVY, async ($, on) => {
   const { goal, band } = await showGoal($, on, TRACED, 120)
-  expect(goal.join('\n')).toContain('TB12 · CI stack 4')
-  expect(goal.join(' ').replace(/\s+/g, ' ')).toContain(`› ${TASK_TITLE}`)
-  expect(band.startsWith('TB12 · CI stack 4'), band).toBe(true)
-  expect(band, 'the task follows the tracer').toContain(`› ${TASK_TITLE}`)
+  expect(goal[0].startsWith(`GOAL     ${TASK_TITLE}`), goal[0]).toBe(true)
+  expect(goal.join(' ').replace(/\s+/g, ' ')).toContain(`${TASK_TITLE} · TB12`)
+  expect(goal.join(' '), 'the tracer name is left to /pb-plan').not.toContain('CI stack 4')
+  expect(band, band).toBe(`${TASK_TITLE} · TB12`)
 })
 
-test('at-80-columns-the-tracer-name-is-cut-first-and-the-task-stays-whole-on-two-lines', async ($, on) => {
+test('at-80-columns-the-tracer-tail-is-cut-first-and-the-task-leads-the-band', HEAVY, async ($, on) => {
   const { goal, band } = await showGoal($, on, TRACED, 80)
   expect(goal.length, 'GOAL keeps to two lines').toBe(2)
-  expect(goal[0].startsWith('GOAL     TB12 · '), goal[0]).toBe(true)
-  expect(goal.join(' ').replace(/\s+/g, ' ')).toContain(`› ${TASK_TITLE}`)
-  expect(band.startsWith('TB12 › Task 32: Fetch the dependencies'), 'the id leads and the task keeps as many words as fit').toBe(true)
+  expect(goal[0].startsWith('GOAL     Task 32: Fetch'), goal[0]).toBe(true)
+  expect(band.startsWith('Task 32: Fetch the dependencies'), band).toBe(true)
+  expect(band, 'no room left for the tail').not.toContain('TB12')
   expect([...band].length, 'the band row fits beside the control').toBeLessThanOrEqual(76)
+})
+
+test('at-120-columns-a-goal-on-one-line-has-the-task-description-gist-under-it', HEAVY, async ($, on) => {
+  const { goal } = await showGoal($, on, TRACED, 120)
+  expect(goal.length, 'GOAL keeps to two lines').toBe(2)
+  expect(goal[1].trim(), goal[1]).toBe('Steps follow.')
 })
 
 const UNTRACED = ['# Build speed', '', '## Tasks', '', `- [ ] ${TASK_TITLE}`, ''].join('\n')
 
 for (const columns of [80, 120]) {
-  test(`with-no-tracer-heading-over-the-task-the-goal-is-the-task-alone-at-${columns}-columns`, async ($, on) => {
+  test(`with-no-tracer-heading-over-the-task-the-goal-is-the-task-alone-at-${columns}-columns`, HEAVY, async ($, on) => {
     const { goal, band } = await showGoal($, on, UNTRACED, columns)
     expect(goal[0].startsWith('GOAL     Task 32: Fetch'), goal[0]).toBe(true)
     expect(band.startsWith('Task 32: Fetch'), band).toBe(true)

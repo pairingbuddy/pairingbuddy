@@ -35,7 +35,7 @@ const standIn = async (prompt, opts) => {
   const commands = commandsOf(prompt);
   if (commands.some((command) => command.endsWith(" snapshot"))) return { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, paths: ["CLAUDE.md"] }) };
   if (isLintRunner(prompt, opts)) return { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, failures: [], bodyHash: "h" }) };
-  return { cli_exit_code: 0, cli_output: "" };
+  return { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true }) };
 };
 const runStage = (args = ARGS, agent = standIn) => runScript(STAGE, { args, agent });
 
@@ -78,10 +78,18 @@ test("pr-draft-contract-requires-title-body-labels-base-and-coordination", () =>
   assert.deepEqual([...properties.coordination.type].sort(), ["null", "string"], "coordination is a string or null");
 });
 
+test("pr-draft-contract-keeps-the-drafters-own-notes-apart-from-coordination", () => {
+  const { required, properties } = contractOf(CONTRACT);
+
+  assert.ok(required.includes("drafter_notes"), "drafter_notes is required, so a note always has its own place");
+  assert.deepEqual([...properties.drafter_notes.type].sort(), ["null", "string"], "drafter_notes is a string or null");
+});
+
 test("pr-draft-lints-after-writer-records-hash-then-finishes", async () => {
   const lintFailed = JSON.stringify({ ok: false, failures: [{ rule: "hype", text: "seamless" }] });
   // Only the final runner, which also finishes the stage, relays the failed lint: the earlier runner calls pass so the stage reaches it.
-  const agent = async (prompt, opts) => (isFinalRunner(prompt, opts) ? { cli_exit_code: 0, cli_output: lintFailed } : standIn(prompt, opts));
+  const finished = JSON.stringify({ ok: true, finished: true, stage: "pr-draft", attempt: 1 });
+  const agent = async (prompt, opts) => (isFinalRunner(prompt, opts) ? { cli_exit_code: 0, cli_output: `${lintFailed}\n${finished}` } : standIn(prompt, opts));
 
   const { calls, result } = await runStage(ARGS, agent);
 
@@ -93,7 +101,8 @@ test("pr-draft-lints-after-writer-records-hash-then-finishes", async () => {
     `${PB} stage finish`,
   ], "lint first, then finish, in one runner call");
   assert.equal(result.runner.pbKey, "pr-draft.runner.-.r3.a1");
-  assert.equal(result.runner.result.cli_output, lintFailed, "a failed lint is relayed and does not stop the stage finishing");
+  assert.equal(result.runner.result.cli_output, `${lintFailed}\n${finished}`, "a failed lint is relayed and does not stop the stage finishing");
+  assert.equal(result.stopReason ?? null, null, "the stage finished");
   assert.equal(result.started, true, "the stage started");
 });
 
@@ -109,6 +118,20 @@ test("stage-call-order-draft-snapshot-lint-lenses-final", async () => {
   assert.deepEqual([calls[3].opts.label, calls[4].opts.label], ["pb1 pr-draft - lens claims r1", "pb1 pr-draft - lens permanence r1"], "the claims and permanence lenses");
   assert.ok(calls[5].prompt.includes("Return pb_key exactly as: pr-draft.runner.-.r3.a1"), "the final runner is round 3");
   assert.deepEqual(commandsOf(calls[5].prompt), [`${PB} pr lint`, `${PB} stage finish`], "the final runner lints and then finishes");
+});
+
+// The publish run has no suite on HEAD (a commit after the last task ended): the draft stage runs it, so pb publish
+// finds one there and needs no human.
+test("suite-missing-final-runner-runs-the-full-suite-before-finishing", async () => {
+  const agent = async (prompt, opts) => {
+    if (isRunner(opts) && commandsOf(prompt).some((command) => command.endsWith(" snapshot"))) return { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, paths: ["CLAUDE.md"], suiteMissing: true }) };
+    return standIn(prompt, opts);
+  };
+
+  const { calls } = await runStage(ARGS, agent);
+
+  const last = calls.at(-1);
+  assert.deepEqual(commandsOf(last.prompt), [`${PB} pr lint`, `${PB} test --full`, `${PB} stage finish`], "the final runner lints, runs the full suite, then finishes");
 });
 
 test("both-lenses-run-at-sonnet", async () => {
@@ -217,23 +240,25 @@ const assertRanToFinal = (calls) => {
 
 // What a lint runner relays when the lint itself could not run, or ran and said nothing usable. Both lint loops must stop on these.
 // Both the stage's first lint and a redraft's lint read the relay the same way, so each case stops either one.
+// pb refusing the lint (any non-zero exit pb recorded) is a step that failed; a lint pb printed no verdict for, or never
+// answered after every rerun, stops as relay-unread.
 const runnerFailures = [
-  ["a refusal with exit 1", { cli_exit_code: 1, cli_output: "pb: refused, no run in progress" }],
-  ["exit 1 with JSON that says ok true", { cli_exit_code: 1, cli_output: JSON.stringify({ ok: true, failures: [], bodyHash: "h" }) }],
-  ["exit 0 with output that is not JSON", { cli_exit_code: 0, cli_output: "lint ran fine, trust me" }],
-  ["exit 0 with JSON that has no ok", { cli_exit_code: 0, cli_output: JSON.stringify({ bodyHash: "h" }) }],
-  ["exit 0 with ok that is not a boolean", { cli_exit_code: 0, cli_output: JSON.stringify({ ok: "yes", failures: [], bodyHash: "h" }) }],
-  ["exit 0 with ok false and no failures list", { cli_exit_code: 0, cli_output: JSON.stringify({ ok: false, bodyHash: "h" }) }],
+  ["a refusal with exit 1", { cli_exit_code: 1, cli_output: "pb: refused, no run in progress" }, "step-failed"],
+  ["exit 1 with JSON that says ok true", { cli_exit_code: 1, cli_output: JSON.stringify({ ok: true, failures: [], bodyHash: "h" }) }, "step-failed"],
+  ["exit 0 with output that is not JSON", { cli_exit_code: 0, cli_output: "lint ran fine, trust me" }, "relay-unread"],
+  ["exit 0 with JSON that has no ok", { cli_exit_code: 0, cli_output: JSON.stringify({ bodyHash: "h" }) }, "relay-unread"],
+  ["exit 0 with ok that is not a boolean", { cli_exit_code: 0, cli_output: JSON.stringify({ ok: "yes", failures: [], bodyHash: "h" }) }, "relay-unread"],
+  ["exit 0 with ok false and no failures list", { cli_exit_code: 0, cli_output: JSON.stringify({ ok: false, bodyHash: "h" }) }, "relay-unread"],
 ];
-for (const [name, relay] of runnerFailures) {
-  test(`lint-runner-failure-stops-step-failed: ${name}`, async () => {
+for (const [name, relay, stop] of runnerFailures) {
+  test(`lint-runner-failure-stops-${stop}: ${name}`, async () => {
     const agent = async (prompt, opts) => (isLintRunner(prompt, opts) ? relay : standIn(prompt, opts));
 
     const { calls, result } = await runStage(ARGS, agent);
 
     assert.equal(callsOfType(calls, "lens").length, 0, "no lens is spawned after a lint runner failure");
     assert.equal(callsOfType(calls, AGENT).length, 1, "no second draft is requested");
-    assertStoppedWith(calls, result, "step-failed");
+    assertStoppedWith(calls, result, stop);
     assert.equal(result.started, true, "the stage started");
   });
 }
@@ -309,7 +334,8 @@ test("lint-passing-redraft-kept-without-checker", async () => {
   assert.ok(!result.stopReason, "the stage is not stopped");
   assert.deepEqual(result.review.findings.map(({ id, outcome }) => ({ id, outcome })), [{ id: "lint-1", outcome: "fixed" }], "the lint failure the kept redraft passed reads fixed");
 });
-for (const [name, relay] of runnerFailures) {
+// A lint pb never answered is run again, and the stand-in's next lint passes: that is no failure of the redraft's lint.
+for (const [name, relay] of runnerFailures.filter(([, { cli_output: output }]) => output.startsWith("pb: ") || output.startsWith("{"))) {
   test(`redraft-lint-runner-failure-stops-step-failed: ${name}`, async () => {
     // The first lint fails, so the redraft is requested; the runner that lints the redraft is the one that breaks.
     const agent = scriptedStandIn({ lints: [LINT_FAILED, relay] });
@@ -409,7 +435,7 @@ test("lens-loop-fix-keys-continue-after-lint-loop", async () => {
   assert.equal(JSON.parse(blockOf(lensFix.prompt, "paths")).draft, lintRedraft, "the lens redraft starts from the lint redraft");
   assert.equal(JSON.parse(blockOf(checker.prompt, "diff")).before, lintRedraft, "the checker compares against the lint redraft");
 });
-test("fifth-failed-attempt-stops-attempt-cap: across the lint loop and the lens loop", async () => {
+test("fifth-failed-attempt-caps-the-fixes: across the lint loop and the lens loop", async () => {
   // Lint runs 1 to 3 fail (the first lint and redrafts 1 and 2), run 4 passes (redraft 3 is kept). The claims lens then finds one thing, its redrafts pass lint, and every checker says wrong-direction.
   // The relays count every rollback and never say stopped, so only the loop's own cap can stop the stage.
   const agent = scriptedStandIn({
@@ -427,10 +453,12 @@ test("fifth-failed-attempt-stops-attempt-cap: across the lint loop and the lens 
   assert.equal(rollbackCalls.length, 5, "exactly five rollbacks, no sixth");
   assert.equal(fixCallsOf(calls).length, 6, "3 lint-loop redrafts plus 3 lens-loop redrafts");
   assert.equal(callsOfType(calls.slice(lastRollbackIndex + 1), AGENT).length, 0, "no fix call after the fifth rollback");
-  assertStoppedWith(calls, result, "attempt-cap");
+  // The cap leaves the finding as is and stops no run: the draft goes to its final runner (2026-12-02).
+  assertRanToFinal(calls);
+  assert.equal(result.stopReason ?? null, null, "the cap stops no run");
   assert.deepEqual(result.lensAttack.lessons, ["n1", "n2", "n3", "n4", "n5"], "the stage's note holds the lint loop's notes and the lens loop's");
 });
-test("fifth-failed-attempt-stops-attempt-cap: a re-run's earlier rollbacks count toward the cap", async () => {
+test("fifth-failed-attempt-caps-the-fixes: a re-run's earlier rollbacks count toward the cap", async () => {
   // The snapshot says 4 rollbacks already happened, so the first rollback of this run is the fifth and must stop it.
   const agent = scriptedStandIn({ lints: [LINT_FAILED, LINT_FAILED], rollbackNotes: ["n5"], snapshot: { rolledBack: 4 } });
 
@@ -438,7 +466,9 @@ test("fifth-failed-attempt-stops-attempt-cap: a re-run's earlier rollbacks count
 
   assert.equal(fixCallsOf(calls).length, 1, "no second redraft after the one rollback");
   assert.equal(rollbacksOf(calls).length, 1, "a single rollback");
-  assertStoppedWith(calls, result, "attempt-cap");
+  // The cap leaves the finding as is and stops no run: the draft goes to its final runner (2026-12-02).
+  assertRanToFinal(calls);
+  assert.equal(result.stopReason ?? null, null, "the cap stops no run");
 });
 test("a draft the lint keeps refusing goes to the final runner after three redrafts, never to attempt-cap", async () => {
   const agent = scriptedStandIn({ lints: Array(10).fill(LINT_FAILED), rollbackNotes: ["n1", "n2", "n3", "n4", "n5"], relayCounts: false });
@@ -524,7 +554,9 @@ test("a re-run's rollbacks count toward the cap even when the relay gives no cou
   const { calls, result } = await runStage(ARGS, agent);
 
   assert.equal(fixCallsOf(calls).length, 1, "exactly one redraft");
-  assertStoppedWith(calls, result, "attempt-cap");
+  // The cap leaves the finding as is and stops no run: the draft goes to its final runner (2026-12-02).
+  assertRanToFinal(calls);
+  assert.equal(result.stopReason ?? null, null, "the cap stops no run");
 });
 test("the lens loop gets only the budget the lint loop left", async (t) => {
   // The first lint fails; redraft 1 fails lint and is rolled back; redraft 2 is kept. The claims lens then finds one thing and the checker rejects every lens redraft.
@@ -606,4 +638,23 @@ test("pr-draft-a-permanence-finding-about-the-body-still-asks-for-a-redraft", as
 
     assert.equal(fixCallsOf(calls).length, 1, `a finding at ${finding.where} still gets its redraft`);
   }
+});
+
+// The draft stage's full suite runs in its final runner call, which a long suite can outlast: it is run again from the
+// suite, not counted as a failed finish.
+test("suite-missing-final-runner-cut-off-runs-again-from-the-suite", async () => {
+  let cut = false;
+  const agent = async (prompt, opts) => {
+    if (isRunner(opts) && commandsOf(prompt).some((command) => command.endsWith(" snapshot"))) return { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, paths: ["CLAUDE.md"], suiteMissing: true }) };
+    if (isRunner(opts) && commandsOf(prompt).some((command) => command.endsWith(" test --full")) && !cut) {
+      cut = true;
+      return { cli_exit_code: 143, cli_output: `${JSON.stringify({ ok: true, errors: [] })}\nExit code 143\nCommand timed out after 10m 0s` };
+    }
+    return standIn(prompt, opts);
+  };
+
+  const { calls, result } = await runStage(ARGS, agent);
+
+  assert.deepEqual(commandsOf(calls.at(-1).prompt), [`${PB} test --full`, `${PB} stage finish`], "the run again starts at the suite, after the lint that printed");
+  assert.equal(result.started, true);
 });

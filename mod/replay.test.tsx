@@ -8,10 +8,12 @@ import { bandColumns, barRows, isLoud } from './band'
 import { namedWhere, statusFirst } from './view'
 import { ACCENT_COLOUR, PHASE_COLOURS } from './pane'
 import { POLL_MS } from './poll'
+import { repeatedFact } from './testing/no-repeat'
 import { fitBand, glance, runStart } from '../shared-node/glance.mjs'
 import { MAX_FIX_UNDOS } from '../shared-node/limits.mjs'
 import { PHASES, ROLES } from '../shared-node/labels.mjs'
 import { plainName } from '../shared-node/plain-names.mjs'
+import { HEAVY } from './testing/time'
 
 // The task's tests in order, as .pairingbuddy/tests.json lists them; a label's item is the test_id.
 // g-open-1's are the keys of its final ledger's tests.perTest; probe-2's are the items its labels name.
@@ -77,7 +79,7 @@ function fittedBand(step: Step, tests: string[], since: string | undefined, body
 // mod/fixtures/replay/g-open-1/ is a trimmed committed copy of one bug_fix run recorded in
 // tests/smoke/recordings/g-open-1/ (gitignored, so the test never reads from it).
 
-test("band at each recorded step, in time order, shows the design's segments while a stage is active and one dim idle text otherwise", async ($, on) => {
+test("band at each recorded step, in time order, shows the design's segments while a stage is active and one dim idle text otherwise", HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   const shown: [number, string[]][] = []
   const sinceOf = sinceTracker()
@@ -101,7 +103,7 @@ test("band at each recorded step, in time order, shows the design's segments whi
   expect(shown.some(([, segments]) => segments[0] !== IDLE_TEXT), 'some steps are active').toBe(true)
 })
 
-test('at 139, 80 and 50 columns the band draws exactly the fitted glance segments at every step of both recordings', async ($, on) => {
+test('at 139, 80 and 50 columns the band draws exactly the fitted glance segments at every step of both recordings', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   // While a stage is active the band's segments are what glance computes for the step's ledger and spawns, fitted to
   // bodyColumns; otherwise it is the one idle text.
@@ -127,7 +129,7 @@ test('at 139, 80 and 50 columns the band draws exactly the fitted glance segment
   }
 })
 
-test('with the pane open, every row in order, the step list in plain names with done/current/to-do marks, and no footer render from the same replay', async ($, on) => {
+test('with the pane open, every row in order, the step list in plain names with done/current/to-do marks, and no footer render from the same replay', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   const steps = await drawn($, rig, gOpen1, TESTS['g-open-1'])
 
@@ -135,7 +137,7 @@ test('with the pane open, every row in order, the step list in plain names with 
   expect(all.slice(0, 5), `the goal leads, then STATUS, and PR and BUILT read a dash before the task is done: ${JSON.stringify(all)}`).toEqual([
     'GOAL     Fix this bug in discount.py: apply_discount(100, 10) returns 10 and it',
     '         should return 90.',
-    'STATUS   ● working · safety-net review',
+    'STATUS   ● working',
     'PR       —',
     'BUILT    —',
   ])
@@ -152,7 +154,7 @@ test('with the pane open, every row in order, the step list in plain names with 
   expect(lastPane.some(text => /only watches/.test(text)), 'no "only watches" footer').toBe(false)
 })
 
-test('replaying probe-2, STATUS tells the 2nd try and the 3rd as the last before it asks, and the band says nothing of looping', async ($, on) => {
+test('replaying probe-2, STATUS tells the 2nd try and the 3rd as the last before it asks, and the band says nothing of looping', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   const steps = await drawn($, rig, probe2, TESTS['probe-2'])
 
@@ -160,13 +162,13 @@ test('replaying probe-2, STATUS tells the 2nd try and the 3rd as the last before
   const second = at(steps, 121.827)
   const pane = third.lines
   expect(third.band, 'band at the 3rd RED try').toEqual(expect.arrayContaining(['● RED · zero percent keeps full price · 2/2']))
-  expect(pane, `pane STATUS row in ${JSON.stringify(pane)}`).toEqual(expect.arrayContaining(['STATUS   ● working · writing a failing test for zero percent keeps full price', '         test 2 of 2 · try 3 of 3 · last try before it asks you']))
-  expect(second.lines, `STATUS at the 2nd try: ${JSON.stringify(second.lines)}`).toEqual(expect.arrayContaining(['STATUS   ● working · writing a failing test for zero percent keeps full price', '         test 2 of 2 · try 2 of 3']))
+  expect(pane, `pane STATUS row in ${JSON.stringify(pane)}`).toEqual(expect.arrayContaining(['STATUS   ● working · test 2 of 2 · try 3 of 3 · last try before it asks you']))
+  expect(second.lines, `STATUS at the 2nd try: ${JSON.stringify(second.lines)}`).toEqual(expect.arrayContaining(['STATUS   ● working · test 2 of 2 · try 2 of 3']))
   expect(steps.flatMap(step => [...step.lines, ...step.band]).some(line => /looping|LOOPING/.test(line)), 'neither the pane nor the band speaks of looping').toBe(false)
   expect(steps.flatMap(step => step.lines).some(line => line.includes('try 1 of')), 'a first try is never spelled out').toBe(false)
 })
 
-test('across band and pane text for the replayed recordings, no rendered string contains a gate id, stage id or agent id', async ($, on) => {
+test('across band and pane text for the replayed recordings, no rendered string contains a gate id, stage id or agent id', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   // Ids from the same sources as tests/js/plain-names.test.mjs, without its fs (the kit has none): the
   // recordings' own stages, gates, agent types and stop codes, and the task types.
@@ -222,7 +224,7 @@ const details = <T extends { text: string; props: Record<string, unknown> }>(pan
 const isWorkingHead = (node: { text: string; props: Record<string, unknown> }) => node.text === '● working' && node.props.color === ACCENT_COLOUR && node.props.bold === undefined
 
 // The band is held to the same code by its own test below (colour-means-one-thing-in-the-band).
-test('colour-means-one-thing: across every drawn Text in the pane over the replay recordings, only the lit phase, the current step and test, needs-you and a stop are coloured', async ($, on) => {
+test('colour-means-one-thing: across every drawn Text in the pane over the replay recordings, only the lit phase, the current step and test, needs-you and a stop are coloured', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   const colours = new Set<string>()
   let nodes = 0
@@ -285,7 +287,7 @@ function checkStatus(pane: Step['texts'], at: string): string {
   return name!
 }
 
-test('colour-means-one-thing-in-status: a block only for a stop, working calm in the accent, over g-open-1 and probe-2', async ($, on) => {
+test('colour-means-one-thing-in-status: a block only for a stop, working calm in the accent, over g-open-1 and probe-2', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   const heads = new Set<string>()
   for (const [name, recording] of [['g-open-1', gOpen1], ['probe-2', probe2]] as const) {
@@ -295,7 +297,7 @@ test('colour-means-one-thing-in-status: a block only for a stop, working calm in
   expect([...heads], 'the recordings drew a stop and working').toEqual(expect.arrayContaining(['✗ STOPPED', '● working']))
 })
 
-test('colour-means-one-thing-in-status: a block for needs-you, over s4-rollback', async ($, on) => {
+test('colour-means-one-thing-in-status: a block for needs-you, over s4-rollback', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   const heads = new Set((await drawn($, rig, s4Rollback, S4_TEST_IDS, PANE)).map(step => checkStatus(step.pane, `s4-rollback t=${step.t}`)))
 
@@ -304,7 +306,7 @@ test('colour-means-one-thing-in-status: a block for needs-you, over s4-rollback'
 
 // The band uses the pane's code, so it trains the eye: where the run is now in the accent with bold, the TDD phase word in its
 // phase colour, needs-you in yellow with bold, a stop in red. Nothing else in the band is coloured.
-test('colour-means-one-thing-in-the-band: the step in the accent, the phase word in its colour, needs-you and a stop, nothing else', async ($, on) => {
+test('colour-means-one-thing-in-the-band: the step in the accent, the phase word in its colour, needs-you and a stop, nothing else', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   const seen = { phase: new Set<string>(), accent: 0, mark: 0, block: 0 }
   for (const [name, recording] of [['g-open-1', gOpen1], ['probe-2', probe2]] as const) {
@@ -350,7 +352,7 @@ test('colour-means-one-thing-in-the-band: the step in the accent, the phase word
   expect(seen.block, 'the band led with a stop block (probe-2 stops)').toBeGreaterThan(0)
 })
 
-test('colour-means-one-thing-in-a-review: over the s4-rollback replay, a lens that has finished but not yet returned is not drawn in a colour', async ($, on) => {
+test('colour-means-one-thing-in-a-review: over the s4-rollback replay, a lens that has finished but not yet returned is not drawn in a colour', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   const steps = await drawn($, rig, s4Rollback, S4_TEST_IDS, PANE)
   // STATUS is held to its own code by colour-means-one-thing; here, only the rows under it.
@@ -374,7 +376,7 @@ const rollbacksIn = (snapshot: { ledger: unknown }): any[] => (snapshot.ledger a
 // Each ledger snapshot carries the rollbacks so far, so the full list is the longest one.
 const recordedRollbacks = () => s4Rollback.ledger.map(rollbacksIn).reduce((most, list) => (list.length > most.length ? list : most), [])
 
-test('replay-counts-match-recorded-lens-record', async ($, on) => {
+test('replay-counts-match-recorded-lens-record', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   const steps = await drawn($, rig, s4Rollback, S4_TEST_IDS, PANE)
   const last = lastSafetyNetStep(steps)
@@ -393,7 +395,7 @@ test('replay-counts-match-recorded-lens-record', async ($, on) => {
   expect(review.some(line => line.includes('could not check')), 'no lens is left uncovered').toBe(false)
 })
 
-test('replay-fixes-match-recorded-rollbacks-and-verdicts', async ($, on) => {
+test('replay-fixes-match-recorded-rollbacks-and-verdicts', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   const steps = await drawn($, rig, s4Rollback, S4_TEST_IDS, PANE)
   const last = lastSafetyNetStep(steps)
@@ -413,7 +415,7 @@ test('replay-fixes-match-recorded-rollbacks-and-verdicts', async ($, on) => {
 // s4-rollback runs on through G:task-end and the publish run's pr-draft; pb publish then opens the PR and closes the unit.
 const S4_CHANGED = { '.pairingbuddy/run/changed.json': JSON.stringify([{ path: 'README.md', status: 'M' }, { path: 'discount.py', status: 'M' }, { path: 'tests/test_discount.py', status: 'M' }]) }
 
-test('replay-end-state-after-the-publish-says-done-goal-and-pr', async ($, on) => {
+test('replay-end-state-after-the-publish-says-done-goal-and-pr', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   const steps = await drawn($, rig, s4Rollback, S4_TEST_IDS, PANE, S4_CHANGED)
   const publishing = steps.at(-1)!.lines
@@ -441,3 +443,14 @@ test('replay-end-state-after-the-publish-says-done-goal-and-pr', async ($, on) =
   expect(review[0], 'the review is the work\'s, in one summary line').toBe('REVIEW   review: 3 issues, all fixed')
   expect(review.slice(1).every(line => !line.includes('…')), `no finding is cut with an ellipsis: ${JSON.stringify(review)}`).toBe(true)
 })
+
+for (const [name, recording] of [['g-open-1', gOpen1], ['probe-2', probe2], ['s4-rollback', s4Rollback]] as const) {
+  test(`in every replayed step of ${name}, no fact is shown on two rows of the pane`, HEAVY, async ($, on) => {
+    const rig = setupReplay(on)
+    const steps = await drawn($, rig, recording, TESTS[name as keyof typeof TESTS] ?? [])
+    for (const step of steps) {
+      const repeat = repeatedFact(step.lines)
+      expect(repeat, `${name}: ${JSON.stringify(repeat)}\n${step.lines.join('\n')}`).toBeUndefined()
+    }
+  })
+}

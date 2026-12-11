@@ -76,8 +76,12 @@ export function nextStage(graph, ledger) {
 
 // A stage that is still next but already holds an attempt failed, so it re-runs at the following one.
 // An unstarted stage used nothing, so it keeps its attempt.
+// A stage sent back after a later stage ran goes one past its own last attempt, so its returns get keys of their own.
 export function nextAttempt(ledger, stage) {
-  if (ledger.stage.name !== stage) return 1;
+  if (ledger.stage.name !== stage) {
+    const last = Math.max(0, ...(ledger.stages ?? []).filter(({ name }) => name === stage).map(({ attempt }) => attempt ?? 0));
+    return last + 1;
+  }
   return isStageUnstarted(ledger) ? ledger.stage.attempt : ledger.stage.attempt + 1;
 }
 

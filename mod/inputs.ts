@@ -10,6 +10,7 @@ import { readLabel } from '../shared-node/labels.mjs'
 import { boxesUnder, humanTasksLeft } from '../shared-node/plan-text.mjs'
 import { parsePlan } from '../shared-node/plan.mjs'
 import { openQuestions } from '../shared-node/questions.mjs'
+import { questionCounts } from '../shared-node/needs-you.mjs'
 
 const TESTS = '.pairingbuddy/tests.json'
 const LEDGER = '.pairingbuddy/run/task/ledger.json'
@@ -62,15 +63,16 @@ export type Call = { agentId?: unknown; at?: string; input: Record<string, unkno
 // prUrl: the pull request the unit record names, once pb publish has opened it.
 // humanLeft: the unit's [HUMAN] tasks its plan still has unticked, which a person does before pb publishes the unit.
 // open: the unit record as unitStates reads it, to tell each plan unit's state.
-export type OpenUnit = { unit?: string; plan?: string; tracer?: string; tasks: { title: string; headSha?: string }[]; branch?: string; base?: string; worktree?: string; commits?: string[]; questions?: unknown[]; questionsMore?: number }
+export type OpenUnit = { unit?: string; plan?: string; tracer?: string; tasks: { title: string; headSha?: string }[]; branch?: string; base?: string; worktree?: string; commits?: string[]; questions?: unknown[] }
 // questions: how many doubts auto passes set aside for the human, waiting on the unit until G:publish asks them.
 // asked: every question the unit was ever given, answered or not, with the text of those kept in full, for the quiet notice.
-export type Unit = { key: string; taskStages: string[]; prUrl?: string; humanLeft?: string[]; open?: OpenUnit; questions?: number; asked?: { count: number; texts: string[] } }
+export type Unit = { key: string; taskStages: string[]; prUrl?: string; humanLeft?: string[]; open?: OpenUnit; questions?: number; likelySettled?: number; asked?: { count: number; texts: string[] } }
 // What the pane keeps of the unit's last code run (shared-node/end-state.mjs codeRunOf), so the end state outlives its ledger.
 export type CodeRun = { runId?: string; task?: string; taskEndPassed: boolean; testsPassing: number; perTest?: Record<string, { green?: { passed: boolean }; covered?: { done: boolean } }>; safetyNet: { attempt?: number; startedAt?: string } | null; rollbacks: unknown[] }
 // What the last pb publish printed: the url it opened, or the result when it opened none; codeRunId ties it to the code run it
 // published, and unitKey to the unit that was open, for a publish whose code run the pane did not know.
-export type Published = { url?: string; result?: string; codeRunId?: string | null; unitKey?: string | null }
+// heldComment: the text of a comment pb publish held back, not posted, because nobody saw it at the gate.
+export type Published = { url?: string; result?: string; heldComment?: string; codeRunId?: string | null; unitKey?: string | null }
 // changed: the paths run/changed.json lists (null when it does not read); prUrl: the unit's pull request as the poller last saw it.
 // unitOpen: whether a unit is open now, for a finished run drawn from its snapshot (whose unit is the one it last saw).
 // task: what the runs pb kept say of the whole task once it has ended (endedTaskFacts in shared-node/task-runs.mjs).
@@ -252,12 +254,14 @@ export function unitOf(file: unknown): Unit | null {
     unit: text(unit), plan: text(plan), tracer: text(tracer), tasks: named,
     branch, base: text(base), worktree: text(worktree), commits: Array.isArray(commits) ? commits.filter((sha): sha is string => typeof sha === 'string') : [],
   }
-  const { kept, more, count } = openQuestions(file)
-  // The questions ride on the open unit too, so the /pb-plan page lists them under it (bounded by QUESTIONS_KEPT).
-  if (count > 0) Object.assign(open, { questions: kept, ...(more > 0 ? { questionsMore: more } : {}) })
+  const { kept, count } = openQuestions(file)
+  // The questions ride on the open unit too, so the /pb-plan page lists them under it (the page bounds what it shows).
+  if (count > 0) Object.assign(open, { questions: kept })
   const listed = Array.isArray((file as { questions?: unknown }).questions) ? ((file as { questions: { ambiguity?: unknown }[] }).questions) : []
-  const asked = { count: listed.length + more, texts: listed.map(question => String(question?.ambiguity ?? '')) }
-  return { key: `${branch} ${String(baseSha)}`, taskStages: [...new Set(stages)], ...(typeof url === 'string' && url !== '' ? { prUrl: url } : {}), open, ...(count > 0 ? { questions: count } : {}), ...(asked.count > 0 ? { asked } : {}) }
+  const asked = { count: listed.length, texts: listed.map(question => String(question?.ambiguity ?? '')) }
+  // The open ones a task that ended green probably settled, which the human can close at once.
+  const likelySettled = questionCounts(file).settled
+  return { key: `${branch} ${String(baseSha)}`, taskStages: [...new Set(stages)], ...(typeof url === 'string' && url !== '' ? { prUrl: url } : {}), open, ...(count > 0 ? { questions: count } : {}), ...(likelySettled > 0 ? { likelySettled } : {}), ...(asked.count > 0 ? { asked } : {}) }
 }
 
 // A plan path the unit record names is read only inside the repo: relative, with no ".." part.

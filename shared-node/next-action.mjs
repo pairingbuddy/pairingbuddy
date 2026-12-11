@@ -12,6 +12,7 @@ import { SPIKE_SETUP_FILE } from "./unit-files.mjs";
 import { fixesLine, forYou, plainName, stageRun } from "./plain-names.mjs";
 import { CONFIG_GATE, CONFIG_WAIT_LINE, TYPED_FALLBACKS } from "./config-wait.mjs";
 import { HUMAN_WAIT_FILE, pendingProposals, withHumanWait } from "./human-wait.mjs";
+import { FINISH_VERBS, refusedAction, standingRefusal } from "./refused-verb.mjs";
 import { CRASH_FILE, crashAction, withCrash } from "./crash.mjs";
 import { unitStatusRunning } from "./unit-status-mark.mjs";
 import { unitReadyToPublish } from "./next-unit.mjs";
@@ -42,7 +43,9 @@ const isStranded = (ledger) => isStageUnstarted(ledger) && startLeaseSecondsLeft
 // A stage that is really running owns the turn. A stop or a stranded stage is still active, and nothing is coming.
 const isRunning = (ledger) => isStageActive(ledger) && ledger.stop === null && !isStranded(ledger);
 
-// The full args, because the gate denies a start without them. A run that stored no task has none to give.
+// The stages that read the run's task type before their first agent: the scenarios stage asks a bug fix for its family at once.
+const TYPED_STAGES = new Set(["code-scenarios"]);
+
 // A unit with a worktree has its agents work there while the run's state stays in the root, so the workflow is told both:
 // args.worktree is where it spawns agents, args.root is the base of its state paths. A unit with no worktree gets neither.
 function placementOf(root) {
@@ -50,18 +53,19 @@ function placementOf(root) {
   return worktree === null ? {} : { root, worktree };
 }
 
-function startAction({ stage, attempt }, pluginRoot, task, root) {
-  const start = (args) => `Start the workflow pairingbuddy:${stage} by name with the args ${JSON.stringify(args)}.`;
-  const base = { attempt, pluginRoot, ...placementOf(root) };
-  if (task === "") return `${start(base)} This run stored no task, so add the human's task as args.task, an object with a description.`;
-  return start({ ...base, task: { description: task } });
+// The full args, because the gate denies a start without them. A run that stored no task has none to give.
+function startAction({ stage, attempt }, pluginRoot, { task, taskType }, root) {
+  const start = (args) => `Start the workflow pairingbuddy:${stage} by name with the args ${JSON.stringify({ ...args, ...placementOf(root) })}.`;
+  const typed = TYPED_STAGES.has(stage) && typeof taskType === "string" && taskType !== "" ? { taskType } : {};
+  if (task === "") return `${start({ attempt, pluginRoot, ...typed })} This run stored no task, so add the human's task as args.task, an object with a description.`;
+  return start({ attempt, pluginRoot, task: { description: task }, ...typed });
 }
 
 function activeAction(ledger, pluginRoot, root) {
   const { name, attempt } = ledger.stage;
   const clears = `${pbCommand("stage fail")} clears the stage.`;
-  if (isStranded(ledger)) return `Stage ${name} has no recorded run and its start lease is over, so its workflow never started. ${startAction({ stage: name, attempt }, pluginRoot, ledger.task, root)} If it cannot start, ${clears}`;
-  if (isStageUnstarted(ledger)) return `Stage ${name} is active on ${stageRun(attempt)} with no recorded workflow yet. If its Workflow call was declined or failed before it ran, run ${pbCommand("stage release")} to free the start now. Then: ${startAction({ stage: name, attempt }, pluginRoot, ledger.task, root)} Otherwise wait for its workflow.`;
+  if (isStranded(ledger)) return `Stage ${name} has no recorded run and its start lease is over, so its workflow never started. ${startAction({ stage: name, attempt }, pluginRoot, ledger, root)} If it cannot start, ${clears}`;
+  if (isStageUnstarted(ledger)) return `Stage ${name} is active on ${stageRun(attempt)} with no recorded workflow yet. If its Workflow call was declined or failed before it ran, run ${pbCommand("stage release")} to free the start now. Then: ${startAction({ stage: name, attempt }, pluginRoot, ledger, root)} Otherwise wait for its workflow.`;
   return `Stage ${name} is active on ${stageRun(attempt)}. Wait for its workflow. If that workflow was killed or refused to start, ${clears}`;
 }
 
@@ -97,7 +101,7 @@ export function nextAction(contract, ledger, root, pluginRoot) {
   const answered = answeredGate(gates, ledger);
   if (answered?.answer === "stop") return `The human answered stop at ${plainGate(answered.name)}, so the run stays stopped. Report ${pbCommand("status")} to them and go no further. Only if they say they want to go on, run ${pbCommand("gate eval")}: it gives the question that asks them, and only their answer lifts the stop.`;
   if (answered !== undefined) return `The human answered ${answered.answer} at ${plainGate(answered.name)}. Only they can go on: ask them to type ${humanCommand(root, `approve ${answered.name}`)}`;
-  if (ledger.stop !== null) return `The run has stopped: ${stopCause(ledger.stop)} Nothing skips a stop, so report ${pbCommand("status")} to the human and go no further. Only if they say to go on, ${pbCommand("stage fail")} clears it.`;
+  if (ledger.stop !== null) return `The run has stopped: ${stopCause(ledger.stop)} Nothing skips a stop, so report ${pbCommand("status")} to the human and go no further. Do not try to fix pb or start an agent to fix it: a stop pb names is for the human, so report it and wait. Only if they say to go on, ${pbCommand("stage fail")} clears it.`;
   if (isStageActive(ledger)) return activeAction(ledger, pluginRoot, root);
   if (ledger.needsHuman?.gate === CONFIG_GATE) return `The run is waiting on the human: ${CONFIG_WAIT_LINE}. ${askHuman(root, CONFIG_GATE, ledger.needsHuman.question, humanCommand(root, TYPED_FALLBACKS[CONFIG_GATE]))}`;
   if (ledger.needsHuman !== null) {
@@ -108,7 +112,7 @@ export function nextAction(contract, ledger, root, pluginRoot) {
   if (gate !== undefined) return `Gate ${gate.name} is due. Run ${pbCommand("gate eval")}.`;
   const step = nextStep(contract, ledger);
   if (ledger.taskType === "spike" && !existsSync(join(root, ".pairingbuddy", "run", "task", SPIKE_SETUP_FILE))) return `The task is a spike and its setup is not recorded yet. Run the setting-up-spike skill in this conversation, then run ${pbCommand("spike setup")}, then run ${pbCommand("status --action")} again.`;
-  if (step !== null) return startAction(step, pluginRoot, ledger.task, root);
+  if (step !== null) return startAction(step, pluginRoot, ledger, root);
   if (finishVerb !== null) {
     if (!isPublishApproved(ledger)) return `Gate ${PUBLISH_GATE} is due. Run ${pbCommand("gate eval")}.`;
     const publishFailures = ledger.retries?.publish?.used ?? 0;
@@ -141,7 +145,22 @@ export function seenRun(ledger, taskDir) {
 
 export function actionFor(contract, ledger, root, pluginRoot) {
   if (ledger.crashed !== undefined) return crashAction(ledger.stop, pbCommand(ledger.crashed));
-  return humanLineAction(ledger, root) ?? withProposals(nextAction(contract, ledger, root, pluginRoot), root);
+  return humanLineAction(ledger, root) ?? withProposals(unlessRefused(nextAction(contract, ledger, root, pluginRoot), root), root);
+}
+
+// The finishing verb an action names as the next step ("Run <pb> publish."), or null.
+const namedVerb = (action) => FINISH_VERBS.find((verb) => typeof action === "string" && action.includes(`Run ${pbCommand(verb)}`)) ?? null;
+
+// The kept refusal of the verb the action names, while the state it refused on stands (shared-node/refused-verb.mjs).
+function repeatedRefusal(action, root) {
+  const verb = namedVerb(action);
+  return verb === null ? undefined : standingRefusal(root, readJsonOr(join(root, ".pairingbuddy", "run", HUMAN_WAIT_FILE), undefined), verb);
+}
+
+// An action that would send the session back to a verb pb just refused on this same state names the refusal instead.
+function unlessRefused(action, root) {
+  const refusal = repeatedRefusal(action, root);
+  return refusal === undefined ? action : refusedAction(refusal);
 }
 
 // The next action, with the config changes still waiting on the human named after it: the run goes on with the config as
@@ -170,7 +189,7 @@ export function readRun(pluginRoot, root) {
     const ledger = seenRun(readLedger(ledgerPath), taskDir);
     const status = runStatus(contract, ledger, join(taskDir, "artifacts"));
     const action = actionFor(contract, ledger, root, pluginRoot);
-    return { root, taskDir, running: isRunning(ledger) || unitStatusRunning(root), owner: ledger.owner.sessionId, lastSeen: ledger.owner.lastSeen, status, action, humanHolds: humanHolds(contract, ledger, root) };
+    return { root, taskDir, running: isRunning(ledger) || unitStatusRunning(root), owner: ledger.owner.sessionId, lastSeen: ledger.owner.lastSeen, status, action, humanHolds: humanHolds(contract, ledger, root) || repeatedRefusal(nextAction(contract, ledger, root, pluginRoot), root) !== undefined };
   } catch (e) {
     return { root, taskDir, running: false, owner: null, lastSeen: null, status: null, action: unreadable(root, e), humanHolds: true };
   }
@@ -192,6 +211,7 @@ function readJsonOr(path, fallback) {
 function humanLineAction(ledger, root) {
   const run = join(root, ".pairingbuddy", "run");
   const refusal = readJsonOr(join(run, HUMAN_WAIT_FILE), undefined);
+  if (Array.isArray(refusal?.lines) && refusal.lines.length === 0) return undefined;
   const wait = withHumanWait(ledger, { refusal })?.needsHuman;
   if (wait === ledger.needsHuman || wait?.gate === undefined) return undefined;
   const lines = wait.options.map((option) => (option.endsWith(".") ? option : `${option}.`)).join(" ");
@@ -239,6 +259,7 @@ export function statusText(status, { owner, lastSeen, now = Date.now(), action }
   if (typeof status.worktree === "string") lines.push(line("Worktree", status.worktree));
   if (needsHuman?.gate) lines.push(line("Needs you", named(needsHuman.gate)));
   if (typeof status.stall?.what === "string") lines.push(line("Stalled", status.stall.what));
+  if (status.questions?.open > 0) lines.push(line("Questions", `${status.questions.open} for you${status.questions.likelySettled > 0 ? `, ${status.questions.likelySettled} probably settled` : ""} · type /pb-questions`));
   lines.push(line("Next", nextLine(status, action)));
   return lines.join("\n");
 }

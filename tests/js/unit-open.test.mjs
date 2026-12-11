@@ -110,7 +110,8 @@ test("unit-schema-takes-the-questions-for-you", () => {
     tasks: [], commits: [],
   };
   const question = { gate: "G:task-end", task: "Task 1: one", step: "a reviewer", ambiguity: "Drafts always?" };
-  assert.deepEqual(violations(schema, { ...valid, questions: [question], questionsMore: 2 }), [], "a unit holding questions validates");
+  assert.deepEqual(violations(schema, { ...valid, questions: [question] }), [], "a unit holding questions validates");
+  assert.equal(Object.hasOwn(schema.properties, "questionsMore"), false, "the unit keeps no bare count of questions: every question has its text");
 
   const { ambiguity, ...noText } = question;
   assert.match(violations(schema, { ...valid, questions: [noText] }).join("\n"), /ambiguity/, "a question with no text is refused");
@@ -549,11 +550,10 @@ const planUnit = (name, { pr, branch, dependsOn, tasks = [] } = {}) => [
 ];
 const tracerPlan = (title, ...units) => ["## Tasks", "", `### ${title}`, "", ...units.flat()];
 
-// Commits the plan lines as docs/plan.md, pushes it to origin/main and returns the base tip.
+// Writes the plan lines as docs/plan.md, which git ignores (pb refuses a plan it tracks), pushes main to origin and
+// returns the base tip.
 const publishPlan = (repo, lines) => {
   writePlan(repo, lines.join("\n"));
-  gitIn(repo, "add", "docs/plan.md");
-  gitIn(repo, "commit", "-q", "-m", "add plan");
   gitIn(repo, "push", "-q", "origin", "main");
   return gitIn(repo, "rev-parse", "origin/main");
 };

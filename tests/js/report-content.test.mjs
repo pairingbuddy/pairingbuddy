@@ -328,6 +328,19 @@ describe("report-content", () => {
     assert.ok(section.includes("not built as tests"), "says why they are no tests");
   });
 
+  // Scenario: fix-twice. A bug fix's report names the family its tests cover, or why the search found none.
+  test("report-family: a bug fix's report lists each other place the same bug was tested, or why there is none", async () => {
+    const input = await recordedReportInput("probe-2", { outcome: "done" });
+    const key = "code-scenarios.enumerate-scenarios-and-test-cases.-.r1.a1";
+    const withFamily = (family) => [...(input.calls ?? []), { input: { pb_key: key, ambiguity: "", scenarios: [], ...family } }];
+
+    const found = sectionOf(renderReport({ ...input, calls: withFamily({ family: [{ site: "the rename verb", why: "it trims the name the same way", test_case_ids: ["c2"] }] }) }), "SAME BUG ELSEWHERE");
+    const none = sectionOf(renderReport({ ...input, calls: withFamily({ family: [], family_none_reason: "only create trims names" }) }), "SAME BUG ELSEWHERE");
+
+    assert.ok(found.includes("the rename verb") && found.includes("it trims the name the same way"), found);
+    assert.ok(none.includes("only create trims names"), none);
+  });
+
   test("report-final-checks-cut: tests the human cut are final checks too, each with the human's reason", async () => {
     const input = await recordedReportInput("probe-2", { outcome: "done" });
     const cut = [{ id: "s9-reruns-green", reason: "needs a live S9 run", at: "2026-11-26T19:00:00Z", selector: { runner_id: "node", test_file: "tests/js/smokes.test.mjs", test_function: "s9-reruns-green" }, red: "b".repeat(40) }];
@@ -363,6 +376,33 @@ describe("report-content", () => {
     assert.ok(section.includes("FAIL a.test.ts &gt; renders a pdf"), section);
     assert.ok(section.includes("frontend") && section.includes("could not run any test"), "the broken runner");
     assert.ok(!section.includes("worker"), "a runner that passed is not listed");
+  });
+
+  test("report-flaky: a test that failed and then passed on the same code is listed by runner, as not counted", async () => {
+    const input = await recordedReportInput("probe-2", { outcome: "done" });
+    const run = (runner, flaky) => ({ runner, argv: [], exitCode: 0, signal: null, timedOut: false, durationMs: 1, excerpt: "", excerptTruncated: false, ...(flaky ? { flaky, firstExitCode: 1 } : {}) });
+    const full = { stage: "code-safety-net", attempt: 1, passed: true, red: false, runs: [run("node", ["✖ keep-local-ends-publish-run"]), run("pytest")] };
+    const ledger = { ...input.ledger, tests: { ...input.ledger.tests, full } };
+
+    const section = sectionOf(renderReport({ ...input, ledger }), "FLAKY TESTS");
+
+    assert.ok(section.includes("keep-local-ends-publish-run"), section);
+    assert.ok(section.includes("node"), section);
+    assert.ok(!section.includes("pytest"), "a runner with no flaky test is not listed");
+    assert.match(section, /failed and then passed/);
+  });
+
+  test("report-built-again: a test whose records pb dropped is listed with why, and no section when none were", async () => {
+    const input = await recordedReportInput("probe-2", { outcome: "done" });
+    const healed = [{ id: "t1", why: "its row now names t1 in tests/c.mjs, not t1 in tests/a.mjs, where its records were made", dropped: ["red", "green", "covered"], stage: "code-tdd", attempt: 3, seq: 9 }];
+    const ledger = { ...input.ledger, tests: { ...input.ledger.tests, healed } };
+
+    const section = sectionOf(renderReport({ ...input, ledger }), "BUILT AGAIN");
+
+    assert.ok(section.includes("t1"), section);
+    assert.ok(section.includes("tests/c.mjs"), section);
+    assert.match(section, /no longer held/);
+    assert.doesNotMatch(renderReport(input), /BUILT AGAIN/, "no section when no record was dropped");
   });
 
   test("report-built: every changed file is listed", async () => {

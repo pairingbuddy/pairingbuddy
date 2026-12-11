@@ -138,6 +138,22 @@ describe("publish-gate-shown", () => {
     assert.match(question.question, /\nOpen it\?$/);
   });
 
+  test("the drafter's notes field reaches the question as a note that is not posted", () => {
+    const { repo } = publishRepo({ drafterNotes: "Facts come from the run record." });
+
+    const { question } = evalGate(repo);
+
+    assert.ok(question.question.split("\n").includes("Note from the drafter, not posted: Facts come from the run record."), question.question);
+  });
+
+  test("the question the human answers shows the exact comment pb would post as them", () => {
+    const { repo } = publishRepo();
+
+    const { question } = evalGate(repo);
+
+    assert.ok(question.question.split("\n").includes(`Comment posted on it as you: ${COORDINATION}`), question.question);
+  });
+
   test("the question names the absolute pr-body.md that holds the exact body it shows", () => {
     const { repo } = publishRepo();
 
@@ -392,7 +408,7 @@ describe("auto-publish-lens-source", () => {
 
 describe("auto-publish-gate-pass", () => {
   test("auto-passes-with-binding-when-all-tasks-have-lens-and-lint-passes", () => {
-    const { repo, runDir, recorded, lint } = publishRepo({ mode: "auto" });
+    const { repo, runDir, recorded, lint } = publishRepo({ mode: "auto", coordination: null });
     assert.equal(lint.ok, true);
     seedTaskLensRecord(repo, recorded);
 
@@ -409,10 +425,20 @@ describe("auto-publish-gate-pass", () => {
     assert.equal(record.bodyHash, sha256(readFileSync(join(runDir, "pr-body.md"), "utf8")));
     assert.equal(record.titleHash, sha256(CLEAN_TITLE));
     assert.deepEqual(record.labels, []);
-    assert.equal(record.coordinationHash, sha256(COORDINATION));
+    assert.equal(record.coordinationHash, null);
     assert.equal(Object.hasOwn(record, "lintOk"), false, "no failed-lint marker rides on an auto pass");
     assert.equal(repo.ledger().needsHuman, null);
   });
+  test("a comment to post does not stall auto: G:publish passes by itself, and pb publish holds the comment back for the human", () => {
+    const { repo, recorded } = publishRepo({ mode: "auto" });
+    seedTaskLensRecord(repo, recorded);
+
+    const passed = evalGate(repo);
+
+    assert.equal(passed.result, "auto-pass");
+    assert.equal(repo.ledger().gates[GATE].source, "auto");
+  });
+
   test("open questions on the unit make G:publish ask under auto, with every question shown", () => {
     const { repo, recorded } = publishRepo({ mode: "auto" });
     seedTaskLensRecord(repo, recorded);
@@ -420,12 +446,12 @@ describe("auto-publish-gate-pass", () => {
       { gate: "G:task-end", task: "Task 1: one", step: "a reviewer", ambiguity: "Should drafts open outside auto?" },
       { gate: "G:scenarios", task: "Task 2: two", step: "listing scenarios", ambiguity: "Is the retry path in scope?" },
     ];
-    changeUnit(repo, { questions, questionsMore: 1 });
+    changeUnit(repo, { questions });
 
     const asked = evalGate(repo);
 
     assert.equal(asked.result, "needs-human");
-    assert.equal(asked.reason, "questions for you are open: 3");
+    assert.equal(asked.reason, "questions for you are open: 2");
     assert.deepEqual(repo.ledger().needsHuman.doubts, questions.map(({ step, ambiguity, task }) => ({ step, ambiguity, task })));
     assert.equal(Object.hasOwn(repo.ledger().gates, GATE), false, "no auto-pass is recorded");
   });
@@ -501,8 +527,23 @@ describe("auto-publish-gate-pass", () => {
     assert.match(asked.question.question, /Answered by you \(Task 1: one\): Should drafts open outside auto\? → Yes, always\./);
   });
 
+  test("probably settled questions are one line at G:publish, not asked one by one", () => {
+    const { repo, recorded } = publishRepo({ mode: "auto" });
+    seedTaskLensRecord(repo, recorded);
+    const open = { gate: "G:task-end", task: "Task 2: two", step: "a reviewer", ambiguity: "Is the retry path in scope?" };
+    const settled = (ambiguity) => ({ gate: "G:task-end", task: "Task 1: one", step: "a reviewer", ambiguity, likelySettled: true });
+    changeUnit(repo, { questions: [settled("Should drafts open outside auto?"), open, settled("Keep the old test?")] });
+
+    const asked = evalGate(repo);
+
+    assert.equal(asked.reason, "questions for you are open: 3", "they still hold the pull request until the human closes them");
+    assert.deepEqual(repo.ledger().needsHuman.doubts, [{ step: open.step, ambiguity: open.ambiguity, task: open.task }]);
+    assert.match(asked.question.question, /2 questions are probably settled: the tasks that raised them ended with the full suite passing\. Close them at once from \/pb-questions\./);
+    assert.doesNotMatch(asked.question.question, /Keep the old test\?/);
+  });
+
   test("auto-lint-rerun-failure-keeps-asking", () => {
-    const { repo, runDir, recorded, lint } = publishRepo({ mode: "auto" });
+    const { repo, runDir, recorded, lint } = publishRepo({ mode: "auto", coordination: null });
     assert.equal(lint.ok, true, "the lint on disk passed for the clean title");
     seedTaskLensRecord(repo, recorded);
     const draftPath = join(runDir, "task", "artifacts", `${DRAFT_KEY}.json`);
@@ -517,7 +558,7 @@ describe("auto-publish-gate-pass", () => {
   });
 
   test("a voided approval under auto asks with the void reason, even with every lens record and a passing lint", () => {
-    const { repo, recorded } = publishRepo({ mode: "auto" });
+    const { repo, recorded } = publishRepo({ mode: "auto", coordination: null });
     seedTaskLensRecord(repo, recorded);
     assert.equal(evalGate(repo).result, "auto-pass");
     const approval = repo.ledger().gates[GATE];

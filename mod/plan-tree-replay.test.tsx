@@ -1,8 +1,9 @@
 import { expect, test } from 'claude-code/testing'
 import { paneLines, replay, setupPlanReplay } from './testing/replay'
 import s6Plan, { PLAN_TEXT, UNIT_JSON } from './fixtures/replay/s6-plan'
+import { HEAVY } from './testing/time'
 
-test('replaying the recorded S6 run draws a tree whose units, tracers, task states, commits, base and PR links match the recording', async ($, on) => {
+test('replaying the recorded S6 run draws a tree whose units, tracers, task states, commits, base and PR links match the recording', HEAVY, async ($, on) => {
   const { rig } = setupPlanReplay(on, PLAN_TEXT)
   for await (const step of replay($, rig, s6Plan, {
     files: { 'docs/plans/discounts.md': PLAN_TEXT, '.pairingbuddy/run/unit.json': UNIT_JSON, '.pairingbuddy/tests.json': '{"tests":[]}' },

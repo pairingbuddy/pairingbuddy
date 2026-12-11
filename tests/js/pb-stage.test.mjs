@@ -459,22 +459,17 @@ describe("stage finish", IN_PARALLEL, () => {
     ["a return saying nothing about its empty list", (repo) => writeReturn(repo, CONFIG_KEY, { files_changed: [] })],
     ["no return at all", () => {}],
   ]) {
-    test(`${name} leaves code-config short of done until stage fail clears it`, () => {
+    // The config agent's own miss: refused for the stage's next try, with no stop (2026-12-02, the stop family).
+    test(`${name} is refused for a retry, stops nothing, and leaves code-config short of done`, () => {
       const repo = makeRepo();
       arrange(repo);
 
       const refused = pb(repo, "checkpoint", "--step", "config", "--from", CONFIG_KEY);
 
       assert.equal(refused.code, 1, refused.stdout);
-      assert.notEqual(repo.ledger().stop, null, "the run stopped");
-      assertRefused(pb(repo, "stage", "finish"), /stopped/);
+      assert.equal(repo.ledger().stop, null, "nothing stops");
       assert.equal(repo.ledger().stage.status, "active");
       assert.deepEqual(workStages(repo.ledger()).filter(({ status }) => status === "done"), []);
-
-      ok(repo, "stage", "fail");
-
-      assert.equal(repo.ledger().stop, null);
-      assert.equal(repo.ledger().stage.status, "failed");
     });
   }
 
@@ -496,18 +491,26 @@ describe("stage finish", IN_PARALLEL, () => {
     assert.equal(repo.ledger().stage.status, "active");
   });
 
-  for (const [state, prepare] of [
-    ["a stage already done", (repo) => ok(repo, "stage", "finish")],
-    ["a failed stage", (repo) => ok(repo, "stage", "fail")],
-  ]) {
-    test(`on ${state} it refuses and sets no stop, so an orphan cannot halt the run`, () => {
-      const repo = finishableConfig();
-      prepare(repo);
-      const before = repo.ledger();
-      assertRefused(pb(repo, "stage", "finish"), /no stage is active/);
-      assert.deepEqual(repo.ledger(), before);
-    });
-  }
+  test("on a failed stage it refuses and sets no stop, so an orphan cannot halt the run", () => {
+    const repo = finishableConfig();
+    ok(repo, "stage", "fail");
+    const before = repo.ledger();
+    assertRefused(pb(repo, "stage", "finish"), /no stage is active/);
+    assert.deepEqual(repo.ledger(), before);
+  });
+
+  // A stage whose finish relay came back unreadable asks again: the stage that finished says so and nothing changes.
+  test("on a stage already done it says it finished, changes nothing and sets no stop", () => {
+    const repo = finishableConfig();
+    const first = ok(repo, "stage", "finish");
+    const before = repo.ledger();
+    const again = ok(repo, "stage", "finish");
+    assert.equal(again.finished, true);
+    assert.equal(again.already, true);
+    assert.equal(again.stage, first.stage);
+    assert.equal(again.attempt, first.attempt);
+    assert.deepEqual(repo.ledger(), before);
+  });
 
   test("refuses when nothing has started", () => {
     const repo = makeRepo({ stage: { name: "", status: "", runId: null, attempt: 0, startedAt: null } });
@@ -930,7 +933,7 @@ describe("a checkpoint orphaned by stage fail", { concurrency: 4 }, () => {
     release(repo);
     const result = await orphan.finished;
 
-    assertRefused(result, /attempt|active/);
+    assertRefused(result, /attempt|active|commit hook refused/);
     assert.equal(repo.ledger().stop, null);
   });
 
@@ -961,6 +964,10 @@ describe("a checkpoint orphaned by stage fail", { concurrency: 4 }, () => {
     writeFileSync(join(repo.dir, ".git", "hold"), "");
     const orphan = await heldCheckpoint(repo, "docs", firstKey);
     const docsKey = restartAtTwo(repo, plugin, NET, "update-documentation");
+    // The void attempt's edit was left in the tree: attempt 2 starts from the last commit, so its start put the edit away
+    // (kept under a rollback ref) and never asks the human whose it is.
+    assert.notEqual(readFileSync(join(repo.dir, "a.txt"), "utf8"), "changed\n", "a.txt is back at the last commit");
+    assert.ok((repo.ledger().leftovers ?? []).some(({ paths }) => paths.includes("a.txt")), JSON.stringify(repo.ledger().leftovers));
     ok(repo, "checkpoint", "--step", "docs", "--from", docsKey);
     ok(repo, "test", "--full");
     recordCleanLensReturns(repo, NET, "config_change", ATTEMPT);
@@ -971,17 +978,16 @@ describe("a checkpoint orphaned by stage fail", { concurrency: 4 }, () => {
     assertRefused(await orphan.finished, /stage|attempt/);
 
     assert.equal(repo.ledger().stop, null);
-    git(repo.dir, "checkout", "--", "a.txt");
     ok(repo, "task", "end");
   });
 
-  test("a checkpoint of the current attempt still raises its stop", async () => {
+  test("a checkpoint of the current attempt whose hook refuses is refused with the hook's words, and nothing stops", async () => {
     const repo = orphanable();
     preCommitHook(repo, "echo lint failed >&2\nexit 1");
 
     assertRefused(pb(repo, "checkpoint", "--step", "config", "--from", KEY_ONE), /lint failed/);
 
-    assert.match(repo.ledger().stop.reason, /lint failed/);
+    assert.equal(repo.ledger().stop, null);
   });
 });
 
@@ -1512,9 +1518,11 @@ describe("spend tokens read from the harness transcript", IN_PARALLEL, () => {
   });
 });
 
-// Scenario late-safeguards: a stage that fails and is started again keeps its rollback notes and its rolledBack count.
+// Scenario late-safeguards: a stage that fails and is started again keeps its rollback notes, so the next fixer learns from
+// them, and starts a fresh fix cap: the earlier attempt's fixes are put away and the code moved. Live, 2026-12-08: a cap
+// carried from an attempt on a red suite left the next attempt one try, and its real findings were left as is.
 describe("late-safeguards", () => {
-  test("rerun-after-stage-fail-keeps-notes-and-rolled-back-count", () => {
+  test("rerun-after-stage-fail-keeps-notes-and-starts-a-fresh-cap", () => {
     const rollback = (item) => ({ key: buildKey({ stage: NET, role: "fix", item, round: 2, attempt: 1 }), kind: "commit", ref: null, sha: "a".repeat(40), base: "b".repeat(40) });
     const repo = makeUnitRepo({
       openTask: true,
@@ -1540,6 +1548,125 @@ describe("late-safeguards", () => {
     assert.ok(readFileSync(notesPath).equals(notesBefore), "the notes file is byte-identical at the next attempt");
     const after = unitPb(repo, "snapshot");
     assert.equal(after.code, 0, `pb snapshot at the next attempt, stderr: ${after.stderr}`);
-    assert.equal(JSON.parse(after.stdout).rolledBack, rolledBackBefore, "snapshot reports the same rolledBack count");
+    assert.equal(JSON.parse(after.stdout).rolledBack, 0, "the next attempt's cap counts only its own rollbacks");
+  });
+});
+
+// Scenario: empty-handoffs. A stage that made nothing the next stage can use does not finish: the scenarios stage with
+// no test case stops where it failed, and the stop names it in plain words.
+describe("stage finish refuses an empty hand-off", IN_PARALLEL, () => {
+  const SCENARIOS = "code-scenarios";
+  const ENUMERATED = key(SCENARIOS, "enumerate-scenarios-and-test-cases");
+
+  test("scenarios with no test case cannot finish the scenarios stage, and the stop says why", () => {
+    const repo = makeRepo({ stage: activeStage(SCENARIOS), ledger: { taskType: "new_feature" } });
+    writeReturn(repo, ENUMERATED, { notes: "", scenarios: [] });
+
+    assertRefused(pb(repo, "stage", "finish"), /the scenarios step returned no test cases/);
+
+    const { stop, stage } = repo.ledger();
+    assert.equal(stage.status, "active", "the stage is not done");
+    assert.match(stop?.reason ?? "", /the scenarios step returned no test cases/);
+  });
+
+  // Scenario: fix-twice. A bug fix's scenarios that name no family cannot finish the scenarios stage either.
+  test("a bug fix's scenarios with no family and no reason cannot finish the scenarios stage", () => {
+    const repo = makeRepo({ stage: activeStage(SCENARIOS), ledger: { taskType: "bug_fix" } });
+    writeReturn(repo, ENUMERATED, { notes: "", scenarios: [{ scenario_id: "crash", description: "the crash", test_cases: [{ test_case_id: "no-crash", description: "it does not crash" }] }] });
+
+    assertRefused(pb(repo, "stage", "finish"), /name no family/);
+
+    assert.equal(repo.ledger().stage.status, "active", "the stage is not done");
+  });
+});
+
+// Scenario: empty-handoffs. A stage handed something its upstream should never have passed sends the run back to rerun
+// that stage once, instead of spending its own stop.
+describe("stage back", IN_PARALLEL, () => {
+  const SCENARIOS = "code-scenarios";
+  const TDD = "code-tdd";
+  const EMPTY_AT_2 = key(SCENARIOS, "enumerate-scenarios-and-test-cases");
+
+  const tddOnEmptyScenarios = (ledger = {}) => {
+    const repo = makeRepo({
+      stage: activeStage(TDD, 1),
+      ledger: { taskType: "new_feature", stages: [{ name: SCENARIOS, status: "done", attempt: ATTEMPT }], gates: { "G:scenarios": { source: "auto" } }, ...ledger },
+    });
+    writeReturn(repo, EMPTY_AT_2, { notes: "", scenarios: [] });
+    return repo;
+  };
+
+  test("reruns the scenarios stage when the tests stage got no test case, with no stop", () => {
+    const repo = tddOnEmptyScenarios();
+
+    const result = ok(repo, "stage", "back");
+
+    assert.deepEqual([result.from, result.to, result.nextAttempt], [TDD, SCENARIOS, ATTEMPT + 1]);
+    const ledger = repo.ledger();
+    assert.equal(ledger.stop, null, "no stop for the human");
+    assert.equal(ledger.stage.status, "failed", "the tests stage's attempt is void");
+    assert.equal(ledger.stages.find(({ name }) => name === SCENARIOS).status, "redo");
+    assert.equal(Object.hasOwn(ledger.gates, "G:scenarios"), false, "the scenarios gate comes due again");
+    assert.equal(nextStage(graphFor(loadStages(ROOT), ledger.taskType), ledger), SCENARIOS);
+    assert.match(JSON.stringify(ok(repo, "status", "--action")), /pairingbuddy:code-scenarios by name with the args \{\\"attempt\\":3/, "pb names the scenarios stage, past its last attempt");
+  });
+
+  test("a second time stops the run, and the stop names the scenarios stage in plain words", () => {
+    const repo = tddOnEmptyScenarios();
+    ok(repo, "stage", "back");
+    // The scenarios stage reran at attempt 3, empty again, and the tests stage started on it at attempt 2.
+    writeReturn(repo, key(SCENARIOS, "enumerate-scenarios-and-test-cases", ATTEMPT + 1), { notes: "", scenarios: [] });
+    const rerun = repo.ledger();
+    writeLedger(repo.ledgerPath, {
+      ...rerun,
+      stages: rerun.stages.map((entry) => (entry.name === SCENARIOS ? { ...entry, status: "done", attempt: ATTEMPT + 1 } : entry)),
+      stage: activeStage(TDD, 2),
+    });
+
+    const result = ok(repo, "stage", "back");
+
+    const { stop } = repo.ledger();
+    assert.equal(result.stop.code, "blocked");
+    assert.equal(stop.why, "write test scenarios: the scenarios step returned no test cases, so the tests step would have nothing to write tests from");
+    assert.match(stop.detail, /ran again/);
+  });
+
+  // The safety net runs the full suite before its first fix: a red one means the build left a test failing, so the
+  // review's fixes would each fail on it. The build runs again instead, and its finish opens the failing tests.
+  const NET = "code-safety-net";
+  const redSuite = (attempt = 1) => ({ stage: NET, attempt, passed: false, red: false, runs: [{ argv: ["pytest"], exitCode: 1, timedOut: false, excerpt: "FAILED tests/test_a.py::test_t0" }] });
+  const netOnRedSuite = (ledger = {}) => makeRepo({
+    stage: activeStage(NET, 1),
+    ledger: { taskType: "new_feature", stages: [{ name: SCENARIOS, status: "done", attempt: 1 }, { name: TDD, status: "done", attempt: ATTEMPT }], gates: { "G:scenarios": { source: "auto" } }, tests: { full: redSuite() }, ...ledger },
+  });
+
+  test("a red full suite at the safety net's start reruns the build, with no stop", () => {
+    const repo = netOnRedSuite();
+
+    const result = ok(repo, "stage", "back");
+
+    assert.deepEqual([result.from, result.to, result.nextAttempt], [NET, TDD, ATTEMPT + 1]);
+    assert.match(result.problem, /the full suite fails/);
+    const ledger = repo.ledger();
+    assert.equal(ledger.stop, null);
+    assert.equal(ledger.stages.find(({ name }) => name === TDD).status, "redo");
+    assert.equal(nextStage(graphFor(loadStages(ROOT), ledger.taskType), ledger), TDD);
+  });
+
+  test("a full suite from an earlier attempt sends nothing back", () => {
+    const repo = netOnRedSuite({ tests: { full: redSuite(0) } });
+
+    assertRefused(pb(repo, "stage", "back"), /nothing to send back/);
+  });
+
+  test("a second red suite after the build reran stops the run: the failure is not one the build can mend", () => {
+    const repo = netOnRedSuite({ sentBack: [{ from: NET, to: TDD, seq: 1 }] });
+
+    const result = ok(repo, "stage", "back");
+
+    const { stop } = repo.ledger();
+    assert.equal(result.stop.code, "tests-red");
+    assert.match(stop.why, /the full suite fails/);
+    assert.match(stop.options.join(" "), /do not try to fix pb/i);
   });
 });

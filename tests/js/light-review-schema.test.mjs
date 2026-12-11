@@ -41,3 +41,10 @@ test("schema-rejects-change-without-reason", () => {
   assert.deepEqual(violations(schema, valid()), [], "a complete result has no violations");
   assert.deepEqual(violations(schema, result), ["$.focus_changes[0].reason: required property is missing"], "a focus change without a reason is rejected for the missing reason");
 });
+
+test("schema-accepts-the-pieces-a-review-read-as-strings", () => {
+  const schema = JSON.parse(readFileSync(new URL("../../contracts/schemas/light-review-result.schema.json", import.meta.url), "utf8"));
+
+  assert.deepEqual(violations(schema, { ...valid(), pieces_read: [".pairingbuddy/run/subject/piece-01.diff"] }), []);
+  assert.notDeepEqual(violations(schema, { ...valid(), pieces_read: [1] }), [], "a piece is a path");
+});

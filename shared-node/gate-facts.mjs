@@ -5,13 +5,14 @@ import { suggestedAnswers } from "./questions.mjs";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { REVIEWER, firstSentence, keptFixLenses, openDoubts } from "./gates.mjs";
+import { REVIEWER, findingGist, firstSentence, keptFixLenses, openDoubts, runUnfixedFindings } from "./gates.mjs";
 import { findingOutcomes, lensOfFinding } from "./lens-merge.mjs";
 import { mostOpen, samePlaceGroups } from "./lens-round.mjs";
 import { plainName } from "./plain-names.mjs";
+import { flakyRows } from "./flaky.mjs";
 import { returnFileKey } from "./stages.mjs";
 import { keptIntakeReturn, lensRoundAt, readReturn, returnsAt, standingScenariosKey } from "./stage-run.mjs";
-import { finalCheckRows, scenarioRows } from "./standing-scenarios.mjs";
+import { familyRows, finalCheckRows, scenarioRows } from "./standing-scenarios.mjs";
 
 const artifactsDirOf = (root) => join(root, ".pairingbuddy", "run", "task", "artifacts");
 
@@ -23,13 +24,24 @@ function typeFacts(root, ledger) {
   return Object.fromEntries(Object.entries(facts).filter(([, value]) => value !== undefined));
 }
 
+// The final checks of the scenarios that stand in a run's artifacts folder, as G:scenarios shows them; undefined when none.
+export function standingFinalChecks(artifactsDir, ledger) {
+  try {
+    const key = standingScenariosKey(artifactsDir, ledger);
+    return key === null ? undefined : finalCheckRows(readReturn(artifactsDir, key)?.final_checks);
+  } catch {
+    return undefined;
+  }
+}
+
 function scenarioFacts(root, ledger) {
   const dir = artifactsDirOf(root);
   const key = standingScenariosKey(dir, ledger);
   const standing = key === null ? undefined : readReturn(dir, key);
   const scenarios = scenarioRows(standing?.scenarios);
   const finalChecks = finalCheckRows(standing?.final_checks);
-  return { ...(scenarios === undefined ? {} : { scenarios }), ...(finalChecks === undefined ? {} : { finalChecks }) };
+  const family = familyRows(standing);
+  return { ...(scenarios === undefined ? {} : { scenarios }), ...(finalChecks === undefined ? {} : { finalChecks }), ...(family === undefined ? {} : { family }) };
 }
 
 // One fact, or undefined when it cannot be read: one broken file leaves only its own line out.
@@ -45,7 +57,7 @@ const stateJson = (root, name) => JSON.parse(readFileSync(join(root, ".pairingbu
 
 const goalOf = (root) => text(stateJson(root, "task.json")?.description);
 
-// The files pb snapshot recorded as changed since the unit's base.
+// The files pb snapshot recorded as changed: the task's own changes in a task run, the unit's in a publish run.
 function changedFiles(root) {
   const changed = stateJson(root, "run/changed.json");
   if (!Array.isArray(changed) || changed.length === 0) return undefined;
@@ -65,6 +77,9 @@ const lintNoteOf = ({ tests: { full } }) => (typeof full?.lint === "string" ? fu
 // The failures the task's baseline already had, which the full run was excused (judgedRecord in test-run.mjs).
 const preexistingOf = ({ tests: { full } }) => (Array.isArray(full?.preexisting) && full.preexisting.length > 0 ? full.preexisting : undefined);
 
+// The tests of the full run that failed and then passed on the same tree (shared-node/flaky.mjs), which it did not count.
+const flakyOf = ({ tests: { full } }) => { const rows = flakyRows(full); return rows.length > 0 ? rows : undefined; };
+
 // The final checks the session ran and recorded with pb final-check, as the ledger keeps them.
 const ranFinalChecksOf = ({ finalChecks }) => (Array.isArray(finalChecks) && finalChecks.length > 0 ? finalChecks : undefined);
 
@@ -79,7 +94,7 @@ const gistOf = ({ title, claim }) => text(title) ?? firstSentence(claim);
 function reviewOf(root, ledger) {
   const dir = artifactsDirOf(root);
   if (!returnsAt(dir, ledger.stage).some(({ role }) => role === "lens")) return undefined;
-  const round = lensRoundAt(dir, ledger.stage, ledger.taskType);
+  const round = lensRoundAt(dir, ledger.stage, ledger.taskType, undefined, ledger);
   const outcomes = findingOutcomes(round, keptFixLenses(dir, ledger.stage, ledger));
   const byId = new Map([...round.survivors, ...round.refuted, ...round.unrefuted].map((finding) => [finding.id, finding]));
   const goalCheck = outcomes
@@ -91,7 +106,13 @@ function reviewOf(root, ledger) {
   return { review, ...(goalCheck.length > 0 && { goalCheck }) };
 }
 
-function taskEndFacts(root, ledger) {
+// The real problems the review left unfixed, one line each, which G:task-end names and asks about under any policy.
+function unfixedOf(root, ledger, contract) {
+  const left = runUnfixedFindings(artifactsDirOf(root), ledger, contract);
+  return left.length > 0 ? left.map(findingGist) : undefined;
+}
+
+function taskEndFacts(root, ledger, contract) {
   const facts = {
     goal: fact(() => goalOf(root)),
     files: fact(() => changedFiles(root)),
@@ -99,7 +120,9 @@ function taskEndFacts(root, ledger) {
     passing: fact(() => fullSuitePassed(ledger)),
     lint: fact(() => lintNoteOf(ledger)),
     preexisting: fact(() => preexistingOf(ledger)),
+    flaky: fact(() => flakyOf(ledger)),
     finalChecks: fact(() => ranFinalChecksOf(ledger)),
+    unfixed: fact(() => unfixedOf(root, ledger, contract)),
     ...fact(() => reviewOf(root, ledger)),
   };
   return Object.fromEntries(Object.entries(facts).filter(([, value]) => value !== undefined));
@@ -138,5 +161,5 @@ function doubtsOf(root, ledger, contract) {
 // The contract settles which doubts a human already approved; without it no doubt is read.
 export function gateFacts(gate, root, ledger, contract) {
   const doubts = contract === undefined ? undefined : fact(() => doubtsOf(root, ledger, contract));
-  return { ...(fact(() => READERS[gate]?.(root, ledger)) ?? {}), ...(doubts === undefined ? {} : { doubts }) };
+  return { ...(fact(() => READERS[gate]?.(root, ledger, contract)) ?? {}), ...(doubts === undefined ? {} : { doubts }) };
 }

@@ -3,13 +3,15 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { VERBS } from "../../cli/pb.mjs";
-import { NEAREST_TOTAL_CAP, SUBJECT_DIFF_MAX_LINES, namedFiles, nearestFiles } from "../../shared-node/snapshot.mjs";
+import { NEAREST_TOTAL_CAP, PIECE_MAX_BYTES, PIECE_MAX_LINES, namedFiles, nearestFiles } from "../../shared-node/snapshot.mjs";
 import { buildKey } from "../../shared-node/keys.mjs";
 import { classOf } from "../../shared-node/verbs.mjs";
 import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { makeRepo, pb, env } from "./cli-repo-fixture.mjs";
+import { pbJson } from "./pb-json.mjs";
+import { writeLedger } from "../../shared-node/ledger.mjs";
 
 // A repo with an open unit and one commit after the unit's base, so HEAD differs from baseSha.
 function repoWithOpenUnitAndCommits() {
@@ -427,17 +429,72 @@ test("snapshot_survives_a_diff_past_the_default_output_buffer", () => {
   assert.equal(result.code, 0, `pb snapshot succeeds on a big diff, stderr: ${result.stderr}`);
 });
 
-test("snapshot_bounds_a_big_subject_diff_and_opens_it_with_the_diffstat", () => {
+test("snapshot_cuts_a_big_subject_into_pieces_each_read_whole_and_lists_them", () => {
   const repo = repoWithBigDiff();
 
   const result = pb(repo, "snapshot");
 
   assert.equal(result.code, 0, `pb snapshot succeeds, stderr: ${result.stderr}`);
-  const diff = readFileSync(join(repo.dir, ".pairingbuddy", "run", "subject.diff"), "utf8");
-  assert.match(diff.split("\n")[0], /too big to show whole/, "the agents read a note first");
-  assert.match(diff, /files? changed, \d+ insertions/, "then the diffstat");
-  assert.ok(diff.split("\n").length <= SUBJECT_DIFF_MAX_LINES + 20, "and no more than the bound");
+  const printed = JSON.parse(result.stdout);
+  assert.ok(printed.pieces.length > 1, "the big diff is in several pieces");
+  const pieces = printed.pieces.map((path) => readFileSync(join(repo.dir, path), "utf8"));
+  for (const piece of pieces) {
+    assert.ok(piece.split("\n").length <= PIECE_MAX_LINES + 1 && Buffer.byteLength(piece) <= PIECE_MAX_BYTES, "each piece fits one read");
+  }
+  const whole = execFileSync("git", ["-c", "core.quotepath=off", "diff", "--no-color", "--no-ext-diff", "--no-textconv", `${unitBase(repo)}..HEAD`], { cwd: repo.dir, env: env(), encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  assert.equal(pieces.join(""), whole, "together the pieces are the whole diff, nothing cut");
+  const index = readFileSync(join(repo.dir, ".pairingbuddy", "run", "subject.diff"), "utf8");
+  for (const path of printed.pieces) assert.ok(index.includes(path), `subject.diff names ${path}`);
+  assert.match(index, /files? changed, \d+ insertions/, "and holds the diffstat");
 });
+
+test("snapshot_of_a_small_subject_is_one_piece_and_subject_diff_is_the_diff", () => {
+  const repo = repoWithOpenUnitAndCommits();
+
+  const printed = JSON.parse(pb(repo, "snapshot").stdout);
+
+  assert.equal(printed.pieces.length, 1);
+  const diff = readFileSync(join(repo.dir, ".pairingbuddy", "run", "subject.diff"), "utf8");
+  assert.equal(readFileSync(join(repo.dir, printed.pieces[0]), "utf8"), diff);
+});
+
+test("snapshot_drops_the_pieces_of_an_earlier_snapshot", () => {
+  const repo = repoWithBigDiff();
+  const first = JSON.parse(pb(repo, "snapshot").stdout).pieces;
+  execFileSync("git", ["reset", "-q", "--hard", "HEAD~1"], { cwd: repo.dir, env: env(), stdio: "ignore" });
+
+  const second = JSON.parse(pb(repo, "snapshot").stdout).pieces;
+
+  assert.equal(second.length, 1);
+  for (const path of first.filter((p) => !second.includes(p))) assert.equal(existsSync(join(repo.dir, path)), false, `${path} is gone`);
+});
+
+// A task run in a unit whose earlier tasks ended: the review reads this task's commits, not the branch.
+test("snapshot_in_a_task_run_reviews_only_the_task_s_own_commits", () => {
+  const repo = makeRepo({ openTask: true, remote: true, ledger: { stage: { name: "code-safety-net", status: "active", runId: "wf_1", attempt: 1, startedAt: null } } });
+  assert.equal(pb(repo, "unit", "open", "--type", "feat", "--slug", "x").code, 0);
+  const commit = (name) => {
+    writeFileSync(join(repo.dir, name), `${name}\n`);
+    for (const args of [["add", name], ["commit", "-q", "-m", `add ${name}`]]) execFileSync("git", args, { cwd: repo.dir, env: env(), stdio: "ignore" });
+  };
+  commit("earlier-task.txt");
+  const unitPath = join(repo.dir, ".pairingbuddy", "run", "unit.json");
+  const unit = JSON.parse(readFileSync(unitPath, "utf8"));
+  const earlierHead = execFileSync("git", ["rev-parse", "HEAD"], { cwd: repo.dir, encoding: "utf8" }).trim();
+  writeFileSync(unitPath, JSON.stringify({ ...unit, tasks: [{ title: "Earlier task", headSha: earlierHead }] }));
+  commit("this-task.txt");
+
+  const result = pb(repo, "snapshot");
+
+  assert.equal(result.code, 0, `pb snapshot succeeds, stderr: ${result.stderr}`);
+  const diff = readFileSync(join(repo.dir, ".pairingbuddy", "run", "subject.diff"), "utf8");
+  assert.match(diff, /this-task\.txt/, "the task's own commit is reviewed");
+  assert.doesNotMatch(diff, /earlier-task\.txt/, "the earlier task's commit is not");
+  const changed = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "changed.json"), "utf8"));
+  assert.deepEqual(changed.map(({ path }) => path), ["this-task.txt"]);
+});
+
+const unitBase = (repo) => JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), "utf8")).baseSha;
 
 // A cut test left in its file fails the full suite, so the safety net takes it out before its review.
 test("snapshot_names_each_cut_test_still_in_its_file", () => {
@@ -451,4 +508,144 @@ test("snapshot_names_each_cut_test_still_in_its_file", () => {
   const printed = JSON.parse(pb(repo, "snapshot").stdout);
 
   assert.deepEqual(printed.cutPresent, [{ id: "t_left", test_file: "test_cut.py", test_function: "t_left" }]);
+});
+
+// The safety net runs the full suite with its first snapshot. A red one at this attempt is named, so the stage sends
+// the run back to the build instead of spending fixes that would each fail on it.
+// Both are said either way inside a run, and the decisive fields come before the path list, so a relay cut short loses
+// the paths first.
+for (const [name, attempt, passed, expected] of [
+  ["a red full suite of this attempt", 1, false, { suiteRun: true, suiteRed: true }],
+  ["a green full suite of this attempt", 1, true, { suiteRun: true, suiteRed: false }],
+  ["a red full suite of an earlier attempt", 0, false, { suiteRun: false, suiteRed: false }],
+]) {
+  test(`snapshot_names_${name.replaceAll(" ", "_")}`, () => {
+    const full = { stage: "code-safety-net", attempt, passed, red: false, runs: [{ argv: ["x"], exitCode: passed ? 0 : 1, timedOut: false, excerpt: "" }] };
+    const repo = makeRepo({ openTask: true, remote: true, ledger: { stage: { name: "code-safety-net", status: "active", runId: "wf_1", attempt: 1, startedAt: null }, tests: { full } } });
+    assert.equal(pb(repo, "unit", "open", "--type", "feat", "--slug", "x").code, 0);
+
+    const result = pb(repo, "snapshot");
+
+    assert.equal(result.code, 0, result.stderr);
+    const printed = pbJson(result.stdout);
+    assert.deepEqual({ suiteRun: printed.suiteRun, suiteRed: printed.suiteRed }, expected);
+    const keys = Object.keys(printed);
+    assert.ok(keys.indexOf("suiteRed") < keys.indexOf("paths") && keys.indexOf("suiteRun") < keys.indexOf("paths"), `the decisive fields come before the paths: ${keys.join(", ")}`);
+  });
+}
+
+test("snapshot_outside_a_run_says_nothing_of_a_suite", () => {
+  const repo = makeRepo({ openTask: true, remote: true });
+  assert.equal(pb(repo, "unit", "open", "--type", "feat", "--slug", "x").code, 0);
+  const printed = pbJson(pb(repo, "snapshot").stdout);
+  assert.equal(Object.hasOwn(printed, "suiteRun"), Object.hasOwn(printed, "suiteRed"));
+});
+
+// A TDD cycle's light review reads the cycle's own RED and GREEN commits, not the task so far.
+test("snapshot_for_a_cycle_reviews_only_that_cycle_s_commits", () => {
+  const repo = makeRepo({ openTask: true, remote: true, ledger: { stage: { name: "code-tdd", status: "active", runId: "wf_1", attempt: 1, startedAt: null } } });
+  assert.equal(pb(repo, "unit", "open", "--type", "feat", "--slug", "x").code, 0);
+  const commit = (name) => {
+    writeFileSync(join(repo.dir, name), `${name}\n`);
+    for (const args of [["add", name], ["commit", "-q", "-m", `add ${name}`]]) execFileSync("git", args, { cwd: repo.dir, env: env(), stdio: "ignore" });
+    return execFileSync("git", ["rev-parse", "HEAD"], { cwd: repo.dir, encoding: "utf8" }).trim();
+  };
+  commit("earlier-cycle.txt");
+  const red = commit("this-red.txt");
+  commit("this-green.txt");
+  const ledger = repo.ledger();
+  writeLedger(join(repo.dir, ".pairingbuddy", "run", "task", "ledger.json"), { ...ledger, tests: { ...ledger.tests, perTest: { "t-one": { red: { done: true, sha: red } } } } });
+
+  const result = pb(repo, "snapshot", "--cycle", "t-one");
+
+  assert.equal(result.code, 0, `pb snapshot --cycle succeeds, stderr: ${result.stderr}`);
+  const diff = readFileSync(join(repo.dir, ".pairingbuddy", "run", "subject.diff"), "utf8");
+  assert.match(diff, /this-red\.txt/, "the cycle's RED is reviewed");
+  assert.match(diff, /this-green\.txt/, "and its GREEN");
+  assert.doesNotMatch(diff, /earlier-cycle\.txt/, "an earlier cycle is not");
+});
+
+test("snapshot_for_a_cycle_pb_has_no_commit_of_reads_the_task_s_changes", () => {
+  const repo = repoWithOpenUnitAndCommits();
+
+  const result = pb(repo, "snapshot", "--cycle", "t-unknown");
+
+  assert.equal(result.code, 0, `a review step never stops over its subject, stderr: ${result.stderr}`);
+  assert.match(readFileSync(join(repo.dir, ".pairingbuddy", "run", "subject.diff"), "utf8"), /b\.txt/);
+});
+
+test("snapshot_refuses_a_cycle_flag_without_a_test_id", () => {
+  const repo = repoWithOpenUnitAndCommits();
+
+  const result = pb(repo, "snapshot", "--cycle");
+
+  assert.notEqual(result.code, 0);
+  assert.match(result.stderr, /usage: pb snapshot/);
+});
+
+// Test case: snapshot-records-the-stage-subject. The pieces a stage attempt's review read are on record in the ledger, so
+// the stage report, the pane and the HTML report rebuild the same coverage record the review used (pieceCoverage).
+test("snapshot_records_the_stage_attempt_s_pieces_in_the_ledger", () => {
+  const repo = makeRepo({ openTask: true, remote: true, ledger: { stage: { name: "code-safety-net", status: "active", runId: "wf_1", attempt: 2, startedAt: null } } });
+  assert.equal(pb(repo, "unit", "open", "--type", "feat", "--slug", "x").code, 0);
+  writeFileSync(join(repo.dir, "a.txt"), "a\nmore\n");
+
+  const first = pbJson(pb(repo, "snapshot").stdout);
+  const again = pbJson(pb(repo, "snapshot").stdout);
+
+  const ledger = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "task", "ledger.json"), "utf8"));
+  assert.deepEqual(ledger.subjects, [{ stage: "code-safety-net", attempt: 2, pieces: again.pieces }], "one record per stage attempt, the last snapshot's");
+  assert.deepEqual(first.pieces, again.pieces);
+});
+
+test("snapshot_for_a_cycle_or_outside_a_stage_records_no_stage_subject", () => {
+  const idle = makeRepo({ openTask: true, remote: true, ledger: { stage: { name: "", status: "idle", runId: null, attempt: 0, startedAt: null } } });
+  assert.equal(pb(idle, "unit", "open", "--type", "feat", "--slug", "x").code, 0);
+  assert.equal(pb(idle, "snapshot").code, 0);
+  assert.equal(JSON.parse(readFileSync(join(idle.dir, ".pairingbuddy", "run", "task", "ledger.json"), "utf8")).subjects, undefined);
+
+  const cycle = makeRepo({ openTask: true, remote: true, ledger: { stage: { name: "code-tdd", status: "active", runId: "wf_1", attempt: 1, startedAt: null } } });
+  assert.equal(pb(cycle, "unit", "open", "--type", "feat", "--slug", "x").code, 0);
+  assert.equal(pb(cycle, "snapshot", "--cycle", "t-one").code, 0);
+  assert.equal(JSON.parse(readFileSync(join(cycle.dir, ".pairingbuddy", "run", "task", "ledger.json"), "utf8")).subjects, undefined, "a cycle's light review keeps its own record");
+});
+
+// Scenario: a unit with its own worktree. The run's state stays in the root checkout, the work and its reviewers are in the
+// worktree, so a piece is named by a path that opens from there, and the docs are the worktree's own.
+const git = (dir, ...args) => execFileSync("git", args, { cwd: dir, env: env(), encoding: "utf8" }).trim();
+
+function rootRepoWithUnitWorktree(files, options = { openTask: false }) {
+  const repo = makeRepo({ remote: true, staysAtRoot: true, ...options });
+  const opened = pb(repo, "unit", "open", "--type", "feat", "--slug", "x");
+  assert.equal(opened.code, 0, `setup: pb unit open, stderr: ${opened.stderr}`);
+  const { worktree } = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), "utf8"));
+  assert.notEqual(worktree, repo.dir, "setup: the unit has its own worktree");
+  for (const [name, text] of Object.entries(files)) writeFileSync(join(worktree, name), text);
+  git(worktree, "add", ...Object.keys(files));
+  git(worktree, "commit", "-q", "-m", "change");
+  return { repo, worktree };
+}
+
+test("snapshot_of_a_unit_worktree_names_pieces_the_reviewers_can_open_and_records_the_same_paths", () => {
+  const { repo, worktree } = rootRepoWithUnitWorktree({ "big.txt": "a line of the big file\n".repeat(PIECE_MAX_LINES * 2) }, { ledger: { stage: { name: "code-safety-net", status: "active", runId: "wf_1", attempt: 1, startedAt: null } } });
+
+  const result = pb(repo, "snapshot");
+
+  assert.equal(result.code, 0, `pb snapshot succeeds, stderr: ${result.stderr}`);
+  const { pieces } = pbJson(result.stdout);
+  assert.ok(pieces.length > 1, "setup: the subject is in more than one piece");
+  for (const piece of pieces) assert.equal(existsSync(resolve(worktree, piece)), true, `${piece} opens from the worktree`);
+  assert.deepEqual(repo.ledger().subjects.at(-1).pieces, pieces, "the ledger records the paths the reviewers list in pieces_read");
+  const index = readFileSync(join(repo.dir, ".pairingbuddy", "run", "subject.diff"), "utf8");
+  for (const piece of pieces) assert.ok(index.includes(`${piece}: `), `the index names ${piece}`);
+});
+
+test("snapshot_of_a_unit_worktree_lists_the_docs_the_worktree_holds", () => {
+  const { repo } = rootRepoWithUnitWorktree({ "guide.md": "guide\n" });
+  writeFileSync(join(repo.dir, ".pairingbuddy", "doc-config.json"), JSON.stringify({ in_repo_docs: ["guide.md"] }));
+
+  const result = pb(repo, "snapshot");
+
+  assert.equal(result.code, 0, `pb snapshot succeeds, stderr: ${result.stderr}`);
+  assert.ok(pbJson(result.stdout).paths.includes("guide.md"), "a doc the unit added is in the corpus");
 });

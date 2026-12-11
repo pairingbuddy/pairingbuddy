@@ -25,3 +25,9 @@ export async function togglePane($: EngineInterface, toggle: PbToggle = { last: 
   toggle.last = 'opened'
   return 'opened'
 }
+
+// Whether the pane is on screen now: shown in front and drawn. A failed list reads as not shown, so the band keeps its facts.
+export async function paneShown($: EngineInterface): Promise<boolean> {
+  const panes = await Promise.resolve().then(() => $.ui.panes()).catch(() => [])
+  return panes.some(pane => pane.id === PANE_ID && pane.isShown && pane.isPlaced)
+}

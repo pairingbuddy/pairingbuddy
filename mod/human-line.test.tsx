@@ -6,6 +6,7 @@ import { paneLines, setupReplay } from './testing/replay'
 import { LEDGER, SNAPSHOT_RUNNING, bandTexts } from './testing/band'
 import { serve } from './testing/big-task'
 import { firstGlance } from './testing/glance'
+import { HEAVY } from './testing/time'
 
 const PROPOSALS = '.pairingbuddy/run/config-proposals.json'
 const APPLY = '!.pairingbuddy/bin/pb human config apply 1'
@@ -14,7 +15,7 @@ const proposal = { n: 1, file: 'git-config.json', key: 'pr.title_template', old:
 // Every step done, nothing running: the session waits on the human's line.
 const BETWEEN = { ...SNAPSHOT_RUNNING, stage: { ...SNAPSHOT_RUNNING.stage, status: 'done' } }
 
-test('a pending config proposal holds nothing up, so the pane does not read as waiting for you', async ($, on) => {
+test('a pending config proposal holds nothing up, so the pane does not read as waiting for you', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   await serve($, rig, { [LEDGER]: SNAPSHOT_RUNNING, [PROPOSALS]: { proposals: [proposal] } })
 
@@ -25,7 +26,7 @@ test('a pending config proposal holds nothing up, so the pane does not read as w
   expect(band, 'the band').not.toContain('WAITING FOR YOU')
 })
 
-test('the pane names a pending config change with the line that applies it, while the run goes on', async ($, on) => {
+test('the pane names a pending config change with the line that applies it, while the run goes on', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   await serve($, rig, { [LEDGER]: SNAPSHOT_RUNNING, [PROPOSALS]: { proposals: [proposal] } })
 
@@ -35,7 +36,7 @@ test('the pane names a pending config change with the line that applies it, whil
   expect(text, 'and the line that applies it').toContain(APPLY)
 })
 
-test('a refusal pb handed the human a line for reads as waiting for you, with that line', async ($, on) => {
+test('a refusal pb handed the human a line for reads as waiting for you, with that line', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   const line = '!.pairingbuddy/bin/pb test --full'
   const refusal = { verb: 'task end', message: `the last full suite run failed, so the task cannot end. Nothing was touched: ask the human to type ${line}`, lines: [line], at: '2026-11-14T10:00:20.000Z' }

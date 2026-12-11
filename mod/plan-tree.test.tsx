@@ -3,6 +3,7 @@ import { PANE, PLAN_FILE, PLAN_PATH, paneLines, setupPlanReplay, setupReplay } f
 import { ACCENT_COLOUR } from './pane'
 import { LEDGER_PATH, ROOT, SNAPSHOT_RUNNING, start } from './testing/band'
 import { POLL_MS } from './poll'
+import { HEAVY } from './testing/time'
 
 type Harness = Parameters<typeof paneLines>[0]
 type On = Parameters<typeof setupPlanReplay>[0]
@@ -46,12 +47,12 @@ const TWO_TRACERS = [
   '',
 ].join('\n')
 
-test('units appear nested under their tracer, in plan order, each with its task titles and ticked state', async ($, on) => {
+test('units appear nested under their tracer, in plan order, each with its task titles and ticked state', HEAVY, async ($, on) => {
   const lines = await showPlan($, on, TWO_TRACERS)
 
   expect(lines, 'the PLAN rows: each tracer, its units nested one step in, each unit\'s tasks under it in plan order, ✓ for ticked and ○ for unticked').toEqual([
     'PLAN     Tracer 1: Cart',
-    '           Tracer 1: Cart',
+    '           unit',
     '             ✓ Task 1: Add an item',
     '             ○ Task 2: Remove an item',
     '         Tracer 2: Checkout',
@@ -101,47 +102,47 @@ const ONE_UNIT_PER_STATE = [
 // The open unit is Done, with a record of its one task, so only it can read as unpublished (pull request not opened yet).
 const OPEN_UNIT_DONE = JSON.stringify({ unit: 'Done', plan: PLAN_PATH, tracer: 'Tracer 3: Done', branch: 'feat/done', base: 'main', baseSha: 'abc123', tasks: [{ title: 'Task 4: Built' }], commits: [] })
 
-test('each unit shows the state unitStates gives it: to do, hand-ticked, unpublished, published, accepted or legacy', async ($, on) => {
+test('each unit shows the state unitStates gives it: to do, hand-ticked, unpublished, published, accepted or legacy', HEAVY, async ($, on) => {
   const lines = await showPlan($, on, ONE_UNIT_PER_STATE, { '.pairingbuddy/run/unit.json': OPEN_UNIT_DONE })
 
   expect(lines, 'every unit row ends with the state unitStates gives that unit, each state shown once').toEqual([
     'PLAN     Tracer 1: Fresh',
-    '           Tracer 1: Fresh · to do',
+    '           unit · to do',
     '             ○ Task 1: Start',
     '         Tracer 2: Halfway',
-    '           Tracer 2: Halfway · hand-ticked',
+    '           unit · hand-ticked',
     '             ✓ Task 2: Ticked by hand',
     '             ○ Task 3: Still to do',
     '         Tracer 3: Done',
-    '           Tracer 3: Done · pull request not opened yet',
+    '           unit · pull request not opened yet',
     '             branch feat/done',
     '             base main',
     '             ✓ Task 4: Built',
     '         Tracer 4: Sent',
-    '           Tracer 4: Sent · published',
+    '           unit · published',
     '             PR https://github.com/acme/shop/pull/7',
     '             ✓ Task 5: Shipped',
     '         Tracer 5: Taken',
-    '           Tracer 5: Taken · accepted',
+    '           unit · accepted',
     '             ✓ Task 6: Old work',
     '         Tracer 6: Old',
-    '           Tracer 6: Old · legacy',
+    '           unit · legacy',
     '             ✓ Task 7: Before pb',
   ])
 })
 
 // Scenario S6 frames 03 and 07: while the publish run wrote a unit's pull request, the unit read "unpublished", a word that
 // says nothing of what happens. It says the pull request is being written.
-test('while the publish run writes the open unit\'s pull request, the unit says so in plain words', async ($, on) => {
+test('while the publish run writes the open unit\'s pull request, the unit says so in plain words', HEAVY, async ($, on) => {
   const { rig } = setupPlanReplay(on, ONE_UNIT_PER_STATE)
   rig.served.set(`${ROOT}/.pairingbuddy/run/unit.json`, OPEN_UNIT_DONE)
   rig.served.set(LEDGER_PATH, JSON.stringify({ ...SNAPSHOT_RUNNING, kind: 'publish', taskType: 'publish', stage: { ...SNAPSHOT_RUNNING.stage, name: 'pr-draft' }, stages: [] }))
   await start($)
   await rig.clock.advance(POLL_MS * 2)
 
-  const unitRow = planRows(await paneLines($)).find(line => line.includes('Tracer 3: Done ·'))
+  const unitRow = planRows(await paneLines($)).find(line => line.includes('unit ·') && line.includes('pull request'))
 
-  expect(unitRow).toBe('           Tracer 3: Done · writing the pull request')
+  expect(unitRow).toBe('           unit · writing the pull request')
 })
 
 const RECEIPT_DEPENDS_ON_PAY = [
@@ -163,7 +164,7 @@ const RECEIPT_DEPENDS_ON_PAY = [
   '',
 ].join('\n')
 
-test('a unit with a Depends on line shows the unit it is based on', async ($, on) => {
+test('a unit with a Depends on line shows the unit it is based on', HEAVY, async ($, on) => {
   const lines = await showPlan($, on, RECEIPT_DEPENDS_ON_PAY)
 
   expect(lines, 'the Receipt unit names Pay as its base on its own row under it, before its tasks; Pay, which depends on nothing, shows no base').toEqual([
@@ -189,7 +190,7 @@ const OPEN_UNIT_PAY = JSON.stringify({
   commits: ['1111111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', '2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'],
 })
 
-test('the open unit from unit.json shows its branch, base and the commits recorded for it', async ($, on) => {
+test('the open unit from unit.json shows its branch, base and the commits recorded for it', HEAVY, async ($, on) => {
   const lines = await showPlan($, on, RECEIPT_DEPENDS_ON_PAY, { '.pairingbuddy/run/unit.json': OPEN_UNIT_PAY })
 
   expect(lines, 'only the open unit, Pay, shows its branch, its base and each recorded commit by its short sha, before its tasks; Receipt shows none of them').toEqual([
@@ -208,7 +209,7 @@ test('the open unit from unit.json shows its branch, base and the commits record
 
 const unitRecordNaming = (unit: string, tracer: string) => JSON.stringify({ unit, plan: PLAN_PATH, tracer, branch: 'feat/pay', base: 'main', baseSha: 'abc1234def5678', tasks: [], commits: [] })
 
-test('a unit.json that names only a tracer shows its branch and base on the first unit under that tracer', async ($, on) => {
+test('a unit.json that names only a tracer shows its branch and base on the first unit under that tracer', HEAVY, async ($, on) => {
   const lines = await showPlan($, on, RECEIPT_DEPENDS_ON_PAY, { '.pairingbuddy/run/unit.json': unitRecordNaming('Checkout', 'Tracer 1: Checkout') })
 
   expect(lines, 'the record names no planned unit, so Pay, the first unit under its tracer, takes its branch and base; Receipt shows none').toEqual([
@@ -223,7 +224,7 @@ test('a unit.json that names only a tracer shows its branch and base on the firs
   ])
 })
 
-test('a unit.json that names neither a planned unit nor a planned tracer shows no branch or base on any unit', async ($, on) => {
+test('a unit.json that names neither a planned unit nor a planned tracer shows no branch or base on any unit', HEAVY, async ($, on) => {
   const lines = await showPlan($, on, RECEIPT_DEPENDS_ON_PAY, { '.pairingbuddy/run/unit.json': unitRecordNaming('Elsewhere', 'Tracer 9: Elsewhere') })
 
   expect(lines, 'the record matches no unit, so no unit takes its branch or base').toEqual([
@@ -255,7 +256,7 @@ const PAY_WITH_PR = [
   '',
 ].join('\n')
 
-test('a unit with a PR: line shows its PR link', async ($, on) => {
+test('a unit with a PR: line shows its PR link', HEAVY, async ($, on) => {
   const lines = await showPlan($, on, PAY_WITH_PR)
 
   expect(lines, 'Pay shows its PR link on its own row, before its tasks; Receipt, which has no PR: line, shows none').toEqual([
@@ -269,7 +270,7 @@ test('a unit with a PR: line shows its PR link', async ($, on) => {
 })
 
 // No unit.json yet, but the live run builds Receipt's task: the unit being built reads open, never to do.
-test('the unit holding the task the live run builds reads open, even before its unit record', async ($, on) => {
+test('the unit holding the task the live run builds reads open, even before its unit record', HEAVY, async ($, on) => {
   const { rig } = setupPlanReplay(on, PAY_WITH_PR)
   rig.served.set(LEDGER_PATH, JSON.stringify({ ...SNAPSHOT_RUNNING, task: 'Task 2: Send receipt', plan: { path: PLAN_PATH, title: 'Task 2: Send receipt' } }))
   await start($)
@@ -294,12 +295,12 @@ const PLAN_WITH_STRAY_TASK = [
   '',
 ].join('\n')
 
-test('when parsePlan reports problems, the view shows them instead of hiding them', async ($, on) => {
+test('when parsePlan reports problems, the view shows them instead of hiding them', HEAVY, async ($, on) => {
   const lines = await showPlan($, on, PLAN_WITH_STRAY_TASK)
 
   expect(lines, 'the well-formed Tracer 1 renders as a tree, then, after it, one row with the problem parsePlan reports for the stray task').toEqual([
     'PLAN     Tracer 1: Cart',
-    '           Tracer 1: Cart',
+    '           unit',
     '             ○ Task 1: Add an item',
     '         the task "Task 9: Stray" is not under a tracer',
   ])
@@ -317,12 +318,12 @@ const PLAN_WITH_HUMAN_TASK = [
 ].join('\n')
 
 // No unit.json is given and the plan has no PR: line or ticked task, so unitStates gives Launch `open`, which reads to do with no unit open; the task row alone differs.
-test('an unchecked [HUMAN] task shows as waiting on a person, with its title', async ($, on) => {
+test('an unchecked [HUMAN] task shows as waiting on a person, with its title', HEAVY, async ($, on) => {
   const lines = await showPlan($, on, PLAN_WITH_HUMAN_TASK)
 
   expect(lines, 'Launch has its task to do and no record; its unchecked [HUMAN] task keeps its title and its row ends with "waiting on a person"').toEqual([
     'PLAN     Tracer 1: Launch',
-    '           Tracer 1: Launch · to do',
+    '           unit · to do',
     '             ○ Task 1: [HUMAN] Approve the pricing page · waiting on a person',
   ])
 })
@@ -330,12 +331,12 @@ test('an unchecked [HUMAN] task shows as waiting on a person, with its title', a
 const PLAN_WITH_DONE_HUMAN_TASK = PLAN_WITH_HUMAN_TASK.replace('- [ ] Task 1', '- [x] Task 1')
 
 // Same plan as the waiting test with the box ticked; with no unit.json and no PR: line a fully ticked unit reads as legacy.
-test('a ticked [HUMAN] task no longer shows as waiting', async ($, on) => {
+test('a ticked [HUMAN] task no longer shows as waiting', HEAVY, async ($, on) => {
   const lines = await showPlan($, on, PLAN_WITH_DONE_HUMAN_TASK)
 
   expect(lines, 'the ticked [HUMAN] task keeps its title with a tick and no "waiting on a person" ending').toEqual([
     'PLAN     Tracer 1: Launch',
-    '           Tracer 1: Launch · legacy',
+    '           unit · legacy',
     '             ✓ Task 1: [HUMAN] Approve the pricing page',
   ])
 })
@@ -344,12 +345,12 @@ const PLAN_WITH_AGENT_TASK = PLAN_WITH_HUMAN_TASK.replace('[HUMAN] Approve the p
 
 // Same plan as the waiting test without the [HUMAN] marker; with no unit.json, PR: line or [HUMAN] task there is no state to tell, so the unit row is bare
 // and the task row is drawn unticked without "waiting on a person".
-test('an unchecked agent task is not shown as waiting on a person', async ($, on) => {
+test('an unchecked agent task is not shown as waiting on a person', HEAVY, async ($, on) => {
   const lines = await showPlan($, on, PLAN_WITH_AGENT_TASK)
 
   expect(lines, 'the unchecked agent task is drawn unticked with its title and no "waiting on a person" ending').toEqual([
     'PLAN     Tracer 1: Launch',
-    '           Tracer 1: Launch',
+    '           unit',
     '             ○ Task 1: Build the pricing page',
   ])
 })
@@ -368,10 +369,10 @@ async function showNoPlan($: Harness, on: On, extraFiles: Record<string, string>
   return paneLines($)
 }
 
-test('with no plan MD and no plan path in the ledger, the view renders a plain no-plan state and nothing else breaks', async ($, on) => {
+test('with no plan MD and no plan path in the ledger, the view renders a plain no-plan state and nothing else breaks', HEAVY, async ($, on) => {
   const lines = await showNoPlan($, on)
 
-  expect(lines.find(line => line.startsWith('STATUS')), 'the pane still draws the run\'s status row').toEqual('STATUS   ● working · write test scenarios')
+  expect(lines.find(line => line.startsWith('STATUS')), 'the pane still draws the run\'s status row').toEqual('STATUS   ● working')
   expect(lines.filter(line => line.startsWith('PLAN')), 'with no plan path in the ledger the pane draws no PLAN row and no tracer tree').toEqual([])
 })
 
@@ -385,7 +386,7 @@ const OPEN_UNIT_WITH_PR = JSON.stringify({
   pr: { url: 'https://github.com/acme/shop/pull/7' },
 })
 
-test('with an open unit in unit.json but no plan, the unit still shows its branch, base and PR link', async ($, on) => {
+test('with an open unit in unit.json but no plan, the unit still shows its branch, base and PR link', HEAVY, async ($, on) => {
   const lines = await showNoPlan($, on, { [UNIT_JSON]: OPEN_UNIT_WITH_PR })
 
   expect(planRows(lines), 'with no plan the pane still shows the open unit\'s branch, base and PR link, one row each, under the PLAN label').toEqual([
@@ -395,7 +396,7 @@ test('with an open unit in unit.json but no plan, the unit still shows its branc
   ])
 })
 
-test('with no ledger, unit or plan, the pane renders as before', async ($, on) => {
+test('with no ledger, unit or plan, the pane renders as before', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   await start($)
   await rig.clock.advance(POLL_MS * 2)
@@ -415,7 +416,7 @@ test('with no ledger, unit or plan, the pane renders as before', async ($, on) =
 })
 
 // "open" is the unit pb has open; a unit with boxes left that pb has not opened yet has its work to do.
-test('a unit with tasks left reads open only while it is the open unit, else to do', async ($, on) => {
+test('a unit with tasks left reads open only while it is the open unit, else to do', HEAVY, async ($, on) => {
   const lines = await showPlan($, on, RECEIPT_DEPENDS_ON_PAY, { '.pairingbuddy/run/unit.json': unitRecordNaming('Pay', 'Tracer 1: Checkout') })
 
   expect(lines.filter(line => /^ {11}\S/.test(line)), 'Pay is open; Receipt, which pb has not opened, is to do').toEqual([
@@ -425,7 +426,7 @@ test('a unit with tasks left reads open only while it is the open unit, else to 
 })
 
 // The live code run is building Task 2: its row is marked as STEPS marks the step running now.
-test('the task the live run is building is marked in progress, lit as the running step', async ($, on) => {
+test('the task the live run is building is marked in progress, lit as the running step', HEAVY, async ($, on) => {
   const { rig } = setupPlanReplay(on, TWO_TRACERS)
   rig.served.set(LEDGER_PATH, JSON.stringify({ ...SNAPSHOT_RUNNING, task: 'Task 2: Remove an item\n\nTake it out of the cart.', plan: { path: PLAN_PATH, title: 'Task 2: Remove an item' } }))
   await start($)
@@ -435,12 +436,12 @@ test('the task the live run is building is marked in progress, lit as the runnin
   const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
   const texts: any[] = await pane.findAll({ type: 'Text' })
   await pane.unmount()
-  const building = texts.find(node => String(node.text ?? '').includes('▸ Task 2: Remove an item'))
+  const building = texts.find(node => String(node.text ?? '').includes('▸ Task 2'))
 
-  expect(lines.slice(1, 4), 'Task 2 reads ▸, as the running step does; Task 4, not started, keeps ○').toEqual([
-    '           Tracer 1: Cart',
+  expect(lines.slice(1, 4), 'Task 2 reads ▸, as the running step does, by its id alone (GOAL has its title); Task 4, not started, keeps ○').toEqual([
+    '           unit',
     '             ✓ Task 1: Add an item',
-    '             ▸ Task 2: Remove an item',
+    '             ▸ Task 2',
   ])
   expect(lines.at(-1)).toBe('             ○ Task 4: Send receipt')
   expect(building?.props, 'in the accent, bold, as STEPS draws its ▸ line').toMatchObject({ color: ACCENT_COLOUR, bold: true })
@@ -450,7 +451,7 @@ const BUILD_THEN_HUMAN = PLAN_WITH_HUMAN_TASK.replace('- [ ] Task 1: [HUMAN] App
 
 // A person's task waits on them only once the plan reaches it; before that it still reads as a person's work, lit alike, so
 // every [HUMAN] task ahead stands out, not only the first.
-test('a [HUMAN] task behind an unticked task needs a person, lit in the warning colour, and is not yet waited on', async ($, on) => {
+test('a [HUMAN] task behind an unticked task needs a person, lit in the warning colour, and is not yet waited on', HEAVY, async ($, on) => {
   const lines = await showPlan($, on, BUILD_THEN_HUMAN)
   const pane = await $.ui.mount({ ...PANE, surface: 'terminal' })
   const texts: any[] = await pane.findAll({ type: 'Text' })
@@ -465,7 +466,7 @@ test('a [HUMAN] task behind an unticked task needs a person, lit in the warning 
 })
 
 // A narrow pane cuts a task's title, never the words that say what it waits on.
-test('in a narrow pane a [HUMAN] task keeps "waiting on a person" and its title is cut with …', async ($, on) => {
+test('in a narrow pane a [HUMAN] task keeps "waiting on a person" and its title is cut with …', HEAVY, async ($, on) => {
   const { rig } = setupPlanReplay(on, PLAN_WITH_HUMAN_TASK)
   await start($)
   await rig.clock.advance(POLL_MS * 2)
@@ -478,7 +479,7 @@ test('in a narrow pane a [HUMAN] task keeps "waiting on a person" and its title 
 const LONG_UNIT_NAMES = RECEIPT_DEPENDS_ON_PAY.replace('#### PR: Receipt', '#### PR: Receipt by email, text message and a printed copy')
   .replace('Depends on: Pay', '')
 
-test('in a narrow pane a unit row keeps its state and its name is cut with …', async ($, on) => {
+test('in a narrow pane a unit row keeps its state and its name is cut with …', HEAVY, async ($, on) => {
   const { rig } = setupPlanReplay(on, LONG_UNIT_NAMES)
   rig.served.set(`${ROOT}/.pairingbuddy/run/unit.json`, unitRecordNaming('Pay', 'Tracer 1: Checkout'))
   await start($)
@@ -491,7 +492,7 @@ test('in a narrow pane a unit row keeps its state and its name is cut with …',
 
 // The real plan's tracers are long ("T0: Live probes — Every untested platform assumption has a recorded result"): at 60
 // columns the row ran past the width and the renderer cut it mid-word.
-test('in a narrow pane a tracer row is cut at a word, marked by …, as unit and task rows are', async ($, on) => {
+test('in a narrow pane a tracer row is cut at a word, marked by …, as unit and task rows are', HEAVY, async ($, on) => {
   const { rig } = setupPlanReplay(on, TWO_TRACERS.replace('### Tracer 2: Checkout', '### Tracer 2: Checkout — Every order is paid for and gets its receipt'))
   await start($)
   await rig.clock.advance(POLL_MS * 2)

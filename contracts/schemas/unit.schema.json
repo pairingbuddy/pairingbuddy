@@ -39,11 +39,13 @@
           "answer": { "description": "The human's answer, from pb human answer, which /pb-questions runs; the question then no longer counts as open.", "type": "string", "minLength": 1 },
           "answeredAt": { "type": "string" },
           "settled": { "description": "How the session settled the answer at the next task boundary: rework (a rework task was added to the plan) or keep (it only guides the work to come).", "enum": ["rework", "keep"] },
-          "rework": { "description": "The title of the rework task a settled-as-rework answer added to the plan.", "type": "string" }
+          "rework": { "description": "The title of the rework task a settled-as-rework answer added to the plan.", "type": "string" },
+          "asked": { "description": "How often the doubt was raised: a later doubt from the same gate and task that names the same code, or is in nearly the same words, joins it instead of adding a question. Absent means once.", "type": "integer", "minimum": 2 },
+          "notes": { "description": "The words each repeat of the doubt was raised in, its step first, at most 5.", "type": "array", "maxItems": 5, "items": { "type": "string" } },
+          "likelySettled": { "description": "The task that raised it ended with its full suite passing, so the question is probably settled. It is still open: the human closes it, at once with the others (pb human dismiss). Absent means not known.", "const": true }
         }
       }
     },
-    "questionsMore": { "description": "How many more deferred doubts came past the 20 kept in full; their text stays in the kept runs' gate records. May be absent (none).", "type": "integer", "minimum": 1 },
     "curated": {
       "description": "How the curating-guidance skill carried the guidance over before the next task's run opened (pb guidance record): mode auto when nobody was asked, human when the human approved, the entries kept and dropped, and a doubt left for the human. pb run open moves it onto the run's ledger and adds the doubt to questions. May be absent.",
       "type": "object",
@@ -75,6 +77,15 @@
             "type": ["object", "null"],
             "required": ["passed", "head"],
             "properties": { "passed": { "type": "boolean" }, "head": { "type": ["string", "null"] } }
+          },
+          "family": {
+            "description": "A bug fix's family, from its standing scenarios: the other places the same mechanism can fail, each tested too, or why none was found (none). Null when the scenarios named no family. May be absent.",
+            "type": ["object", "null"],
+            "required": ["members"],
+            "properties": {
+              "members": { "type": "array", "items": { "type": "object", "required": ["site", "why"], "properties": { "site": { "type": "string" }, "why": { "type": "string" } } } },
+              "none": { "type": "string" }
+            }
           }
         }
       }

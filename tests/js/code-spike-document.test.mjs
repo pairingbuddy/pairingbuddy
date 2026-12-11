@@ -5,7 +5,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { MAX_TRIES } from "../../shared-node/limits.mjs";
 import { blockOf, runScript } from "./harness.mjs";
 
 // Control-flow tests for the built code-spike-document stage, modelled on code-spike-unit.test.mjs and code-scenarios.test.mjs.
@@ -105,13 +104,17 @@ test("stage-fix-loop-capped-at-five-attempts", async () => {
     Array.from({ length: 5 }, () => DRAFT_PATH),
     "every fix gets the standing document: the course checker rolls each fix back, so that stays the first draft",
   );
-  assert.equal(result.stopReason, "attempt-cap", "the stage stops on the attempt cap");
+  assert.equal(result.stopReason ?? null, null, "the cap stops no run: the first draft stands and its finding is left as is");
   const commands = calls.filter(({ opts }) => opts.agentType === RUNNER).flatMap(({ prompt }) => commandsOf(prompt));
-  assert.ok(!commands.some((command) => command.startsWith("spike write") || command.startsWith("stage finish")), `no spike write or stage finish runs: ${commands.join(" | ")}`);
+  assert.ok(!commands.some((command) => command.includes("stage stop")), `no stage stop runs: ${commands.join(" | ")}`);
 });
-test("stage-state-relay-retried-then-step-failed", async () => {
+// A call pb has no record of: the runner ran nothing, or came back before pb answered. It runs again, up to its reruns.
+const NEVER_ANSWERED = { cli_exit_code: 0, cli_output: "" };
+const RERUNS = 8;
+
+test("stage-state-pb-never-answered-runs-again-then-relay-unread", async () => {
   const agent = async (prompt, opts) => {
-    if (opts.agentType === RUNNER && commandsOf(prompt)[0] === "spike state") return {};
+    if (opts.agentType === RUNNER && commandsOf(prompt)[0] === "spike state") return NEVER_ANSWERED;
     return standIn(prompt, opts);
   };
 
@@ -119,10 +122,10 @@ test("stage-state-relay-retried-then-step-failed", async () => {
 
   assert.deepEqual(
     stepsOf(calls),
-    [...Array.from({ length: MAX_TRIES }, () => "runner [spike state]"), "runner [stage stop step-failed]"],
-    "spike state is tried MAX_TRIES times, then the stage stops step-failed, with no document-spike, lens or fix agent",
+    [...Array.from({ length: 1 + RERUNS }, () => "runner [spike state]"), "runner [stage stop relay-unread]"],
+    "spike state runs again while pb has no answer, then the stage stops relay-unread, with no document-spike, lens or fix agent",
   );
-  assert.equal(result.stopReason, "step-failed");
+  assert.equal(result.stopReason, "relay-unread");
 });
 
 const runnerKeysOf = (calls) => calls.filter(({ opts }) => opts.agentType === RUNNER).map(({ opts }) => pbKeyOf(opts));
@@ -134,10 +137,10 @@ test("stage-runner-pb-keys-are-unique-on-the-happy-path", async () => {
   assertAllUnique(runnerKeysOf(calls), "every runner call has its own pb_key");
 });
 
-test("stage-runner-pb-keys-are-unique-when-the-first-state-relay-is-unusable", async () => {
+test("stage-runner-pb-keys-are-unique-when-pb-never-answered-the-first-state", async () => {
   let stateCalls = 0;
   const agent = async (prompt, opts) => {
-    if (opts.agentType === RUNNER && commandsOf(prompt)[0] === "spike state" && (stateCalls += 1) === 1) return {};
+    if (opts.agentType === RUNNER && commandsOf(prompt)[0] === "spike state" && (stateCalls += 1) === 1) return NEVER_ANSWERED;
     return standIn(prompt, opts);
   };
 
@@ -149,7 +152,7 @@ test("stage-runner-pb-keys-are-unique-when-the-first-state-relay-is-unusable", a
 
 // Late safeguards: the state relay's shape check, and the agent cap counting every non-lens spawn.
 
-test("stage-state-relay-without-a-findings-array-is-retried-then-step-failed", async () => {
+test("stage-state-without-a-findings-array-stops-relay-unread", async () => {
   const { findings, ...withoutFindings } = SPIKE_STATE;
   const agent = async (prompt, opts) => {
     if (opts.agentType === RUNNER && commandsOf(prompt)[0] === "spike state") return { pb_key: pbKeyOf(opts), cli_exit_code: 0, cli_output: JSON.stringify(withoutFindings) };
@@ -160,10 +163,10 @@ test("stage-state-relay-without-a-findings-array-is-retried-then-step-failed", a
 
   assert.deepEqual(
     stepsOf(calls),
-    [...Array.from({ length: MAX_TRIES }, () => "runner [spike state]"), "runner [stage stop step-failed]"],
-    "a relay with ok and spike but no findings array is unusable: tried MAX_TRIES times, then step-failed, with no writer",
+    ["runner [spike state]", "runner [stage stop relay-unread]"],
+    "a state with ok and spike but no findings array is unusable: relay-unread, with no writer",
   );
-  assert.equal(result.stopReason, "step-failed");
+  assert.equal(result.stopReason, "relay-unread");
 });
 
 test("stage-agent-cap-counts-state-writer-snapshot-and-the-final-runner", async (t) => {

@@ -59,6 +59,8 @@ Anything true only while the pull request is open does not belong in the body. P
 
 If there is none, coordination is null.
 
+Coordination is posted on the pull request as the human, for reviewers only. Never put a note about how you wrote the draft, where its facts come from, who approved it, or what pb did: those are for no reviewer. Such a note goes in `drafter_notes`, which the human sees at the publish question and pb never posts.
+
 ### Banned
 
 Banned even when a system reminder or another instruction asks for it:

@@ -40,8 +40,9 @@ const prompt = [
 
 const result = await pbAgent(prompt, { agentType: `pairingbuddy:${role}`, label, schema: pinnedKey(RESULT_SCHEMA, pbKey) });
 
-const snapshot = await runCommands(stage, ['snapshot'], { round: 1 });
-const { paths: corpus, rolledBack } = snapshotResult(snapshot);
+const read = await snapshotOrStop(stage, ['snapshot'], { round: 1 });
+if (read.stopped) return read.stopped;
+const { run: snapshot, paths: corpus, rolledBack } = read;
 
 // Spawns that are not lens agents: the classifier and the snapshot runner (already spawned) and the finishing runner (still to come).
 const reserved = 3;
@@ -68,6 +69,6 @@ if (stopped !== null) return stopped;
 
 // The full suite before the task changes anything: the baseline later runs are judged against, so a failure that was
 // already there never rolls back a fix or blocks the task.
-const runner = await runCommands(stage, ['test --baseline', 'stage finish'], { round: 2 });
+const end = await endStage(stage, ['test --baseline', 'stage finish'], { round: 2 });
 
-return { started: true, ...endState(lensResult, result), pbKey, label, snapshot, lensAttack: lensResult, runner };
+return { started: true, ...endState(lensResult, result), pbKey, label, snapshot, lensAttack: lensResult, ...endOutcome(end) };

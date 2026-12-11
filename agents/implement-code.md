@@ -51,6 +51,7 @@ Also reads `.pairingbuddy/test-config.json`:
       "run_args": ["array of strings appended after test path"],
       "failure_exit_codes": ["optional array of integers (exit codes that count as RED, default [1])"],
       "selector_template": ["optional array of strings (argument words that select one test, naming {test_function} and optionally {test_file})"],
+      "files_form": "optional string: list, file or suite (how the runner takes several test files; read from selector_template when omitted)",
       "timeout_seconds": "optional number (pb test kills the process group after this long, default 540)"
     }
   },
@@ -115,7 +116,7 @@ If a test doesn't pass after implementation:
 
 ### File Creation Restrictions
 
-With a `<paths>` block: change only production code within `source_directory`. Your StructuredOutput return is the output, captured by the tap as an artifact.
+With a `<paths>` block: change only production code within `source_directory`. List every file you change in `files_changed`: pb commits only what is listed, and puts any other change away (kept under a rollback ref, never committed). Your StructuredOutput return is the output, captured by the tap as an artifact.
 
 **You may ONLY write to:**
 - Production code files within `source_directory` from `test-config.json`

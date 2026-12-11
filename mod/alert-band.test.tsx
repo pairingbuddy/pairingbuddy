@@ -5,19 +5,24 @@ import { BAND, NEEDS_YOU_LEAD, STOPPED_LEAD, bandSays, bandTexts, engine, start,
 import { alertEngine, cleared, needingHuman, sameEventPolledThenNewEvent, stopped } from './testing/alert'
 import { PANE } from './testing/replay'
 import { POLL_MS } from './poll'
+import { HEAVY } from './testing/time'
 
-// Live check of --gate-boot-parse: the band read "✗ STOPPED · opened details" while the pane said why. The band says why too.
-test('band-gives-the-stop-reason-once-the-pane-opened', async ($, on) => {
-  alertEngine(on, { ledger: stopped(), open: 'ok' })
+// One fact in one place: once the alert opened the pane, the stop and why are on the pane's bar, and the band does not
+// repeat them; once the person closes the pane, the band leads with them again (it never said "opened details").
+test('band-gives-the-stop-reason-once-the-pane-closes-and-leaves-it-to-the-pane-while-shown', HEAVY, async ($, on) => {
+  const run = alertEngine(on, { ledger: stopped(), open: 'ok' })
   await start($)
 
+  const whileShown = await bandTexts($)
+  run.shown.clear()
   const shown = await bandTexts($)
 
-  expect(shown[0], `the band leads with the stop and why once the pane is placed: ${JSON.stringify(shown)}`).toBe(STOPPED_LEAD)
-  expect(shown.some(text => text.includes('opened details')), `no "opened details": ${JSON.stringify(shown)}`).toBe(false)
+  expect(whileShown.some(text => text.includes('STOPPED')), `the pane's bar has the stop: ${JSON.stringify(whileShown)}`).toBe(false)
+  expect(shown[0], `the band leads with the stop and why once the pane is closed: ${JSON.stringify(shown)}`).toBe(STOPPED_LEAD)
+  expect([...whileShown, ...shown].some(text => text.includes('opened details')), 'no "opened details"').toBe(false)
 })
 
-test('band-shows-needs-you-without-opened-when-pane-unseated', async ($, on) => {
+test('band-shows-needs-you-without-opened-when-pane-unseated', HEAVY, async ($, on) => {
   // The `open: 'not-placed'` answer stands in for a pane that could not seat, so the band carries the alert alone.
   alertEngine(on, { ledger: stopped({ code: 'step-failed' }), open: 'not-placed' })
   await start($)
@@ -28,17 +33,20 @@ test('band-shows-needs-you-without-opened-when-pane-unseated', async ($, on) => 
   expect(shown.some(text => text.includes('opened details')), `the band never claims "opened details" when the pane did not seat: ${JSON.stringify(shown)}`).toBe(false)
 })
 
-test('band-for-stop-and-for-needs-human: needs human, placed', async ($, on) => {
-  // The stop's band is band-gives-the-stop-reason-once-the-pane-opened; this is the needsHuman kind, placed: the band says what it needs.
-  alertEngine(on, { ledger: needingHuman({ gate: 'G:task-end' }), open: 'ok' })
+test('band-for-stop-and-for-needs-human: needs human, placed', HEAVY, async ($, on) => {
+  // The stop's case is the test above; this is the needsHuman kind, placed: the pane says what it needs, then the band once closed.
+  const run = alertEngine(on, { ledger: needingHuman({ gate: 'G:task-end' }), open: 'ok' })
   await start($)
 
+  const whileShown = await bandTexts($)
+  run.shown.clear()
   const shown = await bandTexts($)
 
-  expect(shown[0], `the band leads with what the gate needs, also once the pane is placed: ${JSON.stringify(shown)}`).toBe(NEEDS_YOU_LEAD)
+  expect(whileShown.some(text => text.includes('WAITING FOR YOU')), `the pane's bar has it: ${JSON.stringify(whileShown)}`).toBe(false)
+  expect(shown[0], `the band leads with what the gate needs once the pane is closed: ${JSON.stringify(shown)}`).toBe(NEEDS_YOU_LEAD)
 })
 
-test('band-for-stop-and-for-needs-human: needs human, unseated', async ($, on) => {
+test('band-for-stop-and-for-needs-human: needs human, unseated', HEAVY, async ($, on) => {
   alertEngine(on, { ledger: needingHuman({ gate: 'G:task-end' }), open: 'not-placed' })
   await start($)
 
@@ -49,12 +57,14 @@ test('band-for-stop-and-for-needs-human: needs human, unseated', async ($, on) =
   expect(shown.some(text => text.includes('opened details')), `the band never claims "opened details" when the pane did not seat: ${JSON.stringify(shown)}`).toBe(false)
 })
 
-test('band-clears-when-event-clears', async ($, on) => {
+test('band-clears-when-event-clears', HEAVY, async ($, on) => {
   const clock = mock.clock(on, { now: 0 })
   const run = alertEngine(on, { open: 'ok' })
   await start($)
   run.serve(stopped({ code: 'step-failed' }))
   await clock.advance(POLL_MS)
+  // The person closed the pane the alert opened, so the band carries the run.
+  run.shown.clear()
   // A wide terminal, so the calm band has room to show its needs-you segment.
   const alerting = await bandTexts($, { bodyColumns: 200 })
   run.serve(cleared())
@@ -67,7 +77,7 @@ test('band-clears-when-event-clears', async ($, on) => {
   expect(shown[0], `the band leads with the working step again: ${JSON.stringify(shown)}`).toBe('● write test scenarios')
 })
 
-test('ui-open-not-placed-band-still-alerts', async ($, on) => {
+test('ui-open-not-placed-band-still-alerts', HEAVY, async ($, on) => {
   const run = alertEngine(on, { ledger: stopped({ code: 'step-failed' }), open: 'not-placed' })
   await start($)
 
@@ -81,7 +91,7 @@ test('ui-open-not-placed-band-still-alerts', async ($, on) => {
 })
 
 for (const open of ['reject', 'throw'] as const) {
-  test(`ui-open-rejects-does-not-break-alert: ${open}`, async ($, on) => {
+  test(`ui-open-rejects-does-not-break-alert: ${open}`, HEAVY, async ($, on) => {
     const clock = mock.clock(on, { now: 0 })
     const run = alertEngine(on, { open })
     await start($)
@@ -106,7 +116,7 @@ for (const open of ['reject', 'throw'] as const) {
   })
 }
 
-test('not-placed-open-not-retried-every-poll', async ($, on) => {
+test('not-placed-open-not-retried-every-poll', HEAVY, async ($, on) => {
   const clock = mock.clock(on, { now: 0 })
   const run = alertEngine(on, { open: 'not-placed' })
   await start($)
@@ -117,7 +127,7 @@ test('not-placed-open-not-retried-every-poll', async ($, on) => {
   expect(opened.total, 'the poll kept running through the earlier polls, so a new event still opens the pane').toBe(2)
 })
 
-test('pane-names-stop-by-plain-name', async ($, on) => {
+test('pane-names-stop-by-plain-name', HEAVY, async ($, on) => {
   const code = 'commit-failed'
   const reason = 'git commit exited 1: hook rejected the message'
   engine(on, stopped({ code, reason }))

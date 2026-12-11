@@ -15,8 +15,9 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { readLedger, writeLedger } from "../../shared-node/ledger.mjs";
+import { readRun } from "../../shared-node/next-action.mjs";
 import { COMMIT_FAILED, HUMAN_STOPPED } from "../../shared-node/verbs.mjs";
-import { followUnitOpen, makeRepo as makeRepoWithRemote, recordCleanLensReturns } from "./cli-repo-fixture.mjs";
+import { followUnitOpen, ignorePlan, makeRepo as makeRepoWithRemote, recordCleanLensReturns } from "./cli-repo-fixture.mjs";
 import { readUnitRecord, unitFile } from "./publish-fixture.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
@@ -51,7 +52,8 @@ const FINISHED = {
 };
 
 // configGlobs: the config_globs written to git-config.json; a config_change task may end only on files they cover.
-function makeRepo({ ledger = FINISHED, tracked = {}, ignored = ".pairingbuddy/\n", configGlobs = ["**"] } = {}) {
+// untracked: files written after the seed commit, git ignoring each (a plan lives so, as docs/plans/ does).
+function makeRepo({ ledger = FINISHED, tracked = {}, untracked = {}, ignored = ".pairingbuddy/\n", configGlobs = ["**"] } = {}) {
   const dir = makeDir("pb-task-end-");
   git(dir, "init", "-q", "-b", "feature");
   git(dir, "config", "user.name", "Test");
@@ -60,8 +62,10 @@ function makeRepo({ ledger = FINISHED, tracked = {}, ignored = ".pairingbuddy/\n
   writeFileSync(join(dir, "a.txt"), "a\n");
   writeFileSync(join(dir, "fake.mjs"), "");
   for (const [path, text] of Object.entries(tracked)) writeFileSync(join(dir, path), text);
+  for (const path of Object.keys(untracked)) writeFileSync(join(dir, ".gitignore"), `${readFileSync(join(dir, ".gitignore"), "utf8")}${path}\n`);
   git(dir, "add", "-A");
   git(dir, "commit", "-q", "-m", "seed");
+  for (const [path, text] of Object.entries(untracked)) writeFileSync(join(dir, path), text);
   const taskDir = join(dir, ".pairingbuddy", "run", "task");
   mkdirSync(join(taskDir, "artifacts"), { recursive: true });
   writeFileSync(join(dir, ".pairingbuddy", "run", ".gitignore"), "*\n");
@@ -130,23 +134,23 @@ describe("tests the human cut", IN_PARALLEL, () => {
   });
 });
 
-describe("tests kept with no human to ask", IN_PARALLEL, () => {
+describe("tests kept as regression guards", IN_PARALLEL, () => {
   test("the end names each test pb kept as a regression guard, as a decision left to a person", () => {
     const perTest = { "already-there": { covered: { done: true, after: null, guard: "no-human" } }, "covered-early": { covered: { done: true, after: { test_id: "first", sha: "abc" } } } };
     const repo = makeRepo({ ledger: { ...FINISHED, tests: { perTest } } });
 
     const printed = ok(repo);
 
-    assert.deepEqual(printed.guards, [{ id: "already-there", reason: "it passed before any code twice, and no human was there to decide" }]);
+    assert.deepEqual(printed.guards, [{ id: "already-there", reason: "it passed before any code twice, so pb kept it as a regression guard: cut it if it checks nothing new" }]);
   });
 
-  test("a guard the human chose is named as their choice, not as nobody's", () => {
-    const perTest = { "kept-by-you": { covered: { done: true, after: null, guard: "human" } } };
+  test("a test covered by existing tests is named with them, since nothing was written for it", () => {
+    const perTest = { "already-checked": { covered: { done: true, after: null, guard: "existing", existing: [{ test_file: "tests/a.test.js", test_function: "keeps the total" }], reason: "no new behaviour" } } };
     const repo = makeRepo({ ledger: { ...FINISHED, tests: { perTest } } });
 
     const printed = ok(repo);
 
-    assert.deepEqual(printed.guards, [{ id: "kept-by-you", reason: "kept as a regression guard: your choice, after its stop showed it passed before any code" }]);
+    assert.deepEqual(printed.guards, [{ id: "already-checked", reason: "nothing to write: existing tests already cover it (keeps the total in tests/a.test.js), and pb ran them" }]);
   });
 });
 
@@ -270,28 +274,85 @@ describe("what the ledger recorded must still stand", IN_PARALLEL, () => {
 
   const greenRun = (head, over = {}) => ({ stage: NET, attempt: 1, passed: true, red: false, runs: [], head, ...over });
 
-  test("a commit after the green run is refused, naming both, what a human can type, and nothing moves", () => {
+  // The stage already went again once for a moved HEAD, so a second move is the human's.
+  const SENT_BACK_ONCE = [{ from: "task end", to: NET, seq: 0 }];
+
+  test("a commit after the green run of a stage already sent back is refused, naming both, what a human can type, and nothing moves", () => {
     const repo = makeRepo();
     const tested = headOf(repo);
-    withLedger(repo, { tests: { full: greenRun(tested) } });
+    withLedger(repo, { tests: { full: greenRun(tested) }, sentBack: SENT_BACK_ONCE });
     const moved = committed(repo);
+    const before = readFileSync(repo.ledgerPath, "utf8");
 
     const result = taskEnd(repo);
 
     assertRefused(result, new RegExp(`${tested}.*${moved}`));
     assert.match(result.stderr, /test --full/);
+    assert.equal(readFileSync(repo.ledgerPath, "utf8"), before, "the ledger is not touched");
     assertRunKept(repo);
   });
 
   test("the suite a human re-runs on the new HEAD lets the task end", () => {
     const repo = makeRepo({ ledger: FINISHED });
-    withLedger(repo, { tests: { full: greenRun(headOf(repo)) } });
+    withLedger(repo, { tests: { full: greenRun(headOf(repo)) }, sentBack: SENT_BACK_ONCE });
     committed(repo);
     assertRefused(taskEnd(repo), /test --full/);
 
     assert.equal(pb(repo, "test", "--full").status, 0);
 
     ok(repo);
+  });
+
+  // The suite ran on changes not yet committed, and the commit after it holds exactly those: the run proved HEAD's tree.
+  test("a commit of exactly the tree the green run tested keeps that run", () => {
+    const repo = makeRepo({ ledger: FINISHED });
+    writeFileSync(join(repo.dir, "a.txt"), "tested before the commit\n");
+    assert.equal(pb(repo, "test", "--full").status, 0);
+    git(repo.dir, "commit", "-q", "-am", "the change the suite ran on");
+
+    ok(repo);
+  });
+
+  // A change the suite never saw: the stage that runs it goes again, once, so the workflow proves HEAD with no human.
+  test("a change after the green run sends the run back to the safety-net stage once", () => {
+    const repo = makeRepo();
+    withLedger(repo, { tests: { full: greenRun(headOf(repo)) } });
+    committed(repo);
+
+    const result = taskEnd(repo);
+
+    assertRefused(result, /sent back to the safety-net review/);
+    assert.doesNotMatch(result.stderr, /ask the human/);
+    const ledger = repo.ledger();
+    assert.equal(ledger.stages.find(({ name }) => name === NET).status, "redo");
+    assert.equal(ledger.gates[GATE], undefined, "G:task-end comes due again");
+    assert.deepEqual(ledger.sentBack.map(({ from, to }) => ({ from, to })), [{ from: "task end", to: NET }]);
+    assertRunKept(repo);
+  });
+
+  test("after the send-back, the next action starts the safety-net stage again", () => {
+    const repo = makeRepo();
+    withLedger(repo, { tests: { full: greenRun(headOf(repo)) } });
+    committed(repo);
+    assertRefused(taskEnd(repo), /sent back/);
+
+    const status = pb(repo, "status", "--action");
+
+    assert.equal(status.status, 0, status.stderr);
+    const { action } = JSON.parse(status.stdout);
+    assert.match(action, /Start the workflow pairingbuddy:code-safety-net by name/);
+    assert.match(action, /"attempt":2/);
+  });
+
+  test("a task end refusal that sends the run back keeps nothing: status names the stage, and the views do not wait", () => {
+    const repo = makeRepo();
+    withLedger(repo, { tests: { full: greenRun(headOf(repo)) } });
+    committed(repo);
+  
+    assertRefused(taskEnd(repo), /sent back/);
+  
+    assert.equal(existsSync(join(repo.dir, ".pairingbuddy", "run", "human-wait.json")), false, "no refusal is kept");
+    assert.equal(readRun(ROOT, repo.dir).humanHolds, false);
   });
 
   test("a failed run on the current HEAD is refused", () => {
@@ -307,6 +368,29 @@ describe("what the ledger recorded must still stand", IN_PARALLEL, () => {
     withLedger(repo, { tests: { full: greenRun(headOf(repo)) } });
 
     ok(repo);
+  });
+
+  // The session cannot tell whether committing a leftover is safe; pb can, from the tree the green run recorded.
+  test("a dirty tree the green run ran on says committing it keeps the run", () => {
+    const repo = makeRepo({ ledger: FINISHED });
+    writeFileSync(join(repo.dir, "a.txt"), "left uncommitted\n");
+    assert.equal(pb(repo, "test", "--full").status, 0);
+
+    const result = taskEnd(repo);
+
+    assertRefused(result, /a\.txt/);
+    assert.match(result.stderr, /The full suite ran on these changes, so committing them keeps its green run/);
+  });
+
+  test("a dirty tree the green run did not run on says nothing about keeping the run", () => {
+    const repo = makeRepo({ ledger: FINISHED });
+    assert.equal(pb(repo, "test", "--full").status, 0);
+    writeFileSync(join(repo.dir, "a.txt"), "changed after the run\n");
+
+    const result = taskEnd(repo);
+
+    assertRefused(result, /a\.txt/);
+    assert.doesNotMatch(result.stderr, /keeps its green run/);
   });
 
   test("the commit check comes before the dirty tree, so a reset is named first", () => {
@@ -408,7 +492,9 @@ const TITLE = "Task 2: The second task";
 const PLAN_TEXT = ["# Plan", "", "- [x] **Task 1: The first task**", "", "  **Goal:** done.", "", `- [ ] **${TITLE}**`, "", "- [ ] **Task 3: The third task**", ""].join("\n");
 const planLedger = (title = TITLE, path = PLAN_PATH) => ({ ...FINISHED, plan: { path, title } });
 const planOf = (repo) => readFileSync(join(repo.dir, PLAN_PATH), "utf8");
-const untouchedPlanRepo = (ledger = planLedger(), text = PLAN_TEXT) => makeRepo({ ledger, tracked: { [PLAN_PATH]: text } });
+// The plan is the human's working document, which git does not track (as docs/plans/ in pb's own repo).
+const untouchedPlanRepo = (ledger = planLedger(), text = PLAN_TEXT) => makeRepo({ ledger, untracked: { [PLAN_PATH]: text } });
+const status = (repo) => git(repo.dir, "status", "--porcelain", "--untracked-files=all");
 
 describe("the plan checkbox", IN_PARALLEL, () => {
   test("the box with this title is ticked, and nothing else in the plan changes", () => {
@@ -450,7 +536,7 @@ describe("the plan checkbox", IN_PARALLEL, () => {
   });
 
   test("no plan writes nothing about one", () => {
-    const repo = makeRepo({ tracked: { [PLAN_PATH]: PLAN_TEXT } });
+    const repo = makeRepo({ untracked: { [PLAN_PATH]: PLAN_TEXT } });
 
     const printed = ok(repo);
 
@@ -629,9 +715,8 @@ describe("the task record carries the task ledger", IN_PARALLEL, () => {
     const run = pb(repo, "run", "open", "--kind", "code");
     assert.equal(run.status, 0, `run open: ${run.stderr}`);
     if (plan) {
+      ignorePlan(repo.dir, PLAN_PATH);
       writeFileSync(join(repo.dir, PLAN_PATH), `- [ ] **${plan.title}**\n`);
-      git(repo.dir, "add", PLAN_PATH);
-      git(repo.dir, "commit", "-q", "-m", "docs: add the plan");
     }
     const head = git(repo.dir, "rev-parse", "HEAD");
     const configText = readFileSync(join(repo.dir, ".pairingbuddy", "test-config.json"), "utf8");
@@ -702,6 +787,31 @@ describe("the task record carries the task ledger", IN_PARALLEL, () => {
     assert.equal(git(repo.rootDir, "branch", "--show-current"), "main", "the root is still on main");
   });
 
+  test("task-end-with-the-suite-green-marks-the-task's-open-questions-probably-settled", () => {
+    const { repo } = finishedTaskInUnit({ task: "Task A" });
+    const asked = (task, ambiguity) => ({ gate: "G:task-end", task, step: "a reviewer", ambiguity });
+    writeFileSync(unitFile(repo), JSON.stringify({ ...readUnitRecord(repo), questions: [asked("Task A", "Doubt one?"), asked("Task B", "Doubt two?")] }));
+
+    ok(repo);
+
+    assert.deepEqual(readUnitRecord(repo).questions.map((q) => q.likelySettled === true), [true, false]);
+  });
+
+  // Scenario: fix-twice. The task record keeps a bug fix's family, so the pull request can name it.
+  test("task-end-record-carries-a-bug-fix's-family", () => {
+    const { repo } = finishedTaskInUnit();
+    const artifacts = join(repo.dir, ".pairingbuddy", "run", "task", "artifacts");
+    mkdirSync(artifacts, { recursive: true });
+    const key = "code-scenarios.enumerate-scenarios-and-test-cases.-.r1.a1";
+    const family = [{ site: "the rename verb", why: "it trims the name the same way", test_case_ids: ["c2"] }];
+    writeFileSync(join(artifacts, `${key}.json`), JSON.stringify({ pb_key: key, ambiguity: "", notes: "", scenarios: [], family }));
+
+    ok(repo);
+
+    const [record] = readUnitRecord(repo).tasks;
+    assert.deepEqual(record.family, { members: [{ site: "the rename verb", why: "it trims the name the same way" }] });
+  });
+
   test("task-end-record-title-is-task-text-without-plan", () => {
     const { repo } = finishedTaskInUnit({ task: "Task A" });
 
@@ -733,4 +843,113 @@ test("next-action-after-refactoring-task-end-is-publish-run", () => {
   const { action } = JSON.parse(pb(repo, "status", "--action").stdout);
 
   assert.match(action, /run open --kind publish/, "after a refactoring task ends, the next action opens the publish run");
+});
+
+// The stop family at task end: whatever the session did after the green run, in any order of two, task end either ends
+// the task or says what the session itself does next (commit, or start the stage pb sent the run back to). A command
+// only the human types comes only after one send-back already happened (2026-12-02).
+describe("after the green run, two of the session's moves never hand the human a command", IN_PARALLEL, () => {
+  const headNow = (repo) => git(repo.dir, "rev-parse", "HEAD");
+  const MOVES = {
+    commitTested: (repo, n) => {
+      writeFileSync(join(repo.dir, "a.txt"), `tested ${n}\n`);
+      assert.equal(pb(repo, "test", "--full").status, 0);
+      git(repo.dir, "commit", "-q", "-am", `the change the suite ran on ${n}`);
+    },
+    commitUntested: (repo, n) => {
+      writeFileSync(join(repo.dir, "a.txt"), `untested ${n}\n`);
+      git(repo.dir, "commit", "-q", "-am", `a change after the run ${n}`);
+    },
+    leaveTested: (repo, n) => {
+      writeFileSync(join(repo.dir, "a.txt"), `tested, left ${n}\n`);
+      assert.equal(pb(repo, "test", "--full").status, 0);
+    },
+    leaveUntested: (repo, n) => writeFileSync(join(repo.dir, "a.txt"), `untested, left ${n}\n`),
+  };
+  const HUMAN_WORDS = /ask the human|the human (?:types|runs)|tell the human/i;
+
+  for (const first of Object.keys(MOVES)) {
+    for (const second of Object.keys(MOVES)) {
+      test(`${first} then ${second}`, () => {
+        const repo = makeRepo({ ledger: FINISHED });
+        assert.equal(pb(repo, "test", "--full").status, 0, "the green run");
+        assert.ok(headNow(repo));
+        MOVES[first](repo, 1);
+        MOVES[second](repo, 2);
+
+        const result = taskEnd(repo);
+
+        if (result.status === 0) return;
+        const sentBefore = (repo.ledger().sentBack ?? []).length > 0 && !/sent back/.test(result.stderr);
+        if (!sentBefore) assert.doesNotMatch(result.stderr, HUMAN_WORDS, `the session can clear this itself: ${result.stderr}`);
+      });
+    }
+  }
+});
+
+// Where the plan lives decides whether pb's writes into it (a task's tick here, a unit's PR: line at publish) can be left
+// uncommitted. An ignored plan never is. A tracked one would be: the tick dirties the tree that publish and the next unit
+// need clean, and the PR: line is written after the PR's head is pushed, so no commit of the PR can carry it. pb works
+// only from an untracked plan, and says so before it writes anything.
+describe("where the plan lives", IN_PARALLEL, () => {
+  test("an ignored plan is ticked and the tree stays clean", () => {
+    const repo = untouchedPlanRepo();
+
+    ok(repo);
+
+    assert.match(planOf(repo), /- \[x\] \*\*Task 2: The second task\*\*/);
+    assert.equal(status(repo), "", "nothing is left uncommitted");
+  });
+
+  test("a plan git tracks is refused before anything is written, saying why and how to untrack it", () => {
+    const repo = makeRepo({ ledger: planLedger(), tracked: { [PLAN_PATH]: PLAN_TEXT } });
+
+    const result = taskEnd(repo);
+
+    assertRefused(result, /the plan plan\.md is tracked by git/);
+    assert.match(result.stderr, /\.gitignore/);
+    assert.match(result.stderr, /git rm --cached plan\.md/);
+    assert.equal(planOf(repo), PLAN_TEXT, "the plan is not ticked");
+    assert.equal(status(repo), "");
+    assertRunKept(repo);
+  });
+
+  test("a plan only in the main checkout is named there when pb runs in a linked worktree", () => {
+    const repo = makeRepo({ untracked: { [PLAN_PATH]: PLAN_TEXT } });
+    const worktree = join(makeDir("pb-plan-wt-"), "unit");
+    git(repo.dir, "worktree", "add", "-q", "-b", "unit", worktree);
+
+    const result = spawnSync("node", [CLI, "plan", "next", PLAN_PATH], { cwd: worktree, encoding: "utf8", env: env() });
+
+    assert.equal(result.status, 1, result.stdout);
+    assert.match(result.stderr, /not in this checkout/);
+    assert.match(result.stderr, new RegExp(`main checkout ${repo.dir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
+  });
+
+  test("pb plan next refuses a tracked plan, writing nothing", () => {
+    const repo = makeRepo({ tracked: { [PLAN_PATH]: PLAN_TEXT } });
+
+    const result = pb(repo, "plan", "next", PLAN_PATH);
+
+    assert.equal(result.status, 1, result.stdout);
+    assert.match(result.stderr, /tracked by git/);
+  });
+});
+
+// The family in refused-finish.test.mjs: after pb task end refuses, status does not name it again on the same state.
+describe("a refused task end is not named again on the same state", () => {
+  test("status names the refusal and its route until the tree moves", () => {
+    const repo = makeRepo();
+    const action = () => JSON.parse(pb(repo, "status", "--action").stdout).action;
+    assert.match(action(), /Run node \S+ task end/);
+    writeFileSync(join(repo.dir, "a.txt"), "changed\n");
+
+    assertRefused(taskEnd(repo), /the tree is dirty/);
+
+    assert.doesNotMatch(action(), /Run node \S+ task end/, "status does not send the session back to the refusal");
+    assert.match(action(), /refused[\s\S]*the tree is dirty/, "status carries the refusal and its route");
+    assert.equal(readRun(ROOT, repo.dir).humanHolds, true, "the stop hook lets the turn end");
+    git(repo.dir, "checkout", "--", "a.txt");
+    assert.match(action(), /Run node \S+ task end/, "once the tree moves, status names task end again");
+  });
 });

@@ -45,7 +45,7 @@ function standIn({ rows = [[row("t1")]], gaps = [[]], state = {}, worker = () =>
     const pb_key = opts.schema.properties.pb_key.enum[0];
     if (opts.agentType === RUNNER) {
       const [command] = commandsOf({ prompt });
-      if (command === "snapshot") return { pb_key, cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, paths: [] }) };
+      if (command.startsWith("snapshot")) return { pb_key, cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, paths: [] }) };
       return { pb_key, ...(command === "tdd state" ? { cli_exit_code: 0, cli_output: stateOutput(state) } : accepted) };
     }
     const override = worker(opts.agentType, pb_key, prompt);

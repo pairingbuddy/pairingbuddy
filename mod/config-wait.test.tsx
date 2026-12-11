@@ -4,6 +4,7 @@ import { expect, test } from 'claude-code/testing'
 import { SNAPSHOT_RUNNING, engine, start } from './testing/band'
 import { paneLines } from './testing/replay'
 import { firstGlance } from './testing/glance'
+import { HEAVY } from './testing/time'
 
 const FIX = 'answer the question in the session, or type !.pairingbuddy/bin/pb human accept'
 const WAITING = {
@@ -15,7 +16,7 @@ const WAITING = {
 // The bar, then STATUS's own lines (the fix).
 const statusOf = (lines: string[]) => firstGlance(lines).slice(0, 2)
 
-test('a changed test-config reads as needs you: answer the question, or the accept line', async ($, on) => {
+test('a changed test-config reads as needs you: answer the question, or the accept line', HEAVY, async ($, on) => {
   engine(on, WAITING)
   await start($)
 

@@ -56,7 +56,7 @@ const CALLERS = {
     return { repo: unit.repo, run: () => publishUnit(unit).result, mustSucceed: true, configLeftBehind: false };
   },
   "task end": () => {
-    const repo = makeRepo({ remote: true, ledger: { taskType: "config_change", stage: { name: "code-safety-net", status: "done", runId: "wf_2", attempt: 1, startedAt: null }, stages: [{ name: "code-config", status: "done", attempt: 1 }, { name: "code-safety-net", status: "done", attempt: 1 }], gates: { "G:task-end": { source: "auto" } } } });
+    const repo = makeRepo({ remote: true, ledger: { taskType: "config_change", plan: { path: "", title: "" }, stage: { name: "code-safety-net", status: "done", runId: "wf_2", attempt: 1, startedAt: null }, stages: [{ name: "code-config", status: "done", attempt: 1 }, { name: "code-safety-net", status: "done", attempt: 1 }], gates: { "G:task-end": { source: "auto" } } } });
     return { repo, run: () => pb(repo, "task", "end"), mustSucceed: false };
   },
 };
@@ -71,7 +71,7 @@ test("every loadGitConfig caller leaves the tree clean", () => {
     const result = run();
     if (mustSucceed) assert.equal(result.code, 0, `${name} failed: ${result.stderr}${result.stdout}`);
     // A publish closes the unit and removes its worktree, which held the config it created.
-    if (configLeftBehind) assert.equal(existsSync(join(repo.dir, ".pairingbuddy", "git-config.json")), true, `${name} must have created git-config.json for the first time`);
+    if (configLeftBehind) assert.equal(existsSync(join(repo.dir, ".pairingbuddy", "git-config.json")), true, `${name} must have created git-config.json for the first time: ${result.stderr}`);
     const status = execFileSync("git", ["status", "--porcelain"], { cwd: repo.dir, env: env(), encoding: "utf8" });
     assert.equal(status.trim(), "", `${name} must leave the tree clean, got: ${status}`);
     assert.equal(readFileSync(join(repo.dir, ".gitignore"), "utf8"), gitignoreBefore, `${name} must leave .gitignore unchanged`);

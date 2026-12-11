@@ -1,5 +1,5 @@
 // Closing a unit on disk (D19): the I/O half of the unit rules in unit.mjs, which stays pure. Node built-ins, and the pure questions list.
-import { addQuestions, answerQuestion, openQuestions, QuestionRefused, REWORKS_PER_UNIT, reworkCount, reworkTask, settleQuestion } from "./questions.mjs";
+import { addQuestions, answerQuestion, closeLikelySettled, openQuestions, QuestionRefused, REWORKS_PER_UNIT, reworkCount, reworkTask, settleQuestion } from "./questions.mjs";
 import { insertTaskInUnit } from "./plan-text.mjs";
 import { cpSync, existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -161,11 +161,11 @@ export function deferQuestionsInUnit(root, { gate, task, doubts }) {
 
 // The questions the session raised with no unit open: about the plan, not a unit's work.
 export const PLAN_QUESTIONS_FILE = "plan-questions.json";
-const planQuestionsPath = (root) => join(root, ".pairingbuddy", "run", PLAN_QUESTIONS_FILE);
+export const planQuestionsPathOf = (root) => join(root, ".pairingbuddy", "run", PLAN_QUESTIONS_FILE);
 
 // A unit that opens carries the plan-level questions, so the human sees them beside its own.
 export function takePlanQuestions(root) {
-  const path = planQuestionsPath(root);
+  const path = planQuestionsPathOf(root);
   if (!existsSync(path)) return;
   const unitPath = join(root, ".pairingbuddy", "run", "unit.json");
   const unit = JSON.parse(readFileSync(unitPath, "utf8"));
@@ -173,13 +173,10 @@ export function takePlanQuestions(root) {
   rmSync(path);
 }
 
-// Adds the session's question to the plan-level list. Returns the list's record.
-export function addPlanQuestion(root, { task, ambiguity }) {
-  const path = planQuestionsPath(root);
-  const current = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {};
-  const record = addQuestions(current, { gate: "plan", task, doubts: [{ step: "the session", ambiguity }] });
-  writeJson(path, record);
-  return record;
+// The plan-level list as it stands, an empty record when there is none.
+export function readPlanQuestions(root) {
+  const path = planQuestionsPathOf(root);
+  return existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {};
 }
 
 // The human approved G:publish over the unit's questions: they are answered, so they leave the unit. The gate record keeps
@@ -187,8 +184,8 @@ export function addPlanQuestion(root, { task, ambiguity }) {
 export function clearQuestionsInUnit(root) {
   const path = join(root, ".pairingbuddy", "run", "unit.json");
   if (!existsSync(path)) return;
-  const { questions, questionsMore, ...unit } = JSON.parse(readFileSync(path, "utf8"));
-  if (questions === undefined && questionsMore === undefined) return;
+  const { questions, ...unit } = JSON.parse(readFileSync(path, "utf8"));
+  if (questions === undefined) return;
   const plans = (questions ?? []).filter(({ gate }) => gate === "plan");
   if (plans.length > 0) unit.questions = plans;
   const temp = `${path}.${process.pid}.tmp`;
@@ -207,7 +204,7 @@ const writeJson = (path, value) => {
 // question and how many stay open. Throws a QuestionRefused with no unit open, no such question or no answer.
 export function answerQuestionInUnit(root, n, text, at = new Date().toISOString()) {
   const unitPath = join(root, ".pairingbuddy", "run", "unit.json");
-  const path = existsSync(unitPath) ? unitPath : planQuestionsPath(root);
+  const path = existsSync(unitPath) ? unitPath : planQuestionsPathOf(root);
   if (!existsSync(path)) throw new QuestionRefused("no unit is open, so there is no question for you to answer");
   const unit = answerQuestion(JSON.parse(readFileSync(path, "utf8")), n, text, at);
   writeJson(path, unit);
@@ -240,6 +237,17 @@ export function settleQuestionInUnit(root, n, how) {
   writeFileSync(planPath, insertTaskInUnit(readFileSync(planPath, "utf8"), unit.unit, text));
   writeJson(path, settled);
   return { settled: "rework", task: title };
+}
+
+// The human agreed the open unit's probably-settled questions are settled (pb human answer settled): each is closed at
+// once. Their answer guides nothing, so no guidance is added. Returns how many closed and how many stay open.
+export function closeLikelySettledInUnit(root, at = new Date().toISOString()) {
+  const path = join(root, ".pairingbuddy", "run", "unit.json");
+  if (!existsSync(path)) throw new QuestionRefused("no unit is open, so there is no question for you to close");
+  const { unit, closed } = closeLikelySettled(JSON.parse(readFileSync(path, "utf8")), at);
+  if (closed === 0) throw new QuestionRefused("no open question is marked probably settled");
+  writeJson(path, unit);
+  return { closed, open: openQuestions(unit).count };
 }
 
 export const unitIsOpen = (root) => existsSync(join(root, ".pairingbuddy", "run", "unit.json"));
@@ -276,7 +284,9 @@ function copyRunTo(runDir, runId, keptRunsDir, extra) {
   if (typeof runId !== "string" || !/^[\w-][\w.-]*$/.test(runId)) return;
   const kept = join(keptRunsDir, runId);
   try {
-    cpSync(taskDir, kept, { recursive: true });
+    // pb's record of each runner call is also in the runner's return, which the tap keeps as the call's artifact.
+    const results = join(taskDir, "results");
+    cpSync(taskDir, kept, { recursive: true, filter: (source) => source !== results });
     writeFileSync(join(kept, "kept.json"), JSON.stringify({ unit: unitKeyOf(runDir), endedAt: new Date().toISOString(), ...extra }));
     pruneKeptRuns(join(kept, ".."), runId);
   } catch {

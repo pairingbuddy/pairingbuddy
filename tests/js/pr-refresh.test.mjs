@@ -393,6 +393,21 @@ test("apply-coordination-in-comment", () => {
   assert.equal(comment.bodyFile, COORDINATION, "the comment body is the coordination text");
 });
 
+test("apply-posts-no-internal-note", () => {
+  const { repo, gh, ghEnv, runDir } = refreshRunOnDraft();
+  const note = "The human approved this body and asked for it unchanged, so it is kept verbatim.";
+  writeFileSync(join(runDir, "task", "artifacts", `${draftKey(1)}.json`), JSON.stringify({ pb_key: draftKey(1), title: CLEAN_TITLE, body: CLEAN_BODY, labels: [], base: BASE, coordination: note }));
+  updateLedger(join(runDir, "task", "ledger.json"), (ledger) => ({ ...ledger, stage: { name: "pr-draft", status: "done", runId: "r1", attempt: 1 }, stages: [{ name: "pr-draft", status: "done" }] }));
+  setPolicyThroughGate(repo, "auto");
+  assert.equal(pb(repo, "pr", "lint").code, 0, "the draft lints");
+  approvedThroughTap(repo);
+
+  const result = pbWithEnv(repo, ghEnv(), "pr", "refresh");
+
+  assert.equal(result.code, 0, `pb pr refresh exits 0, stdout ${result.stdout}, stderr ${result.stderr}`);
+  assert.deepEqual(gh.calls().filter(({ argv }) => argv[0] === "pr" && argv[1] === "comment"), [], "no pr comment is posted");
+});
+
 test("apply-refuses-stale-approval", () => {
   const { repo, gh, ghEnv, runDir } = approvedRefresh();
   const ledgerPath = join(runDir, "task", "ledger.json");

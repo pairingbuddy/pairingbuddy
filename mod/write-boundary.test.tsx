@@ -10,10 +10,11 @@ import { quietEngine } from './testing/quiet'
 import { recordWrites } from './testing/refuse'
 import { BAND, SNAPSHOT_RUNNING, start } from './testing/band'
 import gOpen1 from './fixtures/replay/g-open-1'
+import { HEAVY } from './testing/time'
 
 const REPORT_FILE = `${ROOT}/.pairingbuddy/reports/2026-11-03-x.html`
 
-test('allowed-writes-are-exactly-the-reports-folder', () => {
+test('allowed-writes-are-exactly-the-reports-folder', HEAVY, () => {
   const allowedPaths = [REPORT_FILE]
   const refusedPaths = [
     `${ROOT}/${LEDGER}`,
@@ -38,7 +39,7 @@ test('allowed-writes-are-exactly-the-reports-folder', () => {
   expect(touched, 'each refused write is recorded with its path').toEqual(refusedPaths.map(path => `boundary: fs.write ${path}`))
 })
 
-test('polling-and-rendering-still-write-nothing', async ($, on) => {
+test('polling-and-rendering-still-write-nothing', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   const { writes, touched } = recordWrites(on)
   const alerts = quietEngine(on)
