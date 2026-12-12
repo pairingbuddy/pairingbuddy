@@ -71,7 +71,12 @@ test("brainstorm requirements agent still registered", () => {
 });
 
 test("planning skill curates guidance in main context", () => {
-  throw new Error("not implemented: planning-skill-curates-in-main");
+  const skill = readFileSync(join(ROOT, "skills", "planning", "SKILL.md"), "utf8");
+
+  assert.match(skill, /curating-guidance/, "skills/planning/SKILL.md does not load the curating-guidance skill");
+  assert.match(skill, /main context/i, "skills/planning/SKILL.md does not say curation runs in the main context");
+  assert.doesNotMatch(skill, /curate_guidance\(/, "skills/planning/SKILL.md still invokes the curate_guidance agent");
+  assert.doesNotMatch(skill, /pairingbuddy:curate-guidance/, "skills/planning/SKILL.md still names the curate-guidance agent");
 });
 
 test("planning skill brainstorms in main context", () => {
