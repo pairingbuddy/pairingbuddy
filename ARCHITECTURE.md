@@ -133,6 +133,7 @@ pairingbuddy/
 │   ├── stacking-branches/        # Reference: stacking a unit on an open dependency PR
 │   ├── setting-up-spike/         # Reference: spike setup (goal, units, code location)
 │   ├── curating-guidance/        # Conversational: curates human guidance in main (outside Solo)
+│   ├── brainstorming/            # Conversational: brainstorms plan requirements in main (agent stays until T12)
 │   ├── decomposing-tracer-bullets/ # Reference: tracer bullet methodology
 │   ├── sequencing-tasks/         # Reference: task sequencing for TDD
 │   ├── differentiating-designs/  # Reference: design differentiation
@@ -388,7 +389,7 @@ The design UX workflow creates production-ready design systems with three-tiered
 ```
 /pairingbuddy:plan → planning orchestrator
                           ↓
-                   brainstorm_requirements (adaptive Socratic exploration)
+                   brainstorm in main (brainstorming skill; the brainstorm_requirements agent stays for old callers)
                           ↓ [human checkpoint]
                    solidify_architecture (create/update arch docs)
                           ↓ [human checkpoint]

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- New conversational `brainstorming` skill, a copy of the `brainstorm-requirements` agent for the main context. `/pairingbuddy:plan` now curates guidance and brainstorms in the main context, then opens a run with `pb run open --kind plan`. The `brainstorm-requirements` agent stays for old callers until T12.
+
 ### Changed
 
 - The unit end is strict only where a guarantee is at stake, with a way on from every other state (docs/design/strict-at-the-edges.md, "The unit end"). A publish run nothing runs in gives way when the unit needs more: `pb plan next` ends it (keeping it for the report), keeps the unit and names the task, and a new publish run drafts and asks again once the unit is done. That covers a Rework answer given during the publish run (`pb question settle` now works there, and `pb plan next` lists the answers), a task added to the unit's plan, and a full suite that fails at HEAD after a base merge (`pb plan next` adds `Mend <k> in <unit>`, naming what failed). `pb status --action` names the way on before any gate or publish: `pb unit status` for a moved base, `pb plan next`, the human's `[HUMAN]` task, a runner limit to raise, or `pb gate eval` for an approval HEAD moved past, and never a verb that would refuse. `pb publish` refuses while an answer is unsettled, approving G:publish no longer clears an answered, unsettled question, and a voided approval's doubts come back as open questions. There is no longer a cap of 3 rework tasks per unit. Seen live in T11w: a Rework answer, a failed suite after a base merge and a stale approval, each with no way on.
