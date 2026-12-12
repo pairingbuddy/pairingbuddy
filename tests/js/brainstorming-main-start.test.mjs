@@ -73,8 +73,16 @@ test("brainstorm requirements agent still registered", () => {
 test("planning skill curates guidance in main context", () => {
   const skill = readFileSync(join(ROOT, "skills", "planning", "SKILL.md"), "utf8");
 
-  assert.match(skill, /curating-guidance/, "skills/planning/SKILL.md does not load the curating-guidance skill");
-  assert.match(skill, /main context/i, "skills/planning/SKILL.md does not say curation runs in the main context");
+  assert.match(
+    skill,
+    /^\d+\. Load the `curating-guidance` skill and run it in the main context/m,
+    "skills/planning/SKILL.md does not have a step that loads the curating-guidance skill and runs it in the main context",
+  );
+  assert.match(
+    skill,
+    /^human_guidance = _curate_guidance_in_main\(/m,
+    "skills/planning/SKILL.md does not curate guidance through _curate_guidance_in_main in its fresh plan flow",
+  );
   assert.doesNotMatch(skill, /curate_guidance\(/, "skills/planning/SKILL.md still invokes the curate_guidance agent");
   assert.doesNotMatch(skill, /pairingbuddy:curate-guidance/, "skills/planning/SKILL.md still names the curate-guidance agent");
 });
