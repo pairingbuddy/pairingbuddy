@@ -19,7 +19,13 @@ test("brainstorming skill file exists with name and description", () => {
 });
 
 test("brainstorming skill is defined in skill config", () => {
-  throw new Error("not implemented: brainstorming-skill-in-config");
+  const yaml = readFileSync(join(ROOT, "contracts", "skill-config.yaml"), "utf8");
+
+  const block = /^ {2}brainstorming:\n((?: {4,}.*\n|\n)*)/m.exec(yaml);
+
+  assert.ok(block, "contracts/skill-config.yaml does not define a brainstorming skill");
+  assert.match(block[1], /^ {4}category: \S+\s*$/m, "the brainstorming skill has no category");
+  assert.match(block[1], /heading: "## /, "the brainstorming skill lists no sections");
 });
 
 test("brainstorming skill keeps the brainstorm requirements behaviour", () => {
