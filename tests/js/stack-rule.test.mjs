@@ -185,3 +185,47 @@ describe("dependency-chain-of", () => {
     assert.deepEqual(dependencyChainOf(chain(), "A"), [], "A depends on nothing");
   });
 });
+
+// A dependency parked while it waits for the human's G:publish approval has no PR yet: its local branch is the stack base,
+// so the build goes on overnight. Parked links count toward the depth; past the cap they still stack, with a heads-up, as
+// waiting would stop the run. A cap of 0 still turns stacking off.
+describe("parked-dependency-stacks-on-its-local-branch", () => {
+  const parked = { Alpha: { branch: "pb/alpha" } };
+  const twoUnits = () => [unit("Alpha"), unit("Beta", { dependsOn: "Alpha" })];
+
+  test("a parked dependency stacks locally at depth one", () => {
+    const decision = stackFor({ units: twoUnits(), unit: "Beta", prs: {}, parked, stackDepth: 3 });
+
+    assert.deepEqual(decision, { stackOn: { unit: "Alpha", branch: "pb/alpha", local: true, depth: 1 } });
+  });
+
+  test("a chain of parked units counts each link", () => {
+    const units = [unit("A"), unit("B", { dependsOn: "A" }), unit("C", { dependsOn: "B" })];
+
+    const decision = stackFor({ units, unit: "C", prs: {}, parked: { A: { branch: "pb/a" }, B: { branch: "pb/b" } }, stackDepth: 3 });
+
+    assert.deepEqual(decision, { stackOn: { unit: "B", branch: "pb/b", local: true, depth: 2 } });
+  });
+
+  test("past the cap a parked chain still stacks, with a heads-up", () => {
+    const units = [unit("A"), unit("B", { dependsOn: "A" }), unit("C", { dependsOn: "B" })];
+
+    const decision = stackFor({ units, unit: "C", prs: {}, parked: { A: { branch: "pb/a" }, B: { branch: "pb/b" } }, stackDepth: 1 });
+
+    assert.deepEqual(decision, { stackOn: { unit: "B", branch: "pb/b", local: true, depth: 2 }, overCap: { depth: 2, cap: 1 } });
+  });
+
+  test("a cap of 0 still turns stacking off on a parked dependency", () => {
+    const decision = stackFor({ units: twoUnits(), unit: "Beta", prs: {}, parked, stackDepth: 0 });
+
+    assert.deepEqual(decision, { stop: { gate: "G:next-unit", reason: "stack-depth", unit: "Beta", depth: 1, cap: 0 } });
+  });
+
+  test("a parked dependency whose own dependency has an open PR counts both", () => {
+    const units = [unit("Alpha", { pr: PR_URL }), unit("Beta", { dependsOn: "Alpha" }), unit("Gamma", { dependsOn: "Beta" })];
+
+    const decision = stackFor({ units, unit: "Gamma", prs: prLine("OPEN"), parked: { Beta: { branch: "pb/beta" } }, stackDepth: 3 });
+
+    assert.deepEqual(decision, { stackOn: { unit: "Beta", branch: "pb/beta", local: true, depth: 2 } });
+  });
+});

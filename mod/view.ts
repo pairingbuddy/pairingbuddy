@@ -8,6 +8,7 @@ import { unitStates } from '../shared-node/plan.mjs'
 import { causeBeyond, tracerOf } from '../shared-node/tracer-context.mjs'
 import { plainName } from '../shared-node/plain-names.mjs'
 import { questionsLine } from '../shared-node/questions.mjs'
+import { parkedLine } from '../shared-node/parked-view.mjs'
 import { cycleMarker, progressRow, shortName, stepAge, testCounts } from '../shared-node/now-building.mjs'
 import { doneStatus, endRows, goalOf, isUnitDone, taskGist, nextUnitOf, prTitleOf, safetyNetRound } from '../shared-node/end-state.mjs'
 import type { Inputs, Ledger, OpenUnit } from './inputs'
@@ -399,6 +400,22 @@ function saying(view: View, status: Status): View {
 
 // What the band and the pane show for what was read.
 export function buildView(inputs: Inputs): View {
+  return withParked(buildRunView(inputs), inputs.parked)
+}
+
+// The parked units that wait on the human, said after what STATUS says (and as the band's second segment): the work went
+// on past them, so they are no stop. With no run open they are what STATUS says, loud, since nothing else is going on.
+function withParked(view: View, parked: Inputs['parked']): View {
+  const line = parkedLine(parked)
+  if (!line) return view
+  const segment: Segment = { id: 'parked', text: `⏸ ${parked!.length} parked${STATUS_PART}/pb-questions`, tone: QUESTION_COLOUR }
+  const told = `${line}${STATUS_PART}type /pb-questions`
+  if (!view.ledger) return { ...view, band: [segment], status: { state: 'needsYou', what: told } }
+  const band = view.band.length === 0 ? [segment] : [view.band[0], segment, ...view.band.slice(1)]
+  return { ...view, band, status: { ...view.status, questions: [view.status.questions, told].filter(Boolean).join(STATUS_PART) } }
+}
+
+function buildRunView(inputs: Inputs): View {
   const view = { ...toned(buildPlainView(inputs)), ...planFields(inputs), ...buildingTask(inputs.ledger), ...goalTracer(inputs) }
   const { ledger } = inputs
   if (!ledger) return view

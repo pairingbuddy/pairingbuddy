@@ -296,6 +296,7 @@ function handTickedStop(unit, recorded) {
 //   accepted    - it is fully checked and marked Legacy: accepted, or the human skipped every agent task in it.
 //   unpublished - it is fully checked, has an agent task, and every agent task is recorded (human tasks need no record).
 //   legacy      - it is fully checked and an agent task has no record, or it has no agent task.
+//   parked      - (unitStates only) pb set it aside, with its records, while it waits on the human.
 function unitState(unit, recorded) {
   if (unit.pr) return "published";
   if (unit.tasks.some(isPending)) return handTicked(unit, recorded).length > 0 ? "hand-ticked" : "open";
@@ -307,15 +308,27 @@ function unitState(unit, recorded) {
   return agentTasks.length > 0 && agentTasks.every((task) => recorded.has(task.title) || task.handDone) ? "unpublished" : "legacy";
 }
 
-// The state of every unit, in order, under the same records planStep uses.
-export function unitStates(units, { plan, openUnit }) {
-  return units.map((unit) => unitState(unit, recordedTitles(unit, plan, openUnit)));
+// The state of every unit, in order, under the same records planStep uses. A unit in parked (the names of the units pb
+// set aside while they wait on the human, with their records) is "parked": the plan steps past it.
+export function unitStates(units, { plan, openUnit, parked = [] }) {
+  return units.map((unit) => (parked.includes(unit.unit) && openUnit?.unit !== unit.unit ? "parked" : unitState(unit, recordedTitles(unit, plan, openUnit))));
+}
+
+// When the plan stops at a [HUMAN] task in a unit nobody opened yet, the plan's next task past it, in a later unit that
+// does not depend on it: what pb builds while that task waits for the human. Null when there is none.
+export function stepPastHuman(units, context, stop) {
+  if (stop?.reason !== "human" || context.openUnit?.unit === stop.unit) return null;
+  const { next } = planStep(units, { ...context, parked: [...(context.parked ?? []), stop.unit] });
+  if (!next) return null;
+  const chain = [];
+  for (let at = units.find((u) => u.unit === next.unit); at?.dependsOn; at = units.find((u) => u.unit === at.dependsOn)) chain.push(at.dependsOn);
+  return chain.includes(stop.unit) ? null : next;
 }
 
 // The pure rule behind pb plan next: which task is next and whether anything stops the plan.
 export function planStep(units, context) {
   const states = unitStates(units, context);
-  const at = states.findIndex((state) => state !== "published" && state !== "accepted");
+  const at = states.findIndex((state) => state !== "published" && state !== "accepted" && state !== "parked");
   if (at === -1) return { next: null, stop: null };
   const [unit, state] = [units[at], states[at]];
   if (state === "open") {

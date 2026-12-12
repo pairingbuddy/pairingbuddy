@@ -115,11 +115,55 @@ each state, `pb status --action` reads it before any gate or publish, and it nev
 | `pb plan next` hid the answers while any run was open | — | F | 2026-12-12 | narrowed: an idle publish run shows them |
 | at most 3 rework tasks per unit (`REWORKS_PER_UNIT`) | — | F | (T11w had 3) | removed: each rework task is the human's own answer |
 | approving G:publish cleared every question, answered ones too | — | F | 2026-12-12 (a Rework answer lost) | narrowed: an answered, unsettled question stays |
+| G:publish waited for with the plan's next units untouched | H1 | H | overnight, 2026-12-12 | routed: the unit is parked (nothing pushed) and the plan goes on; see "Waiting on the human never stops the work" |
+| past `pr.stack_depth` on a parked chain | — | F | — | narrowed: a heads-up, not a stop; a cap of 0 still turns stacking off |
 | a suite verb run in the caller's process (`pb unit status`, `pb unit rebase`) | S | S | 2026-12-11 (killed twice) | routed: every verb that reaches a suite runs as a job (a test finds them all); a caller cut off by SIGTERM or SIGHUP leaves the job running |
+| a cut-off call ending its suite job with it (the job a descendant of the caller; EPERM on the runner's group) | S | S | 2026-12-12 (pb's own `pb test --full`) | removed: the job starts through a launcher that exits at once, so it is no descendant of the call; a group macOS will not signal counts as gone |
 | pb's job settings reaching the project's tests (`PB_JOB_DONE`) | S | S | 2026-12-12 | removed: a job takes its settings out of the environment, and no project command gets pb's private settings (`shared-node/child-env.mjs`) |
 | the status loop on a refused publish | — | F | 18 h at T11w | removed (#157): status names the refusal and its route |
 
 `tests/js/soak.test.mjs` replays each of these at the unit end; 7 of its 9 unit-end cases fail on 735dd29.
+
+## Waiting on the human never stops the work
+
+A guarantee says what may not happen without the human; it never says the work waits for them. pb waits on the human
+in four places, and none of them stops the run while other work can go on (overnight build, 2026-12-12: the build sat
+at G:publish all night with the plan's next units untouched).
+
+| Where pb waits on the human | Protects | Now |
+|---|---|---|
+| G:publish: the approval to push and open the pull request | H1 | parked: the unit's run folder moves to `.pairingbuddy/parked/<id>/`, its branch stays, nothing is pushed; pb goes on with the plan's next unit |
+| a gate question (G:task-end on unfixed findings, G:type unsure, a human stop) | H4 | parked as a decision when the next unit does not depend on the unit; else the run waits |
+| a stop pb cannot go on from | S | parked as a decision when the next unit does not depend on the unit; else the run waits |
+| a `[HUMAN]` task next in the unit | the plan | parked when the next unit does not depend on the unit; else the run waits |
+
+The rule is pure (`shared-node/parking.mjs`); `shared-node/park-route.mjs` reads the run, the parked store, the plan and
+git for it, and `pb status --action` and the Stop hook say what it decides:
+
+- **Park** (`pb unit park`): the open unit waits on the human, and other work can go on: the plan's next unit, a parked
+  unit the human answered, or one that needs work. With units already parked, a waiting unit joins them, so everything
+  for the human is in one queue. A dirty tree is never parked: the normal wait stands.
+- **Stack locally**: the next unit that depends on a unit parked for its approval branches from that unit's local
+  branch (`stackedOn.local`), since the parent is finished and only waits to go out. A unit parked unfinished (a
+  decision, a `[HUMAN]` task) is not built on: its dependants wait. Parked links count toward `pr.stack_depth`; past the
+  cap a parked chain still stacks, with a heads-up, and a cap of 0 still turns stacking off.
+- **The human's queue**: `/pb-questions` asks about each parked unit first, oldest first, and the pane and the band count
+  them, with a run open or not. The answers go through `pb human parked`: publish, keep it local, or words that rework the
+  unit; approve, redo or stop for a gate; go on for a stop. An approval binds to what the question showed, taken when the
+  unit was parked, and stands only while the unit's HEAD, body, title, labels and target still match.
+- **Take up** (`pb unit switch <id>`), only at a task boundary, never inside a running task: an approved unit whose parent
+  is out (parents first; a child never publishes before its parent, and `pb publish` refuses a locally stacked unit), then
+  a parked unit that needs work (an answer to act on, a task added to it, a parent whose branch moved, which `pb unit
+  status` restacks it onto), then a unit set aside or a decision the human answered. An open unit whose own approval is in
+  publishes first. Publishing a parent moves its children onto its pull request. Taking a unit up again keeps its place
+  in the queue.
+- **Wait**: only when every unit left waits on the human and nothing in the plan can go on without them. Then status says
+  how many units wait and on what, tells the session to point the human at `/pb-questions`, and the Stop hook lets it end
+  the turn.
+
+`tests/js/soak.test.mjs` replays the night: three stacked units built with no human, each parked at G:publish with nothing
+pushed; then all three approved and published parents first; then a rework of the first, which restacks the other two.
+These three cases fail on ca8e11e.
 
 ## Counts
 

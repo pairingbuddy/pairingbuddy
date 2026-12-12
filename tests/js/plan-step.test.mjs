@@ -305,3 +305,44 @@ describe("plan-step-rule", () => {
     assert.deepEqual(agentLeft.stop, { reason: "hand-ticked", unit: "Half", tasks: ["Task 2: Ticked by hand"] }, "an unticked agent task means the stop has no humanLeft field");
   });
 });
+
+// A unit parked to wait for its approval (or for a decision) holds its records in the parked store, not in the open unit:
+// the plan steps past it to the next unit, so the build goes on overnight.
+describe("parked-units-are-stepped-past", () => {
+  const plan = [
+    "## Tasks",
+    "",
+    "### Tracer 1: Skeleton",
+    "",
+    "#### PR: Export",
+    "",
+    "- [x] **Export task**",
+    "",
+    "#### PR: Import",
+    "",
+    "- [ ] **Import task**",
+    "",
+  ].join("\n");
+
+  test("a parked unit is skipped and the next unit's first task is next", () => {
+    const { units } = parsePlan(plan);
+
+    const result = planStep(units, { plan: "docs/plans/p.md", openUnit: null, parked: ["Export"] });
+
+    assert.deepEqual(result, { next: { unit: "Import", tracer: "Tracer 1: Skeleton", title: "Import task", body: "" }, stop: null });
+  });
+
+  test("the parked unit's state is parked", () => {
+    const { units } = parsePlan(plan);
+
+    assert.deepEqual(unitStates(units, { plan: "docs/plans/p.md", openUnit: null, parked: ["Export"] }), ["parked", "open"]);
+  });
+
+  test("a parked unit with a task added to it is still stepped past while it is parked", () => {
+    const { units } = parsePlan(plan.replace("- [x] **Export task**", "- [x] **Export task**\n\n- [ ] **Rework 1 in Export: more**"));
+
+    const result = planStep(units, { plan: "docs/plans/p.md", openUnit: null, parked: ["Export"] });
+
+    assert.equal(result.next.unit, "Import");
+  });
+});

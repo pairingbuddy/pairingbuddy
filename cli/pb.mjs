@@ -16,7 +16,7 @@ import { repeatAfterPass, repeatingNode } from "../shared-node/repeat.mjs";
 import { gateFacts } from "../shared-node/gate-facts.mjs";
 import { baselineFailures, excusedByBaseline, judgedRecord, runKey } from "../shared-node/baseline.mjs";
 import { settleFlaky } from "../shared-node/flaky.mjs";
-import { GO_ON_WAIT, PUBLISH_GATE, answeredGate, carriedReviewDoubt, findingGist, isHumanApproved, runUnfixedFindings, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, changedConfigs, defersDoubts, finalChecksDoubt, unitQuestionDoubts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, defersScope, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, typePassedOn, voidPublish } from "../shared-node/gates.mjs";
+import { KEEP_LOCAL_LABEL, PUBLISH_LABEL, recordAnswer, GO_ON_WAIT, PUBLISH_GATE, answeredGate, carriedReviewDoubt, findingGist, isHumanApproved, runUnfixedFindings, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, changedConfigs, defersDoubts, finalChecksDoubt, unitQuestionDoubts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, defersScope, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, typePassedOn, voidPublish } from "../shared-node/gates.mjs";
 import { KINDS, LEDGER_VERSION, UNOWNED, isPublishRun, isRefreshRun, ownerAgeMs, seenRecently, LedgerRefused, LedgerShaMismatch, NoHandEdit, acceptLedger, readLedger, updateLedger, writeLedger } from "../shared-node/ledger.mjs";
 import { GitConfigRefused, baseBranch, defaultBranchOf, gitConfigPath, isBranchProtected, loadGitConfig, protectedBranches, readGitConfig, validateGitConfig } from "../shared-node/gitconf.mjs";
 import { doctorWarnings } from "../shared-node/git-doctor.mjs";
@@ -36,7 +36,7 @@ import { RollbackRefused, pathsOfCommit, removeCreated, rollbackCommitted, rollb
 import { normalizeApproach } from "../shared-node/mistake-check.mjs";
 import { parseFixNotes, rollbackHeading } from "../shared-node/fix-notes.mjs";
 import { StackRefused, dependencyChainOf, stackFor } from "../shared-node/stack.mjs";
-import { isHumanTitle, parsePlan, planStep, unitStates } from "../shared-node/plan.mjs";
+import { isHumanTitle, parsePlan, planStep, stepPastHuman, unitStates } from "../shared-node/plan.mjs";
 import { checkCoverage, missingChecks } from "../shared-node/check-detect.mjs";
 import { shellWord } from "../shared-node/shell-word.mjs";
 import { findRunRoot } from "../shared-node/run-root.mjs";
@@ -62,7 +62,9 @@ import { HOME_REPO_FILE, authorEmails, crossRepo, homeRepoOf, identityOf } from 
 import { keepRunnerNames, namingRunArgs, runNamesTests, runnerNames } from "../shared-node/runner-names.mjs";
 import { ATTEMPT_CAP, BLOCKED, CHECK_FAILED, COMMIT_FAILED, COMMIT_PLAN_UNUSABLE, MISSING_ARTIFACT, NO_SELECTOR_TEMPLATE, PR_LABEL_MISSING, STAGE_STOP_REASONS, TESTS_NOT_BUILT } from "../shared-node/stop-codes.mjs";
 import { refusalSummary, runSummary } from "../shared-node/run-summary.mjs";
-import { withUnitStatusMark } from "../shared-node/unit-status-mark.mjs";
+import { unitStatusRunning, withUnitStatusMark } from "../shared-node/unit-status-mark.mjs";
+import { queueHumanTask, parkRun, parkedEntries, parkedLedgerPath, parkedRootOf, parkedUnitNames, parkedUnitPath, readEntry, unparkRun, writeEntry } from "../shared-node/parked.mjs";
+import { parkingAction, parkingFacts } from "../shared-node/park-route.mjs";
 import { failedTheSameWay } from "../shared-node/failure-signature.mjs";
 import { PrLintRunRefused, listRepoLabels, prBodyPath, prLintPath, newestDraftKey, readDraftArtifact, readPrSubject, readUnit, refreshBodyPathOf, refreshPathOf, runPrLint, sha256 } from "../shared-node/pr-lint-run.mjs";
 import { PROPOSABLE, ProposalRefused, parsedValue, readProposals, valueAt, withValue, writeProposals } from "../shared-node/config-propose.mjs";
@@ -86,12 +88,15 @@ export const USAGE = {
   "unit fix": "pb unit fix (with the pull request's branch checked out)",
   "unit status": "pb unit status",
   "unit rebase": "pb unit rebase",
+  "unit park": "pb unit park",
+  "unit switch": "pb unit switch <parked id>",
   "git doctor": "pb git doctor",
   "pr lint": "pb pr lint",
   "run open": `pb run open --kind ${RUN_OPEN_KINDS.join("|")} | pb run open --kind code [--plan <plan.md>]`,
   "pr refresh": "pb pr refresh",
   "gate eval": "pb gate eval",
   "human approve": "pb human approve <gate>",
+  "human parked": "pb human parked list | pb human parked <id> publish|keep-local|approve|redo|stop|go-on | pb human parked <id> rework <what to change>",
   "human abandon": "pb human abandon",
   "human reopen": "pb human reopen --plan <plan.md>",
   "human cut-test": "pb human cut-test <test_id>... --reason '<why>'",
@@ -1059,7 +1064,7 @@ function readPlan(plan) {
 function readPlanContext(plan) {
   const { root, realPlan, text } = readPlan(plan);
   const { units, problems } = parsePlan(text);
-  return { root, units, problems, context: { plan: relative(realpathSync(root), realPlan), openUnit: readOpenUnit(root) } };
+  return { root, units, problems, context: { plan: relative(realpathSync(root), realPlan), openUnit: readOpenUnit(root), parked: parkedUnitNames(root) } };
 }
 
 // Refuses, writing nothing, when the plan has format problems.
@@ -3363,6 +3368,8 @@ function noRunAnswer() {
     return { ok: true, run: null, action: NO_RUN_ACTION };
   }
   const stall = unitStallOf(root);
+  const parked = unitStatusRunning(root) ? null : parkingAction(root, null);
+  if (parked !== null) return { ok: true, run: null, ...stall, action: parked.action, ...(parked.holds ? { humanHolds: true } : {}) };
   if (unitHasFinishedTask(root)) return { ok: true, run: null, ...stall, action: `No run is open, but the unit's finished task is not published yet: open the publish run with ${pbCommand("run open --kind publish")}` };
   const dirty = existsSync(unitPathOf(root)) ? [] : remainingFiles(root);
   if (dirty.length === 0) return { ok: true, run: null, ...stall, action: NO_RUN_ACTION };
@@ -3545,6 +3552,13 @@ function planNext(args) {
     // A publish run nothing runs in holds no task: the unit waits there, and gives way when it needs one.
     const idlePublish = open?.kind === "publish" && branchHoldingRun(root) === null;
     const answered = open === null || idlePublish ? answersToSettle(root) : [];
+    // A unit nobody opened yet whose first task is a [HUMAN] task waits in the human's queue while a later unit that does
+    // not depend on it is built: waiting on the human never stops the work.
+    const past = open === null && answered.length === 0 ? stepPastHuman(planStepOf(plan).units, context, stop) : null;
+    if (past !== null) {
+      const queued = queueHumanTask(root, { unit: stop.unit, plan: context.plan, title: stop.title });
+      return { ok: true, plan, next: past, waitingOnHuman: { unit: stop.unit, title: stop.title, parked: queued } };
+    }
     // A [HUMAN] task next is a stop the plan owns: it is named first, and answers waiting to be settled ride along, never
     // hiding it. Settling one with --rework adds a task that runs before it.
     if (stop?.reason === "human") throw new Refusal(`${planStopMessage(root, plan, stop)}${answeredAtStop(answered)}`);
@@ -3892,6 +3906,7 @@ function publish(args) {
   if (!isPublishRun(ledger)) throw new Refusal(`pb publish needs a publish run, and the open run is a ${ledger.kind} run. Nothing was touched: end the task with ${pbCommand("task end")}, then open the publish run with ${pbCommand("run open --kind publish")}`);
   if (publishApproval(ledger) === "keep-local") return finishKeptLocal(root, ledger);
   const unit = readUnitOrRefuse(root);
+  if (unit.stackedOn?.local === true) throw new Refusal(`not published: ${unit.branch} stacks on ${unit.stackedOn.unit}'s branch ${unit.stackedOn.branch}, and ${unit.stackedOn.unit} is not published yet: pb publishes it first, so a unit never goes out before the one it stacks on. Nothing was pushed or opened: run ${pbCommand("status --action")}`);
   // Its PR: line is written once the PR is open, so a plan pb cannot write is refused before anything is pushed.
   if (typeof unit.plan === "string" && unit.plan !== "") checkedPlanFile(root, unit.plan);
   const gitConfig = loadGitConfigOrRefuse(root);
@@ -4130,6 +4145,7 @@ function executePublish(steps, ctx) {
       if (isPublishRun(ctx.ledger)) keepRun(runDir, { ...(url === null ? {} : { prUrl: url }), ...listed });
       closeUnit(runDir);
       if (isPublishRun(ctx.ledger)) endRun(runDir);
+      if (url !== null && typeof unit.unit === "string") retargetChildren(root, unit.unit, url);
       return step.result === "published" ? { ok: true, result: "published", url, warnings, ...listed, ...(pendingComment === undefined ? {} : { pendingComment }), ...(heldComment === undefined ? {} : { heldComment }) } : { ok: true, result: step.result, reason: step.reason };
     }
   }
@@ -4423,7 +4439,7 @@ function rebasedWhenItCan(root, unit, gitConfig, result) {
 // a rebase would replay the merged work. Either one that stops on a conflict is aborted, so the branch is as it was, and
 // the refusal names the conflicting files and the way through.
 function rebaseOntoBase(root, unit, gitConfig, result) {
-  const target = `${gitConfig.remote}/${result.base}`;
+  const target = unit.stackedOn?.local === true ? result.base : `${gitConfig.remote}/${result.base}`;
   const merging = (tryGit(root, ["rev-list", "--merges", "--first-parent", `${unit.baseSha}..HEAD`]) ?? "") !== "";
   const how = merging ? "merge" : "rebase";
   const argv = merging ? ["merge", "--no-edit", target] : ["rebase", "--onto", target, result.from, unit.branch];
@@ -4530,6 +4546,8 @@ function statusInputsOf(root, unit, gitConfig) {
     headContains: (sha) => tryGit(root, ["merge-base", "--is-ancestor", sha, "HEAD"]) !== null,
   };
   if (!unit.stackedOn) return inputs;
+  // A parent parked while it waits for its approval has no pull request: its local branch is the base, and it is open.
+  if (unit.stackedOn.local === true) return { ...inputs, baseTip: tryGit(root, ["rev-parse", "--verify", `refs/heads/${unit.base}`]), dependencyState: "OPEN" };
   const dependencyState = prViewOf(root, unit.stackedOn, "so the dependency PR could not be checked").state;
   const unstackedBase = baseBranch(gitConfig, defaultBranchOf(root, remote));
   if (unstackedBase === null) throw new Refusal("the base branch cannot be told, so the unit cannot move off its dependency. Nothing was touched");
@@ -4601,9 +4619,11 @@ function unitOpen(args) {
   if (base === null) throw new Refusal(unknownBaseMessage(root, gitConfig.remote));
   const git = (...a) => runGit(root, a);
   git("fetch", gitConfig.remote);
-  const stackOn = planned ? stackOnOf(root, planned, gitConfig) : undefined;
+  const stacked = planned ? stackOnOf(root, planned, gitConfig) : undefined;
+  const stackOn = stacked?.stackOn;
   const parent = stackOn?.branch ?? base;
-  const baseSha = git("rev-parse", `${gitConfig.remote}/${parent}`);
+  // A unit parked while it waits for its approval has no pull request yet: its local branch is the base.
+  const baseSha = git("rev-parse", stackOn?.local ? `refs/heads/${parent}` : `${gitConfig.remote}/${parent}`);
   if (adopting && git("rev-list", `${baseSha}..HEAD`) !== "") throw new Refusal(`branch ${branch} already exists and has commits of its own; choose another name. ${NOTHING_CHANGED_BUT_FETCH}`);
   ensureRunRoot(root);
   const unit = { ...newUnit({ branch, base: parent, baseSha, configHash, gitConfigHash }), type };
@@ -4619,7 +4639,8 @@ function unitOpen(args) {
   }
   recordHomeRepo(root);
   takePlanQuestions(root);
-  return { ok: true, branch, base: parent, baseSha, doctor: doctorReport(root) };
+  const headsUp = stacked?.overCap ? { headsUp: `unit "${unit.unit}" stacks at depth ${stacked.overCap.depth}, past the cap ${stacked.overCap.cap} (pr.stack_depth), because the units below it are parked waiting for the human's approval: their pull requests open as a stack that deep` } : {};
+  return { ok: true, branch, base: parent, baseSha, ...headsUp, doctor: doctorReport(root) };
 }
 
 // pb unit fix: a unit on a published branch whose pull request is still open, for a fix the PR needs (its CI failed, a
@@ -4648,6 +4669,129 @@ function unitFix(args) {
   return { ok: true, fixing: view.url, branch, base: view.baseRefName, next: `Run the fix as a task (pb run open --kind task), end it, then publish: the new commits go to ${view.url}. Run pb pr refresh afterwards if the description needs to change` };
 }
 
+// ---------- parked units ----------
+//
+// Waiting on the human never stops the work (shared-node/parking.mjs). pb unit park sets the open unit aside while it waits
+// on the human (its G:publish approval, a decision, a [HUMAN] task) or at a task boundary: its run folder moves into
+// .pairingbuddy/parked/<id>/ and its branch stays where it is. Nothing is pushed. pb unit switch takes a parked unit up
+// again. The human answers a parked unit with pb human parked, from /pb-questions, whenever they come back.
+
+// pb unit park: the open unit, set aside with what it waits on.
+function unitPark(args) {
+  if (args.length > 0) throw usageError("unit park");
+  return parkOpenUnit(toplevel());
+}
+
+function parkOpenUnit(root) {
+  const unit = readUnitJson(root, "nothing was parked", "Nothing was touched");
+  if (unit === null) throw new Refusal("no unit is open, so nothing was parked");
+  if (unitStatusRunning(root)) throw new Refusal("pb unit status is running in the unit, so nothing was parked: run it again for its result first");
+  const ledger = existsSync(ledgerPathOf(root)) ? readLedger(ledgerPathOf(root)) : null;
+  const active = parkingFacts(root, ledger)?.active;
+  if (active?.busy) throw new Refusal("a task is running in the unit, so nothing was parked: a unit is parked only while it waits on the human, or between tasks");
+  assertCleanTree(root, "nothing was parked");
+  const kind = active?.waiting ? active.kind : "aside";
+  const record = { unit: unit.unit ?? null, plan: unit.plan ?? null, branch: unit.branch, base: unit.base, baseSha: unit.baseSha, head: headOf(root), ...(unit.stackedOn ? { stackedOn: unit.stackedOn } : {}), kind, why: active?.why ?? null };
+  if (kind === "publish") {
+    // What the human approves from /pb-questions is what the question showed: its binding is taken now, while the unit is here.
+    record.binding = publishBinding(root, ledger, ledger.needsHuman.shown ?? null);
+    record.question = ledger.needsHuman.question ?? null;
+  }
+  if (kind === "decision") record.question = ledger.needsHuman?.question ?? null;
+  const id = parkRun(root, record);
+  const waiting = parkedEntries(root).length;
+  return { ok: true, parked: id, kind, parkedUnits: waiting, next: `Run ${pbCommand("status --action")} and go on: nothing was pushed, and the human answers the unit from /pb-questions` };
+}
+
+// pb unit switch <id>: the open unit, if one is open, is set aside, and the parked unit comes back with its branch checked out.
+function unitSwitch(args) {
+  if (args.length !== 1) throw usageError("unit switch");
+  const [id] = args;
+  const root = toplevel();
+  const entry = readEntry(root, id);
+  if (entry === null) throw new Refusal(`no parked unit is ${id}; ${pbCommand("status --action")} names the one to take up. Nothing was touched`);
+  if (existsSync(taskDirOf(root)) && !existsSync(unitPathOf(root))) throw new Refusal("a run is open with no unit, so no parked unit was taken up: finish that run first. Nothing was touched");
+  assertCleanTree(root, "no parked unit was taken up");
+  // A unit queued before it opened has no run and no branch: taking it up only takes it out of the queue, and pb plan next
+  // then names its next task.
+  if (entry.branch === null || entry.branch === undefined) {
+    unparkRun(root, id);
+    return { ok: true, switched: id, unit: entry.unit, next: `Run ${pbCommand(`plan next ${entry.plan}`)} and go on` };
+  }
+  const setAside = existsSync(unitPathOf(root)) ? parkOpenUnit(root).parked : null;
+  const back = unparkRun(root, id);
+  runGit(root, ["switch", "-q", back.branch], { context: `the unit's run is back in place but its branch ${back.branch} is not checked out; check it out, then run ${pbCommand("status --action")}` });
+  if (existsSync(ledgerPathOf(root))) {
+    // A G:publish question nobody answered is stale once the unit moved: gate eval asks again with what stands now.
+    updateLedger(ledgerPathOf(root), (ledger) => (ledger.needsHuman?.gate === PUBLISH_GATE ? { ...ledger, needsHuman: null } : ledger));
+    // The human said go on from /pb-questions: the stop is cleared as pb stage fail clears it.
+    if (back.kind === "decision" && back.goOn === true && readLedger(ledgerPathOf(root)).stop !== null) stageFail([]);
+  }
+  return { ok: true, switched: id, unit: back.unit, branch: back.branch, ...(setAside === null ? {} : { setAside }), next: `Run ${pbCommand("status --action")} and go on` };
+}
+
+// The parked units that stack on unit's branch, and the open unit if it does.
+function childrenOf(root, unitName) {
+  const parked = parkedEntries(root).filter(({ stackedOn }) => stackedOn?.local === true && stackedOn.unit === unitName).map(({ unit }) => unit);
+  const open = readOpenUnit(root);
+  return open?.stackedOn?.local === true && open.stackedOn.unit === unitName ? [...parked, open.unit] : parked;
+}
+
+const PARKED_CHOICES = ["publish", "keep-local", "rework", "approve", "redo", "stop", "go-on"];
+
+// pb human parked: the human's answer to a parked unit, from /pb-questions. Only the human runs it.
+function humanParked(args) {
+  const root = toplevel();
+  if (args.length === 1 && args[0] === "list") return { ok: true, parked: parkedEntries(root) };
+  const [id, choice, ...words] = args;
+  if (!PARKED_CHOICES.includes(choice) || (choice === "rework") !== words.length > 0) throw usageError("human parked");
+  const entry = readEntry(root, id);
+  if (entry === null) throw new Refusal(`no parked unit is ${id}. Nothing was touched`);
+  const ledgerPath = parkedLedgerPath(root, id);
+  const ledger = existsSync(ledgerPath) ? readLedger(ledgerPath) : null;
+  const gates = ledger === null ? [] : gatesFor(loadStages(PLUGIN_ROOT), ledger.taskType);
+  const asksPublish = entry.kind === "publish" && ledger?.needsHuman?.gate === PUBLISH_GATE;
+  if (choice === "publish" || choice === "keep-local") {
+    if (!asksPublish) throw new Refusal(`"${entry.unit}" does not wait for its G:publish approval, so nothing was recorded`);
+    if (choice === "keep-local") {
+      const children = childrenOf(root, entry.unit);
+      if (children.length > 0) throw new Refusal(`${children.map((name) => `"${name}"`).join(" and ")} ${children.length === 1 ? "stacks" : "stack"} on "${entry.unit}", so keeping it local would leave ${children.length === 1 ? "that unit" : "them"} with nothing to stack on. Nothing was recorded: publish it, or rework it`);
+    }
+    updateLedger(ledgerPath, (current) => recordAnswer(current, PUBLISH_GATE, choice === "publish" ? PUBLISH_LABEL : KEEP_LOCAL_LABEL, gates, choice === "publish" ? entry.binding ?? {} : {}));
+    if (choice === "publish") clearQuestionsInUnit(parkedRootOf(root, id));
+    return { ok: true, id, unit: entry.unit, answer: choice };
+  }
+  if (choice === "rework") {
+    const unitPath = parkedUnitPath(root, id);
+    const unit = JSON.parse(readFileSync(unitPath, "utf8"));
+    const question = { gate: PUBLISH_GATE, task: entry.unit, step: "the human, from /pb-questions", ambiguity: `What should change in "${entry.unit}" before it is published?`, answer: `Rework: ${words.join(" ")}`, answeredAt: new Date().toISOString() };
+    writeJsonAtomic(unitPath, { ...unit, questions: [...(unit.questions ?? []), question] });
+    if (asksPublish) updateLedger(ledgerPath, (current) => ({ ...current, needsHuman: null }));
+    return { ok: true, id, unit: entry.unit, answer: question.answer };
+  }
+  if (choice === "go-on") {
+    if (entry.kind !== "decision" || ledger?.stop == null) throw new Refusal(`"${entry.unit}" has no stop to go on past, so nothing was recorded`);
+    writeEntry(root, id, () => ({ goOn: true }));
+    return { ok: true, id, unit: entry.unit, answer: choice };
+  }
+  const gate = ledger?.needsHuman?.gate;
+  if (entry.kind !== "decision" || typeof gate !== "string") throw new Refusal(`"${entry.unit}" waits on no gate question, so nothing was recorded`);
+  updateLedger(ledgerPath, (current) => recordAnswer(current, gate, choice, gates));
+  return { ok: true, id, unit: entry.unit, gate, answer: choice };
+}
+
+// A published parent's children stack on its pull request from now on, not on its local branch: pb unit status reads its
+// state on the host, and their pull requests go to its branch there.
+function retargetChildren(root, unitName, url) {
+  for (const entry of parkedEntries(root)) {
+    if (entry.stackedOn?.local !== true || entry.stackedOn.unit !== unitName) continue;
+    const stackedOn = { unit: unitName, pr: url, branch: entry.stackedOn.branch };
+    writeEntry(root, entry.id, () => ({ stackedOn }));
+    const unitPath = parkedUnitPath(root, entry.id);
+    if (existsSync(unitPath)) writeJsonAtomic(unitPath, { ...JSON.parse(readFileSync(unitPath, "utf8")), stackedOn });
+  }
+}
+
 // Names both places the base is looked for, and the two fixes: the setting, or the `!` line that sets <remote>/HEAD.
 function unknownBaseMessage(root, remote) {
   return `cannot tell the base branch: .pairingbuddy/git-config.json sets no pr.base_branch, and ${remote}/HEAD is not set. Nothing was touched. Set pr.base_branch there to the branch PRs go to, or let git learn ${remote}'s default branch. The human types:\n!git -C ${shellWord(root)} remote set-head ${shellWord(remote)} --auto`;
@@ -4670,15 +4814,16 @@ function stackStopMessage(stop) {
 function stackOnOf(root, { next, units }, gitConfig) {
   const prs = {};
   for (const dep of dependencyChainOf(units, next.unit)) if (dep.pr) prs[dep.pr] = prViewOf(root, dep, "so its state is unknown and the unit cannot open");
+  const parked = Object.fromEntries(parkedEntries(root).map(({ unit, branch }) => [unit, { branch }]));
   let result;
   try {
-    result = stackFor({ units, unit: next.unit, prs, stackDepth: gitConfig.pr?.stack_depth });
+    result = stackFor({ units, unit: next.unit, prs, parked, stackDepth: gitConfig.pr?.stack_depth });
   } catch (e) {
     if (e instanceof StackRefused) throw new Refusal(`unit "${next.unit}" cannot open: ${e.message}. ${NOTHING_CHANGED_BUT_FETCH}`);
     throw e;
   }
   if (result.stop) throw new Refusal(stackStopMessage(result.stop));
-  return result.stackOn;
+  return result.base ? undefined : result;
 }
 
 // A dependency PR gh cannot show, or shows as non-JSON, leaves its state unknown, so the unit refuses; the caller says what that means for it.
@@ -5256,7 +5401,7 @@ function keptTypeOf(root, attempt, task) {
 export const VERBS = {
   rollback,
   snapshot,
-  "unit open": unitOpen, "unit fix": unitFix, "unit status": unitStatus, "unit rebase": unitRebase, "git doctor": gitDoctor, "pr lint": prLint,
+  "unit open": unitOpen, "unit fix": unitFix, "unit status": unitStatus, "unit rebase": unitRebase, "unit park": unitPark, "unit switch": unitSwitch, "human parked": humanParked, "git doctor": gitDoctor, "pr lint": prLint,
   "run open": runOpen, "pr refresh": prRefresh, "gate eval": gateEval, "human approve": humanApprove, "human abandon": humanAbandon, "human reopen": humanReopen, "human cut-test": humanCutTest, "human adopt": humanAdopt, "human approve-config": humanApproveConfig, "human accept": humanAccept, "human answer": humanAnswer, "human config": humanConfig, "human leak": humanLeak, "human task": humanTask, "human allow-folder": humanAllowFolder, test: runTests, checkpoint,
   "plan next": planNext, "question settle": questionSettle, "question add": questionAdd, "config propose": configPropose, checks, "final-check": finalCheck, "guidance record": guidanceRecord, "stage finish": stageFinish, "stage stop": stageStop, "stage back": stageBack, "tdd state": tddState, "tdd recheck": tddRecheck, "tdd skip": tddSkip, "refactor state": refactorState, "spike state": spikeState, "spike write": spikeWrite, "spike setup": spikeSetup, "stage fail": stageFail, "stage release": stageRelease, "stage report": stageReport, "artifact check": artifactCheck, status, "task end": taskEnd, publish,
 };

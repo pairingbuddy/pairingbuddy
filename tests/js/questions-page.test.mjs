@@ -110,3 +110,14 @@ test("a question asked again shows each repeat's own words under it", () => {
   assert.ok(textOf(html).includes("Also asked as: tidying the code: Does <DEFAULTS> need it?"), textOf(html));
   assert.ok(html.includes("&lt;DEFAULTS&gt;"), "escaped");
 });
+
+// The units pb parked while they wait on the human come first on the page, each with what it waits on and what to answer.
+test("the parked units waiting on the human are listed first, each with what it waits on", () => {
+  const parked = [{ id: "001-export", unit: "Export", kind: "publish", what: "its pull request waits for your approval", ask: "Export is ready.", options: ["Publish", "Keep it local"] }];
+
+  const text = textOf(renderQuestionsPage({ unit: { unit: "T1a", questions: [question(1)] }, parked }));
+
+  assert.ok(text.includes("Export: its pull request waits for your approval"), text);
+  assert.ok(text.indexOf("Export:") < text.indexOf("1. Doubt 1?"), "the parked units come before the unit's questions");
+  assert.ok(text.includes("Publish · Keep it local"), "the choices");
+});

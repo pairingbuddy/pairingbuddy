@@ -1,0 +1,100 @@
+// Scenario parked-units-wait-in-one-queue: a unit waiting on the human is parked while the work goes on (the overnight build,
+// 2026-12-12). The pane and the band say how many parked units wait for the human, live run or none, and /pb-questions asks
+// about each first: publish, keep it local, or typed words that rework it. The answer is recorded by pb human parked.
+import { expect, test } from 'claude-code/testing'
+import { paneLines, setupReplay, type Rig } from './testing/replay'
+import { LEDGER, ROOT, SNAPSHOT_RUNNING, bandTexts, start } from './testing/band'
+import { POLL_MS } from './poll'
+import { HEAVY } from './testing/time'
+
+const PARKED = '.pairingbuddy/parked/001-export'
+const entry = { unit: 'Export', kind: 'publish', branch: 'feat/export', why: 'its pull request waits for the human\'s approval' }
+const asked = { gate: 'G:publish', reason: 'publish', question: { question: 'Pull request: feat: add export', header: 'Publish', options: [{ label: 'publish' }, { label: 'keep local' }] } }
+const parkedLedger = { ...SNAPSHOT_RUNNING, kind: 'publish', needsHuman: asked }
+const running = { ...SNAPSHOT_RUNNING, kind: 'code', taskType: 'new_feature', stage: { name: 'code-tdd', status: 'active', runId: null, attempt: 1, startedAt: '2026-11-14T10:00:00.000Z' } }
+
+function serve(rig: Rig, files: Record<string, unknown>) {
+  rig.served.clear()
+  for (const [path, value] of Object.entries(files)) rig.served.set(`${ROOT}/${path}`, JSON.stringify(value))
+}
+
+const parkedFiles = { [`${PARKED}/parked.json`]: { ...entry, id: '001-export' }, [`${PARKED}/.pairingbuddy/run/task/ledger.json`]: parkedLedger }
+
+async function shown($: any, on: Function, files: Record<string, unknown>) {
+  const rig = setupReplay(on)
+  serve(rig, files)
+  await rig.clock.set(Date.parse('2026-11-14T10:01:00.000Z'))
+  await start($)
+  await rig.clock.advance(POLL_MS * 2)
+  return { lines: await paneLines($), band: (await bandTexts($)).join('') }
+}
+
+test('a parked unit waiting for its approval is shown while the next unit builds', HEAVY, async ($, on) => {
+  const { lines, band } = await shown($, on, { [LEDGER]: running, ...parkedFiles })
+
+  // The pane wraps a long STATUS, so its lines are read as one text.
+  expect(lines.join(' ').replace(/\s+/g, ' '), 'STATUS says the parked unit waits, and how to answer').toMatch(/1 parked unit waits for you: Export \(its pull request waits for your approval\)/)
+  expect(band, 'the band says it too').toContain('/pb-questions')
+})
+
+test('with no run open, the parked units waiting are what STATUS says', HEAVY, async ($, on) => {
+  const { lines } = await shown($, on, parkedFiles)
+
+  expect(lines.join('\n')).toMatch(/1 parked unit waits for you: Export/)
+})
+
+function recordRuns(on: Function) {
+  const runs: string[][] = []
+  on('process.run', async (_: unknown, e: { argv: string[] }) => (runs.push(e.argv), { value: { stdout: '{"ok":true}', stderr: '', exitCode: 0 } }))
+  return runs
+}
+
+function playDialogs(rig: { onToolCall?: (e: any) => unknown }, replies: string[]) {
+  const seen: { question: string; options: string[] }[] = []
+  rig.onToolCall = (e: any) => {
+    if (e.tool !== 'AskUserQuestion') return undefined
+    const [q] = e.questions
+    seen.push({ question: q.question, options: q.options.map((o: { label: string }) => o.label) })
+    const reply = replies[seen.length - 1]
+    return reply === undefined ? { deny: 'dismissed' } : { result: { questions: e.questions, answers: { [q.question]: reply } } }
+  }
+  return seen
+}
+
+test('/pb-questions asks about a parked unit first, and Publish records the approval through pb human parked', HEAVY, async ($, on) => {
+  const rig = setupReplay(on)
+  serve(rig, parkedFiles)
+  const runs = recordRuns(on)
+  const seen = playDialogs(rig, ['Publish'])
+  await start($)
+
+  const result: any = await $.command.run({ command: 'pb-questions', args: '' })
+
+  expect(seen[0]?.options.slice(0, 2)).toEqual(['Publish', 'Keep it local'])
+  expect(seen[0]?.question).toMatch(/Export/)
+  expect(runs.filter(argv => argv[0] === 'node').map(argv => argv.slice(2))).toEqual([['human', 'parked', '001-export', 'publish']])
+  expect(result?.text).toMatch(/1 parked unit answered/)
+})
+
+test('/pb-questions takes typed words for a parked unit as what to rework', HEAVY, async ($, on) => {
+  const rig = setupReplay(on)
+  serve(rig, parkedFiles)
+  const runs = recordRuns(on)
+  playDialogs(rig, ['Write JSON too'])
+  await start($)
+
+  await $.command.run({ command: 'pb-questions', args: '' })
+
+  expect(runs.filter(argv => argv[0] === 'node').map(argv => argv.slice(2))).toEqual([['human', 'parked', '001-export', 'rework', 'Write JSON too']])
+})
+
+test('/pb-questions with only a parked unit waiting on a [HUMAN] task names it, with no unit open', HEAVY, async ($, on) => {
+  const rig = setupReplay(on)
+  serve(rig, { [`${PARKED}/parked.json`]: { id: '001-export', unit: 'Import', kind: 'human-task', branch: null, why: 'its first task, "[HUMAN] Pick the format", is a human task' } })
+  recordRuns(on)
+  await start($)
+
+  const result: any = await $.command.run({ command: 'pb-questions', args: '' })
+
+  expect(result?.text).toMatch(/1 parked unit waits for you: Import \(its first task, "\[HUMAN\] Pick the format", is a human task\)/)
+})

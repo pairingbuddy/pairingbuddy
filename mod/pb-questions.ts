@@ -3,6 +3,8 @@ import { renderQuestionsPage } from '../shared-node/questions-page.mjs'
 import { taskTitle } from '../shared-node/questions.mjs'
 import { stampOf } from './plan-page'
 import { REPORTS_DIR } from './report'
+import { readParked, type ParkedWait } from './inputs'
+import { CHOICE_WORDS, parkedLine } from '../shared-node/parked-view.mjs'
 
 // /pb-questions: the open unit's questions for you, numbered as pb numbers them. It asks what the person wants to do: answer
 // them one dialog at a time, or see them all on a page first. The mod only reads: an answer is recorded by pb human answer,
@@ -66,7 +68,7 @@ async function recordAnswer($: EngineInterface, n: number | string, answer: stri
 async function writeQuestionsPage($: EngineInterface, unit: UnitRecord): Promise<string | null> {
   try {
     const path = `${await $.session.root()}/${REPORTS_DIR}/${stampOf(await $.clock.now())}-questions.html`
-    await $.fs.write(path, renderQuestionsPage({ unit }))
+    await $.fs.write(path, renderQuestionsPage({ unit, parked: await readParked($) }))
     return path
   } catch {
     return null
@@ -121,9 +123,55 @@ const openCount = (unit: UnitRecord) => (Array.isArray(unit.questions) ? unit.qu
 const SAYS_ANSWER = /\banswer/i
 const SAYS_SEE = /\b(see|show|all|page|list)\b/i
 
+// Records the person's answer to a parked unit through pb human parked, the one writer of those answers. A listed choice
+// is its word; typed words for a unit waiting to publish are what to rework.
+async function recordParked($: EngineInterface, wait: ParkedWait, reply: string): Promise<Recorded> {
+  const word = (CHOICE_WORDS as Record<string, string>)[reply] ?? (wait.options.includes(reply) ? reply : null)
+  const argv = word !== null ? [word] : wait.kind === 'publish' ? ['rework', reply] : null
+  if (argv === null) return { ok: false, why: `"${reply}" is none of the choices for ${wait.unit}` }
+  try {
+    const ran = await $.process.run(['node', `${$.plugin.root}/cli/pb.mjs`, 'human', 'parked', wait.id, ...argv], { cwd: await $.session.root() })
+    return ran.exitCode === 0 ? { ok: true } : { ok: false, why: oneLine(ran.stderr).replace(/^pb:\s*/, '') }
+  } catch (e) {
+    return { ok: false, why: e instanceof Error ? e.message : String(e) }
+  }
+}
+
+// The parked units first: each waited while the work went on, so each is asked on its own, oldest first. Returns the line
+// to end on when the walk stopped there, else null to go on to the unit's questions.
+async function walkParked($: EngineInterface, parked: ParkedWait[]): Promise<{ answered: number; stopped: string | null }> {
+  let answered = 0
+  for (const [i, wait] of parked.entries()) {
+    if (wait.options.length === 0) continue
+    let reply: string
+    try {
+      reply = await $.ui.ask(`${wait.ask}\n\n${HOW_TO_ANSWER}`, { options: [...wait.options, SKIP, STOP].slice(0, 4), header: `Parked ${i + 1} of ${parked.length}` })
+    } catch {
+      return { answered, stopped: `Pairing Buddy: ${answered} parked ${answered === 1 ? 'unit' : 'units'} answered · /pb-questions to come back` }
+    }
+    if (reply === STOP) return { answered, stopped: `Pairing Buddy: ${answered} parked ${answered === 1 ? 'unit' : 'units'} answered · /pb-questions to come back` }
+    if (reply === SKIP || reply.trim() === '') continue
+    const recorded = await recordParked($, wait, reply.trim())
+    if (!recorded.ok) return { answered, stopped: `Pairing Buddy: answered ${answered}, then ${wait.unit} was not recorded: ${recorded.why}` }
+    answered++
+  }
+  return { answered, stopped: null }
+}
+
 // /pb-questions: it asks what the person wants to do with the questions for them, then does it; words after it pick that.
+// The parked units waiting on them come first.
 export async function runQuestions($: EngineInterface, args = ''): Promise<string> {
+  const parked = await readParked($)
+  if (parked.some(wait => wait.options.length > 0)) {
+    const { answered, stopped } = await walkParked($, parked)
+    if (stopped !== null) return stopped
+    const unit = await unitRecord($)
+    const after = `Pairing Buddy: ${answered} parked ${answered === 1 ? 'unit' : 'units'} answered · pb takes them up at the next task boundary`
+    if (unit === null || openCount(unit) === 0) return after
+  }
   const unit = await unitRecord($)
+  // Parked units that wait on the human for something only they do (a [HUMAN] task) are named, with nothing else to ask.
+  if (parked.length > 0 && (unit === null || openCount(unit) === 0)) return `Pairing Buddy: ${parkedLine(parked)}`
   if (unit === null) return 'Pairing Buddy: no unit is open, so there are no questions for you'
   const count = openCount(unit)
   if (count === 0) return answeredOnly($, unit)

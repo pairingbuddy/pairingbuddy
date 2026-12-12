@@ -450,11 +450,13 @@ function failureScanner() {
   };
 }
 
-function killGroup(pid) {
+// A group that is gone (ESRCH), or that macOS will not signal because its leader is already gone (EPERM), has nothing
+// left to stop: neither may crash the signal handler that stops it, or the job's result is lost.
+export function killGroup(pid, kill = process.kill.bind(process)) {
   try {
-    process.kill(-pid, "SIGKILL");
+    kill(-pid, "SIGKILL");
   } catch (e) {
-    if (e.code !== "ESRCH") throw e;
+    if (e.code !== "ESRCH" && e.code !== "EPERM") throw e;
   }
 }
 

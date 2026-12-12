@@ -1,0 +1,163 @@
+// The parked units: units pb set aside while they wait on the human (their G:publish approval, a decision, a [HUMAN] task),
+// so the work goes on. Each lives in .pairingbuddy/parked/<id>/ as a root of its own: its .pairingbuddy/run/ is the unit's
+// run folder moved there whole (unit.json, the run, the PR draft), and parked.json says what it waits on. Its branch stays
+// in git where it was. Nothing parked is pushed or posted. Node built-ins and git only.
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { PUBLISH_GATE, publishApproval } from "./gates.mjs";
+import { answeredQuestions } from "./questions.mjs";
+
+export const PARKED_DIR = [".pairingbuddy", "parked"];
+const ENTRY = "parked.json";
+// What a unit taken up again carries from its parked entry, so parking it again keeps its place in the queue.
+const PLACE = "parked-place.json";
+
+export const parkedDirOf = (root) => join(root, ...PARKED_DIR);
+// The parked unit's own root: its .pairingbuddy/run/ is the unit's run folder, so pb's readers of a root read it as is.
+export const parkedRootOf = (root, id) => join(parkedDirOf(root), id);
+const runOf = (root) => join(root, ".pairingbuddy", "run");
+export const parkedLedgerPath = (root, id) => join(runOf(parkedRootOf(root, id)), "task", "ledger.json");
+export const parkedUnitPath = (root, id) => join(runOf(parkedRootOf(root, id)), "unit.json");
+
+// What stays in the root's run/ when a unit is parked: the repo's own files and the session's, not the unit's.
+const stays = (name) => [".gitignore", "home-repo.json", "config-proposals.json", "jobs", PLACE].includes(name) || name.startsWith("stop-notice-");
+
+const jsonOr = (path, fallback) => {
+  try {
+    return JSON.parse(readFileSync(path, "utf8"));
+  } catch {
+    return fallback;
+  }
+};
+
+// The parked units, oldest first: the id starts with its place in the queue.
+export function parkedEntries(root) {
+  const dir = parkedDirOf(root);
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir)
+    .filter((id) => existsSync(join(dir, id, ENTRY)))
+    .sort()
+    .map((id) => ({ ...jsonOr(join(dir, id, ENTRY), {}), id }));
+}
+
+export const parkedUnitNames = (root) => parkedEntries(root).map(({ unit }) => unit).filter((name) => typeof name === "string");
+
+const slug = (text) => String(text ?? "unit").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "unit";
+
+function nextPlace(root) {
+  const used = readdirSync(parkedDirOf(root)).map((id) => Number.parseInt(id, 10)).filter(Number.isFinite);
+  return used.length === 0 ? 1 : Math.max(...used) + 1;
+}
+
+// Moves the open unit's run folder into a new parked entry with record as its parked.json; returns the entry's id. A unit
+// taken up from the queue before keeps its place there.
+export function parkRun(root, record) {
+  const dir = parkedDirOf(root);
+  mkdirSync(dir, { recursive: true });
+  try {
+    writeFileSync(join(dir, ".gitignore"), "*\n", { flag: "wx" });
+  } catch (e) {
+    if (e.code !== "EEXIST") throw e;
+  }
+  const from = runOf(root);
+  const kept = jsonOr(join(from, PLACE), null);
+  const place = Number.isFinite(kept?.place) ? kept.place : nextPlace(root);
+  const id = `${String(place).padStart(3, "0")}-${slug(record.unit ?? record.branch)}`;
+  const to = runOf(parkedRootOf(root, id));
+  mkdirSync(to, { recursive: true });
+  for (const name of readdirSync(from)) if (!stays(name)) renameSync(join(from, name), join(to, name));
+  rmSync(join(from, PLACE), { force: true });
+  writeFileSync(join(parkedRootOf(root, id), ENTRY), `${JSON.stringify({ ...record, id, place, parkedAt: kept?.parkedAt ?? new Date().toISOString() }, null, 2)}\n`);
+  return id;
+}
+
+// A unit not open yet whose first task is a [HUMAN] task, queued for the human while later units that do not depend on it
+// are built: an entry with no run folder and no branch. Returns its id, or the one it already has.
+export function queueHumanTask(root, { unit, plan, title }) {
+  const known = parkedEntries(root).find((entry) => entry.unit === unit);
+  if (known) return known.id;
+  const dir = parkedDirOf(root);
+  mkdirSync(dir, { recursive: true });
+  try {
+    writeFileSync(join(dir, ".gitignore"), "*\n", { flag: "wx" });
+  } catch (e) {
+    if (e.code !== "EEXIST") throw e;
+  }
+  const place = nextPlace(root);
+  const id = `${String(place).padStart(3, "0")}-${slug(unit)}`;
+  mkdirSync(parkedRootOf(root, id), { recursive: true });
+  writeFileSync(join(parkedRootOf(root, id), ENTRY), `${JSON.stringify({ unit, plan, branch: null, kind: "human-task", why: `its first task, "${title}", is a human task`, id, place, parkedAt: new Date().toISOString() }, null, 2)}\n`);
+  return id;
+}
+
+// Moves a parked unit's run folder back into the root's run/ and removes the entry; returns what parked.json held.
+export function unparkRun(root, id) {
+  const entry = readEntry(root, id);
+  const from = runOf(parkedRootOf(root, id));
+  const to = runOf(root);
+  mkdirSync(to, { recursive: true });
+  try {
+    writeFileSync(join(to, ".gitignore"), "*\n", { flag: "wx" });
+  } catch (e) {
+    if (e.code !== "EEXIST") throw e;
+  }
+  for (const name of existsSync(from) ? readdirSync(from) : []) {
+    if (stays(name) && existsSync(join(to, name))) continue;
+    rmSync(join(to, name), { recursive: true, force: true });
+    renameSync(join(from, name), join(to, name));
+  }
+  if (existsSync(from)) writeFileSync(join(to, PLACE), JSON.stringify({ place: entry.place, parkedAt: entry.parkedAt }));
+  rmSync(parkedRootOf(root, id), { recursive: true, force: true });
+  return entry;
+}
+
+export function readEntry(root, id) {
+  const path = join(parkedRootOf(root, id), ENTRY);
+  if (!/^[\w.-]+$/.test(String(id)) || !existsSync(path)) return null;
+  return { ...jsonOr(path, {}), id };
+}
+
+export function writeEntry(root, id, change) {
+  const entry = readEntry(root, id);
+  const { id: _id, ...rest } = { ...entry, ...change(entry) };
+  writeFileSync(join(parkedRootOf(root, id), ENTRY), `${JSON.stringify({ ...rest, id }, null, 2)}\n`);
+}
+
+const gitOr = (root, args) => {
+  try {
+    return execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  } catch {
+    return null;
+  }
+};
+
+// A local stack parent whose branch moved past what the entry was built on: the entry needs restacking onto it.
+function parentMoved(root, entry) {
+  if (entry.stackedOn?.local !== true || typeof entry.head !== "string") return false;
+  const tip = gitOr(root, ["rev-parse", "--verify", "--quiet", `refs/heads/${entry.stackedOn.branch}`]);
+  if (tip === null || tip === "") return false;
+  return gitOr(root, ["merge-base", "--is-ancestor", tip, entry.head]) === null;
+}
+
+const pendingTasks = (planUnit) => (planUnit?.tasks ?? []).filter(({ checked, skipped }) => !checked && !skipped);
+
+// What the parking rule (parking.mjs) reads of a parked entry: whether it waits on the human, whether its G:publish was
+// answered, whether it needs work (an answer to settle, a task added to it, a parent that moved), and its local parent.
+// units: the plan's parsed units, or null when the plan does not read.
+export function entryFacts(root, entry, units) {
+  const ledger = jsonOr(parkedLedgerPath(root, entry.id), null);
+  const unitFile = jsonOr(parkedUnitPath(root, entry.id), null);
+  const first = pendingTasks(units?.find((unit) => unit.unit === entry.unit))[0];
+  const parent = entry.stackedOn?.local === true ? entry.stackedOn.unit : null;
+  const facts = { id: entry.id, unit: entry.unit, kind: entry.kind, parent, waiting: false, approved: false, needsWork: false };
+  if (entry.kind === "publish") {
+    const needsWork = answeredQuestions(unitFile).length > 0 || (first !== undefined && !first.human) || parentMoved(root, entry);
+    const approval = ledger === null ? "none" : publishApproval(ledger);
+    return { ...facts, waiting: ledger?.needsHuman?.gate === PUBLISH_GATE, approved: approval === "human" || approval === "keep-local", needsWork };
+  }
+  if (entry.kind === "decision") return { ...facts, waiting: (ledger?.needsHuman ?? null) !== null || ((ledger?.stop ?? null) !== null && entry.goOn !== true) };
+  if (entry.kind === "human-task") return { ...facts, waiting: first?.human === true };
+  return facts;
+}

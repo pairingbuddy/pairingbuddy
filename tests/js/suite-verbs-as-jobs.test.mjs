@@ -6,7 +6,7 @@
 import "./isolated-tmpdir.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -100,6 +100,37 @@ test("a pb unit status caller ended by SIGTERM leaves its suite running, and the
   assert.equal(runs(), 1, "the suite ran once");
 });
 
+// A tool that ends a call past its timeout may end the caller's whole process tree, not only the caller (a pb test --full
+// cut off at ten minutes took its job down with it, 2026-12-12): the job is no descendant of its caller, so it goes on.
+function descendantsOf(pid) {
+  const rows = execFileSync("ps", ["-A", "-o", "pid=,ppid="], { encoding: "utf8" }).trim().split("\n").map((line) => line.trim().split(/\s+/).map(Number));
+  const found = [];
+  for (let frontier = [pid]; frontier.length > 0; ) {
+    const next = rows.filter(([, parent]) => frontier.includes(parent)).map(([child]) => child);
+    found.push(...next);
+    frontier = next;
+  }
+  return found;
+}
+
+test("a pb unit status caller whose whole process tree is ended leaves its suite running, and the same command again collects it", async () => {
+  const { repo, runs } = slowRebasedUnit(2500);
+  const caller = spawn(process.execPath, [CLI, "unit", "status"], { cwd: repo.dir, env: env(), stdio: "ignore" });
+  for (let waited = 0; runs() === 0 && waited < 10_000; waited += 50) await new Promise((resolve) => setTimeout(resolve, 50));
+  for (const pid of [caller.pid, ...descendantsOf(caller.pid)]) {
+    try {
+      process.kill(pid, "SIGTERM");
+    } catch {
+      // Already gone.
+    }
+  }
+  await new Promise((resolve) => caller.on("exit", resolve));
+  const again = unitStatus(repo, 20_000);
+  assert.equal(again.code, 0, again.stderr);
+  assert.equal(JSON.parse(again.stdout).status, "reconciled");
+  assert.equal(runs(), 1, "the suite ran once");
+});
+
 // ---------- a runner pb stops at its limit ----------
 
 test("the default runner limit fits a suite that takes ten minutes and more", () => {
@@ -124,4 +155,16 @@ test("a suite stopped at its limit after a base merge is reported as timed out, 
   assert.equal(kept.passed, false);
   assert.equal(kept.failing?.[0]?.timedOut, true, JSON.stringify(kept));
   assert.equal(typeof kept.failing[0].excerpt, "string");
+});
+
+// macOS answers EPERM, not ESRCH, for a process group whose leader is already gone: the job then crashed in its own signal
+// handler with its result lost (2026-12-12). A group that cannot be signalled is a group with nothing left to stop.
+test("stopping a suite's process group that is already gone never throws", async () => {
+  const { killGroup } = await import("../../shared-node/test-run.mjs");
+  for (const code of ["ESRCH", "EPERM"]) {
+    const kill = () => {
+      throw Object.assign(new Error(`kill ${code}`), { code });
+    };
+    assert.doesNotThrow(() => killGroup(12345, kill), code);
+  }
 });

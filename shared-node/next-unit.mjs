@@ -2,6 +2,7 @@
 // that published is the plan's next unit, as pb plan next names it. Node built-ins, the kept runs and the pure plan rules.
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { parkedUnitNames } from "./parked.mjs";
 import { parsePlan, planStep } from "./plan.mjs";
 import { NEXT_UNIT_LEAD } from "./stall.mjs";
 import { KEPT_RUNS } from "./unit-files.mjs";
@@ -52,7 +53,7 @@ function planStepFor(root, plan, openUnit) {
     return null;
   }
   const { units, problems } = parsePlan(text);
-  return problems.length > 0 ? null : planStep(units, { plan, openUnit });
+  return problems.length > 0 ? null : planStep(units, { plan, openUnit, parked: parkedUnitNames(root) });
 }
 
 // The plan's step for an open unit, or null when the unit names no plan inside the repo or the plan does not read.

@@ -61,8 +61,15 @@ const answeredItem = (question, n, unitName) => {
 </details></li>`;
 };
 
-// unit: the open unit record (run/unit.json), or null when none is open.
-export function renderQuestionsPage({ unit } = {}) {
+// A parked unit that waits on the human, as /pb-questions asks about it (shared-node/parked-view.mjs).
+const parkedItem = ({ unit, what, ask, options }) => `<li class="question">
+<p><strong>${escape(unit)}: ${escape(what)}</strong></p>
+<p>${escape(ask)}</p>
+${options.length > 0 ? `<p class="facts">${escape(options.join(" · "))}</p>\n` : ""}</li>`;
+
+// unit: the open unit record (run/unit.json), or null when none is open. parked: the parked units that wait on the human,
+// listed first: pb went on past them.
+export function renderQuestionsPage({ unit, parked = [] } = {}) {
   const questions = Array.isArray(unit?.questions) ? unit.questions : [];
   const { count } = openQuestions(unit);
   const numbered = questions.map((question, i) => ({ question, n: i + 1 }));
@@ -81,7 +88,7 @@ ${QUESTION_STYLE}
 <p>${pill("waiting", `${count} open`)}${answeredCount > 0 ? ` · ${pill("done", `${answeredCount} answered`)}` : ""}${unit?.unit ? ` · ${escape(unit.unit)}` : ""}</p>
 <p>${escape(HOW)}</p>
 ${settled > 0 ? `<p>${escape(`${settled} probably settled: ${settled === 1 ? "its task" : "their tasks"} ended with the full suite passing. Close them at once from /pb-questions.`)}</p>\n` : ""}</header>
-<ul>
+${parked.length > 0 ? `<h2>PARKED UNITS WAITING FOR YOU</h2>\n<ul>\n${parked.map(parkedItem).join("\n")}\n</ul>\n` : ""}<ul>
 ${numbered.map(({ question, n }) => (isAnswered(question) ? answeredItem(question, n, unit?.unit) : openItem(question, n))).join("\n")}
 </ul>
 </main>

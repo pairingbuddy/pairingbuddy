@@ -37,27 +37,41 @@ function prOf(prs, dependency) {
   return prs?.[dependency?.pr];
 }
 
-// The dependency to stack on: only when its PR is OPEN. No dependency, no PR line or MERGED means base (null).
-function openDependency(units, current, prs) {
+// The dependency to stack on: when its PR is OPEN, or when it is parked waiting for its approval (no PR yet: its local
+// branch is the base). No dependency, no PR line or MERGED means base (null).
+function openDependency(units, current, prs, parked) {
   const dependency = dependencyOf(units, current);
+  if (dependency && parked?.[dependency.unit]) return dependency;
   const state = prOf(prs, dependency)?.state;
   if (dependency?.pr && !KNOWN_PR_STATES.has(state)) refuseUnknownState(dependency);
   if (state === "CLOSED") refuseClosed(dependency);
   return state === "OPEN" ? dependency : null;
 }
 
-function depthOf(units, prs, current) {
-  const dependency = openDependency(units, current, prs);
-  return dependency ? 1 + depthOf(units, prs, dependency) : 0;
+function depthOf(units, prs, parked, current) {
+  const dependency = openDependency(units, current, prs, parked);
+  return dependency ? 1 + depthOf(units, prs, parked, dependency) : 0;
 }
 
-export function stackFor({ units, unit, prs, stackDepth }) {
-  const dependency = openDependency(units, findUnit(units, unit), prs);
+// A chain with a parked link is past the cap only as a heads-up: its parent is not on the host yet, and waiting for it
+// would stop the run. A cap of 0 turns stacking off whatever the chain holds.
+const holdsParked = (units, prs, parked, current) => {
+  for (let dependency = openDependency(units, current, prs, parked); dependency; dependency = openDependency(units, dependency, prs, parked)) {
+    if (parked?.[dependency.unit]) return true;
+  }
+  return false;
+};
+
+export function stackFor({ units, unit, prs, parked = {}, stackDepth }) {
+  const current = findUnit(units, unit);
+  const dependency = openDependency(units, current, prs, parked);
   if (!dependency) return { base: true };
-  const depth = 1 + depthOf(units, prs, dependency);
+  const depth = 1 + depthOf(units, prs, parked, dependency);
+  const local = parked[dependency.unit];
+  const stackOn = local ? { unit: dependency.unit, branch: local.branch, local: true, depth } : { unit: dependency.unit, pr: dependency.pr, branch: prOf(prs, dependency).headRefName, depth };
   if (depth > stackDepth) {
+    if (stackDepth > 0 && holdsParked(units, prs, parked, current)) return { stackOn, overCap: { depth, cap: stackDepth } };
     return { stop: { gate: NEXT_UNIT_GATE, reason: STACK_DEPTH_REASON, unit, depth, cap: stackDepth } };
   }
-  const branch = prOf(prs, dependency).headRefName;
-  return { stackOn: { unit: dependency.unit, pr: dependency.pr, branch, depth } };
+  return { stackOn };
 }

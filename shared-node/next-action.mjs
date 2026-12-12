@@ -17,6 +17,7 @@ import { CRASH_FILE, crashAction, withCrash } from "./crash.mjs";
 import { unitStatusRunning } from "./unit-status-mark.mjs";
 import { unitReadyToPublish } from "./next-unit.mjs";
 import { unitEndRoute } from "./unit-end.mjs";
+import { parkingAction } from "./park-route.mjs";
 
 function nextStep(contract, ledger) {
   if (isStageActive(ledger)) return null;
@@ -143,7 +144,18 @@ export function seenRun(ledger, taskDir) {
 
 export function actionFor(contract, ledger, root, pluginRoot) {
   if (ledger.crashed !== undefined) return crashAction(ledger.stop, pbCommand(ledger.crashed));
-  return humanLineAction(ledger, root) ?? withProposals(unlessRefused(nextAction(contract, ledger, root, pluginRoot), root), root);
+  return humanLineAction(ledger, root) ?? parkedAction(root, ledger)?.action ?? withProposals(unlessRefused(nextAction(contract, ledger, root, pluginRoot), root), root);
+}
+
+// The parked units' step (shared-node/park-route.mjs): a unit waiting on the human is set aside while other work can go on,
+// and a parked one the human answered is taken up at a task boundary. Never throws: a store it cannot read leaves the
+// normal next action standing.
+function parkedAction(root, ledger) {
+  try {
+    return parkingAction(root, ledger);
+  } catch {
+    return null;
+  }
 }
 
 // The finishing verb an action names as the next step ("Run <pb> publish."), or null.
@@ -181,13 +193,18 @@ export const UNIT_WITH_NO_RUN = "A unit is open with no run, and no human answer
 export function readRun(pluginRoot, root) {
   const taskDir = join(root, ".pairingbuddy", "run", "task");
   const ledgerPath = join(taskDir, "ledger.json");
-  if (!existsSync(ledgerPath)) return { root, taskDir, running: unitStatusRunning(root), owner: null, lastSeen: null, status: null, action: unpublishedAction(root), humanHolds: false };
+  if (!existsSync(ledgerPath)) {
+    const parked = unitStatusRunning(root) ? null : parkedAction(root, null);
+    return { root, taskDir, running: unitStatusRunning(root), owner: null, lastSeen: null, status: null, action: parked?.action ?? unpublishedAction(root), humanHolds: parked?.holds ?? false };
+  }
   try {
     const contract = loadStages(pluginRoot);
     const ledger = seenRun(readLedger(ledgerPath), taskDir);
     const status = runStatus(contract, ledger, join(taskDir, "artifacts"));
     const action = actionFor(contract, ledger, root, pluginRoot);
-    return { root, taskDir, running: isRunning(ledger) || unitStatusRunning(root), owner: ledger.owner.sessionId, lastSeen: ledger.owner.lastSeen, status, action, humanHolds: humanHolds(contract, ledger, root) || repeatedRefusal(nextAction(contract, ledger, root, pluginRoot), root) !== undefined };
+    const parked = ledger.crashed === undefined && humanLineAction(ledger, root) === undefined ? parkedAction(root, ledger) : null;
+    const holds = parked !== null ? parked.holds : humanHolds(contract, ledger, root) || repeatedRefusal(nextAction(contract, ledger, root, pluginRoot), root) !== undefined;
+    return { root, taskDir, running: isRunning(ledger) || unitStatusRunning(root), owner: ledger.owner.sessionId, lastSeen: ledger.owner.lastSeen, status, action, humanHolds: holds };
   } catch (e) {
     return { root, taskDir, running: false, owner: null, lastSeen: null, status: null, action: unreadable(root, e), humanHolds: true };
   }
