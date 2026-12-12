@@ -6,8 +6,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-// Tests that still throw "not implemented" are placeholders until implement-tests writes the real check.
-
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 
 test("brainstorming skill file exists with name and description", () => {

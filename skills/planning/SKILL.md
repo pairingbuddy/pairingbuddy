@@ -61,6 +61,8 @@ Functions prefixed with `_` are **orchestrator logic**, not agent calls. The orc
 | Function | Behavior |
 |----------|----------|
 | `_cleanup_plan_state_files()` | **MANDATORY.** Delete all `.pairingbuddy/plan/*.json` files EXCEPT `plan-config.json`. This persists across plans. All other plan state files (plan-requirements.json, plan-architecture.json, plan-tracer-bullets.json) MUST be deleted to start fresh. |
+| `_curate_guidance_in_main(human_guidance, task)` | Run the `curating-guidance` skill with the human in the main context, return the curated guidance |
+| `_brainstorm_in_main(plan_config)` | Run the `brainstorming` skill with the human in the main context, return the requirements |
 | `_open_plan_run(plan_config)` | Run `pb run open --kind plan` |
 | `_ask_human(question)` | Present question to human, return response |
 | `_stop(message)` | Stop workflow execution and report message to human |
