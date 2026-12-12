@@ -23,16 +23,21 @@ export const UNCOLLECTED_MS = 30 * 60_000;
 const POLL_MS = 100;
 // Set in the job's own process, so the job runs the verb itself and never starts another job.
 export const JOB_ENV = "PB_JOB_DONE";
-// A caller stopped on purpose stops its job, as a pb run in place always did. A caller cut off with no signal it can catch
-// (the case this file exists for) leaves the job running.
-const FORWARDED_SIGNALS = ["SIGTERM", "SIGINT", "SIGHUP"];
+// A person who stops the caller with Ctrl-C (SIGINT) stops its job, as a pb run in place always did. A caller cut off
+// for time leaves the job running: the Bash tool ends a call past its timeout with SIGTERM (exit 143), and a closed
+// terminal sends SIGHUP; the same command again collects the run (T11w, 2026-12-11: each cut-off call started the suite
+// again from nothing).
+const FORWARDED_SIGNALS = ["SIGINT"];
+const LEFT_RUNNING_SIGNALS = ["SIGTERM", "SIGHUP"];
 
 const FLAGGED_TEST = new Set(["--full", "--baseline"]);
 
-// The verbs that run a suite and so can take longer than a Bash call is allowed.
+// The verbs that run a suite and so can take longer than a Bash call is allowed, with a run open or not
+// (tests/js/suite-verbs-as-jobs.test.mjs finds every verb that reaches a suite run and checks it is here).
+const LONG_VERBS = new Set(["tdd recheck", "checkpoint", "stage finish", "unit status", "unit rebase"]);
 export function isLongVerb(name, args) {
   if (name === "test") return args.length === 1 && FLAGGED_TEST.has(args[0]);
-  return name === "tdd recheck" || name === "checkpoint" || name === "stage finish";
+  return LONG_VERBS.has(name);
 }
 
 const jobsDirOf = (root) => join(root, ".pairingbuddy", "run", "jobs");
@@ -40,7 +45,7 @@ const jobsDirOf = (root) => join(root, ".pairingbuddy", "run", "jobs");
 function jobPaths(root, words, scope) {
   const id = createHash("sha256").update(JSON.stringify({ words, scope })).digest("hex").slice(0, 16);
   const base = join(jobsDirOf(root), id);
-  return { id, dir: jobsDirOf(root), job: `${base}.json`, out: `${base}.out`, err: `${base}.err`, done: `${base}.done`, waiter: (pid) => `${base}.wait-${pid}` };
+  return { id, dir: jobsDirOf(root), job: `${base}.json`, out: `${base}.out`, err: `${base}.err`, done: `${base}.done`, end: `${base}.end`, waiter: (pid) => `${base}.wait-${pid}` };
 }
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -70,7 +75,7 @@ function waiterPids(paths) {
 // The folder goes with its last job, so a run leaves no trace of the jobs it ran.
 function clear(paths) {
   for (const pid of waiterPids(paths)) rmSync(paths.waiter(pid), { force: true });
-  for (const path of [paths.done, paths.out, paths.err, paths.job]) rmSync(path, { force: true });
+  for (const path of [paths.done, paths.end, paths.out, paths.err, paths.job]) rmSync(path, { force: true });
   try {
     rmdirSync(paths.dir);
   } catch {
@@ -104,12 +109,14 @@ function start({ cli, words, paths, head }) {
   }
 }
 
-// A finished result is kept for a caller when it is fresh and, for a suite run, ran on the tree the caller is at.
+// A finished result is kept for a caller when it is fresh and, for a suite run, ran on the tree the caller is at, or left
+// the tree there: pb unit status may merge the moved base in before its suite, so its cut-off caller comes back to a new HEAD.
 function collectable(paths, head) {
   const job = readJson(paths.job);
   if (job === null || !existsSync(paths.done)) return false;
   const fresh = Date.now() - statSync(paths.done).mtimeMs < UNCOLLECTED_MS;
-  return fresh && (job.head === null || job.head === undefined || job.head === head);
+  const endedAt = existsSync(paths.end) ? readFileSync(paths.end, "utf8") : null;
+  return fresh && (job.head === null || job.head === undefined || job.head === head || endedAt === head);
 }
 
 // A job file whose process is gone with no result: a crash or a kill. It is cleared and the words run again.
@@ -135,7 +142,7 @@ const stillRunning = (words, id, startedAt) => ({
 });
 
 function stopJobOnSignal(paths) {
-  const handlers = FORWARDED_SIGNALS.map((signal) => [signal, () => {
+  const stopping = FORWARDED_SIGNALS.map((signal) => [signal, () => {
     const pid = readJson(paths.job)?.pid;
     if (pid !== undefined) {
       try {
@@ -147,6 +154,11 @@ function stopJobOnSignal(paths) {
     clear(paths);
     process.exit(128 + constants.signals[signal]);
   }]);
+  const leaving = LEFT_RUNNING_SIGNALS.map((signal) => [signal, () => {
+    rmSync(paths.waiter(process.pid), { force: true });
+    process.exit(128 + constants.signals[signal]);
+  }]);
+  const handlers = [...stopping, ...leaving];
   for (const [signal, handler] of handlers) process.once(signal, handler);
   return () => {
     for (const [signal, handler] of handlers) process.off(signal, handler);
@@ -186,9 +198,12 @@ export async function runAsJob({ cli, root, words, scope, head, waitMs = DEFAULT
 
 // In the job's own process: the exit code lands in the done file, which is what a caller waits for.
 // A folder gone by then (its caller cleared the job) has nobody to read the code: nothing is written, and the exit stays clean.
-export function recordJobExit(donePath) {
+// endState, when it gives a string, is the tree the job left (HEAD and working tree), kept beside the code for collectable.
+export function recordJobExit(donePath, endState = () => null) {
   process.on("exit", (code) => {
     try {
+      const end = endState();
+      if (typeof end === "string") writeFileSync(donePath.replace(/\.done$/, ".end"), end);
       // Written aside and renamed, so a caller never reads a half-written code.
       writeFileSync(`${donePath}.tmp`, String(code ?? process.exitCode ?? 0));
       renameSync(`${donePath}.tmp`, donePath);

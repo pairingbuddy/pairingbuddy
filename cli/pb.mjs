@@ -54,7 +54,7 @@ import { LENS_MAP, buildReport, rolledBackCount, closeStage, finishProblems, han
 import { familyRows } from "../shared-node/standing-scenarios.mjs";
 import { FAILED_STATUS, REDO_STATUS, safetyNetStages, graphFor, withStageStatus, isStageActive, isStageUnstarted, isVoidedAttempt, loadStages, nextAttempt, runTypeOf, nextStage } from "../shared-node/stages.mjs";
 import { declaredRenames, splitId } from "../shared-node/test-renames.mjs";
-import { ConfigHashChanged, TestRunRefused, collectedNoTest, namesTest, ownFilePlan, cycleRun, failedRunsText, wholeRunnerPlan, isTestFileOf, ranNoTest, fullSuitePlans, hasSelector, lintNote, meetsStep, readTestConfig, selectorAdvice, runPlan, runRecord, selectedPlans, testDirectoryOf, testPlan, testRows, validatedConfigHash } from "../shared-node/test-run.mjs";
+import { ConfigHashChanged, TestRunRefused, collectedNoTest, failingRuns, namesTest, ownFilePlan, cycleRun, failedRunsText, wholeRunnerPlan, isTestFileOf, ranNoTest, fullSuitePlans, hasSelector, lintNote, meetsStep, readTestConfig, selectorAdvice, runPlan, runRecord, selectedPlans, testDirectoryOf, testPlan, testRows, validatedConfigHash } from "../shared-node/test-run.mjs";
 import { missingLabels, missingLabelText } from "../shared-node/pr-labels.mjs";
 import { addAllowedFolder, allowedFolders, isInside, removeAllowedFolder } from "../shared-node/allowed-folders.mjs";
 import { allowLeak, leakRefusalText, outgoingFindings, pendingLeaks } from "../shared-node/leak-check.mjs";
@@ -4332,7 +4332,7 @@ async function reconcileUnit(root, unit) {
   writeJsonAtomic(unitPathOf(root), { ...reconciledUnit(unitAfterRemap, result), ...rebaseSuite });
   // The failed run is evidence, so it lands in the unit before the refusal.
   if (suite !== null && !suite.rebaseSuite.passed) {
-    throw new Refusal(`the full suite failed at HEAD ${suite.rebaseSuite.head.slice(0, 7)} after the rebase: exit codes ${suite.exitCodes.join(", ")}. pb publish refuses until a full suite passes at HEAD; a new task in the unit can fix it`);
+    throw new Refusal(`the full suite failed at HEAD ${suite.rebaseSuite.head.slice(0, 7)} after the rebase. pb publish refuses until a full suite passes at HEAD; ${pbCommand("status --action")} names the way on. ${suite.text}`);
   }
   return { ok: true, status: "reconciled", base: result.base, baseSha: result.baseSha, unstack: result.unstack, ...rebaseSuite, ...(adopted.length > 0 && { adopted }) };
 }
@@ -4446,11 +4446,13 @@ function withBaseMerges(root, unit, shas) {
   return fresh.length === 0 ? unit : { ...unit, baseMerges: [...known, ...fresh] };
 }
 
-// The full suite at the rebased HEAD, recorded as passed and the head it ran at.
+// The full suite at the rebased HEAD, recorded as passed and the head it ran at; a failed one also keeps each failing run
+// (failingRuns), so what broke, and a runner stopped at its limit, can be read after the call is gone.
 async function rebaseSuiteOf(root, unit) {
   const plans = fullSuitePlans(readTestConfig(root, unit.configHash), root);
   const record = await settledSuiteRecord(plans, root, { name: "rebase", attempt: 1 });
-  return { rebaseSuite: { passed: record.passed, head: headOf(root) }, exitCodes: record.runs.map(({ exitCode }) => exitCode) };
+  const failing = failingRuns(record.runs);
+  return { rebaseSuite: { passed: record.passed, head: headOf(root), ...(record.passed ? {} : { failing }) }, text: failedRunsText(record.runs) };
 }
 
 // Fetches, reads the inputs and applies the pure rule; the rule's own refusals become Refusals.
@@ -5383,6 +5385,10 @@ async function main(argv) {
   const rest = argv.slice(name.split(" ").length);
   const job = !inJob && isLongVerb(name, rest) ? jobScope(name) : null;
   if (job !== null) return runJob(argv, job);
+  if (inJob && TREE_KEYED.has(name)) {
+    const root = findRunRoot(process.cwd()) ?? toplevel();
+    jobEndState = () => headTreeOf(root);
+  }
   const recovered = recoverQuestionsInUnit();
   const result = await runVerb(name, rest);
   const shown = recovered !== null && result !== null && typeof result === "object" && !(result instanceof PlainText) && !Array.isArray(result) ? { ...result, questionsRecovered: recovered } : result;
@@ -5428,21 +5434,25 @@ function keepCall(key, words) {
   });
 }
 
-// The stage attempt a long verb belongs to, so a later attempt never collects an earlier one's run; null outside a run,
-// where the verb runs in place and refuses as it always did. A suite run is also tied to the commit and the working tree it
-// ran on, so a changed tree runs it again. Other verbs are not: a checkpoint moves HEAD itself, and its words name the one
-// return it commits.
+// The stage attempt a long verb belongs to, so a later attempt never collects an earlier one's run; with no run open (pb unit
+// status between runs) the job is the repo's. A suite run is also tied to the commit and the working tree it ran on, so a
+// changed tree runs it again. A checkpoint is not: it moves HEAD itself, and its words name the one return it commits.
+const TREE_KEYED = new Set(["test", "unit status", "unit rebase"]);
 function jobScope(name) {
-  const root = findRunRoot(process.cwd());
-  if (root === null || !existsSync(ledgerPathOf(root))) return null;
   try {
-    const { stage } = JSON.parse(readFileSync(ledgerPathOf(root), "utf8"));
-    const head = name === "test" ? `${headOf(root)}:${workingTreeOf(root)}` : null;
-    return { root, scope: { stage: stage?.name ?? null, attempt: stage?.attempt ?? null }, head };
+    const root = findRunRoot(process.cwd()) ?? toplevel();
+    const ledger = existsSync(ledgerPathOf(root)) ? JSON.parse(readFileSync(ledgerPathOf(root), "utf8")) : null;
+    const head = TREE_KEYED.has(name) ? headTreeOf(root) : null;
+    return { root, scope: { stage: ledger?.stage?.name ?? null, attempt: ledger?.stage?.attempt ?? null }, head };
   } catch {
     return null;
   }
 }
+
+const headTreeOf = (root) => `${headOf(root)}:${workingTreeOf(root)}`;
+
+// In a job: the tree the job leaves, for a verb that can move HEAD itself (pb unit status merges a moved base in).
+let jobEndState = () => null;
 
 async function runJob(words, { root, scope, head }) {
   const waitMs = Number.parseInt(process.env.PB_JOB_WAIT_MS ?? "", 10);
@@ -5466,7 +5476,7 @@ let inJob = false;
 if (isEntryPoint()) {
   const jobDone = takeJobEnv();
   inJob = jobDone !== null;
-  if (inJob) recordJobExit(jobDone);
+  if (inJob) recordJobExit(jobDone, () => jobEndState());
   const { key: callKey, words } = splitCall(process.argv.slice(2));
   if (callKey !== null) keepCall(callKey, words);
   try {

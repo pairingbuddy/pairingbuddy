@@ -451,7 +451,9 @@ process.exit(3);
     await assertDies(readPids(repo)[0]);
   });
 
-  test("a killed pb takes the process group with it", async () => {
+  // Ctrl-C is a person stopping the run. A caller cut off for time (SIGTERM) leaves the job running instead
+  // (tests/js/suite-verbs-as-jobs.test.mjs).
+  test("a pb stopped with Ctrl-C takes the process group with it", async () => {
     const repo = makeRepo({ body: STUBBORN });
     const proc = spawn(process.execPath, [CLI, "test", "--full"], { cwd: repo.dir, stdio: "ignore" });
     const closed = new Promise((done) => proc.once("close", done));
@@ -460,7 +462,7 @@ process.exit(3);
     assert.equal(existsSync(join(repo.dir, "pids.json")), true, "the test process started");
     await new Promise((done) => setTimeout(done, 100));
 
-    proc.kill("SIGTERM");
+    proc.kill("SIGINT");
 
     await closed;
     for (const pid of readPids(repo)) await assertDies(pid);
