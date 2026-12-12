@@ -7,7 +7,7 @@
 // Each waiting caller leaves a waiter mark. The last live waiter to collect a result clears the job, so a later call with the
 // same words is a new run. A result with no live waiter (its caller was cut off, or gave up with "still running") stays
 // for the next call with the same words.
-import { spawn } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { constants } from "node:os";
@@ -94,19 +94,25 @@ function claim(paths, record) {
   }
 }
 
+// The job is started through a launcher that exits at once, so the job is no descendant of its caller: a tool that ends a
+// call past its timeout by ending the caller's whole process tree leaves the job running (2026-12-12: a pb test --full cut
+// off at ten minutes took its job down with it). The launcher prints the job's pid.
+const LAUNCHER = `const { openSync } = require("node:fs");
+const { spawn } = require("node:child_process");
+const [out, err, ...argv] = process.argv.slice(1);
+const child = spawn(process.execPath, argv, { detached: true, stdio: ["ignore", openSync(out, "a"), openSync(err, "a")], env: process.env });
+child.unref();
+process.stdout.write(String(child.pid));`;
+
 function start({ cli, words, paths, head }) {
-  const out = openSync(paths.out, "w");
-  const err = openSync(paths.err, "w");
-  try {
-    const child = spawn(process.execPath, [cli, ...words], {
-      cwd: process.cwd(), detached: true, stdio: ["ignore", out, err], env: { ...process.env, [JOB_ENV]: paths.done },
-    });
-    child.unref();
-    writeFileSync(paths.job, JSON.stringify({ pid: child.pid, words, head, startedAt: Date.now() }));
-  } finally {
-    closeSync(out);
-    closeSync(err);
-  }
+  closeSync(openSync(paths.out, "w"));
+  closeSync(openSync(paths.err, "w"));
+  const launched = spawnSync(process.execPath, ["-e", LAUNCHER, paths.out, paths.err, cli, ...words], {
+    cwd: process.cwd(), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, [JOB_ENV]: paths.done },
+  });
+  const pid = Number.parseInt(launched.stdout, 10);
+  if (launched.status !== 0 || !Number.isInteger(pid)) throw new Error(`the job for pb ${words.join(" ")} did not start: ${String(launched.stderr).trim()}`);
+  writeFileSync(paths.job, JSON.stringify({ pid, words, head, startedAt: Date.now() }));
 }
 
 // A finished result is kept for a caller when it is fresh and, for a suite run, ran on the tree the caller is at, or left

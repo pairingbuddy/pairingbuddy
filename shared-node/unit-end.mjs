@@ -35,7 +35,9 @@ function remoteOf(root) {
 // ref, never fetched here: pb unit status fetches, and pb publish refuses a base it finds moved after its own fetch.
 export function baseMoved(root, unit) {
   if (typeof unit?.base !== "string" || typeof unit.baseSha !== "string") return false;
-  const tip = gitOr(root, ["rev-parse", "--verify", "--quiet", `refs/remotes/${remoteOf(root)}/${unit.base}`]);
+  // A unit stacked on a parked unit's local branch reads that branch: the parent has no pull request yet.
+  const ref = unit.stackedOn?.local === true ? `refs/heads/${unit.base}` : `refs/remotes/${remoteOf(root)}/${unit.base}`;
+  const tip = gitOr(root, ["rev-parse", "--verify", "--quiet", ref]);
   if (tip === null || tip === "" || tip === unit.baseSha) return false;
   // A tip the unit's base already holds is no move.
   return gitOr(root, ["merge-base", "--is-ancestor", tip, unit.baseSha]) === null;

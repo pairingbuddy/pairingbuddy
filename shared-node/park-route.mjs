@@ -1,0 +1,111 @@
+// What pb status --action and the stop hook say about parked units: park the open unit while it waits on the human and
+// other work can go on, take a parked unit up at a task boundary, open the plan's next unit past the parked ones, or wait
+// on the human when nothing else can go on. It reads the run, the parked store, the plan and git; it writes nothing.
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { PUBLISH_GATE, isPublishApproved, publishApproval } from "./gates.mjs";
+import { isPublishRun } from "./ledger.mjs";
+import { parkingStep } from "./parking.mjs";
+import { entryFacts, parkedEntries } from "./parked.mjs";
+import { parsePlan, planStep, stepPastHuman } from "./plan.mjs";
+import { dependencyChainOf } from "./stack.mjs";
+import { isStageActive } from "./stages.mjs";
+import { pbCommand } from "./verbs.mjs";
+
+const jsonOr = (path, fallback) => {
+  try {
+    return JSON.parse(readFileSync(path, "utf8"));
+  } catch {
+    return fallback;
+  }
+};
+
+// A plan path counts only inside the repo: relative, with no ".." part.
+const inRepo = (path) => typeof path === "string" && path !== "" && !path.startsWith("/") && !path.split(/[\\/]/).includes("..");
+
+function planUnits(root, plan) {
+  if (!inRepo(plan)) return null;
+  try {
+    const { units, problems } = parsePlan(readFileSync(join(root, plan), "utf8"));
+    return problems.length > 0 ? null : units;
+  } catch {
+    return null;
+  }
+}
+
+const cleanTree = (root) => {
+  try {
+    return execFileSync("git", ["status", "--porcelain"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() === "";
+  } catch {
+    return false;
+  }
+};
+
+// The open unit's first task still to do in the plan, or undefined.
+const firstPending = (units, unitFile) => units?.find(({ unit }) => unit === unitFile?.unit)?.tasks.find(({ checked, skipped }) => !checked && !skipped);
+
+// Why the open unit waits on the human, in plain words, and what it would be parked as; { busy } while a task runs in it,
+// and { kind: "aside" } at a task boundary, where it waits on nobody.
+function waitOf(ledger, unitFile, units) {
+  const next = firstPending(units, unitFile);
+  const humanTask = next?.human === true ? { kind: "human-task", why: `its next task, "${next.title}", is a human task` } : null;
+  if (ledger === null) return humanTask ?? { kind: "aside" };
+  if (isStageActive(ledger) && ledger.stop === null && ledger.needsHuman === null) return { busy: true };
+  if (isPublishRun(ledger) && humanTask !== null && !isStageActive(ledger)) return humanTask;
+  if (ledger.needsHuman?.gate === PUBLISH_GATE && isPublishRun(ledger)) return { kind: "publish", why: "its pull request waits for the human's approval" };
+  if (ledger.needsHuman !== null) return { kind: "decision", why: `it waits for the human at ${ledger.needsHuman.gate}` };
+  if (ledger.stop !== null) return { kind: "decision", why: `its run stopped: ${ledger.stop.why ?? ledger.stop.reason}` };
+  if (!isPublishRun(ledger)) return { busy: true };
+  const approval = publishApproval(ledger);
+  return { kind: "aside", approved: approval === "human" || approval === "keep-local" || isPublishApproved(ledger) };
+}
+
+// The parking rule's inputs, read from the root: the open unit, the parked entries and the plan's next task past them.
+export function parkingFacts(root, ledger) {
+  const entries = parkedEntries(root);
+  const unitFile = jsonOr(join(root, ".pairingbuddy", "run", "unit.json"), null);
+  if (entries.length === 0 && unitFile === null) return null;
+  const plan = unitFile?.plan ?? entries.at(-1)?.plan;
+  const units = planUnits(root, plan);
+  const wait = unitFile === null && ledger === null ? null : waitOf(ledger, unitFile, units);
+  const active = wait === null ? null : { unit: unitFile?.unit ?? null, kind: wait.kind, busy: wait.busy === true, waiting: wait.why !== undefined, why: wait.why, approved: wait.approved === true };
+  const facts = entries.map((entry) => ({ ...entryFacts(root, entry, units), why: entry.why }));
+  const parkedNames = [...facts.map(({ unit }) => unit), ...(active?.waiting && active.unit ? [active.unit] : [])];
+  const context = { plan, openUnit: active?.waiting ? null : unitFile, parked: parkedNames };
+  const stepped = units === null ? null : planStep(units, context);
+  const past = stepped?.next ? null : stepPastHuman(units ?? [], context, stepped?.stop);
+  const step = past ? { next: past } : stepped;
+  const planNext = step?.next ? { unit: step.next.unit, title: step.next.title, chain: dependencyChainOf(units, step.next.unit).map(({ unit }) => unit) } : null;
+  return { active, entries: facts, planNext, plan };
+}
+
+const unitsWord = (n) => (n === 1 ? "1 unit" : `${n} units`);
+
+// The action for the parked units, with whether only the human moves the run on from it; null when the normal next action
+// stands. ledger is the open run's (null with none).
+export function parkingAction(root, ledger) {
+  const facts = parkingFacts(root, ledger);
+  if (facts === null) return null;
+  const { active, entries, planNext, plan } = facts;
+  const step = parkingStep({ active, entries, planNext });
+  if (step === null) return null;
+  const goOn = `then run ${pbCommand("status --action")} and go on.`;
+  if (step.do === "park") {
+    if (!cleanTree(root)) return null;
+    return { holds: false, action: `The open unit waits on the human (${active.why}), and that never stops the work: other work can go on. Run ${pbCommand("unit park")}: it sets the unit aside with its branch and its run kept, and nothing is pushed; the human answers it from /pb-questions whenever they come back. Then run ${pbCommand("status --action")} and go on.` };
+  }
+  if (step.do === "switch") {
+    if (!cleanTree(root)) return null;
+    const entry = entries.find(({ id }) => id === step.id);
+    const why = entry.approved ? "the human answered its G:publish" : entry.needsWork ? "it needs work: an answer to act on, a task added to it, or the unit it stacks on moved" : entry.kind === "aside" ? "it was set aside for another unit" : "the human answered what it waited on";
+    return { holds: false, action: `Parked unit "${entry.unit}" can go on now: ${why}. Run ${pbCommand(`unit switch ${step.id}`)}: it sets the open unit aside, if one is open, and brings "${entry.unit}" back with its branch checked out; ${goOn}` };
+  }
+  if (step.do === "plan-next") {
+    return { holds: false, action: `No unit is open, and the plan has work that does not wait on the human: ${unitsWord(entries.length)} parked for the human stay where they are. Run ${pbCommand(`plan next ${plan}`)}, then open the unit and the run for its next task, "${planNext.title}", as it says, and go on with the plan.` };
+  }
+  const waiting = entries.filter(({ waiting: waits }) => waits);
+  const each = waiting.map(({ unit, why }) => `"${unit}"${why ? ` (${why})` : ""}`).join(", ");
+  return { holds: true, action: `${unitsWord(waiting.length)} ${waiting.length === 1 ? "waits" : "wait"} on the human, and nothing else in the plan can go on without them: ${each}. Nothing was pushed. Tell the human in plain words to type /pb-questions to answer them, then end the turn.` };
+}
