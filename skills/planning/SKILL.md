@@ -34,7 +34,7 @@ The Workflow section below contains Python pseudocode - a specification, not exe
 - **Function calls** map to agent invocations
 - **Variable names** map to JSON file paths (see State File Mappings)
 - **Underscores** in function names become **hyphens** in agent names
-  - `brainstorm_requirements()` → agent `brainstorm-requirements`
+  - `solidify_architecture()` → agent `solidify-architecture`
 
 ### Agent Invocation
 
@@ -101,8 +101,8 @@ human_guidance = _curate_guidance_in_main(human_guidance, task)
 # Clean up stale plan state files (MANDATORY - do not skip)
 _cleanup_plan_state_files()
 
-# Phase 1: Discover
-plan_requirements = brainstorm_requirements(plan_config)
+# Phase 1: Discover in the main context: load the brainstorming skill
+plan_requirements = _brainstorm_in_main(plan_config)
 
 # Phase 2: Structure
 plan_architecture = solidify_architecture(plan_requirements, plan_config)
@@ -139,7 +139,8 @@ _stop("Plan complete. Find your plan at: " + plan_config.output_path)
    - If `human-guidance.json` has entries: review/curate existing guidance
    - If empty or missing: offer to add new persistent guidance
 3. Delete all `.pairingbuddy/plan/*.json` EXCEPT `plan-config.json`
-4. Keep files after run for human review
+4. Load the `brainstorming` skill and run it in the main context with the human (after cleanup), to write `plan-requirements.json`
+5. Keep files after run for human review
 
 **Note:** Plan state files live in `.pairingbuddy/plan/`, isolated from `/code`'s state in `.pairingbuddy/`. The two workflows do not interfere with each other's state.
 
