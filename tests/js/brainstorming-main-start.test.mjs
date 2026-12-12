@@ -166,5 +166,14 @@ test("run open kind plan opens a plan run", (t) => {
 });
 
 test("run open usage lists plan kind", () => {
-  throw new Error("not implemented: run-open-kind-plan-listed-in-usage");
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "pb-plan-usage-")));
+  const rejected = "not-a-kind";
+
+  const r = spawnSync("node", [join(ROOT, "cli", "pb.mjs"), "run", "open", "--kind", rejected], { cwd: root, encoding: "utf8" });
+  rmSync(root, { recursive: true, force: true });
+
+  assert.notEqual(r.status, 0, "pb run open accepted a kind that does not exist");
+  const usage = /pb run open --kind ([^\s]+)/.exec(`${r.stderr}\n${r.stdout}`);
+  assert.ok(usage, `pb run open did not print its usage for a wrong kind: ${r.stderr}${r.stdout}`);
+  assert.ok(usage[1].split("|").includes("plan"), `the run open usage does not list plan among its kinds: ${usage[1]}`);
 });
