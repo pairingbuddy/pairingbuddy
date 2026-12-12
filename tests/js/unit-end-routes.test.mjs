@@ -1,0 +1,181 @@
+// The unit end has a way on from every state that is not the human's decision. A publish run that nothing is running in
+// (its draft done, its approval given or not) gives way to a task when the unit needs one: an answer the human gave, a
+// task added to the plan, a full suite that fails at HEAD. pb plan next ends that publish run (keeping it for the report),
+// keeps the unit, and names the task; once the task ends, a new publish run drafts and asks again. pb status --action names
+// that way, the base to bring in, or a stale approval to ask again, and never a verb that would refuse (T11w, 2026-12-12:
+// a Rework answer, a failed suite after a base merge and a stale approval, each with no way on).
+import "./isolated-tmpdir.mjs";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { headOf } from "../../shared-node/checkpoint.mjs";
+import { updateLedger } from "../../shared-node/ledger.mjs";
+import { pb, pushFromSecondClone } from "./cli-repo-fixture.mjs";
+import { GATE, git, readUnitRecord } from "./publish-fixture.mjs";
+import { changeUnit, ledgerFile, planFile, publishRun, runDirOf, statusAction, taskDirOf, withPlan } from "./publishable-unit-fixture.mjs";
+
+const PLAN_PATH = ".pairingbuddy/plan.md";
+const PUBLISH_NAMED = /Run node \S+ publish\b/;
+
+// A publish run with its draft done and G:publish approved by the human, in a unit from a plan whose one task is done.
+function idlePublishRun(options = {}) {
+  const unit = publishRun(options);
+  withPlan(unit.repo);
+  return unit;
+}
+
+const keptRuns = (repo) => {
+  const dir = join(repo.dir, ".pairingbuddy", "reports", "runs");
+  return existsSync(dir) ? readdirSync(dir).map((id) => JSON.parse(readFileSync(join(dir, id, "ledger.json"), "utf8"))) : [];
+};
+
+const ANSWERED = { gate: "session", task: "Task A", step: "the session", ambiguity: "Should the export also write JSON?", answer: "Rework: write JSON too", answeredAt: "2026-12-12T10:00:00.000Z" };
+
+function json(result) {
+  assert.equal(result.code, 0, `${result.stderr}${result.stdout}`);
+  return JSON.parse(result.stdout);
+}
+
+// pb plan next in an idle publish run that the unit has outgrown: the run ends, is kept, the unit stays, the task is next.
+function assertTaskNext(repo, titlePattern) {
+  const next = json(pb(repo, "plan", "next", PLAN_PATH));
+  assert.match(next.next?.title ?? "", titlePattern, JSON.stringify(next));
+  assert.equal(existsSync(ledgerFile(repo)), false, "the idle publish run ended");
+  assert.ok(keptRuns(repo).some((ledger) => ledger.kind === "publish"), "the publish run is kept for the report");
+  assert.ok(existsSync(join(runDirOf(repo), "unit.json")), "the unit stays open");
+  const opened = pb(repo, "run", "open", "--kind", "code", "--plan", PLAN_PATH);
+  assert.equal(opened.code, 0, `the task's run opens: ${opened.stderr}`);
+}
+
+// ---------- a Rework answer while the publish run is open ----------
+
+test("a Rework answer during an idle publish run: status names plan next, publish refuses, settle and plan next run the rework", () => {
+  const { repo } = idlePublishRun();
+  changeUnit(repo, { questions: [ANSWERED] });
+  const action = statusAction(repo);
+  assert.match(action, /plan next/, action);
+  assert.doesNotMatch(action, PUBLISH_NAMED, action);
+  const published = pb(repo, "publish");
+  assert.notEqual(published.code, 0, "pb publish never publishes past an answer the human gave");
+  assert.match(published.stderr, /answer/i);
+  const listed = json(pb(repo, "plan", "next", PLAN_PATH));
+  assert.deepEqual(listed.answered.map(({ n }) => n), [1], "plan next lists the answer to settle while the publish run is open");
+  const settled = json(pb(repo, "question", "settle", "1", "--rework"));
+  assert.equal(settled.settled, "rework");
+  assertTaskNext(repo, /^Rework 1 in Export/);
+});
+
+test("a fourth Rework answer still adds its task: each one is the human's own request", () => {
+  const { repo } = idlePublishRun();
+  const reworked = [1, 2, 3].map((k) => ({ ...ANSWERED, ambiguity: `Earlier question ${k}?`, settled: "rework", rework: `Rework ${k} in Export: Earlier question ${k}?` }));
+  changeUnit(repo, { questions: [...reworked, ANSWERED] });
+  const settled = json(pb(repo, "question", "settle", "4", "--rework"));
+  assert.match(settled.task, /^Rework 4 in Export/);
+});
+
+test("approving G:publish keeps an answer the session has not settled, so it is never published past", () => {
+  const { repo } = idlePublishRun({ approve: false });
+  changeUnit(repo, { questions: [ANSWERED, { gate: "session", task: "Task A", step: "the session", ambiguity: "An open doubt?" }] });
+  const evaluated = json(pb(repo, "gate", "eval"));
+  if (evaluated.result === "needs-human") assert.equal(pb(repo, "human", "approve", GATE).code, 0);
+  const kept = readUnitRecord(repo).questions ?? [];
+  assert.deepEqual(kept.map(({ ambiguity }) => ambiguity), [ANSWERED.ambiguity], "the answered, unsettled question stays");
+});
+
+// ---------- the unit needs another task ----------
+
+test("an agent task added to the unit's plan during the publish run: status names plan next, and plan next runs it", () => {
+  const { repo } = idlePublishRun();
+  writeFileSync(planFile(repo), readFileSync(planFile(repo), "utf8").replace("- [x] Task A\n", "- [x] Task A\n- [ ] Task B\n"));
+  const action = statusAction(repo);
+  assert.match(action, /plan next/, action);
+  assert.doesNotMatch(action, PUBLISH_NAMED, action);
+  assertTaskNext(repo, /^Task B$/);
+});
+
+test("a [HUMAN] task added to the unit's plan during the publish run is the human's: status says so and names no verb that refuses", () => {
+  const { repo } = idlePublishRun();
+  writeFileSync(planFile(repo), readFileSync(planFile(repo), "utf8").replace("- [x] Task A\n", "- [x] Task A\n- [ ] [HUMAN] Check the CSV by hand\n"));
+  const action = statusAction(repo);
+  assert.match(action, /\[HUMAN\] Check the CSV by hand/, action);
+  assert.doesNotMatch(action, PUBLISH_NAMED, action);
+});
+
+// ---------- a full suite that fails at HEAD ----------
+
+const failedAt = (head, { timedOut = false } = {}) => ({
+  passed: false, head,
+  failing: [{ runner: "fake", exitCode: timedOut ? null : 1, timedOut, durationMs: 1000, failures: timedOut ? [] : ["tests/x.mjs::breaks"], excerpt: timedOut ? "" : "not ok 1 breaks" }],
+});
+
+test("a full suite that failed at HEAD after a base merge: status names plan next, which adds a task to make it pass and runs it", () => {
+  const { repo } = idlePublishRun();
+  changeUnit(repo, { rebaseSuite: failedAt(headOf(repo.dir)) });
+  const action = statusAction(repo);
+  assert.match(action, /plan next/, action);
+  assert.doesNotMatch(action, PUBLISH_NAMED, action);
+  assertTaskNext(repo, /^Mend 1 in Export: the full suite fails at HEAD [0-9a-f]{7}/);
+  const plan = readFileSync(planFile(repo), "utf8");
+  assert.match(plan, /tests\/x\.mjs::breaks/, "the task names what failed");
+});
+
+test("a full suite stopped at its runner's limit is a limit for the human to raise, not a task", () => {
+  const { repo } = idlePublishRun();
+  changeUnit(repo, { rebaseSuite: failedAt(headOf(repo.dir), { timedOut: true }) });
+  const action = statusAction(repo);
+  assert.match(action, /timeout_seconds/, action);
+  assert.match(action, /config propose/, action);
+  assert.doesNotMatch(action, PUBLISH_NAMED, action);
+  assert.doesNotMatch(readFileSync(planFile(repo), "utf8"), /Mend 1/);
+});
+
+// ---------- the base moved ----------
+
+test("a base that moved on the remote: status names pb unit status before anything else", () => {
+  const { repo } = idlePublishRun();
+  pushFromSecondClone(repo, "other.txt");
+  git(repo, "fetch", "-q", "origin");
+  const action = statusAction(repo);
+  assert.match(action, /unit status/, action);
+  assert.doesNotMatch(action, PUBLISH_NAMED, action);
+});
+
+test("a base merged in by hand: status names pb unit status, which records the merge and runs the suite", () => {
+  const { repo } = idlePublishRun();
+  pushFromSecondClone(repo, "other.txt");
+  git(repo, "fetch", "-q", "origin");
+  git(repo, "merge", "--no-ff", "-q", "-m", "merge origin/main", "origin/main");
+  const action = statusAction(repo);
+  assert.match(action, /unit status/, action);
+  assert.doesNotMatch(action, PUBLISH_NAMED, action);
+});
+
+// ---------- a stale approval ----------
+
+test("an approval HEAD has moved past is asked again: status names gate eval, which asks the human, and its doubts come back", () => {
+  const { repo } = idlePublishRun();
+  const doubt = { step: "the session", ambiguity: "Is the CSV header right?", task: "Task A" };
+  const path = ledgerFile(repo);
+  const ledger = JSON.parse(readFileSync(path, "utf8"));
+  assert.equal(ledger.gates[GATE].source, "human");
+  git(repo, "commit", "-q", "--allow-empty", "-m", "a later commit");
+  changeUnit(repo, { tasks: readUnitRecord(repo).tasks.map((task) => ({ ...task, fullSuite: { passed: true, head: headOf(repo.dir) } })) });
+  // The approval carried the doubt the human saw: once it no longer stands, the doubt is open again.
+  updateLedger(path, (current) => ({ ...current, gates: { ...current.gates, [GATE]: { ...current.gates[GATE], doubts: [doubt] } } }));
+  const action = statusAction(repo);
+  assert.match(action, /gate eval/, action);
+  assert.doesNotMatch(action, PUBLISH_NAMED, action);
+  const evaluated = json(pb(repo, "gate", "eval"));
+  assert.equal(evaluated.result, "needs-human");
+  assert.ok((readUnitRecord(repo).questions ?? []).some((q) => q.ambiguity === doubt.ambiguity), "the doubt the stale approval carried is open again");
+});
+
+// ---------- the run in place ----------
+
+test("a publish run whose unit needs nothing more still names pb publish", () => {
+  const { repo } = idlePublishRun();
+  assert.match(statusAction(repo), PUBLISH_NAMED);
+  assert.ok(existsSync(taskDirOf(repo)));
+});

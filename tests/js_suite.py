@@ -40,6 +40,7 @@ JS_TEST_FILES = [
     "tests/js/pb-long-job.test.mjs",
     "tests/js/job-env.test.mjs",
     "tests/js/suite-verbs-as-jobs.test.mjs",
+    "tests/js/unit-end-routes.test.mjs",
     "tests/js/runner-cut-off.test.mjs",
     "tests/js/snapshot-step.test.mjs",
     "tests/js/call-results.test.mjs",
