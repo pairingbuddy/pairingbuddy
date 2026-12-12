@@ -88,7 +88,20 @@ test("planning skill curates guidance in main context", () => {
 });
 
 test("planning skill brainstorms in main context", () => {
-  throw new Error("not implemented: planning-skill-brainstorms-in-main");
+  const skill = readFileSync(join(ROOT, "skills", "planning", "SKILL.md"), "utf8");
+
+  assert.match(
+    skill,
+    /^\d+\. Load the `brainstorming` skill and run it in the main context/m,
+    "skills/planning/SKILL.md does not have a step that loads the brainstorming skill and runs it in the main context",
+  );
+  assert.match(
+    skill,
+    /^plan_requirements = _brainstorm_in_main\(/m,
+    "skills/planning/SKILL.md does not brainstorm requirements through _brainstorm_in_main in its fresh plan flow",
+  );
+  assert.doesNotMatch(skill, /brainstorm_requirements\(/, "skills/planning/SKILL.md still invokes the brainstorm_requirements agent");
+  assert.doesNotMatch(skill, /pairingbuddy:brainstorm-requirements/, "skills/planning/SKILL.md still names the brainstorm-requirements agent");
 });
 
 test("planning skill opens plan run after brainstorm", () => {
