@@ -452,12 +452,51 @@ class TestNoUnit:
         assert abandoned.returncode == 0, abandoned.stderr
         report = json.loads(abandoned.stdout)
         assert report["result"] == "abandoned"
-        assert report["removed"] == [".pairingbuddy/run/task"]
+        # The refused task end left its refusal for pb status (run/human-wait.json):
+        # it goes with the run.
+        assert report["removed"] == [
+            ".pairingbuddy/run/human-wait.json",
+            ".pairingbuddy/run/task",
+        ]
         assert not (clone / RUN_STATE / "task").exists()
+        assert not (clone / RUN_STATE / "human-wait.json").exists()
         assert "no run here" in pb(clone, tmp_path, "status").stderr
         assert git_log(clone) == commits_before
         assert_allowed(write_call(clone, tmp_path))
         assert pb(clone, tmp_path, "run", "open", "--kind", "code").returncode == 0
+
+
+class TestSourceChanges:
+    """A drill run on uncommitted changes tests those changes, not the commit before them.
+
+    The clone is made with git clone, which takes the last commit only; the drills then ran the
+    commit before the changes under test, and a failure stayed hidden until they were committed
+    (T11w, 2026-12-12).
+    """
+
+    def test_the_drill_clone_holds_the_source_uncommitted_changes(self, tmp_path):
+        source = tmp_path / "source"
+        subprocess.run(
+            ["git", "clone", "--quiet", "--no-hardlinks", str(REPO_ROOT), str(source)],
+            check=True,
+            env=clean_env(tmp_path),
+        )
+        changed = "// drill: an uncommitted change in the source\n"
+        tracked = source / "cli" / "pb.mjs"
+        tracked.write_text(tracked.read_text() + changed)
+        (source / "drill-new-file.txt").write_text("new and untracked\n")
+        result = subprocess.run(
+            ["node", str(source / "tests" / "drills" / "force_wedge.mjs"), "--no-unit"],
+            capture_output=True,
+            text=True,
+            env=clean_env(tmp_path),
+            cwd=tmp_path,
+        )
+        assert result.returncode == 0, result.stderr
+        clone = Path(re.search(r"^Drill clone: (.+)$", result.stdout, re.M)[1])
+        assert (plugin_of(clone) / "cli" / "pb.mjs").read_text().endswith(changed)
+        assert (plugin_of(clone) / "drill-new-file.txt").exists()
+        assert "uncommitted" in result.stdout
 
 
 class TestBrokenCli:
