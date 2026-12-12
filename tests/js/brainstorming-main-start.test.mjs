@@ -125,7 +125,16 @@ test("planning skill opens plan run after brainstorm", () => {
 });
 
 test("plan command points to main context start", () => {
-  throw new Error("not implemented: plan-command-points-to-main-start");
+  const command = readFileSync(join(ROOT, "commands", "plan.md"), "utf8");
+  const skill = readFileSync(join(ROOT, "skills", "planning", "SKILL.md"), "utf8");
+
+  assert.match(command, /Load the skill `pairingbuddy:planning`/, "commands/plan.md does not load the pairingbuddy:planning skill");
+  assert.doesNotMatch(command, /brainstorm-requirements|curate-guidance/, "commands/plan.md names an agent instead of leaving the start to the planning skill");
+  assert.match(
+    skill,
+    /^\d+\. Load the `curating-guidance` skill and run it in the main context[^\n]*\n(?:[\s\S]*\n)?\d+\. Load the `brainstorming` skill and run it in the main context[^\n]*\n(?:[\s\S]*\n)?\d+\. Run `pb run open --kind plan`/m,
+    "the planning skill that /pairingbuddy:plan loads does not describe the main-context start (curate, brainstorm, open plan run)",
+  );
 });
 
 test("run open kind plan opens a plan run", () => {
