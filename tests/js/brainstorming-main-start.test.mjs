@@ -1,9 +1,21 @@
 import { test } from "node:test";
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 // Placeholders: each body fails until implement-tests writes the real check.
 
+const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
+
 test("brainstorming skill file exists with name and description", () => {
-  throw new Error("not implemented: brainstorming-skill-file-exists");
+  const path = join(ROOT, "skills", "brainstorming", "SKILL.md");
+
+  assert.ok(existsSync(path), "skills/brainstorming/SKILL.md does not exist");
+  const frontmatter = /^---\n([\s\S]*?)\n---\n/.exec(readFileSync(path, "utf8"));
+  assert.ok(frontmatter, "skills/brainstorming/SKILL.md has no frontmatter");
+  assert.match(frontmatter[1], /^name:\s*brainstorming\s*$/m, "the frontmatter does not name the skill brainstorming");
+  assert.match(frontmatter[1], /^description:\s*\S+/m, "the frontmatter has no description");
 });
 
 test("brainstorming skill is defined in skill config", () => {
