@@ -8,7 +8,7 @@ import "./isolated-tmpdir.mjs";
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { headOf } from "../../shared-node/checkpoint.mjs";
@@ -613,4 +613,136 @@ test("soak: a [HUMAN] task added to the unit's plan during the publish run waits
   const ended = driveUnitEnd(unit);
   assert.match(ended.waits ?? "", /\[HUMAN\] Check the CSV by hand/, JSON.stringify(ended).slice(0, 600));
   assert.equal(ended.publishCalls, 0, "pb publish never ran past the human's task");
+});
+
+// ---------- overnight ----------
+//
+// Waiting on the human never stops the work (2026-12-12: the build sat at G:publish all night, with the plan's next units
+// untouched). A plan of three units, each depending on the one before; the human is away. pb builds all three, parks each
+// at G:publish with nothing pushed, stacks each on the one before's local branch, and ends at the human's queue. Then the
+// human approves them all, and pb publishes them in order, parents first. A rework of the first restacks the other two.
+
+const OVERNIGHT_PLAN = [
+  "# Plan", "", "## Tasks", "", "### Tracer 1: Data", "",
+  "#### PR: Export", "", "- [x] **Task A**", "", "  Add the export.", "",
+  "#### PR: Import", "", "Depends on: Export", "", "- [ ] **Task B**", "", "  Add the import.", "",
+  "#### PR: Report", "", "Depends on: Import", "", "- [ ] **Task C**", "", "  Add the report.", "",
+].join("\n");
+
+const parkedIdsOf = (repo) => {
+  const dir = join(repo.dir, ".pairingbuddy", "parked");
+  return existsSync(dir) ? readdirSync(dir).filter((id) => existsSync(join(dir, id, "parked.json"))).sort() : [];
+};
+const parkedEntry = (repo, id) => JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "parked", id, "parked.json"), "utf8"));
+const unitOpenIn = (repo) => existsSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"));
+const slugOf = (name) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+
+// Plays the session from pb status --action; the human answers nothing. Stops at the human's queue, or when nothing is left.
+function driveOvernight(unit, overnight = { published: [], views: {} }) {
+  const { repo, draft } = unit;
+  const gh = installGhShim();
+  for (let step = 0; step < 120; step += 1) {
+    const url = `https://github.com/example/repo/pull/${100 + overnight.published.length}`;
+    const run = (...args) => pbWithEnv(repo, gh.env({ PAIRINGBUDDY_GATE_POLICY: undefined, GH_SHIM_URL: url, GH_SHIM_VIEWS: JSON.stringify(overnight.views) }), ...args);
+    const status = run("status", "--action");
+    assert.equal(status.code, 0, status.stderr);
+    const { action, humanHolds } = JSON.parse(status.stdout);
+    if (/\/pb-questions/.test(action ?? "") && humanHolds) return { ...overnight, waits: action, gh };
+    const switched = /unit switch (\S+?):/.exec(action ?? "");
+    if (/Run node \S+ unit park\b/.test(action ?? "")) assert.equal(run("unit", "park").code, 0);
+    else if (switched) assert.equal(run("unit", "switch", switched[1]).code, 0);
+    else if (/Run node \S+ publish\b/.test(action ?? "")) {
+      const name = readUnitRecord(repo).unit;
+      const branch = readUnitRecord(repo).branch;
+      const base = readUnitRecord(repo).base;
+      const out = run("publish");
+      assert.equal(out.code, 0, `publish ${name}: ${out.stderr}`);
+      overnight.published.push(name);
+      overnight.views[url] = { url, headRefName: branch, baseRefName: base, state: "OPEN" };
+      if (!unitOpenIn(repo) && parkedIdsOf(repo).length === 0) return { ...overnight, gh };
+    } else if (/run open --kind publish/.test(action ?? "")) {
+      assert.equal(run("run", "open", "--kind", "publish").code, 0);
+      draftOpenPublishRun(repo, { draft });
+    } else if (/Run node \S+ gate eval/.test(action ?? "")) assert.equal(run("gate", "eval").code, 0);
+    else if (/Run node \S+ unit status/.test(action ?? "")) run("unit", "status");
+    else if (/plan next/.test(action ?? "") || action === null || /No run is open/.test(action ?? "")) {
+      const result = run("plan", "next", UNIT_PLAN_PATH);
+      if (result.code !== 0) return { ...overnight, other: result.stderr, gh };
+      const out = JSON.parse(result.stdout);
+      for (const { n, answer } of out.answered ?? []) assert.equal(run("question", "settle", String(n), /^rework/i.test(answer) ? "--rework" : "--keep").code, 0);
+      if (out.answered?.length) continue;
+      if (!out.next) return { ...overnight, other: JSON.stringify(out), gh };
+      if (!unitOpenIn(repo)) assert.equal(run("unit", "open", "--type", "chore", "--slug", slugOf(out.next.unit), "--plan", UNIT_PLAN_PATH).code, 0);
+      finishPlannedTask(repo, out.next.title, run);
+    } else return { ...overnight, other: action, gh };
+  }
+  throw new Error("the night never ended");
+}
+
+function overnightPlan() {
+  const unit = publishRun({ approve: false });
+  withPlan(unit.repo, OVERNIGHT_PLAN);
+  changeUnit(unit.repo, { type: "chore" });
+  withSuite(unit.repo, "");
+  return unit;
+}
+
+const branchOfUnit = (repo, id) => parkedEntry(repo, id).branch;
+const contains = (repo, ancestor, descendant) => {
+  try {
+    unitGit(repo, "merge-base", "--is-ancestor", ancestor, descendant);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+test("soak: overnight, three units are built, each parked at G:publish and stacked on the one before, with nothing pushed", () => {
+  const unit = overnightPlan();
+  const night = driveOvernight(unit);
+
+  assert.ok(night.waits, `the night ends at the human's queue: ${JSON.stringify(night.other ?? "").slice(0, 600)}`);
+  assert.match(night.waits, /3 units wait on the human/);
+  const ids = parkedIdsOf(unit.repo);
+  assert.deepEqual(ids.map((id) => parkedEntry(unit.repo, id).unit), ["Export", "Import", "Report"]);
+  assert.equal(night.gh.prCreates().length, 0, "no pull request was opened");
+  assert.equal(night.published.length, 0);
+  const [exp, imp, rep] = ids.map((id) => branchOfUnit(unit.repo, id));
+  assert.ok(contains(unit.repo, exp, imp), "Import stacks on Export's branch");
+  assert.ok(contains(unit.repo, imp, rep), "Report stacks on Import's branch");
+  assert.equal(git(unit.repo.dir, "ls-remote", "--heads", "origin", imp), "", "nothing parked was pushed");
+  assert.match(readFileSync(planFile(unit.repo), "utf8"), /- \[x\] \*\*Task C\*\*/);
+});
+
+test("soak: in the morning the human approves all three, and pb publishes them in order, parents first", () => {
+  const unit = overnightPlan();
+  const night = driveOvernight(unit);
+  for (const id of parkedIdsOf(unit.repo)) assert.equal(pbWithEnv(unit.repo, {}, "human", "parked", id, "publish").code, 0);
+
+  const morning = driveOvernight(unit, { published: [], views: {} });
+
+  assert.ok(night.waits);
+  assert.deepEqual(morning.published, ["Export", "Import", "Report"], JSON.stringify(morning.other ?? "").slice(0, 600));
+  const bases = morning.gh.prCreates().map(({ argv }) => argv[argv.indexOf("--base") + 1]);
+  const heads = morning.gh.prCreates().map(({ argv }) => argv[argv.indexOf("--head") + 1]);
+  assert.deepEqual(bases, ["main", heads[0], heads[1]], "each child's pull request goes to its parent's branch");
+});
+
+test("soak: a rework the human asks for on the first parked unit is built, and the other two are restacked on it", () => {
+  const unit = overnightPlan();
+  driveOvernight(unit);
+  const [exportId] = parkedIdsOf(unit.repo);
+  assert.equal(pbWithEnv(unit.repo, {}, "human", "parked", exportId, "rework", "write JSON too").code, 0);
+
+  const again = driveOvernight(unit);
+
+  assert.ok(again.waits, JSON.stringify(again.other ?? "").slice(0, 800));
+  assert.match(again.waits, /3 units wait on the human/);
+  assert.match(readFileSync(planFile(unit.repo), "utf8"), /- \[x\] \*\*Rework 1 in Export/);
+  const ids = parkedIdsOf(unit.repo);
+  const [exp, imp, rep] = ids.map((id) => parkedEntry(unit.repo, id));
+  assert.deepEqual([exp.unit, imp.unit, rep.unit], ["Export", "Import", "Report"], "each keeps its place in the queue");
+  assert.ok(contains(unit.repo, exp.head, imp.head), "Import is restacked on the reworked Export");
+  assert.ok(contains(unit.repo, imp.head, rep.head), "Report is restacked on the restacked Import");
+  assert.equal(again.gh.prCreates().length, 0, "nothing was pushed");
 });

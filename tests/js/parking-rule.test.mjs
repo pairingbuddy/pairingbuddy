@@ -1,0 +1,89 @@
+// The pure rule behind parking: a unit waiting on the human never stops the work while other work exists. The rule picks
+// what the session does next from the active unit, the parked units and the plan's next task.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+
+import { parkingStep } from "../../shared-node/parking.mjs";
+
+const parked = (over) => ({ id: "001-export", unit: "Export", kind: "publish", waiting: true, approved: false, needsWork: false, parent: null, ...over });
+const next = (unit, chain = []) => ({ unit, chain });
+
+test("a unit waiting at G:publish is parked when the plan has a next unit", () => {
+  assert.deepEqual(parkingStep({ active: { unit: "Export", kind: "publish", waiting: true }, entries: [], planNext: next("Import", ["Export"]) }), { do: "park" });
+});
+
+test("a unit waiting at G:publish with nothing else to do is left to the normal wait", () => {
+  assert.equal(parkingStep({ active: { unit: "Export", kind: "publish", waiting: true }, entries: [], planNext: null }), null);
+});
+
+test("a unit waiting on a decision is parked only when the next unit does not depend on it", () => {
+  const active = { unit: "Export", kind: "decision", waiting: true };
+  assert.equal(parkingStep({ active, entries: [], planNext: next("Import", ["Export"]) }), null);
+  assert.deepEqual(parkingStep({ active, entries: [], planNext: next("Report", []) }), { do: "park" });
+});
+
+test("with no unit open, the plan's next unit starts even past units waiting for approval", () => {
+  assert.deepEqual(parkingStep({ active: null, entries: [parked()], planNext: next("Import", ["Export"]) }), { do: "plan-next" });
+});
+
+test("with no unit open and only waits left, the run waits on the human", () => {
+  const entries = [parked(), parked({ id: "002-import", unit: "Import", parent: "Export" })];
+  assert.deepEqual(parkingStep({ active: null, entries, planNext: null }), { do: "wait", waiting: ["001-export", "002-import"] });
+});
+
+test("an approved parked unit is switched to before the plan's next unit", () => {
+  const entries = [parked({ waiting: false, approved: true })];
+  assert.deepEqual(parkingStep({ active: null, entries, planNext: next("Import") }), { do: "switch", id: "001-export" });
+});
+
+test("a child approved before its parent waits until the parent is published", () => {
+  const entries = [parked(), parked({ id: "002-import", unit: "Import", parent: "Export", waiting: false, approved: true })];
+  assert.deepEqual(parkingStep({ active: null, entries, planNext: null }), { do: "wait", waiting: ["001-export"] });
+});
+
+test("parents publish first: the older approved parent is picked before its approved child", () => {
+  const entries = [parked({ waiting: false, approved: true }), parked({ id: "002-import", unit: "Import", parent: "Export", waiting: false, approved: true })];
+  assert.deepEqual(parkingStep({ active: null, entries, planNext: null }), { do: "switch", id: "001-export" });
+});
+
+test("a parked unit that needs work (a rework, or a parent that moved) is taken up, even while it waits", () => {
+  const entries = [parked(), parked({ id: "002-import", unit: "Import", parent: "Export", needsWork: true })];
+  assert.deepEqual(parkingStep({ active: null, entries, planNext: next("Report") }), { do: "switch", id: "002-import" });
+});
+
+test("a unit at a task boundary switches to an approved parked unit, and to nothing else", () => {
+  const active = { unit: "Report", kind: "aside", waiting: false };
+  assert.deepEqual(parkingStep({ active, entries: [parked({ waiting: false, approved: true })], planNext: null }), { do: "switch", id: "001-export" });
+  assert.equal(parkingStep({ active, entries: [parked({ needsWork: true })], planNext: null }), null);
+});
+
+test("a unit set aside, or a parked decision the human answered, is taken up before the plan's next unit", () => {
+  const entries = [parked({ kind: "aside", waiting: false }), parked({ id: "002-report", unit: "Report", kind: "decision", waiting: false })];
+  assert.deepEqual(parkingStep({ active: null, entries, planNext: next("Other") }), { do: "switch", id: "001-export" });
+});
+
+test("the plan's next unit does not start while it depends on a parked unit that is not waiting to publish", () => {
+  const entries = [parked({ kind: "decision" })];
+  assert.deepEqual(parkingStep({ active: null, entries, planNext: next("Import", ["Export"]) }), { do: "wait", waiting: ["001-export"] });
+});
+
+test("a busy active unit is never interrupted", () => {
+  assert.equal(parkingStep({ active: { unit: "Report", busy: true }, entries: [parked({ waiting: false, approved: true })], planNext: null }), null);
+});
+
+test("an open unit whose own G:publish is approved publishes first: pb never switches away from it", () => {
+  const active = { unit: "Export", kind: "aside", waiting: false, approved: true };
+  const entries = [parked({ id: "002-import", unit: "Import", waiting: false, approved: true })];
+  assert.equal(parkingStep({ active, entries, planNext: null }), null);
+});
+
+test("a parked child of the open unit is not taken up: its parent is not published yet", () => {
+  const active = { unit: "Export", kind: "aside", waiting: false };
+  const entries = [parked({ id: "002-import", unit: "Import", parent: "Export", waiting: false, approved: true })];
+  assert.equal(parkingStep({ active, entries, planNext: null }), null);
+});
+
+test("an open unit that waits, when other units are already parked and nothing else can go on, joins them in the queue", () => {
+  const active = { unit: "Report", kind: "publish", waiting: true };
+  assert.deepEqual(parkingStep({ active, entries: [parked()], planNext: null }), { do: "park" });
+});
