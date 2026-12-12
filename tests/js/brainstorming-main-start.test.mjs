@@ -29,7 +29,25 @@ test("brainstorming skill is defined in skill config", () => {
 });
 
 test("brainstorming skill keeps the brainstorm requirements behaviour", () => {
-  throw new Error("not implemented: brainstorming-skill-keeps-agent-behaviour");
+  const skill = readFileSync(join(ROOT, "skills", "brainstorming", "SKILL.md"), "utf8");
+  const agent = readFileSync(join(ROOT, "agents", "brainstorm-requirements.md"), "utf8");
+  const carried = [
+    "Socratic",
+    "MoSCoW",
+    "plan-config.json",
+    ".pairingbuddy/plan/plan-requirements.json",
+    "spike | ask_stakeholder | defer",
+    "must | should | could",
+    '"skip"',
+  ];
+
+  for (const phrase of carried) {
+    assert.ok(agent.includes(phrase), `the agent no longer carries "${phrase}", so this check is stale`);
+    assert.ok(skill.includes(phrase), `skills/brainstorming/SKILL.md does not carry over "${phrase}" from the agent`);
+  }
+  for (const key of ["summary", "requirements", "constraints", "unknowns"]) {
+    assert.ok(skill.includes(`"${key}"`), `the skill output shape lacks the plan-requirements key "${key}"`);
+  }
 });
 
 test("brainstorm requirements agent file still exists", () => {
