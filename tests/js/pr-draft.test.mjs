@@ -335,18 +335,22 @@ test("lint-passing-redraft-kept-without-checker", async () => {
   assert.deepEqual(result.review.findings.map(({ id, outcome }) => ({ id, outcome })), [{ id: "lint-1", outcome: "fixed" }], "the lint failure the kept redraft passed reads fixed");
 });
 // A lint pb never answered is run again, and the stand-in's next lint passes: that is no failure of the redraft's lint.
+// A lint that printed no verdict judges nothing: the redraft is set aside unjudged and redrafted, and the stage goes on
+// (strict-at-the-edges: the lint of a redraft is no guarantee; G:publish lints the body that stands).
 for (const [name, relay] of runnerFailures.filter(([, { cli_output: output }]) => output.startsWith("pb: ") || output.startsWith("{"))) {
-  test(`redraft-lint-runner-failure-stops-step-failed: ${name}`, async () => {
-    // The first lint fails, so the redraft is requested; the runner that lints the redraft is the one that breaks.
+  test(`redraft-lint-runner-failure-sets-the-redraft-aside-unjudged: ${name}`, async () => {
+    // The first lone lint fails, so the redraft is requested; the runner that lints the redraft is the one that breaks.
     const agent = scriptedStandIn({ lints: [LINT_FAILED, relay] });
 
     const { calls, result } = await runStage(ARGS, agent);
 
     assert.equal(calls.filter(({ prompt, opts }) => isLintRunner(prompt, opts) && keyOf(prompt) === "pr-draft.runner.g1.r2.a1").length, 1, "the redraft's own lint runner ran");
-    assert.equal(callsOfType(calls, "course-checker").length, 0, "no course checker is spawned");
-    assert.equal(rollbacksOf(calls).length, 0, "nothing is rolled back");
-    assert.equal(fixCallsOf(calls).length, 1, "no second redraft is requested");
-    assertStoppedWith(calls, result, "step-failed");
+    assert.equal(callsOfType(calls, "course-checker").length, 0, "no course checker judges an unlinted redraft");
+    const [rollback] = rollbacksOf(calls);
+    assert.ok(commandsOf(rollback.prompt)[0].includes(" rollback --artifact --unjudged --from pr-draft.fix.g1.r2.a1"), "the redraft is set aside unjudged");
+    assert.ok(fixCallsOf(calls).length >= 2, "a second redraft is requested");
+    assert.ok(!result.stopReason, "the stage is not stopped");
+    assertRanToFinal(calls);
   });
 }
 test("lint-failing-redraft-rolled-back-and-retried-with-note", async () => {
@@ -636,7 +640,7 @@ test("pr-draft-a-permanence-finding-about-the-body-still-asks-for-a-redraft", as
   for (const finding of [bodyFinding, mixed]) {
     const { calls } = await runStage(ARGS, permanenceAgent([finding]));
 
-    assert.equal(fixCallsOf(calls).length, 1, `a finding at ${finding.where} still gets its redraft`);
+    assert.ok(fixCallsOf(calls).length >= 1, `a finding at ${finding.where} still gets its redraft`);
   }
 });
 

@@ -406,14 +406,16 @@ test("code-scenarios passes artifact mode with the enumerator agent type and its
   assert.ok(blockOf(calls.at(-1).prompt, "commands").includes("pb.mjs stage finish"), "the last runner is the stage finish");
 });
 
-test("code-scenarios on step-failed runs stage stop step-failed and no finishing runner", async () => {
-
+// Live T8a, 2026-12-12: nothing the fix loop could not judge stops a stage. A fixer that came back with nothing is set aside
+// unjudged and tried again; at the cap its finding is left as is for the human at the gate, and the stage finishes.
+test("code-scenarios with a fixer that always comes back with nothing sets each try aside unjudged and finishes", async () => {
   const { calls, result } = await runStage(ARGS, fixLoopAgent({ fix: () => null }));
 
-  assert.equal(result.stopReason, "step-failed", "the stage stops with the step-failed reason");
+  assert.equal(result.stopReason ?? null, null, "the stage is not stopped");
   const runners = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:runner");
-  assert.deepEqual(blockOf(runners.at(-1).prompt, "commands").split("\n"), [`node ${PLUGIN_ROOT}/cli/pb.mjs stage stop step-failed`], "the last runner runs only stage stop step-failed");
-  assert.ok(runners.every(({ prompt }) => !prompt.includes(" stage finish")), "no runner runs stage finish");
+  assert.ok(runners.some(({ prompt }) => blockOf(prompt, "commands").includes(" rollback --artifact --unjudged --from code-scenarios.fix.g1.")), "each try is set aside unjudged");
+  assert.ok(runners.every(({ prompt }) => !prompt.includes(" stage stop")), "no runner runs stage stop");
+  assert.ok(blockOf(runners.at(-1).prompt, "commands").includes(" stage finish"), "the last runner finishes the stage");
 });
 // Test case: scenarios-attempt-cap-at-max-attempts
 test("code-scenarios caps its fixes after exactly maxAttempts rollbacks when every verdict is bad, and goes on", async () => {

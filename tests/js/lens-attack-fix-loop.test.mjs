@@ -371,46 +371,59 @@ test("A relayed stage-wide count ahead of the loop's own ends the loop when it r
   assert.equal(ahead.fixCount, 2, "the relayed count n + 3 reaches 5 at the second rollback, so 2 fix agents");
   assert.equal(ahead.rollbackCount, 2, "two rollbacks");
 });
-// Test case: failures-give-step-failed
-test("A null course-checker verdict ends the loop with step-failed and rolls nothing back", async () => {
-  const config = baseConfig();
-  const { respond } = scriptedAgents({ lenses: { code: [finding("R1", "one")], tests: [finding("R3", "three")] }, verdicts: [null] });
-
-  const { calls, result } = await runFixLoop(config, guardFixSpawns(respond));
-
-  const rollbackRunners = rollbackCallsOf(calls);
-  assert.equal(result.stopReason, "step-failed", "no usable verdict ends the loop with step-failed");
-  assert.equal(rollbackRunners.length, 0, "no rollback runner ran");
-  assert.equal(fixCallsOf(calls).length, 1, "exactly one fix call: g2 never starts");
-});
-test("A checkpoint refusal other than red tests ends the loop with step-failed", async () => {
-  const runRefused = async (refusal) => {
-    const { respond } = scriptedAgents({ lenses: { code: [finding("R1", "one")] }, checkpoints: [refusal] });
-    const { calls, result } = await runFixLoop(baseConfig(), guardFixSpawns(respond));
-    return { result, checkerCount: callsOf(calls, CHECKER).length, rollbackCount: rollbackCallsOf(calls).length, fixCount: fixCallsOf(calls).length };
-  };
-  const assertStepFailedWithoutRollback = (refusalCase, outcome) => {
-    assert.equal(outcome.result.stopReason, "step-failed", `${refusalCase}: the loop ends with step-failed`);
-    assert.equal(outcome.checkerCount, 0, `${refusalCase}: no checker call`);
-    assert.equal(outcome.rollbackCount, 0, `${refusalCase}: no rollback runner`);
-    assert.equal(outcome.fixCount, 1, `${refusalCase}: exactly one fix call`);
-  };
-  const plain = await runRefused("pb: the artifact .pairingbuddy/run/task/artifacts/x.json has no files_changed list");
-  const quoting = await runRefused("pb: the run stopped: the tests failed earlier");
-
-  assertStepFailedWithoutRollback("plain non-red refusal", plain);
-  assertStepFailedWithoutRollback("refusal that only quotes 'the tests failed' later in the line", quoting);
-});
-test("A rollback relay that is not exit 0 ends the loop with step-failed", async () => {
-  const refused = { cli_exit_code: 1, cli_output: "pb: the tree is dirty outside the fix group, so nothing was touched: x.mjs" };
-  const { respond } = scriptedAgents({ lenses: { code: [finding("R1", "one")] }, verdicts: ["wrong-direction"], rollbacks: () => refused });
+// Test case: nothing-pb-cannot-judge-stops-the-stage (strict-at-the-edges: the course check is no guarantee; live T8a, 2026-12-12)
+test("A null course-checker verdict is asked once more of a fresh checker, and the stage goes on with its answer", async () => {
+  const { respond } = scriptedAgents({ lenses: { code: [finding("R1", "one")], tests: [finding("R3", "three")] }, verdicts: [null, "better"] });
 
   const { calls, result } = await runFixLoop(baseConfig(), guardFixSpawns(respond));
 
-  const rollbackRunners = rollbackCallsOf(calls);
-  assert.equal(result.stopReason, "step-failed", "a refused rollback ends the loop with step-failed");
-  assert.equal(fixCallsOf(calls).length, 1, "exactly one fix call: no retry");
-  assert.equal(rollbackRunners.length, 1, "exactly one rollback runner");
+  assert.equal(result.stopReason, null, "nothing stops");
+  assert.equal(callsOf(calls, CHECKER).length, 3, "g1's checker twice, g2's once");
+  assert.equal(rollbackCallsOf(calls).length, 0, "the second verdict kept the fix");
+  assert.equal(fixCallsOf(calls).length, 2, "g2 runs");
+});
+test("A course check with no verdict twice sets the fix aside unjudged, tries the group again, and the stage goes on", async () => {
+  const { respond } = scriptedAgents({ lenses: { code: [finding("R1", "one")], tests: [finding("R3", "three")] }, verdicts: [null, null, "better", "better"] });
+
+  const { calls, result } = await runFixLoop(baseConfig(), guardFixSpawns(respond));
+
+  const rollbacks = rollbackCallsOf(calls);
+  assert.equal(result.stopReason, null, "nothing stops");
+  assert.equal(rollbacks.length, 1);
+  assert.match(commandsOf(rollbacks[0].prompt)[0], / rollback --unjudged --from code-safety-net\.fix\.g1\./, "pb is told nothing judged the fix");
+  assert.equal(fixCallsOf(calls).length, 3, "g1 is tried again, then g2 runs");
+});
+test("A checkpoint refusal other than red tests sets the fix aside unjudged and tries the group again with pb's words", async () => {
+  const runRefused = async (refusal) => {
+    const { respond } = scriptedAgents({ lenses: { code: [finding("R1", "one")] }, checkpoints: [refusal] });
+    const { calls, result } = await runFixLoop(baseConfig(), guardFixSpawns(respond));
+    return { result, calls, rollbacks: rollbackCallsOf(calls), fixCount: fixCallsOf(calls).length };
+  };
+  for (const refusal of ["pb: the artifact .pairingbuddy/run/task/artifacts/x.json has no files_changed list", "pb: the run stopped: the tests failed earlier"]) {
+    const outcome = await runRefused(refusal);
+    assert.equal(outcome.result.stopReason, null, `${refusal}: nothing stops`);
+    assert.equal(outcome.rollbacks.length, 1, `${refusal}: one rollback`);
+    assert.match(commandsOf(outcome.rollbacks[0].prompt)[0], / rollback --unjudged --from /);
+    assert.equal(outcome.fixCount, 2, `${refusal}: the group is tried again`);
+    const retry = fixCallsOf(outcome.calls)[1].prompt;
+    assert.match(retry, /<what_went_wrong>/, "the retry is told what went wrong");
+    assert.ok(retry.includes(JSON.stringify(refusal.slice(4)).slice(1, 30)), "in pb's words");
+  }
+});
+test("A rollback pb refuses leaves the group as is, and the next group runs: the stage goes on", async () => {
+  const refused = { cli_exit_code: 1, cli_output: "pb: the tree is dirty outside the fix group, so nothing was touched: x.mjs" };
+  const { respond } = scriptedAgents({ lenses: { code: [finding("R1", "one")], tests: [finding("R3", "three")] }, verdicts: ["wrong-direction", "better"], rollbacks: () => refused });
+
+  const { calls, result } = await runFixLoop(baseConfig(), guardFixSpawns(respond));
+
+  assert.equal(result.stopReason, null, "a refused rollback stops nothing");
+  assert.equal(fixCallsOf(calls).length, 2, "g1 is not retried; g2 runs");
+  assert.equal(rollbackCallsOf(calls).length, 1);
+  assert.deepEqual(result.review.findings.map(({ id, outcome }) => ({ id, outcome })), [
+    { id: "code-1", outcome: "left as is" },
+    { id: "tests-1", outcome: "fixed" },
+  ]);
+  assert.ok(result.lessons.some((lesson) => /g1/.test(lesson) && /left as is/.test(lesson)), "the lessons say why g1 was left");
 });
 // pb refuses a rollback that has nothing to undo: the fix changed none of its paths, or the group was already undone.
 // The tree is already where a rollback would leave it, so the group is retried, as after any rollback.
@@ -572,12 +585,14 @@ test("A rollback relay whose failedAttempts is not an integer is ignored, and th
   assertEndsAtMaxAttempts("relay with failedAttempts \"x\"", outcome);
 });
 // Test case: unreadable-relay-adds-no-lesson
-test("An unreadable rollback relay adds no lesson, so lessons holds no undefined or null", async () => {
+test("An unreadable rollback relay adds no undefined or null lesson: pb never answered it, so the group is left as is and says so", async () => {
   const { respond } = scriptedAgents({ lenses: { code: [finding("R1", "one")] }, verdicts: ["wrong-direction", "better"], rollbacks: () => ({ cli_exit_code: 0, cli_output: "ok" }) });
 
   const { result } = await runFixLoop(baseConfig(), guardFixSpawns(respond));
 
-  assert.deepEqual(result.lessons, [], "no note was relayed, so no lesson");
+  assert.ok(result.lessons.every((lesson) => typeof lesson === "string" && lesson !== ""), JSON.stringify(result.lessons));
+  assert.deepEqual(result.lessons, ["g1: pb refused to set its fix aside (pb never answered), so its findings are left as is"]);
+  assert.equal(result.stopReason, null);
 });
 // Test case: lens-of-finding-keeps-hyphenated-lens-names
 test("lensOfFinding gives corpus-misalignment for the id corpus-misalignment-12", () => {
@@ -837,13 +852,14 @@ test("A checkpoint pb never answered, after every rerun, asks pb to roll the fix
   assert.equal(result.stopReason, null);
 });
 
-test("A checkpoint pb never answered whose rollback pb refuses (pb never ran the fix) ends the loop with step-failed", async () => {
-  const refused = { cli_exit_code: 1, cli_output: "pb: code-safety-net.fix.g1.r1.a1 has no commit and no red test run, so there is nothing to roll back and nothing was touched" };
+test("A checkpoint pb never answered is rolled back unjudged, and a rollback pb refuses there leaves the group as is", async () => {
+  const refused = { cli_exit_code: 1, cli_output: "pb: the tree is dirty outside the fix group, so nothing was touched: x.mjs" };
   const { respond } = scriptedAgents({ lenses: { code: [finding("R1", "one")] }, checkpoints: NEVER_ANSWERED, rollbacks: () => refused });
 
   const { calls, result } = await runFixLoop(baseConfig(), guardFixSpawns(respond));
 
-  assert.equal(result.stopReason, "step-failed");
+  assert.equal(result.stopReason, null);
+  assert.match(commandsOf(rollbackCallsOf(calls)[0].prompt)[0], / rollback --unjudged --from /);
   assert.equal(fixCallsOf(calls).length, 1, "no retry");
 });
 

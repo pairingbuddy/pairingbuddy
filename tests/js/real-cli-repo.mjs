@@ -32,7 +32,9 @@ export const git = (dir, ...args) => execFileSync("git", args, { cwd: dir, encod
 // The fake runner exits with the outcome set for the selected test, so a stand-in agent "fixes" a test by setting it.
 // A failing test prints the message set for it, so two failures can look the same or differ.
 const FAKE_TESTS = `
-import { appendFileSync, existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+// .git/slow: the next run takes that many milliseconds, as a long suite does, so a job outlives pb's wait for it.
+if (existsSync(".git/slow")) { const ms = Number(readFileSync(".git/slow", "utf8")); rmSync(".git/slow"); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); }
 const picked = process.argv.slice(2).filter((word) => word !== "-rfE");
 const shortSummary = process.argv.includes("-rfE");
 const [selected] = picked;
