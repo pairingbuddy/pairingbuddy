@@ -95,8 +95,8 @@ if _plan_exists():
 
 # Fresh plan flow
 
-# Curate guidance from previous session (always runs - handles review and bootstrap)
-human_guidance = curate_guidance(human_guidance, task)
+# Curate guidance from previous session in the main context: load the curating-guidance skill (always runs - handles review and bootstrap)
+human_guidance = _curate_guidance_in_main(human_guidance, task)
 
 # Clean up stale plan state files (MANDATORY - do not skip)
 _cleanup_plan_state_files()
@@ -135,7 +135,7 @@ _stop("Plan complete. Find your plan at: " + plan_config.output_path)
 
 1. At workflow start, verify `.pairingbuddy/` is in `.gitignore`
 1. The plan MD `output_path` must be a path git does not track (in `.gitignore`, as `docs/plans/` is): pb ticks its boxes and writes PR lines into it as the work goes, and `pb run open`, `pb plan next`, `pb task end` and `pb publish` refuse a tracked plan. Suggest an ignored folder and check it with `git check-ignore`
-2. Invoke `curate_guidance` agent (before cleanup):
+2. Load the `curating-guidance` skill and run it in the main context with the human (before cleanup):
    - If `human-guidance.json` has entries: review/curate existing guidance
    - If empty or missing: offer to add new persistent guidance
 3. Delete all `.pairingbuddy/plan/*.json` EXCEPT `plan-config.json`
