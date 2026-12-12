@@ -20,11 +20,15 @@ const PLAN_PATH = ".pairingbuddy/plan.md";
 const PUBLISH_NAMED = /Run node \S+ publish\b/;
 
 // A publish run with its draft done and G:publish approved by the human, in a unit from a plan whose one task is done.
+const PLAN = ["# Plan", "", "## Tasks", "", "### Tracer 1: Export", "", "#### PR: Export", "", "- [x] **Task A**", "", "  Add the export.", ""].join("\n");
 function idlePublishRun(options = {}) {
   const unit = publishRun(options);
-  withPlan(unit.repo);
+  withPlan(unit.repo, PLAN);
+  // A chore needs no runner that selects one test, which the fixture's runner cannot: the task's run then opens.
+  changeUnit(unit.repo, { type: "chore" });
   return unit;
 }
+const addTask = (repo, line) => writeFileSync(planFile(repo), readFileSync(planFile(repo), "utf8").replace("  Add the export.\n", `  Add the export.\n\n${line}\n`));
 
 const keptRuns = (repo) => {
   const dir = join(repo.dir, ".pairingbuddy", "reports", "runs");
@@ -88,7 +92,7 @@ test("approving G:publish keeps an answer the session has not settled, so it is 
 
 test("an agent task added to the unit's plan during the publish run: status names plan next, and plan next runs it", () => {
   const { repo } = idlePublishRun();
-  writeFileSync(planFile(repo), readFileSync(planFile(repo), "utf8").replace("- [x] Task A\n", "- [x] Task A\n- [ ] Task B\n"));
+  addTask(repo, "- [ ] **Task B**");
   const action = statusAction(repo);
   assert.match(action, /plan next/, action);
   assert.doesNotMatch(action, PUBLISH_NAMED, action);
@@ -97,7 +101,7 @@ test("an agent task added to the unit's plan during the publish run: status name
 
 test("a [HUMAN] task added to the unit's plan during the publish run is the human's: status says so and names no verb that refuses", () => {
   const { repo } = idlePublishRun();
-  writeFileSync(planFile(repo), readFileSync(planFile(repo), "utf8").replace("- [x] Task A\n", "- [x] Task A\n- [ ] [HUMAN] Check the CSV by hand\n"));
+  addTask(repo, "- [ ] **[HUMAN] Check the CSV by hand**");
   const action = statusAction(repo);
   assert.match(action, /\[HUMAN\] Check the CSV by hand/, action);
   assert.doesNotMatch(action, PUBLISH_NAMED, action);
