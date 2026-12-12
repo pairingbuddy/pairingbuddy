@@ -60,7 +60,14 @@ test("brainstorm requirements agent file still exists", () => {
 });
 
 test("brainstorm requirements agent still registered", () => {
-  throw new Error("not implemented: brainstorm-agent-still-registered");
+  const config = readFileSync(join(ROOT, "contracts", "agent-config.yaml"), "utf8");
+  const plugin = JSON.parse(readFileSync(join(ROOT, ".claude-plugin", "plugin.json"), "utf8"));
+
+  assert.match(config, /^ {2}brainstorm-requirements:\s*$/m, "contracts/agent-config.yaml no longer defines brainstorm-requirements");
+  assert.ok(
+    plugin.agents.includes("./agents/brainstorm-requirements.md"),
+    ".claude-plugin/plugin.json no longer registers agents/brainstorm-requirements.md",
+  );
 });
 
 test("planning skill curates guidance in main context", () => {
