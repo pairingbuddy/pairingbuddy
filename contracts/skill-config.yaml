@@ -200,3 +200,11 @@ skills:
       - heading: "## Conversation"
       - heading: "## When No Human Can Answer"
       - heading: "## Output"
+
+  brainstorming:
+    category: conversational
+    sections:
+      - heading: "## Purpose"
+      - heading: "## Input"
+      - heading: "## Instructions"
+      - heading: "## Output"
