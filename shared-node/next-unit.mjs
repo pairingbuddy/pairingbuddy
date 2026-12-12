@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { parsePlan, planStep } from "./plan.mjs";
 import { NEXT_UNIT_LEAD } from "./stall.mjs";
 import { KEPT_RUNS, mainCheckoutOrSelf } from "./unit-files.mjs";
+import { planRootOf } from "./unit-worktree.mjs";
 import { pbCommand } from "./verbs.mjs";
 
 const jsonOf = (path) => {
@@ -47,7 +48,7 @@ function publishedPlan(root, sessionId) {
 function planStepFor(root, plan, openUnit) {
   let text;
   try {
-    text = readFileSync(join(root, plan), "utf8");
+    text = readFileSync(join(planRootOf(root, plan), plan), "utf8");
   } catch {
     return null;
   }

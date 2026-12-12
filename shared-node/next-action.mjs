@@ -17,6 +17,7 @@ import { CRASH_FILE, crashAction, withCrash } from "./crash.mjs";
 import { unitStatusRunning } from "./unit-status-mark.mjs";
 import { unitReadyToPublish } from "./next-unit.mjs";
 import { unitWorktreeOf } from "./unit-worktree.mjs";
+import { unitEndRoute } from "./unit-end.mjs";
 
 function nextStep(contract, ledger) {
   if (isStageActive(ledger)) return null;
@@ -107,6 +108,11 @@ export function nextAction(contract, ledger, root, pluginRoot) {
   if (ledger.needsHuman !== null) {
     const { gate, reason } = ledger.needsHuman;
     return `The run is waiting for ${plainGate(gate)}: ${reason}. ${askHuman(root, gate, ledger.needsHuman.question, humanCommand(root, TYPED_FALLBACKS[gate] ?? `approve ${gate}`))}`;
+  }
+  // A publish run nothing runs in waits on the unit: a base to bring in, an answer, a task, a red suite, a stale approval.
+  if (isPublishRun(ledger)) {
+    const route = unitEndRoute(root, ledger);
+    if (route !== null) return route;
   }
   const gate = blockingGate(gates, ledger);
   if (gate !== undefined) return `Gate ${gate.name} is due. Run ${pbCommand("gate eval")}.`;

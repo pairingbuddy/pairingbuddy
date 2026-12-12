@@ -1,0 +1,148 @@
+// The unit end's way on. A publish run nothing runs in (its draft done, approved or not) is where a unit waits to go out,
+// and a unit can need more before it does: its base moved, the human answered a question, its plan gained a task, its full
+// suite fails at HEAD, or HEAD moved past the approval. Each has one way on, named here for pb status --action, so it never
+// names pb publish while publish would refuse (T11w, 2026-12-12: a Rework answer, a failed suite after a base merge and a
+// stale approval, each with no way on). pb plan next and pb publish share the rules. Node built-ins and git only.
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { publishVoidReason } from "./gates.mjs";
+import { unitPlanStep } from "./next-unit.mjs";
+import { answeredQuestions } from "./questions.mjs";
+import { resolveRunDirectory } from "./unit-worktree.mjs";
+import { pbCommand } from "./verbs.mjs";
+
+const gitOr = (root, args) => {
+  try {
+    return execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  } catch {
+    return null;
+  }
+};
+
+const short = (sha) => String(sha).slice(0, 7);
+
+function remoteOf(root) {
+  try {
+    const remote = JSON.parse(readFileSync(join(root, ".pairingbuddy", "git-config.json"), "utf8")).remote;
+    return typeof remote === "string" && remote !== "" ? remote : "origin";
+  } catch {
+    return "origin";
+  }
+}
+
+// The base's tip as the last fetch left it has moved past the base the unit last took in. Read from the local remote-tracking
+// ref, never fetched here: pb unit status fetches, and pb publish refuses a base it finds moved after its own fetch.
+export function baseMoved(root, unit) {
+  if (typeof unit?.base !== "string" || typeof unit.baseSha !== "string") return false;
+  const tip = gitOr(root, ["rev-parse", "--verify", "--quiet", `refs/remotes/${remoteOf(root)}/${unit.base}`]);
+  if (tip === null || tip === "" || tip === unit.baseSha) return false;
+  // A tip the unit's base already holds is no move.
+  return gitOr(root, ["merge-base", "--is-ancestor", tip, unit.baseSha]) === null;
+}
+
+// The newest full-suite result recorded at `head`: a task's at its end, the one after a base merge, then the publish run's
+// own. Null when none ran there.
+export function suiteAtHead(unit, runSuite, head) {
+  const suites = [...(unit?.tasks ?? []).map((task) => task.fullSuite), unit?.rebaseSuite, runSuite].filter((suite) => suite?.head === head);
+  return suites.at(-1) ?? null;
+}
+
+// A suite record's failing runs: a unit record keeps them (failing), a ledger's full run keeps every run (runs).
+export function failingOf(suite) {
+  if (Array.isArray(suite?.failing)) return suite.failing;
+  return (suite?.runs ?? []).filter((run) => run.exitCode !== 0 || run.timedOut).map((run) => ({ runner: run.runner, exitCode: run.exitCode ?? null, timedOut: run.timedOut === true, durationMs: run.durationMs ?? null, failures: run.failures ?? [], excerpt: String(run.excerpt ?? "").slice(-1500) }));
+}
+
+// Every failing run was stopped at its limit: the suite did not finish, which is a limit to raise, not code to change.
+export const onlyTimedOut = (failing) => failing.length > 0 && failing.every((run) => run.timedOut === true);
+
+const FAILURES_NAMED = 10;
+export function failingText(failing) {
+  return failing.map((run) => {
+    if (run.timedOut) return `runner ${run.runner} was stopped at its limit after ${Math.round((run.durationMs ?? 0) / 1000)}s`;
+    const tests = (run.failures ?? []).slice(0, FAILURES_NAMED);
+    return `runner ${run.runner} exited ${run.exitCode}${tests.length > 0 ? `, failing ${tests.join(", ")}${(run.failures ?? []).length > FAILURES_NAMED ? " and more" : ""}` : ""}`;
+  }).join("; ");
+}
+
+// The full suite failed at HEAD with code to change: { head, failing } for the task that makes it pass, else null.
+export function failedSuiteNeedingTask(unit, runSuite, head) {
+  const suite = suiteAtHead(unit, runSuite, head);
+  if (suite === null || suite.passed === true) return null;
+  const failing = failingOf(suite);
+  return onlyTimedOut(failing) ? null : { head, failing };
+}
+
+const MEND_TITLE = /^Mend (\d+) in /;
+
+// The task pb plan next puts in the unit's plan when its full suite fails at HEAD: the k-th such task, its title, and its
+// markdown, as a rework task from an answer is written (shared-node/questions.mjs reworkTask).
+export function mendTask(unitName, k, { head, failing }) {
+  const title = `Mend ${k} in ${String(unitName).replace(/\s+/g, " ").trim()}: the full suite fails at HEAD ${short(head)}`;
+  const excerpt = failing.map((run) => run.excerpt).filter(Boolean).join("\n").split("\n").slice(-20).map((line) => `    ${line}`).join("\n");
+  const text = [
+    `- [ ] **${title}**`,
+    "",
+    "  **Goal:** Make the full suite pass at HEAD again. It failed there after the unit's tasks were done, so the unit cannot be published until it passes.",
+    "",
+    `  **What failed:** ${failingText(failing)}.`,
+    ...(excerpt === "" ? [] : ["", "  **Its output (the end):**", "", excerpt]),
+    "",
+    "  **Acceptance criteria:**",
+    "  - The full suite passes.",
+    "",
+  ].join("\n");
+  return { title, text };
+}
+
+export const mendCount = (titles) => titles.filter((title) => MEND_TITLE.test(title)).length;
+
+const planNextOf = (unit) => (typeof unit?.plan === "string" && unit.plan !== "" ? pbCommand(`plan next ${unit.plan}`) : null);
+
+// What the session does next in a publish run nothing runs in, when the unit is not ready to go out; null when it is, and
+// pb publish (or the gate before it) is the step. Never names a verb that would refuse on this state.
+export function unitEndRoute(root, ledger) {
+  let unit;
+  try {
+    unit = JSON.parse(readFileSync(join(root, ".pairingbuddy", "run", "unit.json"), "utf8"));
+  } catch {
+    return null;
+  }
+  const planNext = planNextOf(unit);
+  if (baseMoved(root, unit)) return `The unit's base ${unit.base} has moved on since the unit last took it in, so the unit is not ready to publish. Run ${pbCommand("unit status")}: it brings the base in when nothing stands in the way, runs the full suite and records it. Then run ${pbCommand("status --action")} again.`;
+  const answered = answeredQuestions(unit);
+  if (answered.length > 0) {
+    const how = planNext === null ? `settle each with ${pbCommand("question settle <n> --keep")}` : `run ${planNext}: it lists the answers to settle (${pbCommand("question settle <n> --rework")} when the answer means work already done must change, else --keep), and once they are settled it ends this publish run and names the next task, if there is one`;
+    return `The human answered ${answered.length === 1 ? "a question" : `${answered.length} questions`} set aside for them, and pb never publishes past an answer: ${how}. Then run ${pbCommand("status --action")} again.`;
+  }
+  const step = unitPlanStep(root, unit);
+  if (step?.stop?.reason === "human") return `The unit's next task, "${step.stop.title}", is a human task: only a person does it and ticks its box, so the unit is not ready to publish. Tell the human in plain words and end the turn; once they have ticked it, run ${pbCommand("status --action")} again.`;
+  if (step?.next != null && planNext !== null) return `The unit's plan has a task left, "${step.next.title}", so the unit is not ready to publish. Run ${planNext}: it ends this publish run (a new one drafts the pull request once the unit is done) and names the task, then open its run as it says.`;
+  const head = gitOr(resolveRunDirectory(root), ["rev-parse", "HEAD"]);
+  const suite = head === null ? null : suiteAtHead(unit, ledger.tests?.full, head);
+  if (suite !== null && suite.passed !== true) {
+    const failing = failingOf(suite);
+    if (onlyTimedOut(failing)) {
+      const [run] = failing;
+      const seconds = Math.max(60, Math.round((run.durationMs ?? 0) / 1000) * 2);
+      return `The full suite at HEAD ${short(head)} did not finish: ${failingText(failing)}. That is a limit, not the code. Propose a higher limit with ${pbCommand(`config propose test-config.json runners.${run.runner}.timeout_seconds ${seconds} --reason 'the full suite needs longer than ${Math.round((run.durationMs ?? 0) / 1000)}s'`)}, show the human the line it gives them to apply, and once they have, run ${pbCommand("test --full")}, then ${pbCommand("status --action")} again.`;
+    }
+    if (planNext !== null) return `The full suite failed at HEAD ${short(head)}: ${failingText(failing)}. Run ${planNext}: it adds a task to the unit that makes the suite pass, ends this publish run and names that task; open its run as it says.`;
+  }
+  let stale = null;
+  try {
+    stale = publishVoidReason(ledger, root);
+  } catch {
+    stale = null;
+  }
+  if (stale !== null) return `${PUBLISH_GATE_NAME}'s approval no longer stands: ${stale}. Run ${pbCommand("gate eval")}: it asks the human again.`;
+  return null;
+}
+
+const PUBLISH_GATE_NAME = "G:publish";
+
+// A publish run's own files beside run/task: what pb plan next removes with the run when the unit outgrows it, so the next
+// publish run drafts and asks afresh.
+export const PUBLISH_RUN_FILES = ["pr-body.md", "pr-lint.json", "question.md", "human-wait.json"];

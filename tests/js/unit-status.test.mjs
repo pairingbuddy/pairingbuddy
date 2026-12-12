@@ -305,7 +305,10 @@ describe("unit-status-rebase-cli", () => {
     assert.match(output, /exit(ed)?( code)?\D{0,5}1\b/i, "the refusal names the suite's exit code 1");
     assert.match(output, /publish/i, "the refusal says publish refuses until a full suite passes");
     assert.ok(output.includes(newSecond.slice(0, 7)), `the refusal names the new HEAD ${newSecond}: ${output}`);
-    assert.deepEqual(JSON.parse(readFileSync(unitFile, "utf8")), expectedReconciledUnit(fixture, { passed: false, head: newSecond }), "unit.json records the new base, the rebased commits and the failed rebase suite at the new HEAD");
+    const written = JSON.parse(readFileSync(unitFile, "utf8"));
+    const { failing, ...suite } = written.rebaseSuite;
+    assert.deepEqual({ ...written, rebaseSuite: suite }, expectedReconciledUnit(fixture, { passed: false, head: newSecond }), "unit.json records the new base, the rebased commits and the failed rebase suite at the new HEAD");
+    assert.deepEqual(failing.map(({ runner, exitCode, timedOut }) => ({ runner, exitCode, timedOut })), [{ runner: "fake", exitCode: 1, timedOut: false }], "the failed suite keeps its failing run");
   });
 
   test("reconciled-stale-config-refuses-nothing-written", () => {

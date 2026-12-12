@@ -16,6 +16,7 @@ import { flakyTestName } from "./flaky.mjs";
 import { forYou, plainName } from "./plain-names.mjs";
 import { HUMAN_STOPPED } from "./stop-codes.mjs";
 import { GitConfigRefused, gitConfigPath, readWorktreeGitConfig } from "./gitconf.mjs";
+import { planRootOf } from "./unit-worktree.mjs";
 import { isRefreshRun } from "./ledger.mjs";
 import { needsTestSelection } from "./stage-graph.mjs";
 import { readTestConfig, selectorAdvice } from "./test-run.mjs";
@@ -927,7 +928,7 @@ export function handDoneTasks(root) {
   if (typeof unit?.plan !== "string" || unit.plan === "" || typeof unit.unit !== "string") return [];
   let text;
   try {
-    text = readFileSync(join(root, unit.plan), "utf8");
+    text = readFileSync(join(planRootOf(root, unit.plan), unit.plan), "utf8");
   } catch {
     return [];
   }

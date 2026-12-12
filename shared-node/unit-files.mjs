@@ -1,9 +1,9 @@
 // Closing a unit on disk (D19): the I/O half of the unit rules in unit.mjs, which stays pure. Node built-ins, and the pure questions list.
-import { addQuestions, answerQuestion, closeLikelySettled, openQuestions, QuestionRefused, REWORKS_PER_UNIT, reworkCount, reworkTask, settleQuestion } from "./questions.mjs";
+import { addQuestions, answerQuestion, closeLikelySettled, openQuestions, QuestionRefused, reworkCount, reworkTask, settleQuestion } from "./questions.mjs";
 import { insertTaskInUnit } from "./plan-text.mjs";
 import { cpSync, existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { rootCheckoutOf } from "./unit-worktree.mjs";
+import { planRootOf, rootCheckoutOf } from "./unit-worktree.mjs";
 
 // The files that belong to one unit: its record and the PR draft's body and lint result.
 // home-repo.json and the leak files hold for one unit only (shared-node/repo-boundary.mjs, shared-node/leak-check.mjs).
@@ -179,18 +179,34 @@ export function readPlanQuestions(root) {
   return existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {};
 }
 
-// The human approved G:publish over the unit's questions: they are answered, so they leave the unit. The gate record keeps
-// them (askedDoubts). No unit open, or none held, writes nothing.
+// The human approved G:publish over the unit's open questions: they are answered, so they leave the unit. The gate record
+// keeps them (its doubts), and they come back if the approval stops standing (reopenApprovedDoubts). No unit open, or none
+// held, writes nothing.
 export function clearQuestionsInUnit(root) {
   const path = join(root, ".pairingbuddy", "run", "unit.json");
   if (!existsSync(path)) return;
   const { questions, ...unit } = JSON.parse(readFileSync(path, "utf8"));
   if (questions === undefined) return;
-  const plans = (questions ?? []).filter(({ gate }) => gate === "plan");
-  if (plans.length > 0) unit.questions = plans;
+  // Plan questions belong to the plan, and an answer the session has not settled may still ask for a change: both stay.
+  const kept = (questions ?? []).filter((question) => question.gate === "plan" || (typeof question.answer === "string" && question.settled === undefined));
+  if (kept.length > 0) unit.questions = kept;
   const temp = `${path}.${process.pid}.tmp`;
   writeFileSync(temp, `${JSON.stringify(unit, null, 2)}\n`);
   renameSync(temp, path);
+}
+
+// An approval that no longer stands (HEAD moved past it, its draft changed) no longer answers the doubts it was given over:
+// each comes back as an open question of the unit, unless the unit already holds it.
+export function reopenApprovedDoubts(root, record) {
+  const path = join(root, ".pairingbuddy", "run", "unit.json");
+  const doubts = Array.isArray(record?.doubts) ? record.doubts.filter((doubt) => typeof doubt?.ambiguity === "string" && doubt.ambiguity !== "") : [];
+  if (!existsSync(path) || doubts.length === 0) return 0;
+  const unit = JSON.parse(readFileSync(path, "utf8"));
+  const held = new Set((unit.questions ?? []).map(({ ambiguity }) => ambiguity));
+  const back = doubts.filter(({ ambiguity }) => !held.has(ambiguity)).map(({ step, ambiguity, task }) => ({ gate: "G:publish", task: task ?? "the unit", step: step ?? "the session", ambiguity }));
+  if (back.length === 0) return 0;
+  writeJson(path, { ...unit, questions: [...(unit.questions ?? []), ...back] });
+  return back.length;
 }
 
 const writeJson = (path, value) => {
@@ -218,7 +234,7 @@ export function answerQuestionInUnit(root, n, text, at = new Date().toISOString(
 
 // The session settled the human's answer to question n at a task boundary: "keep" only records it, as the answer already
 // guides the steps; "rework" adds a task to the unit in the plan, before its next task, that changes the work already done.
-// At most REWORKS_PER_UNIT per unit: past that it is refused, for the human to say whether the unit has become a re-plan.
+// There is no cap: each rework task is the human's own answer asking for it.
 export function settleQuestionInUnit(root, n, how) {
   const path = join(root, ".pairingbuddy", "run", "unit.json");
   if (!existsSync(path)) throw new QuestionRefused("no unit is open, so there is no answer to settle");
@@ -230,10 +246,9 @@ export function settleQuestionInUnit(root, n, how) {
   settleQuestion(unit, n, "keep"); // refuses an unknown, unanswered or settled question before anything is written
   if (typeof unit.plan !== "string" || unit.plan === "") throw new QuestionRefused(`unit ${unit.unit} names no plan, so a rework task has nowhere to go`);
   const reworks = reworkCount(unit);
-  if (reworks >= REWORKS_PER_UNIT) throw new QuestionRefused(`unit ${unit.unit} already has ${reworks} rework tasks from answers, its cap of ${REWORKS_PER_UNIT}. Show the human the answer and ask whether the unit has become a re-plan`);
   const { title, text } = reworkTask(unit.unit, reworks + 1, unit.questions[n - 1]);
   const settled = settleQuestion(unit, n, "rework", title);
-  const planPath = join(root, unit.plan);
+  const planPath = join(planRootOf(root, unit.plan), unit.plan);
   writeFileSync(planPath, insertTaskInUnit(readFileSync(planPath, "utf8"), unit.unit, text));
   writeJson(path, settled);
   return { settled: "rework", task: title };

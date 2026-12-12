@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { PrLintRunRefused, readUnit } from "./pr-lint-run.mjs";
 
@@ -37,6 +37,19 @@ const unregisteredWorktreeRoot = (dir) => {
     return match === null ? null : dirname(dirname(dirname(match[1].trim())));
   } catch {
     return null;
+  }
+};
+
+// The checkout that holds an open unit's plan. The plan is git-ignored, so a unit's worktree has no copy: it is read and
+// written in the root checkout unless the directory has one. The directory itself when neither holds it, or git knows no
+// repository there, so the caller's own error names the path it was given.
+export const planRootOf = (root, plan) => {
+  if (existsSync(join(root, plan))) return root;
+  try {
+    const main = rootCheckoutOf(root);
+    return existsSync(join(main, plan)) ? main : root;
+  } catch {
+    return root;
   }
 };
 

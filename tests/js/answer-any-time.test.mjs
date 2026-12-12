@@ -128,18 +128,15 @@ describe("pb question settle", () => {
     assert.equal(pbJson(pb(repo, "plan", "next", "docs/plan.md").stdout).next.title, title);
   });
 
-  test("a fourth rework in one unit is refused, to ask the human whether it has become a re-plan", () => {
+  test("a fourth rework in one unit adds its task: each one is the human's own answer asking for it", () => {
     const done = [1, 2, 3].map((n) => answered(n, { settled: "rework", rework: `Rework ${n} in T1a Solo: Doubt ${n}?` }));
     const repo = repoWithQuestions([...done, answered(4)], { openTask: false });
     writePlan(repo, PLAN);
 
-    const { code, stderr } = pb(repo, "question", "settle", "4", "--rework");
+    const { code, stdout, stderr } = pb(repo, "question", "settle", "4", "--rework");
 
-    assert.equal(code, 1);
-    assert.match(stderr, /already has 3 rework tasks/);
-    assert.match(stderr, /re-plan/);
-    assert.equal(unitOf(repo).questions[3].settled, undefined);
-    assert.equal(readFileSync(join(repo.dir, "docs", "plan.md"), "utf8"), PLAN);
+    assert.equal(code, 0, stderr);
+    assert.equal(pbJson(stdout).task, "Rework 4 in T1a Solo: Doubt 4?");
   });
 
   test("is refused while a task's run is open: answers are settled between tasks", () => {

@@ -2,6 +2,7 @@
 // split into words here and spawned with no shell, in a process group of its own. Node built-ins only.
 import { missingChecks } from "./check-detect.mjs";
 import { spawn } from "node:child_process";
+import { projectEnv } from "./child-env.mjs";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { constants } from "node:os";
@@ -13,8 +14,9 @@ import { returnFileKey } from "./stages.mjs";
 import { applyRenames } from "./test-renames.mjs";
 import { humanCommand } from "./verbs.mjs";
 
-// Under the Bash tool's 10-minute cap, so pb gets to record the timeout before the tool kills it.
-const DEFAULT_TIMEOUT_SECONDS = 540;
+// A suite runs as a detached job (shared-node/long-job.mjs), so no Bash call's cap bounds it: the limit only stops a runner
+// that hangs. pb's own full suite takes about ten minutes on a loaded machine; 540s cut it off (T11w, 2026-12-12).
+export const DEFAULT_TIMEOUT_SECONDS = 1800;
 const MAX_TIMEOUT_MS = 2 ** 31 - 1;
 const DEFAULT_FAILURE_EXIT_CODES = [1];
 const EXCERPT_BYTES = 8192;
@@ -470,9 +472,8 @@ function forwardSignals(pid) {
 export function runPlan({ runner, argv, timeoutMs: limit }, cwd) {
   return new Promise((resolve, reject) => {
     const started = Date.now();
-    // A pb started under node --test inherits NODE_TEST_CONTEXT, which turns a node --test child's report into data for a
-    // parent runner, so its output would name no test. The suite runs as it would at a prompt.
-    const { NODE_TEST_CONTEXT: _parent, ...env } = process.env;
+    // The suite runs as it would at a prompt: none of pb's own settings reach it (shared-node/child-env.mjs).
+    const env = projectEnv();
     const child = spawn(argv[0], argv.slice(1), { cwd, env, shell: false, detached: true, stdio: ["ignore", "pipe", "pipe"] });
     const tail = outputTail();
     const scanner = failureScanner();
@@ -540,6 +541,13 @@ export function runRecord(plans, runs, { name, attempt }) {
 
 // A failing run's tail in a refusal: long enough to hold the assertion past a runner's closing summary.
 const FAILED_RUN_TAIL = 1500;
+const FAILING_KEPT = 20;
+
+// Each failing run of a record as a unit record keeps it: the runner, its exit, whether pb stopped it at its limit, the
+// tests it named failing and the tail of its output.
+export const failingRuns = (runs) => runs
+  .filter((run) => run.exitCode !== 0 || run.timedOut)
+  .map((run) => ({ runner: run.runner, exitCode: run.exitCode ?? null, timedOut: run.timedOut === true, durationMs: run.durationMs ?? null, failures: (run.failures ?? []).slice(0, FAILING_KEPT), excerpt: String(run.excerpt ?? "").slice(-FAILED_RUN_TAIL) }));
 
 // pytest exits 5 when it collected no test: a selector or a path that names nothing, not a failing test.
 const PYTEST_NO_TESTS = 5;

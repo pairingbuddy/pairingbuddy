@@ -155,8 +155,6 @@ export function settleQuestion(unit, n, how, reworkTitle) {
   return { ...unit, questions: listed(unit).map((q, i) => (i === n - 1 ? { ...q, ...settled } : q)) };
 }
 
-// How many rework tasks answers may add to one unit; past that, pb stops and asks the human whether it is a re-plan.
-export const REWORKS_PER_UNIT = 3;
 const TITLE_MAX = 100;
 
 export const reworkCount = (unit) => listed(unit).filter(({ settled }) => settled === "rework").length;

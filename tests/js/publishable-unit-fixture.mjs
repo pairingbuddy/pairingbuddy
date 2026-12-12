@@ -270,6 +270,14 @@ export function publishRun({ approve = true, mode = "default", cleanLenses = fal
   rmSync(taskDirOf(repo), { recursive: true });
   writeTaskJson(repo);
   openRun(repo, "publish");
+  draftOpenPublishRun(repo, { draft, mode, cleanLenses });
+  if (approve) approvedThroughTap(repo);
+  return { ...unit, draft };
+}
+
+// The pr-draft stage of a publish run that is open and has not drafted yet, run the way publishRun runs it: the workflow
+// started through the gate hook, the agent's draft filed by the tap, then pb pr lint and pb stage finish.
+export function draftOpenPublishRun(repo, { draft, mode = "default", cleanLenses = false }) {
   startWorkflow(repo, mode);
   fileDraft(repo, draft);
   if (cleanLenses) fileCleanPrDraftLenses(repo);
@@ -277,6 +285,4 @@ export function publishRun({ approve = true, mode = "default", cleanLenses = fal
   assert.equal(lint.code, 0, `pr lint: ${lint.stderr}`);
   const finished = pb(repo, "stage", "finish");
   assert.equal(finished.code, 0, `stage finish: ${finished.stderr}`);
-  if (approve) approvedThroughTap(repo);
-  return unit;
 }
