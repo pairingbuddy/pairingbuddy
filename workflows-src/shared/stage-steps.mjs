@@ -36,10 +36,12 @@ const STILL_RUNNING_LINE = /^pb: still running: /m;
 // How often one runner call is run again: with pb's 9-minute wait, well over an hour of one suite.
 const MAX_CUT_OFFS = 8;
 
-// The index of the command to run again, or -1 when pb answered the call to its end or refused it.
+// The index of the command to run again, or -1 when pb answered the call to its end or refused it. A still-running answer
+// that counts more commands than the call held resumes at its last command, never past its end: an empty call runs
+// nothing and reads as a step with nothing usable (live T8a, 2026-12-12).
 function resumeAt(relay, count) {
   const ran = pbRan(relay);
-  if (ran > 0 && relay.cli_exit_code === STILL_RUNNING_EXIT && STILL_RUNNING_LINE.test(relay.cli_output ?? '')) return ran - 1;
+  if (ran > 0 && relay.cli_exit_code === STILL_RUNNING_EXIT && STILL_RUNNING_LINE.test(relay.cli_output ?? '')) return Math.min(ran, count) - 1;
   if (ran < count && (ran === 0 || relay.cli_exit_code === 0)) return ran;
   return -1;
 }

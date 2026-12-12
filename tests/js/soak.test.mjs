@@ -17,7 +17,7 @@ import { installGhShim } from "./gh-shim-fixture.mjs";
 import { GATE, git as unitGit, readUnitRecord } from "./publish-fixture.mjs";
 import { changeUnit, draftOpenPublishRun, planFile, publishRun, taskRecord, withPlan } from "./publishable-unit-fixture.mjs";
 import { runScript } from "./harness.mjs";
-import { ROOT, STAGE_SCRIPT, agents, git, makeRepo, removeTempDirs, row } from "./real-cli-repo.mjs";
+import { ROOT, STAGE_SCRIPT, agents, git, gitEnv, makeRepo, removeTempDirs, row } from "./real-cli-repo.mjs";
 import { SAFETY_NET_SCRIPT, gateStart, pb } from "./built-then-broken.mjs";
 import { updateLedger } from "../../shared-node/ledger.mjs";
 import { CANNOT_GO_ON_STOPS, DECISION_STOPS } from "../../shared-node/stop-codes.mjs";
@@ -128,8 +128,8 @@ const START = /pairingbuddy:(\S+) by name with the args \{"attempt":(\d+)/;
 
 // Runs the task the way the session does: the stage pb names, through the real gate, then the next, until the task can
 // end, a gate needs the human, or the run stops. Returns how it ended.
-async function drive(repo, act, { first = "code-tdd" } = {}) {
-  const agent = agents(repo, act);
+async function drive(repo, act, { first = "code-tdd", wrap = (agent) => agent } = {}) {
+  const agent = wrap(agents(repo, act));
   await runScript(SCRIPTS[first], { args: { attempt: 1, pluginRoot: ROOT, task: { description: "the change" } }, agent });
   for (let step = 0; step < 16; step += 1) {
     const ledger = repo.ledger();
@@ -325,6 +325,44 @@ for (const { name, hooks, setup, outcomes, scenarios, decision } of CASES) {
   });
 }
 
+// Live T8a safety net (2026-12-12): the review found one problem and its fix's checkpoint ran as a job that outlived pb's
+// wait. The runner ran it again, as pb said to, and pb said "still running" once more. Counted as two commands, the stage
+// resumed past the end of its call, ran an empty one, took that for a step with nothing usable, and stopped step-failed,
+// though the job had committed the fix. The same words waited on twice are one command, collected on the next call.
+test("soak: a safety-net fix whose checkpoint is still running twice is collected, and the task ends", async () => {
+  const repo = soakRepo();
+  let found = false;
+  const hooks = {
+    lens: (id) => {
+      if (found || id !== "code") return undefined;
+      found = true;
+      return { ambiguity: null, not_checked: null, findings: [{ rule: "names say what they hold", severity: "medium", kind: "fix-here", title: "The seed line has no name", claim: "src.mjs keeps an unnamed line", where: "src.mjs:1" }] };
+    },
+    refuter: (id) => ({ finding_id: id, verdict: "survives", reason: "it holds", ambiguity: null, not_checked: null }),
+    "course-checker": (_id, _tries, prompt) => ({ finding_id: /"id":\s*"([^"]+)"/.exec(prompt)[1], verdict: "better", mistake: "none", what_went_wrong: "" }),
+    "refactor-code": () => {
+      repo.write("src.mjs", "the change\nkeeps older\nnamed\n");
+      return { commit_subject: "refactor: name the seed line", files_changed: ["src.mjs"], approach: "name it", notes: "", no_change_reason: "" };
+    },
+  };
+  // The runner of the fix's checkpoint is cut short twice by pb's wait, as live: the job's suite outlives both waits.
+  const slowAgent = agents(repo, () => null, { ...gitEnv(), PB_JOB_WAIT_MS: "50" });
+  let waited = false;
+  const wrap = (agent) => async (prompt, opts) => {
+    if (waited || opts.agentType !== "pairingbuddy:runner" || !/ checkpoint --step fix /.test(prompt)) return agent(prompt, opts);
+    waited = true;
+    writeFileSync(join(repo.dir, ".git", "slow"), "3000");
+    await slowAgent(prompt, opts);
+    return slowAgent(prompt, opts);
+  };
+
+  const ended = await drive(repo, stand(repo, hooks).act, { wrap });
+
+  assert.ok(found, "the review found the problem");
+  assertDone(repo, ended);
+  assert.match(git(repo.dir, "log", "--format=%s"), /refactor: name the seed line/, "the fix the job committed stands");
+});
+
 // Task 115d (2026-12-01): a new test file's suite listing left uncommitted made the session commit it by hand, and that
 // commit then sat outside every task. The RED that makes the file lists the registry with it, so both land in one commit
 // of the task and the task ends with nothing to commit by hand.
@@ -455,7 +493,12 @@ function withSuite(repo, body) {
   return () => (existsSync(join(repo.dir, SUITE_LOG)) ? readFileSync(join(repo.dir, SUITE_LOG), "utf8").split("\n").filter(Boolean).length : 0);
 }
 
+// A case can have some tasks also write a file another unit writes too: (title) => a file name, or null.
+let sharedFileOf = () => null;
+const MARKER = /^(?:<<<<<<< |=======$|>>>>>>> )/;
+
 // What a finished task leaves: its run opened from the plan, its commit, its ticked box and its record with a green suite.
+// A task that resolves merge conflicts keeps both sides of each marked file, as an agent that reads them would.
 function finishPlannedTask(repo, title, run) {
   const opened = run("run", "open", "--kind", "code", "--plan", UNIT_PLAN_PATH);
   assert.equal(opened.code, 0, `the task's run opens: ${opened.stderr}`);
@@ -463,6 +506,24 @@ function finishPlannedTask(repo, title, run) {
   const file = `task-${readUnitRecord(repo).tasks.length}.txt`;
   writeFileSync(join(repo.dir, file), `${title}\n`);
   unitGit(repo, "add", file);
+  const shared = sharedFileOf(title);
+  if (shared !== null) {
+    writeFileSync(join(repo.dir, shared), `${title}\n`);
+    unitGit(repo, "add", shared);
+  }
+  if (/resolve the conflicts/.test(title)) {
+    let listed = "";
+    try {
+      listed = unitGit(repo, "grep", "-l", "-e", "^<<<<<<< ");
+    } catch {
+      listed = "";
+    }
+    for (const marked of listed.split("\n").filter(Boolean)) {
+      const text = readFileSync(join(repo.dir, marked), "utf8");
+      writeFileSync(join(repo.dir, marked), text.split("\n").filter((line) => !MARKER.test(line)).join("\n"));
+      unitGit(repo, "add", marked);
+    }
+  }
   unitGit(repo, "commit", "-q", "-m", `feat: ${title.slice(0, 40)}`);
   const head = headOf(repo.dir);
   writeFileSync(planFile(repo), readFileSync(planFile(repo), "utf8").replace(`- [ ] **${title}**`, `- [x] **${title}**`));
@@ -592,6 +653,23 @@ test("soak: a base merge whose suite fails gets a task that makes it pass, then 
   assert.match(readFileSync(planFile(unit.repo), "utf8"), /- \[x\] \*\*Mend 1 in Export: the full suite fails at HEAD/);
 });
 
+// 2026-12-12: a base merge that conflicted was aborted, and the session was told to merge and resolve by hand.
+test("soak: a base merge that conflicts is merged in marked, a task resolves it, then the unit publishes", () => {
+  const unit = unitAtPublish();
+  writeFileSync(join(unit.repo.dir, "same.txt"), "ours\n");
+  unitGit(unit.repo, "add", "same.txt");
+  unitGit(unit.repo, "commit", "-q", "-m", "ours");
+  changeUnit(unit.repo, { commits: [...readUnitRecord(unit.repo).commits, headOf(unit.repo.dir)] });
+  pushFromSecondClone(unit.repo, "same.txt");
+  unitGit(unit.repo, "fetch", "-q", "origin");
+
+  const ended = driveUnitEnd(unit);
+
+  assertPublished(ended);
+  assert.match(readFileSync(planFile(unit.repo), "utf8"), /- \[x\] \*\*Mend 1 in Export: resolve the conflicts the merge of origin\/main left/);
+  assert.doesNotMatch(readFileSync(join(unit.repo.dir, "same.txt"), "utf8"), /^<<<<<<< /m, "nothing marked was published");
+});
+
 // 2026-12-12: the human answered Rework while the publish run was open; settle refused, plan next hid the answer.
 test("soak: a Rework answered while the publish run is open is run, then the unit publishes", () => {
   const unit = unitAtPublish();
@@ -616,6 +694,7 @@ test("soak: a [HUMAN] task added to the unit's plan during the publish run waits
 });
 
 // ---------- overnight ----------
+// (the cases below run one at a time: sharedFileOf is set per case)
 //
 // Waiting on the human never stops the work (2026-12-12: the build sat at G:publish all night, with the plan's next units
 // untouched). A plan of three units, each depending on the one before; the human is away. pb builds all three, parks each
@@ -745,4 +824,33 @@ test("soak: a rework the human asks for on the first parked unit is built, and t
   assert.ok(contains(unit.repo, exp.head, imp.head), "Import is restacked on the reworked Export");
   assert.ok(contains(unit.repo, imp.head, rep.head), "Report is restacked on the restacked Import");
   assert.equal(again.gh.prCreates().length, 0, "nothing was pushed");
+});
+
+// A rework of the first parked unit changes a file the second one changed too: restacking the second conflicts. pb merges
+// it in with the conflicts marked and a task in the second unit resolves them; the night ends at the human's queue.
+test("soak: a rework on the first parked unit that conflicts with the second is resolved by a task, and the night goes on", () => {
+  sharedFileOf = (title) => (/^Task B$|^Rework 1 in Export/.test(title) ? "shared.txt" : null);
+  try {
+    const unit = overnightPlan();
+    driveOvernight(unit);
+    const [exportId] = parkedIdsOf(unit.repo);
+    assert.equal(pbWithEnv(unit.repo, {}, "human", "parked", exportId, "rework", "write JSON too").code, 0);
+
+    const again = driveOvernight(unit);
+
+    assert.ok(again.waits, `the night ends at the human's queue, never stalled: ${JSON.stringify(again.other ?? "").slice(0, 800)}`);
+    assert.match(again.waits, /3 units wait on the human/);
+    const plan = readFileSync(planFile(unit.repo), "utf8");
+    assert.match(plan, /- \[x\] \*\*Mend 1 in Import: resolve the conflicts the merge of \S+ left/);
+    const [exp, imp, rep] = parkedIdsOf(unit.repo).map((id) => parkedEntry(unit.repo, id));
+    assert.ok(contains(unit.repo, exp.head, imp.head), "Import is restacked on the reworked Export");
+    assert.ok(contains(unit.repo, imp.head, rep.head), "Report is restacked on the restacked Import");
+    const shared = unitGit(unit.repo, "show", `${imp.head}:shared.txt`);
+    assert.doesNotMatch(shared, /^<<<<<<< /m, "Import holds no conflict markers");
+    assert.match(shared, /Task B/);
+    assert.match(shared, /Rework 1 in Export/);
+    assert.equal(again.gh.prCreates().length, 0, "nothing was pushed");
+  } finally {
+    sharedFileOf = () => null;
+  }
 });

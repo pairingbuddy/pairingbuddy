@@ -61,15 +61,14 @@ describe("unit base merge", () => {
     assert.equal(git(repo, "log", "-1", "--format=%P").split(" ")[1], newer, "HEAD is a merge of the new base tip");
   });
 
-  test("a conflict on the way to a moved base leaves the branch alone and says to merge and resolve", () => {
-    const { repo } = rebasedUnitRepo({ reconcile: "none" });
+  test("a conflict on the way to a moved base is merged in, marked and recorded, never left to the human", () => {
+    const { repo, unitFile } = rebasedUnitRepo({ reconcile: "none" });
     commitFile(repo, "other.txt", "mine\n");
-    const head = git(repo, "rev-parse", "HEAD");
 
     const result = pb(repo, "unit", "status");
 
-    assert.equal(result.code, 1, outputOf(result));
-    assert.match(outputOf(result), /git merge origin\/main, resolve those files, commit the merge, then run .*unit status/);
-    assert.equal(git(repo, "rev-parse", "HEAD"), head, "the branch is as it was");
+    assert.equal(result.code, 0, outputOf(result));
+    assert.deepEqual(JSON.parse(result.stdout).conflictsLeft, ["other.txt"]);
+    assert.deepEqual(readJson(unitFile).mergeConflicts.map(({ files }) => files), [["other.txt"]]);
   });
 });

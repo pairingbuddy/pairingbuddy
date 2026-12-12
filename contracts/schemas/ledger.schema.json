@@ -722,7 +722,7 @@
       }
     },
     "fixes": {
-      "description": "Fix bookkeeping. rollbacks lists each rolled-back fix group, oldest first: its key, kind (commit, red, artifact, repeated for a fix that repeated an approach already rolled back, or hook for a fix the repo's commit hook refused), the rollback ref that keeps the rejected work, sha (the commit that ref points at: the fix commit, or the commit holding the saved dirty paths), and base (HEAD after the rollback). ref is a string for kind commit, red or hook, and for kind repeated when the fix changed something; it is null for kind artifact, which records no git ref, and for kind repeated when the fix changed nothing. hookRefusals lists each fix whose commit the repo's commit hook refused, or whose return pb refused (source return): its key and the refusal's output, which its rollback note carries. May be absent; when present it has rollbacks, and hookRefusals once a hook refused a fix. capped lists each stage whose fix attempts reached the cap, where its findings were left as is.",
+      "description": "Fix bookkeeping. rollbacks lists each rolled-back fix group, oldest first: its key, kind (commit, red, artifact, repeated for a fix that repeated an approach already rolled back, hook for a fix the repo's commit hook refused, lint for a PR draft the lint refused, or unjudged for a fix nothing could judge: its checkpoint or course check came back with nothing usable, so it was set aside however far it got), the rollback ref that keeps the rejected work, sha (the commit that ref points at: the fix commit, or the commit holding the saved dirty paths), and base (HEAD after the rollback). ref is a string for kind commit, red or hook, and for kind repeated when the fix changed something; it is null for kind artifact, which records no git ref, and for kind repeated when the fix changed nothing. hookRefusals lists each fix whose commit the repo's commit hook refused, or whose return pb refused (source return): its key and the refusal's output, which its rollback note carries. May be absent; when present it has rollbacks, and hookRefusals once a hook refused a fix. capped lists each stage whose fix attempts reached the cap, where its findings were left as is.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -752,7 +752,9 @@
                   "red",
                   "artifact",
                   "repeated",
-                  "hook"
+                  "hook",
+                  "lint",
+                  "unjudged"
                 ]
               },
               "ref": {

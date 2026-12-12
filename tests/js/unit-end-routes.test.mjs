@@ -183,3 +183,42 @@ test("a publish run whose unit needs nothing more still names pb publish", () =>
   assert.match(statusAction(repo), PUBLISH_NAMED);
   assert.ok(existsSync(taskDirOf(repo)));
 });
+
+// ---------- conflicts a base merge left marked ----------
+
+// A unit whose last commit is a merge that left same.txt marked, recorded as pb records it.
+function markedUnit() {
+  const unit = idlePublishRun();
+  const { repo } = unit;
+  writeFileSync(join(repo.dir, "same.txt"), "<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> origin/main\n");
+  git(repo, "add", "same.txt");
+  git(repo, "commit", "-q", "-m", "merge with conflicts marked");
+  changeUnit(repo, { mergeConflicts: [{ sha: headOf(repo.dir), target: "origin/main", files: ["same.txt"] }] });
+  return unit;
+}
+
+test("conflicts left marked: status names plan next, publish refuses, and plan next adds the task that resolves them", () => {
+  const { repo } = markedUnit();
+  assert.match(statusAction(repo), /left conflicts marked in same\.txt[\s\S]*plan next/);
+  const refused = pb(repo, "publish");
+  assert.equal(refused.code, 1);
+  assert.match(refused.stderr, /conflict markers are left in same\.txt/);
+  assertTaskNext(repo, /^Mend 1 in Export: resolve the conflicts the merge of origin\/main left at [0-9a-f]{7}$/);
+});
+
+test("conflicts still marked after two tasks tried them are the human's to decide, and no third task is added", () => {
+  const { repo } = markedUnit();
+  const sha = readUnitRecord(repo).mergeConflicts[0].sha.slice(0, 7);
+  addTask(repo, `- [x] **Mend 1 in Export: resolve the conflicts the merge of origin/main left at ${sha}**\n\n- [x] **Mend 2 in Export: resolve the conflicts the merge of origin/main left at ${sha}**`);
+  const before = readFileSync(planFile(repo), "utf8");
+  assert.match(statusAction(repo), /after 2 tasks tried to resolve them[\s\S]*the human decides/);
+  pb(repo, "plan", "next", PLAN_PATH);
+  assert.equal(readFileSync(planFile(repo), "utf8"), before, "no third task");
+});
+
+test("resolved conflicts need nothing more: no task, and status goes back to the unit end", () => {
+  const { repo } = markedUnit();
+  writeFileSync(join(repo.dir, "same.txt"), "ours\ntheirs\n");
+  git(repo, "commit", "-q", "-am", "resolve");
+  assert.doesNotMatch(statusAction(repo), /conflicts/);
+});

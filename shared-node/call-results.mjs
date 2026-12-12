@@ -56,15 +56,31 @@ export function appendCallResult(root, key, { words, exitCode, output }) {
   renameSync(temp, path);
 }
 
+const STILL_RUNNING_EXIT = 75;
+const sameWords = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((word, i) => word === b[i]);
+
+// One record per command of the call: the same words run again after pb said "still running" (exit 75) are that command
+// waited on once more, not a second command, so its newest answer stands in for the earlier one (live T8a, 2026-12-12).
+function commandAnswers(records) {
+  const answers = [];
+  for (const record of records) {
+    const last = answers.at(-1);
+    if (last !== undefined && last.exitCode === STILL_RUNNING_EXIT && sameWords(last.words, record.words)) answers[answers.length - 1] = record;
+    else answers.push(record);
+  }
+  return answers;
+}
+
 // The runner's return as the stage reads it: pb's records in place of whatever the runner wrote. pb_ran counts the
 // commands pb answered, pb_docs holds each one's document (null for a refusal), and cli_exit_code and cli_output are the
 // last command's exit and every command's words, in order. With no record pb never answered: exit -1, no words.
 export function runnerReturn(toolInput, records) {
+  const answers = commandAnswers(records);
   return {
     ...toolInput,
     cli_exit_code: records.length === 0 ? -1 : records.at(-1).exitCode,
     cli_output: records.map((record) => record.output).join(""),
-    pb_ran: records.length,
-    pb_docs: records.map((record) => record.doc ?? null),
+    pb_ran: answers.length,
+    pb_docs: answers.map((record) => record.doc ?? null),
   };
 }

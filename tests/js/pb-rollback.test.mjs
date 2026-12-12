@@ -1062,3 +1062,71 @@ test("artifact-rollback-outside-intake-keeps-task-type", () => {
   assert.equal(result.code, 0, `exits 0, stderr: ${result.stderr}`);
   assert.equal(repo.ledger().taskType, before, "the ledger taskType is unchanged");
 });
+
+// Nothing could judge the fix: its checkpoint or its course check came back with nothing usable (live T8a, 2026-12-12).
+// The fix loop sets it aside with --unjudged instead of stopping the stage, so pb needs no verdict and no red run for it.
+describe("pb rollback --unjudged", () => {
+  test("a committed fix with no checker verdict is set aside: plain rollback refuses, --unjudged undoes the commit", () => {
+    const repo = makeRepo({ seedArtifacts: false });
+    writeArtifact(repo, FIX_KEY, { pb_key: FIX_KEY, ambiguity: "", commit_subject: "rename the helper", files_changed: ["src.mjs"] });
+    const before = snapshot(repo);
+    assertRefused(repo, before, rollback(repo, "--from", FIX_KEY), /no course checker verdict/);
+
+    const result = rollback(repo, "--unjudged", "--from", FIX_KEY);
+
+    assert.equal(result.code, 0, result.stderr);
+    assert.equal(repo.head(), repo.seed, "HEAD is the commit before the fix");
+    assert.equal(git(repo.dir, "rev-parse", "--verify", "--quiet", rollbackRef(1)), repo.fixSha, "the fix is kept under a rollback ref");
+    assert.match(JSON.parse(result.stdout).note, /nothing could judge/i);
+    assert.match(readFileSync(notePath(repo), "utf8"), /nothing could judge/i);
+  });
+
+  test("an uncommitted fix with no red run is set aside: its own paths go under a rollback ref and the tree is clean", () => {
+    const repo = makeRepo({ committedFix: false });
+    writeFileSync(join(repo.dir, "src.mjs"), "unjudged fix, uncommitted\n");
+    const before = snapshot(repo);
+    assertRefused(repo, before, rollback(repo, "--from", FIX_KEY), /no commit and no red test run/);
+
+    const result = rollback(repo, "--unjudged", "--from", FIX_KEY);
+
+    assert.equal(result.code, 0, result.stderr);
+    assert.equal(outsidePairingbuddy(repo.dir), "", "the tree is clean outside .pairingbuddy");
+    assert.equal(git(repo.dir, "show", `${rollbackRef(1)}:src.mjs`), "unjudged fix, uncommitted");
+    assert.equal(repo.ledger().fixes.rollbacks.at(-1).kind, "unjudged");
+  });
+
+  test("a fix that changed nothing is recorded only, and counts as a rolled-back attempt", () => {
+    const repo = makeRepo({ committedFix: false });
+
+    const result = rollback(repo, "--unjudged", "--from", FIX_KEY);
+
+    assert.equal(result.code, 0, result.stderr);
+    assert.equal(JSON.parse(result.stdout).failedAttempts, 1);
+    assert.equal(repo.head(), repo.seed);
+  });
+
+  test("--unjudged still never touches the human's files outside the fix group", () => {
+    const repo = makeRepo({ committedFix: false });
+    writeFileSync(join(repo.dir, "src.mjs"), "unjudged fix\n");
+    writeFileSync(join(repo.dir, "notes.txt"), "the human's own file\n");
+    git(repo.dir, "add", "notes.txt");
+    const before = snapshot(repo);
+
+    assertRefused(repo, before, rollback(repo, "--unjudged", "--from", FIX_KEY), /dirty outside the fix group/);
+  });
+
+  test("the gate and pb accept the same --unjudged words", async () => {
+    const { parseRollbackArgs } = await import("../../shared-node/checkpoint.mjs");
+    assert.deepEqual(parseRollbackArgs(["--unjudged", "--from", FIX_KEY]), { artifactForm: false, unjudged: true, key: FIX_KEY });
+    assert.deepEqual(parseRollbackArgs(["--artifact", "--unjudged", "--from", FIX_KEY]), { artifactForm: true, unjudged: true, key: FIX_KEY });
+    assert.deepEqual(parseRollbackArgs(["--from", FIX_KEY]), { artifactForm: false, unjudged: false, key: FIX_KEY });
+    assert.equal(parseRollbackArgs(["--unjudged", "--artifact", "--from", FIX_KEY]), null);
+  });
+});
+
+test("the ledger schema lists every rollback kind pb writes", async () => {
+  const { ROLLBACK_KINDS } = await import("../../shared-node/ledger.mjs");
+  const schema = JSON.parse(readFileSync(new URL("../../contracts/schemas/ledger.schema.json", import.meta.url), "utf8"));
+  const kinds = schema.properties.fixes.properties.rollbacks.items.properties.kind.enum;
+  assert.deepEqual([...kinds].sort(), [...ROLLBACK_KINDS].sort());
+});
