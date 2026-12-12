@@ -119,7 +119,7 @@ test("planning skill opens plan run after brainstorm", () => {
   );
   assert.match(
     skill,
-    /^plan_requirements = _brainstorm_in_main\([^\n]*\n(?:[\s\S]*\n)?_open_plan_run\([^\n]*\n(?:[\s\S]*\n)?plan_architecture = solidify_architecture\(plan_requirements, plan_config\)\n\n# Phase 3/m,
+    /^plan_requirements = _brainstorm_in_main\([^\n]*\n(?:(?:#[^\n]*)?\n)*_open_plan_run\([^\n]*\n(?:(?:#[^\n]*)?\n)*plan_architecture = solidify_architecture\(/m,
     "skills/planning/SKILL.md does not open the plan run through _open_plan_run between the brainstorm and the architecture step of its fresh plan flow",
   );
 });
