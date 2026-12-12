@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-// Placeholders: each body fails until implement-tests writes the real check.
+// Tests that still throw "not implemented" are placeholders until implement-tests writes the real check.
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 
