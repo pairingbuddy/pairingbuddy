@@ -5,7 +5,7 @@
 import "./isolated-tmpdir.mjs";
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { updateLedger, validateLedger } from "../../shared-node/ledger.mjs";
@@ -18,7 +18,7 @@ import {
   CONTEXT, TASK, changeLedger, changeUnit, endedTaskUnit, ledgerFile, localRefs, makePrivateRefs, openRun, privateRefsOf, publishRun, publishUnit,
   publishableUnit, remoteRef, runDirOf, statusAction, taskDirOf, writeTaskJson,
 } from "./publishable-unit-fixture.mjs";
-import { sha256 } from "./tap-fixture.mjs";
+import { recordedAnswer, runTap, sha256 } from "./tap-fixture.mjs";
 
 const NO_RUN = /no run here/;
 
@@ -265,7 +265,8 @@ describe("publish-run-action-walks-pr-draft-then-gate", () => {
 
     assert.match(action, /Start the workflow pairingbuddy:pr-draft by name/);
     const args = JSON.parse(/with the args (\{.*\})\./.exec(action)[1]);
-    assert.deepEqual(args, { attempt: 1, pluginRoot: ROOT, task: { description: `${TASK}\n\n${CONTEXT}` } });
+    // The unit has a real worktree, so the workflow is told where it works and where the run's state is, as for any unit.
+    assert.deepEqual(args, { attempt: 1, pluginRoot: ROOT, root: repo.dir, worktree: repo.dir, task: { description: `${TASK}\n\n${CONTEXT}` } });
   });
 
   test("action-says-gate-eval-after-draft", () => {
@@ -376,10 +377,11 @@ describe("keep-local-ends-publish-run", () => {
 
     const gh = keepLocalThroughTap(repo);
 
-    assert.deepEqual(readdirSync(runDirOf(repo)).sort(), [".gitignore"], "only run/.gitignore remains");
+    // The unit's worktree went with its run/, so nothing of the run is left in the checkout the repo reads from now.
+    assert.equal(existsSync(runDirOf(repo)), false, "the unit's run/ went with its worktree");
     assert.equal(existsSync(taskDirOf(repo)), false, "run/task is gone");
     assert.equal(git(repo, "rev-parse", branch), tip, "the branch tip is unchanged");
-    assert.equal(git(repo, "rev-list", "--reverse", `${baseSha}..HEAD`), commits, "the commits are unchanged");
+    assert.equal(git(repo, "rev-list", "--reverse", `${baseSha}..${branch}`), commits, "the commits are unchanged");
     assert.deepEqual(localRefs(repo).sort(), refsBefore, "the refs/pairingbuddy refs survive");
     assert.deepEqual(refsBefore, privateRefsOf(branch).sort(), "the unit's own refs were there to survive");
     assert.equal(remoteRef(repo, `refs/heads/${branch}`), null, "nothing was pushed");
@@ -591,4 +593,301 @@ test("refactoring-unit-opens-publish-run", () => {
   const printed = JSON.parse(result.stdout);
   assert.equal(printed.kind, "publish");
   assert.deepEqual(JSON.parse(pb(repo, "status").stdout).next, { stage: "pr-draft", attempt: 1 }, "the publish run starts at pr-draft");
+});
+
+// Scenario: unit-end-removes-worktree
+
+// The root checkout, where git lists the worktrees: the unit's own worktree is the repo's dir and goes at unit end.
+const rootOf = (repo) => ({ dir: repo.rootDir });
+const listedWorktrees = (repo) => git(rootOf(repo), "worktree", "list", "--porcelain").split("\n");
+
+test("clean-worktree-removed-after-keep-local", () => {
+  const { repo } = publishRun({ approve: false });
+  const worktree = readUnitRecord(repo).worktree;
+  assert.equal(worktree, repo.dir, "the publish run runs in the worktree pb unit open made");
+  assert.ok(existsSync(worktree), "the unit's worktree exists before keep-local");
+
+  keepLocalThroughTap(repo);
+
+  assert.equal(existsSync(worktree), false, "the clean worktree folder is gone after the unit ended");
+  assert.equal(listedWorktrees(repo).includes(`worktree ${worktree}`), false, "git no longer lists the worktree");
+});
+
+test("branch-stays-after-removal", () => {
+  const { repo, branch } = publishRun({ approve: false });
+  const worktree = readUnitRecord(repo).worktree;
+  const branchTipBefore = git(repo, "rev-parse", "--verify", `refs/heads/${branch}`);
+
+  keepLocalThroughTap(repo);
+
+  assert.equal(existsSync(worktree), false, "the worktree was removed at unit end");
+  assert.equal(git(rootOf(repo), "rev-parse", "--verify", `refs/heads/${branch}`), branchTipBefore, "the unit branch still exists at the same commit");
+});
+
+test("dirty-worktree-kept-and-reported", () => {
+  const { repo } = publishRun({ approve: false });
+  const worktree = readUnitRecord(repo).worktree;
+  writeFileSync(join(worktree, "uncommitted.txt"), "work in progress\n");
+  const gh = installGhShim();
+  const { question } = evalGate(repo);
+
+  const said = runTap(repo, recordedAnswer(repo, question, "keep local"), gh.env(), { prints: true });
+
+  assert.ok(existsSync(join(worktree, "uncommitted.txt")), "the dirty worktree and its file are kept");
+  assert.ok(said.includes(worktree), "the end result names the worktree path");
+  assert.match(said, /worktree.*dirty|dirty.*worktree/i, "the end result says the worktree was kept because it is dirty");
+});
+
+// Scenario: legacy-unit-keeps-working
+
+test("legacy-unit-end-removes-nothing", () => {
+  // A legacy unit record has no worktree field; another clean worktree exists that the unit does not own.
+  const { repo, head } = publishRun({ approve: false });
+  const bystander = join(repo.rootDir, "worktrees", "bystander-worktree");
+  git(rootOf(repo), "worktree", "add", "-q", "--detach", bystander, head);
+  changeUnit(repo, { worktree: undefined });
+  assert.equal("worktree" in readUnitRecord(repo), false, "the legacy record names no worktree");
+  const worktreesBefore = git(rootOf(repo), "worktree", "list", "--porcelain");
+
+  keepLocalThroughTap(repo);
+
+  assert.equal(existsSync(taskDirOf(repo)), false, "the unit ended: run/task is gone");
+  assert.ok(existsSync(bystander), "no worktree was removed at the end of a legacy unit");
+  assert.equal(git(rootOf(repo), "worktree", "list", "--porcelain"), worktreesBefore, "git lists the same worktrees as before");
+});
+
+// Scenario publish-run-open-from-worktree: the unit branch is checked out only in its worktree, the root on main.
+test("run-open-publish-succeeds-root-on-main", () => {
+  const { repo, branch } = publishableUnit({ approval: "none" });
+  rmSync(taskDirOf(repo), { recursive: true });
+  writeTaskJson(repo);
+  const worktree = readUnitRecord(repo).worktree;
+  assert.equal(worktree, repo.dir, "the command runs in the unit's worktree");
+  assert.equal(git(rootOf(repo), "rev-parse", "--abbrev-ref", "HEAD"), "main", "the root checkout is on main");
+  assert.notEqual(branch, "main", "the unit branch is its own branch");
+
+  const opened = pb(repo, "run", "open", "--kind", "publish");
+
+  assert.equal(opened.code, 0, `run open --kind publish from the worktree: ${opened.stderr}`);
+  assert.equal(JSON.parse(opened.stdout).kind, "publish", "the publish run is opened");
+});
+
+// Scenario run-open-publish-from-unit-worktree: the run's branch is the unit's, not the root's main.
+test("run-open-publish-root-on-main", () => {
+  const { repo, branch } = publishableUnit({ approval: "none" });
+  rmSync(taskDirOf(repo), { recursive: true });
+  writeTaskJson(repo);
+  assert.equal(git(rootOf(repo), "rev-parse", "--abbrev-ref", "HEAD"), "main", "the root checkout is on main");
+  assert.notEqual(branch, "main", "the unit branch is its own branch");
+
+  const opened = pb(repo, "run", "open", "--kind", "publish");
+
+  assert.equal(opened.code, 0, `run open --kind publish from the worktree: ${opened.stderr}`);
+  assert.equal(JSON.parse(opened.stdout).branch, branch, "the run reports the unit branch, not main, as its branch");
+});
+
+test("run-open-publish-needs-no-branch-checkout-in-root", () => {
+  const { repo, branch } = publishableUnit({ approval: "none" });
+  rmSync(taskDirOf(repo), { recursive: true });
+  writeTaskJson(repo);
+  const rootHeadBefore = git(rootOf(repo), "rev-parse", "HEAD");
+
+  const opened = pb(repo, "run", "open", "--kind", "publish");
+
+  assert.equal(opened.code, 0, `run open --kind publish from the worktree: ${opened.stderr}`);
+  assert.equal(git(rootOf(repo), "rev-parse", "--abbrev-ref", "HEAD"), "main", "the root checkout is still on main, not switched or detached");
+  assert.equal(git(rootOf(repo), "rev-parse", "HEAD"), rootHeadBefore, "the root checkout's HEAD did not move");
+  const rootEntry = listedWorktrees(repo).join("\n").split("\n\n")[0];
+  assert.doesNotMatch(rootEntry, new RegExp(`branch refs/heads/${branch}$`, "m"), "the unit branch is not checked out in the root");
+});
+
+// Scenario keep-local-from-worktree: keep-local ends the unit with the branch only in its worktree.
+test("keep-local-succeeds-root-on-main", () => {
+  const { repo, branch } = publishRun({ approve: false });
+  const worktree = readUnitRecord(repo).worktree;
+  assert.equal(worktree, repo.dir, "the unit end runs in the unit's worktree");
+  assert.equal(git(rootOf(repo), "rev-parse", "--abbrev-ref", "HEAD"), "main", "the root checkout is on main before the unit end");
+
+  const gh = keepLocalThroughTap(repo);
+
+  assert.equal(existsSync(taskDirOf(repo)), false, "the unit ended: run/task is gone");
+  assert.equal(existsSync(worktree), false, "the unit's worktree was removed at the end");
+  assert.equal(remoteRef(repo, `refs/heads/${branch}`), null, "nothing was pushed");
+  assert.deepEqual(gh.calls(), [], "gh was not called");
+});
+
+test("keep-local-publish-root-on-main", () => {
+  const unit = publishRun({ approve: false });
+  const { repo, branch } = unit;
+  const worktree = readUnitRecord(repo).worktree;
+  assert.equal(worktree, repo.dir, "the unit end runs in the unit's worktree");
+  assert.equal(git(rootOf(repo), "rev-parse", "--abbrev-ref", "HEAD"), "main", "the root checkout is on main");
+  changeLedger(repo, (ledger) => ({ gates: { ...ledger.gates, "G:publish": { source: "human", answer: "keep-local" } } }));
+
+  const { gh, result } = publishUnit(unit);
+
+  assert.equal(result.code, 0, `pb publish from the unit's worktree: ${result.stderr}`);
+  assert.equal(JSON.parse(result.stdout).result, "kept-local", "pb publish reports the unit kept local");
+  assert.equal(existsSync(unitFile(repo)), false, "the unit files are closed");
+  assert.equal(existsSync(taskDirOf(repo)), false, "the publish run is ended");
+  assert.equal(existsSync(worktree), false, "the unit's worktree was removed");
+  assert.equal(remoteRef(repo, `refs/heads/${branch}`), null, "nothing was pushed");
+  assert.deepEqual(gh.calls(), [], "gh was not called");
+});
+
+test("keep-local-keeps-branch-and-root-on-main", () => {
+  const { repo, branch } = publishRun({ approve: false });
+  const branchTipBefore = git(rootOf(repo), "rev-parse", "--verify", `refs/heads/${branch}`);
+  const rootHeadBefore = git(rootOf(repo), "rev-parse", "HEAD");
+
+  keepLocalThroughTap(repo);
+
+  assert.equal(git(rootOf(repo), "rev-parse", "--verify", `refs/heads/${branch}`), branchTipBefore, "the unit branch still exists with its commits");
+  assert.equal(git(rootOf(repo), "rev-parse", "--abbrev-ref", "HEAD"), "main", "the root checkout is still on main");
+  assert.equal(git(rootOf(repo), "rev-parse", "HEAD"), rootHeadBefore, "the root checkout's HEAD did not move");
+});
+
+// Scenario keep-local-from-unit-worktree: the unit branch and its commits outlive the removed worktree.
+test("keep-local-leaves-unit-branch-and-commits", () => {
+  const unit = publishRun({ approve: false, commits: 2 });
+  const { repo, branch } = unit;
+  const worktree = readUnitRecord(repo).worktree;
+  const branchTipBefore = git(rootOf(repo), "rev-parse", "--verify", `refs/heads/${branch}`);
+  const commitsBefore = git(rootOf(repo), "rev-list", "--count", `main..${branch}`);
+  assert.equal(commitsBefore, "2", "the unit branch has its two commits before keep-local");
+  changeLedger(repo, (ledger) => ({ gates: { ...ledger.gates, "G:publish": { source: "human", answer: "keep-local" } } }));
+
+  const { result } = publishUnit(unit);
+
+  assert.equal(result.code, 0, `pb publish from the unit's worktree: ${result.stderr}`);
+  assert.equal(JSON.parse(result.stdout).result, "kept-local", "pb publish reports the unit kept local");
+  assert.equal(existsSync(worktree), false, "the unit's worktree was removed");
+  assert.equal(git(rootOf(repo), "rev-parse", "--verify", `refs/heads/${branch}`), branchTipBefore, "the unit branch still exists at the same commit");
+  assert.equal(git(rootOf(repo), "rev-list", "--count", `main..${branch}`), commitsBefore, "the unit's commits are all still on the branch");
+});
+
+// Scenario publish-run-fixture-real-worktree: the shared publishRun fixture uses the real worktree pb unit open makes.
+test("fixture-root-on-main-branch-not-in-root", () => {
+  const { repo, branch } = publishRun({ approve: false });
+
+  const entries = listedWorktrees(repo).join("\n").split("\n\n").filter(Boolean);
+  const rootEntry = entries.find((entry) => entry.startsWith(`worktree ${repo.rootDir}\n`));
+  const checkedOutBranches = entries.flatMap((entry) => entry.split("\n").filter((line) => line === `branch refs/heads/${branch}`));
+
+  assert.notEqual(repo.dir, repo.rootDir, "the repo the fixture returns is not the root checkout");
+  assert.equal(git(rootOf(repo), "rev-parse", "--abbrev-ref", "HEAD"), "main", "the root checkout is on main");
+  assert.ok(rootEntry !== undefined, "git lists the root checkout");
+  assert.doesNotMatch(rootEntry, new RegExp(`branch refs/heads/${branch}$`, "m"), "the unit branch is not checked out in the root");
+  assert.equal(checkedOutBranches.length, 1, "the unit branch is checked out in exactly one worktree");
+  assert.ok(entries.some((entry) => entry.startsWith(`worktree ${repo.dir}\n`) && entry.includes(`branch refs/heads/${branch}`)), "that worktree is the one the fixture returns");
+});
+
+test("fixture-keeps-recorded-worktree", () => {
+  const { repo } = publishRun({ approve: false });
+
+  const recorded = readUnitRecord(repo).worktree;
+  const listed = listedWorktrees(repo);
+
+  assert.equal(typeof recorded, "string", "unit.json keeps the worktree field pb unit open recorded");
+  assert.equal(recorded, repo.dir, "the recorded worktree is the one the fixture returns");
+  assert.ok(listed.includes(`worktree ${recorded}`), "git worktree list lists the recorded worktree");
+});
+
+test("fixture-has-no-stand-in-detached-worktree", () => {
+  const { repo } = publishRun({ approve: false });
+
+  const entries = listedWorktrees(repo).join("\n").split("\n\n").filter(Boolean);
+  const extras = entries.filter((entry) => !entry.startsWith(`worktree ${repo.rootDir}\n`));
+
+  assert.equal(extras.length, 1, "the unit's worktree is the only worktree besides the root");
+  assert.ok(extras[0].startsWith(`worktree ${repo.dir}\n`), "that worktree is the one pb unit open made");
+  assert.equal(entries.filter((entry) => /^detached$/m.test(entry)).length, 0, "no worktree is detached");
+});
+
+test("fixture-no-dropRecordedWorktree-in-unit-end-tests", () => {
+  const jsDir = join(ROOT, "tests", "js");
+  const definesIt = "cli-repo-fixture.mjs";
+  const standIn = new RegExp(`(?<![-\\w])(${["drop", "RecordedWorktree"].join("")}|${["ends", "Worktree"].join("")})(?![-\\w])`, "g");
+
+  const offenders = readdirSync(jsDir)
+    .filter((name) => name.endsWith(".mjs") && name !== definesIt)
+    .flatMap((name) => {
+      const found = readFileSync(join(jsDir, name), "utf8").match(standIn) ?? [];
+      return found.length > 0 ? [`${name}: ${found.length} use(s)`] : [];
+    });
+
+  assert.deepEqual(offenders, [], "no unit-end test or fixture helper drops the recorded worktree or opts out through the worktree flag");
+});
+
+// Scenario run-open-publish-from-unit-worktree: the protected-branch guard judges the unit's own checkout, not the root's.
+test("run-open-publish-still-refuses-unit-on-protected-branch", () => {
+  const { repo, branch } = publishableUnit({ approval: "none" });
+  rmSync(taskDirOf(repo), { recursive: true });
+  writeTaskJson(repo);
+  writeFileSync(gitConfigPath(repo), JSON.stringify({ protected_branches: [branch] }));
+  assert.equal(git(rootOf(repo), "rev-parse", "--abbrev-ref", "HEAD"), "main", "the root checkout is on main");
+  assert.equal(git(repo, "rev-parse", "--abbrev-ref", "HEAD"), branch, "the unit's worktree is on the unit branch");
+
+  const opened = pb(repo, "run", "open", "--kind", "publish");
+
+  assertRefused(opened, new RegExp(`protected branch ${branch}`));
+  assert.equal(existsSync(ledgerFile(repo)), false, "no publish run was opened");
+});
+
+// Scenario run-open-publish-from-unit-worktree: dirtiness is judged in the unit's worktree, not in the root.
+test("run-open-publish-refuses-dirty-unit-worktree-not-root", () => {
+  const { repo } = publishableUnit({ approval: "none" });
+  rmSync(taskDirOf(repo), { recursive: true });
+  writeTaskJson(repo);
+  writeFileSync(join(rootOf(repo).dir, "root-only.txt"), "not the unit's work\n");
+  writeFileSync(join(repo.dir, "worktree-only.txt"), "the unit's work in progress\n");
+  assert.notEqual(repo.dir, repo.rootDir, "the unit's worktree is not the root checkout");
+
+  const opened = pb(repo, "run", "open", "--kind", "publish");
+
+  assertRefused(opened, /dirty/);
+  assert.match(opened.stderr, /worktree-only\.txt/, "the refusal names the file dirty in the unit's worktree");
+  assert.doesNotMatch(opened.stderr, /root-only\.txt/, "the file dirty only in the root is not the unit's and is not named");
+  assert.equal(existsSync(ledgerFile(repo)), false, "no publish run was opened");
+});
+
+// Scenario old-way-unit-without-worktree: a unit opened the old way (the branch checked out in the root, no worktree
+// recorded) still opens its publish run and publishes in the root checkout. The unit's state moves from the worktree
+// pb unit open made into the root, as pb unit open leaves it for a unit that adopts the checkout it was opened in.
+function intoRootCheckout(unit) {
+  const { repo, branch } = unit;
+  const worktree = readUnitRecord(repo).worktree;
+  const root = repo.rootDir;
+  for (const name of readdirSync(join(worktree, ".pairingbuddy")).filter((entry) => entry !== "test-config.json")) {
+    renameSync(join(worktree, ".pairingbuddy", name), join(root, ".pairingbuddy", name));
+  }
+  git({ dir: root }, "worktree", "remove", "--force", worktree);
+  git({ dir: root }, "checkout", "-q", branch);
+  changeUnit(repo, { worktree: undefined });
+  return unit;
+}
+
+test("old-unit-publish-run-open-and-publish", () => {
+  const opening = intoRootCheckout(publishableUnit({ approval: "none" }));
+  const { repo } = opening;
+  rmSync(taskDirOf(repo), { recursive: true });
+  writeTaskJson(repo);
+  assert.equal(repo.dir, repo.rootDir, "the old-way unit runs in the root checkout");
+  assert.equal("worktree" in readUnitRecord(repo), false, "unit.json records no worktree");
+  assert.equal(git(repo, "rev-parse", "--abbrev-ref", "HEAD"), opening.branch, "the root has the unit branch checked out");
+
+  const opened = pb(repo, "run", "open", "--kind", "publish");
+
+  assert.equal(opened.code, 0, `run open --kind publish on the root's own unit branch: ${opened.stderr}`);
+  assert.equal(JSON.parse(opened.stdout).kind, "publish", "the publish run is opened");
+
+  const unit = intoRootCheckout(publishableUnit({}));
+  const { gh, result } = publishUnit(unit);
+
+  assert.equal(result.code, 0, `pb publish on the root's own unit branch: ${result.stderr}`);
+  assert.equal(JSON.parse(result.stdout).result, "published", "pb publish reports published");
+  assert.equal(remoteRef(unit.repo, `refs/heads/${unit.branch}`), unit.head, "the unit branch was pushed at HEAD");
+  assert.equal(gh.prCreates().length, 1, "gh pr create was called once");
+  const reports = join(unit.repo.rootDir, ".pairingbuddy", "reports", "runs");
+  assert.ok(existsSync(reports) && readdirSync(reports).length > 0, "the ended run's report is in the root's reports/runs");
 });

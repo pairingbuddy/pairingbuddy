@@ -27,6 +27,9 @@ import { readLedger, updateLedger, writeLedger } from "../../shared-node/ledger.
 import { COMMIT_FAILED } from "../../shared-node/verbs.mjs";
 import { fixture, recordedAnswer, sha256, SESSION } from "./tap-fixture.mjs";
 import { pbJson } from "./pb-json.mjs";
+import { pb } from "./cli-repo-fixture.mjs";
+import { evalGate, git as publishFixtureGit } from "./publish-fixture.mjs";
+import { publishRun } from "./publishable-unit-fixture.mjs";
 
 const AGENT_BUDGET = "agent-budget";
 
@@ -1195,4 +1198,20 @@ test("outside auto, the scope lens's doubt still asks at G:scope, unit open or n
   const asked = gateEval(repo);
 
   assertAsks(asked, "G:scope");
+});
+
+test("status-and-gate-eval-use-worktree-head", () => {
+  const { repo, head } = publishRun({ approve: false });
+  const rootHead = publishFixtureGit({ dir: repo.rootDir }, "rev-parse", "HEAD");
+  assert.notEqual(rootHead, head, "the root stays on main, behind the unit's commit");
+
+  const asked = evalGate(repo);
+  const status = pb(repo, "status", "--json");
+
+  assert.equal(asked.gate, "G:publish");
+  assert.equal(asked.shown.headSha, head, "the gate shows the unit worktree's head, not the root's");
+  assert.deepEqual(asked.shown.commits.map(({ sha }) => sha), [head], "the gate lists the unit's commits");
+  assert.equal(repo.ledger().needsHuman.shown.headSha, head, "the head the human approves is the worktree's");
+  assert.equal(status.code, 0, `pb status: ${status.stderr}`);
+  assert.equal(JSON.parse(status.stdout).worktree, repo.dir, "pb status reports the unit's worktree");
 });

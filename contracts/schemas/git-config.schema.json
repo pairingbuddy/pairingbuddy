@@ -17,6 +17,7 @@
       },
       "additionalProperties": true
     },
+    "worktree_root": { "type": "string", "description": "Where the project's worktrees live: relative to the repo root, or an absolute path. Defaults to worktrees." },
     "config_globs": { "type": "array", "items": { "type": "string" } },
     "leak_denylist": { "type": "array", "items": { "type": "string" }, "description": "Words (company or product names) pb publish and pb pr refresh refuse to send to a repo gh does not confirm is private. Matched in any letter case." },
     "commit": {
@@ -27,6 +28,24 @@
         "key_pattern": { "type": ["string", "null"], "description": "Ignored. Kept so files that still have it validate." },
         "require_signature": { "type": "boolean" },
         "conventions": { "type": "array", "items": { "type": "string" } }
+      },
+      "additionalProperties": true
+    },
+    "cleanup": {
+      "type": "object",
+      "description": "What pb does after a unit's PR merges. local defaults to on; remote_branch records the repo's practice for the remote branch.",
+      "properties": {
+        "local": { "type": "boolean", "description": "Remove the unit's clean worktree and local branch after its PR merges. On unless false." },
+        "remote_branch": { "type": "string", "enum": ["delete", "keep"], "description": "Whether pb deletes the remote branch after a merge when the host does not." },
+        "tracker_convention": {
+          "type": "object",
+          "description": "The repo's convention for anything outside git hosting, such as closing a ticket, found in its docs or asked of the human once.",
+          "properties": {
+            "description": { "type": "string" },
+            "examples": { "type": "array", "items": { "type": "string" } }
+          },
+          "additionalProperties": true
+        }
       },
       "additionalProperties": true
     },

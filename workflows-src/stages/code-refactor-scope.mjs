@@ -45,7 +45,7 @@ phase(role);
 
 const pbKey = buildKey({ stage, role, item: null, round: 1, attempt: args.attempt });
 const label = buildLabel({ stage, phase: null, role, item: null, round: 1 });
-const paths = { test_config: '.pairingbuddy/test-config.json', human_guidance: '.pairingbuddy/human-guidance.json' };
+const paths = { test_config: statePath('.pairingbuddy/test-config.json'), human_guidance: statePath('.pairingbuddy/human-guidance.json') };
 
 const prompt = [
   'Scope the refactoring task below into code and test issues. The paths are your inputs.',

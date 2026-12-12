@@ -1182,7 +1182,7 @@ const HOOK_REFUSED = /^pb: the commit hook refused the fix, so nothing was commi
 const RETURN_REFUSED = /^pb: the fix's return was refused, so nothing was committed/m;
 // pb's word that a rollback has nothing to undo: the tree is already where the rollback would leave it.
 const NOTHING_TO_ROLL_BACK = /^pb: (?:none of the paths \S+ lists has changed, so there is nothing to roll back|\S+ was already rolled back, so nothing was touched)/m;
-const FIX_DIFF_PATH = '.pairingbuddy/run/fix.diff';
+const fixDiffPath = () => statePath('.pairingbuddy/run/fix.diff');
 // Survivors grouped by the lens that found them (lensOfFinding), in survivor order, as g1, g2, ...
 function fixGroupsOf(survivors) {
   const byLens = new Map();
@@ -1193,7 +1193,7 @@ function fixGroupsOf(survivors) {
   return [...byLens].map(([lens, findings], i) => ({ id: `g${i + 1}`, lens, findings }));
 }
 
-const fixArtifactPathOf = (key) => `.pairingbuddy/run/task/artifacts/${key}.json`;
+const fixArtifactPathOf = (key) => statePath(`.pairingbuddy/run/task/artifacts/${key}.json`);
 
 // One fix attempt for attempt.group; attempt is { group, fixAttempt, notes, failedAttempts, before, artifactMode, retry, mustChangeApproach, rejectedApproaches (default []) }.
 // Returns { outcome, key }; red, lint-failed, rejected, repeated and kept also return the fix's approach, rejected also returns the verdict, and kept in artifact mode also returns the kept artifact's path and the fix's return (the artifact itself).
@@ -1265,7 +1265,7 @@ async function fixGroup(config, attempt, spent) {
     if (group.lens === LINT_LENS) return { blocker, outcome: 'kept', key, approach, checked: true, artifact: fixArtifactPathOf(key), final: fixed };
   }
   spent.count += 1;
-  const diff = artifactMode ? { before, after: fixArtifactPathOf(key) } : { fix_diff: FIX_DIFF_PATH };
+  const diff = artifactMode ? { before, after: fixArtifactPathOf(key) } : { fix_diff: fixDiffPath() };
   const verdict = await courseCheck({ stage: config.stage, attempt: config.attempt, group, fixAttempt, rollbacks: failedAttempts + (attempt.lintMisses ?? 0), diff, schema: config.checkSchema });
   if (verdict === null) return { blocker, outcome: 'failed', key };
   // A committed fix that answered part of a group of several findings and missed one (the checker names it) is kept: its
@@ -1567,10 +1567,9 @@ function lintReportOf(relay) {
 
 // The refusal a retry is shown: pb's own words. pb also keeps its last refusal, which a retry is pointed at when the
 // refusal printed nothing.
-const LAST_REFUSAL_PATH = '.pairingbuddy/run/task/last-refusal.json';
 function refusalText(output) {
   const text = output ?? '';
-  return text.trim() === '' ? `pb printed no words for this refusal. pb kept it: read ${LAST_REFUSAL_PATH}, whose text and summary say what to fix.` : text;
+  return text.trim() === '' ? `pb printed no words for this refusal. pb kept it: read ${statePath('.pairingbuddy/run/task/last-refusal.json')}, whose text and summary say what to fix.` : text;
 }
 
 // Prompt data helpers. A value goes into a prompt as one JSON string with "<" escaped, so it cannot close its XML-ish tag or pass for an instruction.
@@ -1597,11 +1596,17 @@ const toolRuleFor = (agentType) => (CONFINED_AGENT_TYPES.includes(agentType) ? C
 
 // Where a prompt's paths are: a redraft that loaded a skill read its inputs under the skill's plugin folder, found nothing
 // there, and its reads outside the project asked for permission.
-const PATH_RULE = 'Every path in this prompt that does not start with / is relative to the project root, your working directory: read and write it there, never under a skill\'s base directory or the plugin folder.';
+// A unit with a worktree has the worktree as its working directory, so a relative path is relative to it.
+const PATH_BASE = args.worktree === undefined ? 'the project root' : args.worktree;
+const PATH_RULE = `Every path in this prompt that does not start with / is relative to ${PATH_BASE}, your working directory: read and write it there, never under a skill's base directory or the plugin folder.`;
+
+// A path under .pairingbuddy/. A unit with a worktree keeps that state in the run root (args.root), while its agents work
+// in the worktree, so there the path is absolute against the root; with no root it stays relative to the project root.
+const statePath = (path) => (args.root === undefined ? path : `${args.root.replace(/\/+$/, '')}/${path}`);
 
 // Every agent a stage spawns goes through here, so each prompt opens with the tool rule and the path rule. They go first, so
-// a data block stays the prompt's last lines.
-const pbAgent = (prompt, options) => agent(`${toolRuleFor(options?.agentType)}\n${PATH_RULE}\n\n${prompt}`, options);
+// a data block stays the prompt's last lines. A unit with a worktree gets every agent spawned there (args.worktree is its path).
+const pbAgent = (prompt, options) => agent(`${toolRuleFor(options?.agentType)}\n${PATH_RULE}\n\n${prompt}`, args.worktree === undefined ? options : { ...options, cwd: args.worktree });
 
 // The corpus is what pb snapshot found: the last document of the call that names paths, since the step may run another
 // pb command first. A snapshot that failed, or a call with no such document, is no corpus: null. Returns { paths, taskType, rolledBack, cutPresent, pieces }: the paths to attack, the task type pb snapshot printed beside them
@@ -2225,7 +2230,8 @@ const stage = 'intake';
 const role = 'classify-task';
 const pbKey = buildKey({ stage, role, item: null, round: 1, attempt: args.attempt });
 const label = buildLabel({ stage, phase: null, role, item: null, round: 1 });
-const paths = { human_guidance: '.pairingbuddy/human-guidance.json' };
+// A unit with a worktree keeps its .pairingbuddy/ state in the root, so the state path is absolute there.
+const paths = { human_guidance: statePath('.pairingbuddy/human-guidance.json') };
 
 const prompt = [
   'Classify the task below into one task type. The paths are your inputs.',
@@ -2261,7 +2267,7 @@ const lensResult = await lensAttack({
     schemaByAgentType: { [`pairingbuddy:${role}`]: RESULT_SCHEMA },
     instruction: 'Classify the task again from the classification at the classification path, resolving the findings below. Keep the classification where the findings do not show it is wrong.',
     paths,
-    before: `.pairingbuddy/run/task/artifacts/${pbKey}.json`,
+    before: statePath(`.pairingbuddy/run/task/artifacts/${pbKey}.json`),
   },
 });
 

@@ -3,9 +3,9 @@
 import "./isolated-tmpdir.mjs";
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { targetBranch } from "../../shared-node/publish.mjs";
 import { withStageStatus } from "../../shared-node/stage-graph.mjs";
@@ -114,6 +114,7 @@ describe("publish-records-and-closes-unit", () => {
 
   test("no-plan-path-writes-nothing-to-plan", () => {
     const unit = publishableUnit();
+    mkdirSync(dirname(planFile(unit.repo)), { recursive: true });
     writeFileSync(planFile(unit.repo), PLAN);
     changeUnit(unit.repo, { unit: "Export" });
 
@@ -741,4 +742,161 @@ describe("unticked-plan-box-blocks-publish", () => {
     assert.equal(remoteRef(unit.repo, `refs/heads/${unit.branch}`), null, "nothing was pushed to the remote");
     assert.equal(readFileSync(planFile(unit.repo), "utf8"), plan, "no PR: line is written");
   });
+});
+
+// Scenario: unit-end-removes-worktree. Titles are the test case ids.
+describe("unit-end-removes-worktree", () => {
+  test("clean-worktree-removed-after-publish", () => {
+    const unit = publishableUnit({});
+    const worktree = readUnitRecord(unit.repo).worktree;
+    assert.equal(worktree, unit.repo.dir, "pb publish runs in the worktree pb unit open made");
+    assert.ok(existsSync(worktree), "the unit's worktree exists before publish");
+
+    const { result } = publishUnit(unit);
+
+    assert.equal(result.code, 0, `pb publish: ${result.stderr}`);
+    assert.equal(existsSync(worktree), false, "the clean worktree folder is gone after the unit ended");
+    const listed = git({ dir: unit.repo.rootDir }, "worktree", "list", "--porcelain").split("\n");
+    assert.equal(listed.includes(`worktree ${worktree}`), false, "git no longer lists the worktree");
+  });
+});
+
+// Scenario publish-from-worktree: pb publish works when the unit branch is checked out only in its worktree.
+test("publish-succeeds-root-on-main", () => {
+  const unit = publishableUnit({});
+  const worktree = readUnitRecord(unit.repo).worktree;
+  const root = { dir: unit.repo.rootDir };
+  assert.equal(git(root, "rev-parse", "--abbrev-ref", "HEAD"), "main", "the root checkout is on main");
+  assert.equal(worktree, unit.repo.dir, "the unit branch is checked out in the worktree pb unit open made");
+
+  const { gh, result } = publishUnit(unit);
+
+  assert.equal(result.code, 0, `pb publish: ${result.stderr}`);
+  assert.equal(remoteRef(unit.repo, `refs/heads/${unit.branch}`), unit.head, "the unit branch was pushed to the remote at HEAD");
+  assert.equal(gh.prCreates().length, 1, "gh pr create was called once");
+});
+
+test("publish-removes-worktree-keeps-reports", () => {
+  const unit = publishableUnit({});
+  const worktree = readUnitRecord(unit.repo).worktree;
+  const rootReports = join(unit.repo.rootDir, ".pairingbuddy", "reports", "runs");
+  assert.ok(existsSync(worktree), "the unit's worktree exists before publish");
+
+  const { result } = publishUnit(unit);
+
+  assert.equal(result.code, 0, `pb publish: ${result.stderr}`);
+  assert.equal(existsSync(worktree), false, "pb publish removed the unit's worktree");
+  assert.ok(existsSync(rootReports), "the root's .pairingbuddy/reports/runs is still there");
+  assert.ok(readdirSync(rootReports).length > 0, "the ended run's report is in the root's .pairingbuddy/ after the worktree is gone");
+});
+
+test("publish-leaves-root-on-main", () => {
+  const unit = publishableUnit({});
+  const root = { dir: unit.repo.rootDir };
+  const rootHeadBefore = git(root, "rev-parse", "HEAD");
+
+  const { result } = publishUnit(unit);
+
+  assert.equal(result.code, 0, `pb publish: ${result.stderr}`);
+  assert.equal(git(root, "rev-parse", "--abbrev-ref", "HEAD"), "main", "the root checkout is still on main after publish");
+  assert.equal(git(root, "rev-parse", "HEAD"), rootHeadBefore, "the root checkout's HEAD did not move");
+  assert.doesNotMatch(git(root, "worktree", "list", "--porcelain"), new RegExp(`branch refs/heads/${unit.branch}$`, "m"), "the unit branch is not checked out anywhere after publish");
+});
+
+// Scenario pb-publish-from-unit-worktree: with the root on main, pb publish reports the PR, pushes the unit tip and writes the PR: line.
+test("publish-root-on-main-publishes", () => {
+  const unit = publishableUnit({});
+  withPlan(unit.repo);
+  const root = { dir: unit.repo.rootDir };
+  assert.equal(git(root, "rev-parse", "--abbrev-ref", "HEAD"), "main", "the root checkout is on main");
+  assert.equal(readUnitRecord(unit.repo).worktree, unit.repo.dir, "the unit branch is checked out only in the worktree pb unit open made");
+
+  const { result } = publishUnit(unit);
+
+  assert.equal(result.code, 0, `pb publish: ${result.stderr}`);
+  const printed = JSON.parse(result.stdout);
+  assert.equal(printed.result, "published", "pb publish reports result published");
+  assert.equal(printed.url, FAKE_PR_URL, "the result carries the PR url");
+  assert.equal(remoteRef(unit.repo, `refs/heads/${unit.branch}`), unit.head, "the unit branch tip was pushed to the remote");
+  assert.match(readFileSync(planFile(unit.repo), "utf8"), prLinePattern(unit.branch), "the PR: line is written into the plan");
+});
+
+// Scenario pb-publish-from-unit-worktree: the commits to publish are counted from the unit branch tip, not the root's HEAD (main).
+test("publish-counts-unit-commits-from-unit-branch", () => {
+  const unit = publishableUnit({});
+  const root = { dir: unit.repo.rootDir };
+  const { baseSha } = readUnitRecord(unit.repo);
+  assert.equal(git(root, "rev-parse", "--abbrev-ref", "HEAD"), "main", "the root checkout is on main");
+  assert.equal(git(root, "rev-list", `${baseSha}..HEAD`), "", "the root's HEAD has no commits past the unit's base");
+  assert.notEqual(git(root, "rev-list", `${baseSha}..${unit.branch}`), "", "the unit branch has commits past its base");
+
+  const { gh, result } = publishUnit(unit);
+
+  assert.equal(result.code, 0, `pb publish: ${result.stderr}`);
+  assert.doesNotMatch(result.stdout, /nothing to publish/, "the unit with commits is not treated as having nothing to publish");
+  assert.equal(JSON.parse(result.stdout).result, "published", "pb publish reports result published");
+  assert.equal(gh.prCreates().length, 1, "gh pr create was called once for the unit's commits");
+});
+
+// Scenario pb-publish-from-unit-worktree: after a successful pb publish the unit's worktree is removed, its files closed and the publish run ended.
+test("publish-removes-worktree-and-closes-unit", () => {
+  const unit = publishableUnit({});
+  const runId = "publish-run-closes";
+  changeLedger(unit.repo, () => ({ runId }));
+  const worktree = readUnitRecord(unit.repo).worktree;
+  const root = { dir: unit.repo.rootDir };
+  assert.equal(git(root, "rev-parse", "--abbrev-ref", "HEAD"), "main", "the root checkout is on main");
+  assert.ok(existsSync(worktree), "the unit's worktree exists before publish");
+
+  const { result } = publishUnit(unit);
+
+  assert.equal(result.code, 0, `pb publish: ${result.stderr}`);
+  assert.equal(JSON.parse(result.stdout).result, "published", "pb publish reports result published");
+  assert.equal(existsSync(worktree), false, "the unit's worktree folder is removed");
+  assert.equal(git(root, "worktree", "list", "--porcelain").split("\n").includes(`worktree ${worktree}`), false, "git no longer lists the worktree");
+  assert.equal(existsSync(join(worktree, ".pairingbuddy", "run", "unit.json")), false, "the unit file is closed");
+  for (const name of RUN_FILES) assert.equal(existsSync(runFile(unit.repo, name)), false, `${name} is closed`);
+  const kept = join(unit.repo.rootDir, ".pairingbuddy", "reports", "runs", runId);
+  assert.ok(Number.isFinite(Date.parse(JSON.parse(readFileSync(join(kept, "kept.json"), "utf8")).endedAt)), "the publish run is ended and its report kept in the root");
+});
+
+// Scenario pb-publish-from-unit-worktree: head, current branch and dirty files are read from the unit's worktree, so the approved head matches.
+test("publish-head-and-current-branch-facts-from-worktree", () => {
+  const unit = publishableUnit({});
+  const root = { dir: unit.repo.rootDir };
+  writeFileSync(join(unit.repo.rootDir, "root-only-scratch.txt"), "not the unit's work\n");
+  assert.equal(git(root, "rev-parse", "--abbrev-ref", "HEAD"), "main", "the root checkout is on main, not the unit branch");
+  assert.notEqual(git(root, "rev-parse", "HEAD"), unit.head, "the root's HEAD is not the unit's approved head");
+  assert.equal(git({ dir: unit.repo.dir }, "rev-parse", "HEAD"), unit.head, "the worktree's HEAD is the approved head");
+
+  const { gh, result } = publishUnit(unit);
+
+  assert.equal(result.code, 0, `pb publish: ${result.stderr}`);
+  assert.doesNotMatch(`${result.stderr}${result.stdout}`, /checked-out branch|but HEAD is|uncommitted files/, "no branch, head or dirty-tree refusal");
+  assert.equal(remoteRef(unit.repo, `refs/heads/${unit.branch}`), unit.head, "the push carries the approved head");
+  assert.equal(gh.prCreates().length, 1, "gh pr create was called once");
+});
+
+// Scenario pb-publish-from-unit-worktree: a worktree that turns dirty after the checks is kept, with a warning naming it, and the publish still finishes.
+test("publish-dirty-worktree-keeps-worktree-with-warning", () => {
+  const unit = publishableUnit({});
+  const runId = "publish-run-dirty-worktree";
+  changeLedger(unit.repo, () => ({ runId }));
+  const worktree = readUnitRecord(unit.repo).worktree;
+  const root = { dir: unit.repo.rootDir };
+  installPrePushHook(unit.repo, `echo "left behind" > "${join(worktree, "left-behind.txt")}"`);
+
+  const { result } = publishUnit(unit);
+
+  assert.equal(result.code, 0, `pb publish: ${result.stderr}`);
+  const printed = JSON.parse(result.stdout);
+  assert.equal(printed.result, "published", "pb publish still reports result published");
+  assert.ok(existsSync(join(worktree, "left-behind.txt")), "the dirty file is still there");
+  assert.ok(existsSync(worktree), "the dirty worktree folder is kept");
+  assert.ok(git(root, "worktree", "list", "--porcelain").split("\n").includes(`worktree ${worktree}`), "git still lists the worktree");
+  assert.equal(printed.warnings.length, 1, "pb publish warns once about the kept worktree");
+  assert.ok(printed.warnings[0].includes(worktree), "the warning names the worktree path");
+  assert.match(printed.warnings[0], /dirty|uncommitted/, "the warning says why the worktree was kept");
+  assert.equal(existsSync(join(worktree, ".pairingbuddy", "run", "unit.json")), false, "the unit file is still closed");
+  assert.ok(existsSync(join(unit.repo.rootDir, ".pairingbuddy", "reports", "runs", runId, "kept.json")), "the publish run's report is kept in the root");
 });

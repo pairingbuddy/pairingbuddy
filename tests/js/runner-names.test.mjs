@@ -12,7 +12,7 @@ import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { runScript } from "./harness.mjs";
-import { CLI, ROOT, STAGE_SCRIPT, agents, git, gitEnv, makeRepo, removeTempDirs, row } from "./real-cli-repo.mjs";
+import { CLI, ROOT, STAGE_SCRIPT, agents, git, gitEnv, makeRepo, removeTempDirs, rootOf, row } from "./real-cli-repo.mjs";
 import { updateLedger } from "../../shared-node/ledger.mjs";
 import { namingRunArgs, runNamesTests } from "../../shared-node/runner-names.mjs";
 
@@ -20,14 +20,14 @@ after(removeTempDirs);
 
 const OUTCOMES = { byContent: { t0: ["the change"], t1: ["the change"] } };
 const ledgerPathOf = (repo) => join(repo.dir, ".pairingbuddy", "run", "task", "ledger.json");
-const pb = (repo, ...args) => spawnSync(process.execPath, [CLI, ...args], { cwd: repo.dir, encoding: "utf8", env: gitEnv() });
-const pbJson = (repo, ...args) => JSON.parse(execFileSync(process.execPath, [CLI, ...args], { cwd: repo.dir, encoding: "utf8", env: gitEnv() }));
+const pb = (repo, ...args) => spawnSync(process.execPath, [CLI, ...args], { cwd: rootOf(repo), encoding: "utf8", env: gitEnv() });
+const pbJson = (repo, ...args) => JSON.parse(execFileSync(process.execPath, [CLI, ...args], { cwd: rootOf(repo), encoding: "utf8", env: gitEnv() }));
 
 // The fake runner under a name: "pytest" makes it a runner pb knows a reporter for.
 function asRunner(repo, name) {
   if (name !== "fake.mjs") copyFileSync(join(repo.dir, "fake.mjs"), join(repo.dir, name));
   git(repo.dir, "add", ".");
-  git(repo.dir, "commit", "-q", "-m", "the runner");
+  git(repo.dir, "commit", "-q", "--allow-empty", "-m", "the runner");
   const path = join(repo.dir, ".pairingbuddy", "test-config.json");
   const config = JSON.parse(readFileSync(path, "utf8"));
   config.runners.fake.command = `node ${name}`;

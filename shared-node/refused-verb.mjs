@@ -7,6 +7,8 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { resolveRunDirectory } from "./unit-worktree.mjs";
+
 export const FINISH_VERBS = ["publish", "pr refresh", "task end"];
 
 const readOr = (path) => {
@@ -29,6 +31,7 @@ const gitOr = (root, args) => {
 // verb would refuse the same way again.
 export function refusalState(root) {
   const run = join(root, ".pairingbuddy", "run");
+  const directory = resolveRunDirectory(root);
   const ledger = readOr(join(run, "task", "ledger.json"));
   let seq = null;
   try {
@@ -36,7 +39,7 @@ export function refusalState(root) {
   } catch {
     // no ledger
   }
-  const parts = [String(seq), readOr(join(run, "unit.json")), gitOr(root, ["rev-parse", "HEAD"]), gitOr(root, ["status", "--porcelain", "--untracked-files=all"])];
+  const parts = [String(seq), readOr(join(run, "unit.json")), gitOr(directory, ["rev-parse", "HEAD"]), gitOr(directory, ["status", "--porcelain", "--untracked-files=all"])];
   return createHash("sha256").update(parts.join("\0")).digest("hex");
 }
 

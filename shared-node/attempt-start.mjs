@@ -13,6 +13,7 @@ import { spawnSync } from "node:child_process";
 import { branchOf } from "./checkpoint.mjs";
 import { changedSince, dirtyOids, treeRecord } from "./leftovers.mjs";
 import { rollbackUncommitted } from "./rollback.mjs";
+import { resolveRunDirectory } from "./unit-worktree.mjs";
 
 const CYCLE_STEPS = ["red", "green", "covered"];
 // What a test's record keeps across attempts besides its committed steps: which test it is, and the human's answer.
@@ -58,14 +59,16 @@ const rollbackPrefix = (root, stage) => `refs/pairingbuddy/${branchOf(root) ?? "
 // writes it, with the stage marked, in its one ledger write. A run whose ledger kept no tree record (too many dirty paths at
 // pb run open) cannot tell its own changes from the human's, so nothing is put away there.
 export function cleanAttemptLedger(root, ledger, { stage, attempt }) {
-  const at = ledger.tree === undefined ? (treeRecord(dirtyOids(root)) ?? { at: null }).at : ledger.tree.at;
-  const paths = at === null ? [] : changedSince(dirtyOids(root), at).filter((path) => !Object.hasOwn(at, path));
-  const saved = paths.length === 0 ? null : rollbackUncommitted(root, { key: `${stage} attempt ${attempt} start`, prefix: rollbackPrefix(root, stage), paths });
+  // The work is in the unit's worktree; the run's state is in the root.
+  const directory = resolveRunDirectory(root);
+  const at = ledger.tree === undefined ? (treeRecord(dirtyOids(directory)) ?? { at: null }).at : ledger.tree.at;
+  const paths = at === null ? [] : changedSince(dirtyOids(directory), at).filter((path) => !Object.hasOwn(at, path));
+  const saved = paths.length === 0 ? null : rollbackUncommitted(directory, { key: `${stage} attempt ${attempt} start`, prefix: rollbackPrefix(directory, stage), paths });
   const seq = ledger.seq + 1;
   return {
     ...ledger,
     ...(ledger.tree === undefined ? { tree: { at } } : {}),
-    tests: carriedTests(root, ledger.tests, { stage, attempt, seq }),
+    tests: carriedTests(directory, ledger.tests, { stage, attempt, seq }),
     ...(saved === null ? {} : { leftovers: [...(ledger.leftovers ?? []), { stage, attempt, ref: saved.ref, paths, seq }] }),
   };
 }

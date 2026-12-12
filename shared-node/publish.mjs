@@ -209,7 +209,66 @@ export const upstreamArgv = (remote, branch) => ["branch", `--set-upstream-to=${
 // What `gh pr view` has to say about the unit branch's PR, and the shape of a PR URL.
 export const prViewArgv = (branch) => ["pr", "view", "--json", "url,headRefName,baseRefName", "--", branch];
 export const prRefreshViewArgv = (branch) => ["pr", "view", "--json", "url,number,title,body,headRefName,baseRefName,headRefOid,state", "--", branch];
+export const prMergeCheckViewArgv = (branch) => ["pr", "view", "--json", "state,headRefOid", "--", branch];
 export const PR_URL = /^https:\/\/[^\s/]+\/[^\s]+\/pull\/\d+$/;
+export const prMergedOnHost = (view) => view?.state === "MERGED";
+
+// What pb does about the unit's remote branch after merge: no action when the host already deletes head branches, otherwise
+// delete it only when the recorded practice (cleanup.remote_branch) is delete.
+export const REMOTE_BRANCH_NO_ACTION = "none";
+export const REMOTE_BRANCH_DELETE = "delete";
+export const REMOTE_BRANCH_PRACTICE_DELETE = "delete";
+export const REMOTE_BRANCH_ASK = "ask";
+export const remoteBranchAction = ({ hostDeletesHeadBranches, practice } = {}) => {
+  if (hostDeletesHeadBranches) return REMOTE_BRANCH_NO_ACTION;
+  if (practice === REMOTE_BRANCH_PRACTICE_DELETE) return REMOTE_BRANCH_DELETE;
+  return practice == null ? REMOTE_BRANCH_ASK : REMOTE_BRANCH_NO_ACTION;
+};
+
+// The outcome of the remote branch delete: a remote ref the host already removed is not a clean-up failure.
+const REMOTE_REF_GONE = /remote ref does not exist/;
+export const remoteBranchDeleteOutcome = ({ status, stderr } = {}) => {
+  if (status === 0) return { ok: true, alreadyGone: false };
+  if (REMOTE_REF_GONE.test(String(stderr ?? ""))) return { ok: true, alreadyGone: true };
+  return { ok: false, alreadyGone: false };
+};
+
+// The ordered remote clean-up steps: every open child PR stacked on the branch is retargeted to the base first, then the
+// branch itself is deleted when the action says delete.
+export const remoteCleanupSteps = ({ action, branch, base, childPrs = [] } = {}) => {
+  if (action !== REMOTE_BRANCH_DELETE) return [];
+  const retargets = childPrs
+    .filter((pr) => pr.baseRefName === branch)
+    .map((pr) => ({ step: "retarget", number: pr.number, base }));
+  return [...retargets, { step: "delete", branch }];
+};
+
+// Runs the steps in order through runStep; stops at the first one that fails and reports it.
+export const runRemoteCleanupSteps = (steps, runStep) => {
+  for (const step of steps) {
+    const outcome = runStep(step);
+    if (!outcome.ok) return { ok: false, failed: step, message: outcome.message };
+  }
+  return { ok: true };
+};
+
+// git-config with the remote branch practice written to cleanup.remote_branch; the config passed in is not changed.
+export const recordRemoteBranchPractice = (gitConfig, practice) => ({
+  ...gitConfig,
+  cleanup: { ...gitConfig?.cleanup, remote_branch: practice },
+});
+
+// A recorded tracker convention (cleanup.tracker_convention) is surfaced for the session to follow; pb runs no tracker command.
+export const trackerCleanup = (gitConfig) => {
+  const convention = gitConfig?.cleanup?.tracker_convention;
+  return convention ? { action: "follow", convention } : { action: "ask" };
+};
+
+// The answer to the one ask is written to cleanup.tracker_convention, on a copy: the config passed in is not changed.
+export const recordTrackerConvention = (gitConfig, convention) => ({
+  ...gitConfig,
+  cleanup: { ...gitConfig?.cleanup, tracker_convention: convention },
+});
 
 // Why a PR found by `gh pr view` is not this unit's, or null when it is.
 export function foreignPrReason(view, { branch, target }) {

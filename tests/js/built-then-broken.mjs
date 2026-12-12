@@ -5,18 +5,18 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { join } from "node:path";
 
 import { runScript } from "./harness.mjs";
-import { CLI, ROOT, STAGE_SCRIPT, agents, git, gitEnv, makeRepo, row } from "./real-cli-repo.mjs";
+import { CLI, ROOT, STAGE_SCRIPT, agents, git, gitEnv, makeRepo, rootOf, row } from "./real-cli-repo.mjs";
 import { updateLedger } from "../../shared-node/ledger.mjs";
 
 export const SAFETY_NET_SCRIPT = join(ROOT, "workflows", "code-safety-net.js");
-export const pb = (repo, ...args) => JSON.parse(execFileSync(process.execPath, [CLI, ...args], { cwd: repo.dir, encoding: "utf8", env: gitEnv() }));
+export const pb = (repo, ...args) => JSON.parse(execFileSync(process.execPath, [CLI, ...args], { cwd: rootOf(repo), encoding: "utf8", env: gitEnv() }));
 // A stage start through the real gate hook, as the session's Workflow call reaches it: the hook starts the attempt (and
 // puts away what the run left uncommitted) or denies it. Returns { decision, text }.
 export function gateStart(repo, name, attempt) {
   // The session's mode as the run already holds it, so a start through the gate keeps the run's gate policy.
   const mode = repo.ledger().policy?.mode || "default";
-  const payload = { session_id: "e2e", cwd: repo.dir, tool_name: "Workflow", permission_mode: mode, tool_input: { name: `pairingbuddy:${name}`, args: { attempt, pluginRoot: ROOT, task: { description: "the change" } } } };
-  const ran = spawnSync(process.execPath, [join(ROOT, "hooks", "gate-boot.mjs")], { input: JSON.stringify(payload), cwd: repo.dir, env: { ...gitEnv(), CLAUDE_PLUGIN_ROOT: ROOT }, encoding: "utf8" });
+  const payload = { session_id: "e2e", cwd: rootOf(repo), tool_name: "Workflow", permission_mode: mode, tool_input: { name: `pairingbuddy:${name}`, args: { attempt, pluginRoot: ROOT, task: { description: "the change" } } } };
+  const ran = spawnSync(process.execPath, [join(ROOT, "hooks", "gate-boot.mjs")], { input: JSON.stringify(payload), cwd: rootOf(repo), env: { ...gitEnv(), CLAUDE_PLUGIN_ROOT: ROOT }, encoding: "utf8" });
   const out = ran.stdout.trim() === "" ? {} : JSON.parse(ran.stdout).hookSpecificOutput ?? {};
   return { decision: out.permissionDecision ?? (ran.status === 0 ? "allow" : "deny"), text: `${out.permissionDecisionReason ?? ""}${ran.stderr}` };
 }

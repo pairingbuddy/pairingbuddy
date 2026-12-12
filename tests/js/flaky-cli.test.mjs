@@ -8,7 +8,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { CLI, gitEnv, makeRepo, removeTempDirs } from "./real-cli-repo.mjs";
+import { CLI, gitEnv, makeRepo, removeTempDirs, rootOf } from "./real-cli-repo.mjs";
 
 after(removeTempDirs);
 
@@ -22,7 +22,7 @@ function repoWithOlderTest(outcomes) {
   repo.outcomes({ marks: true, ...outcomes });
   return repo;
 }
-const testFull = (repo) => JSON.parse(execFileSync(process.execPath, [CLI, "test", "--full"], { cwd: repo.dir, encoding: "utf8", env: gitEnv() }));
+const testFull = (repo) => JSON.parse(execFileSync(process.execPath, [CLI, "test", "--full"], { cwd: rootOf(repo), encoding: "utf8", env: gitEnv() }));
 
 test("a test that fails and then passes on the same tree is flaky: the full suite is green and lists it", () => {
   const repo = repoWithOlderTest({ "tests/a.mjs::t0": 0, flips: ["tests/b.mjs::older"] });

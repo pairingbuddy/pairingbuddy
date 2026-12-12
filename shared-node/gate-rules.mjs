@@ -2,7 +2,7 @@
 // a Denied carries the reason meant for the caller, and any other error also denies.
 // Node built-ins only.
 import { existsSync, readFileSync, realpathSync } from "node:fs";
-import { basename, dirname, join, resolve, sep } from "node:path";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 
 import { withoutCall } from "./call-results.mjs";
 import { isCheckpointCall, isKey, keyFitsStep, parseRollbackArgs } from "./checkpoint.mjs";
@@ -16,6 +16,7 @@ import { bindSession, sessionsDirectory } from "./run-root.mjs";
 import { PLUGIN_ROOT, PREFIX, bundleHash, bundlePath, calledStage, matchesBundle, suppliedScripts, workflowName } from "./stage-calls.mjs";
 import { graphFor, isStageActive, isStageUnstarted, loadStages, nextAttempt, nextStage, pipelineAgents, startLeaseSecondsLeft } from "./stages.mjs";
 import { disguisesPb, pbInvocations, pbWithEnvironment } from "./shell-calls.mjs";
+import { writtenPaths } from "./shell-writes.mjs";
 import { shellWord } from "./shell-word.mjs";
 import { STAGE_STOP_REASONS } from "./stop-codes.mjs";
 import { cleanAttemptLedger } from "./attempt-start.mjs";
@@ -578,8 +579,69 @@ function checkLedgerRun(root, { payload, targets, canonicalPath }) {
   if (payload.tool_name !== "Workflow") recordSession(ledgerPath, ledger, payload);
 }
 
+// The open unit's worktree when it is a folder apart from the run root, else null. A missing or unreadable unit.json
+// means no known worktree, so the root-write rule does not apply and ordinary calls are not denied by a broken file.
+function unitWorktree(root) {
+  const unitPath = join(root, ".pairingbuddy", "run", "unit.json");
+  if (!existsSync(unitPath)) return null;
+  let worktree;
+  try {
+    ({ worktree } = JSON.parse(readFileSync(unitPath, "utf8")));
+  } catch {
+    return null;
+  }
+  return isFilledString(worktree) && worktree !== root ? worktree : null;
+}
+
+// The files a Bash command writes, as shell-writes.mjs reads them, canonicalised the way Write and Edit targets are.
+// link says the command acts on the name itself, so only its folder is resolved.
+function bashTargets(command, cwd, canonicalPath) {
+  return writtenPaths(command, cwd).map(({ path, link }) => {
+    try {
+      return link ? join(canonicalPath(dirname(path)), basename(path)) : canonicalPath(path);
+    } catch {
+      // A path that cannot be resolved compares as written.
+      return path;
+    }
+  });
+}
+
+// What each tool writes to: Write and Edit name their targets, and a Bash command's are read out of its text.
+const ROOT_WRITE_TARGETS = {
+  Write: ({ targets }) => targets,
+  Edit: ({ targets }) => targets,
+  Bash: ({ payload, canonicalPath }) => bashTargets(payload.tool_input?.command ?? "", payload.cwd, canonicalPath),
+};
+
+// The run's plan file as the ledger names it, or null when there is no ledger, no plan or the ledger cannot be read.
+// Unlike unitWorktree, an unreadable ledger does not deny: null only drops the plan exemption, so the root-write rule
+// stays on and the call errs toward denial.
+function planFileOf(root, canonicalPath) {
+  try {
+    const { plan } = JSON.parse(readFileSync(join(root, ".pairingbuddy", "run", "task", "ledger.json"), "utf8"));
+    return isFilledString(plan?.path) ? canonicalPath(resolve(root, plan.path)) : null;
+  } catch {
+    // Missing or malformed ledger: no plan exemption, which only makes the rule stricter.
+    return null;
+  }
+}
+
+// A Write, Edit or Bash write aimed at the root checkout, outside .pairingbuddy/ and the plan file, goes to the unit's worktree instead.
+function assertNotRootWrite(root, context) {
+  const { payload } = context;
+  if (!Object.hasOwn(ROOT_WRITE_TARGETS, payload.tool_name)) return;
+  const worktree = unitWorktree(root);
+  if (worktree === null) return;
+  const stateDir = join(root, ".pairingbuddy");
+  const plan = planFileOf(root, context.canonicalPath);
+  const aimedAt = ROOT_WRITE_TARGETS[payload.tool_name](context);
+  const aimed = aimedAt.find((target) => isWithin(target, root) && !isWithin(target, stateDir) && !isWithin(target, worktree) && target !== plan);
+  if (aimed !== undefined) throw new Denied(`${aimed} is in the root checkout, which is denied during a run. Write in the unit's worktree instead: ${join(worktree, relative(root, aimed))}.`);
+}
+
 function checkRun(root, context) {
   assertNotProtected(root, context.targets, context.canonicalPath);
+  assertNotRootWrite(root, context);
   assertReadConfined(root, context, context.canonicalPath);
   try {
     checkLedgerRun(root, context);

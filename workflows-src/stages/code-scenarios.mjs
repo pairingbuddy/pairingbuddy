@@ -24,7 +24,7 @@ const role = 'enumerate-scenarios-and-test-cases';
 
 phase(role);
 
-const paths = { test_config: '.pairingbuddy/test-config.json', human_guidance: '.pairingbuddy/human-guidance.json' };
+const paths = { test_config: statePath('.pairingbuddy/test-config.json'), human_guidance: statePath('.pairingbuddy/human-guidance.json') };
 
 // The run's task type as pb status --action passed it, so a bug fix is asked for its family on the first try. pb snapshot
 // reads it again from the ledger after the first tries, and that reading decides.
@@ -108,7 +108,7 @@ const lensResult = await lensAttack({
     schemaByAgentType: { [`pairingbuddy:${role}`]: RESULT_SCHEMA },
     instruction: 'Revise the scenarios at the scenarios path to resolve the findings below. Change only what the findings name.',
     paths,
-    before: `.pairingbuddy/run/task/artifacts/${pbKey}.json`,
+    before: statePath(`.pairingbuddy/run/task/artifacts/${pbKey}.json`),
   },
 });
 

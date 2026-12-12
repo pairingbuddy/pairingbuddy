@@ -10,18 +10,18 @@ import { join } from "node:path";
 
 import { runScript } from "./harness.mjs";
 import { readCallResults } from "../../shared-node/call-results.mjs";
-import { CLI, ROOT, STAGE_SCRIPT, agents, gitEnv, makeRepo, removeTempDirs, row } from "./real-cli-repo.mjs";
+import { CLI, ROOT, STAGE_SCRIPT, agents, gitEnv, makeRepo, removeTempDirs, rootOf, row } from "./real-cli-repo.mjs";
 
 after(removeTempDirs);
 
 const KEY = "code-tdd.runner.-.r1.a1";
 const HOOK = join(ROOT, "hooks", "runner-return.mjs");
 
-const pb = (repo, ...args) => spawnSync(process.execPath, [CLI, ...args], { cwd: repo.dir, encoding: "utf8", env: gitEnv() });
+const pb = (repo, ...args) => spawnSync(process.execPath, [CLI, ...args], { cwd: rootOf(repo), encoding: "utf8", env: gitEnv() });
 
 // The hook as Claude Code runs it: the tool call on stdin, its answer on stdout.
 function hook(repo, payload) {
-  const out = execFileSync(process.execPath, [HOOK], { cwd: repo.dir, input: JSON.stringify({ hook_event_name: "PreToolUse", cwd: repo.dir, session_id: "s", ...payload }), encoding: "utf8", env: gitEnv() });
+  const out = execFileSync(process.execPath, [HOOK], { cwd: rootOf(repo), input: JSON.stringify({ hook_event_name: "PreToolUse", cwd: rootOf(repo), session_id: "s", ...payload }), encoding: "utf8", env: gitEnv() });
   return out.trim() === "" ? null : JSON.parse(out);
 }
 

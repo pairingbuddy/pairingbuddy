@@ -448,11 +448,12 @@ function unitAtPublish(options = {}) {
 }
 
 // A suite the repo runs (node fake.mjs) kept out of git, logging each start under .pairingbuddy/ so the tree stays clean.
-const SUITE_LOG = ".pairingbuddy/suite-calls.log";
+// The log is in the root checkout: the unit's worktree goes once it is published.
 function withSuite(repo, body) {
+  const log = join(repo.rootDir ?? repo.dir, ".pairingbuddy", "suite-calls.log");
   ignorePlan(repo.dir, "fake.mjs");
-  writeFileSync(join(repo.dir, "fake.mjs"), `import { appendFileSync } from "node:fs";\nappendFileSync(${JSON.stringify(SUITE_LOG)}, "run\\n");\n${body}\n`);
-  return () => (existsSync(join(repo.dir, SUITE_LOG)) ? readFileSync(join(repo.dir, SUITE_LOG), "utf8").split("\n").filter(Boolean).length : 0);
+  writeFileSync(join(repo.dir, "fake.mjs"), `import { appendFileSync } from "node:fs";\nappendFileSync(${JSON.stringify(log)}, "run\\n");\n${body}\n`);
+  return () => (existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean).length : 0);
 }
 
 // What a finished task leaves: its run opened from the plan, its commit, its ticked box and its record with a green suite.

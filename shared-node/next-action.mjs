@@ -16,6 +16,7 @@ import { FINISH_VERBS, refusedAction, standingRefusal } from "./refused-verb.mjs
 import { CRASH_FILE, crashAction, withCrash } from "./crash.mjs";
 import { unitStatusRunning } from "./unit-status-mark.mjs";
 import { unitReadyToPublish } from "./next-unit.mjs";
+import { unitWorktreeOf } from "./unit-worktree.mjs";
 import { unitEndRoute } from "./unit-end.mjs";
 
 function nextStep(contract, ledger) {
@@ -46,19 +47,26 @@ const isRunning = (ledger) => isStageActive(ledger) && ledger.stop === null && !
 // The stages that read the run's task type before their first agent: the scenarios stage asks a bug fix for its family at once.
 const TYPED_STAGES = new Set(["code-scenarios"]);
 
+// A unit with a worktree has its agents work there while the run's state stays in the root, so the workflow is told both:
+// args.worktree is where it spawns agents, args.root is the base of its state paths. A unit with no worktree gets neither.
+function placementOf(root) {
+  const worktree = unitWorktreeOf(root);
+  return worktree === null ? {} : { root, worktree };
+}
+
 // The full args, because the gate denies a start without them. A run that stored no task has none to give.
-function startAction({ stage, attempt }, pluginRoot, { task, taskType }) {
-  const start = (args) => `Start the workflow pairingbuddy:${stage} by name with the args ${JSON.stringify(args)}.`;
+function startAction({ stage, attempt }, pluginRoot, { task, taskType }, root) {
+  const start = (args) => `Start the workflow pairingbuddy:${stage} by name with the args ${JSON.stringify({ ...args, ...placementOf(root) })}.`;
   const typed = TYPED_STAGES.has(stage) && typeof taskType === "string" && taskType !== "" ? { taskType } : {};
   if (task === "") return `${start({ attempt, pluginRoot, ...typed })} This run stored no task, so add the human's task as args.task, an object with a description.`;
   return start({ attempt, pluginRoot, task: { description: task }, ...typed });
 }
 
-function activeAction(ledger, pluginRoot) {
+function activeAction(ledger, pluginRoot, root) {
   const { name, attempt } = ledger.stage;
   const clears = `${pbCommand("stage fail")} clears the stage.`;
-  if (isStranded(ledger)) return `Stage ${name} has no recorded run and its start lease is over, so its workflow never started. ${startAction({ stage: name, attempt }, pluginRoot, ledger)} If it cannot start, ${clears}`;
-  if (isStageUnstarted(ledger)) return `Stage ${name} is active on ${stageRun(attempt)} with no recorded workflow yet. If its Workflow call was declined or failed before it ran, run ${pbCommand("stage release")} to free the start now. Then: ${startAction({ stage: name, attempt }, pluginRoot, ledger)} Otherwise wait for its workflow.`;
+  if (isStranded(ledger)) return `Stage ${name} has no recorded run and its start lease is over, so its workflow never started. ${startAction({ stage: name, attempt }, pluginRoot, ledger, root)} If it cannot start, ${clears}`;
+  if (isStageUnstarted(ledger)) return `Stage ${name} is active on ${stageRun(attempt)} with no recorded workflow yet. If its Workflow call was declined or failed before it ran, run ${pbCommand("stage release")} to free the start now. Then: ${startAction({ stage: name, attempt }, pluginRoot, ledger, root)} Otherwise wait for its workflow.`;
   return `Stage ${name} is active on ${stageRun(attempt)}. Wait for its workflow. If that workflow was killed or refused to start, ${clears}`;
 }
 
@@ -95,7 +103,7 @@ export function nextAction(contract, ledger, root, pluginRoot) {
   if (answered?.answer === "stop") return `The human answered stop at ${plainGate(answered.name)}, so the run stays stopped. Report ${pbCommand("status")} to them and go no further. Only if they say they want to go on, run ${pbCommand("gate eval")}: it gives the question that asks them, and only their answer lifts the stop.`;
   if (answered !== undefined) return `The human answered ${answered.answer} at ${plainGate(answered.name)}. Only they can go on: ask them to type ${humanCommand(root, `approve ${answered.name}`)}`;
   if (ledger.stop !== null) return `The run has stopped: ${stopCause(ledger.stop)} Nothing skips a stop, so report ${pbCommand("status")} to the human and go no further. Do not try to fix pb or start an agent to fix it: a stop pb names is for the human, so report it and wait. Only if they say to go on, ${pbCommand("stage fail")} clears it.`;
-  if (isStageActive(ledger)) return activeAction(ledger, pluginRoot);
+  if (isStageActive(ledger)) return activeAction(ledger, pluginRoot, root);
   if (ledger.needsHuman?.gate === CONFIG_GATE) return `The run is waiting on the human: ${CONFIG_WAIT_LINE}. ${askHuman(root, CONFIG_GATE, ledger.needsHuman.question, humanCommand(root, TYPED_FALLBACKS[CONFIG_GATE]))}`;
   if (ledger.needsHuman !== null) {
     const { gate, reason } = ledger.needsHuman;
@@ -110,7 +118,7 @@ export function nextAction(contract, ledger, root, pluginRoot) {
   if (gate !== undefined) return `Gate ${gate.name} is due. Run ${pbCommand("gate eval")}.`;
   const step = nextStep(contract, ledger);
   if (ledger.taskType === "spike" && !existsSync(join(root, ".pairingbuddy", "run", "task", SPIKE_SETUP_FILE))) return `The task is a spike and its setup is not recorded yet. Run the setting-up-spike skill in this conversation, then run ${pbCommand("spike setup")}, then run ${pbCommand("status --action")} again.`;
-  if (step !== null) return startAction(step, pluginRoot, ledger);
+  if (step !== null) return startAction(step, pluginRoot, ledger, root);
   if (finishVerb !== null) {
     if (!isPublishApproved(ledger)) return `Gate ${PUBLISH_GATE} is due. Run ${pbCommand("gate eval")}.`;
     const publishFailures = ledger.retries?.publish?.used ?? 0;
@@ -254,6 +262,7 @@ export function statusText(status, { owner, lastSeen, now = Date.now(), action }
   if (stop) lines.push(line("Stopped", [plainName(stop.code), (stop.why ?? stop.reason) && forYou(stop.why ?? stop.reason)].filter(Boolean).join(": ") || "yes"));
   if (typeof stop?.detail === "string") lines.push(line("Why", stop.detail));
   if (Array.isArray(stop?.options)) stop.options.forEach((option, i) => lines.push(i === 0 ? line("You can", `1. ${option}`) : `${" ".repeat(11)}${i + 1}. ${option}`));
+  if (typeof status.worktree === "string") lines.push(line("Worktree", status.worktree));
   if (needsHuman?.gate) lines.push(line("Needs you", named(needsHuman.gate)));
   if (typeof status.stall?.what === "string") lines.push(line("Stalled", status.stall.what));
   if (status.questions?.open > 0) lines.push(line("Questions", `${status.questions.open} for you${status.questions.likelySettled > 0 ? `, ${status.questions.likelySettled} probably settled` : ""} · type /pb-questions`));

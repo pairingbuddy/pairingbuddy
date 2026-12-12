@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { readGitConfig } from "./gitconf.mjs";
+import { readWorktreeGitConfig } from "./gitconf.mjs";
 import { readLedger } from "./ledger.mjs";
 import { OUTPUT_MAX_BUFFER } from "./output-buffer.mjs";
 import { fitBody } from "./pr-fit.mjs";
@@ -110,7 +110,7 @@ export function runPrLint(root, title, labels = []) {
   const unit = readPrSubject(root);
   if (!existsSync(prBodyPath(root))) throw new PrLintRunRefused("run/pr-body.md is missing, so there is no draft to lint");
   const drafted0 = readFileSync(prBodyPath(root), "utf8");
-  const { pr } = readGitConfig(root);
+  const { pr } = readWorktreeGitConfig(root);
   const diffLines = diffLinesSince(root, unit.baseSha);
   const lintOf = (body) => lintDraft({ title, body, diffLines, titleTemplate: pr.title_template, config: pr.lint });
   const body = isRedraft(root) ? fitBody(drafted0, (text) => !lintOf(text).failures.some(isTooLong)) : drafted0;

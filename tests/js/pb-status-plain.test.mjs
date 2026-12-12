@@ -85,6 +85,14 @@ test("a stop that knows why says what happened and lists what the human can do",
   ]);
 });
 
+test("an open unit's worktree path gets its own line", () => {
+  const status = { stage: ACTIVE, stop: null, needsHuman: null, next: null, worktree: "/repo/worktrees/feat/my-slug" };
+
+  const lines = statusText(status, { owner: null, now: NOW }).split("\n");
+
+  assert.ok(lines.includes("Worktree:  /repo/worktrees/feat/my-slug"), lines.join("\n"));
+});
+
 test("between stages, next names the stage to start and which run of it that is", () => {
   const status = { stage: { name: "code-scenarios", status: "done", runId: null, attempt: 1, startedAt: null }, stop: null, needsHuman: null, next: { stage: "code-tdd", attempt: 1 } };
 

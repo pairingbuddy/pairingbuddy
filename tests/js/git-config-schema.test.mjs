@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DEFAULTS, GitConfigRefused, loadGitConfig } from "../../shared-node/gitconf.mjs";
+import { DEFAULTS, GitConfigRefused, loadWorktreeGitConfig as loadGitConfig } from "../../shared-node/gitconf.mjs";
 import { violations } from "./schema-check.mjs";
 
 const SCHEMA_NAME = "git-config.schema.json";
@@ -19,12 +19,16 @@ test("schema-accepts-defaults-and-rejects-bad-types", () => {
   assert.match(config, new RegExp(`^\\s*- ${SCHEMA_NAME.replaceAll(".", "\\.")}\\s*$`, "m"), "schema is registered in agent-config.yaml schemas list");
   assert.deepEqual(violations(schema, DEFAULTS), [], "schema accepts the gitconf DEFAULTS");
   // branch_convention has no default: it is written only once the repo's convention is found or given. leak_denylist is
-  // the human's own list, written only by them.
-  const OPTIONAL = ["branch_convention", "leak_denylist"];
+  // the human's own list, written only by them. cleanup has no default either: absent, local clean-up is on.
+  const OPTIONAL = ["branch_convention", "leak_denylist", "cleanup"];
   assert.deepEqual(Object.keys(schema.properties).filter((key) => !OPTIONAL.includes(key)).sort(), Object.keys(DEFAULTS).sort(), "schema describes every top-level DEFAULTS field");
   const bad = violations(schema, { ...DEFAULTS, protected_branches: "main" });
   assert.equal(bad.length, 1, "schema rejects protected_branches given as a string");
   assert.match(bad[0], /protected_branches/, "the rejection names protected_branches");
+  assert.equal(DEFAULTS.worktree_root, "worktrees", "worktree_root is one of the DEFAULTS the schema accepts");
+  const badRoot = violations(schema, { ...DEFAULTS, worktree_root: 5 });
+  assert.equal(badRoot.length, 1, "schema rejects worktree_root given as a number");
+  assert.match(badRoot[0], /worktree_root/, "the rejection names worktree_root");
 });
 
 test("state-cleanup-keeps-git-config", () => {
@@ -76,4 +80,21 @@ test("schema-stack-depth-minimum-is-zero", () => {
   const schema = JSON.parse(read(`contracts/schemas/${SCHEMA_NAME}`));
 
   assert.equal(schema.properties.pr.properties.stack_depth.minimum, 0, "the schema keeps stack_depth non-negative");
+});
+
+test("worktree-root-non-string-is-refused-naming-the-field", (t) => {
+  const error = refusalFor(t, JSON.stringify({ worktree_root: 5 }));
+
+  assert.ok(error instanceof GitConfigRefused, "the refusal is a GitConfigRefused");
+  assert.equal(error.message, 'git-config.json: field "worktree_root" must be of type string, got 5', "the refusal names the field, the rule and the value");
+});
+
+// Scenario: worktree-root-validation.
+test("schema-declares-worktree-root-as-a-string", () => {
+  const schema = JSON.parse(read(`contracts/schemas/${SCHEMA_NAME}`));
+
+  assert.equal(schema.properties.worktree_root?.type, "string", "the schema declares worktree_root as a string property");
+  assert.deepEqual(violations(schema, { worktree_root: "worktrees" }), [], "a config holding a string worktree_root validates");
+  const bad = violations(schema, { worktree_root: 5 });
+  assert.ok(bad.some((message) => /worktree_root/.test(message)), `the schema rejects a worktree_root given as a number, naming it: ${JSON.stringify(bad)}`);
 });

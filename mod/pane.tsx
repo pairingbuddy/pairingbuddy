@@ -204,12 +204,26 @@ function topRows(view: View, columns: number) {
 // The plan as a tree: each tracer, its units nested under it, each unit's tasks under that, in plan order.
 const NEST = '  '
 const SHORT_SHA = 7
+// A path row too wide for the room is cut by characters and marked by …; no room given cuts nothing.
+function cutPath(text: string, room: number): string {
+  const hasRoom = room > 0
+  if (!hasRoom || cells(text) <= room) return text
+  const keep = room - cells(ELLIPSIS)
+  let kept = ''
+  for (const char of text) {
+    if (cells(kept + char) > keep) break
+    kept += char
+  }
+  return `${kept}${ELLIPSIS}`
+}
+
 // The open unit's branch, base and commits, each on its own line; a unit of many commits shows its latest (commitRows), at
 // most commitMost rows of them.
-function openUnitLines(open: NonNullable<View['planOpen']>, indent: string, commitMost = OPEN_COMMIT_ROWS): Part[][] {
+function openUnitLines(open: NonNullable<View['planOpen']>, indent: string, commitMost = OPEN_COMMIT_ROWS, width = 0): Part[][] {
   const facts = [
     ...(open.branch ? [`branch ${open.branch}`] : []),
     ...(open.base ? [`base ${open.base}`] : []),
+    ...(open.worktree ? [cutPath(`worktree ${open.worktree}`, width - cells(indent))] : []),
     ...commitRows(open.commits ?? [], commitMost).map((row: { sha?: string; earlier?: number }) => (row.sha ? `commit ${row.sha.slice(0, SHORT_SHA)}` : `${ELLIPSIS} ${row.earlier} earlier commits`)),
   ]
   return facts.map(text => [{ text: `${indent}${text}` }])
@@ -221,8 +235,8 @@ function prRows(pr: string | undefined, indent: string): Part[][] {
 }
 
 // With no plan, the open unit alone: its facts and its PR link.
-function unitOnlyLines(open: NonNullable<View['planOpen']>, pr?: string): Part[][] {
-  return [...openUnitLines(open, ''), ...prRows(pr, '')]
+function unitOnlyLines(open: NonNullable<View['planOpen']>, pr?: string, width = 0): Part[][] {
+  return [...openUnitLines(open, '', OPEN_COMMIT_ROWS, width), ...prRows(pr, '')]
 }
 
 type PlanUnit = NonNullable<View['plan']>['units'][number]
@@ -254,7 +268,7 @@ function unitRows(rows: TreeRow[], unit: PlanUnit, group: number, state: string 
   const header = [...context, unitRow]
   const facts = [
     ...(unit.dependsOn ? [[{ text: `${contentIndent}based on ${unit.dependsOn}` }]] : []),
-    ...(open && isOpen ? openUnitLines(open, contentIndent, commitMost) : []),
+    ...(open && isOpen ? openUnitLines(open, contentIndent, commitMost, width) : []),
     ...prRows(unit.pr, contentIndent),
   ].map(parts => push(parts, header))
   for (const task of unit.tasks) {
@@ -378,7 +392,7 @@ function paneRows(view: View, columns: number, room?: number, fixed = 0): Rows {
   const order = view.endRound ? [reviewed, steps, tests] : [steps, tests, reviewed]
   const plan = (planRoom: number): Rows => [
     ...(view.plan ? rowLines('PLAN', planLines(view.plan, view.planStates, view.planOpen, view.planBuilding, width, view.planPublishing === true, planRoom)) : []),
-    ...(!view.plan && view.planOpen ? rowLines('PLAN', unitOnlyLines(view.planOpen, view.planOpenPr)) : []),
+    ...(!view.plan && view.planOpen ? rowLines('PLAN', unitOnlyLines(view.planOpen, view.planOpenPr, width)) : []),
   ]
   const tallest = plan(PLAN_ROWS)
   const budget = paneBudget({

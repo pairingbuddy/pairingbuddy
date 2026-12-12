@@ -1,0 +1,14 @@
+{
+  "unit": null,
+  "plan": null,
+  "tracer": null,
+  "branch": "fix/apply-discount-percent",
+  "base": "main",
+  "baseSha": "dcba6dccde625521b295c3c711fc1591c42c0e50",
+  "configHash": "7f0e44e3b566f99a7f833786814dd84e0df93b5f018ef8b1b74f0681cec6d54d",
+  "gitConfigHash": "1f9c3e4d5283141c4d1245f6ca504e1e4b29bf43074b75a339b8abc0c17aff78",
+  "tasks": [],
+  "commits": [],
+  "type": "fix",
+  "worktree": "/private/tmp/claude-501/-Users-alberto-src-pairingbuddy-pairingbuddy-worktrees-deterministic-workflows/fce2ce11-1879-43f6-a4eb-4c3cfd76c722/scratchpad/s2-u1/repo/worktrees/fix/apply-discount-percent"
+}

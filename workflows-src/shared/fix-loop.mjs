@@ -33,7 +33,7 @@ const HOOK_REFUSED = /^pb: the commit hook refused the fix, so nothing was commi
 const RETURN_REFUSED = /^pb: the fix's return was refused, so nothing was committed/m;
 // pb's word that a rollback has nothing to undo: the tree is already where the rollback would leave it.
 const NOTHING_TO_ROLL_BACK = /^pb: (?:none of the paths \S+ lists has changed, so there is nothing to roll back|\S+ was already rolled back, so nothing was touched)/m;
-const FIX_DIFF_PATH = '.pairingbuddy/run/fix.diff';
+const fixDiffPath = () => statePath('.pairingbuddy/run/fix.diff');
 // Survivors grouped by the lens that found them (lensOfFinding), in survivor order, as g1, g2, ...
 function fixGroupsOf(survivors) {
   const byLens = new Map();
@@ -44,7 +44,7 @@ function fixGroupsOf(survivors) {
   return [...byLens].map(([lens, findings], i) => ({ id: `g${i + 1}`, lens, findings }));
 }
 
-const fixArtifactPathOf = (key) => `.pairingbuddy/run/task/artifacts/${key}.json`;
+const fixArtifactPathOf = (key) => statePath(`.pairingbuddy/run/task/artifacts/${key}.json`);
 
 // One fix attempt for attempt.group; attempt is { group, fixAttempt, notes, failedAttempts, before, artifactMode, retry, mustChangeApproach, rejectedApproaches (default []) }.
 // Returns { outcome, key }; red, lint-failed, rejected, repeated and kept also return the fix's approach, rejected also returns the verdict, and kept in artifact mode also returns the kept artifact's path and the fix's return (the artifact itself).
@@ -116,7 +116,7 @@ async function fixGroup(config, attempt, spent) {
     if (group.lens === LINT_LENS) return { blocker, outcome: 'kept', key, approach, checked: true, artifact: fixArtifactPathOf(key), final: fixed };
   }
   spent.count += 1;
-  const diff = artifactMode ? { before, after: fixArtifactPathOf(key) } : { fix_diff: FIX_DIFF_PATH };
+  const diff = artifactMode ? { before, after: fixArtifactPathOf(key) } : { fix_diff: fixDiffPath() };
   const verdict = await courseCheck({ stage: config.stage, attempt: config.attempt, group, fixAttempt, rollbacks: failedAttempts + (attempt.lintMisses ?? 0), diff, schema: config.checkSchema });
   if (verdict === null) return { blocker, outcome: 'failed', key };
   // A committed fix that answered part of a group of several findings and missed one (the checker names it) is kept: its

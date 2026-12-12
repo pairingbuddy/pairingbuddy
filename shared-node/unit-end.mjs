@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { publishVoidReason } from "./gates.mjs";
 import { unitPlanStep } from "./next-unit.mjs";
 import { answeredQuestions } from "./questions.mjs";
+import { resolveRunDirectory } from "./unit-worktree.mjs";
 import { pbCommand } from "./verbs.mjs";
 
 const gitOr = (root, args) => {
@@ -119,7 +120,7 @@ export function unitEndRoute(root, ledger) {
   const step = unitPlanStep(root, unit);
   if (step?.stop?.reason === "human") return `The unit's next task, "${step.stop.title}", is a human task: only a person does it and ticks its box, so the unit is not ready to publish. Tell the human in plain words and end the turn; once they have ticked it, run ${pbCommand("status --action")} again.`;
   if (step?.next != null && planNext !== null) return `The unit's plan has a task left, "${step.next.title}", so the unit is not ready to publish. Run ${planNext}: it ends this publish run (a new one drafts the pull request once the unit is done) and names the task, then open its run as it says.`;
-  const head = gitOr(root, ["rev-parse", "HEAD"]);
+  const head = gitOr(resolveRunDirectory(root), ["rev-parse", "HEAD"]);
   const suite = head === null ? null : suiteAtHead(unit, ledger.tests?.full, head);
   if (suite !== null && suite.passed !== true) {
     const failing = failingOf(suite);

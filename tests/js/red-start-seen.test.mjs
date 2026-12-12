@@ -11,7 +11,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { runScript } from "./harness.mjs";
-import { CLI, agents, git, gitEnv, removeTempDirs } from "./real-cli-repo.mjs";
+import { CLI, agents, git, gitEnv, removeTempDirs, rootOf } from "./real-cli-repo.mjs";
 import { updateLedger } from "../../shared-node/ledger.mjs";
 import { GOOD, SAFETY_NET_SCRIPT, builtThenBroken, pb, stageArgs, startNamed } from "./built-then-broken.mjs";
 
@@ -22,7 +22,7 @@ const NO_MEND = () => {
   throw new Error("no mend expected");
 };
 const pbAsync = (repo, args, env = {}) => new Promise((resolve) => {
-  execFile(process.execPath, [CLI, ...args], { cwd: repo.dir, encoding: "utf8", env: { ...gitEnv(), ...env } }, (error, stdout, stderr) => resolve({ code: error ? error.code : 0, stdout, stderr }));
+  execFile(process.execPath, [CLI, ...args], { cwd: rootOf(repo), encoding: "utf8", env: { ...gitEnv(), ...env } }, (error, stdout, stderr) => resolve({ code: error ? error.code : 0, stdout, stderr }));
 });
 
 // The runner's slips, against the real CLI: what it says pb printed, before the runner-return hook puts pb's record there.

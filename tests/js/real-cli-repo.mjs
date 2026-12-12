@@ -2,9 +2,9 @@
 // their returns, and the runner runs each pb command for real. Shared by the live-path tests and the stop-family matrix.
 import { execFile, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { rawBlockOf } from "./harness.mjs";
@@ -19,8 +19,13 @@ const ISOLATED_GIT = { GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" 
 const SCENARIOS_KEY = "code-scenarios.enumerate-scenarios-and-test-cases.-.r1.a1";
 
 const tempDirs = [];
+// The roots of repos in the worktree layout, each with the commit it was made at.
+const splitRoots = [];
 export const removeTempDirs = () => {
+  // Nothing a run does may reach the root checkout's files or branch: the work is all in the unit's worktree.
+  const touched = splitRoots.splice(0).filter(({ root, head }) => git(root, "status", "--porcelain") !== "" || git(root, "rev-parse", "HEAD") !== head).map(({ root }) => `${root}: ${git(root, "status", "--porcelain")}`);
   for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+  if (touched.length > 0) throw new Error(`a run changed the root checkout: ${touched.join("; ")}`);
 };
 
 const noHome = realpathSync(mkdtempSync(join(tmpdir(), "pb-e2e-home-")));
@@ -163,6 +168,26 @@ if (!Object.hasOwn(outcomes, selected) && !selected.includes("::") && existsSync
 process.exit(Object.hasOwn(outcomes, selected) ? outcomes[selected] : 5);
 `;
 
+// PB_FIXTURE_WORKTREE=1 gives every repo here the layout of a unit with its own worktree: the run's state is in another
+// checkout (the root, where pb and the hooks run) and the work is in repo.dir, which the unit names as its worktree. The
+// same tests then say that pb's git work, test runs and file reads stay in the worktree. repo.dir keeps a link to the state,
+// so a test that reads it there still does.
+function splitStateFromWork(dir) {
+  const root = join(realpathSync(mkdtempSync(join(tmpdir(), "pb-e2e-root-"))), "root");
+  tempDirs.push(dirname(root));
+  git(dir, "worktree", "add", "-q", "-b", "root-checkout", root);
+  renameSync(join(dir, ".pairingbuddy"), join(root, ".pairingbuddy"));
+  symlinkSync(join(root, ".pairingbuddy"), join(dir, ".pairingbuddy"));
+  writeFileSync(join(dir, ".git", "info", "exclude"), ".pairingbuddy\n");
+  const unitPath = join(root, ".pairingbuddy", "run", "unit.json");
+  writeFileSync(unitPath, JSON.stringify({ ...JSON.parse(readFileSync(unitPath, "utf8")), worktree: dir }));
+  splitRoots.push({ root, head: git(root, "rev-parse", "HEAD") });
+  return root;
+}
+
+// Where pb and the hooks run for a repo: the root that holds the run's state.
+export const rootOf = (repo) => repo.root ?? repo.dir;
+
 export const runsOf = (repo) => readFileSync(join(repo.dir, RUNS), "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line));
 
 export const row = (id) => ({ test_id: id, test_case_id: id, scenario_id: "s1", runner_id: "fake", test_file: "tests/a.mjs", test_function: id });
@@ -197,8 +222,10 @@ export function makeRepo({ ids = ["t0", "t1"], taskType = "bug_fix", runners = {
     stage: { name: "code-tdd", status: "active", runId: "wf_1", attempt: 1, startedAt: null },
     stages: [{ name: "code-scenarios", status: "done", attempt: 1 }], gates: {}, tests: {}, commits: [], retries: {}, spend: { agents: 0, tokens: 0 }, stop: null, needsHuman: null,
   });
+  const root = process.env.PB_FIXTURE_WORKTREE === "1" ? splitStateFromWork(dir) : dir;
   const repo = {
     dir,
+    root,
     ledger: () => readLedger(ledgerPath),
     write: (name, text) => writeFileSync(join(dir, name), text),
     outcomes: (next) => writeFileSync(join(dir, ".git", "outcomes.json"), JSON.stringify(next)),
@@ -237,12 +264,12 @@ async function runPb(repo, prompt, env, pbKey, runnerSays = (output) => output) 
   let code = 0;
   for (const line of rawBlockOf(prompt, "commands").split("\n")) {
     const args = line.replace(`${PB} `, "").split(" ");
-    const { status, stdout, stderr } = await pbOnce(repo.dir, args, env);
+    const { status, stdout, stderr } = await pbOnce(rootOf(repo), args, env);
     code = status;
     printed.push(status === 0 ? stdout : stderr);
     if (status !== 0) break;
   }
-  return runnerReturnHook(repo.dir, { pb_key: pbKey, cli_exit_code: code, cli_output: runnerSays(printed.join("")) }, env);
+  return runnerReturnHook(rootOf(repo), { pb_key: pbKey, cli_exit_code: code, cli_output: runnerSays(printed.join("")) }, env);
 }
 
 // Each stand-in agent does its step to the repo and writes its return, as the real agent and its hook do. An act that

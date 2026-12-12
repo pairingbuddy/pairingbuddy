@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { carriedReviewDoubt, finalChecksDoubt, isHumanApproved, runUnfixedFindings } from "./gates.mjs";
 import { standingFinalChecks } from "./gate-facts.mjs";
 import { addQuestions, holdsDoubt } from "./questions.mjs";
-import { KEPT_RUNS } from "./unit-files.mjs";
+import { KEPT_RUNS, mainCheckoutOrSelf } from "./unit-files.mjs";
 
 // The field an older pb wrote; nothing writes it now.
 export const LEGACY_COUNT = "questionsMore";
@@ -31,7 +31,7 @@ const jsonOf = (path) => {
 // The unit's runs that may hold a question's text: each kept run of this unit, and the run in progress.
 function unitRuns(root, unit) {
   const key = `${unit.branch} ${unit.baseSha}`;
-  const runsDir = join(root, ".pairingbuddy", ...KEPT_RUNS);
+  const runsDir = join(mainCheckoutOrSelf(root), ".pairingbuddy", ...KEPT_RUNS);
   const kept = existsSync(runsDir)
     ? readdirSync(runsDir).sort().filter((runId) => jsonOf(join(runsDir, runId, "kept.json"))?.unit === key).map((runId) => ({ runId, dir: join(runsDir, runId), ledger: jsonOf(join(runsDir, runId, "ledger.json")) }))
     : [];

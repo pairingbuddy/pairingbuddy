@@ -63,7 +63,7 @@ export type Call = { agentId?: unknown; at?: string; input: Record<string, unkno
 // prUrl: the pull request the unit record names, once pb publish has opened it.
 // humanLeft: the unit's [HUMAN] tasks its plan still has unticked, which a person does before pb publishes the unit.
 // open: the unit record as unitStates reads it, to tell each plan unit's state.
-export type OpenUnit = { unit?: string; plan?: string; tracer?: string; tasks: { title: string; headSha?: string }[]; branch?: string; base?: string; commits?: string[]; questions?: unknown[] }
+export type OpenUnit = { unit?: string; plan?: string; tracer?: string; tasks: { title: string; headSha?: string }[]; branch?: string; base?: string; worktree?: string; commits?: string[]; questions?: unknown[] }
 // questions: how many doubts auto passes set aside for the human, waiting on the unit until G:publish asks them.
 // asked: every question the unit was ever given, answered or not, with the text of those kept in full, for the quiet notice.
 export type Unit = { key: string; taskStages: string[]; prUrl?: string; humanLeft?: string[]; open?: OpenUnit; questions?: number; likelySettled?: number; asked?: { count: number; texts: string[] } }
@@ -243,7 +243,7 @@ export function unitOf(file: unknown): Unit | null {
   const last = tasks.at(-1) as { stages?: unknown } | undefined
   const stages = Array.isArray(last?.stages) ? last.stages.filter((name): name is string => typeof name === 'string') : []
   const url = ((file as { pr?: { url?: unknown } }).pr)?.url
-  const { unit, plan, tracer, base, commits } = file as { unit?: unknown; plan?: unknown; tracer?: unknown; base?: unknown; commits?: unknown }
+  const { unit, plan, tracer, base, worktree, commits } = file as Record<string, unknown>
   // Each task's title, with the last commit pb recorded for it, which tells the plan page whose commits are whose.
   const named = tasks
     .map(task => task as { title?: unknown; headSha?: unknown })
@@ -252,7 +252,7 @@ export function unitOf(file: unknown): Unit | null {
   const text = (value: unknown) => (typeof value === 'string' ? value : undefined)
   const open: OpenUnit = {
     unit: text(unit), plan: text(plan), tracer: text(tracer), tasks: named,
-    branch, base: text(base), commits: Array.isArray(commits) ? commits.filter((sha): sha is string => typeof sha === 'string') : [],
+    branch, base: text(base), worktree: text(worktree), commits: Array.isArray(commits) ? commits.filter((sha): sha is string => typeof sha === 'string') : [],
   }
   const { kept, count } = openQuestions(file)
   // The questions ride on the open unit too, so the /pb-plan page lists them under it (the page bounds what it shows).

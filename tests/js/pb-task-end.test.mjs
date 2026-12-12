@@ -17,7 +17,7 @@ import { fileURLToPath } from "node:url";
 import { readLedger, writeLedger } from "../../shared-node/ledger.mjs";
 import { readRun } from "../../shared-node/next-action.mjs";
 import { COMMIT_FAILED, HUMAN_STOPPED } from "../../shared-node/verbs.mjs";
-import { ignorePlan, makeRepo as makeRepoWithRemote, recordCleanLensReturns } from "./cli-repo-fixture.mjs";
+import { followUnitOpen, ignorePlan, makeRepo as makeRepoWithRemote, recordCleanLensReturns } from "./cli-repo-fixture.mjs";
 import { readUnitRecord, unitFile } from "./publish-fixture.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
@@ -84,7 +84,11 @@ function makeRepo({ ledger = FINISHED, tracked = {}, untracked = {}, ignored = "
   return { dir, taskDir, ledgerPath, ledger: () => readLedger(ledgerPath) };
 }
 
-const pb = (repo, ...args) => spawnSync("node", [CLI, ...args], { cwd: repo.dir, encoding: "utf8", env: env() });
+const pb = (repo, ...args) => {
+  const result = spawnSync("node", [CLI, ...args], { cwd: repo.dir, encoding: "utf8", env: env() });
+  followUnitOpen(repo, args, result.status);
+  return result;
+};
 const taskEnd = (repo) => pb(repo, "task", "end");
 
 function ok(repo) {
@@ -766,6 +770,21 @@ describe("the task record carries the task ledger", IN_PARALLEL, () => {
     const unit = readUnitRecord(repo);
     assert.deepEqual(unit.commits, [head], "the run's commits join the unit as before");
     assert.deepEqual(unit.humanCommits, [head], "the commits the run adopted from a human stay marked as the human's in the unit");
+  });
+
+  test("task-end-keeps-report-in-root", () => {
+    const runId = "code-run-in-worktree";
+    const { repo } = finishedTaskInUnit({ runId });
+    const { worktree } = readUnitRecord(repo);
+    assert.equal(worktree, repo.dir, "setup: the task runs in the worktree pb unit open made");
+    assert.equal(git(repo.rootDir, "branch", "--show-current"), "main", "setup: the root checkout stays on main");
+
+    ok(repo);
+
+    const kept = join(repo.rootDir, ".pairingbuddy", "reports", "runs", runId);
+    assert.equal(JSON.parse(readFileSync(join(kept, "ledger.json"), "utf8")).runId, runId, "the task run's report is in the root's reports/runs");
+    assert.equal(existsSync(join(worktree, ".pairingbuddy", "reports", "runs", runId)), false, "no copy of it is under the worktree's .pairingbuddy/");
+    assert.equal(git(repo.rootDir, "branch", "--show-current"), "main", "the root is still on main");
   });
 
   test("task-end-with-the-suite-green-marks-the-task's-open-questions-probably-settled", () => {

@@ -3,9 +3,9 @@
 import "./isolated-tmpdir.mjs";
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 import { targetBranch } from "../../shared-node/publish.mjs";
 import { withStageStatus } from "../../shared-node/stage-graph.mjs";
@@ -186,7 +186,7 @@ describe("publish-evidence-refusals", () => {
 
   test("snapshot-says-suite-missing: in a publish run, pb snapshot says whether a full suite still has to run on HEAD", () => {
     const unit = publishableUnit({ fullSuite: { passed: true, head: "a".repeat(40) } });
-    appendFileSync(join(unit.repo.dir, ".git", "info", "exclude"), "fake.mjs\n");
+    appendFileSync(resolve(unit.repo.dir, git(unit.repo, "rev-parse", "--git-path", "info/exclude")), "fake.mjs\n");
     writeFileSync(join(unit.repo.dir, "fake.mjs"), "process.exit(0);\n");
 
     const before = pb(unit.repo, "snapshot");
@@ -212,7 +212,7 @@ describe("publish-evidence-refusals", () => {
 
   test("full-suite-in-publish-run-counts: a stale task suite, then pb test --full passing at HEAD in the publish run, publishes", () => {
     const unit = publishableUnit({ fullSuite: { passed: true, head: "a".repeat(40) } });
-    appendFileSync(join(unit.repo.dir, ".git", "info", "exclude"), "fake.mjs\n");
+    appendFileSync(resolve(unit.repo.dir, git(unit.repo, "rev-parse", "--git-path", "info/exclude")), "fake.mjs\n");
     writeFileSync(join(unit.repo.dir, "fake.mjs"), "process.exit(0);\n");
 
     const full = pb(unit.repo, "test", "--full");
@@ -279,7 +279,7 @@ describe("publish-evidence-refusals", () => {
     appendFileSync(configPath, "\n");
     const newHash = sha256(readFileSync(configPath, "utf8"));
     changeLedger(unit.repo, () => ({ configHash: newHash }));
-    const kept = join(unit.repo.dir, ".pairingbuddy", "reports", "runs", "code-run-1");
+    const kept = join(unit.repo.rootDir ?? unit.repo.dir, ".pairingbuddy", "reports", "runs", "code-run-1");
     mkdirSync(kept, { recursive: true });
     writeFileSync(join(kept, "ledger.json"), JSON.stringify({ kind: "code", configHash: newHash, configAcceptances: [{ oldHash: configHash, newHash, seq: 7 }] }));
     writeFileSync(join(kept, "kept.json"), JSON.stringify({ unit: unitKeyOf(readUnitRecord(unit.repo)), endedAt: "2026-11-23T20:28:07.351Z" }));
@@ -444,7 +444,7 @@ describe("publish-local-and-skip-modes", () => {
     assert.deepEqual(gh.calls(), [], "gh was not called");
     assert.equal(remoteRef(unit.repo, `refs/heads/${unit.branch}`), null, "nothing was pushed");
     for (const name of RUN_FILES) assert.equal(existsSync(runFile(unit.repo, name)), false, `${name} is closed`);
-    assert.equal(git(unit.repo, "rev-parse", "HEAD"), unit.head, "the commits are kept");
+    assert.equal(git(unit.repo, "rev-parse", unit.branch), unit.head, "the commits are kept");
     assert.equal(git(unit.repo, "rev-parse", "--verify", `refs/heads/${unit.branch}`), unit.head, "the branch is kept");
     assert.deepEqual(localRefs(unit.repo).sort(), privateRefsOf(unit.branch).sort(), "the refs/pairingbuddy refs remain");
     assert.equal(readFileSync(planFile(unit.repo), "utf8"), PLAN, "no PR: line is written");

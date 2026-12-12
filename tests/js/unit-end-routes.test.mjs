@@ -11,6 +11,7 @@ import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { headOf } from "../../shared-node/checkpoint.mjs";
+import { handDoneTasks } from "../../shared-node/gates.mjs";
 import { updateLedger } from "../../shared-node/ledger.mjs";
 import { pb, pushFromSecondClone } from "./cli-repo-fixture.mjs";
 import { GATE, git, readUnitRecord } from "./publish-fixture.mjs";
@@ -31,7 +32,8 @@ function idlePublishRun(options = {}) {
 const addTask = (repo, line) => writeFileSync(planFile(repo), readFileSync(planFile(repo), "utf8").replace("  Add the export.\n", `  Add the export.\n\n${line}\n`));
 
 const keptRuns = (repo) => {
-  const dir = join(repo.dir, ".pairingbuddy", "reports", "runs");
+  // Kept runs are in the root checkout, where the report reads them.
+  const dir = join(repo.rootDir ?? repo.dir, ".pairingbuddy", "reports", "runs");
   return existsSync(dir) ? readdirSync(dir).map((id) => JSON.parse(readFileSync(join(dir, id, "ledger.json"), "utf8"))) : [];
 };
 
@@ -105,6 +107,20 @@ test("a [HUMAN] task added to the unit's plan during the publish run is the huma
   const action = statusAction(repo);
   assert.match(action, /\[HUMAN\] Check the CSV by hand/, action);
   assert.doesNotMatch(action, PUBLISH_NAMED, action);
+});
+
+test("a unit whose plan is only in the root checkout: every verb of its worktree reads and writes that plan", () => {
+  const { repo } = idlePublishRun();
+  assert.notEqual(repo.rootDir, undefined, "the unit has a worktree of its own");
+  assert.equal(existsSync(join(repo.dir, PLAN_PATH)), false, "the worktree has no copy of the plan");
+  writeFileSync(planFile(repo), readFileSync(planFile(repo), "utf8").replace("- [x] **Task A**\n", "- [x] **Task A**\n  Done by hand: accepted\n"));
+  const before = handDoneTasks(repo.dir);
+  addTask(repo, "- [ ] **Task B**");
+  assert.deepEqual(handDoneTasks(repo.dir), before);
+  assert.deepEqual(before, ["Task A"], "G:publish sees a task done by hand");
+  assertTaskNext(repo, /^Task B$/);
+  assert.equal(existsSync(join(repo.dir, PLAN_PATH)), false, "no second copy of the plan was made");
+  assert.equal(existsSync(join(repo.dir, ".pairingbuddy", "reports", "runs")), false, "the ended run is kept in the root checkout, not in the worktree");
 });
 
 // ---------- a full suite that fails at HEAD ----------

@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 
 import { blockOf, runScript } from "./harness.mjs";
-import { CLI, ROOT, STAGE_SCRIPT, agents, git, gitEnv, makeRepo, removeTempDirs, row } from "./real-cli-repo.mjs";
+import { CLI, ROOT, STAGE_SCRIPT, agents, git, gitEnv, makeRepo, removeTempDirs, rootOf, row } from "./real-cli-repo.mjs";
 import { updateLedger } from "../../shared-node/ledger.mjs";
 
 // The live run of 2026-12-02, recovered: the build ended "done" with a test red, and the safety net stopped after its
@@ -15,7 +15,7 @@ import { updateLedger } from "../../shared-node/ledger.mjs";
 after(removeTempDirs);
 
 const SAFETY_NET_SCRIPT = join(ROOT, "workflows", "code-safety-net.js");
-const pb = (repo, ...args) => JSON.parse(execFileSync(process.execPath, [CLI, ...args], { cwd: repo.dir, encoding: "utf8", env: gitEnv() }));
+const pb = (repo, ...args) => JSON.parse(execFileSync(process.execPath, [CLI, ...args], { cwd: rootOf(repo), encoding: "utf8", env: gitEnv() }));
 // What the Workflow hook writes as a stage starts: the stage pb status --action named, active at its attempt.
 const startNamed = (repo) => {
   const { action } = pb(repo, "status", "--action");

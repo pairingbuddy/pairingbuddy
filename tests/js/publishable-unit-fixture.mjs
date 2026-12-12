@@ -3,8 +3,8 @@
 import "./isolated-tmpdir.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 
 import { branchOf, headOf } from "../../shared-node/checkpoint.mjs";
 import { buildKey } from "../../shared-node/keys.mjs";
@@ -59,14 +59,15 @@ export const runFile = (repo, name) => join(repo.dir, ".pairingbuddy", "run", na
 
 // A sequenced plan: the unit is a level-4 "PR: <title>" heading under a higher-level one, with its task boxes below.
 export const PLAN = "# Plan\n\n## Phase one\n\n#### PR: Export\n\n- [x] Task A\n\n#### PR: Other\n\n- [ ] Task C\n";
-export const planFile = (repo) => join(repo.dir, ".pairingbuddy", "plan.md");
+// The plan is git-ignored, so it lives in the root checkout only; the unit's worktree has no copy.
+export const planFile = (repo) => join(repo.rootDir ?? repo.dir, ".pairingbuddy", "plan.md");
 
 // The PR: line pb publish writes into the plan for a unit on this branch.
 export const prLinePattern = (branch) => new RegExp(`^PR: ${FAKE_PR_URL.replace(/\./g, "\\.")} branch: ${branch}$`, "m");
 
 // A pre-push hook in the repo that runs the shell command, so a test can change things between the checks and the push.
 export function installPrePushHook(repo, command) {
-  const hooks = join(repo.dir, git(repo, "rev-parse", "--git-path", "hooks"));
+  const hooks = resolve(repo.dir, git(repo, "rev-parse", "--git-path", "hooks"));
   const hook = join(hooks, "pre-push");
   mkdirSync(hooks, { recursive: true });
   writeFileSync(hook, `#!/bin/sh\n${command}\n`);
@@ -79,6 +80,7 @@ export const planBecomesDirectoryAtPush = (repo) => installPrePushHook(repo, `rm
 
 // The unit's plan is a file in .pairingbuddy/ (git-ignored, so the tree stays clean) with the unit's heading in it.
 export function withPlan(repo, text = PLAN) {
+  mkdirSync(dirname(planFile(repo)), { recursive: true });
   writeFileSync(planFile(repo), text);
   changeUnit(repo, { plan: ".pairingbuddy/plan.md", unit: "Export" });
 }
@@ -119,6 +121,14 @@ function configureGit(repo, pr) {
     // no git-config.json yet
   }
   writeFileSync(path, JSON.stringify({ ...current, pr: { ...current.pr, ...pr } }));
+  changeUnit(repo, { gitConfigHash: sha256(readFileSync(path, "utf8")) });
+}
+
+// Merges the given top-level sections into git-config.json and makes the unit's git-config hash the file's.
+export function setGitConfig(repo, sections) {
+  const path = gitConfigPath(repo);
+  const current = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {};
+  writeFileSync(path, JSON.stringify({ ...current, ...sections }));
   changeUnit(repo, { gitConfigHash: sha256(readFileSync(path, "utf8")) });
 }
 

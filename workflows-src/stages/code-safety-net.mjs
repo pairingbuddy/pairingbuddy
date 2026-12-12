@@ -112,7 +112,7 @@ const lensResult = await lensAttack({
   agentBudget,
   priorRollbacks: rolledBack,
   corpus,
-  subject: { subject_diff: '.pairingbuddy/run/subject.diff', changed: '.pairingbuddy/run/changed.json' },
+  subject: { subject_diff: statePath('.pairingbuddy/run/subject.diff'), changed: statePath('.pairingbuddy/run/changed.json') },
   pieces,
   schema: LENS_SCHEMA,
   refuterSchema: REFUTER_SCHEMA,
@@ -124,7 +124,7 @@ const lensResult = await lensAttack({
     agentTypeByLens: { tests: 'pairingbuddy:refactor-tests' },
     schemaByAgentType: { 'pairingbuddy:refactor-code': REFACTOR_CODE_SCHEMA, 'pairingbuddy:refactor-tests': REFACTOR_TESTS_SCHEMA },
     instruction: 'Fix the findings below. Change only what the findings name. The full suite must pass after your fix, or it is rolled back: when the fix rewords text that tests check by its exact wording (a skill, a doc, a message), find those tests and update them in the same fix, so they still check what they checked. A commit the repo\'s commit hook refuses is rolled back too: before you finish, run the project\'s lint and format checks on the files you changed, the ones its commit hook runs (see .pre-commit-config.yaml, .husky/ or .git/hooks/pre-commit) or the ones its CLAUDE.md or README names. Edit files with the Edit tool, never sed -i: on macOS it leaves a backup file the fix did not list.',
-    paths: { test_config: '.pairingbuddy/test-config.json', human_guidance: '.pairingbuddy/human-guidance.json' },
+    paths: { test_config: statePath('.pairingbuddy/test-config.json'), human_guidance: statePath('.pairingbuddy/human-guidance.json') },
   },
 });
 
@@ -136,7 +136,7 @@ phase('update-documentation');
 const role = 'update-documentation';
 const pbKey = buildKey({ stage, role, item: null, round: 1, attempt: args.attempt });
 const label = buildLabel({ stage, phase: null, role, item: null, round: 1 });
-const paths = { doc_config: '.pairingbuddy/doc-config.json', returns_dir: '.pairingbuddy/run/task/artifacts' };
+const paths = { doc_config: statePath('.pairingbuddy/doc-config.json'), returns_dir: statePath('.pairingbuddy/run/task/artifacts') };
 
 const prompt = [
   'Update the documentation for the task below. The paths are your inputs.',

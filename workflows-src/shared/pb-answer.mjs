@@ -31,8 +31,7 @@ function lintReportOf(relay) {
 
 // The refusal a retry is shown: pb's own words. pb also keeps its last refusal, which a retry is pointed at when the
 // refusal printed nothing.
-const LAST_REFUSAL_PATH = '.pairingbuddy/run/task/last-refusal.json';
 function refusalText(output) {
   const text = output ?? '';
-  return text.trim() === '' ? `pb printed no words for this refusal. pb kept it: read ${LAST_REFUSAL_PATH}, whose text and summary say what to fix.` : text;
+  return text.trim() === '' ? `pb printed no words for this refusal. pb kept it: read ${statePath('.pairingbuddy/run/task/last-refusal.json')}, whose text and summary say what to fix.` : text;
 }

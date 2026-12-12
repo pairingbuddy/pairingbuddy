@@ -335,7 +335,7 @@ describe("publish-keep-local", () => {
 
     assert.equal(existsSync(unitFile(repo)), false, "no unit is open");
     assert.equal(git(repo, "rev-parse", branch), tip, "the branch tip is unchanged");
-    assert.deepEqual(git(repo, "rev-list", "--reverse", `${baseSha}..HEAD`).split("\n"), recorded, "the commits since baseSha are unchanged");
+    assert.deepEqual(git(repo, "rev-list", "--reverse", `${baseSha}..${branch}`).split("\n"), recorded, "the commits since baseSha are unchanged");
     assert.equal(git(repo, "rev-parse", "refs/pairingbuddy/checkpoint"), recorded[0], "the pairingbuddy ref survives");
   });
 
@@ -360,7 +360,7 @@ describe("publish-keep-local", () => {
     assert.equal(existsSync(join(runDir, "pr-lint.json")), false);
     assert.equal(existsSync(unitFile(repo)), false);
     assert.equal(existsSync(join(runDir, "task")), false, "the publish run is removed");
-    assert.deepEqual(readdirSync(runDir).sort(), [".gitignore"]);
+    assert.equal(existsSync(runDir), false, "the run directory went with the unit's worktree");
   });
 
   test("a cleanup the tap cannot finish is said through the hook, not swallowed", (t) => {
@@ -369,7 +369,8 @@ describe("publish-keep-local", () => {
 
     const said = keepLocalThroughTapWithRunLocked(repo, installGhShim());
 
-    const { additionalContext } = JSON.parse(said).hookSpecificOutput;
+    // The hook also says the locked worktree was kept, on a line of its own.
+    const { additionalContext } = JSON.parse(said.trim().split("\n").find((line) => line.includes("could not finish closing"))).hookSpecificOutput;
     assert.match(additionalContext, /recorded keep local[^]*could not finish closing/);
     assert.match(additionalContext, /pb\.mjs publish/, "it names the command that finishes it");
     assert.equal(existsSync(unitFile(repo)), true, "the unit is left for pb publish to close");

@@ -1,0 +1,52 @@
+{
+  "exitCode": 1,
+  "s2": {
+    "passed": false,
+    "cause": "SmokeError: no run was opened, so nothing went through the gate; no ledger was seen",
+    "tests": 0,
+    "commits": [],
+    "humanApprovals": [],
+    "runNote": "",
+    "type": "bug_fix",
+    "taskEnd": [],
+    "costUsd": 0.034091,
+    "costKnown": true,
+    "seconds": 76.6,
+    "agents": null
+  },
+  "s2Tail": "FAIL S2, repo in /private/tmp/claude-501/-Users-alberto-src-pairingbuddy-pairingbuddy-worktrees-deterministic-workflows/fce2ce11-1879-43f6-a4eb-4c3cfd76c722/scratchpad/s2-u1, recorded in /Users/alberto/src/pairingbuddy/pairingbuddy/worktrees/deterministic-workflows/tests/smoke/recordings/spike-115e-u1-s2",
+  "stderrTail": "",
+  "before": {
+    "at": "2026-12-10T13:41:25.972Z",
+    "branch": "main",
+    "head": "dcba6dccde625521b295c3c711fc1591c42c0e50",
+    "tree": "5a8284c946fcf6165a0613e42238b65fe92bb176",
+    "status": "",
+    "statusIgnored": "!! .pairingbuddy/doc-config.json\n!! .pairingbuddy/test-config.json",
+    "branches": "* main dcba6dc init",
+    "worktrees": "worktree /private/tmp/claude-501/-Users-alberto-src-pairingbuddy-pairingbuddy-worktrees-deterministic-workflows/fce2ce11-1879-43f6-a4eb-4c3cfd76c722/scratchpad/s2-u1/repo\nHEAD dcba6dccde625521b295c3c711fc1591c42c0e50\nbranch refs/heads/main",
+    "gitignore": ".pairingbuddy/\n__pycache__/\n.pytest_cache/\n",
+    "log": "dcba6dc HEAD -> main, origin/main init"
+  },
+  "after": {
+    "at": "2026-12-10T13:42:42.581Z",
+    "branch": "main",
+    "head": "dcba6dccde625521b295c3c711fc1591c42c0e50",
+    "tree": "5a8284c946fcf6165a0613e42238b65fe92bb176",
+    "status": " M .gitignore",
+    "statusIgnored": " M .gitignore\n!! .pairingbuddy/doc-config.json\n!! .pairingbuddy/git-config.json\n!! .pairingbuddy/hooks/4273a216-ccb6-445b-8cb4-ea1e618f5245.json\n!! .pairingbuddy/run/.gitignore\n!! .pairingbuddy/run/home-repo.json\n!! .pairingbuddy/run/unit.json\n!! .pairingbuddy/test-config.json\n!! worktrees/fix/apply-discount-percent/",
+    "branches": "+ fix/apply-discount-percent dcba6dc (/private/tmp/claude-501/-Users-alberto-src-pairingbuddy-pairingbuddy-worktrees-deterministic-workflows/fce2ce11-1879-43f6-a4eb-4c3cfd76c722/scratchpad/s2-u1/repo/worktrees/fix/apply-discount-percent) init\n* main                       dcba6dc init\n  remotes/origin/HEAD        -> origin/main\n  remotes/origin/main        dcba6dc init",
+    "worktrees": "worktree /private/tmp/claude-501/-Users-alberto-src-pairingbuddy-pairingbuddy-worktrees-deterministic-workflows/fce2ce11-1879-43f6-a4eb-4c3cfd76c722/scratchpad/s2-u1/repo\nHEAD dcba6dccde625521b295c3c711fc1591c42c0e50\nbranch refs/heads/main\n\nworktree /private/tmp/claude-501/-Users-alberto-src-pairingbuddy-pairingbuddy-worktrees-deterministic-workflows/fce2ce11-1879-43f6-a4eb-4c3cfd76c722/scratchpad/s2-u1/repo/worktrees/fix/apply-discount-percent\nHEAD dcba6dccde625521b295c3c711fc1591c42c0e50\nbranch refs/heads/fix/apply-discount-percent",
+    "gitignore": ".pairingbuddy/\n__pycache__/\n.pytest_cache/\nworktrees/\n",
+    "log": "dcba6dc HEAD -> main, origin/main, origin/HEAD, fix/apply-discount-percent init"
+  },
+  "worktreePaths": [
+    "/Users/alberto/src/pairingbuddy/pairingbuddy/worktrees/deterministic-workflows",
+    "/private/tmp/claude-501/-Users-alberto-src-pairingbuddy-pairingbuddy-worktrees-deterministic-workflows/fce2ce11-1879-43f6-a4eb-4c3cfd76c722/scratchpad/s2-u1/repo/worktrees/fix",
+    "(/private/tmp/claude-501/-Users-alberto-src-pairingbuddy-pairingbuddy-worktrees-deterministic-workflows/fce2ce11-1879-43f6-a4eb-4c3cfd76c722/scratchpad/s2-u1/repo/worktrees/fix"
+  ],
+  "worktreesOnDisk": [
+    "fix"
+  ],
+  "record": "/private/tmp/claude-501/-Users-alberto-src-pairingbuddy-pairingbuddy-worktrees-deterministic-workflows/fce2ce11-1879-43f6-a4eb-4c3cfd76c722/scratchpad/s2-u1"
+}

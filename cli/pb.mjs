@@ -18,18 +18,18 @@ import { baselineFailures, excusedByBaseline, judgedRecord, runKey } from "../sh
 import { settleFlaky } from "../shared-node/flaky.mjs";
 import { GO_ON_WAIT, PUBLISH_GATE, answeredGate, carriedReviewDoubt, findingGist, isHumanApproved, runUnfixedFindings, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, changedConfigs, defersDoubts, finalChecksDoubt, unitQuestionDoubts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, defersScope, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, typePassedOn, voidPublish } from "../shared-node/gates.mjs";
 import { KINDS, LEDGER_VERSION, UNOWNED, isPublishRun, isRefreshRun, ownerAgeMs, seenRecently, LedgerRefused, LedgerShaMismatch, NoHandEdit, acceptLedger, readLedger, updateLedger, writeLedger } from "../shared-node/ledger.mjs";
-import { GitConfigRefused, baseBranch, defaultBranchOf, gitConfigPath, isBranchProtected, loadGitConfig, protectedBranches, readGitConfig, validateGitConfig } from "../shared-node/gitconf.mjs";
+import { GitConfigRefused, baseBranch, defaultBranchOf, gitConfigPath, isBranchProtected, loadWorktreeGitConfig, protectedBranches, readWorktreeGitConfig, resolveWorktreeRoot, validateGitConfig } from "../shared-node/gitconf.mjs";
 import { doctorWarnings } from "../shared-node/git-doctor.mjs";
 import { outsideGlobs } from "../shared-node/glob-match.mjs";
 import { PlanRefused, boxesUnder, planFile, replaceFile, tickPlanBox, withHandDone, withSkipped, writePrLine } from "../shared-node/plan-boxes.mjs";
 import { humanTasksLeft, insertTaskInUnit } from "../shared-node/plan-text.mjs";
-import { KEPT_LOCAL_REASON, NO_COMMITS_REASON, commitsOutsideTasks, PR_URL, isPureRebase, rewrittenBranch, branchShapeProblem, foreignPrReason, prCreateArgv, prEditArgv, prRefreshViewArgv, prViewArgv, publishSteps, pushArgv, recordedSuites, recordedTasks, SUITE_STAGE, suiteMissingOnHead, refreshPrReason, targetBranch, untickedTasks, upstreamArgv, unitRefPrefix } from "../shared-node/publish.mjs";
+import { KEPT_LOCAL_REASON, NO_COMMITS_REASON, commitsOutsideTasks, PR_URL, isPureRebase, rewrittenBranch, branchShapeProblem, foreignPrReason, prCreateArgv, prEditArgv, prRefreshViewArgv, prViewArgv, publishSteps, pushArgv, recordedSuites, recordedTasks, SUITE_STAGE, suiteMissingOnHead, refreshPrReason, targetBranch, untickedTasks, upstreamArgv, unitRefPrefix, prMergeCheckViewArgv, prMergedOnHost, REMOTE_BRANCH_DELETE, remoteBranchAction, remoteBranchDeleteOutcome, remoteCleanupSteps, runRemoteCleanupSteps, trackerCleanup } from "../shared-node/publish.mjs";
 import { UnitStatusRefused, unitStatus as baseStatusOf } from "../shared-node/unit-status.mjs";
 import { remapCommits } from "../shared-node/rebase-map.mjs";
 import { UnitRefused, newTaskRecord, newUnit, renderBranch } from "../shared-node/unit.mjs";
 import { questionCounts } from "../shared-node/needs-you.mjs";
 import { QuestionRefused, addQuestions, taskTitle, answeredQuestions, askedAgain, likelySettledQuestions, markLikelySettled, openQuestions, repeatCandidates } from "../shared-node/questions.mjs";
-import { SPIKE_SETUP_FILE, UnitConfigRefused, abandonRun, planQuestionsPathOf, readPlanQuestions, acceptConfigInUnit, pinGitConfigInUnit, answerQuestionInUnit, clearQuestionsInUnit, closeLikelySettledInUnit, reopenApprovedDoubts, settleQuestionInUnit, closeUnit, deferQuestionsInUnit, takePlanQuestions, endRun, keepRun, KEPT_RUNS, keptAcceptedConfigHash, unitIsOpen } from "../shared-node/unit-files.mjs";
+import { SPIKE_SETUP_FILE, UnitConfigRefused, abandonRun, planQuestionsPathOf, readPlanQuestions, acceptConfigInUnit, pinGitConfigInUnit, answerQuestionInUnit, clearQuestionsInUnit, closeLikelySettledInUnit, reopenApprovedDoubts, settleQuestionInUnit, closeUnit, deferQuestionsInUnit, takePlanQuestions, endRun, KEPT_RUNS, keptAcceptedConfigHash, unitIsOpen, keepRunAt, mainCheckoutOrSelf } from "../shared-node/unit-files.mjs";
 import { OUTPUT_MAX_BUFFER } from "../shared-node/output-buffer.mjs";
 import { CHANGED_FILE, CORPUS_FILE, GIT_ENV, SUBJECT_DIFF_FILE, SUBJECT_PIECES_DIR, buildCorpus, changedArgv, namedFiles, nearestFiles, parseChanged, parseTracked, piecePath, repoRelative, cycleBaseOf, reviewBaseOf, subjectDiffArgv, subjectIndex, subjectPieces, subjectStatArgv, trackedFilesArgv } from "../shared-node/snapshot.mjs";
 import { RollbackRefused, pathsOfCommit, removeCreated, rollbackCommitted, rollbackUncommitted } from "../shared-node/rollback.mjs";
@@ -63,6 +63,7 @@ import { keepRunnerNames, namingRunArgs, runNamesTests, runnerNames } from "../s
 import { ATTEMPT_CAP, BLOCKED, CHECK_FAILED, COMMIT_FAILED, COMMIT_PLAN_UNUSABLE, MISSING_ARTIFACT, NO_SELECTOR_TEMPLATE, PR_LABEL_MISSING, STAGE_STOP_REASONS, TESTS_NOT_BUILT } from "../shared-node/stop-codes.mjs";
 import { refusalSummary, runSummary } from "../shared-node/run-summary.mjs";
 import { withUnitStatusMark } from "../shared-node/unit-status-mark.mjs";
+import { planRootOf, removeWorktree, resolveRunDirectory, rootCheckoutOf, unitWorktreeOf } from "../shared-node/unit-worktree.mjs";
 import { failedTheSameWay } from "../shared-node/failure-signature.mjs";
 import { PrLintRunRefused, listRepoLabels, prBodyPath, prLintPath, newestDraftKey, readDraftArtifact, readPrSubject, readUnit, refreshBodyPathOf, refreshPathOf, runPrLint, sha256 } from "../shared-node/pr-lint-run.mjs";
 import { PROPOSABLE, ProposalRefused, parsedValue, readProposals, valueAt, withValue, writeProposals } from "../shared-node/config-propose.mjs";
@@ -86,6 +87,7 @@ export const USAGE = {
   "unit fix": "pb unit fix (with the pull request's branch checked out)",
   "unit status": "pb unit status",
   "unit rebase": "pb unit rebase",
+  "unit cleanup": "pb unit cleanup",
   "git doctor": "pb git doctor",
   "pr lint": "pb pr lint",
   "run open": `pb run open --kind ${RUN_OPEN_KINDS.join("|")} | pb run open --kind code [--plan <plan.md>]`,
@@ -163,7 +165,7 @@ function currentBranch(root) {
 
 function loadGitConfigOrRefuse(root) {
   try {
-    return loadGitConfig(root);
+    return loadWorktreeGitConfig(root);
   } catch (e) {
     if (e instanceof GitConfigRefused) throw new Refusal(e.message);
     throw e;
@@ -265,6 +267,9 @@ function assertPublishable(root) {
   if (unrecorded !== null) throw new Refusal(`${unrecorded}, so no publish run was opened. End each task with ${pbCommand("task end")} first`);
   const unticked = untickedTasks(facts);
   if (unticked !== null) throw new Refusal(`${unticked}, so no publish run was opened`);
+  // The unit's own checkout is judged, which is its worktree: files dirty only in the root are not the unit's.
+  const dirty = remainingFiles(root);
+  if (dirty.length > 0) throw new Refusal(`the tree is dirty, so no publish run was opened. Commit or remove these: ${dirty.join(", ")}`);
 }
 
 // Claims run/task and writes the first ledger; a failed write removes the claim.
@@ -291,7 +296,7 @@ function claimRun({ root, kind, taskType, task, configHash, plan = { path: "", t
       stages: [], gates: {}, tests: {}, commits: [], retries: {},
       spend: { agents: 0, tokens: 0 }, stop: null, needsHuman: null,
       ...(guidance ? { guidance } : {}),
-      tree: treeRecord(dirtyOids(root)) ?? { at: null },
+      tree: treeRecord(dirtyOids(resolveRunDirectory(root))) ?? { at: null },
     });
   } catch (e) {
     rmSync(dir, { recursive: true, force: true });
@@ -825,7 +830,7 @@ function humanApprove(args) {
 
 // The spike runs pb kept under reports/runs, each with its ledger and the unit key ("<branch> <baseSha>") it ran in.
 function keptSpikeRuns(root) {
-  const runsDir = join(root, ".pairingbuddy", ...KEPT_RUNS);
+  const runsDir = join(mainCheckoutOrSelf(root), ".pairingbuddy", ...KEPT_RUNS);
   if (!existsSync(runsDir)) return [];
   return readdirSync(runsDir).flatMap((runId) => {
     try {
@@ -1048,18 +1053,21 @@ function mainCheckoutHolding(root, path) {
   return existsSync(join(main, path)) ? main : null;
 }
 
-// The repo toplevel, the plan's resolved path and its text, for the verbs that read a plan.
+// The repo toplevel, the checkout that holds the plan, the plan's resolved path and its text, for the verbs that read a
+// plan. The open unit's own plan is read where it is, so the unit's worktree works on the main checkout's plan; any other
+// plan must be in this checkout (checkedPlanFile names the one it is in).
 function readPlan(plan) {
   const root = toplevel();
-  const realPlan = checkedPlanFile(root, plan);
-  return { root, realPlan, text: readFileSync(realPlan, "utf8") };
+  const planRoot = !existsSync(join(root, plan)) && unitIsOpen(root) && readOpenUnit(root)?.plan === posix.normalize(plan) ? planRootOf(root, plan) : root;
+  const realPlan = checkedPlanFile(planRoot, plan);
+  return { root, planRoot, realPlan, text: readFileSync(realPlan, "utf8") };
 }
 
 // The plan read under the repo toplevel with its parsed units and problems, and the context planStep and unitStates take.
 function readPlanContext(plan) {
-  const { root, realPlan, text } = readPlan(plan);
+  const { root, planRoot, realPlan, text } = readPlan(plan);
   const { units, problems } = parsePlan(text);
-  return { root, units, problems, context: { plan: relative(realpathSync(root), realPlan), openUnit: readOpenUnit(root) } };
+  return { root, units, problems, context: { plan: relative(realpathSync(planRoot), realPlan), openUnit: readOpenUnit(root) } };
 }
 
 // Refuses, writing nothing, when the plan has format problems.
@@ -1424,7 +1432,8 @@ function humanAccept(args) {
 
 async function suiteRecord(plans, root, stage) {
   const runs = [];
-  for (const plan of plans) runs.push(await runPlan(plan, root));
+  const directory = resolveRunDirectory(root);
+  for (const plan of plans) runs.push(await runPlan(plan, directory));
   return runRecord(plans, runs, stage);
 }
 
@@ -1434,7 +1443,8 @@ async function suiteRecord(plans, root, stage) {
 // not count anyway (counts(run) false: the baseline's, a placeholder's), so a red that changes nothing costs no rerun.
 // tolerant: a runner that cannot start is a run that says so (pb's own check judges it), not a refusal.
 async function settledSuiteRecord(plans, root, stage, counts = () => true, { tolerant = false } = {}) {
-  const run1 = (plan) => (tolerant ? tolerantRun(plan, root) : runPlan(plan, root));
+  const directory = resolveRunDirectory(root);
+  const run1 = (plan) => (tolerant ? tolerantRun(plan, directory) : runPlan(plan, directory));
   const runs = [];
   for (const plan of plans) runs.push(await run1(plan));
   for (const [i, run] of runs.entries()) {
@@ -1455,8 +1465,9 @@ function runKind(args) {
   throw usageError("test");
 }
 
-function testPlans(kind, config, root, stage) {
-  if (kind !== null) return { key: kind, plans: fullSuitePlans(config, root), selection: lintNote(config, root) };
+// root holds the run's state; directory is where the code and its tests are.
+function testPlans(kind, config, root, stage, directory) {
+  if (kind !== null) return { key: kind, plans: fullSuitePlans(config, directory), selection: lintNote(config, directory) };
   const { plans, testIds, attribution } = selectedPlans(config, join(root, ".pairingbuddy", "run", "task", "artifacts"), stage);
   return { key: "selected", plans, selection: { tests: testIds, attribution } };
 }
@@ -1467,10 +1478,11 @@ async function runTests(args) {
   const kind = runKind(args);
   const { root, path } = runLedgerPath();
   const { configHash, stage, tests } = readLedger(path);
-  const { key, plans, selection } = testPlans(kind, readTestConfig(root, configHash), root, stage);
-  const head = headOf(root);
+  const directory = resolveRunDirectory(root);
+  const { key, plans, selection } = testPlans(kind, readTestConfig(root, configHash), root, stage, directory);
+  const head = headOf(directory);
   // A full run also records the tree it ran on, so a later commit of exactly that tree keeps the run (assertGreenRunStands).
-  const tree = kind === "full" ? workingTreeOf(root) : null;
+  const tree = kind === "full" ? workingTreeOf(directory) : null;
   const run = { ...(await (kind === null ? suiteRecord(plans, root, stage) : settledSuiteRecord(plans, root, stage, kind === "full" ? notInBaseline(tests?.baseline) : undefined))), ...selection, head, ...(tree === null ? {} : { tree }) };
   const record = kind === "full" ? judgedRecord(run, tests?.baseline) : run;
   updateLedger(path, (ledger) => ({ ...ledger, tests: { ...ledger.tests, [key]: record } }));
@@ -1492,10 +1504,11 @@ function parseCheckpoint(args) {
 // A failed run is evidence, so it lands in the ledger before the refusal.
 // Failures the task's baseline already had are excused (judgedRecord), so they never refuse a commit or roll a fix back.
 async function requirePassingTests(root, path, { configHash, stage, tests }) {
-  const plans = fullSuitePlans(readTestConfig(root, configHash), root);
+  const directory = resolveRunDirectory(root);
+  const plans = fullSuitePlans(readTestConfig(root, configHash), directory);
   const record = judgedRecord(await settledSuiteRecord(plans, root, stage, notInBaseline(tests?.baseline)), tests?.baseline);
   updateLedger(path, (ledger) => ({ ...ledger, tests: { ...ledger.tests, checkpoint: record } }));
-  if (!record.passed) throw new Refusal(`the tests failed, so nothing was committed. ${cutTestsCause(root, { tests })}${failedRunsText(record.runs)}`);
+  if (!record.passed) throw new Refusal(`the tests failed, so nothing was committed. ${cutTestsCause(directory, { tests })}${failedRunsText(record.runs)}`);
 }
 
 // A cut test left in its file is the likeliest cause of a red suite no change of the step's own explains, so it comes first.
@@ -1565,23 +1578,25 @@ const keyCommitted = (ledger, key) => (ledger.checkpoints ?? []).some((record) =
 // Whether a row's test is still as the placeholders step wrote it: its file was last changed by a placeholders commit (or
 // is not committed at all), and is unchanged in the tree since.
 function stillPlaceholder(root, ledger, row) {
+  const directory = resolveRunDirectory(root);
   // An older test the task changes has no placeholder: it is still as the placeholders step left it while its own lines
   // are as they were before the task.
   if (isExistingRow(row)) return !existingTestChanged(root, ledger, row);
   if (!placeholderStillIn(root, row)) return false;
-  const last = tryGit(root, ["log", "-1", "--format=%H", "--", row.test_file]);
+  const last = tryGit(directory, ["log", "-1", "--format=%H", "--", row.test_file]);
   if (last === null || last === "") return true;
-  if (tryGit(root, ["diff", "--quiet", "HEAD", "--", row.test_file]) === null) return false;
+  if (tryGit(directory, ["diff", "--quiet", "HEAD", "--", row.test_file]) === null) return false;
   return (ledger.checkpoints ?? []).some(({ step, sha }) => step === "placeholders" && sha === last);
 }
 
 // Whether an older test the task changes differs, in its own lines, from what it was before the task.
 function existingTestChanged(root, ledger, row) {
-  const before = fileAtCommit(root, placeholdersBase({ root, ledger }), row.test_file);
+  const directory = resolveRunDirectory(root);
+  const before = fileAtCommit(directory, placeholdersBase({ directory, ledger }), row.test_file);
   if (before === null) return true;
   let now = null;
   try {
-    now = readFileSync(join(root, row.test_file), "utf8");
+    now = readFileSync(join(directory, row.test_file), "utf8");
   } catch {
     return true;
   }
@@ -1600,15 +1615,15 @@ const redChangedNothing = (id, row) =>
 // cannot tell its failure from a break. pb's own build, Rework 1 in T11w (2026-12-08): RED for no-second-defaults-table
 // also rewrote the older schema test, another test case. Each RED changes only its own test.
 function assertOwnTestOnly(context, config, row, paths) {
-  const { root, ledger } = context;
+  const { root, directory, ledger } = context;
   const others = testRows(config, artifactsDirOf(root), ledger.stage, ledger.tests?.renamed).filter((other) => other.test_id !== row.test_id && paths.includes(other.test_file) && !isClosedCycle(perTestOf(ledger, other.test_id)));
   const changed = others.filter((other) => {
-    const before = fileAtCommit(root, "HEAD", other.test_file);
+    const before = fileAtCommit(directory, "HEAD", other.test_file);
     const block = before === null ? null : testBlockOf(before, other.test_function);
     if (block === null) return false;
     let now = "";
     try {
-      now = readFileSync(join(root, other.test_file), "utf8");
+      now = readFileSync(join(directory, other.test_file), "utf8");
     } catch {
       return true;
     }
@@ -1622,9 +1637,9 @@ function assertOwnTestOnly(context, config, row, paths) {
 // The step's own checks come first, so their refusals (and the recoveries some of them start) stand as they were; then
 // a change of the run no step listed is put away.
 function planFor(context, scope = null) {
-  const { step, key, root, path, ledger } = context;
+  const { step, key, root, directory, path, ledger } = context;
   const alreadyCommitted = keyCommitted(ledger, key);
-  const plan = orStop(path, { step, key }, COMMIT_PLAN_UNUSABLE, () => planCommit(root, artifactsDirOf(root), step, key, { alreadyCommitted, taskType: ledger.taskType, scope }));
+  const plan = orStop(path, { step, key }, COMMIT_PLAN_UNUSABLE, () => planCommit(directory, artifactsDirOf(root), step, key, { alreadyCommitted, taskType: ledger.taskType, scope }));
   putAwayUnlisted(context);
   return plan;
 }
@@ -1636,12 +1651,12 @@ function noChange({ step, key, path, record }, withEvidence) {
 
 // A fix the commit hook refused is the fixer's mistake, as a red suite is: nothing stays staged, the change stays in the
 // tree for pb rollback, and the run goes on.
-function hookRefusalOfFix(root, path, key, commit) {
+function hookRefusalOfFix(directory, path, key, commit) {
   try {
     return commit();
   } catch (e) {
     if (!(e instanceof CommitHookRefused)) throw e;
-    execFileSync("git", ["reset", "-q"], { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
+    execFileSync("git", ["reset", "-q"], { cwd: directory, stdio: ["ignore", "pipe", "pipe"] });
     updateLedger(path, (ledger) => ({ ...ledger, fixes: { rollbacks: [], ...ledger.fixes, hookRefusals: [...(ledger.fixes?.hookRefusals ?? []), { key, output: e.output }] } }));
     throw new Refusal(`the commit hook refused the fix, so nothing was committed: ${e.output}`);
   }
@@ -1649,12 +1664,12 @@ function hookRefusalOfFix(root, path, key, commit) {
 
 // Any other step's change the commit hook refused is its agent's miss too: nothing stays staged, the change stays in the
 // tree, and the step is refused with the hook's words, so the next try fixes what the hook names.
-function hookRefusalOfStep(root, step, commit) {
+function hookRefusalOfStep(directory, step, commit) {
   try {
     return commit();
   } catch (e) {
     if (!(e instanceof CommitHookRefused)) throw e;
-    execFileSync("git", ["reset", "-q"], { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
+    execFileSync("git", ["reset", "-q"], { cwd: directory, stdio: ["ignore", "pipe", "pipe"] });
     throw new Refusal(`the commit hook refused step ${step}, so nothing was committed. Fix what it names in the files you changed: ${e.output}`);
   }
 }
@@ -1673,21 +1688,21 @@ async function fixJudgedOnce({ key, path, ledger }, run) {
 
 // A fix whose return pb cannot commit from (an empty subject, say) is the fixer's mistake, as a hook refusal is: nothing
 // stays staged, the change stays in the tree for pb rollback, and the fix loop retries with pb's words.
-function returnRefusalOfFix({ root, path, key }, plan) {
+function returnRefusalOfFix({ directory, path, key }, plan) {
   try {
     return plan();
   } catch (e) {
     if (!(e instanceof CheckpointRefused)) throw e;
-    execFileSync("git", ["reset", "-q"], { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
+    execFileSync("git", ["reset", "-q"], { cwd: directory, stdio: ["ignore", "pipe", "pipe"] });
     updateLedger(path, (ledger) => ({ ...ledger, fixes: { rollbacks: [], ...ledger.fixes, hookRefusals: [...(ledger.fixes?.hookRefusals ?? []), { key, output: e.message, source: "return" }] } }));
     throw new Refusal(`the fix's return was refused, so nothing was committed: ${e.message}`);
   }
 }
 
 // The attempt can end while the tests run, so that is looked at again here.
-function commitPlan({ step, key, root, path, branch, record }, plan, head, evidenceFor) {
+function commitPlan({ step, key, directory, path, branch, record }, plan, head, evidenceFor) {
   assertCommitAllowed(step, key, readLedger(path));
-  const commit = () => (step === "fix" ? hookRefusalOfFix(root, path, key, () => commitPaths(root, { ...plan, branch, head })) : hookRefusalOfStep(root, step, () => commitPaths(root, { ...plan, branch, head })));
+  const commit = () => (step === "fix" ? hookRefusalOfFix(directory, path, key, () => commitPaths(directory, { ...plan, branch, head })) : hookRefusalOfStep(directory, step, () => commitPaths(directory, { ...plan, branch, head })));
   const { sha, hookRetried } = orStop(path, { step, key }, COMMIT_FAILED, commit);
   recordCheckpoint(path, { step, key, committed: true, sha, ...record }, evidenceFor?.(sha));
   return { ok: true, step, key, committed: true, sha, message: plan.message, paths: plan.paths, hookRetried };
@@ -1707,11 +1722,11 @@ async function suiteCheckpoint(context) {
   if (context.step === "fix" && (context.ledger.tests?.redFixes ?? []).includes(context.key)) await fixJudgedOnce(context, async () => {});
   const plan = context.step === "fix" ? returnRefusalOfFix(context, () => planFor(context, scopeFor(context))) : planFor(context, scopeFor(context));
   if (plan === null) return noChange(context);
-  const head = headOf(context.root);
+  const head = headOf(context.directory);
   if (context.step === "fix") await fixJudgedOnce(context, () => requirePassingTests(context.root, context.path, context.ledger));
   else await requirePassingTests(context.root, context.path, context.ledger);
   const done = commitPlan(context, plan, head);
-  if (writesDiff(context.step)) writeFileSync(fixDiffPathOf(context.root), diffOfCommit(context.root, done.sha));
+  if (writesDiff(context.step)) writeFileSync(fixDiffPathOf(context.root), diffOfCommit(context.directory, done.sha));
   return done;
 }
 
@@ -1760,18 +1775,18 @@ function checkedRows({ step, key, root, path, ledger }) {
 }
 
 // The commit before this task's first placeholders, so a re-run does not find its own placeholders there.
-function placeholdersBase({ root, ledger }) {
+function placeholdersBase({ directory, ledger }) {
   const first = (ledger.checkpoints ?? []).find(({ step, base }) => step === "placeholders" && typeof base === "string");
-  return first?.base ?? headOf(root);
+  return first?.base ?? headOf(directory);
 }
 
 // Each row's name as its file spells it, letter case included: one that differs in case only selects nothing.
 function assertNamesAsDeclared(context, rows) {
-  const { root } = context;
+  const { directory } = context;
   for (const row of rows) {
     let text;
     try {
-      text = readFileSync(join(root, row.test_file), "utf8");
+      text = readFileSync(join(directory, row.test_file), "utf8");
     } catch {
       continue;
     }
@@ -1785,10 +1800,10 @@ function assertNamesAsDeclared(context, rows) {
 const isExistingRow = (row) => row?.existing === true;
 
 function assertRowsNew(context, base, rows) {
-  const { root } = context;
+  const { directory } = context;
   if (base === null) return;
   const row = rows.filter((one) => !isExistingRow(one)).find(({ test_file, test_function }) => {
-    const text = fileAtCommit(root, base, test_file);
+    const text = fileAtCommit(directory, base, test_file);
     return text !== null && isDefinedIn(text, test_function);
   });
   if (row !== undefined) advise(context, `${row.test_function} (test ${row.test_id}) is already in ${row.test_file} at ${base.slice(0, 12)}, the commit before the placeholders, so it passes before any GREEN and proves nothing. List only the tests you create`);
@@ -1813,14 +1828,15 @@ function scenarioCases(root, ledger) {
 // ("the older test X") against the test files as they were at base. A scenarios return written before existing_test
 // existed maps the same way, so a run already past its scenarios needs no new ones.
 function existingTestsOfTask(root, ledger, config, base) {
+  const directory = resolveRunDirectory(root);
   const cases = scenarioCases(root, ledger);
   if (cases.length === 0 || base === null) return [];
   const names = namesOfCases(cases);
   const folders = [...new Set(Object.keys(config.runners).map((id) => testDirectoryOf(config, { runner_id: id })))];
-  const grep = tryGit(root, ["grep", "-l", "-F", ...names.flatMap((name) => ["-e", name]), base, "--", ...folders]);
+  const grep = tryGit(directory, ["grep", "-l", "-F", ...names.flatMap((name) => ["-e", name]), base, "--", ...folders]);
   const isTestFile = isTestFileOf(config);
   const testFiles = (grep ?? "").split("\n").filter(Boolean).map((line) => line.slice(base.length + 1)).filter(isTestFile);
-  return existingTestsOfCases(cases, { testFiles, readAtBase: (file) => fileAtCommit(root, base, file) });
+  return existingTestsOfCases(cases, { testFiles, readAtBase: (file) => fileAtCommit(directory, base, file) });
 }
 
 // Every row that says existing names a test its file declared before the task; every test case that changes an older
@@ -1828,10 +1844,10 @@ function existingTestsOfTask(root, ledger, config, base) {
 // tests it created, so the two older tests the human's answer changed were no test of the task, and every RED that
 // changed them was refused for breaking tests that were not the task's.
 function assertExistingRows(context, config, base, rows) {
-  const { root, ledger } = context;
+  const { root, directory, ledger } = context;
   if (base === null) return;
   for (const row of rows.filter(isExistingRow)) {
-    const text = fileAtCommit(root, base, row.test_file);
+    const text = fileAtCommit(directory, base, row.test_file);
     if (text === null || !isDefinedIn(text, row.test_function)) return advise(context, `test ${row.test_id} says existing, but ${row.test_file} had no test ${row.test_function} at ${base.slice(0, 12)}, the commit before the placeholders, so it is no older test. Name the older test exactly as its file declares it, or make it a new test with a placeholder and no existing`);
   }
   const same = (file, name) => (selector) => selector?.test_file === file && lastNameOf(selector?.test_function) === lastNameOf(name);
@@ -1849,13 +1865,14 @@ const lastNameOf = (name) => String(name).split("::").at(-1);
 // where the fix that meets it is refused for a failure it did not cause. pb finds each by name in its file, as it does a
 // test already there (isDefinedIn): a file or name that is gone selects nothing.
 function cutTestsPresent(root, ledger) {
+  const directory = resolveRunDirectory(root);
   const cuts = Array.isArray(ledger.tests?.cut) ? ledger.tests.cut : [];
   return cuts.filter(({ selector, existing }) => {
     if (typeof selector?.test_file !== "string" || typeof selector?.test_function !== "string") return false;
     // An older test the task was to change stays: it is "still there" only while it differs from before the task.
     if (existing === true) return existingTestChanged(root, ledger, { ...selector, existing: true });
     try {
-      return isDefinedIn(readFileSync(join(root, selector.test_file), "utf8"), selector.test_function);
+      return isDefinedIn(readFileSync(join(directory, selector.test_file), "utf8"), selector.test_function);
     } catch {
       return false;
     }
@@ -1888,8 +1905,8 @@ async function cutCheckpoint(context) {
   assertCutTestsGone(context);
   const config = readTestConfig(context.root, context.ledger.configHash);
   const plan = planFor(context, { testDirectories: allTestDirectories(config) });
-  if (plan === null) return noChange(context, withCutsRemoved(context.root, null));
-  return commitPlan(context, plan, headOf(context.root), (sha) => withCutsRemoved(context.root, sha));
+  if (plan === null) return noChange(context, withCutsRemoved(context.directory, null));
+  return commitPlan(context, plan, headOf(context.directory), (sha) => withCutsRemoved(context.directory, sha));
 }
 
 // No check of the closed tests here: a build sent back to mend a red one starts with placeholders, and the check would
@@ -1903,7 +1920,7 @@ async function placeholdersCheckpoint(context) {
   assertExistingRows(context, readTestConfig(context.root, context.ledger.configHash), base, scope.rows);
   const recorded = { ...context, record: { base } };
   const plan = planFor(context, scope);
-  const done = plan === null ? noChange(recorded) : commitPlan(recorded, plan, headOf(context.root));
+  const done = plan === null ? noChange(recorded) : commitPlan(recorded, plan, headOf(context.directory));
   // A row this step moved (a new file for its test) no longer carries the records made on its old one: pb drops them
   // here and names them, so the build cycles the test again.
   const healed = healStaleRecords(context.root, context.path, scope.rows.filter(({ test_id: id }) => cutTestOf(context.ledger, id) === undefined));
@@ -2015,8 +2032,9 @@ function alreadyCoveredClaim(root, key) {
 
 // The placeholder is still in its file while the file names its test function.
 function placeholderStillIn(root, row) {
+  const directory = resolveRunDirectory(root);
   try {
-    return new RegExp(`\\b${row.test_function.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(readFileSync(join(root, row.test_file), "utf8"));
+    return new RegExp(`\\b${row.test_function.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`).test(readFileSync(join(directory, row.test_file), "utf8"));
   } catch {
     return false;
   }
@@ -2025,7 +2043,7 @@ function placeholderStillIn(root, row) {
 // The claim stands only on pb's own run: every existing test it names runs and passes, and the placeholder is out of its
 // file. Then the test is covered by them (guard "existing"), its GREEN is skipped, and the placeholder's removal commits.
 async function existingCoveredCheckpoint(context, config, row, claim) {
-  const { root, ledger } = context;
+  const { root, directory, ledger } = context;
   const id = row.test_id;
   const existing = Array.isArray(claim.existing_tests) ? claim.existing_tests.filter((t) => typeof t?.test_file === "string" && typeof t?.test_function === "string") : [];
   if (isExistingRow(row)) throw new Refusal(`test ${id} is the older test ${row.test_function} in ${row.test_file}, which this task changes, so other tests cannot stand for it and it has no placeholder to take out. Leave already_covered out: change the test at RED so it checks what its test case describes. Nothing was committed`);
@@ -2036,7 +2054,7 @@ async function existingCoveredCheckpoint(context, config, row, claim) {
   const rows = existing.map((t, i) => ({ ...row, test_id: `${id}~existing${i + 1}`, test_file: t.test_file, test_function: t.test_function }));
   assertNamesAsDeclared(context, rows);
   const plans = rows.map((r) => testPlan(config, r));
-  const head = headOf(root);
+  const head = headOf(directory);
   const ran = await suiteRecord(plans, root, ledger.stage);
   const none = ran.runs.map((run, i) => ranNoTest(plans[i], run, rows[i])).map((why, i) => (why === null ? null : `${existing[i].test_function} in ${existing[i].test_file} ran no test: ${why}`)).filter(Boolean);
   const record = { exitCodes: ran.runs.map(({ exitCode }) => exitCode), timedOut: ran.runs.some(({ timedOut }) => timedOut), excerpt: ran.runs.map(({ excerpt }) => excerpt).join("\n").slice(-EXCERPT_TAIL), head };
@@ -2058,7 +2076,7 @@ async function existingCoveredCheckpoint(context, config, row, claim) {
 
 // The run decides, and the key decides what runs. Nothing a caller says reaches the selection.
 async function cycleCheckpoint(context) {
-  const { step, key, root, ledger } = context;
+  const { step, key, root, directory, ledger } = context;
   const id = parseKey(key).item;
   const config = readTestConfig(root, ledger.configHash);
   const row = selectedRow(context, config, id);
@@ -2068,8 +2086,8 @@ async function cycleCheckpoint(context) {
   const test = testPlan(config, row);
   const plan = cyclePlan(context, config, row);
   if (step === "red" && plan !== null) assertOwnTestOnly(context, config, row, plan.paths);
-  const head = headOf(root);
-  let run = await runPlan(test, root);
+  const head = headOf(directory);
+  let run = await runPlan(test, directory);
   const none = ranNoTest(test, run, row);
   if (none !== null) {
     recordCycleRun(context, row, { ...cycleRun(run, false), head });
@@ -2116,8 +2134,8 @@ async function judgedCycleRun(context, config, row, step, test, run, head) {
   const odd = run.exitCode !== 0 && !run.timedOut && !test.failureCodes.includes(run.exitCode) && (run.failures ?? []).length === 0 && !collectedNoTest(run);
   const unnamed = step === "red" && test.failureCodes.includes(run.exitCode) && !run.timedOut && !namesTest(run, row);
   if (!odd && !unnamed) return {};
-  const plan = ownFilePlan(config, row, context.root);
-  const again = await tolerantRun(plan, context.root);
+  const plan = ownFilePlan(config, row, context.directory);
+  const again = await tolerantRun(plan, context.directory);
   const fileRun = { argv: again.argv, exitCode: again.exitCode, timedOut: again.timedOut, excerpt: String(again.excerpt ?? again.cannotRun ?? "").slice(-1500) };
   if (typeof again.cannotRun === "string") {
     recordCycleRun(context, row, { ...cycleRun(run, false), head, fileRun });
@@ -2142,7 +2160,7 @@ async function judgedCycleRun(context, config, row, step, test, run, head) {
 }
 
 // Whether the row's runner names its tests: from these runs, else as kept for this config, else from its whole run once.
-async function runnerNamesItsTests({ root, ledger }, config, row, runs) {
+async function runnerNamesItsTests({ root, directory, ledger }, config, row, runs) {
   const id = row.runner_id;
   const said = runs.map(runNamesTests);
   if (said.includes(true)) {
@@ -2151,7 +2169,7 @@ async function runnerNamesItsTests({ root, ledger }, config, row, runs) {
   }
   const kept = runnerNames(root, ledger.configHash, id);
   if (kept !== null) return kept;
-  const whole = await tolerantRun(wholeRunnerPlan(config, id, root), root);
+  const whole = await tolerantRun(wholeRunnerPlan(config, id, directory), directory);
   const named = runNamesTests(whole);
   if (named === null) return true;
   keepRunnerNames(root, ledger.configHash, id, named, `its whole run (\`${whole.argv.join(" ")}\`) failed ${named ? "naming tests" : "naming none"}`);
@@ -2235,10 +2253,11 @@ function sendBackForOwnFile(context, { test_id: id, test_file: testFile }, refus
 // stage found as it started, kept under the next rollback ref (git diff HEAD <ref> shows them), so nothing is lost and
 // the next step starts from the last commit. Returns null when nothing was dirty.
 function putAwayTries({ root, key, ledger, branch }, only = null) {
-  const { kept } = untrackedSinceStart(root, ledger, ledger.stage);
-  const dirty = remainingFiles(root).filter((p) => !kept.includes(p) && (only === null || only.includes(p)));
+  const directory = resolveRunDirectory(root);
+  const { kept } = untrackedSinceStart(directory, ledger, ledger.stage);
+  const dirty = remainingFiles(directory).filter((p) => !kept.includes(p) && (only === null || only.includes(p)));
   if (dirty.length === 0) return null;
-  const { ref } = rollbackUncommitted(root, { key, prefix: rollbackPrefix(branch ?? currentBranch(root), ledger.stage.name), paths: dirty });
+  const { ref } = rollbackUncommitted(directory, { key, prefix: rollbackPrefix(branch ?? currentBranch(directory), ledger.stage.name), paths: dirty });
   return { ref, paths: dirty };
 }
 
@@ -2348,10 +2367,10 @@ async function requireClosedTestsPass(context, config, rows, key = "refactor") {
 // A test run alone that exits outside its runner's failure codes naming no test may be pb's call gone wrong, not the
 // test: the test's own file runs, and when it names the test, that run says whether it passes (live, 2026-12-05). Any
 // other run stands as it was.
-async function judgedAlone(config, row, plan, run, root) {
+async function judgedAlone(config, row, plan, run, directory) {
   const odd = run.exitCode !== 0 && run.exitCode !== null && !run.timedOut && !plan.failureCodes.includes(run.exitCode) && !namesTest(run, row) && !collectedNoTest(run);
   if (!odd) return run;
-  const again = await tolerantRun(ownFilePlan(config, row, root), root);
+  const again = await tolerantRun(ownFilePlan(config, row, directory), directory);
   if (typeof again.cannotRun === "string" || again.timedOut || !namesTest(again, row)) return run;
   const listed = again.failures ?? [];
   const failing = failedRun(again) && (listed.length === 0 || listed.some((line) => line.includes(row.test_function)));
@@ -2359,13 +2378,13 @@ async function judgedAlone(config, row, plan, run, root) {
 }
 
 async function runClosedTests(context, config, rows, key) {
-  const { root, path, ledger } = context;
+  const { directory, path, ledger } = context;
   const closedRows = rows.filter(({ test_id: id }) => isClosedCycle(perTestOf(ledger, id))).flatMap((row) => checkedRowsOf(ledger, row));
   if (closedRows.length === 0) return { failing: [], text: "" };
   const plans = closedRows.map((row) => testPlan(config, row));
-  const head = headOf(root);
+  const head = headOf(directory);
   const runs = [];
-  for (const [i, plan] of plans.entries()) runs.push(await judgedAlone(config, closedRows[i], plan, await tolerantRun(plan, root), root));
+  for (const [i, plan] of plans.entries()) runs.push(await judgedAlone(config, closedRows[i], plan, await tolerantRun(plan, directory), directory));
   const ran = { ...runRecord(plans, runs, ledger.stage), head };
   // A runner pb cannot start says nothing of the step. A closed test that times out does: it runs alone, under its
   // runner's own timeout, so a hang there is the code's.
@@ -2416,9 +2435,9 @@ function faultOf(run) {
 }
 
 // A run that cannot start is a record that says so, not a refusal: pb's check, not the step, is at fault.
-async function tolerantRun(plan, root) {
+async function tolerantRun(plan, directory) {
   try {
-    return await runPlan(plan, root);
+    return await runPlan(plan, directory);
   } catch (e) {
     if (!(e instanceof TestRunRefused)) throw e;
     return { runner: plan.runner, argv: plan.argv, exitCode: null, signal: null, timedOut: false, durationMs: 0, excerpt: "", excerptTruncated: false, cannotRun: e.message };
@@ -2446,7 +2465,7 @@ function stopCheckFailed(context, faults, lead, what = "pb's own check of the te
 
 // One fix group of a cycle's refactor. It follows the cycle's GREEN, and every test the task has closed must still pass.
 async function refactorCheckpoint(context) {
-  const { key, root, ledger } = context;
+  const { key, root, directory, ledger } = context;
   const { item: id, role } = parseKey(key);
   if (!perTestOf(ledger, id).green?.done) throw new Refusal(`test ${id} has no GREEN, so its cycle has nothing to refactor yet`);
   const config = readTestConfig(root, ledger.configHash);
@@ -2459,7 +2478,7 @@ async function refactorCheckpoint(context) {
   assertNamesAsDeclared(context, Object.entries(declared).flatMap(([renamedId, to]) => to.map(({ test_function, test_file }) => ({ test_id: renamedId, test_function, test_file: test_file ?? byId.get(renamedId)?.test_file }))).filter(({ test_file }) => typeof test_file === "string"));
   const plan = planFor(context, { testDirectories: allTestDirectories(config, rows), role });
   if (plan === null) return noChange(context);
-  const head = headOf(root);
+  const head = headOf(directory);
   const withRenames = (current) => renamedLedger(current, declared, rows);
   try {
     await requireClosedTestsPass({ ...context, ledger: withRenames(ledger) }, config, rows);
@@ -2509,7 +2528,7 @@ function spikeUnitCheckpoint(context) {
   const summary = readReturn(artifactsDirOf(context.root), context.key)?.summary;
   if (typeof summary !== "string" || summary.trim() === "") throw new Refusal(`the unit's finding (summary) is empty: say what exploring unit ${id} found, even if the answer is that it does not work`);
   const plan = planFor(context, { workingDirectory: unit.execution?.working_directory });
-  return plan === null ? noChange(context) : commitPlan(context, plan, headOf(context.root));
+  return plan === null ? noChange(context) : commitPlan(context, plan, headOf(context.directory));
 }
 
 const SPIKE_DOCUMENT_STAGE = "code-spike-document";
@@ -2548,22 +2567,24 @@ function spikeWrite(args) {
   const { root, path } = runLedgerPath();
   const ledger = readLedger(path);
   const key = standingSpikeDocument(ledger, artifactsDirOf(root));
-  const branch = assertMayCommit(SPIKE_DOC_STEP, key, ledger, root);
-  const docPath = checkedPath(root, readSpikeSetup(root).doc_path);
+  // The spike document is written where the unit's work is: the worktree, or the root when the unit has none.
+  const directory = resolveRunDirectory(root);
+  const branch = assertMayCommit(SPIKE_DOC_STEP, key, ledger, root, directory);
+  const docPath = checkedPath(directory, readSpikeSetup(root).doc_path);
   const standing = readReturn(artifactsDirOf(root), key);
   if (standing === null) throw new Refusal(`the standing document-spike return ${key} cannot be read`);
   const { document } = standing;
   if (typeof document !== "string" || document.length === 0) throw new Refusal("the standing document-spike return's document must be a non-empty string");
   // A dirty doc_path is refused unless it already holds this document (pb's own leftover write of an earlier attempt).
-  if (remainingFiles(root).includes(docPath) && readFileSync(join(root, docPath), "utf8") !== document) {
+  if (remainingFiles(directory).includes(docPath) && readFileSync(join(directory, docPath), "utf8") !== document) {
     throw new Refusal(`${docPath} has uncommitted changes; commit or move them before pb spike write overwrites the file`);
   }
-  mkdirSync(dirname(join(root, docPath)), { recursive: true });
-  writeFileSync(join(root, docPath), document);
-  const context = { step: SPIKE_DOC_STEP, key, root, path, branch, record: {} };
-  if (!remainingFiles(root).includes(docPath)) return noChange(context);
+  mkdirSync(dirname(join(directory, docPath)), { recursive: true });
+  writeFileSync(join(directory, docPath), document);
+  const context = { step: SPIKE_DOC_STEP, key, root, directory, path, branch, record: {} };
+  if (!remainingFiles(directory).includes(docPath)) return noChange(context);
   const plan = { paths: [docPath], message: `${stepCommitType(SPIKE_DOC_STEP)}: record the spike findings in ${docPath}` };
-  return commitPlan(context, plan, headOf(root));
+  return commitPlan(context, plan, headOf(directory));
 }
 
 const CHECKPOINT_FLOWS = {
@@ -2581,10 +2602,10 @@ const CHECKPOINT_FLOWS = {
 };
 
 // The checks every commit shares, none of which costs a test run. Returns the branch the commit would land on.
-function assertMayCommit(step, key, ledger, root) {
+function assertMayCommit(step, key, ledger, root, directory) {
   assertCommitAllowed(step, key, ledger);
   if (!stepRunsFor(step, ledger.taskType)) throw new Refusal(`step ${step} runs for ${taskTypesOfStep(step).join(", ")} only, and this task is ${ledger.taskType}`);
-  const branch = currentBranch(root);
+  const branch = currentBranch(directory);
   assertBranchNotProtected(loadGitConfigOrRefuse(root), root, branch, "commit");
   return branch;
 }
@@ -2593,20 +2614,21 @@ function assertMayCommit(step, key, ledger, root) {
 async function checkpoint(args) {
   const { step, key } = parseCheckpoint(args);
   const { root, path } = runLedgerPath();
-  assertMayCommit(step, key, readLedger(path), root);
+  const directory = resolveRunDirectory(root);
+  assertMayCommit(step, key, readLedger(path), root, directory);
   const ledger = readLedger(path);
-  const branch = currentBranch(root);
+  const branch = currentBranch(directory);
   try {
-    const done = await CHECKPOINT_FLOWS[step]({ step, key, root, path, ledger, branch, lastTry: isLastTry(path, ledger, step, key) });
+    const done = await CHECKPOINT_FLOWS[step]({ step, key, root, directory, path, ledger, branch, lastTry: isLastTry(path, ledger, step, key) });
     noteRefusal(path, step, key, null);
     return done;
   } catch (e) {
     if (!(e instanceof Refusal || e instanceof CheckpointRefused)) throw e;
-    if (e instanceof OutsideStepScope && SCOPED_STEPS.has(step)) e.message += undoneText(putAwayTries({ step, key, root, path, ledger, branch }, e.paths));
-    if (PUT_AWAY_WHEN_REFUSED.has(step)) e.message += undoneText(putAwayTries({ step, key, root, path, ledger, branch }, pathsOfArtifact(root, key)));
+    if (e instanceof OutsideStepScope && SCOPED_STEPS.has(step)) e.message += undoneText(putAwayTries({ step, key, root, directory, path, ledger, branch }, e.paths));
+    if (PUT_AWAY_WHEN_REFUSED.has(step)) e.message += undoneText(putAwayTries({ step, key, root, directory, path, ledger, branch }, pathsOfArtifact(root, key)));
     const blocked = noteRefusal(path, step, key, e.message, BLOCKER_STEPS.has(step) ? returnAmbiguity(root, key) : "");
-    if (blocked !== null && step === "refactor") return leaveRefactorAsIs({ step, key, root, path, branch, ledger }, blocked);
-    if (LEFT_AS_IS_STEPS.has(step) && (readLastRefusal(path, ledger.stage)?.count ?? 0) >= MAX_TRIES) return leaveRefusedRefactor({ step, key, root, path, branch, ledger }, e.message);
+    if (blocked !== null && step === "refactor") return leaveRefactorAsIs({ step, key, root, directory, path, branch, ledger }, blocked);
+    if (LEFT_AS_IS_STEPS.has(step) && (readLastRefusal(path, ledger.stage)?.count ?? 0) >= MAX_TRIES) return leaveRefusedRefactor({ step, key, root, directory, path, branch, ledger }, e.message);
     if (blocked !== null) stopBlocked(path, { step, key }, blocked);
     throw e;
   }
@@ -2626,10 +2648,10 @@ const PUT_AWAY_WHEN_REFUSED = new Set(["docs"]);
 // stopping the run. Both tries' changes are undone (kept under a rollback ref) and the blocker stays in the fixer's
 // return, an open doubt the human sees at the gate.
 function leaveRefactorAsIs(context, { firstKey, then }) {
-  const { step, key, root, path, branch, ledger } = context;
+  const { step, key, root, directory, path, branch, ledger } = context;
   const listed = [...new Set([firstKey, key].flatMap((k) => { try { return pathsOfArtifact(root, k); } catch { return []; } }))];
-  const dirty = remainingFiles(root).filter((p) => listed.includes(p));
-  if (dirty.length > 0) rollbackUncommitted(root, { key, prefix: rollbackPrefix(branch, ledger.stage.name), paths: dirty });
+  const dirty = remainingFiles(directory).filter((p) => listed.includes(p));
+  if (dirty.length > 0) rollbackUncommitted(directory, { key, prefix: rollbackPrefix(branch, ledger.stage.name), paths: dirty });
   noteRefusal(path, step, key, null);
   const done = noChange({ step, key, path, record: { leftAsIs: { blocker: then, undone: dirty } } });
   return { ...done, leftAsIs: true, blocker: then, undone: dirty };
@@ -2754,6 +2776,7 @@ function assertStageActive(ledger, verb) {
 async function stageFinish(args) {
   assertNoArgs(args, "stage finish");
   const { root, path } = runLedgerPath();
+  const directory = resolveRunDirectory(root);
   const active = readLedger(path);
   // A second finish of the stage that just finished says so and changes nothing: a stage whose runner relay came back
   // unreadable asks again rather than guess, and a stage that ended is not stopped for it.
@@ -2769,8 +2792,8 @@ async function stageFinish(args) {
   const contract = loadStages(PLUGIN_ROOT);
   const artifactsDir = artifactsDirOf(root);
   // Only a stage that would finish settles what it leaves uncommitted: missing evidence or a red suite says more first.
-  if (isStageActive(active) && active.stop === null && finishProblems(contract, readLedger(path), artifactsDir, headOf(root), () => readTestConfig(root, active.configHash)).length === 0) await settleUncommitted(root, path);
-  const head = headOf(root);
+  if (isStageActive(active) && active.stop === null && finishProblems(contract, readLedger(path), artifactsDir, headOf(directory), () => readTestConfig(root, active.configHash)).length === 0) await settleUncommitted(root, path);
+  const head = headOf(directory);
   let missing = null;
   let suiteRed = null;
   let finished;
@@ -2809,18 +2832,19 @@ async function stageFinish(args) {
 // commit: pb puts it away, kept under a rollback ref, and the stage finishes. The human's changes from before the run are
 // never touched (tree.at). The full suite at the safety net's start judges what was committed.
 async function settleUncommitted(root, path) {
+  const directory = resolveRunDirectory(root);
   const { stage } = readLedger(path);
-  const branch = currentBranch(root);
+  const branch = currentBranch(directory);
   const key = `${stage.name} attempt ${stage.attempt} finish`;
   putAwayUnlisted({ root, path, key, branch });
   const { claimed } = uncommittedChanges(root, path, stage);
   if (claimed.length === 0) return;
   try {
     assertBranchNotProtected(loadGitConfigOrRefuse(root), root, branch, "commit");
-    const head = headOf(root);
-    const tree = workingTreeOf(root);
+    const head = headOf(directory);
+    const tree = workingTreeOf(directory);
     const shown = claimed.length > 3 ? `${claimed.slice(0, 3).join(", ")} and ${claimed.length - 3} more` : claimed.join(", ");
-    const { sha } = commitPaths(root, { paths: claimed, message: `chore: commit ${shown}, which ${plainName(stage.name)} left uncommitted`, branch, head });
+    const { sha } = commitPaths(directory, { paths: claimed, message: `chore: commit ${shown}, which ${plainName(stage.name)} left uncommitted`, branch, head });
     updateLedger(path, (current) => {
       const full = current.tests?.full;
       const stands = full?.head === head && typeof full.tree === "string" && full.tree === tree;
@@ -2830,7 +2854,7 @@ async function settleUncommitted(root, path) {
     if (!(e instanceof Refusal || e instanceof CheckpointRefused || e instanceof CheckpointStopped || e instanceof CommitHookRefused)) throw e;
     // A commit that could not land (a hook refused it): the change is put away like any other, so the stage still ends
     // clean, and the report shows where it is.
-    const { ref } = rollbackUncommitted(root, { key, prefix: rollbackPrefix(branch, stage.name), paths: claimed });
+    const { ref } = rollbackUncommitted(directory, { key, prefix: rollbackPrefix(branch, stage.name), paths: claimed });
     updateLedger(path, (current) => ({ ...current, leftovers: [...(current.leftovers ?? []), { stage: current.stage.name, attempt: current.stage.attempt, ref, paths: claimed, seq: current.seq + 1 }], advice: [...(current.advice ?? []), { stage: current.stage.name, attempt: current.stage.attempt, step: "finish", item: null, text: `pb could not commit ${claimed.join(", ")} as the stage ended, so it put ${claimed.length === 1 ? "it" : "them"} away at ${ref}: ${e.message}`.slice(0, REFUSAL_TEXT), seq: current.seq + 1 }] }));
   }
 }
@@ -2971,7 +2995,7 @@ function tddState(args) {
   if (healed.length > 0) ledger = readLedger(path);
   // Scenarios the tests step cannot start from send the run back to the scenarios stage (pb stage back), once.
   const problem = handoffProblem("code-scenarios", artifactsDir, ledger);
-  return { ok: true, ...(problem === null ? {} : { sendBack: problem }), ...(recheckFirst(ledger) ? { recheckFirst: true } : {}), ...(healed.length === 0 ? {} : { healed }), taskType: ledger.taskType, scenarios: artifactPath(scenarios), tests: artifactPath(newestReturn(artifactsDir, TESTS_ROLE)), red: doneAt(ledger.tests, "red"), green: doneAt(ledger.tests, "green"), covered: doneAt(ledger.tests, "covered"), cut: cutIdsOf(ledger), cutPresent: cutTestRows(root, ledger), testRunners: testRunnersOf(readTestConfig(root, ledger.configHash)) };
+  return { ok: true, ...(problem === null ? {} : { sendBack: problem }), ...(recheckFirst(ledger) ? { recheckFirst: true } : {}), ...(healed.length === 0 ? {} : { healed }), taskType: ledger.taskType, scenarios: artifactPath(scenarios), tests: artifactPath(newestReturn(artifactsDir, TESTS_ROLE)), red: doneAt(ledger.tests, "red"), green: doneAt(ledger.tests, "green"), covered: doneAt(ledger.tests, "covered"), cut: cutIdsOf(ledger), cutPresent: cutTestRows(resolveRunDirectory(root), ledger), testRunners: testRunnersOf(readTestConfig(root, ledger.configHash)) };
 }
 
 // Before the build stage ends, every test it closed runs again: a step after a test's GREEN (a RED that rewrote a shared
@@ -2981,17 +3005,18 @@ function tddState(args) {
 async function tddRecheck(args) {
   assertNoArgs(args, "tdd recheck");
   const { root, path } = runLedgerPath();
+  const directory = resolveRunDirectory(root);
   const before = readLedger(path);
   assertStageActive(before, "recheck");
   if (before.stop !== null) throw new Refusal(`the run has stopped: ${before.stop.reason}`);
   // The tests already done run again only on a tree with nothing in it no step of this attempt listed: such a change is
   // put away first, so no test passes on it.
-  putAwayUnlisted({ root, path, key: `${before.stage.name} attempt ${before.stage.attempt} recheck`, branch: currentBranch(root) });
+  putAwayUnlisted({ root, path, key: `${before.stage.name} attempt ${before.stage.attempt} recheck`, branch: currentBranch(directory) });
   const dropped = healBuildRecords(root, path);
   const ledger = readLedger(path);
   const config = readTestConfig(root, ledger.configHash);
   const rows = newestTestRows(root, config, ledger);
-  const { failing, text } = await runClosedTests({ root, path, ledger }, config, rows, "recheck");
+  const { failing, text } = await runClosedTests({ root, directory, path, ledger }, config, rows, "recheck");
   if (failing.length === 0) {
     // With no closed test there was no run: the attempt still counts as checked, so pb tdd state stops asking.
     updateLedger(path, (current) => (current.tests?.recheck?.attempt === current.stage.attempt && current.tests.recheck.stage === current.stage.name ? current : { ...current, tests: { ...current.tests, recheck: { stage: current.stage.name, attempt: current.stage.attempt, passed: true, runs: [] } } }));
@@ -3031,7 +3056,7 @@ function tddSkip(args) {
   if (ledger.stage.name !== TDD_STAGE) throw new Refusal(`pb tdd skip is for the build's tests, and the active stage is ${ledger.stage.name}`);
   if (ledger.stop !== null) throw new Refusal(`the run has stopped: ${ledger.stop.reason}`);
   const last = readLastRefusal(path, ledger.stage);
-  const undone = putAwayTries({ root, key: `${TDD_STAGE} skip ${id}`, ledger, branch: currentBranch(root) });
+  const undone = putAwayTries({ root, key: `${TDD_STAGE} skip ${id}`, ledger, branch: currentBranch(resolveRunDirectory(root)) });
   rmSync(lastRefusalPath(path), { force: true });
   const said = last?.item === id ? `${STEP_NAMES[last.step] ?? last.step} for ${id} was refused ${timesText(last.count)}, last: ${last.summary ?? last.text}` : `the steps for ${id} came back with nothing pb could judge`;
   updateLedger(path, (current) => ({ ...current, advice: [...(current.advice ?? []), { stage: current.stage.name, attempt: current.stage.attempt, step: "skip", item: id, text: `${said}. Left for the build's end.${undoneText(undone)}`.slice(0, REFUSAL_TEXT), seq: current.seq + 1 }] }));
@@ -3111,7 +3136,7 @@ const MAX_MEND_ASKS = 4;
 async function redSuiteToMend(root, path) {
   const ledger = readLedger(path);
   if (!(ledger.sentBack ?? []).some(({ to }) => to === TDD_STAGE)) return null;
-  const tree = workingTreeOf(root);
+  const tree = workingTreeOf(resolveRunDirectory(root));
   const known = ledger.tests?.full;
   const thisTree = known?.tree === tree && (known.stage === TDD_STAGE ? known.attempt === ledger.stage.attempt : known.passed === false);
   if (thisTree && known.passed === true) return null;
@@ -3134,9 +3159,10 @@ async function redSuiteToMend(root, path) {
 const MEND_ROLES = ["implement-code", "implement-tests"];
 
 // The full suite now, judged against the task's baseline and recorded as the stage's full run, with the tree it ran on.
-async function fullSuiteNow(root, path, ledger, tree = workingTreeOf(root)) {
+async function fullSuiteNow(root, path, ledger, tree = workingTreeOf(resolveRunDirectory(root))) {
+  const directory = resolveRunDirectory(root);
   const config = readTestConfig(root, ledger.configHash);
-  const run = { ...(await settledSuiteRecord(fullSuitePlans(config, root), root, ledger.stage, notInBaseline(ledger.tests?.baseline))), ...lintNote(config, root), head: headOf(root), tree };
+  const run = { ...(await settledSuiteRecord(fullSuitePlans(config, directory), root, ledger.stage, notInBaseline(ledger.tests?.baseline))), ...lintNote(config, directory), head: headOf(directory), tree };
   const record = judgedRecord(run, ledger.tests?.baseline);
   updateLedger(path, (current) => ({ ...current, tests: { ...current.tests, full: record } }));
   return record;
@@ -3169,10 +3195,10 @@ function stopSameFailures(path, failing, why) {
 // (judged against the task's baseline), recorded as the stage's full run on that tree. A try that leaves the same tests
 // failing as the try before it stops the run, as at finish.
 async function mendCheckpoint(context) {
-  const { root, path, ledger } = context;
+  const { root, directory, path, ledger } = context;
   const plan = planFor(context);
   if (plan === null) return noChange(context);
-  const head = headOf(root);
+  const head = headOf(directory);
   const record = await fullSuiteNow(root, path, ledger);
   if (!record.passed) {
     const failing = countedFailures(record);
@@ -3286,7 +3312,7 @@ function stageFail(args) {
 function withHumanCommits(root, ledger) {
   const start = ledger.commits.at(-1) ?? (unitIsOpen(root) ? (readUnit(root).tasks.at(-1)?.headSha ?? readUnit(root).baseSha) : null);
   if (!start) return ledger;
-  const since = tryGit(root, ["rev-list", "--reverse", `${start}..HEAD`]);
+  const since = tryGit(resolveRunDirectory(root), ["rev-list", "--reverse", `${start}..HEAD`]);
   const adopted = (since ?? "").split("\n").filter((sha) => sha && !ledger.commits.includes(sha));
   if (adopted.length === 0) return ledger;
   return { ...ledger, commits: [...ledger.commits, ...adopted], humanCommits: [...(ledger.humanCommits ?? []), ...adopted] };
@@ -3404,7 +3430,7 @@ function hasRun() {
 const CARRIED_REVIEWS = "reviewsCarried";
 function carryUnfixedReviews(root) {
   const unitPath = unitPathOf(root);
-  const runsDir = join(root, ".pairingbuddy", ...KEPT_RUNS);
+  const runsDir = join(mainCheckoutOrSelf(root), ".pairingbuddy", ...KEPT_RUNS);
   if (!existsSync(unitPath) || !existsSync(runsDir)) return;
   const unit = jsonOrNull(unitPath);
   if (typeof unit?.branch !== "string") return;
@@ -3446,8 +3472,9 @@ function status(args) {
   const contract = loadStages(PLUGIN_ROOT);
   const ledger = seenRun(readLedger(path), dirname(path));
   const stalled = standingStall(ledger);
+  const worktree = unitWorktreeOf(root);
   const putAway = putAwayAtStart(ledger);
-  const state = { ...runStatus(contract, ledger, artifactsDirOf(root)), ...(stalled ? { stall: stallReport(stalled) } : {}), ...(putAway === null ? {} : { putAway }), ...unitQuestionsOf(root) };
+  const state = { ...runStatus(contract, ledger, artifactsDirOf(root)), ...(stalled ? { stall: stallReport(stalled) } : {}), ...(putAway === null ? {} : { putAway }), ...(worktree ? { worktree } : {}), ...unitQuestionsOf(root) };
   const result = withAction ? { ok: true, ...state, action: actionFor(contract, ledger, root, PLUGIN_ROOT) } : { ok: true, ...state };
   if (args.includes("--json") || !process.stdout.isTTY) return result;
   return new PlainText(statusText(state, { owner: ledger.owner.sessionId, lastSeen: ledger.owner.lastSeen, action: result.action }));
@@ -3577,9 +3604,9 @@ function addMendTask(root, open) {
   const unit = readOpenUnit(root);
   if (unit === null || typeof unit.plan !== "string" || unit.plan === "") return false;
   const runSuite = open?.kind === "publish" ? readLedger(ledgerPathOf(root)).tests?.full : undefined;
-  const failed = failedSuiteNeedingTask(unit, runSuite, headOf(root));
+  const failed = failedSuiteNeedingTask(unit, runSuite, headOf(resolveRunDirectory(root)));
   if (failed === null) return false;
-  const planPath = join(root, unit.plan);
+  const planPath = join(planRootOf(root, unit.plan), unit.plan);
   const text = readFileSync(planPath, "utf8");
   const titles = parsePlan(text).units.find((u) => u.unit === unit.unit)?.tasks.map(({ title }) => title) ?? [];
   if (titles.some((t) => t.endsWith(`fails at HEAD ${failed.head.slice(0, 7)}`))) return false;
@@ -3592,7 +3619,7 @@ function addMendTask(root, open) {
 // question go with it, and the unit stays open. A new publish run drafts and asks again once the unit is done.
 function endIdlePublishRun(root) {
   const runDir = join(root, ".pairingbuddy", "run");
-  keepRun(runDir, { endedBecause: "the unit needed another task" });
+  keepRunAt(runDir, { endedBecause: "the unit needed another task" }, join(rootCheckoutOf(root), ".pairingbuddy", ...KEPT_RUNS));
   rmSync(taskDirOf(root), { recursive: true, force: true });
   for (const name of PUBLISH_RUN_FILES) rmSync(join(runDir, name), { force: true });
   return { kept: true, reason: "the unit needed another task, so the publish run ended; a new one drafts the pull request once the unit is done" };
@@ -3630,13 +3657,13 @@ const TASK_END_SENDER = "task end";
 // A later commit undoes what the green run proved, unless it holds exactly the tree the run tested. The stage that ran
 // the suite is sent back once, so the workflow proves HEAD again with no human (and reviews the change it never saw). A
 // second time, or a run from no stage pb can send back to, is a refusal a human's own run answers.
-function assertGreenRunStands(root, path, ledger) {
+function assertGreenRunStands(root, directory, path, ledger) {
   const full = ledger.tests.full;
   if (full === undefined) return;
   const rerun = `ask the human to type ${typedCommand(root, "test --full")}`;
   if (!full.passed) throw new Refusal(`the last full suite run failed, so the task cannot end. Nothing was touched: ${rerun}`);
-  const head = headOf(root);
-  if (full.head === head || (full.tree !== undefined && full.tree === treeOfCommit(root, head))) return;
+  const head = headOf(directory);
+  if (full.head === head || (full.tree !== undefined && full.tree === treeOfCommit(directory, head))) return;
   const moved = `the full suite ran at ${full.head}, and HEAD is now ${head}`;
   const gates = gatesFor(loadStages(PLUGIN_ROOT), ledger.taskType);
   const gate = gates.find(({ stage }) => stage === full.stage);
@@ -3657,7 +3684,7 @@ function assertCleanTree(root, outcome = "the task cannot end", full = undefined
 }
 
 function tickedPlan(root, { path, title }) {
-  return path === "" ? null : { path, title, ticked: tickPlanBox(root, { path, title }) };
+  return path === "" ? null : { path, title, ticked: tickPlanBox(planRootOf(root, path), { path, title }) };
 }
 
 const unitPathOf = (root) => join(root, ".pairingbuddy", "run", "unit.json");
@@ -3695,7 +3722,7 @@ function readUnitForRecord(root, ledger) {
   const unit = readUnitJson(root, "the task cannot end", "Nothing was touched");
   if (unit === null) return null;
   const path = unitPathOf(root);
-  const headSha = headOf(root);
+  const headSha = headOf(resolveRunDirectory(root));
   if (headSha === null) throw new Refusal("there is no commit yet, so the task cannot end. Nothing was touched");
   const lessons = taskLessons(root);
   return { path, unit, record: newTaskRecord({ ledger, headSha, lessons, family: taskFamily(root, ledger) }), commits: ledger.commits, humanCommits: ledger.humanCommits ?? [] };
@@ -3746,9 +3773,10 @@ function taskStart(root, { commits }, opened) {
 }
 
 function taskDiffFiles(root, ledger, opened) {
-  const start = taskStart(root, ledger, opened);
+  const directory = resolveRunDirectory(root);
+  const start = taskStart(directory, ledger, opened);
   if (start === null) return [];
-  const out = runGit(root, ["diff", "--name-only", "--no-renames", start, "HEAD"]);
+  const out = runGit(directory, ["diff", "--name-only", "--no-renames", start, "HEAD"]);
   return out === "" ? [] : out.split("\n");
 }
 
@@ -3774,7 +3802,7 @@ function assertConfigChangeInGlobs(root, path, ledger, opened) {
 // task, the spike is a unit of its own.
 function unitHasTasksLeft(root, { path, title }) {
   if (path === "") return false;
-  const { units } = parsePlan(readFileSync(join(root, path), "utf8"));
+  const { units } = parsePlan(readFileSync(join(planRootOf(root, path), path), "utf8"));
   const unit = units.find(({ tasks }) => tasks.some((task) => task.title === title));
   return unit !== undefined && unit.tasks.some((task) => !task.checked);
 }
@@ -3787,12 +3815,13 @@ function taskEnd(args) {
   if (isPublishRun(ledger)) throw new Refusal(`this is a publish run, which has no task to end. Nothing was touched: run ${pbCommand("publish")} once G:publish is approved`);
   if (isRefreshRun(ledger)) throw new Refusal(`a refresh run has no task to end. Nothing was touched: run ${pbCommand("pr refresh")} once G:publish is approved`);
   if (ledger.plan?.title && isHumanTitle(ledger.plan.title)) throw new Refusal(`the task "${ledger.plan.title}" is a human task: only a person ticks its box, so the task cannot end. Nothing was touched`);
-  if (typeof ledger.plan?.path === "string" && ledger.plan.path !== "") checkedPlanFile(root, ledger.plan.path);
+  if (typeof ledger.plan?.path === "string" && ledger.plan.path !== "") checkedPlanFile(planRootOf(root, ledger.plan.path), ledger.plan.path);
   assertTaskFinished(ledger);
   assertReviewSettled(root, path, ledger);
-  assertCommitsOnHead(root, ledger);
-  assertGreenRunStands(root, path, ledger);
-  assertCleanTree(root, undefined, ledger.tests.full);
+  const directory = resolveRunDirectory(root);
+  assertCommitsOnHead(directory, ledger);
+  assertGreenRunStands(root, directory, path, ledger);
+  assertCleanTree(directory, undefined, ledger.tests.full);
   const opened = readUnitForRecord(root, ledger);
   assertConfigChangeInGlobs(root, path, ledger, opened);
   const plan = tickedPlan(root, ledger.plan);
@@ -3804,7 +3833,7 @@ function taskEnd(args) {
   appendTaskRecord(opened);
   markTaskQuestions(opened, ledger);
   const dir = taskDirOf(root);
-  keepRun(join(root, ".pairingbuddy", "run"));
+  keepRunAt(join(root, ".pairingbuddy", "run"), {}, join(rootCheckoutOf(root), ".pairingbuddy", ...KEPT_RUNS));
   rmSync(dir, { recursive: true });
   if (ledger.taskType === "spike" && !unitHasTasksLeft(root, ledger.plan)) {
     closeUnit(join(root, ".pairingbuddy", "run"));
@@ -3823,7 +3852,7 @@ const unitCommits = (root, unit) => runGit(root, ["rev-list", "--reverse", `${un
 function unitPlan(root, unit) {
   if (typeof unit.plan !== "string" || unit.plan === "" || typeof unit.unit !== "string" || unit.unit === "") return { planBoxes: null, planUnticked: null, planProblem: null };
   try {
-    const text = readFileSync(join(root, unit.plan), "utf8");
+    const text = readFileSync(join(planRootOf(root, unit.plan), unit.plan), "utf8");
     const tasks = parsePlan(text).units.find((u) => u.unit === unit.unit)?.tasks ?? [];
     const planHandDone = tasks.filter((task) => task.handDone).map((task) => task.title);
     // A task the human skipped is no part of the unit: it needs no record and no tick.
@@ -3893,7 +3922,7 @@ function publish(args) {
   if (publishApproval(ledger) === "keep-local") return finishKeptLocal(root, ledger);
   const unit = readUnitOrRefuse(root);
   // Its PR: line is written once the PR is open, so a plan pb cannot write is refused before anything is pushed.
-  if (typeof unit.plan === "string" && unit.plan !== "") checkedPlanFile(root, unit.plan);
+  if (typeof unit.plan === "string" && unit.plan !== "") checkedPlanFile(planRootOf(root, unit.plan), unit.plan);
   const gitConfig = loadGitConfigOrRefuse(root);
   const commits = unitCommits(root, unit);
   const mode = gitConfig.pr?.publish;
@@ -4079,10 +4108,26 @@ function recordPublishFailure(ledger) {
 function finishKeptLocal(root, ledger) {
   if (ledger.stop !== null) throw new Refusal(`not published: the run stopped: ${ledger.stop.reason}`);
   const runDir = join(root, ".pairingbuddy", "run");
-  if (isPublishRun(ledger)) keepRun(runDir);
+  const rootCheckout = rootCheckoutOf(root);
+  if (isPublishRun(ledger)) keepRunAt(runDir, {}, join(rootCheckout, ".pairingbuddy", ...KEPT_RUNS));
+  const warnings = removeKeptLocalWorktree(root, rootCheckout);
   closeUnit(runDir);
   if (isPublishRun(ledger)) endRun(runDir);
-  return { ok: true, result: "kept-local", reason: KEPT_LOCAL_REASON };
+  return { ok: true, result: "kept-local", reason: KEPT_LOCAL_REASON, ...(warnings.length === 0 ? {} : { warnings }) };
+}
+
+// Removes the unit's worktree, if it still stands, from the root checkout. A worktree git already unregistered but could
+// not delete is removed by hand: nothing in it is kept once the unit is closed.
+function removeKeptLocalWorktree(root, rootCheckout) {
+  const worktree = unitWorktreeOf(root);
+  if (typeof worktree !== "string" || !existsSync(worktree)) return [];
+  const why = removeWorktree(rootCheckout, worktree);
+  if (why === null) return [];
+  if (/is not a working tree/.test(why)) {
+    rmSync(worktree, { recursive: true, force: true });
+    return [];
+  }
+  return [`the unit's worktree was kept at ${worktree} because ${why}`];
 }
 
 // The draft artifact and the body bytes as they stand, with the binding they make.
@@ -4127,18 +4172,26 @@ function executePublish(steps, ctx) {
     } else {
       const outside = ctx.outsideTasks ?? [];
       const listed = outside.length === 0 ? {} : { outsideTasks: outside };
-      if (isPublishRun(ctx.ledger)) keepRun(runDir, { ...(url === null ? {} : { prUrl: url }), ...listed });
+      if (isPublishRun(ctx.ledger)) keepRunAt(runDir, { ...(url === null ? {} : { prUrl: url }), ...listed }, join(rootCheckoutOf(root), ".pairingbuddy", ...KEPT_RUNS));
+      warnings = [...warnings, ...removeUnitWorktree(root, unit)];
       closeUnit(runDir);
       if (isPublishRun(ctx.ledger)) endRun(runDir);
-      return step.result === "published" ? { ok: true, result: "published", url, warnings, ...listed, ...(pendingComment === undefined ? {} : { pendingComment }), ...(heldComment === undefined ? {} : { heldComment }) } : { ok: true, result: step.result, reason: step.reason };
+      return step.result === "published" ? { ok: true, result: "published", url, warnings, ...listed, ...(pendingComment === undefined ? {} : { pendingComment }), ...(heldComment === undefined ? {} : { heldComment }) } : { ok: true, result: step.result, reason: step.reason, ...(warnings.length === 0 ? {} : { warnings }) };
     }
   }
+}
+
+// Removes the unit's worktree once the unit ended. A unit opened the old way has no worktree. Returns a warning when git kept it.
+function removeUnitWorktree(root, unit) {
+  if (typeof unit.worktree !== "string") return [];
+  const why = removeWorktree(root, unit.worktree);
+  return why === null ? [] : [`the unit's worktree was kept at ${unit.worktree} because ${why}`];
 }
 
 // After an auto pass nobody saw the comment, so pb does not post it as the human: it keeps the text in the per-PR file and
 // records it on the run's ledger (kept with the run), so the report's NEEDS YOU gives the text and the line to post it.
 function holdComment(root, url, text) {
-  const file = join(root, ".pairingbuddy", "pr-comments", `${url.match(/(\d+)$/)[1]}.md`);
+  const file = join(rootCheckoutOf(root), ".pairingbuddy", "pr-comments", `${url.match(/(\d+)$/)[1]}.md`);
   const command = `gh pr comment ${url} --body-file ${file}`;
   try {
     mkdirSync(dirname(file), { recursive: true });
@@ -4159,7 +4212,7 @@ function holdComment(root, url, text) {
 // PR is open never stops the caller: the file stays, and the warning has gh's reason and the one command to post it by
 // hand. A failed post is not retried.
 function postComment({ root }, url, text) {
-  const kept = join(root, ".pairingbuddy", "pr-comments", `${url.match(/(\d+)$/)[1]}.md`);
+  const kept = join(rootCheckoutOf(root), ".pairingbuddy", "pr-comments", `${url.match(/(\d+)$/)[1]}.md`);
   try {
     mkdirSync(dirname(kept), { recursive: true });
     writeFileSync(kept, text);
@@ -4266,7 +4319,7 @@ function deleteUnitRefs(root, prefix, url) {
 function recordPrLine(root, unit, url) {
   if (typeof unit.plan !== "string" || unit.plan === "") return [];
   try {
-    const found = writePrLine(root, unit.plan, unit.unit, `PR: ${url} branch: ${unit.branch}`);
+    const found = writePrLine(planRootOf(root, unit.plan), unit.plan, unit.unit, `PR: ${url} branch: ${unit.branch}`);
     return found ? [] : [`the plan ${unit.plan} has no heading for the unit ${JSON.stringify(unit.unit)}, so no PR: line was written`];
   } catch (e) {
     throw new Refusal(`the PR was opened (${url}) but the plan ${unit.plan} could not be written: ${e.message}; run pb publish again`);
@@ -4389,6 +4442,82 @@ function adoptHumanCommits(root, unit) {
   refusingAs(() => remapCommits({ recorded: [], range: [], foreignMerges }));
   writeJsonAtomic(unitPathOf(root), withBaseMerges(root, { ...unit, commits: [...unit.commits, ...adopted], humanCommits: [...(unit.humanCommits ?? []), ...adopted] }, baseMerges));
   return adopted;
+}
+
+// Local clean-up is on unless git-config sets cleanup.local to false.
+function localCleanupOn(root) {
+  return loadGitConfigOrRefuse(root).cleanup?.local !== false;
+}
+
+function keptResult(reason) {
+  return { ok: true, result: "kept", reason };
+}
+
+// True when the branch tip is the head the host merged or an ancestor of it; a view without a head sha cannot say otherwise.
+function mergeIncludesBranchTip(root, branch, view) {
+  if (!view.headRefOid) return true;
+  const tip = tryGit(root, ["rev-parse", `refs/heads/${branch}`]);
+  return tip === view.headRefOid || tryGit(root, ["merge-base", "--is-ancestor", tip, view.headRefOid]) !== null;
+}
+
+// When the host shows the open unit's PR merged (a squash or rebase merge counts), removes its worktree from the root
+// checkout, deletes the local branch, prunes worktrees and closes the unit.
+async function unitCleanup() {
+  const root = toplevel();
+  if (!existsSync(unitPathOf(root))) return keptResult("no unit is open: it was already cleaned up");
+  const unit = readUnitOrRefuse(root);
+  const rootCheckout = rootCheckoutOf(root);
+  if (!localCleanupOn(root)) return keptResult("cleanup.local is off in git-config");
+  const view = viewPr(root, unit.branch, "so the merge could not be checked", prMergeCheckViewArgv(unit.branch));
+  if (!prMergedOnHost(view)) return keptResult(`the PR for ${unit.branch} is not merged`);
+  if (!mergeIncludesBranchTip(rootCheckout, unit.branch, view)) return keptResult(`${unit.branch} holds commits the merge on the host did not include`);
+  const gitConfig = loadGitConfigOrRefuse(root);
+  const remote = remoteCleanup(rootCheckout, unit, gitConfig);
+  const followUp = { remote: remote.report, tracker: trackerCleanup(gitConfig) };
+  if (!remote.ok) return { ...keptResult(remote.reason), ...followUp };
+  const warnings = removeUnitWorktree(rootCheckout, unit);
+  if (warnings.length > 0) return { ...keptResult(warnings.join("; ")), ...followUp };
+  runGit(rootCheckout, ["branch", "-D", unit.branch]);
+  runGit(rootCheckout, ["worktree", "prune"]);
+  closeUnit(join(root, ".pairingbuddy", "run"));
+  return { ok: true, result: "cleaned", ...followUp };
+}
+
+// True when the host deletes head branches on merge; a host that cannot say counts as not deleting, so the recorded
+// practice decides.
+function hostDeletesHeadBranches(root) {
+  try {
+    return JSON.parse(execFileSync("gh", ["repo", "view", "--json", "deleteBranchOnMerge"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })).deleteBranchOnMerge === true;
+  } catch {
+    return false;
+  }
+}
+
+function openChildPrs(root, branch) {
+  return JSON.parse(run(root, "gh", ["pr", "list", "--state", "open", "--base", branch, "--json", "number,headRefName,baseRefName"], { context: `the PRs stacked on ${branch} could not be listed, so its remote branch was not touched` }));
+}
+
+// One remote clean-up step: a child PR retargeted to the merged unit's base, or the unit's remote branch deleted. A branch
+// the host already removed is no failure.
+function runRemoteStep(root, remote, step) {
+  if (step.step === "retarget") {
+    const done = spawnSync("gh", ["pr", "edit", String(step.number), "--base", step.base], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    return done.status === 0 ? { ok: true } : { ok: false, message: `gh could not retarget PR ${step.number} to ${step.base}: ${String(done.stderr).trim()}` };
+  }
+  const done = spawnSync("git", ["push", remote, "--delete", step.branch], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  const outcome = remoteBranchDeleteOutcome({ status: done.status, stderr: done.stderr });
+  return outcome.ok ? { ok: true } : { ok: false, message: `git could not delete ${step.branch} on ${remote}: ${String(done.stderr).trim()}` };
+}
+
+// The remote side of clean-up: nothing when the host deletes head branches itself or the recorded practice is keep; "ask"
+// (nothing deleted) while no practice is recorded; else every child PR stacked on the unit retargeted, then the branch
+// deleted. A failed step stops the rest and keeps the unit open.
+function remoteCleanup(root, unit, gitConfig) {
+  const action = remoteBranchAction({ hostDeletesHeadBranches: hostDeletesHeadBranches(root), practice: gitConfig.cleanup?.remote_branch });
+  if (action !== REMOTE_BRANCH_DELETE) return { ok: true, report: { action } };
+  const steps = remoteCleanupSteps({ action, branch: unit.branch, base: targetBranch(gitConfig, unit), childPrs: openChildPrs(root, unit.branch) });
+  const outcome = runRemoteCleanupSteps(steps, (step) => runRemoteStep(root, gitConfig.remote, step));
+  return outcome.ok ? { ok: true, report: { action, steps } } : { ok: false, reason: outcome.message, report: { action, failed: outcome.failed } };
 }
 
 // Rebases the open unit's branch onto its moved base, then reconciles as pb unit status does. Refused while a run is open,
@@ -4585,8 +4714,6 @@ function unitOpen(args) {
   const chosen = chosenBranch(args);
   const root = toplevel();
   if (existsSync(unitPathOf(root))) throw new Refusal("a unit is already open (run/unit.json exists); nothing was touched");
-  const dirty = remainingFiles(root);
-  if (dirty.length > 0) throw new Refusal(`the tree is dirty, so the unit cannot open. Commit or remove these, nothing was touched: ${dirty.join(", ")}`);
   const planned = plan === null ? null : steppedPlan(plan);
   if (planned && !planned.next) throw new Refusal(`the plan ${plan} has no task left, nothing was touched`);
   const gitConfig = loadGitConfigOrRefuse(root);
@@ -4595,6 +4722,11 @@ function unitOpen(args) {
   // The branch already checked out, cut from the base with no commits of its own (a worktree made for this work), is adopted.
   const adopting = branchExists(root, branch) && currentBranch(root) === branch;
   if (branchExists(root, branch) && !adopting) throw new Refusal(`branch ${branch} already exists; choose another name`);
+  // A new unit gets a fresh worktree, so only an adopted checkout (the one already here) must be clean.
+  if (adopting) {
+    const dirty = remainingFiles(root);
+    if (dirty.length > 0) throw new Refusal(`the tree is dirty, so the unit cannot open. Commit or remove these, nothing was touched: ${dirty.join(", ")}`);
+  }
   const configHash = validatedConfigHash(root);
   const gitConfigHash = fileHash(gitConfigPath(root));
   const base = baseBranch(gitConfig, defaultBranchOf(root, gitConfig.remote));
@@ -4607,19 +4739,58 @@ function unitOpen(args) {
   if (adopting && git("rev-list", `${baseSha}..HEAD`) !== "") throw new Refusal(`branch ${branch} already exists and has commits of its own; choose another name. ${NOTHING_CHANGED_BUT_FETCH}`);
   ensureRunRoot(root);
   const unit = { ...newUnit({ branch, base: parent, baseSha, configHash, gitConfigHash }), type };
+  const worktree = adopting ? null : unitWorktreePath(gitConfig, root, branch);
+  if (worktree) unit.worktree = worktree;
   if (stackOn) unit.stackedOn = withoutDepth(stackOn);
   if (planned) Object.assign(unit, { unit: planned.next.unit, plan: planned.context.plan, tracer: planned.next.tracer });
   writeJsonAtomic(unitPathOf(root), unit, { exclusive: true });
   try {
     if (adopting) git("merge", "--ff-only", "-q", baseSha);
-    else git("switch", "-c", branch, baseSha);
+    else git("worktree", "add", "-b", branch, worktree, baseSha);
   } catch (e) {
     rmSync(unitPathOf(root), { force: true });
+    if (!adopting) dropBranchBestEffort(root, git, branch);
     throw e;
   }
+  if (worktree) setUpWorktreeOrRollBack(root, git, { worktree, branch, configHash });
   recordHomeRepo(root);
   takePlanQuestions(root);
-  return { ok: true, branch, base: parent, baseSha, doctor: doctorReport(root) };
+  return { ok: true, branch, base: parent, baseSha, ...(worktree ? { worktree } : {}), doctor: doctorReport(root) };
+}
+
+// The test config's setup_commands (an install step) run in order, once, in a fresh worktree.
+function runSetupCommands(root, worktree, configHash) {
+  const commands = readTestConfig(root, configHash).setup_commands ?? [];
+  for (const command of commands) execFileSync("sh", ["-c", command], { cwd: worktree, stdio: ["ignore", "ignore", "pipe"] });
+}
+
+// A failing setup command leaves nothing of this open behind (the unit record, the worktree, the branch), so the next
+// open is not refused as "unit already open". Best effort, as the worktree-add rollback: the setup error stays the one the human sees.
+function setUpWorktreeOrRollBack(root, git, { worktree, branch, configHash }) {
+  try {
+    runSetupCommands(root, worktree, configHash);
+  } catch (e) {
+    rmSync(unitPathOf(root), { force: true });
+    try {
+      git("worktree", "remove", "--force", worktree);
+    } catch { /* keep the setup error */ }
+    dropBranchBestEffort(root, git, branch);
+    const detail = String(e.stderr ?? "").trim();
+    throw new Refusal(`a setup command of test-config.json failed, so the unit was not opened and its worktree and branch were removed: ${detail || e.message}`);
+  }
+}
+
+// A refused worktree add can leave the branch it was told to create: this open made it, so it goes too.
+// Best effort: if the cleanup fails too, the worktree-add error stays the one the human sees.
+function dropBranchBestEffort(root, git, branch) {
+  try {
+    if (branchExists(root, branch)) git("branch", "-D", branch);
+  } catch { /* keep the original error */ }
+}
+
+// Where a unit's worktree lives: <worktree_root>/<branch>.
+function unitWorktreePath(gitConfig, root, branch) {
+  return join(resolveWorktreeRoot(gitConfig.worktree_root, root), branch);
 }
 
 // pb unit fix: a unit on a published branch whose pull request is still open, for a fix the PR needs (its CI failed, a
@@ -4799,7 +4970,8 @@ function snapshot(args) {
   const subject = readPrSubjectOrRefuse(root);
   const cycle = args.length === 2 && args[0] === "--cycle" && KEY_TOKEN.test(args[1]) ? args[1] : null;
   if (cycle === null) assertNoArgs(args, "snapshot");
-  const git = (argv) => runGit(root, argv, { trim: false, env: GIT_ENV });
+  const directory = resolveRunDirectory(root);
+  const git = (argv) => runGit(directory, argv, { trim: false, env: GIT_ENV });
   const ledgerPath = ledgerPathOf(root);
   const ledger = existsSync(ledgerPath) ? readLedger(ledgerPath) : null;
   // A task run reviews its own changes, a TDD cycle its own RED and GREEN; the PR (publish, refresh) and a snapshot outside
@@ -4807,28 +4979,30 @@ function snapshot(args) {
   // A cycle pb has no commit of reads the task's changes instead: a review step never stops the build over its subject.
   const base = (cycle === null ? null : cycleBaseOf(ledger?.tests?.perTest?.[cycle])) ?? reviewBaseOf({ unit: subject, ledger });
   const runDir = join(root, ".pairingbuddy", "run");
-  const { diff, pieces } = writeSubjectPieces(runDir, git(subjectDiffArgv(base)), () => git(subjectStatArgv(base)), `${base}..HEAD`);
+  const { diff, pieces } = writeSubjectPieces(runDir, directory === root ? "" : `${root}/`, git(subjectDiffArgv(base)), () => git(subjectStatArgv(base)), `${base}..HEAD`);
   const changed = parseChanged(git(changedArgv(base)));
   const tracked = parseTracked(git(trackedFilesArgv()));
   const nearest = nearestFiles(tracked, changed.map((c) => c.path));
   const named = namedFiles(tracked, ledger?.task);
-  const paths = buildCorpus(insideRepo(root, [...inRepoDocs(root), ...conventionPaths(root), "CLAUDE.md", ...named, ...nearest]), (p) => existsSync(join(root, p)));
+  const paths = buildCorpus(insideRepo(directory, [...inRepoDocs(root), ...conventionPaths(root), "CLAUDE.md", ...named, ...nearest]), (p) => existsSync(join(directory, p)));
   replaceFiles([[join(runDir, SUBJECT_DIFF_FILE), diff], [join(runDir, CHANGED_FILE), jsonText(changed)], [join(runDir, CORPUS_FILE), jsonText({ paths })]]);
-  if (ledger !== null && ledger.stage.name !== "") recordUntrackedAtStart(ledgerPath, root, ledger.stage);
+  if (ledger !== null && ledger.stage.name !== "") recordUntrackedAtStart(ledgerPath, directory, ledger.stage);
   if (ledger !== null && ledger.stage.name !== "" && cycle === null) recordStageSubject(ledgerPath, ledger.stage, pieces);
   const taskType = ledger === null ? null : ledger.taskType;
   const suite = ledger !== null && isPublishRun(ledger) ? { suiteMissing: suiteMissingInRun(root, ledger) } : {};
   // Said either way inside a run, so a relay that lost it reads as unread, never as a green suite.
   const atStage = ledger === null ? {} : { suiteRun: suiteRunAtStage(ledger), suiteRed: suiteRedAtStage(ledger) };
   // What the stage decides on comes before the path list, the longest part, which a runner is likeliest to cut short.
-  return { ok: true, taskType, rolledBack: ledger === null ? 0 : rolledBackCount(ledger, ledger.stage.name), cutPresent: ledger === null ? [] : cutTestRows(root, ledger), ...suite, ...atStage, pieces, paths };
+  return { ok: true, taskType, rolledBack: ledger === null ? 0 : rolledBackCount(ledger, ledger.stage.name), cutPresent: ledger === null ? [] : cutTestRows(directory, ledger), ...suite, ...atStage, pieces, paths };
 }
 
 // The subject in pieces a reviewer reads whole, under run/subject/, replacing the last snapshot's. Returns the pieces' paths
-// and subject.diff's text: the diff itself when it is one piece, else an index naming each piece.
-function writeSubjectPieces(runDir, whole, statOf, range) {
+// and subject.diff's text: the diff itself when it is one piece, else an index naming each piece. The paths start with
+// prefix: the root, when the reviewers work in the unit's worktree, which holds no run state. The index, the ledger and the
+// workflow all use these same paths, so what a reviewer lists in pieces_read matches what the coverage record expects.
+function writeSubjectPieces(runDir, prefix, whole, statOf, range) {
   const parts = subjectPieces(whole);
-  const paths = parts.map((_, i) => `.pairingbuddy/run/${piecePath(i + 1)}`);
+  const paths = parts.map((_, i) => `${prefix}.pairingbuddy/run/${piecePath(i + 1)}`);
   const dir = join(runDir, SUBJECT_PIECES_DIR);
   const temp = join(runDir, `${SUBJECT_PIECES_DIR}.${randomUUID()}.tmp`);
   mkdirSync(temp, { recursive: true });
@@ -4848,16 +5022,16 @@ const suiteRedAtStage = (ledger) => suiteRunAtStage(ledger) && ledger.tests.full
 // Whether the publish run still has to run the full suite: no suite the unit or this run recorded ran on HEAD's content.
 // The draft stage reads it from pb snapshot and runs the suite itself, so pb publish finds one there.
 function suiteMissingInRun(root, ledger) {
+  const directory = resolveRunDirectory(root);
   const unit = readUnitOrRefuse(root);
-  const facts = { unit, head: headOf(root), runSuite: ledger.tests?.full === undefined ? null : { passed: ledger.tests.full.passed, head: ledger.tests.full.head } };
-  return suiteMissingOnHead({ ...facts, ...suiteTreesOf(root, facts) });
+  const facts = { unit, head: headOf(directory), runSuite: ledger.tests?.full === undefined ? null : { passed: ledger.tests.full.passed, head: ledger.tests.full.head } };
+  return suiteMissingOnHead({ ...facts, ...suiteTreesOf(directory, facts) });
 }
 
 // More untracked files than this and none is recorded, so no untracked file counts as a fix's: a rollback then refuses
 // over them, as it did before the record existed, rather than keep an unbounded list in the ledger.
 const MAX_UNTRACKED_BASELINE = 1000;
 
-// The untracked files present as the stage starts, so a rollback can remove the ones a fix creates and leave these be.
 // The pieces this stage attempt's review reads, one record per attempt (the last snapshot's): the stage report, the pane and
 // the HTML report rebuild the review's coverage record (pieceCoverage) from them and the reviewers' pieces_read. A cycle's
 // light review is not recorded: its coverage is in its own lightReviews entry.
@@ -4868,8 +5042,9 @@ function recordStageSubject(ledgerPath, { name, attempt }, pieces) {
   });
 }
 
-function recordUntrackedAtStart(ledgerPath, root, { name, attempt }) {
-  const paths = untrackedFiles(root);
+// The untracked files present as the stage starts, so a rollback can remove the ones a fix creates and leave these be.
+function recordUntrackedAtStart(ledgerPath, directory, { name, attempt }) {
+  const paths = untrackedFiles(directory);
   updateLedger(ledgerPath, (current) => {
     const { untrackedAtStart: _old, ...fixes } = current.fixes ?? { rollbacks: [] };
     const record = paths.length <= MAX_UNTRACKED_BASELINE ? { untrackedAtStart: { stage: name, attempt, paths } } : {};
@@ -4891,7 +5066,7 @@ function insideRepo(root, candidates) {
 
 function conventionPaths(root) {
   try {
-    const config = readGitConfig(root);
+    const config = readWorktreeGitConfig(root);
     return [...(config.commit?.conventions ?? []), ...(config.pr?.conventions ?? [])];
   } catch {
     return [];
@@ -4903,13 +5078,14 @@ const readArtifact = (root, key) => JSON.parse(readFileSync(join(artifactsDirOf(
 // The paths a fix's artifact lists, checked and de-duplicated.
 // A return pb refused for being missing or broken lists nothing, so its rollback has no paths of its own to undo.
 function pathsOfArtifact(root, key) {
+  const directory = resolveRunDirectory(root);
   let artifact;
   try {
     artifact = readArtifact(root, key);
   } catch {
     return [];
   }
-  return Array.isArray(artifact?.files_changed) ? [...new Set(artifact.files_changed.map((listed) => checkedPath(root, listed)))] : [];
+  return Array.isArray(artifact?.files_changed) ? [...new Set(artifact.files_changed.map((listed) => checkedPath(directory, listed)))] : [];
 }
 
 // ---------- what a run leaves uncommitted (shared-node/leftovers.mjs) ----------
@@ -4948,7 +5124,7 @@ function treeAtOf(root, path, { keep = true } = {}) {
   const kept = readLedger(path).tree;
   if (kept !== undefined) return kept.at;
   const claimed = claimedPaths(root);
-  const found = Object.fromEntries(Object.entries(dirtyOids(root)).filter(([listed]) => !claimed.has(listed)));
+  const found = Object.fromEntries(Object.entries(dirtyOids(resolveRunDirectory(root))).filter(([listed]) => !claimed.has(listed)));
   if (!keep) return (treeRecord(found) ?? { at: null }).at;
   updateLedger(path, (current) => (current.tree !== undefined ? current : { ...current, tree: treeRecord(found) ?? { at: null } }));
   return readLedger(path).tree.at;
@@ -4960,7 +5136,7 @@ function uncommittedChanges(root, path, attempt = null) {
   const at = treeAtOf(root, path);
   if (at === null) return { claimed: [], unclaimed: [] };
   const claimed = claimedPaths(root, attempt);
-  const changed = changedSince(dirtyOids(root), at);
+  const changed = changedSince(dirtyOids(resolveRunDirectory(root)), at);
   return { claimed: changed.filter((listed) => claimed.has(listed)), unclaimed: changed.filter((listed) => !claimed.has(listed)) };
 }
 
@@ -4977,7 +5153,7 @@ const TREE_ACCOUNTED_VERBS = new Set(["test", "checkpoint", "tdd recheck", "stag
 async function accountingRunFiles(run) {
   const root = findRunRoot(process.cwd());
   const path = root === null ? null : ledgerPathOf(root);
-  const before = path !== null && hasTreeAccount(path) ? dirtyOids(root) : null;
+  const before = path !== null && hasTreeAccount(path) ? dirtyOids(resolveRunDirectory(root)) : null;
   try {
     return await run();
   } finally {
@@ -4997,7 +5173,7 @@ function hasTreeAccount(path) {
 function accountWritten(root, path, before) {
   try {
     if (!existsSync(path)) return;
-    const after = dirtyOids(root);
+    const after = dirtyOids(resolveRunDirectory(root));
     const written = writtenDuring(before, after, claimedPaths(root));
     if (written.length === 0) return;
     updateLedger(path, (current) => (current.tree?.at ? { ...current, tree: { at: withWritten(current.tree.at, written, after) } } : current));
@@ -5012,10 +5188,11 @@ const theseOrThis = (paths) => (paths.length === 1 ? { it: "it", is: "is", was: 
 // pb puts it away (kept under a rollback ref, named in leftovers), so the step is judged on what it listed. The human's
 // changes from before the run (tree.at) are never in it. Returns { ref, paths }, or null when there was none.
 function putAwayUnlisted({ root, path, key, branch }) {
+  const directory = resolveRunDirectory(root);
   const unclaimed = unlistedChanges(root, path);
   if (unclaimed.length === 0) return null;
   const { stage } = readLedger(path);
-  const { ref } = rollbackUncommitted(root, { key, prefix: rollbackPrefix(branch ?? currentBranch(root), stage.name), paths: unclaimed });
+  const { ref } = rollbackUncommitted(directory, { key, prefix: rollbackPrefix(branch ?? currentBranch(directory), stage.name), paths: unclaimed });
   updateLedger(path, (current) => ({ ...current, leftovers: [...(current.leftovers ?? []), { stage: current.stage.name, attempt: current.stage.attempt, ref, paths: unclaimed, seq: current.seq + 1 }] }));
   return { ref, paths: unclaimed };
 }
@@ -5183,8 +5360,10 @@ function rollback(args) {
   if (parsed === null) throw new UsageError(usage);
   const { artifactForm, key } = parsed;
   const root = toplevel();
+  // The state is in the root; the work to undo is in the unit's worktree.
+  const directory = resolveRunDirectory(root);
   // Same guard as a commit: never undo work on a detached HEAD or a protected branch.
-  const branch = currentBranch(root);
+  const branch = currentBranch(directory);
   assertBranchNotProtected(loadGitConfigOrRefuse(root), root, branch, "roll back");
   const { path } = runLedgerPath();
   const ledger = readLedger(path);
@@ -5197,11 +5376,11 @@ function rollback(args) {
   const refusal = artifactForm || record ? undefined : (ledger.fixes?.hookRefusals ?? []).findLast((r) => r.key === key);
   const formatMiss = artifactForm && parts.stage === "pr-draft" && failedLintAccount(root, key) !== null;
   const kind = formatMiss ? "lint" : artifactForm ? "artifact" : record ? "commit" : repeated !== null ? "repeated" : refusal !== undefined ? "hook" : "red";
-  const own = artifactForm ? [] : kind === "commit" ? pathsOfCommit(root, record.sha) : pathsOfArtifact(root, key);
-  const { created, kept } = artifactForm ? { created: [], kept: [] } : untrackedSinceStart(root, ledger, parts);
-  const dirty = artifactForm ? [] : remainingFiles(root).filter((p) => !created.includes(p) && !kept.includes(p));
+  const own = artifactForm ? [] : kind === "commit" ? pathsOfCommit(directory, record.sha) : pathsOfArtifact(root, key);
+  const { created, kept } = artifactForm ? { created: [], kept: [] } : untrackedSinceStart(directory, ledger, parts);
+  const dirty = artifactForm ? [] : remainingFiles(directory).filter((p) => !created.includes(p) && !kept.includes(p));
   const ownChanged = dirty.some((p) => own.includes(p));
-  if (!artifactForm) assertTreeRollsBack(root, record, own, ledger, key, repeated !== null, dirty, refusal !== undefined);
+  if (!artifactForm) assertTreeRollsBack(directory, record, own, ledger, key, repeated !== null, dirty, refusal !== undefined);
   const failedAttempts = rolledBackCount(ledger, parts.stage) + (formatMiss ? 0 : 1);
   const prefix = rollbackPrefix(branch, parts.stage);
   const noteNumber = noteNumberOf(ledger, parts.stage);
@@ -5212,20 +5391,20 @@ function rollback(args) {
     artifact: { wrong: () => artifactAccount(root, parts, key), undo: () => rollbackArtifactStep(root, key, parts, ledger, none) },
     // A draft the PR lint refused is a format miss, not a failed fix: noted, but it uses no fix attempt.
     lint: { wrong: () => artifactAccount(root, parts, key), undo: () => rollbackArtifactStep(root, key, parts, ledger, none) },
-    commit: { wrong: () => checkerAccount(root, parts), undo: () => rollbackCommitted(root, { key, prefix, sha: record.sha }) },
-    red: { wrong: () => failedRunsExcerpts(ledger.tests.checkpoint), undo: () => rollbackUncommitted(root, { key, prefix, paths: own }) },
+    commit: { wrong: () => checkerAccount(root, parts), undo: () => rollbackCommitted(directory, { key, prefix, sha: record.sha }) },
+    red: { wrong: () => failedRunsExcerpts(ledger.tests.checkpoint), undo: () => rollbackUncommitted(directory, { key, prefix, paths: own }) },
     // The hook's own words tell the next fixer what to change, as the failing runs do for a red fix.
     // A refused return that changed none of its own paths (it changed nothing, or there was no return) is record-only.
-    hook: { wrong: () => `${refusal.source === "return" ? "pb refused the fix's return" : "The commit hook refused the fix"}:\n${refusal.output}`, undo: () => (ownChanged ? rollbackUncommitted(root, { key, prefix, paths: own }) : { ...none, base: headOf(root) }) },
+    hook: { wrong: () => `${refusal.source === "return" ? "pb refused the fix's return" : "The commit hook refused the fix"}:\n${refusal.output}`, undo: () => (ownChanged ? rollbackUncommitted(directory, { key, prefix, paths: own }) : { ...none, base: headOf(directory) }) },
     repeated: {
       wrong: () => `The fix repeated an approach already rolled back for this group: ${repeated}`,
       // Nothing of its own is dirty: record only, with the base at HEAD.
-      undo: () => (ownChanged ? rollbackUncommitted(root, { key, prefix, paths: own }) : { ...none, base: headOf(root) }),
+      undo: () => (ownChanged ? rollbackUncommitted(directory, { key, prefix, paths: own }) : { ...none, base: headOf(directory) }),
     },
   };
   const account = steps[kind].wrong();
   const done = steps[kind].undo();
-  const removed = removeCreated(root, { key, prefix, paths: created.filter((p) => !own.includes(p)) });
+  const removed = removeCreated(directory, { key, prefix, paths: created.filter((p) => !own.includes(p)) });
   const entry = { key, kind, ref: done.ref, sha: done.sha, base: done.base, ...(removed ? { removed } : {}) };
   const wrong = removed ? `${account}\n\nThe fix also left files it did not list, now removed (kept under ${removed.ref}): ${removed.paths.join(", ")}. Edit files with the Edit tool, never sed -i.` : account;
   appendRollbackNote(root, parts.stage, noteNumber, key, wrong);
@@ -5256,7 +5435,7 @@ function keptTypeOf(root, attempt, task) {
 export const VERBS = {
   rollback,
   snapshot,
-  "unit open": unitOpen, "unit fix": unitFix, "unit status": unitStatus, "unit rebase": unitRebase, "git doctor": gitDoctor, "pr lint": prLint,
+  "unit open": unitOpen, "unit fix": unitFix, "unit status": unitStatus, "unit rebase": unitRebase, "unit cleanup": unitCleanup, "git doctor": gitDoctor, "pr lint": prLint,
   "run open": runOpen, "pr refresh": prRefresh, "gate eval": gateEval, "human approve": humanApprove, "human abandon": humanAbandon, "human reopen": humanReopen, "human cut-test": humanCutTest, "human adopt": humanAdopt, "human approve-config": humanApproveConfig, "human accept": humanAccept, "human answer": humanAnswer, "human config": humanConfig, "human leak": humanLeak, "human task": humanTask, "human allow-folder": humanAllowFolder, test: runTests, checkpoint,
   "plan next": planNext, "question settle": questionSettle, "question add": questionAdd, "config propose": configPropose, checks, "final-check": finalCheck, "guidance record": guidanceRecord, "stage finish": stageFinish, "stage stop": stageStop, "stage back": stageBack, "tdd state": tddState, "tdd recheck": tddRecheck, "tdd skip": tddSkip, "refactor state": refactorState, "spike state": spikeState, "spike write": spikeWrite, "spike setup": spikeSetup, "stage fail": stageFail, "stage release": stageRelease, "stage report": stageReport, "artifact check": artifactCheck, status, "task end": taskEnd, publish,
 };
@@ -5491,7 +5670,10 @@ function jobScope(name) {
   }
 }
 
-const headTreeOf = (root) => `${headOf(root)}:${workingTreeOf(root)}`;
+const headTreeOf = (root) => {
+  const directory = resolveRunDirectory(root);
+  return `${headOf(directory)}:${workingTreeOf(directory)}`;
+};
 
 // In a job: the tree the job leaves, for a verb that can move HEAD itself (pb unit status merges a moved base in).
 let jobEndState = () => null;

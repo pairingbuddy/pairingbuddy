@@ -17,7 +17,7 @@ const EVENTS = {
   // gh fails to open the PR once.
   ghFailsOnce: { env: (n) => (n === 1 ? { GH_SHIM_FAIL: "pr create" } : {}) },
   // The repo's pre-push hook refuses once.
-  prePushRefusesOnce: { setup: (unit) => installPrePushHook(unit.repo, "[ -f .git/pushed-once ] && exit 0; touch .git/pushed-once; echo 'lint failed' >&2; exit 1") },
+  prePushRefusesOnce: { setup: (unit) => installPrePushHook(unit.repo, "once=$(git rev-parse --git-common-dir)/pushed-once; [ -f \"$once\" ] && exit 0; touch \"$once\"; echo 'lint failed' >&2; exit 1") },
   // The draft asks for a label the repo lacks.
   missingLabel: { unit: { labels: ["area:api-docs"] } },
   // A commit after the last task ended, so no full suite ran on HEAD.

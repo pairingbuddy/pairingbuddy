@@ -8,7 +8,7 @@ import { buildKey } from "../../shared-node/keys.mjs";
 import { classOf } from "../../shared-node/verbs.mjs";
 import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { makeRepo, pb, env } from "./cli-repo-fixture.mjs";
 import { pbJson } from "./pb-json.mjs";
 import { writeLedger } from "../../shared-node/ledger.mjs";
@@ -608,4 +608,44 @@ test("snapshot_for_a_cycle_or_outside_a_stage_records_no_stage_subject", () => {
   assert.equal(pb(cycle, "unit", "open", "--type", "feat", "--slug", "x").code, 0);
   assert.equal(pb(cycle, "snapshot", "--cycle", "t-one").code, 0);
   assert.equal(JSON.parse(readFileSync(join(cycle.dir, ".pairingbuddy", "run", "task", "ledger.json"), "utf8")).subjects, undefined, "a cycle's light review keeps its own record");
+});
+
+// Scenario: a unit with its own worktree. The run's state stays in the root checkout, the work and its reviewers are in the
+// worktree, so a piece is named by a path that opens from there, and the docs are the worktree's own.
+const git = (dir, ...args) => execFileSync("git", args, { cwd: dir, env: env(), encoding: "utf8" }).trim();
+
+function rootRepoWithUnitWorktree(files, options = { openTask: false }) {
+  const repo = makeRepo({ remote: true, staysAtRoot: true, ...options });
+  const opened = pb(repo, "unit", "open", "--type", "feat", "--slug", "x");
+  assert.equal(opened.code, 0, `setup: pb unit open, stderr: ${opened.stderr}`);
+  const { worktree } = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), "utf8"));
+  assert.notEqual(worktree, repo.dir, "setup: the unit has its own worktree");
+  for (const [name, text] of Object.entries(files)) writeFileSync(join(worktree, name), text);
+  git(worktree, "add", ...Object.keys(files));
+  git(worktree, "commit", "-q", "-m", "change");
+  return { repo, worktree };
+}
+
+test("snapshot_of_a_unit_worktree_names_pieces_the_reviewers_can_open_and_records_the_same_paths", () => {
+  const { repo, worktree } = rootRepoWithUnitWorktree({ "big.txt": "a line of the big file\n".repeat(PIECE_MAX_LINES * 2) }, { ledger: { stage: { name: "code-safety-net", status: "active", runId: "wf_1", attempt: 1, startedAt: null } } });
+
+  const result = pb(repo, "snapshot");
+
+  assert.equal(result.code, 0, `pb snapshot succeeds, stderr: ${result.stderr}`);
+  const { pieces } = pbJson(result.stdout);
+  assert.ok(pieces.length > 1, "setup: the subject is in more than one piece");
+  for (const piece of pieces) assert.equal(existsSync(resolve(worktree, piece)), true, `${piece} opens from the worktree`);
+  assert.deepEqual(repo.ledger().subjects.at(-1).pieces, pieces, "the ledger records the paths the reviewers list in pieces_read");
+  const index = readFileSync(join(repo.dir, ".pairingbuddy", "run", "subject.diff"), "utf8");
+  for (const piece of pieces) assert.ok(index.includes(`${piece}: `), `the index names ${piece}`);
+});
+
+test("snapshot_of_a_unit_worktree_lists_the_docs_the_worktree_holds", () => {
+  const { repo } = rootRepoWithUnitWorktree({ "guide.md": "guide\n" });
+  writeFileSync(join(repo.dir, ".pairingbuddy", "doc-config.json"), JSON.stringify({ in_repo_docs: ["guide.md"] }));
+
+  const result = pb(repo, "snapshot");
+
+  assert.equal(result.code, 0, `pb snapshot succeeds, stderr: ${result.stderr}`);
+  assert.ok(pbJson(result.stdout).paths.includes("guide.md"), "a doc the unit added is in the corpus");
 });

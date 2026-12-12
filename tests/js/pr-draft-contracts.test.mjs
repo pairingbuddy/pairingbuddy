@@ -48,7 +48,7 @@ test("draft-pull-request-picks-labels-from-the-repo-labels", () => {
   const agent = readFileSync(join(ROOT, "agents", "draft-pull-request.md"), "utf8");
   const stage = readFileSync(join(ROOT, "workflows-src", "stages", "pr-draft.mjs"), "utf8");
 
-  assert.match(stage, /repo_labels: '\.pairingbuddy\/run\/task\/repo-labels\.json'/, "the stage names the repo's labels in <paths>");
+  assert.match(stage, /repo_labels: statePath\('\.pairingbuddy\/run\/task\/repo-labels\.json'\)/, "the stage names the repo's labels in <paths>");
   assert.match(agent, /`repo_labels`/, "the agent reads the repo_labels entry");
   assert.match(agent, /only labels .*repo_labels/i, "the agent uses only labels from that list");
 });

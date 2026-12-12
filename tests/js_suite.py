@@ -8,6 +8,9 @@ from pathlib import Path
 
 JS_TEST_FILES = [
     "tests/js/alert-config.test.mjs",
+    "tests/js/root-write-gate.test.mjs",
+    "tests/js/worktree-path-pb.test.mjs",
+    "tests/js/worktree-layout.test.mjs",
     "tests/js/leak-scan.test.mjs",
     "tests/js/leak-check.test.mjs",
     "tests/js/repo-boundary.test.mjs",
@@ -91,6 +94,7 @@ JS_TEST_FILES = [
     "tests/js/gate-type.test.mjs",
     "tests/js/git-config-bootstrap.test.mjs",
     "tests/js/git-config-schema.test.mjs",
+    "tests/js/git-config-tree-clean.test.mjs",
     "tests/js/glob-match.test.mjs",
     "tests/js/git-doctor-cli.test.mjs",
     "tests/js/git-doctor.test.mjs",
@@ -202,6 +206,7 @@ JS_TEST_FILES = [
     "tests/js/report-whole-task.test.mjs",
     "tests/js/report-human.test.mjs",
     "tests/js/reports-kept.test.mjs",
+    "tests/js/reports-kept-tap.test.mjs",
     "tests/js/kept-runs-prune.test.mjs",
     "tests/js/task-runs.test.mjs",
     "tests/js/needs-you.test.mjs",
@@ -259,6 +264,12 @@ JS_TEST_FILES = [
     "tests/js/unit-status.test.mjs",
     "tests/js/rebase-map.test.mjs",
     "tests/js/stacking-branches-skill.test.mjs",
+    "tests/js/cleanup-config.test.mjs",
+    "tests/js/cleanup-local.test.mjs",
+    "tests/js/cleanup-remote.test.mjs",
+    "tests/js/cleanup-retarget.test.mjs",
+    "tests/js/cleanup-tracker.test.mjs",
+    "tests/js/cleanup-skill-doc.test.mjs",
     "tests/js/workflow-resume.test.mjs",
     "tests/js/ambiguity-definition.test.mjs",
     "tests/js/branch-not-evidence.test.mjs",
@@ -292,6 +303,8 @@ JS_TEST_FILES = [
     "tests/js/s9-smoke-design-fixed.test.mjs",
     "tests/js/skipped-steps-shown-as-skipped.test.mjs",
     "tests/js/smoke-publish-gate.test.mjs",
+    "tests/js/unit-worktree-runs.test.mjs",
+    "tests/js/linked-worktree-kept-readers.test.mjs",
 ]
 
 

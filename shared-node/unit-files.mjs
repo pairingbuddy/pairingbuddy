@@ -3,6 +3,7 @@ import { addQuestions, answerQuestion, closeLikelySettled, openQuestions, Questi
 import { insertTaskInUnit } from "./plan-text.mjs";
 import { cpSync, existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { planRootOf, rootCheckoutOf } from "./unit-worktree.mjs";
 
 // The files that belong to one unit: its record and the PR draft's body and lint result.
 // home-repo.json and the leak files hold for one unit only (shared-node/repo-boundary.mjs, shared-node/leak-check.mjs).
@@ -78,11 +79,23 @@ function keptTasks(runsDir) {
   return [...tasks.values()].sort((a, b) => b.endedAt - a.endedAt);
 }
 
+// Kept runs live under the main checkout, also when the run's root is a linked worktree. A directory git does not know
+// (git exits 128: not a repository) is its own root; any other failure, such as a missing git, is not hidden.
+const GIT_NOT_A_REPOSITORY = 128;
+export const mainCheckoutOrSelf = (root) => {
+  try {
+    return rootCheckoutOf(root);
+  } catch (e) {
+    if (e?.status === GIT_NOT_A_REPOSITORY) return root;
+    throw e;
+  }
+};
+
 // The test-config hash the human last accepted in this unit's kept runs: the acceptances are followed from the unit's own
 // hash, run by run in the order they ended, so only a chain that starts at the unit counts. Null when there is none. Runs
 // of other units never count.
 export function keptAcceptedConfigHash(root, unit) {
-  const runsDir = join(root, ".pairingbuddy", ...KEPT_RUNS);
+  const runsDir = join(mainCheckoutOrSelf(root), ".pairingbuddy", ...KEPT_RUNS);
   const key = keyOf(unit);
   if (key === null || !existsSync(runsDir)) return null;
   const acceptances = keptRecords(runsDir)
@@ -235,7 +248,7 @@ export function settleQuestionInUnit(root, n, how) {
   const reworks = reworkCount(unit);
   const { title, text } = reworkTask(unit.unit, reworks + 1, unit.questions[n - 1]);
   const settled = settleQuestion(unit, n, "rework", title);
-  const planPath = join(root, unit.plan);
+  const planPath = join(planRootOf(root, unit.plan), unit.plan);
   writeFileSync(planPath, insertTaskInUnit(readFileSync(planPath, "utf8"), unit.unit, text));
   writeJson(path, settled);
   return { settled: "rework", task: title };
@@ -268,10 +281,23 @@ function pruneKeptRuns(runsDir, keptRunId) {
 // what `extra` adds (the pull request a publish opened). Called while unit.json is still there. Best effort: the copy is
 // only for the report, so a failed one never stops a run from ending.
 export function keepRun(runDir, extra = {}) {
+  const runId = jsonOf(join(runDir, "task", "ledger.json"))?.runId;
+  if (typeof runId !== "string") return;
+  copyRunTo(runDir, runId, join(runDir, "..", ...KEPT_RUNS), extra);
+}
+
+// keepRun for a run in a linked worktree: the copy goes to keptRunsDir (the main checkout's), and a ledger with no runId
+// is kept under a name made from the time. An unreadable ledger keeps nothing.
+export function keepRunAt(runDir, extra, keptRunsDir) {
+  const ledger = jsonOf(join(runDir, "task", "ledger.json"));
+  if (ledger === null) return;
+  copyRunTo(runDir, ledger.runId ?? `run-${Date.now()}`, keptRunsDir, extra);
+}
+
+function copyRunTo(runDir, runId, keptRunsDir, extra) {
   const taskDir = join(runDir, "task");
-  const runId = jsonOf(join(taskDir, "ledger.json"))?.runId;
   if (typeof runId !== "string" || !/^[\w-][\w.-]*$/.test(runId)) return;
-  const kept = join(runDir, "..", ...KEPT_RUNS, runId);
+  const kept = join(keptRunsDir, runId);
   try {
     // pb's record of each runner call is also in the runner's return, which the tap keeps as the call's artifact.
     const results = join(taskDir, "results");

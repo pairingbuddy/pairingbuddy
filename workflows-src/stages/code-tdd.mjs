@@ -37,8 +37,8 @@ const SENT_BACK_TO_RED = /^pb: send the test back to RED/m;
 // pb's word that a GREEN has nothing left to do: the test passed at RED on code an earlier GREEN wrote. It ends the step.
 const ALREADY_COVERED = /^pb: test \S+ is covered: /m;
 
-const TEST_CONFIG = '.pairingbuddy/test-config.json';
-const HUMAN_GUIDANCE = '.pairingbuddy/human-guidance.json';
+const TEST_CONFIG = statePath('.pairingbuddy/test-config.json');
+const HUMAN_GUIDANCE = statePath('.pairingbuddy/human-guidance.json');
 
 class StageHalted extends Error {}
 
@@ -161,7 +161,7 @@ async function untilReturned(call) {
   throw new StageHalted('step-failed');
 }
 
-const RUN_DIR = '.pairingbuddy/run';
+const RUN_DIR = statePath('.pairingbuddy/run');
 const artifactPathOf = (pbKey) => `${RUN_DIR}/task/artifacts/${pbKey}.json`;
 
 const SHARED_PATHS = { test_config: TEST_CONFIG, human_guidance: HUMAN_GUIDANCE };

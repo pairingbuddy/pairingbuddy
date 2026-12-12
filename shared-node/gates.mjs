@@ -15,7 +15,8 @@ import { isPassed } from "./gate-passed.mjs";
 import { flakyTestName } from "./flaky.mjs";
 import { forYou, plainName } from "./plain-names.mjs";
 import { HUMAN_STOPPED } from "./stop-codes.mjs";
-import { GitConfigRefused, gitConfigPath, readGitConfig } from "./gitconf.mjs";
+import { GitConfigRefused, gitConfigPath, readWorktreeGitConfig } from "./gitconf.mjs";
+import { planRootOf } from "./unit-worktree.mjs";
 import { isRefreshRun } from "./ledger.mjs";
 import { needsTestSelection } from "./stage-graph.mjs";
 import { readTestConfig, selectorAdvice } from "./test-run.mjs";
@@ -927,7 +928,7 @@ export function handDoneTasks(root) {
   if (typeof unit?.plan !== "string" || unit.plan === "" || typeof unit.unit !== "string") return [];
   let text;
   try {
-    text = readFileSync(join(root, unit.plan), "utf8");
+    text = readFileSync(join(planRootOf(root, unit.plan), unit.plan), "utf8");
   } catch {
     return [];
   }
@@ -1089,7 +1090,7 @@ export const redoDraft = (ledger, gates, reason) => reopenStage(voidPublish(ledg
 // What the human is shown at G:publish and what an approval binds to: HEAD, where the unit started and where the PR goes.
 export function publishFacts(root) {
   const subject = readPrSubject(root);
-  return { headSha: currentHead(root), base: subject.base, target: isRefreshSubject(root) ? subject.base : targetBranch(readGitConfig(root), subject) };
+  return { headSha: currentHead(root), base: subject.base, target: isRefreshSubject(root) ? subject.base : targetBranch(readWorktreeGitConfig(root), subject) };
 }
 
 // What an approval at G:publish binds to, from a human or from the auto policy: the commit, the body, the title and the labels, and where
