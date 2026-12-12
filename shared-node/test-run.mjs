@@ -2,6 +2,7 @@
 // split into words here and spawned with no shell, in a process group of its own. Node built-ins only.
 import { missingChecks } from "./check-detect.mjs";
 import { spawn } from "node:child_process";
+import { projectEnv } from "./child-env.mjs";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { constants } from "node:os";
@@ -470,9 +471,8 @@ function forwardSignals(pid) {
 export function runPlan({ runner, argv, timeoutMs: limit }, cwd) {
   return new Promise((resolve, reject) => {
     const started = Date.now();
-    // A pb started under node --test inherits NODE_TEST_CONTEXT, which turns a node --test child's report into data for a
-    // parent runner, so its output would name no test. The suite runs as it would at a prompt.
-    const { NODE_TEST_CONTEXT: _parent, ...env } = process.env;
+    // The suite runs as it would at a prompt: none of pb's own settings reach it (shared-node/child-env.mjs).
+    const env = projectEnv();
     const child = spawn(argv[0], argv.slice(1), { cwd, env, shell: false, detached: true, stdio: ["ignore", "pipe", "pipe"] });
     const tail = outputTail();
     const scanner = failureScanner();

@@ -68,7 +68,7 @@ import { PrLintRunRefused, listRepoLabels, prBodyPath, prLintPath, newestDraftKe
 import { PROPOSABLE, ProposalRefused, parsedValue, readProposals, valueAt, withValue, writeProposals } from "../shared-node/config-propose.mjs";
 import { APPROVAL_GATE, CONFIG_GATE, CONFIG_WAIT_LINE, TYPED_FALLBACKS, approvalQuestion, configQuestion } from "../shared-node/config-wait.mjs";
 import { MAX_TRIES } from "../shared-node/limits.mjs";
-import { JOB_ENV, isLongVerb, recordJobExit, runAsJob } from "../shared-node/long-job.mjs";
+import { isLongVerb, recordJobExit, runAsJob, takeJobEnv } from "../shared-node/long-job.mjs";
 import { changedSince, dirtyOids, treeRecord, withWritten, writtenDuring } from "../shared-node/leftovers.mjs";
 import { putAwayAtStart } from "../shared-node/attempt-start.mjs";
 import { appendCallResult, splitCall } from "../shared-node/call-results.mjs";
@@ -5381,7 +5381,7 @@ async function main(argv) {
     throw new UsageError(`unknown verb: ${argv.slice(0, 2).join(" ") || "(none)"}. Known: ${known.join(", ")}`);
   }
   const rest = argv.slice(name.split(" ").length);
-  const job = process.env[JOB_ENV] === undefined && isLongVerb(name, rest) ? jobScope(name) : null;
+  const job = !inJob && isLongVerb(name, rest) ? jobScope(name) : null;
   if (job !== null) return runJob(argv, job);
   const recovered = recoverQuestionsInUnit();
   const result = await runVerb(name, rest);
@@ -5460,8 +5460,13 @@ function isEntryPoint() {
   }
 }
 
+// Set once at start: this process is a job pb started, so it runs the verb itself and never starts another job.
+let inJob = false;
+
 if (isEntryPoint()) {
-  if (process.env[JOB_ENV] !== undefined) recordJobExit(process.env[JOB_ENV]);
+  const jobDone = takeJobEnv();
+  inJob = jobDone !== null;
+  if (inJob) recordJobExit(jobDone);
   const { key: callKey, words } = splitCall(process.argv.slice(2));
   if (callKey !== null) keepCall(callKey, words);
   try {

@@ -185,10 +185,23 @@ export async function runAsJob({ cli, root, words, scope, head, waitMs = DEFAULT
 }
 
 // In the job's own process: the exit code lands in the done file, which is what a caller waits for.
+// A folder gone by then (its caller cleared the job) has nobody to read the code: nothing is written, and the exit stays clean.
 export function recordJobExit(donePath) {
   process.on("exit", (code) => {
-    // Written aside and renamed, so a caller never reads a half-written code.
-    writeFileSync(`${donePath}.tmp`, String(code ?? process.exitCode ?? 0));
-    renameSync(`${donePath}.tmp`, donePath);
+    try {
+      // Written aside and renamed, so a caller never reads a half-written code.
+      writeFileSync(`${donePath}.tmp`, String(code ?? process.exitCode ?? 0));
+      renameSync(`${donePath}.tmp`, donePath);
+    } catch {
+      // No caller waits on a removed folder.
+    }
   });
+}
+
+// The job's own settings, read once at its start and taken out of the environment, so nothing the job starts (the suite,
+// a pb those tests run, a lint command) acts as this job. Returns the done path, or null when this process is no job.
+export function takeJobEnv(env = process.env) {
+  const done = env[JOB_ENV];
+  delete env[JOB_ENV];
+  return typeof done === "string" && done !== "" ? done : null;
 }
