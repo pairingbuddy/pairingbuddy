@@ -38,6 +38,7 @@ JS_TEST_FILES = [
     "tests/js/flaky-cli.test.mjs",
     "tests/js/relay-unread.test.mjs",
     "tests/js/pb-long-job.test.mjs",
+    "tests/js/job-env.test.mjs",
     "tests/js/runner-cut-off.test.mjs",
     "tests/js/snapshot-step.test.mjs",
     "tests/js/call-results.test.mjs",
