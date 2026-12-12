@@ -15,7 +15,7 @@ import { applyRenames } from "./test-renames.mjs";
 import { humanCommand } from "./verbs.mjs";
 
 // Under the Bash tool's 10-minute cap, so pb gets to record the timeout before the tool kills it.
-const DEFAULT_TIMEOUT_SECONDS = 540;
+export const DEFAULT_TIMEOUT_SECONDS = 540;
 const MAX_TIMEOUT_MS = 2 ** 31 - 1;
 const DEFAULT_FAILURE_EXIT_CODES = [1];
 const EXCERPT_BYTES = 8192;
