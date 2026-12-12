@@ -97,6 +97,11 @@ test("planning skill brainstorms in main context", () => {
   );
   assert.match(
     skill,
+    /^\d+\. Delete all `\.pairingbuddy\/plan\/\*\.json`[^\n]*\n(?:[\s\S]*\n)?\d+\. Load the `brainstorming` skill and run it in the main context/m,
+    "skills/planning/SKILL.md does not run the brainstorming step after the cleanup step that deletes the plan JSON",
+  );
+  assert.match(
+    skill,
     /^plan_requirements = _brainstorm_in_main\(/m,
     "skills/planning/SKILL.md does not brainstorm requirements through _brainstorm_in_main in its fresh plan flow",
   );
