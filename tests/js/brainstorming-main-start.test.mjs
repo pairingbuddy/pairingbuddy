@@ -51,7 +51,12 @@ test("brainstorming skill keeps the brainstorm requirements behaviour", () => {
 });
 
 test("brainstorm requirements agent file still exists", () => {
-  throw new Error("not implemented: brainstorm-agent-file-still-exists");
+  const path = join(ROOT, "agents", "brainstorm-requirements.md");
+
+  assert.ok(existsSync(path), "agents/brainstorm-requirements.md does not exist, so old callers lose the agent");
+  const frontmatter = /^---\n([\s\S]*?)\n---\n/.exec(readFileSync(path, "utf8"));
+  assert.ok(frontmatter, "agents/brainstorm-requirements.md has no frontmatter");
+  assert.match(frontmatter[1], /^name:\s*brainstorm-requirements\s*$/m, "the frontmatter does not name the agent brainstorm-requirements");
 });
 
 test("brainstorm requirements agent still registered", () => {
