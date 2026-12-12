@@ -110,7 +110,18 @@ test("planning skill brainstorms in main context", () => {
 });
 
 test("planning skill opens plan run after brainstorm", () => {
-  throw new Error("not implemented: planning-skill-opens-plan-run-after-brainstorm");
+  const skill = readFileSync(join(ROOT, "skills", "planning", "SKILL.md"), "utf8");
+
+  assert.match(
+    skill,
+    /^\d+\. Load the `brainstorming` skill and run it in the main context[^\n]*\n(?:[\s\S]*\n)?\d+\. Run `pb run open --kind plan`/m,
+    "skills/planning/SKILL.md does not have a step that runs `pb run open --kind plan` after the brainstorming step",
+  );
+  assert.match(
+    skill,
+    /^plan_requirements = _brainstorm_in_main\([^\n]*\n(?:[\s\S]*\n)?_open_plan_run\([^\n]*\n(?:[\s\S]*\n)?plan_architecture = solidify_architecture\(plan_requirements, plan_config\)\n\n# Phase 3/m,
+    "skills/planning/SKILL.md does not open the plan run through _open_plan_run between the brainstorm and the architecture step of its fresh plan flow",
+  );
 });
 
 test("plan command points to main context start", () => {
