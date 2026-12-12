@@ -1331,15 +1331,15 @@ const fixArtifactPathOf = (key) => `.pairingbuddy/run/task/artifacts/${key}.json
 // Returns { outcome, key }; red, lint-failed, rejected, repeated and kept also return the fix's approach, rejected also returns the verdict, and kept in artifact mode also returns the kept artifact's path and the fix's return (the artifact itself).
 // A kept outcome is checked (checked: true) when a check passed it: the checker said better, or the lint passed a lint group. A kept fix that committed nothing is not checked: it changed nothing, so it answered nothing.
 // Outcomes:
-//   'failed': no fix returned, the checkpoint was refused for a reason other than red tests, the lint (fix.lint) printed no verdict, or the checker gave no verdict (null); nothing is rolled back and the loop stops.
+//   'unjudged': nothing pb or a checker could judge came back: no fix returned in artifact mode, the checkpoint was refused for a reason other than red tests, the lint (fix.lint) printed no verdict, or the checker gave no verdict twice. The fix is set aside with rollback --unjudged and the group is tried again, like any rolled-back fix: the course check is no guarantee, so it never stops the stage (live T8a, 2026-12-12).
 //   'red': the tests failed, so the fix is rolled back (code mode only: artifact mode has no checkpoint, so it never goes red).
 //   'hook-refused': the repo's commit hook refused the fix's commit (code mode only), so it is rolled back as red is, its note the hook's output.
 //   'kept': the checker found it better, or (fix.lint, a LINT_LENS group) the lint passed, with no checker; in artifact mode the kept artifact becomes the next group's `before`.
 //   'lint-failed' (artifact mode with fix.lint only): the lint ran and reported ok false, so the redraft is rolled back without a checker.
 //   'rejected': any other verdict, rolled back.
-//   'relay-lost': pb never answered the checkpoint, so pb rolls the fix back from its own ledger and a fresh fix is tried; a rollback pb refuses (it never ran the fix) ends the loop with step-failed.
+//   'relay-lost': pb never answered the checkpoint, so pb sets the fix aside unjudged from its own ledger and a fresh fix is tried.
 //   'repeated': the fix's approach equals (once normalized) one of attempt.rejectedApproaches; refused before any checkpoint or checker, rolled back.
-// (fixLoop also stops with step-failed when a rollback is refused.)
+// A rollback pb refuses leaves that group as is, its findings for the human at G:task-end, and the next group runs.
 async function fixGroup(config, attempt, spent) {
   const { group, fixAttempt, notes, failedAttempts, before, artifactMode, retry, mustChangeApproach, rejectedApproaches = [] } = attempt;
   const fix = config.fix;
@@ -1370,7 +1370,7 @@ async function fixGroup(config, attempt, spent) {
   });
   // A fixer that came back with nothing may still have written its return file, which is what pb reads: in code mode its
   // checkpoint judges it, and a missing return is refused like any other, so the group is rolled back and tried again.
-  if (fixed === null && artifactMode) return { outcome: 'failed', key };
+  if (fixed === null && artifactMode) return { outcome: 'unjudged', key, why: 'the fix came back with nothing' };
   // What the fix said blocks it: a doubt in ambiguity. Two rolled-back attempts that each say one leave the group as is.
   const blocker = typeof fixed?.ambiguity === 'string' ? fixed.ambiguity.trim() : '';
   const approach = fixed?.approach;
@@ -1384,7 +1384,7 @@ async function fixGroup(config, attempt, spent) {
     if (relay.cli_exit_code !== 0 && TESTS_FAILED.test(relay.cli_output ?? '')) return { blocker, outcome: 'red', key, approach };
     if (relay.cli_exit_code !== 0 && HOOK_REFUSED.test(relay.cli_output ?? '')) return { blocker, outcome: 'hook-refused', key, approach };
     if (relay.cli_exit_code !== 0 && RETURN_REFUSED.test(relay.cli_output ?? '')) return { blocker, outcome: 'return-refused', key, approach };
-    if (relay.cli_exit_code !== 0) return { blocker, outcome: 'failed', key };
+    if (relay.cli_exit_code !== 0) return { blocker, outcome: 'unjudged', key, approach, why: `pb refused the fix's checkpoint: ${(relay.cli_output ?? '').trim().replace(/^pb: /, '')}` };
     // No commit means fix.diff is stale (pb only accepts a no-change fix that says why: in no_change_reason, or as a doubt in ambiguity, which reaches the human), so skip the checker.
     if (pbDoc(relay)?.committed === false) return { blocker, outcome: 'kept', key, approach, checked: false };
   }
@@ -1392,14 +1392,20 @@ async function fixGroup(config, attempt, spent) {
     spent.count += 1;
     const { result: lintRelay } = await runCommands(config.stage, ['pr lint'], { item: group.id, round });
     const lintReport = lintReportOf(lintRelay);
-    if (lintReport === null) return { blocker, outcome: 'failed', key };
+    if (lintReport === null) return { blocker, outcome: 'unjudged', key, approach, why: 'the PR lint printed no verdict' };
     if (!lintReport.ok) return { blocker, outcome: 'lint-failed', key, approach };
     if (group.lens === LINT_LENS) return { blocker, outcome: 'kept', key, approach, checked: true, artifact: fixArtifactPathOf(key), final: fixed };
   }
   spent.count += 1;
   const diff = artifactMode ? { before, after: fixArtifactPathOf(key) } : { fix_diff: FIX_DIFF_PATH };
-  const verdict = await courseCheck({ stage: config.stage, attempt: config.attempt, group, fixAttempt, rollbacks: failedAttempts + (attempt.lintMisses ?? 0), diff, schema: config.checkSchema });
-  if (verdict === null) return { blocker, outcome: 'failed', key };
+  const check = () => courseCheck({ stage: config.stage, attempt: config.attempt, group, fixAttempt, rollbacks: failedAttempts + (attempt.lintMisses ?? 0), diff, schema: config.checkSchema });
+  // A checker that gave no usable verdict is asked once more, of a fresh agent; twice without one, the fix is unjudged.
+  let verdict = await check();
+  if (verdict === null) {
+    spent.count += 1;
+    verdict = await check();
+  }
+  if (verdict === null) return { blocker, outcome: 'unjudged', key, approach, why: 'the course checker gave no usable verdict, twice' };
   // A committed fix that answered part of a group of several findings and missed one (the checker names it) is kept: its
   // tests passed and its work stands. Rolling it back threw away good fixes (live, 2026-12-08). The retry gets the missed one.
   if (verdict.verdict !== 'better' && partialFix(verdict, group, artifactMode)) return { blocker, outcome: 'partial', key, verdict, approach };
@@ -1411,10 +1417,10 @@ async function fixGroup(config, attempt, spent) {
 const partialFix = (verdict, group, artifactMode) => !artifactMode && verdict.mistake === 'missed-finding' && group.findings.length > 1 && group.findings.some((finding) => finding.id === verdict.finding_id);
 
 // Returns { ok: false } when the rollback was refused (a refusal that only says there is nothing to undo is ok, with nothing printed), else { ok: true, printed } with the JSON pb printed. The rollback runner's item is `<group>-rollback`: the checkpoint runner of the same attempt already holds item <group> in round fixAttemptRound(fixAttempt), and the retry's checkpoint holds <group> in the next round, so no round of item <group> is free.
-async function rollbackGroup(config, { group, fixAttempt, artifactMode }, fixKey, spent) {
+async function rollbackGroup(config, { group, fixAttempt, artifactMode }, fixKey, spent, { unjudged = false } = {}) {
   spent.count += 1;
-  const { result } = await runCommands(config.stage, [`rollback ${artifactMode ? '--artifact ' : ''}--from ${fixKey}`], { item: `${group.id}-rollback`, round: fixAttemptRound(fixAttempt) });
-  if (result.cli_exit_code !== 0) return NOTHING_TO_ROLL_BACK.test(result.cli_output ?? '') ? { ok: true, printed: null } : { ok: false };
+  const { result } = await runCommands(config.stage, [`rollback ${artifactMode ? '--artifact ' : ''}${unjudged ? '--unjudged ' : ''}--from ${fixKey}`], { item: `${group.id}-rollback`, round: fixAttemptRound(fixAttempt) });
+  if (result.cli_exit_code !== 0) return NOTHING_TO_ROLL_BACK.test(result.cli_output ?? '') ? { ok: true, printed: null } : { ok: false, why: (result.cli_output ?? '').trim().replace(/^pb: /, '') || 'pb never answered' };
   return { ok: true, printed: pbDoc(result) };
 }
 
@@ -1424,7 +1430,7 @@ function mistakeKeysOf(outcome, group, verdict) {
   if (outcome === 'lint-failed') return group.findings.map((finding) => mistakeKey(finding, 'lint-failed'));
   if (outcome === 'hook-refused') return group.findings.map((finding) => mistakeKey(finding, 'hook-refused'));
   if (outcome === 'return-refused') return group.findings.map((finding) => mistakeKey(finding, 'return-refused'));
-  if (outcome === 'relay-lost') return [];
+  if (outcome === 'relay-lost' || outcome === 'unjudged') return [];
   const finding = group.findings.find((f) => f.id === verdict.finding_id);
   return [mistakeKey(finding, verdict.mistake)];
 }
@@ -1461,13 +1467,12 @@ async function fixLoop(config, survivors, budget = Infinity) {
       if (budget - spent.count < attemptAgents(artifactMode)) return stop('agent-budget');
       attempts += 1;
       const attempt = { group: current, fixAttempt: attempts, notes: retry ? lessons : [], retry, mustChangeApproach, rejectedApproaches, failedAttempts, lintMisses, before, artifactMode };
-      const { outcome, key, artifact, verdict, approach, checked, final: kept, blocker = '' } = await fixGroup(config, attempt, spent);
+      const { outcome, key, artifact, verdict, approach, checked, final: kept, blocker = '', why } = await fixGroup(config, attempt, spent);
       if (outcome === 'kept') {
         if (checked) keptLenses.push(group.lens);
         if (artifactMode) [before, final] = [artifact, kept];
         break;
       }
-      if (outcome === 'failed') return stop('step-failed');
       if (outcome === 'partial') {
         failedAttempts += 1;
         if (typeof verdict.what_went_wrong === 'string' && verdict.what_went_wrong !== '') lessons.push(verdict.what_went_wrong);
@@ -1477,8 +1482,14 @@ async function fixLoop(config, survivors, budget = Infinity) {
         if (capped) break;
         continue;
       }
-      const rollback = await rollbackGroup(config, attempt, key, spent);
-      if (!rollback.ok) return stop('step-failed');
+      const rollback = await rollbackGroup(config, attempt, key, spent, { unjudged: outcome === 'unjudged' || outcome === 'relay-lost' });
+      // A rollback pb refuses is no reason to stop the stage: this group's findings are left as is, for the human at
+      // G:task-end, and the next group runs.
+      if (!rollback.ok) {
+        lessons.push(`${group.id}: pb refused to set its fix aside (${rollback.why}), so its findings are left as is`);
+        break;
+      }
+      if (outcome === 'unjudged') lessons.push(`${group.id}: ${why}, so the fix was set aside unjudged`);
       const printed = rollback.printed;
       if (outcome === 'lint-failed') {
         lintMisses += 1;
@@ -1806,10 +1817,12 @@ const STILL_RUNNING_LINE = /^pb: still running: /m;
 // How often one runner call is run again: with pb's 9-minute wait, well over an hour of one suite.
 const MAX_CUT_OFFS = 8;
 
-// The index of the command to run again, or -1 when pb answered the call to its end or refused it.
+// The index of the command to run again, or -1 when pb answered the call to its end or refused it. A still-running answer
+// that counts more commands than the call held resumes at its last command, never past its end: an empty call runs
+// nothing and reads as a step with nothing usable (live T8a, 2026-12-12).
 function resumeAt(relay, count) {
   const ran = pbRan(relay);
-  if (ran > 0 && relay.cli_exit_code === STILL_RUNNING_EXIT && STILL_RUNNING_LINE.test(relay.cli_output ?? '')) return ran - 1;
+  if (ran > 0 && relay.cli_exit_code === STILL_RUNNING_EXIT && STILL_RUNNING_LINE.test(relay.cli_output ?? '')) return Math.min(ran, count) - 1;
   if (ran < count && (ran === 0 || relay.cli_exit_code === 0)) return ran;
   return -1;
 }

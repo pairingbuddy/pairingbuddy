@@ -90,6 +90,9 @@ own build each check caused, by the PR that fixed them.
 | a RED that changed nothing | — | F | #146 | kept as the step's own definition, and stands when the test is already written in its file |
 | a RED not failing, a GREEN not passing, failing for the wrong reason | — | F | — | kept as the step's own definition: feedback to the next try |
 | a commit on the branch that no task recorded refuses `pb publish` (`unrecordedCommits`) | — | F | 18 h at T11w's publish | removed: listed as `outsideTasks`; the full suite on HEAD, the leak scan and G:publish already cover it |
+| a review fix nothing could judge stops the stage (`step-failed`: no course-checker verdict, a checkpoint refused for no stated cause, no lint verdict, a checkpoint pb never answered) | — | F | T8a safety net, 2026-12-12 | routed: the checker is asked once more of a fresh agent; then the fix is set aside with `pb rollback --unjudged` and the group is tried again, up to the cap; its findings left as is go to G:task-end (H4) |
+| a rollback pb refuses stops the stage (`step-failed`) | — | F | — | removed: that group's findings are left as is for G:task-end, with the reason in the stage's lessons, and the next group runs |
+| a command the runner ran again after "still running" counted as a second command | — | F | T8a safety net, 2026-12-12 (an empty call, read as nothing usable) | removed: the same words waited on again are one command (`commandAnswers`), and a call is never resumed past its end |
 
 ## The unit end
 
@@ -121,6 +124,8 @@ each state, `pb status --action` reads it before any gate or publish, and it nev
 | a cut-off call ending its suite job with it (the job a descendant of the caller; EPERM on the runner's group) | S | S | 2026-12-12 (pb's own `pb test --full`) | removed: the job starts through a launcher that exits at once, so it is no descendant of the call; a group macOS will not signal counts as gone |
 | pb's job settings reaching the project's tests (`PB_JOB_DONE`) | S | S | 2026-12-12 | removed: a job takes its settings out of the environment, and no project command gets pb's private settings (`shared-node/child-env.mjs`) |
 | the status loop on a refused publish | — | F | 18 h at T11w | removed (#157): status names the refusal and its route |
+| a base merge or restack that conflicts is aborted and handed to the session to merge by hand | — | F | 2026-12-12 (T11w, and every restack of a parked child) | routed: pb merges with the conflicts marked, commits that on the local branch (nothing pushed) and records `unit.mergeConflicts`; `pb plan next` puts `Mend <k> in <unit>: resolve the conflicts ...` first among the unit's tasks; after 2 such tasks the conflicts are the human's decision, and the unit is parked like any other so the build goes on |
+| `pb publish` with conflict markers left from a base merge | H3 | H | — | new: refuses; status names the task that resolves them |
 
 `tests/js/soak.test.mjs` replays each of these at the unit end; 7 of its 9 unit-end cases fail on 735dd29.
 
@@ -163,7 +168,8 @@ git for it, and `pb status --action` and the Stop hook say what it decides:
 
 `tests/js/soak.test.mjs` replays the night: three stacked units built with no human, each parked at G:publish with nothing
 pushed; then all three approved and published parents first; then a rework of the first, which restacks the other two.
-These three cases fail on ca8e11e.
+These three cases fail on ca8e11e. A fourth: a rework of the first unit that conflicts with the second, which a task in the
+second resolves; the night still ends at the human's queue.
 
 ## Counts
 
@@ -171,7 +177,7 @@ These three cases fail on ca8e11e.
 |---|---|---|---|---|
 | H | 16 | 16: five stop as a decision for the human, the rest refuse or ask at a gate | — | — |
 | S | 9 | 9: two are the human's decision, the rest pb unable to go on | — | — |
-| F | 25 | 0 stop the run | 12 | 13 |
+| F | 29 | 0 stop the run | 15 | 14 |
 
 ## How it is tested
 

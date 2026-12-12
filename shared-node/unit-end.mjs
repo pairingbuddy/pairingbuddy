@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { publishVoidReason } from "./gates.mjs";
-import { unitPlanStep } from "./next-unit.mjs";
+import { unitPlanStep, unitPlanTasks } from "./next-unit.mjs";
 import { answeredQuestions } from "./questions.mjs";
 import { pbCommand } from "./verbs.mjs";
 
@@ -100,6 +100,68 @@ export function mendTask(unitName, k, { head, failing }) {
 
 export const mendCount = (titles) => titles.filter((title) => MEND_TITLE.test(title)).length;
 
+// ---------- conflicts a base merge left marked ----------
+// A base merge or a restack git cannot settle is never left to the human (2026-12-12): pb merges with the conflicts
+// marked in their files, commits that on the unit's local branch, and records them in unit.mergeConflicts as
+// { sha, target, files }. The unit's next task resolves them, and pb publish refuses while any marker is left.
+
+const CONFLICT_MARKER = /^(?:<<<<<<< |>>>>>>> )/m;
+// How many tasks try to resolve one merge's conflicts before the human decides.
+export const CONFLICT_TASKS = 2;
+
+function stillMarked(root, file) {
+  try {
+    return CONFLICT_MARKER.test(readFileSync(join(root, file), "utf8"));
+  } catch {
+    return false;
+  }
+}
+
+// Each recorded merge whose files still hold a conflict marker, with only those files; [] when every one is resolved.
+export function conflictsLeft(root, unit) {
+  return (Array.isArray(unit?.mergeConflicts) ? unit.mergeConflicts : [])
+    .map((merge) => ({ ...merge, files: (merge.files ?? []).filter((file) => stillMarked(root, file)) }))
+    .filter((merge) => merge.files.length > 0);
+}
+
+export const conflictFilesLeft = (root, unit) => [...new Set(conflictsLeft(root, unit).flatMap(({ files }) => files))];
+
+const conflictSuffix = (merge) => `left at ${short(merge.sha)}`;
+
+// The task that resolves a merge's marked conflicts, as the suite's mend task is written.
+export function conflictMendTask(unitName, k, merge) {
+  const title = `Mend ${k} in ${String(unitName).replace(/\s+/g, " ").trim()}: resolve the conflicts the merge of ${merge.target} ${conflictSuffix(merge)}`;
+  const text = [
+    `- [ ] **${title}**`,
+    "",
+    `  **Goal:** The merge of ${merge.target} into the unit (${short(merge.sha)}) left conflicts git could not settle, marked in their files. Resolve each one so the unit keeps both its own change and what ${merge.target} brought in.`,
+    "",
+    `  **Files with conflict markers:** ${merge.files.join(", ")}.`,
+    "",
+    "  **Acceptance criteria:**",
+    "  - No conflict marker (<<<<<<<, =======, >>>>>>>) is left in those files.",
+    "  - The full suite passes.",
+    "",
+  ].join("\n");
+  return { title, text };
+}
+
+// The merge whose conflicts need a task now: the first still marked with no open task for it and fewer than
+// CONFLICT_TASKS tasks tried, or null. `titles` are the unit's task titles; `ticked` says whether one is done.
+export function conflictNeedingTask(root, unit, tasks) {
+  for (const merge of conflictsLeft(root, unit)) {
+    const mine = tasks.filter(({ title }) => title.endsWith(conflictSuffix(merge)));
+    if (mine.some(({ checked }) => !checked)) return null;
+    if (mine.length < CONFLICT_TASKS) return merge;
+  }
+  return null;
+}
+
+// Conflicts still marked after CONFLICT_TASKS tasks tried them: the human's to resolve.
+export function conflictsPastTasks(root, unit, tasks) {
+  return conflictsLeft(root, unit).filter((merge) => tasks.filter(({ title, checked }) => checked && title.endsWith(conflictSuffix(merge))).length >= CONFLICT_TASKS);
+}
+
 const planNextOf = (unit) => (typeof unit?.plan === "string" && unit.plan !== "" ? pbCommand(`plan next ${unit.plan}`) : null);
 
 // What the session does next in a publish run nothing runs in, when the unit is not ready to go out; null when it is, and
@@ -113,6 +175,14 @@ export function unitEndRoute(root, ledger) {
   }
   const planNext = planNextOf(unit);
   if (baseMoved(root, unit)) return `The unit's base ${unit.base} has moved on since the unit last took it in, so the unit is not ready to publish. Run ${pbCommand("unit status")}: it brings the base in when nothing stands in the way, runs the full suite and records it. Then run ${pbCommand("status --action")} again.`;
+  const marked = conflictsLeft(root, unit);
+  if (marked.length > 0) {
+    const tasks = unitPlanTasks(root, unit);
+    const past = conflictsPastTasks(root, unit, tasks);
+    const files = [...new Set(marked.flatMap(({ files: f }) => f))].join(", ");
+    if (past.length > 0 || planNext === null) return `The unit's merge of its base left conflicts still marked in ${files}${past.length > 0 ? `, after ${CONFLICT_TASKS} tasks tried to resolve them` : ""}, so the unit is not ready to publish and the human decides. Tell the human in plain words and end the turn; once the markers are gone, run ${pbCommand("status --action")} again.`;
+    return `The unit's merge of its base left conflicts marked in ${files}, so the unit is not ready to publish. Run ${planNext}: it adds a task to the unit that resolves them, ends this publish run and names that task; open its run as it says.`;
+  }
   const answered = answeredQuestions(unit);
   if (answered.length > 0) {
     const how = planNext === null ? `settle each with ${pbCommand("question settle <n> --keep")}` : `run ${planNext}: it lists the answers to settle (${pbCommand("question settle <n> --rework")} when the answer means work already done must change, else --keep), and once they are settled it ends this publish run and names the next task, if there is one`;

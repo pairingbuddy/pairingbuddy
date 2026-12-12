@@ -12,6 +12,8 @@ import { entryFacts, parkedEntries } from "./parked.mjs";
 import { parsePlan, planStep, stepPastHuman } from "./plan.mjs";
 import { dependencyChainOf } from "./stack.mjs";
 import { isStageActive } from "./stages.mjs";
+import { unitPlanTasks } from "./next-unit.mjs";
+import { CONFLICT_TASKS, conflictsPastTasks } from "./unit-end.mjs";
 import { pbCommand } from "./verbs.mjs";
 
 const jsonOr = (path, fallback) => {
@@ -69,7 +71,10 @@ export function parkingFacts(root, ledger) {
   if (entries.length === 0 && unitFile === null) return null;
   const plan = unitFile?.plan ?? entries.at(-1)?.plan;
   const units = planUnits(root, plan);
-  const wait = unitFile === null && ledger === null ? null : waitOf(ledger, unitFile, units);
+  const waited = unitFile === null && ledger === null ? null : waitOf(ledger, unitFile, units);
+  // Conflicts a base merge left marked, still there after the tasks that tried them, are the human's decision.
+  const unresolved = waited !== null && waited.busy !== true && unitFile !== null && conflictsPastTasks(root, unitFile, unitPlanTasks(root, unitFile)).length > 0;
+  const wait = unresolved ? { kind: "decision", why: `its base merge left conflicts marked that ${CONFLICT_TASKS} tasks could not resolve` } : waited;
   const active = wait === null ? null : { unit: unitFile?.unit ?? null, kind: wait.kind, busy: wait.busy === true, waiting: wait.why !== undefined, why: wait.why, approved: wait.approved === true };
   const facts = entries.map((entry) => ({ ...entryFacts(root, entry, units), why: entry.why }));
   const parkedNames = [...facts.map(({ unit }) => unit), ...(active?.waiting && active.unit ? [active.unit] : [])];

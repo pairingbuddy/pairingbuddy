@@ -84,13 +84,17 @@ export function isKey(text) {
   }
 }
 
-// The words after "pb rollback": an optional --artifact, then --from <key>, exactly two words. Returns the form and key,
-// or null for any other shape, so pb and the gate accept exactly the same commands.
+// The words after "pb rollback": an optional --artifact, an optional --unjudged (nothing could judge the fix, so it needs
+// no verdict and no red run), then --from <key>, in that order. Returns the form and key, or null for any other shape, so
+// pb and the gate accept exactly the same commands.
 export function parseRollbackArgs(args) {
-  const artifactForm = args[0] === "--artifact";
-  const rest = artifactForm ? args.slice(1) : args;
+  let rest = args;
+  const artifactForm = rest[0] === "--artifact";
+  if (artifactForm) rest = rest.slice(1);
+  const unjudged = rest[0] === "--unjudged";
+  if (unjudged) rest = rest.slice(1);
   if (rest.length !== 2 || rest[0] !== "--from" || !isKey(rest[1])) return null;
-  return { artifactForm, key: rest[1] };
+  return { artifactForm, unjudged, key: rest[1] };
 }
 
 export const isCheckpointCall = (step, key) => Object.hasOwn(STEPS, step) && STEPS[step].verb === undefined && isKey(key);

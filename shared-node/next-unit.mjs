@@ -56,6 +56,17 @@ function planStepFor(root, plan, openUnit) {
   return problems.length > 0 ? null : planStep(units, { plan, openUnit, parked: parkedUnitNames(root) });
 }
 
+// The open unit's tasks in its plan, as { title, checked }; [] with no plan inside the repo, or one that does not read.
+export function unitPlanTasks(root, unitFile) {
+  if (!inRepo(unitFile?.plan)) return [];
+  try {
+    const { units } = parsePlan(readFileSync(join(root, unitFile.plan), "utf8"));
+    return (units.find(({ unit }) => unit === unitFile.unit)?.tasks ?? []).map(({ title, checked }) => ({ title, checked }));
+  } catch {
+    return [];
+  }
+}
+
 // The plan's step for an open unit, or null when the unit names no plan inside the repo or the plan does not read.
 export const unitPlanStep = (root, unitFile) => (inRepo(unitFile?.plan) ? planStepFor(root, unitFile.plan, unitFile) : null);
 

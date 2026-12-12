@@ -74,7 +74,7 @@ import { isLongVerb, recordJobExit, runAsJob, takeJobEnv } from "../shared-node/
 import { changedSince, dirtyOids, treeRecord, withWritten, writtenDuring } from "../shared-node/leftovers.mjs";
 import { putAwayAtStart } from "../shared-node/attempt-start.mjs";
 import { appendCallResult, splitCall } from "../shared-node/call-results.mjs";
-import { PUBLISH_RUN_FILES, failedSuiteNeedingTask, mendCount, mendTask } from "../shared-node/unit-end.mjs";
+import { PUBLISH_RUN_FILES, conflictFilesLeft, conflictMendTask, conflictNeedingTask, failedSuiteNeedingTask, mendCount, mendTask } from "../shared-node/unit-end.mjs";
 import { VERB_CLASSES, ensureShim, humanCommand, isHelpLine, matchVerb, pbCommand, shaMismatchRemedy, typedCommand } from "../shared-node/verbs.mjs";
 
 export { KINDS };
@@ -82,7 +82,7 @@ const RUN_OPEN_KINDS = KINDS.filter((k) => k !== "refresh");
 
 // The one line each verb's usage error names, and what pb --help and pb <verb> --help print, so the two never drift.
 export const USAGE = {
-  rollback: "pb rollback --from <key> | pb rollback --artifact --from <key>",
+  rollback: "pb rollback [--artifact] [--unjudged] --from <key>",
   snapshot: "pb snapshot [--cycle <test_id>]",
   "unit open": "pb unit open --type <type> --slug <slug> [--branch <name>] [--plan <plan.md>]",
   "unit fix": "pb unit fix (with the pull request's branch checked out)",
@@ -3551,6 +3551,8 @@ function planNext(args) {
     let open = openRunOf(root);
     // A publish run nothing runs in holds no task: the unit waits there, and gives way when it needs one.
     const idlePublish = open?.kind === "publish" && branchHoldingRun(root) === null;
+    // Conflicts a base merge left marked get the unit's next task, before anything else the unit has to do.
+    if ((open === null || idlePublish) && addConflictMendTask(root)) ({ context, next, stop } = planStepOf(plan));
     const answered = open === null || idlePublish ? answersToSettle(root) : [];
     // A unit nobody opened yet whose first task is a [HUMAN] task waits in the human's queue while a later unit that does
     // not depend on it is built: waiting on the human never stops the work.
@@ -3598,6 +3600,21 @@ function addMendTask(root, open) {
   const titles = parsePlan(text).units.find((u) => u.unit === unit.unit)?.tasks.map(({ title }) => title) ?? [];
   if (titles.some((t) => t.endsWith(`fails at HEAD ${failed.head.slice(0, 7)}`))) return false;
   const { text: taskText } = mendTask(unit.unit, mendCount(titles) + 1, failed);
+  writeFileSync(planPath, insertTaskInUnit(text, unit.unit, taskText));
+  return true;
+}
+
+// The task that resolves conflicts a base merge left marked, put first among the unit's tasks still to do, once per merge
+// until CONFLICT_TASKS tried. True when a task was added.
+function addConflictMendTask(root) {
+  const unit = readOpenUnit(root);
+  if (unit === null || typeof unit.plan !== "string" || unit.plan === "") return false;
+  const planPath = join(root, unit.plan);
+  const text = readFileSync(planPath, "utf8");
+  const tasks = parsePlan(text).units.find((u) => u.unit === unit.unit)?.tasks ?? [];
+  const merge = conflictNeedingTask(root, unit, tasks);
+  if (merge === null) return false;
+  const { text: taskText } = conflictMendTask(unit.unit, mendCount(tasks.map(({ title }) => title)) + 1, merge);
   writeFileSync(planPath, insertTaskInUnit(text, unit.unit, taskText));
   return true;
 }
@@ -3906,6 +3923,8 @@ function publish(args) {
   if (!isPublishRun(ledger)) throw new Refusal(`pb publish needs a publish run, and the open run is a ${ledger.kind} run. Nothing was touched: end the task with ${pbCommand("task end")}, then open the publish run with ${pbCommand("run open --kind publish")}`);
   if (publishApproval(ledger) === "keep-local") return finishKeptLocal(root, ledger);
   const unit = readUnitOrRefuse(root);
+  const marked = conflictFilesLeft(root, unit);
+  if (marked.length > 0) throw new Refusal(`not published: conflict markers are left in ${marked.join(", ")} from a base merge, and a branch never goes out with them. Nothing was pushed or opened: run ${pbCommand("status --action")}, which names the task that resolves them`);
   if (unit.stackedOn?.local === true) throw new Refusal(`not published: ${unit.branch} stacks on ${unit.stackedOn.unit}'s branch ${unit.stackedOn.branch}, and ${unit.stackedOn.unit} is not published yet: pb publishes it first, so a unit never goes out before the one it stacks on. Nothing was pushed or opened: run ${pbCommand("status --action")}`);
   // Its PR: line is written once the PR is open, so a plan pb cannot write is refused before anything is pushed.
   if (typeof unit.plan === "string" && unit.plan !== "") checkedPlanFile(root, unit.plan);
@@ -4373,13 +4392,17 @@ async function unitStatus() {
   return withUnitStatusMark(root, () => reconcileUnit(root, unit));
 }
 
-async function reconcileUnit(root, unit) {
+async function reconcileUnit(root, unitBefore) {
   const gitConfig = loadGitConfigOrRefuse(root);
-  const result0 = rebasedWhenItCan(root, unit, gitConfig, baseStatusFor(root, unit, gitConfig));
+  const result0 = rebasedWhenItCan(root, unitBefore, gitConfig, baseStatusFor(root, unitBefore, gitConfig));
+  // A merge that left conflicts marked recorded them in unit.json: carry that record on.
+  const unit = { ...unitBefore, ...(readUnitOrRefuse(root).mergeConflicts ? { mergeConflicts: readUnitOrRefuse(root).mergeConflicts } : {}) };
+  const marked = conflictFilesLeft(root, unit);
+  const left = marked.length > 0 ? { conflictsLeft: marked, next: `the conflicts are marked in ${marked.join(", ")}: ${pbCommand("plan next")} adds a task to the unit that resolves them` } : {};
   refuseRebaseNeeded(unit, result0);
   if (result0.status === "current") {
     const adopted = adoptHumanCommits(root, unit);
-    return { ok: true, status: "current", base: unit.base, baseSha: unit.baseSha, ...(adopted.length > 0 && { adopted }) };
+    return { ok: true, status: "current", base: unit.base, baseSha: unit.baseSha, ...(adopted.length > 0 && { adopted }), ...left };
   }
   const result = result0.fixRebased ? { ...result0, baseSha: rebasedPrHead(root, unit, result0.fixBase) } : result0;
   const hasTasks = unit.tasks.length > 0;
@@ -4388,11 +4411,12 @@ async function reconcileUnit(root, unit) {
   const suite = hasTasks || result.fixRebased ? await rebaseSuiteOf(root, unit) : null;
   const rebaseSuite = suite === null ? {} : { rebaseSuite: suite.rebaseSuite };
   writeJsonAtomic(unitPathOf(root), { ...reconciledUnit(unitAfterRemap, result), ...rebaseSuite });
-  // The failed run is evidence, so it lands in the unit before the refusal.
-  if (suite !== null && !suite.rebaseSuite.passed) {
+  // The failed run is evidence, so it lands in the unit before the refusal. Conflicts left marked are no refusal: the
+  // suite fails on them until the task that resolves them has run.
+  if (suite !== null && !suite.rebaseSuite.passed && marked.length === 0) {
     throw new Refusal(`the full suite failed at HEAD ${suite.rebaseSuite.head.slice(0, 7)} after the rebase. pb publish refuses until a full suite passes at HEAD; ${pbCommand("status --action")} names the way on. ${suite.text}`);
   }
-  return { ok: true, status: "reconciled", base: result.base, baseSha: result.baseSha, unstack: result.unstack, ...rebaseSuite, ...(adopted.length > 0 && { adopted }) };
+  return { ok: true, status: "reconciled", base: result.base, baseSha: result.baseSha, unstack: result.unstack, ...rebaseSuite, ...(adopted.length > 0 && { adopted }), ...left };
 }
 
 // With no run open, the commits past the base the unit has not recorded were made by a human between runs: they join the
@@ -4436,8 +4460,8 @@ function rebasedWhenItCan(root, unit, gitConfig, result) {
 }
 
 // git rebase --onto the base's remote tip; a branch that has already merged its base is brought up by another merge, since
-// a rebase would replay the merged work. Either one that stops on a conflict is aborted, so the branch is as it was, and
-// the refusal names the conflicting files and the way through.
+// a rebase would replay the merged work. One that stops on a conflict is aborted, and the base is merged in with the
+// conflicts left marked (mergeLeavingConflicts): never a manual merge for the session or the human.
 function rebaseOntoBase(root, unit, gitConfig, result) {
   const target = unit.stackedOn?.local === true ? result.base : `${gitConfig.remote}/${result.base}`;
   const merging = (tryGit(root, ["rev-list", "--merges", "--first-parent", `${unit.baseSha}..HEAD`]) ?? "") !== "";
@@ -4445,10 +4469,28 @@ function rebaseOntoBase(root, unit, gitConfig, result) {
   const argv = merging ? ["merge", "--no-edit", target] : ["rebase", "--onto", target, result.from, unit.branch];
   const done = spawnSync("git", argv, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   if (done.status === 0) return;
-  const conflicts = (tryGit(root, ["diff", "--name-only", "--diff-filter=U"]) ?? "").split("\n").filter(Boolean);
   spawnSync("git", [how, "--abort"], { cwd: root, stdio: "ignore" });
-  const where = conflicts.length > 0 ? `these files conflict: ${conflicts.join(", ")}` : (done.stderr || done.stdout).trim().split("\n").at(-1);
-  throw new Refusal(`the ${how} of ${unit.branch} ${merging ? "with" : "onto"} ${target} stopped on a conflict, so it was aborted and the branch is as it was; ${where}. To go on: run git merge ${target}, resolve those files, commit the merge, then run ${pbCommand("unit status")}; G:publish shows you what was resolved`);
+  mergeLeavingConflicts(root, unit, target, (done.stderr || done.stdout).trim().split("\n").at(-1));
+}
+
+// A base merge or a restack git cannot settle is never left to a person (2026-12-12): pb merges the target in with the
+// conflicts marked in their files, commits that merge on the unit's local branch (nothing is pushed; the repo's commit
+// hook is skipped for this one commit, since its files hold markers on purpose), and records them in unit.mergeConflicts.
+// pb plan next then adds a task that resolves them through the normal task path, and pb publish refuses while any marker
+// is left. A merge that fails with no conflicting file is aborted and refused, as git gives no files to resolve.
+function mergeLeavingConflicts(root, unit, target, why) {
+  const merged = spawnSync("git", ["merge", "--no-ff", "--no-edit", target], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  if (merged.status === 0) return;
+  const files = (tryGit(root, ["diff", "--name-only", "--diff-filter=U"]) ?? "").split("\n").filter(Boolean);
+  if (files.length === 0) {
+    spawnSync("git", ["merge", "--abort"], { cwd: root, stdio: "ignore" });
+    throw new Refusal(`the merge of ${target} into ${unit.branch} failed with no conflicting file to resolve, so it was aborted and the branch is as it was: ${(merged.stderr || merged.stdout).trim().split("\n").at(-1) || why}`);
+  }
+  runGit(root, ["add", "--", ...files], { context: "the merge is left in progress" });
+  runGit(root, ["commit", "--no-verify", "-q", "-m", `Merge ${target} into ${unit.branch}, conflicts left marked for the unit's next task\n\nMarked: ${files.join(", ")}`], { context: "the merge is left in progress" });
+  const sha = headOf(root);
+  const current = readUnitOrRefuse(root);
+  writeJsonAtomic(unitPathOf(root), { ...current, mergeConflicts: [...(current.mergeConflicts ?? []), { sha, target, files }] });
 }
 
 // The patch-id of a commit's change. run reads the diff with the shared output limit, past the default 1 MB.
@@ -5326,7 +5368,7 @@ function rollback(args) {
   const usage = usageLine("rollback");
   const parsed = parseRollbackArgs(args);
   if (parsed === null) throw new UsageError(usage);
-  const { artifactForm, key } = parsed;
+  const { artifactForm, unjudged, key } = parsed;
   const root = toplevel();
   // Same guard as a commit: never undo work on a detached HEAD or a protected branch.
   const branch = currentBranch(root);
@@ -5338,15 +5380,16 @@ function rollback(args) {
   if (artifactForm && readReturn(artifactsDirOf(root), key) === null) throw new Refusal(`the fix artifact ${key} is missing, so there is nothing to set aside and nothing was touched`);
   // A recorded checkpoint means the fix was committed; otherwise it was only in the working tree (red).
   const record = artifactForm ? undefined : (ledger.checkpoints ?? []).find((c) => c.key === key);
-  const repeated = artifactForm || record ? null : repeatedApproach(root, ledger, key);
-  const refusal = artifactForm || record ? undefined : (ledger.fixes?.hookRefusals ?? []).findLast((r) => r.key === key);
-  const formatMiss = artifactForm && parts.stage === "pr-draft" && failedLintAccount(root, key) !== null;
-  const kind = formatMiss ? "lint" : artifactForm ? "artifact" : record ? "commit" : repeated !== null ? "repeated" : refusal !== undefined ? "hook" : "red";
-  const own = artifactForm ? [] : kind === "commit" ? pathsOfCommit(root, record.sha) : pathsOfArtifact(root, key);
+  const repeated = artifactForm || record || unjudged ? null : repeatedApproach(root, ledger, key);
+  const refusal = artifactForm || record || unjudged ? undefined : (ledger.fixes?.hookRefusals ?? []).findLast((r) => r.key === key);
+  const formatMiss = artifactForm && !unjudged && parts.stage === "pr-draft" && failedLintAccount(root, key) !== null;
+  // Nothing could judge the fix: it is set aside however far it got, with no verdict and no red run needed.
+  const kind = formatMiss ? "lint" : artifactForm ? "artifact" : unjudged ? "unjudged" : record ? "commit" : repeated !== null ? "repeated" : refusal !== undefined ? "hook" : "red";
+  const own = artifactForm ? [] : record ? pathsOfCommit(root, record.sha) : pathsOfArtifact(root, key);
   const { created, kept } = artifactForm ? { created: [], kept: [] } : untrackedSinceStart(root, ledger, parts);
   const dirty = artifactForm ? [] : remainingFiles(root).filter((p) => !created.includes(p) && !kept.includes(p));
   const ownChanged = dirty.some((p) => own.includes(p));
-  if (!artifactForm) assertTreeRollsBack(root, record, own, ledger, key, repeated !== null, dirty, refusal !== undefined);
+  if (!artifactForm) assertTreeRollsBack(root, record, own, ledger, key, repeated !== null || unjudged, dirty, refusal !== undefined);
   const failedAttempts = rolledBackCount(ledger, parts.stage) + (formatMiss ? 0 : 1);
   const prefix = rollbackPrefix(branch, parts.stage);
   const noteNumber = noteNumberOf(ledger, parts.stage);
@@ -5354,10 +5397,14 @@ function rollback(args) {
   // A committed fix's or an artifact's note holds the checker's account; a red fix's holds the failed test runs' output.
   const none = { ref: null, sha: null, base: null };
   const steps = {
-    artifact: { wrong: () => artifactAccount(root, parts, key), undo: () => rollbackArtifactStep(root, key, parts, ledger, none) },
+    artifact: { wrong: () => (unjudged ? "Nothing could judge this fix: its lint or its course check came back with nothing usable, so it was set aside and the group is tried again." : artifactAccount(root, parts, key)), undo: () => rollbackArtifactStep(root, key, parts, ledger, none) },
     // A draft the PR lint refused is a format miss, not a failed fix: noted, but it uses no fix attempt.
     lint: { wrong: () => artifactAccount(root, parts, key), undo: () => rollbackArtifactStep(root, key, parts, ledger, none) },
     commit: { wrong: () => checkerAccount(root, parts), undo: () => rollbackCommitted(root, { key, prefix, sha: record.sha }) },
+    unjudged: {
+      wrong: () => "Nothing could judge this fix: its checkpoint or its course check came back with nothing usable, so it was set aside and the group is tried again.",
+      undo: () => (record ? rollbackCommitted(root, { key, prefix, sha: record.sha }) : ownChanged ? rollbackUncommitted(root, { key, prefix, paths: own }) : { ...none, base: headOf(root) }),
+    },
     red: { wrong: () => failedRunsExcerpts(ledger.tests.checkpoint), undo: () => rollbackUncommitted(root, { key, prefix, paths: own }) },
     // The hook's own words tell the next fixer what to change, as the failing runs do for a red fix.
     // A refused return that changed none of its own paths (it changed nothing, or there was no return) is record-only.
