@@ -91,6 +91,36 @@ own build each check caused, by the PR that fixed them.
 | a RED not failing, a GREEN not passing, failing for the wrong reason | — | F | — | kept as the step's own definition: feedback to the next try |
 | a commit on the branch that no task recorded refuses `pb publish` (`unrecordedCommits`) | — | F | 18 h at T11w's publish | removed: listed as `outsideTasks`; the full suite on HEAD, the leak scan and G:publish already cover it |
 
+## The unit end
+
+The same rule holds from the publish run on. A publish run nothing runs in (its draft done, approved or not) is where a
+unit waits to go out, and it gives way whenever the unit needs more. `shared-node/unit-end.mjs` names the one way on from
+each state, `pb status --action` reads it before any gate or publish, and it never names a verb that would refuse (T11w,
+2026-12-10 to 2026-12-12).
+
+| Check or refusal | Protects | Class | Live stops | Now |
+|---|---|---|---|---|
+| `pb publish`: approval, leak check, foreign remote, rejected push | H1, H2 | H | — | kept |
+| `pb publish`: a green full suite at HEAD (`staleFullSuite`) | H3 | H | 2026-12-12 | kept; a red suite at HEAD is a task: `pb plan next` adds `Mend <k> in <unit>` with what failed, ends the publish run and names the task |
+| `pb publish`: a suite stopped at its runner's limit | H3 | H | 2026-12-12 (540s) | kept as a decision: status names the limit and the `pb config propose` line; the default limit is now 30 minutes, since suites run as jobs |
+| `pb publish`: no suite at HEAD | H3 | H | — | kept: sent back once to the draft stage, which runs it |
+| `pb publish`: blocking findings open, auto approval without a lens record, by hand, over hand-resolved files or a failing lint | H4 | H | — | kept, decision |
+| `pb publish`: an answer the session has not settled (`unsettledAnswers`) | H4 (the human's word) | H | 2026-12-12 | new: refuses; status names `pb plan next`, which lists the answers |
+| `pb publish`: the human's own uncommitted files (`dirtyTree`) | H5 | H | — | kept, decision |
+| `pb publish`: plan tasks with no record, unticked tasks | H3 | F | 2026-12-12 | routed: an agent task is run (plan next ends the idle publish run); a `[HUMAN]` task is the human's, and status says so with no verb |
+| `pb publish`: a base that moved (`assertBaseCurrent`) | — | F | 2026-12-11 | routed: status names `pb unit status` from the local tracking ref, which brings the base in when nothing stands in the way and runs the suite |
+| `pb publish`: an approval HEAD moved past | H1 | H | 2026-12-12 | routed: status names `pb gate eval`, which asks again; the doubts the approval was given over come back as open questions |
+| `pb publish`: a commit no task recorded | — | F | 18 h at T11w | removed (#157): listed as `outsideTasks` |
+| `pb question settle` while a run is open | — | F | 2026-12-12 | narrowed: refused only while a task's run is open; an idle publish run takes it |
+| `pb plan next` hid the answers while any run was open | — | F | 2026-12-12 | narrowed: an idle publish run shows them |
+| at most 3 rework tasks per unit (`REWORKS_PER_UNIT`) | — | F | (T11w had 3) | removed: each rework task is the human's own answer |
+| approving G:publish cleared every question, answered ones too | — | F | 2026-12-12 (a Rework answer lost) | narrowed: an answered, unsettled question stays |
+| a suite verb run in the caller's process (`pb unit status`, `pb unit rebase`) | S | S | 2026-12-11 (killed twice) | routed: every verb that reaches a suite runs as a job (a test finds them all); a caller cut off by SIGTERM or SIGHUP leaves the job running |
+| pb's job settings reaching the project's tests (`PB_JOB_DONE`) | S | S | 2026-12-12 | removed: a job takes its settings out of the environment, and no project command gets pb's private settings (`shared-node/child-env.mjs`) |
+| the status loop on a refused publish | — | F | 18 h at T11w | removed (#157): status names the refusal and its route |
+
+`tests/js/soak.test.mjs` replays each of these at the unit end; 7 of its 9 unit-end cases fail on 735dd29.
+
 ## Counts
 
 | Class | Checks | Kept | Now feedback, advice or a route | Removed |
@@ -102,7 +132,8 @@ own build each check caused, by the PR that fixed them.
 ## How it is tested
 
 - **`tests/js/soak.test.mjs`** runs whole tasks with stand-in agents that make real agents' mistakes, against the real CLI
-  and the built stages, stage after stage through the gate. It covers new features, bug fixes, reworks and refactoring.
+  and the built stages, stage after stage through the gate. It covers new features, bug fixes, reworks and refactoring,
+  and the unit end from the publish run to the pull request, following `pb status --action` as the session does.
   Each case must end done and correct, or at a decision for the human; never at a stop of pb's own process. The cases
   replay the live stops above.
 - **`tests/js/recovery-matrix.test.mjs`** runs every stop that can still happen with edits in the tree, then

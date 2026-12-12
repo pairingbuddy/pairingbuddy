@@ -2,6 +2,7 @@
 // No I/O here; the CLI gathers the facts and executes what this plans.
 import { postableComment } from "./pr-comment.mjs";
 import { isHumanTitle } from "./plan.mjs";
+import { answeredQuestions } from "./questions.mjs";
 
 const GATE_SOURCES = ["auto", "human", "human-cli"];
 const short = (sha) => String(sha).slice(0, 7);
@@ -131,6 +132,14 @@ const openBlocking = ({ unit }) => {
 
 const changedConfig = ({ changedConfigs }) => (changedConfigs.length === 0 ? null : `these files changed since the unit opened: ${list(changedConfigs)}. A wanted change is recorded by pb config propose <file> <key> '<value>', then the human's pb human config apply <n> (a pending proposal only needs the apply); an unwanted one is put back`);
 
+// An answer the human gave that the session has not settled may ask for a change to the work: pb never publishes past it.
+const unsettledAnswers = ({ unit }) => {
+  const count = answeredQuestions(unit).length;
+  if (count === 0) return null;
+  const where = typeof unit.plan === "string" && unit.plan !== "" ? `pb plan next ${unit.plan} lists them to settle` : "pb question settle <n> settles each";
+  return `the human answered ${count === 1 ? "a question" : `${count} questions`} the session has not settled yet, and an answer may ask for a change; ${where}`;
+};
+
 const stopped = ({ runStop }) => (runStop === null ? null : `the run stopped: ${runStop.reason}`);
 
 // A stale approval is reported by its own reason; the checks after it cover only what is not an approval at all.
@@ -158,12 +167,12 @@ export const BRANCH_CHECKS = [branchUnusable, branchProtected, notOnUnitBranch, 
 
 // The evidence checks, in the order they are reported.
 export const EVIDENCE_CHECKS = [
-  recordedTasks, untickedTasks, withoutSafetyNet, invalidGateSources, staleFullSuite, dirtyTree, openBlocking, changedConfig,
+  recordedTasks, untickedTasks, unsettledAnswers, withoutSafetyNet, invalidGateSources, staleFullSuite, dirtyTree, openBlocking, changedConfig,
   staleApproval, unapproved, autoWithoutLensRecord, autoWithHandDone, autoWithHandResolved, autoWithFailingLint,
 ];
 
 // What closing in place of a push needs: the same fresh approval and unchanged config files as a publish.
-const LOCAL_CHECKS = [changedConfig, staleApproval, unapproved];
+const LOCAL_CHECKS = [unsettledAnswers, changedConfig, staleApproval, unapproved];
 
 const reasonsOf = (checks, facts) => checks.map((check) => check(facts)).filter((reason) => reason !== null);
 

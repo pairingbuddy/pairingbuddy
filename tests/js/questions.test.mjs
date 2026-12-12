@@ -162,12 +162,11 @@ describe("settling an answered question at the task boundary", () => {
 
 describe("the rework task an answer adds", () => {
   test("its plan text names the unit, the question and the answer, on one bounded title line", async () => {
-    const { REWORKS_PER_UNIT, reworkTask } = await import("../../shared-node/questions.mjs");
+    const { reworkTask } = await import("../../shared-node/questions.mjs");
     const question = { task: "Task 1: one", ambiguity: `Should **every** PR\nbe a draft ${"x".repeat(200)}?`, answer: "Yes,\n  always." };
 
     const { title, text } = reworkTask("T1a Solo", 2, question);
 
-    assert.equal(REWORKS_PER_UNIT, 3);
     assert.ok(title.startsWith("Rework 2 in T1a Solo: Should every PR be a draft x"));
     assert.ok(title.length <= 100 && title.endsWith("…"), title);
     assert.equal(text.split("\n")[0], `- [ ] **${title}**`);

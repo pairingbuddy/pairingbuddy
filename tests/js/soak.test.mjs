@@ -7,8 +7,15 @@
 import "./isolated-tmpdir.mjs";
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { headOf } from "../../shared-node/checkpoint.mjs";
+import { env, ignorePlan, pbWithEnv, pushFromSecondClone } from "./cli-repo-fixture.mjs";
+import { installGhShim } from "./gh-shim-fixture.mjs";
+import { GATE, git as unitGit, readUnitRecord } from "./publish-fixture.mjs";
+import { changeUnit, draftOpenPublishRun, planFile, publishRun, taskRecord, withPlan } from "./publishable-unit-fixture.mjs";
 import { runScript } from "./harness.mjs";
 import { ROOT, STAGE_SCRIPT, agents, git, makeRepo, removeTempDirs, row } from "./real-cli-repo.mjs";
 import { SAFETY_NET_SCRIPT, gateStart, pb } from "./built-then-broken.mjs";
@@ -419,4 +426,191 @@ test("soak: a refactoring step refused on every try is left as is, and the task 
 test("every stop code is either a decision for the human or pb unable to go on, never both", async () => {
   const { STOP_CODES } = await import("../../shared-node/stop-codes.mjs");
   for (const code of STOP_CODES) assert.equal(Number(DECISION_STOPS.includes(code)) + Number(CANNOT_GO_ON_STOPS.includes(code)), 1, code);
+});
+
+// ---------- the unit end ----------
+//
+// The same promise from the publish run on: a unit whose tasks are done ends published, or at a decision that is the human's
+// to make, never at a stop or a refusal pb's own process raised. Every case replays a stop of pb's own build at the unit end
+// (2026-12-10 to 2026-12-12). The session is played by following pb status --action; the human approves G:publish, settles
+// nothing themselves and answers no other way. A task the unit gains runs through the task stages, which the cases above
+// soak, so here it is opened and then finished the way pb task end leaves a finished task.
+
+const UNIT_PLAN_PATH = ".pairingbuddy/plan.md";
+const UNIT_PLAN = ["# Plan", "", "## Tasks", "", "### Tracer 1: Export", "", "#### PR: Export", "", "- [x] **Task A**", "", "  Add the export.", ""].join("\n");
+
+function unitAtPublish(options = {}) {
+  const unit = publishRun(options);
+  withPlan(unit.repo, UNIT_PLAN);
+  // A chore needs no runner that selects one test, which the fixture's runner cannot.
+  changeUnit(unit.repo, { type: "chore" });
+  return unit;
+}
+
+// A suite the repo runs (node fake.mjs) kept out of git, logging each start under .pairingbuddy/ so the tree stays clean.
+const SUITE_LOG = ".pairingbuddy/suite-calls.log";
+function withSuite(repo, body) {
+  ignorePlan(repo.dir, "fake.mjs");
+  writeFileSync(join(repo.dir, "fake.mjs"), `import { appendFileSync } from "node:fs";\nappendFileSync(${JSON.stringify(SUITE_LOG)}, "run\\n");\n${body}\n`);
+  return () => (existsSync(join(repo.dir, SUITE_LOG)) ? readFileSync(join(repo.dir, SUITE_LOG), "utf8").split("\n").filter(Boolean).length : 0);
+}
+
+// What a finished task leaves: its run opened from the plan, its commit, its ticked box and its record with a green suite.
+function finishPlannedTask(repo, title, run) {
+  const opened = run("run", "open", "--kind", "code", "--plan", UNIT_PLAN_PATH);
+  assert.equal(opened.code, 0, `the task's run opens: ${opened.stderr}`);
+  rmSync(join(repo.dir, ".pairingbuddy", "run", "task"), { recursive: true, force: true });
+  const file = `task-${readUnitRecord(repo).tasks.length}.txt`;
+  writeFileSync(join(repo.dir, file), `${title}\n`);
+  unitGit(repo, "add", file);
+  unitGit(repo, "commit", "-q", "-m", `feat: ${title.slice(0, 40)}`);
+  const head = headOf(repo.dir);
+  writeFileSync(planFile(repo), readFileSync(planFile(repo), "utf8").replace(`- [ ] **${title}**`, `- [x] **${title}**`));
+  const unit = readUnitRecord(repo);
+  changeUnit(repo, { tasks: [...unit.tasks, taskRecord(head, { title })], commits: [...unit.commits, head] });
+}
+
+// Plays the session from pb status --action until the unit is published, or the run waits on the human.
+function driveUnitEnd(unit, { beforeEach = () => {}, unitStatus } = {}) {
+  const { repo, draft } = unit;
+  const gh = installGhShim();
+  const run = (...args) => pbWithEnv(repo, gh.env({ PAIRINGBUDDY_GATE_POLICY: undefined }), ...args);
+  const seen = { publishCalls: 0, asked: [] };
+  for (let step = 0; step < 40; step += 1) {
+    beforeEach(step);
+    const status = run("status", "--action");
+    assert.equal(status.code, 0, status.stderr);
+    const { action } = JSON.parse(status.stdout);
+    if (/refused on the state the run is in now/.test(action)) return { ...seen, waits: action };
+    if (/is a human task|config propose/.test(action)) return { ...seen, waits: action };
+    if (/Run node \S+ publish\b/.test(action)) {
+      seen.publishCalls += 1;
+      const out = run("publish");
+      if (out.code === 0 && JSON.parse(out.stdout).result === "published") return { ...seen, published: JSON.parse(out.stdout) };
+      continue;
+    }
+    if (/run open --kind publish/.test(action)) {
+      assert.equal(run("run", "open", "--kind", "publish").code, 0);
+      draftOpenPublishRun(repo, { draft });
+      continue;
+    }
+    if (/Run node \S+ gate eval/.test(action)) {
+      const evaluated = JSON.parse(run("gate", "eval").stdout);
+      if (evaluated.result === "needs-human") {
+        seen.asked.push(evaluated.gate);
+        assert.equal(run("human", "approve", evaluated.gate).code, 0);
+      }
+      continue;
+    }
+    if (/Run node \S+ unit status/.test(action)) {
+      (unitStatus ?? (() => run("unit", "status")))();
+      unitStatus = undefined;
+      continue;
+    }
+    if (/plan next/.test(action)) {
+      const result = run("plan", "next", UNIT_PLAN_PATH);
+      if (result.code !== 0) return { ...seen, waits: result.stderr };
+      const out = JSON.parse(result.stdout);
+      for (const { n, answer } of out.answered ?? []) assert.equal(run("question", "settle", String(n), /^rework/i.test(answer) ? "--rework" : "--keep").code, 0);
+      if (out.next) finishPlannedTask(repo, out.next.title, run);
+      continue;
+    }
+    return { ...seen, other: action };
+  }
+  throw new Error("the unit end never ended");
+}
+
+const REWORK_ANSWER = { gate: "session", task: "Task A", step: "the session", ambiguity: "Should the export also write JSON?", answer: "Rework: write JSON too", answeredAt: "2026-12-12T10:00:00.000Z" };
+
+const assertPublished = (ended) => assert.ok(ended.published, `the unit is published: ${JSON.stringify(ended).slice(0, 1500)}`);
+
+// 2026-12-11: a two-line commit the session made between stages sat outside every task, and publish refused it for 18 hours.
+test("soak: the unit end publishes a branch holding a commit made outside any task", () => {
+  const unit = unitAtPublish({ unrecordedCommit: true });
+  const ended = driveUnitEnd(unit);
+  assertPublished(ended);
+  assert.equal(ended.published.outsideTasks.length, 1);
+});
+
+// 2026-12-10: past 20 questions, a new one was kept only as a count; the human's Rework answer to it had no way in.
+test("soak: the unit end runs a Rework the human answered as its 21st question, then publishes", () => {
+  const unit = unitAtPublish();
+  const settled = Array.from({ length: 20 }, (_, i) => ({ ...REWORK_ANSWER, ambiguity: `Earlier doubt ${i + 1}?`, answer: "Fine as is", settled: "keep" }));
+  changeUnit(unit.repo, { questions: [...settled, REWORK_ANSWER] });
+  const ended = driveUnitEnd(unit);
+  assertPublished(ended);
+  assert.match(readFileSync(planFile(unit.repo), "utf8"), /- \[x\] \*\*Rework 1 in Export/);
+});
+
+// 2026-12-11: after a refused publish, status and the stop hook said "run pb publish" again for 18 hours.
+test("soak: a publish refused over the human's own uncommitted file waits on the human, and is never run again", () => {
+  const unit = unitAtPublish();
+  writeFileSync(join(unit.repo.dir, "notes.txt"), "the human's own work\n");
+  const ended = driveUnitEnd(unit);
+  assert.ok(ended.waits, `the run waits on the human: ${JSON.stringify(ended).slice(0, 800)}`);
+  assert.match(ended.waits, /notes\.txt/);
+  assert.equal(ended.publishCalls, 1, "pb publish ran once");
+});
+
+// 2026-12-12: the full suite run as a job started pb's own CLIs, which inherited the job's done file and ended it early.
+test("soak: a full suite whose tests start pb, run in the publish run, gives its own result, and the unit publishes", () => {
+  const unit = unitAtPublish();
+  const runs = withSuite(unit.repo, `import { spawnSync } from "node:child_process";\nspawnSync(process.execPath, [${JSON.stringify(join(ROOT, "cli", "pb.mjs"))}, "status", "--json"]);\nawait new Promise((r) => setTimeout(r, 1500));`);
+  const full = pbWithEnv(unit.repo, { PB_JOB_WAIT_MS: "30000" }, "test", "--full");
+  assert.equal(full.code, 0, full.stderr);
+  assert.equal(JSON.parse(full.stdout).passed, true, `the caller gets the suite's own result: ${full.stdout}`);
+  assert.equal(runs(), 1);
+  assertPublished(driveUnitEnd(unit));
+});
+
+// 2026-12-11: pb unit status ran its ten-minute suite in the session's Bash call, which was killed, twice, and each call
+// started the suite again.
+test("soak: a base merge whose suite outlives the caller is collected by the next call, run once, and the unit publishes", async () => {
+  const unit = unitAtPublish();
+  const runs = withSuite(unit.repo, "await new Promise((r) => setTimeout(r, 2000));");
+  pushFromSecondClone(unit.repo, "other.txt");
+  unitGit(unit.repo, "fetch", "-q", "origin");
+  // The session's first call is cut off by its Bash timeout (SIGTERM) once the suite is running.
+  const caller = spawn(process.execPath, [join(ROOT, "cli", "pb.mjs"), "unit", "status"], { cwd: unit.repo.dir, env: env(), stdio: "ignore" });
+  for (let waited = 0; runs() === 0 && waited < 15_000; waited += 50) await new Promise((resolve) => setTimeout(resolve, 50));
+  caller.kill("SIGTERM");
+  await new Promise((resolve) => caller.on("exit", resolve));
+  const ended = driveUnitEnd(unit, { unitStatus: () => pbWithEnv(unit.repo, { PB_JOB_WAIT_MS: "30000" }, "unit", "status") });
+  assertPublished(ended);
+  assert.equal(runs(), 1, "the suite ran once");
+  assert.ok(ended.asked.includes(GATE), "HEAD moved past the approval, so G:publish was asked again");
+});
+
+// 2026-12-12: a base merge whose suite failed; publish said a new task fixes it, and no task could open past the publish run.
+test("soak: a base merge whose suite fails gets a task that makes it pass, then the unit publishes", () => {
+  const unit = unitAtPublish();
+  withSuite(unit.repo, "process.exit(1);");
+  pushFromSecondClone(unit.repo, "other.txt");
+  unitGit(unit.repo, "fetch", "-q", "origin");
+  const ended = driveUnitEnd(unit);
+  assertPublished(ended);
+  assert.match(readFileSync(planFile(unit.repo), "utf8"), /- \[x\] \*\*Mend 1 in Export: the full suite fails at HEAD/);
+});
+
+// 2026-12-12: the human answered Rework while the publish run was open; settle refused, plan next hid the answer.
+test("soak: a Rework answered while the publish run is open is run, then the unit publishes", () => {
+  const unit = unitAtPublish();
+  changeUnit(unit.repo, { questions: [REWORK_ANSWER] });
+  assertPublished(driveUnitEnd(unit));
+  assert.match(readFileSync(planFile(unit.repo), "utf8"), /- \[x\] \*\*Rework 1 in Export/);
+});
+
+test("soak: a task added to the unit's plan during the publish run is run, then the unit publishes", () => {
+  const unit = unitAtPublish();
+  writeFileSync(planFile(unit.repo), readFileSync(planFile(unit.repo), "utf8").replace("  Add the export.\n", "  Add the export.\n\n- [ ] **Task B**\n"));
+  assertPublished(driveUnitEnd(unit));
+  assert.match(readFileSync(planFile(unit.repo), "utf8"), /- \[x\] \*\*Task B\*\*/);
+});
+
+test("soak: a [HUMAN] task added to the unit's plan during the publish run waits on the human", () => {
+  const unit = unitAtPublish();
+  writeFileSync(planFile(unit.repo), readFileSync(planFile(unit.repo), "utf8").replace("  Add the export.\n", "  Add the export.\n\n- [ ] **[HUMAN] Check the CSV by hand**\n"));
+  const ended = driveUnitEnd(unit);
+  assert.match(ended.waits ?? "", /\[HUMAN\] Check the CSV by hand/, JSON.stringify(ended).slice(0, 600));
+  assert.equal(ended.publishCalls, 0, "pb publish never ran past the human's task");
 });

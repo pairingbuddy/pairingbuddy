@@ -6,7 +6,7 @@
 // The run state comes from that checkout's own hooks and CLI, so a wedge is the state those really leave.
 // Node built-ins only.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -60,7 +60,9 @@ function assertThrowaway(path) {
   return clone;
 }
 
-// With no remote, nothing the drill does can reach the repo it came from.
+// With no remote, nothing the drill does can reach the repo it came from. git clone takes the last commit only, so the
+// source's uncommitted changes (tracked and new files) are carried over and committed in the clone before the plugin
+// checkout is made: a drill run on changes tests those changes, not the commit before them (T11w, 2026-12-12).
 function makeClone() {
   const temp = realpathSync(tmpdir());
   if (isWithin(temp, SOURCE)) throw new Refused(`refusing to make a clone at ${temp}: it is inside the repo this script belongs to`);
@@ -69,9 +71,27 @@ function makeClone() {
   git(parent, "clone", "--quiet", "--no-hardlinks", SOURCE, clone);
   git(clone, "remote", "remove", "origin");
   git(clone, "checkout", "--quiet", "-b", "drill");
+  const carried = carrySourceChanges(clone);
   writeFileSync(join(clone, MARKER), clone);
   git(clone, "worktree", "add", "--quiet", "--detach", pluginOf(clone));
-  return clone;
+  return { clone, carried };
+}
+
+// The source's uncommitted changes, applied and committed in the clone. Returns how many files they touch.
+function carrySourceChanges(clone) {
+  const raw = (args) => execFileSync("git", args, { cwd: SOURCE, env: childEnv(), stdio: ["ignore", "pipe", "pipe"], maxBuffer: 256 * 1024 * 1024 });
+  const diff = raw(["diff", "HEAD", "--binary"]);
+  const untracked = raw(["ls-files", "--others", "--exclude-standard", "-z"]).toString("utf8").split("\0").filter(Boolean);
+  if (diff.length === 0 && untracked.length === 0) return 0;
+  if (diff.length > 0) execFileSync("git", ["apply", "--binary", "--whitespace=nowarn", "-"], { cwd: clone, env: childEnv(), input: diff, stdio: ["pipe", "pipe", "pipe"] });
+  for (const path of untracked) {
+    mkdirSync(dirname(join(clone, path)), { recursive: true });
+    copyFileSync(join(SOURCE, path), join(clone, path));
+  }
+  git(clone, "add", "-A");
+  git(clone, "-c", "user.name=drill", "-c", "user.email=drill@example.invalid", "-c", "commit.gpgsign=false", "commit", "--quiet", "--no-verify", "-m", "drill: the source's uncommitted changes");
+  const changed = raw(["diff", "HEAD", "--name-only"]).toString("utf8").split("\n").filter(Boolean);
+  return new Set([...changed, ...untracked]).size;
 }
 
 function resetClone(path) {
@@ -263,13 +283,16 @@ function parseArgs(argv) {
   return { wedge, clone };
 }
 
-function report(clone, wedge) {
+// carried: how many of the source's uncommitted files the clone took in; null for a clone made earlier.
+const subjectOf = (carried) => (carried === null ? "the clone as it was made" : carried === 0 ? "committed code only; the source had no uncommitted changes" : `committed code plus the source's uncommitted changes (${carried} files), committed in the clone`);
+
+function report(clone, wedge, carried) {
   const word = shellWord(clone);
   const plugin = shellWord(pluginOf(clone));
   const { recipe, sees } = WEDGES[wedge];
   console.log(`Drill clone: ${clone}
 Plugin: ${pluginOf(clone)}
-Subject: ${git(clone, "rev-parse", "HEAD")} (committed code only)
+Subject: ${git(clone, "rev-parse", "HEAD")} (${subjectOf(carried)})
 Forced wedge: ${wedge}
 What you see: ${sees}
 Recipe: CONTRIBUTING.md, "${recipe}"
@@ -291,9 +314,10 @@ async function main(argv) {
     console.log(Object.keys(WEDGES).map((name) => `--${name}`).join("\n"));
     return;
   }
-  const clone = given === null ? assertThrowaway(makeClone()) : resetClone(given);
+  const made = given === null ? makeClone() : null;
+  const clone = made === null ? resetClone(given) : assertThrowaway(made.clone);
   await WEDGES[wedge].force(clone);
-  report(clone, wedge);
+  report(clone, wedge, made?.carried ?? null);
 }
 
 try {

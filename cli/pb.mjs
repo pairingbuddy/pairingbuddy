@@ -22,14 +22,14 @@ import { GitConfigRefused, baseBranch, defaultBranchOf, gitConfigPath, isBranchP
 import { doctorWarnings } from "../shared-node/git-doctor.mjs";
 import { outsideGlobs } from "../shared-node/glob-match.mjs";
 import { PlanRefused, boxesUnder, planFile, replaceFile, tickPlanBox, withHandDone, withSkipped, writePrLine } from "../shared-node/plan-boxes.mjs";
-import { humanTasksLeft } from "../shared-node/plan-text.mjs";
+import { humanTasksLeft, insertTaskInUnit } from "../shared-node/plan-text.mjs";
 import { KEPT_LOCAL_REASON, NO_COMMITS_REASON, commitsOutsideTasks, PR_URL, isPureRebase, rewrittenBranch, branchShapeProblem, foreignPrReason, prCreateArgv, prEditArgv, prRefreshViewArgv, prViewArgv, publishSteps, pushArgv, recordedSuites, recordedTasks, SUITE_STAGE, suiteMissingOnHead, refreshPrReason, targetBranch, untickedTasks, upstreamArgv, unitRefPrefix } from "../shared-node/publish.mjs";
 import { UnitStatusRefused, unitStatus as baseStatusOf } from "../shared-node/unit-status.mjs";
 import { remapCommits } from "../shared-node/rebase-map.mjs";
 import { UnitRefused, newTaskRecord, newUnit, renderBranch } from "../shared-node/unit.mjs";
 import { questionCounts } from "../shared-node/needs-you.mjs";
 import { QuestionRefused, addQuestions, taskTitle, answeredQuestions, askedAgain, likelySettledQuestions, markLikelySettled, openQuestions, repeatCandidates } from "../shared-node/questions.mjs";
-import { SPIKE_SETUP_FILE, UnitConfigRefused, abandonRun, planQuestionsPathOf, readPlanQuestions, acceptConfigInUnit, pinGitConfigInUnit, answerQuestionInUnit, clearQuestionsInUnit, closeLikelySettledInUnit, settleQuestionInUnit, closeUnit, deferQuestionsInUnit, takePlanQuestions, endRun, keepRun, KEPT_RUNS, keptAcceptedConfigHash, unitIsOpen } from "../shared-node/unit-files.mjs";
+import { SPIKE_SETUP_FILE, UnitConfigRefused, abandonRun, planQuestionsPathOf, readPlanQuestions, acceptConfigInUnit, pinGitConfigInUnit, answerQuestionInUnit, clearQuestionsInUnit, closeLikelySettledInUnit, reopenApprovedDoubts, settleQuestionInUnit, closeUnit, deferQuestionsInUnit, takePlanQuestions, endRun, keepRun, KEPT_RUNS, keptAcceptedConfigHash, unitIsOpen } from "../shared-node/unit-files.mjs";
 import { OUTPUT_MAX_BUFFER } from "../shared-node/output-buffer.mjs";
 import { CHANGED_FILE, CORPUS_FILE, GIT_ENV, SUBJECT_DIFF_FILE, SUBJECT_PIECES_DIR, buildCorpus, changedArgv, namedFiles, nearestFiles, parseChanged, parseTracked, piecePath, repoRelative, cycleBaseOf, reviewBaseOf, subjectDiffArgv, subjectIndex, subjectPieces, subjectStatArgv, trackedFilesArgv } from "../shared-node/snapshot.mjs";
 import { RollbackRefused, pathsOfCommit, removeCreated, rollbackCommitted, rollbackUncommitted } from "../shared-node/rollback.mjs";
@@ -54,7 +54,7 @@ import { LENS_MAP, buildReport, rolledBackCount, closeStage, finishProblems, han
 import { familyRows } from "../shared-node/standing-scenarios.mjs";
 import { FAILED_STATUS, REDO_STATUS, safetyNetStages, graphFor, withStageStatus, isStageActive, isStageUnstarted, isVoidedAttempt, loadStages, nextAttempt, runTypeOf, nextStage } from "../shared-node/stages.mjs";
 import { declaredRenames, splitId } from "../shared-node/test-renames.mjs";
-import { ConfigHashChanged, TestRunRefused, collectedNoTest, namesTest, ownFilePlan, cycleRun, failedRunsText, wholeRunnerPlan, isTestFileOf, ranNoTest, fullSuitePlans, hasSelector, lintNote, meetsStep, readTestConfig, selectorAdvice, runPlan, runRecord, selectedPlans, testDirectoryOf, testPlan, testRows, validatedConfigHash } from "../shared-node/test-run.mjs";
+import { ConfigHashChanged, TestRunRefused, collectedNoTest, failingRuns, namesTest, ownFilePlan, cycleRun, failedRunsText, wholeRunnerPlan, isTestFileOf, ranNoTest, fullSuitePlans, hasSelector, lintNote, meetsStep, readTestConfig, selectorAdvice, runPlan, runRecord, selectedPlans, testDirectoryOf, testPlan, testRows, validatedConfigHash } from "../shared-node/test-run.mjs";
 import { missingLabels, missingLabelText } from "../shared-node/pr-labels.mjs";
 import { addAllowedFolder, allowedFolders, isInside, removeAllowedFolder } from "../shared-node/allowed-folders.mjs";
 import { allowLeak, leakRefusalText, outgoingFindings, pendingLeaks } from "../shared-node/leak-check.mjs";
@@ -68,10 +68,11 @@ import { PrLintRunRefused, listRepoLabels, prBodyPath, prLintPath, newestDraftKe
 import { PROPOSABLE, ProposalRefused, parsedValue, readProposals, valueAt, withValue, writeProposals } from "../shared-node/config-propose.mjs";
 import { APPROVAL_GATE, CONFIG_GATE, CONFIG_WAIT_LINE, TYPED_FALLBACKS, approvalQuestion, configQuestion } from "../shared-node/config-wait.mjs";
 import { MAX_TRIES } from "../shared-node/limits.mjs";
-import { JOB_ENV, isLongVerb, recordJobExit, runAsJob } from "../shared-node/long-job.mjs";
+import { isLongVerb, recordJobExit, runAsJob, takeJobEnv } from "../shared-node/long-job.mjs";
 import { changedSince, dirtyOids, treeRecord, withWritten, writtenDuring } from "../shared-node/leftovers.mjs";
 import { putAwayAtStart } from "../shared-node/attempt-start.mjs";
 import { appendCallResult, splitCall } from "../shared-node/call-results.mjs";
+import { PUBLISH_RUN_FILES, failedSuiteNeedingTask, mendCount, mendTask } from "../shared-node/unit-end.mjs";
 import { VERB_CLASSES, ensureShim, humanCommand, isHelpLine, matchVerb, pbCommand, shaMismatchRemedy, typedCommand } from "../shared-node/verbs.mjs";
 
 export { KINDS };
@@ -539,6 +540,7 @@ function applyRefresh(root) {
   const voidReason = refusing(() => publishVoidReason(ledger, root, bound.current));
   if (voidReason !== null) {
     updateLedger(join(runRoot, "task", "ledger.json"), (current) => voidPublish(current, voidReason));
+    reopenApprovedDoubts(root, ledger.gates?.[PUBLISH_GATE]);
     throw new Refusal(`not refreshed: ${voidReason}`);
   }
   refuseTextLeaks(root, draftTexts(bound), loadGitConfigOrRefuse(root), "not refreshed");
@@ -612,6 +614,8 @@ function gateEval(args) {
   const rebase = pureRebaseAsk(contract, path, current, root);
   if (rebase !== null) return rebase;
   const voided = refusing(() => publishVoidReason(current, root));
+  // The doubts a voided approval was given over are open again, so the question that asks the human again shows them.
+  if (voided !== null) reopenApprovedDoubts(root, current.gates?.[PUBLISH_GATE]);
   const standing = voided === null ? current : voidPublish(current, voided);
   const skipped = publishSkip(contract, standing, root);
   if (skipped !== null) {
@@ -1128,7 +1132,8 @@ function questionSettle(args) {
   const [number, flag] = args;
   if (!/^\d+$/.test(number ?? "") || !["--rework", "--keep"].includes(flag) || args.length !== 2) throw usageError("question settle");
   const root = toplevel();
-  if (openRunOf(root) !== null) throw new Refusal("a task's run is open, so the answer waits: answers are settled between tasks, when pb plan next asks. Nothing was touched");
+  // A publish run nothing runs in waits on the unit, so an answer is settled there too (pb plan next then ends that run).
+  if (branchHoldingRun(root) !== null) throw new Refusal("a task's run is open, so the answer waits: answers are settled between tasks, when pb plan next asks. Nothing was touched");
   const n = Number(number);
   try {
     return { ok: true, n, ...settleQuestionInUnit(root, n, flag.slice(2)) };
@@ -3535,19 +3540,28 @@ function planNext(args) {
   if (paths.length !== 1 || args.some((a) => a.startsWith("-") && a !== "--dry-run")) throw usageError("plan next");
   const [plan] = paths;
   if (!dryRun) {
-    const { root, context, next, stop } = planStepOf(plan);
-    const open = openRunOf(root);
-    const openRun = open && { kind: open.kind, title: open.title };
-    const answered = open ? [] : answersToSettle(root);
+    let { root, context, next, stop } = planStepOf(plan);
+    let open = openRunOf(root);
+    // A publish run nothing runs in holds no task: the unit waits there, and gives way when it needs one.
+    const idlePublish = open?.kind === "publish" && branchHoldingRun(root) === null;
+    const answered = open === null || idlePublish ? answersToSettle(root) : [];
     // A [HUMAN] task next is a stop the plan owns: it is named first, and answers waiting to be settled ride along, never
     // hiding it. Settling one with --rework adds a task that runs before it.
     if (stop?.reason === "human") throw new Refusal(`${planStopMessage(root, plan, stop)}${answeredAtStop(answered)}`);
     if (answered.length > 0) return { ok: true, plan, next: null, answered, settle: SETTLE_WORDS };
+    // A unit whose tasks are done but whose full suite fails at HEAD gets a task that makes it pass.
+    if (stop?.reason === "unpublished" && open?.kind !== "code" && addMendTask(root, open)) ({ context, next, stop } = planStepOf(plan));
+    let ended = null;
+    if (next && idlePublish) {
+      ended = endIdlePublishRun(root);
+      open = null;
+    }
+    const openRun = open && { kind: open.kind, title: open.title };
     // An open publish run on a unit that is done but unpublished is what to resume: the stop is data, not a refusal.
     if (stop?.reason === "unpublished" && open?.kind === "publish") return { ok: true, plan, next: null, stop, openRun };
     if (stop) throw new Refusal(planStopMessage(root, plan, stop));
     assertOpenRunTakes(open, next, context.plan);
-    return { ok: true, plan, next, ...(openRun && { openRun }) };
+    return { ok: true, plan, next, ...(openRun && { openRun }), ...(ended && { endedPublishRun: ended }) };
   }
   const { root, units, problems, context } = readPlanContext(plan);
   const { next, stop } = planStep(units, context);
@@ -3555,6 +3569,33 @@ function planNext(args) {
   const summaries = units.map((u, i) => unitSummary(u, states[i]));
   const reportedStop = stop && { ...stop, says: planStopMessage(root, plan, stop) };
   return { ok: true, dryRun: true, plan, units: summaries, stop: reportedStop, next, problems };
+}
+
+// The task that makes a red full suite at HEAD pass, put into the unit's plan once for that HEAD. A suite stopped at its
+// limit gets none: that is a limit to raise (pb status --action says how). True when a task was added.
+function addMendTask(root, open) {
+  const unit = readOpenUnit(root);
+  if (unit === null || typeof unit.plan !== "string" || unit.plan === "") return false;
+  const runSuite = open?.kind === "publish" ? readLedger(ledgerPathOf(root)).tests?.full : undefined;
+  const failed = failedSuiteNeedingTask(unit, runSuite, headOf(root));
+  if (failed === null) return false;
+  const planPath = join(root, unit.plan);
+  const text = readFileSync(planPath, "utf8");
+  const titles = parsePlan(text).units.find((u) => u.unit === unit.unit)?.tasks.map(({ title }) => title) ?? [];
+  if (titles.some((t) => t.endsWith(`fails at HEAD ${failed.head.slice(0, 7)}`))) return false;
+  const { text: taskText } = mendTask(unit.unit, mendCount(titles) + 1, failed);
+  writeFileSync(planPath, insertTaskInUnit(text, unit.unit, taskText));
+  return true;
+}
+
+// Ends a publish run nothing runs in because the unit needs another task: the run is kept for the report, its draft and
+// question go with it, and the unit stays open. A new publish run drafts and asks again once the unit is done.
+function endIdlePublishRun(root) {
+  const runDir = join(root, ".pairingbuddy", "run");
+  keepRun(runDir, { endedBecause: "the unit needed another task" });
+  rmSync(taskDirOf(root), { recursive: true, force: true });
+  for (const name of PUBLISH_RUN_FILES) rmSync(join(runDir, name), { force: true });
+  return { kept: true, reason: "the unit needed another task, so the publish run ended; a new one drafts the pull request once the unit is done" };
 }
 
 function assertTaskFinished(ledger) {
@@ -3869,6 +3910,7 @@ function publish(args) {
   };
   Object.assign(facts, suiteTreesOf(root, facts));
   if (voidReason !== null) updateLedger(path, (current) => voidPublish(current, voidReason));
+  if (voidReason !== null) reopenApprovedDoubts(root, ledger.gates?.[PUBLISH_GATE]);
   // Commits outside the unit record may be a rebase: pb unit status reconciles that (and runs the suite on it) without
   // sending the approved draft back, so it is named before a missing suite would void the approval.
   if (voidReason === null && facts.head !== undefined && commitsOutsideTasks(facts).length > 0) assertBaseCurrent(root, unit, gitConfig);
@@ -4332,7 +4374,7 @@ async function reconcileUnit(root, unit) {
   writeJsonAtomic(unitPathOf(root), { ...reconciledUnit(unitAfterRemap, result), ...rebaseSuite });
   // The failed run is evidence, so it lands in the unit before the refusal.
   if (suite !== null && !suite.rebaseSuite.passed) {
-    throw new Refusal(`the full suite failed at HEAD ${suite.rebaseSuite.head.slice(0, 7)} after the rebase: exit codes ${suite.exitCodes.join(", ")}. pb publish refuses until a full suite passes at HEAD; a new task in the unit can fix it`);
+    throw new Refusal(`the full suite failed at HEAD ${suite.rebaseSuite.head.slice(0, 7)} after the rebase. pb publish refuses until a full suite passes at HEAD; ${pbCommand("status --action")} names the way on. ${suite.text}`);
   }
   return { ok: true, status: "reconciled", base: result.base, baseSha: result.baseSha, unstack: result.unstack, ...rebaseSuite, ...(adopted.length > 0 && { adopted }) };
 }
@@ -4446,11 +4488,13 @@ function withBaseMerges(root, unit, shas) {
   return fresh.length === 0 ? unit : { ...unit, baseMerges: [...known, ...fresh] };
 }
 
-// The full suite at the rebased HEAD, recorded as passed and the head it ran at.
+// The full suite at the rebased HEAD, recorded as passed and the head it ran at; a failed one also keeps each failing run
+// (failingRuns), so what broke, and a runner stopped at its limit, can be read after the call is gone.
 async function rebaseSuiteOf(root, unit) {
   const plans = fullSuitePlans(readTestConfig(root, unit.configHash), root);
   const record = await settledSuiteRecord(plans, root, { name: "rebase", attempt: 1 });
-  return { rebaseSuite: { passed: record.passed, head: headOf(root) }, exitCodes: record.runs.map(({ exitCode }) => exitCode) };
+  const failing = failingRuns(record.runs);
+  return { rebaseSuite: { passed: record.passed, head: headOf(root), ...(record.passed ? {} : { failing }) }, text: failedRunsText(record.runs) };
 }
 
 // Fetches, reads the inputs and applies the pure rule; the rule's own refusals become Refusals.
@@ -5381,8 +5425,12 @@ async function main(argv) {
     throw new UsageError(`unknown verb: ${argv.slice(0, 2).join(" ") || "(none)"}. Known: ${known.join(", ")}`);
   }
   const rest = argv.slice(name.split(" ").length);
-  const job = process.env[JOB_ENV] === undefined && isLongVerb(name, rest) ? jobScope(name) : null;
+  const job = !inJob && isLongVerb(name, rest) ? jobScope(name) : null;
   if (job !== null) return runJob(argv, job);
+  if (inJob && TREE_KEYED.has(name)) {
+    const root = findRunRoot(process.cwd()) ?? toplevel();
+    jobEndState = () => headTreeOf(root);
+  }
   const recovered = recoverQuestionsInUnit();
   const result = await runVerb(name, rest);
   const shown = recovered !== null && result !== null && typeof result === "object" && !(result instanceof PlainText) && !Array.isArray(result) ? { ...result, questionsRecovered: recovered } : result;
@@ -5428,21 +5476,25 @@ function keepCall(key, words) {
   });
 }
 
-// The stage attempt a long verb belongs to, so a later attempt never collects an earlier one's run; null outside a run,
-// where the verb runs in place and refuses as it always did. A suite run is also tied to the commit and the working tree it
-// ran on, so a changed tree runs it again. Other verbs are not: a checkpoint moves HEAD itself, and its words name the one
-// return it commits.
+// The stage attempt a long verb belongs to, so a later attempt never collects an earlier one's run; with no run open (pb unit
+// status between runs) the job is the repo's. A suite run is also tied to the commit and the working tree it ran on, so a
+// changed tree runs it again. A checkpoint is not: it moves HEAD itself, and its words name the one return it commits.
+const TREE_KEYED = new Set(["test", "unit status", "unit rebase"]);
 function jobScope(name) {
-  const root = findRunRoot(process.cwd());
-  if (root === null || !existsSync(ledgerPathOf(root))) return null;
   try {
-    const { stage } = JSON.parse(readFileSync(ledgerPathOf(root), "utf8"));
-    const head = name === "test" ? `${headOf(root)}:${workingTreeOf(root)}` : null;
-    return { root, scope: { stage: stage?.name ?? null, attempt: stage?.attempt ?? null }, head };
+    const root = findRunRoot(process.cwd()) ?? toplevel();
+    const ledger = existsSync(ledgerPathOf(root)) ? JSON.parse(readFileSync(ledgerPathOf(root), "utf8")) : null;
+    const head = TREE_KEYED.has(name) ? headTreeOf(root) : null;
+    return { root, scope: { stage: ledger?.stage?.name ?? null, attempt: ledger?.stage?.attempt ?? null }, head };
   } catch {
     return null;
   }
 }
+
+const headTreeOf = (root) => `${headOf(root)}:${workingTreeOf(root)}`;
+
+// In a job: the tree the job leaves, for a verb that can move HEAD itself (pb unit status merges a moved base in).
+let jobEndState = () => null;
 
 async function runJob(words, { root, scope, head }) {
   const waitMs = Number.parseInt(process.env.PB_JOB_WAIT_MS ?? "", 10);
@@ -5460,8 +5512,13 @@ function isEntryPoint() {
   }
 }
 
+// Set once at start: this process is a job pb started, so it runs the verb itself and never starts another job.
+let inJob = false;
+
 if (isEntryPoint()) {
-  if (process.env[JOB_ENV] !== undefined) recordJobExit(process.env[JOB_ENV]);
+  const jobDone = takeJobEnv();
+  inJob = jobDone !== null;
+  if (inJob) recordJobExit(jobDone, () => jobEndState());
   const { key: callKey, words } = splitCall(process.argv.slice(2));
   if (callKey !== null) keepCall(callKey, words);
   try {
