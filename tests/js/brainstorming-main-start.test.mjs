@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -137,8 +139,30 @@ test("plan command points to main context start", () => {
   );
 });
 
-test("run open kind plan opens a plan run", () => {
-  throw new Error("not implemented: run-open-kind-plan-opens-run");
+test("run open kind plan opens a plan run", (t) => {
+  const git = (cwd, ...args) => {
+    const r = spawnSync("git", args, { cwd, encoding: "utf8" });
+    assert.equal(r.status, 0, `git ${args.join(" ")} failed: ${r.stderr}`);
+  };
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "pb-plan-open-")));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  git(root, "init", "-q", "-b", "feature/x");
+  git(root, "config", "user.email", "t@example.com");
+  git(root, "config", "user.name", "T");
+  git(root, "config", "commit.gpgsign", "false");
+  writeFileSync(join(root, "README.md"), "x\n");
+  git(root, "add", ".");
+  git(root, "commit", "-q", "-m", "init");
+  mkdirSync(join(root, ".pairingbuddy"));
+  const config = { runners: { pytest: { command: "pytest", test_directory: "tests", run_args: [] } }, default_runner: "pytest" };
+  writeFileSync(join(root, ".pairingbuddy", "test-config.json"), JSON.stringify(config));
+
+  const r = spawnSync("node", [join(ROOT, "cli", "pb.mjs"), "run", "open", "--kind", "plan"], { cwd: root, encoding: "utf8" });
+
+  assert.equal(r.status, 0, `pb run open --kind plan failed: ${r.stderr}`);
+  assert.equal(JSON.parse(r.stdout).kind, "plan", "pb run open does not report the plan kind");
+  const ledger = JSON.parse(readFileSync(join(root, ".pairingbuddy", "run", "task", "ledger.json"), "utf8"));
+  assert.equal(ledger.kind, "plan", "the ledger does not record the plan kind");
 });
 
 test("run open usage lists plan kind", () => {
