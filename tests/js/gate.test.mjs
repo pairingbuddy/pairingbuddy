@@ -1,5 +1,5 @@
 import "./isolated-tmpdir.mjs";
-import { test } from "node:test";
+import { test } from "./test-parts.mjs";
 import assert from "node:assert/strict";
 import { appendFileSync, chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

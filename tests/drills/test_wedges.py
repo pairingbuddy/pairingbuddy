@@ -49,10 +49,43 @@ def run_script(tmp_path, *args, **extra):
     )
 
 
-def force(tmp_path, wedge):
-    result = run_script(tmp_path, f"--{wedge}")
+def force(tmp_path, wedge, shared=None):
+    """Forces a wedge in a fresh clone, or in the module's shared clone when one is given.
+
+    A fresh clone copies the whole repo (about 3 s); the shared one is put back at the commit it
+    was made at, then the script resets and cleans it as it does any clone it made.
+    """
+    result = run_forced(tmp_path, wedge, shared)
     assert result.returncode == 0, result.stderr
     return Path(re.search(r"^Drill clone: (.+)$", result.stdout, re.M)[1])
+
+
+def run_forced(tmp_path, wedge, shared=None):
+    if shared is None:
+        return run_script(tmp_path, f"--{wedge}")
+    for checkout, head in shared["heads"].items():
+        git(checkout, "reset", "--quiet", "--hard", head)
+    return run_script(tmp_path, f"--{wedge}", "--clone", str(shared["clone"]))
+
+
+def git(cwd, *args):
+    return subprocess.run(
+        ["git", *args],
+        capture_output=True,
+        text=True,
+        check=True,
+        cwd=cwd,
+        env=clean_env(Path(cwd).parent),
+    ).stdout.strip()
+
+
+@pytest.fixture(scope="module")
+def drill_clone(tmp_path_factory):
+    """One throwaway clone for the module's recovery tests, made by the script itself."""
+    tmp_path = tmp_path_factory.mktemp("drill")
+    clone = force(tmp_path, "no-unit")
+    heads = {checkout: git(checkout, "rev-parse", "HEAD") for checkout in (clone, plugin_of(clone))}
+    return {"clone": clone, "heads": heads}
 
 
 def plugin_of(clone):
@@ -140,21 +173,51 @@ def bash_blocks(heading):
     return re.findall(r"```bash\n(.*?)```", section(heading), re.S)
 
 
-def run_recipe(clone, tmp_path, text):
+def run_recipe(clone, tmp_path, text, **extra):
     setup = "".join(bash_blocks("Before you start"))
     return subprocess.run(
         ["bash", "-c", f"set -euo pipefail\n{setup}\n{text}"],
         capture_output=True,
         text=True,
-        env=clean_env(tmp_path, ROOT=str(clone), PLUGIN=str(plugin_of(clone))),
+        env=clean_env(tmp_path, ROOT=str(clone), PLUGIN=str(plugin_of(clone)), **extra),
         cwd=tmp_path,
     )
 
 
-def recover(clone, tmp_path, wedge, block=0):
-    result = run_recipe(clone, tmp_path, bash_blocks(WEDGES[wedge])[block])
+def recover(clone, tmp_path, wedge, block=0, **extra):
+    result = run_recipe(clone, tmp_path, bash_blocks(WEDGES[wedge])[block], **extra)
     assert result.returncode == 0, result.stdout + result.stderr
     return result
+
+
+# A recipe's `sleep N` that waits for a lock to go stale, without the wait: every lock under the run
+# state is made N seconds older, which is what N seconds of real waiting does to its age.
+AGE_LOCKS = """#!/bin/sh
+exec node -e '
+const { readdirSync, utimesSync } = require("node:fs");
+const { join } = require("node:path");
+const older = Number(process.argv[1]);
+if (!(older > 0)) throw new Error("sleep needs a positive number of seconds");
+const at = Date.now() / 1000 - older;
+const walk = (dir) => {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) walk(path);
+    else if (entry.name.endsWith(".lock")) utimesSync(path, at, at);
+  }
+};
+walk(join(process.env.ROOT, ".pairingbuddy"));
+' "$1"
+"""
+
+
+def lock_aging_path(tmp_path):
+    bin_dir = tmp_path / "age-locks-bin"
+    bin_dir.mkdir()
+    sleep = bin_dir / "sleep"
+    sleep.write_text(AGE_LOCKS)
+    sleep.chmod(0o755)
+    return f"{bin_dir}{os.pathsep}{os.environ['PATH']}"
 
 
 def git_log(clone):
@@ -179,8 +242,8 @@ def tree_snapshot():
 
 class TestScriptOutput:
     @pytest.mark.parametrize("wedge", WEDGES)
-    def test_prints_the_clone_and_the_start_line(self, tmp_path, wedge):
-        result = run_script(tmp_path, f"--{wedge}")
+    def test_prints_the_clone_and_the_start_line(self, tmp_path, wedge, drill_clone):
+        result = run_forced(tmp_path, wedge, drill_clone)
 
         assert result.returncode == 0, result.stderr
         clone = re.search(r"^Drill clone: (.+)$", result.stdout, re.M)[1]
@@ -290,8 +353,8 @@ class TestRefusals:
 
 
 class TestGateThrow:
-    def test_denies_every_call_until_the_hook_is_restored(self, tmp_path):
-        clone = force(tmp_path, "gate-throw")
+    def test_denies_every_call_until_the_hook_is_restored(self, tmp_path, drill_clone):
+        clone = force(tmp_path, "gate-throw", drill_clone)
 
         assert "Gate error during a run" in denial(write_call(clone, tmp_path))
         assert "Gate error during a run" in denial(bash_call(clone, tmp_path))
@@ -303,8 +366,8 @@ class TestGateThrow:
 
 
 class TestGateParseFailure:
-    def test_denies_every_call_until_the_hook_is_restored(self, tmp_path):
-        clone = force(tmp_path, "gate-parse")
+    def test_denies_every_call_until_the_hook_is_restored(self, tmp_path, drill_clone):
+        clone = force(tmp_path, "gate-parse", drill_clone)
         into_run = {"file_path": str(clone / RUN_STATE / "task" / "x.txt")}
 
         assert "checkout -- hooks" in denial(gate_call(clone, tmp_path, "Write", into_run))
@@ -319,8 +382,8 @@ class TestGateParseFailure:
 
 
 class TestGateBootParseFailure:
-    def test_exits_one_with_no_decision_until_the_hook_is_restored(self, tmp_path):
-        clone = force(tmp_path, "gate-boot-parse")
+    def test_exits_one_with_no_decision_until_the_hook_is_restored(self, tmp_path, drill_clone):
+        clone = force(tmp_path, "gate-boot-parse", drill_clone)
 
         wedged = write_call(clone, tmp_path)
 
@@ -340,8 +403,8 @@ class TestGateBootParseFailure:
         assert "ledger.json" in result.stdout
         assert_allowed(write_call(clone, tmp_path))
 
-    def test_what_you_see_is_the_stop_gate_watch_raises(self, tmp_path):
-        printed = run_script(tmp_path, "--gate-boot-parse").stdout
+    def test_what_you_see_is_the_stop_gate_watch_raises(self, tmp_path, drill_clone):
+        printed = run_forced(tmp_path, "gate-boot-parse", drill_clone).stdout
         sees = re.search(r"^What you see: (.+)$", printed, re.M)[1]
         told = section("gate-boot.mjs parse failure").split("**What you see:**")[1]
         told = told.split("\n\n")[0]
@@ -352,8 +415,8 @@ class TestGateBootParseFailure:
 
 
 class TestStrandedStage:
-    def test_blocks_the_next_stage_until_stage_fail(self, tmp_path):
-        clone = force(tmp_path, "stranded-stage")
+    def test_blocks_the_next_stage_until_stage_fail(self, tmp_path, drill_clone):
+        clone = force(tmp_path, "stranded-stage", drill_clone)
 
         assert ledger_of(clone)["stage"]["status"] == "active"
         assert ledger_of(clone)["stage"]["runId"] is not None
@@ -369,15 +432,15 @@ class TestStrandedStage:
 
 
 class TestKilledSession:
-    def test_leaves_a_lock_and_files_until_the_lock_goes_stale(self, tmp_path):
-        clone = force(tmp_path, "killed-session")
+    def test_leaves_a_lock_and_files_until_the_lock_goes_stale(self, tmp_path, drill_clone):
+        clone = force(tmp_path, "killed-session", drill_clone)
 
         assert (clone / f"{LEDGER}.lock").exists()
         refused = pb(clone, tmp_path, "stage", "fail")
         assert refused.returncode == 1
         assert "could not take the ledger lock" in refused.stderr
 
-        result = recover(clone, tmp_path, "killed-session")
+        result = recover(clone, tmp_path, "killed-session", PATH=lock_aging_path(tmp_path))
 
         assert "drill-half-done.txt" in result.stdout
         assert not (clone / f"{LEDGER}.lock").exists()
@@ -386,8 +449,8 @@ class TestKilledSession:
 
 
 class TestKilledAtGate:
-    def test_only_a_human_approval_clears_it(self, tmp_path):
-        clone = force(tmp_path, "killed-at-gate")
+    def test_only_a_human_approval_clears_it(self, tmp_path, drill_clone):
+        clone = force(tmp_path, "killed-at-gate", drill_clone)
 
         assert ledger_of(clone)["needsHuman"]["gate"] == "G:task-end"
         assert pb(clone, tmp_path, "stage", "fail").returncode == 1
@@ -403,8 +466,8 @@ class TestKilledAtGate:
 
 
 class TestShaMismatch:
-    def test_refuses_until_a_human_accepts(self, tmp_path):
-        clone = force(tmp_path, "sha-mismatch")
+    def test_refuses_until_a_human_accepts(self, tmp_path, drill_clone):
+        clone = force(tmp_path, "sha-mismatch", drill_clone)
 
         refused = pb(clone, tmp_path, "status")
         assert refused.returncode == 1
@@ -420,8 +483,8 @@ class TestShaMismatch:
 
 
 class TestSecondSession:
-    def test_the_second_session_has_no_say_until_handed_the_run(self, tmp_path):
-        clone = force(tmp_path, "second-session")
+    def test_the_second_session_has_no_say_until_handed_the_run(self, tmp_path, drill_clone):
+        clone = force(tmp_path, "second-session", drill_clone)
         first = ledger_of(clone)["owner"]["sessionId"]
 
         assert_allowed(bash_call(clone, tmp_path, mode="acceptEdits"))
@@ -439,8 +502,8 @@ class TestSecondSession:
 
 
 class TestNoUnit:
-    def test_human_abandon_is_the_way_out(self, tmp_path):
-        clone = force(tmp_path, "no-unit")
+    def test_human_abandon_is_the_way_out(self, tmp_path, drill_clone):
+        clone = force(tmp_path, "no-unit", drill_clone)
         commits_before = git_log(clone)
 
         assert not (clone / RUN_STATE / "unit.json").exists()
@@ -506,8 +569,8 @@ class TestBrokenCli:
         assert "SyntaxError" in broken.stderr
         assert "Gate error during a run" in denial(write_call(clone, tmp_path))
 
-    def test_restoring_the_files_keeps_the_run(self, tmp_path):
-        clone = force(tmp_path, "broken-cli")
+    def test_restoring_the_files_keeps_the_run(self, tmp_path, drill_clone):
+        clone = force(tmp_path, "broken-cli", drill_clone)
         self.assert_wedged(clone, tmp_path)
 
         recover(clone, tmp_path, "broken-cli", block=0)
@@ -515,8 +578,8 @@ class TestBrokenCli:
         assert pb(clone, tmp_path, "status").returncode == 0
         assert_allowed(write_call(clone, tmp_path))
 
-    def test_with_no_good_code_a_human_deletes_the_run(self, tmp_path):
-        clone = force(tmp_path, "broken-cli")
+    def test_with_no_good_code_a_human_deletes_the_run(self, tmp_path, drill_clone):
+        clone = force(tmp_path, "broken-cli", drill_clone)
         self.assert_wedged(clone, tmp_path)
 
         recover(clone, tmp_path, "broken-cli", block=1)

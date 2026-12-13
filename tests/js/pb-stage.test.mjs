@@ -5,7 +5,8 @@
 // stdout. Bad arguments exit 2.
 import "./isolated-tmpdir.mjs";
 import { withIntake, workStages } from "./ledger-fixture.mjs";
-import { after, describe, test } from "node:test";
+import { after, describe } from "node:test";
+import { test } from "./test-parts.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";

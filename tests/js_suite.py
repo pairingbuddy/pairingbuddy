@@ -307,74 +307,164 @@ JS_TEST_FILES = [
 ]
 
 
-# The suite runs in shards, each its own `node --test` under its own time cap, so a
-# busy machine slows a shard rather than timing out the whole suite. Files are dealt
-# heaviest first onto the lightest shard. A file's weight is its CPU seconds, measured
-# on 2026-12-02 for the heavy ones (they spawn the CLI and git per test), else a flat
-# small weight; a stale weight only unbalances the shards a little, it never drops a file.
-JS_SHARDS = 4
+# The suite runs as a pool of jobs side by side, one `node --test` per job, each under its own
+# time cap, so a busy machine slows a job rather than timing out the suite. A job is a file, or
+# one part of a long file (JS_PARTS): tests/js/test-parts.mjs keeps every n-th test of the file
+# in a part, so the parts together run every test once. Jobs start heaviest first so the long
+# ones never start last. A file's weight is its wall seconds run alone, measured 2026-12-13
+# under load (6 files at a time); files under 8 s take DEFAULT_WEIGHT. A stale weight only
+# orders the jobs a little worse, it never drops one.
+JS_PARTS = {
+    "tests/js/soak.test.mjs": 6,
+    "tests/js/chaos-audit.test.mjs": 3,
+    "tests/js/chaos-b.test.mjs": 3,
+    "tests/js/chaos.test.mjs": 3,
+    "tests/js/pb-red-green.test.mjs": 3,
+    "tests/js/publish-b.test.mjs": 2,
+    "tests/js/pb-stage.test.mjs": 2,
+    "tests/js/pb-checkpoint.test.mjs": 2,
+    "tests/js/publish.test.mjs": 2,
+    "tests/js/gate.test.mjs": 2,
+}
 DEFAULT_WEIGHT = 3
 JS_WEIGHTS = {
-    "tests/js/publish.test.mjs": 49,
-    "tests/js/publish-b.test.mjs": 49,
-    "tests/js/stop-family-matrix.test.mjs": 81,
-    "tests/js/stop-family-review-matrix.test.mjs": 52,
-    "tests/js/red-start-seen.test.mjs": 20,
-    "tests/js/stage-leaves-no-edits.test.mjs": 25,
-    "tests/js/given-up-leftovers.test.mjs": 22,
-    "tests/js/clean-attempts.test.mjs": 6,
-    "tests/js/recovery-matrix.test.mjs": 68,
-    "tests/js/soak.test.mjs": 110,
-    "tests/js/chaos.test.mjs": 110,
-    "tests/js/chaos-b.test.mjs": 150,
-    "tests/js/chaos-audit.test.mjs": 150,
-    "tests/js/park-unit.test.mjs": 30,
-    "tests/js/unfixed-findings.test.mjs": 6,
-    "tests/js/task-end-queues.test.mjs": 6,
-    "tests/js/auto-never-waits.test.mjs": 4,
-    "tests/js/red-right-reason.test.mjs": 14,
-    "tests/js/runner-names.test.mjs": 10,
-    "tests/js/placeholder-covered.test.mjs": 14,
-    "tests/js/red-on-existing-tests.test.mjs": 22,
-    "tests/js/stop-family-draft-matrix.test.mjs": 16,
-    "tests/js/stop-family-publish-matrix.test.mjs": 12,
-    "tests/js/verbs.test.mjs": 80,
-    "tests/js/gate.test.mjs": 59,
-    "tests/js/gate-eval.test.mjs": 29,
-    "tests/js/gate-eval-b.test.mjs": 29,
-    "tests/js/pb-red-green.test.mjs": 52,
-    "tests/js/pb-stage.test.mjs": 40,
-    "tests/js/publish-run.test.mjs": 39,
-    "tests/js/pb-checkpoint.test.mjs": 33,
-    "tests/js/publish-gate-eval.test.mjs": 30,
-    "tests/js/publish-gate-answers.test.mjs": 24,
-    "tests/js/run-hooks.test.mjs": 23,
-    "tests/js/pb-task-end.test.mjs": 23,
-    "tests/js/unit-open.test.mjs": 19,
-    "tests/js/pb-rollback.test.mjs": 18,
-    "tests/js/pb-run-open.test.mjs": 18,
-    "tests/js/unit-status.test.mjs": 18,
-    "tests/js/pr-refresh.test.mjs": 17,
-    "tests/js/pb-test.test.mjs": 15,
-    "tests/js/ledger.test.mjs": 13,
-    # Runs this repo's real runners: the mod suite (`claude plugin test`) alone is ~90 CPU seconds.
-    "tests/js/real-runners-self-check.test.mjs": 130,
+    "tests/js/soak.test.mjs": 281,
+    "tests/js/chaos-audit.test.mjs": 179,
+    "tests/js/chaos-b.test.mjs": 163,
+    "tests/js/chaos.test.mjs": 141,
+    "tests/js/pb-red-green.test.mjs": 127,
+    "tests/js/publish-b.test.mjs": 84,
+    "tests/js/pb-stage.test.mjs": 82,
+    "tests/js/real-runners-self-check.test.mjs": 81,
+    "tests/js/pb-checkpoint.test.mjs": 77,
+    "tests/js/stop-family-matrix.test.mjs": 66,
+    "tests/js/publish.test.mjs": 63,
+    "tests/js/gate.test.mjs": 60,
+    "tests/js/red-on-existing-tests.test.mjs": 58,
+    "tests/js/red-start-seen.test.mjs": 57,
+    "tests/js/recovery-matrix.test.mjs": 54,
+    "tests/js/publish-run.test.mjs": 53,
+    "tests/js/stage-leaves-no-edits.test.mjs": 48,
+    "tests/js/gate-eval-b.test.mjs": 47,
+    "tests/js/red-suite-mend.test.mjs": 46,
+    "tests/js/red-right-reason.test.mjs": 45,
+    "tests/js/pb-task-end.test.mjs": 43,
+    "tests/js/stop-family-review-matrix.test.mjs": 42,
+    "tests/js/park-unit.test.mjs": 41,
+    "tests/js/publish-gate-eval.test.mjs": 38,
+    "tests/js/pb-test.test.mjs": 38,
+    "tests/js/unit-status.test.mjs": 35,
+    "tests/js/gate-eval.test.mjs": 34,
+    "tests/js/unit-end-routes.test.mjs": 34,
+    "tests/js/unit-open.test.mjs": 32,
+    "tests/js/stop-family-publish-matrix.test.mjs": 31,
+    "tests/js/publish-gate-answers.test.mjs": 29,
+    "tests/js/pr-refresh.test.mjs": 28,
+    "tests/js/run-hooks.test.mjs": 27,
+    "tests/js/pb-rollback.test.mjs": 26,
+    "tests/js/stop-family-draft-matrix.test.mjs": 25,
+    "tests/js/pb-snapshot.test.mjs": 22,
+    "tests/js/code-tdd-real-cli.test.mjs": 21,
+    "tests/js/placeholder-covered.test.mjs": 19,
+    "tests/js/pb-run-open.test.mjs": 19,
+    "tests/js/publish-comment.test.mjs": 18,
+    "tests/js/given-up-leftovers.test.mjs": 18,
+    "tests/js/publish-retry-stop.test.mjs": 17,
+    "tests/js/verbs.test.mjs": 14,
+    "tests/js/pb-human.test.mjs": 14,
+    "tests/js/pb-refactor.test.mjs": 13,
+    "tests/js/suite-verbs-as-jobs.test.mjs": 13,
+    "tests/js/t4a-lab-setup.test.mjs": 12,
+    "tests/js/publish-labels.test.mjs": 11,
+    "tests/js/pb-fix-checkpoint.test.mjs": 11,
+    "tests/js/runner-return.test.mjs": 11,
+    "tests/js/publish-leak.test.mjs": 11,
+    "tests/js/never-stop-audit.test.mjs": 10,
+    "tests/js/pb-long-job.test.mjs": 10,
+    "tests/js/red-build-recovery.test.mjs": 10,
+    "tests/js/stop-code-cli.test.mjs": 10,
+    "tests/js/ledger.test.mjs": 9,
+    "tests/js/unit-base-merge.test.mjs": 9,
+    "tests/js/pb-cli-safeguards.test.mjs": 9,
+    "tests/js/refactor-step-checkpoint.test.mjs": 9,
+    "tests/js/config-globs.test.mjs": 9,
+    "tests/js/runner-names.test.mjs": 9,
+    "tests/js/session-binding.test.mjs": 8,
+    "tests/js/compare-lab.test.mjs": 8,
 }
+# Workers: one fewer than the cores, at least 2. PB_JS_WORKERS sets another number.
+# The cap per job catches a hang, not a slow machine: the real-runners self-check runs the mod
+# suite (`claude plugin test`) in one test, about 80 s alone, and took over 300 s at load 100.
+JS_TIMEOUT_PER_JOB = 600
 
 
-def js_shards(files=None, count=JS_SHARDS, root=None):
+def js_jobs(files=None, parts=None):
     files = list(JS_TEST_FILES if files is None else files)
-    shards = [[] for _ in range(count)]
-    loads = [0] * count
-    for name in sorted(files, key=lambda f: (-JS_WEIGHTS.get(f, DEFAULT_WEIGHT), f)):
-        lightest = loads.index(min(loads))
-        shards[lightest].append(name)
-        loads[lightest] += JS_WEIGHTS.get(name, DEFAULT_WEIGHT)
-    return [sorted(shard) for shard in shards]
+    parts = JS_PARTS if parts is None else parts
+    jobs = []
+    for name in files:
+        count = parts.get(name)
+        jobs += (
+            [(name, None)]
+            if count is None
+            else [(name, f"{i}/{count}") for i in range(1, count + 1)]
+        )
+    return sorted(jobs, key=lambda job: (-js_job_weight(job), job[0], job[1] or ""))
+
+
+def js_job_weight(job):
+    name, part = job
+    weight = JS_WEIGHTS.get(name, DEFAULT_WEIGHT)
+    return weight if part is None else weight / int(part.split("/")[1])
+
+
+def _workers():
+    wanted = os.environ.get("PB_JS_WORKERS")
+    if wanted:
+        return max(1, int(wanted))
+    return max(2, (os.cpu_count() or 2) - 1)
+
+
+def _job_name(job):
+    name, part = job
+    return name if part is None else f"{name} (part {part})"
+
+
+class PoolResult:
+    def __init__(self, results):
+        self.results = results
+        self.failures = [(job, result) for job, result in results if result.returncode != 0]
+        self.passed = not self.failures
+
+    def report(self):
+        lines = [f"{len(self.results) - len(self.failures)} of {len(self.results)} JS jobs passed"]
+        for job, result in self.failures:
+            lines.append(f"\nFAILED {_job_name(job)}:\n{result.stdout}\n{result.stderr}")
+        return "\n".join(lines)
+
+
+def run_js_pool(jobs, cwd, workers=None, timeout=JS_TIMEOUT_PER_JOB):
+    """Runs each job as its own `node --test`, `workers` at a time, in the order given."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    def run(job):
+        name, part = job
+        return job, run_node_tests([name], cwd=cwd, timeout=timeout, part=part)
+
+    with ThreadPoolExecutor(max_workers=workers or _workers()) as pool:
+        return PoolResult(list(pool.map(run, jobs)))
 
 
 def _failed(command, stderr, stdout=""):
     return subprocess.CompletedProcess(args=command, returncode=1, stdout=stdout, stderr=stderr)
+
+
+def _node_env(part):
+    # A part is the runner's to set: one left in the caller's env would cut whole files short.
+    env = {k: v for k, v in os.environ.items() if k not in ("PAIRINGBUDDY_SOLO", "PB_TEST_PART")}
+    if part is not None:
+        env["PB_TEST_PART"] = part
+    return env
 
 
 def _problem_with_run(files, stdout):
@@ -391,7 +481,7 @@ def _problem_with_run(files, stdout):
     return None
 
 
-def run_node_tests(files, cwd, timeout=300):
+def run_node_tests(files, cwd, timeout=300, part=None):
     command = ["node", "--test", "--test-reporter=tap", *files]
     if not files:
         return _failed(command, "No JS test files listed")
@@ -402,7 +492,7 @@ def run_node_tests(files, cwd, timeout=300):
     proc = subprocess.Popen(
         command,
         cwd=cwd,
-        env={k: v for k, v in os.environ.items() if k != "PAIRINGBUDDY_SOLO"},
+        env=_node_env(part),
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,

@@ -8,7 +8,8 @@
 // ledger.stop. Bad arguments exit 2. The config step stops on any return that changed nothing and names no real task type, naming its ambiguity
 // when it gives one, so a config task is never ticked with nothing built. The docs step takes no change as it is.
 import "./isolated-tmpdir.mjs";
-import { after, describe, test } from "node:test";
+import { after, describe } from "node:test";
+import { test } from "./test-parts.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";

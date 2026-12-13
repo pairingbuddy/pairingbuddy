@@ -1,7 +1,8 @@
 // pb publish. Titles are the test case ids from .pairingbuddy/scenarios.json. Each describe is one scenario. The setup is
 // publishableUnit in publishable-unit-fixture.mjs and the recording gh in gh-shim-fixture.mjs.
 import "./isolated-tmpdir.mjs";
-import { describe, test } from "node:test";
+import { describe } from "node:test";
+import { test } from "./test-parts.mjs";
 import assert from "node:assert/strict";
 import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

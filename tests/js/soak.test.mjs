@@ -5,7 +5,8 @@
 // (2026-12-01 to 2026-12-09), which strict checks inside the steps turned into a stop; pb is strict only at the edges now
 // (docs/design/strict-at-the-edges.md).
 import "./isolated-tmpdir.mjs";
-import { after, test } from "node:test";
+import { after } from "node:test";
+import { test } from "./test-parts.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
