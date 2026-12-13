@@ -393,7 +393,9 @@ JS_WEIGHTS = {
     "tests/js/compare-lab.test.mjs": 8,
 }
 # Workers: one fewer than the cores, at least 2. PB_JS_WORKERS sets another number.
-JS_TIMEOUT_PER_JOB = 300
+# The cap per job catches a hang, not a slow machine: the real-runners self-check runs the mod
+# suite (`claude plugin test`) in one test, about 80 s alone, and took over 300 s at load 100.
+JS_TIMEOUT_PER_JOB = 600
 
 
 def js_jobs(files=None, parts=None):
