@@ -121,3 +121,23 @@ test("the parked units waiting on the human are listed first, each with what it 
   assert.ok(text.indexOf("Export:") < text.indexOf("1. Doubt 1?"), "the parked units come before the unit's questions");
   assert.ok(text.includes("Publish · Keep it local"), "the choices");
 });
+
+test("a question pb answered itself says pb's answer, never yours", () => {
+  const unit = { unit: "T1a", questions: [{ gate: "G:task-end", task: "Task 3: three", step: "the final review", ambiguity: "Task 3 left a problem that can lose your work: branch -D. Should it be reworked?", answer: "Rework them in this unit", answeredBy: "pb", answeredAt: "2026-12-13T08:00:00.000Z" }] };
+
+  const html = renderQuestionsPage({ unit });
+
+  assert.match(html, /pb&#39;s answer: Rework them in this unit|pb's answer: Rework them in this unit/);
+  assert.doesNotMatch(html, /Your answer: Rework/);
+});
+
+test("the findings accepted without asking are listed after the questions, each with its note", () => {
+  const unit = { unit: "T1a", questions: [], acceptedFindings: [{ gate: "G:task-end", task: "Task 1: one", finding: "Usage test depends on CLI usage text (tests/js/u.test.mjs:12)", note: "a local quality point with no behaviour risk, accepted as it is" }] };
+
+  const html = renderQuestionsPage({ unit });
+
+  assert.match(html, /ACCEPTED WITHOUT ASKING/);
+  assert.match(html, /Usage test depends on CLI usage text/);
+  assert.match(html, /a local quality point with no behaviour risk/);
+  assert.match(html, /Task 1: one/);
+});

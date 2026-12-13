@@ -8,7 +8,7 @@ import "./isolated-tmpdir.mjs";
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { headOf } from "../../shared-node/checkpoint.mjs";
@@ -396,6 +396,39 @@ test("soak: a RED in a new test file commits the suite listing with the test", a
   for (const sha of listedIn.filter((sha) => sha !== listedIn.at(-1))) assert.ok(commits.has(sha), `the listing commit ${sha.slice(0, 7)} is the task's`);
 });
 
+// Task 116 (2026-12-13): the safety net's review left three findings no fix answered, all test style or a repeat, and
+// G:task-end asked the human; the session asked and waited all night. Under auto with a unit open the task ends: a style
+// point is accepted with a note, a real problem waits on the unit's questions, and one that can lose work is queued with
+// pb's own Rework, so the next task boundary reworks it.
+test("soak: a task whose review leaves a style point, a real problem and a loss-of-work problem unfixed ends, and queues them", async () => {
+  const repo = soakRepo();
+  const findings = [
+    { rule: "test names state the behaviour", severity: "medium", kind: "fix-here", title: "Usage test depends on CLI usage text", claim: "the test matches the usage wording", where: "tests/a.mjs:2" },
+    { rule: "behaviour stays as it was", severity: "medium", kind: "risk", title: "The older line is dropped on rerun", claim: "a second run drops keeps older", where: "src.mjs:2" },
+    { rule: "never lose work", severity: "medium", kind: "risk", title: "Cleanup deletes an unmerged branch", claim: "branch -D runs when the head sha is missing", where: "src.mjs:1", loses_work: true },
+  ];
+  const s = stand(repo, {
+    lens: (id) => (id === "code" ? { ambiguity: null, not_checked: null, findings } : undefined),
+    refuter: (id) => ({ finding_id: id, verdict: "survives", reason: "it holds", ambiguity: null, not_checked: null }),
+    "course-checker": (_id, _tries, prompt) => ({ finding_id: /"id":\s*"([^"]+)"/.exec(prompt)[1], verdict: "wrong-direction", mistake: "missed-finding", what_went_wrong: "the finding still stands" }),
+    "refactor-code": () => {
+      repo.write("src.mjs", "the change\nkeeps older\ntried\n");
+      return { commit_subject: "fix: try the findings", files_changed: ["src.mjs"], approach: "try", notes: "", no_change_reason: "" };
+    },
+  });
+
+  const ended = await drive(repo, s.act);
+
+  assertDone(repo, ended);
+  const unit = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), "utf8"));
+  const texts = (unit.questions ?? []).map(({ ambiguity }) => ambiguity).join(" | ");
+  assert.match(texts, /The older line is dropped on rerun/);
+  assert.match(texts, /Cleanup deletes an unmerged branch/);
+  assert.doesNotMatch(texts, /Usage test depends/);
+  assert.equal(unit.questions.find(({ ambiguity }) => /Cleanup deletes/.test(ambiguity)).answer, "Rework them in this unit");
+  assert.match(unit.acceptedFindings.map(({ finding }) => finding).join(" "), /Usage test depends on CLI usage text/);
+});
+
 // ---------- a new feature: the per-cycle refactor too ----------
 
 test("soak: a new feature whose cycle refactor keeps breaking a test is left as is, and the task ends", async () => {
@@ -446,7 +479,8 @@ test("soak: a refactoring step that breaks a test on its first try, then lands",
   assert.match(git(repo.dir, "show", "HEAD:src.mjs"), /renamed/);
 });
 
-test("soak: a refactoring step refused on every try is left as is, and the task end asks the human", async () => {
+// Under auto with a unit open the task ends, and the undone step waits on the unit's questions for the human.
+test("soak: a refactoring step refused on every try is left as is, the task ends, and the step waits on the unit's questions", async () => {
   const repo = refactoringRepo();
   const s = stand(repo, {
     "refactor-code": () => {
@@ -455,8 +489,9 @@ test("soak: a refactoring step refused on every try is left as is, and the task 
     },
   });
   const ended = await drive(repo, s.act, { first: "code-refactor-scope" });
-  assert.ok(ended.decision, `the task end asks the human: ${JSON.stringify(ended).slice(0, 800)}`);
-  assert.match(ended.decision.reason, /left 1 refactoring step undone/);
+  assert.ok(ended.done, `the task ends: ${JSON.stringify(ended).slice(0, 800)}`);
+  const unit = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), "utf8"));
+  assert.match((unit.questions ?? []).map(({ ambiguity }) => ambiguity).join(" | "), /left 1 refactoring step undone/);
   assert.deepEqual(dirty(repo), []);
   assert.equal(pb(repo, "test", "--full").passed, true);
 });
@@ -853,4 +888,111 @@ test("soak: a rework on the first parked unit that conflicts with the second is 
   } finally {
     sharedFileOf = () => null;
   }
+});
+
+// ---------- overnight, with the task's own end ----------
+//
+// Task 116 (2026-12-13): G:task-end inside a unit asked the human about its review's unfixed findings, so the night stopped
+// at the first task. A plan of two units; each task's safety-net review leaves a style point, a real problem and one that
+// can lose work, and the human never answers. Each task goes through the real pb gate eval and pb task end: G:task-end
+// never needs the human (no question box would be shown), both units are built and parked at G:publish with their
+// questions, and nothing is pushed.
+
+const TWO_UNIT_PLAN = [
+  "# Plan", "", "## Tasks", "", "### Tracer 1: Data", "",
+  "#### PR: Export", "", "- [x] **Task A**", "", "  Add the export.", "",
+  "#### PR: Import", "", "Depends on: Export", "", "- [ ] **Task B**", "", "  Add the import.", "",
+].join("\n");
+
+// One review of the task: the code lens's three findings survive, a fix ran and the course checker did not keep it.
+function reviewLeftUnfixed(repo) {
+  const artifacts = join(repo.dir, ".pairingbuddy", "run", "task", "artifacts");
+  mkdirSync(artifacts, { recursive: true });
+  const key = (role, item, round = 1) => `code-safety-net.${role}.${item}.r${round}.a1`;
+  const put = (k, body) => writeFileSync(join(artifacts, `${k}.json`), JSON.stringify({ pb_key: k, ambiguity: null, not_checked: null, ...body }));
+  const findings = [
+    { rule: "test names state the behaviour", severity: "medium", kind: "fix-here", title: "Usage test depends on wording", claim: "the test matches the usage wording", where: "tests/u.mjs:2" },
+    { rule: "behaviour stays as it was", severity: "medium", kind: "risk", title: "Rerun drops a line", claim: "a second run drops a line", where: "src.mjs:2" },
+    { rule: "never lose work", severity: "medium", kind: "risk", title: "Cleanup deletes an unmerged branch", claim: "branch -D runs on a missing sha", where: "src.mjs:1", loses_work: true },
+  ];
+  put(key("lens", "code"), { findings });
+  for (const lens of ["tests", "existing-behaviour", "corpus-misalignment", "family"]) put(key("lens", lens), { findings: [] });
+  findings.forEach((_, i) => put(key("refuter", `code-${i + 1}`), { finding_id: `code-${i + 1}`, verdict: "survives", reason: "it holds" }));
+  put(key("fix", "g1", 2), { commit_subject: "fix", files_changed: ["src.mjs"], approach: "try" });
+  put(key("course-checker", "g1", 2), { finding_id: "code-1", verdict: "wrong-direction", mistake: "missed-finding", what_went_wrong: "still there" });
+}
+
+// A planned task finished the way the session does after its stages: its commit, the full suite, then pb gate eval at
+// G:task-end and pb task end. A needs-human there is the question box that held the night.
+function finishThroughTaskEnd(repo, title, run, asked) {
+  const opened = run("run", "open", "--kind", "code", "--plan", UNIT_PLAN_PATH);
+  assert.equal(opened.code, 0, `the task's run opens: ${opened.stderr}`);
+  const file = `task-${readUnitRecord(repo).tasks.length}.txt`;
+  writeFileSync(join(repo.dir, file), `${title}\n`);
+  unitGit(repo, "add", file);
+  unitGit(repo, "commit", "-q", "-m", `feat: ${title.slice(0, 40)}`);
+  const head = headOf(repo.dir);
+  const ledgerPath = join(repo.dir, ".pairingbuddy", "run", "task", "ledger.json");
+  updateLedger(ledgerPath, (ledger) => ({
+    ...ledger,
+    taskType: "bug_fix",
+    policy: { mode: "auto", source: "permission_mode" },
+    stage: { name: "code-safety-net", status: "done", runId: "wf_net", attempt: 1, startedAt: null },
+    stages: ["intake", "code-scenarios", "code-tdd", "code-safety-net"].map((name) => ({ name, status: "done", attempt: 1 })),
+    gates: { "G:type": { source: "auto" }, "G:scenarios": { source: "auto" } },
+    commits: [head],
+  }));
+  reviewLeftUnfixed(repo);
+  const full = run("test", "--full");
+  assert.equal(full.code, 0, `the full suite runs: ${full.stderr}`);
+  const evaluated = JSON.parse(run("gate", "eval").stdout);
+  if (evaluated.result === "needs-human") asked.push(`${title}: ${evaluated.reason}`);
+  assert.equal(evaluated.result, "auto-pass", `G:task-end never needs the human under auto: ${JSON.stringify(evaluated).slice(0, 600)}`);
+  const ended = run("task", "end");
+  assert.equal(ended.code, 0, `the task ends: ${ended.stdout} ${ended.stderr}`);
+}
+
+test("soak: overnight, two units whose reviews leave unfixed findings are built and parked at G:publish, with their questions, and nothing is pushed", () => {
+  const unit = publishRun({ approve: false });
+  withPlan(unit.repo, TWO_UNIT_PLAN);
+  changeUnit(unit.repo, { type: "chore" });
+  withSuite(unit.repo, "");
+  const asked = [];
+  const { repo, draft } = unit;
+  const gh = installGhShim();
+  const run = (...args) => pbWithEnv(repo, gh.env({ PAIRINGBUDDY_GATE_POLICY: undefined }), ...args);
+  let waits = null;
+  for (let step = 0; step < 80 && waits === null; step += 1) {
+    const { action, humanHolds } = JSON.parse(run("status", "--action").stdout);
+    if (/\/pb-questions/.test(action ?? "") && humanHolds) waits = action;
+    else if (/Run node \S+ unit park\b/.test(action ?? "")) assert.equal(run("unit", "park").code, 0);
+    else if (/run open --kind publish/.test(action ?? "")) assert.equal(run("run", "open", "--kind", "publish").code, 0);
+    else if (/pairingbuddy:pr-draft by name/.test(action ?? "")) draftOpenPublishRun(repo, { draft });
+    else if (/Run node \S+ gate eval/.test(action ?? "")) assert.equal(run("gate", "eval").code, 0);
+    else if (/plan next/.test(action ?? "") || action === null || /No run is open/.test(action ?? "")) {
+      const out = JSON.parse(run("plan", "next", UNIT_PLAN_PATH).stdout);
+      for (const { n, answer } of out.answered ?? []) assert.equal(run("question", "settle", String(n), /^rework/i.test(answer) ? "--rework" : "--keep").code, 0);
+      if (out.answered?.length) continue;
+      assert.ok(out.next, `the plan has a next task: ${JSON.stringify(out)}`);
+      if (!unitOpenIn(repo)) assert.equal(run("unit", "open", "--type", "chore", "--slug", slugOf(out.next.unit), "--plan", UNIT_PLAN_PATH).code, 0);
+      finishThroughTaskEnd(repo, out.next.title, run, asked);
+    } else assert.fail(`an action the night did not expect: ${action}`);
+  }
+
+  assert.deepEqual(asked, [], "no question box was needed at any task's end");
+  assert.ok(waits, "the night ends at the human's queue");
+  assert.match(waits, /2 units wait on the human/);
+  const ids = parkedIdsOf(repo);
+  assert.deepEqual(ids.map((id) => parkedEntry(repo, id).unit), ["Export", "Import"]);
+  assert.equal(gh.prCreates().length, 0, "no pull request was opened");
+  const importUnit = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "parked", ids[1], ".pairingbuddy", "run", "unit.json"), "utf8"));
+  const texts = (importUnit.questions ?? []).map(({ ambiguity }) => ambiguity).join(" | ");
+  assert.match(texts, /Rerun drops a line/);
+  assert.match(texts, /Cleanup deletes an unmerged branch/);
+  assert.doesNotMatch(texts, /Usage test depends on wording/);
+  // pb reworked the loss-of-work problem once on its own; when the rework left it, the human decides it.
+  assert.match(readFileSync(planFile(repo), "utf8"), /- \[x\] \*\*Rework 1 in Import/);
+  const losing = importUnit.questions.filter(({ ambiguity }) => /Cleanup deletes an unmerged branch/.test(ambiguity));
+  assert.ok(losing.some(({ answer }) => answer === undefined), `the second time it waits for the human: ${JSON.stringify(losing)}`);
+  assert.match(importUnit.acceptedFindings.map(({ finding }) => finding).join(" "), /Usage test depends on wording/);
 });

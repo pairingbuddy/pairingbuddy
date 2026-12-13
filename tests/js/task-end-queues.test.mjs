@@ -1,0 +1,250 @@
+// Scenario: task-end-queues. Under auto with a unit open, what G:task-end would ask about never stops the run: the task
+// ends, the human's decisions wait on the unit's questions, and G:publish is where they are decided (guarantee 4). Live
+// case (2026-12-13): Task 116's review left three unfixed findings, all test style or a repeat of a fixed one, and the
+// session asked at G:task-end and waited all night.
+import "./isolated-tmpdir.mjs";
+import { after, describe, test } from "node:test";
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { readLedger, writeLedger } from "../../shared-node/ledger.mjs";
+import { sha256 } from "./tap-fixture.mjs";
+import { pbJson } from "./pb-json.mjs";
+import { violations } from "./schema-check.mjs";
+
+const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
+const CLI = join(ROOT, "cli", "pb.mjs");
+const TASK_END = "G:task-end";
+const SAFETY_NET = "code-safety-net";
+const CONFIG_TEXT = '{"runners":{}}\n';
+const TASK = "Task 7: Totals count quantity";
+
+const tempDirs = [];
+after(() => {
+  for (const dir of tempDirs) rmSync(dir, { recursive: true, force: true });
+});
+
+function makeLedger(over = {}) {
+  return {
+    v: 1, seq: 0, sha: "0".repeat(64), kind: "code", taskType: "bug_fix",
+    owner: { sessionId: null, lastSeen: null }, task: TASK,
+    plan: { path: "", title: "" }, configHash: sha256(CONFIG_TEXT),
+    policy: { mode: "auto", source: "permission_mode" },
+    stage: { name: SAFETY_NET, status: "done", runId: "wf_1", attempt: 1, startedAt: null },
+    stages: [{ name: "code-scenarios", status: "done", attempt: 1 }, { name: "code-tdd", status: "done", attempt: 1 }, { name: SAFETY_NET, status: "done", attempt: 1 }],
+    gates: { "G:scenarios": { source: "auto" } }, tests: {}, commits: [], retries: {}, spend: { agents: 0, tokens: 0 },
+    stop: null, needsHuman: null,
+    ...over,
+  };
+}
+
+// A repo whose run finished its safety net, so G:task-end is due; with a unit open unless unit is null.
+function makeRepo({ ledger = {}, unit = { unit: "T1a", tasks: [], commits: [] } } = {}) {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "task-end-queues-")));
+  tempDirs.push(dir);
+  execFileSync("git", ["init", "-q"], { cwd: dir });
+  const taskDir = join(dir, ".pairingbuddy", "run", "task");
+  mkdirSync(join(taskDir, "artifacts"), { recursive: true });
+  writeFileSync(join(dir, ".pairingbuddy", "test-config.json"), CONFIG_TEXT);
+  const ledgerPath = join(taskDir, "ledger.json");
+  writeLedger(ledgerPath, makeLedger(ledger));
+  const unitPath = join(dir, ".pairingbuddy", "run", "unit.json");
+  if (unit !== null) writeFileSync(unitPath, JSON.stringify(unit));
+  return { dir, taskDir, ledgerPath, ledger: () => readLedger(ledgerPath), unit: () => JSON.parse(readFileSync(unitPath, "utf8")) };
+}
+
+function runPb(repo, args) {
+  const { PAIRINGBUDDY_GATE_POLICY: _inherited, ...env } = process.env;
+  const { status, stdout, stderr } = spawnSync(process.execPath, [CLI, ...args], { cwd: repo.dir, env: { ...env, CLAUDE_PLUGIN_ROOT: ROOT, PAIRINGBUDDY_SOLO: "", CLAUDE_CODE_ENTRYPOINT: "" }, encoding: "utf8" });
+  return { code: status, stdout, stderr };
+}
+
+function gateEval(repo) {
+  const result = runPb(repo, ["gate", "eval"]);
+  assert.equal(result.code, 0, `pb gate eval exits 0: ${result.stdout} ${result.stderr}`);
+  return pbJson(result.stdout);
+}
+
+const netKey = (role, item, round = 1) => `${SAFETY_NET}.${role}.${item}.r${round}.a1`;
+const writeNet = (artifacts, key, body) => writeFileSync(join(artifacts, `${key}.json`), JSON.stringify({ pb_key: key, ambiguity: "", ...body }));
+const LENSES = ["code", "tests", "existing-behaviour", "corpus-misalignment", "family"];
+
+const RISK = { rule: "R", severity: "medium", kind: "risk", title: "order_total ignores quantity", claim: "order_total sums prices and never multiplies by quantity.", where: "cart.py:3" };
+const STYLE = { rule: "test names state the behaviour", severity: "medium", kind: "fix-here", title: "Usage test depends on CLI usage text", claim: "The test matches the exact usage wording.", where: "tests/js/usage.test.mjs:12" };
+const LOSES = { rule: "R", severity: "medium", kind: "risk", title: "branch -D force-deletes on a missing sha", claim: "git branch -D runs when the view has no head sha, which discards unmerged commits.", where: "cli/pb.mjs:3066", loses_work: true };
+
+// One safety-net round: each lens's findings (all survive their refuters). `fixed` names lenses whose fix group a kept
+// fix answered in round 2.
+function reviewed(artifacts, findingsByLens, { fixed = [] } = {}) {
+  for (const lens of LENSES) writeNet(artifacts, netKey("lens", lens), { findings: findingsByLens[lens] ?? [] });
+  for (const lens of LENSES) (findingsByLens[lens] ?? []).forEach((_, i) => writeNet(artifacts, netKey("refuter", `${lens}-${i + 1}`), { finding_id: `${lens}-${i + 1}`, verdict: "survives", reason: "checked" }));
+  fixed.forEach((lens, g) => {
+    writeNet(artifacts, netKey("fix", `g${g + 1}`, 2), { commit_subject: "fix", files_changed: ["x"], approach: "fix" });
+    writeNet(artifacts, netKey("course-checker", `g${g + 1}`, 2), { finding_id: `${lens}-1`, verdict: "better", mistake: "none", what_went_wrong: "" });
+  });
+}
+
+describe("under auto with a unit open, G:task-end sets its decisions aside and the run goes on", () => {
+  test("a real problem the review left unfixed is queued on the unit's questions, and the gate passes", () => {
+    const repo = makeRepo();
+    reviewed(join(repo.taskDir, "artifacts"), { code: [RISK] });
+
+    const passed = gateEval(repo);
+
+    assert.equal(passed.result, "auto-pass", `the gate passes: ${JSON.stringify(passed)}`);
+    assert.equal(passed.gate, TASK_END);
+    const questions = repo.unit().questions;
+    assert.equal(questions.length, 1, `one question: ${JSON.stringify(questions)}`);
+    assert.match(questions[0].ambiguity, /order_total ignores quantity \(cart\.py:3\)/);
+    assert.deepEqual(questions[0].options, ["Rework them in this unit", "Leave them as they are"]);
+    assert.equal(questions[0].answer, undefined, "the human decides it");
+    assert.equal(repo.ledger().gates[TASK_END].source, "auto");
+  });
+
+  test("a style point left unfixed is accepted with a note, never asked", () => {
+    const repo = makeRepo();
+    reviewed(join(repo.taskDir, "artifacts"), { tests: [STYLE] });
+
+    const passed = gateEval(repo);
+
+    assert.equal(passed.result, "auto-pass");
+    assert.deepEqual(repo.unit().questions ?? [], [], "no question for a style point");
+    const accepted = repo.unit().acceptedFindings;
+    assert.equal(accepted.length, 1, `accepted with a note: ${JSON.stringify(repo.unit())}`);
+    assert.match(accepted[0].finding, /Usage test depends on CLI usage text/);
+    assert.match(accepted[0].note, /no behaviour risk/);
+    assert.equal(accepted[0].task, TASK);
+  });
+
+  test("a finding that repeats one a kept fix answered is accepted as a repeat", () => {
+    const repo = makeRepo();
+    const fixedOne = { ...RISK, title: "Stale placeholder comment in test file", where: "tests/js/a.test.mjs:5", kind: "fix-here" };
+    const repeat = { ...RISK, title: "Stale placeholder comment in new test file", where: "tests/js/a.test.mjs:5" };
+    reviewed(join(repo.taskDir, "artifacts"), { code: [fixedOne], tests: [repeat] }, { fixed: ["code"] });
+
+    assert.equal(gateEval(repo).result, "auto-pass");
+    assert.deepEqual(repo.unit().questions ?? [], []);
+    assert.match(repo.unit().acceptedFindings[0].note, /repeats a finding a kept fix answered/);
+  });
+
+  test("the live case: three style or repeated findings end the task with no question", () => {
+    const repo = makeRepo();
+    const placeholder = { ...STYLE, title: "Stale placeholder comment in new test file", where: "tests/js/b.test.mjs:5" };
+    const regexes = { ...STYLE, title: "Plan-skill tests are brittle multi-line regexes", where: "tests/js/b.test.mjs:271-336" };
+    reviewed(join(repo.taskDir, "artifacts"), { tests: [placeholder, regexes, STYLE] });
+
+    assert.equal(gateEval(repo).result, "auto-pass");
+    assert.deepEqual(repo.unit().questions ?? [], []);
+    assert.equal(repo.unit().acceptedFindings.length, 3);
+  });
+
+  test("a finding that can lose work is queued and set to be reworked at once, by pb", () => {
+    const repo = makeRepo();
+    reviewed(join(repo.taskDir, "artifacts"), { code: [LOSES] });
+
+    assert.equal(gateEval(repo).result, "auto-pass");
+    const [question] = repo.unit().questions;
+    assert.match(question.ambiguity, /branch -D force-deletes on a missing sha/);
+    assert.equal(question.answer, "Rework them in this unit");
+    assert.equal(question.answeredBy, "pb");
+  });
+
+  test("a loss-of-work finding pb already sent to rework once waits for the human the second time", () => {
+    const repo = makeRepo({ unit: { unit: "T1a", tasks: [], commits: [], autoReworked: ["branch -D force-deletes on a missing sha (cli/pb.mjs:3066)"] } });
+    reviewed(join(repo.taskDir, "artifacts"), { code: [LOSES] });
+
+    assert.equal(gateEval(repo).result, "auto-pass");
+    const [question] = repo.unit().questions;
+    assert.equal(question.answer, undefined, "the human decides it now");
+  });
+
+  test("a failed final check is queued, and the gate passes", () => {
+    const repo = makeRepo({ ledger: { finalChecks: [{ id: "live-smoke", result: "fail", note: "the smoke run timed out", at: "2026-12-13T08:00:00.000Z" }] } });
+    reviewed(join(repo.taskDir, "artifacts"), {});
+
+    assert.equal(gateEval(repo).result, "auto-pass");
+    const [question] = repo.unit().questions;
+    assert.match(question.ambiguity, /live-smoke/);
+    assert.match(question.ambiguity, /timed out/);
+  });
+
+  test("a refactoring step left undone is queued, and the gate passes", () => {
+    const repo = makeRepo({ ledger: { checkpoints: [{ step: "refactor-step", stage: "code-refactor-apply", key: "code-refactor-apply.step.extract-total.r1.a1", attempt: 1, leftAsIs: "refused 3 times" }] } });
+    reviewed(join(repo.taskDir, "artifacts"), {});
+
+    assert.equal(gateEval(repo).result, "auto-pass");
+    assert.match(repo.unit().questions[0].ambiguity, /extract-total/);
+  });
+
+  test("a real problem and a reviewer's doubt are both queued in one pass", () => {
+    const repo = makeRepo();
+    const artifacts = join(repo.taskDir, "artifacts");
+    reviewed(artifacts, { code: [RISK] });
+    writeNet(artifacts, netKey("lens", "tests"), { findings: [], ambiguity: "Should totals round half up?" });
+
+    assert.equal(gateEval(repo).result, "auto-pass");
+    const texts = repo.unit().questions.map(({ ambiguity }) => ambiguity).join(" | ");
+    assert.match(texts, /round half up/);
+    assert.match(texts, /order_total ignores quantity/);
+  });
+
+  test("pb task end then ends the task, and pb status does not queue the same problems again", () => {
+    const repo = makeRepo({ ledger: { gates: { "G:type": { source: "auto" }, "G:scenarios": { source: "auto" } }, stages: [{ name: "intake", status: "done", attempt: 1 }, ...makeLedger().stages] } });
+    reviewed(join(repo.taskDir, "artifacts"), { code: [RISK] });
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "base"], { cwd: repo.dir });
+    assert.equal(gateEval(repo).result, "auto-pass");
+
+    const ended = runPb(repo, ["task", "end"]);
+    assert.equal(ended.code, 0, `the task ends: ${ended.stdout} ${ended.stderr}`);
+    runPb(repo, ["status"]);
+
+    assert.equal(repo.unit().questions.length, 1, `queued once: ${JSON.stringify(repo.unit().questions)}`);
+  });
+});
+
+describe("what still stops at G:task-end", () => {
+  test("with no unit open there is no queue, so the human is asked", () => {
+    const repo = makeRepo({ unit: null });
+    reviewed(join(repo.taskDir, "artifacts"), { code: [RISK] });
+
+    assert.equal(gateEval(repo).result, "needs-human");
+  });
+
+  test("outside auto the human is asked, about the real problem only", () => {
+    const repo = makeRepo({ ledger: { policy: { mode: "default", source: "permission_mode" } } });
+    reviewed(join(repo.taskDir, "artifacts"), { code: [RISK], tests: [STYLE] });
+
+    const asked = gateEval(repo);
+    assert.equal(asked.result, "needs-human");
+    assert.match(asked.reason, /order_total ignores quantity/);
+    assert.doesNotMatch(asked.reason, /Usage test depends/);
+    assert.match(asked.question.question, /Accepted without asking: Usage test depends on CLI usage text/, "the question still shows the accepted one");
+    assert.doesNotMatch(asked.question.question, /- Usage test depends/, "it is not listed as not fixed");
+  });
+
+  test("exhausted retries are pb unable to go on, not a decision to queue", () => {
+    const repo = makeRepo({ ledger: { retries: { [SAFETY_NET]: { used: 3, max: 3 } } } });
+    reviewed(join(repo.taskDir, "artifacts"), { code: [RISK] });
+
+    const asked = gateEval(repo);
+    assert.equal(asked.result, "needs-human");
+    assert.match(asked.reason, /retries are exhausted/);
+    assert.equal(repo.unit().questions, undefined, "nothing queued");
+  });
+});
+
+describe("the unit record keeps what was set aside in its schema", () => {
+  test("a pb-answered question, the accepted findings and the reworked-once list validate, past 20 questions too", () => {
+    const many = Array.from({ length: 21 }, (_, i) => ({ gate: "G:task-end", task: TASK, step: "a reviewer", ambiguity: `Question ${i + 1}?` }));
+    const repo = makeRepo({ unit: { unit: "T1a", plan: "docs/plans/p.md", tracer: "T1a", gitConfigHash: "d".repeat(64), branch: "feat/x", base: "main", baseSha: "b".repeat(40), configHash: "c".repeat(64), tasks: [], commits: [], questions: many } });
+    reviewed(join(repo.taskDir, "artifacts"), { code: [LOSES], tests: [STYLE] });
+    assert.equal(gateEval(repo).result, "auto-pass");
+
+    const schema = JSON.parse(readFileSync(new URL("../../contracts/schemas/unit.schema.json", import.meta.url), "utf8"));
+    assert.deepEqual(violations(schema, repo.unit()), [], "the record validates against the unit schema");
+  });
+});

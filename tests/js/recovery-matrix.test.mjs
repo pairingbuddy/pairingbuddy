@@ -257,9 +257,11 @@ const realFindingWith = (repo, act, verdict) => (role, key, prompt) => {
   return docsWith(repo, act)(role, key, prompt);
 };
 
-test("safety net: real findings its capped fixes left make G:task-end ask under auto; redo gets a fresh cap and a fix that sticks ends the task", async () => {
+// With a human at the session (outside auto) G:task-end asks; under auto with a unit open the problem waits on the unit's
+// questions instead (task-end-queues.test.mjs).
+test("safety net: real findings its capped fixes left make G:task-end ask the human; redo gets a fresh cap and a fix that sticks ends the task", async () => {
   const { repo, act } = await greenNet();
-  updateLedger(ledgerPathOf(repo), (ledger) => ({ ...ledger, policy: { mode: "auto", source: "permission_mode" } }));
+  updateLedger(ledgerPathOf(repo), (ledger) => ({ ...ledger, policy: { mode: "default", source: "permission_mode" } }));
 
   const first = await runScript(SAFETY_NET_SCRIPT, { ...stageArgs(1), agent: agents(repo, realFindingWith(repo, act, "wrong-direction")) });
 
@@ -269,7 +271,7 @@ test("safety net: real findings its capped fixes left make G:task-end ask under 
   assert.equal(capped.fixes.capped?.length, 1, "the cap is recorded");
   assert.deepEqual(status(repo), [], "every rejected fix was rolled back");
   const asked = pb(repo, "gate", "eval");
-  assert.equal(asked.result, "needs-human", `G:task-end asks instead of passing under auto: ${JSON.stringify(asked)}`);
+  assert.equal(asked.result, "needs-human", `G:task-end asks the human: ${JSON.stringify(asked)}`);
   assert.match(asked.reason, /^the review left 1 real problem unfixed: Totals ignore quantity \(src\.mjs:1\)/);
 
   // The human answers redo: the safety net runs again, and its rollbacks from attempt 1 do not count against attempt 2.
@@ -281,8 +283,10 @@ test("safety net: real findings its capped fixes left make G:task-end ask under 
   const fixed = repo.ledger();
   assert.equal(fixed.stop, null, JSON.stringify(fixed.stop));
   assert.equal(fixed.stages.at(-1).status, "done");
+  updateLedger(ledgerPathOf(repo), (ledger) => ({ ...ledger, policy: { mode: "auto", source: "permission_mode" } }));
   const ended = pb(repo, "gate", "eval");
   assert.equal(ended.result, "auto-pass", `the fix stuck, so the task ends: ${JSON.stringify(ended)}`);
+  assert.equal(ended.deferred, undefined, "nothing was left to queue");
   assert.deepEqual(status(repo), [], "nothing left uncommitted");
 });
 
