@@ -43,6 +43,8 @@ export function parkedEntries(root) {
 }
 
 export const parkedUnitNames = (root) => parkedEntries(root).map(({ unit }) => unit).filter((name) => typeof name === "string");
+// The parked units waiting on the human for more than their approval: what depends on them waits too (shared-node/plan.mjs).
+export const blockedUnitNames = (root) => parkedEntries(root).filter(({ kind }) => kind !== "publish" && kind !== "aside").map(({ unit }) => unit).filter((name) => typeof name === "string");
 
 const slug = (text) => String(text ?? "unit").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "unit";
 
@@ -157,7 +159,7 @@ export function entryFacts(root, entry, units) {
     const approval = ledger === null ? "none" : publishApproval(ledger);
     return { ...facts, waiting: ledger?.needsHuman?.gate === PUBLISH_GATE, approved: approval === "human" || approval === "keep-local", needsWork };
   }
-  if (entry.kind === "decision") return { ...facts, waiting: (ledger?.needsHuman ?? null) !== null || ((ledger?.stop ?? null) !== null && entry.goOn !== true) };
+  if (entry.kind === "decision") return { ...facts, waiting: (ledger?.needsHuman ?? null) !== null || (((ledger?.stop ?? null) !== null || entry.held === true) && entry.goOn !== true) };
   if (entry.kind === "human-task") return { ...facts, waiting: first?.human === true };
   return facts;
 }

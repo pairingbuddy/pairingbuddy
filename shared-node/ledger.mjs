@@ -38,7 +38,7 @@ export const ADOPT_RECENT_MS = 10 * 60_000;
 
 // Whether the owner was seen within ADOPT_RECENT_MS.
 export const seenRecently = (lastSeen) => ownerAgeMs(lastSeen) < ADOPT_RECENT_MS;
-const TOP_KEYS = ["v", "seq", "sha", "kind", "taskType", "owner", "task", "plan", "configHash", "gitConfigHash", "policy", "stage", "stages", "gates", "tests", "commits", "humanCommits", "finalChecks", "retries", "spend", "stop", "needsHuman", "acceptances", "configAcceptances", "checkpoints", "configApproval", "lenses", "fixes", "voidedGates", "gateWaits", "permissionWaits", "stopWaits", "idleWaits", "stalls", "heldComment", "sentBack", "guidance", "tree", "leftovers", "advice", "subjects"];
+const TOP_KEYS = ["v", "seq", "sha", "kind", "taskType", "owner", "task", "plan", "configHash", "gitConfigHash", "policy", "stage", "stages", "gates", "tests", "commits", "humanCommits", "stopsCleared", "finalChecks", "retries", "spend", "stop", "needsHuman", "acceptances", "configAcceptances", "checkpoints", "configApproval", "lenses", "fixes", "voidedGates", "gateWaits", "permissionWaits", "stopWaits", "idleWaits", "stalls", "heldComment", "sentBack", "guidance", "tree", "leftovers", "advice", "subjects"];
 
 // A ledger the CLI reports as a refusal rather than a crash.
 export class LedgerRefused extends Error {}
@@ -155,6 +155,7 @@ export function validateLedger(ledger) {
     tests: [isObject, "an object"],
     commits: [(x) => Array.isArray(x) && x.every(isString), "an array of strings"],
     humanCommits: [(x) => Array.isArray(x) && x.every(isString), "an array of strings"],
+    stopsCleared: [(x) => x !== null && typeof x === "object" && !Array.isArray(x) && Object.values(x).every((n) => Number.isInteger(n) && n >= 0), "an object of counts per stage"],
     finalChecks: [(x) => Array.isArray(x) && x.every(isFinalCheck), "an array of { id, result pass|fail, note, at }"],
     retries: [isObject, "an object"],
     spend: [() => true, ""],
@@ -185,7 +186,7 @@ export function validateLedger(ledger) {
     advice: [(x) => Array.isArray(x) && x.every((entry) => isObject(entry) && isNonEmptyString(entry.stage) && Number.isInteger(entry.attempt) && isNonEmptyString(entry.step) && (entry.item === null || isString(entry.item)) && isString(entry.text) && Number.isInteger(entry.seq)), "an array of { stage, attempt, step, item, text, seq }"],
     // The subject pieces each stage attempt's review read (pb snapshot), from which every surface rebuilds its coverage record.
     subjects: [(x) => Array.isArray(x) && x.every((entry) => isObject(entry) && isNonEmptyString(entry.stage) && Number.isInteger(entry.attempt) && Array.isArray(entry.pieces) && entry.pieces.every(isString)), "an array of { stage, attempt, pieces }"],
-  }, errors, { optional: ["humanCommits", "finalChecks", "acceptances", "configAcceptances", "checkpoints", "runId", "gitConfigHash", "configApproval", "lenses", "fixes", "voidedGates", "gateWaits", "permissionWaits", "stopWaits", "idleWaits", "stalls", "heldComment", "sentBack", "guidance", "tree", "leftovers", "advice", "subjects"] });
+  }, errors, { optional: ["humanCommits", "stopsCleared", "finalChecks", "acceptances", "configAcceptances", "checkpoints", "runId", "gitConfigHash", "configApproval", "lenses", "fixes", "voidedGates", "gateWaits", "permissionWaits", "stopWaits", "idleWaits", "stalls", "heldComment", "sentBack", "guidance", "tree", "leftovers", "advice", "subjects"] });
   if (!isObject(ledger)) return { valid: false, errors };
 
   for (const key of TOP_KEYS) {

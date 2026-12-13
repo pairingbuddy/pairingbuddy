@@ -310,6 +310,20 @@ function denyQuestionWithNoHuman() {
   decide("deny", "No human answers under the auto policy or claude -p, so nothing is asked. Carry the guidance over as it stands, write the output, and finish.");
 }
 
+// Under auto the session never asks the human while any work can move (docs/design/strict-at-the-edges.md, the top rule):
+// the main context's AskUserQuestion is denied with pb's next step, unless pb shows nothing can go on. A run another session
+// owns, and a session with no pb run or unit, are left to the other checks.
+async function autoQuestionDenial(payload, cwd, sessionRoot) {
+  if (payload?.tool_name !== "AskUserQuestion" || payload.agent_id !== undefined || payload.agent_type !== undefined || !noHumanAnswers(payload)) return null;
+  const root = sessionRoot ?? pbRepoTop(cwd);
+  if (root === null) return null;
+  const { readRun } = await import("../shared-node/next-action.mjs");
+  const run = readRun(PLUGIN, root, { auto: true });
+  if (run.action === null || run.action === undefined || run.running || run.humanHolds === true) return null;
+  if (run.owner !== null && run.owner !== undefined && run.owner !== payload.session_id) return null;
+  return `Under auto, pb never asks the human while work can move: nothing is asked. Do this instead: ${run.action}`;
+}
+
 // The Skill tool only loads instructions, so this plugin's stage skills need no prompt: each workflow whose description says
 // it is an internal stage, and the stage skills the main context runs. Built-ins only, so no run pays for an import.
 const MAIN_CONTEXT_STAGE_SKILLS = ["curating-guidance", "setting-up-spike"];
@@ -393,8 +407,11 @@ try {
   targets.forEach(addRunRoot);
   if (payload?.tool_name === "Bash") await addCommandRunRoots(payload, cwd);
   const crossRepo = (await allowListDenial(payload, cwd, targets)) ?? (await crossRepoDenial(payload, cwd, targets, sessionRoot ?? [...runRoots][0] ?? pbRepoTop(cwd)));
+  const autoAsk = crossRepo === null ? await autoQuestionDenial(payload, cwd, sessionRoot).catch(() => null) : null;
   if (crossRepo !== null) {
     decide("deny", crossRepo);
+  } else if (autoAsk !== null) {
+    decide("deny", autoAsk);
   } else if (isUnaskedGuidanceQuestion(payload)) {
     denyQuestionWithNoHuman();
   } else if (CONFINED_AGENT.test(payload?.agent_type) && runRoots.size === 0) {

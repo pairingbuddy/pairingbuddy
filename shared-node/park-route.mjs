@@ -15,6 +15,7 @@ import { isStageActive } from "./stages.mjs";
 import { unitPlanTasks } from "./next-unit.mjs";
 import { CONFLICT_TASKS, conflictsPastTasks } from "./unit-end.mjs";
 import { pbCommand } from "./verbs.mjs";
+import { ownChanges } from "./leftovers.mjs";
 
 const jsonOr = (path, fallback) => {
   try {
@@ -50,7 +51,9 @@ const firstPending = (units, unitFile) => units?.find(({ unit }) => unit === uni
 
 // Why the open unit waits on the human, in plain words, and what it would be parked as; { busy } while a task runs in it,
 // and { kind: "aside" } at a task boundary, where it waits on nobody.
-function waitOf(ledger, unitFile, units) {
+function waitOf(ledger, unitFile, units, forced = null) {
+  // Under auto, a hold the parking rule does not see on its own (a refusal, a crash past its reruns, a loop) is a wait too.
+  if (forced !== null) return forced;
   const next = firstPending(units, unitFile);
   const humanTask = next?.human === true ? { kind: "human-task", why: `its next task, "${next.title}", is a human task` } : null;
   if (ledger === null) return humanTask ?? { kind: "aside" };
@@ -65,13 +68,13 @@ function waitOf(ledger, unitFile, units) {
 }
 
 // The parking rule's inputs, read from the root: the open unit, the parked entries and the plan's next task past them.
-export function parkingFacts(root, ledger) {
+export function parkingFacts(root, ledger, forced = null) {
   const entries = parkedEntries(root);
   const unitFile = jsonOr(join(root, ".pairingbuddy", "run", "unit.json"), null);
   if (entries.length === 0 && unitFile === null) return null;
   const plan = unitFile?.plan ?? entries.at(-1)?.plan;
   const units = planUnits(root, plan);
-  const waited = unitFile === null && ledger === null ? null : waitOf(ledger, unitFile, units);
+  const waited = unitFile === null && ledger === null ? null : waitOf(ledger, unitFile, units, unitFile === null ? null : forced);
   // Conflicts a base merge left marked, still there after the tasks that tried them, are the human's decision.
   const unresolved = waited !== null && waited.busy !== true && unitFile !== null && conflictsPastTasks(root, unitFile, unitPlanTasks(root, unitFile)).length > 0;
   const wait = unresolved ? { kind: "decision", why: `its base merge left conflicts marked that ${CONFLICT_TASKS} tasks could not resolve` } : waited;
@@ -79,26 +82,51 @@ export function parkingFacts(root, ledger) {
   const facts = entries.map((entry) => ({ ...entryFacts(root, entry, units), why: entry.why }));
   const parkedNames = [...facts.map(({ unit }) => unit), ...(active?.waiting && active.unit ? [active.unit] : [])];
   const context = { plan, openUnit: active?.waiting ? null : unitFile, parked: parkedNames };
-  const stepped = units === null ? null : planStep(units, context);
-  const past = stepped?.next ? null : stepPastHuman(units ?? [], context, stepped?.stop);
-  const step = past ? { next: past } : stepped;
-  const planNext = step?.next ? { unit: step.next.unit, title: step.next.title, chain: dependencyChainOf(units, step.next.unit).map(({ unit }) => unit) } : null;
+  // Units that wait on the human for more than their approval block what depends on them; a unit that depends on one is
+  // passed over, so the plan's next independent unit is found (chaos soak, 2026-12-13: Report sat unbuilt behind Import,
+  // which depended on a unit waiting on a decision).
+  const blockers = new Set([...facts.filter(({ kind }) => kind !== "publish").map(({ unit }) => unit), ...(active?.waiting && active.kind !== "publish" && active.unit ? [active.unit] : [])]);
+  const planNext = units === null ? null : nextIndependent(units, context, blockers);
   return { active, entries: facts, planNext, plan };
+}
+
+// The plan's next task past the parked units, passing over any unit that depends on a blocked one; null with none.
+function nextIndependent(units, context, blockers) {
+  const passed = [...context.parked];
+  for (let tries = 0; tries <= units.length; tries += 1) {
+    const ctx = { ...context, parked: passed };
+    const stepped = planStep(units, ctx);
+    const past = stepped?.next ? null : stepPastHuman(units, ctx, stepped?.stop);
+    const next = past ?? stepped?.next ?? null;
+    if (next === null || next === undefined) return null;
+    const chain = dependencyChainOf(units, next.unit).map(({ unit }) => unit);
+    if (!chain.some((name) => blockers.has(name))) return { unit: next.unit, title: next.title, chain };
+    blockers.add(next.unit);
+    passed.push(next.unit);
+  }
+  return null;
 }
 
 const unitsWord = (n) => (n === 1 ? "1 unit" : `${n} units`);
 
 // The action for the parked units, with whether only the human moves the run on from it; null when the normal next action
 // stands. ledger is the open run's (null with none).
-export function parkingAction(root, ledger) {
-  const facts = parkingFacts(root, ledger);
+// forced: under auto, the wait a hold stands for when the rule would not see it on its own ({ kind, why }), else null.
+export function parkingAction(root, ledger, forced = null) {
+  const facts = parkingFacts(root, ledger, forced);
   if (facts === null) return null;
   const { active, entries, planNext, plan } = facts;
   const step = parkingStep({ active, entries, planNext });
   if (step === null) return null;
+  const said = stepAction(root, ledger, step, facts);
+  return said === null ? null : { do: step.do, ...said };
+}
+
+function stepAction(root, ledger, step, { active, entries, planNext, plan }) {
   const goOn = `then run ${pbCommand("status --action")} and go on.`;
   if (step.do === "park") {
-    if (!cleanTree(root)) return null;
+    // pb unit park puts away what the run left uncommitted; only the human's own changes keep a unit where it is.
+    if (ownChanges(root, ledger).length > 0) return null;
     return { holds: false, action: `The open unit waits on the human (${active.why}), and that never stops the work: other work can go on. Run ${pbCommand("unit park")}: it sets the unit aside with its branch and its run kept, and nothing is pushed; the human answers it from /pb-questions whenever they come back. Then run ${pbCommand("status --action")} and go on.` };
   }
   if (step.do === "switch") {

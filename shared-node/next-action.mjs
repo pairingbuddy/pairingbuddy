@@ -18,6 +18,10 @@ import { unitStatusRunning } from "./unit-status-mark.mjs";
 import { unitReadyToPublish } from "./next-unit.mjs";
 import { unitEndRoute } from "./unit-end.mjs";
 import { parkingAction } from "./park-route.mjs";
+import { AUTO_CLEARS, autoDecide } from "./auto-route.mjs";
+import { loopHold } from "./auto-loop.mjs";
+import { ownChanges } from "./leftovers.mjs";
+import { parkedEntries } from "./parked.mjs";
 
 function nextStep(contract, ledger) {
   if (isStageActive(ledger)) return null;
@@ -150,9 +154,9 @@ export function actionFor(contract, ledger, root, pluginRoot) {
 // The parked units' step (shared-node/park-route.mjs): a unit waiting on the human is set aside while other work can go on,
 // and a parked one the human answered is taken up at a task boundary. Never throws: a store it cannot read leaves the
 // normal next action standing.
-function parkedAction(root, ledger) {
+function parkedAction(root, ledger, forced = null) {
   try {
-    return parkingAction(root, ledger);
+    return parkingAction(root, ledger, forced);
   } catch {
     return null;
   }
@@ -190,12 +194,15 @@ export const UNIT_WITH_NO_RUN = "A unit is open with no run, and no human answer
 
 // humanHolds: only the human moves the run on from here (a stop, a gate or a line waiting on them, a ledger pb cannot
 // read), so a session that ends its turn is right to wait. Otherwise the next step is the session's own to take.
-export function readRun(pluginRoot, root) {
+// auto: the session has no human (the auto policy, or claude -p). Then every hold takes its automatic route
+// (shared-node/auto-route.mjs) and humanHolds is true only when nothing can go on; nothingCanGoOn says so.
+export function readRun(pluginRoot, root, { auto = false } = {}) {
   const taskDir = join(root, ".pairingbuddy", "run", "task");
   const ledgerPath = join(taskDir, "ledger.json");
   if (!existsSync(ledgerPath)) {
     const parked = unitStatusRunning(root) ? null : parkedAction(root, null);
-    return { root, taskDir, running: unitStatusRunning(root), owner: null, lastSeen: null, status: null, action: parked?.action ?? unpublishedAction(root), humanHolds: parked?.holds ?? false };
+    const base = { root, taskDir, running: unitStatusRunning(root), owner: null, lastSeen: null, status: null, action: parked?.action ?? unpublishedAction(root), humanHolds: parked?.holds ?? false };
+    return auto ? autoRun(base, null, null, root, pluginRoot) : base;
   }
   try {
     const contract = loadStages(pluginRoot);
@@ -204,10 +211,90 @@ export function readRun(pluginRoot, root) {
     const action = actionFor(contract, ledger, root, pluginRoot);
     const parked = ledger.crashed === undefined && humanLineAction(ledger, root) === undefined ? parkedAction(root, ledger) : null;
     const holds = parked !== null ? parked.holds : humanHolds(contract, ledger, root) || repeatedRefusal(nextAction(contract, ledger, root, pluginRoot), root) !== undefined;
-    return { root, taskDir, running: isRunning(ledger) || unitStatusRunning(root), owner: ledger.owner.sessionId, lastSeen: ledger.owner.lastSeen, status, action, humanHolds: holds };
+    const base = { root, taskDir, running: isRunning(ledger) || unitStatusRunning(root), owner: ledger.owner.sessionId, lastSeen: ledger.owner.lastSeen, status, action, humanHolds: holds };
+    return auto && !base.running ? autoRun(base, contract, ledger, root, pluginRoot) : { ...base, ...(auto ? { nothingCanGoOn: false } : {}) };
   } catch (e) {
-    return { root, taskDir, running: false, owner: null, lastSeen: null, status: null, action: unreadable(root, e), humanHolds: true };
+    const base = { root, taskDir, running: false, owner: null, lastSeen: null, status: null, action: unreadable(root, e), humanHolds: true };
+    return auto ? { ...base, nothingCanGoOn: true } : base;
   }
+}
+
+// ---------- under auto ----------
+
+// The hold a run is in when only the human would move it, in the words the queue shows, or null.
+function holdOf(contract, ledger, root, pluginRoot) {
+  if (ledger.crashed !== undefined) return { kind: "crash", why: ledger.stop.detail };
+  if (ledger.needsHuman?.wait === GO_ON_WAIT) return { kind: "human-stopped-question", why: `the human stopped the run at ${plainGate(ledger.needsHuman.gate)}` };
+  const answered = answeredGate(gatesFor(contract, ledger.taskType), ledger);
+  if (answered?.answer === "stop") return { kind: "answered-stop", why: `the human answered stop at ${plainGate(answered.name)}` };
+  if (answered !== undefined) return { kind: "answered-gate", why: `it waits for the human's line at ${plainGate(answered.name)}` };
+  if (ledger.stop !== null) return { kind: "stop", code: ledger.stop.code, why: `its run stopped: ${ledger.stop.why ?? ledger.stop.reason}` };
+  if (ledger.needsHuman !== null) return { kind: "gate", why: `it waits for the human at ${plainGate(ledger.needsHuman.gate)}: ${ledger.needsHuman.reason ?? ""}`.replace(/: $/, "") };
+  if (humanLineAction(ledger, root) !== undefined) return { kind: "human-line", why: "pb handed the human a line only they type" };
+  const refusal = repeatedRefusal(nextAction(contract, ledger, root, pluginRoot), root);
+  if (refusal !== undefined) return { kind: "refused", why: `pb ${refusal.verb ?? "refused a step"} refused: ${String(refusal.message ?? refusal.reason ?? "").slice(0, 300)}` };
+  return null;
+}
+
+// The holds the parking rule reads from the ledger itself (shared-node/park-route.mjs waitOf).
+const SEEN_HOLDS = new Set(["stop", "gate"]);
+
+// The hold a run under auto is in and what its route decides, or null when the normal next action stands.
+function autoVerdict(humanHeld, contract, ledger, root, pluginRoot) {
+  const loop = loopHold(root);
+  // A stop or a crash is weighed even when the parking rule would set the unit aside at once: one pb can rerun is rerun
+  // first, so a single failed step never parks a unit for the night.
+  const weighed = ledger !== null && (humanHeld || ledger.stop !== null || ledger.crashed !== undefined);
+  const hold = loop ?? (weighed ? holdOf(contract, ledger, root, pluginRoot) : null);
+  if (hold === null) return null;
+  const stage = ledger?.stage?.name || "-";
+  const clears = ledger?.stopsCleared?.[stage] ?? 0;
+  // A stop or a gate the parking rule sees on its own, as a decision or as a publish waiting for its approval; every other
+  // hold is set aside as a decision it would not see.
+  const forced = SEEN_HOLDS.has(hold.kind) ? null : { kind: "decision", why: hold.why };
+  const parked = parkedAction(root, ledger, forced);
+  const own = ledger === null ? [] : ownChanges(root, ledger);
+  return { hold, clears, parked, decided: autoDecide({ hold, clears, park: parked?.do === "park" ? "park" : null, ownChanges: own }) };
+}
+
+// What pb unit park sets the open unit aside as, when the auto route is to park it on a hold the parking rule would not
+// see on its own (a crash or stop past its reruns, a refusal, a loop): { kind: "decision", why }, else null.
+export function autoParkWait(pluginRoot, root) {
+  try {
+    const taskDir = join(root, ".pairingbuddy", "run", "task");
+    const ledgerPath = join(taskDir, "ledger.json");
+    const ledger = existsSync(ledgerPath) ? seenRun(readLedger(ledgerPath), taskDir) : null;
+    const contract = ledger === null ? null : loadStages(pluginRoot);
+    const verdict = autoVerdict(true, contract, ledger, root, pluginRoot);
+    return verdict?.decided?.do === "park" && !SEEN_HOLDS.has(verdict.hold.kind) ? { kind: "decision", why: verdict.hold.why } : null;
+  } catch {
+    return null;
+  }
+}
+
+// The run under auto: the hold's route in place of a wait on the human, or the one queue when nothing can go on.
+function autoRun(base, contract, ledger, root, pluginRoot) {
+  const verdict = autoVerdict(base.humanHolds, contract, ledger, root, pluginRoot);
+  if (verdict === null) return { ...base, nothingCanGoOn: base.humanHolds === true };
+  const { hold, clears, parked, decided } = verdict;
+  if (decided.do === "retry") {
+    const what = hold.kind === "crash" ? `pb ${ledger.crashed} crashed with a bug in pb` : `the run stopped (${hold.code})`;
+    return { ...base, humanHolds: false, nothingCanGoOn: false, action: `Under auto the run never waits while it can go on: ${what}. Run ${pbCommand("stage fail")} to clear it, rerun ${clears + 1} of ${AUTO_CLEARS} for this stage, then run ${pbCommand("status --action")} and do what it says.` };
+  }
+  if (decided.do === "park") return { ...base, humanHolds: false, nothingCanGoOn: false, action: parked.action };
+  return { ...base, humanHolds: true, nothingCanGoOn: true, action: waitAction(root, decided.why) };
+}
+
+// What the session says when nothing can go on: the open unit's reason and every parked unit waiting, in one queue.
+function waitAction(root, why) {
+  let waiting = [];
+  try {
+    waiting = parkedEntries(root).filter((entry) => entry.kind !== "aside").map(({ unit, why: parkedWhy }) => `"${unit}"${parkedWhy ? ` (${parkedWhy})` : ""}`);
+  } catch {
+    waiting = [];
+  }
+  const others = waiting.length === 0 ? "" : ` Also waiting: ${waiting.join(", ")}.`;
+  return `Nothing can go on without the human: ${why}.${others} Nothing was pushed. Tell the human in plain words to type /pb-questions to answer, then end the turn.`;
 }
 
 const humanHolds = (contract, ledger, root) =>
