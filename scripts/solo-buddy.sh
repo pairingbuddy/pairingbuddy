@@ -144,6 +144,9 @@ export PAIRINGBUDDY_GATE_POLICY=auto
 export PAIRINGBUDDY_SOLO_MAX_RETRIES="$MAX_RETRIES"
 export PAIRINGBUDDY_PLAN_PATH="$PLAN_FILE"
 export FORCE_COLOR=1
+# Stages run as background workflows; a headless session stops background work 10 minutes after the last turn unless this is 0
+# (shared-node/headless-env.mjs holds the same setting for pb's own launches).
+export CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0
 
 BRANCH=$(git branch --show-current)
 

@@ -53,6 +53,13 @@ An independent read of the rule found the ways a night could still end with work
   supervisor for the night: it runs the session headless (`claude -p --resume <session> --permission-mode auto "go on"`),
   waits for a reset, backs off on an outage, stops on what only the human fixes (the account, the login), and ends when
   pb says nothing can go on. Rules in `shared-node/watch.mjs`.
+- **A long stage under `claude -p`** was stopped 10 minutes after the last turn: claude -p waits for background work only
+  that long by default and drops its result, and a stage runs 20 to 60 minutes. Every place pb starts claude headless (the
+  watch, Solo, the smoke runs) sets `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0` (`shared-node/headless-env.mjs`), and a test
+  finds any launcher that does not. A turn that ends while pb's own work runs in the background (a pb stage workflow, a
+  shell running pb's CLI, read from the Stop hook's `background_tasks`) is a wait, so the Stop hook does not block it
+  (`shared-node/background-wait.mjs`): blocking there would only burn Claude Code's cap of 8 blocks in a row. Other
+  background work (a log tail, a monitor) may never end, so it never holds the run.
 - **A stage workflow that dies** (a thrown error, a lost stop-runner) left its stage active for good, read as running.
   Its transcript folder is the heartbeat: silent for `STAGE_SILENT_MS` (30 minutes) is a dead stage
   (`shared-node/stage-liveness.mjs`), rerun like a crash. A stage verb called with words pb does not take is kept as a

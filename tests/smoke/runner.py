@@ -60,6 +60,9 @@ def clean_env(inherited: dict[str, str] | None = None) -> dict[str, str]:
     return env | {
         "ANTHROPIC_DEFAULT_OPUS_MODEL": CHEAP_MODEL,
         "ANTHROPIC_DEFAULT_SONNET_MODEL": CHEAP_MODEL,
+        # Stages run as background workflows: claude -p stops them 10 minutes
+        # after the last turn unless this is 0.
+        "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS": "0",
     }
 
 

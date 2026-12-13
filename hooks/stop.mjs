@@ -11,6 +11,8 @@
 // told again with the rule to set the doubt aside, at most MAX_REPEATS times; then the stop goes through and the run
 // records the stall. A fresh turn on the same action stays silent, so a human typing in an auto session is never overridden.
 // A failure stays silent for a session with a human; under auto it blocks with the way back (see the end). Built-ins only outside a run.
+// A turn that ends while pb's own work runs in the background (background_tasks: a pb stage workflow, a shell running pb's
+// CLI) is a wait in every mode: its completion starts the next turn, so the hook tells nothing (shared-node/background-wait.mjs).
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
@@ -126,6 +128,9 @@ async function tellNextAction() {
   // the plan's next unit for it.
   const root = findSessionRoot(cwd, payload.session_id) ?? (noHumanAnswers(payload) ? findSessionHome(cwd, payload.session_id) : null);
   if (root === null) return;
+  // pb's own work still running in the background starts the next turn when it ends: the turn ends as a wait.
+  const { pbWorkInFlight } = await import("../shared-node/background-wait.mjs");
+  if (pbWorkInFlight(payload.background_tasks).length > 0) return;
   if (noHumanAnswers(payload)) {
     autoPayload = payload;
     return tellUnderAuto(payload, root);
