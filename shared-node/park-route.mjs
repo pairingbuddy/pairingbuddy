@@ -15,7 +15,6 @@ import { isStageActive } from "./stages.mjs";
 import { unitPlanTasks } from "./next-unit.mjs";
 import { CONFLICT_TASKS, conflictsPastTasks } from "./unit-end.mjs";
 import { pbCommand } from "./verbs.mjs";
-import { ownChanges } from "./leftovers.mjs";
 
 const jsonOr = (path, fallback) => {
   try {
@@ -28,13 +27,25 @@ const jsonOr = (path, fallback) => {
 // A plan path counts only inside the repo: relative, with no ".." part.
 const inRepo = (path) => typeof path === "string" && path !== "" && !path.startsWith("/") && !path.split(/[\\/]/).includes("..");
 
-function planUnits(root, plan) {
-  if (!inRepo(plan)) return null;
+// The plan's units, or null with the problems that keep it from reading (none when there is no plan to read).
+function planRead(root, plan) {
+  if (!inRepo(plan)) return { units: null, problems: [] };
   try {
     const { units, problems } = parsePlan(readFileSync(join(root, plan), "utf8"));
-    return problems.length > 0 ? null : units;
+    return problems.length > 0 ? { units: null, problems } : { units, problems: [] };
+  } catch (e) {
+    return { units: null, problems: [`it does not read: ${e.message}`] };
+  }
+}
+
+// Whether the unit's last ended task is where HEAD stands, with no commit since in the open run: finished, green code.
+function greenAtLastTask(root, unitFile, ledger) {
+  const last = unitFile.tasks?.at(-1)?.headSha;
+  if (typeof last !== "string" || (ledger !== null && (ledger.commits ?? []).length > 0)) return false;
+  try {
+    return execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() === last;
   } catch {
-    return null;
+    return false;
   }
 }
 
@@ -73,21 +84,23 @@ export function parkingFacts(root, ledger, forced = null) {
   const unitFile = jsonOr(join(root, ".pairingbuddy", "run", "unit.json"), null);
   if (entries.length === 0 && unitFile === null) return null;
   const plan = unitFile?.plan ?? entries.at(-1)?.plan;
-  const units = planUnits(root, plan);
+  const { units, problems: planProblems } = planRead(root, plan);
   const waited = unitFile === null && ledger === null ? null : waitOf(ledger, unitFile, units, unitFile === null ? null : forced);
   // Conflicts a base merge left marked, still there after the tasks that tried them, are the human's decision.
   const unresolved = waited !== null && waited.busy !== true && unitFile !== null && conflictsPastTasks(root, unitFile, unitPlanTasks(root, unitFile)).length > 0;
   const wait = unresolved ? { kind: "decision", why: `its base merge left conflicts marked that ${CONFLICT_TASKS} tasks could not resolve` } : waited;
-  const active = wait === null ? null : { unit: unitFile?.unit ?? null, kind: wait.kind, busy: wait.busy === true, waiting: wait.why !== undefined, why: wait.why, approved: wait.approved === true };
+  // A decision on a unit whose last task ended green, with nothing after it, holds up none of its dependants.
+  const green = wait?.kind === "decision" && unitFile !== null && greenAtLastTask(root, unitFile, ledger);
+  const active = wait === null ? null : { unit: unitFile?.unit ?? null, kind: wait.kind, busy: wait.busy === true, waiting: wait.why !== undefined, why: wait.why, approved: wait.approved === true, green };
   const facts = entries.map((entry) => ({ ...entryFacts(root, entry, units), why: entry.why }));
   const parkedNames = [...facts.map(({ unit }) => unit), ...(active?.waiting && active.unit ? [active.unit] : [])];
   const context = { plan, openUnit: active?.waiting ? null : unitFile, parked: parkedNames };
   // Units that wait on the human for more than their approval block what depends on them; a unit that depends on one is
   // passed over, so the plan's next independent unit is found (chaos soak, 2026-12-13: Report sat unbuilt behind Import,
   // which depended on a unit waiting on a decision).
-  const blockers = new Set([...facts.filter(({ kind }) => kind !== "publish").map(({ unit }) => unit), ...(active?.waiting && active.kind !== "publish" && active.unit ? [active.unit] : [])]);
+  const blockers = new Set([...facts.filter(({ kind, green: done }) => kind !== "publish" && done !== true).map(({ unit }) => unit), ...(active?.waiting && active.kind !== "publish" && !active.green && active.unit ? [active.unit] : [])]);
   const planNext = units === null ? null : nextIndependent(units, context, blockers);
-  return { active, entries: facts, planNext, plan };
+  return { active, entries: facts, planNext, plan, planProblems };
 }
 
 // The plan's next task past the parked units, passing over any unit that depends on a blocked one; null with none.
@@ -122,17 +135,16 @@ export function parkingAction(root, ledger, forced = null) {
   return said === null ? null : { do: step.do, ...said };
 }
 
-function stepAction(root, ledger, step, { active, entries, planNext, plan }) {
+function stepAction(root, ledger, step, { active, entries, planNext, plan, planProblems = [] }) {
   const goOn = `then run ${pbCommand("status --action")} and go on.`;
   if (step.do === "park") {
-    // pb unit park puts away what the run left uncommitted; only the human's own changes keep a unit where it is.
-    if (ownChanges(root, ledger).length > 0) return null;
+    // pb unit park puts away what the run left uncommitted and leaves the human's own changes where they are.
     return { holds: false, action: `The open unit waits on the human (${active.why}), and that never stops the work: other work can go on. Run ${pbCommand("unit park")}: it sets the unit aside with its branch and its run kept, and nothing is pushed; the human answers it from /pb-questions whenever they come back. Then run ${pbCommand("status --action")} and go on.` };
   }
   if (step.do === "switch") {
     if (!cleanTree(root)) return null;
     const entry = entries.find(({ id }) => id === step.id);
-    const why = entry.approved ? "the human answered its G:publish" : entry.needsWork ? "it needs work: an answer to act on, a task added to it, or the unit it stacks on moved" : entry.kind === "aside" ? "it was set aside for another unit" : "the human answered what it waited on";
+    const why = entry.retryLater ? "pb set it aside for its own failure and tries it once more, with a note on what went wrong, now that no other work is left" : entry.approved ? "the human answered its G:publish" : entry.needsWork ? "it needs work: an answer to act on, a task added to it, or the unit it stacks on moved" : entry.kind === "aside" ? "it was set aside for another unit" : "the human answered what it waited on";
     return { holds: false, action: `Parked unit "${entry.unit}" can go on now: ${why}. Run ${pbCommand(`unit switch ${step.id}`)}: it sets the open unit aside, if one is open, and brings "${entry.unit}" back with its branch checked out; ${goOn}` };
   }
   if (step.do === "plan-next") {
@@ -140,5 +152,7 @@ function stepAction(root, ledger, step, { active, entries, planNext, plan }) {
   }
   const waiting = entries.filter(({ waiting: waits }) => waits);
   const each = waiting.map(({ unit, why }) => `"${unit}"${why ? ` (${why})` : ""}`).join(", ");
-  return { holds: true, action: `${unitsWord(waiting.length)} ${waiting.length === 1 ? "waits" : "wait"} on the human, and nothing else in the plan can go on without them: ${each}. Nothing was pushed. Tell the human in plain words to type /pb-questions to answer them, then end the turn.` };
+  // A plan that does not read is why nothing else is found: the human hears that too, not only the units that wait.
+  const broken = planProblems.length === 0 ? "" : ` The plan ${plan} reads with problems, so pb cannot look past them for other work: ${planProblems.slice(0, 3).join("; ")}.`;
+  return { holds: true, action: `${unitsWord(waiting.length)} ${waiting.length === 1 ? "waits" : "wait"} on the human, and nothing else in the plan can go on without them: ${each}.${broken} Nothing was pushed. Tell the human in plain words to type /pb-questions to answer them, then end the turn.` };
 }

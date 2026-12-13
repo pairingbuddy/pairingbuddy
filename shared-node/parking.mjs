@@ -20,10 +20,11 @@ const parentUnpublished = (entries, entry, active) => entry.parent !== null && e
 // needs work, then a set-aside unit or an answered decision.
 const approvedReady = (entries, active) => entries.find((entry) => entry.kind === "publish" && entry.approved && !entry.needsWork && !parentUnpublished(entries, entry, active));
 
+// A unit set aside for pb's own failure (retryLater) is tried again only once no other work is left: other work first.
 function actionable(entries) {
   const approved = approvedReady(entries, null);
   const work = entries.find((entry) => entry.needsWork);
-  const ready = entries.find((entry) => entry.kind !== "publish" && !entry.waiting);
+  const ready = entries.find((entry) => entry.kind !== "publish" && !entry.waiting && entry.retryLater !== true);
   return approved ?? work ?? ready ?? null;
 }
 
@@ -34,14 +35,16 @@ function startable(planNext, blockers) {
   return !(planNext.chain ?? []).some((name) => blockers.has(name));
 }
 
-const unfinished = (entries) => new Set(entries.filter((entry) => entry.kind !== "publish").map((entry) => entry.unit));
+// A unit parked on a decision with its code green (its last task ended on a green suite and nothing came after) is finished
+// code too: its dependants stack on its branch, as they do on one waiting for its approval.
+const unfinished = (entries) => new Set(entries.filter((entry) => entry.kind !== "publish" && entry.green !== true).map((entry) => entry.unit));
 
 export function parkingStep({ active, entries, planNext }) {
   if (active?.busy) return null;
   const take = actionable(entries);
   if (active?.waiting) {
     const blockers = unfinished(entries);
-    if (active.kind !== "publish") blockers.add(active.unit);
+    if (active.kind !== "publish" && active.green !== true) blockers.add(active.unit);
     // With units already parked, the open one joins them, so everything waiting on the human is in one queue.
     return take !== null || startable(planNext, blockers) || entries.length > 0 ? { do: "park" } : null;
   }
@@ -52,5 +55,7 @@ export function parkingStep({ active, entries, planNext }) {
   }
   if (take !== null) return { do: "switch", id: take.id };
   if (startable(planNext, unfinished(entries))) return { do: "plan-next" };
+  const retry = entries.find((entry) => entry.retryLater === true);
+  if (retry !== undefined) return { do: "switch", id: retry.id };
   return entries.length > 0 ? { do: "wait", waiting: entries.filter((entry) => entry.waiting).map((entry) => entry.id) } : null;
 }

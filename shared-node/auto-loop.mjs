@@ -10,6 +10,15 @@ import { join } from "node:path";
 
 import { LOOP_LIMIT } from "./auto-route.mjs";
 
+// pb status --action is read more often than a turn ends (the session reads it again after a block, before a step), so the
+// same state named by status counts as a loop only past this many readings in a row.
+export const STATUS_LOOP_LIMIT = 2 * LOOP_LIMIT;
+// A cycle between states (set aside, taken up, set aside) never repeats one state in a row: a state seen this many times in
+// the last HISTORY tellings is a loop too, and so is a chain of CHAIN_CAP tellings with HEAD never moving.
+export const CYCLE_LIMIT = 3 * LOOP_LIMIT;
+const HISTORY = 40;
+export const CHAIN_CAP = 60;
+
 export const LOOP_FILE = "auto-loop.json";
 
 const runDirOf = (root) => join(root, ".pairingbuddy", "run");
@@ -38,6 +47,15 @@ function ledgerState(path) {
   }
 }
 
+function crashState(path) {
+  try {
+    const { at: _at, ...rest } = JSON.parse(readFileSync(path, "utf8"));
+    return JSON.stringify(rest);
+  } catch {
+    return text(path);
+  }
+}
+
 export function stateFingerprint(root) {
   const run = runDirOf(root);
   const parkedDir = join(root, ".pairingbuddy", "parked");
@@ -48,7 +66,8 @@ export function stateFingerprint(root) {
     text(join(run, "unit.json")),
     // stall.json is the hook's own record, like the ledger's stalls: left out.
     ledgerState(join(run, "task", "ledger.json")),
-    text(join(run, "task", "crash.json")),
+    // The crash as a step changes it: its verb and message, never the time it was kept, which is new on every crash.
+    crashState(join(run, "task", "crash.json")),
     text(join(run, "human-wait.json")),
     parked,
   ];
@@ -63,27 +82,46 @@ function readMarker(root) {
   }
 }
 
-// Notes one telling of action on the state as it is now, and returns how many times in a row this state was told.
-export function noteTold(root, action) {
+// Notes one telling of action on the state as it is now, and returns how many times in a row this state was told. source:
+// "stop" for the Stop hook, "status" for pb status --action, each counted on its own.
+export function noteTold(root, action, source = "stop") {
   try {
     const fingerprint = stateFingerprint(root);
-    const prior = readMarker(root);
-    const count = prior?.fingerprint === fingerprint ? (prior.count ?? 0) + 1 : 1;
+    const head = gitOut(root, ["rev-parse", "HEAD"]).trim();
+    const prior = readMarker(root) ?? {};
+    const same = prior.fingerprint === fingerprint;
+    const count = source === "stop" ? (same ? (prior.count ?? 0) : 0) + 1 : same ? (prior.count ?? 0) : 0;
+    const statusCount = source === "status" ? (same ? (prior.statusCount ?? 0) : 0) + 1 : same ? (prior.statusCount ?? 0) : 0;
+    const history = [...(Array.isArray(prior.history) ? prior.history : []), fingerprint].slice(-HISTORY);
+    const sinceHead = prior.head === head ? (prior.sinceHead ?? 0) + 1 : 1;
     mkdirSync(runDirOf(root), { recursive: true });
-    writeFileSync(join(runDirOf(root), LOOP_FILE), JSON.stringify({ fingerprint, action, count }));
-    return count;
+    writeFileSync(join(runDirOf(root), LOOP_FILE), JSON.stringify({ fingerprint, action, count, statusCount, history, head, sinceHead }));
+    return source === "stop" ? count : statusCount;
   } catch {
     return 1;
   }
 }
 
-// The loop hold while the state the Stop hook told LOOP_LIMIT times still stands, else null.
+// Why the marker shows a loop on the state as it is now, or null: the same state told LOOP_LIMIT times by the Stop hook or
+// STATUS_LOOP_LIMIT times by status, a state that keeps coming back in a cycle, or a long chain with HEAD never moving.
+function loopWhy(marker, fingerprint) {
+  if (marker === null || marker.fingerprint !== fingerprint) return null;
+  if ((marker.count ?? 0) >= LOOP_LIMIT) return `pb named the same step ${marker.count} times and the run did not move`;
+  if ((marker.statusCount ?? 0) >= STATUS_LOOP_LIMIT) return `pb status named the same step ${marker.statusCount} times and the run did not move`;
+  const seen = (marker.history ?? []).filter((fp) => fp === fingerprint).length;
+  if (seen >= CYCLE_LIMIT) return `the run came back to the same state ${seen} times, going round in a cycle`;
+  if ((marker.sinceHead ?? 0) >= CHAIN_CAP) return `pb named ${marker.sinceHead} steps in a row and none of them made a commit`;
+  return null;
+}
+
+// The loop hold while the marker shows a loop on the state as it is now, else null.
 export function loopHold(root) {
   try {
     const marker = readMarker(root);
-    if (marker === null || (marker.count ?? 0) < LOOP_LIMIT || marker.fingerprint !== stateFingerprint(root)) return null;
+    const why = loopWhy(marker, stateFingerprint(root));
+    if (why === null) return null;
     const step = String(marker.action ?? "").replace(/\s+/g, " ").slice(0, 400);
-    return { kind: "loop", why: `pb named the same step ${marker.count} times and the run did not move (${step})` };
+    return { kind: "loop", why: `${why} (${step})` };
   } catch {
     return null;
   }

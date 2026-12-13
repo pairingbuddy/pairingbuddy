@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { GO_ON_WAIT, PUBLISH_GATE, answeredGate, blockingGate, gatesFor, isPublishApproved, publishApproval } from "./gates.mjs";
-import { LedgerShaMismatch, isPublishRun, isRefreshRun, readLedger, seenRecently } from "./ledger.mjs";
+import { LedgerRefused, LedgerShaMismatch, LedgerUnreadable, isPublishRun, isRefreshRun, readLedger, seenRecently } from "./ledger.mjs";
 import { coveredTests, fixesOf, spendTotals } from "./stage-run.mjs";
 import { graphFor, isStageActive, isStageUnstarted, loadStages, nextAttempt, nextStage, startLeaseSecondsLeft } from "./stages.mjs";
 import { humanCommand, pbCommand, shaMismatchRemedy } from "./verbs.mjs";
@@ -18,10 +18,12 @@ import { unitStatusRunning } from "./unit-status-mark.mjs";
 import { unitReadyToPublish } from "./next-unit.mjs";
 import { unitEndRoute } from "./unit-end.mjs";
 import { parkingAction } from "./park-route.mjs";
-import { AUTO_CLEARS, autoDecide } from "./auto-route.mjs";
+import { AUTO_CLEARS, RETRY, STOP_ROUTES, autoDecide } from "./auto-route.mjs";
 import { loopHold } from "./auto-loop.mjs";
-import { ownChanges } from "./leftovers.mjs";
 import { parkedEntries } from "./parked.mjs";
+import { STAGE_SILENT_MS, stageSilent } from "./stage-liveness.mjs";
+
+const STAGE_SILENT_MINUTES = Math.round(STAGE_SILENT_MS / 60_000);
 
 function nextStep(contract, ledger) {
   if (isStageActive(ledger)) return null;
@@ -46,7 +48,8 @@ function sayRun(stage, fixes) {
 const isStranded = (ledger) => isStageUnstarted(ledger) && startLeaseSecondsLeft(ledger.stage, Date.now()) === 0;
 
 // A stage that is really running owns the turn. A stop or a stranded stage is still active, and nothing is coming.
-const isRunning = (ledger) => isStageActive(ledger) && ledger.stop === null && !isStranded(ledger);
+// A stage whose workflow went silent past the liveness limit (shared-node/stage-liveness.mjs) is dead, not running.
+const isRunning = (ledger) => isStageActive(ledger) && ledger.stop === null && !isStranded(ledger) && !stageSilent(ledger);
 
 // The stages that read the run's task type before their first agent: the scenarios stage asks a bug fix for its family at once.
 const TYPED_STAGES = new Set(["code-scenarios"]);
@@ -64,6 +67,7 @@ function activeAction(ledger, pluginRoot) {
   const clears = `${pbCommand("stage fail")} clears the stage.`;
   if (isStranded(ledger)) return `Stage ${name} has no recorded run and its start lease is over, so its workflow never started. ${startAction({ stage: name, attempt }, pluginRoot, ledger)} If it cannot start, ${clears}`;
   if (isStageUnstarted(ledger)) return `Stage ${name} is active on ${stageRun(attempt)} with no recorded workflow yet. If its Workflow call was declined or failed before it ran, run ${pbCommand("stage release")} to free the start now. Then: ${startAction({ stage: name, attempt }, pluginRoot, ledger)} Otherwise wait for its workflow.`;
+  if (stageSilent(ledger)) return `Stage ${name} is active on ${stageRun(attempt)}, but its workflow has written nothing for over ${STAGE_SILENT_MINUTES} minutes, so it ended without finishing or stopping. Run ${pbCommand("stage fail")} to clear it and run the stage again, then run ${pbCommand("status --action")}.`;
   return `Stage ${name} is active on ${stageRun(attempt)}. Wait for its workflow. If that workflow was killed or refused to start, ${clears}`;
 }
 
@@ -124,6 +128,8 @@ export function nextAction(contract, ledger, root, pluginRoot) {
   }
   return `Every stage and gate is done. Run ${pbCommand("task end")}.`;
 }
+
+const isUnreadableLedger = (e) => e instanceof LedgerShaMismatch || e instanceof LedgerRefused || e instanceof LedgerUnreadable || e instanceof SyntaxError;
 
 function unreadable(root, e) {
   return e instanceof LedgerShaMismatch ? shaMismatchRemedy(e.message, root) : `The run at ${root} cannot be read: ${e.message}. Report this to the human and go no further.`;
@@ -207,6 +213,7 @@ export function readRun(pluginRoot, root, { auto = false } = {}) {
   try {
     const contract = loadStages(pluginRoot);
     const ledger = seenRun(readLedger(ledgerPath), taskDir);
+    if (process.env.PAIRINGBUDDY_TEST_READRUN_THROW === "1") throw new Error("a bug in pb, as the test asked");
     const status = runStatus(contract, ledger, join(taskDir, "artifacts"));
     const action = actionFor(contract, ledger, root, pluginRoot);
     const parked = ledger.crashed === undefined && humanLineAction(ledger, root) === undefined ? parkedAction(root, ledger) : null;
@@ -214,6 +221,10 @@ export function readRun(pluginRoot, root, { auto = false } = {}) {
     const base = { root, taskDir, running: isRunning(ledger) || unitStatusRunning(root), owner: ledger.owner.sessionId, lastSeen: ledger.owner.lastSeen, status, action, humanHolds: holds };
     return auto && !base.running ? autoRun(base, contract, ledger, root, pluginRoot) : { ...base, ...(auto ? { nothingCanGoOn: false } : {}) };
   } catch (e) {
+    // Only a ledger that does not read (bad JSON, a broken seal, a record pb refuses) holds the run for the human. Any other
+    // error is a bug in pb while reading it: under auto the session reads the run again, and the loop guard sets the unit
+    // aside if it keeps failing, instead of a night lost to one throw.
+    if (auto && !isUnreadableLedger(e)) return { root, taskDir, running: false, owner: null, lastSeen: null, status: null, humanHolds: false, nothingCanGoOn: false, action: `pb failed while reading the run, with a bug in pb (${String(e?.message ?? e).slice(0, 200)}). Run ${pbCommand("status --action")} again and do what it says.` };
     const base = { root, taskDir, running: false, owner: null, lastSeen: null, status: null, action: unreadable(root, e), humanHolds: true };
     return auto ? { ...base, nothingCanGoOn: true } : base;
   }
@@ -224,6 +235,7 @@ export function readRun(pluginRoot, root, { auto = false } = {}) {
 // The hold a run is in when only the human would move it, in the words the queue shows, or null.
 function holdOf(contract, ledger, root, pluginRoot) {
   if (ledger.crashed !== undefined) return { kind: "crash", why: ledger.stop.detail };
+  if (stageSilent(ledger)) return { kind: "dead-stage", why: `the workflow of ${plainName(ledger.stage.name) ?? ledger.stage.name} ended without finishing or stopping` };
   if (ledger.needsHuman?.wait === GO_ON_WAIT) return { kind: "human-stopped-question", why: `the human stopped the run at ${plainGate(ledger.needsHuman.gate)}` };
   const answered = answeredGate(gatesFor(contract, ledger.taskType), ledger);
   if (answered?.answer === "stop") return { kind: "answered-stop", why: `the human answered stop at ${plainGate(answered.name)}` };
@@ -244,7 +256,7 @@ function autoVerdict(humanHeld, contract, ledger, root, pluginRoot) {
   const loop = loopHold(root);
   // A stop or a crash is weighed even when the parking rule would set the unit aside at once: one pb can rerun is rerun
   // first, so a single failed step never parks a unit for the night.
-  const weighed = ledger !== null && (humanHeld || ledger.stop !== null || ledger.crashed !== undefined);
+  const weighed = ledger !== null && (humanHeld || ledger.stop !== null || ledger.crashed !== undefined || stageSilent(ledger));
   const hold = loop ?? (weighed ? holdOf(contract, ledger, root, pluginRoot) : null);
   if (hold === null) return null;
   const stage = ledger?.stage?.name || "-";
@@ -253,24 +265,32 @@ function autoVerdict(humanHeld, contract, ledger, root, pluginRoot) {
   // hold is set aside as a decision it would not see.
   const forced = SEEN_HOLDS.has(hold.kind) ? null : { kind: "decision", why: hold.why };
   const parked = parkedAction(root, ledger, forced);
-  const own = ledger === null ? [] : ownChanges(root, ledger);
-  return { hold, clears, parked, decided: autoDecide({ hold, clears, park: parked?.do === "park" ? "park" : null, ownChanges: own }) };
+  return { hold, clears, parked, decided: autoDecide({ hold, clears, park: parked?.do === "park" ? "park" : null }) };
 }
 
-// What pb unit park sets the open unit aside as, when the auto route is to park it on a hold the parking rule would not
-// see on its own (a crash or stop past its reruns, a refusal, a loop): { kind: "decision", why }, else null.
-export function autoParkWait(pluginRoot, root) {
+// The holds that are pb's own failure, not a question for the human: pb tries the unit again on its own later
+// (shared-node/parked.mjs AUTO_RETRIES) before the human is asked.
+const isSelfFault = (hold) => ["crash", "dead-stage", "loop", "refused"].includes(hold.kind) || (hold.kind === "stop" && STOP_ROUTES[hold.code] === RETRY);
+
+// What pb unit park sets the open unit aside as under auto: forced is { kind: "decision", why } when the route is to park it
+// on a hold the parking rule would not see on its own (a crash, a refusal, a loop), else null; selfFault says the hold is
+// pb's own failure. Null when the run is in no hold.
+export function autoParkInfo(pluginRoot, root) {
   try {
     const taskDir = join(root, ".pairingbuddy", "run", "task");
     const ledgerPath = join(taskDir, "ledger.json");
     const ledger = existsSync(ledgerPath) ? seenRun(readLedger(ledgerPath), taskDir) : null;
     const contract = ledger === null ? null : loadStages(pluginRoot);
     const verdict = autoVerdict(true, contract, ledger, root, pluginRoot);
-    return verdict?.decided?.do === "park" && !SEEN_HOLDS.has(verdict.hold.kind) ? { kind: "decision", why: verdict.hold.why } : null;
+    if (verdict === null) return null;
+    const forced = verdict.decided?.do === "park" && !SEEN_HOLDS.has(verdict.hold.kind) ? { kind: "decision", why: verdict.hold.why } : null;
+    return { forced, selfFault: isSelfFault(verdict.hold), why: verdict.hold.why };
   } catch {
     return null;
   }
 }
+
+export const autoParkWait = (pluginRoot, root) => autoParkInfo(pluginRoot, root)?.forced ?? null;
 
 // The run under auto: the hold's route in place of a wait on the human, or the one queue when nothing can go on.
 function autoRun(base, contract, ledger, root, pluginRoot) {
@@ -278,7 +298,7 @@ function autoRun(base, contract, ledger, root, pluginRoot) {
   if (verdict === null) return { ...base, nothingCanGoOn: base.humanHolds === true };
   const { hold, clears, parked, decided } = verdict;
   if (decided.do === "retry") {
-    const what = hold.kind === "crash" ? `pb ${ledger.crashed} crashed with a bug in pb` : `the run stopped (${hold.code})`;
+    const what = hold.kind === "crash" ? `pb ${ledger.crashed} crashed with a bug in pb` : hold.kind === "dead-stage" ? hold.why : `the run stopped (${hold.code})`;
     return { ...base, humanHolds: false, nothingCanGoOn: false, action: `Under auto the run never waits while it can go on: ${what}. Run ${pbCommand("stage fail")} to clear it, rerun ${clears + 1} of ${AUTO_CLEARS} for this stage, then run ${pbCommand("status --action")} and do what it says.` };
   }
   if (decided.do === "park") return { ...base, humanHolds: false, nothingCanGoOn: false, action: parked.action };

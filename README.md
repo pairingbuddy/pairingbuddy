@@ -71,6 +71,18 @@ pb allows these by itself, with no prompt:
 - Its own CLI calls (`node <plugin>/cli/pb.mjs <verb>`) in their bare form, with no `cd`, `;`, `&&`, pipe, quotes or redirect: before a run, `status`, `unit open`, `unit status`, `run open` and `plan next`; during a run, every verb but `publish` and `pr refresh`, which ask each time because they reach GitHub.
 - Loading its internal stage skills, such as `pairingbuddy:intake`, which only load instructions.
 
+In auto mode a stage start that passes pb's stage-order checks is allowed by pb itself, since auto mode has no prompt to give your consent in and a classifier denial would stop the run.
+
+#### A night on its own
+
+To leave a run going overnight, close the interactive session and start pb's supervisor from the repo, in a plain terminal you leave open:
+
+```
+node <plugin>/cli/pb.mjs human watch --session <session id> --plugin-dir <plugin>
+```
+
+It runs the session headless in auto mode and starts it again whenever a turn ends with work left: after a usage limit resets, after an API outage (backing off), or straight away. It stops on what only you can fix (the account, the login) and ends when pb says nothing can go on without you; then everything waiting is in `/pb-questions`. Keep the Mac awake (`caffeinate -dims`).
+
 Its skills and agents look at files with Read, search with Glob and Grep (or one plain `find` or `grep` where a Claude Code build leaves those out) and keep Bash to one plain command, so a compound shell command does not stop a run on a prompt.
 
 ### Plan

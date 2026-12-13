@@ -988,6 +988,14 @@
             "type": "string",
             "minLength": 1
           }
+        },
+        "written": {
+          "description": "The files pb's own test runs wrote, also accounted in at: pb's, never a step's change and never the human's own, so pb unit park puts them away with the run's leftovers. May be absent.",
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
         }
       }
     },
@@ -1111,6 +1119,11 @@
           }
         }
       }
+    },
+    "autoRetries": {
+      "description": "How many times pb took this unit up again on its own after its own failure set it aside (a stop past its reruns, a crash, a dead stage, a loop, a refusal). Past AUTO_RETRIES (shared-node/parked.mjs) the unit waits on the human. May be absent.",
+      "type": "integer",
+      "minimum": 0
     }
   }
 }

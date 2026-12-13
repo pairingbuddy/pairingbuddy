@@ -41,18 +41,6 @@ if (isSoloMode) {
   );
 }
 
-// Only a hook sees the environment, so it tells the session when nobody can answer a question: under the auto policy or
-// `claude -p`. A skill reads this instead of running Bash to print the variables.
-if (process.env.PAIRINGBUDDY_GATE_POLICY === "auto" || process.env.CLAUDE_CODE_ENTRYPOINT === "sdk-cli") {
-  parts.push(
-    "",
-    "<pairingbuddy-no-human>",
-    "No human answers in this session (the auto policy or claude -p). Ask nothing: where a Pairing Buddy skill checks for a human, this is the answer.",
-    "A turn you end waits for good, since nobody answers it. When you doubt the next step pb names (a fix it made, a deletion, a publish), do not hold the run on it: set the doubt aside with pb question add --text and the question in single quotes, then do the step. pb's gates decide what needs the human, and the human reads the question in the report and at the next gate that asks them. A stop pb names is not a doubt: at a [HUMAN] task, the plan done, or a line only the human types, do not file a question about it; report it and end the turn.",
-    "</pairingbuddy-no-human>"
-  );
-}
-
 function readPayload() {
   try {
     return JSON.parse(readFileSync(0, "utf8")) ?? {};
@@ -78,7 +66,21 @@ async function openRunReport({ cwd, session_id: sessionId, source, permission_mo
   }
 }
 
-const runReportText = await openRunReport(readPayload());
+const payload = readPayload();
+
+// Only a hook sees the environment and the permission mode, so it tells the session when nobody can answer a question:
+// under the auto policy, the auto permission mode, or `claude -p`. A skill reads this instead of running Bash.
+if (noHumanAnswers(payload.permission_mode)) {
+  parts.push(
+    "",
+    "<pairingbuddy-no-human>",
+    "No human answers in this session (auto mode, the auto policy or claude -p). Ask nothing: where a Pairing Buddy skill checks for a human, this is the answer.",
+    "A turn you end waits for good, since nobody answers it. When you doubt the next step pb names (a fix it made, a deletion, a publish), do not hold the run on it: set the doubt aside with pb question add --text and the question in single quotes, then do the step. pb's gates decide what needs the human, and the human reads the question in the report and at the next gate that asks them. A stop pb names is not a doubt: at a [HUMAN] task, the plan done, or a line only the human types, do not file a question about it; report it and end the turn. Under auto the run ends only when pb status --action says nothing can go on: then tell the human to type /pb-questions and end the turn.",
+    "</pairingbuddy-no-human>"
+  );
+}
+
+const runReportText = await openRunReport(payload);
 if (runReportText !== null) parts.push("", "<pairingbuddy-run>", runReportText, "</pairingbuddy-run>");
 
 const context = parts.join("\n");

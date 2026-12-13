@@ -36,7 +36,7 @@ import { RollbackRefused, pathsOfCommit, removeCreated, rollbackCommitted, rollb
 import { normalizeApproach } from "../shared-node/mistake-check.mjs";
 import { parseFixNotes, rollbackHeading } from "../shared-node/fix-notes.mjs";
 import { StackRefused, dependencyChainOf, stackFor } from "../shared-node/stack.mjs";
-import { isHumanTitle, parsePlan, planStep, stepPastHuman, unitStates } from "../shared-node/plan.mjs";
+import { isHumanTitle, parsePlan, planStep, stepPastHumans, unitStates } from "../shared-node/plan.mjs";
 import { checkCoverage, missingChecks } from "../shared-node/check-detect.mjs";
 import { shellWord } from "../shared-node/shell-word.mjs";
 import { findRunRoot } from "../shared-node/run-root.mjs";
@@ -47,8 +47,8 @@ import { UNIT_STALL_FILE, standingStall, standingUnitStall, stallReport } from "
 import { unitReadyToPublish } from "../shared-node/next-unit.mjs";
 import { CRASH_FILE } from "../shared-node/crash.mjs";
 import { KEY_TOKEN, buildKey, parseKey } from "../shared-node/keys.mjs";
-import { LOOP_FILE } from "../shared-node/auto-loop.mjs";
-import { autoParkWait, runStatus, statusText, actionFor, readRun, seenRun } from "../shared-node/next-action.mjs";
+import { LOOP_FILE, noteTold } from "../shared-node/auto-loop.mjs";
+import { autoParkInfo, runStatus, statusText, actionFor, readRun, seenRun } from "../shared-node/next-action.mjs";
 import { plainName, stageRun } from "../shared-node/plain-names.mjs";
 import { needsTestSelection } from "../shared-node/stage-graph.mjs";
 import { LENS_MAP, buildReport, rolledBackCount, closeStage, finishProblems, handoffProblem, keptIntakeReturn, lensRecordOf, newestReturn, newestReturnMatching, perTestOf, readReportOf, readReturn, refactorSteps, returnsAt, standingScenariosKey, standingScope, unknownSpend, writeReport } from "../shared-node/stage-run.mjs";
@@ -64,7 +64,7 @@ import { keepRunnerNames, namingRunArgs, runNamesTests, runnerNames } from "../s
 import { ATTEMPT_CAP, BLOCKED, CHECK_FAILED, COMMIT_FAILED, COMMIT_PLAN_UNUSABLE, MISSING_ARTIFACT, NO_SELECTOR_TEMPLATE, PR_LABEL_MISSING, STAGE_STOP_REASONS, TESTS_NOT_BUILT } from "../shared-node/stop-codes.mjs";
 import { refusalSummary, runSummary } from "../shared-node/run-summary.mjs";
 import { unitStatusRunning, withUnitStatusMark } from "../shared-node/unit-status-mark.mjs";
-import { queueHumanTask, parkRun, parkedEntries, parkedLedgerPath, parkedRootOf, blockedUnitNames, parkedUnitNames, parkedUnitPath, readEntry, unparkRun, writeEntry } from "../shared-node/parked.mjs";
+import { AUTO_RETRIES, queueHumanTask, parkRun, parkedEntries, parkedLedgerPath, parkedRootOf, blockedUnitNames, parkedUnitNames, parkedUnitPath, readEntry, unparkRun, writeEntry } from "../shared-node/parked.mjs";
 import { parkingAction, parkingFacts } from "../shared-node/park-route.mjs";
 import { failedTheSameWay } from "../shared-node/failure-signature.mjs";
 import { PrLintRunRefused, listRepoLabels, prBodyPath, prLintPath, newestDraftKey, readDraftArtifact, readPrSubject, readUnit, refreshBodyPathOf, refreshPathOf, runPrLint, sha256 } from "../shared-node/pr-lint-run.mjs";
@@ -72,7 +72,9 @@ import { PROPOSABLE, ProposalRefused, parsedValue, readProposals, valueAt, withV
 import { APPROVAL_GATE, CONFIG_GATE, CONFIG_WAIT_LINE, TYPED_FALLBACKS, approvalQuestion, configQuestion } from "../shared-node/config-wait.mjs";
 import { MAX_TRIES } from "../shared-node/limits.mjs";
 import { isLongVerb, recordJobExit, runAsJob, takeJobEnv } from "../shared-node/long-job.mjs";
-import { changedSince, dirtyOids, runLeftovers, treeRecord, withWritten, writtenDuring } from "../shared-node/leftovers.mjs";
+import { stageSilent } from "../shared-node/stage-liveness.mjs";
+import { watchDecision } from "../shared-node/watch.mjs";
+import { changedSince, dirtyOids, ownChanges, runLeftovers, treeRecord, withWritten, writtenDuring } from "../shared-node/leftovers.mjs";
 import { putAwayAtStart } from "../shared-node/attempt-start.mjs";
 import { appendCallResult, splitCall } from "../shared-node/call-results.mjs";
 import { PUBLISH_RUN_FILES, conflictFilesLeft, conflictMendTask, conflictNeedingTask, failedSuiteNeedingTask, mendCount, mendTask } from "../shared-node/unit-end.mjs";
@@ -92,6 +94,7 @@ export const USAGE = {
   "unit park": "pb unit park",
   "unit switch": "pb unit switch <parked id>",
   "git doctor": "pb git doctor",
+  "human watch": "pb human watch --session <session id> [--plugin-dir <dir>] [--hours <n>]",
   "pr lint": "pb pr lint",
   "run open": `pb run open --kind ${RUN_OPEN_KINDS.join("|")} | pb run open --kind code [--plan <plan.md>]`,
   "pr refresh": "pb pr refresh",
@@ -3301,9 +3304,11 @@ function stageFail(args) {
       failed = { stage: name, attempt, nextAttempt: null, clearedStop: ledger.stop.reason };
       return withClearCounted(withStopCleared(ledger), name);
     }
+    // A dead stage (its workflow ended without finishing or stopping) is cleared like a stop, and counted the same way.
+    const dead = stageSilent(ledger);
     const result = failActiveStage(root, ledger);
     failed = result.failed;
-    return ledger.stop !== null || crashed ? withClearCounted(result.ledger, name) : result.ledger;
+    return ledger.stop !== null || crashed || dead ? withClearCounted(result.ledger, name) : result.ledger;
   });
   // A crash is cleared as a stop is: the step that crashed runs again, and crashes again only if pb still has the bug.
   if (crashed) rmSync(crash, { force: true });
@@ -3400,6 +3405,9 @@ function noRunAnswer() {
   if (unitHasFinishedTask(root)) return { ok: true, run: null, ...stall, action: `No run is open, but the unit's finished task is not published yet: open the publish run with ${pbCommand("run open --kind publish")}` };
   const dirty = existsSync(unitPathOf(root)) ? [] : remainingFiles(root);
   if (dirty.length === 0) return { ok: true, run: null, ...stall, action: NO_RUN_ACTION };
+  // Under auto nobody answers a question: these are changes pb never moves (H5), so nothing can go on until the human
+  // commits or removes them, and the session says so and ends its turn instead of asking.
+  if (process.env.PAIRINGBUDDY_GATE_POLICY === "auto") return { ok: true, run: null, dirty, humanHolds: true, nothingCanGoOn: true, action: `Nothing can go on without the human: the tree has uncommitted changes that are not pb's (${dirty.join(", ")}), and pb never moves them, so pb unit open would refuse. Nothing was pushed. Tell the human in plain words to commit or remove these files, then end the turn.` };
   const action = `No run is open (no run here), but the tree is dirty, so pb unit open would refuse: ${dirty.join(", ")}. Show the human these files and ask them to commit or remove them before you ask the human anything else, then go no further.`;
   return { ok: true, run: null, dirty, action };
 }
@@ -3493,6 +3501,9 @@ const isAutoRun = (ledger) => ledger.policy?.mode === "auto" || process.env.PAIR
 function actionOf(contract, ledger, root) {
   if (!isAutoRun(ledger)) return { action: actionFor(contract, ledger, root, PLUGIN_ROOT) };
   const run = readRun(PLUGIN_ROOT, root, { auto: true });
+  // Each reading counts toward the loop guard, so a step the session takes over and over inside one turn, with nothing
+  // moving, is caught as a loop too, not only at the turn's end (shared-node/auto-loop.mjs).
+  if (run.nothingCanGoOn !== true && run.running !== true && typeof run.action === "string") noteTold(root, run.action, "status");
   return { action: run.action, humanHolds: run.humanHolds, nothingCanGoOn: run.nothingCanGoOn };
 }
 
@@ -3592,10 +3603,11 @@ function planNext(args) {
     const answered = open === null || idlePublish ? answersToSettle(root) : [];
     // A unit nobody opened yet whose first task is a [HUMAN] task waits in the human's queue while a later unit that does
     // not depend on it is built: waiting on the human never stops the work.
-    const past = open === null && answered.length === 0 ? stepPastHuman(planStepOf(plan).units, context, stop) : null;
-    if (past !== null) {
-      const queued = queueHumanTask(root, { unit: stop.unit, plan: context.plan, title: stop.title });
-      return { ok: true, plan, next: past, waitingOnHuman: { unit: stop.unit, title: stop.title, parked: queued } };
+    const past = open === null && answered.length === 0 ? stepPastHumans(planStepOf(plan).units, context, stop) : { next: null, humans: [] };
+    if (past.next !== null) {
+      // Every unit stepped past waits in the queue for its [HUMAN] task, however many there were in a row.
+      const queued = past.humans.map(({ unit, title }) => ({ unit, title, parked: queueHumanTask(root, { unit, plan: context.plan, title }) }));
+      return { ok: true, plan, next: past.next, waitingOnHuman: { ...queued[0], ...(queued.length > 1 ? { also: queued.slice(1) } : {}) } };
     }
     // A [HUMAN] task next is a stop the plan owns: it is named first, and answers waiting to be settled ride along, never
     // hiding it. Settling one with --rework adds a task that runs before it.
@@ -3715,8 +3727,26 @@ function assertGreenRunStands(root, path, ledger) {
 
 // With the green run passed in, a dirty tree that is exactly what the run tested says so: committing it keeps the run
 // (assertGreenRunStands), so the session can commit it without asking anyone.
-function assertCleanTree(root, outcome = "the task cannot end", full = undefined) {
-  const remaining = remainingFiles(root);
+// The tree is clean but for the human's own changes, which pb leaves exactly as they are.
+function assertCleanBut(root, own, outcome) {
+  const keep = new Set(own);
+  const remaining = remainingFiles(root).filter((path) => !keep.has(path));
+  if (remaining.length > 0) throw new Refusal(`the tree is dirty, so ${outcome}. Commit or remove these, nothing was touched: ${remaining.join(", ")}.`);
+}
+
+const isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+
+// The files pb's own test runs wrote (tree.written) that are still dirty: pb's, so put away under a rollback ref rather than
+// keep a verb from finishing on a tree they dirty (chaos soak, 2026-12-13: coverage.xml refused pb task end).
+function putAwayWritten(root, ledger, key) {
+  const written = new Set(ledger.tree?.written ?? []);
+  const dirty = remainingFiles(root).filter((file) => written.has(file));
+  if (dirty.length > 0) rollbackUncommitted(root, { key, prefix: rollbackPrefix(currentBranch(root), "written"), paths: dirty });
+}
+
+function assertCleanTree(root, outcome = "the task cannot end", full = undefined, keep = []) {
+  const kept = new Set(keep);
+  const remaining = remainingFiles(root).filter((file) => !kept.has(file));
   if (remaining.length === 0) return;
   const tested = full?.passed === true && full.tree !== undefined && full.tree === workingTreeOf(root);
   const keeps = tested ? " The full suite ran on these changes, so committing them keeps its green run." : "";
@@ -3859,7 +3889,10 @@ function taskEnd(args) {
   assertReviewSettled(root, path, ledger);
   assertCommitsOnHead(root, ledger);
   assertGreenRunStands(root, path, ledger);
-  assertCleanTree(root, undefined, ledger.tests.full);
+  putAwayWritten(root, ledger, "task end");
+  // The human's own changes from before the run (what tree.at holds) stay where they are and never keep the task from ending
+  // (H5). With no tree record pb cannot tell them from a step's, so every dirty path refuses, as before.
+  assertCleanTree(root, undefined, ledger.tests.full, isObject(ledger.tree?.at) ? ownChanges(root, ledger) : []);
   const opened = readUnitForRecord(root, ledger);
   assertConfigChangeInGlobs(root, path, ledger, opened);
   const plan = tickedPlan(root, ledger.plan);
@@ -4767,14 +4800,16 @@ function parkOpenUnit(root) {
   const ledger = existsSync(ledgerPathOf(root)) ? readLedger(ledgerPathOf(root)) : null;
   // Under auto a hold the parking rule does not see on its own (a crash or stop past its reruns, a refusal, a loop) is
   // set aside as a decision, as pb status --action said.
-  const forced = ledger !== null && isAutoRun(ledger) ? autoParkWait(PLUGIN_ROOT, root) : null;
+  const info = ledger !== null && isAutoRun(ledger) ? autoParkInfo(PLUGIN_ROOT, root) : null;
+  const forced = info?.forced ?? null;
   const active = parkingFacts(root, ledger, forced)?.active;
   if (active?.busy) throw new Refusal("a task is running in the unit, so nothing was parked: a unit is parked only while it waits on the human, or between tasks");
   // What the run itself left uncommitted (a stopped step's half-done edit) is put away under a rollback ref, as an attempt's
   // start does; the human's own changes (tree.at) are never touched, and refuse below.
   const leftovers = runLeftovers(root, ledger);
   const putAway = leftovers.length === 0 ? null : rollbackUncommitted(root, { key: "unit park", prefix: rollbackPrefix(unit.branch ?? currentBranch(root), "park"), paths: leftovers });
-  assertCleanTree(root, "nothing was parked");
+  // The human's own uncommitted changes stay where they are: parking moves the run folder only, never the tree.
+  assertCleanBut(root, ownChanges(root, ledger), "nothing was parked");
   const kind = active?.waiting ? active.kind : "aside";
   const record = { unit: unit.unit ?? null, plan: unit.plan ?? null, branch: unit.branch, base: unit.base, baseSha: unit.baseSha, head: headOf(root), ...(unit.stackedOn ? { stackedOn: unit.stackedOn } : {}), kind, why: active?.why ?? null };
   if (kind === "publish") {
@@ -4786,6 +4821,11 @@ function parkOpenUnit(root) {
   // A hold the ledger does not show (a crash, a stop past its reruns, a refusal, a loop) keeps the unit waiting until the
   // human says go on, so it is not taken up again at once.
   if (forced !== null && kind === "decision") record.held = true;
+  // pb's own failure is tried again on its own later (shared-node/parked.mjs AUTO_RETRIES): the entry says so, with how many
+  // times it was tried again already and what went wrong, for the note the next try gets.
+  if (info?.selfFault === true && kind === "decision") Object.assign(record, { selfFault: true, autoRetries: ledger.autoRetries ?? 0, failure: info.why });
+  // A unit whose last task ended on a green suite, with nothing after it, is finished code: its dependants go on, stacked on it.
+  if (kind === "decision" && greenAtLastTask(root, unit, ledger)) record.green = true;
   const id = parkRun(root, record);
   const waiting = parkedEntries(root).length;
   return { ok: true, parked: id, kind, parkedUnits: waiting, ...(putAway === null ? {} : { putAway: { paths: leftovers, ref: putAway.ref } }), next: `Run ${pbCommand("status --action")} and go on: nothing was pushed, and the human answers the unit from /pb-questions` };
@@ -4814,14 +4854,31 @@ function unitSwitch(args) {
     updateLedger(ledgerPathOf(root), (ledger) => (ledger.needsHuman?.gate === PUBLISH_GATE ? { ...ledger, needsHuman: null } : ledger));
     // The human said go on from /pb-questions: the stop (or crash) is cleared as pb stage fail clears it, and the stage gets
     // its reruns afresh, so auto does not set it aside again at once.
-    if (back.kind === "decision" && back.goOn === true) {
+    // pb takes its own failure up again on its own: the same fresh start, one more try counted, and a note on what went
+    // wrong in the task the agents read, so the next try takes another approach.
+    const retry = back.kind === "decision" && back.selfFault === true && back.goOn !== true && (back.autoRetries ?? 0) < AUTO_RETRIES;
+    if (back.kind === "decision" && (back.goOn === true || retry)) {
       const held = readLedger(ledgerPathOf(root));
-      if (held.stop !== null || existsSync(join(taskDirOf(root), CRASH_FILE))) stageFail([]);
-      updateLedger(ledgerPathOf(root), (ledger) => ({ ...ledger, stopsCleared: {} }));
+      if (held.stop !== null || existsSync(join(taskDirOf(root), CRASH_FILE)) || stageSilent(held)) stageFail([]);
+      updateLedger(ledgerPathOf(root), (ledger) => ({ ...ledger, stopsCleared: {}, ...(retry ? { autoRetries: (back.autoRetries ?? 0) + 1, task: retryNote(ledger.task, back.failure) } : {}) }));
       rmSync(join(root, ".pairingbuddy", "run", LOOP_FILE), { force: true });
     }
   }
   return { ok: true, switched: id, unit: back.unit, branch: back.branch, ...(setAside === null ? {} : { setAside }), next: `Run ${pbCommand("status --action")} and go on` };
+}
+
+// The task with a note on what made an earlier attempt fail, so the next try takes another approach. The note replaces an
+// earlier one, so tries do not pile notes up.
+const RETRY_NOTE = "\n\nNote from an earlier attempt that pb set aside: ";
+function retryNote(task, failure) {
+  const base = typeof task === "string" ? task.split(RETRY_NOTE)[0] : "";
+  return `${base}${RETRY_NOTE}${String(failure ?? "it failed").slice(0, 500)}. Take a different approach this time.`;
+}
+
+// Whether the unit's last ended task is where HEAD stands, with no commit since in the open run: finished, green code.
+function greenAtLastTask(root, unit, ledger) {
+  const last = unit.tasks?.at(-1)?.headSha;
+  return typeof last === "string" && last === headOf(root) && (ledger === null || (ledger.commits ?? []).length === 0);
 }
 
 // The parked units that stack on unit's branch, and the open unit if it does.
@@ -5239,7 +5296,8 @@ function accountWritten(root, path, before) {
     const after = dirtyOids(root);
     const written = writtenDuring(before, after, claimedPaths(root));
     if (written.length === 0) return;
-    updateLedger(path, (current) => (current.tree?.at ? { ...current, tree: { at: withWritten(current.tree.at, written, after) } } : current));
+    // The files are kept as pb's (tree.written): never a step's change, and never the human's own (shared-node/leftovers.mjs).
+    updateLedger(path, (current) => (current.tree?.at ? { ...current, tree: { at: withWritten(current.tree.at, written, after), written: [...new Set([...(current.tree.written ?? []), ...written])].sort() } } : current));
   } catch {
     // Keeping the account never fails the verb: at worst the next step names a file a test run wrote.
   }
@@ -5500,10 +5558,97 @@ function keptTypeOf(root, attempt, task) {
 export const VERBS = {
   rollback,
   snapshot,
-  "unit open": unitOpen, "unit fix": unitFix, "unit status": unitStatus, "unit rebase": unitRebase, "unit park": unitPark, "unit switch": unitSwitch, "human parked": humanParked, "git doctor": gitDoctor, "pr lint": prLint,
+  "unit open": unitOpen, "unit fix": unitFix, "unit status": unitStatus, "unit rebase": unitRebase, "unit park": unitPark, "unit switch": unitSwitch, "human parked": humanParked, "human watch": humanWatch, "git doctor": gitDoctor, "pr lint": prLint,
   "run open": runOpen, "pr refresh": prRefresh, "gate eval": gateEval, "human approve": humanApprove, "human abandon": humanAbandon, "human reopen": humanReopen, "human cut-test": humanCutTest, "human adopt": humanAdopt, "human approve-config": humanApproveConfig, "human accept": humanAccept, "human answer": humanAnswer, "human config": humanConfig, "human leak": humanLeak, "human task": humanTask, "human allow-folder": humanAllowFolder, test: runTests, checkpoint,
   "plan next": planNext, "question settle": questionSettle, "question add": questionAdd, "config propose": configPropose, checks, "final-check": finalCheck, "guidance record": guidanceRecord, "stage finish": stageFinish, "stage stop": stageStop, "stage back": stageBack, "tdd state": tddState, "tdd recheck": tddRecheck, "tdd skip": tddSkip, "refactor state": refactorState, "spike state": spikeState, "spike write": spikeWrite, "spike setup": spikeSetup, "stage fail": stageFail, "stage release": stageRelease, "stage report": stageReport, "artifact check": artifactCheck, status, "task end": taskEnd, publish,
 };
+
+// pb human watch: the supervisor the human starts for the night (shared-node/watch.mjs). It runs the session headless, with
+// claude -p --resume <session> --permission-mode auto "go on", from the repo root, and after each run decides from what
+// ended it: pb says nothing can go on (done), a usage limit (wait for its reset), an outage (back off), an error only the
+// human fixes (stop), or a plain end with work left (resume). The interactive session must be closed first: two processes on
+// one session would both drive the run. PB_CLAUDE_BIN names another claude; PB_WATCH_SLEEP_SCALE scales the waits (tests).
+const WATCH_DEFAULT_HOURS = 16;
+const STOP_FAILURE_FILE = "stop-failure.json";
+
+function watchArgs(args) {
+  const parsed = { session: null, pluginDir: null, hours: WATCH_DEFAULT_HOURS };
+  for (let i = 0; i < args.length; i += 2) {
+    const [flag, value] = [args[i], args[i + 1]];
+    if (value === undefined) throw usageError("human watch");
+    if (flag === "--session") parsed.session = value;
+    else if (flag === "--plugin-dir") parsed.pluginDir = value;
+    else if (flag === "--hours" && Number(value) > 0) parsed.hours = Number(value);
+    else throw usageError("human watch");
+  }
+  if (!/^[\w-]+$/.test(parsed.session ?? "")) throw usageError("human watch");
+  return parsed;
+}
+
+const sleepFor = (ms) => {
+  const scaled = Math.max(0, Math.round(ms * Number(process.env.PB_WATCH_SLEEP_SCALE ?? "1")));
+  if (scaled > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, scaled);
+};
+
+const watchLog = (line) => process.stderr.write(`pb human watch ${new Date().toISOString()}: ${line}\n`);
+
+// What the run is at now, read as the session would under auto.
+function watchStatus(root) {
+  const out = spawnSync(process.execPath, [fileURLToPath(import.meta.url), "status", "--action", "--json"], { cwd: root, encoding: "utf8", env: { ...process.env, PAIRINGBUDDY_GATE_POLICY: "auto" } });
+  try {
+    return JSON.parse(out.stdout);
+  } catch {
+    return { action: null };
+  }
+}
+
+// What a run moves when it does any work: HEAD and the ledger's seq.
+const progressMark = (root) => `${tryGit(root, ["rev-parse", "HEAD"]) ?? ""}:${ledgerSeqAt(root) ?? ""}`;
+
+function readStopFailure(root, since) {
+  try {
+    const failure = JSON.parse(readFileSync(join(root, ".pairingbuddy", "run", STOP_FAILURE_FILE), "utf8"));
+    return Date.parse(failure.at) >= since ? failure : null;
+  } catch {
+    return null;
+  }
+}
+
+function humanWatch(args) {
+  const { session, pluginDir, hours } = watchArgs(args);
+  const root = toplevel();
+  const [command, ...prefix] = (process.env.PB_CLAUDE_BIN ?? "claude").split(" ").filter(Boolean);
+  const until = Date.now() + hours * 3600_000;
+  let runs = 0;
+  let outages = 0;
+  let stalledRuns = 0;
+  let unread = 0;
+  while (Date.now() < until) {
+    const now = watchStatus(root);
+    // pb status that does not answer twice in a row is a run pb cannot read: the watch stops and says so.
+    unread = typeof now.action === "string" ? 0 : unread + 1;
+    if (unread >= 2) throw new Refusal(`pb human watch stopped after ${runs} runs: pb status --action did not answer, so the run cannot be read. Run it by hand to see why`);
+    if (now.nothingCanGoOn === true) {
+      watchLog("nothing can go on without the human");
+      return { ok: true, result: "done", runs, queue: now.action };
+    }
+    const before = progressMark(root);
+    const started = Date.now();
+    watchLog(`resuming session ${session} (run ${runs + 1})`);
+    spawnSync(command, [...prefix, "-p", "--resume", session, "--permission-mode", "auto", ...(pluginDir === null ? [] : ["--plugin-dir", pluginDir]), "go on"], { cwd: root, stdio: ["ignore", "inherit", "inherit"] });
+    runs += 1;
+    const failure = readStopFailure(root, started);
+    outages = failure !== null && failure.error !== "rate_limit" ? outages + 1 : 0;
+    stalledRuns = failure === null && progressMark(root) === before ? stalledRuns + 1 : 0;
+    const decided = watchDecision({ failure, now: Date.now(), outages: Math.max(0, outages - 1), stalledRuns });
+    if (decided.do === "stop") throw new Refusal(`pb human watch stopped after ${runs} runs: ${decided.why}. Nothing was pushed by the watch itself`);
+    if (decided.do === "sleep") {
+      watchLog(`waiting ${Math.round(decided.ms / 60_000)} minutes: ${decided.why}`);
+      sleepFor(decided.ms);
+    }
+  }
+  return { ok: true, result: "time-up", runs, hours };
+}
 
 // The human changed test-config.json while a stage ran: the attempt ends and the run waits on the human, with no stop, so
 // pb human accept is all it takes to go on. The refusal's first words are the ones a stage script halts on, with no retry.
@@ -5620,6 +5765,8 @@ function ledgerSeqAt(root) {
 // The ledger seq as the verb started, so a kept refusal can tell whether the verb moved the run on before it refused.
 let seqBeforeVerb = null;
 
+const STAGE_LIFECYCLE_VERBS = new Set(["stage stop", "stage finish", "stage back"]);
+
 async function runVerb(name, args) {
   const where = FINISH_VERBS.includes(name) ? humanWaitPath() : undefined;
   seqBeforeVerb = where === undefined ? null : ledgerSeqAt(where.root);
@@ -5632,7 +5779,9 @@ async function runVerb(name, args) {
     if (e instanceof LedgerShaMismatch) throw keptWait(name, new Refusal(shaMismatchRemedy(e.message, findRunRoot(process.cwd()))));
     if (e instanceof ConfigHashChanged) throw keptWait(name, configWait(e));
     if (REFUSALS.some((kind) => e instanceof kind)) throw keptWait(name, e);
-    if (!(e instanceof UsageError)) keepCrash(name, e);
+    // A stage verb its workflow called with words pb does not take is the workflow's fault, not the session's: kept as a
+    // crash, so the stage is cleared and run again (docs/design/strict-at-the-edges.md).
+    if (!(e instanceof UsageError) || STAGE_LIFECYCLE_VERBS.has(name)) keepCrash(name, e);
     throw e;
   }
 }

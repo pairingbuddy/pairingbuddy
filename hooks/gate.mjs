@@ -315,13 +315,19 @@ function denyQuestionWithNoHuman() {
 // owns, and a session with no pb run or unit, are left to the other checks.
 async function autoQuestionDenial(payload, cwd, sessionRoot) {
   if (payload?.tool_name !== "AskUserQuestion" || payload.agent_id !== undefined || payload.agent_type !== undefined || !noHumanAnswers(payload)) return null;
-  const root = sessionRoot ?? pbRepoTop(cwd);
+  let root = sessionRoot ?? pbRepoTop(cwd);
+  if (root === null) {
+    const { findSessionHome } = await import("../shared-node/run-root.mjs");
+    root = findSessionHome(cwd, payload.session_id);
+  }
   if (root === null) return null;
-  const { readRun } = await import("../shared-node/next-action.mjs");
-  const run = readRun(PLUGIN, root, { auto: true });
+  // The same reading the Stop hook blocks on (shared-node/auto-read.mjs): a unit between tasks and the step after a publish
+  // included, so a question is denied exactly where a turn's end would be.
+  const { readAutoRun } = await import("../shared-node/auto-read.mjs");
+  const run = readAutoRun(PLUGIN, root, payload.session_id);
   if (run.action === null || run.action === undefined || run.running || run.humanHolds === true) return null;
   if (run.owner !== null && run.owner !== undefined && run.owner !== payload.session_id) return null;
-  return `Under auto, pb never asks the human while work can move: nothing is asked. Do this instead: ${run.action}`;
+  return `Under auto, pb never asks the human while work can move: nothing is asked. Set a doubt aside with pb question add --text '<your question, with no single quote>' and go on. Do this instead: ${run.action}`;
 }
 
 // The Skill tool only loads instructions, so this plugin's stage skills need no prompt: each workflow whose description says
@@ -408,10 +414,9 @@ try {
   if (payload?.tool_name === "Bash") await addCommandRunRoots(payload, cwd);
   const crossRepo = (await allowListDenial(payload, cwd, targets)) ?? (await crossRepoDenial(payload, cwd, targets, sessionRoot ?? [...runRoots][0] ?? pbRepoTop(cwd)));
   const autoAsk = crossRepo === null ? await autoQuestionDenial(payload, cwd, sessionRoot).catch(() => null) : null;
+  // The question rules with their own words come first; the never-stop denial covers every other question while work can move.
   if (crossRepo !== null) {
     decide("deny", crossRepo);
-  } else if (autoAsk !== null) {
-    decide("deny", autoAsk);
   } else if (isUnaskedGuidanceQuestion(payload)) {
     denyQuestionWithNoHuman();
   } else if (CONFINED_AGENT.test(payload?.agent_type) && runRoots.size === 0) {
@@ -419,8 +424,14 @@ try {
   } else if (runRoots.size > 0) {
     if (importFailure !== null) throw importFailure;
     const { checkCall } = await import("../shared-node/gate-rules.mjs");
-    const allowReason = checkCall({ runRoots: [...runRoots], sessionRoot, payload, targets, reads, canonicalPath }) ?? (isStageSkill(payload) ? STAGE_SKILL_REASON : null);
-    if (allowReason !== null) decide("allow", allowReason);
+    // A question while work can move is denied with pb's next step, which says more than the question rule alone.
+    if (autoAsk !== null) decide("deny", autoAsk);
+    else {
+      const allowReason = checkCall({ runRoots: [...runRoots], sessionRoot, payload, targets, reads, canonicalPath }) ?? (isStageSkill(payload) ? STAGE_SKILL_REASON : null);
+      if (allowReason !== null) decide("allow", allowReason);
+    }
+  } else if (autoAsk !== null) {
+    decide("deny", autoAsk);
   } else if (isStageSkill(payload)) {
     decide("allow", STAGE_SKILL_REASON);
   } else if (payload?.tool_name === "Workflow") {
