@@ -16,6 +16,7 @@ export const FAMILIES = {
   unreadable: /^A git or gh call whose words a shell builds/,
   branch: /^While a unit is open the branch stays where it is/,
   allowlist: /^A subagent during a run only reads/,
+  "gh-write": /^A gh call that writes \(a comment, a review, an issue, an api call with a body\) is denied during a run/,
 };
 
 // Denials that do not come from the D17 table: the hook's own fail-closed paths.

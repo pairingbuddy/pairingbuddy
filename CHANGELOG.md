@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- During a run the gate denies every gh call that writes from the main session too (a comment, a review, closing a PR, an issue, a gist, a label, a rerun, an api call with a body or a method other than GET), not only gh pr create, edit, ready and merge, so nothing is posted outside `pb publish`. The coding skill's Solo section no longer tells the session to `git push`, the stacking skill hands a base change to the human as a `!` command, and a structural test fails on any skill, agent, command, script, hook or stage text that tells anyone to push or post outside `pb publish`.
 - A long stage is no longer stopped under `claude -p`. claude -p waits for background work only 10 minutes after the last turn by default and drops its result, and a stage runs 20 to 60 minutes, so under `pb human watch` every long stage was killed and redone. `pb human watch`, Solo Buddy and the smoke runs now set `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0`, and a test fails for any launcher that does not. The Stop hook also lets a turn end as a wait while pb's own work runs in the background (a pb stage workflow, a shell running pb's CLI), instead of blocking and burning Claude Code's cap of 8 Stop-hook blocks in a row.
 
 ### Changed
