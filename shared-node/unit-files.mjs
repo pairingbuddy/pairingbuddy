@@ -1,5 +1,5 @@
 // Closing a unit on disk (D19): the I/O half of the unit rules in unit.mjs, which stays pure. Node built-ins, and the pure questions list.
-import { addQuestions, answerQuestion, closeLikelySettled, openQuestions, QuestionRefused, reworkCount, reworkTask, settleQuestion } from "./questions.mjs";
+import { addQuestions, taskTitle, answerQuestion, closeLikelySettled, openQuestions, QuestionRefused, reworkCount, reworkTask, settleQuestion } from "./questions.mjs";
 import { insertTaskInUnit } from "./plan-text.mjs";
 import { cpSync, existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -143,6 +143,22 @@ export function deferQuestionsInUnit(root, { gate, task, doubts }) {
   const unit = JSON.parse(readFileSync(path, "utf8"));
   const temp = `${path}.${process.pid}.tmp`;
   writeFileSync(temp, `${JSON.stringify(addQuestions(unit, { gate, task, doubts }), null, 2)}\n`);
+  renameSync(temp, path);
+}
+
+// What an auto gate set aside on the unit in one write: its questions (one pb answers itself carries autoAnswer), the
+// findings it accepted with a note, and the loss-of-work findings pb sent to rework once, so it never does so twice.
+export function queueAtGate(root, { gate, task, doubts, accepted = [], autoReworked = [] }) {
+  const path = join(root, ".pairingbuddy", "run", "unit.json");
+  const unit = addQuestions(JSON.parse(readFileSync(path, "utf8")), { gate, task, doubts });
+  const notes = accepted.map(({ finding, note }) => ({ gate, task: taskTitle(task), finding, note }));
+  const next = {
+    ...unit,
+    ...(notes.length > 0 ? { acceptedFindings: [...(unit.acceptedFindings ?? []), ...notes] } : {}),
+    ...(autoReworked.length > 0 ? { autoReworked: [...(unit.autoReworked ?? []), ...autoReworked] } : {}),
+  };
+  const temp = `${path}.${process.pid}.tmp`;
+  writeFileSync(temp, `${JSON.stringify(next, null, 2)}\n`);
   renameSync(temp, path);
 }
 

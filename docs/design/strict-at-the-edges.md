@@ -22,7 +22,7 @@ The rule now:
 | H1 | Nothing is posted or published without the human's approval | the gate's write block (`gh api`, `curl` to the GitHub API, `gh issue/pr/release create`), G:publish, `pb publish`, held comments |
 | H2 | Nothing private reaches a public repo | `refuseLeaks`, `refuseTextLeaks` (leak check), `refuseForeignRemote`, the repo boundary, allowed folders |
 | H3 | The task ends only on a green full suite with real tests: no placeholder, no run that ran no test, every task test present and passing | the build's end (`tdd recheck`, `rebuild`, mend of a red suite), the safety net's start (full suite, send-back), `pb task end` (`assertGreenRunStands`, `assertTaskFinished`), publish (`suiteMissing`) |
-| H4 | Real review findings are fixed or accepted by the human, never dropped | G:task-end (`runUnfixedFindings`, undone refactoring steps), `assertReviewSettled`, G:publish (`draftUnfixedReason`) |
+| H4 | Real review findings are fixed or accepted by the human, never dropped | G:publish, where every queued decision is answered (`unsettledAnswers`, `questionsReason`, `draftUnfixedReason`); G:task-end asks outside auto, and under auto with a unit open queues them (`deferredAtGate`, `triageUnfixed`); `assertReviewSettled` |
 | H5 | pb never commits, moves or deletes the human's own changes | `tree.at` (recorded at `pb run open`, never put away), `assertCleanTree` at task end |
 
 ## Inventory
@@ -47,8 +47,8 @@ own build each check caused, by the PR that fixed them.
 | a pass that ran no test (`ranNoTest`) | H3 | H | #144 | kept, as the step's feedback |
 | `assertGreenRunStands`, `assertTaskFinished`, `suiteMissing` | H3 | H | #120, #121 | kept |
 | `assertRowsKept` (a test with evidence dropped from the list) | H3 | H | — | kept |
-| G:task-end on unfixed real findings, `assertReviewSettled` | H4 | H | #149 | kept |
-| G:task-end on refactoring steps left undone | H4 | H | — | new: the step is left as is, the task's end asks |
+| G:task-end on unfixed real findings, `assertReviewSettled` | H4 | H | #149, Task 116 2026-12-13 | kept outside auto; under auto with a unit open the findings wait on the unit's questions and G:publish decides them (see "Waiting on the human never stops the work") |
+| G:task-end on refactoring steps left undone | H4 | H | — | the step is left as is; outside auto the task's end asks, under auto it is queued |
 | a finding that loses the human's work or data is never demoted (`losesWork`) | H4, H5 | H | — | new: blocking and high whatever its rule and severity, ranked first |
 | `tree.at`, `assertCleanTree` | H5 | H | — | kept |
 | protected branch, commit signing (`commit-failed`) | S | S | — | kept, cannot go on |
@@ -85,7 +85,7 @@ own build each check caused, by the PR that fixed them.
 | a step broke an earlier test of the task (`requireEarlierTestsPass`) | #131 | F | #133 | advice: the build's end rechecks every closed test |
 | a RED or GREEN refused past its tries (`step-failed`) | — | F | #122, #125, #131, #142, #143, #144, #148 | routed: `pb tdd skip`, the build's end builds it once more |
 | a GREEN sent back to RED twice | #122 | F | #125 | routed: `pb tdd skip` |
-| a refactoring task's step refused past its tries | — | F | — | left as is; G:task-end asks (H4) |
+| a refactoring task's step refused past its tries | — | F | — | left as is; queued for G:publish under auto, asked at G:task-end otherwise (H4) |
 | a mend whose tries ran out | #137 | F | — | goes back to the build's finish, which hands the next way its turn |
 | a RED that changed nothing | — | F | #146 | kept as the step's own definition, and stands when the test is already written in its file |
 | a RED not failing, a GREEN not passing, failing for the wrong reason | — | F | — | kept as the step's own definition: feedback to the next try |
@@ -138,9 +138,29 @@ at G:publish all night with the plan's next units untouched).
 | Where pb waits on the human | Protects | Now |
 |---|---|---|
 | G:publish: the approval to push and open the pull request | H1 | parked: the unit's run folder moves to `.pairingbuddy/parked/<id>/`, its branch stays, nothing is pushed; pb goes on with the plan's next unit |
-| a gate question (G:task-end on unfixed findings, G:type unsure, a human stop) | H4 | parked as a decision when the next unit does not depend on the unit; else the run waits |
+| a decision at a gate inside the unit (G:task-end on unfixed findings, a failed final check, an undone refactoring step, coverage gaps, an uncovered lens, a decide finding, a high finding past the refuter cap; G:scenarios and G:scope the same) | H4 | never waits under auto with a unit open: queued on the unit's questions, the gate passes, the next task goes on; G:publish asks them all |
+| a gate question that still asks (G:type unsure, a human stop) | H4 | parked as a decision when the next unit does not depend on the unit; else the run waits |
 | a stop pb cannot go on from | S | parked as a decision when the next unit does not depend on the unit; else the run waits |
 | a `[HUMAN]` task next in the unit | the plan | parked when the next unit does not depend on the unit; else the run waits |
+
+**Decisions inside a unit queue (Task 116, 2026-12-13).** The night of 2026-12-12 stopped at the first task: its review
+left three findings no fix answered, all test style or a repeat of a fixed one, G:task-end asked, and the session asked
+the human and waited. Guarantee 4 says a real finding is fixed or accepted by the human; it does not say when, and the
+moment that matters is before the pull request goes out. So under auto with a unit open a continue gate (G:scenarios,
+G:task-end) and G:scope never ask: `deferredAtGate` in `shared-node/gates.mjs` sets each decision aside on the unit's
+questions and the gate passes. Only pb itself being stuck still stops (`hardStop`: a stop, retries spent, a changed
+config, a record it cannot read). G:publish refuses while any question is open or any answer is unsettled, and its
+approval with open questions shown is the human accepting them as they are.
+
+- **Triage** (`triageUnfixed`): a finding the human decides is one that can lose work, a behaviour risk (`kind: risk`)
+  or high severity; one that repeats a finding a kept fix answered (same file, most title words shared) and any other
+  local quality point (a name, a comment, a brittle test) is accepted with a note in `unit.json` `acceptedFindings`.
+  G:publish and `/pb-questions` list those, so nothing is hidden; nothing about them is asked.
+- **Loss of work**: a finding that can lose the human's work is queued already answered "Rework" by pb (`answeredBy:
+  pb`), so the next task boundary turns it into a rework task with no human; pb does this once per finding (its gist is
+  kept in `autoReworked`), and the same finding left again waits for the human.
+- **The session**: the coding skill sends a `needs-human` gate through `pb status --action`, which parks the unit when
+  other work can go on; it says to ask with AskUserQuestion only when nothing else can go on.
 
 The rule is pure (`shared-node/parking.mjs`); `shared-node/park-route.mjs` reads the run, the parked store, the plan and
 git for it, and `pb status --action` and the Stop hook say what it decides:
@@ -169,7 +189,11 @@ git for it, and `pb status --action` and the Stop hook say what it decides:
 `tests/js/soak.test.mjs` replays the night: three stacked units built with no human, each parked at G:publish with nothing
 pushed; then all three approved and published parents first; then a rework of the first, which restacks the other two.
 These three cases fail on ca8e11e. A fourth: a rework of the first unit that conflicts with the second, which a task in the
-second resolves; the night still ends at the human's queue.
+second resolves; the night still ends at the human's queue. Two more replay Task 116: a task whose review leaves a style point, a real problem and a loss-of-work
+problem unfixed ends done with the last two queued; and a plan of two units whose every task's review does so is built
+through the real `pb gate eval` and `pb task end`, with no question box at any task's end, pb's own rework of the
+loss-of-work problem run once, and both units parked at G:publish with nothing pushed. Both fail on 6b3c119 at
+G:task-end's needs-human, the live symptom.
 
 ## Counts
 

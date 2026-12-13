@@ -1053,14 +1053,18 @@ describe("code-scenarios and G:scenarios on the real contract", () => {
     return repo;
   };
 
-  test("a doubt beside coverage gaps still asks under auto with a unit open: the gaps stop the run", () => {
+  // Coverage gaps are a decision for the human, not pb being stuck: under auto with a unit open they wait on the unit's
+  // questions beside the doubt, and the run goes on (task-end-queues.test.mjs, auto-never-waits.test.mjs).
+  test("a doubt beside coverage gaps both wait on the unit's questions under auto with a unit open", () => {
     const repo = withUnit(atTaskEnd({ gates: { [G_SCENARIOS]: { source: "auto" } } }));
     writeCoverage(repo, 1, [gap]);
 
-    const asked = gateEval(repo, "auto");
+    const passed = gateEval(repo, "auto");
 
-    assertAsks(asked, TASK_END);
-    assert.equal(repo.ledger().gates[TASK_END], undefined);
+    assert.equal(passed.result, "auto-pass", JSON.stringify(passed));
+    assert.equal(passed.deferred, 2);
+    const unit = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), "utf8"));
+    assert.match(unit.questions.map(({ ambiguity }) => ambiguity).join(" | "), /coverage gaps remain/);
   });
 
   test("outside auto a doubt asks at its gate as before, with a unit open", () => {
