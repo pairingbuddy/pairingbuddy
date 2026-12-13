@@ -5,7 +5,7 @@ import { suggestedAnswers } from "./questions.mjs";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { REVIEWER, findingGist, firstSentence, keptFixLenses, openDoubts, runUnfixedFindings } from "./gates.mjs";
+import { REVIEWER, findingGist, firstSentence, keptFixLenses, openDoubts, triageUnfixed } from "./gates.mjs";
 import { findingOutcomes, lensOfFinding } from "./lens-merge.mjs";
 import { mostOpen, samePlaceGroups } from "./lens-round.mjs";
 import { plainName } from "./plain-names.mjs";
@@ -106,10 +106,17 @@ function reviewOf(root, ledger) {
   return { review, ...(goalCheck.length > 0 && { goalCheck }) };
 }
 
-// The real problems the review left unfixed, one line each, which G:task-end names and asks about under any policy.
+// The real problems the review left unfixed that the human decides, one line each, which G:task-end names and asks about
+// outside auto (under auto with a unit open they wait on the unit's questions instead).
 function unfixedOf(root, ledger, contract) {
-  const left = runUnfixedFindings(artifactsDirOf(root), ledger, contract);
-  return left.length > 0 ? left.map(findingGist) : undefined;
+  const { queued } = triageUnfixed(artifactsDirOf(root), ledger, contract);
+  return queued.length > 0 ? queued.map(findingGist) : undefined;
+}
+
+// The unfixed findings the triage accepted with a note: shown, never asked about.
+function acceptedOf(root, ledger, contract) {
+  const { accepted } = triageUnfixed(artifactsDirOf(root), ledger, contract);
+  return accepted.length > 0 ? accepted.map(({ finding, note }) => ({ finding: findingGist(finding), note })) : undefined;
 }
 
 function taskEndFacts(root, ledger, contract) {
@@ -123,6 +130,7 @@ function taskEndFacts(root, ledger, contract) {
     flaky: fact(() => flakyOf(ledger)),
     finalChecks: fact(() => ranFinalChecksOf(ledger)),
     unfixed: fact(() => unfixedOf(root, ledger, contract)),
+    accepted: fact(() => acceptedOf(root, ledger, contract)),
     ...fact(() => reviewOf(root, ledger)),
   };
   return Object.fromEntries(Object.entries(facts).filter(([, value]) => value !== undefined));

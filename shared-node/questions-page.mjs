@@ -57,9 +57,12 @@ const answeredItem = (question, n, unitName) => {
   const facts = [whenAnswered(question.answeredAt), outcome(question, unitName)].filter(Boolean).join(" · ");
   return `<li class="question answered"><details>
 <summary>${n}. ✓ Answered · ${escape(oneLine(question.ambiguity))}</summary>
-<p>${escape(question.ambiguity)}</p><p class="facts">${escape(taskTitle(question.task))}</p><p>Your answer: ${escape(question.answer)}</p><p class="facts">${escape(facts)}</p>
+<p>${escape(question.ambiguity)}</p><p class="facts">${escape(taskTitle(question.task))}</p><p>${question.answeredBy === "pb" ? "pb&#39;s answer" : "Your answer"}: ${escape(question.answer)}</p><p class="facts">${escape(facts)}</p>
 </details></li>`;
 };
+
+// A finding the triage accepted with a note: never asked, listed so the human sees every finding.
+const acceptedItem = ({ task, finding, note }) => `<li class="question answered"><p>${escape(finding)}</p><p class="facts">${escape(taskTitle(task))} · ${escape(note)}</p></li>`;
 
 // A parked unit that waits on the human, as /pb-questions asks about it (shared-node/parked-view.mjs).
 const parkedItem = ({ unit, what, ask, options }) => `<li class="question">
@@ -75,6 +78,7 @@ export function renderQuestionsPage({ unit, parked = [] } = {}) {
   const numbered = questions.map((question, i) => ({ question, n: i + 1 }));
   const answeredCount = questions.filter(isAnswered).length;
   const settled = likelySettledQuestions(unit).length;
+  const accepted = Array.isArray(unit?.acceptedFindings) ? unit.acceptedFindings : [];
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Questions for you</title>
 <style>
@@ -91,6 +95,6 @@ ${settled > 0 ? `<p>${escape(`${settled} probably settled: ${settled === 1 ? "it
 ${parked.length > 0 ? `<h2>PARKED UNITS WAITING FOR YOU</h2>\n<ul>\n${parked.map(parkedItem).join("\n")}\n</ul>\n` : ""}<ul>
 ${numbered.map(({ question, n }) => (isAnswered(question) ? answeredItem(question, n, unit?.unit) : openItem(question, n))).join("\n")}
 </ul>
-</main>
+${accepted.length > 0 ? `<h2>ACCEPTED WITHOUT ASKING</h2>\n<p>${escape("Findings a review left that change no behaviour, or repeat one already fixed. Nothing to answer; a reply at publish can still rework them.")}</p>\n<ul>\n${accepted.map(acceptedItem).join("\n")}\n</ul>\n` : ""}</main>
 </body></html>`;
 }

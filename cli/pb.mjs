@@ -16,7 +16,7 @@ import { repeatAfterPass, repeatingNode } from "../shared-node/repeat.mjs";
 import { gateFacts } from "../shared-node/gate-facts.mjs";
 import { baselineFailures, excusedByBaseline, judgedRecord, runKey } from "../shared-node/baseline.mjs";
 import { settleFlaky } from "../shared-node/flaky.mjs";
-import { KEEP_LOCAL_LABEL, PUBLISH_LABEL, recordAnswer, GO_ON_WAIT, PUBLISH_GATE, answeredGate, carriedReviewDoubt, findingGist, isHumanApproved, runUnfixedFindings, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, changedConfigs, defersDoubts, finalChecksDoubt, unitQuestionDoubts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, defersScope, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, typePassedOn, voidPublish } from "../shared-node/gates.mjs";
+import { KEEP_LOCAL_LABEL, PUBLISH_LABEL, recordAnswer, GO_ON_WAIT, PUBLISH_GATE, answeredGate, carriedReviewDoubt, findingGist, isHumanApproved, reviewQueuedAtTaskEnd, triageUnfixed, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, changedConfigs, deferredAtGate, finalChecksDoubt, unitQuestionDoubts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, typePassedOn, voidPublish } from "../shared-node/gates.mjs";
 import { KINDS, LEDGER_VERSION, UNOWNED, isPublishRun, isRefreshRun, ownerAgeMs, seenRecently, LedgerRefused, LedgerShaMismatch, NoHandEdit, acceptLedger, readLedger, updateLedger, writeLedger } from "../shared-node/ledger.mjs";
 import { GitConfigRefused, baseBranch, defaultBranchOf, gitConfigPath, isBranchProtected, loadGitConfig, protectedBranches, readGitConfig, validateGitConfig } from "../shared-node/gitconf.mjs";
 import { doctorWarnings } from "../shared-node/git-doctor.mjs";
@@ -29,7 +29,7 @@ import { remapCommits } from "../shared-node/rebase-map.mjs";
 import { UnitRefused, newTaskRecord, newUnit, renderBranch } from "../shared-node/unit.mjs";
 import { questionCounts } from "../shared-node/needs-you.mjs";
 import { QuestionRefused, addQuestions, taskTitle, answeredQuestions, askedAgain, likelySettledQuestions, markLikelySettled, openQuestions, repeatCandidates } from "../shared-node/questions.mjs";
-import { SPIKE_SETUP_FILE, UnitConfigRefused, abandonRun, planQuestionsPathOf, readPlanQuestions, acceptConfigInUnit, pinGitConfigInUnit, answerQuestionInUnit, clearQuestionsInUnit, closeLikelySettledInUnit, reopenApprovedDoubts, settleQuestionInUnit, closeUnit, deferQuestionsInUnit, takePlanQuestions, endRun, keepRun, KEPT_RUNS, keptAcceptedConfigHash, unitIsOpen } from "../shared-node/unit-files.mjs";
+import { SPIKE_SETUP_FILE, UnitConfigRefused, abandonRun, planQuestionsPathOf, readPlanQuestions, acceptConfigInUnit, pinGitConfigInUnit, answerQuestionInUnit, clearQuestionsInUnit, closeLikelySettledInUnit, reopenApprovedDoubts, settleQuestionInUnit, closeUnit, deferQuestionsInUnit, queueAtGate, takePlanQuestions, endRun, keepRun, KEPT_RUNS, keptAcceptedConfigHash, unitIsOpen } from "../shared-node/unit-files.mjs";
 import { OUTPUT_MAX_BUFFER } from "../shared-node/output-buffer.mjs";
 import { CHANGED_FILE, CORPUS_FILE, GIT_ENV, SUBJECT_DIFF_FILE, SUBJECT_PIECES_DIR, buildCorpus, changedArgv, namedFiles, nearestFiles, parseChanged, parseTracked, piecePath, repoRelative, cycleBaseOf, reviewBaseOf, subjectDiffArgv, subjectIndex, subjectPieces, subjectStatArgv, trackedFilesArgv } from "../shared-node/snapshot.mjs";
 import { RollbackRefused, pathsOfCommit, removeCreated, rollbackCommitted, rollbackUncommitted } from "../shared-node/rollback.mjs";
@@ -577,9 +577,11 @@ const reportPathOf = (root) => join(taskDirOf(root), "report.json");
 function publishQuestions(root) {
   if (!unitIsOpen(root)) return {};
   const doubts = unitQuestionDoubts(root);
-  const handled = (readUnit(root).questions ?? []).filter(({ answer }) => typeof answer === "string").map(({ task, ambiguity, answer }) => ({ task, ambiguity, answer }));
-  const settled = likelySettledQuestions(readUnit(root)).filter(({ gate }) => gate !== "plan").length;
-  return { ...(doubts.length === 0 ? {} : { doubts }), ...(handled.length === 0 ? {} : { handled }), ...(settled === 0 ? {} : { settled }) };
+  const unit = readUnit(root);
+  const handled = (unit.questions ?? []).filter(({ answer }) => typeof answer === "string").map(({ task, ambiguity, answer, answeredBy }) => ({ task, ambiguity, answer, ...(answeredBy === "pb" ? { answeredBy } : {}) }));
+  const settled = likelySettledQuestions(unit).filter(({ gate }) => gate !== "plan").length;
+  const accepted = Array.isArray(unit.acceptedFindings) ? unit.acceptedFindings.map(({ task, finding, note }) => ({ task, finding, note })) : [];
+  return { ...(doubts.length === 0 ? {} : { doubts }), ...(handled.length === 0 ? {} : { handled }), ...(settled === 0 ? {} : { settled }), ...(accepted.length === 0 ? {} : { accepted }) };
 }
 
 // An auto pass that deferred the gate's doubts keeps them on its record: passed by the policy, not approved by a human.
@@ -636,6 +638,7 @@ function gateEval(args) {
   let question;
   let full;
   let deferred = null;
+  let aside = null;
   let stated = null;
   const fullAt = join(ensureRunRoot(root), "question.md");
   // One transaction: the void of a stale approval, the due gate and the question, so no state sits between them.
@@ -648,14 +651,19 @@ function gateEval(args) {
     reason = askReason(contract, open, due, root, voided);
     if (reason === null && gate === PUBLISH_GATE && autoBinding === undefined) throw new Refusal("the ledger changed while G:publish was being prepared; run pb gate eval again");
     if (reason === null && gate === TYPE_GATE) stated = statedTypeOf(contract, open);
-    if (reason === null) return repeatedAfter(contract, recordAuto(open, gate, autoBinding, typePassedOn(root, open, gate), stated), gate, root);
-    // Under auto with a unit open, doubts alone do not stop the run: they wait on the unit's questions for G:publish.
     const unitOpen = unitIsOpen(root);
-    if (unitOpen && defersDoubts(contract, open, due, root, reason)) deferred = gateFacts(gate, root, open, contract).doubts ?? null;
-    else if (unitOpen && defersScope(contract, open, due, root, reason)) deferred = scopeDoubts(root, open);
+    // Under auto with a unit open, a continue gate never stops on a decision for the human: its doubts, the real problems
+    // the review left unfixed, failed final checks and the like wait on the unit's questions for G:publish, and what the
+    // triage accepts with a note is kept for G:publish to show. Only pb being stuck still stops (deferredAtGate).
+    aside = unitOpen ? deferredAtGate(contract, open, due, root, readUnit(root)) : null;
+    if (reason === null) return repeatedAfter(contract, recordAuto(open, gate, autoBinding, typePassedOn(root, open, gate), stated), gate, root);
+    if (aside !== null) {
+      const doubts = [...(gateFacts(gate, root, open, contract).doubts ?? []), ...(gate === "G:scope" ? scopeDoubts(root, open) : []), ...aside.items];
+      if (doubts.length > 0) deferred = doubts;
+    }
     if (deferred !== null) {
       reason = null;
-      return repeatedAfter(contract, recordDeferred(open, gate, deferred), gate, root);
+      return repeatedAfter(contract, recordDeferred(open, gate, deferred.map(({ autoAnswer: _pb, distinct: _own, ...doubt }) => doubt)), gate, root);
     }
     const facts = gate === PUBLISH_GATE ? { shown: { headSha: shown.headSha, base: shown.base, target: shown.target } } : {};
     // The facts go into the stored text, so the session cannot change or misreport what the human judges by.
@@ -669,15 +677,20 @@ function gateEval(args) {
     // askedAt: the wait on the human starts here, and is no working time (the answer records when it ended).
     return { ...open, needsHuman: { gate, reason, seq: open.seq + 1, askedAt: new Date().toISOString(), question, ...facts, ...(doubts === null ? {} : { doubts }) } };
   });
+  const queuedAside = { accepted: aside?.accepted ?? [], autoReworked: deferred === null ? [] : (aside?.autoReworked ?? []) };
   if (deferred !== null) {
-    deferQuestionsInUnit(root, { gate, task: readLedger(path).task, doubts: deferred });
-    return { ok: true, result: "auto-pass", gate, source: "auto", deferred: deferred.length };
+    queueAtGate(root, { gate, task: readLedger(path).task, doubts: deferred, ...queuedAside });
+    return { ok: true, result: "auto-pass", gate, source: "auto", deferred: deferred.length, ...acceptedCount(queuedAside) };
   }
-  if (reason === null) return { ok: true, result: "auto-pass", gate, source: "auto", ...(stated === null ? {} : { stated }), ...deferFinalChecks(root, gate, path, contract) };
+  if (reason === null && queuedAside.accepted.length > 0) queueAtGate(root, { gate, task: readLedger(path).task, doubts: [], ...queuedAside });
+  if (reason === null) return { ok: true, result: "auto-pass", gate, source: "auto", ...(stated === null ? {} : { stated }), ...acceptedCount(queuedAside), ...deferFinalChecks(root, gate, path, contract) };
   writeWhole(fullAt, full);
   const asked = { ok: true, result: "needs-human", gate, reason, question, humanCommand: approveCommand(root, gate) };
   return gate === PUBLISH_GATE ? { ...asked, shown } : asked;
 }
+
+// How many unfixed findings the triage accepted with a note, for gate eval's answer; {} for none.
+const acceptedCount = ({ accepted }) => (accepted.length === 0 ? {} : { accepted: accepted.length });
 
 // Under auto with a unit open, G:scenarios passing leaves its final checks on the unit's questions: they need a live, paid or
 // manual run, which auto mode never starts and never waits for. Gives { finalChecks: n } when it left the question, else {}.
@@ -3425,8 +3438,8 @@ function carryUnfixedReviews(root) {
     const ledger = jsonOrNull(join(runsDir, runId, "ledger.json"));
     if (ledger?.stage === undefined || ledger.stage === null || typeof ledger.gates !== "object") continue;
     looked.push(runId);
-    if (isHumanApproved(ledger, "G:task-end")) continue;
-    const left = runUnfixedFindings(join(runsDir, runId, "artifacts"), ledger, contract);
+    if (isHumanApproved(ledger, "G:task-end") || reviewQueuedAtTaskEnd(ledger)) continue;
+    const left = triageUnfixed(join(runsDir, runId, "artifacts"), ledger, contract).queued;
     if (left.length === 0) continue;
     next = addQuestions(next, { gate: "G:task-end", task: ledger.task, doubts: [carriedReviewDoubt(ledger, left)] }, { joinRepeats: false });
   }
@@ -3641,8 +3654,8 @@ function assertTaskFinished(ledger) {
 // An auto pass of G:task-end never ends a task whose review left real problems unfixed: an older pb recorded such passes
 // (live, 2026-12-08: Task 115d2). The pass is withdrawn, so pb gate eval asks the human. A human's approval stands.
 function assertReviewSettled(root, path, ledger) {
-  if (ledger.gates?.["G:task-end"]?.source !== "auto") return;
-  const left = runUnfixedFindings(artifactsDirOf(root), ledger, loadStages(PLUGIN_ROOT));
+  if (ledger.gates?.["G:task-end"]?.source !== "auto" || reviewQueuedAtTaskEnd(ledger)) return;
+  const left = triageUnfixed(artifactsDirOf(root), ledger, loadStages(PLUGIN_ROOT)).queued;
   if (left.length === 0) return;
   updateLedger(path, (current) => {
     const { "G:task-end": _withdrawn, ...gates } = current.gates;

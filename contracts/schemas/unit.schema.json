@@ -26,9 +26,8 @@
       }
     },
     "questions": {
-      "description": "Questions for you: the doubts a gate passed under the auto policy set aside instead of stopping the run, oldest first, at most 20 in full. The human may answer any of them at any time (pb human answer, from /pb-questions); G:publish asks the ones still open, lists the answered ones as handled, and its approval clears them. May be absent (none).",
+      "description": "Questions for you: the doubts a gate passed under the auto policy set aside instead of stopping the run, oldest first, every one in full. The human may answer any of them at any time (pb human answer, from /pb-questions); G:publish asks the ones still open, lists the answered ones as handled, and its approval clears them. May be absent (none).",
       "type": "array",
-      "maxItems": 20,
       "items": {
         "type": "object",
         "required": ["gate", "task", "step", "ambiguity"],
@@ -40,6 +39,7 @@
           "rework": { "description": "The title of the rework task a settled-as-rework answer added to the plan.", "type": "string" },
           "asked": { "description": "How often the doubt was raised: a later doubt from the same gate and task that names the same code, or is in nearly the same words, joins it instead of adding a question. Absent means once.", "type": "integer", "minimum": 2 },
           "notes": { "description": "The words each repeat of the doubt was raised in, its step first, at most 5.", "type": "array", "maxItems": 5, "items": { "type": "string" } },
+          "answeredBy": { "description": "Who answered: absent for the human; pb for a problem that can lose work, which pb sends to rework once on its own (the next answer is the human's).", "enum": ["pb"] },
           "likelySettled": { "description": "The task that raised it ended with its full suite passing, so the question is probably settled. It is still open: the human closes it, at once with the others (pb human dismiss). Absent means not known.", "const": true }
         }
       }
@@ -94,6 +94,12 @@
       "type": "array",
       "items": { "type": "object", "required": ["sha", "resolved"], "properties": { "sha": { "type": "string" }, "resolved": { "type": "array", "items": { "type": "string" } } } }
     },
-    "humanCommits": { "description": "Commits a human made between runs, adopted into commits by pb unit status or a cleared stop. May be absent.", "type": "array", "items": { "type": "string" } }
+    "humanCommits": { "description": "Commits a human made between runs, adopted into commits by pb unit status or a cleared stop. May be absent.", "type": "array", "items": { "type": "string" } },
+    "acceptedFindings": {
+      "description": "The unfixed review findings an auto gate accepted with a note instead of asking: a local quality point with no behaviour risk, or a repeat of a finding a kept fix answered. G:publish and /pb-questions list them. May be absent (none).",
+      "type": "array",
+      "items": { "type": "object", "required": ["gate", "task", "finding", "note"], "properties": { "gate": { "type": "string" }, "task": { "type": "string" }, "finding": { "type": "string", "minLength": 1 }, "note": { "type": "string", "minLength": 1 } } }
+    },
+    "autoReworked": { "description": "The loss-of-work findings pb already sent to rework once on its own, by their one-line gist: the same finding again waits for the human. May be absent (none).", "type": "array", "items": { "type": "string" } }
   }
 }

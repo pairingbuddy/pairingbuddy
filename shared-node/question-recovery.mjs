@@ -4,7 +4,7 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
-import { carriedReviewDoubt, finalChecksDoubt, isHumanApproved, runUnfixedFindings } from "./gates.mjs";
+import { carriedReviewDoubt, finalChecksDoubt, isHumanApproved, reviewQueuedAtTaskEnd, triageUnfixed } from "./gates.mjs";
 import { standingFinalChecks } from "./gate-facts.mjs";
 import { addQuestions, holdsDoubt } from "./questions.mjs";
 import { KEPT_RUNS } from "./unit-files.mjs";
@@ -59,8 +59,8 @@ function rebuildable(root, unit, contract) {
       const checks = standingFinalChecks(join(dir, "artifacts"), ledger);
       if (checks !== undefined) found.push({ gate: "G:scenarios", task: ledger.task, doubt: finalChecksDoubt(checks) });
     }
-    if (runId !== null && carried.has(runId) && !isHumanApproved(ledger, "G:task-end")) {
-      const left = runUnfixedFindings(join(dir, "artifacts"), ledger, contract);
+    if (runId !== null && carried.has(runId) && !isHumanApproved(ledger, "G:task-end") && !reviewQueuedAtTaskEnd(ledger)) {
+      const left = triageUnfixed(join(dir, "artifacts"), ledger, contract).queued;
       if (left.length > 0) found.push({ gate: "G:task-end", task: ledger.task, doubt: carriedReviewDoubt(ledger, left) });
     }
   }
