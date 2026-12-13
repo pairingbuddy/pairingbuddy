@@ -1,0 +1,16 @@
+// pb's own work still in flight in the background, read from the background_tasks Claude Code hands the Stop hook (hooks
+// reference, Stop input). A turn that ends while one runs is a wait, not a stop: its completion starts the next turn, and
+// claude -p stays open for it. Blocking there instead would only burn Claude Code's cap on Stop-hook blocks in a row.
+// Only pb's own work counts: a pb stage workflow, or a shell running pb's CLI. Anything else in flight (a log tail, a
+// monitor) may never end, so it never holds the run. Node built-ins only.
+const ENDED = new Set(["completed", "failed", "killed", "stopped", "cancelled", "canceled", "error", "done"]);
+
+const isPbTask = (task) =>
+  (task.type === "workflow" && typeof task.name === "string" && task.name.startsWith("pairingbuddy:")) ||
+  (task.type === "shell" && typeof task.command === "string" && /cli\/pb\.mjs\b/.test(task.command));
+
+// The in-flight pb tasks among them; an input that is not a list holds none.
+export function pbWorkInFlight(backgroundTasks) {
+  if (!Array.isArray(backgroundTasks)) return [];
+  return backgroundTasks.filter((task) => task !== null && typeof task === "object" && !ENDED.has(String(task.status ?? "").toLowerCase()) && isPbTask(task));
+}

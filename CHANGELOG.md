@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `pb human watch --session <id>`: the supervisor for a night. It runs the session headless with `claude -p --resume`, waits for a usage limit to reset, backs off on an API outage, stops on what only the human fixes, and ends when pb says nothing can go on. A StopFailure hook records what ended a turn on an API error.
 
+### Fixed
+
+- A long stage is no longer stopped under `claude -p`. claude -p waits for background work only 10 minutes after the last turn by default and drops its result, and a stage runs 20 to 60 minutes, so under `pb human watch` every long stage was killed and redone. `pb human watch`, Solo Buddy and the smoke runs now set `CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS=0`, and a test fails for any launcher that does not. The Stop hook also lets a turn end as a wait while pb's own work runs in the background (a pb stage workflow, a shell running pb's CLI), instead of blocking and burning Claude Code's cap of 8 Stop-hook blocks in a row.
+
 ### Changed
 
 - Under the auto policy, the last ways a night could end with work left are closed (audit, 2026-12-13): a stage workflow that died is detected by its silent transcript and rerun; a failed or denied Workflow start is freed at once; AskUserQuestion is denied wherever the Stop hook blocks; pb's own failures are tried again later before they count as the human's; a red full suite is rerun before its unit is set aside; a decision on green code no longer holds up its dependants; the test run's own files are pb's, never the human's; the human's own changes never keep a unit from being set aside; plan stepping goes past any number of [HUMAN] units; the Stop hook never fails silently; the loop guard ignores timestamps and catches cycles and long chains with no commit; every hook has an explicit timeout.

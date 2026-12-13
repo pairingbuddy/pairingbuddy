@@ -3,6 +3,8 @@
 // runs the session headless (claude -p --resume <session> "go on") and, each time it ends, decides from what ended it:
 // pb says nothing can go on (done), a usage limit (wait for its reset), an outage (back off), an error only the human fixes
 // (stop and say so), or a plain end with work left (resume at once). The rules are pure, here; the loop is in the CLI.
+// The session runs with shared-node/headless-env.mjs over the human's env, so a stage running in the background is waited
+// for however long it takes, not stopped 10 minutes after the turn ends.
 
 // What only the human fixes: the account, the login, the model name, a request Claude Code itself refuses.
 const HUMAN_ERRORS = new Set(["authentication_failed", "oauth_org_not_allowed", "account_on_hold", "billing_error", "model_not_found", "invalid_request", "cloud_credential_error"]);

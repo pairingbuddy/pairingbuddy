@@ -99,7 +99,14 @@ def test_clean_env_drops_policy_session_and_auth_variables_and_keeps_the_rest():
         "PATH": "/bin",
         "ANTHROPIC_DEFAULT_OPUS_MODEL": "claude-haiku-5-5",
         "ANTHROPIC_DEFAULT_SONNET_MODEL": "claude-haiku-5-5",
+        "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS": "0",
     }
+
+
+def test_clean_env_lifts_the_wait_cap_on_background_work_whatever_the_caller_set():
+    env = clean_env({"PATH": "/bin", "CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS": "600000"})
+
+    assert env["CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS"] == "0"
 
 
 def test_the_spawned_run_gets_the_clean_env_and_not_the_policy_variable(

@@ -11,6 +11,7 @@ JS_TEST_FILES = [
     "tests/js/auto-route.test.mjs",
     "tests/js/never-stop.test.mjs",
     "tests/js/never-stop-audit.test.mjs",
+    "tests/js/headless-wait.test.mjs",
     "tests/js/chaos.test.mjs",
     "tests/js/chaos-b.test.mjs",
     "tests/js/chaos-audit.test.mjs",

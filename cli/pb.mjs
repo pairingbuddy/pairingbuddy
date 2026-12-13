@@ -74,6 +74,7 @@ import { MAX_TRIES } from "../shared-node/limits.mjs";
 import { isLongVerb, recordJobExit, runAsJob, takeJobEnv } from "../shared-node/long-job.mjs";
 import { stageSilent } from "../shared-node/stage-liveness.mjs";
 import { watchDecision } from "../shared-node/watch.mjs";
+import { headlessEnv } from "../shared-node/headless-env.mjs";
 import { changedSince, dirtyOids, ownChanges, runLeftovers, treeRecord, withWritten, writtenDuring } from "../shared-node/leftovers.mjs";
 import { putAwayAtStart } from "../shared-node/attempt-start.mjs";
 import { appendCallResult, splitCall } from "../shared-node/call-results.mjs";
@@ -5566,7 +5567,8 @@ export const VERBS = {
 // pb human watch: the supervisor the human starts for the night (shared-node/watch.mjs). It runs the session headless, with
 // claude -p --resume <session> --permission-mode auto "go on", from the repo root, and after each run decides from what
 // ended it: pb says nothing can go on (done), a usage limit (wait for its reset), an outage (back off), an error only the
-// human fixes (stop), or a plain end with work left (resume). The interactive session must be closed first: two processes on
+// human fixes (stop), or a plain end with work left (resume). The session gets headlessEnv(): claude -p otherwise stops a
+// background stage 10 minutes after the turn ends. The interactive session must be closed first: two processes on
 // one session would both drive the run. PB_CLAUDE_BIN names another claude; PB_WATCH_SLEEP_SCALE scales the waits (tests).
 const WATCH_DEFAULT_HOURS = 16;
 const STOP_FAILURE_FILE = "stop-failure.json";
@@ -5635,7 +5637,7 @@ function humanWatch(args) {
     const before = progressMark(root);
     const started = Date.now();
     watchLog(`resuming session ${session} (run ${runs + 1})`);
-    spawnSync(command, [...prefix, "-p", "--resume", session, "--permission-mode", "auto", ...(pluginDir === null ? [] : ["--plugin-dir", pluginDir]), "go on"], { cwd: root, stdio: ["ignore", "inherit", "inherit"] });
+    spawnSync(command, [...prefix, "-p", "--resume", session, "--permission-mode", "auto", ...(pluginDir === null ? [] : ["--plugin-dir", pluginDir]), "go on"], { cwd: root, env: headlessEnv(), stdio: ["ignore", "inherit", "inherit"] });
     runs += 1;
     const failure = readStopFailure(root, started);
     outages = failure !== null && failure.error !== "rate_limit" ? outages + 1 : 0;
