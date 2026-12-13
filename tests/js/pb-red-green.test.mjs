@@ -10,7 +10,8 @@
 // there was nothing to commit. A test that passes at RED after an earlier GREEN of this task gets covered in place of a
 // GREEN: { stage, attempt, done, exitCodes, timedOut, excerpt, head, sha, after: { test_id, sha } }.
 import "./isolated-tmpdir.mjs";
-import { after, describe, test } from "node:test";
+import { after, describe } from "node:test";
+import { test } from "./test-parts.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";

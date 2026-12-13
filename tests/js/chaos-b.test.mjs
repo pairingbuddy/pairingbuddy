@@ -1,8 +1,9 @@
 // The chaos soak (tests/js/chaos-night.mjs plays each night): the session is never let end or ask while a step exists,
 // everything that can be built is built, nothing is pushed, and the night ends at one queue for the human. The nights are
-// split over three files so each stays well inside a test shard's time.
+// split over three files, and the JS suite runs each file in parts side by side (tests/js_suite.py, JS_PARTS).
 import "./isolated-tmpdir.mjs";
-import { after, test } from "node:test";
+import { after } from "node:test";
+import { test } from "./test-parts.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
