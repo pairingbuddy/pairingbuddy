@@ -11,7 +11,7 @@ import "./isolated-tmpdir.mjs";
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { headOf } from "../../shared-node/checkpoint.mjs";
@@ -47,6 +47,10 @@ function rng(seed) {
 }
 
 const STAGE_FAULTS = ["crash", "relay-unread", "step-failed", "agent-budget", "check-failed"];
+// The faults the never-stop audit (2026-12-13) found a night could still end on: a workflow that ends without finishing or
+// stopping (its stage left active), a Workflow call that fails before its run starts, a red full suite that a rerun turns
+// green, and files the test run writes (taken for the human's before).
+const AUDIT_FAULTS = ["dead", "start-failed", "tests-red", "written"];
 const FINDINGS = {
   style: { rule: "test names state the behaviour", severity: "medium", kind: "fix-here", title: "Usage test depends on wording", claim: "the test matches the usage wording", where: "tests/u.mjs:2" },
   real: { rule: "behaviour stays as it was", severity: "medium", kind: "risk", title: "Rerun drops a line", claim: "a second run drops a line", where: "src.mjs:2" },
@@ -76,11 +80,13 @@ function review(repo, attempt, kinds) {
 }
 
 // One night. Returns what the session saw: the queue it ended at, every step it was let end or ask while work could move.
-async function night(seed, faultRate = 0.4) {
+async function night(seed, faultRate = 0.4, { faults = STAGE_FAULTS, plan = PLAN, first = [] } = {}) {
   const random = rng(seed);
+  // Faults played on the first stage runs, before the random ones, so each night meets the fault it is about.
+  const forcedFaults = [...first];
   const unit = publishRun({ approve: false });
   const { repo, draft } = unit;
-  withPlan(repo, PLAN);
+  withPlan(repo, plan);
   changeUnit(repo, { type: "chore" });
   ignorePlan(repo.dir, "fake.mjs");
   writeFileSync(join(repo.dir, "fake.mjs"), "\n");
@@ -139,9 +145,34 @@ async function night(seed, faultRate = 0.4) {
 
   const runStage = (action, name, attempt) => {
     tries.stages += 1;
+    const fault = forcedFaults.length > 0 ? forcedFaults.shift() : random() < faultRate ? faults[Math.floor(random() * faults.length)] : null;
+    if (fault === "start-failed") {
+      // The gate marks the start, then the Workflow call fails before its run starts: the failure hook frees the start.
+      tries.faults.push(`${task}/${name}/${attempt}: ${fault}`);
+      const named = JSON.parse(/with the args (\{.*\})\./.exec(action)[1]);
+      const input = { name: `pairingbuddy:${name}`, args: named };
+      spawnSync(process.execPath, [join(ROOT, "hooks", "gate-boot.mjs")], { input: JSON.stringify({ session_id: SESSION, cwd: repo.dir, tool_name: "Workflow", permission_mode: "auto", tool_input: input }), cwd: repo.dir, env: hookEnv, encoding: "utf8" });
+      hook("workflow-failed.mjs", { hook_event_name: "PostToolUseFailure", tool_name: "Workflow", tool_input: input, error: "Workflow failed to start" });
+      return;
+    }
     startThroughGate(action, name, attempt);
-    const fault = random() < faultRate ? STAGE_FAULTS[Math.floor(random() * STAGE_FAULTS.length)] : null;
-    if (fault !== null) {
+    if (fault === "dead") {
+      // The workflow ends with no finish and no stop: its stage stays active, and its transcript goes quiet.
+      tries.faults.push(`${task}/${name}/${attempt}: ${fault}`);
+      const dir = join(repo.dir, ".pairingbuddy", "transcripts", `wf_${name}_${attempt}`);
+      mkdirSync(dir, { recursive: true });
+      const old = new Date(Date.now() - 2 * 3600_000);
+      utimesSync(dir, old, old);
+      updateLedger(ledgerPathOf(repo), (ledger) => ({ ...ledger, stage: { ...ledger.stage, transcriptDir: dir } }));
+      return;
+    }
+    if (fault === "written") {
+      // The test run writes a report file no step lists: pb accounts it as its own, never the human's.
+      tries.faults.push(`${task}/${name}/${attempt}: ${fault}`);
+      writeFileSync(join(repo.dir, "coverage.xml"), `<coverage run="${tries.stages}"/>\n`);
+      updateLedger(ledgerPathOf(repo), (ledger) => ({ ...ledger, tree: { at: { ...(ledger.tree?.at ?? {}), "coverage.xml": "written" }, written: ["coverage.xml"] } }));
+    }
+    if (fault !== null && fault !== "written") {
       tries.faults.push(`${task}/${name}/${attempt}: ${fault}`);
       if (fault === "crash") writeFileSync(join(repo.dir, ".pairingbuddy", "run", "task", "crash.json"), JSON.stringify({ verb: "checkpoint", message: "TypeError: cannot read properties of undefined", at: new Date().toISOString() }));
       else updateLedger(ledgerPathOf(repo), (ledger) => ({ ...ledger, stop: { reason: `${fault}: the stand-in failed`, seq: ledger.seq + 1, code: fault } }));
@@ -238,3 +269,40 @@ for (const [seed, faultRate] of NIGHTS) {
     assert.ok(/- \[x\] \*\*Task B\*\*/.test(plan) || waitsOnDecision("Import") || waitsOnDecision("Export"), `Import is built or waits on a decision. ${where}`);
   });
 }
+
+// The audit's faults, on the same three-unit plan: dead workflows, failed starts, a red suite a rerun clears, the test run's
+// own files. On 00799e1 a dead workflow left its stage "running" for ever, so the Stop hook let the turn end.
+const AUDIT_NIGHTS = [[11, 0.5, ["dead"]], [12, 0.5, ["start-failed"]], [13, 0.5, ["tests-red"]], [14, 0.8, ["written"]], [15, 0.4, ["dead", "dead", "dead", "dead"]]];
+for (const [seed, faultRate, first] of AUDIT_NIGHTS) {
+  test(`chaos, audit seed ${seed} (first: ${first.join(", ")}): dead workflows, failed starts, a flaky red suite and the test run's files never end the night early`, async () => {
+    const seen = await night(seed, faultRate, { faults: [...STAGE_FAULTS, ...AUDIT_FAULTS], first });
+    const where = `faults: ${JSON.stringify(seen.faults)}; other: ${String(seen.other ?? "").slice(0, 600)}`;
+
+    assert.deepEqual(seen.endedWhileWorkMoved, [], `the Stop hook let the turn end while pb had a step. ${where}`);
+    assert.deepEqual(seen.askedWhileWorkMoved, [], `AskUserQuestion was let through while pb had a step. ${where}`);
+    assert.ok(seen.queue, `the night ends at the human's queue. ${where}`);
+    assert.equal(seen.gh.prCreates().length, 0, "no pull request was opened");
+    const plan = readFileSync(planFile(seen.repo), "utf8");
+    const parked = parkedUnits(seen.repo);
+    const waitsOnDecision = (name) => parked.some(({ unit, kind }) => unit === name && kind === "decision") || (unitOpenIn(seen.repo) && readUnitRecord(seen.repo).unit === name);
+    assert.ok(/- \[x\] \*\*Task C\*\*/.test(plan) || waitsOnDecision("Report"), `Report is built or waits on a decision. ${where}`);
+  });
+}
+
+// Two units whose first task is a human's, in a row, before an independent unit: the night builds the independent one. On
+// 00799e1 the plan stepped past only one, so nothing was found past the second.
+const HUMAN_ROW_PLAN = [
+  "# Plan", "", "## Tasks", "", "### Tracer 1: Data", "",
+  "#### PR: Export", "", "- [x] **Task A**", "", "  Add the export.", "",
+  "#### PR: Sign one", "", "- [ ] **Task H1: [HUMAN] Sign off one**", "", "  Sign it.", "",
+  "#### PR: Sign two", "", "- [ ] **Task H2: [HUMAN] Sign off two**", "", "  Sign it.", "",
+  "#### PR: Report", "", "- [ ] **Task C**", "", "  Add the report.", "",
+].join("\n");
+
+test("chaos, two [HUMAN] units in a row: the independent unit after them is built", async () => {
+  const seen = await night(21, 0, { plan: HUMAN_ROW_PLAN });
+  const where = `other: ${String(seen.other ?? "").slice(0, 600)}`;
+
+  assert.deepEqual(seen.endedWhileWorkMoved, [], where);
+  assert.match(readFileSync(planFile(seen.repo), "utf8"), /- \[x\] \*\*Task C\*\*/, `Report was built. ${where}`);
+});

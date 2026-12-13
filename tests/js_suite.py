@@ -10,6 +10,7 @@ JS_TEST_FILES = [
     "tests/js/alert-config.test.mjs",
     "tests/js/auto-route.test.mjs",
     "tests/js/never-stop.test.mjs",
+    "tests/js/never-stop-audit.test.mjs",
     "tests/js/chaos.test.mjs",
     "tests/js/leak-scan.test.mjs",
     "tests/js/leak-check.test.mjs",

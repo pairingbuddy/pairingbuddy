@@ -28,6 +28,31 @@ test("only the human's own word, a guard that is off, an unreadable run or their
   assert.deepEqual(hard, ["answered-stop", "gate-off", "human-stopped", "human-stopped-question", "own-changes", "unreadable"]);
 });
 
+// Every way a source names a stop code: a ledger stop's code, a stage stop command, and the reason a stage halts with (which
+// the stage scripts hand on as `stage stop ${reason}`). Quotes of either kind.
+function stopCodesIn(text) {
+  const codes = new Set();
+  for (const [, code] of text.matchAll(/\bcode: ["']([a-z][a-z-]*)["']/g)) codes.add(code);
+  for (const [, code] of text.matchAll(/stage stop ([a-z][a-z-]*)/g)) codes.add(code);
+  for (const [, code] of text.matchAll(/\bStageHalted\(\s*["']([a-z][a-z-]*)["']/g)) codes.add(code);
+  return codes;
+}
+
+const sourceFiles = (dir) => readdirSync(join(ROOT, dir), { recursive: true }).map(String).filter((f) => /\.(mjs|js|ts|tsx)$/.test(f) && !/\.test\.(mjs|tsx?)$/.test(f) && !f.includes("fixtures")).map((f) => join(ROOT, dir, f));
+
+// The stage scripts (code-*, intake, pr-draft, and the plan-* and design-* stages T8 and T9 add), the hooks and the mod:
+// every stop code they name is one the table routes, so a new stage cannot bring a stop with no route.
+test("every stop code any stage script, hook or the mod names is in the table", () => {
+  const named = new Set();
+  for (const dir of ["workflows-src", "hooks", "mod"]) for (const file of sourceFiles(dir)) for (const code of stopCodesIn(readFileSync(file, "utf8"))) named.add(code);
+  for (const code of named) assert.ok(Object.hasOwn(STOP_ROUTES, code), `${code} is named by a stage, a hook or the mod and has a route`);
+});
+
+test("the scan finds a stop a new planning stage would bring, in any of the forms a stage names one", () => {
+  const planStage = "export const meta = { name: 'plan-requirements' };\nthrow new StageHalted('plan-parse-failed');\nawait runCommands(stage, ['stage stop requirements-unread']);\nconst stop = { code: 'design-lost' };";
+  assert.deepEqual([...stopCodesIn(planStage)].sort(), ["design-lost", "plan-parse-failed", "requirements-unread"]);
+});
+
 // A stop code written anywhere in the CLI or the stage scripts is one the table knows.
 test("every stop code the CLI and the stage scripts write is in the table", () => {
   const literals = new Set();
@@ -55,7 +80,7 @@ test("a crash is cleared and the step runs again, like a stop pb can rerun", () 
 });
 
 test("a decision for the human sets the unit aside while other work can go on, and waits only when none can", () => {
-  for (const hold of [{ kind: "gate", gate: "G:publish" }, { kind: "stop", code: "tests-red" }, { kind: "human-line" }, { kind: "refused" }, { kind: "loop" }, { kind: "answered-gate" }]) {
+  for (const hold of [{ kind: "gate", gate: "G:publish" }, { kind: "stop", code: "blocked" }, { kind: "human-line" }, { kind: "refused" }, { kind: "loop" }, { kind: "answered-gate" }]) {
     assert.equal(routeOf(hold), PARK, JSON.stringify(hold));
     assert.equal(autoDecide({ hold, clears: 0, park: "park" }).do, "park");
     assert.equal(autoDecide({ hold, clears: 0, park: null }).do, "wait");
@@ -68,10 +93,11 @@ test("a hard hold waits on the human whatever else could go on", () => {
   }
 });
 
-test("the human's own uncommitted changes keep a unit from being set aside, so the run waits on them", () => {
-  const decided = autoDecide({ hold: { kind: "gate", gate: "G:publish" }, clears: 0, park: "park", ownChanges: ["notes.txt"] });
-  assert.equal(decided.do, "wait");
-  assert.match(decided.why, /notes\.txt/);
+// Setting a unit aside moves the run folder only, never the tree, so the human's own changes are no reason to wait (audit,
+// 2026-12-13: a coverage.xml the test run wrote, taken for the human's, held a whole night).
+test("the human's own uncommitted changes never keep a unit from being set aside", () => {
+  const decided = autoDecide({ hold: { kind: "gate", gate: "G:publish" }, clears: 0, park: "park" });
+  assert.equal(decided.do, "park");
 });
 
 test("no hold leaves the normal next action standing", () => {
