@@ -1,5 +1,47 @@
 # Strict at the edges, forgiving inside
 
+## The top rule: under auto, nothing stops while work can move
+
+In auto mode the session never ends a turn, waits or asks the human while any work can move. It stops only when pb
+shows that nothing can go on: every unit left waits on the human (its approval, a decision, a `[HUMAN]` task), or a hard
+hold stands with nothing independent left. Then it ends at one queue, `/pb-questions`, with nothing pushed.
+
+One rule decides it, in one place: `shared-node/auto-route.mjs`. Every hold a run can be in has an automatic route:
+
+- **Rerun.** pb stage fail clears the stop or the crash and the stage runs again, up to `AUTO_CLEARS` (3) times per
+  stage (`stopsCleared` in the ledger). Then the unit is set aside.
+- **Set aside.** `pb unit park` parks the unit, with nothing pushed, and the next independent unit goes on. What the run
+  left uncommitted is put away under a rollback ref first. A unit that depends on one waiting on a decision is passed
+  over, so the plan's next independent unit is found (`blocked` in `shared-node/plan.mjs`).
+- **Wait.** Only the human moves the run on: their own stop, a guard that is off, a run pb cannot read, or their own
+  uncommitted changes (pb never moves them, H5).
+
+| Hold | Route |
+|---|---|
+| `step-failed`, `relay-unread`, `agent-budget`, `attempt-cap`, `check-failed`, `missing-artifact`, `commit-plan-unusable`, `commit-failed`, a pb crash | rerun, then set aside |
+| `tests-red`, `tests-not-built`, `blocked`, `pr-label-missing`, `no-selector-template` | set aside |
+| a gate waiting on the human (G:publish, the config gate, any other), an answered gate waiting for the human's line | set aside |
+| a refusal pb handed the human a line for, a finishing verb refused on this same state | set aside |
+| the same step told on the same state `LOOP_LIMIT` (3) times | set aside |
+| `human-stopped`, the human's stop answer at a gate, `gate-off`, an unreadable ledger, the human's own changes | wait |
+
+`tests/js/auto-route.test.mjs` fails when a stop code or a hold has no route, and when the CLI or a stage script writes a
+stop code the table does not know.
+
+Three places hold the rule, whatever the cause:
+
+- `pb status --action` names the route (`readRun(..., { auto: true })` in `shared-node/next-action.mjs`), with
+  `nothingCanGoOn`.
+- The Stop hook blocks every turn end while a route stands, fresh turn or not, and lets it end only when nothing can go
+  on. Its loop guard (`shared-node/auto-loop.mjs`) notes the state each time it tells a step; the same state told
+  `LOOP_LIMIT` times is a loop, which sets the unit aside, and the run records the stall.
+- The PreToolUse gate denies the main context's AskUserQuestion while work can move, naming pb's next step.
+
+`tests/js/chaos.test.mjs` plays whole nights through the real CLI and hooks: three units with a dependency, stages that
+crash, return nothing usable or run out of tries, reviews that leave style points, real problems and problems that lose
+work, a base merge that conflicts, and a human who never answers. Every seed ends at one queue with nothing pushed, and
+the session is never let end or ask while a step exists. All eight seeds fail on 8a77c68.
+
 pb used to check every step from the inside, and a check that refused a step three times stopped the run for the human.
 Each check was written for one case, so the next corner case tripped it, and a fix for one stop often caused the next:
 about a third of the live stops of pb's own build (2026-12-01 to 2026-12-09) came from a check an earlier fix had added.

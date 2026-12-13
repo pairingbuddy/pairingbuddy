@@ -62,14 +62,17 @@ function readPayload() {
 }
 
 // A failure here must not cost the session the skill above.
-async function openRunReport({ cwd, session_id: sessionId, source }) {
+// Under auto (or claude -p) the next action is the hold's automatic route, as pb status --action and the Stop hook say it.
+const noHumanAnswers = (mode) => mode === "auto" || process.env.PAIRINGBUDDY_GATE_POLICY === "auto" || process.env.CLAUDE_CODE_ENTRYPOINT === "sdk-cli";
+
+async function openRunReport({ cwd, session_id: sessionId, source, permission_mode: mode }) {
   if (source === "compact") return null;
   try {
     const { findSessionRoot } = await import("../shared-node/run-root.mjs");
     const root = findSessionRoot(typeof cwd === "string" && isAbsolute(cwd) ? cwd : process.cwd(), sessionId);
     if (root === null) return null;
     const { readRun, runReport } = await import("../shared-node/next-action.mjs");
-    return runReport(readRun(pluginRoot, root), sessionId);
+    return runReport(readRun(pluginRoot, root, { auto: noHumanAnswers(mode) }), sessionId);
   } catch {
     return null;
   }

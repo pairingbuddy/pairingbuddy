@@ -47,7 +47,8 @@ import { UNIT_STALL_FILE, standingStall, standingUnitStall, stallReport } from "
 import { unitReadyToPublish } from "../shared-node/next-unit.mjs";
 import { CRASH_FILE } from "../shared-node/crash.mjs";
 import { KEY_TOKEN, buildKey, parseKey } from "../shared-node/keys.mjs";
-import { runStatus, statusText, actionFor, seenRun } from "../shared-node/next-action.mjs";
+import { LOOP_FILE } from "../shared-node/auto-loop.mjs";
+import { autoParkWait, runStatus, statusText, actionFor, readRun, seenRun } from "../shared-node/next-action.mjs";
 import { plainName, stageRun } from "../shared-node/plain-names.mjs";
 import { needsTestSelection } from "../shared-node/stage-graph.mjs";
 import { LENS_MAP, buildReport, rolledBackCount, closeStage, finishProblems, handoffProblem, keptIntakeReturn, lensRecordOf, newestReturn, newestReturnMatching, perTestOf, readReportOf, readReturn, refactorSteps, returnsAt, standingScenariosKey, standingScope, unknownSpend, writeReport } from "../shared-node/stage-run.mjs";
@@ -63,7 +64,7 @@ import { keepRunnerNames, namingRunArgs, runNamesTests, runnerNames } from "../s
 import { ATTEMPT_CAP, BLOCKED, CHECK_FAILED, COMMIT_FAILED, COMMIT_PLAN_UNUSABLE, MISSING_ARTIFACT, NO_SELECTOR_TEMPLATE, PR_LABEL_MISSING, STAGE_STOP_REASONS, TESTS_NOT_BUILT } from "../shared-node/stop-codes.mjs";
 import { refusalSummary, runSummary } from "../shared-node/run-summary.mjs";
 import { unitStatusRunning, withUnitStatusMark } from "../shared-node/unit-status-mark.mjs";
-import { queueHumanTask, parkRun, parkedEntries, parkedLedgerPath, parkedRootOf, parkedUnitNames, parkedUnitPath, readEntry, unparkRun, writeEntry } from "../shared-node/parked.mjs";
+import { queueHumanTask, parkRun, parkedEntries, parkedLedgerPath, parkedRootOf, blockedUnitNames, parkedUnitNames, parkedUnitPath, readEntry, unparkRun, writeEntry } from "../shared-node/parked.mjs";
 import { parkingAction, parkingFacts } from "../shared-node/park-route.mjs";
 import { failedTheSameWay } from "../shared-node/failure-signature.mjs";
 import { PrLintRunRefused, listRepoLabels, prBodyPath, prLintPath, newestDraftKey, readDraftArtifact, readPrSubject, readUnit, refreshBodyPathOf, refreshPathOf, runPrLint, sha256 } from "../shared-node/pr-lint-run.mjs";
@@ -71,7 +72,7 @@ import { PROPOSABLE, ProposalRefused, parsedValue, readProposals, valueAt, withV
 import { APPROVAL_GATE, CONFIG_GATE, CONFIG_WAIT_LINE, TYPED_FALLBACKS, approvalQuestion, configQuestion } from "../shared-node/config-wait.mjs";
 import { MAX_TRIES } from "../shared-node/limits.mjs";
 import { isLongVerb, recordJobExit, runAsJob, takeJobEnv } from "../shared-node/long-job.mjs";
-import { changedSince, dirtyOids, treeRecord, withWritten, writtenDuring } from "../shared-node/leftovers.mjs";
+import { changedSince, dirtyOids, runLeftovers, treeRecord, withWritten, writtenDuring } from "../shared-node/leftovers.mjs";
 import { putAwayAtStart } from "../shared-node/attempt-start.mjs";
 import { appendCallResult, splitCall } from "../shared-node/call-results.mjs";
 import { PUBLISH_RUN_FILES, conflictFilesLeft, conflictMendTask, conflictNeedingTask, failedSuiteNeedingTask, mendCount, mendTask } from "../shared-node/unit-end.mjs";
@@ -1077,7 +1078,7 @@ function readPlan(plan) {
 function readPlanContext(plan) {
   const { root, realPlan, text } = readPlan(plan);
   const { units, problems } = parsePlan(text);
-  return { root, units, problems, context: { plan: relative(realpathSync(root), realPlan), openUnit: readOpenUnit(root), parked: parkedUnitNames(root) } };
+  return { root, units, problems, context: { plan: relative(realpathSync(root), realPlan), openUnit: readOpenUnit(root), parked: parkedUnitNames(root), blocked: blockedUnitNames(root) } };
 }
 
 // Refuses, writing nothing, when the plan has format problems.
@@ -3277,22 +3278,35 @@ function failActiveStage(root, ledger, { keepStop = false } = {}) {
   return { ledger: keepStop ? closed : { ...closed, stop: null }, failed: { stage: name, attempt, nextAttempt: nextAttempt(closed, name), clearedStop } };
 }
 
+// Each stop or crash pb stage fail clears counts against its stage, so under auto a stage that keeps stopping is set aside
+// after AUTO_CLEARS reruns (shared-node/auto-route.mjs) instead of being rerun for ever.
+const withClearCounted = (ledger, name) => ({ ...ledger, stopsCleared: { ...(ledger.stopsCleared ?? {}), [name || "-"]: (ledger.stopsCleared?.[name || "-"] ?? 0) + 1 } });
+
 function stageFail(args) {
   assertNoArgs(args, "stage fail");
   const { root, path } = runLedgerPath();
+  const crash = join(dirname(path), CRASH_FILE);
+  const crashed = existsSync(crash);
   let failed;
   updateLedger(path, (current) => {
     assertNotHumanStop(current, root);
     const ledger = current.stop === null ? current : withHumanCommits(root, current);
     const { name, attempt } = ledger.stage;
+    // A crash with no stage active and no stop: clearing it is all there is, and the verb that crashed runs again.
+    if (!isStageActive(ledger) && ledger.stop === null && crashed) {
+      failed = { stage: name, attempt, nextAttempt: null, clearedCrash: true };
+      return withClearCounted(ledger, name);
+    }
     if (!isStageActive(ledger) && ledger.stop !== null) {
       failed = { stage: name, attempt, nextAttempt: null, clearedStop: ledger.stop.reason };
-      return withStopCleared(ledger);
+      return withClearCounted(withStopCleared(ledger), name);
     }
     const result = failActiveStage(root, ledger);
     failed = result.failed;
-    return result.ledger;
+    return ledger.stop !== null || crashed ? withClearCounted(result.ledger, name) : result.ledger;
   });
+  // A crash is cleared as a stop is: the step that crashed runs again, and crashes again only if pb still has the bug.
+  if (crashed) rmSync(crash, { force: true });
   // The tree is left as it is: the next attempt starts from the last commit, and its start puts away what the run left
   // uncommitted (shared-node/attempt-start.mjs).
   return { ok: true, ...failed };
@@ -3468,9 +3482,18 @@ function status(args) {
   const stalled = standingStall(ledger);
   const putAway = putAwayAtStart(ledger);
   const state = { ...runStatus(contract, ledger, artifactsDirOf(root)), ...(stalled ? { stall: stallReport(stalled) } : {}), ...(putAway === null ? {} : { putAway }), ...unitQuestionsOf(root) };
-  const result = withAction ? { ok: true, ...state, action: actionFor(contract, ledger, root, PLUGIN_ROOT) } : { ok: true, ...state };
+  const result = withAction ? { ok: true, ...state, ...actionOf(contract, ledger, root) } : { ok: true, ...state };
   if (args.includes("--json") || !process.stdout.isTTY) return result;
   return new PlainText(statusText(state, { owner: ledger.owner.sessionId, lastSeen: ledger.owner.lastSeen, action: result.action }));
+}
+
+// Under auto (the run's policy, or the policy set in the environment) the action is the hold's automatic route and the
+// answer says whether anything can go on (shared-node/auto-route.mjs); otherwise the action as the human's session reads it.
+const isAutoRun = (ledger) => ledger.policy?.mode === "auto" || process.env.PAIRINGBUDDY_GATE_POLICY === "auto";
+function actionOf(contract, ledger, root) {
+  if (!isAutoRun(ledger)) return { action: actionFor(contract, ledger, root, PLUGIN_ROOT) };
+  const run = readRun(PLUGIN_ROOT, root, { auto: true });
+  return { action: run.action, humanHolds: run.humanHolds, nothingCanGoOn: run.nothingCanGoOn };
 }
 
 // A verb's answer printed as it stands, not as JSON.
@@ -4742,8 +4765,15 @@ function parkOpenUnit(root) {
   if (unit === null) throw new Refusal("no unit is open, so nothing was parked");
   if (unitStatusRunning(root)) throw new Refusal("pb unit status is running in the unit, so nothing was parked: run it again for its result first");
   const ledger = existsSync(ledgerPathOf(root)) ? readLedger(ledgerPathOf(root)) : null;
-  const active = parkingFacts(root, ledger)?.active;
+  // Under auto a hold the parking rule does not see on its own (a crash or stop past its reruns, a refusal, a loop) is
+  // set aside as a decision, as pb status --action said.
+  const forced = ledger !== null && isAutoRun(ledger) ? autoParkWait(PLUGIN_ROOT, root) : null;
+  const active = parkingFacts(root, ledger, forced)?.active;
   if (active?.busy) throw new Refusal("a task is running in the unit, so nothing was parked: a unit is parked only while it waits on the human, or between tasks");
+  // What the run itself left uncommitted (a stopped step's half-done edit) is put away under a rollback ref, as an attempt's
+  // start does; the human's own changes (tree.at) are never touched, and refuse below.
+  const leftovers = runLeftovers(root, ledger);
+  const putAway = leftovers.length === 0 ? null : rollbackUncommitted(root, { key: "unit park", prefix: rollbackPrefix(unit.branch ?? currentBranch(root), "park"), paths: leftovers });
   assertCleanTree(root, "nothing was parked");
   const kind = active?.waiting ? active.kind : "aside";
   const record = { unit: unit.unit ?? null, plan: unit.plan ?? null, branch: unit.branch, base: unit.base, baseSha: unit.baseSha, head: headOf(root), ...(unit.stackedOn ? { stackedOn: unit.stackedOn } : {}), kind, why: active?.why ?? null };
@@ -4753,9 +4783,12 @@ function parkOpenUnit(root) {
     record.question = ledger.needsHuman.question ?? null;
   }
   if (kind === "decision") record.question = ledger.needsHuman?.question ?? null;
+  // A hold the ledger does not show (a crash, a stop past its reruns, a refusal, a loop) keeps the unit waiting until the
+  // human says go on, so it is not taken up again at once.
+  if (forced !== null && kind === "decision") record.held = true;
   const id = parkRun(root, record);
   const waiting = parkedEntries(root).length;
-  return { ok: true, parked: id, kind, parkedUnits: waiting, next: `Run ${pbCommand("status --action")} and go on: nothing was pushed, and the human answers the unit from /pb-questions` };
+  return { ok: true, parked: id, kind, parkedUnits: waiting, ...(putAway === null ? {} : { putAway: { paths: leftovers, ref: putAway.ref } }), next: `Run ${pbCommand("status --action")} and go on: nothing was pushed, and the human answers the unit from /pb-questions` };
 }
 
 // pb unit switch <id>: the open unit, if one is open, is set aside, and the parked unit comes back with its branch checked out.
@@ -4779,8 +4812,14 @@ function unitSwitch(args) {
   if (existsSync(ledgerPathOf(root))) {
     // A G:publish question nobody answered is stale once the unit moved: gate eval asks again with what stands now.
     updateLedger(ledgerPathOf(root), (ledger) => (ledger.needsHuman?.gate === PUBLISH_GATE ? { ...ledger, needsHuman: null } : ledger));
-    // The human said go on from /pb-questions: the stop is cleared as pb stage fail clears it.
-    if (back.kind === "decision" && back.goOn === true && readLedger(ledgerPathOf(root)).stop !== null) stageFail([]);
+    // The human said go on from /pb-questions: the stop (or crash) is cleared as pb stage fail clears it, and the stage gets
+    // its reruns afresh, so auto does not set it aside again at once.
+    if (back.kind === "decision" && back.goOn === true) {
+      const held = readLedger(ledgerPathOf(root));
+      if (held.stop !== null || existsSync(join(taskDirOf(root), CRASH_FILE))) stageFail([]);
+      updateLedger(ledgerPathOf(root), (ledger) => ({ ...ledger, stopsCleared: {} }));
+      rmSync(join(root, ".pairingbuddy", "run", LOOP_FILE), { force: true });
+    }
   }
   return { ok: true, switched: id, unit: back.unit, branch: back.branch, ...(setAside === null ? {} : { setAside }), next: `Run ${pbCommand("status --action")} and go on` };
 }

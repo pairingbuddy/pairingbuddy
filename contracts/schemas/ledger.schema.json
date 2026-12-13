@@ -187,6 +187,14 @@
         "type": "string"
       }
     },
+    "stopsCleared": {
+      "description": "How many stops or crashes pb stage fail cleared, per stage name. Under auto a stage's stop is cleared and the stage run again at most AUTO_CLEARS times (shared-node/auto-route.mjs), then its unit is set aside. May be absent.",
+      "type": "object",
+      "additionalProperties": {
+        "type": "integer",
+        "minimum": 0
+      }
+    },
     "humanCommits": {
       "description": "Commits a human made while the run was stopped, adopted into commits when the stop was cleared. May be absent.",
       "type": "array",

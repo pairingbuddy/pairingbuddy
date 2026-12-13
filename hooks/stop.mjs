@@ -105,6 +105,37 @@ async function withNextUnit(run, root, payload) {
   return action === null ? run : { ...run, taskDir: join(root, ".pairingbuddy", "run"), action };
 }
 
+// Under auto (docs/design/strict-at-the-edges.md, the top rule) the turn never ends while any work can move: every hold
+// takes its automatic route (shared-node/auto-route.mjs), and the hook blocks the end with pb's next step every time, fresh
+// turn or not. It lets the turn end only when pb shows nothing can go on, or no step is the session's (a stage is running,
+// another session owns the run). The loop guard (shared-node/auto-loop.mjs): the same state told LOOP_LIMIT times is a
+// loop, which sets the unit aside; told twice that many times, the end goes through and the run records the stall.
+async function tellUnderAuto(payload, root) {
+  const { readRun, UNIT_WITH_NO_RUN } = await import("../shared-node/next-action.mjs");
+  const { noteTold } = await import("../shared-node/auto-loop.mjs");
+  const { LOOP_LIMIT } = await import("../shared-node/auto-route.mjs");
+  const read = async () => withNextUnit(await withUnitOnly(readRun(PLUGIN, root, { auto: true }), root, payload, UNIT_WITH_NO_RUN), root, payload);
+  let run = await read();
+  if (!isForSession(run, payload.session_id) || run.humanHolds === true) return;
+  const count = noteTold(root, run.action);
+  if (count > 2 * LOOP_LIMIT) {
+    await recordStall({ ...run, taskDir: existsSync(join(run.taskDir, "ledger.json")) ? run.taskDir : join(root, ".pairingbuddy", "run") }, payload.session_id);
+    return;
+  }
+  if (count >= LOOP_LIMIT) {
+    run = await read();
+    if (!isForSession(run, payload.session_id)) return;
+    // The loop ends at the human's queue: the run keeps the stall, so the views say the session stopped on a step.
+    if (run.humanHolds === true) {
+      // With no ledger, the stall is the unit's (or between units), kept in run/.
+      const taskDir = existsSync(join(run.taskDir, "ledger.json")) ? run.taskDir : join(root, ".pairingbuddy", "run");
+      await recordStall({ ...run, taskDir }, payload.session_id);
+      return;
+    }
+  }
+  process.stdout.write(JSON.stringify({ decision: "block", reason: `Pairing Buddy run at ${root}. ${NO_HUMAN_RULE} ${run.action}` }));
+}
+
 async function tellNextAction() {
   const payload = JSON.parse(readFileSync(0, "utf8"));
   const cwd = typeof payload.cwd === "string" && isAbsolute(payload.cwd) ? payload.cwd : process.cwd();
@@ -113,6 +144,7 @@ async function tellNextAction() {
   // the plan's next unit for it.
   const root = findSessionRoot(cwd, payload.session_id) ?? (noHumanAnswers(payload) ? findSessionHome(cwd, payload.session_id) : null);
   if (root === null) return;
+  if (noHumanAnswers(payload)) return tellUnderAuto(payload, root);
   const { readRun, UNIT_WITH_NO_RUN } = await import("../shared-node/next-action.mjs");
   const run = await withNextUnit(await withUnitOnly(readRun(PLUGIN, root), root, payload, UNIT_WITH_NO_RUN), root, payload);
   // With no human, and nothing that only the human moves on, the next step is the session's to take whatever it doubts.

@@ -54,3 +54,19 @@ export function withWritten(at, written, now) {
 
 // The files a pb run of tests wrote: dirty after it with other content than before it, and listed by no step.
 export const writtenDuring = (before, after, claimed) => Object.keys(after).filter((path) => before[path] !== after[path] && !claimed.has(path)).sort();
+
+// The dirty paths that are the human's own: those tree.at holds (the tree as the run found it). With no run, or a run that
+// kept no tree record, every dirty path is taken for the human's, since pb cannot tell. pb never moves these (H5).
+export function ownChanges(root, ledger) {
+  const now = dirtyOids(root);
+  const at = ledger?.tree?.at;
+  if (at === undefined || at === null) return Object.keys(now).sort();
+  return Object.keys(now).filter((path) => Object.hasOwn(at, path)).sort();
+}
+
+// The dirty paths the run itself left uncommitted: everything dirty that tree.at does not hold. Empty with no tree record.
+export function runLeftovers(root, ledger) {
+  const at = ledger?.tree?.at;
+  if (at === undefined || at === null) return [];
+  return Object.keys(dirtyOids(root)).filter((path) => !Object.hasOwn(at, path)).sort();
+}
