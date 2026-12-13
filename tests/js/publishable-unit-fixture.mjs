@@ -225,7 +225,9 @@ function startWorkflow(repo, mode) {
     env: env({ PAIRINGBUDDY_GATE_POLICY: undefined }), encoding: "utf8",
   });
   assert.equal(status, 0, `the gate hook: ${stderr}`);
-  assert.equal(stdout, "", "the gate hook lets the pr-draft workflow start");
+  // Under auto a stage start that passes the stage-order checks is allowed outright; with a human the prompt stays theirs.
+  const decision = stdout === "" ? null : JSON.parse(stdout).hookSpecificOutput.permissionDecision;
+  assert.equal(decision, mode === "auto" ? "allow" : null, "the gate hook lets the pr-draft workflow start");
   const posted = { ...base, tool_name: "Workflow", tool_input: toolInput, tool_response: { runId: "wf_pr_draft" } };
   runTap(repo, hookPayload(repo, posted, { hook_event_name: "PostToolUse" }));
 }

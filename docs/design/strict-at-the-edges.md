@@ -13,17 +13,23 @@ One rule decides it, in one place: `shared-node/auto-route.mjs`. Every hold a ru
 - **Set aside.** `pb unit park` parks the unit, with nothing pushed, and the next independent unit goes on. What the run
   left uncommitted is put away under a rollback ref first. A unit that depends on one waiting on a decision is passed
   over, so the plan's next independent unit is found (`blocked` in `shared-node/plan.mjs`).
-- **Wait.** Only the human moves the run on: their own stop, a guard that is off, a run pb cannot read, or their own
-  uncommitted changes (pb never moves them, H5).
+- **Wait.** Only the human moves the run on: their own stop, a guard that is off, or a ledger that does not read. The
+  human's own uncommitted changes are never moved (H5), and never a reason to wait: setting a unit aside moves the run
+  folder only. Files pb's own test runs wrote (`tree.written`) are pb's: parking and task end put them away.
+- **Try pb's own failure again later.** A unit set aside for pb's own failure (a stop past its reruns, a crash, a dead
+  workflow, a loop, a refusal) is taken up again on its own once no other work is left, with fresh reruns and a note in
+  the task on what went wrong, up to `AUTO_RETRIES` (2) times (`shared-node/parked.mjs`). Only then is it the human's.
+- **Green code holds nothing up.** A unit set aside on a decision whose last task ended on a green suite, with nothing
+  after, blocks none of its dependants: they stack on its branch, as on a unit waiting for its approval.
 
 | Hold | Route |
 |---|---|
-| `step-failed`, `relay-unread`, `agent-budget`, `attempt-cap`, `check-failed`, `missing-artifact`, `commit-plan-unusable`, `commit-failed`, a pb crash | rerun, then set aside |
-| `tests-red`, `tests-not-built`, `blocked`, `pr-label-missing`, `no-selector-template` | set aside |
+| `step-failed`, `relay-unread`, `agent-budget`, `attempt-cap`, `check-failed`, `missing-artifact`, `commit-plan-unusable`, `commit-failed`, `tests-red`, a pb crash, a dead workflow | rerun, then set aside, then tried again later |
+| `tests-not-built`, `blocked`, `pr-label-missing`, `no-selector-template` | set aside |
 | a gate waiting on the human (G:publish, the config gate, any other), an answered gate waiting for the human's line | set aside |
 | a refusal pb handed the human a line for, a finishing verb refused on this same state | set aside |
-| the same step told on the same state `LOOP_LIMIT` (3) times | set aside |
-| `human-stopped`, the human's stop answer at a gate, `gate-off`, an unreadable ledger, the human's own changes | wait |
+| the same step told on the same state `LOOP_LIMIT` (3) times by the Stop hook or `STATUS_LOOP_LIMIT` (6) by status, a state that keeps coming back in a cycle, or `CHAIN_CAP` (60) steps with no commit | set aside, then tried again later |
+| `human-stopped`, the human's stop answer at a gate, `gate-off`, a ledger that does not read | wait |
 
 `tests/js/auto-route.test.mjs` fails when a stop code or a hold has no route, and when the CLI or a stage script writes a
 stop code the table does not know.
@@ -36,6 +42,34 @@ Three places hold the rule, whatever the cause:
   on. Its loop guard (`shared-node/auto-loop.mjs`) notes the state each time it tells a step; the same state told
   `LOOP_LIMIT` times is a loop, which sets the unit aside, and the run records the stall.
 - The PreToolUse gate denies the main context's AskUserQuestion while work can move, naming pb's next step.
+
+### What the audit closed (2026-12-13)
+
+An independent read of the rule found the ways a night could still end with work left. Each is closed and tested in
+`tests/js/never-stop-audit.test.mjs`, and the chaos soak plays the new faults:
+
+- **A turn that ends on an API error** (a usage limit, an outage, a failed compaction) never reaches the Stop hook. The
+  StopFailure hook keeps what ended it, and when a usage limit resets, in `run/stop-failure.json`. `pb human watch` is the
+  supervisor for the night: it runs the session headless (`claude -p --resume <session> --permission-mode auto "go on"`),
+  waits for a reset, backs off on an outage, stops on what only the human fixes (the account, the login), and ends when
+  pb says nothing can go on. Rules in `shared-node/watch.mjs`.
+- **A stage workflow that dies** (a thrown error, a lost stop-runner) left its stage active for good, read as running.
+  Its transcript folder is the heartbeat: silent for `STAGE_SILENT_MS` (30 minutes) is a dead stage
+  (`shared-node/stage-liveness.mjs`), rerun like a crash. A stage verb called with words pb does not take is kept as a
+  crash too.
+- **A Workflow call that fails or is denied** before its run starts frees its start at once (`hooks/workflow-failed.mjs`,
+  on PostToolUseFailure and PermissionDenied), instead of 120 seconds of silence; a denied pb step is handed back as one
+  to retry. A stage start that passes the stage-order checks is allowed outright, so auto mode's classifier never denies
+  it or falls back to a prompt.
+- **AskUserQuestion** is denied exactly where the Stop hook blocks: both read `shared-node/auto-read.mjs`, which adds a
+  unit open between tasks and the step after a publish. SessionStart says nobody answers in the auto permission mode too.
+- **Plan stepping** goes past any number of units whose next task is a human's, queues each, and sends the session on
+  after a publish the human kept local. A plan that does not read is named, never silence.
+- **The Stop hook** never fails silently under auto: on its own error it blocks with the way back, at most 3 times in a row.
+  A bug while reading a run is not an unreadable run: the session reads it again. Every hook has an explicit timeout.
+- **The loop guard** ignores a crash's timestamp, counts status readings, cycles and long chains with no commit.
+- **The route table's scan** covers every stage script (the plan-* and design-* stages T8 and T9 add included), the hooks
+  and the mod, in every form a stage names a stop.
 
 `tests/js/chaos.test.mjs` plays whole nights through the real CLI and hooks: three units with a dependency, stages that
 crash, return nothing usable or run out of tries, reviews that leave style points, real problems and problems that lose

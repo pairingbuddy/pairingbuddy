@@ -152,7 +152,8 @@ describe("Stop hook", () => {
   test("is registered for Stop, with the form the probe plugin used", () => {
     const { hooks } = JSON.parse(readFileSync(hook("hooks.json"), "utf8"));
     // permission.mjs follows it: a turn that ends closes a permission wait still open.
-    assert.deepEqual(hooks.Stop, [{ hooks: [{ type: "command", command: "node ${CLAUDE_PLUGIN_ROOT}/hooks/stop.mjs" }, { type: "command", command: "node ${CLAUDE_PLUGIN_ROOT}/hooks/permission.mjs" }] }]);
+    // An explicit timeout on each (never-stop audit, 2026-12-13): a Stop hook cut short ends a night as surely as a silent one.
+    assert.deepEqual(hooks.Stop, [{ hooks: [{ type: "command", command: "node ${CLAUDE_PLUGIN_ROOT}/hooks/stop.mjs", timeout: 120 }, { type: "command", command: "node ${CLAUDE_PLUGIN_ROOT}/hooks/permission.mjs", timeout: 60 }] }]);
   });
 
   test("stays silent outside a run", () => {

@@ -137,8 +137,10 @@ function decision(stdout) {
   return { kind: permissionDecision, reason: permissionDecisionReason };
 }
 
+// Under auto pb allows a stage start that passes its checks outright: the same as a silent allow here.
 function startStage(repo, plugin, stage, attempt) {
-  return decision(hook(GATE, payload(repo, "Workflow", { name: `pairingbuddy:${stage}`, args: { pluginRoot: plugin, attempt, task: { description: "set x" } } }), plugin));
+  const said = decision(hook(GATE, payload(repo, "Workflow", { name: `pairingbuddy:${stage}`, args: { pluginRoot: plugin, attempt, task: { description: "set x" } } }), plugin));
+  return said.kind === "allow" ? { kind: "none", reason: "" } : said;
 }
 
 // The agent the key names, unless a test says otherwise.

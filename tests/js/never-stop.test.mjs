@@ -167,14 +167,13 @@ test("pb unit park puts away what the run left uncommitted, under a rollback ref
   assert.match(refs, /rollback\/park\//);
 });
 
-test("the human's own uncommitted changes are never moved: the run waits on them, naming the files", () => {
-  const repo = makeRepo({ stop: { reason: "tests-red: still red", seq: 1, code: "tests-red" } });
+test("the human's own uncommitted changes are never moved, and never what the run waits on", () => {
+  const repo = makeRepo({ stop: { reason: "blocked: waits", seq: 1, code: "blocked" } });
   writeFileSync(join(repo.dir, "notes.txt"), "the human's own\n");
   updateLedger(repo.ledgerPath, (ledger) => ({ ...ledger, tree: { at: { "notes.txt": "x" } } }));
 
   const said = status(repo);
 
-  assert.equal(said.nothingCanGoOn, true);
-  assert.match(said.action, /notes\.txt/);
+  assert.doesNotMatch(said.action, /notes\.txt/);
   assert.equal(readFileSync(join(repo.dir, "notes.txt"), "utf8"), "the human's own\n");
 });

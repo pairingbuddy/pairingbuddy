@@ -10,8 +10,9 @@
 // With no human, a session that stops on its own doubt in the chain a block started, while the next step is its own, is
 // told again with the rule to set the doubt aside, at most MAX_REPEATS times; then the stop goes through and the run
 // records the stall. A fresh turn on the same action stays silent, so a human typing in an auto session is never overridden.
-// Any failure stays silent, because a hook that errors here must not cost a turn. Built-ins only outside a run.
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+// A failure stays silent for a session with a human; under auto it blocks with the way back (see the end). Built-ins only outside a run.
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -85,36 +86,17 @@ const noHumanAnswers = (payload) =>
 // What a session with no human is told with the next step: its own doubt holds nothing up, since nobody would answer.
 const NO_HUMAN_RULE = "No human answers in this session, so a turn that ends here waits for good. If you doubt the next step, set the doubt aside with pb question add --text and the question in single quotes, then do the step anyway: pb's gates decide what needs the human. A stop pb names is not a doubt: at a [HUMAN] task, the plan done, or a line only the human types, do not file a question about it; report it and end the turn.";
 
-// A unit open with no run: readRun has no action there, since a session with a human may be rightly waiting on them. With
-// no human, the session is told to go on, once, with the notice kept in run/.
-// Where the unit's plan stops (a [HUMAN] task, the plan done), the stop is pb's and the session reports it: nothing is told.
-async function withUnitOnly(run, root, payload, action) {
-  const runDir = join(root, ".pairingbuddy", "run");
-  if (run.action !== null || !existsSync(join(runDir, "unit.json")) || !noHumanAnswers(payload)) return run;
-  const { unitPlanStops } = await import("../shared-node/next-unit.mjs");
-  if (unitPlanStops(root, JSON.parse(readFileSync(join(runDir, "unit.json"), "utf8")))) return run;
-  return { ...run, taskDir: runDir, action };
-}
-
-// After a publish no run and no unit are open: with no human, the session that published is told to open the plan's next
-// unit, with the notice kept in run/. A session with a human may be ending there on purpose, so it is told nothing.
-async function withNextUnit(run, root, payload) {
-  if (run.action !== null || !noHumanAnswers(payload)) return run;
-  const { nextUnitAction } = await import("../shared-node/next-unit.mjs");
-  const action = nextUnitAction(root, payload.session_id);
-  return action === null ? run : { ...run, taskDir: join(root, ".pairingbuddy", "run"), action };
-}
-
 // Under auto (docs/design/strict-at-the-edges.md, the top rule) the turn never ends while any work can move: every hold
 // takes its automatic route (shared-node/auto-route.mjs), and the hook blocks the end with pb's next step every time, fresh
 // turn or not. It lets the turn end only when pb shows nothing can go on, or no step is the session's (a stage is running,
 // another session owns the run). The loop guard (shared-node/auto-loop.mjs): the same state told LOOP_LIMIT times is a
 // loop, which sets the unit aside; told twice that many times, the end goes through and the run records the stall.
 async function tellUnderAuto(payload, root) {
-  const { readRun, UNIT_WITH_NO_RUN } = await import("../shared-node/next-action.mjs");
+  const { readAutoRun } = await import("../shared-node/auto-read.mjs");
   const { noteTold } = await import("../shared-node/auto-loop.mjs");
   const { LOOP_LIMIT } = await import("../shared-node/auto-route.mjs");
-  const read = async () => withNextUnit(await withUnitOnly(readRun(PLUGIN, root, { auto: true }), root, payload, UNIT_WITH_NO_RUN), root, payload);
+  if (process.env.PAIRINGBUDDY_TEST_STOP_HOOK_THROW === "1") throw new Error("the Stop hook failed, as the test asked");
+  const read = async () => readAutoRun(PLUGIN, root, payload.session_id);
   let run = await read();
   if (!isForSession(run, payload.session_id) || run.humanHolds === true) return;
   const count = noteTold(root, run.action);
@@ -144,9 +126,12 @@ async function tellNextAction() {
   // the plan's next unit for it.
   const root = findSessionRoot(cwd, payload.session_id) ?? (noHumanAnswers(payload) ? findSessionHome(cwd, payload.session_id) : null);
   if (root === null) return;
-  if (noHumanAnswers(payload)) return tellUnderAuto(payload, root);
-  const { readRun, UNIT_WITH_NO_RUN } = await import("../shared-node/next-action.mjs");
-  const run = await withNextUnit(await withUnitOnly(readRun(PLUGIN, root), root, payload, UNIT_WITH_NO_RUN), root, payload);
+  if (noHumanAnswers(payload)) {
+    autoPayload = payload;
+    return tellUnderAuto(payload, root);
+  }
+  const { readRun } = await import("../shared-node/next-action.mjs");
+  const run = readRun(PLUGIN, root);
   // With no human, and nothing that only the human moves on, the next step is the session's to take whatever it doubts.
   const sessionsStep = noHumanAnswers(payload) && run.humanHolds !== true;
   if (!isForSession(run, payload.session_id)) return;
@@ -157,8 +142,35 @@ async function tellNextAction() {
   process.stdout.write(JSON.stringify({ decision: "block", reason: `Pairing Buddy run at ${root}.${rule} ${run.action}` }));
 }
 
+// A hook that keeps failing blocks at most MAX_FAILED_BLOCKS times in a row per session, so its own bug cannot loop a night.
+const MAX_FAILED_BLOCKS = 3;
+function failedBlocksLeft(sessionId) {
+  try {
+    const path = join(tmpdir(), `pairingbuddy-stop-failed-${encodeURIComponent(String(sessionId))}.json`);
+    const used = existsSync(path) ? (JSON.parse(readFileSync(path, "utf8")).used ?? 0) : 0;
+    writeFileSync(path, JSON.stringify({ used: used + 1 }));
+    return used < MAX_FAILED_BLOCKS;
+  } catch {
+    return true;
+  }
+}
+
+function clearFailedBlocks(sessionId) {
+  try {
+    rmSync(join(tmpdir(), `pairingbuddy-stop-failed-${encodeURIComponent(String(sessionId))}.json`), { force: true });
+  } catch {
+    // nothing kept
+  }
+}
+
+// Under auto a hook that fails must not let the turn end with work left: nobody would come back to it. It blocks once with
+// the one step that always holds, reading pb's next step again. A session with a human loses nothing to silence.
+let autoPayload = null;
 try {
   if (process.env.PAIRINGBUDDY_SOLO !== "true") await tellNextAction();
-} catch {
-  // Silent by design: see the header.
+  if (autoPayload !== null) clearFailedBlocks(autoPayload.session_id);
+} catch (e) {
+  if (autoPayload !== null && failedBlocksLeft(autoPayload.session_id)) {
+    process.stdout.write(JSON.stringify({ decision: "block", reason: `Pairing Buddy's Stop hook failed (${String(e?.message ?? e).slice(0, 200)}), so it could not tell whether work is left. Run pb status --action (node ${PLUGIN}/cli/pb.mjs status --action) and do what it says; end the turn only when it says nothing can go on.` }));
+  }
 }

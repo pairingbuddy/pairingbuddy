@@ -563,7 +563,7 @@ test("tap is registered on PostToolUse alongside the existing hooks", () => {
   const commands = hooks.flatMap((e) => e.hooks.map((h) => h.command));
 
   assert.ok(entry, "PostToolUse entry with matcher StructuredOutput|Workflow");
-  assert.deepEqual(entry.hooks, [{ type: "command", command: "node ${CLAUDE_PLUGIN_ROOT}/hooks/tap.mjs" }], "synchronous: no async flag");
+  assert.deepEqual(entry.hooks, [{ type: "command", command: "node ${CLAUDE_PLUGIN_ROOT}/hooks/tap.mjs", timeout: 60 }], "synchronous: no async flag");
   assert.ok(commands.some((c) => c.includes("guardian.mjs")));
   assert.ok(commands.some((c) => c.includes("solo-progress.mjs")));
 });

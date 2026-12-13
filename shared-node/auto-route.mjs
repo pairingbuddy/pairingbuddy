@@ -34,7 +34,8 @@ export const STOP_ROUTES = {
   "relay-unread": RETRY,
   // pb cannot run one test with this config, and a rerun changes nothing: a decision on the config.
   [NO_SELECTOR_TEMPLATE]: PARK,
-  "tests-red": PARK,
+  // A red full suite at a stage's end is run again first: one flaky run must not set a unit aside for the night.
+  "tests-red": RETRY,
   [TESTS_NOT_BUILT]: PARK,
   [BLOCKED]: PARK,
   [PR_LABEL_MISSING]: PARK,
@@ -46,6 +47,8 @@ export const STOP_ROUTES = {
 export const HOLD_ROUTES = {
   // A pb verb failed with a bug in pb: cleared like a stop, and the step runs again.
   crash: RETRY,
+  // A stage whose workflow ended without finishing or stopping (shared-node/stage-liveness.mjs): cleared like a crash.
+  "dead-stage": RETRY,
   // The question whether to go on past the human's own stop, and their stop answer at a gate: their word, kept.
   "human-stopped-question": HARD,
   "answered-stop": HARD,
@@ -69,13 +72,13 @@ export const HOLD_KINDS = ["stop", ...Object.keys(HOLD_ROUTES)];
 export const routeOf = (hold) => (hold.kind === "stop" ? (STOP_ROUTES[hold.code] ?? PARK) : (HOLD_ROUTES[hold.kind] ?? PARK));
 
 // hold: { kind, code?, why? } or null; clears: how many times this stage's stop was cleared already; park: "park" when
-// setting the unit aside lets other work go on (the parking rule), else null; ownChanges: the human's own uncommitted paths.
+// setting the unit aside lets other work go on (the parking rule), else null. The human's own uncommitted changes are no
+// reason to wait: setting a unit aside never touches them.
 // Returns null (the normal next action stands), { do: "retry" }, { do: "park" } or { do: "wait", why }.
-export function autoDecide({ hold, clears = 0, park = null, ownChanges = [] }) {
+export function autoDecide({ hold, clears = 0, park = null }) {
   if (hold === null || hold === undefined) return null;
   const route = routeOf(hold);
   if (route === HARD) return { do: "wait", why: hold.why ?? hold.kind };
   if (route === RETRY && clears < AUTO_CLEARS) return { do: "retry" };
-  if (ownChanges.length > 0) return { do: "wait", why: `${hold.why ?? hold.kind}; and your own uncommitted changes (${ownChanges.join(", ")}) keep pb from setting the unit aside, since pb never moves them` };
   return park === "park" ? { do: "park" } : { do: "wait", why: hold.why ?? hold.kind };
 }

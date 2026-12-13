@@ -37,6 +37,8 @@ const ROLLBACK_START = `${PB_COMMAND} rollback `;
 const ARTIFACT_CHECK_START = `${PB_COMMAND} artifact check `;
 const AUTO_ALLOW_REASON = "Runner CLI command, auto-allowed by the Pairing Buddy gate.";
 const MAIN_AUTO_ALLOW_REASON = "Main-context CLI command, auto-allowed by the Pairing Buddy gate during a run.";
+const noHumanAnswers = (payload) => payload?.permission_mode === "auto" || process.env.PAIRINGBUDDY_GATE_POLICY === "auto" || process.env.CLAUDE_CODE_ENTRYPOINT === "sdk-cli";
+const STAGE_START_ALLOW_REASON = "Pairing Buddy stage start that passed the stage-order checks, auto-allowed by the Pairing Buddy gate.";
 const NO_RUN_AUTO_ALLOW_REASON = "Main-context CLI command, auto-allowed by the Pairing Buddy gate with no run open.";
 const PB_CALL = /(?<![\w.-])pb(?:\.mjs)?(?=\s+([\w.-]+)(?:\s+([\w.-]+))?)/g;
 const POLICY_ENV = "PAIRINGBUDDY_GATE_POLICY";
@@ -596,5 +598,9 @@ export function checkCall({ runRoots, sessionRoot, payload, targets, reads = [],
   if (sessionRoot !== null && payload.agent_id === undefined) bindSession(payload.session_id, sessionRoot);
   for (const root of runRoots) checkRun(root, { payload, targets, reads, canonicalPath });
   if (isRunnerCommand(payload)) return AUTO_ALLOW_REASON;
+  // Under auto, a stage start (or resume) that got this far passed every stage-order check: allowed outright, so auto mode's
+  // classifier never denies the one step that moves the run, and never falls back to a prompt nobody answers. In a session
+  // with a human the start's prompt is their consent to spend tokens on the stage, so pb never answers it for them.
+  if (payload.tool_name === "Workflow" && payload.agent_id === undefined && noHumanAnswers(payload) && calledStage(payload.tool_input ?? {}) !== undefined) return STAGE_START_ALLOW_REASON;
   return isMainCommand(payload) ? MAIN_AUTO_ALLOW_REASON : null;
 }

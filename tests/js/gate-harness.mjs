@@ -35,8 +35,13 @@ export function runGate(payload, { pluginRoot = ROOT, processCwd = payload.cwd, 
   });
 }
 
+// An allow is silent, or, for a stage start under auto (which pb allows outright, so the classifier never denies it), the
+// explicit allow form. Never a deny or an ask.
 export function assertAllowed(result) {
-  assert.deepEqual(result, { code: 0, stdout: "", stderr: "" }, "an allow is silent");
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.stderr, "");
+  if (result.stdout === "") return;
+  assert.equal(JSON.parse(result.stdout).hookSpecificOutput?.permissionDecision, "allow", `an allow is silent or an explicit allow: ${result.stdout}`);
 }
 
 export function assertDenied(result, reason) {

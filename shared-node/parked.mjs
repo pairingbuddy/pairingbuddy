@@ -44,7 +44,8 @@ export function parkedEntries(root) {
 
 export const parkedUnitNames = (root) => parkedEntries(root).map(({ unit }) => unit).filter((name) => typeof name === "string");
 // The parked units waiting on the human for more than their approval: what depends on them waits too (shared-node/plan.mjs).
-export const blockedUnitNames = (root) => parkedEntries(root).filter(({ kind }) => kind !== "publish" && kind !== "aside").map(({ unit }) => unit).filter((name) => typeof name === "string");
+// A decision on green code (its last task ended green, nothing after) blocks none of its dependants: they stack on it.
+export const blockedUnitNames = (root) => parkedEntries(root).filter(({ kind, green }) => kind !== "publish" && kind !== "aside" && green !== true).map(({ unit }) => unit).filter((name) => typeof name === "string");
 
 const slug = (text) => String(text ?? "unit").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "unit";
 
@@ -143,6 +144,9 @@ function parentMoved(root, entry) {
   return gitOr(root, ["merge-base", "--is-ancestor", tip, entry.head]) === null;
 }
 
+// How many times pb takes a unit up again on its own after its own failure set it aside, before the human decides.
+export const AUTO_RETRIES = 2;
+
 const pendingTasks = (planUnit) => (planUnit?.tasks ?? []).filter(({ checked, skipped }) => !checked && !skipped);
 
 // What the parking rule (parking.mjs) reads of a parked entry: whether it waits on the human, whether its G:publish was
@@ -159,7 +163,13 @@ export function entryFacts(root, entry, units) {
     const approval = ledger === null ? "none" : publishApproval(ledger);
     return { ...facts, waiting: ledger?.needsHuman?.gate === PUBLISH_GATE, approved: approval === "human" || approval === "keep-local", needsWork };
   }
-  if (entry.kind === "decision") return { ...facts, waiting: (ledger?.needsHuman ?? null) !== null || (((ledger?.stop ?? null) !== null || entry.held === true) && entry.goOn !== true) };
+  if (entry.kind === "decision") {
+    // pb's own failure (a stop past its reruns, a crash, a dead stage, a loop, a refusal) is tried again on its own, up to
+    // AUTO_RETRIES times, before it counts as the human's decision; only then does it wait on them.
+    const retryLater = entry.selfFault === true && entry.goOn !== true && (entry.autoRetries ?? 0) < AUTO_RETRIES;
+    const waiting = !retryLater && ((ledger?.needsHuman ?? null) !== null || (((ledger?.stop ?? null) !== null || entry.held === true) && entry.goOn !== true));
+    return { ...facts, waiting, retryLater, green: entry.green === true };
+  }
   if (entry.kind === "human-task") return { ...facts, waiting: first?.human === true };
   return facts;
 }
