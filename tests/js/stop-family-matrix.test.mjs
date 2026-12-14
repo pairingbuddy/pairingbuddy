@@ -1,3 +1,4 @@
+import "./slow-tier.mjs";
 import "./isolated-tmpdir.mjs";
 import { after, describe, test } from "node:test";
 import assert from "node:assert/strict";

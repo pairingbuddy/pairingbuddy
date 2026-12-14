@@ -13,6 +13,7 @@ import pytest
 
 from tests.js_suite import (
     JS_PARTS,
+    JS_SLOW_FILES,
     JS_TEST_FILES,
     js_job_weight,
     js_jobs,
@@ -51,7 +52,8 @@ def test_listed_js_files_exist():
     assert missing == [], f"listed JS test files do not exist: {missing}"
 
 
-def test_jobs_hold_every_listed_file_and_each_of_its_parts_once():
+def test_jobs_hold_every_listed_file_and_each_of_its_parts_once(monkeypatch):
+    monkeypatch.setenv("PB_SLOW", "1")
     jobs = js_jobs()
 
     whole = sorted(file for file, part in jobs if part is None)
@@ -263,3 +265,72 @@ def test_hanging_file_times_out_with_output_and_leaves_no_process(tmp_path, monk
     assert [_wait_until_gone(pid) for pid in pids] == [True, True], (
         f"processes {pids} survived the timeout"
     )
+
+
+# The slow tier (human, 2026-12-13): whole-run tests run on the full suite (PB_SLOW=1,
+# which pb sets from the runner's full_env at task end and publish), not on the suite pb
+# runs at each step's commit.
+def _slow_guarded():
+    return sorted(
+        p.relative_to(REPO_ROOT).as_posix()
+        for p in (REPO_ROOT / "tests/js").glob("*.test.mjs")
+        if 'import "./slow-tier.mjs";' in p.read_text()
+    )
+
+
+def test_the_slow_tier_is_the_whole_run_tests():
+    for name in [
+        "soak",
+        "chaos",
+        "chaos-b",
+        "chaos-audit",
+        "stop-family-matrix",
+        "stop-family-review-matrix",
+        "real-runners-mod",
+    ]:
+        assert f"tests/js/{name}.test.mjs" in JS_SLOW_FILES, name
+
+
+def test_every_slow_file_is_listed_and_guards_itself():
+    assert sorted(JS_SLOW_FILES) == _slow_guarded(), (
+        "a slow file imports ./slow-tier.mjs first, and only slow files do"
+    )
+    assert [f for f in JS_SLOW_FILES if f not in JS_TEST_FILES] == []
+
+
+def test_without_pb_slow_the_jobs_leave_the_slow_tier_out(monkeypatch):
+    monkeypatch.delenv("PB_SLOW", raising=False)
+
+    files = {name for name, _ in js_jobs()}
+
+    assert files == set(JS_TEST_FILES) - set(JS_SLOW_FILES)
+
+
+def test_with_pb_slow_the_jobs_hold_every_file(monkeypatch):
+    monkeypatch.setenv("PB_SLOW", "1")
+
+    files = {name for name, _ in js_jobs()}
+
+    assert files == set(JS_TEST_FILES)
+
+
+def test_a_slow_file_run_without_pb_slow_runs_none_of_its_tests(monkeypatch, tmp_path):
+    monkeypatch.delenv("PB_SLOW", raising=False)
+    log = tmp_path / "ran.txt"
+    monkeypatch.setenv("SLOW_FIXTURE_LOG", str(log))
+
+    result = run_node_tests([f"{FIXTURES}/slow_file.test.mjs"], cwd=REPO_ROOT)
+
+    assert not log.exists(), "no test of a slow file runs in the step suite"
+    assert "slow tier" in _output(result)
+
+
+def test_a_slow_file_run_with_pb_slow_runs_its_tests(monkeypatch, tmp_path):
+    monkeypatch.setenv("PB_SLOW", "1")
+    log = tmp_path / "ran.txt"
+    monkeypatch.setenv("SLOW_FIXTURE_LOG", str(log))
+
+    result = run_node_tests([f"{FIXTURES}/slow_file.test.mjs"], cwd=REPO_ROOT)
+
+    assert result.returncode == 0, _output(result)
+    assert log.read_text() == "ran\n"
