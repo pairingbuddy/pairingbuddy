@@ -249,6 +249,27 @@ test("a code run waiting on the human at a gate is parked when the next unit doe
   assert.match(statusAction(repo), new RegExp(`unit switch ${id}\\b`));
 });
 
+// H3: dependants stack on a parked unit only when its last task's own full suite passed at HEAD. A task record with no
+// full suite is not finished code, whatever else it shows.
+const parkAtTaskEndGate = (repo) => {
+  updateLedger(ledgerFile(repo), (ledger) => ({ ...ledger, kind: "code", taskType: "new_feature", commits: [], needsHuman: { gate: "G:task-end", reason: "a real problem is left unfixed", seq: ledger.seq + 1, question: { question: "Approve?", header: "Task end", options: [{ label: "approve", description: "" }], multiSelect: false } } }));
+  return park(repo);
+};
+
+test("a unit parked on a decision whose last task's full suite passed at HEAD is finished code its dependants stack on", () => {
+  const { repo } = waitingAtPublish(unitPlan({ importDepends: false }));
+
+  assert.equal(entryOf(repo, parkAtTaskEndGate(repo)).green, true);
+});
+
+test("a unit parked on a decision whose last task has no full suite on record is not finished code", () => {
+  const { repo } = waitingAtPublish(unitPlan({ importDepends: false }));
+  const unit = readUnitRecord(repo);
+  changeUnit(repo, { tasks: unit.tasks.map((task) => ({ ...task, fullSuite: null })) });
+
+  assert.equal(entryOf(repo, parkAtTaskEndGate(repo)).green, undefined);
+});
+
 test("the same unit parked twice keeps its place in the queue by when it was first parked", () => {
   const { repo } = waitingAtPublish(unitPlan({ importDepends: false }));
   const first = park(repo);

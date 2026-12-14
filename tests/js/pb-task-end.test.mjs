@@ -53,7 +53,8 @@ const FINISHED = {
 
 // configGlobs: the config_globs written to git-config.json; a config_change task may end only on files they cover.
 // untracked: files written after the seed commit, git ignoring each (a plan lives so, as docs/plans/ does).
-function makeRepo({ ledger = FINISHED, tracked = {}, untracked = {}, ignored = ".pairingbuddy/\n", configGlobs = ["**"] } = {}) {
+// fullRun: a green full suite is recorded at the seed commit, as the safety net records one before the task can end (H3).
+function makeRepo({ ledger = FINISHED, tracked = {}, untracked = {}, ignored = ".pairingbuddy/\n", configGlobs = ["**"], fullRun = true } = {}) {
   const dir = makeDir("pb-task-end-");
   git(dir, "init", "-q", "-b", "feature");
   git(dir, "config", "user.name", "Test");
@@ -80,8 +81,15 @@ function makeRepo({ ledger = FINISHED, tracked = {}, untracked = {}, ignored = "
     configHash: createHash("sha256").update(configText).digest("hex"), policy: { mode: "auto", source: "permission_mode" },
     stage: { name: "", status: "", runId: null, attempt: 0, startedAt: null }, stages: [], gates: {}, tests: {}, commits: [], retries: {}, spend: { agents: 0, tokens: 0 }, stop: null, needsHuman: null,
     ...ledger,
+    ...(fullRun && ledger.tests?.full === undefined ? { tests: { ...ledger.tests, full: { stage: NET, attempt: 1, passed: true, red: false, runs: [], head: git(dir, "rev-parse", "HEAD") } } } : {}),
   }));
   return { dir, taskDir, ledgerPath, ledger: () => readLedger(ledgerPath) };
+}
+
+// The green full suite the safety net records, at HEAD as it is now: for a test that commits after the seed.
+function greenAtHead(repo) {
+  const ledger = readLedger(repo.ledgerPath);
+  writeLedger(repo.ledgerPath, { ...ledger, tests: { ...ledger.tests, full: { stage: NET, attempt: 1, passed: true, red: false, runs: [], head: git(repo.dir, "rev-parse", "HEAD") } } });
 }
 
 const pb = (repo, ...args) => spawnSync("node", [CLI, ...args], { cwd: repo.dir, encoding: "utf8", env: env() });
@@ -203,6 +211,7 @@ describe("a dirty tree is refused, with the list, and nothing moves", IN_PARALLE
     const repo = makeRepo({ ignored: "" });
     git(repo.dir, "add", "-f", ".pairingbuddy/human-guidance.json");
     git(repo.dir, "commit", "-q", "-m", "track guidance");
+    greenAtHead(repo);
     writeFileSync(join(repo.dir, ".pairingbuddy", "human-guidance.json"), '{"more":1}\n');
 
     ok(repo);
@@ -264,6 +273,7 @@ describe("what the ledger recorded must still stand", IN_PARALLEL, () => {
     const kept = committed(repo);
     withLedger(repo, { commits: [kept] });
     committed(repo, "later\n");
+    greenAtHead(repo);
 
     ok(repo);
   });
@@ -349,6 +359,36 @@ describe("what the ledger recorded must still stand", IN_PARALLEL, () => {
   
     assert.equal(existsSync(join(repo.dir, ".pairingbuddy", "run", "human-wait.json")), false, "no refusal is kept");
     assert.equal(readRun(ROOT, repo.dir).humanHolds, false);
+  });
+
+  // H3: no full suite on record is no proof, never a pass. The stage that runs it goes again once, with no human.
+  test("no full suite on record sends the run back to the safety-net stage once", () => {
+    const repo = makeRepo({ fullRun: false });
+
+    const result = taskEnd(repo);
+
+    assertRefused(result, /no full suite.*sent back to the safety-net review/);
+    assert.equal(repo.ledger().stages.find(({ name }) => name === NET).status, "redo");
+    assert.deepEqual(repo.ledger().sentBack.map(({ from, to }) => ({ from, to })), [{ from: "task end", to: NET }]);
+    assertRunKept(repo);
+  });
+
+  test("no full suite on record after one send-back is refused, naming what a human can type, and nothing moves", () => {
+    const repo = makeRepo({ fullRun: false });
+    withLedger(repo, { sentBack: SENT_BACK_ONCE });
+    const before = readFileSync(repo.ledgerPath, "utf8");
+
+    const result = taskEnd(repo);
+
+    assertRefused(result, /no full suite.*test --full/);
+    assert.equal(readFileSync(repo.ledgerPath, "utf8"), before, "the ledger is not touched");
+  });
+
+  test("the step tier's record never stands in for the full suite", () => {
+    const repo = makeRepo({ fullRun: false });
+    withLedger(repo, { tests: { checkpoint: greenRun(headOf(repo)) }, sentBack: SENT_BACK_ONCE });
+
+    assertRefused(taskEnd(repo), /no full suite/);
   });
 
   test("a failed run on the current HEAD is refused", () => {

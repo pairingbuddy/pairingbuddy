@@ -1,0 +1,80 @@
+// H3 across every path that ends or ships work: each reads a recorded green full suite on HEAD's content, and none takes
+// "no record", a failed record, a record at another HEAD, or the step tier's record (tests.checkpoint) as green.
+// Pure: no git, no CLI. The CLI wiring of task end is in pb-task-end.test.mjs.
+import { describe, test } from "node:test";
+import assert from "node:assert/strict";
+
+import { fullRunStanding, fullSuiteStage, lastTaskGreen } from "../../shared-node/full-suite.mjs";
+import { publishSteps } from "../../shared-node/publish.mjs";
+
+const HEAD = "a".repeat(40);
+const OLD = "b".repeat(40);
+const TREE = "c".repeat(40);
+const OTHER_TREE = "d".repeat(40);
+
+// The records a path can find, the step tier's included: it lands in tests.checkpoint, so the full record is absent.
+const RECORDS = {
+  none: undefined,
+  "step tier only": undefined,
+  failed: { passed: false, head: HEAD, tree: TREE },
+  stale: { passed: true, head: OLD, tree: OTHER_TREE },
+  green: { passed: true, head: HEAD, tree: TREE },
+};
+const GREEN_ONLY = { none: false, "step tier only": false, failed: false, stale: false, green: true };
+
+const task = (fullSuite) => ({ title: "Task A", stages: ["code-safety-net"], gateSources: {}, blocking: [], lenses: { "safety-net": { a: 1 } }, fullSuite: fullSuite === undefined ? null : { passed: fullSuite.passed, head: fullSuite.head }, headSha: HEAD });
+
+const publishFacts = (over = {}) => ({
+  unit: { branch: "feat/x", tasks: [task(RECORDS.green)], commits: [HEAD] },
+  runStop: null, publishMode: undefined, coordination: null, commits: [HEAD], taskRunOpen: false, changedConfigs: [], approval: "human", voidReason: null, lint: { status: "ok", ok: true, failures: [] },
+  safetyNets: ["code-safety-net"], planBoxes: null, planProblem: null, head: HEAD, dirty: [],
+  branchProblem: null, branchIsProtected: false, currentBranch: "feat/x", branchTip: HEAD, remoteSha: null,
+  ...over,
+});
+const suiteRefused = (plan) => plan.refusals.some((reason) => /full.suite/i.test(reason));
+
+// Each path, asked whether a record lets it go on.
+const PATHS = {
+  "task end": (record) => fullRunStanding(record, HEAD, TREE) === "green",
+  "publish as a PR": (record) => !suiteRefused(publishSteps(publishFacts({ unit: { branch: "feat/x", tasks: [task(record)], commits: [HEAD] } }))),
+  "publish closing locally (publish: none)": (record) => !suiteRefused(publishSteps(publishFacts({ publishMode: "none", unit: { branch: "feat/x", tasks: [task(record)], commits: [HEAD] } }))),
+  "publish of a rebased fix unit": (record) => {
+    const unit = { branch: "fix/x", fixOf: "feat/x", rebased: { headBefore: OLD, onto: "main", parentFrom: OLD, parentTo: OLD }, tasks: [], commits: [], rebaseSuite: record === undefined ? undefined : { passed: record.passed, head: record.head } };
+    return !suiteRefused(publishSteps(publishFacts({ unit, commits: [], approvedHead: HEAD, remoteSha: OLD })));
+  },
+  "park: dependants stack on a green unit": (record) => lastTaskGreen({ tasks: [task(record)] }, HEAD, []),
+};
+
+describe("every path that ends or ships work takes only a green full suite on HEAD", () => {
+  for (const [path, goesOn] of Object.entries(PATHS)) {
+    for (const [kind, record] of Object.entries(RECORDS)) {
+      test(`${path}: ${kind} ${GREEN_ONLY[kind] ? "goes on" : "is refused"}`, () => {
+        assert.equal(goesOn(record), GREEN_ONLY[kind]);
+      });
+    }
+  }
+});
+
+describe("fullRunStanding", () => {
+  test("no record is missing, not green", () => assert.equal(fullRunStanding(undefined, HEAD, TREE), "missing"));
+  test("a failed record is failed", () => assert.equal(fullRunStanding(RECORDS.failed, HEAD, TREE), "failed"));
+  test("a record at another HEAD with another tree has moved", () => assert.equal(fullRunStanding(RECORDS.stale, HEAD, TREE), "moved"));
+  test("a record at another HEAD with HEAD's tree stands", () => assert.equal(fullRunStanding({ passed: true, head: OLD, tree: TREE }, HEAD, TREE), "green"));
+  test("a record with no tree at another HEAD has moved", () => assert.equal(fullRunStanding({ passed: true, head: OLD }, HEAD, TREE), "moved"));
+});
+
+describe("fullSuiteStage", () => {
+  test("names the node whose evidence holds the full suite", () => {
+    const graph = { nodes: [{ name: "intake", evidence: [] }, { name: "code-safety-net", evidence: ["checkpoint:docs", "tests:full"] }] };
+    assert.equal(fullSuiteStage(graph), "code-safety-net");
+  });
+  test("a graph that runs no full suite (a spike) has none", () => {
+    assert.equal(fullSuiteStage({ nodes: [{ name: "code-spike-unit", evidence: [] }] }), null);
+  });
+});
+
+describe("lastTaskGreen", () => {
+  test("a commit after the last task is not finished code", () => assert.equal(lastTaskGreen({ tasks: [task(RECORDS.green)] }, HEAD, [OLD]), false));
+  test("a unit with no task is not finished code", () => assert.equal(lastTaskGreen({ tasks: [] }, HEAD, []), false));
+  test("HEAD past the last task is not finished code", () => assert.equal(lastTaskGreen({ tasks: [{ ...task(RECORDS.green), headSha: OLD }] }, HEAD, []), false));
+});

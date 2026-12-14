@@ -171,8 +171,9 @@ export const EVIDENCE_CHECKS = [
   staleApproval, unapproved, autoWithoutLensRecord, autoWithHandDone, autoWithHandResolved, autoWithFailingLint,
 ];
 
-// What closing in place of a push needs: the same fresh approval and unchanged config files as a publish.
-const LOCAL_CHECKS = [unsettledAnswers, changedConfig, staleApproval, unapproved];
+// What closing in place of a push needs: the same fresh approval, unchanged config files and green full suite on HEAD as a
+// publish (H3: closing the unit as done ends its work as surely as a push).
+const LOCAL_CHECKS = [unsettledAnswers, staleFullSuite, changedConfig, staleApproval, unapproved];
 
 const reasonsOf = (checks, facts) => checks.map((check) => check(facts)).filter((reason) => reason !== null);
 
