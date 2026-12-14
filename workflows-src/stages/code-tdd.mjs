@@ -425,6 +425,17 @@ async function recheckFirst(state) {
   return readState();
 }
 
+// A pass whose every test an earlier pass finished (pb tdd state names them in carry) asks for no placeholders: an agent
+// asked to write them again can stub finished tests. pb carries the list over under this pass's key instead; a carry pb
+// refuses falls back to the placeholders step, whose checkpoint puts back any finished test it changes.
+async function carried(state) {
+  if (!Array.isArray(state.carry) || state.carry.length === 0) return null;
+  const pbKey = buildKey({ stage, role: 'create-test-placeholders', item: null, round: nextAgentRound('create-test-placeholders', null), attempt: args.attempt });
+  const { result } = await runStep([`tdd carry ${pbKey}`]);
+  if (result.cli_exit_code !== 0) return null;
+  return { pbKey, result: { tests: state.carry.map((id) => ({ test_id: id })) }, relay: result };
+}
+
 let tests = [];
 try {
   const state = await recheckFirst(await readState());
@@ -437,7 +448,7 @@ try {
   cutIds = Array.isArray(state.cut) ? state.cut : [];
   cutPresent = Array.isArray(state.cutPresent) ? state.cutPresent : [];
   const refactors = state.taskType === REFACTORS_FOR;
-  const created = await placeholders(state);
+  const created = (await carried(state)) ?? await placeholders(state);
   tests = idsOf(created);
   const built = withoutHealed(state, created);
   await runCycles(tests, built, artifactPathOf(created.pbKey), refactors);

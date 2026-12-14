@@ -31,7 +31,7 @@ const RUNNER_AGENT = `${PREFIX}runner`;
 const PB_COMMAND = `node ${shellWord(join(PLUGIN_ROOT, "cli", "pb.mjs"))}`;
 // Each stop reason is spelled out, and a bare `stage stop` is not on the list.
 const STAGE_STOPS = Object.keys(STAGE_STOP_REASONS).map((reason) => `stage stop ${reason}`);
-const RUNNER_COMMANDS = [...VERB_CLASSES.runner.filter((verb) => verb !== "stage stop"), ...STAGE_STOPS, "test --full", "test --baseline"].map((args) => `${PB_COMMAND} ${args}`);
+const RUNNER_COMMANDS = [...VERB_CLASSES.runner.filter((verb) => !["stage stop", "tdd carry"].includes(verb)), ...STAGE_STOPS, "test --full", "test --baseline"].map((args) => `${PB_COMMAND} ${args}`);
 const CHECKPOINT_START = `${PB_COMMAND} checkpoint --step `;
 const ROLLBACK_START = `${PB_COMMAND} rollback `;
 const ARTIFACT_CHECK_START = `${PB_COMMAND} artifact check `;
@@ -503,6 +503,14 @@ function isCheckpointCommand(command) {
 
 const isArtifactCheckCommand = (command) => command.startsWith(ARTIFACT_CHECK_START) && isKey(command.slice(ARTIFACT_CHECK_START.length));
 
+// pb tdd carry names the test list key it writes; a parsed key leaves no shell syntax to expand.
+const TDD_CARRY_START = `${PB_COMMAND} tdd carry `;
+function isTddCarryCommand(command) {
+  if (!command.startsWith(TDD_CARRY_START)) return false;
+  const key = command.slice(TDD_CARRY_START.length);
+  return isKey(key) && parseKey(key).role === "create-test-placeholders" && parseKey(key).item === null;
+}
+
 // A rollback names the fix key it undoes; one space between words and a parsed key leave no shell syntax to expand.
 function isRollbackCommand(command) {
   if (!command.startsWith(ROLLBACK_START)) return false;
@@ -514,7 +522,7 @@ function isRollbackCommand(command) {
 function isRunnerCommand({ tool_name: tool, agent_type: agentType, tool_input: toolInput }) {
   if (tool !== "Bash" || agentType !== RUNNER_AGENT || typeof toolInput?.command !== "string") return false;
   const command = withoutCall(toolInput.command);
-  return RUNNER_COMMANDS.includes(command) || isCheckpointCommand(command) || isArtifactCheckCommand(command) || isRollbackCommand(command);
+  return RUNNER_COMMANDS.includes(command) || isCheckpointCommand(command) || isArtifactCheckCommand(command) || isTddCarryCommand(command) || isRollbackCommand(command);
 }
 
 // The main verbs that push or edit a pull request keep their permission prompt, so the human sees the one call that reaches out.
