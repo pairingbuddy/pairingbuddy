@@ -134,7 +134,8 @@ function statusEntries(root, paths = []) {
   return output.split("\0").filter(Boolean).map((entry) => ({ index: entry[0], worktree: entry[1], path: entry.slice(3) }));
 }
 
-const dirtyInWorktree = (root) => statusEntries(root).filter(({ worktree }) => worktree !== " ").map(({ path }) => path);
+const dirtyIn = (entries) => entries.filter(({ worktree }) => worktree !== " ").map(({ path }) => path);
+const dirtyInWorktree = (root) => dirtyIn(statusEntries(root));
 
 // Every path a commit has not taken, staged, changed, deleted or new. Ignored files are no one's leftovers, and the
 // state directory is pb's own: a repo need not ignore it, and no checkpoint may stage it.
@@ -143,7 +144,8 @@ export const remainingFiles = (root) => statusEntries(root).map(({ path }) => pa
 // The untracked files, repo-relative, leaving out ignored files and pb's own state directory.
 export const untrackedFiles = (root) => statusEntries(root).filter(({ index }) => index === "?").map(({ path }) => path).filter((path) => !path.startsWith(`${STATE_DIRECTORY}/`));
 
-const stagedPaths = (root) => statusEntries(root).filter(({ index }) => index !== " " && index !== "?").map(({ path }) => path);
+// The status is one git process: a caller that needs it twice with nothing written in between reads it once and passes it.
+const stagedIn = (entries) => entries.filter(({ index }) => index !== " " && index !== "?").map(({ path }) => path);
 
 // A path whose deletion is already staged (git rm, or git rm --cached that keeps an ignored file on disk) is left as it is:
 // adding it again would track the file anew, or fail on a path that is ignored or gone.
@@ -331,8 +333,8 @@ function commitMessage(step, subject, taskType, paths, scope, keyFirst = false) 
 
 // ---------- the plan ----------
 
-function assertNothingElseStaged(root, listed) {
-  const stray = stagedPaths(root).filter((path) => !listed.includes(path));
+function assertNothingElseStaged(whole, listed) {
+  const stray = stagedIn(whole).filter((path) => !listed.includes(path));
   if (stray.length > 0) throw new CheckpointRefused(`changes outside the list are staged, so the commit would carry them: ${stray.join(", ")}`);
 }
 
@@ -392,9 +394,11 @@ const SCOPE_CHECKS = {
 // old one out would commit a copy and leave its deletion behind. Only an unstaged deletion of a tracked file that git
 // pairs with a listed new file counts, so any other deletion stays someone's work in progress. git pairs them in a
 // throwaway index, so the real index stays untouched.
-function renamedFrom(root, paths) {
-  const deleted = statusEntries(root).filter(({ index, worktree }) => index === " " && worktree === "D").map(({ path }) => path);
-  const added = statusEntries(root, paths).filter(({ index }) => index === "?" || index === "A").map(({ path }) => path);
+// whole: the status of the whole tree. paths are file paths as that status names them, so its entries for them are the
+// ones a status of those paths alone would give.
+function renamedFrom(root, paths, whole) {
+  const deleted = whole.filter(({ index, worktree }) => index === " " && worktree === "D").map(({ path }) => path);
+  const added = whole.filter(({ path, index }) => paths.includes(path) && (index === "?" || index === "A")).map(({ path }) => path);
   if (deleted.length === 0 || added.length === 0) return [];
   const scratch = mkdtempSync(join(tmpdir(), "pb-renames-"));
   try {
@@ -431,8 +435,9 @@ export function planCommit(root, artifactsDir, step, key, { alreadyCommitted = f
   if (STEPS[step].provesChange && !alreadyCommitted) assertChangeProven(step, artifact, paths);
   if (paths.length === 0) return null;
   const message = commitMessage(step, artifact.commit_subject, taskType, paths, scope, issueKeyLeads(root));
-  assertNothingElseStaged(root, listed);
-  return { paths: [...paths, ...renamedFrom(root, paths)], message };
+  const whole = statusEntries(root);
+  assertNothingElseStaged(whole, listed);
+  return { paths: [...paths, ...renamedFrom(root, paths, whole)], message };
 }
 
 // ---------- the commit ----------
@@ -456,9 +461,11 @@ function stageExactly(root, paths) {
     if (e instanceof CheckpointRefused) throw new CheckpointStopped(`the listed paths changed while the tests ran, so nothing was committed: ${e.message}`);
     throw e;
   }
-  const staged = stagedPaths(root);
+  const whole = statusEntries(root);
+  const staged = stagedIn(whole);
   const differ = [...staged.filter((path) => !paths.includes(path)), ...paths.filter((path) => !staged.includes(path))];
   if (differ.length > 0) throw new CheckpointStopped(`the staged paths are not the listed ones, so nothing was committed: ${differ.join(", ")}`);
+  return whole;
 }
 
 // LANGUAGE alone, so the words of git's own error stay English and a hook keeps the human's locale.
@@ -488,8 +495,7 @@ function retryPaths(root, before, failed) {
 export function commitPaths(root, plan, timeout = COMMIT_TIMEOUT_MS) {
   const { paths, message } = plan;
   assertNotMoved(root, plan);
-  stageExactly(root, paths);
-  const before = dirtyInWorktree(root);
+  const before = dirtyIn(stageExactly(root, paths));
   const first = tryCommit(root, message, timeout);
   const hookRetried = first.status !== 0;
   if (hookRetried) {
