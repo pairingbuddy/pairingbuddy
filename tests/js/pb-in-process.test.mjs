@@ -138,3 +138,61 @@ describe("pb in process, what the OS would give a process", () => {
     await assert.rejects(promisify(execFile)(process.execPath, ["-e", "console.error('boom'); process.exit(3)"], { encoding: "utf8" }), (e) => e.code === 3 && /boom/.test(e.stderr));
   });
 });
+
+describe("pb's hooks in process", () => {
+  const HOOK = (name) => join(ROOT, "hooks", name);
+  const payloads = (repo) => [
+    ["gate-boot.mjs", { hook_event_name: "PreToolUse", session_id: "s1", cwd: repo.dir, tool_name: "Bash", tool_input: { command: "git push origin HEAD" } }],
+    ["gate-boot.mjs", { hook_event_name: "PreToolUse", session_id: "s1", cwd: repo.dir, tool_name: "Read", tool_input: { file_path: join(repo.dir, "a.txt") } }],
+    ["stop.mjs", { hook_event_name: "Stop", session_id: "s1", cwd: repo.dir, stop_hook_active: false }],
+    ["runner-return.mjs", { hook_event_name: "PreToolUse", tool_name: "StructuredOutput", agent_type: "pairingbuddy:runner", cwd: repo.dir, session_id: "s1", tool_input: { pb_key: "k", cli_exit_code: 0, cli_output: "x" } }],
+  ];
+
+  test("each hook answers as its own process does, call after call", () => {
+    const before = inProcessCalls();
+    const [inside, real] = [makeRepo(), makeRepo()];
+    const strip = (text, dir) => String(text).replaceAll(dir, "<repo>");
+    let ran = 0;
+    for (const [[name, a], [, b]] of payloads(inside).map((p, i) => [p, payloads(real)[i]])) {
+      const got = shape(spawnSync(process.execPath, [HOOK(name)], { cwd: inside.dir, input: JSON.stringify(a), encoding: "utf8", env: env() }));
+      const want = shape(child.spawnSync(process.execPath, [HOOK(name)], { cwd: real.dir, input: JSON.stringify(b), encoding: "utf8", env: env() }));
+      assert.deepEqual({ ...got, stdout: strip(got.stdout, inside.dir), stderr: strip(got.stderr, inside.dir) }, { ...want, stdout: strip(want.stdout, real.dir), stderr: strip(want.stderr, real.dir) }, name);
+      ran += 1;
+    }
+    assert.equal(inProcessCalls(), before + ran);
+  });
+
+  test("a hook run with execFile reads what the caller writes to its stdin", async () => {
+    const { execFile } = await import("./pb-in-process.mjs");
+    const repo = makeRepo();
+    const [, payload] = payloads(repo)[0];
+    const run = (exec) => new Promise((done) => {
+      const proc = exec(process.execPath, [HOOK("gate-boot.mjs")], { cwd: repo.dir, encoding: "utf8", env: env() }, (error, stdout) => done({ code: error ? error.code : 0, stdout }));
+      proc.stdin.end(JSON.stringify(payload));
+    });
+    assert.deepEqual(await run(execFile), await run(child.execFile));
+  });
+});
+
+describe("spawn in process", () => {
+  test("a hook run with spawn emits its output, exit and close as a real child does", async () => {
+    const { spawn } = await import("./pb-in-process.mjs");
+    const repo = makeRepo();
+    const payload = { hook_event_name: "PreToolUse", session_id: "s1", cwd: repo.dir, tool_name: "Bash", tool_input: { command: "git push origin HEAD" } };
+    const run = (make) => new Promise((done, fail) => {
+      const proc = make(process.execPath, [join(ROOT, "hooks", "gate-boot.mjs")], { cwd: repo.dir, env: env(), stdio: ["pipe", "pipe", "pipe"] });
+      let stdout = "";
+      const events = [];
+      proc.stdout.on("data", (d) => (stdout += d));
+      proc.on("error", fail);
+      proc.on("exit", () => events.push("exit"));
+      proc.on("close", (code) => done({ code, stdout, events: [...events, "close"] }));
+      proc.stdin.end(JSON.stringify(payload));
+    });
+    const before = inProcessCalls();
+    const inside = await run(spawn);
+    assert.equal(inProcessCalls(), before + 1);
+    assert.deepEqual(inside, await run(child.spawn));
+    assert.match(inside.stdout, /"permissionDecision":"deny"/);
+  });
+});

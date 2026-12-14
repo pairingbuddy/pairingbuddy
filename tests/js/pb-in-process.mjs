@@ -5,14 +5,16 @@
 // goes to the real spawn: a job's own process (PB_JOB_DONE), another plugin's pb, inherited stdio, or PB_REAL_SPAWN=1 for
 // the whole run (to compare against real spawns).
 import * as childProcess from "node:child_process";
+import { EventEmitter } from "node:events";
 import { existsSync, realpathSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import { MessageChannel, receiveMessageOnPort, Worker } from "node:worker_threads";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 const CLI = realpathSync(join(ROOT, "cli", "pb.mjs"));
+const HOOKS = realpathSync(join(ROOT, "hooks"));
 const WORKER = new URL("./pb-in-process-worker.mjs", import.meta.url);
 
 let worker = null;
@@ -24,27 +26,40 @@ const pool = [];
 // How many pb calls ran in process so far (for tests of this runner).
 export const inProcessCalls = () => calls;
 
-function isThisPb(command, args, cwd) {
-  if (command !== process.execPath && command !== "node") return false;
-  if (!Array.isArray(args) || typeof args[0] !== "string") return false;
+// What a node call runs, when it is this repo's pb or one of its hooks: { script } with script null for pb, the hook's
+// path for a hook; else null.
+function targetOf(command, args, cwd) {
+  if (command !== process.execPath && command !== "node") return null;
+  if (!Array.isArray(args) || typeof args[0] !== "string") return null;
   const path = resolve(cwd, args[0]);
   try {
-    return existsSync(path) && realpathSync(path) === CLI;
+    if (!existsSync(path)) return null;
+    const real = realpathSync(path);
+    if (real === CLI) return { script: null };
+    if (dirname(real) === HOOKS && real.endsWith(".mjs")) return { script: real };
+    return null;
   } catch {
-    return false;
+    return null;
   }
 }
 
 function runsInProcess(command, args, options) {
-  if (process.env.PB_REAL_SPAWN === "1") return false;
-  const cwd = options.cwd ?? process.cwd();
-  if (!isThisPb(command, args, cwd)) return false;
-  const env = options.env ?? process.env;
-  if (typeof env.PB_JOB_DONE === "string" && env.PB_JOB_DONE !== "") return false;
-  if (env.CLAUDE_PLUGIN_ROOT !== undefined && env.CLAUDE_PLUGIN_ROOT !== ROOT) return false;
-  if (options.stdio === "inherit" || (Array.isArray(options.stdio) && options.stdio.includes("inherit"))) return false;
-  return true;
+  return inProcessTarget(command, args, options) !== null;
 }
+
+function inProcessTarget(command, args, options) {
+  if (process.env.PB_REAL_SPAWN === "1") return null;
+  const cwd = options.cwd ?? process.cwd();
+  const target = targetOf(command, args, cwd);
+  if (target === null) return null;
+  const env = options.env ?? process.env;
+  if (typeof env.PB_JOB_DONE === "string" && env.PB_JOB_DONE !== "") return null;
+  if (env.CLAUDE_PLUGIN_ROOT !== undefined && env.CLAUDE_PLUGIN_ROOT !== ROOT) return null;
+  if (options.stdio === "inherit" || (Array.isArray(options.stdio) && options.stdio.includes("inherit"))) return null;
+  return target;
+}
+
+const inputText = (input) => (input === undefined || input === null ? "" : typeof input === "string" ? input : Buffer.from(input).toString("utf8"));
 
 function newWorker(onGone) {
   const made = new Worker(WORKER, { env: { ...process.env, CLAUDE_PLUGIN_ROOT: ROOT }, stdout: false, stderr: false });
@@ -77,11 +92,11 @@ function asOutput(text, encoding) {
   return encoding === undefined || encoding === "buffer" ? Buffer.from(text, "utf8") : text;
 }
 
-function callInProcess(args, options) {
+function callInProcess(target, args, options) {
   const flag = new Int32Array(new SharedArrayBuffer(4));
   const { port1, port2 } = new MessageChannel();
   const env = { ...(options.env ?? process.env) };
-  theWorker().postMessage({ port: port2, flag, cwd: resolve(options.cwd ?? process.cwd()), env, args: args.slice(1) }, [port2]);
+  theWorker().postMessage({ port: port2, flag, cwd: resolve(options.cwd ?? process.cwd()), env, script: target.script, args: args.slice(1), input: inputText(options.input) }, [port2]);
   calls += 1;
   const waited = Atomics.wait(flag, 0, 0, options.timeout > 0 ? options.timeout : undefined);
   const answer = receiveMessageOnPort(port1)?.message;
@@ -99,14 +114,15 @@ function callInProcess(args, options) {
 }
 
 export function spawnSync(command, args = [], options = {}) {
-  if (!Array.isArray(args)) return childProcess.spawnSync(command, args, options);
-  if (!runsInProcess(command, args, options)) return childProcess.spawnSync(command, args, options);
-  return callInProcess(args, options);
+  const target = Array.isArray(args) ? inProcessTarget(command, args, options) : null;
+  if (target === null) return childProcess.spawnSync(command, args, options);
+  return callInProcess(target, args, options);
 }
 
 export function execFileSync(command, args = [], options = {}) {
-  if (!Array.isArray(args) || !runsInProcess(command, args, options)) return childProcess.execFileSync(command, args, options);
-  const run = callInProcess(args, options);
+  const target = Array.isArray(args) ? inProcessTarget(command, args, options) : null;
+  if (target === null) return childProcess.execFileSync(command, args, options);
+  const run = callInProcess(target, args, options);
   if (run.error !== undefined || run.status !== 0) {
     const error = run.error ?? new Error(`Command failed: ${command} ${args.join(" ")}\n${String(run.stderr)}`);
     Object.assign(error, { status: run.status, signal: run.signal, stdout: run.stdout, stderr: run.stderr, output: run.output });
@@ -115,14 +131,8 @@ export function execFileSync(command, args = [], options = {}) {
   return run.stdout;
 }
 
-// execFile with a callback: the call goes to a pool worker and the callback gets what node's would. The returned object
-// stands in for the child process, which does not exist.
-export function execFile(command, ...rest) {
-  const callback = typeof rest[rest.length - 1] === "function" ? rest[rest.length - 1] : null;
-  const args = Array.isArray(rest[0]) ? rest[0] : [];
-  const options = rest.find((r, i) => i > 0 || !Array.isArray(r)) ?? {};
-  const opts = typeof options === "object" && options !== null && typeof options !== "function" ? options : {};
-  if (callback === null || !runsInProcess(command, args, opts)) return childProcess.execFile(command, ...rest);
+// An async call on a pool worker: onDone(status, stdout, stderr, killed). timeout ends it as node's would.
+function dispatchAsync(target, args, opts, input, onDone) {
   const slot = poolWorker();
   const { port1, port2 } = new MessageChannel();
   slot.waiting += 1;
@@ -132,11 +142,7 @@ export function execFile(command, ...rest) {
     slot.waiting -= 1;
     clearTimeout(timer);
     port1.close();
-    const out = asOutput(stdout, opts.encoding);
-    const err = asOutput(stderr, opts.encoding);
-    if (status === 0 && !killed) return callback(null, out, err);
-    const error = Object.assign(new Error(`Command failed: ${command} ${args.join(" ")}\n${stderr}`), { code: killed ? null : status, killed, signal: killed ? "SIGTERM" : null, cmd: `${command} ${args.join(" ")}` });
-    return callback(error, out, err);
+    onDone(status, stdout, stderr, killed);
   };
   port1.on("message", ({ status, stdout, stderr }) => finish(status, stdout, stderr));
   if (opts.timeout > 0) {
@@ -145,8 +151,75 @@ export function execFile(command, ...rest) {
       finish(null, "", "", true);
     }, opts.timeout);
   }
-  slot.worker.postMessage({ port: port2, flag: null, cwd: resolve(opts.cwd ?? process.cwd()), env: { ...(opts.env ?? process.env) }, args: args.slice(1) }, [port2]);
-  return { pid: 0, stdin: null, stdout: null, stderr: null, on() {}, once() {}, kill() {} };
+  slot.worker.postMessage({ port: port2, flag: null, cwd: resolve(opts.cwd ?? process.cwd()), env: { ...(opts.env ?? process.env) }, script: target.script, args: args.slice(1), input }, [port2]);
+}
+
+// The stdin of a call that does not exist: pb reads none, so it starts at once; a hook reads all of it, so it starts
+// when the caller ends stdin.
+function fakeStdin(target, start) {
+  if (target.script === null) {
+    start("");
+    return null;
+  }
+  let input = "";
+  const stdin = new EventEmitter();
+  stdin.write = (chunk) => {
+    input += inputText(chunk);
+    return true;
+  };
+  stdin.end = (chunk) => {
+    if (chunk !== undefined && typeof chunk !== "function") input += inputText(chunk);
+    start(input);
+    return stdin;
+  };
+  return stdin;
+}
+
+// execFile with a callback: the call goes to a pool worker and the callback gets what node's would. The returned object
+// stands in for the child process, which does not exist.
+export function execFile(command, ...rest) {
+  const callback = typeof rest[rest.length - 1] === "function" ? rest[rest.length - 1] : null;
+  const args = Array.isArray(rest[0]) ? rest[0] : [];
+  const options = rest.find((r, i) => i > 0 || !Array.isArray(r)) ?? {};
+  const opts = typeof options === "object" && options !== null && typeof options !== "function" ? options : {};
+  const target = callback === null ? null : inProcessTarget(command, args, opts);
+  if (target === null) return childProcess.execFile(command, ...rest);
+  const done = (status, stdout, stderr, killed) => {
+    const out = asOutput(stdout, opts.encoding);
+    const err = asOutput(stderr, opts.encoding);
+    if (status === 0 && !killed) return callback(null, out, err);
+    const error = Object.assign(new Error(`Command failed: ${command} ${args.join(" ")}\n${stderr}`), { code: killed ? null : status, killed, signal: killed ? "SIGTERM" : null, cmd: `${command} ${args.join(" ")}` });
+    return callback(error, out, err);
+  };
+  const stdin = fakeStdin(target, (input) => dispatchAsync(target, args, opts, input, done));
+  return { pid: 0, stdin, stdout: null, stderr: null, on() {}, once() {}, kill() {} };
+}
+
+const allPipes = (stdio) => stdio === undefined || stdio === "pipe" || (Array.isArray(stdio) && stdio.length <= 3 && stdio.every((s) => s === "pipe" || s === undefined));
+
+// spawn with piped stdio: a stand-in child that emits data, exit and close as node's would.
+export function spawn(command, args = [], options = {}) {
+  const opts = Array.isArray(args) ? options ?? {} : args ?? {};
+  const target = Array.isArray(args) && allPipes(opts.stdio) && !opts.detached ? inProcessTarget(command, args, opts) : null;
+  if (target === null) return childProcess.spawn(command, args, options);
+  const proc = new EventEmitter();
+  const stream = () => Object.assign(new EventEmitter(), { setEncoding() {}, pipe() {}, resume() {} });
+  proc.stdout = stream();
+  proc.stderr = stream();
+  proc.pid = 0;
+  proc.kill = () => false;
+  proc.exitCode = null;
+  const done = (status, stdout, stderr, killed) => {
+    if (stdout !== "") proc.stdout.emit("data", Buffer.from(stdout, "utf8"));
+    if (stderr !== "") proc.stderr.emit("data", Buffer.from(stderr, "utf8"));
+    proc.stdout.emit("end");
+    proc.stderr.emit("end");
+    proc.exitCode = killed ? null : status;
+    proc.emit("exit", proc.exitCode, killed ? "SIGTERM" : null);
+    proc.emit("close", proc.exitCode, killed ? "SIGTERM" : null);
+  };
+  proc.stdin = fakeStdin(target, (input) => setImmediate(() => dispatchAsync(target, args, opts, input, done)));
+  return proc;
 }
 
 // util.promisify(execFile) as node's: { stdout, stderr }, or an error carrying them.
@@ -157,4 +230,4 @@ execFile[promisify.custom] = (command, args = [], options = {}) => {
   });
 };
 
-export const { spawn, exec, execSync, fork } = childProcess;
+export const { exec, execSync, fork } = childProcess;
