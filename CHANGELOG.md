@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Failure handling is one pure pattern, `shared-node/auto-route.mjs`, that every path composes: it classifies a run's hold, routes it, judges loops and dead stages, says when pb takes its own failure up again, and tells the Stop hook and the gate whether work can move. `pb status`, `pb unit switch`, parking, the loop guard, the liveness check and both hooks read it instead of their own copies. A structural test fails when a stage, hook, verb or view builds a hold, compares a cap or decides "work can move" on its own, and every chaos and audit failure is now a unit test of the pattern. Behaviour is unchanged.
+
 ### Added
 
 - A test runner's `full_env` in `.pairingbuddy/test-config.json`: environment variables set only on the full suite a task ends and publishes on (`pb test --full`, the baseline, the mend and rebase runs), never on the suite pb runs at each step's commit. A project uses it to keep its slowest tests out of every step. Full is the default tier, so a run that forgets the tier runs more, never less. pb's own whole-run tests (soak, chaos, the stop-family matrices, the real mod runner check) now run only with `PB_SLOW=1`, which this repo's config sets there, and a structural test fails if the step suite could stand where task end or publish look for the full one.

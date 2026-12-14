@@ -325,8 +325,9 @@ async function autoQuestionDenial(payload, cwd, sessionRoot) {
   // included, so a question is denied exactly where a turn's end would be.
   const { readAutoRun } = await import("../shared-node/auto-read.mjs");
   const run = readAutoRun(PLUGIN, root, payload.session_id);
-  if (run.action === null || run.action === undefined || run.running || run.humanHolds === true) return null;
-  if (run.owner !== null && run.owner !== undefined && run.owner !== payload.session_id) return null;
+  // The one failure pattern's rule (shared-node/auto-route.mjs workCanMove), the Stop hook's own.
+  const { workCanMove } = await import("../shared-node/auto-route.mjs");
+  if (!workCanMove(run, payload.session_id)) return null;
   return `Under auto, pb never asks the human while work can move: nothing is asked. Set a doubt aside with pb question add --text '<your question, with no single quote>' and go on. Do this instead: ${run.action}`;
 }
 

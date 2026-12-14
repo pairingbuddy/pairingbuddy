@@ -18,10 +18,10 @@ import { unitStatusRunning } from "./unit-status-mark.mjs";
 import { unitReadyToPublish } from "./next-unit.mjs";
 import { unitEndRoute } from "./unit-end.mjs";
 import { parkingAction } from "./park-route.mjs";
-import { AUTO_CLEARS, RETRY, STOP_ROUTES, autoDecide } from "./auto-route.mjs";
+import { AUTO_CLEARS, STAGE_SILENT_MS, autoDecide, forcedPark, holdFrom, isSelfFault, isWeighed } from "./auto-route.mjs";
 import { loopHold } from "./auto-loop.mjs";
 import { parkedEntries } from "./parked.mjs";
-import { STAGE_SILENT_MS, stageSilent } from "./stage-liveness.mjs";
+import { stageSilent } from "./stage-liveness.mjs";
 
 const STAGE_SILENT_MINUTES = Math.round(STAGE_SILENT_MS / 60_000);
 
@@ -232,45 +232,34 @@ export function readRun(pluginRoot, root, { auto = false } = {}) {
 
 // ---------- under auto ----------
 
-// The hold a run is in when only the human would move it, in the words the queue shows, or null.
+// The hold a run is in when only the human would move it, in the words the queue shows, or null: the facts read here,
+// classified by the one failure pattern (shared-node/auto-route.mjs holdFrom).
 function holdOf(contract, ledger, root, pluginRoot) {
-  if (ledger.crashed !== undefined) return { kind: "crash", why: ledger.stop.detail };
-  if (stageSilent(ledger)) return { kind: "dead-stage", why: `the workflow of ${plainName(ledger.stage.name) ?? ledger.stage.name} ended without finishing or stopping` };
-  if (ledger.needsHuman?.wait === GO_ON_WAIT) return { kind: "human-stopped-question", why: `the human stopped the run at ${plainGate(ledger.needsHuman.gate)}` };
   const answered = answeredGate(gatesFor(contract, ledger.taskType), ledger);
-  if (answered?.answer === "stop") return { kind: "answered-stop", why: `the human answered stop at ${plainGate(answered.name)}` };
-  if (answered !== undefined) return { kind: "answered-gate", why: `it waits for the human's line at ${plainGate(answered.name)}` };
-  if (ledger.stop !== null) return { kind: "stop", code: ledger.stop.code, why: `its run stopped: ${ledger.stop.why ?? ledger.stop.reason}` };
-  if (ledger.needsHuman !== null) return { kind: "gate", why: `it waits for the human at ${plainGate(ledger.needsHuman.gate)}: ${ledger.needsHuman.reason ?? ""}`.replace(/: $/, "") };
-  if (humanLineAction(ledger, root) !== undefined) return { kind: "human-line", why: "pb handed the human a line only they type" };
-  const refusal = repeatedRefusal(nextAction(contract, ledger, root, pluginRoot), root);
-  if (refusal !== undefined) return { kind: "refused", why: `pb ${refusal.verb ?? "refused a step"} refused: ${String(refusal.message ?? refusal.reason ?? "").slice(0, 300)}` };
-  return null;
+  return holdFrom({
+    crashed: ledger.crashed,
+    crashDetail: ledger.stop?.detail,
+    silentStage: stageSilent(ledger) ? (plainName(ledger.stage.name) ?? ledger.stage.name) : null,
+    goOnGate: ledger.needsHuman?.wait === GO_ON_WAIT ? plainGate(ledger.needsHuman.gate) : null,
+    answered: answered === undefined ? undefined : { answer: answered.answer, gate: plainGate(answered.name) },
+    held: ledger.stop === null ? null : { code: ledger.stop.code, text: ledger.stop.why ?? ledger.stop.reason },
+    needsHuman: ledger.needsHuman === null ? null : { gate: plainGate(ledger.needsHuman.gate), reason: ledger.needsHuman.reason },
+    humanLine: humanLineAction(ledger, root) !== undefined,
+    refusal: () => repeatedRefusal(nextAction(contract, ledger, root, pluginRoot), root),
+  });
 }
-
-// The holds the parking rule reads from the ledger itself (shared-node/park-route.mjs waitOf).
-const SEEN_HOLDS = new Set(["stop", "gate"]);
 
 // The hold a run under auto is in and what its route decides, or null when the normal next action stands.
 function autoVerdict(humanHeld, contract, ledger, root, pluginRoot) {
   const loop = loopHold(root);
-  // A stop or a crash is weighed even when the parking rule would set the unit aside at once: one pb can rerun is rerun
-  // first, so a single failed step never parks a unit for the night.
-  const weighed = ledger !== null && (humanHeld || ledger.stop !== null || ledger.crashed !== undefined || stageSilent(ledger));
+  const weighed = isWeighed({ hasLedger: ledger !== null, humanHeld, stopped: ledger?.stop != null, crashed: ledger?.crashed !== undefined, silent: ledger !== null && stageSilent(ledger) });
   const hold = loop ?? (weighed ? holdOf(contract, ledger, root, pluginRoot) : null);
   if (hold === null) return null;
   const stage = ledger?.stage?.name || "-";
   const clears = ledger?.stopsCleared?.[stage] ?? 0;
-  // A stop or a gate the parking rule sees on its own, as a decision or as a publish waiting for its approval; every other
-  // hold is set aside as a decision it would not see.
-  const forced = SEEN_HOLDS.has(hold.kind) ? null : { kind: "decision", why: hold.why };
-  const parked = parkedAction(root, ledger, forced);
+  const parked = parkedAction(root, ledger, forcedPark(hold));
   return { hold, clears, parked, decided: autoDecide({ hold, clears, park: parked?.do === "park" ? "park" : null }) };
 }
-
-// The holds that are pb's own failure, not a question for the human: pb tries the unit again on its own later
-// (shared-node/parked.mjs AUTO_RETRIES) before the human is asked.
-const isSelfFault = (hold) => ["crash", "dead-stage", "loop", "refused"].includes(hold.kind) || (hold.kind === "stop" && STOP_ROUTES[hold.code] === RETRY);
 
 // What pb unit park sets the open unit aside as under auto: forced is { kind: "decision", why } when the route is to park it
 // on a hold the parking rule would not see on its own (a crash, a refusal, a loop), else null; selfFault says the hold is
@@ -283,7 +272,7 @@ export function autoParkInfo(pluginRoot, root) {
     const contract = ledger === null ? null : loadStages(pluginRoot);
     const verdict = autoVerdict(true, contract, ledger, root, pluginRoot);
     if (verdict === null) return null;
-    const forced = verdict.decided?.do === "park" && !SEEN_HOLDS.has(verdict.hold.kind) ? { kind: "decision", why: verdict.hold.why } : null;
+    const forced = verdict.decided?.do === "park" ? forcedPark(verdict.hold) : null;
     return { forced, selfFault: isSelfFault(verdict.hold), why: verdict.hold.why };
   } catch {
     return null;

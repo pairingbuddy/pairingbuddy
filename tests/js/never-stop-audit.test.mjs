@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 
 import { readLedger, updateLedger, writeLedger } from "../../shared-node/ledger.mjs";
 import { HOLD_ROUTES, RETRY, routeOf } from "../../shared-node/auto-route.mjs";
-import { STAGE_SILENT_MS } from "../../shared-node/stage-liveness.mjs";
+import { STAGE_SILENT_MS } from "../../shared-node/auto-route.mjs";
 import { stateFingerprint } from "../../shared-node/auto-loop.mjs";
 import { sha256 } from "./tap-fixture.mjs";
 import { pbJson } from "./pb-json.mjs";
@@ -373,7 +373,8 @@ test("a unit pb set aside for its own failure is tried again on its own, but onl
 });
 
 test("pb's own failure is tried again a set number of times, then it is the human's decision", async () => {
-  const { entryFacts, AUTO_RETRIES } = await import("../../shared-node/parked.mjs");
+  const { entryFacts } = await import("../../shared-node/parked.mjs");
+  const { AUTO_RETRIES } = await import("../../shared-node/auto-route.mjs");
   const repo = makeRepo();
   const entry = (autoRetries) => ({ id: "x", unit: "Export", kind: "decision", held: true, selfFault: true, autoRetries });
 
