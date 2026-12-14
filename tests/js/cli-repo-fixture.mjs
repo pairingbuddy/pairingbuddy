@@ -4,7 +4,7 @@ import "./isolated-tmpdir.mjs";
 import { after } from "node:test";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { constants, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -37,13 +37,18 @@ const NO_HOME = makeDir("pb-no-home-");
 
 export const env = (extra = {}) => ({ ...process.env, ...ISOLATED_GIT, HOME: NO_HOME, XDG_CONFIG_HOME: NO_HOME, CLAUDE_PLUGIN_ROOT: ROOT, CLAUDE_CODE_ENTRYPOINT: "cli", PAIRINGBUDDY_SOLO: "", ...extra });
 
-// openTask: false leaves the repo with no task in flight, so `pb run open` starts from a fresh repo.
-// remote: true gives the repo a local bare origin with its default branch "main" pushed and refs/remotes/origin/HEAD set;
-// configGlobs writes .pairingbuddy/git-config.json with those config_globs; left out, there is no such file.
-// .pairingbuddy/ is git-ignored there, so only real changes make the tree dirty. The bare repo's path is returned as remoteDir.
-export function makeRepo({ ledger = {}, openTask = true, remote = false, configGlobs } = {}) {
-  const dir = makeDir("pb-stop-code-");
-  const remoteDir = remote ? makeDir("pb-remote-") : null;
+// The seed repo, with or without a bare origin: built with git once per test process, then copied by every makeRepo, so
+// a test file pays for git init once. The seed holds only git's part; the .pairingbuddy/ files are each call's own.
+const seeds = new Map();
+
+function seedRepo(remote) {
+  if (!seeds.has(remote)) seeds.set(remote, buildSeed(remote));
+  return seeds.get(remote);
+}
+
+function buildSeed(remote) {
+  const dir = makeDir("pb-seed-");
+  const remoteDir = remote ? makeDir("pb-seed-remote-") : null;
   const git = (...args) => execFileSync("git", args, { cwd: dir, env: env(), stdio: "ignore" });
   git("init", "-q", "-b", remote ? "main" : "feature");
   git("config", "user.name", "Test");
@@ -61,6 +66,61 @@ export function makeRepo({ ledger = {}, openTask = true, remote = false, configG
     git("push", "-q", "-u", "origin", "main");
     git("remote", "set-head", "origin", "main");
   }
+  return { dir, remoteDir };
+}
+
+// A copy of a repo and its bare remote in new temp dirs. Every text file outside git's object store that names the old
+// paths (the origin url in .git/config, pb's records of the remote) names the copy's instead.
+export function copyDirs(from) {
+  const dir = makeDir("pb-stop-code-");
+  cpSync(from.dir, dir, { recursive: true, mode: constants.COPYFILE_FICLONE });
+  const remoteDir = from.remoteDir === null ? null : makeDir("pb-remote-");
+  if (remoteDir !== null) cpSync(from.remoteDir, remoteDir, { recursive: true, mode: constants.COPYFILE_FICLONE });
+  renamePaths(dir, [[from.dir, dir], ...(remoteDir === null ? [] : [[from.remoteDir, remoteDir]])]);
+  return { dir, remoteDir };
+}
+
+// A fixture builder that runs once per option set in a test process; every call returns a copy of what it built. The
+// built value holds its repo as `repo` (a makeRepo value); any string in the value that names a path in the built repo or
+// its remote names the copy's instead.
+export function builtOnce(build) {
+  const built = new Map();
+  return (options = {}) => {
+    const key = JSON.stringify(options);
+    if (!built.has(key)) built.set(key, build(options));
+    const value = built.get(key);
+    const { dir, remoteDir } = copyDirs(value.repo);
+    const renames = [[value.repo.dir, dir], ...(remoteDir === null ? [] : [[value.repo.remoteDir, remoteDir]])];
+    const repo = { ...renamedStrings(value.repo, renames), dir, remoteDir, ledger: () => readLedger(join(dir, ".pairingbuddy", "run", "task", "ledger.json")) };
+    return { ...renamedStrings({ ...value, repo: null }, renames), repo };
+  };
+}
+
+function renamedStrings(value, renames) {
+  if (typeof value === "string") return renames.reduce((current, [from, to]) => current.replaceAll(from, to), value);
+  if (Array.isArray(value)) return value.map((item) => renamedStrings(item, renames));
+  if (value === null || typeof value !== "object") return value;
+  return Object.fromEntries(Object.entries(value).filter(([, item]) => typeof item !== "function").map(([name, item]) => [name, renamedStrings(item, renames)]));
+}
+
+function renamePaths(dir, renames) {
+  for (const name of readdirSync(dir, { recursive: true })) {
+    if (name.startsWith(join(".git", "objects"))) continue;
+    const path = join(dir, name);
+    if (!statSync(path).isFile()) continue;
+    const text = readFileSync(path, "utf8");
+    if (text.includes("\0")) continue;
+    const renamed = renames.reduce((current, [from, to]) => current.replaceAll(from, to), text);
+    if (renamed !== text) writeFileSync(path, renamed);
+  }
+}
+
+// openTask: false leaves the repo with no task in flight, so `pb run open` starts from a fresh repo.
+// remote: true gives the repo a local bare origin with its default branch "main" pushed and refs/remotes/origin/HEAD set;
+// configGlobs writes .pairingbuddy/git-config.json with those config_globs; left out, there is no such file.
+// .pairingbuddy/ is git-ignored there, so only real changes make the tree dirty. The bare repo's path is returned as remoteDir.
+export function makeRepo({ ledger = {}, openTask = true, remote = false, configGlobs } = {}) {
+  const { dir, remoteDir } = copyDirs(seedRepo(remote));
   const taskDir = join(dir, ".pairingbuddy", "run", "task");
   mkdirSync(join(taskDir, "artifacts"), { recursive: true });
   writeFileSync(join(dir, ".pairingbuddy", "run", ".gitignore"), "*\n");

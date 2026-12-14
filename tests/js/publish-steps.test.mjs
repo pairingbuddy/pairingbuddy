@@ -3,7 +3,7 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 
 import { newTaskRecord } from "../../shared-node/unit.mjs";
-import { NO_COMMITS_REASON, rewrittenBranch, isSpikeTask, PR_URL, branchShapeProblem, evidenceRefusals, foreignPrReason, publishSteps, pushArgv, unitHasLensRecords, unitRefPrefix } from "../../shared-node/publish.mjs";
+import { NO_COMMITS_REASON, rewrittenBranch, isSpikeTask, PR_URL, branchShapeProblem, evidenceRefusals, foreignPrReason, prCreateArgv, publishSteps, pushArgv, targetBranch, unitHasLensRecords, unitRefPrefix } from "../../shared-node/publish.mjs";
 
 const HEAD = "a".repeat(40);
 const OLD = "b".repeat(40);
@@ -177,7 +177,7 @@ describe("argv helpers", () => {
   });
 
   test("branchShapeProblem refuses flags, forced and split refspecs, and empty names", () => {
-    for (const bad of ["--force", "-x", "+main", "a:b", "", undefined]) assert.notEqual(branchShapeProblem(bad), null, JSON.stringify(bad));
+    for (const bad of ["--force", "--mirror", "-x", "+main", "+feat/x", "a:b", "feat/x:main", "feat/x:refs/pairingbuddy/a", "", undefined]) assert.notEqual(branchShapeProblem(bad), null, JSON.stringify(bad));
     assert.equal(branchShapeProblem("feat/x-1"), null);
   });
 
@@ -370,3 +370,85 @@ describe("publishSteps: a pure rebase of a published branch", () => {
   });
 });
 
+
+// The rule cases publish.test.mjs used to run through the CLI over a real repo, one per refusal. The CLI keeps one wiring
+// test per refusal family (publish.test.mjs: the dirty tree, the stale suite sent back, the approval bound to HEAD, a stop).
+describe("publish-evidence-refusals (the rules, with no repo)", () => {
+  test("refuses-unit-without-task-records-when-no-plan", () => {
+    const reasons = evidenceRefusals(facts({ unit: { ...facts().unit, tasks: [] }, planBoxes: null }));
+
+    assert.ok(reasons.includes("the unit has no task records"), reasons.join("|"));
+  });
+
+  test("refuses-task-without-safety-net-finished", () => {
+    const unit = { ...facts().unit, tasks: [task(), task({ title: "Task B", stages: ["code-config"] })] };
+
+    const reasons = evidenceRefusals(facts({ unit }));
+
+    assert.deepEqual(reasons, ["code-safety-net did not finish for Task B"]);
+  });
+
+  test("refuses-task-with-invalid-gate-source", () => {
+    const unit = { ...facts().unit, tasks: [task({ gateSources: { "G:task-end": "auto", "G:tests": "whatever" } })] };
+
+    const reasons = evidenceRefusals(facts({ unit }));
+
+    assert.deepEqual(reasons, ['invalid gate sources: G:tests from Task A has source "whatever"']);
+  });
+
+  test("refuses-last-task-full-suite-missing-or-red: missing is sent back to the draft once, then the human's; red is the code's", () => {
+    const missing = { ...facts().unit, tasks: [task({ fullSuite: undefined })] };
+    const red = { ...facts().unit, tasks: [task({ fullSuite: { passed: false, head: HEAD } })] };
+
+    const [sentBack] = evidenceRefusals(facts({ unit: missing, suiteSendBack: true }));
+    const [human] = evidenceRefusals(facts({ unit: missing }));
+    const [failed] = evidenceRefusals(facts({ unit: red }));
+
+    assert.match(sentBack, /no full-suite result at HEAD.*sent back to the "write the pull request" step/);
+    assert.doesNotMatch(sentBack, /pb test --full/, "the session needs no human for the first rerun");
+    assert.match(human, /no full-suite result at HEAD.*pb test --full/);
+    assert.match(failed, /full suite failed at HEAD aaaaaaa; a new task of the unit fixes the code.*pb test --full/);
+  });
+
+  test("refuses-full-suite-head-not-current: the refusal names the recorded SHA and the current HEAD", () => {
+    const unit = { ...facts().unit, tasks: [task({ fullSuite: { passed: true, head: OLD } })] };
+
+    const [reason] = evidenceRefusals(facts({ unit }));
+
+    assert.match(reason, /passed at bbbbbbb but HEAD is aaaaaaa/);
+  });
+
+  test("refuses-open-blocking-finding", () => {
+    const unit = { ...facts().unit, tasks: [task({ blocking: ["unescaped-sql-in-export"] })] };
+
+    assert.deepEqual(evidenceRefusals(facts({ unit })), ["blocking findings are open: unescaped-sql-in-export"]);
+  });
+
+  test("refuses-after-stop: the stop reason is quoted, alone", () => {
+    const plan = publishSteps(facts({ runStop: { reason: "the build keeps failing on CI parity" } }));
+
+    assert.deepEqual(plan.refusals, ["the run stopped: the build keeps failing on CI parity"]);
+  });
+});
+
+describe("publish-target-base and labels (the rules, with no repo)", () => {
+  test("targets-unit-base-when-unset, and the configured base when set", () => {
+    assert.equal(targetBranch({ pr: { base_branch: null } }, { base: "main" }), "main");
+    assert.equal(targetBranch({}, { base: "main" }), "main");
+    assert.equal(targetBranch({ pr: { base_branch: "integration" } }, { base: "main" }), "integration");
+  });
+
+  test("labels-passed-through-unchanged: each label verbatim, in order; none, no --label", () => {
+    const argv = (labels) => prCreateArgv({ title: "t", bodyFile: "b", base: "main", branch: "feat/x", labels, policyMode: "default" });
+
+    assert.deepEqual(argv(["Needs Review", "area:cli", "z"]).slice(-6), ["--label", "Needs Review", "--label", "area:cli", "--label", "z"]);
+    assert.equal(argv([]).includes("--label"), false);
+  });
+
+  test("ready-pr-without-draft-flag-when-policy-not-auto, --draft under auto", () => {
+    const argv = (policyMode) => prCreateArgv({ title: "t", bodyFile: "b", base: "main", branch: "feat/x", policyMode });
+
+    assert.equal(argv("default").includes("--draft"), false);
+    assert.equal(argv("auto").filter((arg) => arg === "--draft").length, 1);
+  });
+});

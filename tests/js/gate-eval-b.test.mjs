@@ -171,7 +171,15 @@ const SECOND = "second-stage";
 const G_FIRST = "G:first";
 const G_SECOND = "G:second";
 
+// One copy per contract shape for the whole file: no test writes into the plugin, and copying the plugin's code is the
+// slow part of setting a repo up.
+const plugins = new Map();
 function makePlugin({ secondClass = "continue" } = {}) {
+  if (!plugins.has(secondClass)) plugins.set(secondClass, buildPlugin(secondClass));
+  return plugins.get(secondClass);
+}
+
+function buildPlugin(secondClass) {
   const dir = makeDir("gate-eval-plugin-");
   for (const part of ["cli", "hooks", "shared-node", "contracts"]) cpSync(join(ROOT, part), join(dir, part), { recursive: true });
   mkdirSync(join(dir, "workflows"));
