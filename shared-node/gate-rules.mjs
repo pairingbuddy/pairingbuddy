@@ -6,7 +6,7 @@ import { basename, dirname, join, resolve, sep } from "node:path";
 
 import { withoutCall } from "./call-results.mjs";
 import { isCheckpointCall, isKey, keyFitsStep, parseRollbackArgs } from "./checkpoint.mjs";
-import { parseKey } from "./keys.mjs";
+import { KEY_TOKEN, parseKey } from "./keys.mjs";
 import { answeredGate, blockingGate, gatesFor, isGateQuestionCall, pendingQuestion } from "./gates.mjs";
 import { LedgerShaMismatch, ownerAgeMs, readLedger, updateLedger } from "./ledger.mjs";
 import { d17Denial } from "./d17.mjs";
@@ -31,7 +31,12 @@ const RUNNER_AGENT = `${PREFIX}runner`;
 const PB_COMMAND = `node ${shellWord(join(PLUGIN_ROOT, "cli", "pb.mjs"))}`;
 // Each stop reason is spelled out, and a bare `stage stop` is not on the list.
 const STAGE_STOPS = Object.keys(STAGE_STOP_REASONS).map((reason) => `stage stop ${reason}`);
-const RUNNER_COMMANDS = [...VERB_CLASSES.runner.filter((verb) => !["stage stop", "tdd carry"].includes(verb)), ...STAGE_STOPS, "test --full", "test --baseline"].map((args) => `${PB_COMMAND} ${args}`);
+// A runner verb that no stage runs bare is allowed only in the shapes below, never as the bare word: a stage hands the
+// runner exactly these forms (tests/js/runner-command-forms.test.mjs reads them from the stages).
+const RUNNER_VERBS_WITH_ARGS = ["test", "checkpoint", "stage stop", "tdd carry", "tdd skip", "artifact check", "rollback"];
+const RUNNER_COMMANDS = [...VERB_CLASSES.runner.filter((verb) => !RUNNER_VERBS_WITH_ARGS.includes(verb)), ...STAGE_STOPS, "test --full", "test --baseline"].map((args) => `${PB_COMMAND} ${args}`);
+// The commands that take one test id, checked as pb checks it (KEY_TOKEN), so a word with shell syntax never matches.
+const ONE_TEST_ID_STARTS = ["tdd skip ", "snapshot --cycle "].map((args) => `${PB_COMMAND} ${args}`);
 const CHECKPOINT_START = `${PB_COMMAND} checkpoint --step `;
 const ROLLBACK_START = `${PB_COMMAND} rollback `;
 const ARTIFACT_CHECK_START = `${PB_COMMAND} artifact check `;
@@ -503,6 +508,8 @@ function isCheckpointCommand(command) {
 
 const isArtifactCheckCommand = (command) => command.startsWith(ARTIFACT_CHECK_START) && isKey(command.slice(ARTIFACT_CHECK_START.length));
 
+const isOneTestIdCommand = (command) => ONE_TEST_ID_STARTS.some((start) => command.startsWith(start) && KEY_TOKEN.test(command.slice(start.length)));
+
 // pb tdd carry names the test list key it writes; a parsed key leaves no shell syntax to expand.
 const TDD_CARRY_START = `${PB_COMMAND} tdd carry `;
 function isTddCarryCommand(command) {
@@ -522,7 +529,7 @@ function isRollbackCommand(command) {
 function isRunnerCommand({ tool_name: tool, agent_type: agentType, tool_input: toolInput }) {
   if (tool !== "Bash" || agentType !== RUNNER_AGENT || typeof toolInput?.command !== "string") return false;
   const command = withoutCall(toolInput.command);
-  return RUNNER_COMMANDS.includes(command) || isCheckpointCommand(command) || isArtifactCheckCommand(command) || isTddCarryCommand(command) || isRollbackCommand(command);
+  return RUNNER_COMMANDS.includes(command) || isOneTestIdCommand(command) || isCheckpointCommand(command) || isArtifactCheckCommand(command) || isTddCarryCommand(command) || isRollbackCommand(command);
 }
 
 // The main verbs that push or edit a pull request keep their permission prompt, so the human sees the one call that reaches out.

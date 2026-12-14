@@ -28,9 +28,17 @@ const RUNNER_VERBS = ["test", "checkpoint", "stage finish", "stage stop", "stage
 const MAIN_VERBS = ["unit open", "unit fix", "unit status", "unit rebase", "unit park", "unit switch", "run open", "stage report", "stage fail", "stage release", "gate eval", "task end", "spike setup", "plan next", "question settle", "question add", "config propose", "checks", "final-check", "guidance record", "publish", "pr refresh", "status", "git doctor"];
 const HUMAN_VERBS = ["human approve", "human watch", "human parked", "human abandon", "human approve-config", "human accept", "human adopt", "human answer", "human reopen", "human cut-test", "human config", "human leak", "human task", "human allow-folder"];
 
-// Rows of the class matrix. A human row carries an argument because the real calls have one, and so does stage stop,
-// which is allowed only with its reason.
-const RUNNER_LINES = { "stage stop": "stage stop agent-budget", "tdd carry": "tdd carry code-tdd.create-test-placeholders.-.r1.a2" };
+// Rows of the class matrix. A human row carries an argument because the real calls have one, and so does each runner verb
+// a stage never runs bare: the gate allows it only in the form a stage emits (runner-command-forms.test.mjs).
+const RUNNER_LINES = {
+  test: "test --full",
+  checkpoint: "checkpoint --step red --from code-tdd.implement-tests.t1.r1.a1",
+  "stage stop": "stage stop agent-budget",
+  "tdd carry": "tdd carry code-tdd.create-test-placeholders.-.r1.a2",
+  "tdd skip": "tdd skip t1",
+  "artifact check": "artifact check code-tdd.implement-tests.t1.r1.a1",
+  rollback: "rollback --from code-safety-net.fix.g1.r2.a1",
+};
 const VERB_ROWS = [
   ...RUNNER_VERBS.map((verb) => ({ verb, line: RUNNER_LINES[verb] ?? verb, verbClass: "runner" })),
   ...MAIN_VERBS.map((verb) => ({ verb, line: verb, verbClass: "main" })),

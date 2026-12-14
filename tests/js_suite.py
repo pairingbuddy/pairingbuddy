@@ -140,6 +140,7 @@ JS_TEST_FILES = [
     "tests/js/sequencing-tasks-skill.test.mjs",
     "tests/js/refactor-scope-contracts.test.mjs",
     "tests/js/refactor-step-checkpoint.test.mjs",
+    "tests/js/runner-command-forms.test.mjs",
     "tests/js/refactoring-flip.test.mjs",
     "tests/js/lenses-contract.test.mjs",
     "tests/js/light-review.test.mjs",
