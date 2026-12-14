@@ -1,6 +1,6 @@
 // A scratch repo driven by the built code-tdd stage and the real pb CLI: the agents are stand-ins that write files and
 // their returns, and the runner runs each pb command for real. Shared by the live-path tests and the stop-family matrix.
-import { execFile, execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "./pb-in-process.mjs";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

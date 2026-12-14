@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 
 import { blockOf, runScript } from "./harness.mjs";
 import { makeRepo, removeTempDirs, git } from "./real-cli-repo.mjs";
-import { execFileSync } from "node:child_process";
+import { execFileSync } from "./pb-in-process.mjs";
 import { join } from "node:path";
 import { fileURLToPath as toPath } from "node:url";
 

@@ -7,7 +7,7 @@ import { NEAREST_TOTAL_CAP, PIECE_MAX_BYTES, PIECE_MAX_LINES, namedFiles, neares
 import { buildKey } from "../../shared-node/keys.mjs";
 import { classOf } from "../../shared-node/verbs.mjs";
 import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
-import { execFileSync } from "node:child_process";
+import { execFileSync } from "./pb-in-process.mjs";
 import { join } from "node:path";
 import { makeRepo, pb, env } from "./cli-repo-fixture.mjs";
 import { pbJson } from "./pb-json.mjs";

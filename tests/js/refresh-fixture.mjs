@@ -1,6 +1,6 @@
 // A repo for the tests of pb pr refresh: a feature branch two commits past main (which origin also has), no unit and no
 // run open, and a recording gh whose `gh pr view` reports an open PR from that branch whose head is local HEAD.
-import { execFileSync } from "node:child_process";
+import { execFileSync } from "./pb-in-process.mjs";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 

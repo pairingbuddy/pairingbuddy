@@ -2,7 +2,7 @@
 // agent's write to it and its pb human allow-folder call. pb human allow-folder is how the human changes it.
 import "./isolated-tmpdir.mjs";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawnSync } from "./pb-in-process.mjs";
 import { mkdirSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";

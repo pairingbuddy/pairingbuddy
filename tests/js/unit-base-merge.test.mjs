@@ -1,7 +1,7 @@
 // A unit that merges its base instead of rebasing onto it: what pb accepts, what it records and what it refuses.
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync } from "./pb-in-process.mjs";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { env, makeRepo, pb, pushFromSecondClone, rebasedUnitRepo } from "./cli-repo-fixture.mjs";

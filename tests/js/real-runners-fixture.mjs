@@ -1,7 +1,7 @@
 // This repo's real runners and one light test per runner, shared by real-runners-self-check (pytest and node, every step)
 // and real-runners-mod (the mod runner, about 80 s, in the slow tier).
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawnSync } from "./pb-in-process.mjs";
 import { fileURLToPath } from "node:url";
 
 import { ownFilePlan, runPlan, testPlan } from "../../shared-node/test-run.mjs";

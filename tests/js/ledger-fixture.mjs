@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync } from "./pb-in-process.mjs";
 
 import { readLedger, writeLedger } from "../../shared-node/ledger.mjs";
 

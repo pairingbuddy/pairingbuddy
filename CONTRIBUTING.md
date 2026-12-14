@@ -39,6 +39,16 @@ end or publish look for the full one.
 A whole-run test that is truly needed goes in the slow tier: add `import "./slow-tier.mjs";` as its first import and list it in
 `JS_SLOW_FILES`.
 
+### pb in process
+
+A JS test imports `spawnSync`, `execFileSync`, `execFile` and `spawn` from `tests/js/pb-in-process.mjs`, not from
+`node:child_process`. A call of this repo's `cli/pb.mjs` or of a `hooks/` script then runs in a worker thread that loads pb
+once, through `runCli`, the function the binary runs, with the call's own cwd, env, argv, stdin and output. A long verb
+runs in the call with no job. Anything else spawns for real, and so does a pb call about jobs (`PB_JOB_WAIT_MS` set) or a
+job's own process. `PB_REAL_SPAWN=1` spawns every call, to compare. The job, cut-off and suite-verb tests import
+`node:child_process` on purpose: they are the binary's own wiring tests. Code in `cli/` and `shared-node/` names the cwd of
+every child process it starts, since a worker's cwd is the test process's (`tests/js/pb-in-process.test.mjs` checks it).
+
 ### Loading the plugin from a checkout
 
 A session never starts inside the directory it passes to `--plugin-dir`. Claude Code treats every path inside an inline `--plugin-dir` as sensitive, so with the cwd there, auto mode fails an in-repo Write with no verdict. Marketplace installs are not affected.

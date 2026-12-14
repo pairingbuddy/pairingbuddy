@@ -164,7 +164,7 @@ class Refusal extends Error {}
 
 function toplevel() {
   try {
-    return execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+    return execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd: process.cwd(), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
   } catch {
     throw new Refusal("no git repository here");
   }
@@ -5907,7 +5907,7 @@ async function main(argv) {
     throw new UsageError(`unknown verb: ${argv.slice(0, 2).join(" ") || "(none)"}. Known: ${known.join(", ")}`);
   }
   const rest = argv.slice(name.split(" ").length);
-  const job = !inJob && isLongVerb(name, rest) ? jobScope(name) : null;
+  const job = jobsOn && !inJob && isLongVerb(name, rest) ? jobScope(name) : null;
   if (job !== null) return runJob(argv, job);
   if (inJob && TREE_KEYED.has(name)) {
     const root = findRunRoot(process.cwd()) ?? toplevel();
@@ -5938,7 +5938,7 @@ function recoverQuestionsInUnit() {
 
 // A stage's command ends in --call <key>: pb keeps what it printed and how it exited under that key, so the stage reads
 // pb's own words, never the runner's copy of them (shared-node/call-results.mjs). Outside a run there is nothing to keep.
-function keepCall(key, words) {
+function keepCall(key, words, atExit) {
   const root = findRunRoot(process.cwd());
   if (root === null) return;
   let output = "";
@@ -5949,7 +5949,7 @@ function keepCall(key, words) {
       return write(chunk, ...rest);
     };
   }
-  process.on("exit", (code) => {
+  atExit((code) => {
     try {
       appendCallResult(root, key, { words, exitCode: code, output });
     } catch {
@@ -5996,18 +5996,32 @@ function isEntryPoint() {
 
 // Set once at start: this process is a job pb started, so it runs the verb itself and never starts another job.
 let inJob = false;
+// Off only for a caller that runs pb in process and waits for it anyway (the test suite): a long verb then runs in the
+// call, as in a job's own process, with no job to start, poll and collect.
+let jobsOn = true;
 
-if (isEntryPoint()) {
+// One pb call, as the binary runs it: atExit takes what must run when the process ends (by default process.on("exit")).
+// Gives the exit code of a call that failed, or null when the verb ran: its exit code is then process.exitCode. The test
+// suite runs pb in process through this same function (tests/js/pb-in-process.mjs).
+export async function runCli(args, { atExit = (fn) => process.on("exit", fn), jobs = true } = {}) {
+  jobsOn = jobs;
+  jobEndState = () => null;
   const jobDone = takeJobEnv();
   inJob = jobDone !== null;
   if (inJob) recordJobExit(jobDone, () => jobEndState());
-  const { key: callKey, words } = splitCall(process.argv.slice(2));
-  if (callKey !== null) keepCall(callKey, words);
+  const { key: callKey, words } = splitCall(args);
+  if (callKey !== null) keepCall(callKey, words, atExit);
   try {
     await main(words);
+    return null;
   } catch (e) {
     const expected = e instanceof Refusal || e instanceof UsageError || e instanceof LedgerRefused || e instanceof TestRunRefused || e instanceof CheckpointRefused || e instanceof PlanRefused || e instanceof RollbackRefused;
     console.error(`pb: ${expected ? e.message : `unexpected failure: ${e.message}`}`);
-    process.exit(e instanceof UsageError ? 2 : 1);
+    return e instanceof UsageError ? 2 : 1;
   }
+}
+
+if (isEntryPoint()) {
+  const failed = await runCli(process.argv.slice(2));
+  if (failed !== null) process.exit(failed);
 }

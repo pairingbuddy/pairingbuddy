@@ -1,7 +1,7 @@
 import "./isolated-tmpdir.mjs";
 // Scenario owner-last-seen-refresh. Drives the real gate hook as a subprocess against a temp git repo.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync } from "./pb-in-process.mjs";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
