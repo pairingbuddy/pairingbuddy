@@ -10,7 +10,8 @@ cd pairingbuddy
 # Install dependencies
 uv sync --extra dev
 
-# Run tests: the step tier, without the whole-run tests
+# Run tests: the step tier, without the whole-run tests. Tests run side by side over the cores
+# (pytest-xdist, -n auto); add -n0 to run them in one process, e.g. to debug one test.
 uv run pytest
 
 # Run the full suite, as task end and publish do: the slow tier too
