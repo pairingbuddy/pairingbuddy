@@ -202,6 +202,32 @@ describe("the exit code recorded matches the process", IN_PARALLEL, () => {
   });
 });
 
+// The slow tier (human, 2026-12-13): a task ends and a unit publishes on the full suite, so the runs those read
+// (pb test --full, and the baseline that excuses old failures in it) set each runner's full_env.
+describe("a runner's full_env in the runs a task ends on", IN_PARALLEL, () => {
+  const slowRepo = () => makeRepo({ config: singleRunner({ full_env: { PB_SLOW: "1" } }), body: `appendFileSync("env.txt", (process.env.PB_SLOW ?? "unset") + "\\n");` });
+  const envSeen = (repo) => readFileSync(join(repo.dir, "env.txt"), "utf8").trim();
+
+  for (const flag of ["--full", "--baseline"]) {
+    test(`pb test ${flag} sets it`, () => {
+      const repo = slowRepo();
+
+      recorded(repo, flag);
+
+      assert.equal(envSeen(repo), "1");
+    });
+  }
+
+  test("pb test with no flag, the selected tests, does not", () => {
+    const repo = slowRepo();
+    writeTests(repo, [row("tests/a.mjs")]);
+
+    recorded(repo);
+
+    assert.equal(envSeen(repo), "unset");
+  });
+});
+
 describe("the lint commands in a full run", IN_PARALLEL, () => {
   const linted = (lintBody) => {
     const repo = makeRepo({ config: { ...singleRunner(), lint_commands: ["node lint.mjs --check"] } });
