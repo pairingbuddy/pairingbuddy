@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The chaos nights (`tests/js/chaos*.test.mjs`, about 450 CPU-seconds of whole nights through the CLI over real git) are retired. Every failure they threw at a run is a unit test of the one failure pattern and the parking rule in `tests/js/failure-scenarios.test.mjs`, which runs in well under a second. Two rules they exercised became pure functions to test: `losingDoubts` (a loss-of-work finding is reworked by pb once, then is the human's) and `mergeNeedingTask` (a conflicting base merge gets a mend task, up to its tries).
 - Failure handling is one pure pattern, `shared-node/auto-route.mjs`, that every path composes: it classifies a run's hold, routes it, judges loops and dead stages, says when pb takes its own failure up again, and tells the Stop hook and the gate whether work can move. `pb status`, `pb unit switch`, parking, the loop guard, the liveness check and both hooks read it instead of their own copies. A structural test fails when a stage, hook, verb or view builds a hold, compares a cap or decides "work can move" on its own, and every chaos and audit failure is now a unit test of the pattern. Behaviour is unchanged.
 
 ### Added

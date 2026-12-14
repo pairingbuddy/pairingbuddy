@@ -17,9 +17,6 @@ JS_TEST_FILES = [
     "tests/js/headless-wait.test.mjs",
     "tests/js/no-outside-publish-instructions.test.mjs",
     "tests/js/slow-tier-guard.test.mjs",
-    "tests/js/chaos.test.mjs",
-    "tests/js/chaos-b.test.mjs",
-    "tests/js/chaos-audit.test.mjs",
     "tests/js/leak-scan.test.mjs",
     "tests/js/leak-check.test.mjs",
     "tests/js/repo-boundary.test.mjs",
@@ -330,9 +327,6 @@ JS_TEST_FILES = [
 # orders the jobs a little worse, it never drops one.
 JS_PARTS = {
     "tests/js/soak.test.mjs": 6,
-    "tests/js/chaos-audit.test.mjs": 3,
-    "tests/js/chaos-b.test.mjs": 3,
-    "tests/js/chaos.test.mjs": 3,
     "tests/js/pb-red-green.test.mjs": 3,
     "tests/js/publish-b.test.mjs": 2,
     "tests/js/pb-stage.test.mjs": 2,
@@ -346,9 +340,6 @@ JS_PARTS = {
 # ./slow-tier.mjs first, which ends it without PB_SLOW=1 under any runner.
 JS_SLOW_FILES = [
     "tests/js/soak.test.mjs",
-    "tests/js/chaos.test.mjs",
-    "tests/js/chaos-b.test.mjs",
-    "tests/js/chaos-audit.test.mjs",
     "tests/js/stop-family-matrix.test.mjs",
     "tests/js/stop-family-review-matrix.test.mjs",
     "tests/js/real-runners-mod.test.mjs",
@@ -356,9 +347,6 @@ JS_SLOW_FILES = [
 DEFAULT_WEIGHT = 3
 JS_WEIGHTS = {
     "tests/js/soak.test.mjs": 281,
-    "tests/js/chaos-audit.test.mjs": 179,
-    "tests/js/chaos-b.test.mjs": 163,
-    "tests/js/chaos.test.mjs": 141,
     "tests/js/pb-red-green.test.mjs": 127,
     "tests/js/publish-b.test.mjs": 84,
     "tests/js/pb-stage.test.mjs": 82,

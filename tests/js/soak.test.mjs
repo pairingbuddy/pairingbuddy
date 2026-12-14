@@ -22,7 +22,7 @@ import { runScript } from "./harness.mjs";
 import { ROOT, STAGE_SCRIPT, agents, git, gitEnv, makeRepo, removeTempDirs, row } from "./real-cli-repo.mjs";
 import { SAFETY_NET_SCRIPT, gateStart, pb } from "./built-then-broken.mjs";
 import { updateLedger } from "../../shared-node/ledger.mjs";
-import { CANNOT_GO_ON_STOPS, DECISION_STOPS } from "../../shared-node/stop-codes.mjs";
+import { DECISION_STOPS } from "../../shared-node/stop-codes.mjs";
 
 after(removeTempDirs);
 
@@ -496,11 +496,6 @@ test("soak: a refactoring step refused on every try is left as is, the task ends
   assert.match((unit.questions ?? []).map(({ ambiguity }) => ambiguity).join(" | "), /left 1 refactoring step undone/);
   assert.deepEqual(dirty(repo), []);
   assert.equal(pb(repo, "test", "--full").passed, true);
-});
-
-test("every stop code is either a decision for the human or pb unable to go on, never both", async () => {
-  const { STOP_CODES } = await import("../../shared-node/stop-codes.mjs");
-  for (const code of STOP_CODES) assert.equal(Number(DECISION_STOPS.includes(code)) + Number(CANNOT_GO_ON_STOPS.includes(code)), 1, code);
 });
 
 // ---------- the unit end ----------

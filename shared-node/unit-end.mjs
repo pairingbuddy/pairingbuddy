@@ -148,8 +148,11 @@ export function conflictMendTask(unitName, k, merge) {
 
 // The merge whose conflicts need a task now: the first still marked with no open task for it and fewer than
 // CONFLICT_TASKS tasks tried, or null. `titles` are the unit's task titles; `ticked` says whether one is done.
-export function conflictNeedingTask(root, unit, tasks) {
-  for (const merge of conflictsLeft(root, unit)) {
+export const conflictNeedingTask = (root, unit, tasks) => mergeNeedingTask(conflictsLeft(root, unit), tasks);
+
+// The same rule over the merges still marked: pure.
+export function mergeNeedingTask(merges, tasks) {
+  for (const merge of merges) {
     const mine = tasks.filter(({ title }) => title.endsWith(conflictSuffix(merge)));
     if (mine.some(({ checked }) => !checked)) return null;
     if (mine.length < CONFLICT_TASKS) return merge;

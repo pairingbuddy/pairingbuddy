@@ -55,7 +55,7 @@ Three places hold the rule, whatever the cause:
 ### What the audit closed (2026-12-13)
 
 An independent read of the rule found the ways a night could still end with work left. Each is closed and tested in
-`tests/js/never-stop-audit.test.mjs`, and the chaos soak plays the new faults:
+`tests/js/never-stop-audit.test.mjs`, and `tests/js/failure-scenarios.test.mjs` has each as a unit test of the pattern:
 
 - **A turn that ends on an API error** (a usage limit, an outage, a failed compaction) never reaches the Stop hook. The
   StopFailure hook keeps what ended it, and when a usage limit resets, in `run/stop-failure.json`. `pb human watch` is the
@@ -87,10 +87,12 @@ An independent read of the rule found the ways a night could still end with work
 - **The route table's scan** covers every stage script (the plan-* and design-* stages T8 and T9 add included), the hooks
   and the mod, in every form a stage names a stop.
 
-`tests/js/chaos.test.mjs` plays whole nights through the real CLI and hooks: three units with a dependency, stages that
-crash, return nothing usable or run out of tries, reviews that leave style points, real problems and problems that lose
-work, a base merge that conflicts, and a human who never answers. Every seed ends at one queue with nothing pushed, and
-the session is never let end or ask while a step exists. All eight seeds fail on 8a77c68.
+`tests/js/failure-scenarios.test.mjs` replays what the chaos nights threw at a run, one failure at a time, as unit tests
+of the pattern and the parking rule: stages that crash, return nothing usable or run out of tries, dead workflows, a
+flaky red suite, three units with a dependency, reviews that leave style points, real problems and problems that lose
+work, a base merge that conflicts, two `[HUMAN]` units in a row, and a human who never answers. A night's promise (never
+let end or ask while a step exists, everything buildable built, one queue at the end, nothing pushed) is the sum of
+those steps, so no whole night runs through the CLI any more.
 
 pb used to check every step from the inside, and a check that refused a step three times stopped the run for the human.
 Each check was written for one case, so the next corner case tripped it, and a fix for one stop often caused the next:

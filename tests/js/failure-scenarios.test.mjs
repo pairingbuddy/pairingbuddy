@@ -156,3 +156,42 @@ test("chaos: the human's own stop and an unreadable run are the only holds no ro
   }
   assert.equal(autoDecide({ hold: { kind: "unreadable", why: "x" }, clears: 0, park: "park" }).do, "wait");
 });
+
+test("soak: every stop code is either a decision for the human or pb unable to go on, never both", async () => {
+  const { CANNOT_GO_ON_STOPS, DECISION_STOPS, STOP_CODES } = await import("../../shared-node/stop-codes.mjs");
+  for (const code of STOP_CODES) assert.equal(Number(DECISION_STOPS.includes(code)) + Number(CANNOT_GO_ON_STOPS.includes(code)), 1, code);
+});
+
+test("chaos: a review's style point is accepted, a real problem and a loss-of-work problem are decisions", async () => {
+  const { isDecisionFinding, losesWorkFinding } = await import("../../shared-node/gates.mjs");
+  const style = { severity: "medium", kind: "fix-here", title: "Usage test depends on wording" };
+  const real = { severity: "medium", kind: "risk", title: "Rerun drops a line" };
+  const losing = { severity: "medium", kind: "risk", title: "Cleanup deletes an unmerged branch", loses_work: true };
+  assert.deepEqual([style, real, losing].map(isDecisionFinding), [false, true, true]);
+  assert.deepEqual([style, real, losing].map(losesWorkFinding), [false, false, true]);
+});
+
+test("chaos: a loss-of-work problem the review left is reworked by pb once, then it is the human's", async () => {
+  const { AUTO_REWORK_ANSWER, losingDoubts } = await import("../../shared-node/gates.mjs");
+  const losing = [{ title: "Cleanup deletes an unmerged branch", claim: "branch -D runs on a missing sha", loses_work: true }];
+  const first = losingDoubts(losing, new Set(), "Task B");
+  assert.equal(first.items.length, 1);
+  assert.equal(first.items[0].autoAnswer, AUTO_REWORK_ANSWER, "pb answers rework the first time");
+  assert.equal(first.autoReworked.length, 1);
+  const again = losingDoubts(losing, new Set(first.autoReworked), "Task B");
+  assert.equal(again.items[0].autoAnswer, undefined, "the second time it waits for the human");
+  assert.deepEqual(again.autoReworked, []);
+  assert.match(again.items[0].ambiguity, /pb's own rework did not fix it/);
+});
+
+test("chaos: a base merge that conflicts gets a task that resolves it, up to its tries, then it is the human's", async () => {
+  const { CONFLICT_TASKS, conflictMendTask, mergeNeedingTask } = await import("../../shared-node/unit-end.mjs");
+  const merge = { sha: "abcdef1234567", target: "origin/main", files: ["same.txt"] };
+  const task = conflictMendTask("Export", 1, merge);
+  assert.match(task.title, /^Mend 1 in Export: resolve the conflicts the merge of origin\/main left at abcdef1/);
+  assert.match(task.text, /same\.txt/);
+  assert.equal(mergeNeedingTask([merge], []), merge, "no task yet: one is added");
+  assert.equal(mergeNeedingTask([merge], [{ title: task.title, checked: false }]), null, "one is open: nothing more");
+  const tried = Array.from({ length: CONFLICT_TASKS }, (_, i) => ({ title: conflictMendTask("Export", i + 1, merge).title, checked: true }));
+  assert.equal(mergeNeedingTask([merge], tried), null, "past its tries: the human's");
+});
