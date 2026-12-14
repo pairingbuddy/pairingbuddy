@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, linkSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { remoteHeadFromFiles } from "./git-files.mjs";
 
 export class GitConfigRefused extends Error {}
 
@@ -139,6 +140,8 @@ export function isBranchProtected(set, branch) {
 
 // The remote's HEAD as git knows it; null when unavailable (never guessed).
 export function defaultBranchOf(root, remote) {
+  const files = remoteHeadFromFiles(root, remote);
+  if (files !== null) return files.branch;
   try {
     const ref = execFileSync("git", ["symbolic-ref", "--quiet", `refs/remotes/${remote}/HEAD`], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
     return ref.slice(`refs/remotes/${remote}/`.length) || null;
