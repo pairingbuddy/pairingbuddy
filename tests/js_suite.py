@@ -9,6 +9,9 @@ from pathlib import Path
 JS_TEST_FILES = [
     "tests/js/alert-config.test.mjs",
     "tests/js/auto-route.test.mjs",
+    "tests/js/failure-pattern.test.mjs",
+    "tests/js/failure-pattern-structure.test.mjs",
+    "tests/js/failure-scenarios.test.mjs",
     "tests/js/never-stop.test.mjs",
     "tests/js/never-stop-audit.test.mjs",
     "tests/js/headless-wait.test.mjs",

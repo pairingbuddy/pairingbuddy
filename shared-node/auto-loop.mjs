@@ -8,16 +8,9 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { LOOP_LIMIT } from "./auto-route.mjs";
+import { loopHoldFrom } from "./auto-route.mjs";
 
-// pb status --action is read more often than a turn ends (the session reads it again after a block, before a step), so the
-// same state named by status counts as a loop only past this many readings in a row.
-export const STATUS_LOOP_LIMIT = 2 * LOOP_LIMIT;
-// A cycle between states (set aside, taken up, set aside) never repeats one state in a row: a state seen this many times in
-// the last HISTORY tellings is a loop too, and so is a chain of CHAIN_CAP tellings with HEAD never moving.
-export const CYCLE_LIMIT = 3 * LOOP_LIMIT;
 const HISTORY = 40;
-export const CHAIN_CAP = 60;
 
 export const LOOP_FILE = "auto-loop.json";
 
@@ -102,26 +95,11 @@ export function noteTold(root, action, source = "stop") {
   }
 }
 
-// Why the marker shows a loop on the state as it is now, or null: the same state told LOOP_LIMIT times by the Stop hook or
-// STATUS_LOOP_LIMIT times by status, a state that keeps coming back in a cycle, or a long chain with HEAD never moving.
-function loopWhy(marker, fingerprint) {
-  if (marker === null || marker.fingerprint !== fingerprint) return null;
-  if ((marker.count ?? 0) >= LOOP_LIMIT) return `pb named the same step ${marker.count} times and the run did not move`;
-  if ((marker.statusCount ?? 0) >= STATUS_LOOP_LIMIT) return `pb status named the same step ${marker.statusCount} times and the run did not move`;
-  const seen = (marker.history ?? []).filter((fp) => fp === fingerprint).length;
-  if (seen >= CYCLE_LIMIT) return `the run came back to the same state ${seen} times, going round in a cycle`;
-  if ((marker.sinceHead ?? 0) >= CHAIN_CAP) return `pb named ${marker.sinceHead} steps in a row and none of them made a commit`;
-  return null;
-}
-
 // The loop hold while the marker shows a loop on the state as it is now, else null.
 export function loopHold(root) {
   try {
     const marker = readMarker(root);
-    const why = loopWhy(marker, stateFingerprint(root));
-    if (why === null) return null;
-    const step = String(marker.action ?? "").replace(/\s+/g, " ").slice(0, 400);
-    return { kind: "loop", why: `${why} (${step})` };
+    return loopHoldFrom(marker, stateFingerprint(root));
   } catch {
     return null;
   }

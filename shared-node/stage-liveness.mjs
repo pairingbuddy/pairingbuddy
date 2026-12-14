@@ -6,8 +6,7 @@
 import { readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-// Three times the longest a live workflow goes without a write (a runner's 9-minute wait on a job), plus margin.
-export const STAGE_SILENT_MS = 30 * 60 * 1000;
+import { stageSilentAt } from "./auto-route.mjs";
 
 const mtimeOf = (path) => {
   try {
@@ -30,11 +29,5 @@ function newestWrite(dir) {
   return newest;
 }
 
-// True when the active stage has a recorded workflow whose transcript has been silent past STAGE_SILENT_MS. A stage with
-// no recorded run, no transcript folder, or a stop is not judged here.
-export function stageSilent(ledger, now = Date.now()) {
-  const stage = ledger?.stage;
-  if (stage?.status !== "active" || ledger.stop !== null || typeof stage.runId !== "string" || stage.runId === "" || typeof stage.transcriptDir !== "string") return false;
-  const newest = newestWrite(stage.transcriptDir);
-  return newest !== null && now - newest > STAGE_SILENT_MS;
-}
+// The one failure pattern judges it (shared-node/auto-route.mjs stageSilentAt); this reads the folder's newest write.
+export const stageSilent = (ledger, now = Date.now()) => typeof ledger?.stage?.transcriptDir === "string" && stageSilentAt(ledger, newestWrite(ledger.stage.transcriptDir), now);

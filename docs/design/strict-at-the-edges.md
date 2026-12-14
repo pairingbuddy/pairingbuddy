@@ -6,7 +6,12 @@ In auto mode the session never ends a turn, waits or asks the human while any wo
 shows that nothing can go on: every unit left waits on the human (its approval, a decision, a `[HUMAN]` task), or a hard
 hold stands with nothing independent left. Then it ends at one queue, `/pb-questions`, with nothing pushed.
 
-One rule decides it, in one place: `shared-node/auto-route.mjs`. Every hold a run can be in has an automatic route:
+One rule decides it, in one place: `shared-node/auto-route.mjs`, the one failure pattern every path composes. It is pure
+(no git, no files): callers read the facts, and the pattern classifies the hold (`holdFrom`), weighs it with the loop
+guard's verdict (`loopWhy`) and the stage's liveness (`stageSilentAt`), routes it (`autoDecide`), says whether a unit set
+aside is taken up again (`retryLater`), and tells the hooks whether work can move (`workCanMove`, `autoTurnEnd`). Stages
+and verbs never route a failure themselves: they name a stop code, which the table must know. Every hold a run can be in
+has an automatic route:
 
 - **Rerun.** pb stage fail clears the stop or the crash and the stage runs again, up to `AUTO_CLEARS` (3) times per
   stage (`stopsCleared` in the ledger). Then the unit is set aside.
@@ -18,7 +23,7 @@ One rule decides it, in one place: `shared-node/auto-route.mjs`. Every hold a ru
   folder only. Files pb's own test runs wrote (`tree.written`) are pb's: parking and task end put them away.
 - **Try pb's own failure again later.** A unit set aside for pb's own failure (a stop past its reruns, a crash, a dead
   workflow, a loop, a refusal) is taken up again on its own once no other work is left, with fresh reruns and a note in
-  the task on what went wrong, up to `AUTO_RETRIES` (2) times (`shared-node/parked.mjs`). Only then is it the human's.
+  the task on what went wrong, up to `AUTO_RETRIES` (2) times (`retryLater`). Only then is it the human's.
 - **Green code holds nothing up.** A unit set aside on a decision whose last task ended on a green suite, with nothing
   after, blocks none of its dependants: they stack on its branch, as on a unit waiting for its approval.
 
@@ -32,7 +37,10 @@ One rule decides it, in one place: `shared-node/auto-route.mjs`. Every hold a ru
 | `human-stopped`, the human's stop answer at a gate, `gate-off`, a ledger that does not read | wait |
 
 `tests/js/auto-route.test.mjs` fails when a stop code or a hold has no route, and when the CLI or a stage script writes a
-stop code the table does not know.
+stop code the table does not know. `tests/js/failure-pattern-structure.test.mjs` fails when a stage, hook, verb or view
+builds a hold, compares a retry, loop or liveness cap, or decides "work can move" outside the pattern.
+`tests/js/failure-pattern.test.mjs` and `tests/js/failure-scenarios.test.mjs` test the pattern and every failure the chaos
+nights and the audit threw at a run as unit tests, in milliseconds.
 
 Three places hold the rule, whatever the cause:
 
@@ -41,7 +49,8 @@ Three places hold the rule, whatever the cause:
 - The Stop hook blocks every turn end while a route stands, fresh turn or not, and lets it end only when nothing can go
   on. Its loop guard (`shared-node/auto-loop.mjs`) notes the state each time it tells a step; the same state told
   `LOOP_LIMIT` times is a loop, which sets the unit aside, and the run records the stall.
-- The PreToolUse gate denies the main context's AskUserQuestion while work can move, naming pb's next step.
+- The PreToolUse gate denies the main context's AskUserQuestion while work can move, naming pb's next step: the same
+  `workCanMove` the Stop hook blocks on.
 
 ### What the audit closed (2026-12-13)
 

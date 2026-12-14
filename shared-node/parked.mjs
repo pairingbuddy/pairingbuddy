@@ -8,6 +8,7 @@ import { join } from "node:path";
 
 import { PUBLISH_GATE, publishApproval } from "./gates.mjs";
 import { answeredQuestions } from "./questions.mjs";
+import { retryLater } from "./auto-route.mjs";
 
 export const PARKED_DIR = [".pairingbuddy", "parked"];
 const ENTRY = "parked.json";
@@ -144,9 +145,6 @@ function parentMoved(root, entry) {
   return gitOr(root, ["merge-base", "--is-ancestor", tip, entry.head]) === null;
 }
 
-// How many times pb takes a unit up again on its own after its own failure set it aside, before the human decides.
-export const AUTO_RETRIES = 2;
-
 const pendingTasks = (planUnit) => (planUnit?.tasks ?? []).filter(({ checked, skipped }) => !checked && !skipped);
 
 // What the parking rule (parking.mjs) reads of a parked entry: whether it waits on the human, whether its G:publish was
@@ -165,10 +163,11 @@ export function entryFacts(root, entry, units) {
   }
   if (entry.kind === "decision") {
     // pb's own failure (a stop past its reruns, a crash, a dead stage, a loop, a refusal) is tried again on its own, up to
-    // AUTO_RETRIES times, before it counts as the human's decision; only then does it wait on them.
-    const retryLater = entry.selfFault === true && entry.goOn !== true && (entry.autoRetries ?? 0) < AUTO_RETRIES;
-    const waiting = !retryLater && ((ledger?.needsHuman ?? null) !== null || (((ledger?.stop ?? null) !== null || entry.held === true) && entry.goOn !== true));
-    return { ...facts, waiting, retryLater, green: entry.green === true };
+    // AUTO_RETRIES times (shared-node/auto-route.mjs retryLater), before it counts as the human's decision; only then does it
+    // wait on them.
+    const later = retryLater(entry);
+    const waiting = !later && ((ledger?.needsHuman ?? null) !== null || (((ledger?.stop ?? null) !== null || entry.held === true) && entry.goOn !== true));
+    return { ...facts, waiting, retryLater: later, green: entry.green === true };
   }
   if (entry.kind === "human-task") return { ...facts, waiting: first?.human === true };
   return facts;

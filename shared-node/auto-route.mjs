@@ -82,3 +82,108 @@ export function autoDecide({ hold, clears = 0, park = null }) {
   if (route === RETRY && clears < AUTO_CLEARS) return { do: "retry" };
   return park === "park" ? { do: "park" } : { do: "wait", why: hold.why ?? hold.kind };
 }
+
+// ---------- the one failure pattern: classify, route, say what the session does ----------
+// Every path a run can fail on reads the same steps, here: holdFrom classifies what holds the run from facts its caller
+// read (shared-node/next-action.mjs reads them from the ledger and the run folder), isWeighed and the loop guard pick the
+// hold, autoDecide routes it, and the hooks end or block a turn on workCanMove. Pure: callers bring the facts.
+
+// facts: crashed (the verb pb crashed in, or undefined) and crashDetail; silentStage (the plain name of a stage whose
+// workflow went silent, or null); goOnGate (the gate the human's own stop asks about, or null); answered ({ answer, gate }
+// of a gate the human answered, or undefined); held ({ code, text } of the run's stop, or null); needsHuman ({ gate, reason } or null);
+// humanLine (a line only the human types stands); refusal (a function giving the finishing verb pb refused on this same
+// state, or undefined; called only when nothing before it holds, since working it out reads the next action).
+export function holdFrom(facts) {
+  if (facts.crashed !== undefined) return { kind: "crash", why: facts.crashDetail };
+  if (facts.silentStage !== null && facts.silentStage !== undefined) return { kind: "dead-stage", why: `the workflow of ${facts.silentStage} ended without finishing or stopping` };
+  if (facts.goOnGate !== null && facts.goOnGate !== undefined) return { kind: "human-stopped-question", why: `the human stopped the run at ${facts.goOnGate}` };
+  if (facts.answered?.answer === "stop") return { kind: "answered-stop", why: `the human answered stop at ${facts.answered.gate}` };
+  if (facts.answered !== undefined) return { kind: "answered-gate", why: `it waits for the human's line at ${facts.answered.gate}` };
+  if (facts.held !== null && facts.held !== undefined) return { kind: "stop", code: facts.held.code, why: `its run stopped: ${facts.held.text}` };
+  if (facts.needsHuman !== null && facts.needsHuman !== undefined) return { kind: "gate", why: `it waits for the human at ${facts.needsHuman.gate}: ${facts.needsHuman.reason ?? ""}`.replace(/: $/, "") };
+  if (facts.humanLine === true) return { kind: "human-line", why: "pb handed the human a line only they type" };
+  const refusal = facts.refusal?.();
+  if (refusal !== undefined) return { kind: "refused", why: `pb ${refusal.verb ?? "refused a step"} refused: ${String(refusal.message ?? refusal.reason ?? "").slice(0, 300)}` };
+  return null;
+}
+
+// A stop or a crash is weighed even when the parking rule would set the unit aside at once: one pb can rerun is rerun
+// first, so a single failed step never parks a unit for the night.
+export const isWeighed = ({ hasLedger = false, humanHeld = false, stopped = false, crashed = false, silent = false }) => hasLedger && (humanHeld || stopped || crashed || silent);
+
+// The holds the parking rule reads from the ledger itself (shared-node/park-route.mjs waitOf).
+const SEEN_HOLDS = new Set(["stop", "gate"]);
+
+// What a hold is set aside as when its route parks it: null for a stop or a gate the parking rule sees on its own, else a
+// decision it would not see.
+export const forcedPark = (hold) => (SEEN_HOLDS.has(hold.kind) ? null : { kind: "decision", why: hold.why });
+
+// The holds that are pb's own failure, not a question for the human: pb tries the unit again on its own later
+// (retryLater) before the human is asked.
+export const isSelfFault = (hold) => ["crash", "dead-stage", "loop", "refused"].includes(hold.kind) || (hold.kind === "stop" && STOP_ROUTES[hold.code] === RETRY);
+
+// How many times pb takes a unit up again on its own after its own failure set it aside, before the human decides.
+export const AUTO_RETRIES = 2;
+
+// Whether a unit set aside for pb's own failure is taken up again on its own, not yet the human's decision.
+export const retryLater = (entry) => entry.selfFault === true && entry.goOn !== true && (entry.autoRetries ?? 0) < AUTO_RETRIES;
+
+// The loop guard's limits (shared-node/auto-loop.mjs keeps the marker). pb status --action is read more often than a turn
+// ends, so the same state named by status counts as a loop only past STATUS_LOOP_LIMIT readings in a row. A cycle between
+// states never repeats one state in a row: a state seen CYCLE_LIMIT times in the last tellings is a loop too, and so is a
+// chain of CHAIN_CAP tellings with HEAD never moving.
+export const STATUS_LOOP_LIMIT = 2 * LOOP_LIMIT;
+export const CYCLE_LIMIT = 3 * LOOP_LIMIT;
+export const CHAIN_CAP = 60;
+
+// Why the marker shows a loop on the state as it is now, or null.
+export function loopWhy(marker, fingerprint) {
+  if (marker === null || marker === undefined || marker.fingerprint !== fingerprint) return null;
+  if ((marker.count ?? 0) >= LOOP_LIMIT) return `pb named the same step ${marker.count} times and the run did not move`;
+  if ((marker.statusCount ?? 0) >= STATUS_LOOP_LIMIT) return `pb status named the same step ${marker.statusCount} times and the run did not move`;
+  const seen = (marker.history ?? []).filter((fp) => fp === fingerprint).length;
+  if (seen >= CYCLE_LIMIT) return `the run came back to the same state ${seen} times, going round in a cycle`;
+  if ((marker.sinceHead ?? 0) >= CHAIN_CAP) return `pb named ${marker.sinceHead} steps in a row and none of them made a commit`;
+  return null;
+}
+
+// The loop hold the marker shows on the state as it is now (fingerprint), or null.
+export function loopHoldFrom(marker, fingerprint) {
+  const why = loopWhy(marker, fingerprint);
+  if (why === null) return null;
+  return { kind: "loop", why: `${why} (${String(marker.action ?? "").replace(/\s+/g, " ").slice(0, 400)})` };
+}
+
+// Three times the longest a live workflow goes without a write (a runner's 9-minute wait on a job), plus margin.
+export const STAGE_SILENT_MS = 30 * 60 * 1000;
+
+// True when the active stage has a recorded workflow whose newest transcript write (newest, in ms, or null when the folder
+// does not read) is older than STAGE_SILENT_MS. A stage with no recorded run, no transcript folder, or a stop is not judged.
+export function stageSilentAt(ledger, newest, now) {
+  const stage = ledger?.stage;
+  if (stage?.status !== "active" || ledger.stop !== null || typeof stage.runId !== "string" || stage.runId === "" || typeof stage.transcriptDir !== "string") return false;
+  return newest !== null && newest !== undefined && now - newest > STAGE_SILENT_MS;
+}
+
+// The next step is this session's: no stage runs, an action stands, and no other session owns the run.
+export const forSession = (run, sessionId) => run.running !== true && run.action !== null && run.action !== undefined && (run.owner === null || run.owner === undefined || run.owner === sessionId);
+
+// Under auto, work can move: the step is this session's and the human holds nothing. The Stop hook blocks a turn's end and
+// the gate denies AskUserQuestion on exactly this.
+export const workCanMove = (run, sessionId) => forSession(run, sessionId) && run.humanHolds !== true;
+
+// The Stop hook under auto, told the run and how many times in a row it told this state: "end" lets the turn end, "block"
+// tells the next step, "stall" lets it end and keeps the stall, "reread" reads the run again (afterLoop decides then).
+export function autoTurnEnd({ run, sessionId, count }) {
+  if (!workCanMove(run, sessionId)) return "end";
+  if (count > 2 * LOOP_LIMIT) return "stall";
+  if (count >= LOOP_LIMIT) return "reread";
+  return "block";
+}
+
+// At the loop limit the run is read again: the loop's hold may have set the unit aside (block with the new step), or left
+// nothing but the human's queue (end, keeping the stall).
+export function afterLoop(run, sessionId) {
+  if (!forSession(run, sessionId)) return "end";
+  return run.humanHolds === true ? "stall" : "block";
+}
