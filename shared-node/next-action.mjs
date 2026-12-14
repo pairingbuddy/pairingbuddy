@@ -18,10 +18,11 @@ import { unitStatusRunning } from "./unit-status-mark.mjs";
 import { unitReadyToPublish } from "./next-unit.mjs";
 import { unitEndRoute } from "./unit-end.mjs";
 import { parkingAction } from "./park-route.mjs";
-import { AUTO_CLEARS, STAGE_SILENT_MS, autoDecide, forcedPark, holdFrom, isSelfFault, isWeighed } from "./auto-route.mjs";
+import { AUTO_CLEARS, STAGE_SILENT_MS, autoDecide, forcedPark, holdFrom, isSelfFault, isWeighed, pausedOver } from "./auto-route.mjs";
 import { loopHold } from "./auto-loop.mjs";
 import { parkedEntries } from "./parked.mjs";
-import { stageSilent } from "./stage-liveness.mjs";
+import { stageDead, stageGhost } from "./stage-liveness.mjs";
+import { readPause } from "./pause.mjs";
 
 const STAGE_SILENT_MINUTES = Math.round(STAGE_SILENT_MS / 60_000);
 
@@ -49,7 +50,7 @@ const isStranded = (ledger) => isStageUnstarted(ledger) && startLeaseSecondsLeft
 
 // A stage that is really running owns the turn. A stop or a stranded stage is still active, and nothing is coming.
 // A stage whose workflow went silent past the liveness limit (shared-node/stage-liveness.mjs) is dead, not running.
-const isRunning = (ledger) => isStageActive(ledger) && ledger.stop === null && !isStranded(ledger) && !stageSilent(ledger);
+const isRunning = (ledger, root) => isStageActive(ledger) && ledger.stop === null && !isStranded(ledger) && !stageDead(ledger, root);
 
 // The stages that read the run's task type before their first agent: the scenarios stage asks a bug fix for its family at once.
 const TYPED_STAGES = new Set(["code-scenarios"]);
@@ -62,12 +63,13 @@ function startAction({ stage, attempt }, pluginRoot, { task, taskType }) {
   return start({ attempt, pluginRoot, task: { description: task }, ...typed });
 }
 
-function activeAction(ledger, pluginRoot) {
+function activeAction(ledger, root, pluginRoot) {
   const { name, attempt } = ledger.stage;
   const clears = `${pbCommand("stage fail")} clears the stage.`;
   if (isStranded(ledger)) return `Stage ${name} has no recorded run and its start lease is over, so its workflow never started. ${startAction({ stage: name, attempt }, pluginRoot, ledger)} If it cannot start, ${clears}`;
   if (isStageUnstarted(ledger)) return `Stage ${name} is active on ${stageRun(attempt)} with no recorded workflow yet. If its Workflow call was declined or failed before it ran, run ${pbCommand("stage release")} to free the start now. Then: ${startAction({ stage: name, attempt }, pluginRoot, ledger)} Otherwise wait for its workflow.`;
-  if (stageSilent(ledger)) return `Stage ${name} is active on ${stageRun(attempt)}, but its workflow has written nothing for over ${STAGE_SILENT_MINUTES} minutes, so it ended without finishing or stopping. Run ${pbCommand("stage fail")} to clear it and run the stage again, then run ${pbCommand("status --action")}.`;
+  if (stageGhost(ledger, root)) return `Stage ${name} is active on ${stageRun(attempt)}, but its workflow ran in a Claude Code process that has ended since (the session started again), so it ended without finishing or stopping. Run ${pbCommand("stage fail")} to clear it and run the stage again, then run ${pbCommand("status --action")}.`;
+  if (stageDead(ledger, root)) return `Stage ${name} is active on ${stageRun(attempt)}, but its workflow has written nothing for over ${STAGE_SILENT_MINUTES} minutes, so it ended without finishing or stopping. Run ${pbCommand("stage fail")} to clear it and run the stage again, then run ${pbCommand("status --action")}.`;
   return `Stage ${name} is active on ${stageRun(attempt)}. Wait for its workflow. If that workflow was killed or refused to start, ${clears}`;
 }
 
@@ -104,7 +106,7 @@ export function nextAction(contract, ledger, root, pluginRoot) {
   if (answered?.answer === "stop") return `The human answered stop at ${plainGate(answered.name)}, so the run stays stopped. Report ${pbCommand("status")} to them and go no further. Only if they say they want to go on, run ${pbCommand("gate eval")}: it gives the question that asks them, and only their answer lifts the stop.`;
   if (answered !== undefined) return `The human answered ${answered.answer} at ${plainGate(answered.name)}. Only they can go on: ask them to type ${humanCommand(root, `approve ${answered.name}`)}`;
   if (ledger.stop !== null) return `The run has stopped: ${stopCause(ledger.stop)} Nothing skips a stop, so report ${pbCommand("status")} to the human and go no further. Do not try to fix pb or start an agent to fix it: a stop pb names is for the human, so report it and wait. Only if they say to go on, ${pbCommand("stage fail")} clears it.`;
-  if (isStageActive(ledger)) return activeAction(ledger, pluginRoot);
+  if (isStageActive(ledger)) return activeAction(ledger, root, pluginRoot);
   if (ledger.needsHuman?.gate === CONFIG_GATE) return `The run is waiting on the human: ${CONFIG_WAIT_LINE}. ${askHuman(root, CONFIG_GATE, ledger.needsHuman.question, humanCommand(root, TYPED_FALLBACKS[CONFIG_GATE]))}`;
   if (ledger.needsHuman !== null) {
     const { gate, reason } = ledger.needsHuman;
@@ -202,7 +204,10 @@ export const UNIT_WITH_NO_RUN = "A unit is open with no run, and no human answer
 // read), so a session that ends its turn is right to wait. Otherwise the next step is the session's own to take.
 // auto: the session has no human (the auto policy, or claude -p). Then every hold takes its automatic route
 // (shared-node/auto-route.mjs) and humanHolds is true only when nothing can go on; nothingCanGoOn says so.
-export function readRun(pluginRoot, root, { auto = false } = {}) {
+// The human's pause (pb human pause) lies over whatever the run would do next: shared-node/auto-route.mjs pausedOver.
+export const readRun = (pluginRoot, root, options = {}) => pausedOver(readRunAsIs(pluginRoot, root, options), readPause(root));
+
+function readRunAsIs(pluginRoot, root, { auto = false } = {}) {
   const taskDir = join(root, ".pairingbuddy", "run", "task");
   const ledgerPath = join(taskDir, "ledger.json");
   if (!existsSync(ledgerPath)) {
@@ -218,7 +223,7 @@ export function readRun(pluginRoot, root, { auto = false } = {}) {
     const action = actionFor(contract, ledger, root, pluginRoot);
     const parked = ledger.crashed === undefined && humanLineAction(ledger, root) === undefined ? parkedAction(root, ledger) : null;
     const holds = parked !== null ? parked.holds : humanHolds(contract, ledger, root) || repeatedRefusal(nextAction(contract, ledger, root, pluginRoot), root) !== undefined;
-    const base = { root, taskDir, running: isRunning(ledger) || unitStatusRunning(root), owner: ledger.owner.sessionId, lastSeen: ledger.owner.lastSeen, status, action, humanHolds: holds };
+    const base = { root, taskDir, running: isRunning(ledger, root) || unitStatusRunning(root), owner: ledger.owner.sessionId, lastSeen: ledger.owner.lastSeen, status, action, humanHolds: holds };
     return auto && !base.running ? autoRun(base, contract, ledger, root, pluginRoot) : { ...base, ...(auto ? { nothingCanGoOn: false } : {}) };
   } catch (e) {
     // Only a ledger that does not read (bad JSON, a broken seal, a record pb refuses) holds the run for the human. Any other
@@ -239,7 +244,7 @@ function holdOf(contract, ledger, root, pluginRoot) {
   return holdFrom({
     crashed: ledger.crashed,
     crashDetail: ledger.stop?.detail,
-    silentStage: stageSilent(ledger) ? (plainName(ledger.stage.name) ?? ledger.stage.name) : null,
+    silentStage: stageDead(ledger, root) ? (plainName(ledger.stage.name) ?? ledger.stage.name) : null,
     goOnGate: ledger.needsHuman?.wait === GO_ON_WAIT ? plainGate(ledger.needsHuman.gate) : null,
     answered: answered === undefined ? undefined : { answer: answered.answer, gate: plainGate(answered.name) },
     held: ledger.stop === null ? null : { code: ledger.stop.code, text: ledger.stop.why ?? ledger.stop.reason },
@@ -252,7 +257,7 @@ function holdOf(contract, ledger, root, pluginRoot) {
 // The hold a run under auto is in and what its route decides, or null when the normal next action stands.
 function autoVerdict(humanHeld, contract, ledger, root, pluginRoot) {
   const loop = loopHold(root);
-  const weighed = isWeighed({ hasLedger: ledger !== null, humanHeld, stopped: ledger?.stop != null, crashed: ledger?.crashed !== undefined, silent: ledger !== null && stageSilent(ledger) });
+  const weighed = isWeighed({ hasLedger: ledger !== null, humanHeld, stopped: ledger?.stop != null, crashed: ledger?.crashed !== undefined, silent: ledger !== null && stageDead(ledger, root) });
   const hold = loop ?? (weighed ? holdOf(contract, ledger, root, pluginRoot) : null);
   if (hold === null) return null;
   const stage = ledger?.stage?.name || "-";

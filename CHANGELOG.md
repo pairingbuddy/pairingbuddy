@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `pb human pause` stops the run at its next clean point: the running stage finishes, then no new stage starts, `pb status --action` says the run is paused, the Stop hook lets the turn end, the gate refuses a stage start, and `pb human watch` ends with `paused`. `pb human resume`, or saying go on at the prompt, lifts it. Under auto there was no way to stop short of killing the session mid-stage.
+- After a restart, a stage the earlier Claude Code process left running is dead at once and run again, instead of after 30 minutes of silence. The SessionStart hook records each session's latest process start, and a stage started before it belonged to a process that is gone (`stageGhostAt`).
+
 ### Changed
 
 - pb asks git less. HEAD, the branch and the remote's default branch are read from the repo's files (`headFromFiles`, `remoteHeadFromFiles` in `shared-node/git-files.mjs`) when the files can say for sure, and from git otherwise: a symbolic or broken ref, reftable, a folder below the repo top, or `GIT_DIR`-style variables. A checkpoint reads the whole status once where it read it twice with nothing written in between. The JS suite's git calls went from about 35,600 to 26,700, and the default run's CPU from about 910 s to 740 s.

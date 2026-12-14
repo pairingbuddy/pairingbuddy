@@ -65,6 +65,8 @@ export const HOLD_ROUTES = {
   unreadable: HARD,
   // The human's own uncommitted changes: pb never moves them, so it cannot set the unit aside or open another.
   "own-changes": HARD,
+  // The human paused the run (pb human pause): the running stage finishes, and nothing new starts until they lift it.
+  paused: HARD,
 };
 
 export const HOLD_KINDS = ["stop", ...Object.keys(HOLD_ROUTES)];
@@ -163,6 +165,26 @@ export function stageSilentAt(ledger, newest, now) {
   const stage = ledger?.stage;
   if (stage?.status !== "active" || ledger.stop !== null || typeof stage.runId !== "string" || stage.runId === "" || typeof stage.transcriptDir !== "string") return false;
   return newest !== null && newest !== undefined && now - newest > STAGE_SILENT_MS;
+}
+
+// True when the active stage's workflow belongs to a Claude Code process that is gone: a workflow runs inside the process
+// that started it, so a stage started (startedAt) before its session's latest start (sessionStartAt, ISO) died with the
+// earlier process. A stage with no recorded run, no start time, a stop, or no known session start is not judged.
+export function stageGhostAt(ledger, sessionStartAt) {
+  const stage = ledger?.stage;
+  if (stage?.status !== "active" || ledger.stop !== null || typeof stage.runId !== "string" || stage.runId === "") return false;
+  const [started, restarted] = [Date.parse(stage.startedAt ?? ""), Date.parse(sessionStartAt ?? "")];
+  return Number.isFinite(started) && Number.isFinite(restarted) && started < restarted;
+}
+
+// The run as the human's pause leaves it (pause: { at } while paused, else null). A stage still running finishes; once
+// nothing runs, the run holds on the pause, a hold only the human lifts, and no next step is named.
+export function pausedOver(run, pause) {
+  if (pause === null || pause === undefined) return run;
+  if (run.running === true) return { ...run, paused: true };
+  const hold = { kind: "paused", why: "paused by you" };
+  const waits = routeOf(hold) === HARD;
+  return { ...run, paused: true, humanHolds: waits, nothingCanGoOn: waits, action: `The run is ${hold.why} (pb human pause): no new stage starts. Nothing was pushed. Tell the human in plain words that the run is paused and that it goes on when they say go on or type ! pb human resume, then end the turn.` };
 }
 
 // The next step is this session's: no stage runs, an action stands, and no other session owns the run.
