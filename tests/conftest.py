@@ -41,3 +41,16 @@ def run_hook(
         env=env,
         cwd=cwd,
     )
+
+
+def workers_for(config):
+    """0 (one process) when the run names only single tests, as pb's step runs do: starting a
+    worker per core costs more than the tests. None leaves -n auto to use every core."""
+    args = list(config.args)
+    if args and all("::" in arg for arg in args):
+        return 0
+    return None
+
+
+def pytest_xdist_auto_num_workers(config):
+    return workers_for(config)
