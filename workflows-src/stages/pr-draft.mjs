@@ -1,5 +1,6 @@
 export const meta = { name: 'pr-draft', description: 'Internal stage, started by the coding skill inside a run. Do not call it directly: use /pairingbuddy:code' };
 
+// pb-inline-module shared-node/step-recovery.mjs
 // pb-inline-module shared-node/keys.mjs
 // pb-inline-module shared-node/labels.mjs
 // pb-inline-module shared-node/limits.mjs
@@ -116,7 +117,7 @@ const lintReview = lintLoop === null ? [] : findingOutcomes({ survivors: lintFin
 const reviewOf = (lensReview) => ({ findings: [...lintReview, ...(lensReview?.findings ?? [])], notCovered: lensReview?.notCovered ?? [] });
 
 // An agent-budget or lint-unfixed end of the lint loop is not a stop: the lint still fails, no lens gets to run, and the stage goes on to the final runner, so the human sees the miss at G:publish.
-const lintBudgetEnded = lintLoop?.stopReason === 'agent-budget' || lintLoop?.stopReason === 'lint-unfixed';
+const lintBudgetEnded = lintLoop?.stopReason === STEP_STOPS.agentBudget || lintLoop?.stopReason === STEP_STOPS.lintUnfixed;
 if (lintLoop !== null && !lintBudgetEnded) {
   const stopped = await fixStop(stage, { ...lintLoop, review: reviewOf(null) }, ROUND.finish);
   if (stopped !== null) return stopped;

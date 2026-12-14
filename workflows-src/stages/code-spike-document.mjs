@@ -1,5 +1,6 @@
 export const meta = { name: 'code-spike-document', description: 'Internal stage, started by the coding skill inside a run. Do not call it directly: use /pairingbuddy:code' };
 
+// pb-inline-module shared-node/step-recovery.mjs
 // pb-inline-module shared-node/keys.mjs
 // pb-inline-module shared-node/labels.mjs
 // pb-inline-module shared-node/lens-merge.mjs

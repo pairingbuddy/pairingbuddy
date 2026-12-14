@@ -1,5 +1,6 @@
 export const meta = { name: 'code-tdd', description: 'Internal stage, started by the coding skill inside a run. Do not call it directly: use /pairingbuddy:code' };
 
+// pb-inline-module shared-node/step-recovery.mjs
 // pb-inline-module shared-node/keys.mjs
 // pb-inline-module shared-node/labels.mjs
 // pb-inline-module shared-node/lens-merge.mjs
@@ -29,13 +30,7 @@ const maxAgents = STAGES.stageMaxAgents[stage];
 const MAX_COVERAGE_LOOPS = 2;
 // Only new_feature refactors per cycle: the old bug_fix path never did, and the CLI refuses the step for any other type.
 const REFACTORS_FOR = 'new_feature';
-const NO_STOP_NEEDED = 'run-stopped';
-// Only the CLI's own first word counts: a refusal also quotes the test's output, which can say anything.
-const RUN_STOPPED = /^pb: the run (?:has )?stopped/m;
-// A GREEN that failed the same way twice: pb opened the test's RED again, so the test writer gets the evidence.
-const SENT_BACK_TO_RED = /^pb: send the test back to RED/m;
-// pb's word that a GREEN has nothing left to do: the test passed at RED on code an earlier GREEN wrote. It ends the step.
-const ALREADY_COVERED = /^pb: test \S+ is covered: /m;
+const NO_STOP_NEEDED = STEP_STOPS.runStopped;
 
 const TEST_CONFIG = '.pairingbuddy/test-config.json';
 const HUMAN_GUIDANCE = '.pairingbuddy/human-guidance.json';
@@ -46,7 +41,7 @@ let spawned = 0;
 
 // The last spawn the cap allows is kept for the runner that records the stop, so a stop never overruns it.
 async function spawn(prompt, options) {
-  if (spawned >= maxAgents - 1) throw new StageHalted('agent-budget');
+  if (spawned >= maxAgents - 1) throw new StageHalted(STEP_STOPS.agentBudget);
   spawned += 1;
   try {
     return await pbAgent(prompt, options);
@@ -77,8 +72,8 @@ function nextAgentRound(role, item) {
 // on the human (a changed test-config), ends the stage at once: no retry helps, and the ledger has it.
 async function runStep(commands, { tddPhase = null, item = null } = {}) {
   const run = await runCommands(stage, commands, { tddPhase, item, round: nextRunnerRound(item), spawn });
-  if (pbRefused(run.result) && RUN_STOPPED.test(run.result.cli_output ?? '')) throw new StageHalted(NO_STOP_NEEDED);
-  if (!pbAnswered(run.result)) throw new StageHalted('relay-unread');
+  const halt = runStepHalt(run.result);
+  if (halt !== null) throw new StageHalted(halt);
   return run;
 }
 
@@ -137,14 +132,17 @@ async function untilAccepted(call, firstRefusal = null) {
   for (let tries = 0; tries < MAX_TRIES; tries += 1) {
     const { pbKey, result } = await spawnRole(call, refusal);
     const { result: relay } = await runStep([`checkpoint --step ${call.step} --from ${pbKey}`], call);
-    if (relay.cli_exit_code === 0) return { pbKey, result: result ?? { files_changed: pbDoc(relay)?.paths ?? [] }, relay };
-    refusal = refusalText(relay.cli_output);
-    if (call.step === 'green' && SENT_BACK_TO_RED.test(relay.cli_output)) return { sentBack: refusal };
-    if (call.step === 'green' && ALREADY_COVERED.test(relay.cli_output)) return { covered: true };
+    const routed = checkpointRoute(relay, call.step);
+    if (routed.route === 'accepted') return { pbKey, result: result ?? { files_changed: pbDoc(relay)?.paths ?? [] }, relay };
+    if (routed.route === 'halt') throw new StageHalted(routed.reason);
+    if (routed.route === 'sent-back') return { sentBack: routed.refusal };
+    if (routed.route === 'covered') return { covered: true };
+    refusal = routed.refusal;
   }
-  if (call.step === 'red' || call.step === 'green') return skipTest(call.item);
-  if (call.step === 'mend') return { gaveUp: true };
-  throw new StageHalted('step-failed');
+  const out = triesOutRoute(call.step);
+  if (out.route === 'skip-test') return skipTest(call.item);
+  if (out.route === 'give-up') return { gaveUp: true };
+  throw new StageHalted(out.reason);
 }
 
 async function skipTest(id) {
@@ -156,9 +154,9 @@ async function skipTest(id) {
 async function untilReturned(call) {
   for (let tries = 0; tries < MAX_TRIES; tries += 1) {
     const returned = await spawnRole(call, null);
-    if (returned.result !== null) return returned;
+    if (returnedRoute(returned.result) === 'accepted') return returned;
   }
-  throw new StageHalted('step-failed');
+  throw new StageHalted(triesOutRoute('returned').reason);
 }
 
 const RUN_DIR = '.pairingbuddy/run';
@@ -226,7 +224,7 @@ function parsedPaths(result) {
 async function snapshotCorpus(id) {
   const { result } = await runStep([`snapshot --cycle ${id}`], { tddPhase: 'REFACTOR', item: id });
   const paths = parsedPaths(result);
-  if (paths === null) throw new StageHalted('step-failed');
+  if (paths === null) throw new StageHalted(STEP_STOPS.stepFailed);
   const printed = pbDoc(result);
   const pieces = Array.isArray(printed?.pieces) && printed.pieces.length > 1 && printed.pieces.every((p) => typeof p === 'string') ? printed.pieces : [];
   return { paths, pieces };
@@ -251,7 +249,7 @@ async function untilCovered(config) {
     const review = await lightReview({ ...config, round: nextAgentRound('lens', config.item) });
     if (review.uncovered.length === 0) return review;
   }
-  throw new StageHalted('step-failed');
+  throw new StageHalted(triesOutRoute('review').reason);
 }
 
 // One light review per cycle, then tests first, then code, as the old new_feature path did. The review's record is kept
@@ -339,7 +337,7 @@ const MAX_FINISHES = 6;
 async function finishStage(state) {
   let finish = await runStep(['stage finish']);
   for (let round = 1; round < MAX_FINISHES; round += 1) {
-    const printed = finish.result.cli_exit_code === 0 ? pbDoc(finish.result) : null;
+    const printed = okDoc(finish.result);
     if (Array.isArray(printed?.reopened) && printed.reopened.length > 0) {
       for (const id of printed.reopened) {
         await greenThenSentBack(id, state, testsArtifact, null, await greenStep(id, testsArtifact, reopenedText(printed.evidence)));
@@ -420,7 +418,7 @@ async function recordStop(reason) {
 async function recheckFirst(state) {
   if (state.recheckFirst !== true) return state;
   const { result } = await runStep(['tdd recheck']);
-  const printed = result.cli_exit_code === 0 ? pbDoc(result) : null;
+  const printed = okDoc(result);
   for (const id of Array.isArray(printed?.reopened) ? printed.reopened : []) reopenedWhy[id] = reopenedText(printed.evidence);
   return readState();
 }
@@ -432,7 +430,7 @@ async function carried(state) {
   if (!Array.isArray(state.carry) || state.carry.length === 0) return null;
   const pbKey = buildKey({ stage, role: 'create-test-placeholders', item: null, round: nextAgentRound('create-test-placeholders', null), attempt: args.attempt });
   const { result } = await runStep([`tdd carry ${pbKey}`]);
-  if (result.cli_exit_code !== 0) return null;
+  if (!pbOk(result)) return null;
   return { pbKey, result: { tests: state.carry.map((id) => ({ test_id: id })) }, relay: result };
 }
 

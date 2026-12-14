@@ -3,7 +3,7 @@
 // (for choosing the lens row), and rolledBack, the stage's rollbacks already made as printed (0 unless a non-negative integer).
 function snapshotResult(relay) {
   const isCorpus = (doc) => doc?.ok === true && Array.isArray(doc.paths) && doc.paths.every((p) => typeof p === 'string');
-  const printed = relay?.cli_exit_code === 0 ? pbDocs(relay).filter(isCorpus).at(-1) : undefined;
+  const printed = okDocs(relay).filter(isCorpus).at(-1);
   if (printed === undefined) return null;
   const rolledBack = Number.isInteger(printed.rolledBack) && printed.rolledBack >= 0 ? printed.rolledBack : 0;
   // The tests the human cut whose code is still in their files: a stage that runs the full suite removes them first.

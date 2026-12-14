@@ -1,5 +1,6 @@
 export const meta = { name: 'code-refactor-apply', description: 'Internal stage, started by the coding skill inside a run. Do not call it directly: use /pairingbuddy:code' };
 
+// pb-inline-module shared-node/step-recovery.mjs
 // pb-inline-module shared-node/keys.mjs
 // pb-inline-module shared-node/labels.mjs
 // pb-inline-module shared-node/limits.mjs
@@ -16,9 +17,7 @@ if (missing !== null) return missing;
 const stage = 'code-refactor-apply';
 const maxAgents = STAGES.stageMaxAgents[stage] ?? STAGES.maxAgents;
 const SCHEMAS = { 'refactor-code': REFACTOR_CODE_SCHEMA, 'refactor-tests': REFACTOR_TESTS_SCHEMA };
-const NO_STOP_NEEDED = 'run-stopped';
-// Only the CLI's own first word counts: a refusal also quotes the test's output, which can say anything.
-const RUN_STOPPED = /^pb: the run (?:has )?stopped/m;
+const NO_STOP_NEEDED = STEP_STOPS.runStopped;
 const paths = { test_config: '.pairingbuddy/test-config.json', human_guidance: '.pairingbuddy/human-guidance.json' };
 
 // Each item has its own run of runner rounds, so no two runner calls share a key.
@@ -36,7 +35,7 @@ let spawned = 0;
 
 // The last spawn the cap allows is kept for the runner that records the stop, so a stop never overruns it.
 async function spawn(prompt, options) {
-  if (spawned >= maxAgents - 1) throw new StageHalted('agent-budget');
+  if (spawned >= maxAgents - 1) throw new StageHalted(STEP_STOPS.agentBudget);
   spawned += 1;
   try {
     return await pbAgent(prompt, options);
@@ -59,7 +58,7 @@ async function spawnStop(prompt, options) {
 // A call pb never answered, after runCommands ran it again, stops the stage.
 async function runStep(commands, item = null) {
   const run = await runCommands(stage, commands, { item, round: nextRunnerRound(item), spawn });
-  if (!pbAnswered(run.result)) throw new StageHalted('relay-unread');
+  if (!pbAnswered(run.result)) throw new StageHalted(STEP_STOPS.relayUnread);
   return run;
 }
 
@@ -96,11 +95,12 @@ async function untilAccepted({ item, role, issue }) {
     const result = await spawn(prompt, { agentType: `pairingbuddy:${role}`, label, schema: pinnedKey(SCHEMAS[role], pbKey) });
     if (result === null) continue;
     const { result: relay } = await runStep([`checkpoint --step refactor-step --from ${pbKey}`], item);
-    if (relay.cli_exit_code === 0) return;
-    refusal = refusalText(relay.cli_output);
-    if (RUN_STOPPED.test(refusal)) throw new StageHalted(NO_STOP_NEEDED);
+    const routed = checkpointRoute(relay, 'refactor-step');
+    if (routed.route === 'accepted') return;
+    if (routed.route === 'halt') throw new StageHalted(routed.reason);
+    refusal = routed.refusal;
   }
-  throw new StageHalted('step-failed');
+  throw new StageHalted(triesOutRoute('refactor-step').reason);
 }
 
 async function recordStop(reason) {
