@@ -69,6 +69,18 @@ function buildSeed(remote) {
   return { dir, remoteDir };
 }
 
+// A new temp dir holding a copy of the repo build(dir) makes, built once per key in a test process. For test files with a
+// repo setup of their own: the git part (init, the seed commit) goes in build, the rest stays per test.
+const seededDirs = new Map();
+export function seededDir(key, build) {
+  if (!seededDirs.has(key)) {
+    const dir = makeDir("pb-seed-");
+    build(dir);
+    seededDirs.set(key, { dir, remoteDir: null });
+  }
+  return copyDirs(seededDirs.get(key)).dir;
+}
+
 // A copy of a repo and its bare remote in new temp dirs. Every text file outside git's object store that names the old
 // paths (the origin url in .git/config, pb's records of the remote) names the copy's instead.
 export function copyDirs(from) {

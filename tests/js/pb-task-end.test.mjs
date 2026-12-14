@@ -19,6 +19,7 @@ import { readRun } from "../../shared-node/next-action.mjs";
 import { COMMIT_FAILED, HUMAN_STOPPED } from "../../shared-node/verbs.mjs";
 import { ignorePlan, makeRepo as makeRepoWithRemote, recordCleanLensReturns } from "./cli-repo-fixture.mjs";
 import { readUnitRecord, unitFile } from "./publish-fixture.mjs";
+import { seededDir } from "./cli-repo-fixture.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 const CLI = join(ROOT, "cli", "pb.mjs");
@@ -55,17 +56,19 @@ const FINISHED = {
 // untracked: files written after the seed commit, git ignoring each (a plan lives so, as docs/plans/ does).
 // fullRun: a green full suite is recorded at the seed commit, as the safety net records one before the task can end (H3).
 function makeRepo({ ledger = FINISHED, tracked = {}, untracked = {}, ignored = ".pairingbuddy/\n", configGlobs = ["**"], fullRun = true } = {}) {
-  const dir = makeDir("pb-task-end-");
-  git(dir, "init", "-q", "-b", "feature");
-  git(dir, "config", "user.name", "Test");
-  git(dir, "config", "user.email", "test@example.com");
-  writeFileSync(join(dir, ".gitignore"), ignored);
-  writeFileSync(join(dir, "a.txt"), "a\n");
-  writeFileSync(join(dir, "fake.mjs"), "");
-  for (const [path, text] of Object.entries(tracked)) writeFileSync(join(dir, path), text);
-  for (const path of Object.keys(untracked)) writeFileSync(join(dir, ".gitignore"), `${readFileSync(join(dir, ".gitignore"), "utf8")}${path}\n`);
-  git(dir, "add", "-A");
-  git(dir, "commit", "-q", "-m", "seed");
+  // The seed commit is built with git once per tracked, ignored and untracked set, then copied.
+  const dir = seededDir(JSON.stringify({ ignored, tracked, untracked: Object.keys(untracked) }), (seed) => {
+    git(seed, "init", "-q", "-b", "feature");
+    git(seed, "config", "user.name", "Test");
+    git(seed, "config", "user.email", "test@example.com");
+    writeFileSync(join(seed, ".gitignore"), ignored);
+    writeFileSync(join(seed, "a.txt"), "a\n");
+    writeFileSync(join(seed, "fake.mjs"), "");
+    for (const [path, text] of Object.entries(tracked)) writeFileSync(join(seed, path), text);
+    for (const path of Object.keys(untracked)) writeFileSync(join(seed, ".gitignore"), `${readFileSync(join(seed, ".gitignore"), "utf8")}${path}\n`);
+    git(seed, "add", "-A");
+    git(seed, "commit", "-q", "-m", "seed");
+  });
   for (const [path, text] of Object.entries(untracked)) writeFileSync(join(dir, path), text);
   const taskDir = join(dir, ".pairingbuddy", "run", "task");
   mkdirSync(join(taskDir, "artifacts"), { recursive: true });

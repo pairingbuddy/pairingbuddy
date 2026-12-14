@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { rawBlockOf } from "./harness.mjs";
+import { copyDirs } from "./cli-repo-fixture.mjs";
 import { readLedger, writeLedger } from "../../shared-node/ledger.mjs";
 
 export const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
@@ -171,8 +172,11 @@ export const row = (id) => ({ test_id: id, test_case_id: id, scenario_id: "s1", 
 
 // runners: more runners for the test-config, beside the fake one (another test folder, another call form).
 // config: more top-level test-config fields (wrapper_tests, say).
-export function makeRepo({ ids = ["t0", "t1"], taskType = "bug_fix", runners = {}, config = {} } = {}) {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "pb-e2e-")));
+// The seed commit is the same for every repo, so git builds it once per test process and each repo copies it (copyDirs).
+let seed = null;
+function seedRepo() {
+  if (seed !== null) return seed;
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "pb-e2e-seed-")));
   tempDirs.push(dir);
   git(dir, "init", "-q", "-b", "feature");
   git(dir, "config", "user.name", "Test");
@@ -183,6 +187,12 @@ export function makeRepo({ ids = ["t0", "t1"], taskType = "bug_fix", runners = {
   writeFileSync(join(dir, "fake.mjs"), FAKE_TESTS);
   git(dir, "add", ".");
   git(dir, "commit", "-q", "-m", "seed");
+  seed = { dir, remoteDir: null };
+  return seed;
+}
+
+export function makeRepo({ ids = ["t0", "t1"], taskType = "bug_fix", runners = {}, config = {} } = {}) {
+  const { dir } = copyDirs(seedRepo());
   const taskDir = join(dir, ".pairingbuddy", "run", "task");
   mkdirSync(join(taskDir, "artifacts"), { recursive: true });
   writeFileSync(join(dir, ".pairingbuddy", "run", ".gitignore"), "*\n");
