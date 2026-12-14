@@ -55,6 +55,7 @@ import { autoParkInfo, runStatus, statusText, actionFor, readRun, seenRun } from
 import { plainName, stageRun } from "../shared-node/plain-names.mjs";
 import { needsTestSelection, returnFileKey } from "../shared-node/stage-graph.mjs";
 import { LENS_MAP, buildReport, rolledBackCount, closeStage, finishProblems, handoffProblem, keptIntakeReturn, lensRecordOf, newestReturn, newestReturnMatching, perTestOf, readReportOf, readReturn, refactorSteps, returnsAt, standingScenariosKey, standingScope, unknownSpend, writeReport } from "../shared-node/stage-run.mjs";
+import { CYCLE_STEPS, SELECTOR_FIELDS, coveredBy, staleRecord } from "../shared-node/cycle-rules.mjs";
 import { familyRows } from "../shared-node/standing-scenarios.mjs";
 import { FAILED_STATUS, REDO_STATUS, safetyNetStages, graphFor, withStageStatus, isStageActive, isStageUnstarted, isVoidedAttempt, loadStages, nextAttempt, runTypeOf, nextStage } from "../shared-node/stages.mjs";
 import { declaredRenames, splitId } from "../shared-node/test-renames.mjs";
@@ -1744,7 +1745,6 @@ async function suiteCheckpoint(context) {
   return done;
 }
 
-const SELECTOR_FIELDS = ["runner_id", "test_file", "test_function"];
 const selectorOf = (row) => Object.fromEntries(SELECTOR_FIELDS.map((field) => [field, row[field]]));
 
 // A row a step finished on is how a re-run knows what is done, so it cannot move, or a finished test would start again.
@@ -2020,15 +2020,6 @@ const excerptTail = (excerpt, chars = EXCERPT_TAIL) => excerpt.slice(-chars);
 
 const noTestCollected = (run) => (collectedNoTest(run) ? ", which is pytest collecting no test: its selector names none" : "");
 const stepNotMet = (step, id, run) => `test ${id} is not ${step.toUpperCase()}: exit ${run.exitCode}${provesNothing(step, run.exitCode)}${noTestCollected(run)}, so nothing was committed. Its output:\n${excerptTail(run.excerpt)}`;
-
-// The first GREEN this task finished, by where its commit sits in the run's commits, or null before any.
-function earliestGreen({ tests: { perTest = {} }, commits }) {
-  const place = ({ sha }) => (commits.includes(sha) ? commits.indexOf(sha) : Infinity);
-  const greens = Object.entries(perTest).filter(([, { green }]) => green?.done).map(([test_id, { green: { sha } }]) => ({ test_id, sha }));
-  return greens.sort((a, b) => place(a) - place(b))[0] ?? null;
-}
-
-const coveredBy = (step, run, ledger) => (step === "red" && run.exitCode === 0 ? earliestGreen(ledger) : null);
 
 // guard: "no-human" marks a test kept as a regression guard because it passed before any code twice (redPassesOnce).
 const withCovered = (id, { exitCodes, timedOut, excerpt, head }, after, guard = null) => (sha) => (ledger) => {
@@ -2338,32 +2329,13 @@ function checkedRowsOf(ledger, row) {
 
 // ---------- cycle records that no longer hold ----------
 
-// A record holds only for the test it was made on. pb's own build, Task 115d2 (2026-12-07): a test recorded covered by
-// existing tests in one attempt had its row moved to a new file holding its placeholder by a later placeholders step; the
-// record stood, the build never wrote the test, and the full suite failed on the placeholder at the end. pb tdd state, the
-// placeholders checkpoint and pb tdd recheck drop such records, so the test goes back to its RED. A record whose commit is
-// not in the branch never reaches an attempt: only committed records carry over to one (shared-node/attempt-start.mjs).
-const CYCLE_STEPS = ["red", "green", "covered"];
-const sameSelector = (a, b) => SELECTOR_FIELDS.every((field) => a?.[field] === b[field]);
-
-// Why one row's records no longer hold, with the steps to drop, or null when they hold.
-function staleRecord(root, entry, row) {
-  const done = CYCLE_STEPS.filter((step) => entry[step]?.done === true);
-  if (done.length === 0) return null;
-  if (entry.selector !== undefined && !sameSelector(entry.selector, row)) {
-    return { why: `its row now names ${row.test_function} in ${row.test_file}, not ${entry.selector.test_function} in ${entry.selector.test_file}, where its records were made`, drop: CYCLE_STEPS };
-  }
-  const { covered } = entry;
-  if (covered?.done === true && covered.guard === "existing" && placeholderStillIn(root, row)) {
-    return { why: `${row.test_file} now holds ${row.test_function} (its placeholder, or a test of its own), so the existing tests it was covered by no longer stand for it`, drop: CYCLE_STEPS };
-  }
-  return null;
-}
+// Why one row's records no longer hold (staleRecord in shared-node/cycle-rules.mjs), reading its file for the placeholder.
+const staleRecordAt = (root, entry, row) => staleRecord(entry, row, () => placeholderStillIn(root, row));
 
 // Drops every record of the rows that no longer holds, and keeps why in tests.healed. Returns [{ id, why }].
 function healStaleRecords(root, path, rows) {
   const ledger = readLedger(path);
-  const stale = rows.map((row) => ({ id: row.test_id, found: staleRecord(root, perTestOf(ledger, row.test_id), row) })).filter(({ found }) => found !== null);
+  const stale = rows.map((row) => ({ id: row.test_id, found: staleRecordAt(root, perTestOf(ledger, row.test_id), row) })).filter(({ found }) => found !== null);
   if (stale.length === 0) return [];
   updateLedger(path, (current) => {
     const seq = current.seq + 1;

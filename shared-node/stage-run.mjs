@@ -246,7 +246,7 @@ function finishingRunnerOf(lines, { name, attempt }) {
 
 // The output tokens and pb key of this attempt's finishing runner, read from the harness transcript and never from a
 // model's return. Unknown tokens and a null key unless the transcript folder matches the run and exactly one finishing runner is found.
-function stageSpentRead(ledger) {
+export function stageSpentRead(ledger) {
   try {
     const { name, attempt, runId, transcriptDir } = ledger.stage;
     if (typeof transcriptDir !== "string" || basename(transcriptDir) !== runId) return UNKNOWN_READ;

@@ -60,6 +60,8 @@ const removeAll = (repo, shim) => {
 };
 const statusWith = (repo, ghEnv) => pbWithEnv(repo, ghEnv, "unit", "status");
 
+// The status rule itself (current, moved, reconciled, a stacked dependency's states, a base gone) is unitStatus's, tested
+// with no repo in unit-status-rule.test.mjs. Here pb gathers it from git and gh, and writes unit.json.
 describe("pb-unit-status-cli", () => {
   test("cli-refuses-when-no-unit-open", () => {
     const repo = makeRepo(REMOTE_REPO);
@@ -71,14 +73,6 @@ describe("pb-unit-status-cli", () => {
     assert.equal(result.code, 1, `pb unit status refuses with the deliberate refusal exit code: ${output}`);
     assert.doesNotMatch(output, /unexpected failure|unknown|usage/i, "the refusal is deliberate, not the catch-all or an unknown command");
     assert.match(output, /no unit is open/i, "the refusal says no unit is open");
-  });
-  test("cli-current-exits-ok", () => {
-    const { repo, originTip } = openUnitRepo();
-
-    const result = pb(repo, "unit", "status");
-
-    assert.equal(result.code, 0, `pb unit status exits 0 when the base has not moved: ${outputOf(result)}`);
-    assert.deepEqual(pbJson(result.stdout), { ok: true, status: "current", base: "main", baseSha: originTip }, "the JSON reports current with the base and its tip");
   });
   test("cli-current-adopts-human-commit", () => {
     const { repo, originTip } = openUnitRepo();
@@ -123,10 +117,14 @@ describe("pb-unit-status-cli", () => {
     git(repo, "add", "mine.txt");
     git(repo, "commit", "-q", "-m", "unit work");
     const newSha = pushFromSecondClone(repo, "newer.txt");
+    const originRefs = () => gitIn(repo.remoteDir, "for-each-ref");
+    const before = { branches: git(repo, "branch", "--list"), origin: originRefs() };
 
     const result = pb(repo, "unit", "status");
 
     assert.equal(result.code, 0, `pb unit status rebases onto the moved base by itself, no human step: ${outputOf(result)}`);
+    assert.equal(git(repo, "branch", "--list"), before.branches, "the local branch list is unchanged");
+    assert.equal(originRefs(), before.origin, "every ref on the bare origin is unchanged: the rebase pushes nothing");
     const { status, baseSha } = pbJson(result.stdout);
     assert.deepEqual({ status, baseSha }, { status: "reconciled", baseSha: newSha }, "the JSON reports reconciled onto the new base tip");
     assert.equal(git(repo, "rev-parse", `${unitBranch}~1`), newSha, "the unit branch now sits on the new base tip");
@@ -147,18 +145,6 @@ describe("pb-unit-status-cli", () => {
     assert.ok(output.includes(oldSha), `the refusal names the old SHA ${oldSha}: ${output}`);
     assert.ok(output.includes(newSha), `the refusal names the new SHA ${newSha}: ${output}`);
     assert.ok(output.split("\n").some((line) => line.trim() === `git rebase --onto origin/main ${oldSha} ${unitBranch}`), `the output has the rebase recipe line: ${output}`);
-  });
-  test("cli-rebase-makes-no-push-or-branch", () => {
-    const { repo } = openUnitRepo();
-    pushFromSecondClone(repo, "newer.txt");
-    const originRefs = () => gitIn(repo.remoteDir, "for-each-ref");
-    const before = { branches: git(repo, "branch", "--list"), origin: originRefs() };
-
-    const result = pb(repo, "unit", "status");
-
-    assert.equal(result.code, 0, `pb unit status rebases onto the moved base: ${outputOf(result)}`);
-    assert.equal(git(repo, "branch", "--list"), before.branches, "the local branch list is unchanged");
-    assert.equal(originRefs(), before.origin, "every ref on the bare origin is unchanged: the rebase pushes nothing");
   });
   test("cli-reconciled-updates-unit-json", () => {
     const { repo, originTip: oldSha } = openUnitRepo();
