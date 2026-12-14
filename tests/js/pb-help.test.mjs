@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { USAGE, VERBS } from "../../cli/pb.mjs";
+import { HUMAN_HEADING, SESSION_HEADING, USAGE, VERBS } from "../../cli/pb.mjs";
 import { VERB_CLASSES } from "../../shared-node/verbs.mjs";
 import { makeRepo, pb } from "./cli-repo-fixture.mjs";
 
@@ -18,17 +18,38 @@ test("pb <verb> --help prints that verb's usage and exits 0", () => {
   assert.equal(result.stdout, `usage: ${USAGE["question add"]}\n`);
 });
 
+const usageLines = (verbs) => verbs.map((verb) => `  ${USAGE[verb]}`);
+const sessionVerbs = Object.keys(VERBS).filter((verb) => !VERB_CLASSES.human.includes(verb));
+const humanVerbs = Object.keys(VERBS).filter((verb) => VERB_CLASSES.human.includes(verb));
+
 for (const line of [["--help"], ["-h"], ["help"]]) {
-  test(`pb ${line[0]} lists every verb but the human's, one usage line each, and exits 0`, () => {
+  test(`pb ${line[0]} lists every verb pb accepts, the human's under their own heading, and exits 0`, () => {
     const repo = makeRepo();
 
     const result = pb(repo, ...line);
 
     assert.equal(result.code, 0, result.stderr);
-    const listed = Object.keys(VERBS).filter((verb) => !VERB_CLASSES.human.includes(verb)).map((verb) => `  ${USAGE[verb]}`);
-    assert.deepEqual(result.stdout.trimEnd().split("\n").slice(1), listed);
+    assert.deepEqual(result.stdout.trimEnd().split("\n"), [SESSION_HEADING, ...usageLines(sessionVerbs), HUMAN_HEADING, ...usageLines(humanVerbs)]);
   });
 }
+
+test("pb --help names every verb pb accepts", () => {
+  const repo = makeRepo();
+
+  const printed = pb(repo, "--help").stdout.split("\n");
+
+  const missing = Object.keys(VERBS).filter((verb) => !printed.includes(`  ${USAGE[verb]}`));
+  assert.deepEqual(missing, [], "a verb pb accepts is missing from pb --help");
+});
+
+test("pb human --help lists the human's verbs", () => {
+  const repo = makeRepo();
+
+  const result = pb(repo, "human", "--help");
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(result.stdout.trimEnd().split("\n"), [HUMAN_HEADING, ...usageLines(humanVerbs)]);
+});
 
 test("pb <first word> --help lists the verbs that start with it", () => {
   const repo = makeRepo();
