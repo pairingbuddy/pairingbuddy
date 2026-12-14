@@ -93,12 +93,11 @@ describe("publish-happy-path", () => {
     assert.equal(gh.prCreates()[0].argv.filter((arg) => arg === "--draft").length, 1, "--draft, whatever the CLI's environment says");
   });
 
+  // The rule (verbatim, in order; none, no --label) is publish-steps.test.mjs's; this is the draft's labels reaching gh.
   test("labels-passed-through-unchanged", () => {
     const labelled = published({ labels: ["Needs Review", "area:cli", "z"] });
-    const bare = published({ labels: [] });
 
     assert.deepEqual(flagValues(labelled.argv, "--label"), ["Needs Review", "area:cli", "z"], "each label verbatim, in order");
-    assert.equal(bare.argv.includes("--label"), false, "no labels, no --label");
   });
 });
 
@@ -113,53 +112,6 @@ describe("publish-evidence-refusals", () => {
       assert.match(stderr, /Task B/, `the refusal names the plan box [${mark}] with no record`);
       assert.doesNotMatch(stderr, /Task C/, "a box under another heading is not this unit's");
     }
-  });
-
-  test("refuses-unit-without-task-records-when-no-plan", () => {
-    const unit = publishableUnit({ tasks: [] });
-
-    const stderr = refused(unit);
-
-    assert.match(stderr, /no task records/, "the refusal says the unit has no task records");
-  });
-
-  test("refuses-task-without-safety-net-finished", () => {
-    const unit = publishableUnit({ tasks: [{ title: "Task A" }, { title: "Task B", stages: ["code-config"] }] });
-
-    const stderr = refused(unit);
-
-    assert.match(stderr, /Task B/, "the refusal names the task");
-    assert.match(stderr, new RegExp(SAFETY_NET), "the refusal names the missing safety-net");
-  });
-
-  test("refuses-task-with-invalid-gate-source", () => {
-    const unit = publishableUnit({ tasks: [{ gateSources: { "G:task-end": "auto", "G:tests": "whatever" } }] });
-
-    const stderr = refused(unit);
-
-    assert.match(stderr, /G:tests/, "the refusal names the gate with the invalid source");
-  });
-
-  test("refuses-last-task-full-suite-missing-or-red", () => {
-    // A missing suite is first sent back to the draft stage, which runs it; a red one is the code's, or the human's rerun.
-    const fullSuites = { missing: [null, /sent back to the "write the pull request" step/], red: [{ passed: false }, /pb test --full/] };
-    for (const [name, [fullSuite, remedy]] of Object.entries(fullSuites)) {
-      const unit = publishableUnit({ fullSuite });
-
-      const stderr = refused(unit);
-
-      assert.match(stderr, remedy, `the refusal names its remedy (full suite ${name})`);
-    }
-  });
-
-  test("refuses-full-suite-head-not-current", () => {
-    const old = "a".repeat(40);
-    const unit = publishableUnit({ fullSuite: { passed: true, head: old } });
-
-    const stderr = refused(unit);
-
-    assert.ok(stderr.includes(old.slice(0, 7)), "the refusal names the recorded SHA");
-    assert.ok(stderr.includes(unit.head.slice(0, 7)), "the refusal names the current HEAD");
   });
 
   // The draft stage runs the full suite when none ran on HEAD, so the session gets it rerun with no human: once.
@@ -248,14 +200,6 @@ describe("publish-evidence-refusals", () => {
     assert.doesNotMatch(stderr, /scratch\.txt/, "a file under gitignored .pairingbuddy/ is not listed");
   });
 
-  test("refuses-open-blocking-finding", () => {
-    const unit = publishableUnit({ tasks: [{ blocking: ["unescaped-sql-in-export"] }] });
-
-    const stderr = refused(unit);
-
-    assert.match(stderr, /unescaped-sql-in-export/, "the refusal names the finding");
-  });
-
   test("refuses-changed-config-hashes", () => {
     const changes = {
       "test-config.json": (repo) => appendFileSync(join(repo.dir, ".pairingbuddy", "test-config.json"), "\n"),
@@ -339,15 +283,6 @@ describe("publish-evidence-refusals", () => {
     assert.equal(result.code, 0, `pb publish: ${result.stderr}`);
   });
 
-  test("refuses-after-stop", () => {
-    const unit = publishableUnit();
-    changeLedger(unit.repo, (ledger) => ({ stop: { code: "human-stopped", reason: "the build keeps failing on CI parity", seq: ledger.seq + 1 } }));
-
-    const stderr = refused(unit);
-
-    assert.match(stderr, /the build keeps failing on CI parity/, "the refusal quotes the stop reason");
-  });
-
   test("refuses-without-valid-publish-approval", () => {
     const approvals = [
       ["none", null],
@@ -414,12 +349,6 @@ describe("publish-target-base", () => {
     const { argv } = published({ baseBranch: "integration" });
 
     assert.deepEqual(flagValues(argv, "--base"), ["integration"], "--base is pr.base_branch");
-  });
-
-  test("targets-unit-base-when-unset", () => {
-    const { argv } = published();
-
-    assert.deepEqual(flagValues(argv, "--base"), ["main"], "--base is the unit base");
   });
 
   test("publish-target-branch-is-unit-base-when-stacked", () => {

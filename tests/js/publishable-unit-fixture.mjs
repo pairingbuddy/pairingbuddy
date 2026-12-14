@@ -10,7 +10,7 @@ import { branchOf, headOf } from "../../shared-node/checkpoint.mjs";
 import { buildKey } from "../../shared-node/keys.mjs";
 import { updateLedger } from "../../shared-node/ledger.mjs";
 import { newTaskRecord } from "../../shared-node/unit.mjs";
-import { env, makeRepo, pb, pbWithEnv, ROOT } from "./cli-repo-fixture.mjs";
+import { builtOnce, env, makeRepo, pb, pbWithEnv, ROOT } from "./cli-repo-fixture.mjs";
 import { FAKE_PR_URL, installGhShim } from "./gh-shim-fixture.mjs";
 import { writeCleanLensReturn } from "./lens-return-fixture.mjs";
 import { SESSION, fixture, runTap, sha256 } from "./tap-fixture.mjs";
@@ -132,7 +132,11 @@ function configureGit(repo, pr) {
 //   unrecordedCommit  a commit past baseSha that unit.commits does not list (made before the approval)
 //   dirty         an untracked source file after the approval
 // mode is the policy the gate hook records ("default" | "auto" | ...). Returns publishRepo's value plus head and branch.
-export function publishableUnit({ tasks, fullSuite, approval = "tap", baseBranch, publishMode, labels, unrecordedCommit = false, dirty = false, ...rest } = {}) {
+// Built once per option set in a test process, then copied (builtOnce): setting a unit up runs pb and the hooks several
+// times, and a copy is the same unit in its own repo and remote.
+export const publishableUnit = builtOnce(buildPublishableUnit);
+
+function buildPublishableUnit({ tasks, fullSuite, approval = "tap", baseBranch, publishMode, labels, unrecordedCommit = false, dirty = false, ...rest } = {}) {
   const made = publishRepo(rest);
   const { repo, runDir } = made;
   if (unrecordedCommit) commitMore(repo, "unrecorded");

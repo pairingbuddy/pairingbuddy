@@ -171,7 +171,15 @@ const SECOND = "second-stage";
 const G_FIRST = "G:first";
 const G_SECOND = "G:second";
 
+// One copy per contract shape for the whole file: no test writes into the plugin, and copying the plugin's code is the
+// slow part of setting a repo up.
+const plugins = new Map();
 function makePlugin({ secondClass = "continue" } = {}) {
+  if (!plugins.has(secondClass)) plugins.set(secondClass, buildPlugin(secondClass));
+  return plugins.get(secondClass);
+}
+
+function buildPlugin(secondClass) {
   const dir = makeDir("gate-eval-plugin-");
   for (const part of ["cli", "hooks", "shared-node", "contracts"]) cpSync(join(ROOT, part), join(dir, part), { recursive: true });
   mkdirSync(join(dir, "workflows"));
@@ -330,12 +338,6 @@ describe("auto policy", () => {
     assertNoRecord(repo, G_SECOND);
   });
 
-  test("a conditional gate asks under auto while no classifier reports certain", () => {
-    const repo = twoGateRepo({ done: [FIRST, SECOND], plugin: makePlugin({ secondClass: "conditional" }), ledger: { gates: { [G_FIRST]: { source: "auto" } } } });
-
-    assertAsks(gateEval(repo, "auto"), G_SECOND);
-  });
-
   test("the two gates of one run are evaluated in node order", () => {
     const repo = twoGateRepo({ done: [FIRST, SECOND] });
 
@@ -348,8 +350,10 @@ describe("auto policy", () => {
 
 // ---------- any other mode asks ----------
 
+// Each mode's reason, and a run with no recorded policy, are policyReason's rule (gate-policy.test.mjs); one mode here
+// checks the hook records it and the CLI reads it.
 describe("any other mode asks", () => {
-  for (const mode of ["default", "acceptEdits", "plan", "bypassPermissions", "dontAsk"]) {
+  for (const mode of ["default"]) {
     test(`${mode} asks at a continue gate and names the mode as the reason`, () => {
       const repo = makeRepo();
 
@@ -360,15 +364,6 @@ describe("any other mode asks", () => {
       assertNoRecord(repo);
     });
   }
-
-  test("a run with no recorded policy asks", () => {
-    const repo = makeRepo();
-
-    const result = runPb(repo);
-
-    assert.equal(result.code, 0, `exit 0 expected: ${result.stderr}`);
-    assertAsks(pbJson(result.stdout));
-  });
 });
 
 // ---------- a mode switch applies at the next gate ----------
@@ -434,6 +429,8 @@ const ALWAYS_STOP = [
   { condition: "a stop", reason: /agent-budget/, ledger: { stop: { reason: AGENT_BUDGET, seq: 0, code: AGENT_BUDGET } } },
 ];
 
+// Each condition asks under auto. That the hook reads Solo's env var as auto is "Solo's env var, seen by the hook, passes a
+// continue gate under another mode" above, so the conditions are not run again under it.
 describe("always-stop conditions", () => {
   for (const { condition, reason, ledger, arrange } of ALWAYS_STOP) {
     test(`${condition} asks under auto`, () => {
@@ -444,14 +441,6 @@ describe("always-stop conditions", () => {
 
       assertAsks(output);
       assert.match(output.reason, reason);
-      assertNoRecord(repo);
-    });
-
-    test(`${condition} asks under Solo's env var`, () => {
-      const repo = makeRepo({ ledger });
-      arrange?.(repo);
-
-      assertAsks(gateEval(repo, "bypassPermissions", { hookEnv: { PAIRINGBUDDY_GATE_POLICY: "auto" } }));
       assertNoRecord(repo);
     });
   }

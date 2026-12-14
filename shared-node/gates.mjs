@@ -797,7 +797,7 @@ const CLASS_REASONS = {
   conditional: "no classifier reports certain",
 };
 
-function policyReason({ policy: { mode } }) {
+export function policyReason({ policy: { mode } }) {
   if (mode === "auto") return null;
   return mode === "" ? "no gate policy is recorded" : `the gate policy is ${mode}, not auto`;
 }
@@ -910,7 +910,7 @@ const GATE_REASONS = {
 };
 
 // A gate with its own reason decides for itself; the class reason is for gates that have none.
-const gateOwnReason = (gate, args) => (GATE_REASONS[gate.name] ? GATE_REASONS[gate.name](args) : (CLASS_REASONS[gate.class] ?? null));
+export const gateOwnReason = (gate, args) => (GATE_REASONS[gate.name] ? GATE_REASONS[gate.name](args) : (CLASS_REASONS[gate.class] ?? null));
 
 // The type the task states for itself on a Type: line, which the planner wrote and the human approved with the plan, or null.
 export const statedTypeOf = (contract, ledger) => statedType(ledger.task, contract.migratedTypes);
