@@ -5933,18 +5933,27 @@ function keptWait(name, e) {
   return e;
 }
 
-// The verbs pb names to a session: the human's own lines reach the human through the views, not through a listing.
+// The verbs pb names to a session in its unknown-verb error: the human's own lines reach the human through the views.
 const listedVerbs = () => Object.keys(VERBS).filter((verb) => !VERB_CLASSES.human.includes(verb));
-const helpList = (verbs) => ["pb verbs (pb <verb> --help shows one):", ...verbs.map((verb) => `  ${USAGE[verb]}`)].join("\n");
+// pb --help lists every verb pb accepts; the human's sit under their own heading, so a session reads them as the human's.
+export const SESSION_HEADING = "pb verbs (pb <verb> --help shows one):";
+export const HUMAN_HEADING = "human verbs (the human types these at the prompt):";
+const usageLines = (verbs) => verbs.map((verb) => `  ${USAGE[verb]}`);
+function helpList(verbs) {
+  const human = verbs.filter((verb) => VERB_CLASSES.human.includes(verb));
+  const session = verbs.filter((verb) => !human.includes(verb));
+  const sections = [[SESSION_HEADING, session], [HUMAN_HEADING, human]].filter(([, list]) => list.length > 0);
+  return sections.flatMap(([heading, list]) => [heading, ...usageLines(list)]).join("\n");
+}
 
 // What pb prints for a help line (shared-node/verbs.mjs), else null. A first word that starts no verb falls through to the
 // unknown-verb error, which lists them all.
 function helpFor(argv) {
   if (!isHelpLine(argv)) return null;
-  if (argv.length === 1) return helpList(listedVerbs());
+  if (argv.length === 1) return helpList(Object.keys(VERBS));
   const name = matchVerb(argv);
   if (name !== undefined) return usageLine(name);
-  const verbs = listedVerbs().filter((verb) => verb.split(" ")[0] === argv[0]);
+  const verbs = Object.keys(VERBS).filter((verb) => verb.split(" ")[0] === argv[0]);
   return verbs.length > 0 ? helpList(verbs) : null;
 }
 
