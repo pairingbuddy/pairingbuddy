@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 import { readLedger, writeLedger } from "../../shared-node/ledger.mjs";
 import { sha256 } from "./tap-fixture.mjs";
 import { pbJson } from "./pb-json.mjs";
+import { recordGreenFullSuite } from "./ledger-fixture.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 const CLI = join(ROOT, "cli", "pb.mjs");
@@ -160,6 +161,7 @@ describe("pb task end with an auto pass on real problems left unfixed", () => {
   test("refuses, withdraws the auto pass, and names the problems, so pb gate eval asks the human", () => {
     const repo = makeRepo(atTaskEnd({ source: "auto" }));
     reviewed(join(repo.taskDir, "artifacts"));
+    recordGreenFullSuite(repo.dir, repo.ledgerPath);
 
     const ended = runPb(repo, ["task", "end"]);
 
@@ -173,6 +175,7 @@ describe("pb task end with an auto pass on real problems left unfixed", () => {
   test("a human's approval stands: the human accepted the problems as they are", () => {
     const repo = makeRepo(atTaskEnd({ source: "human", answer: "approve" }));
     reviewed(join(repo.taskDir, "artifacts"));
+    recordGreenFullSuite(repo.dir, repo.ledgerPath);
 
     const ended = runPb(repo, ["task", "end"]);
 

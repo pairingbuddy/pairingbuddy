@@ -451,6 +451,20 @@ describe("publish-local-and-skip-modes", () => {
     assert.equal(readFileSync(planFile(unit.repo), "utf8"), PLAN, "no PR: line is written");
   });
 
+  // H3: closing the unit as done ends its work as surely as a push, so it reads the same green full suite on HEAD.
+  for (const [kind, fullSuite] of [["no full suite on record", null], ["a failed full suite", { passed: false, failed: 1 }]]) {
+    test(`publish-none-refuses-with-${kind.replaceAll(" ", "-")}`, () => {
+      const unit = publishableUnit({ publishMode: "none", fullSuite });
+
+      const { gh, result } = publishUnit(unit);
+
+      assert.equal(result.code, REFUSED, `pb publish refuses, stdout ${result.stdout}`);
+      assert.match(result.stderr, /full.suite/i);
+      assert.deepEqual(gh.calls(), [], "gh was not called");
+      for (const name of RUN_FILES) assert.ok(existsSync(runFile(unit.repo, name)), `${name} remains`);
+    });
+  }
+
   test("stop-wins-over-publish-none", () => {
     const unit = publishableUnit({ publishMode: "none" });
     changeLedger(unit.repo, (ledger) => ({ stop: { code: "human-stopped", reason: "stopped by the human", seq: ledger.seq + 1 } }));

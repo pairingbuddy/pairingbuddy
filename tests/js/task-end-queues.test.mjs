@@ -15,6 +15,7 @@ import { readLedger, writeLedger } from "../../shared-node/ledger.mjs";
 import { sha256 } from "./tap-fixture.mjs";
 import { pbJson } from "./pb-json.mjs";
 import { violations } from "./schema-check.mjs";
+import { recordGreenFullSuite } from "./ledger-fixture.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 const CLI = join(ROOT, "cli", "pb.mjs");
@@ -197,6 +198,7 @@ describe("under auto with a unit open, G:task-end sets its decisions aside and t
     reviewed(join(repo.taskDir, "artifacts"), { code: [RISK] });
     execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "base"], { cwd: repo.dir });
     assert.equal(gateEval(repo).result, "auto-pass");
+    recordGreenFullSuite(repo.dir, repo.ledgerPath);
 
     const ended = runPb(repo, ["task", "end"]);
     assert.equal(ended.code, 0, `the task ends: ${ended.stdout} ${ended.stderr}`);

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // pb: deterministic workflow CLI. Verbs live in the VERBS table; later tasks add more.
 import { postableComment } from "../shared-node/pr-comment.mjs";
+import { fullRunStanding, fullSuiteStage, lastTaskGreen } from "../shared-node/full-suite.mjs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -3712,20 +3713,26 @@ const TASK_END_SENDER = "task end";
 // A later commit undoes what the green run proved, unless it holds exactly the tree the run tested. The stage that ran
 // the suite is sent back once, so the workflow proves HEAD again with no human (and reviews the change it never saw). A
 // second time, or a run from no stage pb can send back to, is a refusal a human's own run answers.
+// No full suite on record is no proof (H3): the stage of the task type that runs it is sent back the same way. A type
+// whose graph runs no full suite (a spike) has none to read (shared-node/full-suite.mjs).
 function assertGreenRunStands(root, path, ledger) {
   const full = ledger.tests.full;
-  if (full === undefined) return;
+  const stages = loadStages(PLUGIN_ROOT);
+  const suiteStage = fullSuiteStage(stages.taskTypes?.[ledger.taskType]);
+  if (full === undefined && suiteStage === null) return;
   const rerun = `ask the human to type ${typedCommand(root, "test --full")}`;
-  if (!full.passed) throw new Refusal(`the last full suite run failed, so the task cannot end. Nothing was touched: ${rerun}`);
   const head = headOf(root);
-  if (full.head === head || (full.tree !== undefined && full.tree === treeOfCommit(root, head))) return;
-  const moved = `the full suite ran at ${full.head}, and HEAD is now ${head}`;
-  const gates = gatesFor(loadStages(PLUGIN_ROOT), ledger.taskType);
-  const gate = gates.find(({ stage }) => stage === full.stage);
-  const sentBefore = (ledger.sentBack ?? []).some(({ from, to }) => from === TASK_END_SENDER && to === full.stage);
-  if (gate === undefined || sentBefore) throw new Refusal(`${moved}, so the task cannot end. Nothing was touched: put HEAD back, or ${rerun}`);
-  updateLedger(path, (current) => ({ ...reopenStage(current, gate.name, gates), sentBack: [...(current.sentBack ?? []), { from: TASK_END_SENDER, to: full.stage, seq: current.seq + 1 }] }));
-  throw new Refusal(`${moved}, so the task cannot end yet. The run was sent back to the ${plainName(full.stage)}, which runs the full suite again on HEAD: run ${pbCommand("status --action")} and start the stage it names, then run ${pbCommand("task end")} again`);
+  const standing = fullRunStanding(full, head, full?.tree === undefined || full.head === head ? null : treeOfCommit(root, head));
+  if (standing === "green") return;
+  if (standing === "failed") throw new Refusal(`the last full suite run failed, so the task cannot end. Nothing was touched: ${rerun}`);
+  const why = standing === "missing" ? "no full suite is on record for this task" : `the full suite ran at ${full.head}, and HEAD is now ${head}`;
+  const stage = full?.stage ?? suiteStage;
+  const gates = gatesFor(stages, ledger.taskType);
+  const gate = gates.find((g) => g.stage === stage);
+  const sentBefore = (ledger.sentBack ?? []).some(({ from, to }) => from === TASK_END_SENDER && to === stage);
+  if (gate === undefined || sentBefore) throw new Refusal(`${why}, so the task cannot end. Nothing was touched: ${standing === "moved" ? "put HEAD back, or " : ""}${rerun}`);
+  updateLedger(path, (current) => ({ ...reopenStage(current, gate.name, gates), sentBack: [...(current.sentBack ?? []), { from: TASK_END_SENDER, to: stage, seq: current.seq + 1 }] }));
+  throw new Refusal(`${why}, so the task cannot end yet. The run was sent back to the ${plainName(stage)}, which runs the full suite again on HEAD: run ${pbCommand("status --action")} and start the stage it names, then run ${pbCommand("task end")} again`);
 }
 
 // With the green run passed in, a dirty tree that is exactly what the run tested says so: committing it keeps the run
@@ -4012,7 +4019,7 @@ function publish(args) {
     unit, runStop: ledger.stop, publishMode: mode, coordination: bound?.draft.coordination ?? null, commits, changedConfigs: changedConfigs({ ...unit, acceptedConfigHash: keptAcceptedConfigHash(root, unit) }, root), approval: publishApproval(ledger), voidReason, lint: bound === null ? null : publishLint(root, bound.current.bodyHash),
     taskRunOpen: !isPublishRun(ledger), runSuite: ledger.tests?.full === undefined ? null : { passed: ledger.tests.full.passed, head: ledger.tests.full.head },
     ...(rebaseOnly ? { approvedHead: ledger.gates[PUBLISH_GATE]?.headSha ?? null } : {}),
-    ...(mode === "none" ? {} : bound !== null ? publishingFacts(root, unit, gitConfig, bound.current.headSha) : rebaseOnly ? publishingFacts(root, unit, gitConfig, headOf(root)) : {}),
+    ...(mode === "none" ? { head: headOf(root) } : bound !== null ? publishingFacts(root, unit, gitConfig, bound.current.headSha) : rebaseOnly ? publishingFacts(root, unit, gitConfig, headOf(root)) : {}),
   };
   Object.assign(facts, suiteTreesOf(root, facts));
   if (voidReason !== null) updateLedger(path, (current) => voidPublish(current, voidReason));
@@ -4880,8 +4887,7 @@ function retryNote(task, failure) {
 
 // Whether the unit's last ended task is where HEAD stands, with no commit since in the open run: finished, green code.
 function greenAtLastTask(root, unit, ledger) {
-  const last = unit.tasks?.at(-1)?.headSha;
-  return typeof last === "string" && last === headOf(root) && (ledger === null || (ledger.commits ?? []).length === 0);
+  return lastTaskGreen(unit, headOf(root), ledger?.commits ?? []);
 }
 
 // The parked units that stack on unit's branch, and the open unit if it does.
