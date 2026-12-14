@@ -157,9 +157,9 @@ describe("the full-only environment of a runner", () => {
   }
 
   test("a run gets the plan's env on top of the caller's", async () => {
-    const argv = [process.execPath, "-e", "console.log(`slow=${process.env.PB_SLOW} home=${process.env.HOME === undefined ? 'no' : 'yes'}`)"];
+    const argv = [process.execPath, "-e", "console.log(`slow=${process.env.PB_FULL_ONLY_PROBE} home=${process.env.HOME === undefined ? 'no' : 'yes'}`)"];
 
-    const run = await runPlan({ runner: "r", argv, timeoutMs: 30_000, env: { PB_SLOW: "1" } }, process.cwd());
+    const run = await runPlan({ runner: "r", argv, timeoutMs: 30_000, env: { PB_FULL_ONLY_PROBE: "1" } }, process.cwd());
 
     assert.match(run.excerpt, /slow=1 home=yes/);
   });

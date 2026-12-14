@@ -283,8 +283,8 @@ describe("a commit comes from the step and the artifact", IN_PARALLEL, () => {
   // The slow tier (human, 2026-12-13): a step's commit runs the step suite, without the runner's full_env, so a
   // project's slowest tests wait for the full suite a task ends on.
   test("the tests a step commits on run without the runner's full_env", () => {
-    const slow = { ...CONFIG, runners: { fake: { ...CONFIG.runners.fake, full_env: { PB_SLOW: "1" } } } };
-    const repo = changedRepo({ config: slow, tests: `appendFileSync(${JSON.stringify(join(".git", "env.txt"))}, (process.env.PB_SLOW ?? "unset") + "\\n");` });
+    const slow = { ...CONFIG, runners: { fake: { ...CONFIG.runners.fake, full_env: { PB_FULL_ONLY_PROBE: "1" } } } };
+    const repo = changedRepo({ config: slow, tests: `appendFileSync(${JSON.stringify(join(".git", "env.txt"))}, (process.env.PB_FULL_ONLY_PROBE ?? "unset") + "\\n");` });
 
     checkpoint(repo);
 
