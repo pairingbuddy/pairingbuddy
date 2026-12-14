@@ -5907,7 +5907,7 @@ async function main(argv) {
     throw new UsageError(`unknown verb: ${argv.slice(0, 2).join(" ") || "(none)"}. Known: ${known.join(", ")}`);
   }
   const rest = argv.slice(name.split(" ").length);
-  const job = !inJob && isLongVerb(name, rest) ? jobScope(name) : null;
+  const job = jobsOn && !inJob && isLongVerb(name, rest) ? jobScope(name) : null;
   if (job !== null) return runJob(argv, job);
   if (inJob && TREE_KEYED.has(name)) {
     const root = findRunRoot(process.cwd()) ?? toplevel();
@@ -5996,11 +5996,15 @@ function isEntryPoint() {
 
 // Set once at start: this process is a job pb started, so it runs the verb itself and never starts another job.
 let inJob = false;
+// Off only for a caller that runs pb in process and waits for it anyway (the test suite): a long verb then runs in the
+// call, as in a job's own process, with no job to start, poll and collect.
+let jobsOn = true;
 
 // One pb call, as the binary runs it: atExit takes what must run when the process ends (by default process.on("exit")).
 // Gives the exit code of a call that failed, or null when the verb ran: its exit code is then process.exitCode. The test
 // suite runs pb in process through this same function (tests/js/pb-in-process.mjs).
-export async function runCli(args, { atExit = (fn) => process.on("exit", fn) } = {}) {
+export async function runCli(args, { atExit = (fn) => process.on("exit", fn), jobs = true } = {}) {
+  jobsOn = jobs;
   jobEndState = () => null;
   const jobDone = takeJobEnv();
   inJob = jobDone !== null;

@@ -82,7 +82,8 @@ parentPort.on("message", (call) => {
 });
 
 async function run(script, args) {
-  if (script === null) return runCli(args, { atExit: (fn) => atExit.push(fn) });
+  // The caller waits for pb anyway, so a long verb runs in the call (calls about jobs never come here).
+  if (script === null) return runCli(args, { atExit: (fn) => atExit.push(fn), jobs: false });
   process.argv = [process.execPath, script, ...args];
   fresh += 1;
   await import(`${pathToFileURL(script).href}?call=${fresh}`);

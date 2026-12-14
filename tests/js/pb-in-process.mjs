@@ -2,8 +2,9 @@
 // in one worker thread that loads pb once, through runCli, the function the binary runs (pb-in-process-worker.mjs). A test
 // file imports these in place of node:child_process's and saves a node start and pb's load on every pb call. The caller
 // blocks until pb answers, as with a real spawn. Everything else, and every pb call this cannot run as the binary would,
-// goes to the real spawn: a job's own process (PB_JOB_DONE), another plugin's pb, inherited stdio, or PB_REAL_SPAWN=1 for
-// the whole run (to compare against real spawns).
+// goes to the real spawn: a job's own process (PB_JOB_DONE), a call about jobs (PB_JOB_WAIT_MS), another plugin's pb,
+// inherited stdio, or PB_REAL_SPAWN=1 for the whole run (to compare against real spawns). In process, a long verb runs in
+// the call with no job: the caller waits for it anyway.
 import * as childProcess from "node:child_process";
 import { EventEmitter } from "node:events";
 import { existsSync, realpathSync } from "node:fs";
@@ -54,6 +55,8 @@ function inProcessTarget(command, args, options) {
   if (target === null) return null;
   const env = options.env ?? process.env;
   if (typeof env.PB_JOB_DONE === "string" && env.PB_JOB_DONE !== "") return null;
+  // A test that sets PB_JOB_WAIT_MS is about jobs: callers, waiter marks and pids are real processes there.
+  if (target.script === null && env.PB_JOB_WAIT_MS !== undefined) return null;
   if (env.CLAUDE_PLUGIN_ROOT !== undefined && env.CLAUDE_PLUGIN_ROOT !== ROOT) return null;
   if (options.stdio === "inherit" || (Array.isArray(options.stdio) && options.stdio.includes("inherit"))) return null;
   return target;

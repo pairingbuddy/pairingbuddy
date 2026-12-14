@@ -3,7 +3,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import * as child from "node:child_process";
-import { mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { env, makeRepo, ROOT } from "./cli-repo-fixture.mjs";
@@ -194,5 +194,35 @@ describe("spawn in process", () => {
     assert.equal(inProcessCalls(), before + 1);
     assert.deepEqual(inside, await run(child.spawn));
     assert.match(inside.stdout, /"permissionDecision":"deny"/);
+  });
+});
+
+describe("long verbs in process", () => {
+  // The suite command records who started it: the test process itself when the verb ran in the call, a job's own process
+  // when it ran as a job.
+  const recordingParent = (repo) => {
+    writeFileSync(join(repo.dir, "fake.mjs"), 'import { appendFileSync } from "node:fs"; appendFileSync("parents.txt", process.ppid + "\\n");\n');
+    return () => readFileSync(join(repo.dir, "parents.txt"), "utf8").trim().split("\n").map(Number);
+  };
+
+  test("a suite verb runs in the call itself, with no job, and answers as the real job does", () => {
+    const [a, b] = [makeRepo(), makeRepo()];
+    const [parentsA, parentsB] = [recordingParent(a), recordingParent(b)];
+    const inside = shape(spawnSync(process.execPath, [CLI, "test", "--full"], { cwd: a.dir, encoding: "utf8", env: env() }));
+    const real = shape(child.spawnSync(process.execPath, [CLI, "test", "--full"], { cwd: b.dir, encoding: "utf8", env: env() }));
+    const masked = (r, dir) => ({ ...r, stdout: r.stdout.replaceAll(dir, "<repo>").replace(/"(startedAt|endedAt|at|durationMs|ms|seconds)":[^,}]+/g, '"$1":0') });
+    assert.deepEqual(masked(inside, a.dir), masked(real, b.dir));
+    assert.deepEqual(new Set(parentsA()), new Set([process.pid]), "the suite ran under the test process: no job");
+    assert.equal(parentsB().includes(process.pid), false, "the binary ran it as a job");
+  });
+
+  test("a call that sets PB_JOB_WAIT_MS is about jobs, so it is a real spawn that runs a real job", () => {
+    const repo = makeRepo();
+    const parents = recordingParent(repo);
+    const before = inProcessCalls();
+    const run = spawnSync(process.execPath, [CLI, "test", "--full"], { cwd: repo.dir, encoding: "utf8", env: env({ PB_JOB_WAIT_MS: "60000" }) });
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal(inProcessCalls(), before);
+    assert.equal(parents().includes(process.pid), false);
   });
 });
