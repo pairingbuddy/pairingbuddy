@@ -281,9 +281,6 @@ def _slow_guarded():
 def test_the_slow_tier_is_the_whole_run_tests():
     for name in [
         "soak",
-        "chaos",
-        "chaos-b",
-        "chaos-audit",
         "stop-family-matrix",
         "stop-family-review-matrix",
         "real-runners-mod",

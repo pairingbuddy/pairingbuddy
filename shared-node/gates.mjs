@@ -978,16 +978,10 @@ function reviewItems(root, ledger, contract) {
   return items;
 }
 
-// G:task-end's own decisions as questions: the real problems the review left unfixed (one that can lose work on its own
-// question, which pb answers rework the first time), failed final checks and refactoring steps left undone.
-function taskEndItems(root, ledger, contract, unit) {
-  const title = taskTitle(ledger.task) || "A task";
-  const { queued, accepted } = triageUnfixed(artifactsDir(root), ledger, contract);
-  const reworkedOnce = new Set(Array.isArray(unit?.autoReworked) ? unit.autoReworked : []);
-  const losing = queued.filter(losesWorkFinding);
-  const rest = queued.filter((finding) => !losesWorkFinding(finding));
+// The questions the review's loss-of-work problems become: pb answers rework the first time it sees one (its gist not in
+// reworkedOnce), so it is reworked at once; the second time it waits for the human. Pure.
+export function losingDoubts(losing, reworkedOnce, title) {
   const items = [];
-  if (rest.length > 0) items.push({ ...carriedReviewDoubt(ledger, rest), distinct: true });
   const autoReworked = [];
   for (const finding of losing) {
     const gist = findingGist(finding);
@@ -1001,6 +995,21 @@ function taskEndItems(root, ledger, contract, unit) {
       ...(first ? { autoAnswer: AUTO_REWORK_ANSWER } : {}),
     });
   }
+  return { items, autoReworked };
+}
+
+// G:task-end's own decisions as questions: the real problems the review left unfixed (one that can lose work on its own
+// question, which pb answers rework the first time), failed final checks and refactoring steps left undone.
+function taskEndItems(root, ledger, contract, unit) {
+  const title = taskTitle(ledger.task) || "A task";
+  const { queued, accepted } = triageUnfixed(artifactsDir(root), ledger, contract);
+  const reworkedOnce = new Set(Array.isArray(unit?.autoReworked) ? unit.autoReworked : []);
+  const rest = queued.filter((finding) => !losesWorkFinding(finding));
+  const items = [];
+  if (rest.length > 0) items.push({ ...carriedReviewDoubt(ledger, rest), distinct: true });
+  const losing = losingDoubts(queued.filter(losesWorkFinding), reworkedOnce, title);
+  items.push(...losing.items);
+  const autoReworked = losing.autoReworked;
   const failed = failedFinalChecks(ledger);
   if (failed.length > 0) items.push({ step: "final checks", ambiguity: `${title}: ${failed.length === 1 ? "a final check failed" : `${failed.length} final checks failed`}: ${failed.map(({ id, note }) => `${id} (${String(note ?? "").trim() || "no note"})`).join("; ")}. Should the task be reworked so they pass?`, options: REWORK_OPTIONS });
   const undone = undoneRefactorReason(ledger);
