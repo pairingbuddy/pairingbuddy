@@ -13,6 +13,7 @@ JS_TEST_FILES = [
     "tests/js/never-stop-audit.test.mjs",
     "tests/js/headless-wait.test.mjs",
     "tests/js/no-outside-publish-instructions.test.mjs",
+    "tests/js/slow-tier-guard.test.mjs",
     "tests/js/chaos.test.mjs",
     "tests/js/chaos-b.test.mjs",
     "tests/js/chaos-audit.test.mjs",
@@ -41,6 +42,7 @@ JS_TEST_FILES = [
     "tests/js/red-suite-mend.test.mjs",
     "tests/js/runner-forms.test.mjs",
     "tests/js/real-runners-self-check.test.mjs",
+    "tests/js/real-runners-mod.test.mjs",
     "tests/js/mod-heavy-tests.test.mjs",
     "tests/js/flaky.test.mjs",
     "tests/js/flaky-cli.test.mjs",
@@ -326,6 +328,19 @@ JS_PARTS = {
     "tests/js/publish.test.mjs": 2,
     "tests/js/gate.test.mjs": 2,
 }
+# The slow tier (human, 2026-12-13): whole-run tests that run on the full suite only.
+# pb sets PB_SLOW=1 from the runner's full_env at task end and publish (`pb test --full`);
+# the suite it runs at each step's commit leaves these out. Each file imports
+# ./slow-tier.mjs first, which ends it without PB_SLOW=1 under any runner.
+JS_SLOW_FILES = [
+    "tests/js/soak.test.mjs",
+    "tests/js/chaos.test.mjs",
+    "tests/js/chaos-b.test.mjs",
+    "tests/js/chaos-audit.test.mjs",
+    "tests/js/stop-family-matrix.test.mjs",
+    "tests/js/stop-family-review-matrix.test.mjs",
+    "tests/js/real-runners-mod.test.mjs",
+]
 DEFAULT_WEIGHT = 3
 JS_WEIGHTS = {
     "tests/js/soak.test.mjs": 281,
@@ -335,7 +350,7 @@ JS_WEIGHTS = {
     "tests/js/pb-red-green.test.mjs": 127,
     "tests/js/publish-b.test.mjs": 84,
     "tests/js/pb-stage.test.mjs": 82,
-    "tests/js/real-runners-self-check.test.mjs": 81,
+    "tests/js/real-runners-mod.test.mjs": 81,
     "tests/js/pb-checkpoint.test.mjs": 77,
     "tests/js/stop-family-matrix.test.mjs": 66,
     "tests/js/publish.test.mjs": 63,
@@ -398,8 +413,14 @@ JS_WEIGHTS = {
 JS_TIMEOUT_PER_JOB = 600
 
 
+def slow_tier_on():
+    return os.environ.get("PB_SLOW") == "1"
+
+
 def js_jobs(files=None, parts=None):
-    files = list(JS_TEST_FILES if files is None else files)
+    if files is None:
+        files = [f for f in JS_TEST_FILES if slow_tier_on() or f not in JS_SLOW_FILES]
+    files = list(files)
     parts = JS_PARTS if parts is None else parts
     jobs = []
     for name in files:

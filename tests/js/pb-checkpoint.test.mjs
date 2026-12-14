@@ -61,7 +61,7 @@ ${body}
 
 const CONFIG = { source_directory: ".", runners: { fake: { name: "fake", command: "node fake.mjs", test_directory: "tests", file_pattern: "*.mjs", run_args: [] } }, default_runner: "fake" };
 
-function makeRepo({ branch = "feature", tests = "", stage = CONFIG_STAGE, ledger = {} } = {}) {
+function makeRepo({ branch = "feature", tests = "", stage = CONFIG_STAGE, ledger = {}, config = CONFIG } = {}) {
   const dir = makeDir("pb-checkpoint-");
   git(dir, "init", "-q", "-b", branch);
   git(dir, "config", "user.name", "Test");
@@ -74,7 +74,7 @@ function makeRepo({ branch = "feature", tests = "", stage = CONFIG_STAGE, ledger
   const taskDir = join(dir, ".pairingbuddy", "run", "task");
   mkdirSync(join(taskDir, "artifacts"), { recursive: true });
   writeFileSync(join(dir, ".pairingbuddy", "run", ".gitignore"), "*\n");
-  const configText = JSON.stringify(CONFIG);
+  const configText = JSON.stringify(config);
   const configPath = join(dir, ".pairingbuddy", "test-config.json");
   writeFileSync(configPath, configText);
   const ledgerPath = join(taskDir, "ledger.json");
@@ -278,6 +278,17 @@ describe("a commit comes from the step and the artifact", IN_PARALLEL, () => {
     assert.equal(repo.testRuns(), 1);
     assert.equal(repo.ledger().tests.checkpoint.passed, true);
     assert.equal(repo.ledger().tests.checkpoint.stage, CONFIG_STAGE);
+  });
+
+  // The slow tier (human, 2026-12-13): a step's commit runs the step suite, without the runner's full_env, so a
+  // project's slowest tests wait for the full suite a task ends on.
+  test("the tests a step commits on run without the runner's full_env", () => {
+    const slow = { ...CONFIG, runners: { fake: { ...CONFIG.runners.fake, full_env: { PB_FULL_ONLY_PROBE: "1" } } } };
+    const repo = changedRepo({ config: slow, tests: `appendFileSync(${JSON.stringify(join(".git", "env.txt"))}, (process.env.PB_FULL_ONLY_PROBE ?? "unset") + "\\n");` });
+
+    checkpoint(repo);
+
+    assert.equal(repo.read(".git/env.txt").trim(), "unset");
   });
 
   test("successive steps append to the commit record", () => {

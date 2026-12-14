@@ -1514,8 +1514,10 @@ function parseCheckpoint(args) {
 
 // A failed run is evidence, so it lands in the ledger before the refusal.
 // Failures the task's baseline already had are excused (judgedRecord), so they never refuse a commit or roll a fix back.
+// A step's commit runs the step tier: each runner's full_env waits for the full suite a task ends on (tests.full), so a
+// project's slowest tests run at task end and publish, not at every step. Its record is tests.checkpoint, which no end reads.
 async function requirePassingTests(root, path, { configHash, stage, tests }) {
-  const plans = fullSuitePlans(readTestConfig(root, configHash), root);
+  const plans = fullSuitePlans(readTestConfig(root, configHash), root, "step");
   const record = judgedRecord(await settledSuiteRecord(plans, root, stage, notInBaseline(tests?.baseline)), tests?.baseline);
   updateLedger(path, (ledger) => ({ ...ledger, tests: { ...ledger.tests, checkpoint: record } }));
   if (!record.passed) throw new Refusal(`the tests failed, so nothing was committed. ${cutTestsCause(root, { tests })}${failedRunsText(record.runs)}`);

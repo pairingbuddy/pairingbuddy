@@ -28,7 +28,8 @@ Reads from `.pairingbuddy/test-config.json`:
       "failure_exit_codes": ["optional array of integers (exit codes that count as RED, default [1])"],
       "selector_template": ["optional array of strings (argument words that select one test, naming {test_function} and optionally {test_file})"],
       "files_form": "optional string: list, file or suite (how the runner takes several test files; read from selector_template when omitted)",
-      "timeout_seconds": "optional number (pb test kills the process group after this long, default 540)"
+      "timeout_seconds": "optional number (pb test kills the process group after this long, default 540)",
+      "full_env": "optional object (variable names to string values, set only on the full suite: task end, publish, pb test --full; never on the suite run at each step)"
     }
   },
   "default_runner": "string (runner_id to use when not specified)",

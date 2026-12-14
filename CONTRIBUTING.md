@@ -10,8 +10,11 @@ cd pairingbuddy
 # Install dependencies
 uv sync --extra dev
 
-# Run tests
+# Run tests: the step tier, without the whole-run tests
 uv run pytest
+
+# Run the full suite, as task end and publish do: the slow tier too
+PB_SLOW=1 uv run pytest
 
 # Run mod tests (mod/*.test.tsx)
 claude plugin test .
@@ -20,6 +23,19 @@ claude plugin test .
 uv run ruff check .
 uv run ruff format .
 ```
+
+### Test tiers
+
+The whole-run tests (soak, the chaos nights, the stop-family matrices and the real mod runner check) are the slow tier.
+`tests/js_suite.py` lists them in `JS_SLOW_FILES`, and each one imports `tests/js/slow-tier.mjs` first. That module ends
+the file without `PB_SLOW=1`, under any runner. pb runs them where a task ends: `pb test --full`, the baseline, the mend
+runs and `pb publish` set each runner's `full_env` from `.pairingbuddy/test-config.json`, a local file. For this repo,
+give its `pytest` and `node` runners `"full_env": { "PB_SLOW": "1" }`. The suite pb runs at each step's commit leaves
+`full_env` out, so it skips them. `tests/js/slow-tier-guard.test.mjs` fails if the step suite could ever stand where task
+end or publish look for the full one.
+
+A new whole-run test goes in the slow tier: add `import "./slow-tier.mjs";` as its first import and list it in
+`JS_SLOW_FILES`.
 
 ### Loading the plugin from a checkout
 

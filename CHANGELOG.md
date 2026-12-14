@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A test runner's `full_env` in `.pairingbuddy/test-config.json`: environment variables set only on the full suite a task ends and publishes on (`pb test --full`, the baseline, the mend and rebase runs), never on the suite pb runs at each step's commit. A project uses it to keep its slowest tests out of every step. Full is the default tier, so a run that forgets the tier runs more, never less. pb's own whole-run tests (soak, chaos, the stop-family matrices, the real mod runner check) now run only with `PB_SLOW=1`, which this repo's config sets there, and a structural test fails if the step suite could stand where task end or publish look for the full one.
 - `pb human watch --session <id>`: the supervisor for a night. It runs the session headless with `claude -p --resume`, waits for a usage limit to reset, backs off on an API outage, stops on what only the human fixes, and ends when pb says nothing can go on. A StopFailure hook records what ended a turn on an API error.
 
 ### Fixed

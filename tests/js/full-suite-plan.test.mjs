@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { TestRunRefused, failedRunsText, fullSuitePlans, isTestFileOf } from "../../shared-node/test-run.mjs";
+import { TestRunRefused, failedRunsText, fullSuitePlans, isTestFileOf, runPlan } from "../../shared-node/test-run.mjs";
 
 const tempDirs = [];
 after(() => {
@@ -113,5 +113,62 @@ describe("the test files of each runner", () => {
     assert.equal(isTest("tests/js/a.test.mjs"), true);
     assert.equal(isTest("tests/js/helper.mjs"), false);
     assert.equal(isTest("tests/helpers/test_x.py"), true);
+  });
+});
+
+// The slow tier (human, 2026-12-13): a runner's full_env is set only on the full suite (task end, publish, pb test --full,
+// the baseline), so a project can keep its slowest tests out of the suite pb runs at every step. Full is the default
+// tier: a caller that forgets the tier runs more, never less.
+describe("the full-only environment of a runner", () => {
+  const slow = (over = {}) => config({ command: "pytest", full_env: { PB_SLOW: "1" }, ...over });
+
+  test("the full suite sets a runner's full_env", () => {
+    const [plan] = fullSuitePlans(slow(), repoWith([]), "full");
+
+    assert.deepEqual(plan.env, { PB_SLOW: "1" });
+  });
+
+  test("the full suite is the default tier", () => {
+    const [plan] = fullSuitePlans(slow(), repoWith([]));
+
+    assert.deepEqual(plan.env, { PB_SLOW: "1" });
+  });
+
+  test("the step tier leaves full_env out", () => {
+    const [plan] = fullSuitePlans(slow(), repoWith([]), "step");
+
+    assert.equal(plan.env, undefined);
+  });
+
+  test("a runner with no full_env runs the same in both tiers", () => {
+    const root = repoWith([]);
+
+    assert.deepEqual(fullSuitePlans(config({ command: "pytest" }), root, "step"), fullSuitePlans(config({ command: "pytest" }), root, "full"));
+  });
+
+  test("an unknown tier is refused, so a typo never runs a smaller suite", () => {
+    assert.throws(() => fullSuitePlans(slow(), repoWith([]), "quick"), TestRunRefused);
+  });
+
+  for (const [what, value] of [["a list", ["PB_SLOW=1"]], ["a string", "PB_SLOW=1"], ["a value that is not a string", { PB_SLOW: 1 }], ["a name with =", { "A=B": "1" }]]) {
+    test(`full_env as ${what} is refused`, () => {
+      assert.throws(() => fullSuitePlans(slow({ full_env: value }), repoWith([])), (e) => e instanceof TestRunRefused && /full_env/.test(e.message));
+    });
+  }
+
+  test("a run gets the plan's env on top of the caller's", async () => {
+    const argv = [process.execPath, "-e", "console.log(`slow=${process.env.PB_FULL_ONLY_PROBE} home=${process.env.HOME === undefined ? 'no' : 'yes'}`)"];
+
+    const run = await runPlan({ runner: "r", argv, timeoutMs: 30_000, env: { PB_FULL_ONLY_PROBE: "1" } }, process.cwd());
+
+    assert.match(run.excerpt, /slow=1 home=yes/);
+  });
+
+  test("a plan's env never sets pb's own settings in the project's run", async () => {
+    const argv = [process.execPath, "-e", "console.log(`job=${process.env.PB_JOB_DONE ?? 'unset'}`)"];
+
+    const run = await runPlan({ runner: "r", argv, timeoutMs: 30_000, env: { PB_JOB_DONE: "/tmp/x" } }, process.cwd());
+
+    assert.match(run.excerpt, /job=unset/);
   });
 });

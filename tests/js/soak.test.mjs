@@ -4,6 +4,7 @@
 // is the human's to make: never at a stop pb's own process raised. Every case replays a live stop of pb's own build
 // (2026-12-01 to 2026-12-09), which strict checks inside the steps turned into a stop; pb is strict only at the edges now
 // (docs/design/strict-at-the-edges.md).
+import "./slow-tier.mjs";
 import "./isolated-tmpdir.mjs";
 import { after } from "node:test";
 import { test } from "./test-parts.mjs";
