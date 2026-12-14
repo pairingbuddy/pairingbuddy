@@ -18,6 +18,7 @@ import { HUMAN_STOPPED } from "./stop-codes.mjs";
 import { GitConfigRefused, gitConfigPath, readGitConfig } from "./gitconf.mjs";
 import { isRefreshRun } from "./ledger.mjs";
 import { needsTestSelection } from "./stage-graph.mjs";
+import { cycleDoubtSettled } from "./build-pass.mjs";
 import { readTestConfig, selectorAdvice } from "./test-run.mjs";
 import { targetBranch, unitHasLensRecords, handResolved, rewrittenBranch } from "./publish.mjs";
 import { headOf } from "./checkpoint.mjs";
@@ -705,6 +706,8 @@ function doubtStands(file, artifact, dir, ledger) {
   if (key?.role === "refuter") return refuterDoubtStands(key, artifact, dir, ledger);
   if (key?.role === "lens") return lensDoubtStands(key, artifact, dir, ledger);
   if (key?.role === "fix") return keptCheckOf({ ...key, pbKey: file.replace(/\.json$/, "") }, dir, ledger) === null;
+  // A refused RED or GREEN try's doubt is moot once a later step finished its test (shared-node/build-pass.mjs).
+  if (key !== null && cycleDoubtSettled(file.replace(/\.json$/, ""), ledger)) return false;
   return true;
 }
 

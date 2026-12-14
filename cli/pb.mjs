@@ -48,11 +48,12 @@ import { UNIT_STALL_FILE, standingStall, standingUnitStall, stallReport } from "
 import { unitReadyToPublish } from "../shared-node/next-unit.mjs";
 import { CRASH_FILE } from "../shared-node/crash.mjs";
 import { KEY_TOKEN, buildKey, parseKey } from "../shared-node/keys.mjs";
+import { carriedTests, closedTestsPutBack, isClosedCycle, recheckRoutes } from "../shared-node/build-pass.mjs";
 import { LOOP_FILE, noteTold } from "../shared-node/auto-loop.mjs";
 import { retryLater } from "../shared-node/auto-route.mjs";
 import { autoParkInfo, runStatus, statusText, actionFor, readRun, seenRun } from "../shared-node/next-action.mjs";
 import { plainName, stageRun } from "../shared-node/plain-names.mjs";
-import { needsTestSelection } from "../shared-node/stage-graph.mjs";
+import { needsTestSelection, returnFileKey } from "../shared-node/stage-graph.mjs";
 import { LENS_MAP, buildReport, rolledBackCount, closeStage, finishProblems, handoffProblem, keptIntakeReturn, lensRecordOf, newestReturn, newestReturnMatching, perTestOf, readReportOf, readReturn, refactorSteps, returnsAt, standingScenariosKey, standingScope, unknownSpend, writeReport } from "../shared-node/stage-run.mjs";
 import { familyRows } from "../shared-node/standing-scenarios.mjs";
 import { FAILED_STATUS, REDO_STATUS, safetyNetStages, graphFor, withStageStatus, isStageActive, isStageUnstarted, isVoidedAttempt, loadStages, nextAttempt, runTypeOf, nextStage } from "../shared-node/stages.mjs";
@@ -128,6 +129,7 @@ export const USAGE = {
   "stage stop": `pb stage stop ${Object.keys(STAGE_STOP_REASONS).join("|")}`,
   "stage back": "pb stage back",
   "tdd state": "pb tdd state",
+  "tdd carry": "pb tdd carry <key>",
   "tdd recheck": "pb tdd recheck",
   "tdd skip": "pb tdd skip <test_id>",
   "refactor state": "pb refactor state",
@@ -1922,6 +1924,7 @@ async function cutCheckpoint(context) {
 // No check of the closed tests here: a build sent back to mend a red one starts with placeholders, and the check would
 // refuse them for that red. The build's finish runs every closed test again (pb tdd recheck) and catches a break here.
 async function placeholdersCheckpoint(context) {
+  putBackFinishedTests(context);
   assertCutTestsGone(context, (text) => advise(context, text));
   const scope = checkedRows(context);
   const base = placeholdersBase(context);
@@ -1935,6 +1938,33 @@ async function placeholdersCheckpoint(context) {
   // here and names them, so the build cycles the test again.
   const healed = healStaleRecords(context.root, context.path, scope.rows.filter(({ test_id: id }) => cutTestOf(context.ledger, id) === undefined));
   return healed.length === 0 ? done : { ...done, healed };
+}
+
+// A placeholders step never changes a finished test. pb's own build, Rework 3 in T11w (2026-12-14): asked for placeholders
+// on a pass sent back to mend, an agent stubbed 29 finished tests and pb committed it. pb puts each finished test the step
+// changed back as it was at HEAD before anything is committed, and the try is refused with their names; on the last try
+// the step goes through with them put back, and the advice says so.
+function putBackFinishedTests(context) {
+  const { root, ledger } = context;
+  const finished = Object.entries(ledger.tests?.perTest ?? {})
+    .filter(([id, entry]) => isClosedCycle(entry) && entry.selector !== undefined && cutTestOf(ledger, id) === undefined)
+    .map(([id, { selector }]) => ({ test_id: id, test_file: selector.test_file, test_function: selector.test_function }));
+  if (finished.length === 0) return;
+  const head = headOf(root);
+  const now = (file) => {
+    try {
+      return readFileSync(join(root, file), "utf8");
+    } catch {
+      return null;
+    }
+  };
+  const put = closedTestsPutBack({ closed: finished, before: (file) => fileAtCommit(root, head, file), now });
+  if (put.restored.length === 0) return;
+  for (const [file, text] of Object.entries(put.files)) {
+    mkdirSync(dirname(join(root, file)), { recursive: true });
+    writeFileSync(join(root, file), text);
+  }
+  advise(context, `the placeholders step changed finished tests, so pb put them back as they were: ${put.restored.join(", ")}. A finished test keeps its body: keep its row as it is and write placeholders only for tests not yet written`);
 }
 
 function assertCycleOrder(step, id, { red, green, covered }) {
@@ -2305,7 +2335,6 @@ function checkedRowsOf(ledger, row) {
 }
 
 // What a cycle closed: RED and GREEN both done, or a covered pass. A row still at its placeholder fails by design.
-const isClosedCycle = ({ red, green, covered }) => covered?.done === true || (red?.done === true && green?.done === true);
 
 // ---------- cycle records that no longer hold ----------
 
@@ -2998,7 +3027,61 @@ function tddState(args) {
   if (healed.length > 0) ledger = readLedger(path);
   // Scenarios the tests step cannot start from send the run back to the scenarios stage (pb stage back), once.
   const problem = handoffProblem("code-scenarios", artifactsDir, ledger);
-  return { ok: true, ...(problem === null ? {} : { sendBack: problem }), ...(recheckFirst(ledger) ? { recheckFirst: true } : {}), ...(healed.length === 0 ? {} : { healed }), taskType: ledger.taskType, scenarios: artifactPath(scenarios), tests: artifactPath(newestReturn(artifactsDir, TESTS_ROLE)), red: doneAt(ledger.tests, "red"), green: doneAt(ledger.tests, "green"), covered: doneAt(ledger.tests, "covered"), cut: cutIdsOf(ledger), cutPresent: cutTestRows(root, ledger), testRunners: testRunnersOf(readTestConfig(root, ledger.configHash)) };
+  const carry = carriedList(root, ledger);
+  return { ok: true, ...(problem === null ? {} : { sendBack: problem }), ...(carry === null ? {} : { carry }), ...(recheckFirst(ledger) ? { recheckFirst: true } : {}), ...(healed.length === 0 ? {} : { healed }), taskType: ledger.taskType, scenarios: artifactPath(scenarios), tests: artifactPath(newestReturn(artifactsDir, TESTS_ROLE)), red: doneAt(ledger.tests, "red"), green: doneAt(ledger.tests, "green"), covered: doneAt(ledger.tests, "covered"), cut: cutIdsOf(ledger), cutPresent: cutTestRows(root, ledger), testRunners: testRunnersOf(readTestConfig(root, ledger.configHash)) };
+}
+
+// The newest earlier pass's test list of this build, when this pass has none of its own yet: { file, stage }, or null.
+// An earlier attempt's list stands as the build's list, as newestTestRows reads it: its records are what carried over.
+function earlierTestsList(root, ledger) {
+  if (ledger.stage.name !== TDD_STAGE) return null;
+  const dir = artifactsDirOf(root);
+  const lists = readdirSync(dir)
+    .map((file) => ({ file, key: returnFileKey(file) }))
+    .filter(({ key }) => key?.stage === TDD_STAGE && key.role === TESTS_ROLE && key.item === null);
+  if (lists.some(({ key }) => key.attempt === ledger.stage.attempt)) return null;
+  const earlier = lists.filter(({ key }) => key.attempt < ledger.stage.attempt).sort((a, b) => b.key.attempt - a.key.attempt || b.key.round - a.key.round)[0];
+  return earlier === undefined ? null : { file: join(dir, earlier.file), stage: { name: TDD_STAGE, attempt: earlier.key.attempt } };
+}
+
+// The ids pb tdd carry would carry over: an earlier pass's list whose every test is finished (shared-node/build-pass.mjs),
+// so a pass sent back to mend a red suite asks no agent to write its tests again. pb's own build, Rework 3 in T11w
+// (2026-12-14): asked for placeholders again, an agent stubbed 29 finished tests.
+function carriedList(root, ledger) {
+  const earlier = earlierTestsList(root, ledger);
+  if (earlier === null) return null;
+  let rows;
+  try {
+    rows = testRows(readTestConfig(root, ledger.configHash), artifactsDirOf(root), earlier.stage, ledger.tests?.renamed);
+  } catch (e) {
+    if (e instanceof TestRunRefused || e instanceof ConfigHashChanged) return null;
+    throw e;
+  }
+  return carriedTests({ rows, perTest: ledger.tests?.perTest ?? {}, cut: cutIdsOf(ledger) });
+}
+
+// pb tdd carry <key>: the earlier pass's finished test list becomes this pass's, under the key the stage gives, as the
+// placeholders step's return would. Refused when this pass already has a list, or a test on it is not finished.
+function tddCarry(args) {
+  if (args.length !== 1 || !isKey(args[0])) throw usageError("tdd carry");
+  const [pbKey] = args;
+  const { root, path } = runLedgerPath();
+  const ledger = readLedger(path);
+  assertStageActive(ledger, "carry the tests of");
+  if (ledger.stop !== null) throw new Refusal(`the run has stopped: ${ledger.stop.reason}`);
+  const key = parseKey(pbKey);
+  if (key.stage !== ledger.stage.name || key.attempt !== ledger.stage.attempt || key.role !== TESTS_ROLE || key.item !== null) throw new Refusal(`${pbKey} is not a test list key of ${ledger.stage.name} attempt ${ledger.stage.attempt}`);
+  const ids = carriedList(root, ledger);
+  if (ids === null) throw new Refusal("there is no earlier test list whose every test is finished, or this pass already has one, so nothing was carried: write the test list with the placeholders step");
+  const earlier = earlierTestsList(root, ledger);
+  const target = join(artifactsDirOf(root), `${pbKey}.json`);
+  if (existsSync(target)) throw new Refusal(`${pbKey} already exists`);
+  const source = JSON.parse(readFileSync(earlier.file, "utf8"));
+  const from = basename(earlier.file, ".json");
+  writeJsonAtomic(target, { ...source, pb_key: pbKey, ambiguity: "", files_changed: [], carried_from: from });
+  // The pass's placeholders step, done with no change: the evidence the build's finish reads.
+  noChange({ step: "placeholders", key: pbKey, path, record: { carriedFrom: from } });
+  return { ok: true, carried: ids, from };
 }
 
 // Before the build stage ends, every test it closed runs again: a step after a test's GREEN (a RED that rewrote a shared
@@ -3018,7 +3101,12 @@ async function tddRecheck(args) {
   const ledger = readLedger(path);
   const config = readTestConfig(root, ledger.configHash);
   const rows = newestTestRows(root, config, ledger);
-  const { failing, text } = await runClosedTests({ root, path, ledger }, config, rows, "recheck");
+  const run = await runClosedTests({ root, path, ledger }, config, rows, "recheck");
+  const { text } = run;
+  // A failing test that is a placeholder again cannot be mended by its GREEN: it goes back to its RED.
+  const stubs = backToRed(root, path, rows, recheckRoutes({ failing: run.failing, isStub: (id) => isStubAgain(root, ledger, rows, id) }).rebuild);
+  const failing = run.failing.filter((id) => !stubs.some((stub) => stub.id === id));
+  if (stubs.length > 0) dropped.push(...stubs);
   if (failing.length === 0) {
     // With no closed test there was no run: the attempt still counts as checked, so pb tdd state stops asking.
     updateLedger(path, (current) => (current.tests?.recheck?.attempt === current.stage.attempt && current.tests.recheck.stage === current.stage.name ? current : { ...current, tests: { ...current.tests, recheck: { stage: current.stage.name, attempt: current.stage.attempt, passed: true, runs: [] } } }));
@@ -3044,6 +3132,26 @@ async function tddRecheck(args) {
   return { ok: true, reopened: failing, evidence: text, ...(dropped.length === 0 ? {} : { rebuild: dropped }) };
 }
 
+
+// Whether a closed test's row is back at its placeholder: its file last changed by a placeholders step.
+function isStubAgain(root, ledger, rows, id) {
+  const row = rows.find(({ test_id: rowId }) => rowId === id);
+  return row !== undefined && !isExistingRow(row) && stillPlaceholder(root, ledger, row);
+}
+
+// Drops the cycle records of tests that are placeholders again, so each goes back to its RED, and names them as
+// tests.healed does. Returns [{ id, why }].
+function backToRed(root, path, rows, ids) {
+  if (ids.length === 0) return [];
+  const why = "its test is a placeholder again, so it goes back to its RED: GREEN cannot write a test";
+  updateLedger(path, (current) => {
+    const seq = current.seq + 1;
+    let next = current;
+    for (const id of ids) next = withPerTest(next, id, Object.fromEntries(Object.entries(perTestOf(next, id)).filter(([step]) => ![...CYCLE_STEPS, "reopened"].includes(step))));
+    return { ...next, tests: { ...next.tests, healed: [...(current.tests?.healed ?? []), ...ids.map((id) => ({ id, why, dropped: CYCLE_STEPS, stage: current.stage.name, attempt: current.stage.attempt, seq }))] } };
+  });
+  return ids.map((id) => ({ id, why }));
+}
 
 // A test whose RED or GREEN ran out of tries is left for the build's end, not stopped on: a check inside a step is never
 // a stop (docs/design/strict-at-the-edges.md). Its tries' changes are put away (kept under a rollback ref), the last
@@ -5570,7 +5678,7 @@ export const VERBS = {
   snapshot,
   "unit open": unitOpen, "unit fix": unitFix, "unit status": unitStatus, "unit rebase": unitRebase, "unit park": unitPark, "unit switch": unitSwitch, "human parked": humanParked, "human watch": humanWatch, "git doctor": gitDoctor, "pr lint": prLint,
   "run open": runOpen, "pr refresh": prRefresh, "gate eval": gateEval, "human approve": humanApprove, "human abandon": humanAbandon, "human reopen": humanReopen, "human cut-test": humanCutTest, "human adopt": humanAdopt, "human approve-config": humanApproveConfig, "human accept": humanAccept, "human answer": humanAnswer, "human config": humanConfig, "human leak": humanLeak, "human task": humanTask, "human allow-folder": humanAllowFolder, test: runTests, checkpoint,
-  "plan next": planNext, "question settle": questionSettle, "question add": questionAdd, "config propose": configPropose, checks, "final-check": finalCheck, "guidance record": guidanceRecord, "stage finish": stageFinish, "stage stop": stageStop, "stage back": stageBack, "tdd state": tddState, "tdd recheck": tddRecheck, "tdd skip": tddSkip, "refactor state": refactorState, "spike state": spikeState, "spike write": spikeWrite, "spike setup": spikeSetup, "stage fail": stageFail, "stage release": stageRelease, "stage report": stageReport, "artifact check": artifactCheck, status, "task end": taskEnd, publish,
+  "plan next": planNext, "question settle": questionSettle, "question add": questionAdd, "config propose": configPropose, checks, "final-check": finalCheck, "guidance record": guidanceRecord, "stage finish": stageFinish, "stage stop": stageStop, "stage back": stageBack, "tdd state": tddState, "tdd carry": tddCarry, "tdd recheck": tddRecheck, "tdd skip": tddSkip, "refactor state": refactorState, "spike state": spikeState, "spike write": spikeWrite, "spike setup": spikeSetup, "stage fail": stageFail, "stage release": stageRelease, "stage report": stageReport, "artifact check": artifactCheck, status, "task end": taskEnd, publish,
 };
 
 // pb human watch: the supervisor the human starts for the night (shared-node/watch.mjs). It runs the session headless, with

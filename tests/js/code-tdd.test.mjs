@@ -702,3 +702,59 @@ test("code-tdd-a-recheck-cut-off-mid-run-is-run-again", async () => {
   assert.deepEqual(stepsOf(calls).slice(0, 4), ["tdd state", "tdd recheck", "tdd recheck", "tdd state"]);
   assert.equal(result.stopReason, null);
 });
+
+// pb's own build, Rework 3 in T11w (2026-12-14): a build sent back for a red suite in another file asked for placeholders
+// again with every test finished, and the agent stubbed all 29. pb tdd state now names the finished list to carry over,
+// and the stage carries it with pb tdd carry: no placeholders agent, the coverage check, then the finish and its mend.
+const CARRIED = "code-tdd.create-test-placeholders.-.r1.a2";
+
+test("code-tdd-a-pass-whose-tests-are-all-finished-carries-the-list-over-instead-of-asking-for-placeholders", async () => {
+  const { calls, result } = await runStage({ state: { carry: ["t1", "t2"], red: ["t1", "t2"], green: ["t1", "t2"] } }, { ...ARGS, attempt: 2 });
+
+  assert.deepEqual(stepsOf(calls), [
+    "tdd state",
+    `tdd carry ${CARRIED}`,
+    "verify-test-coverage code-tdd.verify-test-coverage.-.r1.a2",
+    "stage finish",
+  ]);
+  assert.deepEqual(result.tests, ["t1", "t2"]);
+  assert.equal(result.stopReason, null);
+});
+
+test("code-tdd-a-carried-pass-mends-the-failing-test-the-finish-names-outside-the-task", async () => {
+  let finishes = 0;
+  const failing = [{ id: "unit-worktree-runs::resolve-returns-open-unit-worktree" }];
+  const { calls } = await runStage({
+    state: { recheckFirst: true, carry: ["t1"], red: ["t1"], green: ["t1"] },
+    runner: (commands) => {
+      if (commands[0] === "tdd recheck") return { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, reopened: [] }) };
+      if (commands[0] === "stage finish") {
+        finishes += 1;
+        return finishes === 1 ? { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, finished: false, mend: { failing, evidence: "1 failed", role: "implement-code" } }) } : undefined;
+      }
+      return undefined;
+    },
+  }, { ...ARGS, attempt: 2 });
+
+  const steps = stepsOf(calls);
+  assert.ok(!steps.some((step) => step.startsWith("create-test-placeholders")), steps.join("\n"));
+  const mend = calls.find((call) => !isRunner(call) && call.opts.agentType === CODE);
+  assert.ok(mend, steps.join("\n"));
+  assert.match(blockOf(mend.prompt, "failing_tests"), /resolve-returns-open-unit-worktree/);
+  assert.match(JSON.parse(blockOf(mend.prompt, "paths")).tests, new RegExp(CARRIED.replace(/\./g, "\\.")));
+});
+
+test("code-tdd-a-carry-pb-refuses-falls-back-to-the-placeholders-step", async () => {
+  const { calls, result } = await runStage({
+    state: { carry: ["t1"], red: ["t1"], green: ["t1"] },
+    runner: (commands) => (commands[0].startsWith("tdd carry") ? refused("the test list changed") : undefined),
+  }, { ...ARGS, attempt: 2 });
+
+  assert.deepEqual(stepsOf(calls).slice(0, 4), [
+    "tdd state",
+    `tdd carry ${CARRIED}`,
+    "create-test-placeholders code-tdd.create-test-placeholders.-.r2.a2",
+    "checkpoint --step placeholders --from code-tdd.create-test-placeholders.-.r2.a2",
+  ]);
+  assert.equal(result.stopReason, null);
+});
