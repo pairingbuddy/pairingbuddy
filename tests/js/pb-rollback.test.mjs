@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 import { d17Denial } from "../../shared-node/d17.mjs";
 import { readLedger, writeLedger } from "../../shared-node/ledger.mjs";
 import { publishSteps, pushArgv, unitRefPrefix } from "../../shared-node/publish.mjs";
+import { seededDir } from "./cli-repo-fixture.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 const CLI = join(ROOT, "cli", "pb.mjs");
@@ -49,13 +50,15 @@ function writeArtifact(repo, key, content) {
 // round 2 (src.mjs) with its checkpoint record, and HEAD is the fix commit. Without it HEAD stays on the seed.
 // With seedArtifacts: false the fix and checker artifacts are not written (the artifact case writes its own).
 function makeRepo({ committedFix = true, seedArtifacts = true, filesChanged = ["src.mjs"], verdict = "wrong-direction", whatWentWrong = "the fix renamed the helper instead of removing the duplication" } = {}) {
-  const dir = makeDir("pb-rollback-");
-  git(dir, "init", "-q", "-b", "feature");
-  git(dir, "config", "user.name", "Test");
-  git(dir, "config", "user.email", "test@example.com");
-  writeFileSync(join(dir, "src.mjs"), "original code\n");
-  git(dir, "add", ".");
-  git(dir, "commit", "-q", "-m", "seed");
+  // The seed commit is the same for every test: built with git once, then copied.
+  const dir = seededDir("seed", (seed) => {
+    git(seed, "init", "-q", "-b", "feature");
+    git(seed, "config", "user.name", "Test");
+    git(seed, "config", "user.email", "test@example.com");
+    writeFileSync(join(seed, "src.mjs"), "original code\n");
+    git(seed, "add", ".");
+    git(seed, "commit", "-q", "-m", "seed");
+  });
   const seed = git(dir, "rev-parse", "HEAD");
   let fixSha = null;
   if (committedFix) {
@@ -648,17 +651,9 @@ describe("pb rollback", () => {
     assertRefused(repo, before, rollback(repo, "--from", FIX_KEY), /nothing to roll back/);
   });
 
+  // Which words are bad is parseRollbackArgs' rule (rollback-args.test.mjs); one bad list checks the CLI's usage path.
   test("bad arguments give a usage error", () => {
-    const argLists = [
-      [],
-      ["--from"],
-      ["--from", "not a key"],
-      ["--from", FIX_KEY, "extra"],
-      ["--artifact"],
-      ["--from", FIX_KEY, "--artifact"],
-      ["--force", "--from", FIX_KEY],
-      ["--to", FIX_KEY],
-    ];
+    const argLists = [["--from", FIX_KEY, "--artifact"]];
 
     for (const args of argLists) {
       const repo = makeRepo();
