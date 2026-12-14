@@ -2,7 +2,7 @@
 // the importing test file finishes. HOME and XDG_CONFIG_HOME point at an empty dir, so no user config leaks in.
 import "./isolated-tmpdir.mjs";
 import { after } from "node:test";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "./pb-in-process.mjs";
 import { createHash } from "node:crypto";
 import { constants, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

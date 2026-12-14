@@ -4,7 +4,7 @@
 // the permission mode, Write and Edit into .git, and one smoke row per command family.
 import "./isolated-tmpdir.mjs";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync } from "./pb-in-process.mjs";
 import { cpSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";

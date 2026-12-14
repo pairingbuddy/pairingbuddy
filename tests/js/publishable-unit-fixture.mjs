@@ -2,7 +2,7 @@
 // line is written into, the unit's private refs, and the one wrapper that runs pb publish with the recording gh.
 import "./isolated-tmpdir.mjs";
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "./pb-in-process.mjs";
 import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 

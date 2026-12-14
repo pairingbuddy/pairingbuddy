@@ -2,7 +2,7 @@
 // AskUserQuestion answer, the tap runner, and the sha256 the ledger bindings use.
 import "./isolated-tmpdir.mjs";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawnSync } from "./pb-in-process.mjs";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";

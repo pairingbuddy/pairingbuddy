@@ -1,7 +1,7 @@
 // Scenarios: lens-read-confinement, confined-agent-roster, confinement-denial-quality.
 // Placeholders: each test fails until the confinement rule is implemented. Skips are not allowed.
 import "./isolated-tmpdir.mjs";
-import { execFileSync } from "node:child_process";
+import { execFileSync } from "./pb-in-process.mjs";
 import { mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { test } from "node:test";

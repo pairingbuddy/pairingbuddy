@@ -1,7 +1,7 @@
 // Scenarios: lens-spawn, lens-merge, lens-uncovered, lens-result-shape. lensAttack with recording stand-in agents.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync } from "./pb-in-process.mjs";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

@@ -4,7 +4,7 @@
 import "./isolated-tmpdir.mjs";
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync } from "./pb-in-process.mjs";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 

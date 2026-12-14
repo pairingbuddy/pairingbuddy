@@ -8,7 +8,7 @@ import { withIntake, workStages } from "./ledger-fixture.mjs";
 import { after, describe } from "node:test";
 import { test } from "./test-parts.mjs";
 import assert from "node:assert/strict";
-import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "./pb-in-process.mjs";
 import { createHash } from "node:crypto";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

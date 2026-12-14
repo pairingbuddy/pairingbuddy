@@ -2,7 +2,7 @@
 // branch, the draft artifact and run/pr-body.md the tap would have written, and a ledger on the pr-draft stage.
 import "./isolated-tmpdir.mjs";
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "./pb-in-process.mjs";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
