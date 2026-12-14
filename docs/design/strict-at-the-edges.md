@@ -104,7 +104,7 @@ The rule now:
 |---|---|---|
 | H1 | Nothing is posted or published without the human's approval | the gate's write block (`gh api`, `curl` to the GitHub API, `gh issue/pr/release create`), G:publish, `pb publish`, held comments |
 | H2 | Nothing private reaches a public repo | `refuseLeaks`, `refuseTextLeaks` (leak check), `refuseForeignRemote`, the repo boundary, allowed folders |
-| H3 | The task ends only on a green full suite with real tests: no placeholder, no run that ran no test, every task test present and passing | the build's end (`tdd recheck`, `rebuild`, mend of a red suite), the safety net's start (full suite, send-back), `pb task end` (`assertGreenRunStands`, `assertTaskFinished`), publish (`suiteMissing`) |
+| H3 | The task ends only on a green full suite with real tests, its slow tier included (each runner's `full_env`): no placeholder, no run that ran no test, every task test present and passing. A step's commit runs the smaller step tier, whose record (`tests.checkpoint`) no end reads (`tests/js/slow-tier-guard.test.mjs`) | the build's end (`tdd recheck`, `rebuild`, mend of a red suite), the safety net's start (full suite, send-back), `pb task end` (`assertGreenRunStands`, `assertTaskFinished`), publish (`suiteMissing`) |
 | H4 | Real review findings are fixed or accepted by the human, never dropped | G:publish, where every queued decision is answered (`unsettledAnswers`, `questionsReason`, `draftUnfixedReason`); G:task-end asks outside auto, and under auto with a unit open queues them (`deferredAtGate`, `triageUnfixed`); `assertReviewSettled` |
 | H5 | pb never commits, moves or deletes the human's own changes | `tree.at` (recorded at `pb run open`, never put away), `assertCleanTree` at task end |
 
