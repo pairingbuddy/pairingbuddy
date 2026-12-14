@@ -7,6 +7,7 @@ import subprocess
 from pathlib import Path
 
 JS_TEST_FILES = [
+    "tests/js/head-files.test.mjs",
     "tests/js/checkpoint-git-reads.test.mjs",
     "tests/js/alert-config.test.mjs",
     "tests/js/auto-route.test.mjs",

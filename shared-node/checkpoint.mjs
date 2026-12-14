@@ -6,6 +6,7 @@ import { copyFileSync, existsSync, lstatSync, mkdtempSync, readFileSync, readlin
 import { tmpdir } from "node:os";
 import { dirname, basename, isAbsolute, join, normalize, relative, resolve, sep } from "node:path";
 
+import { headFromFiles } from "./git-files.mjs";
 import { parseKey } from "./keys.mjs";
 import { REFACTOR_TASK_TYPES } from "./labels.mjs";
 
@@ -159,12 +160,16 @@ function stage(root, paths) {
 
 // The branch checked out at the run root, or null for a detached HEAD.
 export function branchOf(root) {
+  const files = headFromFiles(root);
+  if (files !== null) return files.branch;
   const { status, stdout } = runGit(root, ["symbolic-ref", "-q", "HEAD"]);
   return status === 0 ? stdout.trim().replace(/^refs\/heads\//, "") : null;
 }
 
 // The commit at the run root, or null in a repo with none yet.
 export function headOf(root) {
+  const files = headFromFiles(root);
+  if (files !== null) return files.sha;
   const { status, stdout } = runGit(root, ["rev-parse", "-q", "--verify", "HEAD"]);
   return status === 0 ? stdout.trim() : null;
 }
