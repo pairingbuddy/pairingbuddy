@@ -26,7 +26,9 @@ uv run ruff format .
 
 ### Test tiers
 
-The whole-run tests (soak, the chaos nights, the stop-family matrices and the real mod runner check) are the slow tier.
+The whole-run tests (soak, the stop-family matrices and the real mod runner check) are the slow tier. A failure path is
+tested as a unit of the one failure pattern (`shared-node/auto-route.mjs`, `tests/js/failure-scenarios.test.mjs`), not
+by a new whole-run test.
 `tests/js_suite.py` lists them in `JS_SLOW_FILES`, and each one imports `tests/js/slow-tier.mjs` first. That module ends
 the file without `PB_SLOW=1`, under any runner. pb runs them where a task ends: `pb test --full`, the baseline, the mend
 runs and `pb publish` set each runner's `full_env` from `.pairingbuddy/test-config.json`, a local file. For this repo,
@@ -34,7 +36,7 @@ give its `pytest` and `node` runners `"full_env": { "PB_SLOW": "1" }`. The suite
 `full_env` out, so it skips them. `tests/js/slow-tier-guard.test.mjs` fails if the step suite could ever stand where task
 end or publish look for the full one.
 
-A new whole-run test goes in the slow tier: add `import "./slow-tier.mjs";` as its first import and list it in
+A whole-run test that is truly needed goes in the slow tier: add `import "./slow-tier.mjs";` as its first import and list it in
 `JS_SLOW_FILES`.
 
 ### Loading the plugin from a checkout
