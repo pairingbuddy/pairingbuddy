@@ -278,14 +278,10 @@ def _slow_guarded():
     )
 
 
-def test_the_slow_tier_is_the_whole_run_tests():
-    for name in [
-        "soak",
-        "stop-family-matrix",
-        "stop-family-review-matrix",
-        "real-runners-mod",
-    ]:
-        assert f"tests/js/{name}.test.mjs" in JS_SLOW_FILES, name
+def test_the_slow_tier_is_the_real_mod_runner_check():
+    # The whole-run soak and stop-family matrices are retired (Task 116b): their scenarios are
+    # unit tests of the failure patterns (tests/js/step-scenarios.test.mjs, failure-scenarios).
+    assert JS_SLOW_FILES == ["tests/js/real-runners-mod.test.mjs"]
 
 
 def test_every_slow_file_is_listed_and_guards_itself():

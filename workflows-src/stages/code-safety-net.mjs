@@ -1,5 +1,6 @@
 export const meta = { name: 'code-safety-net', description: 'Internal stage, started by the coding skill inside a run. Do not call it directly: use /pairingbuddy:code' };
 
+// pb-inline-module shared-node/step-recovery.mjs
 // pb-inline-module shared-node/keys.mjs
 // pb-inline-module shared-node/labels.mjs
 // pb-inline-module shared-node/limits.mjs
@@ -54,8 +55,8 @@ async function removeCutTests(cutPresent) {
     await pbAgent(prompt, { agentType: `pairingbuddy:${role}`, label, schema: pinnedKey(REFACTOR_TESTS_SCHEMA, pbKey) });
     const { result } = await runCommands(stage, [`checkpoint --step cut --from ${pbKey}`], { round: CUT_ROUNDS[round - 1] });
     cutSpawns += 2;
-    if (result?.cli_exit_code === 0) return true;
-    refusal = refusalText(result?.cli_output ?? '');
+    if (pbOk(result)) return true;
+    refusal = refusalOf(result);
   }
   return false;
 }
@@ -66,8 +67,8 @@ async function removeCutTests(cutPresent) {
 async function suiteThenSnapshot(round) {
   const read = await snapshotOrStop(stage, START_COMMANDS, { round });
   if (read.stopped || read.suiteRun !== false) return read;
-  const runner = await runCommands(stage, ['stage stop step-failed'], { round, item: 'suite-stop' });
-  return { stopped: { started: true, stopReason: 'step-failed', runner } };
+  const runner = await runCommands(stage, [`stage stop ${STEP_STOPS.stepFailed}`], { round, item: 'suite-stop' });
+  return { stopped: { started: true, stopReason: STEP_STOPS.stepFailed, runner } };
 }
 
 let snapshot = await suiteThenSnapshot(1);
@@ -77,8 +78,8 @@ const { cutPresent } = snapshot;
 if (cutPresent.length > 0) {
   const removed = await removeCutTests(cutPresent);
   if (!removed) {
-    const runner = await runCommands(stage, ['stage stop step-failed'], { round: 2 });
-    return { started: true, stopReason: 'step-failed', runner };
+    const runner = await runCommands(stage, [`stage stop ${STEP_STOPS.stepFailed}`], { round: 2 });
+    return { started: true, stopReason: STEP_STOPS.stepFailed, runner };
   }
   snapshot = await suiteThenSnapshot(RESNAPSHOT_ROUND);
   if (snapshot.stopped) return snapshot.stopped;
@@ -90,13 +91,12 @@ const { paths: corpus, taskType, rolledBack, suiteRed, pieces } = snapshot;
 // reruns the build, whose finish opens the failing tests again. With no build to rerun (pb refuses), the stage stops.
 if (suiteRed) {
   const back = await runCommands(stage, ['stage back'], { round: SUITE_RED_ROUND });
-  const printed = back.result?.cli_exit_code === 0 ? pbDoc(back.result) : null;
-  if (printed?.ok === true && printed.stop === undefined) return { started: true, stopReason: null, sentBack: printed.to, runner: back };
-  if (printed?.ok === true) return { started: true, stopReason: 'step-failed', runner: back };
+  const routed = sendBackRoute(back.result);
+  if (routed.route === 'sent-back') return { started: true, stopReason: null, sentBack: routed.to, runner: back };
+  if (routed.route === 'held') return { started: true, stopReason: routed.reason, runner: back };
   // pb refused the send-back: the stage stops for its red suite. A reply it could not read says nothing of the suite.
-  const reason = unusableReplyStop(back.result) === 'relay-unread' ? 'relay-unread' : 'tests-red';
-  const runner = await runCommands(stage, [`stage stop ${reason}`], { round: 2 });
-  return { started: true, stopReason: reason, runner };
+  const runner = await runCommands(stage, [`stage stop ${routed.reason}`], { round: 2 });
+  return { started: true, stopReason: routed.reason, runner };
 }
 
 // Spawns that are not lens agents: the suite and snapshot runner (already spawned), the docs agent and the finishing

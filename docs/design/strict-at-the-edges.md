@@ -221,7 +221,7 @@ each state, `pb status --action` reads it before any gate or publish, and it nev
 | a base merge or restack that conflicts is aborted and handed to the session to merge by hand | — | F | 2026-12-12 (T11w, and every restack of a parked child) | routed: pb merges with the conflicts marked, commits that on the local branch (nothing pushed) and records `unit.mergeConflicts`; `pb plan next` puts `Mend <k> in <unit>: resolve the conflicts ...` first among the unit's tasks; after 2 such tasks the conflicts are the human's decision, and the unit is parked like any other so the build goes on |
 | `pb publish` with conflict markers left from a base merge | H3 | H | — | new: refuses; status names the task that resolves them |
 
-`tests/js/soak.test.mjs` replays each of these at the unit end; 7 of its 9 unit-end cases fail on 735dd29.
+`tests/js/step-scenarios.test.mjs` tests each of these as a unit of the rule that routes it (the `soak:` cases of the unit end).
 
 ## Waiting on the human never stops the work
 
@@ -280,14 +280,11 @@ git for it, and `pb status --action` and the Stop hook say what it decides:
   how many units wait and on what, tells the session to point the human at `/pb-questions`, and the Stop hook lets it end
   the turn.
 
-`tests/js/soak.test.mjs` replays the night: three stacked units built with no human, each parked at G:publish with nothing
-pushed; then all three approved and published parents first; then a rework of the first, which restacks the other two.
-These three cases fail on ca8e11e. A fourth: a rework of the first unit that conflicts with the second, which a task in the
-second resolves; the night still ends at the human's queue. Two more replay Task 116: a task whose review leaves a style point, a real problem and a loss-of-work
-problem unfixed ends done with the last two queued; and a plan of two units whose every task's review does so is built
-through the real `pb gate eval` and `pb task end`, with no question box at any task's end, pb's own rework of the
-loss-of-work problem run once, and both units parked at G:publish with nothing pushed. Both fail on 6b3c119 at
-G:task-end's needs-human, the live symptom.
+`tests/js/step-scenarios.test.mjs` tests the night as units of the parking, stacking and review rules: three stacked units
+built with no human, each parked at G:publish with nothing pushed; then all three approved and published parents first; then
+a rework of the first, which restacks the other two; a rework that conflicts with the second, which a task in the second
+resolves; and Task 116's reviews that leave a style point, a real problem and a loss-of-work problem, which end the task
+with the last two queued and pb's own rework of the loss-of-work problem run once.
 
 ## Counts
 
@@ -299,11 +296,12 @@ G:task-end's needs-human, the live symptom.
 
 ## How it is tested
 
-- **`tests/js/soak.test.mjs`** runs whole tasks with stand-in agents that make real agents' mistakes, against the real CLI
-  and the built stages, stage after stage through the gate. It covers new features, bug fixes, reworks and refactoring,
-  and the unit end from the publish run to the pull request, following `pb status --action` as the session does.
-  Each case must end done and correct, or at a decision for the human; never at a stop of pb's own process. The cases
-  replay the live stops above.
+- **One step-failure pattern** (`shared-node/step-recovery.mjs`): a stage reads pb's answer to each step, and pb's
+  checkpoint routes each refused try, only through it; `tests/js/step-recovery-structure.test.mjs` fails when a stage
+  reads pb's answer or names a stop on its own. **`tests/js/step-scenarios.test.mjs`** is every live stop the soak test
+  and the stop-family matrices replayed through whole stages (now retired), as a unit test of the rule that routes it:
+  each must end done, or at a decision for the human; never at a stop of pb's own process. pb's own refusal of each
+  mistake is tested once per rule at the CLI.
 - **`tests/js/recovery-matrix.test.mjs`** runs every stop that can still happen with edits in the tree, then
   `pb stage fail`, then a good attempt, which must finish clean.
 - **`tests/js/real-runners-self-check.test.mjs`** runs this repo's real runners in the forms pb calls them.

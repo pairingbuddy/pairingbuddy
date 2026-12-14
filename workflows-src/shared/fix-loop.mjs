@@ -4,7 +4,7 @@
 //   lensOfFinding: the pb-inline-module line for shared-node/lens-merge.mjs
 //   mistakeKey, normalizeApproach: the pb-inline-module line for shared-node/mistake-check.mjs
 //   asPromptData, pinnedKey, taskBlock: the other shared sources
-//   pbAnswered, pbDoc, lintReportOf: pb-answer.mjs
+//   lintReportOf, fixCheckpointOutcome, rollbackRoute, fixRetryRoute, MAX_LINT_MISSES, STEP_STOPS: shared-node/step-recovery.mjs
 //   courseCheck: course-check.mjs
 //   runCommands: the stage runtime; agent: the workflow runtime
 // Config fields read:
@@ -22,17 +22,9 @@
 
 // The lens whose findings are lint failures. pr-draft names its lint findings `${LINT_LENS}-<n>` and lensOfFinding strips the number, so the stage and this loop meet on this name.
 const LINT_LENS = 'lint';
-const MAX_LINT_MISSES = 3;
 
 // The most agents one fix attempt can spawn (see fixLoop): a code-mode checkpoint may run twice.
 const attemptAgents = (artifactMode) => (artifactMode ? 4 : 5);
-const TESTS_FAILED = /^pb: the tests failed, so nothing was committed/m;
-// The repo's commit hook (a lint or format check) refused the fix: the fixer's mistake, rolled back like red tests.
-const HOOK_REFUSED = /^pb: the commit hook refused the fix, so nothing was committed/m;
-// pb refused what the fixer returned (an empty commit subject, say): the fixer's mistake too, rolled back and retried.
-const RETURN_REFUSED = /^pb: the fix's return was refused, so nothing was committed/m;
-// pb's word that a rollback has nothing to undo: the tree is already where the rollback would leave it.
-const NOTHING_TO_ROLL_BACK = /^pb: (?:none of the paths \S+ lists has changed, so there is nothing to roll back|\S+ was already rolled back, so nothing was touched)/m;
 const FIX_DIFF_PATH = '.pairingbuddy/run/fix.diff';
 // Survivors grouped by the lens that found them (lensOfFinding), in survivor order, as g1, g2, ...
 function fixGroupsOf(survivors) {
@@ -98,14 +90,10 @@ async function fixGroup(config, attempt, spent) {
   if (!artifactMode) {
     spent.count += 1;
     const { result: relay } = await runCommands(config.stage, [`checkpoint --step fix --from ${key}`], { item: group.id, round });
-    // pb never answered, after runCommands ran it again: pb's ledger knows what became of the fix, so pb is asked to roll it back.
-    if (!pbAnswered(relay)) return { blocker, outcome: 'relay-lost', key, approach };
-    if (relay.cli_exit_code !== 0 && TESTS_FAILED.test(relay.cli_output ?? '')) return { blocker, outcome: 'red', key, approach };
-    if (relay.cli_exit_code !== 0 && HOOK_REFUSED.test(relay.cli_output ?? '')) return { blocker, outcome: 'hook-refused', key, approach };
-    if (relay.cli_exit_code !== 0 && RETURN_REFUSED.test(relay.cli_output ?? '')) return { blocker, outcome: 'return-refused', key, approach };
-    if (relay.cli_exit_code !== 0) return { blocker, outcome: 'unjudged', key, approach, why: `pb refused the fix's checkpoint: ${(relay.cli_output ?? '').trim().replace(/^pb: /, '')}` };
-    // No commit means fix.diff is stale (pb only accepts a no-change fix that says why: in no_change_reason, or as a doubt in ambiguity, which reaches the human), so skip the checker.
-    if (pbDoc(relay)?.committed === false) return { blocker, outcome: 'kept', key, approach, checked: false };
+    // pb never answered (relay-lost: pb's ledger knows what became of the fix, so pb is asked to roll it back), refused it,
+    // or committed nothing (fix.diff is stale, so the checker is skipped): fixCheckpointOutcome says which.
+    const judged = fixCheckpointOutcome(relay);
+    if (judged !== null) return { blocker, ...judged, key, approach };
   }
   if (fix.lint && artifactMode) {
     spent.count += 1;
@@ -139,13 +127,12 @@ const partialFix = (verdict, group, artifactMode) => !artifactMode && verdict.mi
 async function rollbackGroup(config, { group, fixAttempt, artifactMode }, fixKey, spent, { unjudged = false } = {}) {
   spent.count += 1;
   const { result } = await runCommands(config.stage, [`rollback ${artifactMode ? '--artifact ' : ''}${unjudged ? '--unjudged ' : ''}--from ${fixKey}`], { item: `${group.id}-rollback`, round: fixAttemptRound(fixAttempt) });
-  if (result.cli_exit_code !== 0) return NOTHING_TO_ROLL_BACK.test(result.cli_output ?? '') ? { ok: true, printed: null } : { ok: false, why: (result.cli_output ?? '').trim().replace(/^pb: /, '') || 'pb never answered' };
-  return { ok: true, printed: pbDoc(result) };
+  return rollbackRoute(result);
 }
 
 // The mistake keys of one rolled-back attempt: a red rollback has one 'tests-red' key per finding in the group, a lint-failed one has one 'lint-failed' key per finding, a rejected verdict has its one key. The verdict's finding_id always names a group finding: courseCheck (acceptGroupVerdict) turns any other verdict into null, which stops the loop before this runs.
 function mistakeKeysOf(outcome, group, verdict) {
-  if (outcome === 'red') return group.findings.map((finding) => mistakeKey(finding, 'tests-red'));
+  if (outcome === 'red') return group.findings.map((finding) => mistakeKey(finding, STEP_STOPS.testsRed));
   if (outcome === 'lint-failed') return group.findings.map((finding) => mistakeKey(finding, 'lint-failed'));
   if (outcome === 'hook-refused') return group.findings.map((finding) => mistakeKey(finding, 'hook-refused'));
   if (outcome === 'return-refused') return group.findings.map((finding) => mistakeKey(finding, 'return-refused'));
@@ -183,7 +170,7 @@ async function fixLoop(config, survivors, budget = Infinity) {
     let blockedBefore = false;
     for (;;) {
       // An attempt spawns up to 5 agents in code mode (fix, checkpoint runner, its one re-run after a broken relay, checker, rollback runner) and 4 in artifact mode with fix.lint (fix, lint, checker, rollback); plain artifact mode spawns at most 3. Each is charged to spent when spawned.
-      if (budget - spent.count < attemptAgents(artifactMode)) return stop('agent-budget');
+      if (budget - spent.count < attemptAgents(artifactMode)) return stop(STEP_STOPS.agentBudget);
       attempts += 1;
       const attempt = { group: current, fixAttempt: attempts, notes: retry ? lessons : [], retry, mustChangeApproach, rejectedApproaches, failedAttempts, lintMisses, before, artifactMode };
       const { outcome, key, artifact, verdict, approach, checked, final: kept, blocker = '', why } = await fixGroup(config, attempt, spent);
@@ -219,21 +206,15 @@ async function fixLoop(config, survivors, budget = Infinity) {
       const keys = outcome === 'repeated' ? [] : mistakeKeysOf(outcome, group, verdict);
       mustChangeApproach = outcome === 'repeated' || keys.some((k) => seenMistakes.has(k));
       keys.forEach((k) => seenMistakes.add(k));
-      // The CLI's count covers the stage attempt and can be ahead of this loop's own count, so the larger wins; the loop's own count is the backstop when pb's answer carries no count.
-      if (Number.isInteger(printed?.failedAttempts)) failedAttempts = Math.max(failedAttempts, printed.failedAttempts);
       if (printed?.note !== undefined) lessons.push(printed.note);
-      // The cap ends this group's retries, not the run: the findings left go to G:task-end, which asks the human about them.
-      if (printed?.capped === true || printed?.stopped === true || failedAttempts >= config.maxAttempts) capped = true;
-      if (capped || oneTry) break;
-      // A fixer that twice names what blocks it cannot fix this group: no retry clears what only another step can, so the
-      // group is left as is, and its blocker stays in the fix's return, an open doubt the human sees at the gate.
-      if (blocker !== '' && blockedBefore) break;
-      blockedBefore = blocker !== '';
-      // A text that keeps missing the format is never a stop: the lint group ends the loop, any other group is left as is.
-      if (groupLintMisses >= MAX_LINT_MISSES) {
-        if (group.lens === LINT_LENS) return stop('lint-unfixed');
-        break;
-      }
+      // pb's count and cap win; the cap ends this group's retries, not the run (the findings left go to G:task-end); a
+      // fixer that twice names what blocks it leaves the group, its blocker an open doubt the human sees at the gate; a
+      // text that keeps missing the format ends the lint loop and leaves any other group (fixRetryRoute).
+      const route = fixRetryRoute({ printed, failedAttempts, maxAttempts: config.maxAttempts, oneTry, blocker, blockedBefore, groupLintMisses, lintGroup: group.lens === LINT_LENS });
+      ({ failedAttempts, blockedBefore } = route);
+      if (route.capped) capped = true;
+      if (route.next === 'stop-lint-unfixed') return stop(STEP_STOPS.lintUnfixed);
+      if (route.next === 'leave') break;
     }
   }
   return stop(null);

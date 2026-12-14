@@ -1,7 +1,7 @@
 // Every stop the build and the safety net can still record, each with a step's edits left in the tree, then pb stage
 // fail, then the next attempt, started through the real gate, with stand-ins that do their job: the attempt starts from
 // the last commit, and the stage must finish with a clean tree and no new stop. A step refused past its tries is no stop
-// any more (docs/design/strict-at-the-edges.md): tests/js/soak.test.mjs runs those through whole tasks. Recovery paths added one at a time once
+// any more (docs/design/strict-at-the-edges.md): tests/js/step-scenarios.test.mjs routes those. Recovery paths added one at a time once
 // combined badly live (Task 115d2, 2026-12-05); one rule now covers them (shared-node/attempt-start.mjs). Against the
 // built stages and the real pb CLI.
 import "./isolated-tmpdir.mjs";
@@ -86,7 +86,7 @@ const isGreenOfT0 = (commands) => commands.some((line) => line.startsWith("check
 
 // The stops the build can still record with edits left in the tree: pb unable to go on (a reply it never gets, a dead
 // workflow), and a decision at the build's end. A step whose checks refuse it past its tries no longer stops the build:
-// the soak test runs those (tests/js/soak.test.mjs). Each: how attempt 1 stops, the code pb records (null: the workflow
+// tests/js/step-scenarios.test.mjs routes those. Each: how attempt 1 stops, the code pb records (null: the workflow
 // died with none).
 const BUILD_STOPS = [
   {

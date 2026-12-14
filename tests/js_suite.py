@@ -12,6 +12,9 @@ JS_TEST_FILES = [
     "tests/js/failure-pattern.test.mjs",
     "tests/js/failure-pattern-structure.test.mjs",
     "tests/js/failure-scenarios.test.mjs",
+    "tests/js/step-recovery.test.mjs",
+    "tests/js/step-recovery-structure.test.mjs",
+    "tests/js/step-scenarios.test.mjs",
     "tests/js/never-stop.test.mjs",
     "tests/js/never-stop-audit.test.mjs",
     "tests/js/headless-wait.test.mjs",
@@ -62,7 +65,6 @@ JS_TEST_FILES = [
     "tests/js/given-up-leftovers.test.mjs",
     "tests/js/clean-attempts.test.mjs",
     "tests/js/recovery-matrix.test.mjs",
-    "tests/js/soak.test.mjs",
     "tests/js/refused-finish.test.mjs",
     "tests/js/loses-work-findings.test.mjs",
     "tests/js/red-right-reason.test.mjs",
@@ -76,8 +78,6 @@ JS_TEST_FILES = [
     "tests/js/red-on-existing-tests.test.mjs",
     "tests/js/existing-tests.test.mjs",
     "tests/js/red-start-seen.test.mjs",
-    "tests/js/stop-family-matrix.test.mjs",
-    "tests/js/stop-family-review-matrix.test.mjs",
     "tests/js/stop-family-draft-matrix.test.mjs",
     "tests/js/stop-family-publish-matrix.test.mjs",
     "tests/js/code-refactor-apply.test.mjs",
@@ -329,7 +329,6 @@ JS_TEST_FILES = [
 # 8 s take DEFAULT_WEIGHT. A stale weight only
 # orders the jobs a little worse, it never drops one.
 JS_PARTS = {
-    "tests/js/soak.test.mjs": 6,
     "tests/js/pb-red-green.test.mjs": 4,
     "tests/js/publish-b.test.mjs": 2,
     "tests/js/pb-stage.test.mjs": 2,
@@ -337,26 +336,21 @@ JS_PARTS = {
     "tests/js/publish.test.mjs": 2,
     "tests/js/gate.test.mjs": 2,
 }
-# The slow tier (human, 2026-12-13): whole-run tests that run on the full suite only.
+# The slow tier (human, 2026-12-13): tests too slow for each step's suite, full suite only.
 # pb sets PB_SLOW=1 from the runner's full_env at task end and publish (`pb test --full`);
 # the suite it runs at each step's commit leaves these out. Each file imports
 # ./slow-tier.mjs first, which ends it without PB_SLOW=1 under any runner.
 JS_SLOW_FILES = [
-    "tests/js/soak.test.mjs",
-    "tests/js/stop-family-matrix.test.mjs",
-    "tests/js/stop-family-review-matrix.test.mjs",
     "tests/js/real-runners-mod.test.mjs",
 ]
 DEFAULT_WEIGHT = 3
 JS_WEIGHTS = {
-    "tests/js/soak.test.mjs": 281,
     "tests/js/pb-red-green.test.mjs": 183,
     "tests/js/pb-checkpoint.test.mjs": 89,
     "tests/js/real-runners-mod.test.mjs": 81,
     "tests/js/gate.test.mjs": 72,
     "tests/js/recovery-matrix.test.mjs": 67,
     "tests/js/pb-stage.test.mjs": 66,
-    "tests/js/stop-family-matrix.test.mjs": 66,
     "tests/js/stage-leaves-no-edits.test.mjs": 60,
     "tests/js/red-suite-mend.test.mjs": 54,
     "tests/js/unit-status.test.mjs": 52,
@@ -369,7 +363,6 @@ JS_WEIGHTS = {
     "tests/js/publish-b.test.mjs": 47,
     "tests/js/red-start-seen.test.mjs": 46,
     "tests/js/park-unit.test.mjs": 44,
-    "tests/js/stop-family-review-matrix.test.mjs": 42,
     "tests/js/gate-eval.test.mjs": 37,
     "tests/js/publish.test.mjs": 36,
     "tests/js/run-hooks.test.mjs": 36,

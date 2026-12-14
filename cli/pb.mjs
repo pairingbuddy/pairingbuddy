@@ -75,6 +75,7 @@ import { PrLintRunRefused, listRepoLabels, prBodyPath, prLintPath, newestDraftKe
 import { PROPOSABLE, ProposalRefused, parsedValue, readProposals, valueAt, withValue, writeProposals } from "../shared-node/config-propose.mjs";
 import { APPROVAL_GATE, CONFIG_GATE, CONFIG_WAIT_LINE, TYPED_FALLBACKS, approvalQuestion, configQuestion } from "../shared-node/config-wait.mjs";
 import { MAX_TRIES } from "../shared-node/limits.mjs";
+import { refusalRoute } from "../shared-node/step-recovery.mjs";
 import { isLongVerb, recordJobExit, runAsJob, takeJobEnv } from "../shared-node/long-job.mjs";
 import { stageSilent } from "../shared-node/stage-liveness.mjs";
 import { watchDecision } from "../shared-node/watch.mjs";
@@ -2633,9 +2634,10 @@ async function checkpoint(args) {
     if (e instanceof OutsideStepScope && SCOPED_STEPS.has(step)) e.message += undoneText(putAwayTries({ step, key, root, path, ledger, branch }, e.paths));
     if (PUT_AWAY_WHEN_REFUSED.has(step)) e.message += undoneText(putAwayTries({ step, key, root, path, ledger, branch }, pathsOfArtifact(root, key)));
     const blocked = noteRefusal(path, step, key, e.message, BLOCKER_STEPS.has(step) ? returnAmbiguity(root, key) : "");
-    if (blocked !== null && step === "refactor") return leaveRefactorAsIs({ step, key, root, path, branch, ledger }, blocked);
-    if (LEFT_AS_IS_STEPS.has(step) && (readLastRefusal(path, ledger.stage)?.count ?? 0) >= MAX_TRIES) return leaveRefusedRefactor({ step, key, root, path, branch, ledger }, e.message);
-    if (blocked !== null) stopBlocked(path, { step, key }, blocked);
+    const route = refusalRoute({ step, blocked: blocked !== null, refused: readLastRefusal(path, ledger.stage)?.count ?? 0, maxTries: MAX_TRIES });
+    if (route === "leave-blocked") return leaveRefactorAsIs({ step, key, root, path, branch, ledger }, blocked);
+    if (route === "leave-refused") return leaveRefusedRefactor({ step, key, root, path, branch, ledger }, e.message);
+    if (route === "stop-blocked") stopBlocked(path, { step, key }, blocked);
     throw e;
   }
 }
@@ -2673,10 +2675,6 @@ function leaveRefusedRefactor(context, refusal) {
   const done = noChange({ ...context, record: { leftAsIs: { refused: reason, ...undoneRecord(undone) } } });
   return { ...done, leftAsIs: true, refused: reason, ...undoneRecord(undone) };
 }
-
-// A tidy refused on every try the stage gives it is left as is and the run goes on: a cycle's refactor, and a refactoring
-// task's step, whose undone steps the task's end then asks the human about (G:task-end).
-const LEFT_AS_IS_STEPS = new Set(["refactor", "refactor-step"]);
 
 // GREEN has its own way with a blocker: the test goes back to RED (sendBackWhenStuck, sendBackForOwnFile).
 const BLOCKER_STEPS = new Set(Object.keys(CHECKPOINT_FLOWS).filter((step) => step !== "green"));

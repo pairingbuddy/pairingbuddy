@@ -36,6 +36,6 @@ export const STOP_CODES = [PB_CRASH, MISSING_ARTIFACT, CHECK_FAILED, COMMIT_PLAN
 
 // pb is strict only at the edges (docs/design/strict-at-the-edges.md): a stop is either a decision that is the human's
 // to make, at the build's end, the task's end or publish, or pb unable to go on at all. A check inside a step is feedback
-// to the step's next try, never a stop. Every code is in exactly one list (tests/js/soak.test.mjs).
+// to the step's next try, never a stop. Every code is in exactly one list (tests/js/failure-scenarios.test.mjs).
 export const DECISION_STOPS = [HUMAN_STOPPED, "tests-red", TESTS_NOT_BUILT, BLOCKED, PR_LABEL_MISSING];
 export const CANNOT_GO_ON_STOPS = [PB_CRASH, GATE_OFF, MISSING_ARTIFACT, COMMIT_PLAN_UNUSABLE, COMMIT_FAILED, NO_SELECTOR_TEMPLATE, CHECK_FAILED, "agent-budget", "attempt-cap", "step-failed", "relay-unread"];
