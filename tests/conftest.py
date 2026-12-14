@@ -5,6 +5,20 @@ from pathlib import Path
 
 HOOK_PATH = Path(__file__).parent.parent / "hooks" / "solo-progress.mjs"
 
+# The JS pool is one long test. The run spreads tests over workers (-n auto in pyproject.toml),
+# so the pool goes first: it then runs beside the Python tests instead of after them.
+JS_POOL_TEST = "tests/test_js_suite.py::test_listed_js_files_pass"
+
+
+def js_pool_first(items):
+    pool = [item for item in items if item.nodeid == JS_POOL_TEST]
+    rest = [item for item in items if item.nodeid != JS_POOL_TEST]
+    items[:] = pool + rest
+
+
+def pytest_collection_modifyitems(items):
+    js_pool_first(items)
+
 
 def run_hook(
     env_vars: dict,
