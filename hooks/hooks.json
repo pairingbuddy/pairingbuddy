@@ -164,6 +164,11 @@
             "type": "command",
             "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/gate-watch.mjs",
             "timeout": 60
+          },
+          {
+            "type": "command",
+            "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/prompt-resume.mjs",
+            "timeout": 60
           }
         ]
       }

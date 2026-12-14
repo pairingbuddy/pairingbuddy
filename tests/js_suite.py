@@ -19,6 +19,7 @@ JS_TEST_FILES = [
     "tests/js/step-scenarios.test.mjs",
     "tests/js/never-stop.test.mjs",
     "tests/js/never-stop-audit.test.mjs",
+    "tests/js/human-pause.test.mjs",
     "tests/js/headless-wait.test.mjs",
     "tests/js/no-outside-publish-instructions.test.mjs",
     "tests/js/slow-tier-guard.test.mjs",

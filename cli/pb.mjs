@@ -50,7 +50,8 @@ import { CRASH_FILE } from "../shared-node/crash.mjs";
 import { KEY_TOKEN, buildKey, parseKey } from "../shared-node/keys.mjs";
 import { carriedTests, closedTestsPutBack, isClosedCycle, recheckRoutes } from "../shared-node/build-pass.mjs";
 import { LOOP_FILE, noteTold } from "../shared-node/auto-loop.mjs";
-import { retryLater } from "../shared-node/auto-route.mjs";
+import { pausedOver, retryLater } from "../shared-node/auto-route.mjs";
+import { clearPause, readPause, writePause } from "../shared-node/pause.mjs";
 import { autoParkInfo, runStatus, statusText, actionFor, readRun, seenRun } from "../shared-node/next-action.mjs";
 import { plainName, stageRun } from "../shared-node/plain-names.mjs";
 import { needsTestSelection, returnFileKey } from "../shared-node/stage-graph.mjs";
@@ -77,8 +78,8 @@ import { APPROVAL_GATE, CONFIG_GATE, CONFIG_WAIT_LINE, TYPED_FALLBACKS, approval
 import { MAX_TRIES } from "../shared-node/limits.mjs";
 import { refusalRoute } from "../shared-node/step-recovery.mjs";
 import { isLongVerb, recordJobExit, runAsJob, takeJobEnv } from "../shared-node/long-job.mjs";
-import { stageSilent } from "../shared-node/stage-liveness.mjs";
-import { watchDecision } from "../shared-node/watch.mjs";
+import { stageDead } from "../shared-node/stage-liveness.mjs";
+import { watchDecision, watchGate } from "../shared-node/watch.mjs";
 import { headlessEnv } from "../shared-node/headless-env.mjs";
 import { changedSince, dirtyOids, ownChanges, runLeftovers, treeRecord, withWritten, writtenDuring } from "../shared-node/leftovers.mjs";
 import { putAwayAtStart } from "../shared-node/attempt-start.mjs";
@@ -101,6 +102,8 @@ export const USAGE = {
   "unit switch": "pb unit switch <parked id>",
   "git doctor": "pb git doctor",
   "human watch": "pb human watch --session <session id> [--plugin-dir <dir>] [--hours <n>]",
+  "human pause": "pb human pause",
+  "human resume": "pb human resume",
   "pr lint": "pb pr lint",
   "run open": `pb run open --kind ${RUN_OPEN_KINDS.join("|")} | pb run open --kind code [--plan <plan.md>]`,
   "pr refresh": "pb pr refresh",
@@ -3388,7 +3391,7 @@ function stageFail(args) {
       return withClearCounted(withStopCleared(ledger), name);
     }
     // A dead stage (its workflow ended without finishing or stopping) is cleared like a stop, and counted the same way.
-    const dead = stageSilent(ledger);
+    const dead = stageDead(ledger, root);
     const result = failActiveStage(root, ledger);
     failed = result.failed;
     return ledger.stop !== null || crashed || dead ? withClearCounted(result.ledger, name) : result.ledger;
@@ -3476,6 +3479,27 @@ function unitHasFinishedTask(root) {
 // pb unit open refuses a dirty tree, and the session asks the human about guidance before it gets there. So with no unit
 // open, the dirty files come first: the human is asked nothing only to be stopped after.
 function noRunAnswer() {
+  const answer = noRunAnswerAsIs();
+  const root = pauseRoot();
+  const pause = root === null ? null : readPause(root);
+  if (pause === null) return answer;
+  const { ok, run, ...rest } = answer;
+  const { running: _running, ...shown } = pausedOver({ ...rest, running: unitStatusRunning(root) }, pause);
+  return { ok, run, ...shown };
+}
+
+// Where the human's pause lives: the run's root seen from here, else the repo's top. pb status reads it from the same place.
+function pauseRoot() {
+  const found = findRunRoot(process.cwd());
+  if (found !== null) return found;
+  try {
+    return toplevel();
+  } catch {
+    return null;
+  }
+}
+
+function noRunAnswerAsIs() {
   let root;
   try {
     root = toplevel();
@@ -3582,13 +3606,16 @@ function status(args) {
 // answer says whether anything can go on (shared-node/auto-route.mjs); otherwise the action as the human's session reads it.
 const isAutoRun = (ledger) => ledger.policy?.mode === "auto" || process.env.PAIRINGBUDDY_GATE_POLICY === "auto";
 function actionOf(contract, ledger, root) {
-  if (!isAutoRun(ledger)) return { action: actionFor(contract, ledger, root, PLUGIN_ROOT) };
+  if (!isAutoRun(ledger)) return readPause(root) === null ? { action: actionFor(contract, ledger, root, PLUGIN_ROOT) } : pauseFields(readRun(PLUGIN_ROOT, root));
   const run = readRun(PLUGIN_ROOT, root, { auto: true });
   // Each reading counts toward the loop guard, so a step the session takes over and over inside one turn, with nothing
   // moving, is caught as a loop too, not only at the turn's end (shared-node/auto-loop.mjs).
   if (run.nothingCanGoOn !== true && run.running !== true && typeof run.action === "string") noteTold(root, run.action, "status");
-  return { action: run.action, humanHolds: run.humanHolds, nothingCanGoOn: run.nothingCanGoOn };
+  return { action: run.action, humanHolds: run.humanHolds, nothingCanGoOn: run.nothingCanGoOn, ...(run.paused === true ? { paused: true } : {}) };
 }
+
+// The answer's fields of a run the human paused (pb human pause; shared-node/auto-route.mjs pausedOver lays it over).
+const pauseFields = (run) => ({ action: run.action, ...(run.humanHolds === undefined ? {} : { humanHolds: run.humanHolds }), ...(run.nothingCanGoOn === undefined ? {} : { nothingCanGoOn: run.nothingCanGoOn }), ...(run.paused === true ? { paused: true } : {}) });
 
 // A verb's answer printed as it stands, not as JSON.
 class PlainText {
@@ -4948,7 +4975,7 @@ function unitSwitch(args) {
     const retry = back.kind === "decision" && retryLater(back);
     if (back.kind === "decision" && (back.goOn === true || retry)) {
       const held = readLedger(ledgerPathOf(root));
-      if (held.stop !== null || existsSync(join(taskDirOf(root), CRASH_FILE)) || stageSilent(held)) stageFail([]);
+      if (held.stop !== null || existsSync(join(taskDirOf(root), CRASH_FILE)) || stageDead(held, root)) stageFail([]);
       updateLedger(ledgerPathOf(root), (ledger) => ({ ...ledger, stopsCleared: {}, ...(retry ? { autoRetries: (back.autoRetries ?? 0) + 1, task: retryNote(ledger.task, back.failure) } : {}) }));
       rmSync(join(root, ".pairingbuddy", "run", LOOP_FILE), { force: true });
     }
@@ -5646,10 +5673,31 @@ function keptTypeOf(root, attempt, task) {
 export const VERBS = {
   rollback,
   snapshot,
-  "unit open": unitOpen, "unit fix": unitFix, "unit status": unitStatus, "unit rebase": unitRebase, "unit park": unitPark, "unit switch": unitSwitch, "human parked": humanParked, "human watch": humanWatch, "git doctor": gitDoctor, "pr lint": prLint,
+  "unit open": unitOpen, "unit fix": unitFix, "unit status": unitStatus, "unit rebase": unitRebase, "unit park": unitPark, "unit switch": unitSwitch, "human parked": humanParked, "human watch": humanWatch, "human pause": humanPause, "human resume": humanResume, "git doctor": gitDoctor, "pr lint": prLint,
   "run open": runOpen, "pr refresh": prRefresh, "gate eval": gateEval, "human approve": humanApprove, "human abandon": humanAbandon, "human reopen": humanReopen, "human cut-test": humanCutTest, "human adopt": humanAdopt, "human approve-config": humanApproveConfig, "human accept": humanAccept, "human answer": humanAnswer, "human config": humanConfig, "human leak": humanLeak, "human task": humanTask, "human allow-folder": humanAllowFolder, test: runTests, checkpoint,
   "plan next": planNext, "question settle": questionSettle, "question add": questionAdd, "config propose": configPropose, checks, "final-check": finalCheck, "guidance record": guidanceRecord, "stage finish": stageFinish, "stage stop": stageStop, "stage back": stageBack, "tdd state": tddState, "tdd carry": tddCarry, "tdd recheck": tddRecheck, "tdd skip": tddSkip, "refactor state": refactorState, "spike state": spikeState, "spike write": spikeWrite, "spike setup": spikeSetup, "stage fail": stageFail, "stage release": stageRelease, "stage report": stageReport, "artifact check": artifactCheck, status, "task end": taskEnd, publish,
 };
+
+// pb human pause: the human's clean stop. The running stage finishes; then no new stage starts, pb status --action says the
+// run is paused, the Stop hook lets the turn end, the gate refuses a stage start, and pb human watch ends with "paused".
+// pb human resume, or the human saying go on (hooks/prompt-resume.mjs), lifts it. Nothing is cleared or undone.
+function humanPause(args) {
+  if (args.length > 0) throw usageError("human pause");
+  const root = pauseRoot();
+  if (root === null) throw new Refusal("no git repository here");
+  const already = readPause(root);
+  if (already === null) writePause(root);
+  return { ok: true, paused: true, ...(already === null ? {} : { already: true }), next: "The running stage finishes, then the run waits. Say go on, or type ! pb human resume, to go on." };
+}
+
+function humanResume(args) {
+  if (args.length > 0) throw usageError("human resume");
+  const root = pauseRoot();
+  if (root === null) throw new Refusal("no git repository here");
+  const was = readPause(root) !== null;
+  clearPause(root);
+  return { ok: true, paused: false, ...(was ? {} : { wasPaused: false }) };
+}
 
 // pb human watch: the supervisor the human starts for the night (shared-node/watch.mjs). It runs the session headless, with
 // claude -p --resume <session> --permission-mode auto "go on", from the repo root, and after each run decides from what
@@ -5717,7 +5765,12 @@ function humanWatch(args) {
     // pb status that does not answer twice in a row is a run pb cannot read: the watch stops and says so.
     unread = typeof now.action === "string" ? 0 : unread + 1;
     if (unread >= 2) throw new Refusal(`pb human watch stopped after ${runs} runs: pb status --action did not answer, so the run cannot be read. Run it by hand to see why`);
-    if (now.nothingCanGoOn === true) {
+    const gate = watchGate(now);
+    if (gate === "paused") {
+      watchLog("paused by the human (pb human pause)");
+      return { ok: true, result: "paused", runs };
+    }
+    if (gate === "done") {
       watchLog("nothing can go on without the human");
       return { ok: true, result: "done", runs, queue: now.action };
     }

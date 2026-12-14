@@ -59,6 +59,12 @@ async function openRunReport({ cwd, session_id: sessionId, source, permission_mo
     const { findSessionRoot } = await import("../shared-node/run-root.mjs");
     const root = findSessionRoot(typeof cwd === "string" && isAbsolute(cwd) ? cwd : process.cwd(), sessionId);
     if (root === null) return null;
+    // A new Claude Code process (startup, or a resume after the earlier one ended): a stage still marked running was the
+    // earlier process's, and died with it (shared-node/stage-liveness.mjs stageGhost). /clear keeps the process.
+    if (source === "startup" || source === "resume") {
+      const { recordSessionStart } = await import("../shared-node/pause.mjs");
+      recordSessionStart(root, sessionId);
+    }
     const { readRun, runReport } = await import("../shared-node/next-action.mjs");
     return runReport(readRun(pluginRoot, root, { auto: noHumanAnswers(mode) }), sessionId);
   } catch {

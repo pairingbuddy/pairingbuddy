@@ -10,6 +10,7 @@ import { KEY_TOKEN, parseKey } from "./keys.mjs";
 import { answeredGate, blockingGate, gatesFor, isGateQuestionCall, pendingQuestion } from "./gates.mjs";
 import { LedgerShaMismatch, ownerAgeMs, readLedger, updateLedger } from "./ledger.mjs";
 import { d17Denial } from "./d17.mjs";
+import { readPause } from "./pause.mjs";
 import { commonDirectory, findRepo } from "./git-files.mjs";
 import { checkboxes } from "./plan-boxes.mjs";
 import { bindSession, sessionsDirectory } from "./run-root.mjs";
@@ -395,6 +396,8 @@ function checkWorkflow({ ledgerPath, ledger, graph, payload }) {
       resumeStage(ledgerPath, stage, payload, scripts);
       return;
     }
+    // The human paused the run (pb human pause): a stage already running finishes, but no new one starts.
+    if (readPause(dirname(dirname(dirname(dirname(ledgerPath))))) !== null) throw new Denied(`The human paused the run (pb human pause), so stage ${stage} does not start. Tell them it is paused and goes on when they say go on or type ! pb human resume, then end the turn.`);
     startStage(ledgerPath, stage, graph, payload, scripts);
     return;
   }

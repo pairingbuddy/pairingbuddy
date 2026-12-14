@@ -6,7 +6,8 @@
 import { readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-import { stageSilentAt } from "./auto-route.mjs";
+import { stageGhostAt, stageSilentAt } from "./auto-route.mjs";
+import { sessionStartOf } from "./pause.mjs";
 
 const mtimeOf = (path) => {
   try {
@@ -31,3 +32,10 @@ function newestWrite(dir) {
 
 // The one failure pattern judges it (shared-node/auto-route.mjs stageSilentAt); this reads the folder's newest write.
 export const stageSilent = (ledger, now = Date.now()) => typeof ledger?.stage?.transcriptDir === "string" && stageSilentAt(ledger, newestWrite(ledger.stage.transcriptDir), now);
+
+// A stage left running by a Claude Code process that is gone: its session started again since the stage started (the
+// SessionStart hook records each start). Judged at once, with no 30 minutes to wait.
+export const stageGhost = (ledger, root) => typeof root === "string" && stageGhostAt(ledger, sessionStartOf(root, ledger?.owner?.sessionId));
+
+// Dead either way: gone with its process, or silent past the liveness limit while its process lives on.
+export const stageDead = (ledger, root, now = Date.now()) => stageGhost(ledger, root) || stageSilent(ledger, now);

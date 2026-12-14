@@ -34,7 +34,7 @@ has an automatic route:
 | a gate waiting on the human (G:publish, the config gate, any other), an answered gate waiting for the human's line | set aside |
 | a refusal pb handed the human a line for, a finishing verb refused on this same state | set aside |
 | the same step told on the same state `LOOP_LIMIT` (3) times by the Stop hook or `STATUS_LOOP_LIMIT` (6) by status, a state that keeps coming back in a cycle, or `CHAIN_CAP` (60) steps with no commit | set aside, then tried again later |
-| `human-stopped`, the human's stop answer at a gate, `gate-off`, a ledger that does not read | wait |
+| `human-stopped`, the human's stop answer at a gate, the human's pause, `gate-off`, a ledger that does not read | wait |
 
 `tests/js/auto-route.test.mjs` fails when a stop code or a hold has no route, and when the CLI or a stage script writes a
 stop code the table does not know. `tests/js/failure-pattern-structure.test.mjs` fails when a stage, hook, verb or view
@@ -108,6 +108,22 @@ The rule now:
   (`pb tdd skip`). The build's end builds every open test once more, and asks the human only then.
 - **A stop is either the human's decision or pb unable to go on.** `DECISION_STOPS` and `CANNOT_GO_ON_STOPS` in
   `shared-node/stop-codes.mjs` hold every code, once.
+
+### The human's pause, and a restart
+
+The never-stop rule is the session's, never the human's. `pb human pause` is the human's clean stop: the stage already
+running finishes, then nothing new starts. `pb status --action` says the run is paused (`paused`, with `nothingCanGoOn`),
+the Stop hook lets the turn end, the gate refuses a stage start, and `pb human watch` ends with `paused`. The pause is a
+hold whose route is the human (`paused` in `HOLD_ROUTES`), laid over every reading of the run by one rule,
+`pausedOver` in `shared-node/auto-route.mjs`. `pb human resume`, or the human saying go on at the prompt
+(`hooks/prompt-resume.mjs`; never the prompt `claude -p` sends), lifts it. Nothing is cleared or undone. Like every
+`pb human` verb, the session cannot run it.
+
+A stage's workflow runs inside the Claude Code process that started it. The SessionStart hook records each session's
+latest process start (`.pairingbuddy/run/session-starts.json`, on startup or resume, never on compaction or /clear), and
+a stage started before it died with the earlier process (`stageGhostAt`): it is dead at once and rerun as a dead
+workflow is, with no 30 minutes of silence to wait. The 30-minute rule (`stageSilentAt`) stays for a hang inside a live
+process. `tests/js/human-pause.test.mjs` tests both.
 
 ## The five guarantees
 

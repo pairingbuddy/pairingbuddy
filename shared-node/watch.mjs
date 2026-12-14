@@ -48,3 +48,11 @@ export function watchDecision({ failure, now, outages = 0, stalledRuns = 0 }) {
   if (stalledRuns >= MAX_STALLED_RUNS) return { do: "stop", why: `the session ended ${stalledRuns} times in a row with work left and nothing moved` };
   return { do: "resume" };
 }
+
+// Before each run, from pb status --action under auto: "paused" when the human paused the run (pb human pause), "done" when
+// nothing can go on without them, else "run".
+export function watchGate(status) {
+  if (status?.paused === true) return "paused";
+  if (status?.nothingCanGoOn === true) return "done";
+  return "run";
+}
