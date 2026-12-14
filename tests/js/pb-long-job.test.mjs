@@ -56,6 +56,16 @@ function makeRepo({ suiteMs }) {
   };
 }
 
+const jobsDir = (repo) => join(repo.dir, ".pairingbuddy", "run", "jobs");
+
+// Blocks until done() holds; the bound only stops a broken run from hanging the suite.
+function waitUntil(done, what, boundMs = 60_000) {
+  const tick = new Int32Array(new SharedArrayBuffer(4));
+  for (const start = Date.now(); !done(); Atomics.wait(tick, 0, 0, 20)) {
+    if (Date.now() - start > boundMs) assert.fail(`waited ${boundMs} ms for ${what}`);
+  }
+}
+
 function pb(repo, args, { waitMs } = {}) {
   const env = { ...process.env, ...(waitMs === undefined ? {} : { PB_JOB_WAIT_MS: String(waitMs) }) };
   const { status, stdout, stderr } = spawnSync(process.execPath, [CLI, ...args], { cwd: repo.dir, encoding: "utf8", env, timeout: 30_000 });
@@ -120,7 +130,8 @@ test("a suite run nobody collected is not handed to a caller whose working tree 
   execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "-m", "start"], { cwd: repo.dir });
   const first = pb(repo, ["test", "--full"], { waitMs: 50 });
   assert.equal(first.code, STILL_RUNNING_EXIT, first.stderr);
-  spawnSync(process.execPath, ["-e", "setTimeout(() => {}, 1000)"]);
+  // The run ends uncollected: its done file is the fact, not a guess at how long a loaded machine takes.
+  waitUntil(() => existsSync(jobsDir(repo)) && readdirSync(jobsDir(repo)).some((name) => name.endsWith(".done")), "the job to record its result");
   writeFileSync(join(repo.dir, "changed.txt"), "a change after the run started\n");
   const second = pb(repo, ["test", "--full"], { waitMs: 10_000 });
   assert.equal(second.code, 0, second.stderr);
