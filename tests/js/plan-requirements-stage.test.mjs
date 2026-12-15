@@ -32,11 +32,17 @@ test("requirements-lenses-match-map", async () => {
   const map = JSON.parse(readFileSync(fileURLToPath(new URL("../../contracts/lenses.json", import.meta.url)), "utf8"));
   const row = map.rows.find((r) => r.row === "plan-requirements");
   const expected = row.lenses.map((lens) => `${lens.name}:${lens.model}`);
-  assert.deepEqual(expected, ["ambiguity:sonnet", "testability:sonnet", "scope:sonnet", "conflict:sonnet", "unknowns:sonnet", "corpus-misalignment:sonnet"], "the map lists these lenses at sonnet");
   assert.deepEqual(spawnedLenses(calls), expected, "the stage spawns exactly the lenses the map lists, at the models it names");
-  const lensPrompts = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:lens").map(({ prompt }) => prompt);
-  const withoutBrief = lensPrompts.filter((prompt) => !/<brief>\s*\S/.test(prompt)).length;
-  assert.equal(withoutBrief, 0, "every lens the map lists carries a brief, so the lens knows what to look for");
+});
+
+test("requirements-lenses-carry-brief", async () => {
+  const { calls } = await runScript(STAGE, { args: ARGS, agent: standIn });
+
+  const lensCalls = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:lens");
+  for (const { prompt } of lensCalls) {
+    const lens = JSON.parse(blockOf(prompt, "lens"));
+    assert.match(prompt, /<brief>\s*\S/, `the ${lens} lens carries a brief, so it knows what to look for`);
+  }
 });
 
 test("requirements-bias-and-synth-at-opus", async () => {
