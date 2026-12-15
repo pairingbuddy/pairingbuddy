@@ -9,14 +9,16 @@ import { constants } from "node:os";
 import { basename, isAbsolute, join, relative } from "node:path";
 
 import { isOutside } from "./checkpoint.mjs";
+import { stopTree } from "./process-tree.mjs";
 import { matchesGlob } from "./glob-match.mjs";
 import { returnFileKey } from "./stages.mjs";
 import { applyRenames } from "./test-renames.mjs";
 import { humanCommand } from "./verbs.mjs";
 
-// A suite runs as a detached job (shared-node/long-job.mjs), so no Bash call's cap bounds it: the limit only stops a runner
-// that hangs. pb's own full suite takes about ten minutes on a loaded machine; 540s cut it off (T11w, 2026-12-12).
-export const DEFAULT_TIMEOUT_SECONDS = 1800;
+// A suite runs as a detached job (shared-node/long-job.mjs), so no Bash call's cap bounds it: the limit is what stops a
+// runner that hangs. 540s cut off pb's own ten-minute full suite (T11w, 2026-12-12), and 1800s let a node runner with no
+// limit hang on broken code for 23 minutes (2026-12-16): a runner slower than this sets timeout_seconds of its own.
+export const DEFAULT_TIMEOUT_SECONDS = 900;
 const MAX_TIMEOUT_MS = 2 ** 31 - 1;
 const DEFAULT_FAILURE_EXIT_CODES = [1];
 const EXCERPT_BYTES = 8192;
@@ -471,14 +473,9 @@ function failureScanner() {
 }
 
 // A group that is gone (ESRCH), or that macOS will not signal because its leader is already gone (EPERM), has nothing
-// left to stop: neither may crash the signal handler that stops it, or the job's result is lost.
-export function killGroup(pid, kill = process.kill.bind(process)) {
-  try {
-    kill(-pid, "SIGKILL");
-  } catch (e) {
-    if (e.code !== "ESRCH" && e.code !== "EPERM") throw e;
-  }
-}
+// left to stop: neither may crash the signal handler that stops it, or the job's result is lost. Every stop of a run takes
+// its whole tree (shared-node/process-tree.mjs), children that set up a group of their own included.
+export const killGroup = (pid, kill = process.kill.bind(process)) => stopTree(pid, { kill });
 
 function forwardSignals(pid) {
   const handlers = FORWARDED_SIGNALS.map((signal) => [signal, () => {
@@ -519,7 +516,7 @@ export function runPlan({ runner, argv, timeoutMs: limit, env: planEnv }, cwd) {
       child.stderr.destroy();
       const failures = exitCode === 0 && !timedOut ? [] : scanner.lines();
       const nested = failures.length === 0 ? [] : scanner.nested();
-      resolve({ runner, argv, exitCode, signal, timedOut, durationMs: Date.now() - started, excerpt: tail.text(), excerptTruncated: tail.truncated(), ...(failures.length > 0 ? { failures } : {}), ...(nested.length > 0 ? { nested } : {}) });
+      resolve({ runner, argv, exitCode, signal, timedOut, limitSeconds: limit / 1000, durationMs: Date.now() - started, excerpt: tail.text(), excerptTruncated: tail.truncated(), ...(failures.length > 0 ? { failures } : {}), ...(nested.length > 0 ? { nested } : {}) });
     };
     child.once("spawn", () => {
       stopForwarding = forwardSignals(child.pid);
@@ -570,7 +567,7 @@ const FAILING_KEPT = 20;
 // tests it named failing and the tail of its output.
 export const failingRuns = (runs) => runs
   .filter((run) => run.exitCode !== 0 || run.timedOut)
-  .map((run) => ({ runner: run.runner, exitCode: run.exitCode ?? null, timedOut: run.timedOut === true, durationMs: run.durationMs ?? null, failures: (run.failures ?? []).slice(0, FAILING_KEPT), excerpt: String(run.excerpt ?? "").slice(-FAILED_RUN_TAIL) }));
+  .map((run) => ({ runner: run.runner, exitCode: run.exitCode ?? null, timedOut: run.timedOut === true, ...(run.limitSeconds === undefined ? {} : { limitSeconds: run.limitSeconds }), durationMs: run.durationMs ?? null, failures: (run.failures ?? []).slice(0, FAILING_KEPT), excerpt: String(run.excerpt ?? "").slice(-FAILED_RUN_TAIL) }));
 
 // pytest exits 5 when it collected no test: a selector or a path that names nothing, not a failing test.
 const PYTEST_NO_TESTS = 5;
@@ -578,10 +575,13 @@ const isPytestArgv = (argv = []) => argv.some((word) => basename(word) === "pyte
 export const collectedNoTest = ({ argv, exitCode }) => exitCode === PYTEST_NO_TESTS && isPytestArgv(argv);
 
 function howItFailed(run) {
-  if (run.timedOut) return `timed out after ${Math.round(run.durationMs / 1000)}s`;
+  if (run.timedOut) return timedOutText(run);
   if (collectedNoTest(run)) return `collected no test (pytest exit code ${PYTEST_NO_TESTS})`;
   return `failed with exit code ${run.exitCode}`;
 }
+
+// A run stopped at its limit, in the words every report of it uses: the limit pb set, and how long it ran.
+export const timedOutText = ({ limitSeconds, durationMs }) => `timed out: pb stopped it at its ${limitSeconds ?? "?"}s limit (timeout_seconds) after ${Math.round((durationMs ?? 0) / 1000)}s`;
 
 const runName = ({ runner, argv = [] }) => (runner === LINT_RUNNER ? `lint check \`${argv.join(" ")}\`` : `runner ${runner}`);
 

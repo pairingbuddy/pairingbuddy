@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { flakyRows, settleFlaky } from "../../shared-node/flaky.mjs";
+import { flakyRows, runsAgain, settleFlaky } from "../../shared-node/flaky.mjs";
 
 const run = (exitCode, failures, extra = {}) => ({ runner: "node", argv: ["node", "--test", "tests"], exitCode, timedOut: false, ...(failures === undefined ? {} : { failures }), ...extra });
 
@@ -52,4 +52,11 @@ test("the flaky rows of a record, per runner, for the report and the gate", () =
   assert.deepEqual(flakyRows(record), [{ runner: "node", tests: ["✖ a"] }, { runner: "pytest", tests: ["FAILED t.py::x"] }]);
   assert.deepEqual(flakyRows({ runs: [run(0)] }), []);
   assert.deepEqual(flakyRows(undefined), []);
+});
+
+// A run stopped at its limit is not run again: a hang hangs again, and a second run doubled the wait (2026-12-16).
+test("only a failing run that finished runs again: a pass, and a run stopped at its limit, do not", () => {
+  assert.equal(runsAgain(run(1, ["✖ older"])), true);
+  assert.equal(runsAgain(run(0)), false);
+  assert.equal(runsAgain({ ...run(null), timedOut: true }), false);
 });
