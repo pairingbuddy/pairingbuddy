@@ -1,4 +1,4 @@
-// Scenario: architecture-lens-map, fix-loop-models, attempt-cap-set-aside, rollback-without-commit, misalignment-corpus (plan-architecture). architecture-lenses-match-map is built and passing; the other four are still placeholders, RED until built.
+// Scenario: architecture-lens-map, fix-loop-models, attempt-cap-set-aside, rollback-without-commit, misalignment-corpus (plan-architecture). architecture-lenses-match-map, architecture-bias-and-synth-at-opus and architecture-stage-uses-lens-attack are built; the others are still placeholders, RED until built.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
@@ -37,8 +37,20 @@ test("architecture-bias-and-synth-at-opus", async () => {
   assert.deepEqual(modelsOfAgent(calls, "pairingbuddy:synthesizer"), ["opus"], "one synthesizer, at opus");
 });
 
-test("architecture-stage-uses-lens-attack", () => {
-  notImplemented("architecture-stage-uses-lens-attack");
+test("architecture-stage-uses-lens-attack", async () => {
+  const said = (lens, n) => ({ rule: `${lens}-rule-${n}`, severity: "medium", kind: "risk", title: `${lens} issue ${n}`, claim: `${lens} claim number ${n} differs`, where: `architecture.json:${lens}.${n}` });
+  const findingsOf = (lens, count) => Array.from({ length: count }, (_, i) => said(lens, i + 1));
+  const LENS_FINDINGS = { enforcement: findingsOf("enforcement", 12), simplicity: findingsOf("simplicity", 5) };
+  const manyFindings = async (prompt, opts) => {
+    if (opts.agentType === "pairingbuddy:lens") return { findings: LENS_FINDINGS[JSON.parse(blockOf(prompt, "lens"))] ?? [] };
+    return standIn(prompt, opts);
+  };
+
+  const { calls, logs } = await runScript(STAGE, { args: ARGS, agent: manyFindings });
+
+  const refuters = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:refuter" && opts.label !== BIAS_LABEL);
+  assert.equal(refuters.length, 10, "refute level one sends a refuter per finding, capped at 10 of the 15 kept");
+  assert.ok(logs.includes("lens enforcement trimmed 2 finding(s) past its cap"), "a lens keeps at most 10 findings");
 });
 
 test("architecture-fix-producer-sonnet", () => {
