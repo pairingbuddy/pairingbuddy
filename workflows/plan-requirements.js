@@ -24,28 +24,34 @@ const LENSES = {
       "lenses": [
         {
           "name": "ambiguity",
-          "model": "sonnet"
+          "model": "sonnet",
+          "brief": "Look for requirements that can be read two ways, use vague words (fast, easy, appropriate, etc.) or leave out who, what or when. Name the requirement and the readings it allows."
         },
         {
           "name": "testability",
-          "model": "sonnet"
+          "model": "sonnet",
+          "brief": "Look for requirements that no test could decide: no observable result, no measurable bound, or a success condition that depends on opinion. Name the requirement and what is missing to test it."
         },
         {
           "name": "scope",
-          "model": "sonnet"
+          "model": "sonnet",
+          "brief": "Look for requirements that go beyond what the task asks for, and for parts of the task that no requirement covers. Name each requirement or task part and say which side of the scope it falls on."
         },
         {
           "name": "conflict",
-          "model": "sonnet"
+          "model": "sonnet",
+          "brief": "Look for requirements that contradict each other, or that cannot both hold under the same conditions. Name both requirements and the condition where they clash."
         },
         {
           "name": "unknowns",
-          "model": "sonnet"
+          "model": "sonnet",
+          "brief": "Look for facts the requirements assume but nothing states or confirms: unnamed inputs, unstated limits, undecided choices and open questions. Name each unknown and which requirement depends on it."
         },
         {
           "name": "corpus-misalignment",
           "model": "sonnet",
-          "needsCorpus": true
+          "needsCorpus": true,
+          "brief": "Check each requirement against the corpus (the project docs and conventions). Flag any requirement that contradicts a stated convention, decision or existing behaviour in the corpus, naming the requirement and the corpus passage."
         }
       ],
       "wiresAll": true,
