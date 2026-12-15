@@ -123,13 +123,24 @@ describe("under auto with a unit open, G:task-end sets its decisions aside and t
 
   test("a finding that repeats one a kept fix answered is accepted as a repeat", () => {
     const repo = makeRepo();
-    const fixedOne = { ...RISK, title: "Stale placeholder comment in test file", where: "tests/js/a.test.mjs:5", kind: "fix-here" };
-    const repeat = { ...RISK, title: "Stale placeholder comment in new test file", where: "tests/js/a.test.mjs:5" };
+    const fixedOne = { ...STYLE, title: "Stale placeholder comment in test file", where: "tests/js/a.test.mjs:5" };
+    const repeat = { ...STYLE, title: "Stale placeholder comment in new test file", where: "tests/js/a.test.mjs:5" };
     reviewed(join(repo.taskDir, "artifacts"), { code: [fixedOne], tests: [repeat] }, { fixed: ["code"] });
 
     assert.equal(gateEval(repo).result, "auto-pass");
     assert.deepEqual(repo.unit().questions ?? [], []);
     assert.match(repo.unit().acceptedFindings[0].note, /repeats a finding a kept fix answered/);
+  });
+
+  test("a loss-of-work finding that repeats a kept fix is still queued for the human", () => {
+    const repo = makeRepo();
+    const fixedOne = { ...LOSES, title: "branch force-deletes on a missing sha" };
+    const repeat = { ...LOSES, title: "branch force-deletes on a missing sha again" };
+    reviewed(join(repo.taskDir, "artifacts"), { code: [fixedOne], tests: [repeat] }, { fixed: ["code"] });
+
+    assert.equal(gateEval(repo).result, "auto-pass");
+    assert.equal(repo.unit().acceptedFindings?.length ?? 0, 0);
+    assert.match(repo.unit().questions[0].ambiguity, /force-deletes on a missing sha again/);
   });
 
   test("the live case: three style or repeated findings end the task with no question", () => {

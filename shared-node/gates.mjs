@@ -649,8 +649,8 @@ export function triageUnfixed(dir, ledger, contract) {
   const queued = [];
   const accepted = [];
   for (const finding of stages.flatMap((stage) => unfixedRealFindings(dir, stage, ledger))) {
-    if (fixed.some((other) => sameProblem(other, finding))) accepted.push({ finding, note: ACCEPTED_REPEAT });
-    else if (isDecisionFinding(finding)) queued.push(finding);
+    if (isDecisionFinding(finding)) queued.push(finding);
+    else if (fixed.some((other) => sameProblem(other, finding))) accepted.push({ finding, note: ACCEPTED_REPEAT });
     else accepted.push({ finding, note: ACCEPTED_STYLE });
   }
   return { queued, accepted };
