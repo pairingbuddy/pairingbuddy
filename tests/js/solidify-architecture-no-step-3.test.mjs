@@ -13,7 +13,16 @@ test("solidify-architecture-no-step-3-heading", () => {
 
   const step3Headings = agent.split("\n").filter((line) => /^#{1,6}\s+Step 3\b/.test(line));
 
+  const askHumanLeftovers = agent
+    .split("\n")
+    .filter((line) => /After approval|steps below say to ask the human/i.test(line));
+
   assert.deepEqual(step3Headings, [], "agents/solidify-architecture.md must not have a Step 3 heading");
+  assert.deepEqual(
+    askHumanLeftovers,
+    [],
+    "agents/solidify-architecture.md must not keep wording that waits on a human approval step",
+  );
 });
 
 test("solidify-architecture-no-askuserquestion-loop", () => {
