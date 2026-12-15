@@ -111,6 +111,23 @@ export function takesBaseFirst({ run, baseMoved, treeClean }) {
   return baseMoved() && treeClean();
 }
 
+// pb human take-base: the human's own take-in, by a merge, which rewrites no recorded commit, so a task's commits do not
+// hold it. Only a running stage or a dirty tree does. Why it is held, with what to do, or null when it may go on.
+export function takeBaseHold({ run, dirty }) {
+  const again = "then run pb human take-base again";
+  if (run?.stageActive) return `a ${run.kind} run's stage ${run.stageName} is running, so nothing was merged: wait until it has finished (pb status shows it), ${again}`;
+  if (dirty.length > 0) return `the tree is dirty, so nothing was merged: commit or remove these first, ${again}: ${dirty.join(", ")}`;
+  return null;
+}
+
+// Conflicts a take-in left marked under a code run whose task has commits are mended inside that run, before its next
+// stage: ending the run would drop its task's work from the record (a run with no commit ends instead: baseHold).
+export const mendsInRun = ({ run, marked }) => run?.kind === "code" && !run.stageActive && run.commits > 0 && marked.length > 0;
+
+// The task's baseline predates a base merge HEAD holds, so its red/green checks would compare against the old suite.
+// holds(sha, of): whether sha is under of.
+export const baselineBehind = ({ baselineHead, merges, holds }) => typeof baselineHead === "string" && merges.some((sha) => !holds(sha, baselineHead));
+
 export const routeOf = (hold) => (hold.kind === "stop" ? (STOP_ROUTES[hold.code] ?? PARK) : (HOLD_ROUTES[hold.kind] ?? PARK));
 
 // hold: { kind, code?, why? } or null; clears: how many times this stage's stop was cleared already; park: "park" when

@@ -7,7 +7,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { CONFLICT_TASKS, PARK, conflictRoute, takesBaseFirst } from "./auto-route.mjs";
+import { CONFLICT_TASKS, PARK, baselineBehind, conflictRoute, mendsInRun, takesBaseFirst } from "./auto-route.mjs";
 import { remainingFiles } from "./checkpoint.mjs";
 import { conflictPublishHold, publishVoidReason } from "./gates.mjs";
 import { unitPlanStep, unitPlanTasks } from "./next-unit.mjs";
@@ -243,6 +243,8 @@ export const runForBase = (ledger) => (ledger === null || ledger === undefined ?
 export function baseFirstRoute(root, ledger) {
   const unit = openUnitOf(root);
   if (unit === null) return null;
+  const inRun = takenInRoute(root, ledger, unit);
+  if (inRun !== null) return inRun;
   const clean = () => {
     try {
       return remainingFiles(root).length === 0;
@@ -252,6 +254,26 @@ export function baseFirstRoute(root, ledger) {
   };
   if (!takesBaseFirst({ run: runForBase(ledger), baseMoved: () => baseMoved(root, unit), treeClean: clean })) return null;
   return `The unit's base ${unit.base} has moved on since the unit last took it in, and this task has no commit of its own yet, so pb takes the base in before the next stage: the task then builds and runs its suites on the base as it is now. Run ${pbCommand("unit status")}: it brings the base in (any conflicts are left marked for a task that resolves them). Then run ${pbCommand("status --action")} again.`;
+}
+
+// After pb human take-base merged the base in under a code run whose task has commits: conflicts it left marked are mended
+// inside the run, and a baseline older than the merge is recorded again, both before the next stage. Null when neither is due.
+function takenInRoute(root, ledger, unit) {
+  const run = runForBase(ledger);
+  if (run?.kind !== "code" || run.stageActive) return null;
+  const marked = conflictFilesLeft(root, unit);
+  const again = `run ${pbCommand("unit status")}: it records the task's baseline again on the merged code. Then run ${pbCommand("status --action")} again.`;
+  if (mendsInRun({ run, marked })) return `The base merged into this task's branch left conflicts marked in ${marked.join(", ")}. Mend them inside this run before its next stage: resolve every marker, keeping both the task's change and what the base brought in, commit the resolution with git commit, then ${again}`;
+  if (marked.length > 0) return null;
+  if (!baselineBehindMerge(root, ledger, unit)) return null;
+  return `The task's baseline was recorded before the base was merged into its branch, so its checks would compare against the old suite. Before the next stage, ${again}`;
+}
+
+// Whether the task's baseline predates a base merge HEAD holds (auto-route.mjs baselineBehind).
+export function baselineBehindMerge(root, ledger, unit) {
+  const holds = (sha, of) => gitOr(root, ["merge-base", "--is-ancestor", sha, of]) !== null;
+  const merges = [...(unit.baseMerges ?? []), ...(unit.mergeConflicts ?? [])].map(({ sha }) => sha).filter((sha) => typeof sha === "string" && holds(sha, "HEAD"));
+  return baselineBehind({ baselineHead: ledger?.tests?.baseline?.head, merges, holds });
 }
 
 const planNextOf = (unit) => (typeof unit?.plan === "string" && unit.plan !== "" ? pbCommand(`plan next ${unit.plan}`) : null);
