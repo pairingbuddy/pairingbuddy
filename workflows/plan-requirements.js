@@ -1047,6 +1047,98 @@ const RUNNER_SCHEMA = {
   },
   "additionalProperties": false
 };
+const PLAN_REQUIREMENTS_SCHEMA = {
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Plan Requirements",
+  "description": "Structured requirements output from the brainstorm-requirements agent",
+  "type": "object",
+  "required": [
+    "summary",
+    "requirements"
+  ],
+  "properties": {
+    "summary": {
+      "type": "string",
+      "description": "One-paragraph summary of what we are building"
+    },
+    "requirements": {
+      "type": "array",
+      "description": "Structured requirements with priorities",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "description",
+          "priority"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Unique identifier for this requirement"
+          },
+          "description": {
+            "type": "string",
+            "description": "What this requirement specifies"
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "must",
+              "should",
+              "could"
+            ],
+            "description": "MoSCoW priority level"
+          },
+          "source": {
+            "type": "string",
+            "description": "Where this requirement came from (existing doc, brainstorming, etc.)"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "constraints": {
+      "type": "array",
+      "description": "Technical or business constraints identified",
+      "items": {
+        "type": "string"
+      }
+    },
+    "unknowns": {
+      "type": "array",
+      "description": "Open questions that may need spikes or further investigation",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "description",
+          "suggested_action"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Unique identifier for this unknown"
+          },
+          "description": {
+            "type": "string",
+            "description": "What is unknown and why it matters"
+          },
+          "suggested_action": {
+            "type": "string",
+            "enum": [
+              "spike",
+              "ask_stakeholder",
+              "defer"
+            ],
+            "description": "Recommended way to resolve this unknown"
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+};
 
 // One course-checker call per fix group. It needs these names from elsewhere: buildKey, buildLabel and fixAttemptRound (from the stage's pb-inline-module lines: keys, labels), asPromptData and pinnedKey (from the other shared sources), and agent (from the workflow runtime).
 // config.schema is required: it is the course verdict schema, and the call pins its key into it.
@@ -2259,6 +2351,15 @@ const agentBudget = maxAgents - nonLensSpawns;
 const lensResult = await lensAttack({
   stage, attempt: args.attempt, ...wiredLensConfig(LENSES, stage), agentBudget, corpus, subject: { requirements: '.pairingbuddy/plan/requirements.json' }, schema: LENS_SCHEMA,
   refuterSchema: REFUTER_SCHEMA, synthSchema: SYNTHESIS_SCHEMA, checkSchema: COURSE_VERDICT_SCHEMA, priorRollbacks: rolledBack, maxAttempts: LENSES.maxAttempts,
+  fix: {
+    mode: 'artifact',
+    beforeKey: 'requirements',
+    agentType: 'pairingbuddy:brainstorm-requirements',
+    schemaByAgentType: { 'pairingbuddy:brainstorm-requirements': PLAN_REQUIREMENTS_SCHEMA },
+    instruction: 'Revise the requirements at the requirements path to resolve the findings below. Change only what the findings name.',
+    paths: { requirements: '.pairingbuddy/plan/requirements.json' },
+    before: '.pairingbuddy/plan/requirements.json',
+  },
 });
 
 const stopped = await fixStop(stage, lensResult, finishRound);

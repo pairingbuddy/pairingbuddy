@@ -14,6 +14,7 @@ export const meta = { name: 'plan-requirements', description: 'Internal stage, s
 // pb-inline STAGES contracts/stages.json
 // pb-inline COURSE_VERDICT_SCHEMA contracts/schemas/course-verdict.schema.json
 // pb-inline RUNNER_SCHEMA contracts/schemas/runner-result.schema.json
+// pb-inline PLAN_REQUIREMENTS_SCHEMA contracts/schemas/plan-requirements.schema.json
 
 const missing = missingArgument();
 if (missing !== null) return missing;
@@ -37,6 +38,15 @@ const agentBudget = maxAgents - nonLensSpawns;
 const lensResult = await lensAttack({
   stage, attempt: args.attempt, ...wiredLensConfig(LENSES, stage), agentBudget, corpus, subject: { requirements: '.pairingbuddy/plan/requirements.json' }, schema: LENS_SCHEMA,
   refuterSchema: REFUTER_SCHEMA, synthSchema: SYNTHESIS_SCHEMA, checkSchema: COURSE_VERDICT_SCHEMA, priorRollbacks: rolledBack, maxAttempts: LENSES.maxAttempts,
+  fix: {
+    mode: 'artifact',
+    beforeKey: 'requirements',
+    agentType: 'pairingbuddy:brainstorm-requirements',
+    schemaByAgentType: { 'pairingbuddy:brainstorm-requirements': PLAN_REQUIREMENTS_SCHEMA },
+    instruction: 'Revise the requirements at the requirements path to resolve the findings below. Change only what the findings name.',
+    paths: { requirements: '.pairingbuddy/plan/requirements.json' },
+    before: '.pairingbuddy/plan/requirements.json',
+  },
 });
 
 const stopped = await fixStop(stage, lensResult, finishRound);
