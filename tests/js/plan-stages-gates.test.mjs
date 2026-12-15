@@ -1,4 +1,4 @@
-// Scenario: gate-order, rollback-without-commit (both plan stages). Placeholders, RED until the stages are built.
+// Scenario: gate-order, rollback-without-commit (both plan stages). The first test is real; the other two are placeholders, RED until the stages are built.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
