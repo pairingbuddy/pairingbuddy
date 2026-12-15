@@ -26,8 +26,12 @@ test("architecture-gate-after-review", () => {
 
   const reviewAt = source.indexOf("await lensAttack(");
   const finishAt = source.indexOf("await endStage(");
+  const stopAt = source.indexOf("await fixStop(");
+  const gateNames = nodes.map((node) => node.gate);
 
   assert.ok(architecture, "the plan flow has a plan-architecture node");
+  assert.ok(stopAt > reviewAt && stopAt < finishAt, "a review that stops the stage returns before the stage ends, so no gate is raised for work set aside");
+  assert.deepEqual(gateNames.filter((gate) => gate === "G:requirements" || gate === "G:architecture"), ["G:requirements", "G:architecture"], "G:architecture follows G:requirements in the plan flow");
   assert.equal(architecture.gate, "G:architecture", "G:architecture is raised when plan-architecture ends");
   assert.ok(STAGES.taskTypes.plan.gates["G:architecture"], "G:architecture is a declared gate of the plan flow");
   assert.ok(reviewAt >= 0 && finishAt > reviewAt, "the stage ends, which raises the gate, only after its lens review");
