@@ -1,6 +1,7 @@
 // Scenario: requirements-lens-map, fix-loop-models, attempt-cap-set-aside, rollback-without-commit, misalignment-corpus (plan-requirements). The tests that call notImplemented are placeholders, RED until built.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { blockOf, runScript } from "./harness.mjs";
@@ -28,7 +29,14 @@ const notImplemented = (name) => assert.fail(`not implemented: ${name}`);
 test("requirements-lenses-match-map", async () => {
   const { calls } = await runScript(STAGE, { args: ARGS, agent: standIn });
 
-  assert.deepEqual(spawnedLenses(calls),["ambiguity:sonnet", "testability:sonnet", "scope:sonnet", "conflict:sonnet", "unknowns:sonnet", "corpus-misalignment:sonnet"]);
+  const map = JSON.parse(readFileSync(fileURLToPath(new URL("../../contracts/lenses.json", import.meta.url)), "utf8"));
+  const row = map.rows.find((r) => r.row === "plan-requirements");
+  const expected = row.lenses.map((lens) => `${lens.name}:${lens.model}`);
+  assert.deepEqual(expected, ["ambiguity:sonnet", "testability:sonnet", "scope:sonnet", "conflict:sonnet", "unknowns:sonnet", "corpus-misalignment:sonnet"], "the map lists these lenses at sonnet");
+  assert.deepEqual(spawnedLenses(calls), expected, "the stage spawns exactly the lenses the map lists, at the models it names");
+  const lensPrompts = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:lens").map(({ prompt }) => prompt);
+  const withoutBrief = lensPrompts.filter((prompt) => !/<brief>\s*\S/.test(prompt)).length;
+  assert.equal(withoutBrief, 0, "every lens the map lists carries a brief, so the lens knows what to look for");
 });
 
 test("requirements-bias-and-synth-at-opus", async () => {
