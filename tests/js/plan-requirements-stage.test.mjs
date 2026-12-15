@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 
 import { blockOf, runScript } from "./harness.mjs";
+import { fixAttemptRound } from "../../shared-node/keys.mjs";
 import { buildLabel } from "../../shared-node/labels.mjs";
 
 const STAGE = fileURLToPath(new URL("../../workflows/plan-requirements.js", import.meta.url));
@@ -52,8 +53,20 @@ test("requirements-stage-uses-lens-attack", async () => {
   assert.ok(logs.includes("lens ambiguity trimmed 2 finding(s) past its cap"), "a lens keeps at most 10 findings");
 });
 
-test("requirements-fix-producer-sonnet", () => {
-  notImplemented("requirements-fix-producer-sonnet");
+test("requirements-fix-producer-sonnet", async () => {
+  const FIX_LABEL = buildLabel({ stage: "plan-requirements", phase: null, role: "fix", item: "g1", round: fixAttemptRound(1) });
+  const finding = { rule: "ambiguity-rule-1", severity: "medium", kind: "fix-here", title: "ambiguity issue", claim: "the requirement can be read two ways", where: "requirements.json:ambiguity.1" };
+  const survivingFinding = async (prompt, opts) => {
+    if (opts.agentType === "pairingbuddy:lens") return { findings: JSON.parse(blockOf(prompt, "lens")) === "ambiguity" ? [finding] : [] };
+    if (opts.agentType === "pairingbuddy:refuter" && opts.label !== BIAS_LABEL) {
+      return { finding_id: /^Finding id: (.+)$/m.exec(prompt)[1], verdict: "survives", reason: "the attack failed", ambiguity: null, not_checked: null };
+    }
+    return standIn(prompt, opts);
+  };
+
+  const { calls } = await runScript(STAGE, { args: ARGS, agent: survivingFinding });
+
+  assert.deepEqual(modelsOfLabel(calls, FIX_LABEL), ["sonnet"], "one fix pass for the surviving finding, the producer at sonnet");
 });
 
 test("requirements-course-checker-opus", () => {
