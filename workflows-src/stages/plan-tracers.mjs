@@ -47,10 +47,12 @@ const read = await snapshotOrStop(stage, ['snapshot'], { round: 1 });
 if (read.stopped) return read.stopped;
 const { run: snapshot, paths: corpus, rolledBack } = read;
 
+// The round after the lens round: the fix stop and the stage finish must share it.
+const AFTER_LENS_ROUND = 2;
 // Spawns that are not lens agents: the decomposer and the snapshot runner (already spawned) and the finishing runner (still to come).
-const reserved = 3;
+const RESERVED_AGENTS = 3;
 const maxAgents = STAGES.stageMaxAgents[stage] ?? STAGES.maxAgents;
-const agentBudget = maxAgents - reserved;
+const agentBudget = maxAgents - RESERVED_AGENTS;
 
 const lensResult = await lensAttack({
   stage, attempt: args.attempt, ...wiredLensConfig(LENSES, stage), agentBudget, corpus, subject: result, schema: LENS_SCHEMA, refuterSchema: REFUTER_SCHEMA,
@@ -67,9 +69,9 @@ const lensResult = await lensAttack({
   },
 });
 
-const stopped = await fixStop(stage, lensResult, 2);
+const stopped = await fixStop(stage, lensResult, AFTER_LENS_ROUND);
 if (stopped !== null) return stopped;
 
-const end = await endStage(stage, ['stage finish'], { round: 2 });
+const end = await endStage(stage, ['stage finish'], { round: AFTER_LENS_ROUND });
 
 return { started: true, ...endState(lensResult, result), pbKey, label, snapshot, lensAttack: lensResult, ...endOutcome(end) };
