@@ -26,7 +26,7 @@ import { PlanRefused, boxesUnder, planFile, replaceFile, tickPlanBox, withHandDo
 import { humanTasksLeft, insertTaskInUnit } from "../shared-node/plan-text.mjs";
 import { KEPT_LOCAL_REASON, NO_COMMITS_REASON, commitsOutsideTasks, PR_URL, isPureRebase, rewrittenBranch, branchShapeProblem, foreignPrReason, prCreateArgv, prEditArgv, prRefreshViewArgv, prViewArgv, publishSteps, pushArgv, recordedSuites, recordedTasks, SUITE_STAGE, suiteMissingOnHead, refreshPrReason, targetBranch, untickedTasks, upstreamArgv, unitRefPrefix } from "../shared-node/publish.mjs";
 import { UnitStatusRefused, unitStatus as baseStatusOf } from "../shared-node/unit-status.mjs";
-import { remapCommits } from "../shared-node/rebase-map.mjs";
+import { keptByMerge, remapCommits } from "../shared-node/rebase-map.mjs";
 import { UnitRefused, newTaskRecord, newUnit, renderBranch } from "../shared-node/unit.mjs";
 import { openedFromReview, reworkCapRefusal, reworkRefused } from "../shared-node/rework-cap.mjs";
 import { questionCounts } from "../shared-node/needs-you.mjs";
@@ -85,7 +85,7 @@ import { headlessEnv } from "../shared-node/headless-env.mjs";
 import { changedSince, dirtyOids, ownChanges, runLeftovers, treeRecord, withWritten, writtenDuring } from "../shared-node/leftovers.mjs";
 import { putAwayAtStart } from "../shared-node/attempt-start.mjs";
 import { appendCallResult, splitCall } from "../shared-node/call-results.mjs";
-import { PUBLISH_RUN_FILES, conflictFilesLeft, conflictMendTask, conflictNeedingTask, failedSuiteNeedingTask, mendCount, mendTask } from "../shared-node/unit-end.mjs";
+import { PUBLISH_RUN_FILES, conflictFilesLeft, conflictHold, conflictMendAction, conflictMendTask, conflictNeedingTask, failedSuiteNeedingTask, mendCount, mendTask } from "../shared-node/unit-end.mjs";
 import { VERB_CLASSES, ensureShim, humanCommand, isHelpLine, matchVerb, pbCommand, shaMismatchRemedy, typedCommand } from "../shared-node/verbs.mjs";
 
 export { KINDS };
@@ -280,6 +280,8 @@ function assertPublishable(root) {
   if (!Array.isArray(unit?.tasks)) throw new Refusal(`${join(runDir, "unit.json")} has no tasks list, so no publish run was opened`);
   if (existsSync(join(runDir, "task"))) refuseRunOpen(join(runDir, "task"), "publish");
   if (unit.tasks.length === 0) throw new Refusal(`the unit has no ended task, so there is nothing to publish yet and no publish run was opened. End the task with ${pbCommand("task end")} first`);
+  const hold = conflictHold(root, unit);
+  if (hold !== null) throw new Refusal(`${hold.reason}, so no publish run was opened. ${conflictMendAction(root, unit)}`);
   const facts = unitPlan(root, unit);
   const unrecorded = recordedTasks({ unit, ...facts });
   if (unrecorded !== null) throw new Refusal(`${unrecorded}, so no publish run was opened. End each task with ${pbCommand("task end")} first`);
@@ -3487,6 +3489,16 @@ function artifactCheck(args) {
 // A human at a terminal reads plain lines (statusText); a pipe, as a model's Bash call is, and --json get the JSON.
 const NO_RUN_ACTION = "No run is open: no run here, so go on to the workflow.";
 
+// The open unit's way on while conflict markers hold publish; null with no unit or nothing marked.
+function unitConflictAction(root) {
+  try {
+    const unit = readUnitJson(root, "the unit cannot be read", "Nothing was written");
+    return unit === null ? null : conflictMendAction(root, unit);
+  } catch {
+    return null;
+  }
+}
+
 // A unit with a finished task and no run open is waiting for its publish run.
 // A unit with a finished task, that its plan says is done: one whose plan still has a task in it, a [HUMAN] one included, is
 // not ready to publish.
@@ -3532,6 +3544,8 @@ function noRunAnswerAsIs() {
   const stall = unitStallOf(root);
   const parked = unitStatusRunning(root) ? null : parkingAction(root, null);
   if (parked !== null) return { ok: true, run: null, ...stall, action: parked.action, ...(parked.holds ? { humanHolds: true } : {}) };
+  const conflicts = unitConflictAction(root);
+  if (conflicts !== null) return { ok: true, run: null, ...stall, action: conflicts };
   if (unitHasFinishedTask(root)) return { ok: true, run: null, ...stall, action: `No run is open, but the unit's finished task is not published yet: open the publish run with ${pbCommand("run open --kind publish")}` };
   const dirty = existsSync(unitPathOf(root)) ? [] : remainingFiles(root);
   if (dirty.length === 0) return { ok: true, run: null, ...stall, action: NO_RUN_ACTION };
@@ -4056,7 +4070,11 @@ function taskEnd(args) {
 }
 
 // The commits past the unit's base, oldest first. One rule for "nothing to publish", in gate eval and in pb publish.
-const unitCommits = (root, unit) => runGit(root, ["rev-list", "--reverse", `${unit.baseSha}..HEAD`]).split("\n").filter(Boolean);
+const unitCommits = (root, unit) => runGit(root, ["rev-list", "--reverse", ...ownRange(unit.baseSha, unit.fixBase)]).split("\n").filter(Boolean);
+
+// The unit's own commits past baseSha. A fix unit that took its PR's base in by a merge has the base's commits past its
+// PR head too, so its base tip (fixBase) is left out; after a rebase fixBase is under baseSha and leaves nothing out.
+const ownRange = (baseSha, fixBase) => [`${baseSha}..HEAD`, ...(typeof fixBase === "string" ? [`^${fixBase}`] : [])];
 
 // The labels of the plan boxes under the unit's heading, and planUnticked, the unticked [HUMAN] ones (pb task end ticks
 // an agent box, a person ticks a human one). Both are null with no plan, no heading to go by, or no such heading;
@@ -4608,7 +4626,7 @@ async function reconcileUnit(root, unitBefore) {
   // A merge that left conflicts marked recorded them in unit.json: carry that record on.
   const unit = { ...unitBefore, ...(readUnitOrRefuse(root).mergeConflicts ? { mergeConflicts: readUnitOrRefuse(root).mergeConflicts } : {}) };
   const marked = conflictFilesLeft(root, unit);
-  const left = marked.length > 0 ? { conflictsLeft: marked, next: `the conflicts are marked in ${marked.join(", ")}: ${pbCommand("plan next")} adds a task to the unit that resolves them` } : {};
+  const left = marked.length > 0 ? { conflictsLeft: marked, next: conflictMendAction(root, unit) } : {};
   refuseRebaseNeeded(unit, result0);
   if (result0.status === "current") {
     const adopted = adoptHumanCommits(root, unit);
@@ -4616,7 +4634,7 @@ async function reconcileUnit(root, unitBefore) {
   }
   const result = result0.fixRebased ? { ...result0, baseSha: rebasedPrHead(root, unit, result0.fixBase) } : result0;
   const hasTasks = unit.tasks.length > 0;
-  const { unit: unitAfterRemap, adopted } = hasTasks ? remappedUnit(root, unit, result) : { unit, adopted: [] };
+  const { unit: unitAfterRemap, adopted } = hasTasks ? remappedUnit(root, unit, result, gitConfig) : { unit, adopted: [] };
   // A rebased fix unit has new commits for its whole PR, so the full suite runs even with no task of its own.
   const suite = hasTasks || result.fixRebased ? await rebaseSuiteOf(root, unit) : null;
   const rebaseSuite = suite === null ? {} : { rebaseSuite: suite.rebaseSuite };
@@ -4633,11 +4651,14 @@ async function reconcileUnit(root, unitBefore) {
 // unit's commits, in order, and are marked in humanCommits. A run's own commits join at task end, so a run open adopts nothing.
 function adoptHumanCommits(root, unit) {
   if (openRunOf(root) !== null) return [];
-  const adopted = runGit(root, ["rev-list", "--reverse", `${unit.baseSha}..HEAD`], { context: "nothing was written" }).split("\n").filter((sha) => sha && !unit.commits.includes(sha));
-  if (adopted.length === 0) return adopted;
-  const { foreignMerges, baseMerges } = mergesIn(root, `${unit.baseSha}..HEAD`, [unit.baseSha]);
-  refusingAs(() => remapCommits({ recorded: [], range: [], foreignMerges }));
-  writeJsonAtomic(unitPathOf(root), withBaseMerges(root, { ...unit, commits: [...unit.commits, ...adopted], humanCommits: [...(unit.humanCommits ?? []), ...adopted] }, baseMerges));
+  const range = ownRange(unit.baseSha, unit.fixBase);
+  const adopted = runGit(root, ["rev-list", "--reverse", ...range], { context: "nothing was written" }).split("\n").filter((sha) => sha && !unit.commits.includes(sha));
+  const { foreignMerges, baseMerges } = mergesIn(root, range, [unit.baseSha, unit.fixBase]);
+  if (adopted.length > 0) refusingAs(() => remapCommits({ recorded: [], range: [], foreignMerges }));
+  const withAdopted = adopted.length === 0 ? unit : { ...unit, commits: [...unit.commits, ...adopted], humanCommits: [...(unit.humanCommits ?? []), ...adopted] };
+  // A base merge the record missed (an older pb wrote none) is recorded once git shows it, with or without adoption.
+  const healed = withBaseMerges(root, withAdopted, baseMerges);
+  if (healed !== unit) writeJsonAtomic(unitPathOf(root), healed);
   return adopted;
 }
 
@@ -4673,8 +4694,9 @@ function rebasedWhenItCan(root, unit, gitConfig, result) {
 // a rebase would replay the merged work. One that stops on a conflict is aborted, and the base is merged in with the
 // conflicts left marked (mergeLeavingConflicts): never a manual merge for the session or the human.
 function rebaseOntoBase(root, unit, gitConfig, result) {
-  const target = unit.stackedOn?.local === true ? result.base : `${gitConfig.remote}/${result.base}`;
-  const merging = (tryGit(root, ["rev-list", "--merges", "--first-parent", `${unit.baseSha}..HEAD`]) ?? "") !== "";
+  const target = baseTarget(unit, gitConfig, result.base);
+  // From where the branch left its base (a fix unit's fixBase), so a merge at or under baseSha counts too.
+  const merging = (tryGit(root, ["rev-list", "--merges", "--first-parent", `${result.from ?? unit.baseSha}..HEAD`]) ?? "") !== "";
   const how = merging ? "merge" : "rebase";
   const argv = merging ? ["merge", "--no-edit", target] : ["rebase", "--onto", target, result.from, unit.branch];
   const done = spawnSync("git", argv, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
@@ -4723,24 +4745,38 @@ function refusingAs(rule) {
 
 // The unit's commits and task head shas moved onto the rebased range; a mapping that cannot be made is a refusal. A range
 // commit no recorded one matched was made by a human between runs: it is adopted into commits and marked in humanCommits.
-function remappedUnit(root, unit, result) {
+function remappedUnit(root, unit, result, gitConfig) {
   const gitLines = (args) => runGit(root, args, { context: "nothing was written" }).split("\n").filter(Boolean);
-  const range = `${result.baseSha}..HEAD`;
-  const rangeCommits = gitLines(["rev-list", "--reverse", range]).map((sha) => ({ sha, patchId: patchIdOf(root, sha) }));
-  const { foreignMerges, baseMerges } = mergesIn(root, range, [result.baseSha, unit.baseSha]);
-  const recorded = unit.commits.map((sha) => ({ sha, patchId: patchIdOf(root, sha) }));
-  const { mapping, adopted } = refusingAs(() => remapCommits({ recorded, range: rangeCommits, foreignMerges }));
+  const range = ownRange(result.baseSha, result.fixBase ?? unit.fixBase);
+  const { foreignMerges, baseMerges } = mergesIn(root, range, [result.baseSha, unit.baseSha, result.fixBase, unit.fixBase]);
+  const { mapping, adopted } = refusingAs(() => {
+    // A base taken in by a merge rewrote nothing: every recorded commit keeps its sha, and the rest of the range is adopted.
+    if (keptByMerge({ recorded: unit.commits, headContains: (sha) => isAncestor(root, sha, "HEAD") })) {
+      remapCommits({ recorded: [], range: [], foreignMerges });
+      const rangeShas = gitLines(["rev-list", "--reverse", ...range]);
+      return { mapping: Object.fromEntries(unit.commits.map((sha) => [sha, sha])), adopted: rangeShas.filter((sha) => !unit.commits.includes(sha)) };
+    }
+    const rangeCommits = gitLines(["rev-list", "--reverse", ...range]).map((sha) => ({ sha, patchId: patchIdOf(root, sha) }));
+    const recorded = unit.commits.map((sha) => ({ sha, patchId: patchIdOf(root, sha) }));
+    return remapCommits({ recorded, range: rangeCommits, foreignMerges, mergeCommand: `git merge ${baseTarget(unit, gitConfig, result.base)}` });
+  });
   const remap = (sha) => mapping[sha] ?? (sha === unit.baseSha ? result.baseSha : sha);
   const humanCommits = [...(unit.humanCommits ?? []).map(remap), ...adopted];
   const remapped = { ...unit, commits: [...unit.commits.map(remap), ...adopted], tasks: unit.tasks.map((task) => ({ ...task, headSha: remap(task.headSha) })) };
   return { unit: withBaseMerges(root, humanCommits.length === 0 ? remapped : { ...remapped, humanCommits }, baseMerges), adopted };
 }
 
+const isAncestor = (root, sha, of) => tryGit(root, ["merge-base", "--is-ancestor", sha, of]) !== null;
+
+// What git merges to take the unit's base in: its local branch when it stacks on a local one, else the remote tip.
+const baseTarget = (unit, gitConfig, base) => (unit.stackedOn?.local === true ? base : `${gitConfig.remote}/${base}`);
+
 // The merge commits of a range, told apart: a two-parent merge with at most one parent outside the base brings the base
 // in; every other merge brings in something pb never saw.
-function mergesIn(root, range, baseShas) {
-  const onBase = (sha) => baseShas.some((base) => tryGit(root, ["merge-base", "--is-ancestor", sha, base]) !== null);
-  const merges = runGit(root, ["rev-list", "--merges", "--parents", range], { context: "nothing was written" }).split("\n").filter(Boolean).map((line) => line.split(" "));
+function mergesIn(root, range, bases) {
+  const baseShas = [...new Set(bases.filter((sha) => typeof sha === "string"))];
+  const onBase = (sha) => baseShas.some((base) => isAncestor(root, sha, base));
+  const merges = runGit(root, ["rev-list", "--merges", "--parents", ...range], { context: "nothing was written" }).split("\n").filter(Boolean).map((line) => line.split(" "));
   const bringsBase = ([, ...parents]) => parents.length === 2 && parents.filter((parent) => !onBase(parent)).length <= 1;
   return { baseMerges: merges.filter(bringsBase).map(([sha]) => sha).reverse(), foreignMerges: merges.filter((merge) => !bringsBase(merge)).map(([sha]) => sha) };
 }
@@ -4749,7 +4785,9 @@ function mergesIn(root, range, baseShas) {
 // written by hand, so no review has seen them.
 function withBaseMerges(root, unit, shas) {
   const known = unit.baseMerges ?? [];
-  const fresh = shas.filter((sha) => !known.some((merge) => merge.sha === sha)).map((sha) => ({
+  // pb's own base merges (mergeConflicts) count once HEAD holds them, also one at or under baseSha an older pb left unrecorded.
+  const own = (unit.mergeConflicts ?? []).map(({ sha }) => sha).filter((sha) => typeof sha === "string" && isAncestor(root, sha, "HEAD"));
+  const fresh = [...new Set([...own, ...shas])].filter((sha) => !known.some((merge) => merge.sha === sha)).map((sha) => ({
     sha,
     resolved: runGit(root, ["log", "-1", "--remerge-diff", "--name-only", "--format=", sha], { context: "nothing was written" }).split("\n").filter(Boolean),
   }));
@@ -4830,8 +4868,11 @@ function reconciledUnit(unit, result) {
 // The PR head's copy after a fix unit's rebase: the newest PR commit whose change is still in the rebased range. A PR
 // whose every change the new base already holds starts at the base itself.
 function rebasedPrHead(root, unit, newBase) {
+  // A base merged in rewrote nothing: the PR head is still where it was.
+  if (isAncestor(root, unit.baseSha, "HEAD")) return unit.baseSha;
   const lines = (args) => (tryGit(root, args) ?? "").split("\n").filter(Boolean);
-  const byPatch = new Map(lines(["rev-list", "--reverse", `${newBase}..HEAD`]).map((sha) => [patchIdOf(root, sha), sha]));
+  // A merge has no change of its own (an empty patch-id), so it never stands for another commit.
+  const byPatch = new Map(lines(["rev-list", "--reverse", `${newBase}..HEAD`]).map((sha) => [patchIdOf(root, sha), sha]).filter(([id]) => id !== ""));
   for (const old of lines(["rev-list", `${unit.fixBase}..${unit.baseSha}`])) {
     const hit = byPatch.get(patchIdOf(root, old));
     if (hit !== undefined) return hit;
