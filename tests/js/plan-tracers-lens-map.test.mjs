@@ -22,6 +22,7 @@ const standIn = async (_prompt, { agentType }) => {
 };
 
 const lensCallsOf = (calls) => calls.filter(({ opts }) => opts.agentType === "pairingbuddy:lens");
+const synthCallsOf = (calls) => calls.filter(({ opts }) => opts.agentType === "pairingbuddy:synthesizer");
 // A label reads "pb1 <stage> <phase> <role> <item> r<round>"; the item is the lens name.
 const slugOfCall = ({ opts }) => opts.label.split(" ")[4];
 
@@ -40,9 +41,8 @@ test("plan-tracers lens models run every lens at sonnet and the synthesizer at o
   const { calls } = await runScript(STAGE, { args: ARGS, agent: standIn });
 
   const lensModels = lensCallsOf(calls).map(({ opts }) => opts.model);
-  const synthCalls = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:synthesizer");
   assert.deepEqual(lensModels, D8_LENSES.map(() => "sonnet"), "every lens runs at sonnet");
-  assert.deepEqual(synthCalls.map(({ opts }) => opts.model), ["opus"], "one synthesizer runs at opus");
+  assert.deepEqual(synthCallsOf(calls).map(({ opts }) => opts.model), ["opus"], "one synthesizer runs at opus");
 });
 
 test("plan-tracers caps use refute level one, maxRefuters 10 and maxFindingsPerLens 10", () => {
