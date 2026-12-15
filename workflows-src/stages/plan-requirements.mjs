@@ -9,6 +9,7 @@ export const meta = { name: 'plan-requirements', description: 'Internal stage, s
 // pb-inline-module shared-node/spent-line.mjs
 // pb-inline LENSES contracts/lenses.json
 // pb-inline LENS_SCHEMA contracts/schemas/lens-result.schema.json
+// pb-inline SYNTHESIS_SCHEMA contracts/schemas/synthesis-result.schema.json
 // pb-inline REFUTER_SCHEMA contracts/schemas/refuter-verdict.schema.json
 // pb-inline STAGES contracts/stages.json
 // pb-inline COURSE_VERDICT_SCHEMA contracts/schemas/course-verdict.schema.json
@@ -35,7 +36,7 @@ const agentBudget = maxAgents - nonLensSpawns;
 
 const lensResult = await lensAttack({
   stage, attempt: args.attempt, ...wiredLensConfig(LENSES, stage), agentBudget, corpus, subject: { requirements: '.pairingbuddy/plan/requirements.json' }, schema: LENS_SCHEMA,
-  refuterSchema: REFUTER_SCHEMA, checkSchema: COURSE_VERDICT_SCHEMA, priorRollbacks: rolledBack, maxAttempts: LENSES.maxAttempts,
+  refuterSchema: REFUTER_SCHEMA, synthSchema: SYNTHESIS_SCHEMA, checkSchema: COURSE_VERDICT_SCHEMA, priorRollbacks: rolledBack, maxAttempts: LENSES.maxAttempts,
 });
 
 const stopped = await fixStop(stage, lensResult, finishRound);

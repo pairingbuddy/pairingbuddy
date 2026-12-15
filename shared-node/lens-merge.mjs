@@ -107,7 +107,7 @@ export function wiredLensConfig(lensMap, stage, taskType) {
   const row = rows.find((candidate) => candidate.taskTypes?.includes(taskType)) ?? rows.find((candidate) => candidate.taskTypes === undefined);
   if (row === undefined) return { lenses: [] };
   const { refute, maxRefuters, maxFindingsPerLens } = row;
-  return { lenses: row.taskTypes === undefined && row.wiresAll !== true ? row.lenses.slice(0, 1) : row.lenses, refute, maxRefuters, maxFindingsPerLens };
+  return { lenses: row.taskTypes === undefined && row.wiresAll !== true ? row.lenses.slice(0, 1) : row.lenses, refute, maxRefuters, maxFindingsPerLens, bias: row.bias === true, synth: row.synth === true };
 }
 
 // A verdict counts only for the finding it was sent for: the refuter returns the finding_id it believes it attacked, and a
