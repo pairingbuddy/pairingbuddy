@@ -21,22 +21,26 @@ const stage = 'plan-requirements';
 
 phase('lens');
 
-const read = await snapshotOrStop(stage, ['snapshot'], { round: 1 });
+const snapshotRound = 1;
+const finishRound = snapshotRound + 1;
+const nonLensSpawns = 2;
+
+const read = await snapshotOrStop(stage, ['snapshot'], { round: snapshotRound });
 if (read.stopped) return read.stopped;
 const { run: snapshot, paths: corpus, rolledBack } = read;
 
 // Spawns that are not lens agents: the snapshot runner (already spawned) and the finishing runner (still to come).
 const maxAgents = STAGES.stageMaxAgents[stage] ?? STAGES.maxAgents;
-const agentBudget = maxAgents - 2;
+const agentBudget = maxAgents - nonLensSpawns;
 
 const lensResult = await lensAttack({
   stage, attempt: args.attempt, ...wiredLensConfig(LENSES, stage), agentBudget, corpus, subject: { requirements: '.pairingbuddy/plan/requirements.json' }, schema: LENS_SCHEMA,
   refuterSchema: REFUTER_SCHEMA, checkSchema: COURSE_VERDICT_SCHEMA, priorRollbacks: rolledBack, maxAttempts: LENSES.maxAttempts,
 });
 
-const stopped = await fixStop(stage, lensResult, 2);
+const stopped = await fixStop(stage, lensResult, finishRound);
 if (stopped !== null) return stopped;
 
-const end = await endStage(stage, ['stage finish'], { round: 2 });
+const end = await endStage(stage, ['stage finish'], { round: finishRound });
 
 return { started: true, review: lensResult.review, snapshot, lensAttack: lensResult, ...endOutcome(end) };
