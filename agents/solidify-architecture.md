@@ -83,7 +83,7 @@ Apply any guidance from prior agents to avoid repeating mistakes or assumptions.
 
 Look at files with Read. Find and search with Glob and Grep when they exist, otherwise with one plain `find` or `grep` Bash command. Use Bash only for one plain command, such as running the tests or one git command: never with `&&`, `;`, `|`, `$(...)` or `cd`, and never to echo an environment variable. A compound command waits on a permission prompt that can hold the whole run.
 
-With a `<paths>` block: no human is reachable from a stage, so where the steps below say to ask the human, do not guess, and ask the open question in `ambiguity` instead. The human reviews at the `G:architecture` gate. With nothing open, return an empty string in `ambiguity`. `ambiguity` is only a question a human must answer before the work can be trusted, phrased as a question. Never use it to report what you did, found or chose: explain your choices in `notes`.
+With a `<paths>` block: no human is reachable from a stage, so do not guess at an open question: ask it in `ambiguity` instead. The human reviews at the `G:architecture` gate. With nothing open, return an empty string in `ambiguity`. `ambiguity` is only a question a human must answer before the work can be trusted, phrased as a question. Never use it to report what you did, found or chose: explain your choices in `notes`.
 
 ### Step 1: Read Inputs
 
@@ -110,7 +110,7 @@ With a `<paths>` block: skip Step 4 and return your Output as StructuredOutput.
 
 **MANDATORY: You MUST write to ALL output files listed in the Output section before completing.**
 
-After approval, write output using this procedure for EACH output file listed in the Output section:
+Write output using this procedure for EACH output file listed in the Output section:
 
 1. **Determine write mode** from the Output section:
    - "Writes to" = create/overwrite the file with your complete results

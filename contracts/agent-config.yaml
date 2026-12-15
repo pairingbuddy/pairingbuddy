@@ -876,7 +876,6 @@ agents:
         content: workflow_read_inputs
       - heading: "### Step 2: Main Work"
       - heading: "### Step 4: Output"
-        content: workflow_step4_output
       - heading: "## Output"
 
   decompose-tracer-bullets:
