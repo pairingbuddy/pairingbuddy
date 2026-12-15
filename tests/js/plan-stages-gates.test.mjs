@@ -35,5 +35,13 @@ test("architecture-gate-after-review", () => {
 });
 
 test("stages-make-no-commit", () => {
-  notImplemented("stages-make-no-commit");
+  const stageNames = ["plan-requirements", "plan-architecture"];
+
+  for (const name of stageNames) {
+    const source = readFileSync(fileURLToPath(new URL(`../../workflows-src/stages/${name}.mjs`, import.meta.url)), "utf8");
+
+    assert.equal(/commit/i.test(source), false, `${name} never mentions a commit, so it runs none on any path`);
+    assert.match(source, /mode:\s*'artifact'/, `${name} fixes in artifact mode, which makes no commit`);
+    assert.equal(/mode:\s*'code'/.test(source), false, `${name} never fixes in code mode, which commits`);
+  }
 });
