@@ -1,11 +1,22 @@
 // Scenario: gate-order, rollback-without-commit (both plan stages). Placeholders, RED until the stages are built.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 const notImplemented = (name) => assert.fail(`not implemented: ${name}`);
+const STAGES = JSON.parse(readFileSync(fileURLToPath(new URL("../../contracts/stages.json", import.meta.url)), "utf8"));
 
 test("requirements-gate-before-architecture", () => {
-  notImplemented("requirements-gate-before-architecture");
+  const nodes = STAGES.taskTypes.plan?.nodes ?? [];
+  const names = nodes.map((node) => node.name);
+
+  const requirements = names.indexOf("plan-requirements");
+  const architecture = names.indexOf("plan-architecture");
+
+  assert.ok(requirements >= 0, "the plan flow has a plan-requirements node");
+  assert.ok(architecture > requirements, "plan-architecture comes after plan-requirements");
+  assert.equal(nodes[requirements].gate, "G:requirements", "G:requirements is raised when plan-requirements ends, before plan-architecture starts");
 });
 
 test("architecture-gate-after-review", () => {
