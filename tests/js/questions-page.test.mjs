@@ -131,6 +131,16 @@ test("a question pb answered itself says pb's answer, never yours", () => {
   assert.doesNotMatch(html, /Your answer: Rework/);
 });
 
+test("the open notes a follow-up's review left are listed, each with its task", () => {
+  const unit = { unit: "T1a", questions: [], openNotes: [{ gate: "G:task-end", task: "Rework 2 in T1a: keep the branch", note: "the warning names the wrong file (hooks/plan-record.mjs:40)" }] };
+
+  const html = renderQuestionsPage({ unit });
+
+  assert.match(html, /OPEN NOTES/);
+  assert.match(html, /the warning names the wrong file \(hooks\/plan-record\.mjs:40\)/);
+  assert.match(html, /Rework 2 in T1a: keep the branch/);
+});
+
 test("the findings accepted without asking are listed after the questions, each with its note", () => {
   const unit = { unit: "T1a", questions: [], acceptedFindings: [{ gate: "G:task-end", task: "Task 1: one", finding: "Usage test depends on CLI usage text (tests/js/u.test.mjs:12)", note: "a local quality point with no behaviour risk, accepted as it is" }] };
 

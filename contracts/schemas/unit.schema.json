@@ -84,7 +84,9 @@
               "members": { "type": "array", "items": { "type": "object", "required": ["site", "why"], "properties": { "site": { "type": "string" }, "why": { "type": "string" } } } },
               "none": { "type": "string" }
             }
-          }
+          },
+          "fromReview": { "description": "The task was born of a review: opened from the findings the unit's task before it left, with no word from the human since (shared-node/rework-cap.mjs). May be absent (an older record).", "type": "boolean" },
+          "endedAt": { "description": "When pb task end recorded the task (ISO time). May be absent (an older record).", "type": "string" }
         }
       }
     },
@@ -100,6 +102,12 @@
       "type": "array",
       "items": { "type": "object", "required": ["gate", "task", "finding", "note"], "properties": { "gate": { "type": "string" }, "task": { "type": "string" }, "finding": { "type": "string", "minLength": 1 }, "note": { "type": "string", "minLength": 1 } } }
     },
+    "openNotes": {
+      "description": "What the review of a unit's follow-up rework left: it opens no rework on its own, and G:publish lists each note for the human (shared-node/rework-cap.mjs). Each note is one line: what it is and where. May be absent (none).",
+      "type": "array",
+      "items": { "type": "object", "required": ["gate", "task", "note"], "properties": { "gate": { "type": "string" }, "task": { "type": "string" }, "note": { "type": "string", "minLength": 1, "maxLength": 200 } } }
+    },
+    "openedFromReview": { "description": "The code run open now was born of a review (pb run open); pb task end moves it onto the task's record. May be absent (no).", "type": "boolean" },
     "autoReworked": { "description": "The loss-of-work findings pb already sent to rework once on its own, by their one-line gist: the same finding again waits for the human. May be absent (none).", "type": "array", "items": { "type": "string" } }
   }
 }

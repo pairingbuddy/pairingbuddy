@@ -1,6 +1,7 @@
 // Closing a unit on disk (D19): the I/O half of the unit rules in unit.mjs, which stays pure. Node built-ins, and the pure questions list.
 import { addQuestions, taskTitle, answerQuestion, closeLikelySettled, openQuestions, QuestionRefused, reworkCount, reworkTask, settleQuestion } from "./questions.mjs";
 import { insertTaskInUnit } from "./plan-text.mjs";
+import { openNotes, settlesAsNote } from "./rework-cap.mjs";
 import { cpSync, existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -147,15 +148,17 @@ export function deferQuestionsInUnit(root, { gate, task, doubts }) {
 }
 
 // What an auto gate set aside on the unit in one write: its questions (one pb answers itself carries autoAnswer), the
-// findings it accepted with a note, and the loss-of-work findings pb sent to rework once, so it never does so twice.
-export function queueAtGate(root, { gate, task, doubts, accepted = [], autoReworked = [] }) {
+// findings it accepted with a note, the loss-of-work findings pb sent to rework once, so it never does so twice, and the
+// open notes a follow-up's review left (shared-node/rework-cap.mjs), each { task, note }.
+export function queueAtGate(root, { gate, task, doubts, accepted = [], autoReworked = [], notes = [] }) {
   const path = join(root, ".pairingbuddy", "run", "unit.json");
   const unit = addQuestions(JSON.parse(readFileSync(path, "utf8")), { gate, task, doubts });
-  const notes = accepted.map(({ finding, note }) => ({ gate, task: taskTitle(task), finding, note }));
+  const acceptedNotes = accepted.map(({ finding, note }) => ({ gate, task: taskTitle(task), finding, note }));
   const next = {
     ...unit,
-    ...(notes.length > 0 ? { acceptedFindings: [...(unit.acceptedFindings ?? []), ...notes] } : {}),
+    ...(acceptedNotes.length > 0 ? { acceptedFindings: [...(unit.acceptedFindings ?? []), ...acceptedNotes] } : {}),
     ...(autoReworked.length > 0 ? { autoReworked: [...(unit.autoReworked ?? []), ...autoReworked] } : {}),
+    ...(notes.length > 0 ? { openNotes: [...(unit.openNotes ?? []), ...notes.map((note) => ({ gate, ...note }))] } : {}),
   };
   const temp = `${path}.${process.pid}.tmp`;
   writeFileSync(temp, `${JSON.stringify(next, null, 2)}\n`);
@@ -237,7 +240,8 @@ export function answerQuestionInUnit(root, n, text, at = new Date().toISOString(
 
 // The session settled the human's answer to question n at a task boundary: "keep" only records it, as the answer already
 // guides the steps; "rework" adds a task to the unit in the plan, before its next task, that changes the work already done.
-// There is no cap: each rework task is the human's own answer asking for it.
+// The human's answer has no cap: each rework task is their own answer asking for it. pb's own rework answer past the cap
+// on reworks born of a review (shared-node/rework-cap.mjs) is settled as keep, and its words become an open note.
 export function settleQuestionInUnit(root, n, how) {
   const path = join(root, ".pairingbuddy", "run", "unit.json");
   if (!existsSync(path)) throw new QuestionRefused("no unit is open, so there is no answer to settle");
@@ -246,7 +250,13 @@ export function settleQuestionInUnit(root, n, how) {
     writeJson(path, settleQuestion(unit, n, "keep"));
     return { settled: "keep" };
   }
-  settleQuestion(unit, n, "keep"); // refuses an unknown, unanswered or settled question before anything is written
+  const kept = settleQuestion(unit, n, "keep"); // refuses an unknown, unanswered or settled question before anything is written
+  const question = unit.questions[n - 1];
+  if (settlesAsNote(unit, question)) {
+    const notes = openNotes([question], question.task).map((note) => ({ gate: question.gate, ...note }));
+    writeJson(path, { ...kept, openNotes: [...(unit.openNotes ?? []), ...notes] });
+    return { settled: "keep", noted: true, why: "the unit had its one follow-up rework in a row, so pb's own rework answer is an open note for the human at G:publish" };
+  }
   if (typeof unit.plan !== "string" || unit.plan === "") throw new QuestionRefused(`unit ${unit.unit} names no plan, so a rework task has nowhere to go`);
   const reworks = reworkCount(unit);
   const { title, text } = reworkTask(unit.unit, reworks + 1, unit.questions[n - 1]);
