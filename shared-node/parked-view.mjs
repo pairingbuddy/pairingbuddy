@@ -1,5 +1,6 @@
 // What the pane, the band and /pb-questions show of the parked units that wait on the human, and the choices the human has
 // for each. Pure, with no node: imports, so the mod can load it. The CLI's pb human parked records each choice.
+import { retryLater } from "./auto-route.mjs";
 
 export const PUBLISH_CHOICE = "Publish";
 export const KEEP_LOCAL_CHOICE = "Keep it local";
@@ -9,6 +10,25 @@ export const GO_ON_CHOICE = "Go on";
 export const CHOICE_WORDS = { [PUBLISH_CHOICE]: "publish", [KEEP_LOCAL_CHOICE]: "keep-local", [GO_ON_CHOICE]: "go-on" };
 
 const oneLine = (text) => String(text ?? "").replace(/\s+/g, " ").trim();
+
+// The human task's answer is theirs to do, not a pb word: they do it and tick its box in the plan.
+export const TICK_ANSWER = "tick its box";
+
+// How the ask names each answer: a choice's label, or the words the ask says it in.
+export const ANSWER_NAMES = { publish: PUBLISH_CHOICE, "keep-local": KEEP_LOCAL_CHOICE, "go-on": GO_ON_CHOICE, rework: "type what should change" };
+
+// The answers that apply to a parked unit: the pb human parked words, or TICK_ANSWER for a human task. Every parked unit has
+// at least one. go-on applies to every unit that waits on no question of its own (a stop, a hold pb set, pb's own failure
+// with or without retries left, a unit set aside): it clears the hold and puts the unit back in the queue.
+export function parkedAnswers(entry, ledger) {
+  if (entry?.kind === "publish" && ledger?.needsHuman?.gate === "G:publish") return ["publish", "keep-local", "rework"];
+  if (entry?.kind === "decision" && ledger?.needsHuman) {
+    const labels = (ledger.needsHuman.question?.options ?? []).map(({ label }) => label).filter((label) => typeof label === "string");
+    return labels.length > 0 ? labels : ["approve", "redo", "stop"];
+  }
+  if (entry?.kind === "human-task" && typeof entry.why === "string") return [TICK_ANSWER];
+  return ["go-on"];
+}
 
 // A parked unit as the human is asked about it, or null when it waits on nobody. entry is its parked.json, ledger its run's
 // ledger (null when it has none).
@@ -24,6 +44,12 @@ export function parkedWait(entry, ledger) {
   }
   if (entry?.kind === "decision" && ledger?.stop && entry.goOn !== true) {
     return { ...base, what: "its run stopped", ask: `"${base.unit}"'s run stopped: ${oneLine(ledger.stop.why ?? ledger.stop.reason)}. Pick ${GO_ON_CHOICE} to clear the stop, and pb takes the unit up again at the next task boundary.`, options: [GO_ON_CHOICE] };
+  }
+  // A hold pb set with no stop and no question in the run (a loop, a crash, a refusal): go on takes it up again.
+  if (entry?.kind === "decision" && (entry.held === true || entry.selfFault === true) && entry.goOn !== true) {
+    const why = oneLine(entry.failure ?? entry.why ?? "pb set it aside");
+    const later = retryLater(entry) ? " pb tries it again on its own once no other work is left." : "";
+    return { ...base, what: "pb set it aside", ask: `pb set "${base.unit}" aside: ${why}.${later} Pick ${GO_ON_CHOICE} and pb takes the unit up again at the next task boundary.`, options: [GO_ON_CHOICE] };
   }
   if (entry?.kind === "human-task" && typeof entry.why === "string") return { ...base, what: entry.why, ask: `"${base.unit}" waits for you: ${entry.why}. Do it and tick its box in the plan; pb takes the unit up again at the next task boundary.`, options: [] };
   return null;
