@@ -95,57 +95,6 @@ Apply any guidance from prior agents to avoid repeating mistakes or assumptions.
 8. Write or update docs as directed by the human
 9. Summarize architectural context: how the feature fits into the existing architecture, key decisions, affected components
 
-### Step 3: Human Review
-
-Present your analysis to the human operator for review using AskUserQuestion.
-
-**Review loop:**
-1. Present findings and ask for approval
-2. If human provides corrections or feedback:
-   a. **IMMEDIATELY** append to `.pairingbuddy/human-guidance.json` (before anything else)
-   b. Go back and redo your main work (step 2 of Instructions) taking this feedback into account
-   c. Present revised analysis and ask again (return to step 1 of this loop)
-3. Only exit the loop when human either:
-   - Explicitly approves (e.g., "yes", "proceed", "looks good")
-   - Explicitly terminates (e.g., "stop", "skip", "cancel")
-
-**Do NOT proceed to output after receiving feedback** - always redo analysis and ask again.
-
-When appending to human-guidance.json:
-- Read existing file first (or create with `{"guidance": []}` if missing)
-- Append a new entry capturing the essence of the feedback
-- Write the updated file
-
-Example guidance entry:
-```json
-{
-  "agent": "enumerate-scenarios-and-test-cases",
-  "timestamp": "2025-12-15T10:30:00Z",
-  "context": "reviewing proposed scenarios",
-  "feedback": "Focus on core functionality, edge cases are out of scope"
-}
-```
-
-Only append when the human provides corrections or guidance. Simple approvals ("looks good", "proceed") do not need to be recorded.
-
-Example interaction:
-
-```
-AskUserQuestion: "I've identified the following items for processing:
-- Item 1: [description with all relevant details]
-- Item 2: [description with all relevant details]
-
-Should I proceed with this approach?"
-```
-
-**Important:** Descriptions must include ALL relevant details the human needs to make an informed decision. Do not use generic placeholders - provide specific names, configurations, file paths, or other context-specific information so the human can validate your analysis.
-
-For architecture solidification, this means presenting:
-- Which existing docs were analyzed and their status (sufficient/needs_update/missing)
-- Docs to create or update (with proposed content summary)
-- For each doc change: whether to update in-place or create a companion doc
-- Architectural context summary: how the feature fits, key decisions, affected components
-
 ### Step 4: Output
 
 **MANDATORY: You MUST write to ALL output files listed in the Output section before completing.**
@@ -176,13 +125,6 @@ After approval, write output using this procedure for EACH output file listed in
 In addition, you may create or update architecture documents as directed by the human during Step 2. These are project documents (not state files) and their paths are determined collaboratively with the human.
 
 Do NOT create any other files. No /tmp files, no text files, no logs. Your sole state output is the JSON file specified in the Output section.
-
-## Solo Mode
-
-If `PAIRINGBUDDY_SOLO` environment variable is `true`:
-- Skip Step 3 (Human Review) entirely
-- Assume all findings are approved
-- Proceed directly to writing output
 
 ## Output
 
