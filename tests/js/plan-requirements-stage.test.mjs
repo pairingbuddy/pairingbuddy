@@ -56,10 +56,15 @@ test("requirements-stage-uses-lens-attack", async () => {
 test("requirements-fix-producer-sonnet", async () => {
   const FIX_LABEL = buildLabel({ stage: "plan-requirements", phase: null, role: "fix", item: "g1", round: fixAttemptRound(1) });
   const finding = { rule: "ambiguity-rule-1", severity: "medium", kind: "fix-here", title: "ambiguity issue", claim: "the requirement can be read two ways", where: "requirements.json:ambiguity.1" };
+  const lensOf = (prompt) => JSON.parse(blockOf(prompt, "lens"));
+  const findingIdOf = (prompt) => /^Finding id: (.+)$/m.exec(prompt)[1];
   const survivingFinding = async (prompt, opts) => {
-    if (opts.agentType === "pairingbuddy:lens") return { findings: JSON.parse(blockOf(prompt, "lens")) === "ambiguity" ? [finding] : [] };
+    if (opts.agentType === "pairingbuddy:lens") {
+      const findings = lensOf(prompt) === "ambiguity" ? [finding] : [];
+      return { findings };
+    }
     if (opts.agentType === "pairingbuddy:refuter" && opts.label !== BIAS_LABEL) {
-      return { finding_id: /^Finding id: (.+)$/m.exec(prompt)[1], verdict: "survives", reason: "the attack failed", ambiguity: null, not_checked: null };
+      return { finding_id: findingIdOf(prompt), verdict: "survives", reason: "the attack failed", ambiguity: null, not_checked: null };
     }
     return standIn(prompt, opts);
   };
