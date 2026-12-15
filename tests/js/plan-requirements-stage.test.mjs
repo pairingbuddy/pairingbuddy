@@ -25,8 +25,13 @@ test("requirements-lenses-match-map", async () => {
   assert.deepEqual(spawnedLenses(calls),["ambiguity:sonnet", "testability:sonnet", "scope:sonnet", "conflict:sonnet", "unknowns:sonnet", "corpus-misalignment:sonnet"]);
 });
 
-test("requirements-bias-and-synth-at-opus", () => {
-  notImplemented("requirements-bias-and-synth-at-opus");
+test("requirements-bias-and-synth-at-opus", async () => {
+  const { calls } = await runScript(STAGE, { args: ARGS, agent: standIn });
+
+  const biasChecks = calls.filter(({ opts }) => / bias /.test(opts.label ?? "")).map(({ opts }) => opts.model);
+  const synthesizers = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:synthesizer").map(({ opts }) => opts.model);
+  assert.deepEqual(biasChecks, ["opus"], "one bias check, at opus");
+  assert.deepEqual(synthesizers, ["opus"], "one synthesizer, at opus");
 });
 
 test("requirements-stage-uses-lens-attack", () => {
