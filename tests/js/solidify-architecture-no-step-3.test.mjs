@@ -25,5 +25,24 @@ test("solidify-architecture-no-askuserquestion-loop", () => {
 });
 
 test("solidify-architecture-keeps-other-sections", () => {
-  notImplemented("solidify-architecture-keeps-other-sections");
+  const agent = readFileSync(AGENT, "utf8");
+  const headings = agent.split("\n").filter((line) => /^#{1,6}\s/.test(line));
+  const kept = [
+    /^## Purpose$/,
+    /^## Input$/,
+    /^## Instructions$/,
+    /^### Step 1: Read Inputs$/,
+    /^### Step 2: Main Work$/,
+    /^### Step \d+: Output$/,
+    /^### File Creation Restrictions$/,
+    /^## Output$/,
+  ];
+
+  const missing = kept.filter((pattern) => !headings.some((heading) => pattern.test(heading)));
+
+  assert.deepEqual(
+    missing.map(String),
+    [],
+    "agents/solidify-architecture.md must keep its other sections when Step 3 goes",
+  );
 });
