@@ -82,7 +82,8 @@ export const HOLD_ROUTES = {
 export const CONFLICT_TASKS = 2;
 // The route for conflict markers a run cannot resolve itself: the task that resolves them, never a wait on the human until
 // CONFLICT_TASKS tasks tried. pb plan next adds it (and ends a publish run); with no plan, pb unit status ends pb's own
-// publish run, and with no run open the session opens a code run for it.
+// publish run, and with no run open the session opens a code run for it. Every route ends in a code run opened while the
+// conflicts are marked, which conflictRunStep keeps open to mend them.
 export function conflictRoute({ inPublishRun, hasPlan, tried }) {
   if (tried >= CONFLICT_TASKS) return { do: PARK };
   if (hasPlan) return { do: "plan-next" };
@@ -105,24 +106,40 @@ export function baseHold(run) {
 }
 
 // Whether pb takes the moved base in before the code run's next stage: no commit of the task's own yet, nothing running,
-// and a clean tree. baseMoved and treeClean read git, so they are called only when the run could take the base in.
-export function takesBaseFirst({ run, baseMoved, treeClean }) {
-  if (run === null || run === undefined || isUnitEndRun(run.kind) || baseHold(run) !== null || run.commits !== 0) return false;
+// a clean tree, and no conflict an earlier merge left marked (they are mended first: conflictRunStep). baseMoved and
+// treeClean read git, so they are called only when the run could take the base in.
+export function takesBaseFirst({ run, baseMoved, treeClean, marked = [] }) {
+  if (run === null || run === undefined || isUnitEndRun(run.kind) || baseHold(run) !== null || run.commits !== 0 || marked.length > 0) return false;
   return baseMoved() && treeClean();
 }
 
+// Why no base is taken in while an earlier merge's conflicts are still marked, or null: a merge on top of them would mix
+// a second merge into the code the mend has not settled yet.
+export const conflictsFirst = (marked) => (marked.length === 0 ? null : `conflicts an earlier base merge left are still marked in ${marked.join(", ")}, so nothing was merged: mend them first (pb status --action names the step)`);
+
 // pb human take-base: the human's own take-in, by a merge, which rewrites no recorded commit, so a task's commits do not
-// hold it. Only a running stage or a dirty tree does. Why it is held, with what to do, or null when it may go on.
-export function takeBaseHold({ run, dirty }) {
+// hold it. A running stage, a dirty tree or conflicts still marked do. Why it is held, with what to do, or null.
+export function takeBaseHold({ run, dirty, marked = [] }) {
   const again = "then run pb human take-base again";
   if (run?.stageActive) return `a ${run.kind} run's stage ${run.stageName} is running, so nothing was merged: wait until it has finished (pb status shows it), ${again}`;
   if (dirty.length > 0) return `the tree is dirty, so nothing was merged: commit or remove these first, ${again}: ${dirty.join(", ")}`;
-  return null;
+  return conflictsFirst(marked);
 }
 
-// Conflicts a take-in left marked under a code run whose task has commits are mended inside that run, before its next
-// stage: ending the run would drop its task's work from the record (a run with no commit ends instead: baseHold).
-export const mendsInRun = ({ run, marked }) => run?.kind === "code" && !run.stageActive && run.commits > 0 && marked.length > 0;
+// What the open run does about conflicts a base merge left marked (marked: their files). The one rule for every place that
+// hands out a run for them (conflictRoute: pb unit status, pb plan next, a publish run's hand-off, pb human take-base) and
+// every place that could end that run (pb run open's base-first step, pb unit status inside a run), so a run pb asks for
+// is never one pb then ends (live, 2026-12-16: the Mend run ended at its own open, every time).
+// - "end": the take-in that just left them (madeNow) ends a code run with nothing of its own yet, so the task that
+//   mends them comes first and this one comes back after it.
+// - "mend": any other code run mends them inside itself before its next stage; no stage, and so no suite, runs on them.
+// - null: nothing marked, a stage running (it finishes first), or not a code run (a publish run hands off: conflictRoute).
+export function conflictRunStep({ run, marked, madeNow = false }) {
+  if (marked.length === 0 || run?.kind !== "code" || run.stageActive) return null;
+  return madeNow && run.commits === 0 ? "end" : "mend";
+}
+
+export const mendsInRun = ({ run, marked }) => conflictRunStep({ run, marked }) === "mend";
 
 // The task's baseline predates a base merge HEAD holds, so its red/green checks would compare against the old suite.
 // holds(sha, of): whether sha is under of.

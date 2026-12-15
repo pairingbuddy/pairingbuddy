@@ -51,7 +51,7 @@ import { CRASH_FILE } from "../shared-node/crash.mjs";
 import { KEY_TOKEN, buildKey, parseKey } from "../shared-node/keys.mjs";
 import { carriedTests, closedTestsPutBack, isClosedCycle, recheckRoutes } from "../shared-node/build-pass.mjs";
 import { LOOP_FILE, noteTold } from "../shared-node/auto-loop.mjs";
-import { baseHold, pausedOver, retryLater, takeBaseHold } from "../shared-node/auto-route.mjs";
+import { baseHold, conflictRunStep, conflictsFirst, pausedOver, retryLater, takeBaseHold } from "../shared-node/auto-route.mjs";
 import { clearPause, readPause, writePause } from "../shared-node/pause.mjs";
 import { autoParkInfo, runStatus, statusText, actionFor, readRun, seenRun } from "../shared-node/next-action.mjs";
 import { plainName, stageRun } from "../shared-node/plain-names.mjs";
@@ -86,7 +86,7 @@ import { headlessEnv } from "../shared-node/headless-env.mjs";
 import { changedSince, dirtyOids, ownChanges, runLeftovers, treeRecord, withWritten, writtenDuring } from "../shared-node/leftovers.mjs";
 import { putAwayAtStart } from "../shared-node/attempt-start.mjs";
 import { appendCallResult, splitCall } from "../shared-node/call-results.mjs";
-import { PUBLISH_RUN_FILES, baseMoved, conflictFilesLeft, conflictHold, conflictMendAction, conflictMendTask, conflictNeedingTask, failedSuiteNeedingTask, mendCount, mendTask, runForBase, baselineBehindMerge } from "../shared-node/unit-end.mjs";
+import { PUBLISH_RUN_FILES, baseMoved, conflictFilesLeft, mendCommitsOf, conflictHold, conflictMendAction, conflictMendTask, conflictNeedingTask, failedSuiteNeedingTask, mendCount, mendTask, runForBase, baselineBehindMerge } from "../shared-node/unit-end.mjs";
 import { VERB_CLASSES, ensureShim, humanCommand, isHelpLine, matchVerb, pbCommand, shaMismatchRemedy, typedCommand } from "../shared-node/verbs.mjs";
 
 export { KINDS };
@@ -1502,7 +1502,16 @@ function humanAccept(args) {
   return { ok: true, ...edit, ...(config === null ? {} : { config }), ...(answered ? { answered: CONFIG_GATE } : {}) };
 }
 
+// No suite runs on code a base merge left conflict-marked: no check can judge it, and a runner may hang on it (live,
+// 2026-12-16: 23 minutes). The mend comes first, inside the open code run (auto-route.mjs conflictRunStep).
+function refuseSuiteOnMarkedConflicts(root) {
+  const unit = existsSync(unitPathOf(root)) ? readOpenUnit(root) : null;
+  const marked = unit === null ? [] : conflictFilesLeft(root, unit);
+  if (marked.length > 0) throw new Refusal(`no suite runs on conflict markers: a base merge left them still marked in ${marked.join(", ")}, and no test can judge that code. Nothing was run. Mend them first: ${pbCommand("status --action")} names the step`);
+}
+
 async function suiteRecord(plans, root, stage) {
+  refuseSuiteOnMarkedConflicts(root);
   const runs = [];
   for (const plan of plans) runs.push(await runPlan(plan, root));
   return runRecord(plans, runs, stage);
@@ -1514,6 +1523,7 @@ async function suiteRecord(plans, root, stage) {
 // not count anyway (counts(run) false: the baseline's, a placeholder's), so a red that changes nothing costs no rerun.
 // tolerant: a runner that cannot start is a run that says so (pb's own check judges it), not a refusal.
 async function settledSuiteRecord(plans, root, stage, counts = () => true, { tolerant = false } = {}) {
+  refuseSuiteOnMarkedConflicts(root);
   const run1 = (plan) => (tolerant ? tolerantRun(plan, root) : runPlan(plan, root));
   const runs = [];
   for (const plan of plans) runs.push(await run1(plan));
@@ -4653,13 +4663,14 @@ async function reconcileUnit(root, unitBefore) {
     return baseline === null ? step.done : { ...step.done, baseline: { passed: baseline.passed, head: baseline.head } };
   }
   const { unit, result, unitAfterRemap, adopted, marked, left } = step;
-  // A rebased fix unit has new commits for its whole PR, so the full suite runs even with no task of its own.
-  const suite = unit.tasks.length > 0 || result.fixRebased ? await rebaseSuiteOf(root, unit) : null;
+  // A rebased fix unit has new commits for its whole PR, so the full suite runs even with no task of its own. Never on
+  // conflict-marked code: no suite judges it (live, 2026-12-16: 23 minutes hung on one), and the task that mends the
+  // conflicts runs the suite on the mended code.
+  const suite = marked.length === 0 && (unit.tasks.length > 0 || result.fixRebased) ? await rebaseSuiteOf(root, unit) : null;
   const rebaseSuite = suite === null ? {} : { rebaseSuite: suite.rebaseSuite };
   writeJsonAtomic(unitPathOf(root), { ...reconciledUnit(unitAfterRemap, result), ...rebaseSuite });
-  // The failed run is evidence, so it lands in the unit before the refusal. Conflicts left marked are no refusal: the
-  // suite fails on them until the task that resolves them has run.
-  if (suite !== null && !suite.rebaseSuite.passed && marked.length === 0) {
+  // The failed run is evidence, so it lands in the unit before the refusal.
+  if (suite !== null && !suite.rebaseSuite.passed) {
     throw new Refusal(`the full suite failed at HEAD ${suite.rebaseSuite.head.slice(0, 7)} after the rebase. pb publish refuses until a full suite passes at HEAD; ${pbCommand("status --action")} names the way on. ${suite.text}`);
   }
   return { ok: true, status: "reconciled", base: result.base, baseSha: result.baseSha, unstack: result.unstack, ...rebaseSuite, ...(adopted.length > 0 && { adopted }), ...left() };
@@ -4670,18 +4681,25 @@ async function reconcileUnit(root, unitBefore) {
 // inCodeRun set), else what the suite step needs.
 function reconcileBeforeSuite(root, unitBefore) {
   const gitConfig = loadGitConfigOrRefuse(root);
-  const result0 = rebasedWhenItCan(root, unitBefore, gitConfig, baseStatusFor(root, unitBefore, gitConfig));
+  recordMendCommits(root, unitBefore);
+  // Conflicts an earlier merge left marked are mended before any base comes in on top of them (auto-route.mjs conflictsFirst).
+  const before = conflictFilesLeft(root, unitBefore);
+  const status0 = baseStatusFor(root, unitBefore, gitConfig);
+  const result0 = before.length > 0 ? status0 : rebasedWhenItCan(root, unitBefore, gitConfig, status0);
   // A merge that left conflicts marked recorded them in unit.json: carry that record on.
   const unit = { ...unitBefore, ...(readUnitOrRefuse(root).mergeConflicts ? { mergeConflicts: readUnitOrRefuse(root).mergeConflicts } : {}) };
   const marked = conflictFilesLeft(root, unit);
-  // Conflicts pb cannot resolve hand off to the task that does: pb's own idle publish run, or a code run with no commit
-  // of its task's own, ends first (auto-route.mjs conflictRoute), so the next step is that task, never a wait on the
-  // human. Read after the run ends.
+  // Conflicts pb cannot resolve hand off to the task that does (auto-route.mjs conflictRoute). pb's own idle publish run
+  // ends first; a code run ends only when this very take-in left them and its task has nothing of its own yet, and any
+  // other mends them inside itself (auto-route.mjs conflictRunStep). Read after the run ends.
   const left = () => {
     if (marked.length === 0) return {};
-    const ended = endRunForConflicts(root);
+    const ended = endRunForConflicts(root, marked, before.length === 0);
     return { conflictsLeft: marked, next: conflictMendAction(root, readUnitOrRefuse(root)), ...(ended === "publish" ? { publishRunEnded: true } : ended === "code" ? { codeRunEnded: true } : {}) };
   };
+  if (before.length > 0 && (result0.status === "moved" || result0.status === "merged")) {
+    return { done: { ok: true, status: "held", base: unit.base, baseSha: unit.baseSha, held: conflictsFirst(before), ...left() } };
+  }
   refuseRebaseNeeded(unit, result0);
   if (result0.status === "current") {
     const adopted = adoptHumanCommits(root, unit);
@@ -4697,9 +4715,9 @@ function reconcileBeforeSuite(root, unitBefore) {
 }
 
 // Ends the open run when conflicts need their own task first: pb's own idle publish run (no stage running and no pb publish
-// tried, so nothing was pushed), or a code run whose task has no commit of its own (nothing of it is lost; it comes back
-// after the task that resolves them). The kind of run it ended, or null.
-function endRunForConflicts(root) {
+// tried, so nothing was pushed), or a code run conflictRunStep ends (the take-in that just left them, and no commit of its
+// task's own: nothing of it is lost; it comes back after the task that resolves them). The kind of run it ended, or null.
+function endRunForConflicts(root, marked, madeNow) {
   const kind = openRunOf(root)?.kind;
   if (kind !== "publish" && kind !== "code") return null;
   const ledger = readLedger(ledgerPathOf(root));
@@ -4709,10 +4727,19 @@ function endRunForConflicts(root) {
     endIdlePublishRun(root);
     return kind;
   }
-  if (baseHold(runForBase(ledger)) !== null) return null;
+  if (conflictRunStep({ run: runForBase(ledger), marked, madeNow }) !== "end") return null;
   keepRun(join(root, ".pairingbuddy", "run"), { endedBecause: "the base's conflicts need the task that resolves them first" });
   rmSync(taskDirOf(root), { recursive: true, force: true });
   return kind;
+}
+
+// The commits a code run made outside its stages to mend a base merge's conflicts join its ledger, so its task records
+// them at task end, never as a human's (unit-end.mjs mendCommitsOf).
+function recordMendCommits(root, unit) {
+  if (!inCodeRun(root) || !existsSync(ledgerPathOf(root))) return;
+  const path = ledgerPathOf(root);
+  const mend = mendCommitsOf(root, readLedger(path), unit);
+  if (mend.length > 0) updateLedger(path, (ledger) => ({ ...ledger, commits: [...ledger.commits, ...mend] }));
 }
 
 // A code run (not a publish or refresh run) is open.
@@ -4741,7 +4768,7 @@ async function humanTakeBase(args) {
   if (args.length > 0) throw usageError("human take-base");
   const root = toplevel();
   const unit = readUnitOrRefuse(root);
-  const hold = takeBaseHold({ run: existsSync(ledgerPathOf(root)) ? runForBase(readLedger(ledgerPathOf(root))) : null, dirty: remainingFiles(root) });
+  const hold = takeBaseHold({ run: existsSync(ledgerPathOf(root)) ? runForBase(readLedger(ledgerPathOf(root))) : null, dirty: remainingFiles(root), marked: conflictFilesLeft(root, unit) });
   if (hold !== null) throw new Refusal(hold);
   const branch = currentBranch(root);
   if (branch !== unit.branch) throw new Refusal(`HEAD is on ${branch ?? "a detached HEAD"}, not the unit's branch ${unit.branch}, so nothing was merged: run it in the unit's own worktree, or take the unit up with ${pbCommand("unit switch")} first`);
@@ -4789,7 +4816,7 @@ function adoptHumanCommits(root, unit) {
 async function unitRebase() {
   const root = toplevel();
   const unit = readUnitOrRefuse(root);
-  const hold = baseHoldOf(root);
+  const hold = baseHoldOf(root) ?? conflictsFirst(conflictFilesLeft(root, unit));
   if (hold !== null) throw new Refusal(hold);
   const branch = currentBranch(root);
   if (branch !== unit.branch) throw new Refusal(`HEAD is on ${branch ?? "a detached HEAD"}, not the unit's branch ${unit.branch}. Nothing was touched`);

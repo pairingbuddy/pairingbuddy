@@ -36,13 +36,15 @@ function remoteOf(root) {
 // The base's tip as the last fetch left it has moved past the base the unit last took in. Read from the local remote-tracking
 // ref, never fetched here: pb unit status fetches, and pb publish refuses a base it finds moved after its own fetch.
 export function baseMoved(root, unit) {
-  if (typeof unit?.base !== "string" || typeof unit.baseSha !== "string") return false;
+  // A fix unit's baseSha is its PR's head; the base it last took in is fixBase (shared-node/unit-status.mjs fixStatus).
+  const taken = unit?.fixOf ? unit.fixBase : unit?.baseSha;
+  if (typeof unit?.base !== "string" || typeof taken !== "string") return false;
   // A unit stacked on a parked unit's local branch reads that branch: the parent has no pull request yet.
   const ref = unit.stackedOn?.local === true ? `refs/heads/${unit.base}` : `refs/remotes/${remoteOf(root)}/${unit.base}`;
   const tip = gitOr(root, ["rev-parse", "--verify", "--quiet", ref]);
-  if (tip === null || tip === "" || tip === unit.baseSha) return false;
+  if (tip === null || tip === "" || tip === taken) return false;
   // A tip the unit's base already holds is no move.
-  return gitOr(root, ["merge-base", "--is-ancestor", tip, unit.baseSha]) === null;
+  return gitOr(root, ["merge-base", "--is-ancestor", tip, taken]) === null;
 }
 
 // The newest full-suite result recorded at `head`: a task's at its end, the one after a base merge, then the publish run's
@@ -217,16 +219,19 @@ const openUnitOf = (root) => {
 export function baseTakeInMoves(root) {
   const unit = openUnitOf(root);
   if (unit === null) return false;
-  if (baseMoved(root, unit)) return true;
+  // Conflicts still marked come first: no base is taken in on top of them (auto-route.mjs conflictsFirst).
   const found = conflictRouteOf(root, unit, true);
-  return found !== null && found.route.do !== PARK;
+  if (found !== null) return found.route.do !== PARK;
+  return baseMoved(root, unit);
 }
 
 export function baseTakeInRoute(root) {
   const unit = openUnitOf(root);
   if (unit === null) return null;
+  const conflicts = conflictMendAction(root, unit, { inPublishRun: true });
+  if (conflicts !== null) return conflicts;
   if (baseMoved(root, unit)) return `The unit's base ${unit.base} has moved on since the unit last took it in, so the unit is not ready to publish. Run ${pbCommand("unit status")}: it brings the base in when nothing stands in the way, runs the full suite and records it. Then run ${pbCommand("status --action")} again.`;
-  return conflictMendAction(root, unit, { inPublishRun: true });
+  return null;
 }
 
 // The open run as the base-first rule reads it (auto-route.mjs baseHold), from its ledger; null with no ledger.
@@ -256,17 +261,32 @@ export function baseFirstRoute(root, ledger) {
   return `The unit's base ${unit.base} has moved on since the unit last took it in, and this task has no commit of its own yet, so pb takes the base in before the next stage: the task then builds and runs its suites on the base as it is now. Run ${pbCommand("unit status")}: it brings the base in (any conflicts are left marked for a task that resolves them). Then run ${pbCommand("status --action")} again.`;
 }
 
-// After pb human take-base merged the base in under a code run whose task has commits: conflicts it left marked are mended
-// inside the run, and a baseline older than the merge is recorded again, both before the next stage. Null when neither is due.
+// In a code run, conflicts a base merge left marked are mended inside the run (auto-route.mjs conflictRunStep), the mend's
+// commits are recorded as the run's, and a baseline older than the merge is recorded again, all before the next stage.
+// Null when none is due.
 function takenInRoute(root, ledger, unit) {
   const run = runForBase(ledger);
   if (run?.kind !== "code" || run.stageActive) return null;
   const marked = conflictFilesLeft(root, unit);
-  const again = `run ${pbCommand("unit status")}: it records the task's baseline again on the merged code. Then run ${pbCommand("status --action")} again.`;
+  const again = `run ${pbCommand("unit status")}: it records the mend as this task's commit and the task's baseline again on the merged code. Then run ${pbCommand("status --action")} again.`;
   if (mendsInRun({ run, marked })) return `The base merged into this task's branch left conflicts marked in ${marked.join(", ")}. Mend them inside this run before its next stage: resolve every marker, keeping both the task's change and what the base brought in, commit the resolution with git commit, then ${again}`;
   if (marked.length > 0) return null;
+  if (mendCommitsOf(root, ledger, unit).length > 0) return `The base merge's conflicts are mended and committed, and the run has not recorded that commit yet. Before the next stage, ${again}`;
   if (!baselineBehindMerge(root, ledger, unit)) return null;
   return `The task's baseline was recorded before the base was merged into its branch, so its checks would compare against the old suite. Before the next stage, ${again}`;
+}
+
+// The commits a code run made outside its stages to mend a base merge's conflicts: on HEAD's first-parent line past the
+// newest conflict merge HEAD holds, recorded nowhere yet (not the run's, the unit's, nor a base merge). [] when none, and
+// once a task has ended past that merge (its mend is recorded, and later commits are someone else's).
+export function mendCommitsOf(root, ledger, unit) {
+  const holds = (sha, of) => gitOr(root, ["merge-base", "--is-ancestor", sha, of]) !== null;
+  const merges = (unit.mergeConflicts ?? []).map(({ sha }) => sha).filter((sha) => typeof sha === "string" && holds(sha, "HEAD"));
+  const newest = merges.at(-1);
+  const lastTaskHead = unit.tasks?.at(-1)?.headSha;
+  if (newest === undefined || (typeof lastTaskHead === "string" && holds(newest, lastTaskHead))) return [];
+  const known = new Set([...(ledger?.commits ?? []), ...(unit.commits ?? []), ...(unit.humanCommits ?? []), ...(unit.baseMerges ?? []).map(({ sha }) => sha), ...merges]);
+  return (gitOr(root, ["rev-list", "--reverse", "--first-parent", `${newest}..HEAD`]) ?? "").split("\n").filter((sha) => sha !== "" && !known.has(sha));
 }
 
 // Whether the task's baseline predates a base merge HEAD holds (auto-route.mjs baselineBehind).
