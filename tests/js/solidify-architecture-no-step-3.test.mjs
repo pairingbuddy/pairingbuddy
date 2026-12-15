@@ -17,7 +17,11 @@ test("solidify-architecture-no-step-3-heading", () => {
 });
 
 test("solidify-architecture-no-askuserquestion-loop", () => {
-  notImplemented("solidify-architecture-no-askuserquestion-loop");
+  const agent = readFileSync(AGENT, "utf8");
+
+  const mentions = agent.split("\n").filter((line) => /AskUserQuestion/i.test(line));
+
+  assert.deepEqual(mentions, [], "agents/solidify-architecture.md must not run an AskUserQuestion review loop");
 });
 
 test("solidify-architecture-keeps-other-sections", () => {
