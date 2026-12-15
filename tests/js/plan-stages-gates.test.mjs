@@ -36,8 +36,16 @@ test("architecture-gate-after-review", () => {
 
 test("stages-make-no-commit", () => {
   const stageNames = ["plan-requirements", "plan-architecture"];
+  const nodes = STAGES.taskTypes.plan?.nodes ?? [];
 
   for (const name of stageNames) {
+    const node = nodes.find((candidate) => candidate.name === name);
+    const evidence = node?.evidence ?? [];
+
+    assert.ok(node, `${name} is a node of the plan flow`);
+    assert.ok(evidence.length > 0, `${name} names the evidence that proves it ran`);
+    assert.deepEqual(evidence.filter((item) => !item.startsWith("artifact:")), [], `${name} is proved by artifacts alone: a checkpoint is a commit, and a test run is not asked of a stage that writes no code`);
+
     const source = readFileSync(fileURLToPath(new URL(`../../workflows-src/stages/${name}.mjs`, import.meta.url)), "utf8");
 
     assert.equal(/commit/i.test(source), false, `${name} never mentions a commit, so it runs none on any path`);
