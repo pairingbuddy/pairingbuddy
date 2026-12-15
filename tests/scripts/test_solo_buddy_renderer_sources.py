@@ -114,6 +114,7 @@ class TestRenderStatusBehavior:
                 ["bash", "-c", bash_code],
                 capture_output=True,
                 text=True,
+                cwd=tmpdir,
             )
 
             # Should show checkmarks for completed tasks
@@ -148,6 +149,7 @@ render_status
                 ["bash", "-c", bash_code],
                 capture_output=True,
                 text=True,
+                cwd=tmpdir,
             )
 
             # Should show initializing message (graceful degradation)

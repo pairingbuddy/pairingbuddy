@@ -107,6 +107,7 @@ class TestPrintExitSummaryDefinition:
                 capture_output=True,
                 text=True,
                 timeout=10,
+                cwd=tmpdir,
             )
 
             assert "EXIT:0" in result.stdout, (
@@ -204,6 +205,7 @@ class TestExitSummarySuccessOutput:
                 capture_output=True,
                 text=True,
                 timeout=10,
+                cwd=tmpdir,
             )
 
             output = result.stdout + result.stderr
@@ -222,6 +224,7 @@ class TestExitSummarySuccessOutput:
                 capture_output=True,
                 text=True,
                 timeout=10,
+                cwd=tmpdir,
             )
 
             output = result.stdout + result.stderr
@@ -244,6 +247,7 @@ class TestExitSummarySuccessOutput:
                 capture_output=True,
                 text=True,
                 timeout=10,
+                cwd=tmpdir,
             )
 
             output = result.stdout + result.stderr
@@ -266,6 +270,7 @@ class TestExitSummaryPRFailureOutput:
                 capture_output=True,
                 text=True,
                 timeout=10,
+                cwd=tmpdir,
             )
 
             output = result.stdout + result.stderr
@@ -285,6 +290,7 @@ class TestExitSummaryPRFailureOutput:
                 capture_output=True,
                 text=True,
                 timeout=10,
+                cwd=tmpdir,
             )
 
             output = result.stdout + result.stderr
@@ -306,6 +312,7 @@ class TestExitSummaryInterruptedOutput:
                 capture_output=True,
                 text=True,
                 timeout=10,
+                cwd=tmpdir,
             )
 
             output = result.stdout + result.stderr
@@ -323,6 +330,7 @@ class TestExitSummaryInterruptedOutput:
                 capture_output=True,
                 text=True,
                 timeout=10,
+                cwd=tmpdir,
             )
 
             output = result.stdout + result.stderr
@@ -346,6 +354,7 @@ class TestExitSummaryInterruptedOutput:
                 capture_output=True,
                 text=True,
                 timeout=10,
+                cwd=tmpdir,
             )
 
             output = result.stdout + result.stderr
