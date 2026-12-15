@@ -1,4 +1,4 @@
-// Scenario: architecture-lens-map, fix-loop-models, attempt-cap-set-aside, rollback-without-commit, misalignment-corpus (plan-architecture). architecture-lenses-match-map, architecture-bias-and-synth-at-opus and architecture-stage-uses-lens-attack, architecture-fix-producer-sonnet and architecture-course-checker-opus and architecture-past-cap-sets-aside are built; the others are still placeholders, RED until built.
+// Scenario: architecture-lens-map, fix-loop-models, attempt-cap-set-aside, rollback-without-commit, misalignment-corpus (plan-architecture). architecture-lenses-match-map, architecture-bias-and-synth-at-opus and architecture-stage-uses-lens-attack, architecture-fix-producer-sonnet and architecture-course-checker-opus and architecture-past-cap-sets-aside and architecture-bad-verdict-rollback-artifact and architecture-misalignment-gets-corpus are built.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
@@ -22,8 +22,6 @@ const spawnedLenses = (calls) => calls.filter(({ opts }) => opts.agentType === "
 const BIAS_LABEL = buildLabel({ stage: "plan-architecture", phase: null, role: "bias", item: null, round: 1 });
 const modelsOfLabel = (calls, label) => calls.filter(({ opts }) => opts.label === label).map(({ opts }) => opts.model);
 const modelsOfAgent = (calls, agentType) => calls.filter(({ opts }) => opts.agentType === agentType).map(({ opts }) => opts.model);
-
-const notImplemented = (name) => assert.fail(`not implemented: ${name}`);
 
 test("architecture-lenses-match-map", async () => {
   const { calls } = await runScript(STAGE, { args: ARGS, agent: standIn });
@@ -153,6 +151,10 @@ test("architecture-bad-verdict-rollback-artifact", async () => {
   assert.ok(!commands.some((text) => /rollback (?!--artifact)/.test(text)), "no commit-based rollback runs");
 });
 
-test("architecture-misalignment-gets-corpus", () => {
-  notImplemented("architecture-misalignment-gets-corpus");
+test("architecture-misalignment-gets-corpus", async () => {
+  const { calls } = await runScript(STAGE, { args: ARGS, agent: standIn });
+
+  const misalignment = calls.find(({ prompt, opts }) => opts.agentType === "pairingbuddy:lens" && JSON.parse(blockOf(prompt, "lens")) === "corpus-misalignment");
+  const corpusLines = blockOf(misalignment.prompt, "corpus").split("\n").map((line) => JSON.parse(line));
+  assert.deepEqual(corpusLines, CORPUS, "the corpus-misalignment lens prompt lists the corpus paths the stage snapshotted");
 });
