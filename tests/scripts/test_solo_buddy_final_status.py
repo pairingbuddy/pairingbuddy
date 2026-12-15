@@ -151,6 +151,7 @@ class TestCheckboxCounting:
                 ["bash", "-c", bash_code],
                 capture_output=True,
                 text=True,
+                cwd=tmpdir,
             )
 
             status_file = os.path.join(tmpdir, ".pairingbuddy", "solo-status")
@@ -171,6 +172,7 @@ class TestCheckboxCounting:
                 ["bash", "-c", bash_code],
                 capture_output=True,
                 text=True,
+                cwd=tmpdir,
             )
 
             status_file = os.path.join(tmpdir, ".pairingbuddy", "solo-status")
@@ -193,6 +195,7 @@ class TestCheckboxCounting:
                 ["bash", "-c", bash_code],
                 capture_output=True,
                 text=True,
+                cwd=tmpdir,
             )
 
             status_file = os.path.join(tmpdir, ".pairingbuddy", "solo-status")
@@ -216,6 +219,7 @@ class TestCheckboxCounting:
                 ["bash", "-c", bash_code],
                 capture_output=True,
                 text=True,
+                cwd=tmpdir,
             )
 
             status_file = os.path.join(tmpdir, ".pairingbuddy", "solo-status")
@@ -240,6 +244,7 @@ class TestCheckboxCounting:
                 ["bash", "-c", bash_code],
                 capture_output=True,
                 text=True,
+                cwd=tmpdir,
             )
 
             status_file = os.path.join(tmpdir, ".pairingbuddy", "solo-status")
@@ -266,6 +271,7 @@ class TestStatusOutputContent:
                 ["bash", "-c", bash_code],
                 capture_output=True,
                 text=True,
+                cwd=tmpdir,
             )
 
             status_file = os.path.join(tmpdir, ".pairingbuddy", "solo-status")
@@ -288,6 +294,7 @@ class TestStatusOutputContent:
                 ["bash", "-c", bash_code],
                 capture_output=True,
                 text=True,
+                cwd=tmpdir,
             )
 
             status_file = os.path.join(tmpdir, ".pairingbuddy", "solo-status")
@@ -320,6 +327,7 @@ write_final_status
                 ["bash", "-c", bash_code],
                 capture_output=True,
                 text=True,
+                cwd=tmpdir,
             )
 
             assert os.path.exists(status_file_path), "write_final_status must write to STATUS_FILE"
@@ -352,6 +360,7 @@ write_final_status
                 ["bash", "-c", bash_code],
                 capture_output=True,
                 text=True,
+                cwd=tmpdir,
             )
 
             assert os.path.exists(status_file_path), (
@@ -378,6 +387,7 @@ class TestEdgeCases:
                 ["bash", "-c", bash_code],
                 capture_output=True,
                 text=True,
+                cwd=tmpdir,
             )
 
             # The function should not crash (exit code may be non-zero but
@@ -400,6 +410,7 @@ class TestEdgeCases:
                 ["bash", "-c", bash_code],
                 capture_output=True,
                 text=True,
+                cwd=tmpdir,
             )
 
             status_file = os.path.join(tmpdir, ".pairingbuddy", "solo-status")
@@ -478,7 +489,7 @@ class TestClearTerminalFunction:
             "clear_terminal must be called before write_final_status"
         )
 
-    def test_clear_terminal_graceful_when_no_tty(self, script_path):
+    def test_clear_terminal_graceful_when_no_tty(self, script_path, tmp_path):
         """clear_terminal exits gracefully when /dev/tty is unavailable."""
         bash_code = f"""
 set +e
@@ -495,6 +506,7 @@ echo "EXIT:$?"
             capture_output=True,
             text=True,
             timeout=10,
+            cwd=tmp_path,
         )
         assert "EXIT:0" in result.stdout, (
             "clear_terminal must exit with code 0 even when /dev/tty is not a real TTY; "
@@ -518,6 +530,7 @@ class TestWriteFinalStatusFormattedOutput:
                 ["bash", "-c", bash_code],
                 capture_output=True,
                 text=True,
+                cwd=tmpdir,
             )
 
             status_file = os.path.join(tmpdir, ".pairingbuddy", "solo-status")
@@ -539,6 +552,7 @@ class TestWriteFinalStatusFormattedOutput:
                 ["bash", "-c", bash_code],
                 capture_output=True,
                 text=True,
+                cwd=tmpdir,
             )
 
             status_file = os.path.join(tmpdir, ".pairingbuddy", "solo-status")
@@ -561,6 +575,7 @@ class TestWriteFinalStatusFormattedOutput:
                 ["bash", "-c", bash_code],
                 capture_output=True,
                 text=True,
+                cwd=tmpdir,
             )
 
             status_file = os.path.join(tmpdir, ".pairingbuddy", "solo-status")
@@ -596,6 +611,7 @@ write_final_status
                 ["bash", "-c", bash_code],
                 capture_output=True,
                 text=True,
+                cwd=tmpdir,
             )
 
             assert os.path.exists(status_file_path), (
@@ -631,6 +647,7 @@ write_final_status
                 ["bash", "-c", bash_code],
                 capture_output=True,
                 text=True,
+                cwd=tmpdir,
             )
 
             assert os.path.exists(status_file_path), (
@@ -655,6 +672,7 @@ write_final_status
                 ["bash", "-c", bash_code],
                 capture_output=True,
                 text=True,
+                cwd=tmpdir,
             )
 
             status_file = os.path.join(tmpdir, ".pairingbuddy", "solo-status")
@@ -678,6 +696,7 @@ write_final_status
                 ["bash", "-c", bash_code],
                 capture_output=True,
                 text=True,
+                cwd=tmpdir,
             )
 
             status_file = os.path.join(tmpdir, ".pairingbuddy", "solo-status")
@@ -705,6 +724,7 @@ class TestFinalStatusIncludesHeader:
                 ["bash", "-c", bash_code],
                 capture_output=True,
                 text=True,
+                cwd=tmpdir,
             )
 
             status_file = os.path.join(tmpdir, ".pairingbuddy", "solo-status")
@@ -728,6 +748,7 @@ class TestFinalStatusIncludesHeader:
                 ["bash", "-c", bash_code],
                 capture_output=True,
                 text=True,
+                cwd=tmpdir,
             )
 
             status_file = os.path.join(tmpdir, ".pairingbuddy", "solo-status")
@@ -752,6 +773,7 @@ class TestFinalStatusIncludesHeader:
                 ["bash", "-c", bash_code],
                 capture_output=True,
                 text=True,
+                cwd=tmpdir,
             )
 
             status_file = os.path.join(tmpdir, ".pairingbuddy", "solo-status")
@@ -909,6 +931,7 @@ class TestWriteFinalStatusColors:
                 ["bash", "-c", bash_code],
                 capture_output=True,
                 text=True,
+                cwd=tmpdir,
             )
 
             status_file = os.path.join(tmpdir, ".pairingbuddy", "solo-status")
@@ -936,6 +959,7 @@ class TestWriteFinalStatusColors:
                 ["bash", "-c", bash_code],
                 capture_output=True,
                 text=True,
+                cwd=tmpdir,
             )
 
             status_file = os.path.join(tmpdir, ".pairingbuddy", "solo-status")
@@ -963,6 +987,7 @@ class TestWriteFinalStatusColors:
                 ["bash", "-c", bash_code],
                 capture_output=True,
                 text=True,
+                cwd=tmpdir,
             )
 
             status_file = os.path.join(tmpdir, ".pairingbuddy", "solo-status")
@@ -990,6 +1015,7 @@ class TestWriteFinalStatusColors:
                 ["bash", "-c", bash_code],
                 capture_output=True,
                 text=True,
+                cwd=tmpdir,
             )
 
             status_file = os.path.join(tmpdir, ".pairingbuddy", "solo-status")
@@ -1027,6 +1053,7 @@ class TestWriteFinalStatusColors:
                 ["bash", "-c", bash_code],
                 capture_output=True,
                 text=True,
+                cwd=tmpdir,
             )
 
             status_file = os.path.join(tmpdir, ".pairingbuddy", "solo-status")
@@ -1055,6 +1082,7 @@ class TestWriteFinalStatusColors:
                 ["bash", "-c", bash_code],
                 capture_output=True,
                 text=True,
+                cwd=tmpdir,
             )
 
             status_file = os.path.join(tmpdir, ".pairingbuddy", "solo-status")
@@ -1084,6 +1112,7 @@ class TestWriteFinalStatusColors:
                 ["bash", "-c", bash_code],
                 capture_output=True,
                 text=True,
+                cwd=tmpdir,
             )
 
             status_file = os.path.join(tmpdir, ".pairingbuddy", "solo-status")

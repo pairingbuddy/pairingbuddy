@@ -194,6 +194,7 @@ exit 0
                 capture_output=True,
                 text=True,
                 timeout=10,
+                cwd=tmpdir,
             )
 
             # Verify - cleanup() must have killed the renderer process

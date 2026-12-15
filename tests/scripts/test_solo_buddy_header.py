@@ -218,6 +218,7 @@ class TestPrintHeaderBehavioral:
                 ["bash", "-c", bash_code],
                 capture_output=True,
                 text=True,
+                cwd=tmpdir,
             )
 
             output = result.stdout + result.stderr
@@ -240,6 +241,7 @@ class TestPrintHeaderBehavioral:
                 ["bash", "-c", bash_code],
                 capture_output=True,
                 text=True,
+                cwd=tmpdir,
             )
 
             output = result.stdout + result.stderr
@@ -260,6 +262,7 @@ class TestPrintHeaderBehavioral:
                 ["bash", "-c", bash_code],
                 capture_output=True,
                 text=True,
+                cwd=tmpdir,
             )
 
             output = result.stdout + result.stderr
@@ -282,6 +285,7 @@ class TestPrintHeaderBehavioral:
                 capture_output=True,
                 text=True,
                 timeout=10,
+                cwd=tmpdir,
             )
 
             assert "EXIT:0" in result.stdout, (
@@ -315,6 +319,7 @@ print_header
                 ["bash", "-c", bash_code],
                 capture_output=True,
                 text=True,
+                cwd=tmpdir,
             )
             return result.stdout
 

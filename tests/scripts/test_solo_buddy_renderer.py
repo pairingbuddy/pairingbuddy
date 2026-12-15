@@ -94,6 +94,7 @@ render_status
                 ["bash", "-c", bash_code],
                 capture_output=True,
                 text=True,
+                cwd=tmpdir,
             )
 
             # Should show task progress: completed count or task names
@@ -107,6 +108,7 @@ render_status
                 ["bash", "-c", bash_code],
                 capture_output=True,
                 text=True,
+                cwd=tmpdir,
             )
 
             assert "initializing" in result.stdout.lower()
@@ -230,6 +232,7 @@ render_status
                 ["bash", "-c", bash_code],
                 capture_output=True,
                 text=True,
+                cwd=tmpdir,
             )
 
             # Should show task progress from the plan
@@ -243,6 +246,7 @@ render_status
                 ["bash", "-c", bash_code],
                 capture_output=True,
                 text=True,
+                cwd=tmpdir,
             )
 
             assert "initializing" in result.stdout.lower()
