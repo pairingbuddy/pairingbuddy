@@ -82,6 +82,7 @@ const LENSES = {
           "needsCorpus": true
         }
       ],
+      "wiresAll": true,
       "bias": true,
       "synth": true,
       "refute": "one",
@@ -2340,6 +2341,9 @@ const snapshotRound = 1;
 const finishRound = snapshotRound + 1;
 const nonLensSpawns = 2;
 
+const requirementsPath = '.pairingbuddy/plan/requirements.json';
+const producerAgentType = 'pairingbuddy:brainstorm-requirements';
+
 const read = await snapshotOrStop(stage, ['snapshot'], { round: snapshotRound });
 if (read.stopped) return read.stopped;
 const { run: snapshot, paths: corpus, rolledBack } = read;
@@ -2349,16 +2353,16 @@ const maxAgents = STAGES.stageMaxAgents[stage] ?? STAGES.maxAgents;
 const agentBudget = maxAgents - nonLensSpawns;
 
 const lensResult = await lensAttack({
-  stage, attempt: args.attempt, ...wiredLensConfig(LENSES, stage), agentBudget, corpus, subject: { requirements: '.pairingbuddy/plan/requirements.json' }, schema: LENS_SCHEMA,
+  stage, attempt: args.attempt, ...wiredLensConfig(LENSES, stage), agentBudget, corpus, subject: { requirements: requirementsPath }, schema: LENS_SCHEMA,
   refuterSchema: REFUTER_SCHEMA, synthSchema: SYNTHESIS_SCHEMA, checkSchema: COURSE_VERDICT_SCHEMA, priorRollbacks: rolledBack, maxAttempts: LENSES.maxAttempts,
   fix: {
     mode: 'artifact',
     beforeKey: 'requirements',
-    agentType: 'pairingbuddy:brainstorm-requirements',
-    schemaByAgentType: { 'pairingbuddy:brainstorm-requirements': PLAN_REQUIREMENTS_SCHEMA },
+    agentType: producerAgentType,
+    schemaByAgentType: { [producerAgentType]: PLAN_REQUIREMENTS_SCHEMA },
     instruction: 'Revise the requirements at the requirements path to resolve the findings below. Change only what the findings name.',
-    paths: { requirements: '.pairingbuddy/plan/requirements.json' },
-    before: '.pairingbuddy/plan/requirements.json',
+    paths: { requirements: requirementsPath },
+    before: requirementsPath,
   },
 });
 
