@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 
 import { blockOf, runScript } from "./harness.mjs";
+import { buildLabel } from "../../shared-node/labels.mjs";
 
 const STAGE = fileURLToPath(new URL("../../workflows/plan-requirements.js", import.meta.url));
 const ARGS = { attempt: 1, pluginRoot: "/plugins/pairingbuddy", task: { description: "plan a feature" } };
@@ -16,6 +17,9 @@ const REPLIES = {
 };
 const standIn = async (_prompt, { agentType }) => REPLIES[agentType] ?? {};
 const spawnedLenses = (calls) => calls.filter(({ opts }) => opts.agentType === "pairingbuddy:lens").map(({ prompt, opts }) => `${JSON.parse(blockOf(prompt, "lens"))}:${opts.model}`);
+const BIAS_LABEL = buildLabel({ stage: "plan-requirements", phase: null, role: "bias", item: null, round: 1 });
+const modelsOfLabel = (calls, label) => calls.filter(({ opts }) => opts.label === label).map(({ opts }) => opts.model);
+const modelsOfAgent = (calls, agentType) => calls.filter(({ opts }) => opts.agentType === agentType).map(({ opts }) => opts.model);
 
 const notImplemented = (name) => assert.fail(`not implemented: ${name}`);
 
@@ -28,10 +32,8 @@ test("requirements-lenses-match-map", async () => {
 test("requirements-bias-and-synth-at-opus", async () => {
   const { calls } = await runScript(STAGE, { args: ARGS, agent: standIn });
 
-  const biasChecks = calls.filter(({ opts }) => / bias /.test(opts.label ?? "")).map(({ opts }) => opts.model);
-  const synthesizers = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:synthesizer").map(({ opts }) => opts.model);
-  assert.deepEqual(biasChecks, ["opus"], "one bias check, at opus");
-  assert.deepEqual(synthesizers, ["opus"], "one synthesizer, at opus");
+  assert.deepEqual(modelsOfLabel(calls, BIAS_LABEL), ["opus"], "one bias check, at opus");
+  assert.deepEqual(modelsOfAgent(calls, "pairingbuddy:synthesizer"), ["opus"], "one synthesizer, at opus");
 });
 
 test("requirements-stage-uses-lens-attack", () => {
