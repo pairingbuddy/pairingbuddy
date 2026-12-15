@@ -130,6 +130,7 @@ const LENSES = {
           "needsCorpus": true
         }
       ],
+      "wiresAll": true,
       "bias": true,
       "synth": true,
       "refute": "one",
@@ -937,6 +938,32 @@ const STAGES = {
       ],
       "gates": {
         "G:publish": {
+          "class": "continue"
+        }
+      }
+    },
+    "plan": {
+      "nodes": [
+        {
+          "name": "plan-requirements",
+          "gate": "G:requirements",
+          "evidence": [
+            "artifact:brainstorm-requirements"
+          ]
+        },
+        {
+          "name": "plan-architecture",
+          "gate": "G:architecture",
+          "evidence": [
+            "artifact:solidify-architecture"
+          ]
+        }
+      ],
+      "gates": {
+        "G:requirements": {
+          "class": "continue"
+        },
+        "G:architecture": {
           "class": "continue"
         }
       }

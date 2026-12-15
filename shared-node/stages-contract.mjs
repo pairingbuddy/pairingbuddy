@@ -242,6 +242,32 @@ export default {
         }
       }
     },
+    "plan": {
+      "nodes": [
+        {
+          "name": "plan-requirements",
+          "gate": "G:requirements",
+          "evidence": [
+            "artifact:brainstorm-requirements"
+          ]
+        },
+        {
+          "name": "plan-architecture",
+          "gate": "G:architecture",
+          "evidence": [
+            "artifact:solidify-architecture"
+          ]
+        }
+      ],
+      "gates": {
+        "G:requirements": {
+          "class": "continue"
+        },
+        "G:architecture": {
+          "class": "continue"
+        }
+      }
+    },
     "spike": {
       "nodes": [
         {

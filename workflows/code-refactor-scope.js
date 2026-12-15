@@ -178,6 +178,7 @@ const LENSES = {
           "needsCorpus": true
         }
       ],
+      "wiresAll": true,
       "bias": true,
       "synth": true,
       "refute": "one",
