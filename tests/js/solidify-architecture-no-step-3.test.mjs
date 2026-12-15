@@ -1,4 +1,4 @@
-// Scenario: solidify-architecture-no-step-3. Placeholders, RED until agents/solidify-architecture.md drops its human review step.
+// Scenario: solidify-architecture-no-step-3. The first test is real; the other two are placeholders, RED until written.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
