@@ -28,6 +28,7 @@ import { KEPT_LOCAL_REASON, NO_COMMITS_REASON, commitsOutsideTasks, PR_URL, isPu
 import { UnitStatusRefused, unitStatus as baseStatusOf } from "../shared-node/unit-status.mjs";
 import { remapCommits } from "../shared-node/rebase-map.mjs";
 import { UnitRefused, newTaskRecord, newUnit, renderBranch } from "../shared-node/unit.mjs";
+import { openedFromReview, reworkCapRefusal, reworkRefused } from "../shared-node/rework-cap.mjs";
 import { questionCounts } from "../shared-node/needs-you.mjs";
 import { QuestionRefused, addQuestions, taskTitle, answeredQuestions, askedAgain, likelySettledQuestions, markLikelySettled, openQuestions, repeatCandidates } from "../shared-node/questions.mjs";
 import { SPIKE_SETUP_FILE, UnitConfigRefused, abandonRun, planQuestionsPathOf, readPlanQuestions, acceptConfigInUnit, pinGitConfigInUnit, answerQuestionInUnit, clearQuestionsInUnit, closeLikelySettledInUnit, reopenApprovedDoubts, settleQuestionInUnit, closeUnit, deferQuestionsInUnit, queueAtGate, takePlanQuestions, endRun, keepRun, KEPT_RUNS, keptAcceptedConfigHash, unitIsOpen } from "../shared-node/unit-files.mjs";
@@ -396,6 +397,7 @@ function runOpen(args) {
   const taskType = kind === "publish" ? "publish" : null;
   const planned = hasPlan ? planTask(planPath) : null;
   const task = planned ? planned.task : storedTask(root) || (kind === "publish" ? publishTask(readOpenUnit(root)) : "");
+  const fromReview = kind === "code" ? reviewBorn(root, planned) : null;
 
   const curated = kind === "code" ? curatedGuidance(root) : null;
   const dir = claimRun({ root, kind, taskType, task, configHash, plan: planned?.plan, guidance: curated && { mode: curated.mode, kept: curated.kept, dropped: curated.dropped } });
@@ -403,6 +405,7 @@ function runOpen(args) {
   // and stops, which is the safe side.
   if (planned?.namedUnit) writeJsonAtomic(unitPathOf(root), planned.namedUnit);
   if (curated) takeCurated(root, curated, task);
+  if (fromReview !== null) markReviewBorn(root, fromReview);
   if (kind === "publish") writeRepoLabels(dir);
   // The run moved the unit on from where a session stalled with no run: its stall is over, and a run closed with no task
   // recorded must not bring it back.
@@ -410,6 +413,24 @@ function runOpen(args) {
   // The short pb a human's ! line names from here on.
   ensureShim(root);
   return { ok: true, kind, branch, runDir: dir };
+}
+
+// Whether the code run opening on the open unit is born of a review (shared-node/rework-cap.mjs), or null with no unit open.
+// One past the cap is refused before anything is claimed: the follow-up's findings are open notes for the human.
+function reviewBorn(root, planned) {
+  const unit = readOpenUnit(root);
+  if (unit === null) return null;
+  const fromReview = openedFromReview(unit, { planTitle: planned?.plan.title });
+  if (reworkRefused(unit, fromReview)) throw new Refusal(reworkCapRefusal(Array.isArray(unit.openNotes) ? unit.openNotes.length : 0, pbCommand("run open --kind publish")));
+  return fromReview;
+}
+
+// The open unit keeps the mark until pb task end moves it onto the task's record. A unit the mark leaves as it was is not
+// written.
+function markReviewBorn(root, fromReview) {
+  const { openedFromReview: last, ...unit } = JSON.parse(readFileSync(unitPathOf(root), "utf8"));
+  if ((last === true) === fromReview) return;
+  writeJsonAtomic(unitPathOf(root), fromReview ? { ...unit, openedFromReview: true } : unit);
 }
 
 // The labels the repo has, for the pull request draft to choose from (run/task/repo-labels.json, so it ends with the run;
@@ -595,12 +616,14 @@ function publishQuestions(root) {
   const handled = (unit.questions ?? []).filter(({ answer }) => typeof answer === "string").map(({ task, ambiguity, answer, answeredBy }) => ({ task, ambiguity, answer, ...(answeredBy === "pb" ? { answeredBy } : {}) }));
   const settled = likelySettledQuestions(unit).filter(({ gate }) => gate !== "plan").length;
   const accepted = Array.isArray(unit.acceptedFindings) ? unit.acceptedFindings.map(({ task, finding, note }) => ({ task, finding, note })) : [];
-  return { ...(doubts.length === 0 ? {} : { doubts }), ...(handled.length === 0 ? {} : { handled }), ...(settled === 0 ? {} : { settled }), ...(accepted.length === 0 ? {} : { accepted }) };
+  const notes = Array.isArray(unit.openNotes) ? unit.openNotes.map(({ task, note }) => ({ task, note })) : [];
+  return { ...(doubts.length === 0 ? {} : { doubts }), ...(handled.length === 0 ? {} : { handled }), ...(settled === 0 ? {} : { settled }), ...(accepted.length === 0 ? {} : { accepted }), ...(notes.length === 0 ? {} : { notes }) };
 }
 
 // An auto pass that deferred the gate's doubts keeps them on its record: passed by the policy, not approved by a human.
-function recordDeferred(ledger, gate, doubts) {
-  return { ...ledger, gates: { ...ledger.gates, [gate]: { source: "auto", deferred: doubts } } };
+// noted: how many open notes it set down on the unit (G:task-end of a follow-up), so nothing carries them back.
+function recordDeferred(ledger, gate, doubts, noted = 0) {
+  return { ...ledger, gates: { ...ledger.gates, [gate]: { source: "auto", deferred: doubts, ...(noted > 0 ? { noted } : {}) } } };
 }
 
 // passedOn: a G:type pass on a type that was not certain keeps its confidence (and noHuman), so the report says so.
@@ -673,11 +696,11 @@ function gateEval(args) {
     if (reason === null) return repeatedAfter(contract, recordAuto(open, gate, autoBinding, typePassedOn(root, open, gate), stated), gate, root);
     if (aside !== null) {
       const doubts = [...(gateFacts(gate, root, open, contract).doubts ?? []), ...(gate === "G:scope" ? scopeDoubts(root, open) : []), ...aside.items];
-      if (doubts.length > 0) deferred = doubts;
+      if (doubts.length > 0 || aside.notes.length > 0) deferred = doubts;
     }
     if (deferred !== null) {
       reason = null;
-      return repeatedAfter(contract, recordDeferred(open, gate, deferred.map(({ autoAnswer: _pb, distinct: _own, ...doubt }) => doubt)), gate, root);
+      return repeatedAfter(contract, recordDeferred(open, gate, deferred.map(({ autoAnswer: _pb, distinct: _own, findings: _gists, ...doubt }) => doubt), aside.notes.length), gate, root);
     }
     const facts = gate === PUBLISH_GATE ? { shown: { headSha: shown.headSha, base: shown.base, target: shown.target } } : {};
     // The facts go into the stored text, so the session cannot change or misreport what the human judges by.
@@ -691,10 +714,10 @@ function gateEval(args) {
     // askedAt: the wait on the human starts here, and is no working time (the answer records when it ended).
     return { ...open, needsHuman: { gate, reason, seq: open.seq + 1, askedAt: new Date().toISOString(), question, ...facts, ...(doubts === null ? {} : { doubts }) } };
   });
-  const queuedAside = { accepted: aside?.accepted ?? [], autoReworked: deferred === null ? [] : (aside?.autoReworked ?? []) };
+  const queuedAside = { accepted: aside?.accepted ?? [], autoReworked: deferred === null ? [] : (aside?.autoReworked ?? []), notes: deferred === null ? [] : (aside?.notes ?? []) };
   if (deferred !== null) {
     queueAtGate(root, { gate, task: readLedger(path).task, doubts: deferred, ...queuedAside });
-    return { ok: true, result: "auto-pass", gate, source: "auto", deferred: deferred.length, ...acceptedCount(queuedAside) };
+    return { ok: true, result: "auto-pass", gate, source: "auto", deferred: deferred.length, ...acceptedCount(queuedAside), ...(queuedAside.notes.length > 0 ? { noted: queuedAside.notes.length } : {}) };
   }
   if (reason === null && queuedAside.accepted.length > 0) queueAtGate(root, { gate, task: readLedger(path).task, doubts: [], ...queuedAside });
   if (reason === null) return { ok: true, result: "auto-pass", gate, source: "auto", ...(stated === null ? {} : { stated }), ...acceptedCount(queuedAside), ...deferFinalChecks(root, gate, path, contract) };
@@ -3911,7 +3934,7 @@ function readUnitForRecord(root, ledger) {
   const headSha = headOf(root);
   if (headSha === null) throw new Refusal("there is no commit yet, so the task cannot end. Nothing was touched");
   const lessons = taskLessons(root);
-  return { path, unit, record: newTaskRecord({ ledger, headSha, lessons, family: taskFamily(root, ledger) }), commits: ledger.commits, humanCommits: ledger.humanCommits ?? [] };
+  return { path, unit, record: newTaskRecord({ ledger, headSha, lessons, family: taskFamily(root, ledger), fromReview: unit.openedFromReview === true }), commits: ledger.commits, humanCommits: ledger.humanCommits ?? [] };
 }
 
 // A bug fix's family as its standing scenarios return names it, so the pull request can say where else the bug was tested,
@@ -3929,6 +3952,8 @@ function appendTaskRecord(opened) {
   const last = unit.tasks.at(-1);
   if (last?.title === record.title && last?.headSha === record.headSha) return;
   unit.tasks.push(record);
+  // The run's mark (pb run open) is now its task's record.
+  delete unit.openedFromReview;
   unit.commits = [...new Set([...unit.commits, ...commits])];
   if (humanCommits.length > 0) unit.humanCommits = [...new Set([...(unit.humanCommits ?? []), ...humanCommits])];
   writeJsonAtomic(path, unit);

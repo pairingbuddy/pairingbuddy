@@ -24,6 +24,7 @@ import { targetBranch, unitHasLensRecords, handResolved, rewrittenBranch } from 
 import { headOf } from "./checkpoint.mjs";
 import { publishQuestionCount, publishQuestions, taskTitle } from "./questions.mjs";
 import { settledLine } from "./needs-you.mjs";
+import { followUpAtCap, openNotes } from "./rework-cap.mjs";
 import { parsePlan } from "./plan.mjs";
 import { pendingProposals } from "./human-wait.mjs";
 import { PrLintConfigRefused } from "./pr-lint.mjs";
@@ -296,6 +297,7 @@ const PLAIN_WHYS = [
   [/^a pull request refresh is approved by a human/, "Updating a pull request always asks you."],
   [/^no lens record yet for the safety net/, "Not every task has had its safety-net review."],
   [/^questions for you are open/, "Doubts were set aside for you while the run went on."],
+  [/^the unit's follow-up rework left open notes/, "The unit had its one follow-up rework, so what its review found was set down as open notes for you, not reworked again. Approve to publish with them, or tell the session what to rework."],
   [/^a config change waits for your answer/, (reason) => `The session proposed a config change while the run went on, which waits for your answer: ${reason.replace(/^a config change waits for your answer: /, "")}.`],
 ];
 
@@ -359,9 +361,12 @@ const handledLine = ({ task, ambiguity, answer, answeredBy }) => `Answered by ${
 // The unfixed findings the triage accepted with a note (a local quality point, or a repeat of a fixed one): never asked,
 // but listed here, so the human sees every finding before the pull request goes out.
 const acceptedLine = ({ task, finding, note }) => `Accepted without asking${task ? ` (${task})` : ""}: ${doubtText(finding)}: ${doubtText(note)}`;
-const handledLines = ({ handled, settled, accepted } = {}, fullAt) => [
+// The open notes a follow-up's review left (shared-node/rework-cap.mjs): never reworked on their own, listed for the human.
+const noteLine = ({ task, note }) => `Open note${task ? ` (${task})` : ""}: ${doubtText(note)}`;
+const handledLines = ({ handled, settled, accepted, notes } = {}, fullAt) => [
   ...(Array.isArray(handled) && handled.length > 0 ? folded(handled.map(handledLine), MAX_DOUBTS, fullAt) : []),
   ...(Array.isArray(accepted) && accepted.length > 0 ? folded(accepted.map(acceptedLine), MAX_DOUBTS, fullAt) : []),
+  ...(Array.isArray(notes) && notes.length > 0 ? folded(notes.map(noteLine), MAX_DOUBTS, fullAt) : []),
   ...(Number.isInteger(settled) && settled > 0 ? [settledLine(settled)] : []),
 ];
 
@@ -642,11 +647,11 @@ export function triageUnfixed(dir, ledger, contract) {
 }
 
 // An auto pass of G:task-end that queued the review's unfixed problems on the unit's questions (a question from the final
-// review is on its deferred list): they are queued already, so nothing carries them again. An older pb's pass that
-// deferred only doubts left them, and they are still carried.
+// review is on its deferred list), or set them down as open notes (noted, at the rework cap): they are queued already, so
+// nothing carries them again. An older pb's pass that deferred only doubts left them, and they are still carried.
 export const reviewQueuedAtTaskEnd = (ledger) => {
-  const deferred = ledger.gates?.["G:task-end"]?.deferred;
-  return Array.isArray(deferred) && deferred.some(({ step }) => step === "the final review");
+  const { deferred, noted } = ledger.gates?.["G:task-end"] ?? {};
+  return (Array.isArray(deferred) && deferred.some(({ step }) => step === "the final review")) || (Number.isInteger(noted) && noted > 0);
 };
 
 // The unit question a ticked task's unfixed review problems become (pb status carries them; the question recovery rebuilds it).
@@ -969,11 +974,11 @@ function reviewItems(root, ledger, contract) {
   if (report !== null && report !== UNREADABLE) {
     const { survivors = [], gaps = [], uncovered = [], unrefuted = [] } = report;
     const decide = survivors.filter((finding) => finding?.class === "decide");
-    if (decide.length > 0) items.push({ step: "a reviewer", ambiguity: `A finding only you can decide survived the review: ${decide.map(findingGist).join("; ")}. Should it be reworked?`, options: REWORK_OPTIONS });
+    if (decide.length > 0) items.push({ step: "a reviewer", ambiguity: `A finding only you can decide survived the review: ${decide.map(findingGist).join("; ")}. Should it be reworked?`, options: REWORK_OPTIONS, findings: decide.map(findingGist) });
     if (gaps.length > 0) items.push({ step: "a reviewer", ambiguity: `The review found ${counted(gaps.length, "coverage gap")}. Should the missing tests be written?`, options: ["Write them in this unit", "Leave them as they are"] });
     if (uncovered.length > 0) items.push({ step: "a reviewer", ambiguity: `The review did not cover: ${uncovered.join(", ")}. Check that part by hand, or have it reviewed again?`, options: ["Review it again in this unit", "I checked it myself"] });
     const high = unrefuted.filter((finding) => finding?.severity === "high");
-    if (high.length > 0) items.push({ step: "a reviewer", ambiguity: `A high-severity finding was past the refuter cap, so no one checked it: ${high.map(findingGist).join("; ")}. Should it be reworked?`, options: REWORK_OPTIONS });
+    if (high.length > 0) items.push({ step: "a reviewer", ambiguity: `A high-severity finding was past the refuter cap, so no one checked it: ${high.map(findingGist).join("; ")}. Should it be reworked?`, options: REWORK_OPTIONS, findings: high.map(findingGist) });
   }
   return items;
 }
@@ -992,6 +997,7 @@ export function losingDoubts(losing, reworkedOnce, title) {
       ambiguity: `${title} left a problem that can lose your work: ${gist}. ${first ? "pb reworks it once on its own." : "pb's own rework did not fix it."} Should it be reworked?`,
       options: REWORK_OPTIONS,
       distinct: true,
+      findings: [gist],
       ...(first ? { autoAnswer: AUTO_REWORK_ANSWER } : {}),
     });
   }
@@ -1006,7 +1012,7 @@ function taskEndItems(root, ledger, contract, unit) {
   const reworkedOnce = new Set(Array.isArray(unit?.autoReworked) ? unit.autoReworked : []);
   const rest = queued.filter((finding) => !losesWorkFinding(finding));
   const items = [];
-  if (rest.length > 0) items.push({ ...carriedReviewDoubt(ledger, rest), distinct: true });
+  if (rest.length > 0) items.push({ ...carriedReviewDoubt(ledger, rest), distinct: true, findings: rest.map(findingGist) });
   const losing = losingDoubts(queued.filter(losesWorkFinding), reworkedOnce, title);
   items.push(...losing.items);
   const autoReworked = losing.autoReworked;
@@ -1018,15 +1024,19 @@ function taskEndItems(root, ledger, contract, unit) {
 }
 
 // Under auto with a unit open, a continue gate (or G:scope) that would ask sets every decision aside on the unit's
-// questions and passes, unless pb itself is stuck (hardStop). Returns { items, accepted, autoReworked } (items beyond the
-// reviewers' own doubts and the scope lens's, which the caller adds), or null when the gate asks as before.
+// questions and passes, unless pb itself is stuck (hardStop). Returns { items, accepted, autoReworked, notes } (items
+// beyond the reviewers' own doubts and the scope lens's, which the caller adds), or null when the gate asks as before.
+// G:task-end of a unit's follow-up (shared-node/rework-cap.mjs) sets what its review left down as open notes instead:
+// a question could be settled as yet another rework, a note only goes to the human at G:publish.
 export function deferredAtGate(contract, ledger, gate, root, unit) {
   if (ledger.policy?.mode !== "auto" || NEVER_DEFERS.includes(gate.name)) return null;
   if (gate.class !== "continue" && gate.name !== SCOPE_GATE) return null;
   if (hardStop(contract, ledger, root) !== null) return null;
   const review = reviewItems(root, ledger, contract);
   const own = gate.name === TASK_END_GATE ? taskEndItems(root, ledger, contract, unit) : { items: [], accepted: [], autoReworked: [] };
-  return { items: [...review, ...own.items], accepted: own.accepted, autoReworked: own.autoReworked };
+  const items = [...review, ...own.items];
+  if (gate.name === TASK_END_GATE && followUpAtCap(unit)) return { items: [], accepted: own.accepted, autoReworked: [], notes: openNotes(items, ledger.task) };
+  return { items, accepted: own.accepted, autoReworked: own.autoReworked, notes: [] };
 }
 
 // ---------- G:publish ----------
@@ -1102,7 +1112,7 @@ function proposalsReason(root) {
   return `a config change waits for your answer: ${each}`;
 }
 
-export const autoPublishPasses = (ledger, root) => !isRefreshRun(ledger) && ledger.policy.mode === "auto" && publishLint(root).status === "ok" && draftUnfixedReason(root, ledger) === null && unitHasLensRecords(readUnit(root)) && publishQuestionCount(readUnit(root)) === 0 && handDoneTasks(root).length === 0 && handResolved(readUnit(root)) === null && rewrittenBranch(readUnit(root)) === null && proposalsReason(root) === null;
+export const autoPublishPasses = (ledger, root) => !isRefreshRun(ledger) && ledger.policy.mode === "auto" && publishLint(root).status === "ok" && draftUnfixedReason(root, ledger) === null && unitHasLensRecords(readUnit(root)) && publishQuestionCount(readUnit(root)) === 0 && openNotesReason(ledger, root) === null && handDoneTasks(root).length === 0 && handResolved(readUnit(root)) === null && rewrittenBranch(readUnit(root)) === null && proposalsReason(root) === null;
 
 
 // The doubts auto passes deferred to the unit (questions.mjs): G:publish asks them all, under any policy, before anything goes out.
@@ -1112,6 +1122,14 @@ function questionsReason(ledger, root) {
   return count === 0 ? null : `questions for you are open: ${count}`;
 }
 
+// The open notes a follow-up's review left on the unit (shared-node/rework-cap.mjs): G:publish never passes on its own over
+// them, so the human sees each before the pull request goes out, and can still ask for another rework.
+function openNotesReason(ledger, root) {
+  if (isRefreshRun(ledger)) return null;
+  const notes = readUnit(root)?.openNotes;
+  return Array.isArray(notes) && notes.length > 0 ? `the unit's follow-up rework left open notes: ${notes.length}` : null;
+}
+
 // The unit's questions as the doubts G:publish shows and its record keeps, each with the task that raised it.
 // A probably settled one is not asked one by one: G:publish counts them in one line (settledLine).
 export const unitQuestionDoubts = (root) => publishQuestions(readUnit(root)).filter((question) => question.likelySettled !== true).map(({ step, ambiguity, task }) => ({ step, ambiguity, ...(typeof task === "string" && task !== "" ? { task } : {}) }));
@@ -1119,7 +1137,7 @@ export const unitQuestionDoubts = (root) => publishQuestions(readUnit(root)).fil
 // Why the publish gate asks whatever the policy says, or null. Under auto it passes once autoPublishPasses holds; any other policy is left to policyReason.
 function publishReason(ledger, root, voided) {
   if (voided === null && autoPublishPasses(ledger, root)) return null;
-  return voided ?? lintReason(root) ?? draftUnfixedReason(root, ledger) ?? questionsReason(ledger, root) ?? proposalsReason(root) ?? handDoneReason(root) ?? (isRefreshRun(ledger) ? null : handResolved(readUnit(root)) ?? rewrittenBranch(readUnit(root))) ?? (isRefreshRun(ledger) ? "a pull request refresh is approved by a human" : null) ?? (ledger.policy.mode === "auto" ? "no lens record yet for the safety net" : null);
+  return voided ?? lintReason(root) ?? draftUnfixedReason(root, ledger) ?? questionsReason(ledger, root) ?? openNotesReason(ledger, root) ?? proposalsReason(root) ?? handDoneReason(root) ?? (isRefreshRun(ledger) ? null : handResolved(readUnit(root)) ?? rewrittenBranch(readUnit(root))) ?? (isRefreshRun(ledger) ? "a pull request refresh is approved by a human" : null) ?? (ledger.policy.mode === "auto" ? "no lens record yet for the safety net" : null);
 }
 
 const publishRecord = (ledger) => (Object.hasOwn(ledger.gates, PUBLISH_GATE) ? ledger.gates[PUBLISH_GATE] : undefined);

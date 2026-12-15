@@ -456,6 +456,25 @@ describe("auto-publish-gate-pass", () => {
     assert.equal(Object.hasOwn(repo.ledger().gates, GATE), false, "no auto-pass is recorded");
   });
 
+  // Rework cap: the follow-up's review left open notes, so the unit goes to the human at G:publish with each one listed.
+  test("open notes on the unit make G:publish ask under auto, with every note listed", () => {
+    const { repo, recorded } = publishRepo({ mode: "auto" });
+    seedTaskLensRecord(repo, recorded);
+    const openNotes = [
+      { gate: "G:task-end", task: "Rework 2 in T1: keep the branch", note: "the warning names the wrong file (hooks/plan-record.mjs:40)" },
+      { gate: "G:task-end", task: "Rework 2 in T1: keep the branch", note: "a test reads file modes (tests/js/guard.test.mjs:12)" },
+    ];
+    changeUnit(repo, { openNotes });
+
+    const asked = evalGate(repo);
+
+    assert.equal(asked.result, "needs-human");
+    assert.equal(asked.reason, "the unit's follow-up rework left open notes: 2");
+    assert.match(asked.question.question, /Open note \(Rework 2 in T1: keep the branch\): the warning names the wrong file \(hooks\/plan-record\.mjs:40\)/);
+    assert.match(asked.question.question, /Open note \(Rework 2 in T1: keep the branch\): a test reads file modes/);
+    assert.equal(Object.hasOwn(repo.ledger().gates, GATE), false, "no auto-pass is recorded");
+  });
+
   // pb never reviewed a task the human recorded with pb human task done, so the auto policy hands G:publish to the human
   test("publish-gate-asks-when-a-task-was-done-by-hand", () => {
     const { repo, recorded } = publishRepo({ mode: "auto" });

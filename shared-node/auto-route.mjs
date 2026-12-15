@@ -21,6 +21,15 @@ export const AUTO_CLEARS = 3;
 // How many times the Stop hook may tell the same step on the same state before pb takes it for a loop and sets the unit aside.
 export const LOOP_LIMIT = 3;
 
+// How many follow-ups (a rework opened from a review of a rework) a unit has in a row. A task opened from a review is the
+// first of a row; past REWORKS_IN_ROW none opens on its own: the last one's findings are open notes, and the unit waits for
+// the human at G:publish (a gate, so set aside). The rule that counts the row is shared-node/rework-cap.mjs.
+export const FOLLOW_UPS = 1;
+export const REWORKS_IN_ROW = 1 + FOLLOW_UPS;
+// place: where in the row a task born of a review stands (1 for the first).
+export const reworkMayOpen = (place) => place <= REWORKS_IN_ROW;
+export const reworkIsLast = (place) => place >= REWORKS_IN_ROW;
+
 // Every stop code pb writes (shared-node/stop-codes.mjs STOP_CODES), once.
 export const STOP_ROUTES = {
   [PB_CRASH]: RETRY,

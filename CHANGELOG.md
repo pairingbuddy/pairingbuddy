@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- pb caps reworks born of a review. A rework opened from the review of a rework is a follow-up, and a unit has one in a row: the follow-up's review leaves open notes on the unit (one line each, what and where) instead of questions a rework could settle, `pb run open` refuses a task born of that review, and pb's own rework answer past the cap settles as a note. G:publish lists the notes and asks the human, who can still ask for another rework; `/pb-questions` lists them too. Nothing bounded this before: one unit went from Rework 3e to 3j over a day, each opened from the last one's review, until the human capped it by hand. The rule is pure (`shared-node/rework-cap.mjs`, its cap in `shared-node/auto-route.mjs`).
+
 - `pb human pause` stops the run at its next clean point: the running stage finishes, then no new stage starts, `pb status --action` says the run is paused, the Stop hook lets the turn end, the gate refuses a stage start, and `pb human watch` ends with `paused`. `pb human resume`, or saying go on at the prompt, lifts it. Under auto there was no way to stop short of killing the session mid-stage.
 - After a restart, a stage the earlier Claude Code process left running is dead at once and run again, instead of after 30 minutes of silence. The SessionStart hook records each session's latest process start, and a stage started before it belonged to a process that is gone (`stageGhostAt`).
 

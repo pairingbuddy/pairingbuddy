@@ -31,7 +31,7 @@ has an automatic route:
 |---|---|
 | `step-failed`, `relay-unread`, `agent-budget`, `attempt-cap`, `check-failed`, `missing-artifact`, `commit-plan-unusable`, `commit-failed`, `tests-red`, a pb crash, a dead workflow | rerun, then set aside, then tried again later |
 | `tests-not-built`, `blocked`, `pr-label-missing`, `no-selector-template` | set aside |
-| a gate waiting on the human (G:publish, the config gate, any other), an answered gate waiting for the human's line | set aside |
+| a gate waiting on the human (G:publish, its open notes from a unit's follow-up rework included, the config gate, any other), an answered gate waiting for the human's line | set aside |
 | a refusal pb handed the human a line for, a finishing verb refused on this same state | set aside |
 | the same step told on the same state `LOOP_LIMIT` (3) times by the Stop hook or `STATUS_LOOP_LIMIT` (6) by status, a state that keeps coming back in a cycle, or `CHAIN_CAP` (60) steps with no commit | set aside, then tried again later |
 | `human-stopped`, the human's stop answer at a gate, the human's pause, `gate-off`, a ledger that does not read | wait |
@@ -269,6 +269,16 @@ approval with open questions shown is the human accepting them as they are.
 - **Loss of work**: a finding that can lose the human's work is queued already answered "Rework" by pb (`answeredBy:
   pb`), so the next task boundary turns it into a rework task with no human; pb does this once per finding (its gist is
   kept in `autoReworked`), and the same finding left again waits for the human.
+- **Reworks born of a review are capped**: a task opened from the findings the task before it left (pb's own rework
+  answer, or a task the session opened with no plan while the last task's review left findings and the human said nothing
+  since) is born of a review, and a rework opened from a review of a rework is a follow-up. A unit has `FOLLOW_UPS` (1)
+  follow-up in a row (`shared-node/auto-route.mjs` owns the cap, `shared-node/rework-cap.mjs` counts the row). G:task-end
+  of the follow-up sets what its review left down as open notes on the unit (`openNotes`, one line each: what and where),
+  never as questions a rework could settle; `pb run open` refuses a task born of its review, and `pb question settle
+  --rework` of pb's own answer past the cap settles it as a note. G:publish never passes on its own over open notes: it
+  lists them, and the unit waits there for the human (a gate, so set aside), who can still ask for another rework. Live
+  case: one unit went from Rework 3e to 3j over a day, each opened from the last one's review, until the human capped it
+  by hand.
 - **The session**: the coding skill sends a `needs-human` gate through `pb status --action`, which parks the unit when
   other work can go on; it says to ask with AskUserQuestion only when nothing else can go on.
 
