@@ -1,4 +1,4 @@
-// Scenario: architecture-lens-map, fix-loop-models, attempt-cap-set-aside, rollback-without-commit, misalignment-corpus (plan-architecture). Placeholders, RED until the stage is built.
+// Scenario: architecture-lens-map, fix-loop-models, attempt-cap-set-aside, rollback-without-commit, misalignment-corpus (plan-architecture). architecture-lenses-match-map is built and passing; the other four are still placeholders, RED until built.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
