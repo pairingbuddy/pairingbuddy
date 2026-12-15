@@ -1,4 +1,4 @@
-// Scenario: architecture-lens-map, fix-loop-models, attempt-cap-set-aside, rollback-without-commit, misalignment-corpus (plan-architecture). architecture-lenses-match-map, architecture-bias-and-synth-at-opus and architecture-stage-uses-lens-attack, architecture-fix-producer-sonnet and architecture-course-checker-opus are built; the others are still placeholders, RED until built.
+// Scenario: architecture-lens-map, fix-loop-models, attempt-cap-set-aside, rollback-without-commit, misalignment-corpus (plan-architecture). architecture-lenses-match-map, architecture-bias-and-synth-at-opus and architecture-stage-uses-lens-attack, architecture-fix-producer-sonnet and architecture-course-checker-opus and architecture-past-cap-sets-aside are built; the others are still placeholders, RED until built.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
@@ -96,8 +96,38 @@ test("architecture-course-checker-opus", async () => {
   assert.deepEqual(modelsOfLabel(calls, CHECKER_LABEL), ["opus"], "one course check for the fix group, the checker at opus");
 });
 
-test("architecture-past-cap-sets-aside", () => {
-  notImplemented("architecture-past-cap-sets-aside");
+test("architecture-past-cap-sets-aside", async () => {
+  const PRODUCER = "pairingbuddy:solidify-architecture";
+  const FIX_KEY_PREFIX = "plan-architecture.fix.g1.";
+  const SET_ASIDE_NOTE = "the fix moved the architecture off course";
+  const finding = { rule: "simplicity-rule-1", severity: "medium", kind: "fix-here", title: "simplicity issue", claim: "the design has one layer too many", where: "architecture.json:simplicity.1" };
+  const lensOf = (prompt) => JSON.parse(blockOf(prompt, "lens"));
+  const findingIdOf = (prompt) => /^Finding id: (.+)$/m.exec(prompt)[1];
+  const commandsOf = (prompt) => blockOf(prompt, "commands");
+  const alwaysOffCourse = async (prompt, opts) => {
+    if (opts.agentType === "pairingbuddy:lens") return { findings: lensOf(prompt) === "simplicity" ? [finding] : [] };
+    if (opts.agentType === "pairingbuddy:refuter" && opts.label !== BIAS_LABEL) {
+      return { finding_id: findingIdOf(prompt), verdict: "survives", reason: "the attack failed", ambiguity: null, not_checked: null };
+    }
+    if (opts.agentType === "pairingbuddy:course-checker") {
+      return { finding_id: JSON.parse(blockOf(prompt, "findings"))[0].id, verdict: "wrong-direction", mistake: "other", what_went_wrong: "off course" };
+    }
+    if (opts.agentType === "pairingbuddy:runner" && commandsOf(prompt).includes("rollback --artifact")) {
+      return { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, note: SET_ASIDE_NOTE }) };
+    }
+    return standIn(prompt, opts);
+  };
+
+  const { calls, result } = await runScript(STAGE, { args: ARGS, agent: alwaysOffCourse });
+
+  const fixKeys = calls.filter(({ prompt, opts }) => opts.agentType === PRODUCER && prompt.includes(`Return pb_key exactly as: ${FIX_KEY_PREFIX}`)).length;
+  assert.equal(fixKeys, 5, "the fix is tried up to the cap of 5 attempts and no more");
+  assert.equal(result.lensAttack.capped, true, "past the cap the work is set aside");
+  assert.ok(result.lensAttack.lessons.includes(SET_ASIDE_NOTE), "the set-aside carries pb's note");
+  assert.equal(result.stopReason ?? null, null, "the cap never stops the run");
+  const commands = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:runner").map(({ prompt }) => commandsOf(prompt)).join("\n");
+  assert.ok(!commands.includes("stage stop"), "no stage stop runs");
+  assert.ok(commands.includes("stage finish"), "the stage goes on to finish");
 });
 
 test("architecture-bad-verdict-rollback-artifact", () => {
