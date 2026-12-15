@@ -152,6 +152,10 @@ test("requirements-bad-verdict-rollback-artifact", async () => {
   assert.ok(!commands.some((text) => /rollback (?!--artifact)/.test(text)), "no commit-based rollback runs");
 });
 
-test("requirements-misalignment-gets-corpus", () => {
-  notImplemented("requirements-misalignment-gets-corpus");
+test("requirements-misalignment-gets-corpus", async () => {
+  const { calls } = await runScript(STAGE, { args: ARGS, agent: standIn });
+
+  const misalignment = calls.find(({ prompt, opts }) => opts.agentType === "pairingbuddy:lens" && JSON.parse(blockOf(prompt, "lens")) === "corpus-misalignment");
+  const corpusLines = blockOf(misalignment.prompt, "corpus").split("\n").map((line) => JSON.parse(line));
+  assert.deepEqual(corpusLines, CORPUS, "the corpus-misalignment lens prompt lists the corpus paths the stage snapshotted");
 });
