@@ -36,8 +36,13 @@ test("plan-tracers lens list is the five D8 lenses in contracts/lenses.json", ()
   assert.deepEqual(ROW.lenses.map(({ name }) => name), D8_LENSES);
 });
 
-test("plan-tracers lens models run every lens at sonnet and the synthesizer at opus", () => {
-  throw new Error("not implemented: plan-tracers lens models");
+test("plan-tracers lens models run every lens at sonnet and the synthesizer at opus", async () => {
+  const { calls } = await runScript(STAGE, { args: ARGS, agent: standIn });
+
+  const lensModels = lensCallsOf(calls).map(({ opts }) => opts.model);
+  const synthCalls = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:synthesizer");
+  assert.deepEqual(lensModels, D8_LENSES.map(() => "sonnet"), "every lens runs at sonnet");
+  assert.deepEqual(synthCalls.map(({ opts }) => opts.model), ["opus"], "one synthesizer runs at opus");
 });
 
 test("plan-tracers caps use refute level one, maxRefuters 10 and maxFindingsPerLens 10", () => {
