@@ -187,6 +187,7 @@ JS_TEST_FILES = [
     "tests/js/pb-stage.test.mjs",
     "tests/js/pb-task-end.test.mjs",
     "tests/js/pb-test.test.mjs",
+    "tests/js/process-tree.test.mjs",
     "tests/js/plain-names.test.mjs",
     "tests/js/plan-boxes-safeguards.test.mjs",
     "tests/js/plan-parse.test.mjs",

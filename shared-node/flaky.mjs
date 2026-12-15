@@ -6,6 +6,10 @@
 
 const failedRun = ({ exitCode, timedOut }) => exitCode !== 0 || timedOut === true;
 
+// Whether a run is run once more before pb believes it: one that failed and finished. A run stopped at its limit is not:
+// a hang hangs again, and a second run doubled the wait (2026-12-16).
+export const runsAgain = (run) => failedRun(run) && run.timedOut !== true;
+
 // What a failing run names: its failure lines, or its runner when it names none (it timed out, or its output is not read).
 const named = (run) => ((run.failures ?? []).length > 0 ? run.failures : run.timedOut ? [`runner ${run.runner} timed out`] : []);
 

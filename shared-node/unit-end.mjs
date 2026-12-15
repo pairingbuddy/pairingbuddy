@@ -12,6 +12,7 @@ import { remainingFiles } from "./checkpoint.mjs";
 import { conflictPublishHold, publishVoidReason } from "./gates.mjs";
 import { unitPlanStep, unitPlanTasks } from "./next-unit.mjs";
 import { answeredQuestions } from "./questions.mjs";
+import { timedOutText } from "./test-run.mjs";
 import { pbCommand } from "./verbs.mjs";
 
 const gitOr = (root, args) => {
@@ -57,28 +58,32 @@ export function suiteAtHead(unit, runSuite, head) {
 // A suite record's failing runs: a unit record keeps them (failing), a ledger's full run keeps every run (runs).
 export function failingOf(suite) {
   if (Array.isArray(suite?.failing)) return suite.failing;
-  return (suite?.runs ?? []).filter((run) => run.exitCode !== 0 || run.timedOut).map((run) => ({ runner: run.runner, exitCode: run.exitCode ?? null, timedOut: run.timedOut === true, durationMs: run.durationMs ?? null, failures: run.failures ?? [], excerpt: String(run.excerpt ?? "").slice(-1500) }));
+  return (suite?.runs ?? []).filter((run) => run.exitCode !== 0 || run.timedOut).map((run) => ({ runner: run.runner, exitCode: run.exitCode ?? null, timedOut: run.timedOut === true, ...(run.limitSeconds === undefined ? {} : { limitSeconds: run.limitSeconds }), durationMs: run.durationMs ?? null, failures: run.failures ?? [], excerpt: String(run.excerpt ?? "").slice(-1500) }));
 }
 
-// Every failing run was stopped at its limit: the suite did not finish, which is a limit to raise, not code to change.
+// Every failing run was stopped at its limit: the suite did not finish, a hang on the code or a limit too low.
 export const onlyTimedOut = (failing) => failing.length > 0 && failing.every((run) => run.timedOut === true);
 
 const FAILURES_NAMED = 10;
 export function failingText(failing) {
   return failing.map((run) => {
-    if (run.timedOut) return `runner ${run.runner} was stopped at its limit after ${Math.round((run.durationMs ?? 0) / 1000)}s`;
+    if (run.timedOut) return `runner ${run.runner} ${timedOutText(run)}`;
     const tests = (run.failures ?? []).slice(0, FAILURES_NAMED);
     return `runner ${run.runner} exited ${run.exitCode}${tests.length > 0 ? `, failing ${tests.join(", ")}${(run.failures ?? []).length > FAILURES_NAMED ? " and more" : ""}` : ""}`;
   }).join("; ");
 }
 
-// The full suite failed at HEAD with code to change: { head, failing } for the task that makes it pass, else null.
+// The full suite failed at HEAD: { head, failing } for the task that makes it pass, else null. A runner stopped at its
+// limit is a red suite like any: most often it hung on the code (2026-12-16), and the task says how to raise the limit
+// when the runner only needs longer.
 export function failedSuiteNeedingTask(unit, runSuite, head) {
   const suite = suiteAtHead(unit, runSuite, head);
   if (suite === null || suite.passed === true) return null;
-  const failing = failingOf(suite);
-  return onlyTimedOut(failing) ? null : { head, failing };
+  return { head, failing: failingOf(suite) };
 }
+
+// The pb config propose line that raises a runner's limit, for a run stopped at it: twice how long it ran.
+export const higherLimitCommand = (run) => pbCommand(`config propose test-config.json runners.${run.runner}.timeout_seconds ${Math.max(60, Math.round((run.durationMs ?? 0) / 1000) * 2)} --reason 'the full suite needs longer than ${Math.round((run.durationMs ?? 0) / 1000)}s'`);
 
 const MEND_TITLE = /^Mend (\d+) in /;
 
@@ -93,6 +98,7 @@ export function mendTask(unitName, k, { head, failing }) {
     "  **Goal:** Make the full suite pass at HEAD again. It failed there after the unit's tasks were done, so the unit cannot be published until it passes.",
     "",
     `  **What failed:** ${failingText(failing)}.`,
+    ...failing.filter((run) => run.timedOut).map((run) => `\n  **Runner ${run.runner} did not finish:** a test that hangs on the changed code is the usual cause; mend that. Only if it passes when given longer, propose a higher limit with ${higherLimitCommand(run)} and show the human the line it gives them.`),
     ...(excerpt === "" ? [] : ["", "  **Its output (the end):**", "", excerpt]),
     "",
     "  **Acceptance criteria:**",
@@ -318,12 +324,10 @@ export function unitEndRoute(root, ledger) {
   const suite = head === null ? null : suiteAtHead(unit, ledger.tests?.full, head);
   if (suite !== null && suite.passed !== true) {
     const failing = failingOf(suite);
-    if (onlyTimedOut(failing)) {
-      const [run] = failing;
-      const seconds = Math.max(60, Math.round((run.durationMs ?? 0) / 1000) * 2);
-      return `The full suite at HEAD ${short(head)} did not finish: ${failingText(failing)}. That is a limit, not the code. Propose a higher limit with ${pbCommand(`config propose test-config.json runners.${run.runner}.timeout_seconds ${seconds} --reason 'the full suite needs longer than ${Math.round((run.durationMs ?? 0) / 1000)}s'`)}, show the human the line it gives them to apply, and once they have, run ${pbCommand("test --full")}, then ${pbCommand("status --action")} again.`;
-    }
     if (planNext !== null) return `The full suite failed at HEAD ${short(head)}: ${failingText(failing)}. Run ${planNext}: it adds a task to the unit that makes the suite pass, ends this publish run and names that task; open its run as it says.`;
+    if (onlyTimedOut(failing)) {
+      return `The full suite at HEAD ${short(head)} did not finish: ${failingText(failing)}. A test that hangs on the code is the usual cause: find and mend it, then run ${pbCommand("test --full")}. Only if the suite passes when given longer, propose a higher limit with ${higherLimitCommand(failing[0])}, show the human the line it gives them to apply, and once they have, run ${pbCommand("test --full")}, then ${pbCommand("status --action")} again.`;
+    }
   }
   let stale = null;
   try {

@@ -111,7 +111,7 @@ test("a [HUMAN] task added to the unit's plan during the publish run is the huma
 
 const failedAt = (head, { timedOut = false } = {}) => ({
   passed: false, head,
-  failing: [{ runner: "fake", exitCode: timedOut ? null : 1, timedOut, durationMs: 1000, failures: timedOut ? [] : ["tests/x.mjs::breaks"], excerpt: timedOut ? "" : "not ok 1 breaks" }],
+  failing: [{ runner: "fake", exitCode: timedOut ? null : 1, timedOut, ...(timedOut ? { limitSeconds: 900 } : {}), durationMs: 1000, failures: timedOut ? [] : ["tests/x.mjs::breaks"], excerpt: timedOut ? "" : "not ok 1 breaks" }],
 });
 
 test("a full suite that failed at HEAD after a base merge: status names plan next, which adds a task to make it pass and runs it", () => {
@@ -125,14 +125,18 @@ test("a full suite that failed at HEAD after a base merge: status names plan nex
   assert.match(plan, /tests\/x\.mjs::breaks/, "the task names what failed");
 });
 
-test("a full suite stopped at its runner's limit is a limit for the human to raise, not a task", () => {
+// A runner that hung on broken code after a base merge ran 23 minutes (2026-12-16): a suite stopped at its limit is a red
+// suite like any, and the task that mends it names the runner, its limit, and the way to raise it if it only needs longer.
+test("a full suite stopped at its runner's limit is routed like any red suite: a task names the runner and its limit", () => {
   const { repo } = idlePublishRun();
   changeUnit(repo, { rebaseSuite: failedAt(headOf(repo.dir), { timedOut: true }) });
   const action = statusAction(repo);
-  assert.match(action, /timeout_seconds/, action);
-  assert.match(action, /config propose/, action);
+  assert.match(action, /plan next/, action);
   assert.doesNotMatch(action, PUBLISH_NAMED, action);
-  assert.doesNotMatch(readFileSync(planFile(repo), "utf8"), /Mend 1/);
+  assertTaskNext(repo, /^Mend 1 in Export: the full suite fails at HEAD [0-9a-f]{7}/);
+  const plan = readFileSync(planFile(repo), "utf8");
+  assert.match(plan, /runner fake timed out: pb stopped it at its 900s limit \(timeout_seconds\)/, plan);
+  assert.match(plan, /config propose test-config\.json runners\.fake\.timeout_seconds/, plan);
 });
 
 // ---------- the base moved ----------
