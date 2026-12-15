@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 
 import { blockOf, runScript } from "./harness.mjs";
+import { fixAttemptRound } from "../../shared-node/keys.mjs";
 import { buildLabel } from "../../shared-node/labels.mjs";
 
 const STAGE = fileURLToPath(new URL("../../workflows/plan-architecture.js", import.meta.url));
@@ -53,8 +54,25 @@ test("architecture-stage-uses-lens-attack", async () => {
   assert.ok(logs.includes("lens enforcement trimmed 2 finding(s) past its cap"), "a lens keeps at most 10 findings");
 });
 
-test("architecture-fix-producer-sonnet", () => {
-  notImplemented("architecture-fix-producer-sonnet");
+test("architecture-fix-producer-sonnet", async () => {
+  const FIX_LABEL = buildLabel({ stage: "plan-architecture", phase: null, role: "fix", item: "g1", round: fixAttemptRound(1) });
+  const finding = { rule: "simplicity-rule-1", severity: "medium", kind: "fix-here", title: "simplicity issue", claim: "the design has one layer too many", where: "architecture.json:simplicity.1" };
+  const lensOf = (prompt) => JSON.parse(blockOf(prompt, "lens"));
+  const findingIdOf = (prompt) => /^Finding id: (.+)$/m.exec(prompt)[1];
+  const survivingFinding = async (prompt, opts) => {
+    if (opts.agentType === "pairingbuddy:lens") {
+      const findings = lensOf(prompt) === "simplicity" ? [finding] : [];
+      return { findings };
+    }
+    if (opts.agentType === "pairingbuddy:refuter" && opts.label !== BIAS_LABEL) {
+      return { finding_id: findingIdOf(prompt), verdict: "survives", reason: "the attack failed", ambiguity: null, not_checked: null };
+    }
+    return standIn(prompt, opts);
+  };
+
+  const { calls } = await runScript(STAGE, { args: ARGS, agent: survivingFinding });
+
+  assert.deepEqual(modelsOfLabel(calls, FIX_LABEL), ["sonnet"], "one fix pass for the surviving finding, the producer at sonnet");
 });
 
 test("architecture-course-checker-opus", () => {
