@@ -15,17 +15,25 @@ const D8_LENSES = ["slice-thinness", "ordering", "pr-unit-fit", "dependency-trut
 
 // The runner relays a corpus snapshot, the lens answers with no findings, every other call answers {}.
 const relayed = { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, paths: ["CLAUDE.md", "docs/guide.md"] }) };
-const standIn = async (_prompt, { agentType }) => (agentType === "pairingbuddy:lens" ? { findings: [] } : agentType === "pairingbuddy:runner" ? relayed : {});
+const standIn = async (_prompt, { agentType }) => {
+  if (agentType === "pairingbuddy:lens") return { findings: [] };
+  if (agentType === "pairingbuddy:runner") return relayed;
+  return {};
+};
 
 const lensCallsOf = (calls) => calls.filter(({ opts }) => opts.agentType === "pairingbuddy:lens");
-const slugOfCall = ({ opts }) => /\.lens\.([^.]+)\.r\d+\.a\d+$/.exec(opts.schema.properties.pb_key.enum[0])[1];
+// A label reads "pb1 <stage> <phase> <role> <item> r<round>"; the item is the lens name.
+const slugOfCall = ({ opts }) => opts.label.split(" ")[4];
 
 test("plan-tracers lens list runs exactly the five lenses of the plan-tracers row", async () => {
   const { calls } = await runScript(STAGE, { args: ARGS, agent: standIn });
 
   const slugs = lensCallsOf(calls).map(slugOfCall);
   assert.deepEqual(slugs, D8_LENSES.map(lensSlug), "the stage runs the five D8 lenses, in order");
-  assert.deepEqual(ROW.lenses.map(({ name }) => name), D8_LENSES, "contracts/lenses.json names the same five lenses");
+});
+
+test("plan-tracers lens list is the five D8 lenses in contracts/lenses.json", () => {
+  assert.deepEqual(ROW.lenses.map(({ name }) => name), D8_LENSES);
 });
 
 test("plan-tracers lens models run every lens at sonnet and the synthesizer at opus", () => {
