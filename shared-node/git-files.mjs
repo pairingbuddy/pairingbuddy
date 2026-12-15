@@ -108,3 +108,58 @@ export function configValue(gitDir, section, subsection, key) {
 
 // remote.<name>.pushurl, else remote.<name>.url, or null when the remote has neither.
 export const remoteUrl = (gitDir, name) => configValue(gitDir, "remote", name, "pushurl") ?? configValue(gitDir, "remote", name, "url");
+
+// ---------- HEAD without a git process ----------
+
+const HASH = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
+// git's own variables that move the repo away from where the folder says it is: the files then cannot be trusted.
+const REPO_ENV = ["GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR"];
+
+// The repo whose top is root, with refs as plain files and nothing in the environment moving it; null otherwise.
+function plainRepoAt(root) {
+  if (REPO_ENV.some((name) => process.env[name] !== undefined)) return null;
+  const repo = findRepo(resolve(root));
+  if (repo === null || repo.top !== resolve(root) || !refsAreFiles(repo.gitDir)) return null;
+  return repo;
+}
+
+// The commit a branch ref names: its loose file, else its line in packed-refs, else null for a branch with no commit
+// yet. undefined when the files are not plain (a symbolic ref, a broken file), so the caller asks git.
+function branchCommit(common, ref) {
+  const loose = readText(join(common, ref));
+  if (loose !== null) {
+    const sha = loose.trim();
+    return HASH.test(sha) ? sha : undefined;
+  }
+  for (const line of (readText(join(common, "packed-refs")) ?? "").split("\n")) {
+    const entry = /^([0-9a-f]{40}(?:[0-9a-f]{24})?) (refs\/\S+)$/.exec(line.trim());
+    if (entry !== null && entry[2] === ref) return entry[1];
+  }
+  return null;
+}
+
+// What `git symbolic-ref -q HEAD` and `git rev-parse -q --verify HEAD` say at root, read from the files: the branch (null
+// when detached) and the commit (null when the branch has none yet). null when the files cannot say for sure, and the
+// caller then asks git.
+export function headFromFiles(root) {
+  const repo = plainRepoAt(root);
+  if (repo === null) return null;
+  const head = (readText(join(repo.gitDir, "HEAD")) ?? "").trim();
+  if (HASH.test(head)) return { branch: null, sha: head };
+  const ref = /^ref:\s*(refs\/heads\/\S+)$/.exec(head);
+  if (ref === null || ref[1].endsWith("/.invalid")) return null;
+  const sha = branchCommit(commonDirectory(repo.gitDir), ref[1]);
+  return sha === undefined ? null : { branch: ref[1].slice("refs/heads/".length), sha };
+}
+
+// What `git symbolic-ref --quiet refs/remotes/<remote>/HEAD` names, read from the file: the remote's default branch, or
+// null when there is no such file. null as a whole when the files cannot say for sure.
+export function remoteHeadFromFiles(root, remote) {
+  if (!/^[A-Za-z0-9][\w.-]*$/.test(remote)) return null;
+  const repo = plainRepoAt(root);
+  if (repo === null) return null;
+  const text = readText(join(commonDirectory(repo.gitDir), "refs", "remotes", remote, "HEAD"));
+  if (text === null) return { branch: null };
+  const target = new RegExp(`^ref:\\s*refs/remotes/${remote.replace(/\./g, "\\.")}/(\\S+)$`).exec(text.trim());
+  return target === null ? null : { branch: target[1] };
+}

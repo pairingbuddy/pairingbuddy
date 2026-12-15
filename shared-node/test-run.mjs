@@ -195,13 +195,33 @@ function suitePaths(runner, filePattern, root) {
   return files.length > 0 ? files : [runner.testDirectory];
 }
 
+// The tiers of a whole-suite run. "full" is the suite a task ends and a unit publishes on (pb test --full, the baseline,
+// the mend and rebase runs); "step" is the suite pb runs at every step's commit. They differ only by each runner's
+// full_env, set on the full tier alone, so a project can keep its slowest tests out of the step suite. Full is the
+// default: a caller that forgets the tier runs more, never less.
+export const SUITE_TIERS = Object.freeze(["full", "step"]);
+
+// A runner's full_env: an object of variable names to string values, or none.
+function fullEnvOf(id, runner) {
+  const env = runner.full_env;
+  if (env === undefined) return undefined;
+  const isMap = env !== null && typeof env === "object" && !Array.isArray(env);
+  if (!isMap || !Object.entries(env).every(([name, value]) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) && typeof value === "string")) {
+    throw new TestRunRefused(`runner ${id} needs full_env to be an object of variable names to string values`);
+  }
+  return { ...env };
+}
+
 // Every configured runner, so the evidence for the whole suite covers the whole suite. root: where the run's files are,
-// for a runner that is given its test files by name.
-export function fullSuitePlans(config, root) {
+// for a runner that is given its test files by name. tier: one of SUITE_TIERS.
+export function fullSuitePlans(config, root, tier = "full") {
+  if (!SUITE_TIERS.includes(tier)) throw new TestRunRefused(`a whole-suite run needs a tier of ${SUITE_TIERS.join(" or ")}, got ${JSON.stringify(tier)}`);
   checkedRunner(config, config?.default_runner);
   const tests = Object.keys(config.runners).map((id) => {
     const runner = checkedRunner(config, id);
-    return planFor(runner, suitePaths(runner, config.runners[id].file_pattern, root));
+    const plan = planFor(runner, suitePaths(runner, config.runners[id].file_pattern, root));
+    const env = fullEnvOf(id, config.runners[id]);
+    return tier === "full" && env !== undefined ? { ...plan, env } : plan;
   });
   return [...tests, ...lintPlans(config)];
 }
@@ -450,11 +470,13 @@ function failureScanner() {
   };
 }
 
-function killGroup(pid) {
+// A group that is gone (ESRCH), or that macOS will not signal because its leader is already gone (EPERM), has nothing
+// left to stop: neither may crash the signal handler that stops it, or the job's result is lost.
+export function killGroup(pid, kill = process.kill.bind(process)) {
   try {
-    process.kill(-pid, "SIGKILL");
+    kill(-pid, "SIGKILL");
   } catch (e) {
-    if (e.code !== "ESRCH") throw e;
+    if (e.code !== "ESRCH" && e.code !== "EPERM") throw e;
   }
 }
 
@@ -469,11 +491,12 @@ function forwardSignals(pid) {
   };
 }
 
-export function runPlan({ runner, argv, timeoutMs: limit }, cwd) {
+export function runPlan({ runner, argv, timeoutMs: limit, env: planEnv }, cwd) {
   return new Promise((resolve, reject) => {
     const started = Date.now();
-    // The suite runs as it would at a prompt: none of pb's own settings reach it (shared-node/child-env.mjs).
-    const env = projectEnv();
+    // The suite runs as it would at a prompt: none of pb's own settings reach it (shared-node/child-env.mjs). A full run
+    // adds the runner's full_env, which can never set one of pb's own either.
+    const env = projectEnv({ ...process.env, ...(planEnv ?? {}) });
     const child = spawn(argv[0], argv.slice(1), { cwd, env, shell: false, detached: true, stdio: ["ignore", "pipe", "pipe"] });
     const tail = outputTail();
     const scanner = failureScanner();

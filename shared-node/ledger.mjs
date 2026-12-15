@@ -18,7 +18,7 @@ export const KINDS = ["code", "plan", "publish", "refresh"];
 // Kinds whose taskType must equal the kind.
 const PR_KINDS = ["publish", "refresh"];
 // How a rolled-back fix group was kept: a fix commit, uncommitted work (red), a saved artifact with no git ref, or uncommitted work that repeated an approach already rolled back (repeated).
-export const ROLLBACK_KINDS = ["commit", "red", "artifact", "repeated", "hook", "lint"];
+export const ROLLBACK_KINDS = ["commit", "red", "artifact", "repeated", "hook", "lint", "unjudged"];
 
 // The one predicate for a publish run: kind and taskType agree (the validator holds them to it), so either says it.
 export const isPublishRun = (ledger) => ledger.kind === "publish";
@@ -38,11 +38,13 @@ export const ADOPT_RECENT_MS = 10 * 60_000;
 
 // Whether the owner was seen within ADOPT_RECENT_MS.
 export const seenRecently = (lastSeen) => ownerAgeMs(lastSeen) < ADOPT_RECENT_MS;
-const TOP_KEYS = ["v", "seq", "sha", "kind", "taskType", "owner", "task", "plan", "configHash", "gitConfigHash", "policy", "stage", "stages", "gates", "tests", "commits", "humanCommits", "finalChecks", "retries", "spend", "stop", "needsHuman", "acceptances", "configAcceptances", "checkpoints", "configApproval", "lenses", "fixes", "voidedGates", "gateWaits", "permissionWaits", "stopWaits", "idleWaits", "stalls", "heldComment", "sentBack", "guidance", "tree", "leftovers", "advice", "subjects"];
+const TOP_KEYS = ["v", "seq", "sha", "kind", "taskType", "owner", "task", "plan", "configHash", "gitConfigHash", "policy", "stage", "stages", "gates", "tests", "commits", "humanCommits", "stopsCleared", "finalChecks", "retries", "spend", "stop", "needsHuman", "acceptances", "configAcceptances", "checkpoints", "configApproval", "lenses", "fixes", "voidedGates", "gateWaits", "permissionWaits", "stopWaits", "idleWaits", "stalls", "heldComment", "sentBack", "guidance", "tree", "leftovers", "advice", "subjects", "autoRetries"];
 
 // A ledger the CLI reports as a refusal rather than a crash.
 export class LedgerRefused extends Error {}
 export class LedgerShaMismatch extends Error {}
+// A ledger file that does not read: missing, not JSON, another version, or a record that fails validation.
+export class LedgerUnreadable extends Error {}
 export class NoHandEdit extends LedgerRefused {}
 
 // ---------- canonical JSON and sha ----------
@@ -155,6 +157,7 @@ export function validateLedger(ledger) {
     tests: [isObject, "an object"],
     commits: [(x) => Array.isArray(x) && x.every(isString), "an array of strings"],
     humanCommits: [(x) => Array.isArray(x) && x.every(isString), "an array of strings"],
+    stopsCleared: [(x) => x !== null && typeof x === "object" && !Array.isArray(x) && Object.values(x).every((n) => Number.isInteger(n) && n >= 0), "an object of counts per stage"],
     finalChecks: [(x) => Array.isArray(x) && x.every(isFinalCheck), "an array of { id, result pass|fail, note, at }"],
     retries: [isObject, "an object"],
     spend: [() => true, ""],
@@ -177,15 +180,16 @@ export function validateLedger(ledger) {
     runId: [(x) => isString(x) && x !== "", "a non-empty string"],
     guidance: [isObject, "an object"],
     // The dirty paths the run accounts as no step's change, with their blobs (shared-node/leftovers.mjs); at null: too many to keep.
-    tree: [(x) => isObject(x) && (x.at === null || (isObject(x.at) && Object.values(x.at).every(isNonEmptyString))), "{ at: null or an object of path to blob }"],
+    tree: [(x) => isObject(x) && (x.at === null || (isObject(x.at) && Object.values(x.at).every(isNonEmptyString))) && (x.written === undefined || (Array.isArray(x.written) && x.written.every(isNonEmptyString))), "{ at: null or an object of path to blob, written: optional list of paths }"],
     // What an attempt's clean start put away (shared-node/attempt-start.mjs); entries from before it name the given-up keys (from).
     leftovers: [(x) => Array.isArray(x) && x.every((entry) => isObject(entry) && isNonEmptyString(entry.ref) && Array.isArray(entry.paths) && entry.paths.every(isString) && Number.isInteger(entry.seq)
       && ((isNonEmptyString(entry.stage) && Number.isInteger(entry.attempt)) || (Array.isArray(entry.from) && entry.from.every(isString)))), "an array of { stage, attempt, ref, paths, seq }"],
     // What a check inside a step said on the step's last try, recorded instead of refused (docs/design/strict-at-the-edges.md).
     advice: [(x) => Array.isArray(x) && x.every((entry) => isObject(entry) && isNonEmptyString(entry.stage) && Number.isInteger(entry.attempt) && isNonEmptyString(entry.step) && (entry.item === null || isString(entry.item)) && isString(entry.text) && Number.isInteger(entry.seq)), "an array of { stage, attempt, step, item, text, seq }"],
     // The subject pieces each stage attempt's review read (pb snapshot), from which every surface rebuilds its coverage record.
+    autoRetries: [(x) => Number.isInteger(x) && x >= 0, "a whole number, 0 or more"],
     subjects: [(x) => Array.isArray(x) && x.every((entry) => isObject(entry) && isNonEmptyString(entry.stage) && Number.isInteger(entry.attempt) && Array.isArray(entry.pieces) && entry.pieces.every(isString)), "an array of { stage, attempt, pieces }"],
-  }, errors, { optional: ["humanCommits", "finalChecks", "acceptances", "configAcceptances", "checkpoints", "runId", "gitConfigHash", "configApproval", "lenses", "fixes", "voidedGates", "gateWaits", "permissionWaits", "stopWaits", "idleWaits", "stalls", "heldComment", "sentBack", "guidance", "tree", "leftovers", "advice", "subjects"] });
+  }, errors, { optional: ["humanCommits", "stopsCleared", "finalChecks", "acceptances", "configAcceptances", "checkpoints", "runId", "gitConfigHash", "configApproval", "lenses", "fixes", "voidedGates", "gateWaits", "permissionWaits", "stopWaits", "idleWaits", "stalls", "heldComment", "sentBack", "guidance", "tree", "leftovers", "advice", "subjects", "autoRetries"] });
   if (!isObject(ledger)) return { valid: false, errors };
 
   for (const key of TOP_KEYS) {
@@ -420,30 +424,30 @@ function parseLedgerFile(path) {
   try {
     text = readFileSync(path, "utf8");
   } catch (e) {
-    throw new Error(`cannot read ledger ${path}: ${e.code ?? e.message}`);
+    throw new LedgerUnreadable(`cannot read ledger ${path}: ${e.code ?? e.message}`);
   }
   try {
     return JSON.parse(text);
   } catch {
-    throw new Error(`ledger ${path} is not valid JSON`);
+    throw new LedgerUnreadable(`ledger ${path} is not valid JSON`);
   }
 }
 
 export function readLedger(path) {
   const ledger = parseLedgerFile(path);
   if (!isObject(ledger) || ledger.v !== LEDGER_VERSION) {
-    throw new Error(`ledger ${path} has unsupported version ${JSON.stringify(isObject(ledger) ? ledger.v : undefined)} (expected ${LEDGER_VERSION})`);
+    throw new LedgerUnreadable(`ledger ${path} has unsupported version ${JSON.stringify(isObject(ledger) ? ledger.v : undefined)} (expected ${LEDGER_VERSION})`);
   }
   try {
     assertJsonValue(ledger, "ledger");
   } catch (e) {
-    throw new Error(`ledger ${path} is invalid: ${e.message}`);
+    throw new LedgerUnreadable(`ledger ${path} is invalid: ${e.message}`);
   }
   if (ledger.sha !== computeSha(ledger)) {
     throw new LedgerShaMismatch(`ledger ${path} sha mismatch: the file was edited outside deterministic code`);
   }
   const { valid, errors } = validateLedger(ledger);
-  if (!valid) throw new Error(`ledger ${path} is invalid: ${describeErrors(errors)}`);
+  if (!valid) throw new LedgerUnreadable(`ledger ${path} is invalid: ${describeErrors(errors)}`);
   return ledger;
 }
 

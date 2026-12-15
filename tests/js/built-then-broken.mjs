@@ -1,7 +1,7 @@
 // A build that ended green on the task's own tests, then a commit that broke a shared fixture: the live state of
 // 2026-12-03, a red full suite whose failing test is outside the task. Shared by the red-suite tests against the real CLI.
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "./pb-in-process.mjs";
 import { join } from "node:path";
 
 import { runScript } from "./harness.mjs";

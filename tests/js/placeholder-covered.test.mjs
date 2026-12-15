@@ -115,7 +115,7 @@ test("real CLI: the live state heals on restart: the covered test on a moved row
   assert.equal(repo.ledger().tests.perTest.t1.green.done, true, "t1 got its own GREEN");
   assert.equal(repo.ledger().stages.at(-1).status, "done");
   assert.deepEqual(status(repo), []);
-  // The registry that lists tests/ is the full suite's to judge, at the safety net's start (tests/js/soak.test.mjs).
+  // The registry that lists tests/ is the full suite's to judge, at the safety net's start (tests/js/step-scenarios.test.mjs).
 });
 
 // ---------- the record paths: a record holds only for its row, at a commit in the branch ----------

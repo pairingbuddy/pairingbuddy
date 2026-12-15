@@ -1,14 +1,23 @@
 // Finds the run a path or a session belongs to. Hooks import this, so it uses only built-ins and never calls git.
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 
 // A session id becomes a file name, so one that could climb out of the directory gets no pointer.
 const SESSION_ID = /^[\w-][\w.-]*$/;
 
+// Units parked while they wait on the human are run state too: their branches hold work nothing has pushed yet.
+const holdsParked = (dir) => {
+  try {
+    return readdirSync(join(dir, ".pairingbuddy", "parked")).some((id) => existsSync(join(dir, ".pairingbuddy", "parked", id, "parked.json")));
+  } catch {
+    return false;
+  }
+};
+
 function holdsRun(dir) {
   const run = join(dir, ".pairingbuddy", "run");
-  return existsSync(join(run, "task", "ledger.json")) || existsSync(join(run, "unit.json"));
+  return existsSync(join(run, "task", "ledger.json")) || existsSync(join(run, "unit.json")) || holdsParked(dir);
 }
 
 // A linked worktree's top holds a .git file naming <repo>/.git/worktrees/<name>. A nested repo or a submodule is not one.

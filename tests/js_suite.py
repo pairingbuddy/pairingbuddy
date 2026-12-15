@@ -7,8 +7,26 @@ import subprocess
 from pathlib import Path
 
 JS_TEST_FILES = [
+    "tests/js/head-files.test.mjs",
+    "tests/js/checkpoint-git-reads.test.mjs",
     "tests/js/alert-config.test.mjs",
+<<<<<<< HEAD
     "tests/js/brainstorming-main-start.test.mjs",
+=======
+    "tests/js/auto-route.test.mjs",
+    "tests/js/failure-pattern.test.mjs",
+    "tests/js/failure-pattern-structure.test.mjs",
+    "tests/js/failure-scenarios.test.mjs",
+    "tests/js/step-recovery.test.mjs",
+    "tests/js/step-recovery-structure.test.mjs",
+    "tests/js/step-scenarios.test.mjs",
+    "tests/js/never-stop.test.mjs",
+    "tests/js/never-stop-audit.test.mjs",
+    "tests/js/human-pause.test.mjs",
+    "tests/js/headless-wait.test.mjs",
+    "tests/js/no-outside-publish-instructions.test.mjs",
+    "tests/js/slow-tier-guard.test.mjs",
+>>>>>>> origin/feature/deterministic-workflows
     "tests/js/leak-scan.test.mjs",
     "tests/js/leak-check.test.mjs",
     "tests/js/repo-boundary.test.mjs",
@@ -34,14 +52,19 @@ JS_TEST_FILES = [
     "tests/js/red-suite-mend.test.mjs",
     "tests/js/runner-forms.test.mjs",
     "tests/js/real-runners-self-check.test.mjs",
+    "tests/js/real-runners-mod.test.mjs",
     "tests/js/mod-heavy-tests.test.mjs",
     "tests/js/flaky.test.mjs",
     "tests/js/flaky-cli.test.mjs",
     "tests/js/relay-unread.test.mjs",
     "tests/js/pb-long-job.test.mjs",
+    "tests/js/pb-in-process.test.mjs",
     "tests/js/job-env.test.mjs",
     "tests/js/suite-verbs-as-jobs.test.mjs",
     "tests/js/unit-end-routes.test.mjs",
+    "tests/js/parking-rule.test.mjs",
+    "tests/js/park-unit.test.mjs",
+    "tests/js/parked-answers.test.mjs",
     "tests/js/runner-cut-off.test.mjs",
     "tests/js/snapshot-step.test.mjs",
     "tests/js/call-results.test.mjs",
@@ -51,18 +74,21 @@ JS_TEST_FILES = [
     "tests/js/given-up-leftovers.test.mjs",
     "tests/js/clean-attempts.test.mjs",
     "tests/js/recovery-matrix.test.mjs",
-    "tests/js/soak.test.mjs",
     "tests/js/refused-finish.test.mjs",
     "tests/js/loses-work-findings.test.mjs",
     "tests/js/red-right-reason.test.mjs",
     "tests/js/runner-names.test.mjs",
     "tests/js/placeholder-covered.test.mjs",
+    "tests/js/build-pass.test.mjs",
+    "tests/js/build-pass-cli.test.mjs",
     "tests/js/unfixed-findings.test.mjs",
+    "tests/js/task-end-queues.test.mjs",
+    "tests/js/rework-cap.test.mjs",
+    "tests/js/rework-cap-cli.test.mjs",
+    "tests/js/auto-never-waits.test.mjs",
     "tests/js/red-on-existing-tests.test.mjs",
     "tests/js/existing-tests.test.mjs",
     "tests/js/red-start-seen.test.mjs",
-    "tests/js/stop-family-matrix.test.mjs",
-    "tests/js/stop-family-review-matrix.test.mjs",
     "tests/js/stop-family-draft-matrix.test.mjs",
     "tests/js/stop-family-publish-matrix.test.mjs",
     "tests/js/code-refactor-apply.test.mjs",
@@ -80,6 +106,7 @@ JS_TEST_FILES = [
     "tests/js/d17-guard.test.mjs",
     "tests/js/d17-rules.test.mjs",
     "tests/js/duration-safeguards.test.mjs",
+    "tests/js/full-suite-ends.test.mjs",
     "tests/js/full-suite-plan.test.mjs",
     "tests/js/gate-eval.test.mjs",
     "tests/js/gate-eval-b.test.mjs",
@@ -124,6 +151,7 @@ JS_TEST_FILES = [
     "tests/js/sequencing-tasks-skill.test.mjs",
     "tests/js/refactor-scope-contracts.test.mjs",
     "tests/js/refactor-step-checkpoint.test.mjs",
+    "tests/js/runner-command-forms.test.mjs",
     "tests/js/refactoring-flip.test.mjs",
     "tests/js/lenses-contract.test.mjs",
     "tests/js/light-review.test.mjs",
@@ -191,6 +219,13 @@ JS_TEST_FILES = [
     "tests/js/failure-signature.test.mjs",
     "tests/js/comment-gate.test.mjs",
     "tests/js/publish-steps.test.mjs",
+    "tests/js/publish-binding.test.mjs",
+    "tests/js/gate-policy.test.mjs",
+    "tests/js/repo-template.test.mjs",
+    "tests/js/stage-evidence.test.mjs",
+    "tests/js/stage-spend.test.mjs",
+    "tests/js/cycle-rules.test.mjs",
+    "tests/js/rollback-args.test.mjs",
     "tests/js/publish-gate-answers.test.mjs",
     "tests/js/publish-gate-eval.test.mjs",
     "tests/js/publish-run.test.mjs",
@@ -257,6 +292,13 @@ JS_TEST_FILES = [
     "tests/js/pb-rollback-cap.test.mjs",
     "tests/js/unit-status-rule.test.mjs",
     "tests/js/unit-base-merge.test.mjs",
+    "tests/js/unit-fix-base-merge.test.mjs",
+    "tests/js/conflict-publish-hold.test.mjs",
+    "tests/js/conflict-route.test.mjs",
+    "tests/js/base-first.test.mjs",
+    "tests/js/base-first-cli.test.mjs",
+    "tests/js/human-take-base.test.mjs",
+    "tests/js/human-take-base-cli.test.mjs",
     "tests/js/unit-status.test.mjs",
     "tests/js/rebase-map.test.mjs",
     "tests/js/stacking-branches-skill.test.mjs",
@@ -300,68 +342,190 @@ JS_TEST_FILES = [
 ]
 
 
-# The suite runs in shards, each its own `node --test` under its own time cap, so a
-# busy machine slows a shard rather than timing out the whole suite. Files are dealt
-# heaviest first onto the lightest shard. A file's weight is its CPU seconds, measured
-# on 2026-12-02 for the heavy ones (they spawn the CLI and git per test), else a flat
-# small weight; a stale weight only unbalances the shards a little, it never drops a file.
-JS_SHARDS = 4
+# The suite runs as a pool of jobs side by side, one `node --test` per job, each under its own
+# time cap, so a busy machine slows a job rather than timing out the suite. A job is a file, or
+# one part of a long file (JS_PARTS): tests/js/test-parts.mjs keeps every n-th test of the file
+# in a part, so the parts together run every test once. Jobs start heaviest first so the long
+# ones never start last. A file's weight is its wall seconds as a whole-file job in the pool
+# (15 at a time), measured 2026-12-14; the slow tier keeps its 2026-12-13 figures. Files under
+# 8 s take DEFAULT_WEIGHT. A stale weight only
+# orders the jobs a little worse, it never drops one.
+JS_PARTS = {
+    "tests/js/pb-red-green.test.mjs": 4,
+    "tests/js/publish-b.test.mjs": 2,
+    "tests/js/pb-stage.test.mjs": 2,
+    "tests/js/pb-checkpoint.test.mjs": 2,
+    "tests/js/publish.test.mjs": 2,
+    "tests/js/gate.test.mjs": 2,
+}
+# The slow tier (human, 2026-12-13): tests too slow for each step's suite, full suite only.
+# pb sets PB_SLOW=1 from the runner's full_env at task end and publish (`pb test --full`);
+# the suite it runs at each step's commit leaves these out. Each file imports
+# ./slow-tier.mjs first, which ends it without PB_SLOW=1 under any runner.
+JS_SLOW_FILES = [
+    "tests/js/real-runners-mod.test.mjs",
+]
 DEFAULT_WEIGHT = 3
 JS_WEIGHTS = {
-    "tests/js/publish.test.mjs": 49,
-    "tests/js/publish-b.test.mjs": 49,
-    "tests/js/stop-family-matrix.test.mjs": 81,
-    "tests/js/stop-family-review-matrix.test.mjs": 52,
-    "tests/js/red-start-seen.test.mjs": 20,
-    "tests/js/stage-leaves-no-edits.test.mjs": 25,
-    "tests/js/given-up-leftovers.test.mjs": 22,
-    "tests/js/clean-attempts.test.mjs": 6,
-    "tests/js/recovery-matrix.test.mjs": 68,
-    "tests/js/soak.test.mjs": 80,
-    "tests/js/unfixed-findings.test.mjs": 6,
-    "tests/js/red-right-reason.test.mjs": 14,
-    "tests/js/runner-names.test.mjs": 10,
-    "tests/js/placeholder-covered.test.mjs": 14,
-    "tests/js/red-on-existing-tests.test.mjs": 22,
-    "tests/js/stop-family-draft-matrix.test.mjs": 16,
-    "tests/js/stop-family-publish-matrix.test.mjs": 12,
-    "tests/js/verbs.test.mjs": 80,
-    "tests/js/gate.test.mjs": 59,
-    "tests/js/gate-eval.test.mjs": 29,
-    "tests/js/gate-eval-b.test.mjs": 29,
-    "tests/js/pb-red-green.test.mjs": 52,
-    "tests/js/pb-stage.test.mjs": 40,
-    "tests/js/publish-run.test.mjs": 39,
-    "tests/js/pb-checkpoint.test.mjs": 33,
-    "tests/js/publish-gate-eval.test.mjs": 30,
-    "tests/js/publish-gate-answers.test.mjs": 24,
-    "tests/js/run-hooks.test.mjs": 23,
-    "tests/js/pb-task-end.test.mjs": 23,
-    "tests/js/unit-open.test.mjs": 19,
-    "tests/js/pb-rollback.test.mjs": 18,
-    "tests/js/pb-run-open.test.mjs": 18,
-    "tests/js/unit-status.test.mjs": 18,
-    "tests/js/pr-refresh.test.mjs": 17,
-    "tests/js/pb-test.test.mjs": 15,
-    "tests/js/ledger.test.mjs": 13,
-    # Runs this repo's real runners: the mod suite (`claude plugin test`) alone is ~90 CPU seconds.
-    "tests/js/real-runners-self-check.test.mjs": 130,
+    "tests/js/pb-red-green.test.mjs": 183,
+    "tests/js/pb-checkpoint.test.mjs": 89,
+    "tests/js/real-runners-mod.test.mjs": 81,
+    "tests/js/gate.test.mjs": 72,
+    "tests/js/recovery-matrix.test.mjs": 67,
+    "tests/js/pb-stage.test.mjs": 66,
+    "tests/js/stage-leaves-no-edits.test.mjs": 60,
+    "tests/js/red-suite-mend.test.mjs": 54,
+    "tests/js/unit-status.test.mjs": 52,
+    "tests/js/gate-eval-b.test.mjs": 51,
+    "tests/js/pb-task-end.test.mjs": 51,
+    "tests/js/red-right-reason.test.mjs": 51,
+    "tests/js/publish-run.test.mjs": 50,
+    "tests/js/red-on-existing-tests.test.mjs": 49,
+    "tests/js/pb-test.test.mjs": 48,
+    "tests/js/publish-b.test.mjs": 47,
+    "tests/js/red-start-seen.test.mjs": 46,
+    "tests/js/park-unit.test.mjs": 44,
+    "tests/js/gate-eval.test.mjs": 37,
+    "tests/js/publish.test.mjs": 36,
+    "tests/js/run-hooks.test.mjs": 36,
+    "tests/js/pr-refresh.test.mjs": 34,
+    "tests/js/pb-rollback.test.mjs": 31,
+    "tests/js/pb-run-open.test.mjs": 31,
+    "tests/js/publish-retry-stop.test.mjs": 31,
+    "tests/js/unit-end-routes.test.mjs": 31,
+    "tests/js/t4a-lab-setup.test.mjs": 29,
+    "tests/js/unit-open.test.mjs": 29,
+    "tests/js/pb-refactor.test.mjs": 28,
+    "tests/js/pb-snapshot.test.mjs": 28,
+    "tests/js/given-up-leftovers.test.mjs": 27,
+    "tests/js/placeholder-covered.test.mjs": 27,
+    "tests/js/code-tdd-real-cli.test.mjs": 26,
+    "tests/js/build-pass-cli.test.mjs": 25,
+    "tests/js/runner-return.test.mjs": 25,
+    "tests/js/session-binding.test.mjs": 25,
+    "tests/js/config-globs.test.mjs": 24,
+    "tests/js/never-stop-audit.test.mjs": 24,
+    "tests/js/red-build-recovery.test.mjs": 24,
+    "tests/js/pb-human.test.mjs": 23,
+    "tests/js/suite-verbs-as-jobs.test.mjs": 23,
+    "tests/js/publish-comment.test.mjs": 22,
+    "tests/js/pb-spike-document.test.mjs": 21,
+    "tests/js/publish-leak.test.mjs": 21,
+    "tests/js/refactor-step-checkpoint.test.mjs": 21,
+    "tests/js/runner-names.test.mjs": 20,
+    "tests/js/stop-family-publish-matrix.test.mjs": 20,
+    "tests/js/pb-unit-fix.test.mjs": 19,
+    "tests/js/publish-gate-eval.test.mjs": 19,
+    "tests/js/code-router.test.mjs": 18,
+    "tests/js/pb-cli-safeguards.test.mjs": 18,
+    "tests/js/pb-plan-next.test.mjs": 18,
+    "tests/js/publish-labels.test.mjs": 18,
+    "tests/js/pb-fix-checkpoint.test.mjs": 17,
+    "tests/js/publish-gate-answers.test.mjs": 17,
+    "tests/js/solo-exit-report.test.mjs": 17,
+    "tests/js/verbs.test.mjs": 17,
+    "tests/js/spike-setup.test.mjs": 15,
+    "tests/js/stop-code-cli.test.mjs": 15,
+    "tests/js/t4a-broken-copy-helper.test.mjs": 15,
+    "tests/js/unit-base-merge.test.mjs": 15,
+    "tests/js/gate-type.test.mjs": 14,
+    "tests/js/pb-human-task-done.test.mjs": 14,
+    "tests/js/pb-long-job.test.mjs": 13,
+    "tests/js/spike-unit-checkpoint.test.mjs": 13,
+    "tests/js/compare-lab.test.mjs": 12,
+    "tests/js/config-wait.test.mjs": 12,
+    "tests/js/ledger.test.mjs": 12,
+    "tests/js/read-confinement.test.mjs": 12,
+    "tests/js/tap.test.mjs": 12,
+    "tests/js/code-scenarios.test.mjs": 11,
+    "tests/js/never-stop.test.mjs": 11,
+    "tests/js/unfixed-findings.test.mjs": 11,
+    "tests/js/pb-human-reopen.test.mjs": 10,
+    "tests/js/headless-wait.test.mjs": 9,
+    "tests/js/pr-lint-cli.test.mjs": 9,
+    "tests/js/job-env.test.mjs": 8,
+    "tests/js/pb-human-legacy.test.mjs": 8,
+    "tests/js/pb-human-task-skip.test.mjs": 8,
 }
+# Workers: one fewer than the cores, at least 2. PB_JS_WORKERS sets another number.
+# The cap per job catches a hang, not a slow machine: the real-runners self-check runs the mod
+# suite (`claude plugin test`) in one test, about 80 s alone, and took over 300 s at load 100.
+JS_TIMEOUT_PER_JOB = 600
 
 
-def js_shards(files=None, count=JS_SHARDS, root=None):
-    files = list(JS_TEST_FILES if files is None else files)
-    shards = [[] for _ in range(count)]
-    loads = [0] * count
-    for name in sorted(files, key=lambda f: (-JS_WEIGHTS.get(f, DEFAULT_WEIGHT), f)):
-        lightest = loads.index(min(loads))
-        shards[lightest].append(name)
-        loads[lightest] += JS_WEIGHTS.get(name, DEFAULT_WEIGHT)
-    return [sorted(shard) for shard in shards]
+def slow_tier_on():
+    return os.environ.get("PB_SLOW") == "1"
+
+
+def js_jobs(files=None, parts=None):
+    if files is None:
+        files = [f for f in JS_TEST_FILES if slow_tier_on() or f not in JS_SLOW_FILES]
+    files = list(files)
+    parts = JS_PARTS if parts is None else parts
+    jobs = []
+    for name in files:
+        count = parts.get(name)
+        jobs += (
+            [(name, None)]
+            if count is None
+            else [(name, f"{i}/{count}") for i in range(1, count + 1)]
+        )
+    return sorted(jobs, key=lambda job: (-js_job_weight(job), job[0], job[1] or ""))
+
+
+def js_job_weight(job):
+    name, part = job
+    weight = JS_WEIGHTS.get(name, DEFAULT_WEIGHT)
+    return weight if part is None else weight / int(part.split("/")[1])
+
+
+def _workers():
+    wanted = os.environ.get("PB_JS_WORKERS")
+    if wanted:
+        return max(1, int(wanted))
+    return max(2, (os.cpu_count() or 2) - 1)
+
+
+def _job_name(job):
+    name, part = job
+    return name if part is None else f"{name} (part {part})"
+
+
+class PoolResult:
+    def __init__(self, results):
+        self.results = results
+        self.failures = [(job, result) for job, result in results if result.returncode != 0]
+        self.passed = not self.failures
+
+    def report(self):
+        lines = [f"{len(self.results) - len(self.failures)} of {len(self.results)} JS jobs passed"]
+        for job, result in self.failures:
+            lines.append(f"\nFAILED {_job_name(job)}:\n{result.stdout}\n{result.stderr}")
+        return "\n".join(lines)
+
+
+def run_js_pool(jobs, cwd, workers=None, timeout=JS_TIMEOUT_PER_JOB):
+    """Runs each job as its own `node --test`, `workers` at a time, in the order given."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    def run(job):
+        name, part = job
+        return job, run_node_tests([name], cwd=cwd, timeout=timeout, part=part)
+
+    with ThreadPoolExecutor(max_workers=workers or _workers()) as pool:
+        return PoolResult(list(pool.map(run, jobs)))
 
 
 def _failed(command, stderr, stdout=""):
     return subprocess.CompletedProcess(args=command, returncode=1, stdout=stdout, stderr=stderr)
+
+
+def _node_env(part):
+    # A part is the runner's to set: one left in the caller's env would cut whole files short.
+    env = {k: v for k, v in os.environ.items() if k not in ("PAIRINGBUDDY_SOLO", "PB_TEST_PART")}
+    if part is not None:
+        env["PB_TEST_PART"] = part
+    return env
 
 
 def _problem_with_run(files, stdout):
@@ -378,7 +542,7 @@ def _problem_with_run(files, stdout):
     return None
 
 
-def run_node_tests(files, cwd, timeout=300):
+def run_node_tests(files, cwd, timeout=300, part=None):
     command = ["node", "--test", "--test-reporter=tap", *files]
     if not files:
         return _failed(command, "No JS test files listed")
@@ -389,7 +553,7 @@ def run_node_tests(files, cwd, timeout=300):
     proc = subprocess.Popen(
         command,
         cwd=cwd,
-        env={k: v for k, v in os.environ.items() if k != "PAIRINGBUDDY_SOLO"},
+        env=_node_env(part),
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,

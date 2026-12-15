@@ -1,7 +1,7 @@
 import "./isolated-tmpdir.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawnSync } from "./pb-in-process.mjs";
 import { cpSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -507,8 +507,8 @@ test("On the attempt cap the safety net leaves the finding as is and goes on to 
   assert.equal(commandsOf.some((c) => c.includes(" stage stop")), false, "no stage stop runner");
   assert.deepEqual(result.review.findings.map(({ outcome }) => outcome), ["left as is"], "the capped stage's return says its finding was left as is: every fix was undone");
 });
-// Test case: safety-net-step-failed-runs-stage-stop
-test("On step-failed the safety net runs one runner `stage stop step-failed` and returns", async () => {
+// Test case: safety-net-unjudged-fix-never-stops (live T8a, 2026-12-12)
+test("A fix whose checkpoint pb refuses for no stated cause is set aside unjudged, and the safety net goes on to its finish", async () => {
   const agent = async (prompt, opts) => {
     const { agentType } = opts;
     const role = runnerRole(prompt, agentType);
@@ -524,13 +524,13 @@ test("On step-failed the safety net runs one runner `stage stop step-failed` and
   const { calls, result } = await runStage(ARGS, agent);
 
   const commandsOf = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:runner").map(({ prompt }) => blockOf(prompt, "commands"));
-  const afterSnapshot = commandsOf.filter((c) => !c.includes(" snapshot") && !c.includes("checkpoint --step fix") && !/^\S+ \S+ test --full$/.test(c));
-  assert.equal(result.lensAttack.stopReason, "step-failed", "the lens attack stops on the failed fix step");
-  assert.equal(afterSnapshot.length, 1, "exactly one runner after the lens round");
-  assert.deepEqual(afterSnapshot[0].split("\n"), [`node ${PLUGIN_ROOT}/cli/pb.mjs stage stop step-failed`], "the one runner records the stop");
-  assert.equal(countOf(calls, "pairingbuddy:update-documentation"), 0, "no docs agent runs");
-  assert.equal(commandsOf.some((c) => c.includes(" stage finish")), false, "no finishing runner");
-  assert.equal(result.stopReason, "step-failed", "the stage reports the stop reason");
+  assert.equal(result.lensAttack.stopReason, null, "nothing the loop could not judge stops the lens attack");
+  assert.ok(commandsOf.some((c) => c.includes(" rollback --unjudged --from code-safety-net.fix.g1.")), "the fix is set aside unjudged");
+  assert.equal(commandsOf.some((c) => c.includes(" stage stop")), false, "no stage stop runner");
+  assert.equal(countOf(calls, "pairingbuddy:update-documentation"), 1, "the docs agent runs");
+  assert.equal(commandsOf.some((c) => c.includes(" stage finish")), true, "the finishing runner runs");
+  assert.equal(result.stopReason ?? null, null, "the stage is not stopped");
+  assert.deepEqual(result.review.findings.map(({ outcome }) => outcome), ["left as is"], "its finding is left as is, for G:task-end");
 });
 // Test case: safety-net-attempt-cap-unconfirmed-records-the-stop
 test("On an attempt cap the CLI did not confirm, the safety net's own count caps the fixes and the stage goes on", async () => {
@@ -594,14 +594,16 @@ test("The safety net fix prompt's paths hold exactly the test config and the hum
   const fix = calls.find(({ opts }) => opts.agentType === "pairingbuddy:refactor-code");
   assert.deepEqual(JSON.parse(blockOf(fix.prompt, "paths")), { test_config: ".pairingbuddy/test-config.json", human_guidance: ".pairingbuddy/human-guidance.json" });
 });
-// Test case: safety-net-step-failed-return-carries-the-stop-runner
-test("The safety net's step-failed early return carries the stop runner, keyed as its own runner", async () => {
+// Test case: safety-net-unjudged-fix-return-is-the-finish
+test("The safety net with a fix it could never judge returns its finishing runner, not a stop", async () => {
   const failingFix = async (prompt, opts) => (opts.agentType === "pairingbuddy:runner" && runnerRole(prompt, opts.agentType) === "checkpoint" ? { pb_key: "k", cli_exit_code: 1, cli_output: UNFORESEEN_REFUSAL } : fixingAgent([])(prompt, opts));
 
-  const { result } = await runStage(ARGS, failingFix);
+  const { calls, result } = await runStage(ARGS, failingFix);
 
-  assert.equal(result.stopReason, "step-failed", "the stage stops on the failed fix");
-  assert.equal(result.runner.pbKey, "code-safety-net.runner.-.r2.a2", "the early return carries the stop runner's key");
+  assert.equal(result.stopReason ?? null, null, "the stage is not stopped");
+  const last = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:runner").at(-1);
+  assert.equal(result.runner.pbKey, keyOfPrompt(last.prompt), "the return carries the last runner");
+  assert.ok(blockOf(last.prompt, "commands").includes(" stage finish"), "which finishes the stage");
 });
 
 // Scenario: safety-net-first-course-check-model. The code-safety-net stage escalates the first course-checker call to opus when the snapshot reports a prior rollback

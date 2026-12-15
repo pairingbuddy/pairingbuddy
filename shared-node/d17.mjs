@@ -23,6 +23,8 @@ export const D17_TABLE = {
   "push-protected": { none: cell(A, D), ...inRun(cell(D, D)) },
   "pr-write": { none: cell(A, A), ...inRun(cell(D, D)) },
   "pr-merge": { none: cell(A, D), ...inRun(cell(D, D)) },
+  // Guarantee 1: in a run nothing is posted outside pb publish. A subagent's write is denied by the allowlist row below.
+  "gh-write": { none: cell(A, A), ...inRun(cell(D, A)) },
   revert: { none: cell(A, D), ...inRun(cell(D, D)) },
   unreadable: { none: cell(A, D), ...inRun(cell(D, D)) },
   "branch-change": { none: cell(A, A), run: cell(A, A), unit: cell(D, D) },
@@ -42,6 +44,7 @@ const REASONS = {
       : `git push is denied during a run. ${ROUTE}`,
   "pr-write": () => `gh pr create, edit, ready, revert and update-branch are denied during a run. ${ROUTE} An open pull request's title and body are refreshed with pb pr refresh.`,
   "pr-merge": (runState) => (runState === "none" ? `A subagent never merges a pull request. ${ROUTE}` : `gh pr merge is denied during a run. ${ROUTE}`),
+  "gh-write": () => `A gh call that writes (a comment, a review, an issue, an api call with a body) is denied during a run: nothing is posted the human did not see and approve. ${ROUTE} Anything else goes to the human as a ! command.`,
   revert: (runState) =>
     runState === "none"
       ? "A subagent reverts nothing: reset --hard, clean, checkout ., restore . and branch -D are denied."
@@ -448,10 +451,12 @@ function classifyGh({ rest, atCommandWord }) {
   if (isBuilt(group) || (group === "pr" && isBuilt(sub))) return atCommandWord ? [{ kind: "unreadable" }] : [];
   if (group === "release" && sub === "create") return UNREADABLE_PUSH;
   if (group === "repo" && sub === "sync") return hasLongOption(after, "--force") ? UNREADABLE_PUSH : [];
-  if (group !== "pr") return [];
-  if (GH_PR_WRITES.has(sub)) return [{ kind: "pr-write" }];
-  if (sub === "merge") return [{ kind: "pr-merge" }];
-  return sub === "checkout" || sub === "co" ? [{ kind: "branch-change" }] : [];
+  if (group === "pr" && GH_PR_WRITES.has(sub)) return [{ kind: "pr-write" }];
+  if (group === "pr" && sub === "merge") return [{ kind: "pr-merge" }];
+  if (group === "pr" && (sub === "checkout" || sub === "co")) return [{ kind: "branch-change" }];
+  // gh auth changes the local login, never the repo: it posts nothing, and a subagent still only reads.
+  if (group === "auth") return [];
+  return ghReadsOnly({ group, sub, after }) ? [] : [{ kind: "gh-write" }];
 }
 
 // ---------- the subagent allowlist ----------
@@ -482,7 +487,17 @@ function gitReadsOnly(verb, tail) {
   return verb === "config" && gitConfigReads(tail);
 }
 
-const GH_READ_ONLY = { pr: ["view", "list", "status", "checks", "diff"], issue: ["view", "list"], repo: ["view"], run: ["view", "list"] };
+const GH_READ_ONLY = {
+  pr: ["view", "list", "status", "checks", "diff"],
+  issue: ["view", "list", "status"],
+  repo: ["view", "list"],
+  run: ["view", "list", "watch"],
+  release: ["view", "list"],
+  workflow: ["view", "list"],
+  label: ["list"],
+};
+// Groups whose every subcommand only reads.
+const GH_READ_GROUPS = new Set(["search", "status", "browse"]);
 
 // gh api sends fields as a POST body unless the method is GET, which turns them into query parameters.
 function ghApiReads(after) {
@@ -501,6 +516,7 @@ function ghApiReads(after) {
 function ghReadsOnly({ group, sub, after }) {
   if (group === undefined || group === "help" || group === "version") return true;
   if (group === "api") return ghApiReads(after);
+  if (GH_READ_GROUPS.has(group)) return true;
   return GH_READ_ONLY[group]?.includes(sub) ?? false;
 }
 

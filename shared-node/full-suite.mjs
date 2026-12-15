@@ -1,0 +1,25 @@
+// H3, read the same way by every path that ends or ships work: only a recorded green full suite on HEAD's content counts.
+// No record, a failed one, or one at another HEAD is never green. The step tier records into tests.checkpoint, which no
+// end reads, so it can only ever show here as no record.
+
+// The node of a task type's graph whose evidence holds the full suite (tests:full); null for a type that runs none.
+export function fullSuiteStage(graph) {
+  return graph?.nodes?.find((node) => (node.evidence ?? []).includes("tests:full"))?.name ?? null;
+}
+
+// How a recorded full suite stands for HEAD: "missing", "failed", "moved" (it ran on other content), or "green". A run
+// at another commit with HEAD's tree stands: committing exactly what the suite ran on keeps it.
+export function fullRunStanding(full, head, headTree) {
+  if (full === undefined || full === null) return "missing";
+  if (full.passed !== true) return "failed";
+  if (full.head === head) return "green";
+  return typeof full.tree === "string" && full.tree === headTree ? "green" : "moved";
+}
+
+// A unit is finished code at HEAD when its last task ended there, nothing came after it, and that task's own full suite
+// passed at its head.
+export function lastTaskGreen(unit, head, runCommits) {
+  const last = unit?.tasks?.at(-1);
+  if (typeof last?.headSha !== "string" || last.headSha !== head || (runCommits ?? []).length > 0) return false;
+  return last.fullSuite?.passed === true && last.fullSuite.head === last.headSha;
+}

@@ -93,8 +93,8 @@ def plan_file(git_repo):
     return path
 
 
-def _run_script(args, fake_claude=None, env=None, cwd=None):
-    """Run solo-buddy.sh with optional fake claude on PATH."""
+def _run_script(args, *, cwd, fake_claude=None, env=None):
+    """Run solo-buddy.sh in cwd, a temp folder and never the repo, with an optional fake claude."""
     script_env = os.environ.copy()
     if fake_claude:
         script_env["PATH"] = fake_claude["bin_dir"] + ":" + script_env.get("PATH", "")
@@ -114,9 +114,9 @@ def _run_script(args, fake_claude=None, env=None, cwd=None):
 # The script validates the plan file argument before invoking claude
 
 
-def test_missing_plan_argument_exits_nonzero():
+def test_missing_plan_argument_exits_nonzero(tmp_path):
     """calling script with no arguments exits with non-zero status and prints usage/error"""
-    result = _run_script([])
+    result = _run_script([], cwd=tmp_path)
 
     assert result.returncode != 0
     assert "plan_file" in result.stderr
@@ -126,7 +126,7 @@ def test_nonexistent_plan_file_exits_nonzero(tmp_path):
     """calling script with a path that doesn't exist exits with error"""
     nonexistent = str(tmp_path / "does_not_exist.md")
 
-    result = _run_script([nonexistent])
+    result = _run_script([nonexistent], cwd=tmp_path)
 
     assert result.returncode != 0
     assert "not found" in result.stderr
@@ -244,9 +244,9 @@ def test_api_key_preserved_with_use_api_key_flag(plan_file, fake_claude, git_rep
 # The script includes usage help
 
 
-def test_help_flag_prints_usage():
+def test_help_flag_prints_usage(tmp_path):
     """-h or --help prints usage information and exits 0"""
-    result = _run_script(["-h"])
+    result = _run_script(["-h"], cwd=tmp_path)
 
     assert result.returncode == 0
     assert "Usage" in result.stdout

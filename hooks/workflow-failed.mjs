@@ -1,0 +1,37 @@
+#!/usr/bin/env node
+// PostToolUseFailure and PermissionDenied hook: a Workflow call that failed before its run started, or that auto mode
+// denied, leaves its stage marked started with no run, and every reader takes it for starting until the 120-second lease
+// runs out: the Stop hook stays silent and a question gets through. Here the start is freed at once (pb stage release does
+// the same), so pb status --action names the start again. A denied pb step is also handed back to the session as one it
+// may retry (the PermissionDenied retry field), since pb named it and nothing else moves the run on. Never fails the call.
+import { readFileSync } from "node:fs";
+import { dirname, isAbsolute, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const PLUGIN = dirname(dirname(fileURLToPath(import.meta.url)));
+const PREFIX = "pairingbuddy:";
+
+const isStageCall = (payload) => payload?.tool_name === "Workflow" && typeof payload.tool_input?.name === "string" && payload.tool_input.name.startsWith(PREFIX);
+const isPbCommand = (payload) => payload?.tool_name === "Bash" && typeof payload.tool_input?.command === "string" && payload.tool_input.command.includes(`${PLUGIN}/cli/pb.mjs`);
+
+async function freeStart(payload) {
+  const { findSessionRoot } = await import("../shared-node/run-root.mjs");
+  const cwd = typeof payload.cwd === "string" && isAbsolute(payload.cwd) ? payload.cwd : process.cwd();
+  const root = findSessionRoot(cwd, payload.session_id);
+  if (root === null) return;
+  const { updateLedger } = await import("../shared-node/ledger.mjs");
+  const { isStageUnstarted } = await import("../shared-node/stages.mjs");
+  const stage = payload.tool_input.name.slice(PREFIX.length);
+  updateLedger(join(root, ".pairingbuddy", "run", "task", "ledger.json"), (ledger) =>
+    isStageUnstarted(ledger) && ledger.stage.name === stage && ledger.stage.startedAt !== null ? { ...ledger, stage: { ...ledger.stage, startedAt: null } } : ledger);
+}
+
+try {
+  const payload = JSON.parse(readFileSync(0, "utf8"));
+  if (isStageCall(payload)) await freeStart(payload);
+  if (payload.hook_event_name === "PermissionDenied" && (isStageCall(payload) || isPbCommand(payload))) {
+    process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "PermissionDenied", retry: true } }));
+  }
+} catch {
+  // A hook that fails here leaves the start to its lease, as before.
+}

@@ -80,7 +80,8 @@ async function runReminder() {
     if (!forceInject) return input.agent_id === undefined ? RUN_REMINDER : "";
     const { readRun, runReport } = await import("../shared-node/next-action.mjs");
     const plugin = dirname(dirname(fileURLToPath(import.meta.url)));
-    return [GUARDIAN_OPEN, runReport(readRun(plugin, root)), GUARDIAN_CLOSE].join("\n");
+    const auto = input.permission_mode === "auto" || process.env.PAIRINGBUDDY_GATE_POLICY === "auto" || process.env.CLAUDE_CODE_ENTRYPOINT === "sdk-cli";
+    return [GUARDIAN_OPEN, runReport(readRun(plugin, root, { auto })), GUARDIAN_CLOSE].join("\n");
   } catch {
     return REMINDER;
   }

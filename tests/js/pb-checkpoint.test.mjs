@@ -8,9 +8,10 @@
 // ledger.stop. Bad arguments exit 2. The config step stops on any return that changed nothing and names no real task type, naming its ambiguity
 // when it gives one, so a config task is never ticked with nothing built. The docs step takes no change as it is.
 import "./isolated-tmpdir.mjs";
-import { after, describe, test } from "node:test";
+import { after, describe } from "node:test";
+import { test } from "./test-parts.mjs";
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "./pb-in-process.mjs";
 import { createHash } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -20,6 +21,7 @@ import { fileURLToPath } from "node:url";
 import { CheckpointStopped, commitPaths, isCheckpointCall } from "../../shared-node/checkpoint.mjs";
 import { readLedger, writeLedger } from "../../shared-node/ledger.mjs";
 import { COMMIT_FAILED } from "../../shared-node/verbs.mjs";
+import { seededDir } from "./cli-repo-fixture.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 const CLI = join(ROOT, "cli", "pb.mjs");
@@ -60,20 +62,22 @@ ${body}
 
 const CONFIG = { source_directory: ".", runners: { fake: { name: "fake", command: "node fake.mjs", test_directory: "tests", file_pattern: "*.mjs", run_args: [] } }, default_runner: "fake" };
 
-function makeRepo({ branch = "feature", tests = "", stage = CONFIG_STAGE, ledger = {} } = {}) {
-  const dir = makeDir("pb-checkpoint-");
-  git(dir, "init", "-q", "-b", branch);
-  git(dir, "config", "user.name", "Test");
-  git(dir, "config", "user.email", "test@example.com");
-  writeFileSync(join(dir, "a.txt"), "a\n");
-  writeFileSync(join(dir, "b.txt"), "b\n");
-  writeFileSync(join(dir, "fake.mjs"), FAKE_TESTS(tests));
-  git(dir, "add", "a.txt", "b.txt", "fake.mjs");
-  git(dir, "commit", "-q", "-m", "seed");
+function makeRepo({ branch = "feature", tests = "", stage = CONFIG_STAGE, ledger = {}, config = CONFIG } = {}) {
+  // The seed commit is built with git once per branch and fake suite, then copied.
+  const dir = seededDir(JSON.stringify({ branch, tests }), (seed) => {
+    git(seed, "init", "-q", "-b", branch);
+    git(seed, "config", "user.name", "Test");
+    git(seed, "config", "user.email", "test@example.com");
+    writeFileSync(join(seed, "a.txt"), "a\n");
+    writeFileSync(join(seed, "b.txt"), "b\n");
+    writeFileSync(join(seed, "fake.mjs"), FAKE_TESTS(tests));
+    git(seed, "add", "a.txt", "b.txt", "fake.mjs");
+    git(seed, "commit", "-q", "-m", "seed");
+  });
   const taskDir = join(dir, ".pairingbuddy", "run", "task");
   mkdirSync(join(taskDir, "artifacts"), { recursive: true });
   writeFileSync(join(dir, ".pairingbuddy", "run", ".gitignore"), "*\n");
-  const configText = JSON.stringify(CONFIG);
+  const configText = JSON.stringify(config);
   const configPath = join(dir, ".pairingbuddy", "test-config.json");
   writeFileSync(configPath, configText);
   const ledgerPath = join(taskDir, "ledger.json");
@@ -277,6 +281,17 @@ describe("a commit comes from the step and the artifact", IN_PARALLEL, () => {
     assert.equal(repo.testRuns(), 1);
     assert.equal(repo.ledger().tests.checkpoint.passed, true);
     assert.equal(repo.ledger().tests.checkpoint.stage, CONFIG_STAGE);
+  });
+
+  // The slow tier (human, 2026-12-13): a step's commit runs the step suite, without the runner's full_env, so a
+  // project's slowest tests wait for the full suite a task ends on.
+  test("the tests a step commits on run without the runner's full_env", () => {
+    const slow = { ...CONFIG, runners: { fake: { ...CONFIG.runners.fake, full_env: { PB_FULL_ONLY_PROBE: "1" } } } };
+    const repo = changedRepo({ config: slow, tests: `appendFileSync(${JSON.stringify(join(".git", "env.txt"))}, (process.env.PB_FULL_ONLY_PROBE ?? "unset") + "\\n");` });
+
+    checkpoint(repo);
+
+    assert.equal(repo.read(".git/env.txt").trim(), "unset");
   });
 
   test("successive steps append to the commit record", () => {

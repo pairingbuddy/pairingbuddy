@@ -1,7 +1,7 @@
 // Every stop the build and the safety net can still record, each with a step's edits left in the tree, then pb stage
 // fail, then the next attempt, started through the real gate, with stand-ins that do their job: the attempt starts from
 // the last commit, and the stage must finish with a clean tree and no new stop. A step refused past its tries is no stop
-// any more (docs/design/strict-at-the-edges.md): tests/js/soak.test.mjs runs those through whole tasks. Recovery paths added one at a time once
+// any more (docs/design/strict-at-the-edges.md): tests/js/step-scenarios.test.mjs routes those. Recovery paths added one at a time once
 // combined badly live (Task 115d2, 2026-12-05); one rule now covers them (shared-node/attempt-start.mjs). Against the
 // built stages and the real pb CLI.
 import "./isolated-tmpdir.mjs";
@@ -86,7 +86,7 @@ const isGreenOfT0 = (commands) => commands.some((line) => line.startsWith("check
 
 // The stops the build can still record with edits left in the tree: pb unable to go on (a reply it never gets, a dead
 // workflow), and a decision at the build's end. A step whose checks refuse it past its tries no longer stops the build:
-// the soak test runs those (tests/js/soak.test.mjs). Each: how attempt 1 stops, the code pb records (null: the workflow
+// tests/js/step-scenarios.test.mjs routes those. Each: how attempt 1 stops, the code pb records (null: the workflow
 // died with none).
 const BUILD_STOPS = [
   {
@@ -257,9 +257,11 @@ const realFindingWith = (repo, act, verdict) => (role, key, prompt) => {
   return docsWith(repo, act)(role, key, prompt);
 };
 
-test("safety net: real findings its capped fixes left make G:task-end ask under auto; redo gets a fresh cap and a fix that sticks ends the task", async () => {
+// With a human at the session (outside auto) G:task-end asks; under auto with a unit open the problem waits on the unit's
+// questions instead (task-end-queues.test.mjs).
+test("safety net: real findings its capped fixes left make G:task-end ask the human; redo gets a fresh cap and a fix that sticks ends the task", async () => {
   const { repo, act } = await greenNet();
-  updateLedger(ledgerPathOf(repo), (ledger) => ({ ...ledger, policy: { mode: "auto", source: "permission_mode" } }));
+  updateLedger(ledgerPathOf(repo), (ledger) => ({ ...ledger, policy: { mode: "default", source: "permission_mode" } }));
 
   const first = await runScript(SAFETY_NET_SCRIPT, { ...stageArgs(1), agent: agents(repo, realFindingWith(repo, act, "wrong-direction")) });
 
@@ -269,7 +271,7 @@ test("safety net: real findings its capped fixes left make G:task-end ask under 
   assert.equal(capped.fixes.capped?.length, 1, "the cap is recorded");
   assert.deepEqual(status(repo), [], "every rejected fix was rolled back");
   const asked = pb(repo, "gate", "eval");
-  assert.equal(asked.result, "needs-human", `G:task-end asks instead of passing under auto: ${JSON.stringify(asked)}`);
+  assert.equal(asked.result, "needs-human", `G:task-end asks the human: ${JSON.stringify(asked)}`);
   assert.match(asked.reason, /^the review left 1 real problem unfixed: Totals ignore quantity \(src\.mjs:1\)/);
 
   // The human answers redo: the safety net runs again, and its rollbacks from attempt 1 do not count against attempt 2.
@@ -281,8 +283,10 @@ test("safety net: real findings its capped fixes left make G:task-end ask under 
   const fixed = repo.ledger();
   assert.equal(fixed.stop, null, JSON.stringify(fixed.stop));
   assert.equal(fixed.stages.at(-1).status, "done");
+  updateLedger(ledgerPathOf(repo), (ledger) => ({ ...ledger, policy: { mode: "auto", source: "permission_mode" } }));
   const ended = pb(repo, "gate", "eval");
   assert.equal(ended.result, "auto-pass", `the fix stuck, so the task ends: ${JSON.stringify(ended)}`);
+  assert.equal(ended.deferred, undefined, "nothing was left to queue");
   assert.deepEqual(status(repo), [], "nothing left uncommitted");
 });
 

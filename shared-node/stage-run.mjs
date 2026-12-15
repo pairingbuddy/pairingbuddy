@@ -21,8 +21,18 @@ export const SPEND_LABEL = `tokens are ${TOKENS_UNIT} from budget.spent(), and u
 
 // ---------- returns ----------
 
+// The artifact file names, or none when the folder is not there yet (a run before its first return).
+const artifactFiles = (artifactsDir) => {
+  try {
+    return readdirSync(artifactsDir);
+  } catch (e) {
+    if (e?.code === "ENOENT") return [];
+    throw e;
+  }
+};
+
 function stageReturns(artifactsDir, name) {
-  return readdirSync(artifactsDir)
+  return artifactFiles(artifactsDir)
     .filter((file) => file.endsWith(".json") && !file.startsWith("."))
     .map((file) => ({ pbKey: file.slice(0, -".json".length), ...returnFileKey(file) }))
     .filter(({ stage }) => stage === name)
@@ -42,7 +52,7 @@ export function readReturn(artifactsDir, pbKey) {
 }
 
 // The newest return under any key that match accepts, newest by attempt then round, or null.
-export const newestReturnMatching = (artifactsDir, match) => newestKeyAmong(readdirSync(artifactsDir), match);
+export const newestReturnMatching = (artifactsDir, match) => newestKeyAmong(artifactFiles(artifactsDir), match);
 
 // The newest return of a role under any key with no item, or null. keep decides which attempts count.
 export const newestReturn = (artifactsDir, role, keep = () => true) => newestReturnMatching(artifactsDir, (key) => key.role === role && key.item === null && keep(key));
@@ -236,7 +246,7 @@ function finishingRunnerOf(lines, { name, attempt }) {
 
 // The output tokens and pb key of this attempt's finishing runner, read from the harness transcript and never from a
 // model's return. Unknown tokens and a null key unless the transcript folder matches the run and exactly one finishing runner is found.
-function stageSpentRead(ledger) {
+export function stageSpentRead(ledger) {
   try {
     const { name, attempt, runId, transcriptDir } = ledger.stage;
     if (typeof transcriptDir !== "string" || basename(transcriptDir) !== runId) return UNKNOWN_READ;

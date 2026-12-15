@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // pb: deterministic workflow CLI. Verbs live in the VERBS table; later tasks add more.
 import { postableComment } from "../shared-node/pr-comment.mjs";
+import { fullRunStanding, fullSuiteStage, lastTaskGreen } from "../shared-node/full-suite.mjs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -16,7 +17,7 @@ import { repeatAfterPass, repeatingNode } from "../shared-node/repeat.mjs";
 import { gateFacts } from "../shared-node/gate-facts.mjs";
 import { baselineFailures, excusedByBaseline, judgedRecord, runKey } from "../shared-node/baseline.mjs";
 import { settleFlaky } from "../shared-node/flaky.mjs";
-import { GO_ON_WAIT, PUBLISH_GATE, answeredGate, carriedReviewDoubt, findingGist, isHumanApproved, runUnfixedFindings, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, changedConfigs, defersDoubts, finalChecksDoubt, unitQuestionDoubts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, defersScope, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, typePassedOn, voidPublish } from "../shared-node/gates.mjs";
+import { KEEP_LOCAL_LABEL, PUBLISH_LABEL, recordAnswer, GO_ON_WAIT, PUBLISH_GATE, answeredGate, carriedReviewDoubt, findingGist, isHumanApproved, reviewQueuedAtTaskEnd, triageUnfixed, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, changedConfigs, deferredAtGate, finalChecksDoubt, unitQuestionDoubts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, typePassedOn, voidPublish } from "../shared-node/gates.mjs";
 import { KINDS, LEDGER_VERSION, UNOWNED, isPublishRun, isRefreshRun, ownerAgeMs, seenRecently, LedgerRefused, LedgerShaMismatch, NoHandEdit, acceptLedger, readLedger, updateLedger, writeLedger } from "../shared-node/ledger.mjs";
 import { GitConfigRefused, baseBranch, defaultBranchOf, gitConfigPath, isBranchProtected, loadGitConfig, protectedBranches, readGitConfig, validateGitConfig } from "../shared-node/gitconf.mjs";
 import { doctorWarnings } from "../shared-node/git-doctor.mjs";
@@ -25,18 +26,19 @@ import { PlanRefused, boxesUnder, planFile, replaceFile, tickPlanBox, withHandDo
 import { humanTasksLeft, insertTaskInUnit } from "../shared-node/plan-text.mjs";
 import { KEPT_LOCAL_REASON, NO_COMMITS_REASON, commitsOutsideTasks, PR_URL, isPureRebase, rewrittenBranch, branchShapeProblem, foreignPrReason, prCreateArgv, prEditArgv, prRefreshViewArgv, prViewArgv, publishSteps, pushArgv, recordedSuites, recordedTasks, SUITE_STAGE, suiteMissingOnHead, refreshPrReason, targetBranch, untickedTasks, upstreamArgv, unitRefPrefix } from "../shared-node/publish.mjs";
 import { UnitStatusRefused, unitStatus as baseStatusOf } from "../shared-node/unit-status.mjs";
-import { remapCommits } from "../shared-node/rebase-map.mjs";
+import { keptByMerge, remapCommits } from "../shared-node/rebase-map.mjs";
 import { UnitRefused, newTaskRecord, newUnit, renderBranch } from "../shared-node/unit.mjs";
+import { openedFromReview, reworkCapRefusal, reworkRefused } from "../shared-node/rework-cap.mjs";
 import { questionCounts } from "../shared-node/needs-you.mjs";
 import { QuestionRefused, addQuestions, taskTitle, answeredQuestions, askedAgain, likelySettledQuestions, markLikelySettled, openQuestions, repeatCandidates } from "../shared-node/questions.mjs";
-import { SPIKE_SETUP_FILE, UnitConfigRefused, abandonRun, planQuestionsPathOf, readPlanQuestions, acceptConfigInUnit, pinGitConfigInUnit, answerQuestionInUnit, clearQuestionsInUnit, closeLikelySettledInUnit, reopenApprovedDoubts, settleQuestionInUnit, closeUnit, deferQuestionsInUnit, takePlanQuestions, endRun, keepRun, KEPT_RUNS, keptAcceptedConfigHash, unitIsOpen } from "../shared-node/unit-files.mjs";
+import { SPIKE_SETUP_FILE, UnitConfigRefused, abandonRun, planQuestionsPathOf, readPlanQuestions, acceptConfigInUnit, pinGitConfigInUnit, answerQuestionInUnit, clearQuestionsInUnit, closeLikelySettledInUnit, reopenApprovedDoubts, settleQuestionInUnit, closeUnit, deferQuestionsInUnit, queueAtGate, takePlanQuestions, endRun, keepRun, KEPT_RUNS, keptAcceptedConfigHash, unitIsOpen } from "../shared-node/unit-files.mjs";
 import { OUTPUT_MAX_BUFFER } from "../shared-node/output-buffer.mjs";
 import { CHANGED_FILE, CORPUS_FILE, GIT_ENV, SUBJECT_DIFF_FILE, SUBJECT_PIECES_DIR, buildCorpus, changedArgv, namedFiles, nearestFiles, parseChanged, parseTracked, piecePath, repoRelative, cycleBaseOf, reviewBaseOf, subjectDiffArgv, subjectIndex, subjectPieces, subjectStatArgv, trackedFilesArgv } from "../shared-node/snapshot.mjs";
 import { RollbackRefused, pathsOfCommit, removeCreated, rollbackCommitted, rollbackUncommitted } from "../shared-node/rollback.mjs";
 import { normalizeApproach } from "../shared-node/mistake-check.mjs";
 import { parseFixNotes, rollbackHeading } from "../shared-node/fix-notes.mjs";
 import { StackRefused, dependencyChainOf, stackFor } from "../shared-node/stack.mjs";
-import { isHumanTitle, parsePlan, planStep, unitStates } from "../shared-node/plan.mjs";
+import { isHumanTitle, parsePlan, planStep, stepPastHumans, unitStates } from "../shared-node/plan.mjs";
 import { checkCoverage, missingChecks } from "../shared-node/check-detect.mjs";
 import { shellWord } from "../shared-node/shell-word.mjs";
 import { findRunRoot } from "../shared-node/run-root.mjs";
@@ -47,10 +49,15 @@ import { UNIT_STALL_FILE, standingStall, standingUnitStall, stallReport } from "
 import { unitReadyToPublish } from "../shared-node/next-unit.mjs";
 import { CRASH_FILE } from "../shared-node/crash.mjs";
 import { KEY_TOKEN, buildKey, parseKey } from "../shared-node/keys.mjs";
-import { runStatus, statusText, actionFor, seenRun } from "../shared-node/next-action.mjs";
+import { carriedTests, closedTestsPutBack, isClosedCycle, recheckRoutes } from "../shared-node/build-pass.mjs";
+import { LOOP_FILE, noteTold } from "../shared-node/auto-loop.mjs";
+import { baseHold, pausedOver, retryLater, takeBaseHold } from "../shared-node/auto-route.mjs";
+import { clearPause, readPause, writePause } from "../shared-node/pause.mjs";
+import { autoParkInfo, runStatus, statusText, actionFor, readRun, seenRun } from "../shared-node/next-action.mjs";
 import { plainName, stageRun } from "../shared-node/plain-names.mjs";
-import { needsTestSelection } from "../shared-node/stage-graph.mjs";
+import { needsTestSelection, returnFileKey } from "../shared-node/stage-graph.mjs";
 import { LENS_MAP, buildReport, rolledBackCount, closeStage, finishProblems, handoffProblem, keptIntakeReturn, lensRecordOf, newestReturn, newestReturnMatching, perTestOf, readReportOf, readReturn, refactorSteps, returnsAt, standingScenariosKey, standingScope, unknownSpend, writeReport } from "../shared-node/stage-run.mjs";
+import { CYCLE_STEPS, SELECTOR_FIELDS, coveredBy, staleRecord } from "../shared-node/cycle-rules.mjs";
 import { familyRows } from "../shared-node/standing-scenarios.mjs";
 import { FAILED_STATUS, REDO_STATUS, safetyNetStages, graphFor, withStageStatus, isStageActive, isStageUnstarted, isVoidedAttempt, loadStages, nextAttempt, runTypeOf, nextStage } from "../shared-node/stages.mjs";
 import { declaredRenames, splitId } from "../shared-node/test-renames.mjs";
@@ -62,17 +69,24 @@ import { HOME_REPO_FILE, authorEmails, crossRepo, homeRepoOf, identityOf } from 
 import { keepRunnerNames, namingRunArgs, runNamesTests, runnerNames } from "../shared-node/runner-names.mjs";
 import { ATTEMPT_CAP, BLOCKED, CHECK_FAILED, COMMIT_FAILED, COMMIT_PLAN_UNUSABLE, MISSING_ARTIFACT, NO_SELECTOR_TEMPLATE, PR_LABEL_MISSING, STAGE_STOP_REASONS, TESTS_NOT_BUILT } from "../shared-node/stop-codes.mjs";
 import { refusalSummary, runSummary } from "../shared-node/run-summary.mjs";
-import { withUnitStatusMark } from "../shared-node/unit-status-mark.mjs";
+import { unitStatusRunning, withUnitStatusMark } from "../shared-node/unit-status-mark.mjs";
+import { queueHumanTask, parkRun, parkedEntries, parkedLedgerPath, parkedRootOf, blockedUnitNames, parkedUnitNames, parkedUnitPath, readEntry, unparkRun, writeEntry } from "../shared-node/parked.mjs";
+import { TICK_ANSWER, parkedAnswers } from "../shared-node/parked-view.mjs";
+import { parkingAction, parkingFacts } from "../shared-node/park-route.mjs";
 import { failedTheSameWay } from "../shared-node/failure-signature.mjs";
 import { PrLintRunRefused, listRepoLabels, prBodyPath, prLintPath, newestDraftKey, readDraftArtifact, readPrSubject, readUnit, refreshBodyPathOf, refreshPathOf, runPrLint, sha256 } from "../shared-node/pr-lint-run.mjs";
 import { PROPOSABLE, ProposalRefused, parsedValue, readProposals, valueAt, withValue, writeProposals } from "../shared-node/config-propose.mjs";
 import { APPROVAL_GATE, CONFIG_GATE, CONFIG_WAIT_LINE, TYPED_FALLBACKS, approvalQuestion, configQuestion } from "../shared-node/config-wait.mjs";
 import { MAX_TRIES } from "../shared-node/limits.mjs";
+import { refusalRoute } from "../shared-node/step-recovery.mjs";
 import { isLongVerb, recordJobExit, runAsJob, takeJobEnv } from "../shared-node/long-job.mjs";
-import { changedSince, dirtyOids, treeRecord, withWritten, writtenDuring } from "../shared-node/leftovers.mjs";
+import { stageDead } from "../shared-node/stage-liveness.mjs";
+import { watchDecision, watchGate } from "../shared-node/watch.mjs";
+import { headlessEnv } from "../shared-node/headless-env.mjs";
+import { changedSince, dirtyOids, ownChanges, runLeftovers, treeRecord, withWritten, writtenDuring } from "../shared-node/leftovers.mjs";
 import { putAwayAtStart } from "../shared-node/attempt-start.mjs";
 import { appendCallResult, splitCall } from "../shared-node/call-results.mjs";
-import { PUBLISH_RUN_FILES, failedSuiteNeedingTask, mendCount, mendTask } from "../shared-node/unit-end.mjs";
+import { PUBLISH_RUN_FILES, baseMoved, conflictFilesLeft, conflictHold, conflictMendAction, conflictMendTask, conflictNeedingTask, failedSuiteNeedingTask, mendCount, mendTask, runForBase, baselineBehindMerge } from "../shared-node/unit-end.mjs";
 import { VERB_CLASSES, ensureShim, humanCommand, isHelpLine, matchVerb, pbCommand, shaMismatchRemedy, typedCommand } from "../shared-node/verbs.mjs";
 
 export { KINDS };
@@ -80,18 +94,24 @@ const RUN_OPEN_KINDS = KINDS.filter((k) => k !== "refresh");
 
 // The one line each verb's usage error names, and what pb --help and pb <verb> --help print, so the two never drift.
 export const USAGE = {
-  rollback: "pb rollback --from <key> | pb rollback --artifact --from <key>",
+  rollback: "pb rollback [--artifact] [--unjudged] --from <key>",
   snapshot: "pb snapshot [--cycle <test_id>]",
   "unit open": "pb unit open --type <type> --slug <slug> [--branch <name>] [--plan <plan.md>]",
   "unit fix": "pb unit fix (with the pull request's branch checked out)",
   "unit status": "pb unit status",
   "unit rebase": "pb unit rebase",
+  "unit park": "pb unit park",
+  "unit switch": "pb unit switch <parked id>",
   "git doctor": "pb git doctor",
+  "human watch": "pb human watch --session <session id> [--plugin-dir <dir>] [--hours <n>]",
+  "human pause": "pb human pause",
+  "human resume": "pb human resume",
   "pr lint": "pb pr lint",
   "run open": `pb run open --kind ${RUN_OPEN_KINDS.join("|")} | pb run open --kind code [--plan <plan.md>]`,
   "pr refresh": "pb pr refresh",
   "gate eval": "pb gate eval",
   "human approve": "pb human approve <gate>",
+  "human parked": "pb human parked list | pb human parked <id> publish|keep-local|approve|redo|stop|go-on | pb human parked <id> rework <what to change>",
   "human abandon": "pb human abandon",
   "human reopen": "pb human reopen --plan <plan.md>",
   "human cut-test": "pb human cut-test <test_id>... --reason '<why>'",
@@ -103,6 +123,7 @@ export const USAGE = {
   "human leak": "pb human leak allow <n>",
   "human task": "pb human task done <task number or title> [--plan <plan.md>] | pb human task skip <task number or title> [reason] [--plan <plan.md>]",
   "human allow-folder": "pb human allow-folder add <folder> | remove <folder> | list",
+  "human take-base": "pb human take-base",
   test: "pb test [--full | --baseline]",
   checkpoint: `pb checkpoint --step ${checkpointVerbSteps().join("|")} --from <key>`,
   "plan next": "pb plan next <plan.md> [--dry-run]",
@@ -116,6 +137,7 @@ export const USAGE = {
   "stage stop": `pb stage stop ${Object.keys(STAGE_STOP_REASONS).join("|")}`,
   "stage back": "pb stage back",
   "tdd state": "pb tdd state",
+  "tdd carry": "pb tdd carry <key>",
   "tdd recheck": "pb tdd recheck",
   "tdd skip": "pb tdd skip <test_id>",
   "refactor state": "pb refactor state",
@@ -148,7 +170,7 @@ class Refusal extends Error {}
 
 function toplevel() {
   try {
-    return execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+    return execFileSync("git", ["rev-parse", "--show-toplevel"], { cwd: process.cwd(), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
   } catch {
     throw new Refusal("no git repository here");
   }
@@ -260,6 +282,8 @@ function assertPublishable(root) {
   if (!Array.isArray(unit?.tasks)) throw new Refusal(`${join(runDir, "unit.json")} has no tasks list, so no publish run was opened`);
   if (existsSync(join(runDir, "task"))) refuseRunOpen(join(runDir, "task"), "publish");
   if (unit.tasks.length === 0) throw new Refusal(`the unit has no ended task, so there is nothing to publish yet and no publish run was opened. End the task with ${pbCommand("task end")} first`);
+  const hold = conflictHold(root, unit);
+  if (hold !== null) throw new Refusal(`${hold.reason}, so no publish run was opened. ${conflictMendAction(root, unit)}`);
   const facts = unitPlan(root, unit);
   const unrecorded = recordedTasks({ unit, ...facts });
   if (unrecorded !== null) throw new Refusal(`${unrecorded}, so no publish run was opened. End each task with ${pbCommand("task end")} first`);
@@ -377,6 +401,7 @@ function runOpen(args) {
   const taskType = kind === "publish" ? "publish" : null;
   const planned = hasPlan ? planTask(planPath) : null;
   const task = planned ? planned.task : storedTask(root) || (kind === "publish" ? publishTask(readOpenUnit(root)) : "");
+  const fromReview = kind === "code" ? reviewBorn(root, planned) : null;
 
   const curated = kind === "code" ? curatedGuidance(root) : null;
   const dir = claimRun({ root, kind, taskType, task, configHash, plan: planned?.plan, guidance: curated && { mode: curated.mode, kept: curated.kept, dropped: curated.dropped } });
@@ -384,13 +409,53 @@ function runOpen(args) {
   // and stops, which is the safe side.
   if (planned?.namedUnit) writeJsonAtomic(unitPathOf(root), planned.namedUnit);
   if (curated) takeCurated(root, curated, task);
+  if (fromReview !== null) markReviewBorn(root, fromReview);
   if (kind === "publish") writeRepoLabels(dir);
   // The run moved the unit on from where a session stalled with no run: its stall is over, and a run closed with no task
   // recorded must not bring it back.
   rmSync(join(root, ".pairingbuddy", "run", UNIT_STALL_FILE), { force: true });
   // The short pb a human's ! line names from here on.
   ensureShim(root);
-  return { ok: true, kind, branch, runDir: dir };
+  const takenIn = kind === "code" ? baseFirstAtOpen(root, gitConfig) : null;
+  return { ok: true, kind, branch: takenIn === null ? branch : currentBranch(root), runDir: dir, ...(takenIn === null ? {} : { baseFirst: takenIn }) };
+}
+
+// Base first (auto-route.mjs baseHold): a code run opened in a unit takes the unit's moved base in before its first stage,
+// as pb unit status does, so the task never builds and runs its suites on old code. Null when there was nothing to take
+// in or the remote cannot be read; a take-in pb refused is reported, and pb status --action names it again.
+function baseFirstAtOpen(root, gitConfig) {
+  const unit = readOpenUnit(root);
+  if (unit === null || !fetchedQuietly(root, gitConfig.remote) || !baseMoved(root, unit)) return null;
+  // The run was just claimed, so intake has recorded no baseline yet: nothing here runs a suite.
+  try {
+    return reconcileBeforeSuite(root, unit).done;
+  } catch (e) {
+    if (e instanceof Refusal) return { ok: false, refused: e.message };
+    throw e;
+  }
+}
+
+// A fetch that may fail (no remote, offline): false when it did.
+function fetchedQuietly(root, remote) {
+  return spawnSync("git", ["fetch", "-q", remote], { cwd: root, stdio: "ignore" }).status === 0;
+}
+
+// Whether the code run opening on the open unit is born of a review (shared-node/rework-cap.mjs), or null with no unit open.
+// One past the cap is refused before anything is claimed: the follow-up's findings are open notes for the human.
+function reviewBorn(root, planned) {
+  const unit = readOpenUnit(root);
+  if (unit === null) return null;
+  const fromReview = openedFromReview(unit, { planTitle: planned?.plan.title });
+  if (reworkRefused(unit, fromReview)) throw new Refusal(reworkCapRefusal(Array.isArray(unit.openNotes) ? unit.openNotes.length : 0, pbCommand("run open --kind publish")));
+  return fromReview;
+}
+
+// The open unit keeps the mark until pb task end moves it onto the task's record. A unit the mark leaves as it was is not
+// written.
+function markReviewBorn(root, fromReview) {
+  const { openedFromReview: last, ...unit } = JSON.parse(readFileSync(unitPathOf(root), "utf8"));
+  if ((last === true) === fromReview) return;
+  writeJsonAtomic(unitPathOf(root), fromReview ? { ...unit, openedFromReview: true } : unit);
 }
 
 // The labels the repo has, for the pull request draft to choose from (run/task/repo-labels.json, so it ends with the run;
@@ -572,14 +637,18 @@ const reportPathOf = (root) => join(taskDirOf(root), "report.json");
 function publishQuestions(root) {
   if (!unitIsOpen(root)) return {};
   const doubts = unitQuestionDoubts(root);
-  const handled = (readUnit(root).questions ?? []).filter(({ answer }) => typeof answer === "string").map(({ task, ambiguity, answer }) => ({ task, ambiguity, answer }));
-  const settled = likelySettledQuestions(readUnit(root)).filter(({ gate }) => gate !== "plan").length;
-  return { ...(doubts.length === 0 ? {} : { doubts }), ...(handled.length === 0 ? {} : { handled }), ...(settled === 0 ? {} : { settled }) };
+  const unit = readUnit(root);
+  const handled = (unit.questions ?? []).filter(({ answer }) => typeof answer === "string").map(({ task, ambiguity, answer, answeredBy }) => ({ task, ambiguity, answer, ...(answeredBy === "pb" ? { answeredBy } : {}) }));
+  const settled = likelySettledQuestions(unit).filter(({ gate }) => gate !== "plan").length;
+  const accepted = Array.isArray(unit.acceptedFindings) ? unit.acceptedFindings.map(({ task, finding, note }) => ({ task, finding, note })) : [];
+  const notes = Array.isArray(unit.openNotes) ? unit.openNotes.map(({ task, note }) => ({ task, note })) : [];
+  return { ...(doubts.length === 0 ? {} : { doubts }), ...(handled.length === 0 ? {} : { handled }), ...(settled === 0 ? {} : { settled }), ...(accepted.length === 0 ? {} : { accepted }), ...(notes.length === 0 ? {} : { notes }) };
 }
 
 // An auto pass that deferred the gate's doubts keeps them on its record: passed by the policy, not approved by a human.
-function recordDeferred(ledger, gate, doubts) {
-  return { ...ledger, gates: { ...ledger.gates, [gate]: { source: "auto", deferred: doubts } } };
+// noted: how many open notes it set down on the unit (G:task-end of a follow-up), so nothing carries them back.
+function recordDeferred(ledger, gate, doubts, noted = 0) {
+  return { ...ledger, gates: { ...ledger.gates, [gate]: { source: "auto", deferred: doubts, ...(noted > 0 ? { noted } : {}) } } };
 }
 
 // passedOn: a G:type pass on a type that was not certain keeps its confidence (and noHuman), so the report says so.
@@ -631,6 +700,7 @@ function gateEval(args) {
   let question;
   let full;
   let deferred = null;
+  let aside = null;
   let stated = null;
   const fullAt = join(ensureRunRoot(root), "question.md");
   // One transaction: the void of a stale approval, the due gate and the question, so no state sits between them.
@@ -643,14 +713,19 @@ function gateEval(args) {
     reason = askReason(contract, open, due, root, voided);
     if (reason === null && gate === PUBLISH_GATE && autoBinding === undefined) throw new Refusal("the ledger changed while G:publish was being prepared; run pb gate eval again");
     if (reason === null && gate === TYPE_GATE) stated = statedTypeOf(contract, open);
-    if (reason === null) return repeatedAfter(contract, recordAuto(open, gate, autoBinding, typePassedOn(root, open, gate), stated), gate, root);
-    // Under auto with a unit open, doubts alone do not stop the run: they wait on the unit's questions for G:publish.
     const unitOpen = unitIsOpen(root);
-    if (unitOpen && defersDoubts(contract, open, due, root, reason)) deferred = gateFacts(gate, root, open, contract).doubts ?? null;
-    else if (unitOpen && defersScope(contract, open, due, root, reason)) deferred = scopeDoubts(root, open);
+    // Under auto with a unit open, a continue gate never stops on a decision for the human: its doubts, the real problems
+    // the review left unfixed, failed final checks and the like wait on the unit's questions for G:publish, and what the
+    // triage accepts with a note is kept for G:publish to show. Only pb being stuck still stops (deferredAtGate).
+    aside = unitOpen ? deferredAtGate(contract, open, due, root, readUnit(root)) : null;
+    if (reason === null) return repeatedAfter(contract, recordAuto(open, gate, autoBinding, typePassedOn(root, open, gate), stated), gate, root);
+    if (aside !== null) {
+      const doubts = [...(gateFacts(gate, root, open, contract).doubts ?? []), ...(gate === "G:scope" ? scopeDoubts(root, open) : []), ...aside.items];
+      if (doubts.length > 0 || aside.notes.length > 0) deferred = doubts;
+    }
     if (deferred !== null) {
       reason = null;
-      return repeatedAfter(contract, recordDeferred(open, gate, deferred), gate, root);
+      return repeatedAfter(contract, recordDeferred(open, gate, deferred.map(({ autoAnswer: _pb, distinct: _own, findings: _gists, ...doubt }) => doubt), aside.notes.length), gate, root);
     }
     const facts = gate === PUBLISH_GATE ? { shown: { headSha: shown.headSha, base: shown.base, target: shown.target } } : {};
     // The facts go into the stored text, so the session cannot change or misreport what the human judges by.
@@ -664,15 +739,20 @@ function gateEval(args) {
     // askedAt: the wait on the human starts here, and is no working time (the answer records when it ended).
     return { ...open, needsHuman: { gate, reason, seq: open.seq + 1, askedAt: new Date().toISOString(), question, ...facts, ...(doubts === null ? {} : { doubts }) } };
   });
+  const queuedAside = { accepted: aside?.accepted ?? [], autoReworked: deferred === null ? [] : (aside?.autoReworked ?? []), notes: deferred === null ? [] : (aside?.notes ?? []) };
   if (deferred !== null) {
-    deferQuestionsInUnit(root, { gate, task: readLedger(path).task, doubts: deferred });
-    return { ok: true, result: "auto-pass", gate, source: "auto", deferred: deferred.length };
+    queueAtGate(root, { gate, task: readLedger(path).task, doubts: deferred, ...queuedAside });
+    return { ok: true, result: "auto-pass", gate, source: "auto", deferred: deferred.length, ...acceptedCount(queuedAside), ...(queuedAside.notes.length > 0 ? { noted: queuedAside.notes.length } : {}) };
   }
-  if (reason === null) return { ok: true, result: "auto-pass", gate, source: "auto", ...(stated === null ? {} : { stated }), ...deferFinalChecks(root, gate, path, contract) };
+  if (reason === null && queuedAside.accepted.length > 0) queueAtGate(root, { gate, task: readLedger(path).task, doubts: [], ...queuedAside });
+  if (reason === null) return { ok: true, result: "auto-pass", gate, source: "auto", ...(stated === null ? {} : { stated }), ...acceptedCount(queuedAside), ...deferFinalChecks(root, gate, path, contract) };
   writeWhole(fullAt, full);
   const asked = { ok: true, result: "needs-human", gate, reason, question, humanCommand: approveCommand(root, gate) };
   return gate === PUBLISH_GATE ? { ...asked, shown } : asked;
 }
+
+// How many unfixed findings the triage accepted with a note, for gate eval's answer; {} for none.
+const acceptedCount = ({ accepted }) => (accepted.length === 0 ? {} : { accepted: accepted.length });
 
 // Under auto with a unit open, G:scenarios passing leaves its final checks on the unit's questions: they need a live, paid or
 // manual run, which auto mode never starts and never waits for. Gives { finalChecks: n } when it left the question, else {}.
@@ -1059,7 +1139,7 @@ function readPlan(plan) {
 function readPlanContext(plan) {
   const { root, realPlan, text } = readPlan(plan);
   const { units, problems } = parsePlan(text);
-  return { root, units, problems, context: { plan: relative(realpathSync(root), realPlan), openUnit: readOpenUnit(root) } };
+  return { root, units, problems, context: { plan: relative(realpathSync(root), realPlan), openUnit: readOpenUnit(root), parked: parkedUnitNames(root), blocked: blockedUnitNames(root) } };
 }
 
 // Refuses, writing nothing, when the plan has format problems.
@@ -1491,8 +1571,10 @@ function parseCheckpoint(args) {
 
 // A failed run is evidence, so it lands in the ledger before the refusal.
 // Failures the task's baseline already had are excused (judgedRecord), so they never refuse a commit or roll a fix back.
+// A step's commit runs the step tier: each runner's full_env waits for the full suite a task ends on (tests.full), so a
+// project's slowest tests run at task end and publish, not at every step. Its record is tests.checkpoint, which no end reads.
 async function requirePassingTests(root, path, { configHash, stage, tests }) {
-  const plans = fullSuitePlans(readTestConfig(root, configHash), root);
+  const plans = fullSuitePlans(readTestConfig(root, configHash), root, "step");
   const record = judgedRecord(await settledSuiteRecord(plans, root, stage, notInBaseline(tests?.baseline)), tests?.baseline);
   updateLedger(path, (ledger) => ({ ...ledger, tests: { ...ledger.tests, checkpoint: record } }));
   if (!record.passed) throw new Refusal(`the tests failed, so nothing was committed. ${cutTestsCause(root, { tests })}${failedRunsText(record.runs)}`);
@@ -1715,7 +1797,6 @@ async function suiteCheckpoint(context) {
   return done;
 }
 
-const SELECTOR_FIELDS = ["runner_id", "test_file", "test_function"];
 const selectorOf = (row) => Object.fromEntries(SELECTOR_FIELDS.map((field) => [field, row[field]]));
 
 // A row a step finished on is how a re-run knows what is done, so it cannot move, or a finished test would start again.
@@ -1895,6 +1976,7 @@ async function cutCheckpoint(context) {
 // No check of the closed tests here: a build sent back to mend a red one starts with placeholders, and the check would
 // refuse them for that red. The build's finish runs every closed test again (pb tdd recheck) and catches a break here.
 async function placeholdersCheckpoint(context) {
+  putBackFinishedTests(context);
   assertCutTestsGone(context, (text) => advise(context, text));
   const scope = checkedRows(context);
   const base = placeholdersBase(context);
@@ -1908,6 +1990,33 @@ async function placeholdersCheckpoint(context) {
   // here and names them, so the build cycles the test again.
   const healed = healStaleRecords(context.root, context.path, scope.rows.filter(({ test_id: id }) => cutTestOf(context.ledger, id) === undefined));
   return healed.length === 0 ? done : { ...done, healed };
+}
+
+// A placeholders step never changes a finished test. pb's own build, Rework 3 in T11w (2026-12-14): asked for placeholders
+// on a pass sent back to mend, an agent stubbed 29 finished tests and pb committed it. pb puts each finished test the step
+// changed back as it was at HEAD before anything is committed, and the try is refused with their names; on the last try
+// the step goes through with them put back, and the advice says so.
+function putBackFinishedTests(context) {
+  const { root, ledger } = context;
+  const finished = Object.entries(ledger.tests?.perTest ?? {})
+    .filter(([id, entry]) => isClosedCycle(entry) && entry.selector !== undefined && cutTestOf(ledger, id) === undefined)
+    .map(([id, { selector }]) => ({ test_id: id, test_file: selector.test_file, test_function: selector.test_function }));
+  if (finished.length === 0) return;
+  const head = headOf(root);
+  const now = (file) => {
+    try {
+      return readFileSync(join(root, file), "utf8");
+    } catch {
+      return null;
+    }
+  };
+  const put = closedTestsPutBack({ closed: finished, before: (file) => fileAtCommit(root, head, file), now });
+  if (put.restored.length === 0) return;
+  for (const [file, text] of Object.entries(put.files)) {
+    mkdirSync(dirname(join(root, file)), { recursive: true });
+    writeFileSync(join(root, file), text);
+  }
+  advise(context, `the placeholders step changed finished tests, so pb put them back as they were: ${put.restored.join(", ")}. A finished test keeps its body: keep its row as it is and write placeholders only for tests not yet written`);
 }
 
 function assertCycleOrder(step, id, { red, green, covered }) {
@@ -1963,15 +2072,6 @@ const excerptTail = (excerpt, chars = EXCERPT_TAIL) => excerpt.slice(-chars);
 
 const noTestCollected = (run) => (collectedNoTest(run) ? ", which is pytest collecting no test: its selector names none" : "");
 const stepNotMet = (step, id, run) => `test ${id} is not ${step.toUpperCase()}: exit ${run.exitCode}${provesNothing(step, run.exitCode)}${noTestCollected(run)}, so nothing was committed. Its output:\n${excerptTail(run.excerpt)}`;
-
-// The first GREEN this task finished, by where its commit sits in the run's commits, or null before any.
-function earliestGreen({ tests: { perTest = {} }, commits }) {
-  const place = ({ sha }) => (commits.includes(sha) ? commits.indexOf(sha) : Infinity);
-  const greens = Object.entries(perTest).filter(([, { green }]) => green?.done).map(([test_id, { green: { sha } }]) => ({ test_id, sha }));
-  return greens.sort((a, b) => place(a) - place(b))[0] ?? null;
-}
-
-const coveredBy = (step, run, ledger) => (step === "red" && run.exitCode === 0 ? earliestGreen(ledger) : null);
 
 // guard: "no-human" marks a test kept as a regression guard because it passed before any code twice (redPassesOnce).
 const withCovered = (id, { exitCodes, timedOut, excerpt, head }, after, guard = null) => (sha) => (ledger) => {
@@ -2278,36 +2378,16 @@ function checkedRowsOf(ledger, row) {
 }
 
 // What a cycle closed: RED and GREEN both done, or a covered pass. A row still at its placeholder fails by design.
-const isClosedCycle = ({ red, green, covered }) => covered?.done === true || (red?.done === true && green?.done === true);
 
 // ---------- cycle records that no longer hold ----------
 
-// A record holds only for the test it was made on. pb's own build, Task 115d2 (2026-12-07): a test recorded covered by
-// existing tests in one attempt had its row moved to a new file holding its placeholder by a later placeholders step; the
-// record stood, the build never wrote the test, and the full suite failed on the placeholder at the end. pb tdd state, the
-// placeholders checkpoint and pb tdd recheck drop such records, so the test goes back to its RED. A record whose commit is
-// not in the branch never reaches an attempt: only committed records carry over to one (shared-node/attempt-start.mjs).
-const CYCLE_STEPS = ["red", "green", "covered"];
-const sameSelector = (a, b) => SELECTOR_FIELDS.every((field) => a?.[field] === b[field]);
-
-// Why one row's records no longer hold, with the steps to drop, or null when they hold.
-function staleRecord(root, entry, row) {
-  const done = CYCLE_STEPS.filter((step) => entry[step]?.done === true);
-  if (done.length === 0) return null;
-  if (entry.selector !== undefined && !sameSelector(entry.selector, row)) {
-    return { why: `its row now names ${row.test_function} in ${row.test_file}, not ${entry.selector.test_function} in ${entry.selector.test_file}, where its records were made`, drop: CYCLE_STEPS };
-  }
-  const { covered } = entry;
-  if (covered?.done === true && covered.guard === "existing" && placeholderStillIn(root, row)) {
-    return { why: `${row.test_file} now holds ${row.test_function} (its placeholder, or a test of its own), so the existing tests it was covered by no longer stand for it`, drop: CYCLE_STEPS };
-  }
-  return null;
-}
+// Why one row's records no longer hold (staleRecord in shared-node/cycle-rules.mjs), reading its file for the placeholder.
+const staleRecordAt = (root, entry, row) => staleRecord(entry, row, () => placeholderStillIn(root, row));
 
 // Drops every record of the rows that no longer holds, and keeps why in tests.healed. Returns [{ id, why }].
 function healStaleRecords(root, path, rows) {
   const ledger = readLedger(path);
-  const stale = rows.map((row) => ({ id: row.test_id, found: staleRecord(root, perTestOf(ledger, row.test_id), row) })).filter(({ found }) => found !== null);
+  const stale = rows.map((row) => ({ id: row.test_id, found: staleRecordAt(root, perTestOf(ledger, row.test_id), row) })).filter(({ found }) => found !== null);
   if (stale.length === 0) return [];
   updateLedger(path, (current) => {
     const seq = current.seq + 1;
@@ -2605,9 +2685,10 @@ async function checkpoint(args) {
     if (e instanceof OutsideStepScope && SCOPED_STEPS.has(step)) e.message += undoneText(putAwayTries({ step, key, root, path, ledger, branch }, e.paths));
     if (PUT_AWAY_WHEN_REFUSED.has(step)) e.message += undoneText(putAwayTries({ step, key, root, path, ledger, branch }, pathsOfArtifact(root, key)));
     const blocked = noteRefusal(path, step, key, e.message, BLOCKER_STEPS.has(step) ? returnAmbiguity(root, key) : "");
-    if (blocked !== null && step === "refactor") return leaveRefactorAsIs({ step, key, root, path, branch, ledger }, blocked);
-    if (LEFT_AS_IS_STEPS.has(step) && (readLastRefusal(path, ledger.stage)?.count ?? 0) >= MAX_TRIES) return leaveRefusedRefactor({ step, key, root, path, branch, ledger }, e.message);
-    if (blocked !== null) stopBlocked(path, { step, key }, blocked);
+    const route = refusalRoute({ step, blocked: blocked !== null, refused: readLastRefusal(path, ledger.stage)?.count ?? 0, maxTries: MAX_TRIES });
+    if (route === "leave-blocked") return leaveRefactorAsIs({ step, key, root, path, branch, ledger }, blocked);
+    if (route === "leave-refused") return leaveRefusedRefactor({ step, key, root, path, branch, ledger }, e.message);
+    if (route === "stop-blocked") stopBlocked(path, { step, key }, blocked);
     throw e;
   }
 }
@@ -2645,10 +2726,6 @@ function leaveRefusedRefactor(context, refusal) {
   const done = noChange({ ...context, record: { leftAsIs: { refused: reason, ...undoneRecord(undone) } } });
   return { ...done, leftAsIs: true, refused: reason, ...undoneRecord(undone) };
 }
-
-// A tidy refused on every try the stage gives it is left as is and the run goes on: a cycle's refactor, and a refactoring
-// task's step, whose undone steps the task's end then asks the human about (G:task-end).
-const LEFT_AS_IS_STEPS = new Set(["refactor", "refactor-step"]);
 
 // GREEN has its own way with a blocker: the test goes back to RED (sendBackWhenStuck, sendBackForOwnFile).
 const BLOCKER_STEPS = new Set(Object.keys(CHECKPOINT_FLOWS).filter((step) => step !== "green"));
@@ -2971,7 +3048,61 @@ function tddState(args) {
   if (healed.length > 0) ledger = readLedger(path);
   // Scenarios the tests step cannot start from send the run back to the scenarios stage (pb stage back), once.
   const problem = handoffProblem("code-scenarios", artifactsDir, ledger);
-  return { ok: true, ...(problem === null ? {} : { sendBack: problem }), ...(recheckFirst(ledger) ? { recheckFirst: true } : {}), ...(healed.length === 0 ? {} : { healed }), taskType: ledger.taskType, scenarios: artifactPath(scenarios), tests: artifactPath(newestReturn(artifactsDir, TESTS_ROLE)), red: doneAt(ledger.tests, "red"), green: doneAt(ledger.tests, "green"), covered: doneAt(ledger.tests, "covered"), cut: cutIdsOf(ledger), cutPresent: cutTestRows(root, ledger), testRunners: testRunnersOf(readTestConfig(root, ledger.configHash)) };
+  const carry = carriedList(root, ledger);
+  return { ok: true, ...(problem === null ? {} : { sendBack: problem }), ...(carry === null ? {} : { carry }), ...(recheckFirst(ledger) ? { recheckFirst: true } : {}), ...(healed.length === 0 ? {} : { healed }), taskType: ledger.taskType, scenarios: artifactPath(scenarios), tests: artifactPath(newestReturn(artifactsDir, TESTS_ROLE)), red: doneAt(ledger.tests, "red"), green: doneAt(ledger.tests, "green"), covered: doneAt(ledger.tests, "covered"), cut: cutIdsOf(ledger), cutPresent: cutTestRows(root, ledger), testRunners: testRunnersOf(readTestConfig(root, ledger.configHash)) };
+}
+
+// The newest earlier pass's test list of this build, when this pass has none of its own yet: { file, stage }, or null.
+// An earlier attempt's list stands as the build's list, as newestTestRows reads it: its records are what carried over.
+function earlierTestsList(root, ledger) {
+  if (ledger.stage.name !== TDD_STAGE) return null;
+  const dir = artifactsDirOf(root);
+  const lists = readdirSync(dir)
+    .map((file) => ({ file, key: returnFileKey(file) }))
+    .filter(({ key }) => key?.stage === TDD_STAGE && key.role === TESTS_ROLE && key.item === null);
+  if (lists.some(({ key }) => key.attempt === ledger.stage.attempt)) return null;
+  const earlier = lists.filter(({ key }) => key.attempt < ledger.stage.attempt).sort((a, b) => b.key.attempt - a.key.attempt || b.key.round - a.key.round)[0];
+  return earlier === undefined ? null : { file: join(dir, earlier.file), stage: { name: TDD_STAGE, attempt: earlier.key.attempt } };
+}
+
+// The ids pb tdd carry would carry over: an earlier pass's list whose every test is finished (shared-node/build-pass.mjs),
+// so a pass sent back to mend a red suite asks no agent to write its tests again. pb's own build, Rework 3 in T11w
+// (2026-12-14): asked for placeholders again, an agent stubbed 29 finished tests.
+function carriedList(root, ledger) {
+  const earlier = earlierTestsList(root, ledger);
+  if (earlier === null) return null;
+  let rows;
+  try {
+    rows = testRows(readTestConfig(root, ledger.configHash), artifactsDirOf(root), earlier.stage, ledger.tests?.renamed);
+  } catch (e) {
+    if (e instanceof TestRunRefused || e instanceof ConfigHashChanged) return null;
+    throw e;
+  }
+  return carriedTests({ rows, perTest: ledger.tests?.perTest ?? {}, cut: cutIdsOf(ledger) });
+}
+
+// pb tdd carry <key>: the earlier pass's finished test list becomes this pass's, under the key the stage gives, as the
+// placeholders step's return would. Refused when this pass already has a list, or a test on it is not finished.
+function tddCarry(args) {
+  if (args.length !== 1 || !isKey(args[0])) throw usageError("tdd carry");
+  const [pbKey] = args;
+  const { root, path } = runLedgerPath();
+  const ledger = readLedger(path);
+  assertStageActive(ledger, "carry the tests of");
+  if (ledger.stop !== null) throw new Refusal(`the run has stopped: ${ledger.stop.reason}`);
+  const key = parseKey(pbKey);
+  if (key.stage !== ledger.stage.name || key.attempt !== ledger.stage.attempt || key.role !== TESTS_ROLE || key.item !== null) throw new Refusal(`${pbKey} is not a test list key of ${ledger.stage.name} attempt ${ledger.stage.attempt}`);
+  const ids = carriedList(root, ledger);
+  if (ids === null) throw new Refusal("there is no earlier test list whose every test is finished, or this pass already has one, so nothing was carried: write the test list with the placeholders step");
+  const earlier = earlierTestsList(root, ledger);
+  const target = join(artifactsDirOf(root), `${pbKey}.json`);
+  if (existsSync(target)) throw new Refusal(`${pbKey} already exists`);
+  const source = JSON.parse(readFileSync(earlier.file, "utf8"));
+  const from = basename(earlier.file, ".json");
+  writeJsonAtomic(target, { ...source, pb_key: pbKey, ambiguity: "", files_changed: [], carried_from: from });
+  // The pass's placeholders step, done with no change: the evidence the build's finish reads.
+  noChange({ step: "placeholders", key: pbKey, path, record: { carriedFrom: from } });
+  return { ok: true, carried: ids, from };
 }
 
 // Before the build stage ends, every test it closed runs again: a step after a test's GREEN (a RED that rewrote a shared
@@ -2991,7 +3122,12 @@ async function tddRecheck(args) {
   const ledger = readLedger(path);
   const config = readTestConfig(root, ledger.configHash);
   const rows = newestTestRows(root, config, ledger);
-  const { failing, text } = await runClosedTests({ root, path, ledger }, config, rows, "recheck");
+  const run = await runClosedTests({ root, path, ledger }, config, rows, "recheck");
+  const { text } = run;
+  // A failing test that is a placeholder again cannot be mended by its GREEN: it goes back to its RED.
+  const stubs = backToRed(root, path, rows, recheckRoutes({ failing: run.failing, isStub: (id) => isStubAgain(root, ledger, rows, id) }).rebuild);
+  const failing = run.failing.filter((id) => !stubs.some((stub) => stub.id === id));
+  if (stubs.length > 0) dropped.push(...stubs);
   if (failing.length === 0) {
     // With no closed test there was no run: the attempt still counts as checked, so pb tdd state stops asking.
     updateLedger(path, (current) => (current.tests?.recheck?.attempt === current.stage.attempt && current.tests.recheck.stage === current.stage.name ? current : { ...current, tests: { ...current.tests, recheck: { stage: current.stage.name, attempt: current.stage.attempt, passed: true, runs: [] } } }));
@@ -3017,6 +3153,26 @@ async function tddRecheck(args) {
   return { ok: true, reopened: failing, evidence: text, ...(dropped.length === 0 ? {} : { rebuild: dropped }) };
 }
 
+
+// Whether a closed test's row is back at its placeholder: its file last changed by a placeholders step.
+function isStubAgain(root, ledger, rows, id) {
+  const row = rows.find(({ test_id: rowId }) => rowId === id);
+  return row !== undefined && !isExistingRow(row) && stillPlaceholder(root, ledger, row);
+}
+
+// Drops the cycle records of tests that are placeholders again, so each goes back to its RED, and names them as
+// tests.healed does. Returns [{ id, why }].
+function backToRed(root, path, rows, ids) {
+  if (ids.length === 0) return [];
+  const why = "its test is a placeholder again, so it goes back to its RED: GREEN cannot write a test";
+  updateLedger(path, (current) => {
+    const seq = current.seq + 1;
+    let next = current;
+    for (const id of ids) next = withPerTest(next, id, Object.fromEntries(Object.entries(perTestOf(next, id)).filter(([step]) => ![...CYCLE_STEPS, "reopened"].includes(step))));
+    return { ...next, tests: { ...next.tests, healed: [...(current.tests?.healed ?? []), ...ids.map((id) => ({ id, why, dropped: CYCLE_STEPS, stage: current.stage.name, attempt: current.stage.attempt, seq }))] } };
+  });
+  return ids.map((id) => ({ id, why }));
+}
 
 // A test whose RED or GREEN ran out of tries is left for the build's end, not stopped on: a check inside a step is never
 // a stop (docs/design/strict-at-the-edges.md). Its tries' changes are put away (kept under a rollback ref), the last
@@ -3259,22 +3415,37 @@ function failActiveStage(root, ledger, { keepStop = false } = {}) {
   return { ledger: keepStop ? closed : { ...closed, stop: null }, failed: { stage: name, attempt, nextAttempt: nextAttempt(closed, name), clearedStop } };
 }
 
+// Each stop or crash pb stage fail clears counts against its stage, so under auto a stage that keeps stopping is set aside
+// after AUTO_CLEARS reruns (shared-node/auto-route.mjs) instead of being rerun for ever.
+const withClearCounted = (ledger, name) => ({ ...ledger, stopsCleared: { ...(ledger.stopsCleared ?? {}), [name || "-"]: (ledger.stopsCleared?.[name || "-"] ?? 0) + 1 } });
+
 function stageFail(args) {
   assertNoArgs(args, "stage fail");
   const { root, path } = runLedgerPath();
+  const crash = join(dirname(path), CRASH_FILE);
+  const crashed = existsSync(crash);
   let failed;
   updateLedger(path, (current) => {
     assertNotHumanStop(current, root);
     const ledger = current.stop === null ? current : withHumanCommits(root, current);
     const { name, attempt } = ledger.stage;
+    // A crash with no stage active and no stop: clearing it is all there is, and the verb that crashed runs again.
+    if (!isStageActive(ledger) && ledger.stop === null && crashed) {
+      failed = { stage: name, attempt, nextAttempt: null, clearedCrash: true };
+      return withClearCounted(ledger, name);
+    }
     if (!isStageActive(ledger) && ledger.stop !== null) {
       failed = { stage: name, attempt, nextAttempt: null, clearedStop: ledger.stop.reason };
-      return withStopCleared(ledger);
+      return withClearCounted(withStopCleared(ledger), name);
     }
+    // A dead stage (its workflow ended without finishing or stopping) is cleared like a stop, and counted the same way.
+    const dead = stageDead(ledger, root);
     const result = failActiveStage(root, ledger);
     failed = result.failed;
-    return result.ledger;
+    return ledger.stop !== null || crashed || dead ? withClearCounted(result.ledger, name) : result.ledger;
   });
+  // A crash is cleared as a stop is: the step that crashed runs again, and crashes again only if pb still has the bug.
+  if (crashed) rmSync(crash, { force: true });
   // The tree is left as it is: the next attempt starts from the last commit, and its start puts away what the run left
   // uncommitted (shared-node/attempt-start.mjs).
   return { ok: true, ...failed };
@@ -3341,6 +3512,16 @@ function artifactCheck(args) {
 // A human at a terminal reads plain lines (statusText); a pipe, as a model's Bash call is, and --json get the JSON.
 const NO_RUN_ACTION = "No run is open: no run here, so go on to the workflow.";
 
+// The open unit's way on while conflict markers hold publish; null with no unit or nothing marked.
+function unitConflictAction(root) {
+  try {
+    const unit = readUnitJson(root, "the unit cannot be read", "Nothing was written");
+    return unit === null ? null : conflictMendAction(root, unit);
+  } catch {
+    return null;
+  }
+}
+
 // A unit with a finished task and no run open is waiting for its publish run.
 // A unit with a finished task, that its plan says is done: one whose plan still has a task in it, a [HUMAN] one included, is
 // not ready to publish.
@@ -3356,6 +3537,27 @@ function unitHasFinishedTask(root) {
 // pb unit open refuses a dirty tree, and the session asks the human about guidance before it gets there. So with no unit
 // open, the dirty files come first: the human is asked nothing only to be stopped after.
 function noRunAnswer() {
+  const answer = noRunAnswerAsIs();
+  const root = pauseRoot();
+  const pause = root === null ? null : readPause(root);
+  if (pause === null) return answer;
+  const { ok, run, ...rest } = answer;
+  const { running: _running, ...shown } = pausedOver({ ...rest, running: unitStatusRunning(root) }, pause);
+  return { ok, run, ...shown };
+}
+
+// Where the human's pause lives: the run's root seen from here, else the repo's top. pb status reads it from the same place.
+function pauseRoot() {
+  const found = findRunRoot(process.cwd());
+  if (found !== null) return found;
+  try {
+    return toplevel();
+  } catch {
+    return null;
+  }
+}
+
+function noRunAnswerAsIs() {
   let root;
   try {
     root = toplevel();
@@ -3363,9 +3565,16 @@ function noRunAnswer() {
     return { ok: true, run: null, action: NO_RUN_ACTION };
   }
   const stall = unitStallOf(root);
+  const parked = unitStatusRunning(root) ? null : parkingAction(root, null);
+  if (parked !== null) return { ok: true, run: null, ...stall, action: parked.action, ...(parked.holds ? { humanHolds: true } : {}) };
+  const conflicts = unitConflictAction(root);
+  if (conflicts !== null) return { ok: true, run: null, ...stall, action: conflicts };
   if (unitHasFinishedTask(root)) return { ok: true, run: null, ...stall, action: `No run is open, but the unit's finished task is not published yet: open the publish run with ${pbCommand("run open --kind publish")}` };
   const dirty = existsSync(unitPathOf(root)) ? [] : remainingFiles(root);
   if (dirty.length === 0) return { ok: true, run: null, ...stall, action: NO_RUN_ACTION };
+  // Under auto nobody answers a question: these are changes pb never moves (H5), so nothing can go on until the human
+  // commits or removes them, and the session says so and ends its turn instead of asking.
+  if (process.env.PAIRINGBUDDY_GATE_POLICY === "auto") return { ok: true, run: null, dirty, humanHolds: true, nothingCanGoOn: true, action: `Nothing can go on without the human: the tree has uncommitted changes that are not pb's (${dirty.join(", ")}), and pb never moves them, so pb unit open would refuse. Nothing was pushed. Tell the human in plain words to commit or remove these files, then end the turn.` };
   const action = `No run is open (no run here), but the tree is dirty, so pb unit open would refuse: ${dirty.join(", ")}. Show the human these files and ask them to commit or remove them before you ask the human anything else, then go no further.`;
   return { ok: true, run: null, dirty, action };
 }
@@ -3418,8 +3627,8 @@ function carryUnfixedReviews(root) {
     const ledger = jsonOrNull(join(runsDir, runId, "ledger.json"));
     if (ledger?.stage === undefined || ledger.stage === null || typeof ledger.gates !== "object") continue;
     looked.push(runId);
-    if (isHumanApproved(ledger, "G:task-end")) continue;
-    const left = runUnfixedFindings(join(runsDir, runId, "artifacts"), ledger, contract);
+    if (isHumanApproved(ledger, "G:task-end") || reviewQueuedAtTaskEnd(ledger)) continue;
+    const left = triageUnfixed(join(runsDir, runId, "artifacts"), ledger, contract).queued;
     if (left.length === 0) continue;
     next = addQuestions(next, { gate: "G:task-end", task: ledger.task, doubts: [carriedReviewDoubt(ledger, left)] }, { joinRepeats: false });
   }
@@ -3448,10 +3657,25 @@ function status(args) {
   const stalled = standingStall(ledger);
   const putAway = putAwayAtStart(ledger);
   const state = { ...runStatus(contract, ledger, artifactsDirOf(root)), ...(stalled ? { stall: stallReport(stalled) } : {}), ...(putAway === null ? {} : { putAway }), ...unitQuestionsOf(root) };
-  const result = withAction ? { ok: true, ...state, action: actionFor(contract, ledger, root, PLUGIN_ROOT) } : { ok: true, ...state };
+  const result = withAction ? { ok: true, ...state, ...actionOf(contract, ledger, root) } : { ok: true, ...state };
   if (args.includes("--json") || !process.stdout.isTTY) return result;
   return new PlainText(statusText(state, { owner: ledger.owner.sessionId, lastSeen: ledger.owner.lastSeen, action: result.action }));
 }
+
+// Under auto (the run's policy, or the policy set in the environment) the action is the hold's automatic route and the
+// answer says whether anything can go on (shared-node/auto-route.mjs); otherwise the action as the human's session reads it.
+const isAutoRun = (ledger) => ledger.policy?.mode === "auto" || process.env.PAIRINGBUDDY_GATE_POLICY === "auto";
+function actionOf(contract, ledger, root) {
+  if (!isAutoRun(ledger)) return readPause(root) === null ? { action: actionFor(contract, ledger, root, PLUGIN_ROOT) } : pauseFields(readRun(PLUGIN_ROOT, root));
+  const run = readRun(PLUGIN_ROOT, root, { auto: true });
+  // Each reading counts toward the loop guard, so a step the session takes over and over inside one turn, with nothing
+  // moving, is caught as a loop too, not only at the turn's end (shared-node/auto-loop.mjs).
+  if (run.nothingCanGoOn !== true && run.running !== true && typeof run.action === "string") noteTold(root, run.action, "status");
+  return { action: run.action, humanHolds: run.humanHolds, nothingCanGoOn: run.nothingCanGoOn, ...(run.paused === true ? { paused: true } : {}) };
+}
+
+// The answer's fields of a run the human paused (pb human pause; shared-node/auto-route.mjs pausedOver lays it over).
+const pauseFields = (run) => ({ action: run.action, ...(run.humanHolds === undefined ? {} : { humanHolds: run.humanHolds }), ...(run.nothingCanGoOn === undefined ? {} : { nothingCanGoOn: run.nothingCanGoOn }), ...(run.paused === true ? { paused: true } : {}) });
 
 // A verb's answer printed as it stands, not as JSON.
 class PlainText {
@@ -3544,7 +3768,17 @@ function planNext(args) {
     let open = openRunOf(root);
     // A publish run nothing runs in holds no task: the unit waits there, and gives way when it needs one.
     const idlePublish = open?.kind === "publish" && branchHoldingRun(root) === null;
+    // Conflicts a base merge left marked get the unit's next task, before anything else the unit has to do.
+    if ((open === null || idlePublish) && addConflictMendTask(root)) ({ context, next, stop } = planStepOf(plan));
     const answered = open === null || idlePublish ? answersToSettle(root) : [];
+    // A unit nobody opened yet whose first task is a [HUMAN] task waits in the human's queue while a later unit that does
+    // not depend on it is built: waiting on the human never stops the work.
+    const past = open === null && answered.length === 0 ? stepPastHumans(planStepOf(plan).units, context, stop) : { next: null, humans: [] };
+    if (past.next !== null) {
+      // Every unit stepped past waits in the queue for its [HUMAN] task, however many there were in a row.
+      const queued = past.humans.map(({ unit, title }) => ({ unit, title, parked: queueHumanTask(root, { unit, plan: context.plan, title }) }));
+      return { ok: true, plan, next: past.next, waitingOnHuman: { ...queued[0], ...(queued.length > 1 ? { also: queued.slice(1) } : {}) } };
+    }
     // A [HUMAN] task next is a stop the plan owns: it is named first, and answers waiting to be settled ride along, never
     // hiding it. Settling one with --rework adds a task that runs before it.
     if (stop?.reason === "human") throw new Refusal(`${planStopMessage(root, plan, stop)}${answeredAtStop(answered)}`);
@@ -3588,6 +3822,21 @@ function addMendTask(root, open) {
   return true;
 }
 
+// The task that resolves conflicts a base merge left marked, put first among the unit's tasks still to do, once per merge
+// until CONFLICT_TASKS tried. True when a task was added.
+function addConflictMendTask(root) {
+  const unit = readOpenUnit(root);
+  if (unit === null || typeof unit.plan !== "string" || unit.plan === "") return false;
+  const planPath = join(root, unit.plan);
+  const text = readFileSync(planPath, "utf8");
+  const tasks = parsePlan(text).units.find((u) => u.unit === unit.unit)?.tasks ?? [];
+  const merge = conflictNeedingTask(root, unit, tasks);
+  if (merge === null) return false;
+  const { text: taskText } = conflictMendTask(unit.unit, mendCount(tasks.map(({ title }) => title)) + 1, merge);
+  writeFileSync(planPath, insertTaskInUnit(text, unit.unit, taskText));
+  return true;
+}
+
 // Ends a publish run nothing runs in because the unit needs another task: the run is kept for the report, its draft and
 // question go with it, and the unit stays open. A new publish run drafts and asks again once the unit is done.
 function endIdlePublishRun(root) {
@@ -3610,8 +3859,8 @@ function assertTaskFinished(ledger) {
 // An auto pass of G:task-end never ends a task whose review left real problems unfixed: an older pb recorded such passes
 // (live, 2026-12-08: Task 115d2). The pass is withdrawn, so pb gate eval asks the human. A human's approval stands.
 function assertReviewSettled(root, path, ledger) {
-  if (ledger.gates?.["G:task-end"]?.source !== "auto") return;
-  const left = runUnfixedFindings(artifactsDirOf(root), ledger, loadStages(PLUGIN_ROOT));
+  if (ledger.gates?.["G:task-end"]?.source !== "auto" || reviewQueuedAtTaskEnd(ledger)) return;
+  const left = triageUnfixed(artifactsDirOf(root), ledger, loadStages(PLUGIN_ROOT)).queued;
   if (left.length === 0) return;
   updateLedger(path, (current) => {
     const { "G:task-end": _withdrawn, ...gates } = current.gates;
@@ -3630,26 +3879,50 @@ const TASK_END_SENDER = "task end";
 // A later commit undoes what the green run proved, unless it holds exactly the tree the run tested. The stage that ran
 // the suite is sent back once, so the workflow proves HEAD again with no human (and reviews the change it never saw). A
 // second time, or a run from no stage pb can send back to, is a refusal a human's own run answers.
+// No full suite on record is no proof (H3): the stage of the task type that runs it is sent back the same way. A type
+// whose graph runs no full suite (a spike) has none to read (shared-node/full-suite.mjs).
 function assertGreenRunStands(root, path, ledger) {
   const full = ledger.tests.full;
-  if (full === undefined) return;
+  const stages = loadStages(PLUGIN_ROOT);
+  const suiteStage = fullSuiteStage(stages.taskTypes?.[ledger.taskType]);
+  if (full === undefined && suiteStage === null) return;
   const rerun = `ask the human to type ${typedCommand(root, "test --full")}`;
-  if (!full.passed) throw new Refusal(`the last full suite run failed, so the task cannot end. Nothing was touched: ${rerun}`);
   const head = headOf(root);
-  if (full.head === head || (full.tree !== undefined && full.tree === treeOfCommit(root, head))) return;
-  const moved = `the full suite ran at ${full.head}, and HEAD is now ${head}`;
-  const gates = gatesFor(loadStages(PLUGIN_ROOT), ledger.taskType);
-  const gate = gates.find(({ stage }) => stage === full.stage);
-  const sentBefore = (ledger.sentBack ?? []).some(({ from, to }) => from === TASK_END_SENDER && to === full.stage);
-  if (gate === undefined || sentBefore) throw new Refusal(`${moved}, so the task cannot end. Nothing was touched: put HEAD back, or ${rerun}`);
-  updateLedger(path, (current) => ({ ...reopenStage(current, gate.name, gates), sentBack: [...(current.sentBack ?? []), { from: TASK_END_SENDER, to: full.stage, seq: current.seq + 1 }] }));
-  throw new Refusal(`${moved}, so the task cannot end yet. The run was sent back to the ${plainName(full.stage)}, which runs the full suite again on HEAD: run ${pbCommand("status --action")} and start the stage it names, then run ${pbCommand("task end")} again`);
+  const standing = fullRunStanding(full, head, full?.tree === undefined || full.head === head ? null : treeOfCommit(root, head));
+  if (standing === "green") return;
+  if (standing === "failed") throw new Refusal(`the last full suite run failed, so the task cannot end. Nothing was touched: ${rerun}`);
+  const why = standing === "missing" ? "no full suite is on record for this task" : `the full suite ran at ${full.head}, and HEAD is now ${head}`;
+  const stage = full?.stage ?? suiteStage;
+  const gates = gatesFor(stages, ledger.taskType);
+  const gate = gates.find((g) => g.stage === stage);
+  const sentBefore = (ledger.sentBack ?? []).some(({ from, to }) => from === TASK_END_SENDER && to === stage);
+  if (gate === undefined || sentBefore) throw new Refusal(`${why}, so the task cannot end. Nothing was touched: ${standing === "moved" ? "put HEAD back, or " : ""}${rerun}`);
+  updateLedger(path, (current) => ({ ...reopenStage(current, gate.name, gates), sentBack: [...(current.sentBack ?? []), { from: TASK_END_SENDER, to: stage, seq: current.seq + 1 }] }));
+  throw new Refusal(`${why}, so the task cannot end yet. The run was sent back to the ${plainName(stage)}, which runs the full suite again on HEAD: run ${pbCommand("status --action")} and start the stage it names, then run ${pbCommand("task end")} again`);
 }
 
 // With the green run passed in, a dirty tree that is exactly what the run tested says so: committing it keeps the run
 // (assertGreenRunStands), so the session can commit it without asking anyone.
-function assertCleanTree(root, outcome = "the task cannot end", full = undefined) {
-  const remaining = remainingFiles(root);
+// The tree is clean but for the human's own changes, which pb leaves exactly as they are.
+function assertCleanBut(root, own, outcome) {
+  const keep = new Set(own);
+  const remaining = remainingFiles(root).filter((path) => !keep.has(path));
+  if (remaining.length > 0) throw new Refusal(`the tree is dirty, so ${outcome}. Commit or remove these, nothing was touched: ${remaining.join(", ")}.`);
+}
+
+const isObject = (value) => typeof value === "object" && value !== null && !Array.isArray(value);
+
+// The files pb's own test runs wrote (tree.written) that are still dirty: pb's, so put away under a rollback ref rather than
+// keep a verb from finishing on a tree they dirty (chaos soak, 2026-12-13: coverage.xml refused pb task end).
+function putAwayWritten(root, ledger, key) {
+  const written = new Set(ledger.tree?.written ?? []);
+  const dirty = remainingFiles(root).filter((file) => written.has(file));
+  if (dirty.length > 0) rollbackUncommitted(root, { key, prefix: rollbackPrefix(currentBranch(root), "written"), paths: dirty });
+}
+
+function assertCleanTree(root, outcome = "the task cannot end", full = undefined, keep = []) {
+  const kept = new Set(keep);
+  const remaining = remainingFiles(root).filter((file) => !kept.has(file));
   if (remaining.length === 0) return;
   const tested = full?.passed === true && full.tree !== undefined && full.tree === workingTreeOf(root);
   const keeps = tested ? " The full suite ran on these changes, so committing them keeps its green run." : "";
@@ -3698,7 +3971,7 @@ function readUnitForRecord(root, ledger) {
   const headSha = headOf(root);
   if (headSha === null) throw new Refusal("there is no commit yet, so the task cannot end. Nothing was touched");
   const lessons = taskLessons(root);
-  return { path, unit, record: newTaskRecord({ ledger, headSha, lessons, family: taskFamily(root, ledger) }), commits: ledger.commits, humanCommits: ledger.humanCommits ?? [] };
+  return { path, unit, record: newTaskRecord({ ledger, headSha, lessons, family: taskFamily(root, ledger), fromReview: unit.openedFromReview === true }), commits: ledger.commits, humanCommits: ledger.humanCommits ?? [] };
 }
 
 // A bug fix's family as its standing scenarios return names it, so the pull request can say where else the bug was tested,
@@ -3716,6 +3989,8 @@ function appendTaskRecord(opened) {
   const last = unit.tasks.at(-1);
   if (last?.title === record.title && last?.headSha === record.headSha) return;
   unit.tasks.push(record);
+  // The run's mark (pb run open) is now its task's record.
+  delete unit.openedFromReview;
   unit.commits = [...new Set([...unit.commits, ...commits])];
   if (humanCommits.length > 0) unit.humanCommits = [...new Set([...(unit.humanCommits ?? []), ...humanCommits])];
   writeJsonAtomic(path, unit);
@@ -3792,7 +4067,10 @@ function taskEnd(args) {
   assertReviewSettled(root, path, ledger);
   assertCommitsOnHead(root, ledger);
   assertGreenRunStands(root, path, ledger);
-  assertCleanTree(root, undefined, ledger.tests.full);
+  putAwayWritten(root, ledger, "task end");
+  // The human's own changes from before the run (what tree.at holds) stay where they are and never keep the task from ending
+  // (H5). With no tree record pb cannot tell them from a step's, so every dirty path refuses, as before.
+  assertCleanTree(root, undefined, ledger.tests.full, isObject(ledger.tree?.at) ? ownChanges(root, ledger) : []);
   const opened = readUnitForRecord(root, ledger);
   assertConfigChangeInGlobs(root, path, ledger, opened);
   const plan = tickedPlan(root, ledger.plan);
@@ -3815,7 +4093,11 @@ function taskEnd(args) {
 }
 
 // The commits past the unit's base, oldest first. One rule for "nothing to publish", in gate eval and in pb publish.
-const unitCommits = (root, unit) => runGit(root, ["rev-list", "--reverse", `${unit.baseSha}..HEAD`]).split("\n").filter(Boolean);
+const unitCommits = (root, unit) => runGit(root, ["rev-list", "--reverse", ...ownRange(unit.baseSha, unit.fixBase)]).split("\n").filter(Boolean);
+
+// The unit's own commits past baseSha. A fix unit that took its PR's base in by a merge has the base's commits past its
+// PR head too, so its base tip (fixBase) is left out; after a rebase fixBase is under baseSha and leaves nothing out.
+const ownRange = (baseSha, fixBase) => [`${baseSha}..HEAD`, ...(typeof fixBase === "string" ? [`^${fixBase}`] : [])];
 
 // The labels of the plan boxes under the unit's heading, and planUnticked, the unticked [HUMAN] ones (pb task end ticks
 // an agent box, a person ticks a human one). Both are null with no plan, no heading to go by, or no such heading;
@@ -3892,6 +4174,9 @@ function publish(args) {
   if (!isPublishRun(ledger)) throw new Refusal(`pb publish needs a publish run, and the open run is a ${ledger.kind} run. Nothing was touched: end the task with ${pbCommand("task end")}, then open the publish run with ${pbCommand("run open --kind publish")}`);
   if (publishApproval(ledger) === "keep-local") return finishKeptLocal(root, ledger);
   const unit = readUnitOrRefuse(root);
+  const marked = conflictFilesLeft(root, unit);
+  if (marked.length > 0) throw new Refusal(`not published: conflict markers are left in ${marked.join(", ")} from a base merge, and a branch never goes out with them. Nothing was pushed or opened: run ${pbCommand("status --action")}, which names the task that resolves them`);
+  if (unit.stackedOn?.local === true) throw new Refusal(`not published: ${unit.branch} stacks on ${unit.stackedOn.unit}'s branch ${unit.stackedOn.branch}, and ${unit.stackedOn.unit} is not published yet: pb publishes it first, so a unit never goes out before the one it stacks on. Nothing was pushed or opened: run ${pbCommand("status --action")}`);
   // Its PR: line is written once the PR is open, so a plan pb cannot write is refused before anything is pushed.
   if (typeof unit.plan === "string" && unit.plan !== "") checkedPlanFile(root, unit.plan);
   const gitConfig = loadGitConfigOrRefuse(root);
@@ -3906,7 +4191,7 @@ function publish(args) {
     unit, runStop: ledger.stop, publishMode: mode, coordination: bound?.draft.coordination ?? null, commits, changedConfigs: changedConfigs({ ...unit, acceptedConfigHash: keptAcceptedConfigHash(root, unit) }, root), approval: publishApproval(ledger), voidReason, lint: bound === null ? null : publishLint(root, bound.current.bodyHash),
     taskRunOpen: !isPublishRun(ledger), runSuite: ledger.tests?.full === undefined ? null : { passed: ledger.tests.full.passed, head: ledger.tests.full.head },
     ...(rebaseOnly ? { approvedHead: ledger.gates[PUBLISH_GATE]?.headSha ?? null } : {}),
-    ...(mode === "none" ? {} : bound !== null ? publishingFacts(root, unit, gitConfig, bound.current.headSha) : rebaseOnly ? publishingFacts(root, unit, gitConfig, headOf(root)) : {}),
+    ...(mode === "none" ? { head: headOf(root) } : bound !== null ? publishingFacts(root, unit, gitConfig, bound.current.headSha) : rebaseOnly ? publishingFacts(root, unit, gitConfig, headOf(root)) : {}),
   };
   Object.assign(facts, suiteTreesOf(root, facts));
   if (voidReason !== null) updateLedger(path, (current) => voidPublish(current, voidReason));
@@ -4130,6 +4415,7 @@ function executePublish(steps, ctx) {
       if (isPublishRun(ctx.ledger)) keepRun(runDir, { ...(url === null ? {} : { prUrl: url }), ...listed });
       closeUnit(runDir);
       if (isPublishRun(ctx.ledger)) endRun(runDir);
+      if (url !== null && typeof unit.unit === "string") retargetChildren(root, unit.unit, url);
       return step.result === "published" ? { ok: true, result: "published", url, warnings, ...listed, ...(pendingComment === undefined ? {} : { pendingComment }), ...(heldComment === undefined ? {} : { heldComment }) } : { ok: true, result: step.result, reason: step.reason };
     }
   }
@@ -4357,48 +4643,154 @@ async function unitStatus() {
   return withUnitStatusMark(root, () => reconcileUnit(root, unit));
 }
 
-async function reconcileUnit(root, unit) {
+async function reconcileUnit(root, unitBefore) {
+  const step = reconcileBeforeSuite(root, unitBefore);
+  if (step.done !== undefined) {
+    // Base first: inside a code run the task's own suites judge the new base, so the full suite runs only to record the
+    // task's baseline again when intake recorded one already (and the run goes on), and never refuses.
+    // After pb human take-base, also once its conflicts are mended: never on marked code, which no check can judge against.
+    const baseline = baselineDue(root, step.done.status) ? await baselineAgain(root) : null;
+    return baseline === null ? step.done : { ...step.done, baseline: { passed: baseline.passed, head: baseline.head } };
+  }
+  const { unit, result, unitAfterRemap, adopted, marked, left } = step;
+  // A rebased fix unit has new commits for its whole PR, so the full suite runs even with no task of its own.
+  const suite = unit.tasks.length > 0 || result.fixRebased ? await rebaseSuiteOf(root, unit) : null;
+  const rebaseSuite = suite === null ? {} : { rebaseSuite: suite.rebaseSuite };
+  writeJsonAtomic(unitPathOf(root), { ...reconciledUnit(unitAfterRemap, result), ...rebaseSuite });
+  // The failed run is evidence, so it lands in the unit before the refusal. Conflicts left marked are no refusal: the
+  // suite fails on them until the task that resolves them has run.
+  if (suite !== null && !suite.rebaseSuite.passed && marked.length === 0) {
+    throw new Refusal(`the full suite failed at HEAD ${suite.rebaseSuite.head.slice(0, 7)} after the rebase. pb publish refuses until a full suite passes at HEAD; ${pbCommand("status --action")} names the way on. ${suite.text}`);
+  }
+  return { ok: true, status: "reconciled", base: result.base, baseSha: result.baseSha, unstack: result.unstack, ...rebaseSuite, ...(adopted.length > 0 && { adopted }), ...left() };
+}
+
+// Everything pb unit status does before a full suite: the base taken in when nothing stands in the way, the unit's commits
+// remapped, conflicts handed on. { done } when no suite follows (the base current, or taken in inside a code run, with
+// inCodeRun set), else what the suite step needs.
+function reconcileBeforeSuite(root, unitBefore) {
   const gitConfig = loadGitConfigOrRefuse(root);
-  const result0 = rebasedWhenItCan(root, unit, gitConfig, baseStatusFor(root, unit, gitConfig));
+  const result0 = rebasedWhenItCan(root, unitBefore, gitConfig, baseStatusFor(root, unitBefore, gitConfig));
+  // A merge that left conflicts marked recorded them in unit.json: carry that record on.
+  const unit = { ...unitBefore, ...(readUnitOrRefuse(root).mergeConflicts ? { mergeConflicts: readUnitOrRefuse(root).mergeConflicts } : {}) };
+  const marked = conflictFilesLeft(root, unit);
+  // Conflicts pb cannot resolve hand off to the task that does: pb's own idle publish run, or a code run with no commit
+  // of its task's own, ends first (auto-route.mjs conflictRoute), so the next step is that task, never a wait on the
+  // human. Read after the run ends.
+  const left = () => {
+    if (marked.length === 0) return {};
+    const ended = endRunForConflicts(root);
+    return { conflictsLeft: marked, next: conflictMendAction(root, readUnitOrRefuse(root)), ...(ended === "publish" ? { publishRunEnded: true } : ended === "code" ? { codeRunEnded: true } : {}) };
+  };
   refuseRebaseNeeded(unit, result0);
   if (result0.status === "current") {
     const adopted = adoptHumanCommits(root, unit);
-    return { ok: true, status: "current", base: unit.base, baseSha: unit.baseSha, ...(adopted.length > 0 && { adopted }) };
+    return { done: { ok: true, status: "current", base: unit.base, baseSha: unit.baseSha, ...(adopted.length > 0 && { adopted }), ...left() } };
   }
   const result = result0.fixRebased ? { ...result0, baseSha: rebasedPrHead(root, unit, result0.fixBase) } : result0;
-  const hasTasks = unit.tasks.length > 0;
-  const { unit: unitAfterRemap, adopted } = hasTasks ? remappedUnit(root, unit, result) : { unit, adopted: [] };
-  // A rebased fix unit has new commits for its whole PR, so the full suite runs even with no task of its own.
-  const suite = hasTasks || result.fixRebased ? await rebaseSuiteOf(root, unit) : null;
-  const rebaseSuite = suite === null ? {} : { rebaseSuite: suite.rebaseSuite };
-  writeJsonAtomic(unitPathOf(root), { ...reconciledUnit(unitAfterRemap, result), ...rebaseSuite });
-  // The failed run is evidence, so it lands in the unit before the refusal.
-  if (suite !== null && !suite.rebaseSuite.passed) {
-    throw new Refusal(`the full suite failed at HEAD ${suite.rebaseSuite.head.slice(0, 7)} after the rebase. pb publish refuses until a full suite passes at HEAD; ${pbCommand("status --action")} names the way on. ${suite.text}`);
+  const { unit: unitAfterRemap, adopted } = unit.tasks.length > 0 ? remappedUnit(root, unit, result, gitConfig) : { unit, adopted: [] };
+  if (inCodeRun(root)) {
+    writeJsonAtomic(unitPathOf(root), reconciledUnit(unitAfterRemap, result));
+    return { inCodeRun: true, done: { ok: true, status: "reconciled", base: result.base, baseSha: result.baseSha, unstack: result.unstack, ...(adopted.length > 0 && { adopted }), ...left() } };
   }
-  return { ok: true, status: "reconciled", base: result.base, baseSha: result.baseSha, unstack: result.unstack, ...rebaseSuite, ...(adopted.length > 0 && { adopted }) };
+  return { unit, result, unitAfterRemap, adopted, marked, left };
+}
+
+// Ends the open run when conflicts need their own task first: pb's own idle publish run (no stage running and no pb publish
+// tried, so nothing was pushed), or a code run whose task has no commit of its own (nothing of it is lost; it comes back
+// after the task that resolves them). The kind of run it ended, or null.
+function endRunForConflicts(root) {
+  const kind = openRunOf(root)?.kind;
+  if (kind !== "publish" && kind !== "code") return null;
+  const ledger = readLedger(ledgerPathOf(root));
+  if (isStageActive(ledger)) return null;
+  if (kind === "publish") {
+    if ((ledger.retries?.publish?.used ?? 0) > 0) return null;
+    endIdlePublishRun(root);
+    return kind;
+  }
+  if (baseHold(runForBase(ledger)) !== null) return null;
+  keepRun(join(root, ".pairingbuddy", "run"), { endedBecause: "the base's conflicts need the task that resolves them first" });
+  rmSync(taskDirOf(root), { recursive: true, force: true });
+  return kind;
+}
+
+// A code run (not a publish or refresh run) is open.
+const inCodeRun = (root) => openRunOf(root)?.kind === "code";
+
+// Why the open run keeps the unit's branch where it is (auto-route.mjs baseHold), or null with no run or none holding it.
+function baseHoldOf(root) {
+  return existsSync(ledgerPathOf(root)) ? baseHold(runForBase(readLedger(ledgerPathOf(root)))) : null;
+}
+
+// Whether the open code run's baseline is recorded again: after a take-in, or behind a base merge HEAD holds, with no
+// conflict marker left.
+function baselineDue(root, status) {
+  if (!inCodeRun(root) || !existsSync(ledgerPathOf(root))) return false;
+  const unit = readUnitOrRefuse(root);
+  if (conflictFilesLeft(root, unit).length > 0) return false;
+  return status === "reconciled" || baselineBehindMerge(root, readLedger(ledgerPathOf(root)), unit);
+}
+
+// pb human take-base: the human merges the open unit's moved base in, even under a code run whose task has commits, since
+// a merge rewrites no recorded sha (rebase-map.mjs keptByMerge). Held only by a running stage or a dirty tree
+// (auto-route.mjs takeBaseHold). Conflicts are left marked and recorded (mergeConflicts); a run whose task has commits goes
+// on and mends them before its next stage, one with none ends so the task that resolves them comes first. The unit's own
+// worktree is the one it runs in: a parked unit's base is taken in from its own worktree, or after pb unit switch.
+async function humanTakeBase(args) {
+  if (args.length > 0) throw usageError("human take-base");
+  const root = toplevel();
+  const unit = readUnitOrRefuse(root);
+  const hold = takeBaseHold({ run: existsSync(ledgerPathOf(root)) ? runForBase(readLedger(ledgerPathOf(root))) : null, dirty: remainingFiles(root) });
+  if (hold !== null) throw new Refusal(hold);
+  const branch = currentBranch(root);
+  if (branch !== unit.branch) throw new Refusal(`HEAD is on ${branch ?? "a detached HEAD"}, not the unit's branch ${unit.branch}, so nothing was merged: run it in the unit's own worktree, or take the unit up with ${pbCommand("unit switch")} first`);
+  const gitConfig = loadGitConfigOrRefuse(root);
+  const result = baseStatusFor(root, unit, gitConfig);
+  if (result.status !== "moved" && result.status !== "merged") return { ...(await unitStatus()), next: `Nothing to merge: the base is taken in already. Run ${pbCommand("status --action")}.` };
+  const target = baseTarget(unit, gitConfig, result.base);
+  mergeLeavingConflicts(root, unit, target, `git merge ${target} failed`);
+  const done = await unitStatus();
+  const next = done.conflictsLeft === undefined || done.codeRunEnded ? (done.next ?? `The base is merged in and every recorded commit kept its sha. Run ${pbCommand("status --action")}: the run goes on from where it was.`) : `The merge left conflicts marked in ${done.conflictsLeft.join(", ")}; the run goes on and mends them inside this run before its next stage. Run ${pbCommand("status --action")}: it names the step.`;
+  return { ...done, merged: target, next };
+}
+
+// The task's baseline run again at the new HEAD after a take-in, as pb test --baseline records it; null when intake has
+// not recorded one yet (it then runs on the new base by itself).
+async function baselineAgain(root) {
+  const path = ledgerPathOf(root);
+  const { configHash, stage, tests } = readLedger(path);
+  if (tests?.baseline === undefined) return null;
+  const config = readTestConfig(root, configHash);
+  const run = { ...(await settledSuiteRecord(fullSuitePlans(config, root), root, stage)), ...lintNote(config, root), head: headOf(root) };
+  updateLedger(path, (ledger) => ({ ...ledger, tests: { ...ledger.tests, baseline: run } }));
+  return run;
 }
 
 // With no run open, the commits past the base the unit has not recorded were made by a human between runs: they join the
 // unit's commits, in order, and are marked in humanCommits. A run's own commits join at task end, so a run open adopts nothing.
 function adoptHumanCommits(root, unit) {
   if (openRunOf(root) !== null) return [];
-  const adopted = runGit(root, ["rev-list", "--reverse", `${unit.baseSha}..HEAD`], { context: "nothing was written" }).split("\n").filter((sha) => sha && !unit.commits.includes(sha));
-  if (adopted.length === 0) return adopted;
-  const { foreignMerges, baseMerges } = mergesIn(root, `${unit.baseSha}..HEAD`, [unit.baseSha]);
-  refusingAs(() => remapCommits({ recorded: [], range: [], foreignMerges }));
-  writeJsonAtomic(unitPathOf(root), withBaseMerges(root, { ...unit, commits: [...unit.commits, ...adopted], humanCommits: [...(unit.humanCommits ?? []), ...adopted] }, baseMerges));
+  const range = ownRange(unit.baseSha, unit.fixBase);
+  const adopted = runGit(root, ["rev-list", "--reverse", ...range], { context: "nothing was written" }).split("\n").filter((sha) => sha && !unit.commits.includes(sha));
+  const { foreignMerges, baseMerges } = mergesIn(root, range, [unit.baseSha, unit.fixBase]);
+  if (adopted.length > 0) refusingAs(() => remapCommits({ recorded: [], range: [], foreignMerges }));
+  const withAdopted = adopted.length === 0 ? unit : { ...unit, commits: [...unit.commits, ...adopted], humanCommits: [...(unit.humanCommits ?? []), ...adopted] };
+  // A base merge the record missed (an older pb wrote none) is recorded once git shows it, with or without adoption.
+  const healed = withBaseMerges(root, withAdopted, baseMerges);
+  if (healed !== unit) writeJsonAtomic(unitPathOf(root), healed);
   return adopted;
 }
 
-// Rebases the open unit's branch onto its moved base, then reconciles as pb unit status does. Refused while a run is open,
-// on a dirty tree, or off the unit's branch; a rebase that stops on a conflict is aborted, so the branch is as it was.
+// Rebases the open unit's branch onto its moved base, then reconciles as pb unit status does. Refused while the open run
+// holds the branch (a stage running, or a task with commits of its own: auto-route.mjs baseHold), on a dirty tree, or off
+// the unit's branch; a rebase that stops on a conflict is merged in with the conflicts left marked.
 // Pushing the rebased branch, when it was pushed before, stays the human's.
 async function unitRebase() {
   const root = toplevel();
   const unit = readUnitOrRefuse(root);
-  const open = branchHoldingRun(root);
-  if (open !== null) throw new Refusal(`a ${open.kind} run is open, so the unit's branch stays where it is. Nothing was touched: finish the run first`);
+  const hold = baseHoldOf(root);
+  if (hold !== null) throw new Refusal(hold);
   const branch = currentBranch(root);
   if (branch !== unit.branch) throw new Refusal(`HEAD is on ${branch ?? "a detached HEAD"}, not the unit's branch ${unit.branch}. Nothing was touched`);
   const dirty = remainingFiles(root);
@@ -4409,30 +4801,49 @@ async function unitRebase() {
   return unitStatus();
 }
 
-// A moved or merged base is rebased onto at once when nothing stands in the way: no run open, HEAD on the unit's branch
-// and a clean tree. Teams merge to the base all the time, so this is routine, not a human step. Otherwise the result
+// A moved or merged base is rebased onto at once when nothing stands in the way: no run holding the branch (a code run
+// whose task has no commit yet holds none: base first), HEAD on the unit's branch and a clean tree. Teams merge to the base all the time, so this is routine, not a human step. Otherwise the result
 // passes through and pb unit status refuses with the recipe.
 function rebasedWhenItCan(root, unit, gitConfig, result) {
   if (result.status !== "moved" && result.status !== "merged") return result;
-  if (branchHoldingRun(root) !== null || currentBranch(root) !== unit.branch || remainingFiles(root).length > 0) return result;
+  if (baseHoldOf(root) !== null || currentBranch(root) !== unit.branch || remainingFiles(root).length > 0) return result;
   rebaseOntoBase(root, unit, gitConfig, result);
   return baseStatusFor(root, unit, gitConfig);
 }
 
 // git rebase --onto the base's remote tip; a branch that has already merged its base is brought up by another merge, since
-// a rebase would replay the merged work. Either one that stops on a conflict is aborted, so the branch is as it was, and
-// the refusal names the conflicting files and the way through.
+// a rebase would replay the merged work. One that stops on a conflict is aborted, and the base is merged in with the
+// conflicts left marked (mergeLeavingConflicts): never a manual merge for the session or the human.
 function rebaseOntoBase(root, unit, gitConfig, result) {
-  const target = `${gitConfig.remote}/${result.base}`;
-  const merging = (tryGit(root, ["rev-list", "--merges", "--first-parent", `${unit.baseSha}..HEAD`]) ?? "") !== "";
+  const target = baseTarget(unit, gitConfig, result.base);
+  // From where the branch left its base (a fix unit's fixBase), so a merge at or under baseSha counts too.
+  const merging = (tryGit(root, ["rev-list", "--merges", "--first-parent", `${result.from ?? unit.baseSha}..HEAD`]) ?? "") !== "";
   const how = merging ? "merge" : "rebase";
   const argv = merging ? ["merge", "--no-edit", target] : ["rebase", "--onto", target, result.from, unit.branch];
   const done = spawnSync("git", argv, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   if (done.status === 0) return;
-  const conflicts = (tryGit(root, ["diff", "--name-only", "--diff-filter=U"]) ?? "").split("\n").filter(Boolean);
   spawnSync("git", [how, "--abort"], { cwd: root, stdio: "ignore" });
-  const where = conflicts.length > 0 ? `these files conflict: ${conflicts.join(", ")}` : (done.stderr || done.stdout).trim().split("\n").at(-1);
-  throw new Refusal(`the ${how} of ${unit.branch} ${merging ? "with" : "onto"} ${target} stopped on a conflict, so it was aborted and the branch is as it was; ${where}. To go on: run git merge ${target}, resolve those files, commit the merge, then run ${pbCommand("unit status")}; G:publish shows you what was resolved`);
+  mergeLeavingConflicts(root, unit, target, (done.stderr || done.stdout).trim().split("\n").at(-1));
+}
+
+// A base merge or a restack git cannot settle is never left to a person (2026-12-12): pb merges the target in with the
+// conflicts marked in their files, commits that merge on the unit's local branch (nothing is pushed; the repo's commit
+// hook is skipped for this one commit, since its files hold markers on purpose), and records them in unit.mergeConflicts.
+// pb plan next then adds a task that resolves them through the normal task path, and pb publish refuses while any marker
+// is left. A merge that fails with no conflicting file is aborted and refused, as git gives no files to resolve.
+function mergeLeavingConflicts(root, unit, target, why) {
+  const merged = spawnSync("git", ["merge", "--no-ff", "--no-edit", target], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  if (merged.status === 0) return;
+  const files = (tryGit(root, ["diff", "--name-only", "--diff-filter=U"]) ?? "").split("\n").filter(Boolean);
+  if (files.length === 0) {
+    spawnSync("git", ["merge", "--abort"], { cwd: root, stdio: "ignore" });
+    throw new Refusal(`the merge of ${target} into ${unit.branch} failed with no conflicting file to resolve, so it was aborted and the branch is as it was: ${(merged.stderr || merged.stdout).trim().split("\n").at(-1) || why}`);
+  }
+  runGit(root, ["add", "--", ...files], { context: "the merge is left in progress" });
+  runGit(root, ["commit", "--no-verify", "-q", "-m", `Merge ${target} into ${unit.branch}, conflicts left marked for the unit's next task\n\nMarked: ${files.join(", ")}`], { context: "the merge is left in progress" });
+  const sha = headOf(root);
+  const current = readUnitOrRefuse(root);
+  writeJsonAtomic(unitPathOf(root), { ...current, mergeConflicts: [...(current.mergeConflicts ?? []), { sha, target, files }] });
 }
 
 // The patch-id of a commit's change. run reads the diff with the shared output limit, past the default 1 MB.
@@ -4455,24 +4866,40 @@ function refusingAs(rule) {
 
 // The unit's commits and task head shas moved onto the rebased range; a mapping that cannot be made is a refusal. A range
 // commit no recorded one matched was made by a human between runs: it is adopted into commits and marked in humanCommits.
-function remappedUnit(root, unit, result) {
+function remappedUnit(root, unit, result, gitConfig) {
   const gitLines = (args) => runGit(root, args, { context: "nothing was written" }).split("\n").filter(Boolean);
-  const range = `${result.baseSha}..HEAD`;
-  const rangeCommits = gitLines(["rev-list", "--reverse", range]).map((sha) => ({ sha, patchId: patchIdOf(root, sha) }));
-  const { foreignMerges, baseMerges } = mergesIn(root, range, [result.baseSha, unit.baseSha]);
-  const recorded = unit.commits.map((sha) => ({ sha, patchId: patchIdOf(root, sha) }));
-  const { mapping, adopted } = refusingAs(() => remapCommits({ recorded, range: rangeCommits, foreignMerges }));
+  const range = ownRange(result.baseSha, result.fixBase ?? unit.fixBase);
+  const { foreignMerges, baseMerges } = mergesIn(root, range, [result.baseSha, unit.baseSha, result.fixBase, unit.fixBase]);
+  const { mapping, adopted } = refusingAs(() => {
+    // A base taken in by a merge rewrote nothing: every recorded commit keeps its sha, and the rest of the range is adopted.
+    if (keptByMerge({ recorded: unit.commits, headContains: (sha) => isAncestor(root, sha, "HEAD") })) {
+      remapCommits({ recorded: [], range: [], foreignMerges });
+      const rangeShas = gitLines(["rev-list", "--reverse", ...range]);
+      // The open run's own commits are its task's, recorded at task end.
+      const runCommits = existsSync(ledgerPathOf(root)) ? (readLedger(ledgerPathOf(root)).commits ?? []) : [];
+      return { mapping: Object.fromEntries(unit.commits.map((sha) => [sha, sha])), adopted: rangeShas.filter((sha) => !unit.commits.includes(sha) && !runCommits.includes(sha)) };
+    }
+    const rangeCommits = gitLines(["rev-list", "--reverse", ...range]).map((sha) => ({ sha, patchId: patchIdOf(root, sha) }));
+    const recorded = unit.commits.map((sha) => ({ sha, patchId: patchIdOf(root, sha) }));
+    return remapCommits({ recorded, range: rangeCommits, foreignMerges, mergeCommand: `git merge ${baseTarget(unit, gitConfig, result.base)}` });
+  });
   const remap = (sha) => mapping[sha] ?? (sha === unit.baseSha ? result.baseSha : sha);
   const humanCommits = [...(unit.humanCommits ?? []).map(remap), ...adopted];
   const remapped = { ...unit, commits: [...unit.commits.map(remap), ...adopted], tasks: unit.tasks.map((task) => ({ ...task, headSha: remap(task.headSha) })) };
   return { unit: withBaseMerges(root, humanCommits.length === 0 ? remapped : { ...remapped, humanCommits }, baseMerges), adopted };
 }
 
+const isAncestor = (root, sha, of) => tryGit(root, ["merge-base", "--is-ancestor", sha, of]) !== null;
+
+// What git merges to take the unit's base in: its local branch when it stacks on a local one, else the remote tip.
+const baseTarget = (unit, gitConfig, base) => (unit.stackedOn?.local === true ? base : `${gitConfig.remote}/${base}`);
+
 // The merge commits of a range, told apart: a two-parent merge with at most one parent outside the base brings the base
 // in; every other merge brings in something pb never saw.
-function mergesIn(root, range, baseShas) {
-  const onBase = (sha) => baseShas.some((base) => tryGit(root, ["merge-base", "--is-ancestor", sha, base]) !== null);
-  const merges = runGit(root, ["rev-list", "--merges", "--parents", range], { context: "nothing was written" }).split("\n").filter(Boolean).map((line) => line.split(" "));
+function mergesIn(root, range, bases) {
+  const baseShas = [...new Set(bases.filter((sha) => typeof sha === "string"))];
+  const onBase = (sha) => baseShas.some((base) => isAncestor(root, sha, base));
+  const merges = runGit(root, ["rev-list", "--merges", "--parents", ...range], { context: "nothing was written" }).split("\n").filter(Boolean).map((line) => line.split(" "));
   const bringsBase = ([, ...parents]) => parents.length === 2 && parents.filter((parent) => !onBase(parent)).length <= 1;
   return { baseMerges: merges.filter(bringsBase).map(([sha]) => sha).reverse(), foreignMerges: merges.filter((merge) => !bringsBase(merge)).map(([sha]) => sha) };
 }
@@ -4481,7 +4908,9 @@ function mergesIn(root, range, baseShas) {
 // written by hand, so no review has seen them.
 function withBaseMerges(root, unit, shas) {
   const known = unit.baseMerges ?? [];
-  const fresh = shas.filter((sha) => !known.some((merge) => merge.sha === sha)).map((sha) => ({
+  // pb's own base merges (mergeConflicts) count once HEAD holds them, also one at or under baseSha an older pb left unrecorded.
+  const own = (unit.mergeConflicts ?? []).map(({ sha }) => sha).filter((sha) => typeof sha === "string" && isAncestor(root, sha, "HEAD"));
+  const fresh = [...new Set([...own, ...shas])].filter((sha) => !known.some((merge) => merge.sha === sha)).map((sha) => ({
     sha,
     resolved: runGit(root, ["log", "-1", "--remerge-diff", "--name-only", "--format=", sha], { context: "nothing was written" }).split("\n").filter(Boolean),
   }));
@@ -4530,6 +4959,8 @@ function statusInputsOf(root, unit, gitConfig) {
     headContains: (sha) => tryGit(root, ["merge-base", "--is-ancestor", sha, "HEAD"]) !== null,
   };
   if (!unit.stackedOn) return inputs;
+  // A parent parked while it waits for its approval has no pull request: its local branch is the base, and it is open.
+  if (unit.stackedOn.local === true) return { ...inputs, baseTip: tryGit(root, ["rev-parse", "--verify", `refs/heads/${unit.base}`]), dependencyState: "OPEN" };
   const dependencyState = prViewOf(root, unit.stackedOn, "so the dependency PR could not be checked").state;
   const unstackedBase = baseBranch(gitConfig, defaultBranchOf(root, remote));
   if (unstackedBase === null) throw new Refusal("the base branch cannot be told, so the unit cannot move off its dependency. Nothing was touched");
@@ -4560,8 +4991,11 @@ function reconciledUnit(unit, result) {
 // The PR head's copy after a fix unit's rebase: the newest PR commit whose change is still in the rebased range. A PR
 // whose every change the new base already holds starts at the base itself.
 function rebasedPrHead(root, unit, newBase) {
+  // A base merged in rewrote nothing: the PR head is still where it was.
+  if (isAncestor(root, unit.baseSha, "HEAD")) return unit.baseSha;
   const lines = (args) => (tryGit(root, args) ?? "").split("\n").filter(Boolean);
-  const byPatch = new Map(lines(["rev-list", "--reverse", `${newBase}..HEAD`]).map((sha) => [patchIdOf(root, sha), sha]));
+  // A merge has no change of its own (an empty patch-id), so it never stands for another commit.
+  const byPatch = new Map(lines(["rev-list", "--reverse", `${newBase}..HEAD`]).map((sha) => [patchIdOf(root, sha), sha]).filter(([id]) => id !== ""));
   for (const old of lines(["rev-list", `${unit.fixBase}..${unit.baseSha}`])) {
     const hit = byPatch.get(patchIdOf(root, old));
     if (hit !== undefined) return hit;
@@ -4601,9 +5035,11 @@ function unitOpen(args) {
   if (base === null) throw new Refusal(unknownBaseMessage(root, gitConfig.remote));
   const git = (...a) => runGit(root, a);
   git("fetch", gitConfig.remote);
-  const stackOn = planned ? stackOnOf(root, planned, gitConfig) : undefined;
+  const stacked = planned ? stackOnOf(root, planned, gitConfig) : undefined;
+  const stackOn = stacked?.stackOn;
   const parent = stackOn?.branch ?? base;
-  const baseSha = git("rev-parse", `${gitConfig.remote}/${parent}`);
+  // A unit parked while it waits for its approval has no pull request yet: its local branch is the base.
+  const baseSha = git("rev-parse", stackOn?.local ? `refs/heads/${parent}` : `${gitConfig.remote}/${parent}`);
   if (adopting && git("rev-list", `${baseSha}..HEAD`) !== "") throw new Refusal(`branch ${branch} already exists and has commits of its own; choose another name. ${NOTHING_CHANGED_BUT_FETCH}`);
   ensureRunRoot(root);
   const unit = { ...newUnit({ branch, base: parent, baseSha, configHash, gitConfigHash }), type };
@@ -4619,7 +5055,8 @@ function unitOpen(args) {
   }
   recordHomeRepo(root);
   takePlanQuestions(root);
-  return { ok: true, branch, base: parent, baseSha, doctor: doctorReport(root) };
+  const headsUp = stacked?.overCap ? { headsUp: `unit "${unit.unit}" stacks at depth ${stacked.overCap.depth}, past the cap ${stacked.overCap.cap} (pr.stack_depth), because the units below it are parked waiting for the human's approval: their pull requests open as a stack that deep` } : {};
+  return { ok: true, branch, base: parent, baseSha, ...headsUp, doctor: doctorReport(root) };
 }
 
 // pb unit fix: a unit on a published branch whose pull request is still open, for a fix the PR needs (its CI failed, a
@@ -4648,6 +5085,174 @@ function unitFix(args) {
   return { ok: true, fixing: view.url, branch, base: view.baseRefName, next: `Run the fix as a task (pb run open --kind task), end it, then publish: the new commits go to ${view.url}. Run pb pr refresh afterwards if the description needs to change` };
 }
 
+// ---------- parked units ----------
+//
+// Waiting on the human never stops the work (shared-node/parking.mjs). pb unit park sets the open unit aside while it waits
+// on the human (its G:publish approval, a decision, a [HUMAN] task) or at a task boundary: its run folder moves into
+// .pairingbuddy/parked/<id>/ and its branch stays where it is. Nothing is pushed. pb unit switch takes a parked unit up
+// again. The human answers a parked unit with pb human parked, from /pb-questions, whenever they come back.
+
+// pb unit park: the open unit, set aside with what it waits on.
+function unitPark(args) {
+  if (args.length > 0) throw usageError("unit park");
+  return parkOpenUnit(toplevel());
+}
+
+function parkOpenUnit(root) {
+  const unit = readUnitJson(root, "nothing was parked", "Nothing was touched");
+  if (unit === null) throw new Refusal("no unit is open, so nothing was parked");
+  if (unitStatusRunning(root)) throw new Refusal("pb unit status is running in the unit, so nothing was parked: run it again for its result first");
+  const ledger = existsSync(ledgerPathOf(root)) ? readLedger(ledgerPathOf(root)) : null;
+  // Under auto a hold the parking rule does not see on its own (a crash or stop past its reruns, a refusal, a loop) is
+  // set aside as a decision, as pb status --action said.
+  const info = ledger !== null && isAutoRun(ledger) ? autoParkInfo(PLUGIN_ROOT, root) : null;
+  const forced = info?.forced ?? null;
+  const active = parkingFacts(root, ledger, forced)?.active;
+  if (active?.busy) throw new Refusal("a task is running in the unit, so nothing was parked: a unit is parked only while it waits on the human, or between tasks");
+  // What the run itself left uncommitted (a stopped step's half-done edit) is put away under a rollback ref, as an attempt's
+  // start does; the human's own changes (tree.at) are never touched, and refuse below.
+  const leftovers = runLeftovers(root, ledger);
+  const putAway = leftovers.length === 0 ? null : rollbackUncommitted(root, { key: "unit park", prefix: rollbackPrefix(unit.branch ?? currentBranch(root), "park"), paths: leftovers });
+  // The human's own uncommitted changes stay where they are: parking moves the run folder only, never the tree.
+  assertCleanBut(root, ownChanges(root, ledger), "nothing was parked");
+  const kind = active?.waiting ? active.kind : "aside";
+  const record = { unit: unit.unit ?? null, plan: unit.plan ?? null, branch: unit.branch, base: unit.base, baseSha: unit.baseSha, head: headOf(root), ...(unit.stackedOn ? { stackedOn: unit.stackedOn } : {}), kind, why: active?.why ?? null };
+  if (kind === "publish") {
+    // What the human approves from /pb-questions is what the question showed: its binding is taken now, while the unit is here.
+    record.binding = publishBinding(root, ledger, ledger.needsHuman.shown ?? null);
+    record.question = ledger.needsHuman.question ?? null;
+  }
+  if (kind === "decision") record.question = ledger.needsHuman?.question ?? null;
+  // A hold the ledger does not show (a crash, a stop past its reruns, a refusal, a loop) keeps the unit waiting until the
+  // human says go on, so it is not taken up again at once.
+  if (forced !== null && kind === "decision") record.held = true;
+  // pb's own failure is tried again on its own later (shared-node/auto-route.mjs retryLater): the entry says so, with how many
+  // times it was tried again already and what went wrong, for the note the next try gets.
+  if (info?.selfFault === true && kind === "decision") Object.assign(record, { selfFault: true, autoRetries: ledger.autoRetries ?? 0, failure: info.why });
+  // A unit whose last task ended on a green suite, with nothing after it, is finished code: its dependants go on, stacked on it.
+  if (kind === "decision" && greenAtLastTask(root, unit, ledger)) record.green = true;
+  const id = parkRun(root, record);
+  const waiting = parkedEntries(root).length;
+  return { ok: true, parked: id, kind, parkedUnits: waiting, ...(putAway === null ? {} : { putAway: { paths: leftovers, ref: putAway.ref } }), next: `Run ${pbCommand("status --action")} and go on: nothing was pushed, and the human answers the unit from /pb-questions` };
+}
+
+// pb unit switch <id>: the open unit, if one is open, is set aside, and the parked unit comes back with its branch checked out.
+function unitSwitch(args) {
+  if (args.length !== 1) throw usageError("unit switch");
+  const [id] = args;
+  const root = toplevel();
+  const entry = readEntry(root, id);
+  if (entry === null) throw new Refusal(`no parked unit is ${id}; ${pbCommand("status --action")} names the one to take up. Nothing was touched`);
+  if (existsSync(taskDirOf(root)) && !existsSync(unitPathOf(root))) throw new Refusal("a run is open with no unit, so no parked unit was taken up: finish that run first. Nothing was touched");
+  assertCleanTree(root, "no parked unit was taken up");
+  // A unit queued before it opened has no run and no branch: taking it up only takes it out of the queue, and pb plan next
+  // then names its next task.
+  if (entry.branch === null || entry.branch === undefined) {
+    unparkRun(root, id);
+    return { ok: true, switched: id, unit: entry.unit, next: `Run ${pbCommand(`plan next ${entry.plan}`)} and go on` };
+  }
+  const setAside = existsSync(unitPathOf(root)) ? parkOpenUnit(root).parked : null;
+  const back = unparkRun(root, id);
+  runGit(root, ["switch", "-q", back.branch], { context: `the unit's run is back in place but its branch ${back.branch} is not checked out; check it out, then run ${pbCommand("status --action")}` });
+  // Base first: the base may have moved while the unit was parked. With the remote's tips read, pb status --action names
+  // the take-in before the unit's next stage while its task has no commit, and pb run open takes it in.
+  fetchedQuietly(root, loadGitConfigOrRefuse(root).remote);
+  if (existsSync(ledgerPathOf(root))) {
+    // A G:publish question nobody answered is stale once the unit moved: gate eval asks again with what stands now.
+    updateLedger(ledgerPathOf(root), (ledger) => (ledger.needsHuman?.gate === PUBLISH_GATE ? { ...ledger, needsHuman: null } : ledger));
+    // The human said go on from /pb-questions: the stop (or crash) is cleared as pb stage fail clears it, and the stage gets
+    // its reruns afresh, so auto does not set it aside again at once.
+    // pb takes its own failure up again on its own: the same fresh start, one more try counted, and a note on what went
+    // wrong in the task the agents read, so the next try takes another approach.
+    const retry = back.kind === "decision" && retryLater(back);
+    if (back.kind === "decision" && (back.goOn === true || retry)) {
+      const held = readLedger(ledgerPathOf(root));
+      if (held.stop !== null || existsSync(join(taskDirOf(root), CRASH_FILE)) || stageDead(held, root)) stageFail([]);
+      updateLedger(ledgerPathOf(root), (ledger) => ({ ...ledger, stopsCleared: {}, ...(retry ? { autoRetries: (back.autoRetries ?? 0) + 1, task: retryNote(ledger.task, back.failure) } : {}) }));
+      rmSync(join(root, ".pairingbuddy", "run", LOOP_FILE), { force: true });
+    }
+  }
+  return { ok: true, switched: id, unit: back.unit, branch: back.branch, ...(setAside === null ? {} : { setAside }), next: `Run ${pbCommand("status --action")} and go on` };
+}
+
+// The task with a note on what made an earlier attempt fail, so the next try takes another approach. The note replaces an
+// earlier one, so tries do not pile notes up.
+const RETRY_NOTE = "\n\nNote from an earlier attempt that pb set aside: ";
+function retryNote(task, failure) {
+  const base = typeof task === "string" ? task.split(RETRY_NOTE)[0] : "";
+  return `${base}${RETRY_NOTE}${String(failure ?? "it failed").slice(0, 500)}. Take a different approach this time.`;
+}
+
+// Whether the unit's last ended task is where HEAD stands, with no commit since in the open run: finished, green code.
+function greenAtLastTask(root, unit, ledger) {
+  return lastTaskGreen(unit, headOf(root), ledger?.commits ?? []);
+}
+
+// The parked units that stack on unit's branch, and the open unit if it does.
+function childrenOf(root, unitName) {
+  const parked = parkedEntries(root).filter(({ stackedOn }) => stackedOn?.local === true && stackedOn.unit === unitName).map(({ unit }) => unit);
+  const open = readOpenUnit(root);
+  return open?.stackedOn?.local === true && open.stackedOn.unit === unitName ? [...parked, open.unit] : parked;
+}
+
+const PARKED_CHOICES = ["publish", "keep-local", "rework", "approve", "redo", "stop", "go-on"];
+
+// pb human parked: the human's answer to a parked unit, from /pb-questions. Only the human runs it.
+function humanParked(args) {
+  const root = toplevel();
+  if (args.length === 1 && args[0] === "list") return { ok: true, parked: parkedEntries(root) };
+  const [id, choice, ...words] = args;
+  if (!PARKED_CHOICES.includes(choice) || (choice === "rework") !== words.length > 0) throw usageError("human parked");
+  const entry = readEntry(root, id);
+  if (entry === null) throw new Refusal(`no parked unit is ${id}. Nothing was touched`);
+  const ledgerPath = parkedLedgerPath(root, id);
+  const ledger = existsSync(ledgerPath) ? readLedger(ledgerPath) : null;
+  const gates = ledger === null ? [] : gatesFor(loadStages(PLUGIN_ROOT), ledger.taskType);
+  const asksPublish = entry.kind === "publish" && ledger?.needsHuman?.gate === PUBLISH_GATE;
+  if (choice === "publish" || choice === "keep-local") {
+    if (!asksPublish) throw new Refusal(`"${entry.unit}" does not wait for its G:publish approval, so nothing was recorded`);
+    if (choice === "keep-local") {
+      const children = childrenOf(root, entry.unit);
+      if (children.length > 0) throw new Refusal(`${children.map((name) => `"${name}"`).join(" and ")} ${children.length === 1 ? "stacks" : "stack"} on "${entry.unit}", so keeping it local would leave ${children.length === 1 ? "that unit" : "them"} with nothing to stack on. Nothing was recorded: publish it, or rework it`);
+    }
+    updateLedger(ledgerPath, (current) => recordAnswer(current, PUBLISH_GATE, choice === "publish" ? PUBLISH_LABEL : KEEP_LOCAL_LABEL, gates, choice === "publish" ? entry.binding ?? {} : {}));
+    if (choice === "publish") clearQuestionsInUnit(parkedRootOf(root, id));
+    return { ok: true, id, unit: entry.unit, answer: choice };
+  }
+  if (choice === "rework") {
+    const unitPath = parkedUnitPath(root, id);
+    const unit = JSON.parse(readFileSync(unitPath, "utf8"));
+    const question = { gate: PUBLISH_GATE, task: entry.unit, step: "the human, from /pb-questions", ambiguity: `What should change in "${entry.unit}" before it is published?`, answer: `Rework: ${words.join(" ")}`, answeredAt: new Date().toISOString() };
+    writeJsonAtomic(unitPath, { ...unit, questions: [...(unit.questions ?? []), question] });
+    if (asksPublish) updateLedger(ledgerPath, (current) => ({ ...current, needsHuman: null }));
+    return { ok: true, id, unit: entry.unit, answer: question.answer };
+  }
+  if (choice === "go-on") {
+    // go-on applies to every parked unit that waits on no question of its own (shared-node/parked-view.mjs parkedAnswers):
+    // a stop, a hold pb set (a loop, a crash, a refusal), pb's own failure, a unit set aside.
+    const answers = parkedAnswers(entry, ledger);
+    if (!answers.includes("go-on")) throw new Refusal(`"${entry.unit}" waits on an answer of its own, so nothing was recorded: answer it with ${answers.map((answer) => (answer === TICK_ANSWER ? "its task done and its box ticked in the plan" : pbCommand(`human parked ${id} ${answer}${answer === "rework" ? " <what to change>" : ""}`))).join(", or ")}`);
+    writeEntry(root, id, () => ({ goOn: true }));
+    return { ok: true, id, unit: entry.unit, answer: choice };
+  }
+  const gate = ledger?.needsHuman?.gate;
+  if (entry.kind !== "decision" || typeof gate !== "string") throw new Refusal(`"${entry.unit}" waits on no gate question, so nothing was recorded`);
+  updateLedger(ledgerPath, (current) => recordAnswer(current, gate, choice, gates));
+  return { ok: true, id, unit: entry.unit, gate, answer: choice };
+}
+
+// A published parent's children stack on its pull request from now on, not on its local branch: pb unit status reads its
+// state on the host, and their pull requests go to its branch there.
+function retargetChildren(root, unitName, url) {
+  for (const entry of parkedEntries(root)) {
+    if (entry.stackedOn?.local !== true || entry.stackedOn.unit !== unitName) continue;
+    const stackedOn = { unit: unitName, pr: url, branch: entry.stackedOn.branch };
+    writeEntry(root, entry.id, () => ({ stackedOn }));
+    const unitPath = parkedUnitPath(root, entry.id);
+    if (existsSync(unitPath)) writeJsonAtomic(unitPath, { ...JSON.parse(readFileSync(unitPath, "utf8")), stackedOn });
+  }
+}
+
 // Names both places the base is looked for, and the two fixes: the setting, or the `!` line that sets <remote>/HEAD.
 function unknownBaseMessage(root, remote) {
   return `cannot tell the base branch: .pairingbuddy/git-config.json sets no pr.base_branch, and ${remote}/HEAD is not set. Nothing was touched. Set pr.base_branch there to the branch PRs go to, or let git learn ${remote}'s default branch. The human types:\n!git -C ${shellWord(root)} remote set-head ${shellWord(remote)} --auto`;
@@ -4670,15 +5275,16 @@ function stackStopMessage(stop) {
 function stackOnOf(root, { next, units }, gitConfig) {
   const prs = {};
   for (const dep of dependencyChainOf(units, next.unit)) if (dep.pr) prs[dep.pr] = prViewOf(root, dep, "so its state is unknown and the unit cannot open");
+  const parked = Object.fromEntries(parkedEntries(root).map(({ unit, branch }) => [unit, { branch }]));
   let result;
   try {
-    result = stackFor({ units, unit: next.unit, prs, stackDepth: gitConfig.pr?.stack_depth });
+    result = stackFor({ units, unit: next.unit, prs, parked, stackDepth: gitConfig.pr?.stack_depth });
   } catch (e) {
     if (e instanceof StackRefused) throw new Refusal(`unit "${next.unit}" cannot open: ${e.message}. ${NOTHING_CHANGED_BUT_FETCH}`);
     throw e;
   }
   if (result.stop) throw new Refusal(stackStopMessage(result.stop));
-  return result.stackOn;
+  return result.base ? undefined : result;
 }
 
 // A dependency PR gh cannot show, or shows as non-JSON, leaves its state unknown, so the unit refuses; the caller says what that means for it.
@@ -5000,7 +5606,8 @@ function accountWritten(root, path, before) {
     const after = dirtyOids(root);
     const written = writtenDuring(before, after, claimedPaths(root));
     if (written.length === 0) return;
-    updateLedger(path, (current) => (current.tree?.at ? { ...current, tree: { at: withWritten(current.tree.at, written, after) } } : current));
+    // The files are kept as pb's (tree.written): never a step's change, and never the human's own (shared-node/leftovers.mjs).
+    updateLedger(path, (current) => (current.tree?.at ? { ...current, tree: { at: withWritten(current.tree.at, written, after), written: [...new Set([...(current.tree.written ?? []), ...written])].sort() } } : current));
   } catch {
     // Keeping the account never fails the verb: at worst the next step names a file a test run wrote.
   }
@@ -5181,7 +5788,7 @@ function rollback(args) {
   const usage = usageLine("rollback");
   const parsed = parseRollbackArgs(args);
   if (parsed === null) throw new UsageError(usage);
-  const { artifactForm, key } = parsed;
+  const { artifactForm, unjudged, key } = parsed;
   const root = toplevel();
   // Same guard as a commit: never undo work on a detached HEAD or a protected branch.
   const branch = currentBranch(root);
@@ -5193,15 +5800,16 @@ function rollback(args) {
   if (artifactForm && readReturn(artifactsDirOf(root), key) === null) throw new Refusal(`the fix artifact ${key} is missing, so there is nothing to set aside and nothing was touched`);
   // A recorded checkpoint means the fix was committed; otherwise it was only in the working tree (red).
   const record = artifactForm ? undefined : (ledger.checkpoints ?? []).find((c) => c.key === key);
-  const repeated = artifactForm || record ? null : repeatedApproach(root, ledger, key);
-  const refusal = artifactForm || record ? undefined : (ledger.fixes?.hookRefusals ?? []).findLast((r) => r.key === key);
-  const formatMiss = artifactForm && parts.stage === "pr-draft" && failedLintAccount(root, key) !== null;
-  const kind = formatMiss ? "lint" : artifactForm ? "artifact" : record ? "commit" : repeated !== null ? "repeated" : refusal !== undefined ? "hook" : "red";
-  const own = artifactForm ? [] : kind === "commit" ? pathsOfCommit(root, record.sha) : pathsOfArtifact(root, key);
+  const repeated = artifactForm || record || unjudged ? null : repeatedApproach(root, ledger, key);
+  const refusal = artifactForm || record || unjudged ? undefined : (ledger.fixes?.hookRefusals ?? []).findLast((r) => r.key === key);
+  const formatMiss = artifactForm && !unjudged && parts.stage === "pr-draft" && failedLintAccount(root, key) !== null;
+  // Nothing could judge the fix: it is set aside however far it got, with no verdict and no red run needed.
+  const kind = formatMiss ? "lint" : artifactForm ? "artifact" : unjudged ? "unjudged" : record ? "commit" : repeated !== null ? "repeated" : refusal !== undefined ? "hook" : "red";
+  const own = artifactForm ? [] : record ? pathsOfCommit(root, record.sha) : pathsOfArtifact(root, key);
   const { created, kept } = artifactForm ? { created: [], kept: [] } : untrackedSinceStart(root, ledger, parts);
   const dirty = artifactForm ? [] : remainingFiles(root).filter((p) => !created.includes(p) && !kept.includes(p));
   const ownChanged = dirty.some((p) => own.includes(p));
-  if (!artifactForm) assertTreeRollsBack(root, record, own, ledger, key, repeated !== null, dirty, refusal !== undefined);
+  if (!artifactForm) assertTreeRollsBack(root, record, own, ledger, key, repeated !== null || unjudged, dirty, refusal !== undefined);
   const failedAttempts = rolledBackCount(ledger, parts.stage) + (formatMiss ? 0 : 1);
   const prefix = rollbackPrefix(branch, parts.stage);
   const noteNumber = noteNumberOf(ledger, parts.stage);
@@ -5209,10 +5817,14 @@ function rollback(args) {
   // A committed fix's or an artifact's note holds the checker's account; a red fix's holds the failed test runs' output.
   const none = { ref: null, sha: null, base: null };
   const steps = {
-    artifact: { wrong: () => artifactAccount(root, parts, key), undo: () => rollbackArtifactStep(root, key, parts, ledger, none) },
+    artifact: { wrong: () => (unjudged ? "Nothing could judge this fix: its lint or its course check came back with nothing usable, so it was set aside and the group is tried again." : artifactAccount(root, parts, key)), undo: () => rollbackArtifactStep(root, key, parts, ledger, none) },
     // A draft the PR lint refused is a format miss, not a failed fix: noted, but it uses no fix attempt.
     lint: { wrong: () => artifactAccount(root, parts, key), undo: () => rollbackArtifactStep(root, key, parts, ledger, none) },
     commit: { wrong: () => checkerAccount(root, parts), undo: () => rollbackCommitted(root, { key, prefix, sha: record.sha }) },
+    unjudged: {
+      wrong: () => "Nothing could judge this fix: its checkpoint or its course check came back with nothing usable, so it was set aside and the group is tried again.",
+      undo: () => (record ? rollbackCommitted(root, { key, prefix, sha: record.sha }) : ownChanged ? rollbackUncommitted(root, { key, prefix, paths: own }) : { ...none, base: headOf(root) }),
+    },
     red: { wrong: () => failedRunsExcerpts(ledger.tests.checkpoint), undo: () => rollbackUncommitted(root, { key, prefix, paths: own }) },
     // The hook's own words tell the next fixer what to change, as the failing runs do for a red fix.
     // A refused return that changed none of its own paths (it changed nothing, or there was no return) is record-only.
@@ -5256,10 +5868,124 @@ function keptTypeOf(root, attempt, task) {
 export const VERBS = {
   rollback,
   snapshot,
-  "unit open": unitOpen, "unit fix": unitFix, "unit status": unitStatus, "unit rebase": unitRebase, "git doctor": gitDoctor, "pr lint": prLint,
-  "run open": runOpen, "pr refresh": prRefresh, "gate eval": gateEval, "human approve": humanApprove, "human abandon": humanAbandon, "human reopen": humanReopen, "human cut-test": humanCutTest, "human adopt": humanAdopt, "human approve-config": humanApproveConfig, "human accept": humanAccept, "human answer": humanAnswer, "human config": humanConfig, "human leak": humanLeak, "human task": humanTask, "human allow-folder": humanAllowFolder, test: runTests, checkpoint,
-  "plan next": planNext, "question settle": questionSettle, "question add": questionAdd, "config propose": configPropose, checks, "final-check": finalCheck, "guidance record": guidanceRecord, "stage finish": stageFinish, "stage stop": stageStop, "stage back": stageBack, "tdd state": tddState, "tdd recheck": tddRecheck, "tdd skip": tddSkip, "refactor state": refactorState, "spike state": spikeState, "spike write": spikeWrite, "spike setup": spikeSetup, "stage fail": stageFail, "stage release": stageRelease, "stage report": stageReport, "artifact check": artifactCheck, status, "task end": taskEnd, publish,
+  "unit open": unitOpen, "unit fix": unitFix, "unit status": unitStatus, "unit rebase": unitRebase, "unit park": unitPark, "unit switch": unitSwitch, "human parked": humanParked, "human watch": humanWatch, "human pause": humanPause, "human resume": humanResume, "git doctor": gitDoctor, "pr lint": prLint,
+  "run open": runOpen, "pr refresh": prRefresh, "gate eval": gateEval, "human approve": humanApprove, "human abandon": humanAbandon, "human reopen": humanReopen, "human cut-test": humanCutTest, "human adopt": humanAdopt, "human approve-config": humanApproveConfig, "human accept": humanAccept, "human answer": humanAnswer, "human config": humanConfig, "human leak": humanLeak, "human task": humanTask, "human allow-folder": humanAllowFolder, "human take-base": humanTakeBase, test: runTests, checkpoint,
+  "plan next": planNext, "question settle": questionSettle, "question add": questionAdd, "config propose": configPropose, checks, "final-check": finalCheck, "guidance record": guidanceRecord, "stage finish": stageFinish, "stage stop": stageStop, "stage back": stageBack, "tdd state": tddState, "tdd carry": tddCarry, "tdd recheck": tddRecheck, "tdd skip": tddSkip, "refactor state": refactorState, "spike state": spikeState, "spike write": spikeWrite, "spike setup": spikeSetup, "stage fail": stageFail, "stage release": stageRelease, "stage report": stageReport, "artifact check": artifactCheck, status, "task end": taskEnd, publish,
 };
+
+// pb human pause: the human's clean stop. The running stage finishes; then no new stage starts, pb status --action says the
+// run is paused, the Stop hook lets the turn end, the gate refuses a stage start, and pb human watch ends with "paused".
+// pb human resume, or the human saying go on (hooks/prompt-resume.mjs), lifts it. Nothing is cleared or undone.
+function humanPause(args) {
+  if (args.length > 0) throw usageError("human pause");
+  const root = pauseRoot();
+  if (root === null) throw new Refusal("no git repository here");
+  const already = readPause(root);
+  if (already === null) writePause(root);
+  return { ok: true, paused: true, ...(already === null ? {} : { already: true }), next: "The running stage finishes, then the run waits. Say go on, or type ! pb human resume, to go on." };
+}
+
+function humanResume(args) {
+  if (args.length > 0) throw usageError("human resume");
+  const root = pauseRoot();
+  if (root === null) throw new Refusal("no git repository here");
+  const was = readPause(root) !== null;
+  clearPause(root);
+  return { ok: true, paused: false, ...(was ? {} : { wasPaused: false }) };
+}
+
+// pb human watch: the supervisor the human starts for the night (shared-node/watch.mjs). It runs the session headless, with
+// claude -p --resume <session> --permission-mode auto "go on", from the repo root, and after each run decides from what
+// ended it: pb says nothing can go on (done), a usage limit (wait for its reset), an outage (back off), an error only the
+// human fixes (stop), or a plain end with work left (resume). The session gets headlessEnv(): claude -p otherwise stops a
+// background stage 10 minutes after the turn ends. The interactive session must be closed first: two processes on
+// one session would both drive the run. PB_CLAUDE_BIN names another claude; PB_WATCH_SLEEP_SCALE scales the waits (tests).
+const WATCH_DEFAULT_HOURS = 16;
+const STOP_FAILURE_FILE = "stop-failure.json";
+
+function watchArgs(args) {
+  const parsed = { session: null, pluginDir: null, hours: WATCH_DEFAULT_HOURS };
+  for (let i = 0; i < args.length; i += 2) {
+    const [flag, value] = [args[i], args[i + 1]];
+    if (value === undefined) throw usageError("human watch");
+    if (flag === "--session") parsed.session = value;
+    else if (flag === "--plugin-dir") parsed.pluginDir = value;
+    else if (flag === "--hours" && Number(value) > 0) parsed.hours = Number(value);
+    else throw usageError("human watch");
+  }
+  if (!/^[\w-]+$/.test(parsed.session ?? "")) throw usageError("human watch");
+  return parsed;
+}
+
+const sleepFor = (ms) => {
+  const scaled = Math.max(0, Math.round(ms * Number(process.env.PB_WATCH_SLEEP_SCALE ?? "1")));
+  if (scaled > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, scaled);
+};
+
+const watchLog = (line) => process.stderr.write(`pb human watch ${new Date().toISOString()}: ${line}\n`);
+
+// What the run is at now, read as the session would under auto.
+function watchStatus(root) {
+  const out = spawnSync(process.execPath, [fileURLToPath(import.meta.url), "status", "--action", "--json"], { cwd: root, encoding: "utf8", env: { ...process.env, PAIRINGBUDDY_GATE_POLICY: "auto" } });
+  try {
+    return JSON.parse(out.stdout);
+  } catch {
+    return { action: null };
+  }
+}
+
+// What a run moves when it does any work: HEAD and the ledger's seq.
+const progressMark = (root) => `${tryGit(root, ["rev-parse", "HEAD"]) ?? ""}:${ledgerSeqAt(root) ?? ""}`;
+
+function readStopFailure(root, since) {
+  try {
+    const failure = JSON.parse(readFileSync(join(root, ".pairingbuddy", "run", STOP_FAILURE_FILE), "utf8"));
+    return Date.parse(failure.at) >= since ? failure : null;
+  } catch {
+    return null;
+  }
+}
+
+function humanWatch(args) {
+  const { session, pluginDir, hours } = watchArgs(args);
+  const root = toplevel();
+  const [command, ...prefix] = (process.env.PB_CLAUDE_BIN ?? "claude").split(" ").filter(Boolean);
+  const until = Date.now() + hours * 3600_000;
+  let runs = 0;
+  let outages = 0;
+  let stalledRuns = 0;
+  let unread = 0;
+  while (Date.now() < until) {
+    const now = watchStatus(root);
+    // pb status that does not answer twice in a row is a run pb cannot read: the watch stops and says so.
+    unread = typeof now.action === "string" ? 0 : unread + 1;
+    if (unread >= 2) throw new Refusal(`pb human watch stopped after ${runs} runs: pb status --action did not answer, so the run cannot be read. Run it by hand to see why`);
+    const gate = watchGate(now);
+    if (gate === "paused") {
+      watchLog("paused by the human (pb human pause)");
+      return { ok: true, result: "paused", runs };
+    }
+    if (gate === "done") {
+      watchLog("nothing can go on without the human");
+      return { ok: true, result: "done", runs, queue: now.action };
+    }
+    const before = progressMark(root);
+    const started = Date.now();
+    watchLog(`resuming session ${session} (run ${runs + 1})`);
+    spawnSync(command, [...prefix, "-p", "--resume", session, "--permission-mode", "auto", ...(pluginDir === null ? [] : ["--plugin-dir", pluginDir]), "go on"], { cwd: root, env: headlessEnv(), stdio: ["ignore", "inherit", "inherit"] });
+    runs += 1;
+    const failure = readStopFailure(root, started);
+    outages = failure !== null && failure.error !== "rate_limit" ? outages + 1 : 0;
+    stalledRuns = failure === null && progressMark(root) === before ? stalledRuns + 1 : 0;
+    const decided = watchDecision({ failure, now: Date.now(), outages: Math.max(0, outages - 1), stalledRuns });
+    if (decided.do === "stop") throw new Refusal(`pb human watch stopped after ${runs} runs: ${decided.why}. Nothing was pushed by the watch itself`);
+    if (decided.do === "sleep") {
+      watchLog(`waiting ${Math.round(decided.ms / 60_000)} minutes: ${decided.why}`);
+      sleepFor(decided.ms);
+    }
+  }
+  return { ok: true, result: "time-up", runs, hours };
+}
 
 // The human changed test-config.json while a stage ran: the attempt ends and the run waits on the human, with no stop, so
 // pb human accept is all it takes to go on. The refusal's first words are the ones a stage script halts on, with no retry.
@@ -5376,6 +6102,8 @@ function ledgerSeqAt(root) {
 // The ledger seq as the verb started, so a kept refusal can tell whether the verb moved the run on before it refused.
 let seqBeforeVerb = null;
 
+const STAGE_LIFECYCLE_VERBS = new Set(["stage stop", "stage finish", "stage back"]);
+
 async function runVerb(name, args) {
   const where = FINISH_VERBS.includes(name) ? humanWaitPath() : undefined;
   seqBeforeVerb = where === undefined ? null : ledgerSeqAt(where.root);
@@ -5388,7 +6116,9 @@ async function runVerb(name, args) {
     if (e instanceof LedgerShaMismatch) throw keptWait(name, new Refusal(shaMismatchRemedy(e.message, findRunRoot(process.cwd()))));
     if (e instanceof ConfigHashChanged) throw keptWait(name, configWait(e));
     if (REFUSALS.some((kind) => e instanceof kind)) throw keptWait(name, e);
-    if (!(e instanceof UsageError)) keepCrash(name, e);
+    // A stage verb its workflow called with words pb does not take is the workflow's fault, not the session's: kept as a
+    // crash, so the stage is cleared and run again (docs/design/strict-at-the-edges.md).
+    if (!(e instanceof UsageError) || STAGE_LIFECYCLE_VERBS.has(name)) keepCrash(name, e);
     throw e;
   }
 }
@@ -5398,18 +6128,27 @@ function keptWait(name, e) {
   return e;
 }
 
-// The verbs pb names to a session: the human's own lines reach the human through the views, not through a listing.
+// The verbs pb names to a session in its unknown-verb error: the human's own lines reach the human through the views.
 const listedVerbs = () => Object.keys(VERBS).filter((verb) => !VERB_CLASSES.human.includes(verb));
-const helpList = (verbs) => ["pb verbs (pb <verb> --help shows one):", ...verbs.map((verb) => `  ${USAGE[verb]}`)].join("\n");
+// pb --help lists every verb pb accepts; the human's sit under their own heading, so a session reads them as the human's.
+export const SESSION_HEADING = "pb verbs (pb <verb> --help shows one):";
+export const HUMAN_HEADING = "human verbs (the human types these at the prompt):";
+const usageLines = (verbs) => verbs.map((verb) => `  ${USAGE[verb]}`);
+function helpList(verbs) {
+  const human = verbs.filter((verb) => VERB_CLASSES.human.includes(verb));
+  const session = verbs.filter((verb) => !human.includes(verb));
+  const sections = [[SESSION_HEADING, session], [HUMAN_HEADING, human]].filter(([, list]) => list.length > 0);
+  return sections.flatMap(([heading, list]) => [heading, ...usageLines(list)]).join("\n");
+}
 
 // What pb prints for a help line (shared-node/verbs.mjs), else null. A first word that starts no verb falls through to the
 // unknown-verb error, which lists them all.
 function helpFor(argv) {
   if (!isHelpLine(argv)) return null;
-  if (argv.length === 1) return helpList(listedVerbs());
+  if (argv.length === 1) return helpList(Object.keys(VERBS));
   const name = matchVerb(argv);
   if (name !== undefined) return usageLine(name);
-  const verbs = listedVerbs().filter((verb) => verb.split(" ")[0] === argv[0]);
+  const verbs = Object.keys(VERBS).filter((verb) => verb.split(" ")[0] === argv[0]);
   return verbs.length > 0 ? helpList(verbs) : null;
 }
 
@@ -5425,7 +6164,7 @@ async function main(argv) {
     throw new UsageError(`unknown verb: ${argv.slice(0, 2).join(" ") || "(none)"}. Known: ${known.join(", ")}`);
   }
   const rest = argv.slice(name.split(" ").length);
-  const job = !inJob && isLongVerb(name, rest) ? jobScope(name) : null;
+  const job = jobsOn && !inJob && isLongVerb(name, rest) ? jobScope(name) : null;
   if (job !== null) return runJob(argv, job);
   if (inJob && TREE_KEYED.has(name)) {
     const root = findRunRoot(process.cwd()) ?? toplevel();
@@ -5456,7 +6195,7 @@ function recoverQuestionsInUnit() {
 
 // A stage's command ends in --call <key>: pb keeps what it printed and how it exited under that key, so the stage reads
 // pb's own words, never the runner's copy of them (shared-node/call-results.mjs). Outside a run there is nothing to keep.
-function keepCall(key, words) {
+function keepCall(key, words, atExit) {
   const root = findRunRoot(process.cwd());
   if (root === null) return;
   let output = "";
@@ -5467,7 +6206,7 @@ function keepCall(key, words) {
       return write(chunk, ...rest);
     };
   }
-  process.on("exit", (code) => {
+  atExit((code) => {
     try {
       appendCallResult(root, key, { words, exitCode: code, output });
     } catch {
@@ -5514,18 +6253,32 @@ function isEntryPoint() {
 
 // Set once at start: this process is a job pb started, so it runs the verb itself and never starts another job.
 let inJob = false;
+// Off only for a caller that runs pb in process and waits for it anyway (the test suite): a long verb then runs in the
+// call, as in a job's own process, with no job to start, poll and collect.
+let jobsOn = true;
 
-if (isEntryPoint()) {
+// One pb call, as the binary runs it: atExit takes what must run when the process ends (by default process.on("exit")).
+// Gives the exit code of a call that failed, or null when the verb ran: its exit code is then process.exitCode. The test
+// suite runs pb in process through this same function (tests/js/pb-in-process.mjs).
+export async function runCli(args, { atExit = (fn) => process.on("exit", fn), jobs = true } = {}) {
+  jobsOn = jobs;
+  jobEndState = () => null;
   const jobDone = takeJobEnv();
   inJob = jobDone !== null;
   if (inJob) recordJobExit(jobDone, () => jobEndState());
-  const { key: callKey, words } = splitCall(process.argv.slice(2));
-  if (callKey !== null) keepCall(callKey, words);
+  const { key: callKey, words } = splitCall(args);
+  if (callKey !== null) keepCall(callKey, words, atExit);
   try {
     await main(words);
+    return null;
   } catch (e) {
     const expected = e instanceof Refusal || e instanceof UsageError || e instanceof LedgerRefused || e instanceof TestRunRefused || e instanceof CheckpointRefused || e instanceof PlanRefused || e instanceof RollbackRefused;
     console.error(`pb: ${expected ? e.message : `unexpected failure: ${e.message}`}`);
-    process.exit(e instanceof UsageError ? 2 : 1);
+    return e instanceof UsageError ? 2 : 1;
   }
+}
+
+if (isEntryPoint()) {
+  const failed = await runCli(process.argv.slice(2));
+  if (failed !== null) process.exit(failed);
 }

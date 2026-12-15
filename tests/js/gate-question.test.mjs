@@ -338,6 +338,7 @@ const WHYS = [
   ["a pull request refresh is approved by a human", "Updating a pull request always asks you."],
   ["no lens record yet for the safety net", "Not every task has had its safety-net review."],
   ["questions for you are open: 3", "Doubts were set aside for you while the run went on."],
+  ["the unit's follow-up rework left open notes: 2", "The unit had its one follow-up rework, so what its review found was set down as open notes for you, not reworked again. Approve to publish with them, or tell the session what to rework."],
 ];
 
 describe("the question says why it asks, in plain words", () => {
@@ -502,5 +503,22 @@ describe("G:publish and the questions the human already answered", () => {
     const { question } = gateQuestion("G:publish", { reason: POLICY, facts: { handled }, fullAt: FULL_AT });
 
     assert.match(question, /Answered by you \(Task 1: one\): Drafts outside auto\? → Yes, always\./);
+  });
+
+  test("a question pb answered itself (a loss-of-work rework) says pb answered it, never you", () => {
+    const byPb = [{ task: "Task 3: three", ambiguity: "Task 3 left a problem that can lose your work: branch -D. Should it be reworked?", answer: "Rework them in this unit", answeredBy: "pb" }];
+
+    const { question } = gateQuestion("G:publish", { reason: POLICY, facts: { handled: byPb }, fullAt: FULL_AT });
+
+    assert.match(question, /Answered by pb \(Task 3: three\): .*branch -D.* → Rework them in this unit/);
+    assert.doesNotMatch(question, /Answered by you \(Task 3/);
+  });
+
+  test("the findings the triage accepted with a note are listed, so the human sees every one", () => {
+    const accepted = [{ task: "Task 1: one", finding: "Usage test depends on CLI usage text (tests/js/u.test.mjs:12)", note: "a local quality point with no behaviour risk, accepted as it is" }];
+
+    const { question } = gateQuestion("G:publish", { reason: POLICY, facts: { accepted }, fullAt: FULL_AT });
+
+    assert.match(question, /Accepted without asking \(Task 1: one\): Usage test depends on CLI usage text \(tests\/js\/u\.test\.mjs:12\): a local quality point with no behaviour risk/);
   });
 });

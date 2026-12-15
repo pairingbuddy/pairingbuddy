@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync } from "./pb-in-process.mjs";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
@@ -115,7 +115,7 @@ test("unit-schema-takes-the-questions-for-you", () => {
 
   const { ambiguity, ...noText } = question;
   assert.match(violations(schema, { ...valid, questions: [noText] }).join("\n"), /ambiguity/, "a question with no text is refused");
-  assert.match(violations(schema, { ...valid, questions: Array(21).fill(question) }).join("\n"), /questions/, "more than 20 kept in full is refused");
+  assert.deepEqual(violations(schema, { ...valid, questions: Array(21).fill(question) }), [], "every question is kept in full: no cap refuses the 21st");
 });
 
 test("custom-branch-template-is-honoured", () => {

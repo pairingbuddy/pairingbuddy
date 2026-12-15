@@ -4,13 +4,14 @@ import "./isolated-tmpdir.mjs";
 import { INTAKE_DONE, withIntake } from "./ledger-fixture.mjs";
 import { after, describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "./pb-in-process.mjs";
 import { createHash } from "node:crypto";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { LOOP_LIMIT } from "../../shared-node/auto-route.mjs";
 import { readLedger, updateLedger, writeLedger } from "../../shared-node/ledger.mjs";
 import { COMMIT_FAILED, HUMAN_STOPPED } from "../../shared-node/verbs.mjs";
 import { runReport } from "../../shared-node/next-action.mjs";
@@ -85,8 +86,10 @@ function runHook(file, { input, cwd, args = [], env = {} }) {
 let sessions = 0;
 const newSession = () => `hook-session-${(sessions += 1)}`;
 
+// A session with a human by default: under auto every hold takes its route instead (tests/js/never-stop.test.mjs), so the
+// cases below that are about auto say so.
 function stop(cwd, over = {}, opts = {}) {
-  const payload = { ...STOP_PAYLOAD, cwd, session_id: "stop-session", ...over };
+  const payload = { ...STOP_PAYLOAD, permission_mode: "default", cwd, session_id: "stop-session", ...over };
   return runHook("stop.mjs", { input: JSON.stringify(payload), cwd, ...opts });
 }
 
@@ -149,7 +152,8 @@ describe("Stop hook", () => {
   test("is registered for Stop, with the form the probe plugin used", () => {
     const { hooks } = JSON.parse(readFileSync(hook("hooks.json"), "utf8"));
     // permission.mjs follows it: a turn that ends closes a permission wait still open.
-    assert.deepEqual(hooks.Stop, [{ hooks: [{ type: "command", command: "node ${CLAUDE_PLUGIN_ROOT}/hooks/stop.mjs" }, { type: "command", command: "node ${CLAUDE_PLUGIN_ROOT}/hooks/permission.mjs" }] }]);
+    // An explicit timeout on each (never-stop audit, 2026-12-13): a Stop hook cut short ends a night as surely as a silent one.
+    assert.deepEqual(hooks.Stop, [{ hooks: [{ type: "command", command: "node ${CLAUDE_PLUGIN_ROOT}/hooks/stop.mjs", timeout: 120 }, { type: "command", command: "node ${CLAUDE_PLUGIN_ROOT}/hooks/permission.mjs", timeout: 60 }] }]);
   });
 
   test("stays silent outside a run", () => {
@@ -826,7 +830,7 @@ test("stop-unit-with-no-run-tells-a-no-human-session-to-go-on", () => {
   assertBlocks(again, /pb question add[\s\S]*guidance/, "a stop in the same chain is told again: nobody would answer it");
 });
 
-test("stop-unit-with-no-run-keeps-the-stall-for-the-unit-when-the-repeats-run-out", () => {
+test("stop-unit-with-no-run-keeps-the-stall-for-the-unit-at-the-loop-limit", () => {
   const dir = makeUnitOnly();
   const session = newSession();
   stop(dir, { session_id: session, permission_mode: "auto" }, { env: HUMAN_ENV });
@@ -873,15 +877,15 @@ describe("Stop hook with no human: a session's own doubt does not hold the run",
     assertBlocks(again, /pb question add[\s\S]*code-config/);
   });
 
-  test("it is told again at most twice in a chain, then the stop goes through", () => {
+  test("the same step on the same state is told until the loop limit, then the run waits on the human's queue", () => {
     const { dir } = makeRun();
     const told = [stop(dir, noHuman(), { env: HUMAN_ENV })];
     for (let i = 0; i < 6; i += 1) told.push(stop(dir, noHuman({ stop_hook_active: true }), { env: HUMAN_ENV }));
 
-    assert.deepEqual(told.map((stdout) => stdout !== ""), [true, true, true, false, false, false, false]);
+    assert.deepEqual(told.map((stdout) => stdout !== ""), Array.from({ length: 7 }, (_, i) => i < LOOP_LIMIT - 1));
   });
 
-  test("when the repeats run out, the run records the stall once, with the step it stopped on", () => {
+  test("at the loop limit, the run records the stall once, with the step it stopped on", () => {
     const { dir, ledgerPath } = makeRun();
     stop(dir, noHuman(), { env: HUMAN_ENV });
     for (let i = 0; i < 5; i += 1) stop(dir, noHuman({ stop_hook_active: true }), { env: HUMAN_ENV });
@@ -905,15 +909,20 @@ describe("Stop hook with no human: a session's own doubt does not hold the run",
     assert.doesNotMatch(stopReason(first), /pb question add/);
   });
 
-  test("a stop only the human clears is told once with no rule, since the session is right to wait", () => {
+  test("a stop pb can rerun is told with pb stage fail, in the chain too: nothing waits on the human", () => {
     const { dir } = makeRun({ stop: STOP });
 
     const first = stop(dir, noHuman(), { env: HUMAN_ENV });
     const again = stop(dir, noHuman({ stop_hook_active: true }), { env: HUMAN_ENV });
 
-    assertBlocks(first, /has stopped/);
-    assert.doesNotMatch(stopReason(first), /pb question add/);
-    assert.equal(again, "");
+    assertBlocks(first, /stage fail/);
+    assertBlocks(again, /stage fail/);
+  });
+
+  test("the human's own stop lets the turn end: only they move the run on from it", () => {
+    const { dir } = makeRun({ stop: { reason: "human-stopped: the human said stop", seq: 1, code: "human-stopped" } });
+
+    assert.equal(stop(dir, noHuman(), { env: HUMAN_ENV }), "");
   });
 });
 
@@ -954,7 +963,7 @@ describe("Stop hook after a publish, with plan tasks left", () => {
     assertBlocks(first, /pb(\.mjs)? plan next docs\/plan\.md[\s\S]*Task 2: Two/);
   });
 
-  test("when the repeats run out, the stall is kept between units, with the step named plainly", () => {
+  test("at the loop limit, the stall is kept between units, with the step named plainly", () => {
     const dir = makePublished();
     stop(dir, noHuman(), { env: HUMAN_ENV });
     for (let i = 0; i < 5; i += 1) stop(dir, noHuman({ stop_hook_active: true }), { env: HUMAN_ENV });

@@ -2,7 +2,7 @@
 // Titles are the test case ids from .pairingbuddy/scenarios.json. Each describe is one scenario.
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync } from "./pb-in-process.mjs";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { env, makeRepo, pb, pbWithEnv, pushFromSecondClone, rebasedUnitRepo } from "./cli-repo-fixture.mjs";
@@ -60,6 +60,8 @@ const removeAll = (repo, shim) => {
 };
 const statusWith = (repo, ghEnv) => pbWithEnv(repo, ghEnv, "unit", "status");
 
+// The status rule itself (current, moved, reconciled, a stacked dependency's states, a base gone) is unitStatus's, tested
+// with no repo in unit-status-rule.test.mjs. Here pb gathers it from git and gh, and writes unit.json.
 describe("pb-unit-status-cli", () => {
   test("cli-refuses-when-no-unit-open", () => {
     const repo = makeRepo(REMOTE_REPO);
@@ -71,14 +73,6 @@ describe("pb-unit-status-cli", () => {
     assert.equal(result.code, 1, `pb unit status refuses with the deliberate refusal exit code: ${output}`);
     assert.doesNotMatch(output, /unexpected failure|unknown|usage/i, "the refusal is deliberate, not the catch-all or an unknown command");
     assert.match(output, /no unit is open/i, "the refusal says no unit is open");
-  });
-  test("cli-current-exits-ok", () => {
-    const { repo, originTip } = openUnitRepo();
-
-    const result = pb(repo, "unit", "status");
-
-    assert.equal(result.code, 0, `pb unit status exits 0 when the base has not moved: ${outputOf(result)}`);
-    assert.deepEqual(pbJson(result.stdout), { ok: true, status: "current", base: "main", baseSha: originTip }, "the JSON reports current with the base and its tip");
   });
   test("cli-current-adopts-human-commit", () => {
     const { repo, originTip } = openUnitRepo();
@@ -123,10 +117,14 @@ describe("pb-unit-status-cli", () => {
     git(repo, "add", "mine.txt");
     git(repo, "commit", "-q", "-m", "unit work");
     const newSha = pushFromSecondClone(repo, "newer.txt");
+    const originRefs = () => gitIn(repo.remoteDir, "for-each-ref");
+    const before = { branches: git(repo, "branch", "--list"), origin: originRefs() };
 
     const result = pb(repo, "unit", "status");
 
     assert.equal(result.code, 0, `pb unit status rebases onto the moved base by itself, no human step: ${outputOf(result)}`);
+    assert.equal(git(repo, "branch", "--list"), before.branches, "the local branch list is unchanged");
+    assert.equal(originRefs(), before.origin, "every ref on the bare origin is unchanged: the rebase pushes nothing");
     const { status, baseSha } = pbJson(result.stdout);
     assert.deepEqual({ status, baseSha }, { status: "reconciled", baseSha: newSha }, "the JSON reports reconciled onto the new base tip");
     assert.equal(git(repo, "rev-parse", `${unitBranch}~1`), newSha, "the unit branch now sits on the new base tip");
@@ -147,18 +145,6 @@ describe("pb-unit-status-cli", () => {
     assert.ok(output.includes(oldSha), `the refusal names the old SHA ${oldSha}: ${output}`);
     assert.ok(output.includes(newSha), `the refusal names the new SHA ${newSha}: ${output}`);
     assert.ok(output.split("\n").some((line) => line.trim() === `git rebase --onto origin/main ${oldSha} ${unitBranch}`), `the output has the rebase recipe line: ${output}`);
-  });
-  test("cli-rebase-makes-no-push-or-branch", () => {
-    const { repo } = openUnitRepo();
-    pushFromSecondClone(repo, "newer.txt");
-    const originRefs = () => gitIn(repo.remoteDir, "for-each-ref");
-    const before = { branches: git(repo, "branch", "--list"), origin: originRefs() };
-
-    const result = pb(repo, "unit", "status");
-
-    assert.equal(result.code, 0, `pb unit status rebases onto the moved base: ${outputOf(result)}`);
-    assert.equal(git(repo, "branch", "--list"), before.branches, "the local branch list is unchanged");
-    assert.equal(originRefs(), before.origin, "every ref on the bare origin is unchanged: the rebase pushes nothing");
   });
   test("cli-reconciled-updates-unit-json", () => {
     const { repo, originTip: oldSha } = openUnitRepo();
@@ -387,36 +373,30 @@ function movedUnitRepo() {
 }
 
 describe("pb-unit-rebase", () => {
-  test("a-conflict-aborts-and-leaves-the-branch-as-it-was", () => {
-    const { repo } = openUnitRepo();
-    writeFileSync(join(repo.dir, "same.txt"), "ours\n");
-    git(repo, "add", "same.txt");
-    git(repo, "commit", "-q", "-m", "ours");
-    const tip = git(repo, "rev-parse", "HEAD");
-    pushFromSecondClone(repo, "same.txt");
+  // A conflict is no stop (2026-12-12): pb merges the base in with the conflicts left marked, records them, and the
+  // unit's next task resolves them through the normal task path. Nothing is pushed, and publish refuses while any is left.
+  for (const verb of ["rebase", "status"]) {
+    test(`unit ${verb}: a conflict is merged in with its conflicts marked and recorded for a task to resolve`, () => {
+      const { repo } = openUnitRepo();
+      writeFileSync(join(repo.dir, "same.txt"), "ours\n");
+      git(repo, "add", "same.txt");
+      git(repo, "commit", "-q", "-m", "ours");
+      const tip = git(repo, "rev-parse", "HEAD");
+      const theirs = pushFromSecondClone(repo, "same.txt");
 
-    const result = pb(repo, "unit", "rebase");
+      const result = pb(repo, "unit", verb);
 
-    assert.equal(result.code, 1, outputOf(result));
-    assert.match(outputOf(result), /conflict.*aborted/i);
-    assert.equal(git(repo, "rev-parse", "HEAD"), tip, "the branch is where it was");
-    assert.equal(git(repo, "status", "--porcelain"), "", "no rebase is left half done");
-  });
-  test("unit-status-conflict-names-the-files-and-leaves-the-branch", () => {
-    const { repo } = openUnitRepo();
-    writeFileSync(join(repo.dir, "same.txt"), "ours\n");
-    git(repo, "add", "same.txt");
-    git(repo, "commit", "-q", "-m", "ours");
-    const tip = git(repo, "rev-parse", "HEAD");
-    pushFromSecondClone(repo, "same.txt");
-
-    const result = pb(repo, "unit", "status");
-
-    assert.equal(result.code, 1, outputOf(result));
-    assert.match(outputOf(result), /conflict.*aborted[\s\S]*same\.txt/i, "the refusal says the rebase was aborted and names the conflicting file");
-    assert.equal(git(repo, "rev-parse", "HEAD"), tip, "the branch is where it was");
-    assert.equal(git(repo, "status", "--porcelain"), "", "no rebase is left half done");
-  });
+      assert.equal(result.code, 0, outputOf(result));
+      const out = JSON.parse(result.stdout);
+      assert.deepEqual(out.conflictsLeft, ["same.txt"], "the answer names the files left to resolve");
+      assert.deepEqual(git(repo, "log", "-1", "--format=%P").split(" "), [tip, theirs], "HEAD merges the base tip into the branch");
+      assert.match(readFileSync(join(repo.dir, "same.txt"), "utf8"), /^<<<<<<< [\s\S]*^=======$[\s\S]*^>>>>>>> /m, "the file keeps both sides, marked");
+      assert.equal(git(repo, "status", "--porcelain"), "", "no merge is left half done");
+      const unit = JSON.parse(readFileSync(unitPath(repo), "utf8"));
+      assert.deepEqual(unit.mergeConflicts, [{ sha: git(repo, "rev-parse", "HEAD"), target: "origin/main", files: ["same.txt"] }]);
+      assert.equal(unit.baseSha, theirs, "the unit took the base in");
+    });
+  }
   test("a-dirty-tree-is-refused-before-anything-moves", () => {
     const { repo } = movedUnitRepo();
     const tip = git(repo, "rev-parse", "HEAD");

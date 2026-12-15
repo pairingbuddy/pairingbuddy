@@ -2,7 +2,7 @@
 // counterpart or throws UnitStatusRefused. No I/O. Titles are the test case ids from .pairingbuddy/scenarios.json.
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { remapCommits } from "../../shared-node/rebase-map.mjs";
+import { keptByMerge, remapCommits } from "../../shared-node/rebase-map.mjs";
 import { UnitStatusRefused } from "../../shared-node/unit-status.mjs";
 
 describe("remap-commits-rule", () => {
@@ -137,4 +137,18 @@ test("commits that keep their sha are never out of order, however they were reco
 
   assert.deepEqual(mapping, { a: "a", b: "b", c: "c" });
   assert.deepEqual(adopted, []);
+});
+
+test("a base taken in by a merge keeps every recorded commit, so nothing is remapped", () => {
+  const onHead = new Set(["a", "b"]);
+
+  assert.equal(keptByMerge({ recorded: ["a", "b"], headContains: (sha) => onHead.has(sha) }), true);
+  assert.equal(keptByMerge({ recorded: ["a", "gone"], headContains: (sha) => onHead.has(sha) }), false, "a commit HEAD lost was rewritten");
+  assert.equal(keptByMerge({ recorded: [], headContains: () => false }), true, "no recorded commit has nothing to remap");
+});
+
+test("the refusal for an unmatched commit names the merge pb takes as it is", () => {
+  const sut = () => remapCommits({ recorded: [{ sha: "lost", patchId: "p1" }], range: [], mergeCommand: "git merge origin/main" });
+
+  assert.throws(sut, { message: /git reset --keep ORIG_HEAD[\s\S]*git merge origin\/main[\s\S]*pb unit status/ });
 });

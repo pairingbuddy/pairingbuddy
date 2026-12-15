@@ -57,17 +57,32 @@ const answeredItem = (question, n, unitName) => {
   const facts = [whenAnswered(question.answeredAt), outcome(question, unitName)].filter(Boolean).join(" · ");
   return `<li class="question answered"><details>
 <summary>${n}. ✓ Answered · ${escape(oneLine(question.ambiguity))}</summary>
-<p>${escape(question.ambiguity)}</p><p class="facts">${escape(taskTitle(question.task))}</p><p>Your answer: ${escape(question.answer)}</p><p class="facts">${escape(facts)}</p>
+<p>${escape(question.ambiguity)}</p><p class="facts">${escape(taskTitle(question.task))}</p><p>${question.answeredBy === "pb" ? "pb&#39;s answer" : "Your answer"}: ${escape(question.answer)}</p><p class="facts">${escape(facts)}</p>
 </details></li>`;
 };
 
-// unit: the open unit record (run/unit.json), or null when none is open.
-export function renderQuestionsPage({ unit } = {}) {
+// A finding the triage accepted with a note: never asked, listed so the human sees every finding.
+const acceptedItem = ({ task, finding, note }) => `<li class="question answered"><p>${escape(finding)}</p><p class="facts">${escape(taskTitle(task))} · ${escape(note)}</p></li>`;
+
+// An open note a follow-up's review left (shared-node/rework-cap.mjs): what it is and where, under the task that left it.
+const noteItem = ({ task, note }) => `<li class="question"><p>${escape(note)}</p><p class="facts">${escape(taskTitle(task))}</p></li>`;
+
+// A parked unit that waits on the human, as /pb-questions asks about it (shared-node/parked-view.mjs).
+const parkedItem = ({ unit, what, ask, options }) => `<li class="question">
+<p><strong>${escape(unit)}: ${escape(what)}</strong></p>
+<p>${escape(ask)}</p>
+${options.length > 0 ? `<p class="facts">${escape(options.join(" · "))}</p>\n` : ""}</li>`;
+
+// unit: the open unit record (run/unit.json), or null when none is open. parked: the parked units that wait on the human,
+// listed first: pb went on past them.
+export function renderQuestionsPage({ unit, parked = [] } = {}) {
   const questions = Array.isArray(unit?.questions) ? unit.questions : [];
   const { count } = openQuestions(unit);
   const numbered = questions.map((question, i) => ({ question, n: i + 1 }));
   const answeredCount = questions.filter(isAnswered).length;
   const settled = likelySettledQuestions(unit).length;
+  const accepted = Array.isArray(unit?.acceptedFindings) ? unit.acceptedFindings : [];
+  const notes = Array.isArray(unit?.openNotes) ? unit.openNotes : [];
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Questions for you</title>
 <style>
@@ -81,9 +96,9 @@ ${QUESTION_STYLE}
 <p>${pill("waiting", `${count} open`)}${answeredCount > 0 ? ` · ${pill("done", `${answeredCount} answered`)}` : ""}${unit?.unit ? ` · ${escape(unit.unit)}` : ""}</p>
 <p>${escape(HOW)}</p>
 ${settled > 0 ? `<p>${escape(`${settled} probably settled: ${settled === 1 ? "its task" : "their tasks"} ended with the full suite passing. Close them at once from /pb-questions.`)}</p>\n` : ""}</header>
-<ul>
+${parked.length > 0 ? `<h2>PARKED UNITS WAITING FOR YOU</h2>\n<ul>\n${parked.map(parkedItem).join("\n")}\n</ul>\n` : ""}<ul>
 ${numbered.map(({ question, n }) => (isAnswered(question) ? answeredItem(question, n, unit?.unit) : openItem(question, n))).join("\n")}
 </ul>
-</main>
+${notes.length > 0 ? `<h2>OPEN NOTES</h2>\n<p>${escape("What the review of the unit's one follow-up rework found. pb reworks none of it on its own: publish with them, or reply at publish with what to rework.")}</p>\n<ul>\n${notes.map(noteItem).join("\n")}\n</ul>\n` : ""}${accepted.length > 0 ? `<h2>ACCEPTED WITHOUT ASKING</h2>\n<p>${escape("Findings a review left that change no behaviour, or repeat one already fixed. Nothing to answer; a reply at publish can still rework them.")}</p>\n<ul>\n${accepted.map(acceptedItem).join("\n")}\n</ul>\n` : ""}</main>
 </body></html>`;
 }

@@ -109,7 +109,7 @@ async function lensAttack(config) {
   }) : null;
   settled.unrefuted.forEach(({ id }) => log(`finding ${id} left unrefuted ${skipped.has(id) ? 'for the agent budget' : plan.pastCut.some((cut) => cut.id === id) ? 'past maxRefuters' : 'with no refuter verdict'}`));
   // The stage report cannot see this stop: it shows its effect, findings unrefuted, and the gate asks when one is high.
-  const roundStop = skipped.size > 0 ? 'agent-budget' : null;
+  const roundStop = skipped.size > 0 ? STEP_STOPS.agentBudget : null;
   const fixed = config.fix !== undefined ? await fixLoop(config, settled.survivors, budget - results.length - attacked.length) : null;
   const stopReason = fixed?.stopReason ?? roundStop;
   // review is what the session reports from: each finding's end, by the rule the gate reads too. survivors and the other lists are the round before any fix.

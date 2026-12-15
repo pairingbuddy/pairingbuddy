@@ -1,6 +1,6 @@
 // A scratch repo driven by the built code-tdd stage and the real pb CLI: the agents are stand-ins that write files and
 // their returns, and the runner runs each pb command for real. Shared by the live-path tests and the stop-family matrix.
-import { execFile, execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "./pb-in-process.mjs";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { rawBlockOf } from "./harness.mjs";
+import { copyDirs } from "./cli-repo-fixture.mjs";
 import { readLedger, writeLedger } from "../../shared-node/ledger.mjs";
 
 export const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
@@ -32,7 +33,9 @@ export const git = (dir, ...args) => execFileSync("git", args, { cwd: dir, encod
 // The fake runner exits with the outcome set for the selected test, so a stand-in agent "fixes" a test by setting it.
 // A failing test prints the message set for it, so two failures can look the same or differ.
 const FAKE_TESTS = `
-import { appendFileSync, existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+// .git/slow: the next run takes that many milliseconds, as a long suite does, so a job outlives pb's wait for it.
+if (existsSync(".git/slow")) { const ms = Number(readFileSync(".git/slow", "utf8")); rmSync(".git/slow"); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); }
 const picked = process.argv.slice(2).filter((word) => word !== "-rfE");
 const shortSummary = process.argv.includes("-rfE");
 const [selected] = picked;
@@ -169,8 +172,11 @@ export const row = (id) => ({ test_id: id, test_case_id: id, scenario_id: "s1", 
 
 // runners: more runners for the test-config, beside the fake one (another test folder, another call form).
 // config: more top-level test-config fields (wrapper_tests, say).
-export function makeRepo({ ids = ["t0", "t1"], taskType = "bug_fix", runners = {}, config = {} } = {}) {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "pb-e2e-")));
+// The seed commit is the same for every repo, so git builds it once per test process and each repo copies it (copyDirs).
+let seed = null;
+function seedRepo() {
+  if (seed !== null) return seed;
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "pb-e2e-seed-")));
   tempDirs.push(dir);
   git(dir, "init", "-q", "-b", "feature");
   git(dir, "config", "user.name", "Test");
@@ -181,6 +187,12 @@ export function makeRepo({ ids = ["t0", "t1"], taskType = "bug_fix", runners = {
   writeFileSync(join(dir, "fake.mjs"), FAKE_TESTS);
   git(dir, "add", ".");
   git(dir, "commit", "-q", "-m", "seed");
+  seed = { dir, remoteDir: null };
+  return seed;
+}
+
+export function makeRepo({ ids = ["t0", "t1"], taskType = "bug_fix", runners = {}, config = {} } = {}) {
+  const { dir } = copyDirs(seedRepo());
   const taskDir = join(dir, ".pairingbuddy", "run", "task");
   mkdirSync(join(taskDir, "artifacts"), { recursive: true });
   writeFileSync(join(dir, ".pairingbuddy", "run", ".gitignore"), "*\n");

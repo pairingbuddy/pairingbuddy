@@ -1,5 +1,5 @@
 import "./isolated-tmpdir.mjs";
-import { test } from "node:test";
+import { test } from "./test-parts.mjs";
 import assert from "node:assert/strict";
 import { appendFileSync, chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -82,10 +82,12 @@ function assertDeniedWithinLease(result, stage, attempt, called, minSeconds, max
   assert.ok(seconds >= minSeconds && seconds <= maxSeconds, `${seconds} seconds remaining, expected ${minSeconds} to ${maxSeconds}`);
 }
 
+const isDenied = (r) => r.stdout !== "" && JSON.parse(r.stdout).hookSpecificOutput?.permissionDecision === "deny";
+
 function assertExactlyOneThrough(results, stage, attempt) {
-  const denied = results.filter((r) => r.stdout !== "");
+  const denied = results.filter(isDenied);
   assert.equal(denied.length, 1, "exactly one start is denied");
-  assertAllowed(results.find((r) => r.stdout === ""));
+  assertAllowed(results.find((r) => !isDenied(r)));
   assertDeniedWithinLease(denied[0], stage, attempt, workflowName(stage), START_LEASE_SECONDS - 10, START_LEASE_SECONDS);
 }
 
@@ -342,16 +344,21 @@ const sessionQuestion = (cwd, over = {}) => {
   return { ...main, tool_input: { questions: [{ header: "Push bug", question: "The report drops most pushes. Fix it in a new task?" }] } };
 };
 
-test("with a run open under auto mode, the session's own question is denied and pointed at pb question add", () =>
+test("with a run open under auto mode, the session's own question is denied, pointed at pb question add and at pb's next step", () =>
   withRepo({}, async (repo) => {
-    assertDenied(await runGate(sessionQuestion(repo.dir)), MESSAGES.sessionAsks);
+    const said = JSON.parse((await runGate(sessionQuestion(repo.dir))).stdout).hookSpecificOutput;
+    assert.equal(said.permissionDecision, "deny");
+    assert.match(said.permissionDecisionReason, /pb question add[\s\S]*Do this instead: Start the workflow pairingbuddy:/);
   }));
 
-test("between plan tasks, with a unit open, the session's own question is denied under auto mode", () =>
+// Between tasks the session's next step is to open the next run: the denial names it (shared-node/auto-read.mjs).
+test("between plan tasks, with a unit open, the session's own question is denied under auto mode, with the next step", () =>
   withRepo({ ledger: null }, async (repo) => {
     mkdirSync(join(repo.dir, ".pairingbuddy", "run"), { recursive: true });
     writeFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), "{}\n");
-    assertDenied(await runGate(sessionQuestion(repo.dir)), MESSAGES.sessionAsks);
+    const result = await runGate(sessionQuestion(repo.dir));
+    assert.equal(JSON.parse(result.stdout).hookSpecificOutput.permissionDecision, "deny");
+    assert.match(JSON.parse(result.stdout).hookSpecificOutput.permissionDecisionReason, /pb never asks the human while work can move[\s\S]*opening the next task's run/);
   }));
 
 // The branch-convention question the skill asks before pb unit open: no unit and no run yet, so it reaches the human.

@@ -9,7 +9,7 @@
 import "./isolated-tmpdir.mjs";
 import { after, describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "./pb-in-process.mjs";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -199,6 +199,32 @@ describe("the exit code recorded matches the process", IN_PARALLEL, () => {
     recorded(repo, "--full");
 
     assert.equal(repo.ledger().tests.full.passed, true);
+  });
+});
+
+// The slow tier (human, 2026-12-13): a task ends and a unit publishes on the full suite, so the runs those read
+// (pb test --full, and the baseline that excuses old failures in it) set each runner's full_env.
+describe("a runner's full_env in the runs a task ends on", IN_PARALLEL, () => {
+  const slowRepo = () => makeRepo({ config: singleRunner({ full_env: { PB_FULL_ONLY_PROBE: "1" } }), body: `appendFileSync("env.txt", (process.env.PB_FULL_ONLY_PROBE ?? "unset") + "\\n");` });
+  const envSeen = (repo) => readFileSync(join(repo.dir, "env.txt"), "utf8").trim();
+
+  for (const flag of ["--full", "--baseline"]) {
+    test(`pb test ${flag} sets it`, () => {
+      const repo = slowRepo();
+
+      recorded(repo, flag);
+
+      assert.equal(envSeen(repo), "1");
+    });
+  }
+
+  test("pb test with no flag, the selected tests, does not", () => {
+    const repo = slowRepo();
+    writeTests(repo, [row("tests/a.mjs")]);
+
+    recorded(repo);
+
+    assert.equal(envSeen(repo), "unset");
   });
 });
 

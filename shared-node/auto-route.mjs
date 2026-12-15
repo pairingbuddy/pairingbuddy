@@ -1,0 +1,268 @@
+// The one rule under auto (docs/design/strict-at-the-edges.md, the top rule): the session never ends a turn, waits or asks
+// the human while any work can move. Every hold a run can be in has an automatic route here, and the run waits on the human
+// only when pb has shown that nothing can go on. Pure, with no imports but the stop codes, so the mod can load it.
+//
+// Routes:
+// - RETRY: pb stage fail clears the stop (or the crash) and the stage runs again; past AUTO_CLEARS the unit is set aside.
+// - PARK: the unit is set aside (pb unit park, nothing pushed) so the next independent unit goes on; with none, the run
+//   waits on the human with one queue.
+// - HARD: only the human moves the run on: their own stop, a guard that is off, a run pb cannot read, their own changes.
+import {
+  ATTEMPT_CAP, BLOCKED, CHECK_FAILED, COMMIT_FAILED, COMMIT_PLAN_UNUSABLE, GATE_OFF, HUMAN_STOPPED, MISSING_ARTIFACT, NO_SELECTOR_TEMPLATE, PB_CRASH,
+  PR_LABEL_MISSING, TESTS_NOT_BUILT,
+} from "./stop-codes.mjs";
+
+export const RETRY = "retry";
+export const PARK = "park";
+export const HARD = "hard";
+
+// How many times under auto one stage's stop or crash is cleared and the stage run again before its unit is set aside.
+export const AUTO_CLEARS = 3;
+// How many times the Stop hook may tell the same step on the same state before pb takes it for a loop and sets the unit aside.
+export const LOOP_LIMIT = 3;
+
+// How many follow-ups (a rework opened from a review of a rework) a unit has in a row. A task opened from a review is the
+// first of a row; past REWORKS_IN_ROW none opens on its own: the last one's findings are open notes, and the unit waits for
+// the human at G:publish (a gate, so set aside). The rule that counts the row is shared-node/rework-cap.mjs.
+export const FOLLOW_UPS = 1;
+export const REWORKS_IN_ROW = 1 + FOLLOW_UPS;
+// place: where in the row a task born of a review stands (1 for the first).
+export const reworkMayOpen = (place) => place <= REWORKS_IN_ROW;
+export const reworkIsLast = (place) => place >= REWORKS_IN_ROW;
+
+// Every stop code pb writes (shared-node/stop-codes.mjs STOP_CODES), once.
+export const STOP_ROUTES = {
+  [PB_CRASH]: RETRY,
+  [MISSING_ARTIFACT]: RETRY,
+  [CHECK_FAILED]: RETRY,
+  [COMMIT_PLAN_UNUSABLE]: RETRY,
+  [COMMIT_FAILED]: RETRY,
+  "agent-budget": RETRY,
+  [ATTEMPT_CAP]: RETRY,
+  "step-failed": RETRY,
+  "relay-unread": RETRY,
+  // pb cannot run one test with this config, and a rerun changes nothing: a decision on the config.
+  [NO_SELECTOR_TEMPLATE]: PARK,
+  // A red full suite at a stage's end is run again first: one flaky run must not set a unit aside for the night.
+  "tests-red": RETRY,
+  [TESTS_NOT_BUILT]: PARK,
+  [BLOCKED]: PARK,
+  [PR_LABEL_MISSING]: PARK,
+  [HUMAN_STOPPED]: HARD,
+  [GATE_OFF]: HARD,
+};
+
+// Every other way a run can hold for the human, besides a stop.
+export const HOLD_ROUTES = {
+  // A pb verb failed with a bug in pb: cleared like a stop, and the step runs again.
+  crash: RETRY,
+  // A stage whose workflow ended without finishing or stopping (shared-node/stage-liveness.mjs): cleared like a crash.
+  "dead-stage": RETRY,
+  // The question whether to go on past the human's own stop, and their stop answer at a gate: their word, kept.
+  "human-stopped-question": HARD,
+  "answered-stop": HARD,
+  // The human answered a gate in a way only their typed line finishes (approve after redo, a changed config).
+  "answered-gate": PARK,
+  // A gate waiting for the human's answer, the config gate among them.
+  gate: PARK,
+  // A refusal pb handed the human a line for, and a finishing verb pb refused on this same state.
+  "human-line": PARK,
+  refused: PARK,
+  // The Stop hook told the same step on the same state LOOP_LIMIT times: whatever it is, it does not move.
+  loop: PARK,
+  // The ledger does not read, or its seal does not match: pb cannot tell what the run is.
+  unreadable: HARD,
+  // The human's own uncommitted changes: pb never moves them, so it cannot set the unit aside or open another.
+  "own-changes": HARD,
+  // The human paused the run (pb human pause): the running stage finishes, and nothing new starts until they lift it.
+  paused: HARD,
+};
+
+// How many tasks try to resolve one base merge's conflicts before the unit is set aside.
+export const CONFLICT_TASKS = 2;
+// The route for conflict markers a run cannot resolve itself: the task that resolves them, never a wait on the human until
+// CONFLICT_TASKS tasks tried. pb plan next adds it (and ends a publish run); with no plan, pb unit status ends pb's own
+// publish run, and with no run open the session opens a code run for it.
+export function conflictRoute({ inPublishRun, hasPlan, tried }) {
+  if (tried >= CONFLICT_TASKS) return { do: PARK };
+  if (hasPlan) return { do: "plan-next" };
+  return { do: inPublishRun ? "unit-status" : "code-run" };
+}
+export const HOLD_KINDS = ["stop", ...Object.keys(HOLD_ROUTES)];
+
+// Base first: a stale branch makes every suite of a task run on old code, and the base's conflicts show only at its end.
+// run: null with no run open, else { kind, stageActive, stageName, commits } (how many commits the task has of its own).
+// Why the open run keeps the unit's branch where it is, or null when pb may take the base in now. A running stage holds
+// it; a code run holds it once its task has a commit, as a take-in would rewrite the task's work under it.
+const isUnitEndRun = (kind) => kind === "publish" || kind === "refresh";
+export function baseHold(run) {
+  if (run === null || run === undefined) return null;
+  const kept = "so the unit's branch stays where it is. Nothing was touched";
+  if (run.stageActive) return `a ${run.kind} run is open and its stage ${run.stageName} is running, ${kept}: the base is taken in between stages`;
+  if (isUnitEndRun(run.kind) || run.commits === 0) return null;
+  const commits = run.commits === 1 ? "1 commit" : `${run.commits} commits`;
+  return `a ${run.kind} run is open and its task has ${commits} of its own, ${kept}: a take-in now would rewrite the task's work under it, so the base comes in after the task ends, before the next task's first stage`;
+}
+
+// Whether pb takes the moved base in before the code run's next stage: no commit of the task's own yet, nothing running,
+// and a clean tree. baseMoved and treeClean read git, so they are called only when the run could take the base in.
+export function takesBaseFirst({ run, baseMoved, treeClean }) {
+  if (run === null || run === undefined || isUnitEndRun(run.kind) || baseHold(run) !== null || run.commits !== 0) return false;
+  return baseMoved() && treeClean();
+}
+
+// pb human take-base: the human's own take-in, by a merge, which rewrites no recorded commit, so a task's commits do not
+// hold it. Only a running stage or a dirty tree does. Why it is held, with what to do, or null when it may go on.
+export function takeBaseHold({ run, dirty }) {
+  const again = "then run pb human take-base again";
+  if (run?.stageActive) return `a ${run.kind} run's stage ${run.stageName} is running, so nothing was merged: wait until it has finished (pb status shows it), ${again}`;
+  if (dirty.length > 0) return `the tree is dirty, so nothing was merged: commit or remove these first, ${again}: ${dirty.join(", ")}`;
+  return null;
+}
+
+// Conflicts a take-in left marked under a code run whose task has commits are mended inside that run, before its next
+// stage: ending the run would drop its task's work from the record (a run with no commit ends instead: baseHold).
+export const mendsInRun = ({ run, marked }) => run?.kind === "code" && !run.stageActive && run.commits > 0 && marked.length > 0;
+
+// The task's baseline predates a base merge HEAD holds, so its red/green checks would compare against the old suite.
+// holds(sha, of): whether sha is under of.
+export const baselineBehind = ({ baselineHead, merges, holds }) => typeof baselineHead === "string" && merges.some((sha) => !holds(sha, baselineHead));
+
+export const routeOf = (hold) => (hold.kind === "stop" ? (STOP_ROUTES[hold.code] ?? PARK) : (HOLD_ROUTES[hold.kind] ?? PARK));
+
+// hold: { kind, code?, why? } or null; clears: how many times this stage's stop was cleared already; park: "park" when
+// setting the unit aside lets other work go on (the parking rule), else null. The human's own uncommitted changes are no
+// reason to wait: setting a unit aside never touches them.
+// Returns null (the normal next action stands), { do: "retry" }, { do: "park" } or { do: "wait", why }.
+export function autoDecide({ hold, clears = 0, park = null }) {
+  if (hold === null || hold === undefined) return null;
+  const route = routeOf(hold);
+  if (route === HARD) return { do: "wait", why: hold.why ?? hold.kind };
+  if (route === RETRY && clears < AUTO_CLEARS) return { do: "retry" };
+  return park === "park" ? { do: "park" } : { do: "wait", why: hold.why ?? hold.kind };
+}
+
+// ---------- the one failure pattern: classify, route, say what the session does ----------
+// Every path a run can fail on reads the same steps, here: holdFrom classifies what holds the run from facts its caller
+// read (shared-node/next-action.mjs reads them from the ledger and the run folder), isWeighed and the loop guard pick the
+// hold, autoDecide routes it, and the hooks end or block a turn on workCanMove. Pure: callers bring the facts.
+
+// facts: crashed (the verb pb crashed in, or undefined) and crashDetail; silentStage (the plain name of a stage whose
+// workflow went silent, or null); goOnGate (the gate the human's own stop asks about, or null); answered ({ answer, gate }
+// of a gate the human answered, or undefined); held ({ code, text } of the run's stop, or null); needsHuman ({ gate, reason } or null);
+// humanLine (a line only the human types stands); refusal (a function giving the finishing verb pb refused on this same
+// state, or undefined; called only when nothing before it holds, since working it out reads the next action).
+export function holdFrom(facts) {
+  if (facts.crashed !== undefined) return { kind: "crash", why: facts.crashDetail };
+  if (facts.silentStage !== null && facts.silentStage !== undefined) return { kind: "dead-stage", why: `the workflow of ${facts.silentStage} ended without finishing or stopping` };
+  if (facts.goOnGate !== null && facts.goOnGate !== undefined) return { kind: "human-stopped-question", why: `the human stopped the run at ${facts.goOnGate}` };
+  if (facts.answered?.answer === "stop") return { kind: "answered-stop", why: `the human answered stop at ${facts.answered.gate}` };
+  if (facts.answered !== undefined) return { kind: "answered-gate", why: `it waits for the human's line at ${facts.answered.gate}` };
+  if (facts.held !== null && facts.held !== undefined) return { kind: "stop", code: facts.held.code, why: `its run stopped: ${facts.held.text}` };
+  if (facts.needsHuman !== null && facts.needsHuman !== undefined) return { kind: "gate", why: `it waits for the human at ${facts.needsHuman.gate}: ${facts.needsHuman.reason ?? ""}`.replace(/: $/, "") };
+  if (facts.humanLine === true) return { kind: "human-line", why: "pb handed the human a line only they type" };
+  const refusal = facts.refusal?.();
+  if (refusal !== undefined) return { kind: "refused", why: `pb ${refusal.verb ?? "refused a step"} refused: ${String(refusal.message ?? refusal.reason ?? "").slice(0, 300)}` };
+  return null;
+}
+
+// A stop or a crash is weighed even when the parking rule would set the unit aside at once: one pb can rerun is rerun
+// first, so a single failed step never parks a unit for the night.
+export const isWeighed = ({ hasLedger = false, humanHeld = false, stopped = false, crashed = false, silent = false }) => hasLedger && (humanHeld || stopped || crashed || silent);
+
+// The holds the parking rule reads from the ledger itself (shared-node/park-route.mjs waitOf).
+const SEEN_HOLDS = new Set(["stop", "gate"]);
+
+// What a hold is set aside as when its route parks it: null for a stop or a gate the parking rule sees on its own, else a
+// decision it would not see.
+export const forcedPark = (hold) => (SEEN_HOLDS.has(hold.kind) ? null : { kind: "decision", why: hold.why });
+
+// The holds that are pb's own failure, not a question for the human: pb tries the unit again on its own later
+// (retryLater) before the human is asked.
+export const isSelfFault = (hold) => ["crash", "dead-stage", "loop", "refused"].includes(hold.kind) || (hold.kind === "stop" && STOP_ROUTES[hold.code] === RETRY);
+
+// How many times pb takes a unit up again on its own after its own failure set it aside, before the human decides.
+export const AUTO_RETRIES = 2;
+
+// Whether a unit set aside for pb's own failure is taken up again on its own, not yet the human's decision.
+export const retryLater = (entry) => entry.selfFault === true && entry.goOn !== true && (entry.autoRetries ?? 0) < AUTO_RETRIES;
+
+// The loop guard's limits (shared-node/auto-loop.mjs keeps the marker). pb status --action is read more often than a turn
+// ends, so the same state named by status counts as a loop only past STATUS_LOOP_LIMIT readings in a row. A cycle between
+// states never repeats one state in a row: a state seen CYCLE_LIMIT times in the last tellings is a loop too, and so is a
+// chain of CHAIN_CAP tellings with HEAD never moving.
+export const STATUS_LOOP_LIMIT = 2 * LOOP_LIMIT;
+export const CYCLE_LIMIT = 3 * LOOP_LIMIT;
+export const CHAIN_CAP = 60;
+
+// Why the marker shows a loop on the state as it is now, or null.
+export function loopWhy(marker, fingerprint) {
+  if (marker === null || marker === undefined || marker.fingerprint !== fingerprint) return null;
+  if ((marker.count ?? 0) >= LOOP_LIMIT) return `pb named the same step ${marker.count} times and the run did not move`;
+  if ((marker.statusCount ?? 0) >= STATUS_LOOP_LIMIT) return `pb status named the same step ${marker.statusCount} times and the run did not move`;
+  const seen = (marker.history ?? []).filter((fp) => fp === fingerprint).length;
+  if (seen >= CYCLE_LIMIT) return `the run came back to the same state ${seen} times, going round in a cycle`;
+  if ((marker.sinceHead ?? 0) >= CHAIN_CAP) return `pb named ${marker.sinceHead} steps in a row and none of them made a commit`;
+  return null;
+}
+
+// The loop hold the marker shows on the state as it is now (fingerprint), or null.
+export function loopHoldFrom(marker, fingerprint) {
+  const why = loopWhy(marker, fingerprint);
+  if (why === null) return null;
+  return { kind: "loop", why: `${why} (${String(marker.action ?? "").replace(/\s+/g, " ").slice(0, 400)})` };
+}
+
+// Three times the longest a live workflow goes without a write (a runner's 9-minute wait on a job), plus margin.
+export const STAGE_SILENT_MS = 30 * 60 * 1000;
+
+// True when the active stage has a recorded workflow whose newest transcript write (newest, in ms, or null when the folder
+// does not read) is older than STAGE_SILENT_MS. A stage with no recorded run, no transcript folder, or a stop is not judged.
+export function stageSilentAt(ledger, newest, now) {
+  const stage = ledger?.stage;
+  if (stage?.status !== "active" || ledger.stop !== null || typeof stage.runId !== "string" || stage.runId === "" || typeof stage.transcriptDir !== "string") return false;
+  return newest !== null && newest !== undefined && now - newest > STAGE_SILENT_MS;
+}
+
+// True when the active stage's workflow belongs to a Claude Code process that is gone: a workflow runs inside the process
+// that started it, so a stage started (startedAt) before its session's latest start (sessionStartAt, ISO) died with the
+// earlier process. A stage with no recorded run, no start time, a stop, or no known session start is not judged.
+export function stageGhostAt(ledger, sessionStartAt) {
+  const stage = ledger?.stage;
+  if (stage?.status !== "active" || ledger.stop !== null || typeof stage.runId !== "string" || stage.runId === "") return false;
+  const [started, restarted] = [Date.parse(stage.startedAt ?? ""), Date.parse(sessionStartAt ?? "")];
+  return Number.isFinite(started) && Number.isFinite(restarted) && started < restarted;
+}
+
+// The run as the human's pause leaves it (pause: { at } while paused, else null). A stage still running finishes; once
+// nothing runs, the run holds on the pause, a hold only the human lifts, and no next step is named.
+export function pausedOver(run, pause) {
+  if (pause === null || pause === undefined) return run;
+  if (run.running === true) return { ...run, paused: true };
+  const hold = { kind: "paused", why: "paused by you" };
+  const waits = routeOf(hold) === HARD;
+  return { ...run, paused: true, humanHolds: waits, nothingCanGoOn: waits, action: `The run is ${hold.why} (pb human pause): no new stage starts. Nothing was pushed. Tell the human in plain words that the run is paused and that it goes on when they say go on or type ! pb human resume, then end the turn.` };
+}
+
+// The next step is this session's: no stage runs, an action stands, and no other session owns the run.
+export const forSession = (run, sessionId) => run.running !== true && run.action !== null && run.action !== undefined && (run.owner === null || run.owner === undefined || run.owner === sessionId);
+
+// Under auto, work can move: the step is this session's and the human holds nothing. The Stop hook blocks a turn's end and
+// the gate denies AskUserQuestion on exactly this.
+export const workCanMove = (run, sessionId) => forSession(run, sessionId) && run.humanHolds !== true;
+
+// The Stop hook under auto, told the run and how many times in a row it told this state: "end" lets the turn end, "block"
+// tells the next step, "stall" lets it end and keeps the stall, "reread" reads the run again (afterLoop decides then).
+export function autoTurnEnd({ run, sessionId, count }) {
+  if (!workCanMove(run, sessionId)) return "end";
+  if (count > 2 * LOOP_LIMIT) return "stall";
+  if (count >= LOOP_LIMIT) return "reread";
+  return "block";
+}
+
+// At the loop limit the run is read again: the loop's hold may have set the unit aside (block with the new step), or left
+// nothing but the human's queue (end, keeping the stall).
+export function afterLoop(run, sessionId) {
+  if (!forSession(run, sessionId)) return "end";
+  return run.humanHolds === true ? "stall" : "block";
+}

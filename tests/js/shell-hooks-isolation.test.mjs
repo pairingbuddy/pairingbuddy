@@ -3,7 +3,7 @@
 import "./isolated-tmpdir.mjs";
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "./pb-in-process.mjs";
 import { cpSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -35,6 +35,9 @@ const PAYLOAD_FOR = {
   "PostToolUse[StructuredOutput|Workflow]": payload("posttooluse-workflow.json"),
   "Stop[]": payload("stop.json"),
   "UserPromptSubmit[]": { hook_event_name: "UserPromptSubmit", session_id: "iso-session", prompt: "go on" },
+  "PostToolUseFailure[Workflow]": { hook_event_name: "PostToolUseFailure", session_id: "iso-session", tool_name: "Workflow", tool_input: { name: "pairingbuddy:code-tdd", args: {} }, error: "Workflow failed to start" },
+  "PermissionDenied[Workflow|Bash]": { hook_event_name: "PermissionDenied", session_id: "iso-session", tool_name: "Workflow", tool_input: { name: "pairingbuddy:code-tdd", args: {} }, reason: "[Destructive or Unwanted Actions]" },
+  "StopFailure[]": { hook_event_name: "StopFailure", session_id: "iso-session", error: "rate_limit", error_details: "429 Too Many Requests", last_assistant_message: "API Error: Rate limit reached" },
   "Notification[permission_prompt]": { hook_event_name: "Notification", session_id: "iso-session", notification_type: "permission_prompt", message: "Claude needs your permission to use Workflow" },
 };
 
@@ -55,7 +58,7 @@ test("with mod/register.tsx throwing on load, the shell hooks from hooks.json st
   const repo = makeDir("pb-iso-repo-");
   execFileSync("git", ["init", "-q"], { cwd: repo });
   const commands = shellCommands(plugin);
-  assert.deepEqual([...new Set(commands.map((c) => c.event))].sort(), ["Notification", "PostToolUse", "PreToolUse", "SessionStart", "Stop", "UserPromptSubmit"], "hooks.json declares the six shell hook events");
+  assert.deepEqual([...new Set(commands.map((c) => c.event))].sort(), ["Notification", "PermissionDenied", "PostToolUse", "PostToolUseFailure", "PreToolUse", "SessionStart", "Stop", "StopFailure", "UserPromptSubmit"], "hooks.json declares the nine shell hook events");
 
   for (const { event, matcher, command } of commands) {
     const key = `${event}[${matcher}]`;

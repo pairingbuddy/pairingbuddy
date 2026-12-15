@@ -1,5 +1,6 @@
 export const meta = { name: 'code-config', description: 'Internal stage, started by the coding skill inside a run. Do not call it directly: use /pairingbuddy:code' };
 
+// pb-inline-module shared-node/step-recovery.mjs
 // pb-inline-module shared-node/keys.mjs
 // pb-inline-module shared-node/labels.mjs
 // pb-inline-module shared-node/limits.mjs
@@ -13,10 +14,6 @@ if (missing !== null) return missing;
 
 const stage = 'code-config';
 const role = 'apply-config-change';
-// Only the CLI's own first words count: a refusal also quotes the test output, which can say anything.
-const RUN_STOPPED = /^pb: the run (?:has )?stopped/m;
-// The finish's own refusal: the change is in, so a new agent would not help.
-const FINISH_REFUSED = /^pb: (?:stage \S+ cannot finish|no stage is active)/m;
 
 function promptOf(pbKey, refusal) {
   return [
@@ -41,13 +38,14 @@ for (let round = 1; round <= MAX_TRIES; round += 1) {
   const runner = await runCommands(stage, [`checkpoint --step config --from ${pbKey}`, 'stage finish'], { round });
   last = { started: true, pbKey, label, result, runner };
   const relay = runner.result;
-  const output = relay?.cli_output ?? '';
-  // The change is in, or pb stopped the run, or pb never answered: settled so pb has the finish or a stop.
-  if (!pbRefused(relay) || RUN_STOPPED.test(output) || FINISH_REFUSED.test(output)) {
+  // The change is in, or pb stopped the run, or pb never answered, or the finish was refused: settled so pb has the
+  // finish or a stop (configRoute).
+  if (configRoute(relay) === 'settle') {
     const end = await settleEnd(stage, runner, { round });
     return { ...last, ...endOutcome(end) };
   }
-  refusal = refusalText(output);
+  refusal = refusalOf(relay);
 }
-const stop = await runCommands(stage, ['stage stop step-failed'], { round: MAX_TRIES + 1 });
-return { ...last, stopReason: 'step-failed', stop };
+const out = triesOutRoute('config');
+const stop = await runCommands(stage, [`stage stop ${out.reason}`], { round: MAX_TRIES + 1 });
+return { ...last, stopReason: out.reason, stop };

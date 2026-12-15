@@ -99,6 +99,26 @@ test("a command that really failed is not run again: a pb refusal is relayed as 
   assert.equal(result.stopReason, "step-failed");
 });
 
+// Live T8a safety net, 2026-12-12: an answer that counted more commands than the call held sent the runner an empty
+// list, which ran nothing. A still-running call is run again from a command it holds, never from past its end.
+test("a still-running call whose answer counts more commands than it held is run again from its last command, never empty", async () => {
+  const commands = [];
+  let first = true;
+  const agent = async (prompt, { agentType }) => {
+    if (agentType !== "pairingbuddy:runner") return {};
+    commands.push(commandsOf(prompt));
+    if (first) {
+      first = false;
+      return { ...STILL_RUNNING, pb_ran: 3, pb_docs: [null, null, null] };
+    }
+    return snapshotRelay(commandsOf(prompt));
+  };
+  await runScript(stagePath("code-safety-net"), { args: ARGS, agent });
+  assert.deepEqual(commands[0], ["test --full", "snapshot"]);
+  assert.ok(commands.every((cmds) => cmds.length > 0 && cmds[0] !== ""), `no runner call is empty: ${JSON.stringify(commands)}`);
+  assert.deepEqual(commands[1], ["snapshot"], "the last command is run again");
+});
+
 test("a call cut off every time is run again 8 times, then the stage stops as relay-unread", async () => {
   const commands = [];
   const agent = async (prompt, { agentType }) => {

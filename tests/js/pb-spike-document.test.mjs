@@ -1,11 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync } from "./pb-in-process.mjs";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { env, ignorePlan, makeRepo } from "./cli-repo-fixture.mjs";
 import { pbFrom, spikePlugin } from "./spike-plugin-fixture.mjs";
+import { recordGreenFullSuite } from "./ledger-fixture.mjs";
 
 // Placeholders for the spike document verbs: pb spike state (findings), pb spike write, and pb task end on a spike.
 // CLI level, real tests run on temp repos via spike-plugin-fixture.mjs.
@@ -331,6 +332,7 @@ test("task-end-other-types-unchanged", (t) => {
   const opened = pbFrom(plugin, repo, "unit", "open", "--type", "refactor", "--slug", "tidy");
   assert.equal(opened.code, 0, `unit open succeeds, stderr ${opened.stderr}`);
   const runDir = join(repo.dir, ".pairingbuddy", "run");
+  recordGreenFullSuite(repo.dir, join(runDir, "task", "ledger.json"));
 
   const r = pbFrom(plugin, repo, "task", "end");
 

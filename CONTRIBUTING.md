@@ -10,8 +10,12 @@ cd pairingbuddy
 # Install dependencies
 uv sync --extra dev
 
-# Run tests
+# Run tests: the step tier, without the whole-run tests. Tests run side by side over the cores
+# (pytest-xdist, -n auto); add -n0 to run them in one process, e.g. to debug one test.
 uv run pytest
+
+# Run the full suite, as task end and publish do: the slow tier too
+PB_SLOW=1 uv run pytest
 
 # Run mod tests (mod/*.test.tsx)
 claude plugin test .
@@ -20,6 +24,31 @@ claude plugin test .
 uv run ruff check .
 uv run ruff format .
 ```
+
+### Test tiers
+
+The real mod runner check is the slow tier. A failure path is tested as a unit of the one failure pattern, not by a
+whole-run test: a run's failures in `shared-node/auto-route.mjs` (`tests/js/failure-scenarios.test.mjs`), a step's inside a
+stage in `shared-node/step-recovery.mjs` (`tests/js/step-scenarios.test.mjs`).
+`tests/js_suite.py` lists the slow tier in `JS_SLOW_FILES`, and each one imports `tests/js/slow-tier.mjs` first. That module ends
+the file without `PB_SLOW=1`, under any runner. pb runs them where a task ends: `pb test --full`, the baseline, the mend
+runs and `pb publish` set each runner's `full_env` from `.pairingbuddy/test-config.json`, a local file. For this repo,
+give its `pytest` and `node` runners `"full_env": { "PB_SLOW": "1" }`. The suite pb runs at each step's commit leaves
+`full_env` out, so it skips them. `tests/js/slow-tier-guard.test.mjs` fails if the step suite could ever stand where task
+end or publish look for the full one.
+
+A whole-run test that is truly needed goes in the slow tier: add `import "./slow-tier.mjs";` as its first import and list it in
+`JS_SLOW_FILES`.
+
+### pb in process
+
+A JS test imports `spawnSync`, `execFileSync`, `execFile` and `spawn` from `tests/js/pb-in-process.mjs`, not from
+`node:child_process`. A call of this repo's `cli/pb.mjs` or of a `hooks/` script then runs in a worker thread that loads pb
+once, through `runCli`, the function the binary runs, with the call's own cwd, env, argv, stdin and output. A long verb
+runs in the call with no job. Anything else spawns for real, and so does a pb call about jobs (`PB_JOB_WAIT_MS` set) or a
+job's own process. `PB_REAL_SPAWN=1` spawns every call, to compare. The job, cut-off and suite-verb tests import
+`node:child_process` on purpose: they are the binary's own wiring tests. Code in `cli/` and `shared-node/` names the cwd of
+every child process it starts, since a worker's cwd is the test process's (`tests/js/pb-in-process.test.mjs` checks it).
 
 ### Loading the plugin from a checkout
 

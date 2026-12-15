@@ -110,3 +110,44 @@ test("a question asked again shows each repeat's own words under it", () => {
   assert.ok(textOf(html).includes("Also asked as: tidying the code: Does <DEFAULTS> need it?"), textOf(html));
   assert.ok(html.includes("&lt;DEFAULTS&gt;"), "escaped");
 });
+
+// The units pb parked while they wait on the human come first on the page, each with what it waits on and what to answer.
+test("the parked units waiting on the human are listed first, each with what it waits on", () => {
+  const parked = [{ id: "001-export", unit: "Export", kind: "publish", what: "its pull request waits for your approval", ask: "Export is ready.", options: ["Publish", "Keep it local"] }];
+
+  const text = textOf(renderQuestionsPage({ unit: { unit: "T1a", questions: [question(1)] }, parked }));
+
+  assert.ok(text.includes("Export: its pull request waits for your approval"), text);
+  assert.ok(text.indexOf("Export:") < text.indexOf("1. Doubt 1?"), "the parked units come before the unit's questions");
+  assert.ok(text.includes("Publish · Keep it local"), "the choices");
+});
+
+test("a question pb answered itself says pb's answer, never yours", () => {
+  const unit = { unit: "T1a", questions: [{ gate: "G:task-end", task: "Task 3: three", step: "the final review", ambiguity: "Task 3 left a problem that can lose your work: branch -D. Should it be reworked?", answer: "Rework them in this unit", answeredBy: "pb", answeredAt: "2026-12-13T08:00:00.000Z" }] };
+
+  const html = renderQuestionsPage({ unit });
+
+  assert.match(html, /pb&#39;s answer: Rework them in this unit|pb's answer: Rework them in this unit/);
+  assert.doesNotMatch(html, /Your answer: Rework/);
+});
+
+test("the open notes a follow-up's review left are listed, each with its task", () => {
+  const unit = { unit: "T1a", questions: [], openNotes: [{ gate: "G:task-end", task: "Rework 2 in T1a: keep the branch", note: "the warning names the wrong file (hooks/plan-record.mjs:40)" }] };
+
+  const html = renderQuestionsPage({ unit });
+
+  assert.match(html, /OPEN NOTES/);
+  assert.match(html, /the warning names the wrong file \(hooks\/plan-record\.mjs:40\)/);
+  assert.match(html, /Rework 2 in T1a: keep the branch/);
+});
+
+test("the findings accepted without asking are listed after the questions, each with its note", () => {
+  const unit = { unit: "T1a", questions: [], acceptedFindings: [{ gate: "G:task-end", task: "Task 1: one", finding: "Usage test depends on CLI usage text (tests/js/u.test.mjs:12)", note: "a local quality point with no behaviour risk, accepted as it is" }] };
+
+  const html = renderQuestionsPage({ unit });
+
+  assert.match(html, /ACCEPTED WITHOUT ASKING/);
+  assert.match(html, /Usage test depends on CLI usage text/);
+  assert.match(html, /a local quality point with no behaviour risk/);
+  assert.match(html, /Task 1: one/);
+});

@@ -2,7 +2,7 @@
 // line is written into, the unit's private refs, and the one wrapper that runs pb publish with the recording gh.
 import "./isolated-tmpdir.mjs";
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "./pb-in-process.mjs";
 import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -10,7 +10,7 @@ import { branchOf, headOf } from "../../shared-node/checkpoint.mjs";
 import { buildKey } from "../../shared-node/keys.mjs";
 import { updateLedger } from "../../shared-node/ledger.mjs";
 import { newTaskRecord } from "../../shared-node/unit.mjs";
-import { env, makeRepo, pb, pbWithEnv, ROOT } from "./cli-repo-fixture.mjs";
+import { builtOnce, env, makeRepo, pb, pbWithEnv, ROOT } from "./cli-repo-fixture.mjs";
 import { FAKE_PR_URL, installGhShim } from "./gh-shim-fixture.mjs";
 import { writeCleanLensReturn } from "./lens-return-fixture.mjs";
 import { SESSION, fixture, runTap, sha256 } from "./tap-fixture.mjs";
@@ -132,7 +132,11 @@ function configureGit(repo, pr) {
 //   unrecordedCommit  a commit past baseSha that unit.commits does not list (made before the approval)
 //   dirty         an untracked source file after the approval
 // mode is the policy the gate hook records ("default" | "auto" | ...). Returns publishRepo's value plus head and branch.
-export function publishableUnit({ tasks, fullSuite, approval = "tap", baseBranch, publishMode, labels, unrecordedCommit = false, dirty = false, ...rest } = {}) {
+// Built once per option set in a test process, then copied (builtOnce): setting a unit up runs pb and the hooks several
+// times, and a copy is the same unit in its own repo and remote.
+export const publishableUnit = builtOnce(buildPublishableUnit);
+
+function buildPublishableUnit({ tasks, fullSuite, approval = "tap", baseBranch, publishMode, labels, unrecordedCommit = false, dirty = false, ...rest } = {}) {
   const made = publishRepo(rest);
   const { repo, runDir } = made;
   if (unrecordedCommit) commitMore(repo, "unrecorded");
@@ -225,7 +229,9 @@ function startWorkflow(repo, mode) {
     env: env({ PAIRINGBUDDY_GATE_POLICY: undefined }), encoding: "utf8",
   });
   assert.equal(status, 0, `the gate hook: ${stderr}`);
-  assert.equal(stdout, "", "the gate hook lets the pr-draft workflow start");
+  // Under auto a stage start that passes the stage-order checks is allowed outright; with a human the prompt stays theirs.
+  const decision = stdout === "" ? null : JSON.parse(stdout).hookSpecificOutput.permissionDecision;
+  assert.equal(decision, mode === "auto" ? "allow" : null, "the gate hook lets the pr-draft workflow start");
   const posted = { ...base, tool_name: "Workflow", tool_input: toolInput, tool_response: { runId: "wf_pr_draft" } };
   runTap(repo, hookPayload(repo, posted, { hook_event_name: "PostToolUse" }));
 }

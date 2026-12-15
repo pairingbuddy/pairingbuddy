@@ -87,7 +87,7 @@ def git_repo_on_branch(tmp_path):
     return _create_repo
 
 
-def _run_script(args, fake_claude=None, cwd=None, env=None):
+def _run_script(args, *, cwd, fake_claude=None, env=None):
     """Run solo-buddy.sh with optional fake claude on PATH."""
     script_env = os.environ.copy()
     if fake_claude:

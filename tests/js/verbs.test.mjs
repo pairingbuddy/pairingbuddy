@@ -1,7 +1,7 @@
 import "./isolated-tmpdir.mjs";
 import { after, describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "./pb-in-process.mjs";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -24,13 +24,21 @@ const IN_PARALLEL = { concurrency: 8 };
 const PB = `node ${CLI}`;
 
 // D5, written out here so the test does not read its answer from the table it checks.
-const RUNNER_VERBS = ["test", "checkpoint", "stage finish", "stage stop", "stage back", "tdd state", "tdd recheck", "tdd skip", "refactor state", "spike state", "spike write", "snapshot", "artifact check", "pr lint", "rollback"];
-const MAIN_VERBS = ["unit open", "unit fix", "unit status", "unit rebase", "run open", "stage report", "stage fail", "stage release", "gate eval", "task end", "spike setup", "plan next", "question settle", "question add", "config propose", "checks", "final-check", "guidance record", "publish", "pr refresh", "status", "git doctor"];
-const HUMAN_VERBS = ["human approve", "human abandon", "human approve-config", "human accept", "human adopt", "human answer", "human reopen", "human cut-test", "human config", "human leak", "human task", "human allow-folder"];
+const RUNNER_VERBS = ["test", "checkpoint", "stage finish", "stage stop", "stage back", "tdd state", "tdd carry", "tdd recheck", "tdd skip", "refactor state", "spike state", "spike write", "snapshot", "artifact check", "pr lint", "rollback"];
+const MAIN_VERBS = ["unit open", "unit fix", "unit status", "unit rebase", "unit park", "unit switch", "run open", "stage report", "stage fail", "stage release", "gate eval", "task end", "spike setup", "plan next", "question settle", "question add", "config propose", "checks", "final-check", "guidance record", "publish", "pr refresh", "status", "git doctor"];
+const HUMAN_VERBS = ["human approve", "human watch", "human pause", "human resume", "human parked", "human abandon", "human approve-config", "human accept", "human adopt", "human answer", "human reopen", "human cut-test", "human config", "human leak", "human task", "human allow-folder", "human take-base"];
 
-// Rows of the class matrix. A human row carries an argument because the real calls have one, and so does stage stop,
-// which is allowed only with its reason.
-const RUNNER_LINES = { "stage stop": "stage stop agent-budget" };
+// Rows of the class matrix. A human row carries an argument because the real calls have one, and so does each runner verb
+// a stage never runs bare: the gate allows it only in the form a stage emits (runner-command-forms.test.mjs).
+const RUNNER_LINES = {
+  test: "test --full",
+  checkpoint: "checkpoint --step red --from code-tdd.implement-tests.t1.r1.a1",
+  "stage stop": "stage stop agent-budget",
+  "tdd carry": "tdd carry code-tdd.create-test-placeholders.-.r1.a2",
+  "tdd skip": "tdd skip t1",
+  "artifact check": "artifact check code-tdd.implement-tests.t1.r1.a1",
+  rollback: "rollback --from code-safety-net.fix.g1.r2.a1",
+};
 const VERB_ROWS = [
   ...RUNNER_VERBS.map((verb) => ({ verb, line: RUNNER_LINES[verb] ?? verb, verbClass: "runner" })),
   ...MAIN_VERBS.map((verb) => ({ verb, line: verb, verbClass: "main" })),
@@ -647,6 +655,23 @@ describe("runner auto-allow is for the exact command only", IN_PARALLEL, () => {
   for (const [shape, args] of CHECKPOINT_NEAR_MISSES) {
     test(`pb checkpoint with ${shape} loses the auto-allow`, async () => {
       const result = await runGate(bashCall(`${PB} checkpoint ${args}`, { agentType: RUNNER_AGENT }));
+
+      assertNotAutoAllowed(result);
+    });
+  }
+
+  const CARRY_NEAR_MISSES = [
+    ["no key", "tdd carry"],
+    ["a RED key", `tdd carry ${RED_KEY}`],
+    ["a list key with a test", "tdd carry code-tdd.create-test-placeholders.t1.r1.a2"],
+    ["a key with a path", "tdd carry ../../etc/passwd"],
+    ["a command after ;", `tdd carry ${PLACEHOLDERS_KEY}; rm -rf src`],
+    ["a second key", `tdd carry ${PLACEHOLDERS_KEY} ${PLACEHOLDERS_KEY}`],
+  ];
+
+  for (const [shape, args] of CARRY_NEAR_MISSES) {
+    test(`pb tdd carry with ${shape} loses the auto-allow`, async () => {
+      const result = await runGate(bashCall(`${PB} ${args}`, { agentType: RUNNER_AGENT }));
 
       assertNotAutoAllowed(result);
     });

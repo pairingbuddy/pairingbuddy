@@ -504,7 +504,7 @@ async function coverPieces({ readers, pieces, callPart, kind = 'lens' }) {
 //   lensOfFinding: the pb-inline-module line for shared-node/lens-merge.mjs
 //   mistakeKey, normalizeApproach: the pb-inline-module line for shared-node/mistake-check.mjs
 //   asPromptData, pinnedKey, taskBlock: the other shared sources
-//   pbAnswered, pbDoc, lintReportOf: pb-answer.mjs
+//   lintReportOf, fixCheckpointOutcome, rollbackRoute, fixRetryRoute, MAX_LINT_MISSES, STEP_STOPS: shared-node/step-recovery.mjs
 //   courseCheck: course-check.mjs
 //   runCommands: the stage runtime; agent: the workflow runtime
 // Config fields read:
@@ -522,17 +522,9 @@ async function coverPieces({ readers, pieces, callPart, kind = 'lens' }) {
 
 // The lens whose findings are lint failures. pr-draft names its lint findings `${LINT_LENS}-<n>` and lensOfFinding strips the number, so the stage and this loop meet on this name.
 const LINT_LENS = 'lint';
-const MAX_LINT_MISSES = 3;
 
 // The most agents one fix attempt can spawn (see fixLoop): a code-mode checkpoint may run twice.
 const attemptAgents = (artifactMode) => (artifactMode ? 4 : 5);
-const TESTS_FAILED = /^pb: the tests failed, so nothing was committed/m;
-// The repo's commit hook (a lint or format check) refused the fix: the fixer's mistake, rolled back like red tests.
-const HOOK_REFUSED = /^pb: the commit hook refused the fix, so nothing was committed/m;
-// pb refused what the fixer returned (an empty commit subject, say): the fixer's mistake too, rolled back and retried.
-const RETURN_REFUSED = /^pb: the fix's return was refused, so nothing was committed/m;
-// pb's word that a rollback has nothing to undo: the tree is already where the rollback would leave it.
-const NOTHING_TO_ROLL_BACK = /^pb: (?:none of the paths \S+ lists has changed, so there is nothing to roll back|\S+ was already rolled back, so nothing was touched)/m;
 const FIX_DIFF_PATH = '.pairingbuddy/run/fix.diff';
 // Survivors grouped by the lens that found them (lensOfFinding), in survivor order, as g1, g2, ...
 function fixGroupsOf(survivors) {
@@ -550,15 +542,15 @@ const fixArtifactPathOf = (key) => `.pairingbuddy/run/task/artifacts/${key}.json
 // Returns { outcome, key }; red, lint-failed, rejected, repeated and kept also return the fix's approach, rejected also returns the verdict, and kept in artifact mode also returns the kept artifact's path and the fix's return (the artifact itself).
 // A kept outcome is checked (checked: true) when a check passed it: the checker said better, or the lint passed a lint group. A kept fix that committed nothing is not checked: it changed nothing, so it answered nothing.
 // Outcomes:
-//   'failed': no fix returned, the checkpoint was refused for a reason other than red tests, the lint (fix.lint) printed no verdict, or the checker gave no verdict (null); nothing is rolled back and the loop stops.
+//   'unjudged': nothing pb or a checker could judge came back: no fix returned in artifact mode, the checkpoint was refused for a reason other than red tests, the lint (fix.lint) printed no verdict, or the checker gave no verdict twice. The fix is set aside with rollback --unjudged and the group is tried again, like any rolled-back fix: the course check is no guarantee, so it never stops the stage (live T8a, 2026-12-12).
 //   'red': the tests failed, so the fix is rolled back (code mode only: artifact mode has no checkpoint, so it never goes red).
 //   'hook-refused': the repo's commit hook refused the fix's commit (code mode only), so it is rolled back as red is, its note the hook's output.
 //   'kept': the checker found it better, or (fix.lint, a LINT_LENS group) the lint passed, with no checker; in artifact mode the kept artifact becomes the next group's `before`.
 //   'lint-failed' (artifact mode with fix.lint only): the lint ran and reported ok false, so the redraft is rolled back without a checker.
 //   'rejected': any other verdict, rolled back.
-//   'relay-lost': pb never answered the checkpoint, so pb rolls the fix back from its own ledger and a fresh fix is tried; a rollback pb refuses (it never ran the fix) ends the loop with step-failed.
+//   'relay-lost': pb never answered the checkpoint, so pb sets the fix aside unjudged from its own ledger and a fresh fix is tried.
 //   'repeated': the fix's approach equals (once normalized) one of attempt.rejectedApproaches; refused before any checkpoint or checker, rolled back.
-// (fixLoop also stops with step-failed when a rollback is refused.)
+// A rollback pb refuses leaves that group as is, its findings for the human at G:task-end, and the next group runs.
 async function fixGroup(config, attempt, spent) {
   const { group, fixAttempt, notes, failedAttempts, before, artifactMode, retry, mustChangeApproach, rejectedApproaches = [] } = attempt;
   const fix = config.fix;
@@ -589,7 +581,7 @@ async function fixGroup(config, attempt, spent) {
   });
   // A fixer that came back with nothing may still have written its return file, which is what pb reads: in code mode its
   // checkpoint judges it, and a missing return is refused like any other, so the group is rolled back and tried again.
-  if (fixed === null && artifactMode) return { outcome: 'failed', key };
+  if (fixed === null && artifactMode) return { outcome: 'unjudged', key, why: 'the fix came back with nothing' };
   // What the fix said blocks it: a doubt in ambiguity. Two rolled-back attempts that each say one leave the group as is.
   const blocker = typeof fixed?.ambiguity === 'string' ? fixed.ambiguity.trim() : '';
   const approach = fixed?.approach;
@@ -598,27 +590,29 @@ async function fixGroup(config, attempt, spent) {
   if (!artifactMode) {
     spent.count += 1;
     const { result: relay } = await runCommands(config.stage, [`checkpoint --step fix --from ${key}`], { item: group.id, round });
-    // pb never answered, after runCommands ran it again: pb's ledger knows what became of the fix, so pb is asked to roll it back.
-    if (!pbAnswered(relay)) return { blocker, outcome: 'relay-lost', key, approach };
-    if (relay.cli_exit_code !== 0 && TESTS_FAILED.test(relay.cli_output ?? '')) return { blocker, outcome: 'red', key, approach };
-    if (relay.cli_exit_code !== 0 && HOOK_REFUSED.test(relay.cli_output ?? '')) return { blocker, outcome: 'hook-refused', key, approach };
-    if (relay.cli_exit_code !== 0 && RETURN_REFUSED.test(relay.cli_output ?? '')) return { blocker, outcome: 'return-refused', key, approach };
-    if (relay.cli_exit_code !== 0) return { blocker, outcome: 'failed', key };
-    // No commit means fix.diff is stale (pb only accepts a no-change fix that says why: in no_change_reason, or as a doubt in ambiguity, which reaches the human), so skip the checker.
-    if (pbDoc(relay)?.committed === false) return { blocker, outcome: 'kept', key, approach, checked: false };
+    // pb never answered (relay-lost: pb's ledger knows what became of the fix, so pb is asked to roll it back), refused it,
+    // or committed nothing (fix.diff is stale, so the checker is skipped): fixCheckpointOutcome says which.
+    const judged = fixCheckpointOutcome(relay);
+    if (judged !== null) return { blocker, ...judged, key, approach };
   }
   if (fix.lint && artifactMode) {
     spent.count += 1;
     const { result: lintRelay } = await runCommands(config.stage, ['pr lint'], { item: group.id, round });
     const lintReport = lintReportOf(lintRelay);
-    if (lintReport === null) return { blocker, outcome: 'failed', key };
+    if (lintReport === null) return { blocker, outcome: 'unjudged', key, approach, why: 'the PR lint printed no verdict' };
     if (!lintReport.ok) return { blocker, outcome: 'lint-failed', key, approach };
     if (group.lens === LINT_LENS) return { blocker, outcome: 'kept', key, approach, checked: true, artifact: fixArtifactPathOf(key), final: fixed };
   }
   spent.count += 1;
   const diff = artifactMode ? { before, after: fixArtifactPathOf(key) } : { fix_diff: FIX_DIFF_PATH };
-  const verdict = await courseCheck({ stage: config.stage, attempt: config.attempt, group, fixAttempt, rollbacks: failedAttempts + (attempt.lintMisses ?? 0), diff, schema: config.checkSchema });
-  if (verdict === null) return { blocker, outcome: 'failed', key };
+  const check = () => courseCheck({ stage: config.stage, attempt: config.attempt, group, fixAttempt, rollbacks: failedAttempts + (attempt.lintMisses ?? 0), diff, schema: config.checkSchema });
+  // A checker that gave no usable verdict is asked once more, of a fresh agent; twice without one, the fix is unjudged.
+  let verdict = await check();
+  if (verdict === null) {
+    spent.count += 1;
+    verdict = await check();
+  }
+  if (verdict === null) return { blocker, outcome: 'unjudged', key, approach, why: 'the course checker gave no usable verdict, twice' };
   // A committed fix that answered part of a group of several findings and missed one (the checker names it) is kept: its
   // tests passed and its work stands. Rolling it back threw away good fixes (live, 2026-12-08). The retry gets the missed one.
   if (verdict.verdict !== 'better' && partialFix(verdict, group, artifactMode)) return { blocker, outcome: 'partial', key, verdict, approach };
@@ -630,20 +624,19 @@ async function fixGroup(config, attempt, spent) {
 const partialFix = (verdict, group, artifactMode) => !artifactMode && verdict.mistake === 'missed-finding' && group.findings.length > 1 && group.findings.some((finding) => finding.id === verdict.finding_id);
 
 // Returns { ok: false } when the rollback was refused (a refusal that only says there is nothing to undo is ok, with nothing printed), else { ok: true, printed } with the JSON pb printed. The rollback runner's item is `<group>-rollback`: the checkpoint runner of the same attempt already holds item <group> in round fixAttemptRound(fixAttempt), and the retry's checkpoint holds <group> in the next round, so no round of item <group> is free.
-async function rollbackGroup(config, { group, fixAttempt, artifactMode }, fixKey, spent) {
+async function rollbackGroup(config, { group, fixAttempt, artifactMode }, fixKey, spent, { unjudged = false } = {}) {
   spent.count += 1;
-  const { result } = await runCommands(config.stage, [`rollback ${artifactMode ? '--artifact ' : ''}--from ${fixKey}`], { item: `${group.id}-rollback`, round: fixAttemptRound(fixAttempt) });
-  if (result.cli_exit_code !== 0) return NOTHING_TO_ROLL_BACK.test(result.cli_output ?? '') ? { ok: true, printed: null } : { ok: false };
-  return { ok: true, printed: pbDoc(result) };
+  const { result } = await runCommands(config.stage, [`rollback ${artifactMode ? '--artifact ' : ''}${unjudged ? '--unjudged ' : ''}--from ${fixKey}`], { item: `${group.id}-rollback`, round: fixAttemptRound(fixAttempt) });
+  return rollbackRoute(result);
 }
 
 // The mistake keys of one rolled-back attempt: a red rollback has one 'tests-red' key per finding in the group, a lint-failed one has one 'lint-failed' key per finding, a rejected verdict has its one key. The verdict's finding_id always names a group finding: courseCheck (acceptGroupVerdict) turns any other verdict into null, which stops the loop before this runs.
 function mistakeKeysOf(outcome, group, verdict) {
-  if (outcome === 'red') return group.findings.map((finding) => mistakeKey(finding, 'tests-red'));
+  if (outcome === 'red') return group.findings.map((finding) => mistakeKey(finding, STEP_STOPS.testsRed));
   if (outcome === 'lint-failed') return group.findings.map((finding) => mistakeKey(finding, 'lint-failed'));
   if (outcome === 'hook-refused') return group.findings.map((finding) => mistakeKey(finding, 'hook-refused'));
   if (outcome === 'return-refused') return group.findings.map((finding) => mistakeKey(finding, 'return-refused'));
-  if (outcome === 'relay-lost') return [];
+  if (outcome === 'relay-lost' || outcome === 'unjudged') return [];
   const finding = group.findings.find((f) => f.id === verdict.finding_id);
   return [mistakeKey(finding, verdict.mistake)];
 }
@@ -677,16 +670,15 @@ async function fixLoop(config, survivors, budget = Infinity) {
     let blockedBefore = false;
     for (;;) {
       // An attempt spawns up to 5 agents in code mode (fix, checkpoint runner, its one re-run after a broken relay, checker, rollback runner) and 4 in artifact mode with fix.lint (fix, lint, checker, rollback); plain artifact mode spawns at most 3. Each is charged to spent when spawned.
-      if (budget - spent.count < attemptAgents(artifactMode)) return stop('agent-budget');
+      if (budget - spent.count < attemptAgents(artifactMode)) return stop(STEP_STOPS.agentBudget);
       attempts += 1;
       const attempt = { group: current, fixAttempt: attempts, notes: retry ? lessons : [], retry, mustChangeApproach, rejectedApproaches, failedAttempts, lintMisses, before, artifactMode };
-      const { outcome, key, artifact, verdict, approach, checked, final: kept, blocker = '' } = await fixGroup(config, attempt, spent);
+      const { outcome, key, artifact, verdict, approach, checked, final: kept, blocker = '', why } = await fixGroup(config, attempt, spent);
       if (outcome === 'kept') {
         if (checked) keptLenses.push(group.lens);
         if (artifactMode) [before, final] = [artifact, kept];
         break;
       }
-      if (outcome === 'failed') return stop('step-failed');
       if (outcome === 'partial') {
         failedAttempts += 1;
         if (typeof verdict.what_went_wrong === 'string' && verdict.what_went_wrong !== '') lessons.push(verdict.what_went_wrong);
@@ -696,8 +688,14 @@ async function fixLoop(config, survivors, budget = Infinity) {
         if (capped) break;
         continue;
       }
-      const rollback = await rollbackGroup(config, attempt, key, spent);
-      if (!rollback.ok) return stop('step-failed');
+      const rollback = await rollbackGroup(config, attempt, key, spent, { unjudged: outcome === 'unjudged' || outcome === 'relay-lost' });
+      // A rollback pb refuses is no reason to stop the stage: this group's findings are left as is, for the human at
+      // G:task-end, and the next group runs.
+      if (!rollback.ok) {
+        lessons.push(`${group.id}: pb refused to set its fix aside (${rollback.why}), so its findings are left as is`);
+        break;
+      }
+      if (outcome === 'unjudged') lessons.push(`${group.id}: ${why}, so the fix was set aside unjudged`);
       const printed = rollback.printed;
       if (outcome === 'lint-failed') {
         lintMisses += 1;
@@ -708,21 +706,15 @@ async function fixLoop(config, survivors, budget = Infinity) {
       const keys = outcome === 'repeated' ? [] : mistakeKeysOf(outcome, group, verdict);
       mustChangeApproach = outcome === 'repeated' || keys.some((k) => seenMistakes.has(k));
       keys.forEach((k) => seenMistakes.add(k));
-      // The CLI's count covers the stage attempt and can be ahead of this loop's own count, so the larger wins; the loop's own count is the backstop when pb's answer carries no count.
-      if (Number.isInteger(printed?.failedAttempts)) failedAttempts = Math.max(failedAttempts, printed.failedAttempts);
       if (printed?.note !== undefined) lessons.push(printed.note);
-      // The cap ends this group's retries, not the run: the findings left go to G:task-end, which asks the human about them.
-      if (printed?.capped === true || printed?.stopped === true || failedAttempts >= config.maxAttempts) capped = true;
-      if (capped || oneTry) break;
-      // A fixer that twice names what blocks it cannot fix this group: no retry clears what only another step can, so the
-      // group is left as is, and its blocker stays in the fix's return, an open doubt the human sees at the gate.
-      if (blocker !== '' && blockedBefore) break;
-      blockedBefore = blocker !== '';
-      // A text that keeps missing the format is never a stop: the lint group ends the loop, any other group is left as is.
-      if (groupLintMisses >= MAX_LINT_MISSES) {
-        if (group.lens === LINT_LENS) return stop('lint-unfixed');
-        break;
-      }
+      // pb's count and cap win; the cap ends this group's retries, not the run (the findings left go to G:task-end); a
+      // fixer that twice names what blocks it leaves the group, its blocker an open doubt the human sees at the gate; a
+      // text that keeps missing the format ends the lint loop and leaves any other group (fixRetryRoute).
+      const route = fixRetryRoute({ printed, failedAttempts, maxAttempts: config.maxAttempts, oneTry, blocker, blockedBefore, groupLintMisses, lintGroup: group.lens === LINT_LENS });
+      ({ failedAttempts, blockedBefore } = route);
+      if (route.capped) capped = true;
+      if (route.next === 'stop-lint-unfixed') return stop(STEP_STOPS.lintUnfixed);
+      if (route.next === 'leave') break;
     }
   }
   return stop(null);
@@ -839,7 +831,7 @@ async function lensAttack(config) {
   }) : null;
   settled.unrefuted.forEach(({ id }) => log(`finding ${id} left unrefuted ${skipped.has(id) ? 'for the agent budget' : plan.pastCut.some((cut) => cut.id === id) ? 'past maxRefuters' : 'with no refuter verdict'}`));
   // The stage report cannot see this stop: it shows its effect, findings unrefuted, and the gate asks when one is high.
-  const roundStop = skipped.size > 0 ? 'agent-budget' : null;
+  const roundStop = skipped.size > 0 ? STEP_STOPS.agentBudget : null;
   const fixed = config.fix !== undefined ? await fixLoop(config, settled.survivors, budget - results.length - attacked.length) : null;
   const stopReason = fixed?.stopReason ?? roundStop;
   // review is what the session reports from: each finding's end, by the rule the gate reads too. survivors and the other lists are the round before any fix.
@@ -915,45 +907,6 @@ async function lightReview(config) {
   return lightReviewOutcome({ focuses: settledFocuses, ruleFocuses: focuses, rejected, returns: [{ ...read[0], findings: inFocus }], agentsUsed: results.length, notCovered: unreadLines });
 }
 
-// What pb answered a runner call. The runner-return hook puts pb's own record of each command in the runner's return
-// (shared-node/call-results.mjs): pb_ran, how many of the call's commands pb answered, and pb_docs, the document each one
-// printed (null for a refusal). The runner's own words never reach a stage, so nothing here reads them.
-
-// How many commands of the call pb answered: 0 when the return carries no record of pb's.
-const pbRan = (relay) => (Number.isInteger(relay?.pb_ran) && relay.pb_ran > 0 && Array.isArray(relay.pb_docs) ? relay.pb_ran : 0);
-
-const pbAnswered = (relay) => pbRan(relay) > 0;
-
-// The document the last command pb answered printed, or null: a refusal, or no answer.
-const pbDoc = (relay) => (pbAnswered(relay) ? relay.pb_docs[pbRan(relay) - 1] ?? null : null);
-
-// Every document the call printed, in order.
-const pbDocs = (relay) => (pbAnswered(relay) ? relay.pb_docs.slice(0, pbRan(relay)).filter((doc) => doc !== null && typeof doc === 'object') : []);
-
-// pb refused the call's last command it answered: it exited non-zero, and its words (cli_output) say why.
-const pbRefused = (relay) => pbAnswered(relay) && relay.cli_exit_code !== 0;
-
-// The stop for a step whose answer is not one it can go on with: pb's own refusal is a step that failed; no answer from
-// pb at all, after the reruns runCommands makes, is relay-unread.
-const unusableReplyStop = (relay) => (pbRefused(relay) ? 'step-failed' : 'relay-unread');
-
-// The verdict of a 'pr lint' run as { ok, failures }, or null when pb printed none. pb prints the lint's JSON only when
-// the lint ran, so a failing verdict stands with the exit it came with.
-function lintReportOf(relay) {
-  const report = pbDoc(relay);
-  if (typeof report?.ok !== 'boolean') return null;
-  if (report.ok) return relay.cli_exit_code === 0 ? { ok: true, failures: [] } : null;
-  return Array.isArray(report.failures) ? { ok: false, failures: report.failures } : null;
-}
-
-// The refusal a retry is shown: pb's own words. pb also keeps its last refusal, which a retry is pointed at when the
-// refusal printed nothing.
-const LAST_REFUSAL_PATH = '.pairingbuddy/run/task/last-refusal.json';
-function refusalText(output) {
-  const text = output ?? '';
-  return text.trim() === '' ? `pb printed no words for this refusal. pb kept it: read ${LAST_REFUSAL_PATH}, whose text and summary say what to fix.` : text;
-}
-
 // Prompt data helpers. A value goes into a prompt as one JSON string with "<" escaped, so it cannot close its XML-ish tag or pass for an instruction.
 
 function asPromptData(value) {
@@ -989,7 +942,7 @@ const pbAgent = (prompt, options) => agent(`${toolRuleFor(options?.agentType)}\n
 // (for choosing the lens row), and rolledBack, the stage's rollbacks already made as printed (0 unless a non-negative integer).
 function snapshotResult(relay) {
   const isCorpus = (doc) => doc?.ok === true && Array.isArray(doc.paths) && doc.paths.every((p) => typeof p === 'string');
-  const printed = relay?.cli_exit_code === 0 ? pbDocs(relay).filter(isCorpus).at(-1) : undefined;
+  const printed = okDocs(relay).filter(isCorpus).at(-1);
   if (printed === undefined) return null;
   const rolledBack = Number.isInteger(printed.rolledBack) && printed.rolledBack >= 0 ? printed.rolledBack : 0;
   // The tests the human cut whose code is still in their files: a stage that runs the full suite removes them first.
@@ -1046,23 +999,7 @@ const taskBlock = () => ['<task>', JSON.stringify(args.task).replace(/</g, '\\u0
 
 const pbCommand = (words) => `node ${shellWord(`${args.pluginRoot}/cli/pb.mjs`)} ${words}`;
 
-// pb answers every command of a call under its key (pb_ran). A call pb did not answer to the end is run again from the first
-// command it did not answer: one cut off with no answer (a Bash call stopped at its cap, or a runner that ran nothing), and
-// one pb's long job outlived ("pb: still running", exit 75), whose same words attach to the job or collect its result. A
-// command pb refused ends the call, as the runner stops there.
-const STILL_RUNNING_EXIT = 75;
-const STILL_RUNNING_LINE = /^pb: still running: /m;
-// How often one runner call is run again: with pb's 9-minute wait, well over an hour of one suite.
-const MAX_CUT_OFFS = 8;
-
-// The index of the command to run again, or -1 when pb answered the call to its end or refused it.
-function resumeAt(relay, count) {
-  const ran = pbRan(relay);
-  if (ran > 0 && relay.cli_exit_code === STILL_RUNNING_EXIT && STILL_RUNNING_LINE.test(relay.cli_output ?? '')) return ran - 1;
-  if (ran < count && (ran === 0 || relay.cli_exit_code === 0)) return ran;
-  return -1;
-}
-
+// A call pb did not answer to the end is run again from the first command it did not answer (step-recovery's resumeAt).
 const cutOffItem = (item, n) => `${item ?? 'run'}-again${n}`;
 
 // The CLI commits and proves the evidence, so the runner only runs the words it is given, each with this call's key, under
@@ -1105,8 +1042,8 @@ const endState = (lensResult, result) => ({ review: lensResult.review, result: l
 // The early return for a lens round that stopped the stage, or null to carry on. Only a step-failed or relay-unread stop ends it here:
 // a fix loop that reached its cap leaves its findings as is and the stage goes on.
 async function fixStop(stage, lensResult, round) {
-  const reason = lensResult.stopReason;
-  if (reason !== 'step-failed' && reason !== 'relay-unread') return null;
+  const reason = fixStopReason(lensResult);
+  if (reason === null) return null;
   const early = { started: true, stopReason: reason, review: lensResult.review, lensAttack: lensResult };
   const runner = await runCommands(stage, [`stage stop ${reason}`], { round });
   return { ...early, runner };
@@ -1117,29 +1054,16 @@ async function fixStop(stage, lensResult, round) {
 // a restart takes the same path (live safety net, 2026-12-04: the docs commit was refused for a red suite, the runner
 // stopped there, and the stage returned as if it had finished). Its last step ends in pb's finish of this stage, a stop pb
 // recorded, or a send-back.
-// A commit or a finish pb refused for a failing full suite.
-const END_TESTS_FAILED = /^pb: the tests failed, so (?:nothing was committed|the stage cannot finish)/m;
-const END_RUN_STOPPED = /^pb: the run (?:has )?stopped/m;
-
-// Whether pb's record of a call holds its finish of this stage.
-function finishedIn(relay, stage) {
-  if (relay?.cli_exit_code !== 0) return false;
-  const doc = pbDoc(relay);
-  return doc?.ok === true && doc.finished === true && doc.stage === stage;
-}
-
-
 // A red suite at the stage's end: the run goes back to the stage before it when pb finds that stage left it red (the
 // build), else the stage stops as tests-red, since no fix of this stage may land on a red suite.
 async function suiteRedEnd(stage, { round, spawn }) {
   const back = await runCommands(stage, ['stage back'], { round, item: 'end-back', spawn });
-  const printed = back.result?.cli_exit_code === 0 ? pbDoc(back.result) : null;
-  if (printed?.ok === true && printed.stop === undefined && typeof printed.to === 'string') return { runner: back, stopReason: null, sentBack: printed.to };
-  if (printed?.ok === true && printed.stop !== undefined) return { runner: back, stopReason: 'step-failed' };
+  const routed = sendBackRoute(back.result);
+  if (routed.route === 'sent-back') return { runner: back, stopReason: null, sentBack: routed.to };
+  if (routed.route === 'held') return { runner: back, stopReason: routed.reason };
   // pb refused the send-back: tests-red. A reply it could not read says nothing of the suite.
-  const reason = unusableReplyStop(back.result) === 'relay-unread' ? 'relay-unread' : 'tests-red';
-  const stop = await runCommands(stage, [`stage stop ${reason}`], { round, item: 'end-stop', spawn });
-  return { runner: stop, stopReason: reason };
+  const stop = await runCommands(stage, [`stage stop ${routed.reason}`], { round, item: 'end-stop', spawn });
+  return { runner: stop, stopReason: routed.reason };
 }
 
 // What a stage's last runner call ended in, settled so pb has it: { runner, stopReason, sentBack? }. stopReason is null
@@ -1153,13 +1077,12 @@ async function settleEnd(stage, runner, { round = 1, spawn = pbAgent } = {}) {
     last = await runCommands(stage, ['stage finish'], { round, item: 'finish-again', spawn });
     if (finishedIn(last.result, stage)) return { runner: last, stopReason: null };
   }
-  const output = last.result?.cli_output ?? '';
-  if (pbRefused(last.result) && END_RUN_STOPPED.test(output)) return { runner: last, stopReason: 'run-stopped' };
-  if (pbRefused(last.result) && END_TESTS_FAILED.test(output)) return suiteRedEnd(stage, { round, spawn });
+  const routed = unfinishedRoute(last.result);
+  if (routed.route === 'run-held') return { runner: last, stopReason: STEP_STOPS.runStopped };
+  if (routed.route === 'suite-red') return suiteRedEnd(stage, { round, spawn });
   // A finish pb refused is a step that failed; one pb never answered, twice, is a reply the stage could not read.
-  const reason = unusableReplyStop(last.result);
-  const stop = await runCommands(stage, [`stage stop ${reason}`], { round, item: 'end-stop', spawn });
-  return { runner: stop, stopReason: reason };
+  const stop = await runCommands(stage, [`stage stop ${routed.reason}`], { round, item: 'end-stop', spawn });
+  return { runner: stop, stopReason: routed.reason };
 }
 
 // Runs a stage's last step (its commands end in stage finish) and settles how it ended.
@@ -1169,6 +1092,252 @@ async function endStage(stage, commands, { round = 1, spawn = pbAgent } = {}) {
 
 // The fields a stage's return takes from how it ended: its last runner, the stop (when there is one) and the send-back.
 const endOutcome = (end) => ({ runner: end.runner, ...(end.stopReason === null ? {} : { stopReason: end.stopReason }), ...(end.sentBack === undefined ? {} : { sentBack: end.sentBack }) });
+
+// One step's failure inside a stage, read and routed in one place. A stage script has no shell: every pb command reaches
+// it as pb's own record of a runner call (the runner-return hook puts it in the runner's return, shared-node/call-results.mjs):
+// pb_ran, how many of the call's commands pb answered, pb_docs, the document each one printed (null for a refusal), and
+// the last command's cli_exit_code and cli_output. This module is the only reader of that record and the only place that
+// turns it into the stage's next move: go on, try again with pb's words, hand a test on, settle the finish, or a stop code.
+// Stages and the shared stage code compose it (every stage inlines it); tests/js/step-recovery-structure.test.mjs fails
+// when one reads pb's answer or names a stop on its own. Run-level failures are shared-node/auto-route.mjs's.
+// No imports, no Node APIs: build-workflows inlines it by stripping `export `.
+
+// The stop codes a stage writes (shared-node/stop-codes.mjs STAGE_STOP_REASONS), plus run-stopped: pb already stopped the
+// run, so the stage records nothing, and lint-unfixed, the lint loop's own end.
+const STEP_STOPS = {
+  stepFailed: 'step-failed',
+  relayUnread: 'relay-unread',
+  testsRed: 'tests-red',
+  agentBudget: 'agent-budget',
+  runStopped: 'run-stopped',
+  lintUnfixed: 'lint-unfixed',
+};
+
+// ---------- pb's record of a call ----------
+
+// How many commands of the call pb answered: 0 when the return carries no record of pb's.
+const pbRan = (relay) => (Number.isInteger(relay?.pb_ran) && relay.pb_ran > 0 && Array.isArray(relay.pb_docs) ? relay.pb_ran : 0);
+
+const pbAnswered = (relay) => pbRan(relay) > 0;
+
+// The document the last command pb answered printed, or null: a refusal, or no answer.
+const pbDoc = (relay) => (pbAnswered(relay) ? relay.pb_docs[pbRan(relay) - 1] ?? null : null);
+
+// Every document the call printed, in order.
+const pbDocs = (relay) => (pbAnswered(relay) ? relay.pb_docs.slice(0, pbRan(relay)).filter((doc) => doc !== null && typeof doc === 'object') : []);
+
+// pb refused the call's last command it answered: it exited non-zero, and its words (cli_output) say why.
+const pbRefused = (relay) => pbAnswered(relay) && relay.cli_exit_code !== 0;
+
+// The call's last command exited zero.
+const pbOk = (relay) => relay?.cli_exit_code === 0;
+
+// What pb printed, read only from an answer it did not refuse.
+const okDoc = (relay) => (pbOk(relay) ? pbDoc(relay) : null);
+const okDocs = (relay) => (pbOk(relay) ? pbDocs(relay) : []);
+
+// The stop for a step whose answer is not one it can go on with: pb's own refusal is a step that failed; no answer from
+// pb at all, after the reruns runCommands makes, is relay-unread.
+const unusableReplyStop = (relay) => (pbRefused(relay) ? STEP_STOPS.stepFailed : STEP_STOPS.relayUnread);
+
+// The verdict of a 'pr lint' run as { ok, failures }, or null when pb printed none. pb prints the lint's JSON only when
+// the lint ran, so a failing verdict stands with the exit it came with.
+function lintReportOf(relay) {
+  const report = pbDoc(relay);
+  if (typeof report?.ok !== 'boolean') return null;
+  if (report.ok) return relay.cli_exit_code === 0 ? { ok: true, failures: [] } : null;
+  return Array.isArray(report.failures) ? { ok: false, failures: report.failures } : null;
+}
+
+// The refusal a retry is shown: pb's own words. pb also keeps its last refusal, which a retry is pointed at when the
+// refusal printed nothing.
+const LAST_REFUSAL_PATH = '.pairingbuddy/run/task/last-refusal.json';
+function refusalText(output) {
+  const text = output ?? '';
+  return text.trim() === '' ? `pb printed no words for this refusal. pb kept it: read ${LAST_REFUSAL_PATH}, whose text and summary say what to fix.` : text;
+}
+const refusalOf = (relay) => refusalText(relay?.cli_output);
+
+// pb's words without its "pb: " lead, for a note.
+const refusalWords = (relay) => (relay?.cli_output ?? '').trim().replace(/^pb: /, '');
+
+// Only the CLI's own first words count: a refusal also quotes the test's output, which can say anything.
+const RUN_STOPPED = /^pb: the run (?:has )?stopped/m;
+const refusedWith = (relay, words) => pbRefused(relay) && words.test(relay.cli_output ?? '');
+
+// ---------- a call cut off ----------
+
+// pb answers every command of a call under its key. A call pb did not answer to the end is run again from the first
+// command it did not answer: one cut off with no answer (a Bash call stopped at its cap, or a runner that ran nothing), and
+// one pb's long job outlived ("pb: still running", exit 75), whose same words attach to the job or collect its result. A
+// command pb refused ends the call, as the runner stops there.
+const STILL_RUNNING_EXIT = 75;
+const STILL_RUNNING_LINE = /^pb: still running: /m;
+// How often one runner call is run again: with pb's 9-minute wait, well over an hour of one suite.
+const MAX_CUT_OFFS = 8;
+
+// The index of the command to run again, or -1 when pb answered the call to its end or refused it. A still-running answer
+// that counts more commands than the call held resumes at its last command, never past its end: an empty call runs
+// nothing and reads as a step with nothing usable (live T8a, 2026-12-12).
+function resumeAt(relay, count) {
+  const ran = pbRan(relay);
+  if (ran > 0 && relay.cli_exit_code === STILL_RUNNING_EXIT && STILL_RUNNING_LINE.test(relay.cli_output ?? '')) return Math.min(ran, count) - 1;
+  if (ran < count && (ran === 0 || relay.cli_exit_code === 0)) return ran;
+  return -1;
+}
+
+// ---------- one step ----------
+
+// A step's call that ends the stage at once: pb already stopped the run (or set it waiting on the human), so no retry
+// helps and the ledger has it; or pb never answered, after runCommands ran it again. null to go on.
+function runStepHalt(relay) {
+  if (refusedWith(relay, RUN_STOPPED)) return STEP_STOPS.runStopped;
+  if (!pbAnswered(relay)) return STEP_STOPS.relayUnread;
+  return null;
+}
+
+// A GREEN that failed the same way twice: pb opened the test's RED again, so the test writer gets the evidence.
+const SENT_BACK_TO_RED = /^pb: send the test back to RED/m;
+// pb's word that a GREEN has nothing left to do: the test passed at RED on code an earlier GREEN wrote.
+const ALREADY_COVERED = /^pb: test \S+ is covered: /m;
+
+// What pb's checkpoint of one try says: { route: 'accepted' }, { route: 'halt', reason }, { route: 'sent-back', refusal }
+// and { route: 'covered' } (a GREEN only), or { route: 'retry', refusal }, a new agent at the next round with pb's words.
+function checkpointRoute(relay, step) {
+  if (pbOk(relay) && pbAnswered(relay)) return { route: 'accepted' };
+  const halt = runStepHalt(relay);
+  if (halt !== null) return { route: 'halt', reason: halt };
+  const refusal = refusalOf(relay);
+  if (step === 'green' && SENT_BACK_TO_RED.test(relay.cli_output ?? '')) return { route: 'sent-back', refusal };
+  if (step === 'green' && ALREADY_COVERED.test(relay.cli_output ?? '')) return { route: 'covered' };
+  return { route: 'retry', refusal };
+}
+
+// A step whose tries all ran out. A test's RED or GREEN never stops the stage: pb puts its tries away and leaves the test
+// for the build's end (pb tdd skip), which builds it once more and asks the human only then. A mend goes back to the
+// build's finish, which hands the next way its turn. Any other step stops the stage as step-failed.
+function triesOutRoute(step) {
+  if (step === 'red' || step === 'green') return { route: 'skip-test' };
+  if (step === 'mend') return { route: 'give-up' };
+  return { route: 'halt', reason: STEP_STOPS.stepFailed };
+}
+
+// One agent whose return is all there is to its step (a finder, the coverage check): a return with nothing in it is a lost
+// agent, tried again.
+const returnedRoute = (result) => (result === null || result === undefined ? 'retry' : 'accepted');
+
+// The finish's own refusal: the change is in, so a new agent would not help.
+const FINISH_REFUSED = /^pb: (?:stage \S+ cannot finish|no stage is active)/m;
+
+// A config change's checkpoint and finish: in, or pb stopped the run, or pb never answered, or the finish was refused, is
+// settled as the stage's end; any other refusal is the agent's own miss, tried again with pb's words.
+function configRoute(relay) {
+  if (!pbRefused(relay) || refusedWith(relay, RUN_STOPPED) || refusedWith(relay, FINISH_REFUSED)) return 'settle';
+  return 'retry';
+}
+
+// ---------- the stage's end ----------
+
+// Whether pb's record of a call holds its finish of this stage.
+function finishedIn(relay, stage) {
+  if (relay?.cli_exit_code !== 0) return false;
+  const doc = pbDoc(relay);
+  return doc?.ok === true && doc.finished === true && doc.stage === stage;
+}
+
+// A commit or a finish pb refused for a failing full suite.
+const END_TESTS_FAILED = /^pb: the tests failed, so (?:nothing was committed|the stage cannot finish)/m;
+
+// A stage's last call with no finish in it, after pb was asked to finish once more: pb holds the run's stop already
+// (run-held), the suite is red (suite-red: the stage sends the run back), or a stop of pb's refusal or silence.
+function unfinishedRoute(relay) {
+  if (refusedWith(relay, RUN_STOPPED)) return { route: 'run-held' };
+  if (refusedWith(relay, END_TESTS_FAILED)) return { route: 'suite-red' };
+  return { route: 'stop', reason: unusableReplyStop(relay) };
+}
+
+// A red suite's send-back (pb stage back): the stage the run goes back to, a stop pb already recorded (held), or the
+// stage's own stop: tests-red when pb refused the send-back, relay-unread when its reply said nothing of the suite.
+function sendBackRoute(relay) {
+  const printed = okDoc(relay);
+  if (printed?.ok === true && printed.stop === undefined && typeof printed.to === 'string') return { route: 'sent-back', to: printed.to };
+  if (printed?.ok === true && printed.stop !== undefined) return { route: 'held', reason: STEP_STOPS.stepFailed };
+  return { route: 'stop', reason: unusableReplyStop(relay) === STEP_STOPS.relayUnread ? STEP_STOPS.relayUnread : STEP_STOPS.testsRed };
+}
+
+// ---------- the review's fixes ----------
+
+// A lens round ends the stage only on a failed step or an unread reply: a fix loop that reached its cap leaves its
+// findings as is, and the stage goes on.
+function fixStopReason(lensResult) {
+  const reason = lensResult?.stopReason;
+  return reason === STEP_STOPS.stepFailed || reason === STEP_STOPS.relayUnread ? reason : null;
+}
+
+const TESTS_FAILED = /^pb: the tests failed, so nothing was committed/m;
+// The repo's commit hook (a lint or format check) refused the fix: the fixer's mistake, rolled back like red tests.
+const HOOK_REFUSED = /^pb: the commit hook refused the fix, so nothing was committed/m;
+// pb refused what the fixer returned (an empty commit subject, say): the fixer's mistake too, rolled back and retried.
+const RETURN_REFUSED = /^pb: the fix's return was refused, so nothing was committed/m;
+
+// A code fix's checkpoint: relay-lost (pb never answered, so pb sets the fix aside from its own ledger), red, hook-refused,
+// return-refused, unjudged (any other refusal, with why), kept unchecked (pb committed nothing: a no-change fix that says
+// why), or null when pb committed it and the course checker judges it.
+function fixCheckpointOutcome(relay) {
+  if (!pbAnswered(relay)) return { outcome: 'relay-lost' };
+  if (relay.cli_exit_code !== 0 && TESTS_FAILED.test(relay.cli_output ?? '')) return { outcome: 'red' };
+  if (relay.cli_exit_code !== 0 && HOOK_REFUSED.test(relay.cli_output ?? '')) return { outcome: 'hook-refused' };
+  if (relay.cli_exit_code !== 0 && RETURN_REFUSED.test(relay.cli_output ?? '')) return { outcome: 'return-refused' };
+  if (relay.cli_exit_code !== 0) return { outcome: 'unjudged', why: `pb refused the fix's checkpoint: ${refusalWords(relay)}` };
+  if (pbDoc(relay)?.committed === false) return { outcome: 'kept', checked: false };
+  return null;
+}
+
+// pb's word that a rollback has nothing to undo: the tree is already where the rollback would leave it.
+const NOTHING_TO_ROLL_BACK = /^pb: (?:none of the paths \S+ lists has changed, so there is nothing to roll back|\S+ was already rolled back, so nothing was touched)/m;
+
+// { ok: false, why } when pb refused the rollback (one that only says there is nothing to undo is ok, with nothing
+// printed), else { ok: true, printed } with the document pb printed.
+function rollbackRoute(relay) {
+  if (relay?.cli_exit_code !== 0) return NOTHING_TO_ROLL_BACK.test(relay?.cli_output ?? '') ? { ok: true, printed: null } : { ok: false, why: refusalWords(relay) || 'pb never answered' };
+  return { ok: true, printed: pbDoc(relay) };
+}
+
+// How often a text may miss the lint's format in one group before the loop gives up on it.
+const MAX_LINT_MISSES = 3;
+
+// After a fix was rolled back and counted: { next, failedAttempts, capped, blockedBefore }. next is 'retry', 'leave' (the
+// group's findings stay as they are, for the human at G:task-end) or 'stop-lint-unfixed' (the lint group's text keeps
+// missing the format). pb's count covers the stage attempt and can be ahead of the loop's, so the larger wins; the cap
+// ends the group's retries, never the run. A fixer that twice names what blocks it cannot fix the group.
+function fixRetryRoute({ printed, failedAttempts, maxAttempts, oneTry, blocker, blockedBefore, groupLintMisses, lintGroup }) {
+  const counted = Number.isInteger(printed?.failedAttempts) ? Math.max(failedAttempts, printed.failedAttempts) : failedAttempts;
+  const capped = printed?.capped === true || printed?.stopped === true || counted >= maxAttempts;
+  const at = { failedAttempts: counted, capped };
+  if (capped || oneTry) return { next: 'leave', ...at, blockedBefore };
+  if (blocker !== '' && blockedBefore) return { next: 'leave', ...at, blockedBefore };
+  const blockedNow = blocker !== '';
+  if (groupLintMisses >= MAX_LINT_MISSES) return { next: lintGroup ? 'stop-lint-unfixed' : 'leave', ...at, blockedBefore: blockedNow };
+  return { next: 'retry', ...at, blockedBefore: blockedNow };
+}
+
+// ---------- pb's own side of a refused try ----------
+
+// A tidy refused on every try the stage gives it is left as is and the run goes on: a cycle's refactor, and a refactoring
+// task's step, whose undone steps the task's end then asks the human about (G:task-end).
+const LEFT_AS_IS_STEPS = ['refactor', 'refactor-step'];
+
+// What pb checkpoint does once it has noted a refused try: 'refuse' (the stage's next try gets pb's words),
+// 'leave-blocked' (a cycle's refactor whose fixer twice named what blocks it: undone, left as is), 'leave-refused' (a
+// tidy refused on every try: left as is), or 'stop-blocked' (any other step that twice named its blocker: no third try
+// clears what only another step or the human can). `blocked` is whether two tries in a row named a blocker, `refused` the
+// count of refused tries of this step in the stage attempt.
+function refusalRoute({ step, blocked, refused, maxTries }) {
+  if (blocked && step === 'refactor') return 'leave-blocked';
+  if (LEFT_AS_IS_STEPS.includes(step) && refused >= maxTries) return 'leave-refused';
+  if (blocked) return 'stop-blocked';
+  return 'refuse';
+}
 
 // Stage keys: <stage>.<role>.<item>.r<round>.a<attempt>
 // No imports, no Node APIs. Each export sits alone at the start of a line
@@ -1392,9 +1561,7 @@ if (missing !== null) return missing;
 const stage = 'code-spike-unit';
 const role = 'explore-spike-unit';
 const maxAgents = STAGES.stageMaxAgents[stage] ?? STAGES.maxAgents;
-const NO_STOP_NEEDED = 'run-stopped';
-// Only the CLI's own first word counts: a refusal also quotes the test's output, which can say anything.
-const RUN_STOPPED = /^pb: the run (?:has )?stopped/m;
+const NO_STOP_NEEDED = STEP_STOPS.runStopped;
 const paths = { human_guidance: '.pairingbuddy/human-guidance.json' };
 
 const runnerRounds = {};
@@ -1411,7 +1578,7 @@ let spawned = 0;
 
 // The last spawn the cap allows is kept for the runner that records the stop, so a stop never overruns it.
 async function spawn(prompt, options) {
-  if (spawned >= maxAgents - 1) throw new StageHalted('agent-budget');
+  if (spawned >= maxAgents - 1) throw new StageHalted(STEP_STOPS.agentBudget);
   spawned += 1;
   try {
     return await pbAgent(prompt, options);
@@ -1432,7 +1599,7 @@ async function spawnStop(prompt, options) {
 // A call pb never answered, after runCommands ran it again, stops the stage.
 async function runStep(commands, item = null) {
   const run = await runCommands(stage, commands, { item, round: nextRunnerRound(item), spawn });
-  if (!pbAnswered(run.result)) throw new StageHalted('relay-unread');
+  if (!pbAnswered(run.result)) throw new StageHalted(STEP_STOPS.relayUnread);
   return run;
 }
 
@@ -1470,11 +1637,12 @@ async function explore(unit, spikePath) {
     const result = await spawn(prompt, { agentType: `pairingbuddy:${role}`, label, schema: pinnedKey(RESULT_SCHEMA, pbKey) });
     if (result === null) continue;
     const { result: relay } = await runStep([`checkpoint --step spike-unit --from ${pbKey}`], item);
-    if (relay.cli_exit_code === 0) return;
-    refusal = refusalText(relay.cli_output);
-    if (RUN_STOPPED.test(refusal)) throw new StageHalted(NO_STOP_NEEDED);
+    const routed = checkpointRoute(relay, 'spike-unit');
+    if (routed.route === 'accepted') return;
+    if (routed.route === 'halt') throw new StageHalted(routed.reason);
+    refusal = routed.refusal;
   }
-  throw new StageHalted('step-failed');
+  throw new StageHalted(triesOutRoute('spike-unit').reason);
 }
 
 async function recordStop(reason) {

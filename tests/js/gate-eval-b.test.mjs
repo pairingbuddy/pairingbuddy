@@ -16,7 +16,7 @@ import { INTAKE_DONE, withTypePassed } from "./ledger-fixture.mjs";
 import "./isolated-tmpdir.mjs";
 import { after, describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "./pb-in-process.mjs";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -171,7 +171,15 @@ const SECOND = "second-stage";
 const G_FIRST = "G:first";
 const G_SECOND = "G:second";
 
+// One copy per contract shape for the whole file: no test writes into the plugin, and copying the plugin's code is the
+// slow part of setting a repo up.
+const plugins = new Map();
 function makePlugin({ secondClass = "continue" } = {}) {
+  if (!plugins.has(secondClass)) plugins.set(secondClass, buildPlugin(secondClass));
+  return plugins.get(secondClass);
+}
+
+function buildPlugin(secondClass) {
   const dir = makeDir("gate-eval-plugin-");
   for (const part of ["cli", "hooks", "shared-node", "contracts"]) cpSync(join(ROOT, part), join(dir, part), { recursive: true });
   mkdirSync(join(dir, "workflows"));
@@ -1053,14 +1061,18 @@ describe("code-scenarios and G:scenarios on the real contract", () => {
     return repo;
   };
 
-  test("a doubt beside coverage gaps still asks under auto with a unit open: the gaps stop the run", () => {
+  // Coverage gaps are a decision for the human, not pb being stuck: under auto with a unit open they wait on the unit's
+  // questions beside the doubt, and the run goes on (task-end-queues.test.mjs, auto-never-waits.test.mjs).
+  test("a doubt beside coverage gaps both wait on the unit's questions under auto with a unit open", () => {
     const repo = withUnit(atTaskEnd({ gates: { [G_SCENARIOS]: { source: "auto" } } }));
     writeCoverage(repo, 1, [gap]);
 
-    const asked = gateEval(repo, "auto");
+    const passed = gateEval(repo, "auto");
 
-    assertAsks(asked, TASK_END);
-    assert.equal(repo.ledger().gates[TASK_END], undefined);
+    assert.equal(passed.result, "auto-pass", JSON.stringify(passed));
+    assert.equal(passed.deferred, 2);
+    const unit = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), "utf8"));
+    assert.match(unit.questions.map(({ ambiguity }) => ambiguity).join(" | "), /coverage gaps remain/);
   });
 
   test("outside auto a doubt asks at its gate as before, with a unit open", () => {

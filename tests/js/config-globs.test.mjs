@@ -4,7 +4,7 @@
 // Never use { skip } here: the JS suite treats skipped tests as failures.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync } from "./pb-in-process.mjs";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -13,6 +13,7 @@ import { writeLedger } from "../../shared-node/ledger.mjs";
 import { ROOT, env, makeRepo, pb } from "./cli-repo-fixture.mjs";
 import { fixture, runGate } from "./gate-harness.mjs";
 import { recordedAnswer, runTap } from "./tap-fixture.mjs";
+import { recordGreenFullSuite } from "./ledger-fixture.mjs";
 
 const CLI = join(ROOT, "cli", "pb.mjs");
 const NET = "code-safety-net";
@@ -39,6 +40,7 @@ const finishLedger = (repo, task, taskType = "config_change") => {
     stages: stages.map((name) => ({ name, status: "done", attempt: 1 })),
     gates: Object.fromEntries(gates.map((gate) => [gate, { source: "auto" }])),
   });
+  recordGreenFullSuite(repo.dir, ledgerPath(repo));
 };
 
 const commitFile = (repo, file, message) => {
@@ -104,6 +106,7 @@ test("rename-into-config-path-refuses", () => {
   mkdirSync(join(repo.dir, "config"), { recursive: true });
   gitIn(repo, "mv", "src/app.js", "config/app.js");
   gitIn(repo, "commit", "-q", "-m", "move app.js into config");
+  recordGreenFullSuite(repo.dir, ledgerPath(repo));
 
   const result = pb(repo, "task", "end");
 

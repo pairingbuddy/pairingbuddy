@@ -1,13 +1,13 @@
 // Scenario reports-survive-task-end: the reports folder is a kept location in R5's list of kept files.
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync } from "./pb-in-process.mjs";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { writeLedger } from "../../shared-node/ledger.mjs";
-import { baseLedger, withIntake } from "./ledger-fixture.mjs";
+import { baseLedger, recordGreenFullSuite, withIntake } from "./ledger-fixture.mjs";
 import { ROOT, env, makeRepo, pb } from "./cli-repo-fixture.mjs";
 
 const NET = "code-safety-net";
@@ -31,6 +31,7 @@ function finishedRepo() {
     stages: [{ name: "code-config", status: "done", attempt: 1 }, { name: NET, status: "done", attempt: 1 }],
     gates: { "G:task-end": { source: "auto" } },
   }));
+  recordGreenFullSuite(repo.dir, join(pairing, "run", "task", "ledger.json"));
   return { repo, pairing };
 }
 

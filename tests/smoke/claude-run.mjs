@@ -6,6 +6,8 @@ import { readFileSync, realpathSync } from "node:fs";
 import { join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { HEADLESS_ENV } from "../../shared-node/headless-env.mjs";
+
 export const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 export const BUDGET_USD = 3;
 const RUN_TIMEOUT_MS = 1_200_000;
@@ -48,7 +50,7 @@ export class Budget {
 
 export function cleanEnv(inherited = process.env) {
   const kept = Object.entries(inherited).filter(([name]) => !DROPPED_PREFIXES.some((prefix) => name.startsWith(prefix)));
-  return { ...Object.fromEntries(kept), ANTHROPIC_DEFAULT_OPUS_MODEL: CHEAP_MODEL, ANTHROPIC_DEFAULT_SONNET_MODEL: CHEAP_MODEL };
+  return { ...Object.fromEntries(kept), ANTHROPIC_DEFAULT_OPUS_MODEL: CHEAP_MODEL, ANTHROPIC_DEFAULT_SONNET_MODEL: CHEAP_MODEL, ...HEADLESS_ENV };
 }
 
 // resume is a session id from an earlier run's stream: the run goes on in that conversation.

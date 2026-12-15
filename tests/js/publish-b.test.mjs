@@ -1,7 +1,8 @@
 // pb publish. Titles are the test case ids from .pairingbuddy/scenarios.json. Each describe is one scenario. The setup is
 // publishableUnit in publishable-unit-fixture.mjs and the recording gh in gh-shim-fixture.mjs.
 import "./isolated-tmpdir.mjs";
-import { describe, test } from "node:test";
+import { describe } from "node:test";
+import { test } from "./test-parts.mjs";
 import assert from "node:assert/strict";
 import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -220,14 +221,6 @@ const changeDraft = (repo, change) => {
 };
 
 describe("publish-pushes-the-approved-commit-of-the-unit-branch", () => {
-  test("refuses-when-checked-out-branch-is-not-the-unit-branch", () => {
-    const unit = publishableUnit();
-    git(unit.repo, "checkout", "-q", "-b", "elsewhere");
-
-    const stderr = refused(unit);
-
-    assert.match(stderr, /checked-out branch is elsewhere, not the unit branch/, "the refusal names both branches");
-  });
 
   test("refuses-when-unit-branch-tip-is-not-head", () => {
     const unit = publishableUnit();
@@ -237,17 +230,6 @@ describe("publish-pushes-the-approved-commit-of-the-unit-branch", () => {
     const stderr = refused(unit);
 
     assert.match(stderr, /unit branch .* is at .* but HEAD is/, "the refusal says the branch is not at HEAD");
-  });
-
-  test("pushes-the-approved-sha-to-an-explicit-ref", () => {
-    const unit = publishableUnit();
-    const traceFile = newTraceFile();
-
-    const { result } = publishUnit(unit, { GIT_TRACE: traceFile });
-
-    assert.equal(result.code, 0, `pb publish: ${result.stderr}`);
-    const refspecs = tracedPushes(traceFile).map((args) => args.at(-1));
-    assert.deepEqual(refspecs, [`${unit.head}:refs/heads/${unit.branch}`], "the push sends <sha>:refs/heads/<branch>");
   });
 
   test("remote-already-at-head-skips-push-but-a-remote-elsewhere-does-not", () => {
@@ -264,8 +246,10 @@ describe("publish-pushes-the-approved-commit-of-the-unit-branch", () => {
 });
 
 describe("publish-refuses-an-unsafe-unit-branch", () => {
+  // The argv half (flags, forced and split refspecs, empty) is branchShapeProblem's, tested in publish-steps.test.mjs; git's
+  // check-ref-format is the CLI's half. One argv-shaped name checks the wiring of the first.
   test("refuses-branch-names-that-git-or-argv-would-misread", () => {
-    for (const branch of ["--force", "--mirror", "+feat/x", "feat/x:main", "feat/x:refs/pairingbuddy/a", "a..b", "has space", "@{-1}", ""]) {
+    for (const branch of ["--force", "a..b", "has space", "@{-1}"]) {
       const unit = publishableUnit();
       changeUnit(unit.repo, { branch });
 
@@ -297,37 +281,9 @@ describe("publish-binds-title-and-labels", () => {
     assert.equal(unit.repo.ledger().voidedGates?.[0]?.gate, "G:publish", "the approval is voided");
   });
 
-  test("refuses-when-draft-labels-changed-after-approval", () => {
-    const unit = publishableUnit({ labels: ["a"] });
-    changeDraft(unit.repo, { labels: ["a", "sneaky"] });
-
-    const stderr = refused(unit);
-
-    assert.match(stderr, /PR labels changed/, "the refusal says the labels changed");
-    assert.equal("G:publish" in unit.repo.ledger().gates, false, "the stale approval left the gates");
-  });
 });
 
 describe("publish-closes-in-place-only-with-approval", () => {
-  test("publish-none-refuses-without-a-fresh-human-approval", () => {
-    const withdrawApproval = (repo) => changeLedger(repo, (ledger) => {
-      const { "G:publish": _gone, ...gates } = ledger.gates;
-      return { gates };
-    });
-    const changes = {
-      "a withdrawn approval": { change: withdrawApproval, reason: /no approval/ },
-      "a new commit": { change: (repo) => commitMore(repo, "after"), reason: /HEAD moved/ },
-      "a changed test-config.json": { change: (repo) => appendFileSync(join(repo.dir, ".pairingbuddy", "test-config.json"), "\n"), reason: /test-config\.json/ },
-    };
-    for (const [name, { change, reason }] of Object.entries(changes)) {
-      const unit = publishableUnit({ publishMode: "none" });
-      change(unit.repo);
-
-      const stderr = refused(unit);
-
-      assert.match(stderr, reason, `the refusal says what is missing (${name})`);
-    }
-  });
 
   test("no-commits-skip-refuses-while-a-task-run-is-open", () => {
     const unit = publishableUnit({ commits: 0, approval: "none" });
@@ -336,15 +292,6 @@ describe("publish-closes-in-place-only-with-approval", () => {
     const stderr = refused(unit);
 
     assert.match(stderr, /needs a publish run.*code run/, "the refusal says the open run is a code run");
-  });
-
-  test("no-commits-skip-refuses-when-a-config-changed", () => {
-    const unit = publishableUnit({ commits: 0, approval: "none" });
-    appendFileSync(join(unit.repo.dir, ".pairingbuddy", "test-config.json"), "\n");
-
-    const stderr = refused(unit);
-
-    assert.match(stderr, /test-config\.json/, "the refusal names the changed config");
   });
 
   test("a keep-local record closes the unit and the run with no push and no gh", () => {

@@ -17,6 +17,7 @@ import { homedir, tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { HEADLESS_ENV } from "../../shared-node/headless-env.mjs";
 import { installGhShim } from "../js/gh-shim.mjs";
 import { DROPPED_PREFIXES, REPO_ROOT, SESSION_TOOLS } from "./claude-run.mjs";
 
@@ -99,7 +100,7 @@ export function runEnv(side, lab, inherited = process.env) {
   const tiers = lab.tiers === "same" ? { ANTHROPIC_DEFAULT_OPUS_MODEL: id, ANTHROPIC_DEFAULT_SONNET_MODEL: id, ANTHROPIC_DEFAULT_HAIKU_MODEL: id } : {};
   const own = side === "old" ? { PAIRINGBUDDY_SOLO: "true", PAIRINGBUDDY_SOLO_MAX_RETRIES: "5" } : { PAIRINGBUDDY_GATE_POLICY: "auto" };
   const { shim } = lab.sides[side];
-  return { ...kept, ...tiers, ...own, CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS: "0", PATH: `${shim.dir}:${kept.PATH ?? ""}`, GH_SHIM_LOG: shim.log, GH_SHIM_OPENED: shim.opened };
+  return { ...kept, ...tiers, ...own, ...HEADLESS_ENV, PATH: `${shim.dir}:${kept.PATH ?? ""}`, GH_SHIM_LOG: shim.log, GH_SHIM_OPENED: shim.opened };
 }
 
 export const runPrompt = (task) => `/pairingbuddy:code ${task}`;

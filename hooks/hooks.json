@@ -6,15 +6,18 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/channel-guard.mjs"
+            "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/channel-guard.mjs",
+            "timeout": 60
           },
           {
             "type": "command",
-            "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/session-start.mjs"
+            "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/session-start.mjs",
+            "timeout": 60
           },
           {
             "type": "command",
-            "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/gate-watch.mjs"
+            "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/gate-watch.mjs",
+            "timeout": 60
           }
         ]
       },
@@ -23,15 +26,18 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/session-start.mjs"
+            "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/session-start.mjs",
+            "timeout": 60
           },
           {
             "type": "command",
-            "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/guardian.mjs always"
+            "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/guardian.mjs always",
+            "timeout": 60
           },
           {
             "type": "command",
-            "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/gate-watch.mjs"
+            "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/gate-watch.mjs",
+            "timeout": 60
           }
         ]
       }
@@ -42,7 +48,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/gate-boot.mjs"
+            "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/gate-boot.mjs",
+            "timeout": 60
           }
         ]
       },
@@ -51,7 +58,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/gate-watch.mjs"
+            "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/gate-watch.mjs",
+            "timeout": 60
           }
         ]
       },
@@ -60,7 +68,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/permission.mjs"
+            "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/permission.mjs",
+            "timeout": 60
           }
         ]
       },
@@ -69,7 +78,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/runner-return.mjs"
+            "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/runner-return.mjs",
+            "timeout": 60
           }
         ]
       }
@@ -80,19 +90,23 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/guardian.mjs"
+            "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/guardian.mjs",
+            "timeout": 60
           },
           {
             "type": "command",
-            "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/solo-progress.mjs"
+            "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/solo-progress.mjs",
+            "timeout": 60
           },
           {
             "type": "command",
-            "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/permission.mjs"
+            "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/permission.mjs",
+            "timeout": 60
           },
           {
             "type": "command",
-            "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/gate-watch.mjs"
+            "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/gate-watch.mjs",
+            "timeout": 60
           }
         ]
       },
@@ -101,7 +115,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/tap.mjs"
+            "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/tap.mjs",
+            "timeout": 60
           }
         ]
       },
@@ -110,7 +125,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/tap.mjs"
+            "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/tap.mjs",
+            "timeout": 60
           }
         ]
       }
@@ -120,11 +136,13 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/stop.mjs"
+            "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/stop.mjs",
+            "timeout": 120
           },
           {
             "type": "command",
-            "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/permission.mjs"
+            "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/permission.mjs",
+            "timeout": 60
           }
         ]
       }
@@ -134,15 +152,23 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/channel-guard.mjs"
+            "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/channel-guard.mjs",
+            "timeout": 60
           },
           {
             "type": "command",
-            "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/permission.mjs"
+            "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/permission.mjs",
+            "timeout": 60
           },
           {
             "type": "command",
-            "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/gate-watch.mjs"
+            "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/gate-watch.mjs",
+            "timeout": 60
+          },
+          {
+            "type": "command",
+            "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/prompt-resume.mjs",
+            "timeout": 60
           }
         ]
       }
@@ -153,7 +179,48 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/permission.mjs"
+            "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/permission.mjs",
+            "timeout": 60
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "matcher": "Workflow",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/workflow-failed.mjs",
+            "timeout": 60
+          }
+        ]
+      }
+    ],
+    "PermissionDenied": [
+      {
+        "matcher": "Workflow|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/workflow-failed.mjs",
+            "timeout": 60
+          },
+          {
+            "type": "command",
+            "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/permission.mjs",
+            "timeout": 60
+          }
+        ]
+      }
+    ],
+    "StopFailure": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/stop-failure.mjs",
+            "timeout": 30
           }
         ]
       }

@@ -1,7 +1,7 @@
 // Scenario: cli-paths-write-stop-code. Every CLI path that stops a run writes a stop.code.
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawnSync } from "./pb-in-process.mjs";
 import { chmodSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 

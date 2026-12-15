@@ -11,6 +11,7 @@ import { boxesUnder, humanTasksLeft } from '../shared-node/plan-text.mjs'
 import { parsePlan } from '../shared-node/plan.mjs'
 import { openQuestions } from '../shared-node/questions.mjs'
 import { questionCounts } from '../shared-node/needs-you.mjs'
+import { parkedWait } from '../shared-node/parked-view.mjs'
 
 const TESTS = '.pairingbuddy/tests.json'
 const LEDGER = '.pairingbuddy/run/task/ledger.json'
@@ -86,7 +87,9 @@ export type TaskFacts = { spend: Spend; startedAt: string | null; endedAt: strin
 export type EarlierSpend = { agents: number; tokens: number; tokensKnown: boolean; startedAt: string | null; ran?: number; waited: number; calls: Call[] }
 // unitStall: the stall the Stop hook kept for a unit open with no run (shared-node/stall.mjs), while it stands.
 export type UnitStall = { action: string; at?: string; session?: string; unit?: string }
-export type Inputs = { unitStall?: UnitStall; earlierAgents?: number; earlier?: EarlierSpend | null; plan?: PlanRead | null; planPath?: string | null; planUnit?: Unit | null; task?: TaskFacts | null; unitOpen?: boolean; ledger: Ledger; spawns: Spawn[]; calls?: Call[]; tests: string[]; testsComplete: boolean; now: number | undefined; unit?: Unit | null; since?: string; ranFor?: number; waited?: number; changed?: string[] | null; codeRun?: CodeRun | null; prUrl?: string | null; published?: Published | null }
+// parked: the units pb set aside while they wait on the human (shared-node/parked-view.mjs), oldest first.
+export type ParkedWait = { id: string; unit: string; kind: string; what: string; ask: string; options: string[] }
+export type Inputs = { parked?: ParkedWait[]; unitStall?: UnitStall; earlierAgents?: number; earlier?: EarlierSpend | null; plan?: PlanRead | null; planPath?: string | null; planUnit?: Unit | null; task?: TaskFacts | null; unitOpen?: boolean; ledger: Ledger; spawns: Spawn[]; calls?: Call[]; tests: string[]; testsComplete: boolean; now: number | undefined; unit?: Unit | null; since?: string; ranFor?: number; waited?: number; changed?: string[] | null; codeRun?: CodeRun | null; prUrl?: string | null; published?: Published | null }
 
 // Never throws: an absent, empty, truncated or unreadable file reads as undefined.
 async function readJson($: EngineInterface, relative: string): Promise<unknown> {
@@ -149,6 +152,25 @@ export function spawnOf(e: Partial<Pick<AgentSpawnInput, 'name' | 'subagentType'
 
 export async function readInputs($: EngineInterface, spawns: Spawn[]): Promise<Inputs> {
   return readInputsAndTests($, spawns)
+}
+
+const PARKED_DIR = '.pairingbuddy/parked'
+
+// The parked units that wait on the human, oldest first, each as the human is asked about it. Never throws.
+export async function readParked($: EngineInterface): Promise<ParkedWait[]> {
+  let ids: string[]
+  try {
+    ids = (await $.fs.list(`${await $.session.root()}/${PARKED_DIR}`)).filter(entry => entry.kind === 'dir').map(entry => entry.name).sort()
+  } catch {
+    return []
+  }
+  const waits = await Promise.all(ids.map(async id => {
+    const entry = (await readJson($, `${PARKED_DIR}/${id}/parked.json`)) as Record<string, unknown> | undefined
+    if (!entry || typeof entry !== 'object') return null
+    const ledger = await readJson($, `${PARKED_DIR}/${id}/.pairingbuddy/run/task/ledger.json`)
+    return parkedWait({ ...entry, id }, ledger ?? null) as ParkedWait | null
+  }))
+  return waits.filter((wait): wait is ParkedWait => wait !== null)
 }
 
 // The newest standing return of a role in the task's artifacts, or undefined when none reads. Never throws.
@@ -310,27 +332,28 @@ async function readPlan($: EngineInterface, path: string | null): Promise<PlanRe
   }
 }
 
-export type Polled = { ledger: Ledger | null; tests: string[]; testsComplete: boolean; now: number | null; unit: Unit | null; changed: string[] | null; plan?: PlanRead | null; planPath?: string | null; since?: string | null; codeRun?: CodeRun | null; prUrl?: string | null; task?: TaskFacts | null; earlierAgents?: number; earlier?: EarlierSpend | null }
+export type Polled = { parked?: ParkedWait[]; ledger: Ledger | null; tests: string[]; testsComplete: boolean; now: number | null; unit: Unit | null; changed: string[] | null; plan?: PlanRead | null; planPath?: string | null; since?: string | null; codeRun?: CodeRun | null; prUrl?: string | null; task?: TaskFacts | null; earlierAgents?: number; earlier?: EarlierSpend | null }
 
 // The pieces the poller reads; spawns are the mod's own, so render takes them from memory.
 // spawns: this session's, so a stage its own agents are still running never reads as stranded.
 // kept: the kept runs read before, by folder (readKeptRuns).
 export async function pollInputs($: EngineInterface, spawns: Spawn[] = [], kept?: Map<string, KeptRun>): Promise<Polled> {
   const { ledger, tests, testsComplete, now } = await readInputsAndTests($, spawns)
-  const [unitFile, changedFile] = await Promise.all([readJson($, UNIT), readJson($, CHANGED)])
+  const [unitFile, changedFile, parked] = await Promise.all([readJson($, UNIT), readJson($, CHANGED), readParked($)])
   // The plan is named by the ledger, the unit record or a kept run, so it is read once they are.
   const planPath = await planPathOf($, ledger ?? null, unitFile, kept)
   const plan = await readPlan($, planPath)
-  return { ledger: ledger ?? null, tests, testsComplete, now: now ?? null, unit: await withHumanLeft($, unitOf(unitFile), unitFile), changed: changedOf(changedFile), plan, planPath: plan ? planPath : null }
+  return { ledger: ledger ?? null, tests, testsComplete, now: now ?? null, unit: await withHumanLeft($, unitOf(unitFile), unitFile), changed: changedOf(changedFile), plan, planPath: plan ? planPath : null, ...(parked.length > 0 ? { parked } : {}) }
 }
 
-type PolledState = { plan?: PlanRead | null; planPath?: string | null; ledger: unknown; tests: string[]; testsComplete?: boolean; now: number | null; unit?: Unit | null; since?: string | null; changed?: string[] | null; codeRun?: CodeRun | null; prUrl?: string | null; task?: TaskFacts | null; earlierAgents?: number; earlier?: EarlierSpend | null } | null
+type PolledState = { parked?: ParkedWait[]; plan?: PlanRead | null; planPath?: string | null; ledger: unknown; tests: string[]; testsComplete?: boolean; now: number | null; unit?: Unit | null; since?: string | null; changed?: string[] | null; codeRun?: CodeRun | null; prUrl?: string | null; task?: TaskFacts | null; earlierAgents?: number; earlier?: EarlierSpend | null } | null
 
 // The one place the atom's loosely typed ledger is narrowed; null until the first poll, which reads as idle.
 export function fromPolled(polled: PolledState, spawns: Spawn[], calls: Call[] = [], published: Published | null = null): Inputs {
   return {
     ledger: (polled?.ledger ?? undefined) as Ledger, spawns, calls, tests: polled?.tests ?? [], testsComplete: polled?.testsComplete ?? false, now: polled?.now ?? undefined,
     unit: polled?.unit ?? null, since: polled?.since ?? undefined,
+    ...(polled?.parked ? { parked: polled.parked } : {}),
     plan: polled?.plan ?? null, planPath: polled?.planPath ?? null, changed: polled?.changed ?? null, codeRun: polled?.codeRun ?? null, prUrl: polled?.prUrl ?? null, published, task: polled?.task ?? null, earlierAgents: polled?.earlierAgents ?? 0, earlier: polled?.earlier ?? null,
   }
 }

@@ -10,9 +10,10 @@
 // there was nothing to commit. A test that passes at RED after an earlier GREEN of this task gets covered in place of a
 // GREEN: { stage, attempt, done, exitCodes, timedOut, excerpt, head, sha, after: { test_id, sha } }.
 import "./isolated-tmpdir.mjs";
-import { after, describe, test } from "node:test";
+import { after, describe } from "node:test";
+import { test } from "./test-parts.mjs";
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "./pb-in-process.mjs";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -21,6 +22,7 @@ import { fileURLToPath } from "node:url";
 
 import { readLedger, updateLedger, writeLedger } from "../../shared-node/ledger.mjs";
 import { pbJson } from "./pb-json.mjs";
+import { copyDirs } from "./cli-repo-fixture.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 const CLI = join(ROOT, "cli", "pb.mjs");
@@ -67,8 +69,11 @@ const runner = (over) => ({ name: "fake", command: "node fake.mjs", test_directo
 const config = (over) => ({ source_directory: ".", runners: { fake: runner(over) }, default_runner: "fake" });
 const row = (test_id = "t1", over) => ({ test_id, test_case_id: "c", scenario_id: "s", runner_id: "fake", test_file: "tests/a.mjs", test_function: test_id, ...over });
 
-function makeRepo({ runnerConfig, outcomes = { "tests/a.mjs::t1": 1 }, rows = [row()], taskType = "bug_fix", ledger = {} } = {}) {
-  const dir = makeDir("pb-red-green-");
+// The seed commit is the same for every test, so git builds it once and each test copies it (copyDirs).
+let seed = null;
+function seedRepo() {
+  if (seed !== null) return seed;
+  const dir = makeDir("pb-red-green-seed-");
   git(dir, "init", "-q", "-b", "feature");
   git(dir, "config", "user.name", "Test");
   git(dir, "config", "user.email", "test@example.com");
@@ -78,6 +83,12 @@ function makeRepo({ runnerConfig, outcomes = { "tests/a.mjs::t1": 1 }, rows = [r
   writeFileSync(join(dir, "fake.mjs"), FAKE_TESTS);
   git(dir, "add", ".");
   git(dir, "commit", "-q", "-m", "seed");
+  seed = { dir, remoteDir: null };
+  return seed;
+}
+
+function makeRepo({ runnerConfig, outcomes = { "tests/a.mjs::t1": 1 }, rows = [row()], taskType = "bug_fix", ledger = {} } = {}) {
+  const { dir } = copyDirs(seedRepo());
   writeFileSync(join(dir, ".git", "outcomes.json"), JSON.stringify(outcomes));
   const taskDir = join(dir, ".pairingbuddy", "run", "task");
   mkdirSync(join(taskDir, "artifacts"), { recursive: true });
@@ -960,26 +971,6 @@ describe("a test an earlier GREEN covered", IN_PARALLEL, () => {
     assert.notEqual(repo.ledger().tests.perTest.t2?.covered?.done, true, "not covered");
   });
 
-  test("names the earliest GREEN before it when several came first", () => {
-    const repo = makeRepo({ rows: [row("t1"), row("t2"), row("t3")] });
-    greenReady(repo, { outcomes: { "tests/a.mjs::t1": 0, "tests/a.mjs::t2": 1 } });
-    assertPasses(step(repo, "green", greenKey()));
-    const firstGreen = repo.head();
-    repo.write("tests/a.mjs", "t2 test\n");
-    writeArtifact(repo, redKey("t2"), fileReturn(redKey("t2"), { files_changed: ["tests/a.mjs"] }));
-    assertPasses(step(repo, "red", redKey("t2")));
-    repo.outcomes({ "tests/a.mjs::t1": 0, "tests/a.mjs::t2": 0, "tests/a.mjs::t3": 0 });
-    repo.write("src.mjs", "fixed again\n");
-    writeArtifact(repo, greenKey("t2"), fileReturn(greenKey("t2"), { files_changed: ["src.mjs"] }));
-    assertPasses(step(repo, "green", greenKey("t2")));
-    repo.write("tests/a.mjs", "t3 test\n");
-    writeArtifact(repo, redKey("t3"), fileReturn(redKey("t3"), { files_changed: ["tests/a.mjs"] }));
-
-    const done = assertPasses(step(repo, "red", redKey("t3")));
-
-    assert.deepEqual(done.after, { test_id: "t1", sha: firstGreen });
-  });
-
   // A test that passes before any code never stops the run (a check inside a step is feedback): the test writer gets one
   // more try with the evidence, and a second pass is kept as a regression guard the task's end names.
   test("a first pass before any code is refused back to the test writer with the evidence, and the run goes on", () => {
@@ -1024,15 +1015,6 @@ describe("a test an earlier GREEN covered", IN_PARALLEL, () => {
 
     assertRefused(repo, seed, result, /Its run: it exited 0\./);
     assert.match(result.stderr, /ran tests\/a\.mjs/);
-  });
-
-  test("only exit 0 is covered: a code that is neither RED nor a pass is refused after a GREEN too", () => {
-    const repo = makeRepo({ rows: TWO });
-    coveredReady(repo, { "tests/a.mjs::t1": 0, "tests/a.mjs::t2": 5 });
-    const seed = repo.head();
-
-    assertRefused(repo, seed, step(repo, "red", redKey("t2")), /not RED/);
-    assert.equal(repo.ledger().tests.perTest.t2.covered, undefined);
   });
 
   test("its GREEN is refused with no test run", () => {

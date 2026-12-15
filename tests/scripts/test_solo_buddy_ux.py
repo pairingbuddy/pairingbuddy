@@ -152,6 +152,7 @@ cleanup
                 capture_output=True,
                 text=True,
                 timeout=10,
+                cwd=tmpdir,
             )
 
             # Should output task progress (checkmarks, task count, or progress bar)
@@ -218,6 +219,7 @@ fi
                 capture_output=True,
                 text=True,
                 timeout=10,
+                cwd=tmpdir,
             )
 
             assert "SPINNER_ADVANCED" in result.stdout, (
@@ -271,6 +273,7 @@ render_status
                 capture_output=True,
                 text=True,
                 timeout=10,
+                cwd=tmpdir,
             )
 
             # When stdout is captured (not a TTY), ANSI escape codes should not appear

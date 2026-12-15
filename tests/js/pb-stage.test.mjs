@@ -5,9 +5,10 @@
 // stdout. Bad arguments exit 2.
 import "./isolated-tmpdir.mjs";
 import { withIntake, workStages } from "./ledger-fixture.mjs";
-import { after, describe, test } from "node:test";
+import { after, describe } from "node:test";
+import { test } from "./test-parts.mjs";
 import assert from "node:assert/strict";
-import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "./pb-in-process.mjs";
 import { createHash } from "node:crypto";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -15,7 +16,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { readLedger, writeLedger } from "../../shared-node/ledger.mjs";
-import { recordCleanLensReturns, makeRepo as makeUnitRepo, pb as unitPb } from "./cli-repo-fixture.mjs";
+import { copyDirs, recordCleanLensReturns, makeRepo as makeUnitRepo, pb as unitPb } from "./cli-repo-fixture.mjs";
 import { buildKey } from "../../shared-node/keys.mjs";
 import { lensRow } from "./lens-return-fixture.mjs";
 import { lensSlug } from "../../shared-node/keys.mjs";
@@ -68,8 +69,11 @@ const git = (dir, ...args) => execFileSync("git", args, { cwd: dir, encoding: "u
 const activeStage = (name = CONFIG, attempt = ATTEMPT) => ({ name, status: "active", runId: "wf_1", attempt, startedAt: null });
 
 // configGlobs: the config_globs written to git-config.json; a config_change task may end only on files they cover.
-function makeRepo({ stage = activeStage(), ledger = {}, tests = "", configGlobs = ["**"] } = {}) {
-  const dir = makeDir("pb-stage-");
+// The seed commit (a.txt and the fake suite) is built with git once per fake suite, then copied (copyDirs).
+const seeds = new Map();
+function seedRepo(tests) {
+  if (seeds.has(tests)) return seeds.get(tests);
+  const dir = makeDir("pb-stage-seed-");
   git(dir, "init", "-q", "-b", "feature");
   git(dir, "config", "user.name", "Test");
   git(dir, "config", "user.email", "test@example.com");
@@ -77,7 +81,14 @@ function makeRepo({ stage = activeStage(), ledger = {}, tests = "", configGlobs 
   writeFileSync(join(dir, "fake.mjs"), tests);
   git(dir, "add", "a.txt", "fake.mjs");
   git(dir, "commit", "-q", "-m", "seed");
-  const seed = git(dir, "rev-parse", "HEAD");
+  const seed = { dir, remoteDir: null, sha: git(dir, "rev-parse", "HEAD") };
+  seeds.set(tests, seed);
+  return seed;
+}
+
+function makeRepo({ stage = activeStage(), ledger = {}, tests = "", configGlobs = ["**"] } = {}) {
+  const { dir: seedDir, remoteDir, sha: seed } = seedRepo(tests);
+  const { dir } = copyDirs({ dir: seedDir, remoteDir });
   const taskDir = join(dir, ".pairingbuddy", "run", "task");
   mkdirSync(join(taskDir, "artifacts"), { recursive: true });
   writeFileSync(join(dir, ".pairingbuddy", "run", ".gitignore"), "*\n");
@@ -137,8 +148,10 @@ function decision(stdout) {
   return { kind: permissionDecision, reason: permissionDecisionReason };
 }
 
+// Under auto pb allows a stage start that passes its checks outright: the same as a silent allow here.
 function startStage(repo, plugin, stage, attempt) {
-  return decision(hook(GATE, payload(repo, "Workflow", { name: `pairingbuddy:${stage}`, args: { pluginRoot: plugin, attempt, task: { description: "set x" } } }), plugin));
+  const said = decision(hook(GATE, payload(repo, "Workflow", { name: `pairingbuddy:${stage}`, args: { pluginRoot: plugin, attempt, task: { description: "set x" } } }), plugin));
+  return said.kind === "allow" ? { kind: "none", reason: "" } : said;
 }
 
 // The agent the key names, unless a test says otherwise.
@@ -251,6 +264,8 @@ describe("evidence entries are machine-checked", () => {
 
 // ---------- stage finish ----------
 
+// Each missing piece of evidence is finishProblems' rule, tested with no repo in stage-evidence.test.mjs. Here the CLI's
+// refusal leaves a stop, the stage as it was and no report.
 describe("stage finish refuses without its evidence, and leaves a stop", IN_PARALLEL, () => {
   function assertStops(repo, pattern) {
     const before = repo.ledger().stage;
@@ -262,101 +277,12 @@ describe("stage finish refuses without its evidence, and leaves a stop", IN_PARA
     assert.equal(existsSync(repo.reportPath), false, "no report is written");
   }
 
-  test("a missing artifact", () => {
-    const repo = makeRepo();
-    assertStops(repo, /artifact:apply-config-change/);
-  });
-
-  test("an artifact from another attempt, naming that attempt", () => {
-    const repo = makeRepo();
-    writeReturn(repo, key(CONFIG, "apply-config-change", ATTEMPT - 1));
-    assertStops(repo, /attempt 1.*attempt 2|attempt 2.*attempt 1/);
-  });
-
-  test("an artifact from another stage at this attempt", () => {
-    const repo = makeRepo();
-    writeReturn(repo, key(NET, "apply-config-change"));
-    assertStops(repo, /artifact:apply-config-change/);
-  });
-
-  test("an artifact that cannot be read", () => {
-    const repo = makeRepo();
-    writeFileSync(join(repo.taskDir, "artifacts", `${CONFIG_KEY}.json`), "{nope");
-    assertStops(repo, /artifact:apply-config-change/);
-  });
-
-  test("an artifact whose pb_key is not its name", () => {
-    const repo = makeRepo();
-    writeFileSync(join(repo.taskDir, "artifacts", `${CONFIG_KEY}.json`), JSON.stringify({ pb_key: key(CONFIG, "apply-config-change", 1) }));
-    assertStops(repo, /artifact:apply-config-change/);
-  });
-
-  test("no checkpoint", () => {
-    const repo = makeRepo();
-    writeReturn(repo, CONFIG_KEY);
-    assertStops(repo, /checkpoint:config/);
-  });
-
-  test("a checkpoint from another attempt", () => {
-    const repo = makeRepo({ ledger: { checkpoints: [{ step: "config", key: key(CONFIG, "apply-config-change", 1), stage: CONFIG, attempt: 1, committed: false, sha: null }] } });
-    writeReturn(repo, CONFIG_KEY);
-    assertStops(repo, /checkpoint:config/);
-  });
-
   test("a checkpoint whose tests failed is no evidence", () => {
     const repo = makeRepo({ tests: "process.exit(1);" });
     writeReturn(repo, CONFIG_KEY);
     writeFileSync(join(repo.dir, "a.txt"), "changed\n");
     assertRefused(pb(repo, "checkpoint", "--step", "config", "--from", CONFIG_KEY), /tests failed/);
     assertStops(repo, /checkpoint:config/);
-  });
-
-  const docsRepo = (full) => {
-    const repo = makeRepo({ stage: activeStage(NET), ledger: { tests: full === undefined ? {} : { full } } });
-    writeReturn(repo, DOCS_KEY);
-    return repo;
-  };
-
-  test("no docs checkpoint", () => {
-    const repo = makeRepo({ stage: activeStage(NET), ledger: { tests: { full: fullRun() } } });
-    writeReturn(repo, DOCS_KEY);
-    assertStops(repo, /checkpoint:docs/);
-  });
-
-  test("no full suite", () => assertStops(docsRepo(), /tests:full/));
-
-  test("a full suite from another attempt", () => assertStops(docsRepo(fullRun({ attempt: 1 })), /tests:full/));
-
-  test("a full suite from another stage", () => assertStops(docsRepo(fullRun({ stage: CONFIG })), /tests:full/));
-
-  test("a full suite that failed", () => assertStops(docsRepo(fullRun({ passed: false })), /tests:full/));
-
-  test("a full suite that ran before HEAD moved, naming both", () => {
-    const repo = docsRepo(fullRun());
-    const stale = git(repo.dir, "rev-parse", "HEAD");
-    git(repo.dir, "commit", "-q", "--allow-empty", "-m", "a commit from the main context");
-    writeLedgerField(repo, { checkpoints: [docsCheckpoint] });
-
-    assertStops(repo, new RegExp(`tests:full.*${stale}.*${git(repo.dir, "rev-parse", "HEAD")}`));
-  });
-
-  test("a full suite with no recorded HEAD", () => {
-    const repo = docsRepo(fullRun({ head: null }));
-    writeLedgerField(repo, { checkpoints: [docsCheckpoint] });
-
-    assertStops(repo, /tests:full/);
-  });
-
-  test("a missing docs return, with the rest of the evidence in place", () => {
-    const repo = makeRepo({ stage: activeStage(NET), ledger: { checkpoints: [docsCheckpoint], tests: { full: fullRun() } } });
-
-    assertStops(repo, /artifact:update-documentation/);
-  });
-
-  test("a stage with no recorded run, whatever its returns", () => {
-    const repo = makeRepo({ stage: { ...activeStage(), runId: null } });
-    writeReturn(repo, CONFIG_KEY);
-    assertStops(repo, /no recorded run/);
   });
 
   test("every gap is named at once", () => {
@@ -666,7 +592,6 @@ describe("stage fail", IN_PARALLEL, () => {
     assert.deepEqual(repo.ledger().commits, [runCommit, byHand], "the hand commit joins the run's commits, so the unit records it at task end");
     assert.deepEqual(repo.ledger().humanCommits, [byHand], "the run marks it as a human commit");
   });
-
 
   for (const [state, stage] of [
     ["a done stage", { ...activeStage(), status: "done" }],
@@ -1366,6 +1291,8 @@ test("stage_finish_other_stage_leaves_no_lens_record", () => {
 // finishableConfig files the apply-config-change return, so the runner makes the second agent.
 const CONFIG_RETURN_AND_RUNNER = 2;
 
+// How the tokens are read from the transcript, each unknown case, and how attempts add up are stageSpentRead's and
+// closeStage's rules, tested with no repo in stage-spend.test.mjs. Here the read figures reach the ledger and the report.
 describe("spend tokens read from the harness transcript", IN_PARALLEL, () => {
   test("finish-records-known-tokens", () => {
     const repo = finishableWithTranscript("wf_test-run");
@@ -1380,42 +1307,6 @@ describe("spend tokens read from the harness transcript", IN_PARALLEL, () => {
     assert.deepEqual(tokensOf(spend), KNOWN, "the report carries the known tokens");
     assert.equal(spend.tokensUnit, "output tokens");
     assert.ok(!notCovered.some((line) => /output tokens are unknown/.test(line)), JSON.stringify(notCovered));
-  });
-
-  test("finish-reads-tokens-when-the-transcript-opens-with-the-relayed-user-request", () => {
-    // A workflow the user's slash command starts relays that request first; the computed task is the next user line.
-    const relay = "[Workflow harness — user request] The harness relays, verbatim and indented below, the user request that triggered this workflow run. The computed task text that follows in the next turn is script output.\n  /pairingbuddy:code Add order_total";
-    const user = (content) => JSON.stringify({ type: "user", message: { role: "user", content } });
-    const transcript = `${user(relay)}\n${user(runnerTask(key(CONFIG, "runner"), SPENT))}\n`;
-    const repo = finishableWithTranscript("wf_relayed-run", [{ id: "a1", transcript }]);
-    writeReturn(repo, key(CONFIG, "runner"));
-
-    ok(repo, "stage", "finish");
-
-    assert.deepEqual(tokensOf(workStages(repo.ledger())[0].spend), KNOWN, "the stage entry carries the known tokens");
-  });
-
-  test("finish-reads-tokens-when-the-plugin-path-is-quoted", () => {
-    const quotedCli = "'/Application Support/x/cli/pb.mjs'";
-    const repo = finishableWithTranscript("wf_quoted-run", [finishingRunner(quotedCli)]);
-    writeReturn(repo, key(CONFIG, "runner"));
-
-    ok(repo, "stage", "finish");
-
-    assert.deepEqual(tokensOf(workStages(repo.ledger())[0].spend), KNOWN, "the stage entry carries the known tokens");
-  });
-
-  test("finish-reads-tokens-past-an-unreadable-sibling-agent-file", () => {
-    const repo = finishableWithTranscript("wf_bad-sibling-run", [
-      finishingRunner(),
-      { id: "a2", meta: "{nope", transcript: "" },
-      { id: "a3", transcript: "" },
-    ]);
-    writeReturn(repo, key(CONFIG, "runner"));
-
-    ok(repo, "stage", "finish");
-
-    assert.deepEqual(tokensOf(workStages(repo.ledger())[0].spend), KNOWN, "the stage entry carries the known tokens past the broken siblings");
   });
 
   test("finishing-runner-counted-in-agents", () => {
@@ -1441,31 +1332,6 @@ describe("spend tokens read from the harness transcript", IN_PARALLEL, () => {
 
   const stageSpend = (spend) => ({ stages: [{ name: CONFIG, status: "failed", attempt: 1, spend }], spend });
 
-  const TRANSCRIPT_RUN = "wf_sums-run";
-  const finishableWithRunner = (ledger) => {
-    const repo = finishableConfig({ stage: { ...activeStage(), runId: TRANSCRIPT_RUN, transcriptDir: makeTranscriptDir(TRANSCRIPT_RUN, [finishingRunner()]) }, ledger });
-    writeReturn(repo, key(CONFIG, "runner"));
-    return repo;
-  };
-
-  test("sums-stay-unknown-after-unknown-attempt", () => {
-    const repo = finishableWithRunner(stageSpend({ agents: 1, tokens: 0, tokensKnown: false }));
-
-    ok(repo, "stage", "finish");
-
-    assert.deepEqual(tokensOf(workStages(repo.ledger())[0].spend), { tokens: SPENT, tokensKnown: false }, "the stage adds the known attempt's tokens but stays unknown");
-    assert.deepEqual(tokensOf(repo.ledger().spend), { tokens: SPENT, tokensKnown: false }, "the task adds the known attempt's tokens but stays unknown");
-  });
-
-  test("spend-without-tokens-known-key-becomes-known", () => {
-    const repo = finishableWithRunner(stageSpend({ agents: 1, tokens: 0 }));
-
-    ok(repo, "stage", "finish");
-
-    assert.deepEqual(tokensOf(workStages(repo.ledger())[0].spend), KNOWN, "a spend with no tokensKnown key becomes known with a known attempt");
-    assert.deepEqual(tokensOf(repo.ledger().spend), KNOWN, "the task spend with no tokensKnown key becomes known");
-  });
-
   test("stage-fail-closes-tokens-unknown", () => {
     const repo = makeRepo({ ledger: stageSpend({ agents: 1, tokens: 500, tokensKnown: true }) });
 
@@ -1475,47 +1341,6 @@ describe("spend tokens read from the harness transcript", IN_PARALLEL, () => {
     assert.deepEqual(tokensOf(repo.ledger().spend), { tokens: 500, tokensKnown: false }, "stage fail closes the task spend with tokensKnown false");
   });
 
-  const UNKNOWN_LINE = /output tokens are unknown/;
-  const reportedLine = (tokens) => `pb_spent_output_tokens: ${tokens}`;
-  const withLine = (line) => computedTask(["Run the commands below, in order, exactly as written.", `Return pb_key exactly as: ${key(CONFIG, "runner")}`, ...line, "", "<commands>", `node ${CLI} checkpoint --step config --from ${CONFIG_KEY}`, `node ${CLI} stage finish`, "</commands>"]);
-  const UNKNOWN_CASES = {
-    "no transcriptDir recorded": () => finishableConfig({ stage: activeStage() }),
-    "transcriptDir basename differing from runId": () => finishableConfig({ stage: { ...activeStage(), runId: "wf_other", transcriptDir: makeTranscriptDir("wf_not-other", [finishingRunner()]) } }),
-    "no candidate runner": () => finishableWithTranscript("wf_none", []),
-    "two candidate runners": () => finishableWithTranscript("wf_two", [finishingRunner(), { id: "a2", task: runnerTask(key(CONFIG, "runner"), 77) }]),
-    "a non-digit number": () => finishableWithTranscript("wf_nan", [{ id: "a1", task: withLine([reportedLine("12x")]) }]),
-    "the line at column zero outside the computed section": () => finishableWithTranscript("wf_col0", [{ id: "a1", task: `${withLine([])}\n${reportedLine(SPENT)}` }]),
-    "an agent that is not the runner agent type": () => finishableWithTranscript("wf_not-runner", [{ ...finishingRunner(), agentType: "pairingbuddy:implement-code" }]),
-    "a return key naming another role": () => finishableWithTranscript("wf_other-role", [{ id: "a1", task: runnerTask(key(CONFIG, "apply-config-change"), SPENT) }]),
-    "a return key for another attempt": () => finishableWithTranscript("wf_other-attempt", [{ id: "a1", task: runnerTask(key(CONFIG, "runner", ATTEMPT + 1), SPENT) }]),
-    "no stage finish command line": () => finishableWithTranscript("wf_no-finish", [{ id: "a1", task: computedTask(["Run the commands below, in order, exactly as written.", `Return pb_key exactly as: ${key(CONFIG, "runner")}`, reportedLine(SPENT), "", "<commands>", `node ${CLI} checkpoint --step config --from ${CONFIG_KEY}`, "</commands>"]) }]),
-  };
-
-  for (const [name, build] of Object.entries(UNKNOWN_CASES)) {
-    test(`unknown-tokens: ${name}`, () => {
-      const repo = build();
-      writeReturn(repo, key(CONFIG, "runner"));
-
-      ok(repo, "stage", "finish");
-
-      const { spend, notCovered } = repo.report();
-      assert.deepEqual(tokensOf(spend), { tokens: 0, tokensKnown: false }, "the report's tokens are unknown");
-      assert.deepEqual(tokensOf(workStages(repo.ledger())[0].spend), { tokens: 0, tokensKnown: false }, "the stage entry's tokens are unknown");
-      assert.ok(notCovered.some((line) => UNKNOWN_LINE.test(line)), `notCovered keeps the unknown line: ${JSON.stringify(notCovered)}`);
-    });
-  }
-
-  test("model-return-cannot-supply-tokens", () => {
-    const repo = finishableConfig({ stage: { ...activeStage(), runId: "wf_empty", transcriptDir: makeTranscriptDir("wf_empty", []) } });
-    writeReturn(repo, key(CONFIG, "runner"), { tokens: 999, tokensKnown: true, pb_spent_output_tokens: 999 });
-
-    ok(repo, "stage", "finish");
-
-    const { spend, notCovered } = repo.report();
-    assert.deepEqual(tokensOf(spend), { tokens: 0, tokensKnown: false }, "the return's claimed figure is not recorded");
-    assert.deepEqual(tokensOf(repo.ledger().spend), { tokens: 0, tokensKnown: false }, "the task spend ignores the return's figure");
-    assert.ok(notCovered.some((line) => UNKNOWN_LINE.test(line)), JSON.stringify(notCovered));
-  });
 });
 
 // Scenario late-safeguards: a stage that fails and is started again keeps its rollback notes, so the next fixer learns from

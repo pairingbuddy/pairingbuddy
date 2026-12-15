@@ -61,6 +61,27 @@ test("the runner's return carries pb's records, whatever the runner wrote", () =
   });
 });
 
+// Live T8a safety net, 2026-12-12: pb said "still running" for the fix's checkpoint, the runner ran the same words again
+// as told, and pb said "still running" once more. That is one command, not two: counted as two, the stage resumed past
+// the end of its one-command list, ran an empty call and took it for a step with nothing usable.
+test("a command the runner ran again after pb said still running counts once, as its last answer", () => {
+  const STILL = "pb: still running: pb checkpoint --step fix --from k (job 0123456789abcdef). Nothing was lost: run the same command again to wait for it.\n";
+  const words = ["checkpoint", "--step", "fix", "--from", "k"];
+  const twice = [{ words, exitCode: 75, output: STILL, doc: null }, { words, exitCode: 75, output: STILL, doc: null }];
+  const back = runnerReturn({ pb_key: KEY, cli_exit_code: 0 }, twice);
+  assert.equal(back.pb_ran, 1, "one command answered so far");
+  assert.deepEqual(back.pb_docs, [null]);
+  assert.equal(back.cli_exit_code, 75);
+
+  const collected = [...twice, { words, exitCode: 0, output: '{"ok":true,"committed":true}\n', doc: { ok: true, committed: true } }, { words: ["pr", "lint"], exitCode: 0, output: '{"ok":true}\n', doc: { ok: true } }];
+  const done = runnerReturn({ pb_key: KEY, cli_exit_code: 0 }, collected);
+  assert.equal(done.pb_ran, 2, "the collected command and the next one");
+  assert.deepEqual(done.pb_docs, [{ ok: true, committed: true }, { ok: true }]);
+  // The same words run again after a real answer are a second command: only a still-running answer folds.
+  const again = runnerReturn({ pb_key: KEY, cli_exit_code: 0 }, [{ words: ["snapshot"], exitCode: 0, output: "{}\n", doc: {} }, { words: ["snapshot"], exitCode: 0, output: "{}\n", doc: {} }]);
+  assert.equal(again.pb_ran, 2);
+});
+
 test("a runner that ran no pb command returns that pb never answered, not its own words", () => {
   assert.deepEqual(runnerReturn({ pb_key: KEY, cli_exit_code: 0, cli_output: '{"ok":true,"finished":true}' }, []), {
     pb_key: KEY,

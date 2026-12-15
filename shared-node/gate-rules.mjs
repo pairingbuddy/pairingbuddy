@@ -6,10 +6,11 @@ import { basename, dirname, join, resolve, sep } from "node:path";
 
 import { withoutCall } from "./call-results.mjs";
 import { isCheckpointCall, isKey, keyFitsStep, parseRollbackArgs } from "./checkpoint.mjs";
-import { parseKey } from "./keys.mjs";
+import { KEY_TOKEN, parseKey } from "./keys.mjs";
 import { answeredGate, blockingGate, gatesFor, isGateQuestionCall, pendingQuestion } from "./gates.mjs";
 import { LedgerShaMismatch, ownerAgeMs, readLedger, updateLedger } from "./ledger.mjs";
 import { d17Denial } from "./d17.mjs";
+import { readPause } from "./pause.mjs";
 import { commonDirectory, findRepo } from "./git-files.mjs";
 import { checkboxes } from "./plan-boxes.mjs";
 import { bindSession, sessionsDirectory } from "./run-root.mjs";
@@ -19,6 +20,7 @@ import { disguisesPb, pbInvocations, pbWithEnvironment } from "./shell-calls.mjs
 import { shellWord } from "./shell-word.mjs";
 import { STAGE_STOP_REASONS } from "./stop-codes.mjs";
 import { cleanAttemptLedger } from "./attempt-start.mjs";
+import { baseFirstRoute } from "./unit-end.mjs";
 import { SHIM_DIR, VERB_CLASSES, classOf, humanCommand, isHelpLine, matchVerb, shaMismatchRemedy } from "./verbs.mjs";
 
 // Strips the quoting a shell removes before it reads words.
@@ -31,12 +33,19 @@ const RUNNER_AGENT = `${PREFIX}runner`;
 const PB_COMMAND = `node ${shellWord(join(PLUGIN_ROOT, "cli", "pb.mjs"))}`;
 // Each stop reason is spelled out, and a bare `stage stop` is not on the list.
 const STAGE_STOPS = Object.keys(STAGE_STOP_REASONS).map((reason) => `stage stop ${reason}`);
-const RUNNER_COMMANDS = [...VERB_CLASSES.runner.filter((verb) => verb !== "stage stop"), ...STAGE_STOPS, "test --full", "test --baseline"].map((args) => `${PB_COMMAND} ${args}`);
+// A runner verb that no stage runs bare is allowed only in the shapes below, never as the bare word: a stage hands the
+// runner exactly these forms (tests/js/runner-command-forms.test.mjs reads them from the stages).
+const RUNNER_VERBS_WITH_ARGS = ["test", "checkpoint", "stage stop", "tdd carry", "tdd skip", "artifact check", "rollback"];
+const RUNNER_COMMANDS = [...VERB_CLASSES.runner.filter((verb) => !RUNNER_VERBS_WITH_ARGS.includes(verb)), ...STAGE_STOPS, "test --full", "test --baseline"].map((args) => `${PB_COMMAND} ${args}`);
+// The commands that take one test id, checked as pb checks it (KEY_TOKEN), so a word with shell syntax never matches.
+const ONE_TEST_ID_STARTS = ["tdd skip ", "snapshot --cycle "].map((args) => `${PB_COMMAND} ${args}`);
 const CHECKPOINT_START = `${PB_COMMAND} checkpoint --step `;
 const ROLLBACK_START = `${PB_COMMAND} rollback `;
 const ARTIFACT_CHECK_START = `${PB_COMMAND} artifact check `;
 const AUTO_ALLOW_REASON = "Runner CLI command, auto-allowed by the Pairing Buddy gate.";
 const MAIN_AUTO_ALLOW_REASON = "Main-context CLI command, auto-allowed by the Pairing Buddy gate during a run.";
+const noHumanAnswers = (payload) => payload?.permission_mode === "auto" || process.env.PAIRINGBUDDY_GATE_POLICY === "auto" || process.env.CLAUDE_CODE_ENTRYPOINT === "sdk-cli";
+const STAGE_START_ALLOW_REASON = "Pairing Buddy stage start that passed the stage-order checks, auto-allowed by the Pairing Buddy gate.";
 const NO_RUN_AUTO_ALLOW_REASON = "Main-context CLI command, auto-allowed by the Pairing Buddy gate with no run open.";
 const PB_CALL = /(?<![\w.-])pb(?:\.mjs)?(?=\s+([\w.-]+)(?:\s+([\w.-]+))?)/g;
 const POLICY_ENV = "PAIRINGBUDDY_GATE_POLICY";
@@ -303,6 +312,9 @@ function stageDenial(stage, ledger, graph, toolInput, scripts) {
   if (stage !== next) return `Stage order: ${called} cannot start now. The next stage is ${workflowName(next)}.`;
   const gate = blockingGate(graph.gates, ledger);
   if (gate !== undefined) return `Stage order: ${called} cannot start now. Gate ${gate.name} has not passed: run pb gate eval, and a human must approve it if it asks.`;
+  // Base first: a moved base comes in before the task's first commit, so no stage builds on old code.
+  const takeIn = baseFirstRoute(graph.root, ledger);
+  if (takeIn !== null) return `Stage order: ${called} cannot start now. ${takeIn}`;
   if (!existsSync(bundlePath(stage))) return `Cannot start ${called}: its built bundle ${bundlePath(stage)} is missing.`;
   const argsProblem = argsDenial(called, nextAttempt(ledger, stage), toolInput, ledger.task);
   if (argsProblem) return argsProblem;
@@ -388,6 +400,8 @@ function checkWorkflow({ ledgerPath, ledger, graph, payload }) {
       resumeStage(ledgerPath, stage, payload, scripts);
       return;
     }
+    // The human paused the run (pb human pause): a stage already running finishes, but no new one starts.
+    if (readPause(dirname(dirname(dirname(dirname(ledgerPath))))) !== null) throw new Denied(`The human paused the run (pb human pause), so stage ${stage} does not start. Tell them it is paused and goes on when they say go on or type ! pb human resume, then end the turn.`);
     startStage(ledgerPath, stage, graph, payload, scripts);
     return;
   }
@@ -501,6 +515,16 @@ function isCheckpointCommand(command) {
 
 const isArtifactCheckCommand = (command) => command.startsWith(ARTIFACT_CHECK_START) && isKey(command.slice(ARTIFACT_CHECK_START.length));
 
+const isOneTestIdCommand = (command) => ONE_TEST_ID_STARTS.some((start) => command.startsWith(start) && KEY_TOKEN.test(command.slice(start.length)));
+
+// pb tdd carry names the test list key it writes; a parsed key leaves no shell syntax to expand.
+const TDD_CARRY_START = `${PB_COMMAND} tdd carry `;
+function isTddCarryCommand(command) {
+  if (!command.startsWith(TDD_CARRY_START)) return false;
+  const key = command.slice(TDD_CARRY_START.length);
+  return isKey(key) && parseKey(key).role === "create-test-placeholders" && parseKey(key).item === null;
+}
+
 // A rollback names the fix key it undoes; one space between words and a parsed key leave no shell syntax to expand.
 function isRollbackCommand(command) {
   if (!command.startsWith(ROLLBACK_START)) return false;
@@ -512,7 +536,7 @@ function isRollbackCommand(command) {
 function isRunnerCommand({ tool_name: tool, agent_type: agentType, tool_input: toolInput }) {
   if (tool !== "Bash" || agentType !== RUNNER_AGENT || typeof toolInput?.command !== "string") return false;
   const command = withoutCall(toolInput.command);
-  return RUNNER_COMMANDS.includes(command) || isCheckpointCommand(command) || isArtifactCheckCommand(command) || isRollbackCommand(command);
+  return RUNNER_COMMANDS.includes(command) || isOneTestIdCommand(command) || isCheckpointCommand(command) || isArtifactCheckCommand(command) || isTddCarryCommand(command) || isRollbackCommand(command);
 }
 
 // The main verbs that push or edit a pull request keep their permission prompt, so the human sees the one call that reaches out.
@@ -596,5 +620,9 @@ export function checkCall({ runRoots, sessionRoot, payload, targets, reads = [],
   if (sessionRoot !== null && payload.agent_id === undefined) bindSession(payload.session_id, sessionRoot);
   for (const root of runRoots) checkRun(root, { payload, targets, reads, canonicalPath });
   if (isRunnerCommand(payload)) return AUTO_ALLOW_REASON;
+  // Under auto, a stage start (or resume) that got this far passed every stage-order check: allowed outright, so auto mode's
+  // classifier never denies the one step that moves the run, and never falls back to a prompt nobody answers. In a session
+  // with a human the start's prompt is their consent to spend tokens on the stage, so pb never answers it for them.
+  if (payload.tool_name === "Workflow" && payload.agent_id === undefined && noHumanAnswers(payload) && calledStage(payload.tool_input ?? {}) !== undefined) return STAGE_START_ALLOW_REASON;
   return isMainCommand(payload) ? MAIN_AUTO_ALLOW_REASON : null;
 }

@@ -2,14 +2,14 @@
 // branch, the draft artifact and run/pr-body.md the tap would have written, and a ledger on the pr-draft stage.
 import "./isolated-tmpdir.mjs";
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "./pb-in-process.mjs";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { updateLedger, writeLedger } from "../../shared-node/ledger.mjs";
 import { loadStages } from "../../shared-node/stages.mjs";
 import { baseLedger } from "./ledger-fixture.mjs";
-import { env, makeRepo, pb, ROOT } from "./cli-repo-fixture.mjs";
+import { builtOnce, env, makeRepo, pb, ROOT } from "./cli-repo-fixture.mjs";
 import { installGhShim } from "./gh-shim-fixture.mjs";
 import { fixture, recordedAnswer, runTap, SESSION, sha256 } from "./tap-fixture.mjs";
 
@@ -26,7 +26,10 @@ export const git = (repo, ...args) => execFileSync("git", args, { cwd: repo.dir,
 // A repo with a unit open, `commits` commits on the unit branch, the draft artifacts the tap would have filed (one per
 // attempt in titles, keyed by attempt number), run/pr-body.md, and a ledger on the pr-draft stage at ledgerAttempt.
 // ledger overrides fields of that ledger. recorded lists the SHAs of the commits made.
-export function repoWithDrafts({ titles, body, ledgerAttempt = 1, commits = 1, coordination = null, drafterNotes, ledger = {} }) {
+// Built once per option set and copied (builtOnce), as is publishRepo below.
+export const repoWithDrafts = builtOnce(buildRepoWithDrafts);
+
+function buildRepoWithDrafts({ titles, body, ledgerAttempt = 1, commits = 1, coordination = null, drafterNotes, ledger = {} }) {
   const repo = makeRepo({ openTask: false, remote: true });
   const opened = pb(repo, "unit", "open", "--type", "feat", "--slug", "export");
   assert.equal(opened.code, 0, `unit open: ${opened.stderr}`);
@@ -74,7 +77,9 @@ export function setPolicyThroughGate(repo, mode) {
 // and `pb pr lint` already run, so G:publish is due. unit.json's commits are seeded with the SHAs made here: pb task
 // end is what fills them in a real run, and it removes run/task and needs a finished, green task, so driving it here
 // would test that command instead of the gate. The one test that needs the real writer says so where it is.
-export function publishRepo({ commits = 1, title = CLEAN_TITLE, body = CLEAN_BODY, coordination = COORDINATION, drafterNotes, stageStatus = "done", mode = "default" } = {}) {
+export const publishRepo = builtOnce(buildPublishRepo);
+
+function buildPublishRepo({ commits = 1, title = CLEAN_TITLE, body = CLEAN_BODY, coordination = COORDINATION, drafterNotes, stageStatus = "done", mode = "default" } = {}) {
   const { repo, runDir, recorded } = repoWithDrafts({ titles: { 1: title }, body, commits, coordination, drafterNotes });
   const unitPath = join(runDir, "unit.json");
   writeFileSync(unitPath, JSON.stringify({ ...JSON.parse(readFileSync(unitPath, "utf8")), commits: recorded }, null, 2));
