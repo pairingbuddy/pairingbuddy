@@ -293,6 +293,10 @@ JS_TEST_FILES = [
     "tests/js/s9-smoke-design-fixed.test.mjs",
     "tests/js/skipped-steps-shown-as-skipped.test.mjs",
     "tests/js/smoke-publish-gate.test.mjs",
+    "tests/js/plan-requirements-stage.test.mjs",
+    "tests/js/plan-architecture-stage.test.mjs",
+    "tests/js/plan-stages-gates.test.mjs",
+    "tests/js/solidify-architecture-no-step-3.test.mjs",
 ]
 
 
