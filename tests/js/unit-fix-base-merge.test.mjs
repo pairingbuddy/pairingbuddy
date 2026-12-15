@@ -1,0 +1,119 @@
+// A fix unit that already took its base in by a merge pb made (its conflicts resolved by a Mend task), with that merge
+// never recorded in baseMerges, whose base then moves again with a conflict: pb merges the new base in, keeps every
+// recorded commit as it is, records both merges, and hands out the task that resolves the markers instead of publish.
+import "./isolated-tmpdir.mjs";
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+import { execFileSync } from "./pb-in-process.mjs";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { env, makeRepo, pbWithEnv } from "./cli-repo-fixture.mjs";
+import { installGhShim, viewEnv } from "./gh-shim-fixture.mjs";
+import { pbJson } from "./pb-json.mjs";
+
+const git = (repo, ...args) => execFileSync("git", args, { cwd: repo.dir, env: env(), encoding: "utf8" }).trim();
+const write = (repo, file, content, message) => {
+  writeFileSync(join(repo.dir, file), content);
+  git(repo, "add", file);
+  git(repo, "commit", "-q", "-m", message);
+  return git(repo, "rev-parse", "HEAD");
+};
+const onMain = (repo, content) => {
+  git(repo, "switch", "-q", "main");
+  const sha = write(repo, "shared.txt", content, `main writes ${content.trim()}`);
+  git(repo, "push", "-q", "origin", "main");
+  git(repo, "switch", "-q", "feat/x");
+  return sha;
+};
+const outputOf = (result) => result.stderr + result.stdout;
+
+// recordedBase "pr-head" keeps the PR head as baseSha; "merge" names the earlier base merge itself, as an older pb wrote it.
+function unitWithUnrecordedBaseMerge({ recordedBase }) {
+  const repo = makeRepo({ openTask: false, remote: true });
+  git(repo, "switch", "-q", "main");
+  write(repo, "shared.txt", "base\n", "add shared.txt");
+  git(repo, "push", "-q", "origin", "main");
+  git(repo, "switch", "-q", "-c", "feat/x");
+  writeFileSync(join(repo.dir, "fake.mjs"), "process.exit(0);\n");
+  git(repo, "add", "fake.mjs");
+  const prHead = write(repo, "shared.txt", "pr\n", "the PR writes shared.txt");
+  git(repo, "push", "-q", "-u", "origin", "feat/x");
+  const gh = installGhShim();
+  const run = (...args) => pbWithEnv(repo, gh.env(viewEnv({ head: "feat/x", base: "main", state: "OPEN", headRefOid: prHead })), ...args);
+  assert.equal(run("unit", "fix").code, 0);
+  const unitFile = join(repo.dir, ".pairingbuddy", "run", "unit.json");
+
+  // The earlier base merge: pb merged the moved base with its conflict marked, and a Mend task resolved it.
+  onMain(repo, "main one\n");
+  const first = run("unit", "status");
+  assert.equal(first.code, 0, outputOf(first));
+  const earlierMerge = git(repo, "rev-parse", "HEAD");
+  const placeholder = write(repo, "shared.txt", "pr and main one\n", "test: placeholder for the merge of the base");
+  const done = write(repo, "done.txt", "done\n", "fix: the merge of the base is resolved");
+  const unit = JSON.parse(readFileSync(unitFile, "utf8"));
+  const task = { title: "Mend 1", stages: [], gateSources: {}, lenses: {}, headSha: done, reportSummary: null, blocking: [], attempts: {}, lessons: [], spend: null, fullSuite: { passed: true, head: done } };
+  const { baseMerges: _dropped, ...rest } = unit;
+  writeFileSync(unitFile, `${JSON.stringify({ ...rest, baseSha: recordedBase === "merge" ? earlierMerge : prHead, commits: [placeholder, done], tasks: [task] }, null, 2)}\n`);
+
+  // The base moves again, with a change that conflicts with the placeholder's resolution.
+  const newBase = onMain(repo, "main two\n");
+  return { repo, run, unitFile, prHead, earlierMerge, placeholder, done, newBase };
+}
+
+describe("a fix unit that merged its base before", () => {
+  for (const recordedBase of ["pr-head", "merge"]) {
+    test(`pb unit rebase merges the conflicting new base, keeps the recorded commits and records every base merge (baseSha at the ${recordedBase})`, () => {
+      const { repo, run, unitFile, prHead, earlierMerge, placeholder, done, newBase } = unitWithUnrecordedBaseMerge({ recordedBase });
+
+      const result = run("unit", "rebase");
+
+      assert.equal(result.code, 0, outputOf(result));
+      assert.deepEqual(pbJson(result.stdout).conflictsLeft, ["shared.txt"]);
+      const merge = git(repo, "rev-parse", "HEAD");
+      assert.equal(git(repo, "log", "-1", "--format=%P").split(" ")[1], newBase, "HEAD is a merge of the new base");
+      const unit = JSON.parse(readFileSync(unitFile, "utf8"));
+      assert.equal(unit.baseSha, recordedBase === "merge" ? earlierMerge : prHead, "the unit's start stays where it was");
+      assert.equal(unit.fixBase, newBase);
+      assert.deepEqual(unit.commits.slice(0, 2), [placeholder, done]);
+      assert.deepEqual(unit.tasks.map(({ headSha }) => headSha), [done]);
+      assert.deepEqual(unit.baseMerges.map(({ sha }) => sha), [earlierMerge, merge]);
+      assert.ok(!unit.commits.includes(newBase), "the base's own commits are not the unit's");
+    });
+  }
+
+  test("after the merge pb unit status accepts the history, and pb status --action hands out the resolving task, never publish", () => {
+    const { repo, run } = unitWithUnrecordedBaseMerge({ recordedBase: "merge" });
+    assert.equal(run("unit", "rebase").code, 0);
+    const merge = git(repo, "rev-parse", "--short=7", "HEAD");
+
+    const status = run("unit", "status");
+    const action = run("status", "--action");
+    const publish = run("run", "open", "--kind", "publish");
+
+    assert.equal(status.code, 0, outputOf(status));
+    assert.equal(action.code, 0, outputOf(action));
+    const text = pbJson(action.stdout).action;
+    assert.ok(!text.includes("--kind publish"), text);
+    assert.ok(text.includes("shared.txt"), text);
+    assert.ok(text.includes(`left at ${merge}`), `the task names the newest merge: ${text}`);
+    assert.equal(publish.code, 1, outputOf(publish));
+    assert.match(outputOf(publish), /conflict markers are left in shared\.txt/);
+  });
+
+  test("a base merged by hand after going back is taken as it is", () => {
+    const { repo, run, unitFile, placeholder, done, newBase } = unitWithUnrecordedBaseMerge({ recordedBase: "merge" });
+    try {
+      git(repo, "merge", "-q", "--no-edit", "origin/main");
+    } catch {
+      write(repo, "shared.txt", "pr, main one and main two\n", "Merge origin/main, resolved");
+    }
+
+    const result = run("unit", "status");
+
+    assert.equal(result.code, 0, outputOf(result));
+    const unit = JSON.parse(readFileSync(unitFile, "utf8"));
+    assert.equal(unit.fixBase, newBase);
+    assert.deepEqual(unit.commits.slice(0, 2), [placeholder, done]);
+  });
+});

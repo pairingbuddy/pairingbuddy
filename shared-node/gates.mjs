@@ -42,6 +42,16 @@ export const GATE_OPTIONS = [
 ];
 
 export const PUBLISH_GATE = "G:publish";
+
+// Publish is held while a tracked file holds a conflict marker, or while a base merge left for its resolving task still
+// has markers (pendingMerges: { sha, target, files }). Pure: { files, merges, reason }, or null when nothing holds it.
+export function conflictPublishHold({ markedFiles = [], pendingMerges = [] }) {
+  const files = [...new Set([...pendingMerges.flatMap((merge) => merge.files ?? []), ...markedFiles])];
+  if (files.length === 0 && pendingMerges.length === 0) return null;
+  const merges = pendingMerges.map(({ sha, target }) => `the merge of ${target} at ${String(sha).slice(0, 7)}`);
+  const reason = `conflict markers are left in ${files.join(", ")}${merges.length > 0 ? ` from ${merges.join(" and ")}` : ""}, and a branch never goes out with them`;
+  return { files, merges: pendingMerges, reason };
+}
 export const PUBLISH_LABEL = "publish";
 export const KEEP_LOCAL_LABEL = "keep local";
 export const KEEP_LOCAL = "keep-local";

@@ -7,7 +7,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { publishVoidReason } from "./gates.mjs";
+import { conflictPublishHold, publishVoidReason } from "./gates.mjs";
 import { unitPlanStep, unitPlanTasks } from "./next-unit.mjs";
 import { answeredQuestions } from "./questions.mjs";
 import { pbCommand } from "./verbs.mjs";
@@ -117,9 +117,11 @@ function stillMarked(root, file) {
   }
 }
 
-// Each recorded merge whose files still hold a conflict marker, with only those files; [] when every one is resolved.
+// Each recorded merge HEAD still holds whose files still hold a conflict marker, with only those files; [] when every one
+// is resolved. A merge HEAD lost (the branch was reset past it) is no longer the unit's.
 export function conflictsLeft(root, unit) {
   return (Array.isArray(unit?.mergeConflicts) ? unit.mergeConflicts : [])
+    .filter(({ sha }) => typeof sha !== "string" || gitOr(root, ["merge-base", "--is-ancestor", sha, "HEAD"]) !== null)
     .map((merge) => ({ ...merge, files: (merge.files ?? []).filter((file) => stillMarked(root, file)) }))
     .filter((merge) => merge.files.length > 0);
 }
@@ -165,6 +167,34 @@ export function conflictsPastTasks(root, unit, tasks) {
   return conflictsLeft(root, unit).filter((merge) => tasks.filter(({ title, checked }) => checked && title.endsWith(conflictSuffix(merge))).length >= CONFLICT_TASKS);
 }
 
+// The tracked files that hold a conflict marker, whatever left it; [] when none does or git cannot tell.
+export const trackedMarkerFiles = (root) => (gitOr(root, ["grep", "-l", "-E", "^(<<<<<<< |>>>>>>> )"]) ?? "").split("\n").filter(Boolean);
+
+// Whether publish is held by conflicts (gates.mjs conflictPublishHold): null, or { files, merges, reason }.
+export const conflictHold = (root, unit) => conflictPublishHold({ markedFiles: trackedMarkerFiles(root), pendingMerges: conflictsLeft(root, unit) });
+
+// The unit's tasks as the conflict rules count them: its plan's boxes, or with no plan the tasks it has done.
+const tasksForConflicts = (root, unit) => (planNextOf(unit) === null ? (unit.tasks ?? []).map(({ title }) => ({ title: String(title ?? ""), checked: true })) : unitPlanTasks(root, unit));
+
+// The way on while conflicts hold publish, for every path that would otherwise offer it; null when nothing holds it.
+// With a plan, pb plan next adds the task that resolves them; with none, the session opens a code run for that task.
+export function conflictMendAction(root, unit, { inPublishRun = false } = {}) {
+  const hold = conflictHold(root, unit);
+  if (hold === null) return null;
+  const files = hold.files.join(", ");
+  const tasks = tasksForConflicts(root, unit);
+  const past = conflictsPastTasks(root, unit, tasks);
+  const planNext = planNextOf(unit);
+  const lead = `The unit's merge of its base left conflicts marked in ${files}`;
+  // A publish run with no plan has no verb that ends it for another task, so there too the human decides.
+  if (past.length > 0 || (planNext === null && inPublishRun)) return `${lead}${past.length > 0 ? `, after ${CONFLICT_TASKS} tasks tried to resolve them` : ""}, so the unit is not ready to publish and the human decides. Tell the human in plain words and end the turn; once the markers are gone, run ${pbCommand("status --action")} again.`;
+  if (planNext !== null) return `${lead}, so the unit is not ready to publish. Run ${planNext}: it adds a task to the unit that resolves them${inPublishRun ? ", ends this publish run" : ""} and names that task; open its run as it says.`;
+  // The newest merge still marked: an older one whose files the newest marked again was resolved once already.
+  const merge = hold.merges.at(-1);
+  const task = merge === undefined ? `resolve the conflict markers in ${files}` : conflictMendTask(unit.unit ?? unit.branch, mendCount(tasks.map(({ title }) => title)) + 1, merge).title;
+  return `${lead}, so the unit is not ready to publish. Open a code run for the task that resolves them with ${pbCommand("run open --kind code")}; the task: "${task}". Keep both the unit's change and what the base brought in, leave no marker, and the full suite passes.`;
+}
+
 const planNextOf = (unit) => (typeof unit?.plan === "string" && unit.plan !== "" ? pbCommand(`plan next ${unit.plan}`) : null);
 
 // What the session does next in a publish run nothing runs in, when the unit is not ready to go out; null when it is, and
@@ -178,14 +208,8 @@ export function unitEndRoute(root, ledger) {
   }
   const planNext = planNextOf(unit);
   if (baseMoved(root, unit)) return `The unit's base ${unit.base} has moved on since the unit last took it in, so the unit is not ready to publish. Run ${pbCommand("unit status")}: it brings the base in when nothing stands in the way, runs the full suite and records it. Then run ${pbCommand("status --action")} again.`;
-  const marked = conflictsLeft(root, unit);
-  if (marked.length > 0) {
-    const tasks = unitPlanTasks(root, unit);
-    const past = conflictsPastTasks(root, unit, tasks);
-    const files = [...new Set(marked.flatMap(({ files: f }) => f))].join(", ");
-    if (past.length > 0 || planNext === null) return `The unit's merge of its base left conflicts still marked in ${files}${past.length > 0 ? `, after ${CONFLICT_TASKS} tasks tried to resolve them` : ""}, so the unit is not ready to publish and the human decides. Tell the human in plain words and end the turn; once the markers are gone, run ${pbCommand("status --action")} again.`;
-    return `The unit's merge of its base left conflicts marked in ${files}, so the unit is not ready to publish. Run ${planNext}: it adds a task to the unit that resolves them, ends this publish run and names that task; open its run as it says.`;
-  }
+  const conflicts = conflictMendAction(root, unit, { inPublishRun: true });
+  if (conflicts !== null) return conflicts;
   const answered = answeredQuestions(unit);
   if (answered.length > 0) {
     const how = planNext === null ? `settle each with ${pbCommand("question settle <n> --keep")}` : `run ${planNext}: it lists the answers to settle (${pbCommand("question settle <n> --rework")} when the answer means work already done must change, else --keep), and once they are settled it ends this publish run and names the next task, if there is one`;

@@ -9,7 +9,8 @@ function findByPatchId(commit, range, used) {
 // Pure remap of a unit's recorded commits onto the commits of a rebased range. No I/O. Returns { mapping, adopted }:
 // a range commit no recorded commit matched was made by a human between runs, so it is adopted into the unit, in range order.
 // foreignMerges are the range's merges that bring in more than the base; a merge of the base is a commit like any other.
-export function remapCommits({ recorded, range, foreignMerges = [] }) {
+// mergeCommand is the merge that takes the base in instead, which pb then takes as it is (keptByMerge).
+export function remapCommits({ recorded, range, foreignMerges = [], mergeCommand = "git merge <the base>" }) {
   if (foreignMerges.length > 0) {
     refuse(`The unit's range has a merge of something other than its base (${foreignMerges.join(", ")}). Undo it (git reset --keep ${foreignMerges[0]}~1) and bring the work in as commits, or merge the base only`);
   }
@@ -25,7 +26,7 @@ export function remapCommits({ recorded, range, foreignMerges = [] }) {
   for (const commit of recorded) {
     if (commit.sha in mapping) continue;
     const match = findByPatchId(commit, range, used);
-    if (!match) refuse(`The recorded commit ${commit.sha} has no match after the rebase (its change differs, or it was dropped). If you resolved conflicts while rebasing, go back (git reset --keep ORIG_HEAD) and merge the base instead`);
+    if (!match) refuse(`The recorded commit ${commit.sha} has no match after the rebase (its change differs, or it was dropped). If you resolved conflicts while rebasing, go back (git reset --keep ORIG_HEAD), merge the base in instead (${mergeCommand}) and run pb unit status: it takes a merged base as it is`);
     used.add(match.sha);
     mapping[commit.sha] = match.sha;
   }
@@ -40,3 +41,7 @@ export function remapCommits({ recorded, range, foreignMerges = [] }) {
   const adopted = range.filter((candidate) => !used.has(candidate.sha)).map(({ sha }) => sha);
   return { mapping, adopted };
 }
+
+// Whether the base came in by a merge, not a rebase: HEAD still holds every recorded commit, so each keeps its sha and
+// nothing is remapped. A rebase that rewrote any of them leaves one HEAD no longer holds.
+export const keptByMerge = ({ recorded, headContains }) => recorded.every((sha) => headContains(sha));
