@@ -74,8 +74,25 @@ test("requirements-fix-producer-sonnet", async () => {
   assert.deepEqual(modelsOfLabel(calls, FIX_LABEL), ["sonnet"], "one fix pass for the surviving finding, the producer at sonnet");
 });
 
-test("requirements-course-checker-opus", () => {
-  notImplemented("requirements-course-checker-opus");
+test("requirements-course-checker-opus", async () => {
+  const CHECKER_LABEL = buildLabel({ stage: "plan-requirements", phase: null, role: "course-checker", item: "g1", round: fixAttemptRound(1) });
+  const finding = { rule: "ambiguity-rule-1", severity: "medium", kind: "fix-here", title: "ambiguity issue", claim: "the requirement can be read two ways", where: "requirements.json:ambiguity.1" };
+  const lensOf = (prompt) => JSON.parse(blockOf(prompt, "lens"));
+  const findingIdOf = (prompt) => /^Finding id: (.+)$/m.exec(prompt)[1];
+  const survivingFinding = async (prompt, opts) => {
+    if (opts.agentType === "pairingbuddy:lens") {
+      const findings = lensOf(prompt) === "ambiguity" ? [finding] : [];
+      return { findings };
+    }
+    if (opts.agentType === "pairingbuddy:refuter" && opts.label !== BIAS_LABEL) {
+      return { finding_id: findingIdOf(prompt), verdict: "survives", reason: "the attack failed", ambiguity: null, not_checked: null };
+    }
+    return standIn(prompt, opts);
+  };
+
+  const { calls } = await runScript(STAGE, { args: ARGS, agent: survivingFinding });
+
+  assert.deepEqual(modelsOfLabel(calls, CHECKER_LABEL), ["opus"], "one course check for the fix group, the checker at opus");
 });
 
 test("requirements-past-cap-sets-aside", () => {
