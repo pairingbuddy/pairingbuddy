@@ -71,6 +71,7 @@ import { ATTEMPT_CAP, BLOCKED, CHECK_FAILED, COMMIT_FAILED, COMMIT_PLAN_UNUSABLE
 import { refusalSummary, runSummary } from "../shared-node/run-summary.mjs";
 import { unitStatusRunning, withUnitStatusMark } from "../shared-node/unit-status-mark.mjs";
 import { queueHumanTask, parkRun, parkedEntries, parkedLedgerPath, parkedRootOf, blockedUnitNames, parkedUnitNames, parkedUnitPath, readEntry, unparkRun, writeEntry } from "../shared-node/parked.mjs";
+import { TICK_ANSWER, parkedAnswers } from "../shared-node/parked-view.mjs";
 import { parkingAction, parkingFacts } from "../shared-node/park-route.mjs";
 import { failedTheSameWay } from "../shared-node/failure-signature.mjs";
 import { PrLintRunRefused, listRepoLabels, prBodyPath, prLintPath, newestDraftKey, readDraftArtifact, readPrSubject, readUnit, refreshBodyPathOf, refreshPathOf, runPrLint, sha256 } from "../shared-node/pr-lint-run.mjs";
@@ -5118,7 +5119,10 @@ function humanParked(args) {
     return { ok: true, id, unit: entry.unit, answer: question.answer };
   }
   if (choice === "go-on") {
-    if (entry.kind !== "decision" || ledger?.stop == null) throw new Refusal(`"${entry.unit}" has no stop to go on past, so nothing was recorded`);
+    // go-on applies to every parked unit that waits on no question of its own (shared-node/parked-view.mjs parkedAnswers):
+    // a stop, a hold pb set (a loop, a crash, a refusal), pb's own failure, a unit set aside.
+    const answers = parkedAnswers(entry, ledger);
+    if (!answers.includes("go-on")) throw new Refusal(`"${entry.unit}" waits on an answer of its own, so nothing was recorded: answer it with ${answers.map((answer) => (answer === TICK_ANSWER ? "its task done and its box ticked in the plan" : pbCommand(`human parked ${id} ${answer}${answer === "rework" ? " <what to change>" : ""}`))).join(", or ")}`);
     writeEntry(root, id, () => ({ goOn: true }));
     return { ok: true, id, unit: entry.unit, answer: choice };
   }
