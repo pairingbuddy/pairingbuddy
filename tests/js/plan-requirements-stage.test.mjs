@@ -111,6 +111,7 @@ test("requirements-course-checker-opus", async () => {
   const { calls } = await runScript(STAGE, { args: ARGS, agent: survivingFinding });
 
   assert.deepEqual(modelsOfLabel(calls, CHECKER_LABEL), ["opus"], "one course check for the fix group, the checker at opus");
+  assert.deepEqual(modelsOfAgent(calls, "pairingbuddy:course-checker"), ["opus"], "every course-checker spawn of the requirements stage runs at opus");
 });
 
 test("requirements-past-cap-sets-aside", async () => {
