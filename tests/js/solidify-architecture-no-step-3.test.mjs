@@ -1,10 +1,8 @@
-// Scenario: solidify-architecture-no-step-3. The first test is real; the other two are placeholders, RED until written.
+// Scenario: solidify-architecture-no-step-3.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-
-const notImplemented = (name) => assert.fail(`not implemented: ${name}`);
 
 const AGENT = fileURLToPath(new URL("../../agents/solidify-architecture.md", import.meta.url));
 
@@ -13,11 +11,16 @@ test("solidify-architecture-no-step-3-heading", () => {
 
   const step3Headings = agent.split("\n").filter((line) => /^#{1,6}\s+Step 3\b/.test(line));
 
+  assert.deepEqual(step3Headings, [], "agents/solidify-architecture.md must not have a Step 3 heading");
+});
+
+test("solidify-architecture-no-ask-human-wording", () => {
+  const agent = readFileSync(AGENT, "utf8");
+
   const askHumanLeftovers = agent
     .split("\n")
     .filter((line) => /After approval|steps below say to ask the human/i.test(line));
 
-  assert.deepEqual(step3Headings, [], "agents/solidify-architecture.md must not have a Step 3 heading");
   assert.deepEqual(
     askHumanLeftovers,
     [],
