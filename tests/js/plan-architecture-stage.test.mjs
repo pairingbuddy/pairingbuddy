@@ -1,6 +1,7 @@
 // Scenario: architecture-lens-map, fix-loop-models, attempt-cap-set-aside, rollback-without-commit, misalignment-corpus (plan-architecture). architecture-lenses-match-map, architecture-bias-and-synth-at-opus and architecture-stage-uses-lens-attack, architecture-fix-producer-sonnet and architecture-course-checker-opus and architecture-past-cap-sets-aside and architecture-bad-verdict-rollback-artifact and architecture-misalignment-gets-corpus are built.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { blockOf, runScript } from "./harness.mjs";
@@ -33,10 +34,13 @@ test("architecture-lenses-carry-brief", async () => {
   const { calls } = await runScript(STAGE, { args: ARGS, agent: standIn });
 
   const lensCalls = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:lens");
-  assert.ok(lensCalls.length > 0, "the stage spawns lenses");
+  const map = JSON.parse(readFileSync(fileURLToPath(new URL("../../contracts/lenses.json", import.meta.url)), "utf8"));
+  const row = map.rows.find((r) => r.row === "plan-architecture");
+  assert.equal(lensCalls.length, row.lenses.length, "the stage spawns a lens call per lens the map lists");
   for (const { prompt } of lensCalls) {
     const lens = JSON.parse(blockOf(prompt, "lens"));
-    assert.match(prompt, /<brief>\s*\S/, `the ${lens} lens carries a brief, so it knows what to look for`);
+    const expected = row.lenses.find((entry) => entry.name === lens).brief;
+    assert.equal(JSON.parse(blockOf(prompt, "brief")), expected, `the ${lens} lens carries the brief the map gives it`);
   }
 });
 
