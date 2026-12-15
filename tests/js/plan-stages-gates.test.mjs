@@ -20,7 +20,18 @@ test("requirements-gate-before-architecture", () => {
 });
 
 test("architecture-gate-after-review", () => {
-  notImplemented("architecture-gate-after-review");
+  const nodes = STAGES.taskTypes.plan?.nodes ?? [];
+  const architecture = nodes.find((node) => node.name === "plan-architecture");
+  const source = readFileSync(fileURLToPath(new URL("../../workflows-src/stages/plan-architecture.mjs", import.meta.url)), "utf8");
+
+  const reviewAt = source.indexOf("await lensAttack(");
+  const finishAt = source.indexOf("await endStage(");
+
+  assert.ok(architecture, "the plan flow has a plan-architecture node");
+  assert.equal(architecture.gate, "G:architecture", "G:architecture is raised when plan-architecture ends");
+  assert.ok(STAGES.taskTypes.plan.gates["G:architecture"], "G:architecture is a declared gate of the plan flow");
+  assert.ok(reviewAt >= 0 && finishAt > reviewAt, "the stage ends, which raises the gate, only after its lens review");
+  assert.equal(source.includes("G:architecture"), false, "the stage itself raises no gate before the review finishes");
 });
 
 test("stages-make-no-commit", () => {
