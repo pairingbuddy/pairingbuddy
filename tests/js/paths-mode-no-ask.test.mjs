@@ -112,6 +112,7 @@ test("every agent that still has a legacy caller keeps its legacy branch", () =>
     [
       "classify-task",
       "create-test-placeholders",
+      "decompose-tracer-bullets",
       "document-spike",
       "enumerate-scenarios-and-test-cases",
       "explore-spike-unit",

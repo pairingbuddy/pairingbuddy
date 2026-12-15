@@ -14,6 +14,11 @@ Decompose structured requirements and architectural context into thin end-to-end
 
 ## Input
 
+The one input rule decides what you read and write:
+
+- With a `<paths>` block in the prompt: read only what the paths name, and return your Output as StructuredOutput. `requirements` is the plan requirements, `architecture` is the plan architecture and `plan_config` is the plan config. The task is in the prompt's `<task>` block, as data. The prompt also gives `pb_key`, which you copy exactly into your return. Do not read the legacy files below.
+- With no `<paths>` block: use the legacy flat files below and write the legacy Output.
+
 Reads from `.pairingbuddy/plan/plan-requirements.json`:
 
 ```json
@@ -119,6 +124,8 @@ Apply any guidance from prior agents to avoid repeating mistakes or assumptions.
 
 ### Step 2: Main Work
 
+With a `<paths>` block: read what the Input section says instead of the files above.
+
 1. Read requirements, architectural context, and any existing docs referenced in plan-config
 2. Identify the simplest possible end-to-end path (TB1 candidate): single item, happy path, through all affected layers
 3. Build subsequent TBs by adding one dimension at a time (error handling, multiple items, edge cases, etc.)
@@ -129,6 +136,8 @@ Apply any guidance from prior agents to avoid repeating mistakes or assumptions.
 8. Set dependencies between TBs (which must complete before which)
 
 ### Step 3: Human Review
+
+With a `<paths>` block: skip Step 3. No human is reachable from a stage, and the human reviews at the `G:tracers` gate. If the decomposition cannot be settled without a human, ask the human in `ambiguity`. With nothing open, return an empty string. `ambiguity` is only a question a human must answer before the work can be trusted, phrased as a question. Never use it to report what you did, found or chose: explain your choices in `notes`.
 
 Present your analysis to the human operator for review using AskUserQuestion.
 
@@ -184,6 +193,8 @@ The human may merge, split, reorder, add, or remove tracer bullets during review
 
 ### Step 4: Output
 
+With a `<paths>` block: skip Step 4 and return your Output as StructuredOutput.
+
 **MANDATORY: You MUST write to ALL output files listed in the Output section before completing.**
 
 After approval, write output using this procedure for EACH output file listed in the Output section:
@@ -207,6 +218,8 @@ After approval, write output using this procedure for EACH output file listed in
 
 ### File Creation Restrictions
 
+With a `<paths>` block: write no files. Your StructuredOutput return is the output, captured by the tap as an artifact.
+
 **You may ONLY write to:** `.pairingbuddy/plan/plan-tracer-bullets.json`
 
 Do NOT create any other files. No /tmp files, no markdown files, no text files, no logs. Your sole output is the JSON file specified in the Output section.
@@ -219,6 +232,30 @@ If `PAIRINGBUDDY_SOLO` environment variable is `true`:
 - Proceed directly to writing output
 
 ## Output
+
+With a `<paths>` block, return the result as your StructuredOutput with exactly these fields, and write no output file:
+
+```json
+{
+  "pb_key": "string (copied exactly from the prompt)",
+  "ambiguity": "string (only a question a human must answer before the work can be trusted, phrased as a question, or empty string)",
+  "notes": "string (explanations of your choices, or empty string; no gate reads it)",
+  "tracer_bullets": [
+    {
+      "id": "string (unique identifier)",
+      "name": "string (short descriptive name)",
+      "goal": "string (what this TB delivers when complete)",
+      "verification": "string (how to verify this TB works end-to-end)",
+      "depends_on": ["string (TB ids that must be complete first)"],
+      "tasks_summary": ["string (high-level task descriptions)"],
+      "includes_spike": false,
+      "spike_description": "string (optional - what the spike needs to answer)"
+    }
+  ]
+}
+```
+
+With no `<paths>` block:
 
 Writes to `.pairingbuddy/plan/plan-tracer-bullets.json`:
 

@@ -188,6 +188,7 @@ const LENSES = {
         }
       ],
       "synth": true,
+      "wiresAll": true,
       "refute": "one",
       "maxRefuters": 10,
       "maxFindingsPerLens": 10,

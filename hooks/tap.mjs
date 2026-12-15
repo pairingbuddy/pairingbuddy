@@ -22,6 +22,7 @@ const FIX_AGENTS_BY_STAGE = {
   "code-scenarios": ["pairingbuddy:enumerate-scenarios-and-test-cases"],
   "code-spike-document": ["pairingbuddy:document-spike"],
   "intake": ["pairingbuddy:classify-task"],
+  "plan-tracers": ["pairingbuddy:decompose-tracer-bullets"],
   "pr-draft": ["pairingbuddy:draft-pull-request"],
 };
 

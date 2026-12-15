@@ -46,6 +46,7 @@ schemas:
   - plan-requirements.schema.json
   - plan-architecture.schema.json
   - plan-tracer-bullets.schema.json
+  - plan-tracer-bullets-result.schema.json
   - apply-config-change-result.schema.json
   - runner-result.schema.json
   - enumerate-scenarios-and-test-cases-result.schema.json
@@ -904,6 +905,9 @@ agents:
       plan_tracer_bullets:
         schema: plan-tracer-bullets.schema.json
         file: .pairingbuddy/plan/plan-tracer-bullets.json
+      tracer_result:
+        schema: plan-tracer-bullets-result.schema.json
+        return_only: true
     sections:
       - heading: "## Purpose"
       - heading: "## Input"
