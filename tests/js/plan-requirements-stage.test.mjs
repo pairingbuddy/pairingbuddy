@@ -22,6 +22,7 @@ const BIAS_LABEL = buildLabel({ stage: "plan-requirements", phase: null, role: "
 const modelsOfLabel = (calls, label) => calls.filter(({ opts }) => opts.label === label).map(({ opts }) => opts.model);
 const modelsOfAgent = (calls, agentType) => calls.filter(({ opts }) => opts.agentType === agentType).map(({ opts }) => opts.model);
 
+const producerAgentType = "pairingbuddy:brainstorm-requirements";
 const notImplemented = (name) => assert.fail(`not implemented: ${name}`);
 
 test("requirements-lenses-match-map", async () => {
@@ -95,8 +96,37 @@ test("requirements-course-checker-opus", async () => {
   assert.deepEqual(modelsOfLabel(calls, CHECKER_LABEL), ["opus"], "one course check for the fix group, the checker at opus");
 });
 
-test("requirements-past-cap-sets-aside", () => {
-  notImplemented("requirements-past-cap-sets-aside");
+test("requirements-past-cap-sets-aside", async () => {
+  const FIX_KEY_PREFIX = "plan-requirements.fix.g1.";
+  const SET_ASIDE_NOTE = "the fix moved the requirements off course";
+  const finding = { rule: "ambiguity-rule-1", severity: "medium", kind: "fix-here", title: "ambiguity issue", claim: "the requirement can be read two ways", where: "requirements.json:ambiguity.1" };
+  const lensOf = (prompt) => JSON.parse(blockOf(prompt, "lens"));
+  const findingIdOf = (prompt) => /^Finding id: (.+)$/m.exec(prompt)[1];
+  const commandsOf = (prompt) => blockOf(prompt, "commands");
+  const alwaysOffCourse = async (prompt, opts) => {
+    if (opts.agentType === "pairingbuddy:lens") return { findings: lensOf(prompt) === "ambiguity" ? [finding] : [] };
+    if (opts.agentType === "pairingbuddy:refuter" && opts.label !== BIAS_LABEL) {
+      return { finding_id: findingIdOf(prompt), verdict: "survives", reason: "the attack failed", ambiguity: null, not_checked: null };
+    }
+    if (opts.agentType === "pairingbuddy:course-checker") {
+      return { finding_id: JSON.parse(blockOf(prompt, "findings"))[0].id, verdict: "wrong-direction", mistake: "other", what_went_wrong: "off course" };
+    }
+    if (opts.agentType === "pairingbuddy:runner" && commandsOf(prompt).includes("rollback --artifact")) {
+      return { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, note: SET_ASIDE_NOTE }) };
+    }
+    return standIn(prompt, opts);
+  };
+
+  const { calls, result } = await runScript(STAGE, { args: ARGS, agent: alwaysOffCourse });
+
+  const fixKeys = calls.filter(({ prompt, opts }) => opts.agentType === producerAgentType && prompt.includes(`Return pb_key exactly as: ${FIX_KEY_PREFIX}`)).length;
+  assert.equal(fixKeys, 5, "the fix is tried up to the cap of 5 attempts and no more");
+  assert.equal(result.lensAttack.capped, true, "past the cap the work is set aside");
+  assert.ok(result.lensAttack.lessons.includes(SET_ASIDE_NOTE), "the set-aside carries pb's note");
+  assert.equal(result.stopReason ?? null, null, "the cap never stops the run");
+  const commands = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:runner").map(({ prompt }) => commandsOf(prompt)).join("\n");
+  assert.ok(!commands.includes("stage stop"), "no stage stop runs");
+  assert.ok(commands.includes("stage finish"), "the stage goes on to finish");
 });
 
 test("requirements-bad-verdict-rollback-artifact", () => {
