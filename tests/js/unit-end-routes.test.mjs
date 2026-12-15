@@ -222,3 +222,12 @@ test("resolved conflicts need nothing more: no task, and status goes back to the
   git(repo, "commit", "-q", "-am", "resolve");
   assert.doesNotMatch(statusAction(repo), /conflicts/);
 });
+
+test("conflicts still marked come before a base that moved again: status names the task that mends them, not a take-in", () => {
+  const { repo } = markedUnit();
+  pushFromSecondClone(repo, "other.txt");
+  git(repo, "fetch", "-q", "origin");
+  const action = statusAction(repo);
+  assert.match(action, /left conflicts marked in same\.txt[\s\S]*plan next/, action);
+  assert.doesNotMatch(action, /unit status/, action);
+});
