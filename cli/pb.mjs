@@ -51,7 +51,7 @@ import { CRASH_FILE } from "../shared-node/crash.mjs";
 import { KEY_TOKEN, buildKey, parseKey } from "../shared-node/keys.mjs";
 import { carriedTests, closedTestsPutBack, isClosedCycle, recheckRoutes } from "../shared-node/build-pass.mjs";
 import { LOOP_FILE, noteTold } from "../shared-node/auto-loop.mjs";
-import { baseHold, pausedOver, retryLater } from "../shared-node/auto-route.mjs";
+import { baseHold, pausedOver, retryLater, takeBaseHold } from "../shared-node/auto-route.mjs";
 import { clearPause, readPause, writePause } from "../shared-node/pause.mjs";
 import { autoParkInfo, runStatus, statusText, actionFor, readRun, seenRun } from "../shared-node/next-action.mjs";
 import { plainName, stageRun } from "../shared-node/plain-names.mjs";
@@ -86,7 +86,7 @@ import { headlessEnv } from "../shared-node/headless-env.mjs";
 import { changedSince, dirtyOids, ownChanges, runLeftovers, treeRecord, withWritten, writtenDuring } from "../shared-node/leftovers.mjs";
 import { putAwayAtStart } from "../shared-node/attempt-start.mjs";
 import { appendCallResult, splitCall } from "../shared-node/call-results.mjs";
-import { PUBLISH_RUN_FILES, baseMoved, conflictFilesLeft, conflictHold, conflictMendAction, conflictMendTask, conflictNeedingTask, failedSuiteNeedingTask, mendCount, mendTask, runForBase } from "../shared-node/unit-end.mjs";
+import { PUBLISH_RUN_FILES, baseMoved, conflictFilesLeft, conflictHold, conflictMendAction, conflictMendTask, conflictNeedingTask, failedSuiteNeedingTask, mendCount, mendTask, runForBase, baselineBehindMerge } from "../shared-node/unit-end.mjs";
 import { VERB_CLASSES, ensureShim, humanCommand, isHelpLine, matchVerb, pbCommand, shaMismatchRemedy, typedCommand } from "../shared-node/verbs.mjs";
 
 export { KINDS };
@@ -123,6 +123,7 @@ export const USAGE = {
   "human leak": "pb human leak allow <n>",
   "human task": "pb human task done <task number or title> [--plan <plan.md>] | pb human task skip <task number or title> [reason] [--plan <plan.md>]",
   "human allow-folder": "pb human allow-folder add <folder> | remove <folder> | list",
+  "human take-base": "pb human take-base",
   test: "pb test [--full | --baseline]",
   checkpoint: `pb checkpoint --step ${checkpointVerbSteps().join("|")} --from <key>`,
   "plan next": "pb plan next <plan.md> [--dry-run]",
@@ -4647,7 +4648,8 @@ async function reconcileUnit(root, unitBefore) {
   if (step.done !== undefined) {
     // Base first: inside a code run the task's own suites judge the new base, so the full suite runs only to record the
     // task's baseline again when intake recorded one already (and the run goes on), and never refuses.
-    const baseline = step.inCodeRun && step.done.status === "reconciled" && existsSync(ledgerPathOf(root)) ? await baselineAgain(root) : null;
+    // After pb human take-base, also once its conflicts are mended: never on marked code, which no check can judge against.
+    const baseline = baselineDue(root, step.done.status) ? await baselineAgain(root) : null;
     return baseline === null ? step.done : { ...step.done, baseline: { passed: baseline.passed, head: baseline.head } };
   }
   const { unit, result, unitAfterRemap, adopted, marked, left } = step;
@@ -4719,6 +4721,38 @@ const inCodeRun = (root) => openRunOf(root)?.kind === "code";
 // Why the open run keeps the unit's branch where it is (auto-route.mjs baseHold), or null with no run or none holding it.
 function baseHoldOf(root) {
   return existsSync(ledgerPathOf(root)) ? baseHold(runForBase(readLedger(ledgerPathOf(root)))) : null;
+}
+
+// Whether the open code run's baseline is recorded again: after a take-in, or behind a base merge HEAD holds, with no
+// conflict marker left.
+function baselineDue(root, status) {
+  if (!inCodeRun(root) || !existsSync(ledgerPathOf(root))) return false;
+  const unit = readUnitOrRefuse(root);
+  if (conflictFilesLeft(root, unit).length > 0) return false;
+  return status === "reconciled" || baselineBehindMerge(root, readLedger(ledgerPathOf(root)), unit);
+}
+
+// pb human take-base: the human merges the open unit's moved base in, even under a code run whose task has commits, since
+// a merge rewrites no recorded sha (rebase-map.mjs keptByMerge). Held only by a running stage or a dirty tree
+// (auto-route.mjs takeBaseHold). Conflicts are left marked and recorded (mergeConflicts); a run whose task has commits goes
+// on and mends them before its next stage, one with none ends so the task that resolves them comes first. The unit's own
+// worktree is the one it runs in: a parked unit's base is taken in from its own worktree, or after pb unit switch.
+async function humanTakeBase(args) {
+  if (args.length > 0) throw usageError("human take-base");
+  const root = toplevel();
+  const unit = readUnitOrRefuse(root);
+  const hold = takeBaseHold({ run: existsSync(ledgerPathOf(root)) ? runForBase(readLedger(ledgerPathOf(root))) : null, dirty: remainingFiles(root) });
+  if (hold !== null) throw new Refusal(hold);
+  const branch = currentBranch(root);
+  if (branch !== unit.branch) throw new Refusal(`HEAD is on ${branch ?? "a detached HEAD"}, not the unit's branch ${unit.branch}, so nothing was merged: run it in the unit's own worktree, or take the unit up with ${pbCommand("unit switch")} first`);
+  const gitConfig = loadGitConfigOrRefuse(root);
+  const result = baseStatusFor(root, unit, gitConfig);
+  if (result.status !== "moved" && result.status !== "merged") return { ...(await unitStatus()), next: `Nothing to merge: the base is taken in already. Run ${pbCommand("status --action")}.` };
+  const target = baseTarget(unit, gitConfig, result.base);
+  mergeLeavingConflicts(root, unit, target, `git merge ${target} failed`);
+  const done = await unitStatus();
+  const next = done.conflictsLeft === undefined || done.codeRunEnded ? (done.next ?? `The base is merged in and every recorded commit kept its sha. Run ${pbCommand("status --action")}: the run goes on from where it was.`) : `The merge left conflicts marked in ${done.conflictsLeft.join(", ")}; the run goes on and mends them inside this run before its next stage. Run ${pbCommand("status --action")}: it names the step.`;
+  return { ...done, merged: target, next };
 }
 
 // The task's baseline run again at the new HEAD after a take-in, as pb test --baseline records it; null when intake has
@@ -4841,7 +4875,9 @@ function remappedUnit(root, unit, result, gitConfig) {
     if (keptByMerge({ recorded: unit.commits, headContains: (sha) => isAncestor(root, sha, "HEAD") })) {
       remapCommits({ recorded: [], range: [], foreignMerges });
       const rangeShas = gitLines(["rev-list", "--reverse", ...range]);
-      return { mapping: Object.fromEntries(unit.commits.map((sha) => [sha, sha])), adopted: rangeShas.filter((sha) => !unit.commits.includes(sha)) };
+      // The open run's own commits are its task's, recorded at task end.
+      const runCommits = existsSync(ledgerPathOf(root)) ? (readLedger(ledgerPathOf(root)).commits ?? []) : [];
+      return { mapping: Object.fromEntries(unit.commits.map((sha) => [sha, sha])), adopted: rangeShas.filter((sha) => !unit.commits.includes(sha) && !runCommits.includes(sha)) };
     }
     const rangeCommits = gitLines(["rev-list", "--reverse", ...range]).map((sha) => ({ sha, patchId: patchIdOf(root, sha) }));
     const recorded = unit.commits.map((sha) => ({ sha, patchId: patchIdOf(root, sha) }));
@@ -5833,7 +5869,7 @@ export const VERBS = {
   rollback,
   snapshot,
   "unit open": unitOpen, "unit fix": unitFix, "unit status": unitStatus, "unit rebase": unitRebase, "unit park": unitPark, "unit switch": unitSwitch, "human parked": humanParked, "human watch": humanWatch, "human pause": humanPause, "human resume": humanResume, "git doctor": gitDoctor, "pr lint": prLint,
-  "run open": runOpen, "pr refresh": prRefresh, "gate eval": gateEval, "human approve": humanApprove, "human abandon": humanAbandon, "human reopen": humanReopen, "human cut-test": humanCutTest, "human adopt": humanAdopt, "human approve-config": humanApproveConfig, "human accept": humanAccept, "human answer": humanAnswer, "human config": humanConfig, "human leak": humanLeak, "human task": humanTask, "human allow-folder": humanAllowFolder, test: runTests, checkpoint,
+  "run open": runOpen, "pr refresh": prRefresh, "gate eval": gateEval, "human approve": humanApprove, "human abandon": humanAbandon, "human reopen": humanReopen, "human cut-test": humanCutTest, "human adopt": humanAdopt, "human approve-config": humanApproveConfig, "human accept": humanAccept, "human answer": humanAnswer, "human config": humanConfig, "human leak": humanLeak, "human task": humanTask, "human allow-folder": humanAllowFolder, "human take-base": humanTakeBase, test: runTests, checkpoint,
   "plan next": planNext, "question settle": questionSettle, "question add": questionAdd, "config propose": configPropose, checks, "final-check": finalCheck, "guidance record": guidanceRecord, "stage finish": stageFinish, "stage stop": stageStop, "stage back": stageBack, "tdd state": tddState, "tdd carry": tddCarry, "tdd recheck": tddRecheck, "tdd skip": tddSkip, "refactor state": refactorState, "spike state": spikeState, "spike write": spikeWrite, "spike setup": spikeSetup, "stage fail": stageFail, "stage release": stageRelease, "stage report": stageReport, "artifact check": artifactCheck, status, "task end": taskEnd, publish,
 };
 
