@@ -4626,11 +4626,17 @@ async function reconcileUnit(root, unitBefore) {
   // A merge that left conflicts marked recorded them in unit.json: carry that record on.
   const unit = { ...unitBefore, ...(readUnitOrRefuse(root).mergeConflicts ? { mergeConflicts: readUnitOrRefuse(root).mergeConflicts } : {}) };
   const marked = conflictFilesLeft(root, unit);
-  const left = marked.length > 0 ? { conflictsLeft: marked, next: conflictMendAction(root, unit) } : {};
+  // Conflicts pb cannot resolve hand off to the task that does: pb's own idle publish run ends first (auto-route.mjs
+  // conflictRoute), so the next step is that task, never a wait on the human. Read after the run ends.
+  const left = () => {
+    if (marked.length === 0) return {};
+    const ended = endPublishRunForConflicts(root);
+    return { conflictsLeft: marked, next: conflictMendAction(root, readUnitOrRefuse(root)), ...(ended ? { publishRunEnded: true } : {}) };
+  };
   refuseRebaseNeeded(unit, result0);
   if (result0.status === "current") {
     const adopted = adoptHumanCommits(root, unit);
-    return { ok: true, status: "current", base: unit.base, baseSha: unit.baseSha, ...(adopted.length > 0 && { adopted }), ...left };
+    return { ok: true, status: "current", base: unit.base, baseSha: unit.baseSha, ...(adopted.length > 0 && { adopted }), ...left() };
   }
   const result = result0.fixRebased ? { ...result0, baseSha: rebasedPrHead(root, unit, result0.fixBase) } : result0;
   const hasTasks = unit.tasks.length > 0;
@@ -4644,7 +4650,17 @@ async function reconcileUnit(root, unitBefore) {
   if (suite !== null && !suite.rebaseSuite.passed && marked.length === 0) {
     throw new Refusal(`the full suite failed at HEAD ${suite.rebaseSuite.head.slice(0, 7)} after the rebase. pb publish refuses until a full suite passes at HEAD; ${pbCommand("status --action")} names the way on. ${suite.text}`);
   }
-  return { ok: true, status: "reconciled", base: result.base, baseSha: result.baseSha, unstack: result.unstack, ...rebaseSuite, ...(adopted.length > 0 && { adopted }), ...left };
+  return { ok: true, status: "reconciled", base: result.base, baseSha: result.baseSha, unstack: result.unstack, ...rebaseSuite, ...(adopted.length > 0 && { adopted }), ...left() };
+}
+
+// Ends the open publish run when it is pb's own and idle: no stage running and no pb publish tried, so nothing was pushed.
+// True when it ended one.
+function endPublishRunForConflicts(root) {
+  if (openRunOf(root)?.kind !== "publish") return false;
+  const ledger = readLedger(ledgerPathOf(root));
+  if (isStageActive(ledger) || (ledger.retries?.publish?.used ?? 0) > 0) return false;
+  endIdlePublishRun(root);
+  return true;
 }
 
 // With no run open, the commits past the base the unit has not recorded were made by a human between runs: they join the

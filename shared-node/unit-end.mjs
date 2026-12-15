@@ -7,6 +7,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { CONFLICT_TASKS, PARK, conflictRoute } from "./auto-route.mjs";
 import { conflictPublishHold, publishVoidReason } from "./gates.mjs";
 import { unitPlanStep, unitPlanTasks } from "./next-unit.mjs";
 import { answeredQuestions } from "./questions.mjs";
@@ -106,8 +107,7 @@ export const mendCount = (titles) => titles.filter((title) => MEND_TITLE.test(ti
 // { sha, target, files }. The unit's next task resolves them, and pb publish refuses while any marker is left.
 
 const CONFLICT_MARKER = /^(?:<<<<<<< |>>>>>>> )/m;
-// How many tasks try to resolve one merge's conflicts before the human decides.
-export const CONFLICT_TASKS = 2;
+export { CONFLICT_TASKS };
 
 function stillMarked(root, file) {
   try {
@@ -174,25 +174,58 @@ export const trackedMarkerFiles = (root) => (gitOr(root, ["grep", "-l", "-E", "^
 export const conflictHold = (root, unit) => conflictPublishHold({ markedFiles: trackedMarkerFiles(root), pendingMerges: conflictsLeft(root, unit) });
 
 // The unit's tasks as the conflict rules count them: its plan's boxes, or with no plan the tasks it has done.
-const tasksForConflicts = (root, unit) => (planNextOf(unit) === null ? (unit.tasks ?? []).map(({ title }) => ({ title: String(title ?? ""), checked: true })) : unitPlanTasks(root, unit));
+export const tasksForConflicts = (root, unit) => (planNextOf(unit) === null ? (unit.tasks ?? []).map(({ title }) => ({ title: String(title ?? ""), checked: true })) : unitPlanTasks(root, unit));
 
 // The way on while conflicts hold publish, for every path that would otherwise offer it; null when nothing holds it.
 // With a plan, pb plan next adds the task that resolves them; with none, the session opens a code run for that task.
-export function conflictMendAction(root, unit, { inPublishRun = false } = {}) {
+// The conflict route for the unit as it is (auto-route.mjs conflictRoute), or null when no conflict holds publish.
+function conflictRouteOf(root, unit, inPublishRun) {
   const hold = conflictHold(root, unit);
   if (hold === null) return null;
-  const files = hold.files.join(", ");
   const tasks = tasksForConflicts(root, unit);
-  const past = conflictsPastTasks(root, unit, tasks);
+  return { hold, tasks, route: conflictRoute({ inPublishRun, hasPlan: planNextOf(unit) !== null, tried: conflictsPastTasks(root, unit, tasks).length > 0 ? CONFLICT_TASKS : 0 }) };
+}
+
+export function conflictMendAction(root, unit, { inPublishRun = false } = {}) {
+  const found = conflictRouteOf(root, unit, inPublishRun);
+  if (found === null) return null;
+  const { hold, tasks, route } = found;
+  const files = hold.files.join(", ");
   const planNext = planNextOf(unit);
   const lead = `The unit's merge of its base left conflicts marked in ${files}`;
-  // A publish run with no plan has no verb that ends it for another task, so there too the human decides.
-  if (past.length > 0 || (planNext === null && inPublishRun)) return `${lead}${past.length > 0 ? `, after ${CONFLICT_TASKS} tasks tried to resolve them` : ""}, so the unit is not ready to publish and the human decides. Tell the human in plain words and end the turn; once the markers are gone, run ${pbCommand("status --action")} again.`;
-  if (planNext !== null) return `${lead}, so the unit is not ready to publish. Run ${planNext}: it adds a task to the unit that resolves them${inPublishRun ? ", ends this publish run" : ""} and names that task; open its run as it says.`;
+  if (route.do === PARK) return `${lead}, after ${CONFLICT_TASKS} tasks tried to resolve them, so the unit is not ready to publish and the human decides. Tell the human in plain words and end the turn; once the markers are gone, run ${pbCommand("status --action")} again.`;
+  if (route.do === "plan-next") return `${lead}, so the unit is not ready to publish. Run ${planNext}: it adds a task to the unit that resolves them${inPublishRun ? ", ends this publish run" : ""} and names that task; open its run as it says.`;
+  if (route.do === "unit-status") return `${lead}, so the unit is not ready to publish. Run ${pbCommand("unit status")}: it ends this publish run (pb's own: nothing was pushed) and names the task that resolves them; open its run as it says.`;
   // The newest merge still marked: an older one whose files the newest marked again was resolved once already.
   const merge = hold.merges.at(-1);
   const task = merge === undefined ? `resolve the conflict markers in ${files}` : conflictMendTask(unit.unit ?? unit.branch, mendCount(tasks.map(({ title }) => title)) + 1, merge).title;
   return `${lead}, so the unit is not ready to publish. Open a code run for the task that resolves them with ${pbCommand("run open --kind code")}; the task: "${task}". Keep both the unit's change and what the base brought in, leave no marker, and the full suite passes.`;
+}
+
+const openUnitOf = (root) => {
+  try {
+    return JSON.parse(readFileSync(join(root, ".pairingbuddy", "run", "unit.json"), "utf8"));
+  } catch {
+    return null;
+  }
+};
+
+// In a publish run, a base to take in or its conflicts left marked come before anything about publishing, the G:publish
+// question included: the session is never pointed at publish while either is pending. Null when neither is.
+// Whether pb itself moves the unit on before any publish wait: its base to take in, or conflicts with a task still to try.
+export function baseTakeInMoves(root) {
+  const unit = openUnitOf(root);
+  if (unit === null) return false;
+  if (baseMoved(root, unit)) return true;
+  const found = conflictRouteOf(root, unit, true);
+  return found !== null && found.route.do !== PARK;
+}
+
+export function baseTakeInRoute(root) {
+  const unit = openUnitOf(root);
+  if (unit === null) return null;
+  if (baseMoved(root, unit)) return `The unit's base ${unit.base} has moved on since the unit last took it in, so the unit is not ready to publish. Run ${pbCommand("unit status")}: it brings the base in when nothing stands in the way, runs the full suite and records it. Then run ${pbCommand("status --action")} again.`;
+  return conflictMendAction(root, unit, { inPublishRun: true });
 }
 
 const planNextOf = (unit) => (typeof unit?.plan === "string" && unit.plan !== "" ? pbCommand(`plan next ${unit.plan}`) : null);
@@ -200,16 +233,11 @@ const planNextOf = (unit) => (typeof unit?.plan === "string" && unit.plan !== ""
 // What the session does next in a publish run nothing runs in, when the unit is not ready to go out; null when it is, and
 // pb publish (or the gate before it) is the step. Never names a verb that would refuse on this state.
 export function unitEndRoute(root, ledger) {
-  let unit;
-  try {
-    unit = JSON.parse(readFileSync(join(root, ".pairingbuddy", "run", "unit.json"), "utf8"));
-  } catch {
-    return null;
-  }
+  const unit = openUnitOf(root);
+  if (unit === null) return null;
   const planNext = planNextOf(unit);
-  if (baseMoved(root, unit)) return `The unit's base ${unit.base} has moved on since the unit last took it in, so the unit is not ready to publish. Run ${pbCommand("unit status")}: it brings the base in when nothing stands in the way, runs the full suite and records it. Then run ${pbCommand("status --action")} again.`;
-  const conflicts = conflictMendAction(root, unit, { inPublishRun: true });
-  if (conflicts !== null) return conflicts;
+  const takeIn = baseTakeInRoute(root);
+  if (takeIn !== null) return takeIn;
   const answered = answeredQuestions(unit);
   if (answered.length > 0) {
     const how = planNext === null ? `settle each with ${pbCommand("question settle <n> --keep")}` : `run ${planNext}: it lists the answers to settle (${pbCommand("question settle <n> --rework")} when the answer means work already done must change, else --keep), and once they are settled it ends this publish run and names the next task, if there is one`;
