@@ -9,16 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-<<<<<<< HEAD
 - New conversational `brainstorming` skill, a copy of the `brainstorm-requirements` agent for the main context. `/pairingbuddy:plan` now curates guidance and brainstorms in the main context, then opens a run with `pb run open --kind plan`. The `brainstorm-requirements` agent stays for old callers until T12.
-=======
+
 - `pb human take-base` merges the unit's moved base in mid-task, even once the open code run's task has commits (`pb unit status` and `pb unit rebase` refuse then). A merge rewrites nothing, so every recorded sha stays and the merge goes into `baseMerges`. It refuses while a stage runs or on a dirty tree, and says what to do. Conflicts are left marked and recorded, and `pb status --action` (and the stage gate) has the run mend them before its next stage. The task's baseline is recorded again on the merged code, after the conflicts are mended, so red/green checks compare against the new suite. It runs in the unit's own worktree; for a parked unit, run it there or after `pb unit switch`. The rules are pure (`takeBaseHold`, `mendsInRun`, `baselineBehind` in `shared-node/auto-route.mjs`).
 
 - pb caps reworks born of a review. A rework opened from the review of a rework is a follow-up, and a unit has one in a row: the follow-up's review leaves open notes on the unit (one line each, what and where) instead of questions a rework could settle, `pb run open` refuses a task born of that review, and pb's own rework answer past the cap settles as a note. G:publish lists the notes and asks the human, who can still ask for another rework; `/pb-questions` lists them too. Nothing bounded this before: one unit went from Rework 3e to 3j over a day, each opened from the last one's review, until the human capped it by hand. The rule is pure (`shared-node/rework-cap.mjs`, its cap in `shared-node/auto-route.mjs`).
 
 - `pb human pause` stops the run at its next clean point: the running stage finishes, then no new stage starts, `pb status --action` says the run is paused, the Stop hook lets the turn end, the gate refuses a stage start, and `pb human watch` ends with `paused`. `pb human resume`, or saying go on at the prompt, lifts it. Under auto there was no way to stop short of killing the session mid-stage.
 - After a restart, a stage the earlier Claude Code process left running is dead at once and run again, instead of after 30 minutes of silence. The SessionStart hook records each session's latest process start, and a stage started before it belonged to a process that is gone (`stageGhostAt`).
->>>>>>> origin/feature/deterministic-workflows
 
 ### Changed
 

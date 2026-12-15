@@ -10,9 +10,7 @@ JS_TEST_FILES = [
     "tests/js/head-files.test.mjs",
     "tests/js/checkpoint-git-reads.test.mjs",
     "tests/js/alert-config.test.mjs",
-<<<<<<< HEAD
     "tests/js/brainstorming-main-start.test.mjs",
-=======
     "tests/js/auto-route.test.mjs",
     "tests/js/failure-pattern.test.mjs",
     "tests/js/failure-pattern-structure.test.mjs",
@@ -26,7 +24,6 @@ JS_TEST_FILES = [
     "tests/js/headless-wait.test.mjs",
     "tests/js/no-outside-publish-instructions.test.mjs",
     "tests/js/slow-tier-guard.test.mjs",
->>>>>>> origin/feature/deterministic-workflows
     "tests/js/leak-scan.test.mjs",
     "tests/js/leak-check.test.mjs",
     "tests/js/repo-boundary.test.mjs",
