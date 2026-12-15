@@ -91,8 +91,8 @@ Apply any guidance from prior agents to avoid repeating mistakes or assumptions.
 4. **If missing:** Draft architecture documentation covering the areas needed for the planned requirements
 5. **If existing but incomplete:** Identify gaps relative to planned requirements
 6. **If sufficient:** Validate and summarize the relevant architectural context
-7. For each doc that needs creating or updating, ask human: update in-place or create companion doc?
-8. Write or update docs as directed by the human
+7. For each doc that needs creating or updating, update it in place when it exists, and create a companion doc only when no doc covers the area. Do not ask the human: this runs inside a workflow stage that is not interactive
+8. Write or update the docs
 9. Summarize architectural context: how the feature fits into the existing architecture, key decisions, affected components
 
 ### Step 4: Output
@@ -122,7 +122,7 @@ After approval, write output using this procedure for EACH output file listed in
 
 **You may ONLY write to:** `.pairingbuddy/plan/plan-architecture.json`
 
-In addition, you may create or update architecture documents as directed by the human during Step 2. These are project documents (not state files) and their paths are determined collaboratively with the human.
+In addition, you may create or update architecture documents during Step 2. These are project documents (not state files) and their paths come from `plan-config.json` and the existing docs.
 
 Do NOT create any other files. No /tmp files, no text files, no logs. Your sole state output is the JSON file specified in the Output section.
 
