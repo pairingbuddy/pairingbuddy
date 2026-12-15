@@ -110,6 +110,7 @@ test("every agent that still has a legacy caller keeps its legacy branch", () =>
   assert.deepEqual(
     legacy,
     [
+      "brainstorm-requirements",
       "classify-task",
       "create-test-placeholders",
       "document-spike",
@@ -120,6 +121,7 @@ test("every agent that still has a legacy caller keeps its legacy branch", () =>
       "refactor-code",
       "refactor-tests",
       "scope-refactoring",
+      "solidify-architecture",
       "update-documentation",
       "verify-test-coverage",
     ],

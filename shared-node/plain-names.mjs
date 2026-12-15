@@ -11,7 +11,11 @@ const PLAIN_NAMES = {
   "pr-draft": "write the pull request",
   "code-spike-unit": "try one experiment",
   "code-spike-document": "write up the findings",
+  "plan-requirements": "write the requirements",
+  "plan-architecture": "settle the architecture",
   // gates
+  "G:requirements": "your OK on the requirements",
+  "G:architecture": "your OK on the architecture",
   "G:type": "your OK on the task type",
   "G:scenarios": "your OK on the scenarios",
   "G:task-end": "your sign-off at the end",

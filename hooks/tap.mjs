@@ -23,6 +23,8 @@ const FIX_AGENTS_BY_STAGE = {
   "code-spike-document": ["pairingbuddy:document-spike"],
   "intake": ["pairingbuddy:classify-task"],
   "pr-draft": ["pairingbuddy:draft-pull-request"],
+  "plan-requirements": ["pairingbuddy:brainstorm-requirements"],
+  "plan-architecture": ["pairingbuddy:solidify-architecture"],
 };
 
 // A model can pin any key in a schema of its own, so the agent must be the one the key's role names,

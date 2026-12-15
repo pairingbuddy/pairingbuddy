@@ -273,6 +273,8 @@ function publishAsk(refresh, titled) {
 const GATE_ASKS = {
   "G:type": { header: "Task type", lines: typeLines, ask: ({ taskType }) => (plainName(taskType ?? "") === undefined ? "Is the task type right?" : "Is that the right type?") },
   "G:scenarios": { header: "Scenarios", lines: scenarioLines, ask: () => "Start building these?" },
+  "G:requirements": { header: "Requirements", ask: () => "Are these the right requirements?" },
+  "G:architecture": { header: "Architecture", ask: () => "Is this the right architecture?" },
   "G:scope": { header: "Tidy-up", ask: () => "Is this the right list to tidy up?" },
   "G:task-end": { header: "Task done", lines: taskEndLines, ask: () => "Is the task done?" },
   "G:unit": { header: "Experiment", ask: () => "Is this experiment done?" },

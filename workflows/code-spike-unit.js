@@ -125,7 +125,8 @@ const STAGES = {
     "course-checker",
     "lens",
     "refuter",
-    "runner"
+    "runner",
+    "synthesizer"
   ],
   "gateClasses": {
     "continue": {

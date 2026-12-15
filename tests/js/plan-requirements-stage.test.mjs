@@ -88,6 +88,9 @@ test("requirements-course-checker-opus", async () => {
     if (opts.agentType === "pairingbuddy:refuter" && opts.label !== BIAS_LABEL) {
       return { finding_id: findingIdOf(prompt), verdict: "survives", reason: "the attack failed", ambiguity: null, not_checked: null };
     }
+    if (opts.agentType === "pairingbuddy:course-checker") {
+      return { finding_id: JSON.parse(blockOf(prompt, "findings"))[0].id, verdict: "better", mistake: "none", what_went_wrong: "" };
+    }
     return standIn(prompt, opts);
   };
 

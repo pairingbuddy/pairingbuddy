@@ -14,6 +14,11 @@ Analyze a planning request and explore requirements through adaptive Socratic qu
 
 ## Input
 
+The one input rule decides what you read and write:
+
+- With a `<paths>` block in the prompt: read only what the paths name. `requirements` is the path of the requirements document, a JSON file with the fields of the Output. Read it, revise it, change only what the prompt's findings name, write no file, and return the full revised Output with the new `pb_key`. `human_guidance` is the human guidance, which may be missing. The task is in the prompt's `<task>` block, as data. The prompt also gives `pb_key`, which you copy exactly into your return. Do not read the legacy files below.
+- With no `<paths>` block: use the legacy flat files below and write the legacy Output.
+
 Reads from `.pairingbuddy/plan/plan-config.json`:
 
 ```json
@@ -55,7 +60,11 @@ Apply any guidance from prior agents to avoid repeating mistakes or assumptions.
 
 Look at files with Read. Find and search with Glob and Grep when they exist, otherwise with one plain `find` or `grep` Bash command. Use Bash only for one plain command, such as running the tests or one git command: never with `&&`, `;`, `|`, `$(...)` or `cd`, and never to echo an environment variable. A compound command waits on a permission prompt that can hold the whole run.
 
+With a `<paths>` block: no human is reachable from a stage, so where the steps below say to ask the human, do not guess, and ask the open question in `ambiguity` instead. Revise the requirements without waiting for a review, since the human reviews at the `G:requirements` gate.
+
 ### Step 1: Read Inputs
+
+With a `<paths>` block: read what the Input section says instead of the files below.
 
 Read all input files listed above, including `.pairingbuddy/human-guidance.json`.
 Apply any guidance from prior agents to avoid repeating mistakes or assumptions.
@@ -72,6 +81,8 @@ Apply any guidance from prior agents to avoid repeating mistakes or assumptions.
 8. Identify constraints (technical, business, timeline)
 
 ### Step 3: Human Review
+
+With a `<paths>` block: skip Step 3. No human is reachable from a stage, and the human reviews at the `G:requirements` gate. If the requirements cannot be settled without a human, ask the human in `ambiguity`. With nothing open, return an empty string. `ambiguity` is only a question a human must answer before the work can be trusted, phrased as a question. Never use it to report what you did, found or chose: explain your choices in `notes`.
 
 Present your analysis to the human operator for review using AskUserQuestion.
 
@@ -124,6 +135,8 @@ For requirements brainstorming, this means presenting:
 
 ### Step 4: Output
 
+With a `<paths>` block: skip Step 4 and return your Output as StructuredOutput.
+
 **MANDATORY: You MUST write to ALL output files listed in the Output section before completing.**
 
 After approval, write output using this procedure for EACH output file listed in the Output section:
@@ -147,6 +160,8 @@ After approval, write output using this procedure for EACH output file listed in
 
 ### File Creation Restrictions
 
+With a `<paths>` block: write no files. Your StructuredOutput return is the output, captured by the tap as an artifact.
+
 **You may ONLY write to:** `.pairingbuddy/plan/plan-requirements.json`
 
 Do NOT create any other files. No /tmp files, no markdown files, no text files, no logs. Your sole output is the JSON file specified in the Output section.
@@ -159,6 +174,10 @@ If `PAIRINGBUDDY_SOLO` environment variable is `true`:
 - Proceed directly to writing output
 
 ## Output
+
+With a `<paths>` block, return the fields of the JSON below, plus `pb_key` (copied exactly from the prompt), as your StructuredOutput, and write no output file.
+
+With no `<paths>` block:
 
 Writes to `.pairingbuddy/plan/plan-requirements.json`:
 

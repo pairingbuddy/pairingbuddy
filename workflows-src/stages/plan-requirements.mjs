@@ -4,6 +4,7 @@ export const meta = { name: 'plan-requirements', description: 'Internal stage, s
 // pb-inline-module shared-node/labels.mjs
 // pb-inline-module shared-node/limits.mjs
 // pb-inline-module shared-node/lens-merge.mjs
+// pb-inline-module shared-node/step-recovery.mjs
 // pb-inline-module shared-node/mistake-check.mjs
 // pb-inline-module shared-node/shell-word.mjs
 // pb-inline-module shared-node/spent-line.mjs
