@@ -29,6 +29,17 @@ test("architecture-lenses-match-map", async () => {
   assert.deepEqual(spawnedLenses(calls), ["enforcement:opus", "simplicity:sonnet", "testability:sonnet", "migration:opus", "corpus-misalignment:sonnet"]);
 });
 
+test("architecture-lenses-carry-brief", async () => {
+  const { calls } = await runScript(STAGE, { args: ARGS, agent: standIn });
+
+  const lensCalls = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:lens");
+  assert.ok(lensCalls.length > 0, "the stage spawns lenses");
+  for (const { prompt } of lensCalls) {
+    const lens = JSON.parse(blockOf(prompt, "lens"));
+    assert.match(prompt, /<brief>\s*\S/, `the ${lens} lens carries a brief, so it knows what to look for`);
+  }
+});
+
 test("architecture-bias-and-synth-at-opus", async () => {
   const { calls } = await runScript(STAGE, { args: ARGS, agent: standIn });
 

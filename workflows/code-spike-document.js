@@ -118,24 +118,29 @@ const LENSES = {
       "lenses": [
         {
           "name": "enforcement",
-          "model": "opus"
+          "model": "opus",
+          "brief": "Look for architecture rules, boundaries and invariants that nothing enforces: a rule that only convention, review or goodwill would keep, with no test, type, check or tool that fails when it is broken. Name each rule and say what would enforce it."
         },
         {
           "name": "simplicity",
-          "model": "sonnet"
+          "model": "sonnet",
+          "brief": "Look for parts of the architecture that are more complex than the requirements need: extra layers, components, abstractions or options with no requirement behind them. Name each part and the simpler shape that would serve the same requirement."
         },
         {
           "name": "testability",
-          "model": "sonnet"
+          "model": "sonnet",
+          "brief": "Look for parts of the architecture that are hard to test: hidden dependencies, shared state, behaviour that cannot run without live or external systems, and seams missing where a test would need to substitute something. Name each part and what blocks the test."
         },
         {
           "name": "migration",
-          "model": "opus"
+          "model": "opus",
+          "brief": "Look for what it takes to get from the existing system to this architecture: existing data, callers, behaviour, state files and users that the change affects, and steps that cannot be done safely in order or cannot be undone. Name each gap and the existing thing it touches."
         },
         {
           "name": "corpus-misalignment",
           "model": "sonnet",
-          "needsCorpus": true
+          "needsCorpus": true,
+          "brief": "Check each architecture decision against the corpus (the project docs and conventions). Flag any decision that contradicts a stated convention, decision or existing structure in the corpus, naming the decision and the corpus passage."
         }
       ],
       "wiresAll": true,
