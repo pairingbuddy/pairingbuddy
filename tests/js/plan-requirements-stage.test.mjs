@@ -129,8 +129,27 @@ test("requirements-past-cap-sets-aside", async () => {
   assert.ok(commands.includes("stage finish"), "the stage goes on to finish");
 });
 
-test("requirements-bad-verdict-rollback-artifact", () => {
-  notImplemented("requirements-bad-verdict-rollback-artifact");
+test("requirements-bad-verdict-rollback-artifact", async () => {
+  const finding = { rule: "ambiguity-rule-1", severity: "medium", kind: "fix-here", title: "ambiguity issue", claim: "the requirement can be read two ways", where: "requirements.json:ambiguity.1" };
+  const lensOf = (prompt) => JSON.parse(blockOf(prompt, "lens"));
+  const findingIdOf = (prompt) => /^Finding id: (.+)$/m.exec(prompt)[1];
+  const commandsOf = (prompt) => blockOf(prompt, "commands");
+  const badVerdict = async (prompt, opts) => {
+    if (opts.agentType === "pairingbuddy:lens") return { findings: lensOf(prompt) === "ambiguity" ? [finding] : [] };
+    if (opts.agentType === "pairingbuddy:refuter" && opts.label !== BIAS_LABEL) {
+      return { finding_id: findingIdOf(prompt), verdict: "survives", reason: "the attack failed", ambiguity: null, not_checked: null };
+    }
+    if (opts.agentType === "pairingbuddy:course-checker") {
+      return { finding_id: JSON.parse(blockOf(prompt, "findings"))[0].id, verdict: "wrong-direction", mistake: "other", what_went_wrong: "off course" };
+    }
+    return standIn(prompt, opts);
+  };
+
+  const { calls } = await runScript(STAGE, { args: ARGS, agent: badVerdict });
+
+  const commands = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:runner").map(({ prompt }) => commandsOf(prompt));
+  assert.ok(commands.some((text) => text.includes("rollback --artifact --from plan-requirements.fix.g1.")), "a bad verdict rolls the document back with pb rollback --artifact");
+  assert.ok(!commands.some((text) => /rollback (?!--artifact)/.test(text)), "no commit-based rollback runs");
 });
 
 test("requirements-misalignment-gets-corpus", () => {
