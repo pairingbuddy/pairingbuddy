@@ -1,8 +1,31 @@
 // Scenario: plan-tracers-lens-map. The plan-tracers stage attacks the tracers with the lenses, models and caps the D8 map names.
 import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
-test("plan-tracers lens list runs exactly the five lenses of the plan-tracers row", () => {
-  throw new Error("not implemented: plan-tracers lens list");
+import { runScript } from "./harness.mjs";
+import { lensSlug } from "../../shared-node/keys.mjs";
+
+const STAGE = fileURLToPath(new URL("../../workflows/plan-tracers.js", import.meta.url));
+const LENSES = JSON.parse(readFileSync(new URL("../../contracts/lenses.json", import.meta.url), "utf8"));
+const ROW = LENSES.rows.find(({ row }) => row === "plan-tracers");
+const ARGS = { attempt: 1, pluginRoot: "/plugins/pairingbuddy", task: { description: "plan a feature" } };
+const D8_LENSES = ["slice-thinness", "ordering", "pr-unit-fit", "dependency-truth", "corpus-misalignment"];
+
+// The runner relays a corpus snapshot, the lens answers with no findings, every other call answers {}.
+const relayed = { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, paths: ["CLAUDE.md", "docs/guide.md"] }) };
+const standIn = async (_prompt, { agentType }) => (agentType === "pairingbuddy:lens" ? { findings: [] } : agentType === "pairingbuddy:runner" ? relayed : {});
+
+const lensCallsOf = (calls) => calls.filter(({ opts }) => opts.agentType === "pairingbuddy:lens");
+const slugOfCall = ({ opts }) => /\.lens\.([^.]+)\.r\d+\.a\d+$/.exec(opts.schema.properties.pb_key.enum[0])[1];
+
+test("plan-tracers lens list runs exactly the five lenses of the plan-tracers row", async () => {
+  const { calls } = await runScript(STAGE, { args: ARGS, agent: standIn });
+
+  const slugs = lensCallsOf(calls).map(slugOfCall);
+  assert.deepEqual(slugs, D8_LENSES.map(lensSlug), "the stage runs the five D8 lenses, in order");
+  assert.deepEqual(ROW.lenses.map(({ name }) => name), D8_LENSES, "contracts/lenses.json names the same five lenses");
 });
 
 test("plan-tracers lens models run every lens at sonnet and the synthesizer at opus", () => {
