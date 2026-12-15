@@ -20,6 +20,7 @@ import { disguisesPb, pbInvocations, pbWithEnvironment } from "./shell-calls.mjs
 import { shellWord } from "./shell-word.mjs";
 import { STAGE_STOP_REASONS } from "./stop-codes.mjs";
 import { cleanAttemptLedger } from "./attempt-start.mjs";
+import { baseFirstRoute } from "./unit-end.mjs";
 import { SHIM_DIR, VERB_CLASSES, classOf, humanCommand, isHelpLine, matchVerb, shaMismatchRemedy } from "./verbs.mjs";
 
 // Strips the quoting a shell removes before it reads words.
@@ -311,6 +312,9 @@ function stageDenial(stage, ledger, graph, toolInput, scripts) {
   if (stage !== next) return `Stage order: ${called} cannot start now. The next stage is ${workflowName(next)}.`;
   const gate = blockingGate(graph.gates, ledger);
   if (gate !== undefined) return `Stage order: ${called} cannot start now. Gate ${gate.name} has not passed: run pb gate eval, and a human must approve it if it asks.`;
+  // Base first: a moved base comes in before the task's first commit, so no stage builds on old code.
+  const takeIn = baseFirstRoute(graph.root, ledger);
+  if (takeIn !== null) return `Stage order: ${called} cannot start now. ${takeIn}`;
   if (!existsSync(bundlePath(stage))) return `Cannot start ${called}: its built bundle ${bundlePath(stage)} is missing.`;
   const argsProblem = argsDenial(called, nextAttempt(ledger, stage), toolInput, ledger.task);
   if (argsProblem) return argsProblem;

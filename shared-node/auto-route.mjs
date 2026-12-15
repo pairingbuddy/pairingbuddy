@@ -90,6 +90,27 @@ export function conflictRoute({ inPublishRun, hasPlan, tried }) {
 }
 export const HOLD_KINDS = ["stop", ...Object.keys(HOLD_ROUTES)];
 
+// Base first: a stale branch makes every suite of a task run on old code, and the base's conflicts show only at its end.
+// run: null with no run open, else { kind, stageActive, stageName, commits } (how many commits the task has of its own).
+// Why the open run keeps the unit's branch where it is, or null when pb may take the base in now. A running stage holds
+// it; a code run holds it once its task has a commit, as a take-in would rewrite the task's work under it.
+const isUnitEndRun = (kind) => kind === "publish" || kind === "refresh";
+export function baseHold(run) {
+  if (run === null || run === undefined) return null;
+  const kept = "so the unit's branch stays where it is. Nothing was touched";
+  if (run.stageActive) return `a ${run.kind} run is open and its stage ${run.stageName} is running, ${kept}: the base is taken in between stages`;
+  if (isUnitEndRun(run.kind) || run.commits === 0) return null;
+  const commits = run.commits === 1 ? "1 commit" : `${run.commits} commits`;
+  return `a ${run.kind} run is open and its task has ${commits} of its own, ${kept}: a take-in now would rewrite the task's work under it, so the base comes in after the task ends, before the next task's first stage`;
+}
+
+// Whether pb takes the moved base in before the code run's next stage: no commit of the task's own yet, nothing running,
+// and a clean tree. baseMoved and treeClean read git, so they are called only when the run could take the base in.
+export function takesBaseFirst({ run, baseMoved, treeClean }) {
+  if (run === null || run === undefined || isUnitEndRun(run.kind) || baseHold(run) !== null || run.commits !== 0) return false;
+  return baseMoved() && treeClean();
+}
+
 export const routeOf = (hold) => (hold.kind === "stop" ? (STOP_ROUTES[hold.code] ?? PARK) : (HOLD_ROUTES[hold.kind] ?? PARK));
 
 // hold: { kind, code?, why? } or null; clears: how many times this stage's stop was cleared already; park: "park" when

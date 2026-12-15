@@ -51,7 +51,7 @@ import { CRASH_FILE } from "../shared-node/crash.mjs";
 import { KEY_TOKEN, buildKey, parseKey } from "../shared-node/keys.mjs";
 import { carriedTests, closedTestsPutBack, isClosedCycle, recheckRoutes } from "../shared-node/build-pass.mjs";
 import { LOOP_FILE, noteTold } from "../shared-node/auto-loop.mjs";
-import { pausedOver, retryLater } from "../shared-node/auto-route.mjs";
+import { baseHold, pausedOver, retryLater } from "../shared-node/auto-route.mjs";
 import { clearPause, readPause, writePause } from "../shared-node/pause.mjs";
 import { autoParkInfo, runStatus, statusText, actionFor, readRun, seenRun } from "../shared-node/next-action.mjs";
 import { plainName, stageRun } from "../shared-node/plain-names.mjs";
@@ -86,7 +86,7 @@ import { headlessEnv } from "../shared-node/headless-env.mjs";
 import { changedSince, dirtyOids, ownChanges, runLeftovers, treeRecord, withWritten, writtenDuring } from "../shared-node/leftovers.mjs";
 import { putAwayAtStart } from "../shared-node/attempt-start.mjs";
 import { appendCallResult, splitCall } from "../shared-node/call-results.mjs";
-import { PUBLISH_RUN_FILES, conflictFilesLeft, conflictHold, conflictMendAction, conflictMendTask, conflictNeedingTask, failedSuiteNeedingTask, mendCount, mendTask } from "../shared-node/unit-end.mjs";
+import { PUBLISH_RUN_FILES, baseMoved, conflictFilesLeft, conflictHold, conflictMendAction, conflictMendTask, conflictNeedingTask, failedSuiteNeedingTask, mendCount, mendTask, runForBase } from "../shared-node/unit-end.mjs";
 import { VERB_CLASSES, ensureShim, humanCommand, isHelpLine, matchVerb, pbCommand, shaMismatchRemedy, typedCommand } from "../shared-node/verbs.mjs";
 
 export { KINDS };
@@ -415,7 +415,28 @@ function runOpen(args) {
   rmSync(join(root, ".pairingbuddy", "run", UNIT_STALL_FILE), { force: true });
   // The short pb a human's ! line names from here on.
   ensureShim(root);
-  return { ok: true, kind, branch, runDir: dir };
+  const takenIn = kind === "code" ? baseFirstAtOpen(root, gitConfig) : null;
+  return { ok: true, kind, branch: takenIn === null ? branch : currentBranch(root), runDir: dir, ...(takenIn === null ? {} : { baseFirst: takenIn }) };
+}
+
+// Base first (auto-route.mjs baseHold): a code run opened in a unit takes the unit's moved base in before its first stage,
+// as pb unit status does, so the task never builds and runs its suites on old code. Null when there was nothing to take
+// in or the remote cannot be read; a take-in pb refused is reported, and pb status --action names it again.
+function baseFirstAtOpen(root, gitConfig) {
+  const unit = readOpenUnit(root);
+  if (unit === null || !fetchedQuietly(root, gitConfig.remote) || !baseMoved(root, unit)) return null;
+  // The run was just claimed, so intake has recorded no baseline yet: nothing here runs a suite.
+  try {
+    return reconcileBeforeSuite(root, unit).done;
+  } catch (e) {
+    if (e instanceof Refusal) return { ok: false, refused: e.message };
+    throw e;
+  }
+}
+
+// A fetch that may fail (no remote, offline): false when it did.
+function fetchedQuietly(root, remote) {
+  return spawnSync("git", ["fetch", "-q", remote], { cwd: root, stdio: "ignore" }).status === 0;
 }
 
 // Whether the code run opening on the open unit is born of a review (shared-node/rework-cap.mjs), or null with no unit open.
@@ -4622,28 +4643,16 @@ async function unitStatus() {
 }
 
 async function reconcileUnit(root, unitBefore) {
-  const gitConfig = loadGitConfigOrRefuse(root);
-  const result0 = rebasedWhenItCan(root, unitBefore, gitConfig, baseStatusFor(root, unitBefore, gitConfig));
-  // A merge that left conflicts marked recorded them in unit.json: carry that record on.
-  const unit = { ...unitBefore, ...(readUnitOrRefuse(root).mergeConflicts ? { mergeConflicts: readUnitOrRefuse(root).mergeConflicts } : {}) };
-  const marked = conflictFilesLeft(root, unit);
-  // Conflicts pb cannot resolve hand off to the task that does: pb's own idle publish run ends first (auto-route.mjs
-  // conflictRoute), so the next step is that task, never a wait on the human. Read after the run ends.
-  const left = () => {
-    if (marked.length === 0) return {};
-    const ended = endPublishRunForConflicts(root);
-    return { conflictsLeft: marked, next: conflictMendAction(root, readUnitOrRefuse(root)), ...(ended ? { publishRunEnded: true } : {}) };
-  };
-  refuseRebaseNeeded(unit, result0);
-  if (result0.status === "current") {
-    const adopted = adoptHumanCommits(root, unit);
-    return { ok: true, status: "current", base: unit.base, baseSha: unit.baseSha, ...(adopted.length > 0 && { adopted }), ...left() };
+  const step = reconcileBeforeSuite(root, unitBefore);
+  if (step.done !== undefined) {
+    // Base first: inside a code run the task's own suites judge the new base, so the full suite runs only to record the
+    // task's baseline again when intake recorded one already (and the run goes on), and never refuses.
+    const baseline = step.inCodeRun && step.done.status === "reconciled" && existsSync(ledgerPathOf(root)) ? await baselineAgain(root) : null;
+    return baseline === null ? step.done : { ...step.done, baseline: { passed: baseline.passed, head: baseline.head } };
   }
-  const result = result0.fixRebased ? { ...result0, baseSha: rebasedPrHead(root, unit, result0.fixBase) } : result0;
-  const hasTasks = unit.tasks.length > 0;
-  const { unit: unitAfterRemap, adopted } = hasTasks ? remappedUnit(root, unit, result, gitConfig) : { unit, adopted: [] };
+  const { unit, result, unitAfterRemap, adopted, marked, left } = step;
   // A rebased fix unit has new commits for its whole PR, so the full suite runs even with no task of its own.
-  const suite = hasTasks || result.fixRebased ? await rebaseSuiteOf(root, unit) : null;
+  const suite = unit.tasks.length > 0 || result.fixRebased ? await rebaseSuiteOf(root, unit) : null;
   const rebaseSuite = suite === null ? {} : { rebaseSuite: suite.rebaseSuite };
   writeJsonAtomic(unitPathOf(root), { ...reconciledUnit(unitAfterRemap, result), ...rebaseSuite });
   // The failed run is evidence, so it lands in the unit before the refusal. Conflicts left marked are no refusal: the
@@ -4654,14 +4663,74 @@ async function reconcileUnit(root, unitBefore) {
   return { ok: true, status: "reconciled", base: result.base, baseSha: result.baseSha, unstack: result.unstack, ...rebaseSuite, ...(adopted.length > 0 && { adopted }), ...left() };
 }
 
-// Ends the open publish run when it is pb's own and idle: no stage running and no pb publish tried, so nothing was pushed.
-// True when it ended one.
-function endPublishRunForConflicts(root) {
-  if (openRunOf(root)?.kind !== "publish") return false;
+// Everything pb unit status does before a full suite: the base taken in when nothing stands in the way, the unit's commits
+// remapped, conflicts handed on. { done } when no suite follows (the base current, or taken in inside a code run, with
+// inCodeRun set), else what the suite step needs.
+function reconcileBeforeSuite(root, unitBefore) {
+  const gitConfig = loadGitConfigOrRefuse(root);
+  const result0 = rebasedWhenItCan(root, unitBefore, gitConfig, baseStatusFor(root, unitBefore, gitConfig));
+  // A merge that left conflicts marked recorded them in unit.json: carry that record on.
+  const unit = { ...unitBefore, ...(readUnitOrRefuse(root).mergeConflicts ? { mergeConflicts: readUnitOrRefuse(root).mergeConflicts } : {}) };
+  const marked = conflictFilesLeft(root, unit);
+  // Conflicts pb cannot resolve hand off to the task that does: pb's own idle publish run, or a code run with no commit
+  // of its task's own, ends first (auto-route.mjs conflictRoute), so the next step is that task, never a wait on the
+  // human. Read after the run ends.
+  const left = () => {
+    if (marked.length === 0) return {};
+    const ended = endRunForConflicts(root);
+    return { conflictsLeft: marked, next: conflictMendAction(root, readUnitOrRefuse(root)), ...(ended === "publish" ? { publishRunEnded: true } : ended === "code" ? { codeRunEnded: true } : {}) };
+  };
+  refuseRebaseNeeded(unit, result0);
+  if (result0.status === "current") {
+    const adopted = adoptHumanCommits(root, unit);
+    return { done: { ok: true, status: "current", base: unit.base, baseSha: unit.baseSha, ...(adopted.length > 0 && { adopted }), ...left() } };
+  }
+  const result = result0.fixRebased ? { ...result0, baseSha: rebasedPrHead(root, unit, result0.fixBase) } : result0;
+  const { unit: unitAfterRemap, adopted } = unit.tasks.length > 0 ? remappedUnit(root, unit, result, gitConfig) : { unit, adopted: [] };
+  if (inCodeRun(root)) {
+    writeJsonAtomic(unitPathOf(root), reconciledUnit(unitAfterRemap, result));
+    return { inCodeRun: true, done: { ok: true, status: "reconciled", base: result.base, baseSha: result.baseSha, unstack: result.unstack, ...(adopted.length > 0 && { adopted }), ...left() } };
+  }
+  return { unit, result, unitAfterRemap, adopted, marked, left };
+}
+
+// Ends the open run when conflicts need their own task first: pb's own idle publish run (no stage running and no pb publish
+// tried, so nothing was pushed), or a code run whose task has no commit of its own (nothing of it is lost; it comes back
+// after the task that resolves them). The kind of run it ended, or null.
+function endRunForConflicts(root) {
+  const kind = openRunOf(root)?.kind;
+  if (kind !== "publish" && kind !== "code") return null;
   const ledger = readLedger(ledgerPathOf(root));
-  if (isStageActive(ledger) || (ledger.retries?.publish?.used ?? 0) > 0) return false;
-  endIdlePublishRun(root);
-  return true;
+  if (isStageActive(ledger)) return null;
+  if (kind === "publish") {
+    if ((ledger.retries?.publish?.used ?? 0) > 0) return null;
+    endIdlePublishRun(root);
+    return kind;
+  }
+  if (baseHold(runForBase(ledger)) !== null) return null;
+  keepRun(join(root, ".pairingbuddy", "run"), { endedBecause: "the base's conflicts need the task that resolves them first" });
+  rmSync(taskDirOf(root), { recursive: true, force: true });
+  return kind;
+}
+
+// A code run (not a publish or refresh run) is open.
+const inCodeRun = (root) => openRunOf(root)?.kind === "code";
+
+// Why the open run keeps the unit's branch where it is (auto-route.mjs baseHold), or null with no run or none holding it.
+function baseHoldOf(root) {
+  return existsSync(ledgerPathOf(root)) ? baseHold(runForBase(readLedger(ledgerPathOf(root)))) : null;
+}
+
+// The task's baseline run again at the new HEAD after a take-in, as pb test --baseline records it; null when intake has
+// not recorded one yet (it then runs on the new base by itself).
+async function baselineAgain(root) {
+  const path = ledgerPathOf(root);
+  const { configHash, stage, tests } = readLedger(path);
+  if (tests?.baseline === undefined) return null;
+  const config = readTestConfig(root, configHash);
+  const run = { ...(await settledSuiteRecord(fullSuitePlans(config, root), root, stage)), ...lintNote(config, root), head: headOf(root) };
+  updateLedger(path, (ledger) => ({ ...ledger, tests: { ...ledger.tests, baseline: run } }));
+  return run;
 }
 
 // With no run open, the commits past the base the unit has not recorded were made by a human between runs: they join the
@@ -4679,14 +4748,15 @@ function adoptHumanCommits(root, unit) {
   return adopted;
 }
 
-// Rebases the open unit's branch onto its moved base, then reconciles as pb unit status does. Refused while a run is open,
-// on a dirty tree, or off the unit's branch; a rebase that stops on a conflict is aborted, so the branch is as it was.
+// Rebases the open unit's branch onto its moved base, then reconciles as pb unit status does. Refused while the open run
+// holds the branch (a stage running, or a task with commits of its own: auto-route.mjs baseHold), on a dirty tree, or off
+// the unit's branch; a rebase that stops on a conflict is merged in with the conflicts left marked.
 // Pushing the rebased branch, when it was pushed before, stays the human's.
 async function unitRebase() {
   const root = toplevel();
   const unit = readUnitOrRefuse(root);
-  const open = branchHoldingRun(root);
-  if (open !== null) throw new Refusal(`a ${open.kind} run is open, so the unit's branch stays where it is. Nothing was touched: finish the run first`);
+  const hold = baseHoldOf(root);
+  if (hold !== null) throw new Refusal(hold);
   const branch = currentBranch(root);
   if (branch !== unit.branch) throw new Refusal(`HEAD is on ${branch ?? "a detached HEAD"}, not the unit's branch ${unit.branch}. Nothing was touched`);
   const dirty = remainingFiles(root);
@@ -4697,12 +4767,12 @@ async function unitRebase() {
   return unitStatus();
 }
 
-// A moved or merged base is rebased onto at once when nothing stands in the way: no run open, HEAD on the unit's branch
-// and a clean tree. Teams merge to the base all the time, so this is routine, not a human step. Otherwise the result
+// A moved or merged base is rebased onto at once when nothing stands in the way: no run holding the branch (a code run
+// whose task has no commit yet holds none: base first), HEAD on the unit's branch and a clean tree. Teams merge to the base all the time, so this is routine, not a human step. Otherwise the result
 // passes through and pb unit status refuses with the recipe.
 function rebasedWhenItCan(root, unit, gitConfig, result) {
   if (result.status !== "moved" && result.status !== "merged") return result;
-  if (branchHoldingRun(root) !== null || currentBranch(root) !== unit.branch || remainingFiles(root).length > 0) return result;
+  if (baseHoldOf(root) !== null || currentBranch(root) !== unit.branch || remainingFiles(root).length > 0) return result;
   rebaseOntoBase(root, unit, gitConfig, result);
   return baseStatusFor(root, unit, gitConfig);
 }
@@ -5048,6 +5118,9 @@ function unitSwitch(args) {
   const setAside = existsSync(unitPathOf(root)) ? parkOpenUnit(root).parked : null;
   const back = unparkRun(root, id);
   runGit(root, ["switch", "-q", back.branch], { context: `the unit's run is back in place but its branch ${back.branch} is not checked out; check it out, then run ${pbCommand("status --action")}` });
+  // Base first: the base may have moved while the unit was parked. With the remote's tips read, pb status --action names
+  // the take-in before the unit's next stage while its task has no commit, and pb run open takes it in.
+  fetchedQuietly(root, loadGitConfigOrRefuse(root).remote);
   if (existsSync(ledgerPathOf(root))) {
     // A G:publish question nobody answered is stale once the unit moved: gate eval asks again with what stands now.
     updateLedger(ledgerPathOf(root), (ledger) => (ledger.needsHuman?.gate === PUBLISH_GATE ? { ...ledger, needsHuman: null } : ledger));
