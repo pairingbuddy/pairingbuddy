@@ -1,4 +1,4 @@
-// Scenario: architecture-lens-map, fix-loop-models, attempt-cap-set-aside, rollback-without-commit, misalignment-corpus (plan-architecture). architecture-lenses-match-map, architecture-bias-and-synth-at-opus and architecture-stage-uses-lens-attack are built; the others are still placeholders, RED until built.
+// Scenario: architecture-lens-map, fix-loop-models, attempt-cap-set-aside, rollback-without-commit, misalignment-corpus (plan-architecture). architecture-lenses-match-map, architecture-bias-and-synth-at-opus and architecture-stage-uses-lens-attack, architecture-fix-producer-sonnet and architecture-course-checker-opus are built; the others are still placeholders, RED until built.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
@@ -75,8 +75,25 @@ test("architecture-fix-producer-sonnet", async () => {
   assert.deepEqual(modelsOfLabel(calls, FIX_LABEL), ["sonnet"], "one fix pass for the surviving finding, the producer at sonnet");
 });
 
-test("architecture-course-checker-opus", () => {
-  notImplemented("architecture-course-checker-opus");
+test("architecture-course-checker-opus", async () => {
+  const CHECKER_LABEL = buildLabel({ stage: "plan-architecture", phase: null, role: "course-checker", item: "g1", round: fixAttemptRound(1) });
+  const finding = { rule: "simplicity-rule-1", severity: "medium", kind: "fix-here", title: "simplicity issue", claim: "the design has one layer too many", where: "architecture.json:simplicity.1" };
+  const lensOf = (prompt) => JSON.parse(blockOf(prompt, "lens"));
+  const findingIdOf = (prompt) => /^Finding id: (.+)$/m.exec(prompt)[1];
+  const survivingFinding = async (prompt, opts) => {
+    if (opts.agentType === "pairingbuddy:lens") {
+      const findings = lensOf(prompt) === "simplicity" ? [finding] : [];
+      return { findings };
+    }
+    if (opts.agentType === "pairingbuddy:refuter" && opts.label !== BIAS_LABEL) {
+      return { finding_id: findingIdOf(prompt), verdict: "survives", reason: "the attack failed", ambiguity: null, not_checked: null };
+    }
+    return standIn(prompt, opts);
+  };
+
+  const { calls } = await runScript(STAGE, { args: ARGS, agent: survivingFinding });
+
+  assert.deepEqual(modelsOfLabel(calls, CHECKER_LABEL), ["opus"], "one course check for the fix group, the checker at opus");
 });
 
 test("architecture-past-cap-sets-aside", () => {
