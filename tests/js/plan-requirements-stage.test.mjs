@@ -171,9 +171,15 @@ test("requirements-bad-verdict-rollback-artifact", async () => {
 });
 
 test("requirements-misalignment-gets-corpus", async () => {
-  const { calls } = await runScript(STAGE, { args: ARGS, agent: standIn });
+  const SNAPSHOT_CORPUS = ["CLAUDE.md", "ARCHITECTURE.md", "docs/with \"quote\".md"];
+  const snapshotReplies = { ...REPLIES, "pairingbuddy:runner": { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, paths: SNAPSHOT_CORPUS }) } };
+  const snapshotAgent = async (_prompt, { agentType }) => snapshotReplies[agentType] ?? {};
 
-  const misalignment = calls.find(({ prompt, opts }) => opts.agentType === "pairingbuddy:lens" && JSON.parse(blockOf(prompt, "lens")) === "corpus-misalignment");
-  const corpusLines = blockOf(misalignment.prompt, "corpus").split("\n").map((line) => JSON.parse(line));
-  assert.deepEqual(corpusLines, CORPUS, "the corpus-misalignment lens prompt lists the corpus paths the stage snapshotted");
+  const { calls } = await runScript(STAGE, { args: ARGS, agent: snapshotAgent });
+
+  const misalignmentIndex = calls.findIndex(({ prompt, opts }) => opts.agentType === "pairingbuddy:lens" && JSON.parse(blockOf(prompt, "lens")) === "corpus-misalignment");
+  const snapshotIndex = calls.findIndex(({ opts }) => opts.agentType === "pairingbuddy:runner");
+  assert.ok(snapshotIndex >= 0 && snapshotIndex < misalignmentIndex, "the snapshot is read before the corpus-misalignment lens spawns");
+  const corpusLines = blockOf(calls[misalignmentIndex].prompt, "corpus").split("\n").map((line) => JSON.parse(line));
+  assert.deepEqual(corpusLines, SNAPSHOT_CORPUS, "the corpus-misalignment lens prompt lists every corpus path the snapshot returned, in order");
 });
