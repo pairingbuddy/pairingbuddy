@@ -5,10 +5,11 @@ import "./isolated-tmpdir.mjs";
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
 import { execFileSync } from "./pb-in-process.mjs";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { env, makeRepo, pbWithEnv } from "./cli-repo-fixture.mjs";
+import { updateLedger } from "../../shared-node/ledger.mjs";
 import { installGhShim, viewEnv } from "./gh-shim-fixture.mjs";
 import { pbJson } from "./pb-json.mjs";
 
@@ -29,7 +30,8 @@ const onMain = (repo, content) => {
 const outputOf = (result) => result.stderr + result.stdout;
 
 // recordedBase "pr-head" keeps the PR head as baseSha; "merge" names the earlier base merge itself, as an older pb wrote it.
-function unitWithUnrecordedBaseMerge({ recordedBase }) {
+// publishRun opens the unit's publish run before the base moves again, as the Stop hook does once the unit's task ended.
+function unitWithUnrecordedBaseMerge({ recordedBase, publishRun = false }) {
   const repo = makeRepo({ openTask: false, remote: true });
   git(repo, "switch", "-q", "main");
   write(repo, "shared.txt", "base\n", "add shared.txt");
@@ -56,6 +58,10 @@ function unitWithUnrecordedBaseMerge({ recordedBase }) {
   const { baseMerges: _dropped, ...rest } = unit;
   writeFileSync(unitFile, `${JSON.stringify({ ...rest, baseSha: recordedBase === "merge" ? earlierMerge : prHead, commits: [placeholder, done], tasks: [task] }, null, 2)}\n`);
 
+  if (publishRun) {
+    const opened = run("run", "open", "--kind", "publish");
+    assert.equal(opened.code, 0, outputOf(opened));
+  }
   // The base moves again, with a change that conflicts with the placeholder's resolution.
   const newBase = onMain(repo, "main two\n");
   return { repo, run, unitFile, prHead, earlierMerge, placeholder, done, newBase };
@@ -115,5 +121,54 @@ describe("a fix unit that merged its base before", () => {
     const unit = JSON.parse(readFileSync(unitFile, "utf8"));
     assert.equal(unit.fixBase, newBase);
     assert.deepEqual(unit.commits.slice(0, 2), [placeholder, done]);
+  });
+
+  test("with its publish run open, the conflicting base is taken in, pb ends that run itself and hands out the resolving task", () => {
+    const { repo, run } = unitWithUnrecordedBaseMerge({ recordedBase: "merge", publishRun: true });
+    const before = pbJson(run("status", "--action").stdout).action;
+    assert.match(before, /unit status/, before);
+    assert.ok(!before.includes("pb.mjs publish"), before);
+
+    const status = run("unit", "status");
+    const action = pbJson(run("status", "--action").stdout).action;
+
+    assert.equal(status.code, 0, outputOf(status));
+    assert.ok(!existsSync(join(repo.dir, ".pairingbuddy", "run", "task")), "the publish run was ended");
+    assert.match(pbJson(status.stdout).next, /run open --kind code/);
+    assert.match(action, /run open --kind code[\s\S]*shared\.txt|shared\.txt[\s\S]*run open --kind code/, action);
+    assert.ok(!/human decides|--kind publish/.test(action), action);
+  });
+
+  test("a publish run that finds the markers already there is ended by pb unit status, never left to the human", () => {
+    const { repo, run, unitFile } = unitWithUnrecordedBaseMerge({ recordedBase: "merge", publishRun: true });
+    assert.throws(() => git(repo, "merge", "-q", "--no-edit", "origin/main"), "the merge conflicts");
+    git(repo, "add", "shared.txt");
+    git(repo, "commit", "-q", "--no-verify", "-m", "merge left marked");
+    const unit = JSON.parse(readFileSync(unitFile, "utf8"));
+    const merge = { sha: git(repo, "rev-parse", "HEAD"), target: "origin/main", files: ["shared.txt"] };
+    writeFileSync(unitFile, JSON.stringify({ ...unit, mergeConflicts: [...unit.mergeConflicts, merge] }));
+
+    const before = pbJson(run("status", "--action").stdout).action;
+    const status = run("unit", "status");
+    const after = pbJson(run("status", "--action").stdout).action;
+
+    assert.match(before, /unit status/, before);
+    assert.ok(!/human decides/.test(before), before);
+    assert.equal(status.code, 0, outputOf(status));
+    assert.ok(!existsSync(join(repo.dir, ".pairingbuddy", "run", "task")), "the publish run was ended");
+    assert.match(after, /run open --kind code/, after);
+  });
+
+  test("a publish run waiting at G:publish names the base take-in first, never the publish question", () => {
+    const { repo, run } = unitWithUnrecordedBaseMerge({ recordedBase: "merge", publishRun: true });
+    updateLedger(join(repo.dir, ".pairingbuddy", "run", "task", "ledger.json"), (ledger) => ({ ...ledger, needsHuman: { gate: "G:publish", reason: "publish the unit?", seq: 1 } }));
+
+    const action = pbJson(run("status", "--action").stdout).action;
+    const auto = pbJson(pbWithEnv(repo, { PAIRINGBUDDY_GATE_POLICY: "auto" }, "status", "--action").stdout);
+
+    assert.match(action, /unit status/, action);
+    assert.ok(!action.includes("G:publish") && !action.includes("publish the unit"), action);
+    assert.match(auto.action, /unit status/, `under auto the take-in is the step, and the unit is not set aside: ${JSON.stringify(auto)}`);
+    assert.ok(!auto.humanHolds, JSON.stringify(auto));
   });
 });

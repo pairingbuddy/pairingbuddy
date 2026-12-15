@@ -16,7 +16,7 @@ import { FINISH_VERBS, refusedAction, standingRefusal } from "./refused-verb.mjs
 import { CRASH_FILE, crashAction, withCrash } from "./crash.mjs";
 import { unitStatusRunning } from "./unit-status-mark.mjs";
 import { unitReadyToPublish } from "./next-unit.mjs";
-import { conflictMendAction, unitEndRoute } from "./unit-end.mjs";
+import { baseTakeInMoves, baseTakeInRoute, conflictMendAction, unitEndRoute } from "./unit-end.mjs";
 import { parkingAction } from "./park-route.mjs";
 import { AUTO_CLEARS, STAGE_SILENT_MS, autoDecide, forcedPark, holdFrom, isSelfFault, isWeighed, pausedOver } from "./auto-route.mjs";
 import { loopHold } from "./auto-loop.mjs";
@@ -107,6 +107,10 @@ export function nextAction(contract, ledger, root, pluginRoot) {
   if (answered !== undefined) return `The human answered ${answered.answer} at ${plainGate(answered.name)}. Only they can go on: ask them to type ${humanCommand(root, `approve ${answered.name}`)}`;
   if (ledger.stop !== null) return `The run has stopped: ${stopCause(ledger.stop)} Nothing skips a stop, so report ${pbCommand("status")} to the human and go no further. Do not try to fix pb or start an agent to fix it: a stop pb names is for the human, so report it and wait. Only if they say to go on, ${pbCommand("stage fail")} clears it.`;
   if (isStageActive(ledger)) return activeAction(ledger, root, pluginRoot);
+  if (isPublishRun(ledger) && (ledger.needsHuman === null || !waitsOnHuman(ledger, root))) {
+    const takeIn = baseTakeInRoute(root);
+    if (takeIn !== null) return takeIn;
+  }
   if (ledger.needsHuman?.gate === CONFIG_GATE) return `The run is waiting on the human: ${CONFIG_WAIT_LINE}. ${askHuman(root, CONFIG_GATE, ledger.needsHuman.question, humanCommand(root, TYPED_FALLBACKS[CONFIG_GATE]))}`;
   if (ledger.needsHuman !== null) {
     const { gate, reason } = ledger.needsHuman;
@@ -250,7 +254,7 @@ function holdOf(contract, ledger, root, pluginRoot) {
     goOnGate: ledger.needsHuman?.wait === GO_ON_WAIT ? plainGate(ledger.needsHuman.gate) : null,
     answered: answered === undefined ? undefined : { answer: answered.answer, gate: plainGate(answered.name) },
     held: ledger.stop === null ? null : { code: ledger.stop.code, text: ledger.stop.why ?? ledger.stop.reason },
-    needsHuman: ledger.needsHuman === null ? null : { gate: plainGate(ledger.needsHuman.gate), reason: ledger.needsHuman.reason },
+    needsHuman: !waitsOnHuman(ledger, root) ? null : { gate: plainGate(ledger.needsHuman.gate), reason: ledger.needsHuman.reason },
     humanLine: humanLineAction(ledger, root) !== undefined,
     refusal: () => repeatedRefusal(nextAction(contract, ledger, root, pluginRoot), root),
   });
@@ -313,8 +317,11 @@ function waitAction(root, why) {
   return `Nothing can go on without the human: ${why}.${others} Nothing was pushed. Tell the human in plain words to type /pb-questions to answer, then end the turn.`;
 }
 
+// A publish run's wait at G:publish yields to the base take-in (or its conflicts) pb itself does first: no human holds it.
+const waitsOnHuman = (ledger, root) => ledger.needsHuman !== null && !(isPublishRun(ledger) && ledger.needsHuman.gate === PUBLISH_GATE && baseTakeInMoves(root));
+
 const humanHolds = (contract, ledger, root) =>
-  ledger.stop !== null || ledger.needsHuman !== null || answeredGate(gatesFor(contract, ledger.taskType), ledger) !== undefined || humanLineAction(ledger, root) !== undefined;
+  ledger.stop !== null || waitsOnHuman(ledger, root) || answeredGate(gatesFor(contract, ledger.taskType), ledger) !== undefined || humanLineAction(ledger, root) !== undefined;
 
 function readJsonOr(path, fallback) {
   try {

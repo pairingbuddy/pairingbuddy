@@ -13,7 +13,7 @@ import { parsePlan, planStep, stepPastHuman } from "./plan.mjs";
 import { dependencyChainOf } from "./stack.mjs";
 import { isStageActive } from "./stages.mjs";
 import { unitPlanTasks } from "./next-unit.mjs";
-import { CONFLICT_TASKS, conflictsPastTasks } from "./unit-end.mjs";
+import { CONFLICT_TASKS, baseTakeInMoves, conflictsPastTasks, tasksForConflicts } from "./unit-end.mjs";
 import { pbCommand } from "./verbs.mjs";
 
 const jsonOr = (path, fallback) => {
@@ -85,9 +85,11 @@ export function parkingFacts(root, ledger, forced = null) {
   if (entries.length === 0 && unitFile === null) return null;
   const plan = unitFile?.plan ?? entries.at(-1)?.plan;
   const { units, problems: planProblems } = planRead(root, plan);
-  const waited = unitFile === null && ledger === null ? null : waitOf(ledger, unitFile, units, unitFile === null ? null : forced);
+  const waitedAsIs = unitFile === null && ledger === null ? null : waitOf(ledger, unitFile, units, unitFile === null ? null : forced);
+  // A publish run with its base to take in, or that base's conflicts to resolve, waits on nobody: pb's own step comes first.
+  const waited = waitedAsIs?.kind === "publish" && baseTakeInMoves(root) ? { busy: true } : waitedAsIs;
   // Conflicts a base merge left marked, still there after the tasks that tried them, are the human's decision.
-  const unresolved = waited !== null && waited.busy !== true && unitFile !== null && conflictsPastTasks(root, unitFile, unitPlanTasks(root, unitFile)).length > 0;
+  const unresolved = waited !== null && waited.busy !== true && unitFile !== null && conflictsPastTasks(root, unitFile, tasksForConflicts(root, unitFile)).length > 0;
   const wait = unresolved ? { kind: "decision", why: `its base merge left conflicts marked that ${CONFLICT_TASKS} tasks could not resolve` } : waited;
   // A decision on a unit whose last task ended green, with nothing after it, holds up none of its dependants.
   const green = wait?.kind === "decision" && unitFile !== null && greenAtLastTask(root, unitFile, ledger);

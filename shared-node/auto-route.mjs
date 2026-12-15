@@ -78,6 +78,16 @@ export const HOLD_ROUTES = {
   paused: HARD,
 };
 
+// How many tasks try to resolve one base merge's conflicts before the unit is set aside.
+export const CONFLICT_TASKS = 2;
+// The route for conflict markers a run cannot resolve itself: the task that resolves them, never a wait on the human until
+// CONFLICT_TASKS tasks tried. pb plan next adds it (and ends a publish run); with no plan, pb unit status ends pb's own
+// publish run, and with no run open the session opens a code run for it.
+export function conflictRoute({ inPublishRun, hasPlan, tried }) {
+  if (tried >= CONFLICT_TASKS) return { do: PARK };
+  if (hasPlan) return { do: "plan-next" };
+  return { do: inPublishRun ? "unit-status" : "code-run" };
+}
 export const HOLD_KINDS = ["stop", ...Object.keys(HOLD_ROUTES)];
 
 export const routeOf = (hold) => (hold.kind === "stop" ? (STOP_ROUTES[hold.code] ?? PARK) : (HOLD_ROUTES[hold.kind] ?? PARK));
