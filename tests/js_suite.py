@@ -291,6 +291,8 @@ JS_TEST_FILES = [
     "tests/js/unit-fix-base-merge.test.mjs",
     "tests/js/conflict-publish-hold.test.mjs",
     "tests/js/conflict-route.test.mjs",
+    "tests/js/base-first.test.mjs",
+    "tests/js/base-first-cli.test.mjs",
     "tests/js/unit-status.test.mjs",
     "tests/js/rebase-map.test.mjs",
     "tests/js/stacking-branches-skill.test.mjs",

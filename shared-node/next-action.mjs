@@ -16,7 +16,7 @@ import { FINISH_VERBS, refusedAction, standingRefusal } from "./refused-verb.mjs
 import { CRASH_FILE, crashAction, withCrash } from "./crash.mjs";
 import { unitStatusRunning } from "./unit-status-mark.mjs";
 import { unitReadyToPublish } from "./next-unit.mjs";
-import { baseTakeInMoves, baseTakeInRoute, conflictMendAction, unitEndRoute } from "./unit-end.mjs";
+import { baseFirstRoute, baseTakeInMoves, baseTakeInRoute, conflictMendAction, unitEndRoute } from "./unit-end.mjs";
 import { parkingAction } from "./park-route.mjs";
 import { AUTO_CLEARS, STAGE_SILENT_MS, autoDecide, forcedPark, holdFrom, isSelfFault, isWeighed, pausedOver } from "./auto-route.mjs";
 import { loopHold } from "./auto-loop.mjs";
@@ -120,6 +120,11 @@ export function nextAction(contract, ledger, root, pluginRoot) {
   if (isPublishRun(ledger)) {
     const route = unitEndRoute(root, ledger);
     if (route !== null) return route;
+  }
+  // Base first: a moved base comes in before the task's first commit, so no stage builds on old code.
+  if (finishVerb === null) {
+    const takeIn = baseFirstRoute(root, ledger);
+    if (takeIn !== null) return takeIn;
   }
   const gate = blockingGate(gates, ledger);
   if (gate !== undefined) return `Gate ${gate.name} is due. Run ${pbCommand("gate eval")}.`;

@@ -7,7 +7,8 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { CONFLICT_TASKS, PARK, conflictRoute } from "./auto-route.mjs";
+import { CONFLICT_TASKS, PARK, conflictRoute, takesBaseFirst } from "./auto-route.mjs";
+import { remainingFiles } from "./checkpoint.mjs";
 import { conflictPublishHold, publishVoidReason } from "./gates.mjs";
 import { unitPlanStep, unitPlanTasks } from "./next-unit.mjs";
 import { answeredQuestions } from "./questions.mjs";
@@ -226,6 +227,31 @@ export function baseTakeInRoute(root) {
   if (unit === null) return null;
   if (baseMoved(root, unit)) return `The unit's base ${unit.base} has moved on since the unit last took it in, so the unit is not ready to publish. Run ${pbCommand("unit status")}: it brings the base in when nothing stands in the way, runs the full suite and records it. Then run ${pbCommand("status --action")} again.`;
   return conflictMendAction(root, unit, { inPublishRun: true });
+}
+
+// The open run as the base-first rule reads it (auto-route.mjs baseHold), from its ledger; null with no ledger.
+export const runForBase = (ledger) => (ledger === null || ledger === undefined ? null : {
+  kind: ledger.kind,
+  stageActive: ledger.stage?.status === "active",
+  stageName: ledger.stage?.name ?? "",
+  commits: Array.isArray(ledger.commits) ? ledger.commits.length : 0,
+});
+
+// Base first: in a code run whose task has no commit of its own yet, a moved base comes in before the next stage, so the
+// task never builds and runs its suites on old code (live, 2026-12-15: hours per review on a branch far behind its base).
+// Null when nothing is to take in.
+export function baseFirstRoute(root, ledger) {
+  const unit = openUnitOf(root);
+  if (unit === null) return null;
+  const clean = () => {
+    try {
+      return remainingFiles(root).length === 0;
+    } catch {
+      return false;
+    }
+  };
+  if (!takesBaseFirst({ run: runForBase(ledger), baseMoved: () => baseMoved(root, unit), treeClean: clean })) return null;
+  return `The unit's base ${unit.base} has moved on since the unit last took it in, and this task has no commit of its own yet, so pb takes the base in before the next stage: the task then builds and runs its suites on the base as it is now. Run ${pbCommand("unit status")}: it brings the base in (any conflicts are left marked for a task that resolves them). Then run ${pbCommand("status --action")} again.`;
 }
 
 const planNextOf = (unit) => (typeof unit?.plan === "string" && unit.plan !== "" ? pbCommand(`plan next ${unit.plan}`) : null);
