@@ -30,7 +30,7 @@ import { keptByMerge, remapCommits } from "../shared-node/rebase-map.mjs";
 import { UnitRefused, newTaskRecord, newUnit, renderBranch } from "../shared-node/unit.mjs";
 import { openedFromReview, reworkCapRefusal, reworkRefused } from "../shared-node/rework-cap.mjs";
 import { questionCounts } from "../shared-node/needs-you.mjs";
-import { QuestionRefused, addQuestions, taskTitle, answeredQuestions, askedAgain, likelySettledQuestions, markLikelySettled, openQuestions, repeatCandidates } from "../shared-node/questions.mjs";
+import { QuestionRefused, addQuestions, taskTitle, answeredQuestions, handledQuestions, askedAgain, likelySettledQuestions, markLikelySettled, openQuestions, repeatCandidates } from "../shared-node/questions.mjs";
 import { SPIKE_SETUP_FILE, UnitConfigRefused, abandonRun, planQuestionsPathOf, readPlanQuestions, acceptConfigInUnit, pinGitConfigInUnit, answerQuestionInUnit, clearQuestionsInUnit, closeLikelySettledInUnit, reopenApprovedDoubts, settleQuestionInUnit, closeUnit, deferQuestionsInUnit, queueAtGate, takePlanQuestions, endRun, keepRun, KEPT_RUNS, keptAcceptedConfigHash, unitIsOpen } from "../shared-node/unit-files.mjs";
 import { OUTPUT_MAX_BUFFER } from "../shared-node/output-buffer.mjs";
 import { CHANGED_FILE, CORPUS_FILE, GIT_ENV, SUBJECT_DIFF_FILE, SUBJECT_PIECES_DIR, buildCorpus, changedArgv, namedFiles, nearestFiles, parseChanged, parseTracked, piecePath, repoRelative, cycleBaseOf, reviewBaseOf, subjectDiffArgv, subjectIndex, subjectPieces, subjectStatArgv, trackedFilesArgv } from "../shared-node/snapshot.mjs";
@@ -52,7 +52,7 @@ import { CRASH_FILE } from "../shared-node/crash.mjs";
 import { KEY_TOKEN, buildKey, parseKey } from "../shared-node/keys.mjs";
 import { carriedTests, closedTestsPutBack, isClosedCycle, recheckRoutes } from "../shared-node/build-pass.mjs";
 import { LOOP_FILE, noteTold } from "../shared-node/auto-loop.mjs";
-import { baseHold, conflictRunStep, conflictsFirst, pausedOver, retryLater, takeBaseHold, takeInWay } from "../shared-node/auto-route.mjs";
+import { conflictRunStep, pausedOver, retryLater, takeBaseHold, takeInStep, takeInWay } from "../shared-node/auto-route.mjs";
 import { clearPause, readPause, writePause } from "../shared-node/pause.mjs";
 import { autoParkInfo, runStatus, statusText, actionFor, readRun, seenRun } from "../shared-node/next-action.mjs";
 import { plainName, stageRun } from "../shared-node/plain-names.mjs";
@@ -698,7 +698,7 @@ function publishQuestions(root) {
   if (!unitIsOpen(root)) return {};
   const doubts = unitQuestionDoubts(root);
   const unit = readUnit(root);
-  const handled = (unit.questions ?? []).filter(({ answer }) => typeof answer === "string").map(({ task, ambiguity, answer, answeredBy }) => ({ task, ambiguity, answer, ...(answeredBy === "pb" ? { answeredBy } : {}) }));
+  const handled = handledQuestions(unit);
   const settled = likelySettledQuestions(unit).filter(({ gate }) => gate !== "plan").length;
   const accepted = Array.isArray(unit.acceptedFindings) ? unit.acceptedFindings.map(({ task, finding, note }) => ({ task, finding, note })) : [];
   const notes = Array.isArray(unit.openNotes) ? unit.openNotes.map(({ task, note }) => ({ task, note })) : [];
@@ -4769,7 +4769,11 @@ function reconcileBeforeSuite(root, unitBefore) {
   // Conflicts an earlier merge left marked are mended before any base comes in on top of them (auto-route.mjs conflictsFirst).
   const before = conflictFilesLeft(root, unitBefore);
   const status0 = baseStatusFor(root, unitBefore, gitConfig);
-  const result0 = before.length > 0 ? status0 : rebasedWhenItCan(root, unitBefore, gitConfig, status0);
+  // The one take-in rule (auto-route.mjs takeInStep): a base that cannot come in now is held, never a refusal naming a verb
+  // that refuses in turn.
+  const step0 = takeInStepOf(root, unitBefore, gitConfig, status0, before);
+  if (step0.do === "take-in") rebaseOntoBase(root, unitBefore, gitConfig, status0);
+  const result0 = step0.do === "take-in" ? baseStatusFor(root, unitBefore, gitConfig) : status0;
   // A merge that left conflicts marked recorded them in unit.json: carry that record on.
   const unit = { ...unitBefore, ...(readUnitOrRefuse(root).mergeConflicts ? { mergeConflicts: readUnitOrRefuse(root).mergeConflicts } : {}) };
   const marked = conflictFilesLeft(root, unit);
@@ -4781,8 +4785,8 @@ function reconcileBeforeSuite(root, unitBefore) {
     const ended = endRunForConflicts(root, marked, before.length === 0);
     return { conflictsLeft: marked, next: conflictMendAction(root, readUnitOrRefuse(root)), ...(ended === "publish" ? { publishRunEnded: true } : ended === "code" ? { codeRunEnded: true } : {}) };
   };
-  if (before.length > 0 && (result0.status === "moved" || result0.status === "merged")) {
-    return { done: { ok: true, status: "held", base: unit.base, baseSha: unit.baseSha, held: conflictsFirst(before), ...left() } };
+  if (step0.do === "held") {
+    return { done: { ok: true, status: "held", base: unit.base, baseSha: unit.baseSha, held: step0.why, next: step0.next, ...left() } };
   }
   refuseRebaseNeeded(unit, result0);
   if (result0.status === "current") {
@@ -4842,12 +4846,6 @@ function commitMend(root, unit) {
 
 // A code run (not a publish or refresh run) is open.
 const inCodeRun = (root) => openRunOf(root)?.kind === "code";
-
-// Why the open run keeps the unit's branch where it is (auto-route.mjs baseHold), or null with no run or none holding it.
-// way: how the base comes in (takeInWayOf); a merge rewrites no commit, so only a running stage holds it.
-function baseHoldOf(root, way = "rebase") {
-  return existsSync(ledgerPathOf(root)) ? baseHold(runForBase(readLedger(ledgerPathOf(root))), { way }) : null;
-}
 
 // How a moved base comes into the unit's branch (auto-route.mjs takeInWay): by a merge once the branch was pushed (it has a
 // pull request, is a fix of one, or its remote branch exists) or holds a base merge, never a rebase; else by a rebase.
@@ -4918,33 +4916,38 @@ function adoptHumanCommits(root, unit) {
 }
 
 // Rebases the open unit's branch onto its moved base, then reconciles as pb unit status does. A branch that was pushed or
-// holds a base merge takes the base in by a merge instead (auto-route.mjs takeInWay): pb never rewrites pushed history. Refused while the open run
-// holds the branch (a stage running, or a task with commits of its own: auto-route.mjs baseHold), on a dirty tree, or off
-// the unit's branch; a rebase that stops on a conflict is merged in with the conflicts left marked.
+// holds a base merge takes the base in by a merge instead (auto-route.mjs takeInWay): pb never rewrites pushed history. Refused while the take-in
+// is held (auto-route.mjs takeInStep: conflicts left marked, a stage running, or a task with commits of its own; pb unit
+// status then records what it can and says when the base comes in), on a dirty tree, or off the unit's branch; a rebase that stops on a conflict is merged in with the conflicts left marked.
 // Pushing the rebased branch, when it was pushed before, stays the human's.
 async function unitRebase() {
   const root = toplevel();
   const unit = readUnitOrRefuse(root);
-  const hold = baseHoldOf(root, takeInWayOf(root, unit, loadGitConfigOrRefuse(root))) ?? conflictsFirst(conflictFilesLeft(root, unit));
-  if (hold !== null) throw new Refusal(hold);
+  const gitConfig = loadGitConfigOrRefuse(root);
+  const result = baseStatusFor(root, unit, gitConfig);
+  const step = takeInStepOf(root, unit, gitConfig, result, conflictFilesLeft(root, unit));
+  if (step.do === "held") throw new Refusal(step.why);
   const branch = currentBranch(root);
   if (branch !== unit.branch) throw new Refusal(`HEAD is on ${branch ?? "a detached HEAD"}, not the unit's branch ${unit.branch}. Nothing was touched`);
   const dirty = remainingFiles(root);
   if (dirty.length > 0) throw new Refusal(`the tree is dirty, so nothing was rebased. Commit or remove these first: ${dirty.join(", ")}`);
-  const gitConfig = loadGitConfigOrRefuse(root);
-  const result = baseStatusFor(root, unit, gitConfig);
-  if (result.status === "moved" || result.status === "merged") rebaseOntoBase(root, unit, gitConfig, result);
+  if (step.do === "take-in") rebaseOntoBase(root, unit, gitConfig, result);
   return unitStatus();
 }
 
-// A moved or merged base is rebased onto at once when nothing stands in the way: no run holding the branch (a code run
-// whose task has no commit yet holds none: base first), HEAD on the unit's branch and a clean tree. Teams merge to the base all the time, so this is routine, not a human step. Otherwise the result
-// passes through and pb unit status refuses with the recipe.
-function rebasedWhenItCan(root, unit, gitConfig, result) {
-  if (result.status !== "moved" && result.status !== "merged") return result;
-  if (baseHoldOf(root, takeInWayOf(root, unit, gitConfig)) !== null || currentBranch(root) !== unit.branch || remainingFiles(root).length > 0) return result;
-  rebaseOntoBase(root, unit, gitConfig, result);
-  return baseStatusFor(root, unit, gitConfig);
+// The take-in rule (auto-route.mjs takeInStep) on the unit's state: a moved or merged base comes in at once when nothing
+// holds it (no conflicts left marked, no run holding the branch), HEAD is on the unit's branch and the tree is clean.
+// Teams merge to the base all the time, so this is routine, not a human step.
+function takeInStepOf(root, unit, gitConfig, result, marked) {
+  const run = existsSync(ledgerPathOf(root)) ? runForBase(readLedger(ledgerPathOf(root))) : null;
+  return takeInStep({
+    moved: result.status === "moved" || result.status === "merged",
+    run,
+    way: takeInWayOf(root, unit, gitConfig),
+    marked,
+    onBranch: currentBranch(root) === unit.branch,
+    clean: remainingFiles(root).length === 0,
+  });
 }
 
 // git rebase --onto the base's remote tip; a branch that has already merged its base is brought up by another merge, since
