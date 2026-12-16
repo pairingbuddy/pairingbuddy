@@ -184,8 +184,15 @@ test("architecture-misalignment-gets-corpus", async () => {
   assert.deepEqual(corpusLines, SNAPSHOT_CORPUS, "the corpus-misalignment lens prompt lists every corpus path the snapshot returned, in order");
 });
 
-test("architecture-lens-subject-path", () => {
-  assert.fail("not implemented: architecture-lens-subject-path");
+test("architecture-lens-subject-path", async () => {
+  const { calls } = await runScript(STAGE, { args: ARGS, agent: standIn });
+
+  const lensCalls = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:lens");
+  assert.ok(lensCalls.length > 0, "the stage spawns lens calls");
+  for (const { prompt } of lensCalls) {
+    assert.ok(prompt.includes(".pairingbuddy/plan/plan-architecture.json"), "each lens call names the file the producer writes as the subject");
+    assert.ok(!prompt.includes(".pairingbuddy/plan/architecture.json"), "no lens call names the short architecture.json");
+  }
 });
 
 test("architecture-fix-and-rollback-path", () => {
