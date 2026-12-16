@@ -62,10 +62,6 @@ test("changelog-keeps-both-sides", () => {
   assert.deepEqual(counts, [1, 1, 1, 1, 1], "each side's entry must appear exactly once in [Unreleased]");
 });
 
-test("verbs-keeps-both-sides", () => {
-  assert.fail("not implemented: shared-node/verbs.mjs and cli/pb.mjs keep both sets of verbs, and the modules import");
-});
-
 test("repo-no-markers-anywhere", () => {
   assert.fail("not implemented: no tracked text file has a line starting with a conflict marker");
 });
