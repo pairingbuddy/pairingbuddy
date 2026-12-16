@@ -43,17 +43,22 @@ function designPrompt(step, exploration, pbKey) {
   ].join('\n');
 }
 
+// A run that names no explorations builds one exploration called "main".
+const DEFAULT_EXPLORATIONS = [{ name: 'main' }];
+// Each stage of an exploration runs once, so every key and label is round 1.
+const ROUND = 1;
+
 async function runPipeline(exploration) {
   const results = [];
   for (const step of PIPELINE) {
     phase(step.stage);
-    const pbKey = buildKey({ stage: step.stage, role: step.role, item: exploration.name, round: 1, attempt: args.attempt });
-    const label = buildLabel({ stage: step.stage, phase: null, role: step.role, item: exploration.name, round: 1 });
+    const pbKey = buildKey({ stage: step.stage, role: step.role, item: exploration.name, round: ROUND, attempt: args.attempt });
+    const label = buildLabel({ stage: step.stage, phase: null, role: step.role, item: exploration.name, round: ROUND });
     results.push(await pbAgent(designPrompt(step, exploration, pbKey), { agentType: step.agentType, label, schema: pinnedKey(DESIGN_RESULT_SCHEMA, pbKey) }));
   }
   return { exploration: exploration.name, results };
 }
 
-const explorations = await Promise.all((args.explorations ?? [{ name: 'main' }]).map(runPipeline));
+const explorations = await Promise.all((args.explorations ?? DEFAULT_EXPLORATIONS).map(runPipeline));
 const end = await endStage('design-ux', ['stage finish']);
 return { started: true, explorations, ...endOutcome(end) };
