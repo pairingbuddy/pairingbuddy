@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { runScript } from "./harness.mjs";
+import { buildKey, fixAttemptRound } from "../../shared-node/keys.mjs";
 
 const STAGE = fileURLToPath(new URL("../../workflows/plan-sequence.js", import.meta.url));
 const LENSES = JSON.parse(readFileSync(new URL("../../contracts/lenses.json", import.meta.url), "utf8"));
@@ -35,8 +36,35 @@ test("plan-sequence-caps-refute-one-max-refuters-6", async () => {
   assert.ok(logs.some((message) => message.includes("trimmed 2 finding(s)")), "the findings past the per-lens cap are trimmed and logged");
 });
 
-test("plan-sequence-fix-runs-at-sonnet", () => {
-  assert.fail("not implemented: the sequence-tasks fix call for a confirmed finding carries model sonnet and the plan-sequence fix key");
+test("plan-sequence-fix-runs-at-sonnet", async () => {
+  const fixKey = buildKey({ stage: "plan-sequence", role: "fix", item: "g1", round: fixAttemptRound(1), attempt: 1 });
+  const finding = { rule: "a rule", severity: "medium", kind: "fix-here", claim: "task 3 depends on task 5", where: "task 3" };
+  const keyOf = (prompt) => /^Return pb_key exactly as: (.+)$/m.exec(prompt)[1];
+  const withOneConfirmedFinding = async (prompt, { agentType }) => {
+    if (agentType === "pairingbuddy:lens") {
+      const lens = JSON.parse(/<lens>\n(.*)\n<\/lens>/.exec(prompt)[1]);
+      return { pb_key: keyOf(prompt), ambiguity: null, findings: lens === "ordering" ? [finding] : [] };
+    }
+    if (agentType === "pairingbuddy:refuter") return { pb_key: keyOf(prompt), finding_id: sentIdOf(prompt), verdict: "survives", reason: "it stands", ambiguity: null, not_checked: null };
+    if (agentType === "pairingbuddy:course-checker") return { pb_key: keyOf(prompt), finding_id: "ordering-1", verdict: "better", mistake: "none", what_went_wrong: "" };
+    if (agentType === "pairingbuddy:runner") return prompt.includes("plan check") ? PARSED : OTHER_OK;
+    return {};
+  };
+
+  const { calls } = await runScript(STAGE, { args: ARGS, agent: withOneConfirmedFinding });
+
+  const sequencerCalls = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:sequence-tasks");
+  assert.equal(sequencerCalls.length, 2, "sequence-tasks runs once to write the plan and once to fix the finding");
+  const fix = sequencerCalls[1];
+  assert.ok(fix.prompt.includes(`Return pb_key exactly as: ${fixKey}`), "the fix call carries the plan-sequence fix key");
+  assert.ok(!sequencerCalls[0].prompt.includes(fixKey), "the first sequence-tasks call is not the fix");
+  assert.equal(fix.opts.model, "sonnet", "the fix runs at sonnet");
+  assert.ok(fix.prompt.includes(finding.claim), "the fix is given the finding to resolve");
+  const fixIndex = calls.indexOf(fix);
+  const checkerIndex = calls.findIndex(({ opts }) => opts.agentType === "pairingbuddy:course-checker");
+  const parseAfterFix = calls.findIndex(({ prompt, opts }, i) => i > fixIndex && opts.agentType === "pairingbuddy:runner" && prompt.includes("plan check"));
+  assert.ok(parseAfterFix > fixIndex, "the sonnet fix is followed by a parse of the plan it wrote");
+  assert.ok(parseAfterFix < checkerIndex, "the parse of the fixed plan runs before the course checker judges the fix");
 });
 
 test("plan-sequence-course-checker-runs-at-opus", () => {
