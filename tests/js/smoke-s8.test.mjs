@@ -85,7 +85,17 @@ test("s8-rejects-iterate-auto-passed", () => {
 });
 
 test("s8-no-publish-stage-accepted", () => {
-  assert.fail("not implemented: s8-no-publish-stage-accepted");
+  const run = {
+    stages: ["design-domain", "design-build", "design-gallery"],
+    runKinds: ["design"],
+    calls: ["git status", "git log"],
+  };
+
+  assert.equal(typeof s8.assertNoPublishStage, "function", "tests/smoke/s8.mjs exports assertNoPublishStage");
+
+  const result = s8.assertNoPublishStage(run);
+
+  assert.deepEqual(result, { stages: run.stages, runKinds: run.runKinds }, "a run with no publish stage, no publish run and no gh pr create call passes and reports its stages and run kinds");
 });
 
 test("s8-rejects-publish-stage", () => {
