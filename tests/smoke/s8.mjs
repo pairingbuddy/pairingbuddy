@@ -19,7 +19,16 @@ export function assertOnePipelinePerExploration({ explorations, runs }) {
   return { count: explorations.length, explorations: [...explorations] };
 }
 
-export function assertNoPublishStage({ stages, runKinds }) {
+export function assertNoPublishStage({ stages, runKinds, calls = [] }) {
+  if (stages.includes("publish")) {
+    throw new Error("the run has a publish stage");
+  }
+  if (runKinds.includes("publish")) {
+    throw new Error("the run has a publish run");
+  }
+  if (calls.some((call) => call.startsWith("gh pr create"))) {
+    throw new Error("the run called gh pr create");
+  }
   return { stages, runKinds };
 }
 
