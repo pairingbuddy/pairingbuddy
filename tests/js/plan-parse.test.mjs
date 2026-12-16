@@ -814,7 +814,45 @@ describe("plan-no-key", () => {
 
 describe("plan-requirements-and-architecture-sections", () => {
   test("requirements-and-architecture-sections-make-no-units", () => {
-    throw new Error("not implemented: a plan with ## Requirements and ## Architecture sections holding level-3 headings and '- [ ]' lines yields no units or tasks from those sections");
+    const text = [
+      "# Plan",
+      "",
+      "## Requirements",
+      "",
+      "### R1: Keep the plan",
+      "",
+      "- [ ] **Requirement box**",
+      "",
+      "#### PR: Requirement group",
+      "",
+      "- [ ] **Requirement group box**",
+      "",
+      "## Architecture",
+      "",
+      "### D1: Parse by heading",
+      "",
+      "- [ ] **Architecture box**",
+      "",
+      "#### PR: Architecture group",
+      "",
+      "- [ ] **Architecture group box**",
+      "",
+      "## Tasks",
+      "",
+      "### Tracer 1: Real work",
+      "",
+      "- [ ] **Do the thing**",
+      "",
+    ].join("\n");
+
+    const { units, problems } = parsePlan(text);
+
+    assert.deepEqual(
+      units.map((u) => ({ unit: u.unit, tasks: u.tasks.map((t) => t.title) })),
+      [{ unit: "Tracer 1: Real work", tasks: ["Do the thing"] }],
+      "headings and boxes under Requirements and Architecture make no units or tasks",
+    );
+    assert.deepEqual(problems, [], "the two sections are not format problems");
   });
 
   test("requirements-and-architecture-sections-leave-tasks-unchanged", () => {
