@@ -175,7 +175,7 @@ function checkPlanChange({ root, ledger, targets, canonicalPath, payload }, plan
   if (changesCheckbox(oldText, planAfter(payload.tool_input, oldText))) {
     throw new Denied(`Plan checkbox changes are denied during a run: ${ledger.plan.path}. Only pb task end sets a checkbox.`);
   }
-  if (isSubagentCall(payload)) throw new Denied(`Plan writes by a subagent are denied during a run: ${ledger.plan.path}.`);
+  if (isSubagentCall(payload)) throw new Denied(`Plan writes by a subagent are denied during a run: ${ledger.plan.path}. Only sequence-tasks may write it, and only during plan-sequence.`);
 }
 
 // ---------- gate policy ----------
