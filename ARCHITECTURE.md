@@ -401,6 +401,8 @@ The design UX workflow creates production-ready design systems with three-tiered
 
 The planning workflow produces a markdown plan document with checkboxes ready for `/code` execution. Each task is self-contained with goal, acceptance criteria, and context links. Plan state lives in `.pairingbuddy/plan/`, isolated from `/code`'s cleanup.
 
+The plan MD also holds `## Requirements` and `## Architecture` sections, written by `plan-sequence`, so re-planning has what it needs; the plan parser ignores them as units. The gate denies a subagent's write to the plan MD, except `sequence-tasks` during `plan-sequence`.
+
 **Plan Execution Flow (via `/code`):**
 ```
 /pairingbuddy:code (with plan MD path)
