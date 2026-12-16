@@ -125,7 +125,6 @@ const OUTSIDE_RUN_CALLS = [
   ["a scriptPath that cannot be read", (cwd) => workflowCall(cwd, { name: "mine", scriptPath: join(cwd, "gone.js") })],
   ["an inline script naming neither a stage nor a new-path agent", (cwd) => workflowCall(cwd, { script: "agent({agentType:'pairingbuddy:x'})" })],
   ["an inline script naming an old-path agent", (cwd) => workflowCall(cwd, { script: "agent({agentType:'pairingbuddy:classify-task'})" })],
-  ["a direct old-path Agent call", (cwd) => agentCall(cwd, "pairingbuddy:classify-task")],
   ["an Agent call for an agent both paths use", (cwd) => agentCall(cwd, "pairingbuddy:update-documentation")],
   ["a project's own agent sharing a new-path agent's bare name", (cwd) => agentCall(cwd, "runner")],
   ["another plugin's agent sharing a new-path agent's name", (cwd) => agentCall(cwd, "other:runner")],
@@ -140,6 +139,12 @@ for (const [label, payload] of OUTSIDE_RUN_CALLS) {
       assertAllowed(await runGate(payload(repo.dir)));
     }));
 }
+
+test("a direct old-path Agent call", () =>
+  withRepo({ ledger: null }, async (repo) => {
+    assertDeniedNaming(await runGate(agentCall(repo.dir, "pairingbuddy:classify-task")), /pairingbuddy:classify-task/);
+    assert.equal(existsSync(join(repo.dir, ".pairingbuddy")), false, "a deny opens nothing");
+  }));
 
 test("a cwd outside any git repository allows silently", () =>
   withRepo({ ledger: null, git: false }, async (repo) => {
