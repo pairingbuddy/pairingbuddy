@@ -65,6 +65,12 @@ export function assertIterateAsksInAuto(ledger) {
   if (ledger.gates?.["G:iterate"]?.source === "auto") {
     throw new Error("G:iterate passed without a human answer under auto");
   }
+  if (ledger.needsHuman?.gate !== "G:iterate") {
+    throw new Error("G:iterate is not the gate waiting for a human");
+  }
+  if (ledger.policy?.mode !== "auto") {
+    throw new Error("the run is not in auto mode");
+  }
   return { gate: ledger.needsHuman.gate, mode: ledger.policy.mode };
 }
 
