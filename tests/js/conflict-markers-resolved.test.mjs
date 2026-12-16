@@ -18,7 +18,11 @@ test("changelog-no-markers", () => {
 });
 
 test("cli-pb-no-markers", () => {
-  assert.fail("not implemented: cli/pb.mjs has no line starting with a conflict marker");
+  const sut = repoFile("cli/pb.mjs");
+
+  const found = markerLines(sut);
+
+  assert.deepEqual(found, [], "cli/pb.mjs still has conflict marker lines");
 });
 
 test("shared-verbs-no-markers", () => {
