@@ -43,5 +43,9 @@ test("sequence-tasks-agent-writes-a-requirements-section", () => {
 });
 
 test("sequence-tasks-agent-writes-an-architecture-section", () => {
-  throw new Error("not implemented: agents/sequence-tasks.md tells the agent to write a '## Architecture' section in the plan MD from plan-architecture.json (context, key decisions, affected components)");
+  const text = agentText();
+
+  sentencesSaying("the agent writes a `## Architecture` section in the plan", text, /\bwrite a `## Architecture` section in the plan\b/i);
+  sentencesSaying("the Architecture section is drawn from plan-architecture.json", text, /`## Architecture`/, /plan-architecture\.json/);
+  sentencesSaying("the Architecture section holds context, key decisions and affected components", text, /`## Architecture`/, /context/i, /key decisions/i, /affected components/i);
 });
