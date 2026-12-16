@@ -47,8 +47,23 @@ test("plan-sequence-parses-before-lenses", async () => {
   assert.ok(!types.slice(0, parseIndex).includes("pairingbuddy:lens"), "no lens agent starts before the parse check");
 });
 
-test("plan-sequence-good-parse-runs-lenses", () => {
-  assert.fail("not implemented: plan-sequence-good-parse-runs-lenses");
+test("plan-sequence-good-parse-runs-lenses", async () => {
+  const goodParse = { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, units: 1, tasks: 2, human: [] }) };
+  const answering = async (_prompt, { agentType }) => {
+    if (agentType === "pairingbuddy:lens") return { findings: [] };
+    if (agentType === "pairingbuddy:runner") return goodParse;
+    return {};
+  };
+
+  const { calls } = await runScript(STAGE, { args: ARGS, agent: answering });
+
+  const lensNames = calls
+    .filter(({ opts }) => opts.agentType === "pairingbuddy:lens")
+    .map(({ prompt }) => JSON.parse(/<lens>\n(.*)\n<\/lens>/.exec(prompt)[1]));
+  assert.deepEqual(lensNames, ["ordering", "task-size", "testable-acceptance-criteria", "corpus-misalignment"], "the four plan-sequence lenses run once the parse passes");
+  const last = calls.at(-1);
+  assert.equal(last.opts.agentType, "pairingbuddy:runner", "the last agent is a runner");
+  assert.ok(last.prompt.includes("pb.mjs stage finish"), "the stage ends through stage finish, after the lenses");
 });
 
 test("plan-sequence-has-built-workflow", () => {
