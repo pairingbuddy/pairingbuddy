@@ -8,10 +8,13 @@ const readAgent = (name) => readFileSync(new URL(`${name}.md`, agentsDir), "utf8
 const step3Section = (text) =>
   text.match(/^#{1,6}\s*step\s*3\b.*(?:\n(?!#{1,6}\s).*)*/im)?.[0] ?? "";
 
-test("design-ux-explorer design-ux-visual-builder and design-ux-gallery-generator have no step 3 human review or AskUserQuestion", async (t) => {
-  const names = ["design-ux-explorer", "design-ux-visual-builder", "design-ux-gallery-generator"];
+const designUxAgentNames = ["design-ux-explorer", "design-ux-visual-builder", "design-ux-gallery-generator"];
 
-  for (const name of names) {
+const inputSection = (text) =>
+  text.match(/^## Input\b.*(?:\n(?!## ).*)*/m)?.[0] ?? "";
+
+test("design-ux-explorer design-ux-visual-builder and design-ux-gallery-generator have no step 3 human review or AskUserQuestion", async (t) => {
+  for (const name of designUxAgentNames) {
     await t.test(name, () => {
       const text = readAgent(name);
 
@@ -22,14 +25,12 @@ test("design-ux-explorer design-ux-visual-builder and design-ux-gallery-generato
 });
 
 test("each of the three design-ux agents describes the paths input rule and returns its result as a schema result", async (t) => {
-  const names = ["design-ux-explorer", "design-ux-visual-builder", "design-ux-gallery-generator"];
-
-  for (const name of names) {
+  for (const name of designUxAgentNames) {
     await t.test(name, () => {
-      const text = readAgent(name);
+      const input = inputSection(readAgent(name));
 
-      assert.match(text, /<paths>/, `${name} does not describe the <paths> block input rule`);
-      assert.match(text, /StructuredOutput/, `${name} does not return its result as StructuredOutput`);
+      assert.match(input, /<paths>.*read only what the paths name/i, `${name} Input section does not state the read-only-what-paths-name rule`);
+      assert.match(input, /return your result as StructuredOutput/i, `${name} Input section does not return its result as StructuredOutput`);
     });
   }
 });
