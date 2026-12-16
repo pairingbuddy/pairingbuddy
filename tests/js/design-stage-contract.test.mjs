@@ -43,5 +43,20 @@ test("the stage contract and workflows-src stages hold no design publish stage a
 });
 
 test("design-domain design-build and design-gallery are listed in the stage contract with matching stage files", () => {
-  assert.fail("not implemented: stages-registered-in-contract");
+  const namesIn = (node) => {
+    if (Array.isArray(node)) return node.flatMap(namesIn);
+    if (node && typeof node === "object") {
+      const own = typeof node.name === "string" ? [node.name] : [];
+      return [...own, ...Object.values(node).flatMap(namesIn)];
+    }
+    return [];
+  };
+  const contractNames = namesIn(JSON.parse(readFileSync(rootPath("contracts/stages.json"), "utf8")));
+  const sourceFiles = readdirSync(rootPath("workflows-src/stages")).map((file) => file.replace(/\.mjs$/, ""));
+
+  const listed = STAGE_ORDER.filter((stage) => contractNames.includes(stage));
+  const withSource = STAGE_ORDER.filter((stage) => sourceFiles.includes(stage));
+
+  assert.deepEqual(listed, STAGE_ORDER, "contracts/stages.json lists design-domain, design-build and design-gallery in order");
+  assert.deepEqual(withSource, STAGE_ORDER, "workflows-src/stages holds a stage file named for each");
 });
