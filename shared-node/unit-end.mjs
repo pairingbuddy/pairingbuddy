@@ -157,6 +157,47 @@ export function conflictMendTask(unitName, k, merge) {
   return { title, text };
 }
 
+const CONFLICT_MEND_TITLE = /^Mend (\d+) in (.+): resolve the conflicts the merge of \S+ left at [0-9a-f]{7,40}$/;
+
+// The Mend task for the merge whose conflicts are open now, when `title` is a conflict Mend naming another merge (an
+// earlier one, since replaced); null when it names this one, names a merge still `open` (its markers are still there, so
+// it is that merge's own task), or is no conflict Mend. Its number and unit stay.
+export function freshMendTask(title, merge, { open = [] } = {}) {
+  const found = CONFLICT_MEND_TITLE.exec(String(title ?? ""));
+  if (found === null || [merge, ...open].some((each) => title.endsWith(conflictSuffix(each)))) return null;
+  return conflictMendTask(found[2], Number(found[1]), merge);
+}
+
+// The light route for a Mend whose conflict is prose only (contracts/stages.json): the resolve step every code run has for
+// marked conflicts (the session resolves them inside the run, pb commits that), then one final check, the full suite with
+// lint and no marker left, and the sign-off. pb opens a run on it; intake never picks it.
+export const LIGHT_MEND_TYPE = "conflict_mend";
+const TEXT_FILE = /\.(md|markdown|txt|rst|adoc)$/i;
+
+// Every file is prose: no build compiles it, and no test runner reads it as a test (isTestFile, from test-config.json).
+export const textOnlyConflict = (files, isTestFile = () => false) => files.length > 0 && files.every((file) => TEXT_FILE.test(file) && !isTestFile(file));
+
+// The task type a code run opens with: the light route when its task is the Mend of the merge pending now and that merge's
+// files are prose only; else null, the full route, whose intake decides the type.
+export function mendTaskType({ title, merge, isTestFile }) {
+  if (merge === null || merge === undefined || !CONFLICT_MEND_TITLE.test(String(title ?? "")) || !title.endsWith(conflictSuffix(merge))) return null;
+  return textOnlyConflict(merge.files ?? [], isTestFile) ? LIGHT_MEND_TYPE : null;
+}
+
+// The merges still marked that are open on their own: an older one whose marked files a newer one marked again was
+// replaced by it (the newer merge's Mend resolves them), as conflictMendAction names the newest.
+export const openOnTheirOwn = (merges) => merges.filter((merge, i) => !merges.slice(i + 1).some((later) => merge.files.every((file) => later.files.includes(file))));
+
+const SUITE_MEND_TITLE = /^Mend (\d+) in (.+): the full suite fails at HEAD ([0-9a-f]{7,40})$/;
+
+// The same for the task that makes a red full suite pass: one naming another HEAD is written for the HEAD the suite fails
+// at now ({ head, failing }), with that suite's failures; null when it names this HEAD or is no suite Mend.
+export function freshSuiteMendTask(title, failed) {
+  const found = SUITE_MEND_TITLE.exec(String(title ?? ""));
+  if (found === null || found[3] === short(failed.head)) return null;
+  return mendTask(found[2], Number(found[1]), failed);
+}
+
 // The merge whose conflicts need a task now: the first still marked with no open task for it and fewer than
 // CONFLICT_TASKS tasks tried, or null. `titles` are the unit's task titles; `ticked` says whether one is done.
 export const conflictNeedingTask = (root, unit, tasks) => mergeNeedingTask(conflictsLeft(root, unit), tasks);
@@ -205,8 +246,9 @@ export function conflictMendAction(root, unit, { inPublishRun = false } = {}) {
   if (route.do === PARK) return `${lead}, after ${CONFLICT_TASKS} tasks tried to resolve them, so the unit is not ready to publish and the human decides. Tell the human in plain words and end the turn; once the markers are gone, run ${pbCommand("status --action")} again.`;
   if (route.do === "plan-next") return `${lead}, so the unit is not ready to publish. Run ${planNext}: it adds a task to the unit that resolves them${inPublishRun ? ", ends this publish run" : ""} and names that task; open its run as it says.`;
   if (route.do === "unit-status") return `${lead}, so the unit is not ready to publish. Run ${pbCommand("unit status")}: it ends this publish run (pb's own: nothing was pushed) and names the task that resolves them; open its run as it says.`;
-  // The newest merge still marked: an older one whose files the newest marked again was resolved once already.
-  const merge = hold.merges.at(-1);
+  // The merge the unit's record names (conflictMendStep: the pending one), else the newest still marked: an older one whose
+  // files the newest marked again was resolved once already.
+  const merge = pendingMendMerge(root, unit) ?? hold.merges.at(-1);
   if (merge === undefined) return `${lead}, so the unit is not ready to publish. Open a code run for the task that resolves the conflict markers in ${files} with ${pbCommand("run open --kind code")}. ${MEND_CONTEXT}`;
   const task = conflictMendTask(unit.unit ?? unit.branch, mendCount(tasks.map(({ title }) => title)) + 1, merge).title;
   return `${lead}, so the unit is not ready to publish. Open a code run for the task that resolves them with ${pbCommand("run open --kind code")}: pb takes that task from the unit's record ("${task}"), so write no task.json for it. ${MEND_CONTEXT}`;

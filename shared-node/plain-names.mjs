@@ -6,6 +6,7 @@ const PLAIN_NAMES = {
   "code-scenarios": "write test scenarios",
   "code-tdd": "build test by test",
   "code-safety-net": "safety-net review",
+  "mend-safety-net": "final check",
   "code-refactor-scope": "decide what to tidy up",
   "code-refactor-apply": "tidy up step by step",
   "pr-draft": "write the pull request",
@@ -78,6 +79,7 @@ const PLAIN_NAMES = {
   "new_feature": "new feature",
   "refactoring": "refactoring",
   "spike": "spike",
+  "conflict_mend": "conflict mend",
   // phases keep their own names
   "RED": "RED",
   "GREEN": "GREEN",
