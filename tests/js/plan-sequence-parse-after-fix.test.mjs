@@ -64,8 +64,24 @@ test("fix-that-breaks-parse-is-broke-something-no-model", async () => {
   assert.ok(checkerCalls[0].prompt.includes(`Return pb_key exactly as: ${retryCheckerKey}`), "the one checker judges the retry fix");
 });
 
-test("fix-that-breaks-parse-is-rolled-back", () => {
-  assert.fail("not implemented: a fix whose parse fails is followed by a rollback --artifact call for that fix key and the plan MD is restored");
+test("fix-that-breaks-parse-is-rolled-back", async () => {
+  const BAD_REPORT = { ok: false, plan: "docs/plan.md", problems: ["task 3 has no acceptance criteria"] };
+  const BAD_PARSE = { cli_exit_code: 1, cli_output: JSON.stringify(BAD_REPORT), pb_ran: 1, pb_docs: [BAD_REPORT] };
+  const brokenFixKey = buildKey({ stage: "plan-sequence", role: "fix", item: "g1", round: fixAttemptRound(1), attempt: 1 });
+  let latestFixKey = null;
+  const agent = async (prompt, opts) => {
+    if (opts.agentType === "pairingbuddy:sequence-tasks") latestFixKey = /^Return pb_key exactly as: (.+)$/m.exec(prompt)?.[1] ?? null;
+    if (opts.agentType === "pairingbuddy:runner" && prompt.includes("plan check")) return latestFixKey === brokenFixKey ? BAD_PARSE : PARSED;
+    return oneKeptFix(prompt, opts);
+  };
+
+  const { calls } = await runScript(STAGE, { args: ARGS, agent });
+
+  const fixIndex = calls.findIndex(({ prompt, opts }) => opts.agentType === "pairingbuddy:sequence-tasks" && prompt.includes(`Return pb_key exactly as: ${brokenFixKey}`));
+  assert.notEqual(fixIndex, -1, "the ordering finding is fixed by sequence-tasks");
+  const rollbackIndexes = calls.flatMap(({ prompt, opts }, index) => (opts.agentType === "pairingbuddy:runner" && prompt.includes(`rollback --artifact --from ${brokenFixKey}`) ? [index] : []));
+  assert.equal(rollbackIndexes.length, 1, "the fix that broke the parse is rolled back once, from its own fix key");
+  assert.ok(rollbackIndexes[0] > fixIndex, "the rollback runs after the broken fix");
 });
 
 test("broke-parse-error-reaches-next-fix", () => {
