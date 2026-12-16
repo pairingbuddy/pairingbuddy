@@ -170,7 +170,7 @@ function writtenPlan({ file_path: path, content }) {
 const SEQUENCE_TASKS_AGENT = "pairingbuddy:sequence-tasks";
 
 const isSequenceTasksInPlanSequence = ({ agent_type: agentType }, ledger) =>
-  agentType === SEQUENCE_TASKS_AGENT && ledger.stage?.name === "plan-sequence";
+  agentType === SEQUENCE_TASKS_AGENT && isStageActive(ledger) && ledger.stage.name === "plan-sequence";
 
 function checkPlanChange({ root, ledger, targets, canonicalPath, payload }, planAfter) {
   if (ledger.plan.path === "") return;
