@@ -1,8 +1,20 @@
-// Pure assertion helpers for the S8 smoke: many design explorations, one pipeline each.
+#!/usr/bin/env node
+// Smoke S8: a design run with two explorations, on a cheap model, under one spend cap. It asserts one pipeline per
+// exploration, that G:iterate asks the human even under the auto policy, no publish stage, no critique refuter, and
+// that the run spends within its cap. Run by hand (`node tests/smoke/s8.mjs`), never by a suite; the unit tests in
+// tests/js/smoke-s8.test.mjs exercise the pure helpers above the live run.
 
+import { mkdirSync, mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
-import { REPO_ROOT, clampBudget } from "./claude-run.mjs";
+import { parseLabel } from "../../shared-node/labels.mjs";
+import { installGhShim } from "../js/gh-shim.mjs";
+import { Budget, REPO_ROOT, SmokeError, clampBudget, readLedgerOrNull, runClaude } from "./claude-run.mjs";
+import { RunRecorder } from "./run-recorder.mjs";
+import { RECORDINGS, claudeEnv, makeS2Repo, position } from "./s2.mjs";
 
 export const S8_BUDGET_USD = 6;
 
@@ -62,3 +74,77 @@ export function assertNoCritiqueRefuter({ agents }) {
   }
   return { lenses: agents.filter((agent) => agent.endsWith(":lens")).length };
 }
+
+// ---------- the live run ----------
+
+const DESIGN_TASK = "/pairingbuddy:design-ux Explore exactly two looks for a small dashboard, one calm and one bold. Keep each one tiny";
+const EXPLORATION_COUNT = 2;
+const DESIGN_STAGE = /^design-/;
+
+function check(condition, message) {
+  if (!condition) throw new SmokeError(message);
+}
+
+// Each design stage agent the run spawned, read from its label: the exploration is the label's item.
+export function designRunsOf(spawns) {
+  return spawns.flatMap(({ kind, name }) => {
+    if (kind !== "workflow_agent") return [];
+    try {
+      const { stage, item } = parseLabel(name);
+      return DESIGN_STAGE.test(stage) && item !== null ? [{ exploration: item, stage }] : [];
+    } catch {
+      return [];
+    }
+  });
+}
+
+export const explorationsOf = (runs) => [...new Set(runs.map(({ exploration }) => exploration))];
+
+async function runS8(budget, record, out, pluginDir) {
+  const { repo } = makeS2Repo(record, "bug_fix");
+  const gh = installGhShim({ parent: record });
+  const recorder = new RunRecorder(repo, out, { streamPath: join(record, "stream.jsonl") }).start();
+  const result = { passed: false, cause: "", explorations: [] };
+  try {
+    try {
+      await runClaude(repo, DESIGN_TASK, budget, { env: claudeEnv(gh), onLine: (event) => recorder.line(event), pluginDir });
+    } finally {
+      recorder.poll();
+    }
+    const ledger = readLedgerOrNull(repo);
+    check(ledger !== null, "no design run ledger was left");
+    check(ledger.policy?.mode === "auto", `the run's policy is ${ledger.policy?.mode}, expected auto`);
+    const spawns = recorder.spawns();
+    const runs = designRunsOf(spawns);
+    const explorations = explorationsOf(runs);
+    check(explorations.length === EXPLORATION_COUNT, `the run opened ${explorations.length} explorations, expected ${EXPLORATION_COUNT}`);
+    result.explorations = assertOnePipelinePerExploration({ explorations, runs }).explorations;
+    check(ledger.needsHuman?.gate === "G:iterate", `the run is not waiting at G:iterate: ${position(ledger)}`);
+    result.iterate = assertIterateAsksInAuto(ledger);
+    const stages = recorder.snapshots.flatMap((snapshot) => snapshot.stages.map(({ name }) => name));
+    const calls = gh.calls().map(({ argv }) => `gh ${argv.join(" ")}`);
+    result.noPublish = assertNoPublishStage({ stages, runKinds: recorder.snapshots.map(({ kind }) => kind), calls });
+    result.critique = assertNoCritiqueRefuter({ agents: spawns.flatMap(({ agentType, name }) => (typeof (agentType ?? name) === "string" ? [agentType ?? name] : [])) });
+    assertSpendWithinCap({ spent: budget.spent, total: budget.total });
+    result.passed = true;
+  } catch (e) {
+    // The assertion helpers throw plain errors; any of them, or a SmokeError, is the run's failure cause.
+    result.cause = `${e.constructor.name}: ${e.message}; ${position(recorder.last)}`;
+  } finally {
+    recorder.stop();
+  }
+  return { ...result, costUsd: Number(budget.spent.toFixed(6)), costUpperBound: budget.upperBound };
+}
+
+async function main() {
+  const { budgetUsd, recordDir, pluginDir } = parseOptions(process.argv.slice(2));
+  const record = recordDir ?? mkdtempSync(join(tmpdir(), "pb-smoke-s8-"));
+  mkdirSync(record, { recursive: true });
+  const out = join(RECORDINGS, `s8-${new Date().toISOString().replaceAll(":", "-")}`);
+  const result = await runS8(new Budget(budgetUsd), record, out, pluginDir);
+  console.log(JSON.stringify(result));
+  console.log(`${result.passed ? "PASS" : "FAIL"} S8, $${result.costUsd}${result.costUpperBound ? " at most" : ""}, repo in ${record}, recorded in ${out}`);
+  return result.passed ? 0 : 1;
+}
+
+if (process.argv[1] !== undefined && fileURLToPath(import.meta.url) === process.argv[1]) process.exitCode = await main();
