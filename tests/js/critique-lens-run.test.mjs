@@ -21,8 +21,7 @@ const FINISH_REPLY = JSON.stringify({ ok: true, finished: true, stage: "design-u
 const standIn = () => async (prompt, opts) => {
   const pb_key = pbKeyOf(opts);
   if (opts.agentType === RUNNER) {
-    const count = Math.max(1, (/<commands>\n([\s\S]*?)\n<\/commands>/.exec(prompt)?.[1] ?? "").split("\n").filter(Boolean).length);
-    return { pb_key, cli_exit_code: 0, cli_output: FINISH_REPLY, pb_ran: count, pb_docs: Array(count).fill(JSON.parse(FINISH_REPLY)) };
+    return { pb_key, cli_exit_code: 0, cli_output: FINISH_REPLY, pb_ran: 1, pb_docs: [JSON.parse(FINISH_REPLY)] };
   }
   if (opts.agentType === LENS) return { pb_key, findings: [], limits: [] };
   return { pb_key, ambiguity: "", notes: "", commit_subject: "design", files_changed: [] };
@@ -35,20 +34,19 @@ test("build-stage-spawns-six-lens-agents", async () => {
   const { calls } = await runDesign([{ name: "calm" }]);
 
   const builderIndex = calls.findIndex(({ opts }) => opts.agentType === VISUAL_BUILDER);
-  const lensCalls = calls.filter(({ opts }) => opts.agentType === LENS);
+  const lensIndexes = calls.flatMap(({ opts }, index) => (opts.agentType === LENS ? [index] : []));
+  const lensCalls = lensIndexes.map((index) => calls[index]);
   assert.equal(lensCalls.length, 6, "six lens agents start for one exploration");
   for (const { opts } of lensCalls) {
     assert.equal(opts.model, "sonnet", "each critique lens runs on sonnet");
     assert.equal(parseKey(pbKeyOf(opts)).stage, "design-build", "each lens key names the design-build stage");
-    assert.ok(pbKeyOf(opts).includes("calm") || opts.label.includes("calm"), "each lens key or label names the exploration");
   }
-  for (const name of CRITIQUE_LENSES) {
-    assert.equal(lensCalls.filter(({ opts }) => pbKeyOf(opts).includes(name)).length, 1, `one lens agent reads the ${name} pass`);
-  }
-  assert.ok(
-    calls.findIndex(({ opts }) => opts.agentType === LENS) > builderIndex && builderIndex >= 0,
-    "the lenses start after the visual builder returns",
+  assert.deepEqual(
+    lensCalls.map(({ opts }) => parseKey(pbKeyOf(opts)).item).sort(),
+    CRITIQUE_LENSES.map((name) => `calm-${name}`).sort(),
+    "each lens key item is the exploration name and one critique pass",
   );
+  assert.ok(builderIndex >= 0 && lensIndexes[0] > builderIndex, "the lenses start after the visual builder returns");
 });
 
 test("build-stage-spawns-no-refuter", () => {
