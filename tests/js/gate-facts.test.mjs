@@ -1,5 +1,5 @@
 // What a gate question shows, read from where the run already keeps it: the classifier's return, the scenarios return,
-// task.json, run/changed.json, the ledger's tests and the safety-net lens round. A fact that cannot be read is absent.
+// the ledger's task, run/changed.json, the ledger's tests and the safety-net lens round. A fact that cannot be read is absent.
 import "./isolated-tmpdir.mjs";
 import { after, describe, test } from "node:test";
 import assert from "node:assert/strict";
@@ -100,15 +100,22 @@ const writeState = (root, name, body) => writeFileSync(join(root, ".pairingbuddy
 const SAFETY_NET = "code-safety-net";
 
 describe("G:task-end", () => {
-  test("gives the task as the goal, the changed files, the tests and whether the full suite passed", () => {
+  test("gives the run's task as the goal, the changed files, the tests and whether the full suite passed", () => {
     const root = makeRoot();
-    writeState(root, "task.json", { description: "Add order_total(lines) to cart.py." });
     writeState(root, "run/changed.json", [{ path: "cart.py", status: "M" }, { path: "tests/test_cart.py", status: "A" }]);
     const tests = { full: { stage: SAFETY_NET, attempt: 1, passed: true, head: "abc" }, perTest: { t1: { red: { done: true }, green: { done: true } }, t2: { red: { done: true } } } };
 
-    const facts = gateFacts("G:task-end", root, atStage(SAFETY_NET, { tests }));
+    const facts = gateFacts("G:task-end", root, atStage(SAFETY_NET, { tests, task: "Add order_total(lines) to cart.py.\n\nThe cart needs a total." }));
 
     assert.deepEqual(facts, { goal: "Add order_total(lines) to cart.py.", files: ["cart.py", "tests/test_cart.py"], tests: 1, passing: true });
+  });
+
+  // A task.json another run left (a plan task writes none of its own) is never this run's goal: the ledger's task is.
+  test("the goal is the run's own task, never a task.json another run left", () => {
+    const root = makeRoot();
+    writeState(root, "task.json", { description: "Mend 2: resolve the conflicts", run_id: "an-earlier-run" });
+
+    assert.equal(gateFacts("G:task-end", root, atStage(SAFETY_NET, { task: "Task 118: Retry once\n\nRetry a failed upload one time." })).goal, "Task 118: Retry once");
   });
 
   test("carries the full run's lint note, so the human sees the suite checked no lint", () => {
