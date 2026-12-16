@@ -68,6 +68,22 @@ describe("prose-keeps-stage-loop", () => {
   });
 
   test("planning-designing-keep-gates", () => {
-    assert.fail("not implemented: planning and designing-ux SKILL.md keep their Human Checkpoints / Orchestrator Behavior sections and agent order");
+    const agentOrder = {
+      planning: ["brainstorm_requirements", "solidify_architecture", "decompose_tracer_bullets", "sequence_tasks"],
+      "designing-ux": ["design_ux_explorer", "design_ux_architect", "design_ux_visual_builder", "design_ux_validator", "design_ux_critic", "design_ux_gallery_generator"],
+    };
+
+    for (const [name, agents] of Object.entries(agentOrder)) {
+      const text = readFileSync(`${ROOT}skills/${name}/SKILL.md`, "utf8");
+      const section = text.match(WORKFLOW_SECTION)?.[0];
+
+      assert.match(text, /^## Orchestrator Behavior$/m, `skills/${name}/SKILL.md lost its Orchestrator Behavior section`);
+      assert.match(text, /^### Human Checkpoints$/m, `skills/${name}/SKILL.md lost its Human Checkpoints section`);
+      assert.ok(section?.trim(), `skills/${name}/SKILL.md has no non-empty Workflow section`);
+
+      const positions = agents.map((agent) => section.lastIndexOf(agent));
+      assert.ok(positions.every((p) => p >= 0), `skills/${name}/SKILL.md Workflow section does not name every agent: ${agents.join(", ")}`);
+      assert.deepEqual(positions, [...positions].sort((a, b) => a - b), `skills/${name}/SKILL.md Workflow section names the agents out of order (by last mention)`);
+    }
   });
 });
