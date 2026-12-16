@@ -53,6 +53,13 @@ test("plan-sequence-fix-runs-at-sonnet", async () => {
   assert.equal(fixes[0].opts.model, "sonnet", "the fix runs at sonnet");
 });
 
-test("plan-sequence-course-checker-runs-at-opus", () => {
-  assert.fail("not implemented: the course checker on a plan-sequence fix runs at model opus, even on the first fix attempt with no rollback yet");
+test("plan-sequence-course-checker-runs-at-opus", async () => {
+  const finding = { rule: "a rule", severity: "medium", kind: "fix-here", claim: "task 3 depends on task 5", where: "task 3" };
+  const onlyOrderingFinds = (lens) => (lens === "ordering" ? [finding] : []);
+
+  const { calls } = await runScript(STAGE, { args: ARGS, agent: attackedBy(onlyOrderingFinds) });
+
+  const checkers = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:course-checker");
+  assert.equal(checkers.length, 1, "the first fix attempt, with no rollback yet, is judged by one course checker");
+  assert.equal(checkers[0].opts.model, "opus", "the course checker runs at opus");
 });
