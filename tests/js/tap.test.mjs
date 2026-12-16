@@ -565,7 +565,23 @@ test("tap is registered on PostToolUse alongside the existing hooks", () => {
   assert.ok(entry, "PostToolUse entry with matcher StructuredOutput|Workflow");
   assert.deepEqual(entry.hooks, [{ type: "command", command: "node ${CLAUDE_PLUGIN_ROOT}/hooks/tap.mjs", timeout: 60 }], "synchronous: no async flag");
   assert.ok(commands.some((c) => c.includes("permission.mjs")));
-  assert.ok(!commands.some((c) => c.includes("guardian.mjs")), "the guardian timer reminder is retired");
+});
+
+test("guardian is registered only with always on SessionStart compact, and solo-progress nowhere", () => {
+  const registry = JSON.parse(readFileSync(join(ROOT, "hooks", "hooks.json"), "utf8")).hooks;
+
+  const registrations = Object.entries(registry).flatMap(([event, entries]) =>
+    entries.flatMap((e) => e.hooks.map((h) => ({ where: `${event}:${e.matcher ?? ""}`, command: h.command }))),
+  );
+  const guardian = registrations.filter((r) => r.command.includes("guardian.mjs"));
+  const soloProgress = registrations.filter((r) => r.command.includes("solo-progress.mjs"));
+
+  assert.deepEqual(
+    guardian,
+    [{ where: "SessionStart:compact", command: "node ${CLAUDE_PLUGIN_ROOT}/hooks/guardian.mjs always" }],
+    "guardian only injects after a compact",
+  );
+  assert.deepEqual(soloProgress, [], "solo-progress is retired");
 });
 
 test("tap is listed in the hook registry test", () => {
