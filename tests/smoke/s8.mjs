@@ -20,5 +20,8 @@ export function assertOnePipelinePerExploration({ explorations, runs }) {
 }
 
 export function assertIterateAsksInAuto(ledger) {
+  if (ledger.gates?.["G:iterate"]?.source === "auto") {
+    throw new Error("G:iterate passed without a human answer under auto");
+  }
   return { gate: ledger.needsHuman.gate, mode: ledger.policy.mode };
 }
