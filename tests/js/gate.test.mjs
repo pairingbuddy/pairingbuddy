@@ -1085,9 +1085,8 @@ test("a main-context Agent call for a non-pipeline agent is allowed during an ac
 // ---------- Agent deny for every pairingbuddy:* subagent (Task 131) ----------
 // Placeholders: each test fails until the Agent deny covers every pairingbuddy:* subagent_type.
 
-test("a main-context Agent call for a pairingbuddy:lens agent is denied with run state and the reason names the agent", () =>
+test("a main-context Agent call for a pairingbuddy agent outside the contract list is denied with run state and the reason names the agent", () =>
   withRepo({}, (repo) =>
-    // lens is a contract agent, so the old rule already denies it: this name is in no contract list, so only the widened deny holds it.
     assertDeniedNamingWithoutWrite(repo, agentCall(repo.dir, "pairingbuddy:lens-uncontracted"), /pairingbuddy:lens-uncontracted/)));
 
 test("an Agent call for a pairingbuddy:lens agent is still denied once every stage is done", () => assert.fail("placeholder: not implemented"));
