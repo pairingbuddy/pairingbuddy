@@ -38,8 +38,10 @@ test("each of the three design-ux agents describes the paths input rule and retu
 test("design-ux-explorer does not say its first action is asking the user", () => {
   const text = readAgent("design-ux-explorer");
 
-  assert.doesNotMatch(text, /first\s+action[^\n]*\bask(ing)?\s+the\s+user/i, "explorer still names asking the user as its first action");
-  assert.doesNotMatch(text, /\d\.\s*\**ask\s+the\s+user\b[^\n]*mandatory/i, "explorer still lists asking the user as a mandatory first step");
+  assert.match(text, /^###\s*OPENING ANSWERS\s*$/m, "explorer has no OPENING ANSWERS heading");
+  assert.match(text, /\d\.\s*READ THE OPENING ANSWERS/, "explorer discovery loop does not start by reading the opening answers");
+  assert.doesNotMatch(text, /\bask(s|ing)?\s+(the\s+)?(user|human)\b/i, "explorer still tells itself to ask the user");
+  assert.doesNotMatch(text, /first\s+action/i, "explorer still names a first action");
 });
 
 test("the design-ux agents still match contracts agent-config and their schemas after the edits", () => {
