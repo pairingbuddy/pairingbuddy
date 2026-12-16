@@ -21,8 +21,17 @@ test("design-ux-explorer design-ux-visual-builder and design-ux-gallery-generato
   }
 });
 
-test("each of the three design-ux agents describes the paths input rule and returns its result as a schema result", () => {
-  assert.fail("not implemented: agents-describe-paths-input-and-structured-output");
+test("each of the three design-ux agents describes the paths input rule and returns its result as a schema result", async (t) => {
+  const names = ["design-ux-explorer", "design-ux-visual-builder", "design-ux-gallery-generator"];
+
+  for (const name of names) {
+    await t.test(name, () => {
+      const text = readAgent(name);
+
+      assert.match(text, /<paths>/, `${name} does not describe the <paths> block input rule`);
+      assert.match(text, /StructuredOutput/, `${name} does not return its result as StructuredOutput`);
+    });
+  }
 });
 
 test("design-ux-explorer does not say its first action is asking the user", () => {
