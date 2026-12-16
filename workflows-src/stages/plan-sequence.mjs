@@ -63,13 +63,15 @@ const RERUN_ATTEMPT = args.attempt + 1;
 
 let { pbKey, result, parse } = await sequenceAndParse(args.attempt, null);
 
+const parseErrors = (parsed) => parsed.result.cli_output ?? '';
+
 // A plan that fails the parse goes back to sequence-tasks with the parse errors, before any lens reads it.
 if (!pbOk(parse.result)) {
-  ({ pbKey, result, parse } = await sequenceAndParse(RERUN_ATTEMPT, parse.result.cli_output ?? ''));
+  ({ pbKey, result, parse } = await sequenceAndParse(RERUN_ATTEMPT, parseErrors(parse)));
 }
 
 // The reruns still fail the parse: the plan is set aside with a note holding the last parse errors, and the run goes on.
-if (!pbOk(parse.result)) return { started: true, pbKey, label, parse, setAside: true, note: parse.result.cli_output ?? '' };
+if (!pbOk(parse.result)) return { started: true, pbKey, label, parse, setAside: true, note: parseErrors(parse) };
 
 // The corpus the lenses read is the plan and the planning files it came from: the stage knows them, so no snapshot is needed.
 const corpus = [PLAN_PATH, ...Object.values(paths)];
