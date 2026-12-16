@@ -57,7 +57,7 @@ describe("publish-gate-choices", () => {
     const guidance = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "human-guidance.json"), "utf8")).guidance;
     assert.equal(guidance.length, 1);
     assert.equal(guidance[0].feedback, "Say what the button does for a reader");
-    assert.equal(guidance[0].context, `redo at ${GATE}`);
+    assert.equal(guidance[0].context, `redo at ${GATE} of attempt 1`);
   });
 
   // The model-written dialog case lives here, through the tap, which is what must not take it as the human's answer.

@@ -1330,25 +1330,51 @@ const guidancePath = (root) => join(root, ".pairingbuddy", "human-guidance.json"
 // The guidance entries root holds, [] with no file. Throws on a file that holds no guidance list: it is someone's.
 export const guidanceIn = (root) => guidanceFile(guidancePath(root)).guidance;
 
-// Adds entries after root's guidance, keeping the rest of the file.
-export function appendGuidance(root, entries) {
+// root's guidance as change makes it from the list there, keeping the rest of the file.
+function changeGuidance(root, change) {
   const path = guidancePath(root);
   const file = guidanceFile(path);
   mkdirSync(dirname(path), { recursive: true });
   const temp = `${path}.${process.pid}.tmp`;
-  writeFileSync(temp, `${JSON.stringify({ ...file, guidance: [...file.guidance, ...entries] }, null, 2)}\n`);
+  writeFileSync(temp, `${JSON.stringify({ ...file, guidance: change(file.guidance) }, null, 2)}\n`);
   renameSync(temp, path);
 }
+
+// Adds entries after root's guidance, keeping the rest of the file.
+export const appendGuidance = (root, entries) => changeGuidance(root, (guidance) => [...guidance, ...entries]);
+
+// What names a redo's note: the stage sent back, the gate and the attempt sent back. The note and its taking back both
+// read it, so an approval that undoes a redo removes that redo's note and no other.
+const redoNoteName = (gates, gate, attempt) => ({ agent: gates.find(({ name }) => name === gate).stage, context: `redo at ${gate} of attempt ${attempt}` });
 
 // The one rule for a redo, whichever way the human gave it (the in-session answer, pb human parked): a note in the
 // guidance of the root that holds the unit sent back, which its stage agents read, so the redo reaches the next attempt
 // (Data flow step 11). A redo with no words still tells the next attempt that the last one was sent back. ledger is the
 // one that asked; written is what the human wrote, or null.
-export function addRedoNote(root, ledger, gates, written = null) {
+export function redoNote(ledger, gates, written = null, timestamp = new Date().toISOString()) {
   const gate = ledger.needsHuman.gate;
-  const { stage } = gates.find(({ name }) => name === gate);
-  const feedback = written ?? `The human sent ${stage} back at ${gate} with no note, after attempt ${ledger.stage.attempt}. Do not repeat that result.`;
-  appendGuidance(root, [{ agent: stage, timestamp: new Date().toISOString(), context: `redo at ${gate}`, feedback }]);
+  const { agent, context } = redoNoteName(gates, gate, ledger.stage.attempt);
+  const feedback = written ?? `The human sent ${agent} back at ${gate} with no note, after attempt ${ledger.stage.attempt}. Do not repeat that result.`;
+  return { agent, timestamp, context, feedback };
+}
+
+export const addRedoNote = (root, ledger, gates, written = null) => appendGuidance(root, [redoNote(ledger, gates, written)]);
+
+// guidance without the note of the redo an approval undid (before still sent back, after no longer), so the next run
+// never follows a redo the human took back. Only the newest such note goes; a note carried over from another task stays.
+export function withoutRedoNote(guidance, before, after, gates) {
+  const undone = reopenedGate(gates, before);
+  if (undone === undefined || reopenedGate(gates, after) !== undefined) return guidance;
+  const { agent, context } = redoNoteName(gates, undone.name, before.stage.attempt);
+  const at = guidance.findLastIndex((entry) => entry.agent === agent && entry.context === context && entry.persistent !== true);
+  return at === -1 ? guidance : guidance.toSpliced(at, 1);
+}
+
+// Takes the undone redo's note out of root's guidance, which holds the unit the approval answered.
+export function takeBackRedoNote(root, before, after, gates) {
+  const guidance = guidanceIn(root);
+  const left = withoutRedoNote(guidance, before, after, gates);
+  if (left !== guidance) changeGuidance(root, () => left);
 }
 
 export const appendRedoFeedback = (root, ledger, gates, toolResponse) => addRedoNote(root, ledger, gates, writtenWith(toolResponse, ledger.needsHuman.question));
