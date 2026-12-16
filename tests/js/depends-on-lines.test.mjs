@@ -6,16 +6,16 @@ import { readFileSync } from "node:fs";
 const decomposerPrompt = readFileSync(new URL("../../agents/decompose-tracer-bullets.md", import.meta.url), "utf8");
 
 test("decompose-tracer-bullets instructs a Depends on line for each tracer that needs another one's code and none for tracers that only follow in order", () => {
-  const instructionLines = decomposerPrompt.split("\n").filter((line) => /Depends on:/.test(line));
+  const writeWhenNeedsCode = "Write a `Depends on:` line for each TB that needs another TB's code.";
+  const omitWhenOnlyOrder = "Write no `Depends on:` line for a TB that only follows another in order.";
 
-  assert.ok(instructionLines.length > 0, "the agent prompt names the `Depends on:` line");
   assert.ok(
-    instructionLines.some((line) => /needs? .*code/i.test(line)),
-    "the prompt says a tracer gets a Depends on line when it needs another tracer's code",
+    decomposerPrompt.includes(writeWhenNeedsCode),
+    `the prompt says a tracer gets a Depends on line when it needs another tracer's code: ${writeWhenNeedsCode}`,
   );
   assert.ok(
-    instructionLines.some((line) => /(no|not|without|never)\b.*(follow|order)|(follow|order).*(no|not|without|never)\b/i.test(line)),
-    "the prompt says tracers that only follow in order get no Depends on line",
+    decomposerPrompt.includes(omitWhenOnlyOrder),
+    `the prompt says tracers that only follow in order get no Depends on line: ${omitWhenOnlyOrder}`,
   );
 });
 
