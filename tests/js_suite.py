@@ -342,6 +342,11 @@ JS_TEST_FILES = [
     "tests/js/plan-tracers-stage-flow.test.mjs",
     "tests/js/gate-tracers-follows.test.mjs",
     "tests/js/depends-on-lines.test.mjs",
+    "tests/js/plan-sequence-check.test.mjs",
+    "tests/js/plan-sequence-stage-flow.test.mjs",
+    "tests/js/plan-sequence-bad-parse.test.mjs",
+    "tests/js/plan-sequence-lens-map.test.mjs",
+    "tests/js/sequence-tasks-no-step-3.test.mjs",
 ]
 
 
