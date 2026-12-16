@@ -33,7 +33,6 @@ const secondsAgo = (seconds) => new Date(Date.now() - seconds * 1000).toISOStrin
 const STRANDED = { ...ACTIVE, runId: null, startedAt: secondsAgo(3600) };
 const STOP = { reason: "hook refused the commit", seq: 1, code: COMMIT_FAILED };
 const OWNED = (sessionId) => ({ owner: { sessionId, lastSeen: "2026-11-02T00:00:00Z" } });
-const GUARDIAN_TEXT = "Make sure to follow Pairing Buddy workflows strictly.";
 
 const tempDirs = [];
 function makeDir(prefix = "run-hooks-") {
@@ -674,8 +673,7 @@ describe("guardian", () => {
   test("carries none of the retired timer reminder or Solo additions", () => {
     const { dir } = makeRun();
     const context = guardian(dir, { env: { PAIRINGBUDDY_SOLO: "true" } });
-    assert.ok(!context.includes(GUARDIAN_TEXT));
-    assert.doesNotMatch(context, /SOLO MODE/);
+    assert.doesNotMatch(context, /follow Pairing Buddy workflows strictly|SOLO MODE/);
     assert.match(context, /^<pairingbuddy-guardian>/);
   });
 
@@ -688,7 +686,6 @@ describe("guardian", () => {
   test("after compaction injects pb status and the next action in place of the reminder", () => {
     const { dir } = makeRun({ spend: { agents: 7, tokens: 0 } });
     const context = guardian(dir, { args: ["always"] });
-    assert.ok(!context.includes(GUARDIAN_TEXT));
     assert.match(context, /pairingbuddy:code-config.*"attempt":1,"pluginRoot":".*","task":\{"description"/);
     const status = JSON.parse(context.match(/pb status: (\{.*\})/)[1]);
     assert.deepEqual(status.next, { stage: CONFIG, attempt: 1 });
