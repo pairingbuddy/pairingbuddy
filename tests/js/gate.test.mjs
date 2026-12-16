@@ -1596,9 +1596,12 @@ test("a checkbox change is allowed outside a run", () =>
 
 // ---------- plan writes by subagents ----------
 
-test("a subagent's Write of the plan that changes no checkbox is denied during a run", () => {
-  throw new Error("not implemented: during a run a Write of the plan by a subagent such as write-test or a reviewer is denied, even when it changes no checkbox");
-});
+test("a subagent's Write of the plan that changes no checkbox is denied during a run", () =>
+  withPlanRepo((repo) => {
+    const content = PLAN_TEXT.replace("Some notes.", "Other notes.");
+
+    return assertDeniedNamingWithoutWrite(repo, asSubagent(writeCall(repo.dir, PLAN, content)), /plan/i);
+  }));
 
 test("a subagent's Edit of a Requirements section in the plan is denied during a run", () => {
   throw new Error("not implemented: during a run an Edit of a Requirements or Architecture section of the plan by a subagent other than sequence-tasks is denied");
