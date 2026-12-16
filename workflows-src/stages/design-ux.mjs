@@ -57,7 +57,7 @@ async function runPipeline(exploration) {
   for (const step of PIPELINE.slice(first)) {
     phase(step.stage);
     const pbKey = buildKey({ stage: step.stage, role: step.role, item: exploration.name, round: ROUND, attempt: args.attempt });
-    const label = buildLabel({ stage: step.stage, phase: null, role: step.role, item: exploration.name, round: ROUND });
+    const label = buildLabel({ stage: step.stage, phase: null, role: step.role, item: exploration.name, round: args.attempt });
     results.push(await pbAgent(designPrompt(step, exploration, pbKey), { agentType: step.agentType, label, schema: pinnedKey(DESIGN_RESULT_SCHEMA, pbKey) }));
   }
   return { exploration: exploration.name, results };
