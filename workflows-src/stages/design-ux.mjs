@@ -50,7 +50,10 @@ const ROUND = 1;
 
 async function runPipeline(exploration) {
   const results = [];
-  for (const step of PIPELINE) {
+  // An answer at G:iterate routes this exploration back to the stage it names; earlier stages keep their results.
+  const routed = args.routeBack?.exploration === exploration.name;
+  const first = routed ? PIPELINE.findIndex((step) => step.stage === args.routeBack.stage) : 0;
+  for (const step of PIPELINE.slice(Math.max(first, 0))) {
     phase(step.stage);
     const pbKey = buildKey({ stage: step.stage, role: step.role, item: exploration.name, round: ROUND, attempt: args.attempt });
     const label = buildLabel({ stage: step.stage, phase: null, role: step.role, item: exploration.name, round: ROUND });
