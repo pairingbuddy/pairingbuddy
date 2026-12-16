@@ -1661,9 +1661,12 @@ test("sequence-tasks' Edit of the plan during plan-sequence is allowed", () =>
     { stage: activeStage("plan-sequence") },
   ));
 
-test("a main-context Write of the plan with no checkbox change is allowed during a run", () => {
-  throw new Error("not implemented: the main context with no agent_type keeps its plan rule, boxes may not change, and the subagent plan write denial does not apply to it");
-});
+test("a main-context Write of the plan with no checkbox change is allowed during a run", () =>
+  withPlanRepo(async (repo) => {
+    const content = PLAN_TEXT.replace("Some notes.", "Other notes.");
+
+    assertAllowed(await runGate(writeCall(repo.dir, PLAN, content)));
+  }));
 
 // ---------- fail closed ----------
 
