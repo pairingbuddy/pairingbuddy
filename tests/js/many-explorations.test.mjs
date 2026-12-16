@@ -203,7 +203,23 @@ test("iterate-asks-when-not-auto", () => {
 });
 
 test("continue-gate-still-auto-passes", () => {
-  assert.fail("not implemented: a continue-class gate with complete evidence still passes under auto in the same run, so only G:iterate always asks");
+  const root = mkdtempSync(join(tmpdir(), "many-explorations-"));
+  mkdirSync(join(root, ".pairingbuddy", "run", "task"), { recursive: true });
+  writeFileSync(join(root, ".pairingbuddy", "test-config.json"), "{}\n");
+  const ledger = {
+    ...baseLedger(),
+    taskType: "design",
+    configHash: fileHash(join(root, ".pairingbuddy", "test-config.json")),
+    policy: { mode: "auto", source: "constant" },
+  };
+  const iterate = { name: "G:iterate", class: "decide", stage: "design-gallery" };
+  const continueGate = { name: "G:continue-sample", class: "continue", stage: "design-gallery" };
+
+  const continueReason = askReason(bundled, ledger, continueGate, root);
+  const iterateReason = askReason(bundled, ledger, iterate, root);
+
+  assert.equal(continueReason, null, "a continue gate with complete evidence passes under auto");
+  assert.notEqual(iterateReason, null, "G:iterate still asks in the same run");
 });
 
 // The human's answer at G:iterate routes the exploration back to the named stage, which runs again at the next attempt.
