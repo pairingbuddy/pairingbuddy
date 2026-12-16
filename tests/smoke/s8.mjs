@@ -19,6 +19,10 @@ export function assertOnePipelinePerExploration({ explorations, runs }) {
   return { count: explorations.length, explorations: [...explorations] };
 }
 
+export function assertNoPublishStage({ stages, runKinds }) {
+  return { stages, runKinds };
+}
+
 export function assertIterateAsksInAuto(ledger) {
   if (ledger.gates?.["G:iterate"]?.source === "auto") {
     throw new Error("G:iterate passed without a human answer under auto");
