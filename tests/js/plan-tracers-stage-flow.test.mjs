@@ -128,12 +128,15 @@ test("plan-tracers rolls back a fix the course checker rejects and still ends wi
   assert.equal(result.pbKey, decomposeKey, "the stage result carries the decomposer pb key");
 });
 
-test("plan-tracers is a registered stage with a bounded agent cap in contracts/stages.json and a built workflow file", () => {
+test("plan-tracers is a registered stage with a bounded agent cap in contracts/stages.json", () => {
   const stages = JSON.parse(readFileSync(fileURLToPath(new URL("../../contracts/stages.json", import.meta.url)), "utf8"));
 
   const cap = stages.stageMaxAgents["plan-tracers"];
 
   assert.ok(Number.isInteger(cap) && cap > 0, "contracts/stages.json gives plan-tracers its own agent cap");
   assert.ok(cap < stages.maxAgents, "the plan-tracers cap is bounded below the global cap");
+});
+
+test("plan-tracers has a built workflow file", () => {
   assert.ok(existsSync(STAGE), "the built workflow file workflows/plan-tracers.js exists");
 });
