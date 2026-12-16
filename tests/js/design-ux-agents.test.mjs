@@ -36,7 +36,10 @@ test("each of the three design-ux agents describes the paths input rule and retu
 });
 
 test("design-ux-explorer does not say its first action is asking the user", () => {
-  assert.fail("not implemented: explorer-no-first-ask-the-user");
+  const text = readAgent("design-ux-explorer");
+
+  assert.doesNotMatch(text, /first\s+action[^\n]*\bask(ing)?\s+the\s+user/i, "explorer still names asking the user as its first action");
+  assert.doesNotMatch(text, /\d\.\s*\**ask\s+the\s+user\b[^\n]*mandatory/i, "explorer still lists asking the user as a mandatory first step");
 });
 
 test("the design-ux agents still match contracts agent-config and their schemas after the edits", () => {
