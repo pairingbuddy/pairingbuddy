@@ -1,9 +1,46 @@
 // Scenario: plan-sequence-plan-md-saved-before-fix. The CLI saves the plan MD before each fix attempt so a bad fix can be undone.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
 
-test("plan-sequence-saves-plan-before-each-fix", () => {
-  assert.fail("not implemented: for each fix attempt, the first and any retry, the stage has the CLI save the plan MD through the runner before the sequence-tasks fix call is spawned");
+import { runScript } from "./harness.mjs";
+import { buildKey, fixAttemptRound } from "../../shared-node/keys.mjs";
+
+const STAGE = fileURLToPath(new URL("../../workflows/plan-sequence.js", import.meta.url));
+const ARGS = { attempt: 1, pluginRoot: "/plugins/pairingbuddy", task: { description: "plan a feature" } };
+const GOOD_REPORT = { ok: true, plan: "docs/plan.md", units: [] };
+const PARSED = { cli_exit_code: 0, cli_output: JSON.stringify(GOOD_REPORT), pb_ran: 1, pb_docs: [GOOD_REPORT] };
+const OTHER_OK = { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true }) };
+const FINDING = { rule: "a rule", severity: "medium", kind: "fix-here", claim: "task 3 depends on task 5", where: "task 3" };
+
+const keyOf = (prompt) => /^Return pb_key exactly as: (.+)$/m.exec(prompt)?.[1] ?? "k";
+const block = (prompt, tag) => JSON.parse(new RegExp(`<${tag}>\\n([\\s\\S]*?)\\n</${tag}>`).exec(prompt)[1]);
+// Only the ordering lens finds anything; every refuter lets it stand; the course checker gives the verdicts in order.
+const attackedWith = (verdicts) => async (prompt, { agentType }) => {
+  if (agentType === "pairingbuddy:lens") {
+    const lens = JSON.parse(/<lens>\n(.*)\n<\/lens>/.exec(prompt)[1]);
+    return { pb_key: keyOf(prompt), ambiguity: null, findings: lens === "ordering" ? [FINDING] : [] };
+  }
+  if (agentType === "pairingbuddy:refuter") return { pb_key: keyOf(prompt), finding_id: "ordering-1", verdict: "survives", reason: "it stands", ambiguity: null, not_checked: null };
+  if (agentType === "pairingbuddy:course-checker") return { pb_key: keyOf(prompt), finding_id: block(prompt, "findings")[0].id, verdict: verdicts.shift(), mistake: "none", what_went_wrong: "the fix moved the wrong task" };
+  if (agentType === "pairingbuddy:runner") return prompt.includes("plan check") ? PARSED : OTHER_OK;
+  return {};
+};
+const isSave = ({ opts, prompt }) => opts.agentType === "pairingbuddy:runner" && prompt.includes("plan save");
+const isRollback = ({ opts, prompt }) => opts.agentType === "pairingbuddy:runner" && prompt.includes(" rollback ");
+const isFixCall = (key) => ({ opts, prompt }) => opts.agentType === "pairingbuddy:sequence-tasks" && prompt.includes(`Return pb_key exactly as: ${key}`);
+const fixKeyOf = (attempt) => buildKey({ stage: "plan-sequence", role: "fix", item: "g1", round: fixAttemptRound(attempt), attempt: 1 });
+
+test("plan-sequence-saves-plan-before-each-fix", async () => {
+  const { calls } = await runScript(STAGE, { args: ARGS, agent: attackedWith(["wrong-direction", "better"]) });
+
+  const fixes = [1, 2].map((attempt) => calls.find(isFixCall(fixKeyOf(attempt))));
+  assert.ok(fixes.every((fix) => fix !== undefined), "the first fix and the retry after the rollback both run");
+  const saves = calls.filter(isSave);
+  assert.equal(saves.length, 2, "the plan MD is saved once per fix attempt");
+  assert.ok(calls.indexOf(saves[0]) < calls.indexOf(fixes[0]), "the first save runs before the first fix");
+  assert.ok(calls.indexOf(saves[1]) < calls.indexOf(fixes[1]), "the retry's save runs before the retry fix");
+  assert.ok(calls.indexOf(saves[1]) > calls.indexOf(calls.find(isRollback)), "the retry's save runs after the rollback that restored the plan");
 });
 
 test("plan-save-copies-plan-md-byte-for-byte", () => {
