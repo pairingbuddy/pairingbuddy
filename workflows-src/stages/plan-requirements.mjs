@@ -28,7 +28,7 @@ const snapshotRound = 1;
 const finishRound = snapshotRound + 1;
 const nonLensSpawns = 2;
 
-const requirementsPath = '.pairingbuddy/plan/requirements.json';
+const requirementsPath = '.pairingbuddy/plan/plan-requirements.json';
 const producerAgentType = 'pairingbuddy:brainstorm-requirements';
 
 const read = await snapshotOrStop(stage, ['snapshot'], { round: snapshotRound });
