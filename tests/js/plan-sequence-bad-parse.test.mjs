@@ -43,8 +43,28 @@ test("bad-parse-sent-back-with-errors", async () => {
   assert.notEqual(rerunKey, firstKey, "the rerun has a new pb key");
 });
 
-test("bad-parse-rerun-fixed-goes-to-lenses", () => {
-  assert.fail("not implemented: bad-parse-rerun-fixed-goes-to-lenses");
+test("bad-parse-rerun-fixed-goes-to-lenses", async () => {
+  const GOOD_PARSE = { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true }) };
+  let parses = 0;
+  let sequenced = 0;
+  const answering = async (prompt, { agentType }) => {
+    if (agentType === "pairingbuddy:sequence-tasks") return { plan_marker: `plan-from-run-${++sequenced}` };
+    if (agentType === "pairingbuddy:runner" && prompt.includes("plan check")) return ++parses === 1 ? BAD_PARSE : GOOD_PARSE;
+    if (agentType === "pairingbuddy:runner") return GOOD_PARSE;
+    if (agentType === "pairingbuddy:lens") return { findings: [] };
+    return {};
+  };
+
+  const { calls } = await runScript(STAGE, { args: ARGS, agent: answering });
+
+  const lensCalls = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:lens");
+  assert.ok(lensCalls.length > 0, "the lenses run once the rerun's plan passes the parse");
+  for (const { prompt } of lensCalls) {
+    assert.ok(prompt.includes("plan-from-run-2"), "the lens subject is the rerun's result");
+    assert.ok(!prompt.includes("plan-from-run-1"), "the first, failed result is not the subject");
+  }
+  const sequenceRuns = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:sequence-tasks");
+  assert.equal(sequenceRuns.length, 1 + 1, "sequence-tasks ran once, then once more for the rerun");
 });
 
 test("bad-parse-reruns-are-bounded", () => {
