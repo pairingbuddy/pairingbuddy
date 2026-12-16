@@ -11,7 +11,7 @@ const changelogLines = () => readFileSync(CHANGELOG, "utf8").split(/\r?\n/);
 test("no-start-marker", () => {
   const offending = changelogLines()
     .map((line, index) => ({ line, number: index + 1 }))
-    .filter(({ line }) => line.startsWith("<<<<<<< "));
+    .filter(({ line }) => /^<{7}(\s|$)/.test(line));
 
   assert.deepEqual(
     offending,
@@ -23,7 +23,7 @@ test("no-start-marker", () => {
 test("no-separator-marker", () => {
   const offending = changelogLines()
     .map((line, index) => ({ line, number: index + 1 }))
-    .filter(({ line }) => line === "=======");
+    .filter(({ line }) => /^={7}\s*$/.test(line));
 
   assert.deepEqual(
     offending,
@@ -35,7 +35,7 @@ test("no-separator-marker", () => {
 test("no-end-marker", () => {
   const offending = changelogLines()
     .map((line, index) => ({ line, number: index + 1 }))
-    .filter(({ line }) => line.startsWith(">>>>>>> "));
+    .filter(({ line }) => /^>{7}(\s|$)/.test(line));
 
   assert.deepEqual(
     offending,
@@ -73,4 +73,16 @@ test("single-unreleased-section", () => {
     [],
     `the [Unreleased] section must merge both sides, but these subsections are stacked: ${stacked.map(([name, numbers]) => `${name} at lines ${numbers.join(", ")}`).join("; ")}`,
   );
+});
+
+test("keeps-both-sides-bullets", () => {
+  const text = changelogLines().join("\n");
+  const bullets = [
+    "`plan-requirements` and `plan-architecture` stages",
+    "What waits for you is in your face.",
+  ];
+
+  for (const bullet of bullets) {
+    assert.ok(text.includes(bullet), `CHANGELOG.md lost a bullet starting: ${bullet}`);
+  }
 });
