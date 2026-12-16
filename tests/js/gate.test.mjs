@@ -1082,6 +1082,31 @@ test("a main-context Agent call for a non-pipeline agent is allowed during an ac
     assertAllowed(await runGate(agentCall(repo.dir, "general-purpose")));
   }));
 
+// ---------- Agent deny for every pairingbuddy:* subagent (Task 131) ----------
+// Placeholders: each test fails until the Agent deny covers every pairingbuddy:* subagent_type.
+
+test("a main-context Agent call for a pairingbuddy:lens agent is denied with run state and the reason names the agent", () => assert.fail("placeholder: not implemented"));
+
+test("an Agent call for a pairingbuddy:lens agent is still denied once every stage is done", () => assert.fail("placeholder: not implemented"));
+
+test("a pairingbuddy:lens Agent call from a subagent with no run state is denied", () => assert.fail("placeholder: not implemented"));
+
+test("a new-path pairingbuddy agent is denied with no run state", () => assert.fail("placeholder: not implemented"));
+
+test("an Agent call for general-purpose is allowed in the main context and from a subagent during a run", () => assert.fail("placeholder: not implemented"));
+
+test("an Agent call for general-purpose is allowed silently with no run state", () => assert.fail("placeholder: not implemented"));
+
+test("a project agent whose name only resembles a pairingbuddy agent is allowed", () => assert.fail("placeholder: not implemented"));
+
+test("an Agent call with no subagent_type is allowed with and without run state", () => assert.fail("placeholder: not implemented"));
+
+test("a pipeline agent named without the pairingbuddy prefix is denied during a run with and without an active stage", () => assert.fail("placeholder: not implemented"));
+
+test("a workflow subagent's non-Agent tool call is still allowed during an active stage", () => assert.fail("placeholder: not implemented"));
+
+test("a Workflow call for the next stage is still allowed during a run", () => assert.fail("placeholder: not implemented"));
+
 // ---------- other tools ----------
 
 test("a tool with no gate rule yet is allowed during an active stage", () =>
