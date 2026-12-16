@@ -127,6 +127,7 @@ export const USAGE = {
   checkpoint: `pb checkpoint --step ${checkpointVerbSteps().join("|")} --from <key>`,
   "plan next": "pb plan next <plan.md> [--dry-run]",
   "plan check": "pb plan check <plan.md> | --config <plan-config.json>",
+  "plan save": "pb plan save --config <plan-config.json>",
   "question settle": "pb question settle <n> --rework | --keep",
   "question add": "pb question add [--same-as <n> | --new] --text <words>",
   "config propose": "pb config propose <test-config.json|git-config.json> <key> <value> --reason <words>",
@@ -3779,6 +3780,15 @@ function planCheck(args) {
   return { ok: false, ...named, units: parsed, problems };
 }
 
+// Saves the plan MD at the config's output_path, byte for byte, beside the config, before a fix attempt rewrites it.
+function planSave(args) {
+  if (args.length !== 2 || args[0] !== "--config" || args[1].startsWith("-")) throw usageError("plan save");
+  const plan = planPathOfConfig(args[1]);
+  const saved = join(dirname(resolve(toplevel(), args[1])), "plan-saved.md");
+  writeFileSync(saved, readFileSync(resolve(toplevel(), plan)));
+  return { ok: true, plan, saved: relative(toplevel(), saved) };
+}
+
 // The plan path a plan-config.json names in its output_path.
 function planPathOfConfig(configPath) {
   let outputPath;
@@ -5920,7 +5930,7 @@ export const VERBS = {
   snapshot,
   "unit open": unitOpen, "unit fix": unitFix, "unit status": unitStatus, "unit rebase": unitRebase, "unit park": unitPark, "unit switch": unitSwitch, "human parked": humanParked, "human watch": humanWatch, "human pause": humanPause, "human resume": humanResume, "git doctor": gitDoctor, "pr lint": prLint,
   "run open": runOpen, "pr refresh": prRefresh, "gate eval": gateEval, "human approve": humanApprove, "human abandon": humanAbandon, "human reopen": humanReopen, "human cut-test": humanCutTest, "human adopt": humanAdopt, "human approve-config": humanApproveConfig, "human accept": humanAccept, "human answer": humanAnswer, "human config": humanConfig, "human leak": humanLeak, "human task": humanTask, "human allow-folder": humanAllowFolder, "human take-base": humanTakeBase, test: runTests, checkpoint,
-  "plan next": planNext, "plan check": planCheck, "question settle": questionSettle, "question add": questionAdd, "config propose": configPropose, checks, "final-check": finalCheck, "guidance record": guidanceRecord, "stage finish": stageFinish, "stage stop": stageStop, "stage back": stageBack, "tdd state": tddState, "tdd carry": tddCarry, "tdd recheck": tddRecheck, "tdd skip": tddSkip, "refactor state": refactorState, "spike state": spikeState, "spike write": spikeWrite, "spike setup": spikeSetup, "stage fail": stageFail, "stage release": stageRelease, "stage report": stageReport, "artifact check": artifactCheck, status, "task end": taskEnd, publish,
+  "plan next": planNext, "plan check": planCheck, "plan save": planSave, "question settle": questionSettle, "question add": questionAdd, "config propose": configPropose, checks, "final-check": finalCheck, "guidance record": guidanceRecord, "stage finish": stageFinish, "stage stop": stageStop, "stage back": stageBack, "tdd state": tddState, "tdd carry": tddCarry, "tdd recheck": tddRecheck, "tdd skip": tddSkip, "refactor state": refactorState, "spike state": spikeState, "spike write": spikeWrite, "spike setup": spikeSetup, "stage fail": stageFail, "stage release": stageRelease, "stage report": stageReport, "artifact check": artifactCheck, status, "task end": taskEnd, publish,
 };
 
 // pb human pause: the human's clean stop. The running stage finishes; then no new stage starts, pb status --action says the
