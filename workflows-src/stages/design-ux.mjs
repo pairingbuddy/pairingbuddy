@@ -16,9 +16,10 @@ const missing = missingArgument();
 if (missing !== null) return missing;
 
 // One pipeline per exploration: its domain, build and gallery stages run in order, told apart by the exploration id.
+const BUILD_STAGE = 'design-build';
 const PIPELINE = [
   { stage: 'design-domain', role: 'explorer', agentType: 'pairingbuddy:design-ux-explorer', purpose: 'Explore the domain of this exploration.' },
-  { stage: 'design-build', role: 'visual-builder', agentType: 'pairingbuddy:design-ux-visual-builder', purpose: 'Build the visual design of this exploration.' },
+  { stage: BUILD_STAGE, role: 'visual-builder', agentType: 'pairingbuddy:design-ux-visual-builder', purpose: 'Build the visual design of this exploration.' },
   { stage: 'design-gallery', role: 'gallery-generator', agentType: 'pairingbuddy:design-ux-gallery-generator', purpose: 'Generate the gallery entry of this exploration.' },
 ];
 
@@ -57,9 +58,9 @@ const ROUND = 1;
 
 // The design critique of one exploration: the row's lenses (the six passes) read the build, each named for the exploration so its key is its own.
 async function critique(exploration, built) {
-  const config = wiredLensConfig(LENSES, 'design-build');
-  const lenses = LENSES.rows.find((row) => row.stage === 'design-build').lenses.map((lens) => ({ ...lens, name: `${exploration.name}-${lens.name}` }));
-  return lensAttack({ stage: 'design-build', attempt: args.attempt, ...config, lenses, corpus: built.files_changed ?? [], subject: built, schema: LENS_SCHEMA });
+  const { lenses: rowLenses, refute, maxRefuters, maxFindingsPerLens } = LENSES.rows.find((row) => row.stage === BUILD_STAGE);
+  const lenses = rowLenses.map((lens) => ({ ...lens, name: `${exploration.name}-${lens.name}` }));
+  return lensAttack({ stage: BUILD_STAGE, attempt: args.attempt, lenses, refute, maxRefuters, maxFindingsPerLens, corpus: built.files_changed ?? [], subject: built, schema: LENS_SCHEMA });
 }
 
 async function runPipeline(exploration) {
@@ -82,7 +83,7 @@ async function runPipeline(exploration) {
     const label = buildLabel({ stage: step.stage, phase: null, role: step.role, item: exploration.name, round: args.attempt });
     const result = await pbAgent(designPrompt(step, exploration, pbKey), { agentType: step.agentType, label, schema: pinnedKey(DESIGN_RESULT_SCHEMA, pbKey) });
     results.push(result);
-    if (step.stage === 'design-build') critiqued = await critique(exploration, result);
+    if (step.stage === BUILD_STAGE) critiqued = await critique(exploration, result);
   }
   return { exploration: exploration.name, results, ...(critiqued === undefined ? {} : { critique: critiqued }) };
 }
