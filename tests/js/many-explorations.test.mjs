@@ -122,8 +122,24 @@ test("exploration-id-in-key-label-and-paths", async () => {
   assert.equal(new Set(designCalls.map(({ opts }) => opts.label)).size, 9, "no two labels collide");
 });
 
-test("one-exploration-unchanged", () => {
-  assert.fail("not implemented: with a single exploration the pipeline runs domain, build and gallery as before and returns its results");
+test("one-exploration-unchanged", async () => {
+  const args = { attempt: 1, pluginRoot: PLUGIN_ROOT, task: { description: "one look for the dashboard" }, explorations: [{ name: "calm" }] };
+
+  const { calls, result } = await runScript(designPath(), { args, agent: designStandIn() });
+
+  const designCalls = calls.filter(({ opts }) => DESIGN_AGENTS.includes(opts.agentType));
+  assert.deepEqual(
+    designCalls.map(({ opts }) => opts.agentType),
+    DESIGN_AGENTS,
+    "domain, build and gallery run once each, in that order",
+  );
+  assert.equal(result.explorations.length, 1, "one exploration is returned");
+  assert.equal(result.explorations[0].exploration, "calm", "the result names the exploration");
+  assert.deepEqual(
+    result.explorations[0].results.map((stageResult) => stageResult.pb_key),
+    designCalls.map(({ opts }) => pbKeyOf(opts)),
+    "the exploration returns its three stage results in order",
+  );
 });
 
 // G:iterate asks the human under every policy that is not a pass for a decide gate.
