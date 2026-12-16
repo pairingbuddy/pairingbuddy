@@ -5,9 +5,16 @@ export const meta = { name: 'plan-sequence', description: 'Internal stage, start
 // pb-inline-module shared-node/keys.mjs
 // pb-inline-module shared-node/labels.mjs
 // pb-inline-module shared-node/limits.mjs
+// pb-inline-module shared-node/lens-merge.mjs
+// pb-inline-module shared-node/mistake-check.mjs
 // pb-inline-module shared-node/shell-word.mjs
 // pb-inline-module shared-node/spent-line.mjs
 // pb-inline RESULT_SCHEMA contracts/schemas/plan-sequence-tasks-result.schema.json
+// pb-inline LENSES contracts/lenses.json
+// pb-inline LENS_SCHEMA contracts/schemas/lens-result.schema.json
+// pb-inline REFUTER_SCHEMA contracts/schemas/refuter-verdict.schema.json
+// pb-inline STAGES contracts/stages.json
+// pb-inline COURSE_VERDICT_SCHEMA contracts/schemas/course-verdict.schema.json
 // pb-inline RUNNER_SCHEMA contracts/schemas/runner-result.schema.json
 
 const missing = missingArgument();
@@ -48,4 +55,34 @@ const result = await pbAgent(prompt, { agentType: `pairingbuddy:${role}`, label,
 // The CLI parses the plan sequence-tasks wrote, before any lens reads it.
 const parse = await runCommands(stage, [`plan check ${PLAN_PATH}`], { round: FIRST_ROUND });
 
-return { started: true, ...result, pbKey, label, parse };
+// The corpus the lenses read is the plan and the planning files it came from: the stage knows them, so no snapshot is needed.
+const corpus = [PLAN_PATH, ...Object.values(paths)];
+
+// The round after the lens round: the fix stop and the stage finish must share it.
+const AFTER_LENS_ROUND = 2;
+// Spawns that are not lens agents: the sequencer and the parse runner (already spawned), the finishing runner (still to come).
+const RESERVED_AGENTS = 4;
+const maxAgents = STAGES.stageMaxAgents[stage] ?? STAGES.maxAgents;
+const agentBudget = maxAgents - RESERVED_AGENTS;
+
+const lensResult = await lensAttack({
+  stage, attempt: args.attempt, ...wiredLensConfig(LENSES, stage), agentBudget, corpus, subject: result, schema: LENS_SCHEMA, refuterSchema: REFUTER_SCHEMA,
+  checkSchema: COURSE_VERDICT_SCHEMA, priorRollbacks: 0,
+  maxAttempts: LENSES.maxAttempts,
+  fix: {
+    mode: 'artifact',
+    beforeKey: 'tracer_bullets',
+    agentType: `pairingbuddy:${role}`,
+    schemaByAgentType: { [`pairingbuddy:${role}`]: RESULT_SCHEMA },
+    instruction: 'Revise the plan at the plan path to resolve the findings below. Change only what the findings name.',
+    paths,
+    before: `.pairingbuddy/run/task/artifacts/${pbKey}.json`,
+  },
+});
+
+const stopped = await fixStop(stage, lensResult, AFTER_LENS_ROUND);
+if (stopped !== null) return stopped;
+
+const end = await endStage(stage, ['stage finish'], { round: AFTER_LENS_ROUND });
+
+return { started: true, ...endState(lensResult, result), pbKey, label, parse, lensAttack: lensResult, ...endOutcome(end) };

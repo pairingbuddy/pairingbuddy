@@ -297,6 +297,7 @@ const LENSES = {
           "needsCorpus": true
         }
       ],
+      "wiresAll": true,
       "refute": "one",
       "maxRefuters": 6,
       "maxFindingsPerLens": 10,

@@ -28,6 +28,1014 @@ const RESULT_SCHEMA = {
   },
   "additionalProperties": false
 };
+const LENSES = {
+  "maxAttempts": 5,
+  "rows": [
+    {
+      "row": "intake",
+      "stage": "intake",
+      "lenses": [
+        {
+          "name": "classification",
+          "model": "sonnet",
+          "brief": "Check that the task type fits what the task text asks for (new feature, bug fix, refactoring, config change or spike), and that the stated confidence is justified by the text. The branch name is not evidence of the task type: it was named before intake, from a guess."
+        }
+      ],
+      "refute": "none",
+      "fix": "course-checker"
+    },
+    {
+      "row": "plan-requirements",
+      "stage": "plan-requirements",
+      "lenses": [
+        {
+          "name": "ambiguity",
+          "model": "sonnet"
+        },
+        {
+          "name": "testability",
+          "model": "sonnet"
+        },
+        {
+          "name": "scope",
+          "model": "sonnet"
+        },
+        {
+          "name": "conflict",
+          "model": "sonnet"
+        },
+        {
+          "name": "unknowns",
+          "model": "sonnet"
+        },
+        {
+          "name": "corpus-misalignment",
+          "model": "sonnet",
+          "needsCorpus": true
+        }
+      ],
+      "bias": true,
+      "synth": true,
+      "refute": "one",
+      "maxRefuters": 10,
+      "maxFindingsPerLens": 10,
+      "fix": "course-checker"
+    },
+    {
+      "row": "plan-architecture",
+      "stage": "plan-architecture",
+      "lenses": [
+        {
+          "name": "enforcement",
+          "model": "opus"
+        },
+        {
+          "name": "simplicity",
+          "model": "sonnet"
+        },
+        {
+          "name": "testability",
+          "model": "sonnet"
+        },
+        {
+          "name": "migration",
+          "model": "opus"
+        },
+        {
+          "name": "corpus-misalignment",
+          "model": "sonnet",
+          "needsCorpus": true
+        }
+      ],
+      "bias": true,
+      "synth": true,
+      "refute": "one",
+      "maxRefuters": 10,
+      "maxFindingsPerLens": 10,
+      "fix": "course-checker"
+    },
+    {
+      "row": "plan-tracers",
+      "stage": "plan-tracers",
+      "lenses": [
+        {
+          "name": "slice-thinness",
+          "model": "sonnet"
+        },
+        {
+          "name": "ordering",
+          "model": "sonnet"
+        },
+        {
+          "name": "pr-unit-fit",
+          "model": "sonnet"
+        },
+        {
+          "name": "dependency-truth",
+          "model": "sonnet"
+        },
+        {
+          "name": "corpus-misalignment",
+          "model": "sonnet",
+          "needsCorpus": true
+        }
+      ],
+      "synth": true,
+      "wiresAll": true,
+      "refute": "one",
+      "maxRefuters": 10,
+      "maxFindingsPerLens": 10,
+      "fix": "course-checker"
+    },
+    {
+      "row": "plan-sequence",
+      "stage": "plan-sequence",
+      "lenses": [
+        {
+          "name": "ordering",
+          "model": "sonnet"
+        },
+        {
+          "name": "task-size",
+          "model": "sonnet"
+        },
+        {
+          "name": "testable-acceptance-criteria",
+          "model": "sonnet"
+        },
+        {
+          "name": "corpus-misalignment",
+          "model": "sonnet",
+          "needsCorpus": true
+        }
+      ],
+      "wiresAll": true,
+      "refute": "one",
+      "maxRefuters": 6,
+      "maxFindingsPerLens": 10,
+      "fix": "course-checker"
+    },
+    {
+      "row": "scenarios",
+      "stage": "scenarios",
+      "lenses": [
+        {
+          "name": "necessity",
+          "model": "sonnet",
+          "brief": "Check that every test case is needed for what the task asks, and that each one can be made to pass by a code change. Flag any test case that only a live, paid or manual run could pass (a smoke run against a real model, a cost cap, a deploy, a human verdict, or a file of live-run results that must exist): the build would stop on it, so it belongs in final_checks, not in the tests."
+        },
+        {
+          "name": "pyramid-level",
+          "model": "sonnet"
+        },
+        {
+          "name": "patterns",
+          "model": "sonnet"
+        },
+        {
+          "name": "anti-patterns",
+          "model": "sonnet"
+        }
+      ],
+      "refute": "one",
+      "maxRefuters": 6,
+      "maxFindingsPerLens": 10,
+      "fix": "course-checker"
+    },
+    {
+      "row": "tdd",
+      "stage": "tdd",
+      "lenses": [],
+      "agents": [
+        {
+          "role": "lens",
+          "phase": "REFACTOR",
+          "item": "t3"
+        }
+      ],
+      "refute": "none",
+      "fix": "none"
+    },
+    {
+      "row": "refactor-scope",
+      "stage": "refactor-scope",
+      "lenses": [
+        {
+          "name": "scope-serves-intent",
+          "model": "sonnet",
+          "brief": "Check that every issue in the scope serves the refactoring the task states, that the scope leaves out nothing the task asks for, and that no issue would change behaviour."
+        }
+      ],
+      "refute": "none",
+      "fix": "none"
+    },
+    {
+      "row": "refactor-apply",
+      "stage": "refactor-apply",
+      "lenses": [],
+      "agents": [
+        {
+          "role": "refactor-code",
+          "item": "step1"
+        }
+      ],
+      "refute": "none",
+      "fix": "none"
+    },
+    {
+      "row": "config",
+      "stage": "code-config",
+      "lenses": [],
+      "agents": [
+        {
+          "role": "apply-config-change",
+          "item": null
+        }
+      ],
+      "refute": "none",
+      "fix": "none"
+    },
+    {
+      "row": "safety-net, new_feature",
+      "stage": "code-safety-net",
+      "taskTypes": [
+        "new_feature"
+      ],
+      "lenses": [
+        {
+          "name": "code",
+          "model": "sonnet"
+        },
+        {
+          "name": "existing-behaviour",
+          "model": "sonnet",
+          "brief": "Check the diff for any change to the behaviour of code that existed before the change: what a function, method, class or interface the base already had accepts, returns, raises or does. Flag every such change the task does not ask for, even when its tests were changed to match, as high severity when the task says existing code or its tests must keep working. New code that needs a stricter or different version of existing logic belongs in a new private helper, which is not a change; an existing public function made stricter, looser or different is."
+        },
+        {
+          "name": "tests",
+          "model": "sonnet"
+        },
+        {
+          "name": "corpus-misalignment",
+          "model": "sonnet",
+          "needsCorpus": true
+        }
+      ],
+      "refute": "one",
+      "maxRefuters": 6,
+      "maxFindingsPerLens": 10,
+      "fix": "course-checker"
+    },
+    {
+      "row": "safety-net, bug_fix",
+      "stage": "code-safety-net",
+      "taskTypes": [
+        "bug_fix"
+      ],
+      "lenses": [
+        {
+          "name": "code",
+          "model": "sonnet"
+        },
+        {
+          "name": "existing-behaviour",
+          "model": "sonnet",
+          "brief": "Check the diff for any change to the behaviour of code that existed before the change: what a function, method, class or interface the base already had accepts, returns, raises or does. Flag every such change the task does not ask for, even when its tests were changed to match, as high severity when the task says existing code or its tests must keep working. New code that needs a stricter or different version of existing logic belongs in a new private helper, which is not a change; an existing public function made stricter, looser or different is."
+        },
+        {
+          "name": "tests",
+          "model": "sonnet"
+        },
+        {
+          "name": "corpus-misalignment",
+          "model": "sonnet",
+          "needsCorpus": true
+        },
+        {
+          "name": "family",
+          "model": "sonnet",
+          "brief": "This is a bug fix, and a bug fix is fixed twice: for the reported case and for its family, every other place the same mechanism can fail. Read the family claim in the standing scenarios return (the newest code-scenarios.enumerate-scenarios-and-test-cases return in .pairingbuddy/run/task/artifacts): its family list, or its family_none_reason when the list is empty. Find the mechanism in the diff, then search the corpus and the code around the diff for siblings: other callers of the changed function, the same pattern or check elsewhere, sibling commands, stages or handlers, other inputs that reach the same path, and retries, rollbacks or fallbacks that meet it. Flag every sibling the fix and its tests do not cover, naming the site and why it shares the mechanism, and flag a family_none_reason that your search shows to be wrong. A sibling that the family lists with a test is covered, even if its test passed at once."
+        }
+      ],
+      "refute": "one",
+      "maxRefuters": 6,
+      "maxFindingsPerLens": 10,
+      "fix": "course-checker"
+    },
+    {
+      "row": "safety-net, refactoring",
+      "stage": "code-safety-net",
+      "taskTypes": [
+        "refactoring"
+      ],
+      "lenses": [
+        {
+          "name": "behaviour-preservation",
+          "model": "opus"
+        },
+        {
+          "name": "tests",
+          "model": "sonnet"
+        },
+        {
+          "name": "corpus-misalignment",
+          "model": "sonnet",
+          "needsCorpus": true
+        }
+      ],
+      "refute": "one",
+      "maxRefuters": 6,
+      "maxFindingsPerLens": 10,
+      "fix": "course-checker"
+    },
+    {
+      "row": "safety-net, config_change",
+      "stage": "code-safety-net",
+      "taskTypes": [
+        "config_change"
+      ],
+      "lenses": [
+        {
+          "name": "config-fit",
+          "model": "sonnet"
+        },
+        {
+          "name": "corpus-misalignment",
+          "model": "sonnet",
+          "needsCorpus": true
+        }
+      ],
+      "refute": "one",
+      "maxRefuters": 2,
+      "maxFindingsPerLens": 10,
+      "fix": "course-checker"
+    },
+    {
+      "row": "spike-unit",
+      "stage": "spike-unit",
+      "lenses": [],
+      "agents": [
+        {
+          "role": "explore-spike-unit",
+          "item": "u1"
+        }
+      ],
+      "refute": "none",
+      "fix": "none"
+    },
+    {
+      "row": "spike-document",
+      "stage": "spike-document",
+      "lenses": [
+        {
+          "name": "claims-against-recorded-evidence",
+          "model": "sonnet",
+          "brief": "Check every claim in the write-up (the document in the subject) against the recorded findings, the spike setup and the spike code they reference (the committed code under the setup's code_location). Flag any claim they do not show, any claim stated more strongly than they show, and any recorded finding the write-up leaves out or misstates."
+        }
+      ],
+      "refute": "none",
+      "fix": "course-checker"
+    },
+    {
+      "row": "pr-draft",
+      "stage": "pr-draft",
+      "lenses": [
+        {
+          "name": "claims",
+          "model": "sonnet",
+          "brief": "Check every statement in the title and body against the unit diff (subject_diff) and the recorded runs in the unit record (reportSummary, gateSources, blocking, lessons). Flag any claim the diff or the record does not show, and any claim stated more strongly than they show. In a refresh there is no unit record: check against the diff and the Findings and Verification sections of the old body (old_body)."
+        },
+        {
+          "name": "permanence",
+          "model": "sonnet",
+          "brief": "Read the title and body as they will read in git log on main a year from now, and for each sentence ask whether that reader would need it. Flag text that is true only while the pull request is open, such as review requests, stacking notes, links to temporary state, 'this PR', 'for now' and dates relative to today. Flag sentences that reader would not need: filler, hype, restating what the diff already shows, or repeating another section. The `coordination` field and the `base` branch are not part of the merged text: do not flag them.",
+          "ignoreFields": [
+            "coordination",
+            "base"
+          ]
+        }
+      ],
+      "wiresAll": true,
+      "refute": "none",
+      "fix": "course-checker"
+    },
+    {
+      "row": "design-domain, design-gallery",
+      "stage": "design-domain",
+      "lenses": [],
+      "agents": [
+        {
+          "role": "design-ux-explorer",
+          "item": null
+        }
+      ],
+      "refute": "none",
+      "fix": "none"
+    },
+    {
+      "row": "design-domain, design-gallery",
+      "stage": "design-gallery",
+      "lenses": [],
+      "agents": [
+        {
+          "role": "design-ux-gallery-generator",
+          "item": null
+        }
+      ],
+      "refute": "none",
+      "fix": "none"
+    },
+    {
+      "row": "design-build critique",
+      "stage": "design-build",
+      "lenses": [
+        {
+          "name": "mental-model-alignment",
+          "model": "sonnet"
+        },
+        {
+          "name": "information-architecture",
+          "model": "sonnet"
+        },
+        {
+          "name": "affordances",
+          "model": "sonnet"
+        },
+        {
+          "name": "cognitive-load",
+          "model": "sonnet"
+        },
+        {
+          "name": "state-design",
+          "model": "sonnet"
+        },
+        {
+          "name": "flow-integrity",
+          "model": "sonnet"
+        }
+      ],
+      "refute": "none",
+      "fix": "none"
+    }
+  ],
+  "lightReview": {
+    "model": "sonnet",
+    "maxFocuses": 2,
+    "rule": {
+      "test": "test-quality",
+      "production": "code-smell"
+    },
+    "catalog": [
+      {
+        "name": "code-smell",
+        "brief": "Look for long functions, deep nesting, dead code, magic values and needless complexity. Do not suggest behaviour the tests do not require."
+      },
+      {
+        "name": "naming-and-domain",
+        "brief": "Look for names that hide intent or drift from the domain terms used elsewhere."
+      },
+      {
+        "name": "duplication-against-corpus",
+        "brief": "Look for logic that repeats something that already exists in the corpus or elsewhere in the change."
+      },
+      {
+        "name": "test-quality",
+        "brief": "Look for unclear test structure, missing or weak assertions, logic in tests, shared state and other test smells. Do not report missing scenarios or coverage gaps."
+      },
+      {
+        "name": "test-level",
+        "brief": "Look for a test at the wrong pyramid level, mocking what it should exercise or exercising what it should mock."
+      },
+      {
+        "name": "design-fit",
+        "brief": "Look for responsibilities, coupling and dependencies that do not fit the surrounding design. Do not suggest behaviour the tests do not require."
+      }
+    ]
+  }
+};
+const LENS_SCHEMA = {
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Lens Result",
+  "description": "Return of the lens agent: the pb key it was given, any open question for the human, what it could not check, and its findings",
+  "type": "object",
+  "required": [
+    "pb_key",
+    "ambiguity",
+    "not_checked",
+    "findings"
+  ],
+  "properties": {
+    "pb_key": {
+      "type": "string",
+      "description": "The key from the prompt, copied exactly"
+    },
+    "ambiguity": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Only a question a human must answer before the work can be trusted, phrased as a question, in plain words to the human, or null. It stops the gate. What you could not read or check goes in not_checked, and an explanation of a finding goes in the finding, never here"
+    },
+    "ambiguity_options": {
+      "type": "array",
+      "maxItems": 3,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "Up to three short answers you suggest for your ambiguity, which the human may pick instead of typing one. Leave it out when you have no ambiguity or no likely answer"
+    },
+    "not_checked": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "What the lens could not read or check, so the review does not cover it, or null. It goes to the report, never to the gate"
+    },
+    "pieces_read": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "When the subject lists pieces: each piece you read whole, copied exactly. A piece left out is read again by another reviewer"
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "rule",
+          "severity",
+          "kind",
+          "title",
+          "claim",
+          "where"
+        ],
+        "properties": {
+          "rule": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ]
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "fix-here",
+              "risk",
+              "drift"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 60,
+            "description": "The gist of the finding in at most 60 characters, like a commit subject"
+          },
+          "claim": {
+            "type": "string",
+            "description": "What is wrong, in one or two sentences, grounded in evidence the agent read"
+          },
+          "where": {
+            "type": "string",
+            "description": "A file path with an optional line, or the subject item"
+          },
+          "loses_work": {
+            "type": "boolean",
+            "description": "True when the change can lose the human's work or data (a force delete or overwrite, a discarded commit or file, a safety guard that fails open); such a finding blocks whatever its rule and severity"
+          }
+        }
+      }
+    }
+  },
+  "additionalProperties": false
+};
+const REFUTER_SCHEMA = {
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Refuter Verdict",
+  "description": "Return of a refuter: the finding it attacked and whether that finding stood. The finding id is the same value as the item in its pb_key and label, so a verdict joins to its finding without reading text",
+  "type": "object",
+  "required": [
+    "pb_key",
+    "finding_id",
+    "verdict",
+    "reason",
+    "ambiguity",
+    "not_checked"
+  ],
+  "properties": {
+    "pb_key": {
+      "type": "string",
+      "description": "The key from the prompt, copied exactly"
+    },
+    "finding_id": {
+      "type": "string",
+      "pattern": "^(?=.{1,64}$)[a-z0-9]+(?:-[a-z0-9]+)*-[1-9][0-9]*$",
+      "description": "The finding this refuter attacked: the item in its pb_key"
+    },
+    "verdict": {
+      "type": "string",
+      "enum": [
+        "survives",
+        "refuted"
+      ],
+      "description": "survives: the attack failed and the finding stands. refuted: the assumption it stood on does not hold"
+    },
+    "reason": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Why the verdict holds, in plain words: what the attack found. For refuted, the stage report shows it as the reason the finding was dropped"
+    },
+    "ambiguity": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Only a question a human must answer before the work can be trusted, phrased as a question about the finding, in plain words to the human, or null. It stops the gate. What you could not read or check goes in not_checked, and an explanation of the verdict is not a question, so it never goes here"
+    },
+    "ambiguity_options": {
+      "type": "array",
+      "maxItems": 3,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "Up to three short answers you suggest for your ambiguity, which the human may pick instead of typing one. Leave it out when you have no ambiguity or no likely answer"
+    },
+    "not_checked": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "What the refuter could not read or check, so its verdict does not cover it, or null. It goes to the report, never to the gate"
+    }
+  },
+  "additionalProperties": false
+};
+const STAGES = {
+  "v": 1,
+  "defaultTaskType": "config_change",
+  "maxAgents": 1000,
+  "stageMaxAgents": {
+    "code-tdd": 600,
+    "plan-tracers": 300
+  },
+  "migratedTypes": [
+    "config_change",
+    "bug_fix",
+    "new_feature",
+    "refactoring",
+    "spike"
+  ],
+  "newPathAgents": [
+    "apply-config-change",
+    "course-checker",
+    "lens",
+    "refuter",
+    "runner"
+  ],
+  "gateClasses": {
+    "continue": {
+      "auto": "passes when evidence is complete and no stop condition applies"
+    },
+    "conditional": {
+      "auto": "passes only when the classifier reports certain"
+    },
+    "decide": {
+      "auto": "always asks the human"
+    }
+  },
+  "taskTypes": {
+    "config_change": {
+      "nodes": [
+        {
+          "name": "intake",
+          "gate": "G:type",
+          "evidence": [
+            "artifact:classify-task"
+          ]
+        },
+        {
+          "name": "code-config",
+          "gate": null,
+          "evidence": [
+            "artifact:apply-config-change",
+            "checkpoint:config"
+          ]
+        },
+        {
+          "name": "code-safety-net",
+          "gate": "G:task-end",
+          "evidence": [
+            "artifact:update-documentation",
+            "checkpoint:docs",
+            "tests:full"
+          ]
+        }
+      ],
+      "gates": {
+        "G:type": {
+          "class": "conditional"
+        },
+        "G:task-end": {
+          "class": "continue"
+        }
+      }
+    },
+    "bug_fix": {
+      "nodes": [
+        {
+          "name": "intake",
+          "gate": "G:type",
+          "evidence": [
+            "artifact:classify-task"
+          ]
+        },
+        {
+          "name": "code-scenarios",
+          "gate": "G:scenarios",
+          "evidence": [
+            "artifact:enumerate-scenarios-and-test-cases"
+          ]
+        },
+        {
+          "name": "code-tdd",
+          "gate": null,
+          "evidence": [
+            "artifact:create-test-placeholders",
+            "checkpoint:placeholders",
+            "tests:cycle",
+            "artifact:verify-test-coverage"
+          ]
+        },
+        {
+          "name": "code-safety-net",
+          "gate": "G:task-end",
+          "evidence": [
+            "artifact:update-documentation",
+            "checkpoint:docs",
+            "tests:full"
+          ]
+        }
+      ],
+      "gates": {
+        "G:type": {
+          "class": "conditional"
+        },
+        "G:scenarios": {
+          "class": "continue"
+        },
+        "G:task-end": {
+          "class": "continue"
+        }
+      }
+    },
+    "new_feature": {
+      "nodes": [
+        {
+          "name": "intake",
+          "gate": "G:type",
+          "evidence": [
+            "artifact:classify-task"
+          ]
+        },
+        {
+          "name": "code-scenarios",
+          "gate": "G:scenarios",
+          "evidence": [
+            "artifact:enumerate-scenarios-and-test-cases"
+          ]
+        },
+        {
+          "name": "code-tdd",
+          "gate": null,
+          "evidence": [
+            "artifact:create-test-placeholders",
+            "checkpoint:placeholders",
+            "tests:cycle",
+            "artifact:verify-test-coverage"
+          ]
+        },
+        {
+          "name": "code-safety-net",
+          "gate": "G:task-end",
+          "evidence": [
+            "artifact:update-documentation",
+            "checkpoint:docs",
+            "tests:full"
+          ]
+        }
+      ],
+      "gates": {
+        "G:type": {
+          "class": "conditional"
+        },
+        "G:scenarios": {
+          "class": "continue"
+        },
+        "G:task-end": {
+          "class": "continue"
+        }
+      }
+    },
+    "refactoring": {
+      "nodes": [
+        {
+          "name": "intake",
+          "gate": "G:type",
+          "evidence": [
+            "artifact:classify-task"
+          ]
+        },
+        {
+          "name": "code-refactor-scope",
+          "gate": "G:scope",
+          "evidence": [
+            "tests:full",
+            "artifact:scope-refactoring"
+          ]
+        },
+        {
+          "name": "code-refactor-apply",
+          "gate": null,
+          "evidence": [
+            "checkpoint:refactor-step"
+          ]
+        },
+        {
+          "name": "code-safety-net",
+          "gate": "G:task-end",
+          "evidence": [
+            "artifact:update-documentation",
+            "checkpoint:docs",
+            "tests:full"
+          ]
+        }
+      ],
+      "gates": {
+        "G:type": {
+          "class": "conditional"
+        },
+        "G:scope": {
+          "class": "continue"
+        },
+        "G:task-end": {
+          "class": "continue"
+        }
+      }
+    },
+    "plan": {
+      "nodes": [
+        {
+          "name": "plan-tracers",
+          "gate": "G:tracers",
+          "evidence": [
+            "artifact:decompose-tracer-bullets"
+          ]
+        },
+        {
+          "name": "plan-sequence",
+          "gate": null,
+          "evidence": [
+            "artifact:sequence-tasks"
+          ]
+        }
+      ],
+      "gates": {
+        "G:tracers": {
+          "class": "continue"
+        }
+      }
+    },
+    "publish": {
+      "nodes": [
+        {
+          "name": "pr-draft",
+          "gate": "G:publish",
+          "evidence": [
+            "artifact:draft-pull-request"
+          ]
+        }
+      ],
+      "gates": {
+        "G:publish": {
+          "class": "continue"
+        }
+      }
+    },
+    "refresh": {
+      "nodes": [
+        {
+          "name": "pr-draft",
+          "gate": "G:publish",
+          "evidence": [
+            "artifact:draft-pull-request"
+          ]
+        }
+      ],
+      "gates": {
+        "G:publish": {
+          "class": "continue"
+        }
+      }
+    },
+    "spike": {
+      "nodes": [
+        {
+          "name": "intake",
+          "gate": "G:type",
+          "evidence": [
+            "artifact:classify-task"
+          ]
+        },
+        {
+          "name": "code-spike-unit",
+          "gate": "G:unit",
+          "repeat": true,
+          "evidence": [
+            "artifact:explore-spike-unit",
+            "checkpoint:spike-unit"
+          ]
+        },
+        {
+          "name": "code-spike-document",
+          "gate": "G:task-end",
+          "evidence": [
+            "artifact:document-spike",
+            "checkpoint:spike-doc"
+          ]
+        }
+      ],
+      "gates": {
+        "G:type": {
+          "class": "conditional"
+        },
+        "G:unit": {
+          "class": "continue"
+        },
+        "G:task-end": {
+          "class": "continue"
+        }
+      }
+    }
+  }
+};
+const COURSE_VERDICT_SCHEMA = {
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Course Verdict",
+  "description": "Return of a course checker: its judgement of one fix group's diff against the group's finding(s)",
+  "type": "object",
+  "required": [
+    "pb_key",
+    "finding_id",
+    "verdict",
+    "mistake",
+    "what_went_wrong"
+  ],
+  "properties": {
+    "pb_key": {
+      "type": "string",
+      "description": "The key from the prompt, copied exactly"
+    },
+    "finding_id": {
+      "type": "string",
+      "pattern": "^(?=.{1,64}$)[a-z0-9]+(?:-[a-z0-9]+)*-[1-9][0-9]*$",
+      "description": "The finding that decided the verdict"
+    },
+    "verdict": {
+      "type": "string",
+      "enum": [
+        "better",
+        "wrong-direction",
+        "broke-something"
+      ],
+      "description": "How the fix went: better means it moved toward the finding, wrong-direction means it moved away from the finding, broke-something means it broke working behaviour"
+    },
+    "mistake": {
+      "type": "string",
+      "enum": [
+        "none",
+        "missed-finding",
+        "changed-behaviour",
+        "out-of-scope",
+        "weakened-tests",
+        "new-defect",
+        "other"
+      ],
+      "description": "The kind of mistake the fix made; none only with better"
+    },
+    "what_went_wrong": {
+      "type": "string",
+      "description": "What went wrong, empty for better"
+    }
+  },
+  "additionalProperties": false
+};
 const RUNNER_SCHEMA = {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Runner Result",
@@ -1170,6 +2178,226 @@ const MAX_TRIES = 3;
 // How many fix attempts the lenses allow before the stage stops; keep equal to maxAttempts in contracts/lenses.json.
 const MAX_FIX_UNDOS = 5;
 
+// Ranks, caps and settles what the lenses returned. Pure, with no imports, so the bundler can inline it into a workflow
+// and the stage report can run the same rules over the recorded returns.
+
+// Words that say a change can lose the human's work or data: a force delete or overwrite, a discarded commit or file, a
+// safety guard that fails open.
+const HELD = String.raw`(?:\S+\s+){0,5}?(?:work|data|commits?|changes?|edits?|files?|notes?|branch(?:es)?|worktrees?|runs?|records?|history)\b`;
+const LOSES_WORK = [
+  /\bbranch\s+-D\b/i, /\breset\s+--hard\b/i, /\brm\s+-r?f/i, /\bclean\s+-[a-z]*f/i, /--force\b/i, /\bforce[- ]?(?:delete|push|remove|overwrite)s?\b/i,
+  /\bfails?\s+open\b/i,
+  new RegExp(String.raw`\b(?:discard|overwrit|lose|loses|lost|wipe|erase|clobber)\w*\s+${HELD}`, 'i'),
+  /\b(?:work|data|commits?|changes?|edits?|files?)\s+(?:is|are|get|gets)?\s*(?:lost|gone)\b/i,
+  /\b(?:deletes?|removes?)\b[^.]*\b(?:unmerged|unpushed|uncommitted|untracked)\b/i,
+  /\b(?:deletes?|removes?)\s+the\s+human'?s\b/i,
+];
+
+// True when a finding says the change can lose the human's work or data: the lens said so (loses_work), or its words do.
+function losesWork(finding) {
+  if (finding?.loses_work === true || finding?.losesWork === true) return true;
+  const text = `${finding?.title ?? ''} ${finding?.claim ?? ''}`;
+  return LOSES_WORK.some((words) => words.test(text));
+}
+
+// A finding with a rule is blocking; one without is demoted to low severity. A finding that the change can lose the
+// human's work or data (guarantee 4 at its sharpest) blocks whatever its rule and severity, as high, so a cap or a
+// refuter cut never drops it before the human sees it.
+function tagFinding(lensName, finding, n) {
+  const id = `${lensName}-${n + 1}`;
+  if (losesWork(finding)) return { ...finding, id, blocking: true, severity: 'high', losesWork: true };
+  const hasRule = String(finding.rule ?? '').trim() !== '';
+  return { ...finding, id, ...(hasRule ? { blocking: true } : { blocking: false, severity: 'low' }) };
+}
+
+// A lens reads at most this many subject pieces in one call; a subject in more is split over parts of the lens.
+const PIECES_PER_LENS = 4;
+
+// The pieces each part of a lens reads, in order, every piece in exactly one part. No pieces: one part, reading the subject as given.
+function lensParts(pieces, perLens = PIECES_PER_LENS) {
+  if (pieces.length === 0) return [[]];
+  const parts = [];
+  for (let at = 0; at < pieces.length; at += perLens) parts.push(pieces.slice(at, at + perLens));
+  return parts;
+}
+
+// Part n (from 2) of a lens is named <lens>-part<n>, so its key, label and finding ids stay its own; the lens it is a part of
+// is the name without that suffix, which picks its fixer and its plain name.
+const lensPartName = (name, n) => (n === 1 ? name : `${name}-part${n}`);
+const lensOfPart = (name) => String(name).replace(/-part\d+$/, '');
+
+// The pieces of a part its reader did not list in pieces_read; all of them when the reader returned nothing.
+const unreadOf = (part, result) => part.pieces.filter((piece) => !(Array.isArray(result?.pieces_read) && result.pieces_read.includes(piece)));
+
+// The first parts of each reader (names), every piece in one part of each: { reader, name, pieces }.
+const firstPieceParts = (readers, pieces) =>
+  readers.flatMap((reader) => lensParts(Array.isArray(pieces) ? pieces : []).map((own, i) => ({ reader, name: lensPartName(reader, i + 1), pieces: own })));
+
+// One retry per first part that left pieces unread, on only those, numbered after the reader's first parts:
+// { reader, name, pieces, rerunOf }. resultOf(name) is that part's return, or null when it gave none.
+function retryPieceParts(firstParts, resultOf) {
+  const next = new Map();
+  for (const { reader } of firstParts) next.set(reader, (next.get(reader) ?? 1) + 1);
+  return firstParts.flatMap((part) => {
+    const unread = unreadOf(part, resultOf(part.name));
+    if (unread.length === 0) return [];
+    const n = next.get(part.reader);
+    next.set(part.reader, n + 1);
+    return [{ reader: part.reader, name: lensPartName(part.reader, n), pieces: unread, rerunOf: part.name }];
+  });
+}
+
+// The coverage record of a review of a subject in pieces: the one source every surface (the workflow's review, the stage
+// report, the pane, the HTML report) shows coverage from, rebuilt from the readers' own pieces_read, never from what a
+// reader said in not_checked. parts: every part read, retries last. readers: each reader's pieces still unread after its
+// retry. answered: the parts whose not_checked the record replaces (a part that got a retry, and a retry that still left
+// pieces unread, which its line names). healed: the first parts whose retry read every piece they skipped. lines: one
+// not-covered line per retry that still left pieces unread. kind names the reader in the lines ("lens", "light review").
+function pieceCoverage({ readers, pieces, resultOf, kind = 'lens' }) {
+  const first = firstPieceParts(readers, pieces);
+  const retries = retryPieceParts(first, resultOf);
+  const left = retries.map((part) => ({ part, unread: unreadOf(part, resultOf(part.name)) })).filter(({ unread }) => unread.length > 0);
+  return {
+    parts: [...first, ...retries],
+    readers: readers.map((name) => ({ name, unread: left.filter(({ part }) => part.reader === name).flatMap(({ unread }) => unread) })),
+    answered: [...retries.map(({ rerunOf }) => rerunOf), ...left.map(({ part }) => part.name)],
+    healed: retries.filter((part) => !left.some((one) => one.part === part)).map(({ rerunOf }) => rerunOf),
+    lines: left.map(({ part, unread }) => `the ${part.reader} ${kind} did not read ${unread.join(', ')}, even when asked again`),
+  };
+}
+
+// The pieces of the subject a stage attempt reviewed, as pb snapshot recorded them in the ledger (the last snapshot of
+// that attempt); none when it recorded none (one piece or less is recorded too, and reads as one part per reader).
+function subjectPiecesAt(ledger, { name, attempt }) {
+  const record = (Array.isArray(ledger?.subjects) ? ledger.subjects : []).findLast((one) => one?.stage === name && one?.attempt === attempt);
+  return Array.isArray(record?.pieces) ? record.pieces : [];
+}
+
+// The lens a finding came from: tagFinding's id rule (`<lens>-<n>`) read backwards. Keep the two together.
+function lensOfFinding(finding) {
+  return finding.id.replace(/-\d+$/, '');
+}
+
+// A stage's lens config from its row in lenses.json: the one shape lensAttack is given and the report reads, so both
+// apply the same lenses, refute setting and caps. stage is the stage name, which a row names bare or with the code- prefix. A row with taskTypes (the
+// safety-net rows, one per task type) is picked by taskType and wires all its lenses; so does a row with wiresAll true
+// (pr-draft, which has no task types). Any other row wires one lens, the first. The stages whose rows have no lens call yet get no lenses.
+function wiredLensConfig(lensMap, stage, taskType) {
+  const rows = lensMap.rows.filter((candidate) => candidate.stage === stage || `code-${candidate.stage}` === stage);
+  const row = rows.find((candidate) => candidate.taskTypes?.includes(taskType)) ?? rows.find((candidate) => candidate.taskTypes === undefined);
+  if (row === undefined) return { lenses: [] };
+  const { refute, maxRefuters, maxFindingsPerLens } = row;
+  return { lenses: row.taskTypes === undefined && row.wiresAll !== true ? row.lenses.slice(0, 1) : row.lenses, refute, maxRefuters, maxFindingsPerLens };
+}
+
+// A verdict counts only for the finding it was sent for: the refuter returns the finding_id it believes it attacked, and a
+// verdict naming another id is dropped, so that finding stays unrefuted. sentId is the id the workflow sent, which the
+// refuter's key and label carry too. Returns the verdict, or null.
+function acceptVerdict(sentId, verdict) {
+  return verdict !== null && verdict !== undefined && verdict.finding_id === sentId ? verdict : null;
+}
+
+const KIND_ORDER = ['fix-here', 'risk', 'drift'];
+const SEVERITY_ORDER = ['high', 'medium', 'low'];
+// A missing or unknown value sorts last. Array.prototype.sort is stable, so ties keep lens then finding order.
+const rankIn = (field, order) => (finding) => {
+  const at = order.indexOf(finding[field]);
+  return at === -1 ? order.length : at;
+};
+const kindRank = rankIn('kind', KIND_ORDER);
+const severityRank = rankIn('severity', SEVERITY_ORDER);
+const lossRank = (finding) => (finding.losesWork === true ? 0 : 1);
+const byRank = (a, b) => lossRank(a) - lossRank(b) || kindRank(a) - kindRank(b) || severityRank(a) - severityRank(b);
+
+const hasFindings = (result) => result !== null && result !== undefined && Array.isArray(result.findings);
+
+// A finding whose `where` ends in a parenthesised field list, as in `draft.json (coordination, base)`, names those fields.
+// It is out of scope when the lens lists every one of them in ignoreFields: no redraft of the text can clear it.
+function namesOnlyIgnoredFields(lens, finding) {
+  const named = /\(([^()]*)\)\s*$/.exec(String(finding.where ?? ''))?.[1].split(',').map((field) => field.trim()).filter((field) => field !== '') ?? [];
+  return named.length > 0 && named.every((field) => (lens.ignoreFields ?? []).includes(field));
+}
+
+// config: { refute, maxRefuters, maxFindingsPerLens }, as in wiredLensConfig. How many top-ranked findings get a refuter;
+// null when the stage does not refute.
+function refuterCountOf({ refute, maxRefuters }) {
+  return refute === undefined || refute === 'none' ? null : maxRefuters;
+}
+
+// returns: one { lens: { name }, result } per configured lens, in lens order. A null or missing result means that lens is uncovered.
+// Each lens's findings are tagged and ranked and cut to config.maxFindingsPerLens (no cap keeps all), then all are ranked
+// together. The plan splits that list: sent is what goes to a refuter (the top maxRefuters, or everything when the stage
+// does not refute), pastCut is the rest, which nobody attacks.
+function rankLensReturns(returns, config) {
+  const refuterCount = refuterCountOf(config);
+  const perLens = returns.map(({ lens, result }) => {
+    const covered = hasFindings(result) && !(lens.needsCorpus === true && Array.isArray(config.corpus) && config.corpus.length === 0);
+    const inScope = covered ? result.findings.filter((finding) => !namesOnlyIgnoredFields(lens, finding)) : [];
+    const ranked = inScope.map((finding, n) => tagFinding(lens.name, finding, n)).sort(byRank);
+    const kept = config.maxFindingsPerLens === undefined ? ranked : ranked.slice(0, config.maxFindingsPerLens);
+    return { lens: lens.name, covered, kept, dropped: ranked.length - kept.length };
+  });
+  const ranked = perLens.flatMap(({ kept }) => kept).sort(byRank);
+  const cut = refuterCount === null ? ranked.length : refuterCount;
+  return {
+    refuting: refuterCount !== null,
+    uncovered: perLens.filter(({ covered }) => !covered).map(({ lens }) => lens),
+    trimmed: perLens.filter(({ dropped }) => dropped > 0).map(({ lens, dropped }) => ({ lens, dropped })),
+    sent: ranked.slice(0, cut),
+    pastCut: ranked.slice(cut),
+  };
+}
+
+// A refuted finding carries the refuter's reason when it gave one, so the report can say why it was not a real problem.
+const withReason = (finding, verdict) => (typeof verdict?.reason === 'string' ? { ...finding, reason: verdict.reason } : finding);
+
+// verdicts: the verdicts acceptVerdict let through, one per finding at most. They count only when the plan refutes. A sent
+// finding with a "refuted" verdict moves from survivors to refuted; a sent finding with no verdict is unrefuted, like every
+// finding past the cut, and unrefuted findings never block.
+// stopReason, attempts and lessons are neutral: lensAttack sets stopReason, and later tasks fill the rest.
+function settleLensRound({ refuting, uncovered, sent, pastCut }, verdicts = []) {
+  const byId = new Map(refuting ? verdicts.map((verdict) => [verdict.finding_id, verdict]) : []);
+  const answered = refuting ? sent.filter(({ id }) => byId.has(id)) : sent;
+  const unanswered = refuting ? sent.filter(({ id }) => !byId.has(id)) : [];
+  const isRefuted = ({ id }) => byId.get(id)?.verdict === 'refuted';
+  return {
+    uncovered,
+    refuted: answered.filter(isRefuted).map((finding) => withReason(finding, byId.get(finding.id))),
+    unrefuted: [...unanswered, ...pastCut].map((finding) => ({ ...finding, blocking: false })),
+    attempts: 0,
+    lessons: [],
+    stopReason: null,
+    survivors: answered.filter((finding) => !isRefuted(finding)),
+  };
+}
+
+// What became of each finding of a settled round, in plain words. A refuted finding was not a real problem; a survivor
+// whose lens a kept fix answered was fixed (a fix group is one lens's survivors); every other finding was left as is,
+// since the fix loop is only given survivors. keptLenses: the lenses whose fix group a kept fix answered. The gate's
+// open-doubt check and the stage's return to the session both read this one rule.
+function findingOutcomes({ survivors = [], refuted = [], unrefuted = [] }, keptLenses = []) {
+  const kept = new Set(keptLenses);
+  // The title is the gist a lens gives with each new finding; older returns carry none, so it is left out then.
+  const outcomeOf = ({ id, title, claim, where }, outcome) => ({ id, ...(typeof title === 'string' ? { title } : {}), claim, where, outcome });
+  return [
+    ...survivors.map((finding) => outcomeOf(finding, kept.has(lensOfFinding(finding)) ? 'fixed' : 'left as is')),
+    ...refuted.map((finding) => outcomeOf(finding, 'not a real problem')),
+    ...unrefuted.map((finding) => outcomeOf(finding, 'left as is')),
+  ];
+}
+
+// The report's one call: rank, then settle over the verdicts the tap recorded.
+function mergeLensReturns(returns, config, verdicts = []) {
+  return settleLensRound(rankLensReturns(returns, config), verdicts);
+}
+
+// Helpers for the mistake check: compare approaches and findings across attempts. No imports, no Node APIs.
+const normalizeApproach = (approach) => String(approach ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+// The file part of a finding's where: drops a trailing :line or :line-line suffix.
+const fileOfWhere = (where) => where.replace(/:\d+(-\d+)?$/, "");
+// The identity of a mistake: its rule, the file it is in and the mistake name, so line moves do not change it.
+const mistakeKey = (finding, mistake) => JSON.stringify([finding.rule, fileOfWhere(finding.where), mistake]);
+
 // One shell word for a path or an argument, unchanged when a shell would read it as it stands. Workflow bundles inline
 // this file, so it imports nothing.
 const SHELL_SAFE = /^[\w@%+=:,./-]+$/;
@@ -1223,6 +2451,8 @@ const paths = {
 };
 
 const FIRST_ROUND = 1;
+// Where sequence-tasks writes the plan, and so what the CLI parses.
+const PLAN_PATH = 'docs/plan.md';
 
 const pbKey = buildKey({ stage, role, item: null, round: FIRST_ROUND, attempt: args.attempt });
 const label = buildLabel({ stage, phase: null, role, item: null, round: FIRST_ROUND });
@@ -1241,7 +2471,36 @@ const prompt = [
 const result = await pbAgent(prompt, { agentType: `pairingbuddy:${role}`, label, schema: pinnedKey(RESULT_SCHEMA, pbKey) });
 
 // The CLI parses the plan sequence-tasks wrote, before any lens reads it.
-const PLAN_PATH = 'docs/plan.md';
 const parse = await runCommands(stage, [`plan check ${PLAN_PATH}`], { round: FIRST_ROUND });
 
-return { started: true, ...result, pbKey, label, parse };
+// The corpus the lenses read is the plan and the planning files it came from: the stage knows them, so no snapshot is needed.
+const corpus = [PLAN_PATH, ...Object.values(paths)];
+
+// The round after the lens round: the fix stop and the stage finish must share it.
+const AFTER_LENS_ROUND = 2;
+// Spawns that are not lens agents: the sequencer and the parse runner (already spawned), the finishing runner (still to come).
+const RESERVED_AGENTS = 4;
+const maxAgents = STAGES.stageMaxAgents[stage] ?? STAGES.maxAgents;
+const agentBudget = maxAgents - RESERVED_AGENTS;
+
+const lensResult = await lensAttack({
+  stage, attempt: args.attempt, ...wiredLensConfig(LENSES, stage), agentBudget, corpus, subject: result, schema: LENS_SCHEMA, refuterSchema: REFUTER_SCHEMA,
+  checkSchema: COURSE_VERDICT_SCHEMA, priorRollbacks: 0,
+  maxAttempts: LENSES.maxAttempts,
+  fix: {
+    mode: 'artifact',
+    beforeKey: 'tracer_bullets',
+    agentType: `pairingbuddy:${role}`,
+    schemaByAgentType: { [`pairingbuddy:${role}`]: RESULT_SCHEMA },
+    instruction: 'Revise the plan at the plan path to resolve the findings below. Change only what the findings name.',
+    paths,
+    before: `.pairingbuddy/run/task/artifacts/${pbKey}.json`,
+  },
+});
+
+const stopped = await fixStop(stage, lensResult, AFTER_LENS_ROUND);
+if (stopped !== null) return stopped;
+
+const end = await endStage(stage, ['stage finish'], { round: AFTER_LENS_ROUND });
+
+return { started: true, ...endState(lensResult, result), pbKey, label, parse, lensAttack: lensResult, ...endOutcome(end) };

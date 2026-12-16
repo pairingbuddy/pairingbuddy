@@ -23,6 +23,7 @@ const FIX_AGENTS_BY_STAGE = {
   "code-spike-document": ["pairingbuddy:document-spike"],
   "intake": ["pairingbuddy:classify-task"],
   "plan-tracers": ["pairingbuddy:decompose-tracer-bullets"],
+  "plan-sequence": ["pairingbuddy:sequence-tasks"],
   "pr-draft": ["pairingbuddy:draft-pull-request"],
 };
 
