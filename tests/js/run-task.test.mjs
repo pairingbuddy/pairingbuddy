@@ -7,7 +7,7 @@ import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { clearRunInputs, publishTask, stampedTask, takenTask, taskText } from "../../shared-node/run-task.mjs";
+import { clearRunInputs, publishTask, retaskProblem, runTask, stampedTask, takenTask, taskText } from "../../shared-node/run-task.mjs";
 
 const PATH = ".pairingbuddy/task.json";
 
@@ -90,4 +90,72 @@ describe("clearRunInputs", () => {
     assert.deepEqual(clearRunInputs(dir), []);
     rmSync(dir, { recursive: true, force: true });
   });
+});
+
+// Every run kind, reached every way a session reaches pb run open (live, 2026-12-16: after pb unit switch, a code run for a
+// unit whose next step was pb's Mend 2 took another unit's publish text left in task.json). Each way leaves task.json in
+// one of these states; whatever it holds, a kind with a task of its own record (a plan task, the unit's pb-named step, the
+// publish task) takes that, and a task.json another run took is never any run's.
+describe("runTask: every run kind, every way to run open", () => {
+  const PLANNED = { description: "Task 7: Retry once", context: "Retry a failed upload." };
+  const NAMED = { description: "Mend 2 in fix/port: resolve the conflicts the merge of origin/main left at 137346b", context: "Keep both" };
+  const PUBLISH = { description: "Publish the pull request for the unit on fix/port", context: "Its tasks:\n- Set the port" };
+  const OWN = { description: "Set the port" };
+  const OTHER_RUN = { description: "Publish T9b Many explorations", run_id: "run-of-t9b" };
+  // What task.json holds when run open is reached each way. pb moves task.json with a parked unit, so a switch or an
+  // unpark brings back the unit's own (or none); go-on and a take-in after take-base find the ended run's, stamped.
+  const WAYS = {
+    fresh: [undefined, OWN],
+    "unit switch": [undefined, OWN, OTHER_RUN],
+    unpark: [undefined, OWN, OTHER_RUN],
+    "go-on": [OTHER_RUN],
+    "after take-base": [OTHER_RUN],
+  };
+  const KINDS = {
+    "code with a plan task": { kind: "code", planned: PLANNED, expect: () => PLANNED },
+    "code with a pb-named step": { kind: "code", named: NAMED, expect: () => NAMED },
+    publish: { kind: "publish", publish: PUBLISH, expect: () => PUBLISH },
+    "code with neither": { kind: "code", expect: (json) => (json === OWN ? OWN : json === undefined ? null : "refused") },
+  };
+
+  for (const [way, states] of Object.entries(WAYS)) {
+    for (const [name, { expect, ...input }] of Object.entries(KINDS)) {
+      for (const taskJson of states) {
+        const held = taskJson === undefined ? "no task.json" : taskJson.run_id ? "another run's task.json" : "the session's task.json";
+        test(`${way}, ${name}, ${held}`, () => {
+          const result = runTask({ ...input, taskJson, path: PATH });
+          const want = expect(taskJson);
+
+          if (want === "refused") assert.match(result.problem, /left from another run/);
+          else assert.deepEqual(result, { task: want });
+          assert.notEqual(result.task?.description, OTHER_RUN.description, "another run's task is never taken");
+        });
+      }
+    }
+  }
+});
+
+// pb run retask: the one way to set a code run's task right once it opened on the wrong one (task.json is never rewritten
+// for it), and only to the unit's pb-named step, while nothing was judged on the old task.
+describe("retaskProblem", () => {
+  const NAMED = { description: "Mend 2 in fix/port: resolve the conflicts", context: "Keep both" };
+  const run = (over = {}) => ({ kind: "code", task: "Publish T9b", stage: { name: "intake", status: "done" }, stages: [], gates: {}, ...over });
+
+  test("a code run with nothing judged yet takes the unit's named step, also after pb stage fail ended its first stage", () => {
+    assert.equal(retaskProblem({ ledger: run(), named: NAMED }), null);
+    assert.equal(retaskProblem({ ledger: run({ stage: { name: "intake", status: "failed" }, stages: [{ name: "intake", status: "failed" }] }), named: NAMED }), null);
+  });
+
+  for (const [why, ledger, named, pattern] of [
+    ["no pb-named step", run(), null, /no step pb named/],
+    ["a publish run", run({ kind: "publish" }), NAMED, /only a code run/],
+    ["a stage running", run({ stage: { name: "intake", status: "active" } }), NAMED, /intake is running[\s\S]*stage fail/],
+    ["a stage done", run({ stages: [{ name: "intake", status: "done" }] }), NAMED, /already judged/],
+    ["a gate answered", run({ gates: { "G:type": { passed: true } } }), NAMED, /already judged/],
+    ["the task already the named one", run({ task: "Mend 2 in fix/port: resolve the conflicts\n\nKeep both" }), NAMED, /already/],
+  ]) {
+    test(`refused with ${why}`, () => {
+      assert.match(retaskProblem({ ledger, named }), pattern);
+    });
+  }
 });

@@ -7,7 +7,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { CONFLICT_TASKS, PARK, baselineBehind, conflictRoute, mendsInRun, takesBaseFirst } from "./auto-route.mjs";
+import { CONFLICT_TASKS, PARK, baselineBehind, conflictRoute, mendStep, mendsInRun, takesBaseFirst } from "./auto-route.mjs";
 import { remainingFiles } from "./checkpoint.mjs";
 import { conflictPublishHold, publishVoidReason } from "./gates.mjs";
 import { unitPlanStep, unitPlanTasks } from "./next-unit.mjs";
@@ -207,8 +207,9 @@ export function conflictMendAction(root, unit, { inPublishRun = false } = {}) {
   if (route.do === "unit-status") return `${lead}, so the unit is not ready to publish. Run ${pbCommand("unit status")}: it ends this publish run (pb's own: nothing was pushed) and names the task that resolves them; open its run as it says.`;
   // The newest merge still marked: an older one whose files the newest marked again was resolved once already.
   const merge = hold.merges.at(-1);
-  const task = merge === undefined ? `resolve the conflict markers in ${files}` : conflictMendTask(unit.unit ?? unit.branch, mendCount(tasks.map(({ title }) => title)) + 1, merge).title;
-  return `${lead}, so the unit is not ready to publish. Open a code run for the task that resolves them with ${pbCommand("run open --kind code")}; the task: "${task}". Keep both the unit's change and what the base brought in, leave no marker, and the full suite passes.`;
+  if (merge === undefined) return `${lead}, so the unit is not ready to publish. Open a code run for the task that resolves the conflict markers in ${files} with ${pbCommand("run open --kind code")}. ${MEND_CONTEXT}`;
+  const task = conflictMendTask(unit.unit ?? unit.branch, mendCount(tasks.map(({ title }) => title)) + 1, merge).title;
+  return `${lead}, so the unit is not ready to publish. Open a code run for the task that resolves them with ${pbCommand("run open --kind code")}: pb takes that task from the unit's record ("${task}"), so write no task.json for it. ${MEND_CONTEXT}`;
 }
 
 const openUnitOf = (root) => {
@@ -274,10 +275,12 @@ function takenInRoute(root, ledger, unit) {
   const run = runForBase(ledger);
   if (run?.kind !== "code" || run.stageActive) return null;
   const marked = conflictFilesLeft(root, unit);
-  const again = `run ${pbCommand("unit status")}: it records the mend as this task's commit and the task's baseline again on the merged code. Then run ${pbCommand("status --action")} again.`;
-  if (mendsInRun({ run, marked })) return `The base merged into this task's branch left conflicts marked in ${marked.join(", ")}. Mend them inside this run before its next stage: resolve every marker, keeping both the task's change and what the base brought in, commit the resolution with git commit, then ${again}`;
+  const again = `run ${pbCommand("unit status")}: it commits the resolution if it is not committed yet (pb makes that commit itself, as the run's agents cannot commit), records it as this task's commit and the task's baseline again on the merged code, and only then looks at the base. Then run ${pbCommand("status --action")} again.`;
+  if (mendsInRun({ run, marked })) return `The base merged into this task's branch left conflicts marked in ${marked.join(", ")}. Mend them inside this run before its next stage: resolve every marker, keeping both the task's change and what the base brought in, then ${again}`;
   if (marked.length > 0) return null;
-  if (mendCommitsOf(root, ledger, unit).length > 0) return `The base merge's conflicts are mended and committed, and the run has not recorded that commit yet. Before the next stage, ${again}`;
+  const step = mendStep({ marked, resolvedUncommitted: mendResolvedUncommitted(root, unit), unrecorded: mendCommitsOf(root, ledger, unit) });
+  if (step === "commit") return `The base merge's conflicts are resolved and not committed yet. Before the next stage, ${again}`;
+  if (step === "record") return `The base merge's conflicts are mended and committed, and the run has not recorded that commit yet. Before the next stage, ${again}`;
   if (!baselineBehindMerge(root, ledger, unit)) return null;
   return `The task's baseline was recorded before the base was merged into its branch, so its checks would compare against the old suite. Before the next stage, ${again}`;
 }
@@ -286,13 +289,44 @@ function takenInRoute(root, ledger, unit) {
 // newest conflict merge HEAD holds, recorded nowhere yet (not the run's, the unit's, nor a base merge). [] when none, and
 // once a task has ended past that merge (its mend is recorded, and later commits are someone else's).
 export function mendCommitsOf(root, ledger, unit) {
-  const holds = (sha, of) => gitOr(root, ["merge-base", "--is-ancestor", sha, of]) !== null;
-  const merges = (unit.mergeConflicts ?? []).map(({ sha }) => sha).filter((sha) => typeof sha === "string" && holds(sha, "HEAD"));
-  const newest = merges.at(-1);
-  const lastTaskHead = unit.tasks?.at(-1)?.headSha;
-  if (newest === undefined || (typeof lastTaskHead === "string" && holds(newest, lastTaskHead))) return [];
+  const newest = pendingMendMerge(root, unit);
+  if (newest === null) return [];
+  const merges = (unit.mergeConflicts ?? []).map(({ sha }) => sha);
   const known = new Set([...(ledger?.commits ?? []), ...(unit.commits ?? []), ...(unit.humanCommits ?? []), ...(unit.baseMerges ?? []).map(({ sha }) => sha), ...merges]);
-  return (gitOr(root, ["rev-list", "--reverse", "--first-parent", `${newest}..HEAD`]) ?? "").split("\n").filter((sha) => sha !== "" && !known.has(sha));
+  return (gitOr(root, ["rev-list", "--reverse", "--first-parent", `${newest.sha}..HEAD`]) ?? "").split("\n").filter((sha) => sha !== "" && !known.has(sha));
+}
+
+// The files of the pending conflict merge that hold no marker any more and differ from HEAD: a resolution not committed yet.
+export function mendResolvedUncommitted(root, unit) {
+  const merge = pendingMendMerge(root, unit);
+  const files = (merge?.files ?? []).filter((file) => !stillMarked(root, file));
+  if (files.length === 0) return [];
+  const changed = (gitOr(root, ["diff", "--name-only", "HEAD", "--", ...files]) ?? "").split("\n").filter(Boolean);
+  return files.filter((file) => changed.includes(file));
+}
+
+const holdsIn = (root) => (sha, of) => gitOr(root, ["merge-base", "--is-ancestor", sha, of]) !== null;
+
+// The newest conflict merge HEAD holds that no ended task covers yet: its mend is the unit's next step until a task ends
+// past it, marked or not. Null when there is none.
+export function pendingMendMerge(root, unit) {
+  const holds = holdsIn(root);
+  const newest = (unit?.mergeConflicts ?? []).filter(({ sha }) => typeof sha === "string" && holds(sha, "HEAD")).at(-1);
+  const lastTaskHead = unit?.tasks?.at(-1)?.headSha;
+  if (newest === undefined || (typeof lastTaskHead === "string" && holds(newest.sha, lastTaskHead))) return null;
+  return newest;
+}
+
+export const MEND_CONTEXT = "Keep both the unit's change and what the base brought in, leave no marker, and the full suite passes.";
+
+// A unit's pb-named next step with no plan to hold it: the Mend of its pending conflict merge, as a run's task
+// ({ description, context }), or null. A plan unit's Mend is a task in its plan (pb plan next adds it).
+export function conflictMendStep(root, unit) {
+  if (unit === null || planNextOf(unit) !== null) return null;
+  const merge = pendingMendMerge(root, unit);
+  if (merge === null) return null;
+  const titles = (unit.tasks ?? []).map(({ title }) => String(title ?? ""));
+  return { description: conflictMendTask(unit.unit ?? unit.branch, mendCount(titles) + 1, merge).title, context: MEND_CONTEXT };
 }
 
 // Whether the task's baseline predates a base merge HEAD holds (auto-route.mjs baselineBehind).

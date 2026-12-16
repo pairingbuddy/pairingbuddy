@@ -15,6 +15,7 @@ import { installGhShim, viewEnv, FAKE_PR_URL } from "./gh-shim-fixture.mjs";
 import { pbJson } from "./pb-json.mjs";
 
 const git = (repo, ...args) => execFileSync("git", args, { cwd: repo.dir, env: env(), encoding: "utf8" }).trim();
+const fixBaseOf = (repo) => JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), "utf8")).fixBase;
 const commit = (repo, file) => {
   writeFileSync(join(repo.dir, file), `${file}\n`);
   git(repo, "add", file);
@@ -50,9 +51,9 @@ describe("unit fix", () => {
     assert.equal(targetBranch({ pr: { base_branch: "develop" } }, unit), "main", "the PR keeps its own base");
   });
 
-  // A stacked PR whose parent branch moved (the PR below it changed): the branch is rebased onto the parent's new tip,
-  // and the unit's own start moves to the PR head's rebased copy.
-  test("a fix unit whose PR base moved is rebased onto it, and records where its work now starts", () => {
+  // A stacked PR whose parent branch moved (the PR below it changed): the branch is pushed, so pb takes the parent's new tip
+  // in by a merge, never a rebase (auto-route.mjs takeInWay): the PR's own commits keep their shas and nothing is force-pushed.
+  test("a fix unit whose PR base moved takes it in by a merge, keeping the PR head where it was", () => {
     const { repo, head, pbPr } = publishedBranch();
     const opened = pbPr({}, "unit", "fix");
     assert.equal(opened.code, 0, opened.stderr);
@@ -66,15 +67,13 @@ describe("unit fix", () => {
     assert.equal(status.code, 0, status.stderr);
     assert.equal(pbJson(status.stdout).status, "reconciled");
     const unit = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), "utf8"));
-    const rebasedHead = git(repo, "rev-parse", "HEAD");
-    assert.notEqual(rebasedHead, head, "the PR's commit was rebased");
-    assert.equal(git(repo, "merge-base", "HEAD", "origin/main"), moved, "the branch sits on the parent's new tip");
-    assert.deepEqual([unit.fixBase, unit.baseSha], [moved, rebasedHead]);
-    assert.deepEqual(unit.rebased, { onto: "main", parentFrom: unit.rebased.parentFrom, parentTo: moved, headBefore: head });
+    assert.equal(git(repo, "merge-base", "--is-ancestor", head, "HEAD"), "", "the PR's commit kept its sha");
+    assert.equal(git(repo, "merge-base", "HEAD", "origin/main"), moved, "the branch holds the parent's new tip");
+    assert.deepEqual([unit.fixBase, unit.baseSha, unit.rebased], [moved, head, undefined], "nothing was rewritten, so there is nothing to force-push");
   });
 
-  // The rebased branch has no task commits, so the only thing to publish is the rewrite: pb pushes it to the same PR,
-  // leased on the PR head it was rebased from, once a human approved G:publish.
+  // A branch the human rebased by hand has no task commits, so the only thing to publish is the rewrite: pb pushes it to the
+  // same PR, leased on the PR head it was rebased from, once a human approved G:publish.
   test("a pure rebase publishes to the same PR with a lease, after a human's approval", () => {
     const { repo, head, pbPr } = publishedBranch();
     assert.equal(pbPr({}, "unit", "fix").code, 0);
@@ -82,6 +81,7 @@ describe("unit fix", () => {
     commit(repo, "parent.txt");
     git(repo, "push", "-q", "origin", "main");
     git(repo, "switch", "-q", "feat/x");
+    git(repo, "rebase", "-q", "--onto", "origin/main", fixBaseOf(repo), "feat/x");
     assert.equal(pbPr({}, "unit", "status").code, 0);
     const rebasedHead = git(repo, "rev-parse", "HEAD");
     const taskDir = join(repo.dir, ".pairingbuddy", "run", "task");
@@ -103,6 +103,7 @@ describe("unit fix", () => {
     const moved = commit(repo, "parent.txt");
     git(repo, "push", "-q", "origin", "main");
     git(repo, "switch", "-q", "feat/x");
+    git(repo, "rebase", "-q", "--onto", "origin/main", fixBaseOf(repo), "feat/x");
     assert.equal(pbPr({}, "unit", "status").code, 0);
     const rebasedHead = git(repo, "rev-parse", "HEAD");
     const taskDir = join(repo.dir, ".pairingbuddy", "run", "task");

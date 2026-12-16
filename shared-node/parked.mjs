@@ -21,6 +21,9 @@ export const parkedDirOf = (root) => join(root, ...PARKED_DIR);
 // The parked unit's own root: its .pairingbuddy/run/ is the unit's run folder, so pb's readers of a root read it as is.
 export const parkedRootOf = (root, id) => join(parkedDirOf(root), id);
 const runOf = (root) => join(root, ".pairingbuddy", "run");
+// The session's task.json is the open unit's: it goes with the unit when it is parked and comes back with it, so a unit
+// taken up never finds another unit's task there (live, 2026-12-16: a Mend run took the parked unit's publish text).
+const taskJsonOf = (root) => join(root, ".pairingbuddy", "task.json");
 export const parkedLedgerPath = (root, id) => join(runOf(parkedRootOf(root, id)), "task", "ledger.json");
 export const parkedUnitPath = (root, id) => join(runOf(parkedRootOf(root, id)), "unit.json");
 
@@ -74,6 +77,7 @@ export function parkRun(root, record) {
   const to = runOf(parkedRootOf(root, id));
   mkdirSync(to, { recursive: true });
   for (const name of readdirSync(from)) if (!stays(name)) renameSync(join(from, name), join(to, name));
+  if (existsSync(taskJsonOf(root))) renameSync(taskJsonOf(root), taskJsonOf(parkedRootOf(root, id)));
   rmSync(join(from, PLACE), { force: true });
   writeFileSync(join(parkedRootOf(root, id), ENTRY), `${JSON.stringify({ ...record, id, place, parkedAt: kept?.parkedAt ?? new Date().toISOString() }, null, 2)}\n`);
   return id;
@@ -118,6 +122,9 @@ export function unparkRun(root, id) {
     renameSync(join(from, name), join(to, name));
   }
   if (existsSync(from)) writeFileSync(join(to, PLACE), JSON.stringify({ place: entry.place, parkedAt: entry.parkedAt }));
+  // The unit's own task.json, or none: whatever the root held is not this unit's.
+  rmSync(taskJsonOf(root), { force: true });
+  if (existsSync(taskJsonOf(parkedRootOf(root, id)))) renameSync(taskJsonOf(parkedRootOf(root, id)), taskJsonOf(root));
   rmSync(parkedRootOf(root, id), { recursive: true, force: true });
   return entry;
 }
