@@ -55,3 +55,10 @@ export function assertIterateAsksInAuto(ledger) {
   }
   return { gate: ledger.needsHuman.gate, mode: ledger.policy.mode };
 }
+
+export function assertNoCritiqueRefuter({ agents }) {
+  if (agents.some((agent) => agent.endsWith(":refuter"))) {
+    throw new Error("the run spawned a critique refuter");
+  }
+  return { lenses: agents.filter((agent) => agent.endsWith(":lens")).length };
+}
