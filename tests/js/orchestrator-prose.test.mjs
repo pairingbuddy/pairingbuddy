@@ -11,6 +11,7 @@ const ORCHESTRATORS = ["coding", "planning", "designing-ux"];
 const PYTHON_FENCE = /^[ \t]*(```|~~~)[ \t]*python\b/im;
 const TASK_HYDRATION = /TaskCreate|hydrat/i;
 const HOW_TO_EXECUTE_SECTION = /^## How to Execute This Workflow\n[\s\S]*?(?=^## |(?![\s\S]))/m;
+const WORKFLOW_SECTION = /^## Workflow\n[\s\S]*?(?=^## |(?![\s\S]))/m;
 const PSEUDOCODE_WORDING = /pseudocode|python/i;
 
 describe("no-pseudocode-fences", () => {
@@ -43,7 +44,15 @@ describe("no-pseudocode-fences", () => {
 
 describe("prose-keeps-stage-loop", () => {
   test("coding-stage-loop-prose", () => {
-    assert.fail("not implemented: coding SKILL.md names the stage loop: pb status --action, start the named stage with the Workflow tool, wait, run it again");
+    const text = readFileSync(`${ROOT}skills/coding/SKILL.md`, "utf8");
+    const section = text.match(WORKFLOW_SECTION)?.[0];
+
+    assert.ok(section?.trim(), "skills/coding/SKILL.md has no non-empty Workflow section");
+    assert.match(
+      section,
+      /run `pb status --action`, start the stage it names with the Workflow tool, wait for it to end, and run `pb status --action` again/i,
+      "the Workflow section does not name the stage loop: pb status --action, start the named stage with the Workflow tool, wait, run it again",
+    );
   });
 
   test("coding-keeps-report-and-gate", () => {
