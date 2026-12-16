@@ -1,13 +1,19 @@
 // Scenario: plan-sequence-stage-flow. The plan-sequence stage runs sequence-tasks, checks the result with the CLI parse, then goes on to the lenses.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { runScript } from "./harness.mjs";
+import { lensSlug } from "../../shared-node/keys.mjs";
 
 const STAGE = fileURLToPath(new URL("../../workflows/plan-sequence.js", import.meta.url));
 const ARGS = { attempt: 1, pluginRoot: "/plugins/pairingbuddy", task: { description: "plan a feature" } };
 const standIn = async () => ({});
+const LENSES = JSON.parse(readFileSync(new URL("../../contracts/lenses.json", import.meta.url), "utf8"));
+const ROW = LENSES.rows.find(({ row }) => row === "plan-sequence");
+// A label reads "pb1 <stage> <phase> <role> <item> r<round>"; the item is the lens name.
+const slugOfCall = ({ opts }) => opts.label.split(" ")[4];
 
 function pathsIn(prompt) {
   const match = /<paths>\n(.+)\n<\/paths>/.exec(prompt);
@@ -57,10 +63,8 @@ test("plan-sequence-good-parse-runs-lenses", async () => {
 
   const { calls } = await runScript(STAGE, { args: ARGS, agent: answering });
 
-  const lensNames = calls
-    .filter(({ opts }) => opts.agentType === "pairingbuddy:lens")
-    .map(({ prompt }) => JSON.parse(/<lens>\n(.*)\n<\/lens>/.exec(prompt)[1]));
-  assert.deepEqual(lensNames, ["ordering", "task-size", "testable-acceptance-criteria", "corpus-misalignment"], "the four plan-sequence lenses run once the parse passes");
+  const lensSlugs = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:lens").map(slugOfCall);
+  assert.deepEqual(lensSlugs, ROW.lenses.map(({ name }) => lensSlug(name)), "the lenses of the plan-sequence row run once the parse passes");
   const last = calls.at(-1);
   assert.equal(last.opts.agentType, "pairingbuddy:runner", "the last agent is a runner");
   assert.ok(last.prompt.includes("pb.mjs stage finish"), "the stage ends through stage finish, after the lenses");
