@@ -42,7 +42,24 @@ test("verbs-test-no-markers", () => {
 });
 
 test("changelog-keeps-both-sides", () => {
-  assert.fail("not implemented: CHANGELOG.md [Unreleased] keeps both sides' entries with no duplicated heading");
+  const text = repoFile("CHANGELOG.md");
+  const start = text.indexOf("## [Unreleased]");
+  const end = text.indexOf("\n## [", start + 1);
+  const sut = text.slice(start, end);
+  const entries = [
+    "- A `plan-sequence` stage (`workflows-src/stages/plan-sequence.mjs`)",
+    "- The `plan-sequence` fix loop saves the plan",
+    "- A `plan-tracers` stage (`workflows-src/stages/plan-tracers.mjs`)",
+    "- A plan unit that uses what an earlier unit adds now has to say so.",
+    "- `pb human take-base` merges the unit's moved base in mid-task",
+  ];
+
+  const headings = text.split("\n").filter((line) => line === "## [Unreleased]");
+  const counts = entries.map((entry) => sut.split(entry).length - 1);
+
+  assert.notEqual(start, -1, "CHANGELOG.md has no [Unreleased] section");
+  assert.equal(headings.length, 1, "the [Unreleased] heading is duplicated");
+  assert.deepEqual(counts, [1, 1, 1, 1, 1], "each side's entry must appear exactly once in [Unreleased]");
 });
 
 test("verbs-keeps-both-sides", () => {
