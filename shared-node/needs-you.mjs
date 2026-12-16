@@ -34,15 +34,38 @@ export function questionCounts(unit) {
 // numbers always agree. need: the parked units that wait on the human (each needs an answer, or a [HUMAN] task done) and
 // the open questions not probably settled; settled: the open questions a task that ended green probably settled, which one
 // choice in /pb-questions closes. names: what needs the human, parked units first, then each question's doubt.
-// questions: the unit's question list (answered ones are left out here); parked: the parked units' waits (parked-view.mjs).
-export function forYou({ questions = [], parked = [] } = {}) {
+// questions: the unit's question list (answered ones are left out here); parked: the parked units' waits (parked-view.mjs);
+// unitName: the open unit's name, which a question raised between tasks is named by.
+export function forYou({ questions = [], parked = [], unitName } = {}) {
   const { ask, settled } = unitNeeds({ questions });
   const waits = Array.isArray(parked) ? parked : [];
-  const names = [...waits.map((wait) => oneLine(wait?.unit)), ...ask.map((question) => oneLine(question?.ambiguity))].filter(Boolean);
+  const names = counted([...waits.map((wait) => oneLine(wait?.unit)), ...ask.map((question) => questionLabel(question, unitName))].filter(Boolean));
   return { need: waits.length + ask.length, settled: settled.length, names };
 }
 
 const oneLine = (text) => String(text ?? "").replace(/\s+/g, " ").trim();
+
+// A task title's id: what comes before its first ": " ("Mend 2 in feat/x" of "Mend 2 in feat/x: resolve …"), else the title.
+const TASK_ID = /^([^:]{1,60}):\s/;
+const BETWEEN_TASKS = "between tasks";
+
+// A question as a short label of what it is about, never the start of its text (live, 2026-12-16: "pb unit rebase left merge
+// 992a472 with…" stood in the names): its header, else the id of the task it was raised in, else, raised between tasks,
+// the unit it belongs to.
+export function questionLabel(question, unitName) {
+  const header = oneLine(question?.header);
+  if (header) return header;
+  const task = oneLine(String(question?.task ?? "").split("\n")[0]).replace(/\*\*/g, "");
+  if (task && task !== BETWEEN_TASKS) return TASK_ID.exec(task)?.[1].trim() ?? task;
+  return oneLine(unitName) || `a question ${BETWEEN_TASKS}`;
+}
+
+// The same label twice is one name with its count ("Task 1 ×2"), at the place of its first.
+function counted(names) {
+  const counts = new Map();
+  for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1);
+  return [...counts].map(([name, count]) => (count > 1 ? `${name} ×${count}` : name));
+}
 const needWords = (need) => `${need} ${need === 1 ? "needs" : "need"}`;
 const SETTLED_WORDS = "probably settled, one click to close";
 const ANSWER_WHERE = "/pb-questions";

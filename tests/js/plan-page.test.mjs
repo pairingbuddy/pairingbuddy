@@ -54,21 +54,21 @@ test("the page tells each unit and task as the pane does: states, PR links, the 
   const text = textOf(html);
 
   assert.ok(text.includes("Add · published") && html.includes('<a href="https://github.com/o/r/pull/7">'), "a published unit with its PR link");
-  assert.ok(text.includes("Pay · open"), "the open unit");
+  assert.ok(text.includes("▸ Pay · now"), "the open unit, whose task runs now");
   assert.ok(text.includes("Receipt · to do"), "a unit pb has not opened has its work to do");
   for (const fact of ["based on Add", "branch feat/pay", "base feat/add", "6 commits"]) assert.ok(text.includes(fact), `the open unit's ${fact}`);
-  assert.match(html, /<li class="building" id="now">▸ Task 3: Refund<\/li>/, "the task being built, which the page opens at");
+  assert.match(html, /<li class="building" id="now">▸ Task 3: Refund · now<\/li>/, "the task running now, which the page opens at");
   assert.match(html, /<li class="waiting">○ Task 4: \[HUMAN\] Check it · needs a person<\/li>/, "a [HUMAN] task the plan has not reached is lit and needs a person");
   assert.match(html, /<li class="waiting">○ Task 5: \[HUMAN\] Approve the receipt · needs a person<\/li>/, "every unticked [HUMAN] task reads alike, not just its unit's next");
-  assert.ok(!text.includes("waiting on a person"), "no [HUMAN] task waits while the plan is on an agent task");
+  assert.ok(!text.includes("waits for you"), "no [HUMAN] task waits while the plan is on an agent task");
 });
 
-test("the [HUMAN] task the plan is stopped on waits on a person; the ones after it still need a person", () => {
+test("the [HUMAN] task the plan is stopped on waits for you; the ones after it still need a person", () => {
   const plan = parsePlan(STATES_PLAN.replace("- [ ] Task 3", "- [x] Task 3"));
 
   const html = renderPlanPage({ plan, states: ["published", "open", "open"], open: OPEN_PAY });
 
-  assert.match(html, /<li class="waiting" id="now">○ Task 4: \[HUMAN\] Check it · waiting on a person<\/li>/, "the plan's first unticked task is a [HUMAN] one");
+  assert.match(html, /<li class="waiting" id="now">◆ Task 4: \[HUMAN\] Check it · waits for you<\/li>/, "the plan's first unticked task is a [HUMAN] one");
   assert.match(html, /<li class="waiting">○ Task 5: \[HUMAN\] Approve the receipt · needs a person<\/li>/, "a later [HUMAN] task is not waited on yet");
 });
 
@@ -116,7 +116,7 @@ test("a tracer opens to its Goal and Verification, then its units; a unit opens 
   const t1 = html.slice(html.indexOf("T1: Cart") - 200, html.indexOf("T2: Pay"));
   assert.match(t1, /<details[^>]*>\s*<summary><h2>T1: Cart[^<]*<\/h2>/, "the tracer's title is the summary of its details");
   assert.ok(t1.includes("<strong>Goal:</strong> A shopper fills a cart.") && t1.includes("<strong>Verification:</strong> <code>npm test</code> passes."), "its Goal and Verification");
-  assert.match(t1, /<details[^>]*>\s*<summary><h3>Add[^<]*<\/h3><\/summary>/, "each unit is a details of its own, under the tracer");
+  assert.match(t1, /<details[^>]*>\s*<summary><h3>○ Add[^<]*<\/h3><\/summary>/, "each unit is a details of its own, under the tracer");
 });
 
 test("the page opens on the tracer and task being built; every other tracer and task starts folded, and units are always open", () => {
@@ -124,8 +124,8 @@ test("the page opens on the tracer and task being built; every other tracer and 
 
   const html = renderPlanPage({ plan, building: "Task 2: Remove an item" });
 
-  const opened = [...html.matchAll(/<details( open)?>\s*<summary>(?:<h[23]>)?([^<]*)/g)].filter(([, open]) => open).map(([, , head]) => head.trim());
-  assert.deepEqual(opened, ["T1: Cart · 1 of 2 done", "Add", "▸ Task 2: Remove an item", "Charge"], "the focus's tracer and task, and every unit");
+  const opened = [...html.matchAll(/<details( open)?>\s*<summary>(?:<h[23][^>]*>)?([^<]*)/g)].filter(([, open]) => open).map(([, , head]) => head.trim());
+  assert.deepEqual(opened, ["T1: Cart · 1 of 2 done", "▸ Add · now", "▸ Task 2: Remove an item · now", "○ Charge"], "the focus's tracer and task, and every unit");
 });
 
 test("opening a future tracer shows its tasks at once: its units start open", () => {
@@ -134,7 +134,7 @@ test("opening a future tracer shows its tasks at once: its units start open", ()
   const html = renderPlanPage({ plan, building: "Task 2: Remove an item" });
 
   const t2 = html.slice(html.indexOf("T2: Pay"));
-  assert.match(t2, /<details open>\s*<summary><h3>Charge[^<]*<\/h3><\/summary>/, "the future tracer's unit is open inside its folded tracer");
+  assert.match(t2, /<details open>\s*<summary><h3>○ Charge[^<]*<\/h3><\/summary>/, "the future tracer's unit is open inside its folded tracer");
   assert.ok(t2.includes("Task 3: Charge the card"), "its task is listed");
 });
 
@@ -164,13 +164,13 @@ test("Expand all and Collapse all show only where script runs; without it the pa
   assert.match(html, /<script>[^<]*removeAttribute\("hidden"\)[^<]*<\/script>/, "the page's own script shows them");
 });
 
-test("the unit holding the task being built reads open, as the pane's open unit does, even with no unit record", () => {
+test("the unit holding the task being built reads now, as the pane's does, even with no unit record", () => {
   const plan = parsePlan(DRILL_PLAN);
 
   const html = renderPlanPage({ plan, states: ["open", "open"], building: "Task 2: Remove an item" });
 
-  assert.match(html, /<summary><h3>Add · open<\/h3><\/summary>/, "the unit being built is never to do");
-  assert.match(html, /<summary><h3>Charge · to do<\/h3><\/summary>/, "a unit with no task being built still has its work to do");
+  assert.match(html, /<summary><h3 class="now">▸ Add · now<\/h3><\/summary>/, "the unit being built is never to do");
+  assert.match(html, /<summary><h3>○ Charge · to do<\/h3><\/summary>/, "a unit with no task being built still has its work to do");
 });
 
 test("the open unit's commits sit in one folded row, newest first, each with its subject; a commit with no subject shows its hash", () => {
@@ -283,4 +283,32 @@ test("the page opens with a summary table: each tracer's state and count, linked
   assert.match(rows[0], /<a href="#tracer-1">T1: Tracer 1<\/a>[\s\S]*pill is-done[\s\S]*10 of 10/, `first tracer done, got ${rows[0]}`);
   assert.match(rows[1], /pill is-todo[\s\S]*2 of 10/, `second tracer partly done, got ${rows[1]}`);
   assert.match(html, /<section class="card tracer is-done" id="tracer-1">/, "the card has the id the row links to");
+});
+
+// Live, 2026-12-16: the open unit's task (Mend 2, from a review of PR 159) was in no plan unit's tasks, and nothing on the pane
+// or the page said what ran. The page reads the same rule as the pane (plan-now.mjs planNow), so the two never disagree.
+const LIVE_PLAN = [
+  "# Plan", "", "## Tasks", "",
+  "### T11w: Worktrees by default", "", "#### PR: T11w Worktrees by default", "", "PR: https://github.com/o/r/pull/159 branch: feat/worktrees-by-default", "",
+  "- [x] Task 115a: worktree_root", "",
+  "### T8: Planning", "", "#### PR: T8a Requirements and architecture stages", "",
+  "- [x] Task 116: brainstorming skill", "- [ ] Rework 1 in T8a Requirements and architecture stages: What should change", "",
+  "#### PR: T8b Tracers and sequence stages", "", "- [ ] Task 120: tracers stage", "",
+].join("\n");
+const MEND_2 = "Mend 2 in feat/worktrees-by-default: resolve the conflicts the merge left at 137346b";
+
+test("the page marks the task running now and the parked unit waiting for you with the pane's marks, and says what runs", () => {
+  const plan = parsePlan(LIVE_PLAN);
+  const live = { plan, states: ["published", "hand-ticked", "open"], open: { branch: "feat/worktrees-by-default", tasks: [] }, openPr: "https://github.com/o/r/pull/159", building: MEND_2, waiting: ["T8a Requirements and architecture stages"] };
+
+  const html = renderPlanPage(live);
+
+  assert.match(html, new RegExp(`<li class="building" id="now">▸ ${MEND_2} · now</li>`), "the run's task, under its plan unit, which the page opens at");
+  assert.match(html, /<summary><h3 class="now">▸ T11w Worktrees by default · now<\/h3><\/summary>/, "its unit runs now");
+  assert.match(html, /<summary><h3 class="waits">◆ T8a Requirements and architecture stages · waits for you<\/h3><\/summary>/, "the parked unit waits for you");
+  assert.match(html, /<li class="unticked">○ Rework 1 in T8a/, "its unticked task is queued, not now");
+  assert.match(html, /<a href="#now">now: Mend 2 in feat\/worktrees-by-default<\/a>/, "the header says what runs now");
+
+  const idle = renderPlanPage({ ...live, building: undefined, open: undefined, openPr: undefined });
+  assert.match(idle, /<a href="#now">nothing running · next: Task 120<\/a>/, "with nothing running, the header says so and names the next task");
 });
