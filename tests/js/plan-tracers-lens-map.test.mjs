@@ -45,8 +45,27 @@ test("plan-tracers lens models run every lens at sonnet and the synthesizer at o
   assert.deepEqual(synthCallsOf(calls).map(({ opts }) => opts.model), ["opus"], "one synthesizer runs at opus");
 });
 
-test("plan-tracers caps use refute level one, maxRefuters 10 and maxFindingsPerLens 10", () => {
-  throw new Error("not implemented: plan-tracers caps");
+const refuterCallsOf = (calls) => calls.filter(({ opts }) => opts.agentType === "pairingbuddy:refuter");
+const sentIdOf = (prompt) => /^Finding id: (.+)$/m.exec(prompt)[1];
+const manyFindings = (n) => Array.from({ length: n }, (_, i) => ({ rule: "a rule", severity: "medium", claim: `claim ${i + 1}`, where: "tracer 1" }));
+const attackedBy = (findings) => async (prompt, { agentType }) => {
+  if (agentType === "pairingbuddy:lens") return { pb_key: "k", ambiguity: null, findings };
+  if (agentType === "pairingbuddy:refuter") return { pb_key: "k", finding_id: sentIdOf(prompt), verdict: "survives", ambiguity: null };
+  if (agentType === "pairingbuddy:runner") return relayed;
+  return {};
+};
+
+test("plan-tracers caps use refute level one, maxRefuters 10 and maxFindingsPerLens 10", async () => {
+  const total = 15;
+
+  const { calls, result, logs } = await runScript(STAGE, { args: ARGS, agent: attackedBy(manyFindings(total)) });
+
+  assert.equal(ROW.refute, "one", "the map names refute level one");
+  assert.equal(ROW.maxRefuters, 10);
+  assert.equal(ROW.maxFindingsPerLens, 10);
+  assert.equal(refuterCallsOf(calls).length, 10, "one refuter per finding up to maxRefuters");
+  assert.ok(logs.some((message) => message.includes(`trimmed ${total - 10} finding(s)`)), "the findings past maxFindingsPerLens are trimmed and logged");
+  assert.equal(result.lensAttack.survivors.length, 10, "the findings that survive the refuters are kept");
 });
 
 test("plan-tracers corpus-misalignment lens with an empty corpus goes to uncovered and never reports clean", () => {
