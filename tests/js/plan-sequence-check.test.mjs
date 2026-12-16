@@ -48,8 +48,42 @@ test("plan-check-good-plan-ok", () => {
   assert.equal(gitStatus(repo), before, "the check writes nothing");
 });
 
+const BAD_PLAN = [
+  "# Plan",
+  "",
+  "## Tasks",
+  "",
+  "- [ ] **Loose task**",
+  "",
+  "### Tracer 1: Skeleton",
+  "",
+  "#### PR: Parser",
+  "",
+  "Depends on: Verb",
+  "",
+  "- [ ] **Same title**",
+  "",
+  "#### PR: Verb",
+  "",
+  "- [ ] **Same title**",
+  "",
+].join("\n");
+
 test("plan-check-bad-plan-lists-errors", () => {
-  assert.fail("not implemented: plan-check-bad-plan-lists-errors");
+  const repo = makeRepo();
+  writePlan(repo, BAD_PLAN);
+  const before = gitStatus(repo);
+
+  const result = pb(repo, "plan", "check", "docs/plan.md");
+
+  const report = pbJson(result.stdout);
+  assert.equal(report.ok, false, "a plan with format problems fails the check");
+  assert.deepEqual(report.problems, [
+    'the task "Loose task" is not under a tracer',
+    'the unit "Parser" depends on "Verb", which comes later in the plan; a dependency must come first',
+    '2 tasks are titled "Same title"; task titles identify tasks, so each must be unique',
+  ], "every parse problem is listed, one per entry");
+  assert.equal(gitStatus(repo), before, "the check writes nothing");
 });
 
 test("plan-check-empty-plan-fails", () => {
