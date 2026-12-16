@@ -3,9 +3,18 @@
 import "./isolated-tmpdir.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+const repoFile = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
+const markerLines = (text) =>
+  text.split("\n").filter((line) => /^(<{7}( |$)|={7}$|>{7}( |$))/.test(line));
 
 test("changelog-no-markers", () => {
-  assert.fail("not implemented: CHANGELOG.md has no line starting with a conflict marker");
+  const sut = repoFile("CHANGELOG.md");
+
+  const found = markerLines(sut);
+
+  assert.deepEqual(found, [], "CHANGELOG.md still has conflict marker lines");
 });
 
 test("cli-pb-no-markers", () => {
