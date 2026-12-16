@@ -225,4 +225,7 @@ test("architecture-fix-and-rollback-path", async () => {
   assert.ok(checkerCalls.length > 0, "the stage spawns a course checker");
   assert.ok(checkerCalls[0].prompt.includes(PRODUCED), "the first fix is judged against the file the producer writes as its before artifact");
   assert.ok(!checkerCalls[0].prompt.includes(SHORT), "the before artifact is never the short architecture.json");
+  const commands = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:runner").map(({ prompt }) => blockOf(prompt, "commands"));
+  assert.ok(commands.some((text) => text.includes("rollback --artifact --from plan-architecture.fix.g1.")), "the bad verdict sets the fix aside by artifact, from the fix key");
+  assert.ok(!commands.some((text) => text.includes(SHORT)), "no rollback or other runner command names the short architecture.json");
 });
