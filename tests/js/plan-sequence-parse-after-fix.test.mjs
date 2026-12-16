@@ -98,8 +98,21 @@ test("broke-parse-error-reaches-next-fix", async () => {
   assert.ok(notes.includes("task 3 has no acceptance criteria"), "the retry fix's what_went_wrong carries the parse error of the broken fix");
 });
 
-test("parse-ok-fix-still-goes-to-checker", () => {
-  assert.fail("not implemented: a fix whose parse passes goes on to the course checker, so a parsing but wrong fix is still judged");
+test("parse-ok-fix-still-goes-to-checker", async () => {
+  const checkerKey = buildKey({ stage: "plan-sequence", role: "course-checker", item: "g1", round: fixAttemptRound(1), attempt: 1 });
+  // The fix parses, yet the checker calls it a wrong direction: the parse alone never passes a fix.
+  const parsesButWrong = async (prompt, opts) =>
+    opts.agentType === "pairingbuddy:course-checker"
+      ? { pb_key: promptKey(prompt), finding_id: "ordering-1", verdict: "wrong-direction", mistake: "wrong-direction", what_went_wrong: "it parses but reorders the wrong tasks" }
+      : oneKeptFix(prompt, opts);
+
+  const { calls } = await runScript(STAGE, { args: ARGS, agent: parsesButWrong });
+
+  const fixIndex = calls.findIndex(({ prompt, opts }) => opts.agentType === "pairingbuddy:sequence-tasks" && prompt.includes(`Return pb_key exactly as: ${brokenFixKey}`));
+  const checkerIndex = calls.findIndex(({ prompt, opts }) => opts.agentType === "pairingbuddy:course-checker" && prompt.includes(`Return pb_key exactly as: ${checkerKey}`));
+  assert.notEqual(fixIndex, -1, "the ordering finding is fixed by sequence-tasks");
+  assert.notEqual(checkerIndex, -1, "the fix whose parse passed is judged by a course checker");
+  assert.ok(checkerIndex > fixIndex, "the course checker runs after the fix");
 });
 
 test("parse-with-no-report-is-unjudged-not-passed", () => {
