@@ -314,6 +314,7 @@ JS_TEST_FILES = [
     "tests/js/pushed-take-in.test.mjs",
     "tests/js/advice-runnable.test.mjs",
     "tests/js/parked-own-questions.test.mjs",
+    "tests/js/parked-paths.test.mjs",
     "tests/js/unit-status.test.mjs",
     "tests/js/rebase-map.test.mjs",
     "tests/js/stacking-branches-skill.test.mjs",

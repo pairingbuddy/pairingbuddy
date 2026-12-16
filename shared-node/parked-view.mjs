@@ -2,6 +2,7 @@
 // for each. Pure, with no node: imports, so the mod can load it. The CLI's pb human parked records each choice.
 import { retryLater } from "./auto-route.mjs";
 import { currentCommentWording } from "./pr-comment.mjs";
+import { parkedPaths } from "./parked-paths.mjs";
 import { typedRule } from "./typed-answer.mjs";
 
 export const PUBLISH_CHOICE = "Publish";
@@ -63,16 +64,18 @@ export function parkedQuestionText(text, { id, kind }, gate) {
 const PLAN_ANSWERED = /^Answered by (you|pb) \(the plan\): /;
 const ownLines = (text) => String(text ?? "").split("\n").filter((line) => !PLAN_ANSWERED.test(line)).join("\n");
 
-// The full question a stored one folds to was the run's question.md; once the unit is parked, its own copy is the one
-// under parked/<id>/, and the run's file belongs to whatever unit is open now.
-const parkedCopy = (text, id) => String(text).replaceAll("/.pairingbuddy/run/question.md", `/.pairingbuddy/parked/${id}/.pairingbuddy/run/question.md`);
-
 // A parked unit as the human is asked about it, or null when it waits on nobody. entry is its parked.json, ledger its run's
-// ledger (null when it has none).
+// ledger (null when it has none). Every path the ask names is the parked unit's own copy (parked-paths.mjs): the run's
+// files under the root belong to whatever unit is open now.
 export function parkedWait(entry, ledger) {
+  const wait = waitOf(entry, ledger);
+  return wait === null ? null : { ...wait, what: parkedPaths(wait.what, entry.id), ask: parkedPaths(wait.ask, entry.id) };
+}
+
+function waitOf(entry, ledger) {
   const base = { id: entry?.id, unit: entry?.unit ?? entry?.branch ?? "a unit", kind: entry?.kind };
   if (entry?.kind === "publish" && ledger?.needsHuman?.gate === "G:publish") {
-    const asked = parkedQuestionText(oneLine(parkedCopy(currentCommentWording(ownLines(ledger.needsHuman.question?.question ?? entry.question?.question ?? "")), entry.id)), entry, "G:publish");
+    const asked = parkedQuestionText(oneLine(currentCommentWording(ownLines(ledger.needsHuman.question?.question ?? entry.question?.question ?? ""))), entry, "G:publish");
     return { ...base, what: "its pull request waits for your approval", ask: `"${base.unit}" is ready and waits for your approval to publish it. ${asked}\n\nPick ${PUBLISH_CHOICE} or ${KEEP_LOCAL_CHOICE}, or type what should change first: pb reworks it, then asks again.`, options: [PUBLISH_CHOICE, KEEP_LOCAL_CHOICE], typed: PUBLISH_TYPED };
   }
   if (entry?.kind === "decision" && ledger?.needsHuman) {
