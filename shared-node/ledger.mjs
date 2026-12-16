@@ -196,7 +196,9 @@ export function validateLedger(ledger) {
     if (!Object.hasOwn(ledger, key)) continue;
     switch (key) {
       case "owner":
-        checkObject(ledger.owner, "owner", { sessionId: [isNullableString, "a string or null"], lastSeen: [isNullableString, "a string or null"] }, errors);
+        // owner.process (shared-node/stranded.mjs OWNER_PROCESS_VERSION) is optional, so an older record still reads; its fields
+        // are the rule's to read, so a later version's record is accepted here too.
+        checkObject(ledger.owner, "owner", { sessionId: [isNullableString, "a string or null"], lastSeen: [isNullableString, "a string or null"], process: [(x) => isObject(x) && Number.isInteger(x.v) && x.v >= 1, "an object with a whole-number version v"] }, errors, { optional: ["process"] });
         break;
       case "plan":
         checkObject(ledger.plan, "plan", { path: [isString, "a string"], title: [isString, "a string"] }, errors);

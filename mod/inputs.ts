@@ -2,7 +2,7 @@ import type { AgentSpawnInput, EngineInterface } from 'claude-code'
 import { isStandingScenarios, isStandingTests, newestKeyAmong, scenarioRows } from '../shared-node/standing-scenarios.mjs'
 import { withPermissionAsk } from '../shared-node/permission-wait.mjs'
 import { standingGateOff, withGateOff } from '../shared-node/gate-off.mjs'
-import { withStranded } from '../shared-node/stranded.mjs'
+import { ownerProbePid, withStranded } from '../shared-node/stranded.mjs'
 import { pendingProposals, withHumanWait } from '../shared-node/human-wait.mjs'
 import { withCrash } from '../shared-node/crash.mjs'
 import { UNIT_STALL_FILE, standingUnitStall, withStall } from '../shared-node/stall.mjs'
@@ -269,6 +269,31 @@ async function exists($: EngineInterface, relative: string): Promise<boolean> {
   }
 }
 
+// What this machine says of the owner's recorded process ({ host, start }, shared-node/stranded.mjs ownerProcessAlive), or
+// undefined when there is no pid to ask about or ps cannot tell, which keeps the lastSeen rule. ps runs with LC_ALL=C, as
+// the hook that recorded the start time ran it. The host's name is read once; a pid's start at most once a minute.
+let hostRead: string | null | undefined
+let startRead: { pid: number; at: number; start: string | null } | null = null
+async function probeOwner($: EngineInterface, pid: number | null): Promise<{ host: string; start: string | null } | undefined> {
+  if (pid === null) return undefined
+  try {
+    if (hostRead === undefined) {
+      const ran = await $.process.run(['hostname'])
+      hostRead = ran.exitCode === 0 && ran.stdout.trim() !== '' ? ran.stdout.trim() : null
+    }
+    if (hostRead === null) return undefined
+    const now = Number(await $.clock.now())
+    if (startRead === null || startRead.pid !== pid || !(now - startRead.at < BUILD_TTL_MS)) {
+      const ran = await $.process.run(['env', 'LC_ALL=C', 'ps', '-o', 'lstart=', '-p', String(pid)])
+      const text = ran.stdout.trim().split(/\s+/).join(' ')
+      startRead = { pid, at: now, start: ran.exitCode === 0 && text !== '' ? text : null }
+    }
+    return { host: hostRead, start: startRead.start }
+  } catch {
+    return undefined
+  }
+}
+
 // This session's id, or undefined when the engine does not say, which claims no session gone. Never throws.
 async function readSelf($: EngineInterface): Promise<string | undefined> {
   try {
@@ -312,7 +337,9 @@ async function readInputsAndTests($: EngineInterface, spawns: Spawn[]): Promise<
   const last = spawns.at(-1)
   const stageRanHere = spawns.some(spawn => readLabel(spawn.name).stage === read?.stage?.name)
   // self: this session's id, so a run it owns never reads as its session gone (shared-node/stranded.mjs, the gone rule).
-  const seen = { now, ledgerWrittenMs, spawnAt: last?.startedAt, spawnRunning: spawns.some(spawn => !spawn.finished), shim, stageRanHere, self }
+  const quietSeen = { now, ledgerWrittenMs, spawnAt: last?.startedAt, spawnRunning: spawns.some(spawn => !spawn.finished), shim, stageRanHere, self }
+  // ownerProbe: what this machine says of the owner's recorded process, asked only when the gone rule would claim it gone.
+  const seen = { ...quietSeen, ownerProbe: await probeOwner($, ownerProbePid(read, quietSeen)) }
   const ledger = withConfigWaits(pausedAtLastWrite(withGateOff(withStranded(withHumanWait(withStall(withCrash(withPermissionAsk(read), crash), { unitStall, unitFile }) as Ledger, { refusal }), seen), gateOff) as Ledger, ledgerWrittenMs), proposalsFile)
   const testsFile = (await readStandingReturn($, ledger, isStandingTests)) ?? legacyFile
   const standing = standingUnitStall(unitStall, unitFile) as UnitStall | undefined

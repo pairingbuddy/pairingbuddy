@@ -148,3 +148,62 @@ test('a stage whose workflow ended in this session reads as restart the step, no
 
   expect(statusOf(await paneLines($, { bodyColumns: 120 })), 'STATUS asks for the step again').toBe('✗ STOPPED · restart the step: its workflow ended without finishing')
 })
+
+// Two live sessions on one repo: the owner, blocked in a long Workflow call, writes no ledger for ten minutes, but its process
+// (recorded in the owner record) still runs on this machine, so the other session's pane makes no claim it is gone.
+const OWNER_PROCESS = { v: 1, pid: 4242, start: 'Wed Dec 16 22:18:33 2026', host: 'this-host' }
+// Each test asks about its own pid: the mod reads a pid's start at most once a minute, and the tests share one clock.
+const withPid = (pid: number) => ({ ...SNAPSHOT_RUNNING, owner: { ...SNAPSHOT_RUNNING.owner, process: { ...OWNER_PROCESS, pid } } })
+
+// This host's answers: its name, and the start time of a pid (exit 1 when no process has it).
+function host(on: Function, starts: Record<number, string>) {
+  const asked: string[] = []
+  on('process.run', (_: unknown, e: { argv: string[] }) => {
+    asked.push(e.argv.join(' '))
+    if (e.argv[0] === 'hostname') return { value: { stdout: 'this-host\n', stderr: '', exitCode: 0 } }
+    const start = starts[Number(e.argv.at(-1))]
+    return { value: start === undefined ? { stdout: '', stderr: '', exitCode: 1 } : { stdout: `${start}\n`, stderr: '', exitCode: 0 } }
+  })
+  return asked
+}
+
+test('a quiet stage whose owner process still runs on this machine reads as working, not gone', HEAVY, async ($, on) => {
+  engine(on, withPid(4242))
+  const asked = host(on, { 4242: OWNER_PROCESS.start })
+  const clock = mock.clock(on, { now: STARTED + 11 * MINUTE })
+  await start($)
+  await clock.advance(POLL_MS)
+
+  expect(statusOf(await paneLines($, { bodyColumns: 120 })), 'the owner is still there').toBe('● working')
+  expect(asked.some(line => /\bps -o lstart= -p 4242$/.test(line)), `it asked ps: ${asked.join(' | ')}`).toBe(true)
+})
+
+test('a quiet stage whose owner process is gone reads as stopped: take over the run', HEAVY, async ($, on) => {
+  engine(on, withPid(4243))
+  host(on, {})
+  const clock = mock.clock(on, { now: STARTED + 11 * MINUTE })
+  await start($)
+  await clock.advance(POLL_MS)
+
+  expect(statusOf(await paneLines($, { bodyColumns: 120 }))).toBe('✗ STOPPED · take over the run: its session is gone')
+})
+
+test('a quiet stage whose owner pid now belongs to another process (another start time) reads as stopped too', HEAVY, async ($, on) => {
+  engine(on, withPid(4244))
+  host(on, { 4244: 'Thu Dec 17 09:00:00 2026' })
+  const clock = mock.clock(on, { now: STARTED + 11 * MINUTE })
+  await start($)
+  await clock.advance(POLL_MS)
+
+  expect(statusOf(await paneLines($, { bodyColumns: 120 }))).toBe('✗ STOPPED · take over the run: its session is gone')
+})
+
+test('a stage still moving asks this machine nothing', HEAVY, async ($, on) => {
+  engine(on, withPid(4245))
+  const asked = host(on, { 4245: OWNER_PROCESS.start })
+  const clock = mock.clock(on, { now: STARTED + MINUTE })
+  await start($)
+  await clock.advance(POLL_MS)
+
+  expect(asked, 'no process is run while nothing would be claimed').toEqual([])
+})

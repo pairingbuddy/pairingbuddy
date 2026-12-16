@@ -70,6 +70,29 @@
             "string",
             "null"
           ]
+        },
+        "process": {
+          "description": "The owning session's process, versioned by v; absent in an older record. v1: pid, its start time as ps lstart prints it, and the host.",
+          "type": "object",
+          "required": [
+            "v"
+          ],
+          "properties": {
+            "v": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "pid": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "start": {
+              "type": "string"
+            },
+            "host": {
+              "type": "string"
+            }
+          }
         }
       }
     },
