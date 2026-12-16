@@ -11,7 +11,7 @@ import { boxesUnder, humanTasksLeft } from '../shared-node/plan-text.mjs'
 import { parsePlan } from '../shared-node/plan.mjs'
 import { openQuestions } from '../shared-node/questions.mjs'
 import { questionCounts } from '../shared-node/needs-you.mjs'
-import { parkedWait } from '../shared-node/parked-view.mjs'
+import { byUnblocking, parkedWait } from '../shared-node/parked-view.mjs'
 import { capOf, unfinishedCount } from '../shared-node/unfinished-cap.mjs'
 
 const TESTS = '.pairingbuddy/tests.json'
@@ -90,7 +90,7 @@ export type EarlierSpend = { agents: number; tokens: number; tokensKnown: boolea
 export type UnitStall = { action: string; at?: string; session?: string; unit?: string }
 // parked: the units pb set aside while they wait on the human (shared-node/parked-view.mjs), oldest first.
 // typed: what words typed in place of a choice land as (pb human parked <id> <word> <words>) and the help line's account of it.
-export type ParkedWait = { id: string; unit: string; kind: string; what: string; ask: string; options: string[]; typed?: { word: string; does: string } }
+export type ParkedWait = { id: string; unit: string; kind: string; what: string; ask: string; options: string[]; typed?: { word: string; does: string }; choices?: { label: string; does: string; typed?: boolean }[] }
 // planQuestions: with no unit open, the open questions the session raised about the plan (run/plan-questions.json).
 // unfinished: the cap on unfinished units as it stands (readUnfinished).
 export type Inputs = { parked?: ParkedWait[]; planQuestions?: unknown[]; unfinished?: Unfinished; unitStall?: UnitStall; earlierAgents?: number; earlier?: EarlierSpend | null; plan?: PlanRead | null; planPath?: string | null; planUnit?: Unit | null; task?: TaskFacts | null; unitOpen?: boolean; ledger: Ledger; spawns: Spawn[]; calls?: Call[]; tests: string[]; testsComplete: boolean; now: number | undefined; unit?: Unit | null; since?: string; ranFor?: number; waited?: number; changed?: string[] | null; codeRun?: CodeRun | null; prUrl?: string | null; published?: Published | null }
@@ -162,7 +162,39 @@ const PARKED_DIR = '.pairingbuddy/parked'
 // The questions the session raised with no unit open (shared-node/unit-files.mjs PLAN_QUESTIONS_FILE).
 const PLAN_QUESTIONS = '.pairingbuddy/run/plan-questions.json'
 
-// The parked units that wait on the human, oldest first, each as the human is asked about it. Never throws.
+// pb's build now, as the CLI tells it (shared-node/pb-build.mjs): the plugin folder's own commit. A parked unit that stopped
+// on another build is pb's to take up again, so it is asked of nobody. Read at most once a minute, and only when a parked
+// unit records the build it stopped on. Null when it cannot be told.
+const BUILD_TTL_MS = 60_000
+let buildRead: { at: number; build: string | null } | null = null
+async function pbBuildOf($: EngineInterface): Promise<string | null> {
+  const now = Number(await $.clock.now())
+  if (buildRead !== null && now - buildRead.at < BUILD_TTL_MS) return buildRead.build
+  let build: string | null = null
+  try {
+    const ran = await $.process.run(['git', 'rev-parse', '--show-toplevel', 'HEAD'], { cwd: $.plugin.root })
+    const [top, head] = ran.stdout.trim().split('\n')
+    build = ran.exitCode === 0 && top === $.plugin.root.replace(/\/$/, '') && head ? head : null
+  } catch {
+    build = null
+  }
+  buildRead = { at: now, build }
+  return build
+}
+
+async function readText($: EngineInterface, relative: string): Promise<string | null> {
+  try {
+    return await $.fs.read(`${await $.session.root()}/${relative}`)
+  } catch {
+    return null
+  }
+}
+
+// A plan path counts only inside the repo.
+const inRepoPath = (path: unknown): path is string => typeof path === 'string' && path !== '' && !path.startsWith('/') && !path.split(/[\\/]/).includes('..')
+
+// The parked units that wait on the human, each as the human is asked about it, the one whose answer unblocks most work
+// first (the queue's order among equals). Never throws.
 export async function readParked($: EngineInterface): Promise<ParkedWait[]> {
   let ids: string[]
   try {
@@ -170,13 +202,20 @@ export async function readParked($: EngineInterface): Promise<ParkedWait[]> {
   } catch {
     return []
   }
-  const waits = await Promise.all(ids.map(async id => {
+  const entries = (await Promise.all(ids.map(async id => {
     const entry = (await readJson($, `${PARKED_DIR}/${id}/parked.json`)) as Record<string, unknown> | undefined
-    if (!entry || typeof entry !== 'object') return null
-    const ledger = await readJson($, `${PARKED_DIR}/${id}/.pairingbuddy/run/task/ledger.json`)
-    return parkedWait({ ...entry, id }, ledger ?? null) as ParkedWait | null
+    return entry && typeof entry === 'object' ? { ...entry, id } : null
+  }))).filter((entry): entry is Record<string, unknown> & { id: string } => entry !== null)
+  // A unit opened from its pull request has no plan of its own: the plan another unit or the open one names is the one.
+  const plan = [...entries.map(entry => entry.plan), ((await readJson($, UNIT)) as { plan?: unknown } | undefined)?.plan].find(inRepoPath)
+  const planText = plan === undefined ? null : await readText($, plan)
+  const build = entries.some(entry => entry.kind === 'decision' && typeof entry.pbBuild === 'string') ? await pbBuildOf($) : null
+  const waits = await Promise.all(entries.map(async entry => {
+    const ledger = await readJson($, `${PARKED_DIR}/${entry.id}/.pairingbuddy/run/task/ledger.json`)
+    const refusal = entry.held === true || entry.selfFault === true ? await readJson($, `${PARKED_DIR}/${entry.id}/.pairingbuddy/run/human-wait.json`) : undefined
+    return parkedWait(entry, ledger ?? null, { build, refusal: refusal ?? null, planText }) as ParkedWait | null
   }))
-  return waits.filter((wait): wait is ParkedWait => wait !== null)
+  return byUnblocking(waits.filter((wait): wait is ParkedWait => wait !== null), planText) as ParkedWait[]
 }
 
 // The cap on unfinished units as it stands (shared-node/unfinished-cap.mjs): how many units are open or parked, but those
