@@ -1074,7 +1074,7 @@ test("a workflow's own subagent calling Agent for a pipeline agent is allowed du
     const { agent_id, agent_type } = fixture("pretooluse-workflow-agent-bash.json");
     const payload = { ...agentCall(repo.dir, "pairingbuddy:apply-config-change"), agent_id, agent_type };
 
-    assertAllowed(await runGate(payload));
+    await assertDeniedNamingWithoutWrite(repo, payload, /pairingbuddy:apply-config-change/);
   }));
 
 test("a main-context Agent call for a non-pipeline agent is allowed during an active stage", () =>
