@@ -4,25 +4,42 @@ import pathlib
 HOOKS_JSON = pathlib.Path(__file__).parent.parent / "hooks" / "hooks.json"
 
 
-def test_registered_in_hooks_json():
-    """hooks.json contains a PostToolUse entry that invokes solo-progress.mjs"""
+def _commands_by_event():
     hooks_data = json.loads(HOOKS_JSON.read_text())
+    return {
+        event: [
+            (entry.get("matcher"), hook["command"]) for entry in entries for hook in entry["hooks"]
+        ]
+        for event, entries in hooks_data["hooks"].items()
+    }
 
-    post_tool_use_hooks = []
-    for entry in hooks_data["hooks"]["PostToolUse"]:
-        post_tool_use_hooks.extend(entry["hooks"])
 
-    solo_progress_hooks = [
-        hook for hook in post_tool_use_hooks if "solo-progress.mjs" in hook["command"]
+def test_solo_progress_hook_file_is_absent():
+    """hooks/solo-progress.mjs is not shipped"""
+    assert not (HOOKS_JSON.parent / "solo-progress.mjs").exists()
+
+
+def test_no_hook_command_mentions_solo_progress():
+    """No hooks.json command in any event mentions solo-progress.mjs"""
+    commands = [command for pairs in _commands_by_event().values() for _, command in pairs]
+
+    assert [c for c in commands if "solo-progress.mjs" in c] == []
+
+
+def test_post_tool_use_does_not_invoke_guardian():
+    """No PostToolUse command invokes guardian.mjs"""
+    commands = [command for _, command in _commands_by_event()["PostToolUse"]]
+
+    assert [c for c in commands if "guardian.mjs" in c] == []
+
+
+def test_compact_session_start_still_invokes_guardian_always():
+    """A SessionStart matcher 'compact' still invokes 'guardian.mjs always'"""
+    commands = [
+        command for matcher, command in _commands_by_event()["SessionStart"] if matcher == "compact"
     ]
-    assert len(solo_progress_hooks) >= 1, (
-        "PostToolUse hooks must contain an entry for solo-progress.mjs"
-    )
 
-    for hook in solo_progress_hooks:
-        assert hook["type"] == "command", (
-            f"solo-progress.mjs entry must have type 'command', got {hook['type']!r}"
-        )
+    assert any(c.endswith("guardian.mjs always") for c in commands)
 
 
 def test_tap_registered_in_hooks_json():
