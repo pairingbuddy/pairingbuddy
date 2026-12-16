@@ -37,7 +37,13 @@ test("critique-lenses-all-sonnet", () => {
 });
 
 test("critique-row-no-refuters", () => {
-  assert.fail("not implemented: critique-row-no-refuters");
+  const inlined = /^const LENSES = (\{[\s\S]*?\n\});$/m.exec(DESIGN_UX_BUNDLE);
+  assert.ok(inlined, "the design-ux workflow carries the lens config it reads");
+  const row = JSON.parse(inlined[1]).rows.find((candidate) => candidate.stage === "design-build");
+  assert.ok(row, "the inlined lens config has a design-build row");
+
+  assert.equal(row.refute, "none", "the design-build row the workflow reads has no refuters");
+
 });
 
 test("critique-bundled-lenses-in-sync", () => {
