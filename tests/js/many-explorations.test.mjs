@@ -58,7 +58,10 @@ const STAGE_FINISH_REPLY = JSON.stringify({ ok: true, finished: true, stage: "de
 // Recording stand-ins: the runner answers every command with a finished reply, a design agent returns its own key.
 const designStandIn = () => async (prompt, opts) => {
   const pb_key = pbKeyOf(opts);
-  if (opts.agentType === RUNNER) return { pb_key, cli_exit_code: 0, cli_output: STAGE_FINISH_REPLY };
+  if (opts.agentType === RUNNER) {
+    const count = Math.max(1, (/<commands>\n([\s\S]*?)\n<\/commands>/.exec(prompt)?.[1] ?? "").split("\n").filter(Boolean).length);
+    return { pb_key, cli_exit_code: 0, cli_output: STAGE_FINISH_REPLY, pb_ran: count, pb_docs: Array(count).fill(JSON.parse(STAGE_FINISH_REPLY)) };
+  }
   return { pb_key, ambiguity: "", commit_subject: "design", files_changed: [] };
 };
 
