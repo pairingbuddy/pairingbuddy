@@ -1170,7 +1170,10 @@ test("a workflow subagent's non-Agent tool call is still allowed during an activ
     assertAllowed(await runGate(payload));
   }));
 
-test("a Workflow call for the next stage is still allowed during a run", () => assert.fail("placeholder: not implemented"));
+test("a Workflow call for the next stage is still allowed during a run", () =>
+  withRepo({ ledger: makeLedger(CONFIG_DONE) }, async (repo) => {
+    assertAllowed(await runGate(stageCall(repo.dir, SAFETY_NET)));
+  }));
 
 // ---------- other tools ----------
 
