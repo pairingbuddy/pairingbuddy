@@ -1138,7 +1138,21 @@ test("a project agent whose name only resembles a pairingbuddy agent is allowed"
     }
   }));
 
-test("an Agent call with no subagent_type is allowed with and without run state", () => assert.fail("placeholder: not implemented"));
+test("an Agent call with no subagent_type is allowed with and without run state", async () => {
+  const withoutType = (cwd) => {
+    const payload = agentCall(cwd, "unused");
+    delete payload.tool_input.subagent_type;
+    return payload;
+  };
+
+  await withRepo({ ledger: makeLedger({ stage: activeStage(CONFIG) }) }, async (repo) => {
+    assertAllowed(await runGate(withoutType(repo.dir)));
+  });
+  await withRepo({ ledger: null }, async (repo) => {
+    assertAllowed(await runGate(withoutType(repo.dir)));
+    assert.equal(existsSync(join(repo.dir, ".pairingbuddy")), false, "an allow opens nothing");
+  });
+});
 
 test("a pipeline agent named without the pairingbuddy prefix is denied during a run with and without an active stage", () => assert.fail("placeholder: not implemented"));
 
