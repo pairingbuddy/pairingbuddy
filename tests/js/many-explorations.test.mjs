@@ -238,8 +238,23 @@ test("route-back-to-domain", async () => {
   assert.equal(JSON.parse(blockOf(prompt, "paths")).exploration_name, "calm", "the re-run's paths block names the same exploration");
 });
 
-test("route-back-to-build", () => {
-  assert.fail("not implemented: an answer naming design-build re-runs design-build at attempt 2, and design-domain's attempt-1 result stands and is not re-run");
+test("route-back-to-build", async () => {
+  const routeBack = { exploration: "calm", stage: "design-build" };
+  const args = { attempt: 2, pluginRoot: PLUGIN_ROOT, task: { description: "one look for the dashboard" }, explorations: [{ name: "calm" }], routeBack };
+
+  const { calls } = await runScript(designPath(), { args, agent: designStandIn() });
+
+  const designCalls = calls.filter(({ opts }) => DESIGN_AGENTS.includes(opts.agentType));
+  assert.ok(
+    designCalls.every(({ opts }) => opts.agentType !== DESIGN_AGENTS[0]),
+    "design-domain is not run again, its attempt-1 result stands",
+  );
+  const buildCalls = designCalls.filter(({ opts }) => opts.agentType === DESIGN_AGENTS[1]);
+  assert.equal(buildCalls.length, 1, "design-build runs again once");
+  const [{ prompt, opts }] = buildCalls;
+  assert.equal(parseKey(pbKeyOf(opts)).stage, "design-build", "the re-run is the design-build stage");
+  assert.equal(parseKey(pbKeyOf(opts)).attempt, 2, "the re-run's pb_key carries attempt 2");
+  assert.equal(JSON.parse(blockOf(prompt, "paths")).exploration_name, "calm", "the re-run's paths block names the same exploration");
 });
 
 test("route-back-to-gallery", () => {
