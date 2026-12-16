@@ -281,8 +281,22 @@ test("route-back-new-attempt-key", async () => {
   assert.equal(parseLabel(opts.label).round, 2, "the re-run's label carries attempt 2 in its round field");
 });
 
-test("route-back-one-exploration-only", () => {
-  assert.fail("not implemented: routing one exploration back leaves every other exploration's stages and attempts untouched");
+test("route-back-one-exploration-only", async () => {
+  const routeBack = { exploration: "bold", stage: "design-build" };
+  const args = { attempt: 2, pluginRoot: PLUGIN_ROOT, task: { description: "three looks for the dashboard" }, explorations: EXPLORATIONS, routeBack };
+
+  const { calls } = await runScript(designPath(), { args, agent: designStandIn() });
+
+  const designCalls = calls.filter(({ opts }) => DESIGN_AGENTS.includes(opts.agentType));
+  assert.equal(designCalls.length, 1, "only the routed-back stage of the routed-back exploration starts");
+  const [{ prompt, opts }] = designCalls;
+  assert.equal(JSON.parse(blockOf(prompt, "paths")).exploration_name, "bold", "the one stage that starts belongs to the routed-back exploration");
+  assert.equal(parseKey(pbKeyOf(opts)).item, "bold", "the pb_key carries the routed-back exploration id");
+  assert.equal(parseKey(pbKeyOf(opts)).attempt, 2, "the routed-back stage runs at attempt 2");
+  for (const other of ["calm", "playful"]) {
+    const otherCalls = designCalls.filter(({ prompt: otherPrompt }) => JSON.parse(blockOf(otherPrompt, "paths")).exploration_name === other);
+    assert.equal(otherCalls.length, 0, `${other}'s stages and attempts are untouched`);
+  }
 });
 
 test("route-back-asks-again-after-rerun", () => {
