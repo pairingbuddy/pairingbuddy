@@ -25,9 +25,10 @@ import { adoptNeedsForce, ownerProcessAlive } from "../shared-node/stranded.mjs"
 import { ownerProbe } from "../shared-node/owner-process.mjs";
 import { GitConfigRefused, baseBranch, defaultBranchOf, gitConfigPath, isBranchProtected, loadGitConfig, protectedBranches, readGitConfig, validateGitConfig } from "../shared-node/gitconf.mjs";
 import { doctorWarnings } from "../shared-node/git-doctor.mjs";
+import { isChangelogPath, keepBothChangelog } from "../shared-node/changelog-merge.mjs";
 import { outsideGlobs } from "../shared-node/glob-match.mjs";
 import { PlanRefused, boxesUnder, planFile, replaceFile, tickPlanBox, withHandDone, withSkipped, writePrLine } from "../shared-node/plan-boxes.mjs";
-import { humanTasksLeft, insertTaskInUnit } from "../shared-node/plan-text.mjs";
+import { humanTasksLeft, insertTaskInUnit, replaceTask } from "../shared-node/plan-text.mjs";
 import { KEPT_LOCAL_REASON, NO_COMMITS_REASON, commitsOutsideTasks, PR_URL, isPureRebase, rewrittenBranch, branchShapeProblem, foreignPrReason, prCreateArgv, prEditArgv, prRefreshViewArgv, prViewArgv, publishSteps, pushArgv, recordedSuites, recordedTasks, SUITE_STAGE, suiteMissingOnHead, refreshPrReason, targetBranch, untickedTasks, upstreamArgv, unitRefPrefix } from "../shared-node/publish.mjs";
 import { UnitStatusRefused, unitStatus as baseStatusOf } from "../shared-node/unit-status.mjs";
 import { UnmatchedCommit, keptByMerge, remapCommits, undoesRebase } from "../shared-node/rebase-map.mjs";
@@ -100,7 +101,7 @@ import { headlessEnv } from "../shared-node/headless-env.mjs";
 import { changedSince, dirtyOids, ownChanges, runLeftovers, treeRecord, withWritten, writtenDuring } from "../shared-node/leftovers.mjs";
 import { putAwayAtStart } from "../shared-node/attempt-start.mjs";
 import { appendCallResult, splitCall } from "../shared-node/call-results.mjs";
-import { PUBLISH_RUN_FILES, baseMoved, conflictFilesLeft, conflictMendStep, mendCommitsOf, mendResolvedUncommitted, pendingMendMerge, conflictHold, conflictMendAction, conflictMendTask, conflictNeedingTask, failedSuiteNeedingTask, mendCount, mendTask, runForBase, baselineBehindMerge } from "../shared-node/unit-end.mjs";
+import { MEND_CONTEXT, PUBLISH_RUN_FILES, baseMoved, conflictFilesLeft, conflictMendStep, conflictsLeft, freshMendTask, freshSuiteMendTask, openOnTheirOwn, LIGHT_MEND_TYPE, mendTaskType, mendCommitsOf, mendResolvedUncommitted, pendingMendMerge, conflictHold, conflictMendAction, conflictMendTask, conflictNeedingTask, failedSuiteNeedingTask, mendCount, mendTask, runForBase, baselineBehindMerge } from "../shared-node/unit-end.mjs";
 import { VERB_CLASSES, ensureShim, humanCommand, isHelpLine, matchVerb, pbCommand, shaMismatchRemedy, typedCommand } from "../shared-node/verbs.mjs";
 
 export { KINDS };
@@ -451,11 +452,13 @@ function runOpen(args) {
 
   const configHash = validatedConfigHash(root);
   if (kind === "code") assertSelectorsFor(root, readOpenUnit(root)?.type);
-  const taskType = kind === "publish" ? "publish" : null;
+  // A Mend names the merge whose conflicts are open now before its text becomes the run's task.
+  if (kind === "code" && !existsSync(taskDirOf(root))) freshenMendTasks(root);
   const planned = hasPlan ? planTask(planPath) : null;
   // An open run is the refusal to give, before what task.json holds: that run took it.
   if (existsSync(taskDirOf(root))) refuseRunOpen(taskDirOf(root), kind);
   const task = openTaskOf(root, kind, planned);
+  const taskType = kind === "publish" ? "publish" : kind === "code" ? lightMendTypeOf(root, task, configHash) : null;
   const fromReview = kind === "code" ? reviewBorn(root, planned) : null;
 
   const curated = kind === "code" ? curatedGuidance(root) : null;
@@ -534,6 +537,16 @@ function runEnd(args) {
   rmSync(taskDirOf(root), { recursive: true, force: true });
   if (readStateJson(taskJsonPathOf(root))?.run_id === ledger.runId) rmSync(taskJsonPathOf(root), { force: true });
   return { ok: true, ended: ledger.runId, keptCommits: kept, ...(putAway === null ? {} : { putAway: { paths: leftovers, ref: putAway.ref } }), next: `Run ${pbCommand("status --action")} and go on` };
+}
+
+// The light route (unit-end.mjs mendTaskType) when the code run's task is the Mend of the pending merge and that merge's
+// files are prose that no test runner reads as a test; null otherwise, so intake types the task.
+function lightMendTypeOf(root, task, configHash = validatedConfigHash(root)) {
+  const unit = existsSync(unitPathOf(root)) ? readOpenUnit(root) : null;
+  if (unit === null || task === null) return null;
+  const merge = pendingMendMerge(root, unit);
+  if (merge === null) return null;
+  return mendTaskType({ title: task.description, merge, isTestFile: isTestFileOf(readTestConfig(root, configHash)) });
 }
 
 // Base first (auto-route.mjs baseHold): a code run opened in a unit takes the unit's moved base in before its first stage,
@@ -3194,6 +3207,13 @@ function stageBack(args) {
     if (ledger.stop !== null) throw new Refusal(`the run has stopped: ${ledger.stop.reason}`);
     const { stages } = graphFor(contract, ledger.taskType);
     const upstream = stages[stages.indexOf(ledger.stage.name) - 1];
+    // The light route has no build to fix a red suite: its task goes on along the full route, from intake, which types it.
+    if (upstream === undefined && ledger.taskType === LIGHT_MEND_TYPE && ledger.tests?.full?.passed === false) {
+      const from = ledger.stage.name;
+      back = { from, to: "intake", problem: "the full suite failed at the light route's final check", retypedTo: null };
+      const closed = closeStage(ledger, FAILED_STATUS, unknownSpend(returnsAt(artifactsDir, ledger.stage).length));
+      return { ...closed, taskType: null, sentBack: [...(ledger.sentBack ?? []), { from, to: "intake", seq: ledger.seq + 1 }] };
+    }
     const problem = upstream === undefined ? null : handoffProblem(upstream, artifactsDir, ledger);
     if (problem === null) throw new Refusal(`what ${ledger.stage.name} was handed is usable, so there is nothing to send back`);
     const from = ledger.stage.name;
@@ -4122,6 +4142,8 @@ function planNext(args) {
   if (paths.length !== 1 || args.some((a) => a.startsWith("-") && a !== "--dry-run")) throw usageError("plan next");
   const [plan] = paths;
   if (!dryRun) {
+    // A Mend still to do names what is open now before the plan names it as the next task.
+    freshenMendTasks(toplevel());
     let { root, context, next, stop } = planStepOf(plan);
     // Finish before starting: with no unit open, the plan's next task opens a new unit, which the cap may hold.
     assertUnderCap(root);
@@ -4202,6 +4224,49 @@ function addConflictMendTask(root) {
   const { text: taskText } = conflictMendTask(unit.unit, mendCount(tasks.map(({ title }) => title)) + 1, merge);
   writeFileSync(planPath, insertTaskInUnit(text, unit.unit, taskText));
   return true;
+}
+
+// A Mend task always names the merge whose conflicts are open now (unit-end.mjs pendingMendMerge), never an earlier one
+// that a newer merge replaced (live, 2026-12-16: the plan's Mend named the task end's merge while pb run open had merged
+// again). Each Mend still to do that names another merge is rewritten for this one: in the unit's plan, and as the open
+// run's task in its ledger and its stamped task.json. The same holds for the Mend of a red full suite and the HEAD it
+// fails at now. Run where a merge may have moved on: at pb run open before the task is read, at pb plan next, after every
+// conflict merge pb makes, and at pb unit status.
+function freshenMendTasks(root) {
+  const unit = existsSync(unitPathOf(root)) ? readOpenUnit(root) : null;
+  if (unit === null) return;
+  const merge = pendingMendMerge(root, unit);
+  const open = merge === null ? [] : openOnTheirOwn(conflictsLeft(root, unit));
+  const failed = failedSuiteNeedingTask(unit, undefined, headOf(root));
+  if (merge === null && failed === null) return;
+  const freshOf = (title) => (merge === null ? null : freshMendTask(title, merge, { open })) ?? (failed === null ? null : freshSuiteMendTask(title, failed));
+  const planPath = typeof unit.plan === "string" && unit.plan !== "" ? join(root, unit.plan) : null;
+  let planText = planPath !== null && existsSync(planPath) ? readFileSync(planPath, "utf8") : null;
+  if (planText !== null) {
+    const before = planText;
+    for (const task of parsePlan(planText).units.find((u) => u.unit === unit.unit)?.tasks ?? []) {
+      const fresh = task.checked || task.skipped ? null : freshOf(task.title);
+      if (fresh !== null) planText = replaceTask(planText, task.title, fresh.text);
+    }
+    if (planText !== before) writeFileSync(planPath, planText);
+  }
+  const path = ledgerPathOf(root);
+  if (!existsSync(path)) return;
+  const ledger = readLedger(path);
+  const fresh = ledger.kind === "code" ? freshOf(String(ledger.task ?? "").split("\n\n")[0]) : null;
+  if (fresh === null) return;
+  // A plan task's body is the plan's; a unit with no plan runs its Mend with the context pb gives it (conflictMendStep).
+  const body = planText === null ? null : parsePlan(planText).units.find((u) => u.unit === unit.unit)?.tasks.find(({ title }) => title === fresh.title)?.body;
+  const task = { description: fresh.title, context: body ?? MEND_CONTEXT };
+  // A run no stage has started yet takes the route of the merge it mends now (lightMendTypeOf); one under way keeps its own.
+  const unstarted = (current) => current.stage.name === "" && current.stages.length === 0;
+  const route = unstarted(ledger) ? lightMendTypeOf(root, task, ledger.configHash) : undefined;
+  updateLedger(path, (current) => ({
+    ...current, task: taskText(task),
+    ...(current.plan?.title ? { plan: { ...current.plan, title: fresh.title } } : {}),
+    ...(route !== undefined && unstarted(current) ? { taskType: route } : {}),
+  }));
+  if (readStateJson(taskJsonPathOf(root))?.run_id === ledger.runId) writeJsonAtomic(taskJsonPathOf(root), stampedTask(task, ledger.runId));
 }
 
 // Ends a publish run nothing runs in because the unit needs another task: the run is kept for the report, its draft and
@@ -5052,6 +5117,7 @@ async function reconcileUnit(root, unitBefore) {
 // inCodeRun set), else what the suite step needs.
 function reconcileBeforeSuite(root, unitBefore) {
   const gitConfig = loadGitConfigOrRefuse(root);
+  freshenMendTasks(root);
   // The mend first (auto-route.mjs mendStep): its resolution committed, then recorded as the run's, before the base is read.
   commitMend(root, unitBefore);
   recordMendCommits(root, unitBefore);
@@ -5265,20 +5331,57 @@ function rebaseOntoBase(root, unit, gitConfig, result) {
 // conflicts marked in their files, commits that merge on the unit's local branch (nothing is pushed; the repo's commit
 // hook is skipped for this one commit, since its files hold markers on purpose), and records them in unit.mergeConflicts.
 // pb plan next then adds a task that resolves them through the normal task path, and pb publish refuses while any marker
-// is left. A merge that fails with no conflicting file is aborted and refused, as git gives no files to resolve.
+// is left. A merge that fails with no conflicting file is aborted and refused, as git gives no files to resolve. A
+// CHANGELOG.md where each side only added entries under [Unreleased] is resolved by pb first (keepBothChangelogs): with
+// nothing else conflicting the merge is committed as any other, and no task is needed.
 function mergeLeavingConflicts(root, unit, target, why) {
   const merged = spawnSync("git", ["merge", "--no-ff", "--no-edit", target], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   if (merged.status === 0) return;
-  const files = (tryGit(root, ["diff", "--name-only", "--diff-filter=U"]) ?? "").split("\n").filter(Boolean);
-  if (files.length === 0) {
+  const conflicted = (tryGit(root, ["diff", "--name-only", "--diff-filter=U"]) ?? "").split("\n").filter(Boolean);
+  if (conflicted.length === 0) {
     spawnSync("git", ["merge", "--abort"], { cwd: root, stdio: "ignore" });
     throw new Refusal(`the merge of ${target} into ${unit.branch} failed with no conflicting file to resolve, so it was aborted and the branch is as it was: ${(merged.stderr || merged.stdout).trim().split("\n").at(-1) || why}`);
   }
-  runGit(root, ["add", "--", ...files], { context: "the merge is left in progress" });
+  const kept = keepBothChangelogs(root, conflicted);
+  const allKept = kept.length === conflicted.length;
+  if (allKept && committedKeptMerge(root, unit, target, kept)) return;
+  // A refused commit put every marker back: all the files are the Mend's.
+  const files = allKept ? conflicted : conflicted.filter((file) => !kept.some((done) => done.file === file));
+  runGit(root, ["add", "--", ...conflicted], { context: "the merge is left in progress" });
   runGit(root, ["commit", "--no-verify", "-q", "-m", `Merge ${target} into ${unit.branch}, conflicts left marked for the unit's next task\n\nMarked: ${files.join(", ")}`], { context: "the merge is left in progress" });
   const sha = headOf(root);
   const current = readUnitOrRefuse(root);
   writeJsonAtomic(unitPathOf(root), { ...current, mergeConflicts: [...(current.mergeConflicts ?? []), { sha, target, files }] });
+  freshenMendTasks(root);
+}
+
+// The CHANGELOG.md files of a stopped merge pb resolves itself (shared-node/changelog-merge.mjs keepBothChangelog), each
+// written back resolved: read in diff3 style, so the rule sees what the merge base had there. A file the rule leaves
+// marked, or one with no merge-base version (added on both sides), keeps git's own markers. Each resolved file comes with
+// the marked text git left, so a refused commit can put it back.
+function keepBothChangelogs(root, conflicted) {
+  const kept = [];
+  for (const file of conflicted.filter(isChangelogPath)) {
+    if (tryGit(root, ["rev-parse", "-q", "--verify", `:1:${file}`]) === null) continue;
+    const path = join(root, file);
+    const marked = readFileSync(path, "utf8");
+    if (spawnSync("git", ["checkout", "--conflict=diff3", "--", file], { cwd: root, stdio: "ignore" }).status !== 0) continue;
+    const resolved = keepBothChangelog(readFileSync(path, "utf8"));
+    writeFileSync(path, resolved ?? marked);
+    if (resolved !== null) kept.push({ file, marked });
+  }
+  return kept;
+}
+
+// The merge committed with every conflict resolved by pb; the repo's hooks and signing run as on any commit. False when
+// the commit was refused: the files get git's markers back, for the Mend task as any other conflict.
+function committedKeptMerge(root, unit, target, kept) {
+  const files = kept.map(({ file }) => file);
+  runGit(root, ["add", "--", ...files], { context: "the merge is left in progress" });
+  const message = `Merge ${target} into ${unit.branch}\n\npb kept both sides' entries in ${files.join(", ")}: each side only added lines under [Unreleased], so the unit's come first and the base's follow.`;
+  if (spawnSync("git", ["commit", "-q", "-m", message], { cwd: root, stdio: "ignore" }).status === 0) return true;
+  for (const { file, marked } of kept) writeFileSync(join(root, file), marked);
+  return false;
 }
 
 // The patch-id of a commit's change. run reads the diff with the shared output limit, past the default 1 MB.

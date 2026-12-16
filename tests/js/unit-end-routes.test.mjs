@@ -126,6 +126,23 @@ test("a full suite that failed at HEAD after a base merge: status names plan nex
   assert.match(plan, /tests\/x\.mjs::breaks/, "the task names what failed");
 });
 
+test("a suite Mend still to do that names an earlier HEAD is written for the HEAD the suite fails at now, never a second Mend", () => {
+  const { repo } = idlePublishRun();
+  const earlier = headOf(repo.dir);
+  addTask(repo, `- [ ] **Mend 1 in Export: the full suite fails at HEAD ${earlier.slice(0, 7)}**\n\n  **Goal:** Make the full suite pass at HEAD again.`);
+  writeFileSync(join(repo.dir, "later.txt"), "later\n");
+  git(repo, "add", "later.txt");
+  git(repo, "commit", "-q", "-m", "a later commit");
+  const now = headOf(repo.dir);
+  changeUnit(repo, { rebaseSuite: failedAt(now) });
+
+  assertTaskNext(repo, new RegExp(`^Mend 1 in Export: the full suite fails at HEAD ${now.slice(0, 7)}$`));
+
+  const plan = readFileSync(planFile(repo), "utf8");
+  assert.ok(!plan.includes(earlier.slice(0, 7)) && !plan.includes("Mend 2"), plan);
+  assert.match(plan, /tests\/x\.mjs::breaks/, "the task names what fails now");
+});
+
 // A runner that hung on broken code after a base merge ran 23 minutes (2026-12-16): a suite stopped at its limit is a red
 // suite like any, and the task that mends it names the runner, its limit, and the way to raise it if it only needs longer.
 test("a full suite stopped at its runner's limit is routed like any red suite: a task names the runner and its limit", () => {
@@ -209,6 +226,43 @@ test("conflicts left marked: status names plan next, publish refuses, and plan n
   assert.equal(refused.code, 1);
   assert.match(refused.stderr, /conflict markers are left in same\.txt/);
   assertTaskNext(repo, /^Mend 1 in Export: resolve the conflicts the merge of origin\/main left at [0-9a-f]{7}$/);
+});
+
+// A newer conflict merge recorded on top of the one the plan's Mend names (rules: fresh-mend.test.mjs).
+function newerMerge(repo) {
+  writeFileSync(join(repo.dir, "same.txt"), "<<<<<<< HEAD\nours again\n=======\ntheirs again\n>>>>>>> origin/main\n");
+  git(repo, "commit", "-q", "-am", "merge again with conflicts marked");
+  const sha = headOf(repo.dir);
+  changeUnit(repo, { mergeConflicts: [...readUnitRecord(repo).mergeConflicts, { sha, target: "origin/main", files: ["same.txt"] }] });
+  return `Mend 1 in Export: resolve the conflicts the merge of origin/main left at ${sha.slice(0, 7)}`;
+}
+const mendTitle = (repo) => {
+  const ledger = JSON.parse(readFileSync(ledgerFile(repo), "utf8"));
+  return { task: ledger.task.split("\n\n")[0], plan: ledger.plan.title, taskJson: JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "task.json"), "utf8")).description };
+};
+
+test("a Mend the plan wrote for an earlier merge opens its run naming the merge whose conflicts are open now", () => {
+  const { repo } = markedUnit();
+  const stale = json(pb(repo, "plan", "next", PLAN_PATH)).next.title;
+  const fresh = newerMerge(repo);
+
+  json(pb(repo, "run", "open", "--kind", "code", "--plan", PLAN_PATH));
+
+  assert.deepEqual(mendTitle(repo), { task: fresh, plan: fresh, taskJson: fresh });
+  const plan = readFileSync(planFile(repo), "utf8");
+  assert.ok(plan.includes(`- [ ] **${fresh}**`) && !plan.includes(stale), plan);
+});
+
+test("a newer conflict merge under an open Mend run renames its task to that merge at pb unit status", () => {
+  const { repo } = markedUnit();
+  json(pb(repo, "plan", "next", PLAN_PATH));
+  json(pb(repo, "run", "open", "--kind", "code", "--plan", PLAN_PATH));
+  const fresh = newerMerge(repo);
+
+  pb(repo, "unit", "status");
+
+  assert.deepEqual(mendTitle(repo), { task: fresh, plan: fresh, taskJson: fresh });
+  assert.ok(readFileSync(planFile(repo), "utf8").includes(`- [ ] **${fresh}**`));
 });
 
 test("conflicts still marked after two tasks tried them are the human's to decide, and no third task is added", () => {

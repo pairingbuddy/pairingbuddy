@@ -1017,6 +1017,7 @@ const STAGES = {
         }
       }
     },
+<<<<<<< HEAD
     "plan": {
       "nodes": [
         {
@@ -1031,11 +1032,24 @@ const STAGES = {
           "gate": null,
           "evidence": [
             "artifact:sequence-tasks"
+=======
+    "conflict_mend": {
+      "nodes": [
+        {
+          "name": "mend-safety-net",
+          "gate": "G:task-end",
+          "evidence": [
+            "tests:full"
+>>>>>>> origin/feature/deterministic-workflows
           ]
         }
       ],
       "gates": {
+<<<<<<< HEAD
         "G:tracers": {
+=======
+        "G:task-end": {
+>>>>>>> origin/feature/deterministic-workflows
           "class": "continue"
         }
       }

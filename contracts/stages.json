@@ -121,6 +121,7 @@
         "G:task-end": { "class": "continue" }
       }
     },
+<<<<<<< HEAD
     "plan": {
       "nodes": [
         {
@@ -136,6 +137,18 @@
       ],
       "gates": {
         "G:tracers": { "class": "continue" }
+=======
+    "conflict_mend": {
+      "nodes": [
+        {
+          "name": "mend-safety-net",
+          "gate": "G:task-end",
+          "evidence": ["tests:full"]
+        }
+      ],
+      "gates": {
+        "G:task-end": { "class": "continue" }
+>>>>>>> origin/feature/deterministic-workflows
       }
     },
     "publish": {
