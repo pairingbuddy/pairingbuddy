@@ -69,6 +69,7 @@ JS_TEST_FILES = [
     "tests/js/ask-evidence.test.mjs",
     "tests/js/parked-asks-cli.test.mjs",
     "tests/js/skip-markers.test.mjs",
+    "tests/js/config-seen.test.mjs",
     "tests/js/typed-answer.test.mjs",
     "tests/js/parked-human-lines.test.mjs",
     "tests/js/finish-before-start.test.mjs",

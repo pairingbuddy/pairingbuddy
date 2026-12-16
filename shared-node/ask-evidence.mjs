@@ -85,6 +85,23 @@ export function goOnHelps({ entry, stop, build }) {
   return { helps: false, why: "the same code on the same pb fails the same way, so only your guidance can change the outcome" };
 }
 
+// The lines that differ between two texts, each "-" (only in before) or "+" (only in after), in order: the longest common
+// run of lines is kept out. For the small files an ask shows a change of (test-config.json).
+export function lineDiff(before, after) {
+  const a = String(before ?? "").split("\n");
+  const b = String(after ?? "").split("\n");
+  const common = Array.from({ length: a.length + 1 }, () => new Array(b.length + 1).fill(0));
+  for (let i = a.length - 1; i >= 0; i -= 1) for (let j = b.length - 1; j >= 0; j -= 1) common[i][j] = a[i] === b[j] ? common[i + 1][j + 1] + 1 : Math.max(common[i + 1][j], common[i][j + 1]);
+  const lines = [];
+  let [i, j] = [0, 0];
+  while (i < a.length || j < b.length) {
+    if (i < a.length && j < b.length && a[i] === b[j]) [i, j] = [i + 1, j + 1];
+    else if (i < a.length && (j === b.length || common[i + 1][j] >= common[i][j + 1])) lines.push(`-${a[i++]}`);
+    else lines.push(`+${b[j++]}`);
+  }
+  return lines.join("\n");
+}
+
 // ---------- a line only the human types ----------
 
 // The pb human verbs pb runs for a parked unit when the human picks the line from /pb-questions, with how each is named.
