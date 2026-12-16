@@ -136,18 +136,9 @@ Task tool:
 
 Agents are self-contained - they know what to read (Input section), what to do (Instructions), and what to write (Output section). No prompt needed.
 
-### Control Flow
+### Orchestrator Steps
 
-Interpret control flow statements as orchestration logic:
-
-- `validation = design_ux_validator(...)` then `if not validation.ready_for_critique:` → Invoke agent, then check if validation.json has `ready_for_critique: false`
-- `critique = design_ux_critic(...)` then `if _has_domain_issues(critique):` → Invoke agent, then check if critique.json has any priority_issues with `change_level: "domain"`
-- `if _has_strategic_issues(critique):` → Check if critique.json has any priority_issues with `change_level: "strategic"`
-- `while iteration < max_iterations:` → Loop until iteration limit reached
-
-### Orchestrator Functions
-
-Functions prefixed with `_` are **orchestrator logic**, not agent calls. The orchestrator implements these directly:
+These steps are **orchestrator logic**, not agent calls. The orchestrator does them directly. The Workflow section names them in prose:
 
 | Function | Behavior |
 |----------|----------|
