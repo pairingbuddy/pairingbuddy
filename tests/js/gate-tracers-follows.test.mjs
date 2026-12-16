@@ -19,5 +19,10 @@ test("after plan-tracers ends the next action is the G:tracers gate", () => {
 });
 
 test("G:tracers is not offered while plan-tracers has not ended", () => {
-  throw new Error("not implemented: gate tracers not before stage");
+  const gates = gatesFor(contract, planType);
+  const ledger = { ...ledgerWith([]), stage: { name: "plan-tracers", status: "running", runId: "wf_1", attempt: 1 } };
+
+  const blocking = blockingGate(gates, ledger);
+
+  assert.notEqual(blocking?.name, "G:tracers");
 });
