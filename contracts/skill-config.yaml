@@ -33,7 +33,6 @@ skills:
           - heading: "### Agent Invocation"
           - heading: "### Control Flow"
       - heading: "## Workflow"
-        requires_python_code_block: true
       - heading: "## Orchestrator Behavior"
         subsections:
           - heading: "### Bootstrap test-config.json"
@@ -157,7 +156,6 @@ skills:
           - heading: "### Agent Invocation"
           - heading: "### Control Flow"
       - heading: "## Workflow"
-        requires_python_code_block: true
       - heading: "## Orchestrator Behavior"
         subsections:
           - heading: "### Bootstrap plan-config.json"
@@ -179,7 +177,6 @@ skills:
       - heading: "## Parallel Exploration"
       - heading: "## How to Execute This Workflow"
       - heading: "## Workflow"
-        requires_python_code_block: true
       - heading: "## Orchestrator Behavior"
 
   # ---------------------------------------------------------------------------

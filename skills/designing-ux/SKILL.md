@@ -158,45 +158,11 @@ Functions prefixed with `_` are **orchestrator logic**, not agent calls. The orc
 
 ## Workflow
 
-```python
-# Setup
-name = _ask_exploration_name()
-output_path = _ask_output_path()
-_setup_exploration(name, output_path, brief)  # Creates folders, session.json, direction.json
+Ask the human for the exploration name and the output path, then set up the exploration (folders, session.json, direction.json). Run design_ux_explorer first.
 
-# Domain exploration (runs first)
-domain_spec = design_ux_explorer(name, output_path)
+Then loop until the iteration limit. If the critique has domain issues, run design_ux_explorer again. On the first iteration, or when the critique has domain or strategic issues, run design_ux_architect and design_ux_token_generator. Always run design_ux_visual_builder, then design_ux_validator. If the validator says it is not ready for critique, start the next iteration. Otherwise run design_ux_critic, then ask the human: continue, adjust, or done. Done leaves the loop.
 
-# Generation loop
-while iteration < max_iterations:
-    # Domain issues: re-run explorer to refine domain understanding
-    if _has_domain_issues(critique):
-        domain_spec = design_ux_explorer(name, output_path)
-
-    # First iteration, domain issues, or strategic issues: run architect + tokens
-    if first_iteration or _has_domain_issues(critique) or _has_strategic_issues(critique):
-        design_decisions = design_ux_architect(name, output_path)
-        tokens_generated = design_ux_token_generator(name, output_path)
-
-    # Always run visual builder
-    config = design_ux_visual_builder(name, output_path)
-
-    # Validation
-    validation = design_ux_validator(name, output_path)
-    if not validation.ready_for_critique:
-        continue
-
-    # Critique
-    critique = design_ux_critic(name, output_path)
-
-    # Human checkpoint
-    response = _ask_human("Continue, adjust, or done?")
-    if response == "done":
-        break
-
-# After all explorations complete
-gallery_output = design_ux_gallery_generator(output_path)
-```
+When the explorations are complete, run design_ux_gallery_generator.
 
 ## Orchestrator Behavior
 

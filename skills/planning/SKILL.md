@@ -74,47 +74,9 @@ These functions handle coordination, human interaction, and control flow that do
 
 **Prerequisites:** Before starting, ensure `.pairingbuddy/plan/plan-config.json` exists. See "Bootstrap plan-config.json" in Orchestrator Behavior.
 
-```python
-# Check for existing plan
-if _plan_exists():
-    plan_md = _read_plan_md(plan_config.output_path)
-    completed = _count_completed(plan_md)
-    total = _count_total(plan_md)
+If a plan already exists, show how many tasks are done and ask the human to resume, re-plan the remaining work, or start fresh. Resume stops with the plan unchanged. Re-plan runs solidify_architecture, decompose_tracer_bullets and sequence_tasks again, then stops. Start fresh continues below.
 
-    choice = _ask_human(f"Existing plan: {completed}/{total} tasks done. Resume, re-plan remaining, or start fresh?")
-
-    if choice == "resume":
-        _stop("Plan unchanged. Use /code to continue execution.")
-    elif choice == "re-plan":
-        # Re-analyze codebase and re-plan remaining work
-        plan_architecture = solidify_architecture(plan_requirements, plan_config)
-        plan_tracer_bullets = decompose_tracer_bullets(plan_requirements, plan_architecture, plan_config)
-        plan_config = sequence_tasks(plan_tracer_bullets, plan_requirements, plan_architecture, plan_config)
-        _stop("Plan updated at: " + plan_config.output_path)
-    # else: fall through to fresh plan
-
-# Fresh plan flow
-
-# Curate guidance from previous session (always runs - handles review and bootstrap)
-human_guidance = curate_guidance(human_guidance, task)
-
-# Clean up stale plan state files (MANDATORY - do not skip)
-_cleanup_plan_state_files()
-
-# Phase 1: Discover
-plan_requirements = brainstorm_requirements(plan_config)
-
-# Phase 2: Structure
-plan_architecture = solidify_architecture(plan_requirements, plan_config)
-
-# Phase 3: Decompose
-plan_tracer_bullets = decompose_tracer_bullets(plan_requirements, plan_architecture, plan_config)
-
-# Phase 4: Sequence and write plan
-plan_config = sequence_tasks(plan_tracer_bullets, plan_requirements, plan_architecture, plan_config)
-
-_stop("Plan complete. Find your plan at: " + plan_config.output_path)
-```
+For a fresh plan: curate guidance, clean up the stale plan state files, then run the agents in order: brainstorm_requirements, solidify_architecture, decompose_tracer_bullets, sequence_tasks. Stop with the path of the finished plan.
 
 ## Orchestrator Behavior
 
