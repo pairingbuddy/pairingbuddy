@@ -3,13 +3,13 @@
 import { missingChecks } from "./check-detect.mjs";
 import { spawn } from "node:child_process";
 import { projectEnv } from "./child-env.mjs";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { constants } from "node:os";
 import { basename, isAbsolute, join, relative } from "node:path";
 
 import { isOutside } from "./checkpoint.mjs";
-import { stopTree } from "./process-tree.mjs";
+import { RUN_TOKEN_ENV, runTokenEnv, stopTree } from "./process-tree.mjs";
 import { matchesGlob } from "./glob-match.mjs";
 import { returnFileKey } from "./stages.mjs";
 import { applyRenames } from "./test-renames.mjs";
@@ -474,12 +474,13 @@ function failureScanner() {
 
 // A group that is gone (ESRCH), or that macOS will not signal because its leader is already gone (EPERM), has nothing
 // left to stop: neither may crash the signal handler that stops it, or the job's result is lost. Every stop of a run takes
-// its whole tree (shared-node/process-tree.mjs), children that set up a group of their own included.
-export const killGroup = (pid, kill = process.kill.bind(process)) => stopTree(pid, { kill });
+// its whole tree (shared-node/process-tree.mjs), children that set up a group of their own included, and every process
+// that carries the run's token.
+export const killGroup = (pid, kill = process.kill.bind(process), token = undefined) => stopTree(pid, { kill, token });
 
-function forwardSignals(pid) {
+function forwardSignals(pid, token) {
   const handlers = FORWARDED_SIGNALS.map((signal) => [signal, () => {
-    killGroup(pid);
+    killGroup(pid, undefined, token);
     process.exit(128 + constants.signals[signal]);
   }]);
   for (const [signal, handler] of handlers) process.once(signal, handler);
@@ -493,7 +494,10 @@ export function runPlan({ runner, argv, timeoutMs: limit, env: planEnv }, cwd) {
     const started = Date.now();
     // The suite runs as it would at a prompt: none of pb's own settings reach it (shared-node/child-env.mjs). A full run
     // adds the runner's full_env, which can never set one of pb's own either.
-    const env = projectEnv({ ...process.env, ...(planEnv ?? {}) });
+    // Every process the run starts carries its token (shared-node/process-tree.mjs), so a stop finds one whose parent
+    // exited and whose group is its own.
+    const token = randomUUID();
+    const env = { ...projectEnv({ ...process.env, ...(planEnv ?? {}) }), [RUN_TOKEN_ENV]: runTokenEnv(process.env, token) };
     const child = spawn(argv[0], argv.slice(1), { cwd, env, shell: false, detached: true, stdio: ["ignore", "pipe", "pipe"] });
     const tail = outputTail();
     const scanner = failureScanner();
@@ -506,12 +510,17 @@ export function runPlan({ runner, argv, timeoutMs: limit, env: planEnv }, cwd) {
     }
     const timer = setTimeout(() => {
       timedOut = true;
-      killGroup(child.pid);
+      killGroup(child.pid, undefined, token);
     }, limit);
+    // Nothing the run started outlives it: what is left when it ends (a detached child of a parent that exited) is stopped.
+    let finished = false;
     const finish = (exitCode, signal) => {
+      if (finished) return;
+      finished = true;
       clearTimeout(timer);
       clearTimeout(drain);
       stopForwarding();
+      killGroup(child.pid, undefined, token);
       child.stdout.destroy();
       child.stderr.destroy();
       const failures = exitCode === 0 && !timedOut ? [] : scanner.lines();
@@ -519,7 +528,7 @@ export function runPlan({ runner, argv, timeoutMs: limit, env: planEnv }, cwd) {
       resolve({ runner, argv, exitCode, signal, timedOut, limitSeconds: limit / 1000, durationMs: Date.now() - started, excerpt: tail.text(), excerptTruncated: tail.truncated(), ...(failures.length > 0 ? { failures } : {}), ...(nested.length > 0 ? { nested } : {}) });
     };
     child.once("spawn", () => {
-      stopForwarding = forwardSignals(child.pid);
+      stopForwarding = forwardSignals(child.pid, token);
     });
     child.once("error", (e) => {
       clearTimeout(timer);
@@ -528,10 +537,7 @@ export function runPlan({ runner, argv, timeoutMs: limit, env: planEnv }, cwd) {
     child.once("exit", (exitCode, signal) => {
       clearTimeout(timer);
       child.once("close", () => finish(exitCode, signal));
-      drain = setTimeout(() => {
-        killGroup(child.pid);
-        finish(exitCode, signal);
-      }, DRAIN_MS);
+      drain = setTimeout(() => finish(exitCode, signal), DRAIN_MS);
     });
   });
 }
