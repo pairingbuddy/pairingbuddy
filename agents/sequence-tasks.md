@@ -66,6 +66,10 @@ Return the result as your StructuredOutput with exactly these fields:
 }
 ```
 
+## Running as the fixer
+
+When the prompt gives you the findings of a lens attack on the plan you wrote, you run as the fixer. Read the findings and the latest kept sequence result named among the inputs, then change only what the findings name in the plan markdown document. Leave every other part of the plan as it is. Return the same plan-sequence result schema as above.
+
 ### File Creation Restrictions
 
 **You may ONLY write to** the plan markdown document at the plan config's `output_path`. This is the primary deliverable: a complete plan with checkboxes ready for `/pairingbuddy:code` execution. Do NOT create any other files. Your StructuredOutput return is the rest of the output, captured by the tap as an artifact.
