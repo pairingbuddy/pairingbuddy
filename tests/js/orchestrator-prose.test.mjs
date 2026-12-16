@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const ORCHESTRATORS = ["coding", "planning", "designing-ux"];
 const PYTHON_FENCE = /^[ \t]*(```|~~~)[ \t]*python\b/im;
+const TASK_HYDRATION = /TaskCreate|hydrat/i;
 
 describe("no-pseudocode-fences", () => {
   for (const name of ORCHESTRATORS) {
@@ -20,7 +21,11 @@ describe("no-pseudocode-fences", () => {
   }
 
   test("no-taskcreate-hydration", () => {
-    assert.fail("not implemented: no orchestrator skill mentions TaskCreate or task hydration");
+    for (const name of ORCHESTRATORS) {
+      const text = readFileSync(`${ROOT}skills/${name}/SKILL.md`, "utf8");
+
+      assert.doesNotMatch(text, TASK_HYDRATION, `skills/${name}/SKILL.md still mentions TaskCreate or task hydration`);
+    }
   });
 
   test("how-to-execute-no-pseudocode-wording", () => {
