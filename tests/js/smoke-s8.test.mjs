@@ -121,17 +121,21 @@ test("s8-rejects-gh-pr-create", () => {
 test("s8-spend-cap-clamped", () => {
   assert.equal(typeof s8.parseOptions, "function", "tests/smoke/s8.mjs exports parseOptions");
   assert.equal(typeof s8.S8_BUDGET_USD, "number", "tests/smoke/s8.mjs exports S8_BUDGET_USD, its spend cap");
-  const cap = s8.S8_BUDGET_USD;
 
-  const above = s8.parseOptions(["--budget-usd", String(cap + 3)]);
-  const below = s8.parseOptions(["--budget-usd", String(cap / 2)]);
+  const above = s8.parseOptions(["--budget-usd", "100"]);
+  const below = s8.parseOptions(["--budget-usd", "3"]);
 
-  assert.equal(above.budgetUsd, cap, "a requested budget above the cap is held at the cap");
-  assert.equal(below.budgetUsd, cap / 2, "a requested budget below the cap stays as asked, so the cap is a clamp and not a constant");
+  assert.equal(above.budgetUsd, s8.S8_BUDGET_USD, "a requested budget above the cap is held at the cap");
+  assert.equal(below.budgetUsd, 3, "a requested budget below the cap stays as asked, so the cap is a clamp and not a constant");
+});
+
+test("s8-rejects-spend-over-cap", () => {
+  assert.equal(typeof s8.assertSpendWithinCap, "function", "tests/smoke/s8.mjs exports assertSpendWithinCap");
+
   assert.throws(
-    () => s8.assertSpendWithinCap({ spent: cap + 0.5, total: cap }),
-    /over the .* cap/,
-    "a run that spent more than its cap is reported as a failure",
+    () => s8.assertSpendWithinCap({ spent: 6.5, total: 6 }),
+    /S8 spent \$6\.5000, over the \$6 cap/,
+    "a run that spent $6.50 against a $6 cap fails the check, naming the spend and the cap",
   );
 });
 
