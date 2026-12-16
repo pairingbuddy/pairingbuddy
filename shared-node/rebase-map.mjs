@@ -1,4 +1,13 @@
-import { refuse } from "./unit-status.mjs";
+import { UnitStatusRefused, refuse } from "./unit-status.mjs";
+
+// A recorded commit no commit of the rebased range matches. pb undoes the rebase and merges the base in instead when that
+// is safe (undoesRebase); otherwise it is a refusal like any other.
+export class UnmatchedCommit extends UnitStatusRefused {
+  constructor(message, sha) {
+    super(message);
+    this.sha = sha;
+  }
+}
 
 // The first unused range commit with the same patch-id.
 function findByPatchId(commit, range, used) {
@@ -26,7 +35,7 @@ export function remapCommits({ recorded, range, foreignMerges = [], mergeCommand
   for (const commit of recorded) {
     if (commit.sha in mapping) continue;
     const match = findByPatchId(commit, range, used);
-    if (!match) refuse(`The recorded commit ${commit.sha} has no match after the rebase (its change differs, or it was dropped). If you resolved conflicts while rebasing, go back (git reset --keep ORIG_HEAD), merge the base in instead (${mergeCommand}) and run pb unit status: it takes a merged base as it is`);
+    if (!match) throw new UnmatchedCommit(`The recorded commit ${commit.sha} has no match after the rebase (its change differs, or it was dropped), and pb could not undo the rebase safely (the head before it is unknown or lacks a recorded commit, commits came after it, HEAD is off the unit's branch, or the tree is dirty). Go back (git reset --keep ORIG_HEAD, the head before the rebase), merge the base in instead (${mergeCommand}) and run pb unit status: it takes a merged base as it is, so a human decides what happens to this unit.`, commit.sha);
     used.add(match.sha);
     mapping[commit.sha] = match.sha;
   }
@@ -45,3 +54,11 @@ export function remapCommits({ recorded, range, foreignMerges = [], mergeCommand
 // Whether the base came in by a merge, not a rebase: HEAD still holds every recorded commit, so each keeps its sha and
 // nothing is remapped. A rebase that rewrote any of them leaves one HEAD no longer holds.
 export const keptByMerge = ({ recorded, headContains }) => recorded.every((sha) => headContains(sha));
+
+// Whether pb undoes a rebase that left a recorded commit unmatched (UnmatchedCommit) and merges the base in instead: the
+// head before the rebase (before, git's ORIG_HEAD) holds every recorded commit, the rebase replayed no more commits than
+// that head had of its own (beforeOwn, headOwn: commits past the base, merges left out), so nothing was made after it,
+// HEAD is on the unit's branch and the tree is clean. git reset --keep never touches uncommitted work, the replayed
+// commits stay in the reflog, and nothing is pushed. Pure.
+export const undoesRebase = ({ before, beforeHoldsRecorded, beforeOwn, headOwn, onBranch, clean }) =>
+  typeof before === "string" && before !== "" && beforeHoldsRecorded && headOwn <= beforeOwn && onBranch && clean;

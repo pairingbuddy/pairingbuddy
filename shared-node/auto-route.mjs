@@ -107,10 +107,13 @@ export function baseHold(run, { way = "rebase" } = {}) {
 }
 
 // How a moved base comes into the unit's branch, the one rule for every take-in pb makes or names: by a merge once the
-// branch was pushed (a rebase would rewrite the history its pull request and others already have) or holds a base merge (a
-// rebase would replay or drop what it brought in); only a branch that is neither is rebased (live, 2026-12-16: a pushed
-// unit was told to run pb unit rebase).
-export const takeInWay = ({ pushed, merged }) => (pushed || merged ? "merge" : "rebase");
+// branch was pushed (a rebase would rewrite the history its pull request and others already have), holds a base merge (a
+// rebase would replay or drop what it brought in), or has any commit of its own (own: commits past its base, recorded or
+// not). Its pull request is squash-merged, so a rebase gains it nothing, and a rebase can leave a recorded commit with no
+// match (live, 2026-12-16: docs commits auto-merged differently and two parked units were refused). Only a branch with
+// nothing of its own is rebased, which just moves it onto the base (live, 2026-12-16: a pushed unit was told to run pb
+// unit rebase).
+export const takeInWay = ({ pushed, merged, own = 0 }) => (pushed || merged || own > 0 ? "merge" : "rebase");
 
 // Whether pb takes the moved base in before the code run's next stage: no commit of the task's own yet, nothing running,
 // a clean tree, and no conflict an earlier merge left marked (they are mended first: conflictRunStep). baseMoved and

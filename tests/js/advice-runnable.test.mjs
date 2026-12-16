@@ -24,7 +24,7 @@ const namedVerbs = (text) => VERBS.filter((verb) => new RegExp(`pb(\\.mjs)? ${ve
 // marker is left, "resolved" once resolved and not committed (pb unit status commits and records it before the base).
 function factsOf({ pushed, commits, stageActive, moved, mend }) {
   const marked = mend === "marked" ? ["same.txt"] : [];
-  const way = takeInWay({ pushed, merged: mend !== "none" });
+  const way = takeInWay({ pushed, merged: mend !== "none", own: commits });
   const run = { kind: "code", stageActive, stageName: "code-tdd", commits };
   // pb unit status commits and records a resolved mend first, with no stage running.
   const afterMend = mend === "resolved" && !stageActive ? { ...run, commits: commits + 1 } : run;
@@ -119,21 +119,20 @@ function liveRepo() {
   return { repo, own };
 }
 
-test("live: pb unit status records what it can, says the base comes in at task end, and every verb it names is accepted", () => {
+test("live: pb unit status takes the base in by a merge that rewrites nothing, and every verb it names is accepted", () => {
   const { repo, own } = liveRepo();
 
   const status = pb(repo, "unit", "status");
 
   assert.equal(status.code, 0, outputOf(status));
   const out = JSON.parse(status.stdout);
-  assert.equal(out.status, "held");
-  assert.match(out.held, /after the task ends/);
+  assert.equal(out.status, "reconciled");
   assert.doesNotMatch(outputOf(status), /unit rebase|git rebase/);
-  assert.equal(git(repo, "rev-parse", "HEAD"), own, "nothing was rewritten");
+  assert.equal(git(repo, "rev-parse", "HEAD^1"), own, "nothing was rewritten: the task's commit is the merge's first parent");
   assert.deepEqual(readLedger(ledgerPath(repo)).commits, [own]);
   for (const verb of namedVerbs(out.next)) assert.equal(pb(repo, ...verb.split(" ")).code, 0, `pb ${verb}`);
 
   const action = pb(repo, "status", "--action");
   assert.equal(action.code, 0, outputOf(action));
-  assert.doesNotMatch(JSON.parse(action.stdout).action, /unit status|unit rebase/, "no take-in is named before the task ends");
+  assert.doesNotMatch(JSON.parse(action.stdout).action, /unit status|unit rebase/, "nothing is left to take in");
 });
