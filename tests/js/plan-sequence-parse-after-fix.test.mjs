@@ -43,13 +43,12 @@ test("fix-that-breaks-parse-is-broke-something-no-model", async () => {
   const BAD_PARSE = { cli_exit_code: 1, cli_output: JSON.stringify(BAD_REPORT), pb_ran: 1, pb_docs: [BAD_REPORT] };
   const brokenAttemptCheckerKey = buildKey({ stage: "plan-sequence", role: "course-checker", item: "g1", round: fixAttemptRound(1), attempt: 1 });
   const retryCheckerKey = buildKey({ stage: "plan-sequence", role: "course-checker", item: "g1", round: fixAttemptRound(2), attempt: 1 });
-  let parses = 0;
-  // The first parse (before any fix) and the retry's parse pass; the parse right after the first fix reports ok false.
+  const brokenFixKey = buildKey({ stage: "plan-sequence", role: "fix", item: "g1", round: fixAttemptRound(1), attempt: 1 });
+  let latestFixKey = null;
+  // A parse reports ok false only while the latest fix run is the first attempt's; before any fix and after the retry it passes.
   const agent = async (prompt, opts) => {
-    if (opts.agentType === "pairingbuddy:runner" && prompt.includes("plan check")) {
-      parses += 1;
-      return parses === 2 ? BAD_PARSE : PARSED;
-    }
+    if (opts.agentType === "pairingbuddy:sequence-tasks") latestFixKey = /^Return pb_key exactly as: (.+)$/m.exec(prompt)?.[1] ?? null;
+    if (opts.agentType === "pairingbuddy:runner" && prompt.includes("plan check")) return latestFixKey === brokenFixKey ? BAD_PARSE : PARSED;
     return oneKeptFix(prompt, opts);
   };
 
