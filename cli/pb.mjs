@@ -12,7 +12,7 @@ import { isDeepStrictEqual } from "node:util";
 
 import { caseMismatchText, caseOnlySpelling, declaresTest, isDefinedIn, testBlockOf } from "../shared-node/test-names.mjs";
 import { existingTestsOfCases, namesOfCases, resolveTestName } from "../shared-node/existing-tests.mjs";
-import { REFACTOR_CODE_ROLE, REFACTOR_TESTS_ROLE, CheckpointRefused, OwnTestFileChanged, OutsideStepScope, isRetype, CheckpointStopped, CommitHookRefused, assertCurrentKey, assertKeyIsCurrent, branchOf, checkedPath, checkpointVerbSteps, commitPaths, diffOfCommit, fileAtCommit, headOf, treeOfCommit, workingTreeOf, isCheckpointCall, isKey, isOnHead, parseRollbackArgs, planCommit, remainingFiles, stepCommitType, stepRoles, stepRunsFor, taskTypesOfStep, typesByPaths, untrackedFiles, writesDiff } from "../shared-node/checkpoint.mjs";
+import { REFACTOR_CODE_ROLE, REFACTOR_TESTS_ROLE, CheckpointRefused, OwnTestFileChanged, OutsideStepScope, isRetype, CheckpointStopped, CommitHookRefused, assertCurrentKey, assertKeyIsCurrent, branchOf, checkedPath, checkpointVerbSteps, commitPaths, diffOfCommit, fileAtCommit, headOf, treeOfCommit, workingTreeOf, isCheckpointCall, isKey, isOnHead, parseRollbackArgs, planCommit, remainingFiles, statusEntries, stepCommitType, stepRoles, stepRunsFor, taskTypesOfStep, typesByPaths, untrackedFiles, writesDiff } from "../shared-node/checkpoint.mjs";
 import { repeatAfterPass, repeatingNode } from "../shared-node/repeat.mjs";
 import { gateFacts } from "../shared-node/gate-facts.mjs";
 import { baselineFailures, excusedByBaseline, judgedRecord, runKey } from "../shared-node/baseline.mjs";
@@ -26,6 +26,7 @@ import { ownerProbe } from "../shared-node/owner-process.mjs";
 import { GitConfigRefused, baseBranch, defaultBranchOf, gitConfigPath, isBranchProtected, loadGitConfig, protectedBranches, readGitConfig, validateGitConfig } from "../shared-node/gitconf.mjs";
 import { doctorWarnings } from "../shared-node/git-doctor.mjs";
 import { isChangelogPath, keepBothChangelog } from "../shared-node/changelog-merge.mjs";
+import { GeneratedRefused, generatorsOf, isGeneratedOf, mendSweep, mergeSplit } from "../shared-node/generated-files.mjs";
 import { outsideGlobs } from "../shared-node/glob-match.mjs";
 import { PlanRefused, boxesUnder, planFile, replaceFile, tickPlanBox, withHandDone, withSkipped, writePrLine } from "../shared-node/plan-boxes.mjs";
 import { humanTasksLeft, insertTaskInUnit, replaceTask } from "../shared-node/plan-text.mjs";
@@ -203,9 +204,11 @@ function currentBranch(root) {
 
 function loadGitConfigOrRefuse(root) {
   try {
-    return loadGitConfig(root);
+    const config = loadGitConfig(root);
+    generatorsOf(config);
+    return config;
   } catch (e) {
-    if (e instanceof GitConfigRefused) throw new Refusal(e.message);
+    if (e instanceof GitConfigRefused || e instanceof GeneratedRefused) throw new Refusal(e.message);
     throw e;
   }
 }
@@ -5132,7 +5135,7 @@ function reconcileBeforeSuite(root, unitBefore) {
   const gitConfig = loadGitConfigOrRefuse(root);
   freshenMendTasks(root);
   // The mend first (auto-route.mjs mendStep): its resolution committed, then recorded as the run's, before the base is read.
-  commitMend(root, unitBefore);
+  const mendNotes = commitMend(root, unitBefore).notes ?? {};
   recordMendCommits(root, unitBefore);
   // Conflicts an earlier merge left marked are mended before any base comes in on top of them (auto-route.mjs conflictsFirst).
   const before = conflictFilesLeft(root, unitBefore);
@@ -5152,9 +5155,9 @@ function reconcileBeforeSuite(root, unitBefore) {
   // ends first; a code run ends only when this very take-in left them and its task has nothing of its own yet, and any
   // other mends them inside itself (auto-route.mjs conflictRunStep). Read after the run ends.
   const left = () => {
-    if (marked.length === 0) return {};
+    if (marked.length === 0) return mendNotes;
     const ended = endRunForConflicts(root, marked, before.length === 0);
-    return { conflictsLeft: marked, next: conflictMendAction(root, readUnitOrRefuse(root)), ...(ended === "publish" ? { publishRunEnded: true } : ended === "code" ? { codeRunEnded: true } : {}) };
+    return { ...mendNotes, conflictsLeft: marked, next: conflictMendAction(root, readUnitOrRefuse(root)), ...(ended === "publish" ? { publishRunEnded: true } : ended === "code" ? { codeRunEnded: true } : {}) };
   };
   if (step0.do === "held") {
     return { done: { ok: true, status: "held", base: unit.base, baseSha: unit.baseSha, held: step0.why, next: step0.next, ...left() } };
@@ -5202,17 +5205,61 @@ function recordMendCommits(root, unit) {
 }
 
 // A base merge's resolution, committed by pb inside a code run with no stage running (auto-route.mjs mendStep "commit"): the
-// run's agents cannot commit, so no route asks anyone else to. Only the pending merge's resolved files go in, and the
-// repo's hooks and signing run as on any commit. The commit's sha, or null when there was nothing to commit.
+// run's agents cannot commit, so no route asks anyone else to. While the merge's marked files are resolved and not
+// committed, the repo's generators (git-config.json "generated") rebuild their outputs first, and every change since the
+// merge goes in: the tracked files the resolution touched besides the marked ones, and the outputs (live, 2026-12-16: a
+// regenerate after the merge refreshed three bundles no marker was in, and the commit left them in the tree). Once it is
+// committed, only outputs still changed go in. Never an untracked file no generator writes, pb's state or the unit's plan:
+// those are named in mendLeft instead of being left silently. The repo's hooks and signing run as on any commit.
+// { sha, notes }: sha when it committed; notes carry mendLeft and the generator failures (mendGenerator), if any.
 function commitMend(root, unit) {
-  if (!inCodeRun(root) || isStageActive(readLedger(ledgerPathOf(root))) || conflictFilesLeft(root, unit).length > 0) return null;
-  const files = mendResolvedUncommitted(root, unit);
-  if (files.length === 0) return null;
+  if (!inCodeRun(root) || isStageActive(readLedger(ledgerPathOf(root))) || conflictFilesLeft(root, unit).length > 0) return {};
   const merge = pendingMendMerge(root, unit);
+  if (merge === null) return {};
+  const generators = generatorsOf(loadGitConfigOrRefuse(root));
+  const resolving = mendResolvedUncommitted(root, unit).length > 0;
+  const failed = resolving ? rebuildGenerated(root, generators).failed : [];
+  const exclude = typeof unit.plan === "string" && unit.plan !== "" ? [unit.plan] : [];
+  const { commit, left } = mendSweep({ entries: statusEntries(root), isGenerated: isGeneratedOf(generators), resolving, exclude });
+  const notes = {
+    ...(left.length > 0 && { mendLeft: { files: left, note: `pb's commit of the base merge's resolution leaves these out: untracked files no generator writes, or changes made after the resolution was committed. Commit or remove them; if a generator writes them, declare it in .pairingbuddy/git-config.json "generated" (${pbCommand("config propose")} while a run has it pinned)` } }),
+    ...(failed.length > 0 && { mendGenerator: { failed, note: "a generator failed on the resolved sources, so its outputs may be stale: the full suite at the task's end judges the code" } }),
+  };
+  if (commit.length === 0) return { notes };
   const context = "the resolution is left uncommitted";
-  runGit(root, ["add", "--", ...files], { context });
-  runGit(root, ["commit", "-q", "-m", `fix: Resolve the conflicts the base merge left at ${merge.sha.slice(0, 7)}`, "--", ...files], { context });
-  return headOf(root);
+  runGit(root, ["add", "--", ...commit], { context });
+  runGit(root, ["commit", "-q", "-m", `fix: Resolve the conflicts the base merge left at ${merge.sha.slice(0, 7)}`, "--", ...commit], { context });
+  return { sha: headOf(root), notes };
+}
+
+const GENERATOR_TIMEOUT_MS = 600_000;
+
+// Runs each generator whose check says its outputs are stale (every one with no check), then stages each output git sees
+// changed. { staged, failed }: the outputs staged, and each generator that failed with its last line of output.
+function rebuildGenerated(root, generators) {
+  const failed = [];
+  for (const { command, check } of generators) {
+    if (check !== null && spawnSync(check[0], check.slice(1), { cwd: root, stdio: "ignore", timeout: GENERATOR_TIMEOUT_MS }).status === 0) continue;
+    const done = spawnSync(command[0], command.slice(1), { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: GENERATOR_TIMEOUT_MS });
+    if (done.status !== 0) failed.push(`${command.join(" ")}: ${(done.stderr || done.stdout || done.error?.message || `exit ${done.status}`).trim().split("\n").at(-1)}`);
+  }
+  const staged = generators.length === 0 ? [] : [...new Set(statusEntries(root).map(({ path }) => path).filter(isGeneratedOf(generators)))];
+  if (staged.length > 0) runGit(root, ["add", "--", ...staged], { context: "the generated files are left unstaged" });
+  return { staged, failed };
+}
+
+// After a merge pb made that git committed by itself: outputs its generators find stale are rebuilt and go in the merge
+// (amended, before anything records its sha). A fast-forward is no merge of pb's and is left alone. An amend the repo's
+// hooks refuse puts the outputs back as the merge had them.
+function rebuildIntoMerge(root, generators) {
+  if (generators.length === 0 || (tryGit(root, ["rev-list", "--parents", "-n", "1", "HEAD"]) ?? "").split(" ").length !== 3) return;
+  const { staged } = rebuildGenerated(root, generators);
+  if (staged.length === 0) return;
+  if (spawnSync("git", ["commit", "--amend", "--no-edit", "-q"], { cwd: root, stdio: "ignore" }).status === 0) return;
+  runGit(root, ["reset", "-q", "--", ...staged], { context: "the rebuilt outputs are left in the tree" });
+  const inHead = staged.filter((file) => tryGit(root, ["cat-file", "-e", `HEAD:${file}`]) !== null);
+  if (inHead.length > 0) runGit(root, ["checkout", "-q", "--", ...inHead], { context: "the rebuilt outputs are left in the tree" });
+  for (const file of staged.filter((each) => !inHead.includes(each))) rmSync(join(root, file), { force: true });
 }
 
 // A code run (not a publish or refresh run) is open.
@@ -5335,7 +5382,10 @@ function rebaseOntoBase(root, unit, gitConfig, result) {
   const how = merging ? "merge" : "rebase";
   const argv = merging ? ["merge", "--no-edit", target] : ["rebase", "--onto", target, result.from, unit.branch];
   const done = spawnSync("git", argv, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
-  if (done.status === 0) return;
+  if (done.status === 0) {
+    if (merging) rebuildIntoMerge(root, generatorsOf(gitConfig));
+    return;
+  }
   spawnSync("git", [how, "--abort"], { cwd: root, stdio: "ignore" });
   mergeLeavingConflicts(root, unit, target, (done.stderr || done.stdout).trim().split("\n").at(-1));
 }
@@ -5348,18 +5398,24 @@ function rebaseOntoBase(root, unit, gitConfig, result) {
 // CHANGELOG.md where each side only added entries under [Unreleased] is resolved by pb first (keepBothChangelogs): with
 // nothing else conflicting the merge is committed as any other, and no task is needed.
 function mergeLeavingConflicts(root, unit, target, why) {
+  const generators = generatorsOf(loadGitConfigOrRefuse(root));
   const merged = spawnSync("git", ["merge", "--no-ff", "--no-edit", target], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
-  if (merged.status === 0) return;
+  if (merged.status === 0) {
+    rebuildIntoMerge(root, generators);
+    return;
+  }
   const conflicted = (tryGit(root, ["diff", "--name-only", "--diff-filter=U"]) ?? "").split("\n").filter(Boolean);
   if (conflicted.length === 0) {
     spawnSync("git", ["merge", "--abort"], { cwd: root, stdio: "ignore" });
     throw new Refusal(`the merge of ${target} into ${unit.branch} failed with no conflicting file to resolve, so it was aborted and the branch is as it was: ${(merged.stderr || merged.stdout).trim().split("\n").at(-1) || why}`);
   }
   const kept = keepBothChangelogs(root, conflicted);
-  const allKept = kept.length === conflicted.length;
-  if (allKept && committedKeptMerge(root, unit, target, kept)) return;
+  // Generated files are never the Mend's: each takes the base's side now and is rebuilt once no source holds a marker.
+  const { generated, mend } = mergeSplit({ conflicted, resolved: kept.map(({ file }) => file), isGenerated: isGeneratedOf(generators) });
+  const taken = takeGeneratedSides(root, generated);
+  if (mend.length === 0 && committedKeptMerge(root, unit, target, { kept, taken, generators })) return;
   // A refused commit put every marker back: all the files are the Mend's.
-  const files = allKept ? conflicted : conflicted.filter((file) => !kept.some((done) => done.file === file));
+  const files = mend.length === 0 ? conflicted : mend;
   runGit(root, ["add", "--", ...conflicted], { context: "the merge is left in progress" });
   runGit(root, ["commit", "--no-verify", "-q", "-m", `Merge ${target} into ${unit.branch}, conflicts left marked for the unit's next task\n\nMarked: ${files.join(", ")}`], { context: "the merge is left in progress" });
   const sha = headOf(root);
@@ -5386,14 +5442,35 @@ function keepBothChangelogs(root, conflicted) {
   return kept;
 }
 
-// The merge committed with every conflict resolved by pb; the repo's hooks and signing run as on any commit. False when
-// the commit was refused: the files get git's markers back, for the Mend task as any other conflict.
-function committedKeptMerge(root, unit, target, kept) {
+// Each conflicted generated file takes the base's side (the unit's when the base deleted it, none when both sides did),
+// staged with no marker: its generator rebuilds it from the merged sources. Each comes with the marked text git left (null
+// when there was no file), so a refused commit can put it back.
+function takeGeneratedSides(root, files) {
+  return files.map((file) => {
+    const path = join(root, file);
+    const marked = existsSync(path) ? readFileSync(path, "utf8") : null;
+    const side = ["--theirs", "--ours"].find((which) => spawnSync("git", ["checkout", which, "--", file], { cwd: root, stdio: "ignore" }).status === 0);
+    runGit(root, side === undefined ? ["rm", "-q", "--ignore-unmatch", "--", file] : ["add", "--", file], { context: "the merge is left in progress" });
+    return { file, marked };
+  });
+}
+
+// The merge committed with every conflict resolved by pb: CHANGELOGs kept both ways, generated files rebuilt by their
+// generators from the merged sources (every other output they find stale too). The repo's hooks and signing run as on any
+// commit. False when a generator failed or the commit was refused: the files get git's markers back, for the Mend task as
+// any other conflict, whose commit rebuilds the outputs once the sources are fixed.
+function committedKeptMerge(root, unit, target, { kept, taken, generators }) {
   const files = kept.map(({ file }) => file);
-  runGit(root, ["add", "--", ...files], { context: "the merge is left in progress" });
-  const message = `Merge ${target} into ${unit.branch}\n\npb kept both sides' entries in ${files.join(", ")}: each side only added lines under [Unreleased], so the unit's come first and the base's follow.`;
-  if (spawnSync("git", ["commit", "-q", "-m", message], { cwd: root, stdio: "ignore" }).status === 0) return true;
-  for (const { file, marked } of kept) writeFileSync(join(root, file), marked);
+  if (files.length > 0) runGit(root, ["add", "--", ...files], { context: "the merge is left in progress" });
+  const rebuilt = taken.length > 0 || generators.length > 0 ? rebuildGenerated(root, generators) : { staged: [], failed: [] };
+  const outputs = [...new Set([...taken.map(({ file }) => file), ...rebuilt.staged])];
+  const message = [
+    `Merge ${target} into ${unit.branch}`,
+    ...(files.length > 0 ? [`pb kept both sides' entries in ${files.join(", ")}: each side only added lines under [Unreleased], so the unit's come first and the base's follow.`] : []),
+    ...(outputs.length > 0 ? [`pb rebuilt the generated files ${outputs.join(", ")} with their generators from the merged sources.`] : []),
+  ].join("\n\n");
+  if (rebuilt.failed.length === 0 && spawnSync("git", ["commit", "-q", "-m", message], { cwd: root, stdio: "ignore" }).status === 0) return true;
+  for (const { file, marked } of [...kept, ...taken]) if (marked !== null) writeFileSync(join(root, file), marked);
   return false;
 }
 
