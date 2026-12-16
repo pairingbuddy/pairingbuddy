@@ -41,6 +41,7 @@ import { CHANGED_FILE, CORPUS_FILE, GIT_ENV, SUBJECT_DIFF_FILE, SUBJECT_PIECES_D
 import { RollbackRefused, pathsOfCommit, removeCreated, rollbackCommitted, rollbackUncommitted } from "../shared-node/rollback.mjs";
 import { normalizeApproach } from "../shared-node/mistake-check.mjs";
 import { addedSkipMarkers } from "../shared-node/skip-markers.mjs";
+import { configDiff } from "../shared-node/config-seen.mjs";
 import { parseFixNotes, rollbackHeading } from "../shared-node/fix-notes.mjs";
 import { StackRefused, dependencyChainOf, stackFor } from "../shared-node/stack.mjs";
 import { isHumanTitle, letterChainNotices, parsePlan, planStep, stepPastHumans, unitStates } from "../shared-node/plan.mjs";
@@ -6507,21 +6508,12 @@ function keepHumanWait(name, e) {
     if (where === undefined) return;
     const lines = humanLinesIn(e.message, typedCommand(where.root, ""));
     if (lines.length === 0) return keepFinishRefusal(where, name, e);
-    const diff = configDiffFor(where.root, e.message);
+    // A refusal about the test settings is asked with what changed in them (shared-node/config-seen.mjs).
+    const diff = configDiff(where.root, e.message, (args) => tryGit(where.root, args));
     writeFileSync(where.path, `${JSON.stringify({ verb: name, message: e.message, lines, ...(diff ? { diff } : {}), at: new Date().toISOString() }, null, 2)}\n`);
   } catch {
     // The refusal stands as it is.
   }
-}
-
-// A refusal about the test settings is asked with what changed in them, so the human accepts what they see: the file's
-// uncommitted edits, else its last commit's. Null when it is about something else or git shows nothing.
-const CONFIG_FILE = join(".pairingbuddy", "test-config.json");
-function configDiffFor(root, message) {
-  if (!String(message ?? "").includes("test-config.json")) return null;
-  const edits = tryGit(root, ["diff", "--no-color", "HEAD", "--", CONFIG_FILE]);
-  const shown = edits || tryGit(root, ["log", "-1", "-p", "--no-color", "--format=", "--", CONFIG_FILE]);
-  return shown ? shown.slice(0, 4000) : null;
 }
 
 // A finishing verb's refusal with no line for the human is kept with the state it refused on, so status does not name the
