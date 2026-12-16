@@ -2,14 +2,35 @@
 // report show them. Pure, no node: imports, so the mod can read them through its own fs as pb gate eval reads them through node's.
 import { isVoidedAttempt, returnFileKey } from "./stage-graph.mjs";
 
-// The newest return among the file names that match accepts, newest by attempt then round, or null.
+// Which of two returns of a stage stands: the later attempt, then within one attempt a kept fix over the producer's return,
+// then the later round. A stage's fix loop runs after its producer's last try, so a kept fix is the attempt's result
+// whatever round the producer reached: the enumerator asked again in round 2 tied with fix attempt 1 (also round 2), the
+// tie went to the enumerator by file name, and the build wrote the pre-fix test cases (live, a Mend, 2026-12-16).
+const isFix = ({ role }) => (role === "fix" ? 1 : 0);
+export const standingOrder = (a, b) => b.attempt - a.attempt || isFix(b) - isFix(a) || b.round - a.round;
+
+// The return that stands among the file names that match accepts (standingOrder), or null.
 export function newestKeyAmong(files, match) {
   const found = files
     .filter((file) => file.endsWith(".json") && !file.startsWith("."))
     .map((file) => ({ pbKey: file.slice(0, -".json".length), ...returnFileKey(file) }))
     .filter(match)
-    .sort((a, b) => b.attempt - a.attempt || b.round - a.round);
+    .sort(standingOrder);
   return found[0]?.pbKey ?? null;
+}
+
+const caseIdsOf = (scenarios) => new Set((Array.isArray(scenarios?.scenarios) ? scenarios.scenarios : []).flatMap((s) => (Array.isArray(s?.test_cases) ? s.test_cases.map((c) => c?.test_case_id) : [])).filter((id) => typeof id === "string"));
+
+// The built test rows whose test case an earlier version of the scenarios listed and the standing one dropped: tests for
+// cases the scenarios' fix took out, which a build that read the pre-fix scenarios wrote anyway. A row whose case no version
+// listed is left alone. rows come newest first, and a test id's newest row decides. None while no scenarios stand.
+export function droppedCaseRowIds(rows, standing, earlier) {
+  if (standing === null || standing === undefined) return [];
+  const kept = caseIdsOf(standing);
+  const dropped = new Set(earlier.flatMap((version) => [...caseIdsOf(version)]).filter((id) => !kept.has(id)));
+  const newest = new Map();
+  for (const row of rows) if (!newest.has(row?.test_id)) newest.set(row?.test_id, row);
+  return [...newest.values()].filter((row) => dropped.has(row?.test_case_id)).map((row) => row.test_id);
 }
 
 // A key that can hold the scenarios that stand: an enumerator return or a code-scenarios fix whose attempt is not void.

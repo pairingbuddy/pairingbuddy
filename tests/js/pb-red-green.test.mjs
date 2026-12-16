@@ -1163,6 +1163,40 @@ describe("pb tdd state", IN_PARALLEL, () => {
     assert.equal(repo.ledger().tests.perTest["full-suite-passes"], undefined, "its evidence is off the task");
   });
 
+  // The build writes tests only from the scenarios G:scenarios passed: the ones the scenarios stage recorded at its finish.
+  test("refuses and stops when the scenarios that stand are not the ones the scenarios stage handed on", () => {
+    const handedOn = { key: SCENARIOS_KEY(1), sha256: "0".repeat(64) };
+    const repo = makeRepo({ rows: null, ledger: { stages: [{ name: "code-scenarios", status: "done", attempt: 1, handedOn }] } });
+    scenarios(repo, 1);
+
+    assertRefused(repo, repo.head(), pb(repo, "tdd", "state"), /changed after G:scenarios passed them/);
+
+    const { stop } = repo.ledger();
+    assert.equal(stop?.code, "step-failed");
+    assert.match(stop.why, /changed after G:scenarios passed them/);
+  });
+
+  // Live, a Mend (2026-12-16): the build read the scenarios from before their fix and built 8 tests where the fix kept 2.
+  // A built test whose case the scenarios' fix dropped is taken off the task by pb, and its code named for removal.
+  test("cuts a built test whose case the scenarios' fix dropped, and names its code for removal", () => {
+    const selector = { runner_id: "fake", test_file: "tests/a.mjs", test_function: "t2" };
+    const perTest = { t1: { selector: {}, red: { done: true }, green: { done: true } }, t2: { selector, red: { done: true }, green: { done: true } } };
+    const repo = makeRepo({ rows: null, ledger: { ...stagesWith(1), tests: { perTest } } });
+    writeTests(repo, [row("t1", { test_case_id: "t1" }), row("t2", { test_case_id: "dropped" })], `${STAGE}.create-test-placeholders.-.r1.a1`);
+    repo.write("tests/a.mjs", "def t1():\n    pass\n\ndef t2():\n    pass\n");
+    scenarios(repo, 1, [{ scenario_id: "s1", description: "the bug", test_cases: [{ test_case_id: "t1", description: "it no longer happens" }, { test_case_id: "dropped", description: "redundant" }] }]);
+    const fixKey = "code-scenarios.fix.g1.r2.a1";
+    writeArtifact(repo, fixKey, { pb_key: fixKey, ambiguity: "", scenarios: ONE_CASE, family_none_reason: "no other place shares the mechanism" });
+
+    const state = assertPasses(pb(repo, "tdd", "state"));
+
+    assert.equal(state.scenarios, path(fixKey));
+    assert.deepEqual(state.cut, ["t2"]);
+    assert.deepEqual(state.cutPresent, [{ id: "t2", test_file: "tests/a.mjs", test_function: "t2" }]);
+    const [cut] = repo.ledger().tests.cut;
+    assert.deepEqual([cut.by, cut.reason], ["pb", "its test case is no longer in the scenarios G:scenarios passed"]);
+  });
+
   test("tdd-state-includes-test-runners", () => {
     const repo = makeRepo({ rows: null, ledger: stagesWith(1) });
     scenarios(repo, 1);
