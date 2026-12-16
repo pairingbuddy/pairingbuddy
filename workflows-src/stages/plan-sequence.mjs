@@ -59,9 +59,11 @@ const parse = await runCommands(stage, [`plan check ${PLAN_PATH}`], { round: FIR
 const corpus = [PLAN_PATH, ...Object.values(paths)];
 
 // The round after the lens round: the fix stop and the stage finish must share it.
-const AFTER_LENS_ROUND = 2;
-// Spawns that are not lens agents: the sequencer and the parse runner (already spawned), the finishing runner (still to come).
-const RESERVED_AGENTS = 4;
+const AFTER_LENS_ROUND = FIRST_ROUND + 1;
+// Spawns that are not lens agents: the sequencer and the parse runner (already spawned), the finishing runner (still to come), plus one spare, as plan-tracers keeps.
+const NAMED_SPAWNS = 3;
+const SPARE_SPAWNS = 1;
+const RESERVED_AGENTS = NAMED_SPAWNS + SPARE_SPAWNS;
 const maxAgents = STAGES.stageMaxAgents[stage] ?? STAGES.maxAgents;
 const agentBudget = maxAgents - RESERVED_AGENTS;
 
@@ -71,7 +73,7 @@ const lensResult = await lensAttack({
   maxAttempts: LENSES.maxAttempts,
   fix: {
     mode: 'artifact',
-    beforeKey: 'tracer_bullets',
+    beforeKey: 'sequence_result',
     agentType: `pairingbuddy:${role}`,
     schemaByAgentType: { [`pairingbuddy:${role}`]: RESULT_SCHEMA },
     instruction: 'Revise the plan at the plan path to resolve the findings below. Change only what the findings name.',
