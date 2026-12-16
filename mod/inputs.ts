@@ -88,7 +88,8 @@ export type EarlierSpend = { agents: number; tokens: number; tokensKnown: boolea
 // unitStall: the stall the Stop hook kept for a unit open with no run (shared-node/stall.mjs), while it stands.
 export type UnitStall = { action: string; at?: string; session?: string; unit?: string }
 // parked: the units pb set aside while they wait on the human (shared-node/parked-view.mjs), oldest first.
-export type ParkedWait = { id: string; unit: string; kind: string; what: string; ask: string; options: string[] }
+// typed: what words typed in place of a choice land as (pb human parked <id> <word> <words>) and the help line's account of it.
+export type ParkedWait = { id: string; unit: string; kind: string; what: string; ask: string; options: string[]; typed?: { word: string; does: string } }
 export type Inputs = { parked?: ParkedWait[]; unitStall?: UnitStall; earlierAgents?: number; earlier?: EarlierSpend | null; plan?: PlanRead | null; planPath?: string | null; planUnit?: Unit | null; task?: TaskFacts | null; unitOpen?: boolean; ledger: Ledger; spawns: Spawn[]; calls?: Call[]; tests: string[]; testsComplete: boolean; now: number | undefined; unit?: Unit | null; since?: string; ranFor?: number; waited?: number; changed?: string[] | null; codeRun?: CodeRun | null; prUrl?: string | null; published?: Published | null }
 
 // Never throws: an absent, empty, truncated or unreadable file reads as undefined.

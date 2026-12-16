@@ -2,6 +2,7 @@
 // for each. Pure, with no node: imports, so the mod can load it. The CLI's pb human parked records each choice.
 import { retryLater } from "./auto-route.mjs";
 import { currentCommentWording } from "./pr-comment.mjs";
+import { typedRule } from "./typed-answer.mjs";
 
 export const PUBLISH_CHOICE = "Publish";
 export const KEEP_LOCAL_CHOICE = "Keep it local";
@@ -36,11 +37,20 @@ export function parkedAnswers(entry, ledger) {
   if (entry?.kind === "publish" && ledger?.needsHuman?.gate === "G:publish") return ["publish", "keep-local", "rework"];
   if (entry?.kind === "decision" && ledger?.needsHuman) {
     const labels = (ledger.needsHuman.question?.options ?? []).map(({ label }) => label).filter((label) => typeof label === "string");
-    return labels.length > 0 ? labels.map(answerWord) : ["approve", "redo", "stop"];
+    const words = labels.length > 0 ? labels.map(answerWord) : ["approve", "redo", "stop"];
+    const typed = typedWord(ledger.needsHuman);
+    return words.includes(typed) ? words : [...words, typed];
   }
   if (entry?.kind === "human-task" && typeof entry.why === "string") return [TICK_ANSWER];
   return ["go-on"];
 }
+
+// What words typed in place of a choice do for a parked unit, by the one rule (typed-answer.mjs): { word, does }, word the
+// answer pb human parked records them as (pb human parked <id> <word> <words>), does what the help line says of it. A unit
+// waiting to publish takes them as what to rework.
+const typedWord = (needsHuman) => answerWord(typedRule(needsHuman, "").answer);
+const PUBLISH_TYPED = { word: "rework", does: "say what should change first: pb reworks it, then asks again." };
+const typedAt = (needsHuman) => ({ word: typedWord(needsHuman), does: typedRule(needsHuman, "").does });
 
 // A question asked while the unit was open may name the line for the open unit (pb human approve <gate>); once the unit is
 // parked only pb human parked answers it, so the line names that, with the rest of the typed line kept as it was.
@@ -63,20 +73,20 @@ export function parkedWait(entry, ledger) {
   const base = { id: entry?.id, unit: entry?.unit ?? entry?.branch ?? "a unit", kind: entry?.kind };
   if (entry?.kind === "publish" && ledger?.needsHuman?.gate === "G:publish") {
     const asked = parkedQuestionText(oneLine(parkedCopy(currentCommentWording(ownLines(ledger.needsHuman.question?.question ?? entry.question?.question ?? "")), entry.id)), entry, "G:publish");
-    return { ...base, what: "its pull request waits for your approval", ask: `"${base.unit}" is ready and waits for your approval to publish it. ${asked}\n\nPick ${PUBLISH_CHOICE} or ${KEEP_LOCAL_CHOICE}, or type what should change first: pb reworks it, then asks again.`, options: [PUBLISH_CHOICE, KEEP_LOCAL_CHOICE] };
+    return { ...base, what: "its pull request waits for your approval", ask: `"${base.unit}" is ready and waits for your approval to publish it. ${asked}\n\nPick ${PUBLISH_CHOICE} or ${KEEP_LOCAL_CHOICE}, or type what should change first: pb reworks it, then asks again.`, options: [PUBLISH_CHOICE, KEEP_LOCAL_CHOICE], typed: PUBLISH_TYPED };
   }
   if (entry?.kind === "decision" && ledger?.needsHuman) {
     const options = (ledger.needsHuman.question?.options ?? []).map(({ label }) => label).filter((label) => typeof label === "string");
-    return { ...base, what: `it waits for you at ${ledger.needsHuman.gate}`, ask: parkedQuestionText(`"${base.unit}" waits for you at ${ledger.needsHuman.gate}: ${oneLine(ledger.needsHuman.reason)}. ${oneLine(ledger.needsHuman.question?.question)}`, entry, ledger.needsHuman.gate), options };
+    return { ...base, what: `it waits for you at ${ledger.needsHuman.gate}`, ask: parkedQuestionText(`"${base.unit}" waits for you at ${ledger.needsHuman.gate}: ${oneLine(ledger.needsHuman.reason)}. ${oneLine(ledger.needsHuman.question?.question)}`, entry, ledger.needsHuman.gate), options, typed: typedAt(ledger.needsHuman) };
   }
   if (entry?.kind === "decision" && ledger?.stop && entry.goOn !== true) {
-    return { ...base, what: "its run stopped", ask: `"${base.unit}"'s run stopped: ${oneLine(ledger.stop.why ?? ledger.stop.reason)}. Pick ${GO_ON_CHOICE} to clear the stop, and pb takes the unit up again at the next task boundary.`, options: [GO_ON_CHOICE] };
+    return { ...base, what: "its run stopped", ask: `"${base.unit}"'s run stopped: ${oneLine(ledger.stop.why ?? ledger.stop.reason)}. Pick ${GO_ON_CHOICE} to clear the stop, and pb takes the unit up again at the next task boundary.`, options: [GO_ON_CHOICE], typed: typedAt(null) };
   }
   // A hold pb set with no stop and no question in the run (a loop, a crash, a refusal): go on takes it up again.
   if (entry?.kind === "decision" && (entry.held === true || entry.selfFault === true) && entry.goOn !== true) {
     const why = oneLine(entry.failure ?? entry.why ?? "pb set it aside");
     const later = retryLater(entry) ? " pb tries it again on its own once no other work is left." : "";
-    return { ...base, what: "pb set it aside", ask: `pb set "${base.unit}" aside: ${why}.${later} Pick ${GO_ON_CHOICE} and pb takes the unit up again at the next task boundary.`, options: [GO_ON_CHOICE] };
+    return { ...base, what: "pb set it aside", ask: `pb set "${base.unit}" aside: ${why}.${later} Pick ${GO_ON_CHOICE} and pb takes the unit up again at the next task boundary.`, options: [GO_ON_CHOICE], typed: typedAt(null) };
   }
   if (entry?.kind === "human-task" && typeof entry.why === "string") return { ...base, what: entry.why, ask: `"${base.unit}" waits for you: ${entry.why}. Do it and tick its box in the plan; pb takes the unit up again at the next task boundary.`, options: [] };
   return null;

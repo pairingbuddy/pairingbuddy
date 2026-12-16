@@ -18,6 +18,8 @@ import { gateFacts } from "../shared-node/gate-facts.mjs";
 import { baselineFailures, excusedByBaseline, judgedRecord, runKey } from "../shared-node/baseline.mjs";
 import { KEEP_LOCAL_LABEL, PUBLISH_LABEL, addRedoNote, recordAnswer, GO_ON_WAIT, PUBLISH_GATE, answeredGate, carriedReviewDoubt, findingGist, isHumanApproved, reviewQueuedAtTaskEnd, triageUnfixed, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, changedConfigs, deferredAtGate, finalChecksDoubt, unitQuestionDoubts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, takeBackRedoNote, typePassedOn, voidPublish } from "../shared-node/gates.mjs";
 import { isHumanWait, recordWaitAnswer } from "../shared-node/human-waits.mjs";
+import { addTypedNote, recordTyped } from "../shared-node/typed-record.mjs";
+import { typedRule } from "../shared-node/typed-answer.mjs";
 import { KINDS, LEDGER_VERSION, UNOWNED, isPublishRun, isRefreshRun, ownerAgeMs, seenRecently, LedgerRefused, LedgerShaMismatch, NoHandEdit, acceptLedger, readLedger, updateLedger, writeLedger } from "../shared-node/ledger.mjs";
 import { GitConfigRefused, baseBranch, defaultBranchOf, gitConfigPath, isBranchProtected, loadGitConfig, protectedBranches, readGitConfig, validateGitConfig } from "../shared-node/gitconf.mjs";
 import { doctorWarnings } from "../shared-node/git-doctor.mjs";
@@ -74,7 +76,7 @@ import { ATTEMPT_CAP, BLOCKED, CHECK_FAILED, COMMIT_FAILED, COMMIT_PLAN_UNUSABLE
 import { refusalSummary, runSummary } from "../shared-node/run-summary.mjs";
 import { unitStatusRunning, withUnitStatusMark } from "../shared-node/unit-status-mark.mjs";
 import { queueHumanTask, parkRun, parkedAnswerLines, parkedEntries, parkedLedgerPath, parkedRootOf, blockedUnitNames, parkedUnitNames, parkedUnitPath, readEntry, unparkRun, writeEntry } from "../shared-node/parked.mjs";
-import { answerWord, parkedAnswers } from "../shared-node/parked-view.mjs";
+import { answerWord, parkedAnswers, parkedWait } from "../shared-node/parked-view.mjs";
 import { parkingAction, parkingFacts } from "../shared-node/park-route.mjs";
 import { failedTheSameWay } from "../shared-node/failure-signature.mjs";
 import { PrLintRunRefused, listRepoLabels, prBodyPath, prLintPath, newestDraftKey, readDraftArtifact, readPrSubject, readUnit, refreshBodyPathOf, refreshPathOf, runPrLint, sha256 } from "../shared-node/pr-lint-run.mjs";
@@ -115,8 +117,8 @@ export const USAGE = {
   "run end": "pb run end",
   "pr refresh": "pb pr refresh",
   "gate eval": "pb gate eval",
-  "human approve": "pb human approve <gate>",
-  "human parked": "pb human parked list | pb human parked <id> <answer> | pb human parked <id> rework <what to change>   (a parked unit's own wait, while another unit builds: publish|keep-local, approve|redo|stop, go-on|stay-stopped; pb human approve answers only the open unit)",
+  "human approve": "pb human approve <gate> [<your words>]   (words in place of a choice never approve: the step goes back with them as guidance)",
+  "human parked": "pb human parked list | pb human parked <id> <answer> | pb human parked <id> rework <what to change> | pb human parked <id> redo <your words>   (a parked unit's own wait, while another unit builds: publish|keep-local, approve|redo|stop, go-on|stay-stopped; words typed in place of a choice go with the answer they land as: rework, redo, go-on; pb human approve answers only the open unit)",
   "human abandon": "pb human abandon",
   "human reopen": "pb human reopen --plan <plan.md>",
   "human cut-test": "pb human cut-test <test_id>... --reason '<why>'",
@@ -998,8 +1000,9 @@ function repeatedAfter(contract, ledger, gate, root) {
 }
 
 function humanApprove(args) {
-  if (args.length !== 1) throw usageError("human approve");
-  const [gate] = args;
+  if (args.length === 0) throw usageError("human approve");
+  const [gate, ...words] = args;
+  if (words.length > 0) return humanTyped(gate, words.join(" ").trim());
   let root;
   let path;
   let before;
@@ -1018,6 +1021,20 @@ function humanApprove(args) {
   takeBackRedoNote(root, before, after, gatesFor(loadStages(PLUGIN_ROOT), before.taskType));
   if (gate === PUBLISH_GATE) clearQuestionsInUnit(root);
   return { ok: true, gate, source: "human-cli" };
+}
+
+// pb human approve <gate> <words>: words typed in place of a choice at the open unit's question, answered by the one rule
+// (shared-node/typed-answer.mjs): never an approval, a redo with the words as guidance where a step can go back.
+function humanTyped(gate, text) {
+  const { root, path } = runLedgerPath();
+  const asked = readLedger(path);
+  if (asked.needsHuman?.gate !== gate) throw new Refusal(`${gate} is not asking${asked.needsHuman ? ` (${asked.needsHuman.gate} is)` : ""}, so your words were not recorded. Nothing was touched`);
+  const contract = loadStages(PLUGIN_ROOT);
+  const gates = gatesFor(contract, asked.taskType);
+  const { answer, taskType } = typedRule(asked.needsHuman, text, contract.migratedTypes);
+  updateLedger(path, (ledger) => recordTyped(ledger, text, { root, gates, types: contract.migratedTypes }));
+  addTypedNote(root, asked, text, gates);
+  return { ok: true, gate, answer, ...(taskType === null ? {} : { taskType }), source: "human-cli" };
 }
 
 // pb human approve answers only the open unit's gate. A parked unit waiting at that gate is answered with pb human parked:
@@ -5392,13 +5409,17 @@ function humanParked(args) {
   const root = toplevel();
   if (args.length === 1 && args[0] === "list") return { ok: true, parked: parkedEntries(root).map((entry) => ({ ...entry, answers: parkedAnswerLines(root, entry) })) };
   const [id, choice, ...words] = args;
-  if (typeof id !== "string" || typeof choice !== "string" || (choice === "rework") !== words.length > 0) throw usageError("human parked");
+  if (typeof id !== "string" || typeof choice !== "string" || (choice === "rework" && words.length === 0)) throw usageError("human parked");
   const entry = readEntry(root, id);
   if (entry === null) throw new Refusal(`no parked unit is ${id}. Nothing was touched`);
   const ledgerPath = parkedLedgerPath(root, id);
   const ledger = existsSync(ledgerPath) ? readLedger(ledgerPath) : null;
   const gates = ledger === null ? [] : gatesFor(loadStages(PLUGIN_ROOT), ledger.taskType);
   const asksPublish = entry.kind === "publish" && ledger?.needsHuman?.gate === PUBLISH_GATE;
+  // Words go with the answer typed words land as there (the one rule, shared-node/typed-answer.mjs), and only with it.
+  const typed = parkedWait(entry, ledger)?.typed?.word;
+  if (words.length > 0 && choice !== "rework" && choice !== typed) throw new Refusal(`"${entry.unit}" takes words only with ${typed ?? "no answer"}, so nothing was recorded. ${answerHow(root, entry)}`);
+  if (words.length > 0 && choice !== "rework") return parkedTyped(root, entry, ledger, words.join(" ").trim(), gates);
   if (choice === "rework") {
     const unitPath = parkedUnitPath(root, id);
     const unit = JSON.parse(readFileSync(unitPath, "utf8"));
@@ -5434,6 +5455,19 @@ function humanParked(args) {
   // An answer that leaves the run unstopped releases a hold pb set too, so the unit is ready for the next boundary.
   if (readLedger(ledgerPath).stop === null) writeEntry(root, id, () => ({ goOn: true }));
   return { ok: true, id, unit: entry.unit, gate, answer: choice };
+}
+
+// pb human parked <id> <answer> <words>: words the human typed for a parked unit, answered by the one rule: at its question,
+// what typed words answer there (a redo, bound to a type the words name at G:type); with no question of its own, go-on. The
+// words land in the parked unit's guidance, which its steps read once it is taken up.
+function parkedTyped(root, entry, ledger, text, gates) {
+  const ledgerPath = parkedLedgerPath(root, entry.id);
+  if (ledger?.needsHuman) updateLedger(ledgerPath, (current) => recordTyped(current, text, { root, gates, types: loadStages(PLUGIN_ROOT).migratedTypes }));
+  addTypedNote(parkedRootOf(root, entry.id), ledger, text, gates);
+  // With no question, the words go on, as go-on does; an answer that leaves the run unstopped releases a hold pb set too.
+  if (!ledger?.needsHuman || readLedger(ledgerPath).stop === null) writeEntry(root, entry.id, () => ({ goOn: true }));
+  const answer = typedRule(ledger?.needsHuman ?? null, text, loadStages(PLUGIN_ROOT).migratedTypes);
+  return { ok: true, id: entry.id, unit: entry.unit, ...(ledger?.needsHuman ? { gate: ledger.needsHuman.gate } : {}), answer: answerWord(answer.answer), ...(answer.taskType === null ? {} : { taskType: answer.taskType }) };
 }
 
 // What answers a parked unit, for a refusal: the lines to type, or what else the human does.

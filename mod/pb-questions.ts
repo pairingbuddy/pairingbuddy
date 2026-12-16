@@ -46,6 +46,9 @@ const suggested = (question: Question) => (Array.isArray(question.options) ? que
 // The dialog's free-text choice is the engine's own, labelled "Type something", so the how line names it as drawn.
 export const HOW_TO_ANSWER = 'To answer, pick a suggestion or choose "Type something" and write your answer. "Skip this one" leaves it for later; "Stop answering" ends here.'
 
+// A parked unit's how line says what typed words do at its question, by the one rule (shared-node/typed-answer.mjs).
+export const parkedHow = (wait: ParkedWait) => `To answer, pick a choice or choose "Type something": ${wait.typed?.does ?? 'write your answer.'} "Skip this one" leaves it for later; "Stop answering" ends here.`
+
 function dialogText(question: Question): string {
   const where = [taskTitle(question.task), oneLine(question.step)].filter(Boolean).join(' · ')
   const asked = where ? `${where}:\n${String(question.ambiguity ?? '')}` : String(question.ambiguity ?? '')
@@ -124,11 +127,11 @@ const SAYS_ANSWER = /\banswer/i
 const SAYS_SEE = /\b(see|show|all|page|list)\b/i
 
 // Records the person's answer to a parked unit through pb human parked, the one writer of those answers. A listed choice
-// is its word (replyWord: "Stay stopped" is stay-stopped); typed words for a unit waiting to publish are what to rework.
+// is its word (replyWord: "Stay stopped" is stay-stopped); typed words go with the answer they land as there (wait.typed:
+// rework for a unit waiting to publish, a redo at a gate's question), so they are never refused.
 async function recordParked($: EngineInterface, wait: ParkedWait, reply: string): Promise<Recorded> {
   const word = replyWord(wait, reply) as string | null
-  const argv = word !== null ? [word] : wait.kind === 'publish' ? ['rework', reply] : null
-  if (argv === null) return { ok: false, why: `"${reply}" is none of the choices for ${wait.unit}` }
+  const argv = word !== null ? [word] : [wait.typed?.word ?? 'rework', reply]
   try {
     const ran = await $.process.run(['node', `${$.plugin.root}/cli/pb.mjs`, 'human', 'parked', wait.id, ...argv], { cwd: await $.session.root() })
     return ran.exitCode === 0 ? { ok: true } : { ok: false, why: oneLine(ran.stderr).replace(/^pb:\s*/, '') }
@@ -145,7 +148,7 @@ async function walkParked($: EngineInterface, parked: ParkedWait[]): Promise<{ a
     if (wait.options.length === 0) continue
     let reply: string
     try {
-      reply = await $.ui.ask(`${wait.ask}\n\n${HOW_TO_ANSWER}`, { options: [...wait.options, SKIP, STOP].slice(0, 4), header: dialogHeader('Parked', i + 1, parked.length) })
+      reply = await $.ui.ask(`${wait.ask}\n\n${parkedHow(wait)}`, { options: [...wait.options, SKIP, STOP].slice(0, 4), header: dialogHeader('Parked', i + 1, parked.length) })
     } catch {
       return { answered, stopped: `Pairing Buddy: ${answered} parked ${answered === 1 ? 'unit' : 'units'} answered · /pb-questions to come back` }
     }
@@ -188,8 +191,9 @@ export async function runQuestions($: EngineInterface, args = ''): Promise<strin
     return isDismissal(error) ? closed : dialogFailed($, unit, reasonOf(error))
   }
   if (settled > 0 && choice === closeSettled) return closeAllSettled($)
-  if (choice === ANSWER_NOW) return walk($, unit)
-  if (choice === SEE_FIRST) return seePage($, unit, `${count} ${count === 1 ? 'question' : 'questions'} for you`)
+  // Typed words in place of a choice are read as the words after the command are.
+  if (choice === ANSWER_NOW || (choice !== SEE_FIRST && SAYS_ANSWER.test(choice))) return walk($, unit)
+  if (choice === SEE_FIRST || SAYS_SEE.test(choice)) return seePage($, unit, `${count} ${count === 1 ? 'question' : 'questions'} for you`)
   return closed
 }
 
@@ -204,7 +208,7 @@ async function answeredOnly($: EngineInterface, unit: UnitRecord): Promise<strin
   } catch {
     return 'Pairing Buddy: closed'
   }
-  if (choice !== SEE_ANSWERED) return 'Pairing Buddy: closed'
+  if (choice !== SEE_ANSWERED && !SAYS_SEE.test(choice)) return 'Pairing Buddy: closed'
   return seePage($, unit, `${answered} ${answered === 1 ? 'question' : 'questions'} you answered`, '')
 }
 
