@@ -16,7 +16,7 @@ const CONFIG_PATH = ".pairingbuddy/plan/plan-config.json";
 const keyOf = (role, stage = STAGE) => buildKey({ stage, role, item: "g1", round: fixAttemptRound(1), attempt: ATTEMPT });
 
 // A plan-sequence repo with the plan MD written, a fix and a course-checker artifact in place, and the plan saved before the fix.
-function arrangeSavedPlan(planBytes, stage = STAGE, save = true) {
+function arrangeSavedPlan(planBytes, stage = STAGE, { save = true } = {}) {
   const repo = makeRepo({ ledger: { stage: { name: stage, status: "active", runId: "wf_1", attempt: ATTEMPT, startedAt: null } } });
   mkdirSync(join(repo.dir, "docs"), { recursive: true });
   writeFileSync(join(repo.dir, ".git", "info", "exclude"), `${PLAN_PATH}\n`, { flag: "a" });
@@ -130,13 +130,12 @@ test("rollback-other-stage-artifact-leaves-no-plan-touched", () => {
 
 test("rollback-artifact-missing-saved-plan-refused", () => {
   const planBytes = Buffer.from("# Plan\n\n- [ ] Task 2: the fix's rewrite, never saved before\n", "utf8");
-  const { repo, fixKey, artifacts } = arrangeSavedPlan(Buffer.from("# Plan\n", "utf8"), STAGE, false);
-  writeFileSync(join(repo.dir, PLAN_PATH), planBytes);
+  const { repo, fixKey, artifacts } = arrangeSavedPlan(planBytes, STAGE, { save: false });
 
   const result = pb(repo, "rollback", "--artifact", "--from", fixKey);
 
   assert.notEqual(result.code, 0, `rollback refuses with a nonzero exit: stdout ${result.stdout}, stderr ${result.stderr}`);
-  assert.match(`${result.stdout}${result.stderr}`, /saved plan|plan save|no saved/i, "the refusal says there is no saved plan copy");
+  assert.match(`${result.stdout}${result.stderr}`, /no saved plan copy/, "the refusal says there is no saved plan copy");
   assert.deepEqual(readFileSync(join(repo.dir, PLAN_PATH)), planBytes, "the plan file is left as it stood");
   assert.equal(existsSync(join(artifacts, `${fixKey}.json`)), true, "the fix artifact is not set aside");
 });
