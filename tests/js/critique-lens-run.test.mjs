@@ -64,8 +64,28 @@ test("build-stage-spawns-no-refuter", async () => {
   assert.equal(refuterCalls.length, 0, "no refuter agent starts for the critique findings");
 });
 
-test("critique-findings-in-stage-result", () => {
-  assert.fail("not implemented: critique-findings-in-stage-result");
+test("critique-findings-in-stage-result", async () => {
+  const finding = { rule: "R1", severity: "high", kind: "fix-here", claim: "the empty state hides the next step", where: "preview.html:1" };
+  const oneLensFinds = async (prompt, opts) =>
+    opts.agentType === LENS && pbKeyOf(opts).includes("affordances")
+      ? { pb_key: pbKeyOf(opts), findings: [finding], limits: [] }
+      : standIn()(prompt, opts);
+
+  const { result } = await runScript(designPath, {
+    args: { attempt: 1, pluginRoot: PLUGIN_ROOT, task: { description: "one look for the dashboard" }, explorations: [{ name: "calm" }] },
+    agent: oneLensFinds,
+  });
+
+  const [exploration] = result.explorations;
+  assert.ok(exploration.critique, "the exploration result carries its critique");
+  assert.ok(
+    exploration.critique.survivors.some((kept) => kept.claim === finding.claim),
+    "the finding a lens returned is in the critique of that exploration",
+  );
+  assert.ok(
+    exploration.critique.review.findings.some((outcome) => JSON.stringify(outcome).includes(finding.claim)),
+    "the review lists the finding for the human at G:iterate",
+  );
 });
 
 test("critique-per-exploration", () => {
