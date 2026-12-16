@@ -22,8 +22,24 @@ test("iterate-gate-declared-decide", () => {
   assertDeclaresIterateAsDecide("shared-node/stages-contract.mjs", bundled);
 });
 
+function assertGateSitsOnGalleryOnly(label, contract) {
+  const nodes = contract.taskTypes.design.nodes;
+  const gateByStage = Object.fromEntries(nodes.map((node) => [node.name, node.gate]));
+
+  assert.deepEqual(
+    nodes.map((node) => node.name),
+    ["design-domain", "design-build", "design-gallery"],
+    `${label}: the design stage order is domain, build, gallery`,
+  );
+  assert.equal(gateByStage["design-gallery"], "G:iterate", `${label}: design-gallery carries G:iterate`);
+  assert.equal(gateByStage["design-domain"], undefined, `${label}: design-domain carries no gate`);
+  assert.equal(gateByStage["design-build"], undefined, `${label}: design-build carries no gate`);
+}
+
+// G:iterate ends each exploration's pipeline: only the last node, design-gallery, carries it.
 test("iterate-gate-after-gallery", () => {
-  assert.fail("not implemented: design-gallery carries gate G:iterate, design-domain and design-build carry no gate, and the stage order stays domain, build, gallery");
+  assertGateSitsOnGalleryOnly("contracts/stages.json", SOURCE);
+  assertGateSitsOnGalleryOnly("shared-node/stages-contract.mjs", bundled);
 });
 
 // One pipeline per exploration: each exploration runs its own domain, build and gallery stages, told apart by exploration id.
