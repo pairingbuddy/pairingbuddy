@@ -67,8 +67,22 @@ test("bad-parse-rerun-fixed-goes-to-lenses", async () => {
   assert.equal(sequenceRuns.length, 1 + 1, "sequence-tasks ran once, then once more for the rerun");
 });
 
-test("bad-parse-reruns-are-bounded", () => {
-  assert.fail("not implemented: bad-parse-reruns-are-bounded");
+test("bad-parse-reruns-are-bounded", async () => {
+  const RUNAWAY = 25;
+  let sequenced = 0;
+  const answering = async (_prompt, { agentType }) => {
+    if (agentType === "pairingbuddy:sequence-tasks" && ++sequenced > RUNAWAY) throw new Error("sequence-tasks was rerun without a bound");
+    return agentType === "pairingbuddy:runner" ? BAD_PARSE : {};
+  };
+
+  const { calls } = await runScript(STAGE, { args: ARGS, agent: answering });
+
+  const sequenceRuns = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:sequence-tasks");
+  assert.ok(sequenceRuns.length >= 2, "a plan that fails the parse is rerun at least once");
+  assert.ok(sequenceRuns.length <= RUNAWAY, "the reruns stop at a fixed number");
+  const lastParse = calls.findLastIndex(({ opts, prompt }) => opts.agentType === "pairingbuddy:runner" && prompt.includes("plan check"));
+  const lastSequence = calls.findLastIndex(({ opts }) => opts.agentType === "pairingbuddy:sequence-tasks");
+  assert.ok(lastParse > lastSequence, "the last sequence-tasks run is parsed and no further sequence-tasks call follows");
 });
 
 test("bad-parse-exhausted-set-aside-with-note", () => {
