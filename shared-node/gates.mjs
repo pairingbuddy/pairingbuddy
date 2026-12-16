@@ -2,8 +2,8 @@
 // recorded by the gate hook and read here from the ledger, so no caller can supply it. Node built-ins only.
 import { postableComment } from "./pr-comment.mjs";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
 import { REDO_STATUS, graphFor, isVoidedAttempt, returnFileKey, withStageStatus } from "./stages.mjs";
@@ -1318,26 +1318,40 @@ function guidanceFile(path) {
   return file;
 }
 
-// Only tool_response counts, as for the answer: it holds what the human wrote. A redo with no note still tells the
-// next attempt that the last one was sent back.
-function redoFeedback(gate, stage, attempt, toolResponse, asked) {
+// Only tool_response counts, as for the answer: it holds what the human wrote. null when they wrote nothing.
+function writtenWith(toolResponse, asked) {
   const notes = toolResponse.annotations?.[asked.question]?.notes;
   const written = [typedText(asked, toolResponse), typeof notes === "string" && notes.trim() !== "" ? notes.trim() : null].filter((text) => text !== null);
-  if (written.length > 0) return written.join("\n");
-  return `The human sent ${stage} back at ${gate} with no note, after attempt ${attempt}. Do not repeat that result.`;
+  return written.length > 0 ? written.join("\n") : null;
 }
 
-// Stage agents read human-guidance.json, so this is how a redo reaches the next attempt (Data flow step 11).
-export function appendRedoFeedback(root, ledger, gates, toolResponse) {
-  const gate = ledger.needsHuman.gate;
-  const { stage } = gates.find(({ name }) => name === gate);
-  const path = join(root, ".pairingbuddy", "human-guidance.json");
+const guidancePath = (root) => join(root, ".pairingbuddy", "human-guidance.json");
+
+// The guidance entries root holds, [] with no file. Throws on a file that holds no guidance list: it is someone's.
+export const guidanceIn = (root) => guidanceFile(guidancePath(root)).guidance;
+
+// Adds entries after root's guidance, keeping the rest of the file.
+export function appendGuidance(root, entries) {
+  const path = guidancePath(root);
   const file = guidanceFile(path);
-  const entry = { agent: stage, timestamp: new Date().toISOString(), context: `redo at ${gate}`, feedback: redoFeedback(gate, stage, ledger.stage.attempt, toolResponse, ledger.needsHuman.question) };
+  mkdirSync(dirname(path), { recursive: true });
   const temp = `${path}.${process.pid}.tmp`;
-  writeFileSync(temp, `${JSON.stringify({ ...file, guidance: [...file.guidance, entry] }, null, 2)}\n`);
+  writeFileSync(temp, `${JSON.stringify({ ...file, guidance: [...file.guidance, ...entries] }, null, 2)}\n`);
   renameSync(temp, path);
 }
+
+// The one rule for a redo, whichever way the human gave it (the in-session answer, pb human parked): a note in the
+// guidance of the root that holds the unit sent back, which its stage agents read, so the redo reaches the next attempt
+// (Data flow step 11). A redo with no words still tells the next attempt that the last one was sent back. ledger is the
+// one that asked; written is what the human wrote, or null.
+export function addRedoNote(root, ledger, gates, written = null) {
+  const gate = ledger.needsHuman.gate;
+  const { stage } = gates.find(({ name }) => name === gate);
+  const feedback = written ?? `The human sent ${stage} back at ${gate} with no note, after attempt ${ledger.stage.attempt}. Do not repeat that result.`;
+  appendGuidance(root, [{ agent: stage, timestamp: new Date().toISOString(), context: `redo at ${gate}`, feedback }]);
+}
+
+export const appendRedoFeedback = (root, ledger, gates, toolResponse) => addRedoNote(root, ledger, gates, writtenWith(toolResponse, ledger.needsHuman.question));
 
 // A human's way past any answer: it undoes a redo that has not restarted, and the stop this gate's answer set.
 export function recordApproval(ledger, name, gates, binding = {}, answeredAt = new Date().toISOString(), source = "human-cli") {

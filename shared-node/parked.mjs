@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { PUBLISH_GATE, publishApproval } from "./gates.mjs";
+import { PUBLISH_GATE, appendGuidance, guidanceIn, publishApproval } from "./gates.mjs";
 import { answeredQuestions } from "./questions.mjs";
 import { retryLater } from "./auto-route.mjs";
 import { TICK_ANSWER, parkedAnswers, parkedWait } from "./parked-view.mjs";
@@ -98,9 +98,12 @@ export function queueHumanTask(root, { unit, plan, title }) {
   return id;
 }
 
-// Moves a parked unit's run folder back into the root's run/ and removes the entry; returns what parked.json held.
+// Moves a parked unit's run folder back into the root's run/ and removes the entry; returns what parked.json held. The
+// notes the human left the unit while it was parked (a redo's) join the root's guidance first, so its steps read them.
 export function unparkRun(root, id) {
   const entry = readEntry(root, id);
+  const notes = guidanceIn(parkedRootOf(root, id));
+  if (notes.length > 0) appendGuidance(root, notes);
   const from = runOf(parkedRootOf(root, id));
   const to = runOf(root);
   mkdirSync(to, { recursive: true });
