@@ -1,6 +1,7 @@
 // What the pane, the band and /pb-questions show of the parked units that wait on the human, and the choices the human has
 // for each. Pure, with no node: imports, so the mod can load it. The CLI's pb human parked records each choice.
 import { retryLater } from "./auto-route.mjs";
+import { currentCommentWording } from "./pr-comment.mjs";
 
 export const PUBLISH_CHOICE = "Publish";
 export const KEEP_LOCAL_CHOICE = "Keep it local";
@@ -61,7 +62,7 @@ const parkedCopy = (text, id) => String(text).replaceAll("/.pairingbuddy/run/que
 export function parkedWait(entry, ledger) {
   const base = { id: entry?.id, unit: entry?.unit ?? entry?.branch ?? "a unit", kind: entry?.kind };
   if (entry?.kind === "publish" && ledger?.needsHuman?.gate === "G:publish") {
-    const asked = parkedQuestionText(oneLine(parkedCopy(ownLines(ledger.needsHuman.question?.question ?? entry.question?.question ?? ""), entry.id)), entry, "G:publish");
+    const asked = parkedQuestionText(oneLine(parkedCopy(currentCommentWording(ownLines(ledger.needsHuman.question?.question ?? entry.question?.question ?? "")), entry.id)), entry, "G:publish");
     return { ...base, what: "its pull request waits for your approval", ask: `"${base.unit}" is ready and waits for your approval to publish it. ${asked}\n\nPick ${PUBLISH_CHOICE} or ${KEEP_LOCAL_CHOICE}, or type what should change first: pb reworks it, then asks again.`, options: [PUBLISH_CHOICE, KEEP_LOCAL_CHOICE] };
   }
   if (entry?.kind === "decision" && ledger?.needsHuman) {

@@ -224,6 +224,7 @@ JS_TEST_FILES = [
     "tests/js/pr-comment.test.mjs",
     "tests/js/failure-signature.test.mjs",
     "tests/js/comment-gate.test.mjs",
+    "tests/js/comment-tense.test.mjs",
     "tests/js/publish-steps.test.mjs",
     "tests/js/publish-binding.test.mjs",
     "tests/js/gate-policy.test.mjs",
