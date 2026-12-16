@@ -8,17 +8,24 @@ const DOC = readFileSync(new URL("../../agents/sequence-tasks.md", import.meta.u
 test("sequence-tasks-doc-describes-fix-inputs", () => {
   const start = DOC.search(/^#{2,3} .*\bfix/im);
   assert.notEqual(start, -1, "the doc has no section about running as the fixer");
-  const fix = DOC.slice(start);
+  const body = DOC.slice(start);
+  const afterHeading = body.indexOf("\n") + 1;
+  const nextHeading = body.slice(afterHeading).search(/^#{1,3} /m);
+  const fix = nextHeading === -1 ? body : body.slice(0, afterHeading + nextHeading);
 
-  assert.match(fix, /findings/i, "the fix section does not say it reads the findings");
   assert.match(
     fix,
-    /(latest|last) kept[^.\n]*(sequence[_ ]result|sequence result)/i,
+    /read the findings/i,
+    "the fix section does not say it reads the findings",
+  );
+  assert.match(
+    fix,
+    /(latest|last) kept[^.\n]*sequence[_ ]result/i,
     "the fix section does not say it reads the latest kept sequence result",
   );
   assert.match(
     fix,
-    /only what the findings name|only (the parts|what) the findings name/i,
+    /only what the findings name/i,
     "the fix section does not say it changes only what the findings name",
   );
   assert.match(
