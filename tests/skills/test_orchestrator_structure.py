@@ -1,6 +1,5 @@
 """Structural validation tests for the orchestrator skill."""
 
-import ast
 import re
 from pathlib import Path
 
@@ -83,39 +82,28 @@ def test_sections_requiring_python_code_block():
     assert not flagged, f"requires_python_code_block must be dropped from: {flagged}"
 
 
-def extract_python_code_block(content: str, section_heading: str) -> str | None:
-    """Extract Python code block from a section."""
-    # Find the section
+def extract_section(content: str, section_heading: str) -> str | None:
+    """Extract the body of a level-2 section."""
     pattern = rf"## {re.escape(section_heading)}\s*(.*?)(?=\n## |\Z)"
     match = re.search(pattern, content, re.DOTALL)
     if not match:
         return None
 
-    section_content = match.group(1)
-
-    # Extract python code block
-    code_pattern = r"```python\s*(.*?)```"
-    code_match = re.search(code_pattern, section_content, re.DOTALL)
-    if not code_match:
-        return None
-
-    return code_match.group(1).strip()
+    return match.group(1).strip()
 
 
 def test_workflow_pseudocode_is_valid_python():
-    """The Python code block in Workflow section must be syntactically valid."""
+    """The Workflow section of each orchestrator is non-empty prose, with no code fence."""
     config = load_skill_config()
-    sections = config["skills"]["coding"]["sections"]
-    content = ORCHESTRATOR_SKILL.read_text()
 
-    for section in sections:
-        if section.get("requires_python_code_block"):
-            heading = section["heading"].lstrip("# ").strip()
-            code = extract_python_code_block(content, heading)
+    for name in ("coding", "planning", "designing-ux"):
+        sections = config["skills"][name]["sections"]
+        assert any(s["heading"] == "## Workflow" for s in sections), (
+            f"{name}: contract has no ## Workflow section"
+        )
+        content = (SKILLS_DIR / name / "SKILL.md").read_text()
 
-            assert code is not None, f"Could not extract Python code block from ## {heading}"
+        body = extract_section(content, "Workflow")
 
-            try:
-                ast.parse(code)
-            except SyntaxError as e:
-                raise AssertionError(f"Python code in ## {heading} has syntax error: {e}") from e
+        assert body, f"{name}: ## Workflow section is missing or empty"
+        assert "```" not in body, f"{name}: ## Workflow section still holds a code fence"
