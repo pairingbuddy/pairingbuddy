@@ -827,7 +827,7 @@ async function coverPieces({ readers, pieces, callPart, kind = 'lens' }) {
 const LINT_LENS = 'lint';
 
 // The most agents one fix attempt can spawn (see fixLoop): a code-mode checkpoint may run twice.
-const attemptAgents = (artifactMode) => (artifactMode ? 4 : 5);
+const attemptAgents = (artifactMode, parses) => (artifactMode ? 4 : 5) + (parses ? 1 : 0);
 const FIX_DIFF_PATH = '.pairingbuddy/run/fix.diff';
 // Survivors grouped by the lens that found them (lensOfFinding), in survivor order, as g1, g2, ...
 function fixGroupsOf(survivors) {
@@ -906,8 +906,8 @@ async function fixGroup(config, attempt, spent) {
     if (!lintReport.ok) return { blocker, outcome: 'lint-failed', key, approach };
     if (group.lens === LINT_LENS) return { blocker, outcome: 'kept', key, approach, checked: true, artifact: fixArtifactPathOf(key), final: fixed };
   }
-  // fix.parse (artifact mode, optional): a CLI command that parses the artifact the fix wrote; it runs before the checker judges the fix.
-  if (fix.parse !== undefined && artifactMode) {
+  // fix.parse (artifact mode only, checked in fixLoop; optional): a CLI command that parses the artifact the fix wrote; it runs before the checker judges the fix.
+  if (fix.parse !== undefined) {
     spent.count += 1;
     await runCommands(config.stage, [fix.parse], { item: `${group.id}-parse`, round });
   }
@@ -958,6 +958,8 @@ async function fixLoop(config, survivors, budget = Infinity) {
   let lintMisses = config.priorLintMisses ?? 0;
   const lessons = [...(config.priorLessons ?? [])];
   const artifactMode = config.fix.mode === 'artifact';
+  if (config.fix.parse !== undefined && !artifactMode) throw new Error('fix.parse needs fix.mode artifact: a code fix is judged by its checkpoint, not a parse');
+  const parses = config.fix.parse !== undefined;
   let before = config.fix.before;
   const keptLenses = [];
   let final;
@@ -978,7 +980,7 @@ async function fixLoop(config, survivors, budget = Infinity) {
     let blockedBefore = false;
     for (;;) {
       // An attempt spawns up to 5 agents in code mode (fix, checkpoint runner, its one re-run after a broken relay, checker, rollback runner) and 4 in artifact mode with fix.lint (fix, lint, checker, rollback); plain artifact mode spawns at most 3. Each is charged to spent when spawned.
-      if (budget - spent.count < attemptAgents(artifactMode)) return stop(STEP_STOPS.agentBudget);
+      if (budget - spent.count < attemptAgents(artifactMode, parses)) return stop(STEP_STOPS.agentBudget);
       attempts += 1;
       const attempt = { group: current, fixAttempt: attempts, notes: retry ? lessons : [], retry, mustChangeApproach, rejectedApproaches, failedAttempts, lintMisses, before, artifactMode };
       const { outcome, key, artifact, verdict, approach, checked, final: kept, blocker = '', why } = await fixGroup(config, attempt, spent);
