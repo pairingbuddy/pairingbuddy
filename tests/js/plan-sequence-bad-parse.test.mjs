@@ -8,6 +8,8 @@ import { runScript } from "./harness.mjs";
 const STAGE = fileURLToPath(new URL("../../workflows/plan-sequence.js", import.meta.url));
 const ARGS = { attempt: 1, pluginRoot: "/plugins/pairingbuddy", task: { description: "plan a feature" } };
 const BAD_PARSE = { cli_exit_code: 1, cli_output: JSON.stringify({ ok: false, problems: ["the plan has no tasks"] }) };
+const ANALYST_TYPES = ["pairingbuddy:lens", "pairingbuddy:refuter", "pairingbuddy:synthesizer"];
+const analystAgentTypes = (calls) => calls.map(({ opts }) => opts.agentType).filter((type) => ANALYST_TYPES.includes(type));
 
 test("bad-parse-no-lens-runs", async () => {
   const answering = async (_prompt, { agentType }) => {
@@ -20,9 +22,7 @@ test("bad-parse-no-lens-runs", async () => {
 
   const parseRan = calls.some(({ opts, prompt }) => opts.agentType === "pairingbuddy:runner" && prompt.includes("plan check"));
   assert.ok(parseRan, "the parse check ran and failed");
-  const analystTypes = ["pairingbuddy:lens", "pairingbuddy:refuter", "pairingbuddy:synthesizer"];
-  const analysts = calls.filter(({ opts }) => analystTypes.includes(opts.agentType));
-  assert.deepEqual(analysts.map(({ opts }) => opts.agentType), [], "no lens, refuter or synthesizer agent is started while the parse fails");
+  assert.deepEqual(analystAgentTypes(calls), [], "no lens, refuter or synthesizer agent is started while the parse fails");
 });
 
 test("bad-parse-sent-back-with-errors", async () => {
@@ -92,10 +92,8 @@ test("bad-parse-exhausted-set-aside-with-note", async () => {
   const { result, calls } = await runScript(STAGE, { args: ARGS, agent: answering });
 
   assert.equal(result.setAside, true, "the plan is set aside once the reruns still fail");
-  assert.match(result.note, new RegExp(LAST_ERROR), "the note holds the last parse errors");
-  const analystTypes = ["pairingbuddy:lens", "pairingbuddy:refuter", "pairingbuddy:synthesizer"];
-  const analysts = calls.filter(({ opts }) => analystTypes.includes(opts.agentType));
-  assert.deepEqual(analysts.map(({ opts }) => opts.agentType), [], "no lens is started for a plan that is set aside");
+  assert.ok(result.note.includes(LAST_ERROR), "the note holds the last parse errors");
+  assert.deepEqual(analystAgentTypes(calls), [], "no lens is started for a plan that is set aside");
 });
 
 test("bad-parse-exhausted-never-stops-run", () => {
