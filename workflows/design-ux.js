@@ -518,6 +518,108 @@ const LENSES = {
     ]
   }
 };
+const LENS_SCHEMA = {
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Lens Result",
+  "description": "Return of the lens agent: the pb key it was given, any open question for the human, what it could not check, and its findings",
+  "type": "object",
+  "required": [
+    "pb_key",
+    "ambiguity",
+    "not_checked",
+    "findings"
+  ],
+  "properties": {
+    "pb_key": {
+      "type": "string",
+      "description": "The key from the prompt, copied exactly"
+    },
+    "ambiguity": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Only a question a human must answer before the work can be trusted, phrased as a question, in plain words to the human, or null. It stops the gate. What you could not read or check goes in not_checked, and an explanation of a finding goes in the finding, never here"
+    },
+    "ambiguity_options": {
+      "type": "array",
+      "maxItems": 3,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "description": "Up to three short answers you suggest for your ambiguity, which the human may pick instead of typing one. Leave it out when you have no ambiguity or no likely answer"
+    },
+    "not_checked": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "What the lens could not read or check, so the review does not cover it, or null. It goes to the report, never to the gate"
+    },
+    "pieces_read": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "When the subject lists pieces: each piece you read whole, copied exactly. A piece left out is read again by another reviewer"
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "rule",
+          "severity",
+          "kind",
+          "title",
+          "claim",
+          "where"
+        ],
+        "properties": {
+          "rule": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ]
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "fix-here",
+              "risk",
+              "drift"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 60,
+            "description": "The gist of the finding in at most 60 characters, like a commit subject"
+          },
+          "claim": {
+            "type": "string",
+            "description": "What is wrong, in one or two sentences, grounded in evidence the agent read"
+          },
+          "where": {
+            "type": "string",
+            "description": "A file path with an optional line, or the subject item"
+          },
+          "loses_work": {
+            "type": "boolean",
+            "description": "True when the change can lose the human's work or data (a force delete or overwrite, a discarded commit or file, a safety guard that fails open); such a finding blocks whatever its rule and severity"
+          }
+        }
+      }
+    }
+  },
+  "additionalProperties": false
+};
 
 // One course-checker call per fix group. It needs these names from elsewhere: buildKey, buildLabel and fixAttemptRound (from the stage's pb-inline-module lines: keys, labels), asPromptData and pinnedKey (from the other shared sources), and agent (from the workflow runtime).
 // config.schema is required: it is the course verdict schema, and the call pins its key into it.
@@ -1581,6 +1683,226 @@ function readLabel(text) {
   }
 }
 
+// Ranks, caps and settles what the lenses returned. Pure, with no imports, so the bundler can inline it into a workflow
+// and the stage report can run the same rules over the recorded returns.
+
+// Words that say a change can lose the human's work or data: a force delete or overwrite, a discarded commit or file, a
+// safety guard that fails open.
+const HELD = String.raw`(?:\S+\s+){0,5}?(?:work|data|commits?|changes?|edits?|files?|notes?|branch(?:es)?|worktrees?|runs?|records?|history)\b`;
+const LOSES_WORK = [
+  /\bbranch\s+-D\b/i, /\breset\s+--hard\b/i, /\brm\s+-r?f/i, /\bclean\s+-[a-z]*f/i, /--force\b/i, /\bforce[- ]?(?:delete|push|remove|overwrite)s?\b/i,
+  /\bfails?\s+open\b/i,
+  new RegExp(String.raw`\b(?:discard|overwrit|lose|loses|lost|wipe|erase|clobber)\w*\s+${HELD}`, 'i'),
+  /\b(?:work|data|commits?|changes?|edits?|files?)\s+(?:is|are|get|gets)?\s*(?:lost|gone)\b/i,
+  /\b(?:deletes?|removes?)\b[^.]*\b(?:unmerged|unpushed|uncommitted|untracked)\b/i,
+  /\b(?:deletes?|removes?)\s+the\s+human'?s\b/i,
+];
+
+// True when a finding says the change can lose the human's work or data: the lens said so (loses_work), or its words do.
+function losesWork(finding) {
+  if (finding?.loses_work === true || finding?.losesWork === true) return true;
+  const text = `${finding?.title ?? ''} ${finding?.claim ?? ''}`;
+  return LOSES_WORK.some((words) => words.test(text));
+}
+
+// A finding with a rule is blocking; one without is demoted to low severity. A finding that the change can lose the
+// human's work or data (guarantee 4 at its sharpest) blocks whatever its rule and severity, as high, so a cap or a
+// refuter cut never drops it before the human sees it.
+function tagFinding(lensName, finding, n) {
+  const id = `${lensName}-${n + 1}`;
+  if (losesWork(finding)) return { ...finding, id, blocking: true, severity: 'high', losesWork: true };
+  const hasRule = String(finding.rule ?? '').trim() !== '';
+  return { ...finding, id, ...(hasRule ? { blocking: true } : { blocking: false, severity: 'low' }) };
+}
+
+// A lens reads at most this many subject pieces in one call; a subject in more is split over parts of the lens.
+const PIECES_PER_LENS = 4;
+
+// The pieces each part of a lens reads, in order, every piece in exactly one part. No pieces: one part, reading the subject as given.
+function lensParts(pieces, perLens = PIECES_PER_LENS) {
+  if (pieces.length === 0) return [[]];
+  const parts = [];
+  for (let at = 0; at < pieces.length; at += perLens) parts.push(pieces.slice(at, at + perLens));
+  return parts;
+}
+
+// Part n (from 2) of a lens is named <lens>-part<n>, so its key, label and finding ids stay its own; the lens it is a part of
+// is the name without that suffix, which picks its fixer and its plain name.
+const lensPartName = (name, n) => (n === 1 ? name : `${name}-part${n}`);
+const lensOfPart = (name) => String(name).replace(/-part\d+$/, '');
+
+// The pieces of a part its reader did not list in pieces_read; all of them when the reader returned nothing.
+const unreadOf = (part, result) => part.pieces.filter((piece) => !(Array.isArray(result?.pieces_read) && result.pieces_read.includes(piece)));
+
+// The first parts of each reader (names), every piece in one part of each: { reader, name, pieces }.
+const firstPieceParts = (readers, pieces) =>
+  readers.flatMap((reader) => lensParts(Array.isArray(pieces) ? pieces : []).map((own, i) => ({ reader, name: lensPartName(reader, i + 1), pieces: own })));
+
+// One retry per first part that left pieces unread, on only those, numbered after the reader's first parts:
+// { reader, name, pieces, rerunOf }. resultOf(name) is that part's return, or null when it gave none.
+function retryPieceParts(firstParts, resultOf) {
+  const next = new Map();
+  for (const { reader } of firstParts) next.set(reader, (next.get(reader) ?? 1) + 1);
+  return firstParts.flatMap((part) => {
+    const unread = unreadOf(part, resultOf(part.name));
+    if (unread.length === 0) return [];
+    const n = next.get(part.reader);
+    next.set(part.reader, n + 1);
+    return [{ reader: part.reader, name: lensPartName(part.reader, n), pieces: unread, rerunOf: part.name }];
+  });
+}
+
+// The coverage record of a review of a subject in pieces: the one source every surface (the workflow's review, the stage
+// report, the pane, the HTML report) shows coverage from, rebuilt from the readers' own pieces_read, never from what a
+// reader said in not_checked. parts: every part read, retries last. readers: each reader's pieces still unread after its
+// retry. answered: the parts whose not_checked the record replaces (a part that got a retry, and a retry that still left
+// pieces unread, which its line names). healed: the first parts whose retry read every piece they skipped. lines: one
+// not-covered line per retry that still left pieces unread. kind names the reader in the lines ("lens", "light review").
+function pieceCoverage({ readers, pieces, resultOf, kind = 'lens' }) {
+  const first = firstPieceParts(readers, pieces);
+  const retries = retryPieceParts(first, resultOf);
+  const left = retries.map((part) => ({ part, unread: unreadOf(part, resultOf(part.name)) })).filter(({ unread }) => unread.length > 0);
+  return {
+    parts: [...first, ...retries],
+    readers: readers.map((name) => ({ name, unread: left.filter(({ part }) => part.reader === name).flatMap(({ unread }) => unread) })),
+    answered: [...retries.map(({ rerunOf }) => rerunOf), ...left.map(({ part }) => part.name)],
+    healed: retries.filter((part) => !left.some((one) => one.part === part)).map(({ rerunOf }) => rerunOf),
+    lines: left.map(({ part, unread }) => `the ${part.reader} ${kind} did not read ${unread.join(', ')}, even when asked again`),
+  };
+}
+
+// The pieces of the subject a stage attempt reviewed, as pb snapshot recorded them in the ledger (the last snapshot of
+// that attempt); none when it recorded none (one piece or less is recorded too, and reads as one part per reader).
+function subjectPiecesAt(ledger, { name, attempt }) {
+  const record = (Array.isArray(ledger?.subjects) ? ledger.subjects : []).findLast((one) => one?.stage === name && one?.attempt === attempt);
+  return Array.isArray(record?.pieces) ? record.pieces : [];
+}
+
+// The lens a finding came from: tagFinding's id rule (`<lens>-<n>`) read backwards. Keep the two together.
+function lensOfFinding(finding) {
+  return finding.id.replace(/-\d+$/, '');
+}
+
+// A stage's lens config from its row in lenses.json: the one shape lensAttack is given and the report reads, so both
+// apply the same lenses, refute setting and caps. stage is the stage name, which a row names bare or with the code- prefix. A row with taskTypes (the
+// safety-net rows, one per task type) is picked by taskType and wires all its lenses; so does a row with wiresAll true
+// (pr-draft, which has no task types). Any other row wires one lens, the first. The stages whose rows have no lens call yet get no lenses.
+function wiredLensConfig(lensMap, stage, taskType) {
+  const rows = lensMap.rows.filter((candidate) => candidate.stage === stage || `code-${candidate.stage}` === stage);
+  const row = rows.find((candidate) => candidate.taskTypes?.includes(taskType)) ?? rows.find((candidate) => candidate.taskTypes === undefined);
+  if (row === undefined) return { lenses: [] };
+  const { refute, maxRefuters, maxFindingsPerLens } = row;
+  return { lenses: row.taskTypes === undefined && row.wiresAll !== true ? row.lenses.slice(0, 1) : row.lenses, refute, maxRefuters, maxFindingsPerLens };
+}
+
+// A verdict counts only for the finding it was sent for: the refuter returns the finding_id it believes it attacked, and a
+// verdict naming another id is dropped, so that finding stays unrefuted. sentId is the id the workflow sent, which the
+// refuter's key and label carry too. Returns the verdict, or null.
+function acceptVerdict(sentId, verdict) {
+  return verdict !== null && verdict !== undefined && verdict.finding_id === sentId ? verdict : null;
+}
+
+const KIND_ORDER = ['fix-here', 'risk', 'drift'];
+const SEVERITY_ORDER = ['high', 'medium', 'low'];
+// A missing or unknown value sorts last. Array.prototype.sort is stable, so ties keep lens then finding order.
+const rankIn = (field, order) => (finding) => {
+  const at = order.indexOf(finding[field]);
+  return at === -1 ? order.length : at;
+};
+const kindRank = rankIn('kind', KIND_ORDER);
+const severityRank = rankIn('severity', SEVERITY_ORDER);
+const lossRank = (finding) => (finding.losesWork === true ? 0 : 1);
+const byRank = (a, b) => lossRank(a) - lossRank(b) || kindRank(a) - kindRank(b) || severityRank(a) - severityRank(b);
+
+const hasFindings = (result) => result !== null && result !== undefined && Array.isArray(result.findings);
+
+// A finding whose `where` ends in a parenthesised field list, as in `draft.json (coordination, base)`, names those fields.
+// It is out of scope when the lens lists every one of them in ignoreFields: no redraft of the text can clear it.
+function namesOnlyIgnoredFields(lens, finding) {
+  const named = /\(([^()]*)\)\s*$/.exec(String(finding.where ?? ''))?.[1].split(',').map((field) => field.trim()).filter((field) => field !== '') ?? [];
+  return named.length > 0 && named.every((field) => (lens.ignoreFields ?? []).includes(field));
+}
+
+// config: { refute, maxRefuters, maxFindingsPerLens }, as in wiredLensConfig. How many top-ranked findings get a refuter;
+// null when the stage does not refute.
+function refuterCountOf({ refute, maxRefuters }) {
+  return refute === undefined || refute === 'none' ? null : maxRefuters;
+}
+
+// returns: one { lens: { name }, result } per configured lens, in lens order. A null or missing result means that lens is uncovered.
+// Each lens's findings are tagged and ranked and cut to config.maxFindingsPerLens (no cap keeps all), then all are ranked
+// together. The plan splits that list: sent is what goes to a refuter (the top maxRefuters, or everything when the stage
+// does not refute), pastCut is the rest, which nobody attacks.
+function rankLensReturns(returns, config) {
+  const refuterCount = refuterCountOf(config);
+  const perLens = returns.map(({ lens, result }) => {
+    const covered = hasFindings(result) && !(lens.needsCorpus === true && Array.isArray(config.corpus) && config.corpus.length === 0);
+    const inScope = covered ? result.findings.filter((finding) => !namesOnlyIgnoredFields(lens, finding)) : [];
+    const ranked = inScope.map((finding, n) => tagFinding(lens.name, finding, n)).sort(byRank);
+    const kept = config.maxFindingsPerLens === undefined ? ranked : ranked.slice(0, config.maxFindingsPerLens);
+    return { lens: lens.name, covered, kept, dropped: ranked.length - kept.length };
+  });
+  const ranked = perLens.flatMap(({ kept }) => kept).sort(byRank);
+  const cut = refuterCount === null ? ranked.length : refuterCount;
+  return {
+    refuting: refuterCount !== null,
+    uncovered: perLens.filter(({ covered }) => !covered).map(({ lens }) => lens),
+    trimmed: perLens.filter(({ dropped }) => dropped > 0).map(({ lens, dropped }) => ({ lens, dropped })),
+    sent: ranked.slice(0, cut),
+    pastCut: ranked.slice(cut),
+  };
+}
+
+// A refuted finding carries the refuter's reason when it gave one, so the report can say why it was not a real problem.
+const withReason = (finding, verdict) => (typeof verdict?.reason === 'string' ? { ...finding, reason: verdict.reason } : finding);
+
+// verdicts: the verdicts acceptVerdict let through, one per finding at most. They count only when the plan refutes. A sent
+// finding with a "refuted" verdict moves from survivors to refuted; a sent finding with no verdict is unrefuted, like every
+// finding past the cut, and unrefuted findings never block.
+// stopReason, attempts and lessons are neutral: lensAttack sets stopReason, and later tasks fill the rest.
+function settleLensRound({ refuting, uncovered, sent, pastCut }, verdicts = []) {
+  const byId = new Map(refuting ? verdicts.map((verdict) => [verdict.finding_id, verdict]) : []);
+  const answered = refuting ? sent.filter(({ id }) => byId.has(id)) : sent;
+  const unanswered = refuting ? sent.filter(({ id }) => !byId.has(id)) : [];
+  const isRefuted = ({ id }) => byId.get(id)?.verdict === 'refuted';
+  return {
+    uncovered,
+    refuted: answered.filter(isRefuted).map((finding) => withReason(finding, byId.get(finding.id))),
+    unrefuted: [...unanswered, ...pastCut].map((finding) => ({ ...finding, blocking: false })),
+    attempts: 0,
+    lessons: [],
+    stopReason: null,
+    survivors: answered.filter((finding) => !isRefuted(finding)),
+  };
+}
+
+// What became of each finding of a settled round, in plain words. A refuted finding was not a real problem; a survivor
+// whose lens a kept fix answered was fixed (a fix group is one lens's survivors); every other finding was left as is,
+// since the fix loop is only given survivors. keptLenses: the lenses whose fix group a kept fix answered. The gate's
+// open-doubt check and the stage's return to the session both read this one rule.
+function findingOutcomes({ survivors = [], refuted = [], unrefuted = [] }, keptLenses = []) {
+  const kept = new Set(keptLenses);
+  // The title is the gist a lens gives with each new finding; older returns carry none, so it is left out then.
+  const outcomeOf = ({ id, title, claim, where }, outcome) => ({ id, ...(typeof title === 'string' ? { title } : {}), claim, where, outcome });
+  return [
+    ...survivors.map((finding) => outcomeOf(finding, kept.has(lensOfFinding(finding)) ? 'fixed' : 'left as is')),
+    ...refuted.map((finding) => outcomeOf(finding, 'not a real problem')),
+    ...unrefuted.map((finding) => outcomeOf(finding, 'left as is')),
+  ];
+}
+
+// The report's one call: rank, then settle over the verdicts the tap recorded.
+function mergeLensReturns(returns, config, verdicts = []) {
+  return settleLensRound(rankLensReturns(returns, config), verdicts);
+}
+
+// Helpers for the mistake check: compare approaches and findings across attempts. No imports, no Node APIs.
+const normalizeApproach = (approach) => String(approach ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+// The file part of a finding's where: drops a trailing :line or :line-line suffix.
+const fileOfWhere = (where) => where.replace(/:\d+(-\d+)?$/, "");
+// The identity of a mistake: its rule, the file it is in and the mistake name, so line moves do not change it.
+const mistakeKey = (finding, mistake) => JSON.stringify([finding.rule, fileOfWhere(finding.where), mistake]);
+
 // Limits shared by the workflow stages and the progress view.
 // No imports, no Node APIs. The export sits alone at the start of a line so a bundler can inline this file by stripping `export `.
 
@@ -1670,8 +1992,16 @@ const DEFAULT_EXPLORATIONS = [{ name: 'main' }];
 // A label has no attempt slot: its round slot carries the attempt, so a re-run reads as a new round.
 const ROUND = 1;
 
+// The design critique of one exploration: the row's lenses (the six passes) read the build, each named for the exploration so its key is its own.
+async function critique(exploration, built) {
+  const config = wiredLensConfig(LENSES, 'design-build');
+  const lenses = LENSES.rows.find((row) => row.stage === 'design-build').lenses.map((lens) => ({ ...lens, name: `${exploration.name}-${lens.name}` }));
+  return lensAttack({ stage: 'design-build', attempt: args.attempt, ...config, lenses, corpus: built.files_changed ?? [], subject: built, schema: LENS_SCHEMA });
+}
+
 async function runPipeline(exploration) {
   const results = [];
+  let critiqued;
   // An answer at G:iterate routes this exploration back to the stage it names; earlier stages keep their results.
   const routed = args.routeBack?.exploration === exploration.name;
   // The other explorations are untouched: a route-back starts none of their stages.
@@ -1687,9 +2017,11 @@ async function runPipeline(exploration) {
     phase(step.stage);
     const pbKey = buildKey({ stage: step.stage, role: step.role, item: exploration.name, round: ROUND, attempt: args.attempt });
     const label = buildLabel({ stage: step.stage, phase: null, role: step.role, item: exploration.name, round: args.attempt });
-    results.push(await pbAgent(designPrompt(step, exploration, pbKey), { agentType: step.agentType, label, schema: pinnedKey(DESIGN_RESULT_SCHEMA, pbKey) }));
+    const result = await pbAgent(designPrompt(step, exploration, pbKey), { agentType: step.agentType, label, schema: pinnedKey(DESIGN_RESULT_SCHEMA, pbKey) });
+    results.push(result);
+    if (step.stage === 'design-build') critiqued = await critique(exploration, result);
   }
-  return { exploration: exploration.name, results };
+  return { exploration: exploration.name, results, ...(critiqued === undefined ? {} : { critique: critiqued }) };
 }
 
 const explorations = await Promise.all((args.explorations ?? DEFAULT_EXPLORATIONS).map(runPipeline));

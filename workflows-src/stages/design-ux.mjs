@@ -3,11 +3,14 @@ export const meta = { name: 'design-ux', description: 'Internal stage, started b
 // pb-inline-module shared-node/step-recovery.mjs
 // pb-inline-module shared-node/keys.mjs
 // pb-inline-module shared-node/labels.mjs
+// pb-inline-module shared-node/lens-merge.mjs
+// pb-inline-module shared-node/mistake-check.mjs
 // pb-inline-module shared-node/limits.mjs
 // pb-inline-module shared-node/shell-word.mjs
 // pb-inline-module shared-node/spent-line.mjs
 // pb-inline RUNNER_SCHEMA contracts/schemas/runner-result.schema.json
 // pb-inline LENSES contracts/lenses.json
+// pb-inline LENS_SCHEMA contracts/schemas/lens-result.schema.json
 
 const missing = missingArgument();
 if (missing !== null) return missing;
@@ -52,8 +55,16 @@ const DEFAULT_EXPLORATIONS = [{ name: 'main' }];
 // A label has no attempt slot: its round slot carries the attempt, so a re-run reads as a new round.
 const ROUND = 1;
 
+// The design critique of one exploration: the row's lenses (the six passes) read the build, each named for the exploration so its key is its own.
+async function critique(exploration, built) {
+  const config = wiredLensConfig(LENSES, 'design-build');
+  const lenses = LENSES.rows.find((row) => row.stage === 'design-build').lenses.map((lens) => ({ ...lens, name: `${exploration.name}-${lens.name}` }));
+  return lensAttack({ stage: 'design-build', attempt: args.attempt, ...config, lenses, corpus: built.files_changed ?? [], subject: built, schema: LENS_SCHEMA });
+}
+
 async function runPipeline(exploration) {
   const results = [];
+  let critiqued;
   // An answer at G:iterate routes this exploration back to the stage it names; earlier stages keep their results.
   const routed = args.routeBack?.exploration === exploration.name;
   // The other explorations are untouched: a route-back starts none of their stages.
@@ -69,9 +80,11 @@ async function runPipeline(exploration) {
     phase(step.stage);
     const pbKey = buildKey({ stage: step.stage, role: step.role, item: exploration.name, round: ROUND, attempt: args.attempt });
     const label = buildLabel({ stage: step.stage, phase: null, role: step.role, item: exploration.name, round: args.attempt });
-    results.push(await pbAgent(designPrompt(step, exploration, pbKey), { agentType: step.agentType, label, schema: pinnedKey(DESIGN_RESULT_SCHEMA, pbKey) }));
+    const result = await pbAgent(designPrompt(step, exploration, pbKey), { agentType: step.agentType, label, schema: pinnedKey(DESIGN_RESULT_SCHEMA, pbKey) });
+    results.push(result);
+    if (step.stage === 'design-build') critiqued = await critique(exploration, result);
   }
-  return { exploration: exploration.name, results };
+  return { exploration: exploration.name, results, ...(critiqued === undefined ? {} : { critique: critiqued }) };
 }
 
 const explorations = await Promise.all((args.explorations ?? DEFAULT_EXPLORATIONS).map(runPipeline));
