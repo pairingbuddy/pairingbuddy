@@ -1,6 +1,23 @@
 // Pure assertion helpers for the S8 smoke: many design explorations, one pipeline each.
 
+import { parseArgs } from "node:util";
+
+import { REPO_ROOT, clampBudget } from "./claude-run.mjs";
+
+export const S8_BUDGET_USD = 6;
+
 const PIPELINE_STAGES = ["design-domain", "design-build", "design-gallery"];
+
+export function parseOptions(argv) {
+  const { values } = parseArgs({ args: argv, options: { "budget-usd": { type: "string" }, "record-dir": { type: "string" }, "plugin-dir": { type: "string" } } });
+  return { budgetUsd: clampBudget(values["budget-usd"], S8_BUDGET_USD), recordDir: values["record-dir"], pluginDir: values["plugin-dir"] ?? REPO_ROOT };
+}
+
+export function assertSpendWithinCap({ spent, total }) {
+  if (spent > total) {
+    throw new Error(`S8 spent $${spent.toFixed(4)}, over the $${total} cap`);
+  }
+}
 
 export function assertOnePipelinePerExploration({ explorations, runs }) {
   const pipelines = new Set(runs.map((run) => run.exploration)).size;
