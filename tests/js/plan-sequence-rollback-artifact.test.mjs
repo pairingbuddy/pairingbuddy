@@ -16,7 +16,7 @@ const CONFIG_PATH = ".pairingbuddy/plan/plan-config.json";
 const keyOf = (role, stage = STAGE) => buildKey({ stage, role, item: "g1", round: fixAttemptRound(1), attempt: ATTEMPT });
 
 // A plan-sequence repo with the plan MD written, a fix and a course-checker artifact in place, and the plan saved before the fix.
-function arrangeSavedPlan(planBytes, stage = STAGE) {
+function arrangeSavedPlan(planBytes, stage = STAGE, save = true) {
   const repo = makeRepo({ ledger: { stage: { name: stage, status: "active", runId: "wf_1", attempt: ATTEMPT, startedAt: null } } });
   mkdirSync(join(repo.dir, "docs"), { recursive: true });
   writeFileSync(join(repo.dir, ".git", "info", "exclude"), `${PLAN_PATH}\n`, { flag: "a" });
@@ -28,8 +28,10 @@ function arrangeSavedPlan(planBytes, stage = STAGE) {
   const artifacts = join(repo.dir, ".pairingbuddy", "run", "task", "artifacts");
   writeFileSync(join(artifacts, `${fixKey}.json`), JSON.stringify({ pb_key: fixKey, ambiguity: "", commit_subject: "", files_changed: [] }));
   writeFileSync(join(artifacts, `${checkerKey}.json`), JSON.stringify({ pb_key: checkerKey, finding_id: "ordering-1", verdict: "wrong-direction", mistake: "missed-finding", what_went_wrong: "the fix moved the wrong task" }));
-  const saved = pb(repo, "plan", "save", "--config", CONFIG_PATH);
-  assert.equal(saved.code, 0, `plan save exits 0: stdout ${saved.stdout}, stderr ${saved.stderr}`);
+  if (save) {
+    const saved = pb(repo, "plan", "save", "--config", CONFIG_PATH);
+    assert.equal(saved.code, 0, `plan save exits 0: stdout ${saved.stdout}, stderr ${saved.stderr}`);
+  }
   return { repo, fixKey, artifacts };
 }
 
@@ -127,5 +129,14 @@ test("rollback-other-stage-artifact-leaves-no-plan-touched", () => {
 });
 
 test("rollback-artifact-missing-saved-plan-refused", () => {
-  assert.fail("not implemented: a plan-sequence rollback --artifact with no saved plan copy refuses and leaves the plan file and the artifact where they were");
+  const planBytes = Buffer.from("# Plan\n\n- [ ] Task 2: the fix's rewrite, never saved before\n", "utf8");
+  const { repo, fixKey, artifacts } = arrangeSavedPlan(Buffer.from("# Plan\n", "utf8"), STAGE, false);
+  writeFileSync(join(repo.dir, PLAN_PATH), planBytes);
+
+  const result = pb(repo, "rollback", "--artifact", "--from", fixKey);
+
+  assert.notEqual(result.code, 0, `rollback refuses with a nonzero exit: stdout ${result.stdout}, stderr ${result.stderr}`);
+  assert.match(`${result.stdout}${result.stderr}`, /saved plan|plan save|no saved/i, "the refusal says there is no saved plan copy");
+  assert.deepEqual(readFileSync(join(repo.dir, PLAN_PATH)), planBytes, "the plan file is left as it stood");
+  assert.equal(existsSync(join(artifacts, `${fixKey}.json`)), true, "the fix artifact is not set aside");
 });
