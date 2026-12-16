@@ -635,15 +635,14 @@ describe("needs-human output", () => {
 
     const { question } = gateEval(repo);
 
-    assert.equal(question.question, "Is the task done?");
+    assert.equal(question.question, "Goal: Task 26.\nIs the task done?");
     assert.equal(question.header, "Task done");
     assert.deepEqual(question.options.map(({ label }) => label), ANSWERS);
     assert.equal(question.multiSelect, false);
   });
 
   test("carries the facts it asks about, read from the run, into the stored question", () => {
-    const repo = makeRepo();
-    writeFileSync(join(repo.dir, ".pairingbuddy", "task.json"), JSON.stringify({ description: "Set x to 2. It was 1." }));
+    const repo = makeRepo({ ledger: { task: "Set x to 2. It was 1." } });
     writeFileSync(join(repo.dir, ".pairingbuddy", "run", "changed.json"), JSON.stringify([{ path: "config.toml", status: "M" }]));
 
     const { question } = gateEval(repo);

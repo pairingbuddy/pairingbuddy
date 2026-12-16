@@ -12,6 +12,10 @@
     "context": {
       "type": "string",
       "description": "Optional additional context or requirements"
+    },
+    "run_id": {
+      "type": "string",
+      "description": "Set by pb run open: the run that took this task. A later run refuses a task.json that carries one"
     }
   },
   "additionalProperties": false

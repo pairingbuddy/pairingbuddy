@@ -75,16 +75,16 @@ describe("the full-suite plan", () => {
 describe("a failed run, in words", () => {
   const run = (over) => ({ runner: "js", argv: [], exitCode: 1, signal: null, timedOut: false, durationMs: 10, excerpt: "boom", excerptTruncated: false, ...over });
 
-  test("a run that timed out says so by name, with how long it ran", () => {
-    const text = failedRunsText([run({ exitCode: null, signal: "SIGKILL", timedOut: true, durationMs: 540_123 })]);
+  test("a run that timed out says so by name, with its limit and how long it ran", () => {
+    const text = failedRunsText([run({ exitCode: null, signal: "SIGKILL", timedOut: true, limitSeconds: 540, durationMs: 540_123 })]);
 
-    assert.match(text, /runner js timed out after 540s/, text);
+    assert.match(text, /runner js timed out: pb stopped it at its 540s limit \(timeout_seconds\) after 540s/, text);
   });
 
   test("a test's run names the test", () => {
-    const text = failedRunsText([run({ timedOut: true, durationMs: 9_600 })], [{ test_id: "t9", test_function: "f9", test_file: "tests/a.mjs" }]);
+    const text = failedRunsText([run({ timedOut: true, limitSeconds: 10, durationMs: 9_600 })], [{ test_id: "t9", test_function: "f9", test_file: "tests/a.mjs" }]);
 
-    assert.match(text, /test t9 \(f9 in tests\/a\.mjs\) timed out after 10s/, text);
+    assert.match(text, /test t9 \(f9 in tests\/a\.mjs\) timed out: pb stopped it at its 10s limit \(timeout_seconds\) after 10s/, text);
   });
 
   test("a failing lint run is named as the lint check it ran", () => {

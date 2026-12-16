@@ -2,10 +2,10 @@
 // `node mod-test-one.mjs mod/a.test.tsx mod/b.test.tsx ...`. That runner takes one file and a test name, so it read the
 // second file as a test name and failed with "no test named ...". pb now hands a runner one test, one test's own file, or
 // its whole run, each in a form it takes: what its selector_template says of its words, or its files_form.
-import { test } from "node:test";
+import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 
-import { TestRunRefused, filesForm, fullSuitePlans, ownFilePlan, runPlan, selectedPlans } from "../../shared-node/test-run.mjs";
+import { TestRunRefused, failedRunsText, filesForm, fullSuitePlans, ownFilePlan, passBudget, runPlan, runPlans, selectedPlans, settledRuns } from "../../shared-node/test-run.mjs";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -79,4 +79,126 @@ test("a monorepo's runners each get their own form", () => {
   assert.deepEqual(ownFile(cfg, "api", "services/api/tests/test_a.py"), ["uv", "run", "pytest", "services/api/tests/test_a.py", "-m", "not slow"]);
   assert.deepEqual(ownFile(cfg, "e2e", "e2e/a.spec.ts"), ["npx", "playwright", "test", "e2e/a.spec.ts"]);
   assert.deepEqual(ownFile(cfg, "tool", "tools/a_test.sh"), ["scripts/test-one.sh", "tools/a_test.sh"], "a file-and-name script gets its one file");
+});
+
+// A runner whose files or tests run one at a time once gave each its own limit, so a pass could run files x 900s. The runs
+// of one runner in one pass share its timeout_seconds: the pass is bounded by it, as a whole run of the runner is.
+describe("the runs of one runner in one pass share its limit", () => {
+  const plan = (runnerId, file, timeoutMs = 10_000) => ({ runner: runnerId, argv: ["run", file], failureCodes: [1], timeoutMs });
+  // A run that takes `takes` ms, or is stopped at the limit it was given.
+  const fakeRun = (takes) => {
+    const given = [];
+    const run = async (p) => {
+      given.push(p.timeoutMs);
+      const timedOut = p.timeoutMs < takes;
+      return { runner: p.runner, argv: p.argv, exitCode: timedOut ? null : 0, signal: timedOut ? "SIGKILL" : null, timedOut, limitSeconds: (p.sharedLimitMs ?? p.timeoutMs) / 1000, ...(p.sharedRuns === undefined ? {} : { sharedRuns: p.sharedRuns }), durationMs: Math.min(takes, p.timeoutMs), excerpt: "" };
+    };
+    return { run, given };
+  };
+
+  test("each run gets what the runs before it left, and the one that reaches the limit is stopped there", async () => {
+    const { run, given } = fakeRun(4000);
+
+    const runs = await runPlans([plan("x", "a"), plan("x", "b"), plan("x", "c")], "/", run);
+
+    assert.deepEqual(given, [10_000, 6000, 2000]);
+    assert.deepEqual(runs.map((r) => r.timedOut), [false, false, true]);
+    assert.equal(runs[2].limitSeconds, 10);
+    assert.match(failedRunsText(runs), /^runner x timed out: pb stopped it at its 10s limit \(timeout_seconds\), shared by the 3 runs of its runner in this pass, after 2s/);
+  });
+
+  test("a run with nothing left is not started, and reads as timed out like any run stopped at its limit", async () => {
+    const { run, given } = fakeRun(6000);
+
+    const runs = await runPlans([plan("x", "a"), plan("x", "b"), plan("x", "c")], "/", run);
+
+    assert.deepEqual(given, [10_000, 4000]);
+    assert.deepEqual(runs[2], { runner: "x", argv: ["run", "c"], exitCode: null, signal: null, timedOut: true, notStarted: true, limitSeconds: 10, sharedRuns: 3, durationMs: 0, excerpt: "", excerptTruncated: false });
+    assert.match(failedRunsText([runs[2]]), /runner x timed out: pb did not start it: the 3 runs of its runner in this pass share its 10s limit \(timeout_seconds\), and the runs before it used it up/);
+  });
+
+  test("runs of different runners, a runner's single run, and each lint command keep their own limit", async () => {
+    const { run, given } = fakeRun(4000);
+    const lint = (command) => ({ runner: "lint", argv: [command], failureCodes: [1], timeoutMs: 10_000 });
+
+    const runs = await runPlans([plan("x", "a"), plan("y", "b"), lint("ruff"), lint("eslint")], "/", run);
+
+    assert.deepEqual(given, [10_000, 10_000, 10_000, 10_000]);
+    assert.ok(runs.every((r) => r.sharedRuns === undefined));
+  });
+
+  // Every place a timed-out run is kept and told again (a unit's record, a ledger's full run) keeps how its limit was shared.
+  test("a kept record of a run past the shared limit still says the limit was shared, or that the run never started", async () => {
+    const { failingOf, failingText } = await import("../../shared-node/unit-end.mjs");
+    const { failingRuns } = await import("../../shared-node/test-run.mjs");
+    const shared = { runner: "x", argv: [], exitCode: null, timedOut: true, limitSeconds: 10, sharedRuns: 3, durationMs: 2000, excerpt: "" };
+    const unstarted = { ...shared, notStarted: true, durationMs: 0 };
+
+    for (const kept of [failingOf({ runs: [shared, unstarted] }), failingRuns([shared, unstarted])]) {
+      const text = failingText(kept);
+      assert.match(text, /shared by the 3 runs of its runner in this pass/);
+      assert.match(text, /pb did not start it/);
+    }
+  });
+
+  // A run again in the pass (a failing check's rerun, a test's own file when its run alone cannot be read) once got the
+  // runner's whole limit, so one pass could still run twice its timeout_seconds.
+  test("a run again in the pass gets what the runs before it left of its runner's limit", async () => {
+    const { run, given } = fakeRun(4000);
+    const pass = passBudget([plan("x", "a")], "/", run);
+
+    await pass.first(plan("x", "a"));
+    const again = await pass.again(plan("x", "a"));
+
+    assert.deepEqual(given, [10_000, 6000]);
+    assert.equal(again.sharedRuns, 2);
+    assert.equal(again.limitSeconds, 10);
+  });
+
+  test("a run again with nothing left of its runner's limit is not started, and reads as timed out", async () => {
+    const { run, given } = fakeRun(12_000);
+    const pass = passBudget([plan("x", "a")], "/", run);
+
+    await pass.first(plan("x", "a"));
+    const again = await pass.again(plan("x", "a"));
+
+    assert.deepEqual(given, [10_000]);
+    assert.deepEqual(again, { runner: "x", argv: ["run", "a"], exitCode: null, signal: null, timedOut: true, notStarted: true, limitSeconds: 10, sharedRuns: 2, durationMs: 0, excerpt: "", excerptTruncated: false });
+  });
+
+  test("a lint command run again keeps a limit of its own", async () => {
+    const { run, given } = fakeRun(4000);
+    const lint = { runner: "lint", argv: ["ruff"], failureCodes: [1], timeoutMs: 10_000 };
+    const pass = passBudget([lint], "/", run);
+
+    await pass.first(lint);
+    await pass.again(lint);
+
+    assert.deepEqual(given, [10_000, 10_000]);
+  });
+
+  // pb test --full, a build step's check of the tests outside its own: a failing check runs once more before pb believes it.
+  test("a failing check's rerun gets what its pass left of the runner's limit", async () => {
+    const given = [];
+    const run = async (p) => {
+      given.push(p.timeoutMs);
+      return { runner: p.runner, argv: p.argv, exitCode: given.length === 1 ? 1 : 0, timedOut: false, durationMs: 4000, excerpt: "", failures: given.length === 1 ? ["✖ a"] : [] };
+    };
+
+    const runs = await settledRuns([plan("x", "a")], "/", run);
+
+    assert.deepEqual(given, [10_000, 6000]);
+    assert.deepEqual(runs[0].flaky, ["✖ a"]);
+  });
+
+  // The wiring: a real second run is stopped at what the first left of the shared limit.
+  test("a real pass of two runs stops the second at the limit the two share", async () => {
+    const sleeper = { runner: "x", argv: [process.execPath, "-e", "setTimeout(()=>{},400)"], failureCodes: [1], timeoutMs: 600 };
+
+    const runs = await runPlans([sleeper, sleeper], process.cwd());
+
+    assert.equal(runs[1].timedOut, true, "the second run cannot fit in what the first left");
+    assert.equal(runs[1].limitSeconds, 0.6);
+    assert.equal(runs[1].sharedRuns, 2);
+  });
 });

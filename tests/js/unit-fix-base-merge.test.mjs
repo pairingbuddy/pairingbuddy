@@ -28,6 +28,8 @@ const onMain = (repo, content) => {
   return sha;
 };
 const outputOf = (result) => result.stderr + result.stdout;
+// A chore needs no runner that selects one test, which the fixture's runner cannot: its code run then opens.
+const openableAsChore = (unitFile) => writeFileSync(unitFile, JSON.stringify({ ...JSON.parse(readFileSync(unitFile, "utf8")), type: "chore" }));
 
 // recordedBase "pr-head" keeps the PR head as baseSha; "merge" names the earlier base merge itself, as an older pb wrote it.
 // publishRun opens the unit's publish run before the base moves again, as the Stop hook does once the unit's task ended.
@@ -121,6 +123,41 @@ describe("a fix unit that merged its base before", () => {
     const unit = JSON.parse(readFileSync(unitFile, "utf8"));
     assert.equal(unit.fixBase, newBase);
     assert.deepEqual(unit.commits.slice(0, 2), [placeholder, done]);
+  });
+
+  test("the code run that mends the merge's conflicts starts, and once its base is in it is not named again", () => {
+    const { repo, run, unitFile, newBase } = unitWithUnrecordedBaseMerge({ recordedBase: "merge" });
+    assert.equal(run("unit", "rebase").code, 0);
+    openableAsChore(unitFile);
+    writeFileSync(join(repo.dir, ".pairingbuddy", "task.json"), JSON.stringify({ description: "Mend 2: resolve the conflicts" }));
+
+    const opened = run("run", "open", "--kind", "code");
+
+    assert.equal(opened.code, 0, outputOf(opened));
+    assert.ok(existsSync(join(repo.dir, ".pairingbuddy", "run", "task", "ledger.json")), "the mend run stands");
+    assert.match(pbJson(run("status", "--action").stdout).action, /inside this run/);
+    write(repo, "shared.txt", "pr, main one and main two\n", "Resolve the base merge's conflicts");
+    assert.equal(run("unit", "status").code, 0);
+    assert.equal(JSON.parse(readFileSync(unitFile, "utf8")).fixBase, newBase);
+    const action = pbJson(run("status", "--action").stdout).action;
+    assert.ok(!/unit status|inside this run/.test(action), action);
+  });
+
+  test("a code run with nothing of its own on a fix unit whose base is in is not sent to pb unit status", () => {
+    const { repo, run, unitFile } = unitWithUnrecordedBaseMerge({ recordedBase: "merge" });
+    try {
+      git(repo, "merge", "-q", "--no-edit", "origin/main");
+    } catch {
+      write(repo, "shared.txt", "pr, main one and main two\n", "Merge origin/main, resolved");
+    }
+    assert.equal(run("unit", "status").code, 0);
+    openableAsChore(unitFile);
+    writeFileSync(join(repo.dir, ".pairingbuddy", "task.json"), JSON.stringify({ description: "next" }));
+
+    assert.equal(run("run", "open", "--kind", "code").code, 0);
+    const action = pbJson(run("status", "--action").stdout).action;
+
+    assert.ok(!/unit status/.test(action), action);
   });
 
   test("with its publish run open, the conflicting base is taken in, pb ends that run itself and hands out the resolving task", () => {

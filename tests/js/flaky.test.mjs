@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { flakyRows, settleFlaky } from "../../shared-node/flaky.mjs";
+import { flakyRows, runsAgain, settleFlaky } from "../../shared-node/flaky.mjs";
 
 const run = (exitCode, failures, extra = {}) => ({ runner: "node", argv: ["node", "--test", "tests"], exitCode, timedOut: false, ...(failures === undefined ? {} : { failures }), ...extra });
 
@@ -47,9 +47,28 @@ test("a check that timed out and then passed is flaky by its runner", () => {
   assert.deepEqual(settled.flaky, ["runner node timed out"]);
 });
 
+// A rerun draws from what its pass left of the runner's limit, so it can be stopped, or never start, for want of time: it
+// then says nothing of the tests, and the first run's failures stand.
+test("a rerun stopped at its limit, or never started, leaves the first run's failures standing", () => {
+  for (const rerun of [{ ...run(null), timedOut: true, durationMs: 300 }, { ...run(null), timedOut: true, notStarted: true, limitSeconds: 10, sharedRuns: 2, durationMs: 0 }]) {
+    const settled = settleFlaky(run(1, ["✖ a"]), rerun);
+    assert.equal(settled.exitCode, 1);
+    assert.deepEqual(settled.failures, ["✖ a"]);
+    assert.equal(settled.flaky, undefined);
+    assert.deepEqual(settled.rerun, rerun, "the record keeps what became of the rerun");
+  }
+});
+
 test("the flaky rows of a record, per runner, for the report and the gate", () => {
   const record = { runs: [{ ...run(0), flaky: ["✖ a"] }, run(0), { ...run(1, ["✖ c"]), runner: "pytest", flaky: ["FAILED t.py::x"] }] };
   assert.deepEqual(flakyRows(record), [{ runner: "node", tests: ["✖ a"] }, { runner: "pytest", tests: ["FAILED t.py::x"] }]);
   assert.deepEqual(flakyRows({ runs: [run(0)] }), []);
   assert.deepEqual(flakyRows(undefined), []);
+});
+
+// A run stopped at its limit is not run again: a hang hangs again, and a second run doubled the wait (2026-12-16).
+test("only a failing run that finished runs again: a pass, and a run stopped at its limit, do not", () => {
+  assert.equal(runsAgain(run(1, ["✖ older"])), true);
+  assert.equal(runsAgain(run(0)), false);
+  assert.equal(runsAgain({ ...run(null), timedOut: true }), false);
 });

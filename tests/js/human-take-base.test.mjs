@@ -28,9 +28,8 @@ test("conflicts a take-in left marked are mended inside a code run whose task ha
   assert.equal(mendsInRun({ run: codeRun(), marked: ["x.txt"] }), true);
 });
 
-test("no mend in the run with nothing marked, no task commit, a stage running, or another kind of run", () => {
+test("no mend in the run with nothing marked, a stage running, or another kind of run", () => {
   assert.equal(mendsInRun({ run: codeRun(), marked: [] }), false);
-  assert.equal(mendsInRun({ run: codeRun({ commits: 0 }), marked: ["x.txt"] }), false);
   assert.equal(mendsInRun({ run: codeRun({ stageActive: true }), marked: ["x.txt"] }), false);
   assert.equal(mendsInRun({ run: codeRun({ kind: "publish" }), marked: ["x.txt"] }), false);
   assert.equal(mendsInRun({ run: null, marked: ["x.txt"] }), false);

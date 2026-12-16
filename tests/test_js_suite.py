@@ -15,8 +15,11 @@ from tests.js_suite import (
     JS_PARTS,
     JS_SLOW_FILES,
     JS_TEST_FILES,
+    LEFTOVER_TOKEN_ENV,
+    environ_carries,
     js_job_weight,
     js_jobs,
+    pids_carrying,
     run_js_pool,
     run_node_tests,
 )
@@ -265,6 +268,64 @@ def test_hanging_file_times_out_with_output_and_leaves_no_process(tmp_path, monk
     assert [_wait_until_gone(pid) for pid in pids] == [True, True], (
         f"processes {pids} survived the timeout"
     )
+
+
+# A test file that leaves a process running (seen: node setInterval children of
+# tests/js/pb-test.test.mjs alive after suite runs) fails, and the process is stopped.
+# Every process the file starts carries the job's token, whatever group it set up.
+def test_ps_with_the_environment_reads_the_pids_that_carry_the_token():
+    text = "\n".join(
+        [
+            f"  30 node -e setInterval(()=>{{}},1000) HOME=/x {LEFTOVER_TOKEN_ENV}=tok-a TERM=x",
+            f"  31 node child.js {LEFTOVER_TOKEN_ENV}=tok-b",
+            f"  32 grep X{LEFTOVER_TOKEN_ENV}=tok-a",
+            f"  33 node {LEFTOVER_TOKEN_ENV}=tok-ab",
+            "  34 /bin/sleep 5",
+            "not a row",
+        ]
+    )
+
+    # macOS prints the environment after the command: what comes before the token is shown.
+    assert pids_carrying(text, "tok-a") == [(30, "node -e setInterval(()=>{},1000) HOME=/x")]
+
+
+def test_a_linux_environ_file_carries_the_token_only_as_its_whole_value():
+    environ = f"HOME=/x\0{LEFTOVER_TOKEN_ENV}=tok-a\0TERM=x\0".encode()
+
+    assert environ_carries(environ, "tok-a") is True
+    assert environ_carries(environ, "tok") is False
+    assert environ_carries(b"HOME=/x\0", "tok-a") is False
+
+
+def test_a_file_that_leaves_a_process_running_fails_and_the_process_is_stopped(
+    tmp_path, monkeypatch
+):
+    pid_file = tmp_path / "left.pid"
+    monkeypatch.setenv("LEFT_PID_FILE", str(pid_file))
+    leaking_file = f"{FIXTURES}/leaves_child.test.mjs"
+    pid = None
+
+    try:
+        result = run_node_tests([leaking_file], cwd=REPO_ROOT)
+        pid = int(pid_file.read_text())
+        gone = _wait_until_gone(pid, seconds=1.0)
+    finally:
+        if pid is not None:
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(pid, 9)
+
+    output = _output(result)
+    assert leaking_file not in JS_TEST_FILES, "fixture must stay outside the literal list"
+    assert result.returncode != 0, f"a file that leaves a process must fail:\n{output}"
+    assert f"left 1 process running: {pid} " in output, output
+    assert gone, f"process {pid} the file left was not stopped"
+
+
+def test_a_file_that_leaves_nothing_running_passes_as_before():
+    result = run_node_tests([f"{FIXTURES}/passes.test.mjs"], cwd=REPO_ROOT)
+
+    assert result.returncode == 0, _output(result)
+    assert "left" not in result.stderr
 
 
 # The slow tier (human, 2026-12-13): whole-run tests run on the full suite (PB_SLOW=1,

@@ -110,6 +110,21 @@ test("a next unit that depends on nothing parked branches from the base", () => 
   assert.equal(readUnitRecord(repo).stackedOn, undefined);
 });
 
+// Tracer letters say the order a feature's slices build in (T1a, then T1b): a unit opening on the base after a parked,
+// unpublished earlier letter with no Depends on line gets a notice at the start, not a conflict at merge.
+test("a unit after a parked earlier letter of its tracer with no Depends on line opens on the base with a notice", () => {
+  const plan = ["# Plan", "", "## Tasks", "", "### T1a: Data", "", "#### PR: Export", "", "- [x] **Task A**", "", "  Add the export.", "",
+    "### T1b: Data", "", "#### PR: Import", "", "- [ ] **Task B**", "", "  Add the import.", ""].join("\n");
+  const { repo } = waitingAtPublish(plan);
+  park(repo);
+
+  const opened = json(pb(repo, "unit", "open", "--type", "chore", "--slug", "import", "--plan", PLAN_PATH));
+
+  assert.equal(opened.base, "main");
+  assert.equal(opened.notices?.length, 1, JSON.stringify(opened));
+  assert.match(opened.notices[0], /unit "Import" \(T1b\) follows "Export" \(T1a\).*Depends on: Export/);
+});
+
 test("the human approves a parked unit from outside the session; pb takes it up at the next task boundary and publishes it", () => {
   const { repo, branch } = waitingAtPublish();
   const exportId = park(repo);

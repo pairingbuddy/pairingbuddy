@@ -6,15 +6,21 @@
 
 const failedRun = ({ exitCode, timedOut }) => exitCode !== 0 || timedOut === true;
 
+// Whether a run is run once more before pb believes it: one that failed and finished. A run stopped at its limit is not:
+// a hang hangs again, and a second run doubled the wait (2026-12-16).
+export const runsAgain = (run) => failedRun(run) && run.timedOut !== true;
+
 // What a failing run names: its failure lines, or its runner when it names none (it timed out, or its output is not read).
 const named = (run) => ((run.failures ?? []).length > 0 ? run.failures : run.timedOut ? [`runner ${run.runner} timed out`] : []);
 
 // first: a failing run; again: the same plan run once more on the same tree. Returns the run that stands: again's, with
 // only the failures both runs share, and flaky listing the ones only one of them had. A check that named no failing test
 // both times stays as again ran: pb cannot tell which test flips. A check whose failures all flipped stands as passed,
-// with firstExitCode keeping what the run that failed said.
+// with firstExitCode keeping what the run that failed said. A rerun stopped at its limit, or never started for want of
+// what its pass left of it (passBudget), says nothing of the tests: first stands, with rerun keeping what became of it.
 export function settleFlaky(first, again) {
   if (!failedRun(first)) return first;
+  if (again.timedOut === true) return { ...first, rerun: again };
   const before = named(first);
   if (!failedRun(again)) return before.length === 0 ? again : { ...again, flaky: before, firstExitCode: first.exitCode };
   const after = named(again);

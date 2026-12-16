@@ -8,7 +8,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { isLongVerb } from "../../shared-node/long-job.mjs";
@@ -133,8 +133,26 @@ test("a pb unit status caller whose whole process tree is ended leaves its suite
 
 // ---------- a runner pb stops at its limit ----------
 
-test("the default runner limit fits a suite that takes ten minutes and more", () => {
-  assert.ok(DEFAULT_TIMEOUT_SECONDS >= 1800, `default ${DEFAULT_TIMEOUT_SECONDS}s`);
+// 540s cut off a ten-minute suite (2026-12-12); 1800s let a hung node runner go 23 minutes (2026-12-16).
+test("the default runner limit fits a ten-minute suite and stops a hang within fifteen minutes", () => {
+  assert.ok(DEFAULT_TIMEOUT_SECONDS >= 600 && DEFAULT_TIMEOUT_SECONDS <= 900, `default ${DEFAULT_TIMEOUT_SECONDS}s`);
+});
+
+// Every place that tells a human or an agent the default says the one the code uses.
+test("the test-config schema and every agent that shows timeout_seconds name the default the code uses, and that it is shared", () => {
+  const schema = JSON.parse(readFileSync(join(ROOT, "contracts", "schemas", "test-config.schema.json"), "utf8"));
+  const said = [["the schema", schema.properties.runners.additionalProperties.properties.timeout_seconds.description]];
+  for (const file of readdirSync(join(ROOT, "agents")).filter((name) => name.endsWith(".md"))) {
+    const line = readFileSync(join(ROOT, "agents", file), "utf8").split("\n").find((text) => text.includes('"timeout_seconds"'));
+    if (line !== undefined) said.push([file, line]);
+  }
+  assert.ok(said.length > 1, "agents show timeout_seconds");
+  for (const [where, text] of said) {
+    const defaults = [...text.matchAll(/default (\d+)/gi)].map(([, n]) => Number(n));
+    assert.deepEqual(defaults, [DEFAULT_TIMEOUT_SECONDS], `${where}: ${text}`);
+    assert.match(text, /whole process tree/, `${where}: ${text}`);
+    assert.match(text, /runs in one pass share/, `${where} says a runner's runs in one pass share the limit: ${text}`);
+  }
 });
 
 test("a suite stopped at its limit after a base merge is reported as timed out, with its output kept", () => {
@@ -149,7 +167,7 @@ test("a suite stopped at its limit after a base merge is reported as timed out, 
   writeFileSync(unitFile, JSON.stringify({ ...unit, configHash: createHash("sha256").update(text).digest("hex") }, null, 2));
   const result = unitStatus(repo, 20_000);
   const said = `${result.stderr}${result.stdout}`;
-  assert.match(said, /timed out after 1 ?s/, said);
+  assert.match(said, /timed out: pb stopped it at its 1s limit \(timeout_seconds\)/, said);
   assert.doesNotMatch(said, /exit codes ,|exit codes $/m, "no empty exit code is printed");
   const kept = JSON.parse(readFileSync(unitFile, "utf8")).rebaseSuite;
   assert.equal(kept.passed, false);

@@ -15,6 +15,7 @@ import { updateLedger } from "../../shared-node/ledger.mjs";
 import { pb, pushFromSecondClone } from "./cli-repo-fixture.mjs";
 import { GATE, git, readUnitRecord } from "./publish-fixture.mjs";
 import { changeUnit, ledgerFile, planFile, publishRun, runDirOf, statusAction, taskDirOf, withPlan } from "./publishable-unit-fixture.mjs";
+import { withoutPaths } from "./path-words.mjs";
 
 const PLAN_PATH = ".pairingbuddy/plan.md";
 const PUBLISH_NAMED = /Run node \S+ publish\b/;
@@ -111,7 +112,7 @@ test("a [HUMAN] task added to the unit's plan during the publish run is the huma
 
 const failedAt = (head, { timedOut = false } = {}) => ({
   passed: false, head,
-  failing: [{ runner: "fake", exitCode: timedOut ? null : 1, timedOut, durationMs: 1000, failures: timedOut ? [] : ["tests/x.mjs::breaks"], excerpt: timedOut ? "" : "not ok 1 breaks" }],
+  failing: [{ runner: "fake", exitCode: timedOut ? null : 1, timedOut, ...(timedOut ? { limitSeconds: 900 } : {}), durationMs: 1000, failures: timedOut ? [] : ["tests/x.mjs::breaks"], excerpt: timedOut ? "" : "not ok 1 breaks" }],
 });
 
 test("a full suite that failed at HEAD after a base merge: status names plan next, which adds a task to make it pass and runs it", () => {
@@ -125,14 +126,18 @@ test("a full suite that failed at HEAD after a base merge: status names plan nex
   assert.match(plan, /tests\/x\.mjs::breaks/, "the task names what failed");
 });
 
-test("a full suite stopped at its runner's limit is a limit for the human to raise, not a task", () => {
+// A runner that hung on broken code after a base merge ran 23 minutes (2026-12-16): a suite stopped at its limit is a red
+// suite like any, and the task that mends it names the runner, its limit, and the way to raise it if it only needs longer.
+test("a full suite stopped at its runner's limit is routed like any red suite: a task names the runner and its limit", () => {
   const { repo } = idlePublishRun();
   changeUnit(repo, { rebaseSuite: failedAt(headOf(repo.dir), { timedOut: true }) });
   const action = statusAction(repo);
-  assert.match(action, /timeout_seconds/, action);
-  assert.match(action, /config propose/, action);
+  assert.match(action, /plan next/, action);
   assert.doesNotMatch(action, PUBLISH_NAMED, action);
-  assert.doesNotMatch(readFileSync(planFile(repo), "utf8"), /Mend 1/);
+  assertTaskNext(repo, /^Mend 1 in Export: the full suite fails at HEAD [0-9a-f]{7}/);
+  const plan = readFileSync(planFile(repo), "utf8");
+  assert.match(plan, /runner fake timed out: pb stopped it at its 900s limit \(timeout_seconds\)/, plan);
+  assert.match(plan, /config propose test-config\.json runners\.fake\.timeout_seconds/, plan);
 });
 
 // ---------- the base moved ----------
@@ -220,5 +225,14 @@ test("resolved conflicts need nothing more: no task, and status goes back to the
   const { repo } = markedUnit();
   writeFileSync(join(repo.dir, "same.txt"), "ours\ntheirs\n");
   git(repo, "commit", "-q", "-am", "resolve");
-  assert.doesNotMatch(statusAction(repo), /conflicts/);
+  assert.doesNotMatch(withoutPaths(statusAction(repo)), /conflicts/);
+});
+
+test("conflicts still marked come before a base that moved again: status names the task that mends them, not a take-in", () => {
+  const { repo } = markedUnit();
+  pushFromSecondClone(repo, "other.txt");
+  git(repo, "fetch", "-q", "origin");
+  const action = statusAction(repo);
+  assert.match(action, /left conflicts marked in same\.txt[\s\S]*plan next/, action);
+  assert.doesNotMatch(action, /unit status/, action);
 });

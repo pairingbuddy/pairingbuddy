@@ -15,7 +15,7 @@ import { makeRepo, pb, pbWithEnv, pushFromSecondClone, ROOT } from "./cli-repo-f
 import { FAKE_PR_URL, installGhShim } from "./gh-shim-fixture.mjs";
 import { REFUSED, evalGate, git, gitConfigPath, keepLocalThroughTap, readUnitRecord, unitFile } from "./publish-fixture.mjs";
 import {
-  CONTEXT, TASK, changeLedger, changeUnit, endedTaskUnit, ledgerFile, localRefs, makePrivateRefs, openRun, privateRefsOf, publishRun, publishUnit,
+  TASK, changeLedger, changeUnit, endedTaskUnit, ledgerFile, localRefs, makePrivateRefs, openRun, privateRefsOf, publishRun, publishUnit,
   publishableUnit, remoteRef, runDirOf, statusAction, taskDirOf, writeTaskJson,
 } from "./publishable-unit-fixture.mjs";
 import { sha256 } from "./tap-fixture.mjs";
@@ -72,13 +72,18 @@ describe("publish-run-open-happy-path", () => {
     assert.equal(repo.ledger().taskType, "publish", "never the classified type");
   });
 
+  // task.json still holds the last task the session wrote (another run's), so the publish run never reads it: its task is
+  // the unit's, and task.json then says the publish run's task, stamped with its run.
   test("stores-task-and-hashes", () => {
-    const repo = endedTaskUnit();
+    const repo = endedTaskUnit({ tasks: [{ title: "Task 3: Add the export button" }] });
 
     openPublishRun(repo);
 
     const ledger = repo.ledger();
-    assert.equal(ledger.task, `${TASK}\n\n${CONTEXT}`);
+    const branch = git(repo, "rev-parse", "--abbrev-ref", "HEAD");
+    assert.equal(ledger.task, `Publish the pull request for the unit on ${branch}\n\nIts tasks:\n- Task 3: Add the export button`);
+    assert.doesNotMatch(ledger.task, new RegExp(TASK), "never the task another run left in task.json");
+    assert.deepEqual(JSON.parse(readText(join(repo.dir, ".pairingbuddy", "task.json"))), { description: `Publish the pull request for the unit on ${branch}`, context: "Its tasks:\n- Task 3: Add the export button", run_id: ledger.runId });
     assert.equal(ledger.configHash, sha256(readText(join(repo.dir, ".pairingbuddy", "test-config.json"))));
     assert.equal(ledger.gitConfigHash, sha256(readText(gitConfigPath(repo))));
   });
@@ -91,7 +96,7 @@ describe("publish-run-open-happy-path", () => {
     openPublishRun(repo);
 
     const branch = git(repo, "rev-parse", "--abbrev-ref", "HEAD");
-    assert.equal(repo.ledger().task, `Publish the unit on ${branch}: Task 3: Add the export button; Task 4: Export as CSV`);
+    assert.equal(repo.ledger().task, `Publish the pull request for the unit on ${branch}\n\nIts tasks:\n- Task 3: Add the export button\n- Task 4: Export as CSV`);
     assert.doesNotMatch(readRun(ROOT, repo.dir).action, /stored no task/);
   });
 
@@ -265,7 +270,8 @@ describe("publish-run-action-walks-pr-draft-then-gate", () => {
 
     assert.match(action, /Start the workflow pairingbuddy:pr-draft by name/);
     const args = JSON.parse(/with the args (\{.*\})\./.exec(action)[1]);
-    assert.deepEqual(args, { attempt: 1, pluginRoot: ROOT, task: { description: `${TASK}\n\n${CONTEXT}` } });
+    assert.deepEqual(args, { attempt: 1, pluginRoot: ROOT, task: { description: repo.ledger().task } }, "the pr-draft gets the run's own task");
+    assert.match(args.task.description, /^Publish the pull request for the unit on /, "built from the unit, not the task.json another run left");
   });
 
   test("action-says-gate-eval-after-draft", () => {
