@@ -33,8 +33,23 @@ test("plan-sequence-starts-sequence-tasks", async () => {
   assert.equal(result.pbKey, pbKey, "the stage returns the pb key of sequence-tasks");
 });
 
-test("plan-sequence-parses-before-lenses", () => {
-  assert.fail("not implemented: plan-sequence-parses-before-lenses");
+test("plan-sequence-parses-before-lenses", async () => {
+  const parsed = { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true }) };
+  const answering = async (_prompt, { agentType }) => {
+    if (agentType === "pairingbuddy:lens") return { findings: [] };
+    if (agentType === "pairingbuddy:runner") return parsed;
+    return {};
+  };
+
+  const { calls } = await runScript(STAGE, { args: ARGS, agent: answering });
+
+  const types = calls.map(({ opts }) => opts.agentType);
+  const sequencerIndex = types.indexOf("pairingbuddy:sequence-tasks");
+  const parseIndex = calls.findIndex(({ opts, prompt }) => opts.agentType === "pairingbuddy:runner" && prompt.includes(" plan check "));
+  assert.notEqual(parseIndex, -1, "the CLI parse check runs through the runner");
+  assert.ok(parseIndex > sequencerIndex, "the parse check runs after sequence-tasks returns");
+  const lensIndex = types.indexOf("pairingbuddy:lens");
+  assert.ok(lensIndex === -1 || parseIndex < lensIndex, "the parse check runs before any lens agent starts");
 });
 
 test("plan-sequence-good-parse-runs-lenses", () => {
