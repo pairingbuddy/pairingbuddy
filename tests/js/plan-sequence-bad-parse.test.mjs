@@ -25,8 +25,19 @@ test("bad-parse-no-lens-runs", async () => {
   assert.deepEqual(analysts.map(({ opts }) => opts.agentType), [], "no lens, refuter or synthesizer agent is started while the parse fails");
 });
 
-test("bad-parse-sent-back-with-errors", () => {
-  assert.fail("not implemented: bad-parse-sent-back-with-errors");
+test("bad-parse-sent-back-with-errors", async () => {
+  const firstKey = "plan-sequence.sequence-tasks.-.r1.a1";
+  const answering = async (_prompt, { agentType }) => (agentType === "pairingbuddy:runner" ? BAD_PARSE : {});
+
+  const { calls } = await runScript(STAGE, { args: ARGS, agent: answering });
+
+  const sequencerCalls = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:sequence-tasks");
+  assert.ok(sequencerCalls.length >= 2, "a failed parse starts sequence-tasks again");
+  const rerun = sequencerCalls[1].prompt;
+  assert.match(rerun, /<(\w+)>\n[^<]*the plan has no tasks[^<]*\n<\/\1>/, "the parse errors are carried as data in a block");
+  const rerunKey = /Return pb_key exactly as: (\S+)/.exec(rerun)?.[1];
+  assert.ok(rerunKey, "the rerun prompt carries a pb key");
+  assert.notEqual(rerunKey, firstKey, "the rerun has a new pb key");
 });
 
 test("bad-parse-rerun-fixed-goes-to-lenses", () => {
