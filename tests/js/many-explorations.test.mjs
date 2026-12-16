@@ -83,8 +83,23 @@ test("each-exploration-runs-all-three-stages", async () => {
   assert.equal(new Set(designCalls.map(({ opts }) => pbKeyOf(opts))).size, 9, "no design agent call is shared between explorations");
 });
 
-test("explorations-run-in-parallel", () => {
-  assert.fail("not implemented: every exploration's first stage starts before any exploration's first stage returns");
+test("explorations-run-in-parallel", async () => {
+  const args = { attempt: 1, pluginRoot: PLUGIN_ROOT, task: { description: "three looks for the dashboard" }, explorations: EXPLORATIONS };
+  const inner = designStandIn();
+  const firstStartedBeforeReturn = [];
+  const startedFirstStages = new Set();
+  const agent = async (prompt, opts) => {
+    if (opts.agentType !== DESIGN_AGENTS[0]) return inner(prompt, opts);
+    startedFirstStages.add(JSON.parse(blockOf(prompt, "paths")).exploration_name);
+    // Hold this first stage back long enough for a parallel pipeline to start the others.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    firstStartedBeforeReturn.push(startedFirstStages.size);
+    return inner(prompt, opts);
+  };
+
+  await runScript(designPath(), { args, agent });
+
+  assert.deepEqual(firstStartedBeforeReturn, [3, 3, 3], "all three first stages had started when each one returned");
 });
 
 test("exploration-id-in-key-label-and-paths", () => {
