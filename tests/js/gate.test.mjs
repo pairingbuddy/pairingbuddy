@@ -1627,9 +1627,17 @@ test("sequence-tasks' Write of the plan outside plan-sequence is denied during a
     { stage: activeStage(CONFIG) },
   ));
 
-test("sequence-tasks' Write that ticks a plan box is denied during plan-sequence", () => {
-  throw new Error("not implemented: during plan-sequence a sequence-tasks Write that changes a checkbox state is still denied by the plan checkbox rule");
-});
+test("sequence-tasks' Write that ticks a plan box is denied during plan-sequence", () =>
+  withPlanRepo(
+    (repo) => {
+      const content = PLAN_TEXT.replace("- [ ] Task 1", "- [x] Task 1");
+      const sequenceTasks = asSubagent(writeCall(repo.dir, PLAN, content), "pairingbuddy:sequence-tasks");
+
+      return assertDeniedNamingWithoutWrite(repo, sequenceTasks, CHECKBOX_PATTERN);
+    },
+    () => PLAN,
+    { stage: activeStage("plan-sequence") },
+  ));
 
 test("a subagent's Write of a file other than the plan is allowed during a run", () =>
   withPlanRepo(async (repo) => {
