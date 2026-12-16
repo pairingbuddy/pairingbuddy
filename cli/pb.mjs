@@ -126,6 +126,7 @@ export const USAGE = {
   test: "pb test [--full | --baseline]",
   checkpoint: `pb checkpoint --step ${checkpointVerbSteps().join("|")} --from <key>`,
   "plan next": "pb plan next <plan.md> [--dry-run]",
+  "plan check": "pb plan check <plan.md>",
   "question settle": "pb question settle <n> --rework | --keep",
   "question add": "pb question add [--same-as <n> | --new] --text <words>",
   "config propose": "pb config propose <test-config.json|git-config.json> <key> <value> --reason <words>",
@@ -3762,6 +3763,15 @@ function answeredAtStop(answered) {
   return `\nThe human also answered questions set aside for them: ${each}. Settle each with pb question settle <n> --keep, or --rework when the answer means work already done must change (that adds a task which runs before the human task), then run pb plan next again.`;
 }
 
+// Parses the plan sequence-tasks wrote and reports its PR groups and tasks; format problems are listed, nothing is written.
+function planCheck(args) {
+  if (args.length !== 1 || args[0].startsWith("-")) throw usageError("plan check");
+  const { text } = readPlan(args[0]);
+  const { units, problems } = parsePlan(text);
+  const parsed = units.map(({ unit, tasks }) => ({ unit, tasks: tasks.map(({ title, human }) => ({ title, human })) }));
+  return problems.length === 0 ? { ok: true, units: parsed } : { ok: false, units: parsed, problems };
+}
+
 function planNext(args) {
   const paths = args.filter((a) => !a.startsWith("-"));
   const dryRun = args.includes("--dry-run");
@@ -5891,7 +5901,7 @@ export const VERBS = {
   snapshot,
   "unit open": unitOpen, "unit fix": unitFix, "unit status": unitStatus, "unit rebase": unitRebase, "unit park": unitPark, "unit switch": unitSwitch, "human parked": humanParked, "human watch": humanWatch, "human pause": humanPause, "human resume": humanResume, "git doctor": gitDoctor, "pr lint": prLint,
   "run open": runOpen, "pr refresh": prRefresh, "gate eval": gateEval, "human approve": humanApprove, "human abandon": humanAbandon, "human reopen": humanReopen, "human cut-test": humanCutTest, "human adopt": humanAdopt, "human approve-config": humanApproveConfig, "human accept": humanAccept, "human answer": humanAnswer, "human config": humanConfig, "human leak": humanLeak, "human task": humanTask, "human allow-folder": humanAllowFolder, "human take-base": humanTakeBase, test: runTests, checkpoint,
-  "plan next": planNext, "question settle": questionSettle, "question add": questionAdd, "config propose": configPropose, checks, "final-check": finalCheck, "guidance record": guidanceRecord, "stage finish": stageFinish, "stage stop": stageStop, "stage back": stageBack, "tdd state": tddState, "tdd carry": tddCarry, "tdd recheck": tddRecheck, "tdd skip": tddSkip, "refactor state": refactorState, "spike state": spikeState, "spike write": spikeWrite, "spike setup": spikeSetup, "stage fail": stageFail, "stage release": stageRelease, "stage report": stageReport, "artifact check": artifactCheck, status, "task end": taskEnd, publish,
+  "plan next": planNext, "plan check": planCheck,"question settle": questionSettle, "question add": questionAdd, "config propose": configPropose, checks, "final-check": finalCheck, "guidance record": guidanceRecord, "stage finish": stageFinish, "stage stop": stageStop, "stage back": stageBack, "tdd state": tddState, "tdd carry": tddCarry, "tdd recheck": tddRecheck, "tdd skip": tddSkip, "refactor state": refactorState, "spike state": spikeState, "spike write": spikeWrite, "spike setup": spikeSetup, "stage fail": stageFail, "stage release": stageRelease, "stage report": stageReport, "artifact check": artifactCheck, status, "task end": taskEnd, publish,
 };
 
 // pb human pause: the human's clean stop. The running stage finishes; then no new stage starts, pb status --action says the
