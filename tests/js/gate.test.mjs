@@ -1120,7 +1120,16 @@ test("an Agent call for general-purpose is allowed in the main context and from 
     assertAllowed(await runGate(fromSubagent));
   }));
 
-test("an Agent call for general-purpose is allowed silently with no run state", () => assert.fail("placeholder: not implemented"));
+test("an Agent call for general-purpose is allowed silently with no run state", () =>
+  withRepo({ ledger: null }, async (repo) => {
+    const { agent_id, agent_type } = fixture("pretooluse-workflow-agent-bash.json");
+    const fromMain = agentCall(repo.dir, "general-purpose");
+    const fromSubagent = { ...agentCall(repo.dir, "general-purpose"), agent_id, agent_type };
+
+    assertAllowed(await runGate(fromMain));
+    assertAllowed(await runGate(fromSubagent));
+    assert.equal(existsSync(join(repo.dir, ".pairingbuddy")), false, "an allow opens nothing");
+  }));
 
 test("a project agent whose name only resembles a pairingbuddy agent is allowed", () => assert.fail("placeholder: not implemented"));
 
