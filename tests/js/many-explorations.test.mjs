@@ -8,6 +8,8 @@ import { fileURLToPath } from "node:url";
 
 import { blockOf, runScript } from "./harness.mjs";
 
+import { parseKey } from "../../shared-node/keys.mjs";
+import { parseLabel } from "../../shared-node/labels.mjs";
 import bundled from "../../shared-node/stages-contract.mjs";
 
 const SOURCE = JSON.parse(readFileSync(new URL("../../contracts/stages.json", import.meta.url), "utf8"));
@@ -102,8 +104,22 @@ test("explorations-run-in-parallel", async () => {
   assert.deepEqual(firstStartedBeforeReturn, [3, 3, 3], "all three first stages had started when each one returned");
 });
 
-test("exploration-id-in-key-label-and-paths", () => {
-  assert.fail("not implemented: each exploration's agent calls carry its exploration id in pb_key, label and the paths block (exploration_name)");
+test("exploration-id-in-key-label-and-paths", async () => {
+  const args = { attempt: 1, pluginRoot: PLUGIN_ROOT, task: { description: "three looks for the dashboard" }, explorations: EXPLORATIONS };
+
+  const { calls } = await runScript(designPath(), { args, agent: designStandIn() });
+
+  const designCalls = calls.filter(({ opts }) => DESIGN_AGENTS.includes(opts.agentType));
+  for (const { name } of EXPLORATIONS) {
+    const own = designCalls.filter(({ prompt }) => JSON.parse(blockOf(prompt, "paths")).exploration_name === name);
+    assert.equal(own.length, 3, `${name} has three design calls`);
+    for (const { opts } of own) {
+      assert.equal(parseKey(pbKeyOf(opts)).item, name, `${name}: the pb_key carries the exploration id`);
+      assert.equal(parseLabel(opts.label).item, name, `${name}: the label carries the exploration id`);
+    }
+  }
+  assert.equal(new Set(designCalls.map(({ opts }) => pbKeyOf(opts))).size, 9, "no two keys collide");
+  assert.equal(new Set(designCalls.map(({ opts }) => opts.label)).size, 9, "no two labels collide");
 });
 
 test("one-exploration-unchanged", () => {
