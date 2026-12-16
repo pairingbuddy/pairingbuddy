@@ -56,5 +56,9 @@ test("sequence-tasks-config-no-step-3", () => {
 });
 
 test("sequence-tasks-paths-mode-ambiguity", () => {
-  assert.fail("not implemented: sequence-tasks takes a <paths> block and sends an unclear type to the ambiguity field");
+  assert.match(text, /`<paths>`/, "the agent takes a <paths> block");
+  assert.ok(
+    text.split("\n").some((line) => /unclear/i.test(line) && /`ambiguity`/.test(line)),
+    "an unclear type goes to the ambiguity field",
+  );
 });

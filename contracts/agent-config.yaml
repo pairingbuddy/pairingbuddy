@@ -927,37 +927,19 @@ agents:
     color: green
     model: opus
     skills: [sequencing-tasks]
-    inputs:
-      plan_tracer_bullets:
-        schema: plan-tracer-bullets.schema.json
-        file: .pairingbuddy/plan/plan-tracer-bullets.json
-      plan_requirements:
-        schema: plan-requirements.schema.json
-        file: .pairingbuddy/plan/plan-requirements.json
-      plan_architecture:
-        schema: plan-architecture.schema.json
-        file: .pairingbuddy/plan/plan-architecture.json
-      plan_config:
-        schema: plan-config.schema.json
-        file: .pairingbuddy/plan/plan-config.json
-      human_guidance:
-        schema: human-guidance.schema.json
-        file: .pairingbuddy/human-guidance.json
-        optional: true
+    inputs: {}
     outputs:
-      plan_config:
-        schema: plan-config.schema.json
-        file: .pairingbuddy/plan/plan-config.json
+      sequence_tasks_result:
+        schema: plan-sequence-tasks-result.schema.json
+        return_only: true
     sections:
       - heading: "## Purpose"
       - heading: "## Input"
       - heading: "## Instructions"
         content: focus_warning
       - heading: "### Step 1: Read Inputs"
-        content: workflow_read_inputs
       - heading: "### Step 2: Main Work"
       - heading: "### Step 3: Output"
-        content: workflow_step3_output
       - heading: "## Output"
 
   # ---------------------------------------------------------------------------

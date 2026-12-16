@@ -63,7 +63,7 @@ const RERUN_ATTEMPT = args.attempt + 1;
 
 let { pbKey, result, parse } = await sequenceAndParse(args.attempt, null);
 
-const parseErrors = (parsed) => parsed.result.cli_output ?? '';
+const parseErrors = (parsed) => refusalWords(parsed.result);
 
 // A plan that fails the parse goes back to sequence-tasks with the parse errors, before any lens reads it.
 if (!pbOk(parse.result)) {
