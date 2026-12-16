@@ -431,7 +431,7 @@ function checkAgent({ ledger, graph, payload: { agent_id: agentId, tool_input: t
   const agent = toolInput.subagent_type;
   if (agentId !== undefined || typeof agent !== "string") return;
   const bare = agent.startsWith(PREFIX) ? agent.slice(PREFIX.length) : agent;
-  if (!pipelineAgents(PLUGIN_ROOT).has(bare)) return;
+  if (!agent.startsWith(PREFIX) && !pipelineAgents(PLUGIN_ROOT).has(bare)) return;
   throw new Denied(agentDenial(agent, ledger, graph));
 }
 
