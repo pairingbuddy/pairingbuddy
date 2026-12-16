@@ -16,7 +16,6 @@ import { REFACTOR_CODE_ROLE, REFACTOR_TESTS_ROLE, CheckpointRefused, OwnTestFile
 import { repeatAfterPass, repeatingNode } from "../shared-node/repeat.mjs";
 import { gateFacts } from "../shared-node/gate-facts.mjs";
 import { baselineFailures, excusedByBaseline, judgedRecord, runKey } from "../shared-node/baseline.mjs";
-import { runsAgain, settleFlaky } from "../shared-node/flaky.mjs";
 import { KEEP_LOCAL_LABEL, PUBLISH_LABEL, recordAnswer, GO_ON_WAIT, PUBLISH_GATE, answeredGate, carriedReviewDoubt, findingGist, isHumanApproved, reviewQueuedAtTaskEnd, triageUnfixed, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, changedConfigs, deferredAtGate, finalChecksDoubt, unitQuestionDoubts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, typePassedOn, voidPublish } from "../shared-node/gates.mjs";
 import { KINDS, LEDGER_VERSION, UNOWNED, isPublishRun, isRefreshRun, ownerAgeMs, seenRecently, LedgerRefused, LedgerShaMismatch, NoHandEdit, acceptLedger, readLedger, updateLedger, writeLedger } from "../shared-node/ledger.mjs";
 import { GitConfigRefused, baseBranch, defaultBranchOf, gitConfigPath, isBranchProtected, loadGitConfig, protectedBranches, readGitConfig, validateGitConfig } from "../shared-node/gitconf.mjs";
@@ -61,7 +60,7 @@ import { CYCLE_STEPS, SELECTOR_FIELDS, coveredBy, staleRecord } from "../shared-
 import { familyRows } from "../shared-node/standing-scenarios.mjs";
 import { FAILED_STATUS, REDO_STATUS, safetyNetStages, graphFor, withStageStatus, isStageActive, isStageUnstarted, isVoidedAttempt, loadStages, nextAttempt, runTypeOf, nextStage } from "../shared-node/stages.mjs";
 import { declaredRenames, splitId } from "../shared-node/test-renames.mjs";
-import { ConfigHashChanged, TestRunRefused, collectedNoTest, failingRuns, namesTest, ownFilePlan, cycleRun, failedRunsText, wholeRunnerPlan, isTestFileOf, ranNoTest, fullSuitePlans, timedOutText, hasSelector, lintNote, meetsStep, readTestConfig, selectorAdvice, runPlan, runPlans, runRecord, selectedPlans, testDirectoryOf, testPlan, testRows, validatedConfigHash } from "../shared-node/test-run.mjs";
+import { ConfigHashChanged, TestRunRefused, collectedNoTest, failingRuns, namesTest, ownFilePlan, cycleRun, failedRunsText, wholeRunnerPlan, isTestFileOf, ranNoTest, fullSuitePlans, timedOutText, hasSelector, lintNote, meetsStep, readTestConfig, selectorAdvice, passBudget, runPlan, runPlans, runRecord, selectedPlans, settledRuns, testDirectoryOf, testPlan, testRows, validatedConfigHash } from "../shared-node/test-run.mjs";
 import { missingLabels, missingLabelText } from "../shared-node/pr-labels.mjs";
 import { addAllowedFolder, allowedFolders, isInside, removeAllowedFolder } from "../shared-node/allowed-folders.mjs";
 import { allowLeak, leakRefusalText, outgoingFindings, pendingLeaks } from "../shared-node/leak-check.mjs";
@@ -1516,19 +1515,14 @@ async function suiteRecord(plans, root, stage) {
 }
 
 // A run of many tests (the full suite, a step's check of the tests outside its own) believes a failing check only once
-// it fails again on the same tree: each failing plan whose failure would count runs once more, and what passed the second
-// time is listed as flaky (shared-node/flaky.mjs), not counted. A green suite runs once, and so does a failure that would
-// not count anyway (counts(run) false: the baseline's, a placeholder's), so a red that changes nothing costs no rerun.
+// it fails again on the same tree: each failing plan whose failure would count runs once more, from what the pass left of
+// its runner's limit, and what passed the second time is listed as flaky (shared-node/flaky.mjs), not counted. A green
+// suite runs once, and so does a failure that would not count anyway (counts(run) false: the baseline's, a placeholder's),
+// so a red that changes nothing costs no rerun (settledRuns).
 // tolerant: a runner that cannot start is a run that says so (pb's own check judges it), not a refusal.
 async function settledSuiteRecord(plans, root, stage, counts = () => true, { tolerant = false } = {}) {
   refuseSuiteOnMarkedConflicts(root);
-  const run1 = (plan) => (tolerant ? tolerantRun(plan, root) : runPlan(plan, root));
-  const runs = await runPlans(plans, root, run1);
-  for (const [i, run] of runs.entries()) {
-    if (typeof run.cannotRun === "string") continue;
-    if (runsAgain(run) && counts(run)) runs[i] = settleFlaky(run, await run1(plans[i]));
-  }
-  return runRecord(plans, runs, stage);
+  return runRecord(plans, await settledRuns(plans, root, tolerant ? tolerantRun : runPlan, counts), stage);
 }
 
 // A full run's failure counts unless the task's baseline already had it.
@@ -2176,13 +2170,15 @@ async function cycleCheckpoint(context) {
   const plan = cyclePlan(context, config, row);
   if (step === "red" && plan !== null) assertOwnTestOnly(context, config, row, plan.paths);
   const head = headOf(root);
-  let run = await runPlan(test, root);
+  // The test's run, its own file's and its runner's whole run when pb must read them, share its runner's limit (passBudget).
+  const pass = passBudget([test], root);
+  let run = await pass.first(test);
   const none = ranNoTest(test, run, row);
   if (none !== null) {
     recordCycleRun(context, row, { ...cycleRun(run, false), head });
     throw new Refusal(`test ${id} ran no test: ${none}, so nothing was committed. Check its test_function and test_file in the tests artifact against the test as written`);
   }
-  const judged = await judgedCycleRun(context, config, row, step, test, run, head);
+  const judged = await judgedCycleRun(context, config, row, step, test, run, head, pass);
   run = judged.run ?? run;
   const passed = judged.passed ?? meetsStep(step, test, run);
   const said = step === "green" ? saidText(readReturnOf(root, key).ambiguity) : "";
@@ -2219,12 +2215,12 @@ async function cycleCheckpoint(context) {
 // - its runner cannot start at all: pb cannot judge any test, so the run stops (check-failed). A timeout is the test's.
 // Returns { run } to judge the step by in place of the first run, or { passed } to override meetsStep, with fileRun; {}
 // when the first run speaks for the test.
-async function judgedCycleRun(context, config, row, step, test, run, head) {
+// pass: the test's run's passBudget, so each further run draws from what it left of the runner's limit.
+async function judgedCycleRun(context, config, row, step, test, run, head, pass) {
   const odd = run.exitCode !== 0 && !run.timedOut && !test.failureCodes.includes(run.exitCode) && (run.failures ?? []).length === 0 && !collectedNoTest(run);
   const unnamed = step === "red" && test.failureCodes.includes(run.exitCode) && !run.timedOut && !namesTest(run, row);
   if (!odd && !unnamed) return {};
-  const plan = ownFilePlan(config, row, context.root);
-  const again = await tolerantRun(plan, context.root);
+  const again = await pass.again(ownFilePlan(config, row, context.root), tolerantRun);
   const fileRun = { argv: again.argv, exitCode: again.exitCode, timedOut: again.timedOut, excerpt: String(again.excerpt ?? again.cannotRun ?? "").slice(-1500) };
   if (typeof again.cannotRun === "string") {
     recordCycleRun(context, row, { ...cycleRun(run, false), head, fileRun });
@@ -2241,7 +2237,7 @@ async function judgedCycleRun(context, config, row, step, test, run, head) {
   recordCycleRun(context, row, { ...cycleRun(run, false), head, fileRun });
   // Only a runner that names its tests can say this test fails for the wrong reason: one that names none is taken at its
   // failing exit, and the advice says to set its reporter.
-  if (unnamed && !odd && !(await runnerNamesItsTests(context, config, row, [run, again]))) {
+  if (unnamed && !odd && !(await runnerNamesItsTests(context, config, row, [run, again], pass))) {
     note(context, `runner ${row.runner_id} never names its tests, so pb took RED for test ${row.test_id} on its failing exit (${run.exitCode}) without telling a broken test from a failing one. Set the runner's reporter in .pairingbuddy/test-config.json so a failing run names its tests (pb config propose).`);
     return { passed: true, fileRun };
   }
@@ -2249,7 +2245,7 @@ async function judgedCycleRun(context, config, row, step, test, run, head) {
 }
 
 // Whether the row's runner names its tests: from these runs, else as kept for this config, else from its whole run once.
-async function runnerNamesItsTests({ root, ledger }, config, row, runs) {
+async function runnerNamesItsTests({ root, ledger }, config, row, runs, pass) {
   const id = row.runner_id;
   const said = runs.map(runNamesTests);
   if (said.includes(true)) {
@@ -2258,7 +2254,7 @@ async function runnerNamesItsTests({ root, ledger }, config, row, runs) {
   }
   const kept = runnerNames(root, ledger.configHash, id);
   if (kept !== null) return kept;
-  const whole = await tolerantRun(wholeRunnerPlan(config, id, root), root);
+  const whole = await pass.again(wholeRunnerPlan(config, id, root), tolerantRun);
   const named = runNamesTests(whole);
   if (named === null) return true;
   keepRunnerNames(root, ledger.configHash, id, named, `its whole run (\`${whole.argv.join(" ")}\`) failed ${named ? "naming tests" : "naming none"}`);
@@ -2435,10 +2431,10 @@ async function requireClosedTestsPass(context, config, rows, key = "refactor") {
 // A test run alone that exits outside its runner's failure codes naming no test may be pb's call gone wrong, not the
 // test: the test's own file runs, and when it names the test, that run says whether it passes (live, 2026-12-05). Any
 // other run stands as it was.
-async function judgedAlone(config, row, plan, run, root) {
+async function judgedAlone(config, row, plan, run, root, pass) {
   const odd = run.exitCode !== 0 && run.exitCode !== null && !run.timedOut && !plan.failureCodes.includes(run.exitCode) && !namesTest(run, row) && !collectedNoTest(run);
   if (!odd) return run;
-  const again = await tolerantRun(ownFilePlan(config, row, root), root);
+  const again = await pass.again(ownFilePlan(config, row, root));
   if (typeof again.cannotRun === "string" || again.timedOut || !namesTest(again, row)) return run;
   const listed = again.failures ?? [];
   const failing = failedRun(again) && (listed.length === 0 || listed.some((line) => line.includes(row.test_function)));
@@ -2452,7 +2448,8 @@ async function runClosedTests(context, config, rows, key) {
   const plans = closedRows.map((row) => testPlan(config, row));
   const head = headOf(root);
   const runs = [];
-  for (const [i, run] of (await runPlans(plans, root, tolerantRun)).entries()) runs.push(await judgedAlone(config, closedRows[i], plans[i], run, root));
+  const pass = passBudget(plans, root, tolerantRun);
+  for (const [i, run] of (await runPlans(plans, root, tolerantRun, pass)).entries()) runs.push(await judgedAlone(config, closedRows[i], plans[i], run, root, pass));
   const ran = { ...runRecord(plans, runs, ledger.stage), head };
   // A runner pb cannot start says nothing of the step. A closed test that times out does: it runs alone, under what its
   // runner's runs in this pass left of their shared timeout (runPlans), so a hang there is the code's.
