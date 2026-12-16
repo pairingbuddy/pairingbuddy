@@ -95,6 +95,18 @@ test("cap-counts-parse-breaks", async () => {
   assert.equal(result.stopReason, undefined, "the return carries no stop");
 });
 
-test("cap-reached-plan-restored-to-last-kept", () => {
-  assert.fail("not implemented: at the cap the plan file holds the bytes of the last kept state, not a half-fixed one");
+test("cap-reached-plan-restored-to-last-kept", async () => {
+  const { calls } = await runScript(STAGE, { args: ARGS, agent: everyFixRejected() });
+
+  const isFix = ({ prompt, opts }) => opts.agentType === "pairingbuddy:sequence-tasks" && promptKey(prompt).includes(".fix.");
+  const isRollback = ({ prompt, opts }) => opts.agentType === "pairingbuddy:runner" && prompt.includes("rollback --artifact");
+  const lastFixIndex = calls.map(isFix).lastIndexOf(true);
+  const lastFixKey = promptKey(calls[lastFixIndex].prompt);
+  const afterLastFix = calls.slice(lastFixIndex + 1);
+  assert.ok(lastFixIndex >= 0, "fix attempts ran");
+  assert.ok(
+    afterLastFix.some((call) => isRollback(call) && call.prompt.includes(`--from ${lastFixKey}`)),
+    "the last fix attempt, the one that reaches the cap, is rolled back so the plan file returns to the bytes saved before it"
+  );
+  assert.equal(afterLastFix.filter(isFix).length, 0, "no further fix rewrites the plan after the cap");
 });
