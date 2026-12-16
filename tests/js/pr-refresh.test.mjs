@@ -369,6 +369,7 @@ test("apply-coordination-in-comment", () => {
   assert.equal(edit.bodyFile.includes(COORDINATION), false, "the PR body does not carry the coordination text");
   assert.deepEqual(comment.argv.slice(0, 4), ["pr", "comment", url, "--body-file"], "the comment names the PR and takes a body file");
   assert.equal(comment.bodyFile, COORDINATION, "the comment body is the coordination text");
+  assert.equal(JSON.parse(result.stdout).posted, `Posted as you: ${COORDINATION}`, "the result says what was posted, once it was");
 });
 
 test("apply-posts-no-internal-note", () => {
@@ -384,6 +385,7 @@ test("apply-posts-no-internal-note", () => {
 
   assert.equal(result.code, 0, `pb pr refresh exits 0, stdout ${result.stdout}, stderr ${result.stderr}`);
   assert.deepEqual(gh.calls().filter(({ argv }) => argv[0] === "pr" && argv[1] === "comment"), [], "no pr comment is posted");
+  assert.equal(JSON.parse(result.stdout).posted, undefined, "nothing is said to be posted");
 });
 
 test("apply-refuses-stale-approval", () => {

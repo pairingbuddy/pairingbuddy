@@ -1,6 +1,6 @@
 // Gates: which gate is due, why it must ask, and what counts as passing it. The policy itself is
 // recorded by the gate hook and read here from the ledger, so no caller can supply it. Node built-ins only.
-import { postableComment } from "./pr-comment.mjs";
+import { notPostedLine, postableComment, toPostLine } from "./pr-comment.mjs";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -69,7 +69,7 @@ const REFRESH_WITH_COMMENT = { label: PUBLISH_LABEL, description: "Yes, update t
 
 const optionsOf = (gate, { facts = {}, refresh = false } = {}) => {
   if (gate !== PUBLISH_GATE) return GATE_OPTIONS;
-  if (postableComment(facts.coordination) === null) return PUBLISH_OPTIONS;
+  if (postableComment(facts.coordination) === null || facts.commented === true) return PUBLISH_OPTIONS;
   return [refresh ? REFRESH_WITH_COMMENT : PUBLISH_WITH_COMMENT, ...PUBLISH_OPTIONS.slice(1)];
 };
 
@@ -252,16 +252,18 @@ function bodyRows(body, fullAt, bodyAt) {
   return summary === null ? [] : [summary, `Full description: ${bodyAt ?? fullAt}`];
 }
 
-// The comment pb would post as the human, whole on one line: what is not shown here is never posted.
+// The comment pb would post as the human, whole on one line: what is not shown here is never posted. It is not posted yet
+// when the human reads this, so it reads as what will be posted; on a pull request pb posts no comment on, as not posted.
 // A drafter's note to pb or the human is never posted; the human still sees it here, marked so.
 const oneLine = (text) => text.trim().replace(/\s+/g, " ");
 const noteRow = (text) => (typeof text === "string" && text.trim() !== "" ? [`Note from the drafter, not posted: ${oneLine(text)}`] : []);
-const commentRows = (coordination, drafterNotes) => {
+const commentRows = (coordination, drafterNotes, commented) => {
   const comment = postableComment(coordination);
-  return [...(comment !== null ? [`Comment posted on it as you: ${oneLine(comment)}`] : noteRow(coordination)), ...noteRow(drafterNotes)];
+  const row = comment === null ? noteRow(coordination) : [commented ? notPostedLine(comment) : toPostLine(comment)];
+  return [...row, ...noteRow(drafterNotes)];
 };
 
-const publishLines = ({ facts: { title, body, bodyAt, coordination, drafterNotes }, fullAt }) => [...(typeof title === "string" ? [`Pull request: ${title}`] : []), ...bodyRows(body, fullAt, bodyAt), ...commentRows(coordination, drafterNotes)];
+const publishLines = ({ facts: { title, body, bodyAt, coordination, drafterNotes, commented }, fullAt }) => [...(typeof title === "string" ? [`Pull request: ${title}`] : []), ...bodyRows(body, fullAt, bodyAt), ...commentRows(coordination, drafterNotes, commented === true)];
 
 // "it" needs the title line before it to name the pull request.
 function publishAsk(refresh, titled) {

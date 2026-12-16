@@ -51,13 +51,13 @@ Copy `base` from the unit record. Never choose it.
 
 ### Coordination
 
-Anything true only while the pull request is open does not belong in the body. Put it in the coordination text, which is posted as a comment:
+Anything true only while the pull request is open does not belong in the body. The coordination text is posted as a comment under the human's account. Draft coordination only when the human wants a comment, in their own words in the task, the guidance or a redo note. Never draft one that points reviewers at known gaps, issues or findings: those are fixed in the unit or listed in the body's Findings section, which the human already sees. Otherwise coordination is null.
+
+What the human asked for goes there, such as:
 
 - review asks
 - stacking notes and "depends on PR #n"
 - temporary states
-
-If there is none, coordination is null.
 
 Coordination is posted on the pull request as the human, for reviewers only. Never put a note about how you wrote the draft, where its facts come from, who approved it, or what pb did: those are for no reviewer. Such a note goes in `drafter_notes`, which the human sees at the publish question and pb never posts.
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // pb: deterministic workflow CLI. Verbs live in the VERBS table; later tasks add more.
-import { postableComment } from "../shared-node/pr-comment.mjs";
+import { postableComment, postedLine } from "../shared-node/pr-comment.mjs";
 import { fullRunStanding, fullSuiteStage, lastTaskGreen } from "../shared-node/full-suite.mjs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
@@ -674,7 +674,7 @@ function applyRefresh(root) {
   const comment = postableComment(bound.draft.coordination);
   const posted = comment === null ? { warnings: [] } : postComment({ root }, url, comment);
   endRefreshRun(root);
-  return { ok: true, result: "refreshed", url, warnings: posted.warnings, ...(posted.pendingComment === undefined ? {} : { pendingComment: posted.pendingComment }) };
+  return { ok: true, result: "refreshed", url, warnings: posted.warnings, ...(posted.posted ? { posted: postedLine(comment) } : {}), ...(posted.pendingComment === undefined ? {} : { pendingComment: posted.pendingComment }) };
 }
 
 const approveCommand = (root, gate) => humanCommand(root, `approve ${gate}`);
@@ -791,7 +791,7 @@ function gateEval(args) {
     const facts = gate === PUBLISH_GATE ? { shown: { headSha: shown.headSha, base: shown.base, target: shown.target } } : {};
     // The facts go into the stored text, so the session cannot change or misreport what the human judges by.
     // The body is named by its file, the exact bytes that go out, since a real body does not fit the question box.
-    const asked = gate === PUBLISH_GATE ? { title: shown.title, body: shown.body, bodyAt: resolve(prBodyPath(root)), coordination: shown.comment, drafterNotes: shown.drafterNotes, ...gateFacts(gate, root, open, contract), ...publishQuestions(root) } : gateFacts(gate, root, open, contract);
+    const asked = gate === PUBLISH_GATE ? { title: shown.title, body: shown.body, bodyAt: resolve(prBodyPath(root)), coordination: shown.comment, drafterNotes: shown.drafterNotes, commented: !isRefreshRun(open) && readUnit(root)?.pr?.commented === true, ...gateFacts(gate, root, open, contract), ...publishQuestions(root) } : gateFacts(gate, root, open, contract);
     const shape = { reason, taskType: open.taskType, refresh: isRefreshRun(open), facts: asked };
     question = gateQuestion(gate, { ...shape, fullAt });
     full = fullQuestion(gate, shape);
@@ -4481,6 +4481,7 @@ function executePublish(steps, ctx) {
   let warnings = [];
   let pendingComment;
   let heldComment;
+  let posted;
   for (const step of steps) {
     if (step.do === "push") {
       try {
@@ -4494,9 +4495,10 @@ function executePublish(steps, ctx) {
     } else if (step.do === "open-pr") {
       url = openPr(ctx, step.recordedUrl);
     } else if (step.do === "comment") {
-      const posted = postComment(ctx, url, step.text);
-      warnings = [...warnings, ...posted.warnings, ...(posted.posted ? recordCommented(root, unit, url) : [])];
-      pendingComment = posted.pendingComment ?? pendingComment;
+      const sent = postComment(ctx, url, step.text);
+      warnings = [...warnings, ...sent.warnings, ...(sent.posted ? recordCommented(root, unit, url) : [])];
+      pendingComment = sent.pendingComment ?? pendingComment;
+      if (sent.posted) posted = postedLine(step.text);
     } else if (step.do === "hold-comment") {
       heldComment = holdComment(root, url, step.text);
       warnings = [...warnings, ...heldComment.warnings];
@@ -4512,7 +4514,7 @@ function executePublish(steps, ctx) {
       closeUnit(runDir);
       if (isPublishRun(ctx.ledger)) endRun(runDir);
       if (url !== null && typeof unit.unit === "string") retargetChildren(root, unit.unit, url);
-      return step.result === "published" ? { ok: true, result: "published", url, warnings, ...listed, ...(pendingComment === undefined ? {} : { pendingComment }), ...(heldComment === undefined ? {} : { heldComment }) } : { ok: true, result: step.result, reason: step.reason };
+      return step.result === "published" ? { ok: true, result: "published", url, warnings, ...listed, ...(posted === undefined ? {} : { posted }), ...(pendingComment === undefined ? {} : { pendingComment }), ...(heldComment === undefined ? {} : { heldComment }) } : { ok: true, result: step.result, reason: step.reason };
     }
   }
 }
