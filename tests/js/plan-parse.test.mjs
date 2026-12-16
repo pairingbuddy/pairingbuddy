@@ -811,3 +811,13 @@ describe("plan-no-key", () => {
     assert.equal(Object.hasOwn(parsePlan(text), "key"), false);
   });
 });
+
+describe("plan-requirements-and-architecture-sections", () => {
+  test("requirements-and-architecture-sections-make-no-units", () => {
+    throw new Error("not implemented: a plan with ## Requirements and ## Architecture sections holding level-3 headings and '- [ ]' lines yields no units or tasks from those sections");
+  });
+
+  test("requirements-and-architecture-sections-leave-tasks-unchanged", () => {
+    throw new Error("not implemented: the same plan with and without the ## Requirements and ## Architecture sections parses to identical units and tasks");
+  });
+});

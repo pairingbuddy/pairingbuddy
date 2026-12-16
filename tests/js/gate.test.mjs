@@ -1594,6 +1594,40 @@ test("a checkbox change is allowed outside a run", () =>
     assertAllowed(await runGate(editCall(repo.dir, PLAN, ...TICK)));
   }));
 
+// ---------- plan writes by subagents ----------
+
+test("a subagent's Write of the plan that changes no checkbox is denied during a run", () => {
+  throw new Error("not implemented: during a run a Write of the plan by a subagent such as write-test or a reviewer is denied, even when it changes no checkbox");
+});
+
+test("a subagent's Edit of a Requirements section in the plan is denied during a run", () => {
+  throw new Error("not implemented: during a run an Edit of a Requirements or Architecture section of the plan by a subagent other than sequence-tasks is denied");
+});
+
+test("sequence-tasks' Write of the plan outside plan-sequence is denied during a run", () => {
+  throw new Error("not implemented: during a run a Write of the plan by sequence-tasks while the current stage is not plan-sequence is denied");
+});
+
+test("sequence-tasks' Write that ticks a plan box is denied during plan-sequence", () => {
+  throw new Error("not implemented: during plan-sequence a sequence-tasks Write that changes a checkbox state is still denied by the plan checkbox rule");
+});
+
+test("a subagent's Write of a file other than the plan is allowed during a run", () => {
+  throw new Error("not implemented: during a run a subagent may write files that are not the plan MD, and the plan write denial is not triggered for them");
+});
+
+test("sequence-tasks' Write of the plan during plan-sequence is allowed", () => {
+  throw new Error("not implemented: during plan-sequence a Write of the plan MD by sequence-tasks is allowed");
+});
+
+test("sequence-tasks' Edit of the plan during plan-sequence is allowed", () => {
+  throw new Error("not implemented: during plan-sequence an Edit of the plan MD by sequence-tasks is allowed");
+});
+
+test("a main-context Write of the plan with no checkbox change is allowed during a run", () => {
+  throw new Error("not implemented: the main context with no agent_type keeps its plan rule, boxes may not change, and the subagent plan write denial does not apply to it");
+});
+
 // ---------- fail closed ----------
 
 const CALLS_DURING_A_RUN = [

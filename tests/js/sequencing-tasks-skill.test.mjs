@@ -33,3 +33,11 @@ test("sequence-tasks-agent-writes-a-type-line-and-asks-when-unsure", () => {
   sentencesSaying("the agent writes a `Type:` line in every task", text, /every task/i, /`Type: <type>`/);
   sentencesSaying("an unclear type is asked at the human review", text, /unclear/i, /type/i, /Human Review/);
 });
+
+test("sequence-tasks-agent-writes-a-requirements-section", () => {
+  throw new Error("not implemented: agents/sequence-tasks.md tells the agent to write a '## Requirements' section in the plan MD from plan-requirements.json (summary, requirements, constraints, unknowns)");
+});
+
+test("sequence-tasks-agent-writes-an-architecture-section", () => {
+  throw new Error("not implemented: agents/sequence-tasks.md tells the agent to write a '## Architecture' section in the plan MD from plan-architecture.json (context, key decisions, affected components)");
+});
