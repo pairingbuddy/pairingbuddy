@@ -1598,7 +1598,8 @@ async function fixGroup(config, attempt, spent) {
     spent.count += 1;
     const { result: parsed } = await runCommands(config.stage, [fix.parse], { item: `${group.id}-parse`, round });
     // A fix that breaks the parse is broke-something with no model: no checker is spawned, the fix is rolled back, the parse errors are the note.
-    if (pbDoc(parsed)?.ok === false) {
+    if (pbDoc(parsed) === null) return { blocker, outcome: 'unjudged', key, approach, why: 'the parse printed no report' };
+    if (pbDoc(parsed).ok === false) {
       const verdict = { verdict: 'broke-something', finding_id: group.findings[0].id, mistake: 'new-defect', what_went_wrong: `the fix broke the parse: ${refusalWords(parsed)}` };
       return { blocker, outcome: 'parse-broken', key, verdict, approach };
     }
