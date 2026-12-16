@@ -44,6 +44,41 @@ test("design-ux-explorer does not say its first action is asking the user", () =
   assert.doesNotMatch(text, /first\s+action/i, "explorer still names a first action");
 });
 
-test("the design-ux agents still match contracts agent-config and their schemas after the edits", () => {
-  assert.fail("not implemented: design-agents-match-config");
+const configText = readFileSync(new URL("../../contracts/agent-config.yaml", import.meta.url), "utf8");
+const schemasDir = new URL("../../contracts/schemas/", import.meta.url);
+
+const configBlock = (name) => {
+  const start = configText.indexOf(`\n  ${name}:\n`);
+  assert.notEqual(start, -1, `${name} is in agent-config.yaml`);
+  return configText.slice(start + 1).split(/\n\n/)[0];
+};
+const frontmatterValue = (text, key) => text.match(new RegExp(`^${key}:\\s*(.+)$`, "m"))?.[1].trim();
+
+test("the design-ux agents still match contracts agent-config and their schemas after the edits", async (t) => {
+  const focusWarning = configText.match(/\*\*CRITICAL: Stay laser-focused[^\n]*\*\*/)?.[0];
+  assert.ok(focusWarning, "agent-config.yaml holds the focus warning");
+
+  for (const name of designUxAgentNames) {
+    await t.test(name, () => {
+      const text = readAgent(name);
+      const block = configBlock(name);
+
+      assert.equal(frontmatterValue(text, "name"), name, `${name} frontmatter name`);
+      assert.equal(frontmatterValue(text, "model"), block.match(/^\s+model:\s*(\S+)/m)[1], `${name} model matches the config`);
+      assert.equal(frontmatterValue(text, "color"), block.match(/^\s+color:\s*(\S+)/m)[1], `${name} color matches the config`);
+      assert.equal(frontmatterValue(text, "skills"), block.match(/^\s+skills:\s*(.+)$/m)[1].trim(), `${name} skills match the config`);
+
+      const wanted = [...block.matchAll(/heading:\s*"(## [^"]+)"/g)].map((m) => m[1]);
+      const found = [...text.matchAll(/^## .+$/gm)].map((m) => m[0].trim()).filter((h) => wanted.includes(h));
+      assert.deepEqual(found, wanted, `${name} has the configured sections in the configured order`);
+      assert.ok(text.includes(focusWarning), `${name} carries the focus warning`);
+
+      const schemas = [...block.matchAll(/schema:\s*(\S+\.schema\.json)/g)].map((m) => m[1]);
+      assert.ok(schemas.length > 0, `${name} names schemas in the config`);
+      for (const schema of schemas) {
+        const parsed = JSON.parse(readFileSync(new URL(schema, schemasDir), "utf8"));
+        assert.equal(typeof parsed, "object", `${schema} is a JSON schema`);
+      }
+    });
+  }
 });
