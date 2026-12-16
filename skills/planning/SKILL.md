@@ -9,7 +9,7 @@ Orchestrates the planning workflow by invoking specialized agents via the Task t
 
 ## CRITICAL: Follow the Workflow Exactly
 
-**You MUST follow the workflow pseudocode exactly as specified.** Do not skip steps, reorder agents, or deviate from the sequence. The workflow exists because each agent depends on the output of prior agents.
+**You MUST follow the workflow below exactly as written.** Do not skip steps, reorder agents, or deviate from the sequence. The workflow exists because each agent depends on the output of prior agents.
 
 If you think a step doesn't apply, you are probably wrong. The workflow handles edge cases. Follow it.
 
@@ -74,11 +74,11 @@ These functions handle coordination, human interaction, and control flow that do
 
 **Prerequisites:** Before starting, ensure `.pairingbuddy/plan/plan-config.json` exists. See "Bootstrap plan-config.json" in Orchestrator Behavior.
 
+First, before any question or state change, check for the Workflow tool. If the Workflow tool is absent, stop and tell the human that the Workflow tool is required and missing, and do nothing else.
+
 If a plan already exists, show how many tasks are done and ask the human to resume, re-plan the remaining work, or start fresh. Resume stops with the plan unchanged. Re-plan runs solidify_architecture, decompose_tracer_bullets and sequence_tasks again, then stops. Start fresh continues below.
 
 For a fresh plan: curate guidance, clean up the stale plan state files, then run the agents in order: brainstorm_requirements, solidify_architecture, decompose_tracer_bullets, sequence_tasks. Stop with the path of the finished plan.
-
-If the Workflow tool is absent, stop and tell the human that the Workflow tool is required and missing, and do nothing else.
 
 ## Orchestrator Behavior
 

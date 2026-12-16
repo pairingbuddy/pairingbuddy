@@ -24,11 +24,11 @@ Before anything else, run `pb status --action`. `<root>` is the plugin root the 
 - If it prints a status, a run is open. Do not clean state or classify, do not curate guidance, and do not start the new task. Cleanup would delete what the run still needs. Finish that run first: follow `pb status --action` as Plan Loop step 1 says (a stranded stage: `pb stage fail`, then restart it at `nextAttempt`). For a plan, then go on with the Plan Loop. Otherwise report the finished run and the new task you did not start.
 - If it refuses any other way, a run is there and cannot be read. Report the refusal and stop.
 
-Solo takes the same check. For a plan it continues an open run through the Plan Loop, as it does outside Solo. A non-plan Solo task never opens a run, so a run left open stops it here: report the status's `action` and stop.
+Solo takes the same check. For a plan it continues an open run through the Plan Loop, as it does outside Solo. A non-plan Solo task runs the stage loop like any task, so a run left open is finished first, as above.
 
 ## CRITICAL: Follow the Workflow Exactly
 
-**You MUST follow the workflow pseudocode exactly as specified.** Do not skip steps, reorder agents, or deviate from the sequence. The workflow exists because each agent depends on the output of prior agents.
+**You MUST follow the workflow below exactly as written.** Do not skip steps, reorder agents, or deviate from the sequence. The workflow exists because each agent depends on the output of prior agents.
 
 If you think a step doesn't apply, you are probably wrong. The workflow handles edge cases. Follow it.
 
@@ -120,14 +120,15 @@ These functions handle coordination, human interaction, and control flow that do
 
 **Prerequisites:** Before starting, ensure `.pairingbuddy/test-config.json` exists. See "Bootstrap test-config.json" in Orchestrator Behavior.
 
-The workflow is prose, and the stage loop runs it:
+The workflow is prose, and the stage loop runs it.
+
+Before step 1 and before any state is touched, check for the Workflow tool. If the Workflow tool is absent, stop and tell the human with a clear message that the Workflow tool is required and missing, and do nothing else.
 
 1. Stop if a run is already open, before anything touches state (An Open Run Comes First).
 2. For a plan file, run the Plan Loop, one task at a time, and stop when it stops.
 3. Curate guidance (the curating-guidance skill in the main context, or the `curate_guidance` agent in Solo's non-plan tasks), then clean up the state files, then write the task.
 4. Run `pb status --action`, start the stage it names with the Workflow tool, wait for it to end, and run `pb status --action` again. Repeat until the run ends.
-5. If the Workflow tool is absent, stop and tell the human with a clear message that the Workflow tool is required and missing, and do nothing else.
-6. Report the result and handle each human gate as the Orchestrator Behavior sections describe.
+5. Report the result and handle each human gate as the Orchestrator Behavior sections describe.
 
 ### Task Type Definitions
 
@@ -141,7 +142,7 @@ The workflow is prose, and the stage loop runs it:
 
 ### Migrated-Types Router
 
-Outside Solo, every non-plan task runs through workflow stages instead of the branches above. Plans, in Solo too, run through the Plan Loop below, which opens runs too. Only a non-plan Solo task stays on those branches and never opens a run, so it has no run state.
+Every non-plan task, in Solo too, runs through workflow stages, and each opens a run. Plans, in Solo too, run through the Plan Loop below, which opens runs too.
 
 `_run_new_path(task)`:
 
@@ -269,7 +270,7 @@ The orchestrator reads the plan fresh each session, so modifications take effect
 
 ### Solo Mode
 
-When `PAIRINGBUDDY_SOLO` environment variable is `true`, the orchestrator operates autonomously. The workflow pseudocode above is **unchanged** — Solo behavior comes entirely from `_ask_human` auto-yes (see Orchestrator Functions table) and the instructions below.
+When `PAIRINGBUDDY_SOLO` environment variable is `true`, the orchestrator operates autonomously. The workflow above is **unchanged**: a non-plan Solo task runs the same stage loop as any task, and a plan runs the Plan Loop — Solo behavior comes entirely from `_ask_human` auto-yes (see Orchestrator Functions table) and the instructions below.
 
 **Detection:** Check `PAIRINGBUDDY_SOLO` env var at workflow start. If `true`, Solo mode is active.
 

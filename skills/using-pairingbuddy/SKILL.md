@@ -23,9 +23,9 @@ Pairing Buddy orchestrates TDD workflows, planning, and design system creation t
 
 3. **All design system tasks go through /pairingbuddy:design-ux** - Creates production-ready design systems with three-tiered token architecture.
 
-4. **Follow workflows strictly** - Each command loads an orchestrator skill with pseudocode. Follow it exactly. Do not skip steps, reorder agents, or deviate.
+4. **Follow workflows strictly** - Each command loads an orchestrator skill that describes the workflow in prose. Follow it exactly. Do not skip steps, reorder agents, or deviate.
 
-5. **Use subagents** - Every function call in the workflow pseudocode maps to a Task tool invocation. Do not do agent work in the main context.
+5. **Use subagents** - Every agent call in the workflow maps to a Task tool invocation. Do not do agent work in the main context.
 
 6. **Never skip the commit step** - When the workflow includes a commit step, follow it.
 

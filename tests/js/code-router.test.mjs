@@ -205,7 +205,7 @@ test("guidance curation comes before cleanup on the non-plan path", () => {
 });
 
 test("curation runs once on the non-plan path, ahead of the stage loop", () => {
-  const curating = [1, 2, 3, 4, 5, 6].filter((n) => /Curate guidance/.test(workflowStep(n)));
+  const curating = [1, 2, 3, 4, 5].filter((n) => /Curate guidance/.test(workflowStep(n)));
 
   assert.deepEqual(curating, [3]);
   assert.ok(curating[0] < 4, "the stage loop is step 4");
