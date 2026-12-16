@@ -56,7 +56,15 @@ describe("prose-keeps-stage-loop", () => {
   });
 
   test("coding-keeps-report-and-gate", () => {
-    assert.fail("not implemented: coding SKILL.md describes the report and the human gate handling");
+    const text = readFileSync(`${ROOT}skills/coding/SKILL.md`, "utf8");
+    const section = text.match(WORKFLOW_SECTION)?.[0];
+
+    assert.ok(section?.trim(), "skills/coding/SKILL.md has no non-empty Workflow section");
+    assert.match(
+      section,
+      /report the result and handle each human gate as the Orchestrator Behavior sections describe/i,
+      "the Workflow section does not keep the report and the human gate handling",
+    );
   });
 
   test("planning-designing-keep-gates", () => {
