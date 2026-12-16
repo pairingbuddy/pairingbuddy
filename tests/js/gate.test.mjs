@@ -1650,9 +1650,16 @@ test("sequence-tasks' Write of the plan during plan-sequence is allowed", () =>
     { stage: activeStage("plan-sequence") },
   ));
 
-test("sequence-tasks' Edit of the plan during plan-sequence is allowed", () => {
-  throw new Error("not implemented: during plan-sequence an Edit of the plan MD by sequence-tasks is allowed");
-});
+test("sequence-tasks' Edit of the plan during plan-sequence is allowed", () =>
+  withPlanRepo(
+    async (repo) => {
+      const sequenceTasks = asSubagent(editCall(repo.dir, PLAN, "Some notes.", "Other notes."), "pairingbuddy:sequence-tasks");
+
+      assertAllowed(await runGate(sequenceTasks));
+    },
+    () => PLAN,
+    { stage: activeStage("plan-sequence") },
+  ));
 
 test("a main-context Write of the plan with no checkbox change is allowed during a run", () => {
   throw new Error("not implemented: the main context with no agent_type keeps its plan rule, boxes may not change, and the subagent plan write denial does not apply to it");
