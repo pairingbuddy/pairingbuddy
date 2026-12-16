@@ -3,6 +3,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { runScript } from "./harness.mjs";
 
 import { ATTEMPT, makeRepo, pb } from "./cli-repo-fixture.mjs";
 import { buildKey, fixAttemptRound } from "../../shared-node/keys.mjs";
@@ -42,8 +45,51 @@ test("rollback-artifact-restores-plan-md-byte-for-byte", () => {
   assert.equal(existsSync(join(artifacts, `${fixKey}.json`)), false, "the fix artifact is set aside");
 });
 
-test("rollback-restores-plan-after-bad-verdict-in-stage", () => {
-  assert.fail("not implemented: a course-checker verdict of wrong-direction ends with a rollback --artifact call, the plan file is restored to its pre-fix bytes, and the retry fix starts from those bytes");
+test("rollback-restores-plan-after-bad-verdict-in-stage", async () => {
+  const STAGE_FILE = fileURLToPath(new URL("../../workflows/plan-sequence.js", import.meta.url));
+  const args = { attempt: 1, pluginRoot: "/plugins/pairingbuddy", task: { description: "plan a feature" } };
+  const sequenceKey = "plan-sequence.sequence-tasks.-.r1.a1";
+  const firstFixKey = buildKey({ stage: STAGE, role: "fix", item: "g1", round: fixAttemptRound(1), attempt: 1 });
+  const retryFixKey = buildKey({ stage: STAGE, role: "fix", item: "g1", round: fixAttemptRound(2), attempt: 1 });
+  const parsed = { ok: true, plan: PLAN_PATH, units: [] };
+  const parseAnswer = { cli_exit_code: 0, cli_output: JSON.stringify(parsed), pb_ran: 1, pb_docs: [parsed] };
+  const finding = { rule: "a rule", severity: "high", kind: "fix-here", claim: "task 3 depends on task 5", where: "task 3" };
+  const keyOf = (prompt) => /^Return pb_key exactly as: (.+)$/m.exec(prompt)[1];
+  const verdicts = ["wrong-direction", "better"];
+  const agent = async (prompt, { agentType }) => {
+    if (agentType === "pairingbuddy:lens") {
+      const lens = JSON.parse(/<lens>\n(.*)\n<\/lens>/.exec(prompt)[1]);
+      return { pb_key: keyOf(prompt), ambiguity: null, findings: lens === "ordering" ? [finding] : [] };
+    }
+    if (agentType === "pairingbuddy:refuter") {
+      return { pb_key: keyOf(prompt), finding_id: "ordering-1", verdict: "survives", reason: "the order breaks the dependency", ambiguity: null, not_checked: null };
+    }
+    if (agentType === "pairingbuddy:course-checker") {
+      const findings = JSON.parse(/<findings>\n([\s\S]*?)\n<\/findings>/.exec(prompt)[1]);
+      return { pb_key: keyOf(prompt), finding_id: findings[0].id, verdict: verdicts.shift(), mistake: "none", what_went_wrong: "the fix moved the wrong task" };
+    }
+    if (agentType === "pairingbuddy:runner") return prompt.includes("plan check") ? parseAnswer : { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true }) };
+    return {};
+  };
+  const isRunner = ({ opts }) => opts.agentType === "pairingbuddy:runner";
+
+  const { calls } = await runScript(STAGE_FILE, { args, agent });
+
+  const indexOfCall = (predicate) => calls.findIndex(predicate);
+  const saves = calls.filter((call) => isRunner(call) && call.prompt.includes("plan save"));
+  const rollbackIndex = indexOfCall((call) => isRunner(call) && call.prompt.includes(`rollback --artifact --from ${firstFixKey}`));
+  const fixIndexOf = (key) => indexOfCall(({ opts, prompt }) => opts.agentType === "pairingbuddy:sequence-tasks" && prompt.includes(`Return pb_key exactly as: ${key}`));
+  const firstFixIndex = fixIndexOf(firstFixKey);
+  const retryFixIndex = fixIndexOf(retryFixKey);
+  const checkerIndex = indexOfCall(({ opts }) => opts.agentType === "pairingbuddy:course-checker");
+  assert.notEqual(firstFixIndex, -1, "the first fix is started");
+  assert.notEqual(retryFixIndex, -1, "a retry fix is started after the bad verdict");
+  assert.ok(rollbackIndex > checkerIndex && checkerIndex > firstFixIndex, "the rollback --artifact call runs after the checker rejects the first fix");
+  assert.equal(saves.length, 2, "the plan is saved before the first fix and again before the retry");
+  assert.ok(calls.indexOf(saves[0]) < firstFixIndex, "the first save runs before the first fix");
+  assert.ok(calls.indexOf(saves[1]) > rollbackIndex && calls.indexOf(saves[1]) < retryFixIndex, "the second save runs after the rollback restored the plan, before the retry fix starts from it");
+  const retryPaths = JSON.parse(/<paths>\n(.+)\n<\/paths>/.exec(calls[retryFixIndex].prompt)[1]);
+  assert.equal(retryPaths.sequence_result, `.pairingbuddy/run/task/artifacts/${sequenceKey}.json`, "the retry fix starts from the plan result of before the rejected fix");
 });
 
 test("rollback-second-fix-restores-latest-kept-plan", () => {
