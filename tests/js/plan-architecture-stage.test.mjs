@@ -183,3 +183,11 @@ test("architecture-misalignment-gets-corpus", async () => {
   const corpusLines = blockOf(calls[misalignmentIndex].prompt, "corpus").split("\n").map((line) => JSON.parse(line));
   assert.deepEqual(corpusLines, SNAPSHOT_CORPUS, "the corpus-misalignment lens prompt lists every corpus path the snapshot returned, in order");
 });
+
+test("architecture-lens-subject-path", () => {
+  assert.fail("not implemented: architecture-lens-subject-path");
+});
+
+test("architecture-fix-and-rollback-path", () => {
+  assert.fail("not implemented: architecture-fix-and-rollback-path");
+});

@@ -350,6 +350,7 @@ JS_TEST_FILES = [
     "tests/js/smoke-publish-gate.test.mjs",
     "tests/js/plan-requirements-stage.test.mjs",
     "tests/js/plan-architecture-stage.test.mjs",
+    "tests/js/stage-artifact-paths.test.mjs",
     "tests/js/plan-stages-gates.test.mjs",
     "tests/js/solidify-architecture-no-step-3.test.mjs",
 ]

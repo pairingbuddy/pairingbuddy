@@ -187,3 +187,11 @@ test("requirements-misalignment-gets-corpus", async () => {
   const corpusLines = blockOf(calls[misalignmentIndex].prompt, "corpus").split("\n").map((line) => JSON.parse(line));
   assert.deepEqual(corpusLines, SNAPSHOT_CORPUS, "the corpus-misalignment lens prompt lists every corpus path the snapshot returned, in order");
 });
+
+test("requirements-lens-subject-path", () => {
+  assert.fail("not implemented: requirements-lens-subject-path");
+});
+
+test("requirements-fix-and-rollback-path", () => {
+  assert.fail("not implemented: requirements-fix-and-rollback-path");
+});
