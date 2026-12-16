@@ -115,6 +115,28 @@ test("parse-ok-fix-still-goes-to-checker", async () => {
   assert.ok(checkerIndex > fixIndex, "the course checker runs after the fix");
 });
 
-test("parse-with-no-report-is-unjudged-not-passed", () => {
-  assert.fail("not implemented: a parse run that prints no usable report after a fix does not pass the fix: it is set aside unjudged and the group is tried again");
+test("parse-with-no-report-is-unjudged-not-passed", async () => {
+  const NO_REPORT = { cli_exit_code: 0, cli_output: "", pb_ran: 0, pb_docs: [] };
+  const unjudgedCheckerKey = buildKey({ stage: "plan-sequence", role: "course-checker", item: "g1", round: fixAttemptRound(1), attempt: 1 });
+  const retryFixKey = buildKey({ stage: "plan-sequence", role: "fix", item: "g1", round: fixAttemptRound(2), attempt: 1 });
+  // The parse after the first fix prints nothing usable; before any fix and after the retry it passes.
+  let latestFixKey = null;
+  const firstFixParseSilent = async (prompt, opts) => {
+    if (opts.agentType === "pairingbuddy:sequence-tasks") latestFixKey = promptKey(prompt);
+    if (opts.agentType === "pairingbuddy:runner" && prompt.includes("plan check")) return latestFixKey === brokenFixKey ? NO_REPORT : PARSED;
+    return oneKeptFix(prompt, opts);
+  };
+
+  const { calls } = await runScript(STAGE, { args: ARGS, agent: firstFixParseSilent });
+
+  const checkerCalls = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:course-checker");
+  assert.equal(
+    checkerCalls.some(({ prompt }) => prompt.includes(`Return pb_key exactly as: ${unjudgedCheckerKey}`)),
+    false,
+    "a fix whose parse printed no report is not passed on to a course checker"
+  );
+  const unjudgedRollbacks = calls.filter(({ prompt, opts }) => opts.agentType === "pairingbuddy:runner" && prompt.includes(`rollback --artifact --unjudged --from ${brokenFixKey}`));
+  assert.equal(unjudgedRollbacks.length, 1, "the fix with no parse report is set aside unjudged, once, from its own fix key");
+  const retryFix = calls.find(({ prompt, opts }) => opts.agentType === "pairingbuddy:sequence-tasks" && prompt.includes(`Return pb_key exactly as: ${retryFixKey}`));
+  assert.ok(retryFix, "the group is tried again with a retry fix");
 });
