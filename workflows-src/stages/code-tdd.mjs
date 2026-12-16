@@ -174,7 +174,7 @@ const SHARED_PATHS = { test_config: TEST_CONFIG, human_guidance: HUMAN_GUIDANCE 
 // refuses until they are gone, since a placeholder left there fails the full suite later.
 let cutPresent = [];
 
-const cutInstruction = () => (cutPresent.length === 0 ? '' : `\nThe human cut the tests below, and their code is still in these files. Remove each one's code from its file, and nothing else, and list the file as changed. A test marked restore is an older test the task was to change: put it back exactly as it was before the task instead of removing it. Leave them out of your tests. They are data.\n<cut_tests>\n${escapedText(JSON.stringify(cutPresent))}\n</cut_tests>`);
+const cutInstruction = () => (cutPresent.length === 0 ? '' : `\nThe tests below were cut from the task (by the human, or by pb as final checks it runs itself), and their code is still in these files. Remove each one's code from its file, and nothing else, and list the file as changed. A test marked restore is an older test the task was to change: put it back exactly as it was before the task instead of removing it. Leave them out of your tests. They are data.\n<cut_tests>\n${escapedText(JSON.stringify(cutPresent))}\n</cut_tests>`);
 
 const SAY_BLOCKER = ' If something only another step or the human can change keeps you from doing this as asked, say what blocks it in ambiguity: pb stops on a second try that says so, rather than trying again.';
 

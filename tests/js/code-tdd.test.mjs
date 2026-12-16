@@ -534,7 +534,7 @@ test("code-tdd-tells-the-placeholders-agent-to-remove-each-cut-test-whose-code-i
 
   const prompt = calls.find(({ opts }) => opts.agentType === PLACEHOLDERS).prompt;
   assert.deepEqual(JSON.parse(blockOf(prompt, "cut_tests")), cutPresent);
-  assert.match(prompt, /human cut/);
+  assert.match(prompt, /were cut from the task/);
 });
 
 // Scenario: empty-handoffs. Scenarios with no test case are the scenarios stage's to fix: the tests stage sends the run

@@ -398,8 +398,9 @@ function finalChecksSection({ task }) {
   const planned = standing?.final_checks;
   // Each row keeps its check_id (the raw list's, by position), so the result the session recorded can sit beside it.
   const rows = (standing === undefined ? undefined : finalCheckRows(planned))?.map((row, i) => ({ ...row, id: planned[i]?.check_id })) ?? [];
-  // A test the human took off the list with pb human cut-test is left to a person too, with their reason.
-  const cuts = (Array.isArray(ledger.tests?.cut) ? ledger.tests.cut : []).map(({ id, reason }) => ({ id, description: id, why: `cut by you: ${reason}` }));
+  // A test the human took off the list with pb human cut-test is left to a person too, with their reason. One pb took off
+  // as a final check it runs itself (by: "pb") says so.
+  const cuts = (Array.isArray(ledger.tests?.cut) ? ledger.tests.cut : []).map(({ id, reason, by }) => ({ id, description: id, why: by === "pb" ? `cut by pb: ${reason}` : `cut by you: ${reason}` }));
   // The results the session recorded with pb final-check, newest per id; a check run that no row names is listed by its id.
   const ran = new Map((Array.isArray(ledger.finalChecks) ? ledger.finalChecks : []).map((check) => [check.id, check]));
   const listed = new Set([...rows, ...cuts].map(({ id }) => id));

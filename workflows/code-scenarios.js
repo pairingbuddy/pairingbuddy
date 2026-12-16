@@ -2089,7 +2089,45 @@ function scenarioCaseCount(scenarios) {
 // fixed twice: for the reported case and for its family, so its return must also name the family (familyProblem).
 function scenariosProblem(result, taskType) {
   if (scenarioCaseCount(result?.scenarios) === 0) return 'the scenarios step returned no test cases, so the tests step would have nothing to write tests from';
-  return taskType === 'bug_fix' ? familyProblem(result) : null;
+  return finalCheckCasesProblem(result) ?? (taskType === 'bug_fix' ? familyProblem(result) : null);
+}
+
+// ---------- final checks are pb's, never test cases ----------
+// pb runs the full suite and the lint and format checks itself at every task's end, and a live smoke run is a final check
+// the human runs. A test case that only says one of them passes is no test: its test would run the project's own suite
+// from inside that suite (live, a base-merge Mend, 2026-12-16). The claim must be the case's subject, at its start, so a
+// test of the code those runs use ("pb publish refuses when the full suite fails") stays a test case.
+const FINAL_CHECK_LEAD = /^(?:(?:verify|check|ensure|assert|confirm)(?: that)? )?(?:the )?/;
+const FINAL_CHECK_TAIL = '(?: (?:at|on|after|with|for|in|again|still|locally|live|within|when|once)\\b.*)?$';
+const FINAL_CHECK_VERB = '(?:still )?(?:pass|passes|passing|is green|are green|stays green|stay green|runs green|run green|green|is clean|are clean|stays clean|clean|succeeds?)';
+const FINAL_CHECK_PATTERNS = [
+  ['suite', new RegExp(`^(?:(?:full|whole|entire|complete) (?:test )?suite|test suite|all (?:the )?tests|every test)(?:(?: (?:and|plus|with))? (?:the )?(?:lint|linting|linter|format|formatting|ruff|checks?))* ${FINAL_CHECK_VERB}${FINAL_CHECK_TAIL}`)],
+  ['lint', new RegExp(`^(?:\\w+ )?(?:lint|linting|linter|format|formatting|ruff|eslint|prettier|flake8|black|mypy|type ?check(?:ing)?)(?: (?:and|plus) (?:the )?(?:lint|linting|format|formatting|type ?checks?))?(?: (?:check|checks))? ${FINAL_CHECK_VERB}${FINAL_CHECK_TAIL}`)],
+  ['smoke', new RegExp(`^(?:(?:live|real) )?(?:smoke(?: (?:run|runs|test|tests|check|checks))?(?: s\\d+(?: (?:to|through) s\\d+)?)?|s\\d+(?: (?:to|through) s\\d+)?(?: smoke)?(?: (?:run|runs))?) ${FINAL_CHECK_VERB}${FINAL_CHECK_TAIL}`)],
+];
+
+const finalCheckText = (text) => (typeof text === 'string' ? text.toLowerCase().replace(/[-_,;]+/g, ' ').replace(/\s+/g, ' ').trim().replace(FINAL_CHECK_LEAD, '') : '');
+
+// Which final check a test case (or a test row) only claims passes: 'suite', 'lint' or 'smoke', or null for a real test case.
+// Its id and its description are read alike.
+function finalCheckKind(testCase) {
+  const texts = [testCase?.test_case_id, testCase?.description, testCase?.test_case_description, testCase?.test_id].map(finalCheckText).filter((text) => text !== '');
+  for (const [kind, pattern] of FINAL_CHECK_PATTERNS) if (texts.some((text) => pattern.test(text))) return kind;
+  return null;
+}
+
+// Why a scenarios return lists a final check as a test case, as feedback for the next try, or null when it lists none.
+function finalCheckCasesProblem(result) {
+  const cases = (Array.isArray(result?.scenarios) ? result.scenarios : []).flatMap((scenario) => (Array.isArray(scenario?.test_cases) ? scenario.test_cases : []));
+  const named = (kinds) => cases.filter((testCase) => kinds.includes(finalCheckKind(testCase))).map((testCase) => String(testCase?.test_case_id ?? testCase?.description));
+  const ours = named(['suite', 'lint']);
+  const smoke = named(['smoke']);
+  if (ours.length === 0 && smoke.length === 0) return null;
+  const parts = [
+    ...(ours.length === 0 ? [] : [`${ours.join(', ')} ${ours.length === 1 ? 'is a final check' : 'are final checks'} pb runs itself: the full suite and the lint and format checks run at every task's end, so drop ${ours.length === 1 ? 'it' : 'them'} from the scenarios and from final_checks`]),
+    ...(smoke.length === 0 ? [] : [`${smoke.join(', ')} ${smoke.length === 1 ? 'is a live run' : 'are live runs'}, which no test can pass: move ${smoke.length === 1 ? 'it' : 'them'} to final_checks`]),
+  ];
+  return `the scenarios list final checks as test cases. ${parts.join('; ')}. A test of the code those runs use is still a test case`;
 }
 
 const isBlank = (value) => typeof value !== 'string' || value.trim() === '';

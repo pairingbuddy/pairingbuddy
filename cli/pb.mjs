@@ -66,7 +66,8 @@ import { CYCLE_STEPS, SELECTOR_FIELDS, coveredBy, staleRecord } from "../shared-
 import { familyRows } from "../shared-node/standing-scenarios.mjs";
 import { FAILED_STATUS, REDO_STATUS, safetyNetStages, graphFor, withStageStatus, isStageActive, isStageUnstarted, isVoidedAttempt, loadStages, nextAttempt, runTypeOf, nextStage } from "../shared-node/stages.mjs";
 import { declaredRenames, splitId } from "../shared-node/test-renames.mjs";
-import { ConfigHashChanged, TestRunRefused, collectedNoTest, failingRuns, namesTest, ownFilePlan, cycleRun, failedRunsText, wholeRunnerPlan, isTestFileOf, ranNoTest, fullSuitePlans, timedOutText, hasSelector, lintNote, meetsStep, readTestConfig, selectorAdvice, passBudget, runPlan, runPlans, runRecord, selectedPlans, settledRuns, testDirectoryOf, testPlan, testRows, validatedConfigHash } from "../shared-node/test-run.mjs";
+import { ConfigHashChanged, TestRunRefused, collectedNoTest, failingRuns, namesTest, ownFilePlan, cycleRun, failedRunsText, wholeRunnerPlan, isTestFileOf, ranNoTest, fullSuitePlans, timedOutText, hasSelector, lintNote, meetsStep, readTestConfig, selectorAdvice, passBudget, runPlan, runPlans, runRecord, selectedPlans, settledRuns, testDirectoryOf, testPlan, testRows, validatedConfigHash, maxTestSecondsOf } from "../shared-node/test-run.mjs";
+import { addedLines, finalCheckRowIds, heavyTestProblem, suiteSpawnProblem } from "../shared-node/final-checks.mjs";
 import { missingLabels, missingLabelText } from "../shared-node/pr-labels.mjs";
 import { addAllowedFolder, allowedFolders, isInside, removeAllowedFolder } from "../shared-node/allowed-folders.mjs";
 import { allowLeak, leakRefusalText, outgoingFindings, pendingLeaks } from "../shared-node/leak-check.mjs";
@@ -1123,17 +1124,39 @@ function humanCutTest(args) {
   const known = new Set([...Object.keys(perTest), ...planned.map(({ test_id: id }) => id)]);
   const unknown = ids.filter((id) => !known.has(id));
   if (unknown.length > 0) throw new Refusal(`no test ${unknown.join(", ")} in this run (it has ${[...known].join(", ") || "none"}). Nothing was touched`);
+  const cuts = cutEntries(perTest, planned, ids, { reason: reason.trim() });
+  updateLedger(path, withTestsCut(cuts));
+  return { ok: true, cut: cuts.map(({ id }) => id), reason: reason.trim() };
+}
+
+// The cut records for ids, each with its reason, selector and evidence shas. by: "pb" marks a cut pb made itself.
+function cutEntries(perTest, planned, ids, { reason, by = null }) {
   const at = new Date().toISOString();
   const selectorFor = (id) => perTest[id]?.selector ?? selectorOf(planned.find(({ test_id: rowId }) => rowId === id));
   const shas = (id) => ({ ...(perTest[id]?.red?.sha ? { red: perTest[id].red.sha } : {}), ...(perTest[id]?.green?.sha ? { green: perTest[id].green.sha } : {}) });
   // A cut older test the task was to change stays in its file: the cut only means the task leaves it as it was.
   const older = (id) => isExistingRow(planned.find(({ test_id: rowId }) => rowId === id));
-  const cuts = ids.map((id) => ({ id, reason: reason.trim(), at, selector: selectorFor(id), ...shas(id), ...(older(id) ? { existing: true } : {}) }));
-  updateLedger(path, (current) => {
-    const kept = Object.fromEntries(Object.entries(current.tests?.perTest ?? {}).filter(([id]) => !ids.includes(id)));
-    return { ...current, tests: { ...current.tests, perTest: kept, cut: [...(current.tests?.cut ?? []), ...cuts] } };
-  });
-  return { ok: true, cut: cuts.map(({ id }) => id), reason: reason.trim() };
+  return ids.map((id) => ({ id, reason, at, selector: selectorFor(id), ...shas(id), ...(older(id) ? { existing: true } : {}), ...(by === null ? {} : { by }) }));
+}
+
+// The ledger with the cut tests off the task: their evidence leaves perTest and each joins tests.cut.
+const withTestsCut = (cuts) => (current) => {
+  const ids = cuts.map(({ id }) => id);
+  const kept = Object.fromEntries(Object.entries(current.tests?.perTest ?? {}).filter(([id]) => !ids.includes(id)));
+  return { ...current, tests: { ...current.tests, perTest: kept, cut: [...(current.tests?.cut ?? []), ...cuts] } };
+};
+
+// Final checks are pb's (live, a base-merge Mend, 2026-12-16): a test any list of this task planned for a case that only
+// says the full suite, lint, format or a smoke run passes is no test. pb takes it off the task itself, as the human's cut
+// would, and its code goes out as a cut test's does. Returns the ids it cut.
+const PB_FINAL_CHECK_CUT = "a final check pb runs itself (the full suite, lint and format at the task's end; a live smoke run is the human's), so it is no test";
+function cutFinalCheckTests(root, path, ledger) {
+  const planned = plannedRows(root);
+  const cut = new Set(cutIdsOf(ledger));
+  const ids = [...new Set(finalCheckRowIds(planned))].filter((id) => !cut.has(id));
+  if (ids.length === 0) return [];
+  updateLedger(path, withTestsCut(cutEntries(ledger.tests?.perTest ?? {}, planned, ids, { reason: PB_FINAL_CHECK_CUT, by: "pb" })));
+  return ids;
 }
 
 // Rebuilds a plan unit that a spike closed while the unit still had tasks to run: its ticked tasks have no record, so pb plan
@@ -2216,7 +2239,7 @@ const cutTestOf = (ledger, id) => (Array.isArray(ledger.tests?.cut) ? ledger.tes
 
 function assertNotCut(ledger, id) {
   const cut = cutTestOf(ledger, id);
-  if (cut !== undefined) throw new Refusal(`test ${id} was cut by the human (${cut.reason}), so it gets no step. The stage should have skipped it: this is a pb bug, so report it, and do not ask the human to cut it again`);
+  if (cut !== undefined) throw new Refusal(`test ${id} was cut by ${cut.by === "pb" ? "pb" : "the human"} (${cut.reason}), so it gets no step. The stage should have skipped it: this is a pb bug, so report it, and do not ask the human to cut it again`);
 }
 
 function selectedRow({ root, ledger }, config, id) {
@@ -2340,6 +2363,19 @@ async function existingCoveredCheckpoint(context, config, row, claim) {
   return { ...done, outcome: "covered", after: null };
 }
 
+// A test that runs the project's own suite or a lint check from inside a test (a final check pb runs itself) is refused
+// before it runs: only the lines this RED adds to the test's file are read (suiteSpawnProblem).
+function assertNoSuiteRun(root, config, row) {
+  let now;
+  try {
+    now = readFileSync(join(root, row.test_file), "utf8");
+  } catch {
+    return;
+  }
+  const problem = suiteSpawnProblem(addedLines(fileAtCommit(root, "HEAD", row.test_file), now).join("\n"), config);
+  if (problem !== null) throw new Refusal(`test ${row.test_id}: ${problem}. Nothing ran and nothing was committed`);
+}
+
 // The run decides, and the key decides what runs. Nothing a caller says reaches the selection.
 async function cycleCheckpoint(context) {
   const { step, key, root, ledger } = context;
@@ -2351,7 +2387,10 @@ async function cycleCheckpoint(context) {
   if (claim !== null) return existingCoveredCheckpoint(context, config, row, claim);
   const test = testPlan(config, row);
   const plan = cyclePlan(context, config, row);
-  if (step === "red" && plan !== null) assertOwnTestOnly(context, config, row, plan.paths);
+  if (step === "red" && plan !== null) {
+    assertOwnTestOnly(context, config, row, plan.paths);
+    assertNoSuiteRun(root, config, row);
+  }
   const head = headOf(root);
   // The test's run, its own file's and its runner's whole run when pb must read them, share its runner's limit (passBudget).
   const pass = passBudget([test], root);
@@ -2363,10 +2402,14 @@ async function cycleCheckpoint(context) {
   }
   const judged = await judgedCycleRun(context, config, row, step, test, run, head, pass);
   run = judged.run ?? run;
-  const passed = judged.passed ?? meetsStep(step, test, run);
+  const met = judged.passed ?? meetsStep(step, test, run);
+  // A RED over its runner's max_test_seconds is no RED: it goes back to be a fast unit test.
+  const heavy = step === "red" && met ? heavyTestProblem(run, maxTestSecondsOf(config, row), row) : null;
+  const passed = met && heavy === null;
   const said = step === "green" ? saidText(readReturnOf(root, key).ambiguity) : "";
   const record = { ...cycleRun(run, passed), head, ...(said === "" ? {} : { ambiguity: said }), ...(judged.fileRun === undefined ? {} : { fileRun: judged.fileRun }) };
   recordCycleRun(context, row, record);
+  if (heavy !== null) throw new Refusal(heavy);
   const after = passed ? null : coveredBy(step, run, ledger);
   if (after !== null) return coveredCheckpoint(context, config, plan, head, id, record, after);
   if (step === "red" && run.exitCode === 0) {
@@ -3233,10 +3276,13 @@ function tddState(args) {
   if (scenarios === null) throw new Refusal("no scenarios return stands, so there is nothing to write tests from");
   const healed = ledger.stop === null ? healBuildRecords(root, path) : [];
   if (healed.length > 0) ledger = readLedger(path);
+  if (ledger.stop === null && cutFinalCheckTests(root, path, ledger).length > 0) ledger = readLedger(path);
   // Scenarios the tests step cannot start from send the run back to the scenarios stage (pb stage back), once.
   const problem = handoffProblem("code-scenarios", artifactsDir, ledger);
-  const carry = carriedList(root, ledger);
-  return { ok: true, ...(problem === null ? {} : { sendBack: problem }), ...(carry === null ? {} : { carry }), ...(recheckFirst(ledger) ? { recheckFirst: true } : {}), ...(healed.length === 0 ? {} : { healed }), taskType: ledger.taskType, scenarios: artifactPath(scenarios), tests: artifactPath(newestReturn(artifactsDir, TESTS_ROLE)), red: doneAt(ledger.tests, "red"), green: doneAt(ledger.tests, "green"), covered: doneAt(ledger.tests, "covered"), cut: cutIdsOf(ledger), cutPresent: cutTestRows(root, ledger), testRunners: testRunnersOf(readTestConfig(root, ledger.configHash)) };
+  // A cut test whose code is still in its file needs the placeholders step to take it out, so no list is carried past it.
+  const cutPresent = cutTestRows(root, ledger);
+  const carry = cutPresent.length > 0 ? null : carriedList(root, ledger);
+  return { ok: true, ...(problem === null ? {} : { sendBack: problem }), ...(carry === null ? {} : { carry }), ...(recheckFirst(ledger) ? { recheckFirst: true } : {}), ...(healed.length === 0 ? {} : { healed }), taskType: ledger.taskType, scenarios: artifactPath(scenarios), tests: artifactPath(newestReturn(artifactsDir, TESTS_ROLE)), red: doneAt(ledger.tests, "red"), green: doneAt(ledger.tests, "green"), covered: doneAt(ledger.tests, "covered"), cut: cutIdsOf(ledger), cutPresent, testRunners: testRunnersOf(readTestConfig(root, ledger.configHash)) };
 }
 
 // The newest earlier pass's test list of this build, when this pass has none of its own yet: { file, stage }, or null.
