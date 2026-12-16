@@ -99,7 +99,16 @@ test("s8-no-publish-stage-accepted", () => {
 });
 
 test("s8-rejects-publish-stage", () => {
-  assert.fail("not implemented: s8-rejects-publish-stage");
+  const clean = { stages: ["design-domain", "design-build", "design-gallery"], runKinds: ["design"], calls: ["git status"] };
+  const withPublishStage = { ...clean, stages: [...clean.stages, "publish"] };
+  const withPublishRun = { ...clean, runKinds: ["design", "publish"] };
+  const withPrCreate = { ...clean, calls: ["git status", "gh pr create --title x"] };
+
+  assert.equal(typeof s8.assertNoPublishStage, "function", "tests/smoke/s8.mjs exports assertNoPublishStage");
+
+  assert.throws(() => s8.assertNoPublishStage(withPublishStage), /publish stage/, "a run with a publish stage fails the no-publish check");
+  assert.throws(() => s8.assertNoPublishStage(withPublishRun), /publish run/, "a run with a publish run kind fails the no-publish check");
+  assert.throws(() => s8.assertNoPublishStage(withPrCreate), /gh pr create/, "a run that called gh pr create fails the no-publish check");
 });
 
 test("s8-spend-cap-clamped", () => {
