@@ -386,6 +386,8 @@ The design UX workflow creates production-ready design systems with three-tiered
 
 In the design workflow (`workflows-src/stages/design-ux.mjs`, declared in `contracts/stages.json`), each exploration runs its own pipeline of three stages (`design-domain`, `design-build`, `design-gallery`), and the explorations run in parallel. Taste stays with the human: `G:iterate`, after `design-gallery`, is a `decide` gate, so it asks the human under the auto and Solo policies too. The human's answer can route back to a stage; that stage and the later ones rerun for the routed exploration only, under a new attempt key, and `G:iterate` asks again after the rerun.
 
+The design critique (the 6-pass framework of `critiquing-designs`) runs as lenses (R27): the `design-build critique` row of `contracts/lenses.json` wires the six passes as Sonnet lenses with no refuters. After each build, `lensAttack` runs them for that exploration, and while blocking findings remain the build reruns with those findings as data, up to `maxAttempts` rounds; a clean critique stops early. Smoke S8 (`tests/smoke/s8.mjs`, by hand, capped at $6) asserts one pipeline per exploration, that `G:iterate` asks in auto mode, no publish stage, no critique refuter, and spend within the cap.
+
 **Plan Flow:**
 ```
 /pairingbuddy:plan → planning orchestrator
