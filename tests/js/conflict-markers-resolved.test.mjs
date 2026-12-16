@@ -26,7 +26,11 @@ test("cli-pb-no-markers", () => {
 });
 
 test("shared-verbs-no-markers", () => {
-  assert.fail("not implemented: shared-node/verbs.mjs has no conflict marker line");
+  const sut = repoFile("shared-node/verbs.mjs");
+
+  const found = markerLines(sut);
+
+  assert.deepEqual(found, [], "shared-node/verbs.mjs still has conflict marker lines");
 });
 
 test("verbs-test-no-markers", () => {
