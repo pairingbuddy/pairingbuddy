@@ -68,6 +68,16 @@ test("plan-tracers caps use refute level one, maxRefuters 10 and maxFindingsPerL
   assert.equal(result.lensAttack.survivors.length, 10, "the findings that survive the refuters are kept");
 });
 
-test("plan-tracers corpus-misalignment lens with an empty corpus goes to uncovered and never reports clean", () => {
-  throw new Error("not implemented: plan-tracers misalignment needs corpus");
+test("plan-tracers corpus-misalignment lens with an empty corpus goes to uncovered and never reports clean", async () => {
+  const emptyCorpus = { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, paths: [] }) };
+  const withEmptyCorpus = async (_prompt, { agentType }) => {
+    if (agentType === "pairingbuddy:lens") return { findings: [] };
+    if (agentType === "pairingbuddy:runner") return emptyCorpus;
+    return {};
+  };
+
+  const { result } = await runScript(STAGE, { args: ARGS, agent: withEmptyCorpus });
+
+  assert.ok(ROW.lenses.find(({ name }) => name === "corpus-misalignment").needsCorpus, "the map marks the misalignment lens as needing a corpus");
+  assert.deepEqual(result.lensAttack.uncovered, ["corpus-misalignment"], "only the misalignment lens is uncovered, though it returned no findings");
 });
