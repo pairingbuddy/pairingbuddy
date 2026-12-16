@@ -195,6 +195,34 @@ test("architecture-lens-subject-path", async () => {
   }
 });
 
-test("architecture-fix-and-rollback-path", () => {
-  assert.fail("not implemented: architecture-fix-and-rollback-path");
+test("architecture-fix-and-rollback-path", async () => {
+  const PRODUCER = "pairingbuddy:solidify-architecture";
+  const PRODUCED = ".pairingbuddy/plan/plan-architecture.json";
+  const SHORT = ".pairingbuddy/plan/architecture.json";
+  const finding = { rule: "simplicity-rule-1", severity: "medium", kind: "fix-here", title: "simplicity issue", claim: "the design has one layer too many", where: "architecture.json:simplicity.1" };
+  const lensOf = (prompt) => JSON.parse(blockOf(prompt, "lens"));
+  const findingIdOf = (prompt) => /^Finding id: (.+)$/m.exec(prompt)[1];
+  const badVerdict = async (prompt, opts) => {
+    if (opts.agentType === "pairingbuddy:lens") return { findings: lensOf(prompt) === "simplicity" ? [finding] : [] };
+    if (opts.agentType === "pairingbuddy:refuter" && opts.label !== BIAS_LABEL) {
+      return { finding_id: findingIdOf(prompt), verdict: "survives", reason: "the attack failed", ambiguity: null, not_checked: null };
+    }
+    if (opts.agentType === "pairingbuddy:course-checker") {
+      return { finding_id: JSON.parse(blockOf(prompt, "findings"))[0].id, verdict: "wrong-direction", mistake: "other", what_went_wrong: "off course" };
+    }
+    return standIn(prompt, opts);
+  };
+
+  const { calls } = await runScript(STAGE, { args: ARGS, agent: badVerdict });
+
+  const fixCalls = calls.filter(({ prompt, opts }) => opts.agentType === PRODUCER && prompt.includes("Return pb_key exactly as: plan-architecture.fix.g1."));
+  assert.ok(fixCalls.length > 0, "the stage spawns a fix producer");
+  for (const { prompt } of fixCalls) {
+    assert.ok(prompt.includes(PRODUCED), "the fix producer is given the file the producer writes");
+    assert.ok(!prompt.includes(SHORT), "the fix producer is never given the short architecture.json");
+  }
+  const checkerCalls = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:course-checker");
+  assert.ok(checkerCalls.length > 0, "the stage spawns a course checker");
+  assert.ok(checkerCalls[0].prompt.includes(PRODUCED), "the first fix is judged against the file the producer writes as its before artifact");
+  assert.ok(!checkerCalls[0].prompt.includes(SHORT), "the before artifact is never the short architecture.json");
 });
