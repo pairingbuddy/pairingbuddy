@@ -245,10 +245,8 @@ test("route-back-to-build", async () => {
   const { calls } = await runScript(designPath(), { args, agent: designStandIn() });
 
   const designCalls = calls.filter(({ opts }) => DESIGN_AGENTS.includes(opts.agentType));
-  assert.ok(
-    designCalls.every(({ opts }) => opts.agentType !== DESIGN_AGENTS[0]),
-    "design-domain is not run again, its attempt-1 result stands",
-  );
+  const domainCalls = designCalls.filter(({ opts }) => opts.agentType === DESIGN_AGENTS[0]);
+  assert.equal(domainCalls.length, 0, "design-domain is not run again, its attempt-1 result stands");
   const buildCalls = designCalls.filter(({ opts }) => opts.agentType === DESIGN_AGENTS[1]);
   assert.equal(buildCalls.length, 1, "design-build runs again once");
   const [{ prompt, opts }] = buildCalls;
