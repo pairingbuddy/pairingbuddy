@@ -165,7 +165,20 @@ test("iterate-asks-under-auto", () => {
 });
 
 test("iterate-asks-under-solo", () => {
-  assert.fail("not implemented: under Solo's script-set auto policy the gate decision for G:iterate is to ask the human, never to pass");
+  const root = mkdtempSync(join(tmpdir(), "many-explorations-"));
+  mkdirSync(join(root, ".pairingbuddy", "run", "task"), { recursive: true });
+  writeFileSync(join(root, ".pairingbuddy", "test-config.json"), "{}\n");
+  const ledger = {
+    ...baseLedger(),
+    taskType: "design",
+    configHash: fileHash(join(root, ".pairingbuddy", "test-config.json")),
+    policy: { mode: "auto", source: "PAIRINGBUDDY_GATE_POLICY" },
+  };
+  const iterate = { name: "G:iterate", class: "decide", stage: "design-gallery" };
+
+  const reason = askReason(bundled, ledger, iterate, root);
+
+  assert.equal(reason, "it is a decide gate, which always asks", "G:iterate asks under Solo's script-set auto policy, never passes");
 });
 
 test("iterate-asks-when-not-auto", () => {
