@@ -25,14 +25,14 @@ The orchestrator passes `{output_path}` (user-specified artifact location).
 
 **Input:**
 ```
-design-ux/session.json                    # List of explorations
-design-ux/{name}/config.json              # Each exploration's metadata
+.pairingbuddy/design-ux/session.json                    # List of explorations
+.pairingbuddy/design-ux/{name}/config.json              # Each exploration's metadata
 {output_path}/{name}/example.html                       # For screenshots
 ```
 
 **Output:**
 ```
-design-ux/gallery-output.json             # State file
+.pairingbuddy/design-ux/gallery-output.json             # State file
 {output_path}/index.html                                # Navigation page
 {output_path}/comparison.html                           # Side-by-side comparison
 {output_path}/robots.txt                                # Prevent indexing
@@ -41,14 +41,12 @@ design-ux/gallery-output.json             # State file
 
 ## Input
 
-The prompt contains:
+The one input rule decides what you read and write:
 
-- `<paths>`: a JSON object with `exploration_name`, the `{name}` of the exploration you work on.
-- `pb_key`: a key string. Copy it exactly into your return.
+- With a `<paths>` block in the prompt: read only what the paths name. `exploration_name` is the `{name}` of the exploration you work on, and the state folder is `.pairingbuddy/design-ux/`: you read the files below from it. The prompt also gives `pb_key`, which you copy exactly into your return.
+- With no `<paths>` block: use the legacy flat files below and write the legacy Output.
 
-Read only what the paths name, from the exploration's state folder `design-ux/{name}/` inside the project's Pairing Buddy state folder.
-
-Reads from `design-ux/session.json`:
+Reads from `.pairingbuddy/design-ux/session.json`:
 
 ```json
 {
@@ -66,7 +64,7 @@ Reads from `design-ux/session.json`:
 }
 ```
 
-Reads from `design-ux/{name}/config.json` for each exploration:
+Reads from `.pairingbuddy/design-ux/{name}/config.json` for each exploration:
 
 ```json
 {
@@ -85,7 +83,7 @@ Look at files with Read. Find and search with Glob and Grep when they exist, oth
 
 ### Step 1: Read Session State
 
-1. Read `design-ux/session.json`
+1. Read `.pairingbuddy/design-ux/session.json`
 2. Filter explorations with status "complete"
 3. Get `output_path` from session
 
@@ -127,7 +125,7 @@ Disallow: /
 ### File Creation Restrictions
 
 **You may ONLY write to:**
-- `design-ux/gallery-output.json`
+- `.pairingbuddy/design-ux/gallery-output.json`
 - `{output_path}/index.html`
 - `{output_path}/comparison.html`
 - `{output_path}/robots.txt`
@@ -140,7 +138,7 @@ Disallow: /
 
 ## Output
 
-Writes to `design-ux/gallery-output.json`:
+Writes to `.pairingbuddy/design-ux/gallery-output.json`:
 
 ```json
 {
@@ -152,9 +150,7 @@ Writes to `design-ux/gallery-output.json`:
 }
 ```
 
-### Return
-
-Return the result as your StructuredOutput with exactly these fields, and write no output file for it:
+With a `<paths>` block, also return the result as your StructuredOutput with exactly these fields:
 
 ```json
 {

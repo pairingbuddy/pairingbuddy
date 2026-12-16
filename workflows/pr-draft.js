@@ -961,10 +961,12 @@ const STAGES = {
       "nodes": [
         {
           "name": "design-domain",
+          "gate": null,
           "evidence": []
         },
         {
           "name": "design-build",
+          "gate": null,
           "evidence": []
         },
         {

@@ -172,8 +172,8 @@
     },
     "design": {
       "nodes": [
-        { "name": "design-domain", "evidence": [] },
-        { "name": "design-build", "evidence": [] },
+        { "name": "design-domain", "gate": null, "evidence": [] },
+        { "name": "design-build", "gate": null, "evidence": [] },
         { "name": "design-gallery", "gate": "G:iterate", "evidence": [] }
       ],
       "gates": {

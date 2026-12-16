@@ -1028,8 +1028,29 @@ agents:
     color: blue
     model: opus
     skills: [differentiating-designs, applying-design-principles, building-components, generating-design-previews]
-    inputs: {}
+    inputs:
+      design_decisions:
+        schema: design-decisions.schema.json
+        file: .pairingbuddy/design-ux/{name}/design-decisions.json
+      domain_spec:
+        schema: domain-spec.schema.json
+        file: .pairingbuddy/design-ux/{name}/domain-spec.json
+      critique:
+        schema: design-critique.schema.json
+        file: .pairingbuddy/design-ux/{name}/critique.json
+        optional: true
+      design_system_config:
+        schema: design-system-config.schema.json
+        file: .pairingbuddy/design-ux/{name}/config.json
+        optional: true
+      experience_config:
+        schema: design-experience-config.schema.json
+        file: .pairingbuddy/design-ux/{name}/experience.json
+        optional: true
     outputs:
+      design_system_config:
+        schema: design-system-config.schema.json
+        file: .pairingbuddy/design-ux/{name}/config.json
       design_ux_result:
         schema: design-ux-result.schema.json
         return_only: true
@@ -1078,8 +1099,15 @@ agents:
     color: cyan
     model: opus
     skills: [differentiating-designs]
-    inputs: {}
+    inputs:
+      direction:
+        schema: design-direction.schema.json
+        file: .pairingbuddy/design-ux/{name}/direction.json
+        optional: true
     outputs:
+      domain_spec:
+        schema: domain-spec.schema.json
+        file: .pairingbuddy/design-ux/{name}/domain-spec.json
       design_ux_result:
         schema: design-ux-result.schema.json
         return_only: true
@@ -1126,11 +1154,18 @@ agents:
     color: cyan
     model: sonnet
     skills: [generating-exploration-gallery]
-    inputs: {}
+    inputs:
+      session:
+        schema: design-session.schema.json
+        file: .pairingbuddy/design-ux/session.json
     outputs:
+      gallery_output:
+        schema: gallery-output.schema.json
+        file: .pairingbuddy/design-ux/gallery-output.json
       design_ux_result:
         schema: design-ux-result.schema.json
         return_only: true
+    # Also writes artifacts to {output_path}/index.html, comparison.html, robots.txt, screenshots/
     sections:
       - heading: "## Required Skill Loading"
       - heading: "## Purpose"

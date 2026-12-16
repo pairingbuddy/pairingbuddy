@@ -42,8 +42,8 @@ function assertGateSitsOnGalleryOnly(label, contract) {
     `${label}: the design stage order is domain, build, gallery`,
   );
   assert.equal(gateByStage["design-gallery"], "G:iterate", `${label}: design-gallery carries G:iterate`);
-  assert.equal(gateByStage["design-domain"], undefined, `${label}: design-domain carries no gate`);
-  assert.equal(gateByStage["design-build"], undefined, `${label}: design-build carries no gate`);
+  assert.equal(gateByStage["design-domain"], null, `${label}: design-domain carries no gate`);
+  assert.equal(gateByStage["design-build"], null, `${label}: design-build carries no gate`);
 }
 
 // G:iterate ends each exploration's pipeline: only the last node, design-gallery, carries it.

@@ -78,7 +78,8 @@ for (const name of NEW_PATH_AGENTS) {
     const lines = placed(text);
     const step3 = lines.find((l) => l.line.startsWith("### Step 3: Human Review"))?.line;
     if (!step3) {
-      assert.ok(!text.includes("AskUserQuestion"), "AskUserQuestion appears only inside a Human Review step");
+      // Without a Human Review step a legacy agent may still ask, but only where the paths branch covers every ask.
+      assert.ok(isLegacyAgent(text) || !text.includes("AskUserQuestion"), "AskUserQuestion appears only inside a Human Review step");
       return;
     }
     const body = stepBody(lines, step3);
@@ -112,6 +113,9 @@ test("every agent that still has a legacy caller keeps its legacy branch", () =>
     [
       "classify-task",
       "create-test-placeholders",
+      "design-ux-explorer",
+      "design-ux-gallery-generator",
+      "design-ux-visual-builder",
       "document-spike",
       "enumerate-scenarios-and-test-cases",
       "explore-spike-unit",
