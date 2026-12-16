@@ -167,6 +167,9 @@ function writtenPlan({ file_path: path, content }) {
   return content;
 }
 
+const isSequenceTasksInPlanSequence = ({ agent_type: agentType }, ledger) =>
+  typeof agentType === "string" && agentType.endsWith("sequence-tasks") && ledger.stage?.name === "plan-sequence";
+
 function checkPlanChange({ root, ledger, targets, canonicalPath, payload }, planAfter) {
   if (ledger.plan.path === "") return;
   const plan = canonicalPath(resolve(root, ledger.plan.path));
@@ -175,7 +178,7 @@ function checkPlanChange({ root, ledger, targets, canonicalPath, payload }, plan
   if (changesCheckbox(oldText, planAfter(payload.tool_input, oldText))) {
     throw new Denied(`Plan checkbox changes are denied during a run: ${ledger.plan.path}. Only pb task end sets a checkbox.`);
   }
-  if (isSubagentCall(payload)) throw new Denied(`Plan writes by a subagent are denied during a run: ${ledger.plan.path}. Only sequence-tasks may write it, and only during plan-sequence.`);
+  if (isSubagentCall(payload) && !isSequenceTasksInPlanSequence(payload, ledger)) throw new Denied(`Plan writes by a subagent are denied during a run: ${ledger.plan.path}. Only sequence-tasks may write it, and only during plan-sequence.`);
 }
 
 // ---------- gate policy ----------
