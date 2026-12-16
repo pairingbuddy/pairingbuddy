@@ -1289,7 +1289,12 @@ async function fixGroup(config, attempt, spent) {
   // fix.parse (artifact mode only, checked in fixLoop; optional): a CLI command that parses the artifact the fix wrote; it runs before the checker judges the fix.
   if (fix.parse !== undefined) {
     spent.count += 1;
-    await runCommands(config.stage, [fix.parse], { item: `${group.id}-parse`, round });
+    const { result: parsed } = await runCommands(config.stage, [fix.parse], { item: `${group.id}-parse`, round });
+    // A fix that breaks the parse is broke-something with no model: no checker is spawned, the fix is rolled back, the parse errors are the note.
+    if (pbDoc(parsed)?.ok === false) {
+      const verdict = { verdict: 'broke-something', finding_id: group.findings[0].id, mistake: 'new-defect', what_went_wrong: `the fix broke the parse: ${refusalWords(parsed)}` };
+      return { blocker, outcome: 'rejected', key, verdict, approach };
+    }
   }
   spent.count += 1;
   const diff = artifactMode ? { before, after: fixArtifactPathOf(key) } : { fix_diff: FIX_DIFF_PATH };
