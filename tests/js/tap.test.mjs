@@ -564,8 +564,8 @@ test("tap is registered on PostToolUse alongside the existing hooks", () => {
 
   assert.ok(entry, "PostToolUse entry with matcher StructuredOutput|Workflow");
   assert.deepEqual(entry.hooks, [{ type: "command", command: "node ${CLAUDE_PLUGIN_ROOT}/hooks/tap.mjs", timeout: 60 }], "synchronous: no async flag");
-  assert.ok(commands.some((c) => c.includes("guardian.mjs")));
-  assert.ok(commands.some((c) => c.includes("solo-progress.mjs")));
+  assert.ok(commands.some((c) => c.includes("permission.mjs")));
+  assert.ok(!commands.some((c) => c.includes("guardian.mjs")), "the guardian timer reminder is retired");
 });
 
 test("tap is listed in the hook registry test", () => {
