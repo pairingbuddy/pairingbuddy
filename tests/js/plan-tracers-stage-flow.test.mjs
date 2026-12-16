@@ -26,9 +26,9 @@ test("plan-tracers starts decompose-tracer-bullets with the requirements, archit
   const [{ prompt }] = decomposerCalls;
   const sent = JSON.parse(/<paths>\n(.+)\n<\/paths>/.exec(prompt)[1]);
   assert.deepEqual(sent, {
-    requirements: ".pairingbuddy/requirements.json",
-    architecture: ".pairingbuddy/architecture.json",
-    plan_config: ".pairingbuddy/plan-config.json",
+    requirements: ".pairingbuddy/plan/plan-requirements.json",
+    architecture: ".pairingbuddy/plan/plan-architecture.json",
+    plan_config: ".pairingbuddy/plan/plan-config.json",
   }, "the decomposer gets the requirements, architecture and plan-config paths");
   assert.ok(prompt.includes(`Return pb_key exactly as: ${pbKey}`), "the prompt carries the pb key");
   assert.equal(result.pbKey, pbKey, "the stage returns the pb key of the decomposer");

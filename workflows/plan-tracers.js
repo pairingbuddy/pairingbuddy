@@ -2528,7 +2528,7 @@ const role = 'decompose-tracer-bullets';
 
 phase(role);
 
-const paths = { requirements: '.pairingbuddy/requirements.json', architecture: '.pairingbuddy/architecture.json', plan_config: '.pairingbuddy/plan-config.json' };
+const paths = { requirements: '.pairingbuddy/plan/plan-requirements.json', architecture: '.pairingbuddy/plan/plan-architecture.json', plan_config: '.pairingbuddy/plan/plan-config.json' };
 
 const pbKey = buildKey({ stage, role, item: null, round: 1, attempt: args.attempt });
 const label = buildLabel({ stage, phase: null, role, item: null, round: 1 });
