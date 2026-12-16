@@ -1,4 +1,4 @@
-// Scenario: changelog-no-conflict-markers, changelog-keeps-both-sides. Placeholders, RED until CHANGELOG.md is checked.
+// Scenario: changelog-no-conflict-markers, changelog-keeps-both-sides. Checks that CHANGELOG.md has no conflict markers and one merged [Unreleased] section.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
