@@ -3788,7 +3788,10 @@ function planSave(args) {
   const root = toplevel();
   const plan = planPathOfConfig(args[1]);
   const saved = savedPlanPath(root, args[1]);
-  writeFileSync(saved, readFileSync(checkedPlanFile(root, plan)));
+  const bytes = readFileSync(checkedPlanFile(root, plan));
+  // An older copy goes first, so a save that fails never leaves a stale copy for a rollback to restore.
+  rmSync(saved, { force: true });
+  writeFileSync(saved, bytes);
   return { ok: true, plan, saved: relative(root, saved) };
 }
 
@@ -5747,7 +5750,16 @@ const PLAN_CONFIG_PATH = ".pairingbuddy/plan/plan-config.json";
 
 function restoreSavedPlan(root) {
   const saved = savedPlanPath(root, PLAN_CONFIG_PATH);
-  writeFileSync(resolve(root, planPathOfConfig(PLAN_CONFIG_PATH)), readFileSync(saved));
+  writeFileSync(restorablePlanPath(root), readFileSync(saved));
+}
+
+// Where a restore writes: the config's plan path, refused when it leaves the checkout (save never read such a path).
+function restorablePlanPath(root) {
+  const plan = planPathOfConfig(PLAN_CONFIG_PATH);
+  const target = resolve(root, plan);
+  const inside = relative(root, target);
+  if (inside === "" || inside.startsWith("..") || isAbsolute(inside)) throw new Refusal(`the plan path ${plan} is outside the checkout, so the saved plan copy is not restored and nothing was touched`);
+  return target;
 }
 
 // The account for a rolled-back artifact: the failed lint for a pr-draft fix, else the course checker's.
@@ -5860,8 +5872,9 @@ function assertTreeRollsBack(root, record, own, ledger, key, repeated, dirty, ho
 
 // A plan-sequence artifact fix is undone by restoring the saved plan copy, so a missing copy refuses before anything moves.
 function assertSavedPlanExists(root, stage, key) {
-  if (stage !== "plan-sequence" || existsSync(savedPlanPath(root, PLAN_CONFIG_PATH))) return;
-  throw new Refusal(`no saved plan copy for ${key}: run pb plan save before the fix, so nothing was touched`);
+  if (stage !== "plan-sequence") return;
+  if (!existsSync(savedPlanPath(root, PLAN_CONFIG_PATH))) throw new Refusal(`no saved plan copy for ${key}: run pb plan save before the fix, so nothing was touched`);
+  restorablePlanPath(root);
 }
 
 // Undo a rejected fix group. Four kinds: an artifact fix, a committed fix (the ledger has a record), an uncommitted (red) one, or a repeated

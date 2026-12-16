@@ -1384,7 +1384,9 @@ async function fixGroup(config, attempt, spent) {
   // fix.save (artifact mode, optional): a CLI command that saves the artifact's file before each fix attempt, so a bad fix can be undone.
   if (fix.save !== undefined) {
     spent.count += 1;
-    await runCommands(config.stage, [fix.save], { item: `${group.id}-save`, round });
+    const { result: saved } = await runCommands(config.stage, [fix.save], { item: `${group.id}-save`, round });
+    // No saved copy, no fix: a bad fix could not be undone. Nothing ran, so the rollback finds nothing to undo and the group is tried again.
+    if (pbDoc(saved)?.ok !== true) return { outcome: 'unjudged', key, why: 'the plan save did not succeed, so no fix ran' };
   }
   spent.count += 1;
   const fixed = await pbAgent(prompt, {
