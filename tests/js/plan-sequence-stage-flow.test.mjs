@@ -84,6 +84,29 @@ test("plan-sequence-has-built-workflow", () => {
   assert.ok(names.indexOf("plan-sequence") > names.indexOf("plan-tracers"), "plan-sequence comes after plan-tracers");
 });
 
-test("stage-fix-instruction-names-reported-plan-path", () => {
-  assert.fail("placeholder: not implemented");
+test("stage-fix-instruction-names-reported-plan-path", async () => {
+  const reportedPlan = "planning/out/my-plan.md";
+  const report = { ok: true, plan: reportedPlan, units: [] };
+  const parsed = { cli_exit_code: 0, cli_output: JSON.stringify(report), pb_ran: 1, pb_docs: [report] };
+  const finding = { rule: "a rule", severity: "medium", kind: "fix-here", claim: "task 3 depends on task 5", where: "task 3" };
+  const promptKey = (prompt) => /^Return pb_key exactly as: (.+)$/m.exec(prompt)?.[1] ?? "k";
+  // Only the ordering lens finds something; the refuter lets it stand, so the fixer runs after the first sequence-tasks call.
+  const answering = async (prompt, { agentType }) => {
+    if (agentType === "pairingbuddy:lens") {
+      const lens = JSON.parse(/<lens>\n(.*)\n<\/lens>/.exec(prompt)[1]);
+      return { pb_key: promptKey(prompt), ambiguity: null, findings: lens === "ordering" ? [finding] : [] };
+    }
+    if (agentType === "pairingbuddy:refuter") return { pb_key: promptKey(prompt), finding_id: /^Finding id: (.+)$/m.exec(prompt)[1], verdict: "survives", reason: "it stands", ambiguity: null, not_checked: null };
+    if (agentType === "pairingbuddy:course-checker") return { pb_key: promptKey(prompt), finding_id: "ordering-1", verdict: "better", mistake: "none", what_went_wrong: "" };
+    if (agentType === "pairingbuddy:runner") return prompt.includes("plan check") ? parsed : finished;
+    return {};
+  };
+
+  const { calls } = await runScript(STAGE, { args: ARGS, agent: answering });
+
+  const sequencerCalls = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:sequence-tasks");
+  assert.ok(sequencerCalls.length >= 2, "sequence-tasks runs again as the fixer after the first plan");
+  const fixInstruction = sequencerCalls[1].prompt;
+  assert.ok(fixInstruction.includes(`Revise the plan at ${reportedPlan}`), "the fixer is told to revise the plan at the reported path");
+  assert.ok(!fixInstruction.includes("docs/plan.md"), "the fixer is not pointed at docs/plan.md");
 });
