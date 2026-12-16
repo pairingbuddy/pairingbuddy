@@ -40,7 +40,8 @@ Reads from `.pairingbuddy/task.json` (optional - provides context on just-comple
 ```json
 {
   "description": "string (the coding task to implement)",
-  "context": "string (optional additional context or requirements)"
+  "context": "string (optional additional context or requirements)",
+  "run_id": "string (optional - set by pb run open: the run that took this task)"
 }
 ```
 

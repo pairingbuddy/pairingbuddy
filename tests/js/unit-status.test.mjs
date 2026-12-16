@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { env, makeRepo, pb, pbWithEnv, pushFromSecondClone, rebasedUnitRepo } from "./cli-repo-fixture.mjs";
 import { FAKE_PR_URL, installGhShim, viewsEnv } from "./gh-shim-fixture.mjs";
 import { pbJson } from "./pb-json.mjs";
+import { withoutPaths } from "./path-words.mjs";
 
 const REMOTE_REPO = { openTask: false, remote: true };
 const unitPath = (repo) => join(repo.dir, ".pairingbuddy", "run", "unit.json");
@@ -71,7 +72,7 @@ describe("pb-unit-status-cli", () => {
 
     const output = outputOf(result);
     assert.equal(result.code, 1, `pb unit status refuses with the deliberate refusal exit code: ${output}`);
-    assert.doesNotMatch(output, /unexpected failure|unknown|usage/i, "the refusal is deliberate, not the catch-all or an unknown command");
+    assert.doesNotMatch(withoutPaths(output), /unexpected failure|unknown|usage/i, "the refusal is deliberate, not the catch-all or an unknown command");
     assert.match(output, /no unit is open/i, "the refusal says no unit is open");
   });
   test("cli-current-adopts-human-commit", () => {

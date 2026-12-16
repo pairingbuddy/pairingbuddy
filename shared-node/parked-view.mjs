@@ -17,30 +17,56 @@ export const TICK_ANSWER = "tick its box";
 // How the ask names each answer: a choice's label, or the words the ask says it in.
 export const ANSWER_NAMES = { publish: PUBLISH_CHOICE, "keep-local": KEEP_LOCAL_CHOICE, "go-on": GO_ON_CHOICE, rework: "type what should change" };
 
+// The word pb human parked takes for a question's choice: its label in lower case, one word ("Go on" is go-on).
+export const answerWord = (label) => String(label).trim().toLowerCase().replace(/\s+/g, "-");
+
+// The word pb human parked takes for what the human picked in /pb-questions' dialog for a parked unit, or null when the
+// reply is none of its choices (typed words, which for a unit waiting to publish are a rework).
+export function replyWord(wait, reply) {
+  if (Object.hasOwn(CHOICE_WORDS, reply) && (wait?.options ?? []).includes(reply)) return CHOICE_WORDS[reply];
+  return (wait?.options ?? []).includes(reply) ? answerWord(reply) : null;
+}
+
 // The answers that apply to a parked unit: the pb human parked words, or TICK_ANSWER for a human task. Every parked unit has
 // at least one. go-on applies to every unit that waits on no question of its own (a stop, a hold pb set, pb's own failure
-// with or without retries left, a unit set aside): it clears the hold and puts the unit back in the queue.
+// with or without retries left, a unit set aside): it clears the hold and puts the unit back in the queue. A question's
+// choices are its labels as words (answerWord), so "Go on" at a wait after the human's stop is go-on there too.
 export function parkedAnswers(entry, ledger) {
   if (entry?.kind === "publish" && ledger?.needsHuman?.gate === "G:publish") return ["publish", "keep-local", "rework"];
   if (entry?.kind === "decision" && ledger?.needsHuman) {
     const labels = (ledger.needsHuman.question?.options ?? []).map(({ label }) => label).filter((label) => typeof label === "string");
-    return labels.length > 0 ? labels : ["approve", "redo", "stop"];
+    return labels.length > 0 ? labels.map(answerWord) : ["approve", "redo", "stop"];
   }
   if (entry?.kind === "human-task" && typeof entry.why === "string") return [TICK_ANSWER];
   return ["go-on"];
 }
+
+// A question asked while the unit was open may name the line for the open unit (pb human approve <gate>); once the unit is
+// parked only pb human parked answers it, so the line names that, with the rest of the typed line kept as it was.
+export function parkedQuestionText(text, { id, kind }, gate) {
+  return String(text ?? "").replaceAll(`human approve ${gate}`, `human parked ${id} ${kind === "publish" ? "publish" : "approve"}`);
+}
+
+// A G:publish question stored before only the unit's own answered questions were listed (questions.mjs handledQuestions)
+// may hold the plan's answered lines, about another unit's work: they are left out of the parked unit's ask.
+const PLAN_ANSWERED = /^Answered by (you|pb) \(the plan\): /;
+const ownLines = (text) => String(text ?? "").split("\n").filter((line) => !PLAN_ANSWERED.test(line)).join("\n");
+
+// The full question a stored one folds to was the run's question.md; once the unit is parked, its own copy is the one
+// under parked/<id>/, and the run's file belongs to whatever unit is open now.
+const parkedCopy = (text, id) => String(text).replaceAll("/.pairingbuddy/run/question.md", `/.pairingbuddy/parked/${id}/.pairingbuddy/run/question.md`);
 
 // A parked unit as the human is asked about it, or null when it waits on nobody. entry is its parked.json, ledger its run's
 // ledger (null when it has none).
 export function parkedWait(entry, ledger) {
   const base = { id: entry?.id, unit: entry?.unit ?? entry?.branch ?? "a unit", kind: entry?.kind };
   if (entry?.kind === "publish" && ledger?.needsHuman?.gate === "G:publish") {
-    const asked = oneLine(ledger.needsHuman.question?.question ?? entry.question?.question ?? "");
+    const asked = parkedQuestionText(oneLine(parkedCopy(ownLines(ledger.needsHuman.question?.question ?? entry.question?.question ?? ""), entry.id)), entry, "G:publish");
     return { ...base, what: "its pull request waits for your approval", ask: `"${base.unit}" is ready and waits for your approval to publish it. ${asked}\n\nPick ${PUBLISH_CHOICE} or ${KEEP_LOCAL_CHOICE}, or type what should change first: pb reworks it, then asks again.`, options: [PUBLISH_CHOICE, KEEP_LOCAL_CHOICE] };
   }
   if (entry?.kind === "decision" && ledger?.needsHuman) {
     const options = (ledger.needsHuman.question?.options ?? []).map(({ label }) => label).filter((label) => typeof label === "string");
-    return { ...base, what: `it waits for you at ${ledger.needsHuman.gate}`, ask: `"${base.unit}" waits for you at ${ledger.needsHuman.gate}: ${oneLine(ledger.needsHuman.reason)}. ${oneLine(ledger.needsHuman.question?.question)}`, options };
+    return { ...base, what: `it waits for you at ${ledger.needsHuman.gate}`, ask: parkedQuestionText(`"${base.unit}" waits for you at ${ledger.needsHuman.gate}: ${oneLine(ledger.needsHuman.reason)}. ${oneLine(ledger.needsHuman.question?.question)}`, entry, ledger.needsHuman.gate), options };
   }
   if (entry?.kind === "decision" && ledger?.stop && entry.goOn !== true) {
     return { ...base, what: "its run stopped", ask: `"${base.unit}"'s run stopped: ${oneLine(ledger.stop.why ?? ledger.stop.reason)}. Pick ${GO_ON_CHOICE} to clear the stop, and pb takes the unit up again at the next task boundary.`, options: [GO_ON_CHOICE] };
@@ -60,4 +86,11 @@ export function parkedLine(waits) {
   if (!Array.isArray(waits) || waits.length === 0) return null;
   const each = waits.map(({ unit, what }) => `${unit} (${what})`).join(", ");
   return `${waits.length === 1 ? "1 parked unit waits" : `${waits.length} parked units wait`} for you: ${each}`;
+}
+
+// The dialog's header holds at most DIALOG_HEADER_MAX characters, and a longer one is cut (live, 2026-12-16: "Parked 1 of 2"
+// showed as "Parked 1 of "). The place and the count always fit: "<label> 1 of 2", else "<label> 1/2", else "1/2".
+export const DIALOG_HEADER_MAX = 12;
+export function dialogHeader(label, at, total) {
+  return [`${label} ${at} of ${total}`, `${label} ${at}/${total}`, `${at}/${total}`].find((header) => header.length <= DIALOG_HEADER_MAX) ?? `${at}/${total}`.slice(-DIALOG_HEADER_MAX);
 }

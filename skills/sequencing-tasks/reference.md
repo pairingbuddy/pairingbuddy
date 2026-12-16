@@ -115,6 +115,9 @@ The plan document uses markdown with checkboxes for progress tracking.
 
 ### TB2: Name
 
+Depends on: TB1: Name
+Adds: `path/to/new-module.ext`, new-stage
+
 ...
 ```
 
@@ -189,6 +192,8 @@ Tasks within a TB are sequential — top to bottom. No explicit dependency marke
 ### Between TBs
 
 TBs declare dependencies via the `depends_on` field. This is handled at the TB level, not the task level. If TB3 depends on TB1 and TB2, all tasks in TB1 and TB2 must be complete before any task in TB3 starts.
+
+In the plan a dependency is a `Depends on: <unit>` line between the unit's heading and its first task, naming the earlier unit's heading text exactly. pb stacks the unit on that unit's branch; without the line it builds the unit on the base, without the earlier work. A unit depends on at most one unit, so for TB3 above write `Depends on: TB2: ...` and give TB2 `Depends on: TB1: ...`. Each unit also lists what it adds (`Adds: <name>, <name>`: files, stages, modules), so `pb plan next <plan.md> --dry-run` can flag a later unit that names one of them with no `Depends on:` line leading to the unit that adds it.
 
 ### Verification Tasks
 

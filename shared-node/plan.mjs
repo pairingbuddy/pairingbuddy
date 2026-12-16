@@ -20,6 +20,8 @@ function normalised(path) {
 const FENCE = /^\s*(```|~~~)/;
 const LEGACY_LINE = /^Legacy: accepted\s*$/;
 const DEPENDS_LINE = /^Depends on:\s*(.+?)\s*$/;
+// "Adds: <name>, <name>": the files, stages or modules a unit adds, so the plan check can tell a later unit that uses one.
+const ADDS_LINE = /^Adds:\s*(.+?)\s*$/;
 const TRACER_LEVEL = 3;
 const TRACER_INTRO_LINE = /^\*\*(Goal|Verification):\*\*\s*(.+?)\s*$/;
 const SECTION_LEVEL = 2;
@@ -73,10 +75,10 @@ function bodyText(bodyLines) {
 
 const isIndented = (line) => /^\s/.test(line);
 
-// A unit waiting for its first box: its name and the PR: / Legacy / Depends on lines seen under its heading.
+// A unit waiting for its first box: its name and the PR: / Legacy / Depends on / Adds lines seen under its heading.
 // When a unit has more than one Depends on line the first wins: dependsOn keeps it, and the other checks judge it;
 // repeatedDepends only records that a later line was seen, so the repeat is reported as a problem.
-const opening = (name, direct, headingLine) => ({ name, direct, headingLine, pr: null, legacy: false, dependsOn: null, repeatedDepends: false });
+const opening = (name, direct, headingLine) => ({ name, direct, headingLine, pr: null, legacy: false, dependsOn: null, repeatedDepends: false, adds: [] });
 
 // What a heading opens: { direct, name } for a PR: group (direct false) or a level-3 tracer (direct true), or null when it
 // opens neither. The name may be empty.
@@ -85,11 +87,16 @@ function unitHeading({ level, text }) {
   return level === TRACER_LEVEL ? { direct: true, name: headingName(text) } : null;
 }
 
-// Records the PR: / Legacy / Depends on lines seen under a pending unit's heading.
+// The names an Adds line lists: comma separated, with backticks and spaces around each dropped.
+const addedNames = (list) => list.split(",").map((name) => name.trim().replace(/^`+|`+$/g, "").trim()).filter(Boolean);
+
+// Records the PR: / Legacy / Depends on / Adds lines seen under a pending unit's heading.
 function notePendingLine(pending, line) {
   const pr = PR_LINE.exec(line)?.[1];
   if (pr) pending.pr = pr;
   if (LEGACY_LINE.test(line)) pending.legacy = true;
+  const adds = ADDS_LINE.exec(line)?.[1];
+  if (adds) pending.adds.push(...addedNames(adds));
   const dependsOn = DEPENDS_LINE.exec(line)?.[1];
   if (!dependsOn) return;
   if (pending.dependsOn) pending.repeatedDepends = true;
@@ -173,8 +180,67 @@ function laterDependencyProblems(units, position) {
     .map(({ unit, dependsOn }) => `the unit "${unit}" depends on "${dependsOn}", which comes later in the plan; a dependency must come first`);
 }
 
+// The names of the units a unit's Depends on lines lead to, nearest first; a loop or an unknown name ends the walk.
+function dependencyNames(units, unit) {
+  const names = [];
+  for (let at = unit; at?.dependsOn && !names.includes(at.dependsOn); at = units.find((u) => u.unit === at.dependsOn)) names.push(at.dependsOn);
+  return names;
+}
+
+const escaped = (name) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+// Whether text names name as a whole word: no letter, digit, "_" or "-" right before or after it.
+const mentions = (text, name) => new RegExp(`(?<![\\w-])${escaped(name)}(?![\\w-])`).test(text);
+
+// A unit's own words: its task titles and bodies.
+const unitText = ({ tasks }) => tasks.map(({ title, body }) => `${title}\n${body}`).join("\n");
+
+// Whether a unit's work is already in: it has a PR: line, or the human accepted it as legacy.
+const isIn = ({ pr, legacy }) => Boolean(pr) || legacy;
+
+// One problem per later unit that uses what an earlier unit adds (its Adds line) with no Depends on chain leading to that
+// unit: pb would build it on the base without that work. A unit already in, or an earlier unit already in, is left out.
+function missingDependencyProblems(units) {
+  const problems = [];
+  for (const [at, unit] of units.entries()) {
+    if (isIn(unit)) continue;
+    const text = unitText(unit);
+    const chain = dependencyNames(units, unit);
+    for (const earlier of units.slice(0, at)) {
+      if (isIn(earlier) || chain.includes(earlier.unit)) continue;
+      const used = earlier.adds.filter((name) => mentions(text, name));
+      if (used.length === 0) continue;
+      const what = used.map((name) => `"${name}"`).join(", ");
+      problems.push(`the unit "${unit.unit}" uses ${what}, which the earlier unit "${earlier.unit}" adds, but no Depends on line leads it to "${earlier.unit}", so pb would build it on the base without that work: add "Depends on: ${earlier.unit}" under its heading, or depend on a unit that depends on it`);
+    }
+  }
+  return problems;
+}
+
+// A tracer's number and letter (T8a, TB8a, Tracer 8a: "8", "a"), or null when its name carries no letter after the number.
+const LETTERED_TRACER = /^(?:Tracer\s+|TB|T)(\d+)([a-z])(?![a-z0-9])/;
+const letteredTracer = (unit) => {
+  const [label, number, letter] = LETTERED_TRACER.exec(unit.tracer ?? unit.unit ?? "") ?? [];
+  return label ? { label, number, letter } : null;
+};
+
+// The notices for a unit opening after a parked, unpublished unit of the same tracer number with an earlier letter (T8a
+// before T8b) that no Depends on line leads it to: it opens on the base without that work. A notice, never a stop: the
+// letters may be only names. parked: the names of the parked units.
+export function letterChainNotices(units, unitName, parked) {
+  const unit = units.find((u) => u.unit === unitName);
+  const own = unit && letteredTracer(unit);
+  if (!own) return [];
+  const chain = dependencyNames(units, unit);
+  return units
+    .filter((earlier) => parked.includes(earlier.unit) && !earlier.pr && !chain.includes(earlier.unit))
+    .map((earlier) => ({ earlier, tracer: letteredTracer(earlier) }))
+    .filter(({ tracer }) => tracer?.number === own.number && tracer.letter < own.letter)
+    .map(({ earlier, tracer }) => `unit "${unitName}" (${own.label}) follows "${earlier.unit}" (${tracer.label}), which is parked and not published, but no Depends on line leads it there: it opens on the base without that work. If it builds on "${earlier.unit}", add "Depends on: ${earlier.unit}" under its heading and open it again, or the two pull requests duplicate work and conflict at merge`);
+}
+
 // Format problems, by group: placement (a box outside any tracer, or directly under a tracer that also has PR: groups),
-// duplicates (task titles, unit names), dependencies (unknown, self, later, repeated Depends on line) and an empty plan.
+// duplicates (task titles, unit names), dependencies (unknown, self, later, repeated Depends on line, missing) and an empty plan.
 function formatProblems(strays, misplacedUnits, units, repeatedDepends, text) {
   const problems = strays.map((title) => `the task "${title}" is not under a tracer`);
   for (const { tracer, tasks } of misplacedUnits) {
@@ -190,6 +256,7 @@ function formatProblems(strays, misplacedUnits, units, repeatedDepends, text) {
     ...repeatedDependencyProblems(units, repeatedDepends),
     ...selfDependencyProblems(units),
     ...laterDependencyProblems(units, position),
+    ...missingDependencyProblems(units),
     ...duplicateTitleProblems(units, text),
   ];
 }
@@ -210,7 +277,7 @@ export function parsePlan(text) {
   const lines = linesWithFences(text);
   const hasTasks = lines.some(({ line, fenced }) => !fenced && isTasksHeading(headingOf(line)));
   const openUnit = (waiting, owner) => {
-    const opened = { unit: waiting.name, tracer: owner?.name ?? null, pr: waiting.pr, legacy: waiting.legacy, dependsOn: waiting.dependsOn, headingLine: waiting.headingLine, tasks: [] };
+    const opened = { unit: waiting.name, tracer: owner?.name ?? null, pr: waiting.pr, legacy: waiting.legacy, dependsOn: waiting.dependsOn, adds: waiting.adds, headingLine: waiting.headingLine, tasks: [] };
     units.push(opened);
     if (waiting.repeatedDepends) repeatedDepends.add(opened);
     if (waiting.direct) directUnits.push({ opened, owner });

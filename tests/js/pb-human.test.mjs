@@ -23,6 +23,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { readLedger, writeLedger } from "../../shared-node/ledger.mjs";
 import { HUMAN_STOPPED } from "../../shared-node/verbs.mjs";
 import { pbJson } from "./pb-json.mjs";
+import { withoutPaths } from "./path-words.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 const PAYLOADS = join(ROOT, "tests", "probes", "fixtures", "payloads");
@@ -97,7 +98,7 @@ function makeRepo({ done = [FIRST], ledger = {} } = {}) {
 
 function pb(repo, ...args) {
   const { status, stdout, stderr } = spawnSync(process.execPath, [CLI, ...args], { cwd: repo.dir, env: { ...process.env, CLAUDE_PLUGIN_ROOT: PLUGIN }, encoding: "utf8" });
-  assert.doesNotMatch(`${stdout}${stderr}`, /abandon/i, "pb must not advertise the abandon exit");
+  assert.doesNotMatch(withoutPaths(`${stdout}${stderr}`), /abandon/i, "pb must not advertise the abandon exit");
   return { code: status, stdout, stderr };
 }
 
@@ -649,7 +650,7 @@ function assertToldToType(result) {
   assert.equal(decision?.permissionDecision, "deny", `the hook must deny: ${result.stdout}`);
   assert.match(decision.permissionDecisionReason, /\btype\b/i, "the deny tells the human to type it");
   assert.match(decision.permissionDecisionReason, /!/, "the deny names the !");
-  assert.doesNotMatch(decision.permissionDecisionReason, /abandon/i);
+  assert.doesNotMatch(withoutPaths(decision.permissionDecisionReason), /abandon/i);
 }
 
 describe("a tool call cannot run either verb", () => {

@@ -55,7 +55,9 @@ function fact(read) {
 
 const stateJson = (root, name) => JSON.parse(readFileSync(join(root, ".pairingbuddy", name), "utf8"));
 
-const goalOf = (root) => text(stateJson(root, "task.json")?.description);
+// The run's own task as the ledger stored it at run open, up to its first blank line (its description). Never task.json,
+// which a run of another task can have left (shared-node/run-task.mjs).
+const goalOf = ({ task }) => text(typeof task === "string" ? task.split("\n\n")[0] : undefined);
 
 // The files pb snapshot recorded as changed: the task's own changes in a task run, the unit's in a publish run.
 function changedFiles(root) {
@@ -121,7 +123,7 @@ function acceptedOf(root, ledger, contract) {
 
 function taskEndFacts(root, ledger, contract) {
   const facts = {
-    goal: fact(() => goalOf(root)),
+    goal: fact(() => goalOf(ledger)),
     files: fact(() => changedFiles(root)),
     tests: fact(() => closedTests(ledger)),
     passing: fact(() => fullSuitePassed(ledger)),

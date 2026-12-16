@@ -95,15 +95,22 @@ export const HOLD_KINDS = ["stop", ...Object.keys(HOLD_ROUTES)];
 // run: null with no run open, else { kind, stageActive, stageName, commits } (how many commits the task has of its own).
 // Why the open run keeps the unit's branch where it is, or null when pb may take the base in now. A running stage holds
 // it; a code run holds it once its task has a commit, as a take-in would rewrite the task's work under it.
+// way (takeInWay): a merge rewrites no commit, so a task's commits hold only a rebase.
 const isUnitEndRun = (kind) => kind === "publish" || kind === "refresh";
-export function baseHold(run) {
+export function baseHold(run, { way = "rebase" } = {}) {
   if (run === null || run === undefined) return null;
   const kept = "so the unit's branch stays where it is. Nothing was touched";
   if (run.stageActive) return `a ${run.kind} run is open and its stage ${run.stageName} is running, ${kept}: the base is taken in between stages`;
-  if (isUnitEndRun(run.kind) || run.commits === 0) return null;
+  if (isUnitEndRun(run.kind) || run.commits === 0 || way === "merge") return null;
   const commits = run.commits === 1 ? "1 commit" : `${run.commits} commits`;
   return `a ${run.kind} run is open and its task has ${commits} of its own, ${kept}: a take-in now would rewrite the task's work under it, so the base comes in after the task ends, before the next task's first stage`;
 }
+
+// How a moved base comes into the unit's branch, the one rule for every take-in pb makes or names: by a merge once the
+// branch was pushed (a rebase would rewrite the history its pull request and others already have) or holds a base merge (a
+// rebase would replay or drop what it brought in); only a branch that is neither is rebased (live, 2026-12-16: a pushed
+// unit was told to run pb unit rebase).
+export const takeInWay = ({ pushed, merged }) => (pushed || merged ? "merge" : "rebase");
 
 // Whether pb takes the moved base in before the code run's next stage: no commit of the task's own yet, nothing running,
 // a clean tree, and no conflict an earlier merge left marked (they are mended first: conflictRunStep). baseMoved and
@@ -116,6 +123,23 @@ export function takesBaseFirst({ run, baseMoved, treeClean, marked = [] }) {
 // Why no base is taken in while an earlier merge's conflicts are still marked, or null: a merge on top of them would mix
 // a second merge into the code the mend has not settled yet.
 export const conflictsFirst = (marked) => (marked.length === 0 ? null : `conflicts an earlier base merge left are still marked in ${marked.join(", ")}, so nothing was merged: mend them first (pb status --action names the step)`);
+
+// What a take-in verb does about the base: the one rule pb unit status and pb unit rebase read, so pb's own advice is always
+// runnable as it stands (live, 2026-12-16: pb unit status said to run pb unit rebase, which refused because the base comes
+// in after the task ends, and each pointed at the other). moved: the base moved, or a stacked dependency merged; run: the
+// open run as runForBase reads it (pb unit status passes it after the mend is recorded); way: takeInWay; marked: files an
+// earlier merge left marked. Returns:
+// - { do: "current" }: nothing to take in.
+// - { do: "held", why, next }: the base cannot come in now and needs nobody: pb unit status records what it can and says
+//   when it comes in; pb unit rebase, asked for a take-in now, refuses with why.
+// - { do: "take-in" }: taken in now.
+// - { do: "recipe" }: HEAD is off the unit's branch or the tree is dirty, which only the human puts right.
+export function takeInStep({ moved, run, way, marked = [], onBranch, clean }) {
+  if (!moved) return { do: "current" };
+  const why = conflictsFirst(marked) ?? baseHold(run, { way });
+  if (why !== null) return { do: "held", why, next: `The base is not taken in now: ${why}. Nothing waits on it: run pb status --action and go on.` };
+  return onBranch && clean ? { do: "take-in" } : { do: "recipe" };
+}
 
 // pb human take-base: the human's own take-in, by a merge, which rewrites no recorded commit, so a task's commits do not
 // hold it. A running stage, a dirty tree or conflicts still marked do. Why it is held, with what to do, or null.
@@ -140,6 +164,16 @@ export function conflictRunStep({ run, marked, madeNow = false }) {
 }
 
 export const mendsInRun = ({ run, marked }) => conflictRunStep({ run, marked }) === "mend";
+
+// The mend's next step inside a code run, in order: "resolve" while a marker is left, "commit" once its files are resolved
+// but not committed (pb unit status commits them, since the run's agents cannot commit), "record" once committed but not
+// the run's own commit yet (pb unit status records it), null when no mend is pending. pb unit status does each before it
+// looks at the base, and pb status --action names the step until it is done.
+export function mendStep({ marked, resolvedUncommitted, unrecorded }) {
+  if (marked.length > 0) return "resolve";
+  if (resolvedUncommitted.length > 0) return "commit";
+  return unrecorded.length > 0 ? "record" : null;
+}
 
 // The task's baseline predates a base merge HEAD holds, so its red/green checks would compare against the old suite.
 // holds(sha, of): whether sha is under of.

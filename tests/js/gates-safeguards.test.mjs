@@ -1,5 +1,6 @@
 // Safeguards for shared-node/gates.mjs: reopenedGate, an unreadable report stopping the gate when no artifacts are on file,
-// the refusal when git has no HEAD, and recordApproval restoring a redo and clearing only the stop its own gate set.
+// the refusal when git has no HEAD, recordApproval restoring a redo and clearing only the stop its own gate set, and the
+// redo's note taken back with it.
 import "./isolated-tmpdir.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -8,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { baseLedger } from "./ledger-fixture.mjs";
-import { PublishRefused, askReason, fileHash, gatesFor, publishFacts, recordAnswer, recordApproval, reopenedGate } from "../../shared-node/gates.mjs";
+import { PublishRefused, askReason, fileHash, gatesFor, publishFacts, recordAnswer, recordApproval, redoNote, reopenedGate, withoutRedoNote } from "../../shared-node/gates.mjs";
 import { loadStages } from "../../shared-node/stages.mjs";
 import { waitedSeconds } from "../../shared-node/glance.mjs";
 
@@ -147,4 +148,37 @@ test("an-approval-over-a-stop-keeps-the-wait-the-stop-answered", () => {
   const approved = recordApproval(stopped, "G:task-end", GATES, {}, "2026-11-16T20:00:00.000Z");
 
   assert.equal(waitedSeconds(approved, Date.parse("2026-11-16T23:00:00.000Z")), FIRST_WAIT);
+});
+
+// ---------- an approval that undoes a redo takes back that redo's note ----------
+
+const askedAt = (gate, attempt) => ledgerWith({ stage: { name: "code-scenarios", status: "done", runId: "r1", attempt }, stages: [{ name: "code-scenarios", status: "done" }], needsHuman: { gate, reason: "the human decides", seq: 3 } });
+const sentBack = (asked) => recordAnswer(asked, "G:scenarios", "redo", GATES);
+const KEPT = { agent: "all", timestamp: "2026-12-16T09:00:00.000Z", context: "kept", feedback: "keep me", persistent: true };
+
+test("the note a redo leaves is the one the approval undoing it takes back, and only that one", () => {
+  const asked = askedAt("G:scenarios", 2);
+  const earlier = redoNote(askedAt("G:scenarios", 1), GATES, "an earlier attempt's redo, which restarted", "2026-12-16T09:30:00.000Z");
+  const elsewhere = redoNote({ ...asked, needsHuman: { ...asked.needsHuman, gate: "G:task-end" } }, GATES, null, "2026-12-16T09:40:00.000Z");
+  const note = redoNote(asked, GATES, "Name the empty order", "2026-12-16T10:00:00.000Z");
+  const redone = sentBack(asked);
+
+  const left = withoutRedoNote([KEPT, earlier, note, elsewhere], redone, recordApproval(redone, "G:scenarios", GATES), GATES);
+
+  assert.deepEqual(left, [KEPT, earlier, elsewhere]);
+});
+
+test("with no note of the undone redo on file, the guidance stays as it is", () => {
+  const redone = sentBack(askedAt("G:scenarios", 2));
+  const earlier = redoNote(askedAt("G:scenarios", 1), GATES, null, "2026-12-16T09:30:00.000Z");
+
+  assert.deepEqual(withoutRedoNote([KEPT, earlier], redone, recordApproval(redone, "G:scenarios", GATES), GATES), [KEPT, earlier]);
+});
+
+test("an approval that leaves the redo standing keeps its note", () => {
+  const asked = askedAt("G:scenarios", 1);
+  const note = redoNote(asked, GATES, null, "2026-12-16T10:00:00.000Z");
+  const redone = sentBack(asked);
+
+  assert.deepEqual(withoutRedoNote([KEPT, note], redone, recordApproval(redone, "G:task-end", GATES), GATES), [KEPT, note]);
 });

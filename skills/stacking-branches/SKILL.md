@@ -5,7 +5,7 @@ description: Guidelines for stacking a unit's branch on the open pull request of
 
 # Stacking Branches
 
-Reference material for stacking one unit's branch on another's open pull request. Stacking is for real code dependencies only. Pairing Buddy never rebases, merges or force-pushes; those are the human's.
+Reference material for stacking one unit's branch on another's open pull request. Stacking is for real code dependencies only. Pairing Buddy never rebases a branch that was pushed or holds a base merge: it merges the moved base in instead.
 
 ## Contents
 
@@ -16,6 +16,8 @@ Reference material for stacking one unit's branch on another's open pull request
 ### When to stack
 
 Stack only when a unit needs the code of another unit. Declare it in the plan with `Depends on: <unit>` between the unit heading and its first task. Without that line the unit branches from the base.
+A unit lists what it adds with an `Adds: <name>, <name>` line there too; the plan check (any `pb plan next`, and `--dry-run` lists them) reports a later unit that names one of them with no `Depends on` line leading to the unit that adds it.
+A unit that opens on the base after a parked, unpublished earlier letter of its tracer (T8b after T8a) with no `Depends on` line gets a notice from `pb unit open` and `pb run open`, never a stop.
 
 ### Where a unit branches from
 
@@ -34,15 +36,21 @@ Depth is the number of open PRs down the chain. The cap is `pr.stack_depth` (def
 
 `pb unit status` fetches and compares the unit's base with what the unit started from. The plan loop runs it before each task when a unit is already open, and before the publish run. `pb publish` also checks right before it pushes or opens the PR, and refuses on a moved or merged base, printing the recipe, or on a reconcile that was not recorded (run `pb unit status` first).
 
-It stops when the base moved or the dependency merged, and prints a recipe:
+It stops when the base moved or the dependency merged, and prints a recipe. One rule picks it: a branch that was pushed (it has a pull request or a remote branch) or holds a base merge takes the base in by a merge, never a rebase, since a rebase would rewrite history others already have:
+
+```
+git merge --no-edit <remote>/<new base>
+```
+
+Only a branch that is neither gets the rebase recipe:
 
 ```
 git rebase --onto <remote>/<new base> <old base sha> <branch>
 ```
 
-`pb unit status` runs that rebase itself when no run is open, the tree is clean and the unit's branch is checked out, and so does `pb unit rebase`; on a conflict it merges with the conflicts marked and `pb plan next` adds a task that resolves them, so a conflict is no step of yours. The recipe is yours only for what pb refuses, typed with `!`. If the branch was already pushed, `pb publish` replaces the unit's own pre-rebase copy with a push leased on the tip it read; work on the remote that is not the unit's is never overwritten. Then run `pb unit status` again: it records the new base, and when the dependency merged it drops the stacking so the PR targets the base branch. Pairing Buddy does not retarget a PR that is already open. Show the human the command to change its base, for them to type: `! gh pr edit <number> --base <base>`.
+`pb unit status` takes the base in itself that way when no stage is running, the tree is clean and the unit's branch is checked out, and so does `pb unit rebase`; on a conflict it merges with the conflicts marked and `pb plan next` adds a task that resolves them, so a conflict is no step of yours. The recipe is yours only for what pb refuses, typed with `!`. If the human rebased a pushed branch by hand, `pb publish` replaces the unit's own pre-rebase copy with a push leased on the tip it read, after the human's approval; work on the remote that is not the unit's is never overwritten. Then run `pb unit status` again: it records the new base, and when the dependency merged it drops the stacking so the PR targets the base branch. Pairing Buddy does not retarget a PR that is already open. Show the human the command to change its base, for them to type: `! gh pr edit <number> --base <base>`.
 
-`pb unit status` re-proves the rebased unit: it remaps the unit's commits by patch-id, refuses a merge commit or a changed or reordered commit, adopts a commit a human made between runs (marked in `humanCommits` and in the report), and re-runs the full suite at the new HEAD. Rebase (do not merge) and keep each commit's change as it was. If the suite fails, `pb publish` refuses until a full suite passes at HEAD. The earlier approval at `G:publish` no longer holds after a rebase, so it is asked again.
+`pb unit status` re-proves the rebased unit: it remaps the unit's commits by patch-id, refuses a merge commit or a changed or reordered commit, adopts a commit a human made between runs (marked in `humanCommits` and in the report), and re-runs the full suite at the new HEAD. A merge of the base keeps every commit as it was; a rebase must keep each commit's change as it was. If the suite fails, `pb publish` refuses until a full suite passes at HEAD. The earlier approval at `G:publish` no longer holds after a rebase, so it is asked again.
 
 ### Merge order
 
