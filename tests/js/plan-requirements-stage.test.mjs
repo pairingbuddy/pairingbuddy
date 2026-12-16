@@ -188,8 +188,15 @@ test("requirements-misalignment-gets-corpus", async () => {
   assert.deepEqual(corpusLines, SNAPSHOT_CORPUS, "the corpus-misalignment lens prompt lists every corpus path the snapshot returned, in order");
 });
 
-test("requirements-lens-subject-path", () => {
-  assert.fail("not implemented: requirements-lens-subject-path");
+test("requirements-lens-subject-path", async () => {
+  const { calls } = await runScript(STAGE, { args: ARGS, agent: standIn });
+
+  const lensCalls = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:lens");
+  assert.ok(lensCalls.length > 0, "the stage spawns lens calls");
+  for (const { prompt } of lensCalls) {
+    assert.ok(prompt.includes(".pairingbuddy/plan/plan-requirements.json"), "each lens call names the file the producer writes as the subject");
+    assert.ok(!prompt.includes(".pairingbuddy/plan/requirements.json"), "no lens call names the short requirements.json");
+  }
 });
 
 test("requirements-fix-and-rollback-path", () => {
