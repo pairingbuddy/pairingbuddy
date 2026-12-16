@@ -1603,9 +1603,17 @@ test("a subagent's Write of the plan that changes no checkbox is denied during a
     return assertDeniedNamingWithoutWrite(repo, asSubagent(writeCall(repo.dir, PLAN, content)), /by a subagent/i);
   }));
 
-test("a subagent's Edit of a Requirements section in the plan is denied during a run", () => {
-  throw new Error("not implemented: during a run an Edit of a Requirements or Architecture section of the plan by a subagent other than sequence-tasks is denied");
-});
+test("a subagent's Edit of a Requirements section in the plan is denied during a run", () =>
+  withPlanRepo((repo) => {
+    const withSection = `## Requirements\n\n- The plan keeps its requirements.\n\n${PLAN_TEXT}`;
+    writeFileSync(join(repo.dir, PLAN), withSection);
+
+    return assertDeniedNamingWithoutWrite(
+      repo,
+      asSubagent(editCall(repo.dir, PLAN, "The plan keeps its requirements.", "The plan drops its requirements.")),
+      /by a subagent/i,
+    );
+  }));
 
 test("sequence-tasks' Write of the plan outside plan-sequence is denied during a run", () => {
   throw new Error("not implemented: during a run a Write of the plan by sequence-tasks while the current stage is not plan-sequence is denied");
