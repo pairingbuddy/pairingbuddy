@@ -1093,7 +1093,14 @@ test("an Agent call for a pairingbuddy:lens agent is still denied once every sta
   withRepo({ ledger: makeLedger(ALL_DONE) }, (repo) =>
     assertDeniedNamingWithoutWrite(repo, agentCall(repo.dir, "pairingbuddy:lens"), /pairingbuddy:lens/)));
 
-test("a pairingbuddy:lens Agent call from a subagent with no run state is denied", () => assert.fail("placeholder: not implemented"));
+test("a pairingbuddy:lens Agent call from a subagent with no run state is denied", () =>
+  withRepo({ ledger: null }, async (repo) => {
+    const { agent_id, agent_type } = fixture("pretooluse-workflow-agent-bash.json");
+    const payload = { ...agentCall(repo.dir, "pairingbuddy:lens"), agent_id, agent_type };
+
+    assertDeniedNaming(await runGate(payload), /pairingbuddy:lens/);
+    assert.equal(existsSync(join(repo.dir, ".pairingbuddy")), false, "a deny opens nothing");
+  }));
 
 test("a new-path pairingbuddy agent is denied with no run state", () => assert.fail("placeholder: not implemented"));
 
