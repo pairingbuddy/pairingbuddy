@@ -3,10 +3,14 @@
 // asks the human under auto and Solo policy and routes back to the stage the human names at the next attempt.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { blockOf, runScript } from "./harness.mjs";
+import { baseLedger } from "./ledger-fixture.mjs";
+import { askReason, fileHash } from "../../shared-node/gates.mjs";
 
 import { parseKey } from "../../shared-node/keys.mjs";
 import { parseLabel } from "../../shared-node/labels.mjs";
@@ -144,7 +148,20 @@ test("one-exploration-unchanged", async () => {
 
 // G:iterate asks the human under every policy that is not a pass for a decide gate.
 test("iterate-asks-under-auto", () => {
-  assert.fail("not implemented: under auto policy with complete evidence and no stop, the gate decision for G:iterate is to ask the human, with the reason that it is a decide gate");
+  const root = mkdtempSync(join(tmpdir(), "many-explorations-"));
+  mkdirSync(join(root, ".pairingbuddy", "run", "task"), { recursive: true });
+  writeFileSync(join(root, ".pairingbuddy", "test-config.json"), "{}\n");
+  const ledger = {
+    ...baseLedger(),
+    taskType: "design",
+    configHash: fileHash(join(root, ".pairingbuddy", "test-config.json")),
+    policy: { mode: "auto", source: "constant" },
+  };
+  const iterate = { name: "G:iterate", class: "decide", stage: "design-gallery" };
+
+  const reason = askReason(bundled, ledger, iterate, root);
+
+  assert.equal(reason, "it is a decide gate, which always asks", "G:iterate asks under auto because it is a decide gate");
 });
 
 test("iterate-asks-under-solo", () => {
