@@ -40,7 +40,8 @@ import { normalizeApproach } from "../shared-node/mistake-check.mjs";
 import { parseFixNotes, rollbackHeading } from "../shared-node/fix-notes.mjs";
 import { StackRefused, dependencyChainOf, stackFor } from "../shared-node/stack.mjs";
 import { isHumanTitle, letterChainNotices, parsePlan, planStep, stepPastHumans, unitStates } from "../shared-node/plan.mjs";
-import { clearRunInputs, publishTask, retaskProblem, runTask, stampedTask, taskText } from "../shared-node/run-task.mjs";
+import { readsPieces } from "../shared-node/lens-merge.mjs";
+import { clearRunInputs, publishTask, retaskProblem, retaskedLedger, runEndProblem, runTask, stampedTask, taskText, withoutStaleQuestions } from "../shared-node/run-task.mjs";
 import { checkCoverage, missingChecks } from "../shared-node/check-detect.mjs";
 import { shellWord } from "../shared-node/shell-word.mjs";
 import { findRunRoot } from "../shared-node/run-root.mjs";
@@ -111,6 +112,7 @@ export const USAGE = {
   "pr lint": "pb pr lint",
   "run open": `pb run open --kind ${RUN_OPEN_KINDS.join("|")} | pb run open --kind code [--plan <plan.md>]`,
   "run retask": "pb run retask",
+  "run end": "pb run end",
   "pr refresh": "pb pr refresh",
   "gate eval": "pb gate eval",
   "human approve": "pb human approve <gate>",
@@ -464,21 +466,61 @@ function runOpen(args) {
 
 // pb run retask: the open code run's task set to the unit's pb-named step, in its ledger and in task.json stamped with the
 // run, for a run that opened on another run's task (before pb took a Mend from the unit's record). The one way to change an
-// open run's task: task.json is never rewritten for it. Refused once anything was judged on the old task
-// (shared-node/run-task.mjs retaskProblem).
+// open run's task: task.json is never rewritten for it. While only intake and G:type judged the old text, they are set aside
+// and the run starts again at intake, with the questions queued on that text taken off the unit; past that it is refused,
+// and pb run end is the way out (shared-node/run-task.mjs retaskProblem).
 function runRetask(args) {
   if (args.length > 0) throw usageError("run retask");
   const { root, path } = runLedgerPath();
   const named = namedStepTask(root);
+  const unit = readOpenUnit(root);
   let runId;
+  let stale;
   updateLedger(path, (ledger) => {
-    const problem = retaskProblem({ ledger, named });
+    const problem = retaskProblem({ ledger, named, namedCommits: namedStepCommits(root, ledger, unit) });
     if (problem !== null) throw new Refusal(problem);
     runId = ledger.runId;
-    return { ...ledger, task: taskText(named) };
+    stale = ledger.task;
+    return retaskedLedger(ledger, named);
   });
   writeJsonAtomic(taskJsonPathOf(root), stampedTask(named, runId));
+  const kept = unit === null ? null : withoutStaleQuestions(unit, stale);
+  if (kept !== null && kept !== unit) writeJsonAtomic(unitPathOf(root), kept);
   return { ok: true, task: named.description, next: `Run ${pbCommand("status --action")} and go on` };
+}
+
+// The run's commits that are the named step's own work: the mend of the pending base merge, on HEAD's first-parent line
+// past that merge. [] with no pending mend.
+function namedStepCommits(root, ledger, unit) {
+  const merge = unit === null ? null : pendingMendMerge(root, unit);
+  if (merge === null) return [];
+  const past = new Set((tryGit(root, ["rev-list", "--first-parent", `${merge.sha}..HEAD`]) ?? "").split("\n").filter(Boolean));
+  return ledger.commits.filter((sha) => past.has(sha));
+}
+
+// pb run end: the open run ends with no task record, and nothing is lost. Its commits stay on the branch and join the open
+// unit's, so they go out with it; what it left uncommitted is put away under a rollback ref, as pb unit park does; the run
+// is kept under reports/runs for the task's report; its stamped task.json goes, so the next pb run open is not refused.
+// Refused while a stage runs or the run is stopped (shared-node/run-task.mjs runEndProblem).
+function runEnd(args) {
+  if (args.length > 0) throw usageError("run end");
+  const { root, path } = runLedgerPath("no run is open, so there is nothing to end");
+  const ledger = readLedger(path);
+  const problem = runEndProblem({ ledger });
+  if (problem !== null) throw new Refusal(problem);
+  const unit = readOpenUnit(root);
+  const leftovers = runLeftovers(root, ledger);
+  const putAway = leftovers.length === 0 ? null : rollbackUncommitted(root, { key: "run end", prefix: rollbackPrefix(unit?.branch ?? currentBranch(root), "run-end"), paths: leftovers });
+  const kept = ledger.commits.filter((sha) => isOnHead(root, sha));
+  if (unit !== null && kept.length > 0) {
+    const human = (ledger.humanCommits ?? []).filter((sha) => kept.includes(sha));
+    const commits = [...unit.commits, ...kept.filter((sha) => !unit.commits.includes(sha))];
+    writeJsonAtomic(unitPathOf(root), { ...unit, commits, ...(human.length > 0 ? { humanCommits: [...new Set([...(unit.humanCommits ?? []), ...human])] } : {}) });
+  }
+  keepRun(join(root, ".pairingbuddy", "run"), { endedBecause: "pb run end" });
+  rmSync(taskDirOf(root), { recursive: true, force: true });
+  if (readStateJson(taskJsonPathOf(root))?.run_id === ledger.runId) rmSync(taskJsonPathOf(root), { force: true });
+  return { ok: true, ended: ledger.runId, keptCommits: kept, ...(putAway === null ? {} : { putAway: { paths: leftovers, ref: putAway.ref } }), next: `Run ${pbCommand("status --action")} and go on` };
 }
 
 // Base first (auto-route.mjs baseHold): a code run opened in a unit takes the unit's moved base in before its first stage,
@@ -5572,7 +5614,7 @@ function snapshot(args) {
   // A task run reviews its own changes, a TDD cycle its own RED and GREEN; the PR (publish, refresh) and a snapshot outside
   // a run review the whole unit.
   // A cycle pb has no commit of reads the task's changes instead: a review step never stops the build over its subject.
-  const base = (cycle === null ? null : cycleBaseOf(ledger?.tests?.perTest?.[cycle])) ?? reviewBaseOf({ unit: subject, ledger });
+  const base = (cycle === null ? null : cycleBaseOf(ledger?.tests?.perTest?.[cycle])) ?? reviewBaseOf({ unit: subject, ledger, holds: (sha, of) => isAncestor(root, sha, of) });
   const runDir = join(root, ".pairingbuddy", "run");
   const { diff, pieces } = writeSubjectPieces(runDir, git(subjectDiffArgv(base)), () => git(subjectStatArgv(base)), `${base}..HEAD`);
   const changed = parseChanged(git(changedArgv(base)));
@@ -5582,7 +5624,7 @@ function snapshot(args) {
   const paths = buildCorpus(insideRepo(root, [...inRepoDocs(root), ...conventionPaths(root), "CLAUDE.md", ...named, ...nearest]), (p) => existsSync(join(root, p)));
   replaceFiles([[join(runDir, SUBJECT_DIFF_FILE), diff], [join(runDir, CHANGED_FILE), jsonText(changed)], [join(runDir, CORPUS_FILE), jsonText({ paths })]]);
   if (ledger !== null && ledger.stage.name !== "") recordUntrackedAtStart(ledgerPath, root, ledger.stage);
-  if (ledger !== null && ledger.stage.name !== "" && cycle === null) recordStageSubject(ledgerPath, ledger.stage, pieces);
+  if (ledger !== null && readsPieces(ledger.stage.name) && cycle === null) recordStageSubject(ledgerPath, ledger.stage, pieces);
   const taskType = ledger === null ? null : ledger.taskType;
   const suite = ledger !== null && isPublishRun(ledger) ? { suiteMissing: suiteMissingInRun(root, ledger) } : {};
   // Said either way inside a run, so a relay that lost it reads as unread, never as a green suite.
@@ -6030,7 +6072,7 @@ export const VERBS = {
   rollback,
   snapshot,
   "unit open": unitOpen, "unit fix": unitFix, "unit status": unitStatus, "unit rebase": unitRebase, "unit park": unitPark, "unit switch": unitSwitch, "human parked": humanParked, "human watch": humanWatch, "human pause": humanPause, "human resume": humanResume, "git doctor": gitDoctor, "pr lint": prLint,
-  "run open": runOpen, "run retask": runRetask, "pr refresh": prRefresh, "gate eval": gateEval, "human approve": humanApprove, "human abandon": humanAbandon, "human reopen": humanReopen, "human cut-test": humanCutTest, "human adopt": humanAdopt, "human approve-config": humanApproveConfig, "human accept": humanAccept, "human answer": humanAnswer, "human config": humanConfig, "human leak": humanLeak, "human task": humanTask, "human allow-folder": humanAllowFolder, "human take-base": humanTakeBase, test: runTests, checkpoint,
+  "run open": runOpen, "run retask": runRetask, "run end": runEnd, "pr refresh": prRefresh, "gate eval": gateEval, "human approve": humanApprove, "human abandon": humanAbandon, "human reopen": humanReopen, "human cut-test": humanCutTest, "human adopt": humanAdopt, "human approve-config": humanApproveConfig, "human accept": humanAccept, "human answer": humanAnswer, "human config": humanConfig, "human leak": humanLeak, "human task": humanTask, "human allow-folder": humanAllowFolder, "human take-base": humanTakeBase, test: runTests, checkpoint,
   "plan next": planNext, "question settle": questionSettle, "question add": questionAdd, "config propose": configPropose, checks, "final-check": finalCheck, "guidance record": guidanceRecord, "stage finish": stageFinish, "stage stop": stageStop, "stage back": stageBack, "tdd state": tddState, "tdd carry": tddCarry, "tdd recheck": tddRecheck, "tdd skip": tddSkip, "refactor state": refactorState, "spike state": spikeState, "spike write": spikeWrite, "spike setup": spikeSetup, "stage fail": stageFail, "stage release": stageRelease, "stage report": stageReport, "artifact check": artifactCheck, status, "task end": taskEnd, publish,
 };
 

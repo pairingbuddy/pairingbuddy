@@ -2178,9 +2178,17 @@ function pieceCoverage({ readers, pieces, resultOf, kind = 'lens' }) {
   };
 }
 
+// The stages whose lens round reads the subject in pieces: their workflow passes pb snapshot's pieces to the lens attack,
+// which covers every piece (coverPieces). Every other review reads its subject as one, never split, so pb records no
+// pieces for it and no surface counts parts of its lenses: a piece pb cut and no reader was given is never "uncovered".
+const PIECE_STAGES = ['code-safety-net', 'pr-draft'];
+const readsPieces = (stage) => PIECE_STAGES.includes(stage);
+
 // The pieces of the subject a stage attempt reviewed, as pb snapshot recorded them in the ledger (the last snapshot of
-// that attempt); none when it recorded none (one piece or less is recorded too, and reads as one part per reader).
+// that attempt); none when it recorded none (one piece or less is recorded too, and reads as one part per reader), and
+// none for a stage whose review does not read pieces, whatever an older pb recorded for it.
 function subjectPiecesAt(ledger, { name, attempt }) {
+  if (!readsPieces(name)) return [];
   const record = (Array.isArray(ledger?.subjects) ? ledger.subjects : []).findLast((one) => one?.stage === name && one?.attempt === attempt);
   return Array.isArray(record?.pieces) ? record.pieces : [];
 }

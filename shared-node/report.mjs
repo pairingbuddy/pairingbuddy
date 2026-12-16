@@ -11,7 +11,7 @@ import { FINDING_WORDS, distinctFindings, findingGist, lensRound } from "./lens-
 import { parseKey } from "./keys.mjs";
 import { baselineFailures } from "./baseline.mjs";
 import { flakyRows } from "./flaky.mjs";
-import { lensOfFinding, lensOfPart, pieceCoverage } from "./lens-merge.mjs";
+import { lensOfFinding, lensOfPart, pieceCoverage, readsPieces } from "./lens-merge.mjs";
 import { taskEnded, taskSpend, taskWaited } from "./task-runs.mjs";
 import { shortName } from "./now-building.mjs";
 import { goalOf } from "./end-state.mjs";
@@ -761,7 +761,7 @@ function uncoveredItems({ task }) {
 // report use (pieceCoverage over the lenses' pieces_read), for the newest attempt of each stage a run recorded a subject of.
 function unreadPieceItems({ task }) {
   return task.flatMap((run) => {
-    const subjects = Array.isArray(run.ledger?.subjects) ? run.ledger.subjects : [];
+    const subjects = (Array.isArray(run.ledger?.subjects) ? run.ledger.subjects : []).filter((one) => readsPieces(one?.stage));
     const newest = subjects.filter((one) => !subjects.some((other) => other.stage === one.stage && other.attempt > one.attempt));
     const lensCalls = (Array.isArray(run.calls) ? run.calls : []).map((call) => ({ key: keyOf(call?.input?.pb_key), input: call?.input })).filter(({ key }) => key?.role === "lens");
     return newest.flatMap(({ stage, attempt, pieces }) => {
