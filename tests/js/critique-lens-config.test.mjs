@@ -10,6 +10,7 @@ test("critique-row-has-six-named-lenses", () => {
   const inlined = /^const LENSES = (\{[\s\S]*?\n\});$/m.exec(DESIGN_UX_BUNDLE);
   assert.ok(inlined, "the design-ux workflow carries the lens config it reads");
   const row = JSON.parse(inlined[1]).rows.find((candidate) => candidate.stage === "design-build");
+  assert.ok(row, "the inlined lens config has a design-build row");
 
   const names = row.lenses.map((lens) => lens.name);
 
