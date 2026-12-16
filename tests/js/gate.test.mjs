@@ -1600,7 +1600,7 @@ test("a subagent's Write of the plan that changes no checkbox is denied during a
   withPlanRepo((repo) => {
     const content = PLAN_TEXT.replace("Some notes.", "Other notes.");
 
-    return assertDeniedNamingWithoutWrite(repo, asSubagent(writeCall(repo.dir, PLAN, content)), /plan/i);
+    return assertDeniedNamingWithoutWrite(repo, asSubagent(writeCall(repo.dir, PLAN, content)), /by a subagent/i);
   }));
 
 test("a subagent's Edit of a Requirements section in the plan is denied during a run", () => {
