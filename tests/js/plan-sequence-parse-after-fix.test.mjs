@@ -33,12 +33,14 @@ const brokenFixKey = buildKey({ stage: "plan-sequence", role: "fix", item: "g1",
 const promptKey = (prompt) => /^Return pb_key exactly as: (.+)$/m.exec(prompt)?.[1] ?? null;
 const notesOf = (prompt) => /<what_went_wrong>([\s\S]*?)<\/what_went_wrong>/.exec(prompt)?.[1];
 
-// A parse reports ok false only while the latest fix run is the first attempt's; before any fix and after the retry it passes.
-const firstFixBreaksParse = (() => {
+const NO_REPORT = { cli_exit_code: 0, cli_output: "", pb_ran: 0, pb_docs: [] };
+
+// A parse returns the broken-attempt result only while the latest fix run is the first attempt's (a failed report by default); before any fix and after the retry it passes.
+const firstFixBreaksParse = ((brokenParse = BAD_PARSE) => {
   let latestFixKey = null;
   return async (prompt, opts) => {
     if (opts.agentType === "pairingbuddy:sequence-tasks") latestFixKey = promptKey(prompt);
-    if (opts.agentType === "pairingbuddy:runner" && prompt.includes("plan check")) return latestFixKey === brokenFixKey ? BAD_PARSE : PARSED;
+    if (opts.agentType === "pairingbuddy:runner" && prompt.includes("plan check")) return latestFixKey === brokenFixKey ? brokenParse : PARSED;
     return oneKeptFix(prompt, opts);
   };
 });
@@ -116,18 +118,11 @@ test("parse-ok-fix-still-goes-to-checker", async () => {
 });
 
 test("parse-with-no-report-is-unjudged-not-passed", async () => {
-  const NO_REPORT = { cli_exit_code: 0, cli_output: "", pb_ran: 0, pb_docs: [] };
   const unjudgedCheckerKey = buildKey({ stage: "plan-sequence", role: "course-checker", item: "g1", round: fixAttemptRound(1), attempt: 1 });
   const retryFixKey = buildKey({ stage: "plan-sequence", role: "fix", item: "g1", round: fixAttemptRound(2), attempt: 1 });
-  // The parse after the first fix prints nothing usable; before any fix and after the retry it passes.
-  let latestFixKey = null;
-  const firstFixParseSilent = async (prompt, opts) => {
-    if (opts.agentType === "pairingbuddy:sequence-tasks") latestFixKey = promptKey(prompt);
-    if (opts.agentType === "pairingbuddy:runner" && prompt.includes("plan check")) return latestFixKey === brokenFixKey ? NO_REPORT : PARSED;
-    return oneKeptFix(prompt, opts);
-  };
+  // The parse after the first fix prints nothing usable.
 
-  const { calls } = await runScript(STAGE, { args: ARGS, agent: firstFixParseSilent });
+  const { calls } = await runScript(STAGE, { args: ARGS, agent: firstFixBreaksParse(NO_REPORT) });
 
   const checkerCalls = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:course-checker");
   assert.equal(
