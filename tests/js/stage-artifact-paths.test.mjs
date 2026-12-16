@@ -38,5 +38,25 @@ test("stage-paths-equal-agent-config-files", () => {
 });
 
 test("built-workflows-carry-new-paths", () => {
-  assert.fail("not implemented: built-workflows-carry-new-paths");
+  const requirementsBuilt = read("workflows/plan-requirements.js");
+  const architectureBuilt = read("workflows/plan-architecture.js");
+
+  assert.equal(
+    stagePath(requirementsBuilt, "requirementsPath"),
+    ".pairingbuddy/plan/plan-requirements.json",
+    "built plan-requirements must read plan-requirements.json",
+  );
+  assert.equal(
+    stagePath(architectureBuilt, "architecturePath"),
+    ".pairingbuddy/plan/plan-architecture.json",
+    "built plan-architecture must read plan-architecture.json",
+  );
+  assert.ok(
+    !requirementsBuilt.includes(".pairingbuddy/plan/requirements.json"),
+    "built plan-requirements must not carry the short name requirements.json",
+  );
+  assert.ok(
+    !architectureBuilt.includes(".pairingbuddy/plan/architecture.json"),
+    "built plan-architecture must not carry the short name architecture.json",
+  );
 });
