@@ -94,8 +94,37 @@ test("plan-tracers sends a confirmed finding back to decompose-tracer-bullets an
   assert.equal(rollbacks.length, 0, "a fix the checker finds better is kept, not rolled back");
 });
 
-test("plan-tracers rolls back a fix the course checker rejects and still ends with a result", () => {
-  throw new Error("not implemented: plan-tracers fix loop rollback");
+test("plan-tracers rolls back a fix the course checker rejects and still ends with a result", async () => {
+  const decomposeKey = "plan-tracers.decompose-tracer-bullets.-.r1.a1";
+  const fixKey = buildKey({ stage: "plan-tracers", role: "fix", item: "g1", round: fixAttemptRound(1), attempt: 1 });
+  const finding = { rule: "a rule", severity: "high", kind: "fix-here", claim: "tracer 2 is too thick", where: "tracer 2" };
+  const keyOf = (prompt) => /^Return pb_key exactly as: (.+)$/m.exec(prompt)[1];
+  const block = (prompt, tag) => JSON.parse(new RegExp(`<${tag}>\\n([\\s\\S]*?)\\n</${tag}>`).exec(prompt)[1]);
+  const verdicts = ["wrong-direction", "better"];
+  const withRejectedFix = async (prompt, { agentType }) => {
+    if (agentType === "pairingbuddy:lens") {
+      const lens = JSON.parse(/<lens>\n(.*)\n<\/lens>/.exec(prompt)[1]);
+      return { pb_key: keyOf(prompt), ambiguity: null, findings: lens === "slice-thinness" ? [finding] : [] };
+    }
+    if (agentType === "pairingbuddy:refuter") {
+      return { pb_key: keyOf(prompt), finding_id: "slice-thinness-1", verdict: "survives", reason: "the tracer does span three layers", ambiguity: null, not_checked: null };
+    }
+    if (agentType === "pairingbuddy:course-checker") {
+      return { pb_key: keyOf(prompt), finding_id: block(prompt, "findings")[0].id, verdict: verdicts.shift(), mistake: "none", what_went_wrong: "the fix split the wrong tracer" };
+    }
+    if (agentType === "pairingbuddy:runner") return relayed;
+    return {};
+  };
+
+  const { calls, result } = await runScript(STAGE, { args: ARGS, agent: withRejectedFix });
+
+  const rollbacks = calls.filter(({ opts, prompt }) => opts.agentType === "pairingbuddy:runner" && prompt.includes(" rollback "));
+  assert.equal(rollbacks.length, 1, "the rejected fix is rolled back once");
+  assert.ok(rollbacks[0].prompt.includes(`/plugins/pairingbuddy/cli/pb.mjs rollback --artifact --from ${fixKey}`), "the rollback runs from the rejected fix key");
+  const types = calls.map(({ opts }) => opts.agentType);
+  assert.ok(calls.indexOf(rollbacks[0]) > types.indexOf("pairingbuddy:course-checker"), "the rollback runs after the checker rejects the fix");
+  assert.ok(result, "the stage still ends with a result");
+  assert.equal(result.pbKey, decomposeKey, "the stage result carries the decomposer pb key");
 });
 
 test("plan-tracers is a registered stage with a bounded agent cap in contracts/stages.json and a built workflow file", () => {
