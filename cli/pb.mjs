@@ -3788,7 +3788,7 @@ function planSave(args) {
   const root = toplevel();
   const plan = planPathOfConfig(args[1]);
   const saved = join(dirname(resolve(root, args[1])), PLAN_SAVED_FILE);
-  writeFileSync(saved, readFileSync(readPlan(plan).realPlan));
+  writeFileSync(saved, readFileSync(checkedPlanFile(root, plan)));
   return { ok: true, plan, saved: relative(root, saved) };
 }
 
