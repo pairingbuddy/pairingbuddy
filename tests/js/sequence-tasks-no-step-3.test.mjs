@@ -2,7 +2,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { sentencesSaying, sentencesMatching } from "./skill-router.mjs";
 
 const agentFile = new URL("../../agents/sequence-tasks.md", import.meta.url);
 
@@ -54,12 +53,4 @@ test("sequence-tasks-config-no-step-3", () => {
   const agentSteps = headings.filter((h) => h.startsWith("### Step "));
   const configSteps = configHeadings.filter((h) => h.startsWith("### Step "));
   assert.deepEqual(agentSteps, configSteps, "the agent file's step headings differ from the config");
-});
-
-test("sequence-tasks-paths-mode-ambiguity", () => {
-  sentencesSaying("a `<paths>` block input is read and the result returned with the pb key", text, /`<paths>`/, /pb_key/);
-  sentencesSaying("the result is returned as StructuredOutput", text, /`<paths>`/, /StructuredOutput/);
-  sentencesSaying("an unclear type goes to the ambiguity field", text, /unclear/i, /type/i, /`ambiguity`/);
-  const sendsToReview = sentencesMatching(text, /unclear/i, /type/i, /Human Review/);
-  assert.deepEqual(sendsToReview, [], "an unclear type is still sent to the Human Review gate");
 });

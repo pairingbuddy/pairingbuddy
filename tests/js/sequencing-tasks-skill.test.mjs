@@ -1,8 +1,9 @@
 import { test } from "node:test";
+import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { sentencesSaying } from "./skill-router.mjs";
+import { sentencesSaying, sentencesMatching } from "./skill-router.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 const skillText = () => readFileSync(join(ROOT, "skills", "sequencing-tasks", "SKILL.md"), "utf8");
@@ -32,4 +33,19 @@ test("sequence-tasks-agent-writes-a-type-line-and-asks-when-unsure", () => {
 
   sentencesSaying("the agent writes a `Type:` line in every task", text, /every task/i, /`Type: <type>`/);
   sentencesSaying("an unclear type goes to the ambiguity field", text, /unclear/i, /type/i, /`ambiguity`/);
+});
+
+test("sequence-tasks-agent-reads-a-paths-block-and-returns-structured-output", () => {
+  const text = agentText();
+
+  sentencesSaying("a `<paths>` block input is read and the result returned with the pb key", text, /`<paths>`/, /pb_key/);
+  sentencesSaying("the result is returned as StructuredOutput", text, /`<paths>`/, /StructuredOutput/);
+});
+
+test("sequence-tasks-agent-never-sends-an-unclear-type-to-human-review", () => {
+  const text = agentText();
+
+  const sendsToReview = sentencesMatching(text, /unclear/i, /type/i, /Human Review/);
+
+  assert.deepEqual(sendsToReview, [], "an unclear type is still sent to the Human Review gate");
 });
