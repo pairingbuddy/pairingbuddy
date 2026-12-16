@@ -98,16 +98,23 @@ test("s8-no-publish-stage-accepted", () => {
   assert.deepEqual(result, { stages: run.stages, runKinds: run.runKinds }, "a run with no publish stage, no publish run and no gh pr create call passes and reports its stages and run kinds");
 });
 
-test("s8-rejects-publish-stage", () => {
-  const clean = { stages: ["design-domain", "design-build", "design-gallery"], runKinds: ["design"], calls: ["git status"] };
-  const withPublishStage = { ...clean, stages: [...clean.stages, "publish"] };
-  const withPublishRun = { ...clean, runKinds: ["design", "publish"] };
-  const withPrCreate = { ...clean, calls: ["git status", "gh pr create --title x"] };
+const cleanRun = { stages: ["design-domain", "design-build", "design-gallery"], runKinds: ["design"], calls: ["git status"] };
 
-  assert.equal(typeof s8.assertNoPublishStage, "function", "tests/smoke/s8.mjs exports assertNoPublishStage");
+test("s8-rejects-publish-stage", () => {
+  const withPublishStage = { ...cleanRun, stages: [...cleanRun.stages, "publish"] };
 
   assert.throws(() => s8.assertNoPublishStage(withPublishStage), /publish stage/, "a run with a publish stage fails the no-publish check");
+});
+
+test("s8-rejects-publish-run", () => {
+  const withPublishRun = { ...cleanRun, runKinds: ["design", "publish"] };
+
   assert.throws(() => s8.assertNoPublishStage(withPublishRun), /publish run/, "a run with a publish run kind fails the no-publish check");
+});
+
+test("s8-rejects-gh-pr-create", () => {
+  const withPrCreate = { ...cleanRun, calls: ["git status", "gh pr create --title x"] };
+
   assert.throws(() => s8.assertNoPublishStage(withPrCreate), /gh pr create/, "a run that called gh pr create fails the no-publish check");
 });
 
