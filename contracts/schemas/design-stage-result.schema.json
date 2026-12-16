@@ -1,0 +1,40 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Design Stage Result",
+  "description": "Return of a design-ux agent run as a design stage: the pb key it was given, any open ambiguity, the proposed commit subject and the files it changed",
+  "type": "object",
+  "required": [
+    "pb_key",
+    "ambiguity",
+    "notes",
+    "commit_subject",
+    "files_changed"
+  ],
+  "properties": {
+    "pb_key": {
+      "type": "string",
+      "description": "The key from the prompt, copied exactly"
+    },
+    "ambiguity": {
+      "type": "string",
+      "description": "Only a question a human must answer before the work can be trusted, phrased as a question, or an empty string. Explanations of your choices go in notes, never here"
+    },
+    "notes": {
+      "type": "string",
+      "description": "What you want to explain about your choices, in plain words, or an empty string. No gate reads it and it never stops the run"
+    },
+    "commit_subject": {
+      "type": "string",
+      "description": "Proposed commit subject line, or an empty string when nothing changed"
+    },
+    "files_changed": {
+      "type": "array",
+      "description": "Repo-relative paths of files the agent modified",
+      "items": {
+        "type": "string",
+        "pattern": "^(?!/)"
+      }
+    }
+  },
+  "additionalProperties": false
+}
