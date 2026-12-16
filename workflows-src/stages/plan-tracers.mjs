@@ -52,6 +52,7 @@ const { run: snapshot, paths: corpus, rolledBack } = read;
 const AFTER_LENS_ROUND = 2;
 // Spawns that are not lens agents: the decomposer and the snapshot runner (already spawned), the synthesizer and the finishing runner (still to come).
 const RESERVED_AGENTS = 4;
+// The cap comes from contracts/stages.json (JSON holds no comments): 300 leaves room for five lenses, their refuters and the course-checked fix attempts, and stays well under the global cap.
 const maxAgents = STAGES.stageMaxAgents[stage] ?? STAGES.maxAgents;
 const agentBudget = maxAgents - RESERVED_AGENTS;
 

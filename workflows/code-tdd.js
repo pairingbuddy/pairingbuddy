@@ -1095,7 +1095,8 @@ const STAGES = {
   "defaultTaskType": "config_change",
   "maxAgents": 1000,
   "stageMaxAgents": {
-    "code-tdd": 600
+    "code-tdd": 600,
+    "plan-tracers": 300
   },
   "migratedTypes": [
     "config_change",
