@@ -28,6 +28,39 @@ const RESULT_SCHEMA = {
   },
   "additionalProperties": false
 };
+const RUNNER_SCHEMA = {
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Runner Result",
+  "description": "Return of the runner agent: the pb key it was given and the exit code of the last command it ran. The runner-return hook replaces the rest with pb's own record of every command (shared-node/call-results.mjs), so a stage never reads the runner's own words. Evidence lives in the ledger, written by the CLI",
+  "type": "object",
+  "required": [
+    "pb_key",
+    "cli_exit_code"
+  ],
+  "properties": {
+    "pb_key": {
+      "type": "string",
+      "description": "The key from the prompt, copied exactly"
+    },
+    "cli_exit_code": {
+      "type": "integer",
+      "description": "Exit code of the last pb command run; the hook sets it from pb's record (-1 when pb answered none)"
+    },
+    "cli_output": {
+      "type": "string",
+      "description": "Set by the hook: what each command pb answered printed, in order. The runner leaves it empty"
+    },
+    "pb_ran": {
+      "type": "integer",
+      "description": "Set by the hook: how many of the commands pb answered"
+    },
+    "pb_docs": {
+      "type": "array",
+      "description": "Set by the hook: the JSON document each answered command printed, or null"
+    }
+  },
+  "additionalProperties": false
+};
 
 // One course-checker call per fix group. It needs these names from elsewhere: buildKey, buildLabel and fixAttemptRound (from the stage's pb-inline-module lines: keys, labels), asPromptData and pinnedKey (from the other shared sources), and agent (from the workflow runtime).
 // config.schema is required: it is the course verdict schema, and the call pins its key into it.
@@ -675,6 +708,252 @@ async function endStage(stage, commands, { round = 1, spawn = pbAgent } = {}) {
 // The fields a stage's return takes from how it ended: its last runner, the stop (when there is one) and the send-back.
 const endOutcome = (end) => ({ runner: end.runner, ...(end.stopReason === null ? {} : { stopReason: end.stopReason }), ...(end.sentBack === undefined ? {} : { sentBack: end.sentBack }) });
 
+// One step's failure inside a stage, read and routed in one place. A stage script has no shell: every pb command reaches
+// it as pb's own record of a runner call (the runner-return hook puts it in the runner's return, shared-node/call-results.mjs):
+// pb_ran, how many of the call's commands pb answered, pb_docs, the document each one printed (null for a refusal), and
+// the last command's cli_exit_code and cli_output. This module is the only reader of that record and the only place that
+// turns it into the stage's next move: go on, try again with pb's words, hand a test on, settle the finish, or a stop code.
+// Stages and the shared stage code compose it (every stage inlines it); tests/js/step-recovery-structure.test.mjs fails
+// when one reads pb's answer or names a stop on its own. Run-level failures are shared-node/auto-route.mjs's.
+// No imports, no Node APIs: build-workflows inlines it by stripping `export `.
+
+// The stop codes a stage writes (shared-node/stop-codes.mjs STAGE_STOP_REASONS), plus run-stopped: pb already stopped the
+// run, so the stage records nothing, and lint-unfixed, the lint loop's own end.
+const STEP_STOPS = {
+  stepFailed: 'step-failed',
+  relayUnread: 'relay-unread',
+  testsRed: 'tests-red',
+  agentBudget: 'agent-budget',
+  runStopped: 'run-stopped',
+  lintUnfixed: 'lint-unfixed',
+};
+
+// ---------- pb's record of a call ----------
+
+// How many commands of the call pb answered: 0 when the return carries no record of pb's.
+const pbRan = (relay) => (Number.isInteger(relay?.pb_ran) && relay.pb_ran > 0 && Array.isArray(relay.pb_docs) ? relay.pb_ran : 0);
+
+const pbAnswered = (relay) => pbRan(relay) > 0;
+
+// The document the last command pb answered printed, or null: a refusal, or no answer.
+const pbDoc = (relay) => (pbAnswered(relay) ? relay.pb_docs[pbRan(relay) - 1] ?? null : null);
+
+// Every document the call printed, in order.
+const pbDocs = (relay) => (pbAnswered(relay) ? relay.pb_docs.slice(0, pbRan(relay)).filter((doc) => doc !== null && typeof doc === 'object') : []);
+
+// pb refused the call's last command it answered: it exited non-zero, and its words (cli_output) say why.
+const pbRefused = (relay) => pbAnswered(relay) && relay.cli_exit_code !== 0;
+
+// The call's last command exited zero.
+const pbOk = (relay) => relay?.cli_exit_code === 0;
+
+// What pb printed, read only from an answer it did not refuse.
+const okDoc = (relay) => (pbOk(relay) ? pbDoc(relay) : null);
+const okDocs = (relay) => (pbOk(relay) ? pbDocs(relay) : []);
+
+// The stop for a step whose answer is not one it can go on with: pb's own refusal is a step that failed; no answer from
+// pb at all, after the reruns runCommands makes, is relay-unread.
+const unusableReplyStop = (relay) => (pbRefused(relay) ? STEP_STOPS.stepFailed : STEP_STOPS.relayUnread);
+
+// The verdict of a 'pr lint' run as { ok, failures }, or null when pb printed none. pb prints the lint's JSON only when
+// the lint ran, so a failing verdict stands with the exit it came with.
+function lintReportOf(relay) {
+  const report = pbDoc(relay);
+  if (typeof report?.ok !== 'boolean') return null;
+  if (report.ok) return relay.cli_exit_code === 0 ? { ok: true, failures: [] } : null;
+  return Array.isArray(report.failures) ? { ok: false, failures: report.failures } : null;
+}
+
+// The refusal a retry is shown: pb's own words. pb also keeps its last refusal, which a retry is pointed at when the
+// refusal printed nothing.
+const LAST_REFUSAL_PATH = '.pairingbuddy/run/task/last-refusal.json';
+function refusalText(output) {
+  const text = output ?? '';
+  return text.trim() === '' ? `pb printed no words for this refusal. pb kept it: read ${LAST_REFUSAL_PATH}, whose text and summary say what to fix.` : text;
+}
+const refusalOf = (relay) => refusalText(relay?.cli_output);
+
+// pb's words without its "pb: " lead, for a note.
+const refusalWords = (relay) => (relay?.cli_output ?? '').trim().replace(/^pb: /, '');
+
+// Only the CLI's own first words count: a refusal also quotes the test's output, which can say anything.
+const RUN_STOPPED = /^pb: the run (?:has )?stopped/m;
+const refusedWith = (relay, words) => pbRefused(relay) && words.test(relay.cli_output ?? '');
+
+// ---------- a call cut off ----------
+
+// pb answers every command of a call under its key. A call pb did not answer to the end is run again from the first
+// command it did not answer: one cut off with no answer (a Bash call stopped at its cap, or a runner that ran nothing), and
+// one pb's long job outlived ("pb: still running", exit 75), whose same words attach to the job or collect its result. A
+// command pb refused ends the call, as the runner stops there.
+const STILL_RUNNING_EXIT = 75;
+const STILL_RUNNING_LINE = /^pb: still running: /m;
+// How often one runner call is run again: with pb's 9-minute wait, well over an hour of one suite.
+const MAX_CUT_OFFS = 8;
+
+// The index of the command to run again, or -1 when pb answered the call to its end or refused it. A still-running answer
+// that counts more commands than the call held resumes at its last command, never past its end: an empty call runs
+// nothing and reads as a step with nothing usable (live T8a, 2026-12-12).
+function resumeAt(relay, count) {
+  const ran = pbRan(relay);
+  if (ran > 0 && relay.cli_exit_code === STILL_RUNNING_EXIT && STILL_RUNNING_LINE.test(relay.cli_output ?? '')) return Math.min(ran, count) - 1;
+  if (ran < count && (ran === 0 || relay.cli_exit_code === 0)) return ran;
+  return -1;
+}
+
+// ---------- one step ----------
+
+// A step's call that ends the stage at once: pb already stopped the run (or set it waiting on the human), so no retry
+// helps and the ledger has it; or pb never answered, after runCommands ran it again. null to go on.
+function runStepHalt(relay) {
+  if (refusedWith(relay, RUN_STOPPED)) return STEP_STOPS.runStopped;
+  if (!pbAnswered(relay)) return STEP_STOPS.relayUnread;
+  return null;
+}
+
+// A GREEN that failed the same way twice: pb opened the test's RED again, so the test writer gets the evidence.
+const SENT_BACK_TO_RED = /^pb: send the test back to RED/m;
+// pb's word that a GREEN has nothing left to do: the test passed at RED on code an earlier GREEN wrote.
+const ALREADY_COVERED = /^pb: test \S+ is covered: /m;
+
+// What pb's checkpoint of one try says: { route: 'accepted' }, { route: 'halt', reason }, { route: 'sent-back', refusal }
+// and { route: 'covered' } (a GREEN only), or { route: 'retry', refusal }, a new agent at the next round with pb's words.
+function checkpointRoute(relay, step) {
+  if (pbOk(relay) && pbAnswered(relay)) return { route: 'accepted' };
+  const halt = runStepHalt(relay);
+  if (halt !== null) return { route: 'halt', reason: halt };
+  const refusal = refusalOf(relay);
+  if (step === 'green' && SENT_BACK_TO_RED.test(relay.cli_output ?? '')) return { route: 'sent-back', refusal };
+  if (step === 'green' && ALREADY_COVERED.test(relay.cli_output ?? '')) return { route: 'covered' };
+  return { route: 'retry', refusal };
+}
+
+// A step whose tries all ran out. A test's RED or GREEN never stops the stage: pb puts its tries away and leaves the test
+// for the build's end (pb tdd skip), which builds it once more and asks the human only then. A mend goes back to the
+// build's finish, which hands the next way its turn. Any other step stops the stage as step-failed.
+function triesOutRoute(step) {
+  if (step === 'red' || step === 'green') return { route: 'skip-test' };
+  if (step === 'mend') return { route: 'give-up' };
+  return { route: 'halt', reason: STEP_STOPS.stepFailed };
+}
+
+// One agent whose return is all there is to its step (a finder, the coverage check): a return with nothing in it is a lost
+// agent, tried again.
+const returnedRoute = (result) => (result === null || result === undefined ? 'retry' : 'accepted');
+
+// The finish's own refusal: the change is in, so a new agent would not help.
+const FINISH_REFUSED = /^pb: (?:stage \S+ cannot finish|no stage is active)/m;
+
+// A config change's checkpoint and finish: in, or pb stopped the run, or pb never answered, or the finish was refused, is
+// settled as the stage's end; any other refusal is the agent's own miss, tried again with pb's words.
+function configRoute(relay) {
+  if (!pbRefused(relay) || refusedWith(relay, RUN_STOPPED) || refusedWith(relay, FINISH_REFUSED)) return 'settle';
+  return 'retry';
+}
+
+// ---------- the stage's end ----------
+
+// Whether pb's record of a call holds its finish of this stage.
+function finishedIn(relay, stage) {
+  if (relay?.cli_exit_code !== 0) return false;
+  const doc = pbDoc(relay);
+  return doc?.ok === true && doc.finished === true && doc.stage === stage;
+}
+
+// A commit or a finish pb refused for a failing full suite.
+const END_TESTS_FAILED = /^pb: the tests failed, so (?:nothing was committed|the stage cannot finish)/m;
+
+// A stage's last call with no finish in it, after pb was asked to finish once more: pb holds the run's stop already
+// (run-held), the suite is red (suite-red: the stage sends the run back), or a stop of pb's refusal or silence.
+function unfinishedRoute(relay) {
+  if (refusedWith(relay, RUN_STOPPED)) return { route: 'run-held' };
+  if (refusedWith(relay, END_TESTS_FAILED)) return { route: 'suite-red' };
+  return { route: 'stop', reason: unusableReplyStop(relay) };
+}
+
+// A red suite's send-back (pb stage back): the stage the run goes back to, a stop pb already recorded (held), or the
+// stage's own stop: tests-red when pb refused the send-back, relay-unread when its reply said nothing of the suite.
+function sendBackRoute(relay) {
+  const printed = okDoc(relay);
+  if (printed?.ok === true && printed.stop === undefined && typeof printed.to === 'string') return { route: 'sent-back', to: printed.to };
+  if (printed?.ok === true && printed.stop !== undefined) return { route: 'held', reason: STEP_STOPS.stepFailed };
+  return { route: 'stop', reason: unusableReplyStop(relay) === STEP_STOPS.relayUnread ? STEP_STOPS.relayUnread : STEP_STOPS.testsRed };
+}
+
+// ---------- the review's fixes ----------
+
+// A lens round ends the stage only on a failed step or an unread reply: a fix loop that reached its cap leaves its
+// findings as is, and the stage goes on.
+function fixStopReason(lensResult) {
+  const reason = lensResult?.stopReason;
+  return reason === STEP_STOPS.stepFailed || reason === STEP_STOPS.relayUnread ? reason : null;
+}
+
+const TESTS_FAILED = /^pb: the tests failed, so nothing was committed/m;
+// The repo's commit hook (a lint or format check) refused the fix: the fixer's mistake, rolled back like red tests.
+const HOOK_REFUSED = /^pb: the commit hook refused the fix, so nothing was committed/m;
+// pb refused what the fixer returned (an empty commit subject, say): the fixer's mistake too, rolled back and retried.
+const RETURN_REFUSED = /^pb: the fix's return was refused, so nothing was committed/m;
+
+// A code fix's checkpoint: relay-lost (pb never answered, so pb sets the fix aside from its own ledger), red, hook-refused,
+// return-refused, unjudged (any other refusal, with why), kept unchecked (pb committed nothing: a no-change fix that says
+// why), or null when pb committed it and the course checker judges it.
+function fixCheckpointOutcome(relay) {
+  if (!pbAnswered(relay)) return { outcome: 'relay-lost' };
+  if (relay.cli_exit_code !== 0 && TESTS_FAILED.test(relay.cli_output ?? '')) return { outcome: 'red' };
+  if (relay.cli_exit_code !== 0 && HOOK_REFUSED.test(relay.cli_output ?? '')) return { outcome: 'hook-refused' };
+  if (relay.cli_exit_code !== 0 && RETURN_REFUSED.test(relay.cli_output ?? '')) return { outcome: 'return-refused' };
+  if (relay.cli_exit_code !== 0) return { outcome: 'unjudged', why: `pb refused the fix's checkpoint: ${refusalWords(relay)}` };
+  if (pbDoc(relay)?.committed === false) return { outcome: 'kept', checked: false };
+  return null;
+}
+
+// pb's word that a rollback has nothing to undo: the tree is already where the rollback would leave it.
+const NOTHING_TO_ROLL_BACK = /^pb: (?:none of the paths \S+ lists has changed, so there is nothing to roll back|\S+ was already rolled back, so nothing was touched)/m;
+
+// { ok: false, why } when pb refused the rollback (one that only says there is nothing to undo is ok, with nothing
+// printed), else { ok: true, printed } with the document pb printed.
+function rollbackRoute(relay) {
+  if (relay?.cli_exit_code !== 0) return NOTHING_TO_ROLL_BACK.test(relay?.cli_output ?? '') ? { ok: true, printed: null } : { ok: false, why: refusalWords(relay) || 'pb never answered' };
+  return { ok: true, printed: pbDoc(relay) };
+}
+
+// How often a text may miss the lint's format in one group before the loop gives up on it.
+const MAX_LINT_MISSES = 3;
+
+// After a fix was rolled back and counted: { next, failedAttempts, capped, blockedBefore }. next is 'retry', 'leave' (the
+// group's findings stay as they are, for the human at G:task-end) or 'stop-lint-unfixed' (the lint group's text keeps
+// missing the format). pb's count covers the stage attempt and can be ahead of the loop's, so the larger wins; the cap
+// ends the group's retries, never the run. A fixer that twice names what blocks it cannot fix the group.
+function fixRetryRoute({ printed, failedAttempts, maxAttempts, oneTry, blocker, blockedBefore, groupLintMisses, lintGroup }) {
+  const counted = Number.isInteger(printed?.failedAttempts) ? Math.max(failedAttempts, printed.failedAttempts) : failedAttempts;
+  const capped = printed?.capped === true || printed?.stopped === true || counted >= maxAttempts;
+  const at = { failedAttempts: counted, capped };
+  if (capped || oneTry) return { next: 'leave', ...at, blockedBefore };
+  if (blocker !== '' && blockedBefore) return { next: 'leave', ...at, blockedBefore };
+  const blockedNow = blocker !== '';
+  if (groupLintMisses >= MAX_LINT_MISSES) return { next: lintGroup ? 'stop-lint-unfixed' : 'leave', ...at, blockedBefore: blockedNow };
+  return { next: 'retry', ...at, blockedBefore: blockedNow };
+}
+
+// ---------- pb's own side of a refused try ----------
+
+// A tidy refused on every try the stage gives it is left as is and the run goes on: a cycle's refactor, and a refactoring
+// task's step, whose undone steps the task's end then asks the human about (G:task-end).
+const LEFT_AS_IS_STEPS = ['refactor', 'refactor-step'];
+
+// What pb checkpoint does once it has noted a refused try: 'refuse' (the stage's next try gets pb's words),
+// 'leave-blocked' (a cycle's refactor whose fixer twice named what blocks it: undone, left as is), 'leave-refused' (a
+// tidy refused on every try: left as is), or 'stop-blocked' (any other step that twice named its blocker: no third try
+// clears what only another step or the human can). `blocked` is whether two tries in a row named a blocker, `refused` the
+// count of refused tries of this step in the stage attempt.
+function refusalRoute({ step, blocked, refused, maxTries }) {
+  if (blocked && step === 'refactor') return 'leave-blocked';
+  if (LEFT_AS_IS_STEPS.includes(step) && refused >= maxTries) return 'leave-refused';
+  if (blocked) return 'stop-blocked';
+  return 'refuse';
+}
+
 // What one stage hands the next, checked where it is made: a return the next stage cannot use is refused by the stage
 // that produced it, which asks again inside its own tries, so the next stage never starts on nothing.
 // No imports, no Node APIs. Each export sits alone at the start of a line so a bundler can inline this file by stripping `export `.
@@ -882,6 +1161,52 @@ function readLabel(text) {
   }
 }
 
+// Limits shared by the workflow stages and the progress view.
+// No imports, no Node APIs. The export sits alone at the start of a line so a bundler can inline this file by stripping `export `.
+
+// How often one step is tried before the stage stops: a re-run starts these over, and a human stands between re-runs.
+const MAX_TRIES = 3;
+
+// How many fix attempts the lenses allow before the stage stops; keep equal to maxAttempts in contracts/lenses.json.
+const MAX_FIX_UNDOS = 5;
+
+// One shell word for a path or an argument, unchanged when a shell would read it as it stands. Workflow bundles inline
+// this file, so it imports nothing.
+const SHELL_SAFE = /^[\w@%+=:,./-]+$/;
+
+const shellWord = (word) => (SHELL_SAFE.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`);
+
+// The runner prompt's own wording, written by a workflow stage and read back from the harness transcript by stage-run.
+// Workflow bundles inline this file, so it imports nothing.
+const RETURN_KEY_PREFIX = 'Return pb_key exactly as: ';
+const FINISH_WORDS = 'stage finish';
+const SPENT_TOKENS_PREFIX = 'pb_spent_output_tokens: ';
+const TOKENS_UNIT = 'output tokens';
+
+const returnKeyLine = (pbKey) => `${RETURN_KEY_PREFIX}${pbKey}`;
+
+// The pb key text of a return key line, or null for any other line.
+const returnKeyOf = (line) => (line.startsWith(RETURN_KEY_PREFIX) ? line.slice(RETURN_KEY_PREFIX.length) : null);
+
+const spentTokensLine = (tokens) => `${SPENT_TOKENS_PREFIX}${tokens}`;
+
+// The token count of a spent line, or null for any other line.
+const spentTokensOf = (line) => {
+  if (!line.startsWith(SPENT_TOKENS_PREFIX)) return null;
+  const count = line.slice(SPENT_TOKENS_PREFIX.length);
+  return /^\d+$/.test(count) ? Number(count) : null;
+};
+
+// Whether a command words string finishes the stage.
+const isFinishWords = (words) => words === FINISH_WORDS;
+
+// Whether a rendered command line is the stage finish command: a pb.mjs path, shell-quoted or not, then the finish words,
+// then the call key a stage adds (shared-node/call-results.mjs).
+const isFinishCommand = (line) => {
+  const words = line.replace(/ --call [a-z0-9][a-z0-9_.-]*$/, '');
+  return words.endsWith(`pb.mjs ${FINISH_WORDS}`) || words.endsWith(`pb.mjs' ${FINISH_WORDS}`);
+};
+
 const missing = missingArgument();
 if (missing !== null) return missing;
 
@@ -897,8 +1222,10 @@ const paths = {
   plan_config: '.pairingbuddy/plan/plan-config.json',
 };
 
-const pbKey = buildKey({ stage, role, item: null, round: 1, attempt: args.attempt });
-const label = buildLabel({ stage, phase: null, role, item: null, round: 1 });
+const FIRST_ROUND = 1;
+
+const pbKey = buildKey({ stage, role, item: null, round: FIRST_ROUND, attempt: args.attempt });
+const label = buildLabel({ stage, phase: null, role, item: null, round: FIRST_ROUND });
 
 const prompt = [
   'Sequence the tasks of the task below. The paths are your inputs.',
@@ -913,4 +1240,8 @@ const prompt = [
 
 const result = await pbAgent(prompt, { agentType: `pairingbuddy:${role}`, label, schema: pinnedKey(RESULT_SCHEMA, pbKey) });
 
-return { started: true, ...result, pbKey, label };
+// The CLI parses the plan sequence-tasks wrote, before any lens reads it.
+const PLAN_PATH = 'docs/plan.md';
+const parse = await runCommands(stage, [`plan check ${PLAN_PATH}`], { round: FIRST_ROUND });
+
+return { started: true, ...result, pbKey, label, parse };

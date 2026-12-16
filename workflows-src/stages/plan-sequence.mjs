@@ -1,9 +1,14 @@
 export const meta = { name: 'plan-sequence', description: 'Internal stage, started by the planning skill inside a run. Do not call it directly: use /pairingbuddy:plan' };
 
+// pb-inline-module shared-node/step-recovery.mjs
 // pb-inline-module shared-node/handoffs.mjs
 // pb-inline-module shared-node/keys.mjs
 // pb-inline-module shared-node/labels.mjs
+// pb-inline-module shared-node/limits.mjs
+// pb-inline-module shared-node/shell-word.mjs
+// pb-inline-module shared-node/spent-line.mjs
 // pb-inline RESULT_SCHEMA contracts/schemas/plan-sequence-tasks-result.schema.json
+// pb-inline RUNNER_SCHEMA contracts/schemas/runner-result.schema.json
 
 const missing = missingArgument();
 if (missing !== null) return missing;
@@ -38,4 +43,8 @@ const prompt = [
 
 const result = await pbAgent(prompt, { agentType: `pairingbuddy:${role}`, label, schema: pinnedKey(RESULT_SCHEMA, pbKey) });
 
-return { started: true, ...result, pbKey, label };
+// The CLI parses the plan sequence-tasks wrote, before any lens reads it.
+const PLAN_PATH = 'docs/plan.md';
+const parse = await runCommands(stage, [`plan check ${PLAN_PATH}`], { round: FIRST_ROUND });
+
+return { started: true, ...result, pbKey, label, parse };
