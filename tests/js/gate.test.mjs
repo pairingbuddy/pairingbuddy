@@ -1154,7 +1154,14 @@ test("an Agent call with no subagent_type is allowed with and without run state"
   });
 });
 
-test("a pipeline agent named without the pairingbuddy prefix is denied during a run with and without an active stage", () => assert.fail("placeholder: not implemented"));
+test("a pipeline agent named without the pairingbuddy prefix is denied during a run with and without an active stage", async () => {
+  await withRepo({}, async (repo) => {
+    assertDeniedNaming(await runGate(agentCall(repo.dir, "apply-config-change")), /apply-config-change/);
+  });
+  await withRepo({ ledger: makeLedger({ stage: activeStage(CONFIG) }) }, async (repo) => {
+    assertDeniedNaming(await runGate(agentCall(repo.dir, "apply-config-change")), /apply-config-change/);
+  });
+});
 
 test("a workflow subagent's non-Agent tool call is still allowed during an active stage", () => assert.fail("placeholder: not implemented"));
 
