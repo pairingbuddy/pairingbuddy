@@ -6,18 +6,15 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
-const ABSENT_RULE = /^[^\n]*Workflow tool[^\n]*\b(absent|missing|not available|unavailable)\b[^\n]*$/im;
+const CODING_SKILL = `${ROOT}skills/coding/SKILL.md`;
+// One rule line: when the Workflow tool is absent, stop and tell the human it is required.
+const ABSENT_WORKFLOW_STOP = /^[^\n]*Workflow tool is absent[^\n]*\bstop\b[^\n]*\btell the human\b[^\n]*Workflow tool is required[^\n]*$/im;
 
 describe("workflow-tool-absent", () => {
   test("coding-absent-workflow-stops", () => {
-    const files = ["skills/coding/SKILL.md", "commands/code.md"];
-    const rules = files.map((file) => readFileSync(`${ROOT}${file}`, "utf8").match(ABSENT_RULE)?.[0]).filter(Boolean);
+    const skill = readFileSync(CODING_SKILL, "utf8");
 
-    assert.ok(rules.length > 0, "neither skills/coding/SKILL.md nor commands/code.md has a rule for an absent Workflow tool");
-    assert.ok(
-      rules.some((rule) => /\bstop/i.test(rule) && /\b(tell|message|say)/i.test(rule) && /required|needs?\b/i.test(rule)),
-      "the absent Workflow tool rule does not stop and tell the human the Workflow tool is required",
-    );
+    assert.match(skill, ABSENT_WORKFLOW_STOP, "skills/coding/SKILL.md has no rule that stops and tells the human the Workflow tool is required when it is absent");
   });
 
   test("planning-absent-workflow-stops", () => {
