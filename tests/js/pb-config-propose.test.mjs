@@ -4,13 +4,17 @@ import "./isolated-tmpdir.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { updateLedger } from "../../shared-node/ledger.mjs";
 import { readTestConfig } from "../../shared-node/test-run.mjs";
 
 import { makeRepo, pb } from "./cli-repo-fixture.mjs";
+import { spawnSync } from "./pb-in-process.mjs";
+
+const CLI = fileURLToPath(new URL("../../cli/pb.mjs", import.meta.url));
 
 const gitConfigPath = (repo) => join(repo.dir, ".pairingbuddy", "git-config.json");
 const gitConfigText = (repo) => readFileSync(gitConfigPath(repo), "utf8");
@@ -124,4 +128,19 @@ test("with no run or unit open the file is not pinned, so pb says to edit it dir
 
   assert.equal(code, 1);
   assert.match(stderr, /no run or unit is open.*edit .*git-config\.json directly/);
+});
+
+test("a structured value the Bash guard refuses inline arrives from the file the session wrote, or from stdin", () => {
+  const repo = makeRepo({ configGlobs: [] });
+  const generated = [{ command: "node scripts/build-workflows.mjs", check: "node scripts/build-workflows.mjs --check", outputs: ["workflows/*.js"] }];
+  mkdirSync(join(repo.dir, ".pairingbuddy", "run", "input"), { recursive: true });
+  writeFileSync(join(repo.dir, ".pairingbuddy", "run", "input", "generated.json"), `${JSON.stringify(generated)}\n`);
+
+  const fromFile = pb(repo, "config", "propose", "git-config.json", "generated", "--value-file", ".pairingbuddy/run/input/generated.json", "--reason", "declare the workflow build");
+  const fromStdin = spawnSync(process.execPath, [CLI, "config", "propose", "git-config.json", "pr.title_template", "--value-file", "-", "--reason", "x"], { cwd: repo.dir, encoding: "utf8", input: "{type}: {summary}?\n" });
+
+  assert.equal(fromFile.code, 0, fromFile.stderr);
+  assert.deepEqual(JSON.parse(fromFile.stdout).proposal.new, generated);
+  assert.equal(fromStdin.status, 0, fromStdin.stderr);
+  assert.equal(JSON.parse(fromStdin.stdout).proposal.new, "{type}: {summary}?");
 });

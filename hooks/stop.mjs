@@ -75,7 +75,7 @@ const noHumanAnswers = (payload) =>
   payload.permission_mode === "auto" || process.env.PAIRINGBUDDY_GATE_POLICY === "auto" || process.env.CLAUDE_CODE_ENTRYPOINT === "sdk-cli";
 
 // What a session with no human is told with the next step: its own doubt holds nothing up, since nobody would answer.
-const NO_HUMAN_RULE = "No human answers in this session, so a turn that ends here waits for good. If you doubt the next step, set the doubt aside with pb question add --text and the question in single quotes, then do the step anyway: pb's gates decide what needs the human. A stop pb names is not a doubt: at a [HUMAN] task, the plan done, or a line only the human types, do not file a question about it; report it and end the turn.";
+const NO_HUMAN_RULE = "No human answers in this session, so a turn that ends here waits for good. If you doubt the next step, set the doubt aside with pb question add --text and the question in single quotes (one with a single quote: write it under .pairingbuddy/run/input/ and pass --text-file <path>), then do the step anyway: pb's gates decide what needs the human. A stop pb names is not a doubt: at a [HUMAN] task, the plan done, or a line only the human types, do not file a question about it; report it and end the turn.";
 
 // Under auto (docs/design/strict-at-the-edges.md, the top rule) the turn never ends while any work can move: every hold
 // takes its automatic route (shared-node/auto-route.mjs), and the hook blocks the end with pb's next step every time, fresh

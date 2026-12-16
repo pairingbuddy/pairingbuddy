@@ -106,6 +106,7 @@ import { releasedBySwitch } from "../shared-node/movable.mjs";
 import { pbTypeLine, statedTypeSource } from "../shared-node/stated-type.mjs";
 import { appendCallResult, splitCall } from "../shared-node/call-results.mjs";
 import { MEND_CONTEXT, PUBLISH_RUN_FILES, baseMoved, conflictFilesLeft, conflictMendStep, conflictsLeft, freshMendTask, freshSuiteMendTask, openOnTheirOwn, MEND_TYPES, mendRouteFor, mendTaskType, pinnedRoute, mendCommitsOf, mendResolvedUncommitted, pendingMendMerge, conflictHold, conflictMendAction, conflictMendTask, conflictNeedingTask, failedSuiteNeedingTask, mendCount, mendTask, runForBase, baselineBehindMerge } from "../shared-node/unit-end.mjs";
+import { FILE_FORMS, TextInputRefused, proposeLine, withFileForms } from "../shared-node/file-forms.mjs";
 import { VERB_CLASSES, ensureShim, humanCommand, isHelpLine, matchVerb, pbCommand, shaMismatchRemedy, typedCommand } from "../shared-node/verbs.mjs";
 
 export { KINDS };
@@ -131,29 +132,29 @@ export const USAGE = {
   "run end": "pb run end",
   "pr refresh": "pb pr refresh",
   "gate eval": "pb gate eval",
-  "human approve": "pb human approve <gate> [<your words>]   (words in place of a choice never approve: the step goes back with them as guidance)",
-  "human parked": "pb human parked list | pb human parked <id> <answer> | pb human parked <id> rework <what to change> | pb human parked <id> redo <your words>   (a parked unit's own wait, while another unit builds: publish|keep-local, approve|redo|stop, go-on|stay-stopped; words typed in place of a choice go with the answer they land as: rework, redo, go-on; pb human approve answers only the open unit)",
+  "human approve": "pb human approve <gate> ['<your words>']   (words in place of a choice never approve: the step goes back with them as guidance)",
+  "human parked": "pb human parked list | pb human parked <id> <answer> | pb human parked <id> rework '<what to change>' | pb human parked <id> redo '<your words>'   (a parked unit's own wait, while another unit builds: publish|keep-local, approve|redo|stop, go-on|stay-stopped; words typed in place of a choice go with the answer they land as: rework, redo, go-on; pb human approve answers only the open unit)",
   "human abandon": "pb human abandon",
   "human reopen": "pb human reopen --plan <plan.md>",
   "human cut-test": "pb human cut-test <test_id>... --reason '<why>'",
   "human adopt": "pb human adopt [--force]",
   "human approve-config": "pb human approve-config",
   "human accept": "pb human accept [--legacy <unit> --plan <plan.md>]",
-  "human answer": "pb human answer <question number> <your answer> | pb human answer settled",
+  "human answer": "pb human answer <question number> '<your answer>' | pb human answer settled",
   "human config": "pb human config apply|refuse <n>",
   "human leak": "pb human leak allow <n>",
-  "human task": "pb human task done <task number or title> [--plan <plan.md>] | pb human task skip <task number or title> [reason] [--plan <plan.md>]",
+  "human task": "pb human task done <task number or title> [--plan <plan.md>] | pb human task skip <task number or title> ['<reason>'] [--plan <plan.md>]",
   "human allow-folder": "pb human allow-folder add <folder> | remove <folder> | list",
   "human take-base": "pb human take-base",
   test: "pb test [--full | --baseline]",
   checkpoint: `pb checkpoint --step ${checkpointVerbSteps().join("|")} --from <key>`,
   "plan next": "pb plan next <plan.md> [--dry-run]",
   "question settle": "pb question settle <n> --rework | --keep",
-  "question add": "pb question add [--same-as <n> | --new] --text <words>",
-  "config propose": "pb config propose <test-config.json|git-config.json> <key> <value> --reason <words>",
+  "question add": "pb question add [--same-as <n> | --new] --text <words> | --text-file <path|->",
+  "config propose": "pb config propose <test-config.json|git-config.json> <key> <value> | --value-file <path|-> --reason <words> | --reason-file <path|->   (a file under .pairingbuddy/run/input/, written with the Write tool, holds a value the Bash guard refuses inline)",
   checks: "pb checks",
-  "final-check": "pb final-check <id> --pass|--fail --note <what happened>",
-  "guidance record": "pb guidance record --mode auto|human --kept <n> --dropped <n> [--doubt <words>]",
+  "final-check": "pb final-check <id> --pass|--fail --note <what happened> | --note-file <path|->",
+  "guidance record": "pb guidance record --mode auto|human --kept <n> --dropped <n> [--doubt <words> | --doubt-file <path|->]",
   "stage finish": "pb stage finish",
   "stage stop": `pb stage stop ${Object.keys(STAGE_STOP_REASONS).join("|")}`,
   "stage back": "pb stage back",
@@ -1534,7 +1535,7 @@ function checks(args) {
   const config = JSON.parse(readFileSync(join(root, ".pairingbuddy", "test-config.json"), "utf8"));
   const missing = missingChecks(config, root);
   const lintCommands = [...(config.lint_commands ?? []), ...missing];
-  const add = `pb config propose test-config.json lint_commands '${JSON.stringify(lintCommands)}' --reason 'run the project checks with the full suite'`;
+  const add = proposeLine({ file: "test-config.json", key: "lint_commands", value: lintCommands, reason: "run the project checks with the full suite" });
   // In a workspace, each check names the members it runs in and those with no such script, so a partial check shows.
   const coverage = checkCoverage(config, root);
   return { ok: true, configured: config.lint_commands ?? [], missing, ...(coverage.length > 0 && { coverage }), ...(missing.length > 0 && { add: existsSync(join(root, ".pairingbuddy", "run", "unit.json")) ? add : `add to lint_commands in .pairingbuddy/test-config.json: ${missing.join(", ")}` }) };
@@ -6946,11 +6947,24 @@ function refreshTestsView() {
   }
 }
 
+// The verb's words with its file forms read (shared-node/file-forms.mjs): a value the Bash guard refuses inline comes from a
+// file in the repo, or stdin. Only a verb that has file forms is ever looked at, so no other verb needs a repo here.
+function fileFormsRead(name, args) {
+  if (!Object.hasOwn(FILE_FORMS, name) || !args.some((arg) => Object.hasOwn(FILE_FORMS[name], arg))) return args;
+  try {
+    return withFileForms(name, args, { cwd: process.cwd(), root: toplevel(), readFile: (path) => readFileSync(path, "utf8"), readStdin: () => readFileSync(0, "utf8") });
+  } catch (e) {
+    if (e instanceof TextInputRefused) throw new Refusal(`${e.message}. Nothing was recorded`);
+    throw e;
+  }
+}
+
 async function runVerb(name, args) {
   const where = FINISH_VERBS.includes(name) ? humanWaitPath() : undefined;
   seqBeforeVerb = where === undefined ? null : ledgerSeqAt(where.root);
   try {
-    const result = await (TREE_ACCOUNTED_VERBS.has(name) ? accountingRunFiles(() => VERBS[name](args)) : VERBS[name](args));
+    const words = fileFormsRead(name, args);
+    const result = await (TREE_ACCOUNTED_VERBS.has(name) ? accountingRunFiles(() => VERBS[name](words)) : VERBS[name](words));
     clearHumanWait(name);
     clearCrash(name);
     return result;

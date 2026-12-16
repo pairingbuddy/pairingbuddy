@@ -563,6 +563,13 @@ test("the deny for an expanded value says to single-quote it", async () => {
   assert.match(reason, /single quotes/);
 });
 
+test("the deny for a structured value names the verb's file form to use instead", async () => {
+  const reason = denialReason(await runGate(bashCall(`node cli/pb.mjs config propose git-config.json generated "[{\\"outputs\\":[\\"workflows/*.js\\"]}]" --reason x`)));
+
+  assert.match(reason, /--value-file <path>/);
+  assert.match(reason, /\.pairingbuddy\/run\/input\//);
+});
+
 describe("a literal pb stays untouched", IN_PARALLEL, () => {
   for (const command of LITERAL_COMMANDS) {
     test(`the main context running ${command}`, async () => {
@@ -918,6 +925,24 @@ describe("what counts as a run", IN_PARALLEL, () => {
   });
   test("pb config propose with a command after a quote ending the value early gets no decision", async () => {
     assertSilent(await runGate(bashCall(`${PB} config propose git-config.json pr.title_template 'a' && rm -rf src '' --reason 'x'`)));
+  });
+
+  // A value or text the guard refuses inline comes from a file the session wrote (shared-node/file-forms.mjs): the call
+  // holds only plain words then, a single-quoted reason aside, so it needs no prompt either.
+  for (const command of [
+    `${PB} config propose git-config.json generated --value-file .pairingbuddy/run/input/generated.json --reason 'declare the workflow build'`,
+    `${PB} config propose git-config.json generated --value-file .pairingbuddy/run/input/generated.json --reason-file .pairingbuddy/run/input/why.txt`,
+    `${PB} config propose git-config.json pr.title_template 'KEY-1 {summary}' --reason-file .pairingbuddy/run/input/why.txt`,
+    `${PB} question add --new --text-file .pairingbuddy/run/input/doubt.txt`,
+    `${PB} final-check live-run --pass --note-file .pairingbuddy/run/input/note.txt`,
+    `${PB} guidance record --mode auto --kept 2 --dropped 1 --doubt-file .pairingbuddy/run/input/doubt.txt`,
+  ]) {
+    test(`during a run the main context's file form is auto-allowed: ${command.slice(PB.length + 1)}`, async () => {
+      assertMainAutoAllowed(await runGate(bashCall(command)));
+    });
+  }
+  test("a file form with a command after a quote ending the reason early gets no decision", async () => {
+    assertSilent(await runGate(bashCall(`${PB} config propose git-config.json generated --value-file a.json --reason 'x' && rm -rf src 'y'`)));
   });
 
   // publish and pr refresh reach GitHub, and the rest need a run to act on, so with no run they keep their prompt.

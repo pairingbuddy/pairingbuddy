@@ -193,6 +193,7 @@ JS_TEST_FILES = [
     "tests/js/owner-last-seen.test.mjs",
     "tests/js/pb-human-adopt.test.mjs",
     "tests/js/pb-config-propose.test.mjs",
+    "tests/js/file-forms.test.mjs",
     "tests/js/pb-plan-next.test.mjs",
     "tests/js/pb-red-green.test.mjs",
     "tests/js/pb-refactor.test.mjs",
