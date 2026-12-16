@@ -84,9 +84,13 @@ export type View = {
   planPath?: string
   // The names of the parked units that wait on the human, whose rows read "waits for you".
   planWaiting?: string[]
+  // The cap on unfinished units as it stands (shared-node/unfinished-cap.mjs): while it holds no new unit opens, which the
+  // PLAN block's first line says.
+  planCap?: { count: number; cap: number }
 }
 
-export type ForYou = { need: number; settled: number; names: string[] }
+// capped: set while the cap on unfinished units holds and every unfinished unit waits on the human.
+export type ForYou = { need: number; settled: number; names: string[]; capped?: number }
 
 type PlannedUnits = NonNullable<Inputs['plan']>['units']
 
@@ -118,10 +122,10 @@ const treeUnit = (inputs: Inputs) => (inputs.planUnit !== undefined ? inputs.pla
 
 // What the PLAN tree reads: the plan, each unit's state, the open unit with its PR link, the plan's next unit, where the plan
 // is, and the parked units that wait on the human.
-function planFields(inputs: Inputs): Pick<View, 'plan' | 'planStates' | 'planOpen' | 'planOpenPr' | 'planNext' | 'planPath' | 'planWaiting'> {
+function planFields(inputs: Inputs): Pick<View, 'plan' | 'planStates' | 'planOpen' | 'planOpenPr' | 'planNext' | 'planPath' | 'planWaiting' | 'planCap'> {
   const unit = treeUnit(inputs)
   const waiting = (inputs.parked ?? []).map(wait => wait.unit)
-  return { plan: inputs.plan, planStates: planStatesOf(inputs), planOpen: unit?.open, planOpenPr: unit?.prUrl, planNext: nextUnitOf(inputs.plan), ...(inputs.planPath ? { planPath: inputs.planPath } : {}), ...(waiting.length > 0 ? { planWaiting: waiting } : {}) }
+  return { plan: inputs.plan, planStates: planStatesOf(inputs), planOpen: unit?.open, planOpenPr: unit?.prUrl, planNext: nextUnitOf(inputs.plan), ...(inputs.planPath ? { planPath: inputs.planPath } : {}), ...(waiting.length > 0 ? { planWaiting: waiting } : {}), ...(inputs.unfinished ? { planCap: inputs.unfinished } : {}) }
 }
 
 export type EndRows = Record<'done' | 'pr', string>
@@ -406,7 +410,7 @@ export function buildView(inputs: Inputs): View {
 // A question raised between tasks is named by its unit: the open unit's name, else its branch.
 const forYouOf = (inputs: Inputs): ForYou => {
   const open = treeUnit(inputs)?.open
-  return forYou({ questions: open?.questions ?? inputs.planQuestions ?? [], parked: inputs.parked ?? [], unitName: open?.unit ?? open?.branch })
+  return forYou({ questions: open?.questions ?? inputs.planQuestions ?? [], parked: inputs.parked ?? [], unitName: open?.unit ?? open?.branch, unfinished: inputs.unfinished })
 }
 
 function buildRunView(inputs: Inputs): Omit<View, 'forYou'> {

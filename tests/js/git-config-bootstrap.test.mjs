@@ -16,6 +16,7 @@ test("first-use-writes-d21-defaults", (t) => {
     protected_branches: ["main", "master"],
     branch_template: "{type}/{slug}",
     config_globs: [],
+    unfinished_units: 3,
     commit: {
       red_commits: true,
       subject_template: "{type}: {subject}",
