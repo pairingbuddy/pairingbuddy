@@ -71,8 +71,28 @@ test("cap-reached-never-stops-run", async () => {
   assert.equal(result.stopReason, undefined, "the return carries no stop");
 });
 
-test("cap-counts-parse-breaks", () => {
-  assert.fail("not implemented: fixes that break the parse count toward the attempt cap, so a fixer that keeps breaking the parse ends at 5 attempts and the run goes on");
+test("cap-counts-parse-breaks", async () => {
+  const BAD_REPORT = { ok: false, plan: "docs/plan.md", problems: ["task 3 has no acceptance criteria"] };
+  const BAD_PARSE = { cli_exit_code: 1, cli_output: JSON.stringify(BAD_REPORT), pb_ran: 1, pb_docs: [BAD_REPORT] };
+  const rejecting = everyFixRejected();
+  // The plan parses before any fix; once a fix has run, every parse fails, so no fix ever reaches the checker.
+  let fixRan = false;
+  const agent = async (prompt, opts) => {
+    if (opts.agentType === "pairingbuddy:sequence-tasks" && promptKey(prompt).includes(".fix.")) fixRan = true;
+    if (opts.agentType === "pairingbuddy:runner" && prompt.includes("plan check")) return fixRan ? BAD_PARSE : PARSED;
+    return rejecting(prompt, opts);
+  };
+
+  const { calls, result } = await runScript(STAGE, { args: ARGS, agent });
+
+  const fixCalls = calls.filter(({ prompt, opts }) => opts.agentType === "pairingbuddy:sequence-tasks" && promptKey(prompt).includes(".fix."));
+  const checkerCalls = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:course-checker");
+  const runnerPrompts = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:runner").map(({ prompt }) => prompt);
+  assert.equal(checkerCalls.length, 0, "every fix broke the parse, so no course checker is spawned");
+  assert.equal(fixCalls.length, MAX_ATTEMPTS, "the parse breaks count toward the cap: five fixes, no sixth");
+  assert.equal(result.lensAttack.capped, true, "the loop ends capped after five parse breaks");
+  assert.ok(runnerPrompts.every((prompt) => !prompt.includes("stage stop")), "the run goes on: no stage stop");
+  assert.equal(result.stopReason, undefined, "the return carries no stop");
 });
 
 test("cap-reached-plan-restored-to-last-kept", () => {
