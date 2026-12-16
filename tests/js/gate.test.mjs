@@ -270,7 +270,7 @@ test("validateStages refuses a contract whose new-path list is missing or holds 
 test("an invalid stage contract leaves an Agent call allowed with no run state", () =>
   withPlugin({ contract: { nope: true } }, (plugin) =>
     withRepo({ ledger: null }, async (repo) => {
-      assertAllowed(await runGate(agentCall(repo.dir, "pairingbuddy:runner"), { pluginRoot: plugin }));
+      assertDenied(await runGate(agentCall(repo.dir, "pairingbuddy:runner"), { pluginRoot: plugin }), MESSAGES.noRunAgent("runner"));
     })));
 
 // ---------- curate-guidance with nobody to ask ----------
