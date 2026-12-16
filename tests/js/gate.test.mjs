@@ -1631,9 +1631,12 @@ test("sequence-tasks' Write that ticks a plan box is denied during plan-sequence
   throw new Error("not implemented: during plan-sequence a sequence-tasks Write that changes a checkbox state is still denied by the plan checkbox rule");
 });
 
-test("a subagent's Write of a file other than the plan is allowed during a run", () => {
-  throw new Error("not implemented: during a run a subagent may write files that are not the plan MD, and the plan write denial is not triggered for them");
-});
+test("a subagent's Write of a file other than the plan is allowed during a run", () =>
+  withPlanRepo(async (repo) => {
+    const content = PLAN_TEXT.replace("Some notes.", "Other notes.");
+
+    assertAllowed(await runGate(asSubagent(writeCall(repo.dir, "docs/other.md", content))));
+  }));
 
 test("sequence-tasks' Write of the plan during plan-sequence is allowed", () => {
   throw new Error("not implemented: during plan-sequence a Write of the plan MD by sequence-tasks is allowed");
