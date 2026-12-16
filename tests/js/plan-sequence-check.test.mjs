@@ -37,11 +37,13 @@ test("plan-check-good-plan-ok", () => {
   const result = pb(repo, "plan", "check", "docs/plan.md");
 
   assert.equal(result.code, 0, `a well-formed plan passes the check (stderr: ${result.stderr})`);
-  assert.equal(pbJson(result.stdout).ok, true, "the check reports ok");
-  for (const word of ["Parser", "Verb", "Pick the vendor", "Approve the wording"]) {
-    assert.ok(result.stdout.includes(word), `the report names "${word}"`);
-  }
-  assert.equal(result.stdout.includes("problem"), false, "no problem is raised");
+  assert.deepEqual(pbJson(result.stdout), {
+    ok: true,
+    units: [
+      { unit: "Parser", tasks: [{ title: "Parse units", human: false }, { title: "[HUMAN] Pick the vendor", human: true }] },
+      { unit: "Verb", tasks: [{ title: "Task 3: [HUMAN] Approve the wording", human: true }, { title: "Add verb", human: false }] },
+    ],
+  }, "the report is ok, lists each PR group with its tasks and human flags, and raises no problems");
   assert.equal(readFileSync(join(repo.dir, "docs", "plan.md"), "utf8"), GOOD_PLAN, "the plan is untouched");
   assert.equal(gitStatus(repo), before, "the check writes nothing");
 });
