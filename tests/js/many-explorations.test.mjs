@@ -245,11 +245,21 @@ test("route-back-to-build", async () => {
   const routeBack = { exploration: "calm", stage: "design-build" };
   const args = { attempt: 2, pluginRoot: PLUGIN_ROOT, task: { description: "one look for the dashboard" }, explorations: [{ name: "calm" }], routeBack };
 
-  const { calls } = await runScript(designPath(), { args, agent: designStandIn() });
+  const inner = designStandIn();
+  const agent = async (prompt, opts) =>
+    opts.agentType === "pairingbuddy:lens" ? { pb_key: pbKeyOf(opts), findings: [], limits: [] } : inner(prompt, opts);
+
+  const { calls } = await runScript(designPath(), { args, agent });
 
   const designCalls = calls.filter(({ opts }) => DESIGN_AGENTS.includes(opts.agentType));
   const domainCalls = designCalls.filter(({ opts }) => opts.agentType === DESIGN_AGENTS[0]);
   assert.equal(domainCalls.length, 0, "design-domain is not run again, its attempt-1 result stands");
+  const lensCalls = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:lens");
+  assert.equal(lensCalls.length, 6, "the six critique lenses run again after the builder");
+  for (const { opts } of lensCalls) {
+    assert.equal(parseKey(pbKeyOf(opts)).stage, "design-build", "each lens is a design-build stage call");
+    assert.equal(parseKey(pbKeyOf(opts)).attempt, 2, "each lens key carries attempt 2");
+  }
   const buildCalls = designCalls.filter(({ opts }) => opts.agentType === DESIGN_AGENTS[1]);
   assert.equal(buildCalls.length, 1, "design-build runs again once");
   assert.equal(designCalls.filter(({ opts }) => opts.agentType === DESIGN_AGENTS[2]).length, 1, "design-gallery runs again after it");
