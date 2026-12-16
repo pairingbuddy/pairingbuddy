@@ -1638,9 +1638,17 @@ test("a subagent's Write of a file other than the plan is allowed during a run",
     assertAllowed(await runGate(asSubagent(writeCall(repo.dir, "docs/other.md", content))));
   }));
 
-test("sequence-tasks' Write of the plan during plan-sequence is allowed", () => {
-  throw new Error("not implemented: during plan-sequence a Write of the plan MD by sequence-tasks is allowed");
-});
+test("sequence-tasks' Write of the plan during plan-sequence is allowed", () =>
+  withPlanRepo(
+    async (repo) => {
+      const content = `## Requirements\n\n- The plan keeps its requirements.\n\n${PLAN_TEXT}`;
+      const sequenceTasks = asSubagent(writeCall(repo.dir, PLAN, content), "pairingbuddy:sequence-tasks");
+
+      assertAllowed(await runGate(sequenceTasks));
+    },
+    () => PLAN,
+    { stage: activeStage("plan-sequence") },
+  ));
 
 test("sequence-tasks' Edit of the plan during plan-sequence is allowed", () => {
   throw new Error("not implemented: during plan-sequence an Edit of the plan MD by sequence-tasks is allowed");
