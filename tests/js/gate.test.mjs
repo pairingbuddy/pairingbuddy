@@ -1057,7 +1057,7 @@ test("a main-context Agent call for a non-pipeline agent is allowed with no acti
     assertAllowed(await runGate(agentCall(repo.dir, "general-purpose")));
   }));
 
-test("a workflow's own subagent calling Agent for a pipeline agent is allowed with no active stage", () =>
+test("a workflow's own subagent calling Agent for a pipeline agent is denied with no active stage", () =>
   withRepo({}, async (repo) => {
     const { agent_id, agent_type } = fixture("pretooluse-workflow-agent-bash.json");
     const payload = { ...agentCall(repo.dir, "pairingbuddy:apply-config-change"), agent_id, agent_type };
