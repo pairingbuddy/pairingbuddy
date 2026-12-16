@@ -172,9 +172,9 @@
     },
     "design": {
       "nodes": [
-        { "name": "design-domain" },
-        { "name": "design-build" },
-        { "name": "design-gallery", "gate": "G:iterate" }
+        { "name": "design-domain", "evidence": [] },
+        { "name": "design-build", "evidence": [] },
+        { "name": "design-gallery", "gate": "G:iterate", "evidence": [] }
       ],
       "gates": {
         "G:iterate": { "class": "decide" }

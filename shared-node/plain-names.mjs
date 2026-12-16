@@ -11,6 +11,9 @@ const PLAIN_NAMES = {
   "pr-draft": "write the pull request",
   "code-spike-unit": "try one experiment",
   "code-spike-document": "write up the findings",
+  "design-domain": "study the domain for the look",
+  "design-build": "build one look",
+  "design-gallery": "lay the looks side by side",
   // gates
   "G:type": "your OK on the task type",
   "G:scenarios": "your OK on the scenarios",
@@ -18,6 +21,7 @@ const PLAIN_NAMES = {
   "G:publish": "your OK to publish",
   "G:scope": "your OK on what to tidy up",
   "G:unit": "your OK on this experiment",
+  "G:iterate": "your pick of the looks to refine",
   // the wait a changed test-config raises (shared-node/config-wait.mjs)
   "config-changed": "the test settings changed: check and accept them",
   "config-approval": "your OK on the config change",

@@ -276,6 +276,7 @@ const GATE_ASKS = {
   "G:scope": { header: "Tidy-up", ask: () => "Is this the right list to tidy up?" },
   "G:task-end": { header: "Task done", lines: taskEndLines, ask: () => "Is the task done?" },
   "G:unit": { header: "Experiment", ask: () => "Is this experiment done?" },
+  "G:iterate": { header: "Iterate", ask: () => "Which look should be refined next?" },
   [PUBLISH_GATE]: { header: "Publish", lines: publishLines, ask: ({ refresh, facts }) => publishAsk(refresh, typeof facts.title === "string") },
 };
 
@@ -504,7 +505,7 @@ export const isHumanApproved = (ledger, gate) => {
 // record, so a record always speaks for the attempt that stands, and a stage after it has not been seen by anyone.
 function settledStages(contract, ledger) {
   const { nodes } = contract.taskTypes[graphFor(contract, ledger.taskType).taskType];
-  const last = nodes.findLastIndex(({ gate }) => gate !== null && isHumanApproved(ledger, gate));
+  const last = nodes.findLastIndex(({ gate }) => gate != null && isHumanApproved(ledger, gate));
   return new Set(nodes.slice(0, last + 1).map(({ name }) => name));
 }
 
@@ -518,7 +519,7 @@ function doubtSettledStages(contract, ledger) {
   const stated = (gate) => typeof ledger.gates[gate]?.stated === "string";
   // A G:type passed with no human to ask logged the doubt on its record: asking it later would wait forever too.
   const noHuman = (gate) => ledger.gates[gate]?.noHuman === true;
-  const last = nodes.findLastIndex(({ gate }) => gate !== null && (isHumanApproved(ledger, gate) || deferred(gate) || stated(gate) || noHuman(gate)));
+  const last = nodes.findLastIndex(({ gate }) => gate != null && (isHumanApproved(ledger, gate) || deferred(gate) || stated(gate) || noHuman(gate)));
   return new Set(nodes.slice(0, last + 1).map(({ name }) => name));
 }
 

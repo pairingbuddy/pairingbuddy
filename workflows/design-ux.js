@@ -1156,10 +1156,11 @@ const PIPELINE = [
 
 const DESIGN_RESULT_SCHEMA = {
   type: 'object',
-  required: ['pb_key', 'ambiguity', 'commit_subject', 'files_changed'],
+  required: ['pb_key', 'ambiguity', 'notes', 'commit_subject', 'files_changed'],
   properties: {
     pb_key: { type: 'string' },
     ambiguity: { type: 'string' },
+    notes: { type: 'string' },
     commit_subject: { type: 'string' },
     files_changed: { type: 'array', items: { type: 'string' } },
   },
@@ -1190,9 +1191,14 @@ async function runPipeline(exploration) {
   // An answer at G:iterate routes this exploration back to the stage it names; earlier stages keep their results.
   const routed = args.routeBack?.exploration === exploration.name;
   // The other explorations are untouched: a route-back starts none of their stages.
-  const first = routed ? PIPELINE.findIndex((step) => step.stage === args.routeBack.stage) : args.routeBack ? PIPELINE.length : 0;
-  if (first === -1) throw new Error(`routeBack names an unknown stage: ${args.routeBack.stage}`);
-  for (const step of PIPELINE.slice(first, routed ? first + 1 : PIPELINE.length)) {
+  if (args.routeBack && !routed) return { exploration: exploration.name, results };
+  let steps = PIPELINE;
+  if (routed) {
+    const routedStep = PIPELINE.find((step) => step.stage === args.routeBack.stage);
+    if (!routedStep) throw new Error(`routeBack names an unknown stage: ${args.routeBack.stage}`);
+    steps = [routedStep];
+  }
+  for (const step of steps) {
     phase(step.stage);
     const pbKey = buildKey({ stage: step.stage, role: step.role, item: exploration.name, round: ROUND, attempt: args.attempt });
     const label = buildLabel({ stage: step.stage, phase: null, role: step.role, item: exploration.name, round: args.attempt });

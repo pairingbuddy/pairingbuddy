@@ -982,14 +982,17 @@ const STAGES = {
     "design": {
       "nodes": [
         {
-          "name": "design-domain"
+          "name": "design-domain",
+          "evidence": []
         },
         {
-          "name": "design-build"
+          "name": "design-build",
+          "evidence": []
         },
         {
           "name": "design-gallery",
-          "gate": "G:iterate"
+          "gate": "G:iterate",
+          "evidence": []
         }
       ],
       "gates": {

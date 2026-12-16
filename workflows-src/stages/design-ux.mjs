@@ -20,10 +20,11 @@ const PIPELINE = [
 
 const DESIGN_RESULT_SCHEMA = {
   type: 'object',
-  required: ['pb_key', 'ambiguity', 'commit_subject', 'files_changed'],
+  required: ['pb_key', 'ambiguity', 'notes', 'commit_subject', 'files_changed'],
   properties: {
     pb_key: { type: 'string' },
     ambiguity: { type: 'string' },
+    notes: { type: 'string' },
     commit_subject: { type: 'string' },
     files_changed: { type: 'array', items: { type: 'string' } },
   },

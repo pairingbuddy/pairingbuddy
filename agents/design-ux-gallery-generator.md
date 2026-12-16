@@ -25,14 +25,14 @@ The orchestrator passes `{output_path}` (user-specified artifact location).
 
 **Input:**
 ```
-.pairingbuddy/design-ux/session.json                    # List of explorations
-.pairingbuddy/design-ux/{name}/config.json              # Each exploration's metadata
+design-ux/session.json                    # List of explorations
+design-ux/{name}/config.json              # Each exploration's metadata
 {output_path}/{name}/example.html                       # For screenshots
 ```
 
 **Output:**
 ```
-.pairingbuddy/design-ux/gallery-output.json             # State file
+design-ux/gallery-output.json             # State file
 {output_path}/index.html                                # Navigation page
 {output_path}/comparison.html                           # Side-by-side comparison
 {output_path}/robots.txt                                # Prevent indexing
@@ -41,7 +41,14 @@ The orchestrator passes `{output_path}` (user-specified artifact location).
 
 ## Input
 
-Reads from `.pairingbuddy/design-ux/session.json`:
+The prompt contains:
+
+- `<paths>`: a JSON object with `exploration_name`, the `{name}` of the exploration you work on.
+- `pb_key`: a key string. Copy it exactly into your return.
+
+Read only what the paths name, from the exploration's state folder `design-ux/{name}/` inside the project's Pairing Buddy state folder.
+
+Reads from `design-ux/session.json`:
 
 ```json
 {
@@ -59,7 +66,7 @@ Reads from `.pairingbuddy/design-ux/session.json`:
 }
 ```
 
-Reads from `.pairingbuddy/design-ux/{name}/config.json` for each exploration:
+Reads from `design-ux/{name}/config.json` for each exploration:
 
 ```json
 {
@@ -78,7 +85,7 @@ Look at files with Read. Find and search with Glob and Grep when they exist, oth
 
 ### Step 1: Read Session State
 
-1. Read `.pairingbuddy/design-ux/session.json`
+1. Read `design-ux/session.json`
 2. Filter explorations with status "complete"
 3. Get `output_path` from session
 
@@ -120,7 +127,7 @@ Disallow: /
 ### File Creation Restrictions
 
 **You may ONLY write to:**
-- `.pairingbuddy/design-ux/gallery-output.json`
+- `design-ux/gallery-output.json`
 - `{output_path}/index.html`
 - `{output_path}/comparison.html`
 - `{output_path}/robots.txt`
@@ -133,7 +140,7 @@ Disallow: /
 
 ## Output
 
-Writes to `.pairingbuddy/design-ux/gallery-output.json`:
+Writes to `design-ux/gallery-output.json`:
 
 ```json
 {
@@ -142,5 +149,19 @@ Writes to `.pairingbuddy/design-ux/gallery-output.json`:
   "screenshots_captured": ["screenshots/horizon.png", "screenshots/aurora.png"],
   "explorations_included": ["horizon", "aurora"],
   "playwright_available": "boolean"
+}
+```
+
+### Return
+
+Return the result as your StructuredOutput with exactly these fields, and write no output file for it:
+
+```json
+{
+  "pb_key": "string (copied exactly from the prompt)",
+  "ambiguity": "string (only a question a human must answer before the work can be trusted, phrased as a question, or empty string)",
+  "notes": "string (what you want to explain about your choices, in plain words, or empty string; never a question)",
+  "commit_subject": "string (proposed commit subject line, or empty string when nothing changed)",
+  "files_changed": ["string (repo-relative path of each file written)"]
 }
 ```

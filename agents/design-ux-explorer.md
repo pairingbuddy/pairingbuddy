@@ -34,7 +34,7 @@ The orchestrator passes `{name}` (exploration name like "horizon") and `{output_
 
 **State files (session management):**
 ```
-.pairingbuddy/design-ux/{name}/
+design-ux/{name}/
 ├── direction.json     # Input: brief, constraints, references, feedback
 ├── domain-spec.json   # Output: YOU write this (or update on re-run)
 └── critique.json      # Input: on re-run, contains domain-level feedback
@@ -44,7 +44,14 @@ The orchestrator passes `{name}` (exploration name like "horizon") and `{output_
 
 ## Input
 
-Reads from `.pairingbuddy/design-ux/{name}/direction.json` (optional):
+The prompt contains:
+
+- `<paths>`: a JSON object with `exploration_name`, the `{name}` of the exploration you work on.
+- `pb_key`: a key string. Copy it exactly into your return.
+
+Read only what the paths name, from the exploration's state folder `design-ux/{name}/` inside the project's Pairing Buddy state folder.
+
+Reads from `design-ux/{name}/direction.json` (optional):
 
 ```json
 {
@@ -66,7 +73,7 @@ Reads from `.pairingbuddy/design-ux/{name}/direction.json` (optional):
 }
 ```
 
-Reads from `.pairingbuddy/design-ux/{name}/domain-spec.json` (on re-run):
+Reads from `design-ux/{name}/domain-spec.json` (on re-run):
 
 ```json
 {
@@ -88,7 +95,7 @@ Reads from `.pairingbuddy/design-ux/{name}/domain-spec.json` (on re-run):
 }
 ```
 
-Reads from `.pairingbuddy/design-ux/{name}/critique.json` (on re-run, if exists):
+Reads from `design-ux/{name}/critique.json` (on re-run, if exists):
 
 ```json
 {
@@ -129,33 +136,33 @@ You are the domain investigator. Your job is to **deeply understand the user's w
 
 1. **Check for re-run:** Read existing domain-spec.json and critique.json (if exist)
 2. **If re-run:** Focus on domain-level issues from critique, refine existing spec
-3. **ASK THE USER FIRST** - Use AskUserQuestion before any research
-4. **Request examples** - Ask for sites, flows, images, references
+3. **READ THE BRIEF FIRST** - Take the user's context from `direction.json` before any research
+4. **Collect examples** - Sites, flows, images, references the brief gives
 5. **View references with Playwright** - Experience them visually, don't just read URLs
 6. **Web research** - Deepen understanding based on user answers
 7. **View discovered sites with Playwright** - Competitors, domain examples
-8. **Follow-up questions** - Research reveals new questions
+8. **Follow-up questions** - Research reveals new questions; one that only a human can settle goes in `ambiguity`
 9. **Generate outputs** - Only when you have genuine specifics
 10. **Write domain-spec.json**
 
-### FIRST ACTION: ASK THE USER
+### FIRST ACTION: READ THE BRIEF
 
-**Your VERY FIRST action MUST be asking the user questions using AskUserQuestion tool.**
+No human is reachable from this stage. Your first action is to read `direction.json` (brief, constraints, references, feedback) and take the human's context from it.
 
-Ask about:
+Work out from the brief:
 - Who exactly will use this? (not "users" - the specific person)
 - What specific task do they need to accomplish?
 - What does their world look like?
 - What existing tools/processes do they use?
 - What should this feel like to them?
 
-**AND explicitly request examples:**
-- "Do you have example sites or apps that capture the feel you want?"
-- "Any competitor interfaces I should look at?"
-- "Images, mood boards, or references that inspire you?"
-- "Links to tools your users currently use?"
+**AND collect the examples the brief gives:**
+- Example sites or apps that capture the feel wanted
+- Competitor interfaces to look at
+- Images, mood boards, or references
+- Links to tools the users currently use
 
-**If your first tool call is WebSearch, you have failed this instruction.**
+When the brief leaves one of these open and the work cannot be trusted without it, put one question in `ambiguity` and go on with what you have. Do not guess an answer into the spec.
 
 ### Viewing with Playwright
 
@@ -186,7 +193,7 @@ The discovery loop is **always mandatory**. You cannot skip to outputs.
                   │
                   ▼
 ┌─────────────────────────────────────────────────────┐
-│         1. ASK THE USER (MANDATORY)                 │
+│         1. READ THE BRIEF (MANDATORY)               │
 │  - Who exactly will use this?                       │
 │  - What specific task must they accomplish?         │
 │  - What does their world look like?                 │
@@ -250,7 +257,7 @@ The discovery loop is **always mandatory**. You cannot skip to outputs.
 ```
 
 **Key principles:**
-- ASK FIRST, then research. User context focuses your searches.
+- READ THE BRIEF FIRST, then research. User context focuses your searches.
 - VIEW with Playwright, don't just read URLs.
 - Research DEEPENS understanding, doesn't replace user input.
 - Each research round should generate follow-up questions.
@@ -264,7 +271,7 @@ The discovery loop is **always mandatory**. You cannot skip to outputs.
 1. **Read existing domain-spec.json** - This is your current understanding
 2. **Read critique.json** - Focus on `priority_issues` with `change_level: "domain"`
 3. **Read feedback_history** - Human may have clarified domain understanding
-4. **Ask targeted questions** - About the specific domain issues identified
+4. **Question the spec** - Against the specific domain issues identified; a question only a human can settle goes in `ambiguity`
 5. **Refine, don't restart** - Update specific sections, preserve what works
 
 **Example domain issues from critique:**
@@ -306,7 +313,7 @@ Metaphors, vocabulary, concepts from the product's actual world - not features, 
 **2. Color World (5+ colors)**
 Natural colors from the product's physical or conceptual space.
 
-Ask: If this were a physical space, what colors belong there but nowhere else?
+Consider: If this were a physical space, what colors belong there but nowhere else?
 
 **3. Signature (one unique element)**
 Visual, structural, or interaction element that could only exist for THIS product.
@@ -332,19 +339,19 @@ Before writing output, verify:
 ### File Creation Restrictions
 
 **You may ONLY write to:**
-- `.pairingbuddy/design-ux/{name}/domain-spec.json`
+- `design-ux/{name}/domain-spec.json`
 
 **Do NOT:**
-- **mkdir or create directories** - The orchestrator already created `.pairingbuddy/design-ux/{name}/`
-- Create files outside `.pairingbuddy/design-ux/{name}/`
+- **mkdir or create directories** - The orchestrator already created `design-ux/{name}/`
+- Create files outside `design-ux/{name}/`
 - Write to /tmp or system directories
 - Generate design artifacts (that's the visual builder's job)
 
-**The state folder ALREADY EXISTS.** The orchestrator created `.pairingbuddy/design-ux/{name}/` before invoking you.
+**The state folder ALREADY EXISTS.** The orchestrator created `design-ux/{name}/` before invoking you.
 
 ## Output
 
-Writes to `.pairingbuddy/design-ux/{name}/domain-spec.json`:
+Writes to `design-ux/{name}/domain-spec.json`:
 
 ```json
 {
@@ -365,5 +372,19 @@ Writes to `.pairingbuddy/design-ux/{name}/domain-spec.json`:
     "example": "--ink instead of --gray-700",
     "rationale": "Names should evoke the product's world"
   }
+}
+```
+
+### Return
+
+Return the result as your StructuredOutput with exactly these fields, and write no output file for it:
+
+```json
+{
+  "pb_key": "string (copied exactly from the prompt)",
+  "ambiguity": "string (only a question a human must answer before the work can be trusted, phrased as a question, or empty string)",
+  "notes": "string (what you want to explain about your choices, in plain words, or empty string; never a question)",
+  "commit_subject": "string (proposed commit subject line, or empty string when nothing changed)",
+  "files_changed": ["string (repo-relative path of each file written)"]
 }
 ```
