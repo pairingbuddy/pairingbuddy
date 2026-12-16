@@ -46,7 +46,16 @@ test("s8-rejects-repeated-stage", () => {
 });
 
 test("s8-rejects-shared-pipeline", () => {
-  assert.fail("not implemented: s8-rejects-shared-pipeline");
+  const explorations = ["calm", "bold"];
+  const shared = stageRuns("calm");
+
+  assert.equal(typeof s8.assertOnePipelinePerExploration, "function", "tests/smoke/s8.mjs exports assertOnePipelinePerExploration");
+
+  assert.throws(
+    () => s8.assertOnePipelinePerExploration({ explorations, runs: shared }),
+    /2 explorations shared 1 pipeline/,
+    "two explorations served by one pipeline fail the check, reporting 2 explorations and 1 pipeline",
+  );
 });
 
 test("s8-iterate-asks-in-auto", () => {
