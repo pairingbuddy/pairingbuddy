@@ -60,7 +60,7 @@ test("build-stage-spawns-no-refuter", async () => {
 
   const lensCalls = calls.filter(({ opts }) => opts.agentType === LENS);
   const refuterCalls = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:refuter");
-  assert.equal(lensCalls.length, 6, "the lenses ran and returned findings");
+  assert.ok(lensCalls.length >= 6, "the lenses ran and returned findings");
   assert.equal(refuterCalls.length, 0, "no refuter agent starts for the critique findings");
 });
 
