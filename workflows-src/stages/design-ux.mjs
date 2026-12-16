@@ -7,6 +7,7 @@ export const meta = { name: 'design-ux', description: 'Internal stage, started b
 // pb-inline-module shared-node/shell-word.mjs
 // pb-inline-module shared-node/spent-line.mjs
 // pb-inline RUNNER_SCHEMA contracts/schemas/runner-result.schema.json
+// pb-inline LENSES contracts/lenses.json
 
 const missing = missingArgument();
 if (missing !== null) return missing;

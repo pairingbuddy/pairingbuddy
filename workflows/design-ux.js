@@ -35,6 +35,489 @@ const RUNNER_SCHEMA = {
   },
   "additionalProperties": false
 };
+const LENSES = {
+  "maxAttempts": 5,
+  "rows": [
+    {
+      "row": "intake",
+      "stage": "intake",
+      "lenses": [
+        {
+          "name": "classification",
+          "model": "sonnet",
+          "brief": "Check that the task type fits what the task text asks for (new feature, bug fix, refactoring, config change or spike), and that the stated confidence is justified by the text. The branch name is not evidence of the task type: it was named before intake, from a guess."
+        }
+      ],
+      "refute": "none",
+      "fix": "course-checker"
+    },
+    {
+      "row": "plan-requirements",
+      "stage": "plan-requirements",
+      "lenses": [
+        {
+          "name": "ambiguity",
+          "model": "sonnet"
+        },
+        {
+          "name": "testability",
+          "model": "sonnet"
+        },
+        {
+          "name": "scope",
+          "model": "sonnet"
+        },
+        {
+          "name": "conflict",
+          "model": "sonnet"
+        },
+        {
+          "name": "unknowns",
+          "model": "sonnet"
+        },
+        {
+          "name": "corpus-misalignment",
+          "model": "sonnet",
+          "needsCorpus": true
+        }
+      ],
+      "bias": true,
+      "synth": true,
+      "refute": "one",
+      "maxRefuters": 10,
+      "maxFindingsPerLens": 10,
+      "fix": "course-checker"
+    },
+    {
+      "row": "plan-architecture",
+      "stage": "plan-architecture",
+      "lenses": [
+        {
+          "name": "enforcement",
+          "model": "opus"
+        },
+        {
+          "name": "simplicity",
+          "model": "sonnet"
+        },
+        {
+          "name": "testability",
+          "model": "sonnet"
+        },
+        {
+          "name": "migration",
+          "model": "opus"
+        },
+        {
+          "name": "corpus-misalignment",
+          "model": "sonnet",
+          "needsCorpus": true
+        }
+      ],
+      "bias": true,
+      "synth": true,
+      "refute": "one",
+      "maxRefuters": 10,
+      "maxFindingsPerLens": 10,
+      "fix": "course-checker"
+    },
+    {
+      "row": "plan-tracers",
+      "stage": "plan-tracers",
+      "lenses": [
+        {
+          "name": "slice-thinness",
+          "model": "sonnet"
+        },
+        {
+          "name": "ordering",
+          "model": "sonnet"
+        },
+        {
+          "name": "pr-unit-fit",
+          "model": "sonnet"
+        },
+        {
+          "name": "dependency-truth",
+          "model": "sonnet"
+        },
+        {
+          "name": "corpus-misalignment",
+          "model": "sonnet",
+          "needsCorpus": true
+        }
+      ],
+      "synth": true,
+      "refute": "one",
+      "maxRefuters": 10,
+      "maxFindingsPerLens": 10,
+      "fix": "course-checker"
+    },
+    {
+      "row": "plan-sequence",
+      "stage": "plan-sequence",
+      "lenses": [
+        {
+          "name": "ordering",
+          "model": "sonnet"
+        },
+        {
+          "name": "task-size",
+          "model": "sonnet"
+        },
+        {
+          "name": "testable-acceptance-criteria",
+          "model": "sonnet"
+        },
+        {
+          "name": "corpus-misalignment",
+          "model": "sonnet",
+          "needsCorpus": true
+        }
+      ],
+      "refute": "one",
+      "maxRefuters": 6,
+      "maxFindingsPerLens": 10,
+      "fix": "course-checker"
+    },
+    {
+      "row": "scenarios",
+      "stage": "scenarios",
+      "lenses": [
+        {
+          "name": "necessity",
+          "model": "sonnet",
+          "brief": "Check that every test case is needed for what the task asks, and that each one can be made to pass by a code change. Flag any test case that only a live, paid or manual run could pass (a smoke run against a real model, a cost cap, a deploy, a human verdict, or a file of live-run results that must exist): the build would stop on it, so it belongs in final_checks, not in the tests."
+        },
+        {
+          "name": "pyramid-level",
+          "model": "sonnet"
+        },
+        {
+          "name": "patterns",
+          "model": "sonnet"
+        },
+        {
+          "name": "anti-patterns",
+          "model": "sonnet"
+        }
+      ],
+      "refute": "one",
+      "maxRefuters": 6,
+      "maxFindingsPerLens": 10,
+      "fix": "course-checker"
+    },
+    {
+      "row": "tdd",
+      "stage": "tdd",
+      "lenses": [],
+      "agents": [
+        {
+          "role": "lens",
+          "phase": "REFACTOR",
+          "item": "t3"
+        }
+      ],
+      "refute": "none",
+      "fix": "none"
+    },
+    {
+      "row": "refactor-scope",
+      "stage": "refactor-scope",
+      "lenses": [
+        {
+          "name": "scope-serves-intent",
+          "model": "sonnet",
+          "brief": "Check that every issue in the scope serves the refactoring the task states, that the scope leaves out nothing the task asks for, and that no issue would change behaviour."
+        }
+      ],
+      "refute": "none",
+      "fix": "none"
+    },
+    {
+      "row": "refactor-apply",
+      "stage": "refactor-apply",
+      "lenses": [],
+      "agents": [
+        {
+          "role": "refactor-code",
+          "item": "step1"
+        }
+      ],
+      "refute": "none",
+      "fix": "none"
+    },
+    {
+      "row": "config",
+      "stage": "code-config",
+      "lenses": [],
+      "agents": [
+        {
+          "role": "apply-config-change",
+          "item": null
+        }
+      ],
+      "refute": "none",
+      "fix": "none"
+    },
+    {
+      "row": "safety-net, new_feature",
+      "stage": "code-safety-net",
+      "taskTypes": [
+        "new_feature"
+      ],
+      "lenses": [
+        {
+          "name": "code",
+          "model": "sonnet"
+        },
+        {
+          "name": "existing-behaviour",
+          "model": "sonnet",
+          "brief": "Check the diff for any change to the behaviour of code that existed before the change: what a function, method, class or interface the base already had accepts, returns, raises or does. Flag every such change the task does not ask for, even when its tests were changed to match, as high severity when the task says existing code or its tests must keep working. New code that needs a stricter or different version of existing logic belongs in a new private helper, which is not a change; an existing public function made stricter, looser or different is."
+        },
+        {
+          "name": "tests",
+          "model": "sonnet"
+        },
+        {
+          "name": "corpus-misalignment",
+          "model": "sonnet",
+          "needsCorpus": true
+        }
+      ],
+      "refute": "one",
+      "maxRefuters": 6,
+      "maxFindingsPerLens": 10,
+      "fix": "course-checker"
+    },
+    {
+      "row": "safety-net, bug_fix",
+      "stage": "code-safety-net",
+      "taskTypes": [
+        "bug_fix"
+      ],
+      "lenses": [
+        {
+          "name": "code",
+          "model": "sonnet"
+        },
+        {
+          "name": "existing-behaviour",
+          "model": "sonnet",
+          "brief": "Check the diff for any change to the behaviour of code that existed before the change: what a function, method, class or interface the base already had accepts, returns, raises or does. Flag every such change the task does not ask for, even when its tests were changed to match, as high severity when the task says existing code or its tests must keep working. New code that needs a stricter or different version of existing logic belongs in a new private helper, which is not a change; an existing public function made stricter, looser or different is."
+        },
+        {
+          "name": "tests",
+          "model": "sonnet"
+        },
+        {
+          "name": "corpus-misalignment",
+          "model": "sonnet",
+          "needsCorpus": true
+        },
+        {
+          "name": "family",
+          "model": "sonnet",
+          "brief": "This is a bug fix, and a bug fix is fixed twice: for the reported case and for its family, every other place the same mechanism can fail. Read the family claim in the standing scenarios return (the newest code-scenarios.enumerate-scenarios-and-test-cases return in .pairingbuddy/run/task/artifacts): its family list, or its family_none_reason when the list is empty. Find the mechanism in the diff, then search the corpus and the code around the diff for siblings: other callers of the changed function, the same pattern or check elsewhere, sibling commands, stages or handlers, other inputs that reach the same path, and retries, rollbacks or fallbacks that meet it. Flag every sibling the fix and its tests do not cover, naming the site and why it shares the mechanism, and flag a family_none_reason that your search shows to be wrong. A sibling that the family lists with a test is covered, even if its test passed at once."
+        }
+      ],
+      "refute": "one",
+      "maxRefuters": 6,
+      "maxFindingsPerLens": 10,
+      "fix": "course-checker"
+    },
+    {
+      "row": "safety-net, refactoring",
+      "stage": "code-safety-net",
+      "taskTypes": [
+        "refactoring"
+      ],
+      "lenses": [
+        {
+          "name": "behaviour-preservation",
+          "model": "opus"
+        },
+        {
+          "name": "tests",
+          "model": "sonnet"
+        },
+        {
+          "name": "corpus-misalignment",
+          "model": "sonnet",
+          "needsCorpus": true
+        }
+      ],
+      "refute": "one",
+      "maxRefuters": 6,
+      "maxFindingsPerLens": 10,
+      "fix": "course-checker"
+    },
+    {
+      "row": "safety-net, config_change",
+      "stage": "code-safety-net",
+      "taskTypes": [
+        "config_change"
+      ],
+      "lenses": [
+        {
+          "name": "config-fit",
+          "model": "sonnet"
+        },
+        {
+          "name": "corpus-misalignment",
+          "model": "sonnet",
+          "needsCorpus": true
+        }
+      ],
+      "refute": "one",
+      "maxRefuters": 2,
+      "maxFindingsPerLens": 10,
+      "fix": "course-checker"
+    },
+    {
+      "row": "spike-unit",
+      "stage": "spike-unit",
+      "lenses": [],
+      "agents": [
+        {
+          "role": "explore-spike-unit",
+          "item": "u1"
+        }
+      ],
+      "refute": "none",
+      "fix": "none"
+    },
+    {
+      "row": "spike-document",
+      "stage": "spike-document",
+      "lenses": [
+        {
+          "name": "claims-against-recorded-evidence",
+          "model": "sonnet",
+          "brief": "Check every claim in the write-up (the document in the subject) against the recorded findings, the spike setup and the spike code they reference (the committed code under the setup's code_location). Flag any claim they do not show, any claim stated more strongly than they show, and any recorded finding the write-up leaves out or misstates."
+        }
+      ],
+      "refute": "none",
+      "fix": "course-checker"
+    },
+    {
+      "row": "pr-draft",
+      "stage": "pr-draft",
+      "lenses": [
+        {
+          "name": "claims",
+          "model": "sonnet",
+          "brief": "Check every statement in the title and body against the unit diff (subject_diff) and the recorded runs in the unit record (reportSummary, gateSources, blocking, lessons). Flag any claim the diff or the record does not show, and any claim stated more strongly than they show. In a refresh there is no unit record: check against the diff and the Findings and Verification sections of the old body (old_body)."
+        },
+        {
+          "name": "permanence",
+          "model": "sonnet",
+          "brief": "Read the title and body as they will read in git log on main a year from now, and for each sentence ask whether that reader would need it. Flag text that is true only while the pull request is open, such as review requests, stacking notes, links to temporary state, 'this PR', 'for now' and dates relative to today. Flag sentences that reader would not need: filler, hype, restating what the diff already shows, or repeating another section. The `coordination` field and the `base` branch are not part of the merged text: do not flag them.",
+          "ignoreFields": [
+            "coordination",
+            "base"
+          ]
+        }
+      ],
+      "wiresAll": true,
+      "refute": "none",
+      "fix": "course-checker"
+    },
+    {
+      "row": "design-domain, design-gallery",
+      "stage": "design-domain",
+      "lenses": [],
+      "agents": [
+        {
+          "role": "design-ux-explorer",
+          "item": null
+        }
+      ],
+      "refute": "none",
+      "fix": "none"
+    },
+    {
+      "row": "design-domain, design-gallery",
+      "stage": "design-gallery",
+      "lenses": [],
+      "agents": [
+        {
+          "role": "design-ux-gallery-generator",
+          "item": null
+        }
+      ],
+      "refute": "none",
+      "fix": "none"
+    },
+    {
+      "row": "design-build critique",
+      "stage": "design-build",
+      "lenses": [
+        {
+          "name": "mental-model-alignment",
+          "model": "sonnet"
+        },
+        {
+          "name": "information-architecture",
+          "model": "sonnet"
+        },
+        {
+          "name": "affordances",
+          "model": "sonnet"
+        },
+        {
+          "name": "cognitive-load",
+          "model": "sonnet"
+        },
+        {
+          "name": "state-design",
+          "model": "sonnet"
+        },
+        {
+          "name": "flow-integrity",
+          "model": "sonnet"
+        }
+      ],
+      "refute": "none",
+      "fix": "none"
+    }
+  ],
+  "lightReview": {
+    "model": "sonnet",
+    "maxFocuses": 2,
+    "rule": {
+      "test": "test-quality",
+      "production": "code-smell"
+    },
+    "catalog": [
+      {
+        "name": "code-smell",
+        "brief": "Look for long functions, deep nesting, dead code, magic values and needless complexity. Do not suggest behaviour the tests do not require."
+      },
+      {
+        "name": "naming-and-domain",
+        "brief": "Look for names that hide intent or drift from the domain terms used elsewhere."
+      },
+      {
+        "name": "duplication-against-corpus",
+        "brief": "Look for logic that repeats something that already exists in the corpus or elsewhere in the change."
+      },
+      {
+        "name": "test-quality",
+        "brief": "Look for unclear test structure, missing or weak assertions, logic in tests, shared state and other test smells. Do not report missing scenarios or coverage gaps."
+      },
+      {
+        "name": "test-level",
+        "brief": "Look for a test at the wrong pyramid level, mocking what it should exercise or exercising what it should mock."
+      },
+      {
+        "name": "design-fit",
+        "brief": "Look for responsibilities, coupling and dependencies that do not fit the surrounding design. Do not suggest behaviour the tests do not require."
+      }
+    ]
+  }
+};
 
 // One course-checker call per fix group. It needs these names from elsewhere: buildKey, buildLabel and fixAttemptRound (from the stage's pb-inline-module lines: keys, labels), asPromptData and pinnedKey (from the other shared sources), and agent (from the workflow runtime).
 // config.schema is required: it is the course verdict schema, and the call pins its key into it.
