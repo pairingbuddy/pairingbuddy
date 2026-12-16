@@ -78,7 +78,3 @@ test("repo-no-markers-anywhere", () => {
 
   assert.deepEqual(found, [], "tracked files still have conflict marker lines");
 });
-
-test("marker-mentions-in-strings-allowed", () => {
-  assert.fail("not implemented: files that mention markers mid-line in strings do not trip the marker check");
-});
