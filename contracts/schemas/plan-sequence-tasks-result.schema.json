@@ -1,0 +1,22 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Plan Sequence Tasks Result",
+  "description": "Return of the sequence-tasks agent when its prompt gives paths: the pb key it was given and any open ambiguity",
+  "type": "object",
+  "required": ["pb_key", "ambiguity", "notes"],
+  "properties": {
+    "pb_key": {
+      "type": "string",
+      "description": "The key from the prompt, copied exactly"
+    },
+    "ambiguity": {
+      "type": "string",
+      "description": "Only a question a human must answer before the work can be trusted, phrased as a question, or an empty string. Explanations of your choices go in notes, never here"
+    },
+    "notes": {
+      "type": "string",
+      "description": "What you want to explain about your choices, in plain words, or an empty string. No gate reads it and it never stops the run"
+    }
+  },
+  "additionalProperties": false
+}
