@@ -79,7 +79,7 @@ import { unitStatusRunning, withUnitStatusMark } from "../shared-node/unit-statu
 import { queueHumanTask, parkRun, parkedAnswerLines, parkedEntries, parkedLedgerPath, parkedRootOf, blockedUnitNames, parkedUnitNames, parkedUnitPath, readEntry, unparkRun, writeEntry } from "../shared-node/parked.mjs";
 import { answerWord, parkedAnswers, parkedWait } from "../shared-node/parked-view.mjs";
 import { parkedPaths } from "../shared-node/parked-paths.mjs";
-import { parkingAction, parkingFacts } from "../shared-node/park-route.mjs";
+import { parkingAction, parkingFacts, unfinishedCap } from "../shared-node/park-route.mjs";
 import { failedTheSameWay } from "../shared-node/failure-signature.mjs";
 import { PrLintRunRefused, listRepoLabels, prBodyPath, prLintPath, newestDraftKey, readDraftArtifact, readPrSubject, readUnit, refreshBodyPathOf, refreshPathOf, runPrLint, sha256 } from "../shared-node/pr-lint-run.mjs";
 import { PROPOSABLE, ProposalRefused, parsedValue, readProposals, valueAt, withValue, writeProposals } from "../shared-node/config-propose.mjs";
@@ -3799,7 +3799,10 @@ function noRunAnswerAsIs() {
   }
   const stall = unitStallOf(root);
   const parked = unitStatusRunning(root) ? null : parkingAction(root, null);
-  if (parked !== null) return { ok: true, run: null, ...stall, action: parked.action, ...(parked.holds ? { humanHolds: true } : {}) };
+  // Under auto a wait on the human with no run open is where nothing can go on, as readRun says it with a run open: the
+  // night watch then ends on it, instead of resuming a session that can only stall (the cap's wait, every unit waiting).
+  const auto = process.env.PAIRINGBUDDY_GATE_POLICY === "auto";
+  if (parked !== null) return { ok: true, run: null, ...stall, action: parked.action, ...(parked.holds ? { humanHolds: true, ...(auto ? { nothingCanGoOn: true } : {}) } : {}) };
   const conflicts = unitConflictAction(root);
   if (conflicts !== null) return { ok: true, run: null, ...stall, action: conflicts };
   if (unitHasFinishedTask(root)) return { ok: true, run: null, ...stall, action: `No run is open, but the unit's finished task is not published yet: open the publish run with ${pbCommand("run open --kind publish")}` };
@@ -4054,6 +4057,8 @@ function planNext(args) {
   const [plan] = paths;
   if (!dryRun) {
     let { root, context, next, stop } = planStepOf(plan);
+    // Finish before starting: with no unit open, the plan's next task opens a new unit, which the cap may hold.
+    assertUnderCap(root);
     let open = openRunOf(root);
     // A publish run nothing runs in holds no task: the unit waits there, and gives way when it needs one.
     const idlePublish = open?.kind === "publish" && branchHoldingRun(root) === null;
@@ -4091,7 +4096,14 @@ function planNext(args) {
   const states = unitStates(units, context);
   const summaries = units.map((u, i) => unitSummary(u, states[i]));
   const reportedStop = stop && { ...stop, says: planStopMessage(root, plan, stop) };
-  return { ok: true, dryRun: true, plan, units: summaries, stop: reportedStop, next, problems };
+  return { ok: true, dryRun: true, plan, units: summaries, stop: reportedStop, next, problems, cap: unfinishedCap(root) };
+}
+
+// The cap on unfinished units (shared-node/unfinished-cap.mjs) refuses a new unit while it holds; an open unit goes on.
+function assertUnderCap(root) {
+  if (existsSync(unitPathOf(root))) return;
+  const cap = unfinishedCap(root);
+  if (cap.holds) throw new Refusal(`${cap.reason}. Nothing was written. Run ${pbCommand("status --action")}: it names the unfinished unit to take up, or the answers the human owes`);
 }
 
 // The task that makes a red full suite at HEAD pass, put into the unit's plan once for that HEAD. A suite stopped at its
@@ -5360,6 +5372,8 @@ function unitOpen(args) {
   const chosen = chosenBranch(args);
   const root = toplevel();
   if (existsSync(unitPathOf(root))) throw new Refusal("a unit is already open (run/unit.json exists); nothing was touched");
+  // A plan's next unit waits while the cap on unfinished units holds; a unit the human opens by hand, with no plan, does not.
+  if (plan !== null) assertUnderCap(root);
   const dirty = remainingFiles(root);
   if (dirty.length > 0) throw new Refusal(`the tree is dirty, so the unit cannot open. Commit or remove these, nothing was touched: ${dirty.join(", ")}`);
   const planned = plan === null ? null : steppedPlan(plan);

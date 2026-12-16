@@ -5,6 +5,7 @@
 // human read as work queued.
 import { cutAtWord } from "./lens-round.mjs";
 import { firstUnticked, holdsBuilding, humanWords, STATE_SEPARATOR, unitWords, WAITING_ON_PERSON } from "./plan-window.mjs";
+import { capHolds, capLine } from "./unfinished-cap.mjs";
 
 // Each row's state, one fixed-width mark each: running now, waiting for the human (the FOR YOU row's ◆), queued (parked,
 // to do, or not reached yet) and done.
@@ -44,7 +45,9 @@ const sameFile = (a, b) => typeof a === "string" && typeof b === "string" && a.r
 // The run's task is now: the plan's unticked task of that title, else, for an open unit whose tasks are not this plan's (one
 // opened from a review), a row of its own after its plan unit's tasks, or under a heading of its own, first, when no plan
 // unit is it. A run whose task is in no plan and with no open unit marks nothing.
-export function planNow({ units = [], states = [], open, openPr, building, publishing = false, planPath, waiting = [] } = {}) {
+// cap: { count, cap } of the cap on unfinished units (unfinished-cap.mjs). While it holds, a task in a unit not open is not
+// next, since no new unit opens: capped is that { count, cap } then, for the first line to say.
+export function planNow({ units = [], states = [], open, openPr, building, publishing = false, planPath, waiting = [], cap } = {}) {
   const at = openUnitIndex(units, open, openPr);
   const resolved = open && at !== -1 ? { ...open, unit: units[at].unit } : open;
   const shaped = units.map((unit, index) => ({ ...unit, state: states[index], tasks: [...unit.tasks] }));
@@ -72,7 +75,10 @@ export function planNow({ units = [], states = [], open, openPr, building, publi
     return { ...unit, tasks, row: done ? "done" : "queued", words };
   });
   const running = Boolean(building) || publishing;
-  return { units: drawn, now, running, next: running ? null : nextTask(drawn), open: resolved };
+  const next = running ? null : nextTask(drawn);
+  // Finish before starting: the next task is in a new unit, and the cap holds new work.
+  const heldByCap = next !== null && capHolds(cap ?? {}) && !(resolved && at !== -1 && next.unit === at);
+  return { units: drawn, now, running, next: heldByCap ? null : next, open: resolved, ...(heldByCap ? { capped: { count: cap.count, cap: cap.cap } } : {}) };
 }
 
 // A task's row: done when ticked, now for the run's task, waits for you for the [HUMAN] task the plan stands on, else
@@ -96,12 +102,14 @@ function nextTask(units) {
   return null;
 }
 
-// The PLAN block's first line when nothing runs: "nothing running · next: <task id>", cut at a word to `width` with an
-// ellipsis, never ending on its separator; null while a task runs.
+// The PLAN block's first line when nothing runs: "nothing running · next: <task id>", or, while the cap on unfinished units
+// holds new work, "nothing running · no new unit: 3 unfinished, cap 3"; cut at a word to `width` with an ellipsis, never
+// ending on its separator; null while a task runs.
 export function nothingRunningLine(plan, width) {
   if (plan.running) return null;
   const next = plan.next && plan.units[plan.next.unit].tasks[plan.next.task];
-  const whole = next ? `${NOTHING_RUNNING}${STATE_SEPARATOR}next: ${taskId(next.title)}` : NOTHING_RUNNING;
+  const said = next ? `next: ${taskId(next.title)}` : plan.capped ? capLine(plan.capped) : null;
+  const whole = said ? `${NOTHING_RUNNING}${STATE_SEPARATOR}${said}` : NOTHING_RUNNING;
   if (!(width > 0) || [...whole].length <= width) return whole;
   if (width <= 1) return "…";
   const cut = cutAtWord(whole, width - 1).replace(/\s*·$/, "").trimEnd();

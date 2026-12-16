@@ -165,19 +165,40 @@ function parentMoved(root, entry) {
 
 const pendingTasks = (planUnit) => (planUnit?.tasks ?? []).filter(({ checked, skipped }) => !checked && !skipped);
 
+// How many plan units with work left depend on this one, directly or down a chain of Depends on lines (a unit depends only
+// on an earlier one, so one pass finds the chain): what waits for it to finish.
+function dependentsOf(units, name) {
+  const below = new Set([name]);
+  let count = 0;
+  for (const unit of units ?? []) {
+    if (!unit.dependsOn || !below.has(unit.dependsOn)) continue;
+    below.add(unit.unit);
+    if (pendingTasks(unit).length > 0) count += 1;
+  }
+  return count;
+}
+
+// The work a unit's next task is, by its title: a mend (its suite or its base merge's conflicts), a rework (an answer that
+// changes done work), else null.
+const workOf = (task) => (task === undefined ? null : /^Mend \d+ in /.test(task.title) ? "mend" : /^Rework \d+ in /.test(task.title) ? "rework" : null);
+
 // What the parking rule (parking.mjs) reads of a parked entry: whether it waits on the human, whether its G:publish was
-// answered, whether it needs work (an answer to settle, a task added to it, a parent that moved), and its local parent.
-// units: the plan's parsed units, or null when the plan does not read.
+// answered, whether it needs work (an answer to settle, a task added to it, a parent that moved) and which (work), its
+// local parent, how many later units depend on it (dependents), and queued for a unit never opened, only queued for its
+// first [HUMAN] task, which is no unfinished work. units: the plan's parsed units, or null when the plan does not read.
 export function entryFacts(root, entry, units) {
   const ledger = jsonOr(parkedLedgerPath(root, entry.id), null);
   const unitFile = jsonOr(parkedUnitPath(root, entry.id), null);
   const first = pendingTasks(units?.find((unit) => unit.unit === entry.unit))[0];
   const parent = entry.stackedOn?.local === true ? entry.stackedOn.unit : null;
-  const facts = { id: entry.id, unit: entry.unit, kind: entry.kind, parent, waiting: false, approved: false, needsWork: false };
+  const queued = entry.kind === "human-task" && typeof entry.branch !== "string" ? { queued: true } : {};
+  const facts = { id: entry.id, unit: entry.unit, kind: entry.kind, parent, waiting: false, approved: false, needsWork: false, dependents: dependentsOf(units, entry.unit), ...queued };
   if (entry.kind === "publish") {
-    const needsWork = answeredQuestions(unitFile).length > 0 || (first !== undefined && !first.human) || parentMoved(root, entry);
+    const answered = answeredQuestions(unitFile).length > 0;
+    const needsWork = answered || (first !== undefined && !first.human) || parentMoved(root, entry);
+    const work = workOf(first) ?? (answered ? "rework" : null);
     const approval = ledger === null ? "none" : publishApproval(ledger);
-    return { ...facts, waiting: ledger?.needsHuman?.gate === PUBLISH_GATE, approved: approval === "human" || approval === "keep-local", needsWork };
+    return { ...facts, waiting: ledger?.needsHuman?.gate === PUBLISH_GATE, approved: approval === "human" || approval === "keep-local", needsWork, ...(needsWork && work !== null ? { work } : {}) };
   }
   if (entry.kind === "decision") {
     // pb's own failure (a stop past its reruns, a crash, a dead stage, a loop, a refusal) is tried again on its own, up to

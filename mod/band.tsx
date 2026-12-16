@@ -88,14 +88,16 @@ export function barRows(segment: Segment, room: number): string[][] {
 // What needs the human (shared-node/needs-you.mjs forYou) leads the band's row in every state, pane shown or not, so the
 // signal is there with the pane closed: in the colour a wait takes, and in the longest form that takes at most half the row.
 const FOR_YOU_PROPS = { color: 'warning', bold: true }
-export const forYouLead = (need: number | undefined, room: number) => forYouMarker(need ?? 0, room > 0 && Number.isFinite(room) ? Math.floor(room / 2) : 0) as string
+export const forYouLead = (need: number | undefined, room: number, capped = 0) => forYouMarker(need ?? 0, room > 0 && Number.isFinite(room) ? Math.floor(room / 2) : 0, capped) as string
 const leadWidth = (lead: string) => (lead ? [...lead].length + SEPARATOR.length : 0)
 
 // While a stage is active or a question waits, only the segments that fit; otherwise the quiet line. The commands hint follows.
-// need: how many things wait on the human's answer, which the row leads with when there are any.
-export function Band({ Box, Text, band, goal, goalTracer, columns, running, waiting, ended, done, between, next, paneShown, need = 0 }: Pick<Tags, 'Box' | 'Text'> & {
+// need: how many things wait on the human's answer, which the row leads with when there are any; capped: how many units
+// wait while the cap on unfinished units holds new work, which the lead says when it fits.
+export function Band({ Box, Text, band, goal, goalTracer, columns, running, waiting, ended, done, between, next, paneShown, need = 0, capped = 0 }: Pick<Tags, 'Box' | 'Text'> & {
   paneShown?: boolean
   need?: number
+  capped?: number
   band: Segment[]
   goal?: string
   goalTracer?: string
@@ -109,7 +111,7 @@ export function Band({ Box, Text, band, goal, goalTracer, columns, running, wait
 }) {
   // The pane above says the task, the step, the time, the questions and any stop: the band repeats none of it, only the
   // commands the pane does not name.
-  const lead = forYouLead(need, columns > 0 ? columns - CONTROL_WIDTH : Infinity)
+  const lead = forYouLead(need, columns > 0 ? columns - CONTROL_WIDTH : Infinity, capped)
   const leadTexts = lead ? [<Text key="for-you" wrap="truncate-end" {...FOR_YOU_PROPS}>{lead}</Text>, <Text key="for-you-sep" wrap="truncate-end">{SEPARATOR}</Text>] : []
   if (paneShown) {
     const room = columns > 0 ? columns - CONTROL_WIDTH - leadWidth(lead) : Infinity
