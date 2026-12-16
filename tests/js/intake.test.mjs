@@ -218,3 +218,15 @@ test("agent-cap-counts-classifier-snapshot-and-finishing-runner", async (t) => {
   assert.equal(fixersOf(calls).length, 0, "no fixer fits the budget");
   assert.equal(result.lensAttack.stopReason, "agent-budget");
 });
+
+test("intake-with-a-stated-type-runs-no-classifier-and-no-lens", async () => {
+  // The human answered G:type (or the approved plan, or pb, stated it): the type is settled, so no agent classifies it
+  // again and no lens argues with it. Only the finishing runner runs: the baseline, then stage finish.
+  const task = { description: "add a retry to the uploader\n\nType: new_feature (your answer at G:type)" };
+
+  const { calls, result } = await runScript(stagePath(), { args: { ...ARGS, task }, agent: quietAgent });
+
+  assert.deepEqual(calls.map(({ opts }) => opts.agentType), ["pairingbuddy:runner"], "only the finishing runner");
+  assert.deepEqual(blockOf(calls[0].prompt, "commands").split("\n"), ["node /plugins/pairingbuddy/cli/pb.mjs test --baseline", "node /plugins/pairingbuddy/cli/pb.mjs stage finish"]);
+  assert.equal(result.stated, "new_feature");
+});

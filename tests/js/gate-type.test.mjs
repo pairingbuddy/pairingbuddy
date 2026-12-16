@@ -339,7 +339,7 @@ test("gate-type-passes-under-auto-when-the-task-states-its-type-and-the-classifi
   const result = pb(repo, "gate", "eval");
 
   assert.equal(result.code, 0, `pb gate eval exits 0, stderr ${result.stderr}`);
-  assert.deepEqual(pbJson(result.stdout), { ok: true, result: "auto-pass", gate: G_TYPE, source: "auto", stated: "config_change" }, "the type the approved plan states is certain, whatever the classifier thought");
+  assert.deepEqual(pbJson(result.stdout), { ok: true, result: "auto-pass", gate: G_TYPE, source: "auto", stated: "config_change", statedBy: "plan" }, "the type the approved plan states is certain, whatever the classifier thought");
 });
 
 const STATED_TASK = "Task 4: Cache the build\n\nType: config_change. Only CI files change.\n";
@@ -359,7 +359,16 @@ test("gate-type-passes-a-stated-type-with-no-question-on-a-classifier-doubt", ()
 
   const out = evalNeedsHuman(repo);
 
-  assert.deepEqual(out, { ok: true, result: "auto-pass", gate: G_TYPE, source: "auto", stated: "config_change" }, "the stated type passes, and the classifier's doubt is asked nowhere, not even later");
+  assert.deepEqual(out, { ok: true, result: "auto-pass", gate: G_TYPE, source: "auto", stated: "config_change", statedBy: "plan" }, "the stated type passes, and the classifier's doubt is asked nowhere, not even later");
+});
+
+test("gate-type-records-the-type-as-the-human's-when-the-human-stated-it", () => {
+  const repo = repoAtTypeGate({ confidence: "unsure", returnedType: "refactoring", task: "Task 4: Cache the build\n\nType: new_feature (your answer at G:type)" });
+
+  const out = pbJson(pb(repo, "gate", "eval").stdout);
+
+  assert.equal(out.statedBy, "human");
+  assert.deepEqual(readLedger(join(repo.dir, ".pairingbuddy", "run", "task", "ledger.json")).gates[G_TYPE], { source: "auto", stated: "new_feature", statedBy: "human" });
 });
 
 test("gate-type-settles-the-classifier-doubt-once-a-stated-type-passes", () => {

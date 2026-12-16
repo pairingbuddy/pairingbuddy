@@ -16,15 +16,19 @@ const parkedDir = (dir, id) => join(dir, ".pairingbuddy", "parked", id);
 const parkedRun = (dir, id) => join(parkedDir(dir, id), ".pairingbuddy", "run");
 
 // No unit open; one parked unit, as pb unit park leaves it on the build "build-a".
-const fixture = builtOnce(({ entry, ledger, refusal }) => {
+// mend: the unit's base merge (at HEAD, its markers resolved) is the one its run's task mends, as Mend 2.
+const fixture = builtOnce(({ entry, ledger, refusal, mend = false }) => {
   const repo = makeRepo({ openTask: false });
   const branch = execFileSync("git", ["branch", "--show-current"], { cwd: repo.dir, encoding: "utf8" }).trim();
+  const head = execFileSync("git", ["rev-parse", "HEAD"], { cwd: repo.dir, encoding: "utf8" }).trim();
   const { id } = entry;
   mkdirSync(join(parkedRun(repo.dir, id), "task"), { recursive: true });
   writeFileSync(join(repo.dir, ".pairingbuddy", "parked", ".gitignore"), "*\n");
   ignorePlan(repo.dir, ".pairingbuddy/test-config.json");
-  writeLedger(join(parkedRun(repo.dir, id), "task", "ledger.json"), { ...baseLedger({ task: entry.unit }), stage: { name: "intake", status: "done", runId: "r1", attempt: 1 }, ...ledger });
-  writeFileSync(join(parkedRun(repo.dir, id), "unit.json"), JSON.stringify({ unit: entry.unit, branch, base: "main", tasks: [] }));
+  const task = mend ? `Mend 2 in ${entry.unit}: resolve the conflicts the merge of origin/main left at ${head.slice(0, 7)}` : entry.unit;
+  writeLedger(join(parkedRun(repo.dir, id), "task", "ledger.json"), { ...baseLedger({ task }), stage: { name: "intake", status: "done", runId: "r1", attempt: 1 }, ...ledger });
+  const merges = mend ? { mergeConflicts: [{ sha: head, target: "origin/main", files: ["app.mjs"] }] } : {};
+  writeFileSync(join(parkedRun(repo.dir, id), "unit.json"), JSON.stringify({ unit: entry.unit, branch, base: "main", tasks: [], ...merges }));
   if (refusal) writeFileSync(join(parkedRun(repo.dir, id), "human-wait.json"), JSON.stringify(refusal));
   writeFileSync(join(parkedDir(repo.dir, id), "parked.json"), JSON.stringify({ plan: null, branch, why: null, place: 1, pbBuild: "build-a", ...entry }));
   return { repo };
@@ -75,4 +79,35 @@ test("go-on is no answer pb lists for a stop a rerun repeats on the same pb", ()
   const listed = JSON.parse(pbWithEnv(repo, { PB_BUILD: "build-a" }, "human", "parked", "list").stdout).parked;
 
   assert.deepEqual(listed[0].answers, []);
+});
+
+test("a unit held on a line the human answered with words is taken up and not parked again on the same line", () => {
+  const { repo } = fixture(LINE_HELD);
+  const auto = { PB_BUILD: "build-a", PAIRINGBUDDY_GATE_POLICY: "auto" };
+  const answered = pbWithEnv(repo, auto, "human", "parked", "002-t9a", "go-on", "carry on without the new config");
+  assert.equal(answered.code, 0, `${answered.stderr}${answered.stdout}`);
+  assert.match(JSON.parse(pbWithEnv(repo, auto, "status", "--action", "--json").stdout).action, /unit switch 002-t9a\b/);
+
+  const switched = pbWithEnv(repo, auto, "unit", "switch", "002-t9a");
+
+  assert.equal(switched.code, 0, `${switched.stderr}${switched.stdout}`);
+  const after = JSON.parse(pbWithEnv(repo, auto, "status", "--action", "--json").stdout).action;
+  assert.doesNotMatch(after, /unit park|Nothing can go on|a line only (the human|they) types?/, after);
+});
+
+// Live, 2026-12-17: a code conflict's Mend, opened before pb pinned Mend types, was classified unsure and parked at G:type.
+test("a unit parked at G:type on a Mend whose type pb pins is taken up, and goes on along the Mend route with no answer", () => {
+  const atType = { kind: "code", taskType: "refactoring", stages: [{ name: "intake", status: "done", attempt: 1 }], needsHuman: { gate: "G:type", reason: "the classifier is unsure", seq: 3 } };
+  const { repo } = fixture({ entry: { id: "003-t8b", unit: "T8b", kind: "decision" }, ledger: atType, mend: true });
+  const auto = { PB_BUILD: "build-a", PAIRINGBUDDY_GATE_POLICY: "auto" };
+  assert.match(JSON.parse(pbWithEnv(repo, auto, "status", "--action", "--json").stdout).action, /unit switch 003-t8b\b/);
+
+  const switched = pbWithEnv(repo, auto, "unit", "switch", "003-t8b");
+
+  assert.equal(switched.code, 0, `${switched.stderr}${switched.stdout}`);
+  const ledger = readLedger(join(repo.dir, ".pairingbuddy", "run", "task", "ledger.json"));
+  assert.equal(ledger.taskType, "code_mend");
+  assert.equal(ledger.needsHuman, null);
+  const after = JSON.parse(pbWithEnv(repo, auto, "status", "--action", "--json").stdout).action;
+  assert.doesNotMatch(after, /unit park|Nothing can go on/, after);
 });

@@ -52,15 +52,33 @@ test("a prose-only conflict's Mend opens on the light route: resolved in the run
   assert.doesNotMatch(next, /intake|code-scenarios|code-tdd/, next);
 });
 
-test("a code conflict's Mend keeps the full route: intake types it", () => {
+test("a code conflict's Mend opens on the code mend route: pb types it, then only the safety net", () => {
   const repo = unitWithConflictIn("app.mjs");
 
   ok(pb(repo, "run", "open", "--kind", "code"));
 
-  assert.equal(readLedger(ledgerPath(repo)).taskType, null);
+  assert.equal(readLedger(ledgerPath(repo)).taskType, "code_mend");
+  writeFileSync(join(repo.dir, "app.mjs"), "ours and theirs\n");
+  ok(pb(repo, "unit", "status"));
+  const next = action(repo);
+  assert.match(next, /code-safety-net/, next);
+  assert.doesNotMatch(next, /intake|code-scenarios|code-tdd/, next);
 });
 
-test("a run no stage started yet takes the route of the merge it mends now: a newer merge with code takes the full route", () => {
+test("a run that waits at G:type on a code conflict's Mend goes on along the code mend route, with no answer asked", () => {
+  const repo = unitWithConflictIn("app.mjs");
+  ok(pb(repo, "run", "open", "--kind", "code"));
+  // As a run opened before pb pinned a Mend's type stands: classified unsure, its G:type question waiting on the human.
+  updateLedger(ledgerPath(repo), (ledger) => ({ ...ledger, taskType: "refactoring", stages: [{ name: "intake", status: "done", attempt: 1 }], stage: { name: "intake", status: "done", runId: "wf-1", attempt: 1 }, needsHuman: { gate: "G:type", reason: "the classifier is unsure", seq: ledger.seq + 1 } }));
+
+  ok(pb(repo, "unit", "status"));
+
+  const ledger = readLedger(ledgerPath(repo));
+  assert.equal(ledger.taskType, "code_mend");
+  assert.equal(ledger.needsHuman, null);
+});
+
+test("a run no stage started yet takes the route of the merge it mends now: a newer merge with code takes the code mend route", () => {
   const repo = unitWithConflictIn("README.md");
   ok(pb(repo, "run", "open", "--kind", "code"));
   writeFileSync(join(repo.dir, "app.mjs"), "<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> origin/main\n");
@@ -74,7 +92,7 @@ test("a run no stage started yet takes the route of the merge it mends now: a ne
 
   const ledger = readLedger(ledgerPath(repo));
   assert.match(ledger.task, new RegExp(`left at ${sha.slice(0, 7)}`));
-  assert.equal(ledger.taskType, null);
+  assert.equal(ledger.taskType, "code_mend");
 });
 
 test("a red full suite at the light route's final check hands the task to the full route, starting at intake", () => {
@@ -94,7 +112,42 @@ test("a red full suite at the light route's final check hands the task to the fu
   const ledger = readLedger(ledgerPath(repo));
   assert.equal(ledger.taskType, null);
   assert.equal(ledger.stage.status, "failed");
+  assert.match(ledger.task, /Type: bug_fix \(pb's own:/, "a red suite is a bug to fix: intake classifies nothing");
   assert.match(action(repo), /intake/);
+});
+
+test("a red full suite at the code mend route's safety net hands the task to the full route as a bug fix", () => {
+  const repo = unitWithConflictIn("app.mjs");
+  ok(pb(repo, "run", "open", "--kind", "code"));
+  writeFileSync(join(repo.dir, "app.mjs"), "ours and theirs\n");
+  ok(pb(repo, "unit", "status"));
+  updateLedger(ledgerPath(repo), (ledger) => ({
+    ...ledger,
+    stage: { name: "code-safety-net", status: "active", runId: "wf-1", attempt: 1, startedAt: new Date().toISOString() },
+    tests: { ...ledger.tests, full: { passed: false, head: git(repo, "rev-parse", "HEAD"), runs: [{ runner: "fake", exitCode: 1, failures: ["t1"] }] } },
+  }));
+
+  const back = ok(pb(repo, "stage", "back"));
+
+  assert.equal(back.to, "intake");
+  const ledger = readLedger(ledgerPath(repo));
+  assert.equal(ledger.taskType, null);
+  assert.match(ledger.task, /Type: bug_fix \(pb's own:/);
+  pb(repo, "unit", "status");
+  assert.equal(readLedger(ledgerPath(repo)).taskType, null, "a run sent back on is never put back on the Mend route");
+});
+
+test("a run that ends with a generator's current outputs left alone commits them for the unit instead of putting them away", () => {
+  const repo = unitWithConflictIn("app.mjs");
+  ok(pb(repo, "run", "open", "--kind", "code"));
+  writeFileSync(join(repo.dir, ".pairingbuddy", "git-config.json"), JSON.stringify({ generated: [{ command: "node build.mjs", check: "node -e process.exit(0)", outputs: ["bundle-*.js"] }] }));
+  writeFileSync(join(repo.dir, "bundle-a.js"), "rebuilt\n");
+
+  const ended = ok(pb(repo, "run", "end"));
+
+  assert.equal(ended.putAway, undefined, JSON.stringify(ended));
+  assert.match(git(repo, "log", "-1", "--format=%s"), /^chore: rebuild bundle-a\.js$/);
+  assert.ok(readUnit(repo).commits.includes(git(repo, "rev-parse", "HEAD")), "the commit is the unit's, so it goes out with it");
 });
 
 test("pb stage back at the light route's final check with a green suite has nothing to send back", () => {

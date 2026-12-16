@@ -80,6 +80,7 @@ const PLAIN_NAMES = {
   "refactoring": "refactoring",
   "spike": "spike",
   "conflict_mend": "conflict mend",
+  "code_mend": "code conflict mend",
   // phases keep their own names
   "RED": "RED",
   "GREEN": "GREEN",
