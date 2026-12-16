@@ -119,7 +119,20 @@ test("s8-rejects-gh-pr-create", () => {
 });
 
 test("s8-spend-cap-clamped", () => {
-  assert.fail("not implemented: s8-spend-cap-clamped");
+  assert.equal(typeof s8.parseOptions, "function", "tests/smoke/s8.mjs exports parseOptions");
+  assert.equal(typeof s8.S8_BUDGET_USD, "number", "tests/smoke/s8.mjs exports S8_BUDGET_USD, its spend cap");
+  const cap = s8.S8_BUDGET_USD;
+
+  const above = s8.parseOptions(["--budget-usd", String(cap + 3)]);
+  const below = s8.parseOptions(["--budget-usd", String(cap / 2)]);
+
+  assert.equal(above.budgetUsd, cap, "a requested budget above the cap is held at the cap");
+  assert.equal(below.budgetUsd, cap / 2, "a requested budget below the cap stays as asked, so the cap is a clamp and not a constant");
+  assert.throws(
+    () => s8.assertSpendWithinCap({ spent: cap + 0.5, total: cap }),
+    /over the .* cap/,
+    "a run that spent more than its cap is reported as a failure",
+  );
 });
 
 test("s8-no-critique-refuter-seen", () => {
