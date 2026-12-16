@@ -118,6 +118,8 @@ For multiple explorations, spawn separate agent loops with `run_in_background: t
 
 The Workflow section below is prose. This section explains how to read and carry it out.
 
+If the Workflow tool is absent, stop and tell the human that the Workflow tool is required and missing, and do nothing else.
+
 ### Reading the Workflow
 
 - **Function calls** map to agent invocations
