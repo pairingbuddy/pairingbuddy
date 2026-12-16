@@ -23,7 +23,15 @@ test("no-start-marker", () => {
 });
 
 test("no-separator-marker", () => {
-  notImplemented("no line in CHANGELOG.md is exactly =======");
+  const offending = changelogLines()
+    .map((line, index) => ({ line, number: index + 1 }))
+    .filter(({ line }) => line === "=======");
+
+  assert.deepEqual(
+    offending,
+    [],
+    `CHANGELOG.md still has conflict separator markers at lines: ${offending.map((o) => o.number).join(", ")}`,
+  );
 });
 
 test("no-end-marker", () => {
