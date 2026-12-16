@@ -19,22 +19,29 @@ test("s8-one-pipeline-per-exploration-accepted", () => {
   assert.deepEqual(result, { count: 2, explorations: ["calm", "bold"] }, "each exploration ran design-domain, design-build and design-gallery once, so the check passes and reports both");
 });
 
-test("s8-rejects-missing-or-repeated-stage", () => {
+test("s8-rejects-missing-stage", () => {
   const explorations = ["calm", "bold"];
   const skipped = [...stageRuns("calm"), { exploration: "bold", stage: "design-domain" }, { exploration: "bold", stage: "design-build" }];
-  const repeated = [...stageRuns("calm"), ...stageRuns("bold"), { exploration: "bold", stage: "design-build" }];
 
   assert.equal(typeof s8.assertOnePipelinePerExploration, "function", "tests/smoke/s8.mjs exports assertOnePipelinePerExploration");
 
   assert.throws(
     () => s8.assertOnePipelinePerExploration({ explorations, runs: skipped }),
-    /bold.*design-gallery|design-gallery.*bold/s,
-    "an exploration that skipped a stage fails the check, naming the exploration and the stage",
+    /exploration bold ran design-gallery 0 times/,
+    "an exploration that skipped a stage fails the check, naming the exploration, the stage and the 0 count",
   );
+});
+
+test("s8-rejects-repeated-stage", () => {
+  const explorations = ["calm", "bold"];
+  const repeated = [...stageRuns("calm"), ...stageRuns("bold"), { exploration: "bold", stage: "design-build" }];
+
+  assert.equal(typeof s8.assertOnePipelinePerExploration, "function", "tests/smoke/s8.mjs exports assertOnePipelinePerExploration");
+
   assert.throws(
     () => s8.assertOnePipelinePerExploration({ explorations, runs: repeated }),
-    /bold.*design-build|design-build.*bold/s,
-    "an exploration that ran a stage twice fails the check, naming the exploration and the stage",
+    /exploration bold ran design-build 2 times/,
+    "an exploration that ran a stage twice fails the check, naming the exploration, the stage and the 2 count",
   );
 });
 
