@@ -3,10 +3,20 @@
 // asks the human under auto and Solo policy and routes back to the stage the human names at the next attempt.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+import bundled from "../../shared-node/stages-contract.mjs";
+
+const SOURCE = JSON.parse(readFileSync(new URL("../../contracts/stages.json", import.meta.url), "utf8"));
 
 // G:iterate is a decide gate: the gate is declared in contracts/stages.json, the design task type ends at design-gallery.
 test("iterate-gate-declared-decide", () => {
-  assert.fail("not implemented: contracts/stages.json declares G:iterate in the design task type's gates with class decide, and shared-node/stages-contract.mjs agrees");
+  for (const [label, contract] of [["contracts/stages.json", SOURCE], ["shared-node/stages-contract.mjs", bundled]]) {
+    const design = contract.taskTypes.design;
+
+    assert.ok(design, `${label}: declares the design task type`);
+    assert.deepEqual(design.gates["G:iterate"], { class: "decide" }, `${label}: design declares G:iterate as a decide gate`);
+  }
 });
 
 test("iterate-gate-after-gallery", () => {
