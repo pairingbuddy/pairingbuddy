@@ -56,8 +56,19 @@ test("cap-reached-sets-findings-aside-with-note", async () => {
   assert.deepEqual(result.review.findings.map(({ outcome }) => outcome), ["left as is"], "the finding is left as is, set aside");
 });
 
-test("cap-reached-never-stops-run", () => {
-  assert.fail("not implemented: after the cap the stage still runs stage finish, calls no stage stop, and its return carries no stop");
+test("cap-reached-never-stops-run", async () => {
+  const FINISH_DOC = { ok: true, finished: true, stage: "plan-sequence" };
+  const finished = { cli_exit_code: 0, cli_output: JSON.stringify(FINISH_DOC), pb_ran: 1, pb_docs: [FINISH_DOC] };
+  const rejecting = everyFixRejected();
+  const agent = async (prompt, opts) => (opts.agentType === "pairingbuddy:runner" && prompt.includes("stage finish") ? finished : rejecting(prompt, opts));
+
+  const { calls, result } = await runScript(STAGE, { args: ARGS, agent });
+
+  const runnerPrompts = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:runner").map(({ prompt }) => prompt);
+  assert.equal(result.lensAttack.capped, true, "the cap was reached");
+  assert.ok(runnerPrompts.some((prompt) => prompt.includes("stage finish")), "the stage still runs stage finish after the cap");
+  assert.ok(runnerPrompts.every((prompt) => !prompt.includes("stage stop")), "no runner runs stage stop");
+  assert.equal(result.stopReason, undefined, "the return carries no stop");
 });
 
 test("cap-counts-parse-breaks", () => {
