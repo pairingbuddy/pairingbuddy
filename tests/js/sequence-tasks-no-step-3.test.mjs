@@ -54,3 +54,7 @@ test("sequence-tasks-config-no-step-3", () => {
   const configSteps = configHeadings.filter((h) => h.startsWith("### Step "));
   assert.deepEqual(agentSteps, configSteps, "the agent file's step headings differ from the config");
 });
+
+test("sequence-tasks-paths-mode-ambiguity", () => {
+  assert.fail("not implemented: sequence-tasks takes a <paths> block and sends an unclear type to the ambiguity field");
+});
