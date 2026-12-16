@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { runScript } from "./harness.mjs";
@@ -9,6 +10,7 @@ import { parseKey } from "../../shared-node/keys.mjs";
 // The design-build critique run through the lens primitive.
 
 const designPath = fileURLToPath(new URL("../../workflows/design-ux.js", import.meta.url));
+const MAX_ROUNDS = JSON.parse(readFileSync(fileURLToPath(new URL("../../contracts/lenses.json", import.meta.url)), "utf8")).maxAttempts;
 const PLUGIN_ROOT = "/plugins/pairingbuddy";
 const RUNNER = "pairingbuddy:runner";
 const LENS = "pairingbuddy:lens";
@@ -60,7 +62,7 @@ test("build-stage-spawns-no-refuter", async () => {
 
   const lensCalls = calls.filter(({ opts }) => opts.agentType === LENS);
   const refuterCalls = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:refuter");
-  assert.ok(lensCalls.length >= 6, "the lenses ran and returned findings");
+  assert.equal(lensCalls.length, MAX_ROUNDS * CRITIQUE_LENSES.length, "the six lenses ran once per round and returned findings every round");
   assert.equal(refuterCalls.length, 0, "no refuter agent starts for the critique findings");
 });
 

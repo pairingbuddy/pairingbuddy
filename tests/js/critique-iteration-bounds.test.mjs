@@ -13,7 +13,7 @@ const PLUGIN_ROOT = "/plugins/pairingbuddy";
 const RUNNER = "pairingbuddy:runner";
 const LENS = "pairingbuddy:lens";
 const VISUAL_BUILDER = "pairingbuddy:design-ux-visual-builder";
-const LENSES_PER_ROUND = 6;
+const LENSES_PER_ROUND = JSON.parse(readFileSync(lensesPath, "utf8")).rows.find((row) => row.row === "design-build critique").lenses.length;
 const FINISH_REPLY = JSON.stringify({ ok: true, finished: true, stage: "design-ux", attempt: 1 });
 const pbKeyOf = (opts) => opts.schema.properties.pb_key.enum[0];
 
