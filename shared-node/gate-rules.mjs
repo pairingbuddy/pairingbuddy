@@ -429,8 +429,9 @@ function agentDenial(agent, ledger, graph) {
 
 function checkAgent({ ledger, graph, payload: { agent_id: agentId, tool_input: toolInput } }) {
   const agent = toolInput.subagent_type;
-  if (agentId !== undefined || typeof agent !== "string") return;
+  if (typeof agent !== "string") return;
   const hasPrefix = agent.startsWith(PREFIX);
+  if (agentId !== undefined && (!hasPrefix || isStageActive(ledger))) return;
   const bare = hasPrefix ? agent.slice(PREFIX.length) : agent;
   if (!hasPrefix && !pipelineAgents(PLUGIN_ROOT).has(bare)) return;
   throw new Denied(agentDenial(agent, ledger, graph));
