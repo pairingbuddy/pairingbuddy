@@ -182,7 +182,24 @@ test("iterate-asks-under-solo", () => {
 });
 
 test("iterate-asks-when-not-auto", () => {
-  assert.fail("not implemented: with policy manual or unrecorded, G:iterate asks the human");
+  const iterate = { name: "G:iterate", class: "decide", stage: "design-gallery" };
+
+  for (const mode of ["manual", ""]) {
+    const root = mkdtempSync(join(tmpdir(), "many-explorations-"));
+    mkdirSync(join(root, ".pairingbuddy", "run", "task"), { recursive: true });
+    writeFileSync(join(root, ".pairingbuddy", "test-config.json"), "{}\n");
+    const ledger = {
+      ...baseLedger(),
+      taskType: "design",
+      configHash: fileHash(join(root, ".pairingbuddy", "test-config.json")),
+      policy: { mode, source: "constant" },
+    };
+
+    const reason = askReason(bundled, ledger, iterate, root);
+
+    assert.equal(typeof reason, "string", `G:iterate asks under policy "${mode}", never passes`);
+    assert.notEqual(reason, null, `G:iterate has a reason to ask under policy "${mode}"`);
+  }
 });
 
 test("continue-gate-still-auto-passes", () => {
