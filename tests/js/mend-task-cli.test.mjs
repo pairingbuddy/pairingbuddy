@@ -101,3 +101,75 @@ test("a pushed unit's mend is committed and recorded by pb unit status, and the 
   assert.equal(git(repo, "status", "--porcelain"), "");
   assert.doesNotMatch(action(), /unit status|rebase/);
 });
+
+// Live, 2026-12-16 (unit #159): a mend run that opened on a stale text, had its mend committed by pb unit status, and
+// finished intake on the stale text, sat at G:type asking the human, and pb run retask refused with no way out it could run.
+function staleRunAtGType() {
+  const { repo, branch, merge } = unitWithMarkedConflict();
+  ok(pb(repo, "run", "open", "--kind", "code"));
+  writeFileSync(join(repo.dir, "same.txt"), "ours and theirs\n");
+  ok(pb(repo, "unit", "status"));
+  const mendCommit = git(repo, "rev-parse", "HEAD");
+  const stale = "Publish T9b Many explorations";
+  updateLedger(ledgerPath(repo), (ledger) => ({
+    ...ledger, task: stale,
+    stage: { name: "intake", status: "done", runId: "wf-1", attempt: 1, startedAt: new Date().toISOString() },
+    stages: [{ name: "intake", status: "done" }],
+    needsHuman: { gate: "G:type", reason: "the classifier was unsure", seq: ledger.seq + 1 },
+  }));
+  writeUnit(repo, { ...readUnit(repo), questions: [{ gate: "G:type", task: stale, step: "classify", ambiguity: "is this a feature?" }] });
+  const mend = `Mend 1 in ${branch}: resolve the conflicts the merge of origin/main left at ${merge.slice(0, 7)}`;
+  return { repo, mendCommit, mend };
+}
+
+test("a run whose intake and G:type judged only a stale text takes the named step and starts again at intake, its mend kept", () => {
+  const { repo, mendCommit, mend } = staleRunAtGType();
+  assert.deepEqual(readLedger(ledgerPath(repo)).commits, [mendCommit], "the mend is the run's own commit");
+
+  const retasked = ok(pb(repo, "run", "retask"));
+
+  assert.equal(retasked.task, mend);
+  const ledger = readLedger(ledgerPath(repo));
+  assert.equal(ledger.task.split("\n\n")[0], mend);
+  assert.equal(ledger.needsHuman, null, "the G:type question on the stale text is gone");
+  assert.deepEqual(ledger.stages, [{ name: "intake", status: "redo" }], "intake runs again on the right text");
+  assert.deepEqual(ledger.commits, [mendCommit]);
+  assert.deepEqual(readUnit(repo).questions, [], "the question queued on the stale text is gone");
+  assert.match(ok(pb(repo, "status", "--action")).action, /intake/);
+});
+
+test("a run that did work on its stale task is refused a retask and ends with pb run end, its commits kept for the unit", () => {
+  const { repo, mendCommit, mend } = staleRunAtGType();
+  writeFileSync(join(repo.dir, "work.txt"), "work\n");
+  git(repo, "add", "work.txt");
+  git(repo, "commit", "-q", "-m", "work on the stale task");
+  const work = git(repo, "rev-parse", "HEAD");
+  updateLedger(ledgerPath(repo), (ledger) => ({ ...ledger, needsHuman: null, gates: { "G:type": { source: "auto", answer: "approve" } }, stages: [...ledger.stages, { name: "code-tdd", status: "done" }], stage: { ...ledger.stage, name: "code-tdd" }, commits: [...ledger.commits, work] }));
+
+  const refused = pb(repo, "run", "retask");
+
+  assert.notEqual(refused.code, 0);
+  assert.match(outputOf(refused), /already did work[\s\S]*pb\.mjs run end/);
+  const runId = readLedger(ledgerPath(repo)).runId;
+
+  const ended = ok(pb(repo, "run", "end"));
+
+  assert.deepEqual(ended.keptCommits, [mendCommit, work]);
+  assert.equal(existsSync(join(pbDir(repo), "run", "task")), false, "the run is over");
+  assert.equal(existsSync(taskJsonPath(repo)), false, "its stamped task.json went with it, so the next run open is not refused");
+  assert.ok(existsSync(join(pbDir(repo), "reports", "runs", runId, "kept.json")), "the ended run is kept for the task's report");
+  assert.deepEqual(readUnit(repo).commits.slice(-2), [mendCommit, work], "its commits join the unit, so they go out with it");
+  assert.equal(git(repo, "rev-parse", "HEAD"), work, "nothing on the branch was touched");
+
+  ok(pb(repo, "run", "open", "--kind", "code"));
+  assert.equal(readLedger(ledgerPath(repo)).task.split("\n\n")[0], mend, "the next run opens on the named step");
+});
+
+test("pb run end refuses while a stage runs and names pb stage fail", () => {
+  const { repo } = staleRunAtGType();
+  updateLedger(ledgerPath(repo), (ledger) => ({ ...ledger, needsHuman: null, stage: { ...ledger.stage, status: "active" } }));
+  const refused = pb(repo, "run", "end");
+  assert.notEqual(refused.code, 0);
+  assert.match(outputOf(refused), /pb\.mjs stage fail/);
+  assert.ok(existsSync(join(pbDir(repo), "run", "task")));
+});

@@ -251,7 +251,7 @@ describe("each gate asks in plain words", () => {
     const comment = "Merge after #12: it builds on that branch.";
     const { question } = gateQuestion("G:publish", { reason: POLICY, facts: { title: "T", coordination: comment } });
 
-    assert.ok(question.split("\n").includes(`Comment posted on it as you: ${comment}`), question);
+    assert.ok(question.split("\n").includes(`Will be posted as you when you publish: ${comment}`), question);
   });
 
   test("with a comment to post, the publish choice says it posts the comment above as the human", () => {
@@ -271,7 +271,7 @@ describe("each gate asks in plain words", () => {
     const { question } = gateQuestion("G:publish", { reason: POLICY, facts: { title: "T", coordination: "Merge after #12.", drafterNotes: notes } });
 
     assert.ok(question.split("\n").includes(`Note from the drafter, not posted: ${notes}`), question);
-    assert.ok(question.split("\n").includes("Comment posted on it as you: Merge after #12."), question);
+    assert.ok(question.split("\n").includes("Will be posted as you when you publish: Merge after #12."), question);
   });
 
   test("a drafter's note to pb or the human is shown as a note that is not posted, and the publish choice posts no comment", () => {
@@ -279,7 +279,7 @@ describe("each gate asks in plain words", () => {
     const { question, options } = gateQuestion("G:publish", { reason: POLICY, facts: { title: "T", coordination: note } });
 
     assert.ok(question.split("\n").includes(`Note from the drafter, not posted: ${note}`), question);
-    assert.equal(question.includes("Comment posted on it as you"), false, question);
+    assert.equal(question.includes("Will be posted as you"), false, question);
     assert.equal(options.find(({ label }) => label === "publish").description, "Yes, push the branch and send the pull request.");
   });
 

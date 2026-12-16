@@ -53,6 +53,7 @@ Also reads `.pairingbuddy/test-config.json`:
       "selector_template": ["optional array of strings (argument words that select one test, naming {test_function} and optionally {test_file})"],
       "files_form": "optional string: list, file or suite (how the runner takes several test files; read from selector_template when omitted)",
       "timeout_seconds": "optional number (seconds; pb kills the whole process tree of every run of this runner after this long; its runs in one pass share it, default 900)",
+      "max_test_seconds": "optional number (seconds one new test may take on its own at its RED, its runner's start included; over it, the test goes back to be a fast unit test; default 5)",
       "full_env": "optional object (variable names to string values, set only on the full suite: task end, publish, pb test --full; never on the suite run at each step)"
     }
   },

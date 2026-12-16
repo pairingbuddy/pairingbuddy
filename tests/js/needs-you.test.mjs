@@ -3,7 +3,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 
-import { deferredStanding, needsYou, questionCounts, unitNeeds } from "../../shared-node/needs-you.mjs";
+import { deferredStanding, forYou, forYouHead, forYouMarker, forYouNames, forYouSettled, forYouSummary, needsYou, questionCounts, unitNeeds } from "../../shared-node/needs-you.mjs";
 
 const question = (ambiguity, extra = {}) => ({ gate: "G:task-end", task: "Task 1: one", step: "making the test pass", ambiguity, ...extra });
 
@@ -128,5 +128,100 @@ describe("the same entry twice", () => {
     const held = { kind: "held", key: "held:post it", label: "post it" };
 
     assert.deepEqual(needsYou([held, { ...held }]).items.map((item) => item.key), ["held:post it"]);
+  });
+});
+
+// Live, 2026-12-16: STATUS said "15 questions for you · 13 probably settled · 2 parked units wait", and the human could not
+// tell which needed an answer. One count every surface reads: the parked units that wait, plus the open questions that are
+// not probably settled. The probably settled ones are counted apart: one choice in /pb-questions closes them all.
+describe("what waits for you", () => {
+  const parked = (unit) => ({ id: unit, unit, kind: "publish", what: "its pull request waits for your approval", ask: "", options: ["Publish"] });
+  const settledOnes = Array.from({ length: 13 }, (_, i) => question(`Settled ${i}?`, { likelySettled: true }));
+  const live = { questions: [...settledOnes, question("Which port?"), question("Keep the old flag?"), question("Done?", { answer: "yes" })], parked: [parked("T11b Planning and design-ux views"), parked("T12c1 Guardian and solo-progress")] };
+
+  test("counts the parked units and the open questions not probably settled, and the probably settled apart", () => {
+    const { need, settled, names } = forYou(live);
+
+    assert.deepEqual([need, settled], [4, 13]);
+    assert.deepEqual(names, ["T11b Planning and design-ux views", "T12c1 Guardian and solo-progress", "Task 1 ×2"], "two questions about one task are one name, counted");
+  });
+
+  // Live, 2026-12-16: the names line read "pb unit rebase left merge 992a472 with…", the start of a question's text.
+  test("names a question by a short label of what it is about, never by the start of its text", () => {
+    const rebase = { gate: "session", task: "between tasks", step: "the session", ambiguity: "pb unit rebase left merge 992a472 with conflict markers in 29 files" };
+    const mend = { gate: "session", task: "Mend 2 in feat/worktrees-by-default: resolve the conflicts the merge left", step: "the session", ambiguity: "In #159 Mend 2, the test full-suite-passes runs the whole suite" };
+    const headed = { ...rebase, header: "Base merge" };
+
+    assert.deepEqual(forYou({ questions: [rebase, mend, headed], unitName: "feat/worktrees-by-default" }).names, ["feat/worktrees-by-default", "Mend 2 in feat/worktrees-by-default", "Base merge"], "between tasks: its unit; else its task's id; a header first of all");
+    assert.deepEqual(forYou({ questions: [rebase] }).names, ["a question between tasks"], "with no unit named, still no question text");
+  });
+
+  test("is nothing with no questions and no parked unit", () => {
+    assert.deepEqual(forYou({}), { need: 0, settled: 0, names: [] });
+    assert.deepEqual(forYou({ questions: null, parked: undefined }), { need: 0, settled: 0, names: [] });
+  });
+
+  test("says the split the same way in every summary", () => {
+    assert.equal(forYouSummary({ need: 4, settled: 13 }), "4 need your answer, 13 probably settled");
+    assert.equal(forYouSummary({ need: 1, settled: 0 }), "1 needs your answer");
+    assert.equal(forYouSummary({ need: 0, settled: 2 }), "nothing needs your answer, 2 probably settled");
+  });
+
+  test("leads the pane's row with what needs an answer, and the probably settled ones on their own dimmer line", () => {
+    assert.equal(forYouHead({ need: 4, settled: 13 }), "4 need your answer · /pb-questions");
+    assert.equal(forYouSettled({ need: 4, settled: 13 }), "13 probably settled, one click to close");
+    assert.equal(forYouSettled({ need: 4, settled: 0 }), null);
+  });
+
+  test("with only probably settled ones, the row says them and where to close them, with no second line", () => {
+    assert.equal(forYouHead({ need: 0, settled: 13 }), "13 probably settled, one click to close · /pb-questions");
+    assert.equal(forYouSettled({ need: 0, settled: 13 }), null);
+  });
+
+  test("has no row when nothing waits", () => {
+    assert.equal(forYouHead({ need: 0, settled: 0 }), null);
+  });
+});
+
+describe("the names of what waits", () => {
+  test("are listed in full when they fit", () => {
+    assert.equal(forYouNames(["T11b", "T12c1"], 80), "T11b · T12c1");
+  });
+
+  test("show at most three, then count the rest", () => {
+    assert.equal(forYouNames(["a", "b", "c", "d", "e"], 80), "a · b · c · +2 more");
+  });
+
+  test("cut a long name at a word with an ellipsis", () => {
+    const line = forYouNames(["Which port should the export server listen on when the default one is taken by another app?"], 200);
+
+    assert.ok(line.endsWith("…"), line);
+    assert.ok([...line].length <= 40, line);
+  });
+
+  test("never pass the width: names give way to the count, and the last one left is cut", () => {
+    const names = ["T11b Planning and design-ux views", "T12c1 Guardian and solo-progress", "Which port?"];
+    for (const width of [20, 30, 45, 60, 90]) {
+      const line = forYouNames(names, width);
+      assert.ok([...line].length <= width, `${width}: ${line}`);
+    }
+    assert.equal(forYouNames(names, 45), "T11b Planning and design-ux views · +2 more");
+  });
+
+  test("are no line when there are none", () => {
+    assert.equal(forYouNames([], 80), null);
+  });
+});
+
+describe("the band's marker", () => {
+  test("says how many need you and where to answer, shorter as the room shrinks", () => {
+    assert.equal(forYouMarker(2, 80), "◆ 2 need you · /pb-questions");
+    assert.equal(forYouMarker(1, 80), "◆ 1 needs you · /pb-questions");
+    assert.equal(forYouMarker(2, 15), "◆ 2 need you");
+    assert.equal(forYouMarker(12, 5), "◆ 12");
+  });
+
+  test("is nothing when nothing needs you", () => {
+    assert.equal(forYouMarker(0, 80), "");
   });
 });

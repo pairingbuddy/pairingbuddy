@@ -9,6 +9,7 @@ import { PUBLISH_GATE, isPublishApproved, publishApproval } from "./gates.mjs";
 import { isPublishRun } from "./ledger.mjs";
 import { parkingStep } from "./parking.mjs";
 import { entryFacts, parkedAnswerBlock, parkedEntries } from "./parked.mjs";
+import { parkedPaths } from "./parked-paths.mjs";
 import { parsePlan, planStep, stepPastHuman } from "./plan.mjs";
 import { dependencyChainOf } from "./stack.mjs";
 import { isStageActive } from "./stages.mjs";
@@ -94,7 +95,7 @@ export function parkingFacts(root, ledger, forced = null) {
   // A decision on a unit whose last task ended green, with nothing after it, holds up none of its dependants.
   const green = wait?.kind === "decision" && unitFile !== null && greenAtLastTask(root, unitFile, ledger);
   const active = wait === null ? null : { unit: unitFile?.unit ?? null, kind: wait.kind, busy: wait.busy === true, waiting: wait.why !== undefined, why: wait.why, approved: wait.approved === true, green };
-  const facts = entries.map((entry) => ({ ...entryFacts(root, entry, units), why: entry.why }));
+  const facts = entries.map((entry) => ({ ...entryFacts(root, entry, units), why: parkedPaths(entry.why, entry.id) }));
   const parkedNames = [...facts.map(({ unit }) => unit), ...(active?.waiting && active.unit ? [active.unit] : [])];
   const context = { plan, openUnit: active?.waiting ? null : unitFile, parked: parkedNames };
   // Units that wait on the human for more than their approval block what depends on them; a unit that depends on one is

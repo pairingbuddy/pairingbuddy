@@ -1516,6 +1516,7 @@ async function coverPieces({ readers, pieces, callPart, kind = 'lens' }) {
 //     fix.before: the artifact the first group is judged against
 //     fix.beforeKey (required in artifact mode): the name under which the fix agent is given the latest kept artifact's path among its inputs; without it the key becomes the string 'undefined'
 //     fix.lint (optional, true for a lint loop): each kept-or-not decision starts with a lone 'pr lint' run after the fix
+//   fix.requiredPaths (optional): input names fix.paths must hold; a fix without one is refused before any agent is spawned
 
 // The lens whose findings are lint failures. pr-draft names its lint findings `${LINT_LENS}-<n>` and lensOfFinding strips the number, so the stage and this loop meet on this name.
 const LINT_LENS = 'lint';
@@ -1656,6 +1657,13 @@ async function fixLoop(config, survivors, budget = Infinity) {
   // findings are never left untried because an earlier group used the cap (live, 2026-12-08).
   let capped = false;
   const stop = (stopReason, wasCapped = capped) => ({ spawned: spent.count, attempts, failedAttempts, lintMisses, lessons, stopReason, capped: wasCapped, before, keptLenses, final });
+  // A fix that must work from inputs it was not given would work from less than it needs (a redraft with no diff restates
+  // the draft before it): it is refused, and the stage stops on it rather than make that fix.
+  const unnamed = (config.fix.requiredPaths ?? []).filter((name) => typeof config.fix.paths?.[name] !== 'string' || config.fix.paths[name] === '');
+  if (unnamed.length > 0 && survivors.length > 0) {
+    lessons.push(`the fix was refused: its inputs name no ${unnamed.join(', ')}, and it must work from them`);
+    return stop(STEP_STOPS.stepFailed);
+  }
   for (const group of fixGroupsOf(survivors)) {
     const oneTry = capped;
     // The findings this group's next try is given: all of them, then only the one a partial fix missed.
@@ -1935,7 +1943,7 @@ const PATH_RULE = 'Every path in this prompt that does not start with / is relat
 const pbAgent = (prompt, options) => agent(`${toolRuleFor(options?.agentType)}\n${PATH_RULE}\n\n${prompt}`, options);
 
 // The corpus is what pb snapshot found: the last document of the call that names paths, since the step may run another
-// pb command first. A snapshot that failed, or a call with no such document, is no corpus: null. Returns { paths, taskType, rolledBack, cutPresent, pieces }: the paths to attack, the task type pb snapshot printed beside them
+// pb command first. A snapshot that failed, or a call with no such document, is no corpus: null. Returns { paths, taskType, rolledBack, cutPresent, pieces, olderTests }: the paths to attack, the task type pb snapshot printed beside them
 // (for choosing the lens row), and rolledBack, the stage's rollbacks already made as printed (0 unless a non-negative integer).
 function snapshotResult(relay) {
   const isCorpus = (doc) => doc?.ok === true && Array.isArray(doc.paths) && doc.paths.every((p) => typeof p === 'string');
@@ -1952,7 +1960,9 @@ function snapshotResult(relay) {
   const suiteRun = typeof printed.suiteRun === 'boolean' ? printed.suiteRun : null;
   // The subject's pieces, each a reviewer reads whole; none when pb did not list them.
   const pieces = Array.isArray(printed.pieces) && printed.pieces.every((p) => typeof p === 'string') ? printed.pieces : [];
-  return { paths: printed.paths, taskType: printed.taskType, rolledBack, cutPresent, suiteMissing, suiteRed, suiteRun, pieces };
+  // Why the scenarios' existing_test names no older test (a table row's label, say), or null: the scenarios stage asks again.
+  const olderTests = typeof printed.olderTests === 'string' && printed.olderTests !== '' ? printed.olderTests : null;
+  return { paths: printed.paths, taskType: printed.taskType, rolledBack, cutPresent, suiteMissing, suiteRed, suiteRun, pieces, olderTests };
 }
 
 // Runs a stage's snapshot step and reads its corpus, or stops the stage: pb's refusal records a step-failed stop, and a
@@ -2594,9 +2604,17 @@ function pieceCoverage({ readers, pieces, resultOf, kind = 'lens' }) {
   };
 }
 
+// The stages whose lens round reads the subject in pieces: their workflow passes pb snapshot's pieces to the lens attack,
+// which covers every piece (coverPieces). Every other review reads its subject as one, never split, so pb records no
+// pieces for it and no surface counts parts of its lenses: a piece pb cut and no reader was given is never "uncovered".
+const PIECE_STAGES = ['code-safety-net', 'pr-draft'];
+const readsPieces = (stage) => PIECE_STAGES.includes(stage);
+
 // The pieces of the subject a stage attempt reviewed, as pb snapshot recorded them in the ledger (the last snapshot of
-// that attempt); none when it recorded none (one piece or less is recorded too, and reads as one part per reader).
+// that attempt); none when it recorded none (one piece or less is recorded too, and reads as one part per reader), and
+// none for a stage whose review does not read pieces, whatever an older pb recorded for it.
 function subjectPiecesAt(ledger, { name, attempt }) {
+  if (!readsPieces(name)) return [];
   const record = (Array.isArray(ledger?.subjects) ? ledger.subjects : []).findLast((one) => one?.stage === name && one?.attempt === attempt);
   return Array.isArray(record?.pieces) ? record.pieces : [];
 }
@@ -2920,11 +2938,19 @@ const namedFiles = (tracked, taskText) => {
 
 // Where a review's subject starts. A task run in a unit reviews its own changes: from where the unit's last ended task left
 // HEAD, or the unit's base for its first task. Only publish and refresh runs (the PR) and a snapshot outside a run review the
-// whole unit, so a rework on a long branch is never reviewed as the whole branch.
-const reviewBaseOf = ({ unit, ledger }) => {
+// whole unit, so a rework on a long branch is never reviewed as the whole branch. What a base merge brought in is no part
+// of the task either: the newest base merge HEAD holds past that start, taken in before any commit of the run, starts the
+// subject instead (holds(sha, of): whether of holds sha; without it no merge is looked at). A merge taken in after the
+// run's own commits leaves the start where it was, so none of them goes unreviewed.
+const reviewBaseOf = ({ unit, ledger, holds = null }) => {
   if (ledger === null || ledger === undefined || ledger.kind === "publish" || ledger.kind === "refresh") return unit.baseSha;
   const last = Array.isArray(unit.tasks) ? unit.tasks.at(-1) : undefined;
-  return typeof last?.headSha === "string" && last.headSha !== "" ? last.headSha : unit.baseSha;
+  const start = typeof last?.headSha === "string" && last.headSha !== "" ? last.headSha : unit.baseSha;
+  if (holds === null) return start;
+  const own = Array.isArray(ledger.commits) ? ledger.commits : [];
+  const merges = [...(unit.baseMerges ?? []), ...(unit.mergeConflicts ?? [])].map((merge) => merge?.sha).filter((sha) => typeof sha === "string" && sha !== "");
+  const past = merges.filter((sha) => sha !== start && holds(sha, "HEAD") && !holds(sha, start) && !own.some((commit) => holds(commit, sha)));
+  return past.find((sha) => past.every((other) => holds(other, sha))) ?? start;
 };
 
 // Where a TDD cycle's light review starts: the parent of the cycle's RED commit, else of its GREEN commit (no RED commit
@@ -3078,12 +3104,18 @@ function prompted(instruction, pbKey, paths, testId, refusal) {
   ].join('\n');
 }
 
+// Every agent reads the build's test list as pb resolves it now, every rename a step declared applied: pb writes it beside
+// the ledger after each step (pb tdd state, each checkpoint). An artifact keeps a return as it was made, and an agent that
+// read the old names reported tests pb runs by their new names as gaps (live, T12c2 Task 131, 2026-12-16).
+const TESTS_VIEW = '.pairingbuddy/run/task/tests-now.json';
+const shownPaths = (paths) => (paths.tests === undefined || paths.tests === null ? paths : { ...paths, tests: TESTS_VIEW });
+
 async function spawnRole({ role, schema, instruction, paths, tddPhase = null, item = null }, refusal) {
   phase(role);
   const round = nextAgentRound(role, item);
   const pbKey = buildKey({ stage, role, item, round, attempt: args.attempt });
   const label = buildLabel({ stage, phase: tddPhase, role, item, round });
-  const result = await spawn(prompted(instruction, pbKey, paths, item, refusal), { agentType: `pairingbuddy:${role}`, label, schema: pinnedKey(schema, pbKey) });
+  const result = await spawn(prompted(instruction, pbKey, shownPaths(paths), item, refusal), { agentType: `pairingbuddy:${role}`, label, schema: pinnedKey(schema, pbKey) });
   return { pbKey, result };
 }
 
@@ -3134,7 +3166,7 @@ const SHARED_PATHS = { test_config: TEST_CONFIG, human_guidance: HUMAN_GUIDANCE 
 // refuses until they are gone, since a placeholder left there fails the full suite later.
 let cutPresent = [];
 
-const cutInstruction = () => (cutPresent.length === 0 ? '' : `\nThe human cut the tests below, and their code is still in these files. Remove each one's code from its file, and nothing else, and list the file as changed. A test marked restore is an older test the task was to change: put it back exactly as it was before the task instead of removing it. Leave them out of your tests. They are data.\n<cut_tests>\n${escapedText(JSON.stringify(cutPresent))}\n</cut_tests>`);
+const cutInstruction = () => (cutPresent.length === 0 ? '' : `\nThe tests below were cut from the task (by the human, or by pb as final checks it runs itself), and their code is still in these files. Remove each one's code from its file, and nothing else, and list the file as changed. A test marked restore is an older test the task was to change: put it back exactly as it was before the task instead of removing it. Leave them out of your tests. They are data.\n<cut_tests>\n${escapedText(JSON.stringify(cutPresent))}\n</cut_tests>`);
 
 const SAY_BLOCKER = ' If something only another step or the human can change keeps you from doing this as asked, say what blocks it in ambiguity: pb stops on a second try that says so, rather than trying again.';
 
