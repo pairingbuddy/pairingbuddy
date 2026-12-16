@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { wiredLensConfig } from "../../shared-node/lens-merge.mjs";
 import stagesContract from "../../shared-node/stages-contract.mjs";
-import { pseudocode, routerSection, sentencesSaying } from "./skill-router.mjs";
+import { routerSection, sentencesSaying, workflowSection } from "./skill-router.mjs";
 
 // Scenario spike-flip: the spike graph gains a document node, and the skill's router treats spike as a migrated type.
 // Owns the spike graph and its migrated status; the router's own prose is pinned in code-router.test.mjs.
@@ -59,7 +59,7 @@ describe("spike-in-migrated-types-everywhere", () => {
 
     assert.match(step, /spike whose setup is not recorded/);
     assert.match(step, /main context/);
-    assert.doesNotMatch(pseudocode(), /_setting_up_spike\(task\)/, "the router no longer sets up a spike before the run");
+    assert.doesNotMatch(workflowSection(), /_setting_up_spike\(task\)/, "the router no longer sets up a spike before the run");
   });
 
   test("a-closed-task-end-result-stops-without-a-publish-run", () => {

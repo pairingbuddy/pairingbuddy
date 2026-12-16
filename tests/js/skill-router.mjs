@@ -3,13 +3,16 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 
-// Shared extractors for skills/coding/SKILL.md: the workflow pseudocode and the Migrated-Types Router section, plus
+// Shared extractors for skills/coding/SKILL.md: the Workflow section (prose) and the Migrated-Types Router section, plus
 // sentence-level matching so a test pins one claim to one sentence.
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 
 export const skill = () => readFileSync(join(ROOT, "skills", "coding", "SKILL.md"), "utf8");
-export const pseudocode = () => /## Workflow[\s\S]*?```python\n([\s\S]*?)```/.exec(skill())[1];
+export const workflowSection = () => /## Workflow\n([\s\S]*?)\n### Task Type Definitions/.exec(skill())[1];
+
+// One numbered step of the Workflow section, by its number.
+export const workflowStep = (number) => new RegExp(`^${number}\\. (.*)$`, "m").exec(workflowSection())[1];
 export const routerSection = () => /### Migrated-Types Router\n([\s\S]*?)\n## /.exec(skill())[1];
 
 // The Plan Loop section: from its heading up to the next heading. A missing section fails here, saying so.

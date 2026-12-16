@@ -8,7 +8,7 @@ import { join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { readLedger } from "../../shared-node/ledger.mjs";
-import { planLoopSection, pseudocode, routerSection, sentencesOf, sentencesSaying, skill } from "./skill-router.mjs";
+import { planLoopSection, routerSection, sentencesOf, sentencesSaying, skill, workflowSection, workflowStep } from "./skill-router.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 const CONFIG = `${JSON.stringify({ runners: { node: { command: "node --version", test_directory: ".", run_args: [] } }, default_runner: "node" })}\n`;
@@ -139,7 +139,7 @@ test("the contract's migrated types each have a stage graph, and the skill keeps
 
   assert.deepEqual(contract.migratedTypes, ["config_change", "bug_fix", "new_feature", "refactoring", "spike"]);
   assert.ok(contract.migratedTypes.every((type) => Object.hasOwn(contract.taskTypes, type)));
-  assert.doesNotMatch(pseudocode(), /MIGRATED_TYPES/, "intake decides the type, so the skill has no list of types");
+  assert.doesNotMatch(skill(), /MIGRATED_TYPES/, "intake decides the type, so the skill has no list of types");
 });
 
 test("the bootstrap of test-config has the skill ask for a selector_template", () => {
@@ -169,69 +169,52 @@ test("the agents a graph uses but the old path still calls stay callable with no
   assert.equal(gate(root, "Agent", { subagent_type: "pairingbuddy:enumerate-scenarios-and-test-cases", prompt: "go" }), null);
 });
 
-test("the router runs after the plan loop has left and before any classification and the old branches", () => {
-  const code = pseudocode();
-  const planEnd = code.indexOf('_stop("Plan loop stopped.")');
-  const classified = code.lastIndexOf("task_classification = classify_task(task)");
-  const router = code.indexOf("if not _is_solo():\n    _run_new_path(task)");
-  const oldBranches = code.indexOf('if task_type == "new_feature":');
+test("the router runs after the plan loop has left and before any classification", () => {
+  const steps = [2, 3, 4].map(workflowStep);
 
-  assert.ok(planEnd !== -1 && planEnd < router, "plan tasks never reach the router");
-  assert.ok(router < classified, "outside Solo the run classifies, so the router comes first");
-  assert.ok(classified < oldBranches, "Solo classifies before the old branches");
+  assert.match(steps[0], /Plan Loop/, "plan tasks run the Plan Loop first and never reach the router");
+  assert.match(steps[2], /stage loop|pb status --action/, "every other task runs the stage loop after curation and cleanup");
+  assert.doesNotMatch(workflowSection(), /classify/i, "the workflow prose has no classification step of its own");
 });
 
 // Live S2 runs classified new_feature and then followed the old new_feature branch, the first one past the router, with
-// no run opened. Each migrated type's old branch says, as its first line, that only plan tasks and Solo reach it.
-test("the old branch of every migrated type says only plan tasks and Solo reach it", () => {
-  const code = pseudocode();
+// no run opened. The prose workflow has no old branch per type, so there is nothing for a session to fall into.
+test("the workflow keeps no old branch per migrated type", () => {
   const contract = JSON.parse(readFileSync(join(ROOT, "contracts", "stages.json"), "utf8"));
 
-  for (const type of contract.migratedTypes) {
-    const branch = new RegExp(`^(?:el)?if task_type == "${type}":\\n(.*)$`, "m").exec(code);
-    assert.ok(branch, `${type} has an old branch`);
-    assert.match(branch[1], new RegExp(`^ {4}# Plan tasks and Solo only$`), type);
-  }
+  for (const type of contract.migratedTypes) assert.doesNotMatch(workflowSection(), new RegExp(`task_type == "${type}"`), type);
+  assert.doesNotMatch(skill(), /```python/, "no pseudocode fence remains");
 });
 
-test("the router stops the task, so a non-Solo task never falls into the old branches", () => {
-  const router = /^if not _is_solo\(\):\n([\s\S]*?)\n\n/m.exec(pseudocode())[1];
-
-  assert.match(router, /_run_new_path\(task\)\n\s+_stop\("Task complete\."\)/);
+test("the stage loop runs until the run ends, so a non-Solo task never falls into an old branch", () => {
+  assert.match(workflowStep(4), /Repeat until the run ends/);
 });
 
-// The just-completed task is in task.json until cleanup, and classification applies all of human-guidance.json.
-const CURATE = "human_guidance = curate_guidance(human_guidance, task)";
-const SKILL_CURATE = "_curating_guidance(task)";
-// The first curation call in a code slice: the agent call or the skill call
-const curateAt = (part) => [part.indexOf(CURATE), part.indexOf(SKILL_CURATE)].filter((i) => i !== -1).sort((a, b) => a - b)[0] ?? -1;
-const CLEANUP = "_cleanup_state_files()";
-const CLASSIFY = "task_classification = classify_task(task)";
+// The just-completed task is in task.json until cleanup, and curation reads it from there.
+const CURATE_AGENT = "`curate_guidance` agent";
+const CURATE_SKILL = "curating-guidance skill";
+const CLEANUP = "clean up the state files";
+const WRITE = "write the task";
 
-test("guidance curation comes before cleanup and classification on the non-plan path", () => {
-  const code = pseudocode();
-  const part = code.slice(code.indexOf('_stop("Plan loop stopped.")'));
-  const order = [curateAt(part), part.indexOf(CLEANUP), part.indexOf(CLASSIFY)];
+test("guidance curation comes before cleanup on the non-plan path", () => {
+  const step = workflowStep(3);
+  const order = [step.indexOf("Curate guidance"), step.indexOf(CLEANUP), step.indexOf(WRITE)];
 
-  assert.ok(!order.includes(-1), "non-plan path has all three steps");
-  assert.deepEqual([...order].sort((a, b) => a - b), order, "non-plan path: curate, cleanup, classify");
+  assert.ok(!order.includes(-1), "step 3 has curate, cleanup and write");
+  assert.deepEqual([...order].sort((a, b) => a - b), order, "non-plan path: curate, cleanup, write");
 });
 
-test("curation runs once on the non-plan path, ahead of the router", () => {
-  const code = pseudocode();
-  const nonPlan = code.slice(code.indexOf('_stop("Plan loop stopped.")'));
+test("curation runs once on the non-plan path, ahead of the stage loop", () => {
+  const curating = [1, 2, 3, 4, 5, 6].filter((n) => /Curate guidance/.test(workflowStep(n)));
 
-  assert.equal(nonPlan.split(CURATE).length, 2);
-  assert.equal(nonPlan.split(SKILL_CURATE).length, 2);
-  assert.ok(curateAt(nonPlan) < nonPlan.indexOf("_run_new_path(task)"));
+  assert.deepEqual(curating, [3]);
+  assert.ok(curating[0] < 4, "the stage loop is step 4");
 });
 
 test("the new task reaches task.json only after cleanup", () => {
-  const code = pseudocode();
-  const part = code.slice(code.indexOf('_stop("Plan loop stopped.")'));
-  const written = part.indexOf("_write_task(task)");
+  const step = workflowStep(3);
 
-  assert.ok(part.indexOf(CLEANUP) < written && written < part.indexOf(CLASSIFY), "non-plan path: cleanup, write, classify");
+  assert.ok(step.indexOf(CLEANUP) < step.indexOf(WRITE), "non-plan path: cleanup, then write");
 });
 
 test("State File Management tells the same order", () => {
@@ -254,14 +237,11 @@ test("curate-guidance asks nothing with no human, and takes the check before any
 
 // ---------- the old path inside an open unit ----------
 
-test("old-path-stops-on-open-unit: the old path is guarded after the router", () => {
-  const code = pseudocode();
-  const nonPlan = code.slice(code.indexOf('_stop("Plan loop stopped.")'));
+test("old-path-stops-on-open-unit: the old path is guarded by a rule that comes after the open-run check", () => {
+  const row = /^\| `_stop_if_unit_open\(\)` \|.*$/m.exec(skill());
 
-  const guard = nonPlan.indexOf("_stop_if_unit_open()");
-  assert.ok(guard !== -1, "the non-plan path calls it");
-  assert.ok(nonPlan.indexOf("_run_new_path(task)") < guard, "after the router");
-  assert.ok(guard < nonPlan.indexOf("# Old path"), "before the old path");
+  assert.match(workflowStep(1), /run is already open/, "the open-run check is the first step");
+  assert.ok(row && /old path cannot run inside a unit/.test(row[0]), "the unit rule says the old path cannot run inside a unit");
 });
 
 test("stop-rule-names-unit-file-and-abandon: the functions table row says what it checks and how to leave", () => {
@@ -277,11 +257,10 @@ test("stop-rule-names-unit-file-and-abandon: the functions table row says what i
 test("the skill checks for an open run ahead of everything that touches state", () => {
   const text = skill();
   const check = text.indexOf("## An Open Run Comes First");
-  const code = pseudocode();
 
   assert.ok(check !== -1 && check < text.indexOf("## State File Mappings"), "it sits at the top of the skill");
-  assert.ok(code.indexOf("_stop_if_run_open()") !== -1);
-  assert.ok(code.indexOf("_stop_if_run_open()") < code.indexOf("_detect_plan_file(task)"), "it comes first in the workflow");
+  assert.match(workflowStep(1), /run is already open.*before anything touches state/, "it comes first in the workflow");
+  assert.match(workflowStep(2), /Plan Loop/, "the plan step comes after it");
   const section = text.slice(check, text.indexOf("## State File Mappings"));
   for (const word of ["pb status", "no run here", "`action`"]) assert.ok(section.includes(word), `names ${word}`);
   assert.match(section, /do not clean state or classify/i);
@@ -314,11 +293,8 @@ test("Solo: a stage cannot start on a leftover run, and the Stop hook does not d
 });
 
 test("a run opens only inside the router, and the plan branch hands the plan to the Plan Loop", () => {
-  const code = pseudocode();
-
-  assert.equal(code.match(/_run_new_path\(/g).length, 1, "one call site");
-  assert.match(code.slice(0, code.indexOf('_stop("Plan loop stopped.")')), /_run_plan_loop\(plan_path\)/);
-  assert.match(code, /elif task_type == "config_change":/, "the old branch stays for plan tasks and Solo");
+  assert.match(workflowStep(2), /run the Plan Loop/);
+  assert.equal(skill().match(/`_run_new_path\(task\)`:/g).length, 1, "one router");
 });
 
 test("the new path takes stage results from pb, never from the workflow's status", () => {
@@ -577,18 +553,11 @@ test("run open ignores the task classification file: taskType stays null and int
   assert.deepEqual(JSON.parse(pb(root, ["status"]).stdout).next, { stage: "intake", attempt: 1 });
 });
 test("router-no-classify-task-outside-plan-and-solo", () => {
-  const code = pseudocode();
-  const nonPlan = code.slice(code.indexOf('_stop("Plan loop stopped.")'));
-  const run = nonPlan.indexOf("_run_new_path(task)");
-  const classify = nonPlan.indexOf("classify_task(task)");
-  const guard = nonPlan.slice(0, run).split("\n").reverse().find((line) => /^if .*:$/.test(line));
   const open = sentencesSaying("what pb run open does", routerSection(), /pb run open --kind code/);
   const first = sentencesSaying("intake and G:type come first", routerSection(), /intake/, /G:type/);
 
-  assert.ok(run !== -1, "the non-plan path calls _run_new_path");
-  assert.ok(classify === -1 || run < classify, "the new path is called before any classify_task call");
-  assert.match(guard, /not _is_solo\(\)/, "the new path is guarded by not _is_solo()");
-  assert.doesNotMatch(guard, /task_type/, "the guard has no task_type condition");
+  assert.doesNotMatch(workflowSection(), /classify_task|classify the task/i, "the workflow prose never classifies the task itself");
+  assert.match(workflowStep(4), /start the stage it names/, "the stage loop starts the stage pb names, intake first");
   assert.ok(open.every((sentence) => !/task-classification/.test(sentence)), "pb run open does not read task-classification.json");
   assert.ok(first.length > 0);
 });
@@ -599,42 +568,24 @@ function curatingGuidanceRow() {
   return rows[0];
 }
 
-test("router-keeps-classify-task-for-solo", () => {
-  const code = pseudocode();
-  const planEnd = code.indexOf('_stop("Plan loop stopped.")');
-  const solo = code.slice(planEnd);
-  const soloClassify = solo.indexOf("task_classification = classify_task(task)");
-  const soloBranch = solo.indexOf('if task_type == "new_feature":');
-
-  assert.ok(planEnd !== -1, "the plan branch is in the pseudocode");
-  assert.ok(soloClassify !== -1 && soloBranch !== -1, "Solo's old path classifies and branches");
-  assert.ok(soloClassify < soloBranch, "Solo calls classify_task(task) before the old branches");
-});
-
 test("router-uses-skill-in-main-context: outside Solo, guidance is curated by the curating-guidance skill before cleanup", () => {
-  const code = pseudocode();
-  const nonPlan = code.slice(code.indexOf('_stop("Plan loop stopped.")'));
+  const step = workflowStep(3);
   const row = curatingGuidanceRow();
 
-  assert.ok(nonPlan.includes("_curating_guidance(task)"), "the non-plan path calls _curating_guidance(task)");
-  assert.ok(nonPlan.indexOf("_curating_guidance(task)") < nonPlan.indexOf(CLEANUP), "curation comes before cleanup");
-  const elseBranch = nonPlan.slice(nonPlan.indexOf("else:", nonPlan.indexOf("if _is_solo():")), nonPlan.indexOf(CLEANUP));
-  assert.ok(!elseBranch.includes("curate_guidance("), "the non-Solo branch does not call the curate_guidance agent");
+  assert.ok(step.includes(CURATE_SKILL), "the non-plan path curates with the curating-guidance skill");
+  assert.ok(step.indexOf(CURATE_SKILL) < step.indexOf(CLEANUP), "curation comes before cleanup");
+  assert.match(step, /in the main context/);
   assert.match(row, /curating-guidance/, "the row names the curating-guidance skill");
 });
 test("router-keeps-agent-for-solo: the Solo branch still calls the curate_guidance agent, which stays registered", () => {
-  const code = pseudocode();
-  const planEnd = code.indexOf('_stop("Plan loop stopped.")');
-  const nonPlan = code.slice(planEnd);
-  const soloBranch = nonPlan.slice(nonPlan.indexOf("if _is_solo():"), nonPlan.indexOf("else:", nonPlan.indexOf("if _is_solo():")));
   const config = readFileSync(join(ROOT, "contracts", "agent-config.yaml"), "utf8");
 
-  assert.ok(soloBranch.includes(CURATE), "the Solo branch calls curate_guidance(human_guidance, task)");
+  assert.ok(workflowStep(3).includes(CURATE_AGENT), "step 3 names the curate_guidance agent for Solo's non-plan tasks");
   assert.ok(existsSync(join(ROOT, "agents", "curate-guidance.md")), "agents/curate-guidance.md still exists");
   assert.match(config, /^  curate-guidance:/m, "agent-config.yaml still lists curate-guidance");
 });
 
-test("outside-solo-plan-loop-uses-pb-plan-next-and-run-open-plan: the plan loop is driven by pb plan next and pb run open --plan, stops at any refusal it cannot act on, and the pseudocode calls it, in Solo too", () => {
+test("outside-solo-plan-loop-uses-pb-plan-next-and-run-open-plan: the plan loop is driven by pb plan next and pb run open --plan, stops at any refusal it cannot act on, and the workflow prose calls it, in Solo too", () => {
   const section = planLoopSection();
 
   sentencesSaying("the loop runs pb plan next <plan> first", section, /first/, /`pb plan next <plan>`/);
@@ -646,15 +597,10 @@ test("outside-solo-plan-loop-uses-pb-plan-next-and-run-open-plan: the plan loop 
   sentencesSaying("any other refusal is shown to the human and the loop stops", section, /human task/, /hand-ticked/, /legacy unit/, /stop/);
   sentencesSaying("the model never ticks a box or types a pb human command", section, /never/, /tick/, /`pb human`/);
 
-  const code = pseudocode();
-  const call = code.indexOf("_run_plan_loop(plan_path)");
-  const branch = code.indexOf("if _detect_plan_file(task):");
-  const end = code.indexOf("# Normal (non-plan) execution");
+  const step = workflowStep(2);
 
-  assert.ok(call !== -1, "the pseudocode calls _run_plan_loop(plan_path)");
-  assert.ok(branch !== -1 && branch < call && call < end, "the call sits in the plan branch");
-  assert.doesNotMatch(code.slice(branch, end), /_is_solo\(\)/, "the plan branch does not treat Solo differently");
-  assert.match(code.slice(call, end), /_run_plan_loop\(plan_path\)\n\s+_stop\(/, "the plan loop is stopped right after the call");
+  assert.match(step, /run the Plan Loop, one task at a time, and stop when it stops/, "the plan step runs the loop and stops with it");
+  assert.doesNotMatch(step, /Solo/, "the plan step does not treat Solo differently");
 });
 
 test("plan-loop-settles-the-human's-answers: when pb plan next shows answered questions the session settles each, rework or keep, before the next task", () => {
@@ -716,7 +662,7 @@ test("plan-tasks-curate-with-skill-and-solo-has-no-old-plan-loop", () => {
   assert.ok(open !== -1, "the Plan Loop runs pb run open --kind code --plan <plan>");
   assert.ok(curate <= clean && clean < open, "the Plan Loop curates guidance, then cleans the state files, before pb run open --kind code --plan");
   assert.doesNotMatch(section, /curate_guidance/, "the Plan Loop does not call the curate_guidance agent");
-  assert.doesNotMatch(pseudocode(), /for plan_task in plan_tasks:/, "Solo has no old plan loop of its own");
+  assert.doesNotMatch(skill(), /for plan_task in plan_tasks:/, "Solo has no old plan loop of its own");
   assert.match(row, /plan tasks included, Solo's too/, "the _curating_guidance row says plan tasks use the skill, Solo's too");
   assert.match(row, /Solo's non-plan tasks use the `curate_guidance` agent/, "the row keeps the agent for Solo's non-plan tasks");
 });
