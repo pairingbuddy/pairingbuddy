@@ -63,9 +63,9 @@ State files live in `.pairingbuddy/` at the git root of the target project.
 
 ## How to Execute This Workflow
 
-The Workflow section below contains Python pseudocode - a specification, not executable code. This section explains how to interpret and execute it.
+The Workflow section below is prose. This section explains how to read and carry it out.
 
-### Reading the Pseudocode
+### Reading the Workflow
 
 - **Function calls** map to agent invocations
 - **Variable names** map to JSON file paths (see State File Mappings)

@@ -29,7 +29,7 @@ skills:
       - heading: "## State File Mappings"
       - heading: "## How to Execute This Workflow"
         subsections:
-          - heading: "### Reading the Pseudocode"
+          - heading: "### Reading the Workflow"
           - heading: "### Agent Invocation"
           - heading: "### Control Flow"
       - heading: "## Workflow"
@@ -152,7 +152,7 @@ skills:
       - heading: "## State File Mappings"
       - heading: "## How to Execute This Workflow"
         subsections:
-          - heading: "### Reading the Pseudocode"
+          - heading: "### Reading the Workflow"
           - heading: "### Agent Invocation"
           - heading: "### Control Flow"
       - heading: "## Workflow"
