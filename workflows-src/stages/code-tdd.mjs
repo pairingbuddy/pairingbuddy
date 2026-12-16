@@ -112,12 +112,18 @@ function prompted(instruction, pbKey, paths, testId, refusal) {
   ].join('\n');
 }
 
+// Every agent reads the build's test list as pb resolves it now, every rename a step declared applied: pb writes it beside
+// the ledger after each step (pb tdd state, each checkpoint). An artifact keeps a return as it was made, and an agent that
+// read the old names reported tests pb runs by their new names as gaps (live, T12c2 Task 131, 2026-12-16).
+const TESTS_VIEW = '.pairingbuddy/run/task/tests-now.json';
+const shownPaths = (paths) => (paths.tests === undefined || paths.tests === null ? paths : { ...paths, tests: TESTS_VIEW });
+
 async function spawnRole({ role, schema, instruction, paths, tddPhase = null, item = null }, refusal) {
   phase(role);
   const round = nextAgentRound(role, item);
   const pbKey = buildKey({ stage, role, item, round, attempt: args.attempt });
   const label = buildLabel({ stage, phase: tddPhase, role, item, round });
-  const result = await spawn(prompted(instruction, pbKey, paths, item, refusal), { agentType: `pairingbuddy:${role}`, label, schema: pinnedKey(schema, pbKey) });
+  const result = await spawn(prompted(instruction, pbKey, shownPaths(paths), item, refusal), { agentType: `pairingbuddy:${role}`, label, schema: pinnedKey(schema, pbKey) });
   return { pbKey, result };
 }
 

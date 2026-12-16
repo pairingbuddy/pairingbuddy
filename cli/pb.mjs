@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 
 import { caseMismatchText, caseOnlySpelling, declaresTest, isDefinedIn, testBlockOf } from "../shared-node/test-names.mjs";
-import { existingTestsOfCases, namesOfCases } from "../shared-node/existing-tests.mjs";
+import { existingTestsOfCases, namesOfCases, resolveTestName } from "../shared-node/existing-tests.mjs";
 import { REFACTOR_CODE_ROLE, REFACTOR_TESTS_ROLE, CheckpointRefused, OwnTestFileChanged, OutsideStepScope, isRetype, CheckpointStopped, CommitHookRefused, assertCurrentKey, assertKeyIsCurrent, branchOf, checkedPath, checkpointVerbSteps, commitPaths, diffOfCommit, fileAtCommit, headOf, treeOfCommit, workingTreeOf, isCheckpointCall, isKey, isOnHead, parseRollbackArgs, planCommit, remainingFiles, stepCommitType, stepRoles, stepRunsFor, taskTypesOfStep, typesByPaths, untrackedFiles, writesDiff } from "../shared-node/checkpoint.mjs";
 import { repeatAfterPass, repeatingNode } from "../shared-node/repeat.mjs";
 import { gateFacts } from "../shared-node/gate-facts.mjs";
@@ -1091,8 +1091,7 @@ function reopenable(root, plan, titles) {
 
 // Every test any tests artifact of this task planned, newest attempt and round first, so a test a later artifact already dropped still has
 // its selector. Unreadable files plan nothing.
-function plannedRows(root) {
-  const dir = artifactsDirOf(root);
+function plannedRows(root, dir = artifactsDirOf(root)) {
   if (!existsSync(dir)) return [];
   const files = readdirSync(dir).filter((name) => /\.create-test-placeholders\..*\.json$/.test(name));
   const order = (name) => { const [, round, attempt] = name.match(/\.r(\d+)\.a(\d+)\.json$/) ?? [, 0, 0]; return Number(attempt) * 1000 + Number(round); };
@@ -1809,7 +1808,8 @@ function stillPlaceholder(root, ledger, row) {
   return (ledger.checkpoints ?? []).some(({ step, sha }) => step === "placeholders" && sha === last);
 }
 
-// Whether an older test the task changes differs, in its own lines, from what it was before the task.
+// Whether an older test the task changes differs, in its own lines, from what it was before the task: the test as it was
+// (its name before the task, by the one resolver) is no longer there as it was, or the test is there under a new name too.
 function existingTestChanged(root, ledger, row) {
   const before = fileAtCommit(root, placeholdersBase({ root, ledger }), row.test_file);
   if (before === null) return true;
@@ -1819,7 +1819,9 @@ function existingTestChanged(root, ledger, row) {
   } catch {
     return true;
   }
-  return testBlockOf(before, row.test_function) !== testBlockOf(now, row.test_function);
+  const { older } = resolveTestName(row, { ...taskNamesOf({ root, ledger }, row), textAtBase: before, textNow: now });
+  if (older === null) return true;
+  return testBlockOf(before, older) !== testBlockOf(now, older) || (older !== row.test_function && declaresTest(now, row.test_function));
 }
 
 // A RED that changed nothing leaves the test as the placeholders, or the RED before a send-back, wrote it: its failure
@@ -2017,21 +2019,18 @@ function assertNamesAsDeclared(context, rows) {
 // says existing is the exception: an older test the task changes, whose RED changes it (assertExistingRows).
 const isExistingRow = (row) => row?.existing === true;
 
+// A row whose cycle closed stands on its own RED and GREEN, whatever the file held before the task.
 function assertRowsNew(context, base, rows) {
-  const { root } = context;
+  const { root, ledger } = context;
   if (base === null) return;
-  const row = rows.filter((one) => !isExistingRow(one)).find(({ test_file, test_function }) => {
-    const text = fileAtCommit(root, base, test_file);
-    return text !== null && isDefinedIn(text, test_function);
-  });
+  const row = rows.filter((one) => !isExistingRow(one) && !isClosedCycle(perTestOf(ledger, one.test_id))).find((one) => resolveTestName(one, { textAtBase: fileAtCommit(root, base, one.test_file) }).older !== null);
   if (row !== undefined) advise(context, `${row.test_function} (test ${row.test_id}) is already in ${row.test_file} at ${base.slice(0, 12)}, the commit before the placeholders, so it passes before any GREEN and proves nothing. List only the tests you create`);
 }
 
 // ---------- older tests a task changes ----------
 
 // The scenarios' test cases, from the standing scenarios return, or none when there is none to read.
-function scenarioCases(root, ledger) {
-  const dir = artifactsDirOf(root);
+function scenarioCases(root, ledger, dir = artifactsDirOf(root)) {
   const key = standingScenariosKey(dir, ledger);
   if (key === null) return [];
   try {
@@ -2045,8 +2044,8 @@ function scenarioCases(root, ledger) {
 // The older tests the scenarios' test cases change: named by the case (existing_test), or read from its id or words
 // ("the older test X") against the test files as they were at base. A scenarios return written before existing_test
 // existed maps the same way, so a run already past its scenarios needs no new ones.
-function existingTestsOfTask(root, ledger, config, base) {
-  const cases = scenarioCases(root, ledger);
+function existingTestsOfTask(root, ledger, config, base, dir = artifactsDirOf(root)) {
+  const cases = scenarioCases(root, ledger, dir);
   if (cases.length === 0 || base === null) return [];
   const names = namesOfCases(cases);
   const folders = [...new Set(Object.keys(config.runners).map((id) => testDirectoryOf(config, { runner_id: id })))];
@@ -2056,6 +2055,19 @@ function existingTestsOfTask(root, ledger, config, base) {
   return existingTestsOfCases(cases, { testFiles, readAtBase: (file) => fileAtCommit(root, base, file) });
 }
 
+// Why the standing scenarios name an older test that is none, or null: each existing_test must name a test its file
+// declared before the task, by the one resolver. A table row's label or a describe block is none, and the build would meet
+// it only mid-way (live, T12c2 Task 131, 2026-12-16: "a direct old-path Agent call" blocked the test list). pb snapshot
+// says it to the scenarios stage, which asks again, and its stage finish refuses it.
+const SCENARIOS_STAGE = "code-scenarios";
+function olderTestsProblem(root, ledger) {
+  const base = placeholdersBase({ root, ledger });
+  const named = scenarioCases(root, ledger).filter(({ existing_test: said }) => typeof said?.test_file === "string" && typeof said?.test_function === "string");
+  const none = named.map(({ test_case_id: id, existing_test: said }) => ({ id, ...resolveTestName(said, { textAtBase: fileAtCommit(root, base, said.test_file) }) })).filter(({ older }) => older === null);
+  if (none.length === 0) return null;
+  return `the scenarios name older tests that are no tests: ${none.map(({ id, why }) => `test case ${id}: ${why}`).join("; ")}. An existing_test names a test exactly as its file declared it before the task (a test made per row of a table by the name the test reads, never the row's label); for a behaviour that has no test yet, leave existing_test out, and the test is a new one`;
+}
+
 // Every row that says existing names a test its file declared before the task; every test case that changes an older
 // test has such a row, naming it. pb's own build, Rework 1 in T11w (2026-12-08): the placeholders step could list only
 // tests it created, so the two older tests the human's answer changed were no test of the task, and every RED that
@@ -2063,17 +2075,36 @@ function existingTestsOfTask(root, ledger, config, base) {
 function assertExistingRows(context, config, base, rows) {
   const { root, ledger } = context;
   if (base === null) return;
+  const olderOf = new Map();
   for (const row of rows.filter(isExistingRow)) {
-    const text = fileAtCommit(root, base, row.test_file);
-    if (text === null || !isDefinedIn(text, row.test_function)) return advise(context, `test ${row.test_id} says existing, but ${row.test_file} had no test ${row.test_function} at ${base.slice(0, 12)}, the commit before the placeholders, so it is no older test. Name the older test exactly as its file declares it, or make it a new test with a placeholder and no existing`);
+    const { older, why } = resolveTestName(row, { ...taskNamesOf(context, row), textAtBase: fileAtCommit(root, base, row.test_file) });
+    olderOf.set(row.test_id, older ?? row.test_function);
+    // A row whose cycle closed stands on its own RED and GREEN: what its file held before the task no longer decides it.
+    if (older === null && !isClosedCycle(perTestOf(ledger, row.test_id))) return advise(context, `test ${row.test_id} says existing, but ${why} at ${base.slice(0, 12)}, the commit before the placeholders, so it is no older test. Name the older test exactly as its file declared it (a test made per row of a table by the name the test reads, never the row's label), or make it a new test with a placeholder and no existing`);
   }
   const same = (file, name) => (selector) => selector?.test_file === file && lastNameOf(selector?.test_function) === lastNameOf(name);
+  // A row stands for an older test by its name before the task, which the one resolver reads (a rename the task made
+  // keeps the row on it).
+  const standsFor = (file, name) => (row) => isExistingRow(row) && (same(file, name)(row) || same(file, name)({ test_file: row.test_file, test_function: olderOf.get(row.test_id) }));
   // An older test the human cut is off the task: it needs no row.
-  const cut = (Array.isArray(ledger.tests?.cut) ? ledger.tests.cut : []).map(({ selector }) => selector);
-  const missing = existingTestsOfTask(root, ledger, config, base).filter(({ test_file: file, test_function: name }) => !rows.some((row) => isExistingRow(row) && same(file, name)(row)) && !cut.some(same(file, name)));
+  const cut = (Array.isArray(ledger.tests?.cut) ? ledger.tests.cut : []).flatMap(({ id, selector }) => [selector, ...taskNamesOf(context, { test_id: id }).earlierNames.map((name) => ({ test_file: selector?.test_file, test_function: name }))]);
+  const missing = existingTestsOfTask(root, ledger, config, base, dirOf(context)).filter(({ test_file: file, test_function: name }) => !rows.some(standsFor(file, name)) && !cut.some(same(file, name)));
   if (missing.length === 0) return;
   const lines = missing.map(({ test_case_id: caseId, test_file: file, test_function: name, said }) => `test case ${caseId} changes the older test ${name} in ${file} (${said ? "its existing_test names it" : "the scenarios name it"}): add the row {"test_id": "<id>", "test_case_id": "${caseId}", "scenario_id": "<its scenario>", "runner_id": "<runner of ${file}>", "test_file": "${file}", "test_function": "${name}", "existing": true}`);
   advise(context, `${missing.length === 1 ? "a test case changes an older test" : "test cases change older tests"} with no row for ${missing.length === 1 ? "it" : "them"}, so nothing was committed. ${lines.join("; ")}. Write no placeholder for such a test and no new test beside it: its RED changes the older test, and the task owns it from now on`);
+}
+
+// Where a check reads the task's artifacts: the run's own, or a parked unit's (healStaleListStop).
+const dirOf = (context) => context.artifactsDir ?? artifactsDirOf(context.root);
+
+// What the one resolver (resolveTestName) reads of a row beyond its file: the names the task's test lists gave its id, and
+// its test case's existing_test.
+function taskNamesOf(context, row) {
+  const dir = dirOf(context);
+  const earlierNames = plannedRows(context.root, dir).filter(({ test_id: id }) => id === row.test_id).map(({ test_function: name }) => name).filter((name) => typeof name === "string");
+  const caseId = row.test_case_id ?? plannedRows(context.root, dir).find(({ test_id: id }) => id === row.test_id)?.test_case_id;
+  const caseTest = scenarioCases(context.root, context.ledger, dir).find(({ test_case_id: id }) => id === caseId)?.existing_test ?? null;
+  return { earlierNames: [...new Set(earlierNames)], caseTest };
 }
 
 const lastNameOf = (name) => String(name).split("::").at(-1);
@@ -2083,10 +2114,10 @@ const lastNameOf = (name) => String(name).split("::").at(-1);
 // test already there (isDefinedIn): a file or name that is gone selects nothing.
 function cutTestsPresent(root, ledger) {
   const cuts = Array.isArray(ledger.tests?.cut) ? ledger.tests.cut : [];
-  return cuts.filter(({ selector, existing }) => {
+  return cuts.filter(({ id, selector, existing }) => {
     if (typeof selector?.test_file !== "string" || typeof selector?.test_function !== "string") return false;
     // An older test the task was to change stays: it is "still there" only while it differs from before the task.
-    if (existing === true) return existingTestChanged(root, ledger, { ...selector, existing: true });
+    if (existing === true) return existingTestChanged(root, ledger, { ...selector, test_id: id, existing: true });
     try {
       return isDefinedIn(readFileSync(join(root, selector.test_file), "utf8"), selector.test_function);
     } catch {
@@ -3001,7 +3032,7 @@ async function stageFinish(args) {
   const contract = loadStages(PLUGIN_ROOT);
   const artifactsDir = artifactsDirOf(root);
   // Only a stage that would finish settles what it leaves uncommitted: missing evidence or a red suite says more first.
-  if (isStageActive(active) && active.stop === null && finishProblems(contract, readLedger(path), artifactsDir, headOf(root), () => readTestConfig(root, active.configHash)).length === 0) await settleUncommitted(root, path);
+  if (isStageActive(active) && active.stop === null && finishProblems(contract, readLedger(path), artifactsDir, headOf(root), () => readTestConfig(root, active.configHash), (ledger) => olderTestsProblem(root, ledger)).length === 0) await settleUncommitted(root, path);
   const head = headOf(root);
   let missing = null;
   let suiteRed = null;
@@ -3010,7 +3041,7 @@ async function stageFinish(args) {
     assertStageActive(ledger, "finish");
     if (ledger.stop !== null) throw new Refusal(`the run has stopped: ${ledger.stop.reason}`);
     const { name, attempt } = ledger.stage;
-    const problems = finishProblems(contract, ledger, artifactsDir, head, () => readTestConfig(root, ledger.configHash));
+    const problems = finishProblems(contract, ledger, artifactsDir, head, () => readTestConfig(root, ledger.configHash), (current) => olderTestsProblem(root, current));
     // A full suite that failed is no missing evidence: the stage before may have left it red, so the stage's workflow sends
     // the run back (pb stage back) or stops as tests-red. No stop is set here, or the send-back would be refused.
     if (problems.length > 0 && problems.every((problem) => problem.startsWith("tests:full failed"))) {
@@ -3799,11 +3830,67 @@ function jsonOrNull(path) {
   }
 }
 
+// ---------- a test list pb's own check stopped on ----------
+// A blocked stop on the test list (two refused tries that each named a blocker) whose list pb's checks now take was pb's own
+// check, not the list. Live, T12c2 Task 131 (2026-12-16): the older-test check wanted a renamed test's name before the
+// task and the coverage check its name now, so four rows stuck and the run stopped "the test list is blocked". The stop
+// clears as pb stage fail clears it, and the build runs again from its next attempt, keeping every test done. The run's
+// own, and each parked unit's, at the next pb status --action. A list pb still refuses keeps its stop.
+
+// Why pb's checks of the placeholders step refuse the newest test list as it stands, or null when they take it.
+function testListProblem(context) {
+  const { root, ledger } = context;
+  try {
+    const config = readTestConfig(root, ledger.configHash);
+    const rows = testRows(config, dirOf(context), ledger.stage, ledger.tests?.renamed);
+    assertRowsKept(rows, ledger, root);
+    const base = placeholdersBase(context);
+    const judged = { ...context, lastTry: false };
+    assertRowsNew(judged, base, rows);
+    assertExistingRows(judged, config, base, rows);
+    return null;
+  } catch (e) {
+    if (e instanceof Refusal || e instanceof TestRunRefused || e instanceof ConfigHashChanged) return e.message;
+    throw e;
+  }
+}
+
+const STALE_LIST_STOP = "the test list pb stopped on as blocked is one pb's checks now take, so pb's own check blocked it: the stop is cleared and the build runs again, keeping every test done";
+
+// root: the repo (git reads, test-config); path: the run's ledger; runRoot: the root whose run folder holds it.
+function healStaleListStop({ root, path, runRoot }) {
+  if (!existsSync(path)) return false;
+  const ledger = readLedger(path);
+  if (ledger.stop?.code !== BLOCKED || !isStageActive(ledger) || ledger.stage.name !== TDD_STAGE) return false;
+  if (readLastRefusal(path, ledger.stage)?.step !== "placeholders") return false;
+  if (testListProblem({ root, ledger, artifactsDir: artifactsDirOf(runRoot) }) !== null) return false;
+  updateLedger(path, (current) => {
+    const { name, attempt } = current.stage;
+    const failed = failActiveStage(runRoot, current).ledger;
+    return withClearCounted({ ...failed, advice: [...(failed.advice ?? []), { stage: name, attempt, step: "placeholders", item: null, text: STALE_LIST_STOP, seq: failed.seq + 1 }] }, name);
+  });
+  rmSync(lastRefusalPath(path), { force: true });
+  return true;
+}
+
+// Never fails the status it runs in: a run it cannot read is left as it is.
+function healStaleListStops(root) {
+  const runs = [{ root, path: ledgerPathOf(root), runRoot: root }, ...parkedEntries(root).filter(({ kind }) => kind === "decision").map(({ id }) => ({ root, path: parkedLedgerPath(root, id), runRoot: parkedRootOf(root, id) }))];
+  for (const run of runs) {
+    try {
+      healStaleListStop(run);
+    } catch {
+      // Left as it stands: the stop still names its way out.
+    }
+  }
+}
+
 function status(args) {
   if (args.some((arg) => arg !== "--action" && arg !== "--json") || new Set(args).size !== args.length) throw usageError("status");
   const unitRoot = findRunRoot(process.cwd());
   if (unitRoot !== null) carryUnfixedReviews(unitRoot);
   const withAction = args.includes("--action");
+  if (withAction && unitRoot !== null) healStaleListStops(unitRoot);
   // No run yet is a normal answer for the one asking what to do next, so it is no refusal, which a session shows as an error.
   if (withAction && !hasRun()) return noRunAnswer();
   const { root, path } = runLedgerPath();
@@ -5664,7 +5751,8 @@ function snapshot(args) {
   // Said either way inside a run, so a relay that lost it reads as unread, never as a green suite.
   const atStage = ledger === null ? {} : { suiteRun: suiteRunAtStage(ledger), suiteRed: suiteRedAtStage(ledger) };
   // What the stage decides on comes before the path list, the longest part, which a runner is likeliest to cut short.
-  return { ok: true, taskType, rolledBack: ledger === null ? 0 : rolledBackCount(ledger, ledger.stage.name), cutPresent: ledger === null ? [] : cutTestRows(root, ledger), ...suite, ...atStage, pieces, paths };
+  const older = ledger !== null && ledger.stage.name === SCENARIOS_STAGE ? olderTestsProblem(root, ledger) : null;
+  return { ok: true, taskType, rolledBack: ledger === null ? 0 : rolledBackCount(ledger, ledger.stage.name), cutPresent: ledger === null ? [] : cutTestRows(root, ledger), ...suite, ...atStage, ...(older === null ? {} : { olderTests: older }), pieces, paths };
 }
 
 // The subject in pieces a reviewer reads whole, under run/subject/, replacing the last snapshot's. Returns the pieces' paths
@@ -6341,6 +6429,30 @@ let seqBeforeVerb = null;
 
 const STAGE_LIFECYCLE_VERBS = new Set(["stage stop", "stage finish", "stage back"]);
 
+// The build's test list as pb resolves it now (every rename a fix declared applied, shared-node/test-renames.mjs), beside
+// the ledger, for the agents to read: an artifact keeps each return as it was made, and an agent that read the old names
+// reported tests pb runs by their new names as gaps (live, T12c2 Task 131, 2026-12-16). Written after every verb a build
+// step goes through, so each agent the stage spawns next reads it as it stands.
+const TESTS_VIEW_FILE = "tests-now.json";
+const VIEW_VERBS = new Set(["checkpoint", "snapshot", "tdd state", "tdd carry", "tdd recheck", "tdd skip", "stage finish"]);
+
+function refreshTestsView() {
+  let view = null;
+  try {
+    const root = findRunRoot(process.cwd());
+    if (root === null) return;
+    view = join(taskDirOf(root), TESTS_VIEW_FILE);
+    const path = ledgerPathOf(root);
+    const ledger = existsSync(path) ? readLedger(path) : null;
+    if (ledger?.stage?.name !== TDD_STAGE) return;
+    const rows = newestTestRows(root, readTestConfig(root, ledger.configHash), ledger);
+    writeJsonAtomic(view, { about: "the build's test list as pb runs it now: every rename a step declared is applied", tests: rows });
+  } catch {
+    // No list to show yet (or none pb can read): no view, rather than an old one.
+    if (view !== null) rmSync(view, { force: true });
+  }
+}
+
 async function runVerb(name, args) {
   const where = FINISH_VERBS.includes(name) ? humanWaitPath() : undefined;
   seqBeforeVerb = where === undefined ? null : ledgerSeqAt(where.root);
@@ -6357,6 +6469,8 @@ async function runVerb(name, args) {
     // crash, so the stage is cleared and run again (docs/design/strict-at-the-edges.md).
     if (!(e instanceof UsageError) || STAGE_LIFECYCLE_VERBS.has(name)) keepCrash(name, e);
     throw e;
+  } finally {
+    if (VIEW_VERBS.has(name)) refreshTestsView();
   }
 }
 

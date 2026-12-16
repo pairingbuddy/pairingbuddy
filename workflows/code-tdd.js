@@ -1873,7 +1873,7 @@ const PATH_RULE = 'Every path in this prompt that does not start with / is relat
 const pbAgent = (prompt, options) => agent(`${toolRuleFor(options?.agentType)}\n${PATH_RULE}\n\n${prompt}`, options);
 
 // The corpus is what pb snapshot found: the last document of the call that names paths, since the step may run another
-// pb command first. A snapshot that failed, or a call with no such document, is no corpus: null. Returns { paths, taskType, rolledBack, cutPresent, pieces }: the paths to attack, the task type pb snapshot printed beside them
+// pb command first. A snapshot that failed, or a call with no such document, is no corpus: null. Returns { paths, taskType, rolledBack, cutPresent, pieces, olderTests }: the paths to attack, the task type pb snapshot printed beside them
 // (for choosing the lens row), and rolledBack, the stage's rollbacks already made as printed (0 unless a non-negative integer).
 function snapshotResult(relay) {
   const isCorpus = (doc) => doc?.ok === true && Array.isArray(doc.paths) && doc.paths.every((p) => typeof p === 'string');
@@ -1890,7 +1890,9 @@ function snapshotResult(relay) {
   const suiteRun = typeof printed.suiteRun === 'boolean' ? printed.suiteRun : null;
   // The subject's pieces, each a reviewer reads whole; none when pb did not list them.
   const pieces = Array.isArray(printed.pieces) && printed.pieces.every((p) => typeof p === 'string') ? printed.pieces : [];
-  return { paths: printed.paths, taskType: printed.taskType, rolledBack, cutPresent, suiteMissing, suiteRed, suiteRun, pieces };
+  // Why the scenarios' existing_test names no older test (a table row's label, say), or null: the scenarios stage asks again.
+  const olderTests = typeof printed.olderTests === 'string' && printed.olderTests !== '' ? printed.olderTests : null;
+  return { paths: printed.paths, taskType: printed.taskType, rolledBack, cutPresent, suiteMissing, suiteRed, suiteRun, pieces, olderTests };
 }
 
 // Runs a stage's snapshot step and reads its corpus, or stops the stage: pb's refusal records a step-failed stop, and a
@@ -3032,12 +3034,18 @@ function prompted(instruction, pbKey, paths, testId, refusal) {
   ].join('\n');
 }
 
+// Every agent reads the build's test list as pb resolves it now, every rename a step declared applied: pb writes it beside
+// the ledger after each step (pb tdd state, each checkpoint). An artifact keeps a return as it was made, and an agent that
+// read the old names reported tests pb runs by their new names as gaps (live, T12c2 Task 131, 2026-12-16).
+const TESTS_VIEW = '.pairingbuddy/run/task/tests-now.json';
+const shownPaths = (paths) => (paths.tests === undefined || paths.tests === null ? paths : { ...paths, tests: TESTS_VIEW });
+
 async function spawnRole({ role, schema, instruction, paths, tddPhase = null, item = null }, refusal) {
   phase(role);
   const round = nextAgentRound(role, item);
   const pbKey = buildKey({ stage, role, item, round, attempt: args.attempt });
   const label = buildLabel({ stage, phase: tddPhase, role, item, round });
-  const result = await spawn(prompted(instruction, pbKey, paths, item, refusal), { agentType: `pairingbuddy:${role}`, label, schema: pinnedKey(schema, pbKey) });
+  const result = await spawn(prompted(instruction, pbKey, shownPaths(paths), item, refusal), { agentType: `pairingbuddy:${role}`, label, schema: pinnedKey(schema, pbKey) });
   return { pbKey, result };
 }
 

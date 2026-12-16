@@ -7,7 +7,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { declaresTest, testBlockOf } from "../../shared-node/test-names.mjs";
-import { existingTestsOfCases } from "../../shared-node/existing-tests.mjs";
+import { existingTestsOfCases, resolveTestName } from "../../shared-node/existing-tests.mjs";
+import { applyRenames } from "../../shared-node/test-renames.mjs";
 
 const BOOTSTRAP = [
   'import { test } from "node:test";',
@@ -70,4 +71,66 @@ test("an older test two files declare maps to nothing: pb cannot tell which, so 
   const twice = { "tests/a.test.mjs": BOOTSTRAP, "tests/b.test.mjs": BOOTSTRAP };
   const found = existingTestsOfCases([{ test_case_id: "c", description: "the older test first-use-writes-d21-defaults changes" }], { testFiles: Object.keys(twice), readAtBase: (file) => twice[file] });
   assert.deepEqual(found, []);
+});
+
+// A test made per row of a table is declared by its template header; the row's label is no test of its own.
+const TABLE = [
+  "const CALLS = [",
+  '  ["a direct old-path Agent call", () => 1],',
+  "];",
+  "for (const [label] of CALLS) {",
+  "  test(`no run state allows ${label} silently`, () => {",
+  "    assert.ok(true);",
+  "  });",
+  "}",
+  'describe("the gate", () => {});',
+  "",
+].join("\n");
+
+test("a template header declares the tests its table makes; a table label or a describe block is no test", () => {
+  assert.equal(declaresTest(TABLE, "no run state allows a direct old-path Agent call silently"), true);
+  assert.equal(declaresTest(TABLE, "a direct old-path Agent call"), false);
+  assert.equal(declaresTest(TABLE, "the gate"), false);
+  assert.equal(testBlockOf(TABLE, "no run state allows a direct old-path Agent call silently"), "  test(`no run state allows ${label} silently`, () => {\n    assert.ok(true);\n  });\n}\n");
+});
+
+// Every check that compares a test of the task before the task with the test now reads one resolver: the name before
+// (older, null when the file declared no such test) and the name now (now, null when the file no longer declares it).
+// Live, T12c2 Task 131 (2026-12-16): the task flipped two older tests from "allowed" to "denied" and renamed them; the
+// placeholders check wanted the old name, the coverage check the new one, and four rows stuck.
+const ALLOWED = 'test("subagent is allowed", () => {\n  allow();\n});\n';
+const DENIED = 'test("subagent is denied", () => {\n  deny();\n});\n';
+const REWRITTEN = 'test("subagent is allowed", () => {\n  deny();\n});\n';
+const NEW = 'test("brand new", () => {\n  deny();\n});\n';
+const file = "tests/js/gate.test.mjs";
+const RESOLVE_CASES = [
+  { name: "unchanged", row: "subagent is allowed", base: ALLOWED, now: ALLOWED, want: { older: "subagent is allowed", now: "subagent is allowed", why: null } },
+  { name: "renamed by the task, the list's earlier name", row: "subagent is denied", earlier: ["subagent is allowed"], base: ALLOWED, now: DENIED, want: { older: "subagent is allowed", now: "subagent is denied", why: null } },
+  { name: "renamed by the task, its test case's existing_test", row: "subagent is denied", caseTest: { test_file: file, test_function: "subagent is allowed" }, base: ALLOWED, now: DENIED, want: { older: "subagent is allowed", now: "subagent is denied", why: null } },
+  { name: "rewritten by the task", row: "subagent is allowed", base: ALLOWED, now: REWRITTEN, want: { older: "subagent is allowed", now: "subagent is allowed", why: null } },
+  { name: "deleted by the task", row: "subagent is allowed", base: ALLOWED, now: "", want: { older: "subagent is allowed", now: null, why: null } },
+  { name: "a table label, no test", row: "a direct old-path Agent call", base: TABLE, now: TABLE, want: { older: null, now: null, why: `${file} holds a direct old-path Agent call only as other text (a table row's label, a describe block or a comment), not as a test of its own` } },
+  { name: "added new by the task", row: "brand new", base: ALLOWED, now: ALLOWED + NEW, want: { older: null, now: "brand new", why: `${file} declared no test brand new` } },
+  { name: "a file the task added", row: "brand new", base: null, now: NEW, want: { older: null, now: "brand new", why: `${file} was not there before the task` } },
+];
+
+for (const { name, row, earlier = [], caseTest = null, base, now, want } of RESOLVE_CASES) {
+  test(`one resolver reads a test of the task before and now: ${name}`, () => {
+    assert.deepEqual(resolveTestName({ test_file: file, test_function: row }, { earlierNames: earlier, caseTest, textAtBase: base, textNow: now }), want);
+  });
+}
+
+test("a test case whose existing_test names no test the file declared before the task maps to nothing", () => {
+  const atBase = { [file]: TABLE };
+  const found = existingTestsOfCases([{ test_case_id: "old-path", description: "x", existing_test: { test_file: file, test_function: "a direct old-path Agent call" } }], { testFiles: [file], readAtBase: (f) => atBase[f] ?? null });
+  assert.deepEqual(found, []);
+});
+
+// The agents read the list with every rename applied (pb's tests-now.json), so a list they write back can carry a split's
+// second row itself: it is the split's row, not a second test of that id.
+test("a list written back with a split's own rows reads as the split, once", () => {
+  const split = { t1: [{ test_function: "bills_61s_as_2" }, { test_function: "bills_59s_as_1" }] };
+  const written = [{ test_id: "t1", test_file: "tests/a.mjs", test_function: "bills_61s_as_2" }, { test_id: "t1-2", test_file: "tests/a.mjs", test_function: "bills_59s_as_1" }];
+
+  assert.deepEqual(applyRenames(written, split).map(({ test_id: id, test_function: name }) => [id, name]), [["t1", "bills_61s_as_2"], ["t1-2", "bills_59s_as_1"]]);
 });
