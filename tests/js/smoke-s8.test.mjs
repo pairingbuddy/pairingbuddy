@@ -60,17 +60,13 @@ test("s8-rejects-shared-pipeline", () => {
 
 test("s8-iterate-asks-in-auto", () => {
   const ledger = {
-    policy: { mode: "auto", source: "constant" },
-    stop: null,
-    needsHuman: { gate: "G:iterate", reason: "it is a decide gate, which always asks" },
-    gates: {},
+    policy: { mode: "auto" },
+    needsHuman: { gate: "G:iterate" },
   };
-
-  assert.equal(typeof s8.assertIterateAsksInAuto, "function", "tests/smoke/s8.mjs exports assertIterateAsksInAuto");
 
   const result = s8.assertIterateAsksInAuto(ledger);
 
-  assert.deepEqual(result, { gate: "G:iterate", mode: "auto" }, "under auto, with needsHuman at G:iterate and no stop, the check passes and reports the gate and the mode");
+  assert.deepEqual(result, { gate: "G:iterate", mode: "auto" }, "under auto, with needsHuman at G:iterate, the check passes and reports the gate and the mode");
 });
 
 test("s8-rejects-iterate-auto-passed", () => {
