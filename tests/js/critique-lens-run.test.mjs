@@ -88,6 +88,21 @@ test("critique-findings-in-stage-result", async () => {
   );
 });
 
-test("critique-per-exploration", () => {
-  assert.fail("not implemented: critique-per-exploration");
+test("critique-per-exploration", async () => {
+  const { calls } = await runDesign([{ name: "calm" }, { name: "bold" }]);
+
+  const lensCalls = calls.filter(({ opts }) => opts.agentType === LENS);
+  assert.equal(lensCalls.length, 12, "two explorations start six lenses each");
+  for (const name of ["calm", "bold"]) {
+    const other = name === "calm" ? "bold" : "calm";
+    const own = lensCalls.filter(({ opts }) => parseKey(pbKeyOf(opts)).item.startsWith(`${name}-`));
+    assert.deepEqual(
+      own.map(({ opts }) => parseKey(pbKeyOf(opts)).item).sort(),
+      CRITIQUE_LENSES.map((pass) => `${name}-${pass}`).sort(),
+      `${name} has its own six lenses told apart by its name in the key`,
+    );
+    for (const { prompt } of own) {
+      assert.ok(!prompt.includes(`${other}-`), `the ${name} critique does not read the ${other} exploration`);
+    }
+  }
 });
