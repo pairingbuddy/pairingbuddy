@@ -1113,6 +1113,7 @@ async function coverPieces({ readers, pieces, callPart, kind = 'lens' }) {
 //     fix.before: the artifact the first group is judged against
 //     fix.beforeKey (required in artifact mode): the name under which the fix agent is given the latest kept artifact's path among its inputs; without it the key becomes the string 'undefined'
 //     fix.lint (optional, true for a lint loop): each kept-or-not decision starts with a lone 'pr lint' run after the fix
+//   fix.requiredPaths (optional): input names fix.paths must hold; a fix without one is refused before any agent is spawned
 
 // The lens whose findings are lint failures. pr-draft names its lint findings `${LINT_LENS}-<n>` and lensOfFinding strips the number, so the stage and this loop meet on this name.
 const LINT_LENS = 'lint';
@@ -1253,6 +1254,13 @@ async function fixLoop(config, survivors, budget = Infinity) {
   // findings are never left untried because an earlier group used the cap (live, 2026-12-08).
   let capped = false;
   const stop = (stopReason, wasCapped = capped) => ({ spawned: spent.count, attempts, failedAttempts, lintMisses, lessons, stopReason, capped: wasCapped, before, keptLenses, final });
+  // A fix that must work from inputs it was not given would work from less than it needs (a redraft with no diff restates
+  // the draft before it): it is refused, and the stage stops on it rather than make that fix.
+  const unnamed = (config.fix.requiredPaths ?? []).filter((name) => typeof config.fix.paths?.[name] !== 'string' || config.fix.paths[name] === '');
+  if (unnamed.length > 0 && survivors.length > 0) {
+    lessons.push(`the fix was refused: its inputs name no ${unnamed.join(', ')}, and it must work from them`);
+    return stop(STEP_STOPS.stepFailed);
+  }
   for (const group of fixGroupsOf(survivors)) {
     const oneTry = capped;
     // The findings this group's next try is given: all of them, then only the one a partial fix missed.
@@ -2391,15 +2399,19 @@ const maxAgents = STAGES.stageMaxAgents[stage] ?? STAGES.maxAgents;
 const agentBudget = maxAgents - reserved;
 const draftPath = `.pairingbuddy/run/task/artifacts/${pbKey}.json`;
 
-// The redraft is the same for lint failures and lens findings: only the draft it starts from differs.
+// The redraft is the same for lint failures and lens findings: only the draft it starts from differs. It works from the
+// current diff and changed files pb snapshot wrote above, and the unit record, never only the draft before it: a redraft
+// without the diff among its inputs is refused (requiredPaths).
+const redraftPaths = { ...paths, subject_diff: '.pairingbuddy/run/subject.diff', changed: '.pairingbuddy/run/changed.json' };
 const redraftFix = (before) => ({
   mode: 'artifact',
   lint: true,
   beforeKey: 'draft',
   agentType: `pairingbuddy:${role}`,
   schemaByAgentType: { [`pairingbuddy:${role}`]: RESULT_SCHEMA },
-  instruction: 'Redraft the pull request at the draft path to resolve the findings below. Change only what the findings name. The body has at most 250 words (code blocks and tables not counted; the git config may set another cap): when a fix adds words, cut as many elsewhere.',
-  paths,
+  instruction: 'Redraft the pull request at the draft path to resolve the findings below. Read the current diff (subject_diff), the changed files (changed) and the unit record (unit) first, and check every claim in the title and body against the current diff: fix any it does not bear out, as well as what the findings name. The body has at most 250 words (code blocks and tables not counted; the git config may set another cap): when a fix adds words, cut as many elsewhere.',
+  paths: redraftPaths,
+  requiredPaths: ['subject_diff', 'changed', 'unit'],
   before,
 });
 
