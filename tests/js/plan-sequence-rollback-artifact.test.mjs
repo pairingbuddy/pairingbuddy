@@ -93,7 +93,23 @@ test("rollback-restores-plan-after-bad-verdict-in-stage", async () => {
 });
 
 test("rollback-second-fix-restores-latest-kept-plan", () => {
-  assert.fail("not implemented: when fix 1 is kept and fix 2 is rejected, the rollback restores the plan as fix 1 left it, not the original plan");
+  const originalBytes = Buffer.from("# Plan\n\n- [ ] Task 1: the original\n", "utf8");
+  const keptByFirstFix = Buffer.from("# Plan\r\n\r\n- [ ] Task 1: kept after fix 1 — café  \r\n", "utf8");
+  const { repo, artifacts } = arrangeSavedPlan(originalBytes);
+  writeFileSync(join(repo.dir, PLAN_PATH), keptByFirstFix);
+  const resaved = pb(repo, "plan", "save", "--config", CONFIG_PATH);
+  assert.equal(resaved.code, 0, `the second plan save exits 0: stdout ${resaved.stdout}, stderr ${resaved.stderr}`);
+  const secondFixKey = buildKey({ stage: STAGE, role: "fix", item: "g1", round: fixAttemptRound(2), attempt: ATTEMPT });
+  writeFileSync(join(artifacts, `${secondFixKey}.json`), JSON.stringify({ pb_key: secondFixKey, ambiguity: "", commit_subject: "", files_changed: [] }));
+  const secondCheckerKey = buildKey({ stage: STAGE, role: "course-checker", item: "g1", round: fixAttemptRound(2), attempt: ATTEMPT });
+  writeFileSync(join(artifacts, `${secondCheckerKey}.json`), JSON.stringify({ pb_key: secondCheckerKey, finding_id: "ordering-1", verdict: "wrong-direction", mistake: "missed-finding", what_went_wrong: "the second fix broke the order" }));
+  writeFileSync(join(repo.dir, PLAN_PATH), "# Plan\n\n- [ ] Task 9: the second fix's rewrite\n");
+
+  const result = pb(repo, "rollback", "--artifact", "--from", secondFixKey);
+
+  assert.equal(result.code, 0, `rollback exits 0: stdout ${result.stdout}, stderr ${result.stderr}`);
+  assert.deepEqual(readFileSync(join(repo.dir, PLAN_PATH)), keptByFirstFix, "the plan holds the bytes fix 1 left, not the original plan");
+  assert.equal(existsSync(join(artifacts, `${secondFixKey}.json`)), false, "the second fix artifact is set aside");
 });
 
 test("rollback-other-stage-artifact-leaves-no-plan-touched", () => {
