@@ -1194,6 +1194,25 @@ const STAGES = {
           "class": "continue"
         }
       }
+    },
+    "design": {
+      "nodes": [
+        {
+          "name": "design-domain"
+        },
+        {
+          "name": "design-build"
+        },
+        {
+          "name": "design-gallery",
+          "gate": "G:iterate"
+        }
+      ],
+      "gates": {
+        "G:iterate": {
+          "class": "decide"
+        }
+      }
     }
   }
 };
