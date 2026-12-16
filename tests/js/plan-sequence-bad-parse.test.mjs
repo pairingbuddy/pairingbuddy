@@ -85,8 +85,17 @@ test("bad-parse-reruns-are-bounded", async () => {
   assert.ok(lastParse > lastSequence, "the last sequence-tasks run is parsed and no further sequence-tasks call follows");
 });
 
-test("bad-parse-exhausted-set-aside-with-note", () => {
-  assert.fail("not implemented: bad-parse-exhausted-set-aside-with-note");
+test("bad-parse-exhausted-set-aside-with-note", async () => {
+  const LAST_ERROR = "the plan has no tasks";
+  const answering = async (_prompt, { agentType }) => (agentType === "pairingbuddy:runner" ? BAD_PARSE : {});
+
+  const { result, calls } = await runScript(STAGE, { args: ARGS, agent: answering });
+
+  assert.equal(result.setAside, true, "the plan is set aside once the reruns still fail");
+  assert.match(result.note, new RegExp(LAST_ERROR), "the note holds the last parse errors");
+  const analystTypes = ["pairingbuddy:lens", "pairingbuddy:refuter", "pairingbuddy:synthesizer"];
+  const analysts = calls.filter(({ opts }) => analystTypes.includes(opts.agentType));
+  assert.deepEqual(analysts.map(({ opts }) => opts.agentType), [], "no lens is started for a plan that is set aside");
 });
 
 test("bad-parse-exhausted-never-stops-run", () => {
