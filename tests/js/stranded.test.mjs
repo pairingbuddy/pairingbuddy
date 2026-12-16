@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { STRANDED_GATE, STRANDED_MS, TAKE_OVER_LINE, isStranded, withStranded } from "../../shared-node/stranded.mjs";
+import { STRANDED_GATE, STRANDED_MS, TAKE_OVER_LINE, adoptNeedsForce, isStranded, ownerProbePid, ownerProcessAlive, sessionProcessOf, withStranded } from "../../shared-node/stranded.mjs";
 
 const STARTED = Date.parse("2026-11-22T10:00:00.000Z");
 const LEDGER = { v: 1, seq: 4, owner: { sessionId: "s1", lastSeen: "2026-11-22T10:00:00.000Z" }, stage: { name: "code-tdd", status: "active", startedAt: "2026-11-22T10:00:00.000Z" }, stop: null, needsHuman: null };
@@ -118,4 +118,69 @@ test("gone rule: a unit taken up again counts as the ledger moving now, so a run
   rmSync(root, { recursive: true, force: true });
 
   assert.ok(movedAt >= before - 1_000, `the ledger reads as written at ${movedAt}, before the switch at ${before}`);
+});
+
+// Two live sessions on one repo (left over from the gone rule): the owner blocked in a long Workflow call writes no ledger
+// for the span, so its lastSeen alone reads as gone. The owner record carries the owner's process (pid, its start time and
+// the host), and on this host a live process with that start time is the owner still there.
+const START = "Wed Dec 16 22:18:33 2026";
+const PROCESS = { v: 1, pid: 4242, start: START, host: "this-host" };
+const WITH_PROCESS = { ...OTHER_OWNED, owner: { ...OTHER_OWNED.owner, process: PROCESS } };
+
+test("owner process: alive on this host with the recorded start time, stale heartbeat: not gone", () => {
+  assert.equal(isStranded(WITH_PROCESS, { now: LATER, self: SELF, ownerProbe: { host: "this-host", start: START } }), false);
+});
+
+test("owner process: dead on this host, stale heartbeat: gone", () => {
+  assert.equal(isStranded(WITH_PROCESS, { now: LATER, self: SELF, ownerProbe: { host: "this-host", start: null } }), true);
+});
+
+test("owner process: the pid reused by another process (a different start time) counts as dead", () => {
+  assert.equal(isStranded(WITH_PROCESS, { now: LATER, self: SELF, ownerProbe: { host: "this-host", start: "Thu Dec 17 09:00:00 2026" } }), true);
+});
+
+test("owner process: an old record with no process keeps the previous rule", () => {
+  assert.equal(isStranded(OTHER_OWNED, { now: LATER, self: SELF, ownerProbe: { host: "this-host", start: START } }), true);
+});
+
+test("owner process: recorded on another host, or not probed, keeps the previous rule", () => {
+  assert.equal(isStranded(WITH_PROCESS, { now: LATER, self: SELF, ownerProbe: { host: "other-host", start: START } }), true);
+  assert.equal(isStranded(WITH_PROCESS, { now: LATER, self: SELF }), true);
+});
+
+test("owner process: the pure judgment (true alive, false dead, null cannot tell)", () => {
+  const probe = { host: "this-host", start: START };
+  assert.equal(ownerProcessAlive(WITH_PROCESS.owner, probe), true);
+  assert.equal(ownerProcessAlive(WITH_PROCESS.owner, { ...probe, start: null }), false);
+  assert.equal(ownerProcessAlive(WITH_PROCESS.owner, { ...probe, start: "other" }), false);
+  assert.equal(ownerProcessAlive(OTHER_OWNED.owner, probe), null, "an old record");
+  assert.equal(ownerProcessAlive(WITH_PROCESS.owner, { ...probe, host: "other-host" }), null, "another host");
+  assert.equal(ownerProcessAlive(WITH_PROCESS.owner, undefined), null, "not probed");
+  for (const process of [{ ...PROCESS, v: 2 }, { ...PROCESS, pid: "4242" }, { ...PROCESS, pid: 0 }, { ...PROCESS, start: "" }, { ...PROCESS, host: "" }, null, "4242"]) {
+    assert.equal(ownerProcessAlive({ ...WITH_PROCESS.owner, process }, probe), null, JSON.stringify(process));
+  }
+});
+
+test("owner process: the pane probes only a quiet stage another session owns with a process recorded", () => {
+  assert.equal(ownerProbePid(WITH_PROCESS, { now: LATER, self: SELF }), 4242);
+  assert.equal(ownerProbePid(WITH_PROCESS, { now: STARTED, self: SELF }), null, "not quiet yet");
+  assert.equal(ownerProbePid(OTHER_OWNED, { now: LATER, self: SELF }), null, "no process recorded");
+  assert.equal(ownerProbePid({ ...WITH_PROCESS, owner: { ...WITH_PROCESS.owner, sessionId: SELF } }, { now: LATER, self: SELF }), null, "its own run");
+});
+
+test("owner process: pb human adopt needs --force while the owner's process runs here, whatever its lastSeen", () => {
+  assert.equal(adoptNeedsForce({ alive: true, seenRecently: false }), "alive");
+  assert.equal(adoptNeedsForce({ alive: false, seenRecently: false }), null, "dead and stale");
+  assert.equal(adoptNeedsForce({ alive: false, seenRecently: true }), "recent", "the pid is required dead, not a way past the recent rule");
+  assert.equal(adoptNeedsForce({ alive: null, seenRecently: true }), "recent", "an old record: the previous rule");
+  assert.equal(adoptNeedsForce({ alive: null, seenRecently: false }), null);
+});
+
+test("owner process: the session's process is the nearest ancestor of the hook that is not a shell", () => {
+  const claude = { pid: 10, start: START, comm: "claude" };
+  assert.deepEqual(sessionProcessOf([{ pid: 12, start: "x", comm: "/bin/sh" }, { pid: 11, start: "y", comm: "-zsh" }, claude], "h"), { v: 1, pid: 10, start: START, host: "h" });
+  assert.deepEqual(sessionProcessOf([{ pid: 20, start: START, comm: "node" }], "h"), { v: 1, pid: 20, start: START, host: "h" }, "claude run by node");
+  assert.equal(sessionProcessOf([{ pid: 12, start: "x", comm: "bash" }], "h"), null, "only shells: nothing to record");
+  assert.equal(sessionProcessOf([], "h"), null);
+  assert.equal(sessionProcessOf([claude], ""), null, "no host");
 });
