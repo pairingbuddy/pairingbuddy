@@ -5,6 +5,7 @@ import { stampOf } from './plan-page'
 import { REPORTS_DIR } from './report'
 import { readParked, type ParkedWait } from './inputs'
 import { dialogHeader, parkedLine, replyWord } from '../shared-node/parked-view.mjs'
+import { forYou, forYouSummary } from '../shared-node/needs-you.mjs'
 
 // /pb-questions: the open unit's questions for you, numbered as pb numbers them. It asks what the person wants to do: answer
 // them one dialog at a time, or see them all on a page first. The mod only reads: an answer is recorded by pb human answer,
@@ -142,13 +143,17 @@ async function recordParked($: EngineInterface, wait: ParkedWait, reply: string)
 
 // The parked units first: each waited while the work went on, so each is asked on its own, oldest first. Returns the line
 // to end on when the walk stopped there, else null to go on to the unit's questions.
-async function walkParked($: EngineInterface, parked: ParkedWait[]): Promise<{ answered: number; stopped: string | null }> {
+// opening: the count the first dialog opens with, as the pane's FOR YOU row says it.
+async function walkParked($: EngineInterface, parked: ParkedWait[], opening: string): Promise<{ answered: number; stopped: string | null }> {
   let answered = 0
+  let first = true
   for (const [i, wait] of parked.entries()) {
     if (wait.options.length === 0) continue
+    const lead = first ? `${opening}.\n\n` : ''
+    first = false
     let reply: string
     try {
-      reply = await $.ui.ask(`${wait.ask}\n\n${parkedHow(wait)}`, { options: [...wait.options, SKIP, STOP].slice(0, 4), header: dialogHeader('Parked', i + 1, parked.length) })
+      reply = await $.ui.ask(`${lead}${wait.ask}\n\n${parkedHow(wait)}`, { options: [...wait.options, SKIP, STOP].slice(0, 4), header: dialogHeader('Parked', i + 1, parked.length) })
     } catch {
       return { answered, stopped: `Pairing Buddy: ${answered} parked ${answered === 1 ? 'unit' : 'units'} answered · /pb-questions to come back` }
     }
@@ -163,10 +168,14 @@ async function walkParked($: EngineInterface, parked: ParkedWait[]): Promise<{ a
 
 // /pb-questions: it asks what the person wants to do with the questions for them, then does it; words after it pick that.
 // The parked units waiting on them come first.
+// Its opening line splits what waits as the pane's FOR YOU row and the band count it (shared-node/needs-you.mjs forYou), so
+// the numbers agree: what needs an answer, and what is probably settled.
+const summaryOf = (unit: UnitRecord | null, parked: ParkedWait[]) => forYouSummary(forYou({ questions: unit?.questions ?? [], parked })) as string
+
 export async function runQuestions($: EngineInterface, args = ''): Promise<string> {
   const parked = await readParked($)
   if (parked.some(wait => wait.options.length > 0)) {
-    const { answered, stopped } = await walkParked($, parked)
+    const { answered, stopped } = await walkParked($, parked, summaryOf(await unitRecord($), parked))
     if (stopped !== null) return stopped
     const unit = await unitRecord($)
     const after = `Pairing Buddy: ${answered} parked ${answered === 1 ? 'unit' : 'units'} answered · pb takes them up at the next task boundary`
@@ -183,10 +192,12 @@ export async function runQuestions($: EngineInterface, args = ''): Promise<strin
   const closed = `Pairing Buddy: closed. Your ${count} ${count === 1 ? 'question is' : 'questions are'} still open · /pb-questions to come back`
   const settled = settledCount(unit)
   const closeSettled = `Close the ${settled} probably settled`
-  const why = settled > 0 ? ` ${settled} of them came from tasks that ended with the full suite passing, so they are probably settled.` : ''
+  const why = settled > 0 ? `: ${settled === 1 ? 'its task' : 'their tasks'} ended with the full suite passing` : ''
+  // The parked units are read again: the walk above may have answered some.
+  const opening = summaryOf(unit, parked.length > 0 ? await readParked($) : [])
   let choice: string
   try {
-    choice = await $.ui.ask(`${count} ${count === 1 ? 'question' : 'questions'} for you.${why} Answer them now (one at a time, stop whenever you like), or see them all first on a page?`, { options: [ANSWER_NOW, SEE_FIRST, ...(settled > 0 ? [closeSettled] : [])], header: 'Questions' })
+    choice = await $.ui.ask(`${opening}${why}. Answer them now (one at a time, stop whenever you like), or see them all first on a page?`, { options: [ANSWER_NOW, SEE_FIRST, ...(settled > 0 ? [closeSettled] : [])], header: 'Questions' })
   } catch (error) {
     return isDismissal(error) ? closed : dialogFailed($, unit, reasonOf(error))
   }
