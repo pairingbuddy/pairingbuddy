@@ -116,7 +116,7 @@ async function fixGroup(config, attempt, spent) {
     // A fix that breaks the parse is broke-something with no model: no checker is spawned, the fix is rolled back, the parse errors are the note.
     if (pbDoc(parsed)?.ok === false) {
       const verdict = { verdict: 'broke-something', finding_id: group.findings[0].id, mistake: 'new-defect', what_went_wrong: `the fix broke the parse: ${refusalWords(parsed)}` };
-      return { blocker, outcome: 'rejected', key, verdict, approach };
+      return { blocker, outcome: 'rejected', key, verdict, approach, parseNote: verdict.what_went_wrong };
     }
   }
   spent.count += 1;
@@ -192,7 +192,7 @@ async function fixLoop(config, survivors, budget = Infinity) {
       if (budget - spent.count < attemptAgents(artifactMode, parses, saves)) return stop(STEP_STOPS.agentBudget);
       attempts += 1;
       const attempt = { group: current, fixAttempt: attempts, notes: retry ? lessons : [], retry, mustChangeApproach, rejectedApproaches, failedAttempts, lintMisses, before, artifactMode };
-      const { outcome, key, artifact, verdict, approach, checked, final: kept, blocker = '', why } = await fixGroup(config, attempt, spent);
+      const { outcome, key, artifact, verdict, approach, checked, final: kept, blocker = '', why, parseNote } = await fixGroup(config, attempt, spent);
       if (outcome === 'kept') {
         if (checked) keptLenses.push(group.lens);
         if (artifactMode) [before, final] = [artifact, kept];
@@ -226,6 +226,7 @@ async function fixLoop(config, survivors, budget = Infinity) {
       mustChangeApproach = outcome === 'repeated' || keys.some((k) => seenMistakes.has(k));
       keys.forEach((k) => seenMistakes.add(k));
       if (printed?.note !== undefined) lessons.push(printed.note);
+      if (parseNote !== undefined) lessons.push(parseNote);
       // pb's count and cap win; the cap ends this group's retries, not the run (the findings left go to G:task-end); a
       // fixer that twice names what blocks it leaves the group, its blocker an open doubt the human sees at the gate; a
       // text that keeps missing the format ends the lint loop and leaves any other group (fixRetryRoute).
