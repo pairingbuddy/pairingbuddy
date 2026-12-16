@@ -10,6 +10,8 @@ const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const ORCHESTRATORS = ["coding", "planning", "designing-ux"];
 const PYTHON_FENCE = /^[ \t]*(```|~~~)[ \t]*python\b/im;
 const TASK_HYDRATION = /TaskCreate|hydrat/i;
+const HOW_TO_EXECUTE_SECTION = /^## How to Execute This Workflow\n[\s\S]*?(?=^## |(?![\s\S]))/m;
+const PSEUDOCODE_WORDING = /pseudocode|python/i;
 
 describe("no-pseudocode-fences", () => {
   for (const name of ORCHESTRATORS) {
@@ -29,7 +31,12 @@ describe("no-pseudocode-fences", () => {
   });
 
   test("how-to-execute-no-pseudocode-wording", () => {
-    assert.fail("not implemented: the How to Execute This Workflow sections no longer call the Workflow section Python pseudocode");
+    for (const name of ORCHESTRATORS) {
+      const text = readFileSync(`${ROOT}skills/${name}/SKILL.md`, "utf8");
+      const section = text.match(HOW_TO_EXECUTE_SECTION)?.[0] ?? "";
+
+      assert.doesNotMatch(section, PSEUDOCODE_WORDING, `skills/${name}/SKILL.md How to Execute This Workflow still describes Python pseudocode`);
+    }
   });
 });
 
