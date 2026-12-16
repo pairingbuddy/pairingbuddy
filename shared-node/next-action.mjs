@@ -20,7 +20,7 @@ import { baseFirstRoute, baseTakeInMoves, baseTakeInRoute, conflictMendAction, u
 import { parkingAction } from "./park-route.mjs";
 import { AUTO_CLEARS, STAGE_SILENT_MS, autoDecide, forcedPark, holdFrom, isSelfFault, isWeighed, pausedOver } from "./auto-route.mjs";
 import { loopHold } from "./auto-loop.mjs";
-import { parkedEntries } from "./parked.mjs";
+import { parkedAnswerBlock, parkedEntries } from "./parked.mjs";
 import { stageDead, stageGhost } from "./stage-liveness.mjs";
 import { readPause } from "./pause.mjs";
 
@@ -314,12 +314,18 @@ function autoRun(base, contract, ledger, root, pluginRoot) {
 function waitAction(root, why) {
   let waiting = [];
   try {
-    waiting = parkedEntries(root).filter((entry) => entry.kind !== "aside").map(({ unit, why: parkedWhy }) => `"${unit}"${parkedWhy ? ` (${parkedWhy})` : ""}`);
+    waiting = parkedEntries(root).filter((entry) => entry.kind !== "aside");
   } catch {
     waiting = [];
   }
-  const others = waiting.length === 0 ? "" : ` Also waiting: ${waiting.join(", ")}.`;
-  return `Nothing can go on without the human: ${why}.${others} Nothing was pushed. Tell the human in plain words to type /pb-questions to answer, then end the turn.`;
+  const others = waiting.length === 0 ? "" : ` Also waiting: ${waiting.map(({ unit, why: parkedWhy }) => `"${unit}"${parkedWhy ? ` (${parkedWhy})` : ""}`).join(", ")}.`;
+  let lines = "";
+  try {
+    lines = parkedAnswerBlock(root, waiting.map(({ id }) => id));
+  } catch {
+    lines = "";
+  }
+  return `Nothing can go on without the human: ${why}.${others} Nothing was pushed. Tell the human in plain words to type /pb-questions to answer, then end the turn.${lines}`;
 }
 
 // A publish run's wait at G:publish yields to the base take-in (or its conflicts) pb itself does first: no human holds it.

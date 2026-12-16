@@ -4,7 +4,7 @@ import { taskTitle } from '../shared-node/questions.mjs'
 import { stampOf } from './plan-page'
 import { REPORTS_DIR } from './report'
 import { readParked, type ParkedWait } from './inputs'
-import { CHOICE_WORDS, parkedLine } from '../shared-node/parked-view.mjs'
+import { parkedLine, replyWord } from '../shared-node/parked-view.mjs'
 
 // /pb-questions: the open unit's questions for you, numbered as pb numbers them. It asks what the person wants to do: answer
 // them one dialog at a time, or see them all on a page first. The mod only reads: an answer is recorded by pb human answer,
@@ -124,9 +124,9 @@ const SAYS_ANSWER = /\banswer/i
 const SAYS_SEE = /\b(see|show|all|page|list)\b/i
 
 // Records the person's answer to a parked unit through pb human parked, the one writer of those answers. A listed choice
-// is its word; typed words for a unit waiting to publish are what to rework.
+// is its word (replyWord: "Stay stopped" is stay-stopped); typed words for a unit waiting to publish are what to rework.
 async function recordParked($: EngineInterface, wait: ParkedWait, reply: string): Promise<Recorded> {
-  const word = (CHOICE_WORDS as Record<string, string>)[reply] ?? (wait.options.includes(reply) ? reply : null)
+  const word = replyWord(wait, reply) as string | null
   const argv = word !== null ? [word] : wait.kind === 'publish' ? ['rework', reply] : null
   if (argv === null) return { ok: false, why: `"${reply}" is none of the choices for ${wait.unit}` }
   try {

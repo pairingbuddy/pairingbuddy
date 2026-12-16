@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { PUBLISH_GATE, isPublishApproved, publishApproval } from "./gates.mjs";
 import { isPublishRun } from "./ledger.mjs";
 import { parkingStep } from "./parking.mjs";
-import { entryFacts, parkedEntries } from "./parked.mjs";
+import { entryFacts, parkedAnswerBlock, parkedEntries } from "./parked.mjs";
 import { parsePlan, planStep, stepPastHuman } from "./plan.mjs";
 import { dependencyChainOf } from "./stack.mjs";
 import { isStageActive } from "./stages.mjs";
@@ -156,5 +156,6 @@ function stepAction(root, ledger, step, { active, entries, planNext, plan, planP
   const each = waiting.map(({ unit, why }) => `"${unit}"${why ? ` (${why})` : ""}`).join(", ");
   // A plan that does not read is why nothing else is found: the human hears that too, not only the units that wait.
   const broken = planProblems.length === 0 ? "" : ` The plan ${plan} reads with problems, so pb cannot look past them for other work: ${planProblems.slice(0, 3).join("; ")}.`;
-  return { holds: true, action: `${unitsWord(waiting.length)} ${waiting.length === 1 ? "waits" : "wait"} on the human, and nothing else in the plan can go on without them: ${each}.${broken} Nothing was pushed. Tell the human in plain words to type /pb-questions to answer them, then end the turn.` };
+  // Each waiting unit's own lines go with it, so no one guesses pb human approve, which answers only the open unit.
+  return { holds: true, action: `${unitsWord(waiting.length)} ${waiting.length === 1 ? "waits" : "wait"} on the human, and nothing else in the plan can go on without them: ${each}.${broken} Nothing was pushed. Tell the human in plain words to type /pb-questions to answer them, then end the turn.${parkedAnswerBlock(root, waiting.map(({ id }) => id))}` };
 }

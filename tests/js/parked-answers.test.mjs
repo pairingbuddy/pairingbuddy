@@ -9,7 +9,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { updateLedger } from "../../shared-node/ledger.mjs";
-import { ANSWER_NAMES, parkedAnswers, parkedWait } from "../../shared-node/parked-view.mjs";
+import { ANSWER_NAMES, answerWord, parkedAnswers, parkedWait, replyWord } from "../../shared-node/parked-view.mjs";
 import { makeRepo, pb } from "./cli-repo-fixture.mjs";
 
 const GATE_QUESTION = { seq: 1, gate: "G:review", reason: "a finding needs a call", question: { question: "Go on?", options: [{ label: "approve" }, { label: "redo" }, { label: "stop" }] } };
@@ -21,6 +21,7 @@ const CASES = [
   { name: "publish waiting for its approval", entry: { kind: "publish" }, ledger: ledgerWith({ needsHuman: { gate: "G:publish", question: { question: "Publish?" } } }) },
   { name: "publish already answered", entry: { kind: "publish" }, ledger: ledgerWith() },
   { name: "decision at a gate question", entry: { kind: "decision" }, ledger: ledgerWith({ needsHuman: GATE_QUESTION }) },
+  { name: "decision at the go-on question after the human's stop", entry: { kind: "decision" }, ledger: ledgerWith({ needsHuman: { seq: 2, gate: "G:review", wait: "go-on", reason: "the human answered stop at G:review", question: { question: "Go on?", options: [{ label: "Go on" }, { label: "Stay stopped" }] } } }) },
   { name: "decision on a stopped run", entry: { kind: "decision" }, ledger: ledgerWith({ stop: { reason: "step-failed: x", code: "step-failed" } }) },
   { name: "decision pb held with no stop and no question", entry: { kind: "decision", held: true, why: LOOP_WHY }, ledger: ledgerWith() },
   { name: "pb's own failure, retries left", entry: { kind: "decision", held: true, selfFault: true, autoRetries: 0, why: LOOP_WHY }, ledger: ledgerWith() },
@@ -40,7 +41,8 @@ for (const { name, entry, ledger } of CASES) {
     assert.ok(answers.length > 0, "no answer applies");
     for (const answer of wait === null ? [] : answers) {
       const named = ANSWER_NAMES[answer] ?? answer;
-      assert.ok(wait.options.includes(named) || wait.ask.includes(named), `"${named}" is not named in: ${wait.ask}`);
+      const shown = wait.options.some((option) => option === named || answerWord(option) === answer);
+      assert.ok(shown || wait.ask.includes(named), `"${named}" is not named in: ${wait.ask}`);
     }
   });
 }
@@ -101,4 +103,31 @@ test("pb human parked <id> go-on on a unit waiting at a gate question refuses an
 
   assert.notEqual(said.code, 0);
   assert.match(`${said.stderr}${said.stdout}`, /approve/);
+});
+
+// A parked unit's answers are the words pb human parked takes, typed as they stand: a wait's labels ("Go on", "Stay
+// stopped") become one word each, so the line pb prints for them works when typed.
+test("the answers to a parked unit stopped at a gate are words pb human parked takes", () => {
+  const goOnWait = { seq: 2, gate: "G:review", wait: "go-on", reason: "the human answered stop at G:review", question: { question: "Go on?", options: [{ label: "Go on" }, { label: "Stay stopped" }] } };
+
+  assert.deepEqual(parkedAnswers({ kind: "decision" }, ledgerWith({ needsHuman: goOnWait })), ["go-on", "stay-stopped"]);
+});
+
+test("the dialog's choice for a parked unit is the word pb human parked takes", () => {
+  const wait = { kind: "decision", options: ["Go on", "Stay stopped"] };
+
+  assert.equal(replyWord(wait, "Stay stopped"), "stay-stopped");
+  assert.equal(replyWord(wait, "Go on"), "go-on");
+  assert.equal(replyWord({ kind: "publish", options: ["Publish", "Keep it local"] }, "Keep it local"), "keep-local");
+  assert.equal(replyWord({ kind: "decision", options: ["approve"] }, "something else"), null);
+});
+
+// The line a parked unit's question shows names the parked form: pb human approve works only on the open unit.
+test("a parked unit's question that names pb human approve names pb human parked instead", () => {
+  const needsHuman = { gate: "G:publish", question: { question: "The branch was only rebased. To push it, type: !.pairingbuddy/bin/pb human approve G:publish" } };
+
+  const wait = parkedWait({ id: "003-fix", unit: "Fix", kind: "publish" }, ledgerWith({ needsHuman }));
+
+  assert.doesNotMatch(wait.ask, /human approve/);
+  assert.match(wait.ask, /!\.pairingbuddy\/bin\/pb human parked 003-fix publish/);
 });

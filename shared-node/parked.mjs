@@ -9,6 +9,8 @@ import { join } from "node:path";
 import { PUBLISH_GATE, publishApproval } from "./gates.mjs";
 import { answeredQuestions } from "./questions.mjs";
 import { retryLater } from "./auto-route.mjs";
+import { TICK_ANSWER, parkedAnswers, parkedWait } from "./parked-view.mjs";
+import { humanCommand } from "./verbs.mjs";
 
 export const PARKED_DIR = [".pairingbuddy", "parked"];
 const ENTRY = "parked.json";
@@ -171,4 +173,21 @@ export function entryFacts(root, entry, units) {
   }
   if (entry.kind === "human-task") return { ...facts, waiting: first?.human === true };
   return facts;
+}
+
+// The lines the human types to answer a parked unit, each whole as it stands: none while it waits on nobody, none for a
+// [HUMAN] task (they do it and tick its box), and none for a rework, whose words are theirs (/pb-questions takes them).
+export function parkedAnswerLines(root, entry) {
+  const ledger = jsonOr(parkedLedgerPath(root, entry.id), null);
+  if (parkedWait(entry, ledger) === null) return [];
+  return parkedAnswers(entry, ledger).filter((answer) => answer !== TICK_ANSWER && answer !== "rework").map((answer) => humanCommand(root, `parked ${entry.id} ${answer}`));
+}
+
+// The lines that answer the parked units with these ids, for the session to pass on: each unit's name, then its lines one
+// per line, so each pastes as it stands. "" when none of them has a line to type.
+export function parkedAnswerBlock(root, ids) {
+  const groups = ids.map((id) => readEntry(root, id)).filter((entry) => entry !== null).map((entry) => ({ entry, lines: parkedAnswerLines(root, entry) })).filter(({ lines }) => lines.length > 0);
+  if (groups.length === 0) return "";
+  const rework = groups.some(({ entry }) => entry.kind === "publish") ? " (to have a unit waiting to publish reworked, they type what should change in /pb-questions)" : "";
+  return `\nOr the human answers a parked unit by typing one of its lines${rework}:\n${groups.map(({ entry, lines }) => `${entry.unit ?? entry.id}:\n${lines.join("\n")}`).join("\n")}`;
 }
