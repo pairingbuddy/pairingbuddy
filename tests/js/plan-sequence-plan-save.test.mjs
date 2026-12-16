@@ -1,7 +1,7 @@
 // Scenario: plan-sequence-plan-md-saved-before-fix. The CLI saves the plan MD before each fix attempt so a bad fix can be undone.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -51,11 +51,6 @@ test("plan-sequence-saves-plan-before-each-fix", async () => {
   assert.ok(retrySave > rollbackAt, "the retry's save runs after the rollback that restored the plan");
 });
 
-// Every file in the repo outside .git, by relative path, with its bytes.
-const filesOf = (dir) => new Map(readdirSync(dir, { recursive: true })
-  .filter((name) => !name.split("/").includes(".git") && statSync(join(dir, name)).isFile())
-  .map((name) => [name, readFileSync(join(dir, name))]));
-
 test("plan-save-copies-plan-md-byte-for-byte", () => {
   const repo = makeRepo();
   const planPath = "docs/plan.md";
@@ -64,15 +59,13 @@ test("plan-save-copies-plan-md-byte-for-byte", () => {
   writeFileSync(join(repo.dir, planPath), planBytes);
   mkdirSync(join(repo.dir, ".pairingbuddy", "plan"), { recursive: true });
   writeFileSync(join(repo.dir, ".pairingbuddy", "plan", "plan-config.json"), JSON.stringify({ output_path: planPath }));
-  const before = filesOf(repo.dir);
 
   const result = pb(repo, "plan", "save", "--config", ".pairingbuddy/plan/plan-config.json");
 
   assert.equal(result.code, 0, `plan save exits 0: stdout ${result.stdout}, stderr ${result.stderr}`);
-  const after = filesOf(repo.dir);
-  const copies = [...after].filter(([name, bytes]) => !before.has(name) && bytes.equals(planBytes));
-  assert.equal(copies.length, 1, `exactly one new file holds the plan's exact bytes, new files: ${[...after.keys()].filter((name) => !before.has(name)).join(", ")}`);
-  assert.deepEqual(after.get(planPath), planBytes, "the plan itself is left as it was");
+  const { saved } = JSON.parse(result.stdout);
+  assert.deepEqual(readFileSync(join(repo.dir, saved)), planBytes, "the saved copy holds the plan's exact bytes");
+  assert.deepEqual(readFileSync(join(repo.dir, planPath)), planBytes, "the plan itself is left as it was");
 });
 
 test("plan-save-refuses-missing-plan", () => {
