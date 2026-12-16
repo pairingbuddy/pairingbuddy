@@ -16,7 +16,7 @@ import { REFACTOR_CODE_ROLE, REFACTOR_TESTS_ROLE, CheckpointRefused, OwnTestFile
 import { repeatAfterPass, repeatingNode } from "../shared-node/repeat.mjs";
 import { gateFacts } from "../shared-node/gate-facts.mjs";
 import { baselineFailures, excusedByBaseline, judgedRecord, runKey } from "../shared-node/baseline.mjs";
-import { KEEP_LOCAL_LABEL, PUBLISH_LABEL, recordAnswer, GO_ON_WAIT, PUBLISH_GATE, answeredGate, carriedReviewDoubt, findingGist, isHumanApproved, reviewQueuedAtTaskEnd, triageUnfixed, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, changedConfigs, deferredAtGate, finalChecksDoubt, unitQuestionDoubts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, typePassedOn, voidPublish } from "../shared-node/gates.mjs";
+import { KEEP_LOCAL_LABEL, PUBLISH_LABEL, addRedoNote, recordAnswer, GO_ON_WAIT, PUBLISH_GATE, answeredGate, carriedReviewDoubt, findingGist, isHumanApproved, reviewQueuedAtTaskEnd, triageUnfixed, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, changedConfigs, deferredAtGate, finalChecksDoubt, unitQuestionDoubts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, typePassedOn, voidPublish } from "../shared-node/gates.mjs";
 import { isHumanWait, recordWaitAnswer } from "../shared-node/human-waits.mjs";
 import { KINDS, LEDGER_VERSION, UNOWNED, isPublishRun, isRefreshRun, ownerAgeMs, seenRecently, LedgerRefused, LedgerShaMismatch, NoHandEdit, acceptLedger, readLedger, updateLedger, writeLedger } from "../shared-node/ledger.mjs";
 import { GitConfigRefused, baseBranch, defaultBranchOf, gitConfigPath, isBranchProtected, loadGitConfig, protectedBranches, readGitConfig, validateGitConfig } from "../shared-node/gitconf.mjs";
@@ -5310,7 +5310,10 @@ function humanParked(args) {
   // The answer is the question's own choice, by its label: a gate's question, or a wait (the go-on question after the
   // human's stop, a changed test config), which records it as the tap does.
   const label = (ledger.needsHuman.question?.options ?? []).map((option) => option?.label).find((option) => typeof option === "string" && answerWord(option) === choice) ?? choice;
+  const wait = isHumanWait(ledger);
   updateLedger(ledgerPath, (current) => (isHumanWait(current) ? recordWaitAnswer(current, label, { root, gates }) : recordAnswer(current, gate, label, gates)));
+  // The redo's note goes on the parked unit, whose steps read it once it is taken up, not on the unit that builds now.
+  if (!wait && label === "redo") addRedoNote(parkedRootOf(root, id), ledger, gates);
   // An answer that leaves the run unstopped releases a hold pb set too, so the unit is ready for the next boundary.
   if (readLedger(ledgerPath).stop === null) writeEntry(root, id, () => ({ goOn: true }));
   return { ok: true, id, unit: entry.unit, gate, answer: choice };

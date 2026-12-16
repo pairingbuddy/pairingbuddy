@@ -6,15 +6,16 @@ import "./isolated-tmpdir.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { readLedger, writeLedger } from "../../shared-node/ledger.mjs";
-import { entryFacts } from "../../shared-node/parked.mjs";
+import { entryFacts, unparkRun } from "../../shared-node/parked.mjs";
 import { parkedWait } from "../../shared-node/parked-view.mjs";
 import { GATE_OPTIONS, goOnQuestion } from "../../shared-node/gates.mjs";
 import { baseLedger } from "./ledger-fixture.mjs";
 import { builtOnce, makeRepo, pb } from "./cli-repo-fixture.mjs";
+import { recordedAnswer, runTap } from "./tap-fixture.mjs";
 
 const gateQuestion = (gate) => ({ gate, reason: `the human decides at ${gate}`, seq: 1, askedAt: "2026-12-16T10:00:00.000Z", question: { question: "Is that right?", header: "Gate", options: GATE_OPTIONS, multiSelect: false } });
 
@@ -127,4 +128,60 @@ test("pb status --action, with every parked unit waiting on the human, names the
 
   for (const { id } of PARKED) assert.match(action, new RegExp(`human parked ${id} \\S+`), action);
   assert.doesNotMatch(action, /human approve/);
+});
+
+// ---------- a redo, by any path, leaves the same note for the unit it sends back ----------
+
+const guidanceAt = (root) => {
+  const path = join(root, ".pairingbuddy", "human-guidance.json");
+  return existsSync(path) ? JSON.parse(readFileSync(path, "utf8")).guidance : [];
+};
+const parkedRoot = (dir, id) => join(dir, ".pairingbuddy", "parked", id);
+const withoutTime = ({ timestamp: _t, ...rest }) => rest;
+const NO_NOTE = { agent: "intake", context: "redo at G:type", feedback: "The human sent intake back at G:type with no note, after attempt 1. Do not repeat that result." };
+
+// The redo paths that take no words from the human, each returning the guidance the unit it sent back reads next.
+const REDO_PATHS = {
+  "the in-session answer, through the tap": () => {
+    const { repo } = fixture();
+    const ledgerPath = join(repo.dir, ".pairingbuddy", "run", "task", "ledger.json");
+    writeLedger(ledgerPath, { ...readLedger(ledgerPath), stage: { name: "intake", status: "done", runId: "r1", attempt: 1 }, needsHuman: gateQuestion("G:type") });
+    runTap(repo, recordedAnswer(repo, gateQuestion("G:type").question, "redo"));
+    assert.equal(readLedger(ledgerPath).stage.status, "redo");
+    return guidanceAt(repo.dir);
+  },
+  "pb human parked <id> redo, once the unit is taken up": () => {
+    const { repo } = fixture();
+    const said = pb(repo, "human", "parked", "002-t8c", "redo");
+    assert.equal(said.code, 0, `${said.stderr}${said.stdout}`);
+    assert.equal(parkedLedger(repo.dir, "002-t8c").stage.status, "redo");
+    unparkRun(repo.dir, "002-t8c");
+    return guidanceAt(repo.dir);
+  },
+};
+
+for (const [path, sendBack] of Object.entries(REDO_PATHS)) {
+  test(`a redo by ${path} leaves the note the next attempt reads`, () => {
+    assert.deepEqual(sendBack().map(withoutTime), [NO_NOTE]);
+  });
+}
+
+test("pb human parked <id> redo leaves its note on the parked unit, never in the guidance the building unit reads", () => {
+  const { repo } = fixture();
+
+  pb(repo, "human", "parked", "002-t8c", "redo");
+
+  assert.deepEqual(guidanceAt(repo.dir), [], "the open unit's steps would read it");
+  assert.deepEqual(guidanceAt(parkedRoot(repo.dir, "002-t8c")).map(withoutTime), [NO_NOTE]);
+});
+
+test("taking a parked unit up adds its notes after the guidance already there", () => {
+  const { repo } = fixture();
+  const kept = { agent: "all", timestamp: "2026-12-16T09:00:00.000Z", context: "kept", feedback: "keep me", persistent: true };
+  writeFileSync(join(repo.dir, ".pairingbuddy", "human-guidance.json"), JSON.stringify({ guidance: [kept] }));
+  pb(repo, "human", "parked", "002-t8c", "redo");
+
+  unparkRun(repo.dir, "002-t8c");
+
+  assert.deepEqual(guidanceAt(repo.dir).map(withoutTime), [withoutTime(kept), NO_NOTE]);
 });
