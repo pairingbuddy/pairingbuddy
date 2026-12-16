@@ -16,6 +16,7 @@ import { returnFileKey } from "./stages.mjs";
 import { applyRenames } from "./test-renames.mjs";
 import { humanCommand } from "./verbs.mjs";
 import { isKnownConfig } from "./config-known.mjs";
+import { keepConfigSeen } from "./config-seen.mjs";
 
 // A suite runs as a detached job (shared-node/long-job.mjs), so no Bash call's cap bounds it: the limit is what stops a
 // runner that hangs. 540s cut off pb's own ten-minute full suite (T11w, 2026-12-12), and 1800s let a node runner with no
@@ -96,6 +97,8 @@ export function readTestConfig(root, configHash) {
   if (!isKnownConfig(root, "test-config.json", configHash, hashOf(bytes))) {
     throw new ConfigHashChanged(`the config hash changed: ${path} is not the file this run opened with. Stop here and tell the human, who can check the file and type ${humanCommand(root, "accept")}`);
   }
+  // The copy a run read as good, so an ask about a later change can show what changed (shared-node/config-seen.mjs).
+  keepConfigSeen(root, bytes);
   return parsedConfig(path, bytes);
 }
 
@@ -104,6 +107,7 @@ export function validatedConfigHash(root) {
   const path = configPathOf(root);
   const bytes = configBytes(path);
   fullSuitePlans(parsedConfig(path, bytes));
+  keepConfigSeen(root, bytes);
   return hashOf(bytes);
 }
 

@@ -2,7 +2,7 @@
 // counterpart or throws UnitStatusRefused. No I/O. Titles are the test case ids from .pairingbuddy/scenarios.json.
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { keptByMerge, remapCommits } from "../../shared-node/rebase-map.mjs";
+import { UnmatchedCommit, keptByMerge, remapCommits, undoesRebase } from "../../shared-node/rebase-map.mjs";
 import { UnitStatusRefused } from "../../shared-node/unit-status.mjs";
 
 describe("remap-commits-rule", () => {
@@ -151,4 +151,34 @@ test("the refusal for an unmatched commit names the merge pb takes as it is", ()
   const sut = () => remapCommits({ recorded: [{ sha: "lost", patchId: "p1" }], range: [], mergeCommand: "git merge origin/main" });
 
   assert.throws(sut, { message: /git reset --keep ORIG_HEAD[\s\S]*git merge origin\/main[\s\S]*pb unit status/ });
+});
+
+// A rebase that left a recorded commit unmatched (live, 2026-12-16: docs commits whose files auto-merged differently) is
+// undone by pb itself and the base merged in instead, when that is safe: the head before the rebase still holds every
+// recorded commit, the rebase replayed no more commits than that head had (nothing was added after it), HEAD is on the
+// unit's branch and the tree is clean. reset --keep never touches uncommitted work and nothing is pushed.
+describe("undoesRebase", () => {
+  const safe = { before: "orig1", beforeHoldsRecorded: true, beforeOwn: 3, headOwn: 3, onBranch: true, clean: true };
+
+  test("a straight rebase of the unit's commits is undone", () => {
+    assert.equal(undoesRebase(safe), true);
+  });
+
+  test("an unmatched commit is signalled with its sha, so the caller can undo the rebase", () => {
+    const sut = () => remapCommits({ recorded: [{ sha: "docs7", patchId: "p1" }], range: [{ sha: "new1", patchId: "p9" }] });
+
+    assert.throws(sut, (e) => e instanceof UnmatchedCommit && e instanceof UnitStatusRefused && e.sha === "docs7");
+  });
+
+  for (const [why, over] of [
+    ["no head before the rebase is known", { before: null }],
+    ["the head before the rebase lacks a recorded commit", { beforeHoldsRecorded: false }],
+    ["commits were added after the rebase", { headOwn: 4 }],
+    ["HEAD is off the unit's branch", { onBranch: false }],
+    ["the tree is dirty", { clean: false }],
+  ]) {
+    test(`left to the human when ${why}`, () => {
+      assert.equal(undoesRebase({ ...safe, ...over }), false);
+    });
+  }
 });

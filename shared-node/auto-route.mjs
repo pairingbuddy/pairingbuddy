@@ -107,10 +107,13 @@ export function baseHold(run, { way = "rebase" } = {}) {
 }
 
 // How a moved base comes into the unit's branch, the one rule for every take-in pb makes or names: by a merge once the
-// branch was pushed (a rebase would rewrite the history its pull request and others already have) or holds a base merge (a
-// rebase would replay or drop what it brought in); only a branch that is neither is rebased (live, 2026-12-16: a pushed
-// unit was told to run pb unit rebase).
-export const takeInWay = ({ pushed, merged }) => (pushed || merged ? "merge" : "rebase");
+// branch was pushed (a rebase would rewrite the history its pull request and others already have), holds a base merge (a
+// rebase would replay or drop what it brought in), or has any commit of its own (own: commits past its base, recorded or
+// not). Its pull request is squash-merged, so a rebase gains it nothing, and a rebase can leave a recorded commit with no
+// match (live, 2026-12-16: docs commits auto-merged differently and two parked units were refused). Only a branch with
+// nothing of its own is rebased, which just moves it onto the base (live, 2026-12-16: a pushed unit was told to run pb
+// unit rebase).
+export const takeInWay = ({ pushed, merged, own = 0 }) => (pushed || merged || own > 0 ? "merge" : "rebase");
 
 // Whether pb takes the moved base in before the code run's next stage: no commit of the task's own yet, nothing running,
 // a clean tree, and no conflict an earlier merge left marked (they are mended first: conflictRunStep). baseMoved and
@@ -237,6 +240,17 @@ export const AUTO_RETRIES = 2;
 
 // Whether a unit set aside for pb's own failure is taken up again on its own, not yet the human's decision.
 export const retryLater = (entry) => entry.selfFault === true && entry.goOn !== true && (entry.autoRetries ?? 0) < AUTO_RETRIES;
+
+// Whether pb takes a parked unit up again on its own because pb itself changed since the unit stopped or was set aside
+// (entry.pbBuild, the build it parked on, against build, the build now): a fix in pb may be what it waited for, so it is
+// tried once on the new build before the human is asked; parked again, it records the new build, so it is tried once. A
+// gate's question and the human's own stop are theirs whatever pb is.
+export function retryOnNewBuild(entry, ledger, build) {
+  if (entry?.kind !== "decision" || entry.goOn === true || typeof entry.pbBuild !== "string" || typeof build !== "string" || build === entry.pbBuild) return false;
+  if (ledger?.needsHuman) return false;
+  if (ledger?.stop) return ledger.stop.code !== HUMAN_STOPPED;
+  return entry.held === true || entry.selfFault === true;
+}
 
 // The loop guard's limits (shared-node/auto-loop.mjs keeps the marker). pb status --action is read more often than a turn
 // ends, so the same state named by status counts as a loop only past STATUS_LOOP_LIMIT readings in a row. A cycle between

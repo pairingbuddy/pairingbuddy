@@ -6,7 +6,7 @@
 // test run, a checkpoint or a return lands there) or this session's last spawn. The owner's lastSeen alone is not enough: a
 // session blocked in a long Workflow call makes no tool call of its own, so its lastSeen stands still while its agents work,
 // and they write the ledger. STRANDED_MS is pb human adopt's own "seen recently" span, so once the pane says take over, a
-// plain adopt does it.
+// plain adopt does it. Quiet alone never says the session is gone: the gone rule (ownerGone) needs positive evidence too.
 export const STRANDED_MS = 10 * 60_000;
 
 // The gate-like id the stranded stage stands under in needsHuman, as a permission prompt does.
@@ -34,11 +34,32 @@ const lastMoved = (ledger, { ledgerWrittenMs, spawnAt }) => {
   return moved.length > 0 ? Math.max(...moved) : NaN;
 };
 
-export function isStranded(ledger, { now, ledgerWrittenMs, spawnAt, spawnRunning = false }) {
+// The ledger version this rule reads (shared-node/ledger.mjs LEDGER_VERSION; the mod cannot import that file, which uses node:).
+export const KNOWN_LEDGER_VERSION = 1;
+
+// Whether nothing moved the active stage for STRANDED_MS, with no agent of this session still on it.
+function isQuiet(ledger, { now, ledgerWrittenMs, spawnAt, spawnRunning = false }) {
   if (!ledger || ledger.stop || ledger.needsHuman || ledger.stage?.status !== "active" || spawnRunning) return false;
   if (!Number.isFinite(now)) return false;
   const moved = lastMoved(ledger, { ledgerWrittenMs, spawnAt });
   return Number.isFinite(moved) && now - moved > STRANDED_MS;
+}
+
+// The gone rule. Red STOPPED is a strong claim, so it stands only on positive evidence: the ledger is of the version this
+// code reads, its owner is another session named in it, seen at a readable time, and this session knows its own id. The
+// session showing the pane is alive, so a run it owns is never one whose session is gone, also when it saw none of the
+// stage's agents: a mod reload (a pb bump with no restart) empties that memory while the workflow runs on. A missing, old or
+// half-written owner record, or a run just opened or switched (unowned), is no evidence, and nothing is claimed.
+// self: this session's id.
+function ownerGone(ledger, self) {
+  const owner = ledger.owner;
+  if (ledger.v !== KNOWN_LEDGER_VERSION || typeof self !== "string" || self === "") return false;
+  if (!owner || typeof owner !== "object" || typeof owner.sessionId !== "string" || owner.sessionId === "" || owner.sessionId === self) return false;
+  return Number.isFinite(timeOf(owner.lastSeen));
+}
+
+export function isStranded(ledger, seen) {
+  return isQuiet(ledger, seen) && ownerGone(ledger, seen.self);
 }
 
 // The line that takes the run over, through the project's shim (shared-node/verbs.mjs SHIM, written by pb run open). The owner
@@ -49,9 +70,12 @@ export const TAKE_OVER_LINE = "type: !.pairingbuddy/bin/pb human adopt";
 // stands while nothing writes it, so the alert fires once. seen.shim: the shim is there, so the take-over line can name it.
 // pausedAt: the last move, where SPENT's clock stops (glance's pausedAtOf).
 // seen.stageRanHere: this session spawned agents of the active stage, so its workflow, not its session, is what ended.
+// A workflow this session saw start (stageRanHere) and saw end (no agent still running) is evidence of its own, whoever owns
+// the run; the take-over line needs the gone rule's.
 export function withStranded(ledger, seen) {
-  if (!isStranded(ledger, seen)) return ledger;
+  if (!isQuiet(ledger, seen)) return ledger;
   const pausedAt = lastMoved(ledger, seen);
   if (seen.stageRanHere) return { ...ledger, pausedAt, needsHuman: { gate: WORKFLOW_ENDED_GATE, reason: WORKFLOW_ENDED_LINE, seq: ledger.seq, fix: RESTART_LINE } };
+  if (!ownerGone(ledger, seen.self)) return ledger;
   return { ...ledger, pausedAt, needsHuman: { gate: STRANDED_GATE, reason: STRANDED_LINE, seq: ledger.seq, ...(seen.shim ? { fix: TAKE_OVER_LINE } : {}) } };
 }
