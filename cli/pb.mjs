@@ -5733,7 +5733,16 @@ function rollbackArtifactStep(root, key, parts, ledger, none) {
   const restored = parts.stage === "pr-draft" ? remainingDraftBody(root, ledger.stage, key) : null;
   rollbackArtifact(root, key);
   if (restored !== null) writePrBody(root, restored);
+  if (parts.stage === "plan-sequence") restoreSavedPlan(root);
   return none;
+}
+
+// A rejected plan-sequence fix puts the plan MD back to the bytes `pb plan save` kept before the attempt.
+const PLAN_CONFIG_PATH = ".pairingbuddy/plan/plan-config.json";
+
+function restoreSavedPlan(root) {
+  const saved = join(dirname(resolve(root, PLAN_CONFIG_PATH)), PLAN_SAVED_FILE);
+  writeFileSync(resolve(root, planPathOfConfig(PLAN_CONFIG_PATH)), readFileSync(saved));
 }
 
 // The account for a rolled-back artifact: the failed lint for a pr-draft fix, else the course checker's.
