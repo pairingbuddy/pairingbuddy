@@ -1,10 +1,41 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
-// Placeholders for the bounded build and critique iteration of design-build.
+import { runScript } from "./harness.mjs";
 
-test("critique-stops-at-iteration-bound", () => {
-  assert.fail("not implemented: critique-stops-at-iteration-bound");
+// The bounded build and critique iteration of design-build.
+
+const designPath = fileURLToPath(new URL("../../workflows/design-ux.js", import.meta.url));
+const lensesPath = fileURLToPath(new URL("../../contracts/lenses.json", import.meta.url));
+const PLUGIN_ROOT = "/plugins/pairingbuddy";
+const RUNNER = "pairingbuddy:runner";
+const LENS = "pairingbuddy:lens";
+const VISUAL_BUILDER = "pairingbuddy:design-ux-visual-builder";
+const LENSES_PER_ROUND = 6;
+const FINISH_REPLY = JSON.stringify({ ok: true, finished: true, stage: "design-ux", attempt: 1 });
+const pbKeyOf = (opts) => opts.schema.properties.pb_key.enum[0];
+
+test("critique-stops-at-iteration-bound", async () => {
+  const bound = JSON.parse(readFileSync(lensesPath, "utf8")).maxAttempts;
+  const finding = { rule: "R1", severity: "high", kind: "fix-here", claim: "the empty state hides the next step", where: "preview.html:1" };
+  const alwaysFinds = async (prompt, opts) => {
+    const pb_key = pbKeyOf(opts);
+    if (opts.agentType === RUNNER) return { pb_key, cli_exit_code: 0, cli_output: FINISH_REPLY, pb_ran: 1, pb_docs: [JSON.parse(FINISH_REPLY)] };
+    if (opts.agentType === LENS) return { pb_key, findings: [finding], limits: [] };
+    return { pb_key, ambiguity: "", notes: "", commit_subject: "design", files_changed: [] };
+  };
+
+  const { calls } = await runScript(designPath, {
+    args: { attempt: 1, pluginRoot: PLUGIN_ROOT, task: { description: "one look for the dashboard" }, explorations: [{ name: "calm" }] },
+    agent: alwaysFinds,
+  });
+
+  const builds = calls.filter(({ opts }) => opts.agentType === VISUAL_BUILDER).length;
+  const lensCalls = calls.filter(({ opts }) => opts.agentType === LENS).length;
+  assert.equal(builds, bound, "every round still has findings, so the build runs once per round up to the bound and no further");
+  assert.equal(lensCalls, bound * LENSES_PER_ROUND, "the six critique lenses run once per round, up to the bound and no further");
 });
 
 test("critique-stops-early-when-clean", () => {
