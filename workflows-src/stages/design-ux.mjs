@@ -45,7 +45,8 @@ function designPrompt(step, exploration, pbKey) {
 
 // A run that names no explorations builds one exploration called "main".
 const DEFAULT_EXPLORATIONS = [{ name: 'main' }];
-// Each stage of an exploration runs once, so every key and label is round 1.
+// Each stage of an exploration runs once per attempt, so every key is round 1.
+// A label has no attempt slot: its round slot carries the attempt, so a re-run reads as a new round.
 const ROUND = 1;
 
 async function runPipeline(exploration) {
