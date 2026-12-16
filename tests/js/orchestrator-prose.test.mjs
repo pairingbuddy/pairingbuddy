@@ -33,8 +33,9 @@ describe("no-pseudocode-fences", () => {
   test("how-to-execute-no-pseudocode-wording", () => {
     for (const name of ORCHESTRATORS) {
       const text = readFileSync(`${ROOT}skills/${name}/SKILL.md`, "utf8");
-      const section = text.match(HOW_TO_EXECUTE_SECTION)?.[0] ?? "";
+      const section = text.match(HOW_TO_EXECUTE_SECTION)?.[0];
 
+      assert.ok(section?.trim(), `skills/${name}/SKILL.md has no non-empty How to Execute This Workflow section`);
       assert.doesNotMatch(section, PSEUDOCODE_WORDING, `skills/${name}/SKILL.md How to Execute This Workflow still describes Python pseudocode`);
     }
   });
