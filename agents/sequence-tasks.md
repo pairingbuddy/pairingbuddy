@@ -152,6 +152,7 @@ Apply any guidance from prior agents to avoid repeating mistakes or assumptions.
    - Group tasks under TB headings with goal and verification criteria
    - Each task description is self-contained and ready for `/code`
    - Include a Design Decisions section at the top summarizing key decisions from earlier phases
+   - Write a `## Requirements` section in the plan, drawn from `plan-requirements.json`. The `## Requirements` section holds the summary, the requirements, the constraints and the unknowns.
 
 ### Step 3: Human Review
 
