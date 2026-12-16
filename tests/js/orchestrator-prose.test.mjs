@@ -3,10 +3,20 @@
 // Each describe is one scenario.
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+const ROOT = fileURLToPath(new URL("../../", import.meta.url));
+const ORCHESTRATORS = ["coding", "planning", "designing-ux"];
+const PYTHON_FENCE = /^\s*(```|~~~)\s*python/im;
 
 describe("no-pseudocode-fences", () => {
   test("no-python-fence-in-orchestrators", () => {
-    assert.fail("not implemented: skills/coding, planning and designing-ux SKILL.md contain no ```python fence");
+    for (const name of ORCHESTRATORS) {
+      const text = readFileSync(`${ROOT}skills/${name}/SKILL.md`, "utf8");
+
+      assert.doesNotMatch(text, PYTHON_FENCE, `skills/${name}/SKILL.md still has a python fence`);
+    }
   });
 
   test("no-taskcreate-hydration", () => {
