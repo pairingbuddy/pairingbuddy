@@ -84,7 +84,23 @@ test("plan-save-refuses-missing-plan", () => {
 });
 
 test("plan-save-copies-non-default-output-path", () => {
-  assert.fail("placeholder: not implemented");
+  const repo = makeRepo();
+  const planPath = "planning/out/my-plan.md";
+  const planBytes = Buffer.from("# My plan\r\n\r\n- [ ] Task 1: café — naïve\r\n\t\n", "utf8");
+  mkdirSync(join(repo.dir, "planning", "out"), { recursive: true });
+  writeFileSync(join(repo.dir, planPath), planBytes);
+  mkdirSync(join(repo.dir, "docs"), { recursive: true });
+  writeFileSync(join(repo.dir, "docs", "plan.md"), "# decoy plan\n");
+  mkdirSync(join(repo.dir, ".pairingbuddy", "plan"), { recursive: true });
+  writeFileSync(join(repo.dir, ".pairingbuddy", "plan", "plan-config.json"), JSON.stringify({ output_path: planPath }));
+
+  const result = pb(repo, "plan", "save", "--config", ".pairingbuddy/plan/plan-config.json");
+
+  assert.equal(result.code, 0, `plan save exits 0: stdout ${result.stdout}, stderr ${result.stderr}`);
+  const report = JSON.parse(result.stdout);
+  assert.equal(report.plan, planPath, "the report names the non-default plan path");
+  assert.deepEqual(readFileSync(join(repo.dir, report.saved)), planBytes, "the saved copy holds the exact bytes of the plan at output_path, not the decoy");
+  assert.deepEqual(readFileSync(join(repo.dir, planPath)), planBytes, "the plan itself is left as it was");
 });
 
 test("plan-save-refuses-missing-file-at-non-default-output-path", () => {
