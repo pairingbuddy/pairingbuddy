@@ -9,19 +9,22 @@ const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const CODING_SKILL = `${ROOT}skills/coding/SKILL.md`;
 const PLANNING_SKILL = `${ROOT}skills/planning/SKILL.md`;
 // One rule line: when the Workflow tool is absent, stop and tell the human it is required.
-const ABSENT_WORKFLOW_STOP = /^[^\n]*Workflow tool is absent[^\n]*\bstop\b[^\n]*\btell the human\b[^\n]*Workflow tool is required[^\n]*$/im;
+// The rule is one sentence in this order: the condition, then stop, then tell the human, then the tool is required.
+const ABSENT_WORKFLOW_STOP = /If the Workflow tool is absent, stop and tell the human\b[^\n.]*\bthe Workflow tool is required\b/;
+
+function assertStopsWhenWorkflowAbsent(skillPath) {
+  const skill = readFileSync(skillPath, "utf8");
+
+  assert.match(skill, ABSENT_WORKFLOW_STOP, `${skillPath} has no rule that stops and tells the human the Workflow tool is required when it is absent`);
+}
 
 describe("workflow-tool-absent", () => {
   test("coding-absent-workflow-stops", () => {
-    const skill = readFileSync(CODING_SKILL, "utf8");
-
-    assert.match(skill, ABSENT_WORKFLOW_STOP, "skills/coding/SKILL.md has no rule that stops and tells the human the Workflow tool is required when it is absent");
+    assertStopsWhenWorkflowAbsent(CODING_SKILL);
   });
 
   test("planning-absent-workflow-stops", () => {
-    const skill = readFileSync(PLANNING_SKILL, "utf8");
-
-    assert.match(skill, ABSENT_WORKFLOW_STOP, "skills/planning/SKILL.md has no rule that stops and tells the human the Workflow tool is required when it is absent");
+    assertStopsWhenWorkflowAbsent(PLANNING_SKILL);
   });
 
   test("designing-ux-absent-workflow-stops", () => {
