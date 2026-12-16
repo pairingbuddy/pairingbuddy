@@ -37,7 +37,7 @@ test("sequence-tasks-agent-writes-a-type-line-and-asks-when-unsure", () => {
 test("sequence-tasks-agent-writes-a-requirements-section", () => {
   const text = agentText();
 
-  sentencesSaying("the agent writes a `## Requirements` section in the plan", text, /`## Requirements`/, /plan/i, /write/i);
+  sentencesSaying("the agent writes a `## Requirements` section in the plan", text, /\bwrite a `## Requirements` section in the plan\b/i);
   sentencesSaying("the Requirements section is drawn from plan-requirements.json", text, /`## Requirements`/, /plan-requirements\.json/);
   sentencesSaying("the Requirements section holds summary, requirements, constraints and unknowns", text, /`## Requirements`/, /summary/i, /constraints/i, /unknowns/i);
 });
