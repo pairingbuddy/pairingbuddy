@@ -7,7 +7,7 @@ import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { clearRunInputs, publishTask, retaskProblem, runTask, stampedTask, takenTask, taskText } from "../../shared-node/run-task.mjs";
+import { clearRunInputs, publishTask, retaskProblem, retaskedLedger, runEndProblem, runTask, stampedTask, takenTask, taskText, withoutStaleQuestions } from "../../shared-node/run-task.mjs";
 
 const PATH = ".pairingbuddy/task.json";
 
@@ -136,26 +136,149 @@ describe("runTask: every run kind, every way to run open", () => {
 });
 
 // pb run retask: the one way to set a code run's task right once it opened on the wrong one (task.json is never rewritten
-// for it), and only to the unit's pb-named step, while nothing was judged on the old task.
+// for it), and only to the unit's pb-named step, while nothing but intake and G:type judged the old text (live, 2026-12-16:
+// unit #159 parked at G:type with intake done on a stale text, and pb refused the retask with no way out it could run).
 describe("retaskProblem", () => {
   const NAMED = { description: "Mend 2 in fix/port: resolve the conflicts", context: "Keep both" };
-  const run = (over = {}) => ({ kind: "code", task: "Publish T9b", stage: { name: "intake", status: "done" }, stages: [], gates: {}, ...over });
+  const run = (over = {}) => ({ kind: "code", task: "Publish T9b", stage: { name: "intake", status: "done" }, stages: [], gates: {}, commits: [], ...over });
+  const judgedText = run({ stages: [{ name: "intake", status: "done" }], needsHuman: { gate: "G:type", reason: "classifier unsure", seq: 4 } });
 
   test("a code run with nothing judged yet takes the unit's named step, also after pb stage fail ended its first stage", () => {
     assert.equal(retaskProblem({ ledger: run(), named: NAMED }), null);
     assert.equal(retaskProblem({ ledger: run({ stage: { name: "intake", status: "failed" }, stages: [{ name: "intake", status: "failed" }] }), named: NAMED }), null);
   });
 
+  test("intake done and G:type asked or answered judged only the stale text, so the run still takes the named step", () => {
+    assert.equal(retaskProblem({ ledger: judgedText, named: NAMED }), null);
+    assert.equal(retaskProblem({ ledger: { ...judgedText, gates: { "G:type": { passed: true } } }, named: NAMED }), null);
+  });
+
+  test("the named step's own commits (the mend pb committed inside the run) are no work on the stale text", () => {
+    assert.equal(retaskProblem({ ledger: { ...judgedText, commits: ["a974252"] }, named: NAMED, namedCommits: ["a974252"] }), null);
+  });
+
   for (const [why, ledger, named, pattern] of [
     ["no pb-named step", run(), null, /no step pb named/],
     ["a publish run", run({ kind: "publish" }), NAMED, /only a code run/],
     ["a stage running", run({ stage: { name: "intake", status: "active" } }), NAMED, /intake is running[\s\S]*stage fail/],
-    ["a stage done", run({ stages: [{ name: "intake", status: "done" }] }), NAMED, /already judged/],
-    ["a gate answered", run({ gates: { "G:type": { passed: true } } }), NAMED, /already judged/],
+    ["a code stage done", run({ stage: { name: "code-scenarios", status: "done" }, stages: [{ name: "intake", status: "done" }, { name: "code-scenarios", status: "done" }] }), NAMED, /already did work/],
+    ["a code stage failed", run({ stage: { name: "code-tdd", status: "failed" }, stages: [{ name: "intake", status: "done" }, { name: "code-tdd", status: "failed" }] }), NAMED, /already did work/],
+    ["a later gate answered", run({ stages: [{ name: "intake", status: "done" }], gates: { "G:type": { passed: true }, "G:scenarios": { passed: true } } }), NAMED, /already did work/],
+    ["a commit of its own", { ...judgedText, commits: ["b1"] }, NAMED, /already did work/],
+    ["a human's commit", { ...judgedText, commits: ["a974252"], humanCommits: ["a974252"] }, NAMED, /already did work/],
     ["the task already the named one", run({ task: "Mend 2 in fix/port: resolve the conflicts\n\nKeep both" }), NAMED, /already/],
   ]) {
     test(`refused with ${why}`, () => {
-      assert.match(retaskProblem({ ledger, named }), pattern);
+      assert.match(retaskProblem({ ledger, named, namedCommits: why === "a human's commit" ? ["a974252"] : [] }), pattern);
+    });
+  }
+});
+
+// What pb run retask leaves: the named step as the task, the stale intake set to run again, its G:type question and answer
+// gone, and the type unset, so the run restarts at intake on the right text.
+describe("retaskedLedger", () => {
+  const NAMED = { description: "Mend 2 in fix/port: resolve the conflicts", context: "Keep both" };
+  const stale = {
+    kind: "code", task: "Publish T9b", taskType: "new_feature", commits: ["a974252"],
+    stage: { name: "intake", status: "done", runId: "wf-1", attempt: 1, startedAt: "2026-12-16T10:00:00Z" },
+    stages: [{ name: "intake", status: "done" }], gates: { "G:type": { source: "auto", answer: "approve" } },
+    needsHuman: { gate: "G:type", reason: "classifier unsure", seq: 4 },
+  };
+
+  test("the task is the named step and intake runs again, with nothing of the stale judgement left", () => {
+    const after = retaskedLedger(stale, NAMED);
+    assert.equal(after.task, taskText(NAMED));
+    assert.equal(after.taskType, null);
+    assert.deepEqual(after.gates, {});
+    assert.equal(after.needsHuman, null);
+    assert.deepEqual(after.stages, [{ name: "intake", status: "redo" }]);
+    assert.deepEqual(after.stage, { ...stale.stage, status: "redo", runId: null });
+    assert.deepEqual(after.commits, ["a974252"], "the named step's commits stay the run's");
+  });
+
+  test("a run whose intake never finished keeps its stage as it was", () => {
+    const failed = { ...stale, stage: { ...stale.stage, status: "failed" }, stages: [{ name: "intake", status: "failed" }], gates: {}, needsHuman: null, taskType: null };
+    assert.deepEqual(retaskedLedger(failed, NAMED), { ...failed, task: taskText(NAMED) });
+  });
+
+  test("a question at another gate stays asked", () => {
+    const other = { gate: "G:config", reason: "approve the config", seq: 5 };
+    assert.deepEqual(retaskedLedger({ ...stale, needsHuman: other }, NAMED).needsHuman, other);
+  });
+});
+
+// The questions queued on the stale text go with it: only the open ones on that task; an answer stays on the record.
+describe("withoutStaleQuestions", () => {
+  test("drops the open questions asked on the stale task, keeping answered ones and other tasks' questions", () => {
+    const unit = { branch: "fix/port", questions: [
+      { gate: "G:type", task: "Publish T9b", step: "classify", ambiguity: "feature or fix?" },
+      { gate: "guidance", task: "Publish T9b", step: "guidance carried over", ambiguity: "keep?", answer: "yes", answeredBy: "human" },
+      { gate: "G:scenarios", task: "Task 3: Retry", step: "scenarios", ambiguity: "how many?" },
+    ] };
+    assert.deepEqual(withoutStaleQuestions(unit, "Publish T9b\n\nIts tasks: ..."), { ...unit, questions: unit.questions.slice(1) });
+  });
+
+  test("a unit with no question on the stale task is returned as it was", () => {
+    const unit = { branch: "fix/port", questions: [{ gate: "G:type", task: "Other", step: "s", ambiguity: "a" }] };
+    assert.equal(withoutStaleQuestions(unit, "Publish T9b"), unit);
+    assert.equal(withoutStaleQuestions({ branch: "b" }, "Publish T9b").questions, undefined);
+  });
+});
+
+// pb run end: a run ended with no task record and nothing lost; its commits stay on the branch and join the unit.
+describe("runEndProblem", () => {
+  const run = (over = {}) => ({ kind: "code", stage: { name: "code-tdd", status: "done" }, stop: null, ...over });
+
+  test("an idle run of any kind ends", () => {
+    for (const kind of ["code", "publish"]) assert.equal(runEndProblem({ ledger: run({ kind }) }), null);
+  });
+
+  for (const [why, ledger, pattern] of [
+    ["a stage running", run({ stage: { name: "code-tdd", status: "active" } }), /code-tdd is running[\s\S]*stage fail/],
+    ["a stop", run({ stop: { code: "attempt-cap", reason: "the tdd stage ran out of attempts", seq: 9 } }), /stopped[\s\S]*status --action/],
+  ]) {
+    test(`refused with ${why}`, () => {
+      assert.match(runEndProblem({ ledger }), pattern);
+    });
+  }
+});
+
+// Every refusal pb run retask and pb run end give names a line that runs in the state it was given in: a verb that is not
+// itself refused there, never a step that does not exist (live, 2026-12-16: "end it and open a new run" named no verb).
+describe("retask and run end refusals are runnable", () => {
+  const NAMED = { description: "Mend 2 in fix/port: resolve the conflicts" };
+  const RUNNABLE = {
+    "run end": (ledger) => runEndProblem({ ledger }) === null,
+    "run retask": (ledger, named) => retaskProblem({ ledger, named }) === null,
+    "stage fail": (ledger) => ledger.stage?.status === "active",
+    "status --action": () => true,
+    "run open --kind code": () => true,
+  };
+  const named = (text) => Object.keys(RUNNABLE).filter((verb) => text.includes(`pb.mjs ${verb}`));
+  const STATES = [];
+  for (const kind of ["code", "publish"]) {
+    for (const stage of [{ name: "intake", status: "active" }, { name: "intake", status: "done" }, { name: "code-tdd", status: "done" }, { name: "code-tdd", status: "active" }]) {
+      for (const commits of [[], ["c1"]]) {
+        for (const stop of [null, { code: "attempt-cap", reason: "out of attempts", seq: 3 }]) {
+          for (const withNamed of [true, false]) STATES.push({ ledger: { kind, task: "Publish T9b", stage, stages: [{ ...stage }], gates: {}, commits, stop }, named: withNamed ? NAMED : null });
+        }
+      }
+    }
+  }
+
+  for (const { ledger, named: step } of STATES) {
+    const label = `${ledger.kind} run, ${ledger.stage.name} ${ledger.stage.status}, ${ledger.commits.length} commits, ${ledger.stop ? "stopped" : "not stopped"}, ${step ? "a named step" : "no named step"}`;
+    test(label, () => {
+      for (const problem of [retaskProblem({ ledger, named: step }), runEndProblem({ ledger })].filter((x) => x !== null)) {
+        const verbs = named(problem);
+        assert.ok(verbs.length > 0, `names no pb line: ${problem}`);
+        // A line after "pb stage fail first" runs once the stage failed, which also clears a stop.
+        const failed = { ...ledger, stage: { ...ledger.stage, status: "failed" }, stop: null };
+        for (const verb of verbs) {
+          const state = verb !== "stage fail" && verbs.includes("stage fail") ? failed : ledger;
+          assert.ok(RUNNABLE[verb](state, step), `names pb ${verb}, which is refused here: ${problem}`);
+        }
+      }
     });
   }
 });

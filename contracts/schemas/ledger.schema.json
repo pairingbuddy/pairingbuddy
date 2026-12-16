@@ -70,6 +70,29 @@
             "string",
             "null"
           ]
+        },
+        "process": {
+          "description": "The owning session's process, versioned by v; absent in an older record. v1: pid, its start time as ps lstart prints it, and the host.",
+          "type": "object",
+          "required": [
+            "v"
+          ],
+          "properties": {
+            "v": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "pid": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "start": {
+              "type": "string"
+            },
+            "host": {
+              "type": "string"
+            }
+          }
         }
       }
     },
@@ -313,6 +336,19 @@
             "output": {
               "description": "The raw tail of the test run behind the stop, shown only in the report. May be absent.",
               "type": "string"
+            },
+            "failing": {
+              "description": "The tests (or runners) that still fail, whole, for the ask and its page. May be absent.",
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "tried": {
+              "description": "What the build already tried before it stopped, in plain words. May be absent.",
+              "type": "string",
+              "minLength": 1
             }
           }
         }

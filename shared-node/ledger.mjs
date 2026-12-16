@@ -196,7 +196,9 @@ export function validateLedger(ledger) {
     if (!Object.hasOwn(ledger, key)) continue;
     switch (key) {
       case "owner":
-        checkObject(ledger.owner, "owner", { sessionId: [isNullableString, "a string or null"], lastSeen: [isNullableString, "a string or null"] }, errors);
+        // owner.process (shared-node/stranded.mjs OWNER_PROCESS_VERSION) is optional, so an older record still reads; its fields
+        // are the rule's to read, so a later version's record is accepted here too.
+        checkObject(ledger.owner, "owner", { sessionId: [isNullableString, "a string or null"], lastSeen: [isNullableString, "a string or null"], process: [(x) => isObject(x) && Number.isInteger(x.v) && x.v >= 1, "an object with a whole-number version v"] }, errors, { optional: ["process"] });
         break;
       case "plan":
         checkObject(ledger.plan, "plan", { path: [isString, "a string"], title: [isString, "a string"] }, errors);
@@ -219,7 +221,7 @@ export function validateLedger(ledger) {
         checkObject(ledger.spend, "spend", { agents: [isCount, "a non-negative integer"], tokens: [isCount, "a non-negative integer"] }, errors, { closed: false });
         break;
       case "stop":
-        checkNullableObject(ledger.stop, "stop", { reason: [isNonEmptyString, "a non-empty string"], seq: [isCount, "a non-negative integer"], code: [isNonEmptyString, "a non-empty string"], why: [isNonEmptyString, "a non-empty string"], detail: [isNonEmptyString, "a non-empty string"], options: [(x) => Array.isArray(x) && x.every(isNonEmptyString), "an array of non-empty strings"], output: [(x) => typeof x === "string", "a string"] }, errors, { optional: ["why", "detail", "options", "output"] });
+        checkNullableObject(ledger.stop, "stop", { reason: [isNonEmptyString, "a non-empty string"], seq: [isCount, "a non-negative integer"], code: [isNonEmptyString, "a non-empty string"], why: [isNonEmptyString, "a non-empty string"], detail: [isNonEmptyString, "a non-empty string"], options: [(x) => Array.isArray(x) && x.every(isNonEmptyString), "an array of non-empty strings"], output: [(x) => typeof x === "string", "a string"], failing: [(x) => Array.isArray(x) && x.every(isNonEmptyString), "an array of non-empty strings"], tried: [isNonEmptyString, "a non-empty string"] }, errors, { optional: ["why", "detail", "options", "output", "failing", "tried"] });
         break;
       case "needsHuman":
         checkNullableObject(ledger.needsHuman, "needsHuman", { gate: [isNonEmptyString, "a non-empty string"], reason: [isString, "a string"], seq: [isCount, "a non-negative integer"], askedAt: [isTimestamp, "an ISO 8601 timestamp"], shown: [isObject, "an object"], question: [isObject, "an object"], doubts: [isDoubts, "a non-empty array of { step, ambiguity } non-empty strings"], fix: [isNonEmptyString, "a non-empty string"], wait: [isNonEmptyString, "a non-empty string"] }, errors, { optional: ["askedAt", "shown", "question", "doubts", "fix", "wait"] });

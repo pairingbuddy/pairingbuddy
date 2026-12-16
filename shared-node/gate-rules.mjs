@@ -10,6 +10,7 @@ import { KEY_TOKEN, parseKey } from "./keys.mjs";
 import { answeredGate, blockingGate, gatesFor, isGateQuestionCall, pendingQuestion } from "./gates.mjs";
 import { LedgerShaMismatch, ownerAgeMs, readLedger, updateLedger } from "./ledger.mjs";
 import { d17Denial } from "./d17.mjs";
+import { sessionProcess } from "./owner-process.mjs";
 import { readPause } from "./pause.mjs";
 import { commonDirectory, findRepo } from "./git-files.mjs";
 import { checkboxes } from "./plan-boxes.mjs";
@@ -204,8 +205,16 @@ function withOwner(ledger, { agent_id: agentId, session_id: sessionId }) {
   const { owner } = ledger;
   const claims = owner.sessionId === null;
   const refreshes = owner.sessionId === sessionId && isStale(owner.lastSeen);
-  return claims || refreshes ? { ...ledger, owner: { sessionId, lastSeen: new Date().toISOString() } } : ledger;
+  if (!claims && !refreshes) return ledger;
+  // The session's process goes with each claim and refresh (shared-node/stranded.mjs owner.process), so a session resumed
+  // in a new process records the new one at its next refresh. None when this host cannot tell it.
+  const process = hookSessionProcess();
+  return { ...ledger, owner: { sessionId, lastSeen: new Date().toISOString(), ...(process === null ? {} : { process }) } };
 }
+
+// Read once per hook call: withOwner runs again inside the ledger update.
+let sessionProcessRead;
+const hookSessionProcess = () => (sessionProcessRead ??= { value: sessionProcess() }).value;
 
 const withSession = (ledger, payload) => withPolicy(withOwner(ledger, payload), payload);
 

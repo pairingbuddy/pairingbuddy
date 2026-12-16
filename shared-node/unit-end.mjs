@@ -11,7 +11,7 @@ import { CONFLICT_TASKS, PARK, baselineBehind, conflictRoute, mendStep, mendsInR
 import { remainingFiles } from "./checkpoint.mjs";
 import { conflictPublishHold, publishVoidReason } from "./gates.mjs";
 import { unitPlanStep, unitPlanTasks } from "./next-unit.mjs";
-import { answeredQuestions } from "./questions.mjs";
+import { FINAL_CHECK_CRITERION, answeredQuestions } from "./questions.mjs";
 import { limitOf, timedOutText } from "./test-run.mjs";
 import { pbCommand } from "./verbs.mjs";
 
@@ -102,7 +102,7 @@ export function mendTask(unitName, k, { head, failing }) {
     ...(excerpt === "" ? [] : ["", "  **Its output (the end):**", "", excerpt]),
     "",
     "  **Acceptance criteria:**",
-    "  - The full suite passes.",
+    `  - ${FINAL_CHECK_CRITERION}`,
     "",
   ].join("\n");
   return { title, text };
@@ -151,7 +151,7 @@ export function conflictMendTask(unitName, k, merge) {
     "",
     "  **Acceptance criteria:**",
     "  - No conflict marker (<<<<<<<, =======, >>>>>>>) is left in those files.",
-    "  - The full suite passes.",
+    `  - ${FINAL_CHECK_CRITERION}`,
     "",
   ].join("\n");
   return { title, text };
@@ -317,7 +317,7 @@ export function pendingMendMerge(root, unit) {
   return newest;
 }
 
-export const MEND_CONTEXT = "Keep both the unit's change and what the base brought in, leave no marker, and the full suite passes.";
+export const MEND_CONTEXT = `Keep both the unit's change and what the base brought in, and leave no marker. ${FINAL_CHECK_CRITERION}`;
 
 // A unit's pb-named next step with no plan to hold it: the Mend of its pending conflict merge, as a run's task
 // ({ description, context }), or null. A plan unit's Mend is a task in its plan (pb plan next adds it).

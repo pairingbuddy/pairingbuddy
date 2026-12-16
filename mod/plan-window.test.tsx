@@ -44,7 +44,7 @@ test('a 150-task plan draws a window around the next task in at most PLAN_ROWS r
 
   expect(rows.length <= PLAN_ROWS, `the block keeps to ${PLAN_ROWS} rows, got ${rows.length}:\n${rows.join('\n')}`).toBe(true)
   expect(rows[0], 'the first row says what is cut above').toMatch(/^PLAN     … \d+ tasks done above$/)
-  expect(rows, 'the next task keeps its tracer and unit rows').toEqual(expect.arrayContaining(['         T11: Tracer 11', '           T11a Unit', '             ○ Task 101: Do step 101']))
+  expect(rows, 'the next task keeps its tracer and unit rows').toEqual(expect.arrayContaining(['         T11: Tracer 11', '           ○ T11a Unit', '             ○ Task 101: Do step 101']))
   expect(rows.at(-1), 'the last row says what is cut below').toMatch(/^ {9}… \d+ tasks to do below/)
 })
 
@@ -54,7 +54,7 @@ test('above the focus one ellipsis row opens the block, however many units it hi
   expect(rows.slice(0, 4), 'T10a, cut under its tracer, is counted in the one row above, not given a row of its own').toEqual([
     'PLAN     … 95 tasks done above',
     '         T10: Tracer 10',
-    '           T10b Unit',
+    '           ✓ T10b Unit',
     '             ✓ Task 96: Do step 96',
   ])
   expect(rows.filter(row => row.includes('…')).length, 'one cut above and one below').toBe(2)
@@ -94,7 +94,7 @@ test('a unit of 50 tasks is windowed too: its tracer and unit rows stay above a 
   expect(rows.length <= PLAN_ROWS, `the block keeps to ${PLAN_ROWS} rows, got ${rows.length}`).toBe(true)
   expect(rows.slice(0, 3), 'the tracer and unit rows lead, then the cut of the unit\'s done tasks').toEqual([
     'PLAN     T1: Long',
-    '           unit',
+    '           ○ unit',
     expect.stringMatching(/^ {13}… \d+ tasks done$/),
   ])
   expect(rows, 'the next task is in the window').toContain('             ○ Task 31: Step 31')
@@ -120,12 +120,26 @@ const openUnit = (name: string, tracer: string, first: number, last: number) => 
 test('an open unit whose pull request is not opened yet is the focus, not the next unticked task', HEAVY, async ($, on) => {
   const rows = await planBlock($, on, bigPlan(15, 100), { '.pairingbuddy/run/unit.json': openUnit('T3b Unit', 'T3: Tracer 3', 26, 30) })
 
-  expect(rows, `the open unit's title and its last task show:\n${rows.join('\n')}`).toEqual(expect.arrayContaining(['           T3b Unit · pull request not opened yet', '             ✓ Task 30: Do step 30']))
+  expect(rows, `the open unit's title and its last task show:\n${rows.join('\n')}`).toEqual(expect.arrayContaining(['           ○ T3b Unit · pull request not opened yet', '             ✓ Task 30: Do step 30']))
   expect(rows.some(row => row.includes('Task 101')), 'the next unticked task is far below, cut').toBe(false)
 })
 
 test('in a short pane the open unit shows two commit rows, the earlier ones counted, so its tasks still fit', HEAVY, async ($, on) => {
-  const rows = await planBlock($, on, ONE_UNIT, { '.pairingbuddy/run/unit.json': openWithCommits(12) }, 140, 14)
+  const rows = await planBlock($, on, ONE_UNIT, { '.pairingbuddy/run/unit.json': openWithCommits(12) }, 140, 18)
 
   expect(rows.filter(row => /commit/.test(row)), `the latest commit, the rest counted:\n${rows.join('\n')}`).toEqual(['             … 11 earlier commits', '             commit 0000012'])
+})
+
+test('in a pane shorter still the block keeps to its room: the count of earlier commits gives way first, the task stays', HEAVY, async ($, on) => {
+  const rows = await planBlock($, on, ONE_UNIT, { '.pairingbuddy/run/unit.json': openWithCommits(12) }, 140, 14)
+
+  expect(rows, `the block in its room:\n${rows.join('\n')}`).toEqual([
+    'PLAN     T1: Pay',
+    '           ○ unit · open',
+    '             branch feat/pay',
+    '             base main',
+    '             commit 0000012',
+    '             … 1 task done',
+    '             ○ Task 2: Refund',
+  ])
 })

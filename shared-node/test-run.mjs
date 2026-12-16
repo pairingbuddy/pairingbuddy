@@ -16,12 +16,16 @@ import { returnFileKey } from "./stages.mjs";
 import { applyRenames } from "./test-renames.mjs";
 import { humanCommand } from "./verbs.mjs";
 import { isKnownConfig } from "./config-known.mjs";
+import { keepConfigSeen } from "./config-seen.mjs";
 
 // A suite runs as a detached job (shared-node/long-job.mjs), so no Bash call's cap bounds it: the limit is what stops a
 // runner that hangs. 540s cut off pb's own ten-minute full suite (T11w, 2026-12-12), and 1800s let a node runner with no
 // limit hang on broken code for 23 minutes (2026-12-16): a runner slower than this sets timeout_seconds of its own.
 export const DEFAULT_TIMEOUT_SECONDS = 900;
 const MAX_TIMEOUT_MS = 2 ** 31 - 1;
+// How long one new test may take on its own at its RED before it goes back to be a fast unit test (a runner's
+// max_test_seconds). A test that sets up whole repos or runs the CLI end to end is a wiring test, and a build needs few.
+export const DEFAULT_MAX_TEST_SECONDS = 5;
 const DEFAULT_FAILURE_EXIT_CODES = [1];
 const EXCERPT_BYTES = 8192;
 // The tail of a run kept per test: enough for the failure line. The ledger holds two per test, and the main context
@@ -93,6 +97,8 @@ export function readTestConfig(root, configHash) {
   if (!isKnownConfig(root, "test-config.json", configHash, hashOf(bytes))) {
     throw new ConfigHashChanged(`the config hash changed: ${path} is not the file this run opened with. Stop here and tell the human, who can check the file and type ${humanCommand(root, "accept")}`);
   }
+  // The copy a run read as good, so an ask about a later change can show what changed (shared-node/config-seen.mjs).
+  keepConfigSeen(root, bytes);
   return parsedConfig(path, bytes);
 }
 
@@ -101,6 +107,7 @@ export function validatedConfigHash(root) {
   const path = configPathOf(root);
   const bytes = configBytes(path);
   fullSuitePlans(parsedConfig(path, bytes));
+  keepConfigSeen(root, bytes);
   return hashOf(bytes);
 }
 
@@ -122,6 +129,11 @@ function timeoutMs(id, { timeout_seconds: seconds = DEFAULT_TIMEOUT_SECONDS }) {
     throw new TestRunRefused(`runner ${id} needs timeout_seconds to be a positive number of seconds`);
   }
   return seconds * 1000;
+}
+
+function maxTestSeconds(id, { max_test_seconds: seconds = DEFAULT_MAX_TEST_SECONDS }) {
+  if (typeof seconds !== "number" || !(seconds > 0) || !Number.isFinite(seconds)) throw new TestRunRefused(`runner ${id} needs max_test_seconds to be a positive number of seconds`);
+  return seconds;
 }
 
 function selectorTemplate(id, { selector_template: template }) {
@@ -167,7 +179,7 @@ function checkedRunner(config, id) {
   const { run_args: runArgs, test_directory: testDirectory } = runner;
   if (!Array.isArray(runArgs) || !runArgs.every((arg) => typeof arg === "string")) throw new TestRunRefused(`runner ${id} needs run_args to be a list of strings`);
   if (typeof testDirectory !== "string" || testDirectory === "") throw new TestRunRefused(`runner ${id} needs a test_directory`);
-  return { id, command: commandWords(id, runner), runArgs, testDirectory, failureCodes: failureCodes(id, runner), timeoutMs: timeoutMs(id, runner), template: selectorTemplate(id, runner), filesForm: checkedFilesForm(id, runner) };
+  return { id, command: commandWords(id, runner), runArgs, testDirectory, failureCodes: failureCodes(id, runner), timeoutMs: timeoutMs(id, runner), maxTestSeconds: maxTestSeconds(id, runner), template: selectorTemplate(id, runner), filesForm: checkedFilesForm(id, runner) };
 }
 
 // One pass over each word, so a name that holds a field's own spelling stays that name. A row cannot start a word with
@@ -398,6 +410,9 @@ export function selectorAdvice(config) {
   const lines = missing.map((id) => selectorLine(id, config.runners[id]));
   return `${noun} ${missing.join(", ")} ${verb} no selector_template, so pb cannot run one test on its own, and RED and GREEN need that. Add to .pairingbuddy/test-config.json: ${lines.join("; ")}`;
 }
+
+// The seconds one test of the row's runner may take on its own (max_test_seconds).
+export const maxTestSecondsOf = (config, { runner_id: id }) => checkedRunner(config, id).maxTestSeconds;
 
 export const testDirectoryOf = (config, { runner_id: id }) => checkedRunner(config, id).testDirectory;
 

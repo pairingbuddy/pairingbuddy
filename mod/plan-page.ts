@@ -1,7 +1,7 @@
 import type { EngineInterface } from 'claude-code'
 import { renderPlanPage } from '../shared-node/plan-page.mjs'
 import { readCommits, REPORTS_DIR } from './report'
-import { resolveOpenUnit, type View } from './view'
+import type { View } from './view'
 
 // The pane's one note line, as mod state. Repeated on purpose: the kit needs the key spelled as literals in the file that
 // writes it. PANE_NOTE is also written in ./poll and ./report and read as noteAtom in register.tsx; keep the copies in step.
@@ -34,9 +34,10 @@ export function planLine(outcome: PlanOutcome): string {
 export async function openPlan($: EngineInterface, view: View, planPath: string | null, now: number): Promise<PlanOutcome> {
   try {
     if (!view.plan) return { none: true }
-    const open = view.planOpen && resolveOpenUnit(view.plan.units, view.planOpen)
-    const subjects = await commitSubjects($, open ? open.commits ?? [] : [])
-    const html = renderPlanPage({ plan: view.plan, states: view.planStates, open, building: view.planBuilding, publishing: view.planPublishing === true, path: planPath ?? undefined, subjects })
+    // The page reads the pane's own rule (planNow), so it is given what the pane is: the open unit's record as it stands,
+    // its pull request and the parked units waiting on the human.
+    const subjects = await commitSubjects($, view.planOpen?.commits ?? [])
+    const html = renderPlanPage({ plan: view.plan, states: view.planStates, open: view.planOpen, openPr: view.planOpenPr, building: view.planBuilding, publishing: view.planPublishing === true, path: planPath ?? view.planPath, subjects, waiting: view.planWaiting ?? [], cap: view.planCap })
     const path = `${await $.session.root()}/${REPORTS_DIR}/${stampOf(now)}-plan.html`
     try {
       await $.fs.write(path, html)

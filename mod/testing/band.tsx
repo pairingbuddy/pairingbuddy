@@ -108,6 +108,9 @@ export function serveLedger(on: Function, served: Served): void {
 // answer as `open`, a responder given the request; it defaults to a placed pane.
 export const PLACED = () => ({ value: { isPlaced: true } })
 
+// The id the rig's engine answers for this session: not SNAPSHOT_RUNNING's owner, so that run is another session's.
+export const SELF_ID = 's1'
+
 export function engine(on: Function, ledger: unknown = SNAPSHOT_RUNNING, open: (request: any) => unknown = PLACED) {
   const served: Served = { ledger: JSON.stringify(ledger), asked: [] }
   // Serves the document the ledger shows from now on; null is an absent ledger.
@@ -120,6 +123,7 @@ export function engine(on: Function, ledger: unknown = SNAPSHOT_RUNNING, open: (
   }
   const calls = { opened: [] as any[], closed: [] as any[], registered: [] as any[] }
   serveLedger(on, served)
+  on('session.id', () => ({ value: SELF_ID }))
   on('session.start', () => ({ cwd: ROOT }))
   on('agent.spawn', () => ({ model: 'm', agentId: 'a1' }))
   on('session.end', () => ({ sessionId: 's1' }))

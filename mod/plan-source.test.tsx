@@ -46,12 +46,12 @@ test('a publish run, whose ledger names no plan, shows the plan the open unit.js
 
   expect(planRows(await paneLines($)), 'the tree of the plan unit.json names, with Pay\'s branch, base and commit').toEqual([
     'PLAN     Tracer 1: Checkout',
-    '           Pay · writing the pull request',
+    '           ▸ Pay · writing the pull request',
     '             branch feat/pay',
     '             base main',
     '             commit 1111111',
     '             ✓ Task 1: Take payment',
-    '           Receipt · to do',
+    '           ○ Receipt · to do',
     '             based on Pay',
     '             ○ Task 2: Send receipt',
   ])
@@ -71,7 +71,7 @@ const PAY_THEN_HUMAN = [
   '',
 ].join('\n')
 
-test('once the run has ended at a [HUMAN] task, the tree still shows it waiting on a person', HEAVY, async ($, on) => {
+test('once the run has ended at a [HUMAN] task, nothing runs and the tree shows the task waiting for you', HEAVY, async ($, on) => {
   const { rig } = setupPlanReplay(on, PAY_THEN_HUMAN)
   rig.served.set(UNIT_JSON, JSON.stringify(PAY_RECORD))
   await start($)
@@ -80,14 +80,15 @@ test('once the run has ended at a [HUMAN] task, the tree still shows it waiting 
   rig.served.delete(LEDGER_PATH)
   await rig.clock.advance(POLL_MS * 2)
 
-  expect(planRows(await paneLines($)), 'the tree as the plan reads now, with the [HUMAN] task waiting').toEqual([
-    'PLAN     Tracer 1: Checkout',
-    '           Pay · open',
+  expect(planRows(await paneLines($)), 'nothing runs, and pb takes up nothing until the [HUMAN] task is done; the tree as the plan reads now, with that task waiting').toEqual([
+    'PLAN     nothing running',
+    '         Tracer 1: Checkout',
+    '           ○ Pay · open',
     '             branch feat/pay',
     '             base main',
     '             commit 1111111',
     '             ✓ Task 1: Take payment',
-    '             ○ Task 2: [HUMAN] Try a real card · waiting on a person',
+    '             ◆ Task 2: [HUMAN] Try a real card · waits for you',
   ])
 })
 
@@ -113,12 +114,13 @@ test('with no run going and no unit open, the tree is the plan the kept runs nam
   await start($)
   await rig.clock.advance(POLL_MS * 2)
 
-  expect(planRows(await paneLines($)), 'the plan of the last kept run that names one, with both PRs').toEqual([
-    'PLAN     Tracer 1: Checkout',
-    '           Pay · published',
+  expect(planRows(await paneLines($)), 'the plan of the last kept run that names one, with both PRs, nothing running and nothing left').toEqual([
+    'PLAN     nothing running',
+    '         Tracer 1: Checkout',
+    '           ✓ Pay · published',
     '             PR https://github.com/acme/shop/pull/1',
     '             ✓ Task 1: Take payment',
-    '           Receipt · published',
+    '           ✓ Receipt · published',
     '             based on Pay',
     '             PR https://github.com/acme/shop/pull/2',
     '             ✓ Task 2: Send receipt',

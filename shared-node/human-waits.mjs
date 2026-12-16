@@ -1,9 +1,11 @@
 // What a human's answer to a wait outside the gates does to the ledger, for the tap to record: the session asks the
 // question pb stored in needsHuman, and only the human's AskUserQuestion result is taken, so a model never answers it.
 import { ACCEPT_CONFIG, APPROVAL_GATE, CONFIRM_CONFIG, CONFIG_GATE, NOT_NOW, STOP_AT_CONFIG } from "./config-wait.mjs";
-import { GO_ON_LABEL, GO_ON_WAIT, STAY_STOPPED_LABEL, recordApproval } from "./gates.mjs";
+import { GO_ON_LABEL, GO_ON_WAIT, STAY_STOPPED_LABEL, recordAnswer, recordApproval } from "./gates.mjs";
 import { HUMAN_STOPPED } from "./stop-codes.mjs";
 import { validatedConfigHash } from "./test-run.mjs";
+
+const REDO = "redo";
 
 // The wait's time, kept so it stays waiting and never reads as work.
 const keptWait = (ledger, gate, answeredAt) => {
@@ -25,10 +27,15 @@ function answerConfig(ledger, answer, { root, answeredAt }) {
   return { ...answered(ledger, CONFIG_GATE, answeredAt), ...acceptances };
 }
 
+// The ledger with the stop the human's own answer at gate set lifted; any other stop stands.
+const withoutOwnStop = (ledger, gate) => (ledger.gates[gate]?.answer === "stop" ? { ...ledger, stop: null } : ledger);
+
 // Go on approves the gate the human stopped at, as theirs, and lifts their stop; Stay stopped only ends the question.
+// Redo, what typed words answer here (typed-answer.mjs), lifts their stop and sends that gate's step back instead.
 function answerGoOn(ledger, answer, { gates, answeredAt }) {
   const gate = ledger.needsHuman.gate;
   if (answer === STAY_STOPPED_LABEL) return answered(ledger, gate, answeredAt);
+  if (answer === REDO) return recordAnswer(withoutOwnStop(ledger, gate), gate, REDO, gates, {}, answeredAt);
   return recordApproval(ledger, gate, gates, {}, answeredAt, "human");
 }
 
@@ -41,7 +48,7 @@ function answerApproval(ledger, answer, { answeredAt }) {
 const WAITS = {
   [APPROVAL_GATE]: { answers: [CONFIRM_CONFIG, NOT_NOW], answer: answerApproval },
   [CONFIG_GATE]: { answers: [ACCEPT_CONFIG, STOP_AT_CONFIG], answer: answerConfig },
-  [GO_ON_WAIT]: { answers: [GO_ON_LABEL, STAY_STOPPED_LABEL], answer: answerGoOn },
+  [GO_ON_WAIT]: { answers: [GO_ON_LABEL, STAY_STOPPED_LABEL, REDO], answer: answerGoOn },
 };
 
 const waitOf = (ledger) => WAITS[ledger?.needsHuman?.wait ?? ledger?.needsHuman?.gate ?? ""];

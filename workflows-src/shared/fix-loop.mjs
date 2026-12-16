@@ -20,6 +20,7 @@
 //     fix.beforeKey (required in artifact mode): the name under which the fix agent is given the latest kept artifact's path among its inputs; without it the key becomes the string 'undefined'
 //     fix.parse (optional): a CLI command that parses the fixed artifact, run after each fix and before the checker
 //     fix.lint (optional, true for a lint loop): each kept-or-not decision starts with a lone 'pr lint' run after the fix
+//   fix.requiredPaths (optional): input names fix.paths must hold; a fix without one is refused before any agent is spawned
 
 // The lens whose findings are lint failures. pr-draft names its lint findings `${LINT_LENS}-<n>` and lensOfFinding strips the number, so the stage and this loop meet on this name.
 const LINT_LENS = 'lint';
@@ -183,6 +184,13 @@ async function fixLoop(config, survivors, budget = Infinity) {
   // findings are never left untried because an earlier group used the cap (live, 2026-12-08).
   let capped = false;
   const stop = (stopReason, wasCapped = capped) => ({ spawned: spent.count, attempts, failedAttempts, lintMisses, lessons, stopReason, capped: wasCapped, before, keptLenses, final });
+  // A fix that must work from inputs it was not given would work from less than it needs (a redraft with no diff restates
+  // the draft before it): it is refused, and the stage stops on it rather than make that fix.
+  const unnamed = (config.fix.requiredPaths ?? []).filter((name) => typeof config.fix.paths?.[name] !== 'string' || config.fix.paths[name] === '');
+  if (unnamed.length > 0 && survivors.length > 0) {
+    lessons.push(`the fix was refused: its inputs name no ${unnamed.join(', ')}, and it must work from them`);
+    return stop(STEP_STOPS.stepFailed);
+  }
   for (const group of fixGroupsOf(survivors)) {
     const oneTry = capped;
     // The findings this group's next try is given: all of them, then only the one a partial fix missed.

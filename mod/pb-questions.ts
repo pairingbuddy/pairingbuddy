@@ -5,10 +5,11 @@ import { stampOf } from './plan-page'
 import { REPORTS_DIR } from './report'
 import { readParked, type ParkedWait } from './inputs'
 import { dialogHeader, parkedLine, replyWord } from '../shared-node/parked-view.mjs'
+import { forYou, forYouSummary } from '../shared-node/needs-you.mjs'
 
-// /pb-questions: the open unit's questions for you, numbered as pb numbers them. It asks what the person wants to do: answer
-// them one dialog at a time, or see them all on a page first. The mod only reads: an answer is recorded by pb human answer,
-// run as a process, never written here.
+// /pb-questions: the questions for you, one dialog at a time, starting with the first that needs an answer; "/pb-questions
+// see all" opens them all on a page instead. The mod only reads: an answer is recorded by pb human answer or pb human
+// parked, run as a process, never written here.
 const UNIT = '.pairingbuddy/run/unit.json'
 // With no unit open, the questions about the plan.
 const PLAN_QUESTIONS = '.pairingbuddy/run/plan-questions.json'
@@ -46,6 +47,11 @@ const suggested = (question: Question) => (Array.isArray(question.options) ? que
 // The dialog's free-text choice is the engine's own, labelled "Type something", so the how line names it as drawn.
 export const HOW_TO_ANSWER = 'To answer, pick a suggestion or choose "Type something" and write your answer. "Skip this one" leaves it for later; "Stop answering" ends here.'
 
+// A parked unit's how line says what typed words do at its question, by the one rule (shared-node/typed-answer.mjs). An ask
+// about a stop or a hold lists its choices and what each does already (shared-node/ask-evidence.mjs), typed words among them.
+const WALK_HOW = '"Skip this one" leaves it for later; "Stop answering" ends here.'
+export const parkedHow = (wait: ParkedWait) => (wait.choices ? `Choose "Type something" for your own words. ${WALK_HOW}` : `To answer, pick a choice or choose "Type something": ${wait.typed?.does ?? 'write your answer.'} ${WALK_HOW}`)
+
 function dialogText(question: Question): string {
   const where = [taskTitle(question.task), oneLine(question.step)].filter(Boolean).join(' · ')
   const asked = where ? `${where}:\n${String(question.ambiguity ?? '')}` : String(question.ambiguity ?? '')
@@ -75,30 +81,61 @@ async function writeQuestionsPage($: EngineInterface, unit: UnitRecord): Promise
   }
 }
 
-// Answer them now: the open questions one dialog at a time. Stop answering, or Esc, ends the walk at once and leaves
-// the rest open; Skip this one leaves that one open and goes on.
-async function walk($: EngineInterface, unit: UnitRecord): Promise<string> {
+// The open questions a task that ended green probably settled.
+const isSettled = (question: Question) => !isAnswered(question) && (question as { likelySettled?: unknown }).likelySettled === true
+const settledCount = (unit: UnitRecord) => (Array.isArray(unit.questions) ? unit.questions.filter(isSettled).length : 0)
+
+// The walk: the open questions that need an answer, one dialog at a time, the first opening with the count. Stop answering,
+// or Esc, ends the walk at once and leaves the rest open; Skip this one leaves that one open and goes on. The probably
+// settled ones are not walked: one last screen closes them all, or leaves them open. A first dialog that cannot open (a
+// deny, no one to ask) opens the page instead, so it is never read as the person's Esc.
+async function walk($: EngineInterface, unit: UnitRecord, opening: string | null): Promise<string> {
   const questions = Array.isArray(unit.questions) ? unit.questions : []
-  const open = questions.map((question, i) => ({ question, n: i + 1 })).filter(({ question }) => !isAnswered(question))
+  const open = questions.map((question, i) => ({ question, n: i + 1 })).filter(({ question }) => !isAnswered(question) && !isSettled(question))
   let answered = 0
+  let stopped = false
   for (const [i, { question, n }] of open.entries()) {
     let reply: string
     try {
-      reply = await $.ui.ask(dialogText(question), { options: [...suggested(question), SKIP, STOP], header: dialogHeader('Q', i + 1, open.length) })
-    } catch {
+      reply = await $.ui.ask(`${i === 0 && opening ? `${opening}.\n\n` : ''}${dialogText(question)}`, { options: [...suggested(question), SKIP, STOP], header: dialogHeader('Q', i + 1, open.length) })
+    } catch (error) {
+      if (i === 0 && !isDismissal(error)) return dialogFailed($, unit, reasonOf(error))
+      stopped = true
       break
     }
-    if (reply === STOP) break
+    if (reply === STOP) {
+      stopped = true
+      break
+    }
     if (reply === SKIP || reply.trim() === '') continue
     const recorded = await recordAnswer($, n, reply.trim())
     if (!recorded.ok) return `Pairing Buddy: answered ${answered}, then question ${n} was not recorded: ${recorded.why}`
     answered++
   }
-  return `Pairing Buddy: answered ${answered} · ${open.length - answered} still open · /pb-questions to come back`
+  const settled = settledCount(unit)
+  const still = open.length - answered + settled
+  if (stopped || settled === 0) return `Pairing Buddy: answered ${answered} · ${still} still open · /pb-questions to come back`
+  return closeSettledAtEnd($, unit, settled, answered, open.length === 0 ? opening : null)
 }
 
-// The open questions a task that ended green probably settled.
-const settledCount = (unit: UnitRecord) => (Array.isArray(unit.questions) ? unit.questions.filter(q => !isAnswered(q) && (q as { likelySettled?: unknown }).likelySettled === true).length : 0)
+// The last screen: the probably-settled questions, closed with one choice, or left open. Their tasks ended with the full
+// suite passing, so closing them is what pb recommends.
+const LEAVE_OPEN = 'Leave them open'
+async function closeSettledAtEnd($: EngineInterface, unit: UnitRecord, settled: number, answered: number, opening: string | null): Promise<string> {
+  const close = `Close the ${settled} probably settled`
+  const names = (unit.questions ?? []).filter(isSettled).slice(0, 3).map(q => `· ${oneLine(q.ambiguity).slice(0, 100)}`)
+  const more = settled > names.length ? `\n· … and ${settled - names.length} more` : ''
+  const text = `${opening ? `${opening}.\n\n` : ''}${settled === 1 ? '1 question is' : `${settled} questions are`} probably settled: ${settled === 1 ? 'its task' : 'their tasks'} ended with the full suite passing.\n${names.join('\n')}${more}`
+  const still = `${answered > 0 ? `answered ${answered} · ` : ''}${settled} probably settled still open · /pb-questions to come back`
+  let choice: string
+  try {
+    choice = await $.ui.ask(text, { options: [`${close} (recommended)`, LEAVE_OPEN], header: 'Settled' })
+  } catch {
+    return `Pairing Buddy: ${still}`
+  }
+  if (choice !== `${close} (recommended)`) return `Pairing Buddy: ${still}`
+  return closeAllSettled($)
+}
 
 // Closes every probably-settled question through pb human answer settled, the one writer of answers.
 async function closeAllSettled($: EngineInterface): Promise<string> {
@@ -112,23 +149,18 @@ async function closeAllSettled($: EngineInterface): Promise<string> {
   }
 }
 
-// The menu's two choices: answer the open questions now, one dialog each, or see them all on the page first.
-const ANSWER_NOW = 'Answer them now'
-const SEE_FIRST = 'See them all first'
-
 // Only questions the unit lists count: a question that is no more than a count could be neither shown nor answered.
 const openCount = (unit: UnitRecord) => (Array.isArray(unit.questions) ? unit.questions.filter(q => !isAnswered(q)).length : 0)
 
-// Words after the command pick the menu's choice: "answer now" walks the questions, "see all" opens the page.
-const SAYS_ANSWER = /\banswer/i
+// Words after the command that say to see them all open the page instead of the walk.
 const SAYS_SEE = /\b(see|show|all|page|list)\b/i
 
 // Records the person's answer to a parked unit through pb human parked, the one writer of those answers. A listed choice
-// is its word (replyWord: "Stay stopped" is stay-stopped); typed words for a unit waiting to publish are what to rework.
+// is its word (replyWord: "Stay stopped" is stay-stopped); typed words go with the answer they land as there (wait.typed:
+// rework for a unit waiting to publish, a redo at a gate's question), so they are never refused.
 async function recordParked($: EngineInterface, wait: ParkedWait, reply: string): Promise<Recorded> {
   const word = replyWord(wait, reply) as string | null
-  const argv = word !== null ? [word] : wait.kind === 'publish' ? ['rework', reply] : null
-  if (argv === null) return { ok: false, why: `"${reply}" is none of the choices for ${wait.unit}` }
+  const argv = word !== null ? [word] : [wait.typed?.word ?? 'rework', reply]
   try {
     const ran = await $.process.run(['node', `${$.plugin.root}/cli/pb.mjs`, 'human', 'parked', wait.id, ...argv], { cwd: await $.session.root() })
     return ran.exitCode === 0 ? { ok: true } : { ok: false, why: oneLine(ran.stderr).replace(/^pb:\s*/, '') }
@@ -139,13 +171,18 @@ async function recordParked($: EngineInterface, wait: ParkedWait, reply: string)
 
 // The parked units first: each waited while the work went on, so each is asked on its own, oldest first. Returns the line
 // to end on when the walk stopped there, else null to go on to the unit's questions.
-async function walkParked($: EngineInterface, parked: ParkedWait[]): Promise<{ answered: number; stopped: string | null }> {
+// opening: the count the first dialog opens with, as the pane's FOR YOU row says it.
+async function walkParked($: EngineInterface, parked: ParkedWait[], opening: string): Promise<{ answered: number; stopped: string | null }> {
   let answered = 0
+  let first = true
   for (const [i, wait] of parked.entries()) {
-    if (wait.options.length === 0) continue
+    // A unit that waits on a [HUMAN] task is the person's to do, not to answer here.
+    if (wait.options.length === 0 && wait.typed === undefined) continue
+    const lead = first ? `${opening}.\n\n` : ''
+    first = false
     let reply: string
     try {
-      reply = await $.ui.ask(`${wait.ask}\n\n${HOW_TO_ANSWER}`, { options: [...wait.options, SKIP, STOP].slice(0, 4), header: dialogHeader('Parked', i + 1, parked.length) })
+      reply = await $.ui.ask(`${lead}${wait.ask}\n\n${parkedHow(wait)}`, { options: [...wait.options, SKIP, STOP].slice(0, 4), header: dialogHeader('Parked', i + 1, parked.length) })
     } catch {
       return { answered, stopped: `Pairing Buddy: ${answered} parked ${answered === 1 ? 'unit' : 'units'} answered · /pb-questions to come back` }
     }
@@ -160,11 +197,27 @@ async function walkParked($: EngineInterface, parked: ParkedWait[]): Promise<{ a
 
 // /pb-questions: it asks what the person wants to do with the questions for them, then does it; words after it pick that.
 // The parked units waiting on them come first.
+// Its opening line splits what waits as the pane's FOR YOU row and the band count it (shared-node/needs-you.mjs forYou), so
+// the numbers agree: what needs an answer, and what is probably settled.
+const summaryOf = (unit: UnitRecord | null, parked: ParkedWait[]) => forYouSummary(forYou({ questions: unit?.questions ?? [], parked })) as string
+
+// /pb-questions goes straight to the first question that needs an answer: no menu in front (live, 2026-12-16: "Answer them
+// now / See them all first" read as a question about questions). The parked units come first, the one whose answer
+// unblocks most work first (readParked), then the unit's questions; the first dialog opens with the count.
+const isAskable = (wait: ParkedWait) => wait.options.length > 0 || wait.typed !== undefined
+
 export async function runQuestions($: EngineInterface, args = ''): Promise<string> {
   const parked = await readParked($)
-  if (parked.some(wait => wait.options.length > 0)) {
-    const { answered, stopped } = await walkParked($, parked)
+  const unitFirst = await unitRecord($)
+  if (unitFirst !== null && openCount(unitFirst) > 0 && SAYS_SEE.test(args)) {
+    const count = openCount(unitFirst)
+    return seePage($, unitFirst, `${count} ${count === 1 ? 'question' : 'questions'} for you`)
+  }
+  let walkedParked = false
+  if (parked.some(isAskable)) {
+    const { answered, stopped } = await walkParked($, parked, summaryOf(unitFirst, parked))
     if (stopped !== null) return stopped
+    walkedParked = true
     const unit = await unitRecord($)
     const after = `Pairing Buddy: ${answered} parked ${answered === 1 ? 'unit' : 'units'} answered · pb takes them up at the next task boundary`
     if (unit === null || openCount(unit) === 0) return after
@@ -173,24 +226,8 @@ export async function runQuestions($: EngineInterface, args = ''): Promise<strin
   // Parked units that wait on the human for something only they do (a [HUMAN] task) are named, with nothing else to ask.
   if (parked.length > 0 && (unit === null || openCount(unit) === 0)) return `Pairing Buddy: ${parkedLine(parked)}`
   if (unit === null) return 'Pairing Buddy: no unit is open, so there are no questions for you'
-  const count = openCount(unit)
-  if (count === 0) return answeredOnly($, unit)
-  if (SAYS_ANSWER.test(args)) return walk($, unit)
-  if (SAYS_SEE.test(args)) return seePage($, unit, `${count} ${count === 1 ? 'question' : 'questions'} for you`)
-  const closed = `Pairing Buddy: closed. Your ${count} ${count === 1 ? 'question is' : 'questions are'} still open · /pb-questions to come back`
-  const settled = settledCount(unit)
-  const closeSettled = `Close the ${settled} probably settled`
-  const why = settled > 0 ? ` ${settled} of them came from tasks that ended with the full suite passing, so they are probably settled.` : ''
-  let choice: string
-  try {
-    choice = await $.ui.ask(`${count} ${count === 1 ? 'question' : 'questions'} for you.${why} Answer them now (one at a time, stop whenever you like), or see them all first on a page?`, { options: [ANSWER_NOW, SEE_FIRST, ...(settled > 0 ? [closeSettled] : [])], header: 'Questions' })
-  } catch (error) {
-    return isDismissal(error) ? closed : dialogFailed($, unit, reasonOf(error))
-  }
-  if (settled > 0 && choice === closeSettled) return closeAllSettled($)
-  if (choice === ANSWER_NOW) return walk($, unit)
-  if (choice === SEE_FIRST) return seePage($, unit, `${count} ${count === 1 ? 'question' : 'questions'} for you`)
-  return closed
+  if (openCount(unit) === 0) return answeredOnly($, unit)
+  return walk($, unit, walkedParked ? null : summaryOf(unit, []))
 }
 
 // No question open: nothing to ask when none was ever answered either; otherwise the choice to look back at the answers.
@@ -204,7 +241,7 @@ async function answeredOnly($: EngineInterface, unit: UnitRecord): Promise<strin
   } catch {
     return 'Pairing Buddy: closed'
   }
-  if (choice !== SEE_ANSWERED) return 'Pairing Buddy: closed'
+  if (choice !== SEE_ANSWERED && !SAYS_SEE.test(choice)) return 'Pairing Buddy: closed'
   return seePage($, unit, `${answered} ${answered === 1 ? 'question' : 'questions'} you answered`, '')
 }
 
