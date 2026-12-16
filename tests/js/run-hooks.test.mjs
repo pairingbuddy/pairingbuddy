@@ -574,6 +574,14 @@ function sessionStart(cwd, source, sessionId = newSession(), env = A_HUMAN) {
 }
 
 describe("SessionStart hook", () => {
+  for (const source of ["startup", "compact"]) {
+    test(`under Solo on ${source} it carries the Solo additions`, () => {
+      const context = sessionStart(makeDir(), source, newSession(), { PAIRINGBUDDY_SOLO: "true" });
+      assert.match(context, /SOLO_BUDDY_REPORT\.md after each task/);
+      assert.match(context, /Stay strictly focused on the current task/);
+    });
+  }
+
   for (const source of ["startup", "resume", "clear"]) {
     test(`reports open run state on ${source}`, () => {
       const { dir } = makeRun({ stop: STOP });

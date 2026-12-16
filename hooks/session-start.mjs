@@ -36,7 +36,9 @@ if (isSoloMode) {
     "SOLO MODE ACTIVE: You are running as Solo Buddy in autonomous execution mode.",
     "You MUST use /pairingbuddy:code to execute the plan. Do not respond conversationally.",
     "Follow all skills, contracts, and workflows exactly. No exceptions.",
-    "The human operator WILL review all code when this session ends.",
+    "Stay strictly focused on the current task. Do not add unrequested features.",
+    "Update .pairingbuddy/SOLO_BUDDY_REPORT.md after each task.",
+    "The human operator WILL review all code when this session ends. No shortcuts, no sloppiness, no skipping quality steps because nobody is watching. Someone IS watching.",
     "</EXTREMELY_IMPORTANT>"
   );
 }
