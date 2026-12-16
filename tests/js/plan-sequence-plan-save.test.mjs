@@ -104,5 +104,18 @@ test("plan-save-copies-non-default-output-path", () => {
 });
 
 test("plan-save-refuses-missing-file-at-non-default-output-path", () => {
-  assert.fail("placeholder: not implemented");
+  const repo = makeRepo();
+  const planPath = "planning/out/my-plan.md";
+  const configDir = join(repo.dir, ".pairingbuddy", "plan");
+  mkdirSync(join(repo.dir, "docs"), { recursive: true });
+  writeFileSync(join(repo.dir, "docs", "plan.md"), "# decoy plan\n");
+  mkdirSync(configDir, { recursive: true });
+  writeFileSync(join(configDir, "plan-config.json"), JSON.stringify({ output_path: planPath }));
+
+  const result = pb(repo, "plan", "save", "--config", ".pairingbuddy/plan/plan-config.json");
+
+  assert.equal(result.code, 1, `plan save refuses despite the decoy at docs/plan.md: stdout ${result.stdout}, stderr ${result.stderr}`);
+  assert.ok(result.stderr.includes(planPath), `the refusal names the missing non-default plan: ${result.stderr}`);
+  assert.ok(!result.stderr.includes("unexpected failure"), `the refusal is a clear message, not a crash: ${result.stderr}`);
+  assert.deepEqual(readdirSync(configDir), ["plan-config.json"], "no copy is written beside the config");
 });
