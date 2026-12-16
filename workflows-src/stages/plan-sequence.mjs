@@ -20,8 +20,10 @@ const paths = {
   plan_config: '.pairingbuddy/plan/plan-config.json',
 };
 
-const pbKey = buildKey({ stage, role, item: null, round: 1, attempt: args.attempt });
-const label = buildLabel({ stage, phase: null, role, item: null, round: 1 });
+const FIRST_ROUND = 1;
+
+const pbKey = buildKey({ stage, role, item: null, round: FIRST_ROUND, attempt: args.attempt });
+const label = buildLabel({ stage, phase: null, role, item: null, round: FIRST_ROUND });
 
 const prompt = [
   'Sequence the tasks of the task below. The paths are your inputs.',
