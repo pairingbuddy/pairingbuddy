@@ -1,9 +1,59 @@
 // Scenario: plan-sequence-attempt-cap-set-aside. Past the attempt cap the auto route sets the work aside with a note and never stops the run.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
 
-test("cap-reached-sets-findings-aside-with-note", () => {
-  assert.fail("not implemented: when every fix is rejected up to the cap of 5, the stage returns with the findings left as is, a capped reason naming the cap, and a rollback note per attempt");
+import { runScript } from "./harness.mjs";
+
+const STAGE = fileURLToPath(new URL("../../workflows/plan-sequence.js", import.meta.url));
+const ARGS = { attempt: 1, pluginRoot: "/plugins/pairingbuddy", task: { description: "plan a feature" } };
+const MAX_ATTEMPTS = 5;
+const GOOD_REPORT = { ok: true, plan: "docs/plan.md", units: [] };
+const PARSED = { cli_exit_code: 0, cli_output: JSON.stringify(GOOD_REPORT), pb_ran: 1, pb_docs: [GOOD_REPORT] };
+const FINDING = { rule: "a rule", severity: "medium", kind: "fix-here", claim: "task 3 depends on task 5", where: "task 3" };
+
+const promptKey = (prompt) => /^Return pb_key exactly as: (.+)$/m.exec(prompt)?.[1] ?? "k";
+
+// The rollback relay: each rollback prints a note and counts the failed attempts, as pb does.
+const rollbackDoc = (n) => ({ ok: true, key: "k", note: `rollback note ${n}`, failedAttempts: n, maxAttempts: MAX_ATTEMPTS, capped: n >= MAX_ATTEMPTS, stopped: false });
+
+// Only the ordering lens finds something; the refuter lets it stand and the course checker rejects every fix.
+const everyFixRejected = () => {
+  let rollbacks = 0;
+  return async (prompt, { agentType }) => {
+    const pbKey = promptKey(prompt);
+    if (agentType === "pairingbuddy:lens") {
+      const lens = JSON.parse(/<lens>\n(.*)\n<\/lens>/.exec(prompt)[1]);
+      return { pb_key: pbKey, ambiguity: null, findings: lens === "ordering" ? [FINDING] : [] };
+    }
+    if (agentType === "pairingbuddy:refuter") return { pb_key: pbKey, finding_id: /^Finding id: (.+)$/m.exec(prompt)[1], verdict: "survives", reason: "it stands", ambiguity: null, not_checked: null };
+    if (agentType === "pairingbuddy:course-checker") return { pb_key: pbKey, finding_id: "ordering-1", verdict: "wrong-direction", mistake: "wrong-direction", what_went_wrong: "it reorders the wrong tasks" };
+    if (agentType === "pairingbuddy:runner") {
+      if (prompt.includes("rollback --artifact")) {
+        rollbacks += 1;
+        const doc = rollbackDoc(rollbacks);
+        return { cli_exit_code: 0, cli_output: JSON.stringify(doc), pb_ran: 1, pb_docs: [doc] };
+      }
+      return prompt.includes("plan check") ? PARSED : { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true }) };
+    }
+    return {};
+  };
+};
+
+test("cap-reached-sets-findings-aside-with-note", async () => {
+  const { calls, result } = await runScript(STAGE, { args: ARGS, agent: everyFixRejected() });
+
+  const fixCalls = calls.filter(({ prompt, opts }) => opts.agentType === "pairingbuddy:sequence-tasks" && promptKey(prompt).includes(".fix."));
+  const rollbacks = calls.filter(({ prompt, opts }) => opts.agentType === "pairingbuddy:runner" && prompt.includes("rollback --artifact"));
+  assert.equal(result.lensAttack.capped, true, "the loop ends capped once every fix up to the cap is rejected");
+  assert.equal(rollbacks.length, MAX_ATTEMPTS, "one rollback per attempt up to the cap");
+  assert.equal(fixCalls.length, MAX_ATTEMPTS, "no sixth fix attempt");
+  assert.deepEqual(
+    result.lensAttack.lessons,
+    [1, 2, 3, 4, 5].map((n) => `rollback note ${n}`),
+    "the stage carries the rollback note of every attempt"
+  );
+  assert.deepEqual(result.review.findings.map(({ outcome }) => outcome), ["left as is"], "the finding is left as is, set aside");
 });
 
 test("cap-reached-never-stops-run", () => {
