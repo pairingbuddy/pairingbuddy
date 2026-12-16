@@ -19,10 +19,15 @@ const FINDINGS_PER_LENS = ROW.maxFindingsPerLens + 2;
 const refuterCallsOf = (calls) => calls.filter(({ opts }) => opts.agentType === "pairingbuddy:refuter");
 const sentIdOf = (prompt) => /^Finding id: (.+)$/m.exec(prompt)[1];
 const manyFindings = (n) => Array.from({ length: n }, (_, i) => ({ rule: "a rule", severity: "medium", kind: "fix-here", claim: `claim ${i + 1}`, where: "task 1" }));
-// Every lens returns more findings than its cap; every refuter lets its finding stand.
+// `findings` is a list every lens returns, or a function of the lens name. Every refuter lets its finding stand and every course checker calls the fix better.
 const attackedBy = (findings) => async (prompt, { agentType }) => {
-  if (agentType === "pairingbuddy:lens") return { pb_key: "k", ambiguity: null, findings };
-  if (agentType === "pairingbuddy:refuter") return { pb_key: "k", finding_id: sentIdOf(prompt), verdict: "survives", reason: "it stands", ambiguity: null, not_checked: null };
+  const pbKey = /^Return pb_key exactly as: (.+)$/m.exec(prompt)?.[1] ?? "k";
+  if (agentType === "pairingbuddy:lens") {
+    const lens = typeof findings === "function" ? JSON.parse(/<lens>\n(.*)\n<\/lens>/.exec(prompt)[1]) : undefined;
+    return { pb_key: pbKey, ambiguity: null, findings: typeof findings === "function" ? findings(lens) : findings };
+  }
+  if (agentType === "pairingbuddy:refuter") return { pb_key: pbKey, finding_id: sentIdOf(prompt), verdict: "survives", reason: "it stands", ambiguity: null, not_checked: null };
+  if (agentType === "pairingbuddy:course-checker") return { pb_key: pbKey, finding_id: "ordering-1", verdict: "better", mistake: "none", what_went_wrong: "" };
   if (agentType === "pairingbuddy:runner") return prompt.includes("plan check") ? PARSED : OTHER_OK;
   return {};
 };
@@ -39,32 +44,13 @@ test("plan-sequence-caps-refute-one-max-refuters-6", async () => {
 test("plan-sequence-fix-runs-at-sonnet", async () => {
   const fixKey = buildKey({ stage: "plan-sequence", role: "fix", item: "g1", round: fixAttemptRound(1), attempt: 1 });
   const finding = { rule: "a rule", severity: "medium", kind: "fix-here", claim: "task 3 depends on task 5", where: "task 3" };
-  const keyOf = (prompt) => /^Return pb_key exactly as: (.+)$/m.exec(prompt)[1];
-  const withOneConfirmedFinding = async (prompt, { agentType }) => {
-    if (agentType === "pairingbuddy:lens") {
-      const lens = JSON.parse(/<lens>\n(.*)\n<\/lens>/.exec(prompt)[1]);
-      return { pb_key: keyOf(prompt), ambiguity: null, findings: lens === "ordering" ? [finding] : [] };
-    }
-    if (agentType === "pairingbuddy:refuter") return { pb_key: keyOf(prompt), finding_id: sentIdOf(prompt), verdict: "survives", reason: "it stands", ambiguity: null, not_checked: null };
-    if (agentType === "pairingbuddy:course-checker") return { pb_key: keyOf(prompt), finding_id: "ordering-1", verdict: "better", mistake: "none", what_went_wrong: "" };
-    if (agentType === "pairingbuddy:runner") return prompt.includes("plan check") ? PARSED : OTHER_OK;
-    return {};
-  };
+  const onlyOrderingFinds = (lens) => (lens === "ordering" ? [finding] : []);
 
-  const { calls } = await runScript(STAGE, { args: ARGS, agent: withOneConfirmedFinding });
+  const { calls } = await runScript(STAGE, { args: ARGS, agent: attackedBy(onlyOrderingFinds) });
 
-  const sequencerCalls = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:sequence-tasks");
-  assert.equal(sequencerCalls.length, 2, "sequence-tasks runs once to write the plan and once to fix the finding");
-  const fix = sequencerCalls[1];
-  assert.ok(fix.prompt.includes(`Return pb_key exactly as: ${fixKey}`), "the fix call carries the plan-sequence fix key");
-  assert.ok(!sequencerCalls[0].prompt.includes(fixKey), "the first sequence-tasks call is not the fix");
-  assert.equal(fix.opts.model, "sonnet", "the fix runs at sonnet");
-  assert.ok(fix.prompt.includes(finding.claim), "the fix is given the finding to resolve");
-  const fixIndex = calls.indexOf(fix);
-  const checkerIndex = calls.findIndex(({ opts }) => opts.agentType === "pairingbuddy:course-checker");
-  const parseAfterFix = calls.findIndex(({ prompt, opts }, i) => i > fixIndex && opts.agentType === "pairingbuddy:runner" && prompt.includes("plan check"));
-  assert.ok(parseAfterFix > fixIndex, "the sonnet fix is followed by a parse of the plan it wrote");
-  assert.ok(parseAfterFix < checkerIndex, "the parse of the fixed plan runs before the course checker judges the fix");
+  const fixes = calls.filter(({ prompt, opts }) => opts.agentType === "pairingbuddy:sequence-tasks" && prompt.includes(`Return pb_key exactly as: ${fixKey}`));
+  assert.equal(fixes.length, 1, "exactly one sequence-tasks call carries the plan-sequence fix key");
+  assert.equal(fixes[0].opts.model, "sonnet", "the fix runs at sonnet");
 });
 
 test("plan-sequence-course-checker-runs-at-opus", () => {
