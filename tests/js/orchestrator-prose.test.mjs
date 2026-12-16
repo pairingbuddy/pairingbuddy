@@ -8,16 +8,16 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const ORCHESTRATORS = ["coding", "planning", "designing-ux"];
-const PYTHON_FENCE = /^\s*(```|~~~)\s*python/im;
+const PYTHON_FENCE = /^[ \t]*(```|~~~)[ \t]*python\b/im;
 
 describe("no-pseudocode-fences", () => {
-  test("no-python-fence-in-orchestrators", () => {
-    for (const name of ORCHESTRATORS) {
+  for (const name of ORCHESTRATORS) {
+    test(`no-python-fence-in-${name}`, () => {
       const text = readFileSync(`${ROOT}skills/${name}/SKILL.md`, "utf8");
 
       assert.doesNotMatch(text, PYTHON_FENCE, `skills/${name}/SKILL.md still has a python fence`);
-    }
-  });
+    });
+  }
 
   test("no-taskcreate-hydration", () => {
     assert.fail("not implemented: no orchestrator skill mentions TaskCreate or task hydration");
