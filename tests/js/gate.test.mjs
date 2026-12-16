@@ -1187,9 +1187,9 @@ const writeCall = (cwd, filePath, content = "x\n") => fileCall(cwd, "Write", { f
 const editCall = (cwd, filePath, oldString = "old", newString = "new", extra = {}) =>
   fileCall(cwd, "Edit", { file_path: filePath, old_string: oldString, new_string: newString, replace_all: false, ...extra });
 
-function asSubagent(payload) {
+function asSubagent(payload, agentType) {
   const { agent_id, agent_type } = fixture("pretooluse-workflow-agent-bash.json");
-  return { ...payload, agent_id, agent_type };
+  return { ...payload, agent_id, agent_type: agentType ?? agent_type };
 }
 
 function assertDeniedNaming(result, pattern) {
@@ -1442,15 +1442,15 @@ const PLAN = "docs/plans/plan.md";
 const PLAN_TEXT = "# Plan\n\n- [ ] Task 1\n\n  Some notes.\n\n- [x] Task 2\n\n  - [ ] Sub step\n";
 const CHECKBOX_PATTERN = /checkbox/;
 
-function planLedger(path = PLAN) {
-  return { ...makeLedger(), plan: { path, title: "Plan" } };
+function planLedger(path = PLAN, ledgerOver = {}) {
+  return { ...makeLedger(ledgerOver), plan: { path, title: "Plan" } };
 }
 
-async function withPlanRepo(fn, planPath = () => PLAN) {
+async function withPlanRepo(fn, planPath = () => PLAN, ledgerOver = {}) {
   const repo = makeRepo({ ledger: null });
   try {
     mkdirSync(dirname(repo.ledgerPath), { recursive: true });
-    writeLedger(repo.ledgerPath, planLedger(planPath(repo.dir)));
+    writeLedger(repo.ledgerPath, planLedger(planPath(repo.dir), ledgerOver));
     touch(repo.dir, PLAN, PLAN_TEXT);
     await fn(repo);
   } finally {
@@ -1616,12 +1616,16 @@ test("a subagent's Edit of a Requirements section in the plan is denied during a
   }));
 
 test("sequence-tasks' Write of the plan outside plan-sequence is denied during a run", () =>
-  withPlanRepo((repo) => {
-    const content = PLAN_TEXT.replace("Some notes.", "Other notes.");
-    const sequenceTasks = { ...writeCall(repo.dir, PLAN, content), agent_id: "a1", agent_type: "pairingbuddy:sequence-tasks" };
+  withPlanRepo(
+    (repo) => {
+      const content = PLAN_TEXT.replace("Some notes.", "Other notes.");
+      const sequenceTasks = asSubagent(writeCall(repo.dir, PLAN, content), "pairingbuddy:sequence-tasks");
 
-    return assertDeniedNamingWithoutWrite(repo, sequenceTasks, /plan-sequence/);
-  }));
+      return assertDeniedNamingWithoutWrite(repo, sequenceTasks, /plan-sequence/);
+    },
+    () => PLAN,
+    { stage: activeStage(CONFIG) },
+  ));
 
 test("sequence-tasks' Write that ticks a plan box is denied during plan-sequence", () => {
   throw new Error("not implemented: during plan-sequence a sequence-tasks Write that changes a checkbox state is still denied by the plan checkbox rule");
