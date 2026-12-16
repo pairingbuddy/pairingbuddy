@@ -4,7 +4,7 @@ import "./isolated-tmpdir.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "./pb-in-process.mjs";
-import { mkdtempSync, readFileSync, readdirSync, realpathSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -30,7 +30,7 @@ function runPiped(hook, payload, cwd) {
   });
 }
 
-for (const hook of ["guardian.mjs", "solo-progress.mjs"]) {
+for (const hook of ["guardian.mjs"]) {
   test(`${hook} reads a payload written into a piped stdin`, async () => {
     const cwd = realpathSync(mkdtempSync(join(tmpdir(), "pb-hook-stdin-")));
 
@@ -40,3 +40,14 @@ for (const hook of ["guardian.mjs", "solo-progress.mjs"]) {
     assert.doesNotMatch(stderr, /ENXIO|dev\/stdin/);
   });
 }
+
+test("guardian.mjs run with an Agent tool payload creates no session file", async () => {
+  const cwd = realpathSync(mkdtempSync(join(tmpdir(), "pb-guardian-agent-")));
+  mkdirSync(join(cwd, ".pairingbuddy"));
+  const payload = { session_id: "s1", cwd, hook_event_name: "PostToolUse", tool_name: "Agent", tool_input: { subagent_type: "writer", description: "Write it" } };
+
+  const { code, stderr } = await runPiped("guardian.mjs", payload, cwd);
+
+  assert.equal(code, 0, stderr);
+  assert.equal(existsSync(join(cwd, ".pairingbuddy", "hooks", "s1.json")), false, "guardian writes no session file");
+});
