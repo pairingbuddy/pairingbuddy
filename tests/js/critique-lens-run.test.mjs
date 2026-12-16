@@ -49,8 +49,19 @@ test("build-stage-spawns-six-lens-agents", async () => {
   assert.ok(builderIndex >= 0 && lensIndexes[0] > builderIndex, "the lenses start after the visual builder returns");
 });
 
-test("build-stage-spawns-no-refuter", () => {
-  assert.fail("not implemented: build-stage-spawns-no-refuter");
+test("build-stage-spawns-no-refuter", async () => {
+  const finding = { rule: "R1", severity: "high", kind: "fix-here", claim: "the empty state hides the next step", where: "preview.html:1" };
+  const lensesWithFindings = async (prompt, opts) => (opts.agentType === LENS ? { pb_key: pbKeyOf(opts), findings: [finding], limits: [] } : standIn()(prompt, opts));
+
+  const { calls } = await runScript(designPath, {
+    args: { attempt: 1, pluginRoot: PLUGIN_ROOT, task: { description: "one look for the dashboard" }, explorations: [{ name: "calm" }] },
+    agent: lensesWithFindings,
+  });
+
+  const lensCalls = calls.filter(({ opts }) => opts.agentType === LENS);
+  const refuterCalls = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:refuter");
+  assert.equal(lensCalls.length, 6, "the lenses ran and returned findings");
+  assert.equal(refuterCalls.length, 0, "no refuter agent starts for the critique findings");
 });
 
 test("critique-findings-in-stage-result", () => {
