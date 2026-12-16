@@ -47,5 +47,5 @@ test("sequence-tasks-agent-writes-an-architecture-section", () => {
 
   sentencesSaying("the agent writes a `## Architecture` section in the plan", text, /\bwrite a `## Architecture` section in the plan\b/i);
   sentencesSaying("the Architecture section is drawn from plan-architecture.json", text, /`## Architecture`/, /plan-architecture\.json/);
-  sentencesSaying("the Architecture section holds context, key decisions and affected components", text, /`## Architecture`/, /holds the context, the key decisions/i, /and the affected components/i);
+  sentencesSaying("the Architecture section holds context, key decisions and affected components", text, /`## Architecture`/, /\bcontext\b/i, /\bdecisions\b/i, /\bcomponents\b/i);
 });

@@ -1669,6 +1669,19 @@ test("sequence-tasks' Edit of the plan during plan-sequence is allowed", () =>
     { stage: activeStage("plan-sequence") },
   ));
 
+for (const agentType of ["sequence-tasks", "pairingbuddy:sequence-tasks-extra", "other:sequence-tasks", "pairingbuddy:sequence"]) {
+  test(`a Write of the plan by the near-miss agent type ${agentType} is denied during plan-sequence`, () =>
+    withPlanRepo(
+      (repo) => {
+        const content = PLAN_TEXT.replace("Some notes.", "Other notes.");
+
+        return assertDeniedNamingWithoutWrite(repo, asSubagent(writeCall(repo.dir, PLAN, content), agentType), /by a subagent/i);
+      },
+      () => PLAN,
+      { stage: activeStage("plan-sequence") },
+    ));
+}
+
 test("a main-context Write of the plan with no checkbox change is allowed during a run", () =>
   withPlanRepo(async (repo) => {
     const content = PLAN_TEXT.replace("Some notes.", "Other notes.");
