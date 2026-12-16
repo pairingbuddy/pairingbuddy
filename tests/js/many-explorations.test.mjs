@@ -223,8 +223,19 @@ test("continue-gate-still-auto-passes", () => {
 });
 
 // The human's answer at G:iterate routes the exploration back to the named stage, which runs again at the next attempt.
-test("route-back-to-domain", () => {
-  assert.fail("not implemented: an answer naming design-domain re-runs design-domain at attempt 2 with the same exploration id");
+test("route-back-to-domain", async () => {
+  const routeBack = { exploration: "calm", stage: "design-domain" };
+  const args = { attempt: 2, pluginRoot: PLUGIN_ROOT, task: { description: "one look for the dashboard" }, explorations: [{ name: "calm" }], routeBack };
+
+  const { calls } = await runScript(designPath(), { args, agent: designStandIn() });
+
+  const domainCalls = calls.filter(({ opts }) => opts.agentType === DESIGN_AGENTS[0]);
+  assert.equal(domainCalls.length, 1, "design-domain runs again once");
+  const [{ prompt, opts }] = domainCalls;
+  assert.equal(parseKey(pbKeyOf(opts)).stage, "design-domain", "the re-run is the design-domain stage");
+  assert.equal(parseKey(pbKeyOf(opts)).attempt, 2, "the re-run's pb_key carries attempt 2");
+  assert.equal(parseKey(pbKeyOf(opts)).item, "calm", "the re-run's pb_key carries the same exploration id");
+  assert.equal(JSON.parse(blockOf(prompt, "paths")).exploration_name, "calm", "the re-run's paths block names the same exploration");
 });
 
 test("route-back-to-build", () => {
