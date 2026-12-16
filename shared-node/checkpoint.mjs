@@ -130,7 +130,7 @@ function git(root, ...args) {
 // --literal-pathspecs: a listed path is a file name, so `*` or `:/` in one cannot widen what is staged.
 const literalGit = (root, command, ...args) => git(root, "--literal-pathspecs", command, ...args);
 
-function statusEntries(root, paths = []) {
+export function statusEntries(root, paths = []) {
   const output = literalGit(root, "status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=all", "--", ...paths);
   return output.split("\0").filter(Boolean).map((entry) => ({ index: entry[0], worktree: entry[1], path: entry.slice(3) }));
 }

@@ -1,0 +1,98 @@
+// The rules for generated files (git-config.json "generated"): which files a generator writes, how a base merge's
+// conflicts split between pb (generated outputs, rebuilt by their generator) and the Mend (everything else), and which
+// changed files a Mend's commit takes. Pure: no repo. The wiring over real git is generated-files-cli.test.mjs.
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
+
+import { GeneratedRefused, generatorsOf, isGeneratedOf, mendSweep, mergeSplit } from "../../shared-node/generated-files.mjs";
+
+const BUILD = { command: "node scripts/build.mjs", check: "node scripts/build.mjs --check", outputs: ["workflows/*.js"] };
+const entry = (path, index = " ", worktree = "M") => ({ index, worktree, path });
+
+describe("generatorsOf", () => {
+  test("no generated key: no generator", () => {
+    assert.deepEqual(generatorsOf({ remote: "origin" }), []);
+    assert.deepEqual(generatorsOf(null), []);
+  });
+
+  test("each generator's command and check are split into words, its outputs kept as globs", () => {
+    assert.deepEqual(generatorsOf({ generated: [BUILD] }), [{ command: ["node", "scripts/build.mjs"], check: ["node", "scripts/build.mjs", "--check"], outputs: ["workflows/*.js"] }]);
+  });
+
+  test("the check is optional: with none, the generator always runs", () => {
+    assert.equal(generatorsOf({ generated: [{ command: "make gen", outputs: ["gen/**"] }] })[0].check, null);
+  });
+
+  for (const [why, generated] of [
+    ["not a list", { command: "x", outputs: ["a"] }],
+    ["no command", [{ outputs: ["a"] }]],
+    ["an empty command", [{ command: "  ", outputs: ["a"] }]],
+    ["no outputs", [{ command: "x" }]],
+    ["an empty output list", [{ command: "x", outputs: [] }]],
+    ["an output that is no string", [{ command: "x", outputs: [3] }]],
+    ["a check that is no string", [{ command: "x", check: ["x"], outputs: ["a"] }]],
+  ]) {
+    test(`refused: ${why}`, () => {
+      assert.throws(() => generatorsOf({ generated }), GeneratedRefused);
+    });
+  }
+});
+
+describe("isGeneratedOf", () => {
+  test("a path one generator's output glob matches is generated; any other path is not", () => {
+    const isGenerated = isGeneratedOf(generatorsOf({ generated: [BUILD] }));
+    assert.equal(isGenerated("workflows/code-tdd.js"), true);
+    assert.equal(isGenerated("workflows-src/stages/code-tdd.mjs"), false);
+    assert.equal(isGenerated("contracts/stages.json"), false);
+  });
+
+  test("no generator: nothing is generated", () => {
+    assert.equal(isGeneratedOf([])("workflows/code-tdd.js"), false);
+  });
+});
+
+describe("mergeSplit", () => {
+  const isGenerated = (path) => path.startsWith("workflows/");
+
+  test("generated files go to pb, sources to the Mend", () => {
+    const split = mergeSplit({ conflicted: ["contracts/stages.json", "workflows/a.js", "workflows/b.js"], resolved: [], isGenerated });
+    assert.deepEqual(split, { generated: ["workflows/a.js", "workflows/b.js"], mend: ["contracts/stages.json"] });
+  });
+
+  test("only generated files conflicting: no Mend at all", () => {
+    assert.deepEqual(mergeSplit({ conflicted: ["workflows/a.js"], resolved: [], isGenerated }).mend, []);
+  });
+
+  test("a file pb resolved already (a CHANGELOG) is neither generated nor the Mend's", () => {
+    const split = mergeSplit({ conflicted: ["CHANGELOG.md", "workflows/a.js", "README.md"], resolved: ["CHANGELOG.md"], isGenerated });
+    assert.deepEqual(split, { generated: ["workflows/a.js"], mend: ["README.md"] });
+  });
+});
+
+describe("mendSweep", () => {
+  const isGenerated = (path) => path.startsWith("workflows/");
+
+  test("while the resolution is uncommitted: every tracked change and every generated output go in", () => {
+    const entries = [entry("contracts/stages.json"), entry("workflows/a.js"), entry("workflows/new.js", "?", "?"), entry("shared-node/x.mjs")];
+    assert.deepEqual(mendSweep({ entries, isGenerated, resolving: true }), { commit: ["contracts/stages.json", "workflows/a.js", "shared-node/x.mjs", "workflows/new.js"], left: [] });
+  });
+
+  test("an untracked file that is no generated output is never swept: it is named as left", () => {
+    const entries = [entry("contracts/stages.json"), entry("scratch.txt", "?", "?")];
+    assert.deepEqual(mendSweep({ entries, isGenerated, resolving: true }), { commit: ["contracts/stages.json"], left: ["scratch.txt"] });
+  });
+
+  test("pb's state directory and the files pb keeps itself (the plan) are never swept nor named", () => {
+    const entries = [entry("contracts/stages.json"), entry(".pairingbuddy/run/unit.json", "?", "?"), entry("docs/plan.md")];
+    assert.deepEqual(mendSweep({ entries, isGenerated, resolving: true, exclude: ["docs/plan.md"] }), { commit: ["contracts/stages.json"], left: [] });
+  });
+
+  test("with the resolution committed already: only the generated outputs go in, any other change is named as left", () => {
+    const entries = [entry("workflows/a.js"), entry("app.mjs")];
+    assert.deepEqual(mendSweep({ entries, isGenerated, resolving: false }), { commit: ["workflows/a.js"], left: ["app.mjs"] });
+  });
+
+  test("a clean tree: nothing to commit and nothing left", () => {
+    assert.deepEqual(mendSweep({ entries: [], isGenerated, resolving: true }), { commit: [], left: [] });
+  });
+});

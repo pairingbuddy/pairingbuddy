@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { CONFLICT_TASKS, PARK, baselineBehind, conflictRoute, mendStep, mendsInRun, takesBaseFirst } from "./auto-route.mjs";
 import { remainingFiles } from "./checkpoint.mjs";
 import { conflictPublishHold, publishVoidReason } from "./gates.mjs";
+import { declaredGenerators, isGeneratedOf } from "./generated-files.mjs";
 import { unitPlanStep, unitPlanTasks } from "./next-unit.mjs";
 import { FINAL_CHECK_CRITERION, answeredQuestions } from "./questions.mjs";
 import { limitOf, timedOutText } from "./test-run.mjs";
@@ -320,7 +321,7 @@ function takenInRoute(root, ledger, unit) {
   const again = `run ${pbCommand("unit status")}: it commits the resolution if it is not committed yet (pb makes that commit itself, as the run's agents cannot commit), records it as this task's commit and the task's baseline again on the merged code, and only then looks at the base. Then run ${pbCommand("status --action")} again.`;
   if (mendsInRun({ run, marked })) return `The base merged into this task's branch left conflicts marked in ${marked.join(", ")}. Mend them inside this run before its next stage: resolve every marker, keeping both the task's change and what the base brought in, then ${again}`;
   if (marked.length > 0) return null;
-  const step = mendStep({ marked, resolvedUncommitted: mendResolvedUncommitted(root, unit), unrecorded: mendCommitsOf(root, ledger, unit) });
+  const step = mendStep({ marked, resolvedUncommitted: [...mendResolvedUncommitted(root, unit), ...mendOutputsUncommitted(root, unit)], unrecorded: mendCommitsOf(root, ledger, unit) });
   if (step === "commit") return `The base merge's conflicts are resolved and not committed yet. Before the next stage, ${again}`;
   if (step === "record") return `The base merge's conflicts are mended and committed, and the run has not recorded that commit yet. Before the next stage, ${again}`;
   if (!baselineBehindMerge(root, ledger, unit)) return null;
@@ -345,6 +346,19 @@ export function mendResolvedUncommitted(root, unit) {
   if (files.length === 0) return [];
   const changed = (gitOr(root, ["diff", "--name-only", "HEAD", "--", ...files]) ?? "").split("\n").filter(Boolean);
   return files.filter((file) => changed.includes(file));
+}
+
+// The generated outputs (git-config.json "generated") changed in the tree while a conflict merge's mend is pending: pb's
+// mend commit takes them, so a rebuild after the resolution was committed is never left in the tree.
+export function mendOutputsUncommitted(root, unit) {
+  if (pendingMendMerge(root, unit) === null) return [];
+  const generators = declaredGenerators(root);
+  if (generators.length === 0) return [];
+  try {
+    return remainingFiles(root).filter(isGeneratedOf(generators));
+  } catch {
+    return [];
+  }
 }
 
 const holdsIn = (root) => (sha, of) => gitOr(root, ["merge-base", "--is-ancestor", sha, of]) !== null;
