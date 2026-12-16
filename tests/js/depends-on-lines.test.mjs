@@ -79,6 +79,35 @@ test("a tracer that declares no dependency has none in the plan-tracers returned
   assert.deepEqual(returned.depends_on, [], "TB-1 declares no dependency and has none in the returned output");
 });
 
-test("the dependency-truth lens prompt is given the declared dependencies so it can test them against the real code", () => {
-  throw new Error("not implemented: dependency-truth lens sees dependency");
+test("the dependency-truth lens prompt is given the declared dependencies so it can test them against the real code", async () => {
+  const keyOf = (prompt) => /^Return pb_key exactly as: (.+)$/m.exec(prompt)[1];
+  const relayed = { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, paths: ["CLAUDE.md"] }) };
+  const tracer = (id, dependsOn) => ({
+    id,
+    name: `tracer ${id}`,
+    goal: `deliver ${id}`,
+    verification: `${id} works end to end`,
+    depends_on: dependsOn,
+    tasks_summary: [`build ${id}`],
+    includes_spike: false,
+  });
+  const lensPrompts = [];
+  const declaring = async (prompt, { agentType }) => {
+    if (agentType === "pairingbuddy:decompose-tracer-bullets") {
+      return { pb_key: keyOf(prompt), ambiguity: "", notes: "", tracer_bullets: [tracer("TB-1", []), tracer("TB-2", ["TB-1"])] };
+    }
+    if (agentType === "pairingbuddy:lens") {
+      lensPrompts.push(prompt);
+      return { findings: [] };
+    }
+    if (agentType === "pairingbuddy:runner") return relayed;
+    return {};
+  };
+
+  await runScript(STAGE, { args: ARGS, agent: declaring });
+
+  const dependencyTruth = lensPrompts.find((prompt) => prompt.includes("<lens>\n\"dependency-truth\"\n</lens>"));
+  assert.ok(dependencyTruth, "the stage sent a prompt to the dependency-truth lens");
+  const subject = /<subject>\n([\s\S]*?)\n<\/subject>/.exec(dependencyTruth)[1];
+  assert.match(subject, /"depends_on":\s*\[\s*"TB-1"\s*\]/, "the lens subject carries TB-2's declared dependency on TB-1");
 });
