@@ -421,7 +421,7 @@ export const fileHash = (path) => createHash("sha256").update(readFileSync(path)
 
 export function gatesFor(contract, taskType) {
   const { nodes, gates } = contract.taskTypes[graphFor(contract, taskType).taskType];
-  return nodes.filter(({ gate }) => gate !== null && gate !== undefined).map(({ name, gate }) => ({ name: gate, stage: name, class: gates[gate].class }));
+  return nodes.filter(({ gate }) => gate != null).map(({ name, gate }) => ({ name: gate, stage: name, class: gates[gate].class }));
 }
 
 const doneStages = (ledger) => new Set(ledger.stages.filter((s) => s.status === "done").map((s) => s.name));
