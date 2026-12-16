@@ -242,6 +242,32 @@ export default {
         }
       }
     },
+    "design": {
+      "nodes": [
+        {
+          "name": "design-domain",
+          "gate": null,
+          "evidence": [
+            "artifact:design-ux-explorer"
+          ]
+        },
+        {
+          "name": "design-build",
+          "gate": null,
+          "evidence": [
+            "artifact:design-ux-visual-builder"
+          ]
+        },
+        {
+          "name": "design-gallery",
+          "gate": null,
+          "evidence": [
+            "artifact:design-ux-gallery-generator"
+          ]
+        }
+      ],
+      "gates": {}
+    },
     "spike": {
       "nodes": [
         {

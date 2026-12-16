@@ -418,6 +418,32 @@ const STAGES = {
         }
       }
     },
+    "design": {
+      "nodes": [
+        {
+          "name": "design-domain",
+          "gate": null,
+          "evidence": [
+            "artifact:design-ux-explorer"
+          ]
+        },
+        {
+          "name": "design-build",
+          "gate": null,
+          "evidence": [
+            "artifact:design-ux-visual-builder"
+          ]
+        },
+        {
+          "name": "design-gallery",
+          "gate": null,
+          "evidence": [
+            "artifact:design-ux-gallery-generator"
+          ]
+        }
+      ],
+      "gates": {}
+    },
     "spike": {
       "nodes": [
         {
@@ -545,6 +571,21 @@ async function coverPieces({ readers, pieces, callPart, kind = 'lens' }) {
 // from the stage's own pb-inline line; the rest from stage-steps and the pb-inline-module lines.
 // verb names the job in the opening sentence, and boundary is what the task must not be followed beyond.
 
+// Whether a return holds every required field, no other, each of its type, and the pinned key.
+function fieldFits(field, spec) {
+  if (spec.type === 'array') return Array.isArray(field) && field.every((item) => typeof item === 'string');
+  if (spec.enum !== undefined && !spec.enum.includes(field)) return false;
+  return typeof field === spec.type;
+}
+
+function fitsSchema(value, schema) {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
+  return (
+    schema.required.every((name) => name in value) &&
+    Object.entries(value).every(([name, field]) => schema.properties[name] !== undefined && fieldFits(field, schema.properties[name]))
+  );
+}
+
 async function runDesignStage({ stage, role, verb, boundary }) {
   const missing = missingArgument();
   if (missing !== null) return missing;
@@ -563,7 +604,11 @@ async function runDesignStage({ stage, role, verb, boundary }) {
     ...taskBlock(),
   ].join('\n');
 
-  const result = await pbAgent(prompt, { agentType: `pairingbuddy:${role}`, label, schema: pinnedKey(RESULT_SCHEMA, pbKey) });
+  const schema = pinnedKey(RESULT_SCHEMA, pbKey);
+  const ask = () => pbAgent(prompt, { agentType: `pairingbuddy:${role}`, label, schema });
+  let result = await ask();
+  // A return that does not fit the schema is not a result: the agent is asked once more.
+  if (!fitsSchema(result, schema)) result = await ask();
   const end = await endStage(stage, [`checkpoint --step ${stage} --from ${pbKey}`, 'stage finish'], { round: 1 });
 
   return { started: true, pbKey, label, result, ...endOutcome(end) };
