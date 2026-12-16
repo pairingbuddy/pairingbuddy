@@ -38,8 +38,23 @@ test("critique-stops-at-iteration-bound", async () => {
   assert.equal(lensCalls, bound * LENSES_PER_ROUND, "the six critique lenses run once per round, up to the bound and no further");
 });
 
-test("critique-stops-early-when-clean", () => {
-  assert.fail("not implemented: critique-stops-early-when-clean");
+test("critique-stops-early-when-clean", async () => {
+  const cleanLenses = async (prompt, opts) => {
+    const pb_key = pbKeyOf(opts);
+    if (opts.agentType === RUNNER) return { pb_key, cli_exit_code: 0, cli_output: FINISH_REPLY, pb_ran: 1, pb_docs: [JSON.parse(FINISH_REPLY)] };
+    if (opts.agentType === LENS) return { pb_key, findings: [], limits: [] };
+    return { pb_key, ambiguity: "", notes: "", commit_subject: "design", files_changed: [] };
+  };
+
+  const { calls } = await runScript(designPath, {
+    args: { attempt: 1, pluginRoot: PLUGIN_ROOT, task: { description: "one look for the dashboard" }, explorations: [{ name: "calm" }] },
+    agent: cleanLenses,
+  });
+
+  const builds = calls.filter(({ opts }) => opts.agentType === VISUAL_BUILDER).length;
+  const lensCalls = calls.filter(({ opts }) => opts.agentType === LENS).length;
+  assert.equal(builds, 1, "the first round returns no findings, so no second build runs");
+  assert.equal(lensCalls, LENSES_PER_ROUND, "the six critique lenses run once and no further round follows");
 });
 
 test("critique-bound-matches-lenses-config", () => {
