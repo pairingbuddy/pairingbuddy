@@ -124,6 +124,23 @@ export function takesBaseFirst({ run, baseMoved, treeClean, marked = [] }) {
 // a second merge into the code the mend has not settled yet.
 export const conflictsFirst = (marked) => (marked.length === 0 ? null : `conflicts an earlier base merge left are still marked in ${marked.join(", ")}, so nothing was merged: mend them first (pb status --action names the step)`);
 
+// What a take-in verb does about the base: the one rule pb unit status and pb unit rebase read, so pb's own advice is always
+// runnable as it stands (live, 2026-12-16: pb unit status said to run pb unit rebase, which refused because the base comes
+// in after the task ends, and each pointed at the other). moved: the base moved, or a stacked dependency merged; run: the
+// open run as runForBase reads it (pb unit status passes it after the mend is recorded); way: takeInWay; marked: files an
+// earlier merge left marked. Returns:
+// - { do: "current" }: nothing to take in.
+// - { do: "held", why, next }: the base cannot come in now and needs nobody: pb unit status records what it can and says
+//   when it comes in; pb unit rebase, asked for a take-in now, refuses with why.
+// - { do: "take-in" }: taken in now.
+// - { do: "recipe" }: HEAD is off the unit's branch or the tree is dirty, which only the human puts right.
+export function takeInStep({ moved, run, way, marked = [], onBranch, clean }) {
+  if (!moved) return { do: "current" };
+  const why = conflictsFirst(marked) ?? baseHold(run, { way });
+  if (why !== null) return { do: "held", why, next: `The base is not taken in now: ${why}. Nothing waits on it: run pb status --action and go on.` };
+  return onBranch && clean ? { do: "take-in" } : { do: "recipe" };
+}
+
 // pb human take-base: the human's own take-in, by a merge, which rewrites no recorded commit, so a task's commits do not
 // hold it. A running stage, a dirty tree or conflicts still marked do. Why it is held, with what to do, or null.
 export function takeBaseHold({ run, dirty, marked = [] }) {

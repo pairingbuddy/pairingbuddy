@@ -146,6 +146,13 @@ export function answerQuestion(unit, n, text, at) {
   return { ...unit, questions: questions.map((question, i) => (i === n - 1 ? { ...question, answer, answeredAt: at } : question)) };
 }
 
+// The questions G:publish lists as answered: only the unit's own. A question about the plan (gate "plan") was raised
+// between units, often about another unit's pull request, and a unit carries it in when it opens: it is never this unit's
+// (live, 2026-12-16: T8a's publish question listed three answered "Rework from PR 159" items).
+export const handledQuestions = (unit) => listed(unit)
+  .filter((question) => isAnswered(question) && question.gate !== "plan")
+  .map(({ task, ambiguity, answer, answeredBy }) => ({ task, ambiguity, answer, ...(answeredBy === "pb" ? { answeredBy } : {}) }));
+
 // The questions the human answered that the session has not settled yet, each with its number: at the next task boundary
 // the session settles each as rework (the answer changes work already done) or keep (it only guides what comes next).
 export const answeredQuestions = (unit) => listed(unit).map((question, i) => ({ ...question, n: i + 1 })).filter((question) => isAnswered(question) && question.settled === undefined);

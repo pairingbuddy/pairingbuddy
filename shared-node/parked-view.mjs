@@ -47,12 +47,21 @@ export function parkedQuestionText(text, { id, kind }, gate) {
   return String(text ?? "").replaceAll(`human approve ${gate}`, `human parked ${id} ${kind === "publish" ? "publish" : "approve"}`);
 }
 
+// A G:publish question stored before only the unit's own answered questions were listed (questions.mjs handledQuestions)
+// may hold the plan's answered lines, about another unit's work: they are left out of the parked unit's ask.
+const PLAN_ANSWERED = /^Answered by (you|pb) \(the plan\): /;
+const ownLines = (text) => String(text ?? "").split("\n").filter((line) => !PLAN_ANSWERED.test(line)).join("\n");
+
+// The full question a stored one folds to was the run's question.md; once the unit is parked, its own copy is the one
+// under parked/<id>/, and the run's file belongs to whatever unit is open now.
+const parkedCopy = (text, id) => String(text).replaceAll("/.pairingbuddy/run/question.md", `/.pairingbuddy/parked/${id}/.pairingbuddy/run/question.md`);
+
 // A parked unit as the human is asked about it, or null when it waits on nobody. entry is its parked.json, ledger its run's
 // ledger (null when it has none).
 export function parkedWait(entry, ledger) {
   const base = { id: entry?.id, unit: entry?.unit ?? entry?.branch ?? "a unit", kind: entry?.kind };
   if (entry?.kind === "publish" && ledger?.needsHuman?.gate === "G:publish") {
-    const asked = parkedQuestionText(oneLine(ledger.needsHuman.question?.question ?? entry.question?.question ?? ""), entry, "G:publish");
+    const asked = parkedQuestionText(oneLine(parkedCopy(ownLines(ledger.needsHuman.question?.question ?? entry.question?.question ?? ""), entry.id)), entry, "G:publish");
     return { ...base, what: "its pull request waits for your approval", ask: `"${base.unit}" is ready and waits for your approval to publish it. ${asked}\n\nPick ${PUBLISH_CHOICE} or ${KEEP_LOCAL_CHOICE}, or type what should change first: pb reworks it, then asks again.`, options: [PUBLISH_CHOICE, KEEP_LOCAL_CHOICE] };
   }
   if (entry?.kind === "decision" && ledger?.needsHuman) {
@@ -77,4 +86,11 @@ export function parkedLine(waits) {
   if (!Array.isArray(waits) || waits.length === 0) return null;
   const each = waits.map(({ unit, what }) => `${unit} (${what})`).join(", ");
   return `${waits.length === 1 ? "1 parked unit waits" : `${waits.length} parked units wait`} for you: ${each}`;
+}
+
+// The dialog's header holds at most DIALOG_HEADER_MAX characters, and a longer one is cut (live, 2026-12-16: "Parked 1 of 2"
+// showed as "Parked 1 of "). The place and the count always fit: "<label> 1 of 2", else "<label> 1/2", else "1/2".
+export const DIALOG_HEADER_MAX = 12;
+export function dialogHeader(label, at, total) {
+  return [`${label} ${at} of ${total}`, `${label} ${at}/${total}`, `${at}/${total}`].find((header) => header.length <= DIALOG_HEADER_MAX) ?? `${at}/${total}`.slice(-DIALOG_HEADER_MAX);
 }

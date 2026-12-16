@@ -308,6 +308,8 @@ JS_TEST_FILES = [
     "tests/js/mend-run-cli.test.mjs",
     "tests/js/mend-task-cli.test.mjs",
     "tests/js/pushed-take-in.test.mjs",
+    "tests/js/advice-runnable.test.mjs",
+    "tests/js/parked-own-questions.test.mjs",
     "tests/js/unit-status.test.mjs",
     "tests/js/rebase-map.test.mjs",
     "tests/js/stacking-branches-skill.test.mjs",

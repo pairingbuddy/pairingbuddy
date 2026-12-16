@@ -4,7 +4,7 @@ import { taskTitle } from '../shared-node/questions.mjs'
 import { stampOf } from './plan-page'
 import { REPORTS_DIR } from './report'
 import { readParked, type ParkedWait } from './inputs'
-import { parkedLine, replyWord } from '../shared-node/parked-view.mjs'
+import { dialogHeader, parkedLine, replyWord } from '../shared-node/parked-view.mjs'
 
 // /pb-questions: the open unit's questions for you, numbered as pb numbers them. It asks what the person wants to do: answer
 // them one dialog at a time, or see them all on a page first. The mod only reads: an answer is recorded by pb human answer,
@@ -84,7 +84,7 @@ async function walk($: EngineInterface, unit: UnitRecord): Promise<string> {
   for (const [i, { question, n }] of open.entries()) {
     let reply: string
     try {
-      reply = await $.ui.ask(dialogText(question), { options: [...suggested(question), SKIP, STOP], header: `Q ${i + 1} of ${open.length}` })
+      reply = await $.ui.ask(dialogText(question), { options: [...suggested(question), SKIP, STOP], header: dialogHeader('Q', i + 1, open.length) })
     } catch {
       break
     }
@@ -145,7 +145,7 @@ async function walkParked($: EngineInterface, parked: ParkedWait[]): Promise<{ a
     if (wait.options.length === 0) continue
     let reply: string
     try {
-      reply = await $.ui.ask(`${wait.ask}\n\n${HOW_TO_ANSWER}`, { options: [...wait.options, SKIP, STOP].slice(0, 4), header: `Parked ${i + 1} of ${parked.length}` })
+      reply = await $.ui.ask(`${wait.ask}\n\n${HOW_TO_ANSWER}`, { options: [...wait.options, SKIP, STOP].slice(0, 4), header: dialogHeader('Parked', i + 1, parked.length) })
     } catch {
       return { answered, stopped: `Pairing Buddy: ${answered} parked ${answered === 1 ? 'unit' : 'units'} answered · /pb-questions to come back` }
     }
