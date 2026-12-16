@@ -232,6 +232,8 @@ test("route-back-to-domain", async () => {
 
   const domainCalls = calls.filter(({ opts }) => opts.agentType === DESIGN_AGENTS[0]);
   assert.equal(domainCalls.length, 1, "design-domain runs again once");
+  const laterCalls = calls.filter(({ opts }) => DESIGN_AGENTS.slice(1).includes(opts.agentType));
+  assert.equal(laterCalls.length, 2, "design-build and design-gallery run again after it");
   const [{ prompt, opts }] = domainCalls;
   assert.equal(parseKey(pbKeyOf(opts)).stage, "design-domain", "the re-run is the design-domain stage");
   assert.equal(parseKey(pbKeyOf(opts)).attempt, 2, "the re-run's pb_key carries attempt 2");
@@ -250,6 +252,7 @@ test("route-back-to-build", async () => {
   assert.equal(domainCalls.length, 0, "design-domain is not run again, its attempt-1 result stands");
   const buildCalls = designCalls.filter(({ opts }) => opts.agentType === DESIGN_AGENTS[1]);
   assert.equal(buildCalls.length, 1, "design-build runs again once");
+  assert.equal(designCalls.filter(({ opts }) => opts.agentType === DESIGN_AGENTS[2]).length, 1, "design-gallery runs again after it");
   const [{ prompt, opts }] = buildCalls;
   assert.equal(parseKey(pbKeyOf(opts)).stage, "design-build", "the re-run is the design-build stage");
   assert.equal(parseKey(pbKeyOf(opts)).attempt, 2, "the re-run's pb_key carries attempt 2");
@@ -289,7 +292,8 @@ test("route-back-one-exploration-only", async () => {
   const { calls } = await runScript(designPath(), { args, agent: designStandIn() });
 
   const designCalls = calls.filter(({ opts }) => DESIGN_AGENTS.includes(opts.agentType));
-  assert.equal(designCalls.length, 1, "only the routed-back stage of the routed-back exploration starts");
+  assert.equal(designCalls.length, 2, "only the routed-back stage and the later one of the routed-back exploration start");
+  for (const { prompt } of designCalls) assert.equal(JSON.parse(blockOf(prompt, "paths")).exploration_name, "bold");
   const [{ prompt, opts }] = designCalls;
   assert.equal(JSON.parse(blockOf(prompt, "paths")).exploration_name, "bold", "the one stage that starts belongs to the routed-back exploration");
   assert.equal(parseKey(pbKeyOf(opts)).item, "bold", "the pb_key carries the routed-back exploration id");
