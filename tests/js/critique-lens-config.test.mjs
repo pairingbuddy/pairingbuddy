@@ -47,5 +47,13 @@ test("critique-row-no-refuters", () => {
 });
 
 test("critique-bundled-lenses-in-sync", () => {
-  assert.fail("not implemented: critique-bundled-lenses-in-sync");
+  const inlined = /^const LENSES = (\{[\s\S]*?\n\});$/m.exec(DESIGN_UX_BUNDLE);
+  assert.ok(inlined, "the design-ux workflow carries the lens config it reads");
+  const bundledRow = JSON.parse(inlined[1]).rows.find((candidate) => candidate.stage === "design-build");
+  const contract = JSON.parse(readFileSync(new URL("../../contracts/lenses.json", import.meta.url), "utf8"));
+  const contractRow = contract.rows.find((candidate) => candidate.stage === "design-build");
+  assert.ok(bundledRow, "the bundled lens config has a design-build row");
+  assert.ok(contractRow, "contracts/lenses.json has a design-build row");
+
+  assert.deepEqual(bundledRow, contractRow, "the bundled design-build row equals the one in contracts/lenses.json");
 });
