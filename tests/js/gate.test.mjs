@@ -1163,7 +1163,12 @@ test("a pipeline agent named without the pairingbuddy prefix is denied during a 
   });
 });
 
-test("a workflow subagent's non-Agent tool call is still allowed during an active stage", () => assert.fail("placeholder: not implemented"));
+test("a workflow subagent's non-Agent tool call is still allowed during an active stage", () =>
+  withRepo({ ledger: makeLedger({ stage: activeStage(CONFIG) }) }, async (repo) => {
+    const payload = { ...fixture("pretooluse-workflow-agent-bash.json"), cwd: repo.dir, tool_name: "Read", tool_input: { file_path: "README.md" } };
+
+    assertAllowed(await runGate(payload));
+  }));
 
 test("a Workflow call for the next stage is still allowed during a run", () => assert.fail("placeholder: not implemented"));
 
