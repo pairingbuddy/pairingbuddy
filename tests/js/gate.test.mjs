@@ -1102,7 +1102,13 @@ test("a pairingbuddy:lens Agent call from a subagent with no run state is denied
     assert.equal(existsSync(join(repo.dir, ".pairingbuddy")), false, "a deny opens nothing");
   }));
 
-test("a new-path pairingbuddy agent is denied with no run state", () => assert.fail("placeholder: not implemented"));
+test("a new-path pairingbuddy agent is denied with no run state", () =>
+  withRepo({ ledger: null }, async (repo) => {
+    assert.ok(loadStages(ROOT).newPathAgents.includes("runner"), "runner is a new-path agent");
+
+    assertDeniedNaming(await runGate(agentCall(repo.dir, "pairingbuddy:runner")), /pairingbuddy:runner/);
+    assert.equal(existsSync(join(repo.dir, ".pairingbuddy")), false, "a deny opens nothing");
+  }));
 
 test("an Agent call for general-purpose is allowed in the main context and from a subagent during a run", () => assert.fail("placeholder: not implemented"));
 
