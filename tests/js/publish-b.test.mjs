@@ -524,8 +524,8 @@ describe("publish-moved-base-guard", () => {
 
     assert.equal(result.code, REFUSED, `pb publish refuses, stdout ${result.stdout}, stderr ${result.stderr}`);
     assert.match(result.stderr, /base .*moved/i, "the refusal says the base moved");
-    assert.match(result.stderr, /git rebase --onto origin\/main \S+ \S+/, "the refusal carries the rebase --onto recipe line");
-    assert.ok(result.stderr.includes(branch), "the recipe names the unit branch");
+    assert.match(result.stderr, /^git merge --no-edit origin\/main$/m, "the refusal carries the merge recipe line: the branch has commits of its own");
+    assert.match(result.stderr, /pb unit status/, "the refusal names the pb verb that takes the base in");
     assert.equal(remoteRef(repo, `refs/heads/${branch}`), null, "nothing was pushed to the remote");
     assert.deepEqual(gh.prCreates(), [], "gh saw no pr create");
     assert.equal(readFileSync(unitFile(repo), "utf8"), unitBefore, "unit.json is unchanged");
