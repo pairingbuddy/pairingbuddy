@@ -9,14 +9,17 @@ import bundled from "../../shared-node/stages-contract.mjs";
 
 const SOURCE = JSON.parse(readFileSync(new URL("../../contracts/stages.json", import.meta.url), "utf8"));
 
-// G:iterate is a decide gate: the gate is declared in contracts/stages.json, the design task type ends at design-gallery.
-test("iterate-gate-declared-decide", () => {
-  for (const [label, contract] of [["contracts/stages.json", SOURCE], ["shared-node/stages-contract.mjs", bundled]]) {
-    const design = contract.taskTypes.design;
+function assertDeclaresIterateAsDecide(label, contract) {
+  const design = contract.taskTypes.design;
 
-    assert.ok(design, `${label}: declares the design task type`);
-    assert.deepEqual(design.gates["G:iterate"], { class: "decide" }, `${label}: design declares G:iterate as a decide gate`);
-  }
+  assert.ok(design, `${label}: declares the design task type`);
+  assert.deepEqual(design.gates["G:iterate"], { class: "decide" }, `${label}: design declares G:iterate as a decide gate`);
+}
+
+// G:iterate is a decide gate: the design task type's gates entry declares it, in the source contract and in the bundled one.
+test("iterate-gate-declared-decide", () => {
+  assertDeclaresIterateAsDecide("contracts/stages.json", SOURCE);
+  assertDeclaresIterateAsDecide("shared-node/stages-contract.mjs", bundled);
 });
 
 test("iterate-gate-after-gallery", () => {
