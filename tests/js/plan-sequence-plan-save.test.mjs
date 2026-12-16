@@ -38,9 +38,14 @@ test("plan-sequence-saves-plan-before-each-fix", async () => {
   assert.ok(fixes.every((fix) => fix !== undefined), "the first fix and the retry after the rollback both run");
   const saves = calls.filter(isSave);
   assert.equal(saves.length, 2, "the plan MD is saved once per fix attempt");
-  assert.ok(calls.indexOf(saves[0]) < calls.indexOf(fixes[0]), "the first save runs before the first fix");
-  assert.ok(calls.indexOf(saves[1]) < calls.indexOf(fixes[1]), "the retry's save runs before the retry fix");
-  assert.ok(calls.indexOf(saves[1]) > calls.indexOf(calls.find(isRollback)), "the retry's save runs after the rollback that restored the plan");
+  const rollback = calls.find(isRollback);
+  assert.ok(rollback !== undefined, "the bad verdict rolls the plan back");
+  const [firstSave, retrySave] = saves.map((save) => calls.indexOf(save));
+  const [firstFix, retryFix] = fixes.map((fix) => calls.indexOf(fix));
+  const rollbackAt = calls.indexOf(rollback);
+  assert.ok(firstSave < firstFix, "the first save runs before the first fix");
+  assert.ok(retrySave < retryFix, "the retry's save runs before the retry fix");
+  assert.ok(retrySave > rollbackAt, "the retry's save runs after the rollback that restored the plan");
 });
 
 test("plan-save-copies-plan-md-byte-for-byte", () => {
