@@ -10,7 +10,8 @@ import { fileURLToPath } from "node:url";
 
 import { blockOf, runScript } from "./harness.mjs";
 import { baseLedger } from "./ledger-fixture.mjs";
-import { askReason, fileHash } from "../../shared-node/gates.mjs";
+import { askReason, dueGate, fileHash, gatesFor, isPassed, reopenStage } from "../../shared-node/gates.mjs";
+import { withStageStatus } from "../../shared-node/stage-graph.mjs";
 
 import { parseKey } from "../../shared-node/keys.mjs";
 import { parseLabel } from "../../shared-node/labels.mjs";
@@ -296,5 +297,26 @@ test("route-back-one-exploration-only", async () => {
 });
 
 test("route-back-asks-again-after-rerun", () => {
-  assert.fail("not implemented: after the routed-back stage finishes, G:iterate comes due again for that exploration and asks again");
+  const root = mkdtempSync(join(tmpdir(), "many-explorations-"));
+  mkdirSync(join(root, ".pairingbuddy", "run", "task"), { recursive: true });
+  writeFileSync(join(root, ".pairingbuddy", "test-config.json"), "{}\n");
+  const gates = gatesFor(bundled, "design");
+  const answered = {
+    ...baseLedger(),
+    taskType: "design",
+    configHash: fileHash(join(root, ".pairingbuddy", "test-config.json")),
+    policy: { mode: "auto", source: "constant" },
+    stages: [{ name: "design-gallery", status: "done" }],
+    gates: { "G:iterate": { source: "human", answer: "approve" } },
+  };
+  const iterate = gates.find(({ name }) => name === "G:iterate");
+
+  const routedBack = reopenStage(answered, "G:iterate", gates);
+  const duringRerun = dueGate(gates, routedBack);
+  const rerunDone = withStageStatus(routedBack, "design-gallery", "done");
+
+  assert.equal(duringRerun, undefined, "G:iterate is not due while the routed-back stage is still running");
+  assert.equal(dueGate(gates, rerunDone)?.name, "G:iterate", "G:iterate comes due again once the routed-back stage finishes");
+  assert.equal(isPassed(rerunDone, "G:iterate"), false, "G:iterate no longer stays passed after the rerun");
+  assert.notEqual(askReason(bundled, rerunDone, iterate, root), null, "G:iterate asks again after the rerun");
 });
