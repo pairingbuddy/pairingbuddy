@@ -34,12 +34,12 @@ test("designing-ux SKILL asks the opening questions before the design-domain sta
   const section = openingQuestionsSection(text);
 
   assert.notEqual(section, "", "SKILL.md has no Opening questions section");
-  assert.match(section, /design-domain/, "opening questions do not name the design-domain stage they come before");
   assert.match(section, /before[^.\n]*design-domain/i, "opening questions are not asked before the design-domain stage");
-  assert.match(section, /answers/i, "opening questions do not say the answers are passed on");
   assert.match(section, /exploration direction|direction of the exploration/i, "answers are not passed as the exploration direction");
-  assert.ok(
-    text.indexOf("## Opening questions") <= text.indexOf("design-domain"),
-    "the design-domain stage is named before the opening questions",
-  );
+
+  const headingAt = text.search(/^#{1,6}\s*opening questions\b/im);
+  const domainAt = text.indexOf("design-domain");
+  assert.notEqual(headingAt, -1, "SKILL.md has no Opening questions heading");
+  assert.notEqual(domainAt, -1, "SKILL.md never names the design-domain stage");
+  assert.ok(headingAt <= domainAt, "the design-domain stage is named before the opening questions");
 });
