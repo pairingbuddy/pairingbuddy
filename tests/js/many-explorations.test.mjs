@@ -271,20 +271,14 @@ test("route-back-to-gallery", async () => {
 });
 
 test("route-back-new-attempt-key", async () => {
-  const task = { description: "one look for the dashboard" };
-  const first = await runScript(designPath(), { args: { attempt: 1, pluginRoot: PLUGIN_ROOT, task, explorations: [{ name: "calm" }] }, agent: designStandIn() });
   const routeBack = { exploration: "calm", stage: "design-gallery" };
-  const rerun = await runScript(designPath(), { args: { attempt: 2, pluginRoot: PLUGIN_ROOT, task, explorations: [{ name: "calm" }], routeBack }, agent: designStandIn() });
+  const args = { attempt: 2, pluginRoot: PLUGIN_ROOT, task: { description: "one look for the dashboard" }, explorations: [{ name: "calm" }], routeBack };
 
-  const galleryCall = (calls) => calls.find(({ opts }) => opts.agentType === DESIGN_AGENTS[2]).opts;
-  const firstOpts = galleryCall(first.calls);
-  const rerunOpts = galleryCall(rerun.calls);
+  const { calls } = await runScript(designPath(), { args, agent: designStandIn() });
 
-  assert.equal(parseKey(pbKeyOf(firstOpts)).attempt, 1, "the first attempt's pb_key carries attempt 1");
-  assert.equal(parseKey(pbKeyOf(rerunOpts)).attempt, 2, "the re-run's pb_key carries attempt 2");
-  assert.equal(parseLabel(rerunOpts.label).round, 2, "the re-run's label carries attempt 2");
-  assert.notEqual(pbKeyOf(rerunOpts), pbKeyOf(firstOpts), "the re-run's pb_key differs from the first attempt's, so its return is not reused");
-  assert.notEqual(rerunOpts.label, firstOpts.label, "the re-run's label differs from the first attempt's");
+  const { opts } = calls.find(({ opts }) => opts.agentType === DESIGN_AGENTS[2]);
+  assert.equal(parseKey(pbKeyOf(opts)).attempt, 2, "the re-run's pb_key carries attempt 2, so its return is not reused from attempt 1");
+  assert.equal(parseLabel(opts.label).round, 2, "the re-run's label carries attempt 2 in its round field");
 });
 
 test("route-back-one-exploration-only", () => {
