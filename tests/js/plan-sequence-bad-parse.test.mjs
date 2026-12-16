@@ -18,9 +18,10 @@ test("bad-parse-no-lens-runs", async () => {
 
   const { calls } = await runScript(STAGE, { args: ARGS, agent: answering });
 
-  const parseIndex = calls.findIndex(({ opts, prompt }) => opts.agentType === "pairingbuddy:runner" && /plan check/.test(prompt));
-  assert.notEqual(parseIndex, -1, "the parse check ran and failed");
-  const analysts = calls.filter(({ opts }) => /lens|refuter|synthesizer/.test(opts.agentType));
+  const parseRan = calls.some(({ opts, prompt }) => opts.agentType === "pairingbuddy:runner" && prompt.includes("plan check"));
+  assert.ok(parseRan, "the parse check ran and failed");
+  const analystTypes = ["pairingbuddy:lens", "pairingbuddy:refuter", "pairingbuddy:synthesizer"];
+  const analysts = calls.filter(({ opts }) => analystTypes.includes(opts.agentType));
   assert.deepEqual(analysts.map(({ opts }) => opts.agentType), [], "no lens, refuter or synthesizer agent is started while the parse fails");
 });
 
