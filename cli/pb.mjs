@@ -61,7 +61,7 @@ import { CYCLE_STEPS, SELECTOR_FIELDS, coveredBy, staleRecord } from "../shared-
 import { familyRows } from "../shared-node/standing-scenarios.mjs";
 import { FAILED_STATUS, REDO_STATUS, safetyNetStages, graphFor, withStageStatus, isStageActive, isStageUnstarted, isVoidedAttempt, loadStages, nextAttempt, runTypeOf, nextStage } from "../shared-node/stages.mjs";
 import { declaredRenames, splitId } from "../shared-node/test-renames.mjs";
-import { ConfigHashChanged, TestRunRefused, collectedNoTest, failingRuns, namesTest, ownFilePlan, cycleRun, failedRunsText, wholeRunnerPlan, isTestFileOf, ranNoTest, fullSuitePlans, timedOutText, hasSelector, lintNote, meetsStep, readTestConfig, selectorAdvice, runPlan, runRecord, selectedPlans, testDirectoryOf, testPlan, testRows, validatedConfigHash } from "../shared-node/test-run.mjs";
+import { ConfigHashChanged, TestRunRefused, collectedNoTest, failingRuns, namesTest, ownFilePlan, cycleRun, failedRunsText, wholeRunnerPlan, isTestFileOf, ranNoTest, fullSuitePlans, timedOutText, hasSelector, lintNote, meetsStep, readTestConfig, selectorAdvice, runPlan, runPlans, runRecord, selectedPlans, testDirectoryOf, testPlan, testRows, validatedConfigHash } from "../shared-node/test-run.mjs";
 import { missingLabels, missingLabelText } from "../shared-node/pr-labels.mjs";
 import { addAllowedFolder, allowedFolders, isInside, removeAllowedFolder } from "../shared-node/allowed-folders.mjs";
 import { allowLeak, leakRefusalText, outgoingFindings, pendingLeaks } from "../shared-node/leak-check.mjs";
@@ -1512,9 +1512,7 @@ function refuseSuiteOnMarkedConflicts(root) {
 
 async function suiteRecord(plans, root, stage) {
   refuseSuiteOnMarkedConflicts(root);
-  const runs = [];
-  for (const plan of plans) runs.push(await runPlan(plan, root));
-  return runRecord(plans, runs, stage);
+  return runRecord(plans, await runPlans(plans, root), stage);
 }
 
 // A run of many tests (the full suite, a step's check of the tests outside its own) believes a failing check only once
@@ -1525,8 +1523,7 @@ async function suiteRecord(plans, root, stage) {
 async function settledSuiteRecord(plans, root, stage, counts = () => true, { tolerant = false } = {}) {
   refuseSuiteOnMarkedConflicts(root);
   const run1 = (plan) => (tolerant ? tolerantRun(plan, root) : runPlan(plan, root));
-  const runs = [];
-  for (const plan of plans) runs.push(await run1(plan));
+  const runs = await runPlans(plans, root, run1);
   for (const [i, run] of runs.entries()) {
     if (typeof run.cannotRun === "string") continue;
     if (runsAgain(run) && counts(run)) runs[i] = settleFlaky(run, await run1(plans[i]));
@@ -2455,10 +2452,10 @@ async function runClosedTests(context, config, rows, key) {
   const plans = closedRows.map((row) => testPlan(config, row));
   const head = headOf(root);
   const runs = [];
-  for (const [i, plan] of plans.entries()) runs.push(await judgedAlone(config, closedRows[i], plan, await tolerantRun(plan, root), root));
+  for (const [i, run] of (await runPlans(plans, root, tolerantRun)).entries()) runs.push(await judgedAlone(config, closedRows[i], plans[i], run, root));
   const ran = { ...runRecord(plans, runs, ledger.stage), head };
-  // A runner pb cannot start says nothing of the step. A closed test that times out does: it runs alone, under its
-  // runner's own timeout, so a hang there is the code's.
+  // A runner pb cannot start says nothing of the step. A closed test that times out does: it runs alone, under what its
+  // runner's runs in this pass left of their shared timeout (runPlans), so a hang there is the code's.
   const cannot = runs.filter((run) => typeof run.cannotRun === "string");
   if (cannot.length > 0) {
     updateLedger(path, (current) => ({ ...current, tests: { ...current.tests, [key]: { ...ran, passed: false } } }));

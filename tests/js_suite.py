@@ -1,9 +1,13 @@
 """Runs the explicitly listed JS test files with `node --test`."""
 
+import contextlib
 import os
 import re
 import signal
 import subprocess
+import sys
+import time
+import uuid
 from pathlib import Path
 
 JS_TEST_FILES = [
@@ -515,12 +519,87 @@ def _failed(command, stderr, stdout=""):
     return subprocess.CompletedProcess(args=command, returncode=1, stdout=stdout, stderr=stderr)
 
 
-def _node_env(part):
+def _node_env(part, token):
     # A part is the runner's to set: one left in the caller's env would cut whole files short.
     env = {k: v for k, v in os.environ.items() if k not in ("PAIRINGBUDDY_SOLO", "PB_TEST_PART")}
     if part is not None:
         env["PB_TEST_PART"] = part
+    env[LEFTOVER_TOKEN_ENV] = token
     return env
+
+
+# A test file must leave nothing running: node setInterval children of
+# tests/js/pb-test.test.mjs were found alive after suite runs (2026-12-16). Every process a
+# job starts carries the job's token in its environment, whatever group it set up or
+# whichever parent it lost, so what is still running with it after the job ended was left
+# by the job. macOS shows the environment of the processes ps may read (not of its own
+# system binaries, such as /bin/sleep); Linux keeps it in /proc.
+LEFTOVER_TOKEN_ENV = "PB_TEST_FILE_TOKEN"
+_PS_ROW = re.compile(r"^\s*(\d+)\s+(.*)$")
+_LEFTOVER_SETTLE_S = 0.5
+_COMMAND_SHOWN = 120
+
+
+def pids_carrying(text, token):
+    """`ps -E -o pid=,command=` lines: (pid, command) of each that carries the token."""
+    mark = re.compile(rf"(?:^|\s){LEFTOVER_TOKEN_ENV}={re.escape(token)}(?:\s|$)")
+    found = []
+    for line in text.splitlines():
+        row = _PS_ROW.match(line)
+        if row is None:
+            continue
+        held = mark.search(row.group(2))
+        if held is not None:
+            found.append((int(row.group(1)), row.group(2)[: held.start()].strip()))
+    return found
+
+
+def environ_carries(environ, token):
+    """Whether a Linux /proc/<pid>/environ holds the token as its whole value."""
+    return f"{LEFTOVER_TOKEN_ENV}={token}".encode() in environ.split(b"\0")
+
+
+def _running_with(token):
+    if sys.platform == "darwin":
+        out = subprocess.run(
+            ["ps", "-A", "-ww", "-E", "-o", "pid=,command="],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+        return pids_carrying(out.stdout, token)
+    found = []
+    for entry in Path("/proc").glob("[0-9]*"):
+        try:
+            if environ_carries((entry / "environ").read_bytes(), token):
+                command = (entry / "cmdline").read_bytes().replace(b"\0", b" ")
+                found.append((int(entry.name), command.decode(errors="replace").strip()))
+        except OSError:
+            continue
+    return [(pid, command) for pid, command in found if pid != os.getpid()]
+
+
+def _stop_leftovers(token):
+    """Stops what a job left running and says what it was, or None when it left nothing.
+
+    A process the job stopped just before it ended may take a moment to go."""
+    deadline = time.monotonic() + _LEFTOVER_SETTLE_S
+    left = _running_with(token)
+    while left and time.monotonic() < deadline:
+        time.sleep(0.05)
+        left = _running_with(token)
+    if not left:
+        return None
+    for pid, _ in left:
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.kill(pid, signal.SIGKILL)
+    noun = "process" if len(left) == 1 else "processes"
+    shown = "; ".join(f"{pid} {command[:_COMMAND_SHOWN]}" for pid, command in left)
+    return (
+        f"node --test left {len(left)} {noun} running: {shown}. "
+        "They were stopped; a test must stop what it starts, on every path"
+    )
 
 
 def _problem_with_run(files, stdout):
@@ -545,10 +624,11 @@ def run_node_tests(files, cwd, timeout=300, part=None):
     if missing:
         return _failed(command, "Missing JS test files: " + ", ".join(missing))
 
+    token = uuid.uuid4().hex
     proc = subprocess.Popen(
         command,
         cwd=cwd,
-        env=_node_env(part),
+        env=_node_env(part, token),
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
@@ -559,8 +639,11 @@ def run_node_tests(files, cwd, timeout=300, part=None):
     except subprocess.TimeoutExpired:
         os.killpg(proc.pid, signal.SIGKILL)
         stdout, stderr = proc.communicate()
+        _stop_leftovers(token)
         return _failed(command, f"{stderr}\nnode --test timed out after {timeout}s", stdout)
 
+    if left := _stop_leftovers(token):
+        return _failed(command, f"{stderr}\n{left}", stdout)
     if proc.returncode == 0 and (problem := _problem_with_run(files, stdout)):
         return _failed(command, f"{stderr}\nnode --test proved nothing: {problem}", stdout)
     return subprocess.CompletedProcess(command, proc.returncode, stdout, stderr)

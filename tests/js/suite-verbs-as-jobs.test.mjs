@@ -139,7 +139,7 @@ test("the default runner limit fits a ten-minute suite and stops a hang within f
 });
 
 // Every place that tells a human or an agent the default says the one the code uses.
-test("the test-config schema and every agent that shows timeout_seconds name the default the code uses", () => {
+test("the test-config schema and every agent that shows timeout_seconds name the default the code uses, and that it is shared", () => {
   const schema = JSON.parse(readFileSync(join(ROOT, "contracts", "schemas", "test-config.schema.json"), "utf8"));
   const said = [["the schema", schema.properties.runners.additionalProperties.properties.timeout_seconds.description]];
   for (const file of readdirSync(join(ROOT, "agents")).filter((name) => name.endsWith(".md"))) {
@@ -151,6 +151,7 @@ test("the test-config schema and every agent that shows timeout_seconds name the
     const defaults = [...text.matchAll(/default (\d+)/gi)].map(([, n]) => Number(n));
     assert.deepEqual(defaults, [DEFAULT_TIMEOUT_SECONDS], `${where}: ${text}`);
     assert.match(text, /whole process tree/, `${where}: ${text}`);
+    assert.match(text, /runs in one pass share/, `${where} says a runner's runs in one pass share the limit: ${text}`);
   }
 });
 

@@ -3,13 +3,13 @@
 import { missingChecks } from "./check-detect.mjs";
 import { spawn } from "node:child_process";
 import { projectEnv } from "./child-env.mjs";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { constants } from "node:os";
 import { basename, isAbsolute, join, relative } from "node:path";
 
 import { isOutside } from "./checkpoint.mjs";
-import { stopTree } from "./process-tree.mjs";
+import { RUN_TOKEN_ENV, runTokenEnv, stopTree } from "./process-tree.mjs";
 import { matchesGlob } from "./glob-match.mjs";
 import { returnFileKey } from "./stages.mjs";
 import { applyRenames } from "./test-renames.mjs";
@@ -474,12 +474,13 @@ function failureScanner() {
 
 // A group that is gone (ESRCH), or that macOS will not signal because its leader is already gone (EPERM), has nothing
 // left to stop: neither may crash the signal handler that stops it, or the job's result is lost. Every stop of a run takes
-// its whole tree (shared-node/process-tree.mjs), children that set up a group of their own included.
-export const killGroup = (pid, kill = process.kill.bind(process)) => stopTree(pid, { kill });
+// its whole tree (shared-node/process-tree.mjs), children that set up a group of their own included, and every process
+// that carries the run's token.
+export const killGroup = (pid, kill = process.kill.bind(process), token = undefined) => stopTree(pid, { kill, token });
 
-function forwardSignals(pid) {
+function forwardSignals(pid, token) {
   const handlers = FORWARDED_SIGNALS.map((signal) => [signal, () => {
-    killGroup(pid);
+    killGroup(pid, undefined, token);
     process.exit(128 + constants.signals[signal]);
   }]);
   for (const [signal, handler] of handlers) process.once(signal, handler);
@@ -488,12 +489,16 @@ function forwardSignals(pid) {
   };
 }
 
-export function runPlan({ runner, argv, timeoutMs: limit, env: planEnv }, cwd) {
+// sharedLimitMs, sharedRuns: set by runPlans when the run's limit is what is left of one its runner's runs share.
+export function runPlan({ runner, argv, timeoutMs: limit, env: planEnv, sharedLimitMs, sharedRuns }, cwd) {
   return new Promise((resolve, reject) => {
     const started = Date.now();
     // The suite runs as it would at a prompt: none of pb's own settings reach it (shared-node/child-env.mjs). A full run
     // adds the runner's full_env, which can never set one of pb's own either.
-    const env = projectEnv({ ...process.env, ...(planEnv ?? {}) });
+    // Every process the run starts carries its token (shared-node/process-tree.mjs), so a stop finds one whose parent
+    // exited and whose group is its own.
+    const token = randomUUID();
+    const env = { ...projectEnv({ ...process.env, ...(planEnv ?? {}) }), [RUN_TOKEN_ENV]: runTokenEnv(process.env, token) };
     const child = spawn(argv[0], argv.slice(1), { cwd, env, shell: false, detached: true, stdio: ["ignore", "pipe", "pipe"] });
     const tail = outputTail();
     const scanner = failureScanner();
@@ -506,20 +511,25 @@ export function runPlan({ runner, argv, timeoutMs: limit, env: planEnv }, cwd) {
     }
     const timer = setTimeout(() => {
       timedOut = true;
-      killGroup(child.pid);
+      killGroup(child.pid, undefined, token);
     }, limit);
+    // Nothing the run started outlives it: what is left when it ends (a detached child of a parent that exited) is stopped.
+    let finished = false;
     const finish = (exitCode, signal) => {
+      if (finished) return;
+      finished = true;
       clearTimeout(timer);
       clearTimeout(drain);
       stopForwarding();
+      killGroup(child.pid, undefined, token);
       child.stdout.destroy();
       child.stderr.destroy();
       const failures = exitCode === 0 && !timedOut ? [] : scanner.lines();
       const nested = failures.length === 0 ? [] : scanner.nested();
-      resolve({ runner, argv, exitCode, signal, timedOut, limitSeconds: limit / 1000, durationMs: Date.now() - started, excerpt: tail.text(), excerptTruncated: tail.truncated(), ...(failures.length > 0 ? { failures } : {}), ...(nested.length > 0 ? { nested } : {}) });
+      resolve({ runner, argv, exitCode, signal, timedOut, limitSeconds: (sharedLimitMs ?? limit) / 1000, ...(sharedRuns === undefined ? {} : { sharedRuns }), durationMs: Date.now() - started, excerpt: tail.text(), excerptTruncated: tail.truncated(), ...(failures.length > 0 ? { failures } : {}), ...(nested.length > 0 ? { nested } : {}) });
     };
     child.once("spawn", () => {
-      stopForwarding = forwardSignals(child.pid);
+      stopForwarding = forwardSignals(child.pid, token);
     });
     child.once("error", (e) => {
       clearTimeout(timer);
@@ -528,12 +538,39 @@ export function runPlan({ runner, argv, timeoutMs: limit, env: planEnv }, cwd) {
     child.once("exit", (exitCode, signal) => {
       clearTimeout(timer);
       child.once("close", () => finish(exitCode, signal));
-      drain = setTimeout(() => {
-        killGroup(child.pid);
-        finish(exitCode, signal);
-      }, DRAIN_MS);
+      drain = setTimeout(() => finish(exitCode, signal), DRAIN_MS);
     });
   });
+}
+
+// One pass over a list of plans, in order. A runner's runs in the pass share its limit (timeout_seconds), as a whole run
+// of it would: a runner that runs its files or its tests one at a time once gave each its own, so a pass could run files
+// x 900s. Each run gets what the runs before it left; one with nothing left is not started, and reads as a run stopped at
+// its limit. A runner's single run, and each lint command, keeps the limit of its own. run: runPlan, or a caller's
+// wrapper of it.
+export async function runPlans(plans, cwd, run = runPlan) {
+  const shareKey = (plan) => (plan.runner === LINT_RUNNER ? null : plan.runner);
+  const counts = new Map();
+  for (const plan of plans) counts.set(shareKey(plan), (counts.get(shareKey(plan)) ?? 0) + 1);
+  const left = new Map();
+  const runs = [];
+  for (const plan of plans) {
+    const key = shareKey(plan);
+    const sharedRuns = counts.get(key);
+    if (key === null || sharedRuns < 2) {
+      runs.push(await run(plan, cwd));
+      continue;
+    }
+    const remaining = left.get(key) ?? plan.timeoutMs;
+    if (remaining <= 0) {
+      runs.push({ runner: plan.runner, argv: plan.argv, exitCode: null, signal: null, timedOut: true, notStarted: true, limitSeconds: plan.timeoutMs / 1000, sharedRuns, durationMs: 0, excerpt: "", excerptTruncated: false });
+      continue;
+    }
+    const done = await run({ ...plan, timeoutMs: remaining, sharedLimitMs: plan.timeoutMs, sharedRuns }, cwd);
+    left.set(key, remaining - (done.durationMs ?? 0));
+    runs.push(done);
+  }
+  return runs;
 }
 
 // What counts for one test at each step. RED needs a configured failure code: 5 is pytest's "no tests", and a timeout
@@ -563,11 +600,15 @@ export function runRecord(plans, runs, { name, attempt }) {
 const FAILED_RUN_TAIL = 1500;
 const FAILING_KEPT = 20;
 
+// What a kept record of a run holds of its limit, so timedOutText tells it again as it was: the limit, and whether its
+// runner's runs in the pass shared it (runPlans) and this one never started.
+export const limitOf = ({ limitSeconds, sharedRuns, notStarted }) => ({ ...(limitSeconds === undefined ? {} : { limitSeconds }), ...(sharedRuns === undefined ? {} : { sharedRuns }), ...(notStarted === true ? { notStarted: true } : {}) });
+
 // Each failing run of a record as a unit record keeps it: the runner, its exit, whether pb stopped it at its limit, the
 // tests it named failing and the tail of its output.
 export const failingRuns = (runs) => runs
   .filter((run) => run.exitCode !== 0 || run.timedOut)
-  .map((run) => ({ runner: run.runner, exitCode: run.exitCode ?? null, timedOut: run.timedOut === true, ...(run.limitSeconds === undefined ? {} : { limitSeconds: run.limitSeconds }), durationMs: run.durationMs ?? null, failures: (run.failures ?? []).slice(0, FAILING_KEPT), excerpt: String(run.excerpt ?? "").slice(-FAILED_RUN_TAIL) }));
+  .map((run) => ({ runner: run.runner, exitCode: run.exitCode ?? null, timedOut: run.timedOut === true, ...limitOf(run), durationMs: run.durationMs ?? null, failures: (run.failures ?? []).slice(0, FAILING_KEPT), excerpt: String(run.excerpt ?? "").slice(-FAILED_RUN_TAIL) }));
 
 // pytest exits 5 when it collected no test: a selector or a path that names nothing, not a failing test.
 const PYTEST_NO_TESTS = 5;
@@ -581,7 +622,13 @@ function howItFailed(run) {
 }
 
 // A run stopped at its limit, in the words every report of it uses: the limit pb set, and how long it ran.
-export const timedOutText = ({ limitSeconds, durationMs }) => `timed out: pb stopped it at its ${limitSeconds ?? "?"}s limit (timeout_seconds) after ${Math.round((durationMs ?? 0) / 1000)}s`;
+// A run whose limit its runner's runs in one pass shared (runPlans) says so, and one it did not start says that.
+export function timedOutText({ limitSeconds, durationMs, sharedRuns, notStarted }) {
+  const limit = `${limitSeconds ?? "?"}s limit (timeout_seconds)`;
+  if (notStarted === true) return `timed out: pb did not start it: the ${sharedRuns} runs of its runner in this pass share its ${limit}, and the runs before it used it up`;
+  const shared = sharedRuns === undefined ? "" : `, shared by the ${sharedRuns} runs of its runner in this pass,`;
+  return `timed out: pb stopped it at its ${limit}${shared} after ${Math.round((durationMs ?? 0) / 1000)}s`;
+}
 
 const runName = ({ runner, argv = [] }) => (runner === LINT_RUNNER ? `lint check \`${argv.join(" ")}\`` : `runner ${runner}`);
 

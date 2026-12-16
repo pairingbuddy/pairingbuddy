@@ -27,6 +27,8 @@ const ROLE = "create-test-placeholders";
 const MAX_EXCERPT_BYTES = 8192;
 const FAST_TIMEOUT = 0.4;
 const SETTLE_MS = 3000;
+// How long a real pb, its job and the runner may take to start under a loaded suite.
+const STARTED_MS = 15_000;
 
 const IN_PARALLEL = { concurrency: true };
 
@@ -445,6 +447,19 @@ describe("the timeout", IN_PARALLEL, () => {
     for (const pid of readPids(repo)) await assertDies(pid);
   });
 
+  // A runner that takes one test per run once gave each run its own limit: n tests could take n times it.
+  test("is shared by the runs of one runner in a pass, and the run past it is recorded as timed out", () => {
+    const repo = makeRepo({ config: singleRunner({ timeout_seconds: 0.6, selector_template: ["{test_file}", "{test_function}"] }), body: "setTimeout(() => {}, 400);" });
+    writeTests(repo, [row("tests/a.mjs"), row("tests/b.mjs")]);
+
+    const printed = recorded(repo);
+
+    assert.equal(printed.runs.length, 2);
+    assert.equal(printed.runs[1].timedOut, true, "the second run cannot fit in what the first left");
+    assert.equal(printed.runs[1].sharedRuns, 2);
+    assert.equal(printed.passed, false);
+  });
+
   test("is not reported for a run that finished in time", () => {
     const repo = makeRepo({ config: singleRunner({ timeout_seconds: 20 }) });
 
@@ -479,19 +494,32 @@ process.exit(3);
 
   // Ctrl-C is a person stopping the run. A caller cut off for time (SIGTERM) leaves the job running instead
   // (tests/js/suite-verbs-as-jobs.test.mjs).
+  // This test starts a real pb, whose job runs the stubborn runner. It once left them running on every path that did not
+  // reach the SIGINT (a slow start past the wait, a failed check): the runner had the 900s default limit and nobody
+  // stopped the pb. Now the runner has a limit of its own, and the test stops what it started on every path.
   test("a pb stopped with Ctrl-C takes the process group with it", async () => {
-    const repo = makeRepo({ body: STUBBORN });
+    const repo = makeRepo({ config: singleRunner({ timeout_seconds: 20 }), body: STUBBORN });
     const proc = spawn(process.execPath, [CLI, "test", "--full"], { cwd: repo.dir, stdio: "ignore" });
     const closed = new Promise((done) => proc.once("close", done));
-    const deadline = Date.now() + SETTLE_MS;
-    while (!existsSync(join(repo.dir, "pids.json")) && Date.now() < deadline) await new Promise((done) => setTimeout(done, 20));
-    assert.equal(existsSync(join(repo.dir, "pids.json")), true, "the test process started");
-    await new Promise((done) => setTimeout(done, 100));
+    let stopped = false;
+    try {
+      const deadline = Date.now() + STARTED_MS;
+      while (!existsSync(join(repo.dir, "pids.json")) && Date.now() < deadline) await new Promise((done) => setTimeout(done, 20));
+      assert.equal(existsSync(join(repo.dir, "pids.json")), true, "the test process started");
+      await new Promise((done) => setTimeout(done, 100));
 
-    proc.kill("SIGINT");
+      proc.kill("SIGINT");
 
-    await closed;
-    for (const pid of readPids(repo)) await assertDies(pid);
+      await closed;
+      stopped = true;
+      for (const pid of readPids(repo)) await assertDies(pid);
+    } finally {
+      if (!stopped) {
+        proc.kill("SIGINT");
+        await closed;
+      }
+      if (existsSync(join(repo.dir, "pids.json"))) for (const pid of readPids(repo)) if (isAlive(pid)) process.kill(pid, "SIGKILL");
+    }
   });
 });
 
