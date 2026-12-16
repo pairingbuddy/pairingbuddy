@@ -57,7 +57,7 @@
           "timeout_seconds": {
             "type": "number",
             "exclusiveMinimum": 0,
-            "description": "Seconds. Every run of this runner pb starts (a step's test, a file run, the full suite, the baseline, a recheck, the suite after a base merge) is stopped after this long: pb kills its whole process tree, children that set up a group of their own included, and reports the run as timed out at this limit, a failing suite like any other. Default 900"
+            "description": "Seconds. Every run of this runner pb starts (a step's test, a file run, the full suite, the baseline, a recheck, the suite after a base merge) is stopped after this long: pb kills its whole process tree, children that set up a group of their own included, and reports the run as timed out at this limit, a failing suite like any other. When pb runs this runner's files or tests one at a time, its runs in one pass share this limit, as a whole run of it would: each run gets what the runs before it left, and one with nothing left is not started and is reported as timed out. Default 900"
           },
           "full_env": {
             "type": "object",

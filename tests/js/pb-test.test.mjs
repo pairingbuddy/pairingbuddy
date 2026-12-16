@@ -445,6 +445,19 @@ describe("the timeout", IN_PARALLEL, () => {
     for (const pid of readPids(repo)) await assertDies(pid);
   });
 
+  // A runner that takes one test per run once gave each run its own limit: n tests could take n times it.
+  test("is shared by the runs of one runner in a pass, and the run past it is recorded as timed out", () => {
+    const repo = makeRepo({ config: singleRunner({ timeout_seconds: 0.6, selector_template: ["{test_file}", "{test_function}"] }), body: "setTimeout(() => {}, 400);" });
+    writeTests(repo, [row("tests/a.mjs"), row("tests/b.mjs")]);
+
+    const printed = recorded(repo);
+
+    assert.equal(printed.runs.length, 2);
+    assert.equal(printed.runs[1].timedOut, true, "the second run cannot fit in what the first left");
+    assert.equal(printed.runs[1].sharedRuns, 2);
+    assert.equal(printed.passed, false);
+  });
+
   test("is not reported for a run that finished in time", () => {
     const repo = makeRepo({ config: singleRunner({ timeout_seconds: 20 }) });
 
