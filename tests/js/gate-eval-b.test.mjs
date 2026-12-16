@@ -27,6 +27,7 @@ import { readLedger, updateLedger, writeLedger } from "../../shared-node/ledger.
 import { COMMIT_FAILED } from "../../shared-node/verbs.mjs";
 import { fixture, recordedAnswer, sha256, SESSION } from "./tap-fixture.mjs";
 import { pbJson } from "./pb-json.mjs";
+import { withoutPaths } from "./path-words.mjs";
 
 const AGENT_BUDGET = "agent-budget";
 
@@ -282,17 +283,18 @@ describe("a human's stop sets ledger.stop", () => {
     assert.equal(ledger.gates[G_FIRST].answer, "stop");
   });
 
-  test("typed words at the go-on question change nothing, and the tap says to pick one of the listed answers", () => {
+  test("typed words at the go-on question lift the stop and send the step back with them as its note", () => {
     const repo = stopped();
     const { question } = pbJson(runPb(repo).stdout);
 
-    const tapped = runTap(repo, recordedAnswer(repo, question, "keep going please"));
+    runTap(repo, recordedAnswer(repo, question, "keep going please, but list the empty case"));
 
     const ledger = repo.ledger();
-    assert.notEqual(ledger.needsHuman, null, "the question still waits");
-    assert.notEqual(ledger.stop, null, "the stop stands");
-    assert.match(tapped.stdout, /keep going please/);
-    assert.match(tapped.stdout, /Go on/);
+    assert.equal(ledger.needsHuman, null, "the question is answered");
+    assert.equal(ledger.stop, null, "the stop is lifted");
+    assert.equal(ledger.gates[G_FIRST], undefined, "the gate asks again once the step is done again");
+    const guidance = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "human-guidance.json"), "utf8")).guidance;
+    assert.equal(guidance.at(-1).feedback, "keep going please, but list the empty case");
   });
 
   test("a Workflow deny names the human's way on: gate eval asks them, and the approve line is the fallback", () => {
@@ -304,7 +306,7 @@ describe("a human's stop sets ledger.stop", () => {
     assert.match(reason, /stop/);
     assert.match(reason, /gate eval/);
     assert.match(reason, new RegExp(`human approve ${G_FIRST}`));
-    assert.doesNotMatch(reason, /abandon/i);
+    assert.doesNotMatch(withoutPaths(reason), /abandon/i);
   });
 
   test("restarting the stopped stage gets the same deny, not 'next stage'", () => {
@@ -459,7 +461,7 @@ describe("a sha mismatch names pb human accept", () => {
       assertDenied(result, acceptPattern(repo));
       assert.match(decisionOf(result).permissionDecisionReason, /sha mismatch/);
       assert.doesNotMatch(decisionOf(result).permissionDecisionReason, /Gate error/);
-      assert.doesNotMatch(decisionOf(result).permissionDecisionReason, /abandon/i);
+      assert.doesNotMatch(withoutPaths(decisionOf(result).permissionDecisionReason), /abandon/i);
     });
   }
 });

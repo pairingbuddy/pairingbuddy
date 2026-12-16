@@ -188,6 +188,28 @@ describe("RED", IN_PARALLEL, () => {
     assert.deepEqual(repo.ledger().commits, [repo.head()]);
   });
 
+  // Final checks are pb's (live, a base-merge Mend, 2026-12-16): a test that runs the project's own suite from inside it
+  // is refused before it runs, and so is one over its runner's max_test_seconds.
+  test("a test that spawns the runner's own command with no selector is refused before it runs", () => {
+    const repo = makeRepo();
+    const seed = repo.head();
+    repo.write("tests/a.mjs", 'test("t1", () => { spawnSync("node", ["fake.mjs", "-q"], { env: { INNER: "1" } }); });\n');
+    writeArtifact(repo, redKey(), fileReturn(redKey(), { files_changed: ["tests/a.mjs"] }));
+
+    assertRefused(repo, seed, step(repo, "red", redKey()), /runs `node fake\.mjs`.*final check pb runs itself/);
+    assert.deepEqual(repo.runs(), [], "nothing ran");
+  });
+
+  test("a failing test over its runner's max_test_seconds is sent back to be a fast unit test", () => {
+    const repo = makeRepo({ runnerConfig: { max_test_seconds: 0.001 } });
+    const seed = repo.head();
+    repo.write("tests/a.mjs", "real test\n");
+    writeArtifact(repo, redKey(), fileReturn(redKey(), { files_changed: ["tests/a.mjs"] }));
+
+    assertRefused(repo, seed, step(repo, "red", redKey()), /t1 took \d+s on its own, over the 0\.001s.*fast unit test/);
+    assert.equal(repo.ledger().tests.perTest.t1.red.passed, false, "a heavy RED is no RED");
+  });
+
   test("a test that passes is refused, even though another test in its file fails", () => {
     const repo = makeRepo({ rows: [row("t1"), row("t2")], outcomes: { "tests/a.mjs::t1": 0, "tests/a.mjs::t2": 1 } });
     const seed = repo.head();
@@ -1115,6 +1137,30 @@ describe("pb tdd state", IN_PARALLEL, () => {
     const state = assertPasses(pb(repo, "tdd", "state"));
 
     assert.deepEqual(state.cutPresent, [{ id: "t2", test_file: "tests/a.mjs", test_function: "t2" }]);
+  });
+
+  // Live, a base-merge Mend (2026-12-16): tests built for "full-suite-passes" and "lint-and-format-clean" kept the suite
+  // red. pb takes such a test off the task itself, as a final check it runs, names its code for removal, and carries no
+  // earlier list past it; the scenarios that list it go back to be enumerated again.
+  test("cuts a built test whose case is a final check, names its code for removal and sends the scenarios back", () => {
+    const finalRow = row("full-suite-passes", { test_case_id: "full-suite-passes", test_case_description: "the full suite and lint pass", test_function: "full_suite_passes" });
+    const selector = { runner_id: "fake", test_file: "tests/a.mjs", test_function: "full_suite_passes" };
+    const perTest = { t1: { selector: {}, red: { done: true }, green: { done: true } }, "full-suite-passes": { selector, red: { done: true }, green: { done: true } } };
+    const repo = makeRepo({ rows: null, ledger: { stages: [{ name: "code-scenarios", status: "done", attempt: 1 }], tests: { perTest } } });
+    writeTests(repo, [row(), finalRow], `${STAGE}.create-test-placeholders.-.r1.a1`);
+    repo.write("tests/a.mjs", "def t1():\n    pass\n\ndef full_suite_passes():\n    run_the_suite()\n");
+    scenarios(repo, 1, [{ scenario_id: "s1", description: "the merge", test_cases: [{ test_case_id: "t1", description: "it keeps both sides" }, { test_case_id: "full-suite-passes", description: "the full suite and lint pass" }] }]);
+
+    const state = assertPasses(pb(repo, "tdd", "state"));
+
+    assert.deepEqual(state.cut, ["full-suite-passes"]);
+    assert.deepEqual(state.cutPresent, [{ id: "full-suite-passes", test_file: "tests/a.mjs", test_function: "full_suite_passes" }]);
+    assert.equal(state.carry, undefined, "no earlier list is carried while a cut test's code is still there");
+    assert.match(state.sendBack, /full-suite-passes is a final check pb runs itself/);
+    const [cut] = repo.ledger().tests.cut;
+    assert.equal(cut.by, "pb");
+    assert.match(cut.reason, /final check pb runs itself/);
+    assert.equal(repo.ledger().tests.perTest["full-suite-passes"], undefined, "its evidence is off the task");
   });
 
   test("tdd-state-includes-test-runners", () => {

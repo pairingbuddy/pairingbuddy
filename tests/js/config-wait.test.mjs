@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { readLedger, writeLedger } from "../../shared-node/ledger.mjs";
+import { pbVerbs } from "./path-words.mjs";
 import { recordedAnswer, runTap } from "./tap-fixture.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
@@ -119,7 +120,7 @@ describe("a changed test-config mid-stage waits on the human", () => {
 
     assert.ok(action.includes(`AskUserQuestion, passing exactly this question: ${JSON.stringify({ questions: [repo.ledger().needsHuman.question] })}`), action);
     assert.match(action, /If you asked and it still waits[\s\S]*human accept/, action);
-    assert.doesNotMatch(action, /approve/, action);
+    assert.deepEqual(pbVerbs(action), ["status", "human accept"], "the run goes on through status and the accept line, never approve");
   });
 
   test("a file put back as it was is accepted too, and the wait ends", () => {

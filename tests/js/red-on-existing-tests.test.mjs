@@ -122,7 +122,7 @@ test("real CLI: a row that says existing for a test its file did not hold before
   const { result } = await runAttempt(repo, s.act);
 
   assert.equal(result.stopReason, null, JSON.stringify(repo.ledger().stop));
-  assert.match(s.refusals["create-test-placeholders -"][0], /test t0 says existing, but tests\/a\.mjs had no test t0/);
+  assert.match(s.refusals["create-test-placeholders -"][0], /test t0 says existing, but tests\/a\.mjs declared no test t0/);
 });
 
 // ---------- the family ----------

@@ -3,7 +3,7 @@
 // 2026-12-16: pb named a Mend code run, and its own base-first step ended that run at once, every time).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CONFLICT_TASKS, PARK, conflictRoute, conflictRunStep, takeBaseHold, takesBaseFirst } from "../../shared-node/auto-route.mjs";
+import { CONFLICT_TASKS, PARK, conflictRoute, conflictRunStep, mendStep, takeBaseHold, takesBaseFirst } from "../../shared-node/auto-route.mjs";
 
 const codeRun = (over = {}) => ({ kind: "code", stageActive: false, stageName: "intake", commits: 0, ...over });
 const marked = ["same.txt"];
@@ -48,4 +48,16 @@ test("every conflict route leads to a run that can start", () => {
       }
     }
   }
+});
+
+// The mend's steps inside a code run, in order, so pb status --action keeps naming the mend until the run has recorded it
+// and pb unit status does each before it looks at the base (live, 2026-12-16: a committed mend was met with a rebase
+// recipe). The run's agents cannot commit, so pb unit status commits the resolution: no step asks for a write the gate
+// refuses.
+test("a marker left is resolved first, then the resolution is committed, then recorded", () => {
+  assert.equal(mendStep({ marked, resolvedUncommitted: [], unrecorded: [] }), "resolve");
+  assert.equal(mendStep({ marked, resolvedUncommitted: ["other.txt"], unrecorded: ["abc"] }), "resolve");
+  assert.equal(mendStep({ marked: [], resolvedUncommitted: ["same.txt"], unrecorded: ["abc"] }), "commit");
+  assert.equal(mendStep({ marked: [], resolvedUncommitted: [], unrecorded: ["abc"] }), "record");
+  assert.equal(mendStep({ marked: [], resolvedUncommitted: [], unrecorded: [] }), null);
 });

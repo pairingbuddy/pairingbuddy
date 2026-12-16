@@ -1,15 +1,16 @@
 // Gates: which gate is due, why it must ask, and what counts as passing it. The policy itself is
 // recorded by the gate hook and read here from the ledger, so no caller can supply it. Node built-ins only.
-import { postableComment } from "./pr-comment.mjs";
+import { notPostedLine, postableComment, toPostLine } from "./pr-comment.mjs";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
 import { REDO_STATUS, graphFor, isVoidedAttempt, returnFileKey, withStageStatus } from "./stages.mjs";
 import { buildFindingId, buildKey } from "./keys.mjs";
 import { LENS_MAP, keptIntakeReturn, lensRoundAt, readReturn, returnsAt } from "./stage-run.mjs";
 import { statedType } from "./stated-type.mjs";
+import { typedRule } from "./typed-answer.mjs";
 import { acceptVerdict, findingOutcomes, lensOfFinding } from "./lens-merge.mjs";
 import { isPassed } from "./gate-passed.mjs";
 import { flakyTestName } from "./flaky.mjs";
@@ -27,6 +28,7 @@ import { settledLine } from "./needs-you.mjs";
 import { followUpAtCap, openNotes } from "./rework-cap.mjs";
 import { parsePlan } from "./plan.mjs";
 import { pendingProposals } from "./human-wait.mjs";
+import { isKnownConfig } from "./config-known.mjs";
 import { PrLintConfigRefused } from "./pr-lint.mjs";
 import { PrLintRunRefused, isRefreshSubject, prBodyPath, prLintPath, readDraftArtifact, readPrSubject, readUnit, runPrLint, sha256 } from "./pr-lint-run.mjs";
 
@@ -68,7 +70,7 @@ const REFRESH_WITH_COMMENT = { label: PUBLISH_LABEL, description: "Yes, update t
 
 const optionsOf = (gate, { facts = {}, refresh = false } = {}) => {
   if (gate !== PUBLISH_GATE) return GATE_OPTIONS;
-  if (postableComment(facts.coordination) === null) return PUBLISH_OPTIONS;
+  if (postableComment(facts.coordination) === null || facts.commented === true) return PUBLISH_OPTIONS;
   return [refresh ? REFRESH_WITH_COMMENT : PUBLISH_WITH_COMMENT, ...PUBLISH_OPTIONS.slice(1)];
 };
 
@@ -251,16 +253,18 @@ function bodyRows(body, fullAt, bodyAt) {
   return summary === null ? [] : [summary, `Full description: ${bodyAt ?? fullAt}`];
 }
 
-// The comment pb would post as the human, whole on one line: what is not shown here is never posted.
+// The comment pb would post as the human, whole on one line: what is not shown here is never posted. It is not posted yet
+// when the human reads this, so it reads as what will be posted; on a pull request pb posts no comment on, as not posted.
 // A drafter's note to pb or the human is never posted; the human still sees it here, marked so.
 const oneLine = (text) => text.trim().replace(/\s+/g, " ");
 const noteRow = (text) => (typeof text === "string" && text.trim() !== "" ? [`Note from the drafter, not posted: ${oneLine(text)}`] : []);
-const commentRows = (coordination, drafterNotes) => {
+const commentRows = (coordination, drafterNotes, commented) => {
   const comment = postableComment(coordination);
-  return [...(comment !== null ? [`Comment posted on it as you: ${oneLine(comment)}`] : noteRow(coordination)), ...noteRow(drafterNotes)];
+  const row = comment === null ? noteRow(coordination) : [commented ? notPostedLine(comment) : toPostLine(comment)];
+  return [...row, ...noteRow(drafterNotes)];
 };
 
-const publishLines = ({ facts: { title, body, bodyAt, coordination, drafterNotes }, fullAt }) => [...(typeof title === "string" ? [`Pull request: ${title}`] : []), ...bodyRows(body, fullAt, bodyAt), ...commentRows(coordination, drafterNotes)];
+const publishLines = ({ facts: { title, body, bodyAt, coordination, drafterNotes, commented }, fullAt }) => [...(typeof title === "string" ? [`Pull request: ${title}`] : []), ...bodyRows(body, fullAt, bodyAt), ...commentRows(coordination, drafterNotes, commented === true)];
 
 // "it" needs the title line before it to name the pull request.
 function publishAsk(refresh, titled) {
@@ -788,10 +792,10 @@ function retriesStop({ retries }) {
 // test-config.json counts as changed; acceptedConfigHash, a test-config hash the human accepted since, counts as unchanged.
 // git-config.json is tracked only when the unit recorded a hash; then a missing file counts as changed too.
 export function changedConfigs({ configHash, gitConfigHash, acceptedConfigHash = null }, root) {
-  const differs = (path, ...recorded) => !existsSync(path) || !recorded.includes(fileHash(path));
+  const differs = (path, file, ...recorded) => !existsSync(path) || !recorded.some((pinned) => isKnownConfig(root, file, pinned, fileHash(path)));
   return [
-    ...(differs(join(root, ".pairingbuddy", "test-config.json"), configHash, ...(acceptedConfigHash === null ? [] : [acceptedConfigHash])) ? ["test-config.json"] : []),
-    ...(gitConfigHash !== undefined && differs(gitConfigPath(root), gitConfigHash) ? ["git-config.json"] : []),
+    ...(differs(join(root, ".pairingbuddy", "test-config.json"), "test-config.json", configHash, ...(acceptedConfigHash === null ? [] : [acceptedConfigHash])) ? ["test-config.json"] : []),
+    ...(gitConfigHash !== undefined && differs(gitConfigPath(root), "git-config.json", gitConfigHash) ? ["git-config.json"] : []),
   ];
 }
 
@@ -1230,23 +1234,21 @@ function typedText(asked, toolResponse) {
   return answer.trim();
 }
 
-// The approve, redo or stop that a finished AskUserQuestion gave the pending gate, or null. Typed words that are none of
-// the choices send the step back where redo is a choice, with the words as its note: free text never approves anything.
+// The answer a finished AskUserQuestion gave the pending question, or null. Typed words that are none of the choices are
+// the answer the one rule gives them there (typed-answer.mjs): free text never approves anything, and is never refused.
 export function gateAnswer(ledger, toolResponse) {
   const asked = pendingQuestion(ledger);
   if (!isGateQuestionCall(asked, toolResponse?.questions)) return null;
   const answer = toolResponse.answers?.[asked.question];
   if (asked.options.some(({ label }) => label === answer)) return answer;
-  return typedText(asked, toolResponse) !== null && asked.options.some(({ label }) => label === "redo") ? "redo" : null;
+  return typedAnswerOf(ledger, toolResponse) === null ? null : typedRule(ledger.needsHuman, "").answer;
 }
 
-// Typed words this question could not take, since redo is none of its choices, or null. The tap says so, so the
-// question is asked again with a listed choice and does not come back unexplained.
-export function untakenTypedAnswer(ledger, toolResponse) {
+// The words the human typed in place of a listed choice for the pending question, or null when they picked a choice,
+// wrote nothing, or answered another question.
+export function typedAnswerOf(ledger, toolResponse) {
   const asked = pendingQuestion(ledger);
-  if (!isGateQuestionCall(asked, toolResponse?.questions) || gateAnswer(ledger, toolResponse) !== null) return null;
-  const typed = typedText(asked, toolResponse);
-  return typed === null ? null : { typed, labels: asked.options.map(({ label }) => label) };
+  return isGateQuestionCall(asked, toolResponse?.questions) ? typedText(asked, toolResponse) : null;
 }
 
 // A redo sends the stage back and leaves no record, so the gate comes due again when the stage finishes.
@@ -1318,26 +1320,69 @@ function guidanceFile(path) {
   return file;
 }
 
-// Only tool_response counts, as for the answer: it holds what the human wrote. A redo with no note still tells the
-// next attempt that the last one was sent back.
-function redoFeedback(gate, stage, attempt, toolResponse, asked) {
+// Only tool_response counts, as for the answer: it holds what the human wrote. null when they wrote nothing.
+function writtenWith(toolResponse, asked) {
   const notes = toolResponse.annotations?.[asked.question]?.notes;
   const written = [typedText(asked, toolResponse), typeof notes === "string" && notes.trim() !== "" ? notes.trim() : null].filter((text) => text !== null);
-  if (written.length > 0) return written.join("\n");
-  return `The human sent ${stage} back at ${gate} with no note, after attempt ${attempt}. Do not repeat that result.`;
+  return written.length > 0 ? written.join("\n") : null;
 }
 
-// Stage agents read human-guidance.json, so this is how a redo reaches the next attempt (Data flow step 11).
-export function appendRedoFeedback(root, ledger, gates, toolResponse) {
-  const gate = ledger.needsHuman.gate;
-  const { stage } = gates.find(({ name }) => name === gate);
-  const path = join(root, ".pairingbuddy", "human-guidance.json");
+const guidancePath = (root) => join(root, ".pairingbuddy", "human-guidance.json");
+
+// The guidance entries root holds, [] with no file. Throws on a file that holds no guidance list: it is someone's.
+export const guidanceIn = (root) => guidanceFile(guidancePath(root)).guidance;
+
+// root's guidance as change makes it from the list there, keeping the rest of the file.
+function changeGuidance(root, change) {
+  const path = guidancePath(root);
   const file = guidanceFile(path);
-  const entry = { agent: stage, timestamp: new Date().toISOString(), context: `redo at ${gate}`, feedback: redoFeedback(gate, stage, ledger.stage.attempt, toolResponse, ledger.needsHuman.question) };
+  mkdirSync(dirname(path), { recursive: true });
   const temp = `${path}.${process.pid}.tmp`;
-  writeFileSync(temp, `${JSON.stringify({ ...file, guidance: [...file.guidance, entry] }, null, 2)}\n`);
+  writeFileSync(temp, `${JSON.stringify({ ...file, guidance: change(file.guidance) }, null, 2)}\n`);
   renameSync(temp, path);
 }
+
+// Adds entries after root's guidance, keeping the rest of the file.
+export const appendGuidance = (root, entries) => changeGuidance(root, (guidance) => [...guidance, ...entries]);
+
+// What names a redo's note: the stage sent back, the gate and the attempt sent back. The note and its taking back both
+// read it, so an approval that undoes a redo removes that redo's note and no other.
+const redoNoteName = (gates, gate, attempt) => ({ agent: gates.find(({ name }) => name === gate).stage, context: `redo at ${gate} of attempt ${attempt}` });
+
+// The one rule for a redo, whichever way the human gave it (the in-session answer, pb human parked): a note in the
+// guidance of the root that holds the unit sent back, which its stage agents read, so the redo reaches the next attempt
+// (Data flow step 11). A redo with no words still tells the next attempt that the last one was sent back. ledger is the
+// one that asked; written is what the human wrote, or null.
+export function redoNote(ledger, gates, written = null, timestamp = new Date().toISOString()) {
+  const gate = ledger.needsHuman.gate;
+  const { agent, context } = redoNoteName(gates, gate, ledger.stage.attempt);
+  const feedback = written ?? `The human sent ${agent} back at ${gate} with no note, after attempt ${ledger.stage.attempt}. Do not repeat that result.`;
+  return { agent, timestamp, context, feedback };
+}
+
+export const addRedoNote = (root, ledger, gates, written = null) => appendGuidance(root, [redoNote(ledger, gates, written)]);
+
+// guidance without the note of the redo an approval undid (before still sent back, after no longer), so the next run
+// never follows a redo the human took back. Only the newest such note goes; a note carried over from another task stays.
+export function withoutRedoNote(guidance, before, after, gates) {
+  const undone = reopenedGate(gates, before);
+  if (undone === undefined || reopenedGate(gates, after) !== undefined) return guidance;
+  const { agent, context } = redoNoteName(gates, undone.name, before.stage.attempt);
+  const at = guidance.findLastIndex((entry) => entry.agent === agent && entry.context === context && entry.persistent !== true);
+  return at === -1 ? guidance : guidance.toSpliced(at, 1);
+}
+
+// Takes the undone redo's note out of root's guidance, which holds the unit the approval answered.
+export function takeBackRedoNote(root, before, after, gates) {
+  const guidance = guidanceIn(root);
+  const left = withoutRedoNote(guidance, before, after, gates);
+  if (left !== guidance) changeGuidance(root, () => left);
+}
+
+export const appendRedoFeedback = (root, ledger, gates, toolResponse) => addRedoNote(root, ledger, gates, writtenWith(toolResponse, ledger.needsHuman.question));
+
+// What the human wrote with their answer to the pending question (typed words, a choice's notes), or null.
+export const writtenFor = (ledger, toolResponse) => writtenWith(toolResponse, ledger.needsHuman.question);
 
 // A human's way past any answer: it undoes a redo that has not restarted, and the stop this gate's answer set.
 export function recordApproval(ledger, name, gates, binding = {}, answeredAt = new Date().toISOString(), source = "human-cli") {

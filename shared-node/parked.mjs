@@ -6,9 +6,12 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { PUBLISH_GATE, publishApproval } from "./gates.mjs";
+import { PUBLISH_GATE, appendGuidance, guidanceIn, publishApproval } from "./gates.mjs";
 import { answeredQuestions } from "./questions.mjs";
 import { retryLater } from "./auto-route.mjs";
+import { TICK_ANSWER, parkedAnswers, parkedWait } from "./parked-view.mjs";
+import { humanCommand } from "./verbs.mjs";
+import { staysInRun } from "./parked-paths.mjs";
 
 export const PARKED_DIR = [".pairingbuddy", "parked"];
 const ENTRY = "parked.json";
@@ -19,11 +22,15 @@ export const parkedDirOf = (root) => join(root, ...PARKED_DIR);
 // The parked unit's own root: its .pairingbuddy/run/ is the unit's run folder, so pb's readers of a root read it as is.
 export const parkedRootOf = (root, id) => join(parkedDirOf(root), id);
 const runOf = (root) => join(root, ".pairingbuddy", "run");
+// The session's task.json is the open unit's: it goes with the unit when it is parked and comes back with it, so a unit
+// taken up never finds another unit's task there (live, 2026-12-16: a Mend run took the parked unit's publish text).
+const taskJsonOf = (root) => join(root, ".pairingbuddy", "task.json");
 export const parkedLedgerPath = (root, id) => join(runOf(parkedRootOf(root, id)), "task", "ledger.json");
 export const parkedUnitPath = (root, id) => join(runOf(parkedRootOf(root, id)), "unit.json");
 
-// What stays in the root's run/ when a unit is parked: the repo's own files and the session's, not the unit's.
-const stays = (name) => [".gitignore", "home-repo.json", "config-proposals.json", "jobs", PLACE].includes(name) || name.startsWith("stop-notice-");
+// What stays in the root's run/ when a unit is parked: the repo's own files and the session's, not the unit's. The same rule
+// tells which paths a parked unit's text names under its parked copy (parked-paths.mjs).
+const stays = staysInRun;
 
 const jsonOr = (path, fallback) => {
   try {
@@ -72,6 +79,7 @@ export function parkRun(root, record) {
   const to = runOf(parkedRootOf(root, id));
   mkdirSync(to, { recursive: true });
   for (const name of readdirSync(from)) if (!stays(name)) renameSync(join(from, name), join(to, name));
+  if (existsSync(taskJsonOf(root))) renameSync(taskJsonOf(root), taskJsonOf(parkedRootOf(root, id)));
   rmSync(join(from, PLACE), { force: true });
   writeFileSync(join(parkedRootOf(root, id), ENTRY), `${JSON.stringify({ ...record, id, place, parkedAt: kept?.parkedAt ?? new Date().toISOString() }, null, 2)}\n`);
   return id;
@@ -96,9 +104,12 @@ export function queueHumanTask(root, { unit, plan, title }) {
   return id;
 }
 
-// Moves a parked unit's run folder back into the root's run/ and removes the entry; returns what parked.json held.
+// Moves a parked unit's run folder back into the root's run/ and removes the entry; returns what parked.json held. The
+// notes the human left the unit while it was parked (a redo's) join the root's guidance first, so its steps read them.
 export function unparkRun(root, id) {
   const entry = readEntry(root, id);
+  const notes = guidanceIn(parkedRootOf(root, id));
+  if (notes.length > 0) appendGuidance(root, notes);
   const from = runOf(parkedRootOf(root, id));
   const to = runOf(root);
   mkdirSync(to, { recursive: true });
@@ -113,6 +124,9 @@ export function unparkRun(root, id) {
     renameSync(join(from, name), join(to, name));
   }
   if (existsSync(from)) writeFileSync(join(to, PLACE), JSON.stringify({ place: entry.place, parkedAt: entry.parkedAt }));
+  // The unit's own task.json, or none: whatever the root held is not this unit's.
+  rmSync(taskJsonOf(root), { force: true });
+  if (existsSync(taskJsonOf(parkedRootOf(root, id)))) renameSync(taskJsonOf(parkedRootOf(root, id)), taskJsonOf(root));
   rmSync(parkedRootOf(root, id), { recursive: true, force: true });
   return entry;
 }
@@ -171,4 +185,21 @@ export function entryFacts(root, entry, units) {
   }
   if (entry.kind === "human-task") return { ...facts, waiting: first?.human === true };
   return facts;
+}
+
+// The lines the human types to answer a parked unit, each whole as it stands: none while it waits on nobody, none for a
+// [HUMAN] task (they do it and tick its box), and none for a rework, whose words are theirs (/pb-questions takes them).
+export function parkedAnswerLines(root, entry) {
+  const ledger = jsonOr(parkedLedgerPath(root, entry.id), null);
+  if (parkedWait(entry, ledger) === null) return [];
+  return parkedAnswers(entry, ledger).filter((answer) => answer !== TICK_ANSWER && answer !== "rework").map((answer) => humanCommand(root, `parked ${entry.id} ${answer}`));
+}
+
+// The lines that answer the parked units with these ids, for the session to pass on: each unit's name, then its lines one
+// per line, so each pastes as it stands. "" when none of them has a line to type.
+export function parkedAnswerBlock(root, ids) {
+  const groups = ids.map((id) => readEntry(root, id)).filter((entry) => entry !== null).map((entry) => ({ entry, lines: parkedAnswerLines(root, entry) })).filter(({ lines }) => lines.length > 0);
+  if (groups.length === 0) return "";
+  const rework = groups.some(({ entry }) => entry.kind === "publish") ? " (to have a unit waiting to publish reworked, they type what should change in /pb-questions)" : "";
+  return `\nOr the human answers a parked unit by typing one of its lines${rework}:\n${groups.map(({ entry, lines }) => `${entry.unit ?? entry.id}:\n${lines.join("\n")}`).join("\n")}`;
 }

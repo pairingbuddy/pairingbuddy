@@ -511,7 +511,7 @@ describe("skill-runs-pb-publish-after-approval", () => {
   test("reports-url-warnings-pending-comment", () => {
     const section = routerSection();
 
-    sentencesSaying("to report url, warnings and pendingComment from pb publish", section, /report `url`, `warnings` and `pendingComment` from its output/);
+    sentencesSaying("to report url, warnings, posted and pendingComment from pb publish", section, /report `url`, `warnings`, `posted` and `pendingComment` from its output/);
   });
 
   test("no-direct-push", () => {

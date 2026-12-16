@@ -8,6 +8,7 @@ import { ATTEMPT, makeRepo, pb } from "./cli-repo-fixture.mjs";
 import { INTAKE_DONE, workStages } from "./ledger-fixture.mjs";
 import { ATTEMPT_CAP, HUMAN_STOPPED, STAGE_STOP_REASONS } from "../../shared-node/stop-codes.mjs";
 import { pbJson } from "./pb-json.mjs";
+import { withoutPaths } from "./path-words.mjs";
 
 // Shared by the adopt tests: exit 0, the adopted JSON, owner cleared, the active stage failed.
 function assertAdopted(repo, result, { owner, activeName }) {
@@ -67,7 +68,7 @@ describe("human-adopt", () => {
     const result = pb(repo, "human", "adopt");
 
     assert.equal(result.code, 1, `exits 1: stdout ${result.stdout}, stderr ${result.stderr}`);
-    assert.doesNotMatch(result.stderr, /unexpected failure|unknown|usage:|not implemented/i, "it is a deliberate refusal, not the catch-all or a usage error");
+    assert.doesNotMatch(withoutPaths(result.stderr), /unexpected failure|unknown|usage:|not implemented/i, "it is a deliberate refusal, not the catch-all or a usage error");
     assert.match(result.stderr, /first-session/, "it names the owner session id");
     assert.match(result.stderr, /\b3 minutes ago\b/, "it says how many minutes ago the owner was last seen");
     assert.ok(result.stderr.includes(lastSeen), "it shows the lastSeen time");

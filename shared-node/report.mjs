@@ -11,7 +11,7 @@ import { FINDING_WORDS, distinctFindings, findingGist, lensRound } from "./lens-
 import { parseKey } from "./keys.mjs";
 import { baselineFailures } from "./baseline.mjs";
 import { flakyRows } from "./flaky.mjs";
-import { lensOfFinding, lensOfPart, pieceCoverage } from "./lens-merge.mjs";
+import { lensOfFinding, lensOfPart, pieceCoverage, readsPieces } from "./lens-merge.mjs";
 import { taskEnded, taskSpend, taskWaited } from "./task-runs.mjs";
 import { shortName } from "./now-building.mjs";
 import { goalOf } from "./end-state.mjs";
@@ -398,8 +398,9 @@ function finalChecksSection({ task }) {
   const planned = standing?.final_checks;
   // Each row keeps its check_id (the raw list's, by position), so the result the session recorded can sit beside it.
   const rows = (standing === undefined ? undefined : finalCheckRows(planned))?.map((row, i) => ({ ...row, id: planned[i]?.check_id })) ?? [];
-  // A test the human took off the list with pb human cut-test is left to a person too, with their reason.
-  const cuts = (Array.isArray(ledger.tests?.cut) ? ledger.tests.cut : []).map(({ id, reason }) => ({ id, description: id, why: `cut by you: ${reason}` }));
+  // A test the human took off the list with pb human cut-test is left to a person too, with their reason. One pb took off
+  // as a final check it runs itself (by: "pb") says so.
+  const cuts = (Array.isArray(ledger.tests?.cut) ? ledger.tests.cut : []).map(({ id, reason, by }) => ({ id, description: id, why: by === "pb" ? `cut by pb: ${reason}` : `cut by you: ${reason}` }));
   // The results the session recorded with pb final-check, newest per id; a check run that no row names is listed by its id.
   const ran = new Map((Array.isArray(ledger.finalChecks) ? ledger.finalChecks : []).map((check) => [check.id, check]));
   const listed = new Set([...rows, ...cuts].map(({ id }) => id));
@@ -761,7 +762,7 @@ function uncoveredItems({ task }) {
 // report use (pieceCoverage over the lenses' pieces_read), for the newest attempt of each stage a run recorded a subject of.
 function unreadPieceItems({ task }) {
   return task.flatMap((run) => {
-    const subjects = Array.isArray(run.ledger?.subjects) ? run.ledger.subjects : [];
+    const subjects = (Array.isArray(run.ledger?.subjects) ? run.ledger.subjects : []).filter((one) => readsPieces(one?.stage));
     const newest = subjects.filter((one) => !subjects.some((other) => other.stage === one.stage && other.attempt > one.attempt));
     const lensCalls = (Array.isArray(run.calls) ? run.calls : []).map((call) => ({ key: keyOf(call?.input?.pb_key), input: call?.input })).filter(({ key }) => key?.role === "lens");
     return newest.flatMap(({ stage, attempt, pieces }) => {
