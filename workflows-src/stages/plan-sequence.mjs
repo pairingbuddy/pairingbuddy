@@ -55,6 +55,9 @@ const result = await pbAgent(prompt, { agentType: `pairingbuddy:${role}`, label,
 // The CLI parses the plan sequence-tasks wrote, before any lens reads it.
 const parse = await runCommands(stage, [`plan check ${PLAN_PATH}`], { round: FIRST_ROUND });
 
+// A plan that fails the parse is not shown to any lens.
+if (!pbOk(parse.result)) return { started: true, pbKey, label, parse };
+
 // The corpus the lenses read is the plan and the planning files it came from: the stage knows them, so no snapshot is needed.
 const corpus = [PLAN_PATH, ...Object.values(paths)];
 
