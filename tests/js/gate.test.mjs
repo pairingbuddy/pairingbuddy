@@ -127,6 +127,7 @@ const OUTSIDE_RUN_CALLS = [
   ["an inline script naming an old-path agent", (cwd) => workflowCall(cwd, { script: "agent({agentType:'pairingbuddy:classify-task'})" })],
   ["a direct old-path Agent call", (cwd) => agentCall(cwd, "pairingbuddy:classify-task")],
   ["an Agent call for an agent both paths use", (cwd) => agentCall(cwd, "pairingbuddy:update-documentation")],
+  ["an Agent call for the other agent both paths use", (cwd) => agentCall(cwd, "pairingbuddy:refactor-code")],
   ["a project's own agent sharing a new-path agent's bare name", (cwd) => agentCall(cwd, "runner")],
   ["another plugin's agent sharing a new-path agent's name", (cwd) => agentCall(cwd, "other:runner")],
   ["an Agent call with no subagent_type", (cwd) => ({ ...agentCall(cwd, "x"), tool_input: { prompt: "p" } })],

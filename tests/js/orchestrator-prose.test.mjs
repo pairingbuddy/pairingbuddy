@@ -40,6 +40,14 @@ describe("no-pseudocode-fences", () => {
       assert.doesNotMatch(section, PSEUDOCODE_WORDING, `skills/${name}/SKILL.md How to Execute This Workflow still describes Python pseudocode`);
     }
   });
+
+  test("no-pseudocode-wording-anywhere-in-skill", () => {
+    for (const name of ORCHESTRATORS) {
+      const text = readFileSync(`${ROOT}skills/${name}/SKILL.md`, "utf8");
+
+      assert.doesNotMatch(text, PSEUDOCODE_WORDING, `skills/${name}/SKILL.md still mentions pseudocode or python`);
+    }
+  });
 });
 
 describe("prose-keeps-stage-loop", () => {
