@@ -38,8 +38,31 @@ test("parse-reruns-after-each-kept-fix", async () => {
   assert.equal(parseIndexes.filter((index) => index > fixIndex).length, 1, "the kept fix is parsed again, one more plan check than before it");
 });
 
-test("fix-that-breaks-parse-is-broke-something-no-model", () => {
-  assert.fail("not implemented: when the parse run after a fix reports ok false, the attempt is recorded as broke-something and no course-checker agent is spawned for it");
+test("fix-that-breaks-parse-is-broke-something-no-model", async () => {
+  const BAD_REPORT = { ok: false, plan: "docs/plan.md", problems: ["task 3 has no acceptance criteria"] };
+  const BAD_PARSE = { cli_exit_code: 1, cli_output: JSON.stringify(BAD_REPORT), pb_ran: 1, pb_docs: [BAD_REPORT] };
+  const brokenAttemptCheckerKey = buildKey({ stage: "plan-sequence", role: "course-checker", item: "g1", round: fixAttemptRound(1), attempt: 1 });
+  const retryCheckerKey = buildKey({ stage: "plan-sequence", role: "course-checker", item: "g1", round: fixAttemptRound(2), attempt: 1 });
+  let parses = 0;
+  // The first parse (before any fix) and the retry's parse pass; the parse right after the first fix reports ok false.
+  const agent = async (prompt, opts) => {
+    if (opts.agentType === "pairingbuddy:runner" && prompt.includes("plan check")) {
+      parses += 1;
+      return parses === 2 ? BAD_PARSE : PARSED;
+    }
+    return oneKeptFix(prompt, opts);
+  };
+
+  const { calls } = await runScript(STAGE, { args: ARGS, agent });
+
+  const checkerCalls = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:course-checker");
+  assert.equal(
+    checkerCalls.some(({ prompt }) => prompt.includes(`Return pb_key exactly as: ${brokenAttemptCheckerKey}`)),
+    false,
+    "no course checker is spawned for the attempt whose fix broke the parse"
+  );
+  assert.equal(checkerCalls.length, 1, "only the retry attempt, whose parse passed, reaches a course checker");
+  assert.ok(checkerCalls[0].prompt.includes(`Return pb_key exactly as: ${retryCheckerKey}`), "the one checker judges the retry fix");
 });
 
 test("fix-that-breaks-parse-is-rolled-back", () => {
