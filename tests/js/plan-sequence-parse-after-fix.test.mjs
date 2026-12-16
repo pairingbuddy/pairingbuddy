@@ -26,6 +26,23 @@ const oneKeptFix = async (prompt, { agentType }) => {
   return {};
 };
 
+const BAD_REPORT = { ok: false, plan: "docs/plan.md", problems: ["task 3 has no acceptance criteria"] };
+const BAD_PARSE = { cli_exit_code: 1, cli_output: JSON.stringify(BAD_REPORT), pb_ran: 1, pb_docs: [BAD_REPORT] };
+const brokenFixKey = buildKey({ stage: "plan-sequence", role: "fix", item: "g1", round: fixAttemptRound(1), attempt: 1 });
+
+const promptKey = (prompt) => /^Return pb_key exactly as: (.+)$/m.exec(prompt)?.[1] ?? null;
+const notesOf = (prompt) => /<what_went_wrong>([\s\S]*?)<\/what_went_wrong>/.exec(prompt)?.[1];
+
+// A parse reports ok false only while the latest fix run is the first attempt's; before any fix and after the retry it passes.
+const firstFixBreaksParse = (() => {
+  let latestFixKey = null;
+  return async (prompt, opts) => {
+    if (opts.agentType === "pairingbuddy:sequence-tasks") latestFixKey = promptKey(prompt);
+    if (opts.agentType === "pairingbuddy:runner" && prompt.includes("plan check")) return latestFixKey === brokenFixKey ? BAD_PARSE : PARSED;
+    return oneKeptFix(prompt, opts);
+  };
+});
+
 test("parse-reruns-after-each-kept-fix", async () => {
   const fixKey = buildKey({ stage: "plan-sequence", role: "fix", item: "g1", round: fixAttemptRound(1), attempt: 1 });
 
@@ -39,20 +56,10 @@ test("parse-reruns-after-each-kept-fix", async () => {
 });
 
 test("fix-that-breaks-parse-is-broke-something-no-model", async () => {
-  const BAD_REPORT = { ok: false, plan: "docs/plan.md", problems: ["task 3 has no acceptance criteria"] };
-  const BAD_PARSE = { cli_exit_code: 1, cli_output: JSON.stringify(BAD_REPORT), pb_ran: 1, pb_docs: [BAD_REPORT] };
   const brokenAttemptCheckerKey = buildKey({ stage: "plan-sequence", role: "course-checker", item: "g1", round: fixAttemptRound(1), attempt: 1 });
   const retryCheckerKey = buildKey({ stage: "plan-sequence", role: "course-checker", item: "g1", round: fixAttemptRound(2), attempt: 1 });
-  const brokenFixKey = buildKey({ stage: "plan-sequence", role: "fix", item: "g1", round: fixAttemptRound(1), attempt: 1 });
-  let latestFixKey = null;
-  // A parse reports ok false only while the latest fix run is the first attempt's; before any fix and after the retry it passes.
-  const agent = async (prompt, opts) => {
-    if (opts.agentType === "pairingbuddy:sequence-tasks") latestFixKey = /^Return pb_key exactly as: (.+)$/m.exec(prompt)?.[1] ?? null;
-    if (opts.agentType === "pairingbuddy:runner" && prompt.includes("plan check")) return latestFixKey === brokenFixKey ? BAD_PARSE : PARSED;
-    return oneKeptFix(prompt, opts);
-  };
-
-  const { calls } = await runScript(STAGE, { args: ARGS, agent });
+  
+  const { calls } = await runScript(STAGE, { args: ARGS, agent: firstFixBreaksParse() });
 
   const checkerCalls = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:course-checker");
   assert.equal(
@@ -65,17 +72,8 @@ test("fix-that-breaks-parse-is-broke-something-no-model", async () => {
 });
 
 test("fix-that-breaks-parse-is-rolled-back", async () => {
-  const BAD_REPORT = { ok: false, plan: "docs/plan.md", problems: ["task 3 has no acceptance criteria"] };
-  const BAD_PARSE = { cli_exit_code: 1, cli_output: JSON.stringify(BAD_REPORT), pb_ran: 1, pb_docs: [BAD_REPORT] };
-  const brokenFixKey = buildKey({ stage: "plan-sequence", role: "fix", item: "g1", round: fixAttemptRound(1), attempt: 1 });
-  let latestFixKey = null;
-  const agent = async (prompt, opts) => {
-    if (opts.agentType === "pairingbuddy:sequence-tasks") latestFixKey = /^Return pb_key exactly as: (.+)$/m.exec(prompt)?.[1] ?? null;
-    if (opts.agentType === "pairingbuddy:runner" && prompt.includes("plan check")) return latestFixKey === brokenFixKey ? BAD_PARSE : PARSED;
-    return oneKeptFix(prompt, opts);
-  };
-
-  const { calls } = await runScript(STAGE, { args: ARGS, agent });
+  
+  const { calls } = await runScript(STAGE, { args: ARGS, agent: firstFixBreaksParse() });
 
   const fixIndex = calls.findIndex(({ prompt, opts }) => opts.agentType === "pairingbuddy:sequence-tasks" && prompt.includes(`Return pb_key exactly as: ${brokenFixKey}`));
   assert.notEqual(fixIndex, -1, "the ordering finding is fixed by sequence-tasks");
@@ -85,18 +83,9 @@ test("fix-that-breaks-parse-is-rolled-back", async () => {
 });
 
 test("broke-parse-error-reaches-next-fix", async () => {
-  const BAD_REPORT = { ok: false, plan: "docs/plan.md", problems: ["task 3 has no acceptance criteria"] };
-  const BAD_PARSE = { cli_exit_code: 1, cli_output: JSON.stringify(BAD_REPORT), pb_ran: 1, pb_docs: [BAD_REPORT] };
-  const brokenFixKey = buildKey({ stage: "plan-sequence", role: "fix", item: "g1", round: fixAttemptRound(1), attempt: 1 });
-  const retryFixKey = buildKey({ stage: "plan-sequence", role: "fix", item: "g1", round: fixAttemptRound(2), attempt: 1 });
-  let latestFixKey = null;
-  const agent = async (prompt, opts) => {
-    if (opts.agentType === "pairingbuddy:sequence-tasks") latestFixKey = /^Return pb_key exactly as: (.+)$/m.exec(prompt)?.[1] ?? null;
-    if (opts.agentType === "pairingbuddy:runner" && prompt.includes("plan check")) return latestFixKey === brokenFixKey ? BAD_PARSE : PARSED;
-    return oneKeptFix(prompt, opts);
-  };
+    const retryFixKey = buildKey({ stage: "plan-sequence", role: "fix", item: "g1", round: fixAttemptRound(2), attempt: 1 });
 
-  const { calls } = await runScript(STAGE, { args: ARGS, agent });
+  const { calls } = await runScript(STAGE, { args: ARGS, agent: firstFixBreaksParse() });
 
   const fixCalls = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:sequence-tasks");
   const firstFix = fixCalls.find(({ prompt }) => prompt.includes(`Return pb_key exactly as: ${brokenFixKey}`));
@@ -104,7 +93,8 @@ test("broke-parse-error-reaches-next-fix", async () => {
   assert.ok(firstFix, "the first fix runs");
   assert.ok(retryFix, "a retry fix runs after the broken one is rolled back");
   assert.equal(firstFix.prompt.includes("<what_went_wrong>"), false, "the first fix has no notes");
-  const notes = /<what_went_wrong>([\s\S]*?)<\/what_went_wrong>/.exec(retryFix.prompt)?.[1] ?? "";
+  const notes = notesOf(retryFix.prompt);
+  assert.ok(notes, "the retry fix carries a what_went_wrong block");
   assert.ok(notes.includes("task 3 has no acceptance criteria"), "the retry fix's what_went_wrong carries the parse error of the broken fix");
 });
 
