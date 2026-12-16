@@ -10,7 +10,9 @@ import { buildKey, fixAttemptRound } from "../../shared-node/keys.mjs";
 const STAGE = fileURLToPath(new URL("../../workflows/plan-tracers.js", import.meta.url));
 const ARGS = { attempt: 1, pluginRoot: "/plugins/pairingbuddy", task: { description: "plan a feature" } };
 const relayed = { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, paths: ["CLAUDE.md"] }) };
-const standIn = async (_prompt, { agentType }) => {
+const keyOf = (prompt) => /^Return pb_key exactly as: (.+)$/m.exec(prompt)[1];
+const block = (prompt, tag) => JSON.parse(new RegExp(`<${tag}>\\n([\\s\\S]*?)\\n</${tag}>`).exec(prompt)[1]);
+const standIn =async (_prompt, { agentType }) => {
   if (agentType === "pairingbuddy:lens") return { findings: [] };
   if (agentType === "pairingbuddy:runner") return relayed;
   return {};
@@ -58,8 +60,6 @@ test("plan-tracers sends a confirmed finding back to decompose-tracer-bullets an
   const decomposeKey = "plan-tracers.decompose-tracer-bullets.-.r1.a1";
   const fixKey = buildKey({ stage: "plan-tracers", role: "fix", item: "g1", round: fixAttemptRound(1), attempt: 1 });
   const finding = { rule: "a rule", severity: "high", kind: "fix-here", claim: "tracer 2 is too thick", where: "tracer 2" };
-  const keyOf = (prompt) => /^Return pb_key exactly as: (.+)$/m.exec(prompt)[1];
-  const block = (prompt, tag) => JSON.parse(new RegExp(`<${tag}>\\n([\\s\\S]*?)\\n</${tag}>`).exec(prompt)[1]);
   const withConfirmedFinding = async (prompt, { agentType }) => {
     if (agentType === "pairingbuddy:lens") {
       const lens = JSON.parse(/<lens>\n(.*)\n<\/lens>/.exec(prompt)[1]);
@@ -99,8 +99,6 @@ test("plan-tracers rolls back a fix the course checker rejects and still ends wi
   const decomposeKey = "plan-tracers.decompose-tracer-bullets.-.r1.a1";
   const fixKey = buildKey({ stage: "plan-tracers", role: "fix", item: "g1", round: fixAttemptRound(1), attempt: 1 });
   const finding = { rule: "a rule", severity: "high", kind: "fix-here", claim: "tracer 2 is too thick", where: "tracer 2" };
-  const keyOf = (prompt) => /^Return pb_key exactly as: (.+)$/m.exec(prompt)[1];
-  const block = (prompt, tag) => JSON.parse(new RegExp(`<${tag}>\\n([\\s\\S]*?)\\n</${tag}>`).exec(prompt)[1]);
   const verdicts = ["wrong-direction", "better"];
   const withRejectedFix = async (prompt, { agentType }) => {
     if (agentType === "pairingbuddy:lens") {

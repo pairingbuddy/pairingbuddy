@@ -11,6 +11,29 @@ const ARGS = { attempt: 1, pluginRoot: "/plugins/pairingbuddy", task: { descript
 
 const decomposerPrompt = readFileSync(new URL("../../agents/decompose-tracer-bullets.md", import.meta.url), "utf8");
 
+const keyOf = (prompt) => /^Return pb_key exactly as: (.+)$/m.exec(prompt)[1];
+const relayed = { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, paths: ["CLAUDE.md"] }) };
+const tracer = (id, dependsOn) => ({
+  id,
+  name: `tracer ${id}`,
+  goal: `deliver ${id}`,
+  verification: `${id} works end to end`,
+  depends_on: dependsOn,
+  tasks_summary: [`build ${id}`],
+  includes_spike: false,
+});
+const declaringTracers = (tracers, onLens = () => {}) => async (prompt, { agentType }) => {
+  if (agentType === "pairingbuddy:decompose-tracer-bullets") {
+    return { pb_key: keyOf(prompt), ambiguity: "", notes: "", tracer_bullets: tracers };
+  }
+  if (agentType === "pairingbuddy:lens") {
+    onLens(prompt);
+    return { findings: [] };
+  }
+  if (agentType === "pairingbuddy:runner") return relayed;
+  return {};
+};
+
 test("decompose-tracer-bullets instructs a Depends on line for each tracer that needs another one's code and none for tracers that only follow in order", () => {
   const writeWhenNeedsCode = "Write a `Depends on:` line for each TB that needs another TB's code.";
   const omitWhenOnlyOrder = "Write no `Depends on:` line for a TB that only follows another in order.";
@@ -26,85 +49,28 @@ test("decompose-tracer-bullets instructs a Depends on line for each tracer that 
 });
 
 test("a dependency the decomposer declares for tracer TB-2 on TB-1 is carried in the plan-tracers returned output", async () => {
-  const keyOf = (prompt) => /^Return pb_key exactly as: (.+)$/m.exec(prompt)[1];
-  const relayed = { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, paths: ["CLAUDE.md"] }) };
-  const tracer = (id, dependsOn) => ({
-    id,
-    name: `tracer ${id}`,
-    goal: `deliver ${id}`,
-    verification: `${id} works end to end`,
-    depends_on: dependsOn,
-    tasks_summary: [`build ${id}`],
-    includes_spike: false,
-  });
-  const declaring = async (prompt, { agentType }) => {
-    if (agentType === "pairingbuddy:decompose-tracer-bullets") {
-      return { pb_key: keyOf(prompt), ambiguity: "", notes: "", tracer_bullets: [tracer("TB-1", []), tracer("TB-2", ["TB-1"])] };
-    }
-    if (agentType === "pairingbuddy:lens") return { findings: [] };
-    if (agentType === "pairingbuddy:runner") return relayed;
-    return {};
-  };
+  const agent = declaringTracers([tracer("TB-1", []), tracer("TB-2", ["TB-1"])]);
 
-  const { result } = await runScript(STAGE, { args: ARGS, agent: declaring });
+  const { result } = await runScript(STAGE, { args: ARGS, agent });
 
   const returned = result.result.tracer_bullets.find(({ id }) => id === "TB-2");
   assert.deepEqual(returned.depends_on, ["TB-1"], "TB-2 keeps its declared dependency on TB-1 in the returned output");
 });
 
 test("a tracer that declares no dependency has none in the plan-tracers returned output", async () => {
-  const keyOf = (prompt) => /^Return pb_key exactly as: (.+)$/m.exec(prompt)[1];
-  const relayed = { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, paths: ["CLAUDE.md"] }) };
-  const tracer = (id, dependsOn) => ({
-    id,
-    name: `tracer ${id}`,
-    goal: `deliver ${id}`,
-    verification: `${id} works end to end`,
-    depends_on: dependsOn,
-    tasks_summary: [`build ${id}`],
-    includes_spike: false,
-  });
-  const declaring = async (prompt, { agentType }) => {
-    if (agentType === "pairingbuddy:decompose-tracer-bullets") {
-      return { pb_key: keyOf(prompt), ambiguity: "", notes: "", tracer_bullets: [tracer("TB-1", []), tracer("TB-2", ["TB-1"])] };
-    }
-    if (agentType === "pairingbuddy:lens") return { findings: [] };
-    if (agentType === "pairingbuddy:runner") return relayed;
-    return {};
-  };
+  const agent = declaringTracers([tracer("TB-1", [])]);
 
-  const { result } = await runScript(STAGE, { args: ARGS, agent: declaring });
+  const { result } = await runScript(STAGE, { args: ARGS, agent });
 
   const returned = result.result.tracer_bullets.find(({ id }) => id === "TB-1");
   assert.deepEqual(returned.depends_on, [], "TB-1 declares no dependency and has none in the returned output");
 });
 
 test("the dependency-truth lens prompt is given the declared dependencies so it can test them against the real code", async () => {
-  const keyOf = (prompt) => /^Return pb_key exactly as: (.+)$/m.exec(prompt)[1];
-  const relayed = { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, paths: ["CLAUDE.md"] }) };
-  const tracer = (id, dependsOn) => ({
-    id,
-    name: `tracer ${id}`,
-    goal: `deliver ${id}`,
-    verification: `${id} works end to end`,
-    depends_on: dependsOn,
-    tasks_summary: [`build ${id}`],
-    includes_spike: false,
-  });
   const lensPrompts = [];
-  const declaring = async (prompt, { agentType }) => {
-    if (agentType === "pairingbuddy:decompose-tracer-bullets") {
-      return { pb_key: keyOf(prompt), ambiguity: "", notes: "", tracer_bullets: [tracer("TB-1", []), tracer("TB-2", ["TB-1"])] };
-    }
-    if (agentType === "pairingbuddy:lens") {
-      lensPrompts.push(prompt);
-      return { findings: [] };
-    }
-    if (agentType === "pairingbuddy:runner") return relayed;
-    return {};
-  };
+  const agent = declaringTracers([tracer("TB-1", []), tracer("TB-2", ["TB-1"])], (prompt) => lensPrompts.push(prompt));
 
-  await runScript(STAGE, { args: ARGS, agent: declaring });
+  await runScript(STAGE, { args: ARGS, agent });
 
   const dependencyTruth = lensPrompts.find((prompt) => prompt.includes("<lens>\n\"dependency-truth\"\n</lens>"));
   assert.ok(dependencyTruth, "the stage sent a prompt to the dependency-truth lens");
