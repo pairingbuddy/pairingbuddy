@@ -34,7 +34,6 @@ test("sequence-tasks-agent-writes-a-type-line-and-asks-when-unsure", () => {
   sentencesSaying("an unclear type is asked at the human review", text, /unclear/i, /type/i, /Human Review/);
 });
 
-<<<<<<< HEAD
 test("sequence-tasks-agent-writes-a-requirements-section", () => {
   const text = agentText();
 
@@ -49,7 +48,8 @@ test("sequence-tasks-agent-writes-an-architecture-section", () => {
   sentencesSaying("the agent writes a `## Architecture` section in the plan", text, /\bwrite a `## Architecture` section in the plan\b/i);
   sentencesSaying("the Architecture section is drawn from plan-architecture.json", text, /`## Architecture`/, /plan-architecture\.json/);
   sentencesSaying("the Architecture section holds context, key decisions and affected components", text, /`## Architecture`/, /\bcontext\b/i, /\bdecisions\b/i, /\bcomponents\b/i);
-=======
+});
+
 // A unit that uses what an earlier unit of the plan adds must say so in a Depends on line, or pb builds it on the base
 // without that work (seen live: T8b and T8c built on the base without T8a, duplicating its work). The Adds line lets the
 // plan check catch a missing one.
@@ -81,5 +81,4 @@ test("coding-skill-shows-opening-notices-and-goes-on", () => {
   const coding = readFileSync(join(ROOT, "skills", "coding", "SKILL.md"), "utf8");
 
   sentencesSaying("the session shows each notice to the human and goes on", coding, /`notices`/, /show/i, /never a stop/i);
->>>>>>> origin/feature/deterministic-workflows
 });
