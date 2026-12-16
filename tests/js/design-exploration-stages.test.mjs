@@ -61,8 +61,25 @@ test("when design-domain has no valid result design-build and design-gallery do 
   assert.deepEqual(agentsStarted, [STAGE_AGENTS["design-domain"]], "only design-ux-explorer was started: no build or gallery agent");
 });
 
-test("design-domain starts design-ux-explorer with a paths block and a schema and takes a matching result", () => {
-  assert.fail("not implemented: domain-stage-agent-and-schema");
+test("design-domain starts design-ux-explorer with a paths block and a schema and takes a matching result", async () => {
+  const returned = { pb_key: null, ambiguity: "", notes: "domain explored", commit_subject: "design: explore domain", files_changed: [] };
+  const agent = async (prompt, opts) => {
+    if (opts.agentType === RUNNER) return standIn()(prompt, opts);
+    returned.pb_key = pbKeyOf(opts);
+    return { ...returned };
+  };
+
+  const { calls, result } = await runScript(stagePath("design-domain"), { args: ARGS, agent });
+
+  const explorer = calls.filter(({ opts }) => opts.agentType === STAGE_AGENTS["design-domain"]);
+  assert.equal(explorer.length, 1, "design-ux-explorer is started once");
+  const { prompt, opts } = explorer[0];
+  assert.match(prompt, /<paths>\n\{.*\}\n<\/paths>/s, "the prompt holds a paths block");
+  assert.doesNotMatch(prompt, /current-batch\.json|test-state\.json/, "no legacy flat file is named");
+  assert.equal(opts.schema.type, "object", "the agent is given a result schema");
+  assert.ok(opts.schema.required.includes("pb_key"), "the schema asks for the pb key");
+  assert.match(prompt, new RegExp(`Return pb_key exactly as: ${opts.schema.properties.pb_key.enum[0]}`), "the prompt names the pinned key");
+  assert.deepEqual(result.result, returned, "the matching result is taken as the stage result");
 });
 
 test("design-build starts design-ux-visual-builder with a paths block and a schema and takes a matching result", () => {
