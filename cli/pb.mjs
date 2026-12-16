@@ -126,7 +126,7 @@ export const USAGE = {
   test: "pb test [--full | --baseline]",
   checkpoint: `pb checkpoint --step ${checkpointVerbSteps().join("|")} --from <key>`,
   "plan next": "pb plan next <plan.md> [--dry-run]",
-  "plan check": "pb plan check <plan.md>",
+  "plan check": "pb plan check <plan.md> | --config <plan-config.json>",
   "question settle": "pb question settle <n> --rework | --keep",
   "question add": "pb question add [--same-as <n> | --new] --text <words>",
   "config propose": "pb config propose <test-config.json|git-config.json> <key> <value> --reason <words>",
@@ -3764,12 +3764,31 @@ function answeredAtStop(answered) {
 }
 
 // Parses the plan sequence-tasks wrote and reports its PR groups and tasks; format problems are listed, nothing is written.
+// With --config <plan-config.json> the plan is the one at the config's output_path, and the report names it.
+// A plan with format problems is reported in full and exits non-zero, so a caller that reads only the exit code stops on it.
 function planCheck(args) {
-  if (args.length !== 1 || args[0].startsWith("-")) throw usageError("plan check");
-  const { text } = readPlan(args[0]);
+  const byConfig = args.length === 2 && args[0] === "--config" && !args[1].startsWith("-");
+  if (!byConfig && (args.length !== 1 || args[0].startsWith("-"))) throw usageError("plan check");
+  const plan = byConfig ? planPathOfConfig(args[1]) : args[0];
+  const { text } = readPlan(plan);
   const { units, problems } = parsePlan(text);
   const parsed = units.map(({ unit, tasks }) => ({ unit, tasks: tasks.map(({ title, human }) => ({ title, human })) }));
-  return problems.length === 0 ? { ok: true, units: parsed } : { ok: false, units: parsed, problems };
+  const named = byConfig ? { plan } : {};
+  if (problems.length === 0) return { ok: true, ...named, units: parsed };
+  process.exitCode = 1;
+  return { ok: false, ...named, units: parsed, problems };
+}
+
+// The plan path a plan-config.json names in its output_path.
+function planPathOfConfig(configPath) {
+  let outputPath;
+  try {
+    outputPath = JSON.parse(readFileSync(resolve(toplevel(), configPath), "utf8")).output_path;
+  } catch (e) {
+    throw new Refusal(`the plan config ${configPath} cannot be read: ${e.message}`);
+  }
+  if (typeof outputPath !== "string" || outputPath === "") throw new Refusal(`the plan config ${configPath} has no output_path`);
+  return outputPath;
 }
 
 function planNext(args) {

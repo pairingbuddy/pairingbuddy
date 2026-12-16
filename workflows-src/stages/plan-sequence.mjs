@@ -33,8 +33,8 @@ const paths = {
 };
 
 const FIRST_ROUND = 1;
-// Where sequence-tasks writes the plan, and so what the CLI parses.
-const PLAN_PATH = 'docs/plan.md';
+// The round after the lens round: the fix stop and the stage finish must share it.
+const AFTER_LENS_ROUND = FIRST_ROUND + 1;
 
 const label = buildLabel({ stage, phase: null, role, item: null, round: FIRST_ROUND });
 
@@ -54,8 +54,8 @@ const sequence = async (attempt, errors) => {
   return { pbKey: key, result: await pbAgent(lines.join('\n'), { agentType: `pairingbuddy:${role}`, label, schema: pinnedKey(RESULT_SCHEMA, key) }) };
 };
 
-// The CLI parses the plan sequence-tasks wrote, before any lens reads it.
-const parsePlan = () => runCommands(stage, [`plan check ${PLAN_PATH}`], { round: FIRST_ROUND });
+// The CLI parses the plan sequence-tasks wrote, at the output_path of the plan config, before any lens reads it.
+const parsePlan = () => runCommands(stage, [`plan check --config ${paths.plan_config}`], { round: FIRST_ROUND });
 
 const sequenceAndParse = async (attempt, errors) => ({ ...(await sequence(attempt, errors)), parse: await parsePlan() });
 
@@ -65,19 +65,29 @@ let { pbKey, result, parse } = await sequenceAndParse(args.attempt, null);
 
 const parseErrors = (parsed) => refusalWords(parsed.result);
 
+// The plan path the parse reported (the plan config's output_path, where sequence-tasks wrote the plan), or null when the
+// parse did not report an ok plan: an exit code alone never passes a plan.
+const parsedPlanPath = (parsed) => {
+  const doc = okDoc(parsed.result);
+  return doc?.ok === true && typeof doc.plan === 'string' ? doc.plan : null;
+};
+
 // A plan that fails the parse goes back to sequence-tasks with the parse errors, before any lens reads it.
-if (!pbOk(parse.result)) {
+if (parsedPlanPath(parse) === null) {
   ({ pbKey, result, parse } = await sequenceAndParse(RERUN_ATTEMPT, parseErrors(parse)));
 }
 
 // The reruns still fail the parse: the plan is set aside with a note holding the last parse errors, and the run goes on.
-if (!pbOk(parse.result)) return { started: true, pbKey, label, parse, setAside: true, note: parseErrors(parse) };
+// The stage still finishes, so pb never shows it as ended without finishing.
+const planPath = parsedPlanPath(parse);
+if (planPath === null) {
+  const setAsideEnd = await endStage(stage, ['stage finish'], { round: AFTER_LENS_ROUND });
+  return { started: true, pbKey, label, parse, setAside: true, note: parseErrors(parse), ...endOutcome(setAsideEnd) };
+}
 
 // The corpus the lenses read is the plan and the planning files it came from: the stage knows them, so no snapshot is needed.
-const corpus = [PLAN_PATH, ...Object.values(paths)];
+const corpus = [planPath, ...Object.values(paths)];
 
-// The round after the lens round: the fix stop and the stage finish must share it.
-const AFTER_LENS_ROUND = FIRST_ROUND + 1;
 // Spawns that are not lens agents: the sequencer and the parse runner (already spawned), the finishing runner (still to come), plus one spare, as plan-tracers keeps.
 const NAMED_SPAWNS = 3;
 const SPARE_SPAWNS = 1;
@@ -94,7 +104,7 @@ const lensResult = await lensAttack({
     beforeKey: 'sequence_result',
     agentType: `pairingbuddy:${role}`,
     schemaByAgentType: { [`pairingbuddy:${role}`]: RESULT_SCHEMA },
-    instruction: 'Revise the plan at the plan path to resolve the findings below. Change only what the findings name.',
+    instruction: `Revise the plan at ${planPath} to resolve the findings below. Change only what the findings name.`,
     paths,
     before: `.pairingbuddy/run/task/artifacts/${pbKey}.json`,
   },

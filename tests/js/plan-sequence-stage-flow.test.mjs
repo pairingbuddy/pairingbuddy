@@ -9,7 +9,13 @@ import { lensSlug } from "../../shared-node/keys.mjs";
 
 const STAGE = fileURLToPath(new URL("../../workflows/plan-sequence.js", import.meta.url));
 const ARGS = { attempt: 1, pluginRoot: "/plugins/pairingbuddy", task: { description: "plan a feature" } };
-const standIn = async () => ({});
+const GOOD_REPORT = { ok: true, plan: "docs/plan.md", units: [] };
+const goodParse = { cli_exit_code: 0, cli_output: JSON.stringify(GOOD_REPORT), pb_ran: 1, pb_docs: [GOOD_REPORT] };
+const FINISH_DOC = { ok: true, finished: true, stage: "plan-sequence" };
+const finished = { cli_exit_code: 0, cli_output: JSON.stringify(FINISH_DOC), pb_ran: 1, pb_docs: [FINISH_DOC] };
+// The parse check passes; every other runner call (the stage finish) is answered well.
+const runnerAnswer = (prompt) => (prompt.includes("plan check") ? goodParse : finished);
+const standIn = async (prompt, { agentType }) => (agentType === "pairingbuddy:runner" ? runnerAnswer(prompt) : {});
 const LENSES = JSON.parse(readFileSync(new URL("../../contracts/lenses.json", import.meta.url), "utf8"));
 const ROW = LENSES.rows.find(({ row }) => row === "plan-sequence");
 // A label reads "pb1 <stage> <phase> <role> <item> r<round>"; the item is the lens name.
@@ -40,8 +46,7 @@ test("plan-sequence-starts-sequence-tasks", async () => {
 });
 
 test("plan-sequence-parses-before-lenses", async () => {
-  const parsed = { pb_key: "plan-sequence.runner.-.r1.a1", cli_exit_code: 0, cli_output: "", pb_ran: 1, pb_docs: [{ ok: true }] };
-  const answering = async (_prompt, { agentType }) => (agentType === "pairingbuddy:runner" ? parsed : {});
+  const answering = async (prompt, { agentType }) => (agentType === "pairingbuddy:runner" ? runnerAnswer(prompt) : {});
 
   const { calls } = await runScript(STAGE, { args: ARGS, agent: answering });
 
@@ -54,10 +59,9 @@ test("plan-sequence-parses-before-lenses", async () => {
 });
 
 test("plan-sequence-good-parse-runs-lenses", async () => {
-  const goodParse = { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, units: 1, tasks: 2, human: [] }) };
-  const answering = async (_prompt, { agentType }) => {
+  const answering = async (prompt, { agentType }) => {
     if (agentType === "pairingbuddy:lens") return { findings: [] };
-    if (agentType === "pairingbuddy:runner") return goodParse;
+    if (agentType === "pairingbuddy:runner") return runnerAnswer(prompt);
     return {};
   };
 

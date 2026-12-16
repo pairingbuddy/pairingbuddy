@@ -7,13 +7,18 @@ import { blockOf, runScript } from "./harness.mjs";
 
 const STAGE = fileURLToPath(new URL("../../workflows/plan-sequence.js", import.meta.url));
 const ARGS = { attempt: 1, pluginRoot: "/plugins/pairingbuddy", task: { description: "plan a feature" } };
-const BAD_PARSE = { cli_exit_code: 1, cli_output: JSON.stringify({ ok: false, problems: ["the plan has no tasks"] }) };
+const BAD_REPORT = { ok: false, plan: "docs/plan.md", problems: ["the plan has no tasks"] };
+const BAD_PARSE = { cli_exit_code: 1, cli_output: JSON.stringify(BAD_REPORT), pb_ran: 1, pb_docs: [BAD_REPORT] };
+const FINISH_DOC = { ok: true, finished: true, stage: "plan-sequence" };
+const FINISHED = { cli_exit_code: 0, cli_output: JSON.stringify(FINISH_DOC), pb_ran: 1, pb_docs: [FINISH_DOC] };
+// The parse check fails; every other runner call (the stage finish) is answered well.
+const failingParse = (prompt) => (prompt.includes("plan check") ? BAD_PARSE : FINISHED);
 const ANALYST_TYPES = ["pairingbuddy:lens", "pairingbuddy:refuter", "pairingbuddy:synthesizer"];
 const analystAgentTypes = (calls) => calls.map(({ opts }) => opts.agentType).filter((type) => ANALYST_TYPES.includes(type));
 
 test("bad-parse-no-lens-runs", async () => {
-  const answering = async (_prompt, { agentType }) => {
-    if (agentType === "pairingbuddy:runner") return BAD_PARSE;
+  const answering = async (prompt, { agentType }) => {
+    if (agentType === "pairingbuddy:runner") return failingParse(prompt);
     if (agentType === "pairingbuddy:lens") return { findings: [] };
     return {};
   };
@@ -26,7 +31,7 @@ test("bad-parse-no-lens-runs", async () => {
 });
 
 test("bad-parse-sent-back-with-errors", async () => {
-  const answering = async (_prompt, { agentType }) => (agentType === "pairingbuddy:runner" ? BAD_PARSE : {});
+  const answering = async (prompt, { agentType }) => (agentType === "pairingbuddy:runner" ? failingParse(prompt) : {});
   const keyIn = (prompt) => /Return pb_key exactly as: (\S+)/.exec(prompt)?.[1];
   // A block is an opening tag, the text on its own lines, and the same closing tag.
   const blockHolding = (text) => new RegExp(`<(\\w+)>\\n[^<]*${text}[^<]*\\n</\\1>`);
@@ -44,7 +49,8 @@ test("bad-parse-sent-back-with-errors", async () => {
 });
 
 test("bad-parse-rerun-fixed-goes-to-lenses", async () => {
-  const GOOD_PARSE = { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true }) };
+  const GOOD_REPORT = { ok: true, plan: "docs/plan.md", units: [] };
+  const GOOD_PARSE = { cli_exit_code: 0, cli_output: JSON.stringify(GOOD_REPORT), pb_ran: 1, pb_docs: [GOOD_REPORT] };
   let parses = 0;
   let sequenced = 0;
   const answering = async (prompt, { agentType }) => {
@@ -70,9 +76,9 @@ test("bad-parse-rerun-fixed-goes-to-lenses", async () => {
 test("bad-parse-reruns-are-bounded", async () => {
   const RUNAWAY = 25;
   let sequenced = 0;
-  const answering = async (_prompt, { agentType }) => {
+  const answering = async (prompt, { agentType }) => {
     if (agentType === "pairingbuddy:sequence-tasks" && ++sequenced > RUNAWAY) throw new Error("sequence-tasks was rerun without a bound");
-    return agentType === "pairingbuddy:runner" ? BAD_PARSE : {};
+    return agentType === "pairingbuddy:runner" ? failingParse(prompt) : {};
   };
 
   const { calls } = await runScript(STAGE, { args: ARGS, agent: answering });
@@ -87,7 +93,7 @@ test("bad-parse-reruns-are-bounded", async () => {
 
 test("bad-parse-exhausted-set-aside-with-note", async () => {
   const LAST_ERROR = "the plan has no tasks";
-  const answering = async (_prompt, { agentType }) => (agentType === "pairingbuddy:runner" ? BAD_PARSE : {});
+  const answering = async (prompt, { agentType }) => (agentType === "pairingbuddy:runner" ? failingParse(prompt) : {});
 
   const { result, calls } = await runScript(STAGE, { args: ARGS, agent: answering });
 
@@ -97,7 +103,7 @@ test("bad-parse-exhausted-set-aside-with-note", async () => {
 });
 
 test("bad-parse-exhausted-never-stops-run", async () => {
-  const answering = async (_prompt, { agentType }) => (agentType === "pairingbuddy:runner" ? BAD_PARSE : {});
+  const answering = async (prompt, { agentType }) => (agentType === "pairingbuddy:runner" ? failingParse(prompt) : {});
 
   const { result, calls } = await runScript(STAGE, { args: ARGS, agent: answering });
 
@@ -108,4 +114,5 @@ test("bad-parse-exhausted-never-stops-run", async () => {
   assert.ok(runnerCommands.every((commands) => !commands.includes("stage stop")), "no runner runs stage stop");
   assert.ok(runnerCommands.every((commands) => !commands.includes("stage fail")), "no runner runs stage fail");
   assert.equal(result.setAside, true, "the stage returned normally, setting the plan aside");
+  assert.ok(runnerCommands.some((commands) => commands.includes("stage finish")), "the stage is finished, never left active");
 });

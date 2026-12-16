@@ -2,7 +2,7 @@
 import "./isolated-tmpdir.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync } from "./pb-in-process.mjs";
 import { env, makeRepo, pb, writePlan } from "./cli-repo-fixture.mjs";
@@ -76,6 +76,7 @@ test("plan-check-bad-plan-lists-errors", () => {
 
   const result = pb(repo, "plan", "check", "docs/plan.md");
 
+  assert.equal(result.code, 1, "a plan with format problems exits non-zero, so an exit-code check fails it");
   const report = pbJson(result.stdout);
   assert.equal(report.ok, false, "a plan with format problems fails the check");
   assert.deepEqual(report.problems, [
@@ -99,6 +100,20 @@ test("plan-check-empty-plan-fails", () => {
     problems: ["the plan has no tasks"],
   }, "a plan with no tasks fails the check with the one problem, and lists no PR groups");
   assert.equal(gitStatus(repo), before, "the check writes nothing");
+});
+
+test("plan-check-config-parses-the-output-path", () => {
+  const repo = makeRepo();
+  writePlan(repo, GOOD_PLAN);
+  mkdirSync(join(repo.dir, ".pairingbuddy", "plan"), { recursive: true });
+  writeFileSync(join(repo.dir, ".pairingbuddy", "plan", "plan-config.json"), JSON.stringify({ plan_name: "p", output_path: "docs/plan.md" }));
+
+  const result = pb(repo, "plan", "check", "--config", ".pairingbuddy/plan/plan-config.json");
+
+  assert.equal(result.code, 0, `the plan at the config's output_path passes (stderr: ${result.stderr})`);
+  const report = pbJson(result.stdout);
+  assert.equal(report.ok, true);
+  assert.equal(report.plan, "docs/plan.md", "the report names the plan it parsed");
 });
 
 test("plan-check-missing-file-refused", () => {

@@ -12,14 +12,18 @@ const LENSES = JSON.parse(readFileSync(new URL("../../contracts/lenses.json", im
 const ROW = LENSES.rows.find(({ row }) => row === "plan-sequence");
 const ARGS = { attempt: 1, pluginRoot: "/plugins/pairingbuddy", task: { description: "plan a feature" } };
 const D8_LENSES = ["ordering", "task-size", "testable-acceptance-criteria", "corpus-misalignment"];
-const GOOD_PARSE = { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, units: 1, tasks: 2, human: [] }) };
+const GOOD_REPORT = { ok: true, plan: "docs/plan.md", units: [] };
+const PARSED = { cli_exit_code: 0, cli_output: JSON.stringify(GOOD_REPORT), pb_ran: 1, pb_docs: [GOOD_REPORT] };
+const OTHER_OK = { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true }) };
+// The parse check reports the plan; every other runner call just exits 0.
+const GOOD_PARSE = (prompt) => (prompt.includes("plan check") ? PARSED : OTHER_OK);
 // A label reads "pb1 <stage> <phase> <role> <item> r<round>"; the item is the lens name.
 const slugOfCall = ({ opts }) => opts.label.split(" ")[4];
 
 test("plan-sequence-four-d8-lenses", async () => {
-  const answering = async (_prompt, { agentType }) => {
+  const answering = async (prompt, { agentType }) => {
     if (agentType === "pairingbuddy:lens") return { findings: [] };
-    if (agentType === "pairingbuddy:runner") return GOOD_PARSE;
+    if (agentType === "pairingbuddy:runner") return GOOD_PARSE(prompt);
     return {};
   };
 
@@ -48,7 +52,7 @@ test("plan-sequence-fix-via-course-checker", async () => {
     if (agentType === "pairingbuddy:course-checker") {
       return { pb_key: keyOf(prompt), finding_id: block(prompt, "findings")[0].id, verdict: verdicts.shift(), mistake: "none", what_went_wrong: "the fix moved the wrong task" };
     }
-    if (agentType === "pairingbuddy:runner") return GOOD_PARSE;
+    if (agentType === "pairingbuddy:runner") return GOOD_PARSE(prompt);
     return {};
   };
   const isRollback = ({ opts, prompt }) => opts.agentType === "pairingbuddy:runner" && prompt.includes(" rollback ");
