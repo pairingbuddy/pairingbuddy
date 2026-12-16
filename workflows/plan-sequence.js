@@ -1316,6 +1316,7 @@ async function fixLoop(config, survivors, budget = Infinity) {
   const artifactMode = config.fix.mode === 'artifact';
   if (config.fix.parse !== undefined && !artifactMode) throw new Error('fix.parse needs fix.mode artifact: a code fix is judged by its checkpoint, not a parse');
   const parses = config.fix.parse !== undefined;
+  const saves = config.fix.save !== undefined;
   let before = config.fix.before;
   const keptLenses = [];
   let final;
@@ -1335,8 +1336,8 @@ async function fixLoop(config, survivors, budget = Infinity) {
     let groupLintMisses = 0;
     let blockedBefore = false;
     for (;;) {
-      // An attempt spawns up to 5 agents in code mode (fix, checkpoint runner, its one re-run after a broken relay, checker, rollback runner) and 4 in artifact mode with fix.lint (fix, lint, checker, rollback); plain artifact mode spawns at most 3. Each is charged to spent when spawned.
-      if (budget - spent.count < attemptAgents(artifactMode, parses, config.fix.save !== undefined)) return stop(STEP_STOPS.agentBudget);
+      // An attempt spawns up to 5 agents in code mode (fix, checkpoint runner, its one re-run after a broken relay, checker, rollback runner) and 4 in artifact mode with fix.lint (fix, lint, checker, rollback); plain artifact mode spawns at most 3. fix.parse and fix.save each add one runner (the parse, the save before the fix). Each is charged to spent when spawned.
+      if (budget - spent.count < attemptAgents(artifactMode, parses, saves)) return stop(STEP_STOPS.agentBudget);
       attempts += 1;
       const attempt = { group: current, fixAttempt: attempts, notes: retry ? lessons : [], retry, mustChangeApproach, rejectedApproaches, failedAttempts, lintMisses, before, artifactMode };
       const { outcome, key, artifact, verdict, approach, checked, final: kept, blocker = '', why } = await fixGroup(config, attempt, spent);
