@@ -4,6 +4,8 @@ import "./isolated-tmpdir.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
 const repoFile = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
 const markerLines = (text) =>
@@ -63,7 +65,18 @@ test("changelog-keeps-both-sides", () => {
 });
 
 test("repo-no-markers-anywhere", () => {
-  assert.fail("not implemented: no tracked text file has a line starting with a conflict marker");
+  const root = fileURLToPath(new URL("../../", import.meta.url));
+  const tracked = execFileSync("git", ["ls-files", "-z"], { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 })
+    .split("\0")
+    .filter(Boolean);
+
+  const found = tracked.flatMap((path) => {
+    const text = readFileSync(`${root}${path}`).toString("utf8");
+    if (text.includes("\0")) return [];
+    return markerLines(text).map((line) => `${path}: ${line}`);
+  });
+
+  assert.deepEqual(found, [], "tracked files still have conflict marker lines");
 });
 
 test("marker-mentions-in-strings-allowed", () => {
