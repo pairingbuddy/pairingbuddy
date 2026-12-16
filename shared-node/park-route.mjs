@@ -170,7 +170,7 @@ function stepAction(root, ledger, step, { active, entries, planNext, plan, planP
   if (step.do === "switch") {
     if (!cleanTree(root)) return null;
     const entry = entries.find(({ id }) => id === step.id);
-    const why = entry.retryLater ? "pb set it aside for its own failure and tries it once more, with a note on what went wrong, now that no other work is left" : entry.approved ? "the human answered its G:publish" : entry.needsWork ? "it needs work: an answer to act on, a task added to it, or the unit it stacks on moved" : entry.kind === "aside" ? "it was set aside for another unit" : "the human answered what it waited on";
+    const why = entry.rebuilt ? "pb itself changed since it stopped, so pb takes it up once more on the new build before asking the human" : entry.retryLater ?"pb set it aside for its own failure and tries it once more, with a note on what went wrong, now that no other work is left" : entry.approved ? "the human answered its G:publish" : entry.needsWork ? "it needs work: an answer to act on, a task added to it, or the unit it stacks on moved" : entry.kind === "aside" ? "it was set aside for another unit" : "the human answered what it waited on";
     return { holds: false, action: `Parked unit "${entry.unit}" can go on now: ${why}. Run ${pbCommand(`unit switch ${step.id}`)}: it sets the open unit aside, if one is open, and brings "${entry.unit}" back with its branch checked out; ${goOn}` };
   }
   if (step.do === "plan-next") {

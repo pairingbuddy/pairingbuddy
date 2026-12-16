@@ -8,8 +8,10 @@ import { join } from "node:path";
 
 import { PUBLISH_GATE, appendGuidance, guidanceIn, publishApproval } from "./gates.mjs";
 import { answeredQuestions } from "./questions.mjs";
-import { retryLater } from "./auto-route.mjs";
-import { TICK_ANSWER, parkedAnswers, parkedWait } from "./parked-view.mjs";
+import { retryLater, retryOnNewBuild } from "./auto-route.mjs";
+import { HUMAN_WAIT_FILE } from "./human-wait.mjs";
+import { pbBuild } from "./pb-build.mjs";
+import { TICK_ANSWER, parkedAnswers, parkedWait, replyWord } from "./parked-view.mjs";
 import { humanCommand } from "./verbs.mjs";
 import { staysInRun } from "./parked-paths.mjs";
 
@@ -27,6 +29,22 @@ const runOf = (root) => join(root, ".pairingbuddy", "run");
 const taskJsonOf = (root) => join(root, ".pairingbuddy", "task.json");
 export const parkedLedgerPath = (root, id) => join(runOf(parkedRootOf(root, id)), "task", "ledger.json");
 export const parkedUnitPath = (root, id) => join(runOf(parkedRootOf(root, id)), "unit.json");
+// The refusal the unit was set aside on, kept with its run folder: a line only the human types (human-wait.mjs).
+export const parkedRefusalPath = (root, id) => join(runOf(parkedRootOf(root, id)), HUMAN_WAIT_FILE);
+
+// What the ask about a parked unit reads beside its entry and ledger (parked-view.mjs parkedWait): pb's build now, the
+// refusal it was set aside on, and the plan, for its name.
+// A unit opened from its pull request has no plan of its own: the plan the other units or the open one name is the one.
+export function parkedContext(root, entry) {
+  const plan = [entry.plan, ...parkedEntries(root).map((other) => other.plan), jsonOr(join(runOf(root), "unit.json"), null)?.plan].find((path) => typeof path === "string" && path !== "" && !path.startsWith("/") && !path.split(/[\\/]/).includes(".."));
+  let planText = null;
+  try {
+    if (plan !== undefined) planText = readFileSync(join(root, plan), "utf8");
+  } catch {
+    planText = null;
+  }
+  return { build: pbBuild(), refusal: typeof entry.id === "string" ? jsonOr(parkedRefusalPath(root, entry.id), null) : null, planText };
+}
 
 // What stays in the root's run/ when a unit is parked: the repo's own files and the session's, not the unit's. The same rule
 // tells which paths a parked unit's text names under its parked copy (parked-paths.mjs).
@@ -205,8 +223,11 @@ export function entryFacts(root, entry, units) {
     // AUTO_RETRIES times (shared-node/auto-route.mjs retryLater), before it counts as the human's decision; only then does it
     // wait on them.
     const later = retryLater(entry);
-    const waiting = !later && ((ledger?.needsHuman ?? null) !== null || (((ledger?.stop ?? null) !== null || entry.held === true) && entry.goOn !== true));
-    return { ...facts, waiting, retryLater: later, green: entry.green === true };
+    // pb changed since the unit stopped: it is taken up once more on the new build, at the next boundary, before the human
+    // is asked (auto-route.mjs retryOnNewBuild).
+    const rebuilt = !later && retryOnNewBuild(entry, ledger, pbBuild());
+    const waiting = !later && !rebuilt && ((ledger?.needsHuman ?? null) !== null || (((ledger?.stop ?? null) !== null || entry.held === true) && entry.goOn !== true));
+    return { ...facts, waiting, retryLater: later, rebuilt, green: entry.green === true };
   }
   if (entry.kind === "human-task") return { ...facts, waiting: first?.human === true };
   return facts;
@@ -214,10 +235,15 @@ export function entryFacts(root, entry, units) {
 
 // The lines the human types to answer a parked unit, each whole as it stands: none while it waits on nobody, none for a
 // [HUMAN] task (they do it and tick its box), and none for a rework, whose words are theirs (/pb-questions takes them).
+// Only the answers the ask offers are lines: one that would replay the same failure (go-on on a stop a rerun repeats) is
+// none, and what the human types in their own words goes through /pb-questions.
 export function parkedAnswerLines(root, entry) {
   const ledger = jsonOr(parkedLedgerPath(root, entry.id), null);
-  if (parkedWait(entry, ledger) === null) return [];
-  return parkedAnswers(entry, ledger).filter((answer) => answer !== TICK_ANSWER && answer !== "rework").map((answer) => humanCommand(root, `parked ${entry.id} ${answer}`));
+  const context = parkedContext(root, entry);
+  const wait = parkedWait(entry, ledger, context);
+  if (wait === null) return [];
+  const shown = new Set(wait.options.map((option) => replyWord(wait, option)));
+  return parkedAnswers(entry, ledger, context).filter((answer) => answer !== TICK_ANSWER && answer !== "rework" && (entry.kind !== "decision" || shown.has(answer))).map((answer) => humanCommand(root, `parked ${entry.id} ${answer}`));
 }
 
 // The lines that answer the parked units with these ids, for the session to pass on: each unit's name, then its lines one
