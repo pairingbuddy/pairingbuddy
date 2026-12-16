@@ -1069,7 +1069,7 @@ test("a main-context Agent call for a pipeline agent is denied during an active 
   withRepo({ ledger: makeLedger({ stage: activeStage(CONFIG) }) }, (repo) =>
     assertDeniedWithoutWrite(repo, agentCall(repo.dir, "pairingbuddy:apply-config-change"), MESSAGES.agent("pairingbuddy:apply-config-change", CONFIG))));
 
-test("a workflow's own subagent calling Agent for a pipeline agent is allowed during an active stage", () =>
+test("a workflow's own subagent calling Agent for a pipeline agent is denied during an active stage", () =>
   withRepo({ ledger: makeLedger({ stage: activeStage(CONFIG) }) }, async (repo) => {
     const { agent_id, agent_type } = fixture("pretooluse-workflow-agent-bash.json");
     const payload = { ...agentCall(repo.dir, "pairingbuddy:apply-config-change"), agent_id, agent_type };
