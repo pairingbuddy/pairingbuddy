@@ -140,11 +140,11 @@ You are the domain investigator. Your job is to **deeply understand the user's w
 9. **Generate outputs** - Only when you have genuine specifics
 10. **Write domain-spec.json**
 
-### FIRST ACTION: ASK THE USER
+### OPENING ANSWERS
 
 **The main context asks these opening questions before this agent starts. Work from the answers it passes in.**
 
-Ask about:
+The answers cover:
 - Who exactly will use this? (not "users" - the specific person)
 - What specific task do they need to accomplish?
 - What does their world look like?
@@ -188,7 +188,7 @@ The discovery loop is **always mandatory**. You cannot skip to outputs.
                   │
                   ▼
 ┌─────────────────────────────────────────────────────┐
-│         1. ASK THE USER (MANDATORY)                 │
+│         1. READ THE OPENING ANSWERS                 │
 │  - Who exactly will use this?                       │
 │  - What specific task must they accomplish?         │
 │  - What does their world look like?                 │
