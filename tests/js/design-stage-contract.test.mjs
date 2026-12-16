@@ -13,7 +13,7 @@ const ARGS = { attempt: 1, pluginRoot: "/plugins/pairingbuddy", task: { descript
 const stageNamesIn = (node) => {
   if (Array.isArray(node)) return node.flatMap(stageNamesIn);
   if (node && typeof node === "object") {
-    const own = typeof node.name === "string" && node.gate ? [node.name] : [];
+    const own = typeof node.name === "string" ? [node.name] : [];
     return [...own, ...Object.values(node).flatMap(stageNamesIn)];
   }
   return [];

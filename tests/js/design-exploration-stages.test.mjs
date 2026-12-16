@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -7,6 +8,7 @@ import { runScript } from "./harness.mjs";
 // Control-flow tests for the built design stages. The agents are recording stand-ins. The bundle paths are resolved
 // lazily inside each real test, so this file loads before workflows/design-*.js exist.
 const stagePath = (name) => fileURLToPath(new URL(`../../workflows/${name}.js`, import.meta.url));
+const contractPath = fileURLToPath(new URL("../../contracts/stages.json", import.meta.url));
 const PLUGIN_ROOT = "/plugins/pairingbuddy";
 const TASK = { description: "design a booking app for physiotherapists" };
 const ARGS = { attempt: 1, pluginRoot: PLUGIN_ROOT, task: TASK };
@@ -29,36 +31,35 @@ const standIn = () => async (prompt, opts) => {
 };
 
 test("one exploration runs design-domain then design-build then design-gallery, each starting one agent once", async () => {
+  const contract = JSON.parse(readFileSync(contractPath, "utf8"));
+  const nodes = contract.taskTypes.design.nodes;
   const agentsStarted = [];
 
-  for (const stage of STAGE_ORDER) {
-    const { calls } = await runScript(stagePath(stage), { args: ARGS, agent: standIn() });
+  for (const { name } of nodes) {
+    const { calls } = await runScript(stagePath(name), { args: ARGS, agent: standIn() });
     agentsStarted.push(calls.filter(({ opts }) => opts.agentType !== RUNNER).map(({ opts }) => opts.agentType));
   }
 
+  assert.deepEqual(nodes.map((node) => node.name), STAGE_ORDER, "the contract orders the exploration: domain, build, gallery");
   assert.deepEqual(
     agentsStarted,
-    STAGE_ORDER.map((stage) => [STAGE_AGENTS[stage]]),
-    "design-domain, design-build and design-gallery each start their one design-ux agent once, in that order",
+    nodes.map((node) => [`pairingbuddy:${node.evidence[0].replace("artifact:", "")}`]),
+    "each contract node's stage starts once the agent its evidence names",
   );
+  assert.deepEqual(agentsStarted, STAGE_ORDER.map((stage) => [STAGE_AGENTS[stage]]), "those agents are the design-ux explorer, visual builder and gallery generator");
 });
 
 test("when design-domain has no valid result design-build and design-gallery do not start", async () => {
   const refusal = "pb: the run stopped: design-domain returned no valid result";
   const domainRefuses = async (prompt, opts) =>
     opts.agentType === RUNNER ? { pb_key: pbKeyOf(opts), cli_exit_code: 1, cli_output: refusal, pb_ran: 1, pb_docs: [null] } : standIn()(prompt, opts);
-  const agentsStarted = [];
-  const stopReasons = [];
 
-  for (const stage of STAGE_ORDER) {
-    const { calls, result } = await runScript(stagePath(stage), { args: ARGS, agent: domainRefuses });
-    agentsStarted.push(...calls.filter(({ opts }) => opts.agentType !== RUNNER).map(({ opts }) => opts.agentType));
-    stopReasons.push(result.stopReason ?? null);
-    if (result.stopReason) break;
-  }
+  const { calls, result } = await runScript(stagePath("design-domain"), { args: ARGS, agent: domainRefuses });
 
-  assert.deepEqual(stopReasons, ["run-stopped"], "design-domain stops, so no later stage is run");
+  const agentsStarted = calls.filter(({ opts }) => opts.agentType !== RUNNER).map(({ opts }) => opts.agentType);
+  assert.equal(result.stopReason, "run-stopped", "design-domain reports the stop");
   assert.deepEqual(agentsStarted, [STAGE_AGENTS["design-domain"]], "only design-ux-explorer was started: no build or gallery agent");
+  assert.equal(calls.some(({ prompt }) => /design-build|design-gallery/.test(prompt)), false, "no call names a later stage");
 });
 
 test("design-domain starts design-ux-explorer with a paths block and a schema and takes a matching result", async () => {
