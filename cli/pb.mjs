@@ -3787,9 +3787,14 @@ function planSave(args) {
   if (args.length !== 2 || args[0] !== "--config" || args[1].startsWith("-")) throw usageError("plan save");
   const root = toplevel();
   const plan = planPathOfConfig(args[1]);
-  const saved = join(dirname(resolve(root, args[1])), PLAN_SAVED_FILE);
+  const saved = savedPlanPath(root, args[1]);
   writeFileSync(saved, readFileSync(checkedPlanFile(root, plan)));
   return { ok: true, plan, saved: relative(root, saved) };
+}
+
+// The saved copy of the plan sits beside its plan-config.json.
+function savedPlanPath(root, configPath) {
+  return join(dirname(resolve(root, configPath)), PLAN_SAVED_FILE);
 }
 
 // The plan path a plan-config.json names in its output_path.
@@ -5741,7 +5746,7 @@ function rollbackArtifactStep(root, key, parts, ledger, none) {
 const PLAN_CONFIG_PATH = ".pairingbuddy/plan/plan-config.json";
 
 function restoreSavedPlan(root) {
-  const saved = join(dirname(resolve(root, PLAN_CONFIG_PATH)), PLAN_SAVED_FILE);
+  const saved = savedPlanPath(root, PLAN_CONFIG_PATH);
   writeFileSync(resolve(root, planPathOfConfig(PLAN_CONFIG_PATH)), readFileSync(saved));
 }
 
