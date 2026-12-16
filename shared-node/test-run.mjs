@@ -11,6 +11,7 @@ import { basename, isAbsolute, join, relative } from "node:path";
 import { isOutside } from "./checkpoint.mjs";
 import { RUN_TOKEN_ENV, runTokenEnv, stopTree } from "./process-tree.mjs";
 import { matchesGlob } from "./glob-match.mjs";
+import { runsAgain, settleFlaky } from "./flaky.mjs";
 import { returnFileKey } from "./stages.mjs";
 import { applyRenames } from "./test-renames.mjs";
 import { humanCommand } from "./verbs.mjs";
@@ -548,27 +549,56 @@ export function runPlan({ runner, argv, timeoutMs: limit, env: planEnv, sharedLi
 // x 900s. Each run gets what the runs before it left; one with nothing left is not started, and reads as a run stopped at
 // its limit. A runner's single run, and each lint command, keeps the limit of its own. run: runPlan, or a caller's
 // wrapper of it.
-export async function runPlans(plans, cwd, run = runPlan) {
+export async function runPlans(plans, cwd, run = runPlan, pass = passBudget(plans, cwd, run)) {
+  const runs = [];
+  for (const plan of plans) runs.push(await pass.first(plan));
+  return runs;
+}
+
+// The limit a pass's runs share, per runner. first: a run of the pass's own plans (runPlans). again: one more run of a
+// runner in the same pass (a failing check's rerun, a test's own file when its run alone cannot be read): it draws from
+// what the pass left of its runner's limit, even after a single run, so a pass never runs past timeout_seconds per
+// runner. Lint commands keep a limit each. again's run: the caller's when it runs this one another way.
+export function passBudget(plans, cwd, run = runPlan) {
   const shareKey = (plan) => (plan.runner === LINT_RUNNER ? null : plan.runner);
   const counts = new Map();
   for (const plan of plans) counts.set(shareKey(plan), (counts.get(shareKey(plan)) ?? 0) + 1);
   const left = new Map();
-  const runs = [];
-  for (const plan of plans) {
+  const shared = async (plan, sharedRuns, runIt) => {
     const key = shareKey(plan);
-    const sharedRuns = counts.get(key);
-    if (key === null || sharedRuns < 2) {
-      runs.push(await run(plan, cwd));
-      continue;
-    }
     const remaining = left.get(key) ?? plan.timeoutMs;
-    if (remaining <= 0) {
-      runs.push({ runner: plan.runner, argv: plan.argv, exitCode: null, signal: null, timedOut: true, notStarted: true, limitSeconds: plan.timeoutMs / 1000, sharedRuns, durationMs: 0, excerpt: "", excerptTruncated: false });
-      continue;
-    }
-    const done = await run({ ...plan, timeoutMs: remaining, sharedLimitMs: plan.timeoutMs, sharedRuns }, cwd);
+    if (remaining <= 0) return { runner: plan.runner, argv: plan.argv, exitCode: null, signal: null, timedOut: true, notStarted: true, limitSeconds: plan.timeoutMs / 1000, sharedRuns, durationMs: 0, excerpt: "", excerptTruncated: false };
+    const done = await runIt({ ...plan, timeoutMs: remaining, sharedLimitMs: plan.timeoutMs, sharedRuns }, cwd);
     left.set(key, remaining - (done.durationMs ?? 0));
-    runs.push(done);
+    return done;
+  };
+  return {
+    async first(plan) {
+      const key = shareKey(plan);
+      if (key === null) return run(plan, cwd);
+      if (counts.get(key) >= 2) return shared(plan, counts.get(key), run);
+      const done = await run(plan, cwd);
+      left.set(key, plan.timeoutMs - (done.durationMs ?? 0));
+      return done;
+    },
+    async again(plan, runIt = run) {
+      const key = shareKey(plan);
+      if (key === null) return runIt(plan, cwd);
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+      return shared(plan, counts.get(key), runIt);
+    },
+  };
+}
+
+// A pass of many tests (the full suite, a build step's check of the tests outside its own) believes a failing check only
+// once it fails again on the same tree: each failing run whose failure would count (counts) runs once more, from what the
+// pass left of its runner's limit, and settles as flaky.mjs says. A runner that could not start is not run again.
+export async function settledRuns(plans, cwd, run = runPlan, counts = () => true) {
+  const pass = passBudget(plans, cwd, run);
+  const runs = await runPlans(plans, cwd, run, pass);
+  for (const [i, done] of runs.entries()) {
+    if (typeof done.cannotRun === "string") continue;
+    if (runsAgain(done) && counts(done)) runs[i] = settleFlaky(done, await pass.again(plans[i]));
   }
   return runs;
 }

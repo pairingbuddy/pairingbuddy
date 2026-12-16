@@ -16,9 +16,11 @@ const named = (run) => ((run.failures ?? []).length > 0 ? run.failures : run.tim
 // first: a failing run; again: the same plan run once more on the same tree. Returns the run that stands: again's, with
 // only the failures both runs share, and flaky listing the ones only one of them had. A check that named no failing test
 // both times stays as again ran: pb cannot tell which test flips. A check whose failures all flipped stands as passed,
-// with firstExitCode keeping what the run that failed said.
+// with firstExitCode keeping what the run that failed said. A rerun stopped at its limit, or never started for want of
+// what its pass left of it (passBudget), says nothing of the tests: first stands, with rerun keeping what became of it.
 export function settleFlaky(first, again) {
   if (!failedRun(first)) return first;
+  if (again.timedOut === true) return { ...first, rerun: again };
   const before = named(first);
   if (!failedRun(again)) return before.length === 0 ? again : { ...again, flaky: before, firstExitCode: first.exitCode };
   const after = named(again);

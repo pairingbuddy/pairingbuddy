@@ -5,7 +5,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 
-import { TestRunRefused, failedRunsText, filesForm, fullSuitePlans, ownFilePlan, runPlan, runPlans, selectedPlans } from "../../shared-node/test-run.mjs";
+import { TestRunRefused, failedRunsText, filesForm, fullSuitePlans, ownFilePlan, passBudget, runPlan, runPlans, selectedPlans, settledRuns } from "../../shared-node/test-run.mjs";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -139,6 +139,56 @@ describe("the runs of one runner in one pass share its limit", () => {
       assert.match(text, /shared by the 3 runs of its runner in this pass/);
       assert.match(text, /pb did not start it/);
     }
+  });
+
+  // A run again in the pass (a failing check's rerun, a test's own file when its run alone cannot be read) once got the
+  // runner's whole limit, so one pass could still run twice its timeout_seconds.
+  test("a run again in the pass gets what the runs before it left of its runner's limit", async () => {
+    const { run, given } = fakeRun(4000);
+    const pass = passBudget([plan("x", "a")], "/", run);
+
+    await pass.first(plan("x", "a"));
+    const again = await pass.again(plan("x", "a"));
+
+    assert.deepEqual(given, [10_000, 6000]);
+    assert.equal(again.sharedRuns, 2);
+    assert.equal(again.limitSeconds, 10);
+  });
+
+  test("a run again with nothing left of its runner's limit is not started, and reads as timed out", async () => {
+    const { run, given } = fakeRun(12_000);
+    const pass = passBudget([plan("x", "a")], "/", run);
+
+    await pass.first(plan("x", "a"));
+    const again = await pass.again(plan("x", "a"));
+
+    assert.deepEqual(given, [10_000]);
+    assert.deepEqual(again, { runner: "x", argv: ["run", "a"], exitCode: null, signal: null, timedOut: true, notStarted: true, limitSeconds: 10, sharedRuns: 2, durationMs: 0, excerpt: "", excerptTruncated: false });
+  });
+
+  test("a lint command run again keeps a limit of its own", async () => {
+    const { run, given } = fakeRun(4000);
+    const lint = { runner: "lint", argv: ["ruff"], failureCodes: [1], timeoutMs: 10_000 };
+    const pass = passBudget([lint], "/", run);
+
+    await pass.first(lint);
+    await pass.again(lint);
+
+    assert.deepEqual(given, [10_000, 10_000]);
+  });
+
+  // pb test --full, a build step's check of the tests outside its own: a failing check runs once more before pb believes it.
+  test("a failing check's rerun gets what its pass left of the runner's limit", async () => {
+    const given = [];
+    const run = async (p) => {
+      given.push(p.timeoutMs);
+      return { runner: p.runner, argv: p.argv, exitCode: given.length === 1 ? 1 : 0, timedOut: false, durationMs: 4000, excerpt: "", failures: given.length === 1 ? ["✖ a"] : [] };
+    };
+
+    const runs = await settledRuns([plan("x", "a")], "/", run);
+
+    assert.deepEqual(given, [10_000, 6000]);
+    assert.deepEqual(runs[0].flaky, ["✖ a"]);
   });
 
   // The wiring: a real second run is stopped at what the first left of the shared limit.
