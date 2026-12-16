@@ -3781,12 +3781,15 @@ function planCheck(args) {
 }
 
 // Saves the plan MD at the config's output_path, byte for byte, beside the config, before a fix attempt rewrites it.
+const PLAN_SAVED_FILE = "plan-saved.md";
+
 function planSave(args) {
   if (args.length !== 2 || args[0] !== "--config" || args[1].startsWith("-")) throw usageError("plan save");
+  const root = toplevel();
   const plan = planPathOfConfig(args[1]);
-  const saved = join(dirname(resolve(toplevel(), args[1])), "plan-saved.md");
-  writeFileSync(saved, readFileSync(resolve(toplevel(), plan)));
-  return { ok: true, plan, saved: relative(toplevel(), saved) };
+  const saved = join(dirname(resolve(root, args[1])), PLAN_SAVED_FILE);
+  writeFileSync(saved, readFileSync(resolve(root, plan)));
+  return { ok: true, plan, saved: relative(root, saved) };
 }
 
 // The plan path a plan-config.json names in its output_path.
