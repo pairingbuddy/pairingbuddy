@@ -37,7 +37,8 @@ import { RollbackRefused, pathsOfCommit, removeCreated, rollbackCommitted, rollb
 import { normalizeApproach } from "../shared-node/mistake-check.mjs";
 import { parseFixNotes, rollbackHeading } from "../shared-node/fix-notes.mjs";
 import { StackRefused, dependencyChainOf, stackFor } from "../shared-node/stack.mjs";
-import { isHumanTitle, parsePlan, planStep, stepPastHumans, unitStates } from "../shared-node/plan.mjs";
+import { isHumanTitle, letterChainNotices, parsePlan, planStep, stepPastHumans, unitStates } from "../shared-node/plan.mjs";
+import { clearRunInputs, publishTask, stampedTask, takenTask, taskText } from "../shared-node/run-task.mjs";
 import { checkCoverage, missingChecks } from "../shared-node/check-detect.mjs";
 import { shellWord } from "../shared-node/shell-word.mjs";
 import { findRunRoot } from "../shared-node/run-root.mjs";
@@ -224,22 +225,34 @@ function readStateJson(path, outcome = NO_RUN_OPENED) {
   }
 }
 
-// The task, so that a later turn with no memory of it can still pass it to a stage. A run opened before the skill wrote
-// task.json stores none, and the text that starts a stage says so.
+const taskJsonPathOf = (root) => join(root, ".pairingbuddy", "task.json");
+
+// The task the session wrote to task.json for this run, so that a later turn with no memory of it can still pass it to a
+// stage. Null when there is none: the text that starts a stage then says so. A task.json another run already took (its
+// run_id stamp, shared-node/run-task.mjs) is refused, never used again.
 function storedTask(root) {
-  const path = join(root, ".pairingbuddy", "task.json");
-  if (!existsSync(path)) return "";
-  const task = readStateJson(path);
-  if (typeof task?.description !== "string" || task.description === "") throw new Refusal(`${path} has no description, so no run was opened`);
-  return [task.description, task.context].filter(Boolean).join("\n\n");
+  const path = taskJsonPathOf(root);
+  if (!existsSync(path)) return null;
+  const { task, problem } = takenTask(readStateJson(path), path);
+  if (problem !== undefined) throw new Refusal(`${problem}, ${NO_RUN_OPENED}`);
+  return task;
 }
 
-// A publish run's task when no task.json says one (a plan's tasks leave none): the unit and the tasks it holds, which is
-// what its pull request is about. The pr-draft start passes it as args.task, so the session never makes one up.
-function publishTask(unit) {
-  if (unit === null) return "";
-  const name = typeof unit.unit === "string" && unit.unit !== "" ? `unit ${unit.unit}` : `the unit on ${unit.branch}`;
-  return `Publish ${name}: ${unit.tasks.map(({ title }) => title).filter(Boolean).join("; ")}`;
+// A publish run's task, from the unit record and its plan tasks (what its pull request is about), never from task.json,
+// which holds the last task the session wrote. The pr-draft start passes it as args.task, so the session never makes one up.
+function unitPublishTask(root) {
+  const unit = readOpenUnit(root);
+  return publishTask(unit, planTasksOf(root, unit));
+}
+
+// The unit's tasks as its plan writes them ({ title, body }), or none when it has no plan or the plan cannot be read.
+function planTasksOf(root, unit) {
+  if (typeof unit.plan !== "string" || unit.plan === "" || typeof unit.unit !== "string" || unit.unit === "") return [];
+  try {
+    return parsePlan(readFileSync(join(root, unit.plan), "utf8")).units.find((u) => u.unit === unit.unit)?.tasks ?? [];
+  } catch {
+    return [];
+  }
 }
 
 // A task that ends removes run/task and a stopped one cannot end, so a stop stands in the way of any next open. It is
@@ -291,6 +304,8 @@ function assertPublishable(root) {
 }
 
 // Claims run/task and writes the first ledger; a failed write removes the claim.
+// task is { description, context? } or null when the run has none; a run with one leaves it in task.json stamped with its
+// runId, so task.json always says the open run's task and no later run can take it for its own.
 function claimRun({ root, kind, taskType, task, configHash, plan = { path: "", title: "" }, guidance = null }) {
   const runRoot = ensureRunRoot(root);
   const dir = join(runRoot, "task");
@@ -305,10 +320,11 @@ function claimRun({ root, kind, taskType, task, configHash, plan = { path: "", t
   try {
     mkdirSync(join(dir, "artifacts"));
     // runId is the pb run identity, set once here; stage.runId is the separate workflow run id per stage attempt.
+    const runId = randomUUID();
     writeLedger(join(dir, "ledger.json"), {
-      v: LEDGER_VERSION, seq: 0, sha: "0".repeat(64), kind, taskType, runId: randomUUID(),
+      v: LEDGER_VERSION, seq: 0, sha: "0".repeat(64), kind, taskType, runId,
       owner: UNOWNED,
-      task, plan, configHash, gitConfigHash: fileHash(gitConfigPath(root)),
+      task: task === null ? "" : taskText(task), plan, configHash, gitConfigHash: fileHash(gitConfigPath(root)),
       policy: { mode: "", source: "" },
       stage: { name: "", status: "", runId: null, attempt: 0, startedAt: null },
       stages: [], gates: {}, tests: {}, commits: [], retries: {},
@@ -316,6 +332,7 @@ function claimRun({ root, kind, taskType, task, configHash, plan = { path: "", t
       ...(guidance ? { guidance } : {}),
       tree: treeRecord(dirtyOids(root)) ?? { at: null },
     });
+    if (task !== null) writeJsonAtomic(taskJsonPathOf(root), stampedTask(task, runId));
   } catch (e) {
     rmSync(dir, { recursive: true, force: true });
     throw e;
@@ -326,19 +343,30 @@ function claimRun({ root, kind, taskType, task, configHash, plan = { path: "", t
 // The plan's next task as the run's task (title, blank line, body) and the plan reference the ledger keeps, with the
 // open unit read once here, before the claim.
 function planTask(plan) {
-  const { next, context } = steppedPlan(plan);
+  const { next, context, units } = steppedPlan(plan);
   if (!next) throw new Refusal(`the plan ${plan} has no task left, ${NO_RUN_OPENED}`);
   if (context.openUnit === null) {
     throw new Refusal(`a plan task runs inside a unit, and no unit is open, ${NO_RUN_OPENED}. Open one with ${pbCommand("unit open --type <type> --slug <slug>")}`);
   }
   assertUnitTakes(context.openUnit, next, context.plan);
   return {
-    task: [next.title, next.body].filter(Boolean).join("\n\n"),
+    task: { description: next.title, ...(next.body ? { context: next.body } : {}) },
     plan: { path: context.plan, title: next.title },
     // The unit.json to write when the open unit is still unnamed; null when it already carries the planned unit.
     namedUnit: context.openUnit.unit == null ? { ...context.openUnit, unit: next.unit, plan: context.plan, tracer: next.tracer } : null,
+    // The unit is named here, so this is where it starts in the plan: say when it follows an unlinked parked letter.
+    notices: context.openUnit.unit == null ? openingNotices({ next, context, units }) : [],
   };
 }
+
+// What a plan unit opening tells the human, never a stop: each parked, unpublished earlier letter of its tracer (T8a before
+// T8b) that no Depends on line leads it to (shared-node/plan.mjs letterChainNotices).
+function openingNotices({ next, context, units }) {
+  return letterChainNotices(units, next.unit, context.parked);
+}
+
+// The notices as a result field: none means no field.
+const noticesField = (notices) => (notices.length === 0 ? {} : { notices });
 
 // Reads the plan and steps it, refusing on format problems; the stop is returned for the caller to act on.
 function planStepOf(plan) {
@@ -399,7 +427,9 @@ function runOpen(args) {
   if (kind === "code") assertSelectorsFor(root, readOpenUnit(root)?.type);
   const taskType = kind === "publish" ? "publish" : null;
   const planned = hasPlan ? planTask(planPath) : null;
-  const task = planned ? planned.task : storedTask(root) || (kind === "publish" ? publishTask(readOpenUnit(root)) : "");
+  // An open run is the refusal to give, before what task.json holds: that run took it.
+  if (existsSync(taskDirOf(root))) refuseRunOpen(taskDirOf(root), kind);
+  const task = kind === "publish" ? unitPublishTask(root) : planned ? planned.task : storedTask(root);
   const fromReview = kind === "code" ? reviewBorn(root, planned) : null;
 
   const curated = kind === "code" ? curatedGuidance(root) : null;
@@ -407,16 +437,18 @@ function runOpen(args) {
   // A failed write is a disk error that leaves the run unnamed; `pb plan next` then reads its ticked box as hand-ticked
   // and stops, which is the safe side.
   if (planned?.namedUnit) writeJsonAtomic(unitPathOf(root), planned.namedUnit);
-  if (curated) takeCurated(root, curated, task);
+  if (curated) takeCurated(root, curated, task === null ? "" : taskText(task));
   if (fromReview !== null) markReviewBorn(root, fromReview);
   if (kind === "publish") writeRepoLabels(dir);
+  // A spike setup another run left is never this run's: pb spike setup reads only the files written after this claim.
+  const cleared = clearRunInputs(join(root, ".pairingbuddy"));
   // The run moved the unit on from where a session stalled with no run: its stall is over, and a run closed with no task
   // recorded must not bring it back.
   rmSync(join(root, ".pairingbuddy", "run", UNIT_STALL_FILE), { force: true });
   // The short pb a human's ! line names from here on.
   ensureShim(root);
   const takenIn = kind === "code" ? baseFirstAtOpen(root, gitConfig) : null;
-  return { ok: true, kind, branch: takenIn === null ? branch : currentBranch(root), runDir: dir, ...(takenIn === null ? {} : { baseFirst: takenIn }) };
+  return { ok: true, kind, branch: takenIn === null ? branch : currentBranch(root), runDir: dir, ...(cleared.length === 0 ? {} : { cleared }), ...(takenIn === null ? {} : { baseFirst: takenIn }), ...noticesField(planned?.notices ?? []) };
 }
 
 // Base first (auto-route.mjs baseHold): a code run opened in a unit takes the unit's moved base in before its first stage,
@@ -552,7 +584,7 @@ function prRefresh() {
   const remoteBase = `refs/remotes/${gitConfig.remote}/${view.baseRefName}`;
   const baseRef = tryGit(root, ["rev-parse", "--verify", "--quiet", remoteBase]) ? remoteBase : `refs/heads/${view.baseRefName}`;
   const baseSha = runGit(root, ["merge-base", "HEAD", baseRef]);
-  const task = `Refresh the title and body of the pull request ${view.url} from its whole diff`;
+  const task = { description: `Refresh the title and body of the pull request ${view.url} from its whole diff` };
   // Claim first: a refused opener must not overwrite an open run's refresh record.
   const runDir = claimRun({ root, kind: "refresh", taskType: "refresh", task, configHash: validatedConfigHash(root) });
   const refreshPath = refreshPathOf(root);
@@ -5077,7 +5109,7 @@ function unitOpen(args) {
   recordHomeRepo(root);
   takePlanQuestions(root);
   const headsUp = stacked?.overCap ? { headsUp: `unit "${unit.unit}" stacks at depth ${stacked.overCap.depth}, past the cap ${stacked.overCap.cap} (pr.stack_depth), because the units below it are parked waiting for the human's approval: their pull requests open as a stack that deep` } : {};
-  return { ok: true, branch, base: parent, baseSha, ...headsUp, doctor: doctorReport(root) };
+  return { ok: true, branch, base: parent, baseSha, ...headsUp, ...noticesField(planned ? openingNotices(planned) : []), doctor: doctorReport(root) };
 }
 
 // pb unit fix: a unit on a published branch whose pull request is still open, for a fix the PR needs (its CI failed, a

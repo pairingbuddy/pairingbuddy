@@ -437,13 +437,29 @@ test("with no stop an open run keeps its own refusal", (t) => {
 
 const writeTask = (root, text) => writeFileSync(join(root, ".pairingbuddy", "task.json"), text);
 
-test("run open stores the task from task.json, so a later turn has it", (t) => {
+test("run open stores the task from task.json, so a later turn has it, and clears a spike setup another run left", (t) => {
   const root = makeRepo(t);
   writeTask(root, JSON.stringify({ description: 'Set "port" to 9090' }));
+  writeFileSync(join(root, ".pairingbuddy", "spike-config.json"), "{}");
 
-  assert.equal(open(root).status, 0);
+  const r = open(root);
 
-  assert.equal(readLedger(ledgerPath(root)).task, 'Set "port" to 9090');
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(pbJson(r.stdout).cleared, ["spike-config.json"], "named, never cleared silently");
+  assert.equal(existsSync(join(root, ".pairingbuddy", "spike-config.json")), false, "pb spike setup never reads another run's setup");
+
+  const ledger = readLedger(ledgerPath(root));
+  assert.equal(ledger.task, 'Set "port" to 9090');
+  assert.deepEqual(JSON.parse(readFileSync(join(root, ".pairingbuddy", "task.json"), "utf8")), { description: 'Set "port" to 9090', run_id: ledger.runId }, "stamped with the run that took it");
+});
+
+// The live case: a task.json an earlier run took (a Mend run's) is never a later run's task.
+test("a task.json another run already took refuses, and no run opens", (t) => {
+  const root = makeRepo(t);
+  writeTask(root, JSON.stringify({ description: "Mend 2: resolve the conflicts", run_id: "an-earlier-run" }));
+
+  assertCleanRefusal(open(root), /task\.json is the task of run an-earlier-run, which already opened from it, so it is left from another run/);
+  assert.equal(existsSync(runDir(root)), false);
 });
 
 test("run open keeps the task's context beside its description", (t) => {
@@ -536,6 +552,7 @@ test("two-run-opens-give-different-run-ids", (t) => {
   assert.equal(open(root).status, 0);
   const first = readLedger(ledgerPath(root)).runId;
   endRun(root);
+  writeTask(root, JSON.stringify({ description: "Set the port" }));
 
   const r = open(root);
 
@@ -619,6 +636,7 @@ test("open-plan-sets-run-task-and-plan", (t) => {
   const ledger = readLedger(ledgerPath(root));
   assert.deepEqual(ledger.plan, { path: plan, title: "Task 1: Parse units" }, "the ledger names the plan task to tick");
   assert.equal(ledger.task, "Task 1: Parse units\n\nRead the unit headings.", "the run's task is the title, a blank line, then the body");
+  assert.deepEqual(JSON.parse(readFileSync(join(root, ".pairingbuddy", "task.json"), "utf8")), { description: "Task 1: Parse units", context: "Read the unit headings.", run_id: ledger.runId }, "task.json says the plan task, not one another run left");
 });
 
 test("open-plan-names-fresh-unit", (t) => {

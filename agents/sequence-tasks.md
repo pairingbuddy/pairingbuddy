@@ -146,6 +146,8 @@ Apply any guidance from prior agents to avoid repeating mistakes or assumptions.
    d. Write rich task descriptions for each: goal, what to build, acceptance criteria, architecture doc links, files likely involved
    e. Give every task except a `[HUMAN]` task a `Type: <type>` line, one of `new_feature`, `bug_fix`, `refactoring`, `config_change` or `spike` (`config_change` only for configuration or CI files with no code or test work). When a task's type is unclear, ask about it at Step 3 (Human Review) with the options you weigh, and write the type the human picks: the run takes this line as the task's type and never asks it again.
    f. Append a verification task describing what "working end-to-end" means for this TB
+   g. Under the unit's heading, before its first task, write an `Adds: <name>, <name>` line listing the files, stages or modules the unit creates, named as later tasks will name them
+   h. When the unit's tasks use or extend something an earlier unit adds (or the TB's `depends_on` names an earlier TB), write a `Depends on: <unit>` line there too, naming that earlier unit's heading text exactly (for example `Depends on: TB1: Parse units`). Without it pb builds the unit on the base, without the earlier unit's work, and the pull requests duplicate work and conflict at merge. A unit has at most one such line: when it needs two earlier units, name the later one and make that one depend on the other. Tracer letters (T8a, T8b) are only names and never replace the line
 3. Number tasks sequentially across all TBs (Task 1, Task 2, ... not resetting per TB)
 4. Write the complete plan as a markdown document to the path specified in `plan_config.output_path`:
    - Use checkboxes for each task: `- [ ] **Task N: Title**`
