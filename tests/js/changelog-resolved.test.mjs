@@ -35,7 +35,15 @@ test("no-separator-marker", () => {
 });
 
 test("no-end-marker", () => {
-  notImplemented("no line in CHANGELOG.md starts with >>>>>>> ");
+  const offending = changelogLines()
+    .map((line, index) => ({ line, number: index + 1 }))
+    .filter(({ line }) => line.startsWith(">>>>>>> "));
+
+  assert.deepEqual(
+    offending,
+    [],
+    `CHANGELOG.md still has conflict end markers at lines: ${offending.map((o) => o.number).join(", ")}`,
+  );
 });
 
 test("single-unreleased-section", () => {
