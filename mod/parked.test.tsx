@@ -1,5 +1,5 @@
 // Scenario parked-units-wait-in-one-queue: a unit waiting on the human is parked while the work goes on (the overnight build,
-// 2026-12-12). The pane and the band say how many parked units wait for the human, live run or none, and /pb-questions asks
+// 2026-12-12). The pane's FOR YOU row and the band count the parked units waiting for the human, live run or none, and /pb-questions asks
 // about each first: publish, keep it local, or typed words that rework it. The answer is recorded by pb human parked.
 import { expect, test } from 'claude-code/testing'
 import { paneLines, setupReplay, type Rig } from './testing/replay'
@@ -32,15 +32,17 @@ async function shown($: any, on: Function, files: Record<string, unknown>) {
 test('a parked unit waiting for its approval is shown while the next unit builds', HEAVY, async ($, on) => {
   const { lines, band } = await shown($, on, { [LEDGER]: running, ...parkedFiles })
 
-  // The pane wraps a long STATUS, so its lines are read as one text.
-  expect(lines.join(' ').replace(/\s+/g, ' '), 'STATUS says the parked unit waits, and how to answer').toMatch(/1 parked unit waits for you: Export \(its pull request waits for your approval\)/)
-  expect(band, 'the band says it too').toContain('/pb-questions')
+  const at = lines.findIndex(line => line.startsWith('FOR YOU'))
+  expect(lines.slice(at, at + 2).map(line => line.trim()), `the FOR YOU row counts and names it: ${JSON.stringify(lines)}`).toEqual(['FOR YOU  1 needs your answer · /pb-questions', 'Export'])
+  expect(band, 'the band says it too').toContain('◆ 1 needs you · /pb-questions')
 })
 
-test('with no run open, the parked units waiting are what STATUS says', HEAVY, async ($, on) => {
-  const { lines } = await shown($, on, parkedFiles)
+test('with no run open, the parked units waiting are still counted, and STATUS says no run', HEAVY, async ($, on) => {
+  const { lines, band } = await shown($, on, parkedFiles)
 
-  expect(lines.join('\n')).toMatch(/1 parked unit waits for you: Export/)
+  expect(lines.find(line => line.startsWith('FOR YOU'))).toMatch(/1 needs your answer/)
+  expect(lines.find(line => line.startsWith('STATUS'))).toMatch(/no run/)
+  expect(band, 'the band says it with no run as well').toContain('◆ 1 needs you · /pb-questions')
 })
 
 function recordRuns(on: Function) {
@@ -72,6 +74,7 @@ test('/pb-questions asks about a parked unit first, and Publish records the appr
 
   expect(seen[0]?.options.slice(0, 2)).toEqual(['Publish', 'Keep it local'])
   expect(seen[0]?.question).toMatch(/Export/)
+  expect(seen[0]?.question, 'the first dialog opens with the same count as the pane').toMatch(/^1 needs your answer\.\n\n/)
   expect(runs.filter(argv => argv[0] === 'node').map(argv => argv.slice(2))).toEqual([['human', 'parked', '001-export', 'publish']])
   expect(result?.text).toMatch(/1 parked unit answered/)
 })

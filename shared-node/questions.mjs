@@ -195,6 +195,3 @@ export function reworkTask(unitName, k, { task, ambiguity, answer }) {
 }
 
 export class QuestionRefused extends Error {}
-
-// The pane's and band's words for the open questions, or null when there are none.
-export const questionsLine = (count) => (count > 0 ? `${count} ${count === 1 ? "question" : "questions"} for you` : null);

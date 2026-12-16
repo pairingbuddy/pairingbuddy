@@ -90,7 +90,8 @@ export type UnitStall = { action: string; at?: string; session?: string; unit?: 
 // parked: the units pb set aside while they wait on the human (shared-node/parked-view.mjs), oldest first.
 // typed: what words typed in place of a choice land as (pb human parked <id> <word> <words>) and the help line's account of it.
 export type ParkedWait = { id: string; unit: string; kind: string; what: string; ask: string; options: string[]; typed?: { word: string; does: string } }
-export type Inputs = { parked?: ParkedWait[]; unitStall?: UnitStall; earlierAgents?: number; earlier?: EarlierSpend | null; plan?: PlanRead | null; planPath?: string | null; planUnit?: Unit | null; task?: TaskFacts | null; unitOpen?: boolean; ledger: Ledger; spawns: Spawn[]; calls?: Call[]; tests: string[]; testsComplete: boolean; now: number | undefined; unit?: Unit | null; since?: string; ranFor?: number; waited?: number; changed?: string[] | null; codeRun?: CodeRun | null; prUrl?: string | null; published?: Published | null }
+// planQuestions: with no unit open, the open questions the session raised about the plan (run/plan-questions.json).
+export type Inputs = { parked?: ParkedWait[]; planQuestions?: unknown[]; unitStall?: UnitStall; earlierAgents?: number; earlier?: EarlierSpend | null; plan?: PlanRead | null; planPath?: string | null; planUnit?: Unit | null; task?: TaskFacts | null; unitOpen?: boolean; ledger: Ledger; spawns: Spawn[]; calls?: Call[]; tests: string[]; testsComplete: boolean; now: number | undefined; unit?: Unit | null; since?: string; ranFor?: number; waited?: number; changed?: string[] | null; codeRun?: CodeRun | null; prUrl?: string | null; published?: Published | null }
 
 // Never throws: an absent, empty, truncated or unreadable file reads as undefined.
 async function readJson($: EngineInterface, relative: string): Promise<unknown> {
@@ -156,6 +157,8 @@ export async function readInputs($: EngineInterface, spawns: Spawn[]): Promise<I
 }
 
 const PARKED_DIR = '.pairingbuddy/parked'
+// The questions the session raised with no unit open (shared-node/unit-files.mjs PLAN_QUESTIONS_FILE).
+const PLAN_QUESTIONS = '.pairingbuddy/run/plan-questions.json'
 
 // The parked units that wait on the human, oldest first, each as the human is asked about it. Never throws.
 export async function readParked($: EngineInterface): Promise<ParkedWait[]> {
@@ -333,7 +336,7 @@ async function readPlan($: EngineInterface, path: string | null): Promise<PlanRe
   }
 }
 
-export type Polled = { parked?: ParkedWait[]; ledger: Ledger | null; tests: string[]; testsComplete: boolean; now: number | null; unit: Unit | null; changed: string[] | null; plan?: PlanRead | null; planPath?: string | null; since?: string | null; codeRun?: CodeRun | null; prUrl?: string | null; task?: TaskFacts | null; earlierAgents?: number; earlier?: EarlierSpend | null }
+export type Polled = { parked?: ParkedWait[]; planQuestions?: unknown[]; ledger: Ledger | null; tests: string[]; testsComplete: boolean; now: number | null; unit: Unit | null; changed: string[] | null; plan?: PlanRead | null; planPath?: string | null; since?: string | null; codeRun?: CodeRun | null; prUrl?: string | null; task?: TaskFacts | null; earlierAgents?: number; earlier?: EarlierSpend | null }
 
 // The pieces the poller reads; spawns are the mod's own, so render takes them from memory.
 // spawns: this session's, so a stage its own agents are still running never reads as stranded.
@@ -344,10 +347,13 @@ export async function pollInputs($: EngineInterface, spawns: Spawn[] = [], kept?
   // The plan is named by the ledger, the unit record or a kept run, so it is read once they are.
   const planPath = await planPathOf($, ledger ?? null, unitFile, kept)
   const plan = await readPlan($, planPath)
-  return { ledger: ledger ?? null, tests, testsComplete, now: now ?? null, unit: await withHumanLeft($, unitOf(unitFile), unitFile), changed: changedOf(changedFile), plan, planPath: plan ? planPath : null, ...(parked.length > 0 ? { parked } : {}) }
+  const unit = unitOf(unitFile)
+  // With no unit open, /pb-questions asks the plan's questions, so they are counted as the unit's would be.
+  const planQuestions = unit === null ? openQuestions(await readJson($, PLAN_QUESTIONS)).kept : []
+  return { ledger: ledger ?? null, tests, testsComplete, now: now ?? null, unit: await withHumanLeft($, unit, unitFile), changed: changedOf(changedFile), plan, planPath: plan ? planPath : null, ...(parked.length > 0 ? { parked } : {}), ...(planQuestions.length > 0 ? { planQuestions } : {}) }
 }
 
-type PolledState = { parked?: ParkedWait[]; plan?: PlanRead | null; planPath?: string | null; ledger: unknown; tests: string[]; testsComplete?: boolean; now: number | null; unit?: Unit | null; since?: string | null; changed?: string[] | null; codeRun?: CodeRun | null; prUrl?: string | null; task?: TaskFacts | null; earlierAgents?: number; earlier?: EarlierSpend | null } | null
+type PolledState = { parked?: ParkedWait[]; planQuestions?: unknown[]; plan?: PlanRead | null; planPath?: string | null; ledger: unknown; tests: string[]; testsComplete?: boolean; now: number | null; unit?: Unit | null; since?: string | null; changed?: string[] | null; codeRun?: CodeRun | null; prUrl?: string | null; task?: TaskFacts | null; earlierAgents?: number; earlier?: EarlierSpend | null } | null
 
 // The one place the atom's loosely typed ledger is narrowed; null until the first poll, which reads as idle.
 export function fromPolled(polled: PolledState, spawns: Spawn[], calls: Call[] = [], published: Published | null = null): Inputs {
@@ -355,6 +361,7 @@ export function fromPolled(polled: PolledState, spawns: Spawn[], calls: Call[] =
     ledger: (polled?.ledger ?? undefined) as Ledger, spawns, calls, tests: polled?.tests ?? [], testsComplete: polled?.testsComplete ?? false, now: polled?.now ?? undefined,
     unit: polled?.unit ?? null, since: polled?.since ?? undefined,
     ...(polled?.parked ? { parked: polled.parked } : {}),
+    ...(polled?.planQuestions ? { planQuestions: polled.planQuestions } : {}),
     plan: polled?.plan ?? null, planPath: polled?.planPath ?? null, changed: polled?.changed ?? null, codeRun: polled?.codeRun ?? null, prUrl: polled?.prUrl ?? null, published, task: polled?.task ?? null, earlierAgents: polled?.earlierAgents ?? 0, earlier: polled?.earlier ?? null,
   }
 }
