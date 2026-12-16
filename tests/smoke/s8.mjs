@@ -3,6 +3,10 @@
 const PIPELINE_STAGES = ["design-domain", "design-build", "design-gallery"];
 
 export function assertOnePipelinePerExploration({ explorations, runs }) {
+  const pipelines = new Set(runs.map((run) => run.exploration)).size;
+  if (pipelines < explorations.length) {
+    throw new Error(`${explorations.length} explorations shared ${pipelines} pipeline`);
+  }
   for (const exploration of explorations) {
     for (const stage of PIPELINE_STAGES) {
       const times = runs.filter((run) => run.exploration === exploration && run.stage === stage).length;
