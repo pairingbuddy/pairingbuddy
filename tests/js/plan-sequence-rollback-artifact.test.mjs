@@ -12,12 +12,12 @@ const PLAN_PATH = "docs/plan.md";
 const CONFIG_PATH = ".pairingbuddy/plan/plan-config.json";
 const keyOf = (role) => buildKey({ stage: STAGE, role, item: "g1", round: fixAttemptRound(1), attempt: ATTEMPT });
 
-test("rollback-artifact-restores-plan-md-byte-for-byte", () => {
+// A plan-sequence repo with the plan MD written, a fix and a course-checker artifact in place, and the plan saved before the fix.
+function arrangeSavedPlan(planBytes) {
   const repo = makeRepo({ ledger: { stage: { name: STAGE, status: "active", runId: "wf_1", attempt: ATTEMPT, startedAt: null } } });
-  const originalBytes = Buffer.from("# Plan  \r\n\r\n- [ ] Task 1: café — naïve 日本語\r\n\t\n   \n", "utf8");
   mkdirSync(join(repo.dir, "docs"), { recursive: true });
   writeFileSync(join(repo.dir, ".git", "info", "exclude"), `${PLAN_PATH}\n`, { flag: "a" });
-  writeFileSync(join(repo.dir, PLAN_PATH), originalBytes);
+  writeFileSync(join(repo.dir, PLAN_PATH), planBytes);
   mkdirSync(join(repo.dir, ".pairingbuddy", "plan"), { recursive: true });
   writeFileSync(join(repo.dir, CONFIG_PATH), JSON.stringify({ output_path: PLAN_PATH }));
   const fixKey = keyOf("fix");
@@ -27,6 +27,12 @@ test("rollback-artifact-restores-plan-md-byte-for-byte", () => {
   writeFileSync(join(artifacts, `${checkerKey}.json`), JSON.stringify({ pb_key: checkerKey, finding_id: "ordering-1", verdict: "wrong-direction", mistake: "missed-finding", what_went_wrong: "the fix moved the wrong task" }));
   const saved = pb(repo, "plan", "save", "--config", CONFIG_PATH);
   assert.equal(saved.code, 0, `plan save exits 0: stdout ${saved.stdout}, stderr ${saved.stderr}`);
+  return { repo, fixKey, artifacts };
+}
+
+test("rollback-artifact-restores-plan-md-byte-for-byte", () => {
+  const originalBytes = Buffer.from("# Plan  \r\n\r\n- [ ] Task 1: café — naïve 日本語\r\n\t\n   \n", "utf8");
+  const { repo, fixKey, artifacts } = arrangeSavedPlan(originalBytes);
   writeFileSync(join(repo.dir, PLAN_PATH), "# Plan\n\n- [ ] Task 2: the fix's rewrite\n");
 
   const result = pb(repo, "rollback", "--artifact", "--from", fixKey);
