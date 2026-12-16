@@ -957,7 +957,7 @@ agents:
         content: workflow_read_inputs
       - heading: "### Step 2: Main Work"
       - heading: "### Step 3: Output"
-        content: workflow_step4_output
+        content: workflow_step3_output
       - heading: "## Output"
 
   # ---------------------------------------------------------------------------
@@ -1250,6 +1250,30 @@ workflow_step4_output:
     **MANDATORY: You MUST write to ALL output files listed in the Output section before completing.**
 
     After approval, write output using this procedure for EACH output file listed in the Output section:
+
+    1. **Determine write mode** from the Output section:
+       - "Writes to" = create/overwrite the file with your complete results
+       - "Appends to" = read existing file first, add your new entries to the array, write back
+       - "Updates" = read existing file first, modify entries as needed, write back
+
+    2. **For append/update modes:** Read the existing file (use Read tool). If it doesn't exist, start with the empty structure from the Output section schema.
+
+    3. **Write** the complete JSON to the output file path using the Write tool. Do NOT skip this step.
+
+    4. **Verify:** Read each output file back using the Read tool to confirm it was written and contains valid JSON.
+
+    **Completion requirements:**
+    - You are NOT done until ALL output files have been written AND verified
+    - Do not exit, do not report completion, do not hand off to the next agent until every file listed in Output has been written and read back successfully
+
+    **NEVER use bash commands (echo, cat, printf, heredoc, etc.) to write JSON files.** Always use the Write tool.
+
+
+workflow_step3_output:
+  content: |
+    **MANDATORY: You MUST write to ALL output files listed in the Output section before completing.**
+
+    Write output using this procedure for EACH output file listed in the Output section:
 
     1. **Determine write mode** from the Output section:
        - "Writes to" = create/overwrite the file with your complete results

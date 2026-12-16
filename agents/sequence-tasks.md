@@ -157,7 +157,7 @@ Apply any guidance from prior agents to avoid repeating mistakes or assumptions.
 
 **MANDATORY: You MUST write to ALL output files listed in the Output section before completing.**
 
-After approval, write output using this procedure for EACH output file listed in the Output section:
+Write output using this procedure for EACH output file listed in the Output section:
 
 1. **Determine write mode** from the Output section:
    - "Writes to" = create/overwrite the file with your complete results
