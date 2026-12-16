@@ -546,7 +546,7 @@ describe("hooks run from anywhere", () => {
   test("the guardian reads the payload's cwd, not its own", () => {
     const { dir } = makeRun();
     const input = JSON.stringify({ session_id: newSession(), cwd: dir, hook_event_name: "PostToolUse", tool_name: "Read" });
-    assert.match(JSON.parse(runHook("guardian.mjs", { input, cwd: makeDir() })).hookSpecificOutput.additionalContext, /run is open/);
+    assert.match(JSON.parse(runHook("guardian.mjs", { input, cwd: makeDir(), args: ["always"] })).hookSpecificOutput.additionalContext, /run is open/);
   });
 
   test("the guardian falls back to its own cwd on a relative one", () => {
@@ -661,52 +661,28 @@ function guardian(cwd, { args = [], env = {}, session = newSession(), over = {} 
 }
 
 describe("guardian", () => {
-  test("keeps its text with no run state, on a timer and after compaction", () => {
-    for (const args of [[], ["always"]]) {
-      const context = guardian(makeDir(), { args });
-      assert.ok(context.includes(GUARDIAN_TEXT));
-      assert.doesNotMatch(context, /run is open/);
-    }
+  test("injects nothing with no run state", () => {
+    for (const args of [[], ["always"]]) assert.equal(guardian(makeDir(), { args }), "");
   });
 
   test("an empty run directory is no run state", () => {
     const dir = makeDir();
     mkdirSync(join(dir, ".pairingbuddy", "run"), { recursive: true });
-    assert.ok(guardian(dir).includes(GUARDIAN_TEXT));
+    assert.equal(guardian(dir), "");
   });
 
-  test("rewords the timer reminder when run state exists", () => {
-    const context = guardian(makeRun().dir);
+  test("carries none of the retired timer reminder or Solo additions", () => {
+    const { dir } = makeRun();
+    const context = guardian(dir, { env: { PAIRINGBUDDY_SOLO: "true" } });
     assert.ok(!context.includes(GUARDIAN_TEXT));
-    assert.match(context, /run is open/);
+    assert.doesNotMatch(context, /SOLO MODE/);
     assert.match(context, /^<pairingbuddy-guardian>/);
   });
 
-  test("gives a stage's agent nothing, because the run reminder is the main context's", () => {
-    assert.equal(guardian(makeRun().dir, { over: STAGE_AGENT }), "");
-    assert.equal(guardian(makeRun().dir, { over: STAGE_AGENT, env: { PAIRINGBUDDY_SOLO: "true" } }), "");
-  });
-
-  test("a stage agent's call leaves the main context's timer alone", () => {
+  test("writes no hooks state file", () => {
     const { dir } = makeRun();
-    const session = newSession();
-    guardian(dir, { session, over: STAGE_AGENT });
-    assert.match(guardian(dir, { session }), /run is open/);
-  });
-
-  test("a subagent with no run state keeps the plain reminder", () => {
-    assert.ok(guardian(makeDir(), { over: STAGE_AGENT }).includes(GUARDIAN_TEXT));
-  });
-
-  test("keeps Solo's additions when run state exists", () => {
-    assert.match(guardian(makeRun().dir, { env: { PAIRINGBUDDY_SOLO: "true" } }), /SOLO MODE/);
-  });
-
-  test("injects nothing between timer intervals, run or not", () => {
-    const { dir } = makeRun();
-    const session = newSession();
-    assert.notEqual(guardian(dir, { session }), "");
-    assert.equal(guardian(dir, { session }), "");
+    guardian(dir, { over: { tool_name: "Agent", tool_input: { subagent_type: "x", description: "y" } } });
+    assert.ok(!existsSync(join(dir, ".pairingbuddy", "hooks")));
   });
 
   test("after compaction injects pb status and the next action in place of the reminder", () => {
