@@ -30,5 +30,16 @@ test("designing-ux SKILL asks the opening questions with AskUserQuestion coverin
 });
 
 test("designing-ux SKILL asks the opening questions before the design-domain stage and passes the answers to it as the exploration direction", () => {
-  assert.fail("not implemented: skill-questions-before-domain-stage");
+  const text = skillText();
+  const section = openingQuestionsSection(text);
+
+  assert.notEqual(section, "", "SKILL.md has no Opening questions section");
+  assert.match(section, /design-domain/, "opening questions do not name the design-domain stage they come before");
+  assert.match(section, /before[^.\n]*design-domain/i, "opening questions are not asked before the design-domain stage");
+  assert.match(section, /answers/i, "opening questions do not say the answers are passed on");
+  assert.match(section, /exploration direction|direction of the exploration/i, "answers are not passed as the exploration direction");
+  assert.ok(
+    text.indexOf("## Opening questions") <= text.indexOf("design-domain"),
+    "the design-domain stage is named before the opening questions",
+  );
 });
