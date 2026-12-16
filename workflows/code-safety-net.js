@@ -1697,7 +1697,7 @@ const PATH_RULE = 'Every path in this prompt that does not start with / is relat
 const pbAgent = (prompt, options) => agent(`${toolRuleFor(options?.agentType)}\n${PATH_RULE}\n\n${prompt}`, options);
 
 // The corpus is what pb snapshot found: the last document of the call that names paths, since the step may run another
-// pb command first. A snapshot that failed, or a call with no such document, is no corpus: null. Returns { paths, taskType, rolledBack, cutPresent, pieces }: the paths to attack, the task type pb snapshot printed beside them
+// pb command first. A snapshot that failed, or a call with no such document, is no corpus: null. Returns { paths, taskType, rolledBack, cutPresent, pieces, olderTests }: the paths to attack, the task type pb snapshot printed beside them
 // (for choosing the lens row), and rolledBack, the stage's rollbacks already made as printed (0 unless a non-negative integer).
 function snapshotResult(relay) {
   const isCorpus = (doc) => doc?.ok === true && Array.isArray(doc.paths) && doc.paths.every((p) => typeof p === 'string');
@@ -1714,7 +1714,9 @@ function snapshotResult(relay) {
   const suiteRun = typeof printed.suiteRun === 'boolean' ? printed.suiteRun : null;
   // The subject's pieces, each a reviewer reads whole; none when pb did not list them.
   const pieces = Array.isArray(printed.pieces) && printed.pieces.every((p) => typeof p === 'string') ? printed.pieces : [];
-  return { paths: printed.paths, taskType: printed.taskType, rolledBack, cutPresent, suiteMissing, suiteRed, suiteRun, pieces };
+  // Why the scenarios' existing_test names no older test (a table row's label, say), or null: the scenarios stage asks again.
+  const olderTests = typeof printed.olderTests === 'string' && printed.olderTests !== '' ? printed.olderTests : null;
+  return { paths: printed.paths, taskType: printed.taskType, rolledBack, cutPresent, suiteMissing, suiteRed, suiteRun, pieces, olderTests };
 }
 
 // Runs a stage's snapshot step and reads its corpus, or stops the stage: pb's refusal records a step-failed stop, and a

@@ -90,6 +90,7 @@ JS_TEST_FILES = [
     "tests/js/auto-never-waits.test.mjs",
     "tests/js/red-on-existing-tests.test.mjs",
     "tests/js/existing-tests.test.mjs",
+    "tests/js/renamed-older-tests.test.mjs",
     "tests/js/red-start-seen.test.mjs",
     "tests/js/stop-family-draft-matrix.test.mjs",
     "tests/js/stop-family-publish-matrix.test.mjs",

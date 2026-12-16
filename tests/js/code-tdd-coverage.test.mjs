@@ -25,6 +25,7 @@ const CODE = "pairingbuddy:implement-code";
 const LENS = "pairingbuddy:lens";
 const COVERAGE = "pairingbuddy:verify-test-coverage";
 const artifact = (key) => `.pairingbuddy/run/task/artifacts/${key}.json`;
+const TESTS_VIEW = ".pairingbuddy/run/task/tests-now.json";
 
 const row = (test_id) => ({ test_id, test_case_id: "c", scenario_id: "s", runner_id: "pytest", test_file: "tests/test_a.py", test_function: `test_${test_id}` });
 const gap = { scenario_id: "s", test_case_id: "c2", description: "no test for a zero discount" };
@@ -76,7 +77,7 @@ test("code-tdd-the-coverage-check-gets-its-paths-under-the-one-input-rule", asyn
 
   assert.deepEqual(JSON.parse(blockOf(callsOf(calls, COVERAGE)[0].prompt, "paths")), {
     scenarios: SCENARIOS_PATH,
-    tests: artifact("code-tdd.create-test-placeholders.-.r1.a1"),
+    tests: TESTS_VIEW,
     test_config: ".pairingbuddy/test-config.json",
     human_guidance: ".pairingbuddy/human-guidance.json",
   });
@@ -108,11 +109,12 @@ test("code-tdd-the-loop-gives-placeholders-the-gaps-and-the-rows-so-far, and the
     scenarios: SCENARIOS_PATH,
     test_config: ".pairingbuddy/test-config.json",
     human_guidance: ".pairingbuddy/human-guidance.json",
-    tests: artifact("code-tdd.create-test-placeholders.-.r1.a1"),
+    tests: TESTS_VIEW,
     coverage_report: artifact("code-tdd.verify-test-coverage.-.r1.a1"),
   });
-  assert.equal(JSON.parse(blockOf(callsOf(calls, COVERAGE)[1].prompt, "paths")).tests, artifact("code-tdd.create-test-placeholders.-.r2.a1"));
-  assert.equal(JSON.parse(blockOf(callsOf(calls, TESTS)[1].prompt, "paths")).tests, artifact("code-tdd.create-test-placeholders.-.r2.a1"));
+  // Every agent reads the list as pb resolves it now (pb writes it after each step), never an artifact as it was made.
+  assert.equal(JSON.parse(blockOf(callsOf(calls, COVERAGE)[1].prompt, "paths")).tests, TESTS_VIEW);
+  assert.equal(JSON.parse(blockOf(callsOf(calls, TESTS)[1].prompt, "paths")).tests, TESTS_VIEW);
 });
 
 test("code-tdd-the-loop-holds-its-bound-and-leaves-the-gaps-for-the-gate", async () => {

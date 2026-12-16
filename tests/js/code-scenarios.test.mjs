@@ -537,3 +537,23 @@ test("code-scenarios given a bug fix's task type asks for the family on its firs
   assert.deepEqual(calls.slice(0, 3).map(({ opts }) => opts.agentType), [ENUMERATOR, ENUMERATOR, "pairingbuddy:runner"], "the return with no family is asked again before the snapshot");
   assert.equal(result.pbKey, "code-scenarios.enumerate-scenarios-and-test-cases.-.r2.a2");
 });
+
+// An existing_test must name a test its file declared before the task. Live, T12c2 Task 131 (2026-12-16): a case named "a
+// direct old-path Agent call", a table row's label, and the build met it only mid-way, where it blocked the test list. pb
+// snapshot says so where the scenarios are made, and the enumerator is asked again with pb's words.
+test("code-scenarios asks the enumerator again, with pb's words, when an existing_test names no test", async () => {
+  const ENUMERATOR = `pairingbuddy:${AGENT}`;
+  const said = "the scenarios name older tests that are no tests: test case old-path: tests/js/gate.test.mjs holds a direct old-path Agent call only as other text (a table row's label, a describe block or a comment), not as a test of its own";
+  const agent = async (prompt, opts) => {
+    if (opts.agentType === ENUMERATOR) return { pb_key: keyOf(prompt), ambiguity: "", notes: "", scenarios: ONE_CASE };
+    if (opts.agentType === "pairingbuddy:runner" && prompt.includes(" snapshot")) return { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, paths: CORPUS, olderTests: said }) };
+    return standIn(prompt, opts);
+  };
+
+  const { calls, result } = await runStage(ARGS, agent);
+
+  const enumeratorCalls = calls.filter(({ opts }) => opts.agentType === ENUMERATOR);
+  assert.equal(enumeratorCalls.length, 2, "the return that names a label is asked again once");
+  assert.ok(blockOf(enumeratorCalls[1].prompt, "previous_refusal").includes(said), "the second try is told pb's words");
+  assert.equal(result.pbKey, "code-scenarios.enumerate-scenarios-and-test-cases.-.r2.a2", "the stage goes on with the new return");
+});

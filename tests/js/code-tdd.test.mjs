@@ -134,13 +134,14 @@ test("code-tdd-a-later-attempt-carries-its-attempt-in-every-key", async () => {
 test("code-tdd-gives-each-agent-its-paths-under-the-one-input-rule", async () => {
   const { calls } = await runStage({ state: { tests: ".pairingbuddy/run/task/artifacts/code-tdd.create-test-placeholders.-.r1.a1.json" } }, { ...ARGS, attempt: 2 });
   const [, placeholders, , tests, , code] = calls;
-  const artifact = ".pairingbuddy/run/task/artifacts/code-tdd.create-test-placeholders.-.r1.a2.json";
+  // The list as pb resolves it now, every declared rename applied: pb writes it after each step.
+  const artifact = ".pairingbuddy/run/task/tests-now.json";
 
   assert.deepEqual(JSON.parse(blockOf(placeholders.prompt, "paths")), {
     scenarios: SCENARIOS_PATH,
     test_config: ".pairingbuddy/test-config.json",
     human_guidance: ".pairingbuddy/human-guidance.json",
-    tests: ".pairingbuddy/run/task/artifacts/code-tdd.create-test-placeholders.-.r1.a1.json",
+    tests: artifact,
   });
   assert.deepEqual(JSON.parse(blockOf(tests.prompt, "paths")), {
     tests: artifact,
@@ -741,7 +742,7 @@ test("code-tdd-a-carried-pass-mends-the-failing-test-the-finish-names-outside-th
   const mend = calls.find((call) => !isRunner(call) && call.opts.agentType === CODE);
   assert.ok(mend, steps.join("\n"));
   assert.match(blockOf(mend.prompt, "failing_tests"), /resolve-returns-open-unit-worktree/);
-  assert.match(JSON.parse(blockOf(mend.prompt, "paths")).tests, new RegExp(CARRIED.replace(/\./g, "\\.")));
+  assert.equal(JSON.parse(blockOf(mend.prompt, "paths")).tests, ".pairingbuddy/run/task/tests-now.json");
 });
 
 test("code-tdd-a-carry-pb-refuses-falls-back-to-the-placeholders-step", async () => {
