@@ -18,6 +18,7 @@
 //     fix.mode: 'artifact'
 //     fix.before: the artifact the first group is judged against
 //     fix.beforeKey (required in artifact mode): the name under which the fix agent is given the latest kept artifact's path among its inputs; without it the key becomes the string 'undefined'
+//     fix.parse (optional): a CLI command that parses the fixed artifact, run after each fix and before the checker
 //     fix.lint (optional, true for a lint loop): each kept-or-not decision starts with a lone 'pr lint' run after the fix
 
 // The lens whose findings are lint failures. pr-draft names its lint findings `${LINT_LENS}-<n>` and lensOfFinding strips the number, so the stage and this loop meet on this name.
@@ -102,6 +103,11 @@ async function fixGroup(config, attempt, spent) {
     if (lintReport === null) return { blocker, outcome: 'unjudged', key, approach, why: 'the PR lint printed no verdict' };
     if (!lintReport.ok) return { blocker, outcome: 'lint-failed', key, approach };
     if (group.lens === LINT_LENS) return { blocker, outcome: 'kept', key, approach, checked: true, artifact: fixArtifactPathOf(key), final: fixed };
+  }
+  // fix.parse (artifact mode, optional): a CLI command that parses the artifact the fix wrote; it runs before the checker judges the fix.
+  if (fix.parse !== undefined && artifactMode) {
+    spent.count += 1;
+    await runCommands(config.stage, [fix.parse], { item: `${group.id}-parse`, round });
   }
   spent.count += 1;
   const diff = artifactMode ? { before, after: fixArtifactPathOf(key) } : { fix_diff: FIX_DIFF_PATH };

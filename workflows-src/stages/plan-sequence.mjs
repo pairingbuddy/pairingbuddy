@@ -106,6 +106,7 @@ const lensResult = await lensAttack({
     schemaByAgentType: { [`pairingbuddy:${role}`]: RESULT_SCHEMA },
     instruction: `Revise the plan at ${planPath} to resolve the findings below. Change only what the findings name.`,
     paths,
+    parse: `plan check --config ${paths.plan_config}`,
     before: `.pairingbuddy/run/task/artifacts/${pbKey}.json`,
   },
 });
