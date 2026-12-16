@@ -4,6 +4,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+import { blockOf, runScript } from "./harness.mjs";
 
 import bundled from "../../shared-node/stages-contract.mjs";
 
@@ -43,8 +46,38 @@ test("iterate-gate-after-gallery", () => {
 });
 
 // One pipeline per exploration: each exploration runs its own domain, build and gallery stages, told apart by exploration id.
-test("each-exploration-runs-all-three-stages", () => {
-  assert.fail("not implemented: three explorations start design-ux-explorer, design-ux-visual-builder and design-ux-gallery-generator once each, in that order, nine agents in total with none shared");
+// The design workflow bundle is resolved lazily inside the test, so this file loads before workflows/design-ux.js exists.
+const designPath = () => fileURLToPath(new URL("../../workflows/design-ux.js", import.meta.url));
+const PLUGIN_ROOT = "/plugins/pairingbuddy";
+const RUNNER = "pairingbuddy:runner";
+const DESIGN_AGENTS = ["pairingbuddy:design-ux-explorer", "pairingbuddy:design-ux-visual-builder", "pairingbuddy:design-ux-gallery-generator"];
+const EXPLORATIONS = [{ name: "calm" }, { name: "bold" }, { name: "playful" }];
+const pbKeyOf = (opts) => opts.schema.properties.pb_key.enum[0];
+const STAGE_FINISH_REPLY = JSON.stringify({ ok: true, finished: true, stage: "design-ux", attempt: 1 });
+
+// Recording stand-ins: the runner answers every command with a finished reply, a design agent returns its own key.
+const designStandIn = () => async (prompt, opts) => {
+  const pb_key = pbKeyOf(opts);
+  if (opts.agentType === RUNNER) return { pb_key, cli_exit_code: 0, cli_output: STAGE_FINISH_REPLY };
+  return { pb_key, ambiguity: "", commit_subject: "design", files_changed: [] };
+};
+
+test("each-exploration-runs-all-three-stages", async () => {
+  const args = { attempt: 1, pluginRoot: PLUGIN_ROOT, task: { description: "three looks for the dashboard" }, explorations: EXPLORATIONS };
+
+  const { calls } = await runScript(designPath(), { args, agent: designStandIn() });
+
+  const designCalls = calls.filter(({ opts }) => DESIGN_AGENTS.includes(opts.agentType));
+  assert.equal(designCalls.length, 9, "nine design agents start for three explorations");
+  for (const { name } of EXPLORATIONS) {
+    const own = designCalls.filter(({ prompt }) => JSON.parse(blockOf(prompt, "paths")).exploration_name === name);
+    assert.deepEqual(
+      own.map(({ opts }) => opts.agentType),
+      DESIGN_AGENTS,
+      `${name} runs explorer, visual builder and gallery generator once each, in that order`,
+    );
+  }
+  assert.equal(new Set(designCalls.map(({ opts }) => pbKeyOf(opts))).size, 9, "no design agent call is shared between explorations");
 });
 
 test("explorations-run-in-parallel", () => {
