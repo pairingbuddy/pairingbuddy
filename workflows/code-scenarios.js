@@ -1016,6 +1016,29 @@ const STAGES = {
         }
       }
     },
+    "plan": {
+      "nodes": [
+        {
+          "name": "plan-tracers",
+          "gate": "G:tracers",
+          "evidence": [
+            "artifact:decompose-tracer-bullets"
+          ]
+        },
+        {
+          "name": "plan-sequence",
+          "gate": null,
+          "evidence": [
+            "artifact:sequence-tasks"
+          ]
+        }
+      ],
+      "gates": {
+        "G:tracers": {
+          "class": "continue"
+        }
+      }
+    },
     "publish": {
       "nodes": [
         {

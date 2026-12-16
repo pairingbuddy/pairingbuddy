@@ -276,6 +276,7 @@ const GATE_ASKS = {
   "G:scope": { header: "Tidy-up", ask: () => "Is this the right list to tidy up?" },
   "G:task-end": { header: "Task done", lines: taskEndLines, ask: () => "Is the task done?" },
   "G:unit": { header: "Experiment", ask: () => "Is this experiment done?" },
+  "G:tracers": { header: "Slices", ask: () => "Are these the right slices to build?" },
   [PUBLISH_GATE]: { header: "Publish", lines: publishLines, ask: ({ refresh, facts }) => publishAsk(refresh, typeof facts.title === "string") },
 };
 
