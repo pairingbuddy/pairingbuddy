@@ -6,6 +6,7 @@
 function fieldFits(field, spec) {
   if (spec.type === 'array') return Array.isArray(field) && field.every((item) => typeof item === 'string');
   if (spec.enum !== undefined && !spec.enum.includes(field)) return false;
+  if (spec.type === 'object') return field !== null && typeof field === 'object' && !Array.isArray(field);
   return typeof field === spec.type;
 }
 
@@ -15,6 +16,15 @@ function fitsSchema(value, schema) {
     schema.required.every((name) => name in value) &&
     Object.entries(value).every(([name, field]) => schema.properties[name] !== undefined && fieldFits(field, schema.properties[name]))
   );
+}
+
+// What the agents read: the design state folder, the exploration name, where the artifacts go and the opening answers.
+// Only what the run passed in args is named; the state folder falls back to the one the skill creates.
+function pathsBlock() {
+  const given = { exploration_name: args.name, output_path: args.outputPath, opening_answers: args.openingAnswers };
+  const paths = { state_dir: args.stateDir ?? '.pairingbuddy/design-ux', human_guidance: '.pairingbuddy/human-guidance.json' };
+  for (const [key, value] of Object.entries(given)) if (value !== undefined && value !== null) paths[key] = value;
+  return paths;
 }
 
 async function runDesignStage({ stage, role, verb, boundary }) {
@@ -30,7 +40,7 @@ async function runDesignStage({ stage, role, verb, boundary }) {
     `Return pb_key exactly as: ${pbKey}`,
     '',
     '<paths>',
-    JSON.stringify({ human_guidance: '.pairingbuddy/human-guidance.json' }),
+    JSON.stringify(pathsBlock()),
     '</paths>',
     ...taskBlock(),
   ].join('\n');

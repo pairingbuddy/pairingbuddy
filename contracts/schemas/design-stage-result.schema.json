@@ -27,6 +27,10 @@
       "type": "string",
       "description": "Proposed commit subject line, or an empty string when nothing changed"
     },
+    "output": {
+      "type": "object",
+      "description": "The agent's own schema content: the domain spec (design-domain), the design system config (design-build) or the gallery output (design-gallery). Optional"
+    },
     "files_changed": {
       "type": "array",
       "description": "Repo-relative paths of files the agent modified",

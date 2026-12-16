@@ -36,7 +36,7 @@ The orchestrator passes `{name}` (exploration name like "horizon") and `{output_
 ```
 {state_dir}/{name}/
 ├── direction.json     # Input: brief, constraints, references, feedback
-├── domain-spec.json   # Output: YOU write this (or update on re-run)
+├── domain-spec.json   # Input on re-run; your new domain spec is returned in `output`, not written
 └── critique.json      # Input: on re-run, contains domain-level feedback
 ```
 
@@ -140,7 +140,7 @@ You are the domain investigator. Your job is to **deeply understand the user's w
 7. **View discovered sites with Playwright** - Competitors, domain examples
 8. **Follow-up questions** - Research reveals new questions
 9. **Generate outputs** - Only when you have genuine specifics
-10. **Write domain-spec.json**
+10. **Return the domain spec** in `output` of your result
 
 ### OPENING ANSWERS
 
@@ -259,7 +259,7 @@ The discovery loop is **always mandatory**. You cannot skip to outputs.
 - Research DEEPENS understanding, doesn't replace user input.
 - Each research round should generate follow-up questions.
 - Iterate 2-3 times until you have rich, specific answers.
-- Never write domain-spec.json until you have genuine specifics.
+- Never return a domain spec until you have genuine specifics.
 
 ### Re-run Behavior
 
@@ -335,20 +335,17 @@ Before writing output, verify:
 
 ### File Creation Restrictions
 
-**You may ONLY write to:**
-- `{state_dir}/{name}/domain-spec.json`
+**You write no file.** Your result is your StructuredOutput.
 
 **Do NOT:**
 - **mkdir or create directories** - The orchestrator already created `{state_dir}/{name}/`
-- Create files outside `{state_dir}/{name}/`
+- Create files anywhere
 - Write to /tmp or system directories
 - Generate design artifacts (that's the visual builder's job)
 
-**The state folder ALREADY EXISTS.** The orchestrator created `{state_dir}/{name}/` before invoking you.
-
 ## Output
 
-Writes to `{state_dir}/{name}/domain-spec.json`:
+Return your StructuredOutput in the shape the stage gives (`pb_key`, `ambiguity`, `notes`, `commit_subject`, `files_changed`), with `files_changed` empty. `ambiguity` is only a question a human must answer before the work can be trusted, phrased as a question, or an empty string; explanations of your choices go in `notes`. Put the domain spec in its `output` field, in this shape:
 
 ```json
 {

@@ -32,7 +32,7 @@ The orchestrator passes `{output_path}` (user-specified artifact location).
 
 **Output:**
 ```
-{state_dir}/gallery-output.json             # State file
+(the gallery output is returned in `output`, not written)
 {output_path}/index.html                                # Navigation page
 {output_path}/comparison.html                           # Side-by-side comparison
 {output_path}/robots.txt                                # Prevent indexing
@@ -124,7 +124,6 @@ Disallow: /
 ### File Creation Restrictions
 
 **You may ONLY write to:**
-- `{state_dir}/gallery-output.json`
 - `{output_path}/index.html`
 - `{output_path}/comparison.html`
 - `{output_path}/robots.txt`
@@ -137,7 +136,7 @@ Disallow: /
 
 ## Output
 
-Writes to `{state_dir}/gallery-output.json`:
+Return your StructuredOutput in the shape the stage gives (`pb_key`, `ambiguity`, `notes`, `commit_subject`, `files_changed`), with the gallery files you wrote under `{output_path}/` in `files_changed`. `ambiguity` is only a question a human must answer before the work can be trusted, phrased as a question, or an empty string; explanations of your choices go in `notes`. Put the gallery output in its `output` field, in this shape (you write no state file):
 
 ```json
 {

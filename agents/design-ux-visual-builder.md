@@ -41,8 +41,8 @@ The orchestrator passes `{name}` (exploration name like "horizon") and `{output_
 ├── direction.json         # Input: brief, constraints, feedback
 ├── domain-spec.json       # Input: from explorer agent
 ├── design-decisions.json  # Input: from architect agent (NEW)
-├── config.json            # Output: design system metadata (YOU write this)
-├── experience.json        # Output: experience metadata (if applicable)
+├── config.json            # Input on iteration; your new config is returned in `output`, not written
+├── experience.json        # Input on iteration; returned in `output`, not written
 └── critique.json          # Input: from critic agent (if iteration)
 ```
 
@@ -422,12 +422,7 @@ background-color: var(--surface-action);
 
 ### Output Checklist (VERIFY BEFORE COMPLETING)
 
-**State files YOU write (in `{state_dir}/{name}/`):**
-```
-{state_dir}/{name}/
-├── config.json              # Design system metadata (name, version, etc.)
-└── experience.json          # Experience metadata (if applicable)
-```
+**Returned in `output` (no state file is written):** the design system config (name, version, etc.), and the experience metadata if applicable.
 
 **Artifacts YOU write (in `{output_path}/`):**
 ```
@@ -449,7 +444,7 @@ background-color: var(--surface-action);
 **Common failures to avoid:**
 - ❌ Embedding CSS in preview.html instead of linking tokens.css
 - ❌ Regenerating token architecture (Token Generator owns that)
-- ❌ Skipping config.json
+- ❌ Leaving the config out of `output`
 - ❌ Generating preview.html from scratch instead of using template
 - ❌ **Mixing state and artifacts** (see below)
 
@@ -484,12 +479,12 @@ CORRECT - separation:
 
 ### STOP - Mandatory File Check (BEFORE COMPLETING)
 
-**You MUST verify ALL of these exist before finishing. Do NOT complete without checking:**
+**You MUST verify ALL of these exist (the files on disk, the config in your result) before finishing. Do NOT complete without checking:**
 
 ```
 [ ] {output_path}/preview.html  ← MANDATORY (from template)
 [ ] {output_path}/example.html  ← MANDATORY (domain demo)
-[ ] {state_dir}/{name}/config.json ← MANDATORY (metadata)
+[ ] `output` of your result holds the design system config ← MANDATORY (metadata)
 ```
 
 **If ANY file is missing, create it NOW before completing.**
@@ -510,8 +505,6 @@ If Playwright MCP is available:
 ### File Creation Restrictions
 
 **You may ONLY write to:**
-- `{state_dir}/{name}/config.json` (design system metadata)
-- `{state_dir}/{name}/experience.json` (experience metadata, if applicable)
 - `{output_path}/preview.html` (token showcase)
 - `{output_path}/example.html` (domain demo)
 - `{output_path}/tokens/brand.json` (VALUE modifications only)
@@ -531,7 +524,7 @@ If Playwright MCP is available:
 
 ## Output
 
-Writes to `{state_dir}/{name}/config.json`:
+Return your StructuredOutput in the shape the stage gives (`pb_key`, `ambiguity`, `notes`, `commit_subject`, `files_changed`), with the artifact files you wrote or changed under `{output_path}/` in `files_changed`. `ambiguity` is only a question a human must answer before the work can be trusted, phrased as a question, or an empty string; explanations of your choices go in `notes`. Put the design system config in its `output` field, in this shape (you write no state file):
 
 ```json
 {
@@ -548,8 +541,8 @@ Writes to `{state_dir}/{name}/config.json`:
 
 **For Design Systems:**
 
-State (`{state_dir}/{name}/`):
-- config.json (increment version on iteration)
+Returned in `output`:
+- the config (increment version on iteration)
 
 Artifacts (`{output_path}/`):
 - preview.html (from template)
@@ -558,8 +551,8 @@ Artifacts (`{output_path}/`):
 
 **For Experiences:**
 
-State (`{state_dir}/{name}/`):
-- experience.json
+Returned in `output`:
+- the experience metadata
 
 Artifacts (`{output_path}/`):
 - states/
