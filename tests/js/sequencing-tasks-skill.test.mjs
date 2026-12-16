@@ -35,7 +35,11 @@ test("sequence-tasks-agent-writes-a-type-line-and-asks-when-unsure", () => {
 });
 
 test("sequence-tasks-agent-writes-a-requirements-section", () => {
-  throw new Error("not implemented: agents/sequence-tasks.md tells the agent to write a '## Requirements' section in the plan MD from plan-requirements.json (summary, requirements, constraints, unknowns)");
+  const text = agentText();
+
+  sentencesSaying("the agent writes a `## Requirements` section in the plan", text, /`## Requirements`/, /plan/i, /write/i);
+  sentencesSaying("the Requirements section is drawn from plan-requirements.json", text, /`## Requirements`/, /plan-requirements\.json/);
+  sentencesSaying("the Requirements section holds summary, requirements, constraints and unknowns", text, /`## Requirements`/, /summary/i, /constraints/i, /unknowns/i);
 });
 
 test("sequence-tasks-agent-writes-an-architecture-section", () => {
