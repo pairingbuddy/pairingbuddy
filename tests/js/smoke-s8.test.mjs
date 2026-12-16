@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 // Loaded dynamically so a missing module fails each test on its assertion, not the whole file at load.
 const s8 = await import("../smoke/s8.mjs").catch(() => ({}));
 
-// Placeholders for the pure assertion helpers of the S8 smoke (tests/smoke/s8.mjs).
+// Tests for the pure assertion helpers of the S8 smoke (tests/smoke/s8.mjs). The tests not yet written are placeholders.
 
 const STAGES = ["design-domain", "design-build", "design-gallery"];
 const stageRuns = (exploration) => STAGES.map((stage) => ({ exploration, stage }));
