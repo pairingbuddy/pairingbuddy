@@ -32,8 +32,24 @@ test("plan-tracers starts decompose-tracer-bullets with the requirements, archit
   assert.equal(result.pbKey, pbKey, "the stage returns the pb key of the decomposer");
 });
 
-test("plan-tracers runs a synthesizer agent over the lens findings after the lenses return", () => {
-  throw new Error("not implemented: plan-tracers runs synthesizer");
+test("plan-tracers runs a synthesizer agent over the lens findings after the lenses return", async () => {
+  const pbKey = "plan-tracers.synthesizer.-.r1.a1";
+  const finding = { rule: "a rule", severity: "medium", claim: "tracer 2 is too thick", where: "tracer 2" };
+  const withOneFinding = async (_prompt, { agentType }) => {
+    if (agentType === "pairingbuddy:lens") return { pb_key: "k", ambiguity: null, findings: [finding] };
+    if (agentType === "pairingbuddy:runner") return relayed;
+    return {};
+  };
+
+  const { calls } = await runScript(STAGE, { args: ARGS, agent: withOneFinding });
+
+  const types = calls.map(({ opts }) => opts.agentType);
+  const synthIndexes = types.flatMap((type, i) => (type === "pairingbuddy:synthesizer" ? [i] : []));
+  assert.equal(synthIndexes.length, 1, "the synthesizer is started once");
+  assert.ok(synthIndexes[0] > types.lastIndexOf("pairingbuddy:lens"), "the synthesizer starts after the last lens returns");
+  const { prompt } = calls[synthIndexes[0]];
+  assert.ok(prompt.includes(finding.claim), "the synthesizer is given the lens findings");
+  assert.ok(prompt.includes(`Return pb_key exactly as: ${pbKey}`), "the prompt carries the synthesizer pb key");
 });
 
 test("plan-tracers sends a confirmed finding back to decompose-tracer-bullets and runs the course checker on the fix before keeping it", () => {
