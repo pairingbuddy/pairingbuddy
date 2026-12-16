@@ -60,6 +60,11 @@ test("changelog-keeps-both-sides", () => {
     "- A `plan-tracers` stage (`workflows-src/stages/plan-tracers.mjs`)",
     "- A plan unit that uses what an earlier unit adds now has to say so.",
     "- `pb human take-base` merges the unit's moved base in mid-task",
+    "- `sequence-tasks` no longer has Step 3 (the self-review of the plan it wrote)",
+    "- What waits for you is in your face.",
+    "- The publish question no longer says a comment was posted before it was.",
+    "- The PR drafter drafts a comment only when the human wants one",
+    "- A PR redraft works from the current diff",
   ];
 
   const headings = text.split("\n").filter((line) => line === "## [Unreleased]");
@@ -67,7 +72,7 @@ test("changelog-keeps-both-sides", () => {
 
   assert.notEqual(start, -1, "CHANGELOG.md has no [Unreleased] section");
   assert.equal(headings.length, 1, "the [Unreleased] heading is duplicated");
-  assert.deepEqual(counts, [1, 1, 1, 1, 1], "each side's entry must appear exactly once in [Unreleased]");
+  assert.deepEqual(counts, entries.map(() => 1),"each side's entry must appear exactly once in [Unreleased]");
 });
 
 test("repo-no-markers-anywhere", () => {
