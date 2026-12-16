@@ -82,3 +82,11 @@ test("plan-save-refuses-missing-plan", () => {
   assert.ok(!result.stderr.includes("unexpected failure"), `the refusal is a clear message, not a crash: ${result.stderr}`);
   assert.deepEqual(readdirSync(configDir), ["plan-config.json"], "no copy is written beside the config");
 });
+
+test("plan-save-copies-non-default-output-path", () => {
+  assert.fail("placeholder: not implemented");
+});
+
+test("plan-save-refuses-missing-file-at-non-default-output-path", () => {
+  assert.fail("placeholder: not implemented");
+});

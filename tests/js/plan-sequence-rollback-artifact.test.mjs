@@ -179,3 +179,7 @@ test("rollback-artifact-unjudged-counts-toward-the-cap-in-pb", () => {
   assert.deepEqual(printed.map(({ failedAttempts }) => failedAttempts), attempts, "each unjudged rollback adds one failed attempt");
   assert.deepEqual(printed.map(({ capped }) => capped), attempts.map((n) => n === MAX_ATTEMPTS), "pb caps the stage at the rollback that reaches maxAttempts, and not before");
 });
+
+test("rollback-restores-plan-at-non-default-output-path", () => {
+  assert.fail("placeholder: not implemented");
+});

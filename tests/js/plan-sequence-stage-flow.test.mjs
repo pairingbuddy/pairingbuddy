@@ -83,3 +83,7 @@ test("plan-sequence-has-built-workflow", () => {
   assert.ok(names.includes("plan-sequence"), "plan-sequence is registered in the plan task type");
   assert.ok(names.indexOf("plan-sequence") > names.indexOf("plan-tracers"), "plan-sequence comes after plan-tracers");
 });
+
+test("stage-fix-instruction-names-reported-plan-path", () => {
+  assert.fail("placeholder: not implemented");
+});
