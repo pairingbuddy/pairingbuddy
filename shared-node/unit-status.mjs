@@ -1,9 +1,17 @@
 // Pure D18 base-status rule behind `pb unit status`. No I/O: the caller fetches and passes everything in.
-function rebaseRecipe({ remote, base, from, branch }) {
+// The way on for a base to take in, by the way it comes in (auto-route.mjs takeInWay): a branch pushed or holding a base
+// merge is never rebased, so its recipe is a merge.
+function takeInRecipe({ remote, base, from, branch, way }) {
+  if (way === "merge") {
+    return [
+      "The branch was pushed or holds a base merge, so the base comes in by a merge, never a rebase. Run pb unit status once no stage is running, the unit's branch is checked out and the tree is clean: it merges the base in and reconciles. Or, by hand:",
+      `git merge --no-edit ${remote}/${base}`,
+      "Then run pb unit status again.",
+    ].join("\n");
+  }
   return [
     "Run pb unit rebase: it rebases the unit's branch onto the new base and reconciles. Or, by hand:",
     `git rebase --onto ${remote}/${base} ${from} ${branch}`,
-    "If the branch was already pushed, the force push is yours to do.",
     "Then run pb unit status again.",
   ].join("\n");
 }
@@ -14,10 +22,11 @@ export function refuse(reason) {
   throw new UnitStatusRefused(`${reason}, so a human decides what happens to this unit.`);
 }
 
-export function unitStatus({ unit, remote, baseTip, dependencyState, unstackedBase, unstackedTip, headContains }) {
+// way: how a moved base comes in (auto-route.mjs takeInWay), "rebase" when the caller does not say.
+export function unitStatus({ unit, remote, baseTip, dependencyState, unstackedBase, unstackedTip, headContains, way = "rebase" }) {
   // A fix of a published pull request (pb unit fix) starts at the PR's own head (baseSha). The branch sits on its PR's
   // base at fixBase: when that base moves (the PR below it in a stack changed), the whole branch is rebased onto it.
-  if (unit.fixOf) return fixStatus({ unit, remote, baseTip, headContains });
+  if (unit.fixOf) return fixStatus({ unit, remote, baseTip, headContains, way });
   if (unit.stackedOn) {
     if (dependencyState === "CLOSED") refuse(`${unit.stackedOn.unit}'s PR was closed without merging`);
     if (dependencyState !== "OPEN" && dependencyState !== "MERGED") {
@@ -30,7 +39,7 @@ export function unitStatus({ unit, remote, baseTip, dependencyState, unstackedBa
     base,
     from,
     to,
-    recipe: rebaseRecipe({ remote, base, from, branch: unit.branch }),
+    recipe: takeInRecipe({ remote, base, from, branch: unit.branch, way }),
   });
   if (dependencyState === "MERGED") {
     return headContains(unstackedTip)
@@ -46,8 +55,8 @@ export function unitStatus({ unit, remote, baseTip, dependencyState, unstackedBa
 }
 
 // A fix unit recorded before fixBase existed, or whose base is gone, is left where it is, as before.
-function fixStatus({ unit, remote, baseTip, headContains }) {
+function fixStatus({ unit, remote, baseTip, headContains, way }) {
   if (typeof unit.fixBase !== "string" || baseTip === null || baseTip === unit.fixBase) return { status: "current" };
   if (headContains(baseTip)) return { status: "reconciled", base: unit.base, fixBase: baseTip, fixRebased: true, unstack: false };
-  return { status: "moved", base: unit.base, from: unit.fixBase, to: baseTip, recipe: rebaseRecipe({ remote, base: unit.base, from: unit.fixBase, branch: unit.branch }) };
+  return { status: "moved", base: unit.base, from: unit.fixBase, to: baseTip, recipe: takeInRecipe({ remote, base: unit.base, from: unit.fixBase, branch: unit.branch, way }) };
 }

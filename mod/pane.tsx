@@ -4,6 +4,7 @@ import { endReviewLines, endReviewSummaryLines, goalLines, barLines, wrapAtParts
 import { commitRows, firstUnticked, gapWords, holdsBuilding, humanWords, OPEN_COMMIT_ROWS, planFocus, PLAN_ROWS, problemRows, SHORT_COMMIT_ROWS, STATE_SEPARATOR, taskMark, unitWords, windowRows } from '../shared-node/plan-window.mjs'
 import { hiddenRows, moreRowsLine, paneBudget, PLAN_TARGET } from '../shared-node/pane-height.mjs'
 import { ALERT_HEADS, FAILED, WAITING } from '../shared-node/glance.mjs'
+import { forYouHead, forYouNames, forYouSettled } from '../shared-node/needs-you.mjs'
 import { resolveOpenUnit } from './view'
 import type { RowTones, Status, StatusState, Tags, View } from './view'
 
@@ -193,12 +194,31 @@ function withoutRepeats(status: Status, view: Pick<View, 'steps' | 'progress' | 
   return { ...status, what: status.what.split(STATUS_PARTS).filter(part => !repeats(part)).join(STATUS_PARTS) }
 }
 
+// What waits for the human, first of all the rows, in the colour a wait takes, its label a block: how many need an answer
+// and where to give it, then what they are (forYouNames, bounded), then the probably settled ones, dim. With only probably
+// settled ones the row is their dim line; with nothing waiting there is no row. Each line is one line, cut at the edge.
+const FOR_YOU_LABEL: Props = { color: 'warning', bold: true, inverse: true }
+const FOR_YOU_HEAD: Props = { color: 'warning', bold: true }
+const DIM: Props = { dimColor: true }
+function forYouRows(forYou: View['forYou'] | undefined, width: number) {
+  const head = forYou ? forYouHead(forYou) : null
+  if (!forYou || head === null) return []
+  const settled = forYouSettled(forYou)
+  const names = forYou.need > 0 ? forYouNames(forYou.names, width) : null
+  const lines: Part[][] = [
+    [{ text: cutName(head, width), props: forYou.need > 0 ? FOR_YOU_HEAD : DIM }],
+    ...(names ? [[{ text: names, props: { color: 'warning' } }]] : []),
+    ...(settled ? [[{ text: cutName(settled, width), props: DIM }]] : []),
+  ]
+  return lines.map((parts, i) => ({ label: i === 0 ? 'FOR YOU' : BLANK, labelProps: i === 0 ? (forYou.need > 0 ? FOR_YOU_LABEL : DIM) : DETAIL_LABEL, parts: i === 0 ? [{ text: '  ' }, ...parts] : parts }))
+}
+
 function topRows(view: View, columns: number) {
   const width = columns > 0 ? columns - LABEL_WIDTH : 0
   const status = statusLines(withoutRepeats(view.status, view), width)
   // A loud state with nothing beside its bar has no STATUS row: the bar is its status.
   const statusRows = status.length === 0 && isLoud(view.status) ? [] : rowLines('STATUS', status, FIRST_GLANCE_LABEL)
-  return [...goalRows(view, columns), ...statusRows, ...whyRows(view.status, width)]
+  return [...forYouRows(view.forYou, width), ...goalRows(view, columns), ...statusRows, ...whyRows(view.status, width)]
 }
 
 // The plan as a tree: each tracer, its units nested under it, each unit's tasks under that, in plan order.

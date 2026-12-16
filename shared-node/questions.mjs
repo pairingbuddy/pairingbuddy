@@ -146,6 +146,13 @@ export function answerQuestion(unit, n, text, at) {
   return { ...unit, questions: questions.map((question, i) => (i === n - 1 ? { ...question, answer, answeredAt: at } : question)) };
 }
 
+// The questions G:publish lists as answered: only the unit's own. A question about the plan (gate "plan") was raised
+// between units, often about another unit's pull request, and a unit carries it in when it opens: it is never this unit's
+// (live, 2026-12-16: T8a's publish question listed three answered "Rework from PR 159" items).
+export const handledQuestions = (unit) => listed(unit)
+  .filter((question) => isAnswered(question) && question.gate !== "plan")
+  .map(({ task, ambiguity, answer, answeredBy }) => ({ task, ambiguity, answer, ...(answeredBy === "pb" ? { answeredBy } : {}) }));
+
 // The questions the human answered that the session has not settled yet, each with its number: at the next task boundary
 // the session settles each as rework (the answer changes work already done) or keep (it only guides what comes next).
 export const answeredQuestions = (unit) => listed(unit).map((question, i) => ({ ...question, n: i + 1 })).filter((question) => isAnswered(question) && question.settled === undefined);
@@ -165,6 +172,10 @@ export const reworkCount = (unit) => listed(unit).filter(({ settled }) => settle
 
 // Plan text as one line: no line breaks and no bold markers, so it cannot break the plan's markup.
 const flat = (text) => String(text).replace(/\*\*/g, "").replace(/\s+/g, " ").trim();
+// What a task pb writes says of the full suite: pb runs it, lint and format at the task's end, so it is never a
+// criterion a test checks (shared-node/final-checks.mjs enforces it).
+export const FINAL_CHECK_CRITERION = "The full suite, lint and format pass: a final check pb runs itself at the task's end, not a test case to write.";
+
 const cut = (text, max) => (text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`);
 
 // The plan task rework number k of the unit runs as: its title and the markdown pb inserts into the plan.
@@ -181,13 +192,10 @@ export function reworkTask(unitName, k, { task, ambiguity, answer }) {
     "",
     "  **Acceptance criteria:**",
     "  - The work already done follows the answer.",
-    "  - The full suite passes.",
+    `  - ${FINAL_CHECK_CRITERION}`,
     "",
   ].join("\n");
   return { title, text };
 }
 
 export class QuestionRefused extends Error {}
-
-// The pane's and band's words for the open questions, or null when there are none.
-export const questionsLine = (count) => (count > 0 ? `${count} ${count === 1 ? "question" : "questions"} for you` : null);

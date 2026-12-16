@@ -23,6 +23,8 @@ Reference material for discovering and listing test scenarios before writing cod
 | **Verification steps** | "verifies items are in order" | That's an assertion, not a test |
 | **Redundant variations** | 3 tests for "handles None/empty/missing" | One test: "treats missing values as zero" |
 | **Live-run criteria as tests** | "S1 to S6 pass live within their caps", "a file of live smoke results exists" | No code change can pass it: make it a final check, run live at the end. Test the code the live run uses instead |
+| **pb's own final checks as tests** | "full-suite-passes", "lint-and-format-clean", "the full suite and lint pass is the acceptance run" | pb runs the full suite, lint and format itself at every task's end. Drop them: a test for one runs the whole suite inside the suite. Not a `final_checks` entry either |
+| **Heavy tests** | A test that builds whole repos or runs the CLI end to end for each case | Test each rule as a pure function; keep at most one wiring test. pb sends back a new test over its runner's `max_test_seconds` (default 5) |
 
 ### Enumeration Categories
 

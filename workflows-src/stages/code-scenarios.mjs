@@ -79,12 +79,14 @@ if (refusal !== null && refusal !== undefined) {
 
 const read = await snapshotOrStop(stage, ['snapshot'], { round: 1 });
 if (read.stopped) return read.stopped;
-const { run: snapshot, paths: corpus, taskType, rolledBack } = read;
+const { run: snapshot, paths: corpus, taskType, rolledBack, olderTests } = read;
 
 // A bug fix is fixed twice: its return names the family of the bug, or says why there is none. The ledger's task type decides,
-// for a run started with none in its args; asked again in the tries left.
+// for a run started with none in its args; asked again in the tries left. An existing_test that names no test its file
+// declared before the task (a table row's label) is asked again the same way, in pb snapshot's words: the build would
+// meet it only mid-way.
 const familyShort = () => (Array.isArray(result?.scenarios) ? scenariosProblem(result, taskType) : null);
-const firstShort = familyShort();
+const firstShort = familyShort() ?? olderTests;
 if (firstShort !== null && tries < MAX_TRIES) ({ pbKey, label, result, tries } = await enumerate({ from: tries + 1, refusal: firstShort, taskType }));
 // Still no family after every try: no lens reviews it. Stage finish refuses it and names why.
 const stillShort = familyShort();

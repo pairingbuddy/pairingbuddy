@@ -2,6 +2,7 @@
 import { addQuestions, taskTitle, answerQuestion, closeLikelySettled, openQuestions, QuestionRefused, reworkCount, reworkTask, settleQuestion } from "./questions.mjs";
 import { insertTaskInUnit } from "./plan-text.mjs";
 import { openNotes, settlesAsNote } from "./rework-cap.mjs";
+import { recordConfigChange } from "./config-known.mjs";
 import { cpSync, existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -114,7 +115,10 @@ const unitRecordFor = (path) => {
 
 // A test-config the human accepted while a unit is open is pinned in the unit too, so its hash never falls behind the
 // run's ledger and pb publish does not refuse it. pb human accept and the tap's Accept both come here.
-export function acceptConfigInUnit(root, { newHash, seq }) {
+// The change is recorded for every run too (shared-node/config-known.mjs), so a parked unit's run pinned at the old hash
+// does not hold on it.
+export function acceptConfigInUnit(root, { oldHash, newHash, seq }) {
+  if (oldHash !== undefined) recordConfigChange(root, { file: "test-config.json", oldHash, newHash, how: "accepted" });
   const path = join(root, ".pairingbuddy", "run", "unit.json");
   if (!existsSync(path)) return;
   const unit = unitRecordFor(path);

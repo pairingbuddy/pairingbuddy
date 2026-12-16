@@ -9,6 +9,7 @@ import { pbFrom, spikePlugin } from "./spike-plugin-fixture.mjs";
 import { writeLedger } from "../../shared-node/ledger.mjs";
 import { repeatAfterPass, repeatingNode } from "../../shared-node/repeat.mjs";
 import { loadStages, validateStages } from "../../shared-node/stages.mjs";
+import { withoutPaths } from "./path-words.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 
@@ -141,7 +142,7 @@ function assertUnitStageDoneAndDocumentNext({ plugin, repo }) {
   const { next, action: advice } = JSON.parse(action.stdout);
   assert.deepEqual(next, { stage: "code-spike-document", attempt: 1 }, `status --action's next is code-spike-document at attempt 1: ${output}`);
   assert.match(advice, /code-spike-document/, `the action names code-spike-document: ${output}`);
-  assert.doesNotMatch(advice, /code-spike-unit/, `the action no longer names code-spike-unit: ${output}`);
+  assert.doesNotMatch(withoutPaths(advice), /code-spike-unit/, `the action no longer names code-spike-unit: ${output}`);
 }
 
 test("gate-pass-last-unit-advances-to-document", async (t) => {

@@ -1,0 +1,26 @@
+// What words the human typed in place of a listed choice do to a run, by the one rule (typed-answer.mjs), whichever way
+// they came: the in-session answer (the tap), pb human approve <gate> <words>, or pb human parked <id> <answer> <words>.
+import { appendGuidance, recordAnswer, redoNote } from "./gates.mjs";
+import { isHumanWait, recordWaitAnswer } from "./human-waits.mjs";
+import { withStatedType } from "./stated-type.mjs";
+import { typedRule } from "./typed-answer.mjs";
+
+// The ledger with the typed words recorded as the answer to the question it waits on. At G:type, a type the words name is
+// added to the task as the human's stated type, so the redone classification is that type and the next G:type passes on it.
+export function recordTyped(ledger, text, { root = null, gates, types = [], answeredAt = new Date().toISOString() }) {
+  const { answer, taskType } = typedRule(ledger.needsHuman, text, types);
+  const recorded = isHumanWait(ledger) ? recordWaitAnswer(ledger, answer, { root, gates, answeredAt }) : recordAnswer(ledger, ledger.needsHuman.gate, answer, gates, {}, answeredAt);
+  return taskType === null ? recorded : { ...recorded, task: withStatedType(recorded.task, taskType) };
+}
+
+// The guidance entry that keeps the typed words. A step sent back gets them as its redo's note; otherwise (a config wait, a
+// unit pb holds with no question) the step the run stands at reads them. ledger is the one that asked, null when none is left.
+export function typedNote(ledger, text, gates, timestamp = new Date().toISOString()) {
+  const asked = ledger?.needsHuman;
+  if (asked && typedRule(asked, text).answer === "redo") return redoNote(ledger, gates, text, timestamp);
+  const at = asked?.gate ?? "a unit pb held";
+  return { agent: ledger?.stage?.name ?? "intake", timestamp, context: `the human's typed answer at ${at}`, feedback: text };
+}
+
+// Adds the typed words to root's guidance, which holds the unit they answered.
+export const addTypedNote = (root, ledger, text, gates) => appendGuidance(root, [typedNote(ledger, text, gates)]);

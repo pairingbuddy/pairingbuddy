@@ -67,15 +67,19 @@ const maxAgents = STAGES.stageMaxAgents[stage] ?? STAGES.maxAgents;
 const agentBudget = maxAgents - reserved;
 const draftPath = `.pairingbuddy/run/task/artifacts/${pbKey}.json`;
 
-// The redraft is the same for lint failures and lens findings: only the draft it starts from differs.
+// The redraft is the same for lint failures and lens findings: only the draft it starts from differs. It works from the
+// current diff and changed files pb snapshot wrote above, and the unit record, never only the draft before it: a redraft
+// without the diff among its inputs is refused (requiredPaths).
+const redraftPaths = { ...paths, subject_diff: '.pairingbuddy/run/subject.diff', changed: '.pairingbuddy/run/changed.json' };
 const redraftFix = (before) => ({
   mode: 'artifact',
   lint: true,
   beforeKey: 'draft',
   agentType: `pairingbuddy:${role}`,
   schemaByAgentType: { [`pairingbuddy:${role}`]: RESULT_SCHEMA },
-  instruction: 'Redraft the pull request at the draft path to resolve the findings below. Change only what the findings name. The body has at most 250 words (code blocks and tables not counted; the git config may set another cap): when a fix adds words, cut as many elsewhere.',
-  paths,
+  instruction: 'Redraft the pull request at the draft path to resolve the findings below. Read the current diff (subject_diff), the changed files (changed) and the unit record (unit) first, and check every claim in the title and body against the current diff: fix any it does not bear out, as well as what the findings name. The body has at most 250 words (code blocks and tables not counted; the git config may set another cap): when a fix adds words, cut as many elsewhere.',
+  paths: redraftPaths,
+  requiredPaths: ['subject_diff', 'changed', 'unit'],
   before,
 });
 

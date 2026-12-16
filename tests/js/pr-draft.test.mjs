@@ -313,6 +313,25 @@ test("failed-lint-spawns-no-lens-and-starts-fix", async () => {
   for (const [name, path] of Object.entries(first)) assert.equal(paths[name], path, `the stage's ${name} path is passed on`);
   for (const name of ["unit", "git_config", "human_guidance"]) assert.ok(name in paths, `${name} is an input path`);
 });
+
+// A redraft works from the current diff and the unit record, not only the draft before it: its inputs name the diff pb
+// snapshot wrote and the changed files, and its instruction says to check every claim against them.
+const REDRAFT_INPUTS = { subject_diff: ".pairingbuddy/run/subject.diff", changed: ".pairingbuddy/run/changed.json", unit: ".pairingbuddy/run/unit.json" };
+const redraftCases = {
+  "a lint redraft": () => scriptedStandIn({ lints: [LINT_FAILED, LINT_PASSED] }),
+  "a lens redraft": () => scriptedStandIn({ claims: [[CLAIMS_FINDING]], verdicts: [BETTER] }),
+};
+for (const [name, agent] of Object.entries(redraftCases)) {
+  test(`${name}'s inputs name the current diff, the changed files and the unit record, and it is told to check its claims against the diff`, async () => {
+    const { calls } = await runStage(ARGS, agent());
+
+    const fix = fixCallsOf(calls)[0];
+    assert.ok(fix, "a redraft is requested");
+    const paths = JSON.parse(blockOf(fix.prompt, "paths"));
+    for (const [input, path] of Object.entries(REDRAFT_INPUTS)) assert.equal(paths[input], path, `the redraft reads ${input}`);
+    assert.match(fix.prompt, /check every claim in the title and body against the current diff/i);
+  });
+}
 test("lint-passing-redraft-kept-without-checker", async () => {
   // The first lone lint fails; the lint run after the redraft (keyed with the fix group) passes.
   const agent = scriptedStandIn({ lints: [LINT_FAILED] });
@@ -661,4 +680,11 @@ test("suite-missing-final-runner-cut-off-runs-again-from-the-suite", async () =>
 
   assert.deepEqual(commandsOf(calls.at(-1).prompt), [`${PB} test --full`, `${PB} stage finish`], "the run again starts at the suite, after the lint that printed");
   assert.equal(result.started, true);
+});
+
+test("the drafter is told a redraft always works from the current diff and checks every claim against it", () => {
+  const text = readFileSync(new URL(`../../agents/${AGENT}.md`, import.meta.url), "utf8").replace(/\s+/g, " ");
+
+  assert.ok(text.includes("A redraft always works from the current diff: `<paths>` names it as `subject_diff`"), "the redraft input is named");
+  assert.ok(text.includes("check every claim in the title and body against the current diff and the unit record"), "the claims are checked against it");
 });

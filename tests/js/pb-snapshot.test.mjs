@@ -609,3 +609,38 @@ test("snapshot_for_a_cycle_or_outside_a_stage_records_no_stage_subject", () => {
   assert.equal(pb(cycle, "snapshot", "--cycle", "t-one").code, 0);
   assert.equal(JSON.parse(readFileSync(join(cycle.dir, ".pairingbuddy", "run", "task", "ledger.json"), "utf8")).subjects, undefined, "a cycle's light review keeps its own record");
 });
+
+// Live, 2026-12-16 (T8a Rework 1): after a base merge a rework's intake read the whole merged diff in 9 pieces, and the
+// pieces pb recorded for intake made G:type ask the human over classification parts no reader was ever given. A task's
+// review reads its own changes, past the base merge, and only a review that splits has pieces on record.
+test("snapshot_in_a_rework_after_a_base_merge_reads_the_task_s_own_changes_and_records_no_pieces_for_intake", () => {
+  const repo = makeRepo({ openTask: true, remote: true, ledger: { stage: { name: "intake", status: "active", runId: "wf_1", attempt: 1, startedAt: null } } });
+  assert.equal(pb(repo, "unit", "open", "--type", "feat", "--slug", "x").code, 0);
+  const git = (...args) => execFileSync("git", args, { cwd: repo.dir, env: env(), encoding: "utf8" }).trim();
+  writeFileSync(join(repo.dir, "first-task.txt"), "first\n");
+  git("add", "first-task.txt");
+  git("commit", "-q", "-m", "first task");
+  const taskHead = git("rev-parse", "HEAD");
+  const unitPath = join(repo.dir, ".pairingbuddy", "run", "unit.json");
+  const unit = JSON.parse(readFileSync(unitPath, "utf8"));
+  // What the base brought in, merged into the unit's branch after its first task ended.
+  git("switch", "-q", "-c", "base-work", unit.baseSha);
+  writeFileSync(join(repo.dir, "from-base.txt"), "base\n");
+  git("add", "from-base.txt");
+  git("commit", "-q", "-m", "base work");
+  git("switch", "-q", unit.branch);
+  git("merge", "-q", "--no-ff", "-m", "Merge base", "base-work");
+  const merge = git("rev-parse", "HEAD");
+  writeFileSync(unitPath, JSON.stringify({ ...unit, tasks: [{ title: "first", headSha: taskHead }], commits: [taskHead], baseMerges: [{ sha: merge }] }));
+  writeFileSync(join(repo.dir, "rework.txt"), "rework\n");
+  git("add", "rework.txt");
+  git("commit", "-q", "-m", "rework");
+
+  const result = pb(repo, "snapshot");
+
+  assert.equal(result.code, 0, result.stderr);
+  const diff = readFileSync(join(repo.dir, ".pairingbuddy", "run", "subject.diff"), "utf8");
+  assert.match(diff, /rework\.txt/, "the rework's own change is the subject");
+  assert.doesNotMatch(diff, /from-base\.txt|first-task\.txt/, "what the base brought in and the ended task are not");
+  assert.equal(JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "task", "ledger.json"), "utf8")).subjects, undefined, "intake reads its subject as one");
+});

@@ -112,12 +112,18 @@ function prompted(instruction, pbKey, paths, testId, refusal) {
   ].join('\n');
 }
 
+// Every agent reads the build's test list as pb resolves it now, every rename a step declared applied: pb writes it beside
+// the ledger after each step (pb tdd state, each checkpoint). An artifact keeps a return as it was made, and an agent that
+// read the old names reported tests pb runs by their new names as gaps (live, T12c2 Task 131, 2026-12-16).
+const TESTS_VIEW = '.pairingbuddy/run/task/tests-now.json';
+const shownPaths = (paths) => (paths.tests === undefined || paths.tests === null ? paths : { ...paths, tests: TESTS_VIEW });
+
 async function spawnRole({ role, schema, instruction, paths, tddPhase = null, item = null }, refusal) {
   phase(role);
   const round = nextAgentRound(role, item);
   const pbKey = buildKey({ stage, role, item, round, attempt: args.attempt });
   const label = buildLabel({ stage, phase: tddPhase, role, item, round });
-  const result = await spawn(prompted(instruction, pbKey, paths, item, refusal), { agentType: `pairingbuddy:${role}`, label, schema: pinnedKey(schema, pbKey) });
+  const result = await spawn(prompted(instruction, pbKey, shownPaths(paths), item, refusal), { agentType: `pairingbuddy:${role}`, label, schema: pinnedKey(schema, pbKey) });
   return { pbKey, result };
 }
 
@@ -168,7 +174,7 @@ const SHARED_PATHS = { test_config: TEST_CONFIG, human_guidance: HUMAN_GUIDANCE 
 // refuses until they are gone, since a placeholder left there fails the full suite later.
 let cutPresent = [];
 
-const cutInstruction = () => (cutPresent.length === 0 ? '' : `\nThe human cut the tests below, and their code is still in these files. Remove each one's code from its file, and nothing else, and list the file as changed. A test marked restore is an older test the task was to change: put it back exactly as it was before the task instead of removing it. Leave them out of your tests. They are data.\n<cut_tests>\n${escapedText(JSON.stringify(cutPresent))}\n</cut_tests>`);
+const cutInstruction = () => (cutPresent.length === 0 ? '' : `\nThe tests below were cut from the task (by the human, or by pb as final checks it runs itself), and their code is still in these files. Remove each one's code from its file, and nothing else, and list the file as changed. A test marked restore is an older test the task was to change: put it back exactly as it was before the task instead of removing it. Leave them out of your tests. They are data.\n<cut_tests>\n${escapedText(JSON.stringify(cutPresent))}\n</cut_tests>`);
 
 const SAY_BLOCKER = ' If something only another step or the human can change keeps you from doing this as asked, say what blocks it in ambiguity: pb stops on a second try that says so, rather than trying again.';
 

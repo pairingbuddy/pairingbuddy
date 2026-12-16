@@ -8,6 +8,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { updateLedger } from "../../shared-node/ledger.mjs";
+import { readTestConfig } from "../../shared-node/test-run.mjs";
 
 import { makeRepo, pb } from "./cli-repo-fixture.mjs";
 
@@ -80,6 +81,19 @@ test("an applied test-config change is accepted by the run, as the human's own e
   const path = join(repo.dir, ".pairingbuddy", "test-config.json");
   assert.deepEqual(JSON.parse(readFileSync(path, "utf8")).runners.fake.run_args, ["--quiet"]);
   assert.equal(repo.ledger().configHash, hashOf(path));
+});
+
+test("an applied change is known to a run pinned at the old file, as a parked unit's run is", () => {
+  const repo = makeRepo();
+  const path = join(repo.dir, ".pairingbuddy", "test-config.json");
+  const oldHash = hashOf(path);
+  rmSync(join(repo.dir, ".pairingbuddy", "run", "task"), { recursive: true, force: true });
+  pb(repo, "config", "propose", "test-config.json", "runners.fake.timeout_seconds", "600", "--reason", "the suite needs longer");
+
+  const { code, stderr } = pb(repo, "human", "config", "apply", "1");
+
+  assert.equal(code, 0, stderr);
+  assert.equal(readTestConfig(repo.dir, oldHash).runners.fake.timeout_seconds, 600);
 });
 
 test("tells the session the one line the human types to apply the change, and the one to refuse it", () => {

@@ -294,7 +294,8 @@ git for it, and `pb status --action` and the Stop hook say what it decides:
   cap a parked chain still stacks, with a heads-up, and a cap of 0 still turns stacking off.
 - **The human's queue**: `/pb-questions` asks about each parked unit first, oldest first, and the pane and the band count
   them, with a run open or not. The answers go through `pb human parked`: publish, keep it local, or words that rework the
-  unit; approve, redo or stop for a gate; go on for a stop. An approval binds to what the question showed, taken when the
+  unit; approve, redo or stop for a gate; go on for a stop. The human can type each answer too, as
+  `pb human parked <id> <answer>`, while another unit builds; the answer lands on the parked unit only. An approval binds to what the question showed, taken when the
   unit was parked, and stands only while the unit's HEAD, body, title, labels and target still match.
 - **Take up** (`pb unit switch <id>`), only at a task boundary, never inside a running task: an approved unit whose parent
   is out (parents first; a child never publishes before its parent, and `pb publish` refuses a locally stacked unit), then

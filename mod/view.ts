@@ -7,14 +7,13 @@ import type { LensRound } from '../shared-node/lens-round.mjs'
 import { unitStates } from '../shared-node/plan.mjs'
 import { causeBeyond, tracerOf } from '../shared-node/tracer-context.mjs'
 import { plainName } from '../shared-node/plain-names.mjs'
-import { questionsLine } from '../shared-node/questions.mjs'
-import { parkedLine } from '../shared-node/parked-view.mjs'
+import { forYou } from '../shared-node/needs-you.mjs'
 import { cycleMarker, progressRow, shortName, stepAge, testCounts } from '../shared-node/now-building.mjs'
 import { doneStatus, endRows, goalOf, isUnitDone, taskGist, nextUnitOf, prTitleOf, safetyNetRound } from '../shared-node/end-state.mjs'
 import type { Inputs, Ledger, OpenUnit } from './inputs'
-import { QUESTION_COLOUR, STATUS_LOOKS } from './pane'
+import { STATUS_LOOKS } from './pane'
 
-export type Tone = 'error' | 'warning' | 'dim' | typeof QUESTION_COLOUR
+export type Tone = 'error' | 'warning' | 'dim'
 // lit: where the run is now, drawn as the pane draws its current step (the accent with bold, the phase word in its colour).
 // state: the segment leads the band with the run's status; its text opens with that state's band head (or, in its short form,
 // the mark alone). short: the text fitBand takes when the room is short. shorter: the texts, longest first, a lead segment
@@ -27,7 +26,7 @@ export type RowTones = Partial<Record<keyof Rows, Tone>>
 export type StatusState = 'needsYou' | 'stopped' | 'done' | 'working' | 'quiet'
 // fix: the one line that puts it right, when the state has one (the safety checks are off), drawn on its own line.
 // cause and options: what a stop recorded about what happened and what the human can do (the pane's WHY row).
-// questions: the count of doubts waiting and how to answer them, said after what (or under a loud state's bar, never in it).
+// questions: the config changes waiting on the human's line, said after what (or under a loud state's bar, never in it).
 export type Status = { state: StatusState; what?: string; fix?: string; cause?: string; options?: string[]; questions?: string }
 // The kit's own types for the elements a render hook draws with: text only, as neither the band nor the pane has a control.
 export type Tags = Pick<ElementTable, 'Box' | 'Text'>
@@ -59,6 +58,8 @@ export type View = {
   goalTracer?: string
   // The STATUS row: what state the run is in (working, needs you, stopped, done, or quiet) and what about.
   status: Status
+  // What waits for the human (shared-node/needs-you.mjs forYou): the pane's FOR YOU row and the band's marker.
+  forYou: ForYou
   // The unit's work is over with nothing left to run: the done alert fires on it.
   done?: boolean
   // The BUILT (done) and PR rows, each a dash until the task is done; endRound, once the work is finished, is the review the REVIEW row sums up.
@@ -79,6 +80,8 @@ export type View = {
   // The plan's next unit to build, which a done unit names as what comes next.
   planNext?: string
 }
+
+export type ForYou = { need: number; settled: number; names: string[] }
 
 type PlannedUnits = NonNullable<Inputs['plan']>['units']
 
@@ -187,7 +190,7 @@ export function namedWhere(band: Segment[], { ledger, spawns, tests, testsComple
   })
 }
 
-function toned(view: View): View {
+function toned<V extends Omit<View, 'forYou'>>(view: V): V {
   const { ledger } = view
   if (!ledger) return view
   return { ...view, band: statusFirst(view.band.map(segment => ({ ...segment, ...bandTone(segment, ledger) })), ledger), rowTones: { spent: 'dim' } }
@@ -368,21 +371,9 @@ function buildingTask(ledger: Ledger): Pick<View, 'planBuilding' | 'planPublishi
   return title ? { planBuilding: title } : {}
 }
 
-// The doubts set aside for the human, counted after what STATUS says and as the band's second segment, so a narrow band
-// drops the details after it first. Nothing when the unit holds none.
-function withQuestions(view: View, unit: Inputs['unit']): View {
-  const line = questionsLine(unit?.questions ?? 0)
-  if (!line) return view
-  const count = unit?.questions ?? 0
-  const segment: Segment = { id: 'questions', text: `? ${count} ${count === 1 ? 'question' : 'questions'}${STATUS_PART}/pb-questions`, tone: QUESTION_COLOUR }
-  const band = view.band.length === 0 ? view.band : [view.band[0], segment, ...view.band.slice(1)]
-  const settled = unit?.likelySettled ? `${STATUS_PART}${unit.likelySettled} probably settled, close them in /pb-questions` : ''
-  return { ...view, band, status: { ...view.status, questions: `${line}${STATUS_PART}type /pb-questions${settled}` } }
-}
-
 // The config changes the session proposed that wait on the human's apply or refuse, said after what STATUS says, as the
 // questions are: the run goes on with the config as it stands, so this is a line to type when they have time, not a wait.
-function withConfigWaits(view: View, waits: NonNullable<Ledger>['configWaits']): View {
+function withConfigWaits<V extends Omit<View, 'forYou'>>(view: V, waits: NonNullable<Ledger>['configWaits']): View {
   if (!waits || waits.length === 0) return view
   const line = waits.map(({ change, apply }) => `config change for you: ${change}${apply ? `${STATUS_PART}to apply it type ${apply}` : ''}`).join(STATUS_PART)
   return { ...view, status: { ...view.status, questions: [view.status.questions, line].filter(Boolean).join(STATUS_PART) } }
@@ -390,7 +381,7 @@ function withConfigWaits(view: View, waits: NonNullable<Ledger>['configWaits']):
 
 // Once every step is done, the band's quiet line, its place and the NOW row say what STATUS says comes next, never a
 // different "all steps done".
-function saying(view: View, status: Status): View {
+function saying<V extends Omit<View, 'forYou'>>(view: V, status: Status): V {
   if (view.between !== ALL_DONE || status.state !== 'working') return view
   const said = { ...view, between: status.what }
   if (status.what === view.rows.now) return said
@@ -400,28 +391,20 @@ function saying(view: View, status: Status): View {
 
 // What the band and the pane show for what was read.
 export function buildView(inputs: Inputs): View {
-  return withParked(buildRunView(inputs), inputs.parked)
+  return { ...buildRunView(inputs), forYou: forYouOf(inputs) }
 }
 
-// The parked units that wait on the human, said after what STATUS says (and as the band's second segment): the work went
-// on past them, so they are no stop. With no run open they are what STATUS says, loud, since nothing else is going on.
-function withParked(view: View, parked: Inputs['parked']): View {
-  const line = parkedLine(parked)
-  if (!line) return view
-  const segment: Segment = { id: 'parked', text: `⏸ ${parked!.length} parked${STATUS_PART}/pb-questions`, tone: QUESTION_COLOUR }
-  const told = `${line}${STATUS_PART}type /pb-questions`
-  if (!view.ledger) return { ...view, band: [segment], status: { state: 'needsYou', what: told } }
-  const band = view.band.length === 0 ? [segment] : [view.band[0], segment, ...view.band.slice(1)]
-  return { ...view, band, status: { ...view.status, questions: [view.status.questions, told].filter(Boolean).join(STATUS_PART) } }
-}
+// What waits for the human: the parked units and the open unit's questions (the plan's, with no unit open), counted once
+// for every surface. The tree's unit is the one open now, also under an ended run's view.
+const forYouOf = (inputs: Inputs): ForYou => forYou({ questions: treeUnit(inputs)?.open?.questions ?? inputs.planQuestions ?? [], parked: inputs.parked ?? [] })
 
-function buildRunView(inputs: Inputs): View {
+function buildRunView(inputs: Inputs): Omit<View, 'forYou'> {
   const view = { ...toned(buildPlainView(inputs)), ...planFields(inputs), ...buildingTask(inputs.ledger), ...goalTracer(inputs) }
   const { ledger } = inputs
   if (!ledger) return view
   const { doneStatus: _done, ...end } = endState(inputs, view.running, true)
   const status = liveStatus(view, ledger, publishesAfter(inputs), inputs.unit)
-  return withConfigWaits(withQuestions({ ...saying(view, status), goal: goalText(inputs), status, ...buildTestRows(inputs, false), steps: unitSteps(inputs, false), lensRound: lensRound({ ledger, calls: inputs.calls, spawns: inputs.spawns }), ...end }, inputs.unit), ledger.configWaits)
+  return withConfigWaits({ ...saying(view, status), goal: goalText(inputs), status, ...buildTestRows(inputs, false), steps: unitSteps(inputs, false), lensRound: lensRound({ ledger, calls: inputs.calls, spawns: inputs.spawns }), ...end }, ledger.configWaits)
 }
 
 // agents: the count the task's kept runs recorded, once it has ended; else the live ledger's, its running attempt's spawns and,
@@ -450,7 +433,7 @@ function keptTask(inputs: Inputs): Inputs {
   return { ...inputs, ledger: inputs.ledger && { ...inputs.ledger, spend: task.spend }, spawns: [], calls: task.calls, earlier: null, since: task.startedAt ?? inputs.since, ...(Number.isFinite(task.ran) ? { ranFor: task.ran } : {}), waited: task.waited, prUrl: inputs.prUrl ?? task.prUrl, ...(Number.isNaN(end) ? {} : { now: end }) }
 }
 
-function buildPlainView(inputs: Inputs): View {
+function buildPlainView(inputs: Inputs): Omit<View, 'forYou'> {
   const { ledger } = inputs
   if (!ledger) return { ledger, running: false, rows: NO_RUN_ROWS, band: [], unknownLabels: [], steps: [], goal: EMPTY, status: { state: 'quiet', what: NO_RUN_ROWS.now }, end: NO_END }
   const running = isStageActive(ledger)
@@ -494,6 +477,7 @@ export function buildEndedView(given: Inputs): View {
   const view: View = {
     ledger,
     ended: true,
+    forYou: forYouOf(given),
     running: false,
     rows: { now: 'last run finished', spent: rows.spent },
     band: [],

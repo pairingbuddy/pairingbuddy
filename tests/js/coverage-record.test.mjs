@@ -5,11 +5,11 @@
 import "./isolated-tmpdir.mjs";
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { pieceCoverage, subjectPiecesAt } from "../../shared-node/lens-merge.mjs";
+import { PIECE_STAGES, pieceCoverage, subjectPiecesAt } from "../../shared-node/lens-merge.mjs";
 import { buildReport } from "../../shared-node/stage-run.mjs";
 import { lensRound, lensLines } from "../../shared-node/lens-round.mjs";
 import { renderReport } from "../../shared-node/report.mjs";
@@ -73,6 +73,38 @@ test("the subject of a stage attempt is the last one pb snapshot recorded for it
   assert.deepEqual(subjectPiecesAt(ledger, { name: STAGE, attempt: 2 }), PIECES);
   assert.deepEqual(subjectPiecesAt(ledger, { name: STAGE, attempt: 3 }), []);
   assert.deepEqual(subjectPiecesAt({}, { name: STAGE, attempt: 1 }), []);
+});
+
+// ---------- only a review that splits has pieces ----------
+
+// Live, 2026-12-16 (T8a Rework 1): pb recorded the intake snapshot's pieces, the intake lens round read the subject as one,
+// and the stage report counted classification-part2 onward as lenses that never returned, so G:type asked the human
+// ("a lens is uncovered") on a plain rework. pb chose that split; the review never did.
+const STAGE_SOURCES = new URL("../../workflows-src/stages/", import.meta.url);
+const lensAttackCall = (source) => {
+  const at = source.indexOf("lensAttack({");
+  return at === -1 ? null : source.slice(at, source.indexOf("});", at));
+};
+
+test("the stages whose lens round reads pieces are exactly those whose workflow passes pb snapshot's pieces to it", () => {
+  const passing = readdirSync(STAGE_SOURCES).filter((file) => file.endsWith(".mjs")).filter((file) => /\bpieces\b/.test(lensAttackCall(readFileSync(new URL(file, STAGE_SOURCES), "utf8")) ?? "")).map((file) => file.replace(/\.mjs$/, ""));
+  assert.deepEqual([...passing].sort(), [...PIECE_STAGES].sort());
+});
+
+test("a stage whose review reads the subject as one has no pieces, even where a snapshot recorded them", () => {
+  for (const stage of ["intake", "code-scenarios", "code-spike-document", "code-refactor-scope"]) {
+    assert.deepEqual(subjectPiecesAt({ subjects: [{ stage, attempt: 1, pieces: piecesOf(9) }] }, { name: stage, attempt: 1 }), [], stage);
+  }
+});
+
+test("stage report: intake's one classification return covers it, however many pieces a snapshot recorded", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pb-coverage-"));
+  dirs.push(dir);
+  const key = buildKey({ stage: "intake", role: "lens", item: "classification", round: 1, attempt: 1 });
+  writeFileSync(join(dir, `${key}.json`), JSON.stringify({ pb_key: key, ambiguity: null, not_checked: null, findings: [] }));
+  const ledger = { stage: { name: "intake", status: "active", runId: "wf_1", attempt: 1, startedAt: null }, stages: [], tests: {}, checkpoints: [], subjects: [{ stage: "intake", attempt: 1, pieces: piecesOf(69) }] };
+  const report = buildReport(ledger, dir, { rows: [{ stage: "intake", lenses: [{ name: "classification" }], refute: "none" }] });
+  assert.deepEqual(report.uncovered, []);
 });
 
 // ---------- the stage report ----------

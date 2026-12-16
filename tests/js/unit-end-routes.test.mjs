@@ -15,6 +15,7 @@ import { updateLedger } from "../../shared-node/ledger.mjs";
 import { pb, pushFromSecondClone } from "./cli-repo-fixture.mjs";
 import { GATE, git, readUnitRecord } from "./publish-fixture.mjs";
 import { changeUnit, ledgerFile, planFile, publishRun, runDirOf, statusAction, taskDirOf, withPlan } from "./publishable-unit-fixture.mjs";
+import { withoutPaths } from "./path-words.mjs";
 
 const PLAN_PATH = ".pairingbuddy/plan.md";
 const PUBLISH_NAMED = /Run node \S+ publish\b/;
@@ -224,7 +225,7 @@ test("resolved conflicts need nothing more: no task, and status goes back to the
   const { repo } = markedUnit();
   writeFileSync(join(repo.dir, "same.txt"), "ours\ntheirs\n");
   git(repo, "commit", "-q", "-am", "resolve");
-  assert.doesNotMatch(statusAction(repo), /conflicts/);
+  assert.doesNotMatch(withoutPaths(statusAction(repo)), /conflicts/);
 });
 
 test("conflicts still marked come before a base that moved again: status names the task that mends them, not a take-in", () => {

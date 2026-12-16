@@ -31,6 +31,7 @@ describe("pb publish: posting the coordination comment", () => {
     assert.deepEqual(comments[0].argv.slice(0, 3), ["pr", "comment", FAKE_PR_URL], "the comment is on the new PR");
     assert.equal(flagValues(comments[0].argv, "--body-file").length, 1, "the text is passed with --body-file");
     assert.equal(comments[0].bodyFile, COORDINATION, "the file holds the coordination text");
+    assert.equal(JSON.parse(result.stdout).posted, `Posted as you: ${COORDINATION}`, "the result says what was posted, only once it was");
     const order = gh.calls().map(({ argv }) => argv.slice(0, 2).join(" "));
     assert.deepEqual(order, ["pr create", "pr comment"], "create comes before comment");
   });
@@ -49,6 +50,7 @@ describe("pb publish: posting the coordination comment", () => {
     assert.match(readFileSync(planFile(unit.repo), "utf8"), prLinePattern(unit.branch), "the PR: line is written");
     assert.equal(existsSync(unitFile(unit.repo)), false, "the unit is closed");
     assert.equal(JSON.parse(result.stdout).pendingComment, undefined, "no comment is pending");
+    assert.equal(JSON.parse(result.stdout).posted, undefined, "nothing is said to be posted");
     assert.deepEqual(JSON.parse(result.stdout).warnings, [], "no comment warning");
   });
 
@@ -91,6 +93,7 @@ describe("pb publish: a failed comment and retries", () => {
     const printed = JSON.parse(result.stdout);
     assert.equal(printed.result, "published", "the result is published");
     assert.equal(gh.prComments().length, 1, "a comment was tried");
+    assert.equal(printed.posted, undefined, "a comment gh refused is never said to be posted");
     const file = printed.pendingComment;
     assert.ok(file, `the output names the kept file: ${result.stdout}`);
     const commandAtEnd = new RegExp(`${escapeRegExp(commentCommand(""))}(.+)$`);

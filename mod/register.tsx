@@ -69,7 +69,8 @@ function viewNow($: EngineInterface, spawns: Spawn[], calls: Call[]): Promise<{ 
     // Whether a unit is still open is read now: pb publish closes it after the snapshot was taken.
     // Once the task has ended, what the runs pb kept say of it is read now too: the snapshot's poll may not have seen them.
     // The plan tree is read now too: a person ticks a box, and pb publish writes its PR: line, after the run has ended.
-    const ended = { ...snapshot, unitOpen: live.unit !== null, task: live.task, plan: live.plan, planPath: live.planPath, planUnit: live.unit, ...(Number.isNaN(endedMs) ? {} : { now: endedMs }) }
+    // What waits for the human (parked units, the plan's questions) is read now as well.
+    const ended = { ...snapshot, unitOpen: live.unit !== null, task: live.task, plan: live.plan, planPath: live.planPath, planUnit: live.unit, parked: live.parked, planQuestions: live.planQuestions, ...(Number.isNaN(endedMs) ? {} : { now: endedMs }) }
     const view = live.ledger || !snapshot.ledger ? buildView(live) : buildEndedView(ended)
     return { view, opened: opened === true, note: typeof note === 'string' ? note : null, planPath: live.planPath ?? null }
   })
@@ -163,8 +164,8 @@ export const register: Register = (on, options) => {
   })
 
   // The band reads whether the pane is shown above it: then it repeats nothing the pane says.
-  on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => (e.props as { hasSurvey?: boolean }).hasSurvey ? next(e) : paneShown($).then(shown => drawGlance($, e, next, spawns, calls, ({ Box, Text }, { band, goal, goalTracer, running, waiting, ended, done, between, planNext }) => (
-    <Band Box={Box} Text={Text} band={band} goal={goal} goalTracer={goalTracer} running={running} waiting={waiting} ended={ended} done={done} between={between} next={planNext} columns={e.props.bodyColumns} paneShown={shown} />
+  on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => (e.props as { hasSurvey?: boolean }).hasSurvey ? next(e) : paneShown($).then(shown => drawGlance($, e, next, spawns, calls, ({ Box, Text }, { band, goal, goalTracer, running, waiting, ended, done, between, planNext, forYou }) => (
+    <Band Box={Box} Text={Text} band={band} goal={goal} goalTracer={goalTracer} running={running} waiting={waiting} ended={ended} done={done} between={between} next={planNext} need={forYou.need} columns={e.props.bodyColumns} paneShown={shown} />
   ))))
 
   on('ui.render', { component: 'Pane', requestId: PANE_ID }, ($, e, next) => drawGlance($, e, next, spawns, calls, ({ Box, Text }, view, _opened, note) => (

@@ -8,7 +8,8 @@ import { join } from "node:path";
 import { PUBLISH_GATE, isPublishApproved, publishApproval } from "./gates.mjs";
 import { isPublishRun } from "./ledger.mjs";
 import { parkingStep } from "./parking.mjs";
-import { entryFacts, parkedEntries } from "./parked.mjs";
+import { entryFacts, parkedAnswerBlock, parkedEntries } from "./parked.mjs";
+import { parkedPaths } from "./parked-paths.mjs";
 import { parsePlan, planStep, stepPastHuman } from "./plan.mjs";
 import { dependencyChainOf } from "./stack.mjs";
 import { isStageActive } from "./stages.mjs";
@@ -94,7 +95,7 @@ export function parkingFacts(root, ledger, forced = null) {
   // A decision on a unit whose last task ended green, with nothing after it, holds up none of its dependants.
   const green = wait?.kind === "decision" && unitFile !== null && greenAtLastTask(root, unitFile, ledger);
   const active = wait === null ? null : { unit: unitFile?.unit ?? null, kind: wait.kind, busy: wait.busy === true, waiting: wait.why !== undefined, why: wait.why, approved: wait.approved === true, green };
-  const facts = entries.map((entry) => ({ ...entryFacts(root, entry, units), why: entry.why }));
+  const facts = entries.map((entry) => ({ ...entryFacts(root, entry, units), why: parkedPaths(entry.why, entry.id) }));
   const parkedNames = [...facts.map(({ unit }) => unit), ...(active?.waiting && active.unit ? [active.unit] : [])];
   const context = { plan, openUnit: active?.waiting ? null : unitFile, parked: parkedNames };
   // Units that wait on the human for more than their approval block what depends on them; a unit that depends on one is
@@ -156,5 +157,6 @@ function stepAction(root, ledger, step, { active, entries, planNext, plan, planP
   const each = waiting.map(({ unit, why }) => `"${unit}"${why ? ` (${why})` : ""}`).join(", ");
   // A plan that does not read is why nothing else is found: the human hears that too, not only the units that wait.
   const broken = planProblems.length === 0 ? "" : ` The plan ${plan} reads with problems, so pb cannot look past them for other work: ${planProblems.slice(0, 3).join("; ")}.`;
-  return { holds: true, action: `${unitsWord(waiting.length)} ${waiting.length === 1 ? "waits" : "wait"} on the human, and nothing else in the plan can go on without them: ${each}.${broken} Nothing was pushed. Tell the human in plain words to type /pb-questions to answer them, then end the turn.` };
+  // Each waiting unit's own lines go with it, so no one guesses pb human approve, which answers only the open unit.
+  return { holds: true, action: `${unitsWord(waiting.length)} ${waiting.length === 1 ? "waits" : "wait"} on the human, and nothing else in the plan can go on without them: ${each}.${broken} Nothing was pushed. Tell the human in plain words to type /pb-questions to answer them, then end the turn.${parkedAnswerBlock(root, waiting.map(({ id }) => id))}` };
 }

@@ -557,6 +557,28 @@ test("In artifact mode a better fix's artifact becomes the next group's before",
   assert.equal(dataBlock(fixCalls[0].prompt, "paths").scenarios, config.fix.before, "the first fix reads the original scenarios");
   assert.equal(dataBlock(fixCalls[1].prompt, "paths").scenarios, g1Artifact, "the second fix reads g1's fix artifact as the current scenarios");
 });
+// A fix that must work from inputs the stage names (pr-draft's redraft from the current diff) is refused before it is
+// spawned when its inputs do not name them: no fix is made from less than it needs.
+test("In artifact mode a fix whose inputs lack a required path is refused: no fix agent is spawned and the loop stops step-failed, naming it", async () => {
+  const base = artifactConfig();
+  const config = { ...base, fix: { ...base.fix, requiredPaths: ["subject_diff"] } };
+  const { respond } = scriptedAgents({ lenses: { necessity: [finding("R1", "one")] }, verdicts: ["better"] });
+
+  const { calls, result } = await runFixLoop(config, respond);
+
+  assert.equal(fixCallsOf(calls).length, 0, "no fix agent is spawned");
+  assert.equal(result.stopReason, "step-failed");
+  assert.ok(result.lessons.some((lesson) => lesson.includes("subject_diff")), `a lesson names the missing input: ${JSON.stringify(result.lessons)}`);
+});
+test("In artifact mode a fix whose inputs name every required path is spawned with them", async () => {
+  const base = artifactConfig();
+  const config = { ...base, fix: { ...base.fix, requiredPaths: ["subject_diff"], paths: { ...base.fix.paths, subject_diff: ".pairingbuddy/run/subject.diff" } } };
+  const { respond } = scriptedAgents({ lenses: { necessity: [finding("R1", "one")] }, verdicts: ["better"] });
+
+  const { calls } = await runFixLoop(config, respond);
+
+  assert.equal(dataBlock(fixCallsOf(calls)[0].prompt, "paths").subject_diff, ".pairingbuddy/run/subject.diff");
+});
 // Test case: broke-something-is-rolled-back-and-retried
 test("A broke-something verdict is rolled back and retried, like any verdict other than better", async () => {
   const config = baseConfig();

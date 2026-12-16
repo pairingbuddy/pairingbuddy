@@ -151,7 +151,16 @@ describe("publish-gate-shown", () => {
 
     const { question } = evalGate(repo);
 
-    assert.ok(question.question.split("\n").includes(`Comment posted on it as you: ${COORDINATION}`), question.question);
+    assert.ok(question.question.split("\n").includes(`Will be posted as you when you publish: ${COORDINATION}`), question.question);
+  });
+
+  test("on a pull request the unit record marks commented, the question says the comment is not posted", () => {
+    const { repo } = publishRepo();
+    changeUnit(repo, { pr: { url: "https://github.com/acme/app/pull/7", commented: true } });
+
+    const { question } = evalGate(repo);
+
+    assert.ok(question.question.split("\n").includes(`Not posted, since pb posts no comment on this pull request: ${COORDINATION}`), question.question);
   });
 
   test("the question names the absolute pr-body.md that holds the exact body it shows", () => {

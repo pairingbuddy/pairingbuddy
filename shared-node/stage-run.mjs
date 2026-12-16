@@ -90,7 +90,7 @@ export function refactorSteps(artifactsDir, ledger) {
 
 // ---------- evidence ----------
 
-function artifactProblem(role, { artifactsDir, ledger }) {
+function artifactProblem(role, { artifactsDir, ledger, olderTests }) {
   const { stage } = ledger;
   const returns = stageReturns(artifactsDir, stage.name).filter((key) => key.role === role);
   const current = returns.filter(({ attempt }) => attempt === stage.attempt);
@@ -100,13 +100,15 @@ function artifactProblem(role, { artifactsDir, ledger }) {
   }
   const unreadable = current.find(({ pbKey }) => readReturn(artifactsDir, pbKey) === null);
   if (unreadable !== undefined) return `artifact:${role} return ${unreadable.pbKey} cannot be read`;
-  return Object.hasOwn(HANDOFFS, role) ? HANDOFFS[role]({ artifactsDir, ledger }) : null;
+  return Object.hasOwn(HANDOFFS, role) ? HANDOFFS[role]({ artifactsDir, ledger, olderTests }) : null;
 }
 
-// The scenarios that stand, judged as the tests stage would take them, or null while none stands.
-function standingScenariosProblem({ artifactsDir, ledger }) {
+// The scenarios that stand, judged as the tests stage would take them, or null while none stands. olderTests, when the
+// caller can read the repo: why an existing_test names no test its file declared before the task (pb's stage finish).
+function standingScenariosProblem({ artifactsDir, ledger, olderTests }) {
   const key = standingScenariosKey(artifactsDir, ledger);
-  return key === null ? null : scenariosProblem(readReturn(artifactsDir, key), ledger.taskType);
+  if (key === null) return null;
+  return scenariosProblem(readReturn(artifactsDir, key), ledger.taskType) ?? (typeof olderTests === "function" ? olderTests(ledger) : null);
 }
 
 // What the next stage needs from a return, checked where the return was made: a return the next stage cannot start
@@ -177,8 +179,8 @@ function evidenceProblem(entry, context) {
 }
 
 // Everything standing between this attempt and done, so one refusal names it all.
-export function finishProblems(contract, ledger, artifactsDir, head, config) {
-  const context = { ledger, artifactsDir, head, config };
+export function finishProblems(contract, ledger, artifactsDir, head, config, olderTests = null) {
+  const context = { ledger, artifactsDir, head, config, olderTests };
   const evidence = evidenceFor(contract, ledger.taskType, ledger.stage.name).map((entry) => evidenceProblem(entry, context));
   return [ledger.stage.runId === null ? "the stage has no recorded run" : null, ...evidence].filter((problem) => problem !== null);
 }
