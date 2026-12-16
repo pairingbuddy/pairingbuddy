@@ -1131,7 +1131,12 @@ test("an Agent call for general-purpose is allowed silently with no run state", 
     assert.equal(existsSync(join(repo.dir, ".pairingbuddy")), false, "an allow opens nothing");
   }));
 
-test("a project agent whose name only resembles a pairingbuddy agent is allowed", () => assert.fail("placeholder: not implemented"));
+test("a project agent whose name only resembles a pairingbuddy agent is allowed", () =>
+  withRepo({ ledger: makeLedger({ stage: activeStage(CONFIG) }) }, async (repo) => {
+    for (const lookalike of ["pairingbuddy-lens", "myproject:pairingbuddy:lens", "pairingbuddyx:lens"]) {
+      assertAllowed(await runGate(agentCall(repo.dir, lookalike)));
+    }
+  }));
 
 test("an Agent call with no subagent_type is allowed with and without run state", () => assert.fail("placeholder: not implemented"));
 
