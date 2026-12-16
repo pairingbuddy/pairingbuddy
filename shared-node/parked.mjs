@@ -6,7 +6,12 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { PUBLISH_GATE, appendGuidance, guidanceIn, publishApproval } from "./gates.mjs";
+import { PUBLISH_GATE, answeredGate, appendGuidance, gatesFor, guidanceIn, publishApproval } from "./gates.mjs";
+import { CRASH_FILE } from "./crash.mjs";
+import { movableNow } from "./movable.mjs";
+import { conflictsPastTasks, mendRouteFor, pendingMendMerge, tasksForConflicts } from "./unit-end.mjs";
+import { statedType } from "./stated-type.mjs";
+import STAGES from "./stages-contract.mjs";
 import { answeredQuestions } from "./questions.mjs";
 import { retryLater, retryOnNewBuild } from "./auto-route.mjs";
 import { HUMAN_WAIT_FILE } from "./human-wait.mjs";
@@ -226,11 +231,27 @@ export function entryFacts(root, entry, units) {
     // pb changed since the unit stopped: it is taken up once more on the new build, at the next boundary, before the human
     // is asked (auto-route.mjs retryOnNewBuild).
     const rebuilt = !later && retryOnNewBuild(entry, ledger, pbBuild());
-    const waiting = !later && !rebuilt && ((ledger?.needsHuman ?? null) !== null || (((ledger?.stop ?? null) !== null || entry.held === true) && entry.goOn !== true));
+    // It waits exactly when pb unit switch would bring it back still held (movable.mjs, the one predicate).
+    const waiting = !movableNow(parkedMoveState(root, entry, ledger, rebuilt));
     return { ...facts, waiting, retryLater: later, rebuilt, green: entry.green === true };
   }
   if (entry.kind === "human-task") return { ...facts, waiting: first?.human === true };
-  return facts;
+  return { ...facts, waiting: !movableNow(parkedMoveState(root, entry, ledger, false)) };
+}
+
+// What the one predicate (movable.mjs) reads of a parked unit: its entry, its run's ledger, the gate the human answered
+// that still blocks, the refusal it was set aside on and a recorded crash, all from its parked copy.
+function parkedMoveState(root, entry, ledger, rebuilt) {
+  const answered = ledger === null || !ledger.stages ? undefined : answeredGate(gatesFor(STAGES, ledger.taskType), ledger);
+  const crashed = existsSync(join(runOf(parkedRootOf(root, entry.id)), "task", CRASH_FILE));
+  // The markers are on its branch, which is not checked out while it is parked.
+  const unitFile = jsonOr(parkedUnitPath(root, entry.id), null);
+  const onBranch = unitFile !== null && typeof entry.branch === "string";
+  const conflictsLeft = onBranch && conflictsPastTasks(root, unitFile, tasksForConflicts(root, unitFile), { ref: entry.branch }).length > 0;
+  // A G:type question on a Mend whose type pb pins is pb's to answer (unit-end.mjs mendRouteFor): pb unit switch does.
+  const merge = onBranch && ledger?.needsHuman?.gate === "G:type" ? pendingMendMerge(root, unitFile, { ref: entry.branch }) : null;
+  const typePinned = merge !== null && mendRouteFor({ ledger, merge, stated: statedType(ledger.task, STAGES.migratedTypes) }) !== null;
+  return { entry, ledger, answered: answered === undefined ? undefined : { answer: answered.answer, gate: answered.name }, refusal: jsonOr(parkedRefusalPath(root, entry.id), null), crashed, rebuilt, conflictsLeft, typePinned };
 }
 
 // The lines the human types to answer a parked unit, each whole as it stands: none while it waits on nobody, none for a

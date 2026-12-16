@@ -331,6 +331,31 @@
       "fix": "course-checker"
     },
     {
+      "row": "safety-net, code_mend",
+      "stage": "code-safety-net",
+      "taskTypes": ["code_mend"],
+      "lenses": [
+        {
+          "name": "code",
+          "model": "sonnet"
+        },
+        {
+          "name": "existing-behaviour",
+          "model": "sonnet",
+          "brief": "This change resolves the conflicts a merge of the base left marked. Check that the resolution keeps both sides: every behaviour the unit's own commits gave its code, and every behaviour the base brought in. Flag any either side had that the resolved code drops or changes, and any marker or half-merged line left."
+        },
+        {
+          "name": "corpus-misalignment",
+          "model": "sonnet",
+          "needsCorpus": true
+        }
+      ],
+      "refute": "one",
+      "maxRefuters": 4,
+      "maxFindingsPerLens": 10,
+      "fix": "course-checker"
+    },
+    {
       "row": "spike-unit",
       "stage": "spike-unit",
       "lenses": [],

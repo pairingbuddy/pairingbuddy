@@ -7,7 +7,8 @@ import { readFileSync } from "node:fs";
 import { describe, test } from "node:test";
 
 import { graphFor, loadStages, needsTestSelection, safetyNetStages } from "../../shared-node/stages.mjs";
-import { LIGHT_MEND_TYPE, conflictMendTask, mendTaskType, textOnlyConflict } from "../../shared-node/unit-end.mjs";
+import { statedType, statedTypeSource } from "../../shared-node/stated-type.mjs";
+import { CODE_MEND_TYPE, LIGHT_MEND_TYPE, conflictMendTask, mendTask, mendTaskType, pinnedRoute, textOnlyConflict } from "../../shared-node/unit-end.mjs";
 
 const ROOT = new URL("../..", import.meta.url).pathname;
 const merge = (files) => ({ sha: "dc12f00".padEnd(40, "1"), target: "origin/main", files });
@@ -39,19 +40,70 @@ describe("mendTaskType", () => {
     assert.equal(mendTaskType({ title: titleFor(m), merge: m }), LIGHT_MEND_TYPE);
   });
 
-  test("a code conflict, another task, or a Mend of another merge opens on the full route (intake decides its type)", () => {
+  test("a code conflict's own Mend opens on the code mend route: pb knows its type, so no classifier is asked", () => {
     const code = merge(["src/app.mjs"]);
-    assert.equal(mendTaskType({ title: titleFor(code), merge: code }), null);
+    assert.equal(mendTaskType({ title: titleFor(code), merge: code }), CODE_MEND_TYPE);
+  });
+
+  test("another task, or a Mend of another merge, is no Mend pb types (intake decides its type)", () => {
     assert.equal(mendTaskType({ title: "Task 3: Add the export", merge: merge(["README.md"]) }), null);
     assert.equal(mendTaskType({ title: titleFor({ ...merge(["README.md"]), sha: "3f556b5".padEnd(40, "0") }), merge: merge(["README.md"]) }), null);
     assert.equal(mendTaskType({ title: titleFor(merge(["README.md"])), merge: null }), null);
   });
 
-  test("a test file among them keeps the full route", () => {
+  test("a test file among them takes the code mend route", () => {
     const m = merge(["tests/fixtures/expected.md"]);
-    assert.equal(mendTaskType({ title: titleFor(m), merge: m, isTestFile: inTests }), null);
+    assert.equal(mendTaskType({ title: titleFor(m), merge: m, isTestFile: inTests }), CODE_MEND_TYPE);
   });
 });
+
+describe("the code mend route in the stage graph", () => {
+  const contract = loadStages(ROOT);
+  const lenses = JSON.parse(readFileSync(`${ROOT}contracts/lenses.json`, "utf8"));
+
+  test("one stage, the safety net every code task ends on: its review, the docs and the full suite, then the sign-off", () => {
+    assert.deepEqual(graphFor(contract, CODE_MEND_TYPE).stages, ["code-safety-net"]);
+    const [node] = contract.taskTypes[CODE_MEND_TYPE].nodes;
+    assert.deepEqual(node, contract.taskTypes.new_feature.nodes.at(-1), "the same task-end evidence as every code route");
+    assert.equal(needsTestSelection(contract, CODE_MEND_TYPE), false);
+  });
+
+  test("pb opens it, never the classifier", () => {
+    assert.ok(!contract.migratedTypes.includes(CODE_MEND_TYPE));
+  });
+
+  test("its review checks the merge kept both sides' behaviour", () => {
+    const row = lenses.rows.find(({ stage, taskTypes }) => stage === "code-safety-net" && taskTypes?.includes(CODE_MEND_TYPE));
+    assert.ok(row.lenses.some(({ name }) => name === "existing-behaviour"), JSON.stringify(row));
+  });
+});
+
+describe("a run that intake and G:type judged takes the Mend's pinned route", () => {
+  const atType = { kind: "code", taskType: "refactoring", stage: { name: "intake", status: "done", attempt: 1 }, stages: [{ name: "intake", status: "done", attempt: 1 }], gates: {}, needsHuman: { gate: "G:type", reason: "the classifier is unsure", seq: 4 } };
+
+  test("waiting at G:type, it goes on along the pinned route: the question goes, as pb answers it", () => {
+    const routed = pinnedRoute(atType, CODE_MEND_TYPE);
+    assert.equal(routed.taskType, CODE_MEND_TYPE);
+    assert.equal(routed.needsHuman, null);
+    assert.equal(Object.hasOwn(routed.gates, "G:type"), false);
+  });
+
+  test("a run past G:type, or already on its route, keeps its own", () => {
+    assert.equal(pinnedRoute({ ...atType, stages: [...atType.stages, { name: "code-refactor-scope", status: "done", attempt: 1 }] }, CODE_MEND_TYPE), null);
+    assert.equal(pinnedRoute({ ...atType, taskType: CODE_MEND_TYPE, needsHuman: null }, CODE_MEND_TYPE), null);
+    assert.equal(pinnedRoute({ ...atType, stage: { name: "intake", status: "active", attempt: 2 } }, CODE_MEND_TYPE), null);
+  });
+});
+
+describe("the Mend of a red full suite states its type", () => {
+  test("a red suite is a bug to fix: pb writes bug_fix into the task, so intake classifies nothing", () => {
+    const { text } = mendTask("T8a", 1, { head: "a".repeat(40), failing: [{ runner: "unit", exitCode: 1, failures: ["t1"] }] });
+    assert.equal(statedType(text, contract().migratedTypes), "bug_fix");
+    assert.equal(statedTypeSource(text, contract().migratedTypes), "pb");
+  });
+});
+
+const contract = () => loadStages(ROOT);
 
 describe("the light route in the stage graph", () => {
   const contract = loadStages(ROOT);

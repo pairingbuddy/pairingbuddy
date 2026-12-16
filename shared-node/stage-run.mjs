@@ -13,6 +13,7 @@ import { lensSlug, parseKey } from "./keys.mjs";
 import { acceptVerdict, lensOfPart, mergeLensReturns, pieceCoverage, subjectPiecesAt, wiredLensConfig } from "./lens-merge.mjs";
 import { TOKENS_UNIT, isFinishCommand, returnKeyOf, spentTokensOf } from "./spent-line.mjs";
 import { evidenceFor, isVoidedAttempt, maxAgentsOf, returnFileKey } from "./stages.mjs";
+import { statedType } from "./stated-type.mjs";
 import { TestRunRefused, testRows } from "./test-run.mjs";
 
 const REPORT_LISTS = ["survivors", "refuted", "gaps", "uncovered", "unrefuted"];
@@ -178,10 +179,14 @@ function evidenceProblem(entry, context) {
   return PROBLEMS[kind](name, context);
 }
 
+const CLASSIFY_EVIDENCE = "artifact:classify-task";
+
 // Everything standing between this attempt and done, so one refusal names it all.
 export function finishProblems(contract, ledger, artifactsDir, head, config, olderTests = null) {
   const context = { ledger, artifactsDir, head, config, olderTests };
-  const evidence = evidenceFor(contract, ledger.taskType, ledger.stage.name).map((entry) => evidenceProblem(entry, context));
+  // A task that states its type is classified already (stated-type.mjs): intake runs no classifier on it.
+  const settled = statedType(ledger.task, contract.migratedTypes ?? []) !== null;
+  const evidence = evidenceFor(contract, ledger.taskType, ledger.stage.name).filter((entry) => !(settled && entry === CLASSIFY_EVIDENCE)).map((entry) => evidenceProblem(entry, context));
   return [ledger.stage.runId === null ? "the stage has no recorded run" : null, ...evidence].filter((problem) => problem !== null);
 }
 
