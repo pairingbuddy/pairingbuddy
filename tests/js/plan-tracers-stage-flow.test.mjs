@@ -1,6 +1,7 @@
 // Scenario: plan-tracers-stage-flow. The stage decomposes tracers, attacks them, fixes through the course-checked loop and ends ready for G:tracers.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { runScript } from "./harness.mjs";
@@ -128,5 +129,11 @@ test("plan-tracers rolls back a fix the course checker rejects and still ends wi
 });
 
 test("plan-tracers is a registered stage with a bounded agent cap in contracts/stages.json and a built workflow file", () => {
-  throw new Error("not implemented: plan-tracers stage registered");
+  const stages = JSON.parse(readFileSync(fileURLToPath(new URL("../../contracts/stages.json", import.meta.url)), "utf8"));
+
+  const cap = stages.stageMaxAgents["plan-tracers"];
+
+  assert.ok(Number.isInteger(cap) && cap > 0, "contracts/stages.json gives plan-tracers its own agent cap");
+  assert.ok(cap < stages.maxAgents, "the plan-tracers cap is bounded below the global cap");
+  assert.ok(existsSync(STAGE), "the built workflow file workflows/plan-tracers.js exists");
 });
