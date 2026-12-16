@@ -94,6 +94,7 @@ test("plan-check-empty-plan-fails", () => {
 
   const result = pb(repo, "plan", "check", "docs/plan.md");
 
+  assert.equal(result.code, 1, "a plan with no tasks exits non-zero, so an exit-code check fails it");
   assert.deepEqual(pbJson(result.stdout), {
     ok: false,
     units: [],
