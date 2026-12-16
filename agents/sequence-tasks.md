@@ -153,6 +153,7 @@ Apply any guidance from prior agents to avoid repeating mistakes or assumptions.
    - Each task description is self-contained and ready for `/code`
    - Include a Design Decisions section at the top summarizing key decisions from earlier phases
    - Write a `## Requirements` section in the plan, drawn from `plan-requirements.json`. The `## Requirements` section holds the summary, the requirements, the constraints and the unknowns.
+   - Write a `## Architecture` section in the plan. The `## Architecture` section is drawn from `plan-architecture.json`. The `## Architecture` section holds the context, the key decisions and the affected components.
 
 ### Step 3: Human Review
 
