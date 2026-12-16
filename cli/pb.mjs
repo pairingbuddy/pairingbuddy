@@ -16,7 +16,7 @@ import { REFACTOR_CODE_ROLE, REFACTOR_TESTS_ROLE, CheckpointRefused, OwnTestFile
 import { repeatAfterPass, repeatingNode } from "../shared-node/repeat.mjs";
 import { gateFacts } from "../shared-node/gate-facts.mjs";
 import { baselineFailures, excusedByBaseline, judgedRecord, runKey } from "../shared-node/baseline.mjs";
-import { KEEP_LOCAL_LABEL, PUBLISH_LABEL, addRedoNote, recordAnswer, GO_ON_WAIT, PUBLISH_GATE, answeredGate, carriedReviewDoubt, findingGist, isHumanApproved, reviewQueuedAtTaskEnd, triageUnfixed, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, changedConfigs, deferredAtGate, finalChecksDoubt, unitQuestionDoubts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, typePassedOn, voidPublish } from "../shared-node/gates.mjs";
+import { KEEP_LOCAL_LABEL, PUBLISH_LABEL, addRedoNote, recordAnswer, GO_ON_WAIT, PUBLISH_GATE, answeredGate, carriedReviewDoubt, findingGist, isHumanApproved, reviewQueuedAtTaskEnd, triageUnfixed, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, changedConfigs, deferredAtGate, finalChecksDoubt, unitQuestionDoubts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, takeBackRedoNote, typePassedOn, voidPublish } from "../shared-node/gates.mjs";
 import { isHumanWait, recordWaitAnswer } from "../shared-node/human-waits.mjs";
 import { KINDS, LEDGER_VERSION, UNOWNED, isPublishRun, isRefreshRun, ownerAgeMs, seenRecently, LedgerRefused, LedgerShaMismatch, NoHandEdit, acceptLedger, readLedger, updateLedger, writeLedger } from "../shared-node/ledger.mjs";
 import { GitConfigRefused, baseBranch, defaultBranchOf, gitConfigPath, isBranchProtected, loadGitConfig, protectedBranches, readGitConfig, validateGitConfig } from "../shared-node/gitconf.mjs";
@@ -931,12 +931,20 @@ function humanApprove(args) {
   const [gate] = args;
   let root;
   let path;
+  let before;
+  let after;
   try {
     ({ root, path } = runLedgerPath());
-    updateLedger(path, (ledger) => approved(ledger, gate, root));
+    updateLedger(path, (ledger) => {
+      before = ledger;
+      after = approved(ledger, gate, root);
+      return after;
+    });
   } catch (e) {
     throw e instanceof Refusal ? parkedGateRefusal(root ?? pauseRoot(), gate, e) : e;
   }
+  // An approval that undid a redo takes its note back, so the next run never follows a redo the human took back.
+  takeBackRedoNote(root, before, after, gatesFor(loadStages(PLUGIN_ROOT), before.taskType));
   if (gate === PUBLISH_GATE) clearQuestionsInUnit(root);
   return { ok: true, gate, source: "human-cli" };
 }

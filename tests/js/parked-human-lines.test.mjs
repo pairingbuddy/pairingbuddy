@@ -138,9 +138,9 @@ const guidanceAt = (root) => {
 };
 const parkedRoot = (dir, id) => join(dir, ".pairingbuddy", "parked", id);
 const withoutTime = ({ timestamp: _t, ...rest }) => rest;
-const NO_NOTE = { agent: "intake", context: "redo at G:type", feedback: "The human sent intake back at G:type with no note, after attempt 1. Do not repeat that result." };
+const NO_NOTE = { agent: "intake", context: "redo at G:type of attempt 1", feedback: "The human sent intake back at G:type with no note, after attempt 1. Do not repeat that result." };
 
-// The redo paths that take no words from the human, each returning the guidance the unit it sent back reads next.
+// The redo paths that take no words from the human, each leaving the unit it sent back open, in repo.dir.
 const REDO_PATHS = {
   "the in-session answer, through the tap": () => {
     const { repo } = fixture();
@@ -148,7 +148,7 @@ const REDO_PATHS = {
     writeLedger(ledgerPath, { ...readLedger(ledgerPath), stage: { name: "intake", status: "done", runId: "r1", attempt: 1 }, needsHuman: gateQuestion("G:type") });
     runTap(repo, recordedAnswer(repo, gateQuestion("G:type").question, "redo"));
     assert.equal(readLedger(ledgerPath).stage.status, "redo");
-    return guidanceAt(repo.dir);
+    return repo;
   },
   "pb human parked <id> redo, once the unit is taken up": () => {
     const { repo } = fixture();
@@ -156,13 +156,25 @@ const REDO_PATHS = {
     assert.equal(said.code, 0, `${said.stderr}${said.stdout}`);
     assert.equal(parkedLedger(repo.dir, "002-t8c").stage.status, "redo");
     unparkRun(repo.dir, "002-t8c");
-    return guidanceAt(repo.dir);
+    return repo;
   },
 };
 
 for (const [path, sendBack] of Object.entries(REDO_PATHS)) {
   test(`a redo by ${path} leaves the note the next attempt reads`, () => {
-    assert.deepEqual(sendBack().map(withoutTime), [NO_NOTE]);
+    assert.deepEqual(guidanceAt(sendBack().dir).map(withoutTime), [NO_NOTE]);
+  });
+
+  test(`pb human approve, undoing a redo by ${path} before it restarts, takes its note back and keeps every other`, () => {
+    const repo = sendBack();
+    const path = join(repo.dir, ".pairingbuddy", "human-guidance.json");
+    const kept = { agent: "intake", timestamp: "2026-12-16T09:00:00.000Z", context: "kept", feedback: "keep me", persistent: true };
+    writeFileSync(path, JSON.stringify({ guidance: [kept, ...guidanceAt(repo.dir)] }));
+
+    const said = pb(repo, "human", "approve", "G:type");
+
+    assert.equal(said.code, 0, `${said.stderr}${said.stdout}`);
+    assert.deepEqual(guidanceAt(repo.dir), [kept]);
   });
 }
 
@@ -172,6 +184,19 @@ test("pb human parked <id> redo leaves its note on the parked unit, never in the
   pb(repo, "human", "parked", "002-t8c", "redo");
 
   assert.deepEqual(guidanceAt(repo.dir), [], "the open unit's steps would read it");
+  assert.deepEqual(guidanceAt(parkedRoot(repo.dir, "002-t8c")).map(withoutTime), [NO_NOTE]);
+});
+
+// A parked redo is undone only once its unit is open again (pb human approve above): until then the parked unit takes
+// no approve, so its note waits with it.
+test("pb human parked <id> approve after its redo is refused and leaves the parked unit's note as it is", () => {
+  const { repo } = fixture();
+  pb(repo, "human", "parked", "002-t8c", "redo");
+
+  const said = pb(repo, "human", "parked", "002-t8c", "approve");
+
+  assert.notEqual(said.code, 0, said.stdout);
+  assert.equal(parkedLedger(repo.dir, "002-t8c").stage.status, "redo");
   assert.deepEqual(guidanceAt(parkedRoot(repo.dir, "002-t8c")).map(withoutTime), [NO_NOTE]);
 });
 
