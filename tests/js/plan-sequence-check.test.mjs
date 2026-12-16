@@ -87,7 +87,18 @@ test("plan-check-bad-plan-lists-errors", () => {
 });
 
 test("plan-check-empty-plan-fails", () => {
-  assert.fail("not implemented: plan-check-empty-plan-fails");
+  const repo = makeRepo();
+  writePlan(repo, ["# Plan", "", "## Tasks", ""].join("\n"));
+  const before = gitStatus(repo);
+
+  const result = pb(repo, "plan", "check", "docs/plan.md");
+
+  assert.deepEqual(pbJson(result.stdout), {
+    ok: false,
+    units: [],
+    problems: ["the plan has no tasks"],
+  }, "a plan with no tasks fails the check with the one problem, and lists no PR groups");
+  assert.equal(gitStatus(repo), before, "the check writes nothing");
 });
 
 test("plan-check-missing-file-refused", () => {
