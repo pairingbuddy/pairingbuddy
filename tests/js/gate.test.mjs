@@ -1110,7 +1110,15 @@ test("a new-path pairingbuddy agent is denied with no run state", () =>
     assert.equal(existsSync(join(repo.dir, ".pairingbuddy")), false, "a deny opens nothing");
   }));
 
-test("an Agent call for general-purpose is allowed in the main context and from a subagent during a run", () => assert.fail("placeholder: not implemented"));
+test("an Agent call for general-purpose is allowed in the main context and from a subagent during a run", () =>
+  withRepo({ ledger: makeLedger({ stage: activeStage(CONFIG) }) }, async (repo) => {
+    const { agent_id, agent_type } = fixture("pretooluse-workflow-agent-bash.json");
+    const fromMain = agentCall(repo.dir, "general-purpose");
+    const fromSubagent = { ...agentCall(repo.dir, "general-purpose"), agent_id, agent_type };
+
+    assertAllowed(await runGate(fromMain));
+    assertAllowed(await runGate(fromSubagent));
+  }));
 
 test("an Agent call for general-purpose is allowed silently with no run state", () => assert.fail("placeholder: not implemented"));
 
