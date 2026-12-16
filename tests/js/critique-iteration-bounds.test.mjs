@@ -58,7 +58,13 @@ test("critique-stops-early-when-clean", async () => {
 });
 
 test("critique-bound-matches-lenses-config", () => {
-  assert.fail("not implemented: critique-bound-matches-lenses-config");
+  const config = JSON.parse(readFileSync(lensesPath, "utf8"));
+  const bundled = readFileSync(designPath, "utf8");
+
+  const bundledBound = Number(/^\s*"maxAttempts":\s*(\d+)/m.exec(bundled)?.[1]);
+
+  assert.equal(bundledBound, config.maxAttempts, "the design workflow bundles the same iteration bound as contracts/lenses.json");
+  assert.ok(bundled.includes("round <= LENSES.maxAttempts"), "the build and critique rounds are bounded by the lenses config, not by a separate constant");
 });
 
 test("critique-agent-count-within-bound", () => {
