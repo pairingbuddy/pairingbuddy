@@ -25,7 +25,7 @@
 const LINT_LENS = 'lint';
 
 // The most agents one fix attempt can spawn (see fixLoop): a code-mode checkpoint may run twice.
-const attemptAgents = (artifactMode, parses) => (artifactMode ? 4 : 5) + (parses ? 1 : 0);
+const attemptAgents = (artifactMode, parses, saves) => (artifactMode ? 4 : 5) + (parses ? 1 : 0) + (saves ? 1 : 0);
 const FIX_DIFF_PATH = '.pairingbuddy/run/fix.diff';
 // Survivors grouped by the lens that found them (lensOfFinding), in survivor order, as g1, g2, ...
 function fixGroupsOf(survivors) {
@@ -73,6 +73,11 @@ async function fixGroup(config, attempt, spent) {
     ...(notes.length > 0 ? ['<what_went_wrong>', asPromptData(notes), '</what_went_wrong>'] : []),
     ...(retry ? ['When mustChangeApproach is true, the fix must take an approach different from every entry in rejected_approaches.', '<retry>', asPromptData({ mustChangeApproach, rejected_approaches: rejectedApproaches }), '</retry>'] : []),
   ].join('\n');
+  // fix.save (artifact mode, optional): a CLI command that saves the artifact's file before each fix attempt, so a bad fix can be undone.
+  if (fix.save !== undefined) {
+    spent.count += 1;
+    await runCommands(config.stage, [fix.save], { item: `${group.id}-save`, round });
+  }
   spent.count += 1;
   const fixed = await pbAgent(prompt, {
     agentType,
@@ -178,7 +183,7 @@ async function fixLoop(config, survivors, budget = Infinity) {
     let blockedBefore = false;
     for (;;) {
       // An attempt spawns up to 5 agents in code mode (fix, checkpoint runner, its one re-run after a broken relay, checker, rollback runner) and 4 in artifact mode with fix.lint (fix, lint, checker, rollback); plain artifact mode spawns at most 3. Each is charged to spent when spawned.
-      if (budget - spent.count < attemptAgents(artifactMode, parses)) return stop(STEP_STOPS.agentBudget);
+      if (budget - spent.count < attemptAgents(artifactMode, parses, config.fix.save !== undefined)) return stop(STEP_STOPS.agentBudget);
       attempts += 1;
       const attempt = { group: current, fixAttempt: attempts, notes: retry ? lessons : [], retry, mustChangeApproach, rejectedApproaches, failedAttempts, lintMisses, before, artifactMode };
       const { outcome, key, artifact, verdict, approach, checked, final: kept, blocker = '', why } = await fixGroup(config, attempt, spent);
