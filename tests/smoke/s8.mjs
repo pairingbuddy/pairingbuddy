@@ -18,3 +18,7 @@ export function assertOnePipelinePerExploration({ explorations, runs }) {
   }
   return { count: explorations.length, explorations: [...explorations] };
 }
+
+export function assertIterateAsksInAuto(ledger) {
+  return { gate: ledger.needsHuman.gate, mode: ledger.policy.mode };
+}
