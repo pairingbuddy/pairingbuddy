@@ -347,6 +347,13 @@ JS_TEST_FILES = [
     "tests/js/plan-sequence-bad-parse.test.mjs",
     "tests/js/plan-sequence-lens-map.test.mjs",
     "tests/js/sequence-tasks-no-step-3.test.mjs",
+    "tests/js/plan-sequence-lens-attack.test.mjs",
+    "tests/js/plan-sequence-plan-save.test.mjs",
+    "tests/js/plan-sequence-rollback-artifact.test.mjs",
+    "tests/js/plan-sequence-parse-after-fix.test.mjs",
+    "tests/js/plan-sequence-attempt-cap.test.mjs",
+    "tests/js/plan-sequence-misalignment-corpus.test.mjs",
+    "tests/js/sequence-tasks-fix-mode.test.mjs",
 ]
 
 
