@@ -1615,9 +1615,13 @@ test("a subagent's Edit of a Requirements section in the plan is denied during a
     );
   }));
 
-test("sequence-tasks' Write of the plan outside plan-sequence is denied during a run", () => {
-  throw new Error("not implemented: during a run a Write of the plan by sequence-tasks while the current stage is not plan-sequence is denied");
-});
+test("sequence-tasks' Write of the plan outside plan-sequence is denied during a run", () =>
+  withPlanRepo((repo) => {
+    const content = PLAN_TEXT.replace("Some notes.", "Other notes.");
+    const sequenceTasks = { ...writeCall(repo.dir, PLAN, content), agent_id: "a1", agent_type: "pairingbuddy:sequence-tasks" };
+
+    return assertDeniedNamingWithoutWrite(repo, sequenceTasks, /plan-sequence/);
+  }));
 
 test("sequence-tasks' Write that ticks a plan box is denied during plan-sequence", () => {
   throw new Error("not implemented: during plan-sequence a sequence-tasks Write that changes a checkbox state is still denied by the plan checkbox rule");
