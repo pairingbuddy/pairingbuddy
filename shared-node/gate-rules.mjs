@@ -167,8 +167,10 @@ function writtenPlan({ file_path: path, content }) {
   return content;
 }
 
+const SEQUENCE_TASKS_AGENT = "pairingbuddy:sequence-tasks";
+
 const isSequenceTasksInPlanSequence = ({ agent_type: agentType }, ledger) =>
-  typeof agentType === "string" && agentType.endsWith("sequence-tasks") && ledger.stage?.name === "plan-sequence";
+  agentType === SEQUENCE_TASKS_AGENT && ledger.stage?.name === "plan-sequence";
 
 function checkPlanChange({ root, ledger, targets, canonicalPath, payload }, planAfter) {
   if (ledger.plan.path === "") return;
