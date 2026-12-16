@@ -102,5 +102,14 @@ test("plan-check-empty-plan-fails", () => {
 });
 
 test("plan-check-missing-file-refused", () => {
-  assert.fail("not implemented: plan-check-missing-file-refused");
+  const repo = makeRepo();
+  const before = gitStatus(repo);
+
+  const result = pb(repo, "plan", "check", "docs/missing.md");
+
+  assert.equal(result.code, 1, `a plan path that does not exist is refused (stderr: ${result.stderr})`);
+  assert.match(result.stderr, /docs\/missing\.md/, "the refusal names the missing plan");
+  assert.match(result.stderr, /cannot be read/, "the refusal says the plan cannot be read");
+  assert.equal(result.stdout.trim(), "", "no report is printed");
+  assert.equal(gitStatus(repo), before, "the check writes nothing");
 });
