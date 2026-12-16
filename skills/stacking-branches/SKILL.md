@@ -16,6 +16,8 @@ Reference material for stacking one unit's branch on another's open pull request
 ### When to stack
 
 Stack only when a unit needs the code of another unit. Declare it in the plan with `Depends on: <unit>` between the unit heading and its first task. Without that line the unit branches from the base.
+A unit lists what it adds with an `Adds: <name>, <name>` line there too; the plan check (any `pb plan next`, and `--dry-run` lists them) reports a later unit that names one of them with no `Depends on` line leading to the unit that adds it.
+A unit that opens on the base after a parked, unpublished earlier letter of its tracer (T8b after T8a) with no `Depends on` line gets a notice from `pb unit open` and `pb run open`, never a stop.
 
 ### Where a unit branches from
 

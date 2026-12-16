@@ -37,7 +37,7 @@ import { RollbackRefused, pathsOfCommit, removeCreated, rollbackCommitted, rollb
 import { normalizeApproach } from "../shared-node/mistake-check.mjs";
 import { parseFixNotes, rollbackHeading } from "../shared-node/fix-notes.mjs";
 import { StackRefused, dependencyChainOf, stackFor } from "../shared-node/stack.mjs";
-import { isHumanTitle, parsePlan, planStep, stepPastHumans, unitStates } from "../shared-node/plan.mjs";
+import { isHumanTitle, letterChainNotices, parsePlan, planStep, stepPastHumans, unitStates } from "../shared-node/plan.mjs";
 import { clearRunInputs, publishTask, stampedTask, takenTask, taskText } from "../shared-node/run-task.mjs";
 import { checkCoverage, missingChecks } from "../shared-node/check-detect.mjs";
 import { shellWord } from "../shared-node/shell-word.mjs";
@@ -343,7 +343,7 @@ function claimRun({ root, kind, taskType, task, configHash, plan = { path: "", t
 // The plan's next task as the run's task (title, blank line, body) and the plan reference the ledger keeps, with the
 // open unit read once here, before the claim.
 function planTask(plan) {
-  const { next, context } = steppedPlan(plan);
+  const { next, context, units } = steppedPlan(plan);
   if (!next) throw new Refusal(`the plan ${plan} has no task left, ${NO_RUN_OPENED}`);
   if (context.openUnit === null) {
     throw new Refusal(`a plan task runs inside a unit, and no unit is open, ${NO_RUN_OPENED}. Open one with ${pbCommand("unit open --type <type> --slug <slug>")}`);
@@ -354,8 +354,19 @@ function planTask(plan) {
     plan: { path: context.plan, title: next.title },
     // The unit.json to write when the open unit is still unnamed; null when it already carries the planned unit.
     namedUnit: context.openUnit.unit == null ? { ...context.openUnit, unit: next.unit, plan: context.plan, tracer: next.tracer } : null,
+    // The unit is named here, so this is where it starts in the plan: say when it follows an unlinked parked letter.
+    notices: context.openUnit.unit == null ? openingNotices({ next, context, units }) : [],
   };
 }
+
+// What a plan unit opening tells the human, never a stop: each parked, unpublished earlier letter of its tracer (T8a before
+// T8b) that no Depends on line leads it to (shared-node/plan.mjs letterChainNotices).
+function openingNotices({ next, context, units }) {
+  return letterChainNotices(units, next.unit, context.parked);
+}
+
+// The notices as a result field: none means no field.
+const noticesField = (notices) => (notices.length === 0 ? {} : { notices });
 
 // Reads the plan and steps it, refusing on format problems; the stop is returned for the caller to act on.
 function planStepOf(plan) {
@@ -437,7 +448,7 @@ function runOpen(args) {
   // The short pb a human's ! line names from here on.
   ensureShim(root);
   const takenIn = kind === "code" ? baseFirstAtOpen(root, gitConfig) : null;
-  return { ok: true, kind, branch: takenIn === null ? branch : currentBranch(root), runDir: dir, ...(cleared.length === 0 ? {} : { cleared }), ...(takenIn === null ? {} : { baseFirst: takenIn }) };
+  return { ok: true, kind, branch: takenIn === null ? branch : currentBranch(root), runDir: dir, ...(cleared.length === 0 ? {} : { cleared }), ...(takenIn === null ? {} : { baseFirst: takenIn }), ...noticesField(planned?.notices ?? []) };
 }
 
 // Base first (auto-route.mjs baseHold): a code run opened in a unit takes the unit's moved base in before its first stage,
@@ -5098,7 +5109,7 @@ function unitOpen(args) {
   recordHomeRepo(root);
   takePlanQuestions(root);
   const headsUp = stacked?.overCap ? { headsUp: `unit "${unit.unit}" stacks at depth ${stacked.overCap.depth}, past the cap ${stacked.overCap.cap} (pr.stack_depth), because the units below it are parked waiting for the human's approval: their pull requests open as a stack that deep` } : {};
-  return { ok: true, branch, base: parent, baseSha, ...headsUp, doctor: doctorReport(root) };
+  return { ok: true, branch, base: parent, baseSha, ...headsUp, ...noticesField(planned ? openingNotices(planned) : []), doctor: doctorReport(root) };
 }
 
 // pb unit fix: a unit on a published branch whose pull request is still open, for a fix the PR needs (its CI failed, a
