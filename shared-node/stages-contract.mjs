@@ -211,7 +211,6 @@ export default {
         }
       }
     },
-<<<<<<< HEAD
     "plan": {
       "nodes": [
         {
@@ -226,7 +225,15 @@ export default {
           "gate": null,
           "evidence": [
             "artifact:sequence-tasks"
-=======
+          ]
+        }
+      ],
+      "gates": {
+        "G:tracers": {
+          "class": "continue"
+        }
+      }
+    },
     "conflict_mend": {
       "nodes": [
         {
@@ -234,16 +241,11 @@ export default {
           "gate": "G:task-end",
           "evidence": [
             "tests:full"
->>>>>>> origin/feature/deterministic-workflows
           ]
         }
       ],
       "gates": {
-<<<<<<< HEAD
-        "G:tracers": {
-=======
         "G:task-end": {
->>>>>>> origin/feature/deterministic-workflows
           "class": "continue"
         }
       }

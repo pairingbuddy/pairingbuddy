@@ -121,7 +121,6 @@
         "G:task-end": { "class": "continue" }
       }
     },
-<<<<<<< HEAD
     "plan": {
       "nodes": [
         {
@@ -137,7 +136,8 @@
       ],
       "gates": {
         "G:tracers": { "class": "continue" }
-=======
+      }
+    },
     "conflict_mend": {
       "nodes": [
         {
@@ -148,7 +148,6 @@
       ],
       "gates": {
         "G:task-end": { "class": "continue" }
->>>>>>> origin/feature/deterministic-workflows
       }
     },
     "publish": {
