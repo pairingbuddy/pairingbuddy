@@ -5858,6 +5858,12 @@ function assertTreeRollsBack(root, record, own, ledger, key, repeated, dirty, ho
   if (stray.length) throw new Refusal(`the tree is dirty outside the fix group, so nothing was touched: ${stray.join(", ")}`);
 }
 
+// A plan-sequence artifact fix is undone by restoring the saved plan copy, so a missing copy refuses before anything moves.
+function assertSavedPlanExists(root, stage, key) {
+  if (stage !== "plan-sequence" || existsSync(savedPlanPath(root, PLAN_CONFIG_PATH))) return;
+  throw new Refusal(`no saved plan copy for ${key}: run pb plan save before the fix, so nothing was touched`);
+}
+
 // Undo a rejected fix group. Four kinds: an artifact fix, a committed fix (the ledger has a record), an uncommitted (red) one, or a repeated
 // approach, which is record-only (no git work) when none of its own paths is dirty.
 // The inputs are all read and every refusal is checked before anything moves, so a refusal or a missing checker artifact changes nothing.
@@ -5875,7 +5881,7 @@ function rollback(args) {
   const parts = parseKey(key);
   assertRollbackAllowed(key, parts, ledger, root);
   if (artifactForm && readReturn(artifactsDirOf(root), key) === null) throw new Refusal(`the fix artifact ${key} is missing, so there is nothing to set aside and nothing was touched`);
-  if (artifactForm && parts.stage === "plan-sequence" && !existsSync(savedPlanPath(root, PLAN_CONFIG_PATH))) throw new Refusal(`no saved plan copy for ${key}: run pb plan save before the fix, so nothing was touched`);
+  if (artifactForm) assertSavedPlanExists(root, parts.stage, key);
   // A recorded checkpoint means the fix was committed; otherwise it was only in the working tree (red).
   const record = artifactForm ? undefined : (ledger.checkpoints ?? []).find((c) => c.key === key);
   const repeated = artifactForm || record || unjudged ? null : repeatedApproach(root, ledger, key);
