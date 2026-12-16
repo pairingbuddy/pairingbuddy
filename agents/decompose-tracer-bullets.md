@@ -134,6 +134,8 @@ With a `<paths>` block: read what the Input section says instead of the files ab
 6. Ensure each TB is independently valuable (YAGNI — you can stop after any TB)
 7. For each TB, provide a high-level list of tasks (details will be expanded by the sequence-tasks agent)
 8. Set dependencies between TBs (which must complete before which)
+   - Write a `Depends on:` line for each TB that needs another TB's code.
+   - Write no `Depends on:` line for a TB that only follows another in order.
 
 ### Step 3: Human Review
 
