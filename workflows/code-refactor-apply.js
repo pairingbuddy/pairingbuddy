@@ -386,6 +386,22 @@ const STAGES = {
         }
       }
     },
+    "conflict_mend": {
+      "nodes": [
+        {
+          "name": "mend-safety-net",
+          "gate": "G:task-end",
+          "evidence": [
+            "tests:full"
+          ]
+        }
+      ],
+      "gates": {
+        "G:task-end": {
+          "class": "continue"
+        }
+      }
+    },
     "publish": {
       "nodes": [
         {

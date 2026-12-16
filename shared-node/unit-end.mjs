@@ -168,6 +168,22 @@ export function freshMendTask(title, merge, { open = [] } = {}) {
   return conflictMendTask(found[2], Number(found[1]), merge);
 }
 
+// The light route for a Mend whose conflict is prose only (contracts/stages.json): the resolve step every code run has for
+// marked conflicts (the session resolves them inside the run, pb commits that), then one final check, the full suite with
+// lint and no marker left, and the sign-off. pb opens a run on it; intake never picks it.
+export const LIGHT_MEND_TYPE = "conflict_mend";
+const TEXT_FILE = /\.(md|markdown|txt|rst|adoc)$/i;
+
+// Every file is prose: no build compiles it, and no test runner reads it as a test (isTestFile, from test-config.json).
+export const textOnlyConflict = (files, isTestFile = () => false) => files.length > 0 && files.every((file) => TEXT_FILE.test(file) && !isTestFile(file));
+
+// The task type a code run opens with: the light route when its task is the Mend of the merge pending now and that merge's
+// files are prose only; else null, the full route, whose intake decides the type.
+export function mendTaskType({ title, merge, isTestFile }) {
+  if (merge === null || merge === undefined || !CONFLICT_MEND_TITLE.test(String(title ?? "")) || !title.endsWith(conflictSuffix(merge))) return null;
+  return textOnlyConflict(merge.files ?? [], isTestFile) ? LIGHT_MEND_TYPE : null;
+}
+
 // The merges still marked that are open on their own: an older one whose marked files a newer one marked again was
 // replaced by it (the newer merge's Mend resolves them), as conflictMendAction names the newest.
 export const openOnTheirOwn = (merges) => merges.filter((merge, i) => !merges.slice(i + 1).some((later) => merge.files.every((file) => later.files.includes(file))));

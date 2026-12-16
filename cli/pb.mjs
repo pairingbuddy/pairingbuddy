@@ -101,7 +101,7 @@ import { headlessEnv } from "../shared-node/headless-env.mjs";
 import { changedSince, dirtyOids, ownChanges, runLeftovers, treeRecord, withWritten, writtenDuring } from "../shared-node/leftovers.mjs";
 import { putAwayAtStart } from "../shared-node/attempt-start.mjs";
 import { appendCallResult, splitCall } from "../shared-node/call-results.mjs";
-import { MEND_CONTEXT, PUBLISH_RUN_FILES, baseMoved, conflictFilesLeft, conflictMendStep, conflictsLeft, freshMendTask, freshSuiteMendTask, openOnTheirOwn, mendCommitsOf, mendResolvedUncommitted, pendingMendMerge, conflictHold, conflictMendAction, conflictMendTask, conflictNeedingTask, failedSuiteNeedingTask, mendCount, mendTask, runForBase, baselineBehindMerge } from "../shared-node/unit-end.mjs";
+import { MEND_CONTEXT, PUBLISH_RUN_FILES, baseMoved, conflictFilesLeft, conflictMendStep, conflictsLeft, freshMendTask, freshSuiteMendTask, openOnTheirOwn, LIGHT_MEND_TYPE, mendTaskType, mendCommitsOf, mendResolvedUncommitted, pendingMendMerge, conflictHold, conflictMendAction, conflictMendTask, conflictNeedingTask, failedSuiteNeedingTask, mendCount, mendTask, runForBase, baselineBehindMerge } from "../shared-node/unit-end.mjs";
 import { VERB_CLASSES, ensureShim, humanCommand, isHelpLine, matchVerb, pbCommand, shaMismatchRemedy, typedCommand } from "../shared-node/verbs.mjs";
 
 export { KINDS };
@@ -450,13 +450,13 @@ function runOpen(args) {
 
   const configHash = validatedConfigHash(root);
   if (kind === "code") assertSelectorsFor(root, readOpenUnit(root)?.type);
-  const taskType = kind === "publish" ? "publish" : null;
   // A Mend names the merge whose conflicts are open now before its text becomes the run's task.
   if (kind === "code" && !existsSync(taskDirOf(root))) freshenMendTasks(root);
   const planned = hasPlan ? planTask(planPath) : null;
   // An open run is the refusal to give, before what task.json holds: that run took it.
   if (existsSync(taskDirOf(root))) refuseRunOpen(taskDirOf(root), kind);
   const task = openTaskOf(root, kind, planned);
+  const taskType = kind === "publish" ? "publish" : kind === "code" ? lightMendTypeOf(root, task, configHash) : null;
   const fromReview = kind === "code" ? reviewBorn(root, planned) : null;
 
   const curated = kind === "code" ? curatedGuidance(root) : null;
@@ -535,6 +535,16 @@ function runEnd(args) {
   rmSync(taskDirOf(root), { recursive: true, force: true });
   if (readStateJson(taskJsonPathOf(root))?.run_id === ledger.runId) rmSync(taskJsonPathOf(root), { force: true });
   return { ok: true, ended: ledger.runId, keptCommits: kept, ...(putAway === null ? {} : { putAway: { paths: leftovers, ref: putAway.ref } }), next: `Run ${pbCommand("status --action")} and go on` };
+}
+
+// The light route (unit-end.mjs mendTaskType) when the code run's task is the Mend of the pending merge and that merge's
+// files are prose that no test runner reads as a test; null otherwise, so intake types the task.
+function lightMendTypeOf(root, task, configHash = validatedConfigHash(root)) {
+  const unit = existsSync(unitPathOf(root)) ? readOpenUnit(root) : null;
+  if (unit === null || task === null) return null;
+  const merge = pendingMendMerge(root, unit);
+  if (merge === null) return null;
+  return mendTaskType({ title: task.description, merge, isTestFile: isTestFileOf(readTestConfig(root, configHash)) });
 }
 
 // Base first (auto-route.mjs baseHold): a code run opened in a unit takes the unit's moved base in before its first stage,
@@ -3195,6 +3205,13 @@ function stageBack(args) {
     if (ledger.stop !== null) throw new Refusal(`the run has stopped: ${ledger.stop.reason}`);
     const { stages } = graphFor(contract, ledger.taskType);
     const upstream = stages[stages.indexOf(ledger.stage.name) - 1];
+    // The light route has no build to fix a red suite: its task goes on along the full route, from intake, which types it.
+    if (upstream === undefined && ledger.taskType === LIGHT_MEND_TYPE && ledger.tests?.full?.passed === false) {
+      const from = ledger.stage.name;
+      back = { from, to: "intake", problem: "the full suite failed at the light route's final check", retypedTo: null };
+      const closed = closeStage(ledger, FAILED_STATUS, unknownSpend(returnsAt(artifactsDir, ledger.stage).length));
+      return { ...closed, taskType: null, sentBack: [...(ledger.sentBack ?? []), { from, to: "intake", seq: ledger.seq + 1 }] };
+    }
     const problem = upstream === undefined ? null : handoffProblem(upstream, artifactsDir, ledger);
     if (problem === null) throw new Refusal(`what ${ledger.stage.name} was handed is usable, so there is nothing to send back`);
     const from = ledger.stage.name;
@@ -4191,7 +4208,14 @@ function freshenMendTasks(root) {
   // A plan task's body is the plan's; a unit with no plan runs its Mend with the context pb gives it (conflictMendStep).
   const body = planText === null ? null : parsePlan(planText).units.find((u) => u.unit === unit.unit)?.tasks.find(({ title }) => title === fresh.title)?.body;
   const task = { description: fresh.title, context: body ?? MEND_CONTEXT };
-  updateLedger(path, (current) => ({ ...current, task: taskText(task), ...(current.plan?.title ? { plan: { ...current.plan, title: fresh.title } } : {}) }));
+  // A run no stage has started yet takes the route of the merge it mends now (lightMendTypeOf); one under way keeps its own.
+  const unstarted = (current) => current.stage.name === "" && current.stages.length === 0;
+  const route = unstarted(ledger) ? lightMendTypeOf(root, task, ledger.configHash) : undefined;
+  updateLedger(path, (current) => ({
+    ...current, task: taskText(task),
+    ...(current.plan?.title ? { plan: { ...current.plan, title: fresh.title } } : {}),
+    ...(route !== undefined && unstarted(current) ? { taskType: route } : {}),
+  }));
   if (readStateJson(taskJsonPathOf(root))?.run_id === ledger.runId) writeJsonAtomic(taskJsonPathOf(root), stampedTask(task, ledger.runId));
 }
 
