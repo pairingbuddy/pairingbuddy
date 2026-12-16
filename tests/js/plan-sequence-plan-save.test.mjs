@@ -1,8 +1,11 @@
 // Scenario: plan-sequence-plan-md-saved-before-fix. The CLI saves the plan MD before each fix attempt so a bad fix can be undone.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { makeRepo, pb } from "./cli-repo-fixture.mjs";
 import { runScript } from "./harness.mjs";
 import { buildKey, fixAttemptRound } from "../../shared-node/keys.mjs";
 
@@ -48,8 +51,28 @@ test("plan-sequence-saves-plan-before-each-fix", async () => {
   assert.ok(retrySave > rollbackAt, "the retry's save runs after the rollback that restored the plan");
 });
 
+// Every file in the repo outside .git, by relative path, with its bytes.
+const filesOf = (dir) => new Map(readdirSync(dir, { recursive: true })
+  .filter((name) => !name.split("/").includes(".git") && statSync(join(dir, name)).isFile())
+  .map((name) => [name, readFileSync(join(dir, name))]));
+
 test("plan-save-copies-plan-md-byte-for-byte", () => {
-  assert.fail("not implemented: the CLI save verb stores a copy at the config output_path whose bytes equal the original, including trailing whitespace, CRLF line endings and non-ASCII text");
+  const repo = makeRepo();
+  const planPath = "docs/plan.md";
+  const planBytes = Buffer.from("# Plan  \r\n\r\n- [ ] Task 1: caf\u00e9 \u2014 na\u00efve \u65e5\u672c\u8a9e\r\n\t\n   \n", "utf8");
+  mkdirSync(join(repo.dir, "docs"), { recursive: true });
+  writeFileSync(join(repo.dir, planPath), planBytes);
+  mkdirSync(join(repo.dir, ".pairingbuddy", "plan"), { recursive: true });
+  writeFileSync(join(repo.dir, ".pairingbuddy", "plan", "plan-config.json"), JSON.stringify({ output_path: planPath }));
+  const before = filesOf(repo.dir);
+
+  const result = pb(repo, "plan", "save", "--config", ".pairingbuddy/plan/plan-config.json");
+
+  assert.equal(result.code, 0, `plan save exits 0: stdout ${result.stdout}, stderr ${result.stderr}`);
+  const after = filesOf(repo.dir);
+  const copies = [...after].filter(([name, bytes]) => !before.has(name) && bytes.equals(planBytes));
+  assert.equal(copies.length, 1, `exactly one new file holds the plan's exact bytes, new files: ${[...after.keys()].filter((name) => !before.has(name)).join(", ")}`);
+  assert.deepEqual(after.get(planPath), planBytes, "the plan itself is left as it was");
 });
 
 test("plan-save-refuses-missing-plan", () => {
