@@ -1,0 +1,73 @@
+// Scenarios iterate-gate-contract, one-pipeline-per-exploration, iterate-asks-under-every-policy and iterate-routes-back:
+// explorations run in parallel, each in its own domain, build and gallery pipeline; G:iterate is a decide gate that always
+// asks the human under auto and Solo policy and routes back to the stage the human names at the next attempt.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+
+// G:iterate is a decide gate: the gate is declared in contracts/stages.json, the design task type ends at design-gallery.
+test("iterate-gate-declared-decide", () => {
+  assert.fail("not implemented: contracts/stages.json declares G:iterate in the design task type's gates with class decide, and shared-node/stages-contract.mjs agrees");
+});
+
+test("iterate-gate-after-gallery", () => {
+  assert.fail("not implemented: design-gallery carries gate G:iterate, design-domain and design-build carry no gate, and the stage order stays domain, build, gallery");
+});
+
+// One pipeline per exploration: each exploration runs its own domain, build and gallery stages, told apart by exploration id.
+test("each-exploration-runs-all-three-stages", () => {
+  assert.fail("not implemented: three explorations start design-ux-explorer, design-ux-visual-builder and design-ux-gallery-generator once each, in that order, nine agents in total with none shared");
+});
+
+test("explorations-run-in-parallel", () => {
+  assert.fail("not implemented: every exploration's first stage starts before any exploration's first stage returns");
+});
+
+test("exploration-id-in-key-label-and-paths", () => {
+  assert.fail("not implemented: each exploration's agent calls carry its exploration id in pb_key, label and the paths block (exploration_name)");
+});
+
+test("one-exploration-unchanged", () => {
+  assert.fail("not implemented: with a single exploration the pipeline runs domain, build and gallery as before and returns its results");
+});
+
+// G:iterate asks the human under every policy that is not a pass for a decide gate.
+test("iterate-asks-under-auto", () => {
+  assert.fail("not implemented: under auto policy with complete evidence and no stop, the gate decision for G:iterate is to ask the human, with the reason that it is a decide gate");
+});
+
+test("iterate-asks-under-solo", () => {
+  assert.fail("not implemented: under Solo's script-set auto policy the gate decision for G:iterate is to ask the human, never to pass");
+});
+
+test("iterate-asks-when-not-auto", () => {
+  assert.fail("not implemented: with policy manual or unrecorded, G:iterate asks the human");
+});
+
+test("continue-gate-still-auto-passes", () => {
+  assert.fail("not implemented: a continue-class gate with complete evidence still passes under auto in the same run, so only G:iterate always asks");
+});
+
+// The human's answer at G:iterate routes the exploration back to the named stage, which runs again at the next attempt.
+test("route-back-to-domain", () => {
+  assert.fail("not implemented: an answer naming design-domain re-runs design-domain at attempt 2 with the same exploration id");
+});
+
+test("route-back-to-build", () => {
+  assert.fail("not implemented: an answer naming design-build re-runs design-build at attempt 2, and design-domain's attempt-1 result stands and is not re-run");
+});
+
+test("route-back-to-gallery", () => {
+  assert.fail("not implemented: an answer naming design-gallery re-runs only design-gallery at attempt 2");
+});
+
+test("route-back-new-attempt-key", () => {
+  assert.fail("not implemented: the re-run's pb_key and label carry the next attempt number, and the first attempt's return is voided and not reused");
+});
+
+test("route-back-one-exploration-only", () => {
+  assert.fail("not implemented: routing one exploration back leaves every other exploration's stages and attempts untouched");
+});
+
+test("route-back-asks-again-after-rerun", () => {
+  assert.fail("not implemented: after the routed-back stage finishes, G:iterate comes due again for that exploration and asks again");
+});

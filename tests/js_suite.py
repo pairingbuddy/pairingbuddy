@@ -164,6 +164,7 @@ JS_TEST_FILES = [
     "tests/js/ledger-safeguards.test.mjs",
     "tests/js/long-lists.test.mjs",
     "tests/js/looping-and-counts.test.mjs",
+    "tests/js/many-explorations.test.mjs",
     "tests/js/mistake-check.test.mjs",
     "tests/js/mod-test-one.test.mjs",
     "tests/js/paths-mode-no-ask.test.mjs",
