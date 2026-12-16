@@ -1,8 +1,46 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 
-test("one exploration runs design-domain then design-build then design-gallery, each starting one agent once", () => {
-  assert.fail("not implemented: stage-order-domain-build-gallery");
+import { runScript } from "./harness.mjs";
+
+// Control-flow tests for the built design stages. The agents are recording stand-ins. The bundle paths are resolved
+// lazily inside each real test, so this file loads before workflows/design-*.js exist.
+const stagePath = (name) => fileURLToPath(new URL(`../../workflows/${name}.js`, import.meta.url));
+const PLUGIN_ROOT = "/plugins/pairingbuddy";
+const TASK = { description: "design a booking app for physiotherapists" };
+const ARGS = { attempt: 1, pluginRoot: PLUGIN_ROOT, task: TASK };
+const RUNNER = "pairingbuddy:runner";
+const STAGE_ORDER = ["design-domain", "design-build", "design-gallery"];
+const STAGE_AGENTS = {
+  "design-domain": "pairingbuddy:design-ux-explorer",
+  "design-build": "pairingbuddy:design-ux-visual-builder",
+  "design-gallery": "pairingbuddy:design-ux-gallery-generator",
+};
+
+// The runner relays pb's answer; every command is answered as accepted. A design agent returns an empty schema result.
+const pbKeyOf = (opts) => opts.schema.properties.pb_key.enum[0];
+const standIn = () => async (prompt, opts) => {
+  const pb_key = pbKeyOf(opts);
+  if (opts.agentType === RUNNER) {
+    return { pb_key, cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, finished: true, committed: true }) };
+  }
+  return { pb_key, ambiguity: "", notes: "", commit_subject: "design: explore", files_changed: [] };
+};
+
+test("one exploration runs design-domain then design-build then design-gallery, each starting one agent once", async () => {
+  const agentsStarted = [];
+
+  for (const stage of STAGE_ORDER) {
+    const { calls } = await runScript(stagePath(stage), { args: ARGS, agent: standIn() });
+    agentsStarted.push(calls.filter(({ opts }) => opts.agentType !== RUNNER).map(({ opts }) => opts.agentType));
+  }
+
+  assert.deepEqual(
+    agentsStarted,
+    STAGE_ORDER.map((stage) => [STAGE_AGENTS[stage]]),
+    "design-domain, design-build and design-gallery each start their one design-ux agent once, in that order",
+  );
 });
 
 test("when design-domain has no valid result design-build and design-gallery do not start", () => {
