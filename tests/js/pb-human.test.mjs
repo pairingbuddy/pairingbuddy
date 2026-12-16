@@ -376,9 +376,21 @@ describe("pb human approve usage", () => {
     assertRefuses(repo, () => approve(repo), /usage: pb human approve <gate>/, 2);
   });
 
-  test("a second argument", () => {
+  test("words for a gate that is not asking are refused, naming the gate", () => {
     const repo = makeRepo();
-    assertRefuses(repo, () => approve(repo, G_FIRST, "extra"), /usage: pb human approve <gate>/, 2);
+    assertRefuses(repo, () => approve(repo, G_FIRST, "extra"), /G:first is not asking/);
+  });
+
+  test("words after the gate are the human's typed answer: the step goes back with them as its note", () => {
+    const { repo } = askedRepo();
+
+    const done = succeeded(approve(repo, G_FIRST, "list", "the empty case too"));
+
+    assert.equal(done.answer, "redo");
+    assert.equal(repo.ledger().needsHuman, null, "the question is answered");
+    assert.ok(repo.ledger().stages.some(({ name, status }) => name === FIRST && status === "redo"), "the stage goes back");
+    const guidance = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "human-guidance.json"), "utf8")).guidance;
+    assert.equal(guidance.at(-1).feedback, "list the empty case too");
   });
 
   test("no run here", () => {

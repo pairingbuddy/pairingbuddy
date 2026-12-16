@@ -65,6 +65,7 @@ JS_TEST_FILES = [
     "tests/js/parking-rule.test.mjs",
     "tests/js/park-unit.test.mjs",
     "tests/js/parked-answers.test.mjs",
+    "tests/js/typed-answer.test.mjs",
     "tests/js/parked-human-lines.test.mjs",
     "tests/js/runner-cut-off.test.mjs",
     "tests/js/snapshot-step.test.mjs",

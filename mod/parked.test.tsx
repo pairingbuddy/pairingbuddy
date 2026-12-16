@@ -88,6 +88,24 @@ test('/pb-questions takes typed words for a parked unit as what to rework', HEAV
   expect(runs.filter(argv => argv[0] === 'node').map(argv => argv.slice(2))).toEqual([['human', 'parked', '001-export', 'rework', 'Write JSON too']])
 })
 
+// Live, 2026-12-16: the dialog for a parked unit at G:type invited typed words, then refused them. Typed words there are a
+// redo with them as guidance, and the help line says so.
+test('/pb-questions takes typed words for a parked unit at G:type as a redo with them, and says so', HEAVY, async ($, on) => {
+  const rig = setupReplay(on)
+  const typeAsk = { gate: 'G:type', reason: 'the classifier does not report certain', question: { question: 'Is that the right type?', header: 'Task type', options: [{ label: 'approve' }, { label: 'redo' }, { label: 'stop' }] } }
+  serve(rig, { [`${PARKED}/parked.json`]: { id: '001-export', unit: 'T12a', kind: 'decision', branch: 'feat/t12a' }, [`${PARKED}/.pairingbuddy/run/task/ledger.json`]: { ...SNAPSHOT_RUNNING, needsHuman: typeAsk } })
+  const runs = recordRuns(on)
+  const typed = 'new_feature: stopping with a clear message when the Workflow tool is missing is new behaviour and needs its own test'
+  const seen = playDialogs(rig, [typed])
+  await start($)
+
+  const result: any = await $.command.run({ command: 'pb-questions', args: '' })
+
+  expect(seen[0]?.question).toMatch(/"Type something": pb classifies the task again with your words as guidance/)
+  expect(runs.filter(argv => argv[0] === 'node').map(argv => argv.slice(2))).toEqual([['human', 'parked', '001-export', 'redo', typed]])
+  expect(result?.text).toMatch(/1 parked unit answered/)
+})
+
 test('/pb-questions with only a parked unit waiting on a [HUMAN] task names it, with no unit open', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   serve(rig, { [`${PARKED}/parked.json`]: { id: '001-export', unit: 'Import', kind: 'human-task', branch: null, why: 'its first task, "[HUMAN] Pick the format", is a human task' } })

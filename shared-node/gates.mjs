@@ -10,6 +10,7 @@ import { REDO_STATUS, graphFor, isVoidedAttempt, returnFileKey, withStageStatus 
 import { buildFindingId, buildKey } from "./keys.mjs";
 import { LENS_MAP, keptIntakeReturn, lensRoundAt, readReturn, returnsAt } from "./stage-run.mjs";
 import { statedType } from "./stated-type.mjs";
+import { typedRule } from "./typed-answer.mjs";
 import { acceptVerdict, findingOutcomes, lensOfFinding } from "./lens-merge.mjs";
 import { isPassed } from "./gate-passed.mjs";
 import { flakyTestName } from "./flaky.mjs";
@@ -1233,23 +1234,21 @@ function typedText(asked, toolResponse) {
   return answer.trim();
 }
 
-// The approve, redo or stop that a finished AskUserQuestion gave the pending gate, or null. Typed words that are none of
-// the choices send the step back where redo is a choice, with the words as its note: free text never approves anything.
+// The answer a finished AskUserQuestion gave the pending question, or null. Typed words that are none of the choices are
+// the answer the one rule gives them there (typed-answer.mjs): free text never approves anything, and is never refused.
 export function gateAnswer(ledger, toolResponse) {
   const asked = pendingQuestion(ledger);
   if (!isGateQuestionCall(asked, toolResponse?.questions)) return null;
   const answer = toolResponse.answers?.[asked.question];
   if (asked.options.some(({ label }) => label === answer)) return answer;
-  return typedText(asked, toolResponse) !== null && asked.options.some(({ label }) => label === "redo") ? "redo" : null;
+  return typedAnswerOf(ledger, toolResponse) === null ? null : typedRule(ledger.needsHuman, "").answer;
 }
 
-// Typed words this question could not take, since redo is none of its choices, or null. The tap says so, so the
-// question is asked again with a listed choice and does not come back unexplained.
-export function untakenTypedAnswer(ledger, toolResponse) {
+// The words the human typed in place of a listed choice for the pending question, or null when they picked a choice,
+// wrote nothing, or answered another question.
+export function typedAnswerOf(ledger, toolResponse) {
   const asked = pendingQuestion(ledger);
-  if (!isGateQuestionCall(asked, toolResponse?.questions) || gateAnswer(ledger, toolResponse) !== null) return null;
-  const typed = typedText(asked, toolResponse);
-  return typed === null ? null : { typed, labels: asked.options.map(({ label }) => label) };
+  return isGateQuestionCall(asked, toolResponse?.questions) ? typedText(asked, toolResponse) : null;
 }
 
 // A redo sends the stage back and leaves no record, so the gate comes due again when the stage finishes.
@@ -1381,6 +1380,9 @@ export function takeBackRedoNote(root, before, after, gates) {
 }
 
 export const appendRedoFeedback = (root, ledger, gates, toolResponse) => addRedoNote(root, ledger, gates, writtenWith(toolResponse, ledger.needsHuman.question));
+
+// What the human wrote with their answer to the pending question (typed words, a choice's notes), or null.
+export const writtenFor = (ledger, toolResponse) => writtenWith(toolResponse, ledger.needsHuman.question);
 
 // A human's way past any answer: it undoes a redo that has not restarted, and the stop this gate's answer set.
 export function recordApproval(ledger, name, gates, binding = {}, answeredAt = new Date().toISOString(), source = "human-cli") {
