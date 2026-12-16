@@ -16,6 +16,16 @@ export function scenariosProblem(result, taskType) {
   return finalCheckCasesProblem(result) ?? (taskType === 'bug_fix' ? familyProblem(result) : null);
 }
 
+// Why the build must not write tests from the scenarios that stand now, or null: the scenarios stage recorded at its finish
+// which return it handed on and that return's hash, and G:scenarios passed on that. Another return standing now, or the
+// same one changed, is not what the gate passed. A ledger from before the record (record undefined) says nothing.
+export function handedOnProblem(record, key, sha256) {
+  if (record === null || record === undefined) return null;
+  if (record.key !== key) return `the scenarios the build would write tests from (${key}) are not the ones G:scenarios passed (${record.key}), so pb writes no test from them`;
+  if (record.sha256 !== sha256) return `the scenarios at ${key} changed after G:scenarios passed them, so pb writes no test from them`;
+  return null;
+}
+
 // ---------- final checks are pb's, never test cases ----------
 // pb runs the full suite and the lint and format checks itself at every task's end, and a live smoke run is a final check
 // the human runs. A test case that only says one of them passes is no test: its test would run the project's own suite

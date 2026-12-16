@@ -69,7 +69,8 @@ import { plainName, stageRun } from "../shared-node/plain-names.mjs";
 import { needsTestSelection, returnFileKey } from "../shared-node/stage-graph.mjs";
 import { LENS_MAP, buildReport, rolledBackCount, closeStage, finishProblems, handoffProblem, keptIntakeReturn, lensRecordOf, newestReturn, newestReturnMatching, perTestOf, readReportOf, readReturn, refactorSteps, returnsAt, standingScenariosKey, standingScope, unknownSpend, writeReport } from "../shared-node/stage-run.mjs";
 import { CYCLE_STEPS, SELECTOR_FIELDS, coveredBy, staleRecord } from "../shared-node/cycle-rules.mjs";
-import { familyRows } from "../shared-node/standing-scenarios.mjs";
+import { droppedCaseRowIds, familyRows } from "../shared-node/standing-scenarios.mjs";
+import { handedOnProblem } from "../shared-node/handoffs.mjs";
 import { FAILED_STATUS, REDO_STATUS, safetyNetStages, graphFor, withStageStatus, isStageActive, isStageUnstarted, isVoidedAttempt, loadStages, nextAttempt, runTypeOf, nextStage } from "../shared-node/stages.mjs";
 import { declaredRenames, splitId } from "../shared-node/test-renames.mjs";
 import { ConfigHashChanged, TestRunRefused, collectedNoTest, failingRuns, namesTest, ownFilePlan, cycleRun, failedRunsText, wholeRunnerPlan, isTestFileOf, ranNoTest, fullSuitePlans, timedOutText, hasSelector, lintNote, meetsStep, readTestConfig, selectorAdvice, passBudget, runPlan, runPlans, runRecord, selectedPlans, settledRuns, testDirectoryOf, testPlan, testRows, validatedConfigHash, maxTestSecondsOf } from "../shared-node/test-run.mjs";
@@ -1179,6 +1180,37 @@ function cutFinalCheckTests(root, path, ledger) {
   return ids;
 }
 
+// A built test whose test case the scenarios' fix dropped is no test of the task: a build that read the scenarios from
+// before their fix wrote it (live, a Mend, 2026-12-16: 8 tests built where the fixed scenarios kept 2). pb takes it off the
+// task as it does a final check, and the stage that removes cut tests takes its code out. Returns the ids it cut.
+const PB_DROPPED_CASE_CUT = "its test case is no longer in the scenarios G:scenarios passed";
+const isScenariosVersion = ({ role, item, stage }) => stage === SCENARIOS_STAGE && ((role === "enumerate-scenarios-and-test-cases" && item === null) || role === "fix");
+function cutDroppedCaseTests(root, path, ledger) {
+  const dir = artifactsDirOf(root);
+  const key = standingScenariosKey(dir, ledger);
+  if (key === null) return [];
+  const earlier = readdirSync(dir)
+    .map((file) => ({ file, parsed: returnFileKey(file) }))
+    .filter(({ file, parsed }) => parsed !== null && isScenariosVersion(parsed) && file !== `${key}.json`)
+    .map(({ file }) => readReturn(dir, file.slice(0, -".json".length)))
+    .filter((version) => version !== null);
+  const planned = plannedRows(root);
+  const cut = new Set(cutIdsOf(ledger));
+  const ids = droppedCaseRowIds(planned, readReturn(dir, key), earlier).filter((id) => !cut.has(id));
+  if (ids.length === 0) return [];
+  updateLedger(path, withTestsCut(cutEntries(ledger.tests?.perTest ?? {}, planned, ids, { reason: PB_DROPPED_CASE_CUT, by: "pb" })));
+  return ids;
+}
+
+// The tests pb takes off the task itself, before a stage that removes cut tests reads them: final checks, and tests for
+// cases the scenarios' fix dropped. Returns the ledger as it stands after.
+function cutOffTaskTests(root, path, ledger) {
+  if (ledger.stop !== null) return ledger;
+  const finalChecks = cutFinalCheckTests(root, path, ledger);
+  const current = finalChecks.length > 0 ? readLedger(path) : ledger;
+  return cutDroppedCaseTests(root, path, current).length > 0 ? readLedger(path) : current;
+}
+
 // Rebuilds a plan unit that a spike closed while the unit still had tasks to run: its ticked tasks have no record, so pb plan
 // next reads them as hand-ticked. Each such task must be a spike pb ran on the checked-out branch, kept under reports/runs,
 // with all its commits on HEAD; then run/unit.json is written again with those records, as the unit had before the close.
@@ -2110,6 +2142,29 @@ function existingTestsOfTask(root, ledger, config, base, dir = artifactsDirOf(ro
 // it only mid-way (live, T12c2 Task 131, 2026-12-16: "a direct old-path Agent call" blocked the test list). pb snapshot
 // says it to the scenarios stage, which asks again, and its stage finish refuses it.
 const SCENARIOS_STAGE = "code-scenarios";
+const SAFETY_NET_STAGE = "code-safety-net";
+
+// The scenarios the scenarios stage hands on as it finishes: the return that stands after its fix loop, and its file's
+// hash. G:scenarios passes on these, and the build writes tests from no other (handedOnProblem). Null when none stands.
+function scenariosHandedOn(artifactsDir, ledger) {
+  const key = standingScenariosKey(artifactsDir, ledger);
+  if (key === null) return null;
+  try {
+    return { key, sha256: sha256(readFileSync(join(artifactsDir, `${key}.json`))) };
+  } catch {
+    return null;
+  }
+}
+
+// What the stop says when the build would write tests from scenarios G:scenarios never passed.
+const handedOnWhy = (problem) => ({
+  why: `${plainName(TDD_STAGE)}: ${problem}`,
+  detail: "The scenarios stage recorded, as it finished, which scenarios it handed on and their hash, and G:scenarios passed on those. The build found others standing, so it stopped before writing a test from them.",
+  options: ["This is a pb bug: report it with /pb-report and wait. Do not try to fix pb from this session. pb stage fail clears the stop."],
+});
+
+// The record of what the scenarios stage handed on, from its entry, or undefined for a ledger from before the record.
+const handedOnRecord = (ledger) => ledger.stages.find(({ name }) => name === SCENARIOS_STAGE)?.handedOn;
 function olderTestsProblem(root, ledger) {
   const base = placeholdersBase({ root, ledger });
   const named = scenarioCases(root, ledger).filter(({ existing_test: said }) => typeof said?.test_file === "string" && typeof said?.test_function === "string");
@@ -3126,7 +3181,8 @@ async function stageFinish(args) {
     writeReport(reportPathOf(root), report);
     finished = { stage: name, attempt, agents: report.spend.agents };
     const retype = configRetype(artifactsDir, ledger.stage);
-    const closed = closeStage(ledger, "done", report.spend, retype === null ? {} : { retypedTo: retype });
+    const handedOn = name === SCENARIOS_STAGE ? scenariosHandedOn(artifactsDir, ledger) : null;
+    const closed = closeStage(ledger, "done", report.spend, { ...(retype === null ? {} : { retypedTo: retype }), ...(handedOn === null ? {} : { handedOn }) });
     if (retype !== null) return { ...closed, taskType: retype };
     if (!safetyNetStages(contract).includes(name)) return closed;
     return { ...closed, lenses: { ...closed.lenses, "safety-net": lensRecordOf(ledger, report) } };
@@ -3309,7 +3365,14 @@ function tddState(args) {
   if (scenarios === null) throw new Refusal("no scenarios return stands, so there is nothing to write tests from");
   const healed = ledger.stop === null ? healBuildRecords(root, path) : [];
   if (healed.length > 0) ledger = readLedger(path);
-  if (ledger.stop === null && cutFinalCheckTests(root, path, ledger).length > 0) ledger = readLedger(path);
+  // The scenarios the build writes tests from are the ones the scenarios stage handed on, which G:scenarios passed: any
+  // other is pb reading the wrong return, and no test is built from it.
+  const handedOn = handedOnProblem(handedOnRecord(ledger), scenarios, sha256(readFileSync(join(artifactsDir, `${scenarios}.json`))));
+  if (handedOn !== null) {
+    if (ledger.stop === null) updateLedger(path, (current) => ({ ...current, stop: { reason: `step-failed: ${handedOn}`, seq: current.seq + 1, code: "step-failed", ...handedOnWhy(handedOn) } }));
+    throw new Refusal(handedOn);
+  }
+  ledger = cutOffTaskTests(root, path, ledger);
   // Scenarios the tests step cannot start from send the run back to the scenarios stage (pb stage back), once.
   const problem = handoffProblem("code-scenarios", artifactsDir, ledger);
   // A cut test whose code is still in its file needs the placeholders step to take it out, so no list is carried past it.
@@ -6018,7 +6081,10 @@ function snapshot(args) {
   const atStage = ledger === null ? {} : { suiteRun: suiteRunAtStage(ledger), suiteRed: suiteRedAtStage(ledger) };
   // What the stage decides on comes before the path list, the longest part, which a runner is likeliest to cut short.
   const older = ledger !== null && ledger.stage.name === SCENARIOS_STAGE ? olderTestsProblem(root, ledger) : null;
-  return { ok: true, taskType, rolledBack: ledger === null ? 0 : rolledBackCount(ledger, ledger.stage.name), cutPresent: ledger === null ? [] : cutTestRows(root, ledger), ...suite, ...atStage, ...(older === null ? {} : { olderTests: older }), pieces, paths };
+  // The safety net removes cut tests before its review, so pb takes its own cuts first: a build that read stale scenarios
+  // left tests for cases they no longer hold.
+  const current = ledger !== null && isStageActive(ledger) && ledger.stage.name === SAFETY_NET_STAGE ? cutOffTaskTests(root, ledgerPath, ledger) : ledger;
+  return { ok: true, taskType, rolledBack: ledger === null ? 0 : rolledBackCount(ledger, ledger.stage.name), cutPresent: current === null ? [] : cutTestRows(root, current), ...suite, ...atStage, ...(older === null ? {} : { olderTests: older }), pieces, paths };
 }
 
 // The subject in pieces a reviewer reads whole, under run/subject/, replacing the last snapshot's. Returns the pieces' paths

@@ -320,6 +320,7 @@ JS_TEST_FILES = [
     "tests/js/mend-run-cli.test.mjs",
     "tests/js/mend-task-cli.test.mjs",
     "tests/js/changelog-merge.test.mjs",
+    "tests/js/stage-result.test.mjs",
     "tests/js/fresh-mend.test.mjs",
     "tests/js/light-mend.test.mjs",
     "tests/js/light-mend-cli.test.mjs",
