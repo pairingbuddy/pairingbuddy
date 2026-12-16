@@ -856,6 +856,49 @@ describe("plan-requirements-and-architecture-sections", () => {
   });
 
   test("requirements-and-architecture-sections-leave-tasks-unchanged", () => {
-    throw new Error("not implemented: the same plan with and without the ## Requirements and ## Architecture sections parses to identical units and tasks");
+    const tasksSection = [
+      "## Tasks",
+      "",
+      "### Tracer 1: Real work",
+      "",
+      "#### PR: Parser",
+      "",
+      "- [ ] **Task 1: Parse**",
+      "",
+      "  Parse the plan.",
+      "",
+      "- [x] **Task 2: Done**",
+      "",
+      "#### PR: Verb",
+      "",
+      "Depends on: Parser",
+      "",
+      "- [ ] **Task 3: Verb**",
+      "",
+    ];
+    const sections = [
+      "## Requirements",
+      "",
+      "### R1: Keep the plan",
+      "",
+      "- [ ] **Requirement box**",
+      "",
+      "## Architecture",
+      "",
+      "### D1: Parse by heading",
+      "",
+      "- [ ] **Architecture box**",
+      "",
+    ];
+    const without = ["# Plan", "", ...tasksSection].join("\n");
+    const withSections = ["# Plan", "", ...sections, ...tasksSection].join("\n");
+
+    const plain = parsePlan(without);
+    const sectioned = parsePlan(withSections);
+
+    const withoutPosition = ({ units }) => units.map(({ headingLine, ...rest }) => rest);
+    assert.deepEqual(withoutPosition(sectioned), withoutPosition(plain), "the units and their tasks are identical with and without the two sections");
+    assert.deepEqual(sectioned.next, plain.next, "the next task is the same with and without the two sections");
+    assert.deepEqual(sectioned.problems, plain.problems, "the two sections add no format problems");
   });
 });
