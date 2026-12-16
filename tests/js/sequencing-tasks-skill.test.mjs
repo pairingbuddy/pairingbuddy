@@ -31,5 +31,5 @@ test("sequence-tasks-agent-writes-a-type-line-and-asks-when-unsure", () => {
   const text = agentText();
 
   sentencesSaying("the agent writes a `Type:` line in every task", text, /every task/i, /`Type: <type>`/);
-  sentencesSaying("an unclear type is asked at the human review", text, /unclear/i, /type/i, /Human Review/);
+  sentencesSaying("an unclear type goes to the ambiguity field", text, /unclear/i, /type/i, /`ambiguity`/);
 });

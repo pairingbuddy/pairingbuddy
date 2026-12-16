@@ -144,7 +144,7 @@ Apply any guidance from prior agents to avoid repeating mistakes or assumptions.
    b. Break the TB goal into individual tasks, each suitable for one `/code` session
    c. Order tasks for natural TDD progression (structure first, then behavior, then edge cases)
    d. Write rich task descriptions for each: goal, what to build, acceptance criteria, architecture doc links, files likely involved
-   e. Give every task except a `[HUMAN]` task a `Type: <type>` line, one of `new_feature`, `bug_fix`, `refactoring`, `config_change` or `spike` (`config_change` only for configuration or CI files with no code or test work). When a task's type is unclear, write the most likely type and leave it for the human to correct at the plan's Human Review gate: the run takes this line as the task's type and never asks it again.
+   e. Give every task except a `[HUMAN]` task a `Type: <type>` line, one of `new_feature`, `bug_fix`, `refactoring`, `config_change` or `spike` (`config_change` only for configuration or CI files with no code or test work). When a task's type is unclear, write the most likely type and put the question in `ambiguity`: the run takes this line as the task's type and never asks it again.
    f. Append a verification task describing what "working end-to-end" means for this TB
 3. Number tasks sequentially across all TBs (Task 1, Task 2, ... not resetting per TB)
 4. Write the complete plan as a markdown document to the path specified in `plan_config.output_path`:
@@ -154,6 +154,8 @@ Apply any guidance from prior agents to avoid repeating mistakes or assumptions.
    - Include a Design Decisions section at the top summarizing key decisions from earlier phases
 
 ### Step 3: Output
+
+With a `<paths>` block in the prompt, read only what the paths name, write the plan, and return the result as StructuredOutput with `pb_key` copied exactly from the prompt, plus `ambiguity` and `notes`. No human is reachable from the stage, so ask nothing: put any open question in `ambiguity`.
 
 **MANDATORY: You MUST write to ALL output files listed in the Output section before completing.**
 
