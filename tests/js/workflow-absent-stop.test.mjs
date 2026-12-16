@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const CODING_SKILL = `${ROOT}skills/coding/SKILL.md`;
 const PLANNING_SKILL = `${ROOT}skills/planning/SKILL.md`;
+const DESIGNING_UX_SKILL = `${ROOT}skills/designing-ux/SKILL.md`;
 // One rule line: when the Workflow tool is absent, stop and tell the human it is required.
 // The rule is one sentence in this order: the condition, then stop, then tell the human, then the tool is required.
 const ABSENT_WORKFLOW_STOP = /If the Workflow tool is absent, stop and tell the human\b[^\n.]*\bthe Workflow tool is required\b/;
@@ -28,6 +29,6 @@ describe("workflow-tool-absent", () => {
   });
 
   test("designing-ux-absent-workflow-stops", () => {
-    assert.fail("not implemented: designing-ux skill or design-ux command stops with a message naming the Workflow tool when it is absent");
+    assertStopsWhenWorkflowAbsent(DESIGNING_UX_SKILL);
   });
 });
