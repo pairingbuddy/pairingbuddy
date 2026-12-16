@@ -20,7 +20,22 @@ test("s8-one-pipeline-per-exploration-accepted", () => {
 });
 
 test("s8-rejects-missing-or-repeated-stage", () => {
-  assert.fail("not implemented: s8-rejects-missing-or-repeated-stage");
+  const explorations = ["calm", "bold"];
+  const skipped = [...stageRuns("calm"), { exploration: "bold", stage: "design-domain" }, { exploration: "bold", stage: "design-build" }];
+  const repeated = [...stageRuns("calm"), ...stageRuns("bold"), { exploration: "bold", stage: "design-build" }];
+
+  assert.equal(typeof s8.assertOnePipelinePerExploration, "function", "tests/smoke/s8.mjs exports assertOnePipelinePerExploration");
+
+  assert.throws(
+    () => s8.assertOnePipelinePerExploration({ explorations, runs: skipped }),
+    /bold.*design-gallery|design-gallery.*bold/s,
+    "an exploration that skipped a stage fails the check, naming the exploration and the stage",
+  );
+  assert.throws(
+    () => s8.assertOnePipelinePerExploration({ explorations, runs: repeated }),
+    /bold.*design-build|design-build.*bold/s,
+    "an exploration that ran a stage twice fails the check, naming the exploration and the stage",
+  );
 });
 
 test("s8-rejects-shared-pipeline", () => {
