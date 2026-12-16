@@ -166,7 +166,7 @@ describe("the rework task an answer adds", () => {
     assert.equal(text.split("\n")[0], `- [ ] **${title}**`);
     assert.match(text, /\*\*The question \(from Task 1: one\):\*\* Should every PR be a draft x+\?/);
     assert.match(text, /\*\*The human's answer:\*\* Yes, always\./);
-    assert.match(text, /\*\*Acceptance criteria:\*\*\n  - The work already done follows the answer\.\n  - The full suite passes\./);
+    assert.match(text, /\*\*Acceptance criteria:\*\*\n  - The work already done follows the answer\.\n  - The full suite, lint and format pass: a final check pb runs itself/);
   });
 });
 
