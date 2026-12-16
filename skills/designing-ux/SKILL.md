@@ -96,6 +96,8 @@ Ask these in the main context with AskUserQuestion, before any exploration start
 - What should it feel like?
 - Are there example sites or references to look at?
 
+Ask them before the design-domain stage starts. Pass the answers to the design-domain stage as the exploration direction.
+
 ## Overview
 
 Creates, iterates, and manages production-ready design systems. Generates three-tiered token architecture (brand, alias, mapped), interactive HTML visualization, and Tailwind CSS configuration.
