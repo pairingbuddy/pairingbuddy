@@ -67,6 +67,26 @@ test("critique-bound-matches-lenses-config", () => {
   assert.ok(bundled.includes("round <= LENSES.maxAttempts"), "the build and critique rounds are bounded by the lenses config, not by a separate constant");
 });
 
-test("critique-agent-count-within-bound", () => {
-  assert.fail("not implemented: critique-agent-count-within-bound");
+test("critique-agent-count-within-bound", async () => {
+  const bound = JSON.parse(readFileSync(lensesPath, "utf8")).maxAttempts;
+  const explorations = [{ name: "calm" }, { name: "bold" }];
+  const finding = { rule: "R1", severity: "high", kind: "fix-here", claim: "the empty state hides the next step", where: "preview.html:1" };
+  const alwaysFinds = async (prompt, opts) => {
+    const pb_key = pbKeyOf(opts);
+    if (opts.agentType === RUNNER) return { pb_key, cli_exit_code: 0, cli_output: FINISH_REPLY, pb_ran: 1, pb_docs: [JSON.parse(FINISH_REPLY)] };
+    if (opts.agentType === LENS) return { pb_key, findings: [finding], limits: [] };
+    return { pb_key, ambiguity: "", notes: "", commit_subject: "design", files_changed: [] };
+  };
+
+  const { calls } = await runScript(designPath, {
+    args: { attempt: 1, pluginRoot: PLUGIN_ROOT, task: { description: "one look for the dashboard" }, explorations },
+    agent: alwaysFinds,
+  });
+
+  const lensCalls = calls.filter(({ opts }) => opts.agentType === LENS).length;
+  assert.ok(lensCalls > 0, "the critique lenses run at all");
+  assert.ok(
+    lensCalls <= LENSES_PER_ROUND * bound * explorations.length,
+    "the lens agents spawned never exceed the lens count times the bound for each exploration",
+  );
 });
