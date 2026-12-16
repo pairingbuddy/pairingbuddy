@@ -384,6 +384,8 @@ The spike workflow is for exploratory coding without TDD - answering questions, 
 
 The design UX workflow creates production-ready design systems with three-tiered token architecture (global → alias → component). It supports parallel explorations with isolated state per exploration, Playwright-based visual feedback, and web-hostable output.
 
+In the design workflow (`workflows-src/stages/design-ux.mjs`, declared in `contracts/stages.json`), each exploration runs its own pipeline of three stages (`design-domain`, `design-build`, `design-gallery`), and the explorations run in parallel. Taste stays with the human: `G:iterate`, after `design-gallery`, is a `decide` gate, so it asks the human under the auto and Solo policies too. The human's answer can route back to a stage; that stage and the later ones rerun for the routed exploration only, under a new attempt key, and `G:iterate` asks again after the rerun.
+
 **Plan Flow:**
 ```
 /pairingbuddy:plan → planning orchestrator
