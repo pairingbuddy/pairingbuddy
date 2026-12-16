@@ -77,5 +77,5 @@ export function workflowDenial(toolInput, cwd) {
 // have a runner of its own.
 export function agentDenial({ subagent_type: agentType }) {
   const agent = pluginName(agentType);
-  return loadStages(PLUGIN_ROOT).newPathAgents.includes(agent) ? agentNeedsRun(agent) : null;
+  return agent === undefined ? null : agentNeedsRun(agent);
 }
