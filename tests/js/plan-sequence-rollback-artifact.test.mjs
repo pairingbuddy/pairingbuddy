@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { runScript } from "./harness.mjs";
@@ -16,13 +16,13 @@ const CONFIG_PATH = ".pairingbuddy/plan/plan-config.json";
 const keyOf = (role, stage = STAGE) => buildKey({ stage, role, item: "g1", round: fixAttemptRound(1), attempt: ATTEMPT });
 
 // A plan-sequence repo with the plan MD written, a fix and a course-checker artifact in place, and the plan saved before the fix.
-function arrangeSavedPlan(planBytes, stage = STAGE, { save = true, checker = true } = {}) {
+function arrangeSavedPlan(planBytes, stage = STAGE, { save = true, checker = true, planPath = PLAN_PATH } = {}) {
   const repo = makeRepo({ ledger: { stage: { name: stage, status: "active", runId: "wf_1", attempt: ATTEMPT, startedAt: null } } });
-  mkdirSync(join(repo.dir, "docs"), { recursive: true });
-  writeFileSync(join(repo.dir, ".git", "info", "exclude"), `${PLAN_PATH}\n`, { flag: "a" });
-  writeFileSync(join(repo.dir, PLAN_PATH), planBytes);
+  mkdirSync(dirname(join(repo.dir, planPath)), { recursive: true });
+  writeFileSync(join(repo.dir, ".git", "info", "exclude"), `${planPath}\n`, { flag: "a" });
+  writeFileSync(join(repo.dir, planPath), planBytes);
   mkdirSync(join(repo.dir, ".pairingbuddy", "plan"), { recursive: true });
-  writeFileSync(join(repo.dir, CONFIG_PATH), JSON.stringify({ output_path: PLAN_PATH }));
+  writeFileSync(join(repo.dir, CONFIG_PATH), JSON.stringify({ output_path: planPath }));
   const fixKey = keyOf("fix", stage);
   const checkerKey = keyOf("course-checker", stage);
   const artifacts = join(repo.dir, ".pairingbuddy", "run", "task", "artifacts");
@@ -181,5 +181,18 @@ test("rollback-artifact-unjudged-counts-toward-the-cap-in-pb", () => {
 });
 
 test("rollback-restores-plan-at-non-default-output-path", () => {
-  assert.fail("placeholder: not implemented");
+  const customPath = "planning/out/my-plan.md";
+  const originalBytes = Buffer.from("# Plan  \r\n\r\n- [ ] Task 1: café — the saved plan\r\n", "utf8");
+  const { repo, fixKey, artifacts } = arrangeSavedPlan(originalBytes, STAGE, { planPath: customPath });
+  writeFileSync(join(repo.dir, customPath), "# Plan\n\n- [ ] Task 2: the fix's rewrite\n");
+  const decoy = "# Decoy\n\n- [ ] Task 9: not the plan\n";
+  mkdirSync(join(repo.dir, "docs"), { recursive: true });
+  writeFileSync(join(repo.dir, PLAN_PATH), decoy);
+
+  const result = pb(repo, "rollback", "--artifact", "--from", fixKey);
+
+  assert.equal(result.code, 0, `rollback exits 0: stdout ${result.stdout}, stderr ${result.stderr}`);
+  assert.deepEqual(readFileSync(join(repo.dir, customPath)), originalBytes, "the plan at output_path holds the exact bytes it had before the fix attempt");
+  assert.equal(readFileSync(join(repo.dir, PLAN_PATH), "utf8"), decoy, "the decoy at docs/plan.md is left as it was");
+  assert.equal(existsSync(join(artifacts, `${fixKey}.json`)), false, "the fix artifact is set aside");
 });
