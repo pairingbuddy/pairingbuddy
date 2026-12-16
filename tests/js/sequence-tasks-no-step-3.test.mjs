@@ -29,7 +29,30 @@ test("sequence-tasks-md-keeps-step-1-step-2-and-output", () => {
 });
 
 test("sequence-tasks-config-no-step-3", () => {
-  assert.fail("not implemented: sequence-tasks-config-no-step-3");
+  const config = readFileSync(new URL("../../contracts/agent-config.yaml", import.meta.url), "utf8");
+  const lines = config.split("\n");
+  const start = lines.findIndex((line) => line === "  sequence-tasks:");
+  assert.ok(start >= 0, "sequence-tasks is missing from agent-config.yaml");
+  const rest = lines.slice(start + 1);
+  const end = rest.findIndex((line) => /^ {2}\S/.test(line));
+  const block = (end < 0 ? rest : rest.slice(0, end)).join("\n");
+  const configHeadings = [...block.matchAll(/- heading: "([^"]+)"/g)].map((m) => m[1]);
+
+  assert.ok(configHeadings.length > 0, "no section headings found for sequence-tasks in the config");
+  assert.ok(
+    !configHeadings.some((h) => /^### Step 3: Human Review$/.test(h)),
+    `config still lists Step 3: Human Review: ${configHeadings.join(" | ")}`,
+  );
+  assert.ok(!/workflow_step3_human_review/.test(block), "config still names the Step 3 human review content");
+  for (const heading of configHeadings) {
+    assert.ok(
+      text.split("\n").includes(heading),
+      `config heading "${heading}" is not a heading of agents/sequence-tasks.md`,
+    );
+  }
+  const agentSteps = headings.filter((h) => h.startsWith("### Step "));
+  const configSteps = configHeadings.filter((h) => h.startsWith("### Step "));
+  assert.deepEqual(agentSteps, configSteps, "the agent file's step headings differ from the config");
 });
 
 test("sequence-tasks-paths-mode-ambiguity", () => {
