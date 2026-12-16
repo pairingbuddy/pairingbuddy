@@ -34,7 +34,11 @@ test("shared-verbs-no-markers", () => {
 });
 
 test("verbs-test-no-markers", () => {
-  assert.fail("not implemented: tests/js/verbs.test.mjs has no conflict marker line");
+  const sut = repoFile("tests/js/verbs.test.mjs");
+
+  const found = markerLines(sut);
+
+  assert.deepEqual(found, [], "tests/js/verbs.test.mjs still has conflict marker lines");
 });
 
 test("changelog-keeps-both-sides", () => {
