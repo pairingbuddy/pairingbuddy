@@ -131,6 +131,7 @@ JS_TEST_FILES = [
     "tests/js/pb-human-wait.test.mjs",
     "tests/js/pb-crash.test.mjs",
     "tests/js/run-summary.test.mjs",
+    "tests/js/run-task.test.mjs",
     "tests/js/stated-type.test.mjs",
     "tests/js/glance-safeguards.test.mjs",
     "tests/js/harness.test.mjs",

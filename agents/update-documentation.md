@@ -55,7 +55,8 @@ Reads from `.pairingbuddy/task.json`:
   "description": "string (task description)",
   "context": "string (additional context)",
   "requirements": ["string (requirements)"],
-  "acceptance_criteria": ["string (acceptance criteria)"]
+  "acceptance_criteria": ["string (acceptance criteria)"],
+  "run_id": "string (optional - set by pb run open: the run that took this task)"
 }
 ```
 
