@@ -1,7 +1,7 @@
 // Scenario: plan-sequence-plan-md-saved-before-fix. The CLI saves the plan MD before each fix attempt so a bad fix can be undone.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -69,5 +69,16 @@ test("plan-save-copies-plan-md-byte-for-byte", () => {
 });
 
 test("plan-save-refuses-missing-plan", () => {
-  assert.fail("not implemented: the CLI save verb refuses with a clear message and writes no copy when the plan file at output_path does not exist");
+  const repo = makeRepo();
+  const planPath = "docs/plan.md";
+  const configDir = join(repo.dir, ".pairingbuddy", "plan");
+  mkdirSync(configDir, { recursive: true });
+  writeFileSync(join(configDir, "plan-config.json"), JSON.stringify({ output_path: planPath }));
+
+  const result = pb(repo, "plan", "save", "--config", ".pairingbuddy/plan/plan-config.json");
+
+  assert.equal(result.code, 1, `plan save refuses: stdout ${result.stdout}, stderr ${result.stderr}`);
+  assert.ok(result.stderr.includes(planPath), `the refusal names the missing plan: ${result.stderr}`);
+  assert.ok(!result.stderr.includes("unexpected failure"), `the refusal is a clear message, not a crash: ${result.stderr}`);
+  assert.deepEqual(readdirSync(configDir), ["plan-config.json"], "no copy is written beside the config");
 });
