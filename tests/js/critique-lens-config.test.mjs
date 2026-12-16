@@ -22,7 +22,18 @@ test("critique-row-has-six-named-lenses", () => {
 });
 
 test("critique-lenses-all-sonnet", () => {
-  assert.fail("not implemented: critique-lenses-all-sonnet");
+  const inlined = /^const LENSES = (\{[\s\S]*?\n\});$/m.exec(DESIGN_UX_BUNDLE);
+  assert.ok(inlined, "the design-ux workflow carries the lens config it reads");
+  const row = JSON.parse(inlined[1]).rows.find((candidate) => candidate.stage === "design-build");
+  assert.ok(row, "the inlined lens config has a design-build row");
+
+  const models = row.lenses.map((lens) => lens.model);
+
+  assert.deepEqual(
+    models,
+    ["sonnet", "sonnet", "sonnet", "sonnet", "sonnet", "sonnet"],
+    "every critique lens the workflow reads runs on sonnet",
+  );
 });
 
 test("critique-row-no-refuters", () => {
