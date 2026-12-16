@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 
-import { runScript } from "./harness.mjs";
+import { blockOf, runScript } from "./harness.mjs";
 
 const STAGE = fileURLToPath(new URL("../../workflows/plan-sequence.js", import.meta.url));
 const ARGS = { attempt: 1, pluginRoot: "/plugins/pairingbuddy", task: { description: "plan a feature" } };
@@ -96,6 +96,16 @@ test("bad-parse-exhausted-set-aside-with-note", async () => {
   assert.deepEqual(analystAgentTypes(calls), [], "no lens is started for a plan that is set aside");
 });
 
-test("bad-parse-exhausted-never-stops-run", () => {
-  assert.fail("not implemented: bad-parse-exhausted-never-stops-run");
+test("bad-parse-exhausted-never-stops-run", async () => {
+  const answering = async (_prompt, { agentType }) => (agentType === "pairingbuddy:runner" ? BAD_PARSE : {});
+
+  const { result, calls } = await runScript(STAGE, { args: ARGS, agent: answering });
+
+  const runnerCommands = calls
+    .filter(({ opts }) => opts.agentType === "pairingbuddy:runner")
+    .map(({ prompt }) => blockOf(prompt, "commands"));
+  assert.ok(runnerCommands.length > 0, "the runner ran the parse check");
+  assert.ok(runnerCommands.every((commands) => !commands.includes("stage stop")), "no runner runs stage stop");
+  assert.ok(runnerCommands.every((commands) => !commands.includes("stage fail")), "no runner runs stage fail");
+  assert.equal(result.setAside, true, "the stage returned normally, setting the plan aside");
 });
