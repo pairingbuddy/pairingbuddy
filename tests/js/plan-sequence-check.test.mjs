@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { execFileSync } from "./pb-in-process.mjs";
-import { env, makeRepo, pb, writePlan } from "./cli-repo-fixture.mjs";
+import { env, ignorePlan, makeRepo, pb, writePlan } from "./cli-repo-fixture.mjs";
 import { pbJson } from "./pb-json.mjs";
 
 const GOOD_PLAN = [
@@ -105,16 +105,19 @@ test("plan-check-empty-plan-fails", () => {
 
 test("plan-check-config-parses-the-output-path", () => {
   const repo = makeRepo();
-  writePlan(repo, GOOD_PLAN);
+  writePlan(repo, BAD_PLAN);
+  mkdirSync(join(repo.dir, "planning", "out"), { recursive: true });
+  ignorePlan(repo.dir, "planning/out/my-plan.md");
+  writeFileSync(join(repo.dir, "planning", "out", "my-plan.md"), GOOD_PLAN);
   mkdirSync(join(repo.dir, ".pairingbuddy", "plan"), { recursive: true });
-  writeFileSync(join(repo.dir, ".pairingbuddy", "plan", "plan-config.json"), JSON.stringify({ plan_name: "p", output_path: "docs/plan.md" }));
+  writeFileSync(join(repo.dir, ".pairingbuddy", "plan", "plan-config.json"), JSON.stringify({ plan_name: "p", output_path: "planning/out/my-plan.md" }));
 
   const result = pb(repo, "plan", "check", "--config", ".pairingbuddy/plan/plan-config.json");
 
-  assert.equal(result.code, 0, `the plan at the config's output_path passes (stderr: ${result.stderr})`);
+  assert.equal(result.code, 0, `the plan at the config's non-default output_path passes, the decoy docs/plan.md is ignored (stderr: ${result.stderr})`);
   const report = pbJson(result.stdout);
   assert.equal(report.ok, true);
-  assert.equal(report.plan, "docs/plan.md", "the report names the plan it parsed");
+  assert.equal(report.plan, "planning/out/my-plan.md", "the report names the plan it parsed");
 });
 
 test("plan-check-missing-file-refused", () => {
