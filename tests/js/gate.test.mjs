@@ -1641,7 +1641,7 @@ test("a subagent's Write of a file other than the plan is allowed during a run",
 test("sequence-tasks' Write of the plan during plan-sequence is allowed", () =>
   withPlanRepo(
     async (repo) => {
-      const content = `## Requirements\n\n- The plan keeps its requirements.\n\n${PLAN_TEXT}`;
+      const content = PLAN_TEXT.replace("Some notes.", "Other notes.");
       const sequenceTasks = asSubagent(writeCall(repo.dir, PLAN, content), "pairingbuddy:sequence-tasks");
 
       assertAllowed(await runGate(sequenceTasks));
