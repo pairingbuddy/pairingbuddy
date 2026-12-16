@@ -70,7 +70,18 @@ test("s8-iterate-asks-in-auto", () => {
 });
 
 test("s8-rejects-iterate-auto-passed", () => {
-  assert.fail("not implemented: s8-rejects-iterate-auto-passed");
+  const ledger = {
+    policy: { mode: "auto" },
+    gates: { "G:iterate": { source: "auto" } },
+  };
+
+  assert.equal(typeof s8.assertIterateAsksInAuto, "function", "tests/smoke/s8.mjs exports assertIterateAsksInAuto");
+
+  assert.throws(
+    () => s8.assertIterateAsksInAuto(ledger),
+    /G:iterate passed without a human answer under auto/,
+    "a ledger where G:iterate passed on the auto policy, with no human answer, fails the check",
+  );
 });
 
 test("s8-no-publish-stage-accepted", () => {
