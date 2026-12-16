@@ -3,7 +3,7 @@
 // run folder moved there whole (unit.json, the run, the PR draft), and parked.json says what it waits on. Its branch stays
 // in git where it was. Nothing parked is pushed or posted. Node built-ins and git only.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { PUBLISH_GATE, appendGuidance, guidanceIn, publishApproval } from "./gates.mjs";
@@ -124,6 +124,10 @@ export function unparkRun(root, id) {
     renameSync(join(from, name), join(to, name));
   }
   if (existsSync(from)) writeFileSync(join(to, PLACE), JSON.stringify({ place: entry.place, parkedAt: entry.parkedAt }));
+  // A rename keeps the parked ledger's old write time, and the views read that time as when the run last moved: the unit
+  // taken up is the run moving now, so a switch never reads as a run nothing moved for long (shared-node/stranded.mjs).
+  const ledger = join(to, "task", "ledger.json");
+  if (existsSync(ledger)) utimesSync(ledger, new Date(), new Date());
   // The unit's own task.json, or none: whatever the root held is not this unit's.
   rmSync(taskJsonOf(root), { force: true });
   if (existsSync(taskJsonOf(parkedRootOf(root, id)))) renameSync(taskJsonOf(parkedRootOf(root, id)), taskJsonOf(root));
