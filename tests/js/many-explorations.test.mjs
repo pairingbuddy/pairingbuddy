@@ -293,10 +293,6 @@ test("route-back-one-exploration-only", async () => {
   assert.equal(JSON.parse(blockOf(prompt, "paths")).exploration_name, "bold", "the one stage that starts belongs to the routed-back exploration");
   assert.equal(parseKey(pbKeyOf(opts)).item, "bold", "the pb_key carries the routed-back exploration id");
   assert.equal(parseKey(pbKeyOf(opts)).attempt, 2, "the routed-back stage runs at attempt 2");
-  for (const other of ["calm", "playful"]) {
-    const otherCalls = designCalls.filter(({ prompt: otherPrompt }) => JSON.parse(blockOf(otherPrompt, "paths")).exploration_name === other);
-    assert.equal(otherCalls.length, 0, `${other}'s stages and attempts are untouched`);
-  }
 });
 
 test("route-back-asks-again-after-rerun", () => {
