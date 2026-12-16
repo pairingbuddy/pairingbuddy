@@ -70,7 +70,7 @@ test("pr-creation-test-file-removed", () => {
 
 test("other-solo-tests-remain", () => {
   const testsDir = fileURLToPath(new URL("..", import.meta.url));
-  const kept = ["test_solo_buddy.py", "test_solo_mode_guard.py"].map((name) => join(testsDir, name));
+  const kept = ["test_solo_buddy.py"].map((name) => join(testsDir, name));
   const scriptsDir = join(testsDir, "scripts");
 
   const missing = kept.filter((path) => !existsSync(path));

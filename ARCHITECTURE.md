@@ -152,12 +152,10 @@ pairingbuddy/
 ├── hooks/                        # Claude Code hooks
 │   ├── hooks.json               # Hook registration (SessionStart, PostToolUse)
 │   ├── session-start.mjs        # Injects using-pairingbuddy skill at session start
-│   ├── guardian.mjs             # Session drift guardian (time-based workflow reminder)
-│   └── solo-progress.mjs       # Solo mode progress tracker (async PostToolUse hook)
+│   └── guardian.mjs             # Session drift guardian (time-based workflow reminder)
 └── .pairingbuddy/                # Runtime state (gitignored)
     ├── *.json                    # TDD state files during workflow
     ├── solo-status               # Solo mode current progress (plain text, overwritten)
-    ├── solo-progress.log         # Solo mode progress history (append-only, timestamped)
     ├── hooks/                    # Hook state (injection timestamps per session)
     ├── plan/                     # Planning state (isolated from /code cleanup)
     │   ├── plan-config.json      # Persists across plans
@@ -1119,15 +1117,11 @@ Solo sessions produce `.pairingbuddy/SOLO_BUDDY_REPORT.md` incrementally — hea
 
 ### Observability
 
-Solo sessions run unattended, so real-time progress visibility is essential. Two mechanisms provide observability:
+Solo sessions run unattended, so real-time progress visibility is essential. Two mechanisms provide observability (the solo-progress hook is retired):
 
-**Stream and state tracking (primary):**
+**Stream and state tracking:**
 - `claude -p` runs with `--output-format stream-json --verbose`, and its stdout is captured to `.pairingbuddy/solo-stream.jsonl`
 - The terminal renderer reads that stream for the latest `task_progress` description and sums spend from `task_notification` usage
-
-**Progress hook (secondary, append-only log):**
-- `hooks/solo-progress.mjs` filters for Agent tool invocations and appends timestamped entries to `.pairingbuddy/solo-progress.log` for post-session analysis
-- This hook can be unreliable (PostToolUse hooks may stop firing after screen lock or VPN disruption), so the terminal display does not depend on it
 
 **Terminal renderer:**
 - `solo-buddy.sh` starts a background process that builds the display by reading source-of-truth files directly:
@@ -1142,7 +1136,7 @@ Solo sessions run unattended, so real-time progress visibility is essential. Two
 - On completion, displays final status with 100% progress bar and PR/report links
 
 **Design constraints:**
-- Terminal display is independent of the solo-progress hook — it reads source files directly via the shell renderer
+- Terminal display reads source files directly via the shell renderer
 - Guardian file write is wrapped in try/catch to never affect prompt injection reliability
 - No-op when `PAIRINGBUDDY_SOLO` is not set (zero impact on interactive sessions)
 

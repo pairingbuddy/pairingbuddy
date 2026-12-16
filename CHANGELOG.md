@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- The `hooks/solo-progress.mjs` PostToolUse hook, its registration and its `solo-progress.log` and `solo-progress-errors.log` files. The Solo renderer reads the stream and the state files, never that log. A test fails if the hook file or its registration returns.
+
 ### Added
 
 - A plan unit that uses what an earlier unit adds now has to say so. Each unit lists what it adds on an `Adds:` line (files, stages, modules), and the plan check (every `pb plan next`, `pb unit open` and `pb run open` with a plan; `pb plan next <plan> --dry-run` lists it) reports a later unit whose tasks name one of them with no `Depends on:` line leading to that unit: pb would build it on the base without that work. `sequence-tasks` and the sequencing-tasks skill write both lines, and the planning flow runs the check after the plan is written. Seen live: T8b and T8c of a plan had no `Depends on:` line, so each was built on the base without T8a, duplicating its work. When a plan unit opens on the base after a parked, unpublished earlier letter of its tracer (T8b after T8a) with no `Depends on:` line, `pb unit open` and `pb run open` answer with a `notices` entry saying so, never a stop. The rules are pure (`missingDependencyProblems`, `letterChainNotices` in `shared-node/plan.mjs`).
