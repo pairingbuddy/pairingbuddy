@@ -44,6 +44,8 @@ The orchestrator passes `{name}` (exploration name like "horizon") and `{output_
 
 ## Input
 
+With a `<paths>` block in the prompt: read only what the paths name, and return your result as StructuredOutput matching the schema the stage gives. With no `<paths>` block: use the state files below and write the output file.
+
 Reads from `.pairingbuddy/design-ux/{name}/direction.json` (optional):
 
 ```json

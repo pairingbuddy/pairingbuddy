@@ -41,6 +41,8 @@ The orchestrator passes `{output_path}` (user-specified artifact location).
 
 ## Input
 
+With a `<paths>` block in the prompt: read only what the paths name, and return your result as StructuredOutput matching the schema the stage gives. With no `<paths>` block: use the state files below and write the output file.
+
 Reads from `.pairingbuddy/design-ux/session.json`:
 
 ```json
