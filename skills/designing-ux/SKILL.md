@@ -87,6 +87,15 @@ At session start, ask user where artifacts should go. Store in session.json. All
 
 ---
 
+## Opening questions
+
+Ask these in the main context with AskUserQuestion, before any exploration starts:
+
+- Who will use it, and what is the one task they come to do?
+- What is their world: the tools or processes they use today?
+- What should it feel like?
+- Are there example sites or references to look at?
+
 ## Overview
 
 Creates, iterates, and manages production-ready design systems. Generates three-tiered token architecture (brand, alias, mapped), interactive HTML visualization, and Tailwind CSS configuration.
