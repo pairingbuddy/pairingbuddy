@@ -71,26 +71,16 @@ def test_orchestrator_has_required_sections_in_order():
 
 
 def test_sections_requiring_python_code_block():
-    """Sections with requires_python_code_block must contain a Python code block."""
+    """No skill section may demand a Python code block: orchestrators are prose only."""
     config = load_skill_config()
-    sections = config["skills"]["coding"]["sections"]
-    content = ORCHESTRATOR_SKILL.read_text()
 
-    for section in sections:
-        if section.get("requires_python_code_block"):
-            heading = section["heading"].lstrip("# ").strip()
+    flagged = []
+    for name, skill in config["skills"].items():
+        for section in skill.get("sections", []):
+            if "requires_python_code_block" in section:
+                flagged.append(f"{name}: {section['heading']}")
 
-            # Find the section and check for python code block
-            # Pattern: ## <heading> followed by ```python before next ## heading
-            pattern = rf"## {re.escape(heading)}\s*(.*?)(?=\n## |\Z)"
-            match = re.search(pattern, content, re.DOTALL)
-
-            assert match, f"Could not find section: ## {heading}"
-
-            section_content = match.group(1)
-            assert "```python" in section_content, (
-                f"Section '## {heading}' must contain a ```python code block"
-            )
+    assert not flagged, f"requires_python_code_block must be dropped from: {flagged}"
 
 
 def extract_python_code_block(content: str, section_heading: str) -> str | None:
