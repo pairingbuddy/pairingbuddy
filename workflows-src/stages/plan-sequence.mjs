@@ -38,7 +38,7 @@ const PLAN_PATH = 'docs/plan.md';
 
 const label = buildLabel({ stage, phase: null, role, item: null, round: FIRST_ROUND });
 
-const sequence = (attempt, errors) => {
+const sequence = async (attempt, errors) => {
   const key = buildKey({ stage, role, item: null, round: FIRST_ROUND, attempt });
   const lines = [
     'Sequence the tasks of the task below. The paths are your inputs.',
@@ -68,7 +68,8 @@ if (!pbOk(parse.result)) {
   ({ pbKey, result, parse } = await sequenceAndParse(RERUN_ATTEMPT, parse.result.cli_output ?? ''));
 }
 
-if (!pbOk(parse.result)) return { started: true, pbKey, label, parse };
+// The reruns still fail the parse: the plan is set aside with a note holding the last parse errors, and the run goes on.
+if (!pbOk(parse.result)) return { started: true, pbKey, label, parse, setAside: true, note: parse.result.cli_output ?? '' };
 
 // The corpus the lenses read is the plan and the planning files it came from: the stage knows them, so no snapshot is needed.
 const corpus = [PLAN_PATH, ...Object.values(paths)];

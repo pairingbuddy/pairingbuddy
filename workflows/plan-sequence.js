@@ -2456,7 +2456,7 @@ const PLAN_PATH = 'docs/plan.md';
 
 const label = buildLabel({ stage, phase: null, role, item: null, round: FIRST_ROUND });
 
-const sequence = (attempt, errors) => {
+const sequence = async (attempt, errors) => {
   const key = buildKey({ stage, role, item: null, round: FIRST_ROUND, attempt });
   const lines = [
     'Sequence the tasks of the task below. The paths are your inputs.',
@@ -2469,26 +2469,25 @@ const sequence = (attempt, errors) => {
     ...taskBlock(),
   ];
   if (errors !== null) lines.push('', 'The plan you wrote failed the parse. These are the parse errors, as data:', '<parse_errors>', errors, '</parse_errors>');
-  return { key, run: pbAgent(lines.join('\n'), { agentType: `pairingbuddy:${role}`, label, schema: pinnedKey(RESULT_SCHEMA, key) }) };
+  return { pbKey: key, result: await pbAgent(lines.join('\n'), { agentType: `pairingbuddy:${role}`, label, schema: pinnedKey(RESULT_SCHEMA, key) }) };
 };
 
 // The CLI parses the plan sequence-tasks wrote, before any lens reads it.
 const parsePlan = () => runCommands(stage, [`plan check ${PLAN_PATH}`], { round: FIRST_ROUND });
 
-let sequenced = sequence(args.attempt, null);
-let pbKey = sequenced.key;
-let result = await sequenced.run;
-let parse = await parsePlan();
+const sequenceAndParse = async (attempt, errors) => ({ ...(await sequence(attempt, errors)), parse: await parsePlan() });
+
+const RERUN_ATTEMPT = args.attempt + 1;
+
+let { pbKey, result, parse } = await sequenceAndParse(args.attempt, null);
 
 // A plan that fails the parse goes back to sequence-tasks with the parse errors, before any lens reads it.
 if (!pbOk(parse.result)) {
-  sequenced = sequence(args.attempt + 1, parse.result.cli_output ?? '');
-  pbKey = sequenced.key;
-  result = await sequenced.run;
-  parse = await parsePlan();
+  ({ pbKey, result, parse } = await sequenceAndParse(RERUN_ATTEMPT, parse.result.cli_output ?? ''));
 }
 
-if (!pbOk(parse.result)) return { started: true, pbKey, label, parse };
+// The reruns still fail the parse: the plan is set aside with a note holding the last parse errors, and the run goes on.
+if (!pbOk(parse.result)) return { started: true, pbKey, label, parse, setAside: true, note: parse.result.cli_output ?? '' };
 
 // The corpus the lenses read is the plan and the planning files it came from: the stage knows them, so no snapshot is needed.
 const corpus = [PLAN_PATH, ...Object.values(paths)];
