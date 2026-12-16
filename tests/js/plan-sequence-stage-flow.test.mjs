@@ -110,3 +110,28 @@ test("stage-fix-instruction-names-reported-plan-path", async () => {
   assert.ok(fixInstruction.includes(`Revise the plan at ${reportedPlan}`), "the fixer is told to revise the plan at the reported path");
   assert.ok(!fixInstruction.includes("docs/plan.md"), "the fixer is not pointed at docs/plan.md");
 });
+
+test("stage-rerun-with-parse-errors-avoids-default-plan-path", async () => {
+  const reportedPlan = "planning/out/my-plan.md";
+  const badReport = { ok: false, plan: reportedPlan, problems: ["the plan has no tasks"] };
+  const badParse = { cli_exit_code: 1, cli_output: JSON.stringify(badReport), pb_ran: 1, pb_docs: [badReport] };
+  const goodReport = { ok: true, plan: reportedPlan, units: [] };
+  const goodParsed = { cli_exit_code: 0, cli_output: JSON.stringify(goodReport), pb_ran: 1, pb_docs: [goodReport] };
+  let parses = 0;
+  const answering = async (prompt, { agentType }) => {
+    if (agentType === "pairingbuddy:lens") return { findings: [] };
+    if (agentType !== "pairingbuddy:runner") return {};
+    if (!prompt.includes("plan check")) return finished;
+    parses += 1;
+    return parses === 1 ? badParse : goodParsed;
+  };
+
+  const { calls } = await runScript(STAGE, { args: ARGS, agent: answering });
+
+  const sequencerCalls = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:sequence-tasks");
+  assert.equal(sequencerCalls.length, 2, "sequence-tasks runs again after the failed parse");
+  const rerun = sequencerCalls[1].prompt;
+  assert.ok(rerun.includes("the plan has no tasks"), "the rerun carries the parse errors");
+  assert.ok(rerun.includes(reportedPlan), "the rerun names the reported plan path");
+  assert.ok(!rerun.includes("docs/plan.md"), "the rerun is not pointed at docs/plan.md");
+});
