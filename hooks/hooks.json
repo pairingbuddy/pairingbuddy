@@ -95,11 +95,6 @@
           },
           {
             "type": "command",
-            "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/solo-progress.mjs",
-            "timeout": 60
-          },
-          {
-            "type": "command",
             "command": "node ${CLAUDE_PLUGIN_ROOT}/hooks/permission.mjs",
             "timeout": 60
           },

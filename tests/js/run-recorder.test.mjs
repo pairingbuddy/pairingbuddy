@@ -257,7 +257,7 @@ test("the recorder writes nothing under the repo it watches", async (t) => {
 test("the recorder ships only as test tooling: nothing a run loads reaches it", () => {
   const files = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", "cli", "hooks", "shared-node", "workflows", "workflows-src", "skills", "agents", "commands", "contracts", "scripts", ".claude-plugin"], { cwd: ROOT, encoding: "utf8" }).trim().split("\n");
 
-  const reaching = files.filter((file) => /run-recorder|tests\/smoke/.test(readFileSync(join(ROOT, file), "utf8")));
+  const reaching = files.filter((file) => existsSync(join(ROOT, file))).filter((file) => /run-recorder|tests\/smoke/.test(readFileSync(join(ROOT, file), "utf8")));
 
   assert.deepEqual(reaching, []);
 });
