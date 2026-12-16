@@ -43,8 +43,22 @@ test("one exploration runs design-domain then design-build then design-gallery, 
   );
 });
 
-test("when design-domain has no valid result design-build and design-gallery do not start", () => {
-  assert.fail("not implemented: stage-order-stops-on-failure");
+test("when design-domain has no valid result design-build and design-gallery do not start", async () => {
+  const refusal = "pb: the run stopped: design-domain returned no valid result";
+  const domainRefuses = async (prompt, opts) =>
+    opts.agentType === RUNNER ? { pb_key: pbKeyOf(opts), cli_exit_code: 1, cli_output: refusal, pb_ran: 1, pb_docs: [null] } : standIn()(prompt, opts);
+  const agentsStarted = [];
+  const stopReasons = [];
+
+  for (const stage of STAGE_ORDER) {
+    const { calls, result } = await runScript(stagePath(stage), { args: ARGS, agent: domainRefuses });
+    agentsStarted.push(...calls.filter(({ opts }) => opts.agentType !== RUNNER).map(({ opts }) => opts.agentType));
+    stopReasons.push(result.stopReason ?? null);
+    if (result.stopReason) break;
+  }
+
+  assert.deepEqual(stopReasons, ["run-stopped"], "design-domain stops, so no later stage is run");
+  assert.deepEqual(agentsStarted, [STAGE_AGENTS["design-domain"]], "only design-ux-explorer was started: no build or gallery agent");
 });
 
 test("design-domain starts design-ux-explorer with a paths block and a schema and takes a matching result", () => {
