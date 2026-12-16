@@ -2575,7 +2575,7 @@ const snapshotRound = 1;
 const finishRound = snapshotRound + 1;
 const nonLensSpawns = 2;
 
-const architecturePath = '.pairingbuddy/plan/architecture.json';
+const architecturePath = '.pairingbuddy/plan/plan-architecture.json';
 const producerAgentType = 'pairingbuddy:solidify-architecture';
 
 const read = await snapshotOrStop(stage, ['snapshot'], { round: snapshotRound });
