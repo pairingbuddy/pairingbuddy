@@ -1,7 +1,7 @@
 // Scenario: plan-sequence-stage-flow. The plan-sequence stage runs sequence-tasks, checks the result with the CLI parse, then goes on to the lenses.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { runScript } from "./harness.mjs";
@@ -71,5 +71,11 @@ test("plan-sequence-good-parse-runs-lenses", async () => {
 });
 
 test("plan-sequence-has-built-workflow", () => {
-  assert.fail("not implemented: plan-sequence-has-built-workflow");
+  const stages = JSON.parse(readFileSync(new URL("../../contracts/stages.json", import.meta.url), "utf8"));
+
+  const names = stages.taskTypes.plan.nodes.map(({ name }) => name);
+
+  assert.ok(existsSync(STAGE), "workflows/plan-sequence.js is built");
+  assert.ok(names.includes("plan-sequence"), "plan-sequence is registered in the plan task type");
+  assert.ok(names.indexOf("plan-sequence") > names.indexOf("plan-tracers"), "plan-sequence comes after plan-tracers");
 });
