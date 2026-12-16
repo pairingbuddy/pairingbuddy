@@ -206,6 +206,15 @@ async function exists($: EngineInterface, relative: string): Promise<boolean> {
   }
 }
 
+// This session's id, or undefined when the engine does not say, which claims no session gone. Never throws.
+async function readSelf($: EngineInterface): Promise<string | undefined> {
+  try {
+    return await $.session.id()
+  } catch {
+    return undefined
+  }
+}
+
 // When a file under the root was last written, or undefined when it does not stat. Never throws.
 async function writtenMs($: EngineInterface, relative: string): Promise<number | undefined> {
   try {
@@ -234,12 +243,13 @@ async function readGateOff($: EngineInterface): Promise<unknown> {
 // Claude Code's permission prompt, while it stands, reads as the question waiting on the human (withPermissionAsk), so STATUS,
 // the band and the alert treat it as any NEEDS YOU.
 async function readInputsAndTests($: EngineInterface, spawns: Spawn[]): Promise<Inputs> {
-  const [read, legacyFile, now, gateOff, ledgerWrittenMs, shim, proposalsFile, refusal, crash, unitStall] = await Promise.all([readJson($, LEDGER) as Promise<Ledger>, readJson($, TESTS), readClock($), readGateOff($), writtenMs($, LEDGER), exists($, SHIM), readJson($, PROPOSALS), readJson($, HUMAN_WAIT), readJson($, CRASH), readJson($, UNIT_STALL)])
+  const [read, legacyFile, now, gateOff, ledgerWrittenMs, shim, proposalsFile, refusal, crash, unitStall, self] = await Promise.all([readJson($, LEDGER) as Promise<Ledger>, readJson($, TESTS), readClock($), readGateOff($), writtenMs($, LEDGER), exists($, SHIM), readJson($, PROPOSALS), readJson($, HUMAN_WAIT), readJson($, CRASH), readJson($, UNIT_STALL), readSelf($)])
   // The unit record is read only for a kept stall, which stands while the unit is where it stopped.
   const unitFile = unitStall === undefined ? undefined : await readJson($, UNIT)
   const last = spawns.at(-1)
   const stageRanHere = spawns.some(spawn => readLabel(spawn.name).stage === read?.stage?.name)
-  const seen = { now, ledgerWrittenMs, spawnAt: last?.startedAt, spawnRunning: spawns.some(spawn => !spawn.finished), shim, stageRanHere }
+  // self: this session's id, so a run it owns never reads as its session gone (shared-node/stranded.mjs, the gone rule).
+  const seen = { now, ledgerWrittenMs, spawnAt: last?.startedAt, spawnRunning: spawns.some(spawn => !spawn.finished), shim, stageRanHere, self }
   const ledger = withConfigWaits(pausedAtLastWrite(withGateOff(withStranded(withHumanWait(withStall(withCrash(withPermissionAsk(read), crash), { unitStall, unitFile }) as Ledger, { refusal }), seen), gateOff) as Ledger, ledgerWrittenMs), proposalsFile)
   const testsFile = (await readStandingReturn($, ledger, isStandingTests)) ?? legacyFile
   const standing = standingUnitStall(unitStall, unitFile) as UnitStall | undefined
