@@ -11,6 +11,7 @@ import { answeredQuestions } from "./questions.mjs";
 import { retryLater } from "./auto-route.mjs";
 import { TICK_ANSWER, parkedAnswers, parkedWait } from "./parked-view.mjs";
 import { humanCommand } from "./verbs.mjs";
+import { KNOWN_FILE } from "./config-known.mjs";
 
 export const PARKED_DIR = [".pairingbuddy", "parked"];
 const ENTRY = "parked.json";
@@ -28,7 +29,7 @@ export const parkedLedgerPath = (root, id) => join(runOf(parkedRootOf(root, id))
 export const parkedUnitPath = (root, id) => join(runOf(parkedRootOf(root, id)), "unit.json");
 
 // What stays in the root's run/ when a unit is parked: the repo's own files and the session's, not the unit's.
-const stays = (name) => [".gitignore", "home-repo.json", "config-proposals.json", "jobs", PLACE].includes(name) || name.startsWith("stop-notice-");
+const stays = (name) => [".gitignore", "home-repo.json", "config-proposals.json", KNOWN_FILE, "jobs", PLACE].includes(name) || name.startsWith("stop-notice-");
 
 const jsonOr = (path, fallback) => {
   try {

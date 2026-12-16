@@ -31,6 +31,7 @@ import { UnitRefused, newTaskRecord, newUnit, renderBranch } from "../shared-nod
 import { openedFromReview, reworkCapRefusal, reworkRefused } from "../shared-node/rework-cap.mjs";
 import { questionCounts } from "../shared-node/needs-you.mjs";
 import { QuestionRefused, addQuestions, taskTitle, answeredQuestions, handledQuestions, askedAgain, likelySettledQuestions, markLikelySettled, openQuestions, repeatCandidates } from "../shared-node/questions.mjs";
+import { recordConfigChange } from "../shared-node/config-known.mjs";
 import { SPIKE_SETUP_FILE, UnitConfigRefused, abandonRun, planQuestionsPathOf, readPlanQuestions, acceptConfigInUnit, pinGitConfigInUnit, answerQuestionInUnit, clearQuestionsInUnit, closeLikelySettledInUnit, reopenApprovedDoubts, settleQuestionInUnit, closeUnit, deferQuestionsInUnit, queueAtGate, takePlanQuestions, endRun, keepRun, KEPT_RUNS, keptAcceptedConfigHash, unitIsOpen } from "../shared-node/unit-files.mjs";
 import { OUTPUT_MAX_BUFFER } from "../shared-node/output-buffer.mjs";
 import { CHANGED_FILE, CORPUS_FILE, GIT_ENV, SUBJECT_DIFF_FILE, SUBJECT_PIECES_DIR, buildCorpus, changedArgv, namedFiles, nearestFiles, parseChanged, parseTracked, piecePath, repoRelative, cycleBaseOf, reviewBaseOf, subjectDiffArgv, subjectIndex, subjectPieces, subjectStatArgv, trackedFilesArgv } from "../shared-node/snapshot.mjs";
@@ -1436,7 +1437,10 @@ function humanConfig(args) {
   if (action === "refuse") return finishProposal(root, proposals, n, { status: "refused", at });
   const changed = proposedFile(root, proposal.file, proposal.key, proposal.new);
   const path = join(root, ".pairingbuddy", proposal.file);
+  const oldHash = existsSync(path) ? fileHash(path) : null;
   writeFileSync(path, `${JSON.stringify(changed, null, 2)}\n`);
+  // Recorded for every unit's runs, parked ones too, so none holds on the change the human made through pb.
+  if (oldHash !== null) recordConfigChange(root, { file: proposal.file, oldHash, newHash: fileHash(path), how: "applied" });
   const pinned = proposal.file === "git-config.json" ? pinGitConfig(root, fileHash(path)) : pinTestConfig(root);
   return { ...finishProposal(root, proposals, n, { status: "applied", at }), ...pinned };
 }

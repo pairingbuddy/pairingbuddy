@@ -27,6 +27,7 @@ import { settledLine } from "./needs-you.mjs";
 import { followUpAtCap, openNotes } from "./rework-cap.mjs";
 import { parsePlan } from "./plan.mjs";
 import { pendingProposals } from "./human-wait.mjs";
+import { isKnownConfig } from "./config-known.mjs";
 import { PrLintConfigRefused } from "./pr-lint.mjs";
 import { PrLintRunRefused, isRefreshSubject, prBodyPath, prLintPath, readDraftArtifact, readPrSubject, readUnit, runPrLint, sha256 } from "./pr-lint-run.mjs";
 
@@ -788,10 +789,10 @@ function retriesStop({ retries }) {
 // test-config.json counts as changed; acceptedConfigHash, a test-config hash the human accepted since, counts as unchanged.
 // git-config.json is tracked only when the unit recorded a hash; then a missing file counts as changed too.
 export function changedConfigs({ configHash, gitConfigHash, acceptedConfigHash = null }, root) {
-  const differs = (path, ...recorded) => !existsSync(path) || !recorded.includes(fileHash(path));
+  const differs = (path, file, ...recorded) => !existsSync(path) || !recorded.some((pinned) => isKnownConfig(root, file, pinned, fileHash(path)));
   return [
-    ...(differs(join(root, ".pairingbuddy", "test-config.json"), configHash, ...(acceptedConfigHash === null ? [] : [acceptedConfigHash])) ? ["test-config.json"] : []),
-    ...(gitConfigHash !== undefined && differs(gitConfigPath(root), gitConfigHash) ? ["git-config.json"] : []),
+    ...(differs(join(root, ".pairingbuddy", "test-config.json"), "test-config.json", configHash, ...(acceptedConfigHash === null ? [] : [acceptedConfigHash])) ? ["test-config.json"] : []),
+    ...(gitConfigHash !== undefined && differs(gitConfigPath(root), "git-config.json", gitConfigHash) ? ["git-config.json"] : []),
   ];
 }
 
