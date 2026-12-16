@@ -281,6 +281,20 @@ describe("what the ledger recorded must still stand", IN_PARALLEL, () => {
     ok(repo);
   });
 
+  // A test may be disabled only for a while inside the task: never for good, so no ask or step can skip a failing test.
+  test("a skip marker the task added and left in its commits is refused by where it is, and the run stays", () => {
+    const repo = makeRepo();
+    mkdirSync(join(repo.dir, "tests"), { recursive: true });
+    writeFileSync(join(repo.dir, "tests", "x.test.mjs"), "import { test } from 'node:test';\ntest.skip('opens', () => {});\n");
+    git(repo.dir, "add", "tests/x.test.mjs");
+    git(repo.dir, "commit", "-q", "-m", "skip it for now");
+    withLedger(repo, { commits: [headOf(repo)] });
+    greenAtHead(repo);
+
+    assertRefused(taskEnd(repo), /never ends a task with a test disabled: tests\/x\.test\.mjs:2 test\.skip\('opens'/);
+    assertRunKept(repo);
+  });
+
   const greenRun = (head, over = {}) => ({ stage: NET, attempt: 1, passed: true, red: false, runs: [], head, ...over });
 
   // The stage already went again once for a moved HEAD, so a second move is the human's.

@@ -241,6 +241,17 @@ export const AUTO_RETRIES = 2;
 // Whether a unit set aside for pb's own failure is taken up again on its own, not yet the human's decision.
 export const retryLater = (entry) => entry.selfFault === true && entry.goOn !== true && (entry.autoRetries ?? 0) < AUTO_RETRIES;
 
+// Whether pb takes a parked unit up again on its own because pb itself changed since the unit stopped or was set aside
+// (entry.pbBuild, the build it parked on, against build, the build now): a fix in pb may be what it waited for, so it is
+// tried once on the new build before the human is asked; parked again, it records the new build, so it is tried once. A
+// gate's question and the human's own stop are theirs whatever pb is.
+export function retryOnNewBuild(entry, ledger, build) {
+  if (entry?.kind !== "decision" || entry.goOn === true || typeof entry.pbBuild !== "string" || typeof build !== "string" || build === entry.pbBuild) return false;
+  if (ledger?.needsHuman) return false;
+  if (ledger?.stop) return ledger.stop.code !== HUMAN_STOPPED;
+  return entry.held === true || entry.selfFault === true;
+}
+
 // The loop guard's limits (shared-node/auto-loop.mjs keeps the marker). pb status --action is read more often than a turn
 // ends, so the same state named by status counts as a loop only past STATUS_LOOP_LIMIT readings in a row. A cycle between
 // states never repeats one state in a row: a state seen CYCLE_LIMIT times in the last tellings is a loop too, and so is a

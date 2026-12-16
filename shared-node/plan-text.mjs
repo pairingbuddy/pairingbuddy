@@ -62,3 +62,19 @@ export function insertTaskInUnit(text, unit, taskText) {
   while (last > start && lines[last].trim() === "") last -= 1;
   return [...lines.slice(0, last + 1), "", ...added, ...lines.slice(last + 1)].join("\n");
 }
+
+// The PR: line pb publish writes names the unit's branch too ("PR: <url> branch: <branch>"); capture 1 is the branch.
+const PR_BRANCH = /^PR:\s+\S+\s+branch:\s+(\S+)/;
+
+// The name of the plan unit whose PR: line names branch: the heading nearest above that line. Null when no PR: line
+// names it. A unit opened from its pull request (pb unit fix) knows only its branch; this is its name in the plan.
+export function unitOfBranch(text, branch) {
+  if (typeof branch !== "string" || branch === "") return null;
+  let heading = null;
+  for (const line of String(text ?? "").split("\n")) {
+    const found = HEADING.exec(line);
+    if (found) heading = headingName(found[2]);
+    else if (PR_BRANCH.exec(line.trim())?.[1] === branch && heading) return heading;
+  }
+  return null;
+}
