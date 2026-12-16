@@ -5,8 +5,6 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-const notImplemented = (name) => assert.fail(`not implemented: ${name}`);
-
 const CHANGELOG = fileURLToPath(new URL("../../CHANGELOG.md", import.meta.url));
 const changelogLines = () => readFileSync(CHANGELOG, "utf8").split(/\r?\n/);
 
@@ -47,5 +45,32 @@ test("no-end-marker", () => {
 });
 
 test("single-unreleased-section", () => {
-  notImplemented("CHANGELOG.md has exactly one [Unreleased] heading");
+  const headings = changelogLines()
+    .map((line, index) => ({ line, number: index + 1 }))
+    .filter(({ line }) => /^#{1,6}\s*\[Unreleased\]/i.test(line));
+
+  assert.equal(
+    headings.length,
+    1,
+    `CHANGELOG.md must have exactly one [Unreleased] heading, found ${headings.length} at lines: ${headings.map((h) => h.number).join(", ")}`,
+  );
+
+  const lines = changelogLines();
+  const start = headings[0].number;
+  const nextRelease = lines.findIndex((line, index) => index >= start && /^## /.test(line));
+  const unreleased = lines
+    .slice(start, nextRelease === -1 ? lines.length : nextRelease)
+    .map((line, index) => ({ line: line.trim(), number: start + index + 1 }))
+    .filter(({ line }) => line.startsWith("### "));
+  const seen = new Map();
+  for (const { line, number } of unreleased) {
+    seen.set(line, [...(seen.get(line) ?? []), number]);
+  }
+  const stacked = [...seen].filter(([, numbers]) => numbers.length > 1);
+
+  assert.deepEqual(
+    stacked,
+    [],
+    `the [Unreleased] section must merge both sides, but these subsections are stacked: ${stacked.map(([name, numbers]) => `${name} at lines ${numbers.join(", ")}`).join("; ")}`,
+  );
 });
