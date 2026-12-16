@@ -26,16 +26,19 @@ test("bad-parse-no-lens-runs", async () => {
 });
 
 test("bad-parse-sent-back-with-errors", async () => {
-  const firstKey = "plan-sequence.sequence-tasks.-.r1.a1";
   const answering = async (_prompt, { agentType }) => (agentType === "pairingbuddy:runner" ? BAD_PARSE : {});
+  const keyIn = (prompt) => /Return pb_key exactly as: (\S+)/.exec(prompt)?.[1];
+  // A block is an opening tag, the text on its own lines, and the same closing tag.
+  const blockHolding = (text) => new RegExp(`<(\\w+)>\\n[^<]*${text}[^<]*\\n</\\1>`);
 
   const { calls } = await runScript(STAGE, { args: ARGS, agent: answering });
 
-  const sequencerCalls = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:sequence-tasks");
-  assert.ok(sequencerCalls.length >= 2, "a failed parse starts sequence-tasks again");
-  const rerun = sequencerCalls[1].prompt;
-  assert.match(rerun, /<(\w+)>\n[^<]*the plan has no tasks[^<]*\n<\/\1>/, "the parse errors are carried as data in a block");
-  const rerunKey = /Return pb_key exactly as: (\S+)/.exec(rerun)?.[1];
+  const [first, rerun] = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:sequence-tasks");
+  assert.ok(rerun, "a failed parse starts sequence-tasks again");
+  assert.match(rerun.prompt, blockHolding("the plan has no tasks"), "the parse errors are carried as data in a block");
+  const firstKey = keyIn(first.prompt);
+  assert.ok(firstKey, "the first prompt carries a pb key");
+  const rerunKey = keyIn(rerun.prompt);
   assert.ok(rerunKey, "the rerun prompt carries a pb key");
   assert.notEqual(rerunKey, firstKey, "the rerun has a new pb key");
 });
