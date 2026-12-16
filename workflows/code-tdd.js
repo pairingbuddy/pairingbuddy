@@ -1107,10 +1107,8 @@ const STAGES = {
     "apply-config-change",
     "course-checker",
     "lens",
-    "refactor-code",
     "refuter",
-    "runner",
-    "update-documentation"
+    "runner"
   ],
   "gateClasses": {
     "continue": {

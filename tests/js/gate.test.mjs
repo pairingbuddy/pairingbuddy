@@ -126,7 +126,7 @@ const OUTSIDE_RUN_CALLS = [
   ["an inline script naming neither a stage nor a new-path agent", (cwd) => workflowCall(cwd, { script: "agent({agentType:'pairingbuddy:x'})" })],
   ["an inline script naming an old-path agent", (cwd) => workflowCall(cwd, { script: "agent({agentType:'pairingbuddy:classify-task'})" })],
   ["a direct old-path Agent call", (cwd) => agentCall(cwd, "pairingbuddy:classify-task")],
-  ["an Agent call for an agent both paths use", (cwd) => agentCall(cwd, "pairingbuddy:curate-guidance")],
+  ["an Agent call for an agent both paths use", (cwd) => agentCall(cwd, "pairingbuddy:update-documentation")],
   ["a project's own agent sharing a new-path agent's bare name", (cwd) => agentCall(cwd, "runner")],
   ["another plugin's agent sharing a new-path agent's name", (cwd) => agentCall(cwd, "other:runner")],
   ["an Agent call with no subagent_type", (cwd) => ({ ...agentCall(cwd, "x"), tool_input: { prompt: "p" } })],
@@ -250,7 +250,9 @@ test("the agents denied with no run come from the contract, not from code", () =
 test("the contract's list holds exactly the agents only a stage spawns", () => {
   const spawned = new Set(["code-config", "code-safety-net"].flatMap((stage) => [...readFileSync(join(ROOT, "workflows", `${stage}.js`), "utf8").matchAll(/agentType: 'pairingbuddy:([\w-]+)'/g)].map((match) => match[1])));
   const skill = readFileSync(join(ROOT, "skills", "coding", "SKILL.md"), "utf8");
-  const onlyStages = [...spawned].filter((agent) => !skill.includes(`${agent.replaceAll("-", "_")}(`) && !skill.includes(agent));
+  // The skill is prose now and no longer names these two, but the old path still calls them directly.
+  const bothPaths = new Set(["refactor-code", "update-documentation"]);
+  const onlyStages = [...spawned].filter((agent) => !bothPaths.has(agent) && !skill.includes(`${agent.replaceAll("-", "_")}(`) && !skill.includes(agent));
 
   assert.deepEqual(onlyStages.sort(), [...loadStages(ROOT).newPathAgents].sort());
 });
