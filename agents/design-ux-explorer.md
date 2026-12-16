@@ -34,7 +34,7 @@ The orchestrator passes `{name}` (exploration name like "horizon") and `{output_
 
 **State files (session management):**
 ```
-.pairingbuddy/design-ux/{name}/
+{state_dir}/{name}/
 ├── direction.json     # Input: brief, constraints, references, feedback
 ├── domain-spec.json   # Output: YOU write this (or update on re-run)
 └── critique.json      # Input: on re-run, contains domain-level feedback
@@ -44,9 +44,11 @@ The orchestrator passes `{name}` (exploration name like "horizon") and `{output_
 
 ## Input
 
-With a `<paths>` block in the prompt: read only what the paths name, and return your result as StructuredOutput matching the schema the stage gives. With no `<paths>` block: use the state files below and write the output file.
+The prompt contains:
 
-Reads from `.pairingbuddy/design-ux/{name}/direction.json` (optional):
+- a `<paths>` block: read only what the paths name, and return your result as StructuredOutput matching the schema the stage gives. `{state_dir}` below is the design state folder the paths name; read the files described below from it, and write no output file.
+
+Reads from `{state_dir}/{name}/direction.json` (optional):
 
 ```json
 {
@@ -68,7 +70,7 @@ Reads from `.pairingbuddy/design-ux/{name}/direction.json` (optional):
 }
 ```
 
-Reads from `.pairingbuddy/design-ux/{name}/domain-spec.json` (on re-run):
+Reads from `{state_dir}/{name}/domain-spec.json` (on re-run):
 
 ```json
 {
@@ -90,7 +92,7 @@ Reads from `.pairingbuddy/design-ux/{name}/domain-spec.json` (on re-run):
 }
 ```
 
-Reads from `.pairingbuddy/design-ux/{name}/critique.json` (on re-run, if exists):
+Reads from `{state_dir}/{name}/critique.json` (on re-run, if exists):
 
 ```json
 {
@@ -131,8 +133,8 @@ You are the domain investigator. Your job is to **deeply understand the user's w
 
 1. **Check for re-run:** Read existing domain-spec.json and critique.json (if exist)
 2. **If re-run:** Focus on domain-level issues from critique, refine existing spec
-3. **Read the opening answers** - The main context already asked the opening questions; start from those answers before any research
-4. **Request examples** - Ask for sites, flows, images, references
+3. **Read the opening answers** - The main context already put the opening questions to the human; start from those answers before any research
+4. **Request examples** - Take the sites, flows, images, references
 5. **View references with Playwright** - Experience them visually, don't just read URLs
 6. **Web research** - Deepen understanding based on user answers
 7. **View discovered sites with Playwright** - Competitors, domain examples
@@ -142,7 +144,7 @@ You are the domain investigator. Your job is to **deeply understand the user's w
 
 ### OPENING ANSWERS
 
-**The main context asks these opening questions before this agent starts. Work from the answers it passes in.**
+**The main context puts these opening questions to the human before this agent starts. Work from the answers it passes in.**
 
 The answers cover:
 - Who exactly will use this? (not "users" - the specific person)
@@ -252,7 +254,7 @@ The discovery loop is **always mandatory**. You cannot skip to outputs.
 ```
 
 **Key principles:**
-- ASK FIRST, then research. User context focuses your searches.
+- READ THE ANSWERS FIRST, then research. User context focuses your searches.
 - VIEW with Playwright, don't just read URLs.
 - Research DEEPENS understanding, doesn't replace user input.
 - Each research round should generate follow-up questions.
@@ -266,7 +268,7 @@ The discovery loop is **always mandatory**. You cannot skip to outputs.
 1. **Read existing domain-spec.json** - This is your current understanding
 2. **Read critique.json** - Focus on `priority_issues` with `change_level: "domain"`
 3. **Read feedback_history** - Human may have clarified domain understanding
-4. **Ask targeted questions** - About the specific domain issues identified
+4. **List targeted open questions** - About the specific domain issues identified
 5. **Refine, don't restart** - Update specific sections, preserve what works
 
 **Example domain issues from critique:**
@@ -308,7 +310,7 @@ Metaphors, vocabulary, concepts from the product's actual world - not features, 
 **2. Color World (5+ colors)**
 Natural colors from the product's physical or conceptual space.
 
-Ask: If this were a physical space, what colors belong there but nowhere else?
+Consider: If this were a physical space, what colors belong there but nowhere else?
 
 **3. Signature (one unique element)**
 Visual, structural, or interaction element that could only exist for THIS product.
@@ -334,19 +336,19 @@ Before writing output, verify:
 ### File Creation Restrictions
 
 **You may ONLY write to:**
-- `.pairingbuddy/design-ux/{name}/domain-spec.json`
+- `{state_dir}/{name}/domain-spec.json`
 
 **Do NOT:**
-- **mkdir or create directories** - The orchestrator already created `.pairingbuddy/design-ux/{name}/`
-- Create files outside `.pairingbuddy/design-ux/{name}/`
+- **mkdir or create directories** - The orchestrator already created `{state_dir}/{name}/`
+- Create files outside `{state_dir}/{name}/`
 - Write to /tmp or system directories
 - Generate design artifacts (that's the visual builder's job)
 
-**The state folder ALREADY EXISTS.** The orchestrator created `.pairingbuddy/design-ux/{name}/` before invoking you.
+**The state folder ALREADY EXISTS.** The orchestrator created `{state_dir}/{name}/` before invoking you.
 
 ## Output
 
-Writes to `.pairingbuddy/design-ux/{name}/domain-spec.json`:
+Writes to `{state_dir}/{name}/domain-spec.json`:
 
 ```json
 {

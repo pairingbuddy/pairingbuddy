@@ -11,6 +11,9 @@ const PLAIN_NAMES = {
   "pr-draft": "write the pull request",
   "code-spike-unit": "try one experiment",
   "code-spike-document": "write up the findings",
+  "design-domain": "explore the design domain",
+  "design-build": "build the design preview",
+  "design-gallery": "build the design gallery",
   // gates
   "G:type": "your OK on the task type",
   "G:scenarios": "your OK on the scenarios",

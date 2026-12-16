@@ -25,14 +25,14 @@ The orchestrator passes `{output_path}` (user-specified artifact location).
 
 **Input:**
 ```
-.pairingbuddy/design-ux/session.json                    # List of explorations
-.pairingbuddy/design-ux/{name}/config.json              # Each exploration's metadata
+{state_dir}/session.json                    # List of explorations
+{state_dir}/{name}/config.json              # Each exploration's metadata
 {output_path}/{name}/example.html                       # For screenshots
 ```
 
 **Output:**
 ```
-.pairingbuddy/design-ux/gallery-output.json             # State file
+{state_dir}/gallery-output.json             # State file
 {output_path}/index.html                                # Navigation page
 {output_path}/comparison.html                           # Side-by-side comparison
 {output_path}/robots.txt                                # Prevent indexing
@@ -41,9 +41,11 @@ The orchestrator passes `{output_path}` (user-specified artifact location).
 
 ## Input
 
-With a `<paths>` block in the prompt: read only what the paths name, and return your result as StructuredOutput matching the schema the stage gives. With no `<paths>` block: use the state files below and write the output file.
+The prompt contains:
 
-Reads from `.pairingbuddy/design-ux/session.json`:
+- a `<paths>` block: read only what the paths name, and return your result as StructuredOutput matching the schema the stage gives. `{state_dir}` below is the design state folder the paths name; read the files described below from it, and write no output file.
+
+Reads from `{state_dir}/session.json`:
 
 ```json
 {
@@ -61,7 +63,7 @@ Reads from `.pairingbuddy/design-ux/session.json`:
 }
 ```
 
-Reads from `.pairingbuddy/design-ux/{name}/config.json` for each exploration:
+Reads from `{state_dir}/{name}/config.json` for each exploration:
 
 ```json
 {
@@ -80,7 +82,7 @@ Look at files with Read. Find and search with Glob and Grep when they exist, oth
 
 ### Step 1: Read Session State
 
-1. Read `.pairingbuddy/design-ux/session.json`
+1. Read `{state_dir}/session.json`
 2. Filter explorations with status "complete"
 3. Get `output_path` from session
 
@@ -122,7 +124,7 @@ Disallow: /
 ### File Creation Restrictions
 
 **You may ONLY write to:**
-- `.pairingbuddy/design-ux/gallery-output.json`
+- `{state_dir}/gallery-output.json`
 - `{output_path}/index.html`
 - `{output_path}/comparison.html`
 - `{output_path}/robots.txt`
@@ -135,7 +137,7 @@ Disallow: /
 
 ## Output
 
-Writes to `.pairingbuddy/design-ux/gallery-output.json`:
+Writes to `{state_dir}/gallery-output.json`:
 
 ```json
 {
