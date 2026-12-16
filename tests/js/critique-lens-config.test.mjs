@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-// Placeholders for the design-build critique lens config (contracts/lenses.json).
+// Tests for the design-build critique lens config (contracts/lenses.json).
 
 const DESIGN_UX_BUNDLE = readFileSync(new URL("../../workflows/design-ux.js", import.meta.url), "utf8");
 
