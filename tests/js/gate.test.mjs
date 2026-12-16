@@ -1089,7 +1089,9 @@ test("a main-context Agent call for a pairingbuddy agent outside the contract li
   withRepo({}, (repo) =>
     assertDeniedNamingWithoutWrite(repo, agentCall(repo.dir, "pairingbuddy:lens-uncontracted"), /pairingbuddy:lens-uncontracted/)));
 
-test("an Agent call for a pairingbuddy:lens agent is still denied once every stage is done", () => assert.fail("placeholder: not implemented"));
+test("an Agent call for a pairingbuddy:lens agent is still denied once every stage is done", () =>
+  withRepo({ ledger: makeLedger(ALL_DONE) }, (repo) =>
+    assertDeniedNamingWithoutWrite(repo, agentCall(repo.dir, "pairingbuddy:lens"), /pairingbuddy:lens/)));
 
 test("a pairingbuddy:lens Agent call from a subagent with no run state is denied", () => assert.fail("placeholder: not implemented"));
 
