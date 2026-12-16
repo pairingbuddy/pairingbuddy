@@ -1224,7 +1224,7 @@ const fixArtifactPathOf = (key) => `.pairingbuddy/run/task/artifacts/${key}.json
 //   'kept': the checker found it better, or (fix.lint, a LINT_LENS group) the lint passed, with no checker; in artifact mode the kept artifact becomes the next group's `before`.
 //   'lint-failed' (artifact mode with fix.lint only): the lint ran and reported ok false, so the redraft is rolled back without a checker.
 //   'rejected': any other verdict, rolled back.
-//   'parse-broken' (artifact mode with fix.parse only): the fix broke the parse, so it is rolled back with no checker; the verdict is a broke-something with no model, and its what_went_wrong (the parse errors) goes to the next attempt as a lesson.
+//   'parse-broken' (artifact mode with fix.parse only): the fix broke the parse, so it is rolled back with no checker (rollback --artifact --unjudged, since pb finds no checker verdict to read); the verdict is a broke-something with no model, and its what_went_wrong (the parse errors) goes to the next attempt as a lesson.
 //   'relay-lost': pb never answered the checkpoint, so pb sets the fix aside unjudged from its own ledger and a fresh fix is tried.
 //   'repeated': the fix's approach equals (once normalized) one of attempt.rejectedApproaches; refused before any checkpoint or checker, rolled back.
 // A rollback pb refuses leaves that group as is, its findings for the human at G:task-end, and the next group runs.
@@ -1387,7 +1387,7 @@ async function fixLoop(config, survivors, budget = Infinity) {
         if (capped) break;
         continue;
       }
-      const rollback = await rollbackGroup(config, attempt, key, spent, { unjudged: outcome === 'unjudged' || outcome === 'relay-lost' });
+      const rollback = await rollbackGroup(config, attempt, key, spent, { unjudged: outcome === 'unjudged' || outcome === 'relay-lost' || outcome === 'parse-broken' });
       // A rollback pb refuses is no reason to stop the stage: this group's findings are left as is, for the human at
       // G:task-end, and the next group runs.
       if (!rollback.ok) {

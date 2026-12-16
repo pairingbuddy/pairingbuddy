@@ -1,13 +1,14 @@
 // Scenario: plan-sequence-attempt-cap-set-aside. Past the attempt cap the auto route sets the work aside with a note and never stops the run.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { runScript } from "./harness.mjs";
 
 const STAGE = fileURLToPath(new URL("../../workflows/plan-sequence.js", import.meta.url));
 const ARGS = { attempt: 1, pluginRoot: "/plugins/pairingbuddy", task: { description: "plan a feature" } };
-const MAX_ATTEMPTS = 5;
+const MAX_ATTEMPTS = JSON.parse(readFileSync(fileURLToPath(new URL("../../contracts/lenses.json", import.meta.url)), "utf8")).maxAttempts;
 const GOOD_REPORT = { ok: true, plan: "docs/plan.md", units: [] };
 const PARSED = { cli_exit_code: 0, cli_output: JSON.stringify(GOOD_REPORT), pb_ran: 1, pb_docs: [GOOD_REPORT] };
 const FINDING = { rule: "a rule", severity: "medium", kind: "fix-here", claim: "task 3 depends on task 5", where: "task 3" };
@@ -50,7 +51,7 @@ test("cap-reached-sets-findings-aside-with-note", async () => {
   assert.equal(fixCalls.length, MAX_ATTEMPTS, "no sixth fix attempt");
   assert.deepEqual(
     result.lensAttack.lessons,
-    [1, 2, 3, 4, 5].map((n) => `rollback note ${n}`),
+    Array.from({ length: MAX_ATTEMPTS }, (_, i) => i + 1).map((n) => `rollback note ${n}`),
     "the stage carries the rollback note of every attempt"
   );
   assert.deepEqual(result.review.findings.map(({ outcome }) => outcome), ["left as is"], "the finding is left as is, set aside");

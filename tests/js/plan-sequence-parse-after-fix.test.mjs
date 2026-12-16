@@ -79,8 +79,8 @@ test("fix-that-breaks-parse-is-rolled-back", async () => {
 
   const fixIndex = calls.findIndex(({ prompt, opts }) => opts.agentType === "pairingbuddy:sequence-tasks" && prompt.includes(`Return pb_key exactly as: ${brokenFixKey}`));
   assert.notEqual(fixIndex, -1, "the ordering finding is fixed by sequence-tasks");
-  const rollbackIndexes = calls.flatMap(({ prompt, opts }, index) => (opts.agentType === "pairingbuddy:runner" && prompt.includes(`rollback --artifact --from ${brokenFixKey}`) ? [index] : []));
-  assert.equal(rollbackIndexes.length, 1, "the fix that broke the parse is rolled back once, from its own fix key");
+  const rollbackIndexes = calls.flatMap(({ prompt, opts }, index) => (opts.agentType === "pairingbuddy:runner" && prompt.includes(`rollback --artifact --unjudged --from ${brokenFixKey}`) ? [index] : []));
+  assert.equal(rollbackIndexes.length, 1, "the fix that broke the parse is rolled back once, unjudged (no checker ran, so pb has no verdict to read), from its own fix key");
   assert.ok(rollbackIndexes[0] > fixIndex, "the rollback runs after the broken fix");
 });
 

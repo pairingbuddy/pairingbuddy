@@ -973,3 +973,83 @@ test("A finding from a part of the tests lens is fixed by the tests fixer", asyn
   assert.equal(fix.opts.agentType, FIX_TESTS);
   assert.deepEqual(dataBlock(fix.prompt, "findings").map(({ id }) => id), ["tests-part2-1"]);
 });
+
+// ---- fix.parse and fix.save (artifact mode) ----
+const SAVE_COMMAND = "plan save --config plan.json";
+const PARSE_COMMAND = "plan check --config plan.json";
+const ok = (doc) => ({ cli_exit_code: 0, cli_output: JSON.stringify(doc), pb_ran: 1, pb_docs: [doc] });
+const parseConfig = (overrides = {}) => {
+  const config = artifactConfig(overrides);
+  return { ...config, fix: { ...config.fix, save: SAVE_COMMAND, parse: PARSE_COMMAND } };
+};
+// The scripted agents, with the save and parse commands answered: parseReplies is answered per parse call in order, then every parse passes.
+const parseAgents = ({ parseReplies = [], saveReply = ok({ ok: true }), ...scripted } = {}) => {
+  const { respond } = scriptedAgents(scripted);
+  const order = [];
+  let parseCount = 0;
+  const agent = async (prompt, opts) => {
+    const [command] = opts.agentType === RUNNER ? commandsOf(prompt) : [""];
+    if (command.endsWith(SAVE_COMMAND)) { order.push("save"); return saveReply; }
+    if (command.endsWith(PARSE_COMMAND)) { order.push("parse"); return parseReplies[parseCount++] ?? ok({ ok: true }); }
+    if (FIX_AGENT_TYPES.includes(opts.agentType)) order.push("fix");
+    if (opts.agentType === CHECKER) order.push("check");
+    return respond(prompt, opts);
+  };
+  return { agent, order };
+};
+
+test("fix.save runs before each fix and fix.parse after it, before the course checker", async () => {
+  const { agent, order } = parseAgents({ lenses: { necessity: [finding("R1", "one")] }, verdicts: ["better"] });
+
+  await runFixLoop(parseConfig(), agent);
+
+  assert.deepEqual(order, ["save", "fix", "parse", "check"], "save, then the fix, then the parse, then the checker");
+});
+
+test("A fix that breaks the parse is rolled back unjudged with no checker, and the parse errors are the retry's lesson", async () => {
+  const config = parseConfig();
+  const broken = { cli_exit_code: 1, cli_output: JSON.stringify({ ok: false, problems: ["task 3 has no criteria"] }), pb_ran: 1, pb_docs: [{ ok: false, problems: ["task 3 has no criteria"] }] };
+  const { agent } = parseAgents({ lenses: { necessity: [finding("R1", "one")] }, verdicts: ["better"], parseReplies: [broken] });
+
+  const { calls, result } = await runFixLoop(config, agent);
+
+  const rollbacks = rollbackCallsOf(calls);
+  assert.equal(callsOf(calls, CHECKER).length, 1, "only the retry, whose parse passed, reaches a checker");
+  assert.deepEqual(commandsOf(rollbacks[0].prompt), [`node /plugin/cli/pb.mjs rollback --artifact --unjudged --from ${fixKeyFor(config, "g1", 1)}`], "the broken fix is rolled back unjudged");
+  assert.ok(result.lessons.some((lesson) => lesson.includes("the fix broke the parse") && lesson.includes("task 3 has no criteria")), "the parse errors are a lesson for the retry");
+});
+
+test("A plan save that fails runs no fix, rolls the group back unjudged, and the stage goes on", async () => {
+  const config = parseConfig();
+  const { agent } = parseAgents({ lenses: { necessity: [finding("R1", "one")] }, saveReply: { cli_exit_code: 1, cli_output: "pb: no plan" } });
+
+  const { calls, result } = await runFixLoop(config, guardFixSpawns(agent));
+
+  assert.equal(fixCallsOf(calls).length, 0, "no fix ran: a bad fix could not have been undone");
+  assert.equal(rollbackCallsOf(calls).length > 0, true, "the unsaved attempt is set aside");
+  assert.notEqual(result.stopReason, "agent-budget", "a failed save does not stop the stage");
+});
+
+test("fix.parse outside artifact mode is refused: a code fix is judged by its checkpoint", async () => {
+  const config = baseConfig({ fix: { ...baseConfig().fix, parse: PARSE_COMMAND } });
+  const { respond } = scriptedAgents({ lenses: { code: [finding("R1", "one")] } });
+
+  await assert.rejects(runFixLoop(config, respond), /fix\.parse needs fix\.mode artifact/);
+});
+
+test("fix.parse and fix.save each add one agent to an artifact attempt: fewer than 6 of budget ends the loop with agent-budget", async () => {
+  const lensAgents = 1;
+  const runWithBudget = async (fixBudget) => {
+    const { agent } = parseAgents({ lenses: { necessity: [finding("R1", "one")] }, verdicts: ["better"] });
+    const { calls, result } = await runFixLoop(parseConfig({ agentBudget: lensAgents + fixBudget }), guardFixSpawns(agent));
+    return { result, fixCount: fixCallsOf(calls).length };
+  };
+
+  const fiveLeft = await runWithBudget(5);
+  const sixLeft = await runWithBudget(6);
+
+  assert.equal(fiveLeft.result.stopReason, "agent-budget", "5 agents left is one short of fix, lint-free checker, rollback, parse and save");
+  assert.equal(fiveLeft.fixCount, 0, "no fix agent starts");
+  assert.notEqual(sixLeft.result.stopReason, "agent-budget", "6 agents left is enough");
+  assert.equal(sixLeft.fixCount, 1, "the fix starts");
+});

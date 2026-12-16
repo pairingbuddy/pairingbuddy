@@ -16,7 +16,7 @@ const CONFIG_PATH = ".pairingbuddy/plan/plan-config.json";
 const keyOf = (role, stage = STAGE) => buildKey({ stage, role, item: "g1", round: fixAttemptRound(1), attempt: ATTEMPT });
 
 // A plan-sequence repo with the plan MD written, a fix and a course-checker artifact in place, and the plan saved before the fix.
-function arrangeSavedPlan(planBytes, stage = STAGE, { save = true } = {}) {
+function arrangeSavedPlan(planBytes, stage = STAGE, { save = true, checker = true } = {}) {
   const repo = makeRepo({ ledger: { stage: { name: stage, status: "active", runId: "wf_1", attempt: ATTEMPT, startedAt: null } } });
   mkdirSync(join(repo.dir, "docs"), { recursive: true });
   writeFileSync(join(repo.dir, ".git", "info", "exclude"), `${PLAN_PATH}\n`, { flag: "a" });
@@ -27,7 +27,7 @@ function arrangeSavedPlan(planBytes, stage = STAGE, { save = true } = {}) {
   const checkerKey = keyOf("course-checker", stage);
   const artifacts = join(repo.dir, ".pairingbuddy", "run", "task", "artifacts");
   writeFileSync(join(artifacts, `${fixKey}.json`), JSON.stringify({ pb_key: fixKey, ambiguity: "", commit_subject: "", files_changed: [] }));
-  writeFileSync(join(artifacts, `${checkerKey}.json`), JSON.stringify({ pb_key: checkerKey, finding_id: "ordering-1", verdict: "wrong-direction", mistake: "missed-finding", what_went_wrong: "the fix moved the wrong task" }));
+  if (checker) writeFileSync(join(artifacts, `${checkerKey}.json`), JSON.stringify({ pb_key: checkerKey, finding_id: "ordering-1", verdict: "wrong-direction", mistake: "missed-finding", what_went_wrong: "the fix moved the wrong task" }));
   if (save) {
     const saved = pb(repo, "plan", "save", "--config", CONFIG_PATH);
     assert.equal(saved.code, 0, `plan save exits 0: stdout ${saved.stdout}, stderr ${saved.stderr}`);
@@ -138,4 +138,44 @@ test("rollback-artifact-missing-saved-plan-refused", () => {
   assert.match(`${result.stdout}${result.stderr}`, /no saved plan copy/, "the refusal says there is no saved plan copy");
   assert.deepEqual(readFileSync(join(repo.dir, PLAN_PATH)), planBytes, "the plan file is left as it stood");
   assert.equal(existsSync(join(artifacts, `${fixKey}.json`)), true, "the fix artifact is not set aside");
+});
+
+// A fix that broke the parse spawns no course checker, so the rollback has no verdict to read: only --unjudged restores the plan.
+test("rollback-artifact-unjudged-restores-plan-with-no-checker-verdict", () => {
+  const originalBytes = Buffer.from("# Plan\n\n- [ ] Task 1: café — the plan before the broken fix\r\n", "utf8");
+  const { repo, fixKey, artifacts } = arrangeSavedPlan(originalBytes, STAGE, { checker: false });
+  writeFileSync(join(repo.dir, PLAN_PATH), "# Plan\n\n- [ ] this line no longer parses\n");
+
+  const result = pb(repo, "rollback", "--artifact", "--unjudged", "--from", fixKey);
+
+  assert.equal(result.code, 0, `rollback exits 0: stdout ${result.stdout}, stderr ${result.stderr}`);
+  assert.deepEqual(readFileSync(join(repo.dir, PLAN_PATH)), originalBytes, "the plan file holds the exact bytes it had before the broken fix");
+  assert.equal(existsSync(join(artifacts, `${fixKey}.json`)), false, "the fix artifact is set aside");
+});
+
+test("rollback-artifact-without-unjudged-refuses-with-no-checker-verdict", () => {
+  const brokenBytes = Buffer.from("# Plan\n\n- [ ] this line no longer parses\n", "utf8");
+  const { repo, fixKey } = arrangeSavedPlan(brokenBytes, STAGE, { checker: false });
+
+  const result = pb(repo, "rollback", "--artifact", "--from", fixKey);
+
+  assert.notEqual(result.code, 0, `rollback refuses with a nonzero exit: stdout ${result.stdout}, stderr ${result.stderr}`);
+  assert.match(`${result.stdout}${result.stderr}`, /no course checker verdict/, "the refusal says there is no course checker verdict");
+});
+
+test("rollback-artifact-unjudged-counts-toward-the-cap-in-pb", () => {
+  const MAX_ATTEMPTS = JSON.parse(readFileSync(fileURLToPath(new URL("../../contracts/lenses.json", import.meta.url)), "utf8")).maxAttempts;
+  const { repo, artifacts } = arrangeSavedPlan(Buffer.from("# Plan\n\n- [ ] Task 1\n"), STAGE, { checker: false });
+  const attempts = Array.from({ length: MAX_ATTEMPTS }, (_, i) => i + 1);
+
+  const printed = attempts.map((n) => {
+    const fixKey = buildKey({ stage: STAGE, role: "fix", item: "g1", round: fixAttemptRound(n), attempt: ATTEMPT });
+    writeFileSync(join(artifacts, `${fixKey}.json`), JSON.stringify({ pb_key: fixKey, ambiguity: "", commit_subject: "", files_changed: [] }));
+    const result = pb(repo, "rollback", "--artifact", "--unjudged", "--from", fixKey);
+    assert.equal(result.code, 0, `rollback ${n} exits 0: stdout ${result.stdout}, stderr ${result.stderr}`);
+    return JSON.parse(result.stdout);
+  });
+
+  assert.deepEqual(printed.map(({ failedAttempts }) => failedAttempts), attempts, "each unjudged rollback adds one failed attempt");
+  assert.deepEqual(printed.map(({ capped }) => capped), attempts.map((n) => n === MAX_ATTEMPTS), "pb caps the stage at the rollback that reaches maxAttempts, and not before");
 });
