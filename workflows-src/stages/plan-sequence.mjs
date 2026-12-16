@@ -26,6 +26,8 @@ const paths = {
 };
 
 const FIRST_ROUND = 1;
+// Where sequence-tasks writes the plan, and so what the CLI parses.
+const PLAN_PATH = 'docs/plan.md';
 
 const pbKey = buildKey({ stage, role, item: null, round: FIRST_ROUND, attempt: args.attempt });
 const label = buildLabel({ stage, phase: null, role, item: null, round: FIRST_ROUND });
@@ -44,7 +46,6 @@ const prompt = [
 const result = await pbAgent(prompt, { agentType: `pairingbuddy:${role}`, label, schema: pinnedKey(RESULT_SCHEMA, pbKey) });
 
 // The CLI parses the plan sequence-tasks wrote, before any lens reads it.
-const PLAN_PATH = 'docs/plan.md';
 const parse = await runCommands(stage, [`plan check ${PLAN_PATH}`], { round: FIRST_ROUND });
 
 return { started: true, ...result, pbKey, label, parse };
