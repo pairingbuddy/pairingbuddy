@@ -78,6 +78,8 @@ If a plan already exists, show how many tasks are done and ask the human to resu
 
 For a fresh plan: curate guidance, clean up the stale plan state files, then run the agents in order: brainstorm_requirements, solidify_architecture, decompose_tracer_bullets, sequence_tasks. Stop with the path of the finished plan.
 
+If the Workflow tool is absent, stop and tell the human that the Workflow tool is required and missing, and do nothing else.
+
 ## Orchestrator Behavior
 
 ### Bootstrap plan-config.json
