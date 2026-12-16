@@ -17,6 +17,7 @@ import { repeatAfterPass, repeatingNode } from "../shared-node/repeat.mjs";
 import { gateFacts } from "../shared-node/gate-facts.mjs";
 import { baselineFailures, excusedByBaseline, judgedRecord, runKey } from "../shared-node/baseline.mjs";
 import { KEEP_LOCAL_LABEL, PUBLISH_LABEL, recordAnswer, GO_ON_WAIT, PUBLISH_GATE, answeredGate, carriedReviewDoubt, findingGist, isHumanApproved, reviewQueuedAtTaskEnd, triageUnfixed, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, changedConfigs, deferredAtGate, finalChecksDoubt, unitQuestionDoubts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, typePassedOn, voidPublish } from "../shared-node/gates.mjs";
+import { isHumanWait, recordWaitAnswer } from "../shared-node/human-waits.mjs";
 import { KINDS, LEDGER_VERSION, UNOWNED, isPublishRun, isRefreshRun, ownerAgeMs, seenRecently, LedgerRefused, LedgerShaMismatch, NoHandEdit, acceptLedger, readLedger, updateLedger, writeLedger } from "../shared-node/ledger.mjs";
 import { GitConfigRefused, baseBranch, defaultBranchOf, gitConfigPath, isBranchProtected, loadGitConfig, protectedBranches, readGitConfig, validateGitConfig } from "../shared-node/gitconf.mjs";
 import { doctorWarnings } from "../shared-node/git-doctor.mjs";
@@ -70,8 +71,8 @@ import { keepRunnerNames, namingRunArgs, runNamesTests, runnerNames } from "../s
 import { ATTEMPT_CAP, BLOCKED, CHECK_FAILED, COMMIT_FAILED, COMMIT_PLAN_UNUSABLE, MISSING_ARTIFACT, NO_SELECTOR_TEMPLATE, PR_LABEL_MISSING, STAGE_STOP_REASONS, TESTS_NOT_BUILT } from "../shared-node/stop-codes.mjs";
 import { refusalSummary, runSummary } from "../shared-node/run-summary.mjs";
 import { unitStatusRunning, withUnitStatusMark } from "../shared-node/unit-status-mark.mjs";
-import { queueHumanTask, parkRun, parkedEntries, parkedLedgerPath, parkedRootOf, blockedUnitNames, parkedUnitNames, parkedUnitPath, readEntry, unparkRun, writeEntry } from "../shared-node/parked.mjs";
-import { TICK_ANSWER, parkedAnswers } from "../shared-node/parked-view.mjs";
+import { queueHumanTask, parkRun, parkedAnswerLines, parkedEntries, parkedLedgerPath, parkedRootOf, blockedUnitNames, parkedUnitNames, parkedUnitPath, readEntry, unparkRun, writeEntry } from "../shared-node/parked.mjs";
+import { answerWord, parkedAnswers } from "../shared-node/parked-view.mjs";
 import { parkingAction, parkingFacts } from "../shared-node/park-route.mjs";
 import { failedTheSameWay } from "../shared-node/failure-signature.mjs";
 import { PrLintRunRefused, listRepoLabels, prBodyPath, prLintPath, newestDraftKey, readDraftArtifact, readPrSubject, readUnit, refreshBodyPathOf, refreshPathOf, runPrLint, sha256 } from "../shared-node/pr-lint-run.mjs";
@@ -111,7 +112,7 @@ export const USAGE = {
   "pr refresh": "pb pr refresh",
   "gate eval": "pb gate eval",
   "human approve": "pb human approve <gate>",
-  "human parked": "pb human parked list | pb human parked <id> publish|keep-local|approve|redo|stop|go-on | pb human parked <id> rework <what to change>",
+  "human parked": "pb human parked list | pb human parked <id> <answer> | pb human parked <id> rework <what to change>   (a parked unit's own wait, while another unit builds: publish|keep-local, approve|redo|stop, go-on|stay-stopped; pb human approve answers only the open unit)",
   "human abandon": "pb human abandon",
   "human reopen": "pb human reopen --plan <plan.md>",
   "human cut-test": "pb human cut-test <test_id>... --reason '<why>'",
@@ -928,10 +929,29 @@ function repeatedAfter(contract, ledger, gate, root) {
 function humanApprove(args) {
   if (args.length !== 1) throw usageError("human approve");
   const [gate] = args;
-  const { root, path } = runLedgerPath();
-  updateLedger(path, (ledger) => approved(ledger, gate, root));
+  let root;
+  let path;
+  try {
+    ({ root, path } = runLedgerPath());
+    updateLedger(path, (ledger) => approved(ledger, gate, root));
+  } catch (e) {
+    throw e instanceof Refusal ? parkedGateRefusal(root ?? pauseRoot(), gate, e) : e;
+  }
   if (gate === PUBLISH_GATE) clearQuestionsInUnit(root);
   return { ok: true, gate, source: "human-cli" };
+}
+
+// pb human approve answers only the open unit's gate. A parked unit waiting at that gate is answered with pb human parked:
+// the refusal names each such unit and the line that answers it, so the human's next line works.
+function parkedGateRefusal(root, gate, refusal) {
+  if (root === null) return refusal;
+  const holders = parkedEntries(root).filter((entry) => {
+    const ledgerPath = parkedLedgerPath(root, entry.id);
+    return existsSync(ledgerPath) && readLedger(ledgerPath).needsHuman?.gate === gate;
+  });
+  if (holders.length === 0) return refusal;
+  const each = holders.map((entry) => `parked unit "${entry.unit}" waits at ${gate}: ${answerHow(root, entry)}`);
+  return new Refusal(`${refusal.message.replace(/\.$/, "")}. pb human approve answers only the open unit; ${each.join(" ")}`);
 }
 
 // The spike runs pb kept under reports/runs, each with its ledger and the unit key ("<branch> <baseSha>") it ran in.
@@ -5248,30 +5268,20 @@ function childrenOf(root, unitName) {
   return open?.stackedOn?.local === true && open.stackedOn.unit === unitName ? [...parked, open.unit] : parked;
 }
 
-const PARKED_CHOICES = ["publish", "keep-local", "rework", "approve", "redo", "stop", "go-on"];
-
-// pb human parked: the human's answer to a parked unit, from /pb-questions. Only the human runs it.
+// pb human parked: the human's answer to a parked unit, from /pb-questions or typed. Only the human runs it. It answers the
+// parked unit's own wait (its G:publish, its gate question, the go-on question after their stop, a hold), never the open
+// unit's: the answer lands in the parked unit's run, and pb takes the unit up at the next boundary.
 function humanParked(args) {
   const root = toplevel();
-  if (args.length === 1 && args[0] === "list") return { ok: true, parked: parkedEntries(root) };
+  if (args.length === 1 && args[0] === "list") return { ok: true, parked: parkedEntries(root).map((entry) => ({ ...entry, answers: parkedAnswerLines(root, entry) })) };
   const [id, choice, ...words] = args;
-  if (!PARKED_CHOICES.includes(choice) || (choice === "rework") !== words.length > 0) throw usageError("human parked");
+  if (typeof id !== "string" || typeof choice !== "string" || (choice === "rework") !== words.length > 0) throw usageError("human parked");
   const entry = readEntry(root, id);
   if (entry === null) throw new Refusal(`no parked unit is ${id}. Nothing was touched`);
   const ledgerPath = parkedLedgerPath(root, id);
   const ledger = existsSync(ledgerPath) ? readLedger(ledgerPath) : null;
   const gates = ledger === null ? [] : gatesFor(loadStages(PLUGIN_ROOT), ledger.taskType);
   const asksPublish = entry.kind === "publish" && ledger?.needsHuman?.gate === PUBLISH_GATE;
-  if (choice === "publish" || choice === "keep-local") {
-    if (!asksPublish) throw new Refusal(`"${entry.unit}" does not wait for its G:publish approval, so nothing was recorded`);
-    if (choice === "keep-local") {
-      const children = childrenOf(root, entry.unit);
-      if (children.length > 0) throw new Refusal(`${children.map((name) => `"${name}"`).join(" and ")} ${children.length === 1 ? "stacks" : "stack"} on "${entry.unit}", so keeping it local would leave ${children.length === 1 ? "that unit" : "them"} with nothing to stack on. Nothing was recorded: publish it, or rework it`);
-    }
-    updateLedger(ledgerPath, (current) => recordAnswer(current, PUBLISH_GATE, choice === "publish" ? PUBLISH_LABEL : KEEP_LOCAL_LABEL, gates, choice === "publish" ? entry.binding ?? {} : {}));
-    if (choice === "publish") clearQuestionsInUnit(parkedRootOf(root, id));
-    return { ok: true, id, unit: entry.unit, answer: choice };
-  }
   if (choice === "rework") {
     const unitPath = parkedUnitPath(root, id);
     const unit = JSON.parse(readFileSync(unitPath, "utf8"));
@@ -5280,18 +5290,38 @@ function humanParked(args) {
     if (asksPublish) updateLedger(ledgerPath, (current) => ({ ...current, needsHuman: null }));
     return { ok: true, id, unit: entry.unit, answer: question.answer };
   }
-  if (choice === "go-on") {
-    // go-on applies to every parked unit that waits on no question of its own (shared-node/parked-view.mjs parkedAnswers):
-    // a stop, a hold pb set (a loop, a crash, a refusal), pb's own failure, a unit set aside.
-    const answers = parkedAnswers(entry, ledger);
-    if (!answers.includes("go-on")) throw new Refusal(`"${entry.unit}" waits on an answer of its own, so nothing was recorded: answer it with ${answers.map((answer) => (answer === TICK_ANSWER ? "its task done and its box ticked in the plan" : pbCommand(`human parked ${id} ${answer}${answer === "rework" ? " <what to change>" : ""}`))).join(", or ")}`);
-    writeEntry(root, id, () => ({ goOn: true }));
+  const answers = parkedAnswers(entry, ledger);
+  if (!answers.includes(choice)) throw new Refusal(`"${entry.unit}" does not take ${choice}, so nothing was recorded. ${answerHow(root, entry)}`);
+  if (asksPublish) {
+    if (choice === "keep-local") {
+      const children = childrenOf(root, entry.unit);
+      if (children.length > 0) throw new Refusal(`${children.map((name) => `"${name}"`).join(" and ")} ${children.length === 1 ? "stacks" : "stack"} on "${entry.unit}", so keeping it local would leave ${children.length === 1 ? "that unit" : "them"} with nothing to stack on. Nothing was recorded: publish it, or rework it`);
+    }
+    updateLedger(ledgerPath, (current) => recordAnswer(current, PUBLISH_GATE, choice === "publish" ? PUBLISH_LABEL : KEEP_LOCAL_LABEL, gates, choice === "publish" ? entry.binding ?? {} : {}));
+    if (choice === "publish") clearQuestionsInUnit(parkedRootOf(root, id));
     return { ok: true, id, unit: entry.unit, answer: choice };
   }
   const gate = ledger?.needsHuman?.gate;
-  if (entry.kind !== "decision" || typeof gate !== "string") throw new Refusal(`"${entry.unit}" waits on no gate question, so nothing was recorded`);
-  updateLedger(ledgerPath, (current) => recordAnswer(current, gate, choice, gates));
+  if (typeof gate !== "string") {
+    // go-on with no question of its own (a stop, a hold pb set, pb's own failure, a unit set aside): it clears the hold.
+    writeEntry(root, id, () => ({ goOn: true }));
+    return { ok: true, id, unit: entry.unit, answer: choice };
+  }
+  // The answer is the question's own choice, by its label: a gate's question, or a wait (the go-on question after the
+  // human's stop, a changed test config), which records it as the tap does.
+  const label = (ledger.needsHuman.question?.options ?? []).map((option) => option?.label).find((option) => typeof option === "string" && answerWord(option) === choice) ?? choice;
+  updateLedger(ledgerPath, (current) => (isHumanWait(current) ? recordWaitAnswer(current, label, { root, gates }) : recordAnswer(current, gate, label, gates)));
+  // An answer that leaves the run unstopped releases a hold pb set too, so the unit is ready for the next boundary.
+  if (readLedger(ledgerPath).stop === null) writeEntry(root, id, () => ({ goOn: true }));
   return { ok: true, id, unit: entry.unit, gate, answer: choice };
+}
+
+// What answers a parked unit, for a refusal: the lines to type, or what else the human does.
+function answerHow(root, entry) {
+  const lines = parkedAnswerLines(root, entry);
+  if (entry.kind === "human-task") return "It waits on a human task: do it and tick its box in the plan.";
+  if (lines.length === 0) return `It waits on nobody: ${humanCommand(root, "parked list")} shows what each parked unit waits on.`;
+  return `Answer it by typing ${lines.join(", or ")}${entry.kind === "publish" ? ", or from /pb-questions type what should change" : ""}.`;
 }
 
 // A published parent's children stack on its pull request from now on, not on its local branch: pb unit status reads its
