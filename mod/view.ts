@@ -8,6 +8,7 @@ import { unitStates } from '../shared-node/plan.mjs'
 import { causeBeyond, tracerOf } from '../shared-node/tracer-context.mjs'
 import { plainName } from '../shared-node/plain-names.mjs'
 import { forYou } from '../shared-node/needs-you.mjs'
+import { openUnitIndex } from '../shared-node/plan-now.mjs'
 import { cycleMarker, progressRow, shortName, stepAge, testCounts } from '../shared-node/now-building.mjs'
 import { doneStatus, endRows, goalOf, isUnitDone, taskGist, nextUnitOf, prTitleOf, safetyNetRound } from '../shared-node/end-state.mjs'
 import type { Inputs, Ledger, OpenUnit } from './inputs'
@@ -79,6 +80,10 @@ export type View = {
   planPublishing?: boolean
   // The plan's next unit to build, which a done unit names as what comes next.
   planNext?: string
+  // Where the plan is, which tells whether the open unit's tasks are this plan's.
+  planPath?: string
+  // The names of the parked units that wait on the human, whose rows read "waits for you".
+  planWaiting?: string[]
 }
 
 export type ForYou = { need: number; settled: number; names: string[] }
@@ -90,11 +95,11 @@ function hasStateToTell(units: PlannedUnits): boolean {
   return units.some(planned => planned.pr || planned.tasks.some(task => task.human))
 }
 
-// A record names its unit, or only its tracer: then it is the first plan unit under that tracer.
-export function resolveOpenUnit(units: PlannedUnits, open: NonNullable<NonNullable<Inputs['unit']>['open']>) {
-  const isPlanned = units.some(planned => planned.unit === open.unit)
-  const underTracer = isPlanned || !open.tracer ? undefined : units.find(planned => planned.tracer === open.tracer)
-  return underTracer ? { ...open, unit: underTracer.unit } : open
+// A record names its unit, or only its tracer: then it is the first plan unit under that tracer; or only its branch and
+// pull request (a unit opened from a review of that PR): then it is the plan unit whose PR: line names it (openUnitIndex).
+export function resolveOpenUnit(units: PlannedUnits, open: NonNullable<NonNullable<Inputs['unit']>['open']>, pr?: string) {
+  const at = openUnitIndex(units, open, pr)
+  return at === -1 ? open : { ...open, unit: units[at].unit }
 }
 
 // Each plan unit's state, in plan order, once a unit record stands to read it against; else none.
@@ -104,17 +109,19 @@ function planStatesOf(inputs: Inputs): string[] | undefined {
   if (!plan) return undefined
   const open = unit?.open
   const planPath = inputs.planPath ?? ledger?.plan?.path
-  if (open) return unitStates(plan.units, { plan: planPath, openUnit: resolveOpenUnit(plan.units, open) })
+  if (open) return unitStates(plan.units, { plan: planPath, openUnit: resolveOpenUnit(plan.units, open, unit?.prUrl) })
   return hasStateToTell(plan.units) ? unitStates(plan.units, { plan: planPath, openUnit: undefined }) : undefined
 }
 
 // The open unit the PLAN tree reads: the one open now when the view is told it apart, else the view's own.
 const treeUnit = (inputs: Inputs) => (inputs.planUnit !== undefined ? inputs.planUnit : inputs.unit)
 
-// What the PLAN tree reads: the plan, each unit's state, the open unit with its PR link, and the plan's next unit.
-function planFields(inputs: Inputs): Pick<View, 'plan' | 'planStates' | 'planOpen' | 'planOpenPr' | 'planNext'> {
+// What the PLAN tree reads: the plan, each unit's state, the open unit with its PR link, the plan's next unit, where the plan
+// is, and the parked units that wait on the human.
+function planFields(inputs: Inputs): Pick<View, 'plan' | 'planStates' | 'planOpen' | 'planOpenPr' | 'planNext' | 'planPath' | 'planWaiting'> {
   const unit = treeUnit(inputs)
-  return { plan: inputs.plan, planStates: planStatesOf(inputs), planOpen: unit?.open, planOpenPr: unit?.prUrl, planNext: nextUnitOf(inputs.plan) }
+  const waiting = (inputs.parked ?? []).map(wait => wait.unit)
+  return { plan: inputs.plan, planStates: planStatesOf(inputs), planOpen: unit?.open, planOpenPr: unit?.prUrl, planNext: nextUnitOf(inputs.plan), ...(inputs.planPath ? { planPath: inputs.planPath } : {}), ...(waiting.length > 0 ? { planWaiting: waiting } : {}) }
 }
 
 export type EndRows = Record<'done' | 'pr', string>
@@ -396,7 +403,11 @@ export function buildView(inputs: Inputs): View {
 
 // What waits for the human: the parked units and the open unit's questions (the plan's, with no unit open), counted once
 // for every surface. The tree's unit is the one open now, also under an ended run's view.
-const forYouOf = (inputs: Inputs): ForYou => forYou({ questions: treeUnit(inputs)?.open?.questions ?? inputs.planQuestions ?? [], parked: inputs.parked ?? [] })
+// A question raised between tasks is named by its unit: the open unit's name, else its branch.
+const forYouOf = (inputs: Inputs): ForYou => {
+  const open = treeUnit(inputs)?.open
+  return forYou({ questions: open?.questions ?? inputs.planQuestions ?? [], parked: inputs.parked ?? [], unitName: open?.unit ?? open?.branch })
+}
 
 function buildRunView(inputs: Inputs): Omit<View, 'forYou'> {
   const view = { ...toned(buildPlainView(inputs)), ...planFields(inputs), ...buildingTask(inputs.ledger), ...goalTracer(inputs) }

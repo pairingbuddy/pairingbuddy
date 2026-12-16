@@ -207,6 +207,7 @@ JS_TEST_FILES = [
     "tests/js/pane-height.test.mjs",
     "tests/js/plan-window.test.mjs",
     "tests/js/plan-page.test.mjs",
+    "tests/js/plan-now.test.mjs",
     "tests/js/page-design.test.mjs",
     "tests/js/questions-page.test.mjs",
     "tests/js/tracer-context.test.mjs",
