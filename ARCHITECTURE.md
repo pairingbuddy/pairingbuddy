@@ -152,11 +152,10 @@ pairingbuddy/
 ├── hooks/                        # Claude Code hooks
 │   ├── hooks.json               # Hook registration (SessionStart, PostToolUse)
 │   ├── session-start.mjs        # Injects using-pairingbuddy skill at session start
-│   └── guardian.mjs             # Session drift guardian (time-based workflow reminder)
+│   └── guardian.mjs             # Compact report (injects the run report after a compaction)
 └── .pairingbuddy/                # Runtime state (gitignored)
     ├── *.json                    # TDD state files during workflow
     ├── solo-status               # Solo mode current progress (plain text, overwritten)
-    ├── hooks/                    # Hook state (injection timestamps per session)
     ├── plan/                     # Planning state (isolated from /code cleanup)
     │   ├── plan-config.json      # Persists across plans
     │   ├── plan-requirements.json
@@ -194,20 +193,17 @@ Repeat...
 
 ### Session Drift Guardian
 
-Long Claude Code sessions tend to drift — the session agent starts skipping workflow steps, doing agent work in the main context, or rationalizing its way out of following the pseudocode. The guardian is a hook-based mechanism that periodically re-injects a workflow compliance reminder.
+After a context compaction, a session may have lost what it knew about its run. The guardian is registered only on `SessionStart` with the `compact` matcher, and injects the run report (`pb status` and the next action). The periodic timer reminder is retired: pb's own gates and hooks hold the workflow, so a reminder every few minutes added nothing.
 
 **How it works:**
-- `PostToolUse` hook fires after every tool call (the universal activity heartbeat)
-- If 5+ minutes have elapsed since the last injection, the guardian injects the reminder
-- After context compaction (`SessionStart:compact`), always inject — instructions may have been lost
-- No injection during idle periods (event-driven, no polling, no token waste)
+- After context compaction (`SessionStart:compact`), the guardian injects the run report
+- With no run found, or on any failed lookup, it injects nothing
 
-**State:** Injection timestamps are stored per session in `.pairingbuddy/hooks/{session-id}.json`.
+**State:** none. The guardian keeps no state and writes no file.
 
 **Design constraints:**
 - The guardian runs as an external process, not controllable by the session agent
-- No activation signal needed — injects regardless of whether a workflow is active (the cost is 4 lines of harmless text)
-- Time-based, not count-based — adapts naturally to both rapid agent bursts and slow interactive sessions
+- It has no Solo handling: Solo sessions get the same report
 
 ### Git and gh Guard (D17)
 
@@ -1104,12 +1100,11 @@ Solo Buddy is an autonomous execution mode where Pairing Buddy executes a pre-es
 
 ### How It Works
 
-Four components are Solo-aware:
+Three components are Solo-aware:
 
 1. **Shell script** (`scripts/solo-buddy.sh`) — Sets env var, invokes `claude -p --dangerously-skip-permissions --output-format stream-json --verbose`, with stdout captured to `.pairingbuddy/solo-stream.jsonl`. The script does not push or create pull requests: the publish stages own both, open every Solo PR as a draft, and retry a failed publish once before stopping. A stop pushes nothing, and units already published stand
-2. **Guardian hook** (`hooks/guardian.mjs`) — Detects `PAIRINGBUDDY_SOLO`, injects Solo constraint prompt on SessionStart, uses halved injection interval (2.5 min) and short Solo reminder for PostToolUse
-3. **15 agents** — Agents with AskUserQuestion (Step 3 Human Review) check `PAIRINGBUDDY_SOLO` and skip review, assuming approval
-4. **Coding orchestrator** (`skills/coding/SKILL.md`) — `_ask_human` auto-returns `true` in Solo mode. Solo Mode section defines strict scope, sequential execution, resource exhaustion before stopping, bug handling, quality compliance and report generation
+2. **15 agents** — Agents with AskUserQuestion (Step 3 Human Review) check `PAIRINGBUDDY_SOLO` and skip review, assuming approval
+3. **Coding orchestrator** (`skills/coding/SKILL.md`) — `_ask_human` auto-returns `true` in Solo mode. Solo Mode section defines strict scope, sequential execution, resource exhaustion before stopping, bug handling, quality compliance and report generation
 
 ### Report
 
@@ -1137,7 +1132,6 @@ Solo sessions run unattended, so real-time progress visibility is essential. Two
 
 **Design constraints:**
 - Terminal display reads source files directly via the shell renderer
-- Guardian file write is wrapped in try/catch to never affect prompt injection reliability
 - No-op when `PAIRINGBUDDY_SOLO` is not set (zero impact on interactive sessions)
 
 ### Progress mod

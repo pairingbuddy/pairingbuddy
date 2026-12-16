@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Removed
 
 - The `hooks/solo-progress.mjs` PostToolUse hook, its registration and its `solo-progress.log` and `solo-progress-errors.log` files. The Solo renderer reads the stream and the state files, never that log. A test fails if the hook file or its registration returns.
+- The guardian's timer reminder (the PostToolUse injection every 5 minutes, 2.5 in Solo), its Solo constraint prompt, its registration on PostToolUse and SessionStart startup, and its `.pairingbuddy/hooks/<session>.json` state with `lastAgent` and `lastDescription`. The guardian now only injects the run report after a compaction (`SessionStart:compact`), and writes no file. Absence tests fail if the reminder or the state file returns.
 
 ### Added
 
