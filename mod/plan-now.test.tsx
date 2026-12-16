@@ -102,6 +102,29 @@ test('with nothing running, the first PLAN line says so and names the next task,
   expect(quiet.some(row => row.includes('▸')), 'no row is marked now').toBe(false)
 })
 
+// Finish before starting (live, 2026-12-16: "starting work on several tracer bullets but not finishing anything"): at the
+// cap on unfinished units, with each of them waiting on the human, no new unit opens; PLAN and FOR YOU both say so.
+test('at the cap on unfinished units, PLAN says no new unit opens and FOR YOU says they all wait for you', HEAVY, async ($, on) => {
+  // No run and no unit open: every unit is parked, and the plan is the one the parked units name.
+  const parkedOn = (unit: string, slug: string) => ({ unit, plan: PLAN_PATH, kind: 'human-task', branch: `feat/${slug}`, why: 'its next task is a human task' })
+  const files = {
+    '.pairingbuddy/parked/001-t8a-requirements-and-architecture-stages/parked.json': { ...T8A_PARKED, plan: PLAN_PATH },
+    '.pairingbuddy/parked/002-t9a/parked.json': parkedOn('T9a Review lenses', 't9a'),
+    '.pairingbuddy/parked/003-t12c1/parked.json': parkedOn('T12c1 Guardian', 't12c1'),
+  }
+  const { rig } = setupPlanReplay(on, LIVE_PLAN)
+  rig.served.delete(LEDGER_PATH)
+  for (const [path, value] of Object.entries(files)) rig.served.set(`${ROOT}/${path}`, JSON.stringify(value))
+  await start($)
+  await rig.clock.advance(POLL_MS * 2)
+  const lines = await paneLines($, { bodyColumns: 100 })
+  const plan = lines.find(line => line.startsWith('PLAN'))
+  const forYou = lines.find(line => line.startsWith('FOR YOU'))
+
+  expect(plan, `the PLAN block's first line:\n${lines.join('\n')}`).toBe('PLAN     nothing running · no new unit: 3 unfinished, cap 3')
+  expect(forYou?.trim(), `the FOR YOU head:\n${lines.join('\n')}`).toBe('FOR YOU  3 units wait for you; no new unit until one finishes · /pb-questions')
+})
+
 test('in a narrow pane every PLAN row keeps to the width, a cut title ending in …', HEAVY, async ($, on) => {
   const columns = 40
   const rows = await planBlock($, on, LIVE_FILES, { columns })

@@ -12,6 +12,7 @@ import { parsePlan } from '../shared-node/plan.mjs'
 import { openQuestions } from '../shared-node/questions.mjs'
 import { questionCounts } from '../shared-node/needs-you.mjs'
 import { parkedWait } from '../shared-node/parked-view.mjs'
+import { capOf, unfinishedCount } from '../shared-node/unfinished-cap.mjs'
 
 const TESTS = '.pairingbuddy/tests.json'
 const LEDGER = '.pairingbuddy/run/task/ledger.json'
@@ -91,7 +92,8 @@ export type UnitStall = { action: string; at?: string; session?: string; unit?: 
 // typed: what words typed in place of a choice land as (pb human parked <id> <word> <words>) and the help line's account of it.
 export type ParkedWait = { id: string; unit: string; kind: string; what: string; ask: string; options: string[]; typed?: { word: string; does: string } }
 // planQuestions: with no unit open, the open questions the session raised about the plan (run/plan-questions.json).
-export type Inputs = { parked?: ParkedWait[]; planQuestions?: unknown[]; unitStall?: UnitStall; earlierAgents?: number; earlier?: EarlierSpend | null; plan?: PlanRead | null; planPath?: string | null; planUnit?: Unit | null; task?: TaskFacts | null; unitOpen?: boolean; ledger: Ledger; spawns: Spawn[]; calls?: Call[]; tests: string[]; testsComplete: boolean; now: number | undefined; unit?: Unit | null; since?: string; ranFor?: number; waited?: number; changed?: string[] | null; codeRun?: CodeRun | null; prUrl?: string | null; published?: Published | null }
+// unfinished: the cap on unfinished units as it stands (readUnfinished).
+export type Inputs = { parked?: ParkedWait[]; planQuestions?: unknown[]; unfinished?: Unfinished; unitStall?: UnitStall; earlierAgents?: number; earlier?: EarlierSpend | null; plan?: PlanRead | null; planPath?: string | null; planUnit?: Unit | null; task?: TaskFacts | null; unitOpen?: boolean; ledger: Ledger; spawns: Spawn[]; calls?: Call[]; tests: string[]; testsComplete: boolean; now: number | undefined; unit?: Unit | null; since?: string; ranFor?: number; waited?: number; changed?: string[] | null; codeRun?: CodeRun | null; prUrl?: string | null; published?: Published | null }
 
 // Never throws: an absent, empty, truncated or unreadable file reads as undefined.
 async function readJson($: EngineInterface, relative: string): Promise<unknown> {
@@ -175,6 +177,28 @@ export async function readParked($: EngineInterface): Promise<ParkedWait[]> {
     return parkedWait({ ...entry, id }, ledger ?? null) as ParkedWait | null
   }))
   return waits.filter((wait): wait is ParkedWait => wait !== null)
+}
+
+// The cap on unfinished units as it stands (shared-node/unfinished-cap.mjs): how many units are open or parked, but those
+// only queued for their [HUMAN] task, and the cap git-config.json sets. Never throws: what does not read counts as absent.
+export type Unfinished = { count: number; cap: number }
+const GIT_CONFIG = '.pairingbuddy/git-config.json'
+type ParkedEntry = { kind?: unknown; branch?: unknown; plan?: unknown }
+export async function readUnfinished($: EngineInterface, unitOpen: boolean, entries: ParkedEntry[]): Promise<Unfinished> {
+  const counted = entries.map(entry => (entry.kind === 'human-task' && typeof entry.branch !== 'string' ? { queued: true } : {}))
+  return { count: unfinishedCount({ open: unitOpen, entries: counted }), cap: capOf(await readJson($, GIT_CONFIG)) }
+}
+
+// Every parked unit's parked.json, oldest first, whether it waits or not. Never throws.
+async function readParkedEntries($: EngineInterface): Promise<ParkedEntry[]> {
+  let ids: string[] = []
+  try {
+    ids = (await $.fs.list(`${await $.session.root()}/${PARKED_DIR}`)).filter(entry => entry.kind === 'dir').map(entry => entry.name).sort()
+  } catch {
+    ids = []
+  }
+  const entries = await Promise.all(ids.map(id => readJson($, `${PARKED_DIR}/${id}/parked.json`)))
+  return entries.filter((entry): entry is ParkedEntry => Boolean(entry) && typeof entry === 'object')
 }
 
 // The newest standing return of a role in the task's artifacts, or undefined when none reads. Never throws.
@@ -328,11 +352,12 @@ export type PlanRead = ReturnType<typeof parsePlan>
 // Where the plan is: the path the ledger names, else the one the open unit's unit.json names, else the one the last run pb
 // kept names. A publish run's ledger names none, and with no run going there is no ledger and, once published, no unit.
 // Only a path inside the repo counts.
-async function planPathOf($: EngineInterface, ledger: Ledger | null, unitFile: unknown, cache?: Map<string, KeptRun>): Promise<string | null> {
+// With no run, no unit and no kept run naming one, the newest parked unit's plan is the plan: every unit may be parked.
+async function planPathOf($: EngineInterface, ledger: Ledger | null, unitFile: unknown, cache?: Map<string, KeptRun>, parked: ParkedEntry[] = []): Promise<string | null> {
   const named = [ledger?.plan?.path, (unitFile as { plan?: unknown } | undefined)?.plan].find(inRepo)
   if (named) return named
   const newestFirst = (await readKeptRuns($, cache)).sort((a, b) => (Date.parse(b.endedAt ?? '') || 0) - (Date.parse(a.endedAt ?? '') || 0))
-  return newestFirst.map(run => run.ledger?.plan?.path).find(inRepo) ?? null
+  return newestFirst.map(run => run.ledger?.plan?.path).find(inRepo) ?? [...parked].reverse().map(entry => entry.plan).find(inRepo) ?? null
 }
 
 // The plan MD at `path`, parsed, or null when there is no path or the file is missing, empty or unreadable. Never throws.
@@ -346,24 +371,25 @@ async function readPlan($: EngineInterface, path: string | null): Promise<PlanRe
   }
 }
 
-export type Polled = { parked?: ParkedWait[]; planQuestions?: unknown[]; ledger: Ledger | null; tests: string[]; testsComplete: boolean; now: number | null; unit: Unit | null; changed: string[] | null; plan?: PlanRead | null; planPath?: string | null; since?: string | null; codeRun?: CodeRun | null; prUrl?: string | null; task?: TaskFacts | null; earlierAgents?: number; earlier?: EarlierSpend | null }
+export type Polled = { parked?: ParkedWait[]; planQuestions?: unknown[]; unfinished?: Unfinished; ledger: Ledger | null; tests: string[]; testsComplete: boolean; now: number | null; unit: Unit | null; changed: string[] | null; plan?: PlanRead | null; planPath?: string | null; since?: string | null; codeRun?: CodeRun | null; prUrl?: string | null; task?: TaskFacts | null; earlierAgents?: number; earlier?: EarlierSpend | null }
 
 // The pieces the poller reads; spawns are the mod's own, so render takes them from memory.
 // spawns: this session's, so a stage its own agents are still running never reads as stranded.
 // kept: the kept runs read before, by folder (readKeptRuns).
 export async function pollInputs($: EngineInterface, spawns: Spawn[] = [], kept?: Map<string, KeptRun>): Promise<Polled> {
   const { ledger, tests, testsComplete, now } = await readInputsAndTests($, spawns)
-  const [unitFile, changedFile, parked] = await Promise.all([readJson($, UNIT), readJson($, CHANGED), readParked($)])
-  // The plan is named by the ledger, the unit record or a kept run, so it is read once they are.
-  const planPath = await planPathOf($, ledger ?? null, unitFile, kept)
+  const [unitFile, changedFile, parked, parkedEntries] = await Promise.all([readJson($, UNIT), readJson($, CHANGED), readParked($), readParkedEntries($)])
+  // The plan is named by the ledger, the unit record, a kept run or a parked unit, so it is read once they are.
+  const planPath = await planPathOf($, ledger ?? null, unitFile, kept, parkedEntries)
   const plan = await readPlan($, planPath)
   const unit = unitOf(unitFile)
   // With no unit open, /pb-questions asks the plan's questions, so they are counted as the unit's would be.
   const planQuestions = unit === null ? openQuestions(await readJson($, PLAN_QUESTIONS)).kept : []
-  return { ledger: ledger ?? null, tests, testsComplete, now: now ?? null, unit: await withHumanLeft($, unit, unitFile), changed: changedOf(changedFile), plan, planPath: plan ? planPath : null, ...(parked.length > 0 ? { parked } : {}), ...(planQuestions.length > 0 ? { planQuestions } : {}) }
+  const unfinished = await readUnfinished($, unit !== null, parkedEntries)
+  return { ledger: ledger ?? null, tests, testsComplete, now: now ?? null, unit: await withHumanLeft($, unit, unitFile), changed: changedOf(changedFile), plan, planPath: plan ? planPath : null, unfinished, ...(parked.length > 0 ? { parked } : {}), ...(planQuestions.length > 0 ? { planQuestions } : {}) }
 }
 
-type PolledState = { parked?: ParkedWait[]; planQuestions?: unknown[]; plan?: PlanRead | null; planPath?: string | null; ledger: unknown; tests: string[]; testsComplete?: boolean; now: number | null; unit?: Unit | null; since?: string | null; changed?: string[] | null; codeRun?: CodeRun | null; prUrl?: string | null; task?: TaskFacts | null; earlierAgents?: number; earlier?: EarlierSpend | null } | null
+type PolledState = { parked?: ParkedWait[]; planQuestions?: unknown[]; unfinished?: Unfinished; plan?: PlanRead | null; planPath?: string | null; ledger: unknown; tests: string[]; testsComplete?: boolean; now: number | null; unit?: Unit | null; since?: string | null; changed?: string[] | null; codeRun?: CodeRun | null; prUrl?: string | null; task?: TaskFacts | null; earlierAgents?: number; earlier?: EarlierSpend | null } | null
 
 // The one place the atom's loosely typed ledger is narrowed; null until the first poll, which reads as idle.
 export function fromPolled(polled: PolledState, spawns: Spawn[], calls: Call[] = [], published: Published | null = null): Inputs {
@@ -372,6 +398,7 @@ export function fromPolled(polled: PolledState, spawns: Spawn[], calls: Call[] =
     unit: polled?.unit ?? null, since: polled?.since ?? undefined,
     ...(polled?.parked ? { parked: polled.parked } : {}),
     ...(polled?.planQuestions ? { planQuestions: polled.planQuestions } : {}),
+    ...(polled?.unfinished ? { unfinished: polled.unfinished } : {}),
     plan: polled?.plan ?? null, planPath: polled?.planPath ?? null, changed: polled?.changed ?? null, codeRun: polled?.codeRun ?? null, prUrl: polled?.prUrl ?? null, published, task: polled?.task ?? null, earlierAgents: polled?.earlierAgents ?? 0, earlier: polled?.earlier ?? null,
   }
 }
