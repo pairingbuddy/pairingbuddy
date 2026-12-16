@@ -126,7 +126,7 @@ The workflow is prose, and the stage loop runs it:
 2. For a plan file, run the Plan Loop, one task at a time, and stop when it stops.
 3. Curate guidance (the curating-guidance skill in the main context, or the `curate_guidance` agent in Solo's non-plan tasks), then clean up the state files, then write the task.
 4. Run `pb status --action`, start the stage it names with the Workflow tool, wait for it to end, and run `pb status --action` again. Repeat until the run ends.
-5. If the Workflow tool is absent, stop with a clear message that the Workflow tool is missing, and do nothing else.
+5. If the Workflow tool is absent, stop and tell the human with a clear message that the Workflow tool is required and missing, and do nothing else.
 6. Report the result and handle each human gate as the Orchestrator Behavior sections describe.
 
 ### Task Type Definitions
