@@ -140,5 +140,13 @@ test("s8-rejects-spend-over-cap", () => {
 });
 
 test("s8-no-critique-refuter-seen", () => {
-  assert.fail("not implemented: s8-no-critique-refuter-seen");
+  const lensOnly = { agents: ["pairingbuddy:visual-builder", ...Array(6).fill("pairingbuddy:lens")] };
+  const withRefuter = { agents: [...lensOnly.agents, "pairingbuddy:refuter"] };
+
+  assert.equal(typeof s8.assertNoCritiqueRefuter, "function", "tests/smoke/s8.mjs exports assertNoCritiqueRefuter");
+
+  const result = s8.assertNoCritiqueRefuter(lensOnly);
+
+  assert.deepEqual(result, { lenses: 6 }, "a run with only lens agents passes and reports its six lenses");
+  assert.throws(() => s8.assertNoCritiqueRefuter(withRefuter), /refuter/, "a run that spawned a refuter agent fails the check");
 });
