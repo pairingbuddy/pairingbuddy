@@ -8,6 +8,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { CONFLICT_TASKS, PARK, SUITE_MENDS, baselineBehind, conflictRoute, conflictTaskMayOpen, mendStep, mendsInRun, suiteMendMayOpen, takesBaseFirst } from "./auto-route.mjs";
+import { suiteGreen, suiteRed } from "./baseline.mjs";
 import { remainingFiles } from "./checkpoint.mjs";
 import { conflictPublishHold, publishVoidReason } from "./gates.mjs";
 import { declaredGenerators, isGeneratedOf } from "./generated-files.mjs";
@@ -101,7 +102,7 @@ export function failingText(failing) {
 // when the runner only needs longer.
 export function failedSuiteNeedingTask(unit, runSuite, head) {
   const suite = suiteAtHead(unit, runSuite, head);
-  if (suite === null || suite.passed === true) return null;
+  if (suite === null || suiteGreen(suite)) return null;
   return { head, failing: failingOf(suite) };
 }
 
@@ -500,7 +501,7 @@ export function unitEndRoute(root, ledger) {
   if (step?.next != null && planNext !== null) return `The unit's plan has a task left, "${step.next.title}", so the unit is not ready to publish. Run ${planNext}: it ends this publish run (a new one drafts the pull request once the unit is done) and names the task, then open its run as it says.`;
   const head = gitOr(root, ["rev-parse", "HEAD"]);
   const suite = head === null ? null : suiteAtHead(unit, ledger.tests?.full, head);
-  if (suite !== null && suite.passed !== true) {
+  if (suiteRed(suite)) {
     const failing = failingOf(suite);
     if (planNext !== null && suiteMendsSpent(root, unit, ledger.tests?.full)) return `The full suite still fails at HEAD ${short(head)} after ${SUITE_MENDS} Mend tasks, pb's cap, so pb adds no further Mend: ${failingText(failing)}. Run ${pbCommand("unit park")}: it sets the unit aside with nothing pushed, and the human answers it from /pb-questions. Then run ${pbCommand("status --action")} and go on.`;
     if (planNext !== null) return `The full suite failed at HEAD ${short(head)}: ${failingText(failing)}. Run ${planNext}: it adds a task to the unit that makes the suite pass, ends this publish run and names that task; open its run as it says.`;

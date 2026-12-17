@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
+import { suiteGreen, suiteRed } from "./baseline.mjs";
 import { REFACTOR_CODE_ROLE, REFACTOR_TESTS_ROLE } from "./checkpoint.mjs";
 import { pendingEdgeGaps } from "./edge-behaviour.mjs";
 import { parseFixNotes } from "./fix-notes.mjs";
@@ -132,7 +133,7 @@ const HANDOFFS = { "enumerate-scenarios-and-test-cases": standingScenariosProble
 // failing, and every fix after it would fail on that. The build runs again, and its finish opens the failing tests.
 export function suiteRedProblem({ ledger }) {
   const full = ledger.tests?.full;
-  if (full?.passed !== false || full.stage !== ledger.stage?.name || full.attempt !== ledger.stage?.attempt) return null;
+  if (!suiteRed(full) || full.stage !== ledger.stage?.name || full.attempt !== ledger.stage?.attempt) return null;
   const failed = (full.runs ?? []).filter(({ exitCode, timedOut }) => exitCode !== 0 || timedOut).length;
   if (failed === 0 && Array.isArray(full.shrink)) return `the full suite shrank before the first fix, so the build left tests out of it. ${shrinkText(full.shrink)}`;
   return `the full suite fails before the first fix (${failed} ${failed === 1 ? "run" : "runs"} failed), so the build left a test failing`;
@@ -164,7 +165,7 @@ const isAttemptRecord = (record, { name, attempt }) => record?.stage === name &&
 function testsProblem(name, { ledger: { tests, stage }, head }) {
   const record = Object.hasOwn(tests, name) ? tests[name] : undefined;
   if (!isAttemptRecord(record, stage)) return `tests:${name} has no run at attempt ${stage.attempt}`;
-  if (!record.passed) return `tests:${name} failed at attempt ${stage.attempt}${Array.isArray(record.shrink) ? `. ${shrinkText(record.shrink)}` : ""}`;
+  if (!suiteGreen(record)) return `tests:${name} failed at attempt ${stage.attempt}${Array.isArray(record.shrink) ? `. ${shrinkText(record.shrink)}` : ""}`;
   return record.head === head ? null : `tests:${name} ran at ${record.head ?? "an unknown HEAD"}, and HEAD is now ${head}`;
 }
 

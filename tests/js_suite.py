@@ -393,6 +393,7 @@ JS_TEST_FILES = [
     "tests/js/suite-shrink.test.mjs",
     "tests/js/suite-shrink-cli.test.mjs",
     "tests/js/green-before-merge.test.mjs",
+    "tests/js/suite-verdict.test.mjs",
     "tests/js/retry-offer.test.mjs",
     "tests/js/publish-take-in.test.mjs",
     "tests/js/done-conditions.test.mjs",

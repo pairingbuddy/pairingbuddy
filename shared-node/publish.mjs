@@ -1,5 +1,6 @@
 // Pure planning for pb publish: which evidence refuses, which steps run in which order, and the argv of the commands.
 // No I/O here; the CLI gathers the facts and executes what this plans.
+import { suiteGreen } from "./baseline.mjs";
 import { postableComment } from "./pr-comment.mjs";
 import { isHumanTitle } from "./plan.mjs";
 import { answeredQuestions } from "./questions.mjs";
@@ -265,7 +266,7 @@ function pureRebaseSteps(facts) {
     ...(facts.taskRunOpen ? ["a task run is open, so the unit is not finished"] : []),
     ...(facts.approval === "human" ? [] : ["a rewritten published branch is pushed only with a human's approval at G:publish"]),
     ...(facts.approval !== "human" || facts.approvedHead === head ? [] : [`HEAD moved since the approval: G:publish approved ${String(facts.approvedHead).slice(0, 7)} and HEAD is ${String(head).slice(0, 7)}`]),
-    ...(unit.rebaseSuite?.passed === true && unit.rebaseSuite.head === head ? [] : [`no full suite passed at HEAD ${String(head).slice(0, 7)} after the rebase: run pb unit status`]),
+    ...(suiteGreen(unit.rebaseSuite) && unit.rebaseSuite.head === head ? [] : [`no full suite passed at HEAD ${String(head).slice(0, 7)} after the rebase: run pb unit status`]),
     ...(remoteSha === before ? [] : [`the remote ${unit.branch} is at ${String(remoteSha).slice(0, 7)}, not the PR head ${before.slice(0, 7)} it was rebased from, so someone pushed since and nothing was pushed`]),
     ...(facts.dirty?.length > 0 ? [`the tree is dirty: ${facts.dirty.join(", ")}`] : []),
   ];

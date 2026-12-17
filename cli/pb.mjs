@@ -15,7 +15,7 @@ import { existingTestsOfCases, namesOfCases, resolveTestName } from "../shared-n
 import { REFACTOR_CODE_ROLE, REFACTOR_TESTS_ROLE, CheckpointRefused, OwnTestFileChanged, OutsideStepScope, isRetype, CheckpointStopped, CommitHookRefused, assertCurrentKey, assertKeyIsCurrent, branchOf, checkedPath, checkpointVerbSteps, commitPaths, diffOfCommit, fileAtCommit, headOf, treeOfCommit, workingTreeOf, isCheckpointCall, isKey, isOnHead, parseRollbackArgs, planCommit, remainingFiles, statusEntries, stepCommitType, stepRoles, stepRunsFor, stepTests, taskTypesOfStep, typesByPaths, untrackedFiles, writesDiff } from "../shared-node/checkpoint.mjs";
 import { repeatAfterPass, repeatingNode } from "../shared-node/repeat.mjs";
 import { gateFacts } from "../shared-node/gate-facts.mjs";
-import { baselineFailures, excusedByBaseline, greenBefore, judgedRecord, runKey } from "../shared-node/baseline.mjs";
+import { baselineFailures, excusedByBaseline, failed, greenBefore, judgedRecord, runKey, suiteGreen, suiteRed } from "../shared-node/baseline.mjs";
 import { judgedShrink, shrinkText, suiteReach } from "../shared-node/suite-shrink.mjs";
 import { judgedConditions, unmetConditions, unmetText } from "../shared-node/done-conditions.mjs";
 import { acceptanceGaps, edgeBehaviourProblem, edgeGapsReport, edgeGapsStop, edgeGapsToHand, newBehaviourOf, pendingEdgeGaps, unbuiltEdgeGaps, withEdgeGaps, withGapsHanded } from "../shared-node/edge-behaviour.mjs";
@@ -1830,8 +1830,20 @@ function humanAccept(args) {
 
 // No suite runs on code a base merge left conflict-marked: no check can judge it, and a runner may hang on it (live,
 // 2026-12-16: 23 minutes). The mend comes first, inside the open code run (auto-route.mjs conflictRunStep).
+// A suite never needs the unit's plan: it reads only what the record holds (conflicts, base merges, suites), and runs on
+// a record with no tasks list or one that is not JSON as on none (live, 2026-12-17: pb test --full refused a unit record
+// with no tasks list, "the plan cannot be read").
+function unitForSuite(root) {
+  try {
+    const unit = JSON.parse(readFileSync(unitPathOf(root), "utf8"));
+    return unit !== null && typeof unit === "object" && !Array.isArray(unit) ? unit : null;
+  } catch {
+    return null;
+  }
+}
+
 function refuseSuiteOnMarkedConflicts(root) {
-  const unit = existsSync(unitPathOf(root)) ? readOpenUnit(root) : null;
+  const unit = unitForSuite(root);
   const marked = unit === null ? [] : conflictFilesLeft(root, unit);
   if (marked.length > 0) throw new Refusal(`no suite runs on conflict markers: a base merge left them still marked in ${marked.join(", ")}, and no test can judge that code. Nothing was run. Mend them first: ${pbCommand("status --action")} names the step`);
 }
@@ -1871,27 +1883,46 @@ const withReach = (record, root, config) => withGreenBefore({ ...record, reach: 
 
 // A baseline taken past a base merge on a unit that was green before it judges from that green point (baseline.mjs
 // greenBefore): it excuses no failure, and a test file the merge brought where no runner reaches it counts as unreached.
+// The baseline always says it was checked (greenBefore null when no green point stands before a merge): a baseline that
+// does not say so, as an older pb wrote it, excuses nothing (baseline.mjs).
 function withGreenBefore(record, root, config) {
-  const unit = existsSync(unitPathOf(root)) ? readStateJson(unitPathOf(root)) : null;
-  if (unit === null || typeof unit !== "object") return record;
+  const unit = unitForSuite(root);
+  if (unit === null) return { ...record, greenBefore: null };
   const holds = (sha, of) => tryGit(root, ["merge-base", "--is-ancestor", sha, of]) !== null;
   const merges = [...(unit.baseMerges ?? []), ...(unit.mergeConflicts ?? [])].map((merge) => merge?.sha).filter((sha) => typeof sha === "string" && holds(sha, "HEAD"));
   const suites = [...(Array.isArray(unit.tasks) ? unit.tasks : []).map((task) => task?.fullSuite), unit.rebaseSuite];
   const green = merges.length === 0 ? null : greenBefore({ suites, merges, holds });
-  if (green === null) return record;
+  if (green === null) return { ...record, greenBefore: null };
   const files = (tryGit(root, ["ls-tree", "-r", "-z", "--name-only", green]) ?? "").split("\0").filter(Boolean);
   return { ...record, greenBefore: green, greenReach: suiteReach(config, files) };
 }
 
 // A full run judged against the task's baseline: its failures the baseline had are excused (baseline.mjs), and a suite
 // that runs fewer tests than the baseline did, or leaves a test file no runner reaches, does not pass (suite-shrink.mjs).
-const judgedFull = (run, baseline, { root, config, task }) => judgedShrink(judgedRecord(run, baseline), { baseline, reach: suiteReach(config, repoFiles(root)), task, config });
+const judgedFull = (run, baseline, { root, config, task }) => judgedShrink(judgedRecord(run, baseline, baselineFacts(root, baseline)), { baseline, reach: suiteReach(config, repoFiles(root)), task, config });
+
+// What git says of a baseline for the excuse rule (baseline.mjs): whether a merge came since it was taken. Its head is
+// HEAD (or both are unborn): none. A merge between them, a head git cannot read, or one HEAD does not hold: one did.
+function baselineFacts(root, baseline) {
+  const head = headOf(root);
+  const at = baseline?.head ?? null;
+  if (at === head) return { mergedSince: false };
+  if (typeof at !== "string" || typeof head !== "string" || tryGit(root, ["merge-base", "--is-ancestor", at, head]) === null) return { mergedSince: true };
+  const merges = tryGit(root, ["rev-list", "--merges", "--count", `${at}..${head}`]);
+  return { mergedSince: merges !== "0" };
+}
 
 // The shrink a full record carries, as a sentence to add to its refusal; "" with none.
 const shrinkNote = (record) => (Array.isArray(record?.shrink) && record.shrink.length > 0 ? ` ${shrinkText(record.shrink)}` : "");
 
 // A full run's failure counts unless the task's baseline already had it.
-const notInBaseline = (baseline) => (run) => !excusedByBaseline(run, baseline);
+const notInBaseline = (root, baseline) => {
+  const facts = baselineFacts(root, baseline);
+  return (run) => !excusedByBaseline(run, baseline, facts);
+};
+
+// A recorded suite as a unit or a publish keeps it: whether it is green (suiteGreen), and the head it ran at.
+const suiteSummary = (record) => (record === undefined || record === null ? null : { passed: suiteGreen(record), head: record.head });
 
 // Which run: null for the selected tests, "full" for the full suite, "baseline" for the full suite before the task changed anything.
 function runKind(args) {
@@ -1922,23 +1953,24 @@ async function runTests(args) {
   const ranOn = tree === null ? {} : { tree, configHash };
   const reuse = kind === "full" ? reusableFull(tests, { tree, configHash }) : null;
   if (reuse !== null) return reusedFull(path, reuse, { root, config, stage, task, baseline: tests?.baseline, head, ranOn });
-  const run = { ...(await (kind === null ? suiteRecord(plans, root, stage) : settledSuiteRecord(plans, root, stage, kind === "full" ? notInBaseline(tests?.baseline) : undefined))), ...selection, head, ...ranOn };
+  const run = { ...(await (kind === null ? suiteRecord(plans, root, stage) : settledSuiteRecord(plans, root, stage, kind === "full" ? notInBaseline(root, tests?.baseline) : undefined))), ...selection, head, ...ranOn };
   const record = kind === "full" ? judgedFull(run, tests?.baseline, { root, config, task }) : kind === "baseline" ? withReach(run, root, config) : run;
   updateLedger(path, (ledger) => ({ ...ledger, tests: { ...ledger.tests, [key]: record } }));
   // The first use of the config: whether each runner names its failing tests, kept, with a reporter proposed for one that
   // does not (a RED it cannot judge then stands on its failing exit, with advice to set the reporter).
   const unnamed = kind === null ? [] : keptRunnerNamings(root, configHash, run.runs ?? []);
   // The baseline says up front what already fails, a runner that could not start named broken, so it is seen once at task start.
-  return { ok: true, key, ...record, ...(kind === "baseline" ? { alreadyFailing: baselineFailures(record) } : {}), ...(unnamed.length === 0 ? {} : { runnersNameNoTest: unnamed }) };
+  return { ok: true, key, ...record, ...(kind === "baseline" ? { alreadyFailing: baselineFailures(record, baselineFacts(root, record)) } : {}), ...(unnamed.length === 0 ? {} : { runnersNameNoTest: unnamed }) };
 }
 
-// A full suite pb already ran on this tree under this config stands for this one: a passing full run as it was, or the
-// baseline judged against itself (its old failures excused, no shrink, as nothing moved). It is stamped with this stage
-// and attempt, and says where it came from (reused), so the safety net's end after a review that changed nothing, or a
-// refactoring's scope right after the baseline, costs no second suite.
+// A full suite pb already ran on this tree under this config stands for this one: a passing full run, or the baseline,
+// its runs judged again against the baseline as it stands now (a verdict is never carried over: the rule may have
+// changed, or a merge come since). It is stamped with this stage and attempt, and says where it came from (reused), so
+// the safety net's end after a review that changed nothing, or a refactoring's scope right after the baseline, costs no
+// second suite.
 function reusedFull(path, { from, record: kept }, { root, config, stage, task, baseline, head, ranOn }) {
-  const { reach: _reach, reused: _earlier, ...run } = kept;
-  const judged = from === "baseline" ? judgedFull({ ...run, key: "full" }, baseline, { root, config, task }) : run;
+  const { reach: _reach, reused: _earlier, preexisting: _excused, shrink: _shrink, greenBefore: _green, greenReach: _greenReach, ...run } = kept;
+  const judged = judgedFull({ ...run, key: "full", passed: !run.runs.some(failed) }, baseline, { root, config, task });
   const record = { ...judged, stage: stage.name, attempt: stage.attempt, head, ...ranOn, reused: { from, stage: kept.stage, attempt: kept.attempt } };
   updateLedger(path, (ledger) => ({ ...ledger, tests: { ...ledger.tests, full: record } }));
   return { ok: true, key: "full", ...record };
@@ -1962,9 +1994,9 @@ function parseCheckpoint(args) {
 async function requirePassingTests(root, path, { configHash, stage, tests, commits }, { step, changed = [] } = {}) {
   const config = readTestConfig(root, configHash);
   const { plans, narrow } = step !== undefined && stepTests(step) === "narrow" ? narrowPlans(config, { changed, touched: filesOfCommits(root, commits), repoFiles: repoFiles(root), root }) : { plans: fullSuitePlans(config, root, "step"), narrow: undefined };
-  const record = { ...judgedRecord(await settledSuiteRecord(plans, root, stage, notInBaseline(tests?.baseline)), tests?.baseline), ...(narrow === undefined ? {} : { narrow }) };
+  const record = { ...judgedRecord(await settledSuiteRecord(plans, root, stage, notInBaseline(root, tests?.baseline)), tests?.baseline, baselineFacts(root, tests?.baseline)), ...(narrow === undefined ? {} : { narrow }) };
   updateLedger(path, (ledger) => ({ ...ledger, tests: { ...ledger.tests, checkpoint: record } }));
-  if (!record.passed) throw new Refusal(`the tests failed, so nothing was committed. ${cutTestsCause(root, { tests })}${failedRunsText(record.runs)}`);
+  if (!suiteGreen(record)) throw new Refusal(`the tests failed, so nothing was committed. ${cutTestsCause(root, { tests })}${failedRunsText(record.runs)}`);
 }
 
 // A step at the edge (docs, the safety net's last change before its end) runs the full suite itself, slow tier included,
@@ -1972,8 +2004,8 @@ async function requirePassingTests(root, path, { configHash, stage, tests, commi
 // after keeps that record (reusableFull) rather than run the suite again. A red one refuses the commit, as before, and is
 // kept as tests.checkpoint, so the stage's start suite still tells whether the stage found the suite red or the step made it.
 async function requireFullSuite({ root, path, ledger }) {
-  const record = await fullSuiteNow(root, path, ledger, workingTreeOf(root), ({ passed }) => (passed ? "full" : "checkpoint"));
-  if (!record.passed) throw new Refusal(`the tests failed, so nothing was committed.${shrinkNote(record)} ${cutTestsCause(root, ledger)}${failedRunsText(countedFailures(record))}`);
+  const record = await fullSuiteNow(root, path, ledger, workingTreeOf(root), (judged) => (suiteGreen(judged) ? "full" : "checkpoint"));
+  if (!suiteGreen(record)) throw new Refusal(`the tests failed, so nothing was committed.${shrinkNote(record)} ${cutTestsCause(root, ledger)}${failedRunsText(countedFailures(record))}`);
 }
 
 // A cut test left in its file is the likeliest cause of a red suite no change of the step's own explains, so it comes first.
@@ -3689,7 +3721,7 @@ function stageBack(args) {
     const upstream = stages[stages.indexOf(ledger.stage.name) - 1];
     // A Mend route has no build to fix a red suite: its task goes on along the full route, from intake. A red suite is a
     // bug to fix, and pb says so in the task (stated-type.mjs), so intake classifies nothing and G:type asks no one.
-    if (upstream === undefined && MEND_TYPES.includes(ledger.taskType) && ledger.tests?.full?.passed === false) {
+    if (upstream === undefined && MEND_TYPES.includes(ledger.taskType) && suiteRed(ledger.tests?.full)) {
       const from = ledger.stage.name;
       back = { from, to: "intake", problem: `the full suite failed at the ${plainName(ledger.taskType) ?? ledger.taskType} route's last stage`, retypedTo: null };
       const closed = closeStage(ledger, FAILED_STATUS, unknownSpend(returnsAt(artifactsDir, ledger.stage).length));
@@ -4036,10 +4068,10 @@ async function redSuiteToMend(root, path) {
   if (!(ledger.sentBack ?? []).some(({ to }) => to === TDD_STAGE)) return null;
   const tree = workingTreeOf(root);
   const known = ledger.tests?.full;
-  const thisTree = known?.tree === tree && (known.stage === TDD_STAGE ? known.attempt === ledger.stage.attempt : known.passed === false);
-  if (thisTree && known.passed === true) return null;
+  const thisTree = known?.tree === tree && (known.stage === TDD_STAGE ? known.attempt === ledger.stage.attempt : suiteRed(known));
+  if (thisTree && suiteGreen(known)) return null;
   const record = thisTree ? known : await fullSuiteNow(root, path, ledger, tree);
-  if (record.passed) return null;
+  if (suiteGreen(record)) return null;
   const failing = countedFailures(record);
   const signature = suiteSignature(failing) + shrinkSignature(record);
   const { name, attempt } = ledger.stage;
@@ -4110,7 +4142,7 @@ const MEND_ROLES = ["implement-code", "implement-tests"];
 // ran on. keyOf: where the record lands, by how it went (docs keeps a red one out of tests.full: requireFullSuite).
 async function fullSuiteNow(root, path, ledger, tree = workingTreeOf(root), keyOf = () => "full") {
   const config = readTestConfig(root, ledger.configHash);
-  const run = { ...(await settledSuiteRecord(fullSuitePlans(config, root), root, ledger.stage, notInBaseline(ledger.tests?.baseline))), ...lintNote(config, root), head: headOf(root), tree, ...(tree === null ? {} : { configHash: ledger.configHash }) };
+  const run = { ...(await settledSuiteRecord(fullSuitePlans(config, root), root, ledger.stage, notInBaseline(root, ledger.tests?.baseline))), ...lintNote(config, root), head: headOf(root), tree, ...(tree === null ? {} : { configHash: ledger.configHash }) };
   const record = judgedFull(run, ledger.tests?.baseline, { root, config, task: ledger.task });
   updateLedger(path, (current) => ({ ...current, tests: { ...current.tests, [keyOf(record)]: record } }));
   return record;
@@ -4148,10 +4180,10 @@ async function mendCheckpoint(context) {
   const plan = planFor(context);
   if (plan === null) return noChange(context);
   // A mend of a red suite writes what its failing tests need: they failed first. A mend of done conditions has none.
-  assertNoEdgeBehaviour(context, plan, { failingFirst: ledger.tests?.full?.passed === false });
+  assertNoEdgeBehaviour(context, plan, { failingFirst: suiteRed(ledger.tests?.full) });
   const head = headOf(root);
   const record = await fullSuiteNow(root, path, ledger);
-  if (!record.passed) {
+  if (!suiteGreen(record)) {
     const failing = countedFailures(record);
     const signature = suiteSignature(failing) + shrinkSignature(record);
     const { name, attempt } = ledger.stage;
@@ -4897,7 +4929,7 @@ function assertCleanTree(root, outcome = "the task cannot end", full = undefined
   const kept = new Set(keep);
   const remaining = remainingFiles(root).filter((file) => !kept.has(file));
   if (remaining.length === 0) return;
-  const tested = full?.passed === true && full.tree !== undefined && full.tree === workingTreeOf(root);
+  const tested = suiteGreen(full) && full.tree !== undefined && full.tree === workingTreeOf(root);
   const keeps = tested ? " The full suite ran on these changes, so committing them keeps its green run." : "";
   throw new Refusal(`the tree is dirty, so ${outcome}. Commit or remove these, nothing was touched: ${remaining.join(", ")}.${keeps}`);
 }
@@ -4972,7 +5004,7 @@ function appendTaskRecord(opened) {
 // A task that ends with its full suite passing probably settled its own open questions: they are marked so, for the human
 // to close at once. Nothing is answered for them.
 function markTaskQuestions(opened, ledger) {
-  if (opened === null || ledger.tests?.full?.passed !== true) return;
+  if (opened === null || !suiteGreen(ledger.tests?.full)) return;
   const unit = JSON.parse(readFileSync(opened.path, "utf8"));
   if (!Array.isArray(unit.questions)) return;
   writeJsonAtomic(opened.path, markLikelySettled(unit, opened.record.title));
@@ -5203,7 +5235,7 @@ function publish(args) {
   const voidReason = bound === null ? null : refusing(() => publishVoidReason(ledger, root, bound.current));
   const facts = {
     unit, runStop: ledger.stop, publishMode: mode, coordination: bound?.draft.coordination ?? null, commits, changedConfigs: changedConfigs({ ...unit, acceptedConfigHash: keptAcceptedConfigHash(root, unit) }, root), approval: publishApproval(ledger), voidReason, lint: bound === null ? null : publishLint(root, bound.current.bodyHash),
-    taskRunOpen: !isPublishRun(ledger), runSuite: ledger.tests?.full === undefined ? null : { passed: ledger.tests.full.passed, head: ledger.tests.full.head },
+    taskRunOpen: !isPublishRun(ledger), runSuite: suiteSummary(ledger.tests?.full),
     ...(rebaseOnly ? { approvedHead: ledger.gates[PUBLISH_GATE]?.headSha ?? null } : {}),
     ...(mode === "none" ? { head: headOf(root) } : bound !== null ? publishingFacts(root, unit, gitConfig, bound.current.headSha) : rebaseOnly ? publishingFacts(root, unit, gitConfig, headOf(root)) : {}),
   };
@@ -5667,7 +5699,7 @@ async function reconcileUnit(root, unitBefore) {
     // task's baseline again when intake recorded one already (and the run goes on), and never refuses.
     // After pb human take-base, also once its conflicts are mended: never on marked code, which no check can judge against.
     const baseline = baselineDue(root, step.done.status) ? await baselineAgain(root) : null;
-    return baseline === null ? step.done : { ...step.done, baseline: { passed: baseline.passed, head: baseline.head } };
+    return baseline === null ? step.done : { ...step.done, baseline: suiteSummary(baseline) };
   }
   const { unit, result, unitAfterRemap, adopted, marked, left, undone } = step;
   // A rebased fix unit has new commits for its whole PR, so the full suite runs even with no task of its own. Never on
@@ -5677,7 +5709,7 @@ async function reconcileUnit(root, unitBefore) {
   const rebaseSuite = suite === null ? {} : { rebaseSuite: suite.rebaseSuite };
   writeJsonAtomic(unitPathOf(root), { ...reconciledUnit(unitAfterRemap, result), ...rebaseSuite });
   // The failed run is evidence, so it lands in the unit before the refusal.
-  if (suite !== null && !suite.rebaseSuite.passed) {
+  if (suite !== null && !suiteGreen(suite.rebaseSuite)) {
     throw new Refusal(`the full suite failed at HEAD ${suite.rebaseSuite.head.slice(0, 7)} after the rebase. pb publish refuses until a full suite passes at HEAD; ${pbCommand("status --action")} names the way on. ${suite.text}`);
   }
   return { ok: true, status: "reconciled", base: result.base, baseSha: result.baseSha, unstack: result.unstack, ...rebaseSuite, ...(adopted.length > 0 && { adopted }), ...undone, ...left() };
@@ -6148,9 +6180,9 @@ function withBaseMerges(root, unit, shas) {
 // (failingRuns), so what broke, and a runner stopped at its limit, can be read after the call is gone.
 async function rebaseSuiteOf(root, unit) {
   const plans = fullSuitePlans(readTestConfig(root, unit.configHash), root);
-  const record = await settledSuiteRecord(plans, root, { name: "rebase", attempt: 1 });
-  const failing = failingRuns(record.runs);
-  return { rebaseSuite: { passed: record.passed, head: headOf(root), ...(record.passed ? {} : { failing }) }, text: failedRunsText(record.runs) };
+  const record = judgedRecord(await settledSuiteRecord(plans, root, { name: "rebase", attempt: 1 }), null);
+  const green = suiteGreen(record);
+  return { rebaseSuite: { passed: green, head: headOf(root), ...(green ? {} : { failing: failingRuns(record.runs) }) }, text: failedRunsText(record.runs) };
 }
 
 // Fetches, reads the inputs and applies the pure rule; the rule's own refusals become Refusals.
@@ -6811,13 +6843,13 @@ function writeSubjectPieces(runDir, whole, statOf, range) {
 const suiteRunAtStage = ({ tests, stage }) => tests?.full !== undefined && tests.full.stage === stage.name && tests.full.attempt === stage.attempt;
 
 // The full suite this stage attempt ran before its first fix failed (judged against the task's baseline).
-const suiteRedAtStage = (ledger) => suiteRunAtStage(ledger) && ledger.tests.full.passed === false;
+const suiteRedAtStage = (ledger) => suiteRunAtStage(ledger) && suiteRed(ledger.tests.full);
 
 // Whether the publish run still has to run the full suite: no suite the unit or this run recorded ran on HEAD's content.
 // The draft stage reads it from pb snapshot and runs the suite itself, so pb publish finds one there.
 function suiteMissingInRun(root, ledger) {
   const unit = readUnitOrRefuse(root);
-  const facts = { unit, head: headOf(root), runSuite: ledger.tests?.full === undefined ? null : { passed: ledger.tests.full.passed, head: ledger.tests.full.head } };
+  const facts = { unit, head: headOf(root), runSuite: suiteSummary(ledger.tests?.full) };
   return suiteMissingOnHead({ ...facts, ...suiteTreesOf(root, facts) });
 }
 
@@ -7137,7 +7169,7 @@ function assertRollbackAllowed(key, parts, ledger, root) {
 function assertTreeRollsBack(root, record, own, ledger, key, repeated, dirty, hookRefused = false) {
   if (record === undefined && !repeated && !hookRefused) {
     // Uncommitted work is only undone after a failed (red) test run: without one there is nothing to roll back.
-    if (ledger.tests.checkpoint?.passed !== false) throw new Refusal(`${key} has no commit and no red test run, so there is nothing to roll back and nothing was touched`);
+    if (!suiteRed(ledger.tests.checkpoint)) throw new Refusal(`${key} has no commit and no red test run, so there is nothing to roll back and nothing was touched`);
     // A red fix that changed none of its listed paths has nothing to undo.
     if (!dirty.some((p) => own.includes(p))) throw new Refusal(`none of the paths ${key} lists has changed, so there is nothing to roll back and nothing was touched`);
   }
