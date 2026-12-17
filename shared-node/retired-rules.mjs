@@ -123,10 +123,12 @@ function noGpgSignFindings(files) {
   return findingsFor("no-gpg-sign", CLI_ROOTS, NO_GPG_SIGN, files);
 }
 
-const GIT_FORCE = "--force";
+// The bare flag anywhere in a cli file: it does not yet tell a git invocation
+// from another command's --force, so the rule is only as narrow as the flag.
+const FORCE_FLAG = "--force";
 
 function gitForceFindings(files) {
-  return findingsFor("git-force", CLI_ROOTS, GIT_FORCE, files);
+  return findingsFor("git-force", CLI_ROOTS, FORCE_FLAG, files);
 }
 
 export function scanRetired(files) {
