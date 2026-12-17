@@ -125,6 +125,7 @@ JS_TEST_FILES = [
     "tests/js/duration-safeguards.test.mjs",
     "tests/js/full-suite-ends.test.mjs",
     "tests/js/full-suite-plan.test.mjs",
+    "tests/js/narrow-tests.test.mjs",
     "tests/js/gate-eval.test.mjs",
     "tests/js/gate-eval-b.test.mjs",
     "tests/js/gate-watch.test.mjs",

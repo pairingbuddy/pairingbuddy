@@ -16,6 +16,16 @@ export function fullRunStanding(full, head, headTree) {
   return typeof full.tree === "string" && full.tree === headTree ? "green" : "moved";
 }
 
+// A full suite pb already ran on this very tree under this config, which pb test --full keeps rather than run again: a
+// passing full run, or the baseline (the caller judges it against itself). A failing full run runs again, as a human who
+// asks for it again expects. Returns { from, record } or null.
+export function reusableFull({ full, baseline } = {}, { tree, configHash }) {
+  const sameTree = (record) => typeof tree === "string" && tree !== "" && record?.tree === tree && typeof configHash === "string" && record.configHash === configHash;
+  if (sameTree(full) && full.passed === true) return { from: "full", record: full };
+  if (sameTree(baseline)) return { from: "baseline", record: baseline };
+  return null;
+}
+
 // A unit is finished code at HEAD when its last task ended there, nothing came after it, and that task's own full suite
 // passed at its head.
 export function lastTaskGreen(unit, head, runCommits) {

@@ -11,26 +11,30 @@ import { parseKey } from "./keys.mjs";
 import { REFACTOR_TASK_TYPES } from "./labels.mjs";
 
 // config and fix exist to change something, so their return must account for any change that is not there
-// (provesChange). tests says what must run before the commit: the whole suite, the one test the key names, every test of
+// (provesChange). tests says what must run before the commit: the whole suite on its fast tier (full: config, which
+// changes how every test runs; mend runs the full suite itself), the full suite with its slow tier (suite: docs, the
+// safety net's last change, whose record the stage's own full run keeps), the test files the change reaches (narrow: a
+// fix, a refactoring step, never the whole suite: test-run.mjs narrowPlans), the one test the key names, every test of
 // the task a cycle closed, or nothing, since a placeholder proves nothing (a spike unit runs no tests either: exploratory code proves nothing). item says what a key carries: a test when its step
 // works on one test's cycle, a group (fix), a step (refactor-step) or a unit (spike-unit); left out when it carries none. refactor, refactor-step and fix are typed by the paths they touched (typeOfPaths, D16); a
-// refactor is one fix group, and only new_feature refactors per cycle. refactor-step is the task-end refactor: one fix
-// group, typed by its paths, proved by the full suite. writesDiff makes pb save the fix commit's diff after it lands.
+// refactor is one fix group, and only new_feature refactors per cycle. refactor-step is one step of a refactoring task:
+// one fix group, typed by its paths, proved by the tests it reaches; the safety net's full suite proves the whole task.
+// writesDiff makes pb save the fix commit's diff after it lands.
 export const REFACTOR_CODE_ROLE = "refactor-code";
 export const REFACTOR_TESTS_ROLE = "refactor-tests";
 const REFACTOR_ROLES = [REFACTOR_CODE_ROLE, REFACTOR_TESTS_ROLE];
 const STEPS = {
   config: { type: "chore", roles: ["apply-config-change"], provesChange: true, tests: "full" },
-  docs: { type: "docs", roles: ["update-documentation"], provesChange: false, tests: "full" },
+  docs: { type: "docs", roles: ["update-documentation"], provesChange: false, tests: "suite" },
   placeholders: { type: "test", roles: ["create-test-placeholders"], provesChange: false, tests: "none" },
   cut: { type: "test", roles: [REFACTOR_TESTS_ROLE], provesChange: true, tests: "none" },
   red: { type: "test", roles: ["implement-tests"], provesChange: false, tests: "selected", item: "test" },
   green: { types: { bug_fix: "fix", new_feature: "feat" }, roles: ["implement-code"], provesChange: false, tests: "selected", item: "test" },
-  fix: { typeOfPaths: true, writesDiff: true, roles: ["fix"], provesChange: true, tests: "full", item: "group" },
+  fix: { typeOfPaths: true, writesDiff: true, roles: ["fix"], provesChange: true, tests: "narrow", item: "group" },
   // A build sent back for a red suite mends the failing tests, outside the task too (a shared fixture its RED rewrote).
   mend: { type: "fix", roles: ["implement-code", "implement-tests"], provesChange: true, tests: "full" },
   refactor: { typeOfPaths: true, roles: REFACTOR_ROLES, provesChange: false, tests: "closed", item: "test", taskTypes: REFACTOR_TASK_TYPES },
-  "refactor-step": { typeOfPaths: true, roles: REFACTOR_ROLES, provesChange: true, tests: "full", item: "step", taskTypes: ["refactoring"] },
+  "refactor-step": { typeOfPaths: true, roles: REFACTOR_ROLES, provesChange: true, tests: "narrow", item: "step", taskTypes: ["refactoring"] },
   "spike-unit": { type: "chore", roles: ["explore-spike-unit"], provesChange: false, tests: "none", item: "unit", taskTypes: ["spike"] },
   "spike-doc": { type: "docs", roles: ["document-spike", "fix"], provesChange: false, tests: "none", taskTypes: ["spike"], verb: "spike write" },
 };
@@ -73,6 +77,8 @@ export const checkpointSteps = () => Object.keys(STEPS);
 export const checkpointVerbSteps = () => Object.keys(STEPS).filter((step) => STEPS[step].verb === undefined);
 // The conventional-commit type of a step that has one fixed type.
 export const stepCommitType = (step) => STEPS[step].type;
+// What a step runs before its commit (see STEPS).
+export const stepTests = (step) => STEPS[step].tests;
 // The roles whose returns a step takes.
 export const stepRoles = (step) => STEPS[step].roles;
 

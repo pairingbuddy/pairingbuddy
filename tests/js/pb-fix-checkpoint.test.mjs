@@ -309,3 +309,20 @@ test("fix-red-once-stays-red", () => {
   assert.match(again.stderr, /^pb: the tests failed, so nothing was committed/m);
   assert.equal(repo.head(), repo.seed, "nothing was committed");
 });
+
+// A fix runs the test files its change reaches, never the whole suite (human, 2026-12-17): src.mjs reaches tests/src.mjs
+// by name, and tests/other.mjs, which nothing reaches, does not run.
+test("fix-runs-only-the-tests-its-change-reaches", () => {
+  const repo = makeRepo();
+  writeFileSync(join(repo.dir, "fake.mjs"), `import { appendFileSync } from "node:fs";\nappendFileSync(".git/argv.log", JSON.stringify(process.argv.slice(2)) + "\\n");\n`);
+  writeFileSync(join(repo.dir, "tests", "src.mjs"), "test of src\n");
+  writeFileSync(join(repo.dir, "tests", "other.mjs"), "test of other\n");
+  git(repo.dir, "add", "fake.mjs", "tests");
+  git(repo.dir, "commit", "-q", "-m", "tests");
+
+  const result = checkpointFix(repo);
+
+  assert.equal(result.code, 0, `exits 0, stderr: ${result.stderr}`);
+  assert.deepEqual(readFileSync(join(repo.dir, ".git", "argv.log"), "utf8").trim().split("\n").map((line) => JSON.parse(line)), [["tests/src.mjs"]]);
+  assert.deepEqual(repo.ledger().tests.checkpoint.narrow.files, ["tests/src.mjs"]);
+});

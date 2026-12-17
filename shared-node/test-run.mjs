@@ -11,6 +11,7 @@ import { basename, isAbsolute, join, relative } from "node:path";
 import { isOutside } from "./checkpoint.mjs";
 import { RUN_TOKEN_ENV, runTokenEnv, stopTree } from "./process-tree.mjs";
 import { matchesGlob } from "./glob-match.mjs";
+import { relatedTestFiles } from "./related-tests.mjs";
 import { runsAgain, settleFlaky } from "./flaky.mjs";
 import { returnFileKey } from "./stages.mjs";
 import { applyRenames } from "./test-renames.mjs";
@@ -267,6 +268,71 @@ function runnerFilePlans(runner, own, filePattern, root) {
   if (runner.filesForm === "file") return own.map((file) => planFor(runner, [file]));
   if (runner.filesForm === "pair") return own.length === 1 ? [planFor(runner, own)] : whole();
   return [planFor(runner, own)];
+}
+
+// ---------- what a step inside the build runs ----------
+
+// The project's related_tests: [{ source: glob, tests: [glob] }], each test glob able to name {stem} and {dir}.
+function relatedOf({ related_tests: related }) {
+  if (related === undefined) return [];
+  const usable = Array.isArray(related) && related.every((entry) => entry !== null && typeof entry === "object" && typeof entry.source === "string" && entry.source !== "" && Array.isArray(entry.tests) && entry.tests.length > 0 && entry.tests.every((glob) => typeof glob === "string" && glob !== ""));
+  if (!usable) throw new TestRunRefused('test-config.json needs related_tests to be a list of { "source": a glob, "tests": a list of globs that may name {stem} and {dir} }');
+  return related;
+}
+
+function lintChangedOf({ lint_changed_commands: commands }) {
+  if (commands === undefined) return null;
+  const words = Array.isArray(commands) ? commands.map((command) => (typeof command === "string" ? tokenize(command) : [])) : [];
+  if (words.length === 0 || words.some((argv) => argv.length === 0)) throw new TestRunRefused("test-config.json needs lint_changed_commands to be a list of commands, each a non-empty string, to which pb adds the files a step changed");
+  return words;
+}
+
+// The runner whose tests a file is: the first that takes it.
+function runnerOfFile(runners, path) {
+  return runners.find(({ runner, filePattern }) => runnerTakes(runner, filePattern, path))?.runner ?? null;
+}
+
+// The plans that run a runner's reached files. go takes packages; a runner that takes no files (files_form suite) runs
+// whole, on its fast tier; one whose bare words are a file and a name runs each file on its own.
+function narrowRunnerPlans(runner, files, filePattern, root, notes) {
+  if (isGoRunner(runner)) return [planFor(runner, [...new Set(files.map((file) => `./${file.includes("/") ? file.slice(0, file.lastIndexOf("/")) : "."}`))])];
+  if (runner.filesForm === "suite") {
+    notes.push(`runner ${runner.id} takes no test files (files_form suite), so it ran whole, on its fast tier`);
+    return [planFor(runner, suitePaths(runner, filePattern, root))];
+  }
+  if (runner.filesForm === "file" || runner.filesForm === "pair") return files.map((file) => planFor(runner, [file]));
+  return [planFor(runner, files)];
+}
+
+// What a step inside the build runs before its commit (a fix, a docs update, a refactoring step): the test files the task
+// touched and those the step's change reaches (shared-node/related-tests.mjs), each by its runner in a form it takes, with
+// no runner's full_env; and lint_changed_commands on the files the step changed. Never the whole suite, never the slow
+// tier: the full suite runs at the task's end. When the step changed code pb finds no test for and nothing else is there
+// to run, pb cannot narrow: each runner's fast tier runs (the step tier), and the record says why.
+// changed: the files the step changed; touched: the files the task's commits changed; repoFiles: the files there now;
+// root: where they are, for a runner that runs whole. Returns { plans, narrow: { files, unmapped, notes, fallback? } }.
+export function narrowPlans(config, { changed, touched, repoFiles, root }) {
+  checkedRunner(config, config?.default_runner);
+  const runners = Object.keys(config.runners).map((id) => ({ runner: checkedRunner(config, id), filePattern: config.runners[id].file_pattern }));
+  const related = relatedOf(config);
+  const lintChanged = lintChangedOf(config);
+  const isTest = (path) => runnerOfFile(runners, path) !== null;
+  const { files, unmapped } = relatedTestFiles({ changed, touched, repoFiles, isTest, related });
+  const notes = [];
+  const present = new Set(repoFiles);
+  const lintFiles = [...new Set(changed)].filter((path) => present.has(path));
+  const lint = lintChanged === null || lintFiles.length === 0 ? [] : lintChanged.map((argv) => ({ runner: LINT_RUNNER, argv: [...argv, ...lintFiles], failureCodes: DEFAULT_FAILURE_EXIT_CODES, timeoutMs: DEFAULT_TIMEOUT_SECONDS * 1000 }));
+  if (lintChanged === null && config.lint_commands !== undefined) notes.push("lint runs with the full suite at the task's end: set lint_changed_commands in test-config.json to check the files each step changes");
+  if (unmapped.length > 0) notes.push(`pb found no test file for ${unmapped.join(", ")} by its name or related_tests`);
+  if (files.length === 0 && unmapped.length > 0) {
+    const fallback = `pb could not narrow: no test file for ${unmapped.join(", ")} by its name or related_tests, and the task touched no test file, so each runner ran whole on its fast tier (no full_env)`;
+    return { plans: [...fullSuitePlans(config, root, "step").filter(({ runner }) => runner !== LINT_RUNNER || lintChanged === null), ...lint], narrow: { files, unmapped, notes, fallback } };
+  }
+  const plans = runners.flatMap(({ runner, filePattern }) => {
+    const own = files.filter((file) => runnerOfFile(runners, file) === runner);
+    return own.length === 0 ? [] : narrowRunnerPlans(runner, own, filePattern, root, notes);
+  });
+  return { plans: [...plans, ...lint], narrow: { files, unmapped, notes } };
 }
 
 // The run of one test's own file, by the test's runner in a form it takes: what pb asks when a run of the test alone

@@ -56,17 +56,21 @@ function bodyOf(file, name) {
   return text.slice(start, text.indexOf("\n}\n", start));
 }
 
+// A step's commit check runs the step tier only where it runs the whole suite at all: config's check, and a narrow step
+// pb cannot narrow (narrowPlans' fallback, human 2026-12-17).
+const STEP_TIER_CALLERS = ["cli/pb.mjs:requirePassingTests", "shared-node/test-run.mjs:narrowPlans"];
+
 test("only the commit check of a step runs the step tier", () => {
   const step = suiteCalls().filter((call) => tierOf(call) !== '"full"');
 
-  assert.deepEqual(step.map(({ file, owner }) => `${file}:${owner}`), ["cli/pb.mjs:requirePassingTests"]);
+  assert.deepEqual(step.map(({ file, owner }) => `${file}:${owner}`).sort(), STEP_TIER_CALLERS);
 });
 
 test("every other whole-suite run is the full tier, named or by default", () => {
   const calls = suiteCalls();
   const full = calls.filter((call) => tierOf(call) === '"full"');
 
-  assert.equal(full.length, calls.length - 1, `each run but the step's commit check is full: ${JSON.stringify(calls)}`);
+  assert.equal(full.length, calls.length - STEP_TIER_CALLERS.length,`each run but the step's commit check is full: ${JSON.stringify(calls)}`);
   for (const owner of ["runTests", "fullSuiteNow", "rebaseSuiteOf"]) assert.ok(full.some((call) => call.owner === owner || (owner === "runTests" && call.owner === "testPlans")), `${owner} runs the full tier`);
 });
 

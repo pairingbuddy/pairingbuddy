@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // pb: deterministic workflow CLI. Verbs live in the VERBS table; later tasks add more.
 import { postableComment, postedLine } from "../shared-node/pr-comment.mjs";
-import { fullRunStanding, fullSuiteStage, lastTaskGreen } from "../shared-node/full-suite.mjs";
+import { fullRunStanding, fullSuiteStage, lastTaskGreen, reusableFull } from "../shared-node/full-suite.mjs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -12,7 +12,7 @@ import { isDeepStrictEqual } from "node:util";
 
 import { caseMismatchText, caseOnlySpelling, declaresTest, isDefinedIn, testBlockOf } from "../shared-node/test-names.mjs";
 import { existingTestsOfCases, namesOfCases, resolveTestName } from "../shared-node/existing-tests.mjs";
-import { REFACTOR_CODE_ROLE, REFACTOR_TESTS_ROLE, CheckpointRefused, OwnTestFileChanged, OutsideStepScope, isRetype, CheckpointStopped, CommitHookRefused, assertCurrentKey, assertKeyIsCurrent, branchOf, checkedPath, checkpointVerbSteps, commitPaths, diffOfCommit, fileAtCommit, headOf, treeOfCommit, workingTreeOf, isCheckpointCall, isKey, isOnHead, parseRollbackArgs, planCommit, remainingFiles, statusEntries, stepCommitType, stepRoles, stepRunsFor, taskTypesOfStep, typesByPaths, untrackedFiles, writesDiff } from "../shared-node/checkpoint.mjs";
+import { REFACTOR_CODE_ROLE, REFACTOR_TESTS_ROLE, CheckpointRefused, OwnTestFileChanged, OutsideStepScope, isRetype, CheckpointStopped, CommitHookRefused, assertCurrentKey, assertKeyIsCurrent, branchOf, checkedPath, checkpointVerbSteps, commitPaths, diffOfCommit, fileAtCommit, headOf, treeOfCommit, workingTreeOf, isCheckpointCall, isKey, isOnHead, parseRollbackArgs, planCommit, remainingFiles, statusEntries, stepCommitType, stepRoles, stepRunsFor, stepTests, taskTypesOfStep, typesByPaths, untrackedFiles, writesDiff } from "../shared-node/checkpoint.mjs";
 import { repeatAfterPass, repeatingNode } from "../shared-node/repeat.mjs";
 import { gateFacts } from "../shared-node/gate-facts.mjs";
 import { baselineFailures, excusedByBaseline, judgedRecord, runKey } from "../shared-node/baseline.mjs";
@@ -77,7 +77,7 @@ import { droppedCaseRowIds, familyRows, fixesToSetAside, isStandingScenarios, st
 import { handedOnProblem, scenariosProblem, spikeDocumentProblem } from "../shared-node/handoffs.mjs";
 import { FAILED_STATUS, REDO_STATUS, safetyNetStages, graphFor, withStageStatus, isStageActive, isStageUnstarted, isVoidedAttempt, loadStages, nextAttempt, runTypeOf, nextStage } from "../shared-node/stages.mjs";
 import { declaredRenames, splitId } from "../shared-node/test-renames.mjs";
-import { ConfigHashChanged, TestRunRefused, collectedNoTest, failingRuns, namesTest, ownFilePlan, cycleRun, failedRunsText, wholeRunnerPlan, isTestFileOf, ranNoTest, fullSuitePlans, timedOutText, hasSelector, lintNote, meetsStep, readTestConfig, selectorAdvice, passBudget, runPlan, runPlans, runRecord, selectedPlans, settledRuns, testDirectoryOf, testPlan, testRows, validatedConfigHash, maxTestSecondsOf } from "../shared-node/test-run.mjs";
+import { ConfigHashChanged, TestRunRefused, collectedNoTest, failingRuns, namesTest, ownFilePlan, cycleRun, failedRunsText, wholeRunnerPlan, isTestFileOf, ranNoTest, fullSuitePlans, narrowPlans, timedOutText, hasSelector, lintNote, meetsStep, readTestConfig, selectorAdvice, passBudget, runPlan, runPlans, runRecord, selectedPlans, settledRuns, testDirectoryOf, testPlan, testRows, validatedConfigHash, maxTestSecondsOf } from "../shared-node/test-run.mjs";
 import { addedLines, finalCheckRowIds, heavyTestProblem, suiteSpawnProblem } from "../shared-node/final-checks.mjs";
 import { missingLabels, missingLabelText } from "../shared-node/pr-labels.mjs";
 import { addAllowedFolder, allowedFolders, isInside, removeAllowedFolder } from "../shared-node/allowed-folders.mjs";
@@ -1833,6 +1833,14 @@ function repoFiles(root) {
   return [...new Set(listed.split("\0").filter(Boolean))].filter((file) => existsSync(join(root, file)));
 }
 
+// The files the run's own commits changed: what the task touched so far. One git call, however many commits.
+function filesOfCommits(root, commits) {
+  const shas = (commits ?? []).filter((sha) => typeof sha === "string" && /^[0-9a-f]{7,64}$/.test(sha));
+  if (shas.length === 0) return [];
+  const listed = tryGit(root, ["log", "--no-walk=unsorted", "--name-only", "--format=", "-z", ...shas]) ?? "";
+  return [...new Set(listed.split(/[\0\n]/).filter(Boolean))];
+}
+
 // A baseline keeps the suite's reach, so a later full run can tell a test file that left it (suite-shrink.mjs).
 const withReach = (record, root, config) => ({ ...record, reach: suiteReach(config, repoFiles(root)) });
 
@@ -1869,9 +1877,13 @@ async function runTests(args) {
   const config = readTestConfig(root, configHash);
   const { key, plans, selection } = testPlans(kind, config, root, stage);
   const head = headOf(root);
-  // A full run also records the tree it ran on, so a later commit of exactly that tree keeps the run (assertGreenRunStands).
-  const tree = kind === "full" ? workingTreeOf(root) : null;
-  const run = { ...(await (kind === null ? suiteRecord(plans, root, stage) : settledSuiteRecord(plans, root, stage, kind === "full" ? notInBaseline(tests?.baseline) : undefined))), ...selection, head, ...(tree === null ? {} : { tree }) };
+  // A whole-suite run also records the tree it ran on and the config it ran under, so a later commit of exactly that tree
+  // keeps the run (assertGreenRunStands), and a full suite asked again on that tree is not run again (reusableFull).
+  const tree = kind === null ? null : workingTreeOf(root);
+  const ranOn = tree === null ? {} : { tree, configHash };
+  const reuse = kind === "full" ? reusableFull(tests, { tree, configHash }) : null;
+  if (reuse !== null) return reusedFull(path, reuse, { root, config, stage, task, baseline: tests?.baseline, head, ranOn });
+  const run = { ...(await (kind === null ? suiteRecord(plans, root, stage) : settledSuiteRecord(plans, root, stage, kind === "full" ? notInBaseline(tests?.baseline) : undefined))), ...selection, head, ...ranOn };
   const record = kind === "full" ? judgedFull(run, tests?.baseline, { root, config, task }) : kind === "baseline" ? withReach(run, root, config) : run;
   updateLedger(path, (ledger) => ({ ...ledger, tests: { ...ledger.tests, [key]: record } }));
   // The first use of the config: whether each runner names its failing tests, kept, with a reporter proposed for one that
@@ -1879,6 +1891,18 @@ async function runTests(args) {
   const unnamed = kind === null ? [] : keptRunnerNamings(root, configHash, run.runs ?? []);
   // The baseline says up front what already fails, a runner that could not start named broken, so it is seen once at task start.
   return { ok: true, key, ...record, ...(kind === "baseline" ? { alreadyFailing: baselineFailures(record) } : {}), ...(unnamed.length === 0 ? {} : { runnersNameNoTest: unnamed }) };
+}
+
+// A full suite pb already ran on this tree under this config stands for this one: a passing full run as it was, or the
+// baseline judged against itself (its old failures excused, no shrink, as nothing moved). It is stamped with this stage
+// and attempt, and says where it came from (reused), so the safety net's end after a review that changed nothing, or a
+// refactoring's scope right after the baseline, costs no second suite.
+function reusedFull(path, { from, record: kept }, { root, config, stage, task, baseline, head, ranOn }) {
+  const { reach: _reach, reused: _earlier, ...run } = kept;
+  const judged = from === "baseline" ? judgedFull({ ...run, key: "full" }, baseline, { root, config, task }) : run;
+  const record = { ...judged, stage: stage.name, attempt: stage.attempt, head, ...ranOn, reused: { from, stage: kept.stage, attempt: kept.attempt } };
+  updateLedger(path, (ledger) => ({ ...ledger, tests: { ...ledger.tests, full: record } }));
+  return { ok: true, key: "full", ...record };
 }
 
 function parseCheckpoint(args) {
@@ -1891,13 +1915,26 @@ function parseCheckpoint(args) {
 
 // A failed run is evidence, so it lands in the ledger before the refusal.
 // Failures the task's baseline already had are excused (judgedRecord), so they never refuse a commit or roll a fix back.
-// A step's commit runs the step tier: each runner's full_env waits for the full suite a task ends on (tests.full), so a
-// project's slowest tests run at task end and publish, not at every step. Its record is tests.checkpoint, which no end reads.
-async function requirePassingTests(root, path, { configHash, stage, tests }) {
-  const plans = fullSuitePlans(readTestConfig(root, configHash), root, "step");
-  const record = judgedRecord(await settledSuiteRecord(plans, root, stage, notInBaseline(tests?.baseline)), tests?.baseline);
+// A step's commit never runs the slow tier: each runner's full_env waits for the full suite a task ends on (tests.full).
+// A step that runs narrow (a fix, a docs update, a refactoring step) runs only the test files the task touched and those
+// its change reaches (narrowPlans), never the whole suite (human, 2026-12-17); config runs the whole fast tier, as it
+// changes how every test runs. Its record is tests.checkpoint, which no end reads, and says what ran and why.
+// changed: the files the step commits.
+async function requirePassingTests(root, path, { configHash, stage, tests, commits }, { step, changed = [] } = {}) {
+  const config = readTestConfig(root, configHash);
+  const { plans, narrow } = step !== undefined && stepTests(step) === "narrow" ? narrowPlans(config, { changed, touched: filesOfCommits(root, commits), repoFiles: repoFiles(root), root }) : { plans: fullSuitePlans(config, root, "step"), narrow: undefined };
+  const record = { ...judgedRecord(await settledSuiteRecord(plans, root, stage, notInBaseline(tests?.baseline)), tests?.baseline), ...(narrow === undefined ? {} : { narrow }) };
   updateLedger(path, (ledger) => ({ ...ledger, tests: { ...ledger.tests, checkpoint: record } }));
   if (!record.passed) throw new Refusal(`the tests failed, so nothing was committed. ${cutTestsCause(root, { tests })}${failedRunsText(record.runs)}`);
+}
+
+// A step at the edge (docs, the safety net's last change before its end) runs the full suite itself, slow tier included,
+// judged against the baseline and recorded as tests.full on the tree it commits: the stage's own pb test --full right
+// after keeps that record (reusableFull) rather than run the suite again. A red one refuses the commit, as before, and is
+// kept as tests.checkpoint, so the stage's start suite still tells whether the stage found the suite red or the step made it.
+async function requireFullSuite({ root, path, ledger }) {
+  const record = await fullSuiteNow(root, path, ledger, workingTreeOf(root), ({ passed }) => (passed ? "full" : "checkpoint"));
+  if (!record.passed) throw new Refusal(`the tests failed, so nothing was committed.${shrinkNote(record)} ${cutTestsCause(root, ledger)}${failedRunsText(countedFailures(record))}`);
 }
 
 // A cut test left in its file is the likeliest cause of a red suite no change of the step's own explains, so it comes first.
@@ -2113,8 +2150,10 @@ async function suiteCheckpoint(context) {
   const plan = context.step === "fix" ? returnRefusalOfFix(context, () => planFor(context, scopeFor(context))) : planFor(context, scopeFor(context));
   if (plan === null) return noChange(context);
   const head = headOf(context.root);
-  if (context.step === "fix") await fixJudgedOnce(context, () => requirePassingTests(context.root, context.path, context.ledger));
-  else await requirePassingTests(context.root, context.path, context.ledger);
+  const scope = { step: context.step, changed: plan.paths ?? [] };
+  if (context.step === "fix") await fixJudgedOnce(context, () => requirePassingTests(context.root, context.path, context.ledger, scope));
+  else if (stepTests(context.step) === "suite") await requireFullSuite(context);
+  else await requirePassingTests(context.root, context.path, context.ledger, scope);
   const done = commitPlan(context, plan, head);
   if (writesDiff(context.step)) writeFileSync(fixDiffPathOf(context.root), diffOfCommit(context.root, done.sha));
   return done;
@@ -3815,12 +3854,13 @@ function doneConditionsToMend(root, path) {
 // The ways a red suite is mended, in turn: the code, then the test side.
 const MEND_ROLES = ["implement-code", "implement-tests"];
 
-// The full suite now, judged against the task's baseline and recorded as the stage's full run, with the tree it ran on.
-async function fullSuiteNow(root, path, ledger, tree = workingTreeOf(root)) {
+// The full suite now, judged against the task's baseline and recorded as the stage's full run, with the tree and config it
+// ran on. keyOf: where the record lands, by how it went (docs keeps a red one out of tests.full: requireFullSuite).
+async function fullSuiteNow(root, path, ledger, tree = workingTreeOf(root), keyOf = () => "full") {
   const config = readTestConfig(root, ledger.configHash);
-  const run = { ...(await settledSuiteRecord(fullSuitePlans(config, root), root, ledger.stage, notInBaseline(ledger.tests?.baseline))), ...lintNote(config, root), head: headOf(root), tree };
+  const run = { ...(await settledSuiteRecord(fullSuitePlans(config, root), root, ledger.stage, notInBaseline(ledger.tests?.baseline))), ...lintNote(config, root), head: headOf(root), tree, ...(tree === null ? {} : { configHash: ledger.configHash }) };
   const record = judgedFull(run, ledger.tests?.baseline, { root, config, task: ledger.task });
-  updateLedger(path, (current) => ({ ...current, tests: { ...current.tests, full: record } }));
+  updateLedger(path, (current) => ({ ...current, tests: { ...current.tests, [keyOf(record)]: record } }));
   return record;
 }
 
