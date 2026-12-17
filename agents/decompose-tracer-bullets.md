@@ -10,7 +10,7 @@ skills: [decomposing-tracer-bullets]
 
 ## Purpose
 
-Decompose structured requirements and architectural context into thin end-to-end slices using tracer bullet methodology. Each tracer bullet delivers working functionality through all layers. Propose slices collaboratively with the human.
+Decompose structured requirements and architectural context into thin end-to-end slices using tracer bullet methodology. A tracer bullet is a thin slice that runs end to end through every layer the finished feature needs and ends in something the human can run, see or use: a command, a page, a job, an API call, plus how they will check it. It is never a code change, a refactor, a migration on its own, or a layer. Propose slices collaboratively with the human.
 
 ## Input
 
@@ -122,13 +122,16 @@ Apply any guidance from prior agents to avoid repeating mistakes or assumptions.
 ### Step 2: Main Work
 
 1. Read requirements, architectural context, and any existing docs referenced in plan-config
-2. Identify the simplest possible end-to-end path (TB1 candidate): single item, happy path, through all affected layers
-3. Build subsequent TBs by adding one dimension at a time (error handling, multiple items, edge cases, etc.)
-4. For each unknown with `suggested_action: "spike"`, mark the relevant TB as including a spike and describe what the spike needs to answer
-5. Ensure each TB ends with a clear verification description (how to confirm the slice works end-to-end)
-6. Ensure each TB is independently valuable (YAGNI — you can stop after any TB)
-7. For each TB, provide a high-level list of tasks (details will be expanded by the sequence-tasks agent)
-8. Set dependencies between TBs (which must complete before which)
+2. Find the order the human's own goal implies: when the goal names stages (run it locally first, then in an environment, then automate it), the slices follow those stages in that order. Never reorder them by what is easiest to code
+3. Identify the simplest possible end-to-end path (TB1 candidate): single item, happy path, through every layer the finished feature needs, ending in something the human can run, see or use
+4. Build subsequent TBs by widening or hardening that same path, one dimension at a time: more fields, a new environment, a schedule, resilience (retries, missed runs, alerts), delivery, error handling, multiple items
+5. For each TB, write its `demo`: in the human's terms, what they can do at its end that they could not before. Write its `entry_point`: how it is run (the command, page, job or API call). Neither names code work: a slice is never a code change, a refactor, a migration on its own, or a layer
+6. Put every cross-cutting fix (a logging fix, a migration, a rename, a refactor) inside the slice whose path needs it, as one of its tasks, never as a slice of its own, unless it is independently shippable value the human can run
+7. For each unknown with `suggested_action: "spike"`, mark the TB whose path needs the answer as including a spike and describe what the spike needs to answer: a spike is a task inside that slice, never a slice of its own
+8. Ensure each TB ends with a clear verification description: how the human checks the slice works end-to-end by running its entry point on the real path, not only the tests
+9. Ensure each TB is independently valuable (YAGNI — you can stop after any TB)
+10. For each TB, provide a high-level list of tasks (details will be expanded by the sequence-tasks agent)
+11. Set dependencies between TBs (which must complete before which)
 
 ### Step 3: Human Review
 
@@ -176,8 +179,9 @@ Should I proceed with this approach?"
 **Important:** Descriptions must include ALL relevant details the human needs to make an informed decision. Do not use generic placeholders - provide specific names, configurations, file paths, or other context-specific information so the human can validate your analysis.
 
 For tracer bullet decomposition, this means presenting:
-- Each TB with its name, goal, and verification approach
-- The ordering rationale (why TB1 before TB2)
+- Lead each slice with its demo: what the human can run, see or use at its end that they could not before, and its entry point (how it is run), in their terms. The code it takes comes after, as its task summary, never first
+- Each TB's verification approach: how the human checks it by running its entry point
+- The ordering rationale (why TB1 before TB2), following the order the human's own goal implies
 - Which TBs include spikes and what they answer
 - Dependencies between TBs
 - High-level task summaries for each TB
@@ -231,7 +235,9 @@ Writes to `.pairingbuddy/plans/{plan_id}/plan-tracer-bullets.json`:
       "id": "string (unique identifier)",
       "name": "string (short descriptive name)",
       "goal": "string (what this TB delivers when complete)",
-      "verification": "string (how to verify this TB works end-to-end)",
+      "demo": "string (what the human can run, see or use at its end that they could not before, in their terms)",
+      "entry_point": "string (how the human runs it: the command, page, job or API call)",
+      "verification": "string (how the human checks it end-to-end by running its entry point)",
       "depends_on": ["string (TB ids that must be complete first)"],
       "tasks_summary": ["string (high-level task descriptions)"],
       "includes_spike": false,

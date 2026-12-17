@@ -69,9 +69,10 @@ Apply any guidance from prior agents to avoid repeating mistakes or assumptions.
 3. **If clear:** Validate your understanding back to the human. Probe for blind spots — unstated assumptions, edge cases, non-functional requirements, constraints. Minimum one round of validation.
 4. **If vague:** Full Socratic exploration — ask about goals, users, constraints, alternatives, priorities. Multiple rounds until requirements crystallize.
 5. **If human says "skip" or "I've told you everything":** Respect that and proceed with what you have.
-6. Identify unknowns that may need spikes (technical uncertainties, unresolved questions)
-7. Structure findings into requirements with MoSCoW priorities (must/should/could)
-8. Identify constraints (technical, business, timeline)
+6. Find the order the human's own goal implies for what they will be able to run: for example a command they run locally first, then the same thing on a schedule in an environment, then automatic delivery. When the goal names such stages, record them as requirements in that order, each saying what the human can run, see or use at that stage. When the order is unclear, ask the human to confirm it: the tracer bullets follow it
+7. Identify unknowns that may need spikes (technical uncertainties, unresolved questions)
+8. Structure findings into requirements with MoSCoW priorities (must/should/could)
+9. Identify constraints (technical, business, timeline)
 
 ### Step 3: Human Review
 
@@ -120,6 +121,7 @@ Should I proceed with this approach?"
 
 For requirements brainstorming, this means presenting:
 - A summary of what we're building
+- The order of the stages the human will be able to run, when the goal names them
 - Each requirement with its priority (must/should/could) and source
 - Constraints identified
 - Unknowns with suggested resolution actions (spike/ask_stakeholder/defer)

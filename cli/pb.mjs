@@ -33,7 +33,8 @@ import { GeneratedRefused, declaredGenerators, generatorsOf, isGeneratedOf, mend
 import { outsideGlobs } from "../shared-node/glob-match.mjs";
 import { PlanRefused, boxesUnder, checkboxes, planFile, planLocation, replaceFile, tickPlanBox, withHandDone, withSkipped, writePrLine } from "../shared-node/plan-boxes.mjs";
 import { humanTasksLeft, insertTaskInUnit, replaceTask } from "../shared-node/plan-text.mjs";
-import { choosePlan, createPlan, listPlans, planFileOf } from "../shared-node/plan-store.mjs";
+import { choosePlan, createPlan, listPlans, planDirOf, planFileOf } from "../shared-node/plan-store.mjs";
+import { sliceProblems } from "../shared-node/slice-check.mjs";
 import { KEPT_LOCAL_REASON, NO_COMMITS_REASON, commitsOutsideTasks, PR_URL, isPureRebase, rewrittenBranch, branchShapeProblem, foreignPrReason, prCreateArgv, prEditArgv, prRefreshViewArgv, prViewArgv, publishSteps, pushArgv, recordedSuites, recordedTasks, SUITE_STAGE, suiteMissingOnHead, refreshPrReason, targetBranch, untickedTasks, upstreamArgv, unitRefPrefix } from "../shared-node/publish.mjs";
 import { UnitStatusRefused, unitStatus as baseStatusOf } from "../shared-node/unit-status.mjs";
 import { UnmatchedCommit, keptByMerge, remapCommits, undoesRebase } from "../shared-node/rebase-map.mjs";
@@ -155,6 +156,7 @@ export const USAGE = {
   "plan next": "pb plan next [<plan id> | <plan.md>] [--dry-run]",
   "plan new": "pb plan new <title>",
   "plan list": "pb plan list",
+  "plan slices": "pb plan slices [<plan id>]",
   "question settle": "pb question settle <n> --rework | --keep",
   "question add": "pb question add [--same-as <n> | --new] --text <words> | --text-file <path|->",
   "config propose": "pb config propose <test-config.json|git-config.json> <key> <value> | --value-file <path|-> --reason <words> | --reason-file <path|->   (a file under .pairingbuddy/run/input/, written with the Write tool, holds a value the Bash guard refuses inline)",
@@ -209,7 +211,7 @@ export const EFFECTS = {
 export const ROUTINE_VERBS = [
   "snapshot", "unit open", "unit fix", "unit status", "git doctor", "human watch", "human resume", "pr lint", "run open", "pr refresh", "gate eval",
   "human approve", "human parked", "human reopen", "human approve-config", "human accept", "human answer", "human config", "human leak", "human task",
-  "human allow-folder", "test", "checkpoint", "plan next", "plan new", "plan list", "question settle", "question add", "config propose", "checks", "final-check", "guidance record",
+  "human allow-folder", "test", "checkpoint", "plan next", "plan new", "plan list", "plan slices", "question settle", "question add", "config propose", "checks", "final-check", "guidance record",
   "stage finish", "stage stop", "tdd state", "tdd carry", "tdd recheck", "refactor state", "spike state", "spike write", "spike setup", "stage report",
   "artifact check", "status",
 ];
@@ -1409,6 +1411,28 @@ function planList(args) {
   if (args.length > 0) throw usageError("plan list");
   const root = toplevel();
   return { ok: true, plans: listPlans(root).map(({ id, title, plan }) => ({ id, title, plan, ...boxCounts(root, plan) })) };
+}
+
+// pb plan slices [<plan id>]: the decomposer's slices of a plan in the store, each with what the human can run at its end
+// (demo) and how (entry_point), and the problems shared-node/slice-check.mjs finds in them. Writes nothing.
+const TRACER_BULLETS_FILE = "plan-tracer-bullets.json";
+
+function planSlices(args) {
+  if (args.length > 1 || args[0]?.startsWith("-")) throw usageError("plan slices");
+  const root = toplevel();
+  const chosen = choosePlan({ arg: args[0] ?? null, plans: listPlans(root), verb: "plan slices" });
+  if (chosen.refusal) throw new Refusal(`${chosen.refusal}. Nothing was written`);
+  if (chosen.id === null) throw new Refusal(`${args[0]} is no plan in the store: name a plan id from pb plan list`);
+  const file = join(planDirOf(root, chosen.id), TRACER_BULLETS_FILE);
+  if (!existsSync(file)) throw new Refusal(`plan ${chosen.id} has no ${TRACER_BULLETS_FILE} yet: the decompose-tracer-bullets agent writes it`);
+  let doc;
+  try {
+    doc = JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    throw new Refusal(`plan ${chosen.id}'s ${TRACER_BULLETS_FILE} is not valid JSON`);
+  }
+  const slices = (Array.isArray(doc?.tracer_bullets) ? doc.tracer_bullets : []).map(({ id, name, demo, entry_point }) => ({ id, name, demo: demo ?? "", entry_point: entry_point ?? "" }));
+  return { ok: true, plan: chosen.id, slices, problems: sliceProblems(doc) };
 }
 
 // How many of the plan's boxes are ticked, of how many; none when its file does not read.
@@ -7175,7 +7199,7 @@ export const VERBS = {
   snapshot,
   "unit open": unitOpen, "unit fix": unitFix, "unit status": unitStatus, "unit rebase": unitRebase, "unit park": unitPark, "unit switch": unitSwitch, "human parked": humanParked, "human watch": humanWatch, "human pause": humanPause, "human resume": humanResume, "git doctor": gitDoctor, "pr lint": prLint,
   "run open": runOpen, "run retask": runRetask, "run end": runEnd, "pr refresh": prRefresh, "gate eval": gateEval, "human approve": humanApprove, "human abandon": humanAbandon, "human reopen": humanReopen, "human cut-test": humanCutTest, "human adopt": humanAdopt, "human approve-config": humanApproveConfig, "human accept": humanAccept, "human answer": humanAnswer, "human config": humanConfig, "human leak": humanLeak, "human task": humanTask, "human allow-folder": humanAllowFolder, "human take-base": humanTakeBase, test: runTests, checkpoint,
-  "plan next": planNext, "plan new": planNew, "plan list": planList, "question settle": questionSettle, "question add": questionAdd, "config propose": configPropose, checks, "final-check": finalCheck, "guidance record": guidanceRecord, "stage finish": stageFinish, "stage stop": stageStop, "stage back": stageBack, "tdd state": tddState, "tdd carry": tddCarry, "tdd recheck": tddRecheck, "tdd skip": tddSkip, "refactor state": refactorState, "spike state": spikeState, "spike write": spikeWrite, "spike setup": spikeSetup, "stage fail": stageFail, "stage release": stageRelease, "stage report": stageReport, "artifact check": artifactCheck, status, "task end": taskEnd, publish,
+  "plan next": planNext, "plan new": planNew, "plan list": planList, "plan slices": planSlices, "question settle": questionSettle, "question add": questionAdd, "config propose": configPropose, checks, "final-check": finalCheck, "guidance record": guidanceRecord, "stage finish": stageFinish, "stage stop": stageStop, "stage back": stageBack, "tdd state": tddState, "tdd carry": tddCarry, "tdd recheck": tddRecheck, "tdd skip": tddSkip, "refactor state": refactorState, "spike state": spikeState, "spike write": spikeWrite, "spike setup": spikeSetup, "stage fail": stageFail, "stage release": stageRelease, "stage report": stageReport, "artifact check": artifactCheck, status, "task end": taskEnd, publish,
 };
 
 // pb human pause: the human's clean stop. The running stage finishes; then no new stage starts, pb status --action says the
