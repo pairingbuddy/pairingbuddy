@@ -10,5 +10,5 @@ function askHumanFindings(files) {
 }
 
 export function scanRetired(files) {
-  return [...askHumanFindings(files)];
+  return askHumanFindings(files);
 }
