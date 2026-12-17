@@ -156,15 +156,6 @@ pairingbuddy/
 └── .pairingbuddy/                # Runtime state (gitignored)
     ├── *.json                    # TDD state files during workflow
     ├── solo-status               # Solo mode current progress (plain text, overwritten)
-<<<<<<< HEAD
-    ├── plan/                     # Planning state (isolated from /code cleanup)
-    │   ├── plan-config.json      # Persists across plans
-    │   ├── plan-requirements.json
-    │   ├── plan-architecture.json
-    │   └── plan-tracer-bullets.json
-=======
-    ├── solo-progress.log         # Solo mode progress history (append-only, timestamped)
-    ├── hooks/                    # Hook state (injection timestamps per session)
     ├── plans/                    # One folder per plan, main checkout only (isolated from /code cleanup)
     │   └── {plan_id}/            # Slug of the plan's title, made unique by pb plan new
     │       ├── plan.json         # id, title, the plan MD
@@ -173,7 +164,6 @@ pairingbuddy/
     │       ├── plan-architecture.json
     │       ├── plan-tracer-bullets.json
     │       └── plan.md           # The plan MD pb ticks
->>>>>>> origin/feature/deterministic-workflows
     └── design-ux/                # Design UX state (per exploration)
         └── {name}/*.json
 ```
