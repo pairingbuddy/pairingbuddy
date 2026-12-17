@@ -58,7 +58,7 @@ const cleanEnv = (extra = {}) => {
   return { ...env, CLAUDE_PLUGIN_ROOT: ROOT, PAIRINGBUDDY_SOLO: "", ...extra };
 };
 
-// A claude that records its argv and the env it was given, then clears the stop so the run has nothing left.
+// A claude that records its argv and the env it was given, then leaves the run on the human's own stop, so nothing can go on.
 function fakeClaude(repo) {
   const bin = join(repo.dir, "fake-claude.mjs");
   writeFileSync(bin, `#!/usr/bin/env node
@@ -66,7 +66,26 @@ import { appendFileSync } from "node:fs";
 import { join } from "node:path";
 import { updateLedger } from ${JSON.stringify(join(ROOT, "shared-node", "ledger.mjs"))};
 appendFileSync(join(process.cwd(), ".pairingbuddy", "claude-calls.log"), JSON.stringify({ argv: process.argv.slice(2), ceiling: process.env.CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS ?? null, kept: process.env.HEADLESS_WAIT_KEPT ?? null }) + "\\n");
-updateLedger(join(process.cwd(), ".pairingbuddy", "run", "task", "ledger.json"), (ledger) => ({ ...ledger, stopsCleared: { "code-tdd": 3 } }));
+updateLedger(join(process.cwd(), ".pairingbuddy", "run", "task", "ledger.json"), (ledger) => ({ ...ledger, stop: { reason: "human-stopped: the human stopped it", seq: ledger.seq + 1, code: "human-stopped" } }));
+`);
+  return bin;
+}
+
+// A claude whose runs move nothing (no commit, no ledger write), every other one ending on an outage; past 20 calls it leaves the run on the human's own
+// stop, so a watch that never stops on its own still ends.
+function stallingClaude(repo) {
+  const bin = join(repo.dir, "stalling-claude.mjs");
+  writeFileSync(bin, `#!/usr/bin/env node
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { updateLedger } from ${JSON.stringify(join(ROOT, "shared-node", "ledger.mjs"))};
+const count = join(process.cwd(), ".pairingbuddy", "calls");
+const n = (existsSync(count) ? Number(readFileSync(count, "utf8")) : 0) + 1;
+writeFileSync(count, String(n));
+// A scratch file the run's state changes with, so the loop guard sees no same step told: only the watch's own cap counts.
+writeFileSync(join(process.cwd(), "scratch-" + n + ".txt"), "");
+if (n % 2 === 0) writeFileSync(join(process.cwd(), ".pairingbuddy", "run", "stop-failure.json"), JSON.stringify({ error: "overloaded", at: new Date().toISOString() }));
+if (n > 20) updateLedger(join(process.cwd(), ".pairingbuddy", "run", "task", "ledger.json"), (ledger) => ({ ...ledger, stop: { reason: "human-stopped: x", seq: ledger.seq + 1, code: "human-stopped" } }));
 `);
   return bin;
 }
@@ -91,6 +110,18 @@ test("pb human watch keeps the human's own env for the session and replaces a wa
 
   assert.equal(call.kept, "yes");
   assert.equal(call.ceiling, "0");
+});
+
+test("pb human watch stops after its cap of stalled runs even when outages come between them", async () => {
+  const { MAX_STALLED_RUNS } = await import("../../shared-node/watch.mjs");
+  const repo = makeRepo();
+  const bin = stallingClaude(repo);
+
+  const out = spawnSync(process.execPath, [CLI, "human", "watch", "--session", SESSION], { cwd: repo.dir, env: cleanEnv({ PB_CLAUDE_BIN: `${process.execPath} ${bin}`, PB_WATCH_SLEEP_SCALE: "0" }), encoding: "utf8" });
+
+  assert.notEqual(out.status, 0, out.stdout);
+  assert.match(out.stdout + out.stderr, new RegExp(`${MAX_STALLED_RUNS} times in a row with work left and nothing moved`));
+  assert.equal(Number(readFileSync(join(repo.dir, ".pairingbuddy", "calls"), "utf8")), 2 * MAX_STALLED_RUNS - 1);
 });
 
 // The Stop hook as Claude Code calls it, with the in-flight background tasks it passes (hooks reference, Stop input).

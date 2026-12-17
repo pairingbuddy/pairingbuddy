@@ -4,6 +4,7 @@
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
 
+import { STAGE_TRIES, triesSpentAt } from "./auto-route.mjs";
 import { withoutCall } from "./call-results.mjs";
 import { isCheckpointCall, isKey, keyFitsStep, parseRollbackArgs } from "./checkpoint.mjs";
 import { KEY_TOKEN, parseKey } from "./keys.mjs";
@@ -333,6 +334,8 @@ function stageDenial(stage, ledger, graph, toolInput, scripts) {
   // Base first: a moved base comes in before the task's first commit, so no stage builds on old code.
   const takeIn = baseFirstRoute(graph.root, ledger);
   if (takeIn !== null) return `Stage order: ${called} cannot start now. ${takeIn}`;
+  // A stage that failed on each of its tries starts no attempt past them (shared-node/auto-route.mjs STAGE_TRIES).
+  if (triesSpentAt(ledger, stage)) return `Stage tries: ${called} cannot start attempt ${nextAttempt(ledger, stage)}. It failed on each of its ${STAGE_TRIES} tries, pb's cap, so pb starts no further attempt: run pb status --action, which sets the unit aside for the human.`;
   if (!existsSync(bundlePath(stage))) return `Cannot start ${called}: its built bundle ${bundlePath(stage)} is missing.`;
   const argsProblem = argsDenial(called, nextAttempt(ledger, stage), toolInput, ledger.task);
   if (argsProblem) return argsProblem;

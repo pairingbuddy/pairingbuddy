@@ -63,7 +63,7 @@ import { CRASH_FILE } from "../shared-node/crash.mjs";
 import { KEY_TOKEN, buildKey, parseKey } from "../shared-node/keys.mjs";
 import { carriedTests, closedTestsPutBack, isClosedCycle, recheckRoutes } from "../shared-node/build-pass.mjs";
 import { LOOP_FILE, noteTold } from "../shared-node/auto-loop.mjs";
-import { conflictRunStep, pausedOver, retryLater, retryOnNewBuild, takeBaseHold, takeInStep, takeInWay } from "../shared-node/auto-route.mjs";
+import { PUBLISH_TRIES, STAGE_TRIES, conflictRunStep, mendAskMayGo, pausedOver, publishTriesLeft, retryLater, retryOnNewBuild, sendBackMayGo, suiteMendMayOpen, takeBaseHold, takeInStep, takeInWay, triesSpentAt } from "../shared-node/auto-route.mjs";
 import { clearPause, readPause, writePause } from "../shared-node/pause.mjs";
 import { autoParkInfo, futileOf, runStatus, stageStopOf, statusText, actionFor, readRun, seenRun } from "../shared-node/next-action.mjs";
 import { plainName, stageRun } from "../shared-node/plain-names.mjs";
@@ -98,14 +98,14 @@ import { MAX_TRIES } from "../shared-node/limits.mjs";
 import { refusalRoute } from "../shared-node/step-recovery.mjs";
 import { isLongVerb, recordJobExit, runAsJob, takeJobEnv } from "../shared-node/long-job.mjs";
 import { stageDead } from "../shared-node/stage-liveness.mjs";
-import { watchDecision, watchGate } from "../shared-node/watch.mjs";
+import { nextStalledRuns, watchDecision, watchGate } from "../shared-node/watch.mjs";
 import { headlessEnv } from "../shared-node/headless-env.mjs";
 import { changedSince, dirtyOids, ownChanges, runLeftovers, treeRecord, withWritten, writtenDuring } from "../shared-node/leftovers.mjs";
 import { attemptPutAway, putAwayAtStart } from "../shared-node/attempt-start.mjs";
 import { releasedBySwitch } from "../shared-node/movable.mjs";
 import { pbTypeLine, statedTypeSource } from "../shared-node/stated-type.mjs";
 import { appendCallResult, splitCall } from "../shared-node/call-results.mjs";
-import { MEND_CONTEXT, PUBLISH_RUN_FILES, baseMoved, conflictFilesLeft, conflictMendStep, conflictsLeft, freshMendTask, freshSuiteMendTask, openOnTheirOwn, MEND_TYPES, mendRouteFor, mendTaskType, pinnedRoute, mendCommitsOf, mendResolvedUncommitted, pendingMendMerge, conflictHold, conflictMendAction, conflictMendTask, conflictNeedingTask, failedSuiteNeedingTask, mendCount, mendTask, runForBase, baselineBehindMerge } from "../shared-node/unit-end.mjs";
+import { MEND_CONTEXT, PUBLISH_RUN_FILES, baseMoved, conflictFilesLeft, conflictMendStep, conflictsLeft, freshMendTask, freshSuiteMendTask, openOnTheirOwn, MEND_TYPES, mendRouteFor, mendTaskType, pinnedRoute, mendCommitsOf, mendResolvedUncommitted, pendingMendMerge, conflictHold, conflictMendAction, conflictMendTask, conflictNeedingTask, failedSuiteNeedingTask, mendCount, mendTask, runForBase, baselineBehindMerge, suiteMendsDone } from "../shared-node/unit-end.mjs";
 import { FILE_FORMS, TextInputRefused, proposeLine, withFileForms } from "../shared-node/file-forms.mjs";
 import { VERB_CLASSES, ensureShim, humanCommand, isHelpLine, matchVerb, pbCommand, shaMismatchRemedy, typedCommand } from "../shared-node/verbs.mjs";
 
@@ -217,9 +217,6 @@ const FIX_ROLE = "fix";
 const TESTS_ROLE = "create-test-placeholders";
 const SPIKE_UNIT_STAGE = "code-spike-unit";
 const SPIKE_SETUP_PATH = `.pairingbuddy/run/task/${SPIKE_SETUP_FILE}`;
-// A publish may be attempted twice: the first try and one retry.
-const PUBLISH_ATTEMPTS = 2;
-
 class UsageError extends Error {}
 class Refusal extends Error {}
 
@@ -3377,7 +3374,7 @@ function stageBack(args) {
     const problem = upstream === undefined ? null : handoffProblem(upstream, artifactsDir, ledger);
     if (problem === null) throw new Refusal(`what ${ledger.stage.name} was handed is usable, so there is nothing to send back`);
     const from = ledger.stage.name;
-    if ((ledger.sentBack ?? []).some(({ to }) => to === upstream)) {
+    if (!sendBackMayGo(ledger.sentBack, upstream)) {
       const words = sentBackWords(upstream, problem);
       // A suite the build left red twice is the human's to judge at the edge (tests-red); scenarios the next stage cannot
       // use twice need the human's word on what the task needs (blocked).
@@ -3696,8 +3693,8 @@ function testsToRebuild(root, path) {
 // fixture its RED rewrote), where pb tdd recheck, which runs the task's own tests, cannot see them. pb runs the full suite
 // here, or keeps the red one already run on this very tree. A red suite hands the build its failing tests to mend (stage
 // finish says finished: false and mend); a green one recorded on this tree lets the build finish. The same failures as
-// the last time it asked, or a third ask, stop the run: mending did not move them, and the human decides.
-const MAX_MEND_ASKS = 4;
+// the last time it asked, or an ask past the cap (shared-node/auto-route.mjs MEND_ASKS), stop the run: mending did not move
+// them, and the human decides.
 
 async function redSuiteToMend(root, path) {
   const ledger = readLedger(path);
@@ -3716,7 +3713,7 @@ async function redSuiteToMend(root, path) {
   // registration), which a code mend may not touch. The same failures after every way, or too many asks, stop the run.
   const tried = asked?.roles ?? (asked === null ? [] : [MEND_ROLES[0]]);
   const role = asked === null ? MEND_ROLES[0] : asked.signature === signature ? MEND_ROLES.find((one) => !tried.includes(one)) : (asked.role ?? MEND_ROLES[0]);
-  if (asked !== null && (role === undefined || asked.count >= MAX_MEND_ASKS)) stopSameFailures(path, failing, asked.signature === signature ? "the build tried to mend them in its code and in its tests, and the same tests still fail" : `the build tried to mend them ${timesText(asked.count)}, and tests still fail`);
+  if (asked !== null && (role === undefined || !mendAskMayGo(asked.count))) stopSameFailures(path, failing, asked.signature === signature ? "the build tried to mend them in its code and in its tests, and the same tests still fail" : `the build tried to mend them ${timesText(asked.count)}, and tests still fail`);
   updateLedger(path, (current) => ({ ...current, tests: { ...current.tests, mendAsked: { stage: name, attempt, count: (asked?.count ?? 0) + 1, signature, role, roles: [...new Set([...tried, role])] } } }));
   return { failing: failing.map(failingRow), evidence: failedRunsText(failing), role };
 }
@@ -3852,9 +3849,16 @@ function failActiveStage(root, ledger, { keepStop = false } = {}) {
   return { ledger: keepStop ? closed : { ...closed, stop: null }, failed: { stage: name, attempt, nextAttempt: nextAttempt(closed, name), clearedStop } };
 }
 
-// Each stop or crash pb stage fail clears counts against its stage, so under auto a stage that keeps stopping is set aside
-// after AUTO_CLEARS reruns (shared-node/auto-route.mjs) instead of being rerun for ever.
+// Each run of a stage pb stage fail closes (a stop, a crash, a dead workflow, or a stage failed on its own) counts against
+// that stage's tries (shared-node/auto-route.mjs STAGE_TRIES), so a stage that keeps failing is set aside once they are
+// spent, never started again past them.
 const withClearCounted = (ledger, name) => ({ ...ledger, stopsCleared: { ...(ledger.stopsCleared ?? {}), [name || "-"]: (ledger.stopsCleared?.[name || "-"] ?? 0) + 1 } });
+
+// The ledger with pb publish's tries given afresh: only the human's go-on (or pb's own take-up on a new build) does this.
+const withoutPublishTries = (ledger) => {
+  const { publish: _publish, ...retries } = ledger.retries ?? {};
+  return { ...ledger, retries };
+};
 
 function stageFail(args) {
   assertNoArgs(args, "stage fail");
@@ -3875,11 +3879,10 @@ function stageFail(args) {
       failed = { stage: name, attempt, nextAttempt: null, clearedStop: ledger.stop.reason };
       return withClearCounted(withStopCleared(ledger), name);
     }
-    // A dead stage (its workflow ended without finishing or stopping) is cleared like a stop, and counted the same way.
-    const dead = stageDead(ledger, root);
+    // A dead stage (its workflow ended without finishing or stopping) is cleared like a stop; every failed run counts.
     const result = failActiveStage(root, ledger);
     failed = result.failed;
-    return ledger.stop !== null || crashed || dead ? withClearCounted(result.ledger, name) : result.ledger;
+    return withClearCounted(result.ledger, name);
   });
   // A crash is cleared as a stop is: the step that crashed runs again, and crashes again only if pb still has the bug.
   if (crashed) rmSync(crash, { force: true });
@@ -4314,8 +4317,8 @@ function assertUnderCap(root) {
   if (cap.holds) throw new Refusal(`${cap.reason}. Nothing was written. Run ${pbCommand("status --action")}: it names the unfinished unit to take up, or the answers the human owes`);
 }
 
-// The task that makes a red full suite at HEAD pass, put into the unit's plan once for that HEAD. A suite stopped at its
-// limit gets none: that is a limit to raise (pb status --action says how). True when a task was added.
+// The task that makes a red full suite at HEAD pass, put into the unit's plan once for that HEAD, at most SUITE_MENDS done
+// one after another (shared-node/auto-route.mjs). True when a task was added.
 function addMendTask(root, open) {
   const unit = readOpenUnit(root);
   if (unit === null || typeof unit.plan !== "string" || unit.plan === "") return false;
@@ -4326,6 +4329,8 @@ function addMendTask(root, open) {
   const text = readFileSync(planPath, "utf8");
   const titles = parsePlan(text).units.find((u) => u.unit === unit.unit)?.tasks.map(({ title }) => title) ?? [];
   if (titles.some((t) => t.endsWith(`fails at HEAD ${failed.head.slice(0, 7)}`))) return false;
+  // Past its cap of Mend tasks the suite that stays red is the human's decision (pb status --action sets the unit aside).
+  if (!suiteMendMayOpen(suiteMendsDone(parsePlan(text).units.find((u) => u.unit === unit.unit)?.tasks ?? []))) return false;
   const { text: taskText } = mendTask(unit.unit, mendCount(titles) + 1, failed);
   writeFileSync(planPath, insertTaskInUnit(text, unit.unit, taskText));
   return true;
@@ -4764,6 +4769,14 @@ function publish(args) {
   if (!isPublishRun(ledger)) throw new Refusal(`pb publish needs a publish run, and the open run is a ${ledger.kind} run. Nothing was touched: end the task with ${pbCommand("task end")}, then open the publish run with ${pbCommand("run open --kind publish")}`);
   if (publishApproval(ledger) === "keep-local") return finishKeptLocal(root, ledger);
   const unit = readUnitOrRefuse(root);
+  // pb publish's tries are spent (its stop cleared since, as a run from before the cap held may have it): it tries nothing
+  // more, and stops the run again, so the unit is set aside for the human, never published past its cap. A pull request
+  // the human opened by hand is no try: pb adopts it.
+  const used = ledger.retries?.publish?.used ?? 0;
+  if (ledger.stop === null && publishTriesLeft(used) === 0 && !openPrOnBranch(root, unit.branch, targetBranch(loadGitConfigOrRefuse(root), unit))) {
+    updateLedger(path, (current) => (current.stop === null ? { ...current, stop: { reason: publishCapReason(used), seq: current.seq + 1, code: ATTEMPT_CAP } } : current));
+    throw new Refusal(`not published: pb publish failed ${used} times, its cap of ${PUBLISH_TRIES} tries, so it tried nothing more and the run stopped. Nothing was pushed or opened: run ${pbCommand("status --action")}, which sets the unit aside for the human`);
+  }
   const marked = conflictFilesLeft(root, unit);
   if (marked.length > 0) throw new Refusal(`not published: conflict markers are left in ${marked.join(", ")} from a base merge, and a branch never goes out with them. Nothing was pushed or opened: run ${pbCommand("status --action")}, which names the task that resolves them`);
   if (unit.stackedOn?.local === true) throw new Refusal(`not published: ${unit.branch} stacks on ${unit.stackedOn.unit}'s branch ${unit.stackedOn.branch}, and ${unit.stackedOn.unit} is not published yet: pb publishes it first, so a unit never goes out before the one it stacks on. Nothing was pushed or opened: run ${pbCommand("status --action")}`);
@@ -4943,11 +4956,12 @@ function openPrOnBranch(root, branch, target) {
 // The ledger with one more failed publish counted against the attempts.
 function recordPublishFailure(ledger) {
   const used = (ledger.retries?.publish?.used ?? 0) + 1;
-  const recorded = { ...ledger, retries: { ...ledger.retries, publish: { used, max: PUBLISH_ATTEMPTS } } };
-  if (used < PUBLISH_ATTEMPTS) return recorded;
-  const reason = `${ATTEMPT_CAP}: pb publish failed ${used} times, its cap of ${PUBLISH_ATTEMPTS} attempts`;
-  return { ...recorded, stop: { reason, seq: ledger.seq + 1, code: ATTEMPT_CAP } };
+  const recorded = { ...ledger, retries: { ...ledger.retries, publish: { used, max: PUBLISH_TRIES } } };
+  if (publishTriesLeft(used) > 0) return recorded;
+  return { ...recorded, stop: { reason: publishCapReason(used), seq: ledger.seq + 1, code: ATTEMPT_CAP } };
 }
+
+const publishCapReason = (used) => `${ATTEMPT_CAP}: pb publish failed ${used} times, its cap of ${PUBLISH_TRIES} attempts`;
 
 // The human answered keep local at G:publish: nothing is pushed or opened, no unit or git state is read, and whatever the
 // hook's own cleanup left (unit files, the publish run) goes. Idempotent, so a repeat after a failure finishes the job.
@@ -5925,7 +5939,9 @@ function parkOpenUnit(root) {
   // A hold the ledger does not show (a crash, a stop past its reruns, a refusal, a loop) keeps the unit waiting until the
   // human says go on, so it is not taken up again at once.
   if ((forced !== null || stopped !== null) && kind === "decision") record.held = true;
-  if (stopped?.record && ledger.stop === null) record.stopRecord = stopped.record;
+  // A stage whose tries are spent answers to the stop pb stage fail cleared from its last try, so the ask shows its evidence.
+  const answers = stopped?.record ?? (kind === "decision" && ledger !== null && triesSpentAt(ledger, ledger.stage?.name) ? stageStopOf(ledger) : null);
+  if (answers && ledger.stop === null) record.stopRecord = answers;
   // pb's own refusal with nothing that feeds the stage changed: the ask offers no Go on, and pb does not retry it on its own.
   const futile = kind === "decision" && ledger !== null ? futileOf(ledger, root) : { futile: false };
   if (futile.futile) record.futile = { code: stageStopOf(ledger).code, why: futile.why };
@@ -5953,7 +5969,9 @@ function stoppedRun(root, ledger) {
   if (isStageActive(ledger) && ledger.stop === null && !dead) return null;
   const answers = stageStopOf(ledger);
   if (answers !== null) return { why: `its run stopped: ${answers.why ?? answers.reason}`, record: answers };
-  return dead ? { why: `the workflow of ${plainName(ledger.stage.name) ?? ledger.stage.name} ended without finishing or stopping`, record: null } : null;
+  if (dead) return { why: `the workflow of ${plainName(ledger.stage.name) ?? ledger.stage.name} ended without finishing or stopping`, record: null };
+  // A stage that failed on each of its tries goes on to no attempt: it waits on the human, as a stop does.
+  return triesSpentAt(ledger, ledger.stage.name) ? { why: `${plainName(ledger.stage.name) ?? ledger.stage.name} failed on each of its ${STAGE_TRIES} tries`, record: null } : null;
 }
 
 // pb unit switch <id>: the open unit, if one is open, is set aside, and the parked unit comes back with its branch checked out.
@@ -5987,7 +6005,7 @@ async function unitSwitch(args) {
     // A G:type question on a Mend whose type pb pins is pb's: the run goes on along the Mend's route (movable.mjs typePinned).
     pinMendRoute(root);
     // The human said go on from /pb-questions: the stop (or crash) is cleared as pb stage fail clears it, and the stage gets
-    // its reruns afresh, so auto does not set it aside again at once.
+    // its tries afresh (pb publish too), so auto does not set it aside again at once.
     // pb takes its own failure up again on its own: the same fresh start, one more try counted, and a note on what went
     // wrong in the task the agents read, so the next try takes another approach.
     // What it releases is the one rule the chooser read (shared-node/movable.mjs releasedBySwitch), so a unit named "can go
@@ -5996,7 +6014,7 @@ async function unitSwitch(args) {
     if (releasedBySwitch(back, { rebuilt })) {
       const held = readLedger(ledgerPathOf(root));
       if (held.stop !== null || existsSync(join(taskDirOf(root), CRASH_FILE)) || stageDead(held, root)) stageFail([]);
-      updateLedger(ledgerPathOf(root), (ledger) => ({ ...ledger, stopsCleared: {}, ...(retry ? { autoRetries: (back.autoRetries ?? 0) + 1, task: retryNote(ledger.task, back.failure) } : {}) }));
+      updateLedger(ledgerPathOf(root), (ledger) => ({ ...withoutPublishTries(ledger), stopsCleared: {}, ...(retry ? { autoRetries: (back.autoRetries ?? 0) + 1, task: retryNote(ledger.task, back.failure) } : {}) }));
       rmSync(join(root, ".pairingbuddy", "run", LOOP_FILE), { force: true });
       if (!Array.isArray(back.then)) rmSync(join(root, ".pairingbuddy", "run", HUMAN_WAIT_FILE), { force: true });
     }
@@ -6873,7 +6891,7 @@ function humanWatch(args) {
     runs += 1;
     const failure = readStopFailure(root, started);
     outages = failure !== null && failure.error !== "rate_limit" ? outages + 1 : 0;
-    stalledRuns = failure === null && progressMark(root) === before ? stalledRuns + 1 : 0;
+    stalledRuns = nextStalledRuns({ stalledRuns, failure, moved: progressMark(root) !== before });
     const decided = watchDecision({ failure, now: Date.now(), outages: Math.max(0, outages - 1), stalledRuns });
     if (decided.do === "stop") throw new Refusal(`pb human watch stopped after ${runs} runs: ${decided.why}. Nothing was pushed by the watch itself`);
     if (decided.do === "sleep") {
