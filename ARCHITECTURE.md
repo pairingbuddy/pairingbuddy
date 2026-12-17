@@ -629,14 +629,13 @@ implement-tests:
 
 ### Test Catalog
 
-**Orchestrator Tests:**
+**Cross-check Tests** (`tests/test_static_cross_check.py`):
 | Test | What It Validates |
 |------|-------------------|
-| `test_orchestrator_exists` | Skill file exists at expected path |
-| `test_orchestrator_frontmatter` | Valid YAML, required fields (name, description) |
-| `test_orchestrator_sections` | Has required sections in order |
-| `test_workflow_is_valid_python` | Workflow section parses as Python |
-| `test_workflow_references_resolve` | Function calls map to agents in agent-config.yaml |
+| `test_every_referenced_agent_exists_in_registry` | Every agent named in `stages.json`, `lenses.json` and the workflow scripts exists in the agent registry |
+| `test_each_source_references_at_least_one_agent` | Each source file names at least one agent |
+| `test_every_stage_node_has_a_workflow_script` | Every stage node has its workflow script |
+| `test_missing_agent_in_*_is_reported` | The cross-check fails on a missing agent reference (stages, lenses, scripts) |
 
 **Agent Tests:**
 | Test | What It Validates |
@@ -650,7 +649,7 @@ implement-tests:
 | `test_agent_skill_references_resolve` | Agent skills reference existing skill directories |
 | `test_agent_schemas_match` | Agent inline schemas match canonical schema files |
 | `test_agent_definitions_match` | Test terminology consistent across agents |
-| `test_agent_section_content_matches_canonical` | Canonical content (focus_warning, human_review) matches config |
+| `test_agent_section_content_matches_canonical` | Canonical content (focus_warning) matches config |
 
 **Schema Tests:**
 | Test | What It Validates |
@@ -676,9 +675,8 @@ implement-tests:
 | Plugin | plugin.json references valid files |
 | Schemas | JSON schemas valid, version pinned |
 | Schema Sync | Agent inline schemas = canonical schemas |
-| Workflow | References resolve to registered agents |
+| Workflow | `stages.json`, `lenses.json` and scripts reference registered agents (static cross-check) |
 | Definitions | Terminology consistent across test-related agents |
-| Human Review | Review content consistent across applicable agents |
 
 | What We DON'T Test | Why |
 |--------------------|-----|
