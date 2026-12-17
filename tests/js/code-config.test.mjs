@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { blockOf, runScript } from "./harness.mjs";
+import { blockOf, runScript, keyInPrompt } from "./harness.mjs";
 
 // Control-flow tests for the built code-config stage. The agent is a recording stand-in.
 const STAGE = fileURLToPath(new URL("../../workflows/code-config.js", import.meta.url));
@@ -18,7 +18,7 @@ test("code-config-spawns-the-agent-once-with-label-and-key", async () => {
   assert.equal(calls.filter(({ opts }) => opts.agentType === "pairingbuddy:apply-config-change").length, 1, "the stage spawns the agent exactly once");
   assert.equal(calls[0].opts.agentType, "pairingbuddy:apply-config-change");
   assert.equal(calls[0].opts.label, "pb1 code-config - apply-config-change - r1");
-  assert.deepEqual(calls[0].opts.schema.properties.pb_key.enum, ["code-config.apply-config-change.-.r1.a2"]);
+  assert.equal(keyInPrompt(calls[0].prompt), "code-config.apply-config-change.-.r1.a2");
   assert.equal(result.started, true);
   assert.equal(result.pbKey, "code-config.apply-config-change.-.r1.a2");
 });
@@ -47,18 +47,20 @@ for (const attempt of [1, 2, 7]) {
   test(`code-config-key-includes-attempt-${attempt}`, async () => {
     const { calls, result } = await runWith({ attempt, task: "t" });
 
-    assert.deepEqual(calls[0].opts.schema.properties.pb_key.enum, [KEY_FOR_ATTEMPT(attempt)]);
+    assert.equal(keyInPrompt(calls[0].prompt), KEY_FOR_ATTEMPT(attempt));
     assert.equal(result.pbKey, KEY_FOR_ATTEMPT(attempt));
     assert.ok(calls[0].prompt.includes(`Return pb_key exactly as: ${KEY_FOR_ATTEMPT(attempt)}`), "prompt names the expected key");
   });
 }
 
-test("code-config-schema-pins-pb-key-to-a-single-value-enum", async () => {
-  const { calls } = await runWith({ attempt: 3, task: "t" });
+// The schema is the agent's StructuredOutput tool, at the head of its request: one schema for every call keeps it cached.
+test("code-config-schema-is-the-same-whatever-the-key", async () => {
+  const { calls: first } = await runWith({ attempt: 1, task: "t" });
+  const { calls: third } = await runWith({ attempt: 3, task: "t" });
 
-  const pbKey = calls[0].opts.schema.properties.pb_key;
-  assert.equal(pbKey.type, "string");
-  assert.equal(pbKey.enum.length, 1, "enum holds only the one expected key");
+  assert.equal(first[0].opts.schema.properties.pb_key.type, "string");
+  assert.notEqual(keyInPrompt(first[0].prompt), keyInPrompt(third[0].prompt), "the keys differ");
+  assert.deepEqual(first[0].opts.schema, third[0].opts.schema, "the schemas do not");
 });
 
 test("code-config-schema-carries-result-fields", async () => {
@@ -134,15 +136,14 @@ for (const [name, args] of [
   });
 }
 
-test("code-config-runtime-schema-is-the-contract-with-the-key-pinned", async () => {
+test("code-config-runtime-schema-is-the-contract-with-the-key-in-the-prompt", async () => {
   const contract = JSON.parse(readFileSync(CONTRACT, "utf8"));
   const { calls } = await runWith({ attempt: 4, task: "t" });
 
   const schema = calls[0].opts.schema;
   assert.equal(schema.additionalProperties, false, "extra fields are refused at runtime");
-  assert.deepEqual(schema.properties.pb_key.enum, [KEY_FOR_ATTEMPT(4)]);
-  const { enum: pinned, ...pbKey } = schema.properties.pb_key;
-  assert.deepEqual({ ...schema, properties: { ...schema.properties, pb_key: pbKey } }, contract);
+  assert.equal(keyInPrompt(calls[0].prompt), KEY_FOR_ATTEMPT(4));
+  assert.deepEqual(schema, contract);
 });
 
 test("code-config-schema-refuses-absolute-paths-in-files-changed", async () => {
@@ -194,14 +195,13 @@ test("code-config-quotes-a-plugin-path-that-needs-it", async () => {
   assert.ok(calls[1].prompt.includes("node '/plug in/cli/pb.mjs' stage finish"), calls[1].prompt);
 });
 
-test("code-config-runner-schema-is-the-contract-with-the-key-pinned", async () => {
+test("code-config-runner-schema-is-the-contract-with-the-key-in-the-prompt", async () => {
   const contract = JSON.parse(readFileSync(RUNNER_CONTRACT, "utf8"));
   const { calls } = await runWith({ attempt: 2, task: "t" });
 
   const schema = calls[1].opts.schema;
-  assert.deepEqual(schema.properties.pb_key.enum, ["code-config.runner.-.r1.a2"]);
-  const { enum: pinned, ...pbKey } = schema.properties.pb_key;
-  assert.deepEqual({ ...schema, properties: { ...schema.properties, pb_key: pbKey } }, contract);
+  assert.equal(keyInPrompt(calls[1].prompt), "code-config.runner.-.r1.a2");
+  assert.deepEqual(schema, contract);
 });
 
 for (const [name, pluginRoot] of [["missing", undefined], ["null", null], ["empty-string", ""]]) {
@@ -240,7 +240,7 @@ const configStage = async ({ refusals }) => {
   return runScript(STAGE, {
     args: { attempt: 1, pluginRoot: PLUGIN_ROOT, task: { description: "set x" } },
     agent: async (prompt, opts) => {
-      const pbKey = opts.schema.properties.pb_key.enum[0];
+      const pbKey = keyInPrompt(prompt);
       if (opts.agentType !== "pairingbuddy:runner") return { pb_key: pbKey, ambiguity: "", commit_subject: "chore: set x", files_changed: ["a.json"] };
       if (prompt.includes("stage stop")) return { pb_key: pbKey, cli_exit_code: 0, cli_output: "{\"ok\":true}" };
       if (left > 0) {
@@ -258,7 +258,7 @@ test("code-config-a-refused-change-goes-to-a-new-agent-with-the-refusal", async 
   const agents = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:apply-config-change");
   assert.equal(agents.length, 2, "a second agent tries");
   assert.match(agents[1].prompt, /changed nothing/, "with the refusal");
-  assert.deepEqual(agents[1].opts.schema.properties.pb_key.enum, ["code-config.apply-config-change.-.r2.a1"]);
+  assert.equal(keyInPrompt(agents[1].prompt), "code-config.apply-config-change.-.r2.a1");
   assert.equal(result.stopReason ?? null, null);
 });
 

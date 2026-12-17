@@ -1097,7 +1097,7 @@ const COURSE_VERDICT_SCHEMA = {
   "additionalProperties": false
 };
 
-// One course-checker call per fix group. It needs these names from elsewhere: buildKey, buildLabel and fixAttemptRound (from the stage's pb-inline-module lines: keys, labels), asPromptData and pinnedKey (from the other shared sources), and agent (from the workflow runtime).
+// One course-checker call per fix group. It needs these names from elsewhere: buildKey, buildLabel and fixAttemptRound (from the stage's pb-inline-module lines: keys, labels), asPromptData (from the other shared sources), and agent (from the workflow runtime).
 // config.schema is required: it is the course verdict schema, and the call pins its key into it.
 
 // D8, the checker runs on Opus on plan stages or after the stage's first rollback.
@@ -1131,7 +1131,7 @@ async function courseCheck(config) {
     agentType: 'pairingbuddy:course-checker',
     model: courseCheckerModel({ stage, rollbacks: config.rollbacks }),
     label: buildLabel({ stage, phase: null, role: 'course-checker', item: config.group.id, round }),
-    schema: pinnedKey(config.schema, key),
+    schema: config.schema,
   });
   const accepted = acceptGroupVerdict(config.group, verdict);
   if (accepted === null) log(`course check: no usable verdict for group ${config.group.id}`);
@@ -1184,7 +1184,7 @@ async function coverPieces({ readers, pieces, callPart, kind = 'lens' }) {
 //   lensOfFinding: the pb-inline-module line for shared-node/lens-merge.mjs
 //   fixKeepProblem: the pb-inline-module line for shared-node/handoffs.mjs (artifact mode only)
 //   mistakeKey, normalizeApproach: the pb-inline-module line for shared-node/mistake-check.mjs
-//   asPromptData, pinnedKey, taskBlock: the other shared sources
+//   asPromptData, taskBlock: the other shared sources
 //   lintReportOf, fixCheckpointOutcome, rollbackRoute, fixRetryRoute, MAX_LINT_MISSES, STEP_STOPS: shared-node/step-recovery.mjs
 //   courseCheck: course-check.mjs
 //   runCommands: the stage runtime; agent: the workflow runtime
@@ -1264,7 +1264,7 @@ async function fixGroup(config, attempt, spent) {
     agentType,
     model: 'sonnet',
     label: buildLabel({ stage: config.stage, phase: null, role: 'fix', item: group.id, round }),
-    schema: pinnedKey(fix.schemaByAgentType[agentType], key),
+    schema: fix.schemaByAgentType[agentType],
   });
   // A fixer that came back with nothing may still have written its return file, which is what pb reads: in code mode its
   // checkpoint judges it, and a missing return is refused like any other, so the group is rolled back and tried again.
@@ -1421,7 +1421,7 @@ async function fixLoop(config, survivors, budget = Infinity) {
 }
 
 // One read-only lens agent per lens, each at its own model. rankLensReturns, settleLensRound and acceptVerdict come from the stage's pb-inline-module line.
-// Outside names: buildKey, buildLabel, lensSlug, findingOutcomes (the stage's pb-inline-module lines), asPromptData, corpusBlock, pinnedKey, taskBlock (the other shared sources), fixLoop (fix-loop.mjs), agent and log (the workflow runtime).
+// Outside names: buildKey, buildLabel, lensSlug, findingOutcomes (the stage's pb-inline-module lines), asPromptData, corpusBlock, taskBlock (the other shared sources), fixLoop (fix-loop.mjs), agent and log (the workflow runtime).
 // Config fields read: stage, attempt, lenses (each { name, model }), subject, pieces (optional: the paths of the subject's pieces, from pb snapshot, read through coverPieces), corpus, agentBudget (optional: what is left of the stage's maxAgents), priorRollbacks (optional, passed to fixLoop) and fix (optional: turns the fix loop on; fixLoop reads the rest). config.schema is the lens-result schema and config.refuterSchema the refuter-verdict schema; each call pins its own key into its schema, so the tap files the return. The tests' wrapper stage passes no schema, so the call then runs unpinned.
 
 async function lensAttack(config) {
@@ -1453,7 +1453,7 @@ async function lensAttack(config) {
     agentType: 'pairingbuddy:lens',
     model: part.lens.model,
     label: buildLabel({ stage: config.stage, phase: null, role: 'lens', item: part.lens.name, round: 1 }),
-    ...(config.schema === undefined ? {} : { schema: pinnedKey(config.schema, keyOf(part.lens)) }),
+    ...(config.schema === undefined ? {} : { schema: config.schema }),
   });
   // Every piece goes to one part of each lens, and a part that skipped pieces reads them once more (cover-pieces.mjs).
   const { parts, results, answered, healed, unreadLines } = await coverPieces({ readers: config.lenses, pieces: config.pieces, callPart });
@@ -1496,7 +1496,7 @@ async function lensAttack(config) {
     agentType: 'pairingbuddy:refuter',
     model: finding.severity === 'high' ? 'opus' : 'sonnet',
     label: buildLabel({ stage: config.stage, phase: null, role: 'refuter', item: finding.id, round: 1 }),
-    ...(config.refuterSchema === undefined ? {} : { schema: pinnedKey(config.refuterSchema, refuterKeyOf(finding)) }),
+    ...(config.refuterSchema === undefined ? {} : { schema: config.refuterSchema }),
   })));
   // A verdict counts only for the finding its refuter was sent; a refuter that returned none, or another finding's id, files nothing.
   const accepted = verdicts.map((verdict, i) => acceptVerdict(attacked[i].id, verdict)).filter((verdict) => verdict !== null);
@@ -1563,7 +1563,7 @@ async function lightReview(config) {
     agentType: 'pairingbuddy:lens',
     model: config.lightReview.model,
     label: buildLabel({ stage, phase: config.phase, role: 'lens', item: part.lens.name, round }),
-    ...(config.schema === undefined ? {} : { schema: pinnedKey(config.schema, keyOf(part)) }),
+    ...(config.schema === undefined ? {} : { schema: config.schema }),
   });
   // One reader, named for the cycle; a subject in pieces is read through coverPieces, like every other review.
   const { parts, results, healed, unreadLines } = await coverPieces({ readers: [{ name: config.item }], pieces: config.pieces, callPart, kind: 'light review' });
@@ -1613,6 +1613,10 @@ const SETTLED_ANSWERS_RULE = 'The human\'s answers are settled: a task line endi
 
 // Every agent a stage spawns goes through here, so each prompt opens with the tool rule and the path rule. They go first, so
 // a data block stays the prompt's last lines.
+// The call's key is in its prompt only ("Return pb_key exactly as: <key>"), never in its schema: the schema becomes the
+// agent's StructuredOutput tool, which opens the request ahead of the system prompt, so a key pinned there made every
+// agent's first request a full cache write (2026-12-17: 0 cache reads on the first turn of 225 agents). pb reads a return
+// by the key it asked for, so one filed under a miscopied key is a missing return, which every stage already handles.
 const pbAgent = (prompt, options) => agent(`${toolRuleFor(options?.agentType)}\n${PATH_RULE}\n\n${prompt}`, options);
 
 // The corpus is what pb snapshot found: the last document of the call that names paths, since the step may run another
@@ -1669,11 +1673,6 @@ function missingArgument() {
   return null;
 }
 
-const pinnedKey = (schema, pbKey) => ({
-  ...schema,
-  properties: { ...schema.properties, pb_key: { ...schema.properties.pb_key, enum: [pbKey] } },
-});
-
 // The serialized task cannot end its block or start a line of its own.
 const taskBlock = () => ['<task>', JSON.stringify(args.task).replace(/</g, '\\u003c'), '</task>'];
 
@@ -1710,7 +1709,7 @@ async function runOnce(stage, commands, { tddPhase, item, round, spawn }) {
     ...commands.map((words) => pbCommand(`${words} --call ${pbKey}`)),
     '</commands>',
   ].join('\n');
-  const result = await spawn(prompt, { agentType: 'pairingbuddy:runner', label, schema: pinnedKey(RUNNER_SCHEMA, pbKey) });
+  const result = await spawn(prompt, { agentType: 'pairingbuddy:runner', label, schema: RUNNER_SCHEMA });
   return { pbKey, label, result };
 }
 
@@ -2615,7 +2614,7 @@ const prompt = [
 // no draft stands there to overwrite. Only a drafter that returns nothing on every try leaves the lint with nothing.
 let result = null;
 for (let tries = 0; tries < MAX_TRIES && result === null; tries += 1) {
-  result = await pbAgent(prompt, { agentType: `pairingbuddy:${role}`, label, schema: pinnedKey(RESULT_SCHEMA, pbKey) });
+  result = await pbAgent(prompt, { agentType: `pairingbuddy:${role}`, label, schema: RESULT_SCHEMA });
 }
 
 const read = await snapshotOrStop(stage, ['snapshot'], { round: ROUND.snapshot });

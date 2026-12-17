@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { blockOf, runScript } from "./harness.mjs";
+import { blockOf, runScript, keyInPrompt } from "./harness.mjs";
 import { withStageMaxAgents } from "./stage-cap-fixture.mjs";
 
 // Control-flow tests for the built code-safety-net stage. The agents are recording stand-ins.
@@ -21,7 +21,6 @@ const RUNNER_KEY = "code-safety-net.runner.-.r2.a2";
 const ARGS = { attempt: 2, pluginRoot: PLUGIN_ROOT, task: { description: "set x" } };
 
 const contractOf = (url) => JSON.parse(readFileSync(url, "utf8"));
-const unpinned = ({ properties: { pb_key: { enum: pinned, ...pbKey }, ...properties }, ...schema }) => ({ ...schema, properties: { pb_key: pbKey, ...properties } });
 
 // The runner relays a snapshot whose task type has no lens row, so the stage runs no lens round unless a test asks for one.
 const relayedSnapshot = (taskType, paths = []) => ({ cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, paths, taskType }) });
@@ -71,13 +70,13 @@ for (const [name, index, contract, pinnedKey] of [
   ["docs", 1, DOCS_CONTRACT, DOCS_KEY],
   ["runner", 2, RUNNER_CONTRACT, RUNNER_KEY],
 ]) {
-  test(`code-safety-net-${name}-schema-is-the-contract-with-the-key-pinned`, async () => {
+  test(`code-safety-net-${name}-schema-is-the-contract-with-the-key-in-the-prompt`, async () => {
     const { calls } = await runStage();
 
     const { schema } = calls[index].opts;
-    assert.deepEqual(schema.properties.pb_key.enum, [pinnedKey]);
+    assert.equal(keyInPrompt(calls[index].prompt), pinnedKey);
     assert.equal(schema.additionalProperties, false, "extra fields are refused at runtime");
-    assert.deepEqual(unpinned(schema), contractOf(contract));
+    assert.deepEqual(schema, contractOf(contract));
   });
 }
 
@@ -672,7 +671,7 @@ test("code-safety-net-removes-a-cut-test-the-snapshot-names-before-its-review", 
   const cutPresent = [{ id: "t2", test_file: "tests/test_a.py", test_function: "test_t2" }];
   let snapshots = 0;
   const agent = async (prompt, { agentType, schema }) => {
-    const pb_key = schema.properties.pb_key.enum[0];
+    const pb_key = keyInPrompt(prompt);
     if (agentType === "pairingbuddy:runner") {
       if (prompt.includes(" snapshot")) {
         snapshots += 1;
@@ -697,7 +696,7 @@ test("code-safety-net-a-refused-cut-removal-goes-to-a-new-agent-with-the-refusal
   let snapshots = 0;
   let cutCheckpoints = 0;
   const agent = async (prompt, { agentType, schema }) => {
-    const pb_key = schema.properties.pb_key.enum[0];
+    const pb_key = keyInPrompt(prompt);
     if (agentType === "pairingbuddy:runner") {
       if (prompt.includes(" snapshot")) {
         snapshots += 1;
