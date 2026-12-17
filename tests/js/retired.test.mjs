@@ -143,8 +143,22 @@ test("solo mode heading in an agent or skill is reported", async () => {
   );
 });
 
-test("heading words in running prose are not reported", () => {
-  assert.fail(NOT_IMPLEMENTED);
+test("heading words in running prose are not reported", async () => {
+  const { scanRetired } = await import("../../shared-node/retired-rules.mjs");
+  const files = {
+    "skills/coding/SKILL.md": "The old Human Review step is gone.\n\nSolo Mode was removed too.\n",
+    "agents/write-code.md": "Do not add a ## Human Review section or a # Solo Mode section.\n",
+  };
+
+  const findings = scanRetired(files);
+
+  assert.deepEqual(
+    findings.filter(
+      (finding) => finding.rule === "human-review-heading" || finding.rule === "solo-mode-heading",
+    ),
+    [],
+    "Human Review and Solo Mode in running prose, not at the start of a heading line, are not reported",
+  );
 });
 
 test("python fence in an orchestrator skill is reported", () => {
