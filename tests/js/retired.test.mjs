@@ -161,8 +161,27 @@ test("heading words in running prose are not reported", async () => {
   );
 });
 
-test("python fence in an orchestrator skill is reported", () => {
-  assert.fail(NOT_IMPLEMENTED);
+test("python fence in an orchestrator skill is reported", async () => {
+  const { scanRetired } = await import("../../shared-node/retired-rules.mjs");
+  const fence = "```python\nresult = _run()\n```\n";
+  const files = {
+    "skills/coding/SKILL.md": `Step 1.\n\n${fence}`,
+    "skills/planning/SKILL.md": `Step 1.\n\n${fence}`,
+    "skills/designing-ux/SKILL.md": `Step 1.\n\n${fence}`,
+    "skills/writing-tests/SKILL.md": "No fences here.\n",
+  };
+
+  const findings = scanRetired(files);
+
+  assert.deepEqual(
+    findings.filter((finding) => finding.rule === "python-fence"),
+    [
+      { rule: "python-fence", path: "skills/coding/SKILL.md" },
+      { rule: "python-fence", path: "skills/planning/SKILL.md" },
+      { rule: "python-fence", path: "skills/designing-ux/SKILL.md" },
+    ],
+    "each orchestrator skill with a python fence is reported with its path",
+  );
 });
 
 test("bash and json fences in orchestrator skills and python in reference skills pass", () => {
