@@ -1087,7 +1087,7 @@ test("a main-context Agent call for a non-pipeline agent is allowed during an ac
   }));
 
 // ---------- Agent deny for every pairingbuddy:* subagent (Task 131) ----------
-// Placeholders: each test fails until the Agent deny covers every pairingbuddy:* subagent_type.
+// The Agent deny covers every pairingbuddy:* subagent_type; other subagent types stay allowed.
 
 test("a main-context Agent call for a pairingbuddy agent outside the contract list is denied with run state and the reason names the agent", () =>
   withRepo({}, (repo) =>
