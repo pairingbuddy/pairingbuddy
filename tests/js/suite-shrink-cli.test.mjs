@@ -34,3 +34,25 @@ test("a full run that lost a test file and left a new one out of every runner's 
   assert.match(full.shrink[1].text, /tests\/b\.mjs/);
   assert.equal(repo.ledger().tests.full.passed, false, "no end reads this run as green");
 });
+
+// Live, 2026-12-17: Mends 3 and 4 of PR 159 took their baseline on the conflicted merge, the tests it broke were excused
+// as already failing, and both full suites passed while the unit's side was red.
+test("a baseline past a base merge on a unit green before it excuses nothing: the merge's red test fails the full run", () => {
+  const repo = makeRepo();
+  const green = git(repo.dir, "rev-parse", "HEAD");
+  git(repo.dir, "checkout", "-q", "-b", "base");
+  repo.write("tests/c.mjs", "from the base\n");
+  git(repo.dir, "add", ".");
+  git(repo.dir, "commit", "-q", "-m", "the base moves");
+  git(repo.dir, "checkout", "-q", "feature");
+  git(repo.dir, "merge", "-q", "--no-ff", "--no-edit", "base");
+  const merge = git(repo.dir, "rev-parse", "HEAD");
+  repo.write(".pairingbuddy/run/unit.json", JSON.stringify({ branch: "feature", baseSha: green, tasks: [{ title: "Task 1", headSha: green, fullSuite: { passed: true, head: green } }], baseMerges: [{ sha: merge, resolved: [] }] }));
+  repo.outcomes({ marks: true, "tests/a.mjs::t0": 0, "tests/c.mjs::t9": 1 });
+
+  const baseline = pbTest(repo, "--baseline");
+  assert.equal(repo.ledger().tests.baseline.greenBefore, green, JSON.stringify(baseline));
+  assert.deepEqual(baseline.alreadyFailing, [], "the merge's failure is the task's, not already failing");
+  const full = pbTest(repo, "--full");
+  assert.equal(full.passed, false, JSON.stringify(full));
+});

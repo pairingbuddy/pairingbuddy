@@ -359,8 +359,13 @@ const isSaid = (text) => typeof text === "string" && text.trim() !== "";
 // no-change anyone can trust: no_change_reason for nothing left to change (an earlier fix already resolved it), which no
 // human is asked about, or an ambiguity for a doubt (an edit that failed, a fix it could not make), which pb gate eval asks about.
 // A listed file that did not change is left out of the commit, as for any step: only what changed proves a change.
-function assertChangeProven(step, { ambiguity, no_change_reason: noChangeReason, retype }, paths) {
+function assertChangeProven(step, { ambiguity, no_change_reason: noChangeReason, retype }, paths, nothingToMend = false) {
   if (paths.length > 0) return;
+  // A conflict Mend with nothing left to resolve on the branch (no marker, no unmerged path) has no change to make: its
+  // config step finishes with no commit, never a failed try, and the task end's full suite judges it (live, 2026-12-17:
+  // unit 008's config step "changed nothing" on attempt after attempt, each counted a failure). Other steps already take a
+  // no-change that says why.
+  if (step === "config" && nothingToMend) return;
   // A config step that found the task is no config change names its real type; pb stage finish re-types the task.
   if (step === "config" && isRetype(retype)) return;
   // A config change exists to change something, so a config step that changed nothing and asks a question stops with
@@ -436,14 +441,15 @@ function renamedFrom(root, paths, whole) {
 
 // What to commit, or null for no change. Every check that needs no test run is here, so a refusal costs none.
 // alreadyCommitted: this key has a commit, so a repeat of the step has nothing left to change.
-export function planCommit(root, artifactsDir, step, key, { alreadyCommitted = false, taskType = null, scope = null } = {}) {
+// nothingToMend: the task is a conflict Mend with nothing left to resolve (unit-end.mjs nothingToMendIn).
+export function planCommit(root, artifactsDir, step, key, { alreadyCommitted = false, taskType = null, scope = null, nothingToMend = false } = {}) {
   const artifact = readArtifact(artifactsDir, step, key);
   const listed = [...new Set(artifact.files_changed.map((path) => checkedPath(root, path)))];
   const paths = listed.length === 0 ? [] : [...new Set(statusEntries(root, listed).map(({ path }) => path))];
   const swept = paths.find((path) => !listed.includes(path));
   if (swept !== undefined) throw new CheckpointRefused(`${swept} is not listed: a listed path matched it, so that path is a directory that is gone. List its files.`);
   SCOPE_CHECKS[step]?.(root, paths, scope);
-  if (STEPS[step].provesChange && !alreadyCommitted) assertChangeProven(step, artifact, paths);
+  if (STEPS[step].provesChange && !alreadyCommitted) assertChangeProven(step, artifact, paths, nothingToMend);
   if (paths.length === 0) return null;
   const message = commitMessage(step, artifact.commit_subject, taskType, paths, scope, issueKeyLeads(root));
   const whole = statusEntries(root);

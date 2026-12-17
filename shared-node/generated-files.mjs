@@ -35,9 +35,16 @@ export const isGeneratedOf = (generators) => (path) => generators.some(({ output
 
 // A stopped merge's conflicted files, split: the generated ones pb takes and rebuilds, and the ones left for the Mend.
 // `resolved` are files pb settled already (a CHANGELOG kept both ways). An empty mend means no Mend task at all.
-export function mergeSplit({ conflicted, resolved, isGenerated }) {
+// unitFiles, when given: the files a commit of the unit's own changed (no merge). A conflicted file none of them changed
+// has no change of the unit's to keep, so it takes the base's side by rule (baseSide) and never reaches the Mend (live,
+// 2026-12-17: each base merge into PR 159 left 20 to 28 files for its Mend, most of them no commit of the unit's touched).
+export function mergeSplit({ conflicted, resolved, isGenerated, unitFiles }) {
   const open = conflicted.filter((file) => !resolved.includes(file));
-  return { generated: open.filter(isGenerated), mend: open.filter((file) => !isGenerated(file)) };
+  const generated = open.filter(isGenerated);
+  const rest = open.filter((file) => !isGenerated(file));
+  if (!Array.isArray(unitFiles)) return { generated, mend: rest };
+  const mine = new Set(unitFiles);
+  return { generated, baseSide: rest.filter((file) => !mine.has(file)), mend: rest.filter((file) => mine.has(file)) };
 }
 
 // The files a Mend's commit takes, from the tree's status entries ({ index, worktree, path }, git status --porcelain):

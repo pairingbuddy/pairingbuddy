@@ -1,7 +1,7 @@
 // What the pane, the band and /pb-questions show of the parked units that wait on the human, and the choices the human has
 // for each. Pure, with no node: imports, so the mod can load it. The CLI's pb human parked records each choice.
 import { ASK_LIMITS, bounded, composeAsk, goOnHelps, lineChoices, stopEvidence, withoutRecommended } from "./ask-evidence.mjs";
-import { AUTO_RETRIES, STAGE_TRIES, retryLater, retryOnNewBuild } from "./auto-route.mjs";
+import { AUTO_RETRIES, STAGE_TRIES, retryLater, retryOnNewBase, retryOnNewBuild } from "./auto-route.mjs";
 import { currentCommentWording } from "./pr-comment.mjs";
 import { parkedPaths } from "./parked-paths.mjs";
 import { unitOfBranch } from "./plan-text.mjs";
@@ -97,7 +97,7 @@ export function parkedWait(entry, ledger, context = {}) {
 
 function waitOf(entry, ledger, context) {
   const base = { id: entry?.id, unit: parkedUnitName(entry, context.planText), kind: entry?.kind };
-  if (entry?.kind === "decision" && !ledger?.needsHuman && (retryLater(entry) || retryOnNewBuild(entry, ledger, context.build))) return null;
+  if (entry?.kind === "decision" && !ledger?.needsHuman && (retryLater(entry) || retryOnNewBuild(entry, ledger, context.build) || retryOnNewBase(entry, ledger, context.baseMove))) return null;
   if (entry?.kind === "publish" && ledger?.needsHuman?.gate === "G:publish") {
     const asked = parkedQuestionText(oneLine(currentCommentWording(ownLines(ledger.needsHuman.question?.question ?? entry.question?.question ?? ""))), entry, "G:publish");
     return { ...base, what: "its pull request waits for your approval", ask: `"${base.unit}" is ready and waits for your approval to publish it. ${asked}\n\nPick ${PUBLISH_CHOICE} or ${KEEP_LOCAL_CHOICE}, or type what should change first: pb reworks it, then asks again.`, options: [PUBLISH_CHOICE, KEEP_LOCAL_CHOICE], typed: PUBLISH_TYPED };
