@@ -9,6 +9,7 @@ import { dirname, basename, isAbsolute, join, normalize, relative, resolve, sep 
 import { headFromFiles } from "./git-files.mjs";
 import { parseKey } from "./keys.mjs";
 import { REFACTOR_TASK_TYPES } from "./labels.mjs";
+import { unitGitCwd } from "./unit-git-cwd.mjs";
 
 // config and fix exist to change something, so their return must account for any change that is not there
 // (provesChange). tests says what must run before the commit: the whole suite on its fast tier (full: config, which
@@ -125,7 +126,7 @@ export function keyFitsStep(step, key) {
 
 // ---------- git ----------
 
-const runGit = (root, args, options = {}) => spawnSync("git", args, { cwd: root, shell: false, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: OUTPUT_MAX_BUFFER, ...options });
+const runGit = (root, args, options = {}) => spawnSync("git", args, { cwd: unitGitCwd(root), shell: false, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: OUTPUT_MAX_BUFFER, ...options });
 
 function git(root, ...args) {
   const { status, stdout, stderr, error } = runGit(root, args);
@@ -166,7 +167,7 @@ function stage(root, paths) {
 
 // The branch checked out at the run root, or null for a detached HEAD.
 export function branchOf(root) {
-  const files = headFromFiles(root);
+  const files = headFromFiles(unitGitCwd(root));
   if (files !== null) return files.branch;
   const { status, stdout } = runGit(root, ["symbolic-ref", "-q", "HEAD"]);
   return status === 0 ? stdout.trim().replace(/^refs\/heads\//, "") : null;
@@ -174,7 +175,7 @@ export function branchOf(root) {
 
 // The commit at the run root, or null in a repo with none yet.
 export function headOf(root) {
-  const files = headFromFiles(root);
+  const files = headFromFiles(unitGitCwd(root));
   if (files !== null) return files.sha;
   const { status, stdout } = runGit(root, ["rev-parse", "-q", "--verify", "HEAD"]);
   return status === 0 ? stdout.trim() : null;

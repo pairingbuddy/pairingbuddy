@@ -113,6 +113,7 @@ import { appendCallResult, splitCall } from "../shared-node/call-results.mjs";
 import { MEND_CONTEXT, PUBLISH_RUN_FILES, baseMoved, baseTakeInDue, publishTakeInOf, conflictFilesLeft, conflictMendStep, conflictsLeft, freshMendTask, freshSuiteMendTask, openOnTheirOwn, MEND_TYPES, isConflictMendTitle, mendRouteFor, mendTaskType, nothingToMendIn, pinnedRoute, mendCommitsOf, mendResolvedUncommitted, pendingMendMerge, conflictHold, conflictMendAction, conflictMendTask, conflictNeedingTask, failedSuiteNeedingTask, mendCount, mendTask, runForBase, baselineBehindMerge, suiteMendsDone } from "../shared-node/unit-end.mjs";
 import { FILE_FORMS, TextInputRefused, proposeLine, withFileForms } from "../shared-node/file-forms.mjs";
 import { VERB_CLASSES, ensureShim, humanCommand, isHelpLine, matchVerb, pbCommand, shaMismatchRemedy, typedCommand } from "../shared-node/verbs.mjs";
+import { unitGitCwd } from "../shared-node/unit-git-cwd.mjs";
 
 export { KINDS };
 const RUN_OPEN_KINDS = KINDS.filter((k) => k !== "refresh");
@@ -609,7 +610,7 @@ function baseFirstAtOpen(root, gitConfig) {
 
 // A fetch that may fail (no remote, offline): false when it did.
 function fetchedQuietly(root, remote) {
-  return spawnSync("git", ["fetch", "-q", remote], { cwd: root, stdio: "ignore" }).status === 0;
+  return spawnSync("git", ["fetch", "-q", remote], { cwd: unitGitCwd(root), stdio: "ignore" }).status === 0;
 }
 
 // Whether the code run opening on the open unit is born of a review (shared-node/rework-cap.mjs), or null with no unit open.
@@ -2156,7 +2157,7 @@ function hookRefusalOfFix(root, path, key, commit) {
     return commit();
   } catch (e) {
     if (!(e instanceof CommitHookRefused)) throw e;
-    execFileSync("git", ["reset", "-q"], { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
+    execFileSync("git", ["reset", "-q"], { cwd: unitGitCwd(root), stdio: ["ignore", "pipe", "pipe"] });
     updateLedger(path, (ledger) => ({ ...ledger, fixes: { rollbacks: [], ...ledger.fixes, hookRefusals: [...(ledger.fixes?.hookRefusals ?? []), { key, output: e.output }] } }));
     throw new Refusal(`the commit hook refused the fix, so nothing was committed: ${e.output}`);
   }
@@ -2169,7 +2170,7 @@ function hookRefusalOfStep(root, step, commit) {
     return commit();
   } catch (e) {
     if (!(e instanceof CommitHookRefused)) throw e;
-    execFileSync("git", ["reset", "-q"], { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
+    execFileSync("git", ["reset", "-q"], { cwd: unitGitCwd(root), stdio: ["ignore", "pipe", "pipe"] });
     throw new Refusal(`the commit hook refused step ${step}, so nothing was committed. Fix what it names in the files you changed: ${e.output}`);
   }
 }
@@ -2193,7 +2194,7 @@ function returnRefusalOfFix({ root, path, key }, plan) {
     return plan();
   } catch (e) {
     if (!(e instanceof CheckpointRefused)) throw e;
-    execFileSync("git", ["reset", "-q"], { cwd: root, stdio: ["ignore", "pipe", "pipe"] });
+    execFileSync("git", ["reset", "-q"], { cwd: unitGitCwd(root), stdio: ["ignore", "pipe", "pipe"] });
     updateLedger(path, (ledger) => ({ ...ledger, fixes: { rollbacks: [], ...ledger.fixes, hookRefusals: [...(ledger.fixes?.hookRefusals ?? []), { key, output: e.message, source: "return" }] } }));
     throw new Refusal(`the fix's return was refused, so nothing was committed: ${e.message}`);
   }
@@ -3672,9 +3673,9 @@ function withCurrentOutputsCommitted(root, leftovers) {
   const none = { left: leftovers, sha: null };
   if (!outputsCurrent(root, leftovers)) return none;
   const shown = leftovers.length > 3 ? `${leftovers.slice(0, 3).join(", ")} and ${leftovers.length - 3} more` : leftovers.join(", ");
-  if (spawnSync("git", ["add", "--", ...leftovers], { cwd: root, stdio: "ignore" }).status !== 0) return none;
-  if (spawnSync("git", ["commit", "-q", "-m", `chore: rebuild ${shown}`, "--", ...leftovers], { cwd: root, stdio: "ignore" }).status !== 0) {
-    spawnSync("git", ["reset", "-q", "--", ...leftovers], { cwd: root, stdio: "ignore" });
+  if (spawnSync("git", ["add", "--", ...leftovers], { cwd: unitGitCwd(root), stdio: "ignore" }).status !== 0) return none;
+  if (spawnSync("git", ["commit", "-q", "-m", `chore: rebuild ${shown}`, "--", ...leftovers], { cwd: unitGitCwd(root), stdio: "ignore" }).status !== 0) {
+    spawnSync("git", ["reset", "-q", "--", ...leftovers], { cwd: unitGitCwd(root), stdio: "ignore" });
     return none;
   }
   const sha = headOf(root);
@@ -5018,7 +5019,7 @@ function taskStart(root, { commits }, opened) {
   const parent = `${commits[0]}^`;
   // A root commit has no parent: diff against the empty tree instead.
   try {
-    execFileSync("git", ["rev-parse", "--verify", "--quiet", parent], { cwd: root, stdio: "ignore" });
+    execFileSync("git", ["rev-parse", "--verify", "--quiet", parent], { cwd: unitGitCwd(root), stdio: "ignore" });
     return parent;
   } catch {
     return runGit(root, ["hash-object", "-t", "tree", "/dev/null"]);
@@ -5158,7 +5159,7 @@ function unitPlan(root, unit) {
 // Null where git says no (or the remote is unreachable): the caller treats that as "nothing there".
 function tryGit(cwd, args) {
   try {
-    return execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: OUTPUT_MAX_BUFFER }).trim();
+    return execFileSync("git", args, { cwd: unitGitCwd(cwd), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: OUTPUT_MAX_BUFFER }).trim();
   } catch {
     return null;
   }
@@ -5624,7 +5625,7 @@ function run(cwd, command, args, { context = "", input, trim = true, env, maxBuf
   }
 }
 
-const runGit = (cwd, args, options) => run(cwd, "git", args, options);
+const runGit = (cwd, args, options) => run(unitGitCwd(cwd), "git", args, options);
 
 // --branch <name> names the branch instead of the template. A missing value, or one that looks like a flag, is a usage error.
 function chosenBranch(args) {
@@ -5655,7 +5656,7 @@ function assertUsableBranch(root, gitConfig, branch) {
   if (isProtected(gitConfig, root, branch)) throw new Refusal(`branch ${branch} is protected; choose another name`);
   assertFollowsConvention(gitConfig, branch);
   try {
-    execFileSync("git", ["check-ref-format", "--branch", branch], { cwd: root, stdio: "ignore" });
+    execFileSync("git", ["check-ref-format", "--branch", branch], { cwd: unitGitCwd(root), stdio: "ignore" });
   } catch {
     throw new Refusal(`invalid branch name: ${branch}`);
   }
@@ -5663,7 +5664,7 @@ function assertUsableBranch(root, gitConfig, branch) {
 
 function branchExists(root, branch) {
   try {
-    execFileSync("git", ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`], { cwd: root, stdio: "ignore" });
+    execFileSync("git", ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`], { cwd: unitGitCwd(root), stdio: "ignore" });
     return true;
   } catch {
     return false;
@@ -5850,7 +5851,7 @@ function rebuildIntoMerge(root, generators) {
   if (generators.length === 0 || (tryGit(root, ["rev-list", "--parents", "-n", "1", "HEAD"]) ?? "").split(" ").length !== 3) return;
   const { staged } = rebuildGenerated(root, generators);
   if (staged.length === 0) return;
-  if (spawnSync("git", ["commit", "--amend", "--no-edit", "-q"], { cwd: root, stdio: "ignore" }).status === 0) return;
+  if (spawnSync("git", ["commit", "--amend", "--no-edit", "-q"], { cwd: unitGitCwd(root), stdio: "ignore" }).status === 0) return;
   runGit(root, ["reset", "-q", "--", ...staged], { context: "the rebuilt outputs are left in the tree" });
   const inHead = staged.filter((file) => tryGit(root, ["cat-file", "-e", `HEAD:${file}`]) !== null);
   if (inHead.length > 0) runGit(root, ["checkout", "-q", "--", ...inHead], { context: "the rebuilt outputs are left in the tree" });
@@ -5976,12 +5977,12 @@ function rebaseOntoBase(root, unit, gitConfig, result) {
   const merging = takeInWayOf(root, unit, gitConfig) === "merge" || (tryGit(root, ["rev-list", "--merges", "--first-parent", `${result.from ?? unit.baseSha}..HEAD`]) ?? "") !== "";
   const how = merging ? "merge" : "rebase";
   const argv = merging ? ["merge", "--no-edit", target] : ["rebase", "--onto", target, result.from, unit.branch];
-  const done = spawnSync("git", argv, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  const done = spawnSync("git", argv, { cwd: unitGitCwd(root), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   if (done.status === 0) {
     if (merging) rebuildIntoMerge(root, generatorsOf(gitConfig));
     return;
   }
-  spawnSync("git", [how, "--abort"], { cwd: root, stdio: "ignore" });
+  spawnSync("git", [how, "--abort"], { cwd: unitGitCwd(root), stdio: "ignore" });
   mergeLeavingConflicts(root, unit, target, (done.stderr || done.stdout).trim().split("\n").at(-1));
 }
 
@@ -5994,14 +5995,14 @@ function rebaseOntoBase(root, unit, gitConfig, result) {
 // nothing else conflicting the merge is committed as any other, and no task is needed.
 function mergeLeavingConflicts(root, unit, target, why) {
   const generators = generatorsOf(loadGitConfigOrRefuse(root));
-  const merged = spawnSync("git", ["merge", "--no-ff", "--no-edit", target], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  const merged = spawnSync("git", ["merge", "--no-ff", "--no-edit", target], { cwd: unitGitCwd(root), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   if (merged.status === 0) {
     rebuildIntoMerge(root, generators);
     return;
   }
   const conflicted = (tryGit(root, ["diff", "--name-only", "--diff-filter=U"]) ?? "").split("\n").filter(Boolean);
   if (conflicted.length === 0) {
-    spawnSync("git", ["merge", "--abort"], { cwd: root, stdio: "ignore" });
+    spawnSync("git", ["merge", "--abort"], { cwd: unitGitCwd(root), stdio: "ignore" });
     throw new Refusal(`the merge of ${target} into ${unit.branch} failed with no conflicting file to resolve, so it was aborted and the branch is as it was: ${(merged.stderr || merged.stdout).trim().split("\n").at(-1) || why}`);
   }
   const kept = keepBothChangelogs(root, conflicted);
@@ -6032,7 +6033,7 @@ function keepBothChangelogs(root, conflicted) {
     if (tryGit(root, ["rev-parse", "-q", "--verify", `:1:${file}`]) === null) continue;
     const path = join(root, file);
     const marked = readFileSync(path, "utf8");
-    if (spawnSync("git", ["checkout", "--conflict=diff3", "--", file], { cwd: root, stdio: "ignore" }).status !== 0) continue;
+    if (spawnSync("git", ["checkout", "--conflict=diff3", "--", file], { cwd: unitGitCwd(root), stdio: "ignore" }).status !== 0) continue;
     const resolved = keepBothChangelog(readFileSync(path, "utf8"));
     writeFileSync(path, resolved ?? marked);
     if (resolved !== null) kept.push({ file, marked });
@@ -6047,7 +6048,7 @@ function takeGeneratedSides(root, files) {
   return files.map((file) => {
     const path = join(root, file);
     const marked = existsSync(path) ? readFileSync(path, "utf8") : null;
-    const side = ["--theirs", "--ours"].find((which) => spawnSync("git", ["checkout", which, "--", file], { cwd: root, stdio: "ignore" }).status === 0);
+    const side = ["--theirs", "--ours"].find((which) => spawnSync("git", ["checkout", which, "--", file], { cwd: unitGitCwd(root), stdio: "ignore" }).status === 0);
     runGit(root, side === undefined ? ["rm", "-q", "--ignore-unmatch", "--", file] : ["add", "--", file], { context: "the merge is left in progress" });
     return { file, marked };
   });
@@ -6068,7 +6069,7 @@ function committedKeptMerge(root, unit, target, { kept, taken, generators, baseS
     ...(baseSide.length > 0 ? [`pb took the base's side of ${baseSide.join(", ")}: no commit of the unit's own changed them.`] : []),
     ...(outputs.length > 0 ? [`pb rebuilt the generated files ${outputs.join(", ")} with their generators from the merged sources.`] : []),
   ].join("\n\n");
-  if (rebuilt.failed.length === 0 && spawnSync("git", ["commit", "-q", "-m", message], { cwd: root, stdio: "ignore" }).status === 0) return true;
+  if (rebuilt.failed.length === 0 && spawnSync("git", ["commit", "-q", "-m", message], { cwd: unitGitCwd(root), stdio: "ignore" }).status === 0) return true;
   for (const { file, marked } of [...kept, ...taken]) if (marked !== null) writeFileSync(join(root, file), marked);
   return false;
 }
@@ -6205,7 +6206,7 @@ function assertBaseCurrent(root, unit, gitConfig) {
 // A failed fetch leaves the remote tips untrusted, so it is a refusal.
 function fetchOrRefuse(root, remote) {
   try {
-    execFileSync("git", ["fetch", remote], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    execFileSync("git", ["fetch", remote], { cwd: unitGitCwd(root), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   } catch (e) {
     const why = String(e.stderr ?? e.message).trim();
     throw new Refusal(`git fetch failed for ${remote}, so the base tip cannot be trusted. Nothing was touched: ${why}`);

@@ -18,10 +18,11 @@ import { pbTypeLine } from "./stated-type.mjs";
 import { publishTakeIn } from "./publish-take-in.mjs";
 import { limitOf, timedOutText } from "./test-run.mjs";
 import { pbCommand } from "./verbs.mjs";
+import { unitGitCwd } from "./unit-git-cwd.mjs";
 
 const gitOr = (root, args) => {
   try {
-    return execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    return execFileSync("git", args, { cwd: unitGitCwd(root), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
   } catch {
     return null;
   }
@@ -61,7 +62,7 @@ export function publishTakeInOf(root, unit, now = Date.now()) {
   const fork = tip === null || tip === "" ? null : gitOr(root, ["merge-base", "HEAD", tip]);
   // A HEAD that holds the tip already (a merge made by hand) is no take-in: pb unit status records it and runs the suite.
   if (fork === null || fork === "" || fork === tip) return { take: true };
-  const tree = spawnSync("git", ["merge-tree", "--write-tree", "--name-only", "--no-messages", "HEAD", tip], { cwd: root, stdio: "ignore" });
+  const tree = spawnSync("git", ["merge-tree", "--write-tree", "--name-only", "--no-messages", "HEAD", tip], { cwd: unitGitCwd(root), stdio: "ignore" });
   const conflicts = tree.status === 0 ? false : tree.status === 1 ? true : null;
   const files = (from, to) => (gitOr(root, ["diff", "--name-only", from, to]) ?? "").split("\n").filter(Boolean);
   const baseMends = (Array.isArray(unit.mergeConflicts) ? unit.mergeConflicts : []).map(({ at }) => ({ at }));
