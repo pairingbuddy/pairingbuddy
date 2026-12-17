@@ -434,8 +434,22 @@ test("tracker term in an out of scope path is ignored", async () => {
   );
 });
 
-test("sources with generic wording pass the portability scan", () => {
-  assert.fail(NOT_IMPLEMENTED);
+test("sources with generic wording pass the portability scan", async () => {
+  const { scanRetired } = await import("../../shared-node/retired-rules.mjs");
+  const files = {
+    "cli/ticket.mjs": 'const tracker = config.tracker;\nconsole.log("Open the issue for this ticket");\n',
+    "hooks/notify.mjs": 'console.log("Update the ticket in the tracker");\n',
+    "workflows/ship.mjs": 'const issue = "issue";\n',
+    "skills/shipping-work/SKILL.md": "Move the issue to done in your tracker.\n",
+  };
+
+  const findings = scanRetired(files);
+
+  assert.deepEqual(
+    findings.filter((finding) => finding.rule === "tracker-term"),
+    [],
+    "generic words such as issue, ticket and tracker are not tracker terms",
+  );
 });
 
 test("real tree has no retired patterns and no tracker terms", () => {
