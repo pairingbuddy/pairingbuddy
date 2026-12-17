@@ -69,10 +69,12 @@ function pythonFenceFindings(files) {
 }
 
 const SOLO_BUDDY_PR = "gh pr create";
-const SOLO_BUDDY_ROOTS = ["scripts/solo-buddy.sh"];
+const SOLO_BUDDY_SCRIPT = "scripts/solo-buddy.sh";
 
 function soloBuddyPrFindings(files) {
-  return findingsFor("solo-buddy-pr", SOLO_BUDDY_ROOTS, SOLO_BUDDY_PR, files);
+  return Object.entries(files)
+    .filter(([path, text]) => path === SOLO_BUDDY_SCRIPT && text.includes(SOLO_BUDDY_PR))
+    .map(([path]) => ({ rule: "solo-buddy-pr", path }));
 }
 
 export function scanRetired(files) {
