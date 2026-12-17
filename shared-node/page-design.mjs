@@ -96,3 +96,8 @@ export function slider({ id, label, frames = [], chosen }) {
   const more = earlier > 0 ? `<p class="muted">${earlier} earlier not shown</p>\n` : "";
   return `<div class="slider" role="group" aria-label="${escape(label)}">${picks}\n${more}<nav>${dots}</nav>\n${view}\n</div>`;
 }
+
+// Expand all and Collapse all: hidden in the markup, shown by the page's own script, so a page whose script does not run
+// shows no button that does nothing; its folds still open by hand.
+export const CONTROLS = `<p class="controls" hidden><button type="button" data-open="true">Expand all</button> <button type="button" data-open="false">Collapse all</button></p>`;
+export const CONTROLS_SCRIPT = `<script>(() => { const c = document.querySelector(".controls"); c.removeAttribute("hidden"); c.addEventListener("click", (e) => { const open = e.target.dataset && e.target.dataset.open; if (open) document.querySelectorAll("details").forEach((d) => { d.open = open === "true"; }); }); })();</script>`;

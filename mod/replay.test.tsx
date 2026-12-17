@@ -145,7 +145,7 @@ test('with the pane open, every row in order, the step list in plain names with 
   expect(review[0], 'SPENT leaves out what is not measured: the 14 agents the closed stages recorded, and the review\'s one').toMatch(/^SPENT {4}15 agents · \d+:\d\d$/)
   expect(review.filter(line => /^(LEFT|OFF TRACK|NOW|DONE|LOOPING)\b/.test(line)), 'LEFT, OFF TRACK, NOW, DONE and LOOPING are gone').toEqual([])
   expect(review.slice(1, 5), 'steps done, then current, in plain names').toEqual(['STEPS    ○ work out the task type', '         ✓ write test scenarios', '         ✓ build test by test', '         ▸ safety-net review'])
-  expect(review, 'the tests stay listed, and no test is current in the review').toEqual(expect.arrayContaining(['TESTS    ✓ 4 of 4 passing · 3 covered']))
+  expect(review, 'the tests stay listed, and no test is current in the review').toEqual(expect.arrayContaining(['TESTS    ✓ 4 of 4 pass (3 already passed)']))
 
   const building = at(steps, 49.891).lines
   expect(building, 'steps at tdd: done, current, to come').toEqual(expect.arrayContaining(['         ✓ write test scenarios', '         ▸ build test by test', '         ○ safety-net review']))

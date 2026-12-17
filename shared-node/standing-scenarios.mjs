@@ -69,6 +69,18 @@ export function scenarioRows(scenarios) {
   return rows.every(({ description, tests }) => description !== undefined && !tests.includes(undefined)) ? rows : undefined;
 }
 
+// The scenarios with the ids that tie each test case to its tests (a placeholders row names its test_case_id), for the task
+// page and the report's TESTS. A malformed scenario or test case drops the whole list, as scenarioRows does.
+export function scenarioTree(scenarios) {
+  if (!Array.isArray(scenarios) || scenarios.length === 0) return undefined;
+  const tree = scenarios.map((s) => ({
+    id: text(s?.scenario_id),
+    description: oneLine(s?.description),
+    cases: Array.isArray(s?.test_cases) ? s.test_cases.map((c) => ({ id: text(c?.test_case_id), description: oneLine(c?.description) })) : [{}],
+  }));
+  return tree.every(({ id, description, cases }) => id && description && cases.every((c) => c.id && c.description)) ? tree : undefined;
+}
+
 // The final checks beside the tests: criteria only a live, paid or manual run can show (a smoke run against a real model, a
 // cost cap, a deploy, a human verdict), so no test can pass them. Each keeps its command, when given, and why it is not a
 // test. A malformed list drops the whole list, as scenarioRows does.

@@ -92,7 +92,7 @@ export async function openReport($: EngineInterface, spawns: Spawn[], calls: Cal
     const endedAt = isRun(live.ledger) ? undefined : ((await $.state.get(ENDED_AT)).value as string | null | undefined) ?? undefined
     const lists = await readReportLists($, inputs.ledger)
     // The task's runs: the reported one and the runs pb kept of the same unit, so the report describes the whole task.
-    const runs = taskRuns({ ledger: inputs.ledger, kept: await readKeptRuns($), unitKey: snapshot?.unit?.key ?? null, calls, scenarios: lists.scenarios, endedAt, prUrl: snapshot?.prUrl ?? undefined })
+    const runs = taskRuns({ ledger: inputs.ledger, kept: await readKeptRuns($), unitKey: snapshot?.unit?.key ?? null, calls, scenarios: lists.scenarios, scenarioTree: lists.scenarioTree, testRows: lists.testRows, endedAt, prUrl: snapshot?.prUrl ?? undefined })
     // The ledger is gone or half-written now: write nothing rather than an empty report.
     const first = runs.find((run: { ledger?: Inputs['ledger'] }) => run.ledger?.kind !== 'publish')?.ledger ?? runs[0]?.ledger
     if (!first) return { none: true }

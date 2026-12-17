@@ -568,11 +568,11 @@ describe("report-content", () => {
     assert.ok(!result.includes("passed straight away"), `a timeout is not a pass, got: ${result}`);
   });
 
-  test(`${EXTRA}: a RED that passed with a covered record reads as already covered`, async () => {
+  test(`${EXTRA}: a RED that passed with a covered record reads as already passed`, async () => {
     const covered = record({ passed: true, done: true, exitCodes: [0] });
     const result = await latestResult({ red: record({ passed: false, exitCodes: [0] }), covered });
 
-    assert.ok(result.includes("already covered"), `the RED try reads already covered, got: ${result}`);
+    assert.ok(result.includes("already passed"), `the RED try reads already passed, got: ${result}`);
     assert.ok(!result.includes("refused"), `a covered test is not refused, got: ${result}`);
   });
 
