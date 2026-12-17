@@ -32,6 +32,9 @@ const lensReturn = (pb_key, ...focuses) => ({ pb_key, ambiguity: null, focus_cha
 
 const accepted = { cli_exit_code: 0, cli_output: "{\"ok\":true}" };
 const refused = (text) => ({ cli_exit_code: 1, cli_output: `pb: ${text}` });
+// The cycle's snapshot rides in its GREEN checkpoint's runner call, after the checkpoint: pb answers both.
+const takesSnapshot = (commands) => commands.at(-1).startsWith("snapshot");
+const snapshotAnswer = (answer) => ({ cli_exit_code: 0, cli_output: `{"ok":true}\n${JSON.stringify(answer)}` });
 const stateOutput = (over) => JSON.stringify({ ok: true, taskType: "new_feature", scenarios: SCENARIOS_PATH, tests: null, red: [], green: [], covered: [], ...over });
 
 function standIn({ tests = [row("t1")], state = {}, runner = () => undefined, worker = () => undefined } = {}) {
@@ -41,7 +44,7 @@ function standIn({ tests = [row("t1")], state = {}, runner = () => undefined, wo
       const commands = commandsOf({ prompt });
       const override = runner(commands, pb_key);
       if (override !== undefined) return override === null ? null : { pb_key, ...override };
-      if (commands[0].startsWith("snapshot")) return { pb_key, cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, paths: ["CLAUDE.md"] }) };
+      if (takesSnapshot(commands)) return { pb_key, ...snapshotAnswer({ ok: true, paths: ["CLAUDE.md"] }) };
       return { pb_key, ...(commands[0] === "tdd state" ? { cli_exit_code: 0, cli_output: stateOutput({ testRunners: { node: { test_directory: "tests/js", file_pattern: "*.test.mjs" } }, ...state }) } : accepted) };
     }
     const override = worker(opts.agentType, pb_key, prompt);
@@ -59,7 +62,6 @@ const stepsOf = (calls) => calls.map((call) => (isRunner(call) ? commandsOf(call
 const callsOf = (calls, agentType) => calls.filter(({ opts }) => opts.agentType === agentType);
 
 const refactorSteps = (id, round = 1) => [
-  `snapshot --cycle ${id}`,
   `lens code-tdd.lens.${id}.r${round}.a1`,
   `refactor-tests code-tdd.refactor-tests.${id}.r${round}.a1`,
   `checkpoint --step refactor --from code-tdd.refactor-tests.${id}.r${round}.a1`,
@@ -67,23 +69,70 @@ const refactorSteps = (id, round = 1) => [
   `checkpoint --step refactor --from code-tdd.refactor-code.${id}.r${round}.a1`,
 ];
 
+const cycleSteps = (id) => [
+  `implement-tests code-tdd.implement-tests.${id}.r1.a1`,
+  `checkpoint --step red --from code-tdd.implement-tests.${id}.r1.a1`,
+  `implement-code code-tdd.implement-code.${id}.r1.a1`,
+  `checkpoint --step green --from code-tdd.implement-code.${id}.r1.a1 && snapshot --cycle ${id}`,
+  ...refactorSteps(id),
+];
+
 test("code-tdd-new-feature-refactors-after-each-green-tests-first-then-code", async () => {
   const { calls, result } = await runStage({ tests: [row("t1"), row("t2")] });
 
   assert.deepEqual(stepsOf(calls).slice(3), [
-    "implement-tests code-tdd.implement-tests.t1.r1.a1",
-    "checkpoint --step red --from code-tdd.implement-tests.t1.r1.a1",
-    "implement-code code-tdd.implement-code.t1.r1.a1",
-    "checkpoint --step green --from code-tdd.implement-code.t1.r1.a1",
-    ...refactorSteps("t1"),
-    "implement-tests code-tdd.implement-tests.t2.r1.a1",
-    "checkpoint --step red --from code-tdd.implement-tests.t2.r1.a1",
-    "implement-code code-tdd.implement-code.t2.r1.a1",
-    "checkpoint --step green --from code-tdd.implement-code.t2.r1.a1",
-    ...refactorSteps("t2"),
+    ...cycleSteps("t1"),
+    ...cycleSteps("t2"),
     "verify-test-coverage code-tdd.verify-test-coverage.-.r1.a1",
     "stage finish",
   ]);
+  assert.equal(result.stopReason, null);
+});
+
+// The snapshot once ran as a runner of its own right after the GREEN checkpoint's: pb runs the same commands, in the same
+// order, so it keeps the same records, and the cycle spends one agent fewer.
+test("code-tdd-the-cycle-snapshot-rides-in-the-green-checkpoint-call: the same commands in order, one runner fewer per cycle", async () => {
+  const { calls } = await runStage({ tests: [row("t1"), row("t2")] });
+
+  const runners = calls.filter(isRunner);
+  const pbCommands = runners.flatMap(commandsOf);
+  const oldFlow = ["tdd state", "checkpoint --step placeholders --from code-tdd.create-test-placeholders.-.r1.a1", ...["t1", "t2"].flatMap((id) => [
+    `checkpoint --step red --from code-tdd.implement-tests.${id}.r1.a1`,
+    `checkpoint --step green --from code-tdd.implement-code.${id}.r1.a1`,
+    `snapshot --cycle ${id}`,
+    `checkpoint --step refactor --from code-tdd.refactor-tests.${id}.r1.a1`,
+    `checkpoint --step refactor --from code-tdd.refactor-code.${id}.r1.a1`,
+  ]), "stage finish"];
+  assert.deepEqual(pbCommands, oldFlow);
+  assert.equal(runners.length, oldFlow.length - 2, "one runner fewer per cycle");
+  const green = runners.find((call) => takesSnapshot(commandsOf(call)));
+  assert.equal(readLabel(green.opts.label).phase, "GREEN", "the call is GREEN's");
+  assert.equal(readLabel(green.opts.label).item, "t1");
+});
+
+test("code-tdd-a-snapshot-pb-refused-after-an-accepted-green-stops-the-step: no review, no second GREEN", async () => {
+  const { calls, result } = await runStage({ runner: (commands) => (takesSnapshot(commands) ? { cli_exit_code: 1, cli_output: "{\"ok\":true}\npb: no open unit, so there is no subject to snapshot" } : undefined) });
+
+  assert.equal(result.stopReason, "step-failed");
+  assert.equal(callsOf(calls, LENS).length, 0, "no review without its snapshot");
+  assert.equal(callsOf(calls, "pairingbuddy:implement-code").length, 1, "the accepted GREEN is not tried again");
+  assert.deepEqual(commandsOf(calls.at(-1)), ["stage stop step-failed"]);
+});
+
+test("code-tdd-a-green-call-cut-off-before-its-snapshot-runs-the-snapshot-again-and-the-review-reads-it", async () => {
+  let cut = true;
+  const { calls, result } = await runStage({
+    runner: (commands) => {
+      if (!takesSnapshot(commands) || commands.length !== 2 || !cut) return undefined;
+      cut = false;
+      return { cli_exit_code: 0, cli_output: "", pb_ran: 1, pb_docs: [{ ok: true }] };
+    },
+  });
+
+  const again = calls.filter(isRunner).map(commandsOf).filter((commands) => commands.length === 1 && commands[0].startsWith("snapshot"));
+  assert.deepEqual(again, [["snapshot --cycle t1"]], "only the snapshot runs again");
+  assert.deepEqual(blockOf(callsOf(calls, LENS)[0].prompt, "corpus").split("\n").map((line) => JSON.parse(line)), ["CLAUDE.md"]);
+  assert.equal(callsOf(calls, "pairingbuddy:implement-code").length, 1);
   assert.equal(result.stopReason, null);
 });
 
@@ -92,7 +141,7 @@ for (const [name, taskType] of [["bug_fix", "bug_fix"], ["a state with no task t
     const { calls, result } = await runStage({ state: { taskType } });
 
     for (const agentType of [LENS, FIX_TESTS, FIX_CODE]) assert.equal(callsOf(calls, agentType).length, 0, agentType);
-    assert.equal(calls.some((call) => isRunner(call) && commandsOf(call)[0].startsWith("snapshot")), false);
+    assert.equal(calls.some((call) => isRunner(call) && commandsOf(call).some((command) => command.startsWith("snapshot"))), false);
     assert.equal(calls.some(({ prompt }) => prompt.includes("--step refactor")), false);
     assert.deepEqual(result.lightReviews, []);
     assert.equal(result.stopReason, null);
@@ -187,6 +236,32 @@ for (const [name, schemaFile, agentType] of [
     assert.deepEqual(schema.properties.pb_key.enum, [pbKeyOf(call)]);
     const { enum: _pinned, ...pbKey } = schema.properties.pb_key;
     assert.deepEqual({ ...schema, properties: { ...schema.properties, pb_key: pbKey } }, contract);
+  });
+}
+
+// ---------- low findings wait for the safety net ----------
+
+const graded = (pb_key, ...pairs) => ({ pb_key, ambiguity: null, focus_changes: [], findings: pairs.map(([focus, severity]) => ({ ...lensFinding(focus), severity, claim: `a ${severity} ${focus} claim` })) });
+
+test("code-tdd-a-review-whose-findings-are-all-low-runs-no-fixer-and-records-them-as-deferred", async () => {
+  const { calls, result } = await runStage({ worker: (agentType, pb_key) => (agentType === LENS ? graded(pb_key, ["test-quality", "low"], ["code-smell", "low"]) : undefined) });
+
+  assert.equal(callsOf(calls, FIX_TESTS).length + callsOf(calls, FIX_CODE).length, 0, "no fixer is spawned");
+  assert.equal(calls.some(({ prompt }) => prompt.includes("--step refactor")), false, "nothing is checkpointed");
+  assert.deepEqual(result.lightReviews, [{ item: "t1", focuses: ["code-smell", "test-quality"], findings: 2, deferred: 2 }]);
+  assert.equal(result.stopReason, null);
+});
+
+for (const [side, medium, fixer, waits] of [["tests", "test-quality", FIX_TESTS, FIX_CODE], ["code", "code-smell", FIX_CODE, FIX_TESTS]]) {
+  test(`code-tdd-a-medium-finding-still-sends-its-side-to-the-fixer-in-the-cycle (${side})`, async () => {
+    const low = medium === "code-smell" ? "test-quality" : "code-smell";
+    const { calls, result } = await runStage({ worker: (agentType, pb_key) => (agentType === LENS ? graded(pb_key, [medium, "medium"], [medium, "low"], [low, "low"]) : undefined) });
+
+    const fixers = callsOf(calls, fixer);
+    assert.equal(fixers.length, 1, `${fixer} runs`);
+    assert.deepEqual(JSON.parse(blockOf(fixers[0].prompt, "findings")).map(({ severity }) => severity), ["medium", "low"], "with its side's low finding too");
+    assert.equal(callsOf(calls, waits).length, 0, `${waits} waits: its side is all low`);
+    assert.equal(result.lightReviews[0].deferred, 1);
   });
 }
 
@@ -317,9 +392,9 @@ test("code-tdd-light-review-uncovered-reviewer-retried-then-stops", async () => 
 // pb's own snapshot answer with no usable path list is a step that failed: asking pb again gives the same answer.
 test("code-tdd-light-review-snapshot-with-no-usable-paths-stops-step-failed", async () => {
   for (const answer of [{ ok: true, paths: [1] }, { ok: true }]) {
-    const { calls, result } = await runStage({ runner: (commands) => (commands[0].startsWith("snapshot") ? { cli_exit_code: 0, cli_output: JSON.stringify(answer) } : undefined) });
+    const { calls, result } = await runStage({ runner: (commands) => (takesSnapshot(commands) ? snapshotAnswer(answer) : undefined) });
 
-    assert.equal(calls.filter((call) => isRunner(call) && commandsOf(call)[0].startsWith("snapshot")).length, 1, "pb is not asked again");
+    assert.equal(calls.filter((call) => isRunner(call) && commandsOf(call).some((command) => command.startsWith("snapshot"))).length, 1, "pb is not asked again");
     assert.equal(callsOf(calls, LENS).length, 0, "no lens runs without a corpus");
     assert.equal(result.stopReason, "step-failed");
   }
@@ -345,25 +420,17 @@ test("built-code-tdd-has-no-identify-reference", () => {
   assert.doesNotMatch(built, /pairingbuddy:identify-(test|code)-issues/, "the built stage names no identify agent");
 });
 
-test("code-tdd-light-review-snapshot-runner-is-labelled-refactor-for-the-cycle", async () => {
-  const { calls } = await runStage();
-
-  const snapshot = calls.find((call) => isRunner(call) && commandsOf(call)[0].startsWith("snapshot"));
-  assert.equal(readLabel(snapshot.opts.label).phase, "REFACTOR");
-  assert.equal(readLabel(snapshot.opts.label).item, "t1");
-});
-
 // The light review reads the cycle's own RED and GREEN, not the task so far.
 test("code-tdd-light-review-snapshot-is-the-cycle-s-own", async () => {
   const { calls } = await runStage();
 
-  const snapshot = calls.find((call) => isRunner(call) && commandsOf(call)[0].startsWith("snapshot"));
-  assert.equal(commandsOf(snapshot)[0], "snapshot --cycle t1");
+  const green = calls.find((call) => isRunner(call) && takesSnapshot(commandsOf(call)));
+  assert.equal(commandsOf(green).at(-1), "snapshot --cycle t1");
 });
 
 test("code-tdd-light-review-gets-the-pieces-of-a-cycle-too-big-for-one-read", async () => {
   const pieces = [".pairingbuddy/run/subject/piece-01.diff", ".pairingbuddy/run/subject/piece-02.diff"];
-  const { calls } = await runStage({ runner: (commands) => (commands[0].startsWith("snapshot") ? { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, paths: ["CLAUDE.md"], pieces }) } : undefined) });
+  const { calls } = await runStage({ runner: (commands) => (takesSnapshot(commands) ? snapshotAnswer({ ok: true, paths: ["CLAUDE.md"], pieces }) : undefined) });
 
   const subject = JSON.parse(blockOf(callsOf(calls, LENS)[0].prompt, "subject"));
   assert.deepEqual(subject.pieces, pieces);
@@ -372,7 +439,7 @@ test("code-tdd-light-review-gets-the-pieces-of-a-cycle-too-big-for-one-read", as
 test("code-tdd-light-review-reads-skipped-pieces-again-and-records-what-nobody-read", async () => {
   const pieces = [".pairingbuddy/run/subject/piece-01.diff", ".pairingbuddy/run/subject/piece-02.diff"];
   const skipsAll = (agentType, pb_key) => (agentType === LENS ? { ...lensReturn(pb_key), pieces_read: [] } : undefined);
-  const { calls, result } = await runStage({ worker: skipsAll, runner: (commands) => (commands[0].startsWith("snapshot") ? { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, paths: ["CLAUDE.md"], pieces }) } : undefined) });
+  const { calls, result } = await runStage({ worker: skipsAll, runner: (commands) => (takesSnapshot(commands) ? snapshotAnswer({ ok: true, paths: ["CLAUDE.md"], pieces }) : undefined) });
 
   assert.equal(callsOf(calls, LENS).length, 2, "the cycle's review reads the skipped pieces once more");
   assert.deepEqual(JSON.parse(blockOf(callsOf(calls, LENS)[1].prompt, "subject")).pieces, pieces);
@@ -389,7 +456,7 @@ test("code-tdd-light-review-subject-names-the-cycle-and-the-snapshot-diff", asyn
 
 test("code-tdd-light-review-corpus-is-the-snapshot-paths", async () => {
   const paths = ["CLAUDE.md", "docs/a.md"];
-  const { calls } = await runStage({ runner: (commands) => (commands[0].startsWith("snapshot") ? { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, paths }) } : undefined) });
+  const { calls } = await runStage({ runner: (commands) => (takesSnapshot(commands) ? snapshotAnswer({ ok: true, paths }) : undefined) });
 
   assert.deepEqual(blockOf(callsOf(calls, LENS)[0].prompt, "corpus").split("\n").map((line) => JSON.parse(line)), paths);
 });

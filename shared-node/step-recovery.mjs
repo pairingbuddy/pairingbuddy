@@ -91,6 +91,24 @@ export function resumeAt(relay, count) {
   return -1;
 }
 
+// A call run again from a command pb did not answer is still one call to the stage: the commands pb answered before the
+// cut stand (standing: how many), then the last run's record of the rest. earlier: the record so far.
+export function resumedRecord(earlier, standing, last) {
+  const kept = pbAnswered(earlier) ? earlier.pb_docs.slice(0, Math.min(standing, pbRan(earlier))) : [];
+  if (kept.length === 0) return last;
+  const docs = pbAnswered(last) ? last.pb_docs.slice(0, pbRan(last)) : [];
+  return { ...last, pb_ran: kept.length + docs.length, pb_docs: [...kept, ...docs] };
+}
+
+// A call of a step's command and the commands that ride with it (a cycle's snapshot after its GREEN checkpoint), read
+// apart: first is the record of the step's command alone, rest the record of the others, or null when pb never got to
+// them. pb answered a later command only when the first exited 0, since the runner stops at the first refusal.
+export function firstAndRest(relay) {
+  const ran = pbRan(relay);
+  if (ran <= 1) return { first: relay, rest: null };
+  return { first: { ...relay, cli_exit_code: 0, pb_ran: 1, pb_docs: relay.pb_docs.slice(0, 1) }, rest: { ...relay, pb_ran: ran - 1, pb_docs: relay.pb_docs.slice(1, ran) } };
+}
+
 // ---------- one step ----------
 
 // A step's call that ends the stage at once: pb already stopped the run (or set it waiting on the human), so no retry

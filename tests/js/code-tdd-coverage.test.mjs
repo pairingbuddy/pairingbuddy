@@ -45,8 +45,10 @@ function standIn({ rows = [[row("t1")]], gaps = [[]], state = {}, worker = () =>
   return async (prompt, opts) => {
     const pb_key = opts.schema.properties.pb_key.enum[0];
     if (opts.agentType === RUNNER) {
-      const [command] = commandsOf({ prompt });
-      if (command.startsWith("snapshot")) return { pb_key, cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, paths: [] }) };
+      const commands = commandsOf({ prompt });
+      const [command] = commands;
+      // A cycle's snapshot rides in its GREEN checkpoint's call, after it.
+      if (commands.at(-1).startsWith("snapshot")) return { pb_key, cli_exit_code: 0, cli_output: `{"ok":true}\n${JSON.stringify({ ok: true, paths: [] })}` };
       return { pb_key, ...(command === "tdd state" ? { cli_exit_code: 0, cli_output: stateOutput(state) } : accepted) };
     }
     const override = worker(opts.agentType, pb_key, prompt);

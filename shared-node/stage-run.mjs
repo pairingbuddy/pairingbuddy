@@ -7,6 +7,7 @@ import { basename, dirname, join } from "node:path";
 import { REFACTOR_CODE_ROLE, REFACTOR_TESTS_ROLE } from "./checkpoint.mjs";
 import { parseFixNotes } from "./fix-notes.mjs";
 import { fixKeepProblem, scenariosProblem } from "./handoffs.mjs";
+import { cycleFixSides } from "./light-review.mjs";
 import { plainName } from "./plain-names.mjs";
 import { isStandingScenarios, newestKeyAmong } from "./standing-scenarios.mjs";
 import { lensSlug, parseKey } from "./keys.mjs";
@@ -427,6 +428,30 @@ function mergedLensRound(current, artifactsDir, stageName, lensMap, taskType, pi
 // The settled lens round of one stage attempt (survivors, refuted, unrefuted), by the same merge the report uses.
 export const lensRoundAt = (artifactsDir, stage, taskType, lensMap = LENS_MAP, ledger = null) =>
   mergedLensRound(returnsAt(artifactsDir, stage), artifactsDir, stage.name, lensMap, taskType, subjectPiecesAt(ledger, stage)).merged;
+
+// What the ledger keeps of a deferred finding: what the safety net's review needs to judge it again.
+const deferredFinding = ({ focus, rule, severity, title, claim, where }) => ({ focus, rule, severity, ...(typeof title === "string" ? { title } : {}), claim, where });
+
+// The low findings the build's per-cycle reviews left for the safety net, read from what the tap recorded, by the rule the
+// workflow ran (cycleFixSides over the same merge): per cycle of each attempt, the latest round of its light review, every
+// part of it (a subject in pieces). [{ attempt, item, findings }], cycles with none left out.
+export function deferredOfBuild(artifactsDir, stageName = "code-tdd") {
+  const rounds = new Map();
+  for (const key of stageReturns(artifactsDir, stageName).filter(({ role }) => role === LENS_ROLE)) {
+    const item = lensOfPart(key.item ?? "");
+    const at = `${key.attempt} ${item}`;
+    const seen = rounds.get(at);
+    if (seen === undefined || key.round > seen.round) rounds.set(at, { attempt: key.attempt, item, round: key.round, keys: [key.pbKey] });
+    else if (key.round === seen.round) seen.keys.push(key.pbKey);
+  }
+  return [...rounds.values()].flatMap(({ attempt, item, keys }) => {
+    const results = keys.map((pbKey) => readReturn(artifactsDir, pbKey)).filter((result) => Array.isArray(result?.findings));
+    if (results.length === 0) return [];
+    const { survivors } = mergeLensReturns(results.map((result) => ({ lens: { name: "light-review" }, result })), { refute: "none" });
+    const { deferred } = cycleFixSides(survivors);
+    return deferred.length === 0 ? [] : [{ attempt, item, findings: deferred.map(deferredFinding) }];
+  });
+}
 
 // Each coverage round returns the gaps it still sees, so the newest round of the attempt speaks for the stage.
 function coverageGaps(current, returns) {

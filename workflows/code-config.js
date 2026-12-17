@@ -675,15 +675,19 @@ const cutOffItem = (item, n) => `${item ?? 'run'}-again${n}`;
 // The CLI commits and proves the evidence, so the runner only runs the words it is given, each with this call's key, under
 // which pb keeps what it printed. A stage that runs it more than once gives each run its own round, since a key is one
 // return. spawn counts it, for a stage that keeps a count. A call pb did not answer to the end is run again from the first
-// command it did not answer, under its own key, and the stage sees only the last return.
+// command it did not answer, under its own key. result is the last return; whole is pb's record of every command of the
+// call, the ones answered before a cut included, for a step whose commands are read apart (firstAndRest).
 async function runCommands(stage, commands, { tddPhase = null, item = null, round = 1, spawn = pbAgent } = {}) {
   let run = await runOnce(stage, commands, { tddPhase, item, round, spawn });
+  let whole = run.result;
   let left = commands;
   for (let n = 1, at = resumeAt(run.result, left.length); n <= MAX_CUT_OFFS && at !== -1; n += 1, at = resumeAt(run.result, left.length)) {
+    const standing = commands.length - left.length + at;
     left = left.slice(at);
     run = await runOnce(stage, left, { tddPhase, item: cutOffItem(item, n), round, spawn });
+    whole = resumedRecord(whole, standing, run.result);
   }
-  return run;
+  return { ...run, whole };
 }
 
 async function runOnce(stage, commands, { tddPhase, item, round, spawn }) {
@@ -854,6 +858,24 @@ function resumeAt(relay, count) {
   if (ran > 0 && relay.cli_exit_code === STILL_RUNNING_EXIT && STILL_RUNNING_LINE.test(relay.cli_output ?? '')) return Math.min(ran, count) - 1;
   if (ran < count && (ran === 0 || relay.cli_exit_code === 0)) return ran;
   return -1;
+}
+
+// A call run again from a command pb did not answer is still one call to the stage: the commands pb answered before the
+// cut stand (standing: how many), then the last run's record of the rest. earlier: the record so far.
+function resumedRecord(earlier, standing, last) {
+  const kept = pbAnswered(earlier) ? earlier.pb_docs.slice(0, Math.min(standing, pbRan(earlier))) : [];
+  if (kept.length === 0) return last;
+  const docs = pbAnswered(last) ? last.pb_docs.slice(0, pbRan(last)) : [];
+  return { ...last, pb_ran: kept.length + docs.length, pb_docs: [...kept, ...docs] };
+}
+
+// A call of a step's command and the commands that ride with it (a cycle's snapshot after its GREEN checkpoint), read
+// apart: first is the record of the step's command alone, rest the record of the others, or null when pb never got to
+// them. pb answered a later command only when the first exited 0, since the runner stops at the first refusal.
+function firstAndRest(relay) {
+  const ran = pbRan(relay);
+  if (ran <= 1) return { first: relay, rest: null };
+  return { first: { ...relay, cli_exit_code: 0, pb_ran: 1, pb_docs: relay.pb_docs.slice(0, 1) }, rest: { ...relay, pb_ran: ran - 1, pb_docs: relay.pb_docs.slice(1, ran) } };
 }
 
 // ---------- one step ----------
