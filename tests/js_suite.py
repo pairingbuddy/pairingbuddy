@@ -44,6 +44,7 @@ JS_TEST_FILES = [
     "tests/js/code-refactor-scope.test.mjs",
     "tests/js/code-scenarios.test.mjs",
     "tests/js/fix-family.test.mjs",
+    "tests/js/failing-handed.test.mjs",
     "tests/js/fixes-keep-finish-valid.test.mjs",
     "tests/js/final-checks.test.mjs",
     "tests/js/code-tdd.test.mjs",
