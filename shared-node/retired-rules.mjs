@@ -23,8 +23,11 @@ function soloEnvFindings(files) {
   return findingsFor("solo-env", SOLO_ENV_ROOTS, SOLO_ENV, files);
 }
 
+const ASK_USER_QUESTION = "AskUserQuestion";
+const ASK_USER_QUESTION_ROOTS = ["agents/"];
+
 function askUserQuestionFindings(files) {
-  return findingsFor("ask-user-question", ["agents/"], "AskUserQuestion", files);
+  return findingsFor("ask-user-question", ASK_USER_QUESTION_ROOTS, ASK_USER_QUESTION, files);
 }
 
 export function scanRetired(files) {
