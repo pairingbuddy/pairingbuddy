@@ -89,7 +89,8 @@ function soloBuddyPrFindings(files) {
 
 const COMMIT_CHANGES_AGENT_FILE = "agents/commit-changes.md";
 
-const COMMIT_CHANGES_NAME = "commit-changes";
+// The whole name only: a longer name such as pre-commit-changes does not match.
+const COMMIT_CHANGES_NAME = /(?<![\w-])commit-changes(?![\w-])/;
 const COMMIT_CHANGES_REGISTRATION_FILES = [
   "contracts/agent-config.yaml",
   ".claude-plugin/plugin.json",
@@ -102,7 +103,7 @@ function commitChangesAgentFindings(files) {
       findingsAtPath(
         "commit-changes-agent",
         path,
-        (text) => text.includes(COMMIT_CHANGES_NAME),
+        (text) => COMMIT_CHANGES_NAME.test(text),
         files,
       ),
     ),
