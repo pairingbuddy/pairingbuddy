@@ -1,9 +1,3 @@
-repos:
-  - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.14.6
-    hooks:
-      # Run the linter
-      - id: ruff-check
-        args: [--fix]
-      # Run the formatter
-      - id: ruff-format
+# The repo is all Node now: no Python lint or format hooks remain.
+# Kept as a valid, empty config so an installed pre-commit hook still runs.
+repos: []
