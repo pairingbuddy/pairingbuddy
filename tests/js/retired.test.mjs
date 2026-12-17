@@ -395,8 +395,25 @@ test("tracker term in a cli file is reported with its path", async () => {
   );
 });
 
-test("tracker term in hooks workflows and a new skill is reported", () => {
-  assert.fail(NOT_IMPLEMENTED);
+test("tracker term in hooks workflows and a new skill is reported", async () => {
+  const { scanRetired } = await import("../../shared-node/retired-rules.mjs");
+  const files = {
+    "hooks/notify.mjs": 'console.log("Open the Jira board");\n',
+    "workflows/ship.mjs": 'const board = "trello";\n',
+    "skills/shipping-work/SKILL.md": "Move the card in Asana when done.\n",
+    "hooks/clean.mjs": 'console.log("done");\n',
+  };
+
+  const findings = scanRetired(files);
+
+  assert.deepEqual(
+    findings
+      .filter((finding) => finding.rule === "tracker-term")
+      .map((finding) => finding.path)
+      .sort(),
+    ["hooks/notify.mjs", "skills/shipping-work/SKILL.md", "workflows/ship.mjs"],
+    "each hooks, workflows and new skill file that holds a tracker term is reported with its path",
+  );
 });
 
 test("tracker term in an out of scope path is ignored", () => {
