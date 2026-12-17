@@ -123,10 +123,17 @@ function noGpgSignFindings(files) {
   return findingsFor("no-gpg-sign", CLI_ROOTS, NO_GPG_SIGN, files);
 }
 
+const GIT_FORCE = "--force";
+
+function gitForceFindings(files) {
+  return findingsFor("git-force", CLI_ROOTS, GIT_FORCE, files);
+}
+
 export function scanRetired(files) {
   return [
     ...noVerifyFindings(files),
     ...noGpgSignFindings(files),
+    ...gitForceFindings(files),
     ...commitChangesAgentFindings(files),
     ...soloBuddyPrFindings(files),
     ...pythonFenceFindings(files),
