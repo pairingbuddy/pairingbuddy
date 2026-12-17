@@ -38,13 +38,12 @@ env/
 *~
 
 # Testing
-.pytest_cache/
 .coverage
 htmlcov/
 .tox/
 
-# Ruff
-.ruff_cache/
+# uv regenerates this on every run; the repo does not pin it
+uv.lock
 
 # PairingBuddy state files
 .pairingbuddy/
