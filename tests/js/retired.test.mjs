@@ -236,8 +236,20 @@ test("gh pr create elsewhere is not this rule and solo buddy without it passes",
   );
 });
 
-test("commit changes agent file in the file list is reported", () => {
-  assert.fail(NOT_IMPLEMENTED);
+test("commit changes agent file in the file list is reported", async () => {
+  const { scanRetired } = await import("../../shared-node/retired-rules.mjs");
+  const files = {
+    "agents/commit-changes.md": "Commit the staged changes.\n",
+    "agents/write-code.md": "Return findings as JSON.\n",
+  };
+
+  const findings = scanRetired(files);
+
+  assert.deepEqual(
+    findings.filter((finding) => finding.rule === "commit-changes-agent"),
+    [{ rule: "commit-changes-agent", path: "agents/commit-changes.md" }],
+    "the commit-changes agent file is reported with its path, other agents are not",
+  );
 });
 
 test("commit changes entry in the agent config or plugin registration is reported", () => {
