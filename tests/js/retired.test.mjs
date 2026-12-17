@@ -416,8 +416,22 @@ test("tracker term in hooks workflows and a new skill is reported", async () => 
   );
 });
 
-test("tracker term in an out of scope path is ignored", () => {
-  assert.fail(NOT_IMPLEMENTED);
+test("tracker term in an out of scope path is ignored", async () => {
+  const { scanRetired } = await import("../../shared-node/retired-rules.mjs");
+  const files = {
+    "tests/js/ticket.test.mjs": 'const KEY = "JIRA-1";\n',
+    "docs/trackers.md": "We support Jira, Trello and Asana.\n",
+    "agents/planner.md": "Create the Jira issue.\n",
+    "mod/board.tsx": 'const board = "trello";\n',
+  };
+
+  const findings = scanRetired(files);
+
+  assert.deepEqual(
+    findings.filter((finding) => finding.rule === "tracker-term"),
+    [],
+    "tracker terms outside cli, hooks, workflows and skills are not reported",
+  );
 });
 
 test("sources with generic wording pass the portability scan", () => {
