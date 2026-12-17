@@ -56,8 +56,21 @@ function soloModeHeadingFindings(files) {
   );
 }
 
+const PYTHON_FENCE = /^```python/m;
+const ORCHESTRATOR_SKILL_ROOTS = ["skills/coding/", "skills/planning/", "skills/designing-ux/"];
+
+function pythonFenceFindings(files) {
+  return findingsWhere(
+    "python-fence",
+    ORCHESTRATOR_SKILL_ROOTS,
+    (text) => PYTHON_FENCE.test(text),
+    files,
+  );
+}
+
 export function scanRetired(files) {
   return [
+    ...pythonFenceFindings(files),
     ...humanReviewHeadingFindings(files),
     ...soloModeHeadingFindings(files),
     ...askHumanFindings(files),
