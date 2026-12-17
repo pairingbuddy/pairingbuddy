@@ -9,6 +9,7 @@ import { withCrash } from '../shared-node/crash.mjs'
 import { UNIT_STALL_FILE, standingUnitStall, withStall } from '../shared-node/stall.mjs'
 import { readLabel } from '../shared-node/labels.mjs'
 import { boxesUnder, humanTasksLeft } from '../shared-node/plan-text.mjs'
+import { gitDirFrom, mainCheckoutFrom } from '../shared-node/plan-home.mjs'
 import { parsePlan } from '../shared-node/plan.mjs'
 import { openQuestions } from '../shared-node/questions.mjs'
 import { questionCounts } from '../shared-node/needs-you.mjs'
@@ -166,9 +167,39 @@ async function pbBuildOf($: EngineInterface): Promise<string | null> {
   return build
 }
 
-async function readText($: EngineInterface, relative: string): Promise<string | null> {
+// The main checkout of the session's checkout (shared-node/plan-home.mjs): itself, or, in a linked worktree, the one its
+// .git file and the common dir lead to. Null when that does not read. Never throws.
+async function mainCheckout($: EngineInterface, root: string): Promise<string | null> {
+  let dotGit: string
   try {
-    return await $.fs.read(`${await $.session.root()}/${relative}`)
+    dotGit = await $.fs.read(`${root}/.git`)
+  } catch {
+    return null
+  }
+  const gitDir = gitDirFrom({ root, dotGit })
+  if (gitDir === null) return null
+  let commondir: string | null = null
+  try {
+    commondir = await $.fs.read(`${gitDir}/commondir`)
+  } catch {
+    commondir = null
+  }
+  return mainCheckoutFrom({ root, dotGit, commondir })
+}
+
+// A plan's text (path relative to a checkout): the session checkout's own copy, else the main checkout's, since a linked
+// worktree has no copy of a plan git ignores (.pairingbuddy/plans/<id>/). Null when neither reads. Never throws.
+export async function readPlanText($: EngineInterface, path: string): Promise<string | null> {
+  const root = await $.session.root()
+  try {
+    return await $.fs.read(`${root}/${path}`)
+  } catch {
+    // Not here: the main checkout's, below.
+  }
+  const main = await mainCheckout($, root)
+  if (main === null || main === root) return null
+  try {
+    return await $.fs.read(`${main}/${path}`)
   } catch {
     return null
   }
@@ -192,7 +223,7 @@ export async function readParked($: EngineInterface): Promise<ParkedWait[]> {
   }))).filter((entry): entry is Record<string, unknown> & { id: string } => entry !== null)
   // A unit opened from its pull request has no plan of its own: the plan another unit or the open one names is the one.
   const plan = [...entries.map(entry => entry.plan), ((await readJson($, UNIT)) as { plan?: unknown } | undefined)?.plan].find(inRepoPath)
-  const planText = plan === undefined ? null : await readText($, plan)
+  const planText = plan === undefined ? null : await readPlanText($, plan)
   const build = entries.some(entry => entry.kind === 'decision' && typeof entry.pbBuild === 'string') ? await pbBuildOf($) : null
   const waits = await Promise.all(entries.map(async entry => {
     const ledger = await readJson($, `${PARKED_DIR}/${entry.id}/.pairingbuddy/run/task/ledger.json`)
@@ -379,13 +410,10 @@ const inRepo = (path: unknown): path is string => typeof path === 'string' && pa
 async function withHumanLeft($: EngineInterface, unit: Unit | null, file: unknown): Promise<Unit | null> {
   const { plan, unit: name } = (file ?? {}) as { plan?: unknown; unit?: unknown }
   if (!unit || !inRepo(plan) || typeof name !== 'string' || name === '') return unit
-  try {
-    const text = await $.fs.read(`${await $.session.root()}/${plan}`)
-    const left = humanTasksLeft(boxesUnder(text, name))
-    return left.length > 0 ? { ...unit, humanLeft: left } : unit
-  } catch {
-    return unit
-  }
+  const text = await readPlanText($, plan)
+  if (text === null) return unit
+  const left = humanTasksLeft(boxesUnder(text, name))
+  return left.length > 0 ? { ...unit, humanLeft: left } : unit
 }
 
 // The paths run/changed.json lists ({ path, status } entries), or null when it is absent or does not read.
@@ -410,12 +438,8 @@ async function planPathOf($: EngineInterface, ledger: Ledger | null, unitFile: u
 // The plan MD at `path`, parsed, or null when there is no path or the file is missing, empty or unreadable. Never throws.
 async function readPlan($: EngineInterface, path: string | null): Promise<PlanRead | null> {
   if (path === null) return null
-  try {
-    const text = await $.fs.read(`${await $.session.root()}/${path}`)
-    return text.trim() === '' ? null : parsePlan(text)
-  } catch {
-    return null
-  }
+  const text = await readPlanText($, path)
+  return text === null || text.trim() === '' ? null : parsePlan(text)
 }
 
 export type Polled = { parked?: ParkedWait[]; planQuestions?: unknown[]; unfinished?: Unfinished; ledger: Ledger | null; tests: string[]; testsComplete: boolean; now: number | null; unit: Unit | null; changed: string[] | null; plan?: PlanRead | null; planPath?: string | null; since?: string | null; codeRun?: CodeRun | null; prUrl?: string | null; task?: TaskFacts | null; earlierAgents?: number; earlier?: EarlierSpend | null }

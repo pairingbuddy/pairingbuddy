@@ -5,6 +5,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { planFileOf } from "./plan-store.mjs";
 import { readGitConfig } from "./gitconf.mjs";
 import { capHolds, capOf, capReason, capWaitWords, unfinishedCount } from "./unfinished-cap.mjs";
 
@@ -36,7 +37,7 @@ const inRepo = (path) => typeof path === "string" && path !== "" && !path.starts
 function planRead(root, plan) {
   if (!inRepo(plan)) return { units: null, problems: [] };
   try {
-    const { units, problems } = parsePlan(readFileSync(join(root, plan), "utf8"));
+    const { units, problems } = parsePlan(readFileSync(planFileOf(root, plan), "utf8"));
     return problems.length > 0 ? { units: null, problems } : { units, problems: [] };
   } catch (e) {
     return { units: null, problems: [`it does not read: ${e.message}`] };

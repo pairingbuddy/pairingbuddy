@@ -952,16 +952,17 @@ describe("where the plan lives", IN_PARALLEL, () => {
     assertRunKept(repo);
   });
 
-  test("a plan only in the main checkout is named there when pb runs in a linked worktree", () => {
+  // Planned at the repo root, run in a worktree: a plan git does not track has no copy in a linked worktree, so pb reads
+  // the main checkout's, through git's common dir.
+  test("a plan only in the main checkout is read there when pb runs in a linked worktree", () => {
     const repo = makeRepo({ untracked: { [PLAN_PATH]: PLAN_TEXT } });
     const worktree = join(makeDir("pb-plan-wt-"), "unit");
     git(repo.dir, "worktree", "add", "-q", "-b", "unit", worktree);
 
-    const result = spawnSync("node", [CLI, "plan", "next", PLAN_PATH], { cwd: worktree, encoding: "utf8", env: env() });
+    const result = spawnSync("node", [CLI, "plan", "next", PLAN_PATH, "--dry-run"], { cwd: worktree, encoding: "utf8", env: env() });
 
-    assert.equal(result.status, 1, result.stdout);
-    assert.match(result.stderr, /not in this checkout/);
-    assert.match(result.stderr, new RegExp(`main checkout ${repo.dir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(JSON.parse(result.stdout).problems.join("; "), new RegExp(TITLE), "the main checkout's plan was read");
   });
 
   test("pb plan next refuses a tracked plan, writing nothing", () => {
