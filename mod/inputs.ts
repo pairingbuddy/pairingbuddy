@@ -1,6 +1,6 @@
 import type { AgentSpawnInput, EngineInterface } from 'claude-code'
 import { testListOf } from '../shared-node/test-list.mjs'
-import { isStandingScenarios, isStandingTests, newestKeyAmong, scenarioRows } from '../shared-node/standing-scenarios.mjs'
+import { isStandingScenarios, isStandingTests, newestKeyAmong, scenarioRows, scenarioTree } from '../shared-node/standing-scenarios.mjs'
 import { withPermissionAsk } from '../shared-node/permission-wait.mjs'
 import { standingGateOff, withGateOff } from '../shared-node/gate-off.mjs'
 import { ownerProbePid, withStranded } from '../shared-node/stranded.mjs'
@@ -452,18 +452,12 @@ export function fromPolled(polled: PolledState, spawns: Spawn[], calls: Call[] =
 
 export type ScenarioRow = { description: string; tests: string[] }
 
-// The scenarios that stand, by the rule pb gate eval reads them with for the scenarios question, or undefined when they do not read.
-async function readScenarios($: EngineInterface, ledger: Ledger): Promise<ScenarioRow[] | undefined> {
-  const artifact = (await readStandingReturn($, ledger, isStandingScenarios)) as { scenarios?: unknown } | undefined
-  return artifact ? scenarioRows(artifact.scenarios) : undefined
-}
-
 // Where pb keeps each ended run (keepRun in shared-node/unit-files.mjs): reports/runs/<runId>/ with its ledger, its returns
 // and kept.json, which names its unit, when it ended and the pull request a publish opened.
 const KEPT_RUNS = '.pairingbuddy/reports/runs'
 
 // A kept run as the report reads it: its returns stand in for the session's calls, so a review outlives the session.
-export type KeptRun = { ledger: Ledger; unit: string | null; endedAt?: string; prUrl?: string; calls: Call[]; scenarios?: ScenarioRow[] }
+export type KeptRun = { ledger: Ledger; unit: string | null; endedAt?: string; prUrl?: string; calls: Call[]; scenarios?: ScenarioRow[]; scenarioTree?: ScenarioNode[]; testRows?: TestRow[] }
 
 // One kept run, or null when its ledger does not read. A return whose pb_key is not its file's name is left out.
 async function readKeptRun($: EngineInterface, dir: string): Promise<KeptRun | null> {
@@ -478,9 +472,13 @@ async function readKeptRun($: EngineInterface, dir: string): Promise<KeptRun | n
   const returns = await Promise.all(names.filter(name => name.endsWith('.json') && !name.startsWith('.')).map(async name => ({ key: name.slice(0, -'.json'.length), input: await readJson($, `${dir}/artifacts/${name}`) as Record<string, unknown> | undefined })))
   const calls = returns.filter(({ key, input }) => input?.pb_key === key).map(({ input }) => ({ input: input as Record<string, unknown> }))
   const scenariosKey = newestKeyAmong(names, isStandingScenarios(ledger))
-  const scenarios = scenariosKey === null ? undefined : scenarioRows(calls.find(call => call.input.pb_key === scenariosKey)?.input.scenarios)
+  const raw = scenariosKey === null ? undefined : calls.find(call => call.input.pb_key === scenariosKey)?.input.scenarios
+  const scenarios = scenariosKey === null ? undefined : scenarioRows(raw)
+  const tree = scenariosKey === null ? undefined : scenarioTree(raw)
+  const testsKey = newestKeyAmong(names, isStandingTests(ledger))
+  const rows = testsKey === null ? undefined : testRowsOf(calls.find(call => call.input.pb_key === testsKey)?.input)
   const text = (value: unknown) => (typeof value === 'string' && value !== '' ? value : undefined)
-  return { ledger, unit: text(kept?.unit) ?? null, endedAt: text(kept?.endedAt), prUrl: text(kept?.prUrl), calls, scenarios }
+  return { ledger, unit: text(kept?.unit) ?? null, endedAt: text(kept?.endedAt), prUrl: text(kept?.prUrl), calls, scenarios, ...(tree ? { scenarioTree: tree } : {}), ...(rows ? { testRows: rows } : {}) }
 }
 
 // Every run pb kept, in no order. Never throws: a folder that does not list is no runs, and a run that does not read is left out.
@@ -503,8 +501,27 @@ export async function readKeptRuns($: EngineInterface, cache?: Map<string, KeptR
   }
 }
 
-// What the report lists in full where a gate question folds: the standing scenarios and every changed file. Never throws.
-export async function readReportLists($: EngineInterface, ledger: Ledger): Promise<{ scenarios?: ScenarioRow[]; changed: string[] | null }> {
-  const [scenarios, changedFile] = await Promise.all([readScenarios($, ledger), readJson($, CHANGED)])
-  return { scenarios, changed: changedOf(changedFile) }
+// What the report lists in full where a gate question folds: the standing scenarios and every changed file. With them, the
+// scenarios with their ids and the placeholders' test rows, which tie each test to its test case, so the report and the task
+// page group the tests under their scenarios. Never throws.
+export async function readReportLists($: EngineInterface, ledger: Ledger): Promise<{ scenarios?: ScenarioRow[]; scenarioTree?: ScenarioNode[]; testRows?: TestRow[]; changed: string[] | null }> {
+  const [artifact, testsFile, changedFile] = await Promise.all([readStandingReturn($, ledger, isStandingScenarios), readStandingReturn($, ledger, isStandingTests), readJson($, CHANGED)])
+  const raw = (artifact as { scenarios?: unknown } | undefined)?.scenarios
+  const scenarios = artifact ? scenarioRows(raw) : undefined
+  const tree = artifact ? scenarioTree(raw) : undefined
+  const rows = testRowsOf(testsFile)
+  return { scenarios, ...(tree ? { scenarioTree: tree } : {}), ...(rows ? { testRows: rows } : {}), changed: changedOf(changedFile) }
+}
+
+// A test row as the task page and the report read it: the test and the test case and scenario it is for.
+export type TestRow = { test_id: string; test_case_id?: string; scenario_id?: string }
+export type ScenarioNode = { id: string; description: string; cases: { id: string; description: string }[] }
+
+// The test rows a test list holds, or undefined when it holds none.
+function testRowsOf(file: unknown): TestRow[] | undefined {
+  const { tests } = (file ?? {}) as { tests?: unknown }
+  if (!Array.isArray(tests)) return undefined
+  const text = (value: unknown) => (typeof value === 'string' && value !== '' ? value : undefined)
+  const rows = tests.map(row => row as Record<string, unknown>).filter(row => text(row?.test_id)).map(row => ({ test_id: row.test_id as string, ...(text(row.test_case_id) ? { test_case_id: row.test_case_id as string } : {}), ...(text(row.scenario_id) ? { scenario_id: row.scenario_id as string } : {}) }))
+  return rows.length > 0 ? rows : undefined
 }
