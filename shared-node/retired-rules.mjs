@@ -117,9 +117,14 @@ function noVerifyFindings(files) {
   return findingsFor("no-verify", CLI_ROOTS, NO_VERIFY, files);
 }
 
+function noGpgSignFindings(files) {
+  return findingsFor("no-gpg-sign", CLI_ROOTS, "--no-gpg-sign", files);
+}
+
 export function scanRetired(files) {
   return [
     ...noVerifyFindings(files),
+    ...noGpgSignFindings(files),
     ...commitChangesAgentFindings(files),
     ...soloBuddyPrFindings(files),
     ...pythonFenceFindings(files),
