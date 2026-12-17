@@ -9,14 +9,30 @@ import { isVoidedAttempt, returnFileKey } from "./stage-graph.mjs";
 const isFix = ({ role }) => (role === "fix" ? 1 : 0);
 export const standingOrder = (a, b) => b.attempt - a.attempt || isFix(b) - isFix(a) || b.round - a.round;
 
-// The return that stands among the file names that match accepts (standingOrder), or null.
-export function newestKeyAmong(files, match) {
-  const found = files
+// The returns among the file names that match accepts, the one that stands first (standingOrder), each { pbKey, ...key }.
+export function standingKeysAmong(files, match) {
+  return files
     .filter((file) => file.endsWith(".json") && !file.startsWith("."))
     .map((file) => ({ pbKey: file.slice(0, -".json".length), ...returnFileKey(file) }))
     .filter(match)
     .sort(standingOrder);
-  return found[0]?.pbKey ?? null;
+}
+
+// The return that stands among the file names that match accepts (standingOrder), or null.
+export const newestKeyAmong = (files, match) => standingKeysAmong(files, match)[0]?.pbKey ?? null;
+
+// The fixes of this attempt to set aside so the newest version the stage can finish with stands, newest first: walking the
+// versions as they stand (standingKeysAmong), each fix problemOf finds a problem in, up to the first version it finds none
+// in. None when the newest version can finish, or when no version this attempt's fixes sit on top of can: a fix is set
+// aside only for a version before it that would finish.
+export function fixesToSetAside(versions, attempt, problemOf) {
+  const aside = [];
+  for (const version of versions) {
+    if (problemOf(version.pbKey) === null) return aside;
+    if (version.role !== "fix" || version.attempt !== attempt) return [];
+    aside.push(version.pbKey);
+  }
+  return [];
 }
 
 const caseIdsOf = (scenarios) => new Set((Array.isArray(scenarios?.scenarios) ? scenarios.scenarios : []).flatMap((s) => (Array.isArray(s?.test_cases) ? s.test_cases.map((c) => c?.test_case_id) : [])).filter((id) => typeof id === "string"));
