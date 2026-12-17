@@ -77,8 +77,17 @@ function soloBuddyPrFindings(files) {
     .map(([path]) => ({ rule: "solo-buddy-pr", path }));
 }
 
+const COMMIT_CHANGES_AGENT_FILE = "agents/commit-changes.md";
+
+function commitChangesAgentFindings(files) {
+  return Object.keys(files)
+    .filter((path) => path === COMMIT_CHANGES_AGENT_FILE)
+    .map((path) => ({ rule: "commit-changes-agent", path }));
+}
+
 export function scanRetired(files) {
   return [
+    ...commitChangesAgentFindings(files),
     ...soloBuddyPrFindings(files),
     ...pythonFenceFindings(files),
     ...humanReviewHeadingFindings(files),
