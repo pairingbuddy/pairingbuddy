@@ -50,9 +50,10 @@ import { appendFileSync, readFileSync } from "node:fs";
 const argv = process.argv.slice(2);
 appendFileSync(${JSON.stringify(RUNS)}, JSON.stringify(argv) + "\\n");
 const outcomes = JSON.parse(readFileSync(".git/outcomes.json", "utf8"));
-const [selected] = argv;
-console.log("ran " + selected);
-process.exit(Object.hasOwn(outcomes, selected) ? outcomes[selected] : 5);
+// Several selectors are one batch: it fails with the first failing test's code, or 5 when one names nothing.
+const codes = argv.map((selected) => (Object.hasOwn(outcomes, selected) ? outcomes[selected] : 5));
+console.log("ran " + argv.join(" "));
+process.exit(argv.length === 0 ? 5 : codes.find((code) => code !== 0) ?? 0);
 `;
 
 const CONFIG = { source_directory: ".", runners: { fake: { name: "fake", command: "node fake.mjs", test_directory: "tests", file_pattern: "*.mjs", run_args: [], selector_template: ["{test_file}::{test_function}"] } }, default_runner: "fake" };
@@ -171,15 +172,15 @@ describe("pb checkpoint --step refactor", IN_PARALLEL, () => {
     assert.deepEqual(repo.committed(), ["src.mjs", "tests/a.mjs"]);
   });
 
-  test("a fix that breaks a test of the task is refused, with the failed run in the ledger", () => {
+  test("a fix that breaks a test of the task is refused: the red batch runs again test by test, and the failed run is in the ledger", () => {
     const repo = makeRepo({ rows: [row("t1"), row("t2")], perTest: { t1: closed, t2: closed }, outcomes: { "tests/a.mjs::t1": 0, "tests/a.mjs::t2": 1 } });
     const seed = repo.head();
     repo.write("src.mjs", "broken code\n");
     fixed(repo, codeKey("t2"), ["src.mjs"]);
 
-    assertRefused(repo, seed, refactor(repo, codeKey("t2")), /tests failed/);
+    assertRefused(repo, seed, refactor(repo, codeKey("t2")), /test t2 \(t2 in tests\/a\.mjs\) failed with exit code 1/);
 
-    assert.deepEqual(repo.runs(), [["tests/a.mjs::t1"], ["tests/a.mjs::t2"]]);
+    assert.deepEqual(repo.runs(), [["tests/a.mjs::t1", "tests/a.mjs::t2"], ["tests/a.mjs::t1"], ["tests/a.mjs::t2"]]);
     assert.equal(repo.ledger().tests.refactor.passed, false);
     assert.deepEqual(repo.ledger().tests.refactor.runs.map(({ exitCode }) => exitCode), [0, 1]);
     assert.equal(repo.ledger().checkpoints, undefined, "a refused step is no evidence");
@@ -197,14 +198,15 @@ describe("pb checkpoint --step refactor", IN_PARALLEL, () => {
     assert.doesNotMatch(stderr, /test t2 /, "a passing test is not named");
   });
 
-  test("a covered test of the task runs too, and a test still at its placeholder does not", () => {
+  test("the closed tests run as one batch, one process: a covered test of the task runs too, and a test still at its placeholder does not", () => {
     const repo = makeRepo({ rows: [row("t1"), row("t2"), row("t3")], perTest: { t1: closed, t2: coveredRow, t3: { selector: {}, red: { done: true } } }, outcomes: { "tests/a.mjs::t1": 0, "tests/a.mjs::t2": 0, "tests/a.mjs::t3": 1 } });
     repo.write("src.mjs", "cleaner code\n");
     fixed(repo, codeKey(), ["src.mjs"]);
 
     assertPasses(refactor(repo, codeKey()));
 
-    assert.deepEqual(repo.runs(), [["tests/a.mjs::t1"], ["tests/a.mjs::t2"]]);
+    assert.deepEqual(repo.runs(), [["tests/a.mjs::t1", "tests/a.mjs::t2"]]);
+    assert.equal(repo.ledger().tests.refactor.passed, true);
   });
 
   test("a group with no change makes no commit and runs no test", () => {
@@ -321,7 +323,7 @@ describe("pb checkpoint --step refactor with renamed tests", IN_PARALLEL, () => 
 
     assertPasses(refactor(repo, testsKey()));
 
-    assert.deepEqual(repo.runs(), [["tests/a.mjs::bills_61s_as_2"], ["tests/a.mjs::bills_59s_as_1"]]);
+    assert.deepEqual(repo.runs(), [["tests/a.mjs::bills_61s_as_2", "tests/a.mjs::bills_59s_as_1"]]);
     const { perTest } = repo.ledger().tests;
     assert.deepEqual(Object.keys(perTest).sort(), ["t1", "t1-2"]);
     assert.equal(perTest["t1-2"].selector.test_function, "bills_59s_as_1");

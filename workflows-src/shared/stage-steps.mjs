@@ -28,15 +28,19 @@ const cutOffItem = (item, n) => `${item ?? 'run'}-again${n}`;
 // The CLI commits and proves the evidence, so the runner only runs the words it is given, each with this call's key, under
 // which pb keeps what it printed. A stage that runs it more than once gives each run its own round, since a key is one
 // return. spawn counts it, for a stage that keeps a count. A call pb did not answer to the end is run again from the first
-// command it did not answer, under its own key, and the stage sees only the last return.
+// command it did not answer, under its own key. result is the last return; whole is pb's record of every command of the
+// call, the ones answered before a cut included, for a step whose commands are read apart (firstAndRest).
 async function runCommands(stage, commands, { tddPhase = null, item = null, round = 1, spawn = pbAgent } = {}) {
   let run = await runOnce(stage, commands, { tddPhase, item, round, spawn });
+  let whole = run.result;
   let left = commands;
   for (let n = 1, at = resumeAt(run.result, left.length); n <= MAX_CUT_OFFS && at !== -1; n += 1, at = resumeAt(run.result, left.length)) {
+    const standing = commands.length - left.length + at;
     left = left.slice(at);
     run = await runOnce(stage, left, { tddPhase, item: cutOffItem(item, n), round, spawn });
+    whole = resumedRecord(whole, standing, run.result);
   }
-  return run;
+  return { ...run, whole };
 }
 
 async function runOnce(stage, commands, { tddPhase, item, round, spawn }) {

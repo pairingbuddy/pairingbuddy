@@ -724,7 +724,7 @@
       }
     },
     "lenses": {
-      "description": "Lens records by name (the one the publish gate reads is \"safety-net\"). `pb stage finish` on a safety-net stage writes \"safety-net\": the stage, the attempt, the lenses that ran with their models, the counts of surviving, refuted and unrefuted findings, and the names of uncovered lenses. It holds no finding content. May be absent.",
+      "description": "Lens records by name (the one the publish gate reads is \"safety-net\"). `pb stage finish` on a safety-net stage writes \"safety-net\": the stage, the attempt, the lenses that ran with their models, the counts of surviving, refuted and unrefuted findings, and the names of uncovered lenses. It holds no finding content. `pb stage finish` on the build writes \"deferred\": the low findings its cycles left for the safety net. May be absent.",
       "type": "object",
       "properties": {
         "safety-net": {
@@ -766,6 +766,33 @@
               "type": "array",
               "items": {
                 "type": "string"
+              }
+            }
+          }
+        },
+        "deferred": {
+          "description": "The low findings the build's per-cycle reviews left unfixed (a side of a cycle's review whose findings were all low runs no fixer). `pb stage finish` on the build writes it from the cycles' recorded lens returns, every attempt's; the safety net's `pb snapshot` hands it to its review as .pairingbuddy/run/deferred-findings.json, first in the corpus.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["attempt", "item", "findings"],
+            "properties": {
+              "attempt": { "type": "integer", "minimum": 1 },
+              "item": { "type": "string" },
+              "findings": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["focus", "severity", "claim", "where"],
+                  "properties": {
+                    "focus": { "type": "string" },
+                    "rule": { "type": "string" },
+                    "severity": { "type": "string" },
+                    "title": { "type": "string" },
+                    "claim": { "type": "string" },
+                    "where": { "type": "string" }
+                  }
+                }
               }
             }
           }

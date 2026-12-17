@@ -72,13 +72,13 @@ import { clearPause, readPause, writePause } from "../shared-node/pause.mjs";
 import { autoParkInfo, futileOf, runStatus, stageStopOf, statusText, actionFor, readRun, seenRun } from "../shared-node/next-action.mjs";
 import { plainName, stageRun } from "../shared-node/plain-names.mjs";
 import { needsTestSelection, returnFileKey } from "../shared-node/stage-graph.mjs";
-import { LENS_MAP, buildReport, rolledBackCount, closeStage, finishProblems, handoffProblem, unkeepableFixProblem, keptIntakeReturn, lensRecordOf, newestReturn, newestReturnMatching, perTestOf, readReportOf, readReturn, refactorSteps, returnsAt, standingScenariosKey, standingScope, unknownSpend, writeReport } from "../shared-node/stage-run.mjs";
+import { LENS_MAP, buildReport, deferredOfBuild, rolledBackCount, closeStage, finishProblems, handoffProblem, unkeepableFixProblem, keptIntakeReturn, lensRecordOf, newestReturn, newestReturnMatching, perTestOf, readReportOf, readReturn, refactorSteps, returnsAt, standingScenariosKey, standingScope, unknownSpend, writeReport } from "../shared-node/stage-run.mjs";
 import { CYCLE_STEPS, SELECTOR_FIELDS, coveredBy, staleRecord } from "../shared-node/cycle-rules.mjs";
 import { droppedCaseRowIds, familyRows, fixesToSetAside, isStandingScenarios, standingKeysAmong } from "../shared-node/standing-scenarios.mjs";
 import { handedOnProblem, scenariosProblem, spikeDocumentProblem } from "../shared-node/handoffs.mjs";
 import { FAILED_STATUS, REDO_STATUS, safetyNetStages, graphFor, withStageStatus, isStageActive, isStageUnstarted, isVoidedAttempt, loadStages, nextAttempt, runTypeOf, nextStage } from "../shared-node/stages.mjs";
 import { declaredRenames, splitId } from "../shared-node/test-renames.mjs";
-import { ConfigHashChanged, TestRunRefused, acceptancePlans, collectedNoTest, failingRuns, namesTest, ownFilePlan, cycleRun, failedRunsText, wholeRunnerPlan, isTestFileOf, ranNoTest, fullSuitePlans, narrowPlans, timedOutText, hasSelector, lintNote, meetsStep, readTestConfig, selectorAdvice, passBudget, runPlan, runPlans, runRecord, selectedPlans, settledRuns, testDirectoryOf, testPlan, testRows, validatedConfigHash, maxTestSecondsOf } from "../shared-node/test-run.mjs";
+import { ConfigHashChanged, TestRunRefused, acceptancePlans, batchSpeaksForAll, closedCheckGroups, collectedNoTest, failingRuns, namesTest, ownFilePlan, cycleRun, failedRunsText, wholeRunnerPlan, isTestFileOf, ranNoTest, fullSuitePlans, narrowPlans, timedOutText, hasSelector, lintNote, meetsStep, readTestConfig, selectorAdvice, passBudget, runPlan, runPlans, runRecord, selectedPlans, settledRuns, testDirectoryOf, testPlan, testRows, validatedConfigHash, maxTestSecondsOf } from "../shared-node/test-run.mjs";
 import { addedLines, finalCheckRowIds, heavyTestProblem, suiteSpawnProblem } from "../shared-node/final-checks.mjs";
 import { missingLabels, missingLabelText } from "../shared-node/pr-labels.mjs";
 import { addAllowedFolder, allowedFolders, isInside, removeAllowedFolder } from "../shared-node/allowed-folders.mjs";
@@ -2883,11 +2883,8 @@ async function runClosedTests(context, config, rows, key) {
   const { root, path, ledger } = context;
   const closedRows = rows.filter(({ test_id: id }) => isClosedCycle(perTestOf(ledger, id))).flatMap((row) => checkedRowsOf(ledger, row));
   if (closedRows.length === 0) return { failing: [], text: "" };
-  const plans = closedRows.map((row) => testPlan(config, row));
+  const { plans, runs, checkedRows } = await closedRuns(config, closedRows, root);
   const head = headOf(root);
-  const runs = [];
-  const pass = passBudget(plans, root, tolerantRun);
-  for (const [i, run] of (await runPlans(plans, root, tolerantRun, pass)).entries()) runs.push(await judgedAlone(config, closedRows[i], plans[i], run, root, pass));
   const ran = { ...runRecord(plans, runs, ledger.stage), head };
   // A runner pb cannot start says nothing of the step. A closed test that times out does: it runs alone, under what its
   // runner's runs in this pass left of their shared timeout (runPlans), so a hang there is the code's.
@@ -2897,13 +2894,36 @@ async function runClosedTests(context, config, rows, key) {
     stopCheckFailed(context, cannot.map((run) => ({ why: faultOf(run), run })), "the step");
   }
   // A run that passed without running its test proves nothing: it counts as failed, and the refusal says why.
-  const empty = ran.runs.map((run, i) => ranNoTest(plans[i], run, closedRows[i]));
+  // A batch run stands only when it spoke for every test it ran (batchSpeaksForAll), so only a test's own run is judged here.
+  const empty = ran.runs.map((run, i) => (checkedRows[i] === null ? null : ranNoTest(plans[i], run, checkedRows[i])));
   const record = empty.some((why) => why !== null) ? { ...ran, passed: false } : ran;
   updateLedger(path, (current) => ({ ...current, tests: { ...current.tests, [key]: record } }));
-  const none = empty.map((why, i) => (why === null ? null : `test ${closedRows[i].test_id} (${closedRows[i].test_function} in ${closedRows[i].test_file}) ran no test: ${why}`)).filter(Boolean);
-  const failed = closedRows.filter((_, i) => ran.runs[i].exitCode !== 0 || ran.runs[i].timedOut || empty[i] !== null);
+  const none = empty.map((why, i) => (why === null ? null : `test ${checkedRows[i].test_id} (${checkedRows[i].test_function} in ${checkedRows[i].test_file}) ran no test: ${why}`)).filter(Boolean);
+  const failed = checkedRows.filter((row, i) => row !== null && (ran.runs[i].exitCode !== 0 || ran.runs[i].timedOut || empty[i] !== null));
   const failing = [...new Set(failed.map(({ test_id: id }) => id.replace(/~existing\d+$/, "")))];
-  return { failing, text: [failedRunsText(record.runs, closedRows), ...none].filter(Boolean).join("\n\n") };
+  return { failing, text: [failedRunsText(record.runs, checkedRows), ...none].filter(Boolean).join("\n\n") };
+}
+
+// The closed tests' runs, in one pass whose runs of a runner share its limit: each runner that takes a list runs them as
+// one batch (closedCheckGroups), and only a batch that does not speak for every test (batchSpeaksForAll) runs them again
+// one by one, from what the pass left, so its failure is named by the test. Returns plans, runs and checkedRows in step:
+// a batch that stood has no row (null), a test's own run its row.
+async function closedRuns(config, closedRows, root) {
+  const groups = closedCheckGroups(config, closedRows);
+  const pass = passBudget(groups.flatMap(({ batch, plans }) => (batch === null ? plans : [batch])), root, tolerantRun);
+  const checked = [];
+  for (const { batch, plans, rows } of groups) {
+    const batchRun = batch === null ? null : await pass.first(batch);
+    if (batchRun !== null && batchSpeaksForAll(batch, batchRun, rows)) {
+      checked.push({ plan: batch, run: batchRun, row: null });
+      continue;
+    }
+    for (const [i, plan] of plans.entries()) {
+      const run = batchRun === null ? await pass.first(plan) : await pass.again(plan);
+      checked.push({ plan, run: await judgedAlone(config, rows[i], plan, run, root, pass), row: rows[i] });
+    }
+  }
+  return { plans: checked.map(({ plan }) => plan), runs: checked.map(({ run }) => run), checkedRows: checked.map(({ row }) => row) };
 }
 
 
@@ -3384,6 +3404,14 @@ function assertStageActive(ledger, verb) {
 // nothing, so that a runner orphaned by stage fail cannot halt the run. Missing evidence stops it, and stage fail clears that.
 // The build stage first runs every test it closed again (tddRecheck): a failing one opens for its GREEN and the stage
 // does not finish yet, so the workflow builds it and finishes again.
+// The build's finish keeps the low findings its cycles left unfixed (deferredOfBuild), every attempt's, for the safety net.
+function withDeferredOf(name, artifactsDir, ledger) {
+  if (name !== TDD_STAGE) return ledger;
+  const deferred = deferredOfBuild(artifactsDir, name);
+  if (deferred.length === 0 && ledger.lenses?.deferred === undefined) return ledger;
+  return { ...ledger, lenses: { ...ledger.lenses, deferred } };
+}
+
 async function stageFinish(args) {
   assertNoArgs(args, "stage finish");
   const { root, path } = runLedgerPath();
@@ -3432,7 +3460,7 @@ async function stageFinish(args) {
     finished = { stage: name, attempt, agents: report.spend.agents };
     const retype = configRetype(artifactsDir, ledger.stage);
     const handedOn = name === SCENARIOS_STAGE ? scenariosHandedOn(artifactsDir, ledger) : null;
-    const closed = closeStage(ledger, "done", report.spend, { ...(retype === null ? {} : { retypedTo: retype }), ...(handedOn === null ? {} : { handedOn }) });
+    const closed = withDeferredOf(name, artifactsDir, closeStage(ledger, "done", report.spend, { ...(retype === null ? {} : { retypedTo: retype }), ...(handedOn === null ? {} : { handedOn }) }));
     if (retype !== null) return { ...closed, taskType: retype };
     // A task that states its type ran no classifier, whose return the tap would type the run from: intake types it here.
     const stated = name === "intake" ? statedTypeOf(contract, ledger) : null;
@@ -6605,7 +6633,8 @@ function snapshot(args) {
   const tracked = parseTracked(git(trackedFilesArgv()));
   const nearest = nearestFiles(tracked, changed.map((c) => c.path));
   const named = namedFiles(tracked, ledger?.task);
-  const paths = buildCorpus(insideRepo(root, [...inRepoDocs(root), ...conventionPaths(root), "CLAUDE.md", ...named, ...nearest]), (p) => existsSync(join(root, p)));
+  const corpus = buildCorpus(insideRepo(root, [...inRepoDocs(root), ...conventionPaths(root), "CLAUDE.md", ...named, ...nearest]), (p) => existsSync(join(root, p)));
+  const paths = withDeferredFindings(runDir, ledger, cycle, corpus);
   replaceFiles([[join(runDir, SUBJECT_DIFF_FILE), diff], [join(runDir, CHANGED_FILE), jsonText(changed)], [join(runDir, CORPUS_FILE), jsonText({ paths })]]);
   // The task's done conditions as pb judges them, for the review's done-conditions lens: a code run's stage review only.
   if (ledger !== null && cycle === null && !isPublishRun(ledger) && !isRefreshRun(ledger)) writeFileSync(join(runDir, DONE_CONDITIONS_FILE), jsonText({ conditions: doneConditionRows(root, ledger).map(shownRow), ...acceptanceRowsOf(ledger) }));
@@ -6621,6 +6650,21 @@ function snapshot(args) {
   // left tests for cases they no longer hold.
   const current = ledger !== null && isStageActive(ledger) && ledger.stage.name === SAFETY_NET_STAGE ? cutOffTaskTests(root, ledgerPath, ledger) : ledger;
   return { ok: true, taskType, rolledBack: ledger === null ? 0 : rolledBackCount(ledger, ledger.stage.name), cutPresent: current === null ? [] : cutTestRows(root, current), ...suite, ...atStage, ...(older === null ? {} : { olderTests: older }), pieces, paths };
+}
+
+// The low findings the build's cycles left unfixed (ledger lenses.deferred, written at the build's finish) reach the safety
+// net's review as the first file of its corpus, so they are judged at the edge instead of lost. Any other snapshot, or a
+// build that deferred none, leaves the corpus as it is and no such file behind.
+const DEFERRED_FINDINGS_FILE = "deferred-findings.json";
+function withDeferredFindings(runDir, ledger, cycle, corpus) {
+  const deferred = cycle === null && ledger?.stage?.name === SAFETY_NET_STAGE && Array.isArray(ledger.lenses?.deferred) ? ledger.lenses.deferred : [];
+  const file = join(runDir, DEFERRED_FINDINGS_FILE);
+  if (deferred.length === 0) {
+    rmSync(file, { force: true });
+    return corpus;
+  }
+  writeFileSync(file, jsonText({ about: "Low findings the build's per-cycle reviews left for this review instead of fixing them in the cycle. Judge each one that falls in your focus against the change as it stands, and report it as your own finding when it still holds.", deferred }));
+  return [`.pairingbuddy/run/${DEFERRED_FINDINGS_FILE}`, ...corpus];
 }
 
 // The subject in pieces a reviewer reads whole, under run/subject/, replacing the last snapshot's. Returns the pieces' paths

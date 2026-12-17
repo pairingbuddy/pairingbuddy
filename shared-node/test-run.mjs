@@ -500,6 +500,40 @@ export function testPlan(config, row) {
   return planFor(runner, selectorWords(runner, row));
 }
 
+// ---------- the closed tests as one batch ----------
+
+const isFlag = (word) => word.startsWith("-");
+const unique = (words) => [...new Set(words)];
+
+// The words that select every row in one run, or null when the runner cannot be trusted to run them all that way. Only
+// a runner that takes a list (files_form) can: when every word of its selector stands alone (pytest's file::name), the
+// rows' words follow each other; node --test reads its options only before its files, so each name pattern goes first
+// and each file once. A flag that takes the next word (-k name) may keep only its last value, so it runs test by test.
+function batchWords(runner, rows) {
+  if (runner.template === null || runner.filesForm !== "list" || rows.length < 2) return null;
+  const words = rows.flatMap((row) => selectorWords(runner, row));
+  if (!words.some(isFlag)) return unique(words);
+  if (!takesFiles(runner) || !words.filter(isFlag).every((word) => word.includes("="))) return null;
+  return [...unique(words.filter(isFlag)), ...unique(words.filter((word) => !isFlag(word)))];
+}
+
+// The closed tests' runs, one group per runner in the order its first row came: { rows, plans, batch }. plans holds each
+// row's own run, as RED and GREEN run it; batch, when the runner takes a list, runs them all in one process, and the rows'
+// own runs are only the fallback that names which test failed.
+export function closedCheckGroups(config, rows) {
+  return [...runnerRows(rows)].map(([id, own]) => {
+    const runner = checkedRunner(config, id);
+    const words = batchWords(runner, own);
+    return { rows: own, plans: own.map((row) => testPlan(config, row)), batch: words === null ? null : planFor(runner, words) };
+  });
+}
+
+// Whether a batch run speaks for every row it selected: it started, passed within its limit, and ran each test (node
+// --test passes a pattern that matched nothing; a runner can pass saying it ran no test). Anything else runs the rows one
+// by one, so a failure is named by its test and a batch never passes a test it did not run.
+export const batchSpeaksForAll = (plan, run, rows) =>
+  typeof run.cannotRun !== "string" && run.exitCode === 0 && run.timedOut !== true && rows.every((row) => ranNoTest(plan, run, row) === null);
+
 // ---------- running ----------
 
 // Keeps only the end of the output, since that is where a test runner reports, and the memory this takes is bounded.

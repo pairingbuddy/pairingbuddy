@@ -49,6 +49,8 @@ JS_TEST_FILES = [
     "tests/js/code-tdd.test.mjs",
     "tests/js/code-tdd-coverage.test.mjs",
     "tests/js/code-tdd-refactor.test.mjs",
+    "tests/js/closed-batch.test.mjs",
+    "tests/js/deferred-findings.test.mjs",
     "tests/js/code-tdd-real-cli.test.mjs",
     "tests/js/red-build-recovery.test.mjs",
     "tests/js/red-suite-mend.test.mjs",

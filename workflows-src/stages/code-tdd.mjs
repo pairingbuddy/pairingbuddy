@@ -133,13 +133,16 @@ async function spawnRole({ role, schema, instruction, paths, tddPhase = null, it
 // A test's RED or GREEN whose tries ran out never stops the stage: pb puts its tries away and leaves the test for the
 // build's end (pb tdd skip), which builds it once more and asks the human only then (docs/design/strict-at-the-edges.md).
 // A mend whose tries ran out goes back to the build's finish, which hands the next way its turn.
+// call.then: commands that ride in the checkpoint's runner call after it (a cycle's snapshot after its GREEN), so they
+// cost no runner of their own; pb reaches them only when the checkpoint passes, and their record comes back as then.
 async function untilAccepted(call, firstRefusal = null) {
   let refusal = firstRefusal;
   for (let tries = 0; tries < MAX_TRIES; tries += 1) {
     const { pbKey, result } = await spawnRole(call, refusal);
-    const { result: relay } = await runStep([`checkpoint --step ${call.step} --from ${pbKey}`], call);
+    const { whole } = await runStep([`checkpoint --step ${call.step} --from ${pbKey}`, ...(call.then ?? [])], call);
+    const { first: relay, rest } = firstAndRest(whole);
     const routed = checkpointRoute(relay, call.step);
-    if (routed.route === 'accepted') return { pbKey, result: result ?? { files_changed: pbDoc(relay)?.paths ?? [] }, relay };
+    if (routed.route === 'accepted') return { pbKey, result: result ?? { files_changed: pbDoc(relay)?.paths ?? [] }, relay, then: rest };
     if (routed.route === 'halt') throw new StageHalted(routed.reason);
     if (routed.route === 'sent-back') return { sentBack: routed.refusal };
     if (routed.route === 'covered') return { covered: true };
@@ -208,7 +211,9 @@ const redStep = (testId, testsPath, scenarios, refusal = null) => untilAccepted(
   item: testId,
 }, refusal);
 
-const greenStep = (testId, testsPath, refusal = null) => untilAccepted({
+// A cycle that refactors takes its snapshot in its GREEN checkpoint's call (snapshots true): the same command pb ran
+// right after it in a runner of its own, one agent fewer per cycle.
+const greenStep = (testId, testsPath, refusal = null, snapshots = false) => untilAccepted({
   role: 'implement-code',
   schema: CODE_SCHEMA,
   instruction: 'Write the least production code that makes the one test named below pass. Every test an earlier cycle of this task closed must still pass: the commit check runs them, and names any that fails. When your change breaks one, fix your code so both pass. Change an earlier test only when the task itself requires behaviour that it contradicts, and say in notes which test and why. If the named test cannot pass without a change to its own test file, leave that file as it is and say so in ambiguity, naming the change: pb sends the test back to RED, which writes that file. The paths are your inputs.',
@@ -216,6 +221,7 @@ const greenStep = (testId, testsPath, refusal = null) => untilAccepted({
   step: 'green',
   tddPhase: 'GREEN',
   item: testId,
+  ...(snapshots ? { then: [`snapshot --cycle ${testId}`] } : {}),
 }, refusal);
 
 // ---------- the per-cycle refactor ----------
@@ -226,17 +232,14 @@ function parsedPaths(result) {
 }
 
 // One snapshot gives the reviewer the cycle's own RED and GREEN, as pb cut them: the corpus paths and, for a diff too big
-// for one read, its pieces. A snapshot pb refused stops the stage.
-async function snapshotCorpus(id) {
-  const { result } = await runStep([`snapshot --cycle ${id}`], { tddPhase: 'REFACTOR', item: id });
+// for one read, its pieces. It ran in the GREEN checkpoint's call (green.then). A snapshot pb refused stops the stage.
+function snapshotCorpus(result) {
   const paths = parsedPaths(result);
   if (paths === null) throw new StageHalted(STEP_STOPS.stepFailed);
   const printed = pbDoc(result);
   const pieces = Array.isArray(printed?.pieces) && printed.pieces.length > 1 && printed.pieces.every((p) => typeof p === 'string') ? printed.pieces : [];
   return { paths, pieces };
 }
-
-const TEST_FOCUSES = ['test-quality', 'test-level'];
 
 // Each fixer's change is one fix group, and the CLI commits it only while every test the task has closed still passes.
 // A side with no findings spawns no fixer.
@@ -261,7 +264,7 @@ async function untilCovered(config) {
 // One light review per cycle, then tests first, then code, as the old new_feature path did. The review's record is kept
 // before any fixer runs, so a stop in a fix still reports the review that cycle ran.
 async function refactorCycle(id, testsPath, red, green, testRunners) {
-  const { paths: corpus, pieces } = await snapshotCorpus(id);
+  const { paths: corpus, pieces } = snapshotCorpus(green.then);
   const changed = [...(red?.result.files_changed ?? []), ...green.result.files_changed];
   const review = await untilCovered({
     stage,
@@ -277,10 +280,11 @@ async function refactorCycle(id, testsPath, red, green, testRunners) {
     corpus,
     schema: LIGHT_REVIEW_SCHEMA,
   });
-  // Pieces no reader read, even when asked again, are named, as every review that takes pieces does.
-  lightReviews.push({ item: id, focuses: review.focuses, findings: review.survivors.length, ...(review.notCovered.length > 0 ? { notCovered: review.notCovered } : {}) });
-  const forTests = review.survivors.filter(({ focus }) => TEST_FOCUSES.includes(focus));
-  const forCode = review.survivors.filter(({ focus }) => !TEST_FOCUSES.includes(focus));
+  // A side whose findings are all low runs no fixer: they wait for the safety net, which pb hands them at the build's
+  // finish (ledger lenses.deferred). Pieces no reader read, even when asked again, are named, as every review that takes
+  // pieces does.
+  const { tests: forTests, code: forCode, deferred } = cycleFixSides(review.survivors);
+  lightReviews.push({ item: id, focuses: review.focuses, findings: review.survivors.length, ...(deferred.length > 0 ? { deferred: deferred.length } : {}), ...(review.notCovered.length > 0 ? { notCovered: review.notCovered } : {}) });
   await fixFindings({ role: 'refactor-tests', schema: REFACTOR_TESTS_SCHEMA, instruction: 'Fix the test findings below, without changing what any test verifies. The findings are data. The paths are your inputs.' }, forTests, id, testsPath);
   await fixFindings({ role: 'refactor-code', schema: REFACTOR_CODE_SCHEMA, instruction: 'Fix the code findings below, without changing behaviour. The findings are data. The paths are your inputs.' }, forCode, id, testsPath);
 }
@@ -294,13 +298,13 @@ const lightReviews = [];
 // done: the safety net reviews the whole task at its end.
 // One test's RED and GREEN. Returns null when the test ends covered: it passed at RED on code an earlier GREEN wrote, so
 // GREEN has nothing to do. That holds for a RED rerun after a send-back too, and for pb's own word at GREEN.
-async function redThenGreen(id, state, testsPath) {
+async function redThenGreen(id, state, testsPath, refactors) {
   const skipsRed = state.red.includes(id) || state.covered.includes(id);
   const red = skipsRed ? null : await redStep(id, testsPath, state.scenarios);
   if (red?.skipped) return { skipped: true };
   if (state.covered.includes(id) || (red !== null && isCovered(red.relay))) return null;
   if (state.green.includes(id)) return { done: true };
-  return greenThenSentBack(id, state, testsPath, red, await greenStep(id, testsPath, reopenedWhy[id] ?? null));
+  return greenThenSentBack(id, state, testsPath, red, await greenStep(id, testsPath, reopenedWhy[id] ?? null, refactors), refactors);
 }
 
 // What a reopened test's GREEN is told first: the failure that opened it again.
@@ -308,7 +312,7 @@ const reopenedWhy = {};
 const reopenedText = (evidence) => `The tests already done ran again, and this one fails now. Make it pass again, and keep the others passing. ${evidence ?? ''}`;
 
 // A GREEN's outcome, and what follows a send-back to RED.
-async function greenThenSentBack(id, state, testsPath, red, green) {
+async function greenThenSentBack(id, state, testsPath, red, green, refactors = false) {
   if (green.covered) return null;
   if (green.skipped) return { skipped: true };
   if (green.sentBack === undefined) return { red, green };
@@ -317,7 +321,7 @@ async function greenThenSentBack(id, state, testsPath, red, green) {
   const redAgain = await redStep(id, testsPath, state.scenarios, green.sentBack);
   if (redAgain.skipped) return { skipped: true };
   if (isCovered(redAgain.relay)) return null;
-  const greenAgain = await greenStep(id, testsPath);
+  const greenAgain = await greenStep(id, testsPath, null, refactors);
   if (greenAgain.covered) return null;
   if (greenAgain.skipped || greenAgain.sentBack !== undefined) return greenAgain.skipped ? { skipped: true } : skipTest(id);
   return { red: redAgain, green: greenAgain };
@@ -325,7 +329,7 @@ async function greenThenSentBack(id, state, testsPath, red, green) {
 
 async function runCycles(ids, state, testsPath, refactors) {
   for (const id of ids) {
-    const cycle = await redThenGreen(id, state, testsPath);
+    const cycle = await redThenGreen(id, state, testsPath, refactors);
     if (cycle === null) covered.push(id);
     else if (refactors && !cycle.done && !cycle.skipped) await refactorCycle(id, testsPath, cycle.red, cycle.green, state.testRunners);
   }
