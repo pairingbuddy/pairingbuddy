@@ -65,7 +65,7 @@ import { carriedTests, closedTestsPutBack, isClosedCycle, recheckRoutes } from "
 import { LOOP_FILE, noteTold } from "../shared-node/auto-loop.mjs";
 import { conflictRunStep, pausedOver, retryLater, retryOnNewBuild, takeBaseHold, takeInStep, takeInWay } from "../shared-node/auto-route.mjs";
 import { clearPause, readPause, writePause } from "../shared-node/pause.mjs";
-import { autoParkInfo, runStatus, statusText, actionFor, readRun, seenRun } from "../shared-node/next-action.mjs";
+import { autoParkInfo, futileOf, runStatus, stageStopOf, statusText, actionFor, readRun, seenRun } from "../shared-node/next-action.mjs";
 import { plainName, stageRun } from "../shared-node/plain-names.mjs";
 import { needsTestSelection, returnFileKey } from "../shared-node/stage-graph.mjs";
 import { LENS_MAP, buildReport, rolledBackCount, closeStage, finishProblems, handoffProblem, unkeepableFixProblem, keptIntakeReturn, lensRecordOf, newestReturn, newestReturnMatching, perTestOf, readReportOf, readReturn, refactorSteps, returnsAt, standingScenariosKey, standingScope, unknownSpend, writeReport } from "../shared-node/stage-run.mjs";
@@ -174,6 +174,39 @@ export const USAGE = {
   "task end": "pb task end",
   publish: "pb publish",
 };
+
+// What a verb that ends, moves, clears or rewrites work does to it, printed under its usage by pb <verb> --help, so a
+// session can tell before it runs one what happens to an unfinished task, its commits and its tree (live, 2026-12-17: pb
+// run end's help did not say, so a session could not use it). Every other verb is a routine one (ROUTINE_VERBS).
+export const EFFECTS = {
+  "run end": "Ends the open run with no task record: the task is not done, so its box in the plan stays unticked and pb plan next names it again, for a fresh run from its first stage. Its commits stay on the branch and join the unit's; what it left uncommitted is put away under a rollback ref (named in the output); its records are kept under .pairingbuddy/reports/runs. Refused while a stage runs or the run is stopped.",
+  "run retask": "Sets the open code run's task to the unit's pb-named step (a Mend). While only intake and G:type judged the old task they are set aside and the run starts again at intake; past that it is refused, and pb run end is the way out. Commits and the tree are not touched.",
+  "unit park": "Sets the open unit aside under .pairingbuddy/parked/: its run moves there and its branch stays where it is; nothing is pushed. What the run left uncommitted is put away under a rollback ref; the human's own changes refuse it. Parks a unit waiting on the human, between tasks, or stopped with no stage running (its stop is kept for the human's ask); refused while a stage runs. pb unit switch takes it up again.",
+  "unit switch": "Takes a parked unit up again: the open unit, if any, is parked first, and the parked unit's run comes back with its branch checked out. Once the human said go on, or pb changed since it stopped, its stop is cleared and its stage runs again, keeping every test done. Refused on a dirty tree.",
+  "unit rebase": "Takes the moved base into the unit's branch now: by a merge once the branch was pushed, holds a merge or has commits of its own, so no pushed or recorded commit is rewritten; else by a rebase. Conflicts stay marked for the Mend. Refused on a dirty tree, off the unit's branch, or while the take-in is held.",
+  "stage fail": "Clears the run's stop, crash or dead stage and closes the active stage as failed, so it runs again at its next attempt, keeping every test already done. Commits stay; the tree is left as it is, and the next attempt's start puts away what the run left uncommitted. Refused on the human's own stop.",
+  "stage release": "Frees a stage start the gate marked but no workflow took up: the stage stays active at its attempt and restarts there. Nothing else changes.",
+  "stage back": "Sends the run back to rerun the stage upstream once: this stage's attempt is void, the upstream stage runs again past its last attempt, and its gate comes due again (a Mend route's red suite goes back to intake as a bug fix). Commits stay. A second time is a stop.",
+  rollback: "Undoes the fix with that key: a committed fix is taken off the branch, an uncommitted one's changes are put away; either way they are kept under a rollback ref, a note on what went wrong goes to the next fixer, and it counts against the stage's cap of fix attempts.",
+  "tdd skip": "Leaves a test whose RED or GREEN ran out of tries for the build's end: its tries' changes are put away under a rollback ref, its last refusal is kept as advice, and the build goes on to its next test.",
+  "task end": "Ends the open run as done: appends the task's record to the unit, ticks the task's box in the plan and removes the run's task folder; commits stay on the branch. Every refusal comes first, so a refused call changes nothing.",
+  publish: "Pushes the approved commit, opens or adopts the pull request, writes the plan's PR line, deletes the refs under the unit's own prefix (its rollback refs) and closes the unit. Only what G:publish approved goes out; the branch stays.",
+  "human abandon": "Leaves the unit: everything under .pairingbuddy/run/ goes (the unit's record and its open run). Commits, the branch and the working tree are not touched.",
+  "human cut-test": "Takes the named tests off the code run's list, evidence and all; each cut keeps its reason and evidence and becomes a final check a person still runs, listed in the report.",
+  "human take-base": "Merges the open unit's moved base in now; a merge rewrites no recorded commit. Conflicts stay marked and recorded for the Mend. Refused while a stage runs or on a dirty tree.",
+  "human adopt": "Makes this session the open run's owner; nothing else changes. --force takes it from an owner seen recently.",
+  "human pause": "The running stage finishes, then no new stage starts until pb human resume. Nothing is cleared or undone: the run stays as it is.",
+};
+
+// The verbs that end, move, clear or rewrite no work: they read, record or step the run on (tests/js/pb-help.test.mjs: every
+// verb is in EFFECTS or here, once).
+export const ROUTINE_VERBS = [
+  "snapshot", "unit open", "unit fix", "unit status", "git doctor", "human watch", "human resume", "pr lint", "run open", "pr refresh", "gate eval",
+  "human approve", "human parked", "human reopen", "human approve-config", "human accept", "human answer", "human config", "human leak", "human task",
+  "human allow-folder", "test", "checkpoint", "plan next", "question settle", "question add", "config propose", "checks", "final-check", "guidance record",
+  "stage finish", "stage stop", "tdd state", "tdd carry", "tdd recheck", "refactor state", "spike state", "spike write", "spike setup", "stage report",
+  "artifact check", "status",
+];
 
 const usageLine = (verb) => `usage: ${USAGE[verb]}`;
 const usageError = (verb) => new UsageError(usageLine(verb));
@@ -3805,8 +3838,8 @@ function assertNotHumanStop(ledger, root) {
 // With no attempt to fail, only the stop goes, whatever state the stage is in, so a stop always has a way out.
 function withStopCleared(ledger) {
   const { name } = ledger.stage;
-  const clearedStop = ledger.stop.reason;
-  return { ...ledger, stop: null, stages: ledger.stages.map((entry) => (entry.name === name ? { ...entry, clearedStop } : entry)) };
+  const { reason: clearedStop, code: clearedCode } = ledger.stop;
+  return { ...ledger, stop: null, stages: ledger.stages.map((entry) => (entry.name === name ? { ...entry, clearedStop, clearedCode } : entry)) };
 }
 
 // Closes the active stage as failed, clears any stop unless keepStop, and says which attempt failed and what the next one is.
@@ -3814,7 +3847,8 @@ function failActiveStage(root, ledger, { keepStop = false } = {}) {
   const { name, attempt } = ledger.stage;
   assertStageActive(ledger, "fail");
   const clearedStop = keepStop ? null : (ledger.stop?.reason ?? null);
-  const closed = closeStage(ledger, FAILED_STATUS, unknownSpend(returnsAt(artifactsDirOf(root), ledger.stage).length), clearedStop === null ? {} : { clearedStop });
+  // The cleared stop's code stays on the stage's record, so a rerun on the same inputs is known futile (next-action.mjs futileOf).
+  const closed = closeStage(ledger, FAILED_STATUS, unknownSpend(returnsAt(artifactsDirOf(root), ledger.stage).length), clearedStop === null ? {} : { clearedStop, clearedCode: ledger.stop.code });
   return { ledger: keepStop ? closed : { ...closed, stop: null }, failed: { stage: name, attempt, nextAttempt: nextAttempt(closed, name), clearedStop } };
 }
 
@@ -5867,8 +5901,13 @@ function parkOpenUnit(root) {
   // set aside as a decision, as pb status --action said.
   const info = ledger !== null && isAutoRun(ledger) ? autoParkInfo(PLUGIN_ROOT, root) : null;
   const forced = info?.forced ?? null;
-  const active = parkingFacts(root, ledger, forced)?.active;
-  if (active?.busy) throw new Refusal("a task is running in the unit, so nothing was parked: a unit is parked only while it waits on the human, or between tasks");
+  const facts = parkingFacts(root, ledger, forced)?.active;
+  // A run that stopped with no stage running (its stop cleared by pb stage fail, or its stage's workflow gone) waits on
+  // nothing that runs: it is parked as a decision held for the human, with its stop recorded for the ask (live,
+  // 2026-12-17: a futile run could not be parked, and a third attempt was spent only to reach a stop pb would park).
+  const stopped = facts?.busy && ledger !== null ? stoppedRun(root, ledger) : null;
+  if (facts?.busy && stopped === null) throw new Refusal("a stage is running in the unit, or its run goes on to its next stage, so nothing was parked: a unit is parked while it waits on the human, between tasks, or once its run stopped with no stage running");
+  const active = stopped === null ? facts : { ...facts, busy: false, waiting: true, kind: "decision", why: stopped.why };
   // What the run itself left uncommitted (a stopped step's half-done edit) is put away under a rollback ref, as an attempt's
   // start does; the human's own changes (tree.at) are never touched, and refuse below.
   const { left: leftovers } = withCurrentOutputsCommitted(root, runLeftovers(root, ledger));
@@ -5885,10 +5924,14 @@ function parkOpenUnit(root) {
   if (kind === "decision") record.question = ledger.needsHuman?.question ?? null;
   // A hold the ledger does not show (a crash, a stop past its reruns, a refusal, a loop) keeps the unit waiting until the
   // human says go on, so it is not taken up again at once.
-  if (forced !== null && kind === "decision") record.held = true;
+  if ((forced !== null || stopped !== null) && kind === "decision") record.held = true;
+  if (stopped?.record && ledger.stop === null) record.stopRecord = stopped.record;
+  // pb's own refusal with nothing that feeds the stage changed: the ask offers no Go on, and pb does not retry it on its own.
+  const futile = kind === "decision" && ledger !== null ? futileOf(ledger, root) : { futile: false };
+  if (futile.futile) record.futile = { code: stageStopOf(ledger).code, why: futile.why };
   // pb's own failure is tried again on its own later (shared-node/auto-route.mjs retryLater): the entry says so, with how many
   // times it was tried again already and what went wrong, for the note the next try gets.
-  if (info?.selfFault === true && kind === "decision") Object.assign(record, { selfFault: true, autoRetries: ledger.autoRetries ?? 0, failure: info.why });
+  if (info?.selfFault === true && kind === "decision" && !futile.futile) Object.assign(record,{ selfFault: true, autoRetries: ledger.autoRetries ?? 0, failure: info.why });
   // A unit whose last task ended on a green suite, with nothing after it, is finished code: its dependants go on, stacked on it.
   if (kind === "decision" && greenAtLastTask(root, unit, ledger)) record.green = true;
   // The pb build it stopped on: once pb changes, the unit is taken up once more on the new build before the human is asked.
@@ -5900,6 +5943,17 @@ function parkOpenUnit(root) {
   const id = parkRun(root, record);
   const waiting = parkedEntries(root).length;
   return { ok: true, parked: id, kind, parkedUnits: waiting, ...(putAway === null ? {} : { putAway: { paths: leftovers, ref: putAway.ref } }), next: `Run ${pbCommand("status --action")} and go on: nothing was pushed, and the human answers the unit from /pb-questions` };
+}
+
+// A code run that stopped with no stage running: { why, record } (record: the stop it answers to, or null), else null. A stage
+// whose workflow is alive, or a run that only goes on to its next stage, is not stopped.
+function stoppedRun(root, ledger) {
+  if (isPublishRun(ledger) || isRefreshRun(ledger)) return null;
+  const dead = isStageActive(ledger) && stageDead(ledger, root);
+  if (isStageActive(ledger) && ledger.stop === null && !dead) return null;
+  const answers = stageStopOf(ledger);
+  if (answers !== null) return { why: `its run stopped: ${answers.why ?? answers.reason}`, record: answers };
+  return dead ? { why: `the workflow of ${plainName(ledger.stage.name) ?? ledger.stage.name} ended without finishing or stopping`, record: null } : null;
 }
 
 // pb unit switch <id>: the open unit, if one is open, is set aside, and the parked unit comes back with its branch checked out.
@@ -7031,7 +7085,7 @@ function helpFor(argv) {
   if (!isHelpLine(argv)) return null;
   if (argv.length === 1) return helpList(Object.keys(VERBS));
   const name = matchVerb(argv);
-  if (name !== undefined) return usageLine(name);
+  if (name !== undefined) return Object.hasOwn(EFFECTS, name) ? `${usageLine(name)}\n${EFFECTS[name]}` : usageLine(name);
   const verbs = Object.keys(VERBS).filter((verb) => verb.split(" ")[0] === argv[0]);
   return verbs.length > 0 ? helpList(verbs) : null;
 }

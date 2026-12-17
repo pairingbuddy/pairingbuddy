@@ -210,7 +210,9 @@ export function validateLedger(ledger) {
         checkObject(ledger.stage, "stage", {
           name: [isString, "a string"], status: [isString, "a string"], runId: [isNullableString, "a string or null"], attempt: [isCount, "a non-negative integer"],
           startedAt: [isNullableTimestamp, "an ISO 8601 timestamp or null"], transcriptDir: [isNullableString, "a string or null"], scriptHash: [isNullableString, "a string or null"],
-        }, errors, { optional: ["startedAt", "transcriptDir", "scriptHash"] });
+          // What fed the stage at its start (shared-node/stage-inputs.mjs): fingerprints, null for a part that did not read.
+          inputs: [(x) => isObject(x) && Object.values(x).every(isNullableString), "an object of fingerprint strings or nulls"],
+        }, errors, { optional: ["startedAt", "transcriptDir", "scriptHash", "inputs"] });
         break;
       case "stages":
         if (Array.isArray(ledger.stages)) {

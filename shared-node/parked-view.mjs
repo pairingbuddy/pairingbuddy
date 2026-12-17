@@ -106,7 +106,9 @@ function waitOf(entry, ledger, context) {
     const options = (ledger.needsHuman.question?.options ?? []).map(({ label }) => label).filter((label) => typeof label === "string");
     return { ...base, what: `it waits for you at ${ledger.needsHuman.gate}`, ask: parkedQuestionText(`"${base.unit}" waits for you at ${ledger.needsHuman.gate}: ${oneLine(ledger.needsHuman.reason)}. ${oneLine(ledger.needsHuman.question?.question)}`, entry, ledger.needsHuman.gate), options, typed: typedAt(ledger.needsHuman) };
   }
-  if (entry?.kind === "decision" && ledger?.stop && entry.goOn !== true) return { ...base, what: "its run stopped", ...stopAsk(base, entry, ledger.stop, context) };
+  // The run's stop, or the one pb unit park recorded for a run parked once its stop was cleared (a stage failed, no rerun).
+  const stopped = ledger?.stop ?? entry?.stopRecord;
+  if (entry?.kind === "decision" && stopped && entry.goOn !== true) return { ...base, what: "its run stopped", ...stopAsk(base, entry, stopped, context) };
   // A hold pb set with no stop and no question in the run: a line only the human types, else a loop, a crash, a refusal.
   if (entry?.kind === "decision" && (entry.held === true || entry.selfFault === true) && entry.goOn !== true) {
     if (heldOnLine(entry, ledger, context.refusal)) return { ...base, what: "it waits on a line only you type", ...lineAsk(base, entry, context.refusal) };
@@ -135,7 +137,8 @@ function stopAsk(base, entry, stop, { build }) {
   const typed = { label: "Type what should change", typed: true, does: `pb clears the stop and runs "${stage}" again with your words as its guidance, keeping every test that passes`, recommended: !goOn.recommended, why: goOn.recommended ? undefined : goOn.why };
   const choices = [...(goOn.helps ? [{ label: GO_ON_CHOICE, does: `pb clears the stop and runs "${stage}" again at the next task boundary, keeping every test that passes`, recommended: goOn.recommended, why: goOn.why }] : []), typed];
   const lead = `"${base.unit}" stopped at ${oneLine(stop.why ?? stop.reason ?? "its run")}.`;
-  const asked = composeAsk({ lead, evidence: { ...evidence, tried: joined(evidence.tried, retriesText(entry)) }, choices, more: "Full runs: /pb-report." });
+  const futile = entry?.futile?.why ? `pb did not run it again: ${oneLine(entry.futile.why)}` : "";
+  const asked = composeAsk({ lead, evidence: { ...evidence, tried: joined(evidence.tried, futile, retriesText(entry)) }, choices, more: "Full runs: /pb-report." });
   return { ...asked, typed: { word: typedWord(null), does: typed.does } };
 }
 

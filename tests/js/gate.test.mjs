@@ -9,6 +9,7 @@ import { readLedger, writeLedger } from "../../shared-node/ledger.mjs";
 import { BOOT, ROOT, assertAllowed, assertDenied, fixture, runGate } from "./gate-harness.mjs";
 import { BUNDLE, BUNDLE_PATH, CONFIG, EXPIRED, GOOD_ARGS, SAFETY_NET, activeStage, makeLedger, makeRepo, stageCall, stageNamed, unstartedStage, withPlugin, withRepo, workflowCall, workflowName } from "./workflow-fixture.mjs";
 import { graphFor, loadStages, pipelineAgents, START_LEASE_SECONDS, validateStages } from "../../shared-node/stages.mjs";
+import { INPUT_PARTS } from "../../shared-node/futile-rerun.mjs";
 
 const GATE = join(ROOT, "hooks", "gate.mjs");
 
@@ -65,8 +66,10 @@ function agentCall(cwd, subagentType) {
 
 // The stage the gate marked, with startedAt stamped at or after `since`.
 function assertMarkedActive(stage, name, attempt, since) {
-  const { startedAt, scriptHash, ...rest } = stage;
+  const { startedAt, scriptHash, inputs, ...rest } = stage;
   assert.deepEqual(rest, { name, status: "active", runId: null, attempt });
+  assert.deepEqual(Object.keys(inputs).sort(), [...INPUT_PARTS].sort(), "the start records what feeds the stage, for the futile-rerun rule");
+  assert.match(inputs.task, /^[0-9a-f]{64}$/, "the task text the stage started on");
   assert.match(scriptHash, /^[0-9a-f]{64}$/, "scriptHash is the sha256 of the bundle");
   assert.equal(new Date(Date.parse(startedAt)).toISOString(), startedAt, "startedAt is an ISO timestamp");
   assert.ok(Date.parse(startedAt) >= since && Date.parse(startedAt) <= Date.now(), `startedAt ${startedAt} is the time of this start`);
