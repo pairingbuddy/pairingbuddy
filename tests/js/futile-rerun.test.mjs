@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { goOnHelps } from "../../shared-node/ask-evidence.mjs";
-import { AUTO_CLEARS, autoDecide, isSelfFault, retryOnNewBuild } from "../../shared-node/auto-route.mjs";
+import { STAGE_TRIES, autoDecide, isSelfFault, retryOnNewBuild } from "../../shared-node/auto-route.mjs";
 import { INPUT_PARTS, PB_REFUSALS, futileRerun } from "../../shared-node/futile-rerun.mjs";
 import { parkedWait } from "../../shared-node/parked-view.mjs";
 import { STOP_CODES } from "../../shared-node/stop-codes.mjs";
@@ -56,7 +56,7 @@ test("under auto a futile stop is never rerun, even with every rerun left: it is
 
   assert.deepEqual(decided, { do: "park", futile: true });
   assert.deepEqual(autoDecide({ hold: { ...futileHold, futile: false }, clears: 0 }), { do: "retry" }, "the same stop with a changed input is rerun");
-  assert.ok(AUTO_CLEARS > 1);
+  assert.ok(STAGE_TRIES > 1);
 });
 
 test("a futile stop is not pb's own failure to retry later on its own: only a new pb build takes it up again", () => {

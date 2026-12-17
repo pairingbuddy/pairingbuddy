@@ -18,7 +18,7 @@ import { unitStatusRunning } from "./unit-status-mark.mjs";
 import { unitReadyToPublish } from "./next-unit.mjs";
 import { baseFirstRoute, baseTakeInMoves, baseTakeInRoute, conflictMendAction, unitEndRoute } from "./unit-end.mjs";
 import { parkingAction } from "./park-route.mjs";
-import { AUTO_CLEARS, STAGE_SILENT_MS, autoDecide, forcedPark, holdFrom, isSelfFault, isWeighed, pausedOver } from "./auto-route.mjs";
+import { PUBLISH_TRIES, STAGE_SILENT_MS, STAGE_TRIES, autoDecide, forcedPark, holdFrom, isSelfFault, isWeighed, pausedOver, publishTriesLeft, triesSpentAt } from "./auto-route.mjs";
 import { loopHold } from "./auto-loop.mjs";
 import { parkedAnswerBlock, parkedEntries } from "./parked.mjs";
 import { stageDead, stageGhost } from "./stage-liveness.mjs";
@@ -47,6 +47,16 @@ export function futileOf(ledger, root) {
 
 // What the session does with a futile stop: no rerun, the unit set aside with the stop recorded, the human asked.
 const futileStep = (why) => `A rerun cannot change it: ${why}. Do not clear the stop or start the stage again. Run ${pbCommand("unit park")}: it sets the unit aside with the stop recorded and nothing pushed, and the human answers it from /pb-questions with what should change (pb takes it up again on its own once pb itself changes). Then run ${pbCommand("status --action")} and go on.`;
+
+// What the session does when a stage's tries are spent (shared-node/auto-route.mjs STAGE_TRIES): no attempt past the cap,
+// the unit set aside as a decision with the failure recorded, the human asked with its evidence.
+const spentStep = (stage) => `Stage ${stage} failed on each of its ${STAGE_TRIES} tries, pb's cap, so pb starts no further attempt. Do not clear a stop or start the stage again. Run ${pbCommand("unit park")}: it sets the unit aside with the failure recorded and nothing pushed, and the human answers it from /pb-questions with what should change (pb takes it up again on its own once pb itself changes). Then run ${pbCommand("status --action")} and go on.`;
+
+// The failed stage whose next attempt would be past its tries, as { stage, tries } in plain words, or null.
+function spentOf(contract, ledger) {
+  const step = nextStep(contract, ledger);
+  return step !== null && triesSpentAt(ledger, step.stage) ? { stage: plainName(step.stage) ?? step.stage, tries: STAGE_TRIES } : null;
+}
 
 function nextStep(contract, ledger) {
   if (isStageActive(ledger)) return null;
@@ -161,10 +171,12 @@ export function nextAction(contract, ledger, root, pluginRoot) {
     const futile = futileOf(ledger, root);
     if (futile.futile) return `Stage ${step.stage} stopped on pb's own refusal and its stop was cleared, so ${stageRun(step.attempt)} would come next. ${futileStep(futile.why)}`;
   }
+  if (step !== null && triesSpentAt(ledger, step.stage)) return spentStep(step.stage);
   if (step !== null) return startAction(step, pluginRoot, ledger);
   if (finishVerb !== null) {
     if (!isPublishApproved(ledger)) return `Gate ${PUBLISH_GATE} is due. Run ${pbCommand("gate eval")}.`;
     const publishFailures = ledger.retries?.publish?.used ?? 0;
+    if (finishVerb === "publish" && publishTriesLeft(publishFailures) === 0) return `${pbCommand("publish")} failed ${publishFailures} times, its cap of ${PUBLISH_TRIES} tries, so it is tried no more. Run ${pbCommand("publish")}: it tries nothing, stops the run and so sets the unit aside for the human. Then run ${pbCommand("status --action")}.`;
     if (finishVerb === "publish" && publishFailures > 0) return `The last ${pbCommand("publish")} failed. Run ${pbCommand("publish")} once more as the retry.`;
     return `Every stage and gate is done and ${PUBLISH_GATE} is approved. Run ${pbCommand(finishVerb)}.`;
   }
@@ -290,6 +302,7 @@ function holdOf(contract, ledger, root, pluginRoot) {
     goOnGate: ledger.needsHuman?.wait === GO_ON_WAIT ? plainGate(ledger.needsHuman.gate) : null,
     answered: answered === undefined ? undefined : { answer: answered.answer, gate: plainGate(answered.name) },
     held: ledger.stop === null ? null : { code: ledger.stop.code, text: ledger.stop.why ?? ledger.stop.reason, futile: futileOf(ledger, root).why },
+    spent: spentOf(contract, ledger),
     needsHuman: !waitsOnHuman(ledger, root) ? null : { gate: plainGate(ledger.needsHuman.gate), reason: ledger.needsHuman.reason },
     humanLine: humanLineAction(ledger, root) !== undefined,
     refusal: () => repeatedRefusal(nextAction(contract, ledger, root, pluginRoot), root),
@@ -299,7 +312,7 @@ function holdOf(contract, ledger, root, pluginRoot) {
 // The hold a run under auto is in and what its route decides, or null when the normal next action stands.
 function autoVerdict(humanHeld, contract, ledger, root, pluginRoot) {
   const loop = loopHold(root);
-  const weighed = isWeighed({ hasLedger: ledger !== null, humanHeld, stopped: ledger?.stop != null, crashed: ledger?.crashed !== undefined, silent: ledger !== null && stageDead(ledger, root) });
+  const weighed = isWeighed({ hasLedger: ledger !== null, humanHeld, stopped: ledger?.stop != null, crashed: ledger?.crashed !== undefined, silent: ledger !== null && stageDead(ledger, root), spent: ledger !== null && spentOf(contract, ledger) !== null });
   const hold = loop ?? (weighed ? holdOf(contract, ledger, root, pluginRoot) : null);
   if (hold === null) return null;
   const stage = ledger?.stage?.name || "-";
@@ -334,9 +347,13 @@ function autoRun(base, contract, ledger, root, pluginRoot) {
   if (verdict === null) return { ...base, nothingCanGoOn: base.humanHolds === true };
   const { hold, clears, parked, decided } = verdict;
   if (decided.futile === true) return { ...base, humanHolds: false, nothingCanGoOn: false, action: `Under auto the run never waits while it can go on: the run stopped (${hold.code}). ${futileStep(hold.futileWhy)}` };
+  const what = hold.kind === "crash" ? `pb ${ledger.crashed} crashed with a bug in pb` : hold.kind === "dead-stage" ? hold.why : `the run stopped (${hold.code})`;
+  if (decided.spent === true) {
+    const stage = ledger?.stage?.name || "-";
+    return { ...base, humanHolds: false, nothingCanGoOn: false, action: `Under auto the run never waits while it can go on: ${hold.kind === "tries-spent" ? "no try is left" : what}. ${spentStep(stage)}` };
+  }
   if (decided.do === "retry") {
-    const what = hold.kind === "crash" ? `pb ${ledger.crashed} crashed with a bug in pb` : hold.kind === "dead-stage" ? hold.why : `the run stopped (${hold.code})`;
-    return { ...base, humanHolds: false, nothingCanGoOn: false, action: `Under auto the run never waits while it can go on: ${what}. Run ${pbCommand("stage fail")} to clear it, rerun ${clears + 1} of ${AUTO_CLEARS} for this stage, then run ${pbCommand("status --action")} and do what it says.` };
+    return { ...base, humanHolds: false, nothingCanGoOn: false, action: `Under auto the run never waits while it can go on: ${what}. Run ${pbCommand("stage fail")} to clear it, and the stage runs try ${clears + 2} of ${STAGE_TRIES}, then run ${pbCommand("status --action")} and do what it says.` };
   }
   if (decided.do === "park") return { ...base, humanHolds: false, nothingCanGoOn: false, action: parked.action };
   return { ...base, humanHolds: true, nothingCanGoOn: true, action: waitAction(root, decided.why) };

@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { readLedger, updateLedger, writeLedger } from "../../shared-node/ledger.mjs";
-import { HOLD_ROUTES, RETRY, routeOf } from "../../shared-node/auto-route.mjs";
+import { FAILED_BLOCKS, HOLD_ROUTES, PERMISSION_RETRIES, RETRY, routeOf } from "../../shared-node/auto-route.mjs";
 import { STAGE_SILENT_MS } from "../../shared-node/auto-route.mjs";
 import { stateFingerprint } from "../../shared-node/auto-loop.mjs";
 import { sha256 } from "./tap-fixture.mjs";
@@ -225,6 +225,15 @@ test("under auto, a Stop hook that fails itself blocks with the way back, never 
   assert.match(said.reason, /status --action/);
 });
 
+test("a Stop hook that keeps failing blocks at most its cap of times in a row, never a night of blocks", () => {
+  const repo = makeRepo({ stop: { reason: "step-failed: x", seq: 1, code: "step-failed" } });
+  const failing = () => hook("stop.mjs", repo, { hook_event_name: "Stop", stop_hook_active: true, session_id: "failing-hook-session" }, { PAIRINGBUDDY_TEST_STOP_HOOK_THROW: "1" });
+
+  const told = Array.from({ length: FAILED_BLOCKS + 1 }, failing);
+
+  assert.deepEqual(told.map((said) => said?.decision ?? null), [...Array(FAILED_BLOCKS).fill("block"), null]);
+});
+
 test("hooks.json gives the Stop hook an explicit timeout", () => {
   const hooks = JSON.parse(readFileSync(join(ROOT, "hooks", "hooks.json"), "utf8")).hooks;
   const stop = hooks.Stop.flatMap(({ hooks: list }) => list).find(({ command }) => command.includes("stop.mjs"));
@@ -325,6 +334,15 @@ test("a Workflow call auto mode denied frees the start too, and the session is t
 
   assert.equal(readLedger(repo.ledgerPath).stage.startedAt, null);
   assert.equal(said?.hookSpecificOutput?.retry, true);
+});
+
+test("a pb call the classifier keeps denying is retried at most its cap of times, then left denied", () => {
+  const repo = makeRepo({ stage: UNSTARTED, stages: [...STAGES, UNSTARTED] });
+  const denied = () => hook("workflow-failed.mjs", repo, { hook_event_name: "PermissionDenied", tool_name: "Workflow", tool_input: WORKFLOW_INPUT, reason: "[Destructive or Unwanted Actions]", session_id: "denied-session" });
+
+  const said = Array.from({ length: PERMISSION_RETRIES + 1 }, denied);
+
+  assert.deepEqual(said.map((out) => out?.hookSpecificOutput?.retry ?? null), [...Array(PERMISSION_RETRIES).fill(true), null]);
 });
 
 test("hooks.json runs the Workflow failure hook on a failed and on a denied call", () => {
@@ -449,7 +467,7 @@ if (calls === 0) {
   writeFileSync(join(process.cwd(), ".pairingbuddy", "run", "stop-failure.json"), JSON.stringify({ error: "rate_limit", session: "${SESSION}", at: new Date().toISOString(), resetAt: new Date(Date.now() + 1000).toISOString() }));
   process.exit(1);
 }
-updateLedger(join(process.cwd(), ".pairingbuddy", "run", "task", "ledger.json"), (ledger) => ({ ...ledger, stopsCleared: { "code-tdd": 3 } }));
+updateLedger(join(process.cwd(), ".pairingbuddy", "run", "task", "ledger.json"), (ledger) => ({ ...ledger, stop: { reason: "human-stopped: the human stopped it", seq: ledger.seq + 1, code: "human-stopped" } }));
 `);
   return bin;
 }
@@ -471,7 +489,7 @@ test("pb human watch resumes the session after a usage limit resets, and ends wh
 });
 
 test("pb human watch does not start a session when nothing can go on already", () => {
-  const repo = makeRepo({ stop: { reason: "step-failed: x", seq: 1, code: "step-failed" }, stopsCleared: { "code-tdd": 3 } });
+  const repo = makeRepo({ stop: { reason: "human-stopped: the human stopped it", seq: 1, code: "human-stopped" } });
   const bin = fakeClaude(repo);
 
   const out = spawnSync(process.execPath, [CLI, "human", "watch", "--session", SESSION], { cwd: repo.dir, env: cleanEnv({ PB_CLAUDE_BIN: `${process.execPath} ${bin}`, PB_WATCH_SLEEP_SCALE: "0" }), encoding: "utf8" });

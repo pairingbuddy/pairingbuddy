@@ -128,16 +128,17 @@ async function tellNextAction() {
   process.stdout.write(JSON.stringify({ decision: "block", reason: `Pairing Buddy run at ${root}. ${run.action}` }));
 }
 
-// A hook that keeps failing blocks at most MAX_FAILED_BLOCKS times in a row per session, so its own bug cannot loop a night.
-const MAX_FAILED_BLOCKS = 3;
-function failedBlocksLeft(sessionId) {
+// A hook that keeps failing blocks at most FAILED_BLOCKS times in a row per session (shared-node/auto-route.mjs), so its own
+// bug cannot loop a night. A count that cannot be kept blocks no more: an unbounded block is the loop the cap prevents.
+async function failedBlocksLeft(sessionId) {
   try {
+    const { failedBlockMayGo } = await import("../shared-node/auto-route.mjs");
     const path = join(tmpdir(), `pairingbuddy-stop-failed-${encodeURIComponent(String(sessionId))}.json`);
     const used = existsSync(path) ? (JSON.parse(readFileSync(path, "utf8")).used ?? 0) : 0;
     writeFileSync(path, JSON.stringify({ used: used + 1 }));
-    return used < MAX_FAILED_BLOCKS;
+    return failedBlockMayGo(used);
   } catch {
-    return true;
+    return false;
   }
 }
 
@@ -156,7 +157,7 @@ try {
   if (process.env.PAIRINGBUDDY_SOLO !== "true") await tellNextAction();
   if (autoPayload !== null) clearFailedBlocks(autoPayload.session_id);
 } catch (e) {
-  if (autoPayload !== null && failedBlocksLeft(autoPayload.session_id)) {
+  if (autoPayload !== null && (await failedBlocksLeft(autoPayload.session_id))) {
     process.stdout.write(JSON.stringify({ decision: "block", reason: `Pairing Buddy's Stop hook failed (${String(e?.message ?? e).slice(0, 200)}), so it could not tell whether work is left. Run pb status --action (node ${PLUGIN}/cli/pb.mjs status --action) and do what it says; end the turn only when it says nothing can go on.` }));
   }
 }
