@@ -77,7 +77,7 @@ import { droppedCaseRowIds, familyRows, fixesToSetAside, isStandingScenarios, st
 import { handedOnProblem, scenariosProblem, spikeDocumentProblem } from "../shared-node/handoffs.mjs";
 import { FAILED_STATUS, REDO_STATUS, safetyNetStages, graphFor, withStageStatus, isStageActive, isStageUnstarted, isVoidedAttempt, loadStages, nextAttempt, runTypeOf, nextStage } from "../shared-node/stages.mjs";
 import { declaredRenames, splitId } from "../shared-node/test-renames.mjs";
-import { ConfigHashChanged, TestRunRefused, collectedNoTest, failingRuns, namesTest, ownFilePlan, cycleRun, failedRunsText, wholeRunnerPlan, isTestFileOf, ranNoTest, fullSuitePlans, narrowPlans, timedOutText, hasSelector, lintNote, meetsStep, readTestConfig, selectorAdvice, passBudget, runPlan, runPlans, runRecord, selectedPlans, settledRuns, testDirectoryOf, testPlan, testRows, validatedConfigHash, maxTestSecondsOf } from "../shared-node/test-run.mjs";
+import { ConfigHashChanged, TestRunRefused, batchSpeaksForAll, closedCheckGroups, collectedNoTest, failingRuns, namesTest, ownFilePlan, cycleRun, failedRunsText, wholeRunnerPlan, isTestFileOf, ranNoTest, fullSuitePlans, narrowPlans, timedOutText, hasSelector, lintNote, meetsStep, readTestConfig, selectorAdvice, passBudget, runPlan, runPlans, runRecord, selectedPlans, settledRuns, testDirectoryOf, testPlan, testRows, validatedConfigHash, maxTestSecondsOf } from "../shared-node/test-run.mjs";
 import { addedLines, finalCheckRowIds, heavyTestProblem, suiteSpawnProblem } from "../shared-node/final-checks.mjs";
 import { missingLabels, missingLabelText } from "../shared-node/pr-labels.mjs";
 import { addAllowedFolder, allowedFolders, isInside, removeAllowedFolder } from "../shared-node/allowed-folders.mjs";
@@ -2878,11 +2878,8 @@ async function runClosedTests(context, config, rows, key) {
   const { root, path, ledger } = context;
   const closedRows = rows.filter(({ test_id: id }) => isClosedCycle(perTestOf(ledger, id))).flatMap((row) => checkedRowsOf(ledger, row));
   if (closedRows.length === 0) return { failing: [], text: "" };
-  const plans = closedRows.map((row) => testPlan(config, row));
+  const { plans, runs, checkedRows } = await closedRuns(config, closedRows, root);
   const head = headOf(root);
-  const runs = [];
-  const pass = passBudget(plans, root, tolerantRun);
-  for (const [i, run] of (await runPlans(plans, root, tolerantRun, pass)).entries()) runs.push(await judgedAlone(config, closedRows[i], plans[i], run, root, pass));
   const ran = { ...runRecord(plans, runs, ledger.stage), head };
   // A runner pb cannot start says nothing of the step. A closed test that times out does: it runs alone, under what its
   // runner's runs in this pass left of their shared timeout (runPlans), so a hang there is the code's.
@@ -2892,13 +2889,36 @@ async function runClosedTests(context, config, rows, key) {
     stopCheckFailed(context, cannot.map((run) => ({ why: faultOf(run), run })), "the step");
   }
   // A run that passed without running its test proves nothing: it counts as failed, and the refusal says why.
-  const empty = ran.runs.map((run, i) => ranNoTest(plans[i], run, closedRows[i]));
+  // A batch run stands only when it spoke for every test it ran (batchSpeaksForAll), so only a test's own run is judged here.
+  const empty = ran.runs.map((run, i) => (checkedRows[i] === null ? null : ranNoTest(plans[i], run, checkedRows[i])));
   const record = empty.some((why) => why !== null) ? { ...ran, passed: false } : ran;
   updateLedger(path, (current) => ({ ...current, tests: { ...current.tests, [key]: record } }));
-  const none = empty.map((why, i) => (why === null ? null : `test ${closedRows[i].test_id} (${closedRows[i].test_function} in ${closedRows[i].test_file}) ran no test: ${why}`)).filter(Boolean);
-  const failed = closedRows.filter((_, i) => ran.runs[i].exitCode !== 0 || ran.runs[i].timedOut || empty[i] !== null);
+  const none = empty.map((why, i) => (why === null ? null : `test ${checkedRows[i].test_id} (${checkedRows[i].test_function} in ${checkedRows[i].test_file}) ran no test: ${why}`)).filter(Boolean);
+  const failed = checkedRows.filter((row, i) => row !== null && (ran.runs[i].exitCode !== 0 || ran.runs[i].timedOut || empty[i] !== null));
   const failing = [...new Set(failed.map(({ test_id: id }) => id.replace(/~existing\d+$/, "")))];
-  return { failing, text: [failedRunsText(record.runs, closedRows), ...none].filter(Boolean).join("\n\n") };
+  return { failing, text: [failedRunsText(record.runs, checkedRows), ...none].filter(Boolean).join("\n\n") };
+}
+
+// The closed tests' runs, in one pass whose runs of a runner share its limit: each runner that takes a list runs them as
+// one batch (closedCheckGroups), and only a batch that does not speak for every test (batchSpeaksForAll) runs them again
+// one by one, from what the pass left, so its failure is named by the test. Returns plans, runs and checkedRows in step:
+// a batch that stood has no row (null), a test's own run its row.
+async function closedRuns(config, closedRows, root) {
+  const groups = closedCheckGroups(config, closedRows);
+  const pass = passBudget(groups.flatMap(({ batch, plans }) => (batch === null ? plans : [batch])), root, tolerantRun);
+  const checked = [];
+  for (const { batch, plans, rows } of groups) {
+    const batchRun = batch === null ? null : await pass.first(batch);
+    if (batchRun !== null && batchSpeaksForAll(batch, batchRun, rows)) {
+      checked.push({ plan: batch, run: batchRun, row: null });
+      continue;
+    }
+    for (const [i, plan] of plans.entries()) {
+      const run = batchRun === null ? await pass.first(plan) : await pass.again(plan);
+      checked.push({ plan, run: await judgedAlone(config, rows[i], plan, run, root, pass), row: rows[i] });
+    }
+  }
+  return { plans: checked.map(({ plan }) => plan), runs: checked.map(({ run }) => run), checkedRows: checked.map(({ row }) => row) };
 }
 
 
