@@ -629,7 +629,7 @@ implement-tests:
 
 ### Test Catalog
 
-**Cross-check Tests** (`tests/test_static_cross_check.py`):
+**Cross-check Tests** (`tests/static-cross-check.test.mjs`):
 | Test | What It Validates |
 |------|-------------------|
 | `test_every_referenced_agent_exists_in_registry` | Every agent named in `stages.json`, `lenses.json` and the workflow scripts exists in the agent registry |
