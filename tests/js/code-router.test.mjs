@@ -102,10 +102,10 @@ test("PAIRINGBUDDY_SOLO=false is not Solo", (t) => {
 
 // ---------- a model that skips the workflow ----------
 
-test("before a run a direct agent call passes, and once the run exists the gate denies it", (t) => {
+test("a direct agent call is denied before a run, and once the run exists the gate denies it with the next step", (t) => {
   const root = makeRepo(t);
   classifyAs(root, "config_change");
-  assert.equal(gate(root, "Agent", AGENT_CALL), null);
+  assert.equal(gate(root, "Agent", AGENT_CALL).permissionDecision, "deny");
 
   assert.equal(pb(root, OPEN).status, 0);
 
@@ -163,10 +163,10 @@ test("a config that exists is used with no question, so no run ends waiting at t
   assert.doesNotMatch(bootstrap, /Use existing test config\?/);
 });
 
-test("the agents a graph uses but the old path still calls stay callable with no run", (t) => {
+test("every pairingbuddy agent is denied with no run, the old path's too", (t) => {
   const root = makeRepo(t);
 
-  assert.equal(gate(root, "Agent", { subagent_type: "pairingbuddy:enumerate-scenarios-and-test-cases", prompt: "go" }), null);
+  assert.equal(gate(root, "Agent", { subagent_type: "pairingbuddy:enumerate-scenarios-and-test-cases", prompt: "go" }).permissionDecision, "deny");
 });
 
 test("the router runs after the plan loop has left and before any classification and the old branches", () => {

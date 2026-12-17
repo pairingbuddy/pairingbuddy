@@ -244,11 +244,11 @@ for (const agent of ["apply-config-change", "runner"]) {
     }));
 }
 
-test("the agents denied with no run come from the contract, not from code", () =>
+test("every pairingbuddy agent is denied with no run, whatever the contract lists", () =>
   withPlugin({ contract: { ...loadStages(ROOT), newPathAgents: ["classify-task"] } }, (plugin) =>
     withRepo({ ledger: null }, async (repo) => {
       assertDenied(await runGate(agentCall(repo.dir, "pairingbuddy:classify-task"), { pluginRoot: plugin }), MESSAGES.noRunAgent("classify-task"));
-      assertAllowed(await runGate(agentCall(repo.dir, "pairingbuddy:runner"), { pluginRoot: plugin }));
+      assertDenied(await runGate(agentCall(repo.dir, "pairingbuddy:runner"), { pluginRoot: plugin }), MESSAGES.noRunAgent("runner"));
     })));
 
 test("the contract's list holds exactly the agents only a stage spawns", () => {
@@ -1780,7 +1780,7 @@ test("a missing agent config denies a direct Agent call during a run", () =>
     withRepo({}, (repo) => {
       rmSync(join(pluginRoot, "contracts", "agent-config.yaml"));
 
-      return assertDeniedNamingWithoutWrite(repo, agentCall(repo.dir, "pairingbuddy:apply-config-change"), /ENOENT/, { pluginRoot });
+      return assertDeniedNamingWithoutWrite(repo, agentCall(repo.dir, "apply-config-change"), /ENOENT/, { pluginRoot });
     })));
 
 // With no contract nothing can say this plugin's name is not a stage, and only this plugin's workflows pay for that.
