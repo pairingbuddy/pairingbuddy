@@ -274,8 +274,22 @@ test("commit changes entry in the agent config or plugin registration is reporte
   );
 });
 
-test("file list without the commit changes agent produces no finding", () => {
-  assert.fail(NOT_IMPLEMENTED);
+test("file list without the commit changes agent produces no finding", async () => {
+  const { scanRetired } = await import("../../shared-node/retired-rules.mjs");
+  const files = {
+    "agents/write-code.md": "Return findings as JSON.\n",
+    "agents/write-tests.md": "Write the failing test.\n",
+    "contracts/agent-config.yaml": "agents:\n  write-code:\n    description: Writes code.\n",
+    ".claude-plugin/plugin.json": '{\n  "agents": [\n    "./agents/write-code.md"\n  ]\n}\n',
+  };
+
+  const findings = scanRetired(files);
+
+  assert.deepEqual(
+    findings.filter((finding) => finding.rule === "commit-changes-agent"),
+    [],
+    "a file list, agent config and plugin registration without commit-changes produce no finding",
+  );
 });
 
 test("no verify planted in a cli file is reported", () => {
