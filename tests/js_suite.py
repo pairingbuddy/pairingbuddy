@@ -224,6 +224,8 @@ JS_TEST_FILES = [
     "tests/js/test-words.test.mjs",
     "tests/js/report-tests-groups.test.mjs",
     "tests/js/plan-now.test.mjs",
+    "tests/js/plan-store.test.mjs",
+    "tests/js/plan-store-cli.test.mjs",
     "tests/js/page-design.test.mjs",
     "tests/js/questions-page.test.mjs",
     "tests/js/tracer-context.test.mjs",

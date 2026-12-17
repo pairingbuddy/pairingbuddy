@@ -14,7 +14,9 @@ Decompose structured requirements and architectural context into thin end-to-end
 
 ## Input
 
-Reads from `.pairingbuddy/plan/plan-requirements.json`:
+The orchestrator passes `{plan_id}`: the id of the plan this run plans, its folder under `.pairingbuddy/plans/` in the main checkout. Read and write only that plan's folder: every other folder there is another plan.
+
+Reads from `.pairingbuddy/plans/{plan_id}/plan-requirements.json`:
 
 ```json
 {
@@ -38,7 +40,7 @@ Reads from `.pairingbuddy/plan/plan-requirements.json`:
 }
 ```
 
-Reads from `.pairingbuddy/plan/plan-architecture.json`:
+Reads from `.pairingbuddy/plans/{plan_id}/plan-architecture.json`:
 
 ```json
 {
@@ -71,7 +73,7 @@ Reads from `.pairingbuddy/plan/plan-architecture.json`:
 }
 ```
 
-Reads from `.pairingbuddy/plan/plan-config.json`:
+Reads from `.pairingbuddy/plans/{plan_id}/plan-config.json`:
 
 ```json
 {
@@ -207,7 +209,7 @@ After approval, write output using this procedure for EACH output file listed in
 
 ### File Creation Restrictions
 
-**You may ONLY write to:** `.pairingbuddy/plan/plan-tracer-bullets.json`
+**You may ONLY write to:** `.pairingbuddy/plans/{plan_id}/plan-tracer-bullets.json`
 
 Do NOT create any other files. No /tmp files, no markdown files, no text files, no logs. Your sole output is the JSON file specified in the Output section.
 
@@ -220,7 +222,7 @@ If `PAIRINGBUDDY_SOLO` environment variable is `true`:
 
 ## Output
 
-Writes to `.pairingbuddy/plan/plan-tracer-bullets.json`:
+Writes to `.pairingbuddy/plans/{plan_id}/plan-tracer-bullets.json`:
 
 ```json
 {

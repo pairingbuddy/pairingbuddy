@@ -592,7 +592,7 @@ const QUOTED_QUESTION = /^question add (?:--same-as \d+ |--new )?--text '[^'\n]+
 const QUOTED_PROPOSAL = new RegExp(String.raw`^config propose (?:test|git)-config\.json [A-Za-z0-9_.]+ (?:'[^'\n]*'|--value-file ${PLAIN_PATH}) (?:--reason '[^'\n]+'|--reason-file ${PLAIN_PATH})$`);
 
 // Before a run exists the main context starts or inspects one with these, so they need no prompt either.
-const NO_RUN_VERBS = ["status", "unit open", "unit status", "unit rebase", "run open", "plan next", "question settle", "question add", "guidance record"];
+const NO_RUN_VERBS = ["status", "unit open", "unit status", "unit rebase", "run open", "plan next", "plan new", "plan list", "question settle", "question add", "guidance record"];
 
 // With no run open, the reason to allow the main context's exact pb command, or null.
 export const noRunAllowReason = (payload) => (isMainCommand(payload, NO_RUN_VERBS) ? NO_RUN_AUTO_ALLOW_REASON : null);

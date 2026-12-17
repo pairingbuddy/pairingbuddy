@@ -14,7 +14,9 @@ Break approved tracer bullets into sequenced, self-contained tasks ready for `/p
 
 ## Input
 
-Reads from `.pairingbuddy/plan/plan-tracer-bullets.json`:
+The orchestrator passes `{plan_id}`: the id of the plan this run plans, its folder under `.pairingbuddy/plans/` in the main checkout. Read and write only that plan's folder: every other folder there is another plan.
+
+Reads from `.pairingbuddy/plans/{plan_id}/plan-tracer-bullets.json`:
 
 ```json
 {
@@ -33,7 +35,7 @@ Reads from `.pairingbuddy/plan/plan-tracer-bullets.json`:
 }
 ```
 
-Reads from `.pairingbuddy/plan/plan-requirements.json`:
+Reads from `.pairingbuddy/plans/{plan_id}/plan-requirements.json`:
 
 ```json
 {
@@ -57,7 +59,7 @@ Reads from `.pairingbuddy/plan/plan-requirements.json`:
 }
 ```
 
-Reads from `.pairingbuddy/plan/plan-architecture.json`:
+Reads from `.pairingbuddy/plans/{plan_id}/plan-architecture.json`:
 
 ```json
 {
@@ -90,7 +92,7 @@ Reads from `.pairingbuddy/plan/plan-architecture.json`:
 }
 ```
 
-Reads from `.pairingbuddy/plan/plan-config.json`:
+Reads from `.pairingbuddy/plans/{plan_id}/plan-config.json`:
 
 ```json
 {
@@ -233,11 +235,11 @@ After approval, write output using this procedure for EACH output file listed in
 
 After approval:
 1. Write the plan markdown document to the path specified in `plan_config.output_path`
-2. Update `.pairingbuddy/plan/plan-config.json` to confirm the final output path
+2. Update `.pairingbuddy/plans/{plan_id}/plan-config.json` to confirm the final output path
 
 ### File Creation Restrictions
 
-**You may ONLY write to:** `.pairingbuddy/plan/plan-config.json` and the path specified in `plan_config.output_path`
+**You may ONLY write to:** `.pairingbuddy/plans/{plan_id}/plan-config.json` and the path specified in `plan_config.output_path`
 
 Do NOT create any other files. No /tmp files, no text files, no logs. Your outputs are the plan markdown document and the updated plan-config JSON.
 
@@ -250,7 +252,7 @@ If `PAIRINGBUDDY_SOLO` environment variable is `true`:
 
 ## Output
 
-Updates `.pairingbuddy/plan/plan-config.json`:
+Updates `.pairingbuddy/plans/{plan_id}/plan-config.json`:
 
 ```json
 {

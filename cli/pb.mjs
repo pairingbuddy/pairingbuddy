@@ -30,8 +30,9 @@ import { doctorWarnings } from "../shared-node/git-doctor.mjs";
 import { isChangelogPath, keepBothChangelog } from "../shared-node/changelog-merge.mjs";
 import { GeneratedRefused, declaredGenerators, generatorsOf, isGeneratedOf, mendSweep, mergeSplit } from "../shared-node/generated-files.mjs";
 import { outsideGlobs } from "../shared-node/glob-match.mjs";
-import { PlanRefused, boxesUnder, planFile, replaceFile, tickPlanBox, withHandDone, withSkipped, writePrLine } from "../shared-node/plan-boxes.mjs";
+import { PlanRefused, boxesUnder, checkboxes, planFile, planLocation, replaceFile, tickPlanBox, withHandDone, withSkipped, writePrLine } from "../shared-node/plan-boxes.mjs";
 import { humanTasksLeft, insertTaskInUnit, replaceTask } from "../shared-node/plan-text.mjs";
+import { choosePlan, createPlan, listPlans, planFileOf } from "../shared-node/plan-store.mjs";
 import { KEPT_LOCAL_REASON, NO_COMMITS_REASON, commitsOutsideTasks, PR_URL, isPureRebase, rewrittenBranch, branchShapeProblem, foreignPrReason, prCreateArgv, prEditArgv, prRefreshViewArgv, prViewArgv, publishSteps, pushArgv, recordedSuites, recordedTasks, SUITE_STAGE, suiteMissingOnHead, refreshPrReason, targetBranch, untickedTasks, upstreamArgv, unitRefPrefix } from "../shared-node/publish.mjs";
 import { UnitStatusRefused, unitStatus as baseStatusOf } from "../shared-node/unit-status.mjs";
 import { UnmatchedCommit, keptByMerge, remapCommits, undoesRebase } from "../shared-node/rebase-map.mjs";
@@ -150,7 +151,9 @@ export const USAGE = {
   "human take-base": "pb human take-base",
   test: "pb test [--full | --baseline]",
   checkpoint: `pb checkpoint --step ${checkpointVerbSteps().join("|")} --from <key>`,
-  "plan next": "pb plan next <plan.md> [--dry-run]",
+  "plan next": "pb plan next [<plan id> | <plan.md>] [--dry-run]",
+  "plan new": "pb plan new <title>",
+  "plan list": "pb plan list",
   "question settle": "pb question settle <n> --rework | --keep",
   "question add": "pb question add [--same-as <n> | --new] --text <words> | --text-file <path|->",
   "config propose": "pb config propose <test-config.json|git-config.json> <key> <value> | --value-file <path|-> --reason <words> | --reason-file <path|->   (a file under .pairingbuddy/run/input/, written with the Write tool, holds a value the Bash guard refuses inline)",
@@ -205,7 +208,7 @@ export const EFFECTS = {
 export const ROUTINE_VERBS = [
   "snapshot", "unit open", "unit fix", "unit status", "git doctor", "human watch", "human resume", "pr lint", "run open", "pr refresh", "gate eval",
   "human approve", "human parked", "human reopen", "human approve-config", "human accept", "human answer", "human config", "human leak", "human task",
-  "human allow-folder", "test", "checkpoint", "plan next", "question settle", "question add", "config propose", "checks", "final-check", "guidance record",
+  "human allow-folder", "test", "checkpoint", "plan next", "plan new", "plan list", "question settle", "question add", "config propose", "checks", "final-check", "guidance record",
   "stage finish", "stage stop", "tdd state", "tdd carry", "tdd recheck", "refactor state", "spike state", "spike write", "spike setup", "stage report",
   "artifact check", "status",
 ];
@@ -313,7 +316,7 @@ function unitPublishTask(root) {
 function planTasksOf(root, unit) {
   if (typeof unit.plan !== "string" || unit.plan === "" || typeof unit.unit !== "string" || unit.unit === "") return [];
   try {
-    return parsePlan(readFileSync(join(root, unit.plan), "utf8")).units.find((u) => u.unit === unit.unit)?.tasks ?? [];
+    return parsePlan(readFileSync(planFileOf(root, unit.plan), "utf8")).units.find((u) => u.unit === unit.unit)?.tasks ?? [];
   } catch {
     return [];
   }
@@ -417,7 +420,7 @@ function planTask(plan) {
     task: { description: next.title, ...(next.body ? { context: next.body } : {}) },
     plan: { path: context.plan, title: next.title },
     // The unit.json to write when the open unit is still unnamed; null when it already carries the planned unit.
-    namedUnit: context.openUnit.unit == null ? { ...context.openUnit, unit: next.unit, plan: context.plan, tracer: next.tracer } : null,
+    namedUnit: context.openUnit.unit == null ? { ...context.openUnit, unit: next.unit, plan: context.plan, ...planIdField(context), tracer: next.tracer } : null,
     // The unit is named here, so this is where it starts in the plan: say when it follows an unlinked parked letter.
     notices: context.openUnit.unit == null ? openingNotices({ next, context, units }) : [],
   };
@@ -1146,7 +1149,8 @@ function spikeRunsFor(root, plan, titles) {
 // Whether pb human reopen would rebuild the unit: every ticked task without a record is a spike pb kept on this branch.
 function reopenable(root, plan, titles) {
   try {
-    return spikeRunsFor(root, relative(realpathSync(root), realpathSync(resolve(plan))), titles).length > 0;
+    const { home, file } = planLocation(root, choosePlan({ arg: plan, plans: listPlans(root), verb: "plan next" }).plan);
+    return spikeRunsFor(root, relative(home, file), titles).length > 0;
   } catch {
     return false;
   }
@@ -1362,52 +1366,75 @@ function acceptedConfig(root, path) {
   return accepted;
 }
 
-// The plan's real path under root, for a plan pb may read and write. The plan is the human's working document: pb writes
+// The plan's real path, for a plan pb may read and write. The plan is the human's working document: pb writes
 // into it as the work goes (a task's tick at pb task end, a unit's PR: line at pb publish). Tracked by git, those writes
 // would be left uncommitted, and a dirty tree stops publish and the next unit, or would need commits the pull request
 // cannot carry (the PR: line is written after its head is pushed, and the base never gets it). So pb works only from a
-// plan git does not track, as docs/plans/ in pb's own repo, and refuses one it tracks before it writes anything. A plan
-// git does not track has no copy in a linked worktree: one only in the main checkout is named there.
-function checkedPlanFile(root, plan) {
-  let file;
-  try {
-    file = planFile(root, plan);
-  } catch (e) {
-    const main = e instanceof PlanRefused && / cannot be read: ENOENT$/.test(e.message) ? mainCheckoutHolding(root, plan) : null;
-    if (main !== null) throw new PlanRefused(`the plan ${plan} is not in this checkout (${realpathSync(root)}): it is in the main checkout ${main}, and a linked worktree has no copy of a plan git does not track. Run pb from ${main}; nothing was written`);
-    throw e;
-  }
-  if (tryGit(root, ["ls-files", "--error-unmatch", "--", plan]) !== null) {
+// plan git does not track, as .pairingbuddy/plans/ and docs/plans/ are, and refuses one it tracks before it writes
+// anything. A plan git does not track has no copy in a linked worktree: pb reads the main checkout's (planLocation).
+function checkedPlanLocation(root, plan) {
+  const { home, file } = planLocation(root, plan);
+  if (tryGit(home, ["ls-files", "--error-unmatch", "--", plan]) !== null) {
     throw new PlanRefused(`the plan ${plan} is tracked by git, and pb writes into it as the work goes (a task's tick, a unit's PR: line) where no commit of the pull request can carry it, so nothing was written. Keep the plan out of git, as docs/plans/ is: add ${plan} to .gitignore and run git rm --cached ${plan} (the file stays), commit that, then run the command again`);
   }
-  return file;
+  return { home, file };
 }
 
-// The main checkout of a linked worktree when it holds path, else null.
-function mainCheckoutHolding(root, path) {
-  const common = tryGit(root, ["rev-parse", "--path-format=absolute", "--git-common-dir"]);
-  if (common === null) return null;
-  const main = dirname(common);
+const checkedPlanFile = (root, plan) => checkedPlanLocation(root, plan).file;
+
+// The plan a verb runs when its plan argument may be left out (plan-store.mjs choosePlan): the one named, else the open
+// unit's, else the only plan in the store. Several, with nothing naming one, is a refusal that lists them: pb never
+// guesses.
+function chosenPlan(arg, verb) {
+  const root = toplevel();
+  const chosen = choosePlan({ arg, unitPlan: readOpenUnit(root)?.plan ?? null, plans: listPlans(root), verb });
+  if (chosen.refusal) throw new Refusal(`${chosen.refusal}. Nothing was written`);
+  return chosen.plan;
+}
+
+// The unit record's planId: the store id of the plan it runs, none for a plan file outside the store.
+const planIdField = (context) => (context.planId ? { planId: context.planId } : {});
+
+// pb plan new <title>: a new plan in a folder of its own in the main checkout's store, never one another plan holds.
+function planNew(args) {
+  const title = args.join(" ").trim();
+  if (title === "" || title.startsWith("-")) throw usageError("plan new");
+  const { id, plan, dir } = createPlan(toplevel(), title);
+  return { ok: true, id, title, plan, dir };
+}
+
+// pb plan list: every plan in the store, with its id, title, plan file and how many of its tasks are ticked.
+function planList(args) {
+  if (args.length > 0) throw usageError("plan list");
+  const root = toplevel();
+  return { ok: true, plans: listPlans(root).map(({ id, title, plan }) => ({ id, title, plan, ...boxCounts(root, plan) })) };
+}
+
+// How many of the plan's boxes are ticked, of how many; none when its file does not read.
+function boxCounts(root, plan) {
   try {
-    if (realpathSync(main) === realpathSync(root)) return null;
+    const boxes = checkboxes(readFileSync(planFileOf(root, plan), "utf8"));
+    return { done: boxes.filter(({ ticked }) => ticked).length, total: boxes.length };
   } catch {
-    return null;
+    return {};
   }
-  return existsSync(join(main, path)) ? main : null;
 }
 
-// The repo toplevel, the plan's resolved path and its text, for the verbs that read a plan.
+// The repo toplevel, the plan's resolved path and its text, and the plan as the checkout that holds it names it (ref),
+// for the verbs that read a plan.
 function readPlan(plan) {
   const root = toplevel();
-  const realPlan = checkedPlanFile(root, plan);
-  return { root, realPlan, text: readFileSync(realPlan, "utf8") };
+  const plans = listPlans(root);
+  const { home, file: realPlan } = checkedPlanLocation(root, choosePlan({ arg: plan, plans, verb: "plan next" }).plan);
+  const ref = relative(home, realPlan);
+  return { root, realPlan, ref, planId: choosePlan({ arg: ref, plans, verb: "plan next" }).id, text: readFileSync(realPlan, "utf8") };
 }
 
-// The plan read under the repo toplevel with its parsed units and problems, and the context planStep and unitStates take.
+// The plan read with its parsed units and problems, and the context planStep and unitStates take.
 function readPlanContext(plan) {
-  const { root, realPlan, text } = readPlan(plan);
+  const { root, ref, planId, text } = readPlan(plan);
   const { units, problems } = parsePlan(text);
-  return { root, units, problems, context: { plan: relative(realpathSync(root), realPlan), openUnit: readOpenUnit(root), parked: parkedUnitNames(root), blocked: blockedUnitNames(root) } };
+  return { root, units, problems, context: { plan: ref, planId, openUnit: readOpenUnit(root), parked: parkedUnitNames(root), blocked: blockedUnitNames(root) } };
 }
 
 // Refuses, writing nothing, when the plan has format problems.
@@ -1703,8 +1730,11 @@ const matchesTask = (which) => (task) => (/^\d+[a-z]?$/i.test(which) ? TASK_NUMB
 function humanTask(args) {
   const { action, which, plan: planArg, reason } = humanTaskArgs(args);
   const root = toplevel();
-  const plan = planArg ?? readOpenUnit(root)?.plan;
-  if (typeof plan !== "string" || plan === "") throw new Refusal(`no unit with a plan is open, so name the plan: pb human task ${action} <n> --plan <plan.md>. Nothing was written`);
+  const unitPlan = readOpenUnit(root)?.plan;
+  const named = planArg ?? (typeof unitPlan === "string" && unitPlan !== "" ? unitPlan : null);
+  if (named === null && listPlans(root).length === 0) throw new Refusal(`no unit with a plan is open, so name the plan: pb human task ${action} <n> --plan <plan.md>. Nothing was written`);
+  // With no plan named and no unit, the only plan in the store; several is a refusal that names each.
+  const plan = named ?? chosenPlan(null, `human task ${action} ${which} --plan`);
   const { realPlan, text } = readPlan(plan);
   const { units, problems } = parsePlan(text);
   refusePlanProblems(problems);
@@ -4326,8 +4356,8 @@ function answeredAtStop(answered) {
 function planNext(args) {
   const paths = args.filter((a) => !a.startsWith("-"));
   const dryRun = args.includes("--dry-run");
-  if (paths.length !== 1 || args.some((a) => a.startsWith("-") && a !== "--dry-run")) throw usageError("plan next");
-  const [plan] = paths;
+  if (paths.length > 1 || args.some((a) => a.startsWith("-") && a !== "--dry-run")) throw usageError("plan next");
+  const plan = chosenPlan(paths[0] ?? null, "plan next");
   if (!dryRun) {
     // A Mend still to do names what is open now before the plan names it as the next task.
     freshenMendTasks(toplevel());
@@ -4389,7 +4419,7 @@ function addMendTask(root, open) {
   const runSuite = open?.kind === "publish" ? readLedger(ledgerPathOf(root)).tests?.full : undefined;
   const failed = failedSuiteNeedingTask(unit, runSuite, headOf(root));
   if (failed === null) return false;
-  const planPath = join(root, unit.plan);
+  const planPath = planFileOf(root, unit.plan);
   const text = readFileSync(planPath, "utf8");
   const titles = parsePlan(text).units.find((u) => u.unit === unit.unit)?.tasks.map(({ title }) => title) ?? [];
   if (titles.some((t) => t.endsWith(`fails at HEAD ${failed.head.slice(0, 7)}`))) return false;
@@ -4405,7 +4435,7 @@ function addMendTask(root, open) {
 function addConflictMendTask(root) {
   const unit = readOpenUnit(root);
   if (unit === null || typeof unit.plan !== "string" || unit.plan === "") return false;
-  const planPath = join(root, unit.plan);
+  const planPath = planFileOf(root, unit.plan);
   const text = readFileSync(planPath, "utf8");
   const tasks = parsePlan(text).units.find((u) => u.unit === unit.unit)?.tasks ?? [];
   const merge = conflictNeedingTask(root, unit, tasks);
@@ -4429,7 +4459,7 @@ function freshenMendTasks(root) {
   const failed = failedSuiteNeedingTask(unit, undefined, headOf(root));
   if (merge === null && failed === null) return;
   const freshOf = (title) => (merge === null ? null : freshMendTask(title, merge, { open })) ?? (failed === null ? null : freshSuiteMendTask(title, failed));
-  const planPath = typeof unit.plan === "string" && unit.plan !== "" ? join(root, unit.plan) : null;
+  const planPath = typeof unit.plan === "string" && unit.plan !== "" ? planFileOf(root, unit.plan) : null;
   let planText = planPath !== null && existsSync(planPath) ? readFileSync(planPath, "utf8") : null;
   if (planText !== null) {
     const before = planText;
@@ -4783,7 +4813,7 @@ const ownRange = (baseSha, fixBase) => [`${baseSha}..HEAD`, ...(typeof fixBase =
 function unitPlan(root, unit) {
   if (typeof unit.plan !== "string" || unit.plan === "" || typeof unit.unit !== "string" || unit.unit === "") return { planBoxes: null, planUnticked: null, planProblem: null };
   try {
-    const text = readFileSync(join(root, unit.plan), "utf8");
+    const text = readFileSync(planFileOf(root, unit.plan), "utf8");
     const tasks = parsePlan(text).units.find((u) => u.unit === unit.unit)?.tasks ?? [];
     const planHandDone = tasks.filter((task) => task.handDone).map((task) => task.title);
     // A task the human skipped is no part of the unit: it needs no record and no tick.
@@ -5935,7 +5965,7 @@ function unitOpen(args) {
   ensureRunRoot(root);
   const unit = { ...newUnit({ branch, base: parent, baseSha, configHash, gitConfigHash }), type };
   if (stackOn) unit.stackedOn = withoutDepth(stackOn);
-  if (planned) Object.assign(unit, { unit: planned.next.unit, plan: planned.context.plan, tracer: planned.next.tracer });
+  if (planned) Object.assign(unit, { unit: planned.next.unit, plan: planned.context.plan, ...planIdField(planned.context), tracer: planned.next.tracer });
   writeJsonAtomic(unitPathOf(root), unit, { exclusive: true });
   try {
     if (adopting) git("merge", "--ff-only", "-q", baseSha);
@@ -6873,7 +6903,7 @@ export const VERBS = {
   snapshot,
   "unit open": unitOpen, "unit fix": unitFix, "unit status": unitStatus, "unit rebase": unitRebase, "unit park": unitPark, "unit switch": unitSwitch, "human parked": humanParked, "human watch": humanWatch, "human pause": humanPause, "human resume": humanResume, "git doctor": gitDoctor, "pr lint": prLint,
   "run open": runOpen, "run retask": runRetask, "run end": runEnd, "pr refresh": prRefresh, "gate eval": gateEval, "human approve": humanApprove, "human abandon": humanAbandon, "human reopen": humanReopen, "human cut-test": humanCutTest, "human adopt": humanAdopt, "human approve-config": humanApproveConfig, "human accept": humanAccept, "human answer": humanAnswer, "human config": humanConfig, "human leak": humanLeak, "human task": humanTask, "human allow-folder": humanAllowFolder, "human take-base": humanTakeBase, test: runTests, checkpoint,
-  "plan next": planNext, "question settle": questionSettle, "question add": questionAdd, "config propose": configPropose, checks, "final-check": finalCheck, "guidance record": guidanceRecord, "stage finish": stageFinish, "stage stop": stageStop, "stage back": stageBack, "tdd state": tddState, "tdd carry": tddCarry, "tdd recheck": tddRecheck, "tdd skip": tddSkip, "refactor state": refactorState, "spike state": spikeState, "spike write": spikeWrite, "spike setup": spikeSetup, "stage fail": stageFail, "stage release": stageRelease, "stage report": stageReport, "artifact check": artifactCheck, status, "task end": taskEnd, publish,
+  "plan next": planNext, "plan new": planNew, "plan list": planList, "question settle": questionSettle, "question add": questionAdd, "config propose": configPropose, checks, "final-check": finalCheck, "guidance record": guidanceRecord, "stage finish": stageFinish, "stage stop": stageStop, "stage back": stageBack, "tdd state": tddState, "tdd carry": tddCarry, "tdd recheck": tddRecheck, "tdd skip": tddSkip, "refactor state": refactorState, "spike state": spikeState, "spike write": spikeWrite, "spike setup": spikeSetup, "stage fail": stageFail, "stage release": stageRelease, "stage report": stageReport, "artifact check": artifactCheck, status, "task end": taskEnd, publish,
 };
 
 // pb human pause: the human's clean stop. The running stage finishes; then no new stage starts, pb status --action says the

@@ -1,5 +1,6 @@
 // Gates: which gate is due, why it must ask, and what counts as passing it. The policy itself is
 // recorded by the gate hook and read here from the ledger, so no caller can supply it. Node built-ins only.
+import { planFileOf } from "./plan-store.mjs";
 import { notPostedLine, postableComment, toPostLine } from "./pr-comment.mjs";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
@@ -1099,7 +1100,7 @@ export function handDoneTasks(root) {
   if (typeof unit?.plan !== "string" || unit.plan === "" || typeof unit.unit !== "string") return [];
   let text;
   try {
-    text = readFileSync(join(root, unit.plan), "utf8");
+    text = readFileSync(planFileOf(root, unit.plan), "utf8");
   } catch {
     return [];
   }

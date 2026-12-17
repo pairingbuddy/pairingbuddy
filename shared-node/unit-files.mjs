@@ -1,4 +1,5 @@
 // Closing a unit on disk (D19): the I/O half of the unit rules in unit.mjs, which stays pure. Node built-ins, and the pure questions list.
+import { planFileOf } from "./plan-store.mjs";
 import { addQuestions, taskTitle, answerQuestion, closeLikelySettled, openQuestions, QuestionRefused, reworkCount, reworkTask, settleQuestion } from "./questions.mjs";
 import { insertTaskInUnit } from "./plan-text.mjs";
 import { openNotes, settlesAsNote } from "./rework-cap.mjs";
@@ -266,7 +267,7 @@ export function settleQuestionInUnit(root, n, how) {
   const reworks = reworkCount(unit);
   const { title, text } = reworkTask(unit.unit, reworks + 1, unit.questions[n - 1]);
   const settled = settleQuestion(unit, n, "rework", title);
-  const planPath = join(root, unit.plan);
+  const planPath = planFileOf(root, unit.plan);
   writeFileSync(planPath, insertTaskInUnit(readFileSync(planPath, "utf8"), unit.unit, text));
   writeJson(path, settled);
   return { settled: "rework", task: title };

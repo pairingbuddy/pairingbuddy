@@ -6,6 +6,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { planFileOf } from "./plan-store.mjs";
 import { PUBLISH_GATE, answeredGate, appendGuidance, gatesFor, guidanceIn, publishApproval } from "./gates.mjs";
 import { CRASH_FILE } from "./crash.mjs";
 import { movableNow } from "./movable.mjs";
@@ -44,7 +45,7 @@ export function parkedContext(root, entry) {
   const plan = [entry.plan, ...parkedEntries(root).map((other) => other.plan), jsonOr(join(runOf(root), "unit.json"), null)?.plan].find((path) => typeof path === "string" && path !== "" && !path.startsWith("/") && !path.split(/[\\/]/).includes(".."));
   let planText = null;
   try {
-    if (plan !== undefined) planText = readFileSync(join(root, plan), "utf8");
+    if (plan !== undefined) planText = readFileSync(planFileOf(root, plan), "utf8");
   } catch {
     planText = null;
   }
