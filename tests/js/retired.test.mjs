@@ -252,8 +252,26 @@ test("commit changes agent file in the file list is reported", async () => {
   );
 });
 
-test("commit changes entry in the agent config or plugin registration is reported", () => {
-  assert.fail(NOT_IMPLEMENTED);
+test("commit changes entry in the agent config or plugin registration is reported", async () => {
+  const { scanRetired } = await import("../../shared-node/retired-rules.mjs");
+  const files = {
+    "contracts/agent-config.yaml":
+      "agents:\n  write-code:\n    description: Writes code.\n  commit-changes:\n    description: Commits.\n",
+    ".claude-plugin/plugin.json":
+      '{\n  "agents": [\n    "./agents/write-code.md",\n    "./agents/commit-changes.md"\n  ]\n}\n',
+    "contracts/skill-config.yaml": "skills:\n  coding:\n    description: Codes.\n",
+  };
+
+  const findings = scanRetired(files);
+
+  assert.deepEqual(
+    findings.filter((finding) => finding.rule === "commit-changes-agent"),
+    [
+      { rule: "commit-changes-agent", path: "contracts/agent-config.yaml" },
+      { rule: "commit-changes-agent", path: ".claude-plugin/plugin.json" },
+    ],
+    "the agent config and the plugin registration that name commit-changes are each reported with their path",
+  );
 });
 
 test("file list without the commit changes agent produces no finding", () => {
