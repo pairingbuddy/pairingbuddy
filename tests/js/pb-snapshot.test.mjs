@@ -496,6 +496,31 @@ test("snapshot_in_a_task_run_reviews_only_the_task_s_own_commits", () => {
 
 const unitBase = (repo) => JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), "utf8")).baseSha;
 
+// A build that read the scenarios from before their fix built tests for cases the fix dropped (live, a Mend, 2026-12-16).
+// The safety net's snapshot takes them off the task and names their code, so the net removes it before its review.
+test("snapshot_in_the_safety_net_cuts_tests_for_cases_the_scenarios_fix_dropped", () => {
+  const artifacts = (repo) => join(repo.dir, ".pairingbuddy", "run", "task", "artifacts");
+  const write = (repo, pbKey, content) => writeFileSync(join(artifacts(repo), `${pbKey}.json`), JSON.stringify({ pb_key: pbKey, ambiguity: "", ...content }));
+  const cases = (...ids) => ({ scenarios: [{ scenario_id: "s", description: "the case", test_cases: ids.map((id) => ({ test_case_id: id, description: id })) }] });
+  const row = (id, caseId) => ({ test_id: id, test_case_id: caseId, scenario_id: "s", runner_id: "fake", test_file: "test_built.py", test_function: id });
+  const repo = makeRepo({
+    openTask: true,
+    remote: true,
+    ledger: { stage: { name: "code-safety-net", status: "active", runId: "wf_1", attempt: 1, startedAt: null }, stages: [{ name: "code-scenarios", status: "done", attempt: 1 }, { name: "code-tdd", status: "done", attempt: 1 }] },
+  });
+  const opened = pb(repo, "unit", "open", "--type", "feat", "--slug", "x");
+  assert.equal(opened.code, 0, `setup: pb unit open, stderr: ${opened.stderr}`);
+  write(repo, "code-scenarios.enumerate-scenarios-and-test-cases.-.r2.a1", cases("kept", "dropped"));
+  write(repo, "code-scenarios.fix.g1.r2.a1", cases("kept"));
+  write(repo, "code-tdd.create-test-placeholders.-.r1.a1", { tests: [row("t_kept", "kept"), row("t_dropped", "dropped")] });
+  writeFileSync(join(repo.dir, "test_built.py"), "def t_kept():\n    pass\n\ndef t_dropped():\n    pass\n");
+
+  const printed = JSON.parse(pb(repo, "snapshot").stdout);
+
+  assert.deepEqual(printed.cutPresent, [{ id: "t_dropped", test_file: "test_built.py", test_function: "t_dropped" }]);
+  assert.deepEqual(repo.ledger().tests.cut.map(({ id, by }) => [id, by]), [["t_dropped", "pb"]]);
+});
+
 // A cut test left in its file fails the full suite, so the safety net takes it out before its review.
 test("snapshot_names_each_cut_test_still_in_its_file", () => {
   const selector = (id) => ({ runner_id: "fake", test_file: "test_cut.py", test_function: id });
@@ -608,4 +633,39 @@ test("snapshot_for_a_cycle_or_outside_a_stage_records_no_stage_subject", () => {
   assert.equal(pb(cycle, "unit", "open", "--type", "feat", "--slug", "x").code, 0);
   assert.equal(pb(cycle, "snapshot", "--cycle", "t-one").code, 0);
   assert.equal(JSON.parse(readFileSync(join(cycle.dir, ".pairingbuddy", "run", "task", "ledger.json"), "utf8")).subjects, undefined, "a cycle's light review keeps its own record");
+});
+
+// Live, 2026-12-16 (T8a Rework 1): after a base merge a rework's intake read the whole merged diff in 9 pieces, and the
+// pieces pb recorded for intake made G:type ask the human over classification parts no reader was ever given. A task's
+// review reads its own changes, past the base merge, and only a review that splits has pieces on record.
+test("snapshot_in_a_rework_after_a_base_merge_reads_the_task_s_own_changes_and_records_no_pieces_for_intake", () => {
+  const repo = makeRepo({ openTask: true, remote: true, ledger: { stage: { name: "intake", status: "active", runId: "wf_1", attempt: 1, startedAt: null } } });
+  assert.equal(pb(repo, "unit", "open", "--type", "feat", "--slug", "x").code, 0);
+  const git = (...args) => execFileSync("git", args, { cwd: repo.dir, env: env(), encoding: "utf8" }).trim();
+  writeFileSync(join(repo.dir, "first-task.txt"), "first\n");
+  git("add", "first-task.txt");
+  git("commit", "-q", "-m", "first task");
+  const taskHead = git("rev-parse", "HEAD");
+  const unitPath = join(repo.dir, ".pairingbuddy", "run", "unit.json");
+  const unit = JSON.parse(readFileSync(unitPath, "utf8"));
+  // What the base brought in, merged into the unit's branch after its first task ended.
+  git("switch", "-q", "-c", "base-work", unit.baseSha);
+  writeFileSync(join(repo.dir, "from-base.txt"), "base\n");
+  git("add", "from-base.txt");
+  git("commit", "-q", "-m", "base work");
+  git("switch", "-q", unit.branch);
+  git("merge", "-q", "--no-ff", "-m", "Merge base", "base-work");
+  const merge = git("rev-parse", "HEAD");
+  writeFileSync(unitPath, JSON.stringify({ ...unit, tasks: [{ title: "first", headSha: taskHead }], commits: [taskHead], baseMerges: [{ sha: merge }] }));
+  writeFileSync(join(repo.dir, "rework.txt"), "rework\n");
+  git("add", "rework.txt");
+  git("commit", "-q", "-m", "rework");
+
+  const result = pb(repo, "snapshot");
+
+  assert.equal(result.code, 0, result.stderr);
+  const diff = readFileSync(join(repo.dir, ".pairingbuddy", "run", "subject.diff"), "utf8");
+  assert.match(diff, /rework\.txt/, "the rework's own change is the subject");
+  assert.doesNotMatch(diff, /from-base\.txt|first-task\.txt/, "what the base brought in and the ended task are not");
+  assert.equal(JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "task", "ledger.json"), "utf8")).subjects, undefined, "intake reads its subject as one");
 });

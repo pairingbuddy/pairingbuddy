@@ -2,6 +2,7 @@ import { fitBand, SEPARATOR } from '../shared-node/glance.mjs'
 import { barLines, goalGist, nextWords } from '../shared-node/end-state.mjs'
 import { tracerGoal } from '../shared-node/tracer-context.mjs'
 import { PHASES } from '../shared-node/labels.mjs'
+import { forYouMarker } from '../shared-node/needs-you.mjs'
 import { ACCENT_COLOUR, PHASE_COLOURS, STATUS_LOOKS } from './pane'
 import type { Segment, Tags } from './view'
 
@@ -84,9 +85,19 @@ export function barRows(segment: Segment, room: number): string[][] {
   return barLines(segment.text, room, BAND_BAR_LINES).map((text: string) => (room > 0 && text.length < room ? [text, ' '.repeat(room - text.length)] : [text]))
 }
 
+// What needs the human (shared-node/needs-you.mjs forYou) leads the band's row in every state, pane shown or not, so the
+// signal is there with the pane closed: in the colour a wait takes, and in the longest form that takes at most half the row.
+const FOR_YOU_PROPS = { color: 'warning', bold: true }
+export const forYouLead = (need: number | undefined, room: number, capped = 0) => forYouMarker(need ?? 0, room > 0 && Number.isFinite(room) ? Math.floor(room / 2) : 0, capped) as string
+const leadWidth = (lead: string) => (lead ? [...lead].length + SEPARATOR.length : 0)
+
 // While a stage is active or a question waits, only the segments that fit; otherwise the quiet line. The commands hint follows.
-export function Band({ Box, Text, band, goal, goalTracer, columns, running, waiting, ended, done, between, next, paneShown }: Pick<Tags, 'Box' | 'Text'> & {
+// need: how many things wait on the human's answer, which the row leads with when there are any; capped: how many units
+// wait while the cap on unfinished units holds new work, which the lead says when it fits.
+export function Band({ Box, Text, band, goal, goalTracer, columns, running, waiting, ended, done, between, next, paneShown, need = 0, capped = 0 }: Pick<Tags, 'Box' | 'Text'> & {
   paneShown?: boolean
+  need?: number
+  capped?: number
   band: Segment[]
   goal?: string
   goalTracer?: string
@@ -100,13 +111,15 @@ export function Band({ Box, Text, band, goal, goalTracer, columns, running, wait
 }) {
   // The pane above says the task, the step, the time, the questions and any stop: the band repeats none of it, only the
   // commands the pane does not name.
+  const lead = forYouLead(need, columns > 0 ? columns - CONTROL_WIDTH : Infinity, capped)
+  const leadTexts = lead ? [<Text key="for-you" wrap="truncate-end" {...FOR_YOU_PROPS}>{lead}</Text>, <Text key="for-you-sep" wrap="truncate-end">{SEPARATOR}</Text>] : []
   if (paneShown) {
-    const room = columns > 0 ? columns - CONTROL_WIDTH : Infinity
+    const room = columns > 0 ? columns - CONTROL_WIDTH - leadWidth(lead) : Infinity
     const hintText = HINTS.find(form => form.length <= room) ?? ''
     return (
       <Box flexDirection="column">
       <Text key="rule" dimColor>{rule(columns)}</Text>
-      <Text key="quiet" dimColor wrap="truncate-end">{hintText}</Text>
+      <Box flexShrink={1}>{leadTexts}<Text key="quiet" dimColor wrap="truncate-end">{hintText}</Text></Box>
       </Box>
     )
   }
@@ -116,12 +129,13 @@ export function Band({ Box, Text, band, goal, goalTracer, columns, running, wait
   const loud = running || waiting ? band.find(isLoud) : undefined
   const source = loud ? band.filter(segment => segment !== loud) : band
   // The hint is the lowest priority: it gives way to its short form, then to nothing, before any segment is cut.
-  const content = running || waiting ? fitBand(source, bandColumns(columns)) : undefined
-  const hint = content && HINTS.find(candidate => JSON.stringify(fitBand(source, bandColumns(columns, candidate))) === JSON.stringify(content))
+  const rowColumns = (hint?: string) => bandColumns(columns, hint) - leadWidth(lead)
+  const content = running || waiting ? fitBand(source, rowColumns()) : undefined
+  const hint = content && HINTS.find(candidate => JSON.stringify(fitBand(source, rowColumns(candidate))) === JSON.stringify(content))
   const shown = content
   const quiet = quietLine({ between, ended, done, next })
   // The hint gives way first when the width is short; with no width known yet it stays.
-  const room = columns > 0 ? columns - CONTROL_WIDTH - (quiet.head?.length ?? 0) : Infinity
+  const room = columns > 0 ? columns - CONTROL_WIDTH - (quiet.head?.length ?? 0) - leadWidth(lead) : Infinity
   const quietText = [...HINTS.map(form => `${quiet.words}${IDLE_SEPARATOR}${form}`), quiet.words].find(text => text.length <= room) ?? quiet.words
   // The goal leads on its own row, so the step below it stays where the eye learnt to find it: two rows at most.
   // A loud state's bar takes the goal's row (the pane keeps the goal), so the band stays two rows.
@@ -133,6 +147,7 @@ export function Band({ Box, Text, band, goal, goalTracer, columns, running, wait
     {gist && <Text key="goal" bold wrap="truncate-end">{gist}</Text>}
     {loud && barRows(loud, bandColumns(columns)).map((parts, row) => <Box key={`bar-${row}`}>{parts.map((part, i) => <Text key={`bar-${i}`} wrap="truncate-end" {...STATUS_LOOKS[loud.state!].headProps}>{part}</Text>)}</Box>)}
     <Box flexShrink={1}>
+      {leadTexts}
       {shown
         ? shown.flatMap((segment: Segment, i: number) => [
             ...(i > 0 ? [<Text key={`sep-${segment.id}`} wrap="truncate-end">{SEPARATOR}</Text>] : []),

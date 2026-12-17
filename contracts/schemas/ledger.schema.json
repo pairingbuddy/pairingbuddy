@@ -70,6 +70,29 @@
             "string",
             "null"
           ]
+        },
+        "process": {
+          "description": "The owning session's process, versioned by v; absent in an older record. v1: pid, its start time as ps lstart prints it, and the host.",
+          "type": "object",
+          "required": [
+            "v"
+          ],
+          "properties": {
+            "v": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "pid": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "start": {
+              "type": "string"
+            },
+            "host": {
+              "type": "string"
+            }
+          }
         }
       }
     },
@@ -154,6 +177,16 @@
               "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$"
             }
           ]
+        },
+        "inputs": {
+          "description": "What fed the stage at its start, as fingerprints (task, head, tree, build, config, guidance; null for a part that did not read). A stop on pb's own refusal with all of them unchanged is not rerun. May be absent.",
+          "type": "object",
+          "additionalProperties": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
         }
       }
     },
@@ -313,6 +346,19 @@
             "output": {
               "description": "The raw tail of the test run behind the stop, shown only in the report. May be absent.",
               "type": "string"
+            },
+            "failing": {
+              "description": "The tests (or runners) that still fail, whole, for the ask and its page. May be absent.",
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "tried": {
+              "description": "What the build already tried before it stopped, in plain words. May be absent.",
+              "type": "string",
+              "minLength": 1
             }
           }
         }

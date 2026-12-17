@@ -18,6 +18,21 @@
       "additionalProperties": true
     },
     "config_globs": { "type": "array", "items": { "type": "string" } },
+    "unfinished_units": { "type": "integer", "minimum": 0, "description": "The cap on unfinished units (open and parked, not yet published or ended): at the cap no new plan unit opens, and the build finishes one first. Default 3; 0 turns the cap off." },
+    "generated": {
+      "type": "array",
+      "description": "The repo's generators: files they write are never mended by hand. On a base merge a conflicted output takes the base's side and is rebuilt once no source holds a marker; after every merge pb makes, stale outputs are rebuilt into it; a Mend's commit rebuilds them and takes them in.",
+      "items": {
+        "type": "object",
+        "required": ["command", "outputs"],
+        "properties": {
+          "command": { "type": "string", "minLength": 1, "description": "Writes the outputs. Run from the repo root, with no shell." },
+          "check": { "type": "string", "minLength": 1, "description": "Exits 0 when the outputs are current (a --check run). Omitted, the command always runs." },
+          "outputs": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 }, "description": "Globs of the files the command writes, as config_globs match them." }
+        },
+        "additionalProperties": false
+      }
+    },
     "leak_denylist": { "type": "array", "items": { "type": "string" }, "description": "Words (company or product names) pb publish and pb pr refresh refuse to send to a repo gh does not confirm is private. Matched in any letter case." },
     "commit": {
       "type": "object",

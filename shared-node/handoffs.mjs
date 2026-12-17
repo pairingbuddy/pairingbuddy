@@ -13,7 +13,55 @@ export function scenarioCaseCount(scenarios) {
 // fixed twice: for the reported case and for its family, so its return must also name the family (familyProblem).
 export function scenariosProblem(result, taskType) {
   if (scenarioCaseCount(result?.scenarios) === 0) return 'the scenarios step returned no test cases, so the tests step would have nothing to write tests from';
-  return taskType === 'bug_fix' ? familyProblem(result) : null;
+  return finalCheckCasesProblem(result) ?? (taskType === 'bug_fix' ? familyProblem(result) : null);
+}
+
+// Why the build must not write tests from the scenarios that stand now, or null: the scenarios stage recorded at its finish
+// which return it handed on and that return's hash, and G:scenarios passed on that. Another return standing now, or the
+// same one changed, is not what the gate passed. A ledger from before the record (record undefined) says nothing.
+export function handedOnProblem(record, key, sha256) {
+  if (record === null || record === undefined) return null;
+  if (record.key !== key) return `the scenarios the build would write tests from (${key}) are not the ones G:scenarios passed (${record.key}), so pb writes no test from them`;
+  if (record.sha256 !== sha256) return `the scenarios at ${key} changed after G:scenarios passed them, so pb writes no test from them`;
+  return null;
+}
+
+// ---------- final checks are pb's, never test cases ----------
+// pb runs the full suite and the lint and format checks itself at every task's end, and a live smoke run is a final check
+// the human runs. A test case that only says one of them passes is no test: its test would run the project's own suite
+// from inside that suite (live, a base-merge Mend, 2026-12-16). The claim must be the case's subject, at its start, so a
+// test of the code those runs use ("pb publish refuses when the full suite fails") stays a test case.
+const FINAL_CHECK_LEAD = /^(?:(?:verify|check|ensure|assert|confirm)(?: that)? )?(?:the )?/;
+const FINAL_CHECK_TAIL = '(?: (?:at|on|after|with|for|in|again|still|locally|live|within|when|once)\\b.*)?$';
+const FINAL_CHECK_VERB = '(?:still )?(?:pass|passes|passing|is green|are green|stays green|stay green|runs green|run green|green|is clean|are clean|stays clean|clean|succeeds?)';
+const FINAL_CHECK_PATTERNS = [
+  ['suite', new RegExp(`^(?:(?:full|whole|entire|complete) (?:test )?suite|test suite|all (?:the )?tests|every test)(?:(?: (?:and|plus|with))? (?:the )?(?:lint|linting|linter|format|formatting|ruff|checks?))* ${FINAL_CHECK_VERB}${FINAL_CHECK_TAIL}`)],
+  ['lint', new RegExp(`^(?:\\w+ )?(?:lint|linting|linter|format|formatting|ruff|eslint|prettier|flake8|black|mypy|type ?check(?:ing)?)(?: (?:and|plus) (?:the )?(?:lint|linting|format|formatting|type ?checks?))?(?: (?:check|checks))? ${FINAL_CHECK_VERB}${FINAL_CHECK_TAIL}`)],
+  ['smoke', new RegExp(`^(?:(?:live|real) )?(?:smoke(?: (?:run|runs|test|tests|check|checks))?(?: s\\d+(?: (?:to|through) s\\d+)?)?|s\\d+(?: (?:to|through) s\\d+)?(?: smoke)?(?: (?:run|runs))?) ${FINAL_CHECK_VERB}${FINAL_CHECK_TAIL}`)],
+];
+
+const finalCheckText = (text) => (typeof text === 'string' ? text.toLowerCase().replace(/[-_,;]+/g, ' ').replace(/\s+/g, ' ').trim().replace(FINAL_CHECK_LEAD, '') : '');
+
+// Which final check a test case (or a test row) only claims passes: 'suite', 'lint' or 'smoke', or null for a real test case.
+// Its id and its description are read alike.
+export function finalCheckKind(testCase) {
+  const texts = [testCase?.test_case_id, testCase?.description, testCase?.test_case_description, testCase?.test_id].map(finalCheckText).filter((text) => text !== '');
+  for (const [kind, pattern] of FINAL_CHECK_PATTERNS) if (texts.some((text) => pattern.test(text))) return kind;
+  return null;
+}
+
+// Why a scenarios return lists a final check as a test case, as feedback for the next try, or null when it lists none.
+export function finalCheckCasesProblem(result) {
+  const cases = (Array.isArray(result?.scenarios) ? result.scenarios : []).flatMap((scenario) => (Array.isArray(scenario?.test_cases) ? scenario.test_cases : []));
+  const named = (kinds) => cases.filter((testCase) => kinds.includes(finalCheckKind(testCase))).map((testCase) => String(testCase?.test_case_id ?? testCase?.description));
+  const ours = named(['suite', 'lint']);
+  const smoke = named(['smoke']);
+  if (ours.length === 0 && smoke.length === 0) return null;
+  const parts = [
+    ...(ours.length === 0 ? [] : [`${ours.join(', ')} ${ours.length === 1 ? 'is a final check' : 'are final checks'} pb runs itself: the full suite and the lint and format checks run at every task's end, so drop ${ours.length === 1 ? 'it' : 'them'} from the scenarios and from final_checks`]),
+    ...(smoke.length === 0 ? [] : [`${smoke.join(', ')} ${smoke.length === 1 ? 'is a live run' : 'are live runs'}, which no test can pass: move ${smoke.length === 1 ? 'it' : 'them'} to final_checks`]),
+  ];
+  return `the scenarios list final checks as test cases. ${parts.join('; ')}. A test of the code those runs use is still a test case`;
 }
 
 const isBlank = (value) => typeof value !== 'string' || value.trim() === '';
@@ -33,4 +81,32 @@ export function familyProblem(result) {
   if (untested.length === 0) return null;
   const sites = untested.map((member) => (isBlank(member?.site) ? 'a member with no site' : member.site)).join('; ');
   return `the family of this bug fix lists places with no test case in the scenarios: ${sites}. Give each one a test case in the scenarios and name its test_case_id`;
+}
+
+// ---------- what a kept fix must still hand on ----------
+// A review's fix rewrites a stage's return, and the return it writes stands in place of the one before. The fix loop keeps
+// no fix that the stage's finish, or the step that ends the stage, would refuse: it rolls the fix back, so the version
+// before it stands, and gives the next try these words (live, T12a, 2026-12-17: a scenarios fix dropped a bug fix's family,
+// the finish stopped on it, and the stage's whole attempt was lost). One check per stage whose fix loop runs in artifact
+// mode; a commit-mode fix is judged by pb checkpoint, which runs the full suite the finish asks for.
+const missingTextProblem = (result, field, what) => (isBlank(result?.[field]) ? `the fix's return has no ${field}, and ${what}` : null);
+
+// Why pb spike write, which ends the spike's write-up stage, cannot write this return, or null when it can.
+export function spikeDocumentProblem(result) {
+  return typeof result?.document === 'string' && result.document.length > 0 ? null : 'the document-spike return has no document: its document must be a non-empty string, the write-up pb writes to the spike\'s doc_path';
+}
+
+export const FIX_KEEP_CHECKS = {
+  intake: (result) => missingTextProblem(result, 'task_type', 'the run is typed from it'),
+  'code-scenarios': (result, taskType) => scenariosProblem(result, taskType),
+  'code-spike-document': (result) => spikeDocumentProblem(result),
+  'pr-draft': (result) => missingTextProblem(result, 'title', 'the pull request is opened with it') ?? missingTextProblem(result, 'body', 'the pull request\'s description is its body'),
+};
+
+// Why the stage could not finish with this fix's return standing, as feedback for the next try, or null when it could (or
+// the stage has no keep check). taskType is the run's: only a bug fix must name its family.
+export function fixKeepProblem(stage, result, taskType) {
+  if (!Object.hasOwn(FIX_KEEP_CHECKS, stage)) return null;
+  if (result === null || typeof result !== 'object') return 'the fix returned nothing pb can read';
+  return FIX_KEEP_CHECKS[stage](result, taskType);
 }

@@ -1,12 +1,14 @@
 export const meta = { name: 'intake', description: 'Internal stage, started by the coding skill inside a run. Do not call it directly: use /pairingbuddy:code' };
 
 // pb-inline-module shared-node/step-recovery.mjs
+// pb-inline-module shared-node/handoffs.mjs
 // pb-inline-module shared-node/keys.mjs
 // pb-inline-module shared-node/labels.mjs
 // pb-inline-module shared-node/lens-merge.mjs
 // pb-inline-module shared-node/mistake-check.mjs
 // pb-inline-module shared-node/shell-word.mjs
 // pb-inline-module shared-node/spent-line.mjs
+// pb-inline-module shared-node/stated-type.mjs
 // pb-inline RESULT_SCHEMA contracts/schemas/classify-task-result.schema.json
 // pb-inline LENSES contracts/lenses.json
 // pb-inline LENS_SCHEMA contracts/schemas/lens-result.schema.json
@@ -18,9 +20,21 @@ export const meta = { name: 'intake', description: 'Internal stage, started by t
 const missing = missingArgument();
 if (missing !== null) return missing;
 
+const stage = 'intake';
+
+// A task that states its type is classified already: the human's answer at G:type, the plan's Type: line the human
+// approved with the plan, or the line pb writes into a task it makes itself (a Mend). No classifier runs on it and no lens
+// argues with it (live, 2026-12-17: a lens raised "certain rests on a label" against the human's answer, and the fix loop
+// burned two fixes and a rollback flipping it). G:type passes on the stated type; only the baseline is left to record.
+const taskText = typeof args.task === 'string' ? args.task : [args.task?.description, args.task?.context].filter((part) => typeof part === 'string').join('\n\n');
+const stated = statedType(taskText, STAGES.migratedTypes);
+if (stated !== null) {
+  const settledEnd = await endStage(stage, ['test --baseline', 'stage finish'], { round: 2 });
+  return { started: true, stated, ...endOutcome(settledEnd) };
+}
+
 phase('classify-task');
 
-const stage = 'intake';
 const role = 'classify-task';
 const pbKey = buildKey({ stage, role, item: null, round: 1, attempt: args.attempt });
 const label = buildLabel({ stage, phase: null, role, item: null, round: 1 });

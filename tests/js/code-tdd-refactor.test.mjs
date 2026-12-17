@@ -22,7 +22,6 @@ const LENS = "pairingbuddy:lens";
 const FIX_TESTS = "pairingbuddy:refactor-tests";
 const FIX_CODE = "pairingbuddy:refactor-code";
 const COVERAGE = "pairingbuddy:verify-test-coverage";
-const artifact = (key) => `.pairingbuddy/run/task/artifacts/${key}.json`;
 
 const row = (test_id) => ({ test_id, test_case_id: "c", scenario_id: "s", runner_id: "pytest", test_file: "tests/test_a.py", test_function: `test_${test_id}` });
 const commandsOf = ({ prompt }) => blockOf(prompt, "commands").split("\n").map((line) => line.replace(`${PB} `, ""));
@@ -139,7 +138,8 @@ test("code-tdd-refactor-labels-carry-the-refactor-phase-and-the-cycle", async ()
 
 test("code-tdd-each-refactor-fixer-gets-its-paths-and-a-findings-block", async () => {
   const { calls } = await runStage();
-  const tests = artifact("code-tdd.create-test-placeholders.-.r1.a1");
+  // The list as pb resolves it now, every declared rename applied (pb writes it after each step).
+  const tests = ".pairingbuddy/run/task/tests-now.json";
   const shared = { test_config: ".pairingbuddy/test-config.json", human_guidance: ".pairingbuddy/human-guidance.json" };
 
   for (const agentType of [FIX_TESTS, FIX_CODE]) {

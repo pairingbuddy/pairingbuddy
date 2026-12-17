@@ -390,7 +390,7 @@ test("code-scenarios passes artifact mode with the enumerator agent type and its
   const enumerated = ".pairingbuddy/run/task/artifacts/code-scenarios.enumerate-scenarios-and-test-cases.-.r1.a2.json";
   const fixed = ".pairingbuddy/run/task/artifacts/code-scenarios.fix.g1.r2.a2.json";
 
-  const { calls } = await runStage(ARGS, fixLoopAgent({ fix: (prompt) => ({ pb_key: keyOf(prompt), ambiguity: "", scenarios: [] }) }));
+  const { calls } = await runStage(ARGS, fixLoopAgent({ fix: (prompt) => ({ pb_key: keyOf(prompt), ambiguity: "", scenarios: ONE_CASE }) }));
 
   const enumeratorCalls = calls.filter(({ opts }) => opts.agentType === ENUMERATOR);
   assert.equal(enumeratorCalls.length, 2, "the enumerator runs once, then once more as the fix agent");
@@ -422,7 +422,7 @@ test("code-scenarios caps its fixes after exactly maxAttempts rollbacks when eve
   const MAX_ATTEMPTS = contractOf(LENSES_CONTRACT).maxAttempts;
   const agent = async (prompt, opts) => {
     if (opts.agentType === "pairingbuddy:course-checker") return { pb_key: keyOf(prompt), finding_id: JSON.parse(blockOf(prompt, "findings"))[0].id, verdict: "wrong-direction", mistake: "wrong", what_went_wrong: "off course" };
-    return fixLoopAgent({ fix: (fixPrompt) => ({ pb_key: keyOf(fixPrompt), ambiguity: "", scenarios: [] }) })(prompt, opts);
+    return fixLoopAgent({ fix: (fixPrompt) => ({ pb_key: keyOf(fixPrompt), ambiguity: "", scenarios: ONE_CASE }) })(prompt, opts);
   };
 
   const { calls, result } = await runStage(ARGS, agent);
@@ -439,7 +439,7 @@ test("code-scenarios caps its fixes after exactly maxAttempts rollbacks when eve
 // Test case: scenarios-first-course-check-opus-after-rollback
 test("code-scenarios-first-course-check-opus-after-rollback", async () => {
   const rolledBackSnapshot = { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, paths: CORPUS, rolledBack: 1 }) };
-  const base = fixLoopAgent({ fix: (prompt) => ({ pb_key: keyOf(prompt), ambiguity: "", scenarios: [] }) });
+  const base = fixLoopAgent({ fix: (prompt) => ({ pb_key: keyOf(prompt), ambiguity: "", scenarios: ONE_CASE }) });
   const agent = async (prompt, opts) => (opts.agentType === "pairingbuddy:runner" && prompt.includes(SNAPSHOT_KEY) ? rolledBackSnapshot : base(prompt, opts));
 
   const { calls } = await runStage(ARGS, agent);
@@ -469,6 +469,28 @@ test("code-scenarios asks the enumerator again, with the reason, when its return
   assert.ok(enumeratorCalls[1].prompt.includes("Return pb_key exactly as: code-scenarios.enumerate-scenarios-and-test-cases.-.r2.a2"), "the second try has its own key");
   assert.match(enumeratorCalls[1].prompt, /no test cases/, "the second try is told why the first was refused");
   assert.equal(result.pbKey, "code-scenarios.enumerate-scenarios-and-test-cases.-.r2.a2", "the stage goes on with the return that has test cases");
+});
+
+// Final checks are pb's (live, a base-merge Mend, 2026-12-16): a return that lists the full suite or lint as a test case
+// is asked again, told to drop it.
+test("code-scenarios asks the enumerator again, telling it to drop a final check listed as a test case", async () => {
+  const ENUMERATOR = `pairingbuddy:${AGENT}`;
+  const withSuite = [{ ...ONE_CASE[0], test_cases: [...ONE_CASE[0].test_cases, { test_case_id: "full-suite-passes", description: "the full suite passes" }] }];
+  let tries = 0;
+  const agent = async (prompt, opts) => {
+    if (opts.agentType === ENUMERATOR) {
+      tries += 1;
+      return { pb_key: keyOf(prompt), ambiguity: "", notes: "", scenarios: tries === 1 ? withSuite : ONE_CASE };
+    }
+    return standIn(prompt, opts);
+  };
+
+  const { calls, result } = await runStage(ARGS, agent);
+
+  const enumeratorCalls = calls.filter(({ opts }) => opts.agentType === ENUMERATOR);
+  assert.equal(enumeratorCalls.length, 2, "the return with a final check is asked again once");
+  assert.match(enumeratorCalls[1].prompt, /full-suite-passes is a final check pb runs itself.*drop it/, "the second try is told to drop it");
+  assert.equal(result.pbKey, "code-scenarios.enumerate-scenarios-and-test-cases.-.r2.a2");
 });
 
 test("code-scenarios stops asking after its tries, reviews nothing, and leaves the refusal to stage finish", async () => {
@@ -536,4 +558,45 @@ test("code-scenarios given a bug fix's task type asks for the family on its firs
   assert.match(calls[0].prompt, /This task is a bug fix/, "the first try is told it is a bug fix and must name the family");
   assert.deepEqual(calls.slice(0, 3).map(({ opts }) => opts.agentType), [ENUMERATOR, ENUMERATOR, "pairingbuddy:runner"], "the return with no family is asked again before the snapshot");
   assert.equal(result.pbKey, "code-scenarios.enumerate-scenarios-and-test-cases.-.r2.a2");
+});
+
+// An existing_test must name a test its file declared before the task. Live, T12c2 Task 131 (2026-12-16): a case named "a
+// direct old-path Agent call", a table row's label, and the build met it only mid-way, where it blocked the test list. pb
+// snapshot says so where the scenarios are made, and the enumerator is asked again with pb's words.
+test("code-scenarios asks the enumerator again, with pb's words, when an existing_test names no test", async () => {
+  const ENUMERATOR = `pairingbuddy:${AGENT}`;
+  const said = "the scenarios name older tests that are no tests: test case old-path: tests/js/gate.test.mjs holds a direct old-path Agent call only as other text (a table row's label, a describe block or a comment), not as a test of its own";
+  const agent = async (prompt, opts) => {
+    if (opts.agentType === ENUMERATOR) return { pb_key: keyOf(prompt), ambiguity: "", notes: "", scenarios: ONE_CASE };
+    if (opts.agentType === "pairingbuddy:runner" && prompt.includes(" snapshot")) return { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, paths: CORPUS, olderTests: said }) };
+    return standIn(prompt, opts);
+  };
+
+  const { calls, result } = await runStage(ARGS, agent);
+
+  const enumeratorCalls = calls.filter(({ opts }) => opts.agentType === ENUMERATOR);
+  assert.equal(enumeratorCalls.length, 2, "the return that names a label is asked again once");
+  assert.ok(blockOf(enumeratorCalls[1].prompt, "previous_refusal").includes(said), "the second try is told pb's words");
+  assert.equal(result.pbKey, "code-scenarios.enumerate-scenarios-and-test-cases.-.r2.a2", "the stage goes on with the new return");
+});
+
+// Scenario: fixes-keep-finish-valid. Live, T12a (2026-12-17): a fix took a bug fix's family out, and the stage could not
+// finish. The fix of a bug fix's scenarios is told to keep it, and a fix that drops it is rolled back, never checked.
+test("code-scenarios tells a bug fix's scenarios fix to keep the family, and sets aside a fix that drops it", async () => {
+  const FAMILY = { family: [], family_none_reason: "searched every caller of the parser: none" };
+  const base = fixLoopAgent({ fix: (prompt) => ({ pb_key: keyOf(prompt), ambiguity: "", scenarios: ONE_CASE }) });
+  const agent = async (prompt, opts) => {
+    if (opts.agentType === "pairingbuddy:runner" && prompt.includes(" snapshot")) return bugFixSnapshot;
+    if (opts.agentType === `pairingbuddy:${AGENT}` && !prompt.includes("code-scenarios.fix.")) return { pb_key: keyOf(prompt), ambiguity: "", notes: "", scenarios: ONE_CASE, ...FAMILY };
+    return base(prompt, opts);
+  };
+
+  const { calls, result } = await runStage(ARGS, agent);
+
+  const fixes = calls.filter(({ opts, prompt }) => opts.agentType === `pairingbuddy:${AGENT}` && prompt.includes("code-scenarios.fix."));
+  assert.match(fixes[0].prompt, /Never drop family without family_none_reason/, "the fix is told to keep the family");
+  assert.equal(countOf(calls, "pairingbuddy:course-checker"), 0, "no fix that dropped the family is checked");
+  assert.ok(calls.some(({ opts, prompt }) => opts.agentType === "pairingbuddy:runner" && blockOf(prompt, "commands").includes(" rollback --artifact --from code-scenarios.fix.g1.")), "each such fix is set aside");
+  assert.match(blockOf(fixes[1].prompt, "what_went_wrong"), /family/, "the next try is told why");
+  assert.equal(result.stopReason ?? null, null, "the stage goes on to its finish");
 });

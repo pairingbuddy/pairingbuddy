@@ -1,6 +1,8 @@
 // Scenario human-adopt: `pb human adopt [--force]` takes over a run owned by another session.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { hostname } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 
@@ -8,6 +10,7 @@ import { ATTEMPT, makeRepo, pb } from "./cli-repo-fixture.mjs";
 import { INTAKE_DONE, workStages } from "./ledger-fixture.mjs";
 import { ATTEMPT_CAP, HUMAN_STOPPED, STAGE_STOP_REASONS } from "../../shared-node/stop-codes.mjs";
 import { pbJson } from "./pb-json.mjs";
+import { processStart } from "../../shared-node/owner-process.mjs";
 import { withoutPaths } from "./path-words.mjs";
 
 // Shared by the adopt tests: exit 0, the adopted JSON, owner cleared, the active stage failed.
@@ -81,6 +84,34 @@ describe("human-adopt", () => {
     const owner = "first-session";
     const lastSeen = new Date(Date.now() - 20 * 60_000).toISOString();
     const repo = makeRepo({ ledger: { owner: { sessionId: owner, lastSeen } } });
+    const activeName = repo.ledger().stage.name;
+
+    const result = pb(repo, "human", "adopt");
+
+    assertAdopted(repo, result, { owner, activeName });
+  });
+
+  // Two live sessions on one repo: the owner blocked in a long Workflow call is not seen for the span, yet its process runs.
+  test("adopt-refuses-a-stale-owner-whose-process-still-runs-here", () => {
+    const lastSeen = new Date(Date.now() - 20 * 60_000).toISOString();
+    const live = { v: 1, pid: process.pid, start: processStart(process.pid), host: hostname() };
+    const repo = makeRepo({ ledger: { owner: { sessionId: "first-session", lastSeen, process: live } } });
+    const ledgerPath = join(repo.dir, ".pairingbuddy", "run", "task", "ledger.json");
+    const before = readFileSync(ledgerPath);
+
+    const result = pb(repo, "human", "adopt");
+
+    assert.equal(result.code, 1, `exits 1: stdout ${result.stdout}, stderr ${result.stderr}`);
+    assert.match(result.stderr, new RegExp(`first-session[^\\n]*process ${process.pid}[^\\n]*still runs`), "it names the session and its live process");
+    assert.match(result.stderr, /human adopt --force/, "it names the same line retyped with --force");
+    assert.ok(readFileSync(ledgerPath).equals(before), "the ledger bytes are unchanged");
+  });
+
+  test("adopt-takes-a-stale-owner-whose-process-is-gone", () => {
+    const owner = "first-session";
+    const lastSeen = new Date(Date.now() - 20 * 60_000).toISOString();
+    const gone = spawnSync("true").pid;
+    const repo = makeRepo({ ledger: { owner: { sessionId: owner, lastSeen, process: { v: 1, pid: gone, start: "Thu Jan  1 00:00:00 1970", host: hostname() } } } });
     const activeName = repo.ledger().stage.name;
 
     const result = pb(repo, "human", "adopt");

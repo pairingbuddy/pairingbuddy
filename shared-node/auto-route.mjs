@@ -107,10 +107,13 @@ export function baseHold(run, { way = "rebase" } = {}) {
 }
 
 // How a moved base comes into the unit's branch, the one rule for every take-in pb makes or names: by a merge once the
-// branch was pushed (a rebase would rewrite the history its pull request and others already have) or holds a base merge (a
-// rebase would replay or drop what it brought in); only a branch that is neither is rebased (live, 2026-12-16: a pushed
-// unit was told to run pb unit rebase).
-export const takeInWay = ({ pushed, merged }) => (pushed || merged ? "merge" : "rebase");
+// branch was pushed (a rebase would rewrite the history its pull request and others already have), holds a base merge (a
+// rebase would replay or drop what it brought in), or has any commit of its own (own: commits past its base, recorded or
+// not). Its pull request is squash-merged, so a rebase gains it nothing, and a rebase can leave a recorded commit with no
+// match (live, 2026-12-16: docs commits auto-merged differently and two parked units were refused). Only a branch with
+// nothing of its own is rebased, which just moves it onto the base (live, 2026-12-16: a pushed unit was told to run pb
+// unit rebase).
+export const takeInWay = ({ pushed, merged, own = 0 }) => (pushed || merged || own > 0 ? "merge" : "rebase");
 
 // Whether pb takes the moved base in before the code run's next stage: no commit of the task's own yet, nothing running,
 // a clean tree, and no conflict an earlier merge left marked (they are mended first: conflictRunStep). baseMoved and
@@ -185,10 +188,14 @@ export const routeOf = (hold) => (hold.kind === "stop" ? (STOP_ROUTES[hold.code]
 // setting the unit aside lets other work go on (the parking rule), else null. The human's own uncommitted changes are no
 // reason to wait: setting a unit aside never touches them.
 // Returns null (the normal next action stands), { do: "retry" }, { do: "park" } or { do: "wait", why }.
+// A futile stop (shared-node/futile-rerun.mjs: pb's own refusal with nothing that feeds the stage changed) is never rerun:
+// another attempt would refuse the same way, so it is set aside for the human's evidence ask at once ({ do: "park",
+// futile: true }), whether or not other work goes on meanwhile.
 export function autoDecide({ hold, clears = 0, park = null }) {
   if (hold === null || hold === undefined) return null;
   const route = routeOf(hold);
   if (route === HARD) return { do: "wait", why: hold.why ?? hold.kind };
+  if (hold.futile === true) return { do: "park", futile: true };
   if (route === RETRY && clears < AUTO_CLEARS) return { do: "retry" };
   return park === "park" ? { do: "park" } : { do: "wait", why: hold.why ?? hold.kind };
 }
@@ -200,7 +207,8 @@ export function autoDecide({ hold, clears = 0, park = null }) {
 
 // facts: crashed (the verb pb crashed in, or undefined) and crashDetail; silentStage (the plain name of a stage whose
 // workflow went silent, or null); goOnGate (the gate the human's own stop asks about, or null); answered ({ answer, gate }
-// of a gate the human answered, or undefined); held ({ code, text } of the run's stop, or null); needsHuman ({ gate, reason } or null);
+// of a gate the human answered, or undefined); held ({ code, text, futile? } of the run's stop, or null; futile: why a rerun
+// is futile, shared-node/futile-rerun.mjs); needsHuman ({ gate, reason } or null);
 // humanLine (a line only the human types stands); refusal (a function giving the finishing verb pb refused on this same
 // state, or undefined; called only when nothing before it holds, since working it out reads the next action).
 export function holdFrom(facts) {
@@ -209,7 +217,7 @@ export function holdFrom(facts) {
   if (facts.goOnGate !== null && facts.goOnGate !== undefined) return { kind: "human-stopped-question", why: `the human stopped the run at ${facts.goOnGate}` };
   if (facts.answered?.answer === "stop") return { kind: "answered-stop", why: `the human answered stop at ${facts.answered.gate}` };
   if (facts.answered !== undefined) return { kind: "answered-gate", why: `it waits for the human's line at ${facts.answered.gate}` };
-  if (facts.held !== null && facts.held !== undefined) return { kind: "stop", code: facts.held.code, why: `its run stopped: ${facts.held.text}` };
+  if (facts.held !== null && facts.held !== undefined) return { kind: "stop", code: facts.held.code, why: `its run stopped: ${facts.held.text}`, ...(facts.held.futile ? { futile: true, futileWhy: facts.held.futile } : {}) };
   if (facts.needsHuman !== null && facts.needsHuman !== undefined) return { kind: "gate", why: `it waits for the human at ${facts.needsHuman.gate}: ${facts.needsHuman.reason ?? ""}`.replace(/: $/, "") };
   if (facts.humanLine === true) return { kind: "human-line", why: "pb handed the human a line only they type" };
   const refusal = facts.refusal?.();
@@ -229,14 +237,25 @@ const SEEN_HOLDS = new Set(["stop", "gate"]);
 export const forcedPark = (hold) => (SEEN_HOLDS.has(hold.kind) ? null : { kind: "decision", why: hold.why });
 
 // The holds that are pb's own failure, not a question for the human: pb tries the unit again on its own later
-// (retryLater) before the human is asked.
-export const isSelfFault = (hold) => ["crash", "dead-stage", "loop", "refused"].includes(hold.kind) || (hold.kind === "stop" && STOP_ROUTES[hold.code] === RETRY);
+// (retryLater) before the human is asked. A futile stop is none: tried again on the same inputs it refuses the same way.
+export const isSelfFault = (hold) => ["crash", "dead-stage", "loop", "refused"].includes(hold.kind) || (hold.kind === "stop" && hold.futile !== true && STOP_ROUTES[hold.code] === RETRY);
 
 // How many times pb takes a unit up again on its own after its own failure set it aside, before the human decides.
 export const AUTO_RETRIES = 2;
 
 // Whether a unit set aside for pb's own failure is taken up again on its own, not yet the human's decision.
 export const retryLater = (entry) => entry.selfFault === true && entry.goOn !== true && (entry.autoRetries ?? 0) < AUTO_RETRIES;
+
+// Whether pb takes a parked unit up again on its own because pb itself changed since the unit stopped or was set aside
+// (entry.pbBuild, the build it parked on, against build, the build now): a fix in pb may be what it waited for, so it is
+// tried once on the new build before the human is asked; parked again, it records the new build, so it is tried once. A
+// gate's question and the human's own stop are theirs whatever pb is.
+export function retryOnNewBuild(entry, ledger, build) {
+  if (entry?.kind !== "decision" || entry.goOn === true || typeof entry.pbBuild !== "string" || typeof build !== "string" || build === entry.pbBuild) return false;
+  if (ledger?.needsHuman) return false;
+  if (ledger?.stop) return ledger.stop.code !== HUMAN_STOPPED;
+  return entry.held === true || entry.selfFault === true;
+}
 
 // The loop guard's limits (shared-node/auto-loop.mjs keeps the marker). pb status --action is read more often than a turn
 // ends, so the same state named by status counts as a loop only past STATUS_LOOP_LIMIT readings in a row. A cycle between
