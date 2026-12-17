@@ -993,6 +993,47 @@ describe("a refused task end is not named again on the same state", () => {
   });
 });
 
+// Live gap (#232): the safety net's send-back for behaviour it handed to the build was refused, the stage went on to docs
+// and finish, and the behaviour stayed unwritten: the task ended on findings left as is. An edge gap no test went RED,
+// then GREEN for keeps the task from ending (shared-node/edge-behaviour.mjs): the run goes back to the build within the
+// send-back cap, then the unit is set aside with the gap's evidence.
+describe("behaviour handed back to the build and never built", IN_PARALLEL, () => {
+  const BUILD = "code-tdd";
+  const BUILT_ROUTE = {
+    ...FINISHED,
+    taskType: "new_feature",
+    stages: [{ name: "code-scenarios", status: "done", attempt: 1 }, { name: BUILD, status: "done", attempt: 1 }, { name: NET, status: "done", attempt: 1 }],
+    gates: { "G:scenarios": { source: "auto" }, [GATE]: { source: "auto" } },
+  };
+  const nextStageOf = (ledger) => ["intake", "code-scenarios", BUILD, NET].find((name) => ledger.stages.find((stage) => stage.name === name)?.status !== "done");
+  const GAP = { id: "edge-1", text: "the totals row", from: { stage: NET, attempt: 1, step: "fix" }, refused: true, handed: { stage: BUILD, attempt: 1, times: 1 } };
+
+  test("sends the run back to the build once, then sets the unit aside with the gap, where it came from and what was tried; a route with no build sets it aside at once", () => {
+    const repo = makeRepo({ ledger: { ...BUILT_ROUTE, tests: { edgeGaps: [GAP] } } });
+
+    assertRefused(taskEnd(repo), /the totals row.*sent back to the build/s);
+    assertRunKept(repo);
+    const sent = repo.ledger();
+    assert.deepEqual(sent.sentBack.map(({ from, to }) => [from, to]), [["task end: edge gaps", BUILD]]);
+    assert.equal(nextStageOf(sent), BUILD, "the build runs again, then the safety net");
+    assert.notEqual(sent.stages.find(({ name }) => name === NET).status, "done");
+    assert.equal(sent.stop, null);
+
+    // The build ran again and still wrote no test for it: the send-back is spent, so the unit is set aside.
+    writeLedger(repo.ledgerPath, { ...sent, stage: FINISHED.stage, gates: { ...sent.gates, ...BUILT_ROUTE.gates }, stages: sent.stages.map((stage) => ({ ...stage, status: "done" })) });
+    assertRefused(taskEnd(repo), /edge-1: the totals row \(from the safety-net review's fix at attempt 1, refused as new behaviour/);
+    const stopped = repo.ledger();
+    assert.equal(stopped.stop.code, "tests-not-built");
+    assert.match(stopped.stop.tried, /handed to the build once.*sent back to the build once/);
+    assert.equal(stopped.sentBack.length, 1, "no send-back past the cap");
+
+    const noBuild = makeRepo({ ledger: { ...FINISHED, tests: { edgeGaps: [{ id: GAP.id, text: GAP.text, from: { stage: CONFIG, attempt: 1, step: "config" } }] } } });
+    assertRefused(taskEnd(noBuild), /the totals row/);
+    assert.equal(noBuild.ledger().stop.code, "tests-not-built");
+    assert.match(noBuild.ledger().stop.tried, /no build/);
+  });
+});
+
 // Live, plan task 132a (2026-12-17): its acceptance line "No `.py` file remains in the repo." was unmet, and pb ticked
 // the task anyway. The end judges every done condition the task states before any box is ticked (done-conditions.mjs).
 describe("the task's stated done conditions", IN_PARALLEL, () => {

@@ -129,7 +129,7 @@ const HANDOFFS = { "enumerate-scenarios-and-test-cases": standingScenariosProble
 
 // The full suite the stage after the build ran before its first fix, at this attempt, failed: the build left a test
 // failing, and every fix after it would fail on that. The build runs again, and its finish opens the failing tests.
-function suiteRedProblem({ ledger }) {
+export function suiteRedProblem({ ledger }) {
   const full = ledger.tests?.full;
   if (full?.passed !== false || full.stage !== ledger.stage?.name || full.attempt !== ledger.stage?.attempt) return null;
   const failed = (full.runs ?? []).filter(({ exitCode, timedOut }) => exitCode !== 0 || timedOut).length;

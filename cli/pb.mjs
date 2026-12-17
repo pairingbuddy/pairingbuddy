@@ -18,7 +18,7 @@ import { gateFacts } from "../shared-node/gate-facts.mjs";
 import { baselineFailures, excusedByBaseline, judgedRecord, runKey } from "../shared-node/baseline.mjs";
 import { judgedShrink, shrinkText, suiteReach } from "../shared-node/suite-shrink.mjs";
 import { judgedConditions, unmetConditions, unmetText } from "../shared-node/done-conditions.mjs";
-import { acceptanceGaps, edgeBehaviourProblem, edgeGapsReport, newBehaviourOf, pendingEdgeGaps, withEdgeGaps } from "../shared-node/edge-behaviour.mjs";
+import { acceptanceGaps, edgeBehaviourProblem, edgeGapsReport, edgeGapsStop, edgeGapsToHand, newBehaviourOf, pendingEdgeGaps, unbuiltEdgeGaps, withEdgeGaps, withGapsHanded } from "../shared-node/edge-behaviour.mjs";
 import { KEEP_LOCAL_LABEL, PUBLISH_LABEL, addRedoNote, recordAnswer, GO_ON_WAIT, PUBLISH_GATE, answeredGate, carriedReviewDoubt, findingGist, isHumanApproved, reviewQueuedAtTaskEnd, triageUnfixed, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, changedConfigs, deferredAtGate, finalChecksDoubt, unitQuestionDoubts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, takeBackRedoNote, typePassedOn, voidPublish } from "../shared-node/gates.mjs";
 import { isHumanWait, recordWaitAnswer } from "../shared-node/human-waits.mjs";
 import { addTypedNote, recordTyped } from "../shared-node/typed-record.mjs";
@@ -67,12 +67,12 @@ import { CRASH_FILE } from "../shared-node/crash.mjs";
 import { KEY_TOKEN, buildKey, parseKey } from "../shared-node/keys.mjs";
 import { carriedTests, closedTestsPutBack, isClosedCycle, recheckRoutes } from "../shared-node/build-pass.mjs";
 import { LOOP_FILE, noteTold } from "../shared-node/auto-loop.mjs";
-import { PUBLISH_TRIES, STAGE_TRIES, conflictRunStep, mendAskMayGo, pausedOver, publishTriesLeft, retryLater, retryOnNewBuild, sendBackMayGo, suiteMendMayOpen, takeBaseHold, takeInStep, takeInWay, triesSpentAt } from "../shared-node/auto-route.mjs";
+import { PUBLISH_TRIES, STAGE_TRIES, conflictRunStep, edgeSendBackMayGo, mendAskMayGo, pausedOver, publishTriesLeft, retryLater, retryOnNewBuild, sendBackMayGo, suiteMendMayOpen, takeBaseHold, takeInStep, takeInWay, triesSpentAt } from "../shared-node/auto-route.mjs";
 import { clearPause, readPause, writePause } from "../shared-node/pause.mjs";
 import { autoParkInfo, futileOf, runStatus, stageStopOf, statusText, actionFor, readRun, seenRun } from "../shared-node/next-action.mjs";
 import { plainName, stageRun } from "../shared-node/plain-names.mjs";
 import { needsTestSelection, returnFileKey } from "../shared-node/stage-graph.mjs";
-import { LENS_MAP, buildReport, deferredOfBuild, rolledBackCount, closeStage, finishProblems, handoffProblem, unkeepableFixProblem, keptIntakeReturn, lensRecordOf, newestReturn, newestReturnMatching, perTestOf, readReportOf, readReturn, refactorSteps, returnsAt, standingScenariosKey, standingScope, unknownSpend, writeReport } from "../shared-node/stage-run.mjs";
+import { LENS_MAP, buildReport, deferredOfBuild, rolledBackCount, closeStage, finishProblems, handoffProblem, unkeepableFixProblem, keptIntakeReturn, lensRecordOf, newestReturn, newestReturnMatching, perTestOf, readReportOf, readReturn, refactorSteps, returnsAt, standingScenariosKey, standingScope, suiteRedProblem, unknownSpend, writeReport } from "../shared-node/stage-run.mjs";
 import { CYCLE_STEPS, SELECTOR_FIELDS, coveredBy, staleRecord } from "../shared-node/cycle-rules.mjs";
 import { droppedCaseRowIds, familyRows, fixesToSetAside, isStandingScenarios, standingKeysAmong } from "../shared-node/standing-scenarios.mjs";
 import { handedOnProblem, scenariosProblem, spikeDocumentProblem } from "../shared-node/handoffs.mjs";
@@ -3212,13 +3212,61 @@ async function edgeGapsToBuild(root, path) {
       return { ...current, tests: failing.reduce((now, { command, text }) => withEdgeGaps(now, [text], { stage: name, attempt, step: "acceptance", command }, "acceptance"), tests) };
     });
   }
-  const pending = pendingEdgeGaps(readLedger(path).tests);
+  const now = readLedger(path);
+  const pending = edgeGapsToHand({ tests: now.tests, rows: edgeGapRows(root, now), stage: now.stage });
   if (pending.length === 0) return null;
   const report = `.pairingbuddy/run/${EDGE_GAPS_FILE}`;
   writeFileSync(join(root, report), jsonText(edgeGapsReport(pending)));
   const ids = pending.map(({ id }) => id);
-  updateLedger(path, (current) => ({ ...current, tests: { ...current.tests, edgeGaps: (current.tests?.edgeGaps ?? []).map((gap) => (ids.includes(gap.id) ? { ...gap, handed: { stage: name, attempt } } : gap)) } }));
+  updateLedger(path, (current) => ({ ...current, tests: withGapsHanded(current.tests, ids, { name, attempt }) }));
   return { report, ids };
+}
+
+// The build's latest test rows, which say which test was written for which gap: none on a route with no build, or before
+// its first test list.
+function edgeGapRows(root, ledger) {
+  const attempts = (ledger.stages ?? []).filter(({ name }) => name === TDD_STAGE).map(({ attempt }) => attempt ?? 0);
+  const attempt = Math.max(0, ...attempts, ledger.stage?.name === TDD_STAGE ? ledger.stage.attempt : 0);
+  if (attempt === 0) return [];
+  try {
+    return testRows(readTestConfig(root, ledger.configHash), artifactsDirOf(root), { name: TDD_STAGE, attempt }, ledger.tests?.renamed);
+  } catch (e) {
+    if (e instanceof TestRunRefused || e?.code === "ENOENT") return [];
+    throw e;
+  }
+}
+
+const EDGE_SENDER = "task end: edge gaps";
+
+// No task ends on behaviour pb handed back to the build that no test went RED, then GREEN for (edge-behaviour.mjs): the
+// safety net's send-back may have been refused, or the route has no build. The run goes back to the build within the
+// send-back cap (once more for each answer of the human to the ask below), whose finish hands each gap to its
+// placeholders step; past it, or with no build on the route, the run stops as tests-not-built, which sets the unit aside
+// with a question naming each gap, where it came from and what was tried. Returns the gaps as the task record keeps them.
+function assertEdgeGapsBuilt(root, path, ledger) {
+  const gaps = Array.isArray(ledger.tests?.edgeGaps) ? ledger.tests.edgeGaps : [];
+  if (gaps.length === 0) return [];
+  const unbuilt = unbuiltEdgeGaps({ tests: ledger.tests, rows: edgeGapRows(root, ledger) });
+  const open = new Set(unbuilt.map(({ id }) => id));
+  const record = gaps.map(({ id, text, from }) => ({ id, text, from, built: !open.has(id) }));
+  if (unbuilt.length === 0) return record;
+  const contract = loadStages(PLUGIN_ROOT);
+  const hasBuild = graphFor(contract, ledger.taskType).stages.includes(TDD_STAGE);
+  const asks = ledger.tests?.edgeGapAsks ?? 0;
+  const named = unbuilt.map(({ id, text }) => `${id}: ${text}`).join("; ");
+  if (hasBuild && edgeSendBackMayGo({ sentBack: ledger.sentBack, asks })) {
+    const gates = gatesFor(contract, ledger.taskType);
+    const net = gates.find(({ stage }) => stage === SAFETY_NET_STAGE);
+    updateLedger(path, (current) => {
+      const reopened = net === undefined ? current : reopenStage(current, net.name, gates);
+      return { ...withStageStatus(reopened, TDD_STAGE, REDO_STATUS), sentBack: [...(current.sentBack ?? []), { from: EDGE_SENDER, to: TDD_STAGE, seq: current.seq + 1 }] };
+    });
+    throw new Refusal(`behaviour pb handed back to the build has no test that went RED, then GREEN: ${named}. So the task cannot end yet. The run was sent back to the build, which writes a failing test for each first, then the ${plainName(SAFETY_NET_STAGE)} runs again: run ${pbCommand("status --action")} and start the stage it names, then run ${pbCommand("task end")} again`);
+  }
+  const sentBack = (ledger.sentBack ?? []).filter(({ to }) => to === TDD_STAGE).length;
+  const edge = edgeGapsStop(unbuilt, { sentBack, hasBuild });
+  updateLedger(path, (current) => ({ ...current, tests: { ...current.tests, edgeGapAsks: asks + 1 }, stop: { ...edge, reason: `${TESTS_NOT_BUILT}: ${edge.why}`, seq: current.seq + 1, code: TESTS_NOT_BUILT } }));
+  throw new Refusal(`the run stopped: ${edge.detail} The behaviour: ${edge.failing.join("; ")}. Run ${pbCommand("status --action")}, which sets the unit aside with the question`);
 }
 
 const CHECKPOINT_FLOWS = {
@@ -3611,7 +3659,17 @@ function stageBack(args) {
     const problem = upstream === undefined ? null : handoffProblem(upstream, artifactsDir, ledger);
     if (problem === null) throw new Refusal(`what ${ledger.stage.name} was handed is usable, so there is nothing to send back`);
     const from = ledger.stage.name;
-    if (!sendBackMayGo(ledger.sentBack, upstream)) {
+    // Behaviour handed back to the build, with the suite green: past the send-back cap (once more for each answer of the
+    // human to its ask), the stop names each gap and sets the unit aside, as the task's end does (assertEdgeGapsBuilt). A
+    // rerun of the same review would only hand them back again.
+    const gaps = upstream === TDD_STAGE && suiteRedProblem({ ledger }) === null ? pendingEdgeGaps(ledger.tests) : [];
+    if (gaps.length > 0 ? !edgeSendBackMayGo({ sentBack: ledger.sentBack, asks: ledger.tests?.edgeGapAsks ?? 0 }) : !sendBackMayGo(ledger.sentBack, upstream)) {
+      if (gaps.length > 0) {
+        const edge = edgeGapsStop(gaps, { sentBack: (ledger.sentBack ?? []).filter(({ to }) => to === TDD_STAGE).length });
+        const stop = { ...edge, reason: `${TESTS_NOT_BUILT}: ${edge.why}`, seq: ledger.seq + 1, code: TESTS_NOT_BUILT };
+        back = { from, to: upstream, problem, stop };
+        return { ...ledger, tests: { ...ledger.tests, edgeGapAsks: (ledger.tests?.edgeGapAsks ?? 0) + 1 }, stop };
+      }
       const words = sentBackWords(upstream, problem);
       // A suite the build left red twice is the human's to judge at the edge (tests-red); scenarios the next stage cannot
       // use twice need the human's word on what the task needs (blocked).
@@ -4958,6 +5016,8 @@ function taskEnd(args) {
   const opened = readUnitForRecord(root, ledger);
   assertConfigChangeInGlobs(root, path, ledger, opened);
   assertNoSkipMarkersAdded(root, ledger, opened);
+  const edgeGaps = assertEdgeGapsBuilt(root, path, ledger);
+  if (opened !== null && edgeGaps.length > 0) opened.record.edgeGaps = edgeGaps;
   const doneConditions = assertDoneConditionsMet(root, path, ledger);
   const plan = tickedPlan(root, ledger.plan);
   const branch = opened?.unit.branch ?? branchOf(root);

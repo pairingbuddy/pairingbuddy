@@ -42,6 +42,10 @@ export const suiteMendMayOpen = (done) => done < SUITE_MENDS;
 // How many times one stage may be sent back to the stage before it (pb stage back): past it the run stops.
 export const SEND_BACKS = 1;
 export const sendBackMayGo = (sentBack, to) => (sentBack ?? []).filter((back) => back.to === to).length < SEND_BACKS;
+// Behaviour handed back to the build and still unbuilt (shared-node/edge-behaviour.mjs) goes back to the build within the
+// same cap, every send-back to the build counted, and once more for each time the human answered the ask about it (asks):
+// their answer is new guidance, so one more build may write its tests.
+export const edgeSendBackMayGo = ({ sentBack, asks = 0 }) => (sentBack ?? []).filter((back) => back.to === "code-tdd").length < SEND_BACKS + asks;
 
 // How many times the build is asked to mend a red full suite in one attempt before the run stops.
 export const MEND_ASKS = 4;
