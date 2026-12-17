@@ -127,8 +127,13 @@ function noGpgSignFindings(files) {
 // from another command's --force, so the rule is only as narrow as the flag.
 const FORCE_FLAG = "--force";
 
+// pb human adopt takes its own --force, in cli/pb.mjs: not a git flag.
+const ADOPT_FORCE_FILE = "cli/pb.mjs";
+
 function gitForceFindings(files) {
-  return findingsFor("git-force", CLI_ROOTS, FORCE_FLAG, files);
+  return findingsFor("git-force", CLI_ROOTS, FORCE_FLAG, files).filter(
+    (finding) => finding.path !== ADOPT_FORCE_FILE,
+  );
 }
 
 export function scanRetired(files) {
