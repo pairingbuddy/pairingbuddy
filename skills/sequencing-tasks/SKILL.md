@@ -27,7 +27,7 @@ Each task must be self-contained — copyable to `/code` as-is:
 
 - **Goal:** One sentence, what this task delivers
 - **What to build:** Specific implementation details
-- **Acceptance criteria:** Testable conditions that define done
+- **Acceptance criteria:** Testable conditions that define done. pb checks each line before it ticks the task, so write a file condition so code can check it: "No `.py` file remains", "`path` is removed", "Nothing imports `name`"
 - **Architecture docs:** Links to relevant docs for context
 - **Files likely involved:** Guidance, not prescription
 - **Type:** The task type, on its own line

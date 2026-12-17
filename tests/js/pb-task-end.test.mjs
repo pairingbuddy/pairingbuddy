@@ -991,3 +991,32 @@ describe("a refused task end is not named again on the same state", () => {
     assert.match(action(), /Run node \S+ task end/, "once the tree moves, status names task end again");
   });
 });
+
+// Live, plan task 132a (2026-12-17): its acceptance line "No `.py` file remains in the repo." was unmet, and pb ticked
+// the task anyway. The end judges every done condition the task states before any box is ticked (done-conditions.mjs).
+describe("the task's stated done conditions", IN_PARALLEL, () => {
+  const TASK = "Move the suite to node\n\n**Acceptance criteria:**\n- No `.py` file remains in the repo.\n- The docs read well.";
+
+  test("an unmet one sends the run back to the safety net once, naming the condition and the files left, then refuses", () => {
+    const repo = makeRepo({ tracked: { "left.py": "x = 1\n" }, ledger: { ...FINISHED, task: TASK } });
+
+    assertRefused(taskEnd(repo), /"No `\.py` file remains in the repo\." \(1 file still matches: left\.py\).*sent back to the safety-net review/s);
+    assertRunKept(repo);
+    assert.deepEqual(repo.ledger().sentBack.map(({ from, to }) => [from, to]), [["task end: done conditions", NET]]);
+    assert.notEqual(repo.ledger().stages.find(({ name }) => name === NET).status, "done", "the safety net runs again");
+
+    // The safety net ran again and left the file: the end refuses, sending back no more.
+    const sentBack = repo.ledger();
+    writeLedger(repo.ledgerPath, { ...sentBack, stage: FINISHED.stage, gates: { ...sentBack.gates, ...FINISHED.gates }, stages: sentBack.stages.map((stage) => ({ ...stage, status: "done" })) });
+    assertRefused(taskEnd(repo), /left\.py.*its box stays unticked/s);
+    assert.equal(repo.ledger().sentBack.length, 1);
+  });
+
+  test("met ones let the task end, and the end lists every condition with its evidence", () => {
+    const repo = makeRepo({ ledger: { ...FINISHED, task: TASK } });
+
+    const printed = ok(repo);
+
+    assert.deepEqual(printed.doneConditions.map(({ condition, met }) => [condition, met]), [["No `.py` file remains in the repo.", true], ["The docs read well.", null]]);
+  });
+});

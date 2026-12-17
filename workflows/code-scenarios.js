@@ -405,6 +405,11 @@ const LENSES = {
           "name": "corpus-misalignment",
           "model": "sonnet",
           "needsCorpus": true
+        },
+        {
+          "name": "done-conditions",
+          "model": "sonnet",
+          "brief": "List every done condition the task text states: each line under its Acceptance criteria or Done when, and any other line that says when the task is done. Judge each against the diff and the tree as it stands: met or unmet, with the evidence that shows it (the file, the search, the test). pb has already checked the ones it can check in code; its judgments are in .pairingbuddy/run/done-conditions.json, and each one it found unmet is a finding as it stands, with its evidence. Flag every unmet condition as high severity, naming the condition, the evidence and what would meet it. A condition only a live run or a person can judge is no finding."
         }
       ],
       "refute": "one",
@@ -438,6 +443,11 @@ const LENSES = {
           "needsCorpus": true
         },
         {
+          "name": "done-conditions",
+          "model": "sonnet",
+          "brief": "List every done condition the task text states: each line under its Acceptance criteria or Done when, and any other line that says when the task is done. Judge each against the diff and the tree as it stands: met or unmet, with the evidence that shows it (the file, the search, the test). pb has already checked the ones it can check in code; its judgments are in .pairingbuddy/run/done-conditions.json, and each one it found unmet is a finding as it stands, with its evidence. Flag every unmet condition as high severity, naming the condition, the evidence and what would meet it. A condition only a live run or a person can judge is no finding."
+        },
+        {
           "name": "family",
           "model": "sonnet",
           "brief": "This is a bug fix, and a bug fix is fixed twice: for the reported case and for its family, every other place the same mechanism can fail. Read the family claim in the standing scenarios return (the newest code-scenarios.enumerate-scenarios-and-test-cases return in .pairingbuddy/run/task/artifacts): its family list, or its family_none_reason when the list is empty. Find the mechanism in the diff, then search the corpus and the code around the diff for siblings: other callers of the changed function, the same pattern or check elsewhere, sibling commands, stages or handlers, other inputs that reach the same path, and retries, rollbacks or fallbacks that meet it. Flag every sibling the fix and its tests do not cover, naming the site and why it shares the mechanism, and flag a family_none_reason that your search shows to be wrong. A sibling that the family lists with a test is covered, even if its test passed at once."
@@ -467,6 +477,11 @@ const LENSES = {
           "name": "corpus-misalignment",
           "model": "sonnet",
           "needsCorpus": true
+        },
+        {
+          "name": "done-conditions",
+          "model": "sonnet",
+          "brief": "List every done condition the task text states: each line under its Acceptance criteria or Done when, and any other line that says when the task is done. Judge each against the diff and the tree as it stands: met or unmet, with the evidence that shows it (the file, the search, the test). pb has already checked the ones it can check in code; its judgments are in .pairingbuddy/run/done-conditions.json, and each one it found unmet is a finding as it stands, with its evidence. Flag every unmet condition as high severity, naming the condition, the evidence and what would meet it. A condition only a live run or a person can judge is no finding."
         }
       ],
       "refute": "one",
@@ -489,6 +504,11 @@ const LENSES = {
           "name": "corpus-misalignment",
           "model": "sonnet",
           "needsCorpus": true
+        },
+        {
+          "name": "done-conditions",
+          "model": "sonnet",
+          "brief": "List every done condition the task text states: each line under its Acceptance criteria or Done when, and any other line that says when the task is done. Judge each against the diff and the tree as it stands: met or unmet, with the evidence that shows it (the file, the search, the test). pb has already checked the ones it can check in code; its judgments are in .pairingbuddy/run/done-conditions.json, and each one it found unmet is a finding as it stands, with its evidence. Flag every unmet condition as high severity, naming the condition, the evidence and what would meet it. A condition only a live run or a person can judge is no finding."
         }
       ],
       "refute": "one",
@@ -516,6 +536,11 @@ const LENSES = {
           "name": "corpus-misalignment",
           "model": "sonnet",
           "needsCorpus": true
+        },
+        {
+          "name": "done-conditions",
+          "model": "sonnet",
+          "brief": "List every done condition the task text states: each line under its Acceptance criteria or Done when, and any other line that says when the task is done. Judge each against the diff and the tree as it stands: met or unmet, with the evidence that shows it (the file, the search, the test). pb has already checked the ones it can check in code; its judgments are in .pairingbuddy/run/done-conditions.json, and each one it found unmet is a finding as it stands, with its evidence. Flag every unmet condition as high severity, naming the condition, the evidence and what would meet it. A condition only a live run or a person can judge is no finding."
         }
       ],
       "refute": "one",

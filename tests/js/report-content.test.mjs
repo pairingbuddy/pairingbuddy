@@ -1055,7 +1055,7 @@ test("report-wears-the-shared-look-and-stays-self-contained", async () => {
 
 // buildReport merges the lens row of the ledger's taskType, the row the workflow ran.
 test("build-report-merges-by-ledger-task-type", async () => {
-  const [{ name: returned }, { name: notReturned }] = lensRow("code-safety-net", "config_change").lenses;
+  const [{ name: returned }, ...others] = lensRow("code-safety-net", "config_change").lenses;
   const attempt = 3;
   const artifactsDir = mkdtempSync(join(tmpdir(), "report-task-type-"));
   writeCleanLensReturn(artifactsDir, "code-safety-net", returned, attempt);
@@ -1068,7 +1068,7 @@ test("build-report-merges-by-ledger-task-type", async () => {
     rmSync(artifactsDir, { recursive: true, force: true });
   }
 
-  assert.deepEqual(report.uncovered, [notReturned], "the config_change row's other lens has no return, so it alone is uncovered");
+  assert.deepEqual(report.uncovered, others.map(({ name }) => name), "the config_change row's other lenses have no return, so they alone are uncovered");
 });
 
 // The pr-draft stage wires both of its lenses, so a lens with no return shows up as uncovered, the same as in the workflow.

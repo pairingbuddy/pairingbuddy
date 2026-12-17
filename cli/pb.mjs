@@ -16,6 +16,8 @@ import { REFACTOR_CODE_ROLE, REFACTOR_TESTS_ROLE, CheckpointRefused, OwnTestFile
 import { repeatAfterPass, repeatingNode } from "../shared-node/repeat.mjs";
 import { gateFacts } from "../shared-node/gate-facts.mjs";
 import { baselineFailures, excusedByBaseline, judgedRecord, runKey } from "../shared-node/baseline.mjs";
+import { judgedShrink, shrinkText, suiteReach } from "../shared-node/suite-shrink.mjs";
+import { judgedConditions, unmetConditions, unmetText } from "../shared-node/done-conditions.mjs";
 import { KEEP_LOCAL_LABEL, PUBLISH_LABEL, addRedoNote, recordAnswer, GO_ON_WAIT, PUBLISH_GATE, answeredGate, carriedReviewDoubt, findingGist, isHumanApproved, reviewQueuedAtTaskEnd, triageUnfixed, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, changedConfigs, deferredAtGate, finalChecksDoubt, unitQuestionDoubts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, takeBackRedoNote, typePassedOn, voidPublish } from "../shared-node/gates.mjs";
 import { isHumanWait, recordWaitAnswer } from "../shared-node/human-waits.mjs";
 import { addTypedNote, recordTyped } from "../shared-node/typed-record.mjs";
@@ -1795,6 +1797,22 @@ async function settledSuiteRecord(plans, root, stage, counts = () => true, { tol
   return runRecord(plans, await settledRuns(plans, root, tolerant ? tolerantRun : runPlan, counts), stage);
 }
 
+// The repo's files as they stand: tracked and untracked but not ignored, the ones still on disk.
+function repoFiles(root) {
+  const listed = tryGit(root, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"]) ?? "";
+  return [...new Set(listed.split("\0").filter(Boolean))].filter((file) => existsSync(join(root, file)));
+}
+
+// A baseline keeps the suite's reach, so a later full run can tell a test file that left it (suite-shrink.mjs).
+const withReach = (record, root, config) => ({ ...record, reach: suiteReach(config, repoFiles(root)) });
+
+// A full run judged against the task's baseline: its failures the baseline had are excused (baseline.mjs), and a suite
+// that runs fewer tests than the baseline did, or leaves a test file no runner reaches, does not pass (suite-shrink.mjs).
+const judgedFull = (run, baseline, { root, config, task }) => judgedShrink(judgedRecord(run, baseline), { baseline, reach: suiteReach(config, repoFiles(root)), task, config });
+
+// The shrink a full record carries, as a sentence to add to its refusal; "" with none.
+const shrinkNote = (record) => (Array.isArray(record?.shrink) && record.shrink.length > 0 ? ` ${shrinkText(record.shrink)}` : "");
+
 // A full run's failure counts unless the task's baseline already had it.
 const notInBaseline = (baseline) => (run) => !excusedByBaseline(run, baseline);
 
@@ -1817,13 +1835,14 @@ function testPlans(kind, config, root, stage) {
 async function runTests(args) {
   const kind = runKind(args);
   const { root, path } = runLedgerPath();
-  const { configHash, stage, tests } = readLedger(path);
-  const { key, plans, selection } = testPlans(kind, readTestConfig(root, configHash), root, stage);
+  const { configHash, stage, tests, task } = readLedger(path);
+  const config = readTestConfig(root, configHash);
+  const { key, plans, selection } = testPlans(kind, config, root, stage);
   const head = headOf(root);
   // A full run also records the tree it ran on, so a later commit of exactly that tree keeps the run (assertGreenRunStands).
   const tree = kind === "full" ? workingTreeOf(root) : null;
   const run = { ...(await (kind === null ? suiteRecord(plans, root, stage) : settledSuiteRecord(plans, root, stage, kind === "full" ? notInBaseline(tests?.baseline) : undefined))), ...selection, head, ...(tree === null ? {} : { tree }) };
-  const record = kind === "full" ? judgedRecord(run, tests?.baseline) : run;
+  const record = kind === "full" ? judgedFull(run, tests?.baseline, { root, config, task }) : kind === "baseline" ? withReach(run, root, config) : run;
   updateLedger(path, (ledger) => ({ ...ledger, tests: { ...ledger.tests, [key]: record } }));
   // The first use of the config: whether each runner names its failing tests, kept, with a reporter proposed for one that
   // does not (a RED it cannot judge then stands on its failing exit, with advice to set the reporter).
@@ -3193,6 +3212,8 @@ async function stageFinish(args) {
     if (rebuild.length > 0) return { ok: true, finished: false, stage: TDD_STAGE, rebuild };
     const mend = await redSuiteToMend(root, path);
     if (mend !== null) return { ok: true, finished: false, stage: TDD_STAGE, mend };
+    const unmet = doneConditionsToMend(root, path);
+    if (unmet !== null) return { ok: true, finished: false, stage: TDD_STAGE, mend: unmet };
   }
   const contract = loadStages(PLUGIN_ROOT);
   const artifactsDir = artifactsDirOf(root);
@@ -3706,16 +3727,59 @@ async function redSuiteToMend(root, path) {
   const record = thisTree ? known : await fullSuiteNow(root, path, ledger, tree);
   if (record.passed) return null;
   const failing = countedFailures(record);
-  const signature = suiteSignature(failing);
+  const signature = suiteSignature(failing) + shrinkSignature(record);
   const { name, attempt } = ledger.stage;
   const asked = ledger.tests?.mendAsked?.stage === name && ledger.tests.mendAsked.attempt === attempt ? ledger.tests.mendAsked : null;
   // Each way to mend gets its turn before the run stops: the code first, then the test side (a suite list, a fixture, a
   // registration), which a code mend may not touch. The same failures after every way, or too many asks, stop the run.
-  const tried = asked?.roles ?? (asked === null ? [] : [MEND_ROLES[0]]);
-  const role = asked === null ? MEND_ROLES[0] : asked.signature === signature ? MEND_ROLES.find((one) => !tried.includes(one)) : (asked.role ?? MEND_ROLES[0]);
-  if (asked !== null && (role === undefined || !mendAskMayGo(asked.count))) stopSameFailures(path, failing, asked.signature === signature ? "the build tried to mend them in its code and in its tests, and the same tests still fail" : `the build tried to mend them ${timesText(asked.count)}, and tests still fail`);
+  // A suite that only shrank is the test side's first: a test file out of reach, or one deleted.
+  const roles = failing.length === 0 && Array.isArray(record.shrink) ? [...MEND_ROLES].reverse() : MEND_ROLES;
+  const tried = asked?.roles ?? (asked === null ? [] : [roles[0]]);
+  const role = asked === null ? roles[0] : asked.signature === signature ? roles.find((one) => !tried.includes(one)) : (asked.role ?? roles[0]);
+  if (asked !== null && (role === undefined || !mendAskMayGo(asked.count))) stopSameFailures(path, failing, asked.signature === signature ? "the build tried to mend them in its code and in its tests, and the same tests still fail" : `the build tried to mend them ${timesText(asked.count)}, and tests still fail`, shrinkNote(record));
   updateLedger(path, (current) => ({ ...current, tests: { ...current.tests, mendAsked: { stage: name, attempt, count: (asked?.count ?? 0) + 1, signature, role, roles: [...new Set([...tried, role])] } } }));
-  return { failing: failing.map(failingRow), evidence: failedRunsText(failing), role };
+  return { failing: failing.map(failingRow), evidence: `${shrinkNote(record).trim()}${shrinkNote(record) === "" ? "" : "\n"}${failedRunsText(failing)}`, role, ...(Array.isArray(record.shrink) ? { shrink: record.shrink.map(({ text }) => text) } : {}) };
+}
+
+// A shrink in a mend's signature: which problems and which files, so a mend that moves one is told from one that does not.
+const shrinkSignature = (record) => (Array.isArray(record?.shrink) ? JSON.stringify(record.shrink.map(({ kind, files, after }) => [kind, files ?? after])) : "");
+
+// ---------- the task's done conditions (shared-node/done-conditions.mjs) ----------
+
+// The largest file a done condition's search reads.
+const DONE_TEXT_MAX_BYTES = 1024 * 1024;
+
+function textOrNull(file) {
+  try {
+    if (statSync(file).size > DONE_TEXT_MAX_BYTES) return null;
+    const text = readFileSync(file, "utf8");
+    return text.includes("\0") ? null : text;
+  } catch {
+    return null;
+  }
+}
+
+// Each done condition the task states, judged against the tree as it stands, with the full suite on record when the task
+// has a baseline to judge it by.
+function doneConditionRows(root, ledger) {
+  const suite = ledger.tests?.baseline === undefined ? null : (ledger.tests?.full ?? null);
+  return judgedConditions(ledger.task, { files: repoFiles(root), readText: (file) => textOrNull(join(root, file)), suite });
+}
+
+const shownRow = ({ condition, met, evidence }) => ({ condition, met, evidence });
+
+// A build whose task states done conditions pb can check in code, and some unmet, is not done: its finish hands them to a
+// mend, as a red suite is handed (the suite's own count is the shrink's, judged with the full run). Asks are capped as a
+// red suite's are (MEND_ASKS); once spent the finish goes on, and pb task end refuses the unmet ones with their evidence.
+function doneConditionsToMend(root, path) {
+  const ledger = readLedger(path);
+  const unmet = unmetConditions(doneConditionRows(root, ledger)).filter(({ check }) => check?.kind !== "suite");
+  if (unmet.length === 0) return null;
+  const { name, attempt } = ledger.stage;
+  const asked = ledger.tests?.doneAsked?.stage === name && ledger.tests.doneAsked.attempt === attempt ? ledger.tests.doneAsked : null;
+  if (asked !== null && !mendAskMayGo(asked.count)) return null;
+  updateLedger(path, (current) => ({ ...current, tests: { ...current.tests, doneAsked: { stage: name, attempt, count: (asked?.count ?? 0) + 1 } } }));
+  return { failing: [], evidence: unmetText(unmet), role: MEND_ROLES[0], conditions: unmet.map(shownRow) };
 }
 
 // The ways a red suite is mended, in turn: the code, then the test side.
@@ -3725,7 +3789,7 @@ const MEND_ROLES = ["implement-code", "implement-tests"];
 async function fullSuiteNow(root, path, ledger, tree = workingTreeOf(root)) {
   const config = readTestConfig(root, ledger.configHash);
   const run = { ...(await settledSuiteRecord(fullSuitePlans(config, root), root, ledger.stage, notInBaseline(ledger.tests?.baseline))), ...lintNote(config, root), head: headOf(root), tree };
-  const record = judgedRecord(run, ledger.tests?.baseline);
+  const record = judgedFull(run, ledger.tests?.baseline, { root, config, task: ledger.task });
   updateLedger(path, (current) => ({ ...current, tests: { ...current.tests, full: record } }));
   return record;
 }
@@ -3742,10 +3806,10 @@ const failingRow = (run) => ({ runner: runKey(run), tests: run.failures ?? [], e
 // Which tests fail, so two red runs can be told the same: the named failures, or a run's exit when it names none.
 const suiteSignature = (failing) => JSON.stringify(failing.map((run) => [runKey(run), ...((run.failures ?? []).length > 0 ? [...run.failures].sort() : [`exit ${run.exitCode}${run.timedOut ? " timed out" : ""}`])]).sort());
 
-function stopSameFailures(path, failing, why) {
+function stopSameFailures(path, failing, why, shrink = "") {
   const names = failing.flatMap((run) => ((run.failures ?? []).length > 0 ? run.failures : [`runner ${runKey(run)} (exit ${run.exitCode})`]));
   const shown = names.slice(0, 10).join(", ") + (names.length > 10 ? `, and ${names.length - 10} more` : "");
-  const detail = `The build was sent back because the full suite fails, and ${why}: ${shown}.`;
+  const detail = `The build was sent back because the full suite fails, and ${why}${shown === "" ? "." : `: ${shown}.`}${shrink}`;
   const options = [
     "Read the failing runs in /pb-report and tell the session what to change, or which test is wrong. pb stage fail clears the stop and the build runs again, keeping every test that passes. Do not try to fix pb from this session: report and wait.",
   ];
@@ -3765,7 +3829,7 @@ async function mendCheckpoint(context) {
   const record = await fullSuiteNow(root, path, ledger);
   if (!record.passed) {
     const failing = countedFailures(record);
-    const signature = suiteSignature(failing);
+    const signature = suiteSignature(failing) + shrinkSignature(record);
     const { name, attempt } = ledger.stage;
     const last = ledger.tests?.mendTry;
     const role = parseKey(context.key).role;
@@ -3777,7 +3841,7 @@ async function mendCheckpoint(context) {
       return { ...noChange(context), gaveUp: true, said: `two tries to mend them as ${role} left the same tests failing, so this way ends.${undoneText(undone)}` };
     }
     updateLedger(path, (current) => ({ ...current, tests: { ...current.tests, mendTry: { stage: name, attempt, signature, role } } }));
-    throw new Refusal(`the full suite still fails, so nothing was committed. Make these tests pass, and keep every other test passing:\n${failedRunsText(failing)}`);
+    throw new Refusal(`the full suite still fails, so nothing was committed.${shrinkNote(record)} Make these tests pass, and keep every other test passing:\n${failedRunsText(failing)}`);
   }
   return commitPlan(context, plan, head);
 }
@@ -4473,7 +4537,7 @@ function assertGreenRunStands(root, path, ledger) {
   const head = headOf(root);
   const standing = fullRunStanding(full, head, full?.tree === undefined || full.head === head ? null : treeOfCommit(root, head));
   if (standing === "green") return;
-  if (standing === "failed") throw new Refusal(`the last full suite run failed, so the task cannot end. Nothing was touched: ${rerun}`);
+  if (standing === "failed") throw new Refusal(`the last full suite run failed, so the task cannot end.${shrinkNote(full)} Nothing was touched: ${rerun}`);
   const why = standing === "missing" ? "no full suite is on record for this task" : `the full suite ran at ${full.head}, and HEAD is now ${head}`;
   const stage = full?.stage ?? suiteStage;
   const gates = gatesFor(stages, ledger.taskType);
@@ -4668,6 +4732,7 @@ function taskEnd(args) {
   const opened = readUnitForRecord(root, ledger);
   assertConfigChangeInGlobs(root, path, ledger, opened);
   assertNoSkipMarkersAdded(root, ledger, opened);
+  const doneConditions = assertDoneConditionsMet(root, path, ledger);
   const plan = tickedPlan(root, ledger.plan);
   const branch = opened?.unit.branch ?? branchOf(root);
   // Tests the human cut are left to a person: the end names them, with the human's reasons.
@@ -4684,7 +4749,25 @@ function taskEnd(args) {
     // In a plan the close is expected: the loop goes on, and the next unit opens from its own base, never from the spike's.
     return { ok: true, removed: dir, plan, closed: "kept-local", reason: `a spike publishes nothing: the unit is closed and its commits stay on ${branch}`, ...(plan ? { continue: true } : {}) };
   }
-  return { ok: true, removed: dir, plan, ...(cut.length > 0 ? { cut } : {}), ...(guards.length > 0 ? { guards } : {}) };
+  return { ok: true, removed: dir, plan, ...(doneConditions.length > 0 ? { doneConditions } : {}), ...(cut.length > 0 ? { cut } : {}), ...(guards.length > 0 ? { guards } : {}) };
+}
+
+const DONE_SENDER = "task end: done conditions";
+
+// No box is ticked on an unmet done condition. Each condition the task states is listed with its evidence (met, unmet, or
+// the review's to judge), and one pb's own check finds unmet sends the run back to the safety net once, whose
+// done-conditions lens has pb's judgments and whose fixes make them true. A second time, or a task with no safety net,
+// is a refusal naming each unmet condition and its evidence. Returns the rows, for the end's own report.
+function assertDoneConditionsMet(root, path, ledger) {
+  const rows = doneConditionRows(root, ledger);
+  const unmet = unmetConditions(rows);
+  if (unmet.length === 0) return rows.map(shownRow);
+  const gates = gatesFor(loadStages(PLUGIN_ROOT), ledger.taskType);
+  const gate = gates.find((g) => g.stage === SAFETY_NET_STAGE);
+  const sentBefore = (ledger.sentBack ?? []).some(({ from }) => from === DONE_SENDER);
+  if (gate === undefined || sentBefore) throw new Refusal(`${unmetText(unmet)} So the task cannot end, and its box stays unticked. Nothing was touched: make each one true, commit, then run ${pbCommand("task end")} again`);
+  updateLedger(path, (current) => ({ ...reopenStage(current, gate.name, gates), sentBack: [...(current.sentBack ?? []), { from: DONE_SENDER, to: SAFETY_NET_STAGE, seq: current.seq + 1 }] }));
+  throw new Refusal(`${unmetText(unmet)} So the task cannot end yet. The run was sent back to the ${plainName(SAFETY_NET_STAGE)}, which checks them again and fixes them: run ${pbCommand("status --action")} and start the stage it names, then run ${pbCommand("task end")} again`);
 }
 
 // The commits past the unit's base, oldest first. One rule for "nothing to publish", in gate eval and in pb publish.
@@ -5459,7 +5542,7 @@ async function baselineAgain(root) {
   const { configHash, stage, tests } = readLedger(path);
   if (tests?.baseline === undefined) return null;
   const config = readTestConfig(root, configHash);
-  const run = { ...(await settledSuiteRecord(fullSuitePlans(config, root), root, stage)), ...lintNote(config, root), head: headOf(root) };
+  const run = withReach({ ...(await settledSuiteRecord(fullSuitePlans(config, root), root, stage)), ...lintNote(config, root), head: headOf(root) }, root, config);
   updateLedger(path, (ledger) => ({ ...ledger, tests: { ...ledger.tests, baseline: run } }));
   return run;
 }
@@ -6303,6 +6386,9 @@ function replaceFiles(files) {
 
 const jsonText = (value) => JSON.stringify(value, null, 2) + "\n";
 
+// Where pb snapshot leaves its judgment of the task's done conditions, under the run folder.
+const DONE_CONDITIONS_FILE = "done-conditions.json";
+
 function snapshot(args) {
   const root = toplevel();
   const subject = readPrSubjectOrRefuse(root);
@@ -6323,6 +6409,8 @@ function snapshot(args) {
   const named = namedFiles(tracked, ledger?.task);
   const paths = buildCorpus(insideRepo(root, [...inRepoDocs(root), ...conventionPaths(root), "CLAUDE.md", ...named, ...nearest]), (p) => existsSync(join(root, p)));
   replaceFiles([[join(runDir, SUBJECT_DIFF_FILE), diff], [join(runDir, CHANGED_FILE), jsonText(changed)], [join(runDir, CORPUS_FILE), jsonText({ paths })]]);
+  // The task's done conditions as pb judges them, for the review's done-conditions lens: a code run's stage review only.
+  if (ledger !== null && cycle === null && !isPublishRun(ledger) && !isRefreshRun(ledger)) writeFileSync(join(runDir, DONE_CONDITIONS_FILE), jsonText({ conditions: doneConditionRows(root, ledger).map(shownRow) }));
   if (ledger !== null && ledger.stage.name !== "") recordUntrackedAtStart(ledgerPath, root, ledger.stage);
   if (ledger !== null && readsPieces(ledger.stage.name) && cycle === null) recordStageSubject(ledgerPath, ledger.stage, pieces);
   const taskType = ledger === null ? null : ledger.taskType;
