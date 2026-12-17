@@ -88,7 +88,9 @@ test("a full suite longer than the wait bound says it is still running, and the 
 test("a caller killed mid-run leaves the suite running, and the same command again collects that run", async () => {
   const repo = makeRepo({ suiteMs: 1500 });
   const caller = spawn(process.execPath, [CLI, "test", "--full"], { cwd: repo.dir, stdio: "ignore" });
-  await new Promise((resolve) => setTimeout(resolve, 400));
+  // Killed once the suite runs, not after a fixed wait: under load a caller killed before it started the job leaves no run
+  // to collect, and the suite then rightly runs twice.
+  for (let waited = 0; repo.calls().length === 0 && waited < 10_000; waited += 50) await new Promise((resolve) => setTimeout(resolve, 50));
   caller.kill("SIGKILL");
   await new Promise((resolve) => caller.on("exit", resolve));
   const again = pb(repo, ["test", "--full"], { waitMs: 10_000 });

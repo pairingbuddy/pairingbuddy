@@ -89,3 +89,26 @@ test("what a lens or a refuter could not check goes to the report's notCovered, 
   assert.ok(notCovered.includes("the refuter of finding code-1 could not check: The plan file was not there."), JSON.stringify(notCovered));
   assert.equal(notCovered.filter((line) => line.includes("could not check")).length, 2, "a null not_checked adds nothing");
 });
+
+// ---------- a review of a step the stage left out on purpose ----------
+
+const INTAKE = { name: "intake", status: "active", runId: "wf_1", attempt: 1, startedAt: null };
+const intakeLedger = (task, plan = { path: "", title: "" }) => ({ stage: INTAKE, stages: [], tests: {}, checkpoints: [], taskType: "new_feature", task, plan });
+
+test("intake on a stated type reports no uncovered review: the stated type is why none ran", () => {
+  for (const plan of [{ path: "", title: "" }, { path: "docs/plans/p.md", title: "Plan" }]) {
+    const report = buildReport(intakeLedger("Type: new_feature\n\nAdd the annex.", plan), artifactsWith({}));
+
+    assert.deepEqual(report.uncovered, []);
+    assert.deepEqual(report.skipped.map(({ step }) => step), ["artifact:classify-task"]);
+    assert.match(report.skipped[0].reason, /states its type, new_feature/);
+    assert.ok(!report.notCovered.some((line) => /returned nothing readable/.test(line)));
+  }
+});
+
+test("intake with no stated type and no classification review reports it uncovered", () => {
+  const report = buildReport(intakeLedger("Add the annex."), artifactsWith({ "intake.classify-task.-.r1.a1": { task_type: "new_feature", confidence: "certain" } }));
+
+  assert.deepEqual(report.uncovered, ["classification"]);
+  assert.deepEqual(report.skipped, []);
+});
