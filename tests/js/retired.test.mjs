@@ -452,8 +452,24 @@ test("sources with generic wording pass the portability scan", async () => {
   );
 });
 
-test("real tree has no retired patterns and no tracker terms", () => {
-  assert.fail(NOT_IMPLEMENTED);
+test("real tree has no retired patterns and no tracker terms", async () => {
+  const { scanRetired } = await import("../../shared-node/retired-rules.mjs");
+  const { execFileSync } = await import("node:child_process");
+  const { existsSync, readFileSync } = await import("node:fs");
+  const { dirname, join } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+  const listed = execFileSync("git", ["ls-files", "-z"], { cwd: root, maxBuffer: 64 * 1024 * 1024 })
+    .toString("utf8")
+    .split("\0")
+    .filter((path) => path !== "" && existsSync(join(root, path)));
+  const files = Object.fromEntries(
+    listed.map((path) => [path, readFileSync(join(root, path), "utf8")]),
+  );
+
+  const findings = scanRetired(files);
+
+  assert.deepEqual(findings, [], "the real tree holds no retired pattern and no tracker term");
 });
 
 test("retired suite file is discovered by the node test glob", () => {
