@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { blockOf, runScript } from "./harness.mjs";
+import { blockOf, runScript, keyInPrompt } from "./harness.mjs";
 import { readLabel } from "../../shared-node/labels.mjs";
 
 // Task 48: the per-cycle refactor of the built code-tdd stage, for new_feature only. the light review finds and refactor-* fix,
@@ -26,7 +26,7 @@ const COVERAGE = "pairingbuddy:verify-test-coverage";
 const row = (test_id) => ({ test_id, test_case_id: "c", scenario_id: "s", runner_id: "pytest", test_file: "tests/test_a.py", test_function: `test_${test_id}` });
 const commandsOf = ({ prompt }) => blockOf(prompt, "commands").split("\n").map((line) => line.replace(`${PB} `, ""));
 const isRunner = ({ opts }) => opts.agentType === RUNNER;
-const pbKeyOf = ({ opts }) => opts.schema.properties.pb_key.enum[0];
+const pbKeyOf = ({ prompt }) => keyInPrompt(prompt);
 const lensFinding = (focus) => ({ focus, rule: "r", severity: "medium", kind: "fix-here", claim: `a ${focus} claim`, where: focus === "code-smell" ? "shared-node/a.mjs:1" : "tests/js/a.test.mjs:1" });
 const lensReturn = (pb_key, ...focuses) => ({ pb_key, ambiguity: null, focus_changes: [], findings: focuses.map(lensFinding) });
 
@@ -36,7 +36,7 @@ const stateOutput = (over) => JSON.stringify({ ok: true, taskType: "new_feature"
 
 function standIn({ tests = [row("t1")], state = {}, runner = () => undefined, worker = () => undefined } = {}) {
   return async (prompt, opts) => {
-    const pb_key = opts.schema.properties.pb_key.enum[0];
+    const pb_key = keyInPrompt(prompt);
     if (opts.agentType === RUNNER) {
       const commands = commandsOf({ prompt });
       const override = runner(commands, pb_key);
@@ -178,15 +178,13 @@ for (const [name, schemaFile, agentType] of [
   ["refactor-tests", "refactor-tests-result", FIX_TESTS],
   ["refactor-code", "refactor-code-result", FIX_CODE],
 ]) {
-  test(`code-tdd-${name}-schema-is-the-contract-with-the-key-pinned`, async () => {
+  test(`code-tdd-${name}-schema-is-the-contract-with-the-key-in-the-prompt`, async () => {
     const { calls } = await runStage();
     const contract = JSON.parse(readFileSync(new URL(`../../contracts/schemas/${schemaFile}.schema.json`, import.meta.url), "utf8"));
     const [call] = callsOf(calls, agentType);
 
     const { schema } = call.opts;
-    assert.deepEqual(schema.properties.pb_key.enum, [pbKeyOf(call)]);
-    const { enum: _pinned, ...pbKey } = schema.properties.pb_key;
-    assert.deepEqual({ ...schema, properties: { ...schema.properties, pb_key: pbKey } }, contract);
+    assert.deepEqual(schema, contract);
   });
 }
 

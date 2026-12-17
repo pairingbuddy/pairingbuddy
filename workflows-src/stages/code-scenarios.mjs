@@ -64,7 +64,7 @@ async function enumerate({ from = 1, refusal: given = null, taskType } = {}) {
   for (let round = from; round <= MAX_TRIES; round += 1) {
     const pbKey = buildKey({ stage, role, item: null, round, attempt: args.attempt });
     const label = buildLabel({ stage, phase: null, role, item: null, round });
-    const result = await pbAgent(promptFor(pbKey, refusal, taskType), { agentType: `pairingbuddy:${role}`, label, schema: pinnedKey(RESULT_SCHEMA, pbKey) });
+    const result = await pbAgent(promptFor(pbKey, refusal, taskType), { agentType: `pairingbuddy:${role}`, label, schema: RESULT_SCHEMA });
     last = { pbKey, label, result, tries: round };
     if (!Array.isArray(result?.scenarios)) return last;
     refusal = scenariosProblem(result, taskType);

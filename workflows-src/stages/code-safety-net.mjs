@@ -52,7 +52,7 @@ async function removeCutTests(cutPresent) {
       ...taskBlock(),
     ].join('\n');
     phase(role);
-    await pbAgent(prompt, { agentType: `pairingbuddy:${role}`, label, schema: pinnedKey(REFACTOR_TESTS_SCHEMA, pbKey) });
+    await pbAgent(prompt, { agentType: `pairingbuddy:${role}`, label, schema: REFACTOR_TESTS_SCHEMA });
     const { result } = await runCommands(stage, [`checkpoint --step cut --from ${pbKey}`], { round: CUT_ROUNDS[round - 1] });
     cutSpawns += 2;
     if (pbOk(result)) return true;
@@ -149,7 +149,7 @@ const prompt = [
   ...taskBlock(),
 ].join('\n');
 
-const result = await pbAgent(prompt, { agentType: 'pairingbuddy:update-documentation', label, schema: pinnedKey(RESULT_SCHEMA, pbKey) });
+const result = await pbAgent(prompt, { agentType: 'pairingbuddy:update-documentation', label, schema: RESULT_SCHEMA });
 
 // A docs commit pb refuses for a red suite sends the run back to the build (or stops as tests-red), never a stage left
 // active with its workflow done.

@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { blockOf, runScript } from "./harness.mjs";
+import { blockOf, runScript, keyInPrompt } from "./harness.mjs";
 
 const WORKFLOWS = fileURLToPath(new URL("../../workflows/", import.meta.url));
 const STAGES = readdirSync(WORKFLOWS).filter((file) => file.endsWith(".js")).map((file) => file.replace(/\.js$/, "")).sort();
@@ -36,7 +36,7 @@ function standInPb(finish) {
   const ended = { finished: false, stopped: false, sentBack: false };
   let finishes = 0;
   const agent = async (prompt, { agentType, schema }) => {
-    const pb_key = schema?.properties?.pb_key?.enum?.[0];
+    const pb_key = keyInPrompt(prompt);
     if (agentType !== "pairingbuddy:runner") return workerReturn(pb_key, agentType);
     const commands = commandsOf(prompt);
     const stage = stageOfKey(prompt);

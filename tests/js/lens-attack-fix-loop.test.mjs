@@ -193,16 +193,13 @@ test("The fix agent gets the fix key, label, model sonnet, agent type from the c
 
   const [{ prompt, opts }] = fixCallsOf(calls);
   const key = fixKeyFor(config, "g1", 1);
-  const { pb_key: pinned, ...otherProps } = opts.schema.properties;
-  const { pb_key: _excludedPbKey, ...expectedOtherProps } = config.fix.schemaByAgentType[FIX_CODE].properties;
   assert.equal(opts.agentType, FIX_CODE, "agent type is the default when the lens has no entry");
   assert.equal(opts.model, "sonnet", "fix agent runs on sonnet");
   assert.equal(opts.label, buildLabel({ stage: config.stage, phase: null, role: "fix", item: "g1", round: fixAttemptRound(1) }), "label names the fix round");
-  assert.deepEqual(pinned.enum, [key], "pb_key is pinned to the fix key");
-  assert.deepEqual(otherProps, expectedOtherProps, "the rest of the schema is the agent type's schema");
+  assert.deepEqual(opts.schema, config.fix.schemaByAgentType[FIX_CODE], "the schema is the agent type's own, the same for every call");
   assert.ok(prompt.startsWith("Look at files with Read"), "prompt opens with the tool rule");
   assert.ok(prompt.slice(prompt.indexOf("\n\n") + 2).startsWith(config.fix.instruction), "then the fix instruction");
-  assert.ok(prompt.includes(`Return pb_key exactly as: ${key}`), "prompt carries the pinned key");
+  assert.ok(prompt.includes(`Return pb_key exactly as: ${key}`), "prompt carries the fix key");
   const group = dataBlock(prompt, "findings");
   assert.ok(prompt.includes(`<findings>\n${escaped(group)}\n</findings>`), "findings block is escaped JSON");
   assert.ok(!prompt.includes("<script>"), "the raw <script> from the finding claim is escaped out of the prompt");

@@ -4,7 +4,7 @@
 //   lensOfFinding: the pb-inline-module line for shared-node/lens-merge.mjs
 //   fixKeepProblem: the pb-inline-module line for shared-node/handoffs.mjs (artifact mode only)
 //   mistakeKey, normalizeApproach: the pb-inline-module line for shared-node/mistake-check.mjs
-//   asPromptData, pinnedKey, taskBlock: the other shared sources
+//   asPromptData, taskBlock: the other shared sources
 //   lintReportOf, fixCheckpointOutcome, rollbackRoute, fixRetryRoute, MAX_LINT_MISSES, STEP_STOPS: shared-node/step-recovery.mjs
 //   courseCheck: course-check.mjs
 //   runCommands: the stage runtime; agent: the workflow runtime
@@ -84,7 +84,7 @@ async function fixGroup(config, attempt, spent) {
     agentType,
     model: 'sonnet',
     label: buildLabel({ stage: config.stage, phase: null, role: 'fix', item: group.id, round }),
-    schema: pinnedKey(fix.schemaByAgentType[agentType], key),
+    schema: fix.schemaByAgentType[agentType],
   });
   // A fixer that came back with nothing may still have written its return file, which is what pb reads: in code mode its
   // checkpoint judges it, and a missing return is refused like any other, so the group is rolled back and tried again.
