@@ -29,14 +29,15 @@ const red = { runner: "node", argv: [], exitCode: 1, timedOut: false, failures: 
 const green = { runner: "node", argv: [], exitCode: 0, timedOut: false };
 
 test("a baseline past the merge on a green unit excuses no failure, so the Mend's suite must pass outright", () => {
-  const loose = { runs: [red] };
+  const loose = { runs: [red], greenBefore: null };
   const strict = { runs: [red], greenBefore: "a" };
-  assert.equal(judgedRecord({ passed: false, runs: [red] }, loose).passed, true, "the old rule excused it");
-  assert.equal(excusedByBaseline(red, loose), true);
-  assert.equal(judgedRecord({ passed: false, runs: [red] }, strict).passed, false);
-  assert.equal(excusedByBaseline(red, strict), false);
-  assert.deepEqual(baselineFailures(strict), [], "nothing is told as already failing: it is the task's to mend");
-  assert.equal(judgedRecord({ passed: true, runs: [green] }, strict).passed, true);
+  const facts = { mergedSince: false };
+  assert.equal(judgedRecord({ passed: false, runs: [red] }, loose, facts).passed, true, "the old rule excused it");
+  assert.equal(excusedByBaseline(red, loose, facts), true);
+  assert.equal(judgedRecord({ passed: false, runs: [red] }, strict, facts).passed, false);
+  assert.equal(excusedByBaseline(red, strict, facts), false);
+  assert.deepEqual(baselineFailures(strict, facts), [], "nothing is told as already failing: it is the task's to mend");
+  assert.equal(judgedRecord({ passed: true, runs: [green] }, strict, facts).passed, true);
 });
 
 test("a test file the merge brought where no runner reaches it is unreached, though the baseline already had it", () => {

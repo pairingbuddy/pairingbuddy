@@ -621,7 +621,9 @@ describe("the tests must pass", IN_PARALLEL, () => {
   test("a run that fails only where the task's baseline failed commits, and keeps the failures it was excused", () => {
     const failing = "console.log('FAIL tests/a.mjs > renders a pdf'); process.exit(1);";
     const baselineRun = { runner: "fake", argv: ["node", "fake.mjs"], exitCode: 1, signal: null, timedOut: false, durationMs: 1, excerpt: "", excerptTruncated: false, failures: ["FAIL tests/a.mjs > renders a pdf"] };
-    const repo = changedRepo({ tests: failing, ledger: { tests: { baseline: { stage: "intake", attempt: 1, passed: false, red: true, runs: [baselineRun] } } } });
+    const repo = changedRepo({ tests: failing });
+    // pb test --baseline records that it checked for a green point before it (greenBefore) and the HEAD it ran at.
+    writeLedger(repo.ledgerPath, { ...repo.ledger(), tests: { baseline: { stage: "intake", attempt: 1, passed: false, red: true, runs: [baselineRun], head: git(repo.dir, "rev-parse", "HEAD"), greenBefore: null } } });
 
     const result = checkpoint(repo);
 

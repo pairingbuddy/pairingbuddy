@@ -368,8 +368,10 @@ describe("report-content", () => {
   test("report-already-failing: the failures there before the task are listed once, by runner, with a runner that could not run named so", async () => {
     const input = await recordedReportInput("probe-2", { outcome: "done" });
     const run = (runner, exitCode, failures) => ({ runner, argv: [], exitCode, signal: null, timedOut: false, durationMs: 1, excerpt: "", excerptTruncated: false, ...(failures ? { failures } : {}) });
-    const baseline = { stage: "intake", attempt: 1, passed: false, red: false, runs: [run("backend", 1, ["FAIL a.test.ts > renders a pdf"]), run("frontend", 1), run("worker", 0)] };
-    const ledger = { ...input.ledger, tests: { ...input.ledger.tests, baseline } };
+    // What the task's full run excused against its baseline (baseline.mjs judgedRecord), as it records them.
+    const preexisting = [{ runner: "backend", failures: ["FAIL a.test.ts > renders a pdf"], broken: false }, { runner: "frontend", failures: [], broken: true }];
+    const full = { stage: "code-safety-net", attempt: 1, passed: true, red: false, runs: [run("backend", 1, ["FAIL a.test.ts > renders a pdf"]), run("frontend", 1), run("worker", 0)], preexisting };
+    const ledger = { ...input.ledger, tests: { ...input.ledger.tests, full } };
 
     const section = sectionOf(renderReport({ ...input, ledger }), "ALREADY FAILING");
 

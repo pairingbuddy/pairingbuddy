@@ -9,7 +9,6 @@ import { stageNamesFor } from "./stage-graph.mjs";
 import contract from "./stages-contract.mjs";
 import { FINDING_WORDS, distinctFindings, findingGist, lensRound } from "./lens-round.mjs";
 import { parseKey } from "./keys.mjs";
-import { baselineFailures } from "./baseline.mjs";
 import { flakyRows } from "./flaky.mjs";
 import { lensOfFinding, lensOfPart, pieceCoverage, readsPieces } from "./lens-merge.mjs";
 import { taskEnded, taskSpend, taskWaited } from "./task-runs.mjs";
@@ -181,14 +180,16 @@ function resultOf(attempt, tries, record, covered) {
 // The wording for a step's record.
 export function resultWords(step, record, covered) {
   const words = RESULT_WORDS[step];
-  if (!words || !record || typeof record.passed !== "boolean") return UNKNOWN;
+  // A step's record (a cycle try), not a suite's: met is whether the try met the step.
+  const { passed: met } = record ?? {};
+  if (!words || !record || typeof met !== "boolean") return UNKNOWN;
   const exits = Array.isArray(record.exitCodes) ? record.exitCodes.filter((code) => typeof code === "number") : [];
   const codes = exits.length > 0 ? ` (exit ${exits.join(", ")})` : "";
   if (record.timedOut === true) return `timed out${codes}`;
   if (step === "RED" && covered?.done === true) return `already passed before any new code, so no code was needed${codes}`;
   // On a RED record, passed means the try met the step (the test failed); exit 0 on an unmet try is the test passing at once.
-  if (!record.passed && step === "RED" && exits.some((code) => code !== 0)) return `refused, the test did not fail cleanly${codes}`;
-  return `${record.passed ? words.met : words.unmet}${codes}`;
+  if (!met && step === "RED" && exits.some((code) => code !== 0)) return `refused, the test did not fail cleanly${codes}`;
+  return `${met ? words.met : words.unmet}${codes}`;
 }
 
 // The checkpoint a try's return went through, by its key's stage, role, test and round (the spawn's label names the same); the last one wins.
@@ -438,9 +439,9 @@ function familySection({ task }) {
 }
 
 // What the full suite already failed before the task changed anything (its baseline): the run did not count these
-// against the task's work, so they are listed here once. No section when the baseline was green or not taken.
+// against the task's work, so they are listed here once, as the full run excused them. No section when it excused none.
 function alreadyFailingSection({ task }) {
-  const rows = baselineFailures(codeRunIn(task)?.ledger?.tests?.baseline);
+  const rows = codeRunIn(task)?.ledger?.tests?.full?.preexisting ?? [];
   if (rows.length === 0) return "";
   const item = ({ runner, failures, broken }) =>
     broken ? `<li>runner ${escape(runner)}: could not run any test</li>` : `<li>runner ${escape(runner)}:\n<ul>\n${failures.map((line) => `<li>${escape(line)}</li>`).join("\n")}\n</ul></li>`;
