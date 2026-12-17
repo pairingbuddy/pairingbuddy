@@ -89,8 +89,24 @@ function soloBuddyPrFindings(files) {
 
 const COMMIT_CHANGES_AGENT_FILE = "agents/commit-changes.md";
 
+const COMMIT_CHANGES_NAME = "commit-changes";
+const COMMIT_CHANGES_REGISTRATION_FILES = [
+  "contracts/agent-config.yaml",
+  ".claude-plugin/plugin.json",
+];
+
 function commitChangesAgentFindings(files) {
-  return findingsAtPath("commit-changes-agent", COMMIT_CHANGES_AGENT_FILE, () => true, files);
+  return [
+    ...findingsAtPath("commit-changes-agent", COMMIT_CHANGES_AGENT_FILE, () => true, files),
+    ...COMMIT_CHANGES_REGISTRATION_FILES.flatMap((path) =>
+      findingsAtPath(
+        "commit-changes-agent",
+        path,
+        (text) => text.includes(COMMIT_CHANGES_NAME),
+        files,
+      ),
+    ),
+  ];
 }
 
 export function scanRetired(files) {
