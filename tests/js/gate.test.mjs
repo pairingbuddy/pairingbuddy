@@ -1345,6 +1345,12 @@ const PATH_TRICKS = [
   ["an absolute path with .. segments", (repo) => [repo.dir, `${makeSubdir(repo)}/../../.pairingbuddy/run/unit.json`], RUN_PATTERN],
   ["a .. through a directory that does not exist", ({ dir }) => [dir, `${dir}/nope/nada/../../.pairingbuddy/run/unit.json`], RUN_PATTERN],
   ["a new file in a new directory under the run dir", ({ dir }) => [dir, ".pairingbuddy/run/task/artifacts/new/thing.json"], RUN_PATTERN],
+  ["a .. out of the input folder", ({ dir }) => [dir, ".pairingbuddy/run/input/../unit.json"], RUN_PATTERN],
+  ["an input folder that is a symlink into the run's task", ({ dir }) => {
+    symlinkSync(join(dir, ".pairingbuddy", "run", "task"), join(dir, ".pairingbuddy", "run", "input"));
+    return [dir, ".pairingbuddy/run/input/ledger.json"];
+  }, RUN_PATTERN],
+  ["the input folder itself", ({ dir }) => [dir, ".pairingbuddy/run/input"], RUN_PATTERN],
   ["a relative path to a config file through ..", (repo) => [makeSubdir(repo), "../../.pairingbuddy/../.pairingbuddy/git-config.json"], GIT_CONFIG_PATTERN],
   ["a symlink to the ledger file", ({ dir, ledgerPath }) => {
     symlinkSync(ledgerPath, join(dir, "notes.json"));
@@ -1425,6 +1431,8 @@ for (const [toolName, call] of FILE_TOOLS) {
     ".pairingbuddy/runner/notes.json",
     "docs/run/notes.md",
     "docs/test-config.json",
+    // A value pb config propose (or another verb's file form) reads with --value-file: shared-node/file-forms.mjs INPUT_DIR.
+    ".pairingbuddy/run/input/generated.json",
   ]) {
     test(`${toolName} to ${path} is allowed during a run`, () =>
       withRepo({}, async (repo) => {

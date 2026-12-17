@@ -9,8 +9,12 @@
 // Live cases it replaces: Task 115d2 (2026-12-05 to 12-07), where a refused GREEN's edits outlived pb stage fail, a test was
 // recorded covered (no commit) on them, and later attempts tripped over both.
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 import { branchOf } from "./checkpoint.mjs";
+import { declaredGenerators, isGeneratedOf } from "./generated-files.mjs";
+import { mendResolvedUncommitted } from "./unit-end.mjs";
 import { changedSince, dirtyOids, treeRecord } from "./leftovers.mjs";
 import { rollbackUncommitted } from "./rollback.mjs";
 
@@ -53,13 +57,34 @@ function carriedTests(root, tests, { stage, attempt, seq }) {
 // The rollback refs of a stage live under the unit's own prefix, as every other pb rollback does.
 const rollbackPrefix = (root, stage) => `refs/pairingbuddy/${branchOf(root) ?? "detached"}/rollback/${stage}/`;
 
+// What the attempt's start puts away of the run's uncommitted changes. Never what pb's own commit of a Mend's resolution
+// still takes (while that resolution is uncommitted, every change is the Mend's; the gate holds the start until pb commits
+// it), and never a generator's outputs (git-config.json "generated") on their own: with no source edit beside them they
+// are the generator's rebuild of what is committed (live, 2026-12-17: three rebuilt bundles the Mend's commit had missed
+// were swept). Outputs that came with a refused try's source edit go with it, so the tree matches its sources again.
+export function attemptPutAway({ changed, isGenerated = () => false, mendPending = false }) {
+  if (mendPending) return [];
+  return changed.some((path) => !isGenerated(path)) ? changed : [];
+}
+
+// A base merge's resolution is in the tree and not committed yet (unit-end.mjs mendResolvedUncommitted).
+function mendPendingIn(root) {
+  try {
+    const unit = JSON.parse(readFileSync(join(root, ".pairingbuddy", "run", "unit.json"), "utf8"));
+    return mendResolvedUncommitted(root, unit).length > 0;
+  } catch {
+    return false;
+  }
+}
+
 // The ledger as { stage, attempt } starts on a clean tree: the run's uncommitted changes put away (git, under the caller's
 // ledger lock, so of two racing starts only the one that wins touches the tree) and the records carried over. The caller
 // writes it, with the stage marked, in its one ledger write. A run whose ledger kept no tree record (too many dirty paths at
 // pb run open) cannot tell its own changes from the human's, so nothing is put away there.
 export function cleanAttemptLedger(root, ledger, { stage, attempt }) {
   const at = ledger.tree === undefined ? (treeRecord(dirtyOids(root)) ?? { at: null }).at : ledger.tree.at;
-  const paths = at === null ? [] : changedSince(dirtyOids(root), at).filter((path) => !Object.hasOwn(at, path));
+  const changed = at === null ? [] : changedSince(dirtyOids(root), at).filter((path) => !Object.hasOwn(at, path));
+  const paths = attemptPutAway({ changed, isGenerated: isGeneratedOf(declaredGenerators(root)), mendPending: mendPendingIn(root) });
   const saved = paths.length === 0 ? null : rollbackUncommitted(root, { key: `${stage} attempt ${attempt} start`, prefix: rollbackPrefix(root, stage), paths });
   const seq = ledger.seq + 1;
   return {

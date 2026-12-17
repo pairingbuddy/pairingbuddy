@@ -10,8 +10,10 @@ import { join } from "node:path";
 import { CONFLICT_TASKS, PARK, baselineBehind, conflictRoute, mendStep, mendsInRun, takesBaseFirst } from "./auto-route.mjs";
 import { remainingFiles } from "./checkpoint.mjs";
 import { conflictPublishHold, publishVoidReason } from "./gates.mjs";
+import { declaredGenerators, isGeneratedOf } from "./generated-files.mjs";
 import { unitPlanStep, unitPlanTasks } from "./next-unit.mjs";
 import { FINAL_CHECK_CRITERION, answeredQuestions } from "./questions.mjs";
+import { pbTypeLine } from "./stated-type.mjs";
 import { limitOf, timedOutText } from "./test-run.mjs";
 import { pbCommand } from "./verbs.mjs";
 
@@ -101,6 +103,9 @@ export function mendTask(unitName, k, { head, failing }) {
     ...failing.filter((run) => run.timedOut).map((run) => `\n  **Runner ${run.runner} did not finish:** a test that hangs on the changed code is the usual cause; mend that. Only if it passes when given longer, propose a higher limit with ${higherLimitCommand(run)} and show the human the line it gives them.`),
     ...(excerpt === "" ? [] : ["", "  **Its output (the end):**", "", excerpt]),
     "",
+    "",
+    `  ${pbTypeLine("bug_fix", "a full suite that fails is a bug to fix")}`,
+    "",
     "  **Acceptance criteria:**",
     `  - ${FINAL_CHECK_CRITERION}`,
     "",
@@ -118,7 +123,9 @@ export const mendCount = (titles) => titles.filter((title) => MEND_TITLE.test(ti
 const CONFLICT_MARKER = /^(?:<<<<<<< |>>>>>>> )/m;
 export { CONFLICT_TASKS };
 
-function stillMarked(root, file) {
+// In the tree, or with ref in that commit (a parked unit's branch, which is not checked out).
+function stillMarked(root, file, ref = null) {
+  if (ref !== null) return CONFLICT_MARKER.test(gitOr(root, ["show", `${ref}:${file}`]) ?? "");
   try {
     return CONFLICT_MARKER.test(readFileSync(join(root, file), "utf8"));
   } catch {
@@ -126,12 +133,12 @@ function stillMarked(root, file) {
   }
 }
 
-// Each recorded merge HEAD still holds whose files still hold a conflict marker, with only those files; [] when every one
-// is resolved. A merge HEAD lost (the branch was reset past it) is no longer the unit's.
-export function conflictsLeft(root, unit) {
+// Each recorded merge HEAD (or ref) still holds whose files still hold a conflict marker, with only those files; [] when
+// every one is resolved. A merge HEAD lost (the branch was reset past it) is no longer the unit's.
+export function conflictsLeft(root, unit, { ref = null } = {}) {
   return (Array.isArray(unit?.mergeConflicts) ? unit.mergeConflicts : [])
-    .filter(({ sha }) => typeof sha !== "string" || gitOr(root, ["merge-base", "--is-ancestor", sha, "HEAD"]) !== null)
-    .map((merge) => ({ ...merge, files: (merge.files ?? []).filter((file) => stillMarked(root, file)) }))
+    .filter(({ sha }) => typeof sha !== "string" || gitOr(root, ["merge-base", "--is-ancestor", sha, ref ?? "HEAD"]) !== null)
+    .map((merge) => ({ ...merge, files: (merge.files ?? []).filter((file) => stillMarked(root, file, ref)) }))
     .filter((merge) => merge.files.length > 0);
 }
 
@@ -177,11 +184,39 @@ const TEXT_FILE = /\.(md|markdown|txt|rst|adoc)$/i;
 // Every file is prose: no build compiles it, and no test runner reads it as a test (isTestFile, from test-config.json).
 export const textOnlyConflict = (files, isTestFile = () => false) => files.length > 0 && files.every((file) => TEXT_FILE.test(file) && !isTestFile(file));
 
-// The task type a code run opens with: the light route when its task is the Mend of the merge pending now and that merge's
-// files are prose only; else null, the full route, whose intake decides the type.
+// The code mend route (contracts/stages.json code_mend): a Mend whose conflict touches code or a test. The markers are
+// resolved inside the run and committed by pb as on the light route; what is left is the safety net every code task ends
+// on (its review of the resolution, which checks both sides' behaviour is kept, the docs and the full suite) and the
+// sign-off. pb knows the type of the task it wrote, so no classifier is asked and G:type never asks the human (live,
+// 2026-12-17: a code conflict's Mend was classified "refactoring, unsure: no test to write" and parked at G:type).
+export const CODE_MEND_TYPE = "code_mend";
+export const MEND_TYPES = [LIGHT_MEND_TYPE, CODE_MEND_TYPE];
+
+// The task type a code run opens with when its task is the Mend of the merge pending now: the light route when that
+// merge's files are prose only, else the code mend route; null for any other task, whose intake decides the type.
 export function mendTaskType({ title, merge, isTestFile }) {
   if (merge === null || merge === undefined || !CONFLICT_MEND_TITLE.test(String(title ?? "")) || !title.endsWith(conflictSuffix(merge))) return null;
-  return textOnlyConflict(merge.files ?? [], isTestFile) ? LIGHT_MEND_TYPE : null;
+  return textOnlyConflict(merge.files ?? [], isTestFile) ? LIGHT_MEND_TYPE : CODE_MEND_TYPE;
+}
+
+// A code run that only intake and G:type judged (intake done and nothing after it, no stage running) goes on along the
+// Mend's pinned route: its type is set, a G:type question is taken away (pb answers it) and a G:type record goes. Null when
+// the run is past that, or on that route already. A run opened before pb pinned Mend types waits at G:type this way.
+export function pinnedRoute(ledger, type) {
+  const done = (ledger?.stages ?? []).filter(({ status }) => status === "done" || status === "skipped").map(({ name }) => name);
+  const judgedOnly = done.every((name) => name === "intake") && ledger?.stage?.status !== "active";
+  if (type === null || ledger?.taskType === type || !judgedOnly) return null;
+  const { "G:type": _answered, ...gates } = ledger.gates ?? {};
+  return { ...ledger, taskType: type, gates, needsHuman: ledger.needsHuman?.gate === "G:type" ? null : (ledger.needsHuman ?? null) };
+}
+
+// The pinned route a code run takes now (pinnedRoute), or null: its task is the Mend of `merge`, the merge pending now,
+// and only intake and G:type judged it. A type the task states (stated, from stated-type.mjs: the human's answer stands)
+// and a run sent back on keep theirs.
+export function mendRouteFor({ ledger, merge, isTestFile, stated = null }) {
+  if (ledger?.kind !== "code" || (ledger.sentBack ?? []).length > 0 || stated !== null) return null;
+  const type = mendTaskType({ title: String(ledger.task ?? "").split("\n\n")[0], merge, isTestFile });
+  return type !== null && pinnedRoute(ledger, type) !== null ? type : null;
 }
 
 // The merges still marked that are open on their own: an older one whose marked files a newer one marked again was
@@ -213,8 +248,8 @@ export function mergeNeedingTask(merges, tasks) {
 }
 
 // Conflicts still marked after CONFLICT_TASKS tasks tried them: the human's to resolve.
-export function conflictsPastTasks(root, unit, tasks) {
-  return conflictsLeft(root, unit).filter((merge) => tasks.filter(({ title, checked }) => checked && title.endsWith(conflictSuffix(merge))).length >= CONFLICT_TASKS);
+export function conflictsPastTasks(root, unit, tasks, { ref = null } = {}) {
+  return conflictsLeft(root, unit, { ref }).filter((merge) => tasks.filter(({ title, checked }) => checked && title.endsWith(conflictSuffix(merge))).length >= CONFLICT_TASKS);
 }
 
 // The tracked files that hold a conflict marker, whatever left it; [] when none does or git cannot tell.
@@ -320,7 +355,7 @@ function takenInRoute(root, ledger, unit) {
   const again = `run ${pbCommand("unit status")}: it commits the resolution if it is not committed yet (pb makes that commit itself, as the run's agents cannot commit), records it as this task's commit and the task's baseline again on the merged code, and only then looks at the base. Then run ${pbCommand("status --action")} again.`;
   if (mendsInRun({ run, marked })) return `The base merged into this task's branch left conflicts marked in ${marked.join(", ")}. Mend them inside this run before its next stage: resolve every marker, keeping both the task's change and what the base brought in, then ${again}`;
   if (marked.length > 0) return null;
-  const step = mendStep({ marked, resolvedUncommitted: mendResolvedUncommitted(root, unit), unrecorded: mendCommitsOf(root, ledger, unit) });
+  const step = mendStep({ marked, resolvedUncommitted: [...mendResolvedUncommitted(root, unit), ...mendOutputsUncommitted(root, unit)], unrecorded: mendCommitsOf(root, ledger, unit) });
   if (step === "commit") return `The base merge's conflicts are resolved and not committed yet. Before the next stage, ${again}`;
   if (step === "record") return `The base merge's conflicts are mended and committed, and the run has not recorded that commit yet. Before the next stage, ${again}`;
   if (!baselineBehindMerge(root, ledger, unit)) return null;
@@ -347,13 +382,26 @@ export function mendResolvedUncommitted(root, unit) {
   return files.filter((file) => changed.includes(file));
 }
 
+// The generated outputs (git-config.json "generated") changed in the tree while a conflict merge's mend is pending: pb's
+// mend commit takes them, so a rebuild after the resolution was committed is never left in the tree.
+export function mendOutputsUncommitted(root, unit) {
+  if (pendingMendMerge(root, unit) === null) return [];
+  const generators = declaredGenerators(root);
+  if (generators.length === 0) return [];
+  try {
+    return remainingFiles(root).filter(isGeneratedOf(generators));
+  } catch {
+    return [];
+  }
+}
+
 const holdsIn = (root) => (sha, of) => gitOr(root, ["merge-base", "--is-ancestor", sha, of]) !== null;
 
 // The newest conflict merge HEAD holds that no ended task covers yet: its mend is the unit's next step until a task ends
-// past it, marked or not. Null when there is none.
-export function pendingMendMerge(root, unit) {
+// past it, marked or not. Null when there is none. ref reads another commit for HEAD: a parked unit's branch.
+export function pendingMendMerge(root, unit, { ref = "HEAD" } = {}) {
   const holds = holdsIn(root);
-  const newest = (unit?.mergeConflicts ?? []).filter(({ sha }) => typeof sha === "string" && holds(sha, "HEAD")).at(-1);
+  const newest = (unit?.mergeConflicts ?? []).filter(({ sha }) => typeof sha === "string" && holds(sha, ref)).at(-1);
   const lastTaskHead = unit?.tasks?.at(-1)?.headSha;
   if (newest === undefined || (typeof lastTaskHead === "string" && holds(newest.sha, lastTaskHead))) return null;
   return newest;
