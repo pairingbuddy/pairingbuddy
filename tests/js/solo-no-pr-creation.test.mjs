@@ -74,8 +74,8 @@ test("other-solo-tests-remain", () => {
   const scriptsDir = join(testsDir, "scripts");
 
   const missing = kept.filter((path) => !existsSync(path));
-  const scriptTests = readdirSync(scriptsDir).filter((name) => /^test_solo_buddy_.*\.py$/.test(name));
+  const scriptTests = readdirSync(scriptsDir).filter((name) => /^solo-buddy-.*\.test\.mjs$/.test(name));
 
   assert.deepEqual(missing, [], "the other Solo test files must stay until T12");
-  assert.notEqual(scriptTests.length, 0, "tests/scripts/test_solo_buddy_*.py must still exist");
+  assert.notEqual(scriptTests.length, 0, "tests/scripts/solo-buddy-*.test.mjs must still exist");
 });

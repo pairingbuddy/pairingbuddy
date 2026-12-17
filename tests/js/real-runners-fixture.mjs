@@ -22,7 +22,7 @@ export const CONFIG = {
 // One light test per runner, by the name its file declares. Never tests/test_js_suite.py: its file runs the JS suite, this
 // file included.
 export const ROWS = [
-  { test_id: "py", runner_id: "pytest", test_file: "tests/scripts/test_build_workflows.py", test_function: "test_committed_code_config_matches_a_fresh_build" },
+  { test_id: "py", runner_id: "pytest", test_file: "tests/smoke/test_runner.py", test_function: "test_no_winner_is_called_before_the_third_round" },
   { test_id: "js", runner_id: "node", test_file: "tests/js/plain-names.test.mjs", test_function: "the intake stage, its type gate and the classify-task agent have plain names" },
   { test_id: "mod", runner_id: "mod", test_file: "mod/no-repeat.test.tsx", test_function: "with-the-pane-closed-the-band-leads-with-the-task" },
 ];

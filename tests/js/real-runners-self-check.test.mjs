@@ -12,7 +12,7 @@ import { CONFIG, ROOT, ROWS, runsInPbForms } from "./real-runners-fixture.mjs";
 test("each runner's forms come from its config: one test alone, its own file, and its whole run", () => {
   const alone = Object.fromEntries(ROWS.map((row) => [row.runner_id, testPlan(CONFIG, row).argv]));
   assert.deepEqual(alone.mod, ["node", "cli/mod-test-one.mjs", "mod/no-repeat.test.tsx", "with-the-pane-closed-the-band-leads-with-the-task"]);
-  assert.deepEqual(alone.pytest.slice(-2), ["tests/scripts/test_build_workflows.py::test_committed_code_config_matches_a_fresh_build", "-q"]);
+  assert.deepEqual(alone.pytest.slice(-2), ["tests/smoke/test_runner.py::test_no_winner_is_called_before_the_third_round", "-q"]);
   const file = Object.fromEntries(ROWS.map((row) => [row.runner_id, ownFilePlan(CONFIG, row, ROOT).argv]));
   assert.deepEqual(file.mod, ["node", "cli/mod-test-one.mjs", "mod/no-repeat.test.tsx"], "the mod runner takes one file: never a file in its name slot");
   assert.equal(fullSuitePlans(CONFIG, ROOT).length, 3);
