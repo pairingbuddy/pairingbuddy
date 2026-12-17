@@ -34,12 +34,12 @@ function askUserQuestionFindings(files) {
 }
 
 const HUMAN_REVIEW_HEADING = /^#+ .*Human Review/m;
-const HUMAN_REVIEW_HEADING_ROOTS = ["skills/", "agents/"];
+const HEADING_ROOTS = ["skills/", "agents/"];
 
 function humanReviewHeadingFindings(files) {
   return findingsWhere(
     "human-review-heading",
-    HUMAN_REVIEW_HEADING_ROOTS,
+    HEADING_ROOTS,
     (text) => HUMAN_REVIEW_HEADING.test(text),
     files,
   );
@@ -50,7 +50,7 @@ const SOLO_MODE_HEADING = /^#+ .*Solo Mode/m;
 function soloModeHeadingFindings(files) {
   return findingsWhere(
     "solo-mode-heading",
-    HUMAN_REVIEW_HEADING_ROOTS,
+    HEADING_ROOTS,
     (text) => SOLO_MODE_HEADING.test(text),
     files,
   );
