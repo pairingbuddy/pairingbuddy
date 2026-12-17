@@ -308,8 +308,20 @@ test("no verify planted in a cli file is reported", async () => {
   );
 });
 
-test("no gpg sign planted in a cli file is reported", () => {
-  assert.fail(NOT_IMPLEMENTED);
+test("no gpg sign planted in a cli file is reported", async () => {
+  const { scanRetired } = await import("../../shared-node/retired-rules.mjs");
+  const files = {
+    "cli/commit.mjs": 'run("git", ["commit", "--no-gpg-sign", "-m", message]);\n',
+    "cli/status.mjs": 'run("git", ["status"]);\n',
+  };
+
+  const findings = scanRetired(files);
+
+  assert.deepEqual(
+    findings.filter((finding) => finding.rule === "no-gpg-sign"),
+    [{ rule: "no-gpg-sign", path: "cli/commit.mjs" }],
+    "only the cli file that holds --no-gpg-sign is reported, with its path",
+  );
 });
 
 test("git force flag in a cli git invocation is reported", () => {
