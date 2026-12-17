@@ -4,6 +4,7 @@ import { paneLines, setupReplay } from './testing/replay'
 import { LEDGER, ROOT, SNAPSHOT_RUNNING, bandTexts, start } from './testing/band'
 import { POLL_MS } from './poll'
 import { HEAVY } from './testing/time'
+import { fromSnapshot } from './report'
 
 const ARTIFACTS = `${ROOT}/.pairingbuddy/run/task/artifacts`
 const PLACEHOLDERS_KEY = 'code-tdd.create-test-placeholders.-.r1.a1'
@@ -146,4 +147,32 @@ test('a-test-the-human-cut-is-not-counted-even-while-the-test-list-still-holds-i
   const band = (await bandTexts($, { bodyColumns: 120 })).join('')
 
   expect(band, 'the cut test is not part of the total').toContain('order total sums two lines · 1/1')
+})
+
+// A refactor that split a test in two gave the run a test id no test list holds (the split's -2), and the pane, the band and
+// STATUS dropped the total ("20 done ○ 5 covered", "working" with no "test N of M"). The list is read as pb runs it.
+test('a-test-a-refactor-split-is-counted-and-the-total-stays', HEAVY, async ($, on) => {
+  const split = `${FIRST}-2`
+  const renamed = { [FIRST]: [{ test_function: 'test_sums_two_lines' }, { test_function: 'test_sums_two_lines_with_tax' }] }
+  const ledger = { ...building, tests: { perTest: { [FIRST]: { selector: selectorOf(FIRST), red: record, green: passedRecord }, [split]: { selector: selectorOf(split), red: record } }, renamed } }
+  await serve($, on, ledger, { [`${ARTIFACTS}/${PLACEHOLDERS_KEY}.json`]: placeholders }, `pb1 code-tdd GREEN implement-code ${split} r1`)
+
+  const lines = await paneLines($)
+  const band = (await bandTexts($, { bodyColumns: 140 })).join('')
+
+  expect(testsRow(lines)[0], `TESTS counts the split test: ${JSON.stringify(lines)}`).toBe('TESTS    1 of 3 done')
+  expect(lines.find(line => line.startsWith('STATUS')), 'STATUS gives the place against the total').toContain('test 2 of 3')
+  expect(band, 'the band gives the place too').toContain('· 2/3')
+})
+
+// A report built from the last polled run reads that run's test list and whether it was whole, not the live (empty) one's:
+// a list of the tests seen so far is no total.
+test('a-report-from-the-last-polled-run-keeps-whether-its-test-list-was-whole', HEAVY, async () => {
+  const live = { ledger: undefined, spawns: [], tests: [], testsComplete: true, now: undefined } as any
+
+  const seenOnly = fromSnapshot({ ledger: building, tests: [FIRST], testsComplete: false }, live)
+  const whole = fromSnapshot({ ledger: building, tests: [FIRST, SECOND], testsComplete: true }, live)
+
+  expect(seenOnly.testsComplete, 'the seen tests alone claim no total').toBe(false)
+  expect(whole.testsComplete, 'a whole list keeps its total').toBe(true)
 })

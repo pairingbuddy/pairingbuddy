@@ -256,6 +256,7 @@ JS_TEST_FILES = [
     "tests/js/publish-labels.test.mjs",
     "tests/js/progress-row.test.mjs",
     "tests/js/now-building-safeguards.test.mjs",
+    "tests/js/test-list.test.mjs",
     "tests/js/report-content.test.mjs",
     "tests/js/report-safeguards.test.mjs",
     "tests/js/report-whole-task.test.mjs",

@@ -1,4 +1,5 @@
 import type { AgentSpawnInput, EngineInterface } from 'claude-code'
+import { testListOf } from '../shared-node/test-list.mjs'
 import { isStandingScenarios, isStandingTests, newestKeyAmong, scenarioRows } from '../shared-node/standing-scenarios.mjs'
 import { withPermissionAsk } from '../shared-node/permission-wait.mjs'
 import { standingGateOff, withGateOff } from '../shared-node/gate-off.mjs'
@@ -70,7 +71,7 @@ export type OpenUnit = { unit?: string; plan?: string; tracer?: string; tasks: {
 // asked: every question the unit was ever given, answered or not, with the text of those kept in full, for the quiet notice.
 export type Unit = { key: string; taskStages: string[]; prUrl?: string; humanLeft?: string[]; open?: OpenUnit; questions?: number; likelySettled?: number; asked?: { count: number; texts: string[] } }
 // What the pane keeps of the unit's last code run (shared-node/end-state.mjs codeRunOf), so the end state outlives its ledger.
-export type CodeRun = { runId?: string; task?: string; taskEndPassed: boolean; testsPassing: number; perTest?: Record<string, { green?: { passed: boolean }; covered?: { done: boolean } }>; safetyNet: { attempt?: number; startedAt?: string } | null; rollbacks: unknown[] }
+export type CodeRun = { runId?: string; task?: string; taskEndPassed: boolean; testsPassing: number; perTest?: Record<string, { green?: { passed: boolean }; covered?: { done: boolean } }>; renamed?: Record<string, unknown>; cut?: { id: string }[]; safetyNet: { attempt?: number; startedAt?: string } | null; rollbacks: unknown[] }
 // What the last pb publish printed: the url it opened, or the result when it opened none; codeRunId ties it to the code run it
 // published, and unitKey to the unit that was open, for a publish whose code run the pane did not know.
 // heldComment: the text of a comment pb publish held back, not posted, because nobody saw it at the gate.
@@ -108,23 +109,6 @@ async function readJson($: EngineInterface, relative: string): Promise<unknown> 
 function listedTests(file: unknown): string[] {
   const { tests } = (file ?? {}) as { tests?: { test_id?: unknown }[] }
   return (Array.isArray(tests) ? tests : []).map(test => test?.test_id).filter((id): id is string => typeof id === 'string' && id !== '')
-}
-
-// The tests seen so far: a test enters ledger.tests.perTest when its RED starts, so these are not the planned total.
-function seenTests(ledger: Ledger): string[] {
-  const perTest = (ledger as { tests?: { perTest?: unknown } } | undefined)?.tests?.perTest
-  return perTest && typeof perTest === 'object' ? Object.keys(perTest) : []
-}
-
-// The tests the human cut: off the list whatever the test list still says, so no total counts them.
-function cutTests(ledger: Ledger): string[] {
-  const cut = (ledger as { tests?: { cut?: unknown } } | undefined)?.tests?.cut
-  return Array.isArray(cut) ? cut.map(entry => (entry as { id?: unknown })?.id).filter((id): id is string => typeof id === 'string') : []
-}
-
-// tests.json's order, as the test list, once it lists every test the ledger has seen; otherwise undefined.
-function plannedTests(planned: string[], seen: string[]): string[] | undefined {
-  return planned.length > 0 && seen.every(id => planned.includes(id)) ? planned : undefined
 }
 
 // The clock may be absent or fail; glance then shows the elapsed time as unknown.
@@ -352,14 +336,11 @@ function withConfigWaits(ledger: Ledger, file: unknown): Ledger {
   return ledger && waiting.length > 0 ? { ...ledger, configWaits: waiting } : ledger
 }
 
+// The test list as pb runs it (shared-node/test-list.mjs): renames and splits applied, cut tests off. Whole when it holds
+// every seen test; otherwise the seen tests alone, with no invented total.
 function inputsOf({ ledger, testsFile, now, spawns }: { ledger: Ledger; testsFile: unknown; now: number | undefined; spawns: Spawn[] }): Inputs {
-  const cut = cutTests(ledger)
-  const listed = listedTests(testsFile).filter(id => !cut.includes(id))
-  const seen = seenTests(ledger)
-  if (seen.length === 0) return { ledger, spawns, tests: listed, testsComplete: true, now }
-  // A test list that holds every seen test is the whole planned list; otherwise the seen tests alone, with no invented total.
-  const planned = plannedTests(listed, seen)
-  return planned ? { ledger, spawns, tests: planned, testsComplete: true, now } : { ledger, spawns, tests: seen, testsComplete: false, now }
+  const { tests, complete } = testListOf(listedTests(testsFile), (ledger as { tests?: object } | undefined)?.tests)
+  return { ledger, spawns, tests, testsComplete: complete, now }
 }
 
 // The open unit from run/unit.json, or null when none is open or the file does not read; its last task's steps, each once.
