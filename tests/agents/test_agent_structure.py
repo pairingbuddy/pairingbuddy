@@ -243,7 +243,7 @@ def extract_section_content(content: str, heading: str) -> str | None:
 
     Args:
         content: Full markdown content
-        heading: The heading to find (e.g., "## Human Review" or "### Step 1")
+        heading: The heading to find (e.g., "## Instructions" or "### Step 1")
 
     Returns:
         The section content (stripped), or None if not found.
@@ -289,6 +289,9 @@ def section_content_keys(section):
     return content if isinstance(content, list) else [content]
 
 
+RETIRED_CONTENT_KEYS = {"workflow_step3_human_review"}
+
+
 def get_sections_with_content_refs():
     """Get list of (agent_name, section_heading, content_key) for sections with content refs."""
     config = load_agent_config()
@@ -296,6 +299,8 @@ def get_sections_with_content_refs():
     for agent_name, agent_config in config["agents"].items():
         for section in agent_config.get("sections", []):
             for content_key in section_content_keys(section):
+                if content_key in RETIRED_CONTENT_KEYS:
+                    continue
                 result.append((agent_name, section["heading"], content_key))
     return result
 
