@@ -360,8 +360,23 @@ test("pb human adopt force flag in cli pb mjs is not reported", async () => {
   );
 });
 
-test("the same git flags in a test file or doc are ignored", () => {
-  assert.fail(NOT_IMPLEMENTED);
+test("the same git flags in a test file or doc are ignored", async () => {
+  const { scanRetired } = await import("../../shared-node/retired-rules.mjs");
+  const files = {
+    "tests/js/git.test.mjs":
+      'run("git", ["push", "--force"]);\nrun("git", ["commit", "--no-verify", "--no-gpg-sign"]);\n',
+    "docs/git.md": "Never run git push --force, git commit --no-verify or --no-gpg-sign.\n",
+  };
+
+  const findings = scanRetired(files);
+
+  assert.deepEqual(
+    findings.filter((finding) =>
+      ["no-verify", "no-gpg-sign", "git-force"].includes(finding.rule),
+    ),
+    [],
+    "the git flags outside cli/, in a test file or a doc, are not reported",
+  );
 });
 
 test("tracker term in a cli file is reported with its path", () => {
