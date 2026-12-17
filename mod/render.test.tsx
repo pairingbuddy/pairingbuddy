@@ -8,6 +8,7 @@ import { needingHuman, stopped } from './testing/alert'
 import { PANE } from './testing/replay'
 import { BAND, bandTexts, isBarPad, isGoalRow, isSeparatorRule, engine as bandEngine, LEDGER_PATH, SNAPSHOT_NO_STAGE, SNAPSHOT_RUNNING, SURFACES, ROOT, serveLedger, start, without, type Served } from './testing/band'
 import { HEAVY } from './testing/time'
+import { PANE_ID } from './pane-open'
 
 // The band draws what the session's poll read, so each test starts a session first; the poll runs at session start.
 function engine(on: Function, served: Served) {
@@ -109,28 +110,50 @@ test("the running band ends with the commands hint, set off from the last segmen
 
   const shown = await bandTexts($, WIDE)
 
-  expect(shown.at(-1), `the running band ends with each command after its label, so no word reads as an argument: ${JSON.stringify(shown)}`).toBe(' │ details: /pb · report: /pb-report · plan: /pb-plan ')
+  expect(shown.at(-1), `the running band ends with each command after its label, so no word reads as an argument: ${JSON.stringify(shown)}`).toBe(' │ details: /pb · task: /pb-task · plan: /pb-plan · report: /pb-report ')
   expect(shown.some(text => text.includes('▸ details')), `no details button is drawn: ${JSON.stringify(shown)}`).toBe(false)
   expect(shown.join(' '), 'the band never names ctrl+x or a key it cannot back').not.toMatch(/ctrl\+x|tab\b/i)
 })
 
-test('the commands hint is lowest priority: a narrow band drops whole commands from the right, plan first, then report', HEAVY, async ($, on) => {
+// Report gives way first: the pane's WHY row, the stop options and the alerts all name /pb-report, so it is the one most
+// reachable without the hint. Then plan (the PLAN block names /pb-plan), then task; details (/pb, the pane itself) stays.
+test('the commands hint is lowest priority: a narrow band drops whole commands from the right, report first, then plan, then task', HEAVY, async ($, on) => {
   const content = statusFirst(glance({ ledger: SNAPSHOT_RUNNING, spawns: [], tests: [], now: 0 }).band)
   const fits = (columns: number, hint?: string) => JSON.stringify(fitBand(content, bandColumns(columns, hint))) === JSON.stringify(content)
-  const widest = (hint: string) => Array.from({ length: 300 }, (_, i) => i).find(columns => fits(columns, hint) && !fits(columns, HINT))
+  // The widest band that fits this form whole but not the next longer one.
+  const widest = (i: number) => Array.from({ length: 300 }, (_, columns) => columns).find(columns => fits(columns, HINTS[i]) && !fits(columns, HINTS[i - 1]))!
   bandEngine(on, SNAPSHOT_RUNNING)
   await start($)
 
-  const noPlan = widest('details: /pb · report: /pb-report')!
-  const onlyDetails = Array.from({ length: 300 }, (_, i) => i).find(columns => fits(columns, 'details: /pb') && !fits(columns, 'details: /pb · report: /pb-report'))!
-  const withoutPlan = (await bandTexts($, { bodyColumns: noPlan })).join('')
-  const detailsAlone = (await bandTexts($, { bodyColumns: onlyDetails })).join('')
+  expect(HINTS, 'the hint\'s forms, longest first, each whole commands').toEqual([
+    'details: /pb · task: /pb-task · plan: /pb-plan · report: /pb-report',
+    'details: /pb · task: /pb-task · plan: /pb-plan',
+    'details: /pb · task: /pb-task',
+    'details: /pb',
+  ])
+  expect(HINT, 'the whole hint is the longest form').toBe(HINTS[0])
+  for (const [i, gone] of [[1, /report/], [2, /plan|report/], [3, /task|plan|report/]] as const) {
+    const columns = widest(i)
+    const shown = (await bandTexts($, { bodyColumns: columns })).join('')
+    expect(shown, `at ${columns} columns the hint is its form ${i}: ${shown}`).toContain(`│ ${HINTS[i]} `)
+    expect(shown.split('│').at(-1), `at ${columns} columns no part of a dropped command is left: ${shown}`).not.toMatch(gone)
+    expect(shown, `at ${columns} columns no content is cut: ${shown}`).toContain(content[content.length - 1].text)
+  }
+})
 
-  expect(HINTS, 'the hint\'s forms, longest first, each whole commands').toEqual(['details: /pb · report: /pb-report · plan: /pb-plan', 'details: /pb · report: /pb-report', 'details: /pb'])
-  expect(withoutPlan, `at ${noPlan} columns plan goes first: ${withoutPlan}`).toContain('│ details: /pb · report: /pb-report ')
-  expect(withoutPlan, `at ${noPlan} columns no part of plan is left: ${withoutPlan}`).not.toMatch(/plan|pb-plan/)
-  expect(detailsAlone, `at ${onlyDetails} columns report goes next: ${detailsAlone}`).toMatch(/│ details: \/pb $/)
-  expect(detailsAlone, `at ${onlyDetails} columns no content is cut: ${detailsAlone}`).toContain(content[content.length - 1].text)
+// Under a shown pane the band is only the hint: whole at a wide pane, the longest form that fits at a narrow one, never cut.
+test('under the shown pane the band\'s hint names every command when wide and drops whole commands from the right when narrow', HEAVY, async ($, on) => {
+  const { shown } = bandEngine(on, SNAPSHOT_RUNNING)
+  const clock = mock.clock(on, { now: 0 })
+  shown.add(PANE_ID)
+  await start($)
+  await clock.advance(POLL_MS)
+
+  const wide = (await bandTexts($, WIDE)).join('')
+  const narrow = (await bandTexts($, { bodyColumns: 40 })).join('')
+
+  expect(wide, 'wide: every command, task among them').toBe('details: /pb · task: /pb-task · plan: /pb-plan · report: /pb-report')
+  expect(narrow, 'narrow (40 columns, 36 beside the [-] control): details and task, whole').toBe('details: /pb · task: /pb-task')
 })
 
 test('at 75 columns a standing stop has its bar whole and the details row under it fits with the hint only if it still fits', HEAVY, async ($, on) => {
@@ -163,8 +186,8 @@ test("the idle band draws without error and names no focus key it cannot back", 
 
   const ended = await bandTexts($, WIDE)
 
-  expect(idle.join(''), `with no ledger the band reads idle with the hint: ${JSON.stringify(idle)}`).toBe('Pairing Buddy · idle · details: /pb · report: /pb-report · plan: /pb-plan')
-  expect(ended.join(''), `after a run ended the band reads last run finished with the hint, never empty: ${JSON.stringify(ended)}`).toContain('Pairing Buddy · last run finished · details: /pb · report: /pb-report · plan: /pb-plan')
+  expect(idle.join(''), `with no ledger the band reads idle with the hint: ${JSON.stringify(idle)}`).toBe('Pairing Buddy · idle · details: /pb · task: /pb-task · plan: /pb-plan · report: /pb-report')
+  expect(ended.join(''), `after a run ended the band reads last run finished with the hint, never empty: ${JSON.stringify(ended)}`).toContain('Pairing Buddy · last run finished · details: /pb · task: /pb-task · plan: /pb-plan · report: /pb-report')
   expect((idle.concat(ended)).join(' '), 'neither band names ctrl+x or a key it cannot back').not.toMatch(/ctrl\+x|\btab\b/i)
 })
 
@@ -234,7 +257,7 @@ test('no-ledger-no-snapshot-stays-idle: with no ledger and no snapshot the band 
 
   const ended = await bandTexts($, WIDE)
 
-  expect(idle.join(''), `no ledger, no snapshot: idle with the hint: ${JSON.stringify(idle)}`).toBe('Pairing Buddy · idle · details: /pb · report: /pb-report · plan: /pb-plan')
+  expect(idle.join(''), `no ledger, no snapshot: idle with the hint: ${JSON.stringify(idle)}`).toBe('Pairing Buddy · idle · details: /pb · task: /pb-task · plan: /pb-plan · report: /pb-report')
   expect(dim, 'the idle text is dim').toContain('"dimColor":true')
   expect(ended.join(''), `no ledger but a snapshot: last run finished: ${JSON.stringify(ended)}`).toContain('Pairing Buddy · last run finished')
 })

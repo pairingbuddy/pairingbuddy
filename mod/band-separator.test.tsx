@@ -49,7 +49,7 @@ test('band-separator-keeps-existing-texts-and-single-content-line', HEAVY, async
 
   const expected = (ledger: any) => statusFirst(glance({ ledger, spawns: [], tests: [], now: 0 }).band).map((segment: any) => segment.text as string)
   const shown = JSON.stringify(drawn)
-  expect(drawn.idle.content.join(''), `idle keeps its one text: ${shown}`).toBe('Pairing Buddy \u00b7 idle \u00b7 details: /pb · report: /pb-report · plan: /pb-plan')
+  expect(drawn.idle.content.join(''), `idle keeps its one text: ${shown}`).toBe('Pairing Buddy \u00b7 idle \u00b7 details: /pb · task: /pb-task · plan: /pb-plan · report: /pb-report')
   for (const segment of expected(SNAPSHOT_RUNNING)) expect(drawn.running.content.join(''), `running keeps "${segment}": ${shown}`).toContain(segment)
   for (const segment of ['\u23f8 WAITING FOR YOU \u00b7 your OK on the scenarios', 'write test scenarios', '0 agents']) expect(drawn['needs-you'].content.join(''), `needs-you keeps "${segment}": ${shown}`).toContain(segment)
   const widths: Record<string, number> = { 'running-narrow': 30 }
