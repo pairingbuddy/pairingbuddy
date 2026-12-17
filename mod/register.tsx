@@ -3,6 +3,7 @@ import { fromPolled, spawnOf, startedAtOf, type Call, type Published, type Spawn
 import { recordPublished } from './published'
 import { newPollerState, startPoller, type PollerState } from './poll'
 import { Band } from './band'
+import { MOD_COMMANDS } from './commands'
 import { Pane } from './pane'
 import { openReport, reportLine } from './report'
 import { openTaskPage, showPlan, taskLine } from './task-page'
@@ -31,11 +32,7 @@ const noteAtom = atom({ plugin: 'pairingbuddy', key: 'pane-note' }, null)
 const publishedAtom = atom({ plugin: 'pairingbuddy', key: 'published' }, null)
 
 async function startWatching($: EngineInterface, poller: PollerState, options: PluginOptions) {
-  await $.command.register({ name: 'pb', description: 'Open or close the Pairing Buddy pane', immediate: true })
-  await $.command.register({ name: 'pb-report', description: 'Write the Pairing Buddy run report and open it', immediate: true })
-  await $.command.register({ name: 'pb-plan', description: 'Write the whole Pairing Buddy plan as a page and open it (with no plan, the current task)', immediate: true })
-  await $.command.register({ name: 'pb-task', description: 'Write the current Pairing Buddy task, its scenarios and test cases, as a page and open it', immediate: true })
-  await $.command.register({ name: 'pb-questions', description: 'See or answer the questions Pairing Buddy set aside for you', immediate: true })
+  for (const { name, description } of MOD_COMMANDS) await $.command.register({ name, description, immediate: true })
   await startPoller($, poller, options)
 }
 
