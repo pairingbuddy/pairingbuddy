@@ -6,7 +6,7 @@ Pairing Buddy is a Claude Code plugin that orchestrates TDD workflows through sp
 
 **Run tests:**
 ```bash
-uv run pytest
+node --test tests/
 ```
 
 **Run mod tests:**
@@ -16,13 +16,7 @@ claude plugin test .
 
 **Run specific test file:**
 ```bash
-uv run pytest tests/agents/test_agent_structure.py -v
-```
-
-**Lint and format:**
-```bash
-uv run ruff check .
-uv run ruff format .
+node --test tests/agents/agent-structure.test.mjs
 ```
 
 ## Architecture
@@ -55,7 +49,7 @@ pairingbuddy/
 ├── mod/              # Claude Code mod (register.tsx, band.tsx, pane.tsx, view.ts, inputs.ts, poll.ts, alert.ts, pane-open.ts, report.ts, plan-page.ts, answer.ts, published.ts, assets/, *.test.tsx, testing/, fixtures/); writes only reports/, isolated from the shell hooks
 ├── shared-node/      # Pure ESM shared by the CLI, hooks, workflows and the mod (labels, ledger, stage graph, glance, plain names, gate-passed rule, baseline judging, now-building block, end state, stacking rule, plan window and page, what the plan runs now, cap on unfinished units, pane height budget, the one look of every HTML page)
 ├── commands/         # Slash commands (/pairingbuddy:code, /pairingbuddy:plan, /pairingbuddy:design-ux)
-└── tests/            # Structural tests (~2114)
+└── tests/            # Tests, run with `node --test`
 ```
 
 ## Key Conventions
@@ -76,7 +70,7 @@ pairingbuddy/
 - Tests validate structure and contracts, not agent behavior
 - Agent behavior is LLM-driven and not deterministically testable
 - Structural tests are parameterized over config files
-- Workflow control flow is tested by the JS harness `tests/js/harness.mjs`, run through `tests/test_js_suite.py`
+- Workflow control flow is tested by the JS harness `tests/js/harness.mjs`
 
 ## When Modifying
 
@@ -85,18 +79,18 @@ pairingbuddy/
 2. Create agent file in `agents/<name>.md`
 3. Register in `.claude-plugin/plugin.json`
 4. Add schema if new input/output needed in `contracts/schemas/`
-5. Run tests: `uv run pytest tests/agents/ -v`
+5. Run tests: `node --test tests/agents/`
 
 ### Adding a Skill
 1. Add skill definition to `contracts/skill-config.yaml`
 2. Create `skills/<name>/SKILL.md`
 3. Add reference files if needed (reference.md, etc.)
-4. Run tests: `uv run pytest tests/skills/ -v`
+4. Run tests: `node --test tests/skills/`
 
 ### Modifying Schemas
 1. Update schema in `contracts/schemas/`
 2. Update inline schema in relevant agent markdown files
-3. Run `uv run pytest tests/agents/test_agent_schemas.py -v`
+3. Run `node --test tests/agents/agent-schemas.test.mjs`
 
 ## Common Pitfalls
 
