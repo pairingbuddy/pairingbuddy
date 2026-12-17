@@ -3,8 +3,20 @@ import assert from "node:assert/strict";
 
 const NOT_IMPLEMENTED = "not implemented: the retired-pattern rule is not written yet";
 
-test("ask human planted in a skill is reported with its path", () => {
-  assert.fail(NOT_IMPLEMENTED);
+test("ask human planted in a skill is reported with its path", async () => {
+  const { scanRetired } = await import("../../shared-node/retired-rules.mjs");
+  const files = {
+    "skills/coding/SKILL.md": "Step 4: call `_ask_human(question)` and wait.\n",
+    "skills/planning/SKILL.md": "Ask the human through pb.\n",
+  };
+
+  const findings = scanRetired(files);
+
+  assert.deepEqual(
+    findings.filter((finding) => finding.rule === "ask-human"),
+    [{ rule: "ask-human", path: "skills/coding/SKILL.md" }],
+    "only the file that holds _ask_human is reported, with its path",
+  );
 });
 
 test("files without ask human produce no finding", () => {
