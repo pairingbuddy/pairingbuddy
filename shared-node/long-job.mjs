@@ -157,12 +157,16 @@ function statOrNull(path) {
 // A job file whose process is gone with no result: a crash or a kill. It is cleared and the words run again. A job with
 // no output is no crash: start() makes the output before the job runs, and only a clear under way has taken it. A claim
 // with no job process yet is dead once the caller that claimed it is gone without starting it.
+// The process is checked before the files: a job writes its result and then ends, so a job seen ended has its result
+// there already; checked the other way, a job that ended between the two checks read as a crash.
 function isDead(paths) {
-  if (existsSync(paths.done)) return false;
   const job = readJson(paths.job);
   if (job === null) return false;
-  if (job.pid === undefined) return job.claimer !== undefined && !isAlive(job.claimer);
-  return existsSync(paths.out) && !isAlive(job.pid);
+  if (job.pid === undefined) {
+    // Read again once the claimer is seen gone: it may have started the job and named it just before it ended.
+    return job.claimer !== undefined && !isAlive(job.claimer) && readJson(paths.job)?.pid === undefined && !existsSync(paths.done);
+  }
+  return !isAlive(job.pid) && !existsSync(paths.done) && existsSync(paths.out);
 }
 
 // The last live waiter to collect clears the job; one still waiting reads the same result after it. Null when another
@@ -215,8 +219,9 @@ function attach({ cli, words, paths, head }) {
   writeFileSync(paths.waiter(process.pid), "");
 }
 
-// Runs `words` as a job, or attaches to the one already running, and returns { code, stdout, stderr } to print.
-export async function runAsJob({ cli, root, words, scope, head, waitMs = DEFAULT_WAIT_MS }) {
+// Runs `words` as a job, or attaches to the one already running, and returns { code, stdout, stderr } to print. pause is
+// the wait between polls; a test passes its own to change the job's state at each poll instead of after a fixed time.
+export async function runAsJob({ cli, root, words, scope, head, waitMs = DEFAULT_WAIT_MS, pause = () => sleep(POLL_MS) }) {
   mkdirSync(jobsDirOf(root), { recursive: true });
   const paths = jobPaths(root, words, scope);
   if (existsSync(paths.done) && !collectable(paths, head)) clear(paths);
@@ -242,7 +247,7 @@ export async function runAsJob({ cli, root, words, scope, head, waitMs = DEFAULT
         rmSync(paths.waiter(process.pid), { force: true });
         return stillRunning(words, paths.id, startedAt);
       }
-      await sleep(POLL_MS);
+      await pause();
     }
   } finally {
     stopForwarding();
