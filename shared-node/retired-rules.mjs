@@ -30,8 +30,22 @@ function askUserQuestionFindings(files) {
   return findingsFor("ask-user-question", ASK_USER_QUESTION_ROOTS, ASK_USER_QUESTION, files);
 }
 
+const HUMAN_REVIEW_HEADING = /^#+ .*Human Review/m;
+const HUMAN_REVIEW_HEADING_ROOTS = ["skills/", "agents/"];
+
+function humanReviewHeadingFindings(files) {
+  return Object.entries(files)
+    .filter(
+      ([path, text]) =>
+        HUMAN_REVIEW_HEADING_ROOTS.some((root) => path.startsWith(root)) &&
+        HUMAN_REVIEW_HEADING.test(text),
+    )
+    .map(([path]) => ({ rule: "human-review-heading", path }));
+}
+
 export function scanRetired(files) {
   return [
+    ...humanReviewHeadingFindings(files),
     ...askHumanFindings(files),
     ...soloEnvFindings(files),
     ...askUserQuestionFindings(files),
