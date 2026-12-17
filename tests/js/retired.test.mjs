@@ -344,8 +344,20 @@ test("git force flag in a cli git invocation is reported", async () => {
   );
 });
 
-test("pb human adopt force flag in cli pb mjs is not reported", () => {
-  assert.fail(NOT_IMPLEMENTED);
+test("pb human adopt force flag in cli pb mjs is not reported", async () => {
+  const { scanRetired } = await import("../../shared-node/retired-rules.mjs");
+  const files = {
+    "cli/pb.mjs":
+      '// usage: pb human adopt <id> [--force]\nif (args.includes("--force")) adopt(id, { force: true });\n',
+  };
+
+  const findings = scanRetired(files);
+
+  assert.deepEqual(
+    findings.filter((finding) => finding.rule === "git-force"),
+    [],
+    "the --force of pb human adopt in cli/pb.mjs is not a git invocation and is not reported",
+  );
 });
 
 test("the same git flags in a test file or doc are ignored", () => {
