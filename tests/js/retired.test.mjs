@@ -123,8 +123,24 @@ test("human review heading in an agent or skill is reported", async () => {
   );
 });
 
-test("solo mode heading in an agent or skill is reported", () => {
-  assert.fail(NOT_IMPLEMENTED);
+test("solo mode heading in an agent or skill is reported", async () => {
+  const { scanRetired } = await import("../../shared-node/retired-rules.mjs");
+  const files = {
+    "skills/coding/SKILL.md": "## Solo Mode\n\nRun without asking.\n",
+    "agents/write-code.md": "### Step 2: Solo Mode\n\nSkip the question.\n",
+    "skills/planning/SKILL.md": "## Planning\n\nAsk the human through pb.\n",
+  };
+
+  const findings = scanRetired(files);
+
+  assert.deepEqual(
+    findings.filter((finding) => finding.rule === "solo-mode-heading"),
+    [
+      { rule: "solo-mode-heading", path: "skills/coding/SKILL.md" },
+      { rule: "solo-mode-heading", path: "agents/write-code.md" },
+    ],
+    "each agent and skill with a Solo Mode heading is reported with its path",
+  );
 });
 
 test("heading words in running prose are not reported", () => {
