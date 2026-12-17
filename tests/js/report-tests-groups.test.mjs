@@ -59,6 +59,15 @@ test("the report and the task page draw the same rows from the same renderer", (
   assert.deepEqual(head(sectionOf(report(), "TESTS")), head(page));
 });
 
+// The report's count and each scenario's say the same thing in the pane's words, never "n of m finished".
+test("the report's count and each scenario's count are the pane's sentence", () => {
+  const tests = sectionOf(report(), "TESTS");
+  const counts = [...tests.matchAll(/<span class="tt-count">([^<]*)<\/span>/g)].map(([, text]) => text);
+
+  assert.deepEqual(counts, ["✓ 2 of 2 pass (1 already passed)", "✓ 1 of 1 pass"]);
+  assert.ok(!tests.includes("finished"));
+});
+
 test("a RED that passed before any new code reads already passed in its tries, not covered", () => {
   const tests = sectionOf(report(), "TESTS");
   assert.ok(tests.includes("already passed before any new code"), `got ${tests}`);

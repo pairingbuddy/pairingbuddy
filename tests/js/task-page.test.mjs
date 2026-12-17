@@ -26,6 +26,21 @@ test("the page shows the goal, the count sentence, what is worked on now, then e
   assert.ok(html.includes("<h3>An order sums its lines</h3>") && html.includes("No lines total 0"));
 });
 
+// The header said one count and the bar another ("2 of 5 test cases done"): the bar now fills done plus already passed, out
+// of the same total, and says the header's own sentence.
+test("the bar fills done and already passed out of the total, and its label is the header's sentence", () => {
+  const perTest = { "sums-two": { red: { done: true, passed: true }, green: { done: true, passed: true } }, "sums-none": { covered: { done: true } } };
+  const three = [...ROWS, { test_id: "sums-more", test_case_id: "more", scenario_id: "totals" }];
+  const tree = scenarioTree([{ ...SCENARIOS[0], test_cases: [...SCENARIOS[0].test_cases, { test_case_id: "more", description: "Three lines" }] }]);
+  const html = renderTaskPage({ ledger: ledger({ tests: { perTest } }), spawns: [], tree, rows: three, tests: three.map((r) => r.test_id) });
+  const sentence = "1 of 3 done · 1 already passed · 1 to go";
+
+  assert.match(html, new RegExp(`aria-valuemax="3" aria-valuenow="2" aria-label="${sentence}"`));
+  assert.ok(html.includes(`<span>${sentence}</span>`), "the bar's label is the sentence");
+  assert.equal(html.split(sentence).length - 1, 3, "the header's bar (label and aria) and the scenario box say the same sentence, nothing else counts");
+  assert.ok(!/test cases done|finished/.test(html), "no second wording of the count");
+});
+
 test("before any test is listed the page shows the step the run is on", () => {
   const html = renderTaskPage({ ledger: ledger({ stage: { name: "code-scenarios", status: "active" }, tests: {} }), spawns: [], tree: undefined, rows: [], tests: [] });
   assert.match(html, /<strong>Now<\/strong> write test scenarios/);
