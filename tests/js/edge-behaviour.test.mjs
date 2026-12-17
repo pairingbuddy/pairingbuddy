@@ -138,3 +138,46 @@ test("a build with behaviour pb handed back is what the safety net sends the run
   assert.match(problem, /the totals row/);
   assert.equal(handoffProblem("code-tdd", "/nowhere", { stage, tests: {} }), null);
 });
+
+// The line count is no proof: a missing section can be a few lines. A change outside RED and GREEN that adds a new
+// exported function, a new branch of a dispatch or a new file of production code adds new behaviour, whatever its length.
+// A real small fix (a guard, a corrected condition, an extract of code it moves) is none of these.
+const fixOf = (...files) => edgeBehaviourProblem({ step: "fix", files, testDirectories: TESTS });
+
+test("a fix that adds a new exported function, a new branch of a dispatch or a new file of code is new behaviour, however few its lines", () => {
+  const exported = file("src/render.mjs", "export function render(out) {\n  return out;\n}\n", "export function render(out) {\n  return out;\n}\n\nexport function totals(rows) {\n  return rows.length;\n}\n");
+  const branch = file("src/render.mjs", 'switch (kind) {\n  case "body":\n    return body();\n}\n', 'switch (kind) {\n  case "body":\n    return body();\n  case "totals":\n    return totals();\n}\n');
+  const elseIf = file("src/render.py", 'if kind == "body":\n    return body()\n', 'if kind == "body":\n    return body()\nelif kind == "totals":\n    return totals()\n');
+  const created = file("src/signature.mjs", null, "const signature = (name) => `-- ${name}`;\nmodule.exports = signature;\n");
+  const python = file("app/render.py", "def render(out):\n    return out\n", "def render(out):\n    return out\n\ndef totals(rows):\n    return len(rows)\n");
+
+  for (const [name, change, what] of [["exported", exported, /new exported function `totals`/], ["case", branch, /new branch `case "totals":`/], ["elif", elseIf, /new branch `elif kind == "totals":`/], ["new file", created, /new file src\/signature\.mjs/], ["python def", python, /new exported function `totals`/]]) {
+    const problem = fixOf(change);
+    assert.equal(problem?.kind, "new-behaviour", name);
+    assert.match(problem.text, /^the fix adds new behaviour with no failing test first/, name);
+    assert.match(problem.text, what, name);
+  }
+});
+
+test("a real small fix is no new behaviour: a guard, a corrected condition, an if made an else if, an exported name moved to a new file, a private helper", () => {
+  const guard = file("src/render.mjs", "export function render(out) {\n  return out.join();\n}\n", 'export function render(out) {\n  if (out == null) return "";\n  return out.join();\n}\n');
+  const condition = file("src/render.mjs", "if (a > b) {\n  x();\n}\n", "if (a >= b) {\n  x();\n}\n");
+  const elseIf = file("src/render.mjs", "if (a) {\n  x();\n}\nif (b) {\n  y();\n}\n", "if (a) {\n  x();\n} else if (b) {\n  y();\n}\n");
+  const body = "  return rows.reduce((sum, row) => sum + row.total, 0);";
+  const moved = [file("src/render.mjs", `function sum(rows) {\n${body}\n}\nexport function render(rows) {\n  return sum(rows);\n}\n`, 'import { sum } from "./sum.mjs";\nexport function render(rows) {\n  return sum(rows);\n}\n'), file("src/sum.mjs", null, `export function sum(rows) {\n${body}\n}\n`)];
+  const helper = file("src/render.mjs", "export function render(out) {\n  return out;\n}\n", "function clean(out) {\n  return out.trim();\n}\nexport function render(out) {\n  return clean(out);\n}\n");
+  const emptyInit = file("app/__init__.py", null, "");
+
+  for (const [name, files] of [["guard", [guard]], ["condition", [condition]], ["else if", [elseIf]], ["moved", moved], ["helper", [helper]], ["empty init", [emptyInit]]]) {
+    assert.equal(fixOf(...files), null, name);
+  }
+});
+
+test("the structural signs judge a fix, a mend and a config change; a refactor, whose tests prove it changes no behaviour, keeps the line count", () => {
+  const exported = file("src/render.mjs", "export function render(out) {\n  return out;\n}\n", "export function render(out) {\n  return out;\n}\nexport function totals(rows) {\n  return rows.length;\n}\n");
+  for (const step of ["fix", "mend", "config"]) assert.equal(edgeBehaviourProblem({ step, files: [exported], testDirectories: TESTS })?.kind, "new-behaviour", step);
+  for (const step of ["refactor", "refactor-step"]) assert.equal(edgeBehaviourProblem({ step, role: "refactor-code", files: [exported], testDirectories: TESTS }), null, step);
+  assert.equal(edgeBehaviourProblem({ step: "mend", files: [exported], testDirectories: TESTS, failingFirst: true }), null, "a mend of tests that failed first writes what they need");
+  assert.equal(edgeBehaviourProblem({ step: "config", files: [file("vite.config.ts", null, "export default { plugins: [] };\n")], testDirectories: TESTS }), null, "a config file is the config change's own");
+  assert.equal(fixOf(file("tests/totals.test.mjs", null, "export function helper() {}\n")), null, "a test file is no production code");
+});

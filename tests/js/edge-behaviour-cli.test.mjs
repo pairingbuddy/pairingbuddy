@@ -111,3 +111,20 @@ test("the build's finish hands the edge gaps and a failing acceptance check to i
   assert.deepEqual(after.edgeGaps.map(({ id, handed }) => [id, handed?.stage]), [["edge-1", "code-tdd"], ["acceptance-1", "code-tdd"]], "each gap is handed once");
   assert.equal(after.acceptance.end[0].passed, false, "the end run is on record, for the safety net's done-conditions lens");
 });
+
+test("the safety net's second send-back for behaviour it handed to the build sets the unit aside with the gap's evidence, not as a red suite", () => {
+  const repo = makeRepo({ stage: "code-safety-net" });
+  const ledgerPath = join(repo.dir, ".pairingbuddy", "run", "task", "ledger.json");
+  const ledger = readLedger(ledgerPath);
+  const gap = { id: "edge-1", text: "the signature block", from: { stage: "code-safety-net", attempt: 1, step: "fix" }, refused: true };
+  writeLedger(ledgerPath, { ...ledger, sentBack: [{ from: "code-safety-net", to: "code-tdd", seq: 0 }], tests: { ...ledger.tests, edgeGaps: [gap] } });
+
+  const { status, stdout, stderr } = pb(repo, "stage", "back");
+
+  assert.equal(status, 0, stderr);
+  assert.equal(JSON.parse(stdout).stop.code, "tests-not-built");
+  const { stop } = repo.ledger();
+  assert.equal(stop.code, "tests-not-built", "a stop that sets the unit aside, never a rerun of the same review");
+  assert.match(stop.failing[0], /edge-1: the signature block \(from the safety-net review's fix/);
+  assert.match(stop.tried, /sent back to the build once/);
+});
