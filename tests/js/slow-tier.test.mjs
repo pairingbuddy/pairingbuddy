@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
-const FIXTURE = "tests/fixtures/js_harness/slow_file.test.mjs";
+const FIXTURE = "tests/fixtures/js_harness/slow_file.fixture.mjs";
 
 function runSlowFixture(slow) {
   const dir = mkdtempSync(join(tmpdir(), "slow-tier-"));
