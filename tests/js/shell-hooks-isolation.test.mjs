@@ -74,7 +74,7 @@ test("with mod/register.tsx throwing on load, the shell hooks from hooks.json st
   }
 });
 
-// Not { skip }: tests/js_suite.py rejects a run with skipped tests, and no CI config in this repo provides the claude
+// Not { skip }: a run that skips tests proves less than it seems, and no CI config in this repo provides the claude
 // CLI, so a missing CLI logs a diagnostic and returns early instead of failing.
 test("claude plugin validate flags only the broken mod, never a shell hook entry", (t) => {
   const claude = spawnSync("claude", ["--version"], { encoding: "utf8" });

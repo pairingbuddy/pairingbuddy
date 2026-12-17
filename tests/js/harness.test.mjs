@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import assert from "node:assert/strict";
 import { runScript } from "./harness.mjs";
 
-// Tests for the JS harness (tests/js/harness.mjs). Run through tests/test_js_suite.py.
+// Tests for the JS harness (tests/js/harness.mjs). Run with node --test.
 
 // ---------------------------------------------------------------------------
 // helpers

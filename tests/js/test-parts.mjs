@@ -1,4 +1,4 @@
-// node:test's `test`, filtered to one part of a long file. The JS suite (tests/js_suite.py, JS_PARTS) runs a long file as
+// node:test's `test`, filtered to one part of a long file. A long file can run as
 // several jobs side by side, each with PB_TEST_PART=<i>/<n>: a part keeps the tests whose order of registration is i
 // modulo n, so the parts together run every test once. With no PB_TEST_PART, every test is kept.
 import { test as nodeTest } from "node:test";
