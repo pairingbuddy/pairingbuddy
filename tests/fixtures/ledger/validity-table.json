@@ -1,5 +1,5 @@
 {
-  "_doc": "base is a valid ledger. Each case is the base with 'set' (dotted path to value; numeric segments index arrays) and 'remove' (dotted paths) applied, or 'replace' to swap the whole document. test_ledger_schema.py materializes the table.",
+  "_doc": "base is a valid ledger. Each case is the base with 'set' (dotted path to value; numeric segments index arrays) and 'remove' (dotted paths) applied, or 'replace' to swap the whole document. tests/ledger-schema.test.mjs materializes the table.",
   "base": {
     "v": 1,
     "seq": 3,

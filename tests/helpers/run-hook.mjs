@@ -10,6 +10,15 @@ export const HOOK_PATH = join(REPO_ROOT, "hooks", "solo-progress.mjs");
 
 const DEFAULT_PAYLOAD = { tool_name: "Write", tool_input: { path: "some/file.py" } };
 
+// A variable set to undefined in envVars is left out of the hook's environment.
+function spawnHook(envVars, input, cwd) {
+  const env = { ...process.env };
+  delete env.PAIRINGBUDDY_SOLO;
+  Object.assign(env, envVars);
+  const result = spawnSync("node", [HOOK_PATH], { input, encoding: "utf8", env, cwd });
+  return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+}
+
 // With no cwd it runs in a fresh temp folder, never the repo checkout.
 export function runHook(envVars, stdinPayload = DEFAULT_PAYLOAD, cwd = undefined) {
   if (cwd === undefined) {
@@ -20,9 +29,10 @@ export function runHook(envVars, stdinPayload = DEFAULT_PAYLOAD, cwd = undefined
       rmSync(dir, { recursive: true, force: true });
     }
   }
-  const env = { ...process.env };
-  delete env.PAIRINGBUDDY_SOLO;
-  Object.assign(env, envVars);
-  const result = spawnSync("node", [HOOK_PATH], { input: JSON.stringify(stdinPayload), encoding: "utf8", env, cwd });
-  return { status: result.status, stdout: result.stdout, stderr: result.stderr };
+  return spawnHook(envVars, JSON.stringify(stdinPayload), cwd);
+}
+
+// The same run, with stdin sent as given and not JSON-encoded, for input the hook must survive.
+export function runHookRaw(envVars, rawStdin, cwd) {
+  return spawnHook(envVars, rawStdin, cwd);
 }

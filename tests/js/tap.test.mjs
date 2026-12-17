@@ -569,7 +569,7 @@ test("tap is registered on PostToolUse alongside the existing hooks", () => {
 });
 
 test("tap is listed in the hook registry test", () => {
-  const registry = readFileSync(join(ROOT, "tests", "test_hook_registration.py"), "utf8");
+  const registry = readFileSync(join(ROOT, "tests", "hook-registration.test.mjs"), "utf8");
 
   assert.match(registry, /tap\.mjs/);
 });
