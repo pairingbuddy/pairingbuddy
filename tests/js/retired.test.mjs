@@ -70,8 +70,20 @@ test("solo env in the solo script and hooks is allowed", async () => {
   );
 });
 
-test("ask user question in an agent file is reported", () => {
-  assert.fail(NOT_IMPLEMENTED);
+test("ask user question in an agent file is reported", async () => {
+  const { scanRetired } = await import("../../shared-node/retired-rules.mjs");
+  const files = {
+    "agents/write-code.md": "Use AskUserQuestion when the spec is unclear.\n",
+    "agents/review-code.md": "Return findings as JSON.\n",
+  };
+
+  const findings = scanRetired(files);
+
+  assert.deepEqual(
+    findings,
+    [{ rule: "ask-user-question", path: "agents/write-code.md" }],
+    "only the agent file that holds AskUserQuestion is reported, with its path",
+  );
 });
 
 test("ask user question outside agents is not reported by this rule", () => {
