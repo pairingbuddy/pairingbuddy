@@ -219,8 +219,21 @@ test("gh pr create planted in solo buddy is reported", async () => {
   );
 });
 
-test("gh pr create elsewhere is not this rule and solo buddy without it passes", () => {
-  assert.fail(NOT_IMPLEMENTED);
+test("gh pr create elsewhere is not this rule and solo buddy without it passes", async () => {
+  const { scanRetired } = await import("../../shared-node/retired-rules.mjs");
+  const files = {
+    "scripts/solo-buddy.sh": 'export PAIRINGBUDDY_SOLO=1\nexec claude "$@"\n',
+    "scripts/other.sh": "gh pr create --fill\n",
+    "docs/release.md": "Run gh pr create to open the release PR.\n",
+  };
+
+  const findings = scanRetired(files);
+
+  assert.deepEqual(
+    findings.filter((finding) => finding.rule === "solo-buddy-pr"),
+    [],
+    "gh pr create in another file is not reported, and the solo script without it passes",
+  );
 });
 
 test("commit changes agent file in the file list is reported", () => {
