@@ -1,0 +1,112 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+
+const NOT_IMPLEMENTED = "not implemented: the retired-pattern rule is not written yet";
+
+test("ask human planted in a skill is reported with its path", () => {
+  assert.fail(NOT_IMPLEMENTED);
+});
+
+test("files without ask human produce no finding", () => {
+  assert.fail(NOT_IMPLEMENTED);
+});
+
+test("solo env planted in a skill agent or tests file is reported", () => {
+  assert.fail(NOT_IMPLEMENTED);
+});
+
+test("solo env in the solo script and hooks is allowed", () => {
+  assert.fail(NOT_IMPLEMENTED);
+});
+
+test("ask user question in an agent file is reported", () => {
+  assert.fail(NOT_IMPLEMENTED);
+});
+
+test("ask user question outside agents is not reported by this rule", () => {
+  assert.fail(NOT_IMPLEMENTED);
+});
+
+test("human review heading in an agent or skill is reported", () => {
+  assert.fail(NOT_IMPLEMENTED);
+});
+
+test("solo mode heading in an agent or skill is reported", () => {
+  assert.fail(NOT_IMPLEMENTED);
+});
+
+test("heading words in running prose are not reported", () => {
+  assert.fail(NOT_IMPLEMENTED);
+});
+
+test("python fence in an orchestrator skill is reported", () => {
+  assert.fail(NOT_IMPLEMENTED);
+});
+
+test("bash and json fences in orchestrator skills and python in reference skills pass", () => {
+  assert.fail(NOT_IMPLEMENTED);
+});
+
+test("gh pr create planted in solo buddy is reported", () => {
+  assert.fail(NOT_IMPLEMENTED);
+});
+
+test("gh pr create elsewhere is not this rule and solo buddy without it passes", () => {
+  assert.fail(NOT_IMPLEMENTED);
+});
+
+test("commit changes agent file in the file list is reported", () => {
+  assert.fail(NOT_IMPLEMENTED);
+});
+
+test("commit changes entry in the agent config or plugin registration is reported", () => {
+  assert.fail(NOT_IMPLEMENTED);
+});
+
+test("file list without the commit changes agent produces no finding", () => {
+  assert.fail(NOT_IMPLEMENTED);
+});
+
+test("no verify planted in a cli file is reported", () => {
+  assert.fail(NOT_IMPLEMENTED);
+});
+
+test("no gpg sign planted in a cli file is reported", () => {
+  assert.fail(NOT_IMPLEMENTED);
+});
+
+test("git force flag in a cli git invocation is reported", () => {
+  assert.fail(NOT_IMPLEMENTED);
+});
+
+test("pb human adopt force flag in cli pb mjs is not reported", () => {
+  assert.fail(NOT_IMPLEMENTED);
+});
+
+test("the same git flags in a test file or doc are ignored", () => {
+  assert.fail(NOT_IMPLEMENTED);
+});
+
+test("tracker term in a cli file is reported with its path", () => {
+  assert.fail(NOT_IMPLEMENTED);
+});
+
+test("tracker term in hooks workflows and a new skill is reported", () => {
+  assert.fail(NOT_IMPLEMENTED);
+});
+
+test("tracker term in an out of scope path is ignored", () => {
+  assert.fail(NOT_IMPLEMENTED);
+});
+
+test("sources with generic wording pass the portability scan", () => {
+  assert.fail(NOT_IMPLEMENTED);
+});
+
+test("real tree has no retired patterns and no tracker terms", () => {
+  assert.fail(NOT_IMPLEMENTED);
+});
+
+test("retired suite file is discovered by the node test glob", () => {
+  assert.fail(NOT_IMPLEMENTED);
+});
