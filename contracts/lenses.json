@@ -249,7 +249,7 @@
         {
           "name": "done-conditions",
           "model": "sonnet",
-          "brief": "List every done condition the task text states: each line under its Acceptance criteria or Done when, and any other line that says when the task is done. Judge each against the diff and the tree as it stands: met or unmet, with the evidence that shows it (the file, the search, the test). pb has already checked the ones it can check in code; its judgments are in .pairingbuddy/run/done-conditions.json, and each one it found unmet is a finding as it stands, with its evidence. Flag every unmet condition as high severity, naming the condition, the evidence and what would meet it. A condition only a live run or a person can judge is no finding."
+          "brief": "List every done condition the task text states: each line under its Acceptance criteria or Done when, and any other line that says when the task is done. Judge each against the diff and the tree as it stands: met or unmet, with the evidence that shows it (the file, the search, the test). pb has already checked the ones it can check in code; its judgments are in .pairingbuddy/run/done-conditions.json, with the project's acceptance checks as the build's end ran them (acceptance), and each one it found unmet is a finding as it stands, with its evidence. An unmet one that needs behaviour the code does not have yet is new behaviour: say so in the finding, since its fix goes back to the build as a new test case. Flag every unmet condition as high severity, naming the condition, the evidence and what would meet it. A condition only a live run or a person can judge is no finding."
         }
       ],
       "refute": "one",
@@ -283,7 +283,7 @@
         {
           "name": "done-conditions",
           "model": "sonnet",
-          "brief": "List every done condition the task text states: each line under its Acceptance criteria or Done when, and any other line that says when the task is done. Judge each against the diff and the tree as it stands: met or unmet, with the evidence that shows it (the file, the search, the test). pb has already checked the ones it can check in code; its judgments are in .pairingbuddy/run/done-conditions.json, and each one it found unmet is a finding as it stands, with its evidence. Flag every unmet condition as high severity, naming the condition, the evidence and what would meet it. A condition only a live run or a person can judge is no finding."
+          "brief": "List every done condition the task text states: each line under its Acceptance criteria or Done when, and any other line that says when the task is done. Judge each against the diff and the tree as it stands: met or unmet, with the evidence that shows it (the file, the search, the test). pb has already checked the ones it can check in code; its judgments are in .pairingbuddy/run/done-conditions.json, with the project's acceptance checks as the build's end ran them (acceptance), and each one it found unmet is a finding as it stands, with its evidence. An unmet one that needs behaviour the code does not have yet is new behaviour: say so in the finding, since its fix goes back to the build as a new test case. Flag every unmet condition as high severity, naming the condition, the evidence and what would meet it. A condition only a live run or a person can judge is no finding."
         },
         {
           "name": "family",
@@ -317,7 +317,7 @@
         {
           "name": "done-conditions",
           "model": "sonnet",
-          "brief": "List every done condition the task text states: each line under its Acceptance criteria or Done when, and any other line that says when the task is done. Judge each against the diff and the tree as it stands: met or unmet, with the evidence that shows it (the file, the search, the test). pb has already checked the ones it can check in code; its judgments are in .pairingbuddy/run/done-conditions.json, and each one it found unmet is a finding as it stands, with its evidence. Flag every unmet condition as high severity, naming the condition, the evidence and what would meet it. A condition only a live run or a person can judge is no finding."
+          "brief": "List every done condition the task text states: each line under its Acceptance criteria or Done when, and any other line that says when the task is done. Judge each against the diff and the tree as it stands: met or unmet, with the evidence that shows it (the file, the search, the test). pb has already checked the ones it can check in code; its judgments are in .pairingbuddy/run/done-conditions.json, with the project's acceptance checks as the build's end ran them (acceptance), and each one it found unmet is a finding as it stands, with its evidence. An unmet one that needs behaviour the code does not have yet is new behaviour: say so in the finding, since its fix goes back to the build as a new test case. Flag every unmet condition as high severity, naming the condition, the evidence and what would meet it. A condition only a live run or a person can judge is no finding."
         }
       ],
       "refute": "one",
@@ -342,7 +342,7 @@
         {
           "name": "done-conditions",
           "model": "sonnet",
-          "brief": "List every done condition the task text states: each line under its Acceptance criteria or Done when, and any other line that says when the task is done. Judge each against the diff and the tree as it stands: met or unmet, with the evidence that shows it (the file, the search, the test). pb has already checked the ones it can check in code; its judgments are in .pairingbuddy/run/done-conditions.json, and each one it found unmet is a finding as it stands, with its evidence. Flag every unmet condition as high severity, naming the condition, the evidence and what would meet it. A condition only a live run or a person can judge is no finding."
+          "brief": "List every done condition the task text states: each line under its Acceptance criteria or Done when, and any other line that says when the task is done. Judge each against the diff and the tree as it stands: met or unmet, with the evidence that shows it (the file, the search, the test). pb has already checked the ones it can check in code; its judgments are in .pairingbuddy/run/done-conditions.json, with the project's acceptance checks as the build's end ran them (acceptance), and each one it found unmet is a finding as it stands, with its evidence. An unmet one that needs behaviour the code does not have yet is new behaviour: say so in the finding, since its fix goes back to the build as a new test case. Flag every unmet condition as high severity, naming the condition, the evidence and what would meet it. A condition only a live run or a person can judge is no finding."
         }
       ],
       "refute": "one",
@@ -372,7 +372,7 @@
         {
           "name": "done-conditions",
           "model": "sonnet",
-          "brief": "List every done condition the task text states: each line under its Acceptance criteria or Done when, and any other line that says when the task is done. Judge each against the diff and the tree as it stands: met or unmet, with the evidence that shows it (the file, the search, the test). pb has already checked the ones it can check in code; its judgments are in .pairingbuddy/run/done-conditions.json, and each one it found unmet is a finding as it stands, with its evidence. Flag every unmet condition as high severity, naming the condition, the evidence and what would meet it. A condition only a live run or a person can judge is no finding."
+          "brief": "List every done condition the task text states: each line under its Acceptance criteria or Done when, and any other line that says when the task is done. Judge each against the diff and the tree as it stands: met or unmet, with the evidence that shows it (the file, the search, the test). pb has already checked the ones it can check in code; its judgments are in .pairingbuddy/run/done-conditions.json, with the project's acceptance checks as the build's end ran them (acceptance), and each one it found unmet is a finding as it stands, with its evidence. An unmet one that needs behaviour the code does not have yet is new behaviour: say so in the finding, since its fix goes back to the build as a new test case. Flag every unmet condition as high severity, naming the condition, the evidence and what would meet it. A condition only a live run or a person can judge is no finding."
         }
       ],
       "refute": "one",

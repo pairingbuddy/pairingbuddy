@@ -84,6 +84,12 @@
       "minItems": 1,
       "description": "Lint and format checks that run with the full suite, each a command with no shell, after the tests. A check that fails fails the full suite. Check-only: a command that fixes files in place is no check. Omitted, the full run records that no lint was configured"
     },
+    "acceptance_commands": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "minItems": 1,
+      "description": "The project's mechanical acceptance checks, each a command with no shell that exits 0 when the product is right, for example a script that renders a template and compares its text with the reference mock. pb runs them as the build's outer acceptance check: once at its start (the outer RED) and again at its end. One that fails at the end goes back to the build as a new test case, unless it failed at the start too and the task does not name it. The safety net's done-conditions lens sees the end's results"
+    },
     "lint_changed_commands": {
       "type": "array",
       "items": { "type": "string", "minLength": 1 },

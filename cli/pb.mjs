@@ -18,6 +18,7 @@ import { gateFacts } from "../shared-node/gate-facts.mjs";
 import { baselineFailures, excusedByBaseline, judgedRecord, runKey } from "../shared-node/baseline.mjs";
 import { judgedShrink, shrinkText, suiteReach } from "../shared-node/suite-shrink.mjs";
 import { judgedConditions, unmetConditions, unmetText } from "../shared-node/done-conditions.mjs";
+import { acceptanceGaps, edgeBehaviourProblem, edgeGapsReport, newBehaviourOf, pendingEdgeGaps, withEdgeGaps } from "../shared-node/edge-behaviour.mjs";
 import { KEEP_LOCAL_LABEL, PUBLISH_LABEL, addRedoNote, recordAnswer, GO_ON_WAIT, PUBLISH_GATE, answeredGate, carriedReviewDoubt, findingGist, isHumanApproved, reviewQueuedAtTaskEnd, triageUnfixed, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, changedConfigs, deferredAtGate, finalChecksDoubt, unitQuestionDoubts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, takeBackRedoNote, typePassedOn, voidPublish } from "../shared-node/gates.mjs";
 import { isHumanWait, recordWaitAnswer } from "../shared-node/human-waits.mjs";
 import { addTypedNote, recordTyped } from "../shared-node/typed-record.mjs";
@@ -77,7 +78,7 @@ import { droppedCaseRowIds, familyRows, fixesToSetAside, isStandingScenarios, st
 import { handedOnProblem, scenariosProblem, spikeDocumentProblem } from "../shared-node/handoffs.mjs";
 import { FAILED_STATUS, REDO_STATUS, safetyNetStages, graphFor, withStageStatus, isStageActive, isStageUnstarted, isVoidedAttempt, loadStages, nextAttempt, runTypeOf, nextStage } from "../shared-node/stages.mjs";
 import { declaredRenames, splitId } from "../shared-node/test-renames.mjs";
-import { ConfigHashChanged, TestRunRefused, collectedNoTest, failingRuns, namesTest, ownFilePlan, cycleRun, failedRunsText, wholeRunnerPlan, isTestFileOf, ranNoTest, fullSuitePlans, narrowPlans, timedOutText, hasSelector, lintNote, meetsStep, readTestConfig, selectorAdvice, passBudget, runPlan, runPlans, runRecord, selectedPlans, settledRuns, testDirectoryOf, testPlan, testRows, validatedConfigHash, maxTestSecondsOf } from "../shared-node/test-run.mjs";
+import { ConfigHashChanged, TestRunRefused, acceptancePlans, collectedNoTest, failingRuns, namesTest, ownFilePlan, cycleRun, failedRunsText, wholeRunnerPlan, isTestFileOf, ranNoTest, fullSuitePlans, narrowPlans, timedOutText, hasSelector, lintNote, meetsStep, readTestConfig, selectorAdvice, passBudget, runPlan, runPlans, runRecord, selectedPlans, settledRuns, testDirectoryOf, testPlan, testRows, validatedConfigHash, maxTestSecondsOf } from "../shared-node/test-run.mjs";
 import { addedLines, finalCheckRowIds, heavyTestProblem, suiteSpawnProblem } from "../shared-node/final-checks.mjs";
 import { missingLabels, missingLabelText } from "../shared-node/pr-labels.mjs";
 import { addAllowedFolder, allowedFolders, isInside, removeAllowedFolder } from "../shared-node/allowed-folders.mjs";
@@ -2149,6 +2150,7 @@ async function suiteCheckpoint(context) {
   if (context.step === "fix" && (context.ledger.tests?.redFixes ?? []).includes(context.key)) await fixJudgedOnce(context, async () => {});
   const plan = context.step === "fix" ? returnRefusalOfFix(context, () => planFor(context, scopeFor(context))) : planFor(context, scopeFor(context));
   if (plan === null) return noChange(context);
+  assertNoEdgeBehaviour(context, plan);
   const head = headOf(context.root);
   const scope = { step: context.step, changed: plan.paths ?? [] };
   if (context.step === "fix") await fixJudgedOnce(context, () => requirePassingTests(context.root, context.path, context.ledger, scope));
@@ -2390,6 +2392,9 @@ async function cutCheckpoint(context) {
 // No check of the closed tests here: a build sent back to mend a red one starts with placeholders, and the check would
 // refuse them for that red. The build's finish runs every closed test again (pb tdd recheck) and catches a break here.
 async function placeholdersCheckpoint(context) {
+  // The build's outer acceptance check, once per task, on the code as it stands before any test of it is written: the
+  // placeholders step is the build's first commit, and it commits tests alone.
+  await acceptanceAtStart(context.root, context.path);
   putBackFinishedTests(context);
   assertCutTestsGone(context, (text) => advise(context, text));
   const scope = checkedRows(context);
@@ -2976,6 +2981,7 @@ async function refactorCheckpoint(context) {
   assertNamesAsDeclared(context, Object.entries(declared).flatMap(([renamedId, to]) => to.map(({ test_function, test_file }) => ({ test_id: renamedId, test_function, test_file: test_file ?? byId.get(renamedId)?.test_file }))).filter(({ test_file }) => typeof test_file === "string"));
   const plan = planFor(context, { testDirectories: allTestDirectories(config, rows), role });
   if (plan === null) return noChange(context);
+  assertNoEdgeBehaviour(context, plan, { testDirectories: allTestDirectories(config, rows) });
   const head = headOf(root);
   const withRenames = (current) => renamedLedger(current, declared, rows);
   try {
@@ -3085,6 +3091,116 @@ function spikeWrite(args) {
   return commitPlan(context, plan, headOf(root));
 }
 
+// ---------- no new behaviour without a test, at the edge (shared-node/edge-behaviour.mjs) ----------
+
+// The steps that may write production code outside RED and GREEN.
+const EDGE_STEPS = new Set(["fix", "mend", "docs", "config", "refactor", "refactor-step"]);
+
+// The files a step's commit would carry, as they stand at HEAD and in the tree (null: not there).
+const changedFilesOf = (root, paths) => paths.map((path) => ({ path, before: fileAtCommit(root, "HEAD", path), after: textOrNull(join(root, path)) }));
+
+// What a refused step tried to add, in its own return's words.
+function attemptedBehaviour(root, key, step) {
+  let artifact = null;
+  try {
+    artifact = readReturnOf(root, key);
+  } catch {
+    artifact = null;
+  }
+  const said = [artifact?.approach, artifact?.commit_subject].find((text) => typeof text === "string" && text.trim() !== "");
+  return said === undefined ? `the behaviour ${step} ${key} tried to add` : said.trim();
+}
+
+// Keeps behaviour for the build as edge gaps, each from this key's step. A refused step's own try is kept once per step and
+// item of the attempt, so its retries add no copy of it.
+function recordEdgeGaps(path, { step, key }, texts, { refused = false } = {}) {
+  const { stage, attempt, role, item } = parseKey(key);
+  const source = `${stage}.${role}.${item ?? "-"}.a${attempt}`;
+  updateLedger(path, (ledger) => {
+    if (refused && (ledger.tests?.edgeGaps ?? []).some(({ from }) => from?.source === source && from.refused === true)) return ledger;
+    return { ...ledger, tests: withEdgeGaps(ledger.tests, texts, { stage, attempt, key, step, source, ...(refused ? { refused: true } : {}) }) };
+  });
+}
+
+// A change outside RED and GREEN that writes new behaviour (or a docs step that changes code, or a code refactor that
+// changes what its tests check) is refused before any test runs. New behaviour is kept as an edge gap: the build writes it
+// as a new test case, RED first. failingFirst: tests that failed before the change are its RED (a mend of a red suite).
+function assertNoEdgeBehaviour(context, plan, { failingFirst = false, testDirectories } = {}) {
+  const { step, key, root, path, ledger } = context;
+  if (!EDGE_STEPS.has(step)) return;
+  const directories = testDirectories ?? allTestDirectories(readTestConfig(root, ledger.configHash));
+  const problem = edgeBehaviourProblem({ step, role: parseKey(key).role, files: changedFilesOf(root, plan.paths), testDirectories: directories, failingFirst });
+  if (problem === null) return;
+  if (problem.kind === "new-behaviour") recordEdgeGaps(path, context, [attemptedBehaviour(root, key, step)], { refused: true });
+  throw new Refusal(problem.text);
+}
+
+// The behaviour a step's return names in new_behaviour, kept as edge gaps for the build. Returns how many it named.
+function handNewBehaviour(context) {
+  if (!EDGE_STEPS.has(context.step)) return 0;
+  let texts = [];
+  try {
+    texts = newBehaviourOf(readReturnOf(context.root, context.key));
+  } catch {
+    return 0;
+  }
+  if (texts.length > 0) recordEdgeGaps(context.path, context, texts);
+  return texts.length;
+}
+
+// What an acceptance run's record keeps of its output.
+const ACCEPTANCE_EXCERPT = 2000;
+
+// The project's acceptance checks (test-config.json acceptance_commands), each run once: [{ command, passed, excerpt }].
+async function acceptanceRuns(root, config) {
+  const runs = [];
+  for (const plan of acceptancePlans(config)) {
+    const run = await runPlan(plan, root);
+    runs.push({ command: plan.command, passed: run.exitCode === 0 && run.timedOut !== true, excerpt: String(run.excerpt ?? "").slice(-ACCEPTANCE_EXCERPT) });
+  }
+  return runs;
+}
+
+// The build's outer acceptance check at its start (its placeholders checkpoint): the project's acceptance checks, run once
+// per task before any test is written. One that fails here is the outer RED the build is to turn GREEN.
+async function acceptanceAtStart(root, path) {
+  const ledger = readLedger(path);
+  if (ledger.tests?.acceptance?.start !== undefined) return;
+  const config = readTestConfig(root, ledger.configHash);
+  if (acceptancePlans(config).length === 0) return;
+  const start = await acceptanceRuns(root, config);
+  updateLedger(path, (current) => ({ ...current, tests: { ...current.tests, acceptance: { ...current.tests?.acceptance, start, startHead: headOf(root) } } }));
+}
+
+// Where the build's finish leaves the gaps it hands to the placeholders step, under the run folder.
+const EDGE_GAPS_FILE = "edge-gaps.json";
+
+// The build's outer acceptance check at its end, and the behaviour handed back to it: each acceptance check still failing
+// (acceptanceGaps) and each edge gap no pass was handed yet go to the placeholders step as a coverage report, and each is
+// marked handed, so it goes once. An acceptance check is handed once per build attempt; still failing after that, the
+// safety net's done-conditions lens sees it. Returns { report, ids } or null.
+async function edgeGapsToBuild(root, path) {
+  const ledger = readLedger(path);
+  const config = readTestConfig(root, ledger.configHash);
+  const { name, attempt } = ledger.stage;
+  if (acceptancePlans(config).length > 0) {
+    const end = await acceptanceRuns(root, config);
+    updateLedger(path, (current) => {
+      const tests = { ...current.tests, acceptance: { ...current.tests?.acceptance, end, endHead: headOf(root) } };
+      const handedHere = new Set((tests.edgeGaps ?? []).filter(({ from }) => from?.step === "acceptance" && from.stage === name && from.attempt === attempt).map(({ from }) => from.command));
+      const failing = acceptanceGaps({ start: tests.acceptance.start, end, task: current.task }).filter(({ command }) => !handedHere.has(command));
+      return { ...current, tests: failing.reduce((now, { command, text }) => withEdgeGaps(now, [text], { stage: name, attempt, step: "acceptance", command }, "acceptance"), tests) };
+    });
+  }
+  const pending = pendingEdgeGaps(readLedger(path).tests);
+  if (pending.length === 0) return null;
+  const report = `.pairingbuddy/run/${EDGE_GAPS_FILE}`;
+  writeFileSync(join(root, report), jsonText(edgeGapsReport(pending)));
+  const ids = pending.map(({ id }) => id);
+  updateLedger(path, (current) => ({ ...current, tests: { ...current.tests, edgeGaps: (current.tests?.edgeGaps ?? []).map((gap) => (ids.includes(gap.id) ? { ...gap, handed: { stage: name, attempt } } : gap)) } }));
+  return { report, ids };
+}
+
 const CHECKPOINT_FLOWS = {
   config: suiteCheckpoint,
   docs: suiteCheckpoint,
@@ -3118,7 +3234,8 @@ async function checkpoint(args) {
   try {
     const done = await CHECKPOINT_FLOWS[step]({ step, key, root, path, ledger, branch, lastTry: isLastTry(path, ledger, step, key) });
     noteRefusal(path, step, key, null);
-    return done;
+    const handed = handNewBehaviour({ step, key, root, path });
+    return handed > 0 ? { ...done, handedToBuild: handed } : done;
   } catch (e) {
     if (!(e instanceof Refusal || e instanceof CheckpointRefused)) throw e;
     if (e instanceof OutsideStepScope && SCOPED_STEPS.has(step)) e.message += undoneText(putAwayTries({ step, key, root, path, ledger, branch }, e.paths));
@@ -3283,6 +3400,8 @@ async function stageFinish(args) {
     if (mend !== null) return { ok: true, finished: false, stage: TDD_STAGE, mend };
     const unmet = doneConditionsToMend(root, path);
     if (unmet !== null) return { ok: true, finished: false, stage: TDD_STAGE, mend: unmet };
+    const gaps = await edgeGapsToBuild(root, path);
+    if (gaps !== null) return { ok: true, finished: false, stage: TDD_STAGE, gaps: gaps.report, handed: gaps.ids };
   }
   const contract = loadStages(PLUGIN_ROOT);
   const artifactsDir = artifactsDirOf(root);
@@ -3837,6 +3956,13 @@ function doneConditionRows(root, ledger) {
 
 const shownRow = ({ condition, met, evidence }) => ({ condition, met, evidence });
 
+// The project's acceptance checks as the build's end ran them, for the review's done-conditions lens: none when none ran.
+function acceptanceRowsOf(ledger) {
+  const end = ledger.tests?.acceptance?.end;
+  if (!Array.isArray(end)) return {};
+  return { acceptance: end.map(({ command, passed, excerpt }) => ({ condition: `\`${command}\` passes`, met: passed, evidence: passed ? "it exited 0 at the build's end" : `it failed at the build's end: ${String(excerpt ?? "").trim().split("\n").slice(-5).join(" / ")}` })) };
+}
+
 // A build whose task states done conditions pb can check in code, and some unmet, is not done: its finish hands them to a
 // mend, as a red suite is handed (the suite's own count is the shrink's, judged with the full run). Asks are capped as a
 // red suite's are (MEND_ASKS); once spent the finish goes on, and pb task end refuses the unmet ones with their evidence.
@@ -3895,6 +4021,8 @@ async function mendCheckpoint(context) {
   const { root, path, ledger } = context;
   const plan = planFor(context);
   if (plan === null) return noChange(context);
+  // A mend of a red suite writes what its failing tests need: they failed first. A mend of done conditions has none.
+  assertNoEdgeBehaviour(context, plan, { failingFirst: ledger.tests?.full?.passed === false });
   const head = headOf(root);
   const record = await fullSuiteNow(root, path, ledger);
   if (!record.passed) {
@@ -6480,7 +6608,7 @@ function snapshot(args) {
   const paths = buildCorpus(insideRepo(root, [...inRepoDocs(root), ...conventionPaths(root), "CLAUDE.md", ...named, ...nearest]), (p) => existsSync(join(root, p)));
   replaceFiles([[join(runDir, SUBJECT_DIFF_FILE), diff], [join(runDir, CHANGED_FILE), jsonText(changed)], [join(runDir, CORPUS_FILE), jsonText({ paths })]]);
   // The task's done conditions as pb judges them, for the review's done-conditions lens: a code run's stage review only.
-  if (ledger !== null && cycle === null && !isPublishRun(ledger) && !isRefreshRun(ledger)) writeFileSync(join(runDir, DONE_CONDITIONS_FILE), jsonText({ conditions: doneConditionRows(root, ledger).map(shownRow) }));
+  if (ledger !== null && cycle === null && !isPublishRun(ledger) && !isRefreshRun(ledger)) writeFileSync(join(runDir, DONE_CONDITIONS_FILE), jsonText({ conditions: doneConditionRows(root, ledger).map(shownRow), ...acceptanceRowsOf(ledger) }));
   if (ledger !== null && ledger.stage.name !== "") recordUntrackedAtStart(ledgerPath, root, ledger.stage);
   if (ledger !== null && readsPieces(ledger.stage.name) && cycle === null) recordStageSubject(ledgerPath, ledger.stage, pieces);
   const taskType = ledger === null ? null : ledger.taskType;
