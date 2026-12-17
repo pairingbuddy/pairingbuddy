@@ -110,8 +110,16 @@ function commitChangesAgentFindings(files) {
   ];
 }
 
+const NO_VERIFY = "--no-verify";
+const CLI_ROOTS = ["cli/"];
+
+function noVerifyFindings(files) {
+  return findingsFor("no-verify", CLI_ROOTS, NO_VERIFY, files);
+}
+
 export function scanRetired(files) {
   return [
+    ...noVerifyFindings(files),
     ...commitChangesAgentFindings(files),
     ...soloBuddyPrFindings(files),
     ...pythonFenceFindings(files),
