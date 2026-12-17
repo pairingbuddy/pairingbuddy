@@ -82,3 +82,31 @@ export function familyProblem(result) {
   const sites = untested.map((member) => (isBlank(member?.site) ? 'a member with no site' : member.site)).join('; ');
   return `the family of this bug fix lists places with no test case in the scenarios: ${sites}. Give each one a test case in the scenarios and name its test_case_id`;
 }
+
+// ---------- what a kept fix must still hand on ----------
+// A review's fix rewrites a stage's return, and the return it writes stands in place of the one before. The fix loop keeps
+// no fix that the stage's finish, or the step that ends the stage, would refuse: it rolls the fix back, so the version
+// before it stands, and gives the next try these words (live, T12a, 2026-12-17: a scenarios fix dropped a bug fix's family,
+// the finish stopped on it, and the stage's whole attempt was lost). One check per stage whose fix loop runs in artifact
+// mode; a commit-mode fix is judged by pb checkpoint, which runs the full suite the finish asks for.
+const missingTextProblem = (result, field, what) => (isBlank(result?.[field]) ? `the fix's return has no ${field}, and ${what}` : null);
+
+// Why pb spike write, which ends the spike's write-up stage, cannot write this return, or null when it can.
+export function spikeDocumentProblem(result) {
+  return typeof result?.document === 'string' && result.document.length > 0 ? null : 'the document-spike return has no document: its document must be a non-empty string, the write-up pb writes to the spike\'s doc_path';
+}
+
+export const FIX_KEEP_CHECKS = {
+  intake: (result) => missingTextProblem(result, 'task_type', 'the run is typed from it'),
+  'code-scenarios': (result, taskType) => scenariosProblem(result, taskType),
+  'code-spike-document': (result) => spikeDocumentProblem(result),
+  'pr-draft': (result) => missingTextProblem(result, 'title', 'the pull request is opened with it') ?? missingTextProblem(result, 'body', 'the pull request\'s description is its body'),
+};
+
+// Why the stage could not finish with this fix's return standing, as feedback for the next try, or null when it could (or
+// the stage has no keep check). taskType is the run's: only a bug fix must name its family.
+export function fixKeepProblem(stage, result, taskType) {
+  if (!Object.hasOwn(FIX_KEEP_CHECKS, stage)) return null;
+  if (result === null || typeof result !== 'object') return 'the fix returned nothing pb can read';
+  return FIX_KEEP_CHECKS[stage](result, taskType);
+}
