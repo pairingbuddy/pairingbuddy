@@ -1,13 +1,16 @@
 // Retired-pattern rules: things that were removed and must not come back.
 // Each rule reads a map of repo-relative path to file text and reports findings.
 
+// Findings for every file under one of the roots whose text the matcher accepts.
+function findingsWhere(rule, roots, matches, files) {
+  return Object.entries(files)
+    .filter(([path, text]) => roots.some((root) => path.startsWith(root)) && matches(text))
+    .map(([path]) => ({ rule, path }));
+}
+
 // Findings for every file under one of the roots whose text contains the needle.
 function findingsFor(rule, roots, needle, files) {
-  return Object.entries(files)
-    .filter(
-      ([path, text]) => roots.some((root) => path.startsWith(root)) && text.includes(needle),
-    )
-    .map(([path]) => ({ rule, path }));
+  return findingsWhere(rule, roots, (text) => text.includes(needle), files);
 }
 
 const ASK_HUMAN = "_ask_human";
@@ -34,13 +37,12 @@ const HUMAN_REVIEW_HEADING = /^#+ .*Human Review/m;
 const HUMAN_REVIEW_HEADING_ROOTS = ["skills/", "agents/"];
 
 function humanReviewHeadingFindings(files) {
-  return Object.entries(files)
-    .filter(
-      ([path, text]) =>
-        HUMAN_REVIEW_HEADING_ROOTS.some((root) => path.startsWith(root)) &&
-        HUMAN_REVIEW_HEADING.test(text),
-    )
-    .map(([path]) => ({ rule: "human-review-heading", path }));
+  return findingsWhere(
+    "human-review-heading",
+    HUMAN_REVIEW_HEADING_ROOTS,
+    (text) => HUMAN_REVIEW_HEADING.test(text),
+    files,
+  );
 }
 
 export function scanRetired(files) {
