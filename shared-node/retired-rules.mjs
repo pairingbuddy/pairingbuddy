@@ -140,8 +140,10 @@ function gitForceFindings(files) {
 // Hardcoded tracker names: the cli stays tracker-neutral.
 const TRACKER_TERM = /jira|trello|asana/i;
 
+const TRACKER_TERM_ROOTS = [...CLI_ROOTS, "hooks/", "workflows/", "skills/"];
+
 function trackerTermFindings(files) {
-  return findingsWhere("tracker-term", CLI_ROOTS, (text) => TRACKER_TERM.test(text), files);
+  return findingsWhere("tracker-term", TRACKER_TERM_ROOTS,(text) => TRACKER_TERM.test(text), files);
 }
 
 export function scanRetired(files) {
