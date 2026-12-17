@@ -188,10 +188,14 @@ export const routeOf = (hold) => (hold.kind === "stop" ? (STOP_ROUTES[hold.code]
 // setting the unit aside lets other work go on (the parking rule), else null. The human's own uncommitted changes are no
 // reason to wait: setting a unit aside never touches them.
 // Returns null (the normal next action stands), { do: "retry" }, { do: "park" } or { do: "wait", why }.
+// A futile stop (shared-node/futile-rerun.mjs: pb's own refusal with nothing that feeds the stage changed) is never rerun:
+// another attempt would refuse the same way, so it is set aside for the human's evidence ask at once ({ do: "park",
+// futile: true }), whether or not other work goes on meanwhile.
 export function autoDecide({ hold, clears = 0, park = null }) {
   if (hold === null || hold === undefined) return null;
   const route = routeOf(hold);
   if (route === HARD) return { do: "wait", why: hold.why ?? hold.kind };
+  if (hold.futile === true) return { do: "park", futile: true };
   if (route === RETRY && clears < AUTO_CLEARS) return { do: "retry" };
   return park === "park" ? { do: "park" } : { do: "wait", why: hold.why ?? hold.kind };
 }
@@ -203,7 +207,8 @@ export function autoDecide({ hold, clears = 0, park = null }) {
 
 // facts: crashed (the verb pb crashed in, or undefined) and crashDetail; silentStage (the plain name of a stage whose
 // workflow went silent, or null); goOnGate (the gate the human's own stop asks about, or null); answered ({ answer, gate }
-// of a gate the human answered, or undefined); held ({ code, text } of the run's stop, or null); needsHuman ({ gate, reason } or null);
+// of a gate the human answered, or undefined); held ({ code, text, futile? } of the run's stop, or null; futile: why a rerun
+// is futile, shared-node/futile-rerun.mjs); needsHuman ({ gate, reason } or null);
 // humanLine (a line only the human types stands); refusal (a function giving the finishing verb pb refused on this same
 // state, or undefined; called only when nothing before it holds, since working it out reads the next action).
 export function holdFrom(facts) {
@@ -212,7 +217,7 @@ export function holdFrom(facts) {
   if (facts.goOnGate !== null && facts.goOnGate !== undefined) return { kind: "human-stopped-question", why: `the human stopped the run at ${facts.goOnGate}` };
   if (facts.answered?.answer === "stop") return { kind: "answered-stop", why: `the human answered stop at ${facts.answered.gate}` };
   if (facts.answered !== undefined) return { kind: "answered-gate", why: `it waits for the human's line at ${facts.answered.gate}` };
-  if (facts.held !== null && facts.held !== undefined) return { kind: "stop", code: facts.held.code, why: `its run stopped: ${facts.held.text}` };
+  if (facts.held !== null && facts.held !== undefined) return { kind: "stop", code: facts.held.code, why: `its run stopped: ${facts.held.text}`, ...(facts.held.futile ? { futile: true, futileWhy: facts.held.futile } : {}) };
   if (facts.needsHuman !== null && facts.needsHuman !== undefined) return { kind: "gate", why: `it waits for the human at ${facts.needsHuman.gate}: ${facts.needsHuman.reason ?? ""}`.replace(/: $/, "") };
   if (facts.humanLine === true) return { kind: "human-line", why: "pb handed the human a line only they type" };
   const refusal = facts.refusal?.();
@@ -232,8 +237,8 @@ const SEEN_HOLDS = new Set(["stop", "gate"]);
 export const forcedPark = (hold) => (SEEN_HOLDS.has(hold.kind) ? null : { kind: "decision", why: hold.why });
 
 // The holds that are pb's own failure, not a question for the human: pb tries the unit again on its own later
-// (retryLater) before the human is asked.
-export const isSelfFault = (hold) => ["crash", "dead-stage", "loop", "refused"].includes(hold.kind) || (hold.kind === "stop" && STOP_ROUTES[hold.code] === RETRY);
+// (retryLater) before the human is asked. A futile stop is none: tried again on the same inputs it refuses the same way.
+export const isSelfFault = (hold) => ["crash", "dead-stage", "loop", "refused"].includes(hold.kind) || (hold.kind === "stop" && hold.futile !== true && STOP_ROUTES[hold.code] === RETRY);
 
 // How many times pb takes a unit up again on its own after its own failure set it aside, before the human decides.
 export const AUTO_RETRIES = 2;

@@ -23,8 +23,30 @@ import { loopHold } from "./auto-loop.mjs";
 import { parkedAnswerBlock, parkedEntries } from "./parked.mjs";
 import { stageDead, stageGhost } from "./stage-liveness.mjs";
 import { readPause } from "./pause.mjs";
+import { PB_REFUSALS, futileRerun } from "./futile-rerun.mjs";
+import { readStageInputs } from "./stage-inputs.mjs";
 
 const STAGE_SILENT_MINUTES = Math.round(STAGE_SILENT_MS / 60_000);
+
+// The stop a rerun of the stage answers to: the run's own, else the one pb stage fail cleared from the stage that failed
+// last (its record keeps the code), or null.
+export function stageStopOf(ledger) {
+  if (ledger.stop !== null) return ledger.stop;
+  if (ledger.stage?.status !== "failed") return null;
+  const entry = (ledger.stages ?? []).findLast((stage) => stage.name === ledger.stage.name);
+  return typeof entry?.clearedCode === "string" ? { code: entry.clearedCode, reason: entry.clearedStop ?? entry.clearedCode } : null;
+}
+
+// Whether a rerun of the stage is futile (shared-node/futile-rerun.mjs): pb's own refusal with nothing that feeds the stage
+// changed since it started. The inputs are read only for a stop that can be futile.
+export function futileOf(ledger, root) {
+  const answers = stageStopOf(ledger);
+  if (!PB_REFUSALS.includes(answers?.code)) return { futile: false };
+  return futileRerun({ stopRecord: answers, startedWith: ledger.stage?.inputs, now: readStageInputs(root, ledger.task) });
+}
+
+// What the session does with a futile stop: no rerun, the unit set aside with the stop recorded, the human asked.
+const futileStep = (why) => `A rerun cannot change it: ${why}. Do not clear the stop or start the stage again. Run ${pbCommand("unit park")}: it sets the unit aside with the stop recorded and nothing pushed, and the human answers it from /pb-questions with what should change (pb takes it up again on its own once pb itself changes). Then run ${pbCommand("status --action")} and go on.`;
 
 function nextStep(contract, ledger) {
   if (isStageActive(ledger)) return null;
@@ -105,6 +127,10 @@ export function nextAction(contract, ledger, root, pluginRoot) {
   const answered = answeredGate(gates, ledger);
   if (answered?.answer === "stop") return `The human answered stop at ${plainGate(answered.name)}, so the run stays stopped. Report ${pbCommand("status")} to them and go no further. Only if they say they want to go on, run ${pbCommand("gate eval")}: it gives the question that asks them, and only their answer lifts the stop.`;
   if (answered !== undefined) return `The human answered ${answered.answer} at ${plainGate(answered.name)}. Only they can go on: ask them to type ${humanCommand(root, `approve ${answered.name}`)}`;
+  if (ledger.stop !== null) {
+    const futile = futileOf(ledger, root);
+    if (futile.futile) return `The run has stopped: ${stopCause(ledger.stop)} ${futileStep(futile.why)}`;
+  }
   if (ledger.stop !== null) return `The run has stopped: ${stopCause(ledger.stop)} Nothing skips a stop, so report ${pbCommand("status")} to the human and go no further. Do not try to fix pb or start an agent to fix it: a stop pb names is for the human, so report it and wait. Only if they say to go on, ${pbCommand("stage fail")} clears it.`;
   if (isStageActive(ledger)) return activeAction(ledger, root, pluginRoot);
   if (isPublishRun(ledger) && (ledger.needsHuman === null || !waitsOnHuman(ledger, root))) {
@@ -130,6 +156,11 @@ export function nextAction(contract, ledger, root, pluginRoot) {
   if (gate !== undefined) return `Gate ${gate.name} is due. Run ${pbCommand("gate eval")}.`;
   const step = nextStep(contract, ledger);
   if (ledger.taskType === "spike" && !existsSync(join(root, ".pairingbuddy", "run", "task", SPIKE_SETUP_FILE))) return `The task is a spike and its setup is not recorded yet. Run the setting-up-spike skill in this conversation, then run ${pbCommand("spike setup")}, then run ${pbCommand("status --action")} again.`;
+  if (step !== null && step.stage === ledger.stage.name && ledger.stage.status === "failed") {
+    // The stop was cleared (pb stage fail), and the attempt it would start meets the same refusal on the same inputs.
+    const futile = futileOf(ledger, root);
+    if (futile.futile) return `Stage ${step.stage} stopped on pb's own refusal and its stop was cleared, so ${stageRun(step.attempt)} would come next. ${futileStep(futile.why)}`;
+  }
   if (step !== null) return startAction(step, pluginRoot, ledger);
   if (finishVerb !== null) {
     if (!isPublishApproved(ledger)) return `Gate ${PUBLISH_GATE} is due. Run ${pbCommand("gate eval")}.`;
@@ -258,7 +289,7 @@ function holdOf(contract, ledger, root, pluginRoot) {
     silentStage: stageDead(ledger, root) ? (plainName(ledger.stage.name) ?? ledger.stage.name) : null,
     goOnGate: ledger.needsHuman?.wait === GO_ON_WAIT ? plainGate(ledger.needsHuman.gate) : null,
     answered: answered === undefined ? undefined : { answer: answered.answer, gate: plainGate(answered.name) },
-    held: ledger.stop === null ? null : { code: ledger.stop.code, text: ledger.stop.why ?? ledger.stop.reason },
+    held: ledger.stop === null ? null : { code: ledger.stop.code, text: ledger.stop.why ?? ledger.stop.reason, futile: futileOf(ledger, root).why },
     needsHuman: !waitsOnHuman(ledger, root) ? null : { gate: plainGate(ledger.needsHuman.gate), reason: ledger.needsHuman.reason },
     humanLine: humanLineAction(ledger, root) !== undefined,
     refusal: () => repeatedRefusal(nextAction(contract, ledger, root, pluginRoot), root),
@@ -302,6 +333,7 @@ function autoRun(base, contract, ledger, root, pluginRoot) {
   const verdict = autoVerdict(base.humanHolds, contract, ledger, root, pluginRoot);
   if (verdict === null) return { ...base, nothingCanGoOn: base.humanHolds === true };
   const { hold, clears, parked, decided } = verdict;
+  if (decided.futile === true) return { ...base, humanHolds: false, nothingCanGoOn: false, action: `Under auto the run never waits while it can go on: the run stopped (${hold.code}). ${futileStep(hold.futileWhy)}` };
   if (decided.do === "retry") {
     const what = hold.kind === "crash" ? `pb ${ledger.crashed} crashed with a bug in pb` : hold.kind === "dead-stage" ? hold.why : `the run stopped (${hold.code})`;
     return { ...base, humanHolds: false, nothingCanGoOn: false, action: `Under auto the run never waits while it can go on: ${what}. Run ${pbCommand("stage fail")} to clear it, rerun ${clears + 1} of ${AUTO_CLEARS} for this stage, then run ${pbCommand("status --action")} and do what it says.` };

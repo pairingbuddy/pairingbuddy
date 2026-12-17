@@ -81,6 +81,8 @@ const REPLAYS = new Set(["tests-red", TESTS_NOT_BUILT, BLOCKED, "step-failed", A
 // that did not start, a missing label). A stop a rerun repeats, on the same pb, cannot: offering it would replay the failure.
 export function goOnHelps({ entry, stop, build }) {
   if (typeof entry?.pbBuild === "string" && typeof build === "string" && build !== entry.pbBuild) return { helps: true, why: `pb changed since it stopped (${entry.pbBuild.slice(0, 7)} → ${build.slice(0, 7)})`, recommended: true };
+  // pb's own refusal with nothing that feeds the stage changed (shared-node/futile-rerun.mjs), recorded when it was parked.
+  if (entry?.futile) return { helps: false, why: "pb's own check refused it and nothing that feeds the stage changed, so only your guidance can change the outcome" };
   if (stop && !REPLAYS.has(stop.code) && stop.code !== HUMAN_STOPPED && stop.code !== undefined) return { helps: true, why: "a rerun can pass once what it names is fixed", recommended: false };
   return { helps: false, why: "the same code on the same pb fails the same way, so only your guidance can change the outcome" };
 }

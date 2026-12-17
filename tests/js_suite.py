@@ -69,6 +69,8 @@ JS_TEST_FILES = [
     "tests/js/parked-answers.test.mjs",
     "tests/js/ask-evidence.test.mjs",
     "tests/js/parked-asks-cli.test.mjs",
+    "tests/js/futile-rerun.test.mjs",
+    "tests/js/futile-rerun-cli.test.mjs",
     "tests/js/skip-markers.test.mjs",
     "tests/js/config-seen.test.mjs",
     "tests/js/typed-answer.test.mjs",
