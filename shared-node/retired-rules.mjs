@@ -71,18 +71,26 @@ function pythonFenceFindings(files) {
 const SOLO_BUDDY_PR = "gh pr create";
 const SOLO_BUDDY_SCRIPT = "scripts/solo-buddy.sh";
 
-function soloBuddyPrFindings(files) {
+// Findings for the one file at exactly this path, when its text is accepted by the matcher.
+function findingsAtPath(rule, exactPath, matches, files) {
   return Object.entries(files)
-    .filter(([path, text]) => path === SOLO_BUDDY_SCRIPT && text.includes(SOLO_BUDDY_PR))
-    .map(([path]) => ({ rule: "solo-buddy-pr", path }));
+    .filter(([path, text]) => path === exactPath && matches(text))
+    .map(([path]) => ({ rule, path }));
+}
+
+function soloBuddyPrFindings(files) {
+  return findingsAtPath(
+    "solo-buddy-pr",
+    SOLO_BUDDY_SCRIPT,
+    (text) => text.includes(SOLO_BUDDY_PR),
+    files,
+  );
 }
 
 const COMMIT_CHANGES_AGENT_FILE = "agents/commit-changes.md";
 
 function commitChangesAgentFindings(files) {
-  return Object.keys(files)
-    .filter((path) => path === COMMIT_CHANGES_AGENT_FILE)
-    .map((path) => ({ rule: "commit-changes-agent", path }));
+  return findingsAtPath("commit-changes-agent", COMMIT_CHANGES_AGENT_FILE, () => true, files);
 }
 
 export function scanRetired(files) {
