@@ -86,8 +86,10 @@ const selectedExit = outcomes.selectedExit;
 const zeroSelected = outcomes.zeroSelected === true;
 delete outcomes.selectedExit;
 delete outcomes.zeroSelected;
-if (typeof selectedExit === "number" && picked.length === 1 && selected.includes("::")) { console.log("usage: fake [file]"); process.exit(selectedExit); }
-if (zeroSelected && picked.length === 1 && selected.includes("::")) { console.log("Ran 0 tests"); process.exit(0); }
+// Each holds for a run of several tests (a batch) as for one.
+const onlyTests = picked.length > 0 && picked.every((one) => one.includes("::"));
+if (typeof selectedExit === "number" && onlyTests) { console.log("usage: fake [file]"); process.exit(selectedExit); }
+if (zeroSelected && onlyTests) { console.log("Ran 0 tests"); process.exit(0); }
 // By content: a test passes when its file holds its real test and src.mjs holds the change, so undoing a step undoes
 // its outcome too. A "msg:" line in src.mjs is the failure the test prints.
 if (outcomes.byContent) {
@@ -151,10 +153,12 @@ for (const [name, code] of Object.entries(quiet ? {} : outcomes)) if (code !== 0
   console.log(messages[name] ?? ("AssertionError: " + name + " failed"));
 }
 if (selected === undefined) process.exit(Object.values(outcomes).some((code) => code !== 0) ? 1 : 0);
-// Several files: every test under any of them, as a real runner's run of several files does.
+// Several files or tests (a batch of the closed tests): every test named or under any of them, as a real runner's run of
+// several does; a test it does not know fails the run, as one test alone would.
 if (picked.length > 1) {
-  const named = Object.entries(outcomes).filter(([name]) => picked.some((one) => name.startsWith(one + "/") || name.startsWith(one + "::")));
-  process.exit(named.some(([, code]) => code !== 0) ? 1 : 0);
+  const named = Object.entries(outcomes).filter(([name]) => picked.some((one) => name === one || name.startsWith(one + "/") || name.startsWith(one + "::")));
+  const unknown = picked.some((one) => one.includes("::") && !Object.hasOwn(outcomes, one));
+  process.exit(unknown ? 5 : named.some(([, code]) => code !== 0) ? 1 : 0);
 }
 // A directory or a file selects every test under it, as a real runner's full or per-file run does.
 const under = Object.entries(outcomes).filter(([name]) => name.startsWith(selected + "/") || name.startsWith(selected + "::"));
