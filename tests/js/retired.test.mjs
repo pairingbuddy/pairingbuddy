@@ -13,7 +13,7 @@ test("ask human planted in a skill is reported with its path", async () => {
   const findings = scanRetired(files);
 
   assert.deepEqual(
-    findings.filter((finding) => finding.rule === "ask-human"),
+    findings,
     [{ rule: "ask-human", path: "skills/coding/SKILL.md" }],
     "only the file that holds _ask_human is reported, with its path",
   );
