@@ -21,6 +21,7 @@ import { pbBuild } from "./pb-build.mjs";
 import { TICK_ANSWER, parkedAnswers, parkedWait, replyWord } from "./parked-view.mjs";
 import { humanCommand } from "./verbs.mjs";
 import { staysInRun } from "./parked-paths.mjs";
+import { unitGitCwd } from "./unit-git-cwd.mjs";
 
 export const PARKED_DIR = [".pairingbuddy", "parked"];
 const ENTRY = "parked.json";
@@ -186,7 +187,7 @@ export function writeEntry(root, id, change) {
 
 const gitOr = (root, args) => {
   try {
-    return execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    return execFileSync("git", args, { cwd: unitGitCwd(root), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
   } catch {
     return null;
   }

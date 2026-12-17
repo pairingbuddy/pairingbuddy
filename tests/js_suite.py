@@ -396,6 +396,7 @@ JS_TEST_FILES = [
     "tests/js/suite-verdict.test.mjs",
     "tests/js/retry-offer.test.mjs",
     "tests/js/publish-take-in.test.mjs",
+    "tests/js/unit-git-cwd.test.mjs",
     "tests/js/done-conditions.test.mjs",
     "tests/js/done-conditions-cli.test.mjs",
     "tests/js/edge-behaviour.test.mjs",

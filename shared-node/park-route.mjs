@@ -21,6 +21,7 @@ import { unitPlanTasks } from "./next-unit.mjs";
 import { CONFLICT_TASKS, baseTakeInMoves, conflictsPastTasks, suiteMendsSpent, tasksForConflicts } from "./unit-end.mjs";
 import { SUITE_MENDS } from "./auto-route.mjs";
 import { pbCommand } from "./verbs.mjs";
+import { unitGitCwd } from "./unit-git-cwd.mjs";
 
 const jsonOr = (path, fallback) => {
   try {
@@ -49,7 +50,7 @@ function greenAtLastTask(root, unitFile, ledger) {
   const last = unitFile.tasks?.at(-1)?.headSha;
   if (typeof last !== "string" || (ledger !== null && (ledger.commits ?? []).length > 0)) return false;
   try {
-    return execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() === last;
+    return execFileSync("git", ["rev-parse", "HEAD"], { cwd: unitGitCwd(root), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() === last;
   } catch {
     return false;
   }
@@ -57,7 +58,7 @@ function greenAtLastTask(root, unitFile, ledger) {
 
 const cleanTree = (root) => {
   try {
-    return execFileSync("git", ["status", "--porcelain"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() === "";
+    return execFileSync("git", ["status", "--porcelain"], { cwd: unitGitCwd(root), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() === "";
   } catch {
     return false;
   }
