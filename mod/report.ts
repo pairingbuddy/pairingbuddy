@@ -56,11 +56,12 @@ export async function readCommits($: EngineInterface, shas: string[]): Promise<{
   }
 }
 
-type Snapshot = { ledger?: unknown; tests?: string[]; now?: number | null; unit?: { key?: string } | null; prUrl?: string | null } | null | undefined
+type Snapshot = { ledger?: unknown; tests?: string[]; testsComplete?: boolean; now?: number | null; unit?: { key?: string } | null; prUrl?: string | null } | null | undefined
 
-function fromSnapshot(snapshot: Snapshot, live: Inputs): Inputs {
+// The last polled run's inputs: its test list and whether that list was whole, so a list of the tests seen so far claims no total.
+export function fromSnapshot(snapshot: Snapshot, live: Inputs): Inputs {
   if (!snapshot?.ledger) return live
-  return { ...live, ledger: snapshot.ledger as Inputs['ledger'], tests: snapshot.tests ?? [] }
+  return { ...live, ledger: snapshot.ledger as Inputs['ledger'], tests: snapshot.tests ?? [], testsComplete: snapshot.testsComplete === true }
 }
 
 // What a /pb-report came to: written (and whether it opened), failed in its own words, or no run to report.
