@@ -243,7 +243,7 @@ test("code-safety-net-refactoring-lens-models", async () => {
   const { calls } = await runStage(ARGS, agentRelaying("refactoring", { findings: [] }, ["CLAUDE.md"]));
 
   assert.deepEqual(spawnedLenses(calls), expectedLenses(row), "the round spawns the refactoring row's lenses at its models");
-  assert.deepEqual(spawnedLenses(calls).map(({ name, model }) => `${name}:${model}`), ["behaviour-preservation:opus", "tests:sonnet", "corpus-misalignment:sonnet"]);
+  assert.deepEqual(spawnedLenses(calls).map(({ name, model }) => `${name}:${model}`), ["behaviour-preservation:opus", "tests:sonnet", "corpus-misalignment:sonnet", "done-conditions:sonnet"]);
 });
 
 test("code-safety-net-config-change-lenses", async () => {
@@ -252,7 +252,7 @@ test("code-safety-net-config-change-lenses", async () => {
   const { calls } = await runStage(ARGS, agentRelaying("config_change", { findings: [] }, ["CLAUDE.md"]));
 
   assert.deepEqual(spawnedLenses(calls), expectedLenses(row), "the round spawns the config_change row's lenses at its models");
-  assert.deepEqual(spawnedLenses(calls).map(({ name, model }) => `${name}:${model}`), ["config-fit:sonnet", "corpus-misalignment:sonnet"]);
+  assert.deepEqual(spawnedLenses(calls).map(({ name, model }) => `${name}:${model}`), ["config-fit:sonnet", "corpus-misalignment:sonnet", "done-conditions:sonnet"]);
 });
 
 const keyOfPrompt = (prompt) => /^Return pb_key exactly as: (.+)$/m.exec(prompt)[1];
@@ -279,8 +279,8 @@ for (const taskType of ["config_change", "refactoring", "new_feature"]) {
 }
 
 test("code-safety-net-agent-budget-reserves-snapshot-docs-finish", async (t) => {
-  // maxAgents 6: the suite and snapshot runner, docs agent and finishing runner reserve 3, leaving 3 for lensAttack: two config_change lenses and one refuter.
-  const cappedPath = withStageMaxAgents(STAGE, "code-safety-net", 6, t);
+  // maxAgents 7: the suite and snapshot runner, docs agent and finishing runner reserve 3, leaving 4 for lensAttack: three config_change lenses and one refuter.
+  const cappedPath = withStageMaxAgents(STAGE, "code-safety-net", 7, t);
 
   const { calls, result } = await runScript(cappedPath, { args: ARGS, agent: attackingAgent("config_change") });
 
