@@ -202,6 +202,21 @@ describe("the exit code recorded matches the process", IN_PARALLEL, () => {
 
     assert.equal(repo.ledger().tests.full.passed, true);
   });
+
+  // The family of the per-step suite (human, 2026-12-17): a full suite that passed on this very tree is not run again.
+  test("a passing full suite on the same tree stands for a second pb test --full, which runs nothing", () => {
+    const repo = makeRepo();
+    writeFileSync(join(repo.dir, ".gitignore"), `${CALLS}\n.pairingbuddy/\n`);
+    execFileSync("git", ["add", "-A"], { cwd: repo.dir });
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-qm", "seed"], { cwd: repo.dir });
+    recorded(repo, "--full");
+
+    const again = recorded(repo, "--full");
+
+    assert.equal(repo.calls().length, 1, "the runner ran once");
+    assert.equal(again.passed, true);
+    assert.deepEqual(repo.ledger().tests.full.reused, { from: "full", stage: STAGE, attempt: ATTEMPT });
+  });
 });
 
 // The slow tier (human, 2026-12-13): a task ends and a unit publishes on the full suite, so the runs those read

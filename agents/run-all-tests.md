@@ -30,11 +30,13 @@ Reads from `.pairingbuddy/test-config.json`:
       "files_form": "optional string: list, file or suite (how the runner takes several test files; read from selector_template when omitted)",
       "timeout_seconds": "optional number (seconds; pb kills the whole process tree of every run of this runner after this long; its runs in one pass share it, default 900)",
       "max_test_seconds": "optional number (seconds one new test may take on its own at its RED, its runner's start included; over it, the test goes back to be a fast unit test; default 5)",
-      "full_env": "optional object (variable names to string values, set only on the full suite: task end, publish, pb test --full; never on the suite run at each step)"
+      "full_env": "optional object (variable names to string values, set only on the full suite: task end, publish, pb test --full; never on the tests run at each step)"
     }
   },
   "default_runner": "string (runner_id to use when not specified)",
-  "lint_commands": ["optional array of strings (lint and format checks the full suite runs after the tests, check-only)"]
+  "lint_commands": ["optional array of strings (lint and format checks the full suite runs after the tests, check-only)"],
+  "lint_changed_commands": ["optional array of strings (check-only lint, format and type checks a step runs on the files it changed: pb adds the files)"],
+  "related_tests": [{"source": "string (optional entries: a glob of source files)", "tests": ["strings (globs of the test files a step runs for such a source, beyond those named for it; {stem} and {dir} filled in)"]}]
 }
 ```
 
