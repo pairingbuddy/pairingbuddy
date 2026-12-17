@@ -6,7 +6,7 @@ import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 
-import { blockOf, runScript } from "./harness.mjs";
+import { blockOf, runScript, keyInPrompt } from "./harness.mjs";
 import { makeRepo, removeTempDirs, git } from "./real-cli-repo.mjs";
 import { execFileSync } from "./pb-in-process.mjs";
 import { join } from "node:path";
@@ -25,7 +25,7 @@ const OK = { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true }) };
 // Every runner call gets reply(commands); every other agent answers so the stage goes on.
 function standIn(reply) {
   return async (prompt, { agentType, schema }) => {
-    const pb_key = schema?.properties?.pb_key?.enum?.[0];
+    const pb_key = keyInPrompt(prompt);
     if (agentType === "pairingbuddy:runner") {
       const commands = commandsOf(prompt);
       if (commands[0].startsWith("stage stop")) return { pb_key, ...OK };

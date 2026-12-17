@@ -17,11 +17,6 @@ function missingArgument() {
   return null;
 }
 
-const pinnedKey = (schema, pbKey) => ({
-  ...schema,
-  properties: { ...schema.properties, pb_key: { ...schema.properties.pb_key, enum: [pbKey] } },
-});
-
 // The serialized task cannot end its block or start a line of its own.
 const taskBlock = () => ['<task>', JSON.stringify(args.task).replace(/</g, '\\u003c'), '</task>'];
 
@@ -58,7 +53,7 @@ async function runOnce(stage, commands, { tddPhase, item, round, spawn }) {
     ...commands.map((words) => pbCommand(`${words} --call ${pbKey}`)),
     '</commands>',
   ].join('\n');
-  const result = await spawn(prompt, { agentType: 'pairingbuddy:runner', label, schema: pinnedKey(RUNNER_SCHEMA, pbKey) });
+  const result = await spawn(prompt, { agentType: 'pairingbuddy:runner', label, schema: RUNNER_SCHEMA });
   return { pbKey, label, result };
 }
 

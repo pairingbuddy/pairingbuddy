@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { blockOf, runScript } from "./harness.mjs";
+import { blockOf, runScript, keyInPrompt } from "./harness.mjs";
 
 const PLUGIN_ROOT = "/plugins/pairingbuddy";
 const ARGS = { attempt: 2, pluginRoot: PLUGIN_ROOT, task: { description: "extract the parser" } };
@@ -19,9 +19,9 @@ const spawnedScopeOrLens = (calls) => calls.some(({ opts }) => ["pairingbuddy:sc
 // Scenario: refactor-scope-start-requires-green
 test("red-tests-stop-tests-red", async () => {
   // When the relayed test --full JSON has passed false, the stage stops with 'stage stop tests-red' and spawns no scope agent and no lens.
-  const agent = async (_prompt, { agentType, schema }) =>
+  const agent = async (prompt, { agentType, schema }) =>
     agentType === "pairingbuddy:runner"
-      ? { pb_key: schema.properties.pb_key.enum[0], cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, key: "full", passed: false, runs: [{ exitCode: 1 }] }) }
+      ? { pb_key: keyInPrompt(prompt), cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, key: "full", passed: false, runs: [{ exitCode: 1 }] }) }
       : {};
 
   const { calls, result } = await runScript(stagePath(), { args: ARGS, agent });
@@ -54,7 +54,7 @@ for (const [kind, [unusable, runs, stop]] of Object.entries(UNUSABLE_RELAYS)) {
     const agent = async (prompt, { agentType, schema }) => {
       if (agentType !== "pairingbuddy:runner") return {};
       if (blockOf(prompt, "commands").includes(" stage stop ")) return { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true }) };
-      return unusable(schema.properties.pb_key.enum[0]);
+      return unusable(keyInPrompt(prompt));
     };
 
     const { calls, result } = await runScript(stagePath(), { args: ARGS, agent });
@@ -69,8 +69,8 @@ for (const [kind, [unusable, runs, stop]] of Object.entries(UNUSABLE_RELAYS)) {
 test("green-spawns-scope-agent-once", async () => {
   // On green tests the stage spawns pairingbuddy:scope-refactoring exactly once with key code-refactor-scope.scope-refactoring.-.r1.a<attempt>, a schema pinned to that key, and a prompt carrying the paths block and the task as data.
   const scopeKey = `code-refactor-scope.scope-refactoring.-.r1.a${ARGS.attempt}`;
-  const agent = async (_prompt, { agentType, schema }) => {
-    const pb_key = schema.properties.pb_key.enum[0];
+  const agent = async (prompt, { agentType, schema }) => {
+    const pb_key = keyInPrompt(prompt);
     if (agentType === "pairingbuddy:runner") return { pb_key, ...GREEN_RELAY };
     if (agentType === "pairingbuddy:scope-refactoring") return { pb_key, ambiguity: "", code_issues: [], test_issues: [] };
     return { pb_key, findings: [] };
@@ -81,7 +81,7 @@ test("green-spawns-scope-agent-once", async () => {
   const scopeCalls = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:scope-refactoring");
   assert.equal(scopeCalls.length, 1, "exactly one scope agent call");
   const { prompt, opts } = scopeCalls[0];
-  assert.deepEqual(opts.schema.properties.pb_key.enum, [scopeKey], "the schema pins the key, attempt included");
+  assert.equal(keyInPrompt(prompt), scopeKey, "the prompt names the key, attempt included");
   assert.deepEqual(
     ["pb_key", "ambiguity", "code_issues", "test_issues"].filter((f) => !opts.schema.required.includes(f)),
     [],
@@ -103,8 +103,8 @@ test("green-spawns-scope-agent-once", async () => {
 test("one-scope-lens-no-refuters-no-fix", async () => {
   // Exactly one scope-serves-intent lens runs at sonnet on the scope agent's return with an empty corpus, with no refuters, no fix loop and no course checker; the lens row's brief is present in contracts/lenses.json.
   const scopeReturn = { ambiguity: "", code_issues: [{ id: "c1", description: "extract the parser" }], test_issues: [] };
-  const agent = async (_prompt, { agentType, schema }) => {
-    const pb_key = schema.properties.pb_key.enum[0];
+  const agent = async (prompt, { agentType, schema }) => {
+    const pb_key = keyInPrompt(prompt);
     if (agentType === "pairingbuddy:runner") return { pb_key, ...GREEN_RELAY };
     if (agentType === "pairingbuddy:scope-refactoring") return { pb_key, ...scopeReturn };
     if (agentType === "pairingbuddy:lens") return { pb_key, ambiguity: null, findings: [{ rule: "r", severity: "high", kind: "fix-here", claim: "c", where: "a.py" }] };
@@ -124,7 +124,7 @@ test("one-scope-lens-no-refuters-no-fix", async () => {
   const scopeCall = calls.find(({ opts: o }) => o.agentType === "pairingbuddy:scope-refactoring");
   assert.ok(scopeCall, "the scope agent was called");
   assert.ok(calls.indexOf(lensCalls[0]) > calls.indexOf(scopeCall), "the lens call comes after the scope agent call");
-  assert.deepEqual(JSON.parse(blockOf(prompt, "subject")), { pb_key: scopeCall.opts.schema.properties.pb_key.enum[0], ...scopeReturn }, "the subject block holds the scope agent's return as JSON data");
+  assert.deepEqual(JSON.parse(blockOf(prompt, "subject")), { pb_key: keyInPrompt(scopeCall.prompt), ...scopeReturn }, "the subject block holds the scope agent's return as JSON data");
   assert.equal(blockOf(prompt, "corpus"), "none", "the corpus block is none");
   assert.ok(lens, "contracts/lenses.json lists the scope-serves-intent lens in the refactor-scope row");
   const brief = lens.brief;
@@ -141,8 +141,8 @@ test("one-scope-lens-no-refuters-no-fix", async () => {
 
 test("stage-finish-runs-last", async () => {
   // After the lens round a runner runs 'stage finish' as the final step and the stage returns {started, review, result, pbKey, label, lensAttack, runner}.
-  const agent = async (_prompt, { agentType, schema }) => {
-    const pb_key = schema.properties.pb_key.enum[0];
+  const agent = async (prompt, { agentType, schema }) => {
+    const pb_key = keyInPrompt(prompt);
     if (agentType === "pairingbuddy:runner") return { pb_key, ...GREEN_RELAY };
     if (agentType === "pairingbuddy:scope-refactoring") return { pb_key, ambiguity: "", code_issues: [], test_issues: [] };
     return { pb_key, ambiguity: null, findings: [] };
@@ -159,8 +159,8 @@ test("stage-finish-runs-last", async () => {
   assert.ok(calls.indexOf(last) > calls.indexOf(lensCall), "the finishing runner comes after the lens call");
   const testRunner = calls.find(({ opts, prompt }) => opts.agentType === "pairingbuddy:runner" && blockOf(prompt, "commands") === pb("test --full"));
   assert.ok(testRunner, "a test --full runner call exists");
-  const finishKey = last.opts.schema.properties.pb_key.enum[0];
-  assert.notEqual(finishKey, testRunner.opts.schema.properties.pb_key.enum[0], "the finishing runner's key differs from the test runner's");
+  const finishKey = keyInPrompt(last.prompt);
+  assert.notEqual(finishKey, keyInPrompt(testRunner.prompt), "the finishing runner's key differs from the test runner's");
   assert.ok(last.prompt.includes(`pb_spent_output_tokens: ${spentAtFinish - spentAtStart}`), "the finish runner's spent line is output tokens spent since the stage started");
   assert.deepEqual(Object.keys(result).sort(), ["label", "lensAttack", "pbKey", "result", "review", "runner", "started"], "the stage returns exactly these fields");
   assert.equal(result.started, true, "started is true");
@@ -171,8 +171,8 @@ test("stage-finish-runs-last", async () => {
 test("green-after-a-lost-relay-keeps-runner-keys-unique", async () => {
   // When pb never answers the first test --full and the rerun is green, every runner pb_key across the run is distinct and the finishing runner's key is round 2.
   let relays = 0;
-  const agent = async (_prompt, { agentType, schema }) => {
-    const pb_key = schema.properties.pb_key.enum[0];
+  const agent = async (prompt, { agentType, schema }) => {
+    const pb_key = keyInPrompt(prompt);
     if (agentType === "pairingbuddy:runner") return relays++ === 0 ? null : { pb_key, ...GREEN_RELAY };
     if (agentType === "pairingbuddy:scope-refactoring") return { pb_key, ambiguity: "", code_issues: [], test_issues: [] };
     return { pb_key, ambiguity: null, findings: [] };
@@ -180,7 +180,7 @@ test("green-after-a-lost-relay-keeps-runner-keys-unique", async () => {
 
   const { calls } = await runScript(stagePath(), { args: ARGS, agent });
 
-  const runnerKeys = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:runner").map(({ opts }) => opts.schema.properties.pb_key.enum[0]);
+  const runnerKeys = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:runner").map(({ prompt }) => keyInPrompt(prompt));
   assert.equal(new Set(runnerKeys).size, runnerKeys.length, "all runner keys are distinct");
   assert.equal(runnerKeys.length, 3, "two suite runners and one finishing runner");
   assert.equal(runnerKeys[1], `code-refactor-scope.runner.run-again1.r1.a${ARGS.attempt}`, "the rerun has a key of its own");
@@ -190,8 +190,8 @@ test("green-after-a-lost-relay-keeps-runner-keys-unique", async () => {
 // Scenario: refactor-scope-agent-and-lens
 test("scope-agent-phase-is-announced", async () => {
   // The stage announces the scope-refactoring phase.
-  const agent = async (_prompt, { agentType, schema }) => {
-    const pb_key = schema.properties.pb_key.enum[0];
+  const agent = async (prompt, { agentType, schema }) => {
+    const pb_key = keyInPrompt(prompt);
     if (agentType === "pairingbuddy:runner") return { pb_key, ...GREEN_RELAY };
     if (agentType === "pairingbuddy:scope-refactoring") return { pb_key, ambiguity: "", code_issues: [], test_issues: [] };
     return { pb_key, ambiguity: null, findings: [] };

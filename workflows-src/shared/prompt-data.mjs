@@ -31,4 +31,8 @@ const SETTLED_ANSWERS_RULE = 'The human\'s answers are settled: a task line endi
 
 // Every agent a stage spawns goes through here, so each prompt opens with the tool rule and the path rule. They go first, so
 // a data block stays the prompt's last lines.
+// The call's key is in its prompt only ("Return pb_key exactly as: <key>"), never in its schema: the schema becomes the
+// agent's StructuredOutput tool, which opens the request ahead of the system prompt, so a key pinned there made every
+// agent's first request a full cache write (2026-12-17: 0 cache reads on the first turn of 225 agents). pb reads a return
+// by the key it asked for, so one filed under a miscopied key is a missing return, which every stage already handles.
 const pbAgent = (prompt, options) => agent(`${toolRuleFor(options?.agentType)}\n${PATH_RULE}\n\n${prompt}`, options);

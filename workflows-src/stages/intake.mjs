@@ -52,7 +52,7 @@ const prompt = [
   ...taskBlock(),
 ].join('\n');
 
-const result = await pbAgent(prompt, { agentType: `pairingbuddy:${role}`, label, schema: pinnedKey(RESULT_SCHEMA, pbKey) });
+const result = await pbAgent(prompt, { agentType: `pairingbuddy:${role}`, label, schema: RESULT_SCHEMA });
 
 const read = await snapshotOrStop(stage, ['snapshot'], { round: 1 });
 if (read.stopped) return read.stopped;

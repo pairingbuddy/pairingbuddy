@@ -55,7 +55,7 @@ const prompt = [
 // no draft stands there to overwrite. Only a drafter that returns nothing on every try leaves the lint with nothing.
 let result = null;
 for (let tries = 0; tries < MAX_TRIES && result === null; tries += 1) {
-  result = await pbAgent(prompt, { agentType: `pairingbuddy:${role}`, label, schema: pinnedKey(RESULT_SCHEMA, pbKey) });
+  result = await pbAgent(prompt, { agentType: `pairingbuddy:${role}`, label, schema: RESULT_SCHEMA });
 }
 
 const read = await snapshotOrStop(stage, ['snapshot'], { round: ROUND.snapshot });

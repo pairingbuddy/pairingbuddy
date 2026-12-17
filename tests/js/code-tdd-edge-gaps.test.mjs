@@ -7,7 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 
-import { blockOf, runScript } from "./harness.mjs";
+import { blockOf, keyInPrompt, runScript } from "./harness.mjs";
 
 const STAGE = fileURLToPath(new URL("../../workflows/code-tdd.js", import.meta.url));
 const PLUGIN_ROOT = "/plugins/pairingbuddy";
@@ -20,14 +20,14 @@ const GAPS = ".pairingbuddy/run/edge-gaps.json";
 
 const row = (id) => ({ test_id: id, test_case_id: id, scenario_id: "s", runner_id: "node", test_file: "tests/a.test.mjs", test_function: id });
 const commandsOf = (prompt) => blockOf(prompt, "commands").split("\n").map((line) => line.replace(`${PB} `, ""));
-const pbKeyOf = ({ opts }) => opts.schema.properties.pb_key.enum[0];
+const pbKeyOf = ({ prompt }) => keyInPrompt(prompt);
 const stepsOf = (calls) => calls.map((call) => (call.opts.agentType === RUNNER ? commandsOf(call.prompt).join(" && ") : `${call.opts.agentType.replace("pairingbuddy:", "")} ${pbKeyOf(call)}`));
 
 test("the build's finish that hands it edge gaps runs the placeholders step on them, then each new test's RED and GREEN, then finishes again", async () => {
   let finishes = 0;
   let placeholders = 0;
   const agent = async (prompt, opts) => {
-    const pb_key = pbKeyOf({ opts });
+    const pb_key = keyInPrompt(prompt);
     if (opts.agentType === RUNNER) {
       const [command] = commandsOf(prompt);
       if (command === "tdd state") return { pb_key, cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, scenarios: SCENARIOS_PATH, tests: null, red: [], green: [], covered: [] }) };

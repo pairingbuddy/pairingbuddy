@@ -9,7 +9,7 @@ import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 
-import { blockOf, runScript } from "./harness.mjs";
+import { blockOf, runScript, keyInPrompt } from "./harness.mjs";
 import { ROOT, STAGE_SCRIPT, agents, git, makeRepo, removeTempDirs, row } from "./real-cli-repo.mjs";
 import { GOOD, SAFETY_NET_SCRIPT, builtThenBroken, pb, stageArgs, startNamed } from "./built-then-broken.mjs";
 import { updateLedger } from "../../shared-node/ledger.mjs";
@@ -30,7 +30,7 @@ function withRunner(repo, act, runner) {
     if (opts.agentType !== "pairingbuddy:runner") return real(prompt, opts);
     const reply = runner(commandsOf(prompt));
     if (reply === undefined) return real(prompt, opts);
-    return { pb_key: opts.schema.properties.pb_key.enum[0], ...reply };
+    return { pb_key: keyInPrompt(prompt), ...reply };
   };
 }
 

@@ -6,7 +6,7 @@ import { after, test } from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 
-import { blockOf, runScript } from "./harness.mjs";
+import { blockOf, runScript, keyInPrompt } from "./harness.mjs";
 import { CLI, agents, makeRepo, removeTempDirs } from "./real-cli-repo.mjs";
 
 after(removeTempDirs);
@@ -34,7 +34,7 @@ function standIn(snapshotRelay, { back, suite } = {}) {
   let snapshots = 0;
   let suites = 0;
   return async (prompt, { agentType, schema }) => {
-    const pb_key = schema?.properties?.pb_key?.enum?.[0];
+    const pb_key = keyInPrompt(prompt);
     if (agentType === "pairingbuddy:runner") {
       const commands = commandsOf(prompt);
       if (suite && commands.length === 1 && commands[0] === "test --full") {
@@ -122,8 +122,8 @@ test("safety net: a suite cut off as a job, then run again, still sends a red ru
 test("real CLI: a call of two commands comes back as pb's two records, in order", async () => {
   const repo = makeRepo();
   const run = agents(repo, () => ({}));
-  const prompt = ["Return pb_key exactly as: k", "<commands>", `node ${CLI} tdd state --call code-tdd.runner.-.r1.a1`, `node ${CLI} snapshot --call code-tdd.runner.-.r1.a1`, "</commands>"].join("\n");
-  const relay = await run(prompt, { agentType: "pairingbuddy:runner", schema: { properties: { pb_key: { enum: ["code-tdd.runner.-.r1.a1"] } } } });
+  const prompt = ["Return pb_key exactly as: code-tdd.runner.-.r1.a1", "<commands>", `node ${CLI} tdd state --call code-tdd.runner.-.r1.a1`, `node ${CLI} snapshot --call code-tdd.runner.-.r1.a1`, "</commands>"].join("\n");
+  const relay = await run(prompt, { agentType: "pairingbuddy:runner", schema: { properties: { pb_key: { type: "string" } } } });
 
   assert.equal(relay.pb_ran, 2);
   assert.equal(relay.cli_exit_code, 0, relay.cli_output);

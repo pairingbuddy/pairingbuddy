@@ -123,7 +123,7 @@ async function spawnRole({ role, schema, instruction, paths, tddPhase = null, it
   const round = nextAgentRound(role, item);
   const pbKey = buildKey({ stage, role, item, round, attempt: args.attempt });
   const label = buildLabel({ stage, phase: tddPhase, role, item, round });
-  const result = await spawn(prompted(instruction, pbKey, shownPaths(paths), item, refusal), { agentType: `pairingbuddy:${role}`, label, schema: pinnedKey(schema, pbKey) });
+  const result = await spawn(prompted(instruction, pbKey, shownPaths(paths), item, refusal), { agentType: `pairingbuddy:${role}`, label, schema });
   return { pbKey, result };
 }
 
