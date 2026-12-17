@@ -9,6 +9,18 @@ function askHumanFindings(files) {
     .map(([path]) => ({ rule: "ask-human", path }));
 }
 
+const SOLO_ENV = "PAIRINGBUDDY_SOLO";
+const SOLO_ENV_ROOTS = ["skills/", "agents/", "tests/"];
+
+function soloEnvFindings(files) {
+  return Object.entries(files)
+    .filter(
+      ([path, text]) =>
+        SOLO_ENV_ROOTS.some((root) => path.startsWith(root)) && text.includes(SOLO_ENV),
+    )
+    .map(([path]) => ({ rule: "solo-env", path }));
+}
+
 export function scanRetired(files) {
-  return askHumanFindings(files);
+  return [...askHumanFindings(files), ...soloEnvFindings(files)];
 }
