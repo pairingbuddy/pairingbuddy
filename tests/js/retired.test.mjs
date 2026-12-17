@@ -203,8 +203,20 @@ test("bash and json fences in orchestrator skills and python in reference skills
   );
 });
 
-test("gh pr create planted in solo buddy is reported", () => {
-  assert.fail(NOT_IMPLEMENTED);
+test("gh pr create planted in solo buddy is reported", async () => {
+  const { scanRetired } = await import("../../shared-node/retired-rules.mjs");
+  const files = {
+    "scripts/solo-buddy.sh": 'claude "$@"\ngh pr create --fill\n',
+    "scripts/other.sh": "echo done\n",
+  };
+
+  const findings = scanRetired(files);
+
+  assert.deepEqual(
+    findings.filter((finding) => finding.rule === "solo-buddy-pr"),
+    [{ rule: "solo-buddy-pr", path: "scripts/solo-buddy.sh" }],
+    "gh pr create in the solo script is reported with its path",
+  );
 });
 
 test("gh pr create elsewhere is not this rule and solo buddy without it passes", () => {
