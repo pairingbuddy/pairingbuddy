@@ -184,8 +184,23 @@ test("python fence in an orchestrator skill is reported", async () => {
   );
 });
 
-test("bash and json fences in orchestrator skills and python in reference skills pass", () => {
-  assert.fail(NOT_IMPLEMENTED);
+test("bash and json fences in orchestrator skills and python in reference skills pass", async () => {
+  const { scanRetired } = await import("../../shared-node/retired-rules.mjs");
+  const files = {
+    "skills/coding/SKILL.md": "Run:\n\n```bash\npb status\n```\n\n```json\n{\"ok\": true}\n```\n",
+    "skills/planning/SKILL.md": "```bash\npb plan\n```\n",
+    "skills/designing-ux/SKILL.md": "```json\n{}\n```\n",
+    "skills/writing-tests/SKILL.md": "```python\ndef test_x():\n    assert True\n```\n",
+    "skills/writing-code/reference.md": "```python\nprint('example')\n```\n",
+  };
+
+  const findings = scanRetired(files);
+
+  assert.deepEqual(
+    findings.filter((finding) => finding.rule === "python-fence"),
+    [],
+    "bash and json fences in orchestrator skills and python fences in reference skills are not reported",
+  );
 });
 
 test("gh pr create planted in solo buddy is reported", () => {
