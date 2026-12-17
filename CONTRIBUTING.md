@@ -7,22 +7,16 @@
 git clone https://github.com/pairingbuddy/pairingbuddy.git
 cd pairingbuddy
 
-# Install dependencies
-uv sync --extra dev
+# Node 22 or later is the only toolchain: there is nothing to install
 
-# Run tests: the step tier, without the whole-run tests. Tests run side by side over the cores
-# (pytest-xdist, -n auto); add -n0 to run them in one process, e.g. to debug one test.
-uv run pytest
+# Run tests: the step tier, without the whole-run tests (node:test runs the files side by side)
+node --test tests/
 
 # Run the full suite, as task end and publish do: the slow tier too
-PB_SLOW=1 uv run pytest
+PB_SLOW=1 node --test tests/
 
 # Run mod tests (mod/*.test.tsx)
 claude plugin test .
-
-# Lint and format
-uv run ruff check .
-uv run ruff format .
 ```
 
 ### Test tiers
@@ -33,7 +27,7 @@ stage in `shared-node/step-recovery.mjs` (`tests/js/step-scenarios.test.mjs`).
 `tests/js_suite.py` lists the slow tier in `JS_SLOW_FILES`, and each one imports `tests/js/slow-tier.mjs` first. That module ends
 the file without `PB_SLOW=1`, under any runner. pb runs them where a task ends: `pb test --full`, the baseline, the mend
 runs and `pb publish` set each runner's `full_env` from `.pairingbuddy/test-config.json`, a local file. For this repo,
-give its `pytest` and `node` runners `"full_env": { "PB_SLOW": "1" }`. The suite pb runs at each step's commit leaves
+give its `node` runner `"full_env": { "PB_SLOW": "1" }`. The suite pb runs at each step's commit leaves
 `full_env` out, so it skips them. `tests/js/slow-tier-guard.test.mjs` fails if the step suite could ever stand where task
 end or publish look for the full one.
 
@@ -75,20 +69,20 @@ See [ARCHITECTURE.md](./ARCHITECTURE.md) for detailed architecture documentation
 2. Create agent file in `agents/<name>.md`
 3. Register in `.claude-plugin/plugin.json`
 4. Add schema if new input/output needed in `contracts/schemas/`
-5. Run tests: `uv run pytest tests/agents/ -v`
+5. Run tests: `node --test tests/agents/`
 
 ### Adding a Skill
 
 1. Add skill definition to `contracts/skill-config.yaml`
 2. Create `skills/<name>/SKILL.md`
 3. Add reference files if needed
-4. Run tests: `uv run pytest tests/skills/ -v`
+4. Run tests: `node --test tests/skills/`
 
 ### Modifying Schemas
 
 1. Update schema in `contracts/schemas/`
 2. Update inline schema in relevant agent markdown files
-3. Run `uv run pytest tests/agents/test_agent_schemas.py -v`
+3. Run `node --test tests/agents/agent-schemas.test.mjs`
 
 ## Release Process
 
@@ -198,13 +192,13 @@ Both tags carry the same `plugin.json` name, `pairingbuddy`, so skills, agents a
 1. On a clean checkout of the commit to tag, set `version` in `.claude-plugin/plugin.json` to `X.Y.Z-exp.N` and commit it. The version must change on each tag: Claude Code detects an update by it.
 2. Run the full suite:
    ```bash
-   uv run --extra dev pytest -q
+   PB_SLOW=1 node --test tests/
    claude plugin test .
    node scripts/build-workflows.mjs --check
    claude plugin validate .
    ```
    `claude plugin validate .` reports six known errors today, `pairingbuddy.<key> is not declared` from the mod's types contract. Until those are fixed, no other error may show.
-3. Run a smoke run from the repo root, in a separate shell (it spends money): `uv run python -m tests.smoke.s1`. It must end with a pass.
+3. Run a smoke run from the repo root, in a separate shell (it spends money): `node tests/smoke/s1.mjs`. It must end with a pass.
 4. Tag and push the tag (the human approves every public tag):
    ```bash
    git tag -a vX.Y.Z-exp.N -m "Experimental X.Y.Z-exp.N"
