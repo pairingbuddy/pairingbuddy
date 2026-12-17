@@ -53,8 +53,21 @@ test("solo env planted in a skill agent or tests file is reported", async () => 
   );
 });
 
-test("solo env in the solo script and hooks is allowed", () => {
-  assert.fail(NOT_IMPLEMENTED);
+test("solo env in the solo script and hooks is allowed", async () => {
+  const { scanRetired } = await import("../../shared-node/retired-rules.mjs");
+  const files = {
+    "scripts/solo-buddy.sh": 'export PAIRINGBUDDY_SOLO=1\nexec claude "$@"\n',
+    "hooks/session-start.sh": 'if [ -n "$PAIRINGBUDDY_SOLO" ]; then echo solo; fi\n',
+    "hooks/lib/solo.mjs": "export const solo = process.env.PAIRINGBUDDY_SOLO;\n",
+  };
+
+  const findings = scanRetired(files);
+
+  assert.deepEqual(
+    findings,
+    [],
+    "PAIRINGBUDDY_SOLO in the solo script and under hooks/ is allowed, so nothing is reported",
+  );
 });
 
 test("ask user question in an agent file is reported", () => {
