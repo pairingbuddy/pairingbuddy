@@ -292,8 +292,20 @@ test("file list without the commit changes agent produces no finding", async () 
   );
 });
 
-test("no verify planted in a cli file is reported", () => {
-  assert.fail(NOT_IMPLEMENTED);
+test("no verify planted in a cli file is reported", async () => {
+  const { scanRetired } = await import("../../shared-node/retired-rules.mjs");
+  const files = {
+    "cli/commit.mjs": 'run("git", ["commit", "--no-verify", "-m", message]);\n',
+    "cli/status.mjs": 'run("git", ["status"]);\n',
+  };
+
+  const findings = scanRetired(files);
+
+  assert.deepEqual(
+    findings.filter((finding) => finding.rule === "no-verify"),
+    [{ rule: "no-verify", path: "cli/commit.mjs" }],
+    "only the cli file that holds --no-verify is reported, with its path",
+  );
 });
 
 test("no gpg sign planted in a cli file is reported", () => {
