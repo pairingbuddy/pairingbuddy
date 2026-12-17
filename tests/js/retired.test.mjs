@@ -31,8 +31,26 @@ test("files without ask human produce no finding", async () => {
   assert.deepEqual(findings, [], "no file holds _ask_human, so nothing is reported");
 });
 
-test("solo env planted in a skill agent or tests file is reported", () => {
-  assert.fail(NOT_IMPLEMENTED);
+test("solo env planted in a skill agent or tests file is reported", async () => {
+  const { scanRetired } = await import("../../shared-node/retired-rules.mjs");
+  const files = {
+    "skills/coding/SKILL.md": "Check PAIRINGBUDDY_SOLO before asking.\n",
+    "agents/write-code.md": "If PAIRINGBUDDY_SOLO is set, skip the question.\n",
+    "tests/test_something.py": "os.environ['PAIRINGBUDDY_SOLO'] = '1'\n",
+    "skills/planning/SKILL.md": "Ask the human through pb.\n",
+  };
+
+  const findings = scanRetired(files);
+
+  assert.deepEqual(
+    findings,
+    [
+      { rule: "solo-env", path: "skills/coding/SKILL.md" },
+      { rule: "solo-env", path: "agents/write-code.md" },
+      { rule: "solo-env", path: "tests/test_something.py" },
+    ],
+    "each skill, agent and tests file that holds PAIRINGBUDDY_SOLO is reported with its path",
+  );
 });
 
 test("solo env in the solo script and hooks is allowed", () => {
