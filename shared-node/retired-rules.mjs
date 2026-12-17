@@ -117,8 +117,10 @@ function noVerifyFindings(files) {
   return findingsFor("no-verify", CLI_ROOTS, NO_VERIFY, files);
 }
 
+const NO_GPG_SIGN = "--no-gpg-sign";
+
 function noGpgSignFindings(files) {
-  return findingsFor("no-gpg-sign", CLI_ROOTS, "--no-gpg-sign", files);
+  return findingsFor("no-gpg-sign", CLI_ROOTS, NO_GPG_SIGN, files);
 }
 
 export function scanRetired(files) {
