@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { MAX_TRIES } from "../../shared-node/limits.mjs";
-import { blockOf, runScript } from "./harness.mjs";
+import { blockOf, runScript, keyInPrompt } from "./harness.mjs";
 
 // Control-flow tests for the built code-spike-unit stage. The agents are recording stand-ins, and a runner stand-in
 // answers by the command in its prompt, the way the runner relays the CLI. The bundle path is resolved lazily inside each
@@ -28,7 +28,7 @@ const UNIT_1 = {
 
 // What pb prints when the stage finishes.
 const STAGE_FINISH_REPLY = JSON.stringify({ ok: true, finished: true, stage: "code-spike-unit", attempt: 1 });
-const pbKeyOf = (opts) => opts.schema.properties.pb_key.enum[0];
+const pbKeyOf = (prompt) => keyInPrompt(prompt);
 // Every runner command must go through the plugin's pb CLI; the prefix is asserted, then stripped.
 const commandsOf = (prompt) =>
   blockOf(prompt, "commands")
@@ -38,14 +38,14 @@ const commandsOf = (prompt) =>
       return line.slice(PB.length + 1);
     });
 const stepsOf = (calls) =>
-  calls.map(({ prompt, opts }) => (opts.agentType === RUNNER ? `runner [${commandsOf(prompt).join(" && ")}]` : `${opts.agentType} ${pbKeyOf(opts)}`));
+  calls.map(({ prompt, opts }) => (opts.agentType === RUNNER ? `runner [${commandsOf(prompt).join(" && ")}]` : `${opts.agentType} ${pbKeyOf(prompt)}`));
 
 // A call pb has no record of: the runner ran nothing, or came back before pb answered.
 const NEVER_ANSWERED = { cli_exit_code: 0, cli_output: "" };
 
 function standIn(runnerOverride = () => undefined) {
   return async (prompt, opts) => {
-    const pb_key = pbKeyOf(opts);
+    const pb_key = pbKeyOf(prompt);
     if (opts.agentType === RUNNER) {
       const [command] = commandsOf(prompt);
       const override = runnerOverride(command);
@@ -98,7 +98,7 @@ test("stage-refused-checkpoint-retries-then-stops", async () => {
 
   const spawns = explorerSpawns(calls);
   assert.deepEqual(
-    spawns.map(({ opts }) => pbKeyOf(opts)),
+    spawns.map(({ prompt }) => pbKeyOf(prompt)),
     Array.from({ length: MAX_TRIES }, (_, i) => `code-spike-unit.explore-spike-unit.u1.r${i + 1}.a1`),
     "the explorer is spawned MAX_TRIES times at rounds r1..rN",
   );
@@ -124,7 +124,7 @@ test("stage-run-stopped-refusal-ends-without-a-stop-runner: pb: the run stopped"
 // Late safeguards on the stage's control flow.
 const unitKey = (round, attempt = 1) => `code-spike-unit.explore-spike-unit.u1.r${round}.a${attempt}`;
 const checkpointKeys = (calls) => runnerCommands(calls).filter(isCheckpoint).map((command) => command.split(" ").at(-1));
-const explorerKeys = (calls) => explorerSpawns(calls).map(({ opts }) => pbKeyOf(opts));
+const explorerKeys = (calls) => explorerSpawns(calls).map(({ prompt }) => pbKeyOf(prompt));
 const spikeStateCalls = (calls) => runnerCommands(calls).filter((command) => command === "spike state").length;
 const STATE_REPLY = { ok: true, taskType: "spike", spike: ".pairingbuddy/run/task/spike.json", units: ["u1", "u2"], explored: [], next: UNIT_1 };
 

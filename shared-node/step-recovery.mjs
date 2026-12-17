@@ -202,18 +202,30 @@ const TESTS_FAILED = /^pb: the tests failed, so nothing was committed/m;
 const HOOK_REFUSED = /^pb: the commit hook refused the fix, so nothing was committed/m;
 // pb refused what the fixer returned (an empty commit subject, say): the fixer's mistake too, rolled back and retried.
 const RETURN_REFUSED = /^pb: the fix's return was refused, so nothing was committed/m;
+// pb refused the fix as new behaviour with no failing test first (edge-behaviour.mjs) and kept it as an edge gap: the build
+// writes it as a new test case, so no retry of the fix may write it.
+const NEW_BEHAVIOUR_REFUSED = /^pb: the fix adds new behaviour with no failing test first/m;
 
 // A code fix's checkpoint: relay-lost (pb never answered, so pb sets the fix aside from its own ledger), red, hook-refused,
-// return-refused, unjudged (any other refusal, with why), kept unchecked (pb committed nothing: a no-change fix that says
-// why), or null when pb committed it and the course checker judges it.
+// return-refused, handed-to-build (new behaviour, which the build writes as a new test case), unjudged (any other refusal,
+// with why), kept unchecked (pb committed nothing: a no-change fix that says why, with handedToBuild when its return named
+// behaviour for the build), or null when pb committed it and the course checker judges it.
 export function fixCheckpointOutcome(relay) {
   if (!pbAnswered(relay)) return { outcome: 'relay-lost' };
   if (relay.cli_exit_code !== 0 && TESTS_FAILED.test(relay.cli_output ?? '')) return { outcome: 'red' };
   if (relay.cli_exit_code !== 0 && HOOK_REFUSED.test(relay.cli_output ?? '')) return { outcome: 'hook-refused' };
   if (relay.cli_exit_code !== 0 && RETURN_REFUSED.test(relay.cli_output ?? '')) return { outcome: 'return-refused' };
+  if (relay.cli_exit_code !== 0 && NEW_BEHAVIOUR_REFUSED.test(relay.cli_output ?? '')) return { outcome: 'handed-to-build' };
   if (relay.cli_exit_code !== 0) return { outcome: 'unjudged', why: `pb refused the fix's checkpoint: ${refusalWords(relay)}` };
-  if (pbDoc(relay)?.committed === false) return { outcome: 'kept', checked: false };
+  const handed = handedToBuildOf(relay);
+  if (pbDoc(relay)?.committed === false) return { outcome: 'kept', checked: false, ...(handed > 0 ? { handedToBuild: handed } : {}) };
   return null;
+}
+
+// How many behaviours pb handed to the build for a fix it committed: each the fix named in new_behaviour.
+export function handedToBuildOf(relay) {
+  const handed = pbDoc(relay)?.handedToBuild;
+  return Number.isInteger(handed) && handed > 0 ? handed : 0;
 }
 
 // pb's word that a rollback has nothing to undo: the tree is already where the rollback would leave it.

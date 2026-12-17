@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { rawBlockOf } from "./harness.mjs";
+import { rawBlockOf, keyInPrompt } from "./harness.mjs";
 import { copyDirs } from "./cli-repo-fixture.mjs";
 import { readLedger, writeLedger } from "../../shared-node/ledger.mjs";
 
@@ -267,7 +267,7 @@ async function runPb(repo, prompt, env, pbKey, runnerSays = (output) => output) 
 // runnerSays, when given, is what the runner makes of pb's words before it returns them: the hook replaces them all the same.
 export function agents(repo, act, env = undefined, { runnerSays } = {}) {
   return async (prompt, opts) => {
-    const pbKey = opts.schema.properties.pb_key.enum[0];
+    const pbKey = keyInPrompt(prompt);
     if (opts.agentType === "pairingbuddy:runner") return runPb(repo, prompt, env ?? gitEnv(), pbKey, runnerSays);
     const content = act(opts.agentType.replace("pairingbuddy:", ""), pbKey, prompt);
     if (content === null) return null;

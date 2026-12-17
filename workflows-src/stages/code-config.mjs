@@ -34,7 +34,7 @@ for (let round = 1; round <= MAX_TRIES; round += 1) {
   phase('apply-config-change');
   const pbKey = buildKey({ stage, role, item: null, round, attempt: args.attempt });
   const label = buildLabel({ stage, phase: null, role, item: null, round });
-  const result = await pbAgent(promptOf(pbKey, refusal), { agentType: 'pairingbuddy:apply-config-change', label, schema: pinnedKey(RESULT_SCHEMA, pbKey) });
+  const result = await pbAgent(promptOf(pbKey, refusal), { agentType: 'pairingbuddy:apply-config-change', label, schema: RESULT_SCHEMA });
   const runner = await runCommands(stage, [`checkpoint --step config --from ${pbKey}`, 'stage finish'], { round });
   last = { started: true, pbKey, label, result, runner };
   const relay = runner.result;

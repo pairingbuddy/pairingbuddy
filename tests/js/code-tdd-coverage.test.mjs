@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { blockOf, runScript } from "./harness.mjs";
+import { blockOf, runScript, keyInPrompt } from "./harness.mjs";
 import { readLabel } from "../../shared-node/labels.mjs";
 
 // Task 49: the coverage loop of the built code-tdd stage, for new_feature and bug_fix. After the cycles
@@ -31,7 +31,7 @@ const row = (test_id) => ({ test_id, test_case_id: "c", scenario_id: "s", runner
 const gap = { scenario_id: "s", test_case_id: "c2", description: "no test for a zero discount" };
 const commandsOf = ({ prompt }) => blockOf(prompt, "commands").split("\n").map((line) => line.replace(`${PB} `, ""));
 const isRunner = ({ opts }) => opts.agentType === RUNNER;
-const pbKeyOf = ({ opts }) => opts.schema.properties.pb_key.enum[0];
+const pbKeyOf = ({ prompt }) => keyInPrompt(prompt);
 const callsOf = (calls, agentType) => calls.filter(({ opts }) => opts.agentType === agentType);
 
 const accepted = { cli_exit_code: 0, cli_output: "{\"ok\":true}" };
@@ -43,7 +43,7 @@ function standIn({ rows = [[row("t1")]], gaps = [[]], state = {}, worker = () =>
   let placeholders = 0;
   let rounds = 0;
   return async (prompt, opts) => {
-    const pb_key = opts.schema.properties.pb_key.enum[0];
+    const pb_key = keyInPrompt(prompt);
     if (opts.agentType === RUNNER) {
       const commands = commandsOf({ prompt });
       const [command] = commands;
@@ -146,15 +146,13 @@ test("code-tdd-loop-labels-and-keys-follow-the-contract", async () => {
   assert.equal(new Set(keys).size, keys.length, keys.join("\n"));
 });
 
-test("code-tdd-the-coverage-schema-is-the-contract-with-the-key-pinned", async () => {
+test("code-tdd-the-coverage-schema-is-the-contract-with-the-key-in-the-prompt", async () => {
   const { calls } = await runStage();
   const contract = JSON.parse(readFileSync(new URL("../../contracts/schemas/verify-test-coverage-result.schema.json", import.meta.url), "utf8"));
   const [call] = callsOf(calls, COVERAGE);
 
   const { schema } = call.opts;
-  assert.deepEqual(schema.properties.pb_key.enum, [pbKeyOf(call)]);
-  const { enum: _pinned, ...pbKey } = schema.properties.pb_key;
-  assert.deepEqual({ ...schema, properties: { ...schema.properties, pb_key: pbKey } }, contract);
+  assert.deepEqual(schema, contract);
 });
 
 test("code-tdd-a-coverage-check-that-returns-nothing-is-spawned-again-then-stops", async () => {
