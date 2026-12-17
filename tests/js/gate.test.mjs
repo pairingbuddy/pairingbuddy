@@ -267,7 +267,7 @@ test("validateStages refuses a contract whose new-path list is missing or holds 
   assert.deepEqual(validateStages(loadStages(ROOT)), []);
 });
 
-test("an invalid stage contract leaves an Agent call allowed with no run state", () =>
+test("an invalid stage contract still denies an Agent call with no run state", () =>
   withPlugin({ contract: { nope: true } }, (plugin) =>
     withRepo({ ledger: null }, async (repo) => {
       assertDenied(await runGate(agentCall(repo.dir, "pairingbuddy:runner"), { pluginRoot: plugin }), MESSAGES.noRunAgent("runner"));

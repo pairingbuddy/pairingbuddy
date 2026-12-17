@@ -176,15 +176,15 @@ async function denyStageWithNoRun(toolInput, cwd) {
   }
 }
 
-// Here a failure allows, because the old path's agents go through this too.
+// Every pairingbuddy: agent is denied, so a failure to load the module denies too.
 async function denyAgentWithNoRun(toolInput) {
   if (!toolInput.subagent_type?.startsWith?.(PLUGIN_PREFIX)) return;
   try {
     const { agentDenial } = await import("../shared-node/stage-calls.mjs");
     const reason = agentDenial(toolInput);
     if (reason !== null) decide("deny", reason);
-  } catch {
-    // Allowed: see above.
+  } catch (e) {
+    decide("deny", `Gate error with no run open: cannot tell whether ${toolInput.subagent_type} may be called, so the call is denied: ${e?.message ?? e}`);
   }
 }
 
