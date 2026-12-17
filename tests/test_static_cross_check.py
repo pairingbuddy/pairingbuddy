@@ -57,17 +57,18 @@ def lens_agent_references(lenses):
     return names
 
 
-def script_agent_references(script_texts, non_agent_names):
+def script_agent_references(script_texts, skill_names):
     """Agent names the script texts reference, as a set.
 
-    A reference is `pairingbuddy:<name>` or a `role: '<name>'` literal; names in
-    `non_agent_names` (skills, stage names) and the fix role are left out.
+    A reference is `pairingbuddy:<name>` or a `role: '<name>'` literal; skill
+    names and the fix role are left out. Stage node names are not left out: a
+    script that references an agent named like a stage is still checked.
     """
     names = set()
     for text in script_texts:
         names.update(PREFIXED_REFERENCE.findall(text))
         names.update(ROLE_REFERENCE.findall(text))
-    return names - set(non_agent_names) - NON_AGENT_ROLES
+    return names - set(skill_names) - NON_AGENT_ROLES
 
 
 def missing_agents(references, registry):
@@ -89,45 +90,53 @@ def _script_texts():
     return [path.read_text() for path in sources]
 
 
-STAGES = _read_json("contracts/stages.json")
-LENSES = _read_json("contracts/lenses.json")
-
-NON_AGENT_NAMES = SKILL_PREFIXED_NAMES | stage_node_names(STAGES)
-
-REFERENCES = {
-    "stages.json": stage_agent_references(STAGES),
-    "lenses.json": lens_agent_references(LENSES),
-    "scripts": script_agent_references(_script_texts(), NON_AGENT_NAMES),
-}
-
-REGISTRIES = {
-    "agent-config.yaml": set(
-        yaml.safe_load((ROOT / "contracts" / "agent-config.yaml").read_text())["agents"]
-    ),
-    "agents/<name>.md": {path.stem for path in (ROOT / "agents").glob("*.md")},
-    "plugin.json": {
-        Path(entry).stem for entry in _read_json(".claude-plugin/plugin.json")["agents"]
-    },
-}
+REFERENCE_SOURCES = ("stages.json", "lenses.json", "scripts")
+REGISTRY_NAMES = ("agent-config.yaml", "agents/<name>.md", "plugin.json")
 
 
-@pytest.mark.parametrize("registry_name", REGISTRIES)
-@pytest.mark.parametrize("source", REFERENCES)
-def test_every_referenced_agent_exists_in_registry(source, registry_name):
-    missing = missing_agents(REFERENCES[source], REGISTRIES[registry_name])
+@pytest.fixture(scope="module")
+def stages():
+    return _read_json("contracts/stages.json")
+
+
+@pytest.fixture(scope="module")
+def references(stages):
+    return {
+        "stages.json": stage_agent_references(stages),
+        "lenses.json": lens_agent_references(_read_json("contracts/lenses.json")),
+        "scripts": script_agent_references(_script_texts(), SKILL_PREFIXED_NAMES),
+    }
+
+
+@pytest.fixture(scope="module")
+def registries():
+    config = yaml.safe_load((ROOT / "contracts" / "agent-config.yaml").read_text())
+    return {
+        "agent-config.yaml": set(config["agents"]),
+        "agents/<name>.md": {path.stem for path in (ROOT / "agents").glob("*.md")},
+        "plugin.json": {
+            Path(entry).stem for entry in _read_json(".claude-plugin/plugin.json")["agents"]
+        },
+    }
+
+
+@pytest.mark.parametrize("registry_name", REGISTRY_NAMES)
+@pytest.mark.parametrize("source", REFERENCE_SOURCES)
+def test_every_referenced_agent_exists_in_registry(source, registry_name, references, registries):
+    missing = missing_agents(references[source], registries[registry_name])
 
     assert missing == [], f"{source} references agents missing from {registry_name}"
 
 
-@pytest.mark.parametrize("source", REFERENCES)
-def test_each_source_references_at_least_one_agent(source):
-    assert REFERENCES[source], f"no agent reference found in {source}"
+@pytest.mark.parametrize("source", REFERENCE_SOURCES)
+def test_each_source_references_at_least_one_agent(source, references):
+    assert references[source], f"no agent reference found in {source}"
 
 
 @pytest.mark.parametrize("script_dir, suffix", [(STAGE_SCRIPT_DIR, ".mjs"), (BUNDLE_DIR, ".js")])
-def test_every_stage_node_has_a_workflow_script(script_dir, suffix):
+def test_every_stage_node_has_a_workflow_script(script_dir, suffix, stages):
     missing = sorted(
-        name for name in stage_node_names(STAGES) if not (script_dir / f"{name}{suffix}").exists()
+        name for name in stage_node_names(stages) if not (script_dir / f"{name}{suffix}").exists()
     )
 
     assert missing == [], f"stage nodes without a script in {script_dir.name}"
@@ -163,3 +172,11 @@ def test_missing_agent_in_script_is_reported():
     references = script_agent_references([text], {"code"})
 
     assert missing_agents(references, {"lens"}) == ["ghost-agent", "ghost-role"]
+
+
+def test_script_agent_named_like_a_stage_is_reported():
+    text = "agent: 'pairingbuddy:stage-named-ghost'"
+
+    references = script_agent_references([text], {"code"})
+
+    assert missing_agents(references, {"lens"}) == ["stage-named-ghost"]
