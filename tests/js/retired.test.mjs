@@ -379,8 +379,20 @@ test("the same git flags in a test file or doc are ignored", async () => {
   );
 });
 
-test("tracker term in a cli file is reported with its path", () => {
-  assert.fail(NOT_IMPLEMENTED);
+test("tracker term in a cli file is reported with its path", async () => {
+  const { scanRetired } = await import("../../shared-node/retired-rules.mjs");
+  const files = {
+    "cli/ticket.mjs": 'const KEY = /^JIRA-\\d+$/;\nconsole.log("Open the Jira board");\n',
+    "cli/status.mjs": 'console.log("status ok");\n',
+  };
+
+  const findings = scanRetired(files);
+
+  assert.deepEqual(
+    findings.filter((finding) => finding.rule === "tracker-term"),
+    [{ rule: "tracker-term", path: "cli/ticket.mjs" }],
+    "only the cli file that holds a tracker term is reported, with its path",
+  );
 });
 
 test("tracker term in hooks workflows and a new skill is reported", () => {
