@@ -45,9 +45,21 @@ function humanReviewHeadingFindings(files) {
   );
 }
 
+const SOLO_MODE_HEADING = /^#+ .*Solo Mode/m;
+
+function soloModeHeadingFindings(files) {
+  return findingsWhere(
+    "solo-mode-heading",
+    HUMAN_REVIEW_HEADING_ROOTS,
+    (text) => SOLO_MODE_HEADING.test(text),
+    files,
+  );
+}
+
 export function scanRetired(files) {
   return [
     ...humanReviewHeadingFindings(files),
+    ...soloModeHeadingFindings(files),
     ...askHumanFindings(files),
     ...soloEnvFindings(files),
     ...askUserQuestionFindings(files),
