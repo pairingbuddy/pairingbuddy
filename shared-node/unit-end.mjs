@@ -7,7 +7,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { CONFLICT_TASKS, PARK, baselineBehind, conflictRoute, mendStep, mendsInRun, takesBaseFirst } from "./auto-route.mjs";
+import { CONFLICT_TASKS, PARK, SUITE_MENDS, baselineBehind, conflictRoute, conflictTaskMayOpen, mendStep, mendsInRun, suiteMendMayOpen, takesBaseFirst } from "./auto-route.mjs";
 import { remainingFiles } from "./checkpoint.mjs";
 import { conflictPublishHold, publishVoidReason } from "./gates.mjs";
 import { declaredGenerators, isGeneratedOf } from "./generated-files.mjs";
@@ -233,6 +233,17 @@ export function freshSuiteMendTask(title, failed) {
   return mendTask(found[2], Number(found[1]), failed);
 }
 
+// The red-suite Mend tasks the unit has done, one after another (tasks: { title, checked }).
+export const suiteMendsDone = (tasks) => (tasks ?? []).filter(({ title, checked }) => checked && SUITE_MEND_TITLE.test(String(title ?? ""))).length;
+
+// Whether the full suite still fails at HEAD after the unit's cap of red-suite Mend tasks: then no Mend is added, and the
+// unit is the human's decision.
+export function suiteMendsSpent(root, unit, runSuite) {
+  const head = gitOr(root, ["rev-parse", "HEAD"]);
+  if (head === null || failedSuiteNeedingTask(unit, runSuite, head) === null) return false;
+  return !suiteMendMayOpen(suiteMendsDone(tasksForConflicts(root, unit)));
+}
+
 // The merge whose conflicts need a task now: the first still marked with no open task for it and fewer than
 // CONFLICT_TASKS tasks tried, or null. `titles` are the unit's task titles; `ticked` says whether one is done.
 export const conflictNeedingTask = (root, unit, tasks) => mergeNeedingTask(conflictsLeft(root, unit), tasks);
@@ -242,14 +253,14 @@ export function mergeNeedingTask(merges, tasks) {
   for (const merge of merges) {
     const mine = tasks.filter(({ title }) => title.endsWith(conflictSuffix(merge)));
     if (mine.some(({ checked }) => !checked)) return null;
-    if (mine.length < CONFLICT_TASKS) return merge;
+    if (conflictTaskMayOpen(mine.length)) return merge;
   }
   return null;
 }
 
 // Conflicts still marked after CONFLICT_TASKS tasks tried them: the human's to resolve.
 export function conflictsPastTasks(root, unit, tasks, { ref = null } = {}) {
-  return conflictsLeft(root, unit, { ref }).filter((merge) => tasks.filter(({ title, checked }) => checked && title.endsWith(conflictSuffix(merge))).length >= CONFLICT_TASKS);
+  return conflictsLeft(root, unit, { ref }).filter((merge) => !conflictTaskMayOpen(tasks.filter(({ title, checked }) => checked && title.endsWith(conflictSuffix(merge))).length));
 }
 
 // The tracked files that hold a conflict marker, whatever left it; [] when none does or git cannot tell.
@@ -448,6 +459,7 @@ export function unitEndRoute(root, ledger) {
   const suite = head === null ? null : suiteAtHead(unit, ledger.tests?.full, head);
   if (suite !== null && suite.passed !== true) {
     const failing = failingOf(suite);
+    if (planNext !== null && suiteMendsSpent(root, unit, ledger.tests?.full)) return `The full suite still fails at HEAD ${short(head)} after ${SUITE_MENDS} Mend tasks, pb's cap, so pb adds no further Mend: ${failingText(failing)}. Run ${pbCommand("unit park")}: it sets the unit aside with nothing pushed, and the human answers it from /pb-questions. Then run ${pbCommand("status --action")} and go on.`;
     if (planNext !== null) return `The full suite failed at HEAD ${short(head)}: ${failingText(failing)}. Run ${planNext}: it adds a task to the unit that makes the suite pass, ends this publish run and names that task; open its run as it says.`;
     if (onlyTimedOut(failing)) {
       return `The full suite at HEAD ${short(head)} did not finish: ${failingText(failing)}. A test that hangs on the code is the usual cause: find and mend it, then run ${pbCommand("test --full")}. Only if the suite passes when given longer, propose a higher limit with ${higherLimitCommand(failing[0])}, show the human the line it gives them to apply, and once they have, run ${pbCommand("test --full")}, then ${pbCommand("status --action")} again.`;

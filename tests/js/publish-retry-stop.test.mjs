@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { FAKE_PR_URL } from "./gh-shim-fixture.mjs";
 import { pbCommand } from "../../shared-node/verbs.mjs";
 import { REFUSED, git, unitFile } from "./publish-fixture.mjs";
+import { pb } from "./cli-repo-fixture.mjs";
 import { installPrePushHook, ledgerFile, PLAN, planFile, publishRun, publishUnit, remoteRef, statusAction, withPlan } from "./publishable-unit-fixture.mjs";
 
 // Task 111: a failed publish retries once, then stops. A stop pushes nothing,
@@ -43,6 +44,22 @@ test("second-publish-failure-stops", () => {
   assert.match(action, /The run has stopped/, `the action reports the stop: ${action}`);
   assert.equal(third.code, REFUSED, `a third pb publish is refused, stdout ${third.stdout}`);
   assert.deepEqual(gh.prCreates(), [], "no third attempt reaches gh pr create");
+});
+
+test("a publish past its cap tries nothing even once its stop is cleared: the run stops again for the human", () => {
+  const unit = publishRun();
+  publishUnit(unit, { GH_SHIM_FAIL: "pr create" });
+  publishUnit(unit, { GH_SHIM_FAIL: "pr create" });
+  const cleared = pb(unit.repo, "stage", "fail");
+  assert.equal(cleared.code, 0, cleared.stderr);
+  assert.equal(readLedger(unit.repo).stop, null);
+  assert.doesNotMatch(statusAction(unit.repo), /once more as the retry/);
+
+  const { gh, result: third } = publishUnit(unit);
+
+  assert.equal(third.code, REFUSED, `a publish past its cap is refused, stdout ${third.stdout}`);
+  assert.deepEqual(gh.prCreates(), [], "no attempt past the cap reaches gh pr create");
+  assert.equal(readLedger(unit.repo).stop?.code, "attempt-cap", "the run stops again, so the unit is set aside for the human");
 });
 
 test("retry-success-continues", () => {

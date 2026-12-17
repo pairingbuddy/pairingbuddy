@@ -1,7 +1,7 @@
 // What the pane, the band and /pb-questions show of the parked units that wait on the human, and the choices the human has
 // for each. Pure, with no node: imports, so the mod can load it. The CLI's pb human parked records each choice.
 import { ASK_LIMITS, bounded, composeAsk, goOnHelps, lineChoices, stopEvidence, withoutRecommended } from "./ask-evidence.mjs";
-import { AUTO_CLEARS, AUTO_RETRIES, retryLater, retryOnNewBuild } from "./auto-route.mjs";
+import { AUTO_RETRIES, STAGE_TRIES, retryLater, retryOnNewBuild } from "./auto-route.mjs";
 import { currentCommentWording } from "./pr-comment.mjs";
 import { parkedPaths } from "./parked-paths.mjs";
 import { unitOfBranch } from "./plan-text.mjs";
@@ -146,7 +146,7 @@ function stopAsk(base, entry, stop, { build }) {
 // the human's guidance; pb took it up again on its own already when its build changed.
 function heldAsk(base, entry) {
   const why = oneLine(entry.failure ?? entry.why ?? "pb set it aside");
-  const tried = joined(`pb ran the step again up to ${AUTO_CLEARS} times before it set the unit aside`, retriesText(entry));
+  const tried = joined(`pb ran the stage up to ${STAGE_TRIES} times before it set the unit aside`, retriesText(entry));
   const typed = { label: "Type what should change", typed: true, does: "pb takes the unit up again with your words as its guidance", recommended: true, why: "the same step on the same pb did not move, so only your guidance can change it" };
   const asked = composeAsk({ lead: `pb set "${base.unit}" aside.`, evidence: { failed: [why], where: [], excerpt: "", tried }, choices: [typed] });
   return { ...asked, typed: { word: typedWord(null), does: typed.does } };

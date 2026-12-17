@@ -3,8 +3,11 @@
 // denied, leaves its stage marked started with no run, and every reader takes it for starting until the 120-second lease
 // runs out: the Stop hook stays silent and a question gets through. Here the start is freed at once (pb stage release does
 // the same), so pb status --action names the start again. A denied pb step is also handed back to the session as one it
-// may retry (the PermissionDenied retry field), since pb named it and nothing else moves the run on. Never fails the call.
-import { readFileSync } from "node:fs";
+// may retry (the PermissionDenied retry field), since pb named it and nothing else moves the run on, at most
+// PERMISSION_RETRIES times for the same call in a session (shared-node/auto-route.mjs): a call the classifier keeps denying
+// is left denied, never retried for ever. Never fails the call.
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -26,10 +29,25 @@ async function freeStart(payload) {
     isStageUnstarted(ledger) && ledger.stage.name === stage && ledger.stage.startedAt !== null ? { ...ledger, stage: { ...ledger.stage, startedAt: null } } : ledger);
 }
 
+// Counts one more retry of this call in this session, and says whether it may go. A count that cannot be kept lets none go.
+async function retryMayGo(payload) {
+  const { permissionRetryMayGo } = await import("../shared-node/auto-route.mjs");
+  try {
+    const path = join(tmpdir(), `pairingbuddy-permission-retries-${encodeURIComponent(String(payload.session_id))}.json`);
+    const counts = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {};
+    const call = JSON.stringify([payload.tool_name, payload.tool_input?.name ?? payload.tool_input?.command ?? ""]);
+    const used = Number.isInteger(counts[call]) ? counts[call] : 0;
+    writeFileSync(path, JSON.stringify({ ...counts, [call]: used + 1 }));
+    return permissionRetryMayGo(used);
+  } catch {
+    return false;
+  }
+}
+
 try {
   const payload = JSON.parse(readFileSync(0, "utf8"));
   if (isStageCall(payload)) await freeStart(payload);
-  if (payload.hook_event_name === "PermissionDenied" && (isStageCall(payload) || isPbCommand(payload))) {
+  if (payload.hook_event_name === "PermissionDenied" && (isStageCall(payload) || isPbCommand(payload)) && (await retryMayGo(payload))) {
     process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "PermissionDenied", retry: true } }));
   }
 } catch {

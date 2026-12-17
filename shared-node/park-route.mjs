@@ -17,7 +17,8 @@ import { parsePlan, planStep, stepPastHuman } from "./plan.mjs";
 import { dependencyChainOf } from "./stack.mjs";
 import { isStageActive } from "./stages.mjs";
 import { unitPlanTasks } from "./next-unit.mjs";
-import { CONFLICT_TASKS, baseTakeInMoves, conflictsPastTasks, tasksForConflicts } from "./unit-end.mjs";
+import { CONFLICT_TASKS, baseTakeInMoves, conflictsPastTasks, suiteMendsSpent, tasksForConflicts } from "./unit-end.mjs";
+import { SUITE_MENDS } from "./auto-route.mjs";
 import { pbCommand } from "./verbs.mjs";
 
 const jsonOr = (path, fallback) => {
@@ -94,7 +95,9 @@ export function parkingFacts(root, ledger, forced = null) {
   const waited = waitedAsIs?.kind === "publish" && baseTakeInMoves(root) ? { busy: true } : waitedAsIs;
   // Conflicts a base merge left marked, still there after the tasks that tried them, are the human's decision.
   const unresolved = waited !== null && waited.busy !== true && unitFile !== null && conflictsPastTasks(root, unitFile, tasksForConflicts(root, unitFile)).length > 0;
-  const wait = unresolved ? { kind: "decision", why: `its base merge left conflicts marked that ${CONFLICT_TASKS} tasks could not resolve` } : waited;
+  // So is a full suite still red at HEAD after the cap of Mend tasks.
+  const redPastMends = !unresolved && waited !== null && waited.busy !== true && unitFile !== null && suiteMendsSpent(root, unitFile, ledger?.tests?.full);
+  const wait = unresolved ? { kind: "decision", why: `its base merge left conflicts marked that ${CONFLICT_TASKS} tasks could not resolve` } : redPastMends ? { kind: "decision", why: `its full suite still fails at HEAD after ${SUITE_MENDS} Mend tasks` } : waited;
   // A decision on a unit whose last task ended green, with nothing after it, holds up none of its dependants.
   const green = wait?.kind === "decision" && unitFile !== null && greenAtLastTask(root, unitFile, ledger);
   const active = wait === null ? null : { unit: unitFile?.unit ?? null, kind: wait.kind, busy: wait.busy === true, waiting: wait.why !== undefined, why: wait.why, approved: wait.approved === true, green };

@@ -5,7 +5,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { AUTO_CLEARS, autoDecide, holdFrom } from "../../shared-node/auto-route.mjs";
+import { STAGE_TRIES, autoDecide, holdFrom } from "../../shared-node/auto-route.mjs";
 import { afterSwitch, holdFacts, movableNow, releasedBySwitch, stillHeld } from "../../shared-node/movable.mjs";
 
 const LINE = { verb: "test", message: "type ! pb human accept", lines: ["!pb human accept"] };
@@ -78,7 +78,7 @@ function parksAgainAfterSwitch(state) {
   const hold = holdFrom(holdFacts(after));
   // park-route.mjs parkingFacts: conflicts past their tasks are a decision whatever the run holds.
   if (after.entry.held === true || after.conflictsLeft === true) return true;
-  return hold !== null && autoDecide({ hold, clears: AUTO_CLEARS, park: "park" }).do !== "retry";
+  return hold !== null && autoDecide({ hold, clears: STAGE_TRIES, park: "park" }).do !== "retry";
 }
 
 const STOPS = [null, { code: "step-failed", reason: "step-failed" }, { code: "tests-not-built", reason: "tests-not-built" }, { code: "human-stopped", reason: "human-stopped" }];

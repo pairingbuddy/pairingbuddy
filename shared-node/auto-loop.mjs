@@ -95,11 +95,12 @@ export function noteTold(root, action, source = "stop") {
   }
 }
 
-// The loop hold while the marker shows a loop on the state as it is now, else null.
+// The loop hold while the marker shows a loop on the state as it is now, else null: a cycle and a chain with no commit are
+// judged whatever state the marker noted last (shared-node/auto-route.mjs loopWhy).
 export function loopHold(root) {
   try {
     const marker = readMarker(root);
-    return loopHoldFrom(marker, stateFingerprint(root));
+    return loopHoldFrom(marker, stateFingerprint(root), gitOut(root, ["rev-parse", "HEAD"]).trim());
   } catch {
     return null;
   }

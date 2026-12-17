@@ -143,6 +143,23 @@ test("a suite Mend still to do that names an earlier HEAD is written for the HEA
   assert.match(plan, /tests\/x\.mjs::breaks/, "the task names what fails now");
 });
 
+test("a full suite still red after the cap of Mend tasks gets no further Mend: the unit is set aside for the human", async () => {
+  const { SUITE_MENDS } = await import("../../shared-node/auto-route.mjs");
+  const { repo } = idlePublishRun();
+  for (let k = 1; k <= SUITE_MENDS; k += 1) addTask(repo, `- [x] **Mend ${k} in Export: the full suite fails at HEAD ${String(k).repeat(7)}**`);
+  changeUnit(repo, { rebaseSuite: failedAt(headOf(repo.dir)) });
+
+  const action = statusAction(repo);
+  assert.doesNotMatch(action, /plan next/, action);
+  assert.match(action, /unit park/, action);
+  pb(repo, "plan", "next", PLAN_PATH);
+
+  assert.ok(!readFileSync(planFile(repo), "utf8").includes(`Mend ${SUITE_MENDS + 1} in`), "no Mend past the cap is added");
+  const parked = pb(repo, "unit", "park");
+  assert.equal(parked.code, 0, parked.stderr);
+  assert.equal(JSON.parse(parked.stdout).kind, "decision");
+});
+
 // A runner that hung on broken code after a base merge ran 23 minutes (2026-12-16): a suite stopped at its limit is a red
 // suite like any, and the task that mends it names the runner, its limit, and the way to raise it if it only needs longer.
 test("a full suite stopped at its runner's limit is routed like any red suite: a task names the runner and its limit", () => {
