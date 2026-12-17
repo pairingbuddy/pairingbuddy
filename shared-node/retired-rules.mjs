@@ -123,17 +123,18 @@ function noGpgSignFindings(files) {
   return findingsFor("no-gpg-sign", CLI_ROOTS, NO_GPG_SIGN, files);
 }
 
-// The bare flag anywhere in a cli file: it does not yet tell a git invocation
-// from another command's --force, so the rule is only as narrow as the flag.
+// The bare flag in a cli file, except cli/pb.mjs: it does not yet tell a git
+// invocation from another command's --force, so the rule is only as narrow as
+// the flag. pb human adopt takes its own --force in cli/pb.mjs, not a git flag,
+// so that file is not scanned (a git --force added there goes unreported).
 const FORCE_FLAG = "--force";
-
-// pb human adopt takes its own --force, in cli/pb.mjs: not a git flag.
 const ADOPT_FORCE_FILE = "cli/pb.mjs";
 
 function gitForceFindings(files) {
-  return findingsFor("git-force", CLI_ROOTS, FORCE_FLAG, files).filter(
-    (finding) => finding.path !== ADOPT_FORCE_FILE,
+  const scanned = Object.fromEntries(
+    Object.entries(files).filter(([path]) => path !== ADOPT_FORCE_FILE),
   );
+  return findingsFor("git-force", CLI_ROOTS, FORCE_FLAG, scanned);
 }
 
 export function scanRetired(files) {
