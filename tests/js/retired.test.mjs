@@ -103,8 +103,24 @@ test("ask user question outside agents is not reported by this rule", async () =
   );
 });
 
-test("human review heading in an agent or skill is reported", () => {
-  assert.fail(NOT_IMPLEMENTED);
+test("human review heading in an agent or skill is reported", async () => {
+  const { scanRetired } = await import("../../shared-node/retired-rules.mjs");
+  const files = {
+    "skills/coding/SKILL.md": "### Step 3: Human Review\n\nShow the diff.\n",
+    "agents/write-code.md": "## Human Review\n\nWait for the human.\n",
+    "skills/planning/SKILL.md": "## Review\n\nReturn findings.\n",
+  };
+
+  const findings = scanRetired(files);
+
+  assert.deepEqual(
+    findings.filter((finding) => finding.rule === "human-review-heading"),
+    [
+      { rule: "human-review-heading", path: "skills/coding/SKILL.md" },
+      { rule: "human-review-heading", path: "agents/write-code.md" },
+    ],
+    "each agent and skill with a Human Review heading is reported with its path",
+  );
 });
 
 test("solo mode heading in an agent or skill is reported", () => {
