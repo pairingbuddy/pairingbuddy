@@ -13,6 +13,7 @@ import { join } from "node:path";
 
 import { readLedger, writeLedger } from "../../shared-node/ledger.mjs";
 import { entryFacts } from "../../shared-node/parked.mjs";
+import { parkedWait } from "../../shared-node/parked-view.mjs";
 import { baseLedger } from "./ledger-fixture.mjs";
 import { makeRepo, pb } from "./cli-repo-fixture.mjs";
 
@@ -66,6 +67,24 @@ test("pb status --action settles every parked run on a config changed through pb
   assert.equal(ledgerOf(repo.dir, "004-t8c").needsHuman, null);
   assert.equal(existsSync(join(parkedRun(repo.dir, "005-t9a"), "human-wait.json")), false);
   assert.match(JSON.parse(said.stdout).action, /unit switch 00[45]/);
+});
+
+// Live, 2026-12-17: a G:type question parked before the rule that answers it existed stayed the human's. At the next task
+// boundary pb answers it in the parked copy, so it waits on nobody.
+test("pb status --action answers a parked G:type question the current rules settle, and the unit waits on nobody", () => {
+  const repo = repoWithParked(written(BEFORE));
+  const id = "006-t9b";
+  const typeAsk = { seq: 3, gate: "G:type", reason: "the classifier does not report certain", question: { question: "Is that the right type?", options: [{ label: "approve" }] } };
+  mkdirSync(join(parkedRun(repo.dir, id), "task"), { recursive: true });
+  writeLedger(join(parkedRun(repo.dir, id), "task", "ledger.json"), { ...baseLedger({ task: "Task 9: Fix the export\n\nType: bug_fix" }), stages: [{ name: "intake", status: "done" }], stage: { name: "intake", status: "done", runId: "r1", attempt: 1 }, taskType: "refactoring", needsHuman: typeAsk });
+  writeFileSync(join(repo.dir, ".pairingbuddy", "parked", id, "parked.json"), JSON.stringify({ unit: "T9b", plan: null, branch: "feat/t9b", kind: "decision", why: "it waits for the human at G:type", id, place: 6 }));
+
+  pb(repo, "status", "--action", "--json");
+
+  const ledger = ledgerOf(repo.dir, id);
+  assert.equal(ledger.needsHuman, null);
+  assert.equal(ledger.taskType, "bug_fix");
+  assert.equal(parkedWait(entryOf(repo.dir, id), ledger), null);
 });
 
 test("a hand edit still holds: nothing re-pins and the asks stand", () => {
