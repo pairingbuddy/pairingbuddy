@@ -1,40 +1,40 @@
-"""Markdown parsing utilities using tree-sitter."""
+"""Markdown parsing utilities: a small ATX heading scanner."""
 
-import tree_sitter_markdown as tsmd
-from tree_sitter import Language, Parser
+import re
 
-_parser = Parser(Language(tsmd.language()))
+_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+_HEADING = re.compile(r"^ {0,3}(#{1,6})(?:[ \t]+(.*?))?[ \t]*$")
+_CLOSING_HASHES = re.compile(r"(?:^|[ \t]+)#+$")
 
 
 def extract_headings(content: str) -> list[dict]:
-    """Extract all headings from markdown content in document order.
+    """Extract all ATX headings from markdown content in document order.
+
+    Headings inside fenced code blocks are skipped.
 
     Returns:
         List of dicts with 'level' (int), 'text' (str), and 'line' (int) keys.
         Example: [{'level': 2, 'text': 'Workflow Rules', 'line': 5}, ...]
     """
-    tree = _parser.parse(content.encode())
     headings = []
+    fence = None  # (char, length) of the open fence
 
-    def visit(node):
-        if node.type == "atx_heading":
-            level = None
-            text = None
-            for child in node.children:
-                if child.type.startswith("atx_h") and child.type.endswith("_marker"):
-                    level = len(child.text)  # count the # characters
-                elif child.type == "inline":
-                    text = child.text.decode().strip()
-            if level and text:
-                headings.append(
-                    {
-                        "level": level,
-                        "text": text,
-                        "line": node.start_point[0] + 1,  # 1-indexed line number
-                    }
-                )
-        for child in node.children:
-            visit(child)
+    for number, line in enumerate(content.splitlines(), start=1):
+        fence_match = _FENCE.match(line)
+        if fence_match:
+            marker = fence_match.group(1)
+            if fence is None:
+                fence = (marker[0], len(marker))
+            elif marker[0] == fence[0] and len(marker) >= fence[1]:
+                fence = None
+            continue
+        if fence is not None:
+            continue
 
-    visit(tree.root_node)
+        heading_match = _HEADING.match(line)
+        if not heading_match:
+            continue
+        text = _CLOSING_HASHES.sub("", heading_match.group(2) or "").strip()
+        if text:
+            headings.append({"level": len(heading_match.group(1)), "text": text, "line": number})
     return headings
