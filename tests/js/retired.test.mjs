@@ -207,7 +207,7 @@ test("gh pr create planted in solo buddy is reported", async () => {
   const { scanRetired } = await import("../../shared-node/retired-rules.mjs");
   const files = {
     "scripts/solo-buddy.sh": 'claude "$@"\ngh pr create --fill\n',
-    "scripts/other.sh": "echo done\n",
+    "scripts/other.sh": "gh pr create --fill\n",
   };
 
   const findings = scanRetired(files);
