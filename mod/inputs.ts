@@ -1,5 +1,6 @@
 import type { AgentSpawnInput, EngineInterface } from 'claude-code'
-import { isStandingScenarios, isStandingTests, newestKeyAmong, scenarioRows } from '../shared-node/standing-scenarios.mjs'
+import { testListOf } from '../shared-node/test-list.mjs'
+import { isStandingScenarios, isStandingTests, newestKeyAmong, scenarioRows, scenarioTree } from '../shared-node/standing-scenarios.mjs'
 import { withPermissionAsk } from '../shared-node/permission-wait.mjs'
 import { standingGateOff, withGateOff } from '../shared-node/gate-off.mjs'
 import { ownerProbePid, withStranded } from '../shared-node/stranded.mjs'
@@ -8,6 +9,7 @@ import { withCrash } from '../shared-node/crash.mjs'
 import { UNIT_STALL_FILE, standingUnitStall, withStall } from '../shared-node/stall.mjs'
 import { readLabel } from '../shared-node/labels.mjs'
 import { boxesUnder, humanTasksLeft } from '../shared-node/plan-text.mjs'
+import { gitDirFrom, mainCheckoutFrom } from '../shared-node/plan-home.mjs'
 import { parsePlan } from '../shared-node/plan.mjs'
 import { openQuestions } from '../shared-node/questions.mjs'
 import { questionCounts } from '../shared-node/needs-you.mjs'
@@ -70,7 +72,7 @@ export type OpenUnit = { unit?: string; plan?: string; tracer?: string; tasks: {
 // asked: every question the unit was ever given, answered or not, with the text of those kept in full, for the quiet notice.
 export type Unit = { key: string; taskStages: string[]; prUrl?: string; humanLeft?: string[]; open?: OpenUnit; questions?: number; likelySettled?: number; asked?: { count: number; texts: string[] } }
 // What the pane keeps of the unit's last code run (shared-node/end-state.mjs codeRunOf), so the end state outlives its ledger.
-export type CodeRun = { runId?: string; task?: string; taskEndPassed: boolean; testsPassing: number; perTest?: Record<string, { green?: { passed: boolean }; covered?: { done: boolean } }>; safetyNet: { attempt?: number; startedAt?: string } | null; rollbacks: unknown[] }
+export type CodeRun = { runId?: string; task?: string; taskEndPassed: boolean; testsPassing: number; perTest?: Record<string, { green?: { passed: boolean }; covered?: { done: boolean } }>; renamed?: Record<string, unknown>; cut?: { id: string }[]; safetyNet: { attempt?: number; startedAt?: string } | null; rollbacks: unknown[] }
 // What the last pb publish printed: the url it opened, or the result when it opened none; codeRunId ties it to the code run it
 // published, and unitKey to the unit that was open, for a publish whose code run the pane did not know.
 // heldComment: the text of a comment pb publish held back, not posted, because nobody saw it at the gate.
@@ -108,23 +110,6 @@ async function readJson($: EngineInterface, relative: string): Promise<unknown> 
 function listedTests(file: unknown): string[] {
   const { tests } = (file ?? {}) as { tests?: { test_id?: unknown }[] }
   return (Array.isArray(tests) ? tests : []).map(test => test?.test_id).filter((id): id is string => typeof id === 'string' && id !== '')
-}
-
-// The tests seen so far: a test enters ledger.tests.perTest when its RED starts, so these are not the planned total.
-function seenTests(ledger: Ledger): string[] {
-  const perTest = (ledger as { tests?: { perTest?: unknown } } | undefined)?.tests?.perTest
-  return perTest && typeof perTest === 'object' ? Object.keys(perTest) : []
-}
-
-// The tests the human cut: off the list whatever the test list still says, so no total counts them.
-function cutTests(ledger: Ledger): string[] {
-  const cut = (ledger as { tests?: { cut?: unknown } } | undefined)?.tests?.cut
-  return Array.isArray(cut) ? cut.map(entry => (entry as { id?: unknown })?.id).filter((id): id is string => typeof id === 'string') : []
-}
-
-// tests.json's order, as the test list, once it lists every test the ledger has seen; otherwise undefined.
-function plannedTests(planned: string[], seen: string[]): string[] | undefined {
-  return planned.length > 0 && seen.every(id => planned.includes(id)) ? planned : undefined
 }
 
 // The clock may be absent or fail; glance then shows the elapsed time as unknown.
@@ -182,9 +167,39 @@ async function pbBuildOf($: EngineInterface): Promise<string | null> {
   return build
 }
 
-async function readText($: EngineInterface, relative: string): Promise<string | null> {
+// The main checkout of the session's checkout (shared-node/plan-home.mjs): itself, or, in a linked worktree, the one its
+// .git file and the common dir lead to. Null when that does not read. Never throws.
+async function mainCheckout($: EngineInterface, root: string): Promise<string | null> {
+  let dotGit: string
   try {
-    return await $.fs.read(`${await $.session.root()}/${relative}`)
+    dotGit = await $.fs.read(`${root}/.git`)
+  } catch {
+    return null
+  }
+  const gitDir = gitDirFrom({ root, dotGit })
+  if (gitDir === null) return null
+  let commondir: string | null = null
+  try {
+    commondir = await $.fs.read(`${gitDir}/commondir`)
+  } catch {
+    commondir = null
+  }
+  return mainCheckoutFrom({ root, dotGit, commondir })
+}
+
+// A plan's text (path relative to a checkout): the session checkout's own copy, else the main checkout's, since a linked
+// worktree has no copy of a plan git ignores (.pairingbuddy/plans/<id>/). Null when neither reads. Never throws.
+export async function readPlanText($: EngineInterface, path: string): Promise<string | null> {
+  const root = await $.session.root()
+  try {
+    return await $.fs.read(`${root}/${path}`)
+  } catch {
+    // Not here: the main checkout's, below.
+  }
+  const main = await mainCheckout($, root)
+  if (main === null || main === root) return null
+  try {
+    return await $.fs.read(`${main}/${path}`)
   } catch {
     return null
   }
@@ -208,7 +223,7 @@ export async function readParked($: EngineInterface): Promise<ParkedWait[]> {
   }))).filter((entry): entry is Record<string, unknown> & { id: string } => entry !== null)
   // A unit opened from its pull request has no plan of its own: the plan another unit or the open one names is the one.
   const plan = [...entries.map(entry => entry.plan), ((await readJson($, UNIT)) as { plan?: unknown } | undefined)?.plan].find(inRepoPath)
-  const planText = plan === undefined ? null : await readText($, plan)
+  const planText = plan === undefined ? null : await readPlanText($, plan)
   const build = entries.some(entry => entry.kind === 'decision' && typeof entry.pbBuild === 'string') ? await pbBuildOf($) : null
   const waits = await Promise.all(entries.map(async entry => {
     const ledger = await readJson($, `${PARKED_DIR}/${entry.id}/.pairingbuddy/run/task/ledger.json`)
@@ -352,14 +367,11 @@ function withConfigWaits(ledger: Ledger, file: unknown): Ledger {
   return ledger && waiting.length > 0 ? { ...ledger, configWaits: waiting } : ledger
 }
 
+// The test list as pb runs it (shared-node/test-list.mjs): renames and splits applied, cut tests off. Whole when it holds
+// every seen test; otherwise the seen tests alone, with no invented total.
 function inputsOf({ ledger, testsFile, now, spawns }: { ledger: Ledger; testsFile: unknown; now: number | undefined; spawns: Spawn[] }): Inputs {
-  const cut = cutTests(ledger)
-  const listed = listedTests(testsFile).filter(id => !cut.includes(id))
-  const seen = seenTests(ledger)
-  if (seen.length === 0) return { ledger, spawns, tests: listed, testsComplete: true, now }
-  // A test list that holds every seen test is the whole planned list; otherwise the seen tests alone, with no invented total.
-  const planned = plannedTests(listed, seen)
-  return planned ? { ledger, spawns, tests: planned, testsComplete: true, now } : { ledger, spawns, tests: seen, testsComplete: false, now }
+  const { tests, complete } = testListOf(listedTests(testsFile), (ledger as { tests?: object } | undefined)?.tests)
+  return { ledger, spawns, tests, testsComplete: complete, now }
 }
 
 // The open unit from run/unit.json, or null when none is open or the file does not read; its last task's steps, each once.
@@ -398,13 +410,10 @@ const inRepo = (path: unknown): path is string => typeof path === 'string' && pa
 async function withHumanLeft($: EngineInterface, unit: Unit | null, file: unknown): Promise<Unit | null> {
   const { plan, unit: name } = (file ?? {}) as { plan?: unknown; unit?: unknown }
   if (!unit || !inRepo(plan) || typeof name !== 'string' || name === '') return unit
-  try {
-    const text = await $.fs.read(`${await $.session.root()}/${plan}`)
-    const left = humanTasksLeft(boxesUnder(text, name))
-    return left.length > 0 ? { ...unit, humanLeft: left } : unit
-  } catch {
-    return unit
-  }
+  const text = await readPlanText($, plan)
+  if (text === null) return unit
+  const left = humanTasksLeft(boxesUnder(text, name))
+  return left.length > 0 ? { ...unit, humanLeft: left } : unit
 }
 
 // The paths run/changed.json lists ({ path, status } entries), or null when it is absent or does not read.
@@ -429,12 +438,8 @@ async function planPathOf($: EngineInterface, ledger: Ledger | null, unitFile: u
 // The plan MD at `path`, parsed, or null when there is no path or the file is missing, empty or unreadable. Never throws.
 async function readPlan($: EngineInterface, path: string | null): Promise<PlanRead | null> {
   if (path === null) return null
-  try {
-    const text = await $.fs.read(`${await $.session.root()}/${path}`)
-    return text.trim() === '' ? null : parsePlan(text)
-  } catch {
-    return null
-  }
+  const text = await readPlanText($, path)
+  return text === null || text.trim() === '' ? null : parsePlan(text)
 }
 
 export type Polled = { parked?: ParkedWait[]; planQuestions?: unknown[]; unfinished?: Unfinished; ledger: Ledger | null; tests: string[]; testsComplete: boolean; now: number | null; unit: Unit | null; changed: string[] | null; plan?: PlanRead | null; planPath?: string | null; since?: string | null; codeRun?: CodeRun | null; prUrl?: string | null; task?: TaskFacts | null; earlierAgents?: number; earlier?: EarlierSpend | null }
@@ -471,18 +476,12 @@ export function fromPolled(polled: PolledState, spawns: Spawn[], calls: Call[] =
 
 export type ScenarioRow = { description: string; tests: string[] }
 
-// The scenarios that stand, by the rule pb gate eval reads them with for the scenarios question, or undefined when they do not read.
-async function readScenarios($: EngineInterface, ledger: Ledger): Promise<ScenarioRow[] | undefined> {
-  const artifact = (await readStandingReturn($, ledger, isStandingScenarios)) as { scenarios?: unknown } | undefined
-  return artifact ? scenarioRows(artifact.scenarios) : undefined
-}
-
 // Where pb keeps each ended run (keepRun in shared-node/unit-files.mjs): reports/runs/<runId>/ with its ledger, its returns
 // and kept.json, which names its unit, when it ended and the pull request a publish opened.
 const KEPT_RUNS = '.pairingbuddy/reports/runs'
 
 // A kept run as the report reads it: its returns stand in for the session's calls, so a review outlives the session.
-export type KeptRun = { ledger: Ledger; unit: string | null; endedAt?: string; prUrl?: string; calls: Call[]; scenarios?: ScenarioRow[] }
+export type KeptRun = { ledger: Ledger; unit: string | null; endedAt?: string; prUrl?: string; calls: Call[]; scenarios?: ScenarioRow[]; scenarioTree?: ScenarioNode[]; testRows?: TestRow[] }
 
 // One kept run, or null when its ledger does not read. A return whose pb_key is not its file's name is left out.
 async function readKeptRun($: EngineInterface, dir: string): Promise<KeptRun | null> {
@@ -497,9 +496,13 @@ async function readKeptRun($: EngineInterface, dir: string): Promise<KeptRun | n
   const returns = await Promise.all(names.filter(name => name.endsWith('.json') && !name.startsWith('.')).map(async name => ({ key: name.slice(0, -'.json'.length), input: await readJson($, `${dir}/artifacts/${name}`) as Record<string, unknown> | undefined })))
   const calls = returns.filter(({ key, input }) => input?.pb_key === key).map(({ input }) => ({ input: input as Record<string, unknown> }))
   const scenariosKey = newestKeyAmong(names, isStandingScenarios(ledger))
-  const scenarios = scenariosKey === null ? undefined : scenarioRows(calls.find(call => call.input.pb_key === scenariosKey)?.input.scenarios)
+  const raw = scenariosKey === null ? undefined : calls.find(call => call.input.pb_key === scenariosKey)?.input.scenarios
+  const scenarios = scenariosKey === null ? undefined : scenarioRows(raw)
+  const tree = scenariosKey === null ? undefined : scenarioTree(raw)
+  const testsKey = newestKeyAmong(names, isStandingTests(ledger))
+  const rows = testsKey === null ? undefined : testRowsOf(calls.find(call => call.input.pb_key === testsKey)?.input)
   const text = (value: unknown) => (typeof value === 'string' && value !== '' ? value : undefined)
-  return { ledger, unit: text(kept?.unit) ?? null, endedAt: text(kept?.endedAt), prUrl: text(kept?.prUrl), calls, scenarios }
+  return { ledger, unit: text(kept?.unit) ?? null, endedAt: text(kept?.endedAt), prUrl: text(kept?.prUrl), calls, scenarios, ...(tree ? { scenarioTree: tree } : {}), ...(rows ? { testRows: rows } : {}) }
 }
 
 // Every run pb kept, in no order. Never throws: a folder that does not list is no runs, and a run that does not read is left out.
@@ -522,8 +525,27 @@ export async function readKeptRuns($: EngineInterface, cache?: Map<string, KeptR
   }
 }
 
-// What the report lists in full where a gate question folds: the standing scenarios and every changed file. Never throws.
-export async function readReportLists($: EngineInterface, ledger: Ledger): Promise<{ scenarios?: ScenarioRow[]; changed: string[] | null }> {
-  const [scenarios, changedFile] = await Promise.all([readScenarios($, ledger), readJson($, CHANGED)])
-  return { scenarios, changed: changedOf(changedFile) }
+// What the report lists in full where a gate question folds: the standing scenarios and every changed file. With them, the
+// scenarios with their ids and the placeholders' test rows, which tie each test to its test case, so the report and the task
+// page group the tests under their scenarios. Never throws.
+export async function readReportLists($: EngineInterface, ledger: Ledger): Promise<{ scenarios?: ScenarioRow[]; scenarioTree?: ScenarioNode[]; testRows?: TestRow[]; changed: string[] | null }> {
+  const [artifact, testsFile, changedFile] = await Promise.all([readStandingReturn($, ledger, isStandingScenarios), readStandingReturn($, ledger, isStandingTests), readJson($, CHANGED)])
+  const raw = (artifact as { scenarios?: unknown } | undefined)?.scenarios
+  const scenarios = artifact ? scenarioRows(raw) : undefined
+  const tree = artifact ? scenarioTree(raw) : undefined
+  const rows = testRowsOf(testsFile)
+  return { scenarios, ...(tree ? { scenarioTree: tree } : {}), ...(rows ? { testRows: rows } : {}), changed: changedOf(changedFile) }
+}
+
+// A test row as the task page and the report read it: the test and the test case and scenario it is for.
+export type TestRow = { test_id: string; test_case_id?: string; scenario_id?: string }
+export type ScenarioNode = { id: string; description: string; cases: { id: string; description: string }[] }
+
+// The test rows a test list holds, or undefined when it holds none.
+function testRowsOf(file: unknown): TestRow[] | undefined {
+  const { tests } = (file ?? {}) as { tests?: unknown }
+  if (!Array.isArray(tests)) return undefined
+  const text = (value: unknown) => (typeof value === 'string' && value !== '' ? value : undefined)
+  const rows = tests.map(row => row as Record<string, unknown>).filter(row => text(row?.test_id)).map(row => ({ test_id: row.test_id as string, ...(text(row.test_case_id) ? { test_case_id: row.test_case_id as string } : {}), ...(text(row.scenario_id) ? { scenario_id: row.scenario_id as string } : {}) }))
+  return rows.length > 0 ? rows : undefined
 }

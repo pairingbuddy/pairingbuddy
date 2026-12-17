@@ -27,7 +27,7 @@ test('tests-the-row-hides-are-counted-so-far-while-the-total-is-unknown', HEAVY,
 
   const row = testsRow(await paneLines($))
 
-  expect(row.at(-1), `the two hidden tests are counted, and "so far" says more may come: ${JSON.stringify(row)}`).toBe(`${' '.repeat(LABEL_WIDTH)}+2 more so far`)
+  expect(row.at(-1), `the two hidden tests are counted, and "so far" says more may come: ${JSON.stringify(row)}`).toBe(`${' '.repeat(LABEL_WIDTH)}+2 more so far · /pb-task shows all`)
 })
 
 const ARTIFACTS = '.pairingbuddy/run/task/artifacts'
@@ -71,8 +71,8 @@ for (const columns of WIDTHS) {
 
     expect(tooWide(lines, columns), `every line fits ${columns} columns`).toEqual([])
     expect(tests.length, `TESTS is at most 5 lines: ${JSON.stringify(tests)}`).toBeLessThanOrEqual(5)
-    expect(tests[0], 'the done tests fold into the count of the total').toBe('TESTS    10 of 40 done')
-    expect(tests.at(-1), 'the waiting tests past the shown ones are counted').toBe(`${' '.repeat(LABEL_WIDTH)}+27 more`)
+    expect(tests[0], 'the done tests fold into the count of the total').toBe('TESTS    10 of 40 done · 30 to go')
+    expect(tests.at(-1), 'the waiting tests past the shown ones are counted, with the page that shows them all as it fits').toMatch(new RegExp(`^ {${LABEL_WIDTH}}\\+27 more( · /pb-task( shows all)?)?$`))
     // A test line stays one line: a long name is cut at a word and marked by …; the report's SCENARIOS holds it whole.
     // Only a finding's title, too long for the room, is cut, at a word and marked by …; what happens to it stays whole.
     expect(lines.filter(line => line.includes('…')).every(line => /^ +left as is · \S.*\S…$/.test(line)), `only finding titles are cut with an ellipsis: ${JSON.stringify(lines)}`).toBe(true)
@@ -98,9 +98,9 @@ for (const columns of WIDTHS) {
     expect(review.at(-1), 'the other five findings are counted').toBe(`${' '.repeat(LABEL_WIDTH)}  + 5 more`)
     // TESTS is settled: how many pass of the total, then the list, folded to five lines.
     const tests = testsRow(lines)
-    expect(tests[0], `TESTS leads with the settled count: ${JSON.stringify(tests)}`).toBe('TESTS    ✓ 40 of 40 passing')
+    expect(tests[0], `TESTS leads with the settled count: ${JSON.stringify(tests)}`).toBe('TESTS    ✓ 40 of 40 pass')
     expect(tests.slice(1, -1).map(line => line.trim().slice(0, 2)), 'then the first three tests').toEqual(['✓ ', '✓ ', '✓ '])
-    expect(tests.at(-1), 'then how many more').toBe(`${' '.repeat(LABEL_WIDTH)}+37 more`)
+    expect(tests.at(-1), 'then how many more, with the page that shows them all as it fits').toMatch(new RegExp(`^ {${LABEL_WIDTH}}\\+37 more( · /pb-task( shows all)?)?$`))
     // BUILT, GOAL and PR cut at a word, never mid-word with an ellipsis.
     for (const name of ['BUILT', 'GOAL', 'PR']) {
       for (const line of rowLinesOf(lines, name)) expect(line.includes('…'), `${name} is cut at a word: ${line}`).toBe(false)

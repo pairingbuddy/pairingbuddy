@@ -103,6 +103,23 @@ function keepRun(served: Map<string, string>, runId: string, ledger: Record<stri
   served.set(`${ROOT}/.pairingbuddy/reports/runs/${runId}/kept.json`, JSON.stringify(kept))
 }
 
+// Planned at the repo root, run in a linked worktree: the plan is in the main checkout's .pairingbuddy/plans/<id>/, which
+// git ignores, so the worktree has no copy. The pane reads it from the main checkout, found through the common dir.
+test('in a linked worktree, the tree is the plan its unit names, read from the main checkout', HEAVY, async ($, on) => {
+  const { rig } = setupPlanReplay(on, PAY_AND_RECEIPT)
+  const storePlan = '.pairingbuddy/plans/shop/plan.md'
+  rig.served.delete(PLAN_FILE)
+  rig.served.set(LEDGER_PATH, JSON.stringify(PUBLISHING))
+  rig.served.set(UNIT_JSON, JSON.stringify({ ...PAY_RECORD, plan: storePlan, planId: 'shop' }))
+  rig.served.set(`${ROOT}/.git`, 'gitdir: /work/main/.git/worktrees/project\n')
+  rig.served.set('/work/main/.git/worktrees/project/commondir', '../..\n')
+  rig.served.set(`/work/main/${storePlan}`, PAY_AND_RECEIPT)
+  await start($)
+  await rig.clock.advance(POLL_MS * 2)
+
+  expect(planRows(await paneLines($))[0], 'the plan the unit names, from the main checkout').toBe('PLAN     Tracer 1: Checkout')
+})
+
 test('with no run going and no unit open, the tree is the plan the kept runs name, the last one first', HEAVY, async ($, on) => {
   const { rig } = setupPlanReplay(on, BOTH_PUBLISHED)
   rig.served.delete(LEDGER_PATH)

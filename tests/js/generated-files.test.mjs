@@ -59,6 +59,13 @@ describe("mergeSplit", () => {
     assert.deepEqual(split, { generated: ["workflows/a.js", "workflows/b.js"], mend: ["contracts/stages.json"] });
   });
 
+  // Live, 2026-12-17: each base merge into PR 159 left 20 to 28 files for its Mend, most of them files no commit of the
+  // unit's own ever changed (an earlier merge's resolution was all that differed). Those take the base's side by rule.
+  test("a conflicted file no commit of the unit's own changed takes the base's side: only the unit's own files go to the Mend", () => {
+    const split = mergeSplit({ conflicted: ["src/unit.mjs", "src/base-only.mjs", "workflows/a.js", "CHANGELOG.md"], resolved: ["CHANGELOG.md"], isGenerated, unitFiles: ["src/unit.mjs", "workflows/a.js"] });
+    assert.deepEqual(split, { generated: ["workflows/a.js"], baseSide: ["src/base-only.mjs"], mend: ["src/unit.mjs"] });
+  });
+
   test("only generated files conflicting: no Mend at all", () => {
     assert.deepEqual(mergeSplit({ conflicted: ["workflows/a.js"], resolved: [], isGenerated }).mend, []);
   });

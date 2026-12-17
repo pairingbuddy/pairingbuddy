@@ -3,7 +3,7 @@
 import { NEEDS_PERSON, planFocus, STATE_SEPARATOR } from "./plan-window.mjs";
 import { nothingRunningLine, planNow, ROW_MARKS, taskId } from "./plan-now.mjs";
 import { openQuestions, taskTitle } from "./questions.mjs";
-import { PAGE_CSS, pill, progressBar } from "./page-design.mjs";
+import { CONTROLS, CONTROLS_SCRIPT, PAGE_CSS, pill, progressBar } from "./page-design.mjs";
 import { plainName } from "./plain-names.mjs";
 
 const ESCAPES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
@@ -46,11 +46,6 @@ li>details>summary{cursor:pointer}
 .commits ul{padding-left:16px}
 .problems{--state:var(--amber)}
 .problems li{color:var(--amber)}`;
-
-// Expand all and Collapse all: hidden in the markup, shown by the page's own script, so a page whose script does not run
-// shows no button that does nothing; its folds still open by hand.
-const CONTROLS = `<p class="controls" hidden><button type="button" data-open="true">Expand all</button> <button type="button" data-open="false">Collapse all</button></p>`;
-const CONTROLS_SCRIPT = `<script>(() => { const c = document.querySelector(".controls"); c.removeAttribute("hidden"); c.addEventListener("click", (e) => { const open = e.target.dataset && e.target.dataset.open; if (open) document.querySelectorAll("details").forEach((d) => { d.open = open === "true"; }); }); })();</script>`;
 
 // Consecutive units of one tracer form a group, as the pane groups them; a unit under no tracer is its own group.
 function tracerGroups(units) {
@@ -156,12 +151,14 @@ function typeApart(body) {
 // unticked.
 const TASK_KINDS = { done: "ticked", now: "building", waits: "waiting", queued: "unticked" };
 
-function taskItem(task, { isFocus }) {
+function taskItem(task, { isFocus, taskPage }) {
   const kind = task.row === "queued" && task.words === NEEDS_PERSON ? "waiting" : TASK_KINDS[task.row];
   const words = task.words ? `${STATE_SEPARATOR}${task.words}` : "";
   const { type, body } = typeApart(task.body);
   const typePill = type ? ` <span class="pill type">${escape(plainName(type) ?? type.replace(/_/g, " "))}</span>` : "";
-  const row = `${ROW_MARKS[task.row]} ${escape(task.title)}${typePill}${words}`;
+  // The task being built links to its own page, where its scenarios and test cases are.
+  const tests = task.row === "now" && taskPage ? `${STATE_SEPARATOR}<a href="${escape(taskPage)}">its tests</a>` : "";
+  const row = `${ROW_MARKS[task.row]} ${escape(task.title)}${typePill}${words}${tests}`;
   const attrs = `class="${kind}"${isFocus ? ' id="now"' : ""}`;
   if (!body.trim()) return `<li ${attrs}>${row}</li>`;
   return `<li ${attrs}><details${isFocus ? " open" : ""}>\n<summary>${row}</summary>\n<div class="body">\n${bodyHtml(body)}\n</div>\n</details></li>`;
@@ -184,10 +181,10 @@ function questionsItems(open) {
 // A unit's heading by its state (planNow): its mark, name and words, lit for the unit running now and the one waiting for you.
 const UNIT_CLASSES = { now: ' class="now"', waits: ' class="waits"' };
 
-function unitSection(unit, { index, open, focus, subjects }) {
+function unitSection(unit, { index, open, focus, subjects, taskPage }) {
   const isOpen = Boolean(open && open.unit === unit.unit);
   const facts = [...(unit.dependsOn ? [escape(`based on ${unit.dependsOn}`)] : []), ...(isOpen ? openFacts(open).map(escape) : []), ...(unit.pr ? [`PR ${prLink(unit.pr)}`] : [])];
-  const tasks = [...(isOpen ? questionsItems(open) : []), ...unit.tasks.map((task, t) => taskItem(task, { isFocus: focus?.unit === index && focus.task === t }))];
+  const tasks = [...(isOpen ? questionsItems(open) : []), ...unit.tasks.map((task, t) => taskItem(task, { isFocus: focus?.unit === index && focus.task === t, taskPage }))];
   // A unit always starts open, so opening its tracer shows its tasks at once; the tracer and each task's body stay folded.
   return `<details open>
 <summary><h3${UNIT_CLASSES[unit.row] ?? ""}>${ROW_MARKS[unit.row]} ${escape(unit.unit)}${unit.words ? escape(`${STATE_SEPARATOR}${unit.words}`) : ""}</h3></summary>
@@ -240,7 +237,8 @@ const ORDER_NOTE = `<p class="order-note">Tracer bullets are listed in the order
 // planNow's, the pane's own rule; the page opens at the row running now, else, with nothing running, the next task, else
 // where the plan is, and its header says which.
 // cap: the cap on unfinished units as it stands; while it holds, the header says no new unit opens.
-export function renderPlanPage({ plan, states = [], open, openPr, building, publishing = false, path, subjects = {}, waiting = [], cap } = {}) {
+// taskPage: the task page written beside this one (shared-node/task-page.mjs), which the task being built links to.
+export function renderPlanPage({ plan, states = [], open, openPr, building, publishing = false, path, subjects = {}, waiting = [], cap, taskPage } = {}) {
   const drawn = planNow({ units: plan?.units ?? [], states, open, openPr, building, publishing, planPath: path, waiting, cap });
   const units = drawn.units;
   const idle = nothingRunningLine(drawn, 0);
@@ -251,7 +249,7 @@ export function renderPlanPage({ plan, states = [], open, openPr, building, publ
   const done = all.filter(({ checked }) => checked).length;
   const summary = [];
   const groups = tracerGroups(units).map(({ tracer, units: grouped }) => {
-    const body = grouped.map(({ unit, index }) => unitSection(unit, { index, open: drawn.open, focus: at, subjects })).join("\n");
+    const body = grouped.map(({ unit, index }) => unitSection(unit, { index, open: drawn.open, focus: at, subjects, taskPage })).join("\n");
     const holdsFocus = grouped.some(({ unit }) => unit.tasks.includes(focusTask));
     const tasks = grouped.flatMap(({ unit }) => unit.tasks);
     const progress = { holdsFocus, done: tasks.filter(({ checked }) => checked).length, total: tasks.length, state: tracerState(grouped.map(({ unit }) => unit)), id: `tracer-${summary.length + 1}` };

@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { runScript } from "./harness.mjs";
+import { runScript, keyInPrompt } from "./harness.mjs";
 import { buildKey, fixAttemptRound } from "../../shared-node/keys.mjs";
 import { buildLabel } from "../../shared-node/labels.mjs";
 
@@ -54,7 +54,7 @@ const labelOf = (config) => buildLabel({ stage: config.stage, phase: null, role:
 
 const betterVerdictFor = (config) => ({ pb_key: keyOf(config), finding_id: "code-1", verdict: "better", mistake: "none", what_went_wrong: "" });
 
-test("one-sonnet-call-with-pinned-key-label-and-data", async () => {
+test("one-sonnet-call-with-its-key-label-and-data", async () => {
   const key = keyOf(baseConfig);
   const verdict = betterVerdictFor(baseConfig);
 
@@ -65,7 +65,7 @@ test("one-sonnet-call-with-pinned-key-label-and-data", async () => {
   assert.equal(opts.agentType, "pairingbuddy:course-checker", "the call goes to the course checker");
   assert.equal(opts.model, "sonnet", "the call uses sonnet");
   assert.equal(opts.label, labelOf(baseConfig), "the label names stage, role, group and round");
-  assert.deepEqual(opts.schema.properties.pb_key.enum, [key], "the key is pinned in the schema");
+  assert.equal(keyInPrompt(prompt), key, "the prompt names the key");
   assert.ok(prompt.includes(key), "the prompt carries the key");
   const section = (tag) => JSON.parse(new RegExp(`<${tag}>\\n([\\s\\S]*?)\\n</${tag}>`).exec(prompt)?.[1] ?? "null");
   assert.deepEqual(section("findings"), FINDINGS, "the <findings> section holds the group's findings");

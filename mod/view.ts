@@ -9,6 +9,7 @@ import { causeBeyond, tracerOf } from '../shared-node/tracer-context.mjs'
 import { plainName } from '../shared-node/plain-names.mjs'
 import { forYou } from '../shared-node/needs-you.mjs'
 import { openUnitIndex } from '../shared-node/plan-now.mjs'
+import { testListOf } from '../shared-node/test-list.mjs'
 import { cycleMarker, progressRow, shortName, stepAge, testCounts } from '../shared-node/now-building.mjs'
 import { doneStatus, endRows, goalOf, isUnitDone, taskGist, nextUnitOf, prTitleOf, safetyNetRound } from '../shared-node/end-state.mjs'
 import type { Inputs, Ledger, OpenUnit } from './inputs'
@@ -249,15 +250,14 @@ function progressOf({ tests, perTest, spawns, testsComplete, stage, settled }: {
   return named.length > 0 || row.folded || row.coveredFolded ? { ...row, known: testsComplete, ...count, entries: named } : undefined
 }
 
-// A publish run has no tests of its own, so TESTS keeps the finished code run's: the test list's order when it holds every one
-// the code run recorded, else the recorded ones, which are the whole list once the code run was signed off. No test is current.
-// With no code run seen, the test list alone shows nothing.
+// A publish run has no tests of its own, so TESTS keeps the finished code run's: the test list as the code run ran it (its
+// renames and cuts applied, shared-node/test-list.mjs) when it holds every one the code run recorded, else the recorded ones,
+// which are the whole list once the code run was signed off. No test is current. With no code run seen, the test list alone shows nothing.
 function codeRunProgress({ codeRun, tests }: Inputs): Pick<View, 'progress'> {
   const perTest = codeRun?.perTest ?? {}
-  const recorded = Object.keys(perTest)
-  if (recorded.length === 0) return {}
-  const planned = tests.length > 0 && recorded.every(id => tests.includes(id))
-  return { progress: progressOf({ tests: planned ? tests : recorded, perTest, spawns: [], testsComplete: planned || codeRun?.taskEndPassed === true, stage: undefined, settled: true }) }
+  if (Object.keys(perTest).length === 0) return {}
+  const list = testListOf(tests, codeRun ?? {})
+  return { progress: progressOf({ tests: list.tests, perTest, spawns: [], testsComplete: list.complete || codeRun?.taskEndPassed === true, stage: undefined, settled: true }) }
 }
 
 const BUILD_STEP = 'code-tdd'

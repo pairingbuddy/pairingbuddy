@@ -9,28 +9,33 @@ import { dirname, basename, isAbsolute, join, normalize, relative, resolve, sep 
 import { headFromFiles } from "./git-files.mjs";
 import { parseKey } from "./keys.mjs";
 import { REFACTOR_TASK_TYPES } from "./labels.mjs";
+import { unitGitCwd } from "./unit-git-cwd.mjs";
 
 // config and fix exist to change something, so their return must account for any change that is not there
-// (provesChange). tests says what must run before the commit: the whole suite, the one test the key names, every test of
+// (provesChange). tests says what must run before the commit: the whole suite on its fast tier (full: config, which
+// changes how every test runs; mend runs the full suite itself), the full suite with its slow tier (suite: docs, the
+// safety net's last change, whose record the stage's own full run keeps), the test files the change reaches (narrow: a
+// fix, a refactoring step, never the whole suite: test-run.mjs narrowPlans), the one test the key names, every test of
 // the task a cycle closed, or nothing, since a placeholder proves nothing (a spike unit runs no tests either: exploratory code proves nothing). item says what a key carries: a test when its step
 // works on one test's cycle, a group (fix), a step (refactor-step) or a unit (spike-unit); left out when it carries none. refactor, refactor-step and fix are typed by the paths they touched (typeOfPaths, D16); a
-// refactor is one fix group, and only new_feature refactors per cycle. refactor-step is the task-end refactor: one fix
-// group, typed by its paths, proved by the full suite. writesDiff makes pb save the fix commit's diff after it lands.
+// refactor is one fix group, and only new_feature refactors per cycle. refactor-step is one step of a refactoring task:
+// one fix group, typed by its paths, proved by the tests it reaches; the safety net's full suite proves the whole task.
+// writesDiff makes pb save the fix commit's diff after it lands.
 export const REFACTOR_CODE_ROLE = "refactor-code";
 export const REFACTOR_TESTS_ROLE = "refactor-tests";
 const REFACTOR_ROLES = [REFACTOR_CODE_ROLE, REFACTOR_TESTS_ROLE];
 const STEPS = {
   config: { type: "chore", roles: ["apply-config-change"], provesChange: true, tests: "full" },
-  docs: { type: "docs", roles: ["update-documentation"], provesChange: false, tests: "full" },
+  docs: { type: "docs", roles: ["update-documentation"], provesChange: false, tests: "suite" },
   placeholders: { type: "test", roles: ["create-test-placeholders"], provesChange: false, tests: "none" },
   cut: { type: "test", roles: [REFACTOR_TESTS_ROLE], provesChange: true, tests: "none" },
   red: { type: "test", roles: ["implement-tests"], provesChange: false, tests: "selected", item: "test" },
   green: { types: { bug_fix: "fix", new_feature: "feat" }, roles: ["implement-code"], provesChange: false, tests: "selected", item: "test" },
-  fix: { typeOfPaths: true, writesDiff: true, roles: ["fix"], provesChange: true, tests: "full", item: "group" },
+  fix: { typeOfPaths: true, writesDiff: true, roles: ["fix"], provesChange: true, tests: "narrow", item: "group" },
   // A build sent back for a red suite mends the failing tests, outside the task too (a shared fixture its RED rewrote).
   mend: { type: "fix", roles: ["implement-code", "implement-tests"], provesChange: true, tests: "full" },
   refactor: { typeOfPaths: true, roles: REFACTOR_ROLES, provesChange: false, tests: "closed", item: "test", taskTypes: REFACTOR_TASK_TYPES },
-  "refactor-step": { typeOfPaths: true, roles: REFACTOR_ROLES, provesChange: true, tests: "full", item: "step", taskTypes: ["refactoring"] },
+  "refactor-step": { typeOfPaths: true, roles: REFACTOR_ROLES, provesChange: true, tests: "narrow", item: "step", taskTypes: ["refactoring"] },
   "spike-unit": { type: "chore", roles: ["explore-spike-unit"], provesChange: false, tests: "none", item: "unit", taskTypes: ["spike"] },
   "spike-doc": { type: "docs", roles: ["document-spike", "fix"], provesChange: false, tests: "none", taskTypes: ["spike"], verb: "spike write" },
 };
@@ -73,6 +78,8 @@ export const checkpointSteps = () => Object.keys(STEPS);
 export const checkpointVerbSteps = () => Object.keys(STEPS).filter((step) => STEPS[step].verb === undefined);
 // The conventional-commit type of a step that has one fixed type.
 export const stepCommitType = (step) => STEPS[step].type;
+// What a step runs before its commit (see STEPS).
+export const stepTests = (step) => STEPS[step].tests;
 // The roles whose returns a step takes.
 export const stepRoles = (step) => STEPS[step].roles;
 
@@ -119,7 +126,7 @@ export function keyFitsStep(step, key) {
 
 // ---------- git ----------
 
-const runGit = (root, args, options = {}) => spawnSync("git", args, { cwd: root, shell: false, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: OUTPUT_MAX_BUFFER, ...options });
+const runGit = (root, args, options = {}) => spawnSync("git", args, { cwd: unitGitCwd(root), shell: false, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: OUTPUT_MAX_BUFFER, ...options });
 
 function git(root, ...args) {
   const { status, stdout, stderr, error } = runGit(root, args);
@@ -160,7 +167,7 @@ function stage(root, paths) {
 
 // The branch checked out at the run root, or null for a detached HEAD.
 export function branchOf(root) {
-  const files = headFromFiles(root);
+  const files = headFromFiles(unitGitCwd(root));
   if (files !== null) return files.branch;
   const { status, stdout } = runGit(root, ["symbolic-ref", "-q", "HEAD"]);
   return status === 0 ? stdout.trim().replace(/^refs\/heads\//, "") : null;
@@ -168,7 +175,7 @@ export function branchOf(root) {
 
 // The commit at the run root, or null in a repo with none yet.
 export function headOf(root) {
-  const files = headFromFiles(root);
+  const files = headFromFiles(unitGitCwd(root));
   if (files !== null) return files.sha;
   const { status, stdout } = runGit(root, ["rev-parse", "-q", "--verify", "HEAD"]);
   return status === 0 ? stdout.trim() : null;
@@ -353,8 +360,13 @@ const isSaid = (text) => typeof text === "string" && text.trim() !== "";
 // no-change anyone can trust: no_change_reason for nothing left to change (an earlier fix already resolved it), which no
 // human is asked about, or an ambiguity for a doubt (an edit that failed, a fix it could not make), which pb gate eval asks about.
 // A listed file that did not change is left out of the commit, as for any step: only what changed proves a change.
-function assertChangeProven(step, { ambiguity, no_change_reason: noChangeReason, retype }, paths) {
+function assertChangeProven(step, { ambiguity, no_change_reason: noChangeReason, retype }, paths, nothingToMend = false) {
   if (paths.length > 0) return;
+  // A conflict Mend with nothing left to resolve on the branch (no marker, no unmerged path) has no change to make: its
+  // config step finishes with no commit, never a failed try, and the task end's full suite judges it (live, 2026-12-17:
+  // unit 008's config step "changed nothing" on attempt after attempt, each counted a failure). Other steps already take a
+  // no-change that says why.
+  if (step === "config" && nothingToMend) return;
   // A config step that found the task is no config change names its real type; pb stage finish re-types the task.
   if (step === "config" && isRetype(retype)) return;
   // A config change exists to change something, so a config step that changed nothing and asks a question stops with
@@ -430,14 +442,15 @@ function renamedFrom(root, paths, whole) {
 
 // What to commit, or null for no change. Every check that needs no test run is here, so a refusal costs none.
 // alreadyCommitted: this key has a commit, so a repeat of the step has nothing left to change.
-export function planCommit(root, artifactsDir, step, key, { alreadyCommitted = false, taskType = null, scope = null } = {}) {
+// nothingToMend: the task is a conflict Mend with nothing left to resolve (unit-end.mjs nothingToMendIn).
+export function planCommit(root, artifactsDir, step, key, { alreadyCommitted = false, taskType = null, scope = null, nothingToMend = false } = {}) {
   const artifact = readArtifact(artifactsDir, step, key);
   const listed = [...new Set(artifact.files_changed.map((path) => checkedPath(root, path)))];
   const paths = listed.length === 0 ? [] : [...new Set(statusEntries(root, listed).map(({ path }) => path))];
   const swept = paths.find((path) => !listed.includes(path));
   if (swept !== undefined) throw new CheckpointRefused(`${swept} is not listed: a listed path matched it, so that path is a directory that is gone. List its files.`);
   SCOPE_CHECKS[step]?.(root, paths, scope);
-  if (STEPS[step].provesChange && !alreadyCommitted) assertChangeProven(step, artifact, paths);
+  if (STEPS[step].provesChange && !alreadyCommitted) assertChangeProven(step, artifact, paths, nothingToMend);
   if (paths.length === 0) return null;
   const message = commitMessage(step, artifact.commit_subject, taskType, paths, scope, issueKeyLeads(root));
   const whole = statusEntries(root);

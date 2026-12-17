@@ -5,12 +5,13 @@ import { PHASES } from '../shared-node/labels.mjs'
 import { forYouMarker } from '../shared-node/needs-you.mjs'
 import { ACCENT_COLOUR, PHASE_COLOURS, STATUS_LOOKS } from './pane'
 import type { Segment, Tags } from './view'
+import { MOD_COMMANDS } from './commands'
 
 const IDLE_SEPARATOR = ' · '
 
 // The band names commands, not a button: the classic renderer has no mouse, and a band button is reached only by ctrl+x tab.
 // Each command follows its label ("details: /pb"), so no word reads as an argument to type ("/pb details" did, live 2026-11-25).
-const COMMANDS = [['details', '/pb'], ['report', '/pb-report'], ['plan', '/pb-plan']] as const
+const COMMANDS = MOD_COMMANDS.flatMap(({ name, hint }) => (hint ? [[hint, `/${name}`] as const] : []))
 // Every form the hint takes, longest first: a narrow band drops whole commands from the right, never one cut mid-word.
 export const HINTS = COMMANDS.map((_, i) => COMMANDS.slice(0, COMMANDS.length - i).map(([label, command]) => `${label}: ${command}`).join(IDLE_SEPARATOR))
 export const HINT = HINTS[0]

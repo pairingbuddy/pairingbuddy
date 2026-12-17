@@ -4,16 +4,21 @@ import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
+import { suiteGreen, suiteRed } from "./baseline.mjs";
 import { REFACTOR_CODE_ROLE, REFACTOR_TESTS_ROLE } from "./checkpoint.mjs";
+import { pendingEdgeGaps } from "./edge-behaviour.mjs";
 import { parseFixNotes } from "./fix-notes.mjs";
 import { fixKeepProblem, scenariosProblem } from "./handoffs.mjs";
+import { cycleFixSides } from "./light-review.mjs";
 import { plainName } from "./plain-names.mjs";
 import { isStandingScenarios, newestKeyAmong } from "./standing-scenarios.mjs";
 import { lensSlug, parseKey } from "./keys.mjs";
 import { acceptVerdict, lensOfPart, mergeLensReturns, pieceCoverage, subjectPiecesAt, wiredLensConfig } from "./lens-merge.mjs";
 import { TOKENS_UNIT, isFinishCommand, returnKeyOf, spentTokensOf } from "./spent-line.mjs";
 import { evidenceFor, isVoidedAttempt, maxAgentsOf, returnFileKey } from "./stages.mjs";
-import { statedType } from "./stated-type.mjs";
+import { reviewSkipOf, skippedStepOf, skippedSteps } from "./skipped-steps.mjs";
+import { statedOf } from "./stated-type.mjs";
+import { shrinkText } from "./suite-shrink.mjs";
 import { TestRunRefused, testRows } from "./test-run.mjs";
 
 const REPORT_LISTS = ["survivors", "refuted", "gaps", "uncovered", "unrefuted"];
@@ -126,26 +131,30 @@ const HANDOFFS = { "enumerate-scenarios-and-test-cases": standingScenariosProble
 
 // The full suite the stage after the build ran before its first fix, at this attempt, failed: the build left a test
 // failing, and every fix after it would fail on that. The build runs again, and its finish opens the failing tests.
-function suiteRedProblem({ ledger }) {
+export function suiteRedProblem({ ledger }) {
   const full = ledger.tests?.full;
-  if (full?.passed !== false || full.stage !== ledger.stage?.name || full.attempt !== ledger.stage?.attempt) return null;
+  if (!suiteRed(full) || full.stage !== ledger.stage?.name || full.attempt !== ledger.stage?.attempt) return null;
   const failed = (full.runs ?? []).filter(({ exitCode, timedOut }) => exitCode !== 0 || timedOut).length;
+  if (failed === 0 && Array.isArray(full.shrink)) return `the full suite shrank before the first fix, so the build left tests out of it. ${shrinkText(full.shrink)}`;
   return `the full suite fails before the first fix (${failed} ${failed === 1 ? "run" : "runs"} failed), so the build left a test failing`;
 }
 
+// Behaviour pb handed back to the build (edge-behaviour.mjs): a fix or a step after the build would have written it with
+// no failing test first, so the build writes it as a new test case.
+function edgeGapsProblem({ ledger }) {
+  const pending = pendingEdgeGaps(ledger.tests);
+  if (pending.length === 0) return null;
+  return `the review found behaviour the task needs that no test covers, so the build writes a failing test for each first: ${pending.map(({ text }) => text).join("; ")}`;
+}
+
 // The same checks by the stage that made the return: why the stage after it cannot use what it stands with, or null.
-const STAGE_HANDOFFS = { "code-scenarios": standingScenariosProblem, "code-tdd": suiteRedProblem };
+const STAGE_HANDOFFS = { "code-scenarios": standingScenariosProblem, "code-tdd": (context) => suiteRedProblem(context) ?? edgeGapsProblem(context) };
 
 export const handoffProblem = (stage, artifactsDir, ledger) => (Object.hasOwn(STAGE_HANDOFFS, stage) ? STAGE_HANDOFFS[stage]({ artifactsDir, ledger }) : null);
 
 const attemptCheckpoints = ({ checkpoints = [], stage }) => checkpoints.filter((record) => record.stage === stage.name && record.attempt === stage.attempt);
 
-// A step that runs once per planned item proves nothing when the plan holds no items: a scope that found the work already
-// done plans zero refactor steps, and the apply stage then has nothing to checkpoint.
-const PLANNED_ITEMS = { "refactor-step": refactorSteps };
-
-function checkpointProblem(step, { ledger, artifactsDir }) {
-  if (Object.hasOwn(PLANNED_ITEMS, step) && PLANNED_ITEMS[step](artifactsDir, ledger)?.length === 0) return null;
+function checkpointProblem(step, { ledger }) {
   const found = attemptCheckpoints(ledger).some((record) => record.step === step);
   return found ? null : `checkpoint:${step} has no checkpoint at attempt ${ledger.stage.attempt}`;
 }
@@ -156,7 +165,7 @@ const isAttemptRecord = (record, { name, attempt }) => record?.stage === name &&
 function testsProblem(name, { ledger: { tests, stage }, head }) {
   const record = Object.hasOwn(tests, name) ? tests[name] : undefined;
   if (!isAttemptRecord(record, stage)) return `tests:${name} has no run at attempt ${stage.attempt}`;
-  if (!record.passed) return `tests:${name} failed at attempt ${stage.attempt}`;
+  if (!suiteGreen(record)) return `tests:${name} failed at attempt ${stage.attempt}${Array.isArray(record.shrink) ? `. ${shrinkText(record.shrink)}` : ""}`;
   return record.head === head ? null : `tests:${name} ran at ${record.head ?? "an unknown HEAD"}, and HEAD is now ${head}`;
 }
 
@@ -187,14 +196,24 @@ function evidenceProblem(entry, context) {
   return PROBLEMS[kind](name, context);
 }
 
-const CLASSIFY_EVIDENCE = "artifact:classify-task";
+// Read once per process, like LENS_MAP: the task types a task can state.
+const STATED_TYPES = JSON.parse(readFileSync(new URL("../contracts/stages.json", import.meta.url), "utf8")).migratedTypes;
 
-// Everything standing between this attempt and done, so one refusal names it all.
+// The steps this stage attempt left out on purpose (skipped-steps.mjs): a task that states its type runs no classifier
+// (stated-type.mjs), and a scope that found the work already done plans zero refactor steps, so the apply stage has
+// nothing to checkpoint.
+export function skippedStepsAt(ledger, artifactsDir, types = STATED_TYPES) {
+  const { name } = ledger.stage;
+  const planned = name === "code-refactor-apply" ? refactorSteps(artifactsDir, ledger)?.length ?? null : null;
+  return skippedSteps(name, { stated: statedOf(ledger, types), refactorSteps: planned });
+}
+
+// Everything standing between this attempt and done, so one refusal names it all. A step the stage left out on purpose
+// has its reason as its evidence.
 export function finishProblems(contract, ledger, artifactsDir, head, config, olderTests = null) {
   const context = { ledger, artifactsDir, head, config, olderTests };
-  // A task that states its type is classified already (stated-type.mjs): intake runs no classifier on it.
-  const settled = statedType(ledger.task, contract.migratedTypes ?? []) !== null;
-  const evidence = evidenceFor(contract, ledger.taskType, ledger.stage.name).filter((entry) => !(settled && entry === CLASSIFY_EVIDENCE)).map((entry) => evidenceProblem(entry, context));
+  const skips = skippedStepsAt(ledger, artifactsDir, contract.migratedTypes ?? STATED_TYPES);
+  const evidence = evidenceFor(contract, ledger.taskType, ledger.stage.name).filter((entry) => skippedStepOf(skips, entry) === null).map((entry) => evidenceProblem(entry, context));
   return [ledger.stage.runId === null ? "the stage has no recorded run" : null, ...evidence].filter((problem) => problem !== null);
 }
 
@@ -354,14 +373,14 @@ function notRefutedLine({ survivors }, { refute }) {
   return none && survivors.length > 0 ? [`${survivors.length} finding${survivors.length === 1 ? " was" : "s were"} not refuted: this stage has no refuter`] : [];
 }
 
-function notCovered({ uncovered, gaps }, testRuns, returns, red, lensRan, tokensKnown, limits) {
+function notCovered({ uncovered, gaps }, testRuns, returns, red, lensRan, tokensKnown, limits, reviewSkip = null) {
   const anyLensRan = lensRan || returns.some((artifact) => REPORT_LISTS.some((key) => artifact[key] !== undefined));
   return [
     ...uncovered.map((lens) => `${plainName(lens)} review returned nothing readable in this stage`),
     ...limits,
     ...gaps,
     ...(testRuns.length === 0 || testRuns.some(({ key }) => key === "full") ? [] : ["the full suite did not run in this stage"]),
-    ...(anyLensRan ? [] : ["no lens round ran in this stage"]),
+    ...(anyLensRan ? [] : [reviewSkip === null ? "no lens round ran in this stage" : `no lens round ran in this stage: ${reviewSkip.reason}`]),
     ...(testRuns.length > 0 || red.length > 0 ? ["exit codes show that tests passed or failed, not why: read the excerpts"] : []),
     ...(tokensKnown ? [] : [`${TOKENS_UNIT} are unknown: this stage supplied no budget.spent() figure`]),
   ];
@@ -426,6 +445,30 @@ function mergedLensRound(current, artifactsDir, stageName, lensMap, taskType, pi
 export const lensRoundAt = (artifactsDir, stage, taskType, lensMap = LENS_MAP, ledger = null) =>
   mergedLensRound(returnsAt(artifactsDir, stage), artifactsDir, stage.name, lensMap, taskType, subjectPiecesAt(ledger, stage)).merged;
 
+// What the ledger keeps of a deferred finding: what the safety net's review needs to judge it again.
+const deferredFinding = ({ focus, rule, severity, title, claim, where }) => ({ focus, rule, severity, ...(typeof title === "string" ? { title } : {}), claim, where });
+
+// The low findings the build's per-cycle reviews left for the safety net, read from what the tap recorded, by the rule the
+// workflow ran (cycleFixSides over the same merge): per cycle of each attempt, the latest round of its light review, every
+// part of it (a subject in pieces). [{ attempt, item, findings }], cycles with none left out.
+export function deferredOfBuild(artifactsDir, stageName = "code-tdd") {
+  const rounds = new Map();
+  for (const key of stageReturns(artifactsDir, stageName).filter(({ role }) => role === LENS_ROLE)) {
+    const item = lensOfPart(key.item ?? "");
+    const at = `${key.attempt} ${item}`;
+    const seen = rounds.get(at);
+    if (seen === undefined || key.round > seen.round) rounds.set(at, { attempt: key.attempt, item, round: key.round, keys: [key.pbKey] });
+    else if (key.round === seen.round) seen.keys.push(key.pbKey);
+  }
+  return [...rounds.values()].flatMap(({ attempt, item, keys }) => {
+    const results = keys.map((pbKey) => readReturn(artifactsDir, pbKey)).filter((result) => Array.isArray(result?.findings));
+    if (results.length === 0) return [];
+    const { survivors } = mergeLensReturns(results.map((result) => ({ lens: { name: "light-review" }, result })), { refute: "none" });
+    const { deferred } = cycleFixSides(survivors);
+    return deferred.length === 0 ? [] : [{ attempt, item, findings: deferred.map(deferredFinding) }];
+  });
+}
+
 // Each coverage round returns the gaps it still sees, so the newest round of the attempt speaks for the stage.
 function coverageGaps(current, returns) {
   const rounds = current.map((key, i) => ({ ...key, artifact: returns[i] })).filter(({ role, item }) => role === COVERAGE_ROLE && item === null);
@@ -476,12 +519,17 @@ export function buildReport(ledger, artifactsDir, lensMap = LENS_MAP) {
   const lensReturns = returns.filter((_, i) => ![COVERAGE_ROLE, LENS_ROLE, REFUTER_ROLE].includes(current[i].role));
   const found = Object.fromEntries(REPORT_LISTS.map((key) => [key, lensReturns.flatMap((artifact) => artifact[key] ?? [])]));
   const { merged, lensRan, coverage } = mergedLensRound(current, artifactsDir, name, lensMap, ledger.taskType, subjectPiecesAt(ledger, ledger.stage));
+  // A review of a step the stage left out on purpose had nothing to read: it is not uncovered, and the skip's reason is
+  // the report's evidence for it.
+  const skips = skippedStepsAt(ledger, artifactsDir);
+  const reviewSkip = reviewSkipOf(skips);
+  const uncovered = reviewSkip !== null && !lensRan ? [] : merged.uncovered;
   const lists = {
     ...found,
     survivors: [...found.survivors, ...merged.survivors].map((survivor) => withOutcome(survivor, current, returns, ledger)),
     refuted: [...found.refuted, ...merged.refuted],
     unrefuted: [...found.unrefuted, ...merged.unrefuted],
-    uncovered: [...found.uncovered, ...merged.uncovered],
+    uncovered: [...found.uncovered, ...uncovered],
     gaps: [...found.gaps, ...coverageGaps(current, returns)],
   };
   const { finisher, ...spent } = stageSpentRead(ledger);
@@ -505,7 +553,8 @@ export function buildReport(ledger, artifactsDir, lensMap = LENS_MAP) {
     redEvidence: red,
     greenEvidence: greenEvidence(ledger),
     covered: coveredEvidence(ledger),
-    notCovered: notCovered(lists, tests, lensReturns, red, lensRan, spent.tokensKnown, [...coverage.lines, ...reviewLimits(current, returns, coverage.answered), ...notRefutedLine(merged, wiredLensConfig(lensMap, name, ledger.taskType))]),
+    notCovered: notCovered(lists, tests, lensReturns, red, lensRan, spent.tokensKnown, [...coverage.lines, ...reviewLimits(current, returns, coverage.answered), ...notRefutedLine(merged, wiredLensConfig(lensMap, name, ledger.taskType))], reviewSkip),
+    skipped: skips.map(({ step, reason }) => ({ step, reason })),
     spend: { agents: current.length + (finisherUncounted ? 1 : 0), agentsSource: finisherUncounted ? "recorded returns, and the runner that ran stage finish" : "recorded returns", ...spent, tokensUnit: TOKENS_UNIT },
   };
 }

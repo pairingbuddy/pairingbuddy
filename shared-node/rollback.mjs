@@ -6,13 +6,14 @@ import { OUTPUT_MAX_BUFFER } from "./output-buffer.mjs";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { unitGitCwd } from "./unit-git-cwd.mjs";
 
 // A git failure the caller reports as an expected refusal, not a crash.
 export class RollbackRefused extends Error {}
 
 
 function git(root, args, env = {}) {
-  const result = spawnSync("git", args, { cwd: root, shell: false, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: OUTPUT_MAX_BUFFER, env: { ...process.env, ...env } });
+  const result = spawnSync("git", args, { cwd: unitGitCwd(root), shell: false, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: OUTPUT_MAX_BUFFER, env: { ...process.env, ...env } });
   if (result.error || result.status !== 0) {
     const why = String(result.stderr ?? "").trim() || result.error?.message || `exit ${result.status}`;
     throw new RollbackRefused(`git ${args.join(" ")} failed: ${why}`);

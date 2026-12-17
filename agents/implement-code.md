@@ -54,11 +54,14 @@ Also reads `.pairingbuddy/test-config.json`:
       "files_form": "optional string: list, file or suite (how the runner takes several test files; read from selector_template when omitted)",
       "timeout_seconds": "optional number (seconds; pb kills the whole process tree of every run of this runner after this long; its runs in one pass share it, default 900)",
       "max_test_seconds": "optional number (seconds one new test may take on its own at its RED, its runner's start included; over it, the test goes back to be a fast unit test; default 5)",
-      "full_env": "optional object (variable names to string values, set only on the full suite: task end, publish, pb test --full; never on the suite run at each step)"
+      "full_env": "optional object (variable names to string values, set only on the full suite: task end, publish, pb test --full; never on the tests run at each step)"
     }
   },
   "default_runner": "string (runner ID to use when not specified)",
-  "lint_commands": ["optional array of strings (lint and format checks the full suite runs after the tests, check-only)"]
+  "lint_commands": ["optional array of strings (lint and format checks the full suite runs after the tests, check-only)"],
+  "acceptance_commands": ["optional array of strings (the project's mechanical acceptance checks, such as rendered output compared with a reference, which pb runs at the build's start and end)"],
+  "lint_changed_commands": ["optional array of strings (check-only lint, format and type checks a step runs on the files it changed: pb adds the files)"],
+  "related_tests": [{"source": "string (optional entries: a glob of source files)", "tests": ["strings (globs of the test files a step runs for such a source, beyond those named for it; {stem} and {dir} filled in)"]}]
 }
 ```
 
@@ -89,7 +92,7 @@ Look at files with Read. Find and search with Glob and Grep when they exist, oth
 
 **Existing behaviour stays.** Code that existed before the task keeps its behaviour. Do not change what an existing function, method, class or interface accepts, returns, raises or does unless the task calls for that change and the test you are working on requires it. When new code needs a stricter or different version of existing logic, write it as a new private helper and leave the existing code as it was. When you merge duplicate logic, every existing public function keeps its behaviour. This holds most of all when the task says existing functions or their tests must keep working.
 
-With a `<paths>` block: your one test is the row `<test_id>` names, there is no `.pairingbuddy/code-state.json` to write, and you may run the test to check your work. The CLI records whether it passed, so do not report that. No human is reachable from a stage: where the steps below say to ask the human, do not guess, and ask the human about it in `ambiguity` instead. With nothing open, return an empty string. `ambiguity` is only a question a human must answer before the work can be trusted, phrased as a question. Never use it to report what you did, found or chose: explain your choices in `notes`.
+With a `<paths>` block: your one test is the row `<test_id>` names, there is no `.pairingbuddy/code-state.json` to write, and you may run the test to check your work: that test, or its file, never the whole suite, which pb runs itself at the task's end. The CLI records whether it passed, so do not report that. No human is reachable from a stage: where the steps below say to ask the human, do not guess, and ask the human about it in `ambiguity` instead. With nothing open, return an empty string. `ambiguity` is only a question a human must answer before the work can be trusted, phrased as a question. Never use it to report what you did, found or chose: explain your choices in `notes`.
 
 1. Read test state from `.pairingbuddy/test-state.json`
 2. Read test configuration from `.pairingbuddy/test-config.json`
@@ -143,9 +146,12 @@ With a `<paths>` block, return the result as your StructuredOutput with exactly 
   "ambiguity": "string (only a question a human must answer before the work can be trusted, phrased as a question, or empty string)",
   "notes": "string (explanations of your choices, or empty string; no gate reads it)",
   "commit_subject": "string (proposed commit subject line, or empty string when nothing changed)",
+  "new_behaviour": ["optional string (a mend only: each behaviour a done condition needs that the code does not have yet, which you did not write: pb hands it to the build as a new test case)"],
   "files_changed": ["string (repo-relative path of each modified file, never absolute)"]
 }
 ```
+
+`new_behaviour` is for a mend only (the build's finish handing you failing tests or unmet done conditions): a GREEN writes what its one failing test needs and leaves it out. A mend with no failing test to answer to writes no new behaviour: name it there and change nothing for it, and pb refuses a mend that adds more new code than a fix of existing code takes.
 
 With no `<paths>` block:
 

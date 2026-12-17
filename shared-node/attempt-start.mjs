@@ -17,12 +17,13 @@ import { declaredGenerators, isGeneratedOf } from "./generated-files.mjs";
 import { mendResolvedUncommitted } from "./unit-end.mjs";
 import { changedSince, dirtyOids, treeRecord } from "./leftovers.mjs";
 import { rollbackUncommitted } from "./rollback.mjs";
+import { unitGitCwd } from "./unit-git-cwd.mjs";
 
 const CYCLE_STEPS = ["red", "green", "covered"];
 // What a test's record keeps across attempts besides its committed steps: which test it is, and the human's answer.
 const KEPT_FIELDS = ["selector", "humanAsked"];
 
-const inBranch = (root, sha) => spawnSync("git", ["merge-base", "--is-ancestor", sha, "HEAD"], { cwd: root, stdio: "ignore" }).status === 0;
+const inBranch = (root, sha) => spawnSync("git", ["merge-base", "--is-ancestor", sha, "HEAD"], { cwd: unitGitCwd(root), stdio: "ignore" }).status === 0;
 
 // Why a done cycle step does not carry over, or null when it does.
 function voidStep(root, step) {

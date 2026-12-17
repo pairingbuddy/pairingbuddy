@@ -306,6 +306,11 @@ const LENSES = {
           "name": "corpus-misalignment",
           "model": "sonnet",
           "needsCorpus": true
+        },
+        {
+          "name": "done-conditions",
+          "model": "sonnet",
+          "brief": "List every done condition the task text states: each line under its Acceptance criteria or Done when, and any other line that says when the task is done. Judge each against the diff and the tree as it stands: met or unmet, with the evidence that shows it (the file, the search, the test). pb has already checked the ones it can check in code; its judgments are in .pairingbuddy/run/done-conditions.json, with the project's acceptance checks as the build's end ran them (acceptance), and each one it found unmet is a finding as it stands, with its evidence. An unmet one that needs behaviour the code does not have yet is new behaviour: say so in the finding, since its fix goes back to the build as a new test case. Flag every unmet condition as high severity, naming the condition, the evidence and what would meet it. A condition only a live run or a person can judge is no finding."
         }
       ],
       "refute": "one",
@@ -339,6 +344,11 @@ const LENSES = {
           "needsCorpus": true
         },
         {
+          "name": "done-conditions",
+          "model": "sonnet",
+          "brief": "List every done condition the task text states: each line under its Acceptance criteria or Done when, and any other line that says when the task is done. Judge each against the diff and the tree as it stands: met or unmet, with the evidence that shows it (the file, the search, the test). pb has already checked the ones it can check in code; its judgments are in .pairingbuddy/run/done-conditions.json, with the project's acceptance checks as the build's end ran them (acceptance), and each one it found unmet is a finding as it stands, with its evidence. An unmet one that needs behaviour the code does not have yet is new behaviour: say so in the finding, since its fix goes back to the build as a new test case. Flag every unmet condition as high severity, naming the condition, the evidence and what would meet it. A condition only a live run or a person can judge is no finding."
+        },
+        {
           "name": "family",
           "model": "sonnet",
           "brief": "This is a bug fix, and a bug fix is fixed twice: for the reported case and for its family, every other place the same mechanism can fail. Read the family claim in the standing scenarios return (the newest code-scenarios.enumerate-scenarios-and-test-cases return in .pairingbuddy/run/task/artifacts): its family list, or its family_none_reason when the list is empty. Find the mechanism in the diff, then search the corpus and the code around the diff for siblings: other callers of the changed function, the same pattern or check elsewhere, sibling commands, stages or handlers, other inputs that reach the same path, and retries, rollbacks or fallbacks that meet it. Flag every sibling the fix and its tests do not cover, naming the site and why it shares the mechanism, and flag a family_none_reason that your search shows to be wrong. A sibling that the family lists with a test is covered, even if its test passed at once."
@@ -368,6 +378,11 @@ const LENSES = {
           "name": "corpus-misalignment",
           "model": "sonnet",
           "needsCorpus": true
+        },
+        {
+          "name": "done-conditions",
+          "model": "sonnet",
+          "brief": "List every done condition the task text states: each line under its Acceptance criteria or Done when, and any other line that says when the task is done. Judge each against the diff and the tree as it stands: met or unmet, with the evidence that shows it (the file, the search, the test). pb has already checked the ones it can check in code; its judgments are in .pairingbuddy/run/done-conditions.json, with the project's acceptance checks as the build's end ran them (acceptance), and each one it found unmet is a finding as it stands, with its evidence. An unmet one that needs behaviour the code does not have yet is new behaviour: say so in the finding, since its fix goes back to the build as a new test case. Flag every unmet condition as high severity, naming the condition, the evidence and what would meet it. A condition only a live run or a person can judge is no finding."
         }
       ],
       "refute": "one",
@@ -390,6 +405,11 @@ const LENSES = {
           "name": "corpus-misalignment",
           "model": "sonnet",
           "needsCorpus": true
+        },
+        {
+          "name": "done-conditions",
+          "model": "sonnet",
+          "brief": "List every done condition the task text states: each line under its Acceptance criteria or Done when, and any other line that says when the task is done. Judge each against the diff and the tree as it stands: met or unmet, with the evidence that shows it (the file, the search, the test). pb has already checked the ones it can check in code; its judgments are in .pairingbuddy/run/done-conditions.json, with the project's acceptance checks as the build's end ran them (acceptance), and each one it found unmet is a finding as it stands, with its evidence. An unmet one that needs behaviour the code does not have yet is new behaviour: say so in the finding, since its fix goes back to the build as a new test case. Flag every unmet condition as high severity, naming the condition, the evidence and what would meet it. A condition only a live run or a person can judge is no finding."
         }
       ],
       "refute": "one",
@@ -417,6 +437,11 @@ const LENSES = {
           "name": "corpus-misalignment",
           "model": "sonnet",
           "needsCorpus": true
+        },
+        {
+          "name": "done-conditions",
+          "model": "sonnet",
+          "brief": "List every done condition the task text states: each line under its Acceptance criteria or Done when, and any other line that says when the task is done. Judge each against the diff and the tree as it stands: met or unmet, with the evidence that shows it (the file, the search, the test). pb has already checked the ones it can check in code; its judgments are in .pairingbuddy/run/done-conditions.json, with the project's acceptance checks as the build's end ran them (acceptance), and each one it found unmet is a finding as it stands, with its evidence. An unmet one that needs behaviour the code does not have yet is new behaviour: say so in the finding, since its fix goes back to the build as a new test case. Flag every unmet condition as high severity, naming the condition, the evidence and what would meet it. A condition only a live run or a person can judge is no finding."
         }
       ],
       "refute": "one",
@@ -1072,7 +1097,7 @@ const COURSE_VERDICT_SCHEMA = {
   "additionalProperties": false
 };
 
-// One course-checker call per fix group. It needs these names from elsewhere: buildKey, buildLabel and fixAttemptRound (from the stage's pb-inline-module lines: keys, labels), asPromptData and pinnedKey (from the other shared sources), and agent (from the workflow runtime).
+// One course-checker call per fix group. It needs these names from elsewhere: buildKey, buildLabel and fixAttemptRound (from the stage's pb-inline-module lines: keys, labels), asPromptData (from the other shared sources), and agent (from the workflow runtime).
 // config.schema is required: it is the course verdict schema, and the call pins its key into it.
 
 // D8, the checker runs on Opus on plan stages or after the stage's first rollback.
@@ -1106,7 +1131,7 @@ async function courseCheck(config) {
     agentType: 'pairingbuddy:course-checker',
     model: courseCheckerModel({ stage, rollbacks: config.rollbacks }),
     label: buildLabel({ stage, phase: null, role: 'course-checker', item: config.group.id, round }),
-    schema: pinnedKey(config.schema, key),
+    schema: config.schema,
   });
   const accepted = acceptGroupVerdict(config.group, verdict);
   if (accepted === null) log(`course check: no usable verdict for group ${config.group.id}`);
@@ -1159,8 +1184,8 @@ async function coverPieces({ readers, pieces, callPart, kind = 'lens' }) {
 //   lensOfFinding: the pb-inline-module line for shared-node/lens-merge.mjs
 //   fixKeepProblem: the pb-inline-module line for shared-node/handoffs.mjs (artifact mode only)
 //   mistakeKey, normalizeApproach: the pb-inline-module line for shared-node/mistake-check.mjs
-//   asPromptData, pinnedKey, taskBlock: the other shared sources
-//   lintReportOf, fixCheckpointOutcome, rollbackRoute, fixRetryRoute, MAX_LINT_MISSES, STEP_STOPS: shared-node/step-recovery.mjs
+//   asPromptData, taskBlock: the other shared sources
+//   lintReportOf, fixCheckpointOutcome, handedToBuildOf, rollbackRoute, fixRetryRoute, MAX_LINT_MISSES, STEP_STOPS: shared-node/step-recovery.mjs
 //   courseCheck: course-check.mjs
 //   runCommands: the stage runtime; agent: the workflow runtime
 // Config fields read:
@@ -1210,6 +1235,11 @@ const fixArtifactPathOf = (key) => `.pairingbuddy/run/task/artifacts/${key}.json
 //   'lint-failed' (artifact mode with fix.lint only): the lint ran and reported ok false, so the redraft is rolled back without a checker.
 //   'rejected': any other verdict, rolled back.
 //   'relay-lost': pb never answered the checkpoint, so pb sets the fix aside unjudged from its own ledger and a fresh fix is tried.
+//   'handed-to-build' (code mode only): pb refused the fix as new behaviour with no failing test first and kept it as an
+//     edge gap, which the build writes as a new test case (RED, then GREEN): the fix is set aside unjudged and the group is
+//     not tried again, since no fix may write it.
+// Every outcome also returns handedToBuild: how many behaviours pb handed to the build for this fix (a refusal hands one,
+// and a fix that names new_behaviour in its return hands each it names).
 //   'repeated': the fix's approach equals (once normalized) one of attempt.rejectedApproaches; refused before any checkpoint or checker, rolled back.
 // A rollback pb refuses leaves that group as is, its findings for the human at G:task-end, and the next group runs.
 async function fixGroup(config, attempt, spent) {
@@ -1239,7 +1269,7 @@ async function fixGroup(config, attempt, spent) {
     agentType,
     model: 'sonnet',
     label: buildLabel({ stage: config.stage, phase: null, role: 'fix', item: group.id, round }),
-    schema: pinnedKey(fix.schemaByAgentType[agentType], key),
+    schema: fix.schemaByAgentType[agentType],
   });
   // A fixer that came back with nothing may still have written its return file, which is what pb reads: in code mode its
   // checkpoint judges it, and a missing return is refused like any other, so the group is rolled back and tried again.
@@ -1252,13 +1282,15 @@ async function fixGroup(config, attempt, spent) {
   // A fix whose return the stage's finish would refuse is never kept, whatever a checker would say of it.
   const unkeepable = artifactMode ? fixKeepProblem(config.stage, fixed, fix.taskType) : null;
   if (unkeepable !== null) return { blocker, outcome: 'finish-refused', key, approach, why: unkeepable };
+  let handedToBuild = 0;
   if (!artifactMode) {
     spent.count += 1;
     const { result: relay } = await runCommands(config.stage, [`checkpoint --step fix --from ${key}`], { item: group.id, round });
     // pb never answered (relay-lost: pb's ledger knows what became of the fix, so pb is asked to roll it back), refused it,
     // or committed nothing (fix.diff is stale, so the checker is skipped): fixCheckpointOutcome says which.
     const judged = fixCheckpointOutcome(relay);
-    if (judged !== null) return { blocker, ...judged, key, approach };
+    if (judged !== null) return { blocker, ...judged, key, approach, handedToBuild: judged.outcome === 'handed-to-build' ? 1 : (judged.handedToBuild ?? 0) };
+    handedToBuild = handedToBuildOf(relay);
   }
   if (fix.lint && artifactMode) {
     spent.count += 1;
@@ -1277,12 +1309,12 @@ async function fixGroup(config, attempt, spent) {
     spent.count += 1;
     verdict = await check();
   }
-  if (verdict === null) return { blocker, outcome: 'unjudged', key, approach, why: 'the course checker gave no usable verdict, twice' };
+  if (verdict === null) return { blocker, outcome: 'unjudged', key, approach, handedToBuild, why: 'the course checker gave no usable verdict, twice' };
   // A committed fix that answered part of a group of several findings and missed one (the checker names it) is kept: its
   // tests passed and its work stands. Rolling it back threw away good fixes (live, 2026-12-08). The retry gets the missed one.
-  if (verdict.verdict !== 'better' && partialFix(verdict, group, artifactMode)) return { blocker, outcome: 'partial', key, verdict, approach };
-  if (verdict.verdict !== 'better') return { blocker, outcome: 'rejected', key, verdict, approach };
-  return { blocker, outcome: 'kept', key, approach, checked: true, ...(artifactMode ? { artifact: fixArtifactPathOf(key), final: fixed } : {}) };
+  if (verdict.verdict !== 'better' && partialFix(verdict, group, artifactMode)) return { blocker, outcome: 'partial', key, verdict, approach, handedToBuild };
+  if (verdict.verdict !== 'better') return { blocker, outcome: 'rejected', key, verdict, approach, handedToBuild };
+  return { blocker, outcome: 'kept', key, approach, handedToBuild, checked: true, ...(artifactMode ? { artifact: fixArtifactPathOf(key), final: fixed } : {}) };
 }
 
 // A missed-finding verdict on a code fix of a group of several findings: the fix answered the others.
@@ -1302,12 +1334,13 @@ function mistakeKeysOf(outcome, group, verdict) {
   if (outcome === 'hook-refused') return group.findings.map((finding) => mistakeKey(finding, 'hook-refused'));
   if (outcome === 'return-refused') return group.findings.map((finding) => mistakeKey(finding, 'return-refused'));
   if (outcome === 'finish-refused') return group.findings.map((finding) => mistakeKey(finding, 'finish-refused'));
-  if (outcome === 'relay-lost' || outcome === 'unjudged') return [];
+  if (outcome === 'relay-lost' || outcome === 'unjudged' || outcome === 'handed-to-build') return [];
   const finding = group.findings.find((f) => f.id === verdict.finding_id);
   return [mistakeKey(finding, verdict.mistake)];
 }
 
-// Returns { attempts, failedAttempts, lessons, stopReason, before, keptLenses, final }. keptLenses lists the lenses whose group a checked fix answered, the input findingOutcomes reads. final is the last kept artifact itself (artifact mode), or undefined when none was kept. attempts is the running count including priorAttempts, so a caller can pass it on. before is the last kept artifact's path, or the starting fix.before. lessons is the stage's growing note: one list for the whole loop, shown only in a retry's prompt. It starts from config.priorLessons when an earlier loop of the same stage (the lint loop) already wrote notes, since the note is the stage's.
+// Returns { attempts, failedAttempts, lessons, stopReason, before, keptLenses, final, handedToBuild }. handedToBuild counts the
+// behaviours pb handed to the build as new test cases (edge gaps): the stage sends the run back to the build for them. keptLenses lists the lenses whose group a checked fix answered, the input findingOutcomes reads. final is the last kept artifact itself (artifact mode), or undefined when none was kept. attempts is the running count including priorAttempts, so a caller can pass it on. before is the last kept artifact's path, or the starting fix.before. lessons is the stage's growing note: one list for the whole loop, shown only in a retry's prompt. It starts from config.priorLessons when an earlier loop of the same stage (the lint loop) already wrote notes, since the note is the stage's.
 async function fixLoop(config, survivors, budget = Infinity) {
   const spent = { count: 0 };
   let attempts = config.priorAttempts ?? 0;
@@ -1324,7 +1357,8 @@ async function fixLoop(config, survivors, budget = Infinity) {
   // The cap ends the retries, not the review: once reached, each later group still gets one try, so a lens's real
   // findings are never left untried because an earlier group used the cap (live, 2026-12-08).
   let capped = false;
-  const stop = (stopReason, wasCapped = capped) => ({ spawned: spent.count, attempts, failedAttempts, lintMisses, lessons, stopReason, capped: wasCapped, before, keptLenses, final });
+  let handedToBuild = 0;
+  const stop = (stopReason, wasCapped = capped) => ({ spawned: spent.count, attempts, failedAttempts, lintMisses, lessons, stopReason, capped: wasCapped, before, keptLenses, final, handedToBuild });
   // A fix that must work from inputs it was not given would work from less than it needs (a redraft with no diff restates
   // the draft before it): it is refused, and the stage stops on it rather than make that fix.
   const unnamed = (config.fix.requiredPaths ?? []).filter((name) => typeof config.fix.paths?.[name] !== 'string' || config.fix.paths[name] === '');
@@ -1346,7 +1380,8 @@ async function fixLoop(config, survivors, budget = Infinity) {
       if (budget - spent.count < attemptAgents(artifactMode)) return stop(STEP_STOPS.agentBudget);
       attempts += 1;
       const attempt = { group: current, fixAttempt: attempts, notes: retry ? lessons : [], retry, mustChangeApproach, rejectedApproaches, failedAttempts, lintMisses, before, artifactMode };
-      const { outcome, key, artifact, verdict, approach, checked, final: kept, blocker = '', why } = await fixGroup(config, attempt, spent);
+      const { outcome, key, artifact, verdict, approach, checked, final: kept, blocker = '', why, handedToBuild: handed = 0 } = await fixGroup(config, attempt, spent);
+      handedToBuild += handed;
       if (outcome === 'kept') {
         if (checked) keptLenses.push(group.lens);
         if (artifactMode) [before, final] = [artifact, kept];
@@ -1361,7 +1396,7 @@ async function fixLoop(config, survivors, budget = Infinity) {
         if (capped) break;
         continue;
       }
-      const rollback = await rollbackGroup(config, attempt, key, spent, { unjudged: outcome === 'unjudged' || outcome === 'relay-lost' });
+      const rollback = await rollbackGroup(config, attempt, key, spent, { unjudged: outcome === 'unjudged' || outcome === 'relay-lost' || outcome === 'handed-to-build' });
       // A rollback pb refuses is no reason to stop the stage: this group's findings are left as is, for the human at
       // G:task-end, and the next group runs.
       if (!rollback.ok) {
@@ -1369,6 +1404,11 @@ async function fixLoop(config, survivors, budget = Infinity) {
         break;
       }
       if (outcome === 'unjudged') lessons.push(`${group.id}: ${why}, so the fix was set aside unjudged`);
+      // New behaviour is the build's to write, test first: no retry of this group may write it.
+      if (outcome === 'handed-to-build') {
+        lessons.push(`${group.id}: the fix wrote new behaviour with no failing test first, so pb set it aside and handed it to the build as a new test case`);
+        break;
+      }
       if (outcome === 'finish-refused') lessons.push(`${group.id}: pb did not keep the fix, because the stage could not finish with it: ${why}. Keep what the finish needs while you fix the findings`);
       const printed = rollback.printed;
       if (outcome === 'lint-failed') {
@@ -1396,7 +1436,7 @@ async function fixLoop(config, survivors, budget = Infinity) {
 }
 
 // One read-only lens agent per lens, each at its own model. rankLensReturns, settleLensRound and acceptVerdict come from the stage's pb-inline-module line.
-// Outside names: buildKey, buildLabel, lensSlug, findingOutcomes (the stage's pb-inline-module lines), asPromptData, corpusBlock, pinnedKey, taskBlock (the other shared sources), fixLoop (fix-loop.mjs), agent and log (the workflow runtime).
+// Outside names: buildKey, buildLabel, lensSlug, findingOutcomes (the stage's pb-inline-module lines), asPromptData, corpusBlock, taskBlock (the other shared sources), fixLoop (fix-loop.mjs), agent and log (the workflow runtime).
 // Config fields read: stage, attempt, lenses (each { name, model }), subject, pieces (optional: the paths of the subject's pieces, from pb snapshot, read through coverPieces), corpus, agentBudget (optional: what is left of the stage's maxAgents), priorRollbacks (optional, passed to fixLoop) and fix (optional: turns the fix loop on; fixLoop reads the rest). config.schema is the lens-result schema and config.refuterSchema the refuter-verdict schema; each call pins its own key into its schema, so the tap files the return. The tests' wrapper stage passes no schema, so the call then runs unpinned.
 
 async function lensAttack(config) {
@@ -1428,7 +1468,7 @@ async function lensAttack(config) {
     agentType: 'pairingbuddy:lens',
     model: part.lens.model,
     label: buildLabel({ stage: config.stage, phase: null, role: 'lens', item: part.lens.name, round: 1 }),
-    ...(config.schema === undefined ? {} : { schema: pinnedKey(config.schema, keyOf(part.lens)) }),
+    ...(config.schema === undefined ? {} : { schema: config.schema }),
   });
   // Every piece goes to one part of each lens, and a part that skipped pieces reads them once more (cover-pieces.mjs).
   const { parts, results, answered, healed, unreadLines } = await coverPieces({ readers: config.lenses, pieces: config.pieces, callPart });
@@ -1471,7 +1511,7 @@ async function lensAttack(config) {
     agentType: 'pairingbuddy:refuter',
     model: finding.severity === 'high' ? 'opus' : 'sonnet',
     label: buildLabel({ stage: config.stage, phase: null, role: 'refuter', item: finding.id, round: 1 }),
-    ...(config.refuterSchema === undefined ? {} : { schema: pinnedKey(config.refuterSchema, refuterKeyOf(finding)) }),
+    ...(config.refuterSchema === undefined ? {} : { schema: config.refuterSchema }),
   })));
   // A verdict counts only for the finding its refuter was sent; a refuter that returned none, or another finding's id, files nothing.
   const accepted = verdicts.map((verdict, i) => acceptVerdict(attacked[i].id, verdict)).filter((verdict) => verdict !== null);
@@ -1489,7 +1529,7 @@ async function lensAttack(config) {
     .filter((said) => typeof said?.not_checked === 'string' && said.not_checked.trim() !== '')
     .map(({ not_checked }) => `a reviewer could not check: ${not_checked.trim()}`);
   const review = { findings: findingOutcomes(settled, fixed?.keptLenses ?? []), notCovered: [...settled.uncovered, ...unreadLines, ...limits] };
-  return { review, ...settled, agentsUsed: results.length + attacked.length + (fixed?.spawned ?? 0), ...(fixed === null ? {} : { attempts: fixed.attempts, lessons: fixed.lessons, capped: fixed.capped, final: fixed.final }), stopReason };
+  return { review, ...settled, agentsUsed: results.length + attacked.length + (fixed?.spawned ?? 0), ...(fixed === null ? {} : { attempts: fixed.attempts, lessons: fixed.lessons, capped: fixed.capped, final: fixed.final, handedToBuild: fixed.handedToBuild ?? 0 }), stopReason };
 }
 
 // One Sonnet lens call for the light review (one per part when the subject is in pieces, through coverPieces). ruleFocuses, settleFocuses, mergeLensReturns, buildKey, buildLabel and matchesGlob come from the stage's pb-inline-module lines.
@@ -1538,7 +1578,7 @@ async function lightReview(config) {
     agentType: 'pairingbuddy:lens',
     model: config.lightReview.model,
     label: buildLabel({ stage, phase: config.phase, role: 'lens', item: part.lens.name, round }),
-    ...(config.schema === undefined ? {} : { schema: pinnedKey(config.schema, keyOf(part)) }),
+    ...(config.schema === undefined ? {} : { schema: config.schema }),
   });
   // One reader, named for the cycle; a subject in pieces is read through coverPieces, like every other review.
   const { parts, results, healed, unreadLines } = await coverPieces({ readers: [{ name: config.item }], pieces: config.pieces, callPart, kind: 'light review' });
@@ -1588,6 +1628,10 @@ const SETTLED_ANSWERS_RULE = 'The human\'s answers are settled: a task line endi
 
 // Every agent a stage spawns goes through here, so each prompt opens with the tool rule and the path rule. They go first, so
 // a data block stays the prompt's last lines.
+// The call's key is in its prompt only ("Return pb_key exactly as: <key>"), never in its schema: the schema becomes the
+// agent's StructuredOutput tool, which opens the request ahead of the system prompt, so a key pinned there made every
+// agent's first request a full cache write (2026-12-17: 0 cache reads on the first turn of 225 agents). pb reads a return
+// by the key it asked for, so one filed under a miscopied key is a missing return, which every stage already handles.
 const pbAgent = (prompt, options) => agent(`${toolRuleFor(options?.agentType)}\n${PATH_RULE}\n\n${prompt}`, options);
 
 // The corpus is what pb snapshot found: the last document of the call that names paths, since the step may run another
@@ -1644,11 +1688,6 @@ function missingArgument() {
   return null;
 }
 
-const pinnedKey = (schema, pbKey) => ({
-  ...schema,
-  properties: { ...schema.properties, pb_key: { ...schema.properties.pb_key, enum: [pbKey] } },
-});
-
 // The serialized task cannot end its block or start a line of its own.
 const taskBlock = () => ['<task>', JSON.stringify(args.task).replace(/</g, '\\u003c'), '</task>'];
 
@@ -1660,15 +1699,19 @@ const cutOffItem = (item, n) => `${item ?? 'run'}-again${n}`;
 // The CLI commits and proves the evidence, so the runner only runs the words it is given, each with this call's key, under
 // which pb keeps what it printed. A stage that runs it more than once gives each run its own round, since a key is one
 // return. spawn counts it, for a stage that keeps a count. A call pb did not answer to the end is run again from the first
-// command it did not answer, under its own key, and the stage sees only the last return.
+// command it did not answer, under its own key. result is the last return; whole is pb's record of every command of the
+// call, the ones answered before a cut included, for a step whose commands are read apart (firstAndRest).
 async function runCommands(stage, commands, { tddPhase = null, item = null, round = 1, spawn = pbAgent } = {}) {
   let run = await runOnce(stage, commands, { tddPhase, item, round, spawn });
+  let whole = run.result;
   let left = commands;
   for (let n = 1, at = resumeAt(run.result, left.length); n <= MAX_CUT_OFFS && at !== -1; n += 1, at = resumeAt(run.result, left.length)) {
+    const standing = commands.length - left.length + at;
     left = left.slice(at);
     run = await runOnce(stage, left, { tddPhase, item: cutOffItem(item, n), round, spawn });
+    whole = resumedRecord(whole, standing, run.result);
   }
-  return run;
+  return { ...run, whole };
 }
 
 async function runOnce(stage, commands, { tddPhase, item, round, spawn }) {
@@ -1685,7 +1728,7 @@ async function runOnce(stage, commands, { tddPhase, item, round, spawn }) {
     ...commands.map((words) => pbCommand(`${words} --call ${pbKey}`)),
     '</commands>',
   ].join('\n');
-  const result = await spawn(prompt, { agentType: 'pairingbuddy:runner', label, schema: pinnedKey(RUNNER_SCHEMA, pbKey) });
+  const result = await spawn(prompt, { agentType: 'pairingbuddy:runner', label, schema: RUNNER_SCHEMA });
   return { pbKey, label, result };
 }
 
@@ -1841,6 +1884,24 @@ function resumeAt(relay, count) {
   return -1;
 }
 
+// A call run again from a command pb did not answer is still one call to the stage: the commands pb answered before the
+// cut stand (standing: how many), then the last run's record of the rest. earlier: the record so far.
+function resumedRecord(earlier, standing, last) {
+  const kept = pbAnswered(earlier) ? earlier.pb_docs.slice(0, Math.min(standing, pbRan(earlier))) : [];
+  if (kept.length === 0) return last;
+  const docs = pbAnswered(last) ? last.pb_docs.slice(0, pbRan(last)) : [];
+  return { ...last, pb_ran: kept.length + docs.length, pb_docs: [...kept, ...docs] };
+}
+
+// A call of a step's command and the commands that ride with it (a cycle's snapshot after its GREEN checkpoint), read
+// apart: first is the record of the step's command alone, rest the record of the others, or null when pb never got to
+// them. pb answered a later command only when the first exited 0, since the runner stops at the first refusal.
+function firstAndRest(relay) {
+  const ran = pbRan(relay);
+  if (ran <= 1) return { first: relay, rest: null };
+  return { first: { ...relay, cli_exit_code: 0, pb_ran: 1, pb_docs: relay.pb_docs.slice(0, 1) }, rest: { ...relay, pb_ran: ran - 1, pb_docs: relay.pb_docs.slice(1, ran) } };
+}
+
 // ---------- one step ----------
 
 // A step's call that ends the stage at once: pb already stopped the run (or set it waiting on the human), so no retry
@@ -1934,18 +1995,30 @@ const TESTS_FAILED = /^pb: the tests failed, so nothing was committed/m;
 const HOOK_REFUSED = /^pb: the commit hook refused the fix, so nothing was committed/m;
 // pb refused what the fixer returned (an empty commit subject, say): the fixer's mistake too, rolled back and retried.
 const RETURN_REFUSED = /^pb: the fix's return was refused, so nothing was committed/m;
+// pb refused the fix as new behaviour with no failing test first (edge-behaviour.mjs) and kept it as an edge gap: the build
+// writes it as a new test case, so no retry of the fix may write it.
+const NEW_BEHAVIOUR_REFUSED = /^pb: the fix adds new behaviour with no failing test first/m;
 
 // A code fix's checkpoint: relay-lost (pb never answered, so pb sets the fix aside from its own ledger), red, hook-refused,
-// return-refused, unjudged (any other refusal, with why), kept unchecked (pb committed nothing: a no-change fix that says
-// why), or null when pb committed it and the course checker judges it.
+// return-refused, handed-to-build (new behaviour, which the build writes as a new test case), unjudged (any other refusal,
+// with why), kept unchecked (pb committed nothing: a no-change fix that says why, with handedToBuild when its return named
+// behaviour for the build), or null when pb committed it and the course checker judges it.
 function fixCheckpointOutcome(relay) {
   if (!pbAnswered(relay)) return { outcome: 'relay-lost' };
   if (relay.cli_exit_code !== 0 && TESTS_FAILED.test(relay.cli_output ?? '')) return { outcome: 'red' };
   if (relay.cli_exit_code !== 0 && HOOK_REFUSED.test(relay.cli_output ?? '')) return { outcome: 'hook-refused' };
   if (relay.cli_exit_code !== 0 && RETURN_REFUSED.test(relay.cli_output ?? '')) return { outcome: 'return-refused' };
+  if (relay.cli_exit_code !== 0 && NEW_BEHAVIOUR_REFUSED.test(relay.cli_output ?? '')) return { outcome: 'handed-to-build' };
   if (relay.cli_exit_code !== 0) return { outcome: 'unjudged', why: `pb refused the fix's checkpoint: ${refusalWords(relay)}` };
-  if (pbDoc(relay)?.committed === false) return { outcome: 'kept', checked: false };
+  const handed = handedToBuildOf(relay);
+  if (pbDoc(relay)?.committed === false) return { outcome: 'kept', checked: false, ...(handed > 0 ? { handedToBuild: handed } : {}) };
   return null;
+}
+
+// How many behaviours pb handed to the build for a fix it committed: each the fix named in new_behaviour.
+function handedToBuildOf(relay) {
+  const handed = pbDoc(relay)?.handedToBuild;
+  return Number.isInteger(handed) && handed > 0 ? handed : 0;
 }
 
 // pb's word that a rollback has nothing to undo: the tree is already where the rollback would leave it.
@@ -2590,7 +2663,7 @@ const prompt = [
 // no draft stands there to overwrite. Only a drafter that returns nothing on every try leaves the lint with nothing.
 let result = null;
 for (let tries = 0; tries < MAX_TRIES && result === null; tries += 1) {
-  result = await pbAgent(prompt, { agentType: `pairingbuddy:${role}`, label, schema: pinnedKey(RESULT_SCHEMA, pbKey) });
+  result = await pbAgent(prompt, { agentType: `pairingbuddy:${role}`, label, schema: RESULT_SCHEMA });
 }
 
 const read = await snapshotOrStop(stage, ['snapshot'], { round: ROUND.snapshot });

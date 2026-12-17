@@ -60,9 +60,13 @@ const [selected] = argv;
 console.log("ran " + selected);
 // A failing run names what it ran as failing, as a real runner names a failing test (pytest's FAILED line).
 const exit = (code) => { if (code !== 0 && code !== 5) console.log("FAILED " + argv.join(" ")); process.exit(code); };
-const inFile = Object.entries(outcomes).filter(([name]) => name.startsWith(selected + "::")).map(([, code]) => code);
-if (inFile.length > 0) exit(inFile.some((code) => code !== 0) ? 1 : 0);
-exit(Object.hasOwn(outcomes, selected) ? outcomes[selected] : 5);
+const codeOf = (one) => {
+  const inFile = Object.entries(outcomes).filter(([name]) => name.startsWith(one + "::")).map(([, code]) => code);
+  if (inFile.length > 0) return inFile.some((code) => code !== 0) ? 1 : 0;
+  return Object.hasOwn(outcomes, one) ? outcomes[one] : 5;
+};
+// Several selectors are one batch: it fails with the first failing one's code, or 5 when one names nothing.
+exit(argv.length === 0 ? 5 : argv.map(codeOf).find((code) => code !== 0) ?? 0);
 `;
 
 const runner = (over) => ({ name: "fake", command: "node fake.mjs", test_directory: "tests", file_pattern: "*.mjs", run_args: [], selector_template: PYTEST_TEMPLATE, ...over });

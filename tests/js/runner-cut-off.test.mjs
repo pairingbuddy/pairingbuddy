@@ -8,7 +8,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 
-import { blockOf, runScript } from "./harness.mjs";
+import { blockOf, runScript, keyInPrompt } from "./harness.mjs";
 
 const stagePath = (name) => fileURLToPath(new URL(`../../workflows/${name}.js`, import.meta.url));
 const PLUGIN_ROOT = "/plugins/pairingbuddy";
@@ -51,7 +51,7 @@ for (const [name, cut] of [["killed", KILLED], ["timed out", TIMED_OUT], ["still
 function standInCutOffAt(cutAt, cut, green) {
   let cutOff = false;
   return async (prompt, { agentType, schema }) => {
-    const pb_key = schema?.properties?.pb_key?.enum?.[0];
+    const pb_key = keyInPrompt(prompt);
     if (agentType === "pairingbuddy:runner") {
       const commands = commandsOf(prompt);
       if (commands[0] === cutAt && !cutOff) {

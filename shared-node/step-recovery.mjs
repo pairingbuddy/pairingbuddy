@@ -91,6 +91,24 @@ export function resumeAt(relay, count) {
   return -1;
 }
 
+// A call run again from a command pb did not answer is still one call to the stage: the commands pb answered before the
+// cut stand (standing: how many), then the last run's record of the rest. earlier: the record so far.
+export function resumedRecord(earlier, standing, last) {
+  const kept = pbAnswered(earlier) ? earlier.pb_docs.slice(0, Math.min(standing, pbRan(earlier))) : [];
+  if (kept.length === 0) return last;
+  const docs = pbAnswered(last) ? last.pb_docs.slice(0, pbRan(last)) : [];
+  return { ...last, pb_ran: kept.length + docs.length, pb_docs: [...kept, ...docs] };
+}
+
+// A call of a step's command and the commands that ride with it (a cycle's snapshot after its GREEN checkpoint), read
+// apart: first is the record of the step's command alone, rest the record of the others, or null when pb never got to
+// them. pb answered a later command only when the first exited 0, since the runner stops at the first refusal.
+export function firstAndRest(relay) {
+  const ran = pbRan(relay);
+  if (ran <= 1) return { first: relay, rest: null };
+  return { first: { ...relay, cli_exit_code: 0, pb_ran: 1, pb_docs: relay.pb_docs.slice(0, 1) }, rest: { ...relay, pb_ran: ran - 1, pb_docs: relay.pb_docs.slice(1, ran) } };
+}
+
 // ---------- one step ----------
 
 // A step's call that ends the stage at once: pb already stopped the run (or set it waiting on the human), so no retry
@@ -184,18 +202,30 @@ const TESTS_FAILED = /^pb: the tests failed, so nothing was committed/m;
 const HOOK_REFUSED = /^pb: the commit hook refused the fix, so nothing was committed/m;
 // pb refused what the fixer returned (an empty commit subject, say): the fixer's mistake too, rolled back and retried.
 const RETURN_REFUSED = /^pb: the fix's return was refused, so nothing was committed/m;
+// pb refused the fix as new behaviour with no failing test first (edge-behaviour.mjs) and kept it as an edge gap: the build
+// writes it as a new test case, so no retry of the fix may write it.
+const NEW_BEHAVIOUR_REFUSED = /^pb: the fix adds new behaviour with no failing test first/m;
 
 // A code fix's checkpoint: relay-lost (pb never answered, so pb sets the fix aside from its own ledger), red, hook-refused,
-// return-refused, unjudged (any other refusal, with why), kept unchecked (pb committed nothing: a no-change fix that says
-// why), or null when pb committed it and the course checker judges it.
+// return-refused, handed-to-build (new behaviour, which the build writes as a new test case), unjudged (any other refusal,
+// with why), kept unchecked (pb committed nothing: a no-change fix that says why, with handedToBuild when its return named
+// behaviour for the build), or null when pb committed it and the course checker judges it.
 export function fixCheckpointOutcome(relay) {
   if (!pbAnswered(relay)) return { outcome: 'relay-lost' };
   if (relay.cli_exit_code !== 0 && TESTS_FAILED.test(relay.cli_output ?? '')) return { outcome: 'red' };
   if (relay.cli_exit_code !== 0 && HOOK_REFUSED.test(relay.cli_output ?? '')) return { outcome: 'hook-refused' };
   if (relay.cli_exit_code !== 0 && RETURN_REFUSED.test(relay.cli_output ?? '')) return { outcome: 'return-refused' };
+  if (relay.cli_exit_code !== 0 && NEW_BEHAVIOUR_REFUSED.test(relay.cli_output ?? '')) return { outcome: 'handed-to-build' };
   if (relay.cli_exit_code !== 0) return { outcome: 'unjudged', why: `pb refused the fix's checkpoint: ${refusalWords(relay)}` };
-  if (pbDoc(relay)?.committed === false) return { outcome: 'kept', checked: false };
+  const handed = handedToBuildOf(relay);
+  if (pbDoc(relay)?.committed === false) return { outcome: 'kept', checked: false, ...(handed > 0 ? { handedToBuild: handed } : {}) };
   return null;
+}
+
+// How many behaviours pb handed to the build for a fix it committed: each the fix named in new_behaviour.
+export function handedToBuildOf(relay) {
+  const handed = pbDoc(relay)?.handedToBuild;
+  return Number.isInteger(handed) && handed > 0 ? handed : 0;
 }
 
 // pb's word that a rollback has nothing to undo: the tree is already where the rollback would leave it.

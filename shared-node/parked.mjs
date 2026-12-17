@@ -6,19 +6,22 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { planFileOf } from "./plan-store.mjs";
 import { PUBLISH_GATE, answeredGate, appendGuidance, gatesFor, guidanceIn, publishApproval } from "./gates.mjs";
 import { CRASH_FILE } from "./crash.mjs";
 import { movableNow } from "./movable.mjs";
-import { conflictsPastTasks, mendRouteFor, pendingMendMerge, tasksForConflicts } from "./unit-end.mjs";
+import { conflictsPastTasks, isConflictMendTitle, mendRouteFor, nothingToMendAt, pendingMendMerge, tasksForConflicts } from "./unit-end.mjs";
 import { statedType } from "./stated-type.mjs";
 import STAGES from "./stages-contract.mjs";
 import { answeredQuestions } from "./questions.mjs";
-import { retryLater, retryOnNewBuild } from "./auto-route.mjs";
+import { baseCause, buildCause, failureCause, offeredFor, retryLater, retryOnNewBase, retryOnNewBuild } from "./auto-route.mjs";
+import { parsePlan } from "./plan.mjs";
 import { HUMAN_WAIT_FILE } from "./human-wait.mjs";
 import { pbBuild } from "./pb-build.mjs";
 import { TICK_ANSWER, parkedAnswers, parkedWait, replyWord } from "./parked-view.mjs";
 import { humanCommand } from "./verbs.mjs";
 import { staysInRun } from "./parked-paths.mjs";
+import { unitGitCwd } from "./unit-git-cwd.mjs";
 
 export const PARKED_DIR = [".pairingbuddy", "parked"];
 const ENTRY = "parked.json";
@@ -44,11 +47,11 @@ export function parkedContext(root, entry) {
   const plan = [entry.plan, ...parkedEntries(root).map((other) => other.plan), jsonOr(join(runOf(root), "unit.json"), null)?.plan].find((path) => typeof path === "string" && path !== "" && !path.startsWith("/") && !path.split(/[\\/]/).includes(".."));
   let planText = null;
   try {
-    if (plan !== undefined) planText = readFileSync(join(root, plan), "utf8");
+    if (plan !== undefined) planText = readFileSync(planFileOf(root, plan), "utf8");
   } catch {
     planText = null;
   }
-  return { build: pbBuild(), refusal: typeof entry.id === "string" ? jsonOr(parkedRefusalPath(root, entry.id), null) : null, planText };
+  return { build: pbBuild(), baseMove: baseMoveOf(root, entry), refusal: typeof entry.id === "string" ? jsonOr(parkedRefusalPath(root, entry.id), null) : null, planText };
 }
 
 // What stays in the root's run/ when a unit is parked: the repo's own files and the session's, not the unit's. The same rule
@@ -104,8 +107,20 @@ export function parkRun(root, record) {
   for (const name of readdirSync(from)) if (!stays(name)) renameSync(join(from, name), join(to, name));
   if (existsSync(taskJsonOf(root))) renameSync(taskJsonOf(root), taskJsonOf(parkedRootOf(root, id)));
   rmSync(join(from, PLACE), { force: true });
-  writeFileSync(join(parkedRootOf(root, id), ENTRY), `${JSON.stringify({ ...record, id, place, parkedAt: kept?.parkedAt ?? new Date().toISOString() }, null, 2)}\n`);
+  const offered = Array.isArray(kept?.offered) && kept.offered.length > 0 ? { offered: kept.offered } : {};
+  writeFileSync(join(parkedRootOf(root, id), ENTRY), `${JSON.stringify({ ...record, ...offered, id, place, parkedAt: kept?.parkedAt ?? new Date().toISOString() }, null, 2)}\n`);
   return id;
+}
+
+// The cause the open unit was just taken up for (auto-route.mjs failureCause, buildCause, baseCause, or a mend or approval
+// at its head), recorded on it: parked again, it keeps the record, and no route offers it again for that cause.
+export function recordOffer(root, cause) {
+  if (typeof cause !== "string" || cause === "") return;
+  const path = join(runOf(root), PLACE);
+  const kept = jsonOr(path, null);
+  if (kept === null) return;
+  const offered = Array.isArray(kept.offered) ? kept.offered : [];
+  if (!offered.includes(cause)) writeFileSync(path, JSON.stringify({ ...kept, offered: [...offered, cause] }));
 }
 
 // A unit not open yet whose first task is a [HUMAN] task, queued for the human while later units that do not depend on it
@@ -146,7 +161,7 @@ export function unparkRun(root, id) {
     rmSync(join(to, name), { recursive: true, force: true });
     renameSync(join(from, name), join(to, name));
   }
-  if (existsSync(from)) writeFileSync(join(to, PLACE), JSON.stringify({ place: entry.place, parkedAt: entry.parkedAt }));
+  if (existsSync(from)) writeFileSync(join(to, PLACE), JSON.stringify({ place: entry.place, parkedAt: entry.parkedAt, ...(Array.isArray(entry.offered) ? { offered: entry.offered } : {}) }));
   // A rename keeps the parked ledger's old write time, and the views read that time as when the run last moved: the unit
   // taken up is the run moving now, so a switch never reads as a run nothing moved for long (shared-node/stranded.mjs).
   const ledger = join(to, "task", "ledger.json");
@@ -172,7 +187,7 @@ export function writeEntry(root, id, change) {
 
 const gitOr = (root, args) => {
   try {
-    return execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    return execFileSync("git", args, { cwd: unitGitCwd(root), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
   } catch {
     return null;
   }
@@ -184,6 +199,37 @@ function parentMoved(root, entry) {
   const tip = gitOr(root, ["rev-parse", "--verify", "--quiet", `refs/heads/${entry.stackedOn.branch}`]);
   if (tip === null || tip === "") return false;
   return gitOr(root, ["merge-base", "--is-ancestor", tip, entry.head]) === null;
+}
+
+const lines = (text) => (text ?? "").split("\n").filter(Boolean);
+
+const remoteOf = (root) => {
+  const remote = jsonOr(join(root, ".pairingbuddy", "git-config.json"), null)?.remote;
+  return typeof remote === "string" && remote !== "" ? remote : "origin";
+};
+
+// The base's move since the unit was parked on entry.baseTip: { tip, touched } (touched: the base's change holds a file the
+// unit changed), or null when the base did not move or the entry kept no tip. Read from the last fetch, never fetched here.
+export function baseMoveOf(root, entry) {
+  if (typeof entry?.baseTip !== "string" || typeof entry.base !== "string" || typeof entry.branch !== "string") return null;
+  const tip = gitOr(root, ["rev-parse", "--verify", "--quiet", `refs/remotes/${remoteOf(root)}/${entry.base}`]);
+  if (tip === null || tip === "" || tip === entry.baseTip) return null;
+  const fork = gitOr(root, ["merge-base", entry.baseTip, entry.branch]);
+  const unitFiles = new Set(fork === null ? [] : lines(gitOr(root, ["diff", "--name-only", fork, entry.branch])));
+  return { tip, touched: lines(gitOr(root, ["diff", "--name-only", entry.baseTip, tip])).some((file) => unitFiles.has(file)) };
+}
+
+// The cause the parking rule would take this parked unit up for now (entryFacts' cause), or null: what pb unit switch
+// records on it (recordOffer).
+export function offerCause(root, entry) {
+  let units = null;
+  try {
+    const { planText } = parkedContext(root, entry);
+    units = planText === null ? null : parsePlan(planText).units;
+  } catch {
+    units = null;
+  }
+  return entryFacts(root, entry, units).cause ?? null;
 }
 
 const pendingTasks = (planUnit) => (planUnit?.tasks ?? []).filter(({ checked, skipped }) => !checked && !skipped);
@@ -218,22 +264,33 @@ export function entryFacts(root, entry, units) {
   const facts = { id: entry.id, unit: entry.unit, kind: entry.kind, parent, waiting: false, approved: false, needsWork: false, dependents: dependentsOf(units, entry.unit), ...queued };
   if (entry.kind === "publish") {
     const answered = answeredQuestions(unitFile).length > 0;
-    const needsWork = answered || (first !== undefined && !first.human) || parentMoved(root, entry);
+    const needsWorkNow = answered || (first !== undefined && !first.human) || parentMoved(root, entry);
     const work = workOf(first) ?? (answered ? "rework" : null);
     const approval = ledger === null ? "none" : publishApproval(ledger);
-    return { ...facts, waiting: ledger?.needsHuman?.gate === PUBLISH_GATE, approved: approval === "human" || approval === "keep-local", needsWork, ...(needsWork && work !== null ? { work } : {}) };
+    const approvedNow = approval === "human" || approval === "keep-local";
+    // Taken up for this work, or to go out, at this very head already, and back unchanged: no route offers it again for the
+    // same cause (auto-route.mjs offeredFor), so it waits on the human.
+    const cause = needsWorkNow ? `work:${work ?? "other"}:${entry.head ?? ""}` : approvedNow ? `approved:${entry.head ?? ""}` : null;
+    const spent = cause !== null && offeredFor(entry, cause);
+    const needsWork = needsWorkNow && !spent;
+    return { ...facts, waiting: spent || ledger?.needsHuman?.gate === PUBLISH_GATE, approved: approvedNow && !spent, needsWork, ...(needsWork && work !== null ? { work } : {}), ...(cause !== null && !spent ? { cause } : {}) };
   }
   if (entry.kind === "decision") {
-    // pb's own failure (a stop past its reruns, a crash, a dead stage, a loop, a refusal) is tried again on its own, up to
-    // AUTO_RETRIES times (shared-node/auto-route.mjs retryLater), before it counts as the human's decision; only then does it
-    // wait on them.
+    // pb's own failure (a stop past its reruns, a crash, a dead stage, a loop, a refusal) is tried again on its own, once per
+    // kind of failure and up to AUTO_RETRIES times (shared-node/auto-route.mjs retryLater), before it counts as the human's
+    // decision; only then does it wait on them.
     const later = retryLater(entry);
-    // pb changed since the unit stopped: it is taken up once more on the new build, at the next boundary, before the human
-    // is asked (auto-route.mjs retryOnNewBuild).
-    const rebuilt = !later && retryOnNewBuild(entry, ledger, pbBuild());
+    // pb changed since the unit stopped, or its base moved over the unit's own files: it is taken up once more, once per
+    // build or base tip, at the next boundary, before the human is asked (auto-route.mjs retryOnNewBuild, retryOnNewBase).
+    const build = pbBuild();
+    const onBuild = !later && retryOnNewBuild(entry, ledger, build);
+    const move = later || onBuild ? null : baseMoveOf(root, entry);
+    const onBase = move !== null && retryOnNewBase(entry, ledger, move);
+    const rebuilt = onBuild || onBase;
     // It waits exactly when pb unit switch would bring it back still held (movable.mjs, the one predicate).
     const waiting = !movableNow(parkedMoveState(root, entry, ledger, rebuilt));
-    return { ...facts, waiting, retryLater: later, rebuilt, green: entry.green === true };
+    const cause = later ? failureCause(entry) : onBuild ? buildCause(build) : onBase ? baseCause(move.tip) : null;
+    return { ...facts, waiting, retryLater: later, rebuilt, green: entry.green === true, ...(cause !== null && !waiting ? { cause } : {}) };
   }
   if (entry.kind === "human-task") return { ...facts, waiting: first?.human === true };
   return { ...facts, waiting: !movableNow(parkedMoveState(root, entry, ledger, false)) };
@@ -249,8 +306,11 @@ function parkedMoveState(root, entry, ledger, rebuilt) {
   const onBranch = unitFile !== null && typeof entry.branch === "string";
   const conflictsLeft = onBranch && conflictsPastTasks(root, unitFile, tasksForConflicts(root, unitFile), { ref: entry.branch }).length > 0;
   // A G:type question on a Mend whose type pb pins is pb's to answer (unit-end.mjs mendRouteFor): pb unit switch does.
-  const merge = onBranch && ledger?.needsHuman?.gate === "G:type" ? pendingMendMerge(root, unitFile, { ref: entry.branch }) : null;
-  const typePinned = merge !== null && mendRouteFor({ ledger, merge, stated: statedType(ledger.task, STAGES.migratedTypes) }) !== null;
+  const atType = onBranch && ledger?.needsHuman?.gate === "G:type";
+  const merge = atType ? pendingMendMerge(root, unitFile, { ref: entry.branch }) : null;
+  // A conflict Mend with nothing left to resolve on its branch is pinned too: it only verifies (unit-end.mjs mendTaskType).
+  const nothingLeft = atType && isConflictMendTitle(String(ledger.task ?? "").split("\n\n")[0]) && nothingToMendAt(root, entry.branch);
+  const typePinned = (merge !== null || nothingLeft) && mendRouteFor({ ledger, merge, stated: statedType(ledger.task, STAGES.migratedTypes), nothingLeft }) !== null;
   return { entry, ledger, answered: answered === undefined ? undefined : { answer: answered.answer, gate: answered.name }, refusal: jsonOr(parkedRefusalPath(root, entry.id), null), crashed, rebuilt, conflictsLeft, typePinned };
 }
 

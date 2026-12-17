@@ -8,7 +8,7 @@ import { describe, test } from "node:test";
 
 import { graphFor, loadStages, needsTestSelection, safetyNetStages } from "../../shared-node/stages.mjs";
 import { statedType, statedTypeSource } from "../../shared-node/stated-type.mjs";
-import { CODE_MEND_TYPE, LIGHT_MEND_TYPE, conflictMendTask, mendTask, mendTaskType, pinnedRoute, textOnlyConflict } from "../../shared-node/unit-end.mjs";
+import { CODE_MEND_TYPE, LIGHT_MEND_TYPE, conflictMendTask, mendTask, mendTaskType, nothingToMend, pinnedRoute, textOnlyConflict } from "../../shared-node/unit-end.mjs";
 
 const ROOT = new URL("../..", import.meta.url).pathname;
 const merge = (files) => ({ sha: "dc12f00".padEnd(40, "1"), target: "origin/main", files });
@@ -49,6 +49,24 @@ describe("mendTaskType", () => {
     assert.equal(mendTaskType({ title: "Task 3: Add the export", merge: merge(["README.md"]) }), null);
     assert.equal(mendTaskType({ title: titleFor({ ...merge(["README.md"]), sha: "3f556b5".padEnd(40, "0") }), merge: merge(["README.md"]) }), null);
     assert.equal(mendTaskType({ title: titleFor(merge(["README.md"])), merge: null }), null);
+  });
+
+  // Live, 2026-12-17: unit 008's Mend 2 named a merge already resolved on the branch; intake typed it a config change, and
+  // its config step "changed nothing" on attempt after attempt, each counted a failure.
+  test("a Mend with nothing left to resolve on the branch takes the light route: it only verifies, whatever merge it names", () => {
+    const named = { ...merge(["src/app.mjs"]), sha: "3f556b5".padEnd(40, "0") };
+    assert.equal(mendTaskType({ title: titleFor(named), merge: merge(["README.md"]), nothingLeft: true }), LIGHT_MEND_TYPE);
+    assert.equal(mendTaskType({ title: titleFor(named), merge: null, nothingLeft: true }), LIGHT_MEND_TYPE);
+    assert.equal(mendTaskType({ title: titleFor(named), merge: null, nothingLeft: false }), null, "markers or unmerged paths left: intake decides");
+    assert.equal(mendTaskType({ title: "Task 3: Add the export", merge: null, nothingLeft: true }), null, "only a conflict Mend");
+    const code = merge(["src/app.mjs"]);
+    assert.equal(mendTaskType({ title: titleFor(code), merge: code, nothingLeft: true }), CODE_MEND_TYPE, "the pending merge's own Mend keeps its route");
+  });
+
+  test("nothing left to mend: no marker in a tracked file and no unmerged path", () => {
+    assert.equal(nothingToMend({ markedFiles: [], unmerged: [] }), true);
+    assert.equal(nothingToMend({ markedFiles: ["CHANGELOG.md"], unmerged: [] }), false);
+    assert.equal(nothingToMend({ markedFiles: [], unmerged: ["src/a.mjs"] }), false);
   });
 
   test("a test file among them takes the code mend route", () => {

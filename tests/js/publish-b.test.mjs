@@ -517,7 +517,8 @@ describe("publish-moved-base-guard", () => {
     const unit = publishableUnit();
     const { repo, branch } = unit;
     const unitBefore = readFileSync(unitFile(repo), "utf8");
-    const newTip = pushFromSecondClone(repo, "moved.txt");
+    // The base touches the unit's own file, so publish must take it in first (publish-take-in.mjs).
+    const newTip = pushFromSecondClone(repo, "export-1.txt", "the base's export\n");
     assert.notEqual(newTip, readUnitRecord(repo).baseSha, "origin/main moved past the unit's recorded base");
 
     const { gh, result } = publishUnit(unit);
@@ -535,7 +536,7 @@ describe("publish-moved-base-guard", () => {
     const { repo, branch } = unit;
     git(repo, "push", "-q", "origin", branch);
     const pushedTip = remoteRef(repo, `refs/heads/${branch}`);
-    pushFromSecondClone(repo, "moved.txt");
+    pushFromSecondClone(repo, "export-1.txt", "the base's export\n");
 
     const { gh, result } = publishUnit(unit);
 
@@ -543,6 +544,19 @@ describe("publish-moved-base-guard", () => {
     assert.match(result.stderr, /base .*moved/i, "the refusal says the base moved");
     assert.equal(remoteRef(repo, `refs/heads/${branch}`), pushedTip, "the pushed branch is untouched");
     assert.deepEqual(gh.prCreates(), [], "gh saw no pr create");
+  });
+  // Live, 2026-12-17: PR 159 went from Mend 2 to Mend 5, each publish merging a base other PRs move several times an hour.
+  test("publish-pushes-the-tested-head-when-the-moved-base-merges-cleanly-and-touches-no-unit-file", () => {
+    const unit = publishableUnit();
+    const { repo, branch } = unit;
+    const head = git(repo, "rev-parse", "HEAD");
+    pushFromSecondClone(repo, "moved.txt");
+
+    const { gh, result } = publishUnit(unit);
+
+    assert.equal(result.code, 0, `pb publish goes on, stdout ${result.stdout}, stderr ${result.stderr}`);
+    assert.equal(remoteRef(repo, `refs/heads/${branch}`), head, "what goes out is the tested HEAD, with no base merge");
+    assert.equal(gh.prCreates().length, 1);
   });
   test("publish-keeps-local-and-skips-despite-unreachable-or-moved-base", () => {
     const cases = {
@@ -587,7 +601,7 @@ describe("publish-moved-base-guard", () => {
   test("a-moved-base-is-brought-in-with-the-publish-run-open", () => {
     const unit = publishableUnit({ approval: "none" });
     const { repo, branch } = unit;
-    pushFromSecondClone(repo, "moved.txt");
+    pushFromSecondClone(repo, "export-1.txt", "the base's export\n");
     assert.equal(publishUnit(unit).result.code, REFUSED, "publish refuses on the moved base");
 
     pb(repo, "unit", "status");

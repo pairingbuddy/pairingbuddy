@@ -5,6 +5,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { planFileOf } from "./plan-store.mjs";
 import { readGitConfig } from "./gitconf.mjs";
 import { capHolds, capOf, capReason, capWaitWords, unfinishedCount } from "./unfinished-cap.mjs";
 
@@ -20,6 +21,7 @@ import { unitPlanTasks } from "./next-unit.mjs";
 import { CONFLICT_TASKS, baseTakeInMoves, conflictsPastTasks, suiteMendsSpent, tasksForConflicts } from "./unit-end.mjs";
 import { SUITE_MENDS } from "./auto-route.mjs";
 import { pbCommand } from "./verbs.mjs";
+import { unitGitCwd } from "./unit-git-cwd.mjs";
 
 const jsonOr = (path, fallback) => {
   try {
@@ -36,7 +38,7 @@ const inRepo = (path) => typeof path === "string" && path !== "" && !path.starts
 function planRead(root, plan) {
   if (!inRepo(plan)) return { units: null, problems: [] };
   try {
-    const { units, problems } = parsePlan(readFileSync(join(root, plan), "utf8"));
+    const { units, problems } = parsePlan(readFileSync(planFileOf(root, plan), "utf8"));
     return problems.length > 0 ? { units: null, problems } : { units, problems: [] };
   } catch (e) {
     return { units: null, problems: [`it does not read: ${e.message}`] };
@@ -48,7 +50,7 @@ function greenAtLastTask(root, unitFile, ledger) {
   const last = unitFile.tasks?.at(-1)?.headSha;
   if (typeof last !== "string" || (ledger !== null && (ledger.commits ?? []).length > 0)) return false;
   try {
-    return execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() === last;
+    return execFileSync("git", ["rev-parse", "HEAD"], { cwd: unitGitCwd(root), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() === last;
   } catch {
     return false;
   }
@@ -56,7 +58,7 @@ function greenAtLastTask(root, unitFile, ledger) {
 
 const cleanTree = (root) => {
   try {
-    return execFileSync("git", ["status", "--porcelain"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() === "";
+    return execFileSync("git", ["status", "--porcelain"], { cwd: unitGitCwd(root), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() === "";
   } catch {
     return false;
   }
