@@ -33,3 +33,19 @@ test("CHANGELOG.md keeps one [Unreleased] section with both sides' entries", () 
     "the entry brought in from origin/feature/deterministic-workflows is missing from [Unreleased]",
   );
 });
+
+const originConflictEntries = [
+  ["file forms", /A session can now propose a structured config value/],
+  ["Mend type", /A Mend never asks the human for its type/],
+  ["movable", /A parked unit named "can go on" is never parked again/],
+  ["generated files", /Generated files are never mended by hand or by an agent/],
+];
+
+for (const [name, pattern] of originConflictEntries) {
+  test(`CHANGELOG.md [Unreleased] keeps the origin entry on ${name}`, () => {
+    const changelog = readFileSync(new URL("../../CHANGELOG.md", import.meta.url), "utf8");
+    const unreleasedSection = (changelog.split("## [Unreleased]")[1] ?? "").split(/^## \[/m)[0];
+
+    assert.match(unreleasedSection, pattern, `the origin entry on ${name} is missing from [Unreleased]`);
+  });
+}
