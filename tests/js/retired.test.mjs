@@ -324,8 +324,24 @@ test("no gpg sign planted in a cli file is reported", async () => {
   );
 });
 
-test("git force flag in a cli git invocation is reported", () => {
-  assert.fail(NOT_IMPLEMENTED);
+test("git force flag in a cli git invocation is reported", async () => {
+  const { scanRetired } = await import("../../shared-node/retired-rules.mjs");
+  const files = {
+    "cli/publish.mjs": 'run("git", ["push", "--force", "origin", branch]);\n',
+    "cli/branch.mjs": 'run("git", ["branch", "--force", name, sha]);\n',
+    "cli/status.mjs": 'run("git", ["status"]);\n',
+  };
+
+  const findings = scanRetired(files);
+
+  assert.deepEqual(
+    findings.filter((finding) => finding.rule === "git-force"),
+    [
+      { rule: "git-force", path: "cli/publish.mjs" },
+      { rule: "git-force", path: "cli/branch.mjs" },
+    ],
+    "each cli file with a git invocation carrying --force is reported with its path",
+  );
 });
 
 test("pb human adopt force flag in cli pb mjs is not reported", () => {
