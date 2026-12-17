@@ -326,6 +326,7 @@ JS_TEST_FILES = [
     "tests/js/light-mend.test.mjs",
     "tests/js/light-mend-cli.test.mjs",
     "tests/js/changelog-merge-cli.test.mjs",
+    "tests/js/changelog-resolved.test.mjs",
     "tests/js/generated-files.test.mjs",
     "tests/js/generated-files-cli.test.mjs",
     "tests/js/movable.test.mjs",
