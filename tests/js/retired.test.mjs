@@ -86,8 +86,21 @@ test("ask user question in an agent file is reported", async () => {
   );
 });
 
-test("ask user question outside agents is not reported by this rule", () => {
-  assert.fail(NOT_IMPLEMENTED);
+test("ask user question outside agents is not reported by this rule", async () => {
+  const { scanRetired } = await import("../../shared-node/retired-rules.mjs");
+  const files = {
+    "skills/coding/SKILL.md": "Use AskUserQuestion to ask the human.\n",
+    "docs/notes.md": "AskUserQuestion was removed from agents.\n",
+    "agents/write-code.md": "Return findings as JSON.\n",
+  };
+
+  const findings = scanRetired(files);
+
+  assert.deepEqual(
+    findings.filter((finding) => finding.rule === "ask-user-question"),
+    [],
+    "AskUserQuestion in a skill or a doc is not reported by the agent-only rule",
+  );
 });
 
 test("human review heading in an agent or skill is reported", () => {
