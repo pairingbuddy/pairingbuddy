@@ -66,6 +66,28 @@ test("a resolved merge the repo's commit hook refuses gets git's markers back, f
   assert.match(readFileSync(join(repo.dir, "CHANGELOG.md"), "utf8"), /^<<<<<<< [^\n]*\n- Unit fix\.\n=======\n- Base fix\.\n>>>>>>> /m);
 });
 
+// Live, 2026-12-17: each base merge into PR 159 left 20 to 28 files for its Mend, most of them files no commit of the
+// unit's own changed (an earlier merge's resolution was all that differed from the base).
+test("a conflict in a file no commit of the unit's own changed takes the base's side by rule: no marker and no Mend", () => {
+  const repo = unitBehindAChangelogEntry();
+  pushFromSecondClone(repo, "shared.txt", "base one\n");
+  git(repo, "fetch", "-q", "origin");
+  assert.throws(() => git(repo, "merge", "-q", "--no-commit", "origin/main"), undefined, "the CHANGELOG conflicts, resolved by hand below");
+  writeFileSync(join(repo.dir, "CHANGELOG.md"), changelog("- Unit fix.", "- Base fix."));
+  writeFileSync(join(repo.dir, "shared.txt"), "an earlier merge's own resolution\n");
+  git(repo, "add", "-A");
+  git(repo, "commit", "-q", "-m", "an earlier base merge");
+  writeFileSync(unitPath(repo), `${JSON.stringify({ ...readUnit(repo), baseSha: git(repo, "rev-parse", "origin/main") }, null, 2)}\n`);
+  pushFromSecondClone(repo, "shared.txt", "base two\n");
+
+  const status = ok(pb(repo, "unit", "status"));
+
+  assert.equal(status.conflictsLeft, undefined, JSON.stringify(status));
+  assert.equal(readFileSync(join(repo.dir, "shared.txt"), "utf8"), "base two\n");
+  assert.match(git(repo, "log", "-1", "--format=%B"), /took the base's side of shared\.txt/);
+  assert.equal(readUnit(repo).mergeConflicts, undefined);
+});
+
 test("a CHANGELOG conflict beside a conflict in another file: the CHANGELOG is resolved, only the other file is left for the Mend", () => {
   const repo = unitBehindAChangelogEntry({ alsoCode: true });
 

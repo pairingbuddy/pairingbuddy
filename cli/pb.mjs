@@ -15,7 +15,7 @@ import { existingTestsOfCases, namesOfCases, resolveTestName } from "../shared-n
 import { REFACTOR_CODE_ROLE, REFACTOR_TESTS_ROLE, CheckpointRefused, OwnTestFileChanged, OutsideStepScope, isRetype, CheckpointStopped, CommitHookRefused, assertCurrentKey, assertKeyIsCurrent, branchOf, checkedPath, checkpointVerbSteps, commitPaths, diffOfCommit, fileAtCommit, headOf, treeOfCommit, workingTreeOf, isCheckpointCall, isKey, isOnHead, parseRollbackArgs, planCommit, remainingFiles, statusEntries, stepCommitType, stepRoles, stepRunsFor, stepTests, taskTypesOfStep, typesByPaths, untrackedFiles, writesDiff } from "../shared-node/checkpoint.mjs";
 import { repeatAfterPass, repeatingNode } from "../shared-node/repeat.mjs";
 import { gateFacts } from "../shared-node/gate-facts.mjs";
-import { baselineFailures, excusedByBaseline, judgedRecord, runKey } from "../shared-node/baseline.mjs";
+import { baselineFailures, excusedByBaseline, greenBefore, judgedRecord, runKey } from "../shared-node/baseline.mjs";
 import { judgedShrink, shrinkText, suiteReach } from "../shared-node/suite-shrink.mjs";
 import { judgedConditions, unmetConditions, unmetText } from "../shared-node/done-conditions.mjs";
 import { acceptanceGaps, edgeBehaviourProblem, edgeGapsReport, edgeGapsStop, edgeGapsToHand, newBehaviourOf, pendingEdgeGaps, unbuiltEdgeGaps, withEdgeGaps, withGapsHanded } from "../shared-node/edge-behaviour.mjs";
@@ -68,7 +68,7 @@ import { CRASH_FILE } from "../shared-node/crash.mjs";
 import { KEY_TOKEN, buildKey, parseKey } from "../shared-node/keys.mjs";
 import { carriedTests, closedTestsPutBack, isClosedCycle, recheckRoutes } from "../shared-node/build-pass.mjs";
 import { LOOP_FILE, noteTold } from "../shared-node/auto-loop.mjs";
-import { PUBLISH_TRIES, STAGE_TRIES, conflictRunStep, edgeSendBackMayGo, mendAskMayGo, pausedOver, publishTriesLeft, retryLater, retryOnNewBuild, sendBackMayGo, suiteMendMayOpen, takeBaseHold, takeInStep, takeInWay, triesSpentAt } from "../shared-node/auto-route.mjs";
+import { PUBLISH_TRIES, STAGE_TRIES, conflictRunStep, edgeSendBackMayGo, mendAskMayGo, pausedOver, publishTriesLeft, retryLater, retryOnNewBase, retryOnNewBuild, sendBackMayGo, suiteMendMayOpen, takeBaseHold, takeInStep, takeInWay, triesSpentAt } from "../shared-node/auto-route.mjs";
 import { clearPause, readPause, writePause } from "../shared-node/pause.mjs";
 import { autoParkInfo, futileOf, runStatus, stageStopOf, statusText, actionFor, readRun, seenRun } from "../shared-node/next-action.mjs";
 import { plainName, stageRun } from "../shared-node/plain-names.mjs";
@@ -89,7 +89,7 @@ import { keepRunnerNames, namingRunArgs, runNamesTests, runnerNames } from "../s
 import { ATTEMPT_CAP, BLOCKED, CHECK_FAILED, COMMIT_FAILED, COMMIT_PLAN_UNUSABLE, MISSING_ARTIFACT, NO_SELECTOR_TEMPLATE, PR_LABEL_MISSING, STAGE_STOP_REASONS, TESTS_NOT_BUILT } from "../shared-node/stop-codes.mjs";
 import { refusalSummary, runSummary } from "../shared-node/run-summary.mjs";
 import { unitStatusRunning, withUnitStatusMark } from "../shared-node/unit-status-mark.mjs";
-import { queueHumanTask, parkRun, parkedAnswerLines, parkedContext, parkedEntries, parkedLedgerPath, parkedRootOf, blockedUnitNames, parkedUnitNames, parkedUnitPath, readEntry, unparkRun, writeEntry } from "../shared-node/parked.mjs";
+import { baseMoveOf, offerCause, recordOffer, queueHumanTask, parkRun, parkedAnswerLines, parkedContext, parkedEntries, parkedLedgerPath, parkedRootOf, blockedUnitNames, parkedUnitNames, parkedUnitPath, readEntry, unparkRun, writeEntry } from "../shared-node/parked.mjs";
 import { answerWord, parkedAnswers, parkedUnitName, parkedWait } from "../shared-node/parked-view.mjs";
 import { lineChoices } from "../shared-node/ask-evidence.mjs";
 import { pbBuild } from "../shared-node/pb-build.mjs";
@@ -110,7 +110,7 @@ import { attemptPutAway, putAwayAtStart } from "../shared-node/attempt-start.mjs
 import { releasedBySwitch } from "../shared-node/movable.mjs";
 import { pbTypeLine, statedOf } from "../shared-node/stated-type.mjs";
 import { appendCallResult, splitCall } from "../shared-node/call-results.mjs";
-import { MEND_CONTEXT, PUBLISH_RUN_FILES, baseMoved, conflictFilesLeft, conflictMendStep, conflictsLeft, freshMendTask, freshSuiteMendTask, openOnTheirOwn, MEND_TYPES, mendRouteFor, mendTaskType, pinnedRoute, mendCommitsOf, mendResolvedUncommitted, pendingMendMerge, conflictHold, conflictMendAction, conflictMendTask, conflictNeedingTask, failedSuiteNeedingTask, mendCount, mendTask, runForBase, baselineBehindMerge, suiteMendsDone } from "../shared-node/unit-end.mjs";
+import { MEND_CONTEXT, PUBLISH_RUN_FILES, baseMoved, baseTakeInDue, publishTakeInOf, conflictFilesLeft, conflictMendStep, conflictsLeft, freshMendTask, freshSuiteMendTask, openOnTheirOwn, MEND_TYPES, isConflictMendTitle, mendRouteFor, mendTaskType, nothingToMendIn, pinnedRoute, mendCommitsOf, mendResolvedUncommitted, pendingMendMerge, conflictHold, conflictMendAction, conflictMendTask, conflictNeedingTask, failedSuiteNeedingTask, mendCount, mendTask, runForBase, baselineBehindMerge, suiteMendsDone } from "../shared-node/unit-end.mjs";
 import { FILE_FORMS, TextInputRefused, proposeLine, withFileForms } from "../shared-node/file-forms.mjs";
 import { VERB_CLASSES, ensureShim, humanCommand, isHelpLine, matchVerb, pbCommand, shaMismatchRemedy, typedCommand } from "../shared-node/verbs.mjs";
 
@@ -583,13 +583,13 @@ function runEnd(args) {
 }
 
 // The light route (unit-end.mjs mendTaskType) when the code run's task is the Mend of the pending merge and that merge's
-// files are prose that no test runner reads as a test; null otherwise, so intake types the task.
+// files are prose that no test runner reads as a test, or when the task is a conflict Mend with nothing left to resolve on
+// the branch (it only verifies); null otherwise, so intake types the task.
 function lightMendTypeOf(root, task, configHash = validatedConfigHash(root)) {
   const unit = existsSync(unitPathOf(root)) ? readOpenUnit(root) : null;
-  if (unit === null || task === null) return null;
+  if (unit === null || task === null || !isConflictMendTitle(task.description)) return null;
   const merge = pendingMendMerge(root, unit);
-  if (merge === null) return null;
-  return mendTaskType({ title: task.description, merge, isTestFile: isTestFileOf(readTestConfig(root, configHash)) });
+  return mendTaskType({ title: task.description, merge, isTestFile: isTestFileOf(readTestConfig(root, configHash)), nothingLeft: nothingToMendIn(root) });
 }
 
 // Base first (auto-route.mjs baseHold): a code run opened in a unit takes the unit's moved base in before its first stage,
@@ -597,7 +597,7 @@ function lightMendTypeOf(root, task, configHash = validatedConfigHash(root)) {
 // in or the remote cannot be read; a take-in pb refused is reported, and pb status --action names it again.
 function baseFirstAtOpen(root, gitConfig) {
   const unit = readOpenUnit(root);
-  if (unit === null || !fetchedQuietly(root, gitConfig.remote) || !baseMoved(root, unit)) return null;
+  if (unit === null || !fetchedQuietly(root, gitConfig.remote) || !baseTakeInDue(root, unit)) return null;
   // The run was just claimed, so intake has recorded no baseline yet: nothing here runs a suite.
   try {
     return reconcileBeforeSuite(root, unit).done;
@@ -1867,7 +1867,21 @@ function filesOfCommits(root, commits) {
 }
 
 // A baseline keeps the suite's reach, so a later full run can tell a test file that left it (suite-shrink.mjs).
-const withReach = (record, root, config) => ({ ...record, reach: suiteReach(config, repoFiles(root)) });
+const withReach = (record, root, config) => withGreenBefore({ ...record, reach: suiteReach(config, repoFiles(root)) }, root, config);
+
+// A baseline taken past a base merge on a unit that was green before it judges from that green point (baseline.mjs
+// greenBefore): it excuses no failure, and a test file the merge brought where no runner reaches it counts as unreached.
+function withGreenBefore(record, root, config) {
+  const unit = existsSync(unitPathOf(root)) ? readStateJson(unitPathOf(root)) : null;
+  if (unit === null || typeof unit !== "object") return record;
+  const holds = (sha, of) => tryGit(root, ["merge-base", "--is-ancestor", sha, of]) !== null;
+  const merges = [...(unit.baseMerges ?? []), ...(unit.mergeConflicts ?? [])].map((merge) => merge?.sha).filter((sha) => typeof sha === "string" && holds(sha, "HEAD"));
+  const suites = [...(Array.isArray(unit.tasks) ? unit.tasks : []).map((task) => task?.fullSuite), unit.rebaseSuite];
+  const green = merges.length === 0 ? null : greenBefore({ suites, merges, holds });
+  if (green === null) return record;
+  const files = (tryGit(root, ["ls-tree", "-r", "-z", "--name-only", green]) ?? "").split("\0").filter(Boolean);
+  return { ...record, greenBefore: green, greenReach: suiteReach(config, files) };
+}
 
 // A full run judged against the task's baseline: its failures the baseline had are excused (baseline.mjs), and a suite
 // that runs fewer tests than the baseline did, or leaves a test file no runner reaches, does not pass (suite-shrink.mjs).
@@ -2091,7 +2105,9 @@ function assertOwnTestOnly(context, config, row, paths) {
 function planFor(context, scope = null) {
   const { step, key, root, path, ledger } = context;
   const alreadyCommitted = keyCommitted(ledger, key);
-  const plan = orStop(path, { step, key }, COMMIT_PLAN_UNUSABLE, () => planCommit(root, artifactsDirOf(root), step, key, { alreadyCommitted, taskType: ledger.taskType, scope }));
+  // A conflict Mend with nothing left to resolve on the branch has no change to prove (checkpoint.mjs assertChangeProven).
+  const nothingToMend = isConflictMendTitle(String(ledger.task ?? "").split("\n\n")[0]) && nothingToMendIn(root);
+  const plan = orStop(path, { step, key }, COMMIT_PLAN_UNUSABLE, () => planCommit(root, artifactsDirOf(root), step, key, { alreadyCommitted, taskType: ledger.taskType, scope, nothingToMend }));
   putAwayUnlisted(context);
   return plan;
 }
@@ -4780,7 +4796,9 @@ function pinMendRoute(root) {
   if (!existsSync(path) || unit === null) return;
   const ledger = readLedger(path);
   const merge = pendingMendMerge(root, unit);
-  if (merge === null) return;
+  // A conflict Mend with nothing left to resolve goes on along the light route, whatever merge it names: it only verifies.
+  const nothingLeft = isConflictMendTitle(String(ledger.task ?? "").split("\n\n")[0]) && nothingToMendIn(root);
+  if (merge === null && !nothingLeft) return;
   // A test config pb cannot read as pinned (its config wait shows that) reads every file as a test: the code mend route.
   let isTestFile = () => true;
   try {
@@ -4788,7 +4806,7 @@ function pinMendRoute(root) {
   } catch {
     // read as above
   }
-  const type = mendRouteFor({ ledger, merge, isTestFile, stated: statedTypeOf(loadStages(PLUGIN_ROOT), ledger) });
+  const type = mendRouteFor({ ledger, merge, isTestFile, stated: statedTypeOf(loadStages(PLUGIN_ROOT), ledger), nothingLeft });
   if (type !== null) updateLedger(path, (current) => pinnedRoute(current, type) ?? current);
 }
 
@@ -5677,6 +5695,14 @@ function reconcileBeforeSuite(root, unitBefore) {
   // Conflicts an earlier merge left marked are mended before any base comes in on top of them (auto-route.mjs conflictsFirst).
   const before = conflictFilesLeft(root, unitBefore);
   const status0 = baseStatusFor(root, unitBefore, gitConfig);
+  // In a publish run a moved base comes in only when publish must take it (unit-end.mjs publishTakeInOf): else the
+  // tested tree goes out as it is, and the pull request's own merge check judges the merge.
+  // In any run, a take-in that would leave conflicts for one more Mend from base movement alone is capped the same way, so
+  // a Mend never opens on a merge of a base that moved again since the last one (unit-end.mjs baseTakeInDue).
+  const inPublish = openRunOf(root)?.kind === "publish";
+  const read = status0.status === "moved" && before.length === 0 ? publishTakeInOf(root, unitBefore) : null;
+  const leftOut = read !== null && (inPublish || read.why === "capped") ? read : null;
+  if (leftOut !== null && !leftOut.take) return { done: { ok: true, status: "current", base: unitBefore.base, baseSha: unitBefore.baseSha, baseLeftOut: leftOut.text, ...mendNotes } };
   // The one take-in rule (auto-route.mjs takeInStep): a base that cannot come in now is held, never a refusal naming a verb
   // that refuses in turn.
   const step0 = takeInStepOf(root, unitBefore, gitConfig, status0, before);
@@ -5947,17 +5973,20 @@ function mergeLeavingConflicts(root, unit, target, why) {
     throw new Refusal(`the merge of ${target} into ${unit.branch} failed with no conflicting file to resolve, so it was aborted and the branch is as it was: ${(merged.stderr || merged.stdout).trim().split("\n").at(-1) || why}`);
   }
   const kept = keepBothChangelogs(root, conflicted);
-  // Generated files are never the Mend's: each takes the base's side now and is rebuilt once no source holds a marker.
-  const { generated, mend } = mergeSplit({ conflicted, resolved: kept.map(({ file }) => file), isGenerated: isGeneratedOf(generators) });
-  const taken = takeGeneratedSides(root, generated);
-  if (mend.length === 0 && committedKeptMerge(root, unit, target, { kept, taken, generators })) return;
+  // Generated files are never the Mend's: each takes the base's side now and is rebuilt once no source holds a marker. A
+  // file no commit of the unit's own changed has nothing of the unit's to keep: it takes the base's side too (mergeSplit).
+  const unitFiles = tryGit(root, ["log", "--no-merges", "--format=", "--name-only", "HEAD", "--not", target]);
+  const { generated, baseSide = [], mend } = mergeSplit({ conflicted, resolved: kept.map(({ file }) => file), isGenerated: isGeneratedOf(generators), ...(unitFiles === null ? {} : { unitFiles: unitFiles.split("\n").filter(Boolean) }) });
+  const taken = [...takeGeneratedSides(root, generated), ...takeGeneratedSides(root, baseSide)];
+  if (mend.length === 0 && committedKeptMerge(root, unit, target, { kept, taken, generators, baseSide })) return;
   // A refused commit put every marker back: all the files are the Mend's.
   const files = mend.length === 0 ? conflicted : mend;
   runGit(root, ["add", "--", ...conflicted], { context: "the merge is left in progress" });
   runGit(root, ["commit", "--no-verify", "-q", "-m", `Merge ${target} into ${unit.branch}, conflicts left marked for the unit's next task\n\nMarked: ${files.join(", ")}`], { context: "the merge is left in progress" });
   const sha = headOf(root);
   const current = readUnitOrRefuse(root);
-  writeJsonAtomic(unitPathOf(root), { ...current, mergeConflicts: [...(current.mergeConflicts ?? []), { sha, target, files }] });
+  // at: when, so publish caps the take-ins that leave a Mend from base movement alone (publish-take-in.mjs).
+  writeJsonAtomic(unitPathOf(root), { ...current, mergeConflicts: [...(current.mergeConflicts ?? []), { sha, target, files, at: new Date().toISOString() }] });
   freshenMendTasks(root);
 }
 
@@ -5996,14 +6025,15 @@ function takeGeneratedSides(root, files) {
 // generators from the merged sources (every other output they find stale too). The repo's hooks and signing run as on any
 // commit. False when a generator failed or the commit was refused: the files get git's markers back, for the Mend task as
 // any other conflict, whose commit rebuilds the outputs once the sources are fixed.
-function committedKeptMerge(root, unit, target, { kept, taken, generators }) {
+function committedKeptMerge(root, unit, target, { kept, taken, generators, baseSide = [] }) {
   const files = kept.map(({ file }) => file);
   if (files.length > 0) runGit(root, ["add", "--", ...files], { context: "the merge is left in progress" });
   const rebuilt = taken.length > 0 || generators.length > 0 ? rebuildGenerated(root, generators) : { staged: [], failed: [] };
-  const outputs = [...new Set([...taken.map(({ file }) => file), ...rebuilt.staged])];
+  const outputs = [...new Set([...taken.map(({ file }) => file).filter((file) => !baseSide.includes(file)), ...rebuilt.staged])];
   const message = [
     `Merge ${target} into ${unit.branch}`,
     ...(files.length > 0 ? [`pb kept both sides' entries in ${files.join(", ")}: each side only added lines under [Unreleased], so the unit's come first and the base's follow.`] : []),
+    ...(baseSide.length > 0 ? [`pb took the base's side of ${baseSide.join(", ")}: no commit of the unit's own changed them.`] : []),
     ...(outputs.length > 0 ? [`pb rebuilt the generated files ${outputs.join(", ")} with their generators from the merged sources.`] : []),
   ].join("\n\n");
   if (rebuilt.failed.length === 0 && spawnSync("git", ["commit", "-q", "-m", message], { cwd: root, stdio: "ignore" }).status === 0) return true;
@@ -6131,9 +6161,12 @@ function baseStatusFor(root, unit, gitConfig) {
 }
 
 // Publish goes on only when the base is current; it never writes the unit, so a reconciled result is sent to pb unit status.
+// A moved base publish need not take in (unit-end.mjs publishTakeInOf) goes out as it is: what is pushed is the tree that
+// was tested, and the pull request's own merge check judges the merge.
 function assertBaseCurrent(root, unit, gitConfig) {
   const result = baseStatusFor(root, unit, gitConfig);
   if (result.status === "reconciled") throw new Refusal(`not published: the base of ${unit.branch} needs reconciling. Nothing was pushed or opened: run ${pbCommand("unit status")} first`);
+  if (result.status === "moved" && !publishTakeInOf(root, unit).take) return;
   refuseRebaseNeeded(unit, result);
 }
 
@@ -6340,7 +6373,11 @@ function parkOpenUnit(root) {
   if (futile.futile) record.futile = { code: stageStopOf(ledger).code, why: futile.why };
   // pb's own failure is tried again on its own later (shared-node/auto-route.mjs retryLater): the entry says so, with how many
   // times it was tried again already and what went wrong, for the note the next try gets.
-  if (info?.selfFault === true && kind === "decision" && !futile.futile) Object.assign(record,{ selfFault: true, autoRetries: ledger.autoRetries ?? 0, failure: info.why });
+  if (info?.selfFault === true && kind === "decision" && !futile.futile) Object.assign(record,{ selfFault: true, autoRetries: ledger.autoRetries ?? 0, failure: info.why, ...(info.key ? { failureKey: info.key } : {}) });
+  // The base tip it stopped on: once the base moves over the unit's own files, it is taken up once more on that base.
+  const remote = readStateJson(join(root, ".pairingbuddy", "git-config.json"))?.remote;
+  const baseTip = kind === "decision" && typeof unit.base === "string" && unit.stackedOn?.local !== true ? tryGit(root, ["rev-parse", "--verify", "--quiet", `refs/remotes/${typeof remote === "string" && remote !== "" ? remote : "origin"}/${unit.base}`]) : null;
+  if (typeof baseTip === "string" && baseTip !== "") record.baseTip = baseTip;
   // A unit whose last task ended on a green suite, with nothing after it, is finished code: its dependants go on, stacked on it.
   if (kind === "decision" && greenAtLastTask(root, unit, ledger)) record.green = true;
   // The pb build it stopped on: once pb changes, the unit is taken up once more on the new build before the human is asked.
@@ -6383,10 +6420,14 @@ async function unitSwitch(args) {
     return { ok: true, switched: id, unit: entry.unit, next: `Run ${pbCommand(`plan next ${entry.plan}`)} and go on` };
   }
   const setAside = existsSync(unitPathOf(root)) ? parkOpenUnit(root).parked : null;
-  // pb changed since the unit stopped: it is taken up once more on the new build, as go-on does (auto-route.mjs).
+  // pb changed since the unit stopped, or its base moved over the unit's files: it is taken up once more, as go-on does
+  // (auto-route.mjs retryOnNewBuild, retryOnNewBase).
   const parkedLedger = existsSync(parkedLedgerPath(root, id)) ? readLedger(parkedLedgerPath(root, id)) : null;
-  const rebuilt = retryOnNewBuild(entry, parkedLedger, pbBuild());
+  const rebuilt = retryOnNewBuild(entry, parkedLedger, pbBuild()) || retryOnNewBase(entry, parkedLedger, baseMoveOf(root, entry));
+  // The cause it is taken up for is recorded on it, so no route offers it again for that cause once it is back parked.
+  const cause = offerCause(root, entry);
   const back = unparkRun(root, id);
+  recordOffer(root, cause);
   settleKnownConfigs(root);
   runGit(root, ["switch", "-q", back.branch], { context: `the unit's run is back in place but its branch ${back.branch} is not checked out; check it out, then run ${pbCommand("status --action")}` });
   // Base first: the base may have moved while the unit was parked. With the remote's tips read, pb status --action names

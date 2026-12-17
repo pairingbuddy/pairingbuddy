@@ -293,18 +293,42 @@ export const isSelfFault = (hold) => ["crash", "dead-stage", "loop", "refused", 
 // How many times pb takes a unit up again on its own after its own failure set it aside, before the human decides.
 export const AUTO_RETRIES = 2;
 
-// Whether a unit set aside for pb's own failure is taken up again on its own, not yet the human's decision.
-export const retryLater = (entry) => entry.selfFault === true && entry.goOn !== true && (entry.autoRetries ?? 0) < AUTO_RETRIES;
+// The causes a parked unit is offered again for, each offered once: pb unit switch records the cause it took the unit up
+// for on the unit (entry.offered, kept when it is parked again), and no route offers it again for a cause already
+// offered, so status never cycles on a unit that comes back parked the same (live, 2026-12-17: unit 008's Mend had nothing
+// to change, and each time pb parked it, status at once offered it again). pb's own failure is a cause by its kind
+// (entry.failureKey), never its words, which an agent's text changes on each try.
+export const failureCause = (entry) => `failure:${entry?.failureKey ?? entry?.failure ?? "unknown"}`;
+export const buildCause = (build) => `build:${build}`;
+export const baseCause = (tip) => `base:${tip}`;
+export const offeredFor = (entry, cause) => (Array.isArray(entry?.offered) ? entry.offered : []).includes(cause);
 
-// Whether pb takes a parked unit up again on its own because pb itself changed since the unit stopped or was set aside
-// (entry.pbBuild, the build it parked on, against build, the build now): a fix in pb may be what it waited for, so it is
-// tried once on the new build before the human is asked; parked again, it records the new build, so it is tried once. A
-// gate's question and the human's own stop are theirs whatever pb is.
-export function retryOnNewBuild(entry, ledger, build) {
-  if (entry?.kind !== "decision" || entry.goOn === true || typeof entry.pbBuild !== "string" || typeof build !== "string" || build === entry.pbBuild) return false;
+// Whether a unit set aside for pb's own failure is taken up again on its own, not yet the human's decision: once per kind
+// of failure, and AUTO_RETRIES times in all.
+export const retryLater = (entry) => entry.selfFault === true && entry.goOn !== true && (entry.autoRetries ?? 0) < AUTO_RETRIES && !offeredFor(entry, failureCause(entry));
+
+// A parked decision pb may take up on its own when something it ran on changed: pb's own hold or stop, never a gate's
+// question or the human's own stop, which are theirs whatever changed.
+function ownHold(entry, ledger) {
+  if (entry?.kind !== "decision" || entry.goOn === true) return false;
   if (ledger?.needsHuman) return false;
   if (ledger?.stop) return ledger.stop.code !== HUMAN_STOPPED;
   return entry.held === true || entry.selfFault === true;
+}
+
+// Whether pb takes a parked unit up again on its own because pb itself changed since the unit stopped or was set aside
+// (entry.pbBuild, the build it parked on, against build, the build now): a fix in pb may be what it waited for, so it is
+// tried once on the new build before the human is asked; parked again, it records the new build, so it is tried once.
+export function retryOnNewBuild(entry, ledger, build) {
+  if (typeof entry?.pbBuild !== "string" || typeof build !== "string" || build === entry.pbBuild) return false;
+  return ownHold(entry, ledger) && !offeredFor(entry, buildCause(build));
+}
+
+// The same for a new base (entry.baseTip, the base tip it parked on, against move.tip, the tip now), once per tip, and
+// only when the base's change touches files the unit changed (move.touched): a change elsewhere changes nothing it runs on.
+export function retryOnNewBase(entry, ledger, move) {
+  if (typeof entry?.baseTip !== "string" || typeof move?.tip !== "string" || move.tip === entry.baseTip || move.touched !== true) return false;
+  return ownHold(entry, ledger) && !offeredFor(entry, baseCause(move.tip));
 }
 
 // The loop guard's limits (shared-node/auto-loop.mjs keeps the marker). pb status --action is read more often than a turn

@@ -112,7 +112,10 @@ export function shrinkProblems({ baseline, runs, reach, task, config }) {
   const before = baseline.reach;
   let lostStated = false;
   if (before !== undefined && reach !== undefined) {
-    const known = new Set([...before.reached, ...before.unreached]);
+    // A baseline past a base merge on a green unit (baseline.mjs greenBefore) knows only the files of that green point: a
+    // test file the merge brought where no runner reaches it is unreached for this task to settle.
+    const from = baseline.greenReach ?? before;
+    const known = new Set([...from.reached, ...from.unreached]);
     const unreached = reach.unreached.filter((file) => !known.has(file));
     if (unreached.length > 0) problems.push({ kind: "unreached", files: unreached, text: `${unreached.length} test ${unreached.length === 1 ? "file is" : "files are"} where no configured runner reaches ${unreached.length === 1 ? "it" : "them"}: ${listed(unreached)}. The runners reach: ${reachOf(config)}. Move them where a runner reaches them, or fix the file names` });
     const now = new Set(reach.reached);
