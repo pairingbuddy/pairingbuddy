@@ -531,6 +531,30 @@ test("A fix whose checkpoint pb refuses for no stated cause is set aside unjudge
   assert.equal(result.stopReason ?? null, null, "the stage is not stopped");
   assert.deepEqual(result.review.findings.map(({ outcome }) => outcome), ["left as is"], "its finding is left as is, for G:task-end");
 });
+// Test case: safety-net-new-behaviour-goes-back-to-the-build (live, a document-template feature, 2026-12-17)
+test("A fix pb hands to the build as new behaviour sends the run back to the build before the docs: its RED and GREEN write it", async () => {
+  const back = { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, from: "code-safety-net", to: "code-tdd", problem: "the review found behaviour no test covers", nextAttempt: 2 }) };
+  const agent = async (prompt, opts) => {
+    const { agentType } = opts;
+    const role = runnerRole(prompt, agentType);
+    if (role === "snapshot") return relayedSnapshot("config_change", ["CLAUDE.md"]);
+    if (agentType === "pairingbuddy:lens") return { pb_key: "k", ambiguity: null, findings: JSON.parse(blockOf(prompt, "lens")) === "config-fit" ? oneFinding : [] };
+    if (agentType === "pairingbuddy:refuter") return { pb_key: "k", finding_id: sentIdOf(prompt), verdict: "survives", ambiguity: null };
+    if (role === "checkpoint") return { pb_key: "k", cli_exit_code: 1, cli_output: "pb: the fix adds new behaviour with no failing test first: 30 new lines of code in src/render.mjs" };
+    if (agentType === "pairingbuddy:runner" && blockOf(prompt, "commands").includes("stage back")) return back;
+    if (agentType === "pairingbuddy:refactor-code") return { pb_key: "k", ambiguity: "", commit_subject: "render the totals row", files_changed: ["src/render.mjs"], approach: "write it" };
+    return {};
+  };
+
+  const { calls, result } = await runStage(ARGS, agent);
+
+  const commandsOf = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:runner").map(({ prompt }) => blockOf(prompt, "commands"));
+  assert.ok(commandsOf.some((c) => c.endsWith(" stage back")), "the run goes back to the build");
+  assert.equal(countOf(calls, "pairingbuddy:update-documentation"), 0, "no docs for a task the build is not done with");
+  assert.equal(commandsOf.some((c) => c.includes(" stage finish")), false, "the stage does not finish");
+  assert.equal(result.sentBack, "code-tdd");
+  assert.equal(result.stopReason ?? null, null);
+});
 // Test case: safety-net-attempt-cap-unconfirmed-records-the-stop
 test("On an attempt cap the CLI did not confirm, the safety net's own count caps the fixes and the stage goes on", async () => {
   const agent = async (prompt, opts) => {

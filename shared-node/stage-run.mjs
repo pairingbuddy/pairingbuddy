@@ -5,6 +5,7 @@ import { existsSync, readFileSync, readdirSync, renameSync, writeFileSync } from
 import { basename, dirname, join } from "node:path";
 
 import { REFACTOR_CODE_ROLE, REFACTOR_TESTS_ROLE } from "./checkpoint.mjs";
+import { pendingEdgeGaps } from "./edge-behaviour.mjs";
 import { parseFixNotes } from "./fix-notes.mjs";
 import { fixKeepProblem, scenariosProblem } from "./handoffs.mjs";
 import { plainName } from "./plain-names.mjs";
@@ -135,8 +136,16 @@ function suiteRedProblem({ ledger }) {
   return `the full suite fails before the first fix (${failed} ${failed === 1 ? "run" : "runs"} failed), so the build left a test failing`;
 }
 
+// Behaviour pb handed back to the build (edge-behaviour.mjs): a fix or a step after the build would have written it with
+// no failing test first, so the build writes it as a new test case.
+function edgeGapsProblem({ ledger }) {
+  const pending = pendingEdgeGaps(ledger.tests);
+  if (pending.length === 0) return null;
+  return `the review found behaviour the task needs that no test covers, so the build writes a failing test for each first: ${pending.map(({ text }) => text).join("; ")}`;
+}
+
 // The same checks by the stage that made the return: why the stage after it cannot use what it stands with, or null.
-const STAGE_HANDOFFS = { "code-scenarios": standingScenariosProblem, "code-tdd": suiteRedProblem };
+const STAGE_HANDOFFS = { "code-scenarios": standingScenariosProblem, "code-tdd": (context) => suiteRedProblem(context) ?? edgeGapsProblem(context) };
 
 export const handoffProblem = (stage, artifactsDir, ledger) => (Object.hasOwn(STAGE_HANDOFFS, stage) ? STAGE_HANDOFFS[stage]({ artifactsDir, ledger }) : null);
 

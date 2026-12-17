@@ -374,6 +374,17 @@ function lintPlans({ lint_commands: commands }) {
   return words.map((argv) => ({ runner: LINT_RUNNER, argv, failureCodes: DEFAULT_FAILURE_EXIT_CODES, timeoutMs: DEFAULT_TIMEOUT_SECONDS * 1000 }));
 }
 
+// The project's acceptance checks (acceptance_commands): mechanical final checks, such as rendered output compared with a
+// reference, that pb runs as the build's outer acceptance check at its start and its end (shared-node/edge-behaviour.mjs).
+// Each keeps its command, so its run is told by it. No shell.
+const ACCEPTANCE_RUNNER = "acceptance";
+export function acceptancePlans({ acceptance_commands: commands }) {
+  if (commands === undefined) return [];
+  const words = Array.isArray(commands) ? commands.map((command) => (typeof command === "string" ? tokenize(command) : [])) : [];
+  if (words.length === 0 || words.some((argv) => argv.length === 0)) throw new TestRunRefused("test-config.json needs acceptance_commands to be a list of commands, each a non-empty string");
+  return words.map((argv, i) => ({ runner: ACCEPTANCE_RUNNER, command: commands[i], argv, failureCodes: DEFAULT_FAILURE_EXIT_CODES, timeoutMs: DEFAULT_TIMEOUT_SECONDS * 1000 }));
+}
+
 // ---------- the tests artifact ----------
 
 // The latest return of this attempt's own stage, so a redo cannot run a list from before it.

@@ -335,6 +335,20 @@ test("A checkpoint refusal 'the fix's return was refused' rolls back and retries
   assert.deepEqual(rollbackCallsOf(calls).map(({ prompt }) => commandsOf(prompt)[0]), [`node /plugin/cli/pb.mjs rollback --from ${fixKeyFor(config, "g1", 1)}`], "the refused fix is rolled back");
   assert.ok(fixCallsOf(calls)[1].prompt.includes("the commit subject (commit_subject) is empty"), "the retry is told what pb refused");
 });
+// Test case: new-behaviour-fix-goes-to-the-build
+test("A fix pb refused as new behaviour is set aside unjudged and not tried again: the build writes it as a new test case, and the loop counts it", async () => {
+  const config = baseConfig();
+  const refusal = "pb: the fix adds new behaviour with no failing test first: 20 new lines of code in a.mjs";
+  const { respond } = scriptedAgents({ lenses: { code: [finding("R1", "one")], tests: [finding("T1", "two")] }, checkpoints: [refusal, { ok: true, committed: false, handedToBuild: 1 }] });
+
+  const { calls, result } = await runFixLoop(config, respond);
+
+  assert.equal(result.stopReason, null, "the loop goes on");
+  assert.deepEqual(rollbackCallsOf(calls).map(({ prompt }) => commandsOf(prompt)[0]), [`node /plugin/cli/pb.mjs rollback --unjudged --from ${fixKeyFor(config, "g1", 1)}`], "the fix is set aside, unjudged");
+  assert.deepEqual(fixCallsOf(calls).map(({ prompt }) => itemOfPrompt(prompt)), ["g1", "g2"], "g1 is not tried again: the next group runs");
+  assert.equal(callsOf(calls, CHECKER).length, 0, "no checker judges behaviour the build writes");
+  assert.equal(result.handedToBuild, 2, "one from the refusal, one the second fix named in new_behaviour");
+});
 // Test case: cap-stops-loop-without-sixth-fix
 test("When the rollback relay says stopped true the loop ends capped, its findings left as is and no further fix agent is spawned; attempts count across groups", async () => {
   const config = baseConfig();

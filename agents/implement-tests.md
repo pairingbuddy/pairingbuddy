@@ -72,6 +72,7 @@ Also reads `.pairingbuddy/test-config.json`:
   },
   "default_runner": "string (runner ID to use when not specified)",
   "lint_commands": ["optional array of strings (lint and format checks the full suite runs after the tests, check-only)"],
+  "acceptance_commands": ["optional array of strings (the project's mechanical acceptance checks, such as rendered output compared with a reference, which pb runs at the build's start and end)"],
   "lint_changed_commands": ["optional array of strings (check-only lint, format and type checks a step runs on the files it changed: pb adds the files)"],
   "related_tests": [{"source": "string (optional entries: a glob of source files)", "tests": ["strings (globs of the test files a step runs for such a source, beyond those named for it; {stem} and {dir} filled in)"]}]
 }

@@ -59,6 +59,7 @@ Also reads `.pairingbuddy/test-config.json`:
   },
   "default_runner": "string (runner ID to use when not specified)",
   "lint_commands": ["optional array of strings (lint and format checks the full suite runs after the tests, check-only)"],
+  "acceptance_commands": ["optional array of strings (the project's mechanical acceptance checks, such as rendered output compared with a reference, which pb runs at the build's start and end)"],
   "lint_changed_commands": ["optional array of strings (check-only lint, format and type checks a step runs on the files it changed: pb adds the files)"],
   "related_tests": [{"source": "string (optional entries: a glob of source files)", "tests": ["strings (globs of the test files a step runs for such a source, beyond those named for it; {stem} and {dir} filled in)"]}]
 }
@@ -145,9 +146,12 @@ With a `<paths>` block, return the result as your StructuredOutput with exactly 
   "ambiguity": "string (only a question a human must answer before the work can be trusted, phrased as a question, or empty string)",
   "notes": "string (explanations of your choices, or empty string; no gate reads it)",
   "commit_subject": "string (proposed commit subject line, or empty string when nothing changed)",
+  "new_behaviour": ["optional string (a mend only: each behaviour a done condition needs that the code does not have yet, which you did not write: pb hands it to the build as a new test case)"],
   "files_changed": ["string (repo-relative path of each modified file, never absolute)"]
 }
 ```
+
+`new_behaviour` is for a mend only (the build's finish handing you failing tests or unmet done conditions): a GREEN writes what its one failing test needs and leaves it out. A mend with no failing test to answer to writes no new behaviour: name it there and change nothing for it, and pb refuses a mend that adds more new code than a fix of existing code takes.
 
 With no `<paths>` block:
 

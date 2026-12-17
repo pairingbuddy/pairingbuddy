@@ -513,7 +513,7 @@ async function coverPieces({ readers, pieces, callPart, kind = 'lens' }) {
 //   fixKeepProblem: the pb-inline-module line for shared-node/handoffs.mjs (artifact mode only)
 //   mistakeKey, normalizeApproach: the pb-inline-module line for shared-node/mistake-check.mjs
 //   asPromptData, taskBlock: the other shared sources
-//   lintReportOf, fixCheckpointOutcome, rollbackRoute, fixRetryRoute, MAX_LINT_MISSES, STEP_STOPS: shared-node/step-recovery.mjs
+//   lintReportOf, fixCheckpointOutcome, handedToBuildOf, rollbackRoute, fixRetryRoute, MAX_LINT_MISSES, STEP_STOPS: shared-node/step-recovery.mjs
 //   courseCheck: course-check.mjs
 //   runCommands: the stage runtime; agent: the workflow runtime
 // Config fields read:
@@ -563,6 +563,11 @@ const fixArtifactPathOf = (key) => `.pairingbuddy/run/task/artifacts/${key}.json
 //   'lint-failed' (artifact mode with fix.lint only): the lint ran and reported ok false, so the redraft is rolled back without a checker.
 //   'rejected': any other verdict, rolled back.
 //   'relay-lost': pb never answered the checkpoint, so pb sets the fix aside unjudged from its own ledger and a fresh fix is tried.
+//   'handed-to-build' (code mode only): pb refused the fix as new behaviour with no failing test first and kept it as an
+//     edge gap, which the build writes as a new test case (RED, then GREEN): the fix is set aside unjudged and the group is
+//     not tried again, since no fix may write it.
+// Every outcome also returns handedToBuild: how many behaviours pb handed to the build for this fix (a refusal hands one,
+// and a fix that names new_behaviour in its return hands each it names).
 //   'repeated': the fix's approach equals (once normalized) one of attempt.rejectedApproaches; refused before any checkpoint or checker, rolled back.
 // A rollback pb refuses leaves that group as is, its findings for the human at G:task-end, and the next group runs.
 async function fixGroup(config, attempt, spent) {
@@ -605,13 +610,15 @@ async function fixGroup(config, attempt, spent) {
   // A fix whose return the stage's finish would refuse is never kept, whatever a checker would say of it.
   const unkeepable = artifactMode ? fixKeepProblem(config.stage, fixed, fix.taskType) : null;
   if (unkeepable !== null) return { blocker, outcome: 'finish-refused', key, approach, why: unkeepable };
+  let handedToBuild = 0;
   if (!artifactMode) {
     spent.count += 1;
     const { result: relay } = await runCommands(config.stage, [`checkpoint --step fix --from ${key}`], { item: group.id, round });
     // pb never answered (relay-lost: pb's ledger knows what became of the fix, so pb is asked to roll it back), refused it,
     // or committed nothing (fix.diff is stale, so the checker is skipped): fixCheckpointOutcome says which.
     const judged = fixCheckpointOutcome(relay);
-    if (judged !== null) return { blocker, ...judged, key, approach };
+    if (judged !== null) return { blocker, ...judged, key, approach, handedToBuild: judged.outcome === 'handed-to-build' ? 1 : (judged.handedToBuild ?? 0) };
+    handedToBuild = handedToBuildOf(relay);
   }
   if (fix.lint && artifactMode) {
     spent.count += 1;
@@ -630,12 +637,12 @@ async function fixGroup(config, attempt, spent) {
     spent.count += 1;
     verdict = await check();
   }
-  if (verdict === null) return { blocker, outcome: 'unjudged', key, approach, why: 'the course checker gave no usable verdict, twice' };
+  if (verdict === null) return { blocker, outcome: 'unjudged', key, approach, handedToBuild, why: 'the course checker gave no usable verdict, twice' };
   // A committed fix that answered part of a group of several findings and missed one (the checker names it) is kept: its
   // tests passed and its work stands. Rolling it back threw away good fixes (live, 2026-12-08). The retry gets the missed one.
-  if (verdict.verdict !== 'better' && partialFix(verdict, group, artifactMode)) return { blocker, outcome: 'partial', key, verdict, approach };
-  if (verdict.verdict !== 'better') return { blocker, outcome: 'rejected', key, verdict, approach };
-  return { blocker, outcome: 'kept', key, approach, checked: true, ...(artifactMode ? { artifact: fixArtifactPathOf(key), final: fixed } : {}) };
+  if (verdict.verdict !== 'better' && partialFix(verdict, group, artifactMode)) return { blocker, outcome: 'partial', key, verdict, approach, handedToBuild };
+  if (verdict.verdict !== 'better') return { blocker, outcome: 'rejected', key, verdict, approach, handedToBuild };
+  return { blocker, outcome: 'kept', key, approach, handedToBuild, checked: true, ...(artifactMode ? { artifact: fixArtifactPathOf(key), final: fixed } : {}) };
 }
 
 // A missed-finding verdict on a code fix of a group of several findings: the fix answered the others.
@@ -655,12 +662,13 @@ function mistakeKeysOf(outcome, group, verdict) {
   if (outcome === 'hook-refused') return group.findings.map((finding) => mistakeKey(finding, 'hook-refused'));
   if (outcome === 'return-refused') return group.findings.map((finding) => mistakeKey(finding, 'return-refused'));
   if (outcome === 'finish-refused') return group.findings.map((finding) => mistakeKey(finding, 'finish-refused'));
-  if (outcome === 'relay-lost' || outcome === 'unjudged') return [];
+  if (outcome === 'relay-lost' || outcome === 'unjudged' || outcome === 'handed-to-build') return [];
   const finding = group.findings.find((f) => f.id === verdict.finding_id);
   return [mistakeKey(finding, verdict.mistake)];
 }
 
-// Returns { attempts, failedAttempts, lessons, stopReason, before, keptLenses, final }. keptLenses lists the lenses whose group a checked fix answered, the input findingOutcomes reads. final is the last kept artifact itself (artifact mode), or undefined when none was kept. attempts is the running count including priorAttempts, so a caller can pass it on. before is the last kept artifact's path, or the starting fix.before. lessons is the stage's growing note: one list for the whole loop, shown only in a retry's prompt. It starts from config.priorLessons when an earlier loop of the same stage (the lint loop) already wrote notes, since the note is the stage's.
+// Returns { attempts, failedAttempts, lessons, stopReason, before, keptLenses, final, handedToBuild }. handedToBuild counts the
+// behaviours pb handed to the build as new test cases (edge gaps): the stage sends the run back to the build for them. keptLenses lists the lenses whose group a checked fix answered, the input findingOutcomes reads. final is the last kept artifact itself (artifact mode), or undefined when none was kept. attempts is the running count including priorAttempts, so a caller can pass it on. before is the last kept artifact's path, or the starting fix.before. lessons is the stage's growing note: one list for the whole loop, shown only in a retry's prompt. It starts from config.priorLessons when an earlier loop of the same stage (the lint loop) already wrote notes, since the note is the stage's.
 async function fixLoop(config, survivors, budget = Infinity) {
   const spent = { count: 0 };
   let attempts = config.priorAttempts ?? 0;
@@ -677,7 +685,8 @@ async function fixLoop(config, survivors, budget = Infinity) {
   // The cap ends the retries, not the review: once reached, each later group still gets one try, so a lens's real
   // findings are never left untried because an earlier group used the cap (live, 2026-12-08).
   let capped = false;
-  const stop = (stopReason, wasCapped = capped) => ({ spawned: spent.count, attempts, failedAttempts, lintMisses, lessons, stopReason, capped: wasCapped, before, keptLenses, final });
+  let handedToBuild = 0;
+  const stop = (stopReason, wasCapped = capped) => ({ spawned: spent.count, attempts, failedAttempts, lintMisses, lessons, stopReason, capped: wasCapped, before, keptLenses, final, handedToBuild });
   // A fix that must work from inputs it was not given would work from less than it needs (a redraft with no diff restates
   // the draft before it): it is refused, and the stage stops on it rather than make that fix.
   const unnamed = (config.fix.requiredPaths ?? []).filter((name) => typeof config.fix.paths?.[name] !== 'string' || config.fix.paths[name] === '');
@@ -699,7 +708,8 @@ async function fixLoop(config, survivors, budget = Infinity) {
       if (budget - spent.count < attemptAgents(artifactMode)) return stop(STEP_STOPS.agentBudget);
       attempts += 1;
       const attempt = { group: current, fixAttempt: attempts, notes: retry ? lessons : [], retry, mustChangeApproach, rejectedApproaches, failedAttempts, lintMisses, before, artifactMode };
-      const { outcome, key, artifact, verdict, approach, checked, final: kept, blocker = '', why } = await fixGroup(config, attempt, spent);
+      const { outcome, key, artifact, verdict, approach, checked, final: kept, blocker = '', why, handedToBuild: handed = 0 } = await fixGroup(config, attempt, spent);
+      handedToBuild += handed;
       if (outcome === 'kept') {
         if (checked) keptLenses.push(group.lens);
         if (artifactMode) [before, final] = [artifact, kept];
@@ -714,7 +724,7 @@ async function fixLoop(config, survivors, budget = Infinity) {
         if (capped) break;
         continue;
       }
-      const rollback = await rollbackGroup(config, attempt, key, spent, { unjudged: outcome === 'unjudged' || outcome === 'relay-lost' });
+      const rollback = await rollbackGroup(config, attempt, key, spent, { unjudged: outcome === 'unjudged' || outcome === 'relay-lost' || outcome === 'handed-to-build' });
       // A rollback pb refuses is no reason to stop the stage: this group's findings are left as is, for the human at
       // G:task-end, and the next group runs.
       if (!rollback.ok) {
@@ -722,6 +732,11 @@ async function fixLoop(config, survivors, budget = Infinity) {
         break;
       }
       if (outcome === 'unjudged') lessons.push(`${group.id}: ${why}, so the fix was set aside unjudged`);
+      // New behaviour is the build's to write, test first: no retry of this group may write it.
+      if (outcome === 'handed-to-build') {
+        lessons.push(`${group.id}: the fix wrote new behaviour with no failing test first, so pb set it aside and handed it to the build as a new test case`);
+        break;
+      }
       if (outcome === 'finish-refused') lessons.push(`${group.id}: pb did not keep the fix, because the stage could not finish with it: ${why}. Keep what the finish needs while you fix the findings`);
       const printed = rollback.printed;
       if (outcome === 'lint-failed') {
@@ -842,7 +857,7 @@ async function lensAttack(config) {
     .filter((said) => typeof said?.not_checked === 'string' && said.not_checked.trim() !== '')
     .map(({ not_checked }) => `a reviewer could not check: ${not_checked.trim()}`);
   const review = { findings: findingOutcomes(settled, fixed?.keptLenses ?? []), notCovered: [...settled.uncovered, ...unreadLines, ...limits] };
-  return { review, ...settled, agentsUsed: results.length + attacked.length + (fixed?.spawned ?? 0), ...(fixed === null ? {} : { attempts: fixed.attempts, lessons: fixed.lessons, capped: fixed.capped, final: fixed.final }), stopReason };
+  return { review, ...settled, agentsUsed: results.length + attacked.length + (fixed?.spawned ?? 0), ...(fixed === null ? {} : { attempts: fixed.attempts, lessons: fixed.lessons, capped: fixed.capped, final: fixed.final, handedToBuild: fixed.handedToBuild ?? 0 }), stopReason };
 }
 
 // One Sonnet lens call for the light review (one per part when the subject is in pieces, through coverPieces). ruleFocuses, settleFocuses, mergeLensReturns, buildKey, buildLabel and matchesGlob come from the stage's pb-inline-module lines.
@@ -1286,18 +1301,30 @@ const TESTS_FAILED = /^pb: the tests failed, so nothing was committed/m;
 const HOOK_REFUSED = /^pb: the commit hook refused the fix, so nothing was committed/m;
 // pb refused what the fixer returned (an empty commit subject, say): the fixer's mistake too, rolled back and retried.
 const RETURN_REFUSED = /^pb: the fix's return was refused, so nothing was committed/m;
+// pb refused the fix as new behaviour with no failing test first (edge-behaviour.mjs) and kept it as an edge gap: the build
+// writes it as a new test case, so no retry of the fix may write it.
+const NEW_BEHAVIOUR_REFUSED = /^pb: the fix adds new behaviour with no failing test first/m;
 
 // A code fix's checkpoint: relay-lost (pb never answered, so pb sets the fix aside from its own ledger), red, hook-refused,
-// return-refused, unjudged (any other refusal, with why), kept unchecked (pb committed nothing: a no-change fix that says
-// why), or null when pb committed it and the course checker judges it.
+// return-refused, handed-to-build (new behaviour, which the build writes as a new test case), unjudged (any other refusal,
+// with why), kept unchecked (pb committed nothing: a no-change fix that says why, with handedToBuild when its return named
+// behaviour for the build), or null when pb committed it and the course checker judges it.
 function fixCheckpointOutcome(relay) {
   if (!pbAnswered(relay)) return { outcome: 'relay-lost' };
   if (relay.cli_exit_code !== 0 && TESTS_FAILED.test(relay.cli_output ?? '')) return { outcome: 'red' };
   if (relay.cli_exit_code !== 0 && HOOK_REFUSED.test(relay.cli_output ?? '')) return { outcome: 'hook-refused' };
   if (relay.cli_exit_code !== 0 && RETURN_REFUSED.test(relay.cli_output ?? '')) return { outcome: 'return-refused' };
+  if (relay.cli_exit_code !== 0 && NEW_BEHAVIOUR_REFUSED.test(relay.cli_output ?? '')) return { outcome: 'handed-to-build' };
   if (relay.cli_exit_code !== 0) return { outcome: 'unjudged', why: `pb refused the fix's checkpoint: ${refusalWords(relay)}` };
-  if (pbDoc(relay)?.committed === false) return { outcome: 'kept', checked: false };
+  const handed = handedToBuildOf(relay);
+  if (pbDoc(relay)?.committed === false) return { outcome: 'kept', checked: false, ...(handed > 0 ? { handedToBuild: handed } : {}) };
   return null;
+}
+
+// How many behaviours pb handed to the build for a fix it committed: each the fix named in new_behaviour.
+function handedToBuildOf(relay) {
+  const handed = pbDoc(relay)?.handedToBuild;
+  return Number.isInteger(handed) && handed > 0 ? handed : 0;
 }
 
 // pb's word that a rollback has nothing to undo: the tree is already where the rollback would leave it.
