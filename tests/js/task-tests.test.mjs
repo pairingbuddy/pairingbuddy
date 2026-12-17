@@ -4,6 +4,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { scenarioTree } from "../../shared-node/standing-scenarios.mjs";
 import { STATES, taskTests, testGroupsHtml, nowHtml } from "../../shared-node/task-tests.mjs";
+import { testCounts } from "../../shared-node/now-building.mjs";
+import { testListOf } from "../../shared-node/test-list.mjs";
 
 const SCENARIOS = [
   { scenario_id: "totals", description: "An order sums its lines", test_cases: [
@@ -84,7 +86,7 @@ test("a renamed or split test says so, and a split test is one row per new test"
   const model = taskTests({ tree, rows: ROWS, tests: { perTest: { ...PER_TEST, "ten-off-2": { red, green } }, renamed } });
   const discount = model.groups[1].rows.filter((r) => r.caseId === "ten");
 
-  assert.equal(stateOf(model, "Two lines of 10 and 5 total 15").note, "renamed to sums_two_lines");
+  assert.equal(stateOf(model, "Two lines of 10 and 5 total 15").note, "renamed sums_two_lines");
   assert.deepEqual(discount.map((r) => [r.id, r.note, r.state]), [["ten-off", "split 1 of 2", "proposed"], ["ten-off-2", "split 2 of 2", "done"]]);
 });
 
@@ -97,9 +99,33 @@ test("a test no listed case names still shows, under other tests; with no scenar
   assert.deepEqual(bare.groups.map((group) => [group.description, group.rows.map((r) => [r.id, r.state])]), [["Tests", [["a", "done"], ["b", "proposed"]]]]);
 });
 
-test("the counts are the one count sentence's, cut tests off the total", () => {
+// A sample page read "1 of 5 done · 1 already passed · 3 to go" in its header, "2 of 5 test cases done" on its bar and
+// "2 of 3 finished" on a scenario: three counts of one thing. Every place counts the tests the pane counts (testCounts over
+// the test list, cut tests off, a case with no test yet not counted) and says it in the pane's sentence.
+test("the counts are the pane's: its tests, the cut ones off, a case with no test yet not counted", () => {
   const model = taskTests({ tree, rows: ROWS, tests: TESTS, current: { item: "adds-tax", phase: "GREEN" } });
-  assert.deepEqual(model.counts, { total: 5, done: 1, covered: 1 }, "five cases with a test or none yet, the cut one off");
+  const list = testListOf(ROWS.map((r) => r.test_id), TESTS).tests;
+
+  assert.deepEqual(model.counts, testCounts({ tests: list.map((test_id) => ({ test_id })), perTest: PER_TEST }));
+  assert.deepEqual(model.counts, { total: 4, done: 1, covered: 1 });
+});
+
+test("each scenario box says its own count in the same sentence as the header", () => {
+  const model = taskTests({ tree, rows: ROWS, tests: TESTS, current: { item: "adds-tax", phase: "GREEN" } });
+  const html = testGroupsHtml(model);
+  const counts = [...html.matchAll(/<span class="tt-count">([^<]*)<\/span>/g)].map(([, text]) => text);
+
+  assert.deepEqual(counts, ["1 of 3 done · 1 already passed · 1 to go", "0 of 1 done · 1 to go"]);
+  assert.deepEqual(model.groups.map((group) => group.counts), [{ total: 3, done: 1, covered: 1 }, { total: 1, done: 0, covered: 0 }]);
+  const after = testGroupsHtml(model, { settled: true });
+  assert.ok(after.includes('<span class="tt-count">2 of 3 pass (1 already passed) · 1 not passing</span>'), "after the build, the settled sentence");
+});
+
+test("a rename or split reads after the test's name, in its own quiet style", () => {
+  const renamed = { "sums-two": [{ test_function: "sums_two_lines" }] };
+  const html = testGroupsHtml(taskTests({ tree, rows: ROWS, tests: { perTest: PER_TEST, renamed } }));
+
+  assert.ok(html.includes('<h3><small>test 1</small> sums two</h3> <span class="tt-note">· renamed sums_two_lines</span>'), html);
 });
 
 test("the groups render as folds: scenarios as groups, test cases as rows with a state pill and a short why", () => {

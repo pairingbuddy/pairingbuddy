@@ -70,10 +70,11 @@ export const MARKS = { done: "✓", failed: "✕", waiting: "▲", running: "●
 // A state as a pill: its mark and words, in the state's colour.
 export const pill = (state, words) => `<span class="pill is-${state}">${MARKS[state]} ${escape(words)}</span>`;
 
-// How far a list of work is: a bar filled to the share done, with the count beside it.
-export function progressBar(done, total, what) {
+// How far a list of work is: a bar filled to the share done, with the count beside it. label: the page's own count sentence,
+// said in place of "n of m <what> done" so the bar and the page never count twice in two wordings.
+export function progressBar(done, total, what, label) {
   const share = total > 0 ? Math.round((done / total) * 100) : 0;
-  const words = `${done} of ${total} ${what} done`;
+  const words = label ?? `${done} of ${total} ${what} done`;
   return `<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${done}" aria-label="${escape(words)}"><span class="track"><span class="fill" style="width:${share}%"></span></span><span>${escape(words)}</span></div>`;
 }
 

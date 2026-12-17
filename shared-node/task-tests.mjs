@@ -2,8 +2,8 @@
 // renderer the task page (/pb-task) and the report's TESTS section read, so the two cannot drift apart. Pure; no I/O, no
 // node: imports.
 import { applyRenames } from "./test-renames.mjs";
-import { shortName } from "./now-building.mjs";
-import { ALREADY_PASSED, ALREADY_PASSED_WHY } from "./test-words.mjs";
+import { shortName, testCounts } from "./now-building.mjs";
+import { ALREADY_PASSED, ALREADY_PASSED_WHY, countSentence } from "./test-words.mjs";
 import { escape, pill } from "./page-design.mjs";
 
 // Each state a test case can be in: its words on the pill and the page look (page-design's state colours) it takes.
@@ -40,9 +40,10 @@ const PHASE_WHY = { writing: "writing the test, which must fail first", green: "
 // which lands on its item, else on the current test, unless it passes; started: whether a step already ran on it.
 function stateOf(id, { record = {}, cut, current, halted, started }) {
   if (cut) return { state: "cut", why: `cut by ${cut.by === "pb" ? "pb" : "you"}${cut.reason ? `: ${cut.reason}` : ""}` };
-  if (record.covered?.done === true) return { state: "already", why: alreadyWhy(record.covered) };
   const isCurrent = current?.item === id;
+  // A passed GREEN counts as done before an already passed mark, as the pane's count (testCounts) has it.
   if (record.green?.passed === true) return isCurrent && current.phase === "REFACTOR" ? { state: "refactor", why: PHASE_WHY.refactor } : { state: "done", why: "it failed first, then passed with the new code" };
+  if (record.covered?.done === true) return { state: "already", why: alreadyWhy(record.covered) };
   if (halted && (halted.item ?? current?.item) === id) return { state: "stopped", why: halted.why ?? halted.reason ?? "the run stopped on this test" };
   if (isCurrent && PHASE_STATE[current.phase]) return { state: PHASE_STATE[current.phase], why: PHASE_WHY[PHASE_STATE[current.phase]] };
   if (record.red?.done === true) return { state: "red", why: "it fails, as it should; its code comes next" };
@@ -68,7 +69,7 @@ export function taskTests({ tree, rows, tests = {}, current = null, halted = nul
   const noteOf = (r) => {
     const to = renamed[r.base];
     if (!Array.isArray(to) || to.length === 0) return undefined;
-    if (to.length === 1) return `renamed to ${to[0].test_function}`;
+    if (to.length === 1) return `renamed ${to[0].test_function}`;
     return `split ${listed.filter((other) => other.base === r.base).indexOf(r) + 1} of ${to.length}`;
   };
   const testRow = (id, extra = {}) => ({
@@ -79,8 +80,10 @@ export function taskTests({ tree, rows, tests = {}, current = null, halted = nul
     now: current?.item === id,
     ...extra,
   });
+  // The one count, the pane's: its tests (a case with no test yet is none), the cut ones off, by testCounts.
+  const countOf = (own) => testCounts({ tests: own.filter((r) => r.id !== null && r.state !== "cut").map((r) => ({ test_id: r.id })), perTest });
   const placed = new Set();
-  const groups = (Array.isArray(tree) ? tree : []).map((scenario) => ({
+  const scenarios = (Array.isArray(tree) ? tree : []).map((scenario) => ({
     id: scenario.id,
     description: scenario.description,
     rows: scenario.cases.flatMap((c) => {
@@ -94,20 +97,13 @@ export function taskTests({ tree, rows, tests = {}, current = null, halted = nul
     }),
   }));
   const rest = ids.filter((id) => !placed.has(id));
-  if (rest.length > 0) groups.push({ id: null, description: groups.length > 0 ? "Other tests" : "Tests", rows: rest.map((id) => testRow(id, { caseId: null, text: null })) });
+  if (rest.length > 0) scenarios.push({ id: null, description: scenarios.length > 0 ? "Other tests" : "Tests", rows: rest.map((id) => testRow(id, { caseId: null, text: null })) });
+  const groups = scenarios.map((group) => ({ ...group, counts: countOf(group.rows) }));
   const all = groups.flatMap((group) => group.rows);
-  const counted = all.filter((r) => r.state !== "cut");
-  const counts = { total: counted.length, done: counted.filter((r) => r.state === "done" || (r.state === "refactor" && perTest[r.id]?.green?.passed === true)).length, covered: counted.filter((r) => r.state === "already").length };
+  const counts = countOf(all);
   const nowRow = all.find((r) => r.now);
   const now = nowRow ? { ...nowRow, scenario: groups.find((group) => group.rows.includes(nowRow))?.description } : null;
   return { groups, now, counts };
-}
-
-// A group's tally: how many of its cases are finished (done or already passed) of those not cut.
-function tally(group) {
-  const counted = group.rows.filter((r) => r.state !== "cut");
-  const finished = counted.filter((r) => r.state === "done" || r.state === "already").length;
-  return { finished, total: counted.length };
 }
 
 // One test case's row: its state pill, its test (number and short name) or, with no test yet, nothing more, the case as the
@@ -118,21 +114,25 @@ function rowHtml(r, { detail, classes, anchor = true }) {
   const look = STATES[r.state].look;
   const cls = [...(classes?.(r) ?? []), `is-${look}`].join(" ");
   const head = r.id === null ? "" : `<h3><small>test ${r.number}</small> ${escape(r.name)}</h3>`;
-  const note = r.note ? ` <span class="tt-note">${escape(r.note)}</span>` : "";
+  // A rename or split follows the name, quiet, so it never reads as the name.
+  const note = r.note ? ` <span class="tt-note">· ${escape(r.note)}</span>` : "";
   const text = r.text ? `<p class="tt-text">${escape(r.text)}</p>` : "";
   const { tries = "", more = "" } = (r.id === null ? undefined : detail?.(r.id)) ?? {};
   const folded = `${tries ? `\n<details class="tries">\n<summary>tries</summary>\n${tries}\n</details>` : ""}${more ? `\n${more}` : ""}`;
-  return `<article class="${cls}"${r.now && anchor ? ' id="now"' : ""}>\n<div class="tt-head">${pill(look, STATES[r.state].words)}${note} ${head}</div>\n${text}<p class="tt-why">${escape(r.why)}</p>${folded}\n</article>`;
+  return `<article class="${cls}"${r.now && anchor ? ' id="now"' : ""}>\n<div class="tt-head">${pill(look, STATES[r.state].words)} ${head}${note}</div>\n${text}<p class="tt-why">${escape(r.why)}</p>${folded}\n</article>`;
 }
 
-// The scenarios as folds, each with its tally, its test cases as rows. A group with work left, or the case worked on now,
-// starts open; a finished one starts folded.
-export function testGroupsHtml(model, { detail, classes, anchor } = {}) {
+// The scenarios as folds, each with its count in the pane's sentence (settled: the build is over), its test cases as rows.
+// A group with work left (a test not passing, a case with no test yet), or the case worked on now, starts open; a finished
+// one starts folded.
+export function testGroupsHtml(model, { detail, classes, anchor, settled = false } = {}) {
   const groups = model.groups.map((group) => {
-    const { finished, total } = tally(group);
-    const open = finished < total || group.rows.some((r) => r.now);
-    const state = finished === total ? "done" : group.rows.some((r) => STATES[r.state].look === "failed") ? "failed" : group.rows.some((r) => STATES[r.state].look === "running") ? "running" : "todo";
-    return `<div class="tt-group is-${state}"><details${open ? " open" : ""}>\n<summary><h3>${escape(group.description)}</h3> <span class="tt-count">${finished} of ${total} finished</span></summary>\n${group.rows.map((r) => rowHtml(r, { detail, classes, anchor })).join("\n")}\n</details></div>`;
+    const { total, done, covered } = group.counts;
+    const finished = total > 0 && done + covered === total && !group.rows.some((r) => r.id === null);
+    const open = !finished || group.rows.some((r) => r.now);
+    const words = total > 0 ? countSentence({ total, done, covered, settled }) : "no tests yet";
+    const state = finished ? "done" : group.rows.some((r) => STATES[r.state].look === "failed") ? "failed" : group.rows.some((r) => STATES[r.state].look === "running") ? "running" : "todo";
+    return `<div class="tt-group is-${state}"><details${open ? " open" : ""}>\n<summary><h3>${escape(group.description)}</h3> <span class="tt-count">${escape(words)}</span></summary>\n${group.rows.map((r) => rowHtml(r, { detail, classes, anchor })).join("\n")}\n</details></div>`;
   });
   return `<div class="tt">\n${groups.join("\n")}\n</div>`;
 }
@@ -160,7 +160,7 @@ export const TASK_TESTS_CSS = `.tt{display:flex;flex-direction:column;gap:12px}
 .tt-head{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
 .tt-head h3{font-size:.95rem}
 .tt-head h3 small{font:600 .72rem var(--mono);color:var(--muted);margin-right:6px}
-.tt-note{font:.75rem var(--mono);color:var(--amber)}
+.tt-note{font:.75rem var(--mono);color:var(--muted)}
 .tt-text{margin-top:4px}
 .tt-why{color:var(--muted);font-size:.9rem}
 .tt .tries{margin-top:6px}
