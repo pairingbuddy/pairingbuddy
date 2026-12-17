@@ -26,11 +26,20 @@ export function withStatedType(task, type) {
 const PB_TYPE = "(pb's own:";
 export const pbTypeLine = (type, why) => `Type: ${type} ${PB_TYPE} ${why})`;
 
-// Who stated the task's type: "human" (the answer at G:type), "pb" (a task pb wrote), "plan" (the approved plan's line), or
-// null when the task states none. G:type records it with the type it passed on.
-export function statedTypeSource(task, types) {
+// Who stated the task's type: "human" (the answer at G:type), "pb" (a task pb wrote), "plan" (the approved plan's line, in a
+// run with a plan), "task" (the task's own line, in a run with no plan: a single task the human wrote), or null when the
+// task states none. G:type records it with the type it passed on.
+export function statedTypeSource(task, types, plan) {
   const rest = namedLines(task, types).at(-1)?.[2];
   if (rest === undefined) return null;
   if (rest.trim().endsWith(HUMAN_TYPE)) return "human";
-  return rest.trim().startsWith(PB_TYPE) ? "pb" : "plan";
+  if (rest.trim().startsWith(PB_TYPE)) return "pb";
+  return typeof plan?.path === "string" && plan.path !== "" ? "plan" : "task";
+}
+
+// The type a run's task states and who stated it, { type, by }, or null: the evidence G:type passes on in place of a
+// classification, and the reason intake ran none (skipped-steps.mjs).
+export function statedOf({ task, plan }, types) {
+  const type = statedType(task, types);
+  return type === null ? null : { type, by: statedTypeSource(task, types, plan) };
 }

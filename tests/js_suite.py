@@ -153,6 +153,7 @@ JS_TEST_FILES = [
     "tests/js/run-summary.test.mjs",
     "tests/js/run-task.test.mjs",
     "tests/js/stated-type.test.mjs",
+    "tests/js/skipped-steps.test.mjs",
     "tests/js/glance-safeguards.test.mjs",
     "tests/js/harness.test.mjs",
     "tests/js/hook-stdin.test.mjs",
