@@ -1,24 +1,26 @@
 // Retired-pattern rules: things that were removed and must not come back.
 // Each rule reads a map of repo-relative path to file text and reports findings.
 
+// Findings for every file under one of the roots whose text contains the needle.
+function findingsFor(rule, roots, needle, files) {
+  return Object.entries(files)
+    .filter(
+      ([path, text]) => roots.some((root) => path.startsWith(root)) && text.includes(needle),
+    )
+    .map(([path]) => ({ rule, path }));
+}
+
 const ASK_HUMAN = "_ask_human";
 
 function askHumanFindings(files) {
-  return Object.entries(files)
-    .filter(([path, text]) => path.startsWith("skills/") && text.includes(ASK_HUMAN))
-    .map(([path]) => ({ rule: "ask-human", path }));
+  return findingsFor("ask-human", ["skills/"], ASK_HUMAN, files);
 }
 
 const SOLO_ENV = "PAIRINGBUDDY_SOLO";
 const SOLO_ENV_ROOTS = ["skills/", "agents/", "tests/"];
 
 function soloEnvFindings(files) {
-  return Object.entries(files)
-    .filter(
-      ([path, text]) =>
-        SOLO_ENV_ROOTS.some((root) => path.startsWith(root)) && text.includes(SOLO_ENV),
-    )
-    .map(([path]) => ({ rule: "solo-env", path }));
+  return findingsFor("solo-env", SOLO_ENV_ROOTS, SOLO_ENV, files);
 }
 
 export function scanRetired(files) {
