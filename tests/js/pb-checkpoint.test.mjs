@@ -500,6 +500,26 @@ describe("the config step must prove a no-change", IN_PARALLEL, () => {
     });
   }
 
+  // Live, 2026-12-17: unit 008's Mend named a conflict already resolved on the branch, and its config step "changed
+  // nothing" on attempt after attempt. A conflict Mend with no marker and no unmerged path left has nothing to change.
+  test("a conflict Mend with nothing left to resolve finishes its step with no commit, whatever it asks, and stops nothing", () => {
+    const task = "Mend 2 in T12a Pseudocode: resolve the conflicts the merge of origin/feature/x left at bc34bb5";
+    for (const artifact of [configArtifact({ files_changed: [], ambiguity: OPEN_QUESTION }), configArtifact({ files_changed: [], no_change_reason: "already resolved at HEAD" })]) {
+      const repo = makeRepo({ ledger: { task } });
+      writeArtifact(repo, CONFIG_KEY, artifact);
+      const seed = repo.head();
+      const result = checkpoint(repo);
+      assert.equal(result.committed, false);
+      assert.equal(repo.head(), seed);
+      assert.equal(repo.ledger().stop, null, "no stop and no failed try");
+    }
+    const marked = makeRepo({ ledger: { task } });
+    writeFileSync(join(marked.dir, "a.txt"), "<<<<<<< HEAD\na\n=======\nb\n>>>>>>> base\n");
+    git(marked.dir, "commit", "-q", "-am", "a marker left");
+    writeArtifact(marked, CONFIG_KEY, configArtifact({ files_changed: [], ambiguity: OPEN_QUESTION }));
+    assertStops(marked, /the config change changed nothing/);
+  });
+
   test("a listed file that did not change, with an ambiguity, stops the run with the question", () => {
     const repo = makeRepo();
     writeArtifact(repo, CONFIG_KEY, configArtifact({ ambiguity: OPEN_QUESTION }));
@@ -601,7 +621,9 @@ describe("the tests must pass", IN_PARALLEL, () => {
   test("a run that fails only where the task's baseline failed commits, and keeps the failures it was excused", () => {
     const failing = "console.log('FAIL tests/a.mjs > renders a pdf'); process.exit(1);";
     const baselineRun = { runner: "fake", argv: ["node", "fake.mjs"], exitCode: 1, signal: null, timedOut: false, durationMs: 1, excerpt: "", excerptTruncated: false, failures: ["FAIL tests/a.mjs > renders a pdf"] };
-    const repo = changedRepo({ tests: failing, ledger: { tests: { baseline: { stage: "intake", attempt: 1, passed: false, red: true, runs: [baselineRun] } } } });
+    const repo = changedRepo({ tests: failing });
+    // pb test --baseline records that it checked for a green point before it (greenBefore) and the HEAD it ran at.
+    writeLedger(repo.ledgerPath, { ...repo.ledger(), tests: { baseline: { stage: "intake", attempt: 1, passed: false, red: true, runs: [baselineRun], head: git(repo.dir, "rev-parse", "HEAD"), greenBefore: null } } });
 
     const result = checkpoint(repo);
 

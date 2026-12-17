@@ -75,7 +75,7 @@ const noHumanAnswers = (payload) =>
   payload.permission_mode === "auto" || process.env.PAIRINGBUDDY_GATE_POLICY === "auto" || process.env.CLAUDE_CODE_ENTRYPOINT === "sdk-cli";
 
 // What a session with no human is told with the next step: its own doubt holds nothing up, since nobody would answer.
-const NO_HUMAN_RULE = "No human answers in this session, so a turn that ends here waits for good. If you doubt the next step, set the doubt aside with pb question add --text and the question in single quotes, then do the step anyway: pb's gates decide what needs the human. A stop pb names is not a doubt: at a [HUMAN] task, the plan done, or a line only the human types, do not file a question about it; report it and end the turn.";
+const NO_HUMAN_RULE = "No human answers in this session, so a turn that ends here waits for good. If you doubt the next step, set the doubt aside with pb question add --text and the question in single quotes (one with a single quote: write it under .pairingbuddy/run/input/ and pass --text-file <path>), then do the step anyway: pb's gates decide what needs the human. A stop pb names is not a doubt: at a [HUMAN] task, the plan done, or a line only the human types, do not file a question about it; report it and end the turn.";
 
 // Under auto (docs/design/strict-at-the-edges.md, the top rule) the turn never ends while any work can move: every hold
 // takes its automatic route (shared-node/auto-route.mjs), and the hook blocks the end with pb's next step every time, fresh
@@ -128,16 +128,17 @@ async function tellNextAction() {
   process.stdout.write(JSON.stringify({ decision: "block", reason: `Pairing Buddy run at ${root}. ${run.action}` }));
 }
 
-// A hook that keeps failing blocks at most MAX_FAILED_BLOCKS times in a row per session, so its own bug cannot loop a night.
-const MAX_FAILED_BLOCKS = 3;
-function failedBlocksLeft(sessionId) {
+// A hook that keeps failing blocks at most FAILED_BLOCKS times in a row per session (shared-node/auto-route.mjs), so its own
+// bug cannot loop a night. A count that cannot be kept blocks no more: an unbounded block is the loop the cap prevents.
+async function failedBlocksLeft(sessionId) {
   try {
+    const { failedBlockMayGo } = await import("../shared-node/auto-route.mjs");
     const path = join(tmpdir(), `pairingbuddy-stop-failed-${encodeURIComponent(String(sessionId))}.json`);
     const used = existsSync(path) ? (JSON.parse(readFileSync(path, "utf8")).used ?? 0) : 0;
     writeFileSync(path, JSON.stringify({ used: used + 1 }));
-    return used < MAX_FAILED_BLOCKS;
+    return failedBlockMayGo(used);
   } catch {
-    return true;
+    return false;
   }
 }
 
@@ -156,7 +157,7 @@ try {
   if (process.env.PAIRINGBUDDY_SOLO !== "true") await tellNextAction();
   if (autoPayload !== null) clearFailedBlocks(autoPayload.session_id);
 } catch (e) {
-  if (autoPayload !== null && failedBlocksLeft(autoPayload.session_id)) {
+  if (autoPayload !== null && (await failedBlocksLeft(autoPayload.session_id))) {
     process.stdout.write(JSON.stringify({ decision: "block", reason: `Pairing Buddy's Stop hook failed (${String(e?.message ?? e).slice(0, 200)}), so it could not tell whether work is left. Run pb status --action (node ${PLUGIN}/cli/pb.mjs status --action) and do what it says; end the turn only when it says nothing can go on.` }));
   }
 }

@@ -11,6 +11,8 @@ import { join } from "node:path";
 
 import { headOf } from "../../shared-node/checkpoint.mjs";
 import { readRun } from "../../shared-node/next-action.mjs";
+import { unparkRun } from "../../shared-node/parked.mjs";
+import { parkedWait } from "../../shared-node/parked-view.mjs";
 import { updateLedger } from "../../shared-node/ledger.mjs";
 import { ROOT, pb, pbWithEnv } from "./cli-repo-fixture.mjs";
 import { installGhShim } from "./gh-shim-fixture.mjs";
@@ -323,4 +325,26 @@ test("once the human does a queued unit's [HUMAN] task, pb takes the unit out of
 
   assert.equal(parkedIds(repo).includes(queued), false);
   assert.equal(json(pb(repo, "plan", "next", PLAN_PATH)).next.title, "Task B2");
+});
+
+// Every absolute path pb shows of a parked unit names a file that exists for it: its ask (the pane, the band and
+// /pb-questions) and pb human parked list point at the parked copy, and once the unit is taken up again its stored question
+// points at run/ again (live, 2026-12-16: T12c1's ask named <repo>/.pairingbuddy/run/pr-body.md while parked).
+// A path ends at a space, a quote or an escape (pb human parked list prints JSON, whose newlines are \n).
+const pathsIn = (text) => [...String(text).matchAll(/\/[^\s"'`,;()\\]*\.pairingbuddy\/[^\s"'`,;()\\]+/g)].map(([path]) => path.replace(/[.:]+$/, ""));
+
+test("every path a parked unit's ask and list show exists, and points at run/ again once the unit is taken up", () => {
+  const { repo } = waitingAtPublish();
+  const id = park(repo);
+
+  const ledger = JSON.parse(readFileSync(join(parkedDir(repo), id, ".pairingbuddy", "run", "task", "ledger.json"), "utf8"));
+  const shown = [parkedWait({ ...entryOf(repo, id), id }, ledger).ask, pb(repo, "human", "parked", "list").stdout].join("\n");
+
+  assert.match(shown, /Full description: \S+pr-body\.md/);
+  for (const path of pathsIn(shown)) assert.ok(existsSync(path), `the parked unit's text names a missing file: ${path}`);
+
+  unparkRun(repo.dir, id);
+  const stored = readFileSync(ledgerFile(repo), "utf8");
+  assert.ok(pathsIn(stored).some((path) => path.endsWith("/.pairingbuddy/run/pr-body.md")), stored);
+  for (const path of pathsIn(stored)) assert.ok(existsSync(path), `the unit taken up again names a missing file: ${path}`);
 });

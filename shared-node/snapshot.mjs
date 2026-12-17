@@ -72,11 +72,19 @@ export const namedFiles = (tracked, taskText) => {
 
 // Where a review's subject starts. A task run in a unit reviews its own changes: from where the unit's last ended task left
 // HEAD, or the unit's base for its first task. Only publish and refresh runs (the PR) and a snapshot outside a run review the
-// whole unit, so a rework on a long branch is never reviewed as the whole branch.
-export const reviewBaseOf = ({ unit, ledger }) => {
+// whole unit, so a rework on a long branch is never reviewed as the whole branch. What a base merge brought in is no part
+// of the task either: the newest base merge HEAD holds past that start, taken in before any commit of the run, starts the
+// subject instead (holds(sha, of): whether of holds sha; without it no merge is looked at). A merge taken in after the
+// run's own commits leaves the start where it was, so none of them goes unreviewed.
+export const reviewBaseOf = ({ unit, ledger, holds = null }) => {
   if (ledger === null || ledger === undefined || ledger.kind === "publish" || ledger.kind === "refresh") return unit.baseSha;
   const last = Array.isArray(unit.tasks) ? unit.tasks.at(-1) : undefined;
-  return typeof last?.headSha === "string" && last.headSha !== "" ? last.headSha : unit.baseSha;
+  const start = typeof last?.headSha === "string" && last.headSha !== "" ? last.headSha : unit.baseSha;
+  if (holds === null) return start;
+  const own = Array.isArray(ledger.commits) ? ledger.commits : [];
+  const merges = [...(unit.baseMerges ?? []), ...(unit.mergeConflicts ?? [])].map((merge) => merge?.sha).filter((sha) => typeof sha === "string" && sha !== "");
+  const past = merges.filter((sha) => sha !== start && holds(sha, "HEAD") && !holds(sha, start) && !own.some((commit) => holds(commit, sha)));
+  return past.find((sha) => past.every((other) => holds(other, sha))) ?? start;
 };
 
 // Where a TDD cycle's light review starts: the parent of the cycle's RED commit, else of its GREEN commit (no RED commit

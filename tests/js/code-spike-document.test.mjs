@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { blockOf, runScript } from "./harness.mjs";
+import { blockOf, runScript, keyInPrompt } from "./harness.mjs";
 
 // Control-flow tests for the built code-spike-document stage, modelled on code-spike-unit.test.mjs and code-scenarios.test.mjs.
 // Workflow harness with recording stand-ins for agents and runner; assert on recorded calls, never on agent output.
@@ -23,7 +23,7 @@ const FINDINGS = [".pairingbuddy/run/task/artifacts/code-spike-unit.explore-spik
 const DRAFT_KEY = "code-spike-document.document-spike.-.r1.a1";
 const DRAFT_PATH = `.pairingbuddy/run/task/artifacts/${DRAFT_KEY}.json`;
 
-const pbKeyOf = (opts) => opts.schema.properties.pb_key.enum[0];
+const pbKeyOf = (prompt) => keyInPrompt(prompt);
 // Every runner command must go through the plugin's pb CLI; the prefix is asserted, then stripped.
 const commandsOf = (prompt) =>
   blockOf(prompt, "commands")
@@ -35,14 +35,14 @@ const commandsOf = (prompt) =>
 // One entry per runner command (so one runner with two commands equals two runners), one per other agent call.
 const stepsOf = (calls) =>
   calls.flatMap(({ prompt, opts }) =>
-    opts.agentType === RUNNER ? commandsOf(prompt).map((command) => `runner [${command}]`) : [`${opts.agentType} ${pbKeyOf(opts)}`],
+    opts.agentType === RUNNER ? commandsOf(prompt).map((command) => `runner [${command}]`) : [`${opts.agentType} ${pbKeyOf(prompt)}`],
   );
 
 const SPIKE_STATE = { ok: true, taskType: "spike", spike: SPIKE, units: ["u1", "u2"], explored: ["u1", "u2"], next: null, findings: FINDINGS };
 const SNAPSHOT = { ok: true, paths: ["CLAUDE.md"] };
 
 const standIn = async (prompt, opts) => {
-  const pb_key = pbKeyOf(opts);
+  const pb_key = pbKeyOf(prompt);
   if (opts.agentType === RUNNER) {
     const [command] = commandsOf(prompt);
     const output = command === "spike state" ? SPIKE_STATE : command === "snapshot" ? SNAPSHOT : { ok: true };
@@ -83,8 +83,8 @@ const sentIdOf = (prompt) => /^Finding id: (.+)$/m.exec(prompt)[1];
 
 test("stage-fix-loop-capped-at-five-attempts", async () => {
   const agent = async (prompt, opts) => {
-    if (opts.agentType === LENS) return { pb_key: pbKeyOf(opts), ambiguity: null, findings: [{ rule: "a rule", severity: "high", claim: "a claim", where: "section u1" }] };
-    if (opts.agentType === "pairingbuddy:refuter") return { pb_key: pbKeyOf(opts), finding_id: sentIdOf(prompt), verdict: "survives", ambiguity: null };
+    if (opts.agentType === LENS) return { pb_key: pbKeyOf(prompt), ambiguity: null, findings: [{ rule: "a rule", severity: "high", claim: "a claim", where: "section u1" }] };
+    if (opts.agentType === "pairingbuddy:refuter") return { pb_key: pbKeyOf(prompt), finding_id: sentIdOf(prompt), verdict: "survives", ambiguity: null };
     if (opts.agentType === "pairingbuddy:course-checker") {
       return { pb_key: keyOf(prompt), finding_id: JSON.parse(blockOf(prompt, "findings"))[0].id, verdict: "wrong-direction", mistake: "wrong", what_went_wrong: "off course" };
     }
@@ -93,9 +93,9 @@ test("stage-fix-loop-capped-at-five-attempts", async () => {
 
   const { calls, result } = await runScript(stagePath(), { args: ARGS, agent });
 
-  const fixCalls = calls.filter(({ opts }) => opts.agentType === WRITER && pbKeyOf(opts).startsWith("code-spike-document.fix."));
+  const fixCalls = calls.filter(({ prompt, opts }) => opts.agentType === WRITER && pbKeyOf(prompt).startsWith("code-spike-document.fix."));
   assert.deepEqual(
-    fixCalls.map(({ opts }) => pbKeyOf(opts)),
+    fixCalls.map(({ prompt }) => pbKeyOf(prompt)),
     [2, 3, 4, 5, 6].map((n) => `code-spike-document.fix.g1.r${n}.a1`),
     "exactly five fix attempts by the document-spike agent",
   );
@@ -128,7 +128,7 @@ test("stage-state-pb-never-answered-runs-again-then-relay-unread", async () => {
   assert.equal(result.stopReason, "relay-unread");
 });
 
-const runnerKeysOf = (calls) => calls.filter(({ opts }) => opts.agentType === RUNNER).map(({ opts }) => pbKeyOf(opts));
+const runnerKeysOf = (calls) => calls.filter(({ opts }) => opts.agentType === RUNNER).map(({ prompt }) => pbKeyOf(prompt));
 const assertAllUnique = (keys, message) => assert.equal(new Set(keys).size, keys.length, `${message}: ${keys.join(" | ")}`);
 
 test("stage-runner-pb-keys-are-unique-on-the-happy-path", async () => {
@@ -155,7 +155,7 @@ test("stage-runner-pb-keys-are-unique-when-pb-never-answered-the-first-state", a
 test("stage-state-without-a-findings-array-stops-relay-unread", async () => {
   const { findings, ...withoutFindings } = SPIKE_STATE;
   const agent = async (prompt, opts) => {
-    if (opts.agentType === RUNNER && commandsOf(prompt)[0] === "spike state") return { pb_key: pbKeyOf(opts), cli_exit_code: 0, cli_output: JSON.stringify(withoutFindings) };
+    if (opts.agentType === RUNNER && commandsOf(prompt)[0] === "spike state") return { pb_key: pbKeyOf(prompt), cli_exit_code: 0, cli_output: JSON.stringify(withoutFindings) };
     return standIn(prompt, opts);
   };
 
@@ -181,8 +181,8 @@ test("stage-agent-cap-counts-state-writer-snapshot-and-the-final-runner", async 
   writeFileSync(path, built.replace(original, `const maxAgents = ${CAP};`));
 
   const agent = async (prompt, opts) => {
-    if (opts.agentType === LENS) return { pb_key: pbKeyOf(opts), ambiguity: null, findings: [{ rule: "a rule", severity: "high", claim: "a claim", where: "section u1" }] };
-    if (opts.agentType === "pairingbuddy:refuter") return { pb_key: pbKeyOf(opts), finding_id: sentIdOf(prompt), verdict: "survives", ambiguity: null };
+    if (opts.agentType === LENS) return { pb_key: pbKeyOf(prompt), ambiguity: null, findings: [{ rule: "a rule", severity: "high", claim: "a claim", where: "section u1" }] };
+    if (opts.agentType === "pairingbuddy:refuter") return { pb_key: pbKeyOf(prompt), finding_id: sentIdOf(prompt), verdict: "survives", ambiguity: null };
     return standIn(prompt, opts);
   };
 

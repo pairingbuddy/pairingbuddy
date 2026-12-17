@@ -172,6 +172,10 @@ export const reworkCount = (unit) => listed(unit).filter(({ settled }) => settle
 
 // Plan text as one line: no line breaks and no bold markers, so it cannot break the plan's markup.
 const flat = (text) => String(text).replace(/\*\*/g, "").replace(/\s+/g, " ").trim();
+// What a task pb writes says of the full suite: pb runs it, lint and format at the task's end, so it is never a
+// criterion a test checks (shared-node/final-checks.mjs enforces it).
+export const FINAL_CHECK_CRITERION = "The full suite, lint and format pass: a final check pb runs itself at the task's end, not a test case to write.";
+
 const cut = (text, max) => (text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`);
 
 // The plan task rework number k of the unit runs as: its title and the markdown pb inserts into the plan.
@@ -188,13 +192,10 @@ export function reworkTask(unitName, k, { task, ambiguity, answer }) {
     "",
     "  **Acceptance criteria:**",
     "  - The work already done follows the answer.",
-    "  - The full suite passes.",
+    `  - ${FINAL_CHECK_CRITERION}`,
     "",
   ].join("\n");
   return { title, text };
 }
 
 export class QuestionRefused extends Error {}
-
-// The pane's and band's words for the open questions, or null when there are none.
-export const questionsLine = (count) => (count > 0 ? `${count} ${count === 1 ? "question" : "questions"} for you` : null);

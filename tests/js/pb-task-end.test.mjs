@@ -281,6 +281,20 @@ describe("what the ledger recorded must still stand", IN_PARALLEL, () => {
     ok(repo);
   });
 
+  // A test may be disabled only for a while inside the task: never for good, so no ask or step can skip a failing test.
+  test("a skip marker the task added and left in its commits is refused by where it is, and the run stays", () => {
+    const repo = makeRepo();
+    mkdirSync(join(repo.dir, "tests"), { recursive: true });
+    writeFileSync(join(repo.dir, "tests", "x.test.mjs"), "import { test } from 'node:test';\ntest.skip('opens', () => {});\n");
+    git(repo.dir, "add", "tests/x.test.mjs");
+    git(repo.dir, "commit", "-q", "-m", "skip it for now");
+    withLedger(repo, { commits: [headOf(repo)] });
+    greenAtHead(repo);
+
+    assertRefused(taskEnd(repo), /never ends a task with a test disabled: tests\/x\.test\.mjs:2 test\.skip\('opens'/);
+    assertRunKept(repo);
+  });
+
   const greenRun = (head, over = {}) => ({ stage: NET, attempt: 1, passed: true, red: false, runs: [], head, ...over });
 
   // The stage already went again once for a moved HEAD, so a second move is the human's.
@@ -938,16 +952,17 @@ describe("where the plan lives", IN_PARALLEL, () => {
     assertRunKept(repo);
   });
 
-  test("a plan only in the main checkout is named there when pb runs in a linked worktree", () => {
+  // Planned at the repo root, run in a worktree: a plan git does not track has no copy in a linked worktree, so pb reads
+  // the main checkout's, through git's common dir.
+  test("a plan only in the main checkout is read there when pb runs in a linked worktree", () => {
     const repo = makeRepo({ untracked: { [PLAN_PATH]: PLAN_TEXT } });
     const worktree = join(makeDir("pb-plan-wt-"), "unit");
     git(repo.dir, "worktree", "add", "-q", "-b", "unit", worktree);
 
-    const result = spawnSync("node", [CLI, "plan", "next", PLAN_PATH], { cwd: worktree, encoding: "utf8", env: env() });
+    const result = spawnSync("node", [CLI, "plan", "next", PLAN_PATH, "--dry-run"], { cwd: worktree, encoding: "utf8", env: env() });
 
-    assert.equal(result.status, 1, result.stdout);
-    assert.match(result.stderr, /not in this checkout/);
-    assert.match(result.stderr, new RegExp(`main checkout ${repo.dir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(JSON.parse(result.stdout).problems.join("; "), new RegExp(TITLE), "the main checkout's plan was read");
   });
 
   test("pb plan next refuses a tracked plan, writing nothing", () => {
@@ -975,5 +990,75 @@ describe("a refused task end is not named again on the same state", () => {
     assert.equal(readRun(ROOT, repo.dir).humanHolds, true, "the stop hook lets the turn end");
     git(repo.dir, "checkout", "--", "a.txt");
     assert.match(action(), /Run node \S+ task end/, "once the tree moves, status names task end again");
+  });
+});
+
+// Live gap (#232): the safety net's send-back for behaviour it handed to the build was refused, the stage went on to docs
+// and finish, and the behaviour stayed unwritten: the task ended on findings left as is. An edge gap no test went RED,
+// then GREEN for keeps the task from ending (shared-node/edge-behaviour.mjs): the run goes back to the build within the
+// send-back cap, then the unit is set aside with the gap's evidence.
+describe("behaviour handed back to the build and never built", IN_PARALLEL, () => {
+  const BUILD = "code-tdd";
+  const BUILT_ROUTE = {
+    ...FINISHED,
+    taskType: "new_feature",
+    stages: [{ name: "code-scenarios", status: "done", attempt: 1 }, { name: BUILD, status: "done", attempt: 1 }, { name: NET, status: "done", attempt: 1 }],
+    gates: { "G:scenarios": { source: "auto" }, [GATE]: { source: "auto" } },
+  };
+  const nextStageOf = (ledger) => ["intake", "code-scenarios", BUILD, NET].find((name) => ledger.stages.find((stage) => stage.name === name)?.status !== "done");
+  const GAP = { id: "edge-1", text: "the totals row", from: { stage: NET, attempt: 1, step: "fix" }, refused: true, handed: { stage: BUILD, attempt: 1, times: 1 } };
+
+  test("sends the run back to the build once, then sets the unit aside with the gap, where it came from and what was tried; a route with no build sets it aside at once", () => {
+    const repo = makeRepo({ ledger: { ...BUILT_ROUTE, tests: { edgeGaps: [GAP] } } });
+
+    assertRefused(taskEnd(repo), /the totals row.*sent back to the build/s);
+    assertRunKept(repo);
+    const sent = repo.ledger();
+    assert.deepEqual(sent.sentBack.map(({ from, to }) => [from, to]), [["task end: edge gaps", BUILD]]);
+    assert.equal(nextStageOf(sent), BUILD, "the build runs again, then the safety net");
+    assert.notEqual(sent.stages.find(({ name }) => name === NET).status, "done");
+    assert.equal(sent.stop, null);
+
+    // The build ran again and still wrote no test for it: the send-back is spent, so the unit is set aside.
+    writeLedger(repo.ledgerPath, { ...sent, stage: FINISHED.stage, gates: { ...sent.gates, ...BUILT_ROUTE.gates }, stages: sent.stages.map((stage) => ({ ...stage, status: "done" })) });
+    assertRefused(taskEnd(repo), /edge-1: the totals row \(from the safety-net review's fix at attempt 1, refused as new behaviour/);
+    const stopped = repo.ledger();
+    assert.equal(stopped.stop.code, "tests-not-built");
+    assert.match(stopped.stop.tried, /handed to the build once.*sent back to the build once/);
+    assert.equal(stopped.sentBack.length, 1, "no send-back past the cap");
+
+    const noBuild = makeRepo({ ledger: { ...FINISHED, tests: { edgeGaps: [{ id: GAP.id, text: GAP.text, from: { stage: CONFIG, attempt: 1, step: "config" } }] } } });
+    assertRefused(taskEnd(noBuild), /the totals row/);
+    assert.equal(noBuild.ledger().stop.code, "tests-not-built");
+    assert.match(noBuild.ledger().stop.tried, /no build/);
+  });
+});
+
+// Live, plan task 132a (2026-12-17): its acceptance line "No `.py` file remains in the repo." was unmet, and pb ticked
+// the task anyway. The end judges every done condition the task states before any box is ticked (done-conditions.mjs).
+describe("the task's stated done conditions", IN_PARALLEL, () => {
+  const TASK = "Move the suite to node\n\n**Acceptance criteria:**\n- No `.py` file remains in the repo.\n- The docs read well.";
+
+  test("an unmet one sends the run back to the safety net once, naming the condition and the files left, then refuses", () => {
+    const repo = makeRepo({ tracked: { "left.py": "x = 1\n" }, ledger: { ...FINISHED, task: TASK } });
+
+    assertRefused(taskEnd(repo), /"No `\.py` file remains in the repo\." \(1 file still matches: left\.py\).*sent back to the safety-net review/s);
+    assertRunKept(repo);
+    assert.deepEqual(repo.ledger().sentBack.map(({ from, to }) => [from, to]), [["task end: done conditions", NET]]);
+    assert.notEqual(repo.ledger().stages.find(({ name }) => name === NET).status, "done", "the safety net runs again");
+
+    // The safety net ran again and left the file: the end refuses, sending back no more.
+    const sentBack = repo.ledger();
+    writeLedger(repo.ledgerPath, { ...sentBack, stage: FINISHED.stage, gates: { ...sentBack.gates, ...FINISHED.gates }, stages: sentBack.stages.map((stage) => ({ ...stage, status: "done" })) });
+    assertRefused(taskEnd(repo), /left\.py.*its box stays unticked/s);
+    assert.equal(repo.ledger().sentBack.length, 1);
+  });
+
+  test("met ones let the task end, and the end lists every condition with its evidence", () => {
+    const repo = makeRepo({ ledger: { ...FINISHED, task: TASK } });
+
+    const printed = ok(repo);
+
+    assert.deepEqual(printed.doneConditions.map(({ condition, met }) => [condition, met]), [["No `.py` file remains in the repo.", true], ["The docs read well.", null]]);
   });
 });

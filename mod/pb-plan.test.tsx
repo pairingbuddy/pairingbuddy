@@ -26,7 +26,7 @@ test('pb-plan writes the whole plan as a page under the reports folder, opens it
   expect(result?.text, 'the answer names the absolute path, so it can be clicked').toBe(`Pairing Buddy plan: ${path} · opened in your browser`)
 })
 
-test('pb-plan with no plan writes nothing and says plainly there is no plan to show', HEAVY, async ($, on) => {
+test('pb-plan with no plan and no run writes nothing and says plainly there is nothing to show', HEAVY, async ($, on) => {
   const { rig } = setupPlanReplay(on, PLAN)
   rig.served.clear()
   const { writes } = recordReportCalls(on)
@@ -36,7 +36,7 @@ test('pb-plan with no plan writes nothing and says plainly there is no plan to s
   const result: any = await $.command.run({ command: 'pb-plan', args: '' })
 
   expect(writes, 'nothing is written').toEqual([])
-  expect(result?.text).toBe('Pairing Buddy: no plan to show yet')
+  expect(result?.text).toBe('Pairing Buddy: no plan or task to show yet')
 })
 
 const PR_PLAN = ['# Shop', '', '## Tasks', '', '### T1: Cart', '', '#### PR: Add', '', '- [x] Task 1: Add an item', '- [ ] Task 2: Remove an item', ''].join('\n')

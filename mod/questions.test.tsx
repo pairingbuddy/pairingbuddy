@@ -1,10 +1,9 @@
 // Scenario questions-for-you: doubts an auto-mode gate set aside wait on the open unit (run/unit.json questions) until
-// G:publish asks them. While they wait, STATUS and the band count them, so the human sees there is something for them
-// before the pull request, though nothing stops the run.
+// G:publish asks them. While they wait, the pane's FOR YOU row and the band's marker count them (mod/for-you.test.tsx), so
+// the human sees there is something for them before the pull request, though nothing stops the run.
 import { expect, test } from 'claude-code/testing'
 import { paneLines, setupReplay, type Rig } from './testing/replay'
 import { BAND, LEDGER, ROOT, SNAPSHOT_RUNNING, bandTexts, start } from './testing/band'
-import { QUESTION_COLOUR } from './pane'
 import { POLL_MS } from './poll'
 import { HEAVY } from './testing/time'
 
@@ -31,55 +30,50 @@ async function shown($: any, on: Function, unit: unknown) {
   return { lines: await paneLines($), band: (await bandTexts($)).join('') }
 }
 
-// The STATUS row with its wrapped continuation lines, joined as one text: the pane wraps a long STATUS at a part boundary.
-function statusText(lines: string[]): string {
-  const at = lines.findIndex(line => line.startsWith('STATUS'))
-  const rest = lines.slice(at + 1)
-  const more = rest.slice(0, Math.max(0, rest.findIndex(line => !line.startsWith(' '))))
-  return [lines[at], ...more.map(line => line.trim())].join(' · ').replace(/\s+/g, ' ')
-}
+// The pane's FOR YOU row's first line, or undefined when it has none.
+const forYouLine = (lines: string[]) => lines.find(line => line.startsWith('FOR YOU'))
 
-test('questions-the-unit-holds-are-counted-in-status-and-the-band', HEAVY, async ($, on) => {
+test('questions-the-unit-holds-are-counted-in-the-for-you-row-and-the-band', HEAVY, async ($, on) => {
   const { lines, band } = await shown($, on, unitWith([question(1), question(2), question(3)]))
 
-  const status = statusText(lines)
-  expect(status, `STATUS adds the count after what the run is doing, and how to answer: ${JSON.stringify(lines)}`).toMatch(/· 3 questions for you · type \/pb-questions$/)
-  expect(band, 'the band counts them too, and says how to answer').toContain('? 3 questions · /pb-questions')
+  expect(forYouLine(lines), `the row counts them and says how to answer: ${JSON.stringify(lines)}`).toMatch(/3 need your answer · \/pb-questions$/)
+  expect(band, 'the band counts them too, and says how to answer').toContain('◆ 3 need you · /pb-questions')
 })
 
 // Live case (2026-12-10): an older pb left questionsMore: 6 with no text, and the pane counted six questions /pb-questions
 // could not show. Only questions the unit lists are counted.
-test('a bare count of questions with no text is never counted in status or the band', HEAVY, async ($, on) => {
+test('a bare count of questions with no text is never counted in the row or the band', HEAVY, async ($, on) => {
   const { lines, band } = await shown($, on, unitWith([question(1)], 6))
 
-  expect(statusText(lines), `only the listed one counts: ${JSON.stringify(lines)}`).toMatch(/· 1 question for you · type \/pb-questions$/)
-  expect(band).toContain('? 1 question · /pb-questions')
+  expect(forYouLine(lines), `only the listed one counts: ${JSON.stringify(lines)}`).toMatch(/1 needs your answer · \/pb-questions$/)
+  expect(band).toContain('◆ 1 needs you · /pb-questions')
 })
 
-test('questions-a-green-task-probably-settled-are-counted-with-the-line-that-closes-them', HEAVY, async ($, on) => {
-  const { lines } = await shown($, on, unitWith([{ ...question(1), likelySettled: true }, question(2), { ...question(3), likelySettled: true }]))
+test('questions-a-green-task-probably-settled-are-counted-apart-from-the-ones-to-answer', HEAVY, async ($, on) => {
+  const { lines, band } = await shown($, on, unitWith([{ ...question(1), likelySettled: true }, question(2), { ...question(3), likelySettled: true }]))
 
-  expect(statusText(lines), `STATUS says how many are probably settled and where to close them: ${JSON.stringify(lines)}`).toMatch(/· 3 questions for you · type \/pb-questions · 2 probably settled, close them in \/pb-questions$/)
+  const at = lines.findIndex(line => line.startsWith('FOR YOU'))
+  expect(lines.slice(at, at + 3).map(line => line.trim()), JSON.stringify(lines)).toEqual(['FOR YOU  1 needs your answer · /pb-questions', 'Task 1', '2 probably settled, one click to close'])
+  expect(band, 'the band counts only the one to answer').toContain('◆ 1 needs you · /pb-questions')
 })
 
-// Three states: questions that wait while the run goes on are the quiet one: a blue count, no block, no bar.
-test('the-band-counts-questions-in-a-calm-blue-with-no-block', HEAVY, async ($, on) => {
+// Questions that wait while the run goes on are no stop: the band's marker is in the colour a wait takes, but no block.
+test('the-band-marks-questions-in-the-colour-a-wait-takes-with-no-block', HEAVY, async ($, on) => {
   await shown($, on, unitWith([question(1), question(2)]))
   const band = await $.ui.mount({ ...BAND, surface: 'terminal' })
   const nodes = (await band.findAll({ type: 'Text' })) as { text: string; props: Record<string, unknown> }[]
   await band.unmount()
 
-  const count = nodes.find(node => node.text.startsWith('? '))
-  expect([count?.text, count?.props.color, count?.props.inverse], 'the count in blue, not a block').toEqual(['? 2 questions · /pb-questions', QUESTION_COLOUR, undefined])
+  const count = nodes.find(node => node.text.startsWith('◆ '))
+  expect([count?.text, count?.props.color, count?.props.inverse], 'the marker in amber, not a block').toEqual(['◆ 2 need you · /pb-questions', 'warning', undefined])
   expect(nodes.some(node => node.props.inverse === true), 'no bar: the run goes on').toBe(false)
 })
 
 test('a question the human answered is no longer counted', HEAVY, async ($, on) => {
   const { lines, band } = await shown($, on, unitWith([question(1), { ...question(2), answer: 'Yes.', answeredAt: 't' }]))
 
-  const status = statusText(lines)
-  expect(status, `only the open one counts: ${JSON.stringify(lines)}`).toMatch(/· 1 question for you · type \/pb-questions$/)
-  expect(band).toContain('? 1 question · /pb-questions')
+  expect(forYouLine(lines), `only the open one counts: ${JSON.stringify(lines)}`).toMatch(/1 needs your answer · \/pb-questions$/)
+  expect(band).toContain('◆ 1 needs you · /pb-questions')
 })
 
 test('a new question sends one notice and the soft question chime, never repeated, and no status line', HEAVY, async ($, on) => {
@@ -130,7 +124,7 @@ for (const options of [{ questionSound: false }, { alertSound: false }]) {
 }
 
 // Live 2026-11-27: the count rode inside the red bar and pushed its end past the edge. The bar holds only the state and why;
-// the count keeps its own quiet line under it, in blue.
+// the count is the FOR YOU row's, under it.
 test('a-stop-keeps-the-question-count-out-of-its-bar', HEAVY, async ($, on) => {
   const rig = setupReplay(on)
   serve(rig, { [LEDGER]: { ...running, stop: { code: 'step-failed', reason: 'r', seq: 3, why: 'GREEN for t1 was refused 3 times' } }, [UNIT]: unitWith([question(1), question(2)]) })
@@ -141,8 +135,8 @@ test('a-stop-keeps-the-question-count-out-of-its-bar', HEAVY, async ($, on) => {
   const nodes = (await pane.findAll({ type: 'Text' })) as { text: string; props: Record<string, unknown> }[]
   await pane.unmount()
 
-  const bar = nodes.filter(node => node.props.inverse === true).map(node => node.text).join('').trimEnd()
-  const count = nodes.find(node => node.text.includes('questions for you'))
+  const bar = nodes.filter(node => node.props.inverse === true && node.text !== 'FOR YOU').map(node => node.text).join('').trimEnd()
+  const count = nodes.find(node => node.text.includes('need your answer'))
   expect(bar, 'the bar is the state and why alone').toBe('✗ STOPPED · GREEN for t1 was refused 3 times')
-  expect([count?.text, count?.props.color], 'the count on its own line, in blue').toEqual(['2 questions for you · type /pb-questions', QUESTION_COLOUR])
+  expect([count?.text, count?.props.color], 'the count on the FOR YOU row').toEqual(['2 need your answer · /pb-questions', 'warning'])
 })

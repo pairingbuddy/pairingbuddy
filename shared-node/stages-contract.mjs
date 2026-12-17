@@ -210,6 +210,40 @@ export default {
         }
       }
     },
+    "conflict_mend": {
+      "nodes": [
+        {
+          "name": "mend-safety-net",
+          "gate": "G:task-end",
+          "evidence": [
+            "tests:full"
+          ]
+        }
+      ],
+      "gates": {
+        "G:task-end": {
+          "class": "continue"
+        }
+      }
+    },
+    "code_mend": {
+      "nodes": [
+        {
+          "name": "code-safety-net",
+          "gate": "G:task-end",
+          "evidence": [
+            "artifact:update-documentation",
+            "checkpoint:docs",
+            "tests:full"
+          ]
+        }
+      ],
+      "gates": {
+        "G:task-end": {
+          "class": "continue"
+        }
+      }
+    },
     "publish": {
       "nodes": [
         {

@@ -7,8 +7,11 @@ import { PANE_ID } from './pane-open'
 import { ACCENT_COLOUR } from './pane'
 import { POLL_MS } from './poll'
 import { HEAVY } from './testing/time'
+import { HINT } from './band'
+import { MOD_COMMANDS } from './commands'
 
-const IDLE = 'Pairing Buddy · idle · details: /pb · report: /pb-report · plan: /pb-plan'
+// At the band's 80 columns (76 beside the [-] control) the hint drops report, its last command, and keeps the rest whole.
+const IDLE = 'Pairing Buddy · idle · details: /pb · task: /pb-task · plan: /pb-plan'
 
 // The classic renderer has no mouse, and reaching a band button takes ctrl+x tab, tab, enter: the band names commands instead.
 test('the band draws no button, in any state', HEAVY, async ($, on) => {
@@ -34,9 +37,21 @@ test('the mod registers /pb at session start, and running it opens the same pane
 
   await $.command.run({ command: 'pb' })
 
-  expect(calls.registered.map(command => command.name), 'the mod registers /pb, /pb-report, /pb-plan and /pb-questions at session start').toEqual(['pb', 'pb-report', 'pb-plan', 'pb-questions'])
+  expect(calls.registered.map(command => command.name), 'the mod registers /pb, /pb-task, /pb-plan, /pb-report and /pb-questions at session start').toEqual(['pb', 'pb-task', 'pb-plan', 'pb-report', 'pb-questions'])
   expect(calls.opened.map(open => open.id), '/pb opens the pane under its id').toEqual([PANE_ID])
   expect(calls.opened[0].closeOnEscape, '/pb opens it closeable by esc too').toBe(true)
+})
+
+// One list names the mod's commands: what it registers and what the band's hint names both come from it, so a new command
+// cannot be registered and left out of the hint (as /pb-task was), nor named in the hint and never registered.
+test('the mod registers every command of its one list, and the band names each one the list gives a hint label', HEAVY, async ($, on) => {
+  const { calls } = engine(on)
+  await start($)
+
+  expect(calls.registered.map(command => [command.name, command.description]), 'registered from the list, in its order').toEqual(MOD_COMMANDS.map(command => [command.name, command.description]))
+  const hinted = MOD_COMMANDS.filter(command => command.hint)
+  expect(hinted.map(command => command.name), 'every page command and /pb itself are in the hint; /pb-questions is named where questions wait').toEqual(['pb', 'pb-task', 'pb-plan', 'pb-report'])
+  expect(HINT, 'the hint names them in the list\'s order').toBe(hinted.map(command => `${command.hint}: /${command.name}`).join(' · '))
 })
 
 // Nobody reaches a pane button (ctrl+x tab, then tab and enter): /pb closes the pane and /pb-report writes the report.
@@ -232,7 +247,7 @@ test('between-steps-the-pane-and-the-band-lead-with-the-working-mark', HEAVY, as
 
   expect(now, `STATUS reads the plain state: ${now}`).toBe('STATUS   ● working · between steps')
   expect([mark.text, mark.props.color], 'the band leads with the working mark in the accent').toEqual(['● ', ACCENT_COLOUR])
-  expect([rest.text, rest.props.dimColor], 'then the quiet line, dim, with no "Pairing Buddy" label: the goal row above names the session').toEqual(['between steps · next: build test by test · details: /pb · report: /pb-report · plan: /pb-plan', true])
+  expect([rest.text, rest.props.dimColor], 'then the quiet line, dim, with no "Pairing Buddy" label: the goal row above names the session').toEqual(['between steps · next: build test by test · details: /pb · task: /pb-task · plan: /pb-plan · report: /pb-report', true])
 })
 
 test('pane-now-run-open-has-no-band-label', HEAVY, async ($, on) => {

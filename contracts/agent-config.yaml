@@ -813,8 +813,8 @@ agents:
   # Planning Agents
   # ---------------------------------------------------------------------------
   #
-  # State files live in: .pairingbuddy/plan/
-  # Plan MD output goes to: {output_path} (user-specified, stored in plan-config.json)
+  # State files live in: .pairingbuddy/plans/{plan_id}/ (one folder per plan; pb plan new makes it)
+  # Plan MD output goes to: {output_path} (.pairingbuddy/plans/{plan_id}/plan.md, stored in plan-config.json)
   # ---------------------------------------------------------------------------
 
   brainstorm-requirements:
@@ -824,7 +824,7 @@ agents:
     inputs:
       plan_config:
         schema: plan-config.schema.json
-        file: .pairingbuddy/plan/plan-config.json
+        file: .pairingbuddy/plans/{plan_id}/plan-config.json
       human_guidance:
         schema: human-guidance.schema.json
         file: .pairingbuddy/human-guidance.json
@@ -832,7 +832,7 @@ agents:
     outputs:
       plan_requirements:
         schema: plan-requirements.schema.json
-        file: .pairingbuddy/plan/plan-requirements.json
+        file: .pairingbuddy/plans/{plan_id}/plan-requirements.json
     sections:
       - heading: "## Purpose"
       - heading: "## Input"
@@ -855,10 +855,10 @@ agents:
     inputs:
       plan_requirements:
         schema: plan-requirements.schema.json
-        file: .pairingbuddy/plan/plan-requirements.json
+        file: .pairingbuddy/plans/{plan_id}/plan-requirements.json
       plan_config:
         schema: plan-config.schema.json
-        file: .pairingbuddy/plan/plan-config.json
+        file: .pairingbuddy/plans/{plan_id}/plan-config.json
       human_guidance:
         schema: human-guidance.schema.json
         file: .pairingbuddy/human-guidance.json
@@ -866,7 +866,7 @@ agents:
     outputs:
       plan_architecture:
         schema: plan-architecture.schema.json
-        file: .pairingbuddy/plan/plan-architecture.json
+        file: .pairingbuddy/plans/{plan_id}/plan-architecture.json
     sections:
       - heading: "## Purpose"
       - heading: "## Input"
@@ -889,13 +889,13 @@ agents:
     inputs:
       plan_requirements:
         schema: plan-requirements.schema.json
-        file: .pairingbuddy/plan/plan-requirements.json
+        file: .pairingbuddy/plans/{plan_id}/plan-requirements.json
       plan_architecture:
         schema: plan-architecture.schema.json
-        file: .pairingbuddy/plan/plan-architecture.json
+        file: .pairingbuddy/plans/{plan_id}/plan-architecture.json
       plan_config:
         schema: plan-config.schema.json
-        file: .pairingbuddy/plan/plan-config.json
+        file: .pairingbuddy/plans/{plan_id}/plan-config.json
       human_guidance:
         schema: human-guidance.schema.json
         file: .pairingbuddy/human-guidance.json
@@ -903,7 +903,7 @@ agents:
     outputs:
       plan_tracer_bullets:
         schema: plan-tracer-bullets.schema.json
-        file: .pairingbuddy/plan/plan-tracer-bullets.json
+        file: .pairingbuddy/plans/{plan_id}/plan-tracer-bullets.json
     sections:
       - heading: "## Purpose"
       - heading: "## Input"
@@ -926,16 +926,16 @@ agents:
     inputs:
       plan_tracer_bullets:
         schema: plan-tracer-bullets.schema.json
-        file: .pairingbuddy/plan/plan-tracer-bullets.json
+        file: .pairingbuddy/plans/{plan_id}/plan-tracer-bullets.json
       plan_requirements:
         schema: plan-requirements.schema.json
-        file: .pairingbuddy/plan/plan-requirements.json
+        file: .pairingbuddy/plans/{plan_id}/plan-requirements.json
       plan_architecture:
         schema: plan-architecture.schema.json
-        file: .pairingbuddy/plan/plan-architecture.json
+        file: .pairingbuddy/plans/{plan_id}/plan-architecture.json
       plan_config:
         schema: plan-config.schema.json
-        file: .pairingbuddy/plan/plan-config.json
+        file: .pairingbuddy/plans/{plan_id}/plan-config.json
       human_guidance:
         schema: human-guidance.schema.json
         file: .pairingbuddy/human-guidance.json
@@ -943,7 +943,7 @@ agents:
     outputs:
       plan_config:
         schema: plan-config.schema.json
-        file: .pairingbuddy/plan/plan-config.json
+        file: .pairingbuddy/plans/{plan_id}/plan-config.json
     sections:
       - heading: "## Purpose"
       - heading: "## Input"

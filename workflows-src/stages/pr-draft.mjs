@@ -1,6 +1,7 @@
 export const meta = { name: 'pr-draft', description: 'Internal stage, started by the coding skill inside a run. Do not call it directly: use /pairingbuddy:code' };
 
 // pb-inline-module shared-node/step-recovery.mjs
+// pb-inline-module shared-node/handoffs.mjs
 // pb-inline-module shared-node/keys.mjs
 // pb-inline-module shared-node/labels.mjs
 // pb-inline-module shared-node/limits.mjs
@@ -54,7 +55,7 @@ const prompt = [
 // no draft stands there to overwrite. Only a drafter that returns nothing on every try leaves the lint with nothing.
 let result = null;
 for (let tries = 0; tries < MAX_TRIES && result === null; tries += 1) {
-  result = await pbAgent(prompt, { agentType: `pairingbuddy:${role}`, label, schema: pinnedKey(RESULT_SCHEMA, pbKey) });
+  result = await pbAgent(prompt, { agentType: `pairingbuddy:${role}`, label, schema: RESULT_SCHEMA });
 }
 
 const read = await snapshotOrStop(stage, ['snapshot'], { round: ROUND.snapshot });

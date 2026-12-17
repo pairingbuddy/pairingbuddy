@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { HUMAN_HEADING, SESSION_HEADING, USAGE, VERBS } from "../../cli/pb.mjs";
+import { EFFECTS, HUMAN_HEADING, ROUTINE_VERBS, SESSION_HEADING, USAGE, VERBS } from "../../cli/pb.mjs";
 import { VERB_CLASSES } from "../../shared-node/verbs.mjs";
 import { makeRepo, pb } from "./cli-repo-fixture.mjs";
 
@@ -65,6 +65,33 @@ test("every verb has one usage line, and pb's usage errors name no other", () =>
 
   assert.deepEqual(Object.keys(USAGE).sort(), Object.keys(VERBS).sort());
   assert.deepEqual(source.match(/["`]usage: pb /g) ?? [], [], "a usage error writes its own line instead of taking USAGE's");
+});
+
+// A verb that ends, moves, drops or rewrites anything says what in its help, so a session can tell what it does to an
+// unfinished task before running it (live, 2026-12-17: pb run end's help did not say, so it could not be used safely).
+test("pb run end --help says what happens to an unfinished task: its box, its work, and taking it up again", () => {
+  const repo = makeRepo();
+
+  const result = pb(repo, "run", "end", "--help");
+
+  assert.equal(result.code, 0, result.stderr);
+  const [usage, effect] = result.stdout.trimEnd().split("\n");
+  assert.equal(usage, `usage: ${USAGE["run end"]}`);
+  assert.match(effect, /unticked/);
+  assert.match(effect, /commits stay/);
+  assert.match(effect, /pb plan next names it again/);
+});
+
+test("every verb is either one that ends, moves, clears or rewrites work, whose help says what it does, or a routine one", () => {
+  const repo = makeRepo();
+  const effects = Object.keys(EFFECTS);
+
+  assert.deepEqual([...effects, ...ROUTINE_VERBS].sort(), Object.keys(VERBS).sort(), "each verb is classed exactly once");
+  for (const verb of effects) assert.match(EFFECTS[verb], /\b(stays?|kept|keeps|keeping|not touched|goes|nothing else|unchanged)\b/, `${verb} says what it keeps`);
+  for (const verb of effects) {
+    const shown = pb(repo, ...verb.split(" "), "--help").stdout;
+    assert.equal(shown, `usage: ${USAGE[verb]}\n${EFFECTS[verb]}\n`, verb);
+  }
 });
 
 test("a usage error prints the same line as the verb's help", () => {

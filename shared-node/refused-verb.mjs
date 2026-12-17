@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { unitGitCwd } from "./unit-git-cwd.mjs";
 
 export const FINISH_VERBS = ["publish", "pr refresh", "task end"];
 
@@ -19,7 +20,7 @@ const readOr = (path) => {
 
 const gitOr = (root, args) => {
   try {
-    return execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+    return execFileSync("git", args, { cwd: unitGitCwd(root), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
   } catch {
     return "";
   }

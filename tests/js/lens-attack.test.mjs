@@ -118,6 +118,22 @@ test("Each refuter prompt carries the run's task in a <task> block, so it can ch
   assert.equal(/<task>\n([\s\S]*?)\n<\/task>/.exec(refuters[0].prompt)?.[1], JSON.stringify(config.task));
 });
 
+// A human's answer at a gate (their type at G:type, their rework or redo words) is settled input: no lens argues with it
+// (live, 2026-12-17: a classification lens raised "certain rests on a label" against the human's stated type), and a
+// refuter refutes a finding that does.
+test("Every lens and refuter prompt says the human's answers are settled and never a finding", async () => {
+  const config = refutingConfig(1);
+
+  const { calls } = await runLensAttack(config, refuterStandIn([ranked(1)]));
+
+  assert.ok(refuterCallsOf(calls).length > 0, "a refuter ran");
+  for (const { prompt, opts } of calls) {
+    assert.match(prompt, /The human's answers are settled/, `${opts.agentType} is told`);
+    assert.match(prompt, /your answer at G:type/, `${opts.agentType} knows the human's type line`);
+    assert.match(prompt, /human-guidance\.json/, `${opts.agentType} knows where the human's words are kept`);
+  }
+});
+
 // On a Claude Code build with no Glob or Grep a refuter can only Read, so it gets the lens's file list and needs no search.
 test("Each refuter prompt carries the corpus paths in a <corpus> block, as its lens's prompt does", async () => {
   const config = refutingConfig(1, { corpus: ["src/a.mjs", "docs/b.md"] });

@@ -1,5 +1,6 @@
 // Gates: which gate is due, why it must ask, and what counts as passing it. The policy itself is
 // recorded by the gate hook and read here from the ledger, so no caller can supply it. Node built-ins only.
+import { planFileOf } from "./plan-store.mjs";
 import { notPostedLine, postableComment, toPostLine } from "./pr-comment.mjs";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
@@ -9,7 +10,9 @@ import { isDeepStrictEqual } from "node:util";
 import { REDO_STATUS, graphFor, isVoidedAttempt, returnFileKey, withStageStatus } from "./stages.mjs";
 import { buildFindingId, buildKey } from "./keys.mjs";
 import { LENS_MAP, keptIntakeReturn, lensRoundAt, readReturn, returnsAt } from "./stage-run.mjs";
-import { statedType } from "./stated-type.mjs";
+import { statedOf, statedType } from "./stated-type.mjs";
+import { reviewSkipOf, skippedSteps } from "./skipped-steps.mjs";
+import { typedRule } from "./typed-answer.mjs";
 import { acceptVerdict, findingOutcomes, lensOfFinding } from "./lens-merge.mjs";
 import { isPassed } from "./gate-passed.mjs";
 import { flakyTestName } from "./flaky.mjs";
@@ -480,12 +483,23 @@ function standingReport(path, ledger) {
   return isVoidedReport(report, ledger) ? null : report;
 }
 
+// The reviews a report names uncovered that had something to read. A review of a step its stage left out on purpose
+// (skipped-steps.mjs: intake on a stated type) had none, so it is not asked about. A report a pb from before that rule
+// wrote, on a resumed run, still names it.
+function openUncovered(report, ledger, contract) {
+  const uncovered = Array.isArray(report.uncovered) ? report.uncovered : [];
+  if (typeof report.stage !== "string") return uncovered;
+  const stated = statedOf(ledger, contract?.migratedTypes ?? []);
+  return reviewSkipOf(skippedSteps(report.stage, { stated })) === null ? uncovered : [];
+}
+
 // A report that cannot be read stops too: it may be hiding any of these.
-function reportStop(path, ledger) {
+function reportStop(path, ledger, contract) {
   const report = standingReport(path, ledger);
   if (report === null) return null;
   if (report === UNREADABLE) return `${path} cannot be read`;
-  const { survivors = [], gaps = [], uncovered = [], unrefuted = [] } = report;
+  const { survivors = [], gaps = [], unrefuted = [] } = report;
+  const uncovered = openUncovered(report, ledger, contract);
   if (survivors.some((finding) => finding?.class === "decide")) return "a decide finding survived";
   if (gaps.length > 0) return `coverage gaps remain: ${gaps.length}`;
   if (uncovered.length > 0) return `a lens is uncovered: ${uncovered.join(", ")}`;
@@ -808,7 +822,7 @@ function stopReason(contract, ledger, root, { skipDoubts = false } = {}) {
   const artifacts = artifactsDir(root);
   const settled = settledStages(contract, ledger);
   const doubts = skipDoubts ? null : ambiguityStop(artifacts, ledger, doubtSettledStages(contract, ledger));
-  return retriesStop(ledger) ?? configStop(ledger, root) ?? doubts ?? coverageStop(artifacts, ledger, settled) ?? reportStop(taskReportPath(root), ledger);
+  return retriesStop(ledger) ?? configStop(ledger, root) ?? doubts ?? coverageStop(artifacts, ledger, settled) ?? reportStop(taskReportPath(root), ledger, contract);
 }
 
 // ---------- the decision ----------
@@ -985,7 +999,8 @@ function reviewItems(root, ledger, contract) {
   if (typeof coverage === "string") items.push({ step: "the coverage check", ambiguity: `${taskTitle(ledger.task) || "A task"} ended with ${coverage}. Should the missing tests be written?`, options: ["Write them in this unit", "Leave them as they are"] });
   const report = standingReport(taskReportPath(root), ledger);
   if (report !== null && report !== UNREADABLE) {
-    const { survivors = [], gaps = [], uncovered = [], unrefuted = [] } = report;
+    const { survivors = [], gaps = [], unrefuted = [] } = report;
+    const uncovered = openUncovered(report, ledger, contract);
     const decide = survivors.filter((finding) => finding?.class === "decide");
     if (decide.length > 0) items.push({ step: "a reviewer", ambiguity: `A finding only you can decide survived the review: ${decide.map(findingGist).join("; ")}. Should it be reworked?`, options: REWORK_OPTIONS, findings: decide.map(findingGist) });
     if (gaps.length > 0) items.push({ step: "a reviewer", ambiguity: `The review found ${counted(gaps.length, "coverage gap")}. Should the missing tests be written?`, options: ["Write them in this unit", "Leave them as they are"] });
@@ -1098,7 +1113,7 @@ export function handDoneTasks(root) {
   if (typeof unit?.plan !== "string" || unit.plan === "" || typeof unit.unit !== "string") return [];
   let text;
   try {
-    text = readFileSync(join(root, unit.plan), "utf8");
+    text = readFileSync(planFileOf(root, unit.plan), "utf8");
   } catch {
     return [];
   }
@@ -1233,23 +1248,21 @@ function typedText(asked, toolResponse) {
   return answer.trim();
 }
 
-// The approve, redo or stop that a finished AskUserQuestion gave the pending gate, or null. Typed words that are none of
-// the choices send the step back where redo is a choice, with the words as its note: free text never approves anything.
+// The answer a finished AskUserQuestion gave the pending question, or null. Typed words that are none of the choices are
+// the answer the one rule gives them there (typed-answer.mjs): free text never approves anything, and is never refused.
 export function gateAnswer(ledger, toolResponse) {
   const asked = pendingQuestion(ledger);
   if (!isGateQuestionCall(asked, toolResponse?.questions)) return null;
   const answer = toolResponse.answers?.[asked.question];
   if (asked.options.some(({ label }) => label === answer)) return answer;
-  return typedText(asked, toolResponse) !== null && asked.options.some(({ label }) => label === "redo") ? "redo" : null;
+  return typedAnswerOf(ledger, toolResponse) === null ? null : typedRule(ledger.needsHuman, "").answer;
 }
 
-// Typed words this question could not take, since redo is none of its choices, or null. The tap says so, so the
-// question is asked again with a listed choice and does not come back unexplained.
-export function untakenTypedAnswer(ledger, toolResponse) {
+// The words the human typed in place of a listed choice for the pending question, or null when they picked a choice,
+// wrote nothing, or answered another question.
+export function typedAnswerOf(ledger, toolResponse) {
   const asked = pendingQuestion(ledger);
-  if (!isGateQuestionCall(asked, toolResponse?.questions) || gateAnswer(ledger, toolResponse) !== null) return null;
-  const typed = typedText(asked, toolResponse);
-  return typed === null ? null : { typed, labels: asked.options.map(({ label }) => label) };
+  return isGateQuestionCall(asked, toolResponse?.questions) ? typedText(asked, toolResponse) : null;
 }
 
 // A redo sends the stage back and leaves no record, so the gate comes due again when the stage finishes.
@@ -1381,6 +1394,9 @@ export function takeBackRedoNote(root, before, after, gates) {
 }
 
 export const appendRedoFeedback = (root, ledger, gates, toolResponse) => addRedoNote(root, ledger, gates, writtenWith(toolResponse, ledger.needsHuman.question));
+
+// What the human wrote with their answer to the pending question (typed words, a choice's notes), or null.
+export const writtenFor = (ledger, toolResponse) => writtenWith(toolResponse, ledger.needsHuman.question);
 
 // A human's way past any answer: it undoes a redo that has not restarted, and the stop this gate's answer set.
 export function recordApproval(ledger, name, gates, binding = {}, answeredAt = new Date().toISOString(), source = "human-cli") {

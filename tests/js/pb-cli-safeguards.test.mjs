@@ -83,12 +83,18 @@ describe("pb gate eval reports a gate a human answered", () => {
 });
 
 describe("pb human approve", () => {
-  for (const args of [[], [TASK_END, SCENARIOS]]) {
-    test(`${args.length} arguments is a usage error`, () => {
-      const repo = makeRepo({ ledger: safetyNetDone() });
-      assert.equal(refused(pb(repo, "human", "approve", ...args), 2), "pb: usage: pb human approve <gate>\n");
-    });
-  }
+  test("0 arguments is a usage error", () => {
+    const repo = makeRepo({ ledger: safetyNetDone() });
+    assert.match(refused(pb(repo, "human", "approve"), 2), /^pb: usage: pb human approve <gate> \['<your words>'\]/);
+  });
+
+  test("words after a gate that is not asking are refused, and the ledger is untouched", () => {
+    const repo = makeRepo({ ledger: safetyNetDone() });
+    const before = ledgerBytes(repo);
+
+    assert.match(refused(pb(repo, "human", "approve", TASK_END, SCENARIOS)), new RegExp(`${TASK_END} is not asking`));
+    assert.equal(ledgerBytes(repo), before);
+  });
 
   test("a gate when none is waiting is refused, and the ledger is untouched", () => {
     const repo = makeRepo();

@@ -33,18 +33,31 @@ const headerPatterns = (name) => {
 const ANY_HEADER = /^\s*(?:(?:test|it|describe)(?:\.\w+)?\s*\(\s*["'`]|(?:async\s+)?def\s+test\w*\s*\(|class\s+Test\w*)/;
 const indentOf = (line) => line.length - line.trimStart().length;
 
+// A JS test header whose name is a template literal (a test made per row of a table, `allows ${label} silently`) declares
+// every name its fixed parts allow, with something in each slot. A row's label alone is no test.
+const TEMPLATE_HEADER = /^\s*(?:test|it)(?:\.\w+)?\s*\(\s*`((?:[^`\\]|\\.)*)`/;
+const templateDeclares = (line, name) => {
+  const template = TEMPLATE_HEADER.exec(line)?.[1];
+  if (template === undefined || !template.includes("${")) return false;
+  return new RegExp(`^${template.split(/\$\{[^}]*\}/).map(escaped).join(".+")}$`).test(name);
+};
+
+// Whether this line is the header of the test with this name.
+const headerOf = (name) => {
+  const patterns = headerPatterns(name);
+  return (line) => patterns.some((pattern) => pattern.test(line)) || templateDeclares(line, name);
+};
+
 // Whether the file's text declares this test by its header.
 export function declaresTest(text, testFunction) {
-  const patterns = headerPatterns(lastName(testFunction));
-  return String(text).split("\n").some((line) => patterns.some((pattern) => pattern.test(line)));
+  return String(text).split("\n").some(headerOf(lastName(testFunction)));
 }
 
 // The test's own lines: its header and every line up to the next test header at its indent or less (blank lines before
 // that header left out), or null when the text declares no such test.
 export function testBlockOf(text, testFunction) {
   const lines = String(text).split("\n");
-  const patterns = headerPatterns(lastName(testFunction));
-  const start = lines.findIndex((line) => patterns.some((pattern) => pattern.test(line)));
+  const start = lines.findIndex(headerOf(lastName(testFunction)));
   if (start === -1) return null;
   const indent = indentOf(lines[start]);
   let end = start + 1;

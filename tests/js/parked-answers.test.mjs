@@ -8,6 +8,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { gateQuestion } from "../../shared-node/gates.mjs";
 import { updateLedger } from "../../shared-node/ledger.mjs";
 import { ANSWER_NAMES, answerWord, parkedAnswers, parkedWait, replyWord } from "../../shared-node/parked-view.mjs";
 import { makeRepo, pb } from "./cli-repo-fixture.mjs";
@@ -42,19 +43,40 @@ for (const { name, entry, ledger } of CASES) {
     for (const answer of wait === null ? [] : answers) {
       const named = ANSWER_NAMES[answer] ?? answer;
       const shown = wait.options.some((option) => option === named || answerWord(option) === answer);
-      assert.ok(shown || wait.ask.includes(named), `"${named}" is not named in: ${wait.ask}`);
+      assert.ok(shown || wait.ask.includes(named) || wait.typed?.word === answer, `"${named}" is not named in: ${wait.ask}`);
     }
   });
 }
 
-test("a unit pb held with no stop and no question asks the human to go on once its retries are spent", () => {
+// The family: no dialog offers "Type something" where pb would refuse what is typed. Every parked unit the dialog asks
+// about takes typed words as one of its own answers, and the help line says what they do there.
+for (const { name, entry, ledger } of CASES) {
+  test(`typed words for a parked unit (${name}) are an answer it takes`, () => {
+    const full = { id: "001-export", unit: "Export", ...entry };
+
+    const wait = parkedWait(full, ledger);
+
+    if (wait === null || (wait.options.length === 0 && wait.typed === undefined)) return;
+    assert.ok(parkedAnswers(full, ledger).includes(wait.typed.word), `${wait.typed.word} is not an answer it takes`);
+    assert.ok(wait.typed.does.length > 0, "the help line says what typed words do");
+  });
+}
+
+// Go on would replay the loop pb already ran again on its own: the human is asked for guidance, with what pb tried.
+test("a unit pb held with no stop and no question asks the human for guidance once its retries are spent, never Go on", () => {
   const entry = { id: "002-x", unit: "X", kind: "decision", held: true, selfFault: true, autoRetries: 2, why: LOOP_WHY };
 
   const wait = parkedWait(entry, ledgerWith());
 
   assert.ok(wait !== null, "the human is never asked");
-  assert.deepEqual(wait.options, ["Go on"]);
+  assert.deepEqual(wait.options, []);
+  assert.equal(wait.typed.word, "go-on");
   assert.match(wait.ask, /did not move/);
+  assert.match(wait.ask, /Tried: .*pb took the unit up again 2 times on its own/);
+});
+
+test("a unit pb takes up again on its own, its retries left, asks nobody", () => {
+  assert.equal(parkedWait({ id: "002-x", unit: "X", kind: "decision", held: true, selfFault: true, autoRetries: 0, why: LOOP_WHY }, ledgerWith()), null);
 });
 
 test("go-on applies to pb's own failure whatever its run holds", () => {
@@ -67,6 +89,37 @@ test("go-on applies to pb's own failure whatever its run holds", () => {
 test("go-on does not stand in for an answer the unit waits on: its publish approval or a gate's question", () => {
   assert.ok(!parkedAnswers({ kind: "publish" }, CASES[0].ledger).includes("go-on"));
   assert.ok(!parkedAnswers({ kind: "decision" }, CASES[2].ledger).includes("go-on"));
+});
+
+// The live G:type ask (2026-12-16): a parked unit's classifier was unsure, and the human typed the type with a reason.
+const LIVE_TYPED = "new_feature: stopping with a clear message when the Workflow tool is missing is new behaviour and needs its own test";
+
+test("pb human parked <id> redo <words> at G:type sends intake back with the words, bound to the type they name", () => {
+  const { repo, id } = liveParkedUnit();
+  const parkedRoot = join(repo.dir, ".pairingbuddy", "parked", id);
+  const ledgerPath = join(parkedRoot, ".pairingbuddy", "run", "task", "ledger.json");
+  updateLedger(ledgerPath, (ledger) => ({ ...ledger, taskType: "bug_fix", stage: { ...ledger.stage, name: "intake", status: "done" }, needsHuman: { seq: ledger.seq + 1, gate: "G:type", reason: "the classifier does not report certain", question: gateQuestion("G:type", { taskType: "bug_fix" }) } }));
+
+  const said = pb(repo, "human", "parked", id, "redo", LIVE_TYPED);
+
+  assert.equal(said.code, 0, `${said.stderr}${said.stdout}`);
+  const ledger = JSON.parse(readFileSync(ledgerPath, "utf8"));
+  assert.equal(ledger.needsHuman, null, "the question is answered");
+  assert.equal(ledger.stage.status, "redo", "intake runs again");
+  assert.match(ledger.task, /Type: new_feature/, "the redone classification is bound to the human's type");
+  const guidance = JSON.parse(readFileSync(join(parkedRoot, ".pairingbuddy", "human-guidance.json"), "utf8")).guidance;
+  assert.equal(guidance.at(-1).feedback, LIVE_TYPED, "intake reads the words");
+});
+
+test("pb human parked <id> go-on <words> brings a held unit back with the words as guidance", () => {
+  const { repo, id, entryPath } = liveParkedUnit();
+
+  const said = pb(repo, "human", "parked", id, "go-on", "try", "the smaller fixture");
+
+  assert.equal(said.code, 0, `${said.stderr}${said.stdout}`);
+  assert.equal(JSON.parse(readFileSync(entryPath, "utf8")).goOn, true);
+  const guidance = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "parked", id, ".pairingbuddy", "human-guidance.json"), "utf8")).guidance;
+  assert.equal(guidance.at(-1).feedback, "try the smaller fixture");
 });
 
 // The parked entry from a live run, exactly as pb human parked list showed it, with its run moved where pb parks it.
@@ -110,7 +163,7 @@ test("pb human parked <id> go-on on a unit waiting at a gate question refuses an
 test("the answers to a parked unit stopped at a gate are words pb human parked takes", () => {
   const goOnWait = { seq: 2, gate: "G:review", wait: "go-on", reason: "the human answered stop at G:review", question: { question: "Go on?", options: [{ label: "Go on" }, { label: "Stay stopped" }] } };
 
-  assert.deepEqual(parkedAnswers({ kind: "decision" }, ledgerWith({ needsHuman: goOnWait })), ["go-on", "stay-stopped"]);
+  assert.deepEqual(parkedAnswers({ kind: "decision" }, ledgerWith({ needsHuman: goOnWait })), ["go-on", "stay-stopped", "redo"]);
 });
 
 test("the dialog's choice for a parked unit is the word pb human parked takes", () => {

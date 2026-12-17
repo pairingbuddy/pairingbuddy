@@ -9,9 +9,8 @@ import { stageNamesFor } from "./stage-graph.mjs";
 import contract from "./stages-contract.mjs";
 import { FINDING_WORDS, distinctFindings, findingGist, lensRound } from "./lens-round.mjs";
 import { parseKey } from "./keys.mjs";
-import { baselineFailures } from "./baseline.mjs";
 import { flakyRows } from "./flaky.mjs";
-import { lensOfFinding, lensOfPart, pieceCoverage } from "./lens-merge.mjs";
+import { lensOfFinding, lensOfPart, pieceCoverage, readsPieces } from "./lens-merge.mjs";
 import { taskEnded, taskSpend, taskWaited } from "./task-runs.mjs";
 import { shortName } from "./now-building.mjs";
 import { goalOf } from "./end-state.mjs";
@@ -20,6 +19,8 @@ import { familyRows, finalCheckRows, isStandingScenarios, newestKeyAmong } from 
 import { PAGE_CSS, pill, progressBar, slider } from "./page-design.mjs";
 import { GO_ON_LINE, STALL_GATE } from "./stall.mjs";
 import { needsYou } from "./needs-you.mjs";
+import { countSentence } from "./test-words.mjs";
+import { TASK_TESTS_CSS, taskTests, testGroupsHtml } from "./task-tests.mjs";
 
 const TASK_END = "G:task-end";
 
@@ -179,14 +180,16 @@ function resultOf(attempt, tries, record, covered) {
 // The wording for a step's record.
 export function resultWords(step, record, covered) {
   const words = RESULT_WORDS[step];
-  if (!words || !record || typeof record.passed !== "boolean") return UNKNOWN;
+  // A step's record (a cycle try), not a suite's: met is whether the try met the step.
+  const { passed: met } = record ?? {};
+  if (!words || !record || typeof met !== "boolean") return UNKNOWN;
   const exits = Array.isArray(record.exitCodes) ? record.exitCodes.filter((code) => typeof code === "number") : [];
   const codes = exits.length > 0 ? ` (exit ${exits.join(", ")})` : "";
   if (record.timedOut === true) return `timed out${codes}`;
-  if (step === "RED" && covered?.done === true) return `already covered, the test passed before any new code${codes}`;
+  if (step === "RED" && covered?.done === true) return `already passed before any new code, so no code was needed${codes}`;
   // On a RED record, passed means the try met the step (the test failed); exit 0 on an unmet try is the test passing at once.
-  if (!record.passed && step === "RED" && exits.some((code) => code !== 0)) return `refused, the test did not fail cleanly${codes}`;
-  return `${record.passed ? words.met : words.unmet}${codes}`;
+  if (!met && step === "RED" && exits.some((code) => code !== 0)) return `refused, the test did not fail cleanly${codes}`;
+  return `${met ? words.met : words.unmet}${codes}`;
 }
 
 // The checkpoint a try's return went through, by its key's stage, role, test and round (the spawn's label names the same); the last one wins.
@@ -273,19 +276,14 @@ const UNKNOWN_CELLS = new Set([UNKNOWN, clock(NaN)]);
 
 // A result's colour: green for a step that met its goal, red for one that did not; unknown and counts take none.
 const RESULT_TONES = [
-  [/^(failed, as it should|passed|already covered|tidied|no findings|nothing to change)/, "done"],
+  [/^(failed, as it should|passed|already passed|tidied|no findings|nothing to change)/, "done"],
   [/^(passed straight away|still failing|refused|timed out)/, "failed"],
 ];
 const resultTone = (text) => RESULT_TONES.find(([words]) => words.test(String(text)))?.[1];
 
-// A test's state on its card: done once it passes, failed when the run stopped on it, to come before any try, else under way.
-function testState(record, tries, stop) {
-  if (passes(record)) return "done";
-  if (stop) return "failed";
-  return tries.length === 0 && !record?.red ? "todo" : "running";
-}
-
-function testCard(spawns, item, number, perTest, stop, { checkpoints, calls } = {}) {
+// A test's tries, as the detail its row on the shared renderer folds away (tries), and what stays open under it (more): that
+// it was not reached, and why it looped.
+function testDetail(spawns, item, perTest, stop, { checkpoints, calls } = {}) {
   const tries = withLedgerTries(triesOf(spawns, item), perTest?.[item]).map((attempt) => ({ ...attempt, item }));
   const cells = tries.map((attempt) => tryCells(attempt, tries, perTest?.[item], checkpoints, calls));
   // Step, Try and Result always stay; a time or commit column is dropped when it is unknown on every try row.
@@ -297,24 +295,42 @@ function testCard(spawns, item, number, perTest, stop, { checkpoints, calls } = 
   };
   const rows = cells.map((row) => `<tr>${row.map((cell, column) => (kept[column] ? td(cell, column) : "")).join("")}</tr>`);
   const head = `<tr>${TRY_COLUMNS.filter((_, column) => kept[column]).map((label) => `<th>${label}</th>`).join("")}</tr>`;
-  const note = !perTest?.[item]?.red && tries.length === 0 ? "\n<p>not reached</p>" : "";
-  const looped = loopNote(tries, stop);
-  const table = cells.length === 0 ? "" : `\n<table>\n${head}\n${rows.join("\n")}\n</table>`;
-  const classes = [...(looped ? ["looped"] : []), `is-${testState(perTest?.[item], tries, stop)}`].join(" ");
-  return `<article class="${classes}">\n<h3><small>test ${number}</small> ${escape(shortName(item))}</h3>${note}${table}${looped}\n</article>`;
+  const note = !perTest?.[item]?.red && tries.length === 0 ? "<p>not reached</p>" : "";
+  const looped = loopNote(tries, stop).replace(/^\n/, "");
+  const table = cells.length === 0 ? "" : `<table>\n${head}\n${rows.join("\n")}\n</table>`;
+  return { tries: table, more: [note, looped].filter(Boolean).join("\n"), looped: looped !== "", tried: tries.length > 0 };
 }
 
-function testsSection({ ledger, spawns, tests, calls }) {
+const BUILD_STAGE = "code-tdd";
+
+// The tests as the task page draws them (shared-node/task-tests.mjs): the scenarios as groups, each test case a row with its
+// state and a short why, its tries folded away. tree and rows: the standing scenarios and the placeholders' test rows, which
+// tie a case to its tests; without them every test is one group. The count leads, in the pane's own sentence.
+function testsSection({ ledger, spawns, tests, calls, tree, rows }) {
   const perTest = ledger?.tests?.perTest ?? {};
   const keys = Object.keys(perTest);
   // Once perTest has results, a legacy-list id with no result and no spawns is dropped; the numbering keeps the existing order rules.
   const seen = new Set([...keys, ...testsSeen(spawns)]);
   const planned = numberedTests(spawns, tests).filter((item) => keys.length === 0 || seen.has(item));
   const order = [...new Set([...planned, ...keys])];
-  const items = order;
+  if (order.length === 0 && !(Array.isArray(rows) && rows.length > 0)) return "";
   const last = currentStep(spawns)?.item;
-  const cards = items.map((item) => testCard(spawns, item, order.indexOf(item) + 1, perTest, item === last ? ledger?.stop : null, { checkpoints: ledger?.checkpoints, calls }));
-  return cards.length === 0 ? "" : section("TESTS", cards.join("\n"), "tests");
+  const details = new Map(order.map((item) => [item, testDetail(spawns, item, perTest, item === last ? ledger?.stop : null, { checkpoints: ledger?.checkpoints, calls })]));
+  const building = ledger?.stage?.name === BUILD_STAGE && ledger?.stage?.status === "active";
+  const step = building ? currentStep(spawns, BUILD_STAGE) : undefined;
+  const model = taskTests({
+    tree,
+    rows,
+    tests: ledger?.tests,
+    current: step ? { item: step.item, phase: step.phase } : null,
+    halted: ledger?.stop && last ? { ...ledger.stop, item: last } : null,
+    order,
+    started: order.filter((item) => details.get(item)?.tried),
+  });
+  const { total, done, covered } = model.counts;
+  const count = total > 0 ? `<p>${escape(countSentence({ total, done, covered, settled: !building }))}</p>\n` : "";
+  const html = testGroupsHtml(model, { detail: (id) => details.get(id), classes: (r) => (details.get(r.id)?.looped ? ["looped"] : []), anchor: false, settled: !building });
+  return section("TESTS", `${count}${html}`, "tests");
 }
 
 const NOT_REACHED = "not reached";
@@ -398,8 +414,9 @@ function finalChecksSection({ task }) {
   const planned = standing?.final_checks;
   // Each row keeps its check_id (the raw list's, by position), so the result the session recorded can sit beside it.
   const rows = (standing === undefined ? undefined : finalCheckRows(planned))?.map((row, i) => ({ ...row, id: planned[i]?.check_id })) ?? [];
-  // A test the human took off the list with pb human cut-test is left to a person too, with their reason.
-  const cuts = (Array.isArray(ledger.tests?.cut) ? ledger.tests.cut : []).map(({ id, reason }) => ({ id, description: id, why: `cut by you: ${reason}` }));
+  // A test the human took off the list with pb human cut-test is left to a person too, with their reason. One pb took off
+  // as a final check it runs itself (by: "pb") says so.
+  const cuts = (Array.isArray(ledger.tests?.cut) ? ledger.tests.cut : []).map(({ id, reason, by }) => ({ id, description: id, why: by === "pb" ? `cut by pb: ${reason}` : `cut by you: ${reason}` }));
   // The results the session recorded with pb final-check, newest per id; a check run that no row names is listed by its id.
   const ran = new Map((Array.isArray(ledger.finalChecks) ? ledger.finalChecks : []).map((check) => [check.id, check]));
   const listed = new Set([...rows, ...cuts].map(({ id }) => id));
@@ -422,9 +439,9 @@ function familySection({ task }) {
 }
 
 // What the full suite already failed before the task changed anything (its baseline): the run did not count these
-// against the task's work, so they are listed here once. No section when the baseline was green or not taken.
+// against the task's work, so they are listed here once, as the full run excused them. No section when it excused none.
 function alreadyFailingSection({ task }) {
-  const rows = baselineFailures(codeRunIn(task)?.ledger?.tests?.baseline);
+  const rows = codeRunIn(task)?.ledger?.tests?.full?.preexisting ?? [];
   if (rows.length === 0) return "";
   const item = ({ runner, failures, broken }) =>
     broken ? `<li>runner ${escape(runner)}: could not run any test</li>` : `<li>runner ${escape(runner)}:\n<ul>\n${failures.map((line) => `<li>${escape(line)}</li>`).join("\n")}\n</ul></li>`;
@@ -761,7 +778,7 @@ function uncoveredItems({ task }) {
 // report use (pieceCoverage over the lenses' pieces_read), for the newest attempt of each stage a run recorded a subject of.
 function unreadPieceItems({ task }) {
   return task.flatMap((run) => {
-    const subjects = Array.isArray(run.ledger?.subjects) ? run.ledger.subjects : [];
+    const subjects = (Array.isArray(run.ledger?.subjects) ? run.ledger.subjects : []).filter((one) => readsPieces(one?.stage));
     const newest = subjects.filter((one) => !subjects.some((other) => other.stage === one.stage && other.attempt > one.attempt));
     const lensCalls = (Array.isArray(run.calls) ? run.calls : []).map((call) => ({ key: keyOf(call?.input?.pb_key), input: call?.input })).filter(({ key }) => key?.role === "lens");
     return newest.flatMap(({ stage, attempt, pieces }) => {
@@ -1032,9 +1049,9 @@ const PUBLISH_KIND = "publish";
 
 // The task's runs, oldest first: `runs` when given ({ ledger, endedAt?, calls?, scenarios?, prUrl? } each, as pb kept them
 // under reports/runs/ and the live one last), else the one run the ledger is.
-function taskRunsOf({ runs, ledger, calls, scenarios, endedAt }) {
+function taskRunsOf({ runs, ledger, calls, scenarios, scenarioTree, testRows, endedAt }) {
   const given = Array.isArray(runs) ? runs.filter((run) => run?.ledger) : [];
-  return given.length > 0 ? given : [{ ledger, calls, scenarios, endedAt }];
+  return given.length > 0 ? given : [{ ledger, calls, scenarios, scenarioTree, testRows, endedAt }];
 }
 
 // What the TESTS section reads across the task's runs: every run's test records (a later one wins) and checkpoints, and the last run's stop.
@@ -1047,8 +1064,12 @@ function taskLedgerOf(task) {
 // The run that says what the task was: its code run, the first that is no publish run.
 const codeRunIn = (task) => task.find((run) => run.ledger?.kind !== PUBLISH_KIND) ?? task[0];
 
-export function renderReport({ ledger: given, spawns, calls, timing, commits, tests, testsComplete, endedAt, now, scenarios, changed, runs, prUrl, unitStall, unit } = {}) {
-  const task = taskRunsOf({ runs, ledger: given, calls, scenarios, endedAt });
+export function renderReport({ ledger: given, spawns, calls, timing, commits, tests, testsComplete, endedAt, now, scenarios, scenarioTree, testRows, changed, runs, prUrl, unitStall, unit } = {}) {
+  const task = taskRunsOf({ runs, ledger: given, calls, scenarios, scenarioTree, testRows, endedAt });
+  // The scenarios with their ids, and the test rows that name each test's case: with both, the tests group under their
+  // scenarios and no separate SCENARIOS list is drawn. The scenarios as the task first stood, the newest test rows.
+  const tree = task.find((run) => Array.isArray(run.scenarioTree))?.scenarioTree;
+  const rows = task.findLast((run) => Array.isArray(run.testRows))?.testRows;
   const last = task.at(-1);
   // Claude Code's permission prompt, while it stands, is the question waiting on the human.
   const ledger = withPermissionAsk(last.ledger);
@@ -1060,6 +1081,7 @@ export function renderReport({ ledger: given, spawns, calls, timing, commits, te
 <style>
 ${PAGE_CSS}
 ${REPORT_CSS}
+${TASK_TESTS_CSS}
 </style></head>
 <body>
 <main>
@@ -1073,8 +1095,8 @@ ${familySection({ task })}${finalChecksSection({ task })}${alreadyFailingSection
 <summary>HOW IT RAN</summary>
 ${taskSection(code?.task ?? ledger?.task)}${atAGlance({ ledger, spawns, ranFor: Number.isFinite(ranFor) ? ranFor : timing?.seconds, tests, testsComplete, task, taskType: code?.taskType, now })}${doubtsSection({ task })}
 ${stepsSection({ task })}
-${scenariosSection({ scenarios: task.find((run) => Array.isArray(run.scenarios))?.scenarios })}
-${testsSection({ ledger: taskLedgerOf(task), spawns, tests, calls: task.flatMap((run) => run.calls ?? []) })}
+${tree ? "" : scenariosSection({ scenarios: task.find((run) => Array.isArray(run.scenarios))?.scenarios })}
+${testsSection({ ledger: taskLedgerOf(task), spawns, tests, calls: task.flatMap((run) => run.calls ?? []), tree, rows })}
 ${builtSection({ changed })}
 ${reviewSection({ task: runs ? task : [{ ...task[0], endedAt: undefined }], spawns })}
 ${commitsSection({ commits, humanCommits: task.flatMap((run) => run.ledger?.humanCommits ?? []) })}

@@ -13,7 +13,9 @@ Analyze existing architecture documents, create if missing, update if needed. En
 
 ## Input
 
-Reads from `.pairingbuddy/plan/plan-requirements.json`:
+The orchestrator passes `{plan_id}`: the id of the plan this run plans, its folder under `.pairingbuddy/plans/` in the main checkout. Read and write only that plan's folder: every other folder there is another plan.
+
+Reads from `.pairingbuddy/plans/{plan_id}/plan-requirements.json`:
 
 ```json
 {
@@ -37,7 +39,7 @@ Reads from `.pairingbuddy/plan/plan-requirements.json`:
 }
 ```
 
-Reads from `.pairingbuddy/plan/plan-config.json`:
+Reads from `.pairingbuddy/plans/{plan_id}/plan-config.json`:
 
 ```json
 {
@@ -171,7 +173,7 @@ After approval, write output using this procedure for EACH output file listed in
 
 ### File Creation Restrictions
 
-**You may ONLY write to:** `.pairingbuddy/plan/plan-architecture.json`
+**You may ONLY write to:** `.pairingbuddy/plans/{plan_id}/plan-architecture.json`
 
 In addition, you may create or update architecture documents as directed by the human during Step 2. These are project documents (not state files) and their paths are determined collaboratively with the human.
 
@@ -186,7 +188,7 @@ If `PAIRINGBUDDY_SOLO` environment variable is `true`:
 
 ## Output
 
-Writes to `.pairingbuddy/plan/plan-architecture.json`:
+Writes to `.pairingbuddy/plans/{plan_id}/plan-architecture.json`:
 
 ```json
 {

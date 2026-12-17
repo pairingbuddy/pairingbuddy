@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { blockOf, runScript } from "./harness.mjs";
+import { blockOf, runScript, keyInPrompt } from "./harness.mjs";
 import { readLabel } from "../../shared-node/labels.mjs";
 
 // Task 49: the coverage loop of the built code-tdd stage, for new_feature and bug_fix. After the cycles
@@ -25,12 +25,13 @@ const CODE = "pairingbuddy:implement-code";
 const LENS = "pairingbuddy:lens";
 const COVERAGE = "pairingbuddy:verify-test-coverage";
 const artifact = (key) => `.pairingbuddy/run/task/artifacts/${key}.json`;
+const TESTS_VIEW = ".pairingbuddy/run/task/tests-now.json";
 
 const row = (test_id) => ({ test_id, test_case_id: "c", scenario_id: "s", runner_id: "pytest", test_file: "tests/test_a.py", test_function: `test_${test_id}` });
 const gap = { scenario_id: "s", test_case_id: "c2", description: "no test for a zero discount" };
 const commandsOf = ({ prompt }) => blockOf(prompt, "commands").split("\n").map((line) => line.replace(`${PB} `, ""));
 const isRunner = ({ opts }) => opts.agentType === RUNNER;
-const pbKeyOf = ({ opts }) => opts.schema.properties.pb_key.enum[0];
+const pbKeyOf = ({ prompt }) => keyInPrompt(prompt);
 const callsOf = (calls, agentType) => calls.filter(({ opts }) => opts.agentType === agentType);
 
 const accepted = { cli_exit_code: 0, cli_output: "{\"ok\":true}" };
@@ -42,10 +43,12 @@ function standIn({ rows = [[row("t1")]], gaps = [[]], state = {}, worker = () =>
   let placeholders = 0;
   let rounds = 0;
   return async (prompt, opts) => {
-    const pb_key = opts.schema.properties.pb_key.enum[0];
+    const pb_key = keyInPrompt(prompt);
     if (opts.agentType === RUNNER) {
-      const [command] = commandsOf({ prompt });
-      if (command.startsWith("snapshot")) return { pb_key, cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, paths: [] }) };
+      const commands = commandsOf({ prompt });
+      const [command] = commands;
+      // A cycle's snapshot rides in its GREEN checkpoint's call, after it.
+      if (commands.at(-1).startsWith("snapshot")) return { pb_key, cli_exit_code: 0, cli_output: `{"ok":true}\n${JSON.stringify({ ok: true, paths: [] })}` };
       return { pb_key, ...(command === "tdd state" ? { cli_exit_code: 0, cli_output: stateOutput(state) } : accepted) };
     }
     const override = worker(opts.agentType, pb_key, prompt);
@@ -76,7 +79,7 @@ test("code-tdd-the-coverage-check-gets-its-paths-under-the-one-input-rule", asyn
 
   assert.deepEqual(JSON.parse(blockOf(callsOf(calls, COVERAGE)[0].prompt, "paths")), {
     scenarios: SCENARIOS_PATH,
-    tests: artifact("code-tdd.create-test-placeholders.-.r1.a1"),
+    tests: TESTS_VIEW,
     test_config: ".pairingbuddy/test-config.json",
     human_guidance: ".pairingbuddy/human-guidance.json",
   });
@@ -108,11 +111,12 @@ test("code-tdd-the-loop-gives-placeholders-the-gaps-and-the-rows-so-far, and the
     scenarios: SCENARIOS_PATH,
     test_config: ".pairingbuddy/test-config.json",
     human_guidance: ".pairingbuddy/human-guidance.json",
-    tests: artifact("code-tdd.create-test-placeholders.-.r1.a1"),
+    tests: TESTS_VIEW,
     coverage_report: artifact("code-tdd.verify-test-coverage.-.r1.a1"),
   });
-  assert.equal(JSON.parse(blockOf(callsOf(calls, COVERAGE)[1].prompt, "paths")).tests, artifact("code-tdd.create-test-placeholders.-.r2.a1"));
-  assert.equal(JSON.parse(blockOf(callsOf(calls, TESTS)[1].prompt, "paths")).tests, artifact("code-tdd.create-test-placeholders.-.r2.a1"));
+  // Every agent reads the list as pb resolves it now (pb writes it after each step), never an artifact as it was made.
+  assert.equal(JSON.parse(blockOf(callsOf(calls, COVERAGE)[1].prompt, "paths")).tests, TESTS_VIEW);
+  assert.equal(JSON.parse(blockOf(callsOf(calls, TESTS)[1].prompt, "paths")).tests, TESTS_VIEW);
 });
 
 test("code-tdd-the-loop-holds-its-bound-and-leaves-the-gaps-for-the-gate", async () => {
@@ -142,15 +146,13 @@ test("code-tdd-loop-labels-and-keys-follow-the-contract", async () => {
   assert.equal(new Set(keys).size, keys.length, keys.join("\n"));
 });
 
-test("code-tdd-the-coverage-schema-is-the-contract-with-the-key-pinned", async () => {
+test("code-tdd-the-coverage-schema-is-the-contract-with-the-key-in-the-prompt", async () => {
   const { calls } = await runStage();
   const contract = JSON.parse(readFileSync(new URL("../../contracts/schemas/verify-test-coverage-result.schema.json", import.meta.url), "utf8"));
   const [call] = callsOf(calls, COVERAGE);
 
   const { schema } = call.opts;
-  assert.deepEqual(schema.properties.pb_key.enum, [pbKeyOf(call)]);
-  const { enum: _pinned, ...pbKey } = schema.properties.pb_key;
-  assert.deepEqual({ ...schema, properties: { ...schema.properties, pb_key: pbKey } }, contract);
+  assert.deepEqual(schema, contract);
 });
 
 test("code-tdd-a-coverage-check-that-returns-nothing-is-spawned-again-then-stops", async () => {

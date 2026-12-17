@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { blockOf, runScript } from "./harness.mjs";
+import { blockOf, runScript, keyInPrompt } from "./harness.mjs";
 import { withStageMaxAgents } from "./stage-cap-fixture.mjs";
 import { readLabel } from "../../shared-node/labels.mjs";
 
@@ -18,7 +18,6 @@ const AGENT = "draft-pull-request";
 const ARGS = { attempt: 1, pluginRoot: PLUGIN_ROOT, task: { description: "add the export button" } };
 
 const contractOf = (url) => JSON.parse(readFileSync(url, "utf8"));
-const unpinned = ({ properties: { pb_key: { enum: pinned, ...pbKey }, ...properties }, ...schema }) => ({ ...schema, properties: { pb_key: pbKey, ...properties } });
 const DRAFT = { title: "feat: add export button", body: "body", labels: [], base: "main", coordination: null };
 const commandsOf = (prompt) => blockOf(prompt, "commands").split("\n");
 const isRunner = (opts) => opts.agentType === "pairingbuddy:runner";
@@ -58,17 +57,17 @@ test("pr-draft-label-is-a-valid-pb-label-and-the-key-pins-stage-role-and-attempt
 
   assert.equal(first.calls[0].opts.label, `pb1 pr-draft - ${AGENT} - r1`);
   assert.equal(readLabel(first.calls[0].opts.label).unknown, false);
-  assert.deepEqual(first.calls[0].opts.schema.properties.pb_key.enum, [`pr-draft.${AGENT}.-.r1.a1`]);
-  assert.deepEqual(redo.calls[0].opts.schema.properties.pb_key.enum, [`pr-draft.${AGENT}.-.r1.a2`]);
+  assert.equal(keyInPrompt(first.calls[0].prompt), `pr-draft.${AGENT}.-.r1.a1`);
+  assert.equal(keyInPrompt(redo.calls[0].prompt), `pr-draft.${AGENT}.-.r1.a2`);
 });
 
-test("pr-draft-schema-is-the-contract-with-the-key-pinned", async () => {
+test("pr-draft-schema-is-the-contract-with-the-key-in-the-prompt", async () => {
   const { calls } = await runStage();
 
   const { schema } = calls[0].opts;
-  assert.deepEqual(schema.properties.pb_key.enum, [`pr-draft.${AGENT}.-.r1.a1`]);
+  assert.equal(keyInPrompt(calls[0].prompt), `pr-draft.${AGENT}.-.r1.a1`);
   assert.equal(schema.additionalProperties, false, "extra fields are refused at runtime");
-  assert.deepEqual(unpinned(schema), contractOf(CONTRACT));
+  assert.deepEqual(schema, contractOf(CONTRACT));
 });
 
 test("pr-draft-contract-requires-title-body-labels-base-and-coordination", () => {
@@ -302,7 +301,7 @@ test("failed-lint-spawns-no-lens-and-starts-fix", async () => {
   assert.equal(fix.opts.model, "sonnet", "the redraft runs at sonnet");
   assert.equal(fix.opts.label, "pb1 pr-draft - fix g1 r2", "the redraft is the fix group's second round");
   assert.ok(fix.prompt.includes(`Return pb_key exactly as: ${fixKey}`), "the prompt names the fix key");
-  assert.deepEqual(fix.opts.schema.properties.pb_key.enum, [fixKey], "the schema pins the fix key");
+  assert.equal(keyInPrompt(fix.prompt), fixKey, "the schema pins the fix key");
   assert.deepEqual(JSON.parse(blockOf(fix.prompt, "findings")), [
     { id: "lint-1", rule: "hype", claim: "seamless", where: "pr-body.md", severity: "high", kind: "fix-here" },
     { id: "lint-2", rule: "title-form", claim: "Added stuff", where: "pr-body.md", severity: "high", kind: "fix-here" },

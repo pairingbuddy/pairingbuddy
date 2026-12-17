@@ -60,8 +60,9 @@ const BELOW_PER_ABOVE = 2;
 // Above the focus every hidden row of another unit is told by one row that opens the block ("above"), so the rows go to
 // what is shown. The focus unit's own hidden tasks keep one row where they are cut, between its facts and its shown tasks:
 // without it the unit's first shown task would read as its first. It opens the block itself ("above") when nothing shows
-// before it. Every hidden row after the focus is one row that ends the block ("below").
-function entriesOf(rows, shown, focus) {
+// before it. Every hidden row after the focus is one row that ends the block ("below"). tight: the room holds no row for the
+// focus unit's own cut, so its hidden tasks are counted in the one above.
+function entriesOf(rows, shown, focus, tight = false) {
   const group = rows[focus].group;
   const newGap = (row) => ({ tasks: 0, done: 0, first: row, last: row });
   const count = (gap, row) => {
@@ -81,14 +82,15 @@ function entriesOf(rows, shown, focus) {
       continue;
     }
     if (row > focus) count((below ??= newGap(row)), row);
-    else if (rows[row].task && rows[row].group === group) {
+    else if (rows[row].task && rows[row].group === group && !tight) {
       if (!inUnit) entries.push({ gap: (inUnit = newGap(row)) });
       count(inUnit, row);
     } else count((above ??= newGap(row)), row);
   }
-  if (above) entries.unshift({ gap: { ...above, edge: "above" } });
+  // A cut that hides no task (only an open unit's facts the room had no row for) takes no row: it would count nothing.
+  if (above?.tasks) entries.unshift({ gap: { ...above, edge: "above" } });
   else if (inUnit && "gap" in entries[0]) inUnit.edge = "above";
-  if (below) entries.push({ gap: { ...below, edge: "below" } });
+  if (below?.tasks) entries.push({ gap: { ...below, edge: "below" } });
   return entries;
 }
 
@@ -107,6 +109,20 @@ export function windowRows(rows, { focus, room }) {
   // A row comes with the rows it needs (a task its unit's and tracer's rows), so it never shows out of its context.
   const withNeeds = (row) => [row, ...rows[row].needs].filter((needed) => !shown.has(needed));
   for (const row of withNeeds(focus)) shown.add(row);
+  // The focus comes first: when it does not fit with all it needs (its unit's facts too), it keeps its heads (its tracer
+  // and unit rows), so the row running now and where it sits are always shown, and then as many of its facts as fit.
+  let tight = false;
+  if (entriesOf(rows, shown, focus).length > room && rows[focus].heads) {
+    shown.clear();
+    for (const row of [focus, ...rows[focus].heads]) shown.add(row);
+    tight = entriesOf(rows, shown, focus).length > room;
+    for (const fact of rows[focus].needs.filter((row) => !shown.has(row))) {
+      shown.add(fact);
+      if (entriesOf(rows, shown, focus, tight).length <= room) continue;
+      shown.delete(fact);
+      break;
+    }
+  }
   const edges = { above: focus, below: focus };
   const grown = { above: 0, below: 0 };
   const open = new Set(["above", "below"]);
@@ -124,7 +140,7 @@ export function windowRows(rows, { focus, room }) {
     const taken = entering ? rows.flatMap((row, index) => (row.task && row.group === rows[next].group ? [index] : [])) : [next];
     const added = [...new Set(taken.flatMap(withNeeds))];
     for (const row of added) shown.add(row);
-    if (entriesOf(rows, shown, focus).length > room) {
+    if (entriesOf(rows, shown, focus, tight).length > room) {
       for (const row of added) shown.delete(row);
       open.delete(side);
       continue;
@@ -132,7 +148,7 @@ export function windowRows(rows, { focus, room }) {
     edges[side] = Math.min(next, ...taken);
     grown[side] += added.length;
   }
-  return entriesOf(rows, shown, focus);
+  return entriesOf(rows, shown, focus, tight);
 }
 
 // An ellipsis row's words: the tasks it hides, done or to do (or how many of them are done), and where it cuts.

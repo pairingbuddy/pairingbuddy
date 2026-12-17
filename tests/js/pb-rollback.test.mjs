@@ -400,6 +400,26 @@ describe("pb rollback", () => {
     assert.deepEqual(repo.ledger().fixes.rollbacks, [{ key: ARTIFACT_FIX_KEY, kind: "artifact", ref: null, sha: null, base: null }], "the rollback is recorded as an artifact rollback");
   });
 
+  // Scenario: fixes-keep-finish-valid. A fix whose return the stage's finish would refuse reaches no course checker: pb
+  // sets it aside on the keep check's words, so the version before it stands and the next try reads why.
+  test("an artifact fix the finish would refuse rolls back with no checker verdict, its note naming what it dropped", () => {
+    const repo = makeRepo({ committedFix: false, seedArtifacts: false });
+    repo.updateLedger((ledger) => { ledger.stage.name = "code-scenarios"; ledger.taskType = "bug_fix"; });
+    const enumerated = `code-scenarios.enumerate-scenarios-and-test-cases.-.r1.a${ATTEMPT}`;
+    const fixKey = `code-scenarios.fix.g1.r2.a${ATTEMPT}`;
+    const scenarios = [{ scenario_id: "crash", description: "the crash", test_cases: [{ test_case_id: "no-crash", description: "it does not crash" }] }];
+    writeArtifact(repo, enumerated, { pb_key: enumerated, ambiguity: "", scenarios, family: [], family_none_reason: "searched every caller: none" });
+    writeArtifact(repo, fixKey, { pb_key: fixKey, ambiguity: "", scenarios });
+
+    const result = rollback(repo, "--artifact", "--from", fixKey);
+
+    assert.equal(result.code, 0, `exits 0, stderr: ${result.stderr}`);
+    assert.match(JSON.parse(result.stdout).note, /family/, "the note names what the finish needs");
+    assert.equal(existsSync(join(repo.taskDir, "rejected", `${fixKey}.json`)), true, "the fix is set aside");
+    assert.deepEqual(readdirSync(join(repo.taskDir, "artifacts")), [`${enumerated}.json`], "the enumerator's return stands again");
+    assert.deepEqual(repo.ledger().fixes.rollbacks, [{ key: fixKey, kind: "artifact", ref: null, sha: null, base: null }]);
+  });
+
   // Refusals: each prints "pb: ...", exits 1 (usage errors exit 2) and touches nothing.
   test("a key that is not a fix key is refused", () => {
     const keys = [`${STAGE}.implement-tests.t1.r1.a${ATTEMPT}`, `${STAGE}.implement-code.t1.r1.a${ATTEMPT}`, `${STAGE}.refactor-code.t1.r1.a${ATTEMPT}`];

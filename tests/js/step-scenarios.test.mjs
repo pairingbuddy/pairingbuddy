@@ -389,6 +389,11 @@ test("review family: a fix that changed nothing (empty, or unchanged but listed)
   assert.deepEqual(fixCheckpointOutcome(ok({ ok: true, committed: false })), { outcome: "kept", checked: false });
 });
 
+test("review family: a fix pb refused as new behaviour goes to the build, and a fix that handed behaviour on says how much", () => {
+  assert.equal(fixCheckpointOutcome(refused("the fix adds new behaviour with no failing test first: 20 new lines of code in src.mjs")).outcome, "handed-to-build");
+  assert.deepEqual(fixCheckpointOutcome(ok({ ok: true, committed: false, handedToBuild: 2 })), { outcome: "kept", checked: false, handedToBuild: 2 });
+});
+
 test("review family: a fixer that names its blocker twice leaves the group as is", () => {
   assert.equal(playFixes(["red", "red", "red"], { blockers: ["the test file sets it", "the test file sets it"] }).end, "leave");
 });

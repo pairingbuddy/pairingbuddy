@@ -266,7 +266,7 @@ describe("pb-plan-next-cli", () => {
     writePlan(repo, PLAN);
     const outside = join(repo.dir, "..", "outside.md");
     writeFileSync(outside, PLAN);
-    const usage = "usage: pb plan next <plan.md> [--dry-run]";
+    const usage = "usage: pb plan next [<plan id> | <plan.md>] [--dry-run]";
 
     try {
       const noPath = pb(repo, "plan", "next");
@@ -282,8 +282,8 @@ describe("pb-plan-next-cli", () => {
       writeFileSync(unitPath, "{not json");
       const badJson = pb(repo, "plan", "next", "docs/plan.md");
 
-      assert.equal(noPath.code, 2, `no path exit code (stderr: ${noPath.stderr})`);
-      assert.ok(noPath.stderr.includes(usage), `no path prints the usage (stderr: ${noPath.stderr})`);
+      assert.equal(noPath.code, 1, `no plan named and none in the store exit code (stderr: ${noPath.stderr})`);
+      assert.match(noPath.stderr, /there is no plan yet/, `no plan named and none in the store says how to make one (stderr: ${noPath.stderr})`);
       assert.equal(unknownFlag.code, 2, `unknown flag exit code (stderr: ${unknownFlag.stderr})`);
       assert.ok(unknownFlag.stderr.includes(usage), `unknown flag prints the usage (stderr: ${unknownFlag.stderr})`);
       assert.equal(twoPaths.code, 2, `two paths exit code (stderr: ${twoPaths.stderr})`);

@@ -87,7 +87,7 @@ test("pb unit status takes the base in with a code run open and no task commit, 
   assert.equal(result.code, 0, outputOf(result));
   assert.equal(isAncestor(repo, newTip), true, "the base's tip is under HEAD");
   assert.equal(readUnit(repo).baseSha, newTip, "unit.json has the new base");
-  assert.notEqual(readUnit(repo).commits[0], own, "the unit's commit was moved onto the new base");
+  assert.equal(readUnit(repo).commits[0], own, "the unit's commit keeps its sha: the base is merged in, never rebased under it");
   const baseline = readLedger(ledgerPath(repo)).tests.baseline;
   assert.equal(baseline.head, git(repo, "rev-parse", "HEAD"), "the task's baseline is run again on the new base");
   assert.match(action(repo), /pairingbuddy:code-config/);
@@ -115,8 +115,8 @@ test("pb unit rebase does the same", () => {
   assert.equal(isAncestor(repo, newTip), true);
 });
 
-test("once the task has a commit, pb unit rebase refuses and says why", () => {
-  const { repo } = staleUnitRepo();
+test("once the task has a commit, pb unit rebase still takes the base in, by a merge that rewrites none of it", () => {
+  const { repo, newTip } = staleUnitRepo();
   writeFileSync(join(repo.dir, "work.txt"), "work\n");
   git(repo, "add", "work.txt");
   git(repo, "commit", "-q", "-m", "task work");
@@ -125,11 +125,9 @@ test("once the task has a commit, pb unit rebase refuses and says why", () => {
 
   const result = pb(repo, "unit", "rebase");
 
-  assert.equal(result.code, 1);
-  assert.match(outputOf(result), /1 commit of its own/);
-  assert.match(outputOf(result), /after the task ends/);
-  assert.equal(git(repo, "rev-parse", "HEAD"), head);
-  assert.doesNotMatch(action(repo), /pb(\.mjs)? unit status/, "no take-in is named once the task has a commit");
+  assert.equal(result.code, 0, outputOf(result));
+  assert.deepEqual(git(repo, "log", "-1", "--format=%P").split(" "), [head, newTip], "the task's commit keeps its sha and the base tip is merged in");
+  assert.doesNotMatch(action(repo), /pb(\.mjs)? unit status/, "nothing is left to take in");
 });
 
 test("pb run open --kind code takes the moved base in before the run's first stage", () => {

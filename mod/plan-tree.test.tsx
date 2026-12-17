@@ -52,13 +52,13 @@ test('units appear nested under their tracer, in plan order, each with its task 
 
   expect(lines, 'the PLAN rows: each tracer, its units nested one step in, each unit\'s tasks under it in plan order, ✓ for ticked and ○ for unticked').toEqual([
     'PLAN     Tracer 1: Cart',
-    '           unit',
+    '           ○ unit',
     '             ✓ Task 1: Add an item',
     '             ○ Task 2: Remove an item',
     '         Tracer 2: Checkout',
-    '           Pay',
+    '           ○ Pay',
     '             ○ Task 3: Take payment',
-    '           Receipt',
+    '           ○ Receipt',
     '             ○ Task 4: Send receipt',
   ])
 })
@@ -107,26 +107,26 @@ test('each unit shows the state unitStates gives it: to do, hand-ticked, unpubli
 
   expect(lines, 'every unit row ends with the state unitStates gives that unit, each state shown once').toEqual([
     'PLAN     Tracer 1: Fresh',
-    '           unit · to do',
+    '           ○ unit · to do',
     '             ○ Task 1: Start',
     '         Tracer 2: Halfway',
-    '           unit · hand-ticked',
+    '           ○ unit · hand-ticked',
     '             ✓ Task 2: Ticked by hand',
     '             ○ Task 3: Still to do',
     '         Tracer 3: Done',
-    '           unit · pull request not opened yet',
+    '           ○ unit · pull request not opened yet',
     '             branch feat/done',
     '             base main',
     '             ✓ Task 4: Built',
     '         Tracer 4: Sent',
-    '           unit · published',
+    '           ✓ unit · published',
     '             PR https://github.com/acme/shop/pull/7',
     '             ✓ Task 5: Shipped',
     '         Tracer 5: Taken',
-    '           unit · accepted',
+    '           ✓ unit · accepted',
     '             ✓ Task 6: Old work',
     '         Tracer 6: Old',
-    '           unit · legacy',
+    '           ✓ unit · legacy',
     '             ✓ Task 7: Before pb',
   ])
 })
@@ -142,7 +142,7 @@ test('while the publish run writes the open unit\'s pull request, the unit says 
 
   const unitRow = planRows(await paneLines($)).find(line => line.includes('unit ·') && line.includes('pull request'))
 
-  expect(unitRow).toBe('           unit · writing the pull request')
+  expect(unitRow, 'marked ▸, as the unit pb works on now').toBe('           ▸ unit · writing the pull request')
 })
 
 const RECEIPT_DEPENDS_ON_PAY = [
@@ -169,9 +169,9 @@ test('a unit with a Depends on line shows the unit it is based on', HEAVY, async
 
   expect(lines, 'the Receipt unit names Pay as its base on its own row under it, before its tasks; Pay, which depends on nothing, shows no base').toEqual([
     'PLAN     Tracer 1: Checkout',
-    '           Pay',
+    '           ○ Pay',
     '             ○ Task 1: Take payment',
-    '           Receipt',
+    '           ○ Receipt',
     '             based on Pay',
     '             ○ Task 2: Send receipt',
   ])
@@ -195,13 +195,13 @@ test('the open unit from unit.json shows its branch, base and the commits record
 
   expect(lines, 'only the open unit, Pay, shows its branch, its base and each recorded commit by its short sha, before its tasks; Receipt shows none of them').toEqual([
     'PLAN     Tracer 1: Checkout',
-    '           Pay · open',
+    '           ○ Pay · open',
     '             branch feat/pay',
     '             base main',
     '             commit 1111111',
     '             commit 2222222',
     '             ○ Task 1: Take payment',
-    '           Receipt · to do',
+    '           ○ Receipt · to do',
     '             based on Pay',
     '             ○ Task 2: Send receipt',
   ])
@@ -214,11 +214,11 @@ test('a unit.json that names only a tracer shows its branch and base on the firs
 
   expect(lines, 'the record names no planned unit, so Pay, the first unit under its tracer, takes its branch and base; Receipt shows none').toEqual([
     'PLAN     Tracer 1: Checkout',
-    '           Pay · open',
+    '           ○ Pay · open',
     '             branch feat/pay',
     '             base main',
     '             ○ Task 1: Take payment',
-    '           Receipt · to do',
+    '           ○ Receipt · to do',
     '             based on Pay',
     '             ○ Task 2: Send receipt',
   ])
@@ -229,9 +229,9 @@ test('a unit.json that names neither a planned unit nor a planned tracer shows n
 
   expect(lines, 'the record matches no unit, so no unit takes its branch or base').toEqual([
     'PLAN     Tracer 1: Checkout',
-    '           Pay · to do',
+    '           ○ Pay · to do',
     '             ○ Task 1: Take payment',
-    '           Receipt · to do',
+    '           ○ Receipt · to do',
     '             based on Pay',
     '             ○ Task 2: Send receipt',
   ])
@@ -261,16 +261,16 @@ test('a unit with a PR: line shows its PR link', HEAVY, async ($, on) => {
 
   expect(lines, 'Pay shows its PR link on its own row, before its tasks; Receipt, which has no PR: line, shows none').toEqual([
     'PLAN     Tracer 1: Checkout',
-    '           Pay · published',
+    '           ✓ Pay · published',
     '             PR https://github.com/acme/shop/pull/7',
     '             ✓ Task 1: Take payment',
-    '           Receipt · to do',
+    '           ○ Receipt · to do',
     '             ○ Task 2: Send receipt',
   ])
 })
 
-// No unit.json yet, but the live run builds Receipt's task: the unit being built reads open, never to do.
-test('the unit holding the task the live run builds reads open, even before its unit record', HEAVY, async ($, on) => {
+// No unit.json yet, but the live run builds Receipt's task: the unit being built reads now, never to do.
+test('the unit holding the task the live run builds reads now, even before its unit record', HEAVY, async ($, on) => {
   const { rig } = setupPlanReplay(on, PAY_WITH_PR)
   rig.served.set(LEDGER_PATH, JSON.stringify({ ...SNAPSHOT_RUNNING, task: 'Task 2: Send receipt', plan: { path: PLAN_PATH, title: 'Task 2: Send receipt' } }))
   await start($)
@@ -278,7 +278,7 @@ test('the unit holding the task the live run builds reads open, even before its 
 
   const lines = planRows(await paneLines($))
 
-  expect(lines.filter(line => /^ {11}\S/.test(line))).toEqual(['           Pay · published', '           Receipt · open'])
+  expect(lines.filter(line => /^ {11}\S/.test(line))).toEqual(['           ✓ Pay · published', '           ▸ Receipt · now'])
 })
 
 // Task 9 sits before any tracer, which parsePlan reports as a problem; the tracer below it is well formed.
@@ -300,7 +300,7 @@ test('when parsePlan reports problems, the view shows them instead of hiding the
 
   expect(lines, 'the well-formed Tracer 1 renders as a tree, then, after it, one row with the problem parsePlan reports for the stray task').toEqual([
     'PLAN     Tracer 1: Cart',
-    '           unit',
+    '           ○ unit',
     '             ○ Task 1: Add an item',
     '         the task "Task 9: Stray" is not under a tracer',
   ])
@@ -318,13 +318,13 @@ const PLAN_WITH_HUMAN_TASK = [
 ].join('\n')
 
 // No unit.json is given and the plan has no PR: line or ticked task, so unitStates gives Launch `open`, which reads to do with no unit open; the task row alone differs.
-test('an unchecked [HUMAN] task shows as waiting on a person, with its title', HEAVY, async ($, on) => {
+test('an unchecked [HUMAN] task the plan stands on waits for you, with its title', HEAVY, async ($, on) => {
   const lines = await showPlan($, on, PLAN_WITH_HUMAN_TASK)
 
-  expect(lines, 'Launch has its task to do and no record; its unchecked [HUMAN] task keeps its title and its row ends with "waiting on a person"').toEqual([
+  expect(lines, 'Launch has its task to do and no record; its unchecked [HUMAN] task keeps its title and its row is marked ◆ and ends with "waits for you"').toEqual([
     'PLAN     Tracer 1: Launch',
-    '           unit · to do',
-    '             ○ Task 1: [HUMAN] Approve the pricing page · waiting on a person',
+    '           ○ unit · to do',
+    '             ◆ Task 1: [HUMAN] Approve the pricing page · waits for you',
   ])
 })
 
@@ -336,7 +336,7 @@ test('a ticked [HUMAN] task no longer shows as waiting', HEAVY, async ($, on) =>
 
   expect(lines, 'the ticked [HUMAN] task keeps its title with a tick and no "waiting on a person" ending').toEqual([
     'PLAN     Tracer 1: Launch',
-    '           unit · legacy',
+    '           ✓ unit · legacy',
     '             ✓ Task 1: [HUMAN] Approve the pricing page',
   ])
 })
@@ -350,7 +350,7 @@ test('an unchecked agent task is not shown as waiting on a person', HEAVY, async
 
   expect(lines, 'the unchecked agent task is drawn unticked with its title and no "waiting on a person" ending').toEqual([
     'PLAN     Tracer 1: Launch',
-    '           unit',
+    '           ○ unit',
     '             ○ Task 1: Build the pricing page',
   ])
 })
@@ -420,8 +420,8 @@ test('a unit with tasks left reads open only while it is the open unit, else to 
   const lines = await showPlan($, on, RECEIPT_DEPENDS_ON_PAY, { '.pairingbuddy/run/unit.json': unitRecordNaming('Pay', 'Tracer 1: Checkout') })
 
   expect(lines.filter(line => /^ {11}\S/.test(line)), 'Pay is open; Receipt, which pb has not opened, is to do').toEqual([
-    '           Pay · open',
-    '           Receipt · to do',
+    '           ○ Pay · open',
+    '           ○ Receipt · to do',
   ])
 })
 
@@ -438,10 +438,10 @@ test('the task the live run is building is marked in progress, lit as the runnin
   await pane.unmount()
   const building = texts.find(node => String(node.text ?? '').includes('▸ Task 2'))
 
-  expect(lines.slice(1, 4), 'Task 2 reads ▸, as the running step does, by its id alone (GOAL has its title); Task 4, not started, keeps ○').toEqual([
-    '           unit',
+  expect(lines.slice(1, 4), 'Task 2 reads ▸ now, as the running step does, by its id alone (GOAL has its title), and so does its unit; Task 4, not started, keeps ○').toEqual([
+    '           ▸ unit · now',
     '             ✓ Task 1: Add an item',
-    '             ▸ Task 2',
+    '             ▸ Task 2 · now',
   ])
   expect(lines.at(-1)).toBe('             ○ Task 4: Send receipt')
   expect(building?.props, 'in the accent, bold, as STEPS draws its ▸ line').toMatchObject({ color: ACCENT_COLOUR, bold: true })
@@ -466,14 +466,14 @@ test('a [HUMAN] task behind an unticked task needs a person, lit in the warning 
 })
 
 // A narrow pane cuts a task's title, never the words that say what it waits on.
-test('in a narrow pane a [HUMAN] task keeps "waiting on a person" and its title is cut with …', HEAVY, async ($, on) => {
+test('in a narrow pane a [HUMAN] task keeps "waits for you" and its title is cut with …', HEAVY, async ($, on) => {
   const { rig } = setupPlanReplay(on, PLAN_WITH_HUMAN_TASK)
   await start($)
   await rig.clock.advance(POLL_MS * 2)
 
   const lines = planRows(await paneLines($, { bodyColumns: 60 }))
 
-  expect(lines.at(-1), 'the title gives way at a word, marked by …; the state words stay whole').toBe('             ○ Task 1: [HUMAN]… · waiting on a person')
+  expect(lines.at(-1), 'the title gives way at a word, marked by …; the state words stay whole').toBe('             ◆ Task 1: [HUMAN] Approve the… · waits for you')
 })
 
 const LONG_UNIT_NAMES = RECEIPT_DEPENDS_ON_PAY.replace('#### PR: Receipt', '#### PR: Receipt by email, text message and a printed copy')
@@ -487,7 +487,7 @@ test('in a narrow pane a unit row keeps its state and its name is cut with …',
 
   const lines = planRows(await paneLines($, { bodyColumns: 50 }))
 
-  expect(lines.find(line => line.includes('Receipt')), 'the name gives way at a word, marked by …; "to do" stays whole').toBe('           Receipt by email, text message… · to do')
+  expect(lines.find(line => line.includes('Receipt')), 'the name gives way at a word, marked by …; "to do" stays whole').toBe('           ○ Receipt by email, text… · to do')
 })
 
 // The real plan's tracers are long ("T0: Live probes — Every untested platform assumption has a recorded result"): at 60

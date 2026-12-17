@@ -1,10 +1,10 @@
 // Pure D18 base-status rule behind `pb unit status`. No I/O: the caller fetches and passes everything in.
-// The way on for a base to take in, by the way it comes in (auto-route.mjs takeInWay): a branch pushed or holding a base
-// merge is never rebased, so its recipe is a merge.
+// The way on for a base to take in, by the way it comes in (auto-route.mjs takeInWay): a branch pushed, holding a base
+// merge or with a commit of its own is never rebased, so its recipe is a merge.
 function takeInRecipe({ remote, base, from, branch, way }) {
   if (way === "merge") {
     return [
-      "The branch was pushed or holds a base merge, so the base comes in by a merge, never a rebase. Run pb unit status once no stage is running, the unit's branch is checked out and the tree is clean: it merges the base in and reconciles. Or, by hand:",
+      "The branch was pushed, holds a base merge or has commits of its own, so the base comes in by a merge, never a rebase. Run pb unit status once no stage is running, the unit's branch is checked out and the tree is clean: it merges the base in and reconciles. Or, by hand:",
       `git merge --no-edit ${remote}/${base}`,
       "Then run pb unit status again.",
     ].join("\n");

@@ -5,12 +5,12 @@ import { taskTitle } from "./questions.mjs";
 
 // A kept run is { ledger, unit, endedAt?, prUrl?, calls?, scenarios? }; the reported run is the live or last polled ledger.
 // unitKey: the open unit as the pane last saw it, for a live run that is not kept yet. Returns the runs oldest first.
-export function taskRuns({ ledger, kept = [], unitKey = null, calls, scenarios, endedAt, prUrl } = {}) {
+export function taskRuns({ ledger, kept = [], unitKey = null, calls, scenarios, scenarioTree, testRows, endedAt, prUrl } = {}) {
   const runs = (Array.isArray(kept) ? kept : []).filter((run) => run?.ledger);
   const id = ledger?.runId;
   // With no ledger to go by (a new session after the task ended), the run that ended last is the one reported.
   const own = ledger ? runs.find((run) => id !== undefined && run.ledger.runId === id) : [...runs].sort((a, b) => endOf(a) - endOf(b)).at(-1);
-  const current = own ?? { ledger, calls, scenarios, endedAt, prUrl };
+  const current = own ?? { ledger, calls, scenarios, scenarioTree, testRows, endedAt, prUrl };
   const unit = own?.unit ?? unitKey;
   const others = unit == null ? [] : runs.filter((run) => run !== own && run.unit === unit);
   const ordered = [...others, current].filter((run) => run.ledger).sort((a, b) => startOf(a) - startOf(b));

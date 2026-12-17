@@ -1,0 +1,57 @@
+// The skip, only and xfail markers a task added to code. A test may be disabled for a while inside a task, only to unblock
+// that task; never for good: pb task end refuses while one the task added is still there, so no ask and no step can turn
+// a failing test into a skipped one. Pure: it reads the task's diff (git diff -U0 <start> HEAD), no I/O.
+
+// A marker at the start of a line (after indentation), so a word or a string that only names a skip is none.
+const MARKERS = [
+  /^@pytest\.mark\.(?:skip|skipif|xfail)\b/,
+  /^pytest\.(?:skip|xfail)\(/,
+  /^@unittest\.(?:skip|skipIf|skipUnless|expectedFailure)\b/,
+  /^(?:it|test|describe|context|suite)\.(?:skip|only|todo)\(/,
+  /^(?:xit|xtest|xdescribe|fit|fdescribe|ftest)\(/,
+  /^(?:it|test|describe)\([^)]*\{[^}]*\b(?:skip|only|todo)\s*:\s*(?:true|['"`])/,
+  /^t\.Skip(?:f|Now)?\(/,
+  /^#\[ignore\b/,
+  /^@(?:Disabled|Ignore)\b/,
+];
+
+// Docs and data name markers without running them.
+const NOT_CODE = /\.(?:md|markdown|txt|rst|json|ya?ml|toml|lock|csv|html?)$/i;
+
+const isMarker = (line) => MARKERS.some((pattern) => pattern.test(line.trim()));
+
+// The markers the diff adds, each { file, line, text }, line its number in the new file. One the diff also removes from the
+// same file (a move, a reindent) was there before the task, so it is not the task's.
+export function addedSkipMarkers(diff) {
+  const added = [];
+  const removed = new Map();
+  let file = null;
+  let at = 0;
+  for (const raw of String(diff ?? "").split("\n")) {
+    if (raw.startsWith("+++ ")) {
+      file = raw === "+++ /dev/null" ? null : raw.slice(4).replace(/^b\//, "");
+      continue;
+    }
+    if (raw.startsWith("--- ")) continue;
+    const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(raw);
+    if (hunk) {
+      at = Number(hunk[1]);
+      continue;
+    }
+    if (file === null || NOT_CODE.test(file)) continue;
+    if (raw.startsWith("+")) {
+      if (isMarker(raw.slice(1))) added.push({ file, line: at, text: raw.slice(1).trim() });
+      at += 1;
+    } else if (raw.startsWith("-") && isMarker(raw.slice(1))) {
+      const key = `${file}\n${raw.slice(1).trim()}`;
+      removed.set(key, (removed.get(key) ?? 0) + 1);
+    } else if (raw.startsWith(" ")) at += 1;
+  }
+  return added.filter(({ file: path, text }) => {
+    const key = `${path}\n${text}`;
+    const left = removed.get(key) ?? 0;
+    if (left === 0) return true;
+    removed.set(key, left - 1);
+    return false;
+  });
+}

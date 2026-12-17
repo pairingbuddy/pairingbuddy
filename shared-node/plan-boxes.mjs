@@ -5,6 +5,7 @@ import { existsSync, readFileSync, realpathSync, renameSync, statSync, writeFile
 import { relative, resolve } from "node:path";
 
 import { isOutside } from "./checkpoint.mjs";
+import { planHomeOf } from "./plan-store.mjs";
 import { boxesTitled, boxesUnder, boxLabel, checkboxes, HEADING, headingName, isPrHeading, PR_LINE, unitHeadingIndex } from "./plan-text.mjs";
 
 export { boxesTitled, boxesUnder, boxLabel, checkboxes, HEADING, headingName, isPrHeading, PR_LINE };
@@ -35,19 +36,25 @@ export function writePrLine(root, plan, unit, line) {
   return true;
 }
 
-// The real path of the plan under root. Refuses (PlanRefused) when it is outside the repo, unreadable, or a symlink that lands outside.
-export function planFile(root, path) {
+// Where the plan at path (relative to a checkout) is: the checkout that holds it (root's own copy, else the main checkout's,
+// plan-store.mjs planHomeOf) and its real path there. Refuses (PlanRefused) when it is outside that checkout, unreadable,
+// or a symlink that lands outside.
+export function planLocation(root, path) {
   const realRoot = realpathSync(root);
   if (isOutside(relative(realRoot, resolve(realRoot, path)))) throw new PlanRefused(`the plan ${path} is outside the repo`);
+  const home = realpathSync(planHomeOf(realRoot, path));
   let real;
   try {
-    real = realpathSync(resolve(realRoot, path));
+    real = realpathSync(resolve(home, path));
   } catch (e) {
     throw new PlanRefused(`the plan ${path} cannot be read: ${e.code}`);
   }
-  if (isOutside(relative(realRoot, real))) throw new PlanRefused(`the plan ${path} is a symlink that lands outside the repo`);
-  return real;
+  if (isOutside(relative(home, real))) throw new PlanRefused(`the plan ${path} is a symlink that lands outside the repo`);
+  return { home, file: real };
 }
+
+// The real path of the plan, as planLocation finds it.
+export const planFile = (root, path) => planLocation(root, path).file;
 
 function boxOf(text, { path, title }) {
   const boxes = boxesTitled(text, title);

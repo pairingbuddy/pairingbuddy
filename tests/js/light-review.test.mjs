@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
-import { ruleFocuses, settleFocuses } from "../../shared-node/light-review.mjs";
+import { cycleFixSides, ruleFocuses, settleFocuses } from "../../shared-node/light-review.mjs";
 import { matchesGlob } from "../../shared-node/glob-match.mjs";
 
 const TEST_CONFIG = {
@@ -133,4 +133,26 @@ test("identify-agents-remain-registered", () => {
     assert.ok(pluginAgents.includes(`./agents/${name}.md`), `plugin.json still lists ./agents/${name}.md`);
     assert.ok(existsSync(new URL(`agents/${name}.md`, root)), `agents/${name}.md still exists`);
   }
+});
+
+// cycle-fix-sides: a side of the cycle's review whose findings are all low runs no fixer; its findings are left for the
+// safety net's review. A medium or high finding on a side sends the whole side to its fixer, as before.
+const finding = (focus, severity) => ({ focus, rule: "r", severity, claim: `${focus} ${severity}`, where: "a:1" });
+
+test("cycle-fix-sides-all-low-fixes-nothing-and-defers-every-finding", () => {
+  const findings = [finding("test-quality", "low"), finding("code-smell", "low")];
+
+  assert.deepEqual(cycleFixSides(findings), { tests: [], code: [], deferred: findings });
+});
+
+test("cycle-fix-sides-a-medium-sends-its-whole-side-to-the-fixer-and-the-other-side-s-lows-wait", () => {
+  const [testsMedium, testsLow, codeLow] = [finding("test-level", "medium"), finding("test-quality", "low"), finding("code-smell", "low")];
+
+  assert.deepEqual(cycleFixSides([testsMedium, testsLow, codeLow]), { tests: [testsMedium, testsLow], code: [], deferred: [codeLow] });
+});
+
+test("cycle-fix-sides-a-high-on-each-side-fixes-both-and-defers-nothing", () => {
+  const findings = [finding("design-fit", "high"), finding("test-quality", "high")];
+
+  assert.deepEqual(cycleFixSides(findings), { tests: [findings[1]], code: [findings[0]], deferred: [] });
 });
