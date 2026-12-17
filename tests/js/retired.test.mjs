@@ -475,6 +475,16 @@ test("real tree has no retired patterns and no tracker terms", async () => {
   assert.deepEqual(findings, [], "the real tree holds no retired pattern and no tracker term");
 });
 
-test("retired suite file is discovered by the node test glob", () => {
-  assert.fail(NOT_IMPLEMENTED);
+test("retired suite file is discovered by the node test glob", async () => {
+  const { readdirSync } = await import("node:fs");
+  const { basename, dirname } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const ownPath = fileURLToPath(import.meta.url);
+  const discovered = readdirSync(dirname(ownPath)).filter((name) => name.endsWith(".test.mjs"));
+
+  assert.ok(
+    discovered.includes(basename(ownPath)),
+    "the retired suite is a *.test.mjs file in tests/js, so the node test glob runs it",
+  );
+  assert.equal(basename(ownPath), "retired.test.mjs", "the suite keeps the name the glob lists");
 });
