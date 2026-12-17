@@ -70,6 +70,9 @@ export const planFileOf = (root, ref) => resolve(planHomeOf(root, ref), ref);
 // The folder the store is in: the main checkout's, else the checkout's own.
 const storeOf = (root) => join(mainCheckoutOf(root) ?? root, PLANS_DIR);
 
+// The folder of plan id in the store, where its planning state lives.
+export const planDirOf = (root, id) => join(storeOf(root), id);
+
 const plansIn = (store) => (existsSync(store) ? readdirSync(store, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort() : []);
 
 // Each plan in the store, by id: { id, title, plan }. The old single plan folder is moved in first.

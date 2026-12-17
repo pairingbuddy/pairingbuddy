@@ -65,6 +65,7 @@ Functions prefixed with `_` are **orchestrator logic**, not agent calls. The orc
 | `_ask_human(question)` | Present question to human, return response |
 | `_stop(message)` | Stop workflow execution and report message to human |
 | `_choose_existing_plan()` | Run `pb plan list`. When it lists plans, show each (id, title, done/total) and ask whether to revise one of them (by id) or make a new plan. Returns the chosen id, or none for a new plan |
+| `_check_slices(plan_id)` | Run the Slice Check below: `pb plan slices <plan_id>`, and while it lists problems, invoke `decompose_tracer_bullets` again with them as feedback |
 | `_read_plan_md(path)` | Read plan MD file and return parsed content |
 | `_count_completed(plan_md)` | Count tasks with `- [x]` checkboxes |
 | `_count_total(plan_md)` | Count total tasks (both `- [ ]` and `- [x]`) |
@@ -91,6 +92,7 @@ if plan_id:
         # Re-analyze codebase and re-plan remaining work
         plan_architecture = solidify_architecture(plan_requirements, plan_config)
         plan_tracer_bullets = decompose_tracer_bullets(plan_requirements, plan_architecture, plan_config)
+        plan_tracer_bullets = _check_slices(plan_id)
         plan_config = sequence_tasks(plan_tracer_bullets, plan_requirements, plan_architecture, plan_config)
         _stop("Plan updated at: " + plan_config.output_path)
     # else: fall through to fresh plan
@@ -111,6 +113,7 @@ plan_architecture = solidify_architecture(plan_requirements, plan_config)
 
 # Phase 3: Decompose
 plan_tracer_bullets = decompose_tracer_bullets(plan_requirements, plan_architecture, plan_config)
+plan_tracer_bullets = _check_slices(plan_id)  # MANDATORY: every slice ends in something the human can run
 
 # Phase 4: Sequence and write plan
 plan_config = sequence_tasks(plan_tracer_bullets, plan_requirements, plan_architecture, plan_config)
@@ -141,6 +144,10 @@ _stop("Plan complete. Find your plan at: " + plan_config.output_path + " (id " +
 4. Keep files after run for human review
 
 **Note:** Plan state files live in `.pairingbuddy/plans/{plan_id}/`, isolated from `/code`'s state in `.pairingbuddy/` and from every other plan. The plan runs with `/pairingbuddy:code`, from the root or a worktree: `pb plan next <plan_id>` names it.
+
+### Slice Check
+
+A tracer bullet is a thin slice through every layer the finished feature needs, ending in something the human can run, see or use: never a code change, a refactor, a migration on its own, or a layer. After `decompose_tracer_bullets` writes its slices and before `sequence_tasks`, check them with pb. Run `node <root>/cli/pb.mjs plan slices <plan_id>` as its own Bash command from the project root, with nothing around it, and read its `slices` and `problems`. A problem is a slice with no `demo` (what the human can do at its end that they could not before) or no `entry_point` (how it is run), a slice whose name or demo names code work, a layer or a spike, or an entry point that only runs the tests. When the list is not empty, show the problems to the human and invoke `decompose_tracer_bullets` again with them as feedback, then check again. A flagged cross-cutting fix stays a slice only when the human says it is independently shippable value they can run.
 
 ### Plan Check
 

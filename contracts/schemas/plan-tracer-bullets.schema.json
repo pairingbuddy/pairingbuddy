@@ -9,7 +9,7 @@
       "type": "array",
       "items": {
         "type": "object",
-        "required": ["id", "name", "goal", "verification", "depends_on", "tasks_summary"],
+        "required": ["id", "name", "goal", "demo", "entry_point", "verification", "depends_on", "tasks_summary"],
         "properties": {
           "id": {
             "type": "string",
@@ -17,15 +17,25 @@
           },
           "name": {
             "type": "string",
-            "description": "Short descriptive name"
+            "description": "Short name, in the human's terms, of what the slice lets them do (never a code change, a layer or a spike)"
           },
           "goal": {
             "type": "string",
             "description": "What this tracer bullet delivers when complete"
           },
+          "demo": {
+            "type": "string",
+            "minLength": 1,
+            "description": "What the human can run, see or use at the end of this slice that they could not before, in their own terms"
+          },
+          "entry_point": {
+            "type": "string",
+            "minLength": 1,
+            "description": "How the human runs it: the command, page, job or API call (never only the test suite)"
+          },
           "verification": {
             "type": "string",
-            "description": "How to verify this tracer bullet works end-to-end"
+            "description": "How the human checks the slice works end-to-end, by running its entry point on the real path"
           },
           "depends_on": {
             "type": "array",

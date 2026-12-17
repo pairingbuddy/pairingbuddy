@@ -230,6 +230,8 @@ JS_TEST_FILES = [
     "tests/js/plan-now.test.mjs",
     "tests/js/plan-store.test.mjs",
     "tests/js/plan-store-cli.test.mjs",
+    "tests/js/slice-check.test.mjs",
+    "tests/js/tracer-bullet-definition.test.mjs",
     "tests/js/page-design.test.mjs",
     "tests/js/questions-page.test.mjs",
     "tests/js/tracer-context.test.mjs",

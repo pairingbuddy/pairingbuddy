@@ -29,6 +29,31 @@ describe("the plan store over the CLI", () => {
     assert.deepEqual(json(pb(repo, "plan", "list")).plans.map(({ id, title }) => `${id}:${title}`), ["checkout:Checkout", "checkout-2:Checkout"]);
   });
 
+  // The planning skill's slice check: the decomposer's slices, each with its demo and entry point, and their problems.
+  test("pb plan slices lists the plan's slices with their demo and flags a slice that is a code change", () => {
+    const repo = makeRepo({ openTask: false });
+    const { id } = json(pb(repo, "plan", "new", "Nightly report export"));
+    const runnable = { id: "TB1", name: "Export to a local file", goal: "g", demo: "Run the export and open the file", entry_point: "report-export --out nightly.csv", verification: "v", depends_on: [], tasks_summary: [] };
+    const codeChange = { ...runnable, id: "TB2", name: "Logger cleanup", demo: "" };
+    writeFileSync(join(repo.dir, ".pairingbuddy", "plans", id, "plan-tracer-bullets.json"), JSON.stringify({ tracer_bullets: [runnable, codeChange] }));
+
+    const result = json(pb(repo, "plan", "slices", id));
+
+    assert.deepEqual(result.slices.map(({ id: tb, demo, entry_point }) => `${tb}|${demo}|${entry_point}`), ["TB1|Run the export and open the file|report-export --out nightly.csv", "TB2||report-export --out nightly.csv"]);
+    assert.equal(result.problems.length, 2, result.problems.join("; "));
+    assert.ok(result.problems.every((problem) => problem.startsWith("TB2: Logger cleanup")), result.problems.join("; "));
+  });
+
+  test("pb plan slices refuses a plan with no slices written yet", () => {
+    const repo = makeRepo({ openTask: false });
+    const { id } = json(pb(repo, "plan", "new", "Nightly report export"));
+
+    const result = pb(repo, "plan", "slices", id);
+
+    assert.equal(result.code, 1, result.stdout);
+    assert.match(result.stderr, /no plan-tracer-bullets\.json/);
+  });
+
   test("pb plan next with no plan named and two plans refuses, naming each with the verb that picks it", () => {
     const repo = makeRepo({ openTask: false });
     for (const title of ["Checkout", "Search"]) {
