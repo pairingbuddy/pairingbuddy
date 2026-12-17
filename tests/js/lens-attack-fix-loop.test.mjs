@@ -18,6 +18,7 @@ const readJson = (path) => JSON.parse(readFileSync(join(REPO, path), "utf8"));
 const WRAPPER_STAGE = [
   "export const meta = { name: 'lens-fix-wrapper', description: 'test wrapper' };",
   "// pb-inline-module shared-node/step-recovery.mjs",
+  "// pb-inline-module shared-node/handoffs.mjs",
   "// pb-inline-module shared-node/keys.mjs",
   "// pb-inline-module shared-node/labels.mjs",
   "// pb-inline-module shared-node/lens-merge.mjs",
@@ -138,7 +139,7 @@ const scriptedAgents = ({ lenses = {}, verdicts = [], checkpoints = [], fixes = 
     else {
       const fix = fixes[fixCount++];
       if (fix === null) reply = null;
-      else if (opts.agentType === ENUMERATE) reply = { pb_key: keyOfPrompt(prompt), ambiguity: "", scenarios: [] };
+      else if (opts.agentType === ENUMERATE) reply = { pb_key: keyOfPrompt(prompt), ambiguity: "", scenarios: [{ scenario_id: "s1", description: "the case", test_cases: [{ test_case_id: "t1", description: "the test" }] }] };
       else reply = { pb_key: keyOfPrompt(prompt), ambiguity: "", commit_subject: "refactor: tidy", files_changed: ["a.mjs"], ...fix };
     }
     events.push(`end ${phase}:${item}`);

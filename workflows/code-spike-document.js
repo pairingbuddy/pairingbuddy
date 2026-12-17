@@ -1214,6 +1214,7 @@ async function coverPieces({ readers, pieces, callPart, kind = 'lens' }) {
 // It needs these names from elsewhere:
 //   buildKey, buildLabel, fixAttemptRound: the stage's pb-inline-module lines (keys, labels)
 //   lensOfFinding: the pb-inline-module line for shared-node/lens-merge.mjs
+//   fixKeepProblem: the pb-inline-module line for shared-node/handoffs.mjs (artifact mode only)
 //   mistakeKey, normalizeApproach: the pb-inline-module line for shared-node/mistake-check.mjs
 //   asPromptData, pinnedKey, taskBlock: the other shared sources
 //   lintReportOf, fixCheckpointOutcome, rollbackRoute, fixRetryRoute, MAX_LINT_MISSES, STEP_STOPS: shared-node/step-recovery.mjs
@@ -1231,6 +1232,7 @@ async function coverPieces({ readers, pieces, callPart, kind = 'lens' }) {
 //     fix.before: the artifact the first group is judged against
 //     fix.beforeKey (required in artifact mode): the name under which the fix agent is given the latest kept artifact's path among its inputs; without it the key becomes the string 'undefined'
 //     fix.lint (optional, true for a lint loop): each kept-or-not decision starts with a lone 'pr lint' run after the fix
+//     fix.taskType (optional): the run's task type, which the keep check reads (only a bug fix's scenarios name a family)
 //   fix.requiredPaths (optional): input names fix.paths must hold; a fix without one is refused before any agent is spawned
 
 // The lens whose findings are lint failures. pr-draft names its lint findings `${LINT_LENS}-<n>` and lensOfFinding strips the number, so the stage and this loop meet on this name.
@@ -1255,6 +1257,9 @@ const fixArtifactPathOf = (key) => `.pairingbuddy/run/task/artifacts/${key}.json
 // Returns { outcome, key }; red, lint-failed, rejected, repeated and kept also return the fix's approach, rejected also returns the verdict, and kept in artifact mode also returns the kept artifact's path and the fix's return (the artifact itself).
 // A kept outcome is checked (checked: true) when a check passed it: the checker said better, or the lint passed a lint group. A kept fix that committed nothing is not checked: it changed nothing, so it answered nothing.
 // Outcomes:
+//   'finish-refused' (artifact mode only): the stage's finish would refuse the fix's return (fixKeepProblem, the check the
+//     finish uses), so no checker judges it: it is rolled back, the version before it stands, and the next try gets the
+//     check's words (why).
 //   'unjudged': nothing pb or a checker could judge came back: no fix returned in artifact mode, the checkpoint was refused for a reason other than red tests, the lint (fix.lint) printed no verdict, or the checker gave no verdict twice. The fix is set aside with rollback --unjudged and the group is tried again, like any rolled-back fix: the course check is no guarantee, so it never stops the stage (live T8a, 2026-12-12).
 //   'red': the tests failed, so the fix is rolled back (code mode only: artifact mode has no checkpoint, so it never goes red).
 //   'hook-refused': the repo's commit hook refused the fix's commit (code mode only), so it is rolled back as red is, its note the hook's output.
@@ -1301,6 +1306,9 @@ async function fixGroup(config, attempt, spent) {
   const approach = fixed?.approach;
   const normalized = normalizeApproach(approach);
   if (normalized !== '' && rejectedApproaches.some((rejected) => normalizeApproach(rejected) === normalized)) return { blocker, outcome: 'repeated', key, approach };
+  // A fix whose return the stage's finish would refuse is never kept, whatever a checker would say of it.
+  const unkeepable = artifactMode ? fixKeepProblem(config.stage, fixed, fix.taskType) : null;
+  if (unkeepable !== null) return { blocker, outcome: 'finish-refused', key, approach, why: unkeepable };
   if (!artifactMode) {
     spent.count += 1;
     const { result: relay } = await runCommands(config.stage, [`checkpoint --step fix --from ${key}`], { item: group.id, round });
@@ -1350,6 +1358,7 @@ function mistakeKeysOf(outcome, group, verdict) {
   if (outcome === 'lint-failed') return group.findings.map((finding) => mistakeKey(finding, 'lint-failed'));
   if (outcome === 'hook-refused') return group.findings.map((finding) => mistakeKey(finding, 'hook-refused'));
   if (outcome === 'return-refused') return group.findings.map((finding) => mistakeKey(finding, 'return-refused'));
+  if (outcome === 'finish-refused') return group.findings.map((finding) => mistakeKey(finding, 'finish-refused'));
   if (outcome === 'relay-lost' || outcome === 'unjudged') return [];
   const finding = group.findings.find((f) => f.id === verdict.finding_id);
   return [mistakeKey(finding, verdict.mistake)];
@@ -1417,6 +1426,7 @@ async function fixLoop(config, survivors, budget = Infinity) {
         break;
       }
       if (outcome === 'unjudged') lessons.push(`${group.id}: ${why}, so the fix was set aside unjudged`);
+      if (outcome === 'finish-refused') lessons.push(`${group.id}: pb did not keep the fix, because the stage could not finish with it: ${why}. Keep what the finish needs while you fix the findings`);
       const printed = rollback.printed;
       if (outcome === 'lint-failed') {
         lintMisses += 1;
@@ -1427,7 +1437,8 @@ async function fixLoop(config, survivors, budget = Infinity) {
       const keys = outcome === 'repeated' ? [] : mistakeKeysOf(outcome, group, verdict);
       mustChangeApproach = outcome === 'repeated' || keys.some((k) => seenMistakes.has(k));
       keys.forEach((k) => seenMistakes.add(k));
-      if (printed?.note !== undefined) lessons.push(printed.note);
+      // pb's note for a refused fix says what the lesson above says.
+      if (printed?.note !== undefined && outcome !== 'finish-refused') lessons.push(printed.note);
       // pb's count and cap win; the cap ends this group's retries, not the run (the findings left go to G:task-end); a
       // fixer that twice names what blocks it leaves the group, its blocker an open doubt the human sees at the gate; a
       // text that keeps missing the format ends the lint loop and leaves any other group (fixRetryRoute).
@@ -2038,6 +2049,119 @@ function refusalRoute({ step, blocked, refused, maxTries }) {
   if (LEFT_AS_IS_STEPS.includes(step) && refused >= maxTries) return 'leave-refused';
   if (blocked) return 'stop-blocked';
   return 'refuse';
+}
+
+// What one stage hands the next, checked where it is made: a return the next stage cannot use is refused by the stage
+// that produced it, which asks again inside its own tries, so the next stage never starts on nothing.
+// No imports, no Node APIs. Each export sits alone at the start of a line so a bundler can inline this file by stripping `export `.
+
+// The test cases a scenarios return lists, counted over every scenario; a scenario that is no object, or has no
+// test_cases list, adds none.
+function scenarioCaseCount(scenarios) {
+  if (!Array.isArray(scenarios)) return 0;
+  return scenarios.reduce((sum, scenario) => sum + (Array.isArray(scenario?.test_cases) ? scenario.test_cases.length : 0), 0);
+}
+
+// Why the tests stage cannot write tests from this scenarios return, in plain words, or null when it can. A bug fix is
+// fixed twice: for the reported case and for its family, so its return must also name the family (familyProblem).
+function scenariosProblem(result, taskType) {
+  if (scenarioCaseCount(result?.scenarios) === 0) return 'the scenarios step returned no test cases, so the tests step would have nothing to write tests from';
+  return finalCheckCasesProblem(result) ?? (taskType === 'bug_fix' ? familyProblem(result) : null);
+}
+
+// Why the build must not write tests from the scenarios that stand now, or null: the scenarios stage recorded at its finish
+// which return it handed on and that return's hash, and G:scenarios passed on that. Another return standing now, or the
+// same one changed, is not what the gate passed. A ledger from before the record (record undefined) says nothing.
+function handedOnProblem(record, key, sha256) {
+  if (record === null || record === undefined) return null;
+  if (record.key !== key) return `the scenarios the build would write tests from (${key}) are not the ones G:scenarios passed (${record.key}), so pb writes no test from them`;
+  if (record.sha256 !== sha256) return `the scenarios at ${key} changed after G:scenarios passed them, so pb writes no test from them`;
+  return null;
+}
+
+// ---------- final checks are pb's, never test cases ----------
+// pb runs the full suite and the lint and format checks itself at every task's end, and a live smoke run is a final check
+// the human runs. A test case that only says one of them passes is no test: its test would run the project's own suite
+// from inside that suite (live, a base-merge Mend, 2026-12-16). The claim must be the case's subject, at its start, so a
+// test of the code those runs use ("pb publish refuses when the full suite fails") stays a test case.
+const FINAL_CHECK_LEAD = /^(?:(?:verify|check|ensure|assert|confirm)(?: that)? )?(?:the )?/;
+const FINAL_CHECK_TAIL = '(?: (?:at|on|after|with|for|in|again|still|locally|live|within|when|once)\\b.*)?$';
+const FINAL_CHECK_VERB = '(?:still )?(?:pass|passes|passing|is green|are green|stays green|stay green|runs green|run green|green|is clean|are clean|stays clean|clean|succeeds?)';
+const FINAL_CHECK_PATTERNS = [
+  ['suite', new RegExp(`^(?:(?:full|whole|entire|complete) (?:test )?suite|test suite|all (?:the )?tests|every test)(?:(?: (?:and|plus|with))? (?:the )?(?:lint|linting|linter|format|formatting|ruff|checks?))* ${FINAL_CHECK_VERB}${FINAL_CHECK_TAIL}`)],
+  ['lint', new RegExp(`^(?:\\w+ )?(?:lint|linting|linter|format|formatting|ruff|eslint|prettier|flake8|black|mypy|type ?check(?:ing)?)(?: (?:and|plus) (?:the )?(?:lint|linting|format|formatting|type ?checks?))?(?: (?:check|checks))? ${FINAL_CHECK_VERB}${FINAL_CHECK_TAIL}`)],
+  ['smoke', new RegExp(`^(?:(?:live|real) )?(?:smoke(?: (?:run|runs|test|tests|check|checks))?(?: s\\d+(?: (?:to|through) s\\d+)?)?|s\\d+(?: (?:to|through) s\\d+)?(?: smoke)?(?: (?:run|runs))?) ${FINAL_CHECK_VERB}${FINAL_CHECK_TAIL}`)],
+];
+
+const finalCheckText = (text) => (typeof text === 'string' ? text.toLowerCase().replace(/[-_,;]+/g, ' ').replace(/\s+/g, ' ').trim().replace(FINAL_CHECK_LEAD, '') : '');
+
+// Which final check a test case (or a test row) only claims passes: 'suite', 'lint' or 'smoke', or null for a real test case.
+// Its id and its description are read alike.
+function finalCheckKind(testCase) {
+  const texts = [testCase?.test_case_id, testCase?.description, testCase?.test_case_description, testCase?.test_id].map(finalCheckText).filter((text) => text !== '');
+  for (const [kind, pattern] of FINAL_CHECK_PATTERNS) if (texts.some((text) => pattern.test(text))) return kind;
+  return null;
+}
+
+// Why a scenarios return lists a final check as a test case, as feedback for the next try, or null when it lists none.
+function finalCheckCasesProblem(result) {
+  const cases = (Array.isArray(result?.scenarios) ? result.scenarios : []).flatMap((scenario) => (Array.isArray(scenario?.test_cases) ? scenario.test_cases : []));
+  const named = (kinds) => cases.filter((testCase) => kinds.includes(finalCheckKind(testCase))).map((testCase) => String(testCase?.test_case_id ?? testCase?.description));
+  const ours = named(['suite', 'lint']);
+  const smoke = named(['smoke']);
+  if (ours.length === 0 && smoke.length === 0) return null;
+  const parts = [
+    ...(ours.length === 0 ? [] : [`${ours.join(', ')} ${ours.length === 1 ? 'is a final check' : 'are final checks'} pb runs itself: the full suite and the lint and format checks run at every task's end, so drop ${ours.length === 1 ? 'it' : 'them'} from the scenarios and from final_checks`]),
+    ...(smoke.length === 0 ? [] : [`${smoke.join(', ')} ${smoke.length === 1 ? 'is a live run' : 'are live runs'}, which no test can pass: move ${smoke.length === 1 ? 'it' : 'them'} to final_checks`]),
+  ];
+  return `the scenarios list final checks as test cases. ${parts.join('; ')}. A test of the code those runs use is still a test case`;
+}
+
+const isBlank = (value) => typeof value !== 'string' || value.trim() === '';
+
+// Why a bug fix's scenarios do not cover the bug's family, or null when they do: each sibling site that shares the
+// bug's mechanism is listed under family with a test case, or family_none_reason says what was searched and why none matched.
+function familyProblem(result) {
+  const family = Array.isArray(result?.family) ? result.family : [];
+  if (family.length === 0 && isBlank(result?.family_none_reason)) {
+    return 'the scenarios for a bug fix name no family: list under family each other place the same mechanism can fail, with a test case for it, or say in family_none_reason what you searched and why nothing matched';
+  }
+  const listed = new Set((Array.isArray(result?.scenarios) ? result.scenarios : []).flatMap((scenario) => (Array.isArray(scenario?.test_cases) ? scenario.test_cases.map((testCase) => testCase?.test_case_id) : [])));
+  const untested = family.filter((member) => {
+    const ids = Array.isArray(member?.test_case_ids) ? member.test_case_ids : [];
+    return ids.length === 0 || ids.some((id) => !listed.has(id));
+  });
+  if (untested.length === 0) return null;
+  const sites = untested.map((member) => (isBlank(member?.site) ? 'a member with no site' : member.site)).join('; ');
+  return `the family of this bug fix lists places with no test case in the scenarios: ${sites}. Give each one a test case in the scenarios and name its test_case_id`;
+}
+
+// ---------- what a kept fix must still hand on ----------
+// A review's fix rewrites a stage's return, and the return it writes stands in place of the one before. The fix loop keeps
+// no fix that the stage's finish, or the step that ends the stage, would refuse: it rolls the fix back, so the version
+// before it stands, and gives the next try these words (live, T12a, 2026-12-17: a scenarios fix dropped a bug fix's family,
+// the finish stopped on it, and the stage's whole attempt was lost). One check per stage whose fix loop runs in artifact
+// mode; a commit-mode fix is judged by pb checkpoint, which runs the full suite the finish asks for.
+const missingTextProblem = (result, field, what) => (isBlank(result?.[field]) ? `the fix's return has no ${field}, and ${what}` : null);
+
+// Why pb spike write, which ends the spike's write-up stage, cannot write this return, or null when it can.
+function spikeDocumentProblem(result) {
+  return typeof result?.document === 'string' && result.document.length > 0 ? null : 'the document-spike return has no document: its document must be a non-empty string, the write-up pb writes to the spike\'s doc_path';
+}
+
+const FIX_KEEP_CHECKS = {
+  intake: (result) => missingTextProblem(result, 'task_type', 'the run is typed from it'),
+  'code-scenarios': (result, taskType) => scenariosProblem(result, taskType),
+  'code-spike-document': (result) => spikeDocumentProblem(result),
+  'pr-draft': (result) => missingTextProblem(result, 'title', 'the pull request is opened with it') ?? missingTextProblem(result, 'body', 'the pull request\'s description is its body'),
+};
+
+// Why the stage could not finish with this fix's return standing, as feedback for the next try, or null when it could (or
+// the stage has no keep check). taskType is the run's: only a bug fix must name its family.
+function fixKeepProblem(stage, result, taskType) {
+  if (!Object.hasOwn(FIX_KEEP_CHECKS, stage)) return null;
+  if (result === null || typeof result !== 'object') return 'the fix returned nothing pb can read';
+  return FIX_KEEP_CHECKS[stage](result, taskType);
 }
 
 // Stage keys: <stage>.<role>.<item>.r<round>.a<attempt>

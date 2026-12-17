@@ -1424,6 +1424,41 @@ describe("stage finish records the scenarios it hands on", IN_PARALLEL, () => {
   });
 });
 
+// Scenario: fixes-keep-finish-valid. A fix the stage could not finish with is never what the scenarios stage ends on: its
+// finish sets such a fix aside (pb's own check, the older tests included, which the fix loop cannot read) when the version
+// before it can finish, and hands that version on. Live, T12a (2026-12-17): a fix dropped the family and the stage stopped.
+describe("stage finish sets aside a scenarios fix it could not finish with", IN_PARALLEL, () => {
+  const SCENARIOS = "code-scenarios";
+  const scenarios = [{ scenario_id: "crash", description: "the crash", test_cases: [{ test_case_id: "no-crash", description: "it does not crash" }] }];
+  const ENUMERATED = key(SCENARIOS, "enumerate-scenarios-and-test-cases");
+  const FIX = `${SCENARIOS}.fix.g1.r2.a${ATTEMPT}`;
+
+  test("the fix that dropped the family is set aside, and the enumerator's return is handed on", () => {
+    const repo = makeRepo({ stage: activeStage(SCENARIOS), ledger: { taskType: "bug_fix" } });
+    writeReturn(repo, ENUMERATED, { notes: "", scenarios, family: [], family_none_reason: "searched every caller: none" });
+    writeReturn(repo, FIX, { notes: "", scenarios });
+
+    ok(repo, "stage", "finish");
+
+    const ledger = repo.ledger();
+    const bytes = readFileSync(join(repo.taskDir, "artifacts", `${ENUMERATED}.json`));
+    assert.deepEqual(ledger.stages.find(({ name }) => name === SCENARIOS).handedOn, { key: ENUMERATED, sha256: createHash("sha256").update(bytes).digest("hex") });
+    assert.equal(existsSync(join(repo.taskDir, "rejected", `${FIX}.json`)), true, "the fix is set aside");
+    assert.deepEqual(ledger.fixes.rollbacks.map(({ key: k, kind }) => ({ key: k, kind })), [{ key: FIX, kind: "artifact" }]);
+    assert.match(readFileSync(join(repo.taskDir, "notes", `${SCENARIOS}.md`), "utf8"), /family/, "the note says why");
+  });
+
+  test("a fix is not set aside when the version before it could not finish either", () => {
+    const repo = makeRepo({ stage: activeStage(SCENARIOS), ledger: { taskType: "bug_fix" } });
+    writeReturn(repo, ENUMERATED, { notes: "", scenarios });
+    writeReturn(repo, FIX, { notes: "", scenarios });
+
+    assertRefused(pb(repo, "stage", "finish"), /name no family/);
+
+    assert.equal(existsSync(join(repo.taskDir, "artifacts", `${FIX}.json`)), true, "the fix still stands");
+  });
+});
+
 // Scenario: empty-handoffs. A stage handed something its upstream should never have passed sends the run back to rerun
 // that stage once, instead of spending its own stop.
 describe("stage back", IN_PARALLEL, () => {

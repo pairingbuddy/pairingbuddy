@@ -68,10 +68,10 @@ import { clearPause, readPause, writePause } from "../shared-node/pause.mjs";
 import { autoParkInfo, runStatus, statusText, actionFor, readRun, seenRun } from "../shared-node/next-action.mjs";
 import { plainName, stageRun } from "../shared-node/plain-names.mjs";
 import { needsTestSelection, returnFileKey } from "../shared-node/stage-graph.mjs";
-import { LENS_MAP, buildReport, rolledBackCount, closeStage, finishProblems, handoffProblem, keptIntakeReturn, lensRecordOf, newestReturn, newestReturnMatching, perTestOf, readReportOf, readReturn, refactorSteps, returnsAt, standingScenariosKey, standingScope, unknownSpend, writeReport } from "../shared-node/stage-run.mjs";
+import { LENS_MAP, buildReport, rolledBackCount, closeStage, finishProblems, handoffProblem, unkeepableFixProblem, keptIntakeReturn, lensRecordOf, newestReturn, newestReturnMatching, perTestOf, readReportOf, readReturn, refactorSteps, returnsAt, standingScenariosKey, standingScope, unknownSpend, writeReport } from "../shared-node/stage-run.mjs";
 import { CYCLE_STEPS, SELECTOR_FIELDS, coveredBy, staleRecord } from "../shared-node/cycle-rules.mjs";
-import { droppedCaseRowIds, familyRows } from "../shared-node/standing-scenarios.mjs";
-import { handedOnProblem } from "../shared-node/handoffs.mjs";
+import { droppedCaseRowIds, familyRows, fixesToSetAside, isStandingScenarios, standingKeysAmong } from "../shared-node/standing-scenarios.mjs";
+import { handedOnProblem, scenariosProblem, spikeDocumentProblem } from "../shared-node/handoffs.mjs";
 import { FAILED_STATUS, REDO_STATUS, safetyNetStages, graphFor, withStageStatus, isStageActive, isStageUnstarted, isVoidedAttempt, loadStages, nextAttempt, runTypeOf, nextStage } from "../shared-node/stages.mjs";
 import { declaredRenames, splitId } from "../shared-node/test-renames.mjs";
 import { ConfigHashChanged, TestRunRefused, collectedNoTest, failingRuns, namesTest, ownFilePlan, cycleRun, failedRunsText, wholeRunnerPlan, isTestFileOf, ranNoTest, fullSuitePlans, timedOutText, hasSelector, lintNote, meetsStep, readTestConfig, selectorAdvice, passBudget, runPlan, runPlans, runRecord, selectedPlans, settledRuns, testDirectoryOf, testPlan, testRows, validatedConfigHash, maxTestSecondsOf } from "../shared-node/test-run.mjs";
@@ -2120,8 +2120,7 @@ function assertRowsNew(context, base, rows) {
 // ---------- older tests a task changes ----------
 
 // The scenarios' test cases, from the standing scenarios return, or none when there is none to read.
-function scenarioCases(root, ledger, dir = artifactsDirOf(root)) {
-  const key = standingScenariosKey(dir, ledger);
+function scenarioCases(root, ledger, dir = artifactsDirOf(root), key = standingScenariosKey(dir, ledger)) {
   if (key === null) return [];
   try {
     const read = JSON.parse(readFileSync(join(dir, `${key}.json`), "utf8"));
@@ -2173,9 +2172,10 @@ const handedOnWhy = (problem) => ({
 
 // The record of what the scenarios stage handed on, from its entry, or undefined for a ledger from before the record.
 const handedOnRecord = (ledger) => ledger.stages.find(({ name }) => name === SCENARIOS_STAGE)?.handedOn;
-function olderTestsProblem(root, ledger) {
+// The older-tests problem of the scenarios that stand, or of the return under key.
+function olderTestsProblem(root, ledger, key = undefined) {
   const base = placeholdersBase({ root, ledger });
-  const named = scenarioCases(root, ledger).filter(({ existing_test: said }) => typeof said?.test_file === "string" && typeof said?.test_function === "string");
+  const named = scenarioCases(root, ledger, artifactsDirOf(root), key).filter(({ existing_test: said }) => typeof said?.test_file === "string" && typeof said?.test_function === "string");
   const none = named.map(({ test_case_id: id, existing_test: said }) => ({ id, ...resolveTestName(said, { textAtBase: fileAtCommit(root, base, said.test_file) }) })).filter(({ older }) => older === null);
   if (none.length === 0) return null;
   return `the scenarios name older tests that are no tests: ${none.map(({ id, why }) => `test case ${id}: ${why}`).join("; ")}. An existing_test names a test exactly as its file declared it before the task (a test made per row of a table by the name the test reads, never the row's label); for a behaviour that has no test yet, leave existing_test out, and the test is a new one`;
@@ -2951,8 +2951,10 @@ function spikeWrite(args) {
   const docPath = checkedPath(root, readSpikeSetup(root).doc_path);
   const standing = readReturn(artifactsDirOf(root), key);
   if (standing === null) throw new Refusal(`the standing document-spike return ${key} cannot be read`);
+  // The fix loop keeps no fix this check refuses (handoffs.mjs fixKeepProblem), so a review's fix never ends the stage here.
+  const unwritable = spikeDocumentProblem(standing);
+  if (unwritable !== null) throw new Refusal(`the standing return ${key} cannot be written: ${unwritable}`);
   const { document } = standing;
-  if (typeof document !== "string" || document.length === 0) throw new Refusal("the standing document-spike return's document must be a non-empty string");
   // A dirty doc_path is refused unless it already holds this document (pb's own leftover write of an earlier attempt).
   if (remainingFiles(root).includes(docPath) && readFileSync(join(root, docPath), "utf8") !== document) {
     throw new Refusal(`${docPath} has uncommitted changes; commit or move them before pb spike write overwrites the file`);
@@ -3164,6 +3166,7 @@ async function stageFinish(args) {
   }
   const contract = loadStages(PLUGIN_ROOT);
   const artifactsDir = artifactsDirOf(root);
+  if (isStageActive(active) && active.stop === null && active.stage.name === SCENARIOS_STAGE) setAsideUnfinishableFixes(root, path);
   // Only a stage that would finish settles what it leaves uncommitted: missing evidence or a red suite says more first.
   if (isStageActive(active) && active.stop === null && finishProblems(contract, readLedger(path), artifactsDir, headOf(root), () => readTestConfig(root, active.configHash), (ledger) => olderTestsProblem(root, ledger)).length === 0) await settleUncommitted(root, path);
   const head = headOf(root);
@@ -3201,6 +3204,23 @@ async function stageFinish(args) {
   if (missing !== null) throw new Refusal(`${missing}. The run stopped: pb stage fail clears it`);
   if (suiteRed !== null) throw new Refusal(suiteRed);
   return { ok: true, finished: true, ...finished, report: reportPathOf(root) };
+}
+
+// A scenarios fix the stage could not finish with is never what the stage ends on: the fix loop keeps none its own check
+// refuses, and this catches what only pb can read (the older tests) or a loop that kept one anyway. Each fix of this attempt
+// above the newest version that can finish is set aside as pb rollback --artifact would, with a note, and that version is
+// what the finish hands on. When no version can finish, nothing moves and the finish refuses as it would have.
+function setAsideUnfinishableFixes(root, path) {
+  const ledger = readLedger(path);
+  const dir = artifactsDirOf(root);
+  const problemOf = (key) => scenariosProblem(readReturn(dir, key), ledger.taskType) ?? olderTestsProblem(root, ledger, key);
+  const versions = standingKeysAmong(existsSync(dir) ? readdirSync(dir) : [], isStandingScenarios(ledger));
+  for (const key of fixesToSetAside(versions, ledger.stage.attempt, problemOf)) {
+    const account = `pb set this fix aside as the stage finished, because the stage could not finish with it: ${problemOf(key)}. The version before it stands.`;
+    appendRollbackNote(root, ledger.stage.name, noteNumberOf(readLedger(path), ledger.stage.name), key, account);
+    rollbackArtifact(root, key);
+    recordRollback(path, { key, kind: "artifact", ref: null, sha: null, base: null }, {});
+  }
 }
 
 // A stage never finishes with a change made during the run still uncommitted: pb task end would refuse the dirty tree, and
@@ -6490,9 +6510,15 @@ function rollbackArtifactStep(root, key, parts, ledger, none) {
   return none;
 }
 
-// The account for a rolled-back artifact: the failed lint for a pr-draft fix, else the course checker's.
-function artifactAccount(root, parts, key) {
-  return (parts.stage === "pr-draft" && failedLintAccount(root, key)) || checkerAccount(root, parts);
+// The account for a rolled-back artifact: the failed lint for a pr-draft fix, else why the stage could not finish with the
+// fix standing (the fix loop rolls such a fix back before any checker), else the course checker's.
+function artifactAccount(root, parts, key, ledger) {
+  return (parts.stage === "pr-draft" && failedLintAccount(root, key)) || unkeptAccount(root, ledger, key) || checkerAccount(root, parts);
+}
+
+function unkeptAccount(root, ledger, key) {
+  const problem = unkeepableFixProblem(artifactsDirOf(root), ledger, key);
+  return problem === null ? null : `pb did not keep this fix, because the stage could not finish with it: ${problem}. Keep what the finish needs while you fix the findings.`;
 }
 
 // The course-checker's account of what went wrong, one entry per rollback, so the next attempt sees it.
@@ -6634,9 +6660,9 @@ function rollback(args) {
   // A committed fix's or an artifact's note holds the checker's account; a red fix's holds the failed test runs' output.
   const none = { ref: null, sha: null, base: null };
   const steps = {
-    artifact: { wrong: () => (unjudged ? "Nothing could judge this fix: its lint or its course check came back with nothing usable, so it was set aside and the group is tried again." : artifactAccount(root, parts, key)), undo: () => rollbackArtifactStep(root, key, parts, ledger, none) },
+    artifact: { wrong: () => (unjudged ? "Nothing could judge this fix: its lint or its course check came back with nothing usable, so it was set aside and the group is tried again." : artifactAccount(root, parts, key, ledger)), undo: () => rollbackArtifactStep(root, key, parts, ledger, none) },
     // A draft the PR lint refused is a format miss, not a failed fix: noted, but it uses no fix attempt.
-    lint: { wrong: () => artifactAccount(root, parts, key), undo: () => rollbackArtifactStep(root, key, parts, ledger, none) },
+    lint: { wrong: () => artifactAccount(root, parts, key, ledger), undo: () => rollbackArtifactStep(root, key, parts, ledger, none) },
     commit: { wrong: () => checkerAccount(root, parts), undo: () => rollbackCommitted(root, { key, prefix, sha: record.sha }) },
     unjudged: {
       wrong: () => "Nothing could judge this fix: its checkpoint or its course check came back with nothing usable, so it was set aside and the group is tried again.",
