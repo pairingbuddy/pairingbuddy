@@ -314,7 +314,7 @@ State files live in `.pairingbuddy/` at the git root of the target project:
 
 ### Flow
 
-The workflow is defined as Python pseudocode in the orchestrator skill. The orchestrator interprets this and invokes agents accordingly.
+The orchestrator skills (coding, planning, designing-ux) are prose only: no pseudocode and no TaskCreate hydration. The skill keeps the stage loop (`pb status --action`, start the named stage with the Workflow tool, repeat), the report and the gate. If the Workflow tool is absent, the command stops with a clear message before any state is touched.
 
 **New Feature Flow:**
 ```
@@ -879,29 +879,15 @@ To add support for a new language (e.g., Java):
 
 **Solution:** Self-contained agents that communicate via JSON state files. Each agent reads input JSON, performs one atomic operation, writes output JSON.
 
-### 2. Python Pseudocode for Workflows
+### 2. Prose Orchestrator, Workflow Scripts for Control Flow
 
-The orchestrator defines workflow as valid Python code:
-```python
-scenarios = enumerate_scenarios_and_test_cases(task, test_config)
-tests = create_test_placeholders(scenarios, test_config, gaps)
-for test in _filter_pending(tests):
-    current_batch = [test]
-    test_state = implement_tests(current_batch, test_config)
-    # ...
-```
-
-**Benefits:**
-- Parseable logic (not just prose)
-- Testable with mocks
-- Executable documentation
-- Claude can interpret and execute the flow
+The orchestrator skills hold no pseudocode. Control flow lives in the workflow scripts, tested by the JS harness; the skill only starts the stage `pb status --action` names.
 
 ### 3. Convention Over Configuration
 
-Function names in pseudocode map directly to agent names:
-- `enumerate_scenarios_and_test_cases()` → agent `enumerate-scenarios-and-test-cases`
-- Underscores in Python → hyphens in agent names
+Stage and agent names map directly to files:
+- Stage `code-tdd` → skill `code-tdd`
+- Agent `enumerate-scenarios-and-test-cases` → `agents/enumerate-scenarios-and-test-cases.md`
 
 ### 4. Single Source of Truth
 
