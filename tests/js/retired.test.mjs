@@ -19,8 +19,16 @@ test("ask human planted in a skill is reported with its path", async () => {
   );
 });
 
-test("files without ask human produce no finding", () => {
-  assert.fail(NOT_IMPLEMENTED);
+test("files without ask human produce no finding", async () => {
+  const { scanRetired } = await import("../../shared-node/retired-rules.mjs");
+  const files = {
+    "skills/coding/SKILL.md": "Ask the human through pb and wait.\n",
+    "skills/planning/SKILL.md": "Ask human is a phrase, not the retired call.\n",
+  };
+
+  const findings = scanRetired(files);
+
+  assert.deepEqual(findings, [], "no file holds _ask_human, so nothing is reported");
 });
 
 test("solo env planted in a skill agent or tests file is reported", () => {
