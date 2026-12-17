@@ -50,7 +50,7 @@ describe("curate-guidance-drops-suggestions", () => {
   });
 
   test("curate-guidance-input-schema-matches-marking", () => {
-    // tests/agents/test_agent_schemas.py already checks inline-schema property parity for human-guidance
+    // tests/agents/agent-schemas.test.mjs already checks inline-schema property parity for human-guidance
     // across every agent. This test stays narrowly about task_scoped: present in both, boolean, optional.
     const agent = readFileSync(AGENT, "utf8");
     const schema = JSON.parse(readFileSync(SCHEMA, "utf8"));
