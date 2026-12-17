@@ -463,8 +463,11 @@ test("real tree has no retired patterns and no tracker terms", async () => {
     .toString("utf8")
     .split("\0")
     .filter((path) => path !== "" && existsSync(join(root, path)));
+  const ownPath = "tests/js/retired.test.mjs";
   const files = Object.fromEntries(
-    listed.map((path) => [path, readFileSync(join(root, path), "utf8")]),
+    listed
+      .filter((path) => path !== ownPath)
+      .map((path) => [path, readFileSync(join(root, path), "utf8")]),
   );
 
   const findings = scanRetired(files);
