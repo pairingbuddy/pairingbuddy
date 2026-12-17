@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { readLedger, writeLedger } from "../../shared-node/ledger.mjs";
+import { JOB_ENV, collect, jobPaths, runAsJob, waiterPids } from "../../shared-node/long-job.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 const CLI = join(ROOT, "cli", "pb.mjs");
@@ -136,4 +137,97 @@ test("a suite run nobody collected is not handed to a caller whose working tree 
   const second = pb(repo, ["test", "--full"], { waitMs: 10_000 });
   assert.equal(second.code, 0, second.stderr);
   assert.equal(repo.calls().length, 2, "the changed tree ran the suite again");
+});
+
+// Callers sharing a job run side by side, and the last one to collect clears the job folder: under load one caller listed
+// the waiters of a folder another had just cleared, and failed with ENOENT instead of returning the run (2026-12-17).
+test("a job folder another caller cleared has no waiters left", () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "pb-long-job-")));
+  tempDirs.push(root);
+
+  const waiters = waiterPids(jobPaths(root, ["test", "--full"], { stage: null, attempt: null }));
+
+  assert.deepEqual(waiters, []);
+});
+
+// The same race one read later: the folder is cleared between seeing the result and reading it. That is no result.
+test("a result cleared while it is read is no result", () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "pb-long-job-")));
+  tempDirs.push(root);
+  const paths = jobPaths(root, ["test", "--full"], { stage: null, attempt: null });
+  mkdirSync(paths.dir, { recursive: true });
+  writeFileSync(paths.done, "0");
+
+  const result = collect(paths);
+
+  assert.equal(result, null);
+});
+
+// A clear takes the job's output first and its record last. A caller polling in between sees a finished job with no
+// result: that job is being cleared, not dead, and the caller runs the words again once the record is gone.
+test("a job caught halfway through another caller's clear is not a dead job", async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "pb-long-job-")));
+  tempDirs.push(root);
+  const words = ["test", "--full"];
+  const scope = { stage: null, attempt: null };
+  const paths = jobPaths(root, words, scope);
+  mkdirSync(paths.dir, { recursive: true });
+  writeFileSync(paths.out, "");
+  writeFileSync(paths.job, JSON.stringify({ pid: process.pid, words, head: null, startedAt: Date.now() }));
+  const ended = spawnSync(process.execPath, ["-e", ""]).pid;
+  const cli = join(root, "stub.cjs");
+  writeFileSync(cli, `require("node:fs").writeFileSync(process.env.${JOB_ENV}, "0"); console.log("ran again");`);
+  const halfCleared = setTimeout(() => {
+    rmSync(paths.out, { force: true });
+    writeFileSync(paths.job, JSON.stringify({ pid: ended, words, head: null, startedAt: Date.now() }));
+  }, 150);
+  const cleared = setTimeout(() => rmSync(paths.dir, { recursive: true, force: true }), 450);
+
+  const result = await runAsJob({ cli, root, words, scope, head: null, waitMs: 5000 });
+
+  clearTimeout(halfCleared);
+  clearTimeout(cleared);
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.stdout.trim(), "ran again");
+});
+
+// A caller can be ended between claiming the job and starting it (a tool that ends a timed-out call's whole process tree).
+// Its claim names no job process; with the claimer gone it is a dead job, run again, not one every later caller waits on.
+test("a claim whose caller ended before it started the job is run again", async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "pb-long-job-")));
+  tempDirs.push(root);
+  const words = ["test", "--full"];
+  const scope = { stage: null, attempt: null };
+  const paths = jobPaths(root, words, scope);
+  mkdirSync(paths.dir, { recursive: true });
+  const ended = spawnSync(process.execPath, ["-e", ""]).pid;
+  writeFileSync(paths.job, JSON.stringify({ words, head: null, startedAt: Date.now(), claimer: ended }));
+  const cli = join(root, "stub.cjs");
+  writeFileSync(cli, `require("node:fs").writeFileSync(process.env.${JOB_ENV}, "0"); console.log("ran again");`);
+
+  const result = await runAsJob({ cli, root, words, scope, head: null, waitMs: 2000 });
+
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.stdout.trim(), "ran again");
+});
+
+// A caller that attached to a job as the last waiter collected and cleared it finds no job and no result: it starts the
+// words again at once, as any later call with the same words does, instead of waiting out its bound for a run nobody runs.
+test("a caller whose job was cleared under it runs the words again", async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "pb-long-job-")));
+  tempDirs.push(root);
+  const words = ["test", "--full"];
+  const scope = { stage: null, attempt: null };
+  const paths = jobPaths(root, words, scope);
+  mkdirSync(paths.dir, { recursive: true });
+  writeFileSync(paths.job, JSON.stringify({ pid: process.pid, words, head: null, startedAt: Date.now() }));
+  const cli = join(root, "stub.cjs");
+  writeFileSync(cli, `require("node:fs").writeFileSync(process.env.${JOB_ENV}, "0"); console.log("ran again");`);
+  const clearedByAnother = setTimeout(() => rmSync(paths.dir, { recursive: true, force: true }), 150);
+
+  const result = await runAsJob({ cli, root, words, scope, head: null, waitMs: 5000 });
+
+  clearTimeout(clearedByAnother);
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(result.stdout.trim(), "ran again");
 });
