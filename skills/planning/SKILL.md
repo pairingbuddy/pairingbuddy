@@ -89,7 +89,8 @@ if plan_id:
     if choice == "resume":
         _stop("Plan unchanged. Use /code to continue execution.")
     elif choice == "re-plan":
-        # Re-analyze codebase and re-plan remaining work
+        # Re-plan reads only the sections plus the unchecked tasks, starts at plan-architecture,
+        # and rewrites only unchecked tasks: checked tasks and their PR: lines stay byte-identical
         plan_architecture = solidify_architecture(plan_requirements, plan_config)
         plan_tracer_bullets = decompose_tracer_bullets(plan_requirements, plan_architecture, plan_config)
         plan_tracer_bullets = _check_slices(plan_id)
