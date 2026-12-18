@@ -6,8 +6,20 @@ import assert from "node:assert/strict";
 
 const NOT_IMPLEMENTED = "not implemented yet: the control session is designed with the user first";
 
-test("announce record has goal and state", () => {
-  assert.fail(NOT_IMPLEMENTED);
+test("announce record has goal and state", async () => {
+  const { announce } = await import("../../shared-node/control-session.mjs");
+
+  const record = announce({
+    session_id: "s1",
+    goal: "Task 141: control session",
+    state: "working",
+    now: "2026-12-18T10:00:00.000Z",
+  });
+
+  assert.equal(record.session_id, "s1", "the record names its session");
+  assert.equal(record.goal, "Task 141: control session", "the record holds the goal");
+  assert.equal(record.state, "working", "the record holds the state");
+  assert.equal(record.written_at, "2026-12-18T10:00:00.000Z", "the record holds the time it was written");
 });
 
 test("announce asking carries question", () => {
