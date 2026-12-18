@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 
 import { plainName } from "../../shared-node/plain-names.mjs";
 import * as verbs from "../../shared-node/verbs.mjs";
-import { STOP_CODES, ATTEMPT_CAP, CHECK_FAILED, MISSING_ARTIFACT, COMMIT_PLAN_UNUSABLE, COMMIT_FAILED, NO_SELECTOR_TEMPLATE, HUMAN_STOPPED, GATE_OFF, PB_CRASH, PR_LABEL_MISSING, TESTS_NOT_BUILT, BLOCKED } from "../../shared-node/verbs.mjs";
+import { STOP_CODES, ATTEMPT_CAP, CHECK_FAILED, MISSING_ARTIFACT, COMMIT_PLAN_UNUSABLE, COMMIT_FAILED, NO_SELECTOR_TEMPLATE, HUMAN_STOPPED, GATE_OFF, PB_CRASH, PR_LABEL_MISSING, TESTS_NOT_BUILT, BLOCKED, CHECK_RED } from "../../shared-node/verbs.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 
@@ -106,7 +106,8 @@ test("unmapped-code-detected: the source writes exactly the known codes", () => 
 
   // tests-red: the build's end stops on a suite still red after every way to mend it, or rechecked tests still failing.
   // step-failed: pb tdd state stops a build whose scenarios are not the ones G:scenarios passed, with that reason.
-  assert.deepEqual(codes, [ATTEMPT_CAP, BLOCKED, CHECK_FAILED, COMMIT_FAILED, COMMIT_PLAN_UNUSABLE, GATE_OFF, HUMAN_STOPPED, MISSING_ARTIFACT, NO_SELECTOR_TEMPLATE, PB_CRASH, PR_LABEL_MISSING, TESTS_NOT_BUILT, "step-failed", "tests-red"].sort());
+  // check-red: pb stage back stops on a check red at the safety net's start that pb could not mend.
+  assert.deepEqual(codes, [ATTEMPT_CAP, BLOCKED, CHECK_FAILED, CHECK_RED, COMMIT_FAILED, COMMIT_PLAN_UNUSABLE, GATE_OFF, HUMAN_STOPPED, MISSING_ARTIFACT, NO_SELECTOR_TEMPLATE, PB_CRASH, PR_LABEL_MISSING, TESTS_NOT_BUILT, "step-failed", "tests-red"].sort());
 });
 
 test("unmapped-code-detected: the stage codes come through the shorthand stop in cli/pb.mjs", () => {

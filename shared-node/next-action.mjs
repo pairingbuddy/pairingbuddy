@@ -34,7 +34,7 @@ export function stageStopOf(ledger) {
   if (ledger.stop !== null) return ledger.stop;
   if (ledger.stage?.status !== "failed") return null;
   const entry = (ledger.stages ?? []).findLast((stage) => stage.name === ledger.stage.name);
-  return typeof entry?.clearedCode === "string" ? { code: entry.clearedCode, reason: entry.clearedStop ?? entry.clearedCode } : null;
+  return typeof entry?.clearedCode === "string" ? { code: entry.clearedCode, reason: entry.clearedStop ?? entry.clearedCode, ...(entry.clearedInputs === undefined ? {} : { inputs: entry.clearedInputs }) } : null;
 }
 
 // Whether a rerun of the stage is futile (shared-node/futile-rerun.mjs): pb's own refusal with nothing that feeds the stage
