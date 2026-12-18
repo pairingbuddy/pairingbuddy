@@ -826,7 +826,7 @@ describe("the placeholders step", IN_PARALLEL, () => {
     repo.write("tests/a.mjs", "placeholder two\n");
     placeholders(repo);
 
-    assertRefused(repo, repo.head(), step(repo, "placeholders", TESTS_KEY), /no test case for edge-1 \(the footer\)[\s\S]*"already tested" does not count/);
+    assertRefused(repo, repo.head(), step(repo, "placeholders", TESTS_KEY), /no test case for edge-1 \(the footer\)[\s\S]*already_covered/);
 
     placeholders(repo, { tests: [row(), row("t2", { test_case_id: "edge-1", scenario_id: "edge-1" })] });
     assert.equal(assertPasses(step(repo, "placeholders", TESTS_KEY)).committed, true);
@@ -1672,14 +1672,16 @@ describe("RED with nothing to write: the case is already covered by existing tes
     assert.equal(readFileSync(join(repo.dir, "src.mjs"), "utf8"), "fixed\n");
   });
 
-  // Live (2026-12-18): handed 9 edge gaps, the build said each was already tested and wrote nothing.
-  test("a test written for an edge gap may not say it is already covered: the gap gets a new test", () => {
+  // Live (2026-12-18): the gaps' behaviours already had tests in the repo. Any test pb proves fails without the branch's
+  // code closes a gap, new or existing.
+  test("a row written for an edge gap may name an existing test: proven to fail without the branch's code, the gap is built", () => {
     const repo = coveredRepo();
     updateLedger(repo.ledgerPath, (ledger) => ({ ...ledger, tests: { ...ledger.tests, edgeGaps: [{ id: "c", text: "the footer", from: { step: "fix" } }] } }));
     repo.write("tests/a.mjs", "def existing_case():\n    pass\n");
     writeArtifact(repo, redKey(), fileReturn(redKey(), { commit_subject: "drop the placeholder", files_changed: ["tests/a.mjs"], already_covered: alreadyCovered }));
 
-    assertRefused(repo, repo.head(), step(repo, "red", redKey()), /written for c \(the footer\), and a gap gets a new test of its own[\s\S]*pb human edge-test/);
+    assert.equal(assertPasses(step(repo, "red", redKey())).outcome, "covered");
+    assert.deepEqual(assertPasses(pb(repo, "status")).edgeGaps, [{ id: "c", text: "the footer", built: true }]);
   });
 
   test("a claim naming an existing test in another letter case is refused, naming the file's spelling", () => {

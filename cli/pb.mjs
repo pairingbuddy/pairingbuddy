@@ -20,7 +20,7 @@ import { baselineFailures, excusedByBaseline, failed, greenBefore, judgedRecord,
 import { judgedShrink, shrinkText, suiteReach } from "../shared-node/suite-shrink.mjs";
 import { doneConditionsStop, judgedConditions, unmetConditions, unmetText } from "../shared-node/done-conditions.mjs";
 import { RestoreFailed, branchCodeFiles, notProvenText, proofDoubtText, proveCanFail } from "../shared-node/mutation-proof.mjs";
-import { EXISTING_TEST_BY, acceptanceGaps, codeFilesOf, edgeBehaviourProblem, edgeGapStates, existingTestProblem, edgeGapsReport, edgeGapsStop, edgeGapsToHand, gapsWithNoTestCase, newBehaviourOf, noTestCaseText, pendingEdgeGaps, sourceTextOnly, testBodyOf, withEdgeGaps, withGapsHanded } from "../shared-node/edge-behaviour.mjs";
+import { acceptanceGaps, codeFilesOf, edgeBehaviourProblem, edgeGapStates, edgeGapsReport, edgeGapsStop, edgeGapsToHand, gapsWithNoTestCase, newBehaviourOf, noTestCaseText, pendingEdgeGaps, sourceTextOnly, testBodyOf, withEdgeGaps, withGapsHanded } from "../shared-node/edge-behaviour.mjs";
 import { KEEP_LOCAL_LABEL, PUBLISH_LABEL, addRedoNote, appendGuidance, recordAnswer, GO_ON_WAIT, PUBLISH_GATE, answeredGate, carriedReviewDoubt, findingGist, isHumanApproved, reviewQueuedAtTaskEnd, triageUnfixed, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, changedConfigs, deferredAtGate, finalChecksDoubt, unitQuestionDoubts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, takeBackRedoNote, typePassedOn, voidPublish } from "../shared-node/gates.mjs";
 import { isHumanWait, recordWaitAnswer } from "../shared-node/human-waits.mjs";
 import { addTypedNote, recordTyped } from "../shared-node/typed-record.mjs";
@@ -159,7 +159,6 @@ export const USAGE = {
   "human task": "pb human task done <task number or title> [--plan <plan.md>] | pb human task skip <task number or title> ['<reason>'] [--plan <plan.md>]",
   "human allow-folder": "pb human allow-folder add <folder> | remove <folder> | list",
   "human take-base": "pb human take-base",
-  "human edge-test": "pb human edge-test <gap id> '<test file>::<test name>'",
   test: "pb test [--full | --baseline]",
   checkpoint: `pb checkpoint --step ${checkpointVerbSteps().join("|")} --from <key>`,
   "plan next": "pb plan next [<plan id> | <plan.md>] [--dry-run]",
@@ -167,7 +166,7 @@ export const USAGE = {
   "plan list": "pb plan list",
   "plan slices": "pb plan slices [<plan id>]",
   "question settle": "pb question settle <n> --rework | --keep",
-  "question add": "pb question add [--same-as <n> | --new] --text <words> | --text-file <path|->",
+  "question add": "pb question add [--same-as <n> | --new] --text <one plain line on what is decided and why it matters, then the details> | --text-file <path|->",
   "config propose": "pb config propose <test-config.json|git-config.json> <key> <value> | --value-file <path|-> --reason <words> | --reason-file <path|->   (a file under .pairingbuddy/run/input/, written with the Write tool, holds a value the Bash guard refuses inline)",
   checks: "pb checks",
   "final-check": "pb final-check <id> --pass|--fail --note <what happened> | --note-file <path|->",
@@ -210,7 +209,6 @@ export const EFFECTS = {
   publish: "Pushes the approved commit, opens or adopts the pull request, writes the plan's PR line, deletes the refs under the unit's own prefix (its rollback refs) and closes the unit. Only what G:publish approved goes out; the branch stays.",
   "human abandon": "Leaves the unit: everything under .pairingbuddy/run/ goes (the unit's record and its open run). Commits, the branch and the working tree are not touched.",
   "human cut-test": "Takes the named tests off the code run's list, evidence and all; each cut keeps its reason and evidence and becomes a final check a person still runs, listed in the report.",
-  "human edge-test": "Names an existing test for an edge gap (behaviour a step outside RED and GREEN would have written with no failing test first). pb takes it only when the test is at HEAD, is no grep of the source, and passes when pb runs it, and then fails when pb takes the behaviour's code away (its files as they were before that code was written; pb puts them back byte for byte); then the gap counts as built, for pb status and pb task end alike. The test and the code stay as they are; a refused one says why, and nothing is recorded.",
   "human take-base": "Merges the open unit's moved base in now; a merge rewrites no recorded commit. Conflicts stay marked and recorded for the Mend. Refused while a stage runs or on a dirty tree.",
   "human adopt": "Makes this session the open run's owner; nothing else changes. --force takes it from an owner seen recently.",
   "human pause": "The running stage finishes, then no new stage starts until pb human resume. Nothing is cleared or undone: the run stays as it is.",
@@ -2498,8 +2496,8 @@ async function placeholdersCheckpoint(context) {
   assertRowsNew(context, base, scope.rows);
   assertNamesAsDeclared(context, scope.rows);
   assertExistingRows(context, readTestConfig(context.root, context.ledger.configHash), base, scope.rows);
-  // Every edge gap handed at this attempt gets a test case of its own: "already tested" ends no gap.
-  const noCase = gapsWithNoTestCase({ tests: context.ledger.tests, rows: scope.rows, stage: context.ledger.stage });
+  // Every edge gap handed at this attempt gets a test case of its own, whose RED writes a test or names existing ones.
+  const noCase = gapsWithNoTestCase({ tests: context.ledger.tests, rows: scope.rows, stage: context.ledger.stage, docs: inRepoDocs(context.root) });
   if (noCase.length > 0) advise(context, noTestCaseText(noCase));
   const recorded = { ...context, record: { base } };
   const plan = planFor(context, scope);
@@ -2648,16 +2646,13 @@ async function existingCoveredCheckpoint(context, config, row, claim) {
   const id = row.test_id;
   const existing = Array.isArray(claim.existing_tests) ? claim.existing_tests.filter((t) => typeof t?.test_file === "string" && typeof t?.test_function === "string") : [];
   if (isExistingRow(row)) throw new Refusal(`test ${id} is the older test ${row.test_function} in ${row.test_file}, which this task changes, so other tests cannot stand for it and it has no placeholder to take out. Leave already_covered out: change the test at RED so it checks what its test case describes. Nothing was committed`);
-  // Live (2026-12-18): handed 9 edge gaps, the build said each was already tested and wrote nothing, and the task could
-  // never end. A gap gets a new test of its own; only the human names an existing one (pb human edge-test).
-  const gap = gapOfRow(ledger, row);
-  if (gap !== null) throw new Refusal(`test ${id} is written for ${gap.id} (${gap.text}), and a gap gets a new test of its own: "already tested by existing tests" does not build it. Leave already_covered out and write the test. If it passes at once, that is fine: pb takes the gap's code away and checks that it fails. Only the human can name an existing test for a gap (pb human edge-test). Nothing was committed`);
   if (existing.length === 0 || typeof claim.reason !== "string" || claim.reason.trim() === "") {
     throw new Refusal(`test ${id} says it is already covered, but already_covered names no existing test (test_file and test_function) or gives no reason, so nothing was committed`);
   }
   if (placeholderStillIn(root, row)) throw new Refusal(`test ${id} says it is already covered, but its placeholder ${row.test_function} is still in ${row.test_file}. Take the placeholder out and list the file, so nothing was committed`);
   const rows = existing.map((t, i) => ({ ...row, test_id: `${id}~existing${i + 1}`, test_file: t.test_file, test_function: t.test_function }));
   assertNamesAsDeclared(context, rows);
+  for (const one of rows) assertGapTestRunsBehaviour(root, ledger, one);
   const plans = rows.map((r) => testPlan(config, r));
   const head = headOf(root);
   const ran = await suiteRecord(plans, root, ledger.stage);
@@ -3373,7 +3368,7 @@ function attemptedBehaviour(root, key, step) {
 
 // Keeps behaviour for the build as edge gaps, each from this key's step. A refused step's own try is kept once per step and
 // item of the attempt, so its retries add no copy of it. files: the code files the step changed, where the behaviour
-// lives, so a test the human names for it later can be checked to run that code (pb human edge-test).
+// lives (a gap whose files are all docs is no behaviour: edgeGapStates).
 function recordEdgeGaps(path, { step, key }, texts, { refused = false, files = [] } = {}) {
   const { stage, attempt, role, item } = parseKey(key);
   const source = `${stage}.${role}.${item ?? "-"}.a${attempt}`;
@@ -3403,52 +3398,6 @@ function assertNoEdgeBehaviour(context, plan, { failingFirst = false, testDirect
   if (problem === null) return;
   if (problem.kind === "new-behaviour") recordEdgeGaps(path, context, [attemptedBehaviour(root, key, step)], { refused: true, files: stepCodeFiles(root, ledger, plan.paths) });
   throw new Refusal(problem.text);
-}
-
-// pb human edge-test <gap id> <test file>::<test name>: the human names an existing test for an edge gap (live,
-// 2026-12-18: "these behaviours already have tests in the repo", and pb could only send the task back again). pb takes it
-// only when the test is at HEAD as the tree holds it, runs the behaviour's code and is no grep of the source
-// (existingTestProblem), and passes on pb's own run; then the gap is built by the one rule (edgeGapStates), for pb status
-// and pb task end alike. Only a person runs it: the gate refuses pb human from a model.
-async function humanEdgeTest(args) {
-  const [id, ...rest] = args;
-  const named = rest.join(" ");
-  const at = named.indexOf("::");
-  if (typeof id !== "string" || at <= 0 || named.slice(at + 2).trim() === "") throw usageError("human edge-test");
-  const testFile = named.slice(0, at).trim();
-  const testName = named.slice(at + 2).trim();
-  const { root, path } = runLedgerPath("no run here, so there is no edge gap to name a test for");
-  const ledger = readLedger(path);
-  const gaps = Array.isArray(ledger.tests?.edgeGaps) ? ledger.tests.edgeGaps : [];
-  const gap = gaps.find((each) => each.id === id);
-  if (gap === undefined) throw new Refusal(`no edge gap ${id} in this run (it has ${gaps.map((each) => each.id).join(", ") || "none"}). Nothing was recorded`);
-  const state = edgeGapStates(edgeGapFacts(root, ledger)).find((each) => each.id === id);
-  if (state?.built) throw new Refusal(`edge gap ${id} is already built${state.by ? ` (${state.by})` : ""}. Nothing was recorded`);
-  const refuse = (why) => new Refusal(`${testFile}::${testName} cannot stand for ${id} (${gap.text}): ${why}. Nothing was recorded`);
-  const text = fileAtCommit(root, "HEAD", testFile);
-  if (text !== null && textOrNull(join(root, testFile)) !== text) throw refuse(`${testFile} differs from HEAD in the tree; commit it first, so pb runs the test the repo holds`);
-  const config = readTestConfig(root, ledger.configHash);
-  const problem = existingTestProblem({ testFile, testName, text });
-  if (problem !== null) throw refuse(problem);
-  const runner = runnerIdOfTestFile(config, testFile);
-  if (runner === null) throw refuse(`no runner in test-config.json takes ${testFile}`);
-  const row = { test_id: `${id}-existing`, runner_id: runner, test_file: testFile, test_function: testName };
-  let plan;
-  try {
-    plan = testPlan(config, row);
-  } catch (e) {
-    if (e instanceof TestRunRefused) throw refuse(e.message);
-    throw e;
-  }
-  const ran = await suiteRecord([plan], root, ledger.stage);
-  const none = ranNoTest(plan, ran.runs[0], row);
-  if (!ran.passed || none !== null) throw refuse(`it does not pass when pb runs it: ${none ?? failedRunsText(ran.runs, [row])}`);
-  // It passes at once, so it stands only once pb's proof takes it, as any test that passes at once.
-  const proof = await provedToFail({ root, ledger, path }, { plan });
-  if (proof.why !== undefined) throw refuse(proof.why);
-  const existingTest = { test_file: testFile, test_function: testName, runner_id: runner, head: headOf(root), at: new Date().toISOString(), ...takenByProof({ root, ledger }, `${testFile}::${testName}`, proof) };
-  updateLedger(path, (current) => ({ ...current, tests: { ...current.tests, edgeGaps: (current.tests?.edgeGaps ?? []).map((each) => (each.id === id ? { ...each, existingTest } : each)) } }));
-  return { ok: true, gap: id, built: true, by: `${EXISTING_TEST_BY}: ${testFile}::${testName}` };
 }
 
 // The behaviour a step's return names in new_behaviour, kept as edge gaps for the build. Returns how many it named.
@@ -3543,7 +3492,7 @@ function edgeGapFacts(root, ledger) {
       return null;
     }
   };
-  return { tests: ledger.tests, rows: edgeGapRows(root, ledger), textOnly };
+  return { tests: ledger.tests, rows: edgeGapRows(root, ledger), textOnly, docs: inRepoDocs(root) };
 }
 
 // Each edge gap with whether it is built, for pb status; none on a run with no gaps.
@@ -7844,7 +7793,7 @@ export const VERBS = {
   rollback,
   snapshot,
   "unit open": unitOpen, "unit fix": unitFix, "unit status": unitStatus, "unit rebase": unitRebase, "unit park": unitPark, "unit switch": unitSwitch, "human parked": humanParked, "human watch": humanWatch, "human pause": humanPause, "human resume": humanResume, "git doctor": gitDoctor, "pr lint": prLint,
-  "run open": runOpen, "run retask": runRetask, "run end": runEnd, "pr refresh": prRefresh, "gate eval": gateEval, "human approve": humanApprove, "human abandon": humanAbandon, "human reopen": humanReopen, "human cut-test": humanCutTest, "human adopt": humanAdopt, "human approve-config": humanApproveConfig, "human accept": humanAccept, "human answer": humanAnswer, "human config": humanConfig, "human leak": humanLeak, "human task": humanTask, "human allow-folder": humanAllowFolder, "human take-base": humanTakeBase, "human edge-test": humanEdgeTest, test: runTests, checkpoint,
+  "run open": runOpen, "run retask": runRetask, "run end": runEnd, "pr refresh": prRefresh, "gate eval": gateEval, "human approve": humanApprove, "human abandon": humanAbandon, "human reopen": humanReopen, "human cut-test": humanCutTest, "human adopt": humanAdopt, "human approve-config": humanApproveConfig, "human accept": humanAccept, "human answer": humanAnswer, "human config": humanConfig, "human leak": humanLeak, "human task": humanTask, "human allow-folder": humanAllowFolder, "human take-base": humanTakeBase, test: runTests, checkpoint,
   "plan next": planNext, "plan new": planNew, "plan list": planList, "plan slices": planSlices, "question settle": questionSettle, "question add": questionAdd, "config propose": configPropose, checks, "final-check": finalCheck, "guidance record": guidanceRecord, "stage finish": stageFinish, "stage stop": stageStop, "stage back": stageBack, "tdd state": tddState, "tdd carry": tddCarry, "tdd recheck": tddRecheck, "tdd skip": tddSkip, "refactor state": refactorState, "spike state": spikeState, "spike write": spikeWrite, "spike setup": spikeSetup, "stage fail": stageFail, "stage release": stageRelease, "stage report": stageReport, "artifact check": artifactCheck, status, "task end": taskEnd, publish,
 };
 
