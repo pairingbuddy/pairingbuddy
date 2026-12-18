@@ -72,7 +72,11 @@ test("claude-md-skill-count-matches", () => {
 });
 
 test("claude-md-schema-count-matches", () => {
-  assert.fail("not implemented: CLAUDE.md schema count equals contracts/schemas/*.schema.json files, read from the repo");
+  const claudeMd = readFileSync(ROOT + "CLAUDE.md", "utf8");
+  const stated = Number(claudeMd.match(/schemas\/\s+# JSON schemas for state \((\d+) total/)?.[1]);
+  const files = readdirSync(ROOT + "contracts/schemas").filter((f) => f.endsWith(".schema.json")).length;
+
+  assert.equal(stated, files, `CLAUDE.md says ${stated} schemas, contracts/schemas has ${files} *.schema.json files`);
 });
 
 test("claude-md-structure-paths-exist", () => {
