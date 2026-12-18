@@ -643,8 +643,23 @@ test("edge 9 running session announces working and asking with question id", asy
   assert.ok(announcesAsking, "a hook that uses the control session module announces state asking together with a question id when the session waits for the human");
 });
 
-test("edge 10 session reads control inbox and feeds delivered answer into itself", () => {
-  assert.fail("not implemented: a session reads its control inbox with readInbox and feeds a delivered answer or new task into itself");
+test("edge 10 session reads control inbox and feeds delivered answer into itself", async () => {
+  const { readFileSync, readdirSync } = await import("node:fs");
+  const { join, dirname } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+  const hookSources = readdirSync(join(root, "hooks"))
+    .filter((name) => name.endsWith(".mjs"))
+    .map((name) => readFileSync(join(root, "hooks", name), "utf8"))
+    .filter((source) => source.includes("control-session.mjs"));
+  const readsInbox = (source) => /\breadInbox\s*\(/.test(source) && /session_id/.test(source);
+  const feedsIntoSession = (source) => /additionalContext|systemMessage|\breason\s*:/.test(source);
+
+  const readers = hookSources.filter(readsInbox);
+  const feeders = readers.filter(feedsIntoSession);
+
+  assert.ok(readers.length > 0, "a hook that uses the control session module reads its own session's control inbox with readInbox");
+  assert.ok(feeders.length > 0, "a hook that reads the control inbox feeds what it read into the session as context, so a delivered answer or task reaches the session");
 });
 
 test("edge 11 task sent to a done session is picked up and started", () => {
