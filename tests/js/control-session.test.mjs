@@ -111,8 +111,18 @@ test("view puts needs you rows first", async () => {
   );
 });
 
-test("view cuts a long goal with an ellipsis", () => {
-  assert.fail(NOT_IMPLEMENTED);
+test("view cuts a long goal with an ellipsis", async () => {
+  const { announce, view } = await import("../../shared-node/control-session.mjs");
+  const now = "2026-12-18T10:00:00.000Z";
+  const longGoal = `Task 141: ${"gather every question from every running session ".repeat(20)}`;
+  const records = [announce({ session_id: "s1", goal: longGoal, state: "working", now })];
+
+  const row = view({ records, now }).rows[0];
+
+  assert.ok(row.goal.length < longGoal.length, "a long goal is cut shorter than the original");
+  assert.ok(row.goal.length <= 200, "the cut goal stays within one bounded line");
+  assert.ok(row.goal.endsWith("…"), "the cut goal ends with an ellipsis");
+  assert.ok(longGoal.startsWith(row.goal.slice(0, -1)), "the cut goal keeps the start of the original");
 });
 
 test("view says no session is running when there are none", () => {
