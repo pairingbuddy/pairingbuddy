@@ -174,8 +174,18 @@ test("route new task to a done session records it as sent", async () => {
   );
 });
 
-test("route refuses new task to a working session", () => {
-  assert.fail(NOT_IMPLEMENTED);
+test("route refuses new task to a working session", async () => {
+  const { announce, route } = await import("../../shared-node/control-session.mjs");
+  const now = "2026-12-18T10:00:00.000Z";
+  const records = [
+    announce({ session_id: "s1", goal: "Task 141", state: "working", now }),
+    announce({ session_id: "s2", goal: "Task 142", state: "done", now }),
+  ];
+
+  const result = route({ records, now, task: { session_id: "s1", text: "Start Task 150: add the inbox" } });
+
+  assert.deepEqual(result.deliveries, [], "nothing is delivered to a session that is still working");
+  assert.match(result.refused, /still working/i, "the refusal says plainly that the session is still working");
 });
 
 test("route refuses answer to an unknown question", () => {
