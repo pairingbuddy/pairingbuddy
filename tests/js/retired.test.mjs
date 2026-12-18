@@ -522,9 +522,19 @@ test("real tree has no retired patterns and no tracker terms", async () => {
     "ask-user-question": 16,
   };
   const counts = {};
-  for (const { rule } of findings) counts[rule] = (counts[rule] ?? 0) + 1;
+  const paths = {};
+  for (const { rule, path } of findings) {
+    counts[rule] = (counts[rule] ?? 0) + 1;
+    (paths[rule] ??= []).push(path);
+  }
+  // Each mismatch names its files, so an extra reference is found at once.
   const mismatches = [...new Set([...Object.keys(counts), ...Object.keys(allowedCounts)])]
-    .map((rule) => ({ rule, count: counts[rule] ?? 0, allowed: allowedCounts[rule] ?? 0 }))
+    .map((rule) => ({
+      rule,
+      count: counts[rule] ?? 0,
+      allowed: allowedCounts[rule] ?? 0,
+      files: (paths[rule] ?? []).sort(),
+    }))
     .filter(({ count, allowed }) => count !== allowed);
 
   assert.deepEqual(
