@@ -2,9 +2,37 @@
 // and is skipped only on the human's explicit "go plan and then execute" answer. Pure gate decision and stage graph rules.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { baseLedger } from "./ledger-fixture.mjs";
+import { askReason, fileHash } from "../../shared-node/gates.mjs";
+import { loadStages } from "../../shared-node/stages.mjs";
+
+const contract = loadStages(fileURLToPath(new URL("../..", import.meta.url)));
+const PLAN_DONE_GATE = { name: "G:plan-done", class: "continue" };
+
+function autoRoot() {
+  const root = mkdtempSync(join(tmpdir(), "plan-done-gate-"));
+  mkdirSync(join(root, ".pairingbuddy", "run", "task"), { recursive: true });
+  writeFileSync(join(root, ".pairingbuddy", "test-config.json"), "{}\n");
+  return root;
+}
+
+const autoLedger = (root) => ({
+  ...baseLedger(),
+  taskType: "bug_fix",
+  configHash: fileHash(join(root, ".pairingbuddy", "test-config.json")),
+  policy: { mode: "auto", source: "constant" },
+});
 
 test("plan-done-asks-in-auto-mode", () => {
-  assert.fail("not implemented: in auto mode the G:plan-done decision is ask the human, not auto-approve");
+  const root = autoRoot();
+
+  const reason = askReason(contract, autoLedger(root), PLAN_DONE_GATE, root);
+
+  assert.equal(typeof reason, "string", "G:plan-done must give a reason to ask the human in auto mode, not pass with null");
 });
 
 test("plan-done-parks-run", () => {
