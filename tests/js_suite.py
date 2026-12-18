@@ -390,12 +390,10 @@ JS_TEST_FILES = [
     "tests/js/s9-smoke-design-fixed.test.mjs",
     "tests/js/skipped-steps-shown-as-skipped.test.mjs",
     "tests/js/smoke-publish-gate.test.mjs",
-<<<<<<< HEAD
     "tests/js/design-exploration-stages.test.mjs",
     "tests/js/design-stage-contract.test.mjs",
     "tests/js/design-ux-agents.test.mjs",
     "tests/js/designing-ux-opening-questions.test.mjs",
-=======
     "tests/js/suite-shrink.test.mjs",
     "tests/js/suite-shrink-cli.test.mjs",
     "tests/js/green-before-merge.test.mjs",
@@ -409,7 +407,6 @@ JS_TEST_FILES = [
     "tests/js/edge-behaviour-cli.test.mjs",
     "tests/js/code-tdd-edge-gaps.test.mjs",
     "tests/js/edge-gaps-unbuilt.test.mjs",
->>>>>>> origin/feature/deterministic-workflows
 ]
 
 
