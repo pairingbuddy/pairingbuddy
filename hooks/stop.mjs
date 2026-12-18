@@ -117,11 +117,29 @@ async function announceDone(payload) {
   }
 }
 
+// A task the control session routed to this done session continues the turn with its text, and the session announces working.
+async function continueWithRoutedTask(payload) {
+  try {
+    const { announce, writeRecord, readInbox } = await import("../shared-node/control-session.mjs");
+    const { homedir } = await import("node:os");
+    const controlDir = join(homedir(), ".pairingbuddy", "control");
+    const tasks = readInbox({ inboxDir: join(controlDir, "inbox"), session_id: String(payload.session_id) }).filter((entry) => typeof entry.task === "string");
+    if (tasks.length === 0) return false;
+    const record = announce({ session_id: String(payload.session_id), goal: String(payload.cwd ?? ""), state: "working", now: new Date().toISOString() });
+    writeRecord({ dir: join(controlDir, "records"), record });
+    process.stdout.write(JSON.stringify({ decision: "block", reason: tasks.map((entry) => entry.task).join("\n") }));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function tellNextAction() {
   const payload = JSON.parse(readFileSync(0, "utf8"));
   // pb's own work still running in the background starts the next turn when it ends: the turn ends as a wait, not as done.
   const { pbWorkInFlight } = await import("../shared-node/background-wait.mjs");
   if (pbWorkInFlight(payload.background_tasks).length > 0) return;
+  if (await continueWithRoutedTask(payload)) return;
   await announceDone(payload);
   const cwd = typeof payload.cwd === "string" && isAbsolute(payload.cwd) ? payload.cwd : process.cwd();
   const { findSessionHome, findSessionRoot } = await import("../shared-node/run-root.mjs");
