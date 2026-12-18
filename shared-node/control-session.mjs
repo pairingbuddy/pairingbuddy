@@ -8,5 +8,5 @@ export function announce({ session_id, goal, state, question, question_id, now }
   if (state === "done") {
     return { ...record, needs_you: true };
   }
-  return record;
+  return { ...record, needs_you: false };
 }
