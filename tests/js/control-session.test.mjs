@@ -92,8 +92,23 @@ test("view has one row per session", async () => {
   assert.equal(second.needs_you, true, "the second row shows needs-you");
 });
 
-test("view puts needs you rows first", () => {
-  assert.fail(NOT_IMPLEMENTED);
+test("view puts needs you rows first", async () => {
+  const { announce, view } = await import("../../shared-node/control-session.mjs");
+  const now = "2026-12-18T10:00:00.000Z";
+  const records = [
+    announce({ session_id: "s1", goal: "Task 141", state: "working", now }),
+    announce({ session_id: "s2", goal: "Task 142", state: "done", now }),
+    announce({ session_id: "s3", goal: "Task 143", state: "working", now }),
+    announce({ session_id: "s4", goal: "Task 144", state: "asking", question: "Which one?", question_id: "q1", now }),
+  ];
+
+  const rows = view({ records, now }).rows;
+
+  assert.deepEqual(
+    rows.map((row) => row.session_id),
+    ["s2", "s4", "s1", "s3"],
+    "needs-you rows come first, and each group keeps its original order",
+  );
 });
 
 test("view cuts a long goal with an ellipsis", () => {
