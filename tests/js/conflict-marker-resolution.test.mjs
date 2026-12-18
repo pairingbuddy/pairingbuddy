@@ -18,7 +18,6 @@ test("changelog-has-no-conflict-markers", () => {
 
   assert.deepEqual(markers, [], "CHANGELOG.md still has conflict marker lines");
 });
-test("sequencing-tasks-test-has-no-conflict-markers", placeholder);
 
 // both-sides-kept
 test("changelog-keeps-both-sides", placeholder);
