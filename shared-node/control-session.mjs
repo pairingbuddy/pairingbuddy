@@ -11,7 +11,18 @@ export function announce({ session_id, goal, state, question, question_id, now }
   return { ...record, needs_you: false };
 }
 
+const GOAL_LIMIT = 120;
+
+function boundGoal(goal) {
+  return goal.length > GOAL_LIMIT ? `${goal.slice(0, GOAL_LIMIT - 1)}…` : goal;
+}
+
 export function view({ records }) {
-  const rows = records.map(({ session_id, goal, state, needs_you }) => ({ session_id, goal, state, needs_you }));
+  const rows = records.map(({ session_id, goal, state, needs_you }) => ({
+    session_id,
+    goal: boundGoal(goal),
+    state,
+    needs_you,
+  }));
   return { rows: rows.sort((a, b) => Number(b.needs_you) - Number(a.needs_you)) };
 }
