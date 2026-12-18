@@ -3,8 +3,36 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-test("checked-tasks-byte-identical", () => {
-  assert.fail("not implemented: merging a re-planned task list leaves every checked task block byte-identical, including its description, criteria and files lines");
+test("checked-tasks-byte-identical", async () => {
+  const { mergeReplan } = await import("../../shared-node/replan.mjs");
+  const checkedOne = [
+    "- [x] **Task 1: Finished work**",
+    "  Done  already,   with odd   spacing.",
+    "  Acceptance: it works\t",
+    "  Files: a.mjs",
+  ].join("\n");
+  const checkedTwo = ["- [X] **Task 2: Also finished**", "  Files: b.mjs"].join("\n");
+  const plan = ["# Plan", "", "## Unit A", "", checkedOne, "", checkedTwo, "", "- [ ] **Task 3: Open work**", "  Files: c.mjs", ""].join("\n");
+  const replanned = [
+    "# Plan",
+    "",
+    "## Unit A",
+    "",
+    "- [x] **Task 1: Finished work**",
+    "  Done already.",
+    "  Files: a.mjs",
+    "",
+    checkedTwo,
+    "",
+    "- [ ] **Task 3: Reworked open work**",
+    "  Files: c.mjs, d.mjs",
+    "",
+  ].join("\n");
+
+  const merged = mergeReplan(plan, replanned);
+
+  assert.ok(merged.plan.includes(checkedOne), "the first checked task block is byte-identical, description, criteria and files lines included");
+  assert.ok(merged.plan.includes(checkedTwo), "the second checked task block is byte-identical");
 });
 
 test("unchecked-tasks-replaced", () => {
