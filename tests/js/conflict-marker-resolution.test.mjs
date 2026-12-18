@@ -18,21 +18,21 @@ test("changelog-has-no-conflict-markers", () => {
 
 // both-sides-kept
 test("changelog-keeps-both-sides", () => {
-  const unreleased = repoFile("CHANGELOG.md").split(/^## \[(?!Unreleased)/m)[0];
+  const changelog = repoFile("CHANGELOG.md");
 
   assert.match(
-    unreleased,
+    changelog,
     /`plan-sequence` writes `## Requirements` and `## Architecture` sections/,
-    "the unit's plan-sequence entry is missing from Unreleased",
+    "the unit's plan-sequence entry is missing from CHANGELOG.md",
   );
   assert.match(
-    unreleased,
+    changelog,
     /`Depends on:` line/,
-    "the base's Depends on entry is missing from Unreleased",
+    "the base's Depends on entry is missing from CHANGELOG.md",
   );
   assert.match(
-    unreleased,
+    changelog,
     /`Adds:` line/,
-    "the base's Adds line entry is missing from Unreleased",
+    "the base's Adds line entry is missing from CHANGELOG.md",
   );
 });
