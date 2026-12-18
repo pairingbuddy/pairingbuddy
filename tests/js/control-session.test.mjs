@@ -3,6 +3,18 @@
 // session that died as dead. Placeholders: each test fails until the behaviour is built.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { mkdtempSync as makeTempDir, writeFileSync as writeStandIn, chmodSync as makeExecutable } from "node:fs";
+import { tmpdir as systemTmp } from "node:os";
+import { join as joinPath, delimiter as pathDelimiter } from "node:path";
+
+// Routing wakes a session with `claude --resume`: a stand-in claude first on PATH records the call, so no test starts a real one.
+function standInClaude(env) {
+  const bin = makeTempDir(joinPath(systemTmp(), "control-session-bin-"));
+  const wakeLog = joinPath(bin, "wake.log");
+  writeStandIn(joinPath(bin, "claude"), `#!/bin/sh\necho "$@" >> "${wakeLog}"\n`);
+  makeExecutable(joinPath(bin, "claude"), 0o755);
+  return { bin, wakeLog, env: { ...env, PATH: `${bin}${pathDelimiter}${env.PATH ?? process.env.PATH}` } };
+}
 
 test("announce record has goal and state", async () => {
   const { announce } = await import("../../shared-node/control-session.mjs");
@@ -512,7 +524,7 @@ test("hooks and cli call announce view and route", async () => {
   const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
   const home = mkdtempSync(join(tmpdir(), "control-session-home-"));
   const cwd = mkdtempSync(join(tmpdir(), "control-session-cwd-"));
-  const env = { ...process.env, HOME: home, PAIRINGBUDDY_SOLO: "", PAIRINGBUDDY_GATE_POLICY: "", CLAUDE_CODE_ENTRYPOINT: "" };
+  const { bin, env } = standInClaude({ ...process.env, HOME: home, PAIRINGBUDDY_SOLO: "", PAIRINGBUDDY_GATE_POLICY: "", CLAUDE_CODE_ENTRYPOINT: "" });
   const recordsDir = join(home, ".pairingbuddy", "control", "records");
   const runNode = (args, input) => spawnSync("node", args, { cwd, env, input, encoding: "utf8" });
   const permission = JSON.stringify({ session_id: "s1", cwd, hook_event_name: "Notification", notification_type: "permission_prompt", message: "Claude needs your permission to use Bash" });
@@ -533,6 +545,7 @@ test("hooks and cli call announce view and route", async () => {
   } finally {
     rmSync(home, { recursive: true, force: true });
     rmSync(cwd, { recursive: true, force: true });
+    rmSync(bin, { recursive: true, force: true });
   }
 });
 
@@ -765,7 +778,7 @@ test("edge 13 answer and new task start in two sessions from one control session
   const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
   const home = mkdtempSync(join(tmpdir(), "control-session-home-"));
   const cwd = mkdtempSync(join(tmpdir(), "control-session-cwd-"));
-  const env = { ...process.env, HOME: home, PAIRINGBUDDY_SOLO: "", PAIRINGBUDDY_GATE_POLICY: "", CLAUDE_CODE_ENTRYPOINT: "" };
+  const { bin, env } = standInClaude({ ...process.env, HOME: home, PAIRINGBUDDY_SOLO: "", PAIRINGBUDDY_GATE_POLICY: "", CLAUDE_CODE_ENTRYPOINT: "" });
   const now = new Date().toISOString();
   const runNode = (args, input) => spawnSync("node", args, { cwd, env, input, encoding: "utf8" });
 
@@ -793,6 +806,7 @@ test("edge 13 answer and new task start in two sessions from one control session
   } finally {
     rmSync(home, { recursive: true, force: true });
     rmSync(cwd, { recursive: true, force: true });
+    rmSync(bin, { recursive: true, force: true });
   }
 });
 
@@ -1038,9 +1052,9 @@ test("edge 20 controlRoute persists sent list and controlView shows sent and rec
   const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
   const home = mkdtempSync(join(tmpdir(), "control-session-home-"));
   const cwd = mkdtempSync(join(tmpdir(), "control-session-cwd-"));
-  const env = { ...process.env, HOME: home, PAIRINGBUDDY_SOLO: "", PAIRINGBUDDY_GATE_POLICY: "", CLAUDE_CODE_ENTRYPOINT: "" };
+  const { bin, env } = standInClaude({ ...process.env, HOME: home, PAIRINGBUDDY_SOLO: "", PAIRINGBUDDY_GATE_POLICY: "", CLAUDE_CODE_ENTRYPOINT: "" });
   const recordsDir = join(home, ".pairingbuddy", "control", "records");
-  const runPb = (args) => spawnSync("node", [join(root, "cli", "pb.mjs"), ...args], { cwd, env, encoding: "utf8" });
+  const runPb =(args) => spawnSync("node", [join(root, "cli", "pb.mjs"), ...args], { cwd, env, encoding: "utf8" });
   const sentRow = /"delivery"\s*:\s*"sent"/;
   const receivedRow = /"delivery"\s*:\s*"received"/;
 
@@ -1059,6 +1073,7 @@ test("edge 20 controlRoute persists sent list and controlView shows sent and rec
   } finally {
     rmSync(home, { recursive: true, force: true });
     rmSync(cwd, { recursive: true, force: true });
+    rmSync(bin, { recursive: true, force: true });
   }
 });
 
@@ -1183,7 +1198,7 @@ test("edge 13 gap two sessions get the answer and the new task from one control 
   const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
   const home = mkdtempSync(join(tmpdir(), "control-session-home-"));
   const cwd = mkdtempSync(join(tmpdir(), "control-session-cwd-"));
-  const env = { ...process.env, HOME: home, PAIRINGBUDDY_SOLO: "", PAIRINGBUDDY_GATE_POLICY: "", CLAUDE_CODE_ENTRYPOINT: "" };
+  const { bin, env } = standInClaude({ ...process.env, HOME: home, PAIRINGBUDDY_SOLO: "", PAIRINGBUDDY_GATE_POLICY: "", CLAUDE_CODE_ENTRYPOINT: "" });
   const recordsDir = join(home, ".pairingbuddy", "control", "records");
   const now = new Date().toISOString();
   const run = (script, args, input) => spawnSync("node", [join(root, ...script), ...args], { cwd, env, input, encoding: "utf8" });
@@ -1216,6 +1231,7 @@ test("edge 13 gap two sessions get the answer and the new task from one control 
   } finally {
     rmSync(home, { recursive: true, force: true });
     rmSync(cwd, { recursive: true, force: true });
+    rmSync(bin, { recursive: true, force: true });
   }
 });
 
