@@ -132,6 +132,8 @@ export const USAGE = {
   "git doctor": "pb git doctor",
   "human watch": "pb human watch --session <session id> [--plugin-dir <dir>] [--hours <n>]",
   "human pause": "pb human pause",
+  "human control-view": "pb human control-view",
+  "human control-route": "pb human control-route answer <question id> <text> | pb human control-route task <session id> <text>",
   "human resume": "pb human resume",
   "pr lint": "pb pr lint",
   "run open": `pb run open --kind ${RUN_OPEN_KINDS.join("|")} | pb run open --kind code [--plan <plan.md>]`,
@@ -205,6 +207,8 @@ export const EFFECTS = {
   "human cut-test": "Takes the named tests off the code run's list, evidence and all; each cut keeps its reason and evidence and becomes a final check a person still runs, listed in the report.",
   "human take-base": "Merges the open unit's moved base in now; a merge rewrites no recorded commit. Conflicts stay marked and recorded for the Mend. Refused while a stage runs or on a dirty tree.",
   "human adopt": "Makes this session the open run's owner; nothing else changes. --force takes it from an owner seen recently.",
+  "human control-view": "Shows one row per running session from the records the sessions announce: goal, state, and whether it needs you; a session that stopped announcing shows as dead.",
+  "human control-route": "Routes your answer to the session that asked, or a new task to a session that is done, through that session's inbox; a dead, unknown or busy session is refused.",
   "human pause": "The running stage finishes, then no new stage starts until pb human resume. Nothing is cleared or undone: the run stays as it is.",
 };
 
@@ -7429,10 +7433,35 @@ function keptTypeOf(root, attempt, task) {
 export const VERBS = {
   rollback,
   snapshot,
-  "unit open": unitOpen, "unit fix": unitFix, "unit status": unitStatus, "unit rebase": unitRebase, "unit park": unitPark, "unit switch": unitSwitch, "human parked": humanParked, "human watch": humanWatch, "human pause": humanPause, "human resume": humanResume, "git doctor": gitDoctor, "pr lint": prLint,
+  "unit open": unitOpen, "unit fix": unitFix, "unit status": unitStatus, "unit rebase": unitRebase, "unit park": unitPark, "unit switch": unitSwitch, "human parked": humanParked, "human watch": humanWatch, "human pause": humanPause, "human control-view": controlView, "human control-route": controlRoute, "human resume": humanResume, "git doctor": gitDoctor, "pr lint": prLint,
   "run open": runOpen, "run retask": runRetask, "run end": runEnd, "pr refresh": prRefresh, "gate eval": gateEval, "human approve": humanApprove, "human abandon": humanAbandon, "human reopen": humanReopen, "human cut-test": humanCutTest, "human adopt": humanAdopt, "human approve-config": humanApproveConfig, "human accept": humanAccept, "human answer": humanAnswer, "human config": humanConfig, "human leak": humanLeak, "human task": humanTask, "human allow-folder": humanAllowFolder, "human take-base": humanTakeBase, test: runTests, checkpoint,
   "plan next": planNext, "plan new": planNew, "plan list": planList, "plan slices": planSlices, "question settle": questionSettle, "question add": questionAdd, "config propose": configPropose, checks, "final-check": finalCheck, "guidance record": guidanceRecord, "stage finish": stageFinish, "stage stop": stageStop, "stage back": stageBack, "tdd state": tddState, "tdd carry": tddCarry, "tdd recheck": tddRecheck, "tdd skip": tddSkip, "refactor state": refactorState, "spike state": spikeState, "spike write": spikeWrite, "spike setup": spikeSetup, "stage fail": stageFail, "stage release": stageRelease, "stage report": stageReport, "artifact check": artifactCheck, status, "task end": taskEnd, publish,
 };
+
+const CONTROL_DIR = join(homedir(), ".pairingbuddy", "control");
+
+async function controlRecords() {
+  const { readRecords } = await import("../shared-node/control-session.mjs");
+  const dir = join(CONTROL_DIR, "records");
+  return existsSync(dir) ? readRecords({ dir }) : [];
+}
+
+async function controlView(args) {
+  if (args.length > 0) throw usageError("human control-view");
+  const { view } = await import("../shared-node/control-session.mjs");
+  return view({ records: await controlRecords(), now: new Date().toISOString() });
+}
+
+async function controlRoute(args) {
+  const [kind, id, ...words] = args;
+  if (!["answer", "task"].includes(kind) || id === undefined || words.length === 0) throw usageError("human control-route");
+  const { deliver, route } = await import("../shared-node/control-session.mjs");
+  const text = words.join(" ");
+  const target = kind === "answer" ? { answer: { question_id: id, text } } : { task: { session_id: id, text } };
+  const routed = route({ records: await controlRecords(), now: new Date().toISOString(), ...target });
+  deliver({ inboxDir: join(CONTROL_DIR, "inbox"), deliveries: routed.deliveries });
+  return routed;
+}
 
 // pb human pause: the human's clean stop. The running stage finishes; then no new stage starts, pb status --action says the
 // run is paused, the Stop hook lets the turn end, the gate refuses a stage start, and pb human watch ends with "paused".
