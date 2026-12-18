@@ -339,23 +339,47 @@ test("answer given in the pane cannot be answered twice from control", async () 
   assert.match(second.refused, /no session is waiting on that question/i, "the refusal says plainly that no session is waiting on that question");
 });
 
-test("edge NaN age is dead and routing keeps question id and refuses unknown session", async () => {
-  const { announce, route, view } = await import("../../shared-node/control-session.mjs");
+test("a record whose time cannot be read is shown as dead", async () => {
+  const { announce, view } = await import("../../shared-node/control-session.mjs");
   const now = "2026-12-18T10:00:00.000Z";
   const unreadable = [announce({ session_id: "s1", goal: "Task 141", state: "working", now: "not a time" })];
+
+  const row = view({ records: unreadable, now }).rows[0];
+
+  assert.equal(row.state, "dead", "a record whose time cannot be read is shown as dead, not working");
+});
+
+test("a sent answer keeps the id of the question it answered", async () => {
+  const { announce, route, view } = await import("../../shared-node/control-session.mjs");
+  const now = "2026-12-18T10:00:00.000Z";
+  const asking = [announce({ session_id: "s2", goal: "Task 142", state: "asking", question: "Which design?", question_id: "q1", now })];
+
+  const { sent } = route({ records: asking, now, answer: { question_id: "q1", text: "Use the file design" } });
+  const row = view({ records: asking, now, sent }).rows[0];
+
+  assert.equal(sent[0].question_id, "q1", "the sent answer keeps the id of the question it answered");
+  assert.equal(row.delivery, "sent", "the row asking that same question shows the answer as sent");
+});
+
+test("a later question of the same session is not shown as answered", async () => {
+  const { announce, route, view } = await import("../../shared-node/control-session.mjs");
+  const now = "2026-12-18T10:00:00.000Z";
   const asking = [announce({ session_id: "s2", goal: "Task 142", state: "asking", question: "Which design?", question_id: "q1", now })];
   const askingNext = [announce({ session_id: "s2", goal: "Task 142", state: "asking", question: "Which name?", question_id: "q2", now })];
-
-  const age = view({ records: unreadable, now }).rows[0];
   const { sent } = route({ records: asking, now, answer: { question_id: "q1", text: "Use the file design" } });
-  const sameQuestion = view({ records: asking, now, sent }).rows[0];
-  const nextQuestion = view({ records: askingNext, now, sent }).rows[0];
-  const unknown = route({ records: asking, now, task: { session_id: "s9", text: "Start Task 150: add the inbox" } });
 
-  assert.equal(age.state, "dead", "a record whose time cannot be read is shown as dead, not working");
-  assert.equal(sent[0].question_id, "q1", "the sent answer keeps the id of the question it answered");
-  assert.equal(sameQuestion.delivery, "sent", "the row asking that same question shows the answer as sent");
-  assert.equal(nextQuestion.delivery, undefined, "a later question of the same session is not shown as answered");
-  assert.deepEqual(unknown.deliveries, [], "nothing is delivered to a session that no record names");
-  assert.match(unknown.refused, /unknown/i, "the refusal says plainly that the session is unknown");
+  const row = view({ records: askingNext, now, sent }).rows[0];
+
+  assert.equal(row.delivery, undefined, "a later question of the same session is not shown as answered");
+});
+
+test("route refuses a task for a session no record names", async () => {
+  const { announce, route } = await import("../../shared-node/control-session.mjs");
+  const now = "2026-12-18T10:00:00.000Z";
+  const records = [announce({ session_id: "s2", goal: "Task 142", state: "asking", question: "Which design?", question_id: "q1", now })];
+
+  const result = route({ records, now, task: { session_id: "s9", text: "Start Task 150: add the inbox" } });
+
+  assert.deepEqual(result.deliveries, [], "nothing is delivered to a session that no record names");
+  assert.match(result.refused, /unknown/i, "the refusal says plainly that the session is unknown");
 });
