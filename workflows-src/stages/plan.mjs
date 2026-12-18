@@ -2,6 +2,7 @@ export const meta = { name: 'plan', description: 'Internal stage, started by the
 
 // pb-inline-module shared-node/keys.mjs
 // pb-inline-module shared-node/labels.mjs
+// pb-inline-module shared-node/replan.mjs
 
 const stage = 'plan';
 
@@ -11,13 +12,20 @@ const NODES = ['plan-architecture', 'decompose-tracer-bullets', 'sequence-tasks'
 const GATE = 'G:plan-done';
 const GO_ANSWER = 'go plan and then execute';
 
-for (const [index, role] of NODES.entries()) {
+// A re-plan reads the sections plus the unchecked tasks, runs from plan-architecture onward, and rewrites only unchecked tasks.
+const replan = args.replan ? replanInput(args.planText) : null;
+const roles = replan ? [...replanStages(), 'plan-check'] : NODES;
+let replanned = null;
+
+for (const [index, role] of roles.entries()) {
   phase(role);
   const pbKey = buildKey({ stage, role, item: null, round: index + 1, attempt: args.attempt });
   const label = buildLabel({ stage, phase: null, role, item: null, round: index + 1 });
-  await pbAgent(`Run the plan node ${role}. Return pb_key exactly as: ${pbKey}`, { agentType: `pairingbuddy:${role}`, label });
+  const input = replan ? ` Re-plan input: ${JSON.stringify(replan)}.` : '';
+  replanned = await pbAgent(`Run the plan node ${role}.${input} Return pb_key exactly as: ${pbKey}`, { agentType: `pairingbuddy:${role}`, label });
 }
 
 // The ledger records planGo only from the human's explicit answer at the gate, never from anything else.
 const planGo = args.answer === GO_ANSWER ? { source: 'human', answer: GO_ANSWER } : null;
-return { stage, gate: GATE, planGo };
+const merged = replan ? mergeReplan(args.planText, typeof replanned === 'string' ? replanned : args.planText) : null;
+return { stage, gate: GATE, planGo, ...(merged ? { plan: merged.plan, notes: merged.notes } : {}) };
