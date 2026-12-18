@@ -118,9 +118,22 @@ test("view cuts a long goal with an ellipsis", async () => {
   const row = view({ records, now }).rows[0];
 
   assert.ok(row.goal.length < longGoal.length, "a long goal is cut shorter than the original");
-  assert.ok(row.goal.length <= 200, "the cut goal stays within one bounded line");
+  assert.equal(row.goal.length, 120, "the cut goal is exactly the 120 character limit, ellipsis included");
   assert.ok(row.goal.endsWith("…"), "the cut goal ends with an ellipsis");
   assert.ok(longGoal.startsWith(row.goal.slice(0, -1)), "the cut goal keeps the start of the original");
+
+  const atLimit = "a".repeat(120);
+  const justOver = "a".repeat(121);
+  const limitRows = view({
+    records: [
+      announce({ session_id: "s1", goal: atLimit, state: "working", now }),
+      announce({ session_id: "s2", goal: justOver, state: "working", now }),
+    ],
+    now,
+  }).rows;
+  const goalsById = Object.fromEntries(limitRows.map((r) => [r.session_id, r.goal]));
+  assert.equal(goalsById.s1, atLimit, "a goal of exactly 120 characters stays uncut");
+  assert.equal(goalsById.s2, `${"a".repeat(119)}…`, "a goal of 121 characters is cut to 120 with an ellipsis");
 });
 
 test("view says no session is running when there are none", async () => {
