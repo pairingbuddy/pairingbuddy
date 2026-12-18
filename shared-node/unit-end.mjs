@@ -9,6 +9,7 @@ import { join } from "node:path";
 
 import { CONFLICT_TASKS, PARK, SUITE_MENDS, baselineBehind, conflictRoute, conflictTaskMayOpen, mendStep, mendsInRun, suiteMendMayOpen, takesBaseFirst } from "./auto-route.mjs";
 import { suiteGreen, suiteRed } from "./baseline.mjs";
+import { suiteAtHead } from "./full-suite.mjs";
 import { remainingFiles } from "./checkpoint.mjs";
 import { conflictPublishHold, publishVoidReason } from "./gates.mjs";
 import { declaredGenerators, isGeneratedOf } from "./generated-files.mjs";
@@ -73,12 +74,7 @@ export function publishTakeInOf(root, unit, now = Date.now()) {
 // Mend past the cap (publish-take-in.mjs), so a Mend never opens on a merge of a base that moved again since the last one.
 export const baseTakeInDue = (root, unit) => baseMoved(root, unit) && publishTakeInOf(root, unit).why !== "capped";
 
-// The newest full-suite result recorded at `head`: a task's at its end, the one after a base merge, then the publish run's
-// own. Null when none ran there.
-export function suiteAtHead(unit, runSuite, head) {
-  const suites = [...(unit?.tasks ?? []).map((task) => task.fullSuite), unit?.rebaseSuite, runSuite].filter((suite) => suite?.head === head);
-  return suites.at(-1) ?? null;
-}
+export { suiteAtHead } from "./full-suite.mjs";
 
 // A suite record's failing runs: a unit record keeps them (failing), a ledger's full run keeps every run (runs).
 export function failingOf(suite) {
