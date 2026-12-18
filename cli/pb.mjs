@@ -2,7 +2,7 @@
 // pb: deterministic workflow CLI. Verbs live in the VERBS table; later tasks add more.
 import { postableComment, postedLine } from "../shared-node/pr-comment.mjs";
 import { fullRunStanding, fullSuiteStage, lastTaskGreen, reusableFull } from "../shared-node/full-suite.mjs";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -7463,6 +7463,17 @@ function readControlSent() {
   }
 }
 
+// An idle or permission-blocked session runs no hook, so it would never read its inbox: resume it once, in the background.
+function wakeSession(session_id) {
+  try {
+    const child = spawn("claude", ["--resume", session_id, "-p", "A routed answer or task is waiting in your control inbox."], { detached: true, stdio: "ignore" });
+    child.on("error", () => {});
+    child.unref();
+  } catch {
+    // a session that cannot be woken still has its inbox entry
+  }
+}
+
 async function controlRoute(args) {
   const [kind, id, ...words] = args;
   if (!["answer", "task"].includes(kind) || id === undefined || words.length === 0) throw usageError("human control-route");
@@ -7471,6 +7482,7 @@ async function controlRoute(args) {
   const target = kind === "answer" ? { answer: { question_id: id, text } } : { task: { session_id: id, text } };
   const routed = route({ records: await controlRecords(), now: new Date().toISOString(), ...target });
   deliver({ inboxDir: join(CONTROL_DIR, "inbox"), deliveries: routed.deliveries });
+  for (const { session_id } of routed.deliveries) wakeSession(session_id);
   if (routed.sent?.length) {
     mkdirSync(CONTROL_DIR, { recursive: true });
     writeFileSync(CONTROL_SENT_FILE, JSON.stringify([...readControlSent(), ...routed.sent]));
