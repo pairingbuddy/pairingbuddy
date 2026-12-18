@@ -1276,6 +1276,46 @@ test("edge 25 stale rule covers working only and inbox claims skip bad lines and
   }
 });
 
-test("edge 26 routed answer or task wakes an idle or permission blocked session", () => {
-  assert.fail("not implemented: a task or answer routed from the control session wakes an idle done session and a session blocked on a permission prompt, without waiting for the next hook");
+test("edge 26 routed answer or task wakes an idle or permission blocked session", async () => {
+  const { announce, writeRecord, readInbox } = await import("../../shared-node/control-session.mjs");
+  const { mkdtempSync, rmSync, mkdirSync, writeFileSync, chmodSync, existsSync, readFileSync } = await import("node:fs");
+  const { spawnSync } = await import("node:child_process");
+  const { tmpdir } = await import("node:os");
+  const { join, dirname, delimiter } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+  const home = mkdtempSync(join(tmpdir(), "control-session-home-"));
+  const cwd = mkdtempSync(join(tmpdir(), "control-session-cwd-"));
+  const bin = mkdtempSync(join(tmpdir(), "control-session-bin-"));
+  const wakeLog = join(bin, "wake.log");
+  const env = { ...process.env, HOME: home, PATH: `${bin}${delimiter}${process.env.PATH}`, PAIRINGBUDDY_SOLO: "", PAIRINGBUDDY_GATE_POLICY: "", CLAUDE_CODE_ENTRYPOINT: "" };
+  const recordsDir = join(home, ".pairingbuddy", "control", "records");
+  const inboxDir = join(home, ".pairingbuddy", "control", "inbox");
+  const pb = (...args) => JSON.parse(spawnSync("node", [join(root, "cli", "pb.mjs"), "human", ...args], { cwd, env, encoding: "utf8" }).stdout);
+  const woken = () => (existsSync(wakeLog) ? readFileSync(wakeLog, "utf8") : "");
+
+  try {
+    // A stand-in claude: it only records how it was called, so no real session starts.
+    writeFileSync(join(bin, "claude"), `#!/bin/sh\necho "$@" >> "${wakeLog}"\n`);
+    chmodSync(join(bin, "claude"), 0o755);
+    mkdirSync(recordsDir, { recursive: true });
+    const now = new Date().toISOString();
+    writeRecord({ dir: recordsDir, record: announce({ session_id: "s1", goal: "Goal one", state: "asking", question: "Allow Bash?", question_id: "q1", now }) });
+    writeRecord({ dir: recordsDir, record: announce({ session_id: "s2", goal: "Goal two", state: "done", now }) });
+
+    const answered = pb("control-route", "answer", "q1", "yes");
+    const tasked = pb("control-route", "task", "s2", "Start Task 150");
+    const deadline = Date.now() + 1500;
+    while (Date.now() < deadline && !(/s1/.test(woken()) && /s2/.test(woken()))) await new Promise((resolve) => setTimeout(resolve, 50));
+
+    assert.equal(answered.deliveries.length, 1, "the answer is still delivered to the inbox of the session blocked on a permission prompt");
+    assert.equal(tasked.deliveries.length, 1, "the task is still delivered to the inbox of the idle done session");
+    assert.match(woken(), /--resume s1\b/, "routing an answer wakes the session that asked, without waiting for its next hook");
+    assert.match(woken(), /--resume s2\b/, "routing a task wakes the idle done session, without waiting for its next hook");
+    assert.equal(readInbox({ inboxDir, session_id: "s1" }).length, 1, "waking leaves the answer in the inbox for the woken session to take once");
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+    rmSync(cwd, { recursive: true, force: true });
+    rmSync(bin, { recursive: true, force: true });
+  }
 });
