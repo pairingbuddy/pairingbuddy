@@ -41,8 +41,25 @@ test("edge-2-plan-stage-reaches-plan-done-and-records-plan-go", async () => {
   assert.ok(stage.includes("go plan and then execute"), "planGo is recorded from the explicit 'go plan and then execute' answer");
 });
 
-test("edge-3-s7-smoke-entry-runs-tiny-plan-within-cap", () => {
-  throw new Error("not implemented: S7 has a runnable smoke entry with a tiny plan fixture that runs claude with --max-budget-usd 6, reads the ledger and cost, and asserts stage order, gate order, checked-task bytes and the cost cap");
+test("edge-3-s7-smoke-entry-runs-tiny-plan-within-cap", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const s7 = await import("../smoke/s7.mjs").catch(() => null);
+  const claudeRun = await import("../smoke/claude-run.mjs").catch(() => null);
+  assert.ok(s7 && claudeRun, "tests/smoke/s7.mjs and tests/smoke/claude-run.mjs load");
+  const entry = await readFile(new URL("../smoke/s7.mjs", import.meta.url), "utf8");
+  const plan = s7.SAMPLE_PLAN;
+
+  const cap = s7.parseOptions([]).budgetUsd;
+  const command = claudeRun.claudeCommand("/pairingbuddy:plan", cap);
+
+  assert.equal(command[command.indexOf("--max-budget-usd") + 1], "6", "the smoke entry runs claude with --max-budget-usd 6");
+  assert.match(plan, /^- \[x\] \*\*Task 1/m, "the tiny plan fixture has a checked task");
+  assert.match(plan, /^- \[ \] \*\*Task 2/m, "the tiny plan fixture has an unchecked task");
+  assert.ok(entry.includes("runClaude(") && entry.includes("readLedgerOrNull(repo)"), "the entry runs claude and reads the ledger it leaves");
+  for (const check of ["assertOrder(", "assertCheckedBytes(", "assertWithinCap("]) {
+    assert.ok(entry.includes(`${check}ledgerOfSnapshots`) || entry.includes(`${check}SAMPLE_PLAN`) || entry.includes(`${check}Number(budget.spent`), `the live run calls ${check}`);
+  }
+  assert.ok(entry.includes("budget.spent"), "the entry reads the run's cost");
 });
 
 test("edge-4-real-replan-flow-reads-sections-and-merges", () => {
