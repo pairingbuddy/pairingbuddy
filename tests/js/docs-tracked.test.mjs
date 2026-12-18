@@ -101,8 +101,36 @@ test("claude-md-structure-paths-exist", () => {
   assert.deepEqual(unlisted, [], `top-level source directories missing from CLAUDE.md Project Structure: ${unlisted.join(", ")}`);
 });
 
+// The text of every markdown heading in `text`, outside code fences.
+function headingTexts(text) {
+  let fenced = false;
+  const headings = [];
+  for (const line of text.split("\n")) {
+    if (line.startsWith("```")) fenced = !fenced;
+    else if (!fenced) {
+      const m = line.match(/^#{1,6}\s+(.+?)\s*$/);
+      if (m) headings.push(m[1]);
+    }
+  }
+  return headings;
+}
+
 test("architecture-has-required-sections", () => {
-  assert.fail("not implemented: ARCHITECTURE.md has a heading for stages, enforcement, run state, gates, the course checker and rollback, Git, and what stays bypassable");
+  const headings = headingTexts(readFileSync(ROOT + "ARCHITECTURE.md", "utf8"));
+  const required = {
+    stages: /\bstages?\b/i,
+    enforcement: /\benforcement\b/i,
+    "run state": /\brun state\b/i,
+    gates: /\bgates?\b/i,
+    "course checker": /\bcourse checker\b/i,
+    rollback: /\brollback\b/i,
+    git: /\bgit\b/i,
+    "what stays bypassable": /\bbypass(able)?\b/i,
+  };
+
+  const missing = Object.keys(required).filter((topic) => !headings.some((h) => required[topic].test(h)));
+
+  assert.deepEqual(missing, [], `ARCHITECTURE.md has no heading for: ${missing.join(", ")}`);
 });
 
 test("changelog-unreleased-has-docs-entry", () => {
