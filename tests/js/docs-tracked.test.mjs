@@ -154,6 +154,20 @@ test("changelog-unreleased-has-docs-entry", () => {
   assert.deepEqual(markers, [], `CHANGELOG.md has conflict markers:\n${markers.join("\n")}`);
 });
 
+// Every .md and .txt file under `dir` (relative to the repo root), as repo-relative paths.
+function docFilesUnder(dir) {
+  return readdirSync(ROOT + dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = `${dir}/${entry.name}`;
+    if (entry.isDirectory()) return docFilesUnder(path);
+    return /\.(md|txt)$/.test(entry.name) ? [path] : [];
+  });
+}
+
 test("design-and-spike-docs-have-no-plans-reference", () => {
-  assert.fail("not implemented: design and spike docs must not link to docs/plans/");
+  const files = ["docs/design", "docs/spikes"].flatMap(docFilesUnder);
+
+  const hits = files.flatMap((file) => scanPlansReferences(file, readFileSync(ROOT + file, "utf8")));
+
+  assert.ok(files.length > 0, "no design or spike docs found to scan");
+  assert.deepEqual(hits, [], `design and spike docs must not name docs/plans/:\n${hits.join("\n")}`);
 });
