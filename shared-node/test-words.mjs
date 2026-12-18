@@ -3,8 +3,9 @@
 // such a test "already passed". Pure; no node: imports.
 
 export const ALREADY_PASSED = "already passed";
-// Why, in one plain line, for the pages and the report.
-export const ALREADY_PASSED_WHY = "it passed before any new code, so no new code was needed";
+// Why, in one plain line, for the pages and the report. A test that passes at once counts only once pb proved it can fail
+// (shared-node/mutation-proof.mjs), so "already passed" means it passes and fails without its code.
+export const ALREADY_PASSED_WHY = "it passed at once, and pb saw it fail with the code it tests taken away, so no new code was needed";
 
 const SEP = " · ";
 

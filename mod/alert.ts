@@ -106,7 +106,8 @@ const runOfEvent = (event: Event) => ('ledger' in event ? runOf(event.ledger) : 
 function standing(event: Event): Seen {
   if (!('ledger' in event)) return { run: doneRun(event.done), stop: null, needsHuman: null, done: event.done }
   const { ledger } = event
-  return { run: runOf(ledger), stop: ledger.stop?.seq ?? null, needsHuman: ledger.needsHuman?.seq ?? null, done: null }
+  // An answered stop is no new event: nothing waits on the human (shared-node/needs-you.mjs stopStanding).
+  return { run: runOf(ledger), stop: ledger.stop && ledger.stopAnswered !== true ? (ledger.stop.seq ?? null) : null, needsHuman: ledger.needsHuman?.seq ?? null, done: null }
 }
 
 // An event is new when it stands now and the seen record is of another run or holds another seq for it.
@@ -148,7 +149,11 @@ async function clearStaleStatus($: EngineInterface, event: Event | null) {
   try {
     const setFor = (await $.state.get(STATUS_SET)).value
     if (!setFor) return
-    if (event && runOfEvent(event) === setFor && statusWords(event)) return
+    if (event && runOfEvent(event) === setFor && statusWords(event)) {
+      // The line set for the stop follows it once it is answered.
+      if ('ledger' in event && event.ledger.stopAnswered === true) quietly(() => setStatus($, event))
+      return
+    }
     await $.state.set(STATUS_SET, null)
     quietly(() => $.ui.status(undefined))
   } catch {

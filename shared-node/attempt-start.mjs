@@ -5,41 +5,32 @@
 //   no step listed) is put away, kept under the stage's next rollback ref (git diff HEAD <ref> shows it). The human's own
 //   changes from before the run (tree.at, recorded at pb run open) are never touched, even when they changed again since.
 // - The records: a test's RED, GREEN or covered record carries over only when it is done and its commit is still in the
-//   branch. Its selector and the human's answer about it stay; every other count or mark an attempt kept starts again.
+//   branch (a RED that committed nothing carries over on its GREEN's commit while HEAD declares the test, and a GREEN
+//   whose RED does not carry over goes with it: shared-node/cycle-route.mjs). Its selector and the human's answer about
+//   it stay; every other count or mark an attempt kept starts again.
 // Live cases it replaces: Task 115d2 (2026-12-05 to 12-07), where a refused GREEN's edits outlived pb stage fail, a test was
 // recorded covered (no commit) on them, and later attempts tripped over both.
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { branchOf } from "./checkpoint.mjs";
+import { branchOf, fileAtCommit } from "./checkpoint.mjs";
+import { carriedRecordOf } from "./cycle-route.mjs";
 import { declaredGenerators, isGeneratedOf } from "./generated-files.mjs";
 import { mendResolvedUncommitted } from "./unit-end.mjs";
 import { changedSince, dirtyOids, treeRecord } from "./leftovers.mjs";
 import { rollbackUncommitted } from "./rollback.mjs";
 import { unitGitCwd } from "./unit-git-cwd.mjs";
-
-const CYCLE_STEPS = ["red", "green", "covered"];
-// What a test's record keeps across attempts besides its committed steps: which test it is, and the human's answer.
-const KEPT_FIELDS = ["selector", "humanAsked"];
+import { isDefinedIn } from "./test-names.mjs";
 
 const inBranch = (root, sha) => spawnSync("git", ["merge-base", "--is-ancestor", sha, "HEAD"], { cwd: unitGitCwd(root), stdio: "ignore" }).status === 0;
 
-// Why a done cycle step does not carry over, or null when it does.
-function voidStep(root, step) {
-  if (typeof step.sha !== "string") return "it was recorded with no commit";
-  return inBranch(root, step.sha) ? null : `its commit ${step.sha.slice(0, 12)} is no longer in the branch`;
-}
-
-// One test's record as the next attempt gets it, or null when nothing of it carries over, with why a done step did not.
-function carriedRecord(root, entry) {
-  const done = CYCLE_STEPS.filter((step) => entry[step]?.done === true);
-  const why = done.map((step) => [step, voidStep(root, entry[step])]).filter(([, reason]) => reason !== null);
-  const steps = done.filter((step) => !why.some(([voided]) => voided === step));
-  const kept = KEPT_FIELDS.filter((field) => entry[field] !== undefined);
-  const record = steps.length === 0 && !kept.includes("humanAsked") ? null : Object.fromEntries([...kept, ...steps].map((field) => [field, entry[field]]));
-  return { record, dropped: why.map(([step]) => step), why: why.map(([step, reason]) => `its ${step === "covered" ? "covered" : step.toUpperCase()} record did not carry over to the attempt: ${reason}`).join("; ") };
-}
+// What the carry-over reads of the repo (shared-node/cycle-route.mjs carriedRecordOf): whether a commit is still in the
+// branch, and whether HEAD's test file declares the test.
+const repoFacts = (root) => ({
+  inBranch: (sha) => inBranch(root, sha),
+  testAtHead: ({ test_file: file, test_function: name }) => isDefinedIn(fileAtCommit(root, "HEAD", file) ?? "", name),
+});
 
 // The tests as the attempt starts: committed records carried over, and each dropped done record named in tests.healed, so a
 // test already written stands on its committed test at its next RED and the report says why it was built again.
@@ -47,8 +38,9 @@ function carriedTests(root, tests, { stage, attempt, seq }) {
   if (tests?.perTest === undefined) return tests;
   const perTest = {};
   const healed = [];
+  const facts = repoFacts(root);
   for (const [id, entry] of Object.entries(tests.perTest)) {
-    const { record, dropped, why } = carriedRecord(root, entry ?? {});
+    const { record, dropped, why } = carriedRecordOf(entry ?? {}, facts);
     if (record !== null) perTest[id] = record;
     if (dropped.length > 0) healed.push({ id, why, dropped, stage, attempt, seq });
   }

@@ -138,17 +138,24 @@ describe("what a step runs when pb cannot narrow", () => {
 describe("the lint a step runs", () => {
   const REPO = ["src/user.py", "tests/test_user.py", "README.md"];
 
-  test("each lint_changed_commands entry checks the files the step changed; the whole-repo lint_commands wait for the full suite", () => {
+  test("each lint_changed_commands entry checks the files the step changed; a whole-repo check it covers runs no second time", () => {
     const run = narrowPlans(config(config().runners, { lint_commands: ["ruff check ."], lint_changed_commands: ["ruff check", "ruff format --check"] }), { changed: ["src/user.py", "README.md"], touched: [], repoFiles: REPO });
 
     assert.deepEqual(run.plans.filter(({ runner }) => runner === "lint").map(({ argv }) => argv), [["ruff", "check", "src/user.py", "README.md"], ["ruff", "format", "--check", "src/user.py", "README.md"]]);
   });
 
-  test("with no lint_changed_commands a step runs no lint, and the record says when lint runs", () => {
-    const run = narrowPlans(config(config().runners, { lint_commands: ["ruff check ."] }), { changed: ["src/user.py"], touched: [], repoFiles: REPO });
+  // A fix that breaks the type check is never kept (a fix that broke a fixture's types was committed, and the next start
+  // stopped on it): every final check the step's change can affect runs before its commit, not only the tests.
+  test("a whole-repo check no lint_changed_commands entry covers (a type check) runs whole before the commit", () => {
+    const run = narrowPlans(config(config().runners, { lint_commands: ["npx tsc --noEmit", "ruff check ."], lint_changed_commands: ["ruff check"] }), { changed: ["src/user.py"], touched: [], repoFiles: REPO });
 
-    assert.equal(run.plans.some(({ runner }) => runner === "lint"), false);
-    assert.match(run.narrow.notes.join(" "), /lint_changed_commands/);
+    assert.deepEqual(run.plans.filter(({ runner }) => runner === "lint").map(({ argv }) => argv), [["ruff", "check", "src/user.py"], ["npx", "tsc", "--noEmit"]]);
+  });
+
+  test("with no lint_changed_commands a step runs every lint_commands check whole", () => {
+    const run = narrowPlans(config(config().runners, { lint_commands: ["npm run typecheck", "ruff check ."] }), { changed: ["src/user.py"], touched: [], repoFiles: REPO });
+
+    assert.deepEqual(run.plans.filter(({ runner }) => runner === "lint").map(({ argv }) => argv), [["npm", "run", "typecheck"], ["ruff", "check", "."]]);
   });
 
   test("a changed file that was deleted is not handed to lint", () => {

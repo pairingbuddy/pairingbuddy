@@ -2162,9 +2162,15 @@ function unfinishedRoute(relay) {
 }
 
 // A red suite's send-back (pb stage back): the stage the run goes back to, a stop pb already recorded (held), or the
-// stage's own stop: tests-red when pb refused the send-back, relay-unread when its reply said nothing of the suite.
+// stage's own stop: tests-red when pb refused the send-back, relay-unread when its reply said nothing of the suite. A check
+// red at the start that pb's own commit caused is mended before any of that (shared-node/check-red.mjs): reverted (the
+// stage runs its suite again), or handed to a fixer first with the check's error (fix-first: checks, why, output).
 function sendBackRoute(relay) {
   const printed = okDoc(relay);
+  if (printed?.ok === true && printed.stop === undefined && printed.route === 'reverted') return { route: 'reverted' };
+  if (printed?.ok === true && printed.stop === undefined && printed.route === 'fix-first' && Array.isArray(printed.checks) && printed.checks.length > 0) {
+    return { route: 'fix-first', checks: printed.checks, why: String(printed.why ?? ''), output: String(printed.output ?? '') };
+  }
   if (printed?.ok === true && printed.stop === undefined && typeof printed.to === 'string') return { route: 'sent-back', to: printed.to };
   if (printed?.ok === true && printed.stop !== undefined) return { route: 'held', reason: STEP_STOPS.stepFailed };
   return { route: 'stop', reason: unusableReplyStop(relay) === STEP_STOPS.relayUnread ? STEP_STOPS.relayUnread : STEP_STOPS.testsRed };
@@ -2767,6 +2773,8 @@ const CUT_ROUNDS = [3, 5, 6];
 const RESNAPSHOT_ROUND = 4;
 // The runner round that sends the run back, or stops it, when the suite was red before the first fix.
 const SUITE_RED_ROUND = 7;
+// The runner round of the suite and snapshot after pb mended its own commit that left a check red at the start.
+const MENDED_ROUND = 8;
 // The full suite runs before the snapshot and before any fix, in the same runner call: pb snapshot names the suite red
 // (suiteRed) when it failed, and says whether it ran at this attempt (suiteRun).
 const START_COMMANDS = ['test --full', 'snapshot'];
@@ -2824,23 +2832,65 @@ if (cutPresent.length > 0) {
   if (snapshot.stopped) return snapshot.stopped;
   cutSpawns += 1;
 }
-const { paths: corpus, taskType, rolledBack, suiteRed, pieces } = snapshot;
+// The fixer the review's findings go to, and a check red at the start when pb's own commit turned it red.
+const FIX = {
+  mode: 'commit',
+  agentType: 'pairingbuddy:refactor-code',
+  agentTypeByLens: { tests: 'pairingbuddy:refactor-tests' },
+  schemaByAgentType: { 'pairingbuddy:refactor-code': REFACTOR_CODE_SCHEMA, 'pairingbuddy:refactor-tests': REFACTOR_TESTS_SCHEMA },
+  instruction: 'Fix the findings below. Change only what the findings name. Fix what is wrong in the code that is there; never write behaviour the code does not have yet (a missing section, a new case, a new output): name each such behaviour in new_behaviour in your return and change nothing for it, and pb hands it to the build as a new test case, whose RED fails first and whose GREEN writes it. pb refuses a fix that adds more new code than a fix of existing code takes. Before it commits your fix, pb runs the test files this task touched and the ones that test the files you change (named for them, or mapped in test-config.json related_tests), and every final check in test-config.json lint_commands (a type check, a lint, a format or a build check), and the full suite runs once at this stage\'s end: a fix that fails any of them is rolled back. Run only those tests yourself, never the whole suite. When the fix rewords text that tests check by its exact wording (a skill, a doc, a message), find those tests and update them in the same fix, so they still check what they checked. A commit the repo\'s commit hook refuses is rolled back too: before you finish, run the project\'s lint and format checks on the files you changed, the ones its commit hook runs (see .pre-commit-config.yaml, .husky/ or .git/hooks/pre-commit) or the ones its CLAUDE.md or README names. Edit files with the Edit tool, never sed -i: on macOS it leaves a backup file the fix did not list.',
+  paths: { test_config: '.pairingbuddy/test-config.json', human_guidance: '.pairingbuddy/human-guidance.json' },
+};
+
+let { paths: corpus, taskType, rolledBack, suiteRed, pieces } = snapshot;
+
+// A check red at the start whose commit is pb's own is never the human's first (shared-node/check-red.mjs): pb stage back
+// reverts pb's lone review fix, or hands the check's error to a fixer as the stage's first work, and the suite runs again.
+// The fix loop's attempts, lessons and rollbacks carry on into the review's.
+let redFix = null;
+// The agents spent on it: the send-back runner, the fixer's loop, and the suite and snapshot after the mend.
+let redSpawns = 0;
+let back = null;
+let routed = null;
+if (suiteRed) {
+  back = await runCommands(stage, ['stage back'], { round: SUITE_RED_ROUND });
+  routed = sendBackRoute(back.result);
+  if (routed.route === 'reverted' || routed.route === 'fix-first') {
+    redSpawns += 1;
+    if (routed.route === 'fix-first') {
+      const finding = { id: 'check-red-1', rule: 'every final check passes', severity: 'high', kind: 'fix-here', title: 'a check is red at the start', claim: `${routed.why} Make it pass again, and keep what the commit meant to do. Its output:\n${routed.output}`, where: routed.checks.join(', ') };
+      redFix = await fixLoop({ stage, attempt: args.attempt, maxAttempts: LENSES.maxAttempts, checkSchema: COURSE_VERDICT_SCHEMA, priorRollbacks: rolledBack, fix: FIX }, [finding], (STAGES.stageMaxAgents[stage] ?? STAGES.maxAgents) - 3 - cutSpawns);
+      redSpawns += redFix.spawned;
+      const fixStopped = await fixStop(stage, { ...redFix, review: { findings: [], notCovered: [] } }, 2);
+      if (fixStopped !== null) return fixStopped;
+    }
+    snapshot = await suiteThenSnapshot(MENDED_ROUND);
+    if (snapshot.stopped) return snapshot.stopped;
+    redSpawns += 1;
+    ({ paths: corpus, taskType, rolledBack, suiteRed, pieces } = snapshot);
+    // Still red: pb is asked once more, and holds the stop it raises (its own mend did not turn the check green).
+    if (suiteRed) {
+      back = await runCommands(stage, ['stage back'], { round: SUITE_RED_ROUND, item: 'mended' });
+      routed = sendBackRoute(back.result);
+    }
+  }
+}
 
 // A red suite before the first fix means the build left a test failing, and every fix would fail on it. pb stage back
 // reruns the build, whose finish opens the failing tests again. With no build to rerun (pb refuses), the stage stops.
 if (suiteRed) {
-  const back = await runCommands(stage, ['stage back'], { round: SUITE_RED_ROUND });
-  const routed = sendBackRoute(back.result);
   if (routed.route === 'sent-back') return { started: true, stopReason: null, sentBack: routed.to, runner: back };
   if (routed.route === 'held') return { started: true, stopReason: routed.reason, runner: back };
-  // pb refused the send-back: the stage stops for its red suite. A reply it could not read says nothing of the suite.
-  const runner = await runCommands(stage, [`stage stop ${routed.reason}`], { round: 2 });
-  return { started: true, stopReason: routed.reason, runner };
+  // pb refused the send-back, or asked for a second mend: the stage stops for its red suite. A reply it could not read
+  // says nothing of the suite.
+  const reason = routed.route === 'stop' ? routed.reason : STEP_STOPS.testsRed;
+  const runner = await runCommands(stage, [`stage stop ${reason}`], { round: 2 });
+  return { started: true, stopReason: reason, runner };
 }
 
 // Spawns that are not lens agents: the suite and snapshot runner (already spawned), the docs agent and the finishing
-// runner (still to come), and any spent taking out a cut test.
-const reserved = 3 + cutSpawns;
+// runner (still to come), any spent taking out a cut test, and any spent mending a check red at the start.
+const reserved = 3 + cutSpawns + redSpawns;
 const maxAgents = STAGES.stageMaxAgents[stage] ?? STAGES.maxAgents;
 const agentBudget = maxAgents - reserved;
 
@@ -2849,7 +2899,8 @@ const lensResult = await lensAttack({
   attempt: args.attempt,
   ...wiredLensConfig(LENSES, stage, taskType),
   agentBudget,
-  priorRollbacks: rolledBack,
+  priorRollbacks: redFix === null ? rolledBack : redFix.failedAttempts,
+  ...(redFix === null ? {} : { priorAttempts: redFix.attempts, priorLessons: redFix.lessons }),
   corpus,
   subject: { subject_diff: '.pairingbuddy/run/subject.diff', changed: '.pairingbuddy/run/changed.json' },
   pieces,
@@ -2857,14 +2908,7 @@ const lensResult = await lensAttack({
   refuterSchema: REFUTER_SCHEMA,
   checkSchema: COURSE_VERDICT_SCHEMA,
   maxAttempts: LENSES.maxAttempts,
-  fix: {
-    mode: 'commit',
-    agentType: 'pairingbuddy:refactor-code',
-    agentTypeByLens: { tests: 'pairingbuddy:refactor-tests' },
-    schemaByAgentType: { 'pairingbuddy:refactor-code': REFACTOR_CODE_SCHEMA, 'pairingbuddy:refactor-tests': REFACTOR_TESTS_SCHEMA },
-    instruction: 'Fix the findings below. Change only what the findings name. Fix what is wrong in the code that is there; never write behaviour the code does not have yet (a missing section, a new case, a new output): name each such behaviour in new_behaviour in your return and change nothing for it, and pb hands it to the build as a new test case, whose RED fails first and whose GREEN writes it. pb refuses a fix that adds more new code than a fix of existing code takes. Before it commits your fix, pb runs the test files this task touched and the ones that test the files you change (named for them, or mapped in test-config.json related_tests), and the full suite runs once at this stage\'s end: a fix that fails them is rolled back. Run only those tests yourself, never the whole suite. When the fix rewords text that tests check by its exact wording (a skill, a doc, a message), find those tests and update them in the same fix, so they still check what they checked. A commit the repo\'s commit hook refuses is rolled back too: before you finish, run the project\'s lint and format checks on the files you changed, the ones its commit hook runs (see .pre-commit-config.yaml, .husky/ or .git/hooks/pre-commit) or the ones its CLAUDE.md or README names. Edit files with the Edit tool, never sed -i: on macOS it leaves a backup file the fix did not list.',
-    paths: { test_config: '.pairingbuddy/test-config.json', human_guidance: '.pairingbuddy/human-guidance.json' },
-  },
+  fix: FIX,
 });
 
 const stopped = await fixStop(stage, lensResult, 2);

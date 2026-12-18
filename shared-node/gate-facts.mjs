@@ -11,6 +11,7 @@ import { mostOpen, samePlaceGroups } from "./lens-round.mjs";
 import { plainName } from "./plain-names.mjs";
 import { suiteGreen } from "./baseline.mjs";
 import { flakyRows } from "./flaky.mjs";
+import { isClosedCycle } from "./cycle-route.mjs";
 import { returnFileKey } from "./stages.mjs";
 import { keptIntakeReturn, lensRoundAt, readReturn, returnsAt, standingScenariosKey } from "./stage-run.mjs";
 import { familyRows, finalCheckRows, scenarioRows } from "./standing-scenarios.mjs";
@@ -71,7 +72,7 @@ function changedFiles(root) {
 // The tests the TDD cycle closed: RED and GREEN, or a covered pass. The CLI wrote these, so no model can add one.
 function closedTests({ tests: { perTest } }) {
   if (perTest === null || typeof perTest !== "object") return undefined;
-  const closed = Object.values(perTest).filter(({ red, green, covered }) => covered?.done === true || (red?.done === true && green?.done === true));
+  const closed = Object.values(perTest).filter(isClosedCycle);
   return closed.length;
 }
 
