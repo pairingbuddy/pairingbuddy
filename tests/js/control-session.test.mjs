@@ -22,8 +22,21 @@ test("announce record has goal and state", async () => {
   assert.equal(record.written_at, "2026-12-18T10:00:00.000Z", "the record holds the time it was written");
 });
 
-test("announce asking carries question", () => {
-  assert.fail(NOT_IMPLEMENTED);
+test("announce asking carries question", async () => {
+  const { announce } = await import("../../shared-node/control-session.mjs");
+
+  const record = announce({
+    session_id: "s1",
+    goal: "Task 141: control session",
+    state: "asking",
+    question: "Which design should the tests pin?",
+    question_id: "q1",
+    now: "2026-12-18T10:00:00.000Z",
+  });
+
+  assert.equal(record.question, "Which design should the tests pin?", "the record holds the question text");
+  assert.equal(record.question_id, "q1", "the record holds the question id");
+  assert.equal(record.needs_you, true, "an asking session needs the human");
 });
 
 test("announce done counts as needs you", () => {
