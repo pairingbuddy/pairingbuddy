@@ -7466,7 +7466,7 @@ function readControlSent() {
 // An idle or permission-blocked session runs no hook, so it would never read its inbox: resume it once, in the background.
 function wakeSession(session_id) {
   try {
-    const child = spawn("claude", ["--resume", session_id, "-p", "A routed answer or task is waiting in your control inbox."], { detached: true, stdio: "ignore" });
+    const child = spawn("claude", ["--resume", session_id, "-p", "A routed answer or task is waiting in your control inbox."], { cwd: process.cwd(), detached: true, stdio: "ignore" });
     child.on("error", () => {});
     child.unref();
   } catch {
