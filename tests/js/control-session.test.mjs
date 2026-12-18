@@ -1173,8 +1173,50 @@ test("edge 6 control view shows a dead session dead and refuses its delivery", a
   }
 });
 
-test("edge 13 gap two sessions get the answer and the new task from one control session", () => {
-  assert.fail("not implemented: one control session routes an answer to the asking session and a new task to the done session, and each session receives its own");
+test("edge 13 gap two sessions get the answer and the new task from one control session", async () => {
+  const { announce, writeRecord } = await import("../../shared-node/control-session.mjs");
+  const { mkdtempSync, rmSync, mkdirSync } = await import("node:fs");
+  const { spawnSync } = await import("node:child_process");
+  const { tmpdir } = await import("node:os");
+  const { join, dirname } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+  const home = mkdtempSync(join(tmpdir(), "control-session-home-"));
+  const cwd = mkdtempSync(join(tmpdir(), "control-session-cwd-"));
+  const env = { ...process.env, HOME: home, PAIRINGBUDDY_SOLO: "", PAIRINGBUDDY_GATE_POLICY: "", CLAUDE_CODE_ENTRYPOINT: "" };
+  const recordsDir = join(home, ".pairingbuddy", "control", "records");
+  const now = new Date().toISOString();
+  const run = (script, args, input) => spawnSync("node", [join(root, ...script), ...args], { cwd, env, input, encoding: "utf8" });
+  const pb = (...args) => JSON.parse(run(["cli", "pb.mjs"], ["human", ...args]).stdout || "{}");
+
+  try {
+    mkdirSync(recordsDir, { recursive: true });
+    writeRecord({ dir: recordsDir, record: announce({ session_id: "s1", goal: "Task 141", state: "asking", question: "Which design?", question_id: "q1", now }) });
+    writeRecord({ dir: recordsDir, record: announce({ session_id: "s2", goal: "Task 142", state: "done", now }) });
+
+    const answered = pb("control-route", "answer", "q1", "Use the file design");
+    const tasked = pb("control-route", "task", "s2", "Start Task 150");
+    const afterRoute = pb("control-view");
+    const doneStop = run(["hooks", "stop.mjs"], [], JSON.stringify({ session_id: "s2", cwd, background_tasks: [] }));
+    const askingStart = run(["hooks", "session-start.mjs"], [], JSON.stringify({ session_id: "s1", cwd, source: "resume" }));
+    const askingContext = JSON.parse(askingStart.stdout || "{}").hookSpecificOutput?.additionalContext ?? "";
+    const doneReason = JSON.parse(doneStop.stdout || "{}").reason ?? "";
+    const rowOf = (id) => afterRoute.rows?.find((row) => row.session_id === id);
+
+    assert.equal(answered.deliveries?.length, 1, "the answer is delivered once, to one session");
+    assert.equal(answered.deliveries?.[0]?.session_id, "s1", "the answer goes to the asking session");
+    assert.equal(tasked.deliveries?.length, 1, "the task is delivered once, to one session");
+    assert.equal(tasked.deliveries?.[0]?.session_id, "s2", "the task goes to the done session");
+    assert.equal(rowOf("s1")?.delivery, "sent", "the control view confirms the answer as sent on the asking session's row");
+    assert.equal(rowOf("s2")?.delivery, "sent", "the control view confirms the task as sent on the done session's row");
+    assert.match(askingContext, /Use the file design/, "the asking session receives its answer");
+    assert.doesNotMatch(askingContext, /Start Task 150/, "the asking session does not receive the other session's task");
+    assert.match(doneReason, /Start Task 150/, "the done session receives its new task");
+    assert.doesNotMatch(doneReason, /Use the file design/, "the done session does not receive the other session's answer");
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+    rmSync(cwd, { recursive: true, force: true });
+  }
 });
 
 test("edge 24 inbox is renamed before it is read and asking or done records wait longer", async () => {
