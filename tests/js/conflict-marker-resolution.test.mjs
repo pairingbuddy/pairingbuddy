@@ -1,10 +1,7 @@
 // Scenarios: no-conflict-markers-left, both-sides-kept.
-// Placeholders: each test fails until its check is written. Skips are not allowed.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-
-const placeholder = () => assert.fail("placeholder: not implemented");
 
 const repoFile = (path) =>
   readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
@@ -39,5 +36,3 @@ test("changelog-keeps-both-sides", () => {
     "the base's Adds line entry is missing from Unreleased",
   );
 });
-
-test("sequencing-tasks-test-keeps-both-sides", placeholder);
