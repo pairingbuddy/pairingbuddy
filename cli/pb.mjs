@@ -207,8 +207,8 @@ export const EFFECTS = {
   "human cut-test": "Takes the named tests off the code run's list, evidence and all; each cut keeps its reason and evidence and becomes a final check a person still runs, listed in the report.",
   "human take-base": "Merges the open unit's moved base in now; a merge rewrites no recorded commit. Conflicts stay marked and recorded for the Mend. Refused while a stage runs or on a dirty tree.",
   "human adopt": "Makes this session the open run's owner; nothing else changes. --force takes it from an owner seen recently.",
-  "human control-view": "Shows one row per running session from the records the sessions announce: goal, state, and whether it needs you; a session that stopped announcing shows as dead.",
-  "human control-route": "Routes your answer to the session that asked, or a new task to a session that is done, through that session's inbox; a dead, unknown or busy session is refused.",
+  "human control-view": "Shows one row per running session from the records the sessions announce: goal, state, and whether it needs you; a session that stopped announcing shows as dead, and nothing else is touched.",
+  "human control-route": "Routes your answer to the session that asked, or a new task to a session that is done, through that session's inbox; a dead, unknown or busy session is refused and nothing else is touched.",
   "human pause": "The running stage finishes, then no new stage starts until pb human resume. Nothing is cleared or undone: the run stays as it is.",
 };
 
