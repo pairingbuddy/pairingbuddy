@@ -90,7 +90,9 @@ export function route({ records, now, answer, task }) {
   if (!answer) {
     return { deliveries: [], refused: "Nothing to route." };
   }
-  const asking = records.find((r) => r.question_id === answer.question_id);
+  const asking = answer.question_id
+    ? records.find((r) => r.question_id === answer.question_id && r.state === "asking")
+    : undefined;
   if (!asking) {
     return { deliveries: [], refused: "No session is waiting on that question." };
   }
