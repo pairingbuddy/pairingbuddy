@@ -523,8 +523,43 @@ test("hooks and cli call announce view and route", async () => {
   assert.ok(cliRoute, "the pb CLI imports the control session module and calls route, so answers and tasks reach their session");
 });
 
-test("dead session is shown dead and refuses delivery from real records", () => {
-  assert.fail("not implemented: a session whose real record is stale is shown as dead in the control session and refuses delivery");
+test("dead session is shown dead and refuses delivery from real records", async () => {
+  const { announce, writeRecord, readRecords, listSessions, route, deliver, readInbox } = await import("../../shared-node/control-session.mjs");
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = mkdtempSync(join(tmpdir(), "control-session-"));
+  const inboxDir = mkdtempSync(join(tmpdir(), "control-inbox-"));
+  const written = "2026-12-18T10:00:00.000Z";
+  const now = "2026-12-18T11:00:00.000Z";
+
+  try {
+    writeRecord({
+      dir,
+      record: announce({ session_id: "s1", goal: "Task 141", state: "asking", question: "Which design?", question_id: "q1", now: written }),
+    });
+    writeRecord({ dir, record: announce({ session_id: "s2", goal: "Task 142", state: "done", now: written }) });
+
+    const listing = listSessions({ dir, now });
+    const records = readRecords({ dir });
+    const answered = route({ records, now, answer: { question_id: "q1", text: "Use the file design" } });
+    const tasked = route({ records, now, task: { session_id: "s2", text: "Start Task 150" } });
+    deliver({ inboxDir, deliveries: [...answered.deliveries, ...tasked.deliveries] });
+
+    const lost = listing.rows.find((row) => row.session_id === "s1");
+    assert.equal(lost.state, "dead", "a session whose record on disk is stale is shown as dead");
+    assert.equal(lost.question_lost, true, "the dead session's pending question is shown as lost");
+    assert.equal(listing.rows.find((row) => row.session_id === "s2").state, "dead", "a stale done session is shown as dead too");
+    assert.deepEqual(answered.deliveries, [], "an answer for a dead session read from disk is not delivered");
+    assert.ok(answered.refused, "the answer to a dead session is refused with a reason");
+    assert.deepEqual(tasked.deliveries, [], "a task for a dead session read from disk is not delivered");
+    assert.ok(tasked.refused, "the task for a dead session is refused with a reason");
+    assert.deepEqual(readInbox({ inboxDir, session_id: "s1" }), [], "nothing reaches the dead asking session's inbox");
+    assert.deepEqual(readInbox({ inboxDir, session_id: "s2" }), [], "nothing reaches the dead done session's inbox");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(inboxDir, { recursive: true, force: true });
+  }
 });
 
 test("route guards task state and question id and gates received on dead state", () => {
