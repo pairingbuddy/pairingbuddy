@@ -479,7 +479,11 @@ test("fifth-failed-attempt-caps-the-fixes: across the lint loop and the lens loo
   // The cap leaves the finding as is and stops no run: the draft goes to its final runner (2026-12-02).
   assertRanToFinal(calls);
   assert.equal(result.stopReason ?? null, null, "the cap stops no run");
-  assert.deepEqual(result.lensAttack.lessons, ["n1", "n2", "n3", "n4", "n5"], "the stage's note holds the lint loop's notes and the lens loop's");
+  assert.deepEqual(
+    result.lensAttack.lessons,
+    ["n1", "n2", "n3", "n4", "n5", "g1: the stage reached its cap of 5 failed attempts, so the findings left are set aside for the human"],
+    "the stage's note holds the lint loop's notes and the lens loop's, then its own set-aside note once past the cap",
+  );
 });
 test("fifth-failed-attempt-caps-the-fixes: a re-run's earlier rollbacks count toward the cap", async () => {
   // The snapshot says 4 rollbacks already happened, so the first rollback of this run is the fifth and must stop it.
