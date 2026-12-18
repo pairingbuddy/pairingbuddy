@@ -1047,6 +1047,37 @@ test("edge 22 pb control in the control session shows every running session with
   }
 });
 
-test("edge 23 post tool use heartbeat re-announces the session as working", () => {
-  assert.fail("placeholder: not implemented");
+test("edge 23 post tool use heartbeat re-announces the session as working", async () => {
+  const { announce, writeRecord, readRecords } = await import("../../shared-node/control-session.mjs");
+  const { readFileSync, mkdtempSync, rmSync, mkdirSync, writeFileSync } = await import("node:fs");
+  const { spawnSync } = await import("node:child_process");
+  const { tmpdir } = await import("node:os");
+  const { join, dirname } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+  const home = mkdtempSync(join(tmpdir(), "control-session-home-"));
+  const cwd = mkdtempSync(join(tmpdir(), "control-session-cwd-"));
+  const env = { ...process.env, HOME: home, CLAUDE_PLUGIN_ROOT: root, PAIRINGBUDDY_SOLO: "", PAIRINGBUDDY_GATE_POLICY: "", CLAUDE_CODE_ENTRYPOINT: "" };
+  const recordsDir = join(home, ".pairingbuddy", "control", "records");
+  const recordOf = () => readRecords({ dir: recordsDir }).find((r) => r.session_id === "s1");
+  const hooks = JSON.parse(readFileSync(join(root, "hooks", "hooks.json"), "utf8")).hooks.PostToolUse;
+  const everyToolCommands = hooks.filter((group) => !group.matcher).flatMap((group) => group.hooks.map((hook) => hook.command));
+
+  try {
+    mkdirSync(join(cwd, ".pairingbuddy"), { recursive: true });
+    writeFileSync(join(cwd, ".pairingbuddy", "task.json"), JSON.stringify({ description: "Task 141: A control session for many sessions" }));
+    const longAgo = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+    writeRecord({ dir: recordsDir, record: announce({ session_id: "s1", goal: "Task 141", state: "asking", question: "Which design?", question_id: "q1", now: longAgo }) });
+
+    const input = JSON.stringify({ session_id: "s1", cwd, hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: {}, tool_response: {} });
+    for (const command of everyToolCommands) spawnSync("sh", ["-c", command], { cwd, env, input, encoding: "utf8" });
+    const after = recordOf();
+
+    assert.equal(after?.state, "working", "a tool finishing means the session works again, so a PostToolUse hook announces working");
+    assert.ok(Date.parse(after?.written_at) > Date.parse(longAgo), "the heartbeat refreshes the record's time, so a session busy in a long turn is not shown as dead");
+    assert.equal(after?.needs_you, false, "a working session does not need you");
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+    rmSync(cwd, { recursive: true, force: true });
+  }
 });
