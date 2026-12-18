@@ -338,3 +338,7 @@ test("answer given in the pane cannot be answered twice from control", async () 
   assert.deepEqual(second.deliveries, [], "a second answer from control is not delivered");
   assert.match(second.refused, /no session is waiting on that question/i, "the refusal says plainly that no session is waiting on that question");
 });
+
+test("edge NaN age is dead and routing keeps question id and refuses unknown session", () => {
+  assert.fail("not implemented: a NaN record age is shown as dead, a sent answer keeps its question_id so the asking row matches it, and a task aimed at an unknown session is refused");
+});
