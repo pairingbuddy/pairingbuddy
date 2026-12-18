@@ -996,8 +996,18 @@ test("A finding from a part of the tests lens is fixed by the tests fixer", asyn
   assert.deepEqual(dataBlock(fix.prompt, "findings").map(({ id }) => id), ["tests-part2-1"]);
 });
 
+const setAsideNotesOf = (lessons) => lessons.filter((lesson) => /set aside/i.test(lesson) && /\bcap\b/i.test(lesson) && /\b5\b/.test(lesson));
+const noNoteRollbacks = (n) => ({ cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, key: "k", failedAttempts: n, maxAttempts: MAX_ATTEMPTS, stopped: false }) });
 // Test case: fix-loop-capped-by-rollback-adds-set-aside-note
-test("fix-loop-capped-by-rollback-adds-set-aside-note", () => assert.fail("not implemented: fix-loop-capped-by-rollback-adds-set-aside-note"));
+test("fix-loop-capped-by-rollback-adds-set-aside-note", async () => {
+  const { respond } = scriptedAgents({ lenses: { code: [finding("R1", "one")] }, verdicts: Array(30).fill("wrong-direction"), rollbacks: noNoteRollbacks });
+
+  const { result } = await runFixLoop(baseConfig(), guardFixSpawns(respond));
+
+  assert.equal(result.capped, true, "the loop ends capped");
+  assert.equal(result.stopReason, null, "the cap stops no run");
+  assert.equal(setAsideNotesOf(result.lessons).length, 1, `the stage's own set-aside note naming the cap is in lessons: ${JSON.stringify(result.lessons)}`);
+});
 
 // Test case: fix-loop-capped-by-partial-fix-adds-set-aside-note
 test("fix-loop-capped-by-partial-fix-adds-set-aside-note", () => assert.fail("not implemented: fix-loop-capped-by-partial-fix-adds-set-aside-note"));
