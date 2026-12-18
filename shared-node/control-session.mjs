@@ -10,3 +10,7 @@ export function announce({ session_id, goal, state, question, question_id, now }
   }
   return { ...record, needs_you: false };
 }
+
+export function view({ records }) {
+  return { rows: records.map(({ session_id, goal, state, needs_you }) => ({ session_id, goal, state, needs_you })) };
+}
