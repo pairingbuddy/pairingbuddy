@@ -54,12 +54,39 @@ const taskKey = (block) => /\*\*Task (\d+)/.exec(block.lines[0])?.[1];
 // Merge a re-planned plan into the original: checked tasks come back from the original byte for byte.
 export function mergeReplan(planText, replannedText) {
   const originals = new Map(taskBlocks(planText).filter((b) => b.checked).map((b) => [taskKey(b), b]));
+  const notes = [];
   let plan = String(replannedText);
+  const seen = new Set();
   for (const block of taskBlocks(replannedText).filter((b) => b.checked)) {
-    const original = originals.get(taskKey(block));
-    if (original) plan = plan.replace(block.lines.join("\n"), () => original.lines.join("\n"));
+    const key = taskKey(block);
+    const original = originals.get(key);
+    if (!original) continue;
+    seen.add(key);
+    const text = block.lines.join("\n");
+    const originalText = original.lines.join("\n");
+    if (text !== originalText) notes.push(`Task ${key}: an edit to a checked task was discarded`);
+    plan = plan.replace(text, () => originalText);
   }
-  return { plan: restorePrHeadings(planText, plan) };
+  for (const [key, original] of originals) {
+    if (seen.has(key)) continue;
+    notes.push(`Task ${key}: a checked task dropped by the re-plan was kept`);
+    plan = insertDropped(plan, key, original.lines);
+  }
+  return { plan: restorePrHeadings(planText, plan), notes };
+}
+
+// Put a dropped checked task back before the first task with a higher number, or at the end.
+function insertDropped(planText, key, blockLines) {
+  const lines = planText.split("\n");
+  let at = lines.findIndex((l) => TASK_LINE.test(l) && Number(taskKey({ lines: [l] })) > Number(key));
+  if (at < 0) {
+    at = lines.length;
+    while (at > 0 && lines[at - 1] === "") at--;
+    lines.splice(at, 0, "", ...blockLines);
+  } else {
+    lines.splice(at, 0, ...blockLines, "");
+  }
+  return lines.join("\n");
 }
 
 // PR heading lines of the original, by the key of the task each one stands before.
