@@ -7449,7 +7449,18 @@ async function controlRecords() {
 async function controlView(args) {
   if (args.length > 0) throw usageError("human control-view");
   const { view } = await import("../shared-node/control-session.mjs");
-  return view({ records: await controlRecords(), now: new Date().toISOString() });
+  return view({ records: await controlRecords(), sent: readControlSent(), now: new Date().toISOString() });
+}
+
+const CONTROL_SENT_FILE = join(CONTROL_DIR, "sent.json");
+
+function readControlSent() {
+  try {
+    const sent = JSON.parse(readFileSync(CONTROL_SENT_FILE, "utf8"));
+    return Array.isArray(sent) ? sent : [];
+  } catch {
+    return [];
+  }
 }
 
 async function controlRoute(args) {
@@ -7460,6 +7471,10 @@ async function controlRoute(args) {
   const target = kind === "answer" ? { answer: { question_id: id, text } } : { task: { session_id: id, text } };
   const routed = route({ records: await controlRecords(), now: new Date().toISOString(), ...target });
   deliver({ inboxDir: join(CONTROL_DIR, "inbox"), deliveries: routed.deliveries });
+  if (routed.sent?.length) {
+    mkdirSync(CONTROL_DIR, { recursive: true });
+    writeFileSync(CONTROL_SENT_FILE, JSON.stringify([...readControlSent(), ...routed.sent]));
+  }
   return routed;
 }
 
