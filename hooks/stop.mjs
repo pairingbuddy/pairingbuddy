@@ -119,6 +119,9 @@ async function announceDone(payload) {
 
 async function tellNextAction() {
   const payload = JSON.parse(readFileSync(0, "utf8"));
+  // pb's own work still running in the background starts the next turn when it ends: the turn ends as a wait, not as done.
+  const { pbWorkInFlight } = await import("../shared-node/background-wait.mjs");
+  if (pbWorkInFlight(payload.background_tasks).length > 0) return;
   await announceDone(payload);
   const cwd = typeof payload.cwd === "string" && isAbsolute(payload.cwd) ? payload.cwd : process.cwd();
   const { findSessionHome, findSessionRoot } = await import("../shared-node/run-root.mjs");
@@ -126,9 +129,6 @@ async function tellNextAction() {
   // the plan's next unit for it.
   const root = findSessionRoot(cwd, payload.session_id) ?? (noHumanAnswers(payload) ? findSessionHome(cwd, payload.session_id) : null);
   if (root === null) return;
-  // pb's own work still running in the background starts the next turn when it ends: the turn ends as a wait.
-  const { pbWorkInFlight } = await import("../shared-node/background-wait.mjs");
-  if (pbWorkInFlight(payload.background_tasks).length > 0) return;
   if (noHumanAnswers(payload)) {
     autoPayload = payload;
     return tellUnderAuto(payload, root);
