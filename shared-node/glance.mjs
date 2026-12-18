@@ -157,7 +157,7 @@ function retryPart(tries) {
 }
 
 function nowRow(step, tests, ledger, complete) {
-  if (ledger?.stop) return stopLine(ledger.stop);
+  if (ledger?.stop) return isAnswered(ledger) ? answeredLine(ledger.stop) : stopLine(ledger.stop);
   if (!step) return plainName(ledger?.stage?.name) ?? UNKNOWN;
   const position = testPosition(step, tests);
   const where = position > 0 ? ` · test ${position}${complete ? ` of ${tests.length}` : ""}` : "";
@@ -174,6 +174,7 @@ export const SEPARATOR_WIDTH = SEPARATOR.length;
 const PERCENT_PART = / · ≈.*$/;
 
 function bandWhere(step, tests, ledger, complete) {
+  if (isAnswered(ledger)) return answeredLine(ledger.stop);
   const position = testPosition(step, tests);
   if (!step || position === 0) return plainName(ledger?.stage?.name) ?? UNKNOWN;
   return `${step.phase} · test ${position}${complete ? ` of ${tests.length}` : ""}`;
@@ -241,7 +242,7 @@ export const needsYouLine = (gate, question) => `needs you: ${gateLine(gate, que
 function bandNeedsYou(ledger) {
   const gate = ledger?.needsHuman?.gate;
   if (gate) return { id: "needsYou", text: `needs you: ${waitWhat(ledger.needsHuman)}`, standing: true };
-  if (!ledger?.stop) return { id: "needsYou", text: "needs you: no" };
+  if (!ledger?.stop || isAnswered(ledger)) return { id: "needsYou", text: "needs you: no" };
   return { id: "needsYou", text: `needs you: ${stopName(ledger.stop) ?? STOPPED}`, standing: true };
 }
 
@@ -252,15 +253,75 @@ export const WAITING = "waiting";
 export const FAILED = "failed";
 
 export function alertKind(ledger) {
-  if (ledger?.stop) return DECISION_STOPS.includes(ledger.stop.code) ? WAITING : FAILED;
+  if (ledger?.stop && !isAnswered(ledger)) return DECISION_STOPS.includes(ledger.stop.code) ? WAITING : FAILED;
   const gate = ledger?.needsHuman?.gate;
   if (!gate) return undefined;
   return strandedLine(gate) ? FAILED : WAITING;
 }
 
-// The most characters a loud state's "what" takes; a longer one is cut and ends in "…" (the pane's STATUS keeps it whole).
+// The most characters a loud state's "what" takes on the status line; a longer one is cut at a word and ends in "…".
 export const ALERT_WHAT_MAX = 60;
-export const boundAlertWhat = (text) => (text.length <= ALERT_WHAT_MAX ? text : `${text.slice(0, ALERT_WHAT_MAX - 1).trimEnd()}…`);
+export const boundAlertWhat = (text) => cutWithEllipsis(text, ALERT_WHAT_MAX);
+
+// ---------- what waits, bounded ----------
+// Live (2026-12-18): a tests-not-built stop put all 8 of its behaviours on the pane's WAITING FOR YOU bar and the band,
+// several lines cut only at the end. Every waiting line is a short summary within fixed limits; the full text is in
+// /pb-report.
+
+// The most cells a stop's summary takes on the pane's bar and the band.
+export const STOP_SUMMARY_MAX = 80;
+// The fewest cells the first item keeps; with less room the summary is its kind and count alone.
+const ITEM_LEAST = 8;
+const ELLIPSIS = "…";
+const PART = " · ";
+const cellsOf = (text) => [...text].length;
+const flat = (text) => String(text ?? "").replace(/\s+/g, " ").trim();
+
+// The text within room cells: whole when it fits, else cut at a word (a word longer than the room is cut inside it), with
+// "…" after it. The one cut every waiting line takes.
+export function cutWithEllipsis(text, room) {
+  const line = flat(text);
+  if (cellsOf(line) <= room) return line;
+  if (room <= cellsOf(ELLIPSIS)) return ELLIPSIS;
+  const most = room - cellsOf(ELLIPSIS);
+  const head = [...line].slice(0, most + 1).join("");
+  const space = head.lastIndexOf(" ");
+  const cut = space > 0 ? head.slice(0, space).replace(/[\s,;:·.-]+$/, "") : [...line].slice(0, most).join("");
+  return `${cut}${ELLIPSIS}`;
+}
+
+const listed = (list) => (Array.isArray(list) ? list.filter((item) => typeof item === "string" && flat(item) !== "") : []);
+
+// A stop as a bounded summary: its kind, how many things it names and the first of them cut at a word ("tests of the task
+// could not be built: 8 behaviours · Reader: read a file whose…"); a stop that names none, its why cut the same way; one
+// with neither, its plain name (undefined when its code has none). items (with noun) are what the stop names, in a few words each; failing, the tests that fail.
+export function stopSummary(stop) {
+  const name = stopName(stop) ?? STOPPED;
+  const items = listed(stop?.items);
+  const list = items.length > 0 ? items : listed(stop?.failing);
+  if (list.length > 0) {
+    const count = items.length > 0 ? plural(list.length, typeof stop.noun === "string" && stop.noun !== "" ? stop.noun : "item") : `${list.length} failing`;
+    const head = `${name}: ${count}`;
+    const room = STOP_SUMMARY_MAX - cellsOf(head) - cellsOf(PART);
+    return room < ITEM_LEAST ? cutWithEllipsis(head, STOP_SUMMARY_MAX) : `${head}${PART}${cutWithEllipsis(list[0], room)}`;
+  }
+  if (typeof stop?.why === "string" && stop.why !== "") return cutWithEllipsis(stop.why, STOP_SUMMARY_MAX);
+  return stopName(stop);
+}
+
+// What the run waits on, as the pane's bar, the band and STATUS show it: a stop's summary, else the wait's what, both
+// within STOP_SUMMARY_MAX.
+export const waitingText = (ledger) => (ledger?.stop ? stopSummary(ledger.stop) : cutWithEllipsis(waitWhat(ledger?.needsHuman), STOP_SUMMARY_MAX));
+
+// ---------- a stop the human answered ----------
+// A stop whose every question has the human's answer (needs-you.mjs stopStanding; the views' ledger marks it answered) no
+// longer waits on the human: the views say it is answered and what comes next, never WAITING FOR YOU. The views' ledger
+// carries the mark (stopAnswered), never the ledger pb writes.
+export const ANSWERED_NEXT = "the session goes on";
+function isAnswered(ledger) {
+  return Boolean(ledger?.stop) && ledger.stopAnswered === true;
+}
+export const answeredLine = (stop) => `${stopName(stop) ?? STOPPED}: answered${PART}${ANSWERED_NEXT}`;
 
 // What a wait on the human is about: its own why when it recorded one (a wait on the human's typed line), else the gate's line.
 export const waitWhat = (needsHuman) => (typeof needsHuman?.why === "string" && needsHuman.why !== "" ? needsHuman.why : gateLine(needsHuman?.gate, needsHuman?.question));
@@ -268,15 +329,15 @@ export const waitWhat = (needsHuman) => (typeof needsHuman?.why === "string" && 
 // What a loud state is about, bounded: why the stop happened when it recorded that, else its plain name, else the gate's
 // line; undefined when nothing names it.
 function alertWhat(ledger) {
-  const what = ledger?.stop ? (typeof ledger.stop.why === "string" ? ledger.stop.why : stopName(ledger.stop)) : ledger?.needsHuman?.gate ? waitWhat(ledger.needsHuman) : undefined;
-  return what === undefined ? undefined : boundAlertWhat(String(what));
+  if (ledger?.stop) return stopSummary(ledger.stop);
+  return ledger?.needsHuman?.gate ? boundAlertWhat(waitWhat(ledger.needsHuman)) : undefined;
 }
 
 // The status line's words for a loud state, as the band and the pane tell it apart; null while nothing stands.
 const ALERT_WORDS = { [WAITING]: "waiting for you", [FAILED]: STOPPED };
 export function alertLine(ledger) {
   const kind = alertKind(ledger);
-  if (!kind) return null;
+  if (!kind) return isAnswered(ledger) ? answeredLine(ledger.stop) : null;
   const what = alertWhat(ledger);
   return what ? `${ALERT_WORDS[kind]}: ${what}` : ALERT_WORDS[kind];
 }

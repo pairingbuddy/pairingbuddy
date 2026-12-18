@@ -9,7 +9,7 @@
 //   waits on the human with one queue.
 // - HARD: only the human moves the run on: their own stop, a guard that is off, a run pb cannot read, their own changes.
 import {
-  ATTEMPT_CAP, BLOCKED, CHECK_FAILED, CHECK_RED, COMMIT_FAILED, COMMIT_PLAN_UNUSABLE, GATE_OFF, HUMAN_STOPPED, MISSING_ARTIFACT, NO_SELECTOR_TEMPLATE, PB_CRASH,
+  ATTEMPT_CAP, BLOCKED, CHECK_FAILED, CHECK_RED, COMMIT_FAILED, COMMIT_PLAN_UNUSABLE, GATE_OFF, PB_CHANGED, HUMAN_STOPPED, MISSING_ARTIFACT, NO_SELECTOR_TEMPLATE, PB_CRASH,
   PR_LABEL_MISSING, TESTS_NOT_BUILT,
 } from "./stop-codes.mjs";
 
@@ -104,6 +104,7 @@ export const STOP_ROUTES = {
   [CHECK_RED]: PARK,
   [HUMAN_STOPPED]: HARD,
   [GATE_OFF]: HARD,
+  [PB_CHANGED]: HARD,
 };
 
 // Every other way a run can hold for the human, besides a stop.
@@ -130,6 +131,8 @@ export const HOLD_ROUTES = {
   "own-changes": HARD,
   // The human paused the run (pb human pause): the running stage finishes, and nothing new starts until they lift it.
   paused: HARD,
+  // The session runs another pb build than the CLI it calls (shared-node/build-drift.mjs): only a restart mends it.
+  "pb-changed": HARD,
   // A stage that failed on each of its STAGE_TRIES, its stop already cleared: no attempt past the cap, the unit is set aside.
   "tries-spent": PARK,
 };

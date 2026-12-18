@@ -76,6 +76,7 @@ test("a safety-net fix that writes new behaviour is refused before any test runs
   assert.match(stderr, /^pb: the fix adds new behaviour with no failing test first: 20 new lines of code in render\.mjs/m);
   assert.equal(repo.head(), seed, "nothing was committed");
   assert.deepEqual(repo.ledger().tests.edgeGaps.map(({ text, from }) => [text, from.step]), [["write the totals row", "fix"]]);
+  assert.deepEqual(repo.ledger().tests.edgeGaps[0].from.files, ["render.mjs"], "the files its behaviour lives in, for a test the human names later");
   assert.equal(repo.ledger().tests.checkpoint, undefined, "no test ran for it");
 });
 
@@ -88,6 +89,7 @@ test("a fix whose return names new_behaviour commits the rest, and pb hands each
   assert.equal(status, 0, stderr);
   assert.equal(JSON.parse(stdout).handedToBuild, 2);
   assert.deepEqual(repo.ledger().tests.edgeGaps.map(({ text }) => text), ["the totals row", "the signature block"]);
+  assert.deepEqual(repo.ledger().tests.edgeGaps.map(({ from }) => from.files), [["render.mjs"], ["render.mjs"]]);
 });
 
 test("the build's finish hands the edge gaps and a failing acceptance check to its placeholders step as one coverage report", () => {
