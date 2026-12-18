@@ -26,3 +26,15 @@ export function assertCheckedBytes(before, after) {
     throw new Error(`S7: checked ${title} changed in the re-plan`);
   }
 }
+
+export const S7_BUDGET_USD = 6;
+
+export function parseOptions(argv) {
+  const at = argv.indexOf("--budget-usd");
+  const requested = at === -1 ? S7_BUDGET_USD : Number(argv[at + 1]);
+  return { budgetUsd: Math.min(requested, S7_BUDGET_USD) };
+}
+
+export function assertWithinCap(costUsd) {
+  if (costUsd > S7_BUDGET_USD) throw new Error(`S7: run cost $${costUsd} is over the $${S7_BUDGET_USD} cap`);
+}
