@@ -9,6 +9,7 @@ import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 import { CLI, git, gitEnv, makeRepo, removeTempDirs } from "./real-cli-repo.mjs";
+import { writeLedger } from "../../shared-node/ledger.mjs";
 
 after(removeTempDirs);
 
@@ -33,6 +34,22 @@ test("a full run that lost a test file and left a new one out of every runner's 
   assert.match(full.shrink[0].text, /spec\/b\.test\.mjs/);
   assert.match(full.shrink[1].text, /tests\/b\.mjs/);
   assert.equal(repo.ledger().tests.full.passed, false, "no end reads this run as green");
+});
+
+test("a test file the human approved removing at G:scope is no loss: the full run passes", () => {
+  const repo = makeRepo();
+  repo.write("tests/b.mjs", "stale\n");
+  git(repo.dir, "add", ".");
+  git(repo.dir, "commit", "-q", "-m", "a stale test");
+  repo.outcomes({ marks: true, "tests/a.mjs::t0": 0 });
+  assert.equal(pbTest(repo, "--baseline").passed, true);
+  repo.artifact("code-refactor-scope.scope-refactoring.-.r1.a1", { notes: "", code_issues: [], test_issues: [{ file: "tests/b.mjs", issue_type: "remove-stale-tests", description: "stale" }] });
+  writeLedger(join(repo.dir, ".pairingbuddy", "run", "task", "ledger.json"), { ...repo.ledger(), gates: { "G:scope": { source: "human", answer: "approve" } } });
+
+  rmSync(join(repo.dir, "tests", "b.mjs"));
+  const full = pbTest(repo, "--full");
+
+  assert.equal(full.passed, true, JSON.stringify(full));
 });
 
 // Live, 2026-12-17: Mends 3 and 4 of PR 159 took their baseline on the conflicted merge, the tests it broke were excused
