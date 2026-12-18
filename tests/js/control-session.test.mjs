@@ -662,8 +662,41 @@ test("edge 10 session reads control inbox and feeds delivered answer into itself
   assert.ok(feeders.length > 0, "a hook that reads the control inbox feeds what it read into the session as context, so a delivered answer or task reaches the session");
 });
 
-test("edge 11 task sent to a done session is picked up and started", () => {
-  assert.fail("not implemented: a task sent to a done session is picked up and started by that session");
+test("edge 11 task sent to a done session is picked up and started", async () => {
+  const { announce, route, deliver, writeRecord, readRecords } = await import("../../shared-node/control-session.mjs");
+  const { mkdtempSync, rmSync, mkdirSync } = await import("node:fs");
+  const { spawnSync } = await import("node:child_process");
+  const { tmpdir } = await import("node:os");
+  const { join, dirname } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+  const home = mkdtempSync(join(tmpdir(), "control-session-home-"));
+  const cwd = mkdtempSync(join(tmpdir(), "control-session-cwd-"));
+  const controlDir = join(home, ".pairingbuddy", "control");
+  const now = new Date().toISOString();
+
+  try {
+    mkdirSync(join(controlDir, "records"), { recursive: true });
+    const records = [announce({ session_id: "s1", goal: "Task 141", state: "done", now })];
+    writeRecord({ dir: join(controlDir, "records"), record: records[0] });
+    const routed = route({ records, now, task: { session_id: "s1", text: "Start Task 150" } });
+    deliver({ inboxDir: join(controlDir, "inbox"), deliveries: routed.deliveries });
+
+    const stopped = spawnSync("node", [join(root, "hooks", "stop.mjs")], {
+      input: JSON.stringify({ session_id: "s1", cwd, background_tasks: [] }),
+      env: { ...process.env, HOME: home, PAIRINGBUDDY_SOLO: "", PAIRINGBUDDY_GATE_POLICY: "", CLAUDE_CODE_ENTRYPOINT: "" },
+      encoding: "utf8",
+    });
+    const told = JSON.parse(stopped.stdout || "{}");
+    const after = readRecords({ dir: join(controlDir, "records") }).find((r) => r.session_id === "s1");
+
+    assert.equal(told.decision, "block", "the Stop hook of a done session with a task in its inbox continues the turn instead of letting it end");
+    assert.match(told.reason ?? "", /Start Task 150/, "the continued turn carries the task text, so the session starts it");
+    assert.equal(after?.state, "working", "the session announces working once it has picked the task up, not done");
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+    rmSync(cwd, { recursive: true, force: true });
+  }
 });
 
 test("edge 12 control session has a pane or command that shows every session", () => {
