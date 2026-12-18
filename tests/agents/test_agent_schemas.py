@@ -606,7 +606,21 @@ def test_design_ux_agent_docs_return_is_not_an_extra():
 
 def test_design_ux_agent_docs_keep_legacy_files_without_paths():
     """With no paths block the design agents still write their legacy files."""
-    pytest.fail("placeholder: not implemented yet")
+    legacy_files = {
+        "design-ux-visual-builder": "config.json",
+        "design-ux-explorer": "domain-spec.json",
+        "design-ux-gallery-generator": "gallery-output.json",
+    }
+    for agent_name, legacy_file in legacy_files.items():
+        content = (AGENTS_DIR / f"{agent_name}.md").read_text()
+        output_section = content.split("\n## Output", 1)[1]
+
+        assert "With no `<paths>` block" in content, (
+            f"{agent_name} does not describe a run with no paths block"
+        )
+        assert legacy_file in output_section, (
+            f"{agent_name} Output section no longer names its legacy file {legacy_file}"
+        )
 
 
 def test_design_ux_agent_docs_return_fields_match_schema():
