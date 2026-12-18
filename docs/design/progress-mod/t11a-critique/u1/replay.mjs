@@ -1,5 +1,5 @@
-const PLAN_PATH = "docs/tasks/discounts.md";
 #!/usr/bin/env node
+const PLAN_PATH = "docs/tasks/discounts.md";
 // Spike u1: replay the real band, pane and report from recorded smoke runs, as text captures the critique can cite.
 //
 // It runs the mod's own code: mod/poll.ts (the poller, with its alert), mod/view.ts (buildView, buildEndedView),
