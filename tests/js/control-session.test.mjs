@@ -1,0 +1,87 @@
+// Control session (Task 141): one control session gathers the questions and done notices of every running
+// session, shows one row per session, routes an answer or a new task back to the right session, and shows a
+// session that died as dead. Placeholders: each test fails until the behaviour is built.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+
+const NOT_IMPLEMENTED = "not implemented yet: the control session is designed with the user first";
+
+test("announce record has goal and state", () => {
+  assert.fail(NOT_IMPLEMENTED);
+});
+
+test("announce asking carries question", () => {
+  assert.fail(NOT_IMPLEMENTED);
+});
+
+test("announce done counts as needs you", () => {
+  assert.fail(NOT_IMPLEMENTED);
+});
+
+test("announce working is not needs you", () => {
+  assert.fail(NOT_IMPLEMENTED);
+});
+
+test("view has one row per session", () => {
+  assert.fail(NOT_IMPLEMENTED);
+});
+
+test("view puts needs you rows first", () => {
+  assert.fail(NOT_IMPLEMENTED);
+});
+
+test("view cuts a long goal with an ellipsis", () => {
+  assert.fail(NOT_IMPLEMENTED);
+});
+
+test("view says no session is running when there are none", () => {
+  assert.fail(NOT_IMPLEMENTED);
+});
+
+test("route answer goes only to the asking session", () => {
+  assert.fail(NOT_IMPLEMENTED);
+});
+
+test("route new task to a done session records it as sent", () => {
+  assert.fail(NOT_IMPLEMENTED);
+});
+
+test("route refuses new task to a working session", () => {
+  assert.fail(NOT_IMPLEMENTED);
+});
+
+test("route refuses answer to an unknown question", () => {
+  assert.fail(NOT_IMPLEMENTED);
+});
+
+test("route shows answer as sent then received", () => {
+  assert.fail(NOT_IMPLEMENTED);
+});
+
+test("route two sessions independently", () => {
+  assert.fail(NOT_IMPLEMENTED);
+});
+
+test("dead when record is stale", () => {
+  assert.fail(NOT_IMPLEMENTED);
+});
+
+test("dead session flags its pending question as lost", () => {
+  assert.fail(NOT_IMPLEMENTED);
+});
+
+test("route refuses delivery to a dead session", () => {
+  assert.fail(NOT_IMPLEMENTED);
+});
+
+test("dead session revives on a fresh record", () => {
+  assert.fail(NOT_IMPLEMENTED);
+});
+
+test("announce leaves the pending question open in the session", () => {
+  assert.fail(NOT_IMPLEMENTED);
+});
+
+test("answer given in the pane cannot be answered twice from control", () => {
+  assert.fail(NOT_IMPLEMENTED);
+});

@@ -409,6 +409,7 @@ JS_TEST_FILES = [
     "tests/js/code-tdd-edge-gaps.test.mjs",
     "tests/js/edge-gaps-unbuilt.test.mjs",
     "tests/js/edge-gaps-later-attempt.test.mjs",
+    "tests/js/control-session.test.mjs",
 ]
 
 
