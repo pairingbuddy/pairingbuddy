@@ -17,13 +17,18 @@ function boundGoal(goal) {
   return goal.length > GOAL_LIMIT ? `${goal.slice(0, GOAL_LIMIT - 1)}…` : goal;
 }
 
-export function view({ records }) {
-  const rows = records.map(({ session_id, goal, state, needs_you }) => ({
-    session_id,
-    goal: boundGoal(goal),
-    state,
-    needs_you,
-  }));
+function deliveryOf(sent, session_id, state) {
+  const answered = (sent ?? []).some((s) => s.session_id === session_id && s.kind === "answer");
+  if (!answered) return undefined;
+  return state === "asking" ? "sent" : "received";
+}
+
+export function view({ records, sent }) {
+  const rows = records.map(({ session_id, goal, state, needs_you }) => {
+    const row = { session_id, goal: boundGoal(goal), state, needs_you };
+    const delivery = deliveryOf(sent, session_id, state);
+    return delivery ? { ...row, delivery } : row;
+  });
   const sorted = rows.sort((a, b) => Number(b.needs_you) - Number(a.needs_you));
   return rows.length === 0 ? { rows: sorted, message: "No session is running." } : { rows: sorted };
 }
@@ -43,5 +48,8 @@ export function route({ records, answer, task }) {
   if (!asking) {
     return { deliveries: [], refused: "No session is waiting on that question." };
   }
-  return { deliveries: [{ session_id: asking.session_id, question_id: answer.question_id, text: answer.text }] };
+  return {
+    deliveries: [{ session_id: asking.session_id, question_id: answer.question_id, text: answer.text }],
+    sent: [{ session_id: asking.session_id, kind: "answer" }],
+  };
 }
