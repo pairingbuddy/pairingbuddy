@@ -204,6 +204,18 @@ describe("RED", IN_PARALLEL, () => {
     assert.deepEqual(repo.runs(), [], "nothing ran");
   });
 
+  // Live, build unit T8c (Task 121): the build's "edge tests" grepped the source for the words, so the gaps passed as built.
+  test("a test written for an edge gap that only greps source text is refused as cover before it runs", () => {
+    const gap = { id: "edge-1", text: "the re-plan merge", from: { stage: "code-safety-net", attempt: 1, step: "fix" } };
+    const repo = makeRepo({ rows: [row("t1", { test_case_id: "edge-1", scenario_id: "edge-1" })], ledger: { tests: { edgeGaps: [gap] } } });
+    const seed = repo.head();
+    repo.write("tests/a.mjs", 'test("t1", () => {\n  const src = readFileSync("src.mjs", "utf8");\n  assert.ok(src.includes("mergeReplan"));\n});\n');
+    writeArtifact(repo, redKey(), fileReturn(redKey(), { files_changed: ["tests/a.mjs"] }));
+
+    assertRefused(repo, seed, step(repo, "red", redKey()), /test t1 is written for edge-1.*reads a file's text and only matches words in it.*calls the code/s);
+    assert.deepEqual(repo.runs(), [], "nothing ran");
+  });
+
   test("a failing test over its runner's max_test_seconds is sent back to be a fast unit test", () => {
     const repo = makeRepo({ runnerConfig: { max_test_seconds: 0.001 } });
     const seed = repo.head();

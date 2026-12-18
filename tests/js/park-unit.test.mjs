@@ -127,6 +127,23 @@ test("a unit after a parked earlier letter of its tracer with no Depends on line
   assert.match(opened.notices[0], /unit "Import" \(T1b\) follows "Export" \(T1a\).*Depends on: Export/);
 });
 
+// Live, 2026-12-17: a parked publish unit whose ledger no longer held the G:publish question showed nowhere, and pb took it
+// up for nothing. Its own kept question asks it, and the human's approval moves it.
+test("a parked publish unit whose ledger lost its G:publish question still asks, and takes the human's approval", () => {
+  const { repo } = waitingAtPublish();
+  const id = park(repo);
+  const parkedLedger = join(parkedDir(repo), id, ".pairingbuddy", "run", "task", "ledger.json");
+  updateLedger(parkedLedger, (ledger) => ({ ...ledger, needsHuman: null }));
+  buildNextUnit(repo, "import", "Task B");
+
+  const ledger = JSON.parse(readFileSync(parkedLedger, "utf8"));
+  assert.notEqual(parkedWait({ ...entryOf(repo, id), id }, ledger), null, "the approval is asked from the parked entry");
+  const answered = pb(repo, "human", "parked", id, "publish");
+
+  assert.equal(answered.code, 0, answered.stderr);
+  assert.match(statusAction(repo), new RegExp(`answered its G:publish.*Run node \\S+ unit switch ${id}\\b`));
+});
+
 test("the human approves a parked unit from outside the session; pb takes it up at the next task boundary and publishes it", () => {
   const { repo, branch } = waitingAtPublish();
   const exportId = park(repo);

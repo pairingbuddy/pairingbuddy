@@ -44,8 +44,17 @@ export const SEND_BACKS = 1;
 export const sendBackMayGo = (sentBack, to) => (sentBack ?? []).filter((back) => back.to === to).length < SEND_BACKS;
 // Behaviour handed back to the build and still unbuilt (shared-node/edge-behaviour.mjs) goes back to the build within the
 // same cap, every send-back to the build counted, and once more for each time the human answered the ask about it (asks):
-// their answer is new guidance, so one more build may write its tests.
-export const edgeSendBackMayGo = ({ sentBack, asks = 0 }) => (sentBack ?? []).filter((back) => back.to === "code-tdd").length < SEND_BACKS + asks;
+// their answer is new guidance, so one more build may write its tests. Gaps no build was handed yet (fresh: the safety
+// net found them on a later attempt) go to the build like the first ones, until the build ran its STAGE_TRIES attempts
+// (live, build unit T8c: the second attempt's gaps were never handed over, and the task stopped as tests-not-built).
+export const edgeSendBackMayGo = ({ sentBack, asks = 0, fresh = false }) => {
+  const sent = (sentBack ?? []).filter((back) => back.to === "code-tdd").length;
+  return sent < SEND_BACKS + asks || (fresh && sent < STAGE_TRIES - 1 + asks);
+};
+
+// Unmet done conditions at the task's end send the run back to the safety net within the same cap, once more for each
+// answer of the human to the ask about them. sent: the end's send-backs to the safety net for them.
+export const doneSendBackMayGo = ({ sent, asks = 0 }) => sent < SEND_BACKS + asks;
 
 // How many times the build is asked to mend a red full suite in one attempt before the run stops.
 export const MEND_ASKS = 4;

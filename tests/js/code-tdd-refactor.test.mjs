@@ -239,7 +239,8 @@ for (const [name, schemaFile, agentType] of [
 
 // ---------- low findings wait for the safety net ----------
 
-const graded = (pb_key, ...pairs) => ({ pb_key, ambiguity: null, focus_changes: [], findings: pairs.map(([focus, severity]) => ({ ...lensFinding(focus), severity, claim: `a ${severity} ${focus} claim` })) });
+// Each finding at its own line, so no two are the same finding said twice.
+const graded = (pb_key, ...pairs) => ({ pb_key, ambiguity: null, focus_changes: [], findings: pairs.map(([focus, severity], i) => ({ ...lensFinding(focus), where: lensFinding(focus).where.replace(/:1$/, `:${i + 1}`), severity, claim: `a ${severity} ${focus} claim` })) });
 
 test("code-tdd-a-review-whose-findings-are-all-low-runs-no-fixer-and-records-them-as-deferred", async () => {
   const { calls, result } = await runStage({ worker: (agentType, pb_key) => (agentType === LENS ? graded(pb_key, ["test-quality", "low"], ["code-smell", "low"]) : undefined) });

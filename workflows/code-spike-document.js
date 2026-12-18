@@ -477,7 +477,7 @@ const LENSES = {
         {
           "name": "claims",
           "model": "sonnet",
-          "brief": "Check every statement in the title and body against the unit diff (subject_diff) and the recorded runs in the unit record (reportSummary, gateSources, blocking, lessons). Flag any claim the diff or the record does not show, and any claim stated more strongly than they show. In a refresh there is no unit record: check against the diff and the Findings and Verification sections of the old body (old_body)."
+          "brief": "Check every statement in the title and body against the unit diff (subject_diff) and the recorded runs in the unit summary (unit_summary: each task's reportSummary, gateSources, blocking, lessons and fullSuite, the open questions and the accepted findings). When subject_diff is an index of pieces, Read only the pieces a claim needs. Flag any claim the diff or the record does not show, and any claim stated more strongly than they show. In a refresh there is no unit record: check against the diff and the Findings and Verification sections of the old body (old_body)."
         },
         {
           "name": "permanence",
@@ -756,7 +756,8 @@ const STAGES = {
   "defaultTaskType": "config_change",
   "maxAgents": 1000,
   "stageMaxAgents": {
-    "code-tdd": 600
+    "code-tdd": 600,
+    "pr-draft": 40
   },
   "migratedTypes": [
     "config_change",
@@ -1238,7 +1239,7 @@ async function coverPieces({ readers, pieces, callPart, kind = 'lens' }) {
 // The fix loop of lensAttack: one fix agent per group of surviving findings, run one group at a time.
 // It needs these names from elsewhere:
 //   buildKey, buildLabel, fixAttemptRound: the stage's pb-inline-module lines (keys, labels)
-//   lensOfFinding: the pb-inline-module line for shared-node/lens-merge.mjs
+//   lensOfPart, fixGroupsOf (one group per lens, whatever its parts): the pb-inline-module line for shared-node/lens-merge.mjs
 //   fixKeepProblem: the pb-inline-module line for shared-node/handoffs.mjs (artifact mode only)
 //   mistakeKey, normalizeApproach: the pb-inline-module line for shared-node/mistake-check.mjs
 //   asPromptData, taskBlock: the other shared sources
@@ -1258,6 +1259,7 @@ async function coverPieces({ readers, pieces, callPart, kind = 'lens' }) {
 //     fix.beforeKey (required in artifact mode): the name under which the fix agent is given the latest kept artifact's path among its inputs; without it the key becomes the string 'undefined'
 //     fix.lint (optional, true for a lint loop): each kept-or-not decision starts with a lone 'pr lint' run after the fix
 //     fix.taskType (optional): the run's task type, which the keep check reads (only a bug fix's scenarios name a family)
+//     fix.failing (optional): the failing test ids the task was handed, which the keep check reads (the scenarios cover each)
 //   fix.requiredPaths (optional): input names fix.paths must hold; a fix without one is refused before any agent is spawned
 
 // The lens whose findings are lint failures. pr-draft names its lint findings `${LINT_LENS}-<n>` and lensOfFinding strips the number, so the stage and this loop meet on this name.
@@ -1266,16 +1268,6 @@ const LINT_LENS = 'lint';
 // The most agents one fix attempt can spawn (see fixLoop): a code-mode checkpoint may run twice.
 const attemptAgents = (artifactMode) => (artifactMode ? 4 : 5);
 const FIX_DIFF_PATH = '.pairingbuddy/run/fix.diff';
-// Survivors grouped by the lens that found them (lensOfFinding), in survivor order, as g1, g2, ...
-function fixGroupsOf(survivors) {
-  const byLens = new Map();
-  survivors.forEach((finding) => {
-    const lens = lensOfFinding(finding);
-    byLens.set(lens, [...(byLens.get(lens) ?? []), finding]);
-  });
-  return [...byLens].map(([lens, findings], i) => ({ id: `g${i + 1}`, lens, findings }));
-}
-
 const fixArtifactPathOf = (key) => `.pairingbuddy/run/task/artifacts/${key}.json`;
 
 // One fix attempt for attempt.group; attempt is { group, fixAttempt, notes, failedAttempts, before, artifactMode, retry, mustChangeApproach, rejectedApproaches (default []) }.
@@ -1337,7 +1329,7 @@ async function fixGroup(config, attempt, spent) {
   const normalized = normalizeApproach(approach);
   if (normalized !== '' && rejectedApproaches.some((rejected) => normalizeApproach(rejected) === normalized)) return { blocker, outcome: 'repeated', key, approach };
   // A fix whose return the stage's finish would refuse is never kept, whatever a checker would say of it.
-  const unkeepable = artifactMode ? fixKeepProblem(config.stage, fixed, fix.taskType) : null;
+  const unkeepable = artifactMode ? fixKeepProblem(config.stage, fixed, fix.taskType, fix.failing ?? []) : null;
   if (unkeepable !== null) return { blocker, outcome: 'finish-refused', key, approach, why: unkeepable };
   let handedToBuild = 0;
   if (!artifactMode) {
@@ -1528,11 +1520,13 @@ async function lensAttack(config) {
     ...(config.schema === undefined ? {} : { schema: config.schema }),
   });
   // Every piece goes to one part of each lens, and a part that skipped pieces reads them once more (cover-pieces.mjs).
-  const { parts, results, answered, healed, unreadLines } = await coverPieces({ readers: config.lenses, pieces: config.pieces, callPart });
+  // Only a piece stage's review is split over pieces (piecesOfReview): any other runs each lens once, whatever pieces it is given.
+  const { parts, results, answered, healed, unreadLines } = await coverPieces({ readers: config.lenses, pieces: piecesOfReview(config.stage, config.pieces), callPart });
   const lensReturns = parts.map((part, i) => ({ lens: part.lens, result: results[i] }));
   const ranked = rankLensReturns(lensReturns, config);
   const plan = { ...ranked, uncovered: ranked.uncovered.filter((name) => !healed.has(name)) };
   plan.trimmed.forEach(({ lens, dropped }) => log(`lens ${lens} trimmed ${dropped} finding(s) past its cap`));
+  if (plan.duplicates.length > 0) log(`${plan.duplicates.length} finding(s) said again by another lens or part go on once`);
   // config.agentBudget is what is left of the stage's maxAgents for this call; the lenses are already spawned and count
   // against it, and they are never capped. Findings the budget leaves no refuter for stay unrefuted.
   const budget = config.agentBudget ?? Infinity;
@@ -2137,9 +2131,100 @@ function scenarioCaseCount(scenarios) {
 
 // Why the tests stage cannot write tests from this scenarios return, in plain words, or null when it can. A bug fix is
 // fixed twice: for the reported case and for its family, so its return must also name the family (familyProblem).
-function scenariosProblem(result, taskType) {
+// failing: the ids of the failing tests a send-back handed the task (failingIdsInTask), each of which a case must name.
+function scenariosProblem(result, taskType, failing = []) {
   if (scenarioCaseCount(result?.scenarios) === 0) return 'the scenarios step returned no test cases, so the tests step would have nothing to write tests from';
-  return finalCheckCasesProblem(result) ?? (taskType === 'bug_fix' ? familyProblem(result) : null);
+  return finalCheckCasesProblem(result) ?? failingCoverageProblem(result, failing) ?? (taskType === 'bug_fix' ? familyProblem(result) : null);
+}
+
+// ---------- the failing tests a send-back hands on ----------
+// A send-back a failing full suite caused (a Mend's red suite sent to intake as a bug fix, a red-suite Mend task) names the
+// failing tests by exact id in the task, so the scenarios cover each one and the build runs them first (live, T12c1 Mend 1,
+// 2026-12-17: the scenarios planned only "ARCHITECTURE.md has no markers", which already passed, and never the failing test).
+// An id is file::name: pytest's own id, and for a test a wrapping runner ran (pytest running node --test) the inner file
+// and the test's name.
+
+const FAILING_HANDED_MAX = 20;
+const FAILING_HEAD = 'Failing tests (pb\'s own: the full suite fails on each, so a test case names each as its existing_test, and the build makes it pass):';
+const FAILURE_MARK = /^(?:FAIL|FAILED|ERROR|×|✗|✖|●|not ok \d+ -|--- FAIL:|\(fail\))\s+/;
+const NESTED_FILE = /^(?:FAIL|FAILED)\s+(\S+):$/;
+const bareFailure = (line) => String(line ?? '').trim().replace(FAILURE_MARK, '').trim();
+
+// A wrapping runner's inner failures: a file's heading line ("FAILED tests/js/x.test.mjs:") names the file of the tests
+// listed under it.
+function nestedIds(lines) {
+  const ids = [];
+  let file = null;
+  for (const line of lines) {
+    const heading = NESTED_FILE.exec(String(line ?? '').trim());
+    if (heading !== null) {
+      file = heading[1];
+      continue;
+    }
+    const bare = bareFailure(line);
+    if (bare !== '') ids.push(bare.includes('::') || file === null ? bare : `${file}::${bare}`);
+  }
+  return ids;
+}
+
+// pytest's heading for a failure ("TestC.test_x") as its id ends ("...::TestC::test_x").
+const endsAs = (id, name) => id.split('::').slice(1).join('.') === name;
+
+// The exact ids of the tests the failing runs name, the inner ones behind a wrapper too; the wrapper itself (a test whose
+// output held them, run.wrappers) is left out, as its inner tests stand for it. Bounded at FAILING_HANDED_MAX.
+function failingTestIds(runs) {
+  const ids = [];
+  for (const run of Array.isArray(runs) ? runs : []) {
+    const wrappers = Array.isArray(run?.wrappers) ? run.wrappers : [];
+    const outer = (run?.failures ?? []).map(bareFailure).filter((id) => id !== '' && !wrappers.some((name) => endsAs(id, name)));
+    for (const id of [...outer, ...nestedIds(run?.nested ?? [])]) if (!ids.includes(id)) ids.push(id);
+  }
+  return ids.slice(0, FAILING_HANDED_MAX);
+}
+
+// The lines a task carries them in; empty for none. A backtick in an id is written as a quote, so the list reads back.
+function failingBlock(ids) {
+  if (!Array.isArray(ids) || ids.length === 0) return '';
+  return [FAILING_HEAD, ...ids.map((id) => `- \`${String(id).replace(/`/g, "'")}\``)].join('\n');
+}
+
+// The failing test ids a task carries (failingBlock), at any indent; [] when it carries none.
+function failingIdsInTask(text) {
+  const lines = String(text ?? '').split('\n');
+  const at = lines.findIndex((line) => line.trim() === FAILING_HEAD);
+  if (at === -1) return [];
+  const ids = [];
+  for (const line of lines.slice(at + 1)) {
+    const item = /^\s*- `(.*)`\s*$/.exec(line);
+    if (item === null) break;
+    ids.push(item[1]);
+  }
+  return ids;
+}
+
+const existingIdOf = (testCase) => {
+  const named = testCase?.existing_test;
+  return typeof named?.test_file === 'string' && typeof named?.test_function === 'string' ? `${named.test_file}::${named.test_function}` : null;
+};
+
+// Why the scenarios leave a handed failing test uncovered, or null: each must be a test case's existing_test, so its RED is
+// that test failing and its GREEN makes it pass. A new test, or a case that only names it in words, may already pass at
+// RED and proves nothing about the failure.
+function failingCoverageProblem(result, failing) {
+  if (!Array.isArray(failing) || failing.length === 0) return null;
+  const named = new Set((Array.isArray(result?.scenarios) ? result.scenarios : []).flatMap((scenario) => (Array.isArray(scenario?.test_cases) ? scenario.test_cases.map(existingIdOf) : [])));
+  const missing = failing.filter((id) => !named.has(id));
+  if (missing.length === 0) return null;
+  return `the full suite fails on tests the scenarios do not cover: ${missing.join('; ')}. Give each a test case whose existing_test names it (test_file is the part before the first ::, test_function the rest), so its RED is that test failing and its GREEN makes it pass. A new test, or a case that already passes at RED, is no cover for a failing test`;
+}
+
+// Whether a build row is a handed failing test: an older test (existing) the task did not write, named by its exact id.
+const isHandedRow = (row, failing) => row?.existing === true && Array.isArray(failing) && failing.includes(`${row.test_file}::${row.test_function}`);
+
+// The build's test ids with the handed failing tests first, in their own order otherwise: they are the build's first work.
+function handedFirst(rows, failing) {
+  const list = Array.isArray(rows) ? rows : [];
+  return [...list.filter((row) => isHandedRow(row, failing)), ...list.filter((row) => !isHandedRow(row, failing))].map((row) => row.test_id);
 }
 
 // Why the build must not write tests from the scenarios that stand now, or null: the scenarios stage recorded at its finish
@@ -2224,17 +2309,18 @@ function spikeDocumentProblem(result) {
 
 const FIX_KEEP_CHECKS = {
   intake: (result) => missingTextProblem(result, 'task_type', 'the run is typed from it'),
-  'code-scenarios': (result, taskType) => scenariosProblem(result, taskType),
+  'code-scenarios': (result, taskType, failing) => scenariosProblem(result, taskType, failing),
   'code-spike-document': (result) => spikeDocumentProblem(result),
   'pr-draft': (result) => missingTextProblem(result, 'title', 'the pull request is opened with it') ?? missingTextProblem(result, 'body', 'the pull request\'s description is its body'),
 };
 
 // Why the stage could not finish with this fix's return standing, as feedback for the next try, or null when it could (or
-// the stage has no keep check). taskType is the run's: only a bug fix must name its family.
-function fixKeepProblem(stage, result, taskType) {
+// the stage has no keep check). taskType is the run's: only a bug fix must name its family. failing: the failing test ids
+// the task was handed, which the scenarios must still cover.
+function fixKeepProblem(stage, result, taskType, failing = []) {
   if (!Object.hasOwn(FIX_KEEP_CHECKS, stage)) return null;
   if (result === null || typeof result !== 'object') return 'the fix returned nothing pb can read';
-  return FIX_KEEP_CHECKS[stage](result, taskType);
+  return FIX_KEEP_CHECKS[stage](result, taskType, failing);
 }
 
 // Stage keys: <stage>.<role>.<item>.r<round>.a<attempt>
@@ -2498,8 +2584,13 @@ function pieceCoverage({ readers, pieces, resultOf, kind = 'lens' }) {
 // The stages whose lens round reads the subject in pieces: their workflow passes pb snapshot's pieces to the lens attack,
 // which covers every piece (coverPieces). Every other review reads its subject as one, never split, so pb records no
 // pieces for it and no surface counts parts of its lenses: a piece pb cut and no reader was given is never "uncovered".
-const PIECE_STAGES = ['code-safety-net', 'pr-draft'];
+// pr-draft is not one: its lenses check the body (a few hundred words) against the diff and the unit's summary, reading only
+// the pieces a claim needs, so each lens is one part whatever the unit's length (live, unit 002: 26 parts, 210 agents).
+const PIECE_STAGES = ['code-safety-net'];
 const readsPieces = (stage) => PIECE_STAGES.includes(stage);
+
+// The pieces a stage's review is split over: all of them in a piece stage, none (one part per lens) in any other.
+const piecesOfReview = (stage, pieces) => (readsPieces(stage) && Array.isArray(pieces) ? pieces : []);
 
 // The pieces of the subject a stage attempt reviewed, as pb snapshot recorded them in the ledger (the last snapshot of
 // that attempt); none when it recorded none (one piece or less is recorded too, and reads as one part per reader), and
@@ -2525,6 +2616,41 @@ function wiredLensConfig(lensMap, stage, taskType) {
   if (row === undefined) return { lenses: [] };
   const { refute, maxRefuters, maxFindingsPerLens } = row;
   return { lenses: row.taskTypes === undefined && row.wiresAll !== true ? row.lenses.slice(0, 1) : row.lenses, refute, maxRefuters, maxFindingsPerLens };
+}
+
+// What makes two findings one: the same place and the same claim, whichever lens or part said them. A place is a file and
+// its lines ("cart.py:11", "pr-body.md lines 5-7", ".pairingbuddy/run/pr-body.md:5-7 (Impact)" are told the same way);
+// a file alone names no place two findings can share, so such a finding is never merged. Two claims are the same when
+// at least SAME_CLAIM_OVERLAP of their words (the gist: the title, else the claim's first sentence) are shared.
+const SAME_CLAIM_OVERLAP = 0.5;
+const COMMON_WORDS = new Set(['the', 'and', 'for', 'this', 'that', 'with', 'are', 'was', 'its', 'but', 'from', 'only', 'into', 'than', 'has', 'have', 'not']);
+const plainText = (text) => String(text ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+function placeOfFinding(finding) {
+  const where = plainText(finding.where)
+    .replace(/\s*\([^()]*\)$/, '')
+    .replace(/,?\s+lines?\s+(\d+(?:-\d+)?)$/, ':$1')
+    .replace(/^(?:\.\/)?(?:\.pairingbuddy\/run\/)?/, '');
+  return /:\d+(-\d+)?$/.test(where) ? where : null;
+}
+const gistOfFinding = ({ title, claim }) => (typeof title === 'string' && title.trim() !== '' ? title : String(claim ?? '').split(/(?<=[.!?])\s/)[0]);
+const wordsOf = (finding) => new Set(plainText(gistOfFinding(finding)).split(/[^a-z0-9]+/).filter((word) => word.length > 2 && !COMMON_WORDS.has(word)));
+function sameClaim(a, b) {
+  if (a.size === 0 || b.size === 0) return a.size === b.size;
+  const shared = [...a].filter((word) => b.has(word)).length;
+  return shared / (a.size + b.size - shared) >= SAME_CLAIM_OVERLAP;
+}
+
+// The findings that are one finding, as groups in the order each was first said: the first of a group is the one kept.
+function sameFindingGroups(findings) {
+  const groups = [];
+  for (const finding of findings) {
+    const place = placeOfFinding(finding);
+    const words = wordsOf(finding);
+    const group = place === null ? undefined : groups.find((one) => one.place === place && sameClaim(one.words, words));
+    if (group === undefined) groups.push({ place, words, members: [finding] });
+    else group.members.push(finding);
+  }
+  return groups.map(({ members }) => members);
 }
 
 // A verdict counts only for the finding it was sent for: the refuter returns the finding_id it believes it attacked, and a
@@ -2574,12 +2700,17 @@ function rankLensReturns(returns, config) {
     const kept = config.maxFindingsPerLens === undefined ? ranked : ranked.slice(0, config.maxFindingsPerLens);
     return { lens: lens.name, covered, kept, dropped: ranked.length - kept.length };
   });
-  const ranked = perLens.flatMap(({ kept }) => kept).sort(byRank);
+  // The same finding said by several lenses or parts goes on once, as its highest ranked saying: one refuter, one fix,
+  // one line at the gate. duplicates names each saying left out and the one it is a duplicate of.
+  const groups = sameFindingGroups(perLens.flatMap(({ kept }) => kept).sort(byRank));
+  const ranked = groups.map(([first]) => first);
+  const duplicates = groups.flatMap(([first, ...rest]) => rest.map(({ id }) => ({ id, of: first.id })));
   const cut = refuterCount === null ? ranked.length : refuterCount;
   return {
     refuting: refuterCount !== null,
     uncovered: perLens.filter(({ covered }) => !covered).map(({ lens }) => lens),
     trimmed: perLens.filter(({ dropped }) => dropped > 0).map(({ lens, dropped }) => ({ lens, dropped })),
+    duplicates,
     sent: ranked.slice(0, cut),
     pastCut: ranked.slice(cut),
   };
@@ -2613,14 +2744,26 @@ function settleLensRound({ refuting, uncovered, sent, pastCut }, verdicts = []) 
 // since the fix loop is only given survivors. keptLenses: the lenses whose fix group a kept fix answered. The gate's
 // open-doubt check and the stage's return to the session both read this one rule.
 function findingOutcomes({ survivors = [], refuted = [], unrefuted = [] }, keptLenses = []) {
-  const kept = new Set(keptLenses);
+  // A fix group is one lens's survivors from all its parts, so a kept fix answers every part of that lens.
+  const kept = new Set([...keptLenses].map(lensOfPart));
   // The title is the gist a lens gives with each new finding; older returns carry none, so it is left out then.
   const outcomeOf = ({ id, title, claim, where }, outcome) => ({ id, ...(typeof title === 'string' ? { title } : {}), claim, where, outcome });
   return [
-    ...survivors.map((finding) => outcomeOf(finding, kept.has(lensOfFinding(finding)) ? 'fixed' : 'left as is')),
+    ...survivors.map((finding) => outcomeOf(finding, kept.has(lensOfPart(lensOfFinding(finding))) ? 'fixed' : 'left as is')),
     ...refuted.map((finding) => outcomeOf(finding, 'not a real problem')),
     ...unrefuted.map((finding) => outcomeOf(finding, 'left as is')),
   ];
+}
+
+// The fix groups of a round's survivors: one per lens, whatever parts of it said them, in survivor order, as g1, g2, ...
+// A lens read in parts is still one lens: its findings are fixed by one redraft or one fix, never one per part.
+function fixGroupsOf(survivors) {
+  const byLens = new Map();
+  survivors.forEach((finding) => {
+    const lens = lensOfPart(lensOfFinding(finding));
+    byLens.set(lens, [...(byLens.get(lens) ?? []), finding]);
+  });
+  return [...byLens].map(([lens, findings], i) => ({ id: `g${i + 1}`, lens, findings }));
 }
 
 // The report's one call: rank, then settle over the verdicts the tap recorded.
