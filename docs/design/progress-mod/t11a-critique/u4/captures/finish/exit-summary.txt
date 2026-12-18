@@ -1,6 +1,6 @@
 [33m⚡[0m Pairing Buddy — Solo Mode
 
-Plan: [2mdocs/plans/discounts.md[0m
+Plan: [2mdocs/tasks/discounts.md[0m
 Branch: [2msolo/s9[0m
 
 

@@ -1,6 +1,6 @@
 # Progress mod, round 5
 
-Round 5 has two parts. The cycle shrinks to a marker on the test's own line, and the pane gains an HTML report for depth. Markings follow round 4: a dotted magenta underline means invented, and a dotted cyan underline means borrowed from `docs/plans/deterministic-workflows.md`.
+Round 5 has two parts. The cycle shrinks to a marker on the test's own line, and the pane gains an HTML report for depth. Markings follow round 4: a dotted magenta underline means invented, and a dotted cyan underline means borrowed from the real local plan.
 
 | Image | What it shows |
 |---|---|

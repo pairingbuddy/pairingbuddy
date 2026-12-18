@@ -27,4 +27,4 @@ node docs/design/progress-mod/t4c-lens-view/src/frames.mjs
 - Spend is one dim line: agents against the step's cap, and output tokens only once the step has ended. There are no dollars.
 - The fix numbers (fix 1, fix 2) count the fixes in the order they ran. The "undone of 5 allowed" count matches the stop.
 
-Open choices are written up in `docs/plans/test-drive-decisions.md`, numbers 78 to 84.
+Open choices are written up in the local test-drive decisions note, numbers 78 to 84.

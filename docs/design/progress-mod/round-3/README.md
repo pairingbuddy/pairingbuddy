@@ -2,7 +2,7 @@
 
 Round 3 is built around five questions: where are we, how much did we spend, how much is left, are we going in circles, and is anything deviating. A one-row band is always visible and answers all five. `▸ pane` opens the wide pane, which is round 2's direction A with the five questions as its top section. Planning has frames of its own.
 
-Markings: a **dotted magenta underline** is made up. A **dotted cyan underline** is borrowed from a real plan, `docs/plans/deterministic-workflows.md` (local, gitignored), and placed in an invented planning run. Everything else comes from the recording each caption names.
+Markings: a **dotted magenta underline** is made up. A **dotted cyan underline** is borrowed from a real plan, the local plan for this work (gitignored), and placed in an invented planning run. Everything else comes from the recording each caption names.
 
 ## Frames
 

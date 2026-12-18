@@ -882,7 +882,7 @@ Branch: (branch not recorded)                                │
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Task 1: Fix apply_discount
-Plan: docs/plans/discounts.md                                │ ● between steps · next: work out the task type
+Plan: docs/tasks/discounts.md                                │ ● between steps · next: work out the task type
 Branch: (branch not recorded)                                │ 
                                                              │ MOD pane @60 room 18
                                                              │ GOAL     Task 1: Fix apply_discount
@@ -909,7 +909,7 @@ Spend: unknown                                               │          next: 
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Task 1: Fix apply_discount
-Plan: docs/plans/discounts.md                                │ ● work out the task type │ 0:00 · 0 agents
+Plan: docs/tasks/discounts.md                                │ ● work out the task type │ 0:00 · 0 agents
 Branch: (branch not recorded)                                │ 
                                                              │ MOD pane @60 room 18
                                                              │ GOAL     Task 1: Fix apply_discount
@@ -935,7 +935,7 @@ Spend: unknown                                               │ PR       —
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Task 1: Fix apply_discount
-Plan: docs/plans/discounts.md                                │ ● work out the task type │ 0:06 · 3 agents
+Plan: docs/tasks/discounts.md                                │ ● work out the task type │ 0:06 · 3 agents
 Branch: (branch not recorded)                                │ 
                                                              │ MOD pane @60 room 18
                                                              │ GOAL     Task 1: Fix apply_discount
@@ -962,7 +962,7 @@ Spend: unknown                                               │ PR       —
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Task 1: Fix apply_discount
-Plan: docs/plans/discounts.md                                │ ● work out the task type │ 0:09 · 4 agents
+Plan: docs/tasks/discounts.md                                │ ● work out the task type │ 0:09 · 4 agents
 Branch: (branch not recorded)                                │ 
                                                              │ MOD pane @60 room 18
                                                              │ GOAL     Task 1: Fix apply_discount
@@ -986,7 +986,7 @@ Spend: unknown                                               │ PR       —
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Task 1: Fix apply_discount
-Plan: docs/plans/discounts.md                                │ ● write test scenarios │ 0:19 · 4 agents │ details: /pb 
+Plan: docs/tasks/discounts.md                                │ ● write test scenarios │ 0:19 · 4 agents │ details: /pb 
 Branch: (branch not recorded)                                │ 
                                                              │ MOD pane @60 room 18
                                                              │ GOAL     Task 1: Fix apply_discount
@@ -1013,7 +1013,7 @@ Spend: unknown                                               │ PR       —
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Task 1: Fix apply_discount
-Plan: docs/plans/discounts.md                                │ ● build test by test │ 0:39 · 8 agents │ details: /pb 
+Plan: docs/tasks/discounts.md                                │ ● build test by test │ 0:39 · 8 agents │ details: /pb 
 Branch: (branch not recorded)                                │ 
                                                              │ MOD pane @60 room 18
                                                              │ GOAL     Task 1: Fix apply_discount
@@ -1040,7 +1040,7 @@ Spend: unknown                                               │ PR       —
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Task 1: Fix apply_discount
-Plan: docs/plans/discounts.md                                │ ● RED · apply discount 100 10 returns 90 │ details: /pb 
+Plan: docs/tasks/discounts.md                                │ ● RED · apply discount 100 10 returns 90 │ details: /pb 
 Branch: (branch not recorded)                                │ 
                                                              │ MOD pane @60 room 18
                                                              │ GOAL     Task 1: Fix apply_discount
@@ -1065,7 +1065,7 @@ Spend: unknown                                               │          return
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Task 1: Fix apply_discount
-Plan: docs/plans/discounts.md                                │ ● safety-net review │ 1:35 · 17 agents │ details: /pb 
+Plan: docs/tasks/discounts.md                                │ ● safety-net review │ 1:35 · 17 agents │ details: /pb 
 Branch: (branch not recorded)                                │ 
                                                              │ MOD pane @60 room 18
                                                              │ GOAL     Task 1: Fix apply_discount
@@ -1089,7 +1089,7 @@ Spend: unknown                                               │ PR       —
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Task 1: Fix apply_discount
-Plan: docs/plans/discounts.md                                │ ● all steps done · details: /pb · report: /pb-report
+Plan: docs/tasks/discounts.md                                │ ● all steps done · details: /pb · report: /pb-report
 Branch: (branch not recorded)                                │ 
                                                              │ MOD pane @60 room 18
                                                              │ GOAL     Task 1: Fix apply_discount
@@ -1161,7 +1161,7 @@ Spend: unknown                                               │ BUILT    1 test
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Task 3: Add discounted_total
-Plan: docs/plans/discounts.md                                │ ▲ NEEDS YOU · your sign-off at the end │ details: /pb 
+Plan: docs/tasks/discounts.md                                │ ▲ NEEDS YOU · your sign-off at the end │ details: /pb 
 Branch: (branch not recorded)                                │ 
                                                              │ MOD pane @60 room 18
                                                              │ GOAL     Task 3: Add discounted_total
@@ -1208,7 +1208,7 @@ Branch: (branch not recorded)                                │
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Task 1: Fix apply_discount
-Plan: docs/plans/discounts.md                                │ ● all steps done · details: /pb · report: /pb-report
+Plan: docs/tasks/discounts.md                                │ ● all steps done · details: /pb · report: /pb-report
 Branch: solo/s9                                              │ 
                                                              │ MOD pane @60 room 18
                                                              │ GOAL     Task 1: Fix apply_discount
@@ -1235,7 +1235,7 @@ Spend: 473805 tokens                                         │ REVIEW   —
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Task 1: Fix apply_discount
-Plan: docs/plans/discounts.md                                │ Pairing Buddy · last run finished · details: /pb
+Plan: docs/tasks/discounts.md                                │ Pairing Buddy · last run finished · details: /pb
 Branch: solo/s9                                              │ 
                                                              │ MOD pane @60 room 18
                                                              │ GOAL     Task 1: Fix apply_discount
@@ -1262,7 +1262,7 @@ Spend: 473805 tokens                                         │ TESTS    ✓ 1 
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Task 1: Fix apply_discount
-Plan: docs/plans/discounts.md                                │ ● all steps done · details: /pb · report: /pb-report
+Plan: docs/tasks/discounts.md                                │ ● all steps done · details: /pb · report: /pb-report
 Branch: solo/s9                                              │ 
                                                              │ MOD pane @60 room 18
                                                              │ GOAL     Task 1: Fix apply_discount
@@ -1289,7 +1289,7 @@ Spend: 651572 tokens                                         │          ✓ ap
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Task 1: Fix apply_discount
-Plan: docs/plans/discounts.md                                │ ✓ DONE · next in the plan: Discounted totals
+Plan: docs/tasks/discounts.md                                │ ✓ DONE · next in the plan: Discounted totals
 Branch: solo/s9                                              │ 
                                                              │ MOD pane @60 room 18
                                                              │ GOAL     Task 1: Fix apply_discount
@@ -1318,7 +1318,7 @@ Spend: 651572 tokens                                         │ BUILT    1 test
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Task 2: Add discounted_total
-Plan: docs/plans/discounts.md                                │ ▲ NEEDS YOU · your OK on the task type │ details: /pb 
+Plan: docs/tasks/discounts.md                                │ ▲ NEEDS YOU · your OK on the task type │ details: /pb 
 Branch: solo/s9                                              │ 
                                                              │ MOD pane @60 room 18
                                                              │ GOAL     Task 2: Add discounted_total
@@ -1345,7 +1345,7 @@ Spend: 740742 tokens                                         │ PLAN     T1: Di
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Task 2: Add discounted_total
-Plan: docs/plans/discounts.md                                │ ▲ NEEDS YOU · your OK on the task type │ details: /pb 
+Plan: docs/tasks/discounts.md                                │ ▲ NEEDS YOU · your OK on the task type │ details: /pb 
 Branch: solo/s9                                              │ 
                                                              │ MOD pane @60 room 18
                                                              │ GOAL     Task 2: Add discounted_total
@@ -1372,7 +1372,7 @@ pull requests:                                               │              PR
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Task 2: Add discounted_total
-Plan: docs/plans/discounts.md                                │ Pairing Buddy · last run finished · details: /pb
+Plan: docs/tasks/discounts.md                                │ Pairing Buddy · last run finished · details: /pb
 Branch: solo/s9                                              │ 
                                                              │ MOD pane @60 room 18
                                                              │ GOAL     Task 2: Add discounted_total
@@ -1399,7 +1399,7 @@ pull requests:                                               │              PR
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Task 1: Fix apply_discount
-Plan: docs/plans/discounts.md                                │ ● all steps done · details: /pb · report: /pb-report
+Plan: docs/tasks/discounts.md                                │ ● all steps done · details: /pb · report: /pb-report
 Branch: solo/s9                                              │ 
                                                              │ MOD pane @60 room 18
                                                              │ GOAL     Task 1: Fix apply_discount
@@ -1426,7 +1426,7 @@ Spend: 379802 tokens                                         │ REVIEW   —
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Task 1: Fix apply_discount
-Plan: docs/plans/discounts.md                                │ Pairing Buddy · last run finished · details: /pb
+Plan: docs/tasks/discounts.md                                │ Pairing Buddy · last run finished · details: /pb
 Branch: solo/s9                                              │ 
                                                              │ MOD pane @60 room 18
                                                              │ GOAL     Task 1: Fix apply_discount
@@ -1453,7 +1453,7 @@ Spend: 379802 tokens                                         │ TESTS    ✓ 1 
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Task 1: Fix apply_discount
-Plan: docs/plans/discounts.md                                │ ● all steps done · details: /pb · report: /pb-report
+Plan: docs/tasks/discounts.md                                │ ● all steps done · details: /pb · report: /pb-report
 Branch: solo/s9                                              │ 
                                                              │ MOD pane @60 room 18
                                                              │ GOAL     Task 1: Fix apply_discount
@@ -1480,7 +1480,7 @@ Spend: 557200 tokens                                         │          ✓ ap
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Task 1: Fix apply_discount
-Plan: docs/plans/discounts.md                                │ ✓ DONE · next in the plan: Discounted totals
+Plan: docs/tasks/discounts.md                                │ ✓ DONE · next in the plan: Discounted totals
 Branch: solo/s9                                              │ 
                                                              │ MOD pane @60 room 18
                                                              │ GOAL     Task 1: Fix apply_discount
@@ -1509,7 +1509,7 @@ Spend: 557200 tokens                                         │ BUILT    1 test
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Task 2: Add discounted_total
-Plan: docs/plans/discounts.md                                │ ▲ NEEDS YOU · your OK on the task type │ details: /pb 
+Plan: docs/tasks/discounts.md                                │ ▲ NEEDS YOU · your OK on the task type │ details: /pb 
 Branch: solo/s9                                              │ 
                                                              │ MOD pane @60 room 18
                                                              │ GOAL     Task 2: Add discounted_total
@@ -1536,7 +1536,7 @@ Spend: 646656 tokens                                         │ PLAN     T1: Di
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Task 2: Add discounted_total
-Plan: docs/plans/discounts.md                                │ ▲ NEEDS YOU · your OK on the task type │ details: /pb 
+Plan: docs/tasks/discounts.md                                │ ▲ NEEDS YOU · your OK on the task type │ details: /pb 
 Branch: solo/s9                                              │ 
                                                              │ MOD pane @60 room 18
                                                              │ GOAL     Task 2: Add discounted_total
@@ -1563,7 +1563,7 @@ pull requests:                                               │              PR
 SOLO terminal @60                                            │ MOD band @60
 ⚡ Pairing Buddy — Solo Mode                                 │ ────────────────────────────────────────────────────────────
                                                              │ Task 2: Add discounted_total
-Plan: docs/plans/discounts.md                                │ Pairing Buddy · last run finished · details: /pb
+Plan: docs/tasks/discounts.md                                │ Pairing Buddy · last run finished · details: /pb
 Branch: solo/s9                                              │ 
                                                              │ MOD pane @60 room 18
                                                              │ GOAL     Task 2: Add discounted_total
