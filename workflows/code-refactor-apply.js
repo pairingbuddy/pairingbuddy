@@ -790,6 +790,7 @@ async function fixLoop(config, survivors, budget = Infinity) {
       // text that keeps missing the format ends the lint loop and leaves any other group (fixRetryRoute).
       const route = fixRetryRoute({ printed, failedAttempts, maxAttempts: config.maxAttempts, oneTry, blocker, blockedBefore, groupLintMisses, lintGroup: group.lens === LINT_LENS });
       ({ failedAttempts, blockedBefore } = route);
+      if (route.capped && !capped) lessons.push(`${group.id}: the stage reached its cap of ${config.maxAttempts} failed attempts, so the findings left are set aside for the human`);
       if (route.capped) capped = true;
       if (route.next === 'stop-lint-unfixed') return stop(STEP_STOPS.lintUnfixed);
       if (route.next === 'leave') break;
