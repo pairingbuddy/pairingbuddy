@@ -29,7 +29,7 @@ import { ownerProbe } from "../shared-node/owner-process.mjs";
 import { GitConfigRefused, baseBranch, defaultBranchOf, gitConfigPath, isBranchProtected, loadGitConfig, protectedBranches, readGitConfig, validateGitConfig } from "../shared-node/gitconf.mjs";
 import { doctorWarnings } from "../shared-node/git-doctor.mjs";
 import { isChangelogPath, keepBothChangelog } from "../shared-node/changelog-merge.mjs";
-import { GeneratedRefused, declaredGenerators, generatorFailedSuite, generatorsOf, isGeneratedOf, mendSweep, mergeSplit, takeInRebuildDue } from "../shared-node/generated-files.mjs";
+import { GENERATOR_TIMEOUT_MS, GeneratedRefused, REBUILD_SUBJECT, declaredGenerators, generatorFailedSuite, generatorsOf, isGeneratedOf, mendSweep, mergeSplit, takeInRebuildDue } from "../shared-node/generated-files.mjs";
 import { outsideGlobs } from "../shared-node/glob-match.mjs";
 import { PlanRefused, boxesUnder, checkboxes, planFile, planLocation, replaceFile, tickPlanBox, withHandDone, withSkipped, writePrLine } from "../shared-node/plan-boxes.mjs";
 import { humanTasksLeft, insertTaskInUnit, replaceTask } from "../shared-node/plan-text.mjs";
@@ -3694,7 +3694,7 @@ function outputsCurrent(root, paths) {
   const generators = declaredGenerators(root);
   if (paths.length === 0 || !paths.every(isGeneratedOf(generators))) return false;
   const writers = generators.filter(({ outputs }) => paths.some(isGeneratedOf([{ outputs }])));
-  return writers.every(({ check }) => check !== null && spawnSync(check[0], check.slice(1), { cwd: root, stdio: "ignore", timeout: GENERATOR_TIMEOUT_MS }).status === 0);
+  return writers.every(({ check }) => check !== null && spawnSync(check[0], check.slice(1), { cwd: unitGitCwd(root), stdio: "ignore", timeout: GENERATOR_TIMEOUT_MS }).status === 0);
 }
 
 // What a run that ends or is parked left uncommitted, less a generator's current outputs, which pb commits instead of
@@ -5917,15 +5917,13 @@ function commitMend(root, unit) {
   return { sha: headOf(root), notes };
 }
 
-const GENERATOR_TIMEOUT_MS = 600_000;
-
 // Runs each generator whose check says its outputs are stale (every one with no check), then stages each output git sees
 // changed. { staged, failed }: the outputs staged, and each generator that failed ({ command, exitCode, excerpt }).
 function rebuildGenerated(root, generators) {
   const failed = [];
   for (const { command, check } of generators) {
-    if (check !== null && spawnSync(check[0], check.slice(1), { cwd: root, stdio: "ignore", timeout: GENERATOR_TIMEOUT_MS }).status === 0) continue;
-    const done = spawnSync(command[0], command.slice(1), { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: GENERATOR_TIMEOUT_MS });
+    if (check !== null && spawnSync(check[0], check.slice(1), { cwd: unitGitCwd(root), stdio: "ignore", timeout: GENERATOR_TIMEOUT_MS }).status === 0) continue;
+    const done = spawnSync(command[0], command.slice(1), { cwd: unitGitCwd(root), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: GENERATOR_TIMEOUT_MS });
     if (done.status !== 0) failed.push({ command: command.join(" "), exitCode: done.status, excerpt: (done.stderr || done.stdout || done.error?.message || `exit ${done.status}`).trim().slice(-1500) });
   }
   const staged = generators.length === 0 ? [] : [...new Set(statusEntries(root).map(({ path }) => path).filter(isGeneratedOf(generators)))];
@@ -5935,8 +5933,6 @@ function rebuildGenerated(root, generators) {
 
 // A failed generator in one line: its command and the last line it printed.
 const failedLine = ({ command, excerpt }) => `${command}: ${excerpt.split("\n").at(-1)}`;
-
-const REBUILD_SUBJECT = "chore: Rebuild the generated files from their sources";
 
 // The one step every take-in of the base goes through (a merge or a rebase, clean or with conflicts pb settled, from pb unit
 // status, pb unit rebase, pb human take-base, a code run's base first, a publish run's take-in, a fix unit's, a restack),
