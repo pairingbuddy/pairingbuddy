@@ -15,6 +15,11 @@ const isDone = (record) => record?.done === true;
 // The one conflict a route and the gates can fall into: words the refusal and the stop share.
 const CONFLICT_WHY = "carry-over asked for RED, the RED gate says GREEN is done";
 
+// What a cycle closed: RED and GREEN both done, or a covered pass. The one rule for a finished test, which pb status, the
+// build's gates and the task's end (an edge gap's test, edge-behaviour.mjs) all read, so none of them can call a test
+// finished that another calls open.
+export const isClosedCycle = ({ red, green, covered } = {}) => isDone(covered) || (isDone(red) && isDone(green));
+
 // Why the gate refuses step for test id, or null when it takes it. pb's RED and GREEN checkpoints apply it.
 export function cycleRefusal(step, id, { red, green, covered } = {}, { cut = false } = {}) {
   if (cut) return `test ${id} was cut, so it gets no step`;

@@ -7,6 +7,7 @@ import { basename, dirname, join } from "node:path";
 import { suiteGreen, suiteRed } from "./baseline.mjs";
 import { REFACTOR_CODE_ROLE, REFACTOR_TESTS_ROLE } from "./checkpoint.mjs";
 import { pendingEdgeGaps } from "./edge-behaviour.mjs";
+import { isClosedCycle } from "./cycle-route.mjs";
 import { parseFixNotes } from "./fix-notes.mjs";
 import { failingIdsInTask, fixKeepProblem, scenariosProblem } from "./handoffs.mjs";
 import { cycleFixSides } from "./light-review.mjs";
@@ -180,10 +181,9 @@ function cycleProblem({ ledger, artifactsDir, config }) {
     if (e instanceof TestRunRefused) return `tests:cycle cannot read the tests: ${e.message}`;
     throw e;
   }
-  const isClosed = ({ red, green, covered }) => covered?.done || (red?.done && green?.done);
   // A test the human cut is off the list, whatever the test list still says.
   const cut = new Set(Array.isArray(ledger.tests?.cut) ? ledger.tests.cut.map(({ id }) => id) : []);
-  const open = rows.map(({ test_id: id }) => id).filter((id) => !cut.has(id) && !isClosed(perTestOf(ledger, id)));
+  const open = rows.map(({ test_id: id }) => id).filter((id) => !cut.has(id) && !isClosedCycle(perTestOf(ledger, id)));
   return open.length === 0 ? null : `tests:cycle has no RED and GREEN, and no covered pass, for ${open.join(", ")}`;
 }
 
