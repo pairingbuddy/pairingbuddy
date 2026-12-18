@@ -3,6 +3,7 @@ import { testListOf } from '../shared-node/test-list.mjs'
 import { isStandingScenarios, isStandingTests, newestKeyAmong, scenarioRows, scenarioTree } from '../shared-node/standing-scenarios.mjs'
 import { withPermissionAsk } from '../shared-node/permission-wait.mjs'
 import { standingGateOff, withGateOff } from '../shared-node/gate-off.mjs'
+import { withBuildDrift } from '../shared-node/build-drift.mjs'
 import { ownerProbePid, withStranded } from '../shared-node/stranded.mjs'
 import { pendingProposals, withHumanWait } from '../shared-node/human-wait.mjs'
 import { withCrash } from '../shared-node/crash.mjs'
@@ -22,6 +23,8 @@ const UNIT = '.pairingbuddy/run/unit.json'
 const CHANGED = '.pairingbuddy/run/changed.json'
 const ARTIFACTS = '.pairingbuddy/run/task/artifacts'
 const GATE_OFF = '.pairingbuddy/run/gate-off.json'
+// The session runs another pb build than the CLI it calls (shared-node/session-build.mjs): a stop until a restart.
+const PB_CHANGED = '.pairingbuddy/pb-changed.json'
 // A wait on a line only the human types (shared-node/human-wait.mjs): the session's config proposals, and the last pb
 // refusal whose only way through is a pb human verb.
 const PROPOSALS = '.pairingbuddy/run/config-proposals.json'
@@ -351,7 +354,7 @@ async function readGateOff($: EngineInterface): Promise<unknown> {
 // Claude Code's permission prompt, while it stands, reads as the question waiting on the human (withPermissionAsk), so STATUS,
 // the band and the alert treat it as any NEEDS YOU.
 async function readInputsAndTests($: EngineInterface, spawns: Spawn[]): Promise<Inputs> {
-  const [read, legacyFile, now, gateOff, ledgerWrittenMs, shim, proposalsFile, refusal, crash, unitStall, self] = await Promise.all([readJson($, LEDGER) as Promise<Ledger>, readJson($, TESTS), readClock($), readGateOff($), writtenMs($, LEDGER), exists($, SHIM), readJson($, PROPOSALS), readJson($, HUMAN_WAIT), readJson($, CRASH), readJson($, UNIT_STALL), readSelf($)])
+  const [read, legacyFile, now, gateOff, ledgerWrittenMs, shim, proposalsFile, refusal, crash, unitStall, self, pbChanged] = await Promise.all([readJson($, LEDGER) as Promise<Ledger>, readJson($, TESTS), readClock($), readGateOff($), writtenMs($, LEDGER), exists($, SHIM), readJson($, PROPOSALS), readJson($, HUMAN_WAIT), readJson($, CRASH), readJson($, UNIT_STALL), readSelf($), readJson($, PB_CHANGED)])
   // The unit record is read only for a kept stall, which stands while the unit is where it stopped.
   const unitFile = unitStall === undefined ? undefined : await readJson($, UNIT)
   const last = spawns.at(-1)
@@ -360,7 +363,7 @@ async function readInputsAndTests($: EngineInterface, spawns: Spawn[]): Promise<
   const quietSeen = { now, ledgerWrittenMs, spawnAt: last?.startedAt, spawnRunning: spawns.some(spawn => !spawn.finished), shim, stageRanHere, self }
   // ownerProbe: what this machine says of the owner's recorded process, asked only when the gone rule would claim it gone.
   const seen = { ...quietSeen, ownerProbe: await probeOwner($, ownerProbePid(read, quietSeen)) }
-  const ledger = withConfigWaits(pausedAtLastWrite(withGateOff(withStranded(withHumanWait(withStall(withCrash(withPermissionAsk(read), crash), { unitStall, unitFile }) as Ledger, { refusal }), seen), gateOff) as Ledger, ledgerWrittenMs), proposalsFile)
+  const ledger = withConfigWaits(pausedAtLastWrite(withBuildDrift(withGateOff(withStranded(withHumanWait(withStall(withCrash(withPermissionAsk(read), crash), { unitStall, unitFile }) as Ledger, { refusal }), seen), gateOff), pbChanged) as Ledger, ledgerWrittenMs), proposalsFile)
   const testsFile = (await readStandingReturn($, ledger, isStandingTests)) ?? legacyFile
   const standing = standingUnitStall(unitStall, unitFile) as UnitStall | undefined
   return { ...inputsOf({ ledger, testsFile, now, spawns }), ...(standing ? { unitStall: standing } : {}) }

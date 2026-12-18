@@ -180,7 +180,34 @@ function checkedRunner(config, id) {
   const { run_args: runArgs, test_directory: testDirectory } = runner;
   if (!Array.isArray(runArgs) || !runArgs.every((arg) => typeof arg === "string")) throw new TestRunRefused(`runner ${id} needs run_args to be a list of strings`);
   if (typeof testDirectory !== "string" || testDirectory === "") throw new TestRunRefused(`runner ${id} needs a test_directory`);
-  return { id, command: commandWords(id, runner), runArgs, testDirectory, failureCodes: failureCodes(id, runner), timeoutMs: timeoutMs(id, runner), maxTestSeconds: maxTestSeconds(id, runner), template: selectorTemplate(id, runner), filesForm: checkedFilesForm(id, runner) };
+  return { id, command: commandWords(id, runner), runArgs, testDirectory, failureCodes: failureCodes(id, runner), timeoutMs: timeoutMs(id, runner), maxTestSeconds: maxTestSeconds(id, runner), template: selectorTemplate(id, runner), filesForm: checkedFilesForm(id, runner), parseCommand: parseCommandOf(id, runner) };
+}
+
+// The runner's own cheap check that its test files parse, as words, or null when it names none.
+function parseCommandOf(id, { parse_command: command }) {
+  if (command === undefined) return null;
+  const words = typeof command === "string" ? tokenize(command) : [];
+  if (words.length === 0) throw new TestRunRefused(`runner ${id} needs parse_command to be a non-empty command, to which pb adds the test files a step changed`);
+  return words;
+}
+
+// How long a runner's parse_command may take: it is a cheap check, never a test run.
+export const PARSE_TIMEOUT_MS = 120_000;
+
+// The runs that check a step's changed test files parse, one per runner naming parse_command, each given its own files;
+// and the files no runner's parse_command takes, which pb's own check reads (shared-node/parse-check.mjs).
+export function parsePlans(config, files) {
+  const plans = [];
+  const own = [];
+  const byRunner = new Map();
+  for (const file of files) {
+    const id = runnerIdOfTestFile(config, file);
+    const words = id === null ? null : checkedRunner(config, id).parseCommand;
+    if (words === null) own.push(file);
+    else byRunner.set(id, [...(byRunner.get(id) ?? []), file]);
+  }
+  for (const [id, own] of byRunner) plans.push({ runner: id, argv: [...checkedRunner(config, id).parseCommand, ...own], failureCodes: DEFAULT_FAILURE_EXIT_CODES, timeoutMs: PARSE_TIMEOUT_MS, files: own });
+  return { plans, own };
 }
 
 // One pass over each word, so a name that holds a field's own spelling stays that name. A row cannot start a word with

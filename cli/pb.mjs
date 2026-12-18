@@ -73,6 +73,8 @@ import { carriedTests, closedTestsPutBack, isClosedCycle, recheckRoutes } from "
 import { LOOP_FILE, noteTold } from "../shared-node/auto-loop.mjs";
 import { PUBLISH_TRIES, STAGE_TRIES, conflictRunStep, doneSendBackMayGo, edgeSendBackMayGo, mendAskMayGo, pausedOver, publishTriesLeft, retryLater, retryOnNewBase, retryOnNewBuild, sendBackMayGo, suiteMendMayOpen, takeBaseHold, takeInStep, takeInWay, triesSpentAt } from "../shared-node/auto-route.mjs";
 import { clearPause, readPause, writePause } from "../shared-node/pause.mjs";
+import { noteBuildDrift, readDriftMarker } from "../shared-node/session-build.mjs";
+import { parseProblem, parseRefusalText } from "../shared-node/parse-check.mjs";
 import { autoParkInfo, futileOf, runStatus, stageStopOf, statusText, actionFor, readRun, seenRun } from "../shared-node/next-action.mjs";
 import { plainName, stageRun } from "../shared-node/plain-names.mjs";
 import { needsTestSelection, returnFileKey } from "../shared-node/stage-graph.mjs";
@@ -82,7 +84,7 @@ import { droppedCaseRowIds, familyRows, fixesToSetAside, isStandingScenarios, st
 import { failingBlock, failingIdsInTask, failingTestIds, handedOnProblem, isHandedRow, scenariosProblem, spikeDocumentProblem } from "../shared-node/handoffs.mjs";
 import { FAILED_STATUS, REDO_STATUS, safetyNetStages, graphFor, withStageStatus, isStageActive, isStageUnstarted, isVoidedAttempt, loadStages, nextAttempt, runTypeOf, nextStage } from "../shared-node/stages.mjs";
 import { declaredRenames, splitId } from "../shared-node/test-renames.mjs";
-import { ConfigHashChanged, TestRunRefused, acceptancePlans, batchSpeaksForAll, closedCheckGroups, collectedNoTest, failingRuns, namesTest, ownFilePlan, cycleRun, failedRunsText, wholeRunnerPlan, isTestFileOf, ranNoTest, runnerIdOfTestFile, fullSuitePlans, narrowPlans, timedOutText, hasSelector, lintNote, meetsStep, readTestConfig, selectorAdvice, passBudget, runPlan, runPlans, runRecord, selectedPlans, settledRuns, testDirectoryOf, testPlan, testRows, validatedConfigHash, maxTestSecondsOf } from "../shared-node/test-run.mjs";
+import { ConfigHashChanged, TestRunRefused, acceptancePlans, batchSpeaksForAll, closedCheckGroups, collectedNoTest, failingRuns, namesTest, ownFilePlan, cycleRun, failedRunsText, wholeRunnerPlan, isTestFileOf, ranNoTest, runnerIdOfTestFile, fullSuitePlans, narrowPlans, parsePlans, timedOutText, hasSelector, lintNote, meetsStep, readTestConfig, selectorAdvice, passBudget, runPlan, runPlans, runRecord, selectedPlans, settledRuns, testDirectoryOf, testPlan, testRows, validatedConfigHash, maxTestSecondsOf } from "../shared-node/test-run.mjs";
 import { addedLines, finalCheckRowIds, heavyTestProblem, suiteSpawnProblem } from "../shared-node/final-checks.mjs";
 import { missingLabels, missingLabelText } from "../shared-node/pr-labels.mjs";
 import { addAllowedFolder, allowedFolders, isInside, removeAllowedFolder } from "../shared-node/allowed-folders.mjs";
@@ -3580,6 +3582,7 @@ async function checkpoint(args) {
   const ledger = readLedger(path);
   const branch = currentBranch(root);
   try {
+    if (PARSE_CHECKED_STEPS.has(step)) await assertTestFilesParse({ root, ledger, key });
     const done = await CHECKPOINT_FLOWS[step]({ step, key, root, path, ledger, branch, lastTry: isLastTry(path, ledger, step, key) });
     noteRefusal(path, step, key, null);
     const handed = handNewBehaviour({ step, key, root, path });
@@ -3595,6 +3598,30 @@ async function checkpoint(args) {
     if (route === "stop-blocked") stopBlocked(path, { step, key }, blocked);
     throw e;
   }
+}
+
+// The steps that write tests: every test file such a step lists as changed must parse before pb commits it, by its
+// runner's parse_command, else by pb's own check (shared-node/parse-check.mjs). A file that does not parse refuses the
+// try with its error and line, and the step tries again under its normal tries.
+const PARSE_CHECKED_STEPS = new Set(["placeholders", "red", "green", "refactor", "refactor-step"]);
+
+async function assertTestFilesParse({ root, ledger, key }) {
+  const config = readTestConfig(root, ledger.configHash);
+  const isTest = isTestFileOf(config);
+  const files = pathsOfArtifact(root, key).filter((file) => isTest(file) && existsSync(join(root, file)));
+  if (files.length === 0) return;
+  const { plans, own } = parsePlans(config, files);
+  const problems = [];
+  for (const plan of plans) {
+    const run = await runPlan(plan, root);
+    if (run.exitCode !== 0 || run.timedOut) problems.push({ file: plan.files.join(", "), message: run.timedOut ? `its parse_command ran past ${plan.timeoutMs / 1000}s` : `its parse_command (${plan.argv.slice(0, plan.argv.length - plan.files.length).join(" ")}) failed: ${run.excerpt.trim().slice(-400)}` });
+  }
+  const head = headOf(root);
+  for (const file of own) {
+    const problem = parseProblem({ path: file, before: fileAtCommit(root, head, file), now: readFileSync(join(root, file), "utf8") });
+    if (problem !== null) problems.push({ file, ...problem });
+  }
+  if (problems.length > 0) throw new Refusal(parseRefusalText(problems));
 }
 
 // Steps with a place of their own (the test directory, a spike unit's working_directory): a file they list outside it can
@@ -4978,16 +5005,16 @@ function status(args) {
 // answer says whether anything can go on (shared-node/auto-route.mjs); otherwise the action as the human's session reads it.
 const isAutoRun = (ledger) => ledger.policy?.mode === "auto" || process.env.PAIRINGBUDDY_GATE_POLICY === "auto";
 function actionOf(contract, ledger, root) {
-  if (!isAutoRun(ledger)) return readPause(root) === null ? { action: actionFor(contract, ledger, root, PLUGIN_ROOT) } : pauseFields(readRun(PLUGIN_ROOT, root));
+  if (!isAutoRun(ledger)) return readPause(root) === null && readDriftMarker(root) === null ? { action: actionFor(contract, ledger, root, PLUGIN_ROOT) } : pauseFields(readRun(PLUGIN_ROOT, root));
   const run = readRun(PLUGIN_ROOT, root, { auto: true });
   // Each reading counts toward the loop guard, so a step the session takes over and over inside one turn, with nothing
   // moving, is caught as a loop too, not only at the turn's end (shared-node/auto-loop.mjs).
   if (run.nothingCanGoOn !== true && run.running !== true && typeof run.action === "string") noteTold(root, run.action, "status");
-  return { action: run.action, humanHolds: run.humanHolds, nothingCanGoOn: run.nothingCanGoOn, ...(run.paused === true ? { paused: true } : {}) };
+  return { action: run.action, humanHolds: run.humanHolds, nothingCanGoOn: run.nothingCanGoOn, ...(run.paused === true ? { paused: true } : {}), ...(run.pbChanged === true ? { pbChanged: true } : {}) };
 }
 
 // The answer's fields of a run the human paused (pb human pause; shared-node/auto-route.mjs pausedOver lays it over).
-const pauseFields = (run) => ({ action: run.action, ...(run.humanHolds === undefined ? {} : { humanHolds: run.humanHolds }), ...(run.nothingCanGoOn === undefined ? {} : { nothingCanGoOn: run.nothingCanGoOn }), ...(run.paused === true ? { paused: true } : {}) });
+const pauseFields = (run) => ({ action: run.action, ...(run.humanHolds === undefined ? {} : { humanHolds: run.humanHolds }), ...(run.nothingCanGoOn === undefined ? {} : { nothingCanGoOn: run.nothingCanGoOn }), ...(run.paused === true ? { paused: true } : {}), ...(run.pbChanged === true ? { pbChanged: true } : {}) });
 
 // A verb's answer printed as it stands, not as JSON.
 class PlainText {
@@ -8126,6 +8153,7 @@ async function main(argv) {
     jobEndState = () => headTreeOf(root);
   }
   const recovered = recoverQuestionsInUnit();
+  checkRunBuild();
   const result = await runVerb(name, rest);
   const shown = recovered !== null && result !== null && typeof result === "object" && !(result instanceof PlainText) && !Array.isArray(result) ? { ...result, questionsRecovered: recovered } : result;
   console.log(shown instanceof PlainText ? shown.text : JSON.stringify(shown));
@@ -8145,6 +8173,20 @@ function recoverQuestionsInUnit() {
     return { rebuilt: healed.rebuilt, lost: healed.lost };
   } catch {
     return null;
+  }
+}
+
+// Every pb call for a run compares this CLI's build with the one its owner session loaded (shared-node/session-build.mjs):
+// on a drift the marker it leaves holds the run at the next stage boundary and the views say it; with none, a marker left
+// standing is removed. Never stops the verb, and costs a git call only when the session's build is known.
+function checkRunBuild() {
+  try {
+    const root = findRunRoot(process.cwd());
+    if (root === null) return;
+    const owner = readLedger(ledgerPathOf(root)).owner?.sessionId;
+    if (typeof owner === "string") noteBuildDrift(root, owner, () => pbBuild());
+  } catch {
+    // A run pb cannot read here is read, and refused if need be, by the verb itself.
   }
 }
 
