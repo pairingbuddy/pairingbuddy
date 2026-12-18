@@ -216,8 +216,29 @@ test("route shows answer as sent then received", async () => {
   assert.equal(afterNextRecord.delivery, "received", "once the session left the asking state the row shows the answer as received");
 });
 
-test("route two sessions independently", () => {
-  assert.fail(NOT_IMPLEMENTED);
+test("route two sessions independently", async () => {
+  const { announce, route } = await import("../../shared-node/control-session.mjs");
+  const now = "2026-12-18T10:00:00.000Z";
+  const records = [
+    announce({ session_id: "s1", goal: "Task 141", state: "asking", question: "Which design?", question_id: "q1", now }),
+    announce({ session_id: "s2", goal: "Task 142", state: "done", now }),
+  ];
+  const before = structuredClone(records);
+
+  const answered = route({ records, now, answer: { question_id: "q1", text: "Use the file design" } });
+  const tasked = route({ records, now, task: { session_id: "s2", text: "Start Task 150: add the inbox" } });
+
+  assert.deepEqual(
+    answered.deliveries,
+    [{ session_id: "s1", question_id: "q1", text: "Use the file design" }],
+    "the answer reaches only the session that asked",
+  );
+  assert.deepEqual(
+    tasked.deliveries,
+    [{ session_id: "s2", task: "Start Task 150: add the inbox" }],
+    "the new task reaches only the done session",
+  );
+  assert.deepEqual(records, before, "neither delivery changes any session's record");
 });
 
 test("dead when record is stale", () => {
