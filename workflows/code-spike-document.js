@@ -1383,6 +1383,7 @@ async function fixLoop(config, survivors, budget = Infinity) {
         if (typeof verdict.what_went_wrong === 'string' && verdict.what_went_wrong !== '') lessons.push(verdict.what_went_wrong);
         current = { ...group, findings: group.findings.filter((finding) => finding.id === verdict.finding_id) };
         retry = true;
+        if (failedAttempts >= config.maxAttempts && !capped) lessons.push(`${group.id}: the stage reached its cap of ${config.maxAttempts} failed attempts, so the findings left are set aside for the human`);
         if (failedAttempts >= config.maxAttempts) capped = true;
         if (capped) break;
         continue;
