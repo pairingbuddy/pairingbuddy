@@ -134,8 +134,22 @@ test("view says no session is running when there are none", async () => {
   assert.match(result.message, /no session is running/i, "the view says plainly that no session is running");
 });
 
-test("route answer goes only to the asking session", () => {
-  assert.fail(NOT_IMPLEMENTED);
+test("route answer goes only to the asking session", async () => {
+  const { announce, route } = await import("../../shared-node/control-session.mjs");
+  const now = "2026-12-18T10:00:00.000Z";
+  const records = [
+    announce({ session_id: "s1", goal: "Task 141", state: "asking", question: "Which design?", question_id: "q1", now }),
+    announce({ session_id: "s2", goal: "Task 142", state: "asking", question: "Which name?", question_id: "q2", now }),
+    announce({ session_id: "s3", goal: "Task 143", state: "working", now }),
+  ];
+
+  const result = route({ records, now, answer: { question_id: "q2", text: "Use the file design" } });
+
+  assert.deepEqual(
+    result.deliveries,
+    [{ session_id: "s2", question_id: "q2", text: "Use the file design" }],
+    "the answer is delivered once, to the session that asked, with the question id attached",
+  );
 });
 
 test("route new task to a done session records it as sent", () => {
