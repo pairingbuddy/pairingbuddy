@@ -24,5 +24,6 @@ export function view({ records }) {
     state,
     needs_you,
   }));
-  return { rows: rows.sort((a, b) => Number(b.needs_you) - Number(a.needs_you)) };
+  const sorted = rows.sort((a, b) => Number(b.needs_you) - Number(a.needs_you));
+  return rows.length === 0 ? { rows: sorted, message: "No session is running." } : { rows: sorted };
 }
