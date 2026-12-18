@@ -3,8 +3,19 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-test("s7-order-check-passes-expected-order", () => {
-  assert.fail("not implemented: the S7 order assertion accepts a ledger whose stages and gates run in planning order, ending with G:plan-done");
+const STAGE_NAMES = ["plan-architecture", "decompose-tracer-bullets", "sequence-tasks", "plan-check", "plan-done"];
+const doneStage = (name, attempt = 1) => ({ name, status: "done", attempt });
+const loadS7 = () => import("../smoke/s7.mjs").catch(() => null);
+
+test("s7-order-check-passes-expected-order", async () => {
+  const s7 = await loadS7();
+  assert.ok(s7, "tests/smoke/s7.mjs exists and exports assertOrder");
+  const ledger = { kind: "plan", stages: STAGE_NAMES.map((name) => doneStage(name)), gates: ["G:plan-done"] };
+
+  const check = () => s7.assertOrder(ledger);
+
+  assert.doesNotThrow(check, "a ledger whose stages run in planning order and whose last gate is G:plan-done passes");
+  assert.deepEqual(check(), { stages: STAGE_NAMES, lastGate: "G:plan-done" }, "the result names the stages in order and the last gate");
 });
 
 test("s7-order-check-fails-out-of-order", () => {
