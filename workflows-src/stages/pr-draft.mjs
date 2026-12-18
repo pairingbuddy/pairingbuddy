@@ -1,6 +1,7 @@
 export const meta = { name: 'pr-draft', description: 'Internal stage, started by the coding skill inside a run. Do not call it directly: use /pairingbuddy:code' };
 
 // pb-inline-module shared-node/step-recovery.mjs
+// pb-inline-module shared-node/handoffs.mjs
 // pb-inline-module shared-node/keys.mjs
 // pb-inline-module shared-node/labels.mjs
 // pb-inline-module shared-node/limits.mjs
@@ -54,7 +55,7 @@ const prompt = [
 // no draft stands there to overwrite. Only a drafter that returns nothing on every try leaves the lint with nothing.
 let result = null;
 for (let tries = 0; tries < MAX_TRIES && result === null; tries += 1) {
-  result = await pbAgent(prompt, { agentType: `pairingbuddy:${role}`, label, schema: pinnedKey(RESULT_SCHEMA, pbKey) });
+  result = await pbAgent(prompt, { agentType: `pairingbuddy:${role}`, label, schema: RESULT_SCHEMA });
 }
 
 const read = await snapshotOrStop(stage, ['snapshot'], { round: ROUND.snapshot });
@@ -67,15 +68,19 @@ const maxAgents = STAGES.stageMaxAgents[stage] ?? STAGES.maxAgents;
 const agentBudget = maxAgents - reserved;
 const draftPath = `.pairingbuddy/run/task/artifacts/${pbKey}.json`;
 
-// The redraft is the same for lint failures and lens findings: only the draft it starts from differs.
+// The redraft is the same for lint failures and lens findings: only the draft it starts from differs. It works from the
+// current diff and changed files pb snapshot wrote above, and the unit record, never only the draft before it: a redraft
+// without the diff among its inputs is refused (requiredPaths).
+const redraftPaths = { ...paths, subject_diff: '.pairingbuddy/run/subject.diff', changed: '.pairingbuddy/run/changed.json' };
 const redraftFix = (before) => ({
   mode: 'artifact',
   lint: true,
   beforeKey: 'draft',
   agentType: `pairingbuddy:${role}`,
   schemaByAgentType: { [`pairingbuddy:${role}`]: RESULT_SCHEMA },
-  instruction: 'Redraft the pull request at the draft path to resolve the findings below. Change only what the findings name. The body has at most 250 words (code blocks and tables not counted; the git config may set another cap): when a fix adds words, cut as many elsewhere.',
-  paths,
+  instruction: 'Redraft the pull request at the draft path to resolve the findings below. Read the current diff (subject_diff), the changed files (changed) and the unit record (unit) first, and check every claim in the title and body against the current diff: fix any it does not bear out, as well as what the findings name. The body has at most 250 words (code blocks and tables not counted; the git config may set another cap): when a fix adds words, cut as many elsewhere.',
+  paths: redraftPaths,
+  requiredPaths: ['subject_diff', 'changed', 'unit'],
   before,
 });
 

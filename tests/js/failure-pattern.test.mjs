@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import {
-  AUTO_CLEARS, AUTO_RETRIES, CHAIN_CAP, CYCLE_LIMIT, LOOP_LIMIT, STAGE_SILENT_MS, STATUS_LOOP_LIMIT,
+  STAGE_TRIES, AUTO_RETRIES, CHAIN_CAP, CYCLE_LIMIT, LOOP_LIMIT, STAGE_SILENT_MS, STATUS_LOOP_LIMIT,
   afterLoop, autoDecide, autoTurnEnd, forcedPark, forSession, holdFrom, isSelfFault, isWeighed, loopWhy, retryLater, stageSilentAt, workCanMove,
 } from "../../shared-node/auto-route.mjs";
 
@@ -121,10 +121,17 @@ test("afterLoop: read again at the loop limit, a run that now waits on the human
   assert.equal(afterLoop({ ...run, running: true }, "s"), "end");
 });
 
-test("the pattern's caps are the table's: a rerun AUTO_CLEARS times, then the unit is set aside", () => {
+test("the pattern's caps are the table's: a stage runs STAGE_TRIES times, then the unit is set aside", () => {
   const hold = { kind: "stop", code: "check-failed" };
-  assert.equal(autoDecide({ hold, clears: AUTO_CLEARS - 1, park: "park" }).do, "retry");
-  assert.equal(autoDecide({ hold, clears: AUTO_CLEARS, park: "park" }).do, "park");
+  assert.equal(autoDecide({ hold, clears: STAGE_TRIES - 2, park: "park" }).do, "retry");
+  assert.equal(autoDecide({ hold, clears: STAGE_TRIES - 1, park: "park" }).do, "park");
+});
+
+test("loopWhy: a cycle is judged on the history whatever state was noted last, and a chain on the HEAD", () => {
+  assert.match(loopWhy({ fingerprint: "b", history: Array(CYCLE_LIMIT).fill("a") }, "a"), /cycle/, "a cycle never repeats one state in a row");
+  assert.match(loopWhy({ fingerprint: "b", head: "h", sinceHead: CHAIN_CAP }, "a", "h"), /none of them made a commit/);
+  assert.equal(loopWhy({ fingerprint: "b", head: "h", sinceHead: CHAIN_CAP }, "a", "other"), null, "a commit since starts the chain again");
+  assert.equal(loopWhy({ fingerprint: "b", count: LOOP_LIMIT, statusCount: STATUS_LOOP_LIMIT }, "a"), null, "the same state in a row is judged on the noted state only");
 });
 
 test("loopHoldFrom: a loop is a hold that names the step told", async () => {

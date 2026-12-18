@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { blockOf, runScript } from "./harness.mjs";
+import { blockOf, runScript, keyInPrompt } from "./harness.mjs";
 import { readLabel } from "../../shared-node/labels.mjs";
 
 // Control-flow tests for the built code-tdd stage. The agents are recording stand-ins, and a runner stand-in answers
@@ -23,7 +23,7 @@ const RUNNER = "pairingbuddy:runner";
 const row = (test_id) => ({ test_id, test_case_id: "c", scenario_id: "s", runner_id: "pytest", test_file: "tests/test_a.py", test_function: `test_${test_id}` });
 const commandsOf = ({ prompt }) => blockOf(prompt, "commands").split("\n").map((line) => line.replace(`${PB} `, ""));
 const isRunner = ({ opts }) => opts.agentType === RUNNER;
-const pbKeyOf = ({ opts }) => opts.schema.properties.pb_key.enum[0];
+const pbKeyOf = ({ prompt }) => keyInPrompt(prompt);
 
 const accepted = { cli_exit_code: 0, cli_output: "{\"ok\":true}" };
 const refused = (text) => ({ cli_exit_code: 1, cli_output: `pb: ${text}` });
@@ -32,7 +32,7 @@ const stateOutput = (over = {}) => JSON.stringify({ ok: true, scenarios: SCENARI
 // Everything goes well unless a responder says otherwise. A return with no gaps list sends the coverage loop nowhere. A responder returns undefined to leave the default in place.
 function standIn({ tests = [row("t1")], state = {}, runner = () => undefined, worker = () => undefined } = {}) {
   return async (prompt, opts) => {
-    const pb_key = opts.schema.properties.pb_key.enum[0];
+    const pb_key = keyInPrompt(prompt);
     if (opts.agentType === RUNNER) {
       const commands = commandsOf({ prompt });
       const override = runner(commands, pb_key);
@@ -134,13 +134,14 @@ test("code-tdd-a-later-attempt-carries-its-attempt-in-every-key", async () => {
 test("code-tdd-gives-each-agent-its-paths-under-the-one-input-rule", async () => {
   const { calls } = await runStage({ state: { tests: ".pairingbuddy/run/task/artifacts/code-tdd.create-test-placeholders.-.r1.a1.json" } }, { ...ARGS, attempt: 2 });
   const [, placeholders, , tests, , code] = calls;
-  const artifact = ".pairingbuddy/run/task/artifacts/code-tdd.create-test-placeholders.-.r1.a2.json";
+  // The list as pb resolves it now, every declared rename applied: pb writes it after each step.
+  const artifact = ".pairingbuddy/run/task/tests-now.json";
 
   assert.deepEqual(JSON.parse(blockOf(placeholders.prompt, "paths")), {
     scenarios: SCENARIOS_PATH,
     test_config: ".pairingbuddy/test-config.json",
     human_guidance: ".pairingbuddy/human-guidance.json",
-    tests: ".pairingbuddy/run/task/artifacts/code-tdd.create-test-placeholders.-.r1.a1.json",
+    tests: artifact,
   });
   assert.deepEqual(JSON.parse(blockOf(tests.prompt, "paths")), {
     tests: artifact,
@@ -182,14 +183,12 @@ for (const [name, schemaFile, index] of [
   ["implement-code", "implement-code-result", 5],
   ["runner", "runner-result", 0],
 ]) {
-  test(`code-tdd-${name}-schema-is-the-contract-with-the-key-pinned`, async () => {
+  test(`code-tdd-${name}-schema-is-the-contract-with-the-key-in-the-prompt`, async () => {
     const { calls } = await runStage();
     const contract = JSON.parse(readFileSync(new URL(`../../contracts/schemas/${schemaFile}.schema.json`, import.meta.url), "utf8"));
 
     const { schema } = calls[index].opts;
-    assert.deepEqual(schema.properties.pb_key.enum, [pbKeyOf(calls[index])]);
-    const { enum: _pinned, ...pbKey } = schema.properties.pb_key;
-    assert.deepEqual({ ...schema, properties: { ...schema.properties, pb_key: pbKey } }, contract);
+    assert.deepEqual(schema, contract);
   });
 }
 
@@ -533,7 +532,7 @@ test("code-tdd-tells-the-placeholders-agent-to-remove-each-cut-test-whose-code-i
 
   const prompt = calls.find(({ opts }) => opts.agentType === PLACEHOLDERS).prompt;
   assert.deepEqual(JSON.parse(blockOf(prompt, "cut_tests")), cutPresent);
-  assert.match(prompt, /human cut/);
+  assert.match(prompt, /were cut from the task/);
 });
 
 // Scenario: empty-handoffs. Scenarios with no test case are the scenarios stage's to fix: the tests stage sends the run
@@ -741,7 +740,7 @@ test("code-tdd-a-carried-pass-mends-the-failing-test-the-finish-names-outside-th
   const mend = calls.find((call) => !isRunner(call) && call.opts.agentType === CODE);
   assert.ok(mend, steps.join("\n"));
   assert.match(blockOf(mend.prompt, "failing_tests"), /resolve-returns-open-unit-worktree/);
-  assert.match(JSON.parse(blockOf(mend.prompt, "paths")).tests, new RegExp(CARRIED.replace(/\./g, "\\.")));
+  assert.equal(JSON.parse(blockOf(mend.prompt, "paths")).tests, ".pairingbuddy/run/task/tests-now.json");
 });
 
 test("code-tdd-a-carry-pb-refuses-falls-back-to-the-placeholders-step", async () => {

@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { env, makeRepo, pb, pbWithEnv, pushFromSecondClone, rebasedUnitRepo } from "./cli-repo-fixture.mjs";
 import { FAKE_PR_URL, installGhShim, viewsEnv } from "./gh-shim-fixture.mjs";
 import { pbJson } from "./pb-json.mjs";
+import { withoutPaths } from "./path-words.mjs";
 
 const REMOTE_REPO = { openTask: false, remote: true };
 const unitPath = (repo) => join(repo.dir, ".pairingbuddy", "run", "unit.json");
@@ -71,7 +72,7 @@ describe("pb-unit-status-cli", () => {
 
     const output = outputOf(result);
     assert.equal(result.code, 1, `pb unit status refuses with the deliberate refusal exit code: ${output}`);
-    assert.doesNotMatch(output, /unexpected failure|unknown|usage/i, "the refusal is deliberate, not the catch-all or an unknown command");
+    assert.doesNotMatch(withoutPaths(output), /unexpected failure|unknown|usage/i, "the refusal is deliberate, not the catch-all or an unknown command");
     assert.match(output, /no unit is open/i, "the refusal says no unit is open");
   });
   test("cli-current-adopts-human-commit", () => {
@@ -110,7 +111,7 @@ describe("pb-unit-status-cli", () => {
 
     assertDeliberateRefusal(result, /gone from the remote/i, "the refusal says the base is gone from the remote", repo, unitBefore);
   });
-  test("cli-moved-rebases-itself", () => {
+  test("cli-moved-merges-itself", () => {
     const { repo } = openUnitRepo();
     const unitBranch = JSON.parse(readFileSync(unitPath(repo), "utf8")).branch;
     writeFileSync(join(repo.dir, "mine.txt"), "mine\n");
@@ -120,14 +121,16 @@ describe("pb-unit-status-cli", () => {
     const originRefs = () => gitIn(repo.remoteDir, "for-each-ref");
     const before = { branches: git(repo, "branch", "--list"), origin: originRefs() };
 
+    const work = git(repo, "rev-parse", "HEAD");
+
     const result = pb(repo, "unit", "status");
 
-    assert.equal(result.code, 0, `pb unit status rebases onto the moved base by itself, no human step: ${outputOf(result)}`);
+    assert.equal(result.code, 0, `pb unit status takes the moved base in by itself, no human step: ${outputOf(result)}`);
     assert.equal(git(repo, "branch", "--list"), before.branches, "the local branch list is unchanged");
-    assert.equal(originRefs(), before.origin, "every ref on the bare origin is unchanged: the rebase pushes nothing");
+    assert.equal(originRefs(), before.origin, "every ref on the bare origin is unchanged: the take-in pushes nothing");
     const { status, baseSha } = pbJson(result.stdout);
     assert.deepEqual({ status, baseSha }, { status: "reconciled", baseSha: newSha }, "the JSON reports reconciled onto the new base tip");
-    assert.equal(git(repo, "rev-parse", `${unitBranch}~1`), newSha, "the unit branch now sits on the new base tip");
+    assert.deepEqual(git(repo, "log", "-1", "--format=%P", unitBranch).split(" "), [work, newSha], "the unit's own commit is kept as it is and the new base tip merged in");
     assert.equal(git(repo, "rev-parse", "--abbrev-ref", "HEAD"), unitBranch, "HEAD is still on the unit branch");
     assert.equal(JSON.parse(readFileSync(unitPath(repo), "utf8")).baseSha, newSha, "unit.json records the new base");
   });
@@ -170,7 +173,7 @@ describe("pb-unit-status-cli", () => {
     const refused = statusWith(repo, ghEnv);
 
     assertDeliberateRefusal(refused, /First's PR merged/i, "the refusal says First's PR merged", repo, unitBefore);
-    assert.ok(outputOf(refused).split("\n").some((line) => line.trim() === `git rebase --onto origin/main ${oldBase} ${branch}`), `the output has the rebase recipe line: ${outputOf(refused)}`);
+    assert.ok(outputOf(refused).split("\n").some((line) => line.trim() === "git merge --no-edit origin/main"), `the output has the merge recipe line, as the branch has commits of its own: ${outputOf(refused)}`);
     const views = shim.prViews();
     assert.equal(views.length, 1, "gh pr view ran exactly once");
     assert.equal(views[0].argv.at(-1), FAKE_PR_URL, "the one view names the dependency PR url");
@@ -393,10 +396,30 @@ describe("pb-unit-rebase", () => {
       assert.match(readFileSync(join(repo.dir, "same.txt"), "utf8"), /^<<<<<<< [\s\S]*^=======$[\s\S]*^>>>>>>> /m, "the file keeps both sides, marked");
       assert.equal(git(repo, "status", "--porcelain"), "", "no merge is left half done");
       const unit = JSON.parse(readFileSync(unitPath(repo), "utf8"));
-      assert.deepEqual(unit.mergeConflicts, [{ sha: git(repo, "rev-parse", "HEAD"), target: "origin/main", files: ["same.txt"] }]);
+      assert.deepEqual(unit.mergeConflicts.map(({ at: _at, ...merge }) => merge), [{ sha: git(repo, "rev-parse", "HEAD"), target: "origin/main", files: ["same.txt"] }]);
+      assert.ok(Number.isFinite(Date.parse(unit.mergeConflicts[0].at)), "when it was made: publish caps the take-ins that leave a Mend");
       assert.equal(unit.baseSha, theirs, "the unit took the base in");
     });
   }
+  // Live, 2026-12-17: PR 159 went from Mend 2 to Mend 5, each merging a base other PRs move several times an hour.
+  test("a base that moved again within the hour of a merge that left a Mend is not merged again: no Mend after Mend", () => {
+    const { repo } = openUnitRepo();
+    writeFileSync(join(repo.dir, "same.txt"), "ours\n");
+    git(repo, "add", "same.txt");
+    git(repo, "commit", "-q", "-m", "ours");
+    pushFromSecondClone(repo, "same.txt");
+    assert.deepEqual(JSON.parse(pb(repo, "unit", "status").stdout).conflictsLeft, ["same.txt"]);
+    writeFileSync(join(repo.dir, "same.txt"), "both\n");
+    git(repo, "commit", "-q", "-am", "the Mend");
+    const mended = git(repo, "rev-parse", "HEAD");
+    pushFromSecondClone(repo, "same.txt", "the base again\n");
+
+    const result = pb(repo, "unit", "status");
+
+    assert.equal(result.code, 0, outputOf(result));
+    assert.match(JSON.parse(result.stdout).baseLeftOut, /less than an hour ago/);
+    assert.equal(git(repo, "rev-parse", "HEAD"), mended, "no second merge, so no second Mend");
+  });
   test("a-dirty-tree-is-refused-before-anything-moves", () => {
     const { repo } = movedUnitRepo();
     const tip = git(repo, "rev-parse", "HEAD");
@@ -408,23 +431,26 @@ describe("pb-unit-rebase", () => {
     assert.match(outputOf(result), /dirty.*own\.txt/);
     assert.equal(git(repo, "rev-parse", "HEAD"), tip);
   });
-  test("moved-base-refusal-points-at-pb-unit-rebase", () => {
+  test("moved-base-refusal-on-a-dirty-tree-points-at-pb-unit-status-and-a-merge", () => {
     const { repo } = movedUnitRepo();
     writeFileSync(join(repo.dir, "work-in-progress.txt"), "wip\n");
 
     const result = pb(repo, "unit", "status");
 
     assert.equal(result.code, 1);
-    assert.match(outputOf(result), /pb unit rebase/, "the refusal names the pb verb that rebases the unit");
+    assert.match(outputOf(result), /pb unit status/, "the refusal names the pb verb that takes the base in");
+    assert.match(outputOf(result), /^git merge --no-edit origin\/main$/m, "a branch with commits of its own is merged, never rebased");
+    assert.doesNotMatch(outputOf(result), /git rebase|pb unit rebase/);
   });
-  test("rebases-the-unit-onto-the-moved-base-and-reconciles", () => {
+  test("takes-the-moved-base-into-a-unit-with-commits-by-a-merge-and-reconciles", () => {
     const { repo, newSha, branch } = movedUnitRepo();
+    const own = git(repo, "rev-parse", "HEAD");
 
     const result = pb(repo, "unit", "rebase");
 
     assert.equal(result.code, 0, `pb unit rebase exits 0: ${outputOf(result)}`);
     assert.equal(git(repo, "rev-parse", "--abbrev-ref", "HEAD"), branch, "the unit branch stays checked out");
-    assert.equal(git(repo, "rev-parse", "HEAD~1"), newSha, "the unit's own commit sits on the new base tip");
+    assert.deepEqual(git(repo, "log", "-1", "--format=%P").split(" "), [own, newSha], "the unit's own commit keeps its sha and the new base tip is merged in");
     assert.equal(JSON.parse(readFileSync(unitPath(repo), "utf8")).baseSha, newSha, "unit.json has the new baseSha");
     assert.equal(pbJson(result.stdout).status, "reconciled");
   });

@@ -103,6 +103,24 @@ test("real gate: only committed cycle records carry over to the next attempt; th
   assert.deepEqual(perTest.t3, { red: { done: true, sha } }, "a committed RED carries over, its send-back count does not");
 });
 
+test("real gate: a generator's outputs the run left alone are never put away; with a refused try's edit they go with it", () => {
+  const repo = failedBuild();
+  repo.write(".pairingbuddy/git-config.json", JSON.stringify({ generated: [{ command: "node build.mjs", outputs: ["bundle-*.js"] }] }));
+  repo.write("bundle-intake.js", "rebuilt from what is committed\n");
+  stopAndFail(repo);
+
+  gateStart(repo, "code-tdd", 2);
+
+  assert.equal(readFileSync(join(repo.dir, "bundle-intake.js"), "utf8"), "rebuilt from what is committed\n");
+  assert.equal(repo.ledger().leftovers, undefined, "nothing was put away");
+
+  repo.write("helper.mjs", "a refused try's edit\n");
+  stopAndFail(repo);
+  gateStart(repo, "code-tdd", 3);
+
+  assert.deepEqual(repo.ledger().leftovers.at(-1).paths, ["bundle-intake.js", "helper.mjs"]);
+});
+
 test("real gate: a start the gate refuses puts nothing away", () => {
   const repo = failedBuild();
   repo.write("helper.mjs", "left by the run\n");

@@ -1,6 +1,7 @@
 // H3, read the same way by every path that ends or ships work: only a recorded green full suite on HEAD's content counts.
 // No record, a failed one, or one at another HEAD is never green. The step tier records into tests.checkpoint, which no
 // end reads, so it can only ever show here as no record.
+import { suiteGreen } from "./baseline.mjs";
 
 // The node of a task type's graph whose evidence holds the full suite (tests:full); null for a type that runs none.
 export function fullSuiteStage(graph) {
@@ -11,9 +12,19 @@ export function fullSuiteStage(graph) {
 // at another commit with HEAD's tree stands: committing exactly what the suite ran on keeps it.
 export function fullRunStanding(full, head, headTree) {
   if (full === undefined || full === null) return "missing";
-  if (full.passed !== true) return "failed";
+  if (!suiteGreen(full)) return "failed";
   if (full.head === head) return "green";
   return typeof full.tree === "string" && full.tree === headTree ? "green" : "moved";
+}
+
+// A full suite pb already ran on this very tree under this config, which pb test --full keeps rather than run again: a
+// passing full run, or the baseline (the caller judges it against itself). A failing full run runs again, as a human who
+// asks for it again expects. Returns { from, record } or null.
+export function reusableFull({ full, baseline } = {}, { tree, configHash }) {
+  const sameTree = (record) => typeof tree === "string" && tree !== "" && record?.tree === tree && typeof configHash === "string" && record.configHash === configHash;
+  if (sameTree(full) && suiteGreen(full)) return { from: "full", record: full };
+  if (sameTree(baseline)) return { from: "baseline", record: baseline };
+  return null;
 }
 
 // A unit is finished code at HEAD when its last task ended there, nothing came after it, and that task's own full suite
@@ -21,5 +32,5 @@ export function fullRunStanding(full, head, headTree) {
 export function lastTaskGreen(unit, head, runCommits) {
   const last = unit?.tasks?.at(-1);
   if (typeof last?.headSha !== "string" || last.headSha !== head || (runCommits ?? []).length > 0) return false;
-  return last.fullSuite?.passed === true && last.fullSuite.head === last.headSha;
+  return suiteGreen(last.fullSuite) && last.fullSuite.head === last.headSha;
 }

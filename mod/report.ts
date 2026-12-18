@@ -56,11 +56,12 @@ export async function readCommits($: EngineInterface, shas: string[]): Promise<{
   }
 }
 
-type Snapshot = { ledger?: unknown; tests?: string[]; now?: number | null; unit?: { key?: string } | null; prUrl?: string | null } | null | undefined
+type Snapshot = { ledger?: unknown; tests?: string[]; testsComplete?: boolean; now?: number | null; unit?: { key?: string } | null; prUrl?: string | null } | null | undefined
 
-function fromSnapshot(snapshot: Snapshot, live: Inputs): Inputs {
+// The last polled run's inputs: its test list and whether that list was whole, so a list of the tests seen so far claims no total.
+export function fromSnapshot(snapshot: Snapshot, live: Inputs): Inputs {
   if (!snapshot?.ledger) return live
-  return { ...live, ledger: snapshot.ledger as Inputs['ledger'], tests: snapshot.tests ?? [] }
+  return { ...live, ledger: snapshot.ledger as Inputs['ledger'], tests: snapshot.tests ?? [], testsComplete: snapshot.testsComplete === true }
 }
 
 // What a /pb-report came to: written (and whether it opened), failed in its own words, or no run to report.
@@ -91,7 +92,7 @@ export async function openReport($: EngineInterface, spawns: Spawn[], calls: Cal
     const endedAt = isRun(live.ledger) ? undefined : ((await $.state.get(ENDED_AT)).value as string | null | undefined) ?? undefined
     const lists = await readReportLists($, inputs.ledger)
     // The task's runs: the reported one and the runs pb kept of the same unit, so the report describes the whole task.
-    const runs = taskRuns({ ledger: inputs.ledger, kept: await readKeptRuns($), unitKey: snapshot?.unit?.key ?? null, calls, scenarios: lists.scenarios, endedAt, prUrl: snapshot?.prUrl ?? undefined })
+    const runs = taskRuns({ ledger: inputs.ledger, kept: await readKeptRuns($), unitKey: snapshot?.unit?.key ?? null, calls, scenarios: lists.scenarios, scenarioTree: lists.scenarioTree, testRows: lists.testRows, endedAt, prUrl: snapshot?.prUrl ?? undefined })
     // The ledger is gone or half-written now: write nothing rather than an empty report.
     const first = runs.find((run: { ledger?: Inputs['ledger'] }) => run.ledger?.kind !== 'publish')?.ledger ?? runs[0]?.ledger
     if (!first) return { none: true }

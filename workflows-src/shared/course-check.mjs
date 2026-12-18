@@ -1,4 +1,4 @@
-// One course-checker call per fix group. It needs these names from elsewhere: buildKey, buildLabel and fixAttemptRound (from the stage's pb-inline-module lines: keys, labels), asPromptData and pinnedKey (from the other shared sources), and agent (from the workflow runtime).
+// One course-checker call per fix group. It needs these names from elsewhere: buildKey, buildLabel and fixAttemptRound (from the stage's pb-inline-module lines: keys, labels), asPromptData (from the other shared sources), and agent (from the workflow runtime).
 // config.schema is required: it is the course verdict schema, and the call pins its key into it.
 
 // D8, the checker runs on Opus on plan stages or after the stage's first rollback.
@@ -32,7 +32,7 @@ async function courseCheck(config) {
     agentType: 'pairingbuddy:course-checker',
     model: courseCheckerModel({ stage, rollbacks: config.rollbacks }),
     label: buildLabel({ stage, phase: null, role: 'course-checker', item: config.group.id, round }),
-    schema: pinnedKey(config.schema, key),
+    schema: config.schema,
   });
   const accepted = acceptGroupVerdict(config.group, verdict);
   if (accepted === null) log(`course check: no usable verdict for group ${config.group.id}`);

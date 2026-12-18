@@ -1,13 +1,16 @@
 // Closing a unit on disk (D19): the I/O half of the unit rules in unit.mjs, which stays pure. Node built-ins, and the pure questions list.
+import { planFileOf } from "./plan-store.mjs";
 import { addQuestions, taskTitle, answerQuestion, closeLikelySettled, openQuestions, QuestionRefused, reworkCount, reworkTask, settleQuestion } from "./questions.mjs";
 import { insertTaskInUnit } from "./plan-text.mjs";
 import { openNotes, settlesAsNote } from "./rework-cap.mjs";
+import { recordConfigChange } from "./config-known.mjs";
 import { cpSync, existsSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 // The files that belong to one unit: its record and the PR draft's body and lint result.
-// home-repo.json and the leak files hold for one unit only (shared-node/repo-boundary.mjs, shared-node/leak-check.mjs).
-export const UNIT_FILES = ["unit.json", "pr-body.md", "pr-lint.json", "home-repo.json", "leak-findings.json", "leak-allowed.json"];
+// home-repo.json, the leak files and the config copy hold for one unit only (shared-node/repo-boundary.mjs, shared-node/leak-check.mjs,
+// shared-node/config-seen.mjs).
+export const UNIT_FILES = ["unit.json", "pr-body.md", "pr-lint.json", "home-repo.json", "leak-findings.json", "leak-allowed.json", "config-seen.json"];
 
 // The spike setup a spike run records in run/task once G:type has passed.
 export const SPIKE_SETUP_FILE = "spike.json";
@@ -114,7 +117,10 @@ const unitRecordFor = (path) => {
 
 // A test-config the human accepted while a unit is open is pinned in the unit too, so its hash never falls behind the
 // run's ledger and pb publish does not refuse it. pb human accept and the tap's Accept both come here.
-export function acceptConfigInUnit(root, { newHash, seq }) {
+// The change is recorded for every run too (shared-node/config-known.mjs), so a parked unit's run pinned at the old hash
+// does not hold on it.
+export function acceptConfigInUnit(root, { oldHash, newHash, seq }) {
+  if (oldHash !== undefined) recordConfigChange(root, { file: "test-config.json", oldHash, newHash, how: "accepted" });
   const path = join(root, ".pairingbuddy", "run", "unit.json");
   if (!existsSync(path)) return;
   const unit = unitRecordFor(path);
@@ -261,7 +267,7 @@ export function settleQuestionInUnit(root, n, how) {
   const reworks = reworkCount(unit);
   const { title, text } = reworkTask(unit.unit, reworks + 1, unit.questions[n - 1]);
   const settled = settleQuestion(unit, n, "rework", title);
-  const planPath = join(root, unit.plan);
+  const planPath = planFileOf(root, unit.plan);
   writeFileSync(planPath, insertTaskInUnit(readFileSync(planPath, "utf8"), unit.unit, text));
   writeJson(path, settled);
   return { settled: "rework", task: title };

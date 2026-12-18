@@ -11,16 +11,22 @@ import { basename, isAbsolute, join, relative } from "node:path";
 import { isOutside } from "./checkpoint.mjs";
 import { RUN_TOKEN_ENV, runTokenEnv, stopTree } from "./process-tree.mjs";
 import { matchesGlob } from "./glob-match.mjs";
+import { relatedTestFiles } from "./related-tests.mjs";
 import { runsAgain, settleFlaky } from "./flaky.mjs";
 import { returnFileKey } from "./stages.mjs";
 import { applyRenames } from "./test-renames.mjs";
 import { humanCommand } from "./verbs.mjs";
+import { isKnownConfig } from "./config-known.mjs";
+import { keepConfigSeen } from "./config-seen.mjs";
 
 // A suite runs as a detached job (shared-node/long-job.mjs), so no Bash call's cap bounds it: the limit is what stops a
 // runner that hangs. 540s cut off pb's own ten-minute full suite (T11w, 2026-12-12), and 1800s let a node runner with no
 // limit hang on broken code for 23 minutes (2026-12-16): a runner slower than this sets timeout_seconds of its own.
 export const DEFAULT_TIMEOUT_SECONDS = 900;
 const MAX_TIMEOUT_MS = 2 ** 31 - 1;
+// How long one new test may take on its own at its RED before it goes back to be a fast unit test (a runner's
+// max_test_seconds). A test that sets up whole repos or runs the CLI end to end is a wiring test, and a build needs few.
+export const DEFAULT_MAX_TEST_SECONDS = 5;
 const DEFAULT_FAILURE_EXIT_CODES = [1];
 const EXCERPT_BYTES = 8192;
 // The tail of a run kept per test: enough for the failure line. The ledger holds two per test, and the main context
@@ -89,9 +95,11 @@ function parsedConfig(path, bytes) {
 export function readTestConfig(root, configHash) {
   const path = configPathOf(root);
   const bytes = configBytes(path);
-  if (hashOf(bytes) !== configHash) {
+  if (!isKnownConfig(root, "test-config.json", configHash, hashOf(bytes))) {
     throw new ConfigHashChanged(`the config hash changed: ${path} is not the file this run opened with. Stop here and tell the human, who can check the file and type ${humanCommand(root, "accept")}`);
   }
+  // The copy a run read as good, so an ask about a later change can show what changed (shared-node/config-seen.mjs).
+  keepConfigSeen(root, bytes);
   return parsedConfig(path, bytes);
 }
 
@@ -100,6 +108,7 @@ export function validatedConfigHash(root) {
   const path = configPathOf(root);
   const bytes = configBytes(path);
   fullSuitePlans(parsedConfig(path, bytes));
+  keepConfigSeen(root, bytes);
   return hashOf(bytes);
 }
 
@@ -121,6 +130,11 @@ function timeoutMs(id, { timeout_seconds: seconds = DEFAULT_TIMEOUT_SECONDS }) {
     throw new TestRunRefused(`runner ${id} needs timeout_seconds to be a positive number of seconds`);
   }
   return seconds * 1000;
+}
+
+function maxTestSeconds(id, { max_test_seconds: seconds = DEFAULT_MAX_TEST_SECONDS }) {
+  if (typeof seconds !== "number" || !(seconds > 0) || !Number.isFinite(seconds)) throw new TestRunRefused(`runner ${id} needs max_test_seconds to be a positive number of seconds`);
+  return seconds;
 }
 
 function selectorTemplate(id, { selector_template: template }) {
@@ -166,7 +180,7 @@ function checkedRunner(config, id) {
   const { run_args: runArgs, test_directory: testDirectory } = runner;
   if (!Array.isArray(runArgs) || !runArgs.every((arg) => typeof arg === "string")) throw new TestRunRefused(`runner ${id} needs run_args to be a list of strings`);
   if (typeof testDirectory !== "string" || testDirectory === "") throw new TestRunRefused(`runner ${id} needs a test_directory`);
-  return { id, command: commandWords(id, runner), runArgs, testDirectory, failureCodes: failureCodes(id, runner), timeoutMs: timeoutMs(id, runner), template: selectorTemplate(id, runner), filesForm: checkedFilesForm(id, runner) };
+  return { id, command: commandWords(id, runner), runArgs, testDirectory, failureCodes: failureCodes(id, runner), timeoutMs: timeoutMs(id, runner), maxTestSeconds: maxTestSeconds(id, runner), template: selectorTemplate(id, runner), filesForm: checkedFilesForm(id, runner) };
 }
 
 // One pass over each word, so a name that holds a field's own spelling stays that name. A row cannot start a word with
@@ -256,6 +270,71 @@ function runnerFilePlans(runner, own, filePattern, root) {
   return [planFor(runner, own)];
 }
 
+// ---------- what a step inside the build runs ----------
+
+// The project's related_tests: [{ source: glob, tests: [glob] }], each test glob able to name {stem} and {dir}.
+function relatedOf({ related_tests: related }) {
+  if (related === undefined) return [];
+  const usable = Array.isArray(related) && related.every((entry) => entry !== null && typeof entry === "object" && typeof entry.source === "string" && entry.source !== "" && Array.isArray(entry.tests) && entry.tests.length > 0 && entry.tests.every((glob) => typeof glob === "string" && glob !== ""));
+  if (!usable) throw new TestRunRefused('test-config.json needs related_tests to be a list of { "source": a glob, "tests": a list of globs that may name {stem} and {dir} }');
+  return related;
+}
+
+function lintChangedOf({ lint_changed_commands: commands }) {
+  if (commands === undefined) return null;
+  const words = Array.isArray(commands) ? commands.map((command) => (typeof command === "string" ? tokenize(command) : [])) : [];
+  if (words.length === 0 || words.some((argv) => argv.length === 0)) throw new TestRunRefused("test-config.json needs lint_changed_commands to be a list of commands, each a non-empty string, to which pb adds the files a step changed");
+  return words;
+}
+
+// The runner whose tests a file is: the first that takes it.
+function runnerOfFile(runners, path) {
+  return runners.find(({ runner, filePattern }) => runnerTakes(runner, filePattern, path))?.runner ?? null;
+}
+
+// The plans that run a runner's reached files. go takes packages; a runner that takes no files (files_form suite) runs
+// whole, on its fast tier; one whose bare words are a file and a name runs each file on its own.
+function narrowRunnerPlans(runner, files, filePattern, root, notes) {
+  if (isGoRunner(runner)) return [planFor(runner, [...new Set(files.map((file) => `./${file.includes("/") ? file.slice(0, file.lastIndexOf("/")) : "."}`))])];
+  if (runner.filesForm === "suite") {
+    notes.push(`runner ${runner.id} takes no test files (files_form suite), so it ran whole, on its fast tier`);
+    return [planFor(runner, suitePaths(runner, filePattern, root))];
+  }
+  if (runner.filesForm === "file" || runner.filesForm === "pair") return files.map((file) => planFor(runner, [file]));
+  return [planFor(runner, files)];
+}
+
+// What a step inside the build runs before its commit (a fix, a docs update, a refactoring step): the test files the task
+// touched and those the step's change reaches (shared-node/related-tests.mjs), each by its runner in a form it takes, with
+// no runner's full_env; and lint_changed_commands on the files the step changed. Never the whole suite, never the slow
+// tier: the full suite runs at the task's end. When the step changed code pb finds no test for and nothing else is there
+// to run, pb cannot narrow: each runner's fast tier runs (the step tier), and the record says why.
+// changed: the files the step changed; touched: the files the task's commits changed; repoFiles: the files there now;
+// root: where they are, for a runner that runs whole. Returns { plans, narrow: { files, unmapped, notes, fallback? } }.
+export function narrowPlans(config, { changed, touched, repoFiles, root }) {
+  checkedRunner(config, config?.default_runner);
+  const runners = Object.keys(config.runners).map((id) => ({ runner: checkedRunner(config, id), filePattern: config.runners[id].file_pattern }));
+  const related = relatedOf(config);
+  const lintChanged = lintChangedOf(config);
+  const isTest = (path) => runnerOfFile(runners, path) !== null;
+  const { files, unmapped } = relatedTestFiles({ changed, touched, repoFiles, isTest, related });
+  const notes = [];
+  const present = new Set(repoFiles);
+  const lintFiles = [...new Set(changed)].filter((path) => present.has(path));
+  const lint = lintChanged === null || lintFiles.length === 0 ? [] : lintChanged.map((argv) => ({ runner: LINT_RUNNER, argv: [...argv, ...lintFiles], failureCodes: DEFAULT_FAILURE_EXIT_CODES, timeoutMs: DEFAULT_TIMEOUT_SECONDS * 1000 }));
+  if (lintChanged === null && config.lint_commands !== undefined) notes.push("lint runs with the full suite at the task's end: set lint_changed_commands in test-config.json to check the files each step changes");
+  if (unmapped.length > 0) notes.push(`pb found no test file for ${unmapped.join(", ")} by its name or related_tests`);
+  if (files.length === 0 && unmapped.length > 0) {
+    const fallback = `pb could not narrow: no test file for ${unmapped.join(", ")} by its name or related_tests, and the task touched no test file, so each runner ran whole on its fast tier (no full_env)`;
+    return { plans: [...fullSuitePlans(config, root, "step").filter(({ runner }) => runner !== LINT_RUNNER || lintChanged === null), ...lint], narrow: { files, unmapped, notes, fallback } };
+  }
+  const plans = runners.flatMap(({ runner, filePattern }) => {
+    const own = files.filter((file) => runnerOfFile(runners, file) === runner);
+    return own.length === 0 ? [] : narrowRunnerPlans(runner, own, filePattern, root, notes);
+  });
+  return { plans: [...plans, ...lint], narrow: { files, unmapped, notes } };
+}
+
 // The run of one test's own file, by the test's runner in a form it takes: what pb asks when a run of the test alone
 // cannot be read (it failed naming no test). Its runner's whole run when the runner takes no file.
 export function ownFilePlan(config, { runner_id: id, test_file: file }, root) {
@@ -293,6 +372,17 @@ function lintPlans({ lint_commands: commands }) {
   const words = Array.isArray(commands) ? commands.map((command) => (typeof command === "string" ? tokenize(command) : [])) : [];
   if (words.length === 0 || words.some((argv) => argv.length === 0)) throw new TestRunRefused("test-config.json needs lint_commands to be a list of commands, each a non-empty string");
   return words.map((argv) => ({ runner: LINT_RUNNER, argv, failureCodes: DEFAULT_FAILURE_EXIT_CODES, timeoutMs: DEFAULT_TIMEOUT_SECONDS * 1000 }));
+}
+
+// The project's acceptance checks (acceptance_commands): mechanical final checks, such as rendered output compared with a
+// reference, that pb runs as the build's outer acceptance check at its start and its end (shared-node/edge-behaviour.mjs).
+// Each keeps its command, so its run is told by it. No shell.
+const ACCEPTANCE_RUNNER = "acceptance";
+export function acceptancePlans({ acceptance_commands: commands }) {
+  if (commands === undefined) return [];
+  const words = Array.isArray(commands) ? commands.map((command) => (typeof command === "string" ? tokenize(command) : [])) : [];
+  if (words.length === 0 || words.some((argv) => argv.length === 0)) throw new TestRunRefused("test-config.json needs acceptance_commands to be a list of commands, each a non-empty string");
+  return words.map((argv, i) => ({ runner: ACCEPTANCE_RUNNER, command: commands[i], argv, failureCodes: DEFAULT_FAILURE_EXIT_CODES, timeoutMs: DEFAULT_TIMEOUT_SECONDS * 1000 }));
 }
 
 // ---------- the tests artifact ----------
@@ -398,6 +488,9 @@ export function selectorAdvice(config) {
   return `${noun} ${missing.join(", ")} ${verb} no selector_template, so pb cannot run one test on its own, and RED and GREEN need that. Add to .pairingbuddy/test-config.json: ${lines.join("; ")}`;
 }
 
+// The seconds one test of the row's runner may take on its own (max_test_seconds).
+export const maxTestSecondsOf = (config, { runner_id: id }) => checkedRunner(config, id).maxTestSeconds;
+
 export const testDirectoryOf = (config, { runner_id: id }) => checkedRunner(config, id).testDirectory;
 
 // What RED and GREEN run: this test and no other, or a refusal, since a run of its file says nothing about it.
@@ -406,6 +499,40 @@ export function testPlan(config, row) {
   if (runner.template === null) throw new TestRunRefused(`runner ${runner.id} has no selector_template in test-config.json, so a run cannot speak for test ${row.test_id} alone. Stop here and tell the human, who owns that file`);
   return planFor(runner, selectorWords(runner, row));
 }
+
+// ---------- the closed tests as one batch ----------
+
+const isFlag = (word) => word.startsWith("-");
+const unique = (words) => [...new Set(words)];
+
+// The words that select every row in one run, or null when the runner cannot be trusted to run them all that way. Only
+// a runner that takes a list (files_form) can: when every word of its selector stands alone (pytest's file::name), the
+// rows' words follow each other; node --test reads its options only before its files, so each name pattern goes first
+// and each file once. A flag that takes the next word (-k name) may keep only its last value, so it runs test by test.
+function batchWords(runner, rows) {
+  if (runner.template === null || runner.filesForm !== "list" || rows.length < 2) return null;
+  const words = rows.flatMap((row) => selectorWords(runner, row));
+  if (!words.some(isFlag)) return unique(words);
+  if (!takesFiles(runner) || !words.filter(isFlag).every((word) => word.includes("="))) return null;
+  return [...unique(words.filter(isFlag)), ...unique(words.filter((word) => !isFlag(word)))];
+}
+
+// The closed tests' runs, one group per runner in the order its first row came: { rows, plans, batch }. plans holds each
+// row's own run, as RED and GREEN run it; batch, when the runner takes a list, runs them all in one process, and the rows'
+// own runs are only the fallback that names which test failed.
+export function closedCheckGroups(config, rows) {
+  return [...runnerRows(rows)].map(([id, own]) => {
+    const runner = checkedRunner(config, id);
+    const words = batchWords(runner, own);
+    return { rows: own, plans: own.map((row) => testPlan(config, row)), batch: words === null ? null : planFor(runner, words) };
+  });
+}
+
+// Whether a batch run speaks for every row it selected: it started, passed within its limit, and ran each test (node
+// --test passes a pattern that matched nothing; a runner can pass saying it ran no test). Anything else runs the rows one
+// by one, so a failure is named by its test and a batch never passes a test it did not run.
+export const batchSpeaksForAll = (plan, run, rows) =>
+  typeof run.cannotRun !== "string" && run.exitCode === 0 && run.timedOut !== true && rows.every((row) => ranNoTest(plan, run, row) === null);
 
 // ---------- running ----------
 

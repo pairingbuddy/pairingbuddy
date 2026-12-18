@@ -1,5 +1,5 @@
-// The TESTS and TEST rows' data: folds per-test progress into marks (done, covered, current, waiting) and fits the progress row
-// to a width budget. Pure; no node: imports.
+// The TESTS and TEST rows' data: folds per-test progress into marks (done, covered, current, waiting); the pane fits and words
+// them (shared-node/test-words.mjs says a covered test "already passed"). Pure; no node: imports.
 import { currentStep, elapsed, stageOf, waitedBetween } from "./glance.mjs";
 import { PHASES, refactorsPerCycle } from "./labels.mjs";
 
@@ -42,45 +42,6 @@ export function testCounts({ tests, perTest }) {
     done: ids.filter((id) => perTest?.[id]?.green?.passed).length,
     covered: ids.filter((id) => !perTest?.[id]?.green?.passed && perTest?.[id]?.covered?.done).length,
   };
-}
-
-const MARKS = { done: "✓", current: "▸", waiting: "·", covered: "◌" };
-const GAP = "   ";
-
-// No width budget means it fits; width counts code points, not UTF-16 units.
-const fitsWidth = (text, columns) => !(columns > 0) || [...text].length <= columns;
-
-const rowText = ({ folded = 0, coveredFolded = 0, entries, more = 0 }) => {
-  const parts = entries.map((entry) => `${MARKS[entry.mark]} ${entry.name}`);
-  if (coveredFolded) parts.unshift(`${MARKS.covered} ${coveredFolded} covered`);
-  if (folded) parts.unshift(`${MARKS.done} ${folded} done`);
-  if (more) parts.push(`+${more} more`);
-  return parts.join(GAP);
-};
-
-// The progress row as one line of text. With a width budget, whole items fold until it fits: trailing waiting items drop into
-// "+ n more" (counted only when progress.known), then done and covered items collapse into "✓ n done" and "◌ m covered"; the current item always stays.
-export function fitProgress(progress, columns) {
-  const fits = (row) => fitsWidth(rowText(row), columns);
-  let row = { folded: progress.folded ?? 0, coveredFolded: progress.coveredFolded ?? 0, entries: [...progress.entries], more: progress.more ?? 0 };
-  const dropWaiting = () => {
-    const index = row.entries.findLastIndex((entry) => entry.mark === "waiting");
-    if (index < 0) return false;
-    row = { ...row, entries: row.entries.filter((_, at) => at !== index), more: progress.known ? row.more + 1 : row.more };
-    return true;
-  };
-  while (!fits(row) && dropWaiting());
-  if (!fits(row)) {
-    const finished = (entry) => entry.mark === "done" || entry.mark === "covered";
-    const count = (mark) => row.entries.filter((entry) => entry.mark === mark).length;
-    row = {
-      ...row,
-      folded: row.folded + count("done"),
-      coveredFolded: row.coveredFolded + count("covered"),
-      entries: row.entries.filter((entry) => !finished(entry)),
-    };
-  }
-  return rowText(row);
 }
 
 // A test's short name: its id spaced out ("order-total-sums-two-lines" reads "order total sums two lines"). The pane and the

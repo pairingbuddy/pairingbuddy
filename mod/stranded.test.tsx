@@ -1,7 +1,7 @@
 // Scenario stranded: a stage is active but the session that ran it is gone (killed, or closed mid-stage). Nothing will finish
 // it, so the pane and the band say the human is needed to take the run over, not "● working".
 import { expect, mock, test } from 'claude-code/testing'
-import { LEDGER_PATH, ROOT, SNAPSHOT_RUNNING, bandTexts, engine, start } from './testing/band'
+import { LEDGER_PATH, ROOT, SELF_ID, SNAPSHOT_RUNNING, bandTexts, engine, start, without } from './testing/band'
 import { paneLines } from './testing/replay'
 import { firstGlance } from './testing/glance'
 import { POLL_MS } from './poll'
@@ -57,6 +57,7 @@ test('the band leads with it too', HEAVY, async ($, on) => {
 async function withShim($: any, on: Function, minutes: number) {
   const files = new Map<string, string>([[LEDGER_PATH, JSON.stringify(SNAPSHOT_RUNNING)], [`${ROOT}/.pairingbuddy/bin/pb`, '#!/bin/sh\n']])
   on('session.root', () => ({ value: ROOT }))
+  on('session.id', () => ({ value: SELF_ID }))
   on('session.start', () => ({ cwd: ROOT }))
   on('command.register', (_: unknown, e: { name: string }) => ({ value: { command: e.name } }))
   on('ui.open', () => ({ value: { isPlaced: false } }))
@@ -102,6 +103,39 @@ test('the band leaves the stop to the pane the alert opened, and asks for the hu
   expect(row, `the band asks for the human, not "opened details": ${row}`).toMatch(/^✗ STOPPED · take over the run/)
 })
 
+// Live: the pb copy the session ran was moved on with no restart, the mod reloaded mid-stage and forgot the agents it saw,
+// and the pane said the session that was showing it was gone. The engine tests answer this session's id as SELF_ID.
+const OWNED_HERE = { ...SNAPSHOT_RUNNING, owner: { ...SNAPSHOT_RUNNING.owner, sessionId: SELF_ID } }
+
+test('a run this session owns never reads as its session gone, also after a reload emptied the agents it saw', HEAVY, async ($, on) => {
+  engine(on, OWNED_HERE)
+  const clock = mock.clock(on, { now: STARTED + MINUTE })
+  await start($)
+  await $.agent.spawn({ prompt: 'p', description: 'pb1 code-scenarios - runner - r1', subagentType: 'pairingbuddy:runner', workflow: { runId: 'wf_1', agentIndex: 1 } })
+  // A reload runs session.start again, with the module's memory new.
+  await start($)
+  await clock.advance(11 * MINUTE)
+
+  const lines = await paneLines($, { bodyColumns: 120 })
+
+  expect(statusOf(lines), 'no red bar for a live session').toBe('● working')
+  expect(lines.join('\n'), 'no take-over line').not.toContain('human adopt')
+})
+
+test('a run just switched to, with no owner yet or an old owner record, never reads as its session gone', HEAVY, async ($, on) => {
+  const switched = [{ ...SNAPSHOT_RUNNING, owner: { sessionId: null, lastSeen: null } }, without(SNAPSHOT_RUNNING, 'owner'), without(SNAPSHOT_RUNNING, 'v')]
+  const run = engine(on, switched[0])
+  const clock = mock.clock(on, { now: STARTED + 11 * MINUTE })
+  await start($)
+
+  for (const ledger of switched) {
+    run.serve(ledger)
+    await clock.advance(POLL_MS)
+
+    expect(statusOf(await paneLines($, { bodyColumns: 120 })), JSON.stringify(ledger.owner ?? null)).toBe('● working')
+  }
+})
+
 // T4d run: the safety net's workflow threw, the session that ran it was alive, and the pane said its session was gone.
 // A stage this session ran agents for, and none of them still runs, has a workflow that ended without finishing.
 test('a stage whose workflow ended in this session reads as restart the step, not take over', HEAVY, async ($, on) => {
@@ -113,4 +147,63 @@ test('a stage whose workflow ended in this session reads as restart the step, no
   await clock.advance(11 * MINUTE)
 
   expect(statusOf(await paneLines($, { bodyColumns: 120 })), 'STATUS asks for the step again').toBe('✗ STOPPED · restart the step: its workflow ended without finishing')
+})
+
+// Two live sessions on one repo: the owner, blocked in a long Workflow call, writes no ledger for ten minutes, but its process
+// (recorded in the owner record) still runs on this machine, so the other session's pane makes no claim it is gone.
+const OWNER_PROCESS = { v: 1, pid: 4242, start: 'Wed Dec 16 22:18:33 2026', host: 'this-host' }
+// Each test asks about its own pid: the mod reads a pid's start at most once a minute, and the tests share one clock.
+const withPid = (pid: number) => ({ ...SNAPSHOT_RUNNING, owner: { ...SNAPSHOT_RUNNING.owner, process: { ...OWNER_PROCESS, pid } } })
+
+// This host's answers: its name, and the start time of a pid (exit 1 when no process has it).
+function host(on: Function, starts: Record<number, string>) {
+  const asked: string[] = []
+  on('process.run', (_: unknown, e: { argv: string[] }) => {
+    asked.push(e.argv.join(' '))
+    if (e.argv[0] === 'hostname') return { value: { stdout: 'this-host\n', stderr: '', exitCode: 0 } }
+    const start = starts[Number(e.argv.at(-1))]
+    return { value: start === undefined ? { stdout: '', stderr: '', exitCode: 1 } : { stdout: `${start}\n`, stderr: '', exitCode: 0 } }
+  })
+  return asked
+}
+
+test('a quiet stage whose owner process still runs on this machine reads as working, not gone', HEAVY, async ($, on) => {
+  engine(on, withPid(4242))
+  const asked = host(on, { 4242: OWNER_PROCESS.start })
+  const clock = mock.clock(on, { now: STARTED + 11 * MINUTE })
+  await start($)
+  await clock.advance(POLL_MS)
+
+  expect(statusOf(await paneLines($, { bodyColumns: 120 })), 'the owner is still there').toBe('● working')
+  expect(asked.some(line => /\bps -o lstart= -p 4242$/.test(line)), `it asked ps: ${asked.join(' | ')}`).toBe(true)
+})
+
+test('a quiet stage whose owner process is gone reads as stopped: take over the run', HEAVY, async ($, on) => {
+  engine(on, withPid(4243))
+  host(on, {})
+  const clock = mock.clock(on, { now: STARTED + 11 * MINUTE })
+  await start($)
+  await clock.advance(POLL_MS)
+
+  expect(statusOf(await paneLines($, { bodyColumns: 120 }))).toBe('✗ STOPPED · take over the run: its session is gone')
+})
+
+test('a quiet stage whose owner pid now belongs to another process (another start time) reads as stopped too', HEAVY, async ($, on) => {
+  engine(on, withPid(4244))
+  host(on, { 4244: 'Thu Dec 17 09:00:00 2026' })
+  const clock = mock.clock(on, { now: STARTED + 11 * MINUTE })
+  await start($)
+  await clock.advance(POLL_MS)
+
+  expect(statusOf(await paneLines($, { bodyColumns: 120 }))).toBe('✗ STOPPED · take over the run: its session is gone')
+})
+
+test('a stage still moving asks this machine nothing', HEAVY, async ($, on) => {
+  engine(on, withPid(4245))
+  const asked = host(on, { 4245: OWNER_PROCESS.start })
+  const clock = mock.clock(on, { now: STARTED + MINUTE })
+  await start($)
+  await clock.advance(POLL_MS)
+
+  expect(asked, 'no process is run while nothing would be claimed').toEqual([])
 })

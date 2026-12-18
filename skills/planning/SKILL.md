@@ -15,14 +15,15 @@ If you think a step doesn't apply, you are probably wrong. The workflow handles 
 
 ## State File Mappings
 
-State files live in `.pairingbuddy/plan/` at the git root of the target project.
+Each plan has a folder of its own, `.pairingbuddy/plans/{plan_id}/`, in the main checkout of the target project, so two plans never share a file. `{plan_id}` is the plan's id, a slug of its title made unique by `pb plan new`. A plan made at the repo root can run in any linked worktree: pb reads it from the main checkout.
 
 | Variable | File | Schema |
 |----------|------|--------|
-| plan_config | .pairingbuddy/plan/plan-config.json | plan-config.schema.json |
-| plan_requirements | .pairingbuddy/plan/plan-requirements.json | plan-requirements.schema.json |
-| plan_architecture | .pairingbuddy/plan/plan-architecture.json | plan-architecture.schema.json |
-| plan_tracer_bullets | .pairingbuddy/plan/plan-tracer-bullets.json | plan-tracer-bullets.schema.json |
+| plan_config | .pairingbuddy/plans/{plan_id}/plan-config.json | plan-config.schema.json |
+| plan_requirements | .pairingbuddy/plans/{plan_id}/plan-requirements.json | plan-requirements.schema.json |
+| plan_architecture | .pairingbuddy/plans/{plan_id}/plan-architecture.json | plan-architecture.schema.json |
+| plan_tracer_bullets | .pairingbuddy/plans/{plan_id}/plan-tracer-bullets.json | plan-tracer-bullets.schema.json |
+| plan_md | .pairingbuddy/plans/{plan_id}/plan.md (plan_config.output_path) | |
 | human_guidance | .pairingbuddy/human-guidance.json | human-guidance.schema.json |
 
 ## How to Execute This Workflow
@@ -45,7 +46,7 @@ Task tool:
   subagent_type: pairingbuddy:<agent-name>
 ```
 
-Agents are self-contained - they know what to read (Input section), what to do (Instructions), and what to write (Output section). No prompt needed.
+Agents are self-contained - they know what to read (Input section), what to do (Instructions), and what to write (Output section). The prompt only names the plan: `plan_id: <id>`.
 
 ### Control Flow
 
@@ -60,10 +61,11 @@ Functions prefixed with `_` are **orchestrator logic**, not agent calls. The orc
 
 | Function | Behavior |
 |----------|----------|
-| `_cleanup_plan_state_files()` | **MANDATORY.** Delete all `.pairingbuddy/plan/*.json` files EXCEPT `plan-config.json`. This persists across plans. All other plan state files (plan-requirements.json, plan-architecture.json, plan-tracer-bullets.json) MUST be deleted to start fresh. |
+| `_new_plan(title)` | **MANDATORY for a fresh plan.** Run `pb plan new '<title>'`. It makes the plan's own folder under `.pairingbuddy/plans/`, never one another plan holds, with its `plan-config.json` (`output_path` is the plan's own `plan.md`), and prints its `id`. That id is `{plan_id}` from then on. Never write into another plan's folder, and never reuse an id for a new plan. |
 | `_ask_human(question)` | Present question to human, return response |
 | `_stop(message)` | Stop workflow execution and report message to human |
-| `_plan_exists()` | Check if plan-config.json exists AND the output_path MD file exists on disk |
+| `_choose_existing_plan()` | Run `pb plan list`. When it lists plans, show each (id, title, done/total) and ask whether to revise one of them (by id) or make a new plan. Returns the chosen id, or none for a new plan |
+| `_check_slices(plan_id)` | Run the Slice Check below: `pb plan slices <plan_id>`, and while it lists problems, invoke `decompose_tracer_bullets` again with them as feedback |
 | `_read_plan_md(path)` | Read plan MD file and return parsed content |
 | `_count_completed(plan_md)` | Count tasks with `- [x]` checkboxes |
 | `_count_total(plan_md)` | Count total tasks (both `- [ ]` and `- [x]`) |
@@ -72,11 +74,12 @@ These functions handle coordination, human interaction, and control flow that do
 
 ## Workflow
 
-**Prerequisites:** Before starting, ensure `.pairingbuddy/plan/plan-config.json` exists. See "Bootstrap plan-config.json" in Orchestrator Behavior.
+**Prerequisites:** Before starting, know which plan this run plans. See "Choose the plan" in Orchestrator Behavior.
 
 ```python
-# Check for existing plan
-if _plan_exists():
+# Revise an existing plan, by its id, or make a new one
+plan_id = _choose_existing_plan()
+if plan_id:
     plan_md = _read_plan_md(plan_config.output_path)
     completed = _count_completed(plan_md)
     total = _count_total(plan_md)
@@ -89,6 +92,7 @@ if _plan_exists():
         # Re-analyze codebase and re-plan remaining work
         plan_architecture = solidify_architecture(plan_requirements, plan_config)
         plan_tracer_bullets = decompose_tracer_bullets(plan_requirements, plan_architecture, plan_config)
+        plan_tracer_bullets = _check_slices(plan_id)
         plan_config = sequence_tasks(plan_tracer_bullets, plan_requirements, plan_architecture, plan_config)
         _stop("Plan updated at: " + plan_config.output_path)
     # else: fall through to fresh plan
@@ -98,8 +102,8 @@ if _plan_exists():
 # Curate guidance from previous session (always runs - handles review and bootstrap)
 human_guidance = curate_guidance(human_guidance, task)
 
-# Clean up stale plan state files (MANDATORY - do not skip)
-_cleanup_plan_state_files()
+# A new plan gets a folder of its own (MANDATORY - do not skip): nothing of another plan is touched
+plan_id = _new_plan(title)
 
 # Phase 1: Discover
 plan_requirements = brainstorm_requirements(plan_config)
@@ -109,43 +113,45 @@ plan_architecture = solidify_architecture(plan_requirements, plan_config)
 
 # Phase 3: Decompose
 plan_tracer_bullets = decompose_tracer_bullets(plan_requirements, plan_architecture, plan_config)
+plan_tracer_bullets = _check_slices(plan_id)  # MANDATORY: every slice ends in something the human can run
 
 # Phase 4: Sequence and write plan
 plan_config = sequence_tasks(plan_tracer_bullets, plan_requirements, plan_architecture, plan_config)
 
-_stop("Plan complete. Find your plan at: " + plan_config.output_path)
+_stop("Plan complete. Find your plan at: " + plan_config.output_path + " (id " + plan_id + ")")
 ```
 
 ## Orchestrator Behavior
 
-### Bootstrap plan-config.json
+### Choose the plan
 
-1. Ensure `.pairingbuddy/plan/` directory exists
-2. Check if `.pairingbuddy/plan/plan-config.json` exists
-3. If exists, ask human: "Use existing plan config?" (show current config)
-4. If missing or human says no:
-   a. Ask human for a plan name (human-readable identifier)
-   b. Ask human where to write the plan document (output path)
-   c. Ask human for paths to any existing relevant documents (requirements, architecture, spike findings, design docs)
-   d. For each doc, ask what type it is (requirements, architecture, design, spike, other)
-5. Write plan-config.json with the collected information
-6. If unable to determine, ask human directly
+`<root>` is the plugin root, two levels above this skill's base directory; `pb` means `node <root>/cli/pb.mjs`, run as its own Bash command from the project root.
+
+1. Run `pb plan list`. An old single `.pairingbuddy/plan/` folder is moved into a folder of its own on that first read, its plan document left where it was.
+2. When plans exist, show them and ask the human: revise one (name its id) or make a new plan. Revising writes only into that plan's own folder.
+3. For a new plan, ask the human for its title (a human-readable name), then run `pb plan new '<title>'` and keep the `id` it prints as `{plan_id}`. Its `plan-config.json` already names the plan's own `plan.md` as `output_path`.
+4. Ask the human for paths to any existing relevant documents (requirements, architecture, spike findings, design docs), and for each, what type it is (requirements, architecture, design, spike, other). Add them to that plan's `plan-config.json` as `existing_docs`. Leave `output_path` as pb wrote it.
+5. Pass `plan_id: <id>` in the prompt of every planning agent.
 
 ### State File Management
 
 1. At workflow start, verify `.pairingbuddy/` is in `.gitignore`
-1. The plan MD `output_path` must be a path git does not track (in `.gitignore`, as `docs/plans/` is): pb ticks its boxes and writes PR lines into it as the work goes, and `pb run open`, `pb plan next`, `pb task end` and `pb publish` refuse a tracked plan. Suggest an ignored folder and check it with `git check-ignore`
-2. Invoke `curate_guidance` agent (before cleanup):
+1. The plan MD lives in the plan's own folder, under `.pairingbuddy/`, which git ignores: pb ticks its boxes and writes PR lines into it as the work goes, and `pb run open`, `pb plan next`, `pb task end` and `pb publish` refuse a tracked plan
+2. Invoke `curate_guidance` agent (before the new plan's folder is made):
    - If `human-guidance.json` has entries: review/curate existing guidance
    - If empty or missing: offer to add new persistent guidance
-3. Delete all `.pairingbuddy/plan/*.json` EXCEPT `plan-config.json`
+3. Never delete or overwrite another plan's folder: a fresh plan starts in a new folder, so there is nothing to clean
 4. Keep files after run for human review
 
-**Note:** Plan state files live in `.pairingbuddy/plan/`, isolated from `/code`'s state in `.pairingbuddy/`. The two workflows do not interfere with each other's state.
+**Note:** Plan state files live in `.pairingbuddy/plans/{plan_id}/`, isolated from `/code`'s state in `.pairingbuddy/` and from every other plan. The plan runs with `/pairingbuddy:code`, from the root or a worktree: `pb plan next <plan_id>` names it.
+
+### Slice Check
+
+A tracer bullet is a thin slice through every layer the finished feature needs, ending in something the human can run, see or use: never a code change, a refactor, a migration on its own, or a layer. After `decompose_tracer_bullets` writes its slices and before `sequence_tasks`, check them with pb. Run `node <root>/cli/pb.mjs plan slices <plan_id>` as its own Bash command from the project root, with nothing around it, and read its `slices` and `problems`. A problem is a slice with no `demo` (what the human can do at its end that they could not before) or no `entry_point` (how it is run), a slice whose name or demo names code work, a layer or a spike, or an entry point that only runs the tests. When the list is not empty, show the problems to the human and invoke `decompose_tracer_bullets` again with them as feedback, then check again. A flagged cross-cutting fix stays a slice only when the human says it is independently shippable value they can run.
 
 ### Plan Check
 
-After `sequence_tasks` writes the plan and before the final `_stop`, check it with pb. `<root>` is the plugin root, two levels above this skill's base directory. Run `node <root>/cli/pb.mjs plan next <output_path> --dry-run` as its own Bash command from the project root, with nothing around it, and read its `problems` list. When that list is not empty, show the problems to the human and invoke `sequence_tasks` again with them as feedback, then check again. A missing `Depends on:` line is one such problem: a unit whose tasks name a file, stage or module an earlier unit adds (its `Adds:` line) with no `Depends on:` line leading to that unit, which pb would build on the base without that work.
+After `sequence_tasks` writes the plan and before the final `_stop`, check it with pb. `<root>` is the plugin root, two levels above this skill's base directory. Run `node <root>/cli/pb.mjs plan next <plan_id> --dry-run` as its own Bash command from the project root, with nothing around it, and read its `problems` list. When that list is not empty, show the problems to the human and invoke `sequence_tasks` again with them as feedback, then check again. A missing `Depends on:` line is one such problem: a unit whose tasks name a file, stage or module an earlier unit adds (its `Adds:` line) with no `Depends on:` line leading to that unit, which pb would build on the base without that work.
 
 ### Human Checkpoints
 

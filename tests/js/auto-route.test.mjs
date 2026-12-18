@@ -8,7 +8,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { AUTO_CLEARS, HARD, HOLD_KINDS, HOLD_ROUTES, PARK, RETRY, STOP_ROUTES, autoDecide, routeOf } from "../../shared-node/auto-route.mjs";
+import { STAGE_TRIES, HARD, HOLD_KINDS, HOLD_ROUTES, PARK, RETRY, STOP_ROUTES, autoDecide, routeOf } from "../../shared-node/auto-route.mjs";
 import { STAGE_STOP_REASONS, STOP_CODES } from "../../shared-node/stop-codes.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
@@ -65,13 +65,13 @@ test("every stop code the CLI and the stage scripts write is in the table", () =
   for (const reason of Object.keys(STAGE_STOP_REASONS)) assert.ok(Object.hasOwn(STOP_ROUTES, reason));
 });
 
-test("a stop pb can rerun is rerun, up to its cap, then the unit is set aside", () => {
+test("a stop pb can rerun is rerun while the stage has tries left; the stop of its last try sets the unit aside", () => {
   const hold = { kind: "stop", code: "step-failed", why: "a step failed" };
   assert.equal(routeOf(hold), RETRY);
   assert.equal(autoDecide({ hold, clears: 0, park: "park" }).do, "retry");
-  assert.equal(autoDecide({ hold, clears: AUTO_CLEARS - 1, park: "park" }).do, "retry");
-  assert.equal(autoDecide({ hold, clears: AUTO_CLEARS, park: "park" }).do, "park");
-  assert.equal(autoDecide({ hold, clears: AUTO_CLEARS, park: null }).do, "wait");
+  assert.equal(autoDecide({ hold, clears: STAGE_TRIES - 2, park: "park" }).do, "retry");
+  assert.deepEqual(autoDecide({ hold, clears: STAGE_TRIES - 1, park: "park" }), { do: "park", spent: true });
+  assert.deepEqual(autoDecide({ hold, clears: STAGE_TRIES - 1, park: null }), { do: "park", spent: true }, "set aside for the human's decision even with no other work to go on");
 });
 
 test("a crash is cleared and the step runs again, like a stop pb can rerun", () => {

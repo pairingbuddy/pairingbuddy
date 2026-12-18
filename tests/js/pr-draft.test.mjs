@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { blockOf, runScript } from "./harness.mjs";
+import { blockOf, runScript, keyInPrompt } from "./harness.mjs";
 import { withStageMaxAgents } from "./stage-cap-fixture.mjs";
 import { readLabel } from "../../shared-node/labels.mjs";
 
@@ -18,7 +18,6 @@ const AGENT = "draft-pull-request";
 const ARGS = { attempt: 1, pluginRoot: PLUGIN_ROOT, task: { description: "add the export button" } };
 
 const contractOf = (url) => JSON.parse(readFileSync(url, "utf8"));
-const unpinned = ({ properties: { pb_key: { enum: pinned, ...pbKey }, ...properties }, ...schema }) => ({ ...schema, properties: { pb_key: pbKey, ...properties } });
 const DRAFT = { title: "feat: add export button", body: "body", labels: [], base: "main", coordination: null };
 const commandsOf = (prompt) => blockOf(prompt, "commands").split("\n");
 const isRunner = (opts) => opts.agentType === "pairingbuddy:runner";
@@ -58,17 +57,17 @@ test("pr-draft-label-is-a-valid-pb-label-and-the-key-pins-stage-role-and-attempt
 
   assert.equal(first.calls[0].opts.label, `pb1 pr-draft - ${AGENT} - r1`);
   assert.equal(readLabel(first.calls[0].opts.label).unknown, false);
-  assert.deepEqual(first.calls[0].opts.schema.properties.pb_key.enum, [`pr-draft.${AGENT}.-.r1.a1`]);
-  assert.deepEqual(redo.calls[0].opts.schema.properties.pb_key.enum, [`pr-draft.${AGENT}.-.r1.a2`]);
+  assert.equal(keyInPrompt(first.calls[0].prompt), `pr-draft.${AGENT}.-.r1.a1`);
+  assert.equal(keyInPrompt(redo.calls[0].prompt), `pr-draft.${AGENT}.-.r1.a2`);
 });
 
-test("pr-draft-schema-is-the-contract-with-the-key-pinned", async () => {
+test("pr-draft-schema-is-the-contract-with-the-key-in-the-prompt", async () => {
   const { calls } = await runStage();
 
   const { schema } = calls[0].opts;
-  assert.deepEqual(schema.properties.pb_key.enum, [`pr-draft.${AGENT}.-.r1.a1`]);
+  assert.equal(keyInPrompt(calls[0].prompt), `pr-draft.${AGENT}.-.r1.a1`);
   assert.equal(schema.additionalProperties, false, "extra fields are refused at runtime");
-  assert.deepEqual(unpinned(schema), contractOf(CONTRACT));
+  assert.deepEqual(schema, contractOf(CONTRACT));
 });
 
 test("pr-draft-contract-requires-title-body-labels-base-and-coordination", () => {
@@ -302,7 +301,7 @@ test("failed-lint-spawns-no-lens-and-starts-fix", async () => {
   assert.equal(fix.opts.model, "sonnet", "the redraft runs at sonnet");
   assert.equal(fix.opts.label, "pb1 pr-draft - fix g1 r2", "the redraft is the fix group's second round");
   assert.ok(fix.prompt.includes(`Return pb_key exactly as: ${fixKey}`), "the prompt names the fix key");
-  assert.deepEqual(fix.opts.schema.properties.pb_key.enum, [fixKey], "the schema pins the fix key");
+  assert.equal(keyInPrompt(fix.prompt), fixKey, "the schema pins the fix key");
   assert.deepEqual(JSON.parse(blockOf(fix.prompt, "findings")), [
     { id: "lint-1", rule: "hype", claim: "seamless", where: "pr-body.md", severity: "high", kind: "fix-here" },
     { id: "lint-2", rule: "title-form", claim: "Added stuff", where: "pr-body.md", severity: "high", kind: "fix-here" },
@@ -313,6 +312,25 @@ test("failed-lint-spawns-no-lens-and-starts-fix", async () => {
   for (const [name, path] of Object.entries(first)) assert.equal(paths[name], path, `the stage's ${name} path is passed on`);
   for (const name of ["unit", "git_config", "human_guidance"]) assert.ok(name in paths, `${name} is an input path`);
 });
+
+// A redraft works from the current diff and the unit record, not only the draft before it: its inputs name the diff pb
+// snapshot wrote and the changed files, and its instruction says to check every claim against them.
+const REDRAFT_INPUTS = { subject_diff: ".pairingbuddy/run/subject.diff", changed: ".pairingbuddy/run/changed.json", unit: ".pairingbuddy/run/unit.json" };
+const redraftCases = {
+  "a lint redraft": () => scriptedStandIn({ lints: [LINT_FAILED, LINT_PASSED] }),
+  "a lens redraft": () => scriptedStandIn({ claims: [[CLAIMS_FINDING]], verdicts: [BETTER] }),
+};
+for (const [name, agent] of Object.entries(redraftCases)) {
+  test(`${name}'s inputs name the current diff, the changed files and the unit record, and it is told to check its claims against the diff`, async () => {
+    const { calls } = await runStage(ARGS, agent());
+
+    const fix = fixCallsOf(calls)[0];
+    assert.ok(fix, "a redraft is requested");
+    const paths = JSON.parse(blockOf(fix.prompt, "paths"));
+    for (const [input, path] of Object.entries(REDRAFT_INPUTS)) assert.equal(paths[input], path, `the redraft reads ${input}`);
+    assert.match(fix.prompt, /check every claim in the title and body against the current diff/i);
+  });
+}
 test("lint-passing-redraft-kept-without-checker", async () => {
   // The first lone lint fails; the lint run after the redraft (keyed with the fix group) passes.
   const agent = scriptedStandIn({ lints: [LINT_FAILED] });
@@ -661,4 +679,11 @@ test("suite-missing-final-runner-cut-off-runs-again-from-the-suite", async () =>
 
   assert.deepEqual(commandsOf(calls.at(-1).prompt), [`${PB} test --full`, `${PB} stage finish`], "the run again starts at the suite, after the lint that printed");
   assert.equal(result.started, true);
+});
+
+test("the drafter is told a redraft always works from the current diff and checks every claim against it", () => {
+  const text = readFileSync(new URL(`../../agents/${AGENT}.md`, import.meta.url), "utf8").replace(/\s+/g, " ");
+
+  assert.ok(text.includes("A redraft always works from the current diff: `<paths>` names it as `subject_diff`"), "the redraft input is named");
+  assert.ok(text.includes("check every claim in the title and body against the current diff and the unit record"), "the claims are checked against it");
 });

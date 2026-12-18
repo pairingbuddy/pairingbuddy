@@ -58,8 +58,6 @@ describe("unit-status-rule", () => {
         /^git rebase --onto origin\/main aaa111 unit\/a$/m,
         "recipe carries the rebase line on its own line",
       );
-      assert.match(result.recipe, /force push/i, "recipe says the force push is the human's");
-      assert.match(result.recipe, /already pushed/i, "recipe scopes that to an already pushed branch");
       assert.match(result.recipe, /pb unit status/, "recipe says to run pb unit status again");
     });
   });

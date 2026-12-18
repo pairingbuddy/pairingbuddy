@@ -14,7 +14,9 @@ Break approved tracer bullets into sequenced, self-contained tasks ready for `/p
 
 ## Input
 
-Reads from `.pairingbuddy/plan/plan-tracer-bullets.json`:
+The orchestrator passes `{plan_id}`: the id of the plan this run plans, its folder under `.pairingbuddy/plans/` in the main checkout. Read and write only that plan's folder: every other folder there is another plan.
+
+Reads from `.pairingbuddy/plans/{plan_id}/plan-tracer-bullets.json`:
 
 ```json
 {
@@ -23,7 +25,9 @@ Reads from `.pairingbuddy/plan/plan-tracer-bullets.json`:
       "id": "string (unique identifier)",
       "name": "string (short descriptive name)",
       "goal": "string (what this TB delivers when complete)",
-      "verification": "string (how to verify this TB works end-to-end)",
+      "demo": "string (what the human can run, see or use at its end that they could not before, in their terms)",
+      "entry_point": "string (how the human runs it: the command, page, job or API call)",
+      "verification": "string (how the human checks it end-to-end by running its entry point)",
       "depends_on": ["string (TB ids that must be complete first)"],
       "tasks_summary": ["string (high-level task descriptions)"],
       "includes_spike": false,
@@ -33,7 +37,7 @@ Reads from `.pairingbuddy/plan/plan-tracer-bullets.json`:
 }
 ```
 
-Reads from `.pairingbuddy/plan/plan-requirements.json`:
+Reads from `.pairingbuddy/plans/{plan_id}/plan-requirements.json`:
 
 ```json
 {
@@ -57,7 +61,7 @@ Reads from `.pairingbuddy/plan/plan-requirements.json`:
 }
 ```
 
-Reads from `.pairingbuddy/plan/plan-architecture.json`:
+Reads from `.pairingbuddy/plans/{plan_id}/plan-architecture.json`:
 
 ```json
 {
@@ -90,7 +94,7 @@ Reads from `.pairingbuddy/plan/plan-architecture.json`:
 }
 ```
 
-Reads from `.pairingbuddy/plan/plan-config.json`:
+Reads from `.pairingbuddy/plans/{plan_id}/plan-config.json`:
 
 ```json
 {
@@ -142,16 +146,16 @@ Apply any guidance from prior agents to avoid repeating mistakes or assumptions.
 2. For each tracer bullet, in order:
    a. If TB includes a spike: create a spike task first with clear question and exploration scope
    b. Break the TB goal into individual tasks, each suitable for one `/code` session
-   c. Order tasks for natural TDD progression (structure first, then behavior, then edge cases)
+   c. Split the TB by behaviour along its path, never one task per layer (a models task, then an API task, then a UI task): the first task makes the thinnest version of the path run from the TB's `entry_point`, each later task adds one behaviour, then edge cases. A cross-cutting fix the path needs (a logging fix, a migration) is a task here, where the path needs it
    d. Write rich task descriptions for each: goal, what to build, acceptance criteria, architecture doc links, files likely involved
    e. Give every task except a `[HUMAN]` task a `Type: <type>` line, one of `new_feature`, `bug_fix`, `refactoring`, `config_change` or `spike` (`config_change` only for configuration or CI files with no code or test work). When a task's type is unclear, ask about it at Step 3 (Human Review) with the options you weigh, and write the type the human picks: the run takes this line as the task's type and never asks it again.
-   f. Append a verification task describing what "working end-to-end" means for this TB
+   f. Append a verification task that runs the slice's entry point on the real path and checks the TB's `demo`, describing what "working end-to-end" means for this TB: the test suite alone never verifies a slice
    g. Under the unit's heading, before its first task, write an `Adds: <name>, <name>` line listing the files, stages or modules the unit creates, named as later tasks will name them
    h. When the unit's tasks use or extend something an earlier unit adds (or the TB's `depends_on` names an earlier TB), write a `Depends on: <unit>` line there too, naming that earlier unit's heading text exactly (for example `Depends on: TB1: Parse units`). Without it pb builds the unit on the base, without the earlier unit's work, and the pull requests duplicate work and conflict at merge. A unit has at most one such line: when it needs two earlier units, name the later one and make that one depend on the other. Tracer letters (T8a, T8b) are only names and never replace the line
 3. Number tasks sequentially across all TBs (Task 1, Task 2, ... not resetting per TB)
 4. Write the complete plan as a markdown document to the path specified in `plan_config.output_path`:
    - Use checkboxes for each task: `- [ ] **Task N: Title**`
-   - Group tasks under TB headings with goal and verification criteria
+   - Group tasks under TB headings with goal, demo, entry point and verification criteria
    - Each task description is self-contained and ready for `/code`
    - Include a Design Decisions section at the top summarizing key decisions from earlier phases
    - Write a `## Requirements` section in the plan, drawn from `plan-requirements.json`. The `## Requirements` section holds the summary, the requirements, the constraints and the unknowns.
@@ -203,7 +207,7 @@ Should I proceed with this approach?"
 **Important:** Descriptions must include ALL relevant details the human needs to make an informed decision. Do not use generic placeholders - provide specific names, configurations, file paths, or other context-specific information so the human can validate your analysis.
 
 For task sequencing, this means presenting:
-- The complete task list grouped by TB, with task numbers
+- The complete task list grouped by TB, with task numbers, each TB led by its demo and entry point
 - Each task's title, goal, and acceptance criteria summary
 - How tasks build on each other within each TB
 - Where the plan document will be written
@@ -235,11 +239,11 @@ After approval, write output using this procedure for EACH output file listed in
 
 After approval:
 1. Write the plan markdown document to the path specified in `plan_config.output_path`
-2. Update `.pairingbuddy/plan/plan-config.json` to confirm the final output path
+2. Update `.pairingbuddy/plans/{plan_id}/plan-config.json` to confirm the final output path
 
 ### File Creation Restrictions
 
-**You may ONLY write to:** `.pairingbuddy/plan/plan-config.json` and the path specified in `plan_config.output_path`
+**You may ONLY write to:** `.pairingbuddy/plans/{plan_id}/plan-config.json` and the path specified in `plan_config.output_path`
 
 Do NOT create any other files. No /tmp files, no text files, no logs. Your outputs are the plan markdown document and the updated plan-config JSON.
 
@@ -252,7 +256,7 @@ If `PAIRINGBUDDY_SOLO` environment variable is `true`:
 
 ## Output
 
-Updates `.pairingbuddy/plan/plan-config.json`:
+Updates `.pairingbuddy/plans/{plan_id}/plan-config.json`:
 
 ```json
 {

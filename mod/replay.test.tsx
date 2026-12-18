@@ -25,11 +25,12 @@ const testsFile = (ids: string[]) => ({
   '.pairingbuddy/tests.json': JSON.stringify({ tests: ids.map(test_id => ({ test_id })) }),
 })
 
-const IDLE_TEXT = 'Pairing Buddy · idle · details: /pb · report: /pb-report · plan: /pb-plan'
+// The replay's band is 80 columns wide (76 beside the [-] control): the idle hint drops report, its last command.
+const IDLE_TEXT = 'Pairing Buddy · idle · details: /pb · task: /pb-task · plan: /pb-plan'
 // Without an active stage the band is one text: idle, or "last run finished" once a run has ended ("✓ DONE · ready for your next
 // task" when it left nothing to do).
 // Between steps the run is at work, so its quiet line leads with the working mark.
-const quietBand = (shown: string[]) => (shown.length === 1 && /^(Pairing Buddy · (idle|last run finished)|● (run open|all steps done|between steps · next: [^·]+)|✓ DONE · ready for your next task) ?(· details: \/pb( · report: \/pb-report( · plan: \/pb-plan)?)?)?$/.test(shown[0]) ? shown : [IDLE_TEXT])
+const quietBand = (shown: string[]) => (shown.length === 1 && /^(Pairing Buddy · (idle|last run finished)|● (run open|all steps done|between steps · next: [^·]+)|✓ DONE · ready for your next task) ?(· details: \/pb( · task: \/pb-task( · plan: \/pb-plan( · report: \/pb-report)?)?)?)?$/.test(shown[0]) ? shown : [IDLE_TEXT])
 const DRAWN_AROUND_SEGMENTS = (text: string) => text === ' │ ' || text.startsWith(' │ details: /pb')
 // The band's segment texts: what is drawn without the separators and the commands hint.
 // The goal row above them is left out; colour-means-one-thing-in-the-band reads every node.
@@ -145,7 +146,7 @@ test('with the pane open, every row in order, the step list in plain names with 
   expect(review[0], 'SPENT leaves out what is not measured: the 14 agents the closed stages recorded, and the review\'s one').toMatch(/^SPENT {4}15 agents · \d+:\d\d$/)
   expect(review.filter(line => /^(LEFT|OFF TRACK|NOW|DONE|LOOPING)\b/.test(line)), 'LEFT, OFF TRACK, NOW, DONE and LOOPING are gone').toEqual([])
   expect(review.slice(1, 5), 'steps done, then current, in plain names').toEqual(['STEPS    ○ work out the task type', '         ✓ write test scenarios', '         ✓ build test by test', '         ▸ safety-net review'])
-  expect(review, 'the tests stay listed, and no test is current in the review').toEqual(expect.arrayContaining(['TESTS    ✓ 4 of 4 passing · 3 covered']))
+  expect(review, 'the tests stay listed, and no test is current in the review').toEqual(expect.arrayContaining(['TESTS    ✓ 4 of 4 pass (3 already passed)']))
 
   const building = at(steps, 49.891).lines
   expect(building, 'steps at tdd: done, current, to come').toEqual(expect.arrayContaining(['         ✓ write test scenarios', '         ▸ build test by test', '         ○ safety-net review']))

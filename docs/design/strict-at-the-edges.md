@@ -13,8 +13,9 @@ aside is taken up again (`retryLater`), and tells the hooks whether work can mov
 and verbs never route a failure themselves: they name a stop code, which the table must know. Every hold a run can be in
 has an automatic route:
 
-- **Rerun.** pb stage fail clears the stop or the crash and the stage runs again, up to `AUTO_CLEARS` (3) times per
-  stage (`stopsCleared` in the ledger). Then the unit is set aside.
+- **Rerun.** pb stage fail clears the stop or the crash and the stage runs again. A stage runs at most `STAGE_TRIES` (3)
+  times when it keeps failing; every failed run pb stage fail closes counts (`stopsCleared` in the ledger). The stop of
+  its last try is not cleared: the unit is set aside, pb offers no further attempt, and the gate refuses one.
 - **Set aside.** `pb unit park` parks the unit, with nothing pushed, and the next independent unit goes on. What the run
   left uncommitted is put away under a rollback ref first. A unit that depends on one waiting on a decision is passed
   over, so the plan's next independent unit is found (`blocked` in `shared-node/plan.mjs`).
@@ -294,7 +295,8 @@ git for it, and `pb status --action` and the Stop hook say what it decides:
   cap a parked chain still stacks, with a heads-up, and a cap of 0 still turns stacking off.
 - **The human's queue**: `/pb-questions` asks about each parked unit first, oldest first, and the pane and the band count
   them, with a run open or not. The answers go through `pb human parked`: publish, keep it local, or words that rework the
-  unit; approve, redo or stop for a gate; go on for a stop. An approval binds to what the question showed, taken when the
+  unit; approve, redo or stop for a gate; go on for a stop. The human can type each answer too, as
+  `pb human parked <id> <answer>`, while another unit builds; the answer lands on the parked unit only. An approval binds to what the question showed, taken when the
   unit was parked, and stands only while the unit's HEAD, body, title, labels and target still match.
 - **Take up** (`pb unit switch <id>`), only at a task boundary, never inside a running task: an approved unit whose parent
   is out (parents first; a child never publishes before its parent, and `pb publish` refuses a locally stacked unit), then
