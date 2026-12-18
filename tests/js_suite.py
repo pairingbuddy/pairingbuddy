@@ -263,6 +263,7 @@ JS_TEST_FILES = [
     "tests/js/stage-evidence.test.mjs",
     "tests/js/stage-spend.test.mjs",
     "tests/js/cycle-rules.test.mjs",
+    "tests/js/cycle-route.test.mjs",
     "tests/js/rollback-args.test.mjs",
     "tests/js/publish-gate-answers.test.mjs",
     "tests/js/publish-gate-eval.test.mjs",
