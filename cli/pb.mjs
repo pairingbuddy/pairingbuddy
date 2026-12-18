@@ -1926,8 +1926,7 @@ function withGreenBefore(record, root, config) {
 }
 
 // A full run judged against the task's baseline: its failures the baseline had are excused (baseline.mjs), and a suite
-// that runs fewer tests than the baseline did, or leaves a test file no runner reaches, does not pass (suite-shrink.mjs),
-// unless the task text, the tidy-up list's test issues or the human's cut tests name the removal.
+// that runs fewer tests than the baseline did, or leaves a test file no runner reaches, does not pass (suite-shrink.mjs).
 const judgedFull = (run, baseline, { root, config, ledger }) => judgedShrink(judgedRecord(run, baseline, baselineFacts(root, baseline)), { baseline, reach: suiteReach(config, repoFiles(root)), task: ledger.task, approvals: shrinkApprovals(root, ledger), config });
 const shrinkApprovals = (root, ledger) => ({ scope: { approved: isHumanApproved(ledger, "G:scope"), issues: standingScope(artifactsDirOf(root), ledger)?.content.test_issues ?? [] }, cuts: ledger.tests?.cut ?? [] });
 

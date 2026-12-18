@@ -95,15 +95,12 @@ export function statesRemoval(task, file) {
 // Whether the task states that tests go: a line that says remove and says tests.
 const statesTestsRemoved = (task) => String(task ?? "").split("\n").some((line) => REMOVAL.test(line) && MENTIONS_TESTS.test(line));
 
-// What the human approved in this task, as lines a removal is read from (live, 2026-12-18: a rework task's answer "remove
-// the 6 stale tests" became a tidy-up issue naming the file, and the suite still failed as shrunk unseen). The task text,
-// the human's answers in it included; each test issue of the tidy-up list, when the human approved it at G:scope or the
-// task says tests go; and each test the human cut (pb human cut-test).
+// The human-approved records of the task, as lines a removal is read from: the task text with the human's answers, the
+// tidy-up list's test issues (approved at G:scope, or the task says tests go), and each test the human cut.
 export function approvedText(task, { scope, cuts } = {}) {
-  const text = String(task ?? "");
-  const issues = scope?.approved === true || statesTestsRemoved(text) ? (scope?.issues ?? []) : [];
-  const issueLines = issues.map(({ file, issue_type: type, description }) => `${type} ${file} ${description ?? ""}`.replace(/\s+/g, " "));
-  return [text, ...issueLines, ...(cuts ?? []).map(({ selector }) => `cut ${selector?.test_file ?? ""}`)].join("\n");
+  const issues = scope?.approved === true || statesTestsRemoved(task) ? (scope?.issues ?? []) : [];
+  const lines = [...issues.map(({ file, issue_type: type, description }) => `${type} ${file} ${description ?? ""}`), ...(cuts ?? []).map(({ selector }) => `cut ${selector?.test_file ?? ""}`)];
+  return [String(task ?? ""), ...lines.map((line) => line.replace(/\s+/g, " "))].join("\n");
 }
 
 // ---------- the judgment ----------
@@ -115,8 +112,8 @@ const listed = (files) => files.slice(0, SHOWN).join(", ") + (files.length > SHO
 const reachOf = (config) => Object.entries(config?.runners ?? {}).map(([id, runner]) => `${id} (${runner.test_directory}, ${runner.file_pattern ?? "the usual test names"})`).join("; ");
 
 // The problems of a full run against the task's baseline, [] when the suite still runs all it ran. baseline: the task's
-// baseline record ({ runs, reach }); runs: the full run's; reach: suiteReach now; task: the task text; approvals: the rest
-// the human approved (approvedText); config: the runners now. A part the baseline did not record judges nothing.
+// baseline record ({ runs, reach }); runs: the full run's; reach: suiteReach now; task, approvals: see approvedText; config:
+// the runners now. A part the baseline did not record (no reach, a count a run does not say) judges nothing.
 export function shrinkProblems({ baseline, runs, reach, task, approvals, config }) {
   if (!Array.isArray(baseline?.runs)) return [];
   const approved = approvedText(task, approvals);
@@ -138,7 +135,7 @@ export function shrinkProblems({ baseline, runs, reach, task, approvals, config 
     if (unstated.length > 0) {
       const still = new Set(reach.unreached);
       const shown = unstated.map((file) => (still.has(file) ? `${file} (still there, no runner reaches it)` : file));
-      problems.push({ kind: "lost", files: unstated, text: `${unstated.length} test ${unstated.length === 1 ? "file" : "files"} a runner ran before the task ${unstated.length === 1 ? "is" : "are"} no longer run, and nothing the human approved in the task removes ${unstated.length === 1 ? "it" : "them"}:${listed(shown)}. Put ${unstated.length === 1 ? "it" : "them"} back where a runner reaches ${unstated.length === 1 ? "it" : "them"}, or port ${unstated.length === 1 ? "it" : "them"} to a file a runner reaches` });
+      problems.push({ kind: "lost", files: unstated, text: `${unstated.length} test ${unstated.length === 1 ? "file" : "files"} a runner ran before the task ${unstated.length === 1 ? "is" : "are"} no longer run, and nothing the human approved in the task removes ${unstated.length === 1 ? "it" : "them"}: ${listed(shown)}. Put ${unstated.length === 1 ? "it" : "them"} back where a runner reaches ${unstated.length === 1 ? "it" : "them"}, or port ${unstated.length === 1 ? "it" : "them"} to a file a runner reaches` });
     }
   }
   const then = countsByRunner(baseline.runs);
