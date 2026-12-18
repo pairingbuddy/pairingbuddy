@@ -755,8 +755,39 @@ test("edge 13 answer and new task start in two sessions from one control session
   }
 });
 
-test("edge 14 session reads its own inbox and receives routed answers and tasks", () => {
-  assert.fail("not implemented: a session reads its own inbox with readInbox and receives routed answers and tasks, for example from a hook");
+test("edge 14 session reads its own inbox and receives routed answers and tasks", async () => {
+  const { announce, route, deliver, writeRecord } = await import("../../shared-node/control-session.mjs");
+  const { mkdtempSync, rmSync, mkdirSync } = await import("node:fs");
+  const { spawnSync } = await import("node:child_process");
+  const { tmpdir } = await import("node:os");
+  const { join, dirname } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+  const home = mkdtempSync(join(tmpdir(), "control-session-home-"));
+  const cwd = mkdtempSync(join(tmpdir(), "control-session-cwd-"));
+  const controlDir = join(home, ".pairingbuddy", "control");
+  const now = new Date().toISOString();
+
+  try {
+    mkdirSync(join(controlDir, "records"), { recursive: true });
+    const records = [announce({ session_id: "s1", goal: "Task 141", state: "asking", question: "Which design?", question_id: "q1", now })];
+    writeRecord({ dir: join(controlDir, "records"), record: records[0] });
+    const routed = route({ records, now, answer: { question_id: "q1", text: "Use the file design" } });
+    deliver({ inboxDir: join(controlDir, "inbox"), deliveries: routed.deliveries });
+
+    const stopped = spawnSync("node", [join(root, "hooks", "stop.mjs")], {
+      input: JSON.stringify({ session_id: "s1", cwd, background_tasks: [] }),
+      env: { ...process.env, HOME: home, PAIRINGBUDDY_SOLO: "", PAIRINGBUDDY_GATE_POLICY: "", CLAUDE_CODE_ENTRYPOINT: "" },
+      encoding: "utf8",
+    });
+    const told = JSON.parse(stopped.stdout || "{}");
+
+    assert.equal(told.decision, "block", "the Stop hook of an asking session with an answer in its inbox continues the turn instead of letting it end");
+    assert.match(told.reason ?? "", /Use the file design/, "the continued turn carries the routed answer, so the session receives it");
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+    rmSync(cwd, { recursive: true, force: true });
+  }
 });
 
 test("edge 15 asking session announces question id and stop hook does not mark it done", () => {
