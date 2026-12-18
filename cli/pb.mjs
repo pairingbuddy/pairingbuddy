@@ -902,7 +902,7 @@ function gateEval(args) {
       reason = null;
       return repeatedAfter(contract, recordDeferred(open, gate, deferred.map(({ autoAnswer: _pb, distinct: _own, findings: _gists, ...doubt }) => doubt), aside.notes.length), gate, root);
     }
-    const facts = gate === PUBLISH_GATE ? { shown: { headSha: shown.headSha, base: shown.base, target: shown.target } } : {};
+    const facts = gate === PUBLISH_GATE ? { shown: { headSha: shown.headSha, changeId: shown.changeId, base: shown.base, target: shown.target } } : {};
     // The facts go into the stored text, so the session cannot change or misreport what the human judges by.
     // The body is named by its file, the exact bytes that go out, since a real body does not fit the question box.
     const asked = gate === PUBLISH_GATE ? { title: shown.title, body: shown.body, bodyAt: resolve(prBodyPath(root)), coordination: shown.comment, drafterNotes: shown.drafterNotes, commented: !isRefreshRun(open) && readUnit(root)?.pr?.commented === true, ...gateFacts(gate, root, open, contract), ...publishQuestions(root) } : gateFacts(gate, root, open, contract);
@@ -1008,7 +1008,7 @@ function publishShown(root, ledger) {
   const config = readTestConfig(root, ledger.configHash);
   const runner = config.runners?.[config.default_runner];
   if (runner === undefined) throw new Refusal("test-config.json has no default runner, so the test command cannot be shown");
-  const { headSha, base, target } = refusing(() => publishFacts(root));
+  const { headSha, changeId, base, target } = refusing(() => publishFacts(root));
   return {
     title: draft.title,
     body: readFileSync(prBodyPath(root), "utf8"),
@@ -1019,6 +1019,7 @@ function publishShown(root, ledger) {
     base,
     target,
     headSha,
+    changeId,
     testCommand: runner.command,
     commits: publishCommits(root, subject),
   };
