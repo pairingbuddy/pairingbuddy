@@ -53,8 +53,17 @@ test("announce done counts as needs you", async () => {
   assert.equal(record.needs_you, true, "a done session is ready for the next task and needs the human");
 });
 
-test("announce working is not needs you", () => {
-  assert.fail(NOT_IMPLEMENTED);
+test("announce working is not needs you", async () => {
+  const { announce } = await import("../../shared-node/control-session.mjs");
+
+  const record = announce({
+    session_id: "s1",
+    goal: "Task 141: control session",
+    state: "working",
+    now: "2026-12-18T10:00:00.000Z",
+  });
+
+  assert.equal(record.needs_you, false, "a working session does not need the human");
 });
 
 test("view has one row per session", () => {
