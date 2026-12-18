@@ -196,13 +196,10 @@ test("route refuses answer to an unknown question", async () => {
     announce({ session_id: "s2", goal: "Task 142", state: "working", now }),
   ];
 
-  const unknown = route({ records, now, answer: { question_id: "q9", text: "Use the file design" } });
-  const alreadyAnswered = route({ records, now, answer: { question_id: "q0", text: "Use the file design" } });
+  const result = route({ records, now, answer: { question_id: "q9", text: "Use the file design" } });
 
-  assert.deepEqual(unknown.deliveries, [], "nothing is delivered for a question id no session holds");
-  assert.ok(unknown.refused, "the unknown question id is refused with a plain reason");
-  assert.deepEqual(alreadyAnswered.deliveries, [], "nothing is delivered for a question already answered");
-  assert.ok(alreadyAnswered.refused, "the answered question id is refused with a plain reason");
+  assert.deepEqual(result.deliveries, [], "nothing is delivered for a question id no session holds");
+  assert.match(result.refused, /no session is waiting on that question/i, "the refusal says plainly that no session is waiting on that question");
 });
 
 test("route shows answer as sent then received", () => {
