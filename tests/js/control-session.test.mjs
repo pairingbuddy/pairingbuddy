@@ -241,8 +241,19 @@ test("route two sessions independently", async () => {
   assert.deepEqual(records, before, "neither delivery changes any session's record");
 });
 
-test("dead when record is stale", () => {
-  assert.fail(NOT_IMPLEMENTED);
+test("dead when record is stale", async () => {
+  const { announce, view } = await import("../../shared-node/control-session.mjs");
+  const records = [
+    announce({ session_id: "s1", goal: "Task 141", state: "working", now: "2026-12-18T08:00:00.000Z" }),
+    announce({ session_id: "s2", goal: "Task 142", state: "working", now: "2026-12-18T09:59:30.000Z" }),
+  ];
+
+  const rows = view({ records, now: "2026-12-18T10:00:00.000Z" }).rows;
+
+  const stale = rows.find((row) => row.session_id === "s1");
+  assert.equal(stale.state, "dead", "a session whose record is two hours old is shown as dead, not working");
+  const fresh = rows.find((row) => row.session_id === "s2");
+  assert.equal(fresh.state, "working", "a session whose record is 30 seconds old is still shown as working");
 });
 
 test("dead session flags its pending question as lost", () => {
