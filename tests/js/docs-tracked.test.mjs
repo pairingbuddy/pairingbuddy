@@ -1,7 +1,9 @@
 // The tracked docs (ARCHITECTURE.md, CLAUDE.md, CHANGELOG.md, README.md) hold the durable decisions and must match the repo.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -180,12 +182,24 @@ test("changelog-unreleased-has-docs-entry", () => {
 
 // Every text file under `dir` (relative to the repo root), whatever its extension, as repo-relative paths.
 // A file with a NUL byte is binary (images, .DS_Store) and is skipped.
-function docFilesUnder(dir) {
-  return readdirSync(ROOT + dir, { withFileTypes: true }).flatMap((entry) => {
+function docFilesIn(root, dir) {
+  return readdirSync(root + dir, { withFileTypes: true }).flatMap((entry) => {
     const path = `${dir}/${entry.name}`;
-    if (entry.isDirectory()) return docFilesUnder(path);
-    return readFileSync(ROOT + path).includes(0) ? [] : [path];
+    if (entry.isDirectory()) return docFilesIn(root, path);
+    return readFileSync(root + path).includes(0) ? [] : [path];
   });
+}
+
+// Takes only the directory, so it is safe to pass straight to flatMap (which also passes an index).
+function docFilesUnder(dir) {
+  return docFilesIn(ROOT, dir);
+}
+
+// Each docs/plans/ reference in the text files under `dirs` of the tree at `root`, as "file:line: text".
+function scanDocsDirs(root, dirs) {
+  return dirs
+    .flatMap((dir) => docFilesIn(root, dir))
+    .flatMap((file) => scanPlansReferences(file, readFileSync(root + file, "utf8")));
 }
 
 test("design-and-spike-docs-have-no-plans-reference", () => {
@@ -198,5 +212,23 @@ test("design-and-spike-docs-have-no-plans-reference", () => {
 });
 
 test("design-and-spike-scan-flags-planted-reference", () => {
-  assert.fail("not implemented: the design and spike scan must flag a planted docs/plans/ reference under docs/design and docs/spikes");
+  const root = mkdtempSync(join(tmpdir(), "docs-scan-")) + "/";
+  try {
+    mkdirSync(root + "docs/design/round-1", { recursive: true });
+    mkdirSync(root + "docs/spikes", { recursive: true });
+    writeFileSync(root + "docs/design/round-1/README.md", "# Design\nSee docs/plans/t12.md here.\n");
+    writeFileSync(root + "docs/spikes/notes.txt", "clean line\nplan: [p](docs/plans/x.md)\n");
+    writeFileSync(root + "docs/spikes/clean.md", "nothing to see\n");
+
+    const hits = scanDocsDirs(root, ["docs/design", "docs/spikes"]);
+    const cleanHits = scanDocsDirs(root, ["docs/spikes"]).filter((h) => h.startsWith("docs/spikes/clean.md"));
+
+    assert.deepEqual(hits.sort(), [
+      "docs/design/round-1/README.md:2: See docs/plans/t12.md here.",
+      "docs/spikes/notes.txt:2: plan: [p](docs/plans/x.md)",
+    ]);
+    assert.deepEqual(cleanHits, []);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
