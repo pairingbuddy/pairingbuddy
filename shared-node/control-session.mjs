@@ -60,10 +60,13 @@ function deliveryOf(sent, record, state) {
 }
 
 const STALE_MS = 5 * 60 * 1000;
+// A session that asks or is done writes nothing more until it is answered, so it waits longer.
+const WAITING_STALE_MS = 30 * 60 * 1000;
 
 function stateAt(record, now) {
   const age = Date.parse(now) - Date.parse(record.written_at);
-  return Number.isNaN(age) || age > STALE_MS ? "dead" : record.state;
+  const limit = record.state === "asking" || record.state === "done" ? WAITING_STALE_MS : STALE_MS;
+  return Number.isNaN(age) || age > limit ? "dead" : record.state;
 }
 
 export function view({ records, sent, now }) {
@@ -144,9 +147,17 @@ export function clearInbox({ inboxDir, session_id }) {
 }
 
 // Reads the session's entries and clears them, so each routed entry reaches the session once.
+// The inbox is renamed away before it is read, so a late delivery starts a fresh inbox.
 export function takeInbox({ inboxDir, session_id }) {
-  const entries = readInbox({ inboxDir, session_id });
-  clearInbox({ inboxDir, session_id });
+  const file = inboxFile(inboxDir, session_id);
+  if (!existsSync(file)) return [];
+  const claimed = `${file}.${process.pid}.claimed`;
+  renameSync(file, claimed);
+  const entries = readFileSync(claimed, "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line));
+  rmSync(claimed, { force: true });
   return entries;
 }
 
