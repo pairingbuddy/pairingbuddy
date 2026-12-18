@@ -996,8 +996,21 @@ test("edge 20 controlRoute persists sent list and controlView shows sent and rec
   }
 });
 
-test("edge 21 only the control session registers the pb control command", () => {
-  assert.fail("placeholder: not implemented");
+test("edge 21 only the control session registers the pb control command", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { join, dirname } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+  const commandsSource = readFileSync(join(root, "mod", "commands.ts"), "utf8");
+  const registerSource = readFileSync(join(root, "mod", "register.tsx"), "utf8");
+  const modCommands = commandsSource.slice(commandsSource.indexOf("export const MOD_COMMANDS"), commandsSource.indexOf("export const CONTROL_COMMANDS"));
+  const lines = registerSource.split("\n");
+  const at = lines.findIndex((line) => /\bof\s+CONTROL_COMMANDS\b/.test(line));
+  const guard = lines.slice(Math.max(0, at - 2), at + 1).join("\n");
+
+  assert.doesNotMatch(modCommands, /name:\s*['"]pb-control['"]/, "pb-control is not in the list every session registers and names in its band");
+  assert.ok(at >= 0, "the mod registers the commands of CONTROL_COMMANDS, so the control session gets /pb-control");
+  assert.match(guard, /\bif\b[^\n]*control|control[^\n]*(&&|\?)/i, "that registration is guarded by a check that the session is the control session, so every other session never registers it");
 });
 
 test("edge 22 pb control in the control session shows every running session with goal state and needs you", () => {
