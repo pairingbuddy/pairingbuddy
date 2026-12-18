@@ -4,8 +4,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-const NOT_IMPLEMENTED = "not implemented yet: the control session is designed with the user first";
-
 test("announce record has goal and state", async () => {
   const { announce } = await import("../../shared-node/control-session.mjs");
 
@@ -325,6 +323,20 @@ test("announce leaves the pending question open in the session", async () => {
   assert.equal(route({ records: [record], now, answer: { question_id: "q1", text: "Use the file design" } }).deliveries.length, 1, "the announced question can still be answered");
 });
 
-test("answer given in the pane cannot be answered twice from control", () => {
-  assert.fail(NOT_IMPLEMENTED);
+test("answer given in the pane cannot be answered twice from control", async () => {
+  const { announce, route, view } = await import("../../shared-node/control-session.mjs");
+  const now = "2026-12-18T10:00:00.000Z";
+  const asking = [announce({ session_id: "s1", goal: "Task 141", state: "asking", question: "Which design?", question_id: "q1", now })];
+  const answeredInPane = [announce({ session_id: "s1", goal: "Task 141", state: "working", now })];
+
+  const before = view({ records: asking, now }).rows[0];
+  const after = view({ records: answeredInPane, now }).rows[0];
+  const second = route({ records: answeredInPane, now, answer: { question_id: "q1", text: "Use the file design" } });
+
+  assert.equal(before.needs_you, true, "while the question is open the row needs the human");
+  assert.equal(after.state, "working", "once answered in the pane the control view shows the session working again");
+  assert.equal(after.needs_you, false, "the answered question no longer needs the human");
+  assert.equal(after.question, undefined, "the answered question is no longer offered");
+  assert.deepEqual(second.deliveries, [], "a second answer from control is not delivered");
+  assert.match(second.refused, /no session is waiting on that question/i, "the refusal says plainly that no session is waiting on that question");
 });
