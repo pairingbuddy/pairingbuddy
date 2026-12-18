@@ -708,4 +708,15 @@ def test_architecture_md_schema_count_matches_folder():
 
 def test_gallery_generator_entry_has_no_also_writes_comment():
     """The gallery-generator entry has no stray artifacts comment and keeps its outputs."""
-    pytest.fail("placeholder: not implemented yet")
+    raw = (CONTRACTS_DIR / "agent-config.yaml").read_text()
+    entry_text = re.search(
+        r"^  design-ux-gallery-generator:\n(.*?)(?=^  [\w-]+:\n|\Z)", raw, re.S | re.M
+    ).group(1)
+
+    entry = load_agent_config()["agents"]["design-ux-gallery-generator"]
+
+    assert "Also writes artifacts to {output_path}/index.html" not in entry_text, (
+        "the design-ux-gallery-generator entry still has the 'Also writes artifacts' comment"
+    )
+    assert {"gallery_output", "design_ux_result"} <= set(entry["outputs"])
+    assert entry["sections"], "the design-ux-gallery-generator entry lost its sections"
