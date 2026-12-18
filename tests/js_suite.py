@@ -257,6 +257,7 @@ JS_TEST_FILES = [
     "tests/js/comment-tense.test.mjs",
     "tests/js/publish-steps.test.mjs",
     "tests/js/publish-binding.test.mjs",
+    "tests/js/approval-carry.test.mjs",
     "tests/js/gate-policy.test.mjs",
     "tests/js/repo-template.test.mjs",
     "tests/js/stage-evidence.test.mjs",

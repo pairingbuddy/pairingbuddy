@@ -12,6 +12,13 @@ import { tokenize } from "./test-run.mjs";
 
 export class GeneratedRefused extends Error {}
 
+// The subject of the one commit pb adds after a take-in of the base when it rebuilds stale outputs (cli/pb.mjs
+// rebuildAfterTakeIn). approval-carry.mjs reads it to tell that commit from any other.
+export const REBUILD_SUBJECT = "chore: Rebuild the generated files from their sources";
+
+// How long one generator or check may run.
+export const GENERATOR_TIMEOUT_MS = 600_000;
+
 const STATE_DIRECTORY = ".pairingbuddy/";
 const nonEmpty = (text) => typeof text === "string" && text.trim() !== "";
 
