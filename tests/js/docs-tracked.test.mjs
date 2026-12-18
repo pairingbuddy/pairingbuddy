@@ -238,7 +238,25 @@ test("capture-scripts-use-real-plan-path-and-scrub-to-placeholder", () => {
 });
 
 test("replay-scripts-use-plan-path-constant", () => {
-  assert.fail("not implemented: edge-4 replay and side-by-side scripts replace the '<plans-dir>' literal with a PLAN_PATH constant");
+  const dir = `${ROOT}docs/design/progress-mod/t11a-critique/`;
+  const files = ["u1/replay.mjs", "u3/replay-for-side-by-side.mjs", "u3/side-by-side.mjs"];
+  const planFile = "docs/tasks/discounts.md";
+
+  const report = files.map((file) => {
+    const source = readFileSync(dir + file, "utf8");
+    return {
+      file,
+      declaresConstant: /^const PLAN_PATH = "[^"]+";/m.test(source),
+      planFileLiterals: source.split(`"${planFile}"`).length - 1,
+      placeholderLiterals: source.split("<plans-dir>").length - 1,
+    };
+  });
+
+  for (const { file, declaresConstant, planFileLiterals, placeholderLiterals } of report) {
+    assert.ok(declaresConstant, `${file} must declare a PLAN_PATH constant`);
+    assert.equal(placeholderLiterals, 0, `${file} must not spell the '<plans-dir>' literal`);
+    assert.ok(planFileLiterals <= 1, `${file} spells "${planFile}" ${planFileLiterals} times; it must use PLAN_PATH instead`);
+  }
 });
 
 test("capture-output-scrubs-plan-folder-to-docs-tasks", () => {
