@@ -1034,6 +1034,16 @@ describe("a test an earlier GREEN covered", IN_PARALLEL, () => {
     assert.ok(repo.ledger().commits.includes(repo.head()));
   });
 
+  // Tests beside the code: the test directory is the source folder, so a test is known by its name or folder alone.
+  test("proves the pass when the test directory is the code's own folder", () => {
+    const repo = makeRepo({ rows: TWO, runnerConfig: { test_directory: "." } });
+    coveredReady(repo);
+
+    assertPasses(step(repo, "red", redKey("t2")));
+
+    assert.deepEqual(repo.ledger().tests.perTest.t2.covered.proof?.files, ["src.mjs"]);
+  });
+
   test("a covered RED that breaks a test an earlier cycle closed is refused, naming it, and is not covered", () => {
     const repo = makeRepo({ rows: TWO });
     coveredReady(repo);

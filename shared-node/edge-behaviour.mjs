@@ -8,6 +8,7 @@
 import { addedLines } from "./final-checks.mjs";
 import { isClosedCycle } from "./cycle-route.mjs";
 import { plainName } from "./plain-names.mjs";
+import { isTestPath } from "./related-tests.mjs";
 import { TESTS_NOT_BUILT } from "./stop-codes.mjs";
 
 // The most new lines of code a change outside RED and GREEN may add with no failing test first. A fix of existing code,
@@ -25,13 +26,8 @@ const CONFIG_NAME = /(?:^|[._-])(?:config|conf|settings|rc)(?:[._-]|$)|^\./i;
 const COMMENT = /^(?:\/\/|\/\*|\*|#(?!include|import|define)|--|;|<!--|"""|''')/;
 const IMPORT = /^(?:import\b|export\s+(?:\*|\{[^}]*\})\s+from\b|from\s+\S+\s+import\b|(?:const|let|var)\s+[\w{}\s,]+=\s*require\(|require\(|use\s|using\s|#include\b|package\s)/;
 
-const isOutside = (path, directory) => {
-  const dir = String(directory).replace(/^\.\/+/, "").replace(/\/+$/, "");
-  return dir === "" || dir === "." ? false : !(path === dir || path.startsWith(`${dir}/`));
-};
-const inTests = (path, testDirectories) => testDirectories.some((directory) => !isOutside(path, directory));
 const baseName = (path) => path.split("/").at(-1);
-const isCode = (path, testDirectories) => CODE_FILE.test(path) && !inTests(path, testDirectories);
+const isCode = (path) => CODE_FILE.test(path) && !isTestPath(path);
 // A line of brackets alone (a closing brace) holds no behaviour of its own.
 const BRACKETS = /^[{}()[\];,]*$/;
 const isBehaviourLine = (line) => !BRACKETS.test(line) && !COMMENT.test(line) && !IMPORT.test(line);
@@ -44,12 +40,12 @@ const removedLines = ({ before, after }) => addedLines(after ?? "", before ?? ""
 const moveKey = (line) => line.trim().replace(/^\}\s*/, "").replace(/^else\s+(?=if\b)/, "").replace(/^(?:export\s+(?:default\s+)?|pub\s+)/, "");
 
 // The code a change adds, each line with its raw text: what newCodeLines returns, and what the structural signs read.
-function addedCode(files, testDirectories, skip) {
+function addedCode(files, skip) {
   const moved = new Map();
   for (const one of files) for (const line of removedLines(one)) moved.set(moveKey(line), (moved.get(moveKey(line)) ?? 0) + 1);
   const out = [];
   for (const { path, before, after } of files) {
-    if (!isCode(path, testDirectories) || skip(path)) continue;
+    if (!isCode(path) || skip(path)) continue;
     for (const raw of addedLines(before ?? "", after ?? "")) {
       const line = raw.trim();
       if (!isBehaviourLine(line)) continue;
@@ -61,10 +57,10 @@ function addedCode(files, testDirectories, skip) {
   return out;
 }
 
-// The code a change adds: each line added to a code file outside the test directories that is not blank, brackets alone,
+// The code a change adds: each line added to a code file, not a test, that is not blank, brackets alone,
 // a comment or an import, and not one the change took out elsewhere (a moved line is no new code). files: [{ path, before, after }], before
 // null for a new file, after null for a deleted one. Returns [{ path, line }], each line trimmed.
-export const newCodeLines = (files, testDirectories, { skip = () => false } = {}) => addedCode(files, testDirectories, skip).map(({ path, line }) => ({ path, line }));
+export const newCodeLines = (files, { skip = () => false } = {}) => addedCode(files, skip).map(({ path, line }) => ({ path, line }));
 
 // ---------- structural signs of new behaviour: the line count is no proof ----------
 
@@ -101,8 +97,8 @@ const shownLine = (line) => (line.length <= 60 ? line : `${line.slice(0, 59)}…
 // What in a change is new behaviour whatever its length: a new exported function (its name declared nowhere before, and
 // not taken out elsewhere by the change), a new branch of a dispatch, a new code file holding new code. Each sign is a
 // line the change adds that no line it took out matches (an extract moves code; an if made an else if keeps its arm).
-export function structuralSigns(files, testDirectories, { skip = () => false } = {}) {
-  const added = addedCode(files, testDirectories, skip);
+export function structuralSigns(files, { skip = () => false } = {}) {
+  const added = addedCode(files, skip);
   const known = new Set(files.flatMap(({ before, after }) => [...declaredIn(before), ...removedLines({ before, after }).flatMap(declaredIn)]));
   const signs = [];
   for (const one of added) {
@@ -122,13 +118,13 @@ const SIGN_STEPS = new Set(["fix", "mend", "config"]);
 const filesText = (paths) => [...new Set(paths)].join(", ");
 
 // A code file's lines a step changed, past its comments: what the docs step may not touch.
-function changedCode(files, testDirectories) {
-  return files.filter(({ path, before, after }) => isCode(path, testDirectories) && [...addedLines(before ?? "", after ?? ""), ...removedLines({ before, after })].some((line) => isBehaviourLine(line.trim())));
+function changedCode(files) {
+  return files.filter(({ path, before, after }) => isCode(path) && [...addedLines(before ?? "", after ?? ""), ...removedLines({ before, after })].some((line) => isBehaviourLine(line.trim())));
 }
 
 // A test file a code refactor changed past its imports: its tests then no longer prove the behaviour unchanged.
-function changedTests(files, testDirectories) {
-  return files.filter(({ path, before, after }) => inTests(path, testDirectories) && [...addedLines(before ?? "", after ?? ""), ...removedLines({ before, after })].some((line) => line.trim() !== "" && !IMPORT.test(line.trim())));
+function changedTests(files) {
+  return files.filter(({ path, before, after }) => isTestPath(path) && [...addedLines(before ?? "", after ?? ""), ...removedLines({ before, after })].some((line) => line.trim() !== "" && !IMPORT.test(line.trim())));
 }
 
 const HAND_BACK = "Change nothing for it: name each behaviour the code still lacks in new_behaviour in your return, and pb hands it to the build as a new test case, whose RED fails first and whose GREEN writes it. Fix only what is wrong in the code that is there";
@@ -138,20 +134,20 @@ const HAND_BACK = "Change nothing for it: name each behaviour the code still lac
 // refactoring task changed what its tests check: the task's whole claim is that its tests pass as they are; a cycle's own
 // refactor may share a fixture its tests use, and pb runs every closed test after it). step: the checkpoint's step; role: the key's role; files: [{ path, before, after }];
 // failingFirst: tests that failed before the change are its RED (a mend of a red suite), so it may write what they need.
-export function edgeBehaviourProblem({ step, role = null, files, testDirectories, failingFirst = false }) {
+export function edgeBehaviourProblem({ step, role = null, files, failingFirst = false }) {
   if (!EDGE_STEPS.has(step)) return null;
   if (step === "docs") {
-    const code = changedCode(files, testDirectories);
+    const code = changedCode(files);
     return code.length === 0 ? null : { kind: "docs-code", text: `the docs step changed code in ${filesText(code.map(({ path }) => path))}, and documentation changes no behaviour: change only docs and comments, and leave the code as it is. Nothing was committed` };
   }
   if (step === "refactor-step" && role === REFACTOR_CODE_ROLE) {
-    const tests = changedTests(files, testDirectories);
+    const tests = changedTests(files);
     if (tests.length > 0) return { kind: "tests-changed", text: `a refactor of the code changed the tests in ${filesText(tests.map(({ path }) => path))} past their imports, and a refactor changes no behaviour: the tests must still pass as they are, which proves it. Leave the tests as they were (an import that follows a moved file may change), and refactor only the code. Nothing was committed` };
   }
   if (failingFirst) return null;
   const options = step === "config" ? { skip: (path) => CONFIG_NAME.test(baseName(path)) } : {};
-  const added = newCodeLines(files, testDirectories, options);
-  const signs = SIGN_STEPS.has(step) ? structuralSigns(files, testDirectories, options) : [];
+  const added = newCodeLines(files, options);
+  const signs = SIGN_STEPS.has(step) ? structuralSigns(files, options) : [];
   const many = added.length > EDGE_NEW_LINES;
   if (!many && signs.length === 0) return null;
   const what = [
@@ -223,8 +219,8 @@ export function edgeGapStates({ tests, rows = [], textOnly = () => null, docs = 
   });
 }
 
-// The code files among paths, outside the test directories: what a gap's behaviour may live in.
-export const codeFilesOf = (paths, testDirectories = []) => [...new Set((Array.isArray(paths) ? paths : []).filter((path) => typeof path === "string" && isCode(path, testDirectories)))];
+// The code files among paths, tests left out: what a gap's behaviour may live in.
+export const codeFilesOf = (paths) => [...new Set((Array.isArray(paths) ? paths : []).filter((path) => typeof path === "string" && isCode(path)))];
 
 export const unbuiltEdgeGaps = (facts) => edgeGapStates(facts).filter(({ built }) => !built).map(({ built: _built, ...gap }) => gap);
 

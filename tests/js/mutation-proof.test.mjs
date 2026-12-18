@@ -11,7 +11,7 @@ const BASE = "c".repeat(40);
 test("the code is every code file the branch changed, never a test or a generated output", () => {
   const changed = ["src/reader.mjs", "src/writer.mjs", "tests/reader.test.mjs", "dist/bundle.mjs", "README.md"];
 
-  assert.deepEqual(branchCodeFiles({ changed, testDirectories: ["tests"], isGenerated: (path) => path.startsWith("dist/") }), ["src/reader.mjs", "src/writer.mjs"]);
+  assert.deepEqual(branchCodeFiles({ changed, isGenerated: (path) => path.startsWith("dist/") }), ["src/reader.mjs", "src/writer.mjs"]);
 });
 
 // An in-memory tree: path -> { bytes, mode }.
