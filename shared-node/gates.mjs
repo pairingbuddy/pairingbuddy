@@ -21,6 +21,7 @@ import { HUMAN_STOPPED } from "./stop-codes.mjs";
 import { GitConfigRefused, gitConfigPath, readGitConfig } from "./gitconf.mjs";
 import { isRefreshRun } from "./ledger.mjs";
 import { needsTestSelection } from "./stage-graph.mjs";
+import { ARTIFACT_PRODUCERS, currentVersionKey } from "./standing-scenarios.mjs";
 import { cycleDoubtSettled } from "./build-pass.mjs";
 import { readTestConfig, selectorAdvice } from "./test-run.mjs";
 import { targetBranch, unitHasLensRecords, handResolved, rewrittenBranch } from "./publish.mjs";
@@ -743,6 +744,9 @@ function doubtStands(file, artifact, dir, ledger) {
   if (key?.role === "refuter") return refuterDoubtStands(key, artifact, dir, ledger);
   if (key?.role === "lens") return lensDoubtStands(key, artifact, dir, ledger);
   if (key?.role === "fix") return keptCheckOf({ ...key, pbKey: file.replace(/\.json$/, "") }, dir, ledger) === null;
+  // A version a kept fix replaced is not the artifact any more: the gate judges the current one (live, an intake whose fix
+  // made spike bug_fix with no doubt left, and G:type still asked the first return's question).
+  if (key?.role === ARTIFACT_PRODUCERS[key?.stage] && currentVersionKey(readdirSync(dir), { name: key.stage, attempt: key.attempt }, ledger) !== file.replace(/\.json$/, "")) return false;
   // A refused RED or GREEN try's doubt is moot once a later step finished its test (shared-node/build-pass.mjs).
   if (key !== null && cycleDoubtSettled(file.replace(/\.json$/, ""), ledger)) return false;
   return true;

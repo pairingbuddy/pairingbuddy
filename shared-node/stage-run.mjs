@@ -12,7 +12,7 @@ import { parseFixNotes } from "./fix-notes.mjs";
 import { failingIdsInTask, fixKeepProblem, scenariosProblem } from "./handoffs.mjs";
 import { cycleFixSides } from "./light-review.mjs";
 import { plainName } from "./plain-names.mjs";
-import { isStandingScenarios, newestKeyAmong } from "./standing-scenarios.mjs";
+import { currentVersionKey, isStandingScenarios, newestKeyAmong } from "./standing-scenarios.mjs";
 import { lensSlug, parseKey } from "./keys.mjs";
 import { acceptVerdict, lensOfPart, mergeLensReturns, pieceCoverage, subjectPiecesAt, wiredLensConfig } from "./lens-merge.mjs";
 import { TOKENS_UNIT, isFinishCommand, returnKeyOf, spentTokensOf } from "./spent-line.mjs";
@@ -67,7 +67,7 @@ export const newestReturn = (artifactsDir, role, keep = () => true) => newestRet
 // The return the intake stage keeps standing at this attempt: its newest classify-task or fix return, as { role, content }, or null when none.
 // A rolled-back fix was moved to rejected/, so whatever stands here is the kept one.
 export function keptIntakeReturn(artifactsDir, attempt) {
-  const pbKey = newestReturnMatching(artifactsDir, (key) => key.stage === "intake" && key.attempt === attempt && (key.role === "classify-task" || key.role === "fix"));
+  const pbKey = currentVersionKey(artifactFiles(artifactsDir), { name: "intake", attempt });
   if (pbKey === null) return null;
   return { role: returnFileKey(`${pbKey}.json`).role, content: readReturn(artifactsDir, pbKey) };
 }
