@@ -55,7 +55,20 @@ test("plan-done-skipped-on-explicit-go", () => {
 });
 
 test("plan-done-not-skipped-when-inferred", () => {
-  assert.fail("not implemented: with no recorded explicit answer, or with an inferred answer or one that comes from auto mode, G:plan-done is not skipped");
+  const root = autoRoot();
+  const answer = "go plan and then execute";
+  const cases = {
+    "no recorded answer": autoLedger(root),
+    "an answer inferred by the agent": { ...autoLedger(root), planGo: { source: "inferred", answer } },
+    "an answer that comes from auto mode": { ...autoLedger(root), planGo: { source: "auto", answer } },
+    "a human answer that is not the explicit go": { ...autoLedger(root), planGo: { source: "human", answer: "looks fine" } },
+  };
+
+  for (const [label, ledger] of Object.entries(cases)) {
+    const reason = askReason(contract, ledger, PLAN_DONE_GATE, root);
+
+    assert.equal(typeof reason, "string", `G:plan-done must not be skipped with ${label}`);
+  }
 });
 
 test("plan-done-last-planning-gate", () => {
