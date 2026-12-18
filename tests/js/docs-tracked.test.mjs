@@ -79,8 +79,26 @@ test("claude-md-schema-count-matches", () => {
   assert.equal(stated, files, `CLAUDE.md says ${stated} schemas, contracts/schemas has ${files} *.schema.json files`);
 });
 
+// The top-level directories named in the code block under "## Project Structure".
+function structureBlockDirs(text) {
+  const block = text.split("## Project Structure")[1]?.split("```")[1] ?? "";
+  return [...block.matchAll(/^[├└]── ([A-Za-z0-9._-]+)\//gm)].map((m) => m[1]);
+}
+
 test("claude-md-structure-paths-exist", () => {
-  assert.fail("not implemented: every top-level directory in CLAUDE.md's Project Structure block exists, and every top-level source directory is listed there");
+  const claudeMd = readFileSync(ROOT + "CLAUDE.md", "utf8");
+  const listed = structureBlockDirs(claudeMd);
+  const notSource = new Set(["docs", "scripts", "types", "node_modules"]);
+  const sourceDirs = readdirSync(ROOT, { withFileTypes: true })
+    .filter((d) => d.isDirectory() && !d.name.startsWith(".") && !d.name.endsWith(".egg-info") && !notSource.has(d.name))
+    .map((d) => d.name);
+
+  const missingOnDisk = listed.filter((d) => !existsSync(ROOT + d));
+  const unlisted = sourceDirs.filter((d) => !listed.includes(d));
+
+  assert.ok(listed.length > 0, "CLAUDE.md Project Structure block lists no directories");
+  assert.deepEqual(missingOnDisk, [], `CLAUDE.md lists directories that do not exist: ${missingOnDisk.join(", ")}`);
+  assert.deepEqual(unlisted, [], `top-level source directories missing from CLAUDE.md Project Structure: ${unlisted.join(", ")}`);
 });
 
 test("architecture-has-required-sections", () => {
