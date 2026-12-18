@@ -81,15 +81,23 @@ test("claude-md-schema-count-matches", () => {
   assert.equal(stated, files, `CLAUDE.md says ${stated} schemas, contracts/schemas has ${files} *.schema.json files`);
 });
 
-// The top-level directories named in the code block under "## Project Structure".
+// The top-level directories named in the directory tree under "## Project Structure".
+// Only that section is searched, and the tree is the code fence that has tree lines in it,
+// so an earlier unrelated fence in the section is not mistaken for it.
 function structureBlockDirs(text) {
-  const block = text.split("## Project Structure")[1]?.split("```")[1] ?? "";
+  const section = text.split("## Project Structure")[1]?.split(/^## /m)[0] ?? "";
+  const fences = section.split("```").filter((_, i) => i % 2 === 1);
+  const block = fences.find((f) => /^[├└]── /m.test(f)) ?? "";
   return [...block.matchAll(/^[├└]── ([A-Za-z0-9._-]+)\//gm)].map((m) => m[1]);
 }
 
+// The Project Structure block lists the repo's top-level directories (the plugin's source), so the block
+// and the disk must agree both ways: nothing listed is missing, and no source directory goes unlisted.
 test("claude-md-structure-paths-exist", () => {
   const claudeMd = readFileSync(ROOT + "CLAUDE.md", "utf8");
   const listed = structureBlockDirs(claudeMd);
+  // Top-level directories that are not plugin source, so the block need not list them:
+  // docs and scripts (project material), types (type stubs), node_modules (installed packages).
   const notSource = new Set(["docs", "scripts", "types", "node_modules"]);
   const sourceDirs = readdirSync(ROOT, { withFileTypes: true })
     .filter((d) => d.isDirectory() && !d.name.startsWith(".") && !d.name.endsWith(".egg-info") && !notSource.has(d.name))
