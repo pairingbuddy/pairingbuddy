@@ -31,7 +31,7 @@ import { ownerProbe } from "../shared-node/owner-process.mjs";
 import { GitConfigRefused, baseBranch, defaultBranchOf, gitConfigPath, isBranchProtected, loadGitConfig, protectedBranches, readGitConfig, validateGitConfig } from "../shared-node/gitconf.mjs";
 import { doctorWarnings } from "../shared-node/git-doctor.mjs";
 import { isChangelogPath, keepBothChangelog } from "../shared-node/changelog-merge.mjs";
-import { GENERATOR_TIMEOUT_MS, GeneratedRefused, REBUILD_SUBJECT, declaredGenerators, generatorFailedSuite, generatorsOf, isGeneratedOf, mendSweep, mergeSplit, takeInRebuildDue } from "../shared-node/generated-files.mjs";
+import { GENERATOR_TIMEOUT_MS, GeneratedRefused, REBUILD_SUBJECT, declaredGenerators, generatorFailedSuite, generatorsOf, isGeneratedOf, mendSweep, mergeSplit, rebuildDue } from "../shared-node/generated-files.mjs";
 import { outsideGlobs } from "../shared-node/glob-match.mjs";
 import { PlanRefused, boxesUnder, checkboxes, planFile, planLocation, replaceFile, tickPlanBox, withHandDone, withSkipped, writePrLine } from "../shared-node/plan-boxes.mjs";
 import { humanTasksLeft, insertTaskInUnit, replaceTask } from "../shared-node/plan-text.mjs";
@@ -528,9 +528,7 @@ function runOpen(args) {
   // The short pb a human's ! line names from here on.
   ensureShim(root);
   const takenIn = kind === "code" ? baseFirstAtOpen(root, gitConfig) : null;
-  // A base taken in now was rebuilt with it; else a unit an earlier take-in left stale heals before its task's first stage.
-  const healed = kind === "code" && takenIn === null ? healAtTaskStart(root) : {};
-  return { ok: true, kind, branch: takenIn === null ? branch : currentBranch(root), runDir: dir, ...(cleared.length === 0 ? {} : { cleared }), ...(takenIn === null ? {} : { baseFirst: takenIn }), ...healed, ...noticesField(planned?.notices ?? []) };
+  return { ok: true, kind, branch: takenIn === null ? branch : currentBranch(root), runDir: dir, ...(cleared.length === 0 ? {} : { cleared }), ...(takenIn === null ? {} : { baseFirst: takenIn }), ...noticesField(planned?.notices ?? []) };
 }
 
 // pb run retask: the open code run's task set to the unit's pb-named step, in its ledger and in task.json stamped with the
@@ -615,16 +613,6 @@ function baseFirstAtOpen(root, gitConfig) {
     if (e instanceof Refusal) return { ok: false, refused: e.message };
     throw e;
   }
-}
-
-// A code task's start with no take-in: the generated outputs a past take-in of the base left stale are rebuilt
-// (rebuildAfterTakeIn), so the task never starts on a red suite it did not cause. Its notes, {} when nothing was due.
-function healAtTaskStart(root) {
-  const unit = readOpenUnit(root);
-  if (unit === null) return {};
-  const rebuilt = rebuildAfterTakeIn(root, unit, { tookIn: false, mayHeal: true });
-  recordRebuild(root, rebuilt);
-  return rebuilt.notes;
 }
 
 // A fetch that may fail (no remote, offline): false when it did.
@@ -1878,6 +1866,16 @@ function refuseSuiteOnMarkedConflicts(root) {
   if (marked.length > 0) throw new Refusal(`no suite runs on conflict markers: a base merge left them still marked in ${marked.join(", ")}, and no test can judge that code. Nothing was run. Mend them first: ${pbCommand("status --action")} names the step`);
 }
 
+// The full suite's plans, once the generated outputs a take-in or a commit left stale are rebuilt and committed
+// (rebuildAfterTakeIn): every full suite pb runs or judges (pb test --full and --baseline, a checkpoint's, the rebase
+// suite) comes through here, so none fails on a generator's sync check (live, 2026-12-18: T8c's safety net, mid-task,
+// failed it three times and parked). Called before HEAD and the tree are read, so the run records the rebuilt ones.
+function fullSuiteFresh(config, root) {
+  const unit = unitForSuite(root);
+  if (unit !== null) recordRebuild(root, rebuildAfterTakeIn(root, unit, { beforeSuite: true }));
+  return fullSuitePlans(config, root);
+}
+
 async function suiteRecord(plans, root, stage) {
   refuseSuiteOnMarkedConflicts(root);
   return runRecord(plans, await runPlans(plans, root), stage);
@@ -1963,7 +1961,7 @@ function runKind(args) {
 }
 
 function testPlans(kind, config, root, stage) {
-  if (kind !== null) return { key: kind, plans: fullSuitePlans(config, root), selection: lintNote(config, root) };
+  if (kind !== null) return { key: kind, plans: fullSuiteFresh(config, root), selection: lintNote(config, root) };
   const { plans, testIds, attribution } = selectedPlans(config, join(root, ".pairingbuddy", "run", "task", "artifacts"), stage);
   return { key: "selected", plans, selection: { tests: testIds, attribution } };
 }
@@ -4416,7 +4414,7 @@ async function redSuiteToMend(root, path) {
   const known = ledger.tests?.full;
   const thisTree = known?.tree === tree && (known.stage === TDD_STAGE ? known.attempt === ledger.stage.attempt : suiteRed(known));
   if (thisTree && suiteGreen(known)) return null;
-  const record = thisTree ? known : await fullSuiteNow(root, path, ledger, tree);
+  const record = thisTree ? known : await fullSuiteNow(root, path, ledger);
   if (suiteGreen(record)) return null;
   const failing = countedFailures(record);
   const signature = suiteSignature(failing) + shrinkSignature(record);
@@ -4486,9 +4484,11 @@ const MEND_ROLES = ["implement-code", "implement-tests"];
 
 // The full suite now, judged against the task's baseline and recorded as the stage's full run, with the tree and config it
 // ran on. keyOf: where the record lands, by how it went (docs keeps a red one out of tests.full: requireFullSuite).
-async function fullSuiteNow(root, path, ledger, tree = workingTreeOf(root), keyOf = () => "full") {
+async function fullSuiteNow(root, path, ledger, treeGiven, keyOf = () => "full") {
   const config = readTestConfig(root, ledger.configHash);
-  const run = { ...(await settledSuiteRecord(fullSuitePlans(config, root), root, ledger.stage, notInBaseline(root, ledger.tests?.baseline))), ...lintNote(config, root), head: headOf(root), tree, ...(tree === null ? {} : { configHash: ledger.configHash }) };
+  const plans = fullSuiteFresh(config, root);
+  const tree = treeGiven ?? workingTreeOf(root);
+  const run = { ...(await settledSuiteRecord(plans, root, ledger.stage, notInBaseline(root, ledger.tests?.baseline))), ...lintNote(config, root), head: headOf(root), tree, ...(tree === null ? {} : { configHash: ledger.configHash }) };
   const record = judgedFull(run, ledger.tests?.baseline, { root, config, task: ledger.task });
   updateLedger(path, (current) => withGreenAt({ ...current, tests: { ...current.tests, [keyOf(record)]: record } }, record.runs, record.head, true));
   return record;
@@ -6160,11 +6160,11 @@ async function reconcileUnit(root, unitBefore) {
 function reconcileBeforeSuite(root, unitBefore) {
   const { tookIn, ...step } = takeBaseIn(root, unitBefore);
   if (step.done !== undefined) {
-    const rebuilt = rebuildAfterTakeIn(root, readUnitOrRefuse(root), { tookIn, mayHeal: openRunOf(root) === null });
+    const rebuilt = rebuildAfterTakeIn(root, readUnitOrRefuse(root), { tookIn });
     recordRebuild(root, rebuilt);
     return { ...step, done: { ...step.done, ...rebuilt.notes } };
   }
-  const rebuilt = rebuildAfterTakeIn(root, step.unit, { tookIn, mayHeal: openRunOf(root) === null });
+  const rebuilt = rebuildAfterTakeIn(root, step.unit, { tookIn });
   return { ...step, unitAfterRemap: withRebuild(step.unitAfterRemap, rebuilt), rebuilt };
 }
 
@@ -6299,32 +6299,20 @@ const failedLine = ({ command, excerpt }) => `${command}: ${excerpt.split("\n").
 
 // The one step every take-in of the base goes through (a merge or a rebase, clean or with conflicts pb settled, from pb unit
 // status, pb unit rebase, pb human take-base, a code run's base first, a publish run's take-in, a fix unit's, a restack),
-// and every code task's start: git merges generated files as text and runs no generator, so a take-in that comes in clean
-// can leave them stale (live, 2026-12-18: T8b, T9a and T9b each started their next task on a red suite). When
-// generated-files.mjs takeInRebuildDue says so, the repo's generators (git-config.json "generated") rebuild what their
+// and every full suite (fullSuiteFresh): git merges generated files as text and runs no generator, so a take-in that comes
+// in clean can leave them stale, as can a task's own commit. When generated-files.mjs rebuildDue says so, the repo's generators (git-config.json "generated") rebuild what their
 // checks find stale, and the rebuilt outputs go in as one commit of their own, recorded as the unit's (the run's, in a code
 // run), so nothing adopts it as a human's. Always that one commit, never an amend of the merge: it works the same after a
 // merge, after a rebase, and for a unit whose merge is already under later commits (an amend could only touch a merge still
 // at HEAD); it rewrites no sha pb or a remote may hold; and the merge stays git's own, so its remerge-diff shows no file
 // written by hand. A generator that fails, or a commit the repo's hooks refuse, puts the outputs back as HEAD has them and
 // records a failed suite at HEAD that names it (generatorFailedSuite): the unit's next step is the Mend, never a silent red.
-// tookIn: a take-in came in now; mayHeal: no run is open, or a code task is starting, so a past take-in may be healed.
+// tookIn: a take-in came in now; beforeSuite: a full suite runs next.
 // { notes, sha, suite }: notes for the caller's output; the commit made, or the failed suite to record, if any.
-function rebuildAfterTakeIn(root, unit, { tookIn, mayHeal }) {
-  const generators = generatorsOf(loadGitConfigOrRefuse(root));
+function rebuildAfterTakeIn(root, unit, { tookIn = false, beforeSuite = false }) {
+  const generators = declaredGenerators(root);
   if (generators.length === 0) return { notes: {} };
-  const ledger = existsSync(ledgerPathOf(root)) ? readLedger(ledgerPathOf(root)) : null;
-  const from = unit.fixOf ? unit.fixBase : unit.baseSha;
-  const due = takeInRebuildDue({
-    generators,
-    marked: conflictFilesLeft(root, unit).length,
-    clean: remainingFiles(root).length === 0,
-    onBranch: currentBranch(root) === unit.branch,
-    stageActive: ledger !== null && isStageActive(ledger),
-    mayHeal,
-    tookIn,
-    holdsBaseMerge: (unit.baseMerges ?? []).length > 0 || (unit.mergeConflicts ?? []).length > 0 || (tryGit(root, ["rev-list", "--merges", "-n", "1", `${from}..HEAD`]) ?? "") !== "",
-  });
+  const due = rebuildDue({ generators, marked: conflictFilesLeft(root, unit).length, clean: remainingFiles(root).length === 0, onBranch: currentBranch(root) === unit.branch, tookIn, beforeSuite });
   if (!due) return { notes: {} };
   const { staged, failed } = rebuildGenerated(root, generators);
   if (staged.length === 0 && failed.length === 0) return { notes: {} };
@@ -6410,7 +6398,7 @@ async function baselineAgain(root) {
   const { configHash, stage, tests } = readLedger(path);
   if (tests?.baseline === undefined) return null;
   const config = readTestConfig(root, configHash);
-  const run = withReach({ ...(await settledSuiteRecord(fullSuitePlans(config, root), root, stage)), ...lintNote(config, root), head: headOf(root) }, root, config);
+  const run = withReach({ ...(await settledSuiteRecord(fullSuiteFresh(config, root), root, stage)), ...lintNote(config, root), head: headOf(root) }, root, config);
   updateLedger(path, (ledger) => ({ ...ledger, tests: { ...ledger.tests, baseline: run } }));
   return run;
 }
@@ -6676,7 +6664,7 @@ function withBaseMerges(root, unit, shas) {
 // The full suite at the rebased HEAD, recorded as passed and the head it ran at; a failed one also keeps each failing run
 // (failingRuns), so what broke, and a runner stopped at its limit, can be read after the call is gone.
 async function rebaseSuiteOf(root, unit) {
-  const plans = fullSuitePlans(readTestConfig(root, unit.configHash), root);
+  const plans = fullSuiteFresh(readTestConfig(root, unit.configHash), root);
   const record = judgedRecord(await settledSuiteRecord(plans, root, { name: "rebase", attempt: 1 }), null);
   const green = suiteGreen(record);
   return { rebaseSuite: { passed: green, head: headOf(root), ...(green ? {} : { failing: failingRuns(record.runs) }) }, text: failedRunsText(record.runs) };
