@@ -72,7 +72,15 @@ test("plan-done-not-skipped-when-inferred", () => {
 });
 
 test("plan-done-last-planning-gate", () => {
-  assert.fail("not implemented: G:plan-done is the last gate of the planning stage graph, after the plan check and sequence-tasks, with only the plan stop after it");
+  const nodes = contract.taskTypes.plan?.nodes ?? [];
+  const names = nodes.map((node) => node.name);
+  const gated = nodes.filter((node) => node.gate === "G:plan-done");
+  const doneIndex = nodes.findIndex((node) => node.gate === "G:plan-done");
+
+  assert.equal(gated.length, 1, "the planning stage graph has exactly one node with G:plan-done");
+  assert.equal(doneIndex, nodes.length - 1, "G:plan-done is on the last node, so nothing follows it but the plan stop");
+  assert.ok(names.indexOf("sequence-tasks") !== -1 && names.indexOf("sequence-tasks") < doneIndex, "sequence-tasks comes before G:plan-done");
+  assert.ok(names.findIndex((name) => name.includes("plan-check")) !== -1 && names.findIndex((name) => name.includes("plan-check")) < doneIndex, "the plan check comes before G:plan-done");
 });
 
 test("plan-done-stop-code-in-auto-route", () => {
