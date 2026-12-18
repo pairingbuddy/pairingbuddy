@@ -32,7 +32,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const CAPTURES = join(HERE, "captures");
 const FORCE_RED = join(REPO_ROOT, "tests", "smoke", "force-red.mjs");
 const FINISH_SHARE = 2 / 3;
-const PLAN_DIR_PLACEHOLDER = "<plans-dir>";
+const PLAN_DIR_PLACEHOLDER = "docs/tasks";
 
 // What a capture commits must not name the plan folder: it becomes the placeholder.
 const scrubPlanDir = (text) => text.replaceAll(dirname(PLAN_PATH), PLAN_DIR_PLACEHOLDER);
