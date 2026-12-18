@@ -66,3 +66,21 @@ test("s7-budget-cap-six-dollars", async () => {
   assert.doesNotThrow(atCap, "a run that reports exactly $6 passes");
   assert.throws(overCap, /6\.01/, "a run that reports more than $6 fails and the message names the cost");
 });
+
+test("s7-runner-builds-the-asserted-ledger-from-run-snapshots", async () => {
+  const s7 = await loadS7();
+  assert.ok(s7, "tests/smoke/s7.mjs exists and exports ledgerOfSnapshots");
+  const snapshot = (stage, gate = null) => ({ kind: "plan", stage: { name: stage }, needsHuman: gate ? { gate } : null });
+  const snapshots = [
+    ...STAGE_NAMES.flatMap((name) => [snapshot(name), snapshot(name)]),
+    snapshot("plan-done", "G:plan-done"),
+    { kind: "code", stage: { name: "code-tdd" }, needsHuman: { gate: "G:other" } },
+  ];
+
+  const ledger = s7.ledgerOfSnapshots(snapshots);
+
+  assert.deepEqual(ledger.stages.map(({ name }) => name), STAGE_NAMES, "each plan stage appears once, in the order first seen, and code snapshots are left out");
+  assert.deepEqual(ledger.gates, ["G:plan-done"], "the gates are those the plan run asked, in order");
+  assert.doesNotThrow(() => s7.assertOrder(ledger), "the built ledger is what assertOrder accepts");
+  assert.doesNotThrow(() => s7.assertCheckedBytes(s7.SAMPLE_PLAN, s7.SAMPLE_PLAN), "the sample plan has a checked task for the byte check to hold");
+});
