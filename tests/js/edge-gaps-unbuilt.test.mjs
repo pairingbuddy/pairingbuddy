@@ -61,7 +61,8 @@ test("once the way on is spent, the stop sets the unit aside with the gap, where
   assert.match(stop.failing[0], /edge-1: the totals row/);
   assert.match(stop.failing[0], /safety-net review's fix at attempt 1/);
   assert.match(stop.failing[1], /acceptance check/);
-  assert.match(stop.tried, /handed to the build 2 times/);
+  assert.match(stop.failing[0], /handed to the build 2 times/);
+  assert.match(stop.failing[1], /never handed to the build/);
   assert.match(stop.tried, /sent back to the build once/);
   for (const option of stop.options) assert.doesNotMatch(option, /\bskip|\bcut\b|left as is/i);
   assert.deepEqual(askProblems({ evidence: { failed: stop.failing, tried: stop.tried }, choices: stop.options.map((does) => ({ label: "Answer", does })), ask: stop.detail }), []);

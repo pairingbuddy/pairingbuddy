@@ -219,16 +219,31 @@ export function gapOrigin({ from = {}, refused }) {
 }
 
 const timesWord = (n) => (n === 1 ? "once" : `${n} times`);
+const handedTimes = ({ handed }) => handed?.times ?? (handed === undefined ? 0 : 1);
+
+// What was tried for one gap: how often the build was handed it, or that it came after the build's last attempt.
+function gapTried(gap) {
+  if (gap.handed === undefined) return "never handed to the build: it was found after the build's last attempt";
+  const at = Number.isInteger(gap.handed.attempt) ? `, at its attempt ${gap.handed.attempt}` : "";
+  return `handed to the build ${timesWord(handedTimes(gap))}${at}, and no test written for it went RED, then GREEN`;
+}
+
+// What was tried for all of them: the send-backs, how many gaps the build was handed, and how many came too late.
+function buildTried(gaps, sentBack) {
+  const late = gaps.filter(({ handed }) => handed === undefined).length;
+  if (late === 0) return `each was handed to the build ${timesWord(Math.max(0, ...gaps.map(handedTimes)))} as a new test case, and the run was sent back to the build ${timesWord(sentBack)}; no test written for it went RED, then GREEN`;
+  const handed = gaps.length - late;
+  const were = (n) => (n === 1 ? "was" : "were");
+  const handedPart = handed === 0 ? "" : `; ${handed} of the ${gaps.length} gaps ${were(handed)} handed to it as new test cases, and no test written for ${handed === 1 ? "it" : "them"} went RED, then GREEN`;
+  return `the run was sent back to the build ${timesWord(sentBack)}${handedPart}; ${late} ${were(late)} found after its last attempt, with no attempt left to write ${late === 1 ? "its test" : "their tests"}`;
+}
 
 // The stop that sets the unit aside once the way on is spent: each gap with where it came from, what was tried, and the
 // choices, none of which skips the behaviour. sentBack: the run's send-backs to the build; hasBuild: whether the task's
 // route has a build at all (a refactoring or config route has none to write a test).
 export function edgeGapsStop(gaps, { sentBack = 0, hasBuild = true } = {}) {
-  const failing = gaps.map((gap) => `${gap.id}: ${gap.text} (${gapOrigin(gap)})`);
-  const handed = Math.max(0, ...gaps.map(({ handed }) => handed?.times ?? (handed === undefined ? 0 : 1)));
-  const tried = hasBuild
-    ? `each was handed to the build ${timesWord(handed)} as a new test case, and the run was sent back to the build ${timesWord(sentBack)}; no test written for it went RED, then GREEN`
-    : "this task's route has no build to write a failing test first, and pb refused to write the behaviour without one";
+  const failing = gaps.map((gap) => `${gap.id}: ${gap.text} (${gapOrigin(gap)}${hasBuild ? `; ${gapTried(gap)}` : ""})`);
+  const tried = hasBuild ? buildTried(gaps, sentBack) : "this task's route has no build to write a failing test first, and pb refused to write the behaviour without one";
   const why = `the task needs behaviour no test was written for: ${gaps.map(({ text }) => text).join("; ")}`;
   const detail = `The task cannot end: pb handed this behaviour back to the build, because a step outside RED and GREEN would have written it with no failing test first, and it is still not built. ${tried}.`;
   const options = [
@@ -239,12 +254,66 @@ export function edgeGapsStop(gaps, { sentBack = 0, hasBuild = true } = {}) {
   return { code: EDGE_GAPS_STOP_CODE, why, detail, options, failing, tried };
 }
 
+// ---------- a test that only greps the source is no cover for a gap ----------
+// Live, build unit T8c (Task 121): the build's "edge tests" read the source files and matched the gap's words in them, so
+// each went RED (the words were missing), then GREEN (the words were written), and the behaviour was never run. Such a
+// test is told by structural signs in its body: it reads a file's text, matches words in it, and calls nothing else.
+
+// Reading a file's text: readFileSync, readFile, Path.read_text, open() or .read().
+const READS_FILE = /\b(?:readFileSync|readFile|read_text|read_bytes|open)\s*\(|\.read\s*\(\s*\)/;
+// Matching words in text: a string's includes, match or search, a regex test, an assert or expect that matches, Python's
+// `in` inside an assert, or re.search.
+const MATCHES_TEXT = /\.(?:includes|match|matchAll|search|indexOf|lastIndexOf|startsWith|endsWith|count|test|find)\s*\(|\b(?:toMatch|toContain|assertIn|assertNotIn|assertRegex|assertNotRegex|doesNotMatch)\b|\bassert\.match\b|\bassert\b[^\n]*\s(?:not\s+)?in\s/;
+// The calls a text test makes besides the read and the match: paths, string and list helpers, asserts, the test's own
+// frame. Any other call runs code of the project (a function, a command, a spawned CLI) and makes it a behaviour test.
+const TEXT_TEST_CALLS = new Set([
+  "readFileSync", "readFile", "read_text", "read_bytes", "read", "open", "join", "resolve", "dirname", "basename", "fileURLToPath", "URL", "Path",
+  "String", "Number", "Boolean", "Array", "Object", "RegExp", "JSON", "parse", "stringify", "loads", "load", "compile",
+  "includes", "match", "matchAll", "search", "indexOf", "lastIndexOf", "startsWith", "endsWith", "count", "test", "find", "findall", "fullmatch", "escape",
+  "split", "splitlines", "trim", "trimEnd", "trimStart", "strip", "lower", "upper", "toLowerCase", "toUpperCase", "slice", "replace", "replaceAll", "sub",
+  "filter", "map", "some", "every", "findIndex", "forEach", "reduce", "flatMap", "keys", "values", "entries", "from", "toString", "at", "len", "str", "list", "set", "sorted", "any", "all",
+  "assert", "ok", "equal", "strictEqual", "deepEqual", "deepStrictEqual", "notEqual", "notStrictEqual", "doesNotMatch", "fail", "expect", "toBe", "toEqual", "toMatch", "toContain", "toBeTruthy", "toBeFalsy", "toHaveLength",
+  "assertEqual", "assertTrue", "assertFalse", "assertIn", "assertNotIn", "assertRegex", "assertNotRegex", "it", "describe",
+  "if", "for", "while", "switch", "catch", "function", "return", "typeof", "await", "async", "with", "not", "and", "or", "in", "elif", "print",
+]);
+// String literals, regex literals and comments, taken out so the words in them are not read as calls.
+const STRINGS = /(["'`])(?:\\.|(?!\1)[^\\\n])*\1/g;
+const REGEXES = /(?<=[(,=:]\s*)\/(?:\\.|\[[^\]\n]*\]|[^/\n\\[])+\/[a-z]*/g;
+const COMMENTS = /(?:\/\/|#).*$/gm;
+const CALL = /(?<![\w$])(?<!\b(?:def|function|class)\s+)([A-Za-z_$][\w$]*)\s*\(/g;
+
+// Why a test body is no cover for behaviour: it reads a file's text and only matches words in it, with no call into the
+// behaviour. Null when it calls code of the project, or reads no file. Errs toward null: an unknown call counts as a call.
+export function sourceTextOnly(body) {
+  const code = String(body ?? "").replace(STRINGS, '""').replace(REGEXES, "/ /").replace(COMMENTS, "");
+  if (!READS_FILE.test(code) || !MATCHES_TEXT.test(code)) return null;
+  if ([...code.matchAll(CALL)].some(([, name]) => !TEXT_TEST_CALLS.has(name))) return null;
+  return "reads a file's text and only matches words in it, with no call into the behaviour: it passes once the words are in the code, whether or not the behaviour works";
+}
+
+// A line that starts a test: test( or it( in JS, def test_ in Python, a function test in Go or Rust.
+const TEST_START = /^\s*(?:(?:async\s+)?def\s+test|(?:test|it)(?:\.\w+)?\s*\(|(?:pub\s+)?(?:async\s+)?(?:fn|func|function)\s+[Tt]est)/;
+const indentOf = (line) => line.length - line.trimStart().length;
+
+// A test's body in its file: from the line that starts it (by its name) up to the next test at its depth or less, or the
+// file's end. Null when no line names it.
+export function testBodyOf(text, name) {
+  const lines = String(text ?? "").split("\n");
+  const named = new RegExp(`(?:^|\\W)${String(name).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:\\W|$)`);
+  let start = lines.findIndex((line) => TEST_START.test(line) && named.test(line));
+  if (start === -1) start = lines.findIndex((line) => named.test(line));
+  if (start === -1) return null;
+  const depth = indentOf(lines[start]);
+  const next = lines.findIndex((line, i) => i > start && TEST_START.test(line) && indentOf(line) <= depth);
+  return lines.slice(start, next === -1 ? undefined : next).join("\n").trimEnd();
+}
+
 // The gaps as a coverage report, the shape the placeholders step reads as coverage_report: one gap per behaviour. Each
 // gap's id is its scenario and test case, so the rows written for it name it, and pb can tell when it is built.
 export function edgeGapsReport(gaps) {
   return {
     status: "incomplete",
-    notes: "Behaviour the task needs that no test covers, found after the build (an acceptance check, a done condition, the review). Add a test case and a placeholder for each gap: its RED fails first, then its GREEN writes it. Give each new row the gap's own id as its test_case_id and scenario_id, so pb knows which gap it builds.",
+    notes: "Behaviour the task needs that no test covers, found after the build (an acceptance check, a done condition, the review). Add a test case and a placeholder for each gap: its RED fails first, then its GREEN writes it. Give each new row the gap's own id as its test_case_id and scenario_id, so pb knows which gap it builds. Each test must call the code the behaviour runs in and check what it does: pb refuses a test that only reads source text and matches words in it.",
     gaps: gaps.map(({ id, text }) => ({ scenario_id: id, test_case_id: id, description: `${text}. No test covers it yet: write a failing test for it first.` })),
   };
 }
