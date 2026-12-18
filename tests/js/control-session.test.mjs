@@ -562,6 +562,37 @@ test("dead session is shown dead and refuses delivery from real records", async 
   }
 });
 
-test("route guards task state and question id and gates received on dead state", () => {
-  assert.fail("not implemented: route() refuses a task for a session not in a task-ready state, checks the answer question id, and marks an answer received only when the session is not dead and the answer time is set");
+test("route guards task state and question id and gates received on dead state", async () => {
+  const { announce, route, view } = await import("../../shared-node/control-session.mjs");
+  const now = "2026-12-18T10:00:00.000Z";
+  const records = [
+    announce({ session_id: "s1", goal: "Task 141", state: "done", now }),
+    announce({ session_id: "s2", goal: "Task 142", state: "asking", question: "Which design?", question_id: "q1", now }),
+    { ...announce({ session_id: "s3", goal: "Task 143", state: "working", now }), question_id: "q3" },
+  ];
+
+  const taskToAsking = route({ records, now, task: { session_id: "s2", text: "Start Task 150" } });
+  const taskToOddState = route({
+    records: [{ ...records[0], state: "paused" }],
+    now,
+    task: { session_id: "s1", text: "Start Task 150" },
+  });
+  const answerWithoutId = route({ records, now, answer: { text: "Use the file design" } });
+  const answerToNotAsking = route({ records, now, answer: { question_id: "q3", text: "Use the file design" } });
+  const answerToAsking = route({ records, now, answer: { question_id: "q1", text: "Use the file design" } });
+  const sent = answerToAsking.sent;
+  const deadRecords = [announce({ session_id: "s2", goal: "Task 142", state: "working", now: "2026-12-18T08:00:00.000Z" })];
+  const deadRow = view({ records: deadRecords, now, sent }).rows[0];
+
+  assert.deepEqual(taskToAsking.deliveries, [], "a task is not delivered to a session that is asking");
+  assert.ok(taskToAsking.refused, "the task for an asking session is refused with a reason");
+  assert.deepEqual(taskToOddState.deliveries, [], "a task is not delivered to a session whose state is not task-ready");
+  assert.ok(taskToOddState.refused, "the task for a session not in a task-ready state is refused with a reason");
+  assert.deepEqual(answerWithoutId.deliveries, [], "an answer with no question id is not delivered to any session");
+  assert.match(answerWithoutId.refused, /no session is waiting on that question/i, "the answer with no question id is refused plainly");
+  assert.deepEqual(answerToNotAsking.deliveries, [], "an answer is not delivered to a session that is no longer asking, even if its record names that question");
+  assert.match(answerToNotAsking.refused, /no session is waiting on that question/i, "the answer to a session that is not asking is refused plainly");
+  assert.equal(answerToAsking.deliveries.length, 1, "an answer to an asking session with the matching question id is delivered");
+  assert.equal(deadRow.state, "dead", "the stale session is shown as dead");
+  assert.equal(deadRow.delivery, undefined, "a dead session's row does not show the answer as received");
 });
