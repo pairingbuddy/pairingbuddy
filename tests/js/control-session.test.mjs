@@ -290,8 +290,18 @@ test("route refuses delivery to a dead session", async () => {
   assert.match(tasked.refused, /dead/i, "the task refusal says plainly that the session is dead");
 });
 
-test("dead session revives on a fresh record", () => {
-  assert.fail(NOT_IMPLEMENTED);
+test("dead session revives on a fresh record", async () => {
+  const { announce, view } = await import("../../shared-node/control-session.mjs");
+  const now = "2026-12-18T10:00:00.000Z";
+  const stale = [announce({ session_id: "s1", goal: "Task 141", state: "asking", question: "Which design?", question_id: "q1", now: "2026-12-18T08:00:00.000Z" })];
+  const fresh = [announce({ session_id: "s1", goal: "Task 141", state: "working", now: "2026-12-18T09:59:50.000Z" })];
+
+  const before = view({ records: stale, now }).rows[0];
+  const after = view({ records: fresh, now }).rows[0];
+
+  assert.equal(before.state, "dead", "the session with a two-hour-old record is shown as dead");
+  assert.equal(after.state, "working", "once the session writes a fresh record it is shown by its state again");
+  assert.notEqual(after.question_lost, true, "the revived session no longer flags a lost question");
 });
 
 test("announce leaves the pending question open in the session", () => {
