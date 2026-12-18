@@ -625,7 +625,25 @@ def test_design_ux_agent_docs_keep_legacy_files_without_paths():
 
 def test_design_ux_agent_docs_return_fields_match_schema():
     """The design agent docs list the result schema's required fields for the return."""
-    pytest.fail("placeholder: not implemented yet")
+    schema = json.loads((SCHEMAS_DIR / "design-ux-result.schema.json").read_text())
+    required = set(schema["required"])
+    marker = "With a `<paths>` block, return the result as your StructuredOutput"
+    for agent_name in [
+        "design-ux-visual-builder",
+        "design-ux-explorer",
+        "design-ux-gallery-generator",
+    ]:
+        content = (AGENTS_DIR / f"{agent_name}.md").read_text()
+
+        assert marker in content, f"{agent_name} has no return paragraph for a paths block"
+        after_marker = content.split(marker, 1)[1]
+        block = re.search(r"```json\n(.*?)\n```", after_marker, re.DOTALL)
+        assert block, f"{agent_name} lists no JSON fields after its return paragraph"
+        listed = set(re.findall(r'^\s*"(\w+)":', block.group(1), re.MULTILINE))
+
+        assert listed == required, (
+            f"{agent_name} lists return fields {sorted(listed)}, schema requires {sorted(required)}"
+        )
 
 
 def test_design_ux_agent_docs_restrictions_consistent_with_return_only():
