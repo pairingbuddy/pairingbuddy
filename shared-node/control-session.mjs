@@ -13,6 +13,10 @@ export function readRecords({ dir }) {
     .map((name) => JSON.parse(readFileSync(join(dir, name), "utf8")));
 }
 
+export function listSessions({ dir, now, sent }) {
+  return view({ records: readRecords({ dir }), sent, now });
+}
+
 export function announce({ session_id, goal, state, question, question_id, now }) {
   const record = { session_id, goal, state, written_at: now };
   if (state === "asking") {
