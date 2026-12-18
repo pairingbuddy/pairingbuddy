@@ -121,10 +121,21 @@ describe("under auto with a unit open, G:task-end sets its decisions aside and t
     assert.equal(accepted[0].task, TASK);
   });
 
-  test("a finding that repeats one a kept fix answered is accepted as a repeat", () => {
+  test("a finding that repeats one a kept fix answered is that one finding, fixed: nothing is left at the gate", () => {
     const repo = makeRepo();
     const fixedOne = { ...RISK, title: "Stale placeholder comment in test file", where: "tests/js/a.test.mjs:5", kind: "fix-here" };
     const repeat = { ...RISK, title: "Stale placeholder comment in new test file", where: "tests/js/a.test.mjs:5" };
+    reviewed(join(repo.taskDir, "artifacts"), { code: [fixedOne], tests: [repeat] }, { fixed: ["code"] });
+
+    assert.equal(gateEval(repo).result, "auto-pass");
+    assert.deepEqual(repo.unit().questions ?? [], []);
+    assert.deepEqual(repo.unit().acceptedFindings ?? [], [], "the repeat is not a second finding to accept");
+  });
+
+  test("a finding that repeats one a kept fix answered at other lines is accepted as a repeat", () => {
+    const repo = makeRepo();
+    const fixedOne = { ...RISK, title: "Stale placeholder comment in test file", where: "tests/js/a.test.mjs:5", kind: "fix-here" };
+    const repeat = { ...RISK, title: "Stale placeholder comment in new test file", where: "tests/js/a.test.mjs:9" };
     reviewed(join(repo.taskDir, "artifacts"), { code: [fixedOne], tests: [repeat] }, { fixed: ["code"] });
 
     assert.equal(gateEval(repo).result, "auto-pass");

@@ -171,7 +171,7 @@ async function coverPieces({ readers, pieces, callPart, kind = 'lens' }) {
 // The fix loop of lensAttack: one fix agent per group of surviving findings, run one group at a time.
 // It needs these names from elsewhere:
 //   buildKey, buildLabel, fixAttemptRound: the stage's pb-inline-module lines (keys, labels)
-//   lensOfFinding: the pb-inline-module line for shared-node/lens-merge.mjs
+//   lensOfPart, fixGroupsOf (one group per lens, whatever its parts): the pb-inline-module line for shared-node/lens-merge.mjs
 //   fixKeepProblem: the pb-inline-module line for shared-node/handoffs.mjs (artifact mode only)
 //   mistakeKey, normalizeApproach: the pb-inline-module line for shared-node/mistake-check.mjs
 //   asPromptData, taskBlock: the other shared sources
@@ -191,6 +191,7 @@ async function coverPieces({ readers, pieces, callPart, kind = 'lens' }) {
 //     fix.beforeKey (required in artifact mode): the name under which the fix agent is given the latest kept artifact's path among its inputs; without it the key becomes the string 'undefined'
 //     fix.lint (optional, true for a lint loop): each kept-or-not decision starts with a lone 'pr lint' run after the fix
 //     fix.taskType (optional): the run's task type, which the keep check reads (only a bug fix's scenarios name a family)
+//     fix.failing (optional): the failing test ids the task was handed, which the keep check reads (the scenarios cover each)
 //   fix.requiredPaths (optional): input names fix.paths must hold; a fix without one is refused before any agent is spawned
 
 // The lens whose findings are lint failures. pr-draft names its lint findings `${LINT_LENS}-<n>` and lensOfFinding strips the number, so the stage and this loop meet on this name.
@@ -199,16 +200,6 @@ const LINT_LENS = 'lint';
 // The most agents one fix attempt can spawn (see fixLoop): a code-mode checkpoint may run twice.
 const attemptAgents = (artifactMode) => (artifactMode ? 4 : 5);
 const FIX_DIFF_PATH = '.pairingbuddy/run/fix.diff';
-// Survivors grouped by the lens that found them (lensOfFinding), in survivor order, as g1, g2, ...
-function fixGroupsOf(survivors) {
-  const byLens = new Map();
-  survivors.forEach((finding) => {
-    const lens = lensOfFinding(finding);
-    byLens.set(lens, [...(byLens.get(lens) ?? []), finding]);
-  });
-  return [...byLens].map(([lens, findings], i) => ({ id: `g${i + 1}`, lens, findings }));
-}
-
 const fixArtifactPathOf = (key) => `.pairingbuddy/run/task/artifacts/${key}.json`;
 
 // One fix attempt for attempt.group; attempt is { group, fixAttempt, notes, failedAttempts, before, artifactMode, retry, mustChangeApproach, rejectedApproaches (default []) }.
@@ -270,7 +261,7 @@ async function fixGroup(config, attempt, spent) {
   const normalized = normalizeApproach(approach);
   if (normalized !== '' && rejectedApproaches.some((rejected) => normalizeApproach(rejected) === normalized)) return { blocker, outcome: 'repeated', key, approach };
   // A fix whose return the stage's finish would refuse is never kept, whatever a checker would say of it.
-  const unkeepable = artifactMode ? fixKeepProblem(config.stage, fixed, fix.taskType) : null;
+  const unkeepable = artifactMode ? fixKeepProblem(config.stage, fixed, fix.taskType, fix.failing ?? []) : null;
   if (unkeepable !== null) return { blocker, outcome: 'finish-refused', key, approach, why: unkeepable };
   let handedToBuild = 0;
   if (!artifactMode) {
@@ -461,11 +452,13 @@ async function lensAttack(config) {
     ...(config.schema === undefined ? {} : { schema: config.schema }),
   });
   // Every piece goes to one part of each lens, and a part that skipped pieces reads them once more (cover-pieces.mjs).
-  const { parts, results, answered, healed, unreadLines } = await coverPieces({ readers: config.lenses, pieces: config.pieces, callPart });
+  // Only a piece stage's review is split over pieces (piecesOfReview): any other runs each lens once, whatever pieces it is given.
+  const { parts, results, answered, healed, unreadLines } = await coverPieces({ readers: config.lenses, pieces: piecesOfReview(config.stage, config.pieces), callPart });
   const lensReturns = parts.map((part, i) => ({ lens: part.lens, result: results[i] }));
   const ranked = rankLensReturns(lensReturns, config);
   const plan = { ...ranked, uncovered: ranked.uncovered.filter((name) => !healed.has(name)) };
   plan.trimmed.forEach(({ lens, dropped }) => log(`lens ${lens} trimmed ${dropped} finding(s) past its cap`));
+  if (plan.duplicates.length > 0) log(`${plan.duplicates.length} finding(s) said again by another lens or part go on once`);
   // config.agentBudget is what is left of the stage's maxAgents for this call; the lenses are already spawned and count
   // against it, and they are never capped. Findings the budget leaves no refuter for stay unrefuted.
   const budget = config.agentBudget ?? Infinity;

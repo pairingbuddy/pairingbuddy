@@ -9,6 +9,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { targetBranch } from "../../shared-node/publish.mjs";
+import { publishBinding, publishVoidReason } from "../../shared-node/gates.mjs";
+import { REBUILD_SUBJECT } from "../../shared-node/generated-files.mjs";
 import { withStageStatus } from "../../shared-node/stage-graph.mjs";
 import { FAKE_PR_URL, flagValues, GH_FAILURE, viewEnv } from "./gh-shim-fixture.mjs";
 import { pb, pushFromSecondClone } from "./cli-repo-fixture.mjs";
@@ -150,6 +152,16 @@ describe("publish-evidence-refusals", () => {
     const after = pb(unit.repo, "snapshot");
 
     assert.equal(JSON.parse(after.stdout).suiteMissing, false, "the publish run's own suite ran on HEAD");
+  });
+
+  test("snapshot-writes-the-unit-summary: in a publish run, pb snapshot writes the unit record told short for the lenses", () => {
+    const unit = publishableUnit({ fullSuite: { passed: true, head: "a".repeat(40) } });
+
+    const run = pb(unit.repo, "snapshot");
+
+    assert.equal(run.code, 0, run.stderr);
+    const summary = JSON.parse(readFileSync(join(unit.repo.dir, ".pairingbuddy", "run", "unit-summary.json"), "utf8"));
+    assert.deepEqual(summary.tasks.map(({ title }) => title), readUnitRecord(unit.repo).tasks.map(({ title }) => title), "each task of the unit is in it");
   });
 
   test("stale-suite-with-another-refusal-stays: a stale suite beside another refusal sends nothing back", () => {
@@ -316,6 +328,53 @@ describe("publish-evidence-refusals", () => {
       assert.equal(voided?.gate, "G:publish", `the stale approval is kept in voidedGates (${name})`);
       assert.equal("G:publish" in unit.repo.ledger().gates, false, `the stale approval left the gates (${name})`);
     }
+  });
+
+  // Live, 2026-12-17: a clean take-in of the base before publishing lapsed the human's approval. The one wiring of the
+  // rule (approval-carry.mjs) with real git: the approval carries past a clean merge of the base with a green suite on
+  // it, and a commit after the merge lapses it.
+  test("an approval carries past a clean take-in of the base and lapses on a commit after it", () => {
+    const { repo } = publishableUnit();
+    pushFromSecondClone(repo, "base-moved.txt");
+    git(repo, "fetch", "-q", "origin");
+    git(repo, "merge", "-q", "--no-edit", "origin/main");
+    changeUnit(repo, { rebaseSuite: { passed: true, head: git(repo, "rev-parse", "HEAD") } });
+
+    assert.equal(publishVoidReason(readLedger(repo), repo.dir), null, "a clean merge of the base keeps the approval");
+
+    commitMore(repo, "after-merge");
+    assert.match(publishVoidReason(readLedger(repo), repo.dir), /HEAD moved from \w{7} to \w{7}: a new commit \w{7} came after the approval/);
+  });
+
+  // Live, 2026-12-18: in a repo that declares generators, pb adds its own commit after a take-in that left the generated
+  // files stale (rebuildAfterTakeIn), and that commit lapsed the approval at every base move. It carries when the
+  // generators reproduce it from its parent; a hand edit of the outputs under the same subject does not.
+  test("an approval carries past pb's rebuild of the generated files after a take-in, and lapses on a hand edit of them", () => {
+    const { repo } = publishableUnit();
+    const approved = readLedger(repo).gates["G:publish"];
+    writeFileSync(gitConfigPath(repo), JSON.stringify({ ...JSON.parse(readFileSync(gitConfigPath(repo), "utf8")), generated: [{ command: "node gen.mjs", outputs: ["out.txt"] }] }));
+    pushFromSecondClone(repo, "gen.mjs", 'import { readFileSync, writeFileSync } from "node:fs";\nwriteFileSync("out.txt", readFileSync("src.txt", "utf8").toUpperCase());\n');
+    pushFromSecondClone(repo, "src.txt", "from the base\n");
+    git(repo, "fetch", "-q", "origin");
+    git(repo, "merge", "-q", "--no-edit", "origin/main");
+    writeFileSync(join(repo.dir, "out.txt"), "FROM THE BASE\n");
+    git(repo, "add", "out.txt");
+    git(repo, "commit", "-q", "-m", REBUILD_SUBJECT);
+    changeUnit(repo, { rebaseSuite: { passed: true, head: git(repo, "rev-parse", "HEAD") } });
+    const shown = { headSha: approved.headSha, changeId: approved.changeId, base: approved.base, target: approved.target };
+
+    assert.equal(publishVoidReason(readLedger(repo), repo.dir), null, "pb's rebuild after a clean take-in keeps the approval");
+    assert.doesNotThrow(() => publishBinding(repo.dir, readLedger(repo), shown), "and the question shown before it still stands");
+
+    git(repo, "reset", "-q", "--hard", "HEAD~1");
+    writeFileSync(join(repo.dir, "out.txt"), "EDITED BY HAND\n");
+    git(repo, "add", "out.txt");
+    git(repo, "commit", "-q", "-m", REBUILD_SUBJECT);
+    changeUnit(repo, { rebaseSuite: { passed: true, head: git(repo, "rev-parse", "HEAD") } });
+    const handEdit = /the rebuild commit \w{7} is not what the generators make from its parent/;
+
+    assert.match(publishVoidReason(readLedger(repo), repo.dir), handEdit);
+    assert.throws(() => publishBinding(repo.dir, readLedger(repo), shown), handEdit);
   });
 
   // A commit on the branch that no task recorded (a session's fix-up, say) is not a guarantee: the full suite ran on it,
