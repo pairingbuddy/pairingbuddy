@@ -276,6 +276,50 @@ export default {
         }
       }
     },
+    "plan": {
+      "nodes": [
+        {
+          "name": "plan-architecture",
+          "gate": null,
+          "evidence": [
+            "artifact:plan-architecture"
+          ]
+        },
+        {
+          "name": "decompose-tracer-bullets",
+          "gate": null,
+          "evidence": [
+            "artifact:decompose-tracer-bullets"
+          ]
+        },
+        {
+          "name": "sequence-tasks",
+          "gate": null,
+          "evidence": [
+            "artifact:sequence-tasks"
+          ]
+        },
+        {
+          "name": "plan-check",
+          "gate": null,
+          "evidence": [
+            "artifact:plan-check"
+          ]
+        },
+        {
+          "name": "plan-done",
+          "gate": "G:plan-done",
+          "evidence": [
+            "artifact:plan-check"
+          ]
+        }
+      ],
+      "gates": {
+        "G:plan-done": {
+          "class": "continue"
+        }
+      }
+    },
     "spike": {
       "nodes": [
         {
