@@ -101,36 +101,60 @@ test("claude-md-structure-paths-exist", () => {
   assert.deepEqual(unlisted, [], `top-level source directories missing from CLAUDE.md Project Structure: ${unlisted.join(", ")}`);
 });
 
-// The text of every markdown heading in `text`, outside code fences.
-function headingTexts(text) {
+// The text of the "###" headings under the "## <parent>" heading, up to the next "## " heading, outside code fences.
+function subsectionHeadings(text, parent) {
   let fenced = false;
-  const headings = [];
+  let inside = false;
+  const found = [];
   for (const line of text.split("\n")) {
     if (line.startsWith("```")) fenced = !fenced;
     else if (!fenced) {
-      const m = line.match(/^#{1,6}\s+(.+?)\s*$/);
-      if (m) headings.push(m[1]);
+      if (/^## /.test(line)) inside = line.replace(/^## /, "").trim() === parent;
+      else if (inside) {
+        const m = line.match(/^### (.+?)\s*$/);
+        if (m) found.push(m[1]);
+      }
     }
   }
-  return headings;
+  return found;
+}
+
+const REQUIRED_WORKFLOW_SECTIONS = {
+  stages: /^stages$/i,
+  enforcement: /^enforcement$/i,
+  "run state": /^run state$/i,
+  gates: /^gates$/i,
+  "course checker and rollback": /^course checker and rollback$/i,
+  git: /^git$/i,
+  "what stays bypassable": /^what stays bypassable$/i,
+};
+
+function missingWorkflowSections(text) {
+  const headings = subsectionHeadings(text, "Deterministic Workflows");
+  return Object.keys(REQUIRED_WORKFLOW_SECTIONS).filter(
+    (topic) => !headings.some((h) => REQUIRED_WORKFLOW_SECTIONS[topic].test(h)),
+  );
 }
 
 test("architecture-has-required-sections", () => {
-  const headings = headingTexts(readFileSync(ROOT + "ARCHITECTURE.md", "utf8"));
-  const required = {
-    stages: /\bstages?\b/i,
-    enforcement: /\benforcement\b/i,
-    "run state": /\brun state\b/i,
-    gates: /\bgates?\b/i,
-    "course checker": /\bcourse checker\b/i,
-    rollback: /\brollback\b/i,
-    git: /\bgit\b/i,
-    "what stays bypassable": /\bbypass(able)?\b/i,
-  };
+  const missing = missingWorkflowSections(readFileSync(ROOT + "ARCHITECTURE.md", "utf8"));
 
-  const missing = Object.keys(required).filter((topic) => !headings.some((h) => required[topic].test(h)));
+  assert.deepEqual(missing, [], `ARCHITECTURE.md "Deterministic Workflows" has no subsection for: ${missing.join(", ")}`);
+});
 
-  assert.deepEqual(missing, [], `ARCHITECTURE.md has no heading for: ${missing.join(", ")}`);
+test("required-sections-check-flags-missing-and-misplaced-headings", () => {
+  const complete = Object.keys(REQUIRED_WORKFLOW_SECTIONS)
+    .map((t) => `### ${t}`)
+    .join("\n\nbody\n\n");
+  const full = `## Deterministic Workflows\n\n${complete}\n`;
+  const withoutGit = full.replace("### git", "### other");
+  const wrongParent = full.replace("## Deterministic Workflows", "## Something Else");
+  const outsideSection = `## Deterministic Workflows\n\n### stages\n\n## Later\n\n### git\n`;
+
+  assert.deepEqual(missingWorkflowSections(full), []);
+  assert.deepEqual(missingWorkflowSections(withoutGit), ["git"]);
+  assert.equal(missingWorkflowSections(wrongParent).length, Object.keys(REQUIRED_WORKFLOW_SECTIONS).length);
+  assert.ok(missingWorkflowSections(outsideSection).includes("git"));
 });
 
 // The lines of the "## [Unreleased]" section, up to the next "## " heading; empty when there is none.
@@ -154,12 +178,13 @@ test("changelog-unreleased-has-docs-entry", () => {
   assert.deepEqual(markers, [], `CHANGELOG.md has conflict markers:\n${markers.join("\n")}`);
 });
 
-// Every .md and .txt file under `dir` (relative to the repo root), as repo-relative paths.
+// Every text file under `dir` (relative to the repo root), whatever its extension, as repo-relative paths.
+// A file with a NUL byte is binary (images, .DS_Store) and is skipped.
 function docFilesUnder(dir) {
   return readdirSync(ROOT + dir, { withFileTypes: true }).flatMap((entry) => {
     const path = `${dir}/${entry.name}`;
     if (entry.isDirectory()) return docFilesUnder(path);
-    return /\.(md|txt)$/.test(entry.name) ? [path] : [];
+    return readFileSync(ROOT + path).includes(0) ? [] : [path];
   });
 }
 
