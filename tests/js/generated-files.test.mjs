@@ -2,6 +2,7 @@
 // conflicts split between pb (generated outputs, rebuilt by their generator) and the Mend (everything else), and which
 // changed files a Mend's commit takes. Pure: no repo. The wiring over real git is generated-files-cli.test.mjs.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, test } from "node:test";
 
 import { GeneratedRefused, generatorFailedSuite, generatorsOf, isGeneratedOf, mendSweep, mergeSplit, takeInRebuildDue } from "../../shared-node/generated-files.mjs";
@@ -151,4 +152,15 @@ describe("generatorFailedSuite", () => {
       failing: [{ runner: "generator", exitCode: 1, timedOut: false, durationMs: null, failures: ["node scripts/build.mjs"], excerpt: "build: workflows-src/a.mjs: SyntaxError" }],
     });
   });
+});
+
+// A unit can live in its own worktree while the root checkout keeps the run state (unit-git-cwd.mjs). Its generators must
+// run there, where its outputs are read and staged, never in the root checkout. Static: every generator or check pb
+// spawns runs in unitGitCwd(root), or in the throwaway worktree approval-carry.mjs makes to check a rebuild (`at`).
+test("every generator pb runs runs in the unit's own worktree", () => {
+  const sources = ["../../cli/pb.mjs", "../../shared-node/approval-carry.mjs"].map((file) => readFileSync(new URL(file, import.meta.url), "utf8"));
+  const spawns = sources.flatMap((source) => [...source.matchAll(/spawnSync\((?:check|command)\[0\][^\n]*?cwd: ([^,}]+)/g)].map((match) => match[1].trim()));
+
+  assert.ok(spawns.length >= 4, `the generator spawns are found (${spawns.length})`);
+  assert.deepEqual(spawns.filter((cwd) => !["unitGitCwd(root)", "at"].includes(cwd)), []);
 });
