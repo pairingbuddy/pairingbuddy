@@ -196,3 +196,7 @@ test("design-and-spike-docs-have-no-plans-reference", () => {
   assert.ok(files.length > 0, "no design or spike docs found to scan");
   assert.deepEqual(hits, [], `design and spike docs must not name docs/plans/:\n${hits.join("\n")}`);
 });
+
+test("design-and-spike-scan-flags-planted-reference", () => {
+  assert.fail("not implemented: the design and spike scan must flag a planted docs/plans/ reference under docs/design and docs/spikes");
+});
