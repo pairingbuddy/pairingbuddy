@@ -435,8 +435,38 @@ test("session writes its own record for the control session", async () => {
   }
 });
 
-test("control session lists every running session from records", () => {
-  assert.fail("not implemented: a control-session command, skill or pane lists every running session from the records with goal, status and needs-you");
+test("control session lists every running session from records", async () => {
+  const { announce, writeRecord, listSessions } = await import("../../shared-node/control-session.mjs");
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = mkdtempSync(join(tmpdir(), "control-session-"));
+  const now = "2026-12-18T10:00:00.000Z";
+
+  try {
+    writeRecord({ dir, record: announce({ session_id: "s1", goal: "Task 141", state: "working", now }) });
+    writeRecord({ dir, record: announce({ session_id: "s2", goal: "Task 142", state: "done", now }) });
+    writeRecord({
+      dir,
+      record: announce({ session_id: "s3", goal: "Task 143", state: "asking", question: "Which name?", question_id: "q3", now }),
+    });
+
+    const listing = listSessions({ dir, now });
+
+    assert.deepEqual(
+      listing.rows.map((row) => row.session_id),
+      ["s2", "s3", "s1"],
+      "every session that wrote a record is listed, the ones needing the human first",
+    );
+    const working = listing.rows.find((row) => row.session_id === "s1");
+    assert.equal(working.goal, "Task 141", "a listed row shows the goal read from the record");
+    assert.equal(working.state, "working", "a listed row shows the status read from the record");
+    assert.equal(working.needs_you, false, "a listed row shows needs-you read from the record");
+    const asking = listing.rows.find((row) => row.session_id === "s3");
+    assert.equal(asking.needs_you, true, "an asking session is listed as needing the human");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("control answer or task is routed and confirmed through the inbox", () => {
