@@ -32,3 +32,32 @@ export function planStages() {
 export function replanStages() {
   return PLAN_STAGES.slice(PLAN_STAGES.indexOf("plan-architecture"));
 }
+
+function taskBlocks(planText) {
+  const blocks = [];
+  let open = null;
+  for (const line of String(planText).split("\n")) {
+    if (TASK_LINE.test(line)) {
+      open = { lines: [line], checked: !line.startsWith("- [ ] ") };
+      blocks.push(open);
+    } else if (open && /^\s+\S/.test(line)) {
+      open.lines.push(line);
+    } else {
+      open = null;
+    }
+  }
+  return blocks;
+}
+
+const taskKey = (block) => /\*\*Task (\d+)/.exec(block.lines[0])?.[1];
+
+// Merge a re-planned plan into the original: checked tasks come back from the original byte for byte.
+export function mergeReplan(planText, replannedText) {
+  const originals = new Map(taskBlocks(planText).filter((b) => b.checked).map((b) => [taskKey(b), b]));
+  let plan = String(replannedText);
+  for (const block of taskBlocks(replannedText).filter((b) => b.checked)) {
+    const original = originals.get(taskKey(block));
+    if (original) plan = plan.replace(block.lines.join("\n"), () => original.lines.join("\n"));
+  }
+  return { plan };
+}
