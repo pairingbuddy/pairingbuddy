@@ -924,8 +924,42 @@ test("edge 18 hook reads control inbox injects each entry and clears delivered o
   }
 });
 
-test("edge 19 question hook announces asking and start hook announces working with goal", () => {
-  assert.fail("not implemented: a hook on the question path announces asking with its question id, and a start hook announces working with the real task goal");
+test("edge 19 question hook announces asking and start hook announces working with goal", async () => {
+  const { readRecords } = await import("../../shared-node/control-session.mjs");
+  const { mkdtempSync, rmSync, mkdirSync, writeFileSync } = await import("node:fs");
+  const { spawnSync } = await import("node:child_process");
+  const { tmpdir } = await import("node:os");
+  const { join, dirname } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+  const home = mkdtempSync(join(tmpdir(), "control-session-home-"));
+  const cwd = mkdtempSync(join(tmpdir(), "control-session-cwd-"));
+  const env = { ...process.env, HOME: home, PAIRINGBUDDY_SOLO: "", PAIRINGBUDDY_GATE_POLICY: "", CLAUDE_CODE_ENTRYPOINT: "" };
+  const runNode = (args, input) => spawnSync("node", args, { cwd, env, input, encoding: "utf8" });
+  const recordOf = () => readRecords({ dir: join(home, ".pairingbuddy", "control", "records") }).find((r) => r.session_id === "s1");
+
+  try {
+    mkdirSync(join(cwd, ".pairingbuddy"), { recursive: true });
+    writeFileSync(join(cwd, ".pairingbuddy", "task.json"), JSON.stringify({ description: "Task 141: A control session for many sessions" }));
+
+    runNode([join(root, "hooks", "session-start.mjs")], JSON.stringify({ session_id: "s1", cwd, source: "startup" }));
+    const working = recordOf();
+    runNode(
+      [join(root, "hooks", "permission.mjs")],
+      JSON.stringify({ session_id: "s1", cwd, hook_event_name: "Notification", notification_type: "permission_prompt", message: "Claude needs your permission to use Bash" }),
+    );
+    const asking = recordOf();
+
+    assert.equal(working?.state, "working", "the start hook announces working");
+    assert.match(working?.goal ?? "", /Task 141: A control session for many sessions/, "the working record carries the real task goal");
+    assert.equal(asking?.state, "asking", "the question hook announces asking");
+    assert.ok(asking?.question_id, "the asking record carries a question id");
+    assert.match(asking?.goal ?? "", /Task 141: A control session for many sessions/, "the asking record carries the real task goal, so the control view shows what the session is doing");
+    assert.ok(!(asking?.goal ?? "").includes(cwd), "the asking goal is not the working directory path");
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+    rmSync(cwd, { recursive: true, force: true });
+  }
 });
 
 test("edge 20 controlRoute persists sent list and controlView shows sent and received", () => {
