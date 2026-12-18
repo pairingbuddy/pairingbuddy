@@ -59,5 +59,32 @@ export function mergeReplan(planText, replannedText) {
     const original = originals.get(taskKey(block));
     if (original) plan = plan.replace(block.lines.join("\n"), () => original.lines.join("\n"));
   }
-  return { plan };
+  return { plan: restorePrHeadings(planText, plan) };
+}
+
+// PR heading lines of the original, by the key of the task each one stands before.
+function prHeadingsByTask(planText) {
+  const byKey = new Map();
+  let pending = [];
+  for (const line of String(planText).split("\n")) {
+    if (/^#{1,6} PR: /.test(line)) pending.push(line);
+    else if (TASK_LINE.test(line)) {
+      const key = taskKey({ lines: [line] });
+      if (pending.length && key) byKey.set(key, pending);
+      pending = [];
+    }
+  }
+  return byKey;
+}
+
+function restorePrHeadings(planText, mergedText) {
+  const byKey = prHeadingsByTask(planText);
+  const out = [];
+  for (const line of String(mergedText).split("\n")) {
+    const key = TASK_LINE.test(line) ? taskKey({ lines: [line] }) : undefined;
+    const missing = (byKey.get(key) ?? []).filter((h) => !String(mergedText).split("\n").includes(h));
+    for (const heading of missing) out.push(heading, "");
+    out.push(line);
+  }
+  return out.join("\n");
 }
