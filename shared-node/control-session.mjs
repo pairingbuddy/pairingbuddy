@@ -55,6 +55,8 @@ function deliveryOf(sent, record, state) {
   const answered = (sent ?? []).some(
     (s) => s.session_id === session_id && s.kind === "answer" && (state !== "asking" || s.question_id === question_id),
   );
+  const tasked = state === "done" && (sent ?? []).some((s) => s.session_id === session_id && s.kind === "task");
+  if (tasked) return "sent";
   if (!answered) return undefined;
   return state === "asking" ? "sent" : "received";
 }
