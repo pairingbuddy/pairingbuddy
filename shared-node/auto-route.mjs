@@ -248,7 +248,7 @@ export const routeOf = (hold) => (hold.kind === "stop" ? (STOP_ROUTES[hold.code]
 // setting the unit aside lets other work go on (the parking rule), else null. The human's own uncommitted changes are no
 // reason to wait: setting a unit aside never touches them.
 // Returns null (the normal next action stands), { do: "retry" }, { do: "park" } or { do: "wait", why }.
-// A futile stop (shared-node/futile-rerun.mjs: pb's own refusal with nothing that feeds the stage changed) is never rerun:
+// A futile stop (shared-node/futile-rerun.mjs: any stop with nothing that feeds the stage changed) is never rerun:
 // another attempt would refuse the same way, so it is set aside for the human's evidence ask at once ({ do: "park",
 // futile: true }), whether or not other work goes on meanwhile.
 // A stage's tries (stageTriesLeft) are spent when the hold's own failed run was its last: it is set aside the same way

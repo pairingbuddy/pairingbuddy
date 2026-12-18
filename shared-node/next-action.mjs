@@ -18,14 +18,14 @@ import { unitStatusRunning } from "./unit-status-mark.mjs";
 import { unitReadyToPublish } from "./next-unit.mjs";
 import { baseFirstRoute, baseTakeInMoves, baseTakeInRoute, conflictMendAction, unitEndRoute } from "./unit-end.mjs";
 import { parkingAction } from "./park-route.mjs";
-import { PUBLISH_TRIES, STAGE_SILENT_MS, STAGE_TRIES, autoDecide, forcedPark, holdFrom, isSelfFault, isWeighed, pausedOver, publishTriesLeft, triesSpentAt } from "./auto-route.mjs";
+import { HARD, PUBLISH_TRIES, STAGE_SILENT_MS, STAGE_TRIES, autoDecide, forcedPark, holdFrom, isSelfFault, isWeighed, pausedOver, publishTriesLeft, routeOf, triesSpentAt } from "./auto-route.mjs";
 import { loopHold } from "./auto-loop.mjs";
 import { parkedAnswerBlock, parkedEntries } from "./parked.mjs";
 import { stageDead, stageGhost } from "./stage-liveness.mjs";
 import { readPause } from "./pause.mjs";
 import { driftOver } from "./build-drift.mjs";
 import { readDriftMarker } from "./session-build.mjs";
-import { PB_REFUSALS, futileRerun } from "./futile-rerun.mjs";
+import { futileRerun } from "./futile-rerun.mjs";
 import { readStageInputs } from "./stage-inputs.mjs";
 import { answeredLine } from "./glance.mjs";
 
@@ -40,11 +40,11 @@ export function stageStopOf(ledger) {
   return typeof entry?.clearedCode === "string" ? { code: entry.clearedCode, reason: entry.clearedStop ?? entry.clearedCode, ...(entry.clearedInputs === undefined ? {} : { inputs: entry.clearedInputs }) } : null;
 }
 
-// Whether a rerun of the stage is futile (shared-node/futile-rerun.mjs): pb's own refusal with nothing that feeds the stage
-// changed since it started. The inputs are read only for a stop that can be futile.
+// Whether a rerun of the stage is futile (shared-node/futile-rerun.mjs): a stop, whatever its code, with nothing that feeds
+// the stage changed since its last try started. A stop only the human moves (route HARD) is theirs, never a rerun.
 export function futileOf(ledger, root) {
   const answers = stageStopOf(ledger);
-  if (!PB_REFUSALS.includes(answers?.code)) return { futile: false };
+  if (answers === null || routeOf({ kind: "stop", code: answers.code }) === HARD) return { futile: false };
   return futileRerun({ stopRecord: answers, startedWith: ledger.stage?.inputs, now: readStageInputs(root, ledger.task) });
 }
 
@@ -172,7 +172,7 @@ export function nextAction(contract, ledger, root, pluginRoot) {
   if (step !== null && step.stage === ledger.stage.name && ledger.stage.status === "failed") {
     // The stop was cleared (pb stage fail), and the attempt it would start meets the same refusal on the same inputs.
     const futile = futileOf(ledger, root);
-    if (futile.futile) return `Stage ${step.stage} stopped on pb's own refusal and its stop was cleared, so ${stageRun(step.attempt)} would come next. ${futileStep(futile.why)}`;
+    if (futile.futile) return `Stage ${step.stage} stopped and its stop was cleared, so ${stageRun(step.attempt)} would come next. ${futileStep(futile.why)}`;
   }
   if (step !== null && triesSpentAt(ledger, step.stage)) return spentStep(step.stage);
   if (step !== null) return startAction(step, pluginRoot, ledger);
