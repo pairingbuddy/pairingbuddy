@@ -14,10 +14,12 @@ export function announce({ session_id, goal, state, question, question_id, now }
 const GOAL_LIMIT = 120;
 
 function boundGoal(goal) {
-  return goal.length > GOAL_LIMIT ? `${goal.slice(0, GOAL_LIMIT - 1)}…` : goal;
+  const text = goal ?? "";
+  return text.length > GOAL_LIMIT ? `${text.slice(0, GOAL_LIMIT - 1)}…` : text;
 }
 
 function deliveryOf(sent, record, state) {
+  if (state === "dead") return undefined;
   const { session_id, question_id } = record;
   const answered = (sent ?? []).some(
     (s) => s.session_id === session_id && s.kind === "answer" && (state !== "asking" || s.question_id === question_id),
@@ -29,7 +31,6 @@ function deliveryOf(sent, record, state) {
 const STALE_MS = 5 * 60 * 1000;
 
 function stateAt(record, now) {
-  if (now === undefined) return record.state;
   const age = Date.parse(now) - Date.parse(record.written_at);
   return Number.isNaN(age) || age > STALE_MS ? "dead" : record.state;
 }
@@ -55,16 +56,22 @@ export function route({ records, now, answer, task }) {
     if (target && stateAt(target, now) === "dead") {
       return { deliveries: [], refused: DEAD_REFUSAL };
     }
-    if (target && target.state === "working") {
-      return { deliveries: [], refused: "That session is still working." };
-    }
     if (!target) {
       return { deliveries: [], refused: "That session is unknown." };
+    }
+    if (target.state === "asking") {
+      return { deliveries: [], refused: "That session is still asking." };
+    }
+    if (target.state !== "done") {
+      return { deliveries: [], refused: "That session is still working." };
     }
     return {
       deliveries: [{ session_id: task.session_id, task: task.text }],
       sent: [{ session_id: task.session_id, kind: "task" }],
     };
+  }
+  if (!answer) {
+    return { deliveries: [], refused: "Nothing to route." };
   }
   const asking = records.find((r) => r.question_id === answer.question_id);
   if (!asking) {
