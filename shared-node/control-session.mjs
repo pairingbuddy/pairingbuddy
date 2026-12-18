@@ -40,5 +40,8 @@ export function route({ records, answer, task }) {
     };
   }
   const asking = records.find((r) => r.question_id === answer.question_id);
+  if (!asking) {
+    return { deliveries: [], refused: "No session is waiting on that question." };
+  }
   return { deliveries: [{ session_id: asking.session_id, question_id: answer.question_id, text: answer.text }] };
 }
