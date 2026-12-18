@@ -256,8 +256,21 @@ test("dead when record is stale", async () => {
   assert.equal(fresh.state, "working", "a session whose record is 30 seconds old is still shown as working");
 });
 
-test("dead session flags its pending question as lost", () => {
-  assert.fail(NOT_IMPLEMENTED);
+test("dead session flags its pending question as lost", async () => {
+  const { announce, view } = await import("../../shared-node/control-session.mjs");
+  const records = [
+    announce({ session_id: "s1", goal: "Task 141", state: "asking", question: "Which design?", question_id: "q1", now: "2026-12-18T08:00:00.000Z" }),
+    announce({ session_id: "s2", goal: "Task 142", state: "asking", question: "Which name?", question_id: "q2", now: "2026-12-18T09:59:30.000Z" }),
+  ];
+
+  const rows = view({ records, now: "2026-12-18T10:00:00.000Z" }).rows;
+
+  const dead = rows.find((row) => row.session_id === "s1");
+  assert.equal(dead.state, "dead", "the stale asking session is shown as dead");
+  assert.equal(dead.question_lost, true, "its pending question is flagged as lost");
+  assert.equal(dead.question, undefined, "the lost question is not offered as answerable");
+  const alive = rows.find((row) => row.session_id === "s2");
+  assert.notEqual(alive.question_lost, true, "a live asking session's question is not flagged as lost");
 });
 
 test("route refuses delivery to a dead session", () => {
