@@ -396,3 +396,31 @@ test("route refuses a task for a session no record names", async () => {
   assert.deepEqual(result.deliveries, [], "nothing is delivered to a session that no record names");
   assert.match(result.refused, /unknown/i, "the refusal says plainly that the session is unknown");
 });
+
+test("edge NaN age is dead and routing keeps question id and refuses unknown session", () => {
+  assert.fail("not implemented: a record whose age is NaN is shown as dead, routing keeps the question id, and an unknown session is refused");
+});
+
+test("session writes its own record for the control session", () => {
+  assert.fail("not implemented: a running session writes its record (goal, status, needs-you) to a shared place and updates it as its state changes");
+});
+
+test("control session lists every running session from records", () => {
+  assert.fail("not implemented: a control-session command, skill or pane lists every running session from the records with goal, status and needs-you");
+});
+
+test("control answer or task is routed and confirmed through the inbox", () => {
+  assert.fail("not implemented: an answer or new task from the control session is routed by route() and delivered through Claude Code's inbox or message-sessions feature, with confirmation back");
+});
+
+test("hooks and cli call announce view and route", () => {
+  assert.fail("not implemented: hooks or the CLI call announce, view and route so real sessions announce themselves and receive deliveries");
+});
+
+test("dead session is shown dead and refuses delivery from real records", () => {
+  assert.fail("not implemented: a session whose real record is stale is shown as dead in the control session and refuses delivery");
+});
+
+test("route guards task state and question id and gates received on dead state", () => {
+  assert.fail("not implemented: route() refuses a task for a session not in a task-ready state, checks the answer question id, and marks an answer received only when the session is not dead and the answer time is set");
+});
