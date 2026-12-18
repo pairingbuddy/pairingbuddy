@@ -188,8 +188,21 @@ test("route refuses new task to a working session", async () => {
   assert.match(result.refused, /still working/i, "the refusal says plainly that the session is still working");
 });
 
-test("route refuses answer to an unknown question", () => {
-  assert.fail(NOT_IMPLEMENTED);
+test("route refuses answer to an unknown question", async () => {
+  const { announce, route } = await import("../../shared-node/control-session.mjs");
+  const now = "2026-12-18T10:00:00.000Z";
+  const records = [
+    announce({ session_id: "s1", goal: "Task 141", state: "asking", question: "Which design?", question_id: "q1", now }),
+    announce({ session_id: "s2", goal: "Task 142", state: "working", now }),
+  ];
+
+  const unknown = route({ records, now, answer: { question_id: "q9", text: "Use the file design" } });
+  const alreadyAnswered = route({ records, now, answer: { question_id: "q0", text: "Use the file design" } });
+
+  assert.deepEqual(unknown.deliveries, [], "nothing is delivered for a question id no session holds");
+  assert.ok(unknown.refused, "the unknown question id is refused with a plain reason");
+  assert.deepEqual(alreadyAnswered.deliveries, [], "nothing is delivered for a question already answered");
+  assert.ok(alreadyAnswered.refused, "the answered question id is refused with a plain reason");
 });
 
 test("route shows answer as sent then received", () => {
