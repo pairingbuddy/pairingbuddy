@@ -333,7 +333,10 @@ export function autoParkInfo(pluginRoot, root) {
     const verdict = autoVerdict(true, contract, ledger, root, pluginRoot);
     if (verdict === null) return null;
     const forced = verdict.decided?.do === "park" ? forcedPark(verdict.hold) : null;
-    return { forced, selfFault: isSelfFault(verdict.hold), why: verdict.hold.why };
+    // key: the failure's kind (its hold, the stage, its stop code), never its words, so the unit's offer again is once per
+    // kind (auto-route.mjs failureCause).
+    const key = [verdict.hold.kind, ledger?.stage?.name, verdict.hold.code].filter((part) => typeof part === "string" && part !== "").join(":");
+    return { forced, selfFault: isSelfFault(verdict.hold), why: verdict.hold.why, key };
   } catch {
     return null;
   }

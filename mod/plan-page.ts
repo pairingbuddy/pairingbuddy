@@ -15,6 +15,9 @@ export function stampOf(ms: number): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}`
 }
 
+// The plan page's name, so the task page written at the same moment can link back to it.
+export const planPageName = (now: number) => `${stampOf(now)}-plan.html`
+
 // What a /pb-plan came to: written (and whether it opened), failed in its own words, or no plan to show.
 export type PlanOutcome = { path: string; opened: boolean } | { failed: string } | { none: true }
 
@@ -31,14 +34,15 @@ export function planLine(outcome: PlanOutcome): string {
 // A function declaration, not an arrow: the mod loader rejects an exported arrow taking $ across files.
 // Writes the whole plan the pane's PLAN block shows a window of, with the same states, under the reports folder, and opens
 // it. view: what the pane draws now; planPath: where the plan is. Never throws: a failure is the pane note, in its own words.
-export async function openPlan($: EngineInterface, view: View, planPath: string | null, now: number): Promise<PlanOutcome> {
+// taskPage: the task page written beside it (./task-page), which the task being built links to.
+export async function openPlan($: EngineInterface, view: View, planPath: string | null, now: number, taskPage?: string): Promise<PlanOutcome> {
   try {
     if (!view.plan) return { none: true }
     // The page reads the pane's own rule (planNow), so it is given what the pane is: the open unit's record as it stands,
     // its pull request and the parked units waiting on the human.
     const subjects = await commitSubjects($, view.planOpen?.commits ?? [])
-    const html = renderPlanPage({ plan: view.plan, states: view.planStates, open: view.planOpen, openPr: view.planOpenPr, building: view.planBuilding, publishing: view.planPublishing === true, path: planPath ?? view.planPath, subjects, waiting: view.planWaiting ?? [], cap: view.planCap })
-    const path = `${await $.session.root()}/${REPORTS_DIR}/${stampOf(now)}-plan.html`
+    const html = renderPlanPage({ plan: view.plan, states: view.planStates, open: view.planOpen, openPr: view.planOpenPr, building: view.planBuilding, publishing: view.planPublishing === true, path: planPath ?? view.planPath, subjects, waiting: view.planWaiting ?? [], cap: view.planCap, taskPage })
+    const path = `${await $.session.root()}/${REPORTS_DIR}/${planPageName(now)}`
     try {
       await $.fs.write(path, html)
     } catch {

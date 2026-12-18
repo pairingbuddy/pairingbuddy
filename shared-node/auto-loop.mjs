@@ -9,6 +9,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { join } from "node:path";
 
 import { loopHoldFrom } from "./auto-route.mjs";
+import { unitGitCwd } from "./unit-git-cwd.mjs";
 
 const HISTORY = 40;
 
@@ -25,7 +26,7 @@ const text = (path) => {
 };
 
 const gitOut = (root, args) => {
-  const result = spawnSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  const result = spawnSync("git", args, { cwd: unitGitCwd(root), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
   return result.status === 0 ? result.stdout : "";
 };
 

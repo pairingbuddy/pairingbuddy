@@ -7,6 +7,8 @@ import { execFileSync } from "./pb-in-process.mjs";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { readLedger, updateLedger } from "../../shared-node/ledger.mjs";
+import { failingIdsInTask } from "../../shared-node/handoffs.mjs";
+import { conflictsLeft } from "../../shared-node/unit-end.mjs";
 import { env, makeRepo, pb, pushFromSecondClone } from "./cli-repo-fixture.mjs";
 
 const outputOf = (result) => result.stderr + result.stdout;
@@ -124,7 +126,7 @@ test("a red full suite at the code mend route's safety net hands the task to the
   updateLedger(ledgerPath(repo), (ledger) => ({
     ...ledger,
     stage: { name: "code-safety-net", status: "active", runId: "wf-1", attempt: 1, startedAt: new Date().toISOString() },
-    tests: { ...ledger.tests, full: { passed: false, head: git(repo, "rev-parse", "HEAD"), runs: [{ runner: "fake", exitCode: 1, failures: ["t1"] }] } },
+    tests: { ...ledger.tests, full: { passed: false, head: git(repo, "rev-parse", "HEAD"), runs: [{ runner: "fake", exitCode: 1, failures: ["FAILED tests/test_hooks.py::test_hook_absent", "FAILED tests/test_js_suite.py::test_js_passes"], nested: ["FAILED tests/js/a.test.mjs:", "not ok 2 - a case"], wrappers: ["test_js_passes"] }] } },
   }));
 
   const back = ok(pb(repo, "stage", "back"));
@@ -133,8 +135,32 @@ test("a red full suite at the code mend route's safety net hands the task to the
   const ledger = readLedger(ledgerPath(repo));
   assert.equal(ledger.taskType, null);
   assert.match(ledger.task, /Type: bug_fix \(pb's own:/);
+  assert.deepEqual(failingIdsInTask(ledger.task), ["tests/test_hooks.py::test_hook_absent", "tests/js/a.test.mjs::a case"], "the failing tests go on by exact id, the inner JS one too");
   pb(repo, "unit", "status");
   assert.equal(readLedger(ledgerPath(repo)).taskType, null, "a run sent back on is never put back on the Mend route");
+});
+
+test("a file the unit deleted that the base changed stays open for the Mend until it is deleted again", () => {
+  const repo = makeRepo({ openTask: false, remote: true });
+  writeFileSync(join(repo.dir, "hook.mjs"), "old\n");
+  git(repo, "add", "hook.mjs");
+  git(repo, "commit", "-q", "-m", "a hook");
+  git(repo, "push", "-q", "origin", "main");
+  ok(pb(repo, "unit", "open", "--type", "chore", "--slug", "x"));
+  writeFileSync(join(repo.dir, "fake.mjs"), "process.exit(0);\n");
+  git(repo, "add", "fake.mjs");
+  git(repo, "rm", "-q", "hook.mjs");
+  git(repo, "commit", "-q", "-m", "drop the hook");
+  const own = git(repo, "rev-parse", "HEAD");
+  const task = { title: "first", stages: [], gateSources: {}, lenses: {}, headSha: own, reportSummary: null, blocking: [], attempts: {}, lessons: [], spend: null, fullSuite: { passed: true, head: own } };
+  writeFileSync(unitPath(repo), `${JSON.stringify({ ...readUnit(repo), tasks: [task], commits: [own] }, null, 2)}\n`);
+  pushFromSecondClone(repo, "hook.mjs", "changed by the base\n");
+
+  assert.deepEqual(ok(pb(repo, "unit", "status")).conflictsLeft, ["hook.mjs"], "the deletion undone is a conflict for the Mend");
+  assert.deepEqual(readUnit(repo).mergeConflicts.at(-1).deleted, ["hook.mjs"]);
+
+  git(repo, "rm", "-q", "hook.mjs");
+  assert.deepEqual(conflictsLeft(repo.dir, readUnit(repo)), [], "deleted again, it is mended");
 });
 
 test("a run that ends with a generator's current outputs left alone commits them for the unit instead of putting them away", () => {

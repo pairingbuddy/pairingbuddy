@@ -18,7 +18,7 @@ const G_TYPE = "G:type";
 
 // A run whose intake is done at attempt 1 and whose G:type has no record yet, with the intake classify-task return filed.
 // testConfig, when given, replaces the repo's test-config.json and the ledger's configHash follows it.
-function repoAtTypeGate({ confidence, ambiguity = "", taskType = "config_change", returnedType = taskType, task, mode = "auto", stageAttempt = 1, returnAttempt = 1, testConfig, stop, extraReturns = [] }) {
+function repoAtTypeGate({ confidence, ambiguity = "", taskType = "config_change", returnedType = taskType, task, plan, mode = "auto", stageAttempt = 1, returnAttempt = 1, testConfig, stop, extraReturns = [] }) {
   const repo = makeRepo();
   const taskDir = join(repo.dir, ".pairingbuddy", "run", "task");
   const ledgerPath = join(taskDir, "ledger.json");
@@ -30,6 +30,7 @@ function repoAtTypeGate({ confidence, ambiguity = "", taskType = "config_change"
     configHash,
     ...(stop === undefined ? {} : { stop }),
     ...(task === undefined ? {} : { task }),
+    ...(plan === undefined ? {} : { plan }),
     taskType,
     policy: { mode, source: "permission_mode" },
     stage: { name: "intake", status: "done", runId: "wf_1", attempt: stageAttempt, startedAt: null },
@@ -379,4 +380,31 @@ test("gate-type-settles-the-classifier-doubt-once-a-stated-type-passes", () => {
   const doubts = openDoubts(loadStages(new URL("../..", import.meta.url).pathname), ledger, repo.dir);
 
   assert.deepEqual(doubts, [], "no later gate asks the classifier's doubt on a type the plan stated");
+});
+
+// ---------- a stated type ran no classification review ----------
+
+// Live, 2026-12-17: single tasks run one after another with no plan, each starting "Type: new_feature". Intake ran no
+// classifier and no lens on the stated type; the report pb wrote then (and a report a pb from before this fix left on a
+// resumed run) named the classification review uncovered, and G:type asked "One review did not get done" on every task.
+test("gate-type-passes-a-stated-type-whose-classification-review-never-ran-with-or-without-a-plan", () => {
+  for (const [plan, by] of [[{ path: "", title: "" }, "task"], [{ path: "docs/plans/p.md", title: "Plan" }, "plan"]]) {
+    const repo = repoAtTypeGate({ task: "Type: config_change\n\nMove the build cache.", plan });
+    writeFileSync(join(repo.dir, ".pairingbuddy", "run", "task", "report.json"), JSON.stringify({ stage: "intake", attempt: 1, survivors: [], refuted: [], unrefuted: [], uncovered: ["classification"], gaps: [] }));
+
+    const out = evalNeedsHuman(repo);
+
+    assert.deepEqual(out, { ok: true, result: "auto-pass", gate: G_TYPE, source: "auto", stated: "config_change", statedBy: by }, `no plan: ${plan.path === ""}`);
+    assert.deepEqual(readLedger(join(repo.dir, ".pairingbuddy", "run", "task", "ledger.json")).gates[G_TYPE], { source: "auto", stated: "config_change", statedBy: by }, "the stated type is the gate's evidence");
+  }
+});
+
+test("gate-type-still-asks-when-the-classification-pb-made-itself-went-unreviewed", () => {
+  const repo = repoAtTypeGate({ confidence: "certain", task: "Move the build cache." });
+  writeFileSync(join(repo.dir, ".pairingbuddy", "run", "task", "report.json"), JSON.stringify({ stage: "intake", attempt: 1, survivors: [], refuted: [], unrefuted: [], uncovered: ["classification"], gaps: [] }));
+
+  const out = evalNeedsHuman(repo);
+
+  assert.equal(out.result, "needs-human");
+  assert.match(out.reason, /a lens is uncovered: classification/);
 });

@@ -12,9 +12,18 @@
 
 ## What is a Tracer Bullet?
 
-A tracer bullet is a thin end-to-end slice that delivers working functionality through all layers of the system. The metaphor comes from military practice: soldiers fire visible tracer rounds to confirm their aim before committing to a full burst. In software, each tracer bullet proves a path through the system works before building more on top of it.
+A tracer bullet is a thin slice that runs end to end through every layer the finished feature needs, and ends in something the human can run, see or use: a command, a page, a job, an API call, plus how they will check it. It is never a code change, a refactor, a migration on its own, or a layer. The metaphor comes from military practice: soldiers fire visible tracer rounds to confirm their aim before committing to a full burst. In software, each tracer bullet proves a path through the system works before building more on top of it.
 
 The key insight: **each tracer bullet is a complete, working feature** — not a prototype, not a stub, not a scaffold. It's thin, but it's real.
+
+### Demo and Entry Point
+
+Every slice states two things in the human's terms:
+
+- **Demo:** what the human can do at its end that they could not before. "Run the export against my local database and open the full report file", not "report writer module done".
+- **Entry point:** how it is run. `report-export --out nightly.csv`, the nightly job in staging, `GET /reports/nightly`, the reports page. Never only the test suite.
+
+The proposal shown to the human leads with these, slice by slice. The code each slice takes comes after, as its tasks.
 
 ## Core Principles
 
@@ -60,9 +69,13 @@ TB1 should be the absolute simplest end-to-end path:
 - Hardcoded or minimal configuration
 - The most common use case
 
+### Follow the Human's Order
+
+When the human's goal names stages, the slices follow them in that order. "First a command I run locally, then the same thing on a schedule in staging, then send the file automatically" is three slices, in that order, each a widening of the same path. If the order is unclear, brainstorming confirms it before decomposition starts.
+
 ### Add One Dimension Per TB
 
-Each subsequent TB adds exactly one new dimension:
+Each subsequent TB widens or hardens the same path by exactly one new dimension:
 
 | TB | What it adds |
 |----|-------------|
@@ -111,6 +124,32 @@ If something can be done manually first (e.g., data migration, configuration), d
 
 ## Anti-Patterns
 
+### Slicing by Code Change or by Layer
+
+**Wrong:** A nightly report export, sliced by what changes in the code:
+
+| TB | Name |
+|----|------|
+| TB1 | Writer outputs a file, totals left empty |
+| TB2 | Logger cleanup |
+| TB3 | Totals + migration |
+| TB4 | Currency rounding |
+| TB5 | Spike |
+
+None of these says what the human can run. "Logger cleanup" and "migration" are diffs; "Spike" is a question. The human cannot tell what each slice does, and nothing works end to end until the last one.
+
+**Right:** The same export, sliced by what the human can do, in the order their goal implies:
+
+| TB | Demo | Entry point |
+|----|------|-------------|
+| TB1 | Run the export against my local database and open the full report file | `report-export --out nightly.csv` |
+| TB2 | See last night's file in the shared staging folder, written by the scheduled job, which retries, catches up a missed run and alerts on failure | the nightly export job in staging |
+| TB3 | The stored file reaches its recipients without anyone sending it | the job's delivery step, checked in the recipients' inbox |
+
+The migration and the logger cleanup are tasks inside TB1, whose path needs them. The spike is a task inside the slice whose path needs its answer.
+
+A cross-cutting fix is a slice of its own only when it is independently shippable value the human can run.
+
 ### Horizontal Slicing
 
 **Wrong:** Build all models first, then all controllers, then all views.
@@ -141,11 +180,11 @@ Early TBs exist to prove the path works. Polish comes later. If your assumptions
 
 Every TB must have a verification task that proves it works end-to-end.
 
-**Right:** Every TB ends with a concrete verification that demonstrates working functionality.
+**Right:** Every TB ends with a concrete verification that demonstrates working functionality: the human runs its entry point on the real path.
 
 ## Inline Spikes
 
-When a TB depends on a technical unknown, insert a spike task before the implementation:
+When a TB depends on a technical unknown, insert a spike task before the implementation, inside that TB. A spike is never a slice of its own:
 
 1. **Identify the unknown:** "Can library X handle our throughput requirements?"
 2. **Insert spike task:** A focused exploration that answers the question

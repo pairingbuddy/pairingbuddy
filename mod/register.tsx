@@ -3,9 +3,10 @@ import { fromPolled, spawnOf, startedAtOf, type Call, type Published, type Spawn
 import { recordPublished } from './published'
 import { newPollerState, startPoller, type PollerState } from './poll'
 import { Band } from './band'
+import { MOD_COMMANDS } from './commands'
 import { Pane } from './pane'
 import { openReport, reportLine } from './report'
-import { openPlan, planLine } from './plan-page'
+import { openTaskPage, showPlan, taskLine } from './task-page'
 import { runQuestions } from './pb-questions'
 import { PANE_ID, type PbToggle, paneShown, togglePane } from './pane-open'
 import { buildEndedView, buildView, type Tags, type View } from './view'
@@ -31,10 +32,7 @@ const noteAtom = atom({ plugin: 'pairingbuddy', key: 'pane-note' }, null)
 const publishedAtom = atom({ plugin: 'pairingbuddy', key: 'published' }, null)
 
 async function startWatching($: EngineInterface, poller: PollerState, options: PluginOptions) {
-  await $.command.register({ name: 'pb', description: 'Open or close the Pairing Buddy pane', immediate: true })
-  await $.command.register({ name: 'pb-report', description: 'Write the Pairing Buddy run report and open it', immediate: true })
-  await $.command.register({ name: 'pb-plan', description: 'Write the whole Pairing Buddy plan as a page and open it', immediate: true })
-  await $.command.register({ name: 'pb-questions', description: 'See or answer the questions Pairing Buddy set aside for you', immediate: true })
+  for (const { name, description } of MOD_COMMANDS) await $.command.register({ name, description, immediate: true })
   await startPoller($, poller, options)
 }
 
@@ -136,7 +134,8 @@ export const register: Register = (on, options) => {
   on('command.run', ($, e, next) => {
     if (e.command === 'pb') return togglePane($, pbToggle).then(done => ({ text: `Pairing Buddy pane ${done}` }))
     if (e.command === 'pb-report') return openReport($, spawns, calls).then(outcome => ({ text: reportLine(outcome) }))
-    if (e.command === 'pb-plan') return Promise.all([viewNow($, spawns, calls), $.clock.now()]).then(([{ view, planPath }, now]) => openPlan($, view, planPath, now)).then(outcome => ({ text: planLine(outcome) }))
+    if (e.command === 'pb-plan') return Promise.all([viewNow($, spawns, calls), $.clock.now()]).then(([{ view, planPath }, now]) => showPlan($, spawns, view, planPath, now)).then(text => ({ text }))
+    if (e.command === 'pb-task') return $.clock.now().then(now => openTaskPage($, spawns, now)).then(outcome => ({ text: taskLine(outcome) }))
     if (e.command === 'pb-questions') return runQuestions($, e.args).then(text => ({ text }))
     return next(e)
   })

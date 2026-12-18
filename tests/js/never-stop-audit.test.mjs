@@ -433,6 +433,23 @@ test("pb unit park marks a unit set aside for pb's own failure, and taking it up
   assert.match(ledger.task, /earlier attempt/i);
 });
 
+// Live, 2026-12-17: unit 008's Mend stopped the same way on each try, and each time pb parked it, status at once offered
+// pb unit switch 008 again. The cause it was taken up for is recorded on it: parked again for that cause, it waits.
+test("a unit taken up again for its own failure and parked again for the same kind of failure is not offered again", () => {
+  const repo = makeRepo({ stop: { reason: "step-failed: a step failed past its retries", seq: 1, code: "step-failed" }, stopsCleared: { "code-tdd": 3 } });
+  const first = pb(repo, "unit", "park").json().parked;
+  assert.equal(pb(repo, "unit", "switch", first).code, 0);
+
+  writeLedger(repo.ledgerPath, { ...readLedger(repo.ledgerPath), stop: { reason: "step-failed: the same step failed in other words", seq: 9, code: "step-failed" }, stopsCleared: { "code-tdd": 3 } });
+  const again = pb(repo, "unit", "park");
+  assert.equal(again.code, 0, again.stderr);
+  const entry = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "parked", again.json().parked, "parked.json"), "utf8"));
+  assert.equal(entry.offered.length, 1, JSON.stringify(entry));
+  assert.match(entry.offered[0], /^failure:.*step-failed/);
+
+  assert.doesNotMatch(status(repo).action, /unit switch/, "no offer again for the same cause");
+});
+
 // ---------- 1. a turn that ends outside the Stop hook (usage limit, API error) ----------
 
 test("a turn that ends on an API error is recorded for the supervisor, with when a usage limit resets", () => {

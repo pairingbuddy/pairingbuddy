@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { blockOf, runScript } from "./harness.mjs";
+import { blockOf, runScript, keyInPrompt } from "./harness.mjs";
 import { withStageMaxAgents } from "./stage-cap-fixture.mjs";
 import { lensSlug } from "../../shared-node/keys.mjs";
 import { readLabel } from "../../shared-node/labels.mjs";
@@ -30,7 +30,6 @@ const RUNNER_KEY = "code-scenarios.runner.-.r2.a2";
 const ARGS = { attempt: 2, pluginRoot: PLUGIN_ROOT, task: { description: "fix the crash" } };
 
 const contractOf = (url) => JSON.parse(readFileSync(url, "utf8"));
-const unpinned = ({ properties: { pb_key: { enum: pinned, ...pbKey }, ...properties }, ...schema }) => ({ ...schema, properties: { pb_key: pbKey, ...properties } });
 
 // What the runner relays for `pb snapshot`: the corpus paths as the CLI prints them.
 const CORPUS = ["CLAUDE.md", "docs/guide.md"];
@@ -93,9 +92,9 @@ test("code-scenarios-labels-and-keys", async () => {
 test("code-scenarios-a-redo-attempt-carries-its-attempt-in-both-keys", async () => {
   const { calls } = await runStage({ ...ARGS, attempt: 3 });
 
-  assert.deepEqual(calls[0].opts.schema.properties.pb_key.enum, [`code-scenarios.${AGENT}.-.r1.a3`]);
-  assert.deepEqual(calls[1].opts.schema.properties.pb_key.enum, ["code-scenarios.runner.-.r1.a3"]);
-  assert.deepEqual(calls[3].opts.schema.properties.pb_key.enum, ["code-scenarios.runner.-.r2.a3"]);
+  assert.equal(keyInPrompt(calls[0].prompt), `code-scenarios.${AGENT}.-.r1.a3`);
+  assert.equal(keyInPrompt(calls[1].prompt), "code-scenarios.runner.-.r1.a3");
+  assert.equal(keyInPrompt(calls[3].prompt), "code-scenarios.runner.-.r2.a3");
 });
 
 for (const [name, index, contract, pinnedKey] of [
@@ -103,13 +102,13 @@ for (const [name, index, contract, pinnedKey] of [
   ["snapshot runner", 1, RUNNER_CONTRACT, SNAPSHOT_KEY],
   ["runner", 3, RUNNER_CONTRACT, RUNNER_KEY],
 ]) {
-  test(`code-scenarios-${name}-schema-is-the-contract-with-the-key-pinned`, async () => {
+  test(`code-scenarios-${name}-schema-is-the-contract-with-the-key-in-the-prompt`, async () => {
     const { calls } = await runStage();
 
     const { schema } = calls[index].opts;
-    assert.deepEqual(schema.properties.pb_key.enum, [pinnedKey]);
+    assert.equal(keyInPrompt(calls[index].prompt), pinnedKey);
     assert.equal(schema.additionalProperties, false, "extra fields are refused at runtime");
-    assert.deepEqual(unpinned(schema), contractOf(contract));
+    assert.deepEqual(schema, contractOf(contract));
   });
 }
 
@@ -264,8 +263,8 @@ function reportAfterStage(lensReturn, refuterReturn = () => ({ finding_id: `${le
     return value;
   };
   return runStage(ARGS, agent).then(({ calls }) => {
-    for (const { opts } of calls) {
-      const pbKey = opts.schema?.properties?.pb_key?.enum?.[0];
+    for (const { prompt, opts } of calls) {
+      const pbKey = keyInPrompt(prompt);
       if (pbKey === undefined || returned.get(opts) === null) continue;
       const payload = { session_id: "s", cwd: dir, hook_event_name: "PostToolUse", tool_name: "StructuredOutput", agent_type: opts.agentType, tool_input: { ...returned.get(opts), pb_key: pbKey }, tool_response: "ok" };
       spawnSync(process.execPath, [join(PLUGIN_DIR, "hooks", "tap.mjs")], { cwd: dir, input: JSON.stringify(payload), env: { ...process.env, CLAUDE_PLUGIN_ROOT: PLUGIN_DIR }, encoding: "utf8" });

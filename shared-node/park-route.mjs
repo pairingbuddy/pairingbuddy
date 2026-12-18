@@ -5,6 +5,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { planFileOf } from "./plan-store.mjs";
 import { readGitConfig } from "./gitconf.mjs";
 import { capHolds, capOf, capReason, capWaitWords, unfinishedCount } from "./unfinished-cap.mjs";
 
@@ -13,6 +14,7 @@ import { isPublishRun } from "./ledger.mjs";
 import { parkingStep } from "./parking.mjs";
 import { entryFacts, parkedAnswerBlock, parkedEntries } from "./parked.mjs";
 import { parkedPaths } from "./parked-paths.mjs";
+import { ROUTES } from "./parked-view.mjs";
 import { parsePlan, planStep, stepPastHuman } from "./plan.mjs";
 import { dependencyChainOf } from "./stack.mjs";
 import { isStageActive } from "./stages.mjs";
@@ -20,6 +22,7 @@ import { unitPlanTasks } from "./next-unit.mjs";
 import { CONFLICT_TASKS, baseTakeInMoves, conflictsPastTasks, suiteMendsSpent, tasksForConflicts } from "./unit-end.mjs";
 import { SUITE_MENDS } from "./auto-route.mjs";
 import { pbCommand } from "./verbs.mjs";
+import { unitGitCwd } from "./unit-git-cwd.mjs";
 
 const jsonOr = (path, fallback) => {
   try {
@@ -36,7 +39,7 @@ const inRepo = (path) => typeof path === "string" && path !== "" && !path.starts
 function planRead(root, plan) {
   if (!inRepo(plan)) return { units: null, problems: [] };
   try {
-    const { units, problems } = parsePlan(readFileSync(join(root, plan), "utf8"));
+    const { units, problems } = parsePlan(readFileSync(planFileOf(root, plan), "utf8"));
     return problems.length > 0 ? { units: null, problems } : { units, problems: [] };
   } catch (e) {
     return { units: null, problems: [`it does not read: ${e.message}`] };
@@ -48,7 +51,7 @@ function greenAtLastTask(root, unitFile, ledger) {
   const last = unitFile.tasks?.at(-1)?.headSha;
   if (typeof last !== "string" || (ledger !== null && (ledger.commits ?? []).length > 0)) return false;
   try {
-    return execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() === last;
+    return execFileSync("git", ["rev-parse", "HEAD"], { cwd: unitGitCwd(root), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() === last;
   } catch {
     return false;
   }
@@ -56,7 +59,7 @@ function greenAtLastTask(root, unitFile, ledger) {
 
 const cleanTree = (root) => {
   try {
-    return execFileSync("git", ["status", "--porcelain"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() === "";
+    return execFileSync("git", ["status", "--porcelain"], { cwd: unitGitCwd(root), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() === "";
   } catch {
     return false;
   }
@@ -173,7 +176,8 @@ function stepAction(root, ledger, step, { active, entries, planNext, plan, planP
   if (step.do === "switch") {
     if (!cleanTree(root)) return null;
     const entry = entries.find(({ id }) => id === step.id);
-    const why = entry.rebuilt ? "pb itself changed since it stopped, so pb takes it up once more on the new build before asking the human" : entry.retryLater ?"pb set it aside for its own failure and tries it once more, with a note on what went wrong, now that no other work is left" : entry.approved ? "the human answered its G:publish" : entry.needsWork ? "it needs work: an answer to act on, a task added to it, or the unit it stacks on moved" : entry.kind === "aside" ? "it was set aside for another unit" : "the human answered what it waited on";
+    // The route it is on, by its one name (parked-view.mjs ROUTES), so status never guesses why a unit can go on.
+    const why = ROUTES[entry.route] ?? "the human answered what it waited on";
     return { holds: false, action: `Parked unit "${entry.unit}" can go on now: ${why}. Run ${pbCommand(`unit switch ${step.id}`)}: it sets the open unit aside, if one is open, and brings "${entry.unit}" back with its branch checked out; ${goOn}` };
   }
   if (step.do === "plan-next") {

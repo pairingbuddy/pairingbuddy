@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { MAX_TRIES } from "../../shared-node/limits.mjs";
-import { blockOf, runScript } from "./harness.mjs";
+import { blockOf, runScript, keyInPrompt } from "./harness.mjs";
 
 // Control-flow tests for the built code-refactor-apply stage. The agents are recording stand-ins, and a runner stand-in
 // answers by the command in its prompt, the way the runner relays the CLI. The bundle path is resolved lazily inside each
@@ -25,7 +25,7 @@ const STEPS = [
 
 // What pb prints when the stage finishes.
 const STAGE_FINISH_REPLY = JSON.stringify({ ok: true, finished: true, stage: "code-refactor-apply", attempt: 1 });
-const pbKeyOf = (opts) => opts.schema.properties.pb_key.enum[0];
+const pbKeyOf = (prompt) => keyInPrompt(prompt);
 // Every runner command must go through the plugin's pb CLI; the prefix is asserted, then stripped.
 const commandsOf = (prompt) =>
   blockOf(prompt, "commands")
@@ -35,12 +35,12 @@ const commandsOf = (prompt) =>
       return line.slice(PB.length + 1);
     });
 const stepsOf = (calls) =>
-  calls.map(({ prompt, opts }) => (opts.agentType === RUNNER ? `runner [${commandsOf(prompt).join(" && ")}]` : `${opts.agentType} ${pbKeyOf(opts)}`));
+  calls.map(({ prompt, opts }) => (opts.agentType === RUNNER ? `runner [${commandsOf(prompt).join(" && ")}]` : `${opts.agentType} ${pbKeyOf(prompt)}`));
 
 // Everything goes well unless a responder says otherwise. A responder returns undefined to leave the default in place.
 function standIn({ steps = STEPS, runner = () => undefined, worker = () => undefined } = {}) {
   return async (prompt, opts) => {
-    const pb_key = pbKeyOf(opts);
+    const pb_key = pbKeyOf(prompt);
     if (opts.agentType === RUNNER) {
       const commands = commandsOf(prompt);
       const override = runner(commands, pb_key);
@@ -77,7 +77,7 @@ test("apply-runs-state-then-each-step-then-finish", async () => {
   assert.equal(result.stopReason, null, "the stage did not stop");
   assert.deepEqual(result.steps, ["step1", "step2"], "the stage reports both steps");
   assert.equal(result.spawned, calls.length, "every spawn counts, runners included");
-  assert.equal(result.runner.pbKey, pbKeyOf(calls[5].opts), "the returned runner is the stage finish relay");
+  assert.equal(result.runner.pbKey, pbKeyOf(calls[5].prompt), "the returned runner is the stage finish relay");
   assert.equal(result.runner.result.cli_output, STAGE_FINISH_REPLY, "the returned runner carries the stage finish reply");
 });
 
@@ -88,9 +88,7 @@ test("apply-step-prompt-carries-key-issue-paths-and-task", async () => {
   const { calls } = await runStage();
 
   [calls[1], calls[3]].forEach(({ prompt, opts }, i) => {
-    assert.deepEqual(opts.schema.properties.pb_key.enum, [keys[i]], `step${i + 1}: the schema pins its own key`);
-    assert.ok(prompt.includes(`Return pb_key exactly as: ${keys[i]}`), `step${i + 1}: the prompt names its key`);
-    assert.deepEqual(JSON.parse(blockOf(prompt, "step")), issues[i], `step${i + 1}: the step block holds its own issue as JSON data`);
+    assert.equal(keyInPrompt(prompt), keys[i], `step${i + 1}: the prompt names its own key`);    assert.deepEqual(JSON.parse(blockOf(prompt, "step")), issues[i], `step${i + 1}: the step block holds its own issue as JSON data`);
     assert.deepEqual(
       JSON.parse(blockOf(prompt, "paths")),
       { test_config: ".pairingbuddy/test-config.json", human_guidance: ".pairingbuddy/human-guidance.json" },
@@ -125,7 +123,7 @@ test("apply-retries-refused-checkpoint-with-refusal-text", async () => {
   ]);
   assert.match(blockOf(calls[3].prompt, "previous_refusal"), /the tests failed, so nothing was committed: exit codes 1/);
   assert.doesNotMatch(calls[1].prompt, /previous_refusal/, "the first spawn carries no refusal");
-  const runnerKeys = calls.filter(({ opts }) => opts.agentType === RUNNER).map(({ opts }) => pbKeyOf(opts));
+  const runnerKeys = calls.filter(({ opts }) => opts.agentType === RUNNER).map(({ prompt }) => pbKeyOf(prompt));
   assert.equal(new Set(runnerKeys).size, runnerKeys.length, "no two runner calls share a key");
   assert.equal(result.stopReason, null, "the stage moved on and finished");
   assert.deepEqual(result.steps, ["step1", "step2"]);
@@ -220,7 +218,7 @@ test("apply-reruns-a-lost-checkpoint-runner-with-the-same-commands-at-the-next-r
 
   const checkpointRuns = calls.filter(({ opts, prompt }) => opts.agentType === RUNNER && commandsOf(prompt).join(" && ") === command);
   assert.equal(checkpointRuns.length, 2, "the lost checkpoint runner is run again");
-  assert.notEqual(pbKeyOf(checkpointRuns[0].opts), pbKeyOf(checkpointRuns[1].opts), "the second run is at the next runner round");
+  assert.notEqual(pbKeyOf(checkpointRuns[0].prompt), pbKeyOf(checkpointRuns[1].prompt), "the second run is at the next runner round");
   assert.equal(calls.filter(({ opts }) => opts.agentType === "pairingbuddy:refactor-code").length, 1, "the step agent is not spawned again");
   assert.equal(result.stopReason, null, "the stage carries on");
 });

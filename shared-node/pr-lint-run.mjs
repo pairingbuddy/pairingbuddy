@@ -13,6 +13,7 @@ import { lintDraft } from "./pr-lint.mjs";
 import { labelFailures, parseRepoLabels } from "./pr-labels.mjs";
 import { returnsAt } from "./stage-run.mjs";
 import { standingOrder } from "./standing-scenarios.mjs";
+import { unitGitCwd } from "./unit-git-cwd.mjs";
 
 export class PrLintRunRefused extends Error {}
 
@@ -71,7 +72,7 @@ export function readDraftArtifact(root, stage) {
 function diffLinesSince(root, baseSha) {
   let out;
   try {
-    out = execFileSync("git", ["diff", "--numstat", `${baseSha}...HEAD`], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: OUTPUT_MAX_BUFFER }).trim();
+    out = execFileSync("git", ["diff", "--numstat", `${baseSha}...HEAD`], { cwd: unitGitCwd(root), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: OUTPUT_MAX_BUFFER }).trim();
   } catch (e) {
     throw new PrLintRunRefused(`git diff --numstat ${baseSha}...HEAD failed: ${String(e.stderr ?? "").trim() || e.message}`);
   }

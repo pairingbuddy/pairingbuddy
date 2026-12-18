@@ -16,10 +16,10 @@ Reference material for breaking tracer bullets into sequenced, self-contained ta
 
 ### Task Ordering for TDD
 
-1. First task in a TB sets up the basic structure/interface
-2. Subsequent tasks add behavior one test case at a time
-3. Each task builds naturally on the previous
-4. Verification task is always last in the TB
+1. Tasks follow the slice's behaviour, never one task per layer (a models task, then an API task, then a UI task): the first task makes the thinnest version of the slice's path run from its entry point
+2. Subsequent tasks add one behaviour along that path at a time, one test case at a time
+3. Each task builds naturally on the previous; a cross-cutting fix the path needs (logging, a migration) is a task here, where the path needs it
+4. Verification task is always last in the TB: it runs the slice's entry point on the real path and checks the slice's demo, never only the test suite
 
 ### Rich Task Description Format
 
@@ -27,7 +27,7 @@ Each task must be self-contained — copyable to `/code` as-is:
 
 - **Goal:** One sentence, what this task delivers
 - **What to build:** Specific implementation details
-- **Acceptance criteria:** Testable conditions that define done
+- **Acceptance criteria:** Testable conditions that define done. pb checks each line before it ticks the task, so write a file condition so code can check it: "No `.py` file remains", "`path` is removed", "Nothing imports `name`"
 - **Architecture docs:** Links to relevant docs for context
 - **Files likely involved:** Guidance, not prescription
 - **Type:** The task type, on its own line
@@ -42,7 +42,11 @@ At run time the stated type is the task's type, so the run never stops to ask it
 ```markdown
 ### TB1: Name — Goal
 
-**Verification:** How to verify this TB works end-to-end.
+**Demo:** What the human can run, see or use at the end of this TB.
+
+**Entry point:** How it is run: the command, page, job or API call.
+
+**Verification:** How the human checks this TB works end-to-end, by running its entry point.
 
 - [ ] **Task 1: Title**
 
@@ -75,7 +79,7 @@ Give it a stop line and Steps and Done when, like any other task.
 | One `/code` session per task | Keeps commits atomic |
 | ~5-7 test cases max | More means the task should split |
 | Spike tasks are standalone | One question, one answer |
-| Verification tasks are first-class | Not an afterthought |
+| Verification tasks are first-class | Not an afterthought: each runs the slice's entry point |
 
 ### Dependency Patterns
 

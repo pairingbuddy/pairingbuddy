@@ -11,6 +11,7 @@ import { basename, isAbsolute, join, relative } from "node:path";
 import { isOutside } from "./checkpoint.mjs";
 import { RUN_TOKEN_ENV, runTokenEnv, stopTree } from "./process-tree.mjs";
 import { matchesGlob } from "./glob-match.mjs";
+import { relatedTestFiles } from "./related-tests.mjs";
 import { runsAgain, settleFlaky } from "./flaky.mjs";
 import { returnFileKey } from "./stages.mjs";
 import { applyRenames } from "./test-renames.mjs";
@@ -269,6 +270,71 @@ function runnerFilePlans(runner, own, filePattern, root) {
   return [planFor(runner, own)];
 }
 
+// ---------- what a step inside the build runs ----------
+
+// The project's related_tests: [{ source: glob, tests: [glob] }], each test glob able to name {stem} and {dir}.
+function relatedOf({ related_tests: related }) {
+  if (related === undefined) return [];
+  const usable = Array.isArray(related) && related.every((entry) => entry !== null && typeof entry === "object" && typeof entry.source === "string" && entry.source !== "" && Array.isArray(entry.tests) && entry.tests.length > 0 && entry.tests.every((glob) => typeof glob === "string" && glob !== ""));
+  if (!usable) throw new TestRunRefused('test-config.json needs related_tests to be a list of { "source": a glob, "tests": a list of globs that may name {stem} and {dir} }');
+  return related;
+}
+
+function lintChangedOf({ lint_changed_commands: commands }) {
+  if (commands === undefined) return null;
+  const words = Array.isArray(commands) ? commands.map((command) => (typeof command === "string" ? tokenize(command) : [])) : [];
+  if (words.length === 0 || words.some((argv) => argv.length === 0)) throw new TestRunRefused("test-config.json needs lint_changed_commands to be a list of commands, each a non-empty string, to which pb adds the files a step changed");
+  return words;
+}
+
+// The runner whose tests a file is: the first that takes it.
+function runnerOfFile(runners, path) {
+  return runners.find(({ runner, filePattern }) => runnerTakes(runner, filePattern, path))?.runner ?? null;
+}
+
+// The plans that run a runner's reached files. go takes packages; a runner that takes no files (files_form suite) runs
+// whole, on its fast tier; one whose bare words are a file and a name runs each file on its own.
+function narrowRunnerPlans(runner, files, filePattern, root, notes) {
+  if (isGoRunner(runner)) return [planFor(runner, [...new Set(files.map((file) => `./${file.includes("/") ? file.slice(0, file.lastIndexOf("/")) : "."}`))])];
+  if (runner.filesForm === "suite") {
+    notes.push(`runner ${runner.id} takes no test files (files_form suite), so it ran whole, on its fast tier`);
+    return [planFor(runner, suitePaths(runner, filePattern, root))];
+  }
+  if (runner.filesForm === "file" || runner.filesForm === "pair") return files.map((file) => planFor(runner, [file]));
+  return [planFor(runner, files)];
+}
+
+// What a step inside the build runs before its commit (a fix, a docs update, a refactoring step): the test files the task
+// touched and those the step's change reaches (shared-node/related-tests.mjs), each by its runner in a form it takes, with
+// no runner's full_env; and lint_changed_commands on the files the step changed. Never the whole suite, never the slow
+// tier: the full suite runs at the task's end. When the step changed code pb finds no test for and nothing else is there
+// to run, pb cannot narrow: each runner's fast tier runs (the step tier), and the record says why.
+// changed: the files the step changed; touched: the files the task's commits changed; repoFiles: the files there now;
+// root: where they are, for a runner that runs whole. Returns { plans, narrow: { files, unmapped, notes, fallback? } }.
+export function narrowPlans(config, { changed, touched, repoFiles, root }) {
+  checkedRunner(config, config?.default_runner);
+  const runners = Object.keys(config.runners).map((id) => ({ runner: checkedRunner(config, id), filePattern: config.runners[id].file_pattern }));
+  const related = relatedOf(config);
+  const lintChanged = lintChangedOf(config);
+  const isTest = (path) => runnerOfFile(runners, path) !== null;
+  const { files, unmapped } = relatedTestFiles({ changed, touched, repoFiles, isTest, related });
+  const notes = [];
+  const present = new Set(repoFiles);
+  const lintFiles = [...new Set(changed)].filter((path) => present.has(path));
+  const lint = lintChanged === null || lintFiles.length === 0 ? [] : lintChanged.map((argv) => ({ runner: LINT_RUNNER, argv: [...argv, ...lintFiles], failureCodes: DEFAULT_FAILURE_EXIT_CODES, timeoutMs: DEFAULT_TIMEOUT_SECONDS * 1000 }));
+  if (lintChanged === null && config.lint_commands !== undefined) notes.push("lint runs with the full suite at the task's end: set lint_changed_commands in test-config.json to check the files each step changes");
+  if (unmapped.length > 0) notes.push(`pb found no test file for ${unmapped.join(", ")} by its name or related_tests`);
+  if (files.length === 0 && unmapped.length > 0) {
+    const fallback = `pb could not narrow: no test file for ${unmapped.join(", ")} by its name or related_tests, and the task touched no test file, so each runner ran whole on its fast tier (no full_env)`;
+    return { plans: [...fullSuitePlans(config, root, "step").filter(({ runner }) => runner !== LINT_RUNNER || lintChanged === null), ...lint], narrow: { files, unmapped, notes, fallback } };
+  }
+  const plans = runners.flatMap(({ runner, filePattern }) => {
+    const own = files.filter((file) => runnerOfFile(runners, file) === runner);
+    return own.length === 0 ? [] : narrowRunnerPlans(runner, own, filePattern, root, notes);
+  });
+  return { plans: [...plans, ...lint], narrow: { files, unmapped, notes } };
+}
+
 // The run of one test's own file, by the test's runner in a form it takes: what pb asks when a run of the test alone
 // cannot be read (it failed naming no test). Its runner's whole run when the runner takes no file.
 export function ownFilePlan(config, { runner_id: id, test_file: file }, root) {
@@ -306,6 +372,17 @@ function lintPlans({ lint_commands: commands }) {
   const words = Array.isArray(commands) ? commands.map((command) => (typeof command === "string" ? tokenize(command) : [])) : [];
   if (words.length === 0 || words.some((argv) => argv.length === 0)) throw new TestRunRefused("test-config.json needs lint_commands to be a list of commands, each a non-empty string");
   return words.map((argv) => ({ runner: LINT_RUNNER, argv, failureCodes: DEFAULT_FAILURE_EXIT_CODES, timeoutMs: DEFAULT_TIMEOUT_SECONDS * 1000 }));
+}
+
+// The project's acceptance checks (acceptance_commands): mechanical final checks, such as rendered output compared with a
+// reference, that pb runs as the build's outer acceptance check at its start and its end (shared-node/edge-behaviour.mjs).
+// Each keeps its command, so its run is told by it. No shell.
+const ACCEPTANCE_RUNNER = "acceptance";
+export function acceptancePlans({ acceptance_commands: commands }) {
+  if (commands === undefined) return [];
+  const words = Array.isArray(commands) ? commands.map((command) => (typeof command === "string" ? tokenize(command) : [])) : [];
+  if (words.length === 0 || words.some((argv) => argv.length === 0)) throw new TestRunRefused("test-config.json needs acceptance_commands to be a list of commands, each a non-empty string");
+  return words.map((argv, i) => ({ runner: ACCEPTANCE_RUNNER, command: commands[i], argv, failureCodes: DEFAULT_FAILURE_EXIT_CODES, timeoutMs: DEFAULT_TIMEOUT_SECONDS * 1000 }));
 }
 
 // ---------- the tests artifact ----------
@@ -423,6 +500,40 @@ export function testPlan(config, row) {
   return planFor(runner, selectorWords(runner, row));
 }
 
+// ---------- the closed tests as one batch ----------
+
+const isFlag = (word) => word.startsWith("-");
+const unique = (words) => [...new Set(words)];
+
+// The words that select every row in one run, or null when the runner cannot be trusted to run them all that way. Only
+// a runner that takes a list (files_form) can: when every word of its selector stands alone (pytest's file::name), the
+// rows' words follow each other; node --test reads its options only before its files, so each name pattern goes first
+// and each file once. A flag that takes the next word (-k name) may keep only its last value, so it runs test by test.
+function batchWords(runner, rows) {
+  if (runner.template === null || runner.filesForm !== "list" || rows.length < 2) return null;
+  const words = rows.flatMap((row) => selectorWords(runner, row));
+  if (!words.some(isFlag)) return unique(words);
+  if (!takesFiles(runner) || !words.filter(isFlag).every((word) => word.includes("="))) return null;
+  return [...unique(words.filter(isFlag)), ...unique(words.filter((word) => !isFlag(word)))];
+}
+
+// The closed tests' runs, one group per runner in the order its first row came: { rows, plans, batch }. plans holds each
+// row's own run, as RED and GREEN run it; batch, when the runner takes a list, runs them all in one process, and the rows'
+// own runs are only the fallback that names which test failed.
+export function closedCheckGroups(config, rows) {
+  return [...runnerRows(rows)].map(([id, own]) => {
+    const runner = checkedRunner(config, id);
+    const words = batchWords(runner, own);
+    return { rows: own, plans: own.map((row) => testPlan(config, row)), batch: words === null ? null : planFor(runner, words) };
+  });
+}
+
+// Whether a batch run speaks for every row it selected: it started, passed within its limit, and ran each test (node
+// --test passes a pattern that matched nothing; a runner can pass saying it ran no test). Anything else runs the rows one
+// by one, so a failure is named by its test and a batch never passes a test it did not run.
+export const batchSpeaksForAll = (plan, run, rows) =>
+  typeof run.cannotRun !== "string" && run.exitCode === 0 && run.timedOut !== true && rows.every((row) => ranNoTest(plan, run, row) === null);
+
 // ---------- running ----------
 
 // Keeps only the end of the output, since that is where a test runner reports, and the memory this takes is bounded.
@@ -460,16 +571,29 @@ const normalFailure = (line) =>
 
 // pytest's "E" lines hold what a failing test printed: a suite wrapper's report of the runner it ran (node --test).
 const PYTEST_E_LINE = /^E\s+/;
+// pytest's heading over one failing test's report ("____ test_name ____"): the test whose "E" lines follow. The one whose
+// lines named inner failures is a wrapper (wrappers), which those inner tests stand for.
+const PYTEST_SECTION = /^_{3,} (.+?) _{3,}$/;
 
-function failureScanner() {
+export function failureScanner() {
   const found = new Set();
   const nested = new Set();
+  const wrappers = new Set();
+  let section = null;
   let partial = "";
   const take = (line) => {
     const clean = line.replace(ANSI, "").trim();
+    const heading = PYTEST_SECTION.exec(clean);
+    if (heading !== null) {
+      section = heading[1];
+      return;
+    }
     if (PYTEST_E_LINE.test(clean)) {
       const inner = clean.replace(PYTEST_E_LINE, "");
-      if (nested.size < MAX_FAILURE_LINES && FAILURE_LINE.test(inner) && !SUMMARY_LINE.test(inner)) nested.add(normalFailure(inner));
+      if (nested.size < MAX_FAILURE_LINES && FAILURE_LINE.test(inner) && !SUMMARY_LINE.test(inner)) {
+        nested.add(normalFailure(inner));
+        if (section !== null) wrappers.add(section);
+      }
       return;
     }
     if (found.size < MAX_FAILURE_LINES && FAILURE_LINE.test(clean) && !SUMMARY_LINE.test(clean)) found.add(normalFailure(clean));
@@ -486,6 +610,7 @@ function failureScanner() {
       return [...found];
     },
     nested: () => [...nested],
+    wrappers: () => [...wrappers],
   };
 }
 
@@ -543,7 +668,8 @@ export function runPlan({ runner, argv, timeoutMs: limit, env: planEnv, sharedLi
       child.stderr.destroy();
       const failures = exitCode === 0 && !timedOut ? [] : scanner.lines();
       const nested = failures.length === 0 ? [] : scanner.nested();
-      resolve({ runner, argv, exitCode, signal, timedOut, limitSeconds: (sharedLimitMs ?? limit) / 1000, ...(sharedRuns === undefined ? {} : { sharedRuns }), durationMs: Date.now() - started, excerpt: tail.text(), excerptTruncated: tail.truncated(), ...(failures.length > 0 ? { failures } : {}), ...(nested.length > 0 ? { nested } : {}) });
+      const wrappers = nested.length === 0 ? [] : scanner.wrappers();
+      resolve({ runner, argv, exitCode, signal, timedOut, limitSeconds: (sharedLimitMs ?? limit) / 1000, ...(sharedRuns === undefined ? {} : { sharedRuns }), durationMs: Date.now() - started, excerpt: tail.text(), excerptTruncated: tail.truncated(), ...(failures.length > 0 ? { failures } : {}), ...(nested.length > 0 ? { nested } : {}), ...(wrappers.length > 0 ? { wrappers } : {}) });
     };
     child.once("spawn", () => {
       stopForwarding = forwardSignals(child.pid, token);
@@ -654,7 +780,11 @@ export const limitOf = ({ limitSeconds, sharedRuns, notStarted }) => ({ ...(limi
 // tests it named failing and the tail of its output.
 export const failingRuns = (runs) => runs
   .filter((run) => run.exitCode !== 0 || run.timedOut)
-  .map((run) => ({ runner: run.runner, exitCode: run.exitCode ?? null, timedOut: run.timedOut === true, ...limitOf(run), durationMs: run.durationMs ?? null, failures: (run.failures ?? []).slice(0, FAILING_KEPT), excerpt: String(run.excerpt ?? "").slice(-FAILED_RUN_TAIL) }));
+  .map((run) => ({ runner: run.runner, exitCode: run.exitCode ?? null, timedOut: run.timedOut === true, ...limitOf(run), durationMs: run.durationMs ?? null, failures: (run.failures ?? []).slice(0, FAILING_KEPT), ...nestedOf(run), excerpt: String(run.excerpt ?? "").slice(-FAILED_RUN_TAIL) }));
+
+// A wrapping runner's inner failures and the tests they ran under (failureScanner), kept with a failing run's summary so
+// whoever is handed it names the inner tests by id, not only the wrapper.
+export const nestedOf = (run) => ({ ...((run?.nested ?? []).length > 0 ? { nested: run.nested.slice(0, FAILING_KEPT) } : {}), ...((run?.wrappers ?? []).length > 0 ? { wrappers: run.wrappers } : {}) });
 
 // pytest exits 5 when it collected no test: a selector or a path that names nothing, not a failing test.
 const PYTEST_NO_TESTS = 5;

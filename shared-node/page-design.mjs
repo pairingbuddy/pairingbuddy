@@ -70,10 +70,11 @@ export const MARKS = { done: "✓", failed: "✕", waiting: "▲", running: "●
 // A state as a pill: its mark and words, in the state's colour.
 export const pill = (state, words) => `<span class="pill is-${state}">${MARKS[state]} ${escape(words)}</span>`;
 
-// How far a list of work is: a bar filled to the share done, with the count beside it.
-export function progressBar(done, total, what) {
+// How far a list of work is: a bar filled to the share done, with the count beside it. label: the page's own count sentence,
+// said in place of "n of m <what> done" so the bar and the page never count twice in two wordings.
+export function progressBar(done, total, what, label) {
   const share = total > 0 ? Math.round((done / total) * 100) : 0;
-  const words = `${done} of ${total} ${what} done`;
+  const words = label ?? `${done} of ${total} ${what} done`;
   return `<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${done}" aria-label="${escape(words)}"><span class="track"><span class="fill" style="width:${share}%"></span></span><span>${escape(words)}</span></div>`;
 }
 
@@ -96,3 +97,8 @@ export function slider({ id, label, frames = [], chosen }) {
   const more = earlier > 0 ? `<p class="muted">${earlier} earlier not shown</p>\n` : "";
   return `<div class="slider" role="group" aria-label="${escape(label)}">${picks}\n${more}<nav>${dots}</nav>\n${view}\n</div>`;
 }
+
+// Expand all and Collapse all: hidden in the markup, shown by the page's own script, so a page whose script does not run
+// shows no button that does nothing; its folds still open by hand.
+export const CONTROLS = `<p class="controls" hidden><button type="button" data-open="true">Expand all</button> <button type="button" data-open="false">Collapse all</button></p>`;
+export const CONTROLS_SCRIPT = `<script>(() => { const c = document.querySelector(".controls"); c.removeAttribute("hidden"); c.addEventListener("click", (e) => { const open = e.target.dataset && e.target.dataset.open; if (open) document.querySelectorAll("details").forEach((d) => { d.open = open === "true"; }); }); })();</script>`;

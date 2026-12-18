@@ -42,13 +42,26 @@ function isRoleKey(text, role) {
   return typeof text === "string" && KEY_SHAPE.test(text) && parseKey(text).role === role;
 }
 
-function assertRoleAgentType(opts) {
-  const pbKey = opts.schema?.properties?.pb_key;
-  const keys = [...(pbKey?.enum ?? []), ...(pbKey?.const === undefined ? [] : [pbKey.const])];
+// The key a call must return, as its prompt names it.
+export const keyInPrompt = (prompt) => /^Return pb_key exactly as: (\S+)$/m.exec(prompt)?.[1];
+
+function assertRoleAgentType(prompt, opts) {
+  const key = keyInPrompt(prompt);
   for (const [role, agentType] of Object.entries(ROLE_AGENT_TYPES)) {
-    if (keys.some((key) => isRoleKey(key, role)) && opts.agentType !== agentType) {
+    if (isRoleKey(key, role) && opts.agentType !== agentType) {
       throw new Error(`A ${role} call must name agentType "${agentType}"`);
     }
+  }
+}
+
+// The schema becomes the agent's StructuredOutput tool, and tools open the request, ahead of the system prompt. A value
+// that changes per call there (the call's key, pinned by an enum or const) makes every agent's first request a full
+// cache write: the call's key rides in its prompt, which comes last. No pb_key enum or const, and no trace of the key.
+function assertCacheStableSchema(prompt, schema) {
+  const pbKey = schema?.properties?.pb_key;
+  const key = keyInPrompt(prompt);
+  if (pbKey?.enum !== undefined || pbKey?.const !== undefined || (key !== undefined && JSON.stringify(schema).includes(key))) {
+    throw new Error("agent() schema varies per call (it holds the call's pb_key), which breaks the prompt cache: name the key in the prompt only");
   }
 }
 
@@ -397,8 +410,11 @@ export async function runScript(path, { args, agent, workflow, spent, pbFinish =
     agent: async ({ prompt, opts }) => {
       try {
         assertKnownAgent(opts.agentType);
-        assertRoleAgentType(opts);
-        if (opts.schema !== undefined) assertValidSchema(opts.schema);
+        assertRoleAgentType(prompt, opts);
+        if (opts.schema !== undefined) {
+          assertValidSchema(opts.schema);
+          assertCacheStableSchema(prompt, opts.schema);
+        }
       } catch (e) {
         fail(e.message);
       }

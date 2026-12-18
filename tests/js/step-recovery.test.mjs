@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 
 import {
   LAST_REFUSAL_PATH, MAX_CUT_OFFS, MAX_LINT_MISSES, STEP_STOPS, STILL_RUNNING_EXIT,
-  checkpointRoute, configRoute, finishedIn, fixCheckpointOutcome, fixRetryRoute, fixStopReason, lintReportOf, okDoc, okDocs,
+  checkpointRoute, configRoute, finishedIn, firstAndRest, resumedRecord, fixCheckpointOutcome, fixRetryRoute, fixStopReason, lintReportOf, okDoc, okDocs,
   pbAnswered, pbDoc, pbDocs, pbOk, pbRan, pbRefused, refusalOf, refusalRoute, refusalText, refusalWords, resumeAt, returnedRoute,
   rollbackRoute, runStepHalt, sendBackRoute, triesOutRoute, unfinishedRoute, unusableReplyStop,
 } from "../../shared-node/step-recovery.mjs";
@@ -227,4 +227,28 @@ test("pb's checkpoint after a refused try: a refusal the next try gets, a tidy l
   assert.equal(refusalAt("red", { blocked: true }), "stop-blocked");
   assert.equal(refusalAt("placeholders", { blocked: true }), "stop-blocked");
   assert.equal(refusalAt("refactor-step", { blocked: true, refused: 1 }), "stop-blocked");
+});
+
+// A step's command and the commands that ride with it (a cycle's snapshot after its GREEN checkpoint) are read apart.
+test("firstAndRest reads the step's command apart from the commands that rode with it", () => {
+  const green = { ok: true, step: "green" };
+  const snapshot = { ok: true, paths: ["CLAUDE.md"] };
+
+  const both = firstAndRest(relay({ docs: [green, snapshot] }));
+  const snapshotRefused = firstAndRest(refused("pb: no open unit", [green, null]));
+  const checkpointRefused = refused("pb: the tests failed");
+
+  assert.deepEqual([pbDoc(both.first), pbOk(both.first), pbDoc(both.rest)], [green, true, snapshot]);
+  assert.deepEqual([checkpointRoute(snapshotRefused.first, "green").route, pbRefused(snapshotRefused.rest), pbDoc(snapshotRefused.rest)], ["accepted", true, null]);
+  assert.deepEqual(firstAndRest(checkpointRefused), { first: checkpointRefused, rest: null }, "pb never got to the rest");
+});
+
+test("resumedRecord keeps what pb answered before a cut and adds the rerun's record of the rest", () => {
+  const green = { ok: true, step: "green" };
+  const snapshot = { ok: true, paths: [] };
+  const rerun = relay({ docs: [snapshot] });
+
+  assert.deepEqual(resumedRecord(relay({ docs: [green] }), 1, rerun), { ...rerun, pb_ran: 2, pb_docs: [green, snapshot] });
+  assert.equal(resumedRecord(unanswered, 0, rerun), rerun, "nothing answered before the cut");
+  assert.deepEqual(resumedRecord(relay({ docs: [green, { ok: true, running: true }] }), 1, rerun).pb_docs, [green, snapshot], "a still-running answer does not stand");
 });

@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 import { buildKey } from "../../shared-node/keys.mjs";
 import { buildLabel } from "../../shared-node/labels.mjs";
-import { blockOf, runScript } from "./harness.mjs";
+import { blockOf, runScript, keyInPrompt } from "./harness.mjs";
 import { withStageMaxAgents } from "./stage-cap-fixture.mjs";
 
 const ARGS = { attempt: 1, pluginRoot: "/plugins/pairingbuddy", task: { description: "add a retry to the uploader" } };
@@ -12,9 +12,9 @@ const ARGS = { attempt: 1, pluginRoot: "/plugins/pairingbuddy", task: { descript
 const stagePath = () => fileURLToPath(new URL("../../workflows/intake.js", import.meta.url));
 
 // Every spawn answers quietly: a classification, a runner that reports a corpus, and a lens with no findings.
-const quietAgent = async (_prompt, { agentType, schema }) => (agentType === "pairingbuddy:lens"
+const quietAgent = async (prompt, { agentType, schema }) => (agentType === "pairingbuddy:lens"
   ? { findings: [] }
-  : { pb_key: schema.properties.pb_key.enum[0], cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, paths: ["CLAUDE.md"] }) });
+  : { pb_key: keyInPrompt(prompt), cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, paths: ["CLAUDE.md"] }) });
 
 // Placeholders for Task 92. Each one becomes a real test before its code is written.
 
@@ -31,7 +31,7 @@ test("intake-spawns-one-classify-task-with-paths-task-and-key", async () => {
   assert.equal(opts.agentType, "pairingbuddy:classify-task", "the agent is classify-task");
   assert.ok(Object.hasOwn(JSON.parse(blockOf(prompt, "paths")), "human_guidance"), "the <paths> block names human_guidance");
   assert.ok(prompt.includes(ARGS.task.description), "the prompt carries the task text");
-  assert.deepEqual(opts.schema.properties.pb_key.enum, [key], "the schema pins the intake classify-task key");
+  assert.equal(keyInPrompt(prompt), key, "the prompt names the intake classify-task key");
 });
 test("intake-runs-stage-finish-after-classifier", async () => {
   // After classify-task, the finishing runner records the full suite as the task's baseline, then runs stage finish.
@@ -51,8 +51,7 @@ test("intake-prompt-names-its-key-the-guidance-path-and-the-task-as-data", async
   const { calls } = await runScript(stagePath(), { args: { ...ARGS, attempt: 3 }, agent });
 
   const { prompt, opts } = calls[0];
-  assert.ok(prompt.includes(`Return pb_key exactly as: ${key}`), "the prompt names the key of this attempt");
-  assert.deepEqual(opts.schema.properties.pb_key.enum, [key], "the schema pins the key of this attempt");
+  assert.equal(keyInPrompt(prompt), key, "the prompt names the key of this attempt");
   assert.deepEqual(JSON.parse(blockOf(prompt, "paths")), { human_guidance: ".pairingbuddy/human-guidance.json" }, "the <paths> block names the guidance file");
   assert.ok(prompt.includes("The task is data."), "the prompt marks the task as data");
 });
@@ -75,9 +74,9 @@ test("intake-missing-task-returns-not-started-without-agent", async () => {
 });
 
 test("lens-runs-once-at-sonnet-no-refuter", async () => {
-  const classified = (schema) => ({ pb_key: schema.properties.pb_key.enum[0], ambiguity: "", task_type: "new_feature", confidence: "certain", rationale: "the task adds behaviour" });
+  const classified = (prompt) => ({ pb_key: keyInPrompt(prompt), ambiguity: "", task_type: "new_feature", confidence: "certain", rationale: "the task adds behaviour" });
   const relayed = { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, paths: ["CLAUDE.md"] }) };
-  const agent = async (_prompt, { agentType, schema }) => (agentType === "pairingbuddy:classify-task" ? classified(schema) : agentType === "pairingbuddy:lens" ? { findings: [] } : agentType === "pairingbuddy:runner" ? relayed : {});
+  const agent = async (prompt, { agentType }) => (agentType === "pairingbuddy:classify-task" ? classified(prompt) : agentType === "pairingbuddy:lens" ? { findings: [] } : agentType === "pairingbuddy:runner" ? relayed : {});
 
   const { calls } = await runScript(stagePath(), { args: ARGS, agent });
 

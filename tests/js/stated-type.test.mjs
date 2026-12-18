@@ -22,7 +22,8 @@ test("stated-type-is-null-without-a-type-line", () => {
 test("the stated type says who stated it: the human at G:type, pb in a task it wrote, else the approved plan", () => {
   assert.equal(statedTypeSource(withStatedType("Task 3: Add a cache", "new_feature"), TYPES), "human");
   assert.equal(statedTypeSource(`Mend 1 in Export: the full suite fails at HEAD abc1234\n\n  ${pbTypeLine("bug_fix", "a red suite is a bug to fix")}`, TYPES), "pb");
-  assert.equal(statedTypeSource("Task 7: Cache\n\nType: config_change.", TYPES), "plan");
+  assert.equal(statedTypeSource("Task 7: Cache\n\nType: config_change.", TYPES, { path: "docs/plans/p.md", title: "Plan" }), "plan");
+  assert.equal(statedTypeSource("Cache the build\n\nType: config_change.", TYPES, { path: "", title: "" }), "task", "with no plan, the line is the task's own");
   assert.equal(statedTypeSource("Task 3: Add a cache", TYPES), null);
 });
 

@@ -7,13 +7,14 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { pbBuild } from "./pb-build.mjs";
+import { unitGitCwd } from "./unit-git-cwd.mjs";
 
 const CONFIG_FILES = ["test-config.json", "git-config.json", "doc-config.json"];
 const GUIDANCE_FILE = "human-guidance.json";
 
 const hash = (text) => createHash("sha256").update(text).digest("hex");
 
-const git = (root, args) => execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 64 * 1024 * 1024 });
+const git = (root, args) => execFileSync("git", args, { cwd: unitGitCwd(root), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 64 * 1024 * 1024 });
 
 function fileText(path) {
   try {

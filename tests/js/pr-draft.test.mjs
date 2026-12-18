@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { blockOf, runScript } from "./harness.mjs";
+import { blockOf, runScript, keyInPrompt } from "./harness.mjs";
 import { withStageMaxAgents } from "./stage-cap-fixture.mjs";
 import { readLabel } from "../../shared-node/labels.mjs";
 
@@ -18,7 +18,6 @@ const AGENT = "draft-pull-request";
 const ARGS = { attempt: 1, pluginRoot: PLUGIN_ROOT, task: { description: "add the export button" } };
 
 const contractOf = (url) => JSON.parse(readFileSync(url, "utf8"));
-const unpinned = ({ properties: { pb_key: { enum: pinned, ...pbKey }, ...properties }, ...schema }) => ({ ...schema, properties: { pb_key: pbKey, ...properties } });
 const DRAFT = { title: "feat: add export button", body: "body", labels: [], base: "main", coordination: null };
 const commandsOf = (prompt) => blockOf(prompt, "commands").split("\n");
 const isRunner = (opts) => opts.agentType === "pairingbuddy:runner";
@@ -58,17 +57,17 @@ test("pr-draft-label-is-a-valid-pb-label-and-the-key-pins-stage-role-and-attempt
 
   assert.equal(first.calls[0].opts.label, `pb1 pr-draft - ${AGENT} - r1`);
   assert.equal(readLabel(first.calls[0].opts.label).unknown, false);
-  assert.deepEqual(first.calls[0].opts.schema.properties.pb_key.enum, [`pr-draft.${AGENT}.-.r1.a1`]);
-  assert.deepEqual(redo.calls[0].opts.schema.properties.pb_key.enum, [`pr-draft.${AGENT}.-.r1.a2`]);
+  assert.equal(keyInPrompt(first.calls[0].prompt), `pr-draft.${AGENT}.-.r1.a1`);
+  assert.equal(keyInPrompt(redo.calls[0].prompt), `pr-draft.${AGENT}.-.r1.a2`);
 });
 
-test("pr-draft-schema-is-the-contract-with-the-key-pinned", async () => {
+test("pr-draft-schema-is-the-contract-with-the-key-in-the-prompt", async () => {
   const { calls } = await runStage();
 
   const { schema } = calls[0].opts;
-  assert.deepEqual(schema.properties.pb_key.enum, [`pr-draft.${AGENT}.-.r1.a1`]);
+  assert.equal(keyInPrompt(calls[0].prompt), `pr-draft.${AGENT}.-.r1.a1`);
   assert.equal(schema.additionalProperties, false, "extra fields are refused at runtime");
-  assert.deepEqual(unpinned(schema), contractOf(CONTRACT));
+  assert.deepEqual(schema, contractOf(CONTRACT));
 });
 
 test("pr-draft-contract-requires-title-body-labels-base-and-coordination", () => {
@@ -157,7 +156,7 @@ test("lens-subject-carries-paths", async () => {
     assert.deepEqual(JSON.parse(blockOf(prompt, "subject")), {
       pr_body: ".pairingbuddy/run/pr-body.md",
       draft: ".pairingbuddy/run/task/artifacts/pr-draft.draft-pull-request.-.r1.a1.json",
-      unit: ".pairingbuddy/run/unit.json",
+      unit_summary: ".pairingbuddy/run/unit-summary.json",
       subject_diff: ".pairingbuddy/run/subject.diff",
       refresh: ".pairingbuddy/run/refresh.json",
       old_body: ".pairingbuddy/run/refresh-body.md",
@@ -302,7 +301,7 @@ test("failed-lint-spawns-no-lens-and-starts-fix", async () => {
   assert.equal(fix.opts.model, "sonnet", "the redraft runs at sonnet");
   assert.equal(fix.opts.label, "pb1 pr-draft - fix g1 r2", "the redraft is the fix group's second round");
   assert.ok(fix.prompt.includes(`Return pb_key exactly as: ${fixKey}`), "the prompt names the fix key");
-  assert.deepEqual(fix.opts.schema.properties.pb_key.enum, [fixKey], "the schema pins the fix key");
+  assert.equal(keyInPrompt(fix.prompt), fixKey, "the schema pins the fix key");
   assert.deepEqual(JSON.parse(blockOf(fix.prompt, "findings")), [
     { id: "lint-1", rule: "hype", claim: "seamless", where: "pr-body.md", severity: "high", kind: "fix-here" },
     { id: "lint-2", rule: "title-form", claim: "Added stuff", where: "pr-body.md", severity: "high", kind: "fix-here" },
@@ -687,4 +686,37 @@ test("the drafter is told a redraft always works from the current diff and check
 
   assert.ok(text.includes("A redraft always works from the current diff: `<paths>` names it as `subject_diff`"), "the redraft input is named");
   assert.ok(text.includes("check every claim in the title and body against the current diff and the unit record"), "the claims are checked against it");
+});
+
+// Stage agent budget (live, unit 002: 210 agents to draft one body). A unit of 40 tasks has a diff in about 48 pieces; every
+// lens says the same two things about the body, and every redraft is turned down. The draft, snapshot, lint and final
+// runner (4), the two lenses (2), one redraft group per lens with five tries for the first and one for the second, each
+// a fix, a lint, a checker and a rollback (24), and a second checker on each of those six tries (6) make 36 at worst.
+// The stage's cap in contracts/stages.json is 40, so the stage never gets near it whatever the unit's length.
+const PR_DRAFT_MAX_AGENTS = JSON.parse(readFileSync(new URL("../../contracts/stages.json", import.meta.url), "utf8")).stageMaxAgents["pr-draft"];
+test("pr-draft-of-a-40-task-unit-stays-under-its-agent-budget", async () => {
+  const pieces = Array.from({ length: 48 }, (_, i) => `.pairingbuddy/run/subject/piece-${String(i + 1).padStart(2, "0")}.diff`);
+  const said = (title, where) => ({ rule: "permanent-text", severity: "medium", kind: "fix-here", title, claim: `${title}.`, where });
+  const agent = async (prompt, opts) => {
+    if (opts.agentType === "pairingbuddy:lens") {
+      const read = JSON.parse(blockOf(prompt, "subject")).pieces ?? [];
+      const own = / lens claims[-\w]* r\d+$/.test(opts.label) ? said("Verification overstates the record", ".pairingbuddy/run/pr-body.md:21") : said("Verification holds only for this head", ".pairingbuddy/run/pr-body.md:21");
+      // Both lenses also say the same thing, in other words.
+      return { findings: [own, said("Impact repeats the Summary", ".pairingbuddy/run/pr-body.md:5-7"), said("Impact section repeats the Summary", "pr-body.md lines 5-7")], pieces_read: read };
+    }
+    if (opts.agentType === "pairingbuddy:course-checker") return { pb_key: keyOf(prompt), finding_id: JSON.parse(blockOf(prompt, "findings"))[0].id, ...wrongDirection("still there") };
+    if (isRollbackRunner(prompt, opts)) return rollbackRelay({ note: "set aside" });
+    if (isRunner(opts) && commandsOf(prompt).some((command) => command.endsWith(" snapshot"))) return { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, paths: ["CLAUDE.md"], pieces }) };
+    return standIn(prompt, opts);
+  };
+
+  const { calls } = await runStage(ARGS, agent);
+
+  assert.equal(PR_DRAFT_MAX_AGENTS, 40, "the stage has its own cap");
+  assert.ok(calls.length <= PR_DRAFT_MAX_AGENTS, `at most ${PR_DRAFT_MAX_AGENTS} agents, got ${calls.length}`);
+  assert.equal(callsOfType(calls, "lens").length, 2, "one part per lens: the body is read whole, never once per diff piece");
+  assert.deepEqual([...new Set(fixCallsOf(calls).map(({ opts }) => opts.label.split(" ")[4]))], ["g1", "g2"], "one redraft group per lens");
+  const firstFix = fixCallsOf(calls).filter(({ opts }) => opts.label.split(" ")[4] === "g1")[0];
+  const redrafted = [firstFix, fixCallsOf(calls).find(({ opts }) => opts.label.split(" ")[4] === "g2")].flatMap(({ prompt }) => JSON.parse(blockOf(prompt, "findings")));
+  assert.equal(redrafted.filter(({ title }) => /^Impact/.test(title)).length, 1, "the same finding said four times is fixed once");
 });

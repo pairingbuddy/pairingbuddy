@@ -104,6 +104,7 @@ const PLAIN_NAMES = {
   "behaviour-preservation": "same behaviour",
   "existing-behaviour": "existing code kept",
   "family": "same bug elsewhere",
+  "done-conditions": "task's done conditions",
   "config-fit": "fit with the config",
   "scope-serves-intent": "scope fits the goal",
   "claims-against-recorded-evidence": "claims checked against evidence",

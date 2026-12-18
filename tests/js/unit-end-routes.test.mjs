@@ -176,13 +176,21 @@ test("a full suite stopped at its runner's limit is routed like any red suite: a
 
 // ---------- the base moved ----------
 
-test("a base that moved on the remote: status names pb unit status before anything else", () => {
+test("a base that moved on the remote over the unit's own file: status names pb unit status before anything else", () => {
   const { repo } = idlePublishRun();
-  pushFromSecondClone(repo, "other.txt");
+  pushFromSecondClone(repo, "export-1.txt", "the base's export\n");
   git(repo, "fetch", "-q", "origin");
   const action = statusAction(repo);
   assert.match(action, /unit status/, action);
   assert.doesNotMatch(action, PUBLISH_NAMED, action);
+});
+
+// Live, 2026-12-17: PR 159 went from Mend 2 to Mend 5, each publish merging a base other PRs move several times an hour.
+test("a base that moved elsewhere and merges cleanly is left out: status does not send the unit back to take it in", () => {
+  const { repo } = idlePublishRun();
+  pushFromSecondClone(repo, "other.txt");
+  git(repo, "fetch", "-q", "origin");
+  assert.doesNotMatch(statusAction(repo), /unit status/);
 });
 
 test("a base merged in by hand: status names pb unit status, which records the merge and runs the suite", () => {

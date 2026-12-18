@@ -60,9 +60,13 @@ const [selected] = argv;
 console.log("ran " + selected);
 // A failing run names what it ran as failing, as a real runner names a failing test (pytest's FAILED line).
 const exit = (code) => { if (code !== 0 && code !== 5) console.log("FAILED " + argv.join(" ")); process.exit(code); };
-const inFile = Object.entries(outcomes).filter(([name]) => name.startsWith(selected + "::")).map(([, code]) => code);
-if (inFile.length > 0) exit(inFile.some((code) => code !== 0) ? 1 : 0);
-exit(Object.hasOwn(outcomes, selected) ? outcomes[selected] : 5);
+const codeOf = (one) => {
+  const inFile = Object.entries(outcomes).filter(([name]) => name.startsWith(one + "::")).map(([, code]) => code);
+  if (inFile.length > 0) return inFile.some((code) => code !== 0) ? 1 : 0;
+  return Object.hasOwn(outcomes, one) ? outcomes[one] : 5;
+};
+// Several selectors are one batch: it fails with the first failing one's code, or 5 when one names nothing.
+exit(argv.length === 0 ? 5 : argv.map(codeOf).find((code) => code !== 0) ?? 0);
 `;
 
 const runner = (over) => ({ name: "fake", command: "node fake.mjs", test_directory: "tests", file_pattern: "*.mjs", run_args: [], selector_template: PYTEST_TEMPLATE, ...over });
@@ -197,6 +201,18 @@ describe("RED", IN_PARALLEL, () => {
     writeArtifact(repo, redKey(), fileReturn(redKey(), { files_changed: ["tests/a.mjs"] }));
 
     assertRefused(repo, seed, step(repo, "red", redKey()), /runs `node fake\.mjs`.*final check pb runs itself/);
+    assert.deepEqual(repo.runs(), [], "nothing ran");
+  });
+
+  // Live, build unit T8c (Task 121): the build's "edge tests" grepped the source for the words, so the gaps passed as built.
+  test("a test written for an edge gap that only greps source text is refused as cover before it runs", () => {
+    const gap = { id: "edge-1", text: "the re-plan merge", from: { stage: "code-safety-net", attempt: 1, step: "fix" } };
+    const repo = makeRepo({ rows: [row("t1", { test_case_id: "edge-1", scenario_id: "edge-1" })], ledger: { tests: { edgeGaps: [gap] } } });
+    const seed = repo.head();
+    repo.write("tests/a.mjs", 'test("t1", () => {\n  const src = readFileSync("src.mjs", "utf8");\n  assert.ok(src.includes("mergeReplan"));\n});\n');
+    writeArtifact(repo, redKey(), fileReturn(redKey(), { files_changed: ["tests/a.mjs"] }));
+
+    assertRefused(repo, seed, step(repo, "red", redKey()), /test t1 is written for edge-1.*reads a file's text and only matches words in it.*calls the code/s);
     assert.deepEqual(repo.runs(), [], "nothing ran");
   });
 

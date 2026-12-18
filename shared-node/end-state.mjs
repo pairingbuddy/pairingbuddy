@@ -1,7 +1,7 @@
 // The end state the pane leads with once the unit's work is finished: is it done, what was done, does it meet the goal, and
 // the pull request. Built from what the run recorded only; what cannot be known is never inferred. Pure; no node: imports.
 import { plural } from "./glance.mjs";
-import { lensOfFinding } from "./lens-merge.mjs";
+import { lensOfFinding, lensOfPart } from "./lens-merge.mjs";
 import { FINDING_WORDS, cutAtWord, findingGist, findingLines, fit, lensRound, wrapAtWords } from "./lens-round.mjs";
 
 export { wrapAtWords };
@@ -24,7 +24,7 @@ const PUBLISH_KIND = "publish";
 const testMarks = (record) => ({ ...(record?.green?.passed === true && { green: { passed: true } }), ...(record?.covered?.done === true && { covered: { done: true } }) });
 
 // What the pane keeps of a code run's ledger once the publish run has replaced it: the task, whether its task-end gate
-// passed, its tests' marks and how many pass (a covered test passes), and where its safety-net round ran. Null for a publish run or no ledger.
+// passed, its tests' marks, renames and cuts, and how many pass (a covered test passes), and where its safety-net round ran. Null for a publish run or no ledger.
 export function codeRunOf(ledger) {
   if (!ledger || typeof ledger !== "object" || ledger.kind === PUBLISH_KIND) return null;
   const records = ledger.tests?.perTest && typeof ledger.tests.perTest === "object" ? ledger.tests.perTest : {};
@@ -38,6 +38,9 @@ export function codeRunOf(ledger) {
     // A test an earlier one already covered passes too, as the TESTS row counts it.
     testsPassing: perTest.filter((record) => record?.green?.passed === true || record?.covered?.done === true).length,
     perTest: Object.fromEntries(Object.entries(records).map(([id, record]) => [id, testMarks(record)])),
+    // The renames and cuts the code run declared, so the publish run reads its test list as the code run did (test-list.mjs).
+    ...(ledger.tests?.renamed && typeof ledger.tests.renamed === "object" && { renamed: ledger.tests.renamed }),
+    ...(Array.isArray(ledger.tests?.cut) && { cut: ledger.tests.cut.map(({ id }) => ({ id })) }),
     safetyNet: safetyNet ? { attempt: safetyNet.attempt, startedAt: safetyNet.startedAt } : null,
     rollbacks: Array.isArray(ledger.fixes?.rollbacks) ? ledger.fixes.rollbacks : [],
   };
@@ -191,7 +194,7 @@ export function goalLines(goal, room, most = 2) {
 function goalText(codeRun, round) {
   const lens = round?.lenses?.find(({ id }) => isGoalLens(id));
   if (lens?.state !== "returned") return undefined;
-  const open = round.findings.find((finding) => (Array.isArray(finding.ids) ? finding.ids : [finding.id]).some((id) => isGoalLens(lensOfFinding({ id }))) && OPEN_WORDS.includes(finding.word));
+  const open = round.findings.find((finding) => (Array.isArray(finding.ids) ? finding.ids : [finding.id]).some((id) => isGoalLens(lensOfPart(lensOfFinding({ id })))) && OPEN_WORDS.includes(finding.word));
   return open ? `${IN_DOUBT}: ${findingGist(open)}` : MET;
 }
 

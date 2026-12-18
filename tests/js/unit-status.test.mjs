@@ -396,10 +396,30 @@ describe("pb-unit-rebase", () => {
       assert.match(readFileSync(join(repo.dir, "same.txt"), "utf8"), /^<<<<<<< [\s\S]*^=======$[\s\S]*^>>>>>>> /m, "the file keeps both sides, marked");
       assert.equal(git(repo, "status", "--porcelain"), "", "no merge is left half done");
       const unit = JSON.parse(readFileSync(unitPath(repo), "utf8"));
-      assert.deepEqual(unit.mergeConflicts, [{ sha: git(repo, "rev-parse", "HEAD"), target: "origin/main", files: ["same.txt"] }]);
+      assert.deepEqual(unit.mergeConflicts.map(({ at: _at, ...merge }) => merge), [{ sha: git(repo, "rev-parse", "HEAD"), target: "origin/main", files: ["same.txt"] }]);
+      assert.ok(Number.isFinite(Date.parse(unit.mergeConflicts[0].at)), "when it was made: publish caps the take-ins that leave a Mend");
       assert.equal(unit.baseSha, theirs, "the unit took the base in");
     });
   }
+  // Live, 2026-12-17: PR 159 went from Mend 2 to Mend 5, each merging a base other PRs move several times an hour.
+  test("a base that moved again within the hour of a merge that left a Mend is not merged again: no Mend after Mend", () => {
+    const { repo } = openUnitRepo();
+    writeFileSync(join(repo.dir, "same.txt"), "ours\n");
+    git(repo, "add", "same.txt");
+    git(repo, "commit", "-q", "-m", "ours");
+    pushFromSecondClone(repo, "same.txt");
+    assert.deepEqual(JSON.parse(pb(repo, "unit", "status").stdout).conflictsLeft, ["same.txt"]);
+    writeFileSync(join(repo.dir, "same.txt"), "both\n");
+    git(repo, "commit", "-q", "-am", "the Mend");
+    const mended = git(repo, "rev-parse", "HEAD");
+    pushFromSecondClone(repo, "same.txt", "the base again\n");
+
+    const result = pb(repo, "unit", "status");
+
+    assert.equal(result.code, 0, outputOf(result));
+    assert.match(JSON.parse(result.stdout).baseLeftOut, /less than an hour ago/);
+    assert.equal(git(repo, "rev-parse", "HEAD"), mended, "no second merge, so no second Mend");
+  });
   test("a-dirty-tree-is-refused-before-anything-moves", () => {
     const { repo } = movedUnitRepo();
     const tip = git(repo, "rev-parse", "HEAD");

@@ -1,5 +1,6 @@
 // Gates: which gate is due, why it must ask, and what counts as passing it. The policy itself is
 // recorded by the gate hook and read here from the ledger, so no caller can supply it. Node built-ins only.
+import { planFileOf } from "./plan-store.mjs";
 import { notPostedLine, postableComment, toPostLine } from "./pr-comment.mjs";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
@@ -9,7 +10,8 @@ import { isDeepStrictEqual } from "node:util";
 import { REDO_STATUS, graphFor, isVoidedAttempt, returnFileKey, withStageStatus } from "./stages.mjs";
 import { buildFindingId, buildKey } from "./keys.mjs";
 import { LENS_MAP, keptIntakeReturn, lensRoundAt, readReturn, returnsAt } from "./stage-run.mjs";
-import { statedType } from "./stated-type.mjs";
+import { statedOf, statedType } from "./stated-type.mjs";
+import { reviewSkipOf, skippedSteps } from "./skipped-steps.mjs";
 import { typedRule } from "./typed-answer.mjs";
 import { acceptVerdict, findingOutcomes, lensOfFinding } from "./lens-merge.mjs";
 import { isPassed } from "./gate-passed.mjs";
@@ -23,6 +25,7 @@ import { cycleDoubtSettled } from "./build-pass.mjs";
 import { readTestConfig, selectorAdvice } from "./test-run.mjs";
 import { targetBranch, unitHasLensRecords, handResolved, rewrittenBranch } from "./publish.mjs";
 import { headOf } from "./checkpoint.mjs";
+import { baseRefOf, changeIdOf, headMoveOf, headMoveReason } from "./approval-carry.mjs";
 import { publishQuestionCount, publishQuestions, taskTitle } from "./questions.mjs";
 import { settledLine } from "./needs-you.mjs";
 import { followUpAtCap, openNotes } from "./rework-cap.mjs";
@@ -306,7 +309,7 @@ const PLAIN_WHYS = [
   [/^the refactoring left \d+ refactoring steps? undone/, "Some refactoring steps could not land: each broke the tests on every try and was put away. Approve to end the task without them, or tell the session what to change."],
   [/^the review left \d+ real problems? unfixed/, "The review found real problems it could not fix. Approve only to accept them as they are; redo runs the review again with fresh fix tries."],
   [/cannot be read$/, "A step's result could not be read."],
-  [/approval no longer holds/, "Something changed since your last OK."],
+  [/approval no longer holds/, (reason) => `Something changed since your last OK: ${boundedWhy(reason.replace(/^.*approval no longer holds: /, ""))}.`],
   [/^the PR lint /, "The pull request text has not passed its checks."],
   [/^a pull request refresh is approved by a human/, "Updating a pull request always asks you."],
   [/^no lens record yet for the safety net/, "Not every task has had its safety-net review."],
@@ -324,6 +327,10 @@ function selectorWhy(reason) {
     ? `Runners ${named[1]} can't run one test on their own: add a selector_template to each in .pairingbuddy/test-config.json, and the run asks you to accept the change.`
     : `Runner ${named[1]} can't run one test on its own: add a selector_template to it in .pairingbuddy/test-config.json, and the run asks you to accept the change.`;
 }
+
+// A void reason in the ask, cut at a fixed length: the full reason stays in the ledger's voidedGates.
+const WHY_CHARS = 240;
+const boundedWhy = (text) => (text.length <= WHY_CHARS ? text : `${text.slice(0, WHY_CHARS - 1)}…`);
 
 const plainWhy = (reason) => {
   const why = PLAIN_WHYS.find(([pattern]) => pattern.test(reason))?.[1];
@@ -481,12 +488,23 @@ function standingReport(path, ledger) {
   return isVoidedReport(report, ledger) ? null : report;
 }
 
+// The reviews a report names uncovered that had something to read. A review of a step its stage left out on purpose
+// (skipped-steps.mjs: intake on a stated type) had none, so it is not asked about. A report a pb from before that rule
+// wrote, on a resumed run, still names it.
+function openUncovered(report, ledger, contract) {
+  const uncovered = Array.isArray(report.uncovered) ? report.uncovered : [];
+  if (typeof report.stage !== "string") return uncovered;
+  const stated = statedOf(ledger, contract?.migratedTypes ?? []);
+  return reviewSkipOf(skippedSteps(report.stage, { stated })) === null ? uncovered : [];
+}
+
 // A report that cannot be read stops too: it may be hiding any of these.
-function reportStop(path, ledger) {
+function reportStop(path, ledger, contract) {
   const report = standingReport(path, ledger);
   if (report === null) return null;
   if (report === UNREADABLE) return `${path} cannot be read`;
-  const { survivors = [], gaps = [], uncovered = [], unrefuted = [] } = report;
+  const { survivors = [], gaps = [], unrefuted = [] } = report;
+  const uncovered = openUncovered(report, ledger, contract);
   if (survivors.some((finding) => finding?.class === "decide")) return "a decide finding survived";
   if (gaps.length > 0) return `coverage gaps remain: ${gaps.length}`;
   if (uncovered.length > 0) return `a lens is uncovered: ${uncovered.join(", ")}`;
@@ -809,7 +827,7 @@ function stopReason(contract, ledger, root, { skipDoubts = false } = {}) {
   const artifacts = artifactsDir(root);
   const settled = settledStages(contract, ledger);
   const doubts = skipDoubts ? null : ambiguityStop(artifacts, ledger, doubtSettledStages(contract, ledger));
-  return retriesStop(ledger) ?? configStop(ledger, root) ?? doubts ?? coverageStop(artifacts, ledger, settled) ?? reportStop(taskReportPath(root), ledger);
+  return retriesStop(ledger) ?? configStop(ledger, root) ?? doubts ?? coverageStop(artifacts, ledger, settled) ?? reportStop(taskReportPath(root), ledger, contract);
 }
 
 // ---------- the decision ----------
@@ -986,7 +1004,8 @@ function reviewItems(root, ledger, contract) {
   if (typeof coverage === "string") items.push({ step: "the coverage check", ambiguity: `${taskTitle(ledger.task) || "A task"} ended with ${coverage}. Should the missing tests be written?`, options: ["Write them in this unit", "Leave them as they are"] });
   const report = standingReport(taskReportPath(root), ledger);
   if (report !== null && report !== UNREADABLE) {
-    const { survivors = [], gaps = [], uncovered = [], unrefuted = [] } = report;
+    const { survivors = [], gaps = [], unrefuted = [] } = report;
+    const uncovered = openUncovered(report, ledger, contract);
     const decide = survivors.filter((finding) => finding?.class === "decide");
     if (decide.length > 0) items.push({ step: "a reviewer", ambiguity: `A finding only you can decide survived the review: ${decide.map(findingGist).join("; ")}. Should it be reworked?`, options: REWORK_OPTIONS, findings: decide.map(findingGist) });
     if (gaps.length > 0) items.push({ step: "a reviewer", ambiguity: `The review found ${counted(gaps.length, "coverage gap")}. Should the missing tests be written?`, options: ["Write them in this unit", "Leave them as they are"] });
@@ -1099,7 +1118,7 @@ export function handDoneTasks(root) {
   if (typeof unit?.plan !== "string" || unit.plan === "" || typeof unit.unit !== "string") return [];
   let text;
   try {
-    text = readFileSync(join(root, unit.plan), "utf8");
+    text = readFileSync(planFileOf(root, unit.plan), "utf8");
   } catch {
     return [];
   }
@@ -1174,7 +1193,8 @@ export const draftBinding = (draft) => ({
   coordinationHash: draft.coordination == null ? null : sha256(draft.coordination),
 });
 
-// What an approval is compared with: HEAD, base and target, the body bytes (null when there is no body) and the draft.
+// What an approval is compared with: HEAD and the unit's change id, base and target, the body bytes (null when there is no
+// body) and the draft.
 export const currentBinding = (root, draft, body) => ({ ...publishFacts(root), bodyHash: body === null ? null : sha256(body), ...draftBinding(draft) });
 
 // Whether a G:publish record carries a binding to HEAD or run/pr-body.md.
@@ -1186,12 +1206,14 @@ export const isPublishApproved = (ledger) => {
   return approval === "human" || (approval === "auto" && isBound(publishRecord(ledger)));
 };
 
-// Why a G:publish approval no longer matches the current binding, or null when it still does.
-export function staleBindingReason(record, current) {
+// Why a G:publish approval no longer matches the current binding, or null when it still does. A HEAD that moved by a
+// clean take-in of the base only (move, from headMoveOf; approval-carry.mjs) keeps it.
+export function staleBindingReason(record, current, move = null) {
   if (!isBound(record)) return "the G:publish approval no longer holds: it carries no binding to HEAD or run/pr-body.md";
   const moved = (name, was, now) => (was === now ? [] : [`${name} changed from ${was ?? "none"} to ${now}`]);
+  const head = headMoveReason({ was: record.headSha, now: current.headSha, changeWas: record.changeId, changeNow: current.changeId, move });
   const changes = [
-    ...(record.headSha === current.headSha ? [] : [`HEAD moved from ${short(record.headSha)} to ${short(current.headSha)}`]),
+    ...(head === null ? [] : [head]),
     ...(record.bodyHash === current.bodyHash ? [] : ["run/pr-body.md changed"]),
     ...(record.titleHash === current.titleHash ? [] : ["the PR title changed"]),
     ...(isDeepStrictEqual(record.labels, current.labels) ? [] : ["the PR labels changed"]),
@@ -1208,7 +1230,16 @@ export function publishVoidReason(ledger, root, current = null) {
   if (!["human", "auto"].includes(publishApproval(ledger))) return null;
   const draft = current === null ? readDraftArtifact(root, ledger.stage) : null;
   const bound = current ?? currentBinding(root, draft, existsSync(prBodyPath(root)) ? readFileSync(prBodyPath(root)) : null);
-  return staleBindingReason(publishRecord(ledger), bound);
+  const record = publishRecord(ledger);
+  return staleBindingReason(record, bound, headMoveSince(root, record, bound, ledger.tests?.full));
+}
+
+// What git holds between the commit an approval (or a question) bound and HEAD now, read only when HEAD moved and the
+// approval bound the unit's change; else null, and a moved HEAD lapses it.
+function headMoveSince(root, was, now, runSuite = null) {
+  if (typeof was?.headSha !== "string" || was.headSha === now.headSha || typeof was.changeId !== "string") return null;
+  const subject = readPrSubject(root);
+  return headMoveOf(root, { was: was.headSha, now: now.headSha, unit: subject, runSuite, baseRef: baseRefOf(root, subject, readGitConfig(root).remote) });
 }
 
 // The stale approval leaves the gates and is kept in voidedGates with the reason, so the audit trail shows it was given and then voided.
@@ -1264,20 +1295,26 @@ export function reopenStage(ledger, name, gates) {
 // causes leaves behind, so the next pr-draft run writes a new draft and the human is asked again.
 export const redoDraft = (ledger, gates, reason) => reopenStage(voidPublish(ledger, reason), PUBLISH_GATE, gates);
 
-// What the human is shown at G:publish and what an approval binds to: HEAD, where the unit started and where the PR goes.
+// What the human is shown at G:publish and what an approval binds to: HEAD, the unit's own change (changeId, which a
+// clean merge of the base leaves the same; approval-carry.mjs), where the unit started and where the PR goes.
 export function publishFacts(root) {
   const subject = readPrSubject(root);
-  return { headSha: currentHead(root), base: subject.base, target: isRefreshSubject(root) ? subject.base : targetBranch(readGitConfig(root), subject) };
+  const headSha = currentHead(root);
+  const config = readGitConfig(root);
+  return { headSha, changeId: changeIdOf(root, baseRefOf(root, subject, config.remote)), base: subject.base, target: isRefreshSubject(root) ? subject.base : targetBranch(config, subject) };
 }
 
 // What an approval at G:publish binds to, from a human or from the auto policy: the commit, the body, the title and the labels, and where
 // they go. It re-runs the lint, so a human approval also records when it was given over a failed one. `shown` is what gate eval showed
-// (needsHuman.shown): whenever it is passed, by a human answer or by the auto pass, HEAD must still be that commit, or what is approved is not what was shown. The body hash is not compared: the human may
-// edit the body at the gate (D20), so it binds at answer time, after the lint re-run.
+// (needsHuman.shown): whenever it is passed, by a human answer or by the auto pass, HEAD must still be that commit, or only
+// a clean take-in of the base may have moved it since (the rule an approval carries by, approval-carry.mjs), or what is
+// approved is not what was shown. The body hash is not compared: the human may edit the body at the gate (D20), so it
+// binds at answer time, after the lint re-run.
 export function publishBinding(root, ledger, shown = null) {
   const facts = publishFacts(root);
   if (shown?.headSha !== undefined && shown.headSha !== facts.headSha) {
-    throw new PublishRefused(`HEAD moved since the question: G:publish was shown ${short(shown.headSha)} and HEAD is ${short(facts.headSha)}, so nothing was approved`);
+    const why = headMoveReason({ was: shown.headSha, now: facts.headSha, changeWas: shown.changeId, changeNow: facts.changeId, move: headMoveSince(root, shown, facts, ledger?.tests?.full) });
+    if (why !== null) throw new PublishRefused(`HEAD moved since the question: G:publish was shown ${short(shown.headSha)} and HEAD is ${short(facts.headSha)}, so nothing was approved${why.includes(": ") ? ` (${why.slice(why.indexOf(": ") + 2)})` : ""}`);
   }
   const draft = readDraftArtifact(root, ledger.stage);
   const lint = runPrLint(root, draft.title, draft.labels ?? []);

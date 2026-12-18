@@ -44,7 +44,7 @@ async function lightReview(config) {
     agentType: 'pairingbuddy:lens',
     model: config.lightReview.model,
     label: buildLabel({ stage, phase: config.phase, role: 'lens', item: part.lens.name, round }),
-    ...(config.schema === undefined ? {} : { schema: pinnedKey(config.schema, keyOf(part)) }),
+    ...(config.schema === undefined ? {} : { schema: config.schema }),
   });
   // One reader, named for the cycle; a subject in pieces is read through coverPieces, like every other review.
   const { parts, results, healed, unreadLines } = await coverPieces({ readers: [{ name: config.item }], pieces: config.pieces, callPart, kind: 'light review' });

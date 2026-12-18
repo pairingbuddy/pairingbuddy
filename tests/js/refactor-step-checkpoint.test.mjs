@@ -116,9 +116,11 @@ test("refactor-step-commits-refactor-when-green", () => {
 });
 
 test("refactor-step-test-only-change-commits-test-type", () => {
-  const repo = makeRepo({ changes: { "tests/a.mjs": "refactored test\n" } });
+  // A test refactor's step: a code step of a refactoring task leaves the tests as they are (shared-node/edge-behaviour.mjs).
+  const key = stepKey("refactor-tests");
+  const repo = makeRepo({ changes: { "tests/a.mjs": "refactored test\n" }, key });
 
-  const result = checkpointStep(repo);
+  const result = checkpointStep(repo, key);
 
   assert.equal(result.code, 0, `exits 0, stdout ${result.stdout}, stderr ${result.stderr}`);
   assert.notEqual(repo.head(), repo.seed, "a new commit landed");

@@ -6,6 +6,7 @@ import { nothingRunningLine, planNow, ROW_MARKS, taskId } from '../shared-node/p
 import { hiddenRows, moreRowsLine, paneBudget, PLAN_TARGET } from '../shared-node/pane-height.mjs'
 import { ALERT_HEADS, FAILED, WAITING } from '../shared-node/glance.mjs'
 import { forYouHead, forYouNames, forYouSettled } from '../shared-node/needs-you.mjs'
+import { ALREADY_PASSED, countSentence, foldedSentence } from '../shared-node/test-words.mjs'
 import type { RowTones, Status, StatusState, Tags, View } from './view'
 
 // Every row is always drawn, in this order, its label in a column this wide; a row with nothing to show reads EMPTY.
@@ -56,25 +57,27 @@ function cycleParts(test: NonNullable<View['test']>): Part[] {
   return [...marker, ...(test.age ? [{ text: `  ${test.age}` }] : [])]
 }
 
-const MARKS = { done: '✓', current: '▸', waiting: '·', covered: '◌' } as const
+const MARKS = { done: '✓', current: '▸', waiting: '·', covered: '✓' } as const
+
+// A dim row with the page that shows it all after it: in full, else short, else not at all, as fits the width.
+function withHint(text: string, hints: string[], width: number) {
+  return [...hints.map(hint => `${text}${hint}`), text].find(line => !(width > 0) || cells(line) <= width) ?? text
+}
+// How to see every test case with its scenario and state, named on the TESTS row's count of hidden tests.
+const TESTS_HINTS = [' · /pb-task shows all', ' · /pb-task']
 const GAP = '  '
 
-// The TESTS row's first line once the total is known: `3 of 12 done` while the build runs, then a settled `✓ 12 of 12 passing`
-// (a covered test passes too), with how many were already covered.
-function countLine({ total, done, covered, settled }: NonNullable<NonNullable<View['progress']>['count']>) {
-  const coveredPart = covered ? ` · ${covered} covered` : ''
-  if (!settled) return `${done} of ${total} done${coveredPart}`
-  const passing = done + covered
-  return `${passing === total ? `${MARKS.done} ` : ''}${passing} of ${total} passing${coveredPart}`
-}
+// The TESTS row's first line once the total is known: one sentence that adds up to the total while the build runs, then how
+// many pass (shared-node/test-words.mjs, the one wording the task page and the report read too).
+const countLine = (count: NonNullable<NonNullable<View['progress']>['count']>) => countSentence(count)
 
 // One TESTS row, a line per test: the folded counts first, then each test by its mark, the current one with its cycle marker and
 // step age, then "+n more" ("+n more so far" while the total is unknown). The current test's name gives way first, so its marker and age always fit the width.
 // short, for a short pane: the counts and the current test only.
 function testsParts({ progress, test }: Pick<View, 'progress' | 'test'>, width: number, short = false): Part[][] {
-  const folded = [progress?.folded ? `${MARKS.done} ${progress.folded} done` : '', progress?.coveredFolded ? `${MARKS.covered} ${progress.coveredFolded} covered` : ''].filter(Boolean)
+  const folded = foldedSentence({ done: progress?.folded ?? 0, covered: progress?.coveredFolded ?? 0 })
   // Once the total is known its count leads, always on the first line, and stands for the folded tests too.
-  const head = progress?.count ? [countLine(progress.count)] : folded.length ? [folded.join('   ')] : []
+  const head = progress?.count ? [countLine(progress.count)] : folded ? [folded] : []
   const lines: Part[][] = head.map(text => [{ text }])
   const entries = progress?.entries ?? []
   const currentLine = (name: string): Part[] => {
@@ -83,9 +86,8 @@ function testsParts({ progress, test }: Pick<View, 'progress' | 'test'>, width: 
     const room = width > 0 ? width - rest - (cycle.length ? GAP.length : 0) : 0
     return [{ text: `${cutName(`${MARKS.current} ${name}`, room)}${cycle.length ? GAP : ''}`, props: LIT }, ...cycle]
   }
-  // Once the build is over a covered test passes too: its `◌` read as not started beside `✓ n of n passing`.
-  const settled = progress?.count?.settled === true
-  const entryText = ({ mark, name }: { mark: keyof typeof MARKS; name: string }) => (settled && mark === 'covered' ? `${MARKS.done} ${name} · covered` : `${MARKS[mark]} ${name}`)
+  // A test that passed before any new code passes: a `◌` read as not started, and "covered" as code coverage.
+  const entryText = ({ mark, name }: { mark: keyof typeof MARKS; name: string }) => (mark === 'covered' ? `${MARKS.done} ${name} (${ALREADY_PASSED})` : `${MARKS[mark]} ${name}`)
   for (const entry of entries) {
     if (entry.mark === 'current') lines.push(currentLine(entry.name))
     else if (!short) lines.push([{ text: cutName(entryText(entry), width) }])
@@ -93,7 +95,8 @@ function testsParts({ progress, test }: Pick<View, 'progress' | 'test'>, width: 
   // A current test the list does not hold still gets its line.
   if (test?.current && !entries.some(entry => entry.mark === 'current')) lines.push(currentLine(test.current))
   // With the total not known yet, the count is of the tests seen so far.
-  if (progress?.more && !short) lines.push([{ text: `+${progress.more} more${progress.known ? '' : ' so far'}`, props: { dimColor: true } }])
+  // The count line names the page that shows every test case, when it fits (the PLAN block's ellipsis row does the same).
+  if (progress?.more && !short) lines.push([{ text: withHint(`+${progress.more} more${progress.known ? '' : ' so far'}`, TESTS_HINTS, width), props: { dimColor: true } }])
   return lines
 }
 
@@ -330,7 +333,7 @@ function tracerGroups(units: DrawnUnit[]): TracerGroup[] {
 
 // How to see the whole plan, named on an ellipsis row: in full, else its short form, else not at all, as fits the room.
 const PLAN_HINTS = [' · /pb-plan shows all', ' · /pb-plan']
-const withPlanHint = (text: string, width: number) => [...PLAN_HINTS.map(hint => `${text}${hint}`), text].find(line => !(width > 0) || cells(line) <= width) ?? text
+const withPlanHint = (text: string, width: number) => withHint(text, PLAN_HINTS, width)
 
 // The PLAN block: the tree, in at most `room` rows (PLAN_ROWS, fewer in a short pane) with the plan's problems under it. A
 // tree too long for its room is a window around its focus (windowRows), each cut a dim row that counts what it hides. The

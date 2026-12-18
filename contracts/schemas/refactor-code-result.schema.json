@@ -37,6 +37,11 @@
       "type": "string",
       "description": "Why nothing needed changing (for example, an earlier fix group already resolved the finding), or an empty string when files changed. It lets pb checkpoint accept a fix that changed nothing without asking the human"
     },
+    "new_behaviour": {
+      "type": "array",
+      "description": "Only for a fix, a mend or a refactor outside RED and GREEN: each behaviour the findings or the conditions need that the code does not have yet (a missing section, a new case, a new output), in a short plain line. Change nothing for it: pb hands each to the build as a new test case, whose RED fails first and whose GREEN writes it. Leave it out, or empty, when there is none",
+      "items": { "type": "string", "minLength": 1 }
+    },
     "files_changed": {
       "type": "array",
       "description": "Repo-relative paths of files the agent modified",

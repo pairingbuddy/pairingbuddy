@@ -5,6 +5,8 @@
 import { readFileSync, writeFileSync, appendFileSync, existsSync } from "fs";
 import { join, resolve } from "path";
 
+import { choosePlan, listPlans, planFileOf } from "../shared-node/plan-store.mjs";
+
 const isSoloMode =
   process.env.PAIRINGBUDDY_SOLO &&
   process.env.PAIRINGBUDDY_SOLO !== "false" &&
@@ -25,21 +27,21 @@ if (input.tool_name !== "Agent") {
 const agentName = (input.tool_input && input.tool_input.subagent_type) || "unknown";
 const taskDescription = (input.tool_input && input.tool_input.description) || null;
 
+// The plan this checkout runs: PAIRINGBUDDY_PLAN_PATH, else the open unit's plan, else the only plan in the store (the
+// old single .pairingbuddy/plan/ moves into it on first read). Several plans and no unit name none: no guess.
 function findPlanPath() {
   if (process.env.PAIRINGBUDDY_PLAN_PATH) {
     return process.env.PAIRINGBUDDY_PLAN_PATH;
   }
+  const root = process.cwd();
+  let unitPlan = null;
   try {
-    const planConfigPath = join(process.cwd(), ".pairingbuddy", "plan", "plan-config.json");
-    const planConfig = JSON.parse(readFileSync(planConfigPath, "utf8"));
-    if (planConfig.output_path) {
-      return resolve(process.cwd(), planConfig.output_path);
-    }
+    unitPlan = JSON.parse(readFileSync(join(root, ".pairingbuddy", "run", "unit.json"), "utf8")).plan ?? null;
   } catch (err) {
     if (err.code !== "ENOENT") throw err;
-    // plan-config.json not found — no plan configured
   }
-  return null;
+  const chosen = choosePlan({ unitPlan, plans: listPlans(root), verb: "plan next" });
+  return chosen.plan ? resolve(planFileOf(root, chosen.plan)) : null;
 }
 
 const BAR_WIDTH = 30;

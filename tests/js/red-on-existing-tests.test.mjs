@@ -16,6 +16,7 @@ import { blockOf, runScript } from "./harness.mjs";
 import { ROOT, STAGE_SCRIPT, agents, git, makeRepo, removeTempDirs, row } from "./real-cli-repo.mjs";
 import { pb, startNamed } from "./built-then-broken.mjs";
 import { updateLedger } from "../../shared-node/ledger.mjs";
+import { failingBlock } from "../../shared-node/handoffs.mjs";
 
 after(removeTempDirs);
 
@@ -277,4 +278,36 @@ test("real CLI: an older test the human cuts after its RED is put back as it was
   assert.ok(prompts.some((prompt) => /marked restore is an older test/.test(prompt)), "the placeholders step was told to put it back");
   assert.match(git(repo.dir, "show", "HEAD:tests/b.mjs"), /real old v1/, "the older test is as it was before the task");
   assert.deepEqual(status(repo), []);
+});
+
+// ---------- a failing test a send-back handed the task ----------
+
+test("real CLI: a failing test the task was handed runs first, its unchanged failure stands as its RED, and GREEN fixes it", async () => {
+  const repo = makeRepo({ ids: ["t0"], taskType: "bug_fix" });
+  repo.write("tests/b.mjs", OLD("v1"));
+  git(repo.dir, "add", ".");
+  git(repo.dir, "commit", "-q", "-m", "an older test that fails after a base merge");
+  repo.outcomes({ marks: true, byContent: { t0: ["the change", "t0 code"] }, versions: { "tests/b.mjs::old": { "real old v1": ["the fix"] } } });
+  const handedCase = { test_case_id: "old-updated", description: "the failing older test passes", existing_test: { test_file: "tests/b.mjs", test_function: "old" } };
+  repo.artifact(SCENARIOS_KEY, { family: [], family_none_reason: "searched", scenarios: [{ scenario_id: "s1", description: "the change", test_cases: [{ test_case_id: "t0", description: "t0" }, handedCase] }] });
+  updateLedger(ledgerPathOf(repo), (ledger) => ({ ...ledger, task: `the change\n\n${failingBlock(["tests/b.mjs::old"])}`, tree: { at: {} }, stages: [{ name: "intake", status: "done", attempt: 1 }, ...ledger.stages], gates: { "G:type": { source: "auto" }, "G:scenarios": { source: "auto" } } }));
+  const order = [];
+  const s = stand(repo, { rows: [row("t0"), oldRow], hooks: {
+    "implement-tests": (id) => {
+      order.push(id);
+      return id === "old-updated" ? { commit_subject: "nothing to change", files_changed: [] } : undefined;
+    },
+    "implement-code": (id) => {
+      repo.write("src.mjs", id === "old-updated" ? "the fix\n" : "the fix\nthe change\nt0 code\n");
+      return { commit_subject: `make ${id} pass`, files_changed: ["src.mjs"] };
+    },
+  } });
+
+  const { result } = await runAttempt(repo, s.act);
+
+  assert.equal(result.stopReason, null, JSON.stringify({ stop: repo.ledger().stop, refusals: s.refusals }));
+  assert.equal(order[0], "old-updated", "the handed failing test is the build's first work");
+  assert.equal(s.tries["implement-tests old-updated"], 1, "its unchanged failure stood as its RED");
+  assert.equal(repo.ledger().tests.perTest["old-updated"].green.done, true);
+  assert.match(git(repo.dir, "show", "HEAD:tests/b.mjs"), /real old v1/, "the failing test was not changed");
 });

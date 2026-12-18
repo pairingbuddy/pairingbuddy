@@ -4,6 +4,7 @@ import { paneLines, setupReplay } from './testing/replay'
 import { LEDGER, ROOT, SNAPSHOT_RUNNING, bandTexts, start } from './testing/band'
 import { POLL_MS } from './poll'
 import { HEAVY } from './testing/time'
+import { fromSnapshot } from './report'
 
 const ARTIFACTS = `${ROOT}/.pairingbuddy/run/task/artifacts`
 const PLACEHOLDERS_KEY = 'code-tdd.create-test-placeholders.-.r1.a1'
@@ -79,7 +80,7 @@ test('tests-leads-with-how-many-are-done-of-the-total', HEAVY, async ($, on) => 
 
   const row = testsRow(await paneLines($))
 
-  expect(row[0], `the count leads TESTS, then the list: ${JSON.stringify(row)}`).toBe('TESTS    0 of 2 done')
+  expect(row[0], `the count leads TESTS, then the list: ${JSON.stringify(row)}`).toBe('TESTS    0 of 2 done · 2 to go')
   expect(row.slice(1).map(line => line.trim().slice(0, 2)), 'then one line per test').toEqual(['▸ ', '· '])
 })
 
@@ -109,19 +110,33 @@ test('after-the-build-tests-reads-as-a-settled-summary', HEAVY, async ($, on) =>
 
   const row = testsRow(await paneLines($))
 
-  expect(row, 'the build is over: how many pass of the total, then the list').toEqual(['TESTS    ✓ 2 of 2 passing', '         ✓ order total sums two lines', '         ✓ order total of no lines is zero'])
+  expect(row, 'the build is over: how many pass of the total, then the list').toEqual(['TESTS    ✓ 2 of 2 pass', '         ✓ order total sums two lines', '         ✓ order total of no lines is zero'])
 })
 
 // T4d publish run: under `✓ 17 of 17 passing · 8 covered`, a covered test's `◌` read as not started. Once the build is over a
 // covered test passes too, so its row says it passes and was already covered.
-test('after-the-build-a-covered-test-reads-as-passing-and-covered', HEAVY, async ($, on) => {
+test('after-the-build-a-test-that-passed-before-any-code-reads-as-passing-and-already-passed', HEAVY, async ($, on) => {
   const covered = { stage: 'code-tdd', attempt: 1, done: true }
   const ledger = { ...built, tests: { perTest: { ...built.tests.perTest, [SECOND]: { selector: selectorOf(SECOND), red: { ...record, done: false, passed: false }, covered } } } }
   await serve($, on, ledger, { [`${ARTIFACTS}/${PLACEHOLDERS_KEY}.json`]: placeholders }, 'pb1 code-safety-net - corpus-misalignment - r1')
 
   const row = testsRow(await paneLines($))
 
-  expect(row, 'the covered test passes, already covered').toEqual(['TESTS    ✓ 2 of 2 passing · 1 covered', '         ✓ order total sums two lines', '         ✓ order total of no lines is zero · covered'])
+  expect(row, 'the covered test passes, already covered').toEqual(['TESTS    ✓ 2 of 2 pass (1 already passed)', '         ✓ order total sums two lines', '         ✓ order total of no lines is zero (already passed)'])
+})
+
+// First real single-task run: "TESTS ✓ 23 done ○ 6 covered" read as code coverage, with no total. While the build runs the
+// count is one sentence that adds up to the total, and a test that passed before any code reads "already passed".
+test('while-the-build-runs-a-test-that-passed-before-any-code-reads-already-passed-in-one-count-sentence', HEAVY, async ($, on) => {
+  const covered = { stage: 'code-tdd', attempt: 1, done: true }
+  const ledger = { ...building, tests: { perTest: { ...building.tests.perTest, [SECOND]: { selector: selectorOf(SECOND), red: { ...record, done: false, passed: false }, covered } } } }
+  await serve($, on, ledger, { [`${ARTIFACTS}/${PLACEHOLDERS_KEY}.json`]: placeholders }, `pb1 code-tdd GREEN implement-code ${FIRST} r1`)
+
+  const lines = await paneLines($)
+  const row = testsRow(lines)
+
+  expect(row[0], `one sentence with the total: ${JSON.stringify(row)}`).toBe('TESTS    0 of 2 done · 1 already passed · 1 to go')
+  expect(lines.join('\n'), 'no row says covered').not.toMatch(/covered|◌/)
 })
 
 // T4d run: a stopped run's TEST age ran on for hours ("REFACTOR 9:57:19") while SPENT said paused.
@@ -146,4 +161,32 @@ test('a-test-the-human-cut-is-not-counted-even-while-the-test-list-still-holds-i
   const band = (await bandTexts($, { bodyColumns: 120 })).join('')
 
   expect(band, 'the cut test is not part of the total').toContain('order total sums two lines · 1/1')
+})
+
+// A refactor that split a test in two gave the run a test id no test list holds (the split's -2), and the pane, the band and
+// STATUS dropped the total ("20 done ○ 5 covered", "working" with no "test N of M"). The list is read as pb runs it.
+test('a-test-a-refactor-split-is-counted-and-the-total-stays', HEAVY, async ($, on) => {
+  const split = `${FIRST}-2`
+  const renamed = { [FIRST]: [{ test_function: 'test_sums_two_lines' }, { test_function: 'test_sums_two_lines_with_tax' }] }
+  const ledger = { ...building, tests: { perTest: { [FIRST]: { selector: selectorOf(FIRST), red: record, green: passedRecord }, [split]: { selector: selectorOf(split), red: record } }, renamed } }
+  await serve($, on, ledger, { [`${ARTIFACTS}/${PLACEHOLDERS_KEY}.json`]: placeholders }, `pb1 code-tdd GREEN implement-code ${split} r1`)
+
+  const lines = await paneLines($)
+  const band = (await bandTexts($, { bodyColumns: 140 })).join('')
+
+  expect(testsRow(lines)[0], `TESTS counts the split test: ${JSON.stringify(lines)}`).toBe('TESTS    1 of 3 done · 2 to go')
+  expect(lines.find(line => line.startsWith('STATUS')), 'STATUS gives the place against the total').toContain('test 2 of 3')
+  expect(band, 'the band gives the place too').toContain('· 2/3')
+})
+
+// A report built from the last polled run reads that run's test list and whether it was whole, not the live (empty) one's:
+// a list of the tests seen so far is no total.
+test('a-report-from-the-last-polled-run-keeps-whether-its-test-list-was-whole', HEAVY, async () => {
+  const live = { ledger: undefined, spawns: [], tests: [], testsComplete: true, now: undefined } as any
+
+  const seenOnly = fromSnapshot({ ledger: building, tests: [FIRST], testsComplete: false }, live)
+  const whole = fromSnapshot({ ledger: building, tests: [FIRST, SECOND], testsComplete: true }, live)
+
+  expect(seenOnly.testsComplete, 'the seen tests alone claim no total').toBe(false)
+  expect(whole.testsComplete, 'a whole list keeps its total').toBe(true)
 })
