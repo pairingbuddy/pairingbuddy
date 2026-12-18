@@ -12,5 +12,6 @@ export function announce({ session_id, goal, state, question, question_id, now }
 }
 
 export function view({ records }) {
-  return { rows: records.map(({ session_id, goal, state, needs_you }) => ({ session_id, goal, state, needs_you })) };
+  const rows = records.map(({ session_id, goal, state, needs_you }) => ({ session_id, goal, state, needs_you }));
+  return { rows: rows.sort((a, b) => Number(b.needs_you) - Number(a.needs_you)) };
 }
