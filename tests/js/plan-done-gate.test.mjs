@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { baseLedger } from "./ledger-fixture.mjs";
 import { askReason, fileHash } from "../../shared-node/gates.mjs";
+import { parkingStep } from "../../shared-node/parking.mjs";
 import { loadStages } from "../../shared-node/stages.mjs";
 
 const contract = loadStages(fileURLToPath(new URL("../..", import.meta.url)));
@@ -36,7 +37,12 @@ test("plan-done-asks-in-auto-mode", () => {
 });
 
 test("plan-done-parks-run", () => {
-  assert.fail("not implemented: in auto mode G:plan-done parks the plan run (state parked, waiting on the human) and lets other independent work go on");
+  const waitingAtPlanDone = { unit: "plan", kind: "decision", why: "it waits for the human at G:plan-done", waiting: true, busy: false, approved: false, green: false };
+  const otherWork = { unit: "other-unit", chain: [] };
+
+  const step = parkingStep({ active: waitingAtPlanDone, entries: [], planNext: otherWork });
+
+  assert.deepEqual(step, { do: "park" }, "the plan run waiting at G:plan-done is parked so other independent work goes on");
 });
 
 test("plan-done-skipped-on-explicit-go", () => {
