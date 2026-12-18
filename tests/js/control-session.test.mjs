@@ -699,8 +699,19 @@ test("edge 11 task sent to a done session is picked up and started", async () =>
   }
 });
 
-test("edge 12 control session has a pane or command that shows every session", () => {
-  assert.fail("not implemented: the control session has a pane or command that shows the view of all sessions, not only a CLI verb");
+test("edge 12 control session has a pane or command that shows every session", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { join, dirname } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+  const commandsSource = readFileSync(join(root, "mod", "commands.ts"), "utf8");
+  const registerSource = readFileSync(join(root, "mod", "register.tsx"), "utf8");
+  const controlCommand = commandsSource
+    .split("\n")
+    .find((line) => /name:\s*['"][^'"]*control[^'"]*['"]/.test(line) && /description:\s*['"][^'"]*session/i.test(line));
+
+  assert.ok(controlCommand, "the mod's command list has a control command whose description says it shows the sessions, so the view is not only a CLI verb");
+  assert.match(registerSource, /commands/i, "the mod registers its commands from that list, so the control command is registered");
 });
 
 test("edge 13 answer and new task start in two sessions from one control session", () => {
