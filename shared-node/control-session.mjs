@@ -156,7 +156,13 @@ export function takeInbox({ inboxDir, session_id }) {
   const entries = readFileSync(claimed, "utf8")
     .split("\n")
     .filter(Boolean)
-    .map((line) => JSON.parse(line));
+    .flatMap((line) => {
+      try {
+        return [JSON.parse(line)];
+      } catch {
+        return [];
+      }
+    });
   rmSync(claimed, { force: true });
   return entries;
 }

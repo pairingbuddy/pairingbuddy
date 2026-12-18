@@ -122,6 +122,8 @@ async function announceDone(payload) {
 
 // A task or answer the control session routed to this session continues the turn with its text, and the session announces working.
 async function continueWithRoutedTask(payload) {
+  // A claude -p session has no human's session to take the entry: it stays in the inbox.
+  if (process.env.CLAUDE_CODE_ENTRYPOINT === "sdk-cli") return false;
   try {
     const { announce, writeRecord, takeInbox, sessionGoal } = await import("../shared-node/control-session.mjs");
     const { homedir } = await import("node:os");
