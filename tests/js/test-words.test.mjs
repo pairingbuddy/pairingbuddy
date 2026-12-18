@@ -26,7 +26,7 @@ test("with the total not known yet the folded counts read as one sentence too", 
 
 test("no surface says covered: the short word and its plain why", () => {
   assert.equal(ALREADY_PASSED, "already passed");
-  assert.equal(ALREADY_PASSED_WHY, "it passed before any new code, so no new code was needed");
+  assert.equal(ALREADY_PASSED_WHY, "it passed at once, and pb saw it fail with the code it tests taken away, so no new code was needed");
   for (const text of [countSentence({ total: 9, done: 2, covered: 3, settled: false }), countSentence({ total: 5, done: 2, covered: 3, settled: true }), foldedSentence({ done: 1, covered: 1 })]) {
     assert.doesNotMatch(text, /covered|◌/);
   }

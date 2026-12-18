@@ -198,6 +198,67 @@ test("code-safety-net-a-red-suite-with-no-build-to-send-back-to-stops-as-tests-r
   assert.equal(result.stopReason, "tests-red");
 });
 
+// A check red at the start that pb's own commit turned red is mended before the review: pb reverted it (the suite runs
+// again), or its error goes to a fixer as the stage's first work, and the suite runs again before any lens.
+const TSC_OUTPUT = "test/fixtures/order.ts(4,3): error TS2322: Type 'string' is not assignable to type 'number'.";
+const ownRedThen = (firstBack) => {
+  let snapshots = 0;
+  let backs = 0;
+  return async (prompt, { agentType }) => {
+    if (agentType === "pairingbuddy:refactor-code") return { pb_key: keyOfPrompt(prompt), ambiguity: "", commit_subject: "fix: give the fixture its number type", files_changed: ["test/fixtures/order.ts"], approach: "type the fixture" };
+    if (agentType === "pairingbuddy:course-checker") return { pb_key: keyOfPrompt(prompt), finding_id: JSON.parse(blockOf(prompt, "findings"))[0].id, verdict: "better", mistake: "none", what_went_wrong: "" };
+    if (agentType !== "pairingbuddy:runner") return {};
+    const commands = blockOf(prompt, "commands");
+    if (commands.includes("stage back")) {
+      backs += 1;
+      return backs === 1 ? firstBack : { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, from: "code-safety-net", stop: { code: "check-red" } }) };
+    }
+    if (commands.includes(" snapshot")) {
+      snapshots += 1;
+      return { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, paths: [], taskType: "no_lenses", suiteRed: snapshots === 1, suiteRun: true }) };
+    }
+    return { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true }) };
+  };
+};
+const fixFirst = { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, route: "fix-first", checks: ["npm run typecheck"], why: "`npm run typecheck` fails: TS2322. It turned red at commit f1f1f1f, pb's own review fix in this task.", output: TSC_OUTPUT }) };
+
+test("code-safety-net-a-check-pb-own-commit-turned-red-goes-to-a-fixer-first-then-the-suite-runs-again", async () => {
+  const { calls, result } = await runStage(ARGS, ownRedThen(fixFirst));
+
+  const roles = calls.map(({ prompt, opts }) => runnerRole(prompt, opts.agentType));
+  const fixer = calls.find(({ opts }) => opts.agentType === "pairingbuddy:refactor-code");
+  assert.ok(fixer, "a fixer is spawned");
+  assert.match(blockOf(fixer.prompt, "findings"), /TS2322/, "it is handed the check's error");
+  assert.ok(roles.indexOf("pairingbuddy:refactor-code") < roles.lastIndexOf("snapshot"), "the suite and snapshot run again after the fix");
+  assert.equal(roles.filter((role) => role === "snapshot").length, 2);
+  assert.ok(!result.stopReason, "no stop");
+  assert.equal(countOf(calls, "pairingbuddy:update-documentation"), 1, "the stage goes on to its end once the check is green");
+});
+
+test("code-safety-net-a-reverted-own-commit-runs-the-suite-again-and-spends-no-fixer", async () => {
+  const reverted = { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, route: "reverted", commit: "f1".repeat(20) }) };
+  const { calls, result } = await runStage(ARGS, ownRedThen(reverted));
+
+  assert.equal(countOf(calls, "pairingbuddy:refactor-code"), 0);
+  assert.equal(calls.filter(({ prompt, opts }) => runnerRole(prompt, opts.agentType) === "snapshot").length, 2);
+  assert.ok(!result.stopReason, "no stop");
+  assert.equal(countOf(calls, "pairingbuddy:update-documentation"), 1);
+});
+
+test("code-safety-net-a-check-still-red-after-pb-own-mend-asks-pb-again-which-holds-the-stop", async () => {
+  const stillRed = async (prompt, opts) => {
+    if (opts.agentType === "pairingbuddy:runner" && blockOf(prompt, "commands").includes(" snapshot")) return { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, paths: [], taskType: "no_lenses", suiteRed: true, suiteRun: true }) };
+    return inner(prompt, opts);
+  };
+  const inner = ownRedThen(fixFirst);
+  const { calls, result } = await runStage(ARGS, stillRed);
+
+  const backs = calls.filter(({ prompt, opts }) => opts.agentType === "pairingbuddy:runner" && blockOf(prompt, "commands").includes("stage back"));
+  assert.equal(backs.length, 2, "pb is asked once more, and holds the stop it raised");
+  assert.equal(result.stopReason, "step-failed");
+  assert.equal(countOf(calls, "pairingbuddy:update-documentation"), 0);
+});
+
 const LENSES_URL = new URL("../../contracts/lenses.json", import.meta.url);
 const rowFor = (taskType) => contractOf(LENSES_URL).rows.find(({ stage, taskTypes }) => stage === "code-safety-net" && taskTypes?.includes(taskType));
 const spawnedLenses = (calls) => calls.filter(({ opts }) => opts.agentType === "pairingbuddy:lens").map(({ prompt, opts }) => ({ name: JSON.parse(blockOf(prompt, "lens")), model: opts.model }));

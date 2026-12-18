@@ -5,6 +5,8 @@
 import { holdsDoubt } from "./questions.mjs";
 import { cutAtWord } from "./lens-round.mjs";
 import { capHolds, capWaitWords } from "./unfinished-cap.mjs";
+import { DECISION_STOPS, HUMAN_STOPPED } from "./stop-codes.mjs";
+import { ANSWERED_NEXT } from "./glance.mjs";
 
 const listed = (unit) => (Array.isArray(unit?.questions) ? unit.questions : []);
 const isAnswered = (question) => typeof question?.answer === "string";
@@ -39,12 +41,49 @@ export function questionCounts(unit) {
 // unitName: the open unit's name, which a question raised between tasks is named by.
 // unfinished: { count, cap } of the cap on unfinished units (unfinished-cap.mjs); capped, the number of parked units that
 // wait, is set only while the cap holds and every unfinished unit waits on the human, so no new unit opens until one finishes.
-export function forYou({ questions = [], parked = [], unitName, unfinished } = {}) {
+// stop: the open run's stop, when one stands; then stopState says where it stands (stopStanding) and, once answered, what
+// comes next, so no surface calls an answered stop "waiting for you".
+export function forYou({ questions = [], parked = [], unitName, unfinished, stop = null } = {}) {
   const { ask, settled } = unitNeeds({ questions });
   const waits = Array.isArray(parked) ? parked : [];
   const names = counted([...waits.map((wait) => oneLine(wait?.unit)), ...ask.map((question) => questionLabel(question, unitName))].filter(Boolean));
   const capped = waits.length > 0 && capHolds(unfinished ?? {}) && waits.length >= unfinished.count;
-  return { need: waits.length + ask.length, settled: settled.length, names, ...(capped ? { capped: waits.length } : {}) };
+  const standing = stopStanding(stop, questions);
+  return { need: waits.length + ask.length, settled: settled.length, names, ...(capped ? { capped: waits.length } : {}), ...(standing === null ? {} : { stopState: { standing, ...(standing === ANSWERED ? { next: ANSWERED_NEXT } : {}) } }) };
+}
+
+// ---------- a stop the human answered ----------
+// Live (2026-12-18): a task stopped as tests-not-built, the session asked the human about it, and the human answered every
+// question in /pb-questions; the pane, the band and the status line still said WAITING FOR YOU, since that came from the
+// run's stop, which no answer touched. A question the session asks while a stop stands is linked to it (question.forStop:
+// { code, seq }), so the stop is answered once every question it raised is: the answers are in, and the session goes on
+// (pb status --action clears the stop and the task goes back, as pb stage fail and pb task end would).
+
+// The stops that ask the human: every decision stop (stop-codes.mjs DECISION_STOPS) but the human's own, which they lift.
+const ASKING_STOPS = DECISION_STOPS.filter((code) => code !== HUMAN_STOPPED);
+export const ANSWERED = "answered";
+const WAITING = "waiting";
+export { ANSWERED_NEXT };
+
+// The link a question raised at this stop carries.
+export const stopLink = (stop) => ({ code: stop.code, seq: stop.seq });
+
+// The questions raised at this stop: linked to its code and seq, so an answer to an earlier stop answers nothing here.
+export const linkedToStop = (stop, questions) => (Array.isArray(questions) ? questions : []).filter((question) => question?.forStop?.code === stop?.code && question?.forStop?.seq === stop?.seq);
+
+// Where a stop stands: "answered" once it asks the human and every question it raised has an answer; else "waiting"; null
+// with no stop.
+export function stopStanding(stop, questions) {
+  if (!stop || typeof stop !== "object") return null;
+  if (!ASKING_STOPS.includes(stop.code)) return WAITING;
+  const linked = linkedToStop(stop, questions);
+  return linked.length > 0 && linked.every(isAnswered) ? ANSWERED : WAITING;
+}
+
+// The ledger the views read: one whose stop is answered marked stopAnswered (glance.mjs reads the mark), any other as it is.
+export function withAnsweredStop(ledger, questions) {
+  if (!ledger?.stop || stopStanding(ledger.stop, questions) !== ANSWERED) return ledger;
+  return { ...ledger, stopAnswered: true };
 }
 
 const oneLine = (text) => String(text ?? "").replace(/\s+/g, " ").trim();
