@@ -346,6 +346,7 @@ JS_TEST_FILES = [
     "tests/js/changelog-merge-cli.test.mjs",
     "tests/js/generated-files.test.mjs",
     "tests/js/generated-files-cli.test.mjs",
+    "tests/js/take-in-rebuild-lint.test.mjs",
     "tests/js/movable.test.mjs",
     "tests/js/attempt-put-away.test.mjs",
     "tests/js/pinned-types-cli.test.mjs",

@@ -29,7 +29,7 @@ import { ownerProbe } from "../shared-node/owner-process.mjs";
 import { GitConfigRefused, baseBranch, defaultBranchOf, gitConfigPath, isBranchProtected, loadGitConfig, protectedBranches, readGitConfig, validateGitConfig } from "../shared-node/gitconf.mjs";
 import { doctorWarnings } from "../shared-node/git-doctor.mjs";
 import { isChangelogPath, keepBothChangelog } from "../shared-node/changelog-merge.mjs";
-import { GeneratedRefused, declaredGenerators, generatorsOf, isGeneratedOf, mendSweep, mergeSplit } from "../shared-node/generated-files.mjs";
+import { GeneratedRefused, declaredGenerators, generatorFailedSuite, generatorsOf, isGeneratedOf, mendSweep, mergeSplit, takeInRebuildDue } from "../shared-node/generated-files.mjs";
 import { outsideGlobs } from "../shared-node/glob-match.mjs";
 import { PlanRefused, boxesUnder, checkboxes, planFile, planLocation, replaceFile, tickPlanBox, withHandDone, withSkipped, writePrLine } from "../shared-node/plan-boxes.mjs";
 import { humanTasksLeft, insertTaskInUnit, replaceTask } from "../shared-node/plan-text.mjs";
@@ -521,7 +521,9 @@ function runOpen(args) {
   // The short pb a human's ! line names from here on.
   ensureShim(root);
   const takenIn = kind === "code" ? baseFirstAtOpen(root, gitConfig) : null;
-  return { ok: true, kind, branch: takenIn === null ? branch : currentBranch(root), runDir: dir, ...(cleared.length === 0 ? {} : { cleared }), ...(takenIn === null ? {} : { baseFirst: takenIn }), ...noticesField(planned?.notices ?? []) };
+  // A base taken in now was rebuilt with it; else a unit an earlier take-in left stale heals before its task's first stage.
+  const healed = kind === "code" && takenIn === null ? healAtTaskStart(root) : {};
+  return { ok: true, kind, branch: takenIn === null ? branch : currentBranch(root), runDir: dir, ...(cleared.length === 0 ? {} : { cleared }), ...(takenIn === null ? {} : { baseFirst: takenIn }), ...healed, ...noticesField(planned?.notices ?? []) };
 }
 
 // pb run retask: the open code run's task set to the unit's pb-named step, in its ledger and in task.json stamped with the
@@ -606,6 +608,16 @@ function baseFirstAtOpen(root, gitConfig) {
     if (e instanceof Refusal) return { ok: false, refused: e.message };
     throw e;
   }
+}
+
+// A code task's start with no take-in: the generated outputs a past take-in of the base left stale are rebuilt
+// (rebuildAfterTakeIn), so the task never starts on a red suite it did not cause. Its notes, {} when nothing was due.
+function healAtTaskStart(root) {
+  const unit = readOpenUnit(root);
+  if (unit === null) return {};
+  const rebuilt = rebuildAfterTakeIn(root, unit, { tookIn: false, mayHeal: true });
+  recordRebuild(root, rebuilt);
+  return rebuilt.notes;
 }
 
 // A fetch that may fail (no remote, offline): false when it did.
@@ -5702,24 +5714,39 @@ async function reconcileUnit(root, unitBefore) {
     const baseline = baselineDue(root, step.done.status) ? await baselineAgain(root) : null;
     return baseline === null ? step.done : { ...step.done, baseline: suiteSummary(baseline) };
   }
-  const { unit, result, unitAfterRemap, adopted, marked, left, undone } = step;
+  const { unit, result, unitAfterRemap, adopted, marked, left, undone, rebuilt } = step;
   // A rebased fix unit has new commits for its whole PR, so the full suite runs even with no task of its own. Never on
   // conflict-marked code: no suite judges it (live, 2026-12-16: 23 minutes hung on one), and the task that mends the
   // conflicts runs the suite on the mended code.
-  const suite = marked.length === 0 && (unit.tasks.length > 0 || result.fixRebased) ? await rebaseSuiteOf(root, unit) : null;
+  // A generator that failed recorded its failed suite already (rebuildAfterTakeIn): no suite runs on outputs it left stale.
+  const suite = marked.length === 0 && rebuilt.suite === undefined && (unit.tasks.length > 0 || result.fixRebased) ? await rebaseSuiteOf(root, unit) : null;
   const rebaseSuite = suite === null ? {} : { rebaseSuite: suite.rebaseSuite };
   writeJsonAtomic(unitPathOf(root), { ...reconciledUnit(unitAfterRemap, result), ...rebaseSuite });
   // The failed run is evidence, so it lands in the unit before the refusal.
   if (suite !== null && !suiteGreen(suite.rebaseSuite)) {
     throw new Refusal(`the full suite failed at HEAD ${suite.rebaseSuite.head.slice(0, 7)} after the rebase. pb publish refuses until a full suite passes at HEAD; ${pbCommand("status --action")} names the way on. ${suite.text}`);
   }
-  return { ok: true, status: "reconciled", base: result.base, baseSha: result.baseSha, unstack: result.unstack, ...rebaseSuite, ...(adopted.length > 0 && { adopted }), ...undone, ...left() };
+  return { ok: true, status: "reconciled", base: result.base, baseSha: result.baseSha, unstack: result.unstack, ...rebaseSuite, ...(adopted.length > 0 && { adopted }), ...undone, ...rebuilt.notes, ...left() };
 }
 
 // Everything pb unit status does before a full suite: the base taken in when nothing stands in the way, the unit's commits
-// remapped, conflicts handed on. { done } when no suite follows (the base current, or taken in inside a code run, with
-// inCodeRun set), else what the suite step needs.
+// remapped, conflicts handed on, then the generated outputs rebuilt (rebuildAfterTakeIn). { done } when no suite follows
+// (the base current, or taken in inside a code run, with inCodeRun set), else what the suite step needs, with rebuilt: the
+// rebuild's notes, and the failed suite it recorded in unitAfterRemap, if any.
 function reconcileBeforeSuite(root, unitBefore) {
+  const { tookIn, ...step } = takeBaseIn(root, unitBefore);
+  if (step.done !== undefined) {
+    const rebuilt = rebuildAfterTakeIn(root, readUnitOrRefuse(root), { tookIn, mayHeal: openRunOf(root) === null });
+    recordRebuild(root, rebuilt);
+    return { ...step, done: { ...step.done, ...rebuilt.notes } };
+  }
+  const rebuilt = rebuildAfterTakeIn(root, step.unit, { tookIn, mayHeal: openRunOf(root) === null });
+  return { ...step, unitAfterRemap: withRebuild(step.unitAfterRemap, rebuilt), rebuilt };
+}
+
+// The base taken in when nothing stands in the way, the unit's commits remapped, conflicts handed on; tookIn says whether
+// a take-in came in (made now, or found in HEAD and not recorded yet).
+function takeBaseIn(root, unitBefore) {
   const gitConfig = loadGitConfigOrRefuse(root);
   freshenMendTasks(root);
   // The mend first (auto-route.mjs mendStep): its resolution committed, then recorded as the run's, before the base is read.
@@ -5735,7 +5762,7 @@ function reconcileBeforeSuite(root, unitBefore) {
   const inPublish = openRunOf(root)?.kind === "publish";
   const read = status0.status === "moved" && before.length === 0 ? publishTakeInOf(root, unitBefore) : null;
   const leftOut = read !== null && (inPublish || read.why === "capped") ? read : null;
-  if (leftOut !== null && !leftOut.take) return { done: { ok: true, status: "current", base: unitBefore.base, baseSha: unitBefore.baseSha, baseLeftOut: leftOut.text, ...mendNotes } };
+  if (leftOut !== null && !leftOut.take) return { tookIn: false, done: { ok: true, status: "current", base: unitBefore.base, baseSha: unitBefore.baseSha, baseLeftOut: leftOut.text, ...mendNotes } };
   // The one take-in rule (auto-route.mjs takeInStep): a base that cannot come in now is held, never a refusal naming a verb
   // that refuses in turn.
   const step0 = takeInStepOf(root, unitBefore, gitConfig, status0, before);
@@ -5743,6 +5770,7 @@ function reconcileBeforeSuite(root, unitBefore) {
   const result0 = step0.do === "take-in" ? baseStatusFor(root, unitBefore, gitConfig) : status0;
   // A rebase that left a recorded commit unmatched is undone and the base merged in instead, before anything reads HEAD.
   const rebaseUndone = result0.status === "reconciled" && unitBefore.tasks.length > 0 && undoUnmatchedRebase(root, unitBefore, result0.fixRebased ? { ...result0, baseSha: rebasedPrHead(root, unitBefore, result0.fixBase) } : result0, gitConfig);
+  const tookIn = step0.do === "take-in" || result0.status === "reconciled";
   const undone = rebaseUndone ? { rebaseUndone: "a recorded commit had no match after the rebase, so pb undid it (git reset --keep to the head before it) and merged the base in instead" } : {};
   // A merge that left conflicts marked recorded them in unit.json: carry that record on.
   const unit = { ...unitBefore, ...(readUnitOrRefuse(root).mergeConflicts ? { mergeConflicts: readUnitOrRefuse(root).mergeConflicts } : {}) };
@@ -5756,20 +5784,20 @@ function reconcileBeforeSuite(root, unitBefore) {
     return { ...mendNotes, conflictsLeft: marked, next: conflictMendAction(root, readUnitOrRefuse(root)), ...(ended === "publish" ? { publishRunEnded: true } : ended === "code" ? { codeRunEnded: true } : {}) };
   };
   if (step0.do === "held") {
-    return { done: { ok: true, status: "held", base: unit.base, baseSha: unit.baseSha, held: step0.why, next: step0.next, ...left() } };
+    return { tookIn, done: { ok: true, status: "held", base: unit.base, baseSha: unit.baseSha, held: step0.why, next: step0.next, ...left() } };
   }
   refuseRebaseNeeded(unit, result0);
   if (result0.status === "current") {
     const adopted = adoptHumanCommits(root, unit);
-    return { done: { ok: true, status: "current", base: unit.base, baseSha: unit.baseSha, ...(adopted.length > 0 && { adopted }), ...left() } };
+    return { tookIn, done: { ok: true, status: "current", base: unit.base, baseSha: unit.baseSha, ...(adopted.length > 0 && { adopted }), ...left() } };
   }
   const result = result0.fixRebased ? { ...result0, baseSha: rebasedPrHead(root, unit, result0.fixBase) } : result0;
   const { unit: unitAfterRemap, adopted } = unit.tasks.length > 0 ? remappedUnit(root, unit, result, gitConfig) : { unit, adopted: [] };
   if (inCodeRun(root)) {
     writeJsonAtomic(unitPathOf(root), reconciledUnit(unitAfterRemap, result));
-    return { inCodeRun: true, done: { ok: true, status: "reconciled", base: result.base, baseSha: result.baseSha, unstack: result.unstack, ...(adopted.length > 0 && { adopted }), ...undone, ...left() } };
+    return { tookIn, inCodeRun: true, done: { ok: true, status: "reconciled", base: result.base, baseSha: result.baseSha, unstack: result.unstack, ...(adopted.length > 0 && { adopted }), ...undone, ...left() } };
   }
-  return { unit, result, unitAfterRemap, adopted, marked, left, undone };
+  return { tookIn, unit, result, unitAfterRemap, adopted, marked, left, undone };
 }
 
 // Ends the open run when conflicts need their own task first: pb's own idle publish run (no stage running and no pb publish
@@ -5819,7 +5847,7 @@ function commitMend(root, unit) {
   const { commit, left } = mendSweep({ entries: statusEntries(root), isGenerated: isGeneratedOf(generators), resolving, exclude });
   const notes = {
     ...(left.length > 0 && { mendLeft: { files: left, note: `pb's commit of the base merge's resolution leaves these out: untracked files no generator writes, or changes made after the resolution was committed. Commit or remove them; if a generator writes them, declare it in .pairingbuddy/git-config.json "generated" (${pbCommand("config propose")} while a run has it pinned)` } }),
-    ...(failed.length > 0 && { mendGenerator: { failed, note: "a generator failed on the resolved sources, so its outputs may be stale: the full suite at the task's end judges the code" } }),
+    ...(failed.length > 0 && { mendGenerator: { failed: failed.map(failedLine), note: "a generator failed on the resolved sources, so its outputs may be stale: the full suite at the task's end judges the code" } }),
   };
   if (commit.length === 0) return { notes };
   const context = "the resolution is left uncommitted";
@@ -5831,27 +5859,78 @@ function commitMend(root, unit) {
 const GENERATOR_TIMEOUT_MS = 600_000;
 
 // Runs each generator whose check says its outputs are stale (every one with no check), then stages each output git sees
-// changed. { staged, failed }: the outputs staged, and each generator that failed with its last line of output.
+// changed. { staged, failed }: the outputs staged, and each generator that failed ({ command, exitCode, excerpt }).
 function rebuildGenerated(root, generators) {
   const failed = [];
   for (const { command, check } of generators) {
     if (check !== null && spawnSync(check[0], check.slice(1), { cwd: root, stdio: "ignore", timeout: GENERATOR_TIMEOUT_MS }).status === 0) continue;
     const done = spawnSync(command[0], command.slice(1), { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: GENERATOR_TIMEOUT_MS });
-    if (done.status !== 0) failed.push(`${command.join(" ")}: ${(done.stderr || done.stdout || done.error?.message || `exit ${done.status}`).trim().split("\n").at(-1)}`);
+    if (done.status !== 0) failed.push({ command: command.join(" "), exitCode: done.status, excerpt: (done.stderr || done.stdout || done.error?.message || `exit ${done.status}`).trim().slice(-1500) });
   }
   const staged = generators.length === 0 ? [] : [...new Set(statusEntries(root).map(({ path }) => path).filter(isGeneratedOf(generators)))];
   if (staged.length > 0) runGit(root, ["add", "--", ...staged], { context: "the generated files are left unstaged" });
   return { staged, failed };
 }
 
-// After a merge pb made that git committed by itself: outputs its generators find stale are rebuilt and go in the merge
-// (amended, before anything records its sha). A fast-forward is no merge of pb's and is left alone. An amend the repo's
-// hooks refuse puts the outputs back as the merge had them.
-function rebuildIntoMerge(root, generators) {
-  if (generators.length === 0 || (tryGit(root, ["rev-list", "--parents", "-n", "1", "HEAD"]) ?? "").split(" ").length !== 3) return;
-  const { staged } = rebuildGenerated(root, generators);
+// A failed generator in one line: its command and the last line it printed.
+const failedLine = ({ command, excerpt }) => `${command}: ${excerpt.split("\n").at(-1)}`;
+
+const REBUILD_SUBJECT = "chore: Rebuild the generated files from their sources";
+
+// The one step every take-in of the base goes through (a merge or a rebase, clean or with conflicts pb settled, from pb unit
+// status, pb unit rebase, pb human take-base, a code run's base first, a publish run's take-in, a fix unit's, a restack),
+// and every code task's start: git merges generated files as text and runs no generator, so a take-in that comes in clean
+// can leave them stale (live, 2026-12-18: T8b, T9a and T9b each started their next task on a red suite). When
+// generated-files.mjs takeInRebuildDue says so, the repo's generators (git-config.json "generated") rebuild what their
+// checks find stale, and the rebuilt outputs go in as one commit of their own, recorded as the unit's (the run's, in a code
+// run), so nothing adopts it as a human's. Always that one commit, never an amend of the merge: it works the same after a
+// merge, after a rebase, and for a unit whose merge is already under later commits (an amend could only touch a merge still
+// at HEAD); it rewrites no sha pb or a remote may hold; and the merge stays git's own, so its remerge-diff shows no file
+// written by hand. A generator that fails, or a commit the repo's hooks refuse, puts the outputs back as HEAD has them and
+// records a failed suite at HEAD that names it (generatorFailedSuite): the unit's next step is the Mend, never a silent red.
+// tookIn: a take-in came in now; mayHeal: no run is open, or a code task is starting, so a past take-in may be healed.
+// { notes, sha, suite }: notes for the caller's output; the commit made, or the failed suite to record, if any.
+function rebuildAfterTakeIn(root, unit, { tookIn, mayHeal }) {
+  const generators = generatorsOf(loadGitConfigOrRefuse(root));
+  if (generators.length === 0) return { notes: {} };
+  const ledger = existsSync(ledgerPathOf(root)) ? readLedger(ledgerPathOf(root)) : null;
+  const from = unit.fixOf ? unit.fixBase : unit.baseSha;
+  const due = takeInRebuildDue({
+    generators,
+    marked: conflictFilesLeft(root, unit).length,
+    clean: remainingFiles(root).length === 0,
+    onBranch: currentBranch(root) === unit.branch,
+    stageActive: ledger !== null && isStageActive(ledger),
+    mayHeal,
+    tookIn,
+    holdsBaseMerge: (unit.baseMerges ?? []).length > 0 || (unit.mergeConflicts ?? []).length > 0 || (tryGit(root, ["rev-list", "--merges", "-n", "1", `${from}..HEAD`]) ?? "") !== "",
+  });
+  if (!due) return { notes: {} };
+  const { staged, failed } = rebuildGenerated(root, generators);
+  if (staged.length === 0 && failed.length === 0) return { notes: {} };
+  const commit = failed.length === 0 ? spawnSync("git", ["commit", "-q", "-m", REBUILD_SUBJECT, "--", ...staged], { cwd: unitGitCwd(root), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }) : null;
+  if (commit?.status === 0) return { sha: headOf(root), notes: { rebuilt: { files: staged, note: `a take-in of the base left these generated files stale; pb rebuilt them with their generators in one commit of their own (${REBUILD_SUBJECT})` } } };
+  putOutputsBack(root, staged);
+  const failures = commit === null ? failed : [{ command: "git commit", exitCode: commit.status, excerpt: `the repo's hooks refused the commit of the rebuilt outputs: ${(commit.stderr || commit.stdout).trim()}` }];
+  return {
+    suite: generatorFailedSuite({ failed: failures, head: headOf(root) }),
+    notes: { generatorFailed: { failed: failures.map(failedLine), note: "the generated files could not be rebuilt after the take-in, so they stay as git merged them and the suite counts as failed at HEAD: the unit's next step is the Mend that makes the generator run" } },
+  };
+}
+
+// What rebuildAfterTakeIn made, recorded where it belongs: the commit in the code run's ledger (in the unit's commits with
+// no code run open), the failed suite in the unit. A caller that writes the unit itself afterwards uses withRebuild.
+function recordRebuild(root, { sha, suite }) {
+  const inRun = sha !== undefined && inCodeRun(root);
+  if (inRun) updateLedger(ledgerPathOf(root), (ledger) => ({ ...ledger, commits: [...ledger.commits, sha] }));
+  if (suite !== undefined || (sha !== undefined && !inRun)) writeJsonAtomic(unitPathOf(root), withRebuild(readUnitOrRefuse(root), { sha: inRun ? undefined : sha, suite }));
+}
+
+const withRebuild = (unit, { sha, suite }) => ({ ...unit, ...(sha !== undefined && { commits: [...unit.commits, sha] }), ...(suite !== undefined && { rebaseSuite: suite }) });
+
+// The staged outputs put back as HEAD has them; one HEAD lacks is removed.
+function putOutputsBack(root, staged) {
   if (staged.length === 0) return;
-  if (spawnSync("git", ["commit", "--amend", "--no-edit", "-q"], { cwd: unitGitCwd(root), stdio: "ignore" }).status === 0) return;
   runGit(root, ["reset", "-q", "--", ...staged], { context: "the rebuilt outputs are left in the tree" });
   const inHead = staged.filter((file) => tryGit(root, ["cat-file", "-e", `HEAD:${file}`]) !== null);
   if (inHead.length > 0) runGit(root, ["checkout", "-q", "--", ...inHead], { context: "the rebuilt outputs are left in the tree" });
@@ -5978,10 +6057,7 @@ function rebaseOntoBase(root, unit, gitConfig, result) {
   const how = merging ? "merge" : "rebase";
   const argv = merging ? ["merge", "--no-edit", target] : ["rebase", "--onto", target, result.from, unit.branch];
   const done = spawnSync("git", argv, { cwd: unitGitCwd(root), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
-  if (done.status === 0) {
-    if (merging) rebuildIntoMerge(root, generatorsOf(gitConfig));
-    return;
-  }
+  if (done.status === 0) return;
   spawnSync("git", [how, "--abort"], { cwd: unitGitCwd(root), stdio: "ignore" });
   mergeLeavingConflicts(root, unit, target, (done.stderr || done.stdout).trim().split("\n").at(-1));
 }
@@ -5996,10 +6072,7 @@ function rebaseOntoBase(root, unit, gitConfig, result) {
 function mergeLeavingConflicts(root, unit, target, why) {
   const generators = generatorsOf(loadGitConfigOrRefuse(root));
   const merged = spawnSync("git", ["merge", "--no-ff", "--no-edit", target], { cwd: unitGitCwd(root), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
-  if (merged.status === 0) {
-    rebuildIntoMerge(root, generators);
-    return;
-  }
+  if (merged.status === 0) return;
   const conflicted = (tryGit(root, ["diff", "--name-only", "--diff-filter=U"]) ?? "").split("\n").filter(Boolean);
   if (conflicted.length === 0) {
     spawnSync("git", ["merge", "--abort"], { cwd: unitGitCwd(root), stdio: "ignore" });
