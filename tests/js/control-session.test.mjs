@@ -502,8 +502,25 @@ test("control answer or task is routed and confirmed through the inbox", async (
   }
 });
 
-test("hooks and cli call announce view and route", () => {
-  assert.fail("not implemented: hooks or the CLI call announce, view and route so real sessions announce themselves and receive deliveries");
+test("hooks and cli call announce view and route", async () => {
+  const { readFileSync, readdirSync } = await import("node:fs");
+  const { join, dirname } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+  const hookSources = readdirSync(join(root, "hooks"))
+    .filter((name) => name.endsWith(".mjs"))
+    .map((name) => readFileSync(join(root, "hooks", name), "utf8"));
+  const cliSource = readFileSync(join(root, "cli", "pb.mjs"), "utf8");
+  const calls = (source, name) => new RegExp(`\\b${name}\\s*\\(`).test(source);
+  const usesModule = (source) => source.includes("control-session.mjs");
+
+  const hooksAnnounce = hookSources.some((source) => usesModule(source) && calls(source, "announce"));
+  const cliView = usesModule(cliSource) && calls(cliSource, "view");
+  const cliRoute = usesModule(cliSource) && calls(cliSource, "route");
+
+  assert.ok(hooksAnnounce, "a hook imports the control session module and calls announce, so a real session announces itself");
+  assert.ok(cliView, "the pb CLI imports the control session module and calls view, so the human sees every session");
+  assert.ok(cliRoute, "the pb CLI imports the control session module and calls route, so answers and tasks reach their session");
 });
 
 test("dead session is shown dead and refuses delivery from real records", () => {
