@@ -10,7 +10,7 @@ import { codeFilesOf } from "./edge-behaviour.mjs";
 const listed = (paths) => paths.join(", ");
 
 // The code files the branch changed: changed paths less tests and generated outputs.
-export const branchCodeFiles = ({ changed = [], testDirectories = [], isGenerated = () => false }) => codeFilesOf(changed, testDirectories).filter((path) => !isGenerated(path));
+export const branchCodeFiles = ({ changed = [], isGenerated = () => false }) => codeFilesOf(changed).filter((path) => !isGenerated(path));
 
 // ---------- taking the code away and putting it back ----------
 
