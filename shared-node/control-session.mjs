@@ -1,16 +1,30 @@
 // Control session (Task 141): what a session announces to the control session.
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 export function writeRecord({ dir, record }) {
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, `${encodeURIComponent(record.session_id)}.json`), JSON.stringify(record));
+  const file = join(dir, `${encodeURIComponent(record.session_id)}.json`);
+  // Written beside the record and renamed over it, so a reader never sees a half-written file.
+  const temp = `${file}.${process.pid}.tmp`;
+  writeFileSync(temp, JSON.stringify(record));
+  renameSync(temp, file);
 }
 
+function readRecord(path) {
+  try {
+    return JSON.parse(readFileSync(path, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+// An unreadable record is skipped, so one bad file does not hide every other session.
 export function readRecords({ dir }) {
   return readdirSync(dir)
     .filter((name) => name.endsWith(".json"))
-    .map((name) => JSON.parse(readFileSync(join(dir, name), "utf8")));
+    .map((name) => readRecord(join(dir, name)))
+    .filter((record) => record !== null && typeof record === "object");
 }
 
 export function listSessions({ dir, now, sent }) {
