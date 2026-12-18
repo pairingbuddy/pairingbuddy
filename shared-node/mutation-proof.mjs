@@ -10,30 +10,48 @@ import { codeFilesOf, gapFiles, importedPaths, importsReach } from "./edge-behav
 const SHORT = 12;
 const listed = (paths) => paths.join(", ");
 
-// The code a passing test is meant to cover. An edge gap: the files recorded with it (and those its words name), else
-// the code the task changed that the test imports, else all the code the task changed. A plain RED: the task's code the
-// test imports, else all of it (a test that runs a command imports none). Returns { files } and, when none, { why }.
-export function proofTargets({ testFile, testText, gap = null, taskFiles = [], testDirectories = [] }) {
-  const own = gap === null ? [] : gapFiles(gap).filter((path) => codeFilesOf([path], testDirectories).length > 0);
+// The code a passing test is meant to cover, from the first tier that has any: the files the human named for the test or
+// its gap (pb human proof-files); an edge gap's recorded files and the code files its words name that are in the repo;
+// the code the work changed that the test imports; all the code the work changed (a test that runs a command imports
+// none). The work is the task's commits and the whole branch's (branchFiles: its merge-base with its base to HEAD): a
+// task's code is often committed in an earlier run or task of the same branch (live, 2026-12-18, 8 gaps refused as "the
+// task changed no code yet"). Tests and generated outputs never count. Returns { files }, or with none { files: [], why },
+// plus cannot: true for an edge gap or a human-named test: its code exists, so finding none is pb's own limit, which no
+// try of the test can mend. A plain RED with no code anywhere passes before any code, which is the test's to mend.
+export function proofTargets({ testFile, testText, gap = null, named = [], taskFiles = [], branchFiles = [], testDirectories = [], exists = () => true, isGenerated = () => false }) {
+  const code = (paths) => codeFilesOf(paths, testDirectories).filter((path) => !isGenerated(path) && exists(path));
+  const human = code(named);
+  if (human.length > 0) return { files: human };
+  const own = gap === null ? [] : code(gapFiles(gap));
   if (own.length > 0) return { files: own };
-  const task = codeFilesOf(taskFiles, testDirectories);
-  if (task.length === 0) return { files: [], why: gap === null ? "the task changed no code yet, so there is no code of the task it could fail without" : `${gap.id} names no file its behaviour lives in, and the task changed no code yet, so there is no code it could fail without` };
+  const work = code([...taskFiles, ...branchFiles]);
+  if (work.length === 0) {
+    if (gap === null) return { files: [], why: "the task changed no code yet, so there is no code of the task it could fail without" };
+    return { files: [], cannot: true, why: `pb could not find the code to take away: ${gap.id} names no file pb can find, and neither this task nor its branch changed a code file outside the tests` };
+  }
   const imports = importedPaths(testText, testFile);
-  const imported = task.filter((file) => importsReach(imports, file));
-  return { files: imported.length > 0 ? imported : task };
+  const imported = work.filter((file) => importsReach(imports, file));
+  return { files: imported.length > 0 ? imported : work };
 }
 
 // The states before the code was written, newest first: for an edge gap, before the commit of the step that handed it
-// back (when that step committed), then before the task's first commit. [{ ref, what }]; none before any commit.
-export function proofRefs({ gap = null, checkpoints = [], commits = [] }) {
+// back (when that step committed); before the task's first commit; then the branch's merge-base with its base, before
+// any of the branch's work. [{ ref, what }]; none when none is known.
+export function proofRefs({ gap = null, checkpoints = [], commits = [], mergeBase = null }) {
   const refs = [];
   const key = gap?.from?.key;
   const wrote = typeof key === "string" ? (Array.isArray(checkpoints) ? checkpoints : []).find((one) => one?.key === key && one.committed === true && typeof one.sha === "string") : undefined;
   if (wrote !== undefined) refs.push({ ref: `${wrote.sha}^`, what: `before ${wrote.sha.slice(0, SHORT)}, the commit that wrote it` });
   const first = (Array.isArray(commits) ? commits : []).find((sha) => typeof sha === "string");
   if (first !== undefined && first !== wrote?.sha) refs.push({ ref: `${first}^`, what: "before the task" });
+  if (typeof mergeBase === "string" && mergeBase !== "") refs.push({ ref: mergeBase, what: "before this branch's work (its merge-base with its base)" });
   return refs;
 }
+
+// The stop when pb cannot find the code for one or more tests: pb's own limit, so no agent's try is spent on it.
+// tests: [{ id, gap }] (gap: its id or null); command: the start of the human's line (e.g. "! pb human proof-files").
+export const noProofTargetText = (tests, command) =>
+  `pb could not find the code to take away for these tests: ${tests.map(({ id, gap }) => (gap ? `${id} (${gap})` : id)).join(", ")}. Each passes at once, and such a test is taken only once pb proves it fails without its code, but neither the test, its gap nor this branch's work names a code file pb can take away. No agent can mend that, so none was asked to. Name the code each behaviour lives in: ${command} <test or gap id> <file>..., or name an existing test for a gap with pb human edge-test`;
 
 // ---------- taking the code away and putting it back ----------
 
@@ -90,11 +108,13 @@ const EXCERPT = 600;
 // exitCode, excerpt } or { proven: false, why }.
 export async function proveCanFail({ files, refs, io, at, resolve, run }) {
   const present = files.filter((path) => io.read(path) !== null);
-  if (present.length === 0) return { proven: false, why: `none of ${listed(files)} is in the tree, so pb has no code to take away` };
+  if (present.length === 0) return { proven: false, cannot: true, why: `none of ${listed(files)} is in the tree, so pb has no code to take away` };
   let tried = null;
+  const seen = new Set();
   for (const { ref, what } of refs) {
     const sha = resolve(ref);
-    if (sha === null) continue;
+    if (sha === null || seen.has(sha)) continue;
+    seen.add(sha);
     const swaps = present.map((path) => ({ path, before: at(sha, path) })).filter(({ path, before }) => !same(before, io.read(path)));
     if (swaps.length === 0) continue;
     const ran = await swapFiles({ io, swaps, run });

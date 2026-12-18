@@ -6,7 +6,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 
-import { proofRefs, proofTargets, proveCanFail, RestoreFailed, swapFiles } from "../../shared-node/mutation-proof.mjs";
+import { noProofTargetText, proofRefs, proofTargets, proveCanFail, RestoreFailed, swapFiles } from "../../shared-node/mutation-proof.mjs";
 
 const TEST_TEXT = 'import { readText } from "../src/reader.mjs";\nimport { helper } from "./helper.mjs";\n';
 
@@ -44,6 +44,59 @@ describe("which code a passing test is meant to cover", () => {
   });
 });
 
+// Live (2026-12-18): the task's code was committed in earlier runs of the same task and earlier tasks of the branch. The
+// safety net handed 8 gaps back, filed by an older pb with no files; each new test passed at once, and pb refused all 8
+// as "the task changed no code yet", since it looked only at the current run's commits. The fallback is the branch's
+// own work: the code files changed between its merge-base with its base and HEAD.
+describe("a gap with no files: the code the whole branch changed", () => {
+  const gap = { id: "edge-1", text: "the reader skips a blank first line", from: {} };
+  const BRANCH = ["src/reader.mjs", "src/writer.mjs", "tests/reader.test.mjs", "dist/bundle.mjs", "README.md"];
+  const isGenerated = (path) => path.startsWith("dist/");
+
+  test("the current run changed nothing: the branch's code files the test imports", () => {
+    const targets = proofTargets({ testFile: "tests/reader.test.mjs", testText: TEST_TEXT, gap, taskFiles: [], branchFiles: BRANCH, testDirectories: ["tests"], isGenerated });
+
+    assert.deepEqual(targets.files, ["src/reader.mjs"]);
+  });
+
+  test("a test that imports none of them: every code file the branch changed, never a test or a generated output", () => {
+    const targets = proofTargets({ testFile: "tests/cli.test.mjs", testText: "", gap, taskFiles: [], branchFiles: BRANCH, testDirectories: ["tests"], isGenerated });
+
+    assert.deepEqual(targets.files, ["src/reader.mjs", "src/writer.mjs"]);
+  });
+
+  test("a file the gap's words name comes before the branch's, only when it is in the repo", () => {
+    const named = { ...gap, text: "src/writer.mjs keeps the order; src/gone.mjs too" };
+    const exists = (path) => path !== "src/gone.mjs";
+
+    assert.deepEqual(proofTargets({ testFile: "tests/reader.test.mjs", testText: TEST_TEXT, gap: named, branchFiles: BRANCH, testDirectories: ["tests"], exists }).files, ["src/writer.mjs"]);
+  });
+
+  test("files the human named for the test or its gap come first of all", () => {
+    const recorded = { ...gap, from: { files: ["src/reader.mjs"] } };
+
+    assert.deepEqual(proofTargets({ testFile: "tests/reader.test.mjs", testText: TEST_TEXT, gap: recorded, named: ["src/writer.mjs"], branchFiles: BRANCH, testDirectories: ["tests"] }).files, ["src/writer.mjs"]);
+  });
+
+  test("no code anywhere: pb cannot find the code, which is pb's limit, not the test's fault", () => {
+    const targets = proofTargets({ testFile: "tests/reader.test.mjs", testText: TEST_TEXT, gap, taskFiles: [], branchFiles: ["README.md", "tests/reader.test.mjs"], testDirectories: ["tests"] });
+
+    assert.deepEqual(targets.files, []);
+    assert.equal(targets.cannot, true);
+    assert.match(targets.why, /pb could not find the code/);
+  });
+});
+
+describe("pb's own limit is one stop, naming every test it hits", () => {
+  test("the stop names each test and its gap, and how the human unblocks it", () => {
+    const text = noProofTargetText([{ id: "t1", gap: "edge-1" }, { id: "t2", gap: null }], "! pb human proof-files");
+
+    assert.match(text, /pb could not find the code to take away for these tests: t1 \(edge-1\), t2/);
+    assert.match(text, /! pb human proof-files <test or gap id> <file>/);
+    assert.match(text, /pb human edge-test/);
+  });
+});
+
 describe("the state before the code was written", () => {
   const S = "a".repeat(40);
   const FIRST = "b".repeat(40);
@@ -62,6 +115,17 @@ describe("the state before the code was written", () => {
   test("a plain RED: before the task; with no commit of the task, none", () => {
     assert.deepEqual(proofRefs({ gap: null, checkpoints: [], commits: [FIRST] }).map(({ ref }) => ref), [`${FIRST}^`]);
     assert.deepEqual(proofRefs({ gap: null, checkpoints: [], commits: [] }), []);
+  });
+
+  test("last of all, the branch's merge-base with its base: the state before the branch's work", () => {
+    const BASE = "c".repeat(40);
+    const gap = { id: "edge-1", text: "x", from: {} };
+
+    const refs = proofRefs({ gap, checkpoints: [], commits: [], mergeBase: BASE });
+
+    assert.deepEqual(refs.map(({ ref }) => ref), [BASE]);
+    assert.match(refs[0].what, /before this branch's work/);
+    assert.deepEqual(proofRefs({ gap: null, commits: [FIRST], mergeBase: BASE }).map(({ ref }) => ref), [`${FIRST}^`, BASE]);
   });
 });
 
@@ -192,6 +256,30 @@ describe("the proof", () => {
     assert.match(proof.why, /timed out/);
   });
 
+  test("a file new on the branch is taken out while the test runs, and put back byte for byte", async () => {
+    const { io, text, tree } = fakeTree({ "src/a.mjs": "behaviour\n" });
+    tree.get("src/a.mjs").mode = 0o755;
+
+    const proof = await proveCanFail({ files: ["src/a.mjs"], refs: [{ ref: "base", what: "before this branch's work" }], io, at: () => null, resolve: (ref) => ref, run: runOf(text) });
+
+    assert.equal(proof.proven, true);
+    assert.equal(proof.ref, "base");
+    assert.equal(text("src/a.mjs"), "behaviour\n");
+    assert.equal(tree.get("src/a.mjs").mode, 0o755);
+  });
+
+  test("two states before that are one commit run the test once", async () => {
+    const { io } = fakeTree({ "src/a.mjs": "behaviour\n" });
+    let runs = 0;
+
+    await proveCanFail({ files: ["src/a.mjs"], refs: [{ ref: "f^", what: "before the task" }, { ref: "base", what: "before this branch's work" }], io, at: () => Buffer.from("old\n"), resolve: () => "c".repeat(40), run: async () => {
+      runs += 1;
+      return { exitCode: 0, timedOut: false, excerpt: "" };
+    } });
+
+    assert.equal(runs, 1);
+  });
+
   test("no file to take away: not proven, with the reason", async () => {
     const { io } = fakeTree({});
 
@@ -199,5 +287,6 @@ describe("the proof", () => {
 
     assert.equal(proof.proven, false);
     assert.match(proof.why, /none of src\/gone\.mjs is in the tree/);
+    assert.equal(proof.cannot, true, "pb's own limit: no try of the test can mend it");
   });
 });
