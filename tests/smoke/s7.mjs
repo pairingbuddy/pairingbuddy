@@ -14,3 +14,15 @@ export function assertOrder(ledger) {
   if (lastGate !== EXPECTED_LAST_GATE) throw new Error(`S7: last gate is ${lastGate}, expected ${EXPECTED_LAST_GATE}`);
   return { stages, lastGate };
 }
+
+function checkedBlocks(plan) {
+  return plan.split(/\n(?=- \[[ x]\] )/).filter((block) => block.startsWith("- [x] "));
+}
+
+export function assertCheckedBytes(before, after) {
+  for (const block of checkedBlocks(before)) {
+    if (after.includes(block)) continue;
+    const title = block.match(/\*\*(Task \d+)/)?.[1] ?? block.split("\n")[0];
+    throw new Error(`S7: checked ${title} changed in the re-plan`);
+  }
+}
