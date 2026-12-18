@@ -8,23 +8,36 @@ import { isAbsolute } from "node:path";
 try {
   const payload = JSON.parse(readFileSync(0, "utf8"));
   const { clearPause, isGoOn, readPause } = await import("../shared-node/pause.mjs");
-  const { takeInbox } = await import("../shared-node/control-session.mjs");
-  const { homedir } = await import("node:os");
-  const { join } = await import("node:path");
-  const routed = takeInbox({ inboxDir: join(homedir(), ".pairingbuddy", "control", "inbox"), session_id: String(payload.session_id) })
-    .map((entry) => entry.task ?? entry.text)
-    .filter((text) => typeof text === "string");
-  if (routed.length > 0) {
-    process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: routed.join("\n") } }));
-  }
-  if (process.env.CLAUDE_CODE_ENTRYPOINT !== "sdk-cli" && isGoOn(payload.prompt)) {
-    const { findSessionHome, findSessionRoot } = await import("../shared-node/run-root.mjs");
-    const cwd = typeof payload.cwd === "string" && isAbsolute(payload.cwd) ? payload.cwd : process.cwd();
-    const root = findSessionRoot(cwd, payload.session_id) ?? findSessionHome(cwd, payload.session_id);
-    if (root !== null && readPause(root) !== null) {
-      clearPause(root);
-      process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: "Pairing Buddy: the human lifted their pause by saying go on. Run pb status --action and do what it says." } }));
+  const human = process.env.CLAUDE_CODE_ENTRYPOINT !== "sdk-cli";
+  const contexts = [];
+  if (human && isGoOn(payload.prompt)) {
+    try {
+      const { findSessionHome, findSessionRoot } = await import("../shared-node/run-root.mjs");
+      const cwd = typeof payload.cwd === "string" && isAbsolute(payload.cwd) ? payload.cwd : process.cwd();
+      const root = findSessionRoot(cwd, payload.session_id) ?? findSessionHome(cwd, payload.session_id);
+      if (root !== null && readPause(root) !== null) {
+        clearPause(root);
+        contexts.push("Pairing Buddy: the human lifted their pause by saying go on. Run pb status --action and do what it says.");
+      }
+    } catch {
+      // The pause lift never depends on the inbox, and a failure here is silent.
     }
+  }
+  if (human) {
+    try {
+      const { takeInbox } = await import("../shared-node/control-session.mjs");
+      const { homedir } = await import("node:os");
+      const { join } = await import("node:path");
+      const routed = takeInbox({ inboxDir: join(homedir(), ".pairingbuddy", "control", "inbox"), session_id: String(payload.session_id) })
+        .map((entry) => entry.task ?? entry.text)
+        .filter((text) => typeof text === "string");
+      contexts.push(...routed);
+    } catch {
+      // A bad inbox never costs the human their prompt or their pause lift.
+    }
+  }
+  if (contexts.length > 0) {
+    process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: contexts.join("\n") } }));
   }
 } catch {
   // A prompt is never lost to this hook.
