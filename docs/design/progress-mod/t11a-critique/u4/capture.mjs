@@ -32,6 +32,10 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const CAPTURES = join(HERE, "captures");
 const FORCE_RED = join(REPO_ROOT, "tests", "smoke", "force-red.mjs");
 const FINISH_SHARE = 2 / 3;
+const PLAN_DIR_PLACEHOLDER = "<plans-dir>";
+
+// What a capture commits must not name the plan folder: it becomes the placeholder.
+const scrubPlanDir = (text) => text.replaceAll(dirname(PLAN_PATH), PLAN_DIR_PLACEHOLDER);
 
 // The same sample as s9.mjs (not exported there): two tasks, one PR each.
 const SAMPLE_FILES = {
@@ -141,21 +145,23 @@ function copyTree(src, dst) {
 }
 
 // Everything a phase leaves that the critique may cite, written before any check runs.
+const writeScrubbed = (path, text) => writeFileSync(path, scrubPlanDir(text));
+
 function capture(phase, { repo, remote, gh, run, refsBefore, capUsd }) {
   const out = join(CAPTURES, phase);
   mkdirSync(out, { recursive: true });
-  writeFileSync(join(out, "exit-summary.txt"), run.stdout);
-  writeFileSync(join(out, "stderr.txt"), run.stderr);
-  writeFileSync(join(out, "gh-calls.jsonl"), gh.calls().map((c) => JSON.stringify(c)).join("\n") + "\n");
-  writeFileSync(join(out, "draft-pr-creates.json"), JSON.stringify(gh.prCreates(), null, 2) + "\n");
-  writeFileSync(join(out, "remote-refs.txt"), `# before the run\n${refsBefore.join("\n")}\n\n# after the run\n${remoteRefs(remote).join("\n")}\n`);
-  writeFileSync(join(out, "plan-after.md"), existsSync(join(repo, PLAN_PATH)) ? readFileSync(join(repo, PLAN_PATH), "utf8") : "(no plan)\n");
-  writeFileSync(join(out, "git-log.txt"), safeGit(repo, "log", "--all", "--graph", "--decorate", "--format=%h %s"));
-  writeFileSync(join(out, "git-status.txt"), safeGit(repo, "status", "--short", "--branch"));
+  writeScrubbed(join(out, "exit-summary.txt"), run.stdout);
+  writeScrubbed(join(out, "stderr.txt"), run.stderr);
+  writeScrubbed(join(out, "gh-calls.jsonl"), gh.calls().map((c) => JSON.stringify(c)).join("\n") + "\n");
+  writeScrubbed(join(out, "draft-pr-creates.json"), JSON.stringify(gh.prCreates(), null, 2) + "\n");
+  writeScrubbed(join(out, "remote-refs.txt"), `# before the run\n${refsBefore.join("\n")}\n\n# after the run\n${remoteRefs(remote).join("\n")}\n`);
+  writeScrubbed(join(out, "plan-after.md"), existsSync(join(repo, PLAN_PATH)) ? readFileSync(join(repo, PLAN_PATH), "utf8") : "(no plan)\n");
+  writeScrubbed(join(out, "git-log.txt"), safeGit(repo, "log", "--all", "--graph", "--decorate", "--format=%h %s"));
+  writeScrubbed(join(out, "git-status.txt"), safeGit(repo, "status", "--short", "--branch"));
   // The whole .pairingbuddy folder: the report, the ledger, the stage reports, the stream.
   copyTree(join(repo, ".pairingbuddy"), join(out, "pairingbuddy"));
   const meta = { phase, exitCode: run.code, timedOut: run.timedOut, seconds: run.seconds, capUsd, costUsd: streamCost(repo), repo, remote, ghShimDir: gh.dir };
-  writeFileSync(join(out, "run-meta.json"), JSON.stringify(meta, null, 2) + "\n");
+  writeScrubbed(join(out, "run-meta.json"), JSON.stringify(meta, null, 2) + "\n");
   return meta;
 }
 
