@@ -692,7 +692,18 @@ def test_claude_md_schema_count_matches_folder():
 
 def test_architecture_md_schema_count_matches_folder():
     """The schema count in the ARCHITECTURE.md project tree equals the number of schema files."""
-    pytest.fail("placeholder: not implemented yet")
+    actual = len(list(SCHEMAS_DIR.glob("*.schema.json")))
+    text = (PROJECT_ROOT / "ARCHITECTURE.md").read_text()
+
+    stated = [int(n) for n in re.findall(r"schemas/ .*\((\d+) total\)", text)]
+
+    assert len(stated) == 1, (
+        f"ARCHITECTURE.md project tree states the schema count {len(stated)} times, expected 1"
+    )
+    assert stated == [actual], (
+        f"ARCHITECTURE.md project tree states schema count {stated} "
+        f"but contracts/schemas has {actual} files"
+    )
 
 
 def test_gallery_generator_entry_has_no_also_writes_comment():
