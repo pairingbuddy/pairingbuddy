@@ -77,6 +77,44 @@ test("edge-4-real-replan-flow-reads-sections-and-merges", async () => {
   assert.ok(stage.includes("mergeReplan("), "the real re-plan flow rewrites only unchecked tasks with mergeReplan");
 });
 
-test("edge-5-plan-go-recorded-only-from-human-answer", () => {
-  throw new Error("not implemented: the ledger records planGo as {source: 'human', answer: 'go plan and then execute'} on the human's explicit answer, and a planGo with source 'human' that did not come from that answer is not honoured");
+test("edge-5-plan-go-recorded-only-from-human-answer", async () => {
+  const { readFile, mkdtemp, mkdir, writeFile } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const { baseLedger } = await import("./ledger-fixture.mjs");
+  const { askReason, fileHash } = await import("../../shared-node/gates.mjs");
+  const { loadStages } = await import("../../shared-node/stages.mjs");
+  const contract = loadStages(fileURLToPath(new URL("../..", import.meta.url)));
+
+  let stage;
+  try {
+    stage = await readFile(new URL("../../workflows-src/stages/plan.mjs", import.meta.url), "utf8");
+  } catch {
+    assert.fail("a plan stage exists at workflows-src/stages/plan.mjs");
+  }
+  assert.match(
+    stage,
+    /const planGo = args\.answer === GO_ANSWER \? \{ source: 'human', answer: GO_ANSWER \} : null;/,
+    "the stage records planGo as {source: 'human', answer} only when args.answer is exactly the explicit go answer, else null",
+  );
+
+  const root = await mkdtemp(join(tmpdir(), "plan-go-"));
+  await mkdir(join(root, ".pairingbuddy", "run", "task"), { recursive: true });
+  await writeFile(join(root, ".pairingbuddy", "test-config.json"), "{}\n");
+  const ledger = {
+    ...baseLedger(),
+    taskType: "bug_fix",
+    configHash: fileHash(join(root, ".pairingbuddy", "test-config.json")),
+    policy: { mode: "auto", source: "constant" },
+  };
+  const gate = { name: "G:plan-done", class: "continue" };
+
+  const honoured = askReason(contract, { ...ledger, planGo: { source: "human", answer: "go plan and then execute" } }, gate, root);
+  const otherHumanAnswer = askReason(contract, { ...ledger, planGo: { source: "human", answer: "go" } }, gate, root);
+  const notHuman = askReason(contract, { ...ledger, planGo: { source: "inferred", answer: "go plan and then execute" } }, gate, root);
+
+  assert.equal(honoured, null, "the explicit human go is honoured");
+  assert.equal(typeof otherHumanAnswer, "string", "a human-sourced planGo with another answer is not honoured");
+  assert.equal(typeof notHuman, "string", "a planGo that did not come from the human is not honoured");
 });
