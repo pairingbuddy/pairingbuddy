@@ -823,8 +823,36 @@ test("edge 15 asking session announces question id and stop hook does not mark i
   }
 });
 
-test("edge 16 announced goal comes from the real session goal not the cwd", () => {
-  assert.fail("not implemented: the announced goal comes from the session's real goal rather than only its cwd");
+test("edge 16 announced goal comes from the real session goal not the cwd", async () => {
+  const { readRecords } = await import("../../shared-node/control-session.mjs");
+  const { mkdtempSync, rmSync, mkdirSync, writeFileSync } = await import("node:fs");
+  const { spawnSync } = await import("node:child_process");
+  const { tmpdir } = await import("node:os");
+  const { join, dirname } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+  const home = mkdtempSync(join(tmpdir(), "control-session-home-"));
+  const cwd = mkdtempSync(join(tmpdir(), "control-session-cwd-"));
+  const env = { ...process.env, HOME: home, PAIRINGBUDDY_SOLO: "", PAIRINGBUDDY_GATE_POLICY: "", CLAUDE_CODE_ENTRYPOINT: "" };
+  const runNode = (args, input) => spawnSync("node", args, { cwd, env, input, encoding: "utf8" });
+  const goalOf = () => readRecords({ dir: join(home, ".pairingbuddy", "control", "records") }).find((r) => r.session_id === "s1")?.goal ?? "";
+
+  try {
+    mkdirSync(join(cwd, ".pairingbuddy"), { recursive: true });
+    writeFileSync(join(cwd, ".pairingbuddy", "task.json"), JSON.stringify({ description: "Task 141: A control session for many sessions" }));
+
+    runNode([join(root, "hooks", "session-start.mjs")], JSON.stringify({ session_id: "s1", cwd, source: "startup" }));
+    const goalWhileWorking = goalOf();
+    runNode([join(root, "hooks", "stop.mjs")], JSON.stringify({ session_id: "s1", cwd, background_tasks: [] }));
+    const goalWhenDone = goalOf();
+
+    assert.match(goalWhileWorking, /Task 141: A control session for many sessions/, "the working record carries the session's real goal from its task, so the control view shows what it is doing");
+    assert.match(goalWhenDone, /Task 141: A control session for many sessions/, "the done record keeps the real goal after the turn stops");
+    assert.ok(!goalWhileWorking.includes(cwd) && !goalWhenDone.includes(cwd), "the goal is not the working directory path");
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+    rmSync(cwd, { recursive: true, force: true });
+  }
 });
 
 test("edge 17 take once inbox reader is called from stop and prompt submit hooks", () => {
