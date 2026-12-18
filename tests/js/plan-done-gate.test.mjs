@@ -46,7 +46,12 @@ test("plan-done-parks-run", () => {
 });
 
 test("plan-done-skipped-on-explicit-go", () => {
-  assert.fail("not implemented: G:plan-done is skipped only when a recorded human-only answer 'go plan and then execute' exists");
+  const root = autoRoot();
+  const ledger = { ...autoLedger(root), planGo: { source: "human", answer: "go plan and then execute" } };
+
+  const reason = askReason(contract, ledger, PLAN_DONE_GATE, root);
+
+  assert.equal(reason, null, "a recorded human answer 'go plan and then execute' skips G:plan-done, so it does not ask");
 });
 
 test("plan-done-not-skipped-when-inferred", () => {
