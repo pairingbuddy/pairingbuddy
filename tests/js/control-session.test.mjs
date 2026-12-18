@@ -714,8 +714,45 @@ test("edge 12 control session has a pane or command that shows every session", a
   assert.match(registerSource, /commands/i, "the mod registers its commands from that list, so the control command is registered");
 });
 
-test("edge 13 answer and new task start in two sessions from one control session", () => {
-  assert.fail("not implemented: a question is answered and a new task is started in two sessions from one control session");
+test("edge 13 answer and new task start in two sessions from one control session", async () => {
+  const { announce, writeRecord } = await import("../../shared-node/control-session.mjs");
+  const { mkdtempSync, rmSync, mkdirSync } = await import("node:fs");
+  const { spawnSync } = await import("node:child_process");
+  const { tmpdir } = await import("node:os");
+  const { join, dirname } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+  const home = mkdtempSync(join(tmpdir(), "control-session-home-"));
+  const cwd = mkdtempSync(join(tmpdir(), "control-session-cwd-"));
+  const env = { ...process.env, HOME: home, PAIRINGBUDDY_SOLO: "", PAIRINGBUDDY_GATE_POLICY: "", CLAUDE_CODE_ENTRYPOINT: "" };
+  const now = new Date().toISOString();
+  const runNode = (args, input) => spawnSync("node", args, { cwd, env, input, encoding: "utf8" });
+
+  try {
+    mkdirSync(join(home, ".pairingbuddy", "control", "records"), { recursive: true });
+    const recordsDir = join(home, ".pairingbuddy", "control", "records");
+    writeRecord({ dir: recordsDir, record: announce({ session_id: "s1", goal: "Task 141", state: "asking", question: "Which design?", question_id: "q1", now }) });
+    writeRecord({ dir: recordsDir, record: announce({ session_id: "s2", goal: "Task 142", state: "done", now }) });
+
+    const shown = runNode([join(root, "cli", "pb.mjs"), "human", "control-view"]);
+    const answered = runNode([join(root, "cli", "pb.mjs"), "human", "control-route", "answer", "q1", "Use", "the", "file", "design"]);
+    const tasked = runNode([join(root, "cli", "pb.mjs"), "human", "control-route", "task", "s2", "Start", "Task", "150"]);
+    const askingStart = runNode([join(root, "hooks", "session-start.mjs")], JSON.stringify({ session_id: "s1", cwd, source: "resume" }));
+    const doneStop = runNode([join(root, "hooks", "stop.mjs")], JSON.stringify({ session_id: "s2", cwd, background_tasks: [] }));
+    const context = JSON.parse(askingStart.stdout || "{}").hookSpecificOutput?.additionalContext ?? "";
+    const told = JSON.parse(doneStop.stdout || "{}");
+
+    assert.match(shown.stdout, /s1/, "the control session shows the asking session");
+    assert.match(shown.stdout, /s2/, "the control session shows the done session");
+    assert.match(answered.stdout, /q1/, "the control session confirms the answer it routed");
+    assert.match(tasked.stdout, /s2/, "the control session confirms the task it routed");
+    assert.match(context, /Use the file design/, "the asking session receives the answer given in the control session");
+    assert.equal(told.decision, "block", "the done session is continued by its Stop hook");
+    assert.match(told.reason ?? "", /Start Task 150/, "the done session starts the new task given in the control session");
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+    rmSync(cwd, { recursive: true, force: true });
+  }
 });
 
 test("edge 14 session reads its own inbox and receives routed answers and tasks", () => {
