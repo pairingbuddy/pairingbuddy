@@ -202,8 +202,18 @@ test("route refuses answer to an unknown question", async () => {
   assert.match(result.refused, /no session is waiting on that question/i, "the refusal says plainly that no session is waiting on that question");
 });
 
-test("route shows answer as sent then received", () => {
-  assert.fail(NOT_IMPLEMENTED);
+test("route shows answer as sent then received", async () => {
+  const { announce, route, view } = await import("../../shared-node/control-session.mjs");
+  const now = "2026-12-18T10:00:00.000Z";
+  const asking = [announce({ session_id: "s1", goal: "Task 141", state: "asking", question: "Which design?", question_id: "q1", now })];
+  const { sent } = route({ records: asking, now, answer: { question_id: "q1", text: "Use the file design" } });
+
+  const afterDelivery = view({ records: asking, now, sent }).rows[0];
+  const resumed = [announce({ session_id: "s1", goal: "Task 141", state: "working", now })];
+  const afterNextRecord = view({ records: resumed, now, sent }).rows[0];
+
+  assert.equal(afterDelivery.delivery, "sent", "right after delivery the row shows the answer as sent");
+  assert.equal(afterNextRecord.delivery, "received", "once the session left the asking state the row shows the answer as received");
 });
 
 test("route two sessions independently", () => {
