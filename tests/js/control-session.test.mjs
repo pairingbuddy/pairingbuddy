@@ -612,17 +612,29 @@ test("route guards task state and question id and gates received on dead state",
 
 test("edge 8 record writes are atomic and reads tolerate a bad file", async () => {
   const { announce, writeRecord, readRecords } = await import("../../shared-node/control-session.mjs");
-  const { mkdtempSync, rmSync, readdirSync, readFileSync, writeFileSync } = await import("node:fs");
+  const { mkdtempSync, rmSync, readdirSync, writeFileSync, mkdirSync } = await import("node:fs");
+  const { spawnSync } = await import("node:child_process");
   const { tmpdir } = await import("node:os");
   const { join, dirname } = await import("node:path");
   const { fileURLToPath } = await import("node:url");
   const dir = mkdtempSync(join(tmpdir(), "control-session-"));
   const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-  const stopSource = readFileSync(join(root, "hooks", "stop.mjs"), "utf8");
-  const announceCall = stopSource.indexOf("await announceDone(payload)");
-  const waitCheck = stopSource.indexOf("pbWorkInFlight(payload.background_tasks)");
+  const home = mkdtempSync(join(tmpdir(), "control-session-home-"));
+  const cwd = mkdtempSync(join(tmpdir(), "control-session-cwd-"));
+  const env = { ...process.env, HOME: home, PAIRINGBUDDY_SOLO: "", PAIRINGBUDDY_GATE_POLICY: "", CLAUDE_CODE_ENTRYPOINT: "" };
+  const recordsDir = join(home, ".pairingbuddy", "control", "records");
+  const stateOf = () => readRecords({ dir: recordsDir }).find((r) => r.session_id === "s1")?.state;
+  const runStop = (backgroundTasks) =>
+    spawnSync("node", [join(root, "hooks", "stop.mjs")], { cwd, env, input: JSON.stringify({ session_id: "s1", cwd, background_tasks: backgroundTasks }), encoding: "utf8" });
 
   try {
+    mkdirSync(recordsDir, { recursive: true });
+    writeRecord({ dir: recordsDir, record: announce({ session_id: "s1", goal: "Task 141", state: "working", now: new Date().toISOString() }) });
+    runStop([{ type: "workflow", name: "pairingbuddy:code-tdd", status: "running" }]);
+    const whileWorkRuns = stateOf();
+    runStop([]);
+    const afterWorkEnds = stateOf();
+
     writeRecord({ dir, record: announce({ session_id: "s1", goal: "Task 141", state: "working", now: "2026-12-18T10:00:00.000Z" }) });
     writeRecord({ dir, record: announce({ session_id: "s1", goal: "Task 141", state: "done", now: "2026-12-18T10:05:00.000Z" }) });
     writeFileSync(join(dir, "broken.json"), '{"session_id": "s2", "goal": ');
@@ -631,10 +643,12 @@ test("edge 8 record writes are atomic and reads tolerate a bad file", async () =
     assert.deepEqual(readdirSync(dir).filter((name) => name.endsWith(".tmp")), [], "no half-written temp file is left beside the records");
     assert.equal(records.length, 1, "a record that cannot be parsed is skipped and the good record is still read");
     assert.equal(records[0].state, "done", "a second write replaces the first record whole");
-    assert.ok(announceCall !== -1 && waitCheck !== -1, "the Stop hook announces done and checks for work still running in the background");
-    assert.ok(announceCall > waitCheck, "the Stop hook announces done only after it sees the turn is closed, not while pb work still runs in the background");
+    assert.equal(whileWorkRuns, "working", "the Stop hook does not announce done while pb work still runs in the background");
+    assert.equal(afterWorkEnds, "done", "the Stop hook announces done once no pb work runs in the background");
   } finally {
     rmSync(dir, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true });
+    rmSync(cwd, { recursive: true, force: true });
   }
 });
 
