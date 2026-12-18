@@ -17,8 +17,8 @@ import { repeatAfterPass, repeatingNode } from "../shared-node/repeat.mjs";
 import { gateFacts } from "../shared-node/gate-facts.mjs";
 import { baselineFailures, excusedByBaseline, failed, greenBefore, judgedRecord, runKey, suiteGreen, suiteRed } from "../shared-node/baseline.mjs";
 import { judgedShrink, shrinkText, suiteReach } from "../shared-node/suite-shrink.mjs";
-import { judgedConditions, unmetConditions, unmetText } from "../shared-node/done-conditions.mjs";
-import { acceptanceGaps, edgeBehaviourProblem, edgeGapsReport, edgeGapsStop, edgeGapsToHand, newBehaviourOf, pendingEdgeGaps, unbuiltEdgeGaps, withEdgeGaps, withGapsHanded } from "../shared-node/edge-behaviour.mjs";
+import { doneConditionsStop, judgedConditions, unmetConditions, unmetText } from "../shared-node/done-conditions.mjs";
+import { acceptanceGaps, edgeBehaviourProblem, edgeGapsReport, edgeGapsStop, edgeGapsToHand, newBehaviourOf, pendingEdgeGaps, sourceTextOnly, testBodyOf, unbuiltEdgeGaps, withEdgeGaps, withGapsHanded } from "../shared-node/edge-behaviour.mjs";
 import { KEEP_LOCAL_LABEL, PUBLISH_LABEL, addRedoNote, recordAnswer, GO_ON_WAIT, PUBLISH_GATE, answeredGate, carriedReviewDoubt, findingGist, isHumanApproved, reviewQueuedAtTaskEnd, triageUnfixed, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, changedConfigs, deferredAtGate, finalChecksDoubt, unitQuestionDoubts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, takeBackRedoNote, typePassedOn, voidPublish } from "../shared-node/gates.mjs";
 import { isHumanWait, recordWaitAnswer } from "../shared-node/human-waits.mjs";
 import { addTypedNote, recordTyped } from "../shared-node/typed-record.mjs";
@@ -69,7 +69,7 @@ import { CRASH_FILE } from "../shared-node/crash.mjs";
 import { KEY_TOKEN, buildKey, parseKey } from "../shared-node/keys.mjs";
 import { carriedTests, closedTestsPutBack, isClosedCycle, recheckRoutes } from "../shared-node/build-pass.mjs";
 import { LOOP_FILE, noteTold } from "../shared-node/auto-loop.mjs";
-import { PUBLISH_TRIES, STAGE_TRIES, conflictRunStep, edgeSendBackMayGo, mendAskMayGo, pausedOver, publishTriesLeft, retryLater, retryOnNewBase, retryOnNewBuild, sendBackMayGo, suiteMendMayOpen, takeBaseHold, takeInStep, takeInWay, triesSpentAt } from "../shared-node/auto-route.mjs";
+import { PUBLISH_TRIES, STAGE_TRIES, conflictRunStep, doneSendBackMayGo, edgeSendBackMayGo, mendAskMayGo, pausedOver, publishTriesLeft, retryLater, retryOnNewBase, retryOnNewBuild, sendBackMayGo, suiteMendMayOpen, takeBaseHold, takeInStep, takeInWay, triesSpentAt } from "../shared-node/auto-route.mjs";
 import { clearPause, readPause, writePause } from "../shared-node/pause.mjs";
 import { autoParkInfo, futileOf, runStatus, stageStopOf, statusText, actionFor, readRun, seenRun } from "../shared-node/next-action.mjs";
 import { plainName, stageRun } from "../shared-node/plain-names.mjs";
@@ -2663,6 +2663,21 @@ function assertNoSuiteRun(root, config, row) {
   if (problem !== null) throw new Refusal(`test ${row.test_id}: ${problem}. Nothing ran and nothing was committed`);
 }
 
+// A test written for an edge gap must run the behaviour: one that only reads source text and matches the gap's words in
+// it goes RED, then GREEN on the words alone (live, build unit T8c), so it is refused before it runs (sourceTextOnly).
+function assertGapTestRunsBehaviour(root, ledger, row) {
+  const gap = (Array.isArray(ledger.tests?.edgeGaps) ? ledger.tests.edgeGaps : []).find(({ id }) => id === row.test_case_id || id === row.scenario_id);
+  if (gap === undefined) return;
+  let text;
+  try {
+    text = readFileSync(join(root, row.test_file), "utf8");
+  } catch {
+    return;
+  }
+  const why = sourceTextOnly(testBodyOf(text, row.test_function));
+  if (why !== null) throw new Refusal(`test ${row.test_id} is written for ${gap.id} (${gap.text}), but it ${why}. A grep of the code is no cover for behaviour: write a test that calls the code (the function, the command or the entry point the behaviour runs in) and checks what it does. Nothing ran and nothing was committed`);
+}
+
 // The run decides, and the key decides what runs. Nothing a caller says reaches the selection.
 async function cycleCheckpoint(context) {
   const { step, key, root, ledger } = context;
@@ -2674,6 +2689,7 @@ async function cycleCheckpoint(context) {
   if (claim !== null) return existingCoveredCheckpoint(context, config, row, claim);
   const test = testPlan(config, row);
   const plan = cyclePlan(context, config, row);
+  if (step === "red") assertGapTestRunsBehaviour(root, ledger, row);
   if (step === "red" && plan !== null) {
     assertOwnTestOnly(context, config, row, plan.paths);
     assertNoSuiteRun(root, config, row);
@@ -3331,7 +3347,7 @@ function assertEdgeGapsBuilt(root, path, ledger) {
   const hasBuild = graphFor(contract, ledger.taskType).stages.includes(TDD_STAGE);
   const asks = ledger.tests?.edgeGapAsks ?? 0;
   const named = unbuilt.map(({ id, text }) => `${id}: ${text}`).join("; ");
-  if (hasBuild && edgeSendBackMayGo({ sentBack: ledger.sentBack, asks })) {
+  if (hasBuild && edgeSendBackMayGo({ sentBack: ledger.sentBack, asks, fresh: unbuilt.some(({ handed }) => handed === undefined) })) {
     const gates = gatesFor(contract, ledger.taskType);
     const net = gates.find(({ stage }) => stage === SAFETY_NET_STAGE);
     updateLedger(path, (current) => {
@@ -3738,11 +3754,12 @@ function stageBack(args) {
     const problem = upstream === undefined ? null : handoffProblem(upstream, artifactsDir, ledger);
     if (problem === null) throw new Refusal(`what ${ledger.stage.name} was handed is usable, so there is nothing to send back`);
     const from = ledger.stage.name;
-    // Behaviour handed back to the build, with the suite green: past the send-back cap (once more for each answer of the
-    // human to its ask), the stop names each gap and sets the unit aside, as the task's end does (assertEdgeGapsBuilt). A
-    // rerun of the same review would only hand them back again.
+    // Behaviour handed back to the build, with the suite green: gaps no build was handed yet go to it on a later attempt
+    // too, until the build's attempts are spent (edgeSendBackMayGo, once more for each answer of the human to its ask);
+    // past that, the stop names each gap and what was tried and sets the unit aside, as the task's end does
+    // (assertEdgeGapsBuilt). A rerun of the same review would only hand them back again.
     const gaps = upstream === TDD_STAGE && suiteRedProblem({ ledger }) === null ? pendingEdgeGaps(ledger.tests) : [];
-    if (gaps.length > 0 ? !edgeSendBackMayGo({ sentBack: ledger.sentBack, asks: ledger.tests?.edgeGapAsks ?? 0 }) : !sendBackMayGo(ledger.sentBack, upstream)) {
+    if (gaps.length > 0 ? !edgeSendBackMayGo({ sentBack: ledger.sentBack, asks: ledger.tests?.edgeGapAsks ?? 0, fresh: true }) : !sendBackMayGo(ledger.sentBack, upstream)) {
       if (gaps.length > 0) {
         const edge = edgeGapsStop(gaps, { sentBack: (ledger.sentBack ?? []).filter(({ to }) => to === TDD_STAGE).length });
         const stop = { ...edge, reason: `${TESTS_NOT_BUILT}: ${edge.why}`, seq: ledger.seq + 1, code: TESTS_NOT_BUILT };
@@ -5154,16 +5171,23 @@ const DONE_SENDER = "task end: done conditions";
 
 // No box is ticked on an unmet done condition. Each condition the task states is listed with its evidence (met, unmet, or
 // the review's to judge), and one pb's own check finds unmet sends the run back to the safety net once, whose
-// done-conditions lens has pb's judgments and whose fixes make them true. A second time, or a task with no safety net,
-// is a refusal naming each unmet condition and its evidence. Returns the rows, for the end's own report.
+// done-conditions lens has pb's judgments and whose fixes make them true (once more for each answer of the human to the
+// ask below). A second time, or a task with no safety net, the run stops (doneConditionsStop): the unit is set aside with
+// each unmet condition, its evidence and what was tried, never a bare refusal the session stops on with no record.
+// Returns the rows, for the end's own report.
 function assertDoneConditionsMet(root, path, ledger) {
   const rows = doneConditionRows(root, ledger);
   const unmet = unmetConditions(rows);
   if (unmet.length === 0) return rows.map(shownRow);
   const gates = gatesFor(loadStages(PLUGIN_ROOT), ledger.taskType);
   const gate = gates.find((g) => g.stage === SAFETY_NET_STAGE);
-  const sentBefore = (ledger.sentBack ?? []).some(({ from }) => from === DONE_SENDER);
-  if (gate === undefined || sentBefore) throw new Refusal(`${unmetText(unmet)} So the task cannot end, and its box stays unticked. Nothing was touched: make each one true, commit, then run ${pbCommand("task end")} again`);
+  const sent = (ledger.sentBack ?? []).filter(({ from }) => from === DONE_SENDER).length;
+  const asks = ledger.tests?.doneConditionAsks ?? 0;
+  if (gate === undefined || !doneSendBackMayGo({ sent, asks })) {
+    const done = doneConditionsStop(unmet, { sentBack: sent, hasNet: gate !== undefined });
+    updateLedger(path, (current) => ({ ...current, tests: { ...current.tests, doneConditionAsks: asks + 1 }, stop: { ...done, reason: `${BLOCKED}: ${done.why}`, seq: current.seq + 1, code: BLOCKED } }));
+    throw new Refusal(`the run stopped: ${unmetText(unmet)} So the task cannot end, and its box stays unticked. ${done.tried}. Run ${pbCommand("status --action")}, which sets the unit aside with the question`);
+  }
   updateLedger(path, (current) => ({ ...reopenStage(current, gate.name, gates), sentBack: [...(current.sentBack ?? []), { from: DONE_SENDER, to: SAFETY_NET_STAGE, seq: current.seq + 1 }] }));
   throw new Refusal(`${unmetText(unmet)} So the task cannot end yet. The run was sent back to the ${plainName(SAFETY_NET_STAGE)}, which checks them again and fixes them: run ${pbCommand("status --action")} and start the stage it names, then run ${pbCommand("task end")} again`);
 }

@@ -112,12 +112,30 @@ test("the build's finish hands the edge gaps and a failing acceptance check to i
   assert.equal(after.acceptance.end[0].passed, false, "the end run is on record, for the safety net's done-conditions lens");
 });
 
-test("the safety net's second send-back for behaviour it handed to the build sets the unit aside with the gap's evidence, not as a red suite", () => {
+// Live, build unit T8c (Task 121): the build was sent back once for edge-1, the safety net's second attempt filed edge-2,
+// and pb stopped the task instead of handing it over.
+test("behaviour the safety net hands back on a later attempt goes to the build, though the build was sent back once already", () => {
+  const repo = makeRepo({ stage: "code-safety-net" });
+  const ledgerPath = join(repo.dir, ".pairingbuddy", "run", "task", "ledger.json");
+  const ledger = readLedger(ledgerPath);
+  const built = { id: "edge-1", text: "the totals row", from: { stage: "code-safety-net", attempt: 1, step: "fix" }, handed: { stage: "code-tdd", attempt: 2, times: 1 } };
+  const late = { id: "edge-2", text: "the signature block", from: { stage: "code-safety-net", attempt: 2, step: "fix" } };
+  writeLedger(ledgerPath, { ...ledger, sentBack: [{ from: "code-safety-net", to: "code-tdd", seq: 0 }], tests: { ...ledger.tests, edgeGaps: [built, late] } });
+
+  const { status, stdout, stderr } = pb(repo, "stage", "back");
+
+  assert.equal(status, 0, stderr);
+  assert.equal(JSON.parse(stdout).to, "code-tdd");
+  assert.equal(repo.ledger().stop, null, "no stop: the build writes its tests");
+});
+
+test("the safety net's send-back for behaviour past the build's last attempt sets the unit aside with the gap's evidence, not as a red suite", () => {
   const repo = makeRepo({ stage: "code-safety-net" });
   const ledgerPath = join(repo.dir, ".pairingbuddy", "run", "task", "ledger.json");
   const ledger = readLedger(ledgerPath);
   const gap = { id: "edge-1", text: "the signature block", from: { stage: "code-safety-net", attempt: 1, step: "fix" }, refused: true };
-  writeLedger(ledgerPath, { ...ledger, sentBack: [{ from: "code-safety-net", to: "code-tdd", seq: 0 }], tests: { ...ledger.tests, edgeGaps: [gap] } });
+  const back = (seq) => ({ from: "code-safety-net", to: "code-tdd", seq });
+  writeLedger(ledgerPath, { ...ledger, sentBack: [back(0), back(1)], tests: { ...ledger.tests, edgeGaps: [gap] } });
 
   const { status, stdout, stderr } = pb(repo, "stage", "back");
 
@@ -126,5 +144,6 @@ test("the safety net's second send-back for behaviour it handed to the build set
   const { stop } = repo.ledger();
   assert.equal(stop.code, "tests-not-built", "a stop that sets the unit aside, never a rerun of the same review");
   assert.match(stop.failing[0], /edge-1: the signature block \(from the safety-net review's fix/);
-  assert.match(stop.tried, /sent back to the build once/);
+  assert.match(stop.tried, /sent back to the build 2 times/);
+  assert.match(stop.failing[0], /never handed to the build/);
 });

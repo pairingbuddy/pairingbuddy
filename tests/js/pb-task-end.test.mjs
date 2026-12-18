@@ -1047,11 +1047,14 @@ describe("the task's stated done conditions", IN_PARALLEL, () => {
     assert.deepEqual(repo.ledger().sentBack.map(({ from, to }) => [from, to]), [["task end: done conditions", NET]]);
     assert.notEqual(repo.ledger().stages.find(({ name }) => name === NET).status, "done", "the safety net runs again");
 
-    // The safety net ran again and left the file: the end refuses, sending back no more.
+    // The safety net ran again and left the file: the run stops, sending back no more, so the unit is set aside with the
+    // condition named, never a bare refusal the session stops on.
     const sentBack = repo.ledger();
     writeLedger(repo.ledgerPath, { ...sentBack, stage: FINISHED.stage, gates: { ...sentBack.gates, ...FINISHED.gates }, stages: sentBack.stages.map((stage) => ({ ...stage, status: "done" })) });
-    assertRefused(taskEnd(repo), /left\.py.*its box stays unticked/s);
+    assertRefused(taskEnd(repo), /the run stopped.*left\.py.*its box stays unticked/s);
     assert.equal(repo.ledger().sentBack.length, 1);
+    assert.equal(repo.ledger().stop.code, "blocked");
+    assert.match(repo.ledger().stop.failing[0], /No `\.py` file remains in the repo\..*left\.py/);
   });
 
   test("met ones let the task end, and the end lists every condition with its evidence", () => {
