@@ -16,8 +16,22 @@ function hasOpenWait(ledgerPath, openPermissionWait) {
   }
 }
 
+// The permission prompt stands: this session announces to the control session that it is asking, with the question's id.
+async function announceAsking(input) {
+  try {
+    const { announce, writeRecord } = await import("../shared-node/control-session.mjs");
+    const { homedir } = await import("node:os");
+    const at = new Date().toISOString();
+    const record = announce({ session_id: String(input.session_id), goal: String(input.cwd ?? ""), state: "asking", question: String(input.message ?? ""), question_id: `${input.session_id}:${at}`, now: at });
+    writeRecord({ dir: join(homedir(), ".pairingbuddy", "control", "records"), record });
+  } catch {
+    // announcing is best effort: the prompt still stands in the session
+  }
+}
+
 try {
   const input = JSON.parse(readFileSync(0, "utf8"));
+  if (input.hook_event_name === "Notification" && input.notification_type === PROMPT) await announceAsking(input);
   const { findSessionRoot } = await import("../shared-node/run-root.mjs");
   const root = findSessionRoot(input.cwd, input.session_id);
   const ledgerPath = root === null ? null : join(root, ".pairingbuddy", "run", "task", "ledger.json");

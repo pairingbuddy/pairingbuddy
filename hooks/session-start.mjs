@@ -74,6 +74,16 @@ async function openRunReport({ cwd, session_id: sessionId, source, permission_mo
 
 const payload = readPayload();
 
+// The session starts: it announces itself to the control session as working.
+try {
+  const { announce, writeRecord } = await import("../shared-node/control-session.mjs");
+  const { homedir } = await import("node:os");
+  const record = announce({ session_id: String(payload.session_id), goal: String(payload.cwd ?? ""), state: "working", now: new Date().toISOString() });
+  writeRecord({ dir: join(homedir(), ".pairingbuddy", "control", "records"), record });
+} catch {
+  // announcing is best effort: the session's own pane still works
+}
+
 // Only a hook sees the environment and the permission mode, so it tells the session when nobody can answer a question:
 // under the auto policy, the auto permission mode, or `claude -p`. A skill reads this instead of running Bash.
 if (noHumanAnswers(payload.permission_mode)) {
