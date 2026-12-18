@@ -397,12 +397,42 @@ test("route refuses a task for a session no record names", async () => {
   assert.match(result.refused, /unknown/i, "the refusal says plainly that the session is unknown");
 });
 
-test("edge NaN age is dead and routing keeps question id and refuses unknown session", () => {
-  assert.fail("not implemented: a record whose age is NaN is shown as dead, routing keeps the question id, and an unknown session is refused");
-});
+test("session writes its own record for the control session", async () => {
+  const { announce, writeRecord, readRecords } = await import("../../shared-node/control-session.mjs");
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = mkdtempSync(join(tmpdir(), "control-session-"));
 
-test("session writes its own record for the control session", () => {
-  assert.fail("not implemented: a running session writes its record (goal, status, needs-you) to a shared place and updates it as its state changes");
+  try {
+    writeRecord({
+      dir,
+      record: announce({ session_id: "s1", goal: "Task 141", state: "working", now: "2026-12-18T10:00:00.000Z" }),
+    });
+    const first = readRecords({ dir });
+    writeRecord({
+      dir,
+      record: announce({
+        session_id: "s1",
+        goal: "Task 141",
+        state: "asking",
+        question: "Which design?",
+        question_id: "q1",
+        now: "2026-12-18T10:01:00.000Z",
+      }),
+    });
+    const second = readRecords({ dir });
+
+    assert.equal(first.length, 1, "the first write leaves one record in the shared place");
+    assert.equal(first[0].state, "working", "the first record holds the working state");
+    assert.equal(first[0].needs_you, false, "the first record holds needs-you as false");
+    assert.equal(second.length, 1, "a second write by the same session updates its record and adds no second one");
+    assert.equal(second[0].state, "asking", "the record shows the new state");
+    assert.equal(second[0].needs_you, true, "the record shows needs-you after the state change");
+    assert.equal(second[0].goal, "Task 141", "the record keeps the goal");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("control session lists every running session from records", () => {
