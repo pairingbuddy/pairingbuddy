@@ -273,7 +273,7 @@ export function entryFacts(root, entry, units) {
     // decision; only then does it wait on them.
     const later = retryLater(entry);
     // pb changed since the unit stopped, or its base moved over the unit's own files: it is taken up once more, once per
-    // build or base tip, at the next boundary, before the human is asked (auto-route.mjs retryOnNewBuild, retryOnNewBase).
+    // build, and once for a moved base, at the next boundary, before the human is asked (auto-route.mjs retryOnNewBuild, retryOnNewBase).
     const build = pbBuild();
     const onBuild = !later && retryOnNewBuild(entry, ledger, build);
     const move = later || onBuild ? null : baseMoveOf(root, entry);

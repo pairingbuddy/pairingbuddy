@@ -402,6 +402,7 @@ JS_TEST_FILES = [
     "tests/js/green-before-merge.test.mjs",
     "tests/js/suite-verdict.test.mjs",
     "tests/js/retry-offer.test.mjs",
+    "tests/js/pb-build.test.mjs",
     "tests/js/publish-take-in.test.mjs",
     "tests/js/unit-git-cwd.test.mjs",
     "tests/js/done-conditions.test.mjs",
