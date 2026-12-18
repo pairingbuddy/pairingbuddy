@@ -5,5 +5,8 @@ export function announce({ session_id, goal, state, question, question_id, now }
   if (state === "asking") {
     return { ...record, question, question_id, needs_you: true };
   }
+  if (state === "done") {
+    return { ...record, needs_you: true };
+  }
   return record;
 }
