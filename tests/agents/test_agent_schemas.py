@@ -585,3 +585,38 @@ def test_pr_drafter_names_a_bug_fixs_family_from_the_task_record():
 
     assert "`family`" in content
     assert "where else the same bug was tested" in content
+
+
+def test_design_ux_agent_docs_return_is_not_an_extra():
+    """With a paths block the design agents return the result and write no file, not also a file."""
+    pytest.fail("placeholder: not implemented yet")
+
+
+def test_design_ux_agent_docs_keep_legacy_files_without_paths():
+    """With no paths block the design agents still write their legacy files."""
+    pytest.fail("placeholder: not implemented yet")
+
+
+def test_design_ux_agent_docs_return_fields_match_schema():
+    """The design agent docs list the result schema's required fields for the return."""
+    pytest.fail("placeholder: not implemented yet")
+
+
+def test_design_ux_agent_docs_restrictions_consistent_with_return_only():
+    """No design agent doc demands a return-only result file or names one."""
+    pytest.fail("placeholder: not implemented yet")
+
+
+def test_claude_md_schema_count_matches_folder():
+    """Both schema counts in CLAUDE.md equal the number of schema files in contracts/schemas."""
+    pytest.fail("placeholder: not implemented yet")
+
+
+def test_architecture_md_schema_count_matches_folder():
+    """The schema count in the ARCHITECTURE.md project tree equals the number of schema files."""
+    pytest.fail("placeholder: not implemented yet")
+
+
+def test_gallery_generator_entry_has_no_also_writes_comment():
+    """The gallery-generator entry has no stray artifacts comment and keeps its outputs."""
+    pytest.fail("placeholder: not implemented yet")
