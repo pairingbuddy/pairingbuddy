@@ -23,8 +23,18 @@ def _repo_files():
 def _marker_lines(path):
     text = (REPO_ROOT / path).read_text(encoding="utf-8", errors="replace")
     found = []
+    in_conflict = False
     for number, line in enumerate(text.splitlines(), start=1):
-        if line.startswith(MARKER_PREFIXES) or line.rstrip() == SEPARATOR:
+        if line.startswith(MARKER_PREFIXES[0]):
+            in_conflict = True
+            hit = True
+        elif line.startswith(MARKER_PREFIXES[1]):
+            in_conflict = False
+            hit = True
+        else:
+            # A bare separator counts only inside a conflict block (an RST underline is fine).
+            hit = in_conflict and line.rstrip() == SEPARATOR
+        if hit:
             found.append(f"{path}:{number}: {line[:20]}")
     return found
 
