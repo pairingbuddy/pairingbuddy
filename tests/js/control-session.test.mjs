@@ -125,8 +125,13 @@ test("view cuts a long goal with an ellipsis", async () => {
   assert.ok(longGoal.startsWith(row.goal.slice(0, -1)), "the cut goal keeps the start of the original");
 });
 
-test("view says no session is running when there are none", () => {
-  assert.fail(NOT_IMPLEMENTED);
+test("view says no session is running when there are none", async () => {
+  const { view } = await import("../../shared-node/control-session.mjs");
+
+  const result = view({ records: [], now: "2026-12-18T10:00:00.000Z" });
+
+  assert.deepEqual(result.rows, [], "no records give no rows");
+  assert.match(result.message, /no session is running/i, "the view says plainly that no session is running");
 });
 
 test("route answer goes only to the asking session", () => {
