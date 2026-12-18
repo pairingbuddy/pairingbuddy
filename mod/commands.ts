@@ -12,7 +12,8 @@ export const MOD_COMMANDS = [
 ] as const
 
 // The control session's command lives apart from MOD_COMMANDS: every session registers MOD_COMMANDS at start and names
-// them in its band, while /pb-control shows every running session and only the control session needs it.
+// them in its band, while /pb-control would show every running session and only the control session needs it. Nothing
+// registers it yet: until a control session is told apart from the others, the view is the CLI verb pb human control-view.
 export const CONTROL_COMMANDS = [
   { name: 'pb-control', hint: undefined, description: 'Show every running Pairing Buddy session, its goal and state, and which need you' },
 ] as const
