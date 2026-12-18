@@ -1214,6 +1214,40 @@ Solo Buddy uses `caffeinate -s` to prevent macOS from suspending the process whe
 
 ---
 
+## Deterministic Workflows
+
+Workflow control flow runs as scripts, not as prose the model interprets. The sections below record the durable decisions.
+
+### Stages
+
+A task moves through a fixed graph of stages. Each stage is one skill or workflow step with declared inputs and outputs; the stage graph lives in `shared-node/` and is shared by the CLI, hooks, workflows and the mod.
+
+### Enforcement
+
+The `pb` CLI and hooks enforce the stage order. A stage cannot start until the stage before it has recorded its output, and tool calls that would skip ahead are refused.
+
+### Run State
+
+Run state lives under `.pairingbuddy/run/` in the target project: the active run, the task's test list, and the ledger of what each stage did. Ended runs move to `.pairingbuddy/reports/runs/` so the report can cover the whole task.
+
+### Gates
+
+A gate is a mechanical check a stage must pass before the run moves on, such as the failing test failing for the right reason or the full suite passing at task end. A gate's result is recorded in run state, and a failed gate stops the run.
+
+### Course Checker and Rollback
+
+The course checker compares what a stage changed with what the stage was allowed to change. When it finds a change outside that scope, the change is put away under a rollback ref instead of being committed, so nothing is lost and nothing unreviewed lands.
+
+### Git
+
+Commits come from `pb`, which commits only the files a stage lists as changed. Branches are never pushed to main or master by the workflow.
+
+### What Stays Bypassable
+
+Enforcement guards the workflow, not the human. A human can still edit files, run git by hand or end a run directly. Hooks and gates catch the agents' mistakes; they are not a security boundary against the person at the keyboard.
+
+---
+
 ## References
 
 - [Claude Code Plugin Documentation](https://code.claude.com/docs/en/sub-agents)
