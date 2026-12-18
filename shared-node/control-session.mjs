@@ -1,5 +1,9 @@
 // Control session (Task 141): what a session announces to the control session.
 
-export function announce({ session_id, goal, state, now }) {
-  return { session_id, goal, state, written_at: now };
+export function announce({ session_id, goal, state, question, question_id, now }) {
+  const record = { session_id, goal, state, written_at: now };
+  if (state === "asking") {
+    return { ...record, question, question_id, needs_you: true };
+  }
+  return record;
 }
