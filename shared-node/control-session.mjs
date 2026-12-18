@@ -1,4 +1,17 @@
 // Control session (Task 141): what a session announces to the control session.
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+export function writeRecord({ dir, record }) {
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, `${encodeURIComponent(record.session_id)}.json`), JSON.stringify(record));
+}
+
+export function readRecords({ dir }) {
+  return readdirSync(dir)
+    .filter((name) => name.endsWith(".json"))
+    .map((name) => JSON.parse(readFileSync(join(dir, name), "utf8")));
+}
 
 export function announce({ session_id, goal, state, question, question_id, now }) {
   const record = { session_id, goal, state, written_at: now };
