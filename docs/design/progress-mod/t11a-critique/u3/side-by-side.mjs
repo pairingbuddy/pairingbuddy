@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+const PLAN_PATH = "docs/tasks/discounts.md";
 // Spike u3: the same moments from ported Solo (scripts/solo-buddy.sh) and from the mod, next to each other as text, at 60
 // and 140 columns.
 //
@@ -97,7 +98,7 @@ async function renderSolo(files, ms, ledger, s9) {
     mkdirSync(dirname(join(STATE, path)), { recursive: true });
     writeFileSync(join(STATE, path), path === STREAM ? streamAt(file.text, ms) : file.text);
   }
-  const plan = s9 ? "docs/tasks/discounts.md" : (ledger?.plan?.path || "(no plan recorded)");
+  const plan = s9 ? PLAN_PATH : (ledger?.plan?.path || "(no plan recorded)");
   const branch = s9 ? "solo/s9" : (ledger?.branch || ledger?.git?.branch || "(branch not recorded)");
   const q = (s) => `'${String(s).replace(/'/g, "'\\''")}'`;
   const script = [
