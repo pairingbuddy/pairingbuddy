@@ -15,10 +15,11 @@ import { existingTestsOfCases, namesOfCases, resolveTestName } from "../shared-n
 import { REFACTOR_CODE_ROLE, REFACTOR_TESTS_ROLE, CheckpointRefused, OwnTestFileChanged, OutsideStepScope, isRetype, CheckpointStopped, CommitHookRefused, assertCurrentKey, assertKeyIsCurrent, branchOf, checkedPath, checkpointVerbSteps, commitPaths, diffOfCommit, fileAtCommit, headOf, treeOfCommit, workingTreeOf, isCheckpointCall, isKey, isOnHead, parseRollbackArgs, planCommit, remainingFiles, statusEntries, stepCommitType, stepRoles, stepRunsFor, stepTests, taskTypesOfStep, typesByPaths, untrackedFiles, writesDiff } from "../shared-node/checkpoint.mjs";
 import { repeatAfterPass, repeatingNode } from "../shared-node/repeat.mjs";
 import { gateFacts } from "../shared-node/gate-facts.mjs";
+import { backToRedRecord, cycleRefusal, rebuildStop, reopenedRecord } from "../shared-node/cycle-route.mjs";
 import { baselineFailures, excusedByBaseline, failed, greenBefore, judgedRecord, runKey, suiteGreen, suiteRed } from "../shared-node/baseline.mjs";
 import { judgedShrink, shrinkText, suiteReach } from "../shared-node/suite-shrink.mjs";
 import { doneConditionsStop, judgedConditions, unmetConditions, unmetText } from "../shared-node/done-conditions.mjs";
-import { acceptanceGaps, edgeBehaviourProblem, edgeGapsReport, edgeGapsStop, edgeGapsToHand, newBehaviourOf, pendingEdgeGaps, sourceTextOnly, testBodyOf, unbuiltEdgeGaps, withEdgeGaps, withGapsHanded } from "../shared-node/edge-behaviour.mjs";
+import { acceptanceGaps, edgeBehaviourProblem, edgeGapStates, edgeGapsReport, edgeGapsStop, edgeGapsToHand, newBehaviourOf, pendingEdgeGaps, sourceTextOnly, testBodyOf, withEdgeGaps, withGapsHanded } from "../shared-node/edge-behaviour.mjs";
 import { KEEP_LOCAL_LABEL, PUBLISH_LABEL, addRedoNote, recordAnswer, GO_ON_WAIT, PUBLISH_GATE, answeredGate, carriedReviewDoubt, findingGist, isHumanApproved, reviewQueuedAtTaskEnd, triageUnfixed, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, changedConfigs, deferredAtGate, finalChecksDoubt, unitQuestionDoubts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, takeBackRedoNote, typePassedOn, voidPublish } from "../shared-node/gates.mjs";
 import { isHumanWait, recordWaitAnswer } from "../shared-node/human-waits.mjs";
 import { addTypedNote, recordTyped } from "../shared-node/typed-record.mjs";
@@ -87,7 +88,7 @@ import { addAllowedFolder, allowedFolders, isInside, removeAllowedFolder } from 
 import { allowLeak, leakRefusalText, outgoingFindings, pendingLeaks } from "../shared-node/leak-check.mjs";
 import { HOME_REPO_FILE, authorEmails, crossRepo, homeRepoOf, identityOf } from "../shared-node/repo-boundary.mjs";
 import { keepRunnerNames, namingRunArgs, runNamesTests, runnerNames } from "../shared-node/runner-names.mjs";
-import { ATTEMPT_CAP, BLOCKED, CHECK_FAILED, COMMIT_FAILED, COMMIT_PLAN_UNUSABLE, MISSING_ARTIFACT, NO_SELECTOR_TEMPLATE, PR_LABEL_MISSING, STAGE_STOP_REASONS, TESTS_NOT_BUILT } from "../shared-node/stop-codes.mjs";
+import { ATTEMPT_CAP, BLOCKED, CHECK_FAILED, CHECK_RED, COMMIT_FAILED, COMMIT_PLAN_UNUSABLE, MISSING_ARTIFACT, NO_SELECTOR_TEMPLATE, PR_LABEL_MISSING, STAGE_STOP_REASONS, TESTS_NOT_BUILT } from "../shared-node/stop-codes.mjs";
 import { refusalSummary, runSummary } from "../shared-node/run-summary.mjs";
 import { unitStatusRunning, withUnitStatusMark } from "../shared-node/unit-status-mark.mjs";
 import { baseMoveOf, offerCause, recordOffer, queueHumanTask, parkRun, parkedAnswerLines, parkedContext, parkedEntries, parkedLedgerPath, parkedRootOf, blockedUnitNames, parkedUnitNames, parkedUnitPath, readEntry, unparkRun, writeEntry } from "../shared-node/parked.mjs";
@@ -115,6 +116,8 @@ import { MEND_CONTEXT, PUBLISH_RUN_FILES, baseMoved, baseTakeInDue, publishTakeI
 import { FILE_FORMS, TextInputRefused, proposeLine, withFileForms } from "../shared-node/file-forms.mjs";
 import { VERB_CLASSES, ensureShim, humanCommand, isHelpLine, matchVerb, pbCommand, shaMismatchRemedy, typedCommand } from "../shared-node/verbs.mjs";
 import { unitGitCwd } from "../shared-node/unit-git-cwd.mjs";
+import { checkRedText, mendChoice, redCause, redChecks, redSignature, sameRedStart, withGreenChecks } from "../shared-node/check-red.mjs";
+import { readStageInputs } from "../shared-node/stage-inputs.mjs";
 
 export { KINDS };
 const RUN_OPEN_KINDS = KINDS.filter((k) => k !== "refresh");
@@ -1970,7 +1973,7 @@ async function runTests(args) {
   if (reuse !== null) return reusedFull(path, reuse, { root, config, stage, task, baseline: tests?.baseline, head, ranOn });
   const run = { ...(await (kind === null ? suiteRecord(plans, root, stage) : settledSuiteRecord(plans, root, stage, kind === "full" ? notInBaseline(root, tests?.baseline) : undefined))), ...selection, head, ...ranOn };
   const record = kind === "full" ? judgedFull(run, tests?.baseline, { root, config, task }) : kind === "baseline" ? withReach(run, root, config) : run;
-  updateLedger(path, (ledger) => ({ ...ledger, tests: { ...ledger.tests, [key]: record } }));
+  updateLedger(path, (ledger) => withGreenAt({ ...ledger, tests: { ...ledger.tests, [key]: record } }, kind === null ? [] : record.runs, head, true));
   // The first use of the config: whether each runner names its failing tests, kept, with a reporter proposed for one that
   // does not (a RED it cannot judge then stands on its failing exit, with advice to set the reporter).
   const unnamed = kind === null ? [] : keptRunnerNamings(root, configHash, run.runs ?? []);
@@ -1987,7 +1990,7 @@ function reusedFull(path, { from, record: kept }, { root, config, stage, task, b
   const { reach: _reach, reused: _earlier, preexisting: _excused, shrink: _shrink, greenBefore: _green, greenReach: _greenReach, ...run } = kept;
   const judged = judgedFull({ ...run, key: "full", passed: !run.runs.some(failed) }, baseline, { root, config, task });
   const record = { ...judged, stage: stage.name, attempt: stage.attempt, head, ...ranOn, reused: { from, stage: kept.stage, attempt: kept.attempt } };
-  updateLedger(path, (ledger) => ({ ...ledger, tests: { ...ledger.tests, full: record } }));
+  updateLedger(path, (ledger) => withGreenAt({ ...ledger, tests: { ...ledger.tests, full: record } }, record.runs, head, true));
   return { ok: true, key: "full", ...record };
 }
 
@@ -2244,6 +2247,9 @@ async function suiteCheckpoint(context) {
   else if (stepTests(context.step) === "suite") await requireFullSuite(context);
   else await requirePassingTests(context.root, context.path, context.ledger, scope);
   const done = commitPlan(context, plan, head);
+  // The whole checks the step ran before its commit (tests.checkpoint: a step that ran the full suite left its record in
+  // tests.full, which already moved them) passed on the tree it committed.
+  if (context.step === "fix" || stepTests(context.step) !== "suite") updateLedger(context.path, (ledger) => withGreenAt(ledger, ledger.tests?.checkpoint?.runs ?? [], done.sha, false));
   if (writesDiff(context.step)) writeFileSync(fixDiffPathOf(context.root), diffOfCommit(context.root, done.sha));
   return done;
 }
@@ -2525,10 +2531,10 @@ function putBackFinishedTests(context) {
   advise(context, `the placeholders step changed finished tests, so pb put them back as they were: ${put.restored.join(", ")}. A finished test keeps its body: keep its row as it is and write placeholders only for tests not yet written`);
 }
 
-function assertCycleOrder(step, id, { red, green, covered }) {
-  if (step === "red" && green?.done) throw new Refusal(`test ${id} is finished: its GREEN is done`);
-  if (step === "green" && covered?.done) throw new Refusal(`test ${id} is covered: it passed at RED after an earlier GREEN, so its GREEN is skipped`);
-  if (step === "green" && !red?.done) throw new Refusal(`test ${id} has no RED, so GREEN cannot stand on it`);
+// The route and this gate read the same rule (shared-node/cycle-route.mjs), so no state routes a test to a refusal here.
+function assertCycleOrder(step, id, entry) {
+  const refused = cycleRefusal(step, id, entry);
+  if (refused !== null) throw new Refusal(refused);
 }
 
 const cutIdsOf = (ledger) => (Array.isArray(ledger.tests?.cut) ? ledger.tests.cut.map(({ id }) => id) : []);
@@ -3318,7 +3324,7 @@ async function edgeGapsToBuild(root, path) {
     });
   }
   const now = readLedger(path);
-  const pending = edgeGapsToHand({ tests: now.tests, rows: edgeGapRows(root, now), stage: now.stage });
+  const pending = edgeGapsToHand({ ...edgeGapFacts(root, now), stage: now.stage });
   if (pending.length === 0) return null;
   const report = `.pairingbuddy/run/${EDGE_GAPS_FILE}`;
   writeFileSync(join(root, report), jsonText(edgeGapsReport(pending)));
@@ -3341,9 +3347,29 @@ function edgeGapRows(root, ledger) {
   }
 }
 
+// What the one rule for a built gap reads (edgeGapStates): the ledger's tests, the build's test rows, and whether a row's
+// test only reads source text, from its body in its file now. The build's hand-off, pb status and the task's end all read
+// it, so none of them calls a gap built that another calls open.
+function edgeGapFacts(root, ledger) {
+  const textOnly = (row) => {
+    try {
+      return sourceTextOnly(testBodyOf(readFileSync(join(root, row.test_file), "utf8"), row.test_function));
+    } catch {
+      return null;
+    }
+  };
+  return { tests: ledger.tests, rows: edgeGapRows(root, ledger), textOnly };
+}
+
+// Each edge gap with whether it is built, for pb status; none on a run with no gaps.
+function edgeGapsShown(root, ledger) {
+  if (!Array.isArray(ledger.tests?.edgeGaps) || ledger.tests.edgeGaps.length === 0) return {};
+  return { edgeGaps: edgeGapStates(edgeGapFacts(root, ledger)).map(({ id, text, built }) => ({ id, text, built })) };
+}
+
 const EDGE_SENDER = "task end: edge gaps";
 
-// No task ends on behaviour pb handed back to the build that no test went RED, then GREEN for (edge-behaviour.mjs): the
+// No task ends on behaviour pb handed back to the build that no finished test was written for (edgeGapStates): the
 // safety net's send-back may have been refused, or the route has no build. The run goes back to the build within the
 // send-back cap (once more for each answer of the human to the ask below), whose finish hands each gap to its
 // placeholders step; past it, or with no build on the route, the run stops as tests-not-built, which sets the unit aside
@@ -3351,9 +3377,9 @@ const EDGE_SENDER = "task end: edge gaps";
 function assertEdgeGapsBuilt(root, path, ledger) {
   const gaps = Array.isArray(ledger.tests?.edgeGaps) ? ledger.tests.edgeGaps : [];
   if (gaps.length === 0) return [];
-  const unbuilt = unbuiltEdgeGaps({ tests: ledger.tests, rows: edgeGapRows(root, ledger) });
-  const open = new Set(unbuilt.map(({ id }) => id));
-  const record = gaps.map(({ id, text, from }) => ({ id, text, from, built: !open.has(id) }));
+  const states = edgeGapStates(edgeGapFacts(root, ledger));
+  const unbuilt = states.filter(({ built }) => !built).map(({ built: _built, ...gap }) => gap);
+  const record = states.map(({ id, text, from, built }) => ({ id, text, from, built }));
   if (unbuilt.length === 0) return record;
   const contract = loadStages(PLUGIN_ROOT);
   const hasBuild = graphFor(contract, ledger.taskType).stages.includes(TDD_STAGE);
@@ -3366,7 +3392,7 @@ function assertEdgeGapsBuilt(root, path, ledger) {
       const reopened = net === undefined ? current : reopenStage(current, net.name, gates);
       return { ...withStageStatus(reopened, TDD_STAGE, REDO_STATUS), sentBack: [...(current.sentBack ?? []), { from: EDGE_SENDER, to: TDD_STAGE, seq: current.seq + 1 }] };
     });
-    throw new Refusal(`behaviour pb handed back to the build has no test that went RED, then GREEN: ${named}. So the task cannot end yet. The run was sent back to the build, which writes a failing test for each first, then the ${plainName(SAFETY_NET_STAGE)} runs again: run ${pbCommand("status --action")} and start the stage it names, then run ${pbCommand("task end")} again`);
+    throw new Refusal(`behaviour pb handed back to the build has no test that went RED, then GREEN, or passed at once: ${named}. So the task cannot end yet. The run was sent back to the build, which writes a failing test for each first, then the ${plainName(SAFETY_NET_STAGE)} runs again: run ${pbCommand("status --action")} and start the stage it names, then run ${pbCommand("task end")} again`);
   }
   const sentBack = (ledger.sentBack ?? []).filter(({ to }) => to === TDD_STAGE).length;
   const edge = edgeGapsStop(unbuilt, { sentBack, hasBuild });
@@ -3729,10 +3755,10 @@ function stageStop(args) {
   const code = args[0];
   const reason = STAGE_STOP_REASONS[code];
   let stop;
-  const { path } = runLedgerPath();
+  const { root, path } = runLedgerPath();
   updateLedger(path, (ledger) => {
     assertStageActive(ledger, "stop");
-    stop = ledger.stop ?? { reason, seq: ledger.seq + 1, code, ...(code === "step-failed" ? stepFailedWhy(readLastRefusal(path, ledger.stage)) : {}), ...(code === RELAY_UNREAD ? relayUnreadWhy(ledger.stage) : {}) };
+    stop = ledger.stop ?? { reason, seq: ledger.seq + 1, code, ...(code === "step-failed" ? stepFailedWhy(readLastRefusal(path, ledger.stage)) : {}), ...(code === RELAY_UNREAD ? relayUnreadWhy(ledger.stage) : {}), ...(code === "tests-red" ? testsRedWhy(root, ledger) : {}) };
     return { ...ledger, stop };
   });
   return { ok: true, stop };
@@ -3744,6 +3770,9 @@ function stageStop(args) {
 function stageBack(args) {
   assertNoArgs(args, "stage back");
   const { root, path } = runLedgerPath();
+  const mended = ownRedAtStart(root, path);
+  if (mended !== null) return mended;
+  const redWords = redCheckWords(root, readLedger(path));
   const contract = loadStages(PLUGIN_ROOT);
   const artifactsDir = artifactsDirOf(root);
   let back;
@@ -3778,7 +3807,7 @@ function stageBack(args) {
         back = { from, to: upstream, problem, stop };
         return { ...ledger, tests: { ...ledger.tests, edgeGapAsks: (ledger.tests?.edgeGapAsks ?? 0) + 1 }, stop };
       }
-      const words = sentBackWords(upstream, problem);
+      const words = sentBackWords(upstream, problem, redWords);
       // A suite the build left red twice is the human's to judge at the edge (tests-red); scenarios the next stage cannot
       // use twice need the human's word on what the task needs (blocked).
       const code = Object.hasOwn(SUITE_SENT_BACK_OPTIONS, upstream) ? "tests-red" : BLOCKED;
@@ -3796,11 +3825,136 @@ function stageBack(args) {
   return { ok: true, ...back };
 }
 
+// ---------- a check red at a stage's start (shared-node/check-red.mjs) ----------
+// pb's own commit that leaves a check red (the tests, a type check, a lint, a format or a build check) is never the
+// human's problem first. Live: a review fix broke a test fixture's types; the next safety-net start stopped on it, ran
+// three times the same way, and asked the human "the build left a test failing".
+
+// The checks this attempt's full run found red at the safety net's start (what the baseline excused left out), or null:
+// no red full run of this attempt, or one that only shrank.
+function startRedChecks(ledger) {
+  if (ledger.stop !== null || !isStageActive(ledger) || ledger.stage.name !== SAFETY_NET_STAGE || suiteRedProblem({ ledger }) === null) return null;
+  const checks = redChecks(countedFailures(ledger.tests.full));
+  return checks.length === 0 ? null : checks;
+}
+
+// The commits since every red check last passed (checkRed.greenAt), oldest first, or null when pb has no record of one
+// passing on HEAD's line.
+function commitsSinceGreen(root, ledger, checks) {
+  const greenAt = ledger.checkRed?.greenAt ?? {};
+  const heads = [...new Set(checks.map(({ key }) => greenAt[key]))];
+  if (heads.some((head) => typeof head !== "string")) return null;
+  let widest = null;
+  for (const head of heads) {
+    if (tryGit(root, ["merge-base", "--is-ancestor", head, "HEAD"]) === null) return null;
+    const log = tryGit(root, ["log", "--reverse", "--format=%H%x09%s", `${head}..HEAD`]);
+    if (log === null) return null;
+    const commits = log.split("\n").filter(Boolean).map((line) => ({ sha: line.slice(0, line.indexOf("\t")), subject: line.slice(line.indexOf("\t") + 1) }));
+    if (widest === null || commits.length > widest.length) widest = commits;
+  }
+  return widest;
+}
+
+const causeOf = (root, ledger, checks) => redCause({ since: commitsSinceGreen(root, ledger, checks), pbCommits: ledger.commits ?? [], checkpoints: ledger.checkpoints ?? [] });
+
+// What a park on the checks red at the start says of them (checkRedText), or null with none.
+function redCheckWords(root, ledger) {
+  const checks = startRedChecks(ledger);
+  return checks === null ? null : checkRedText({ checks, cause: causeOf(root, ledger, checks) });
+}
+
+const withRedStart = (ledger, start) => ({ ...ledger, checkRed: { ...ledger.checkRed, starts: [...(ledger.checkRed?.starts ?? []), start] } });
+const withMend = (ledger, mend) => ({ ...ledger, checkRed: { ...ledger.checkRed, mends: [...(ledger.checkRed?.mends ?? []), mend] } });
+// Where each check last passed, from a run that passed it at head (whole: a full or baseline run; else a step's narrow run).
+const withGreenAt = (ledger, runs, head, whole) => (typeof head === "string" ? { ...ledger, checkRed: { ...ledger.checkRed, greenAt: withGreenChecks(ledger.checkRed?.greenAt, runs, head, { whole }) } } : ledger);
+
+// What a park on red runs says of them (checkRedText), as a sentence to add: "" with none.
+function redRunsWords(root, ledger, runs) {
+  const checks = redChecks(runs);
+  return checks.length === 0 ? "" : ` ${checkRedText({ checks, cause: causeOf(root, ledger, checks) })}`;
+}
+
+// A stage's own tests-red stop names what is red: this attempt's red full run, else the red run of its last step.
+function testsRedWhy(root, ledger) {
+  const { name, attempt } = ledger.stage;
+  const full = ledger.tests?.full;
+  const record = suiteRed(full) && full.stage === name && full.attempt === attempt ? full : suiteRed(ledger.tests?.checkpoint) ? ledger.tests.checkpoint : null;
+  const words = record === null ? "" : redRunsWords(root, ledger, countedFailures(record)).trim();
+  return words === "" ? {} : { why: `${plainName(name) ?? name}: the tests were not green`, detail: words, output: failedRunsText(countedFailures(record)).slice(-4000) };
+}
+
+const MEND_WORDS = { revert: "pb reverted its own commit first", fix: "pb handed the error to a fixer first" };
+
+// A check red at the safety net's start, before pb sends the run back to the build or stops: the same red at the same
+// HEAD as an earlier start stops at once (no identical rerun); pb's own commit is mended first (mendChoice: a revert of a
+// lone review fix at HEAD, else a fixer handed the error, as the stage's first work); a mend that left it red stops. A
+// commit that is not pb's own, or one pb cannot name, goes on as before: the build is sent back to mend it. Returns what
+// pb stage back prints, or null to go on as before.
+function ownRedAtStart(root, path) {
+  const ledger = readLedger(path);
+  const checks = startRedChecks(ledger);
+  if (checks === null) return null;
+  const { name, attempt } = ledger.stage;
+  const head = headOf(root);
+  const start = { stage: name, attempt, head, signature: redSignature(checks) };
+  const cause = causeOf(root, ledger, checks);
+  const text = checkRedText({ checks, cause });
+  const output = failedRunsText(countedFailures(ledger.tests.full)).slice(-4000);
+  if (sameRedStart(ledger.checkRed?.starts, start)) return stopCheckRed(root, path, { text, start, output, failing: checks.map(({ command }) => command), tried: "It failed the same way at this same HEAD at an earlier start, so pb does not run it again unchanged." });
+  const mends = (ledger.checkRed?.mends ?? []).filter((mend) => mend.stage === name && mend.attempt === attempt);
+  const choice = mendChoice({ cause, head, mended: mends.length > 0 });
+  if (choice === "park" && mends.length > 0) return stopCheckRed(root, path, { text, start, output, failing: checks.map(({ command }) => command), tried: `${mends.map(({ action }) => MEND_WORDS[action]).join(", then ")}, and it is still red.` });
+  if (choice === "park") {
+    updateLedger(path, (current) => withRedStart(current, start));
+    return null;
+  }
+  if (choice === "revert") {
+    const reverted = revertOwnCommit(root, path, { cause, start, text });
+    if (reverted !== null) return reverted;
+  }
+  updateLedger(path, (current) => withRedStart(withMend(current, { stage: name, attempt, action: "fix", commit: cause.commit?.sha ?? null }), start));
+  return { ok: true, route: "fix-first", checks: checks.map(({ command }) => command), why: text, output };
+}
+
+// Reverts pb's own review fix (a new commit, so the repo's hooks and signing run), recorded as rolled back. Returns null
+// when git cannot revert it cleanly: the fixer takes it instead.
+function revertOwnCommit(root, path, { cause, start, text }) {
+  const { sha, key } = cause.commit;
+  assertBranchNotProtected(loadGitConfigOrRefuse(root), root, currentBranch(root), "roll back");
+  if (spawnSync("git", ["revert", "--no-edit", sha], { cwd: unitGitCwd(root), stdio: "ignore" }).status !== 0) {
+    spawnSync("git", ["revert", "--abort"], { cwd: unitGitCwd(root), stdio: "ignore" });
+    return null;
+  }
+  const base = headOf(root);
+  updateLedger(path, (ledger) => {
+    const rollbacks = [...(ledger.fixes?.rollbacks ?? []), { key, kind: "check-red", ref: null, sha, base }];
+    const mended = withMend(ledger, { stage: start.stage, attempt: start.attempt, action: "revert", commit: sha, revert: base });
+    return withRedStart({ ...mended, commits: [...ledger.commits, base], fixes: { ...ledger.fixes, rollbacks } }, start);
+  });
+  return { ok: true, route: "reverted", commit: sha, revert: base, why: text };
+}
+
+// The stop for a check red at the start that pb could not mend: it names the check, its error, the commit and whether it
+// was pb's own (checkRedText), and keeps the inputs it was raised on, so a rerun on them is futile (futile-rerun.mjs).
+function stopCheckRed(root, path, { text, start, output, failing, tried }) {
+  const inputs = readStageInputs(root, readLedger(path).task);
+  let stop;
+  updateLedger(path, (ledger) => {
+    const why = `${plainName(ledger.stage.name) ?? ledger.stage.name}: a check is red at the start`;
+    const detail = `${text} ${tried}`;
+    const options = ["Read the check's output in /pb-report and tell the session what to change, or that the check is wrong. pb stage fail clears the stop and the stage runs again. Do not try to fix pb from this session: report and wait."];
+    stop = ledger.stop ?? { reason: `${CHECK_RED}: ${detail}`, seq: ledger.seq + 1, code: CHECK_RED, why, detail, options, output, failing, tried, inputs };
+    return withRedStart({ ...ledger, stop }, start);
+  });
+  return { ok: true, from: start.stage, stop };
+}
+
 // What the stop says when a stage sent back already ran again and still made nothing the next stage can use: it names that stage.
-function sentBackWords(stage, problem) {
+// redWords: what checkRedText says of the checks red at the start (the check, its error, the commit), or null.
+function sentBackWords(stage, problem, redWords = null) {
   const why = `${plainName(stage)}: ${problem}`;
   if (Object.hasOwn(SUITE_SENT_BACK_OPTIONS, stage)) {
-    const detail = `The ${plainName(stage)} step was sent back once, ran again and ended on a green full suite, and ${problem} again: something after it broke the suite, or a test passes only some of the time.`;
+    const detail = `The ${plainName(stage)} step was sent back once, ran again and ended on a green full suite, and ${problem} again: something after it broke the suite, or a test passes only some of the time.${redWords === null ? "" : ` ${redWords}`}`;
     return { why, detail, options: SUITE_SENT_BACK_OPTIONS[stage] };
   }
   const detail = `The ${plainName(stage)} step was sent back once and ran again, and ${problem.replace(/^the /, "its ")} again.`;
@@ -3979,11 +4133,7 @@ async function tddRecheck(args) {
   }
   updateLedger(path, (current) => {
     const seq = current.seq + 1;
-    const perTest = Object.fromEntries(failing.map((id) => {
-      const { green: _open, covered, ...kept } = perTestOf(current, id);
-      const red = covered === undefined ? kept.red : { ...covered, ...kept.red, done: true };
-      return [id, { ...kept, red: { ...red, done: true }, reopened: { stage: name, attempt, seq } }];
-    }));
+    const perTest = Object.fromEntries(failing.map((id) => [id, reopenedRecord(perTestOf(current, id), { stage: name, attempt, seq })]));
     return { ...current, tests: { ...current.tests, perTest: { ...current.tests.perTest, ...perTest }, reopened: { stage: name, attempt, ids: failing, seq } } };
   });
   return { ok: true, reopened: failing, evidence: text, ...(dropped.length === 0 ? {} : { rebuild: dropped }) };
@@ -4004,7 +4154,7 @@ function backToRed(root, path, rows, ids) {
   updateLedger(path, (current) => {
     const seq = current.seq + 1;
     let next = current;
-    for (const id of ids) next = withPerTest(next, id, Object.fromEntries(Object.entries(perTestOf(next, id)).filter(([step]) => ![...CYCLE_STEPS, "reopened"].includes(step))));
+    for (const id of ids) next = withPerTest(next, id, backToRedRecord(perTestOf(next, id)));
     return { ...next, tests: { ...next.tests, healed: [...(current.tests?.healed ?? []), ...ids.map((id) => ({ id, why, dropped: CYCLE_STEPS, stage: current.stage.name, attempt: current.stage.attempt, seq }))] } };
   });
   return ids.map((id) => ({ id, why }));
@@ -4083,9 +4233,9 @@ function testsToRebuild(root, path) {
   const asked = ledger.tests?.rebuildAsked?.stage === name && ledger.tests.rebuildAsked.attempt === attempt ? ledger.tests.rebuildAsked : null;
   const again = ids.filter((id) => asked?.ids.includes(id));
   if (again.length > 0) {
-    const detail = `The build was about to finish with tests of this task not built (${again.join(", ")}): they were sent back to their RED and GREEN once in this attempt and are still not done.`;
+    const { why, detail } = rebuildStop(again, ledger.tests?.perTest);
     const options = ["Read the runs of those tests in /pb-report and tell the session what to change, or cut the test. pb stage fail clears the stop and the build runs again, keeping every test that passes. Do not try to fix pb from this session: report and wait."];
-    updateLedger(path, (current) => ({ ...current, stop: { reason: `${TESTS_NOT_BUILT}: ${detail}`, seq: current.seq + 1, code: TESTS_NOT_BUILT, why: `${plainName(TDD_STAGE)}: tests not built`, detail, options, failing: again, tried: "each was sent back to its RED and GREEN once more in this attempt, after its own tries" } }));
+    updateLedger(path, (current) => ({ ...current, stop: { reason: `${TESTS_NOT_BUILT}: ${detail}`, seq: current.seq + 1, code: TESTS_NOT_BUILT, why: `${plainName(TDD_STAGE)}: ${why}`, detail, options, failing: again, tried: "each was sent back to its RED and GREEN once more in this attempt, after its own tries" } }));
     throw new Refusal(`the run stopped: ${detail}`);
   }
   const healed = new Map([...(ledger.advice ?? []).filter((entry) => entry.step === "skip" && entry.stage === name && entry.attempt === attempt).map(({ item, text }) => [item, text]), ...(ledger.tests?.healed ?? []).map(({ id, why }) => [id, why])]);
@@ -4119,7 +4269,7 @@ async function redSuiteToMend(root, path) {
   const roles = failing.length === 0 && Array.isArray(record.shrink) ? [...MEND_ROLES].reverse() : MEND_ROLES;
   const tried = asked?.roles ?? (asked === null ? [] : [roles[0]]);
   const role = asked === null ? roles[0] : asked.signature === signature ? roles.find((one) => !tried.includes(one)) : (asked.role ?? roles[0]);
-  if (asked !== null && (role === undefined || !mendAskMayGo(asked.count))) stopSameFailures(path, failing, asked.signature === signature ? "the build tried to mend them in its code and in its tests, and the same tests still fail" : `the build tried to mend them ${timesText(asked.count)}, and tests still fail`, shrinkNote(record));
+  if (asked !== null && (role === undefined || !mendAskMayGo(asked.count))) stopSameFailures(root, path, failing, asked.signature === signature ? "the build tried to mend them in its code and in its tests, and the same tests still fail" : `the build tried to mend them ${timesText(asked.count)}, and tests still fail`, shrinkNote(record));
   updateLedger(path, (current) => ({ ...current, tests: { ...current.tests, mendAsked: { stage: name, attempt, count: (asked?.count ?? 0) + 1, signature, role, roles: [...new Set([...tried, role])] } } }));
   return { failing: failing.map(failingRow), evidence: `${shrinkNote(record).trim()}${shrinkNote(record) === "" ? "" : "\n"}${failedRunsText(failing)}`, role, ...(Array.isArray(record.shrink) ? { shrink: record.shrink.map(({ text }) => text) } : {}) };
 }
@@ -4181,14 +4331,14 @@ async function fullSuiteNow(root, path, ledger, tree = workingTreeOf(root), keyO
   const config = readTestConfig(root, ledger.configHash);
   const run = { ...(await settledSuiteRecord(fullSuitePlans(config, root), root, ledger.stage, notInBaseline(root, ledger.tests?.baseline))), ...lintNote(config, root), head: headOf(root), tree, ...(tree === null ? {} : { configHash: ledger.configHash }) };
   const record = judgedFull(run, ledger.tests?.baseline, { root, config, task: ledger.task });
-  updateLedger(path, (current) => ({ ...current, tests: { ...current.tests, [keyOf(record)]: record } }));
+  updateLedger(path, (current) => withGreenAt({ ...current, tests: { ...current.tests, [keyOf(record)]: record } }, record.runs, record.head, true));
   return record;
 }
 
 // The failing runs of a full record that count: a run the baseline excused (listed in preexisting) does not.
 function countedFailures(record) {
   const excused = new Set((record.preexisting ?? []).map(({ runner }) => runner));
-  return record.runs.filter((run) => (run.exitCode !== 0 || run.timedOut) && !excused.has(runKey(run)));
+  return (record.runs ?? []).filter((run) => (run.exitCode !== 0 || run.timedOut) && !excused.has(runKey(run)));
 }
 
 // What the build is handed for each failing run: its runner, the failing tests it named, and how it ended.
@@ -4197,10 +4347,10 @@ const failingRow = (run) => ({ runner: runKey(run), tests: run.failures ?? [], .
 // Which tests fail, so two red runs can be told the same: the named failures, or a run's exit when it names none.
 const suiteSignature = (failing) => JSON.stringify(failing.map((run) => [runKey(run), ...((run.failures ?? []).length > 0 ? [...run.failures, ...(run.nested ?? [])].sort() : [`exit ${run.exitCode}${run.timedOut ? " timed out" : ""}`])]).sort());
 
-function stopSameFailures(path, failing, why, shrink = "") {
+function stopSameFailures(root, path, failing, why, shrink = "") {
   const names = failing.flatMap((run) => ((run.failures ?? []).length > 0 ? failingTestIds([run]) : [`runner ${runKey(run)} (exit ${run.exitCode})`]));
   const shown = names.slice(0, 10).join(", ") + (names.length > 10 ? `, and ${names.length - 10} more` : "");
-  const detail = `The build was sent back because the full suite fails, and ${why}${shown === "" ? "." : `: ${shown}.`}${shrink}`;
+  const detail = `The build was sent back because the full suite fails, and ${why}${shown === "" ? "." : `: ${shown}.`}${shrink}${redRunsWords(root, readLedger(path), failing)}`;
   const options = [
     "Read the failing runs in /pb-report and tell the session what to change, or which test is wrong. pb stage fail clears the stop and the build runs again, keeping every test that passes. Do not try to fix pb from this session: report and wait.",
   ];
@@ -4289,11 +4439,14 @@ function assertNotHumanStop(ledger, root) {
   throw new Refusal(`the human answered stop at ${answered.name}. Only the human can go on: ask them to type ${approveCommand(root, answered.name)}`);
 }
 
+// The inputs a stop kept from when pb raised it stay with its code, so a rerun is judged against them (futile-rerun.mjs).
+const clearedInputsOf = (stop) => (stop?.inputs === undefined ? {} : { clearedInputs: stop.inputs });
+
 // With no attempt to fail, only the stop goes, whatever state the stage is in, so a stop always has a way out.
 function withStopCleared(ledger) {
   const { name } = ledger.stage;
   const { reason: clearedStop, code: clearedCode } = ledger.stop;
-  return { ...ledger, stop: null, stages: ledger.stages.map((entry) => (entry.name === name ? { ...entry, clearedStop, clearedCode } : entry)) };
+  return { ...ledger, stop: null, stages: ledger.stages.map((entry) => (entry.name === name ? { ...entry, clearedStop, clearedCode, ...clearedInputsOf(ledger.stop) } : entry)) };
 }
 
 // Closes the active stage as failed, clears any stop unless keepStop, and says which attempt failed and what the next one is.
@@ -4302,7 +4455,7 @@ function failActiveStage(root, ledger, { keepStop = false } = {}) {
   assertStageActive(ledger, "fail");
   const clearedStop = keepStop ? null : (ledger.stop?.reason ?? null);
   // The cleared stop's code stays on the stage's record, so a rerun on the same inputs is known futile (next-action.mjs futileOf).
-  const closed = closeStage(ledger, FAILED_STATUS, unknownSpend(returnsAt(artifactsDirOf(root), ledger.stage).length), clearedStop === null ? {} : { clearedStop, clearedCode: ledger.stop.code });
+  const closed = closeStage(ledger, FAILED_STATUS, unknownSpend(returnsAt(artifactsDirOf(root), ledger.stage).length), clearedStop === null ? {} : { clearedStop, clearedCode: ledger.stop.code, ...clearedInputsOf(ledger.stop) });
   return { ledger: keepStop ? closed : { ...closed, stop: null }, failed: { stage: name, attempt, nextAttempt: nextAttempt(closed, name), clearedStop } };
 }
 
@@ -4616,7 +4769,7 @@ function status(args) {
   const ledger = seenRun(readLedger(path), dirname(path));
   const stalled = standingStall(ledger);
   const putAway = putAwayAtStart(ledger);
-  const state = { ...runStatus(contract, ledger, artifactsDirOf(root)), ...(stalled ? { stall: stallReport(stalled) } : {}), ...(putAway === null ? {} : { putAway }), ...unitQuestionsOf(root) };
+  const state = { ...runStatus(contract, ledger, artifactsDirOf(root)), ...edgeGapsShown(root, ledger), ...(stalled ? { stall: stallReport(stalled) } : {}), ...(putAway === null ? {} : { putAway }), ...unitQuestionsOf(root) };
   const result = withAction ? { ok: true, ...state, ...actionOf(contract, ledger, root) } : { ok: true, ...state };
   if (args.includes("--json") || !process.stdout.isTTY) return result;
   return new PlainText(statusText(state, { owner: ledger.owner.sessionId, lastSeen: ledger.owner.lastSeen, action: result.action }));

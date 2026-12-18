@@ -3,9 +3,9 @@
 // reopened stub to its RED, and settle the doubts of tries a later step made moot. Pure: the CLI and the stage feed them.
 import { parseKey } from "./keys.mjs";
 import { testBlockOf } from "./test-names.mjs";
+import { isClosedCycle } from "./cycle-route.mjs";
 
-// What a cycle closed: RED and GREEN both done, or a covered pass.
-export const isClosedCycle = ({ red, green, covered } = {}) => covered?.done === true || (red?.done === true && green?.done === true);
+export { isClosedCycle };
 
 // The ids of a test list whose every test (the human's cuts left out) is finished, so a new pass can carry it over as it
 // is; null when one is not finished, or there is none.

@@ -147,9 +147,10 @@ const PARKED_DIR = '.pairingbuddy/parked'
 // The questions the session raised with no unit open (shared-node/unit-files.mjs PLAN_QUESTIONS_FILE).
 const PLAN_QUESTIONS = '.pairingbuddy/run/plan-questions.json'
 
-// pb's build now, as the CLI tells it (shared-node/pb-build.mjs): the plugin folder's own commit. A parked unit that stopped
-// on another build is pb's to take up again, so it is asked of nobody. Read at most once a minute, and only when a parked
-// unit records the build it stopped on. Null when it cannot be told.
+// pb's build now, as the CLI tells it (shared-node/pb-build.mjs, run on its own, so one rule names it): the plugin folder's
+// own commit, else a hash of pb's own files. A parked unit that stopped on another build is pb's to take up again, so it is
+// asked of nobody. Read at most once a minute, and only when a parked unit records the build it stopped on. Null when it
+// cannot be told.
 const BUILD_TTL_MS = 60_000
 let buildRead: { at: number; build: string | null } | null = null
 async function pbBuildOf($: EngineInterface): Promise<string | null> {
@@ -157,9 +158,9 @@ async function pbBuildOf($: EngineInterface): Promise<string | null> {
   if (buildRead !== null && now - buildRead.at < BUILD_TTL_MS) return buildRead.build
   let build: string | null = null
   try {
-    const ran = await $.process.run(['git', 'rev-parse', '--show-toplevel', 'HEAD'], { cwd: $.plugin.root })
-    const [top, head] = ran.stdout.trim().split('\n')
-    build = ran.exitCode === 0 && top === $.plugin.root.replace(/\/$/, '') && head ? head : null
+    const ran = await $.process.run(['node', `${$.plugin.root.replace(/\/$/, '')}/shared-node/pb-build.mjs`], { cwd: $.plugin.root })
+    const printed = ran.stdout.trim()
+    build = ran.exitCode === 0 && printed !== '' ? printed : null
   } catch {
     build = null
   }

@@ -25,7 +25,7 @@ test("once the build's attempts are spent, the stop names each gap and what was 
 
   const stop = edgeGapsStop([handed, late], { sentBack: 2 });
 
-  assert.match(stop.failing[0], /^edge-1: the re-plan merge \(.*handed to the build once, at its attempt 2, and no test written for it went RED, then GREEN\)$/);
+  assert.match(stop.failing[0], /^edge-1: the re-plan merge \(.*handed to the build once, at its attempt 2, and no test written for it went RED, then GREEN, or passed at once\)$/);
   assert.match(stop.failing[1], /^edge-6: the plan text is captured \(.*safety-net review's fix at attempt 2; never handed to the build: it was found after the build's last attempt\)$/);
   assert.match(stop.tried, /sent back to the build 2 times/);
   assert.match(stop.tried, /1 of the 2 gaps was handed to it/);

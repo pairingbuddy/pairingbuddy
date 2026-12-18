@@ -1,13 +1,13 @@
 // An edge gap (shared-node/edge-behaviour.mjs) is behaviour pb handed back to the build because a step outside RED and
-// GREEN would have written it with no failing test first. It is built only when a test written for it went RED, then
-// GREEN. Live gap (#232): the safety net's send-back was refused, the stage went on to docs and finish, and the handed-back
+// GREEN would have written it with no failing test first. It is built when a test written for it went RED, then GREEN, or
+// passed at once as a new test that runs the behaviour. Live gap (#232): the safety net's send-back was refused, the stage went on to docs and finish, and the handed-back
 // behaviour stayed unwritten, shown only as findings left as is. An unbuilt gap now blocks at the task's end and at
 // publish; the way on is the bounded send-back to the build, and once that is spent the unit is set aside with a question
 // that carries the gap, where it came from and what was tried, never a skip.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { EDGE_GAPS_STOP_CODE, edgeGapsStop, edgeGapsToHand, unbuiltEdgeGaps, withGapsHanded } from "../../shared-node/edge-behaviour.mjs";
+import { EDGE_GAPS_STOP_CODE, edgeGapStates, edgeGapsStop, edgeGapsToHand, unbuiltEdgeGaps, withGapsHanded } from "../../shared-node/edge-behaviour.mjs";
 import { evidenceRefusals } from "../../shared-node/publish.mjs";
 import { askProblems } from "../../shared-node/ask-evidence.mjs";
 import { STOP_ROUTES, PARK, edgeSendBackMayGo } from "../../shared-node/auto-route.mjs";
@@ -17,7 +17,7 @@ const gap = (id, text, more = {}) => ({ id, text, from: fix, ...more });
 const row = (id, caseId) => ({ test_id: id, test_case_id: caseId, scenario_id: caseId, runner_id: "node", test_file: "tests/a.test.mjs", test_function: id });
 const closed = { red: { done: true }, green: { done: true } };
 
-test("an edge gap is built only by a test written for it that went RED, then GREEN", () => {
+test("an edge gap is built by a test written for it that the cycle closed: RED, then GREEN, or a pass at once", () => {
   const tests = {
     edgeGaps: [gap("edge-1", "the totals row"), gap("edge-2", "the signature block"), gap("edge-3", "the footer"), gap("acceptance-1", "the check fails")],
     perTest: { t1: closed, t2: { red: { done: true } }, t3: { covered: { done: true } }, t4: closed },
@@ -25,9 +25,26 @@ test("an edge gap is built only by a test written for it that went RED, then GRE
   };
   const rows = [row("t1", "edge-1"), row("t2", "edge-2"), row("t3", "edge-3"), row("t4", "acceptance-1")];
 
-  assert.deepEqual(unbuiltEdgeGaps({ tests, rows }).map(({ id }) => id), ["edge-2", "edge-3", "acceptance-1"], "RED alone, a covered pass, or a cut test builds nothing");
+  assert.deepEqual(unbuiltEdgeGaps({ tests, rows }).map(({ id }) => id), ["edge-2", "acceptance-1"], "RED alone, or a cut test, builds nothing");
   assert.deepEqual(unbuiltEdgeGaps({ tests: { perTest: {} }, rows }), []);
   assert.deepEqual(unbuiltEdgeGaps({ tests: { edgeGaps: [gap("edge-1", "x")] } }).map(({ id }) => id), ["edge-1"], "with no test rows, nothing is built");
+});
+
+// Live, build unit T12d (Task 134): edge-2's new behaviour test passed at once (an earlier GREEN of the task had written the
+// behaviour), pb status listed it as already passed, and pb task end refused the task as tests-not-built on edge-2.
+test("a gap's new test that passed at once builds it, as pb status shows it; existing tests or a grep of the source never do", () => {
+  const tests = {
+    edgeGaps: [gap("edge-1", "the scan flags a planted reference"), gap("edge-2", "the footer"), gap("edge-3", "the header")],
+    perTest: { t1: { covered: { done: true, after: { test_id: "t0" } } }, t2: { covered: { done: true, guard: "existing", existing: [{ test_file: "a", test_function: "b" }] } }, t3: closed },
+  };
+  const rows = [row("t1", "edge-1"), row("t2", "edge-2"), row("t3", "edge-3")];
+  const textOnly = (one) => (one.test_id === "t3" ? "reads a file's text and only matches words in it" : null);
+
+  const states = edgeGapStates({ tests, rows, textOnly });
+
+  assert.deepEqual(states.map(({ id, built }) => [id, built]), [["edge-1", true], ["edge-2", false], ["edge-3", false]]);
+  assert.deepEqual(unbuiltEdgeGaps({ tests, rows, textOnly }).map(({ id }) => id), ["edge-2", "edge-3"], "task end reads the same rule");
+  assert.deepEqual(edgeGapStates({ tests, rows }).map(({ built }) => built), [true, false, true], "with no source check, a closed test counts");
 });
 
 test("the build is handed each unbuilt gap once per attempt: one never handed, or one an earlier attempt left unbuilt", () => {

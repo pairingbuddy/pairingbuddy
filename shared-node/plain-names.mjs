@@ -73,6 +73,7 @@ const PLAIN_NAMES = {
   "check-failed": "pb's own test check failed",
   "tests-not-built": "tests of the task could not be built",
   "blocked": "a step needs your word to go on",
+  "check-red": "a check was red at the start",
   // task types
   "config_change": "config change",
   "bug_fix": "bug fix",

@@ -306,8 +306,9 @@ function narrowRunnerPlans(runner, files, filePattern, root, notes) {
 
 // What a step inside the build runs before its commit (a fix, a docs update, a refactoring step): the test files the task
 // touched and those the step's change reaches (shared-node/related-tests.mjs), each by its runner in a form it takes, with
-// no runner's full_env; and lint_changed_commands on the files the step changed. Never the whole suite, never the slow
-// tier: the full suite runs at the task's end. When the step changed code pb finds no test for and nothing else is there
+// no runner's full_env; lint_changed_commands on the files the step changed; and every lint_commands check none of those
+// covers, whole (a type check, a build). Never the whole test suite, never the slow tier: the full suite runs at the
+// task's end. When the step changed code pb finds no test for and nothing else is there
 // to run, pb cannot narrow: each runner's fast tier runs (the step tier), and the record says why.
 // changed: the files the step changed; touched: the files the task's commits changed; repoFiles: the files there now;
 // root: where they are, for a runner that runs whole. Returns { plans, narrow: { files, unmapped, notes, fallback? } }.
@@ -321,12 +322,15 @@ export function narrowPlans(config, { changed, touched, repoFiles, root }) {
   const notes = [];
   const present = new Set(repoFiles);
   const lintFiles = [...new Set(changed)].filter((path) => present.has(path));
-  const lint = lintChanged === null || lintFiles.length === 0 ? [] : lintChanged.map((argv) => ({ runner: LINT_RUNNER, argv: [...argv, ...lintFiles], failureCodes: DEFAULT_FAILURE_EXIT_CODES, timeoutMs: DEFAULT_TIMEOUT_SECONDS * 1000 }));
-  if (lintChanged === null && config.lint_commands !== undefined) notes.push("lint runs with the full suite at the task's end: set lint_changed_commands in test-config.json to check the files each step changes");
+  const changedLint = lintChanged === null || lintFiles.length === 0 ? [] : lintChanged.map((argv) => ({ runner: LINT_RUNNER, argv: [...argv, ...lintFiles], failureCodes: DEFAULT_FAILURE_EXIT_CODES, timeoutMs: DEFAULT_TIMEOUT_SECONDS * 1000 }));
+  // Every final check runs before a step's commit, not only the tests: a fix that broke the type check was kept, and the
+  // next stage start stopped on pb's own commit. A whole-repo check (a type check, a build) runs whole; one a
+  // lint_changed_commands entry already covers runs on the changed files only.
+  const lint = [...changedLint, ...lintPlans(config).filter(({ argv }) => !(lintChanged ?? []).some((changedArgv) => changedArgv.every((word, i) => argv[i] === word)))];
   if (unmapped.length > 0) notes.push(`pb found no test file for ${unmapped.join(", ")} by its name or related_tests`);
   if (files.length === 0 && unmapped.length > 0) {
     const fallback = `pb could not narrow: no test file for ${unmapped.join(", ")} by its name or related_tests, and the task touched no test file, so each runner ran whole on its fast tier (no full_env)`;
-    return { plans: [...fullSuitePlans(config, root, "step").filter(({ runner }) => runner !== LINT_RUNNER || lintChanged === null), ...lint], narrow: { files, unmapped, notes, fallback } };
+    return { plans: [...fullSuitePlans(config, root, "step").filter(({ runner }) => runner !== LINT_RUNNER), ...lint], narrow: { files, unmapped, notes, fallback } };
   }
   const plans = runners.flatMap(({ runner, filePattern }) => {
     const own = files.filter((file) => runnerOfFile(runners, file) === runner);

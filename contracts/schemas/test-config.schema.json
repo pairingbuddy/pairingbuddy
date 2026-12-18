@@ -94,7 +94,7 @@
       "type": "array",
       "items": { "type": "string", "minLength": 1 },
       "minItems": 1,
-      "description": "Lint, format and type checks a step inside the build runs on the files it changed: pb adds those files to each command, for example [\"uv run ruff check\", \"uv run ruff format --check\"]. Check-only. Omitted, a step runs no lint, and lint_commands run with the full suite at the task's end"
+      "description": "Lint, format and type checks a step inside the build runs on the files it changed: pb adds those files to each command, for example [\"uv run ruff check\", \"uv run ruff format --check\"]. Check-only. A step also runs, whole, each lint_commands check none of these covers (a type check, a build), so a fix that breaks any final check is rolled back. Omitted, a step runs every lint_commands check whole"
     },
     "related_tests": {
       "type": "array",

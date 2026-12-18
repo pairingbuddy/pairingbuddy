@@ -1032,6 +1032,19 @@ describe("behaviour handed back to the build and never built", IN_PARALLEL, () =
     assert.equal(noBuild.ledger().stop.code, "tests-not-built");
     assert.match(noBuild.ledger().stop.tried, /no build/);
   });
+
+  // Live, build unit T12d (Task 134): pb status listed edge-2's test as already passed, and pb task end refused the task as
+  // tests-not-built on edge-2. Both read one rule now (edgeGapStates).
+  test("a gap whose new test passed at once is built for pb status and for the task's end alike", () => {
+    const row = { test_id: "t1", test_case_id: GAP.id, scenario_id: GAP.id, runner_id: "fake", test_file: "tests/totals.test.mjs", test_function: "totals row sums the lines" };
+    const repo = makeRepo({ ledger: { ...BUILT_ROUTE, tests: { edgeGaps: [GAP], perTest: { t1: { covered: { stage: BUILD, attempt: 1, done: true, after: { test_id: "t0" } } } } } } });
+    writeFileSync(join(repo.taskDir, "artifacts", `${BUILD}.create-test-placeholders.-.r1.a1.json`), JSON.stringify({ pb_key: `${BUILD}.create-test-placeholders.-.r1.a1`, tests: [row] }));
+
+    const status = pb(repo, "status", "--json");
+    assert.equal(status.status, 0, status.stderr);
+    assert.deepEqual(JSON.parse(status.stdout).edgeGaps, [{ id: GAP.id, text: GAP.text, built: true }]);
+    assert.equal(ok(repo).ok, true);
+  });
 });
 
 // Live, plan task 132a (2026-12-17): its acceptance line "No `.py` file remains in the repo." was unmet, and pb ticked

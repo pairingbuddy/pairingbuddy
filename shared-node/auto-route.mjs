@@ -9,7 +9,7 @@
 //   waits on the human with one queue.
 // - HARD: only the human moves the run on: their own stop, a guard that is off, a run pb cannot read, their own changes.
 import {
-  ATTEMPT_CAP, BLOCKED, CHECK_FAILED, COMMIT_FAILED, COMMIT_PLAN_UNUSABLE, GATE_OFF, HUMAN_STOPPED, MISSING_ARTIFACT, NO_SELECTOR_TEMPLATE, PB_CRASH,
+  ATTEMPT_CAP, BLOCKED, CHECK_FAILED, CHECK_RED, COMMIT_FAILED, COMMIT_PLAN_UNUSABLE, GATE_OFF, HUMAN_STOPPED, MISSING_ARTIFACT, NO_SELECTOR_TEMPLATE, PB_CRASH,
   PR_LABEL_MISSING, TESTS_NOT_BUILT,
 } from "./stop-codes.mjs";
 
@@ -99,6 +99,9 @@ export const STOP_ROUTES = {
   [TESTS_NOT_BUILT]: PARK,
   [BLOCKED]: PARK,
   [PR_LABEL_MISSING]: PARK,
+  // A check red at a stage's start that pb's own mend did not turn green, or a commit that is not pb's own: rerun on the
+  // same tree it fails the same way, so it is set aside with its check, error and commit named.
+  [CHECK_RED]: PARK,
   [HUMAN_STOPPED]: HARD,
   [GATE_OFF]: HARD,
 };
@@ -333,11 +336,14 @@ export function retryOnNewBuild(entry, ledger, build) {
   return ownHold(entry, ledger) && !offeredFor(entry, buildCause(build));
 }
 
-// The same for a new base (entry.baseTip, the base tip it parked on, against move.tip, the tip now), once per tip, and
-// only when the base's change touches files the unit changed (move.touched): a change elsewhere changes nothing it runs on.
+// The same for a new base (entry.baseTip, the base tip it parked on, against move.tip, the tip now), only when the base's
+// change touches files the unit changed (move.touched): a change elsewhere changes nothing it runs on. Once per unit, not
+// once per tip: a busy base moves on every merge, so a tip is no stable fact (live, 2026-12-18: three units came back
+// for another round of failing checks on each merge). Taken up once for a moved base, the unit's next ask is the human's.
+const offeredBase = (entry) => (Array.isArray(entry?.offered) ? entry.offered : []).some((cause) => typeof cause === "string" && cause.startsWith(baseCause("")));
 export function retryOnNewBase(entry, ledger, move) {
   if (typeof entry?.baseTip !== "string" || typeof move?.tip !== "string" || move.tip === entry.baseTip || move.touched !== true) return false;
-  return ownHold(entry, ledger) && !offeredFor(entry, baseCause(move.tip));
+  return ownHold(entry, ledger) && !offeredBase(entry);
 }
 
 // The loop guard's limits (shared-node/auto-loop.mjs keeps the marker). pb status --action is read more often than a turn
