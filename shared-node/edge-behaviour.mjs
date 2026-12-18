@@ -186,55 +186,45 @@ export const pendingEdgeGaps = (tests) => gapsOf(tests).filter((gap) => gap.hand
 
 // A gap is built by a test written for it (a row whose test case or scenario is the gap's id, as the coverage report names
 // it) that the cycle closed as pb status shows it (isClosedCycle): RED, then GREEN, or a pass at once that pb proved can
-// fail. A new test that passes at once, and fails with the gap's code taken away, proves the behaviour is there (an earlier
-// step of the task wrote it) and is now tested (live, build unit T12d: pb status said edge-2's test already passed, and
-// the task's end refused it as not built). Never
-// by a test the human cut, by existing tests standing for it (no test was written for the gap), or by a test that only
-// reads source text (textOnly(row): why, or null; sourceTextOnly). tests: the ledger's tests record; rows: the build's
-// latest test rows. Returns each gap with built: the one rule pb status, the task's end and its record read.
-// The one other way a gap is built: an existing test the human named for it (pb human edge-test), which pb took only once
-// it was at HEAD, was no grep of the source (existingTestProblem), passed, and failed with the gap's code taken away; then
-// the gap says by which (by).
-// A pass at once, by a new test or a named one, builds a gap only once pb's proof took it (shared-node/mutation-proof.mjs):
-// it failed without the branch's code, or pb could not run the proof and left a doubt for the human at publish. Live
-// (2026-12-18), 9 passes at once with no proof said nothing about the behaviour.
+// fail. One rule, new test or existing: any test pb proved fails without the branch's code builds the gap (live, build
+// unit T12d: a new test passed at once; live, 2026-12-18: the behaviours already had tests in the repo, which the row's
+// RED names in already_covered). A pass at once builds it only once pb's proof took each test (shared-node/mutation-proof.mjs):
+// it failed without the branch's code, or pb could not run the proof and left a doubt for the human at publish. Never
+// by a test the human cut, or by a test that only reads source text (textOnly(row): why, or null; sourceTextOnly).
+// tests: the ledger's tests record; rows: the build's latest test rows; docs: the doc-config's in-repo docs. Returns each
+// gap with built: the one rule pb status, the task's end and its record read.
 const isProven = (record) => (record?.proof !== null && typeof record?.proof === "object") || typeof record?.doubt === "string";
+const provenCover = (covered) => (covered?.guard === "existing" ? Array.isArray(covered.proofs) && covered.proofs.length > 0 && covered.proofs.every(isProven) : isProven(covered));
 
-export function edgeGapStates({ tests, rows = [], textOnly = () => null }) {
+// ---------- docs are not behaviour ----------
+// Live (2026-12-18): a markdown doc updated to describe the new behaviour was filed as an edge gap, which no unit test can
+// cover. A gap whose files (the step's, and those its words name) are all docs is closed: the safety net's docs and claims
+// checks review it.
+export const DOCS_BY = "docs: checked by review";
+const DOC_FILE = /\.(?:md|mdx|markdown|rst|adoc|asciidoc|txt|org)$/i;
+const NAMED_FILE = /[\w./-]+\.\w+/g;
+const isDoc = (path, docs) => DOC_FILE.test(path) || docs.includes(path);
+function docsOnly(gap, docs) {
+  const named = [...(Array.isArray(gap.from?.files) ? gap.from.files : []), ...(String(gap.text).match(NAMED_FILE) ?? []).filter((one) => CODE_FILE.test(one) || isDoc(one, docs))];
+  return named.length > 0 && named.every((path) => isDoc(path, docs));
+}
+
+export function edgeGapStates({ tests, rows = [], textOnly = () => null, docs = [] }) {
   const cut = new Set((Array.isArray(tests?.cut) ? tests.cut : []).map(({ id }) => id));
   const perTest = tests?.perTest ?? {};
   const builds = (row) => {
     const record = perTest[row.test_id];
     const passedAtOnce = record?.covered?.done === true;
-    return !cut.has(row.test_id) && isClosedCycle(record) && record?.covered?.guard !== "existing" && (!passedAtOnce || isProven(record.covered)) && textOnly(row) === null;
+    return !cut.has(row.test_id) && isClosedCycle(record) && (!passedAtOnce || provenCover(record.covered)) && textOnly(row) === null;
   };
   return gapsOf(tests).map((gap) => {
-    const named = namedTest(gap);
-    if (named !== null) return { ...gap, built: true, by: `${EXISTING_TEST_BY}: ${named}` };
+    if (docsOnly(gap, docs)) return { ...gap, built: true, by: DOCS_BY };
     return { ...gap, built: rows.some((row) => (row.test_case_id === gap.id || row.scenario_id === gap.id) && builds(row)) };
   });
 }
 
-// ---------- an existing test the human named for a gap ----------
-// Live (2026-12-18): the human answered that the gaps' behaviours already had tests in the repo, and pb could only send
-// the task back to the build once more. The human names the test (pb human edge-test <gap-id> <file>::<name>); pb takes it
-// only when the test is at HEAD, is no grep of the source, passes, and pb's proof takes it (shared-node/mutation-proof.mjs).
-
-export const EXISTING_TEST_BY = "covered by an existing test the human named";
-const namedTest = (gap) => (typeof gap?.existingTest?.test_file === "string" && typeof gap.existingTest.test_function === "string" && isProven(gap.existingTest) ? `${gap.existingTest.test_file}::${gap.existingTest.test_function}` : null);
-
 // The code files among paths, outside the test directories: what a gap's behaviour may live in.
 export const codeFilesOf = (paths, testDirectories = []) => [...new Set((Array.isArray(paths) ? paths : []).filter((path) => typeof path === "string" && isCode(path, testDirectories)))];
-
-// Why the named test cannot stand for the gap, or null when it may (pb runs it after, and takes it only if it passes and
-// pb's proof does not show it passing without the branch's code). text: the test file at HEAD, null when HEAD has none.
-export function existingTestProblem({ testFile, testName, text }) {
-  if (typeof text !== "string") return `${testFile} is not in the repo at HEAD: commit the test first, so pb runs the test the repo holds`;
-  const body = testBodyOf(text, testName);
-  if (body === null) return `there is no test "${testName}" in ${testFile} at HEAD`;
-  const grep = sourceTextOnly(body);
-  return grep === null ? null : `it ${grep}`;
-}
 
 export const unbuiltEdgeGaps = (facts) => edgeGapStates(facts).filter(({ built }) => !built).map(({ built: _built, ...gap }) => gap);
 
@@ -245,13 +235,14 @@ export const edgeGapsToHand = ({ tests, rows, stage, textOnly }) => unbuiltEdgeG
 
 // The gaps handed to the build at this stage attempt, still not built, that no test row names (by test_case_id or
 // scenario_id). Live (2026-12-18): handed 9 gaps, the placeholders step decided each "is already tested" and wrote none,
-// and the task looped back to the safety net until it stopped. Each handed gap gets a test case of its own.
-export function gapsWithNoTestCase({ tests, rows = [], stage }) {
+// and the task looped back to the safety net until it stopped. Each handed gap gets a test case of its own, whose RED
+// writes a test or names the existing ones.
+export function gapsWithNoTestCase({ tests, rows = [], stage, docs = [] }) {
   const named = new Set(rows.flatMap((row) => [row.test_case_id, row.scenario_id]));
-  return edgeGapStates({ tests, rows }).filter(({ id, built, handed }) => !built && handed?.stage === stage.name && handed.attempt === stage.attempt && !named.has(id));
+  return edgeGapStates({ tests, rows, docs }).filter(({ id, built, handed }) => !built && handed?.stage === stage.name && handed.attempt === stage.attempt && !named.has(id));
 }
 
-export const noTestCaseText = (gaps) => `the build was handed ${gaps.length === 1 ? "this behaviour" : "these behaviours"} with no test written for ${gaps.length === 1 ? "it" : "them"}, and the test list has no test case for ${gaps.map(({ id, text }) => `${id} (${text})`).join("; ")}. Each needs a new test of its own: "already tested" does not count. Add a row whose test_case_id and scenario_id are the gap's id, and a placeholder for it. If the new test passes at once, that is fine: pb takes the gap's code away and checks that it fails. Only the human can name an existing test for a gap (pb human edge-test). Nothing was committed`;
+export const noTestCaseText = (gaps) => `the build was handed ${gaps.length === 1 ? "this behaviour" : "these behaviours"} with no test written for ${gaps.length === 1 ? "it" : "them"}, and the test list has no test case for ${gaps.map(({ id, text }) => `${id} (${text})`).join("; ")}. Each needs a test case of its own: add a row whose test_case_id and scenario_id are the gap's id, and a placeholder for it. If existing tests already check it, its RED names them in already_covered; either way pb takes the branch's code away and checks that the test fails. Nothing was committed`;
 
 // The tests record with these gaps marked handed at this stage attempt, each counting how many times it was handed.
 export const withGapsHanded = (tests, ids, { name, attempt }) => ({
@@ -304,7 +295,7 @@ export function edgeGapsStop(gaps, { sentBack = 0, hasBuild = true } = {}) {
     hasBuild
       ? "Tell the session what each behaviour needs, or which test would show it. pb stage fail clears the stop, and pb task end sends the run back to the build once more, which writes a failing test for each first. Do not try to fix pb from this session: report and wait."
       : "Tell the session what each behaviour needs, and open a new feature or bug fix task for it, whose build writes a failing test first. Do not try to fix pb from this session: report and wait.",
-    `If a behaviour already has a test in the repo, name it: only you type ! pb human edge-test <gap id> '<test file>::<test name>' (the session may propose which). pb takes it when the test is at HEAD, passes, and fails when pb takes that behaviour's code away (and puts it back), and the gap counts as built.`,
+    "If a behaviour already has a test in the repo, say which: the build's RED names it for the gap in already_covered, and pb takes it once it fails with this branch's code taken away (and put back).",
   ];
   // items and noun: what the pane's and the band's bounded summary counts and cuts (glance.mjs stopSummary).
   return { code: EDGE_GAPS_STOP_CODE, why, detail, options, failing, tried, items: gaps.map(({ text }) => text), noun: "behaviour" };
@@ -369,7 +360,7 @@ export function testBodyOf(text, name) {
 export function edgeGapsReport(gaps) {
   return {
     status: "incomplete",
-    notes: "Behaviour the task needs that no test covers, found after the build (an acceptance check, a done condition, the review). Add a test case and a placeholder for each gap: its RED fails first, then its GREEN writes it. Give each new row the gap's own id as its test_case_id and scenario_id, so pb knows which gap it builds. Each test must call the code the behaviour runs in and check what it does: pb refuses a test that only reads source text and matches words in it. Every gap needs a new test of its own: \"already tested\" does not count, and only the human can name an existing test for a gap. If a new test passes at once, that is fine: pb takes the gap's code away and checks that it fails, and refuses a test that still passes without it.",
+    notes: "Behaviour the task needs that no test covers, found after the build (an acceptance check, a done condition, the review). Add a test case and a placeholder for each gap: its RED fails first, then its GREEN writes it. Give each new row the gap's own id as its test_case_id and scenario_id, so pb knows which gap it builds. Each test must call the code the behaviour runs in and check what it does: pb refuses a test that only reads source text and matches words in it. If existing tests already check a gap, its row's RED names them in already_covered instead. A test that passes at once, new or existing, is fine: pb takes the branch's code away and checks that it fails, and refuses one that still passes without it.",
     gaps: gaps.map(({ id, text }) => ({ scenario_id: id, test_case_id: id, description: `${text}. No test covers it yet: write a failing test for it first.` })),
   };
 }

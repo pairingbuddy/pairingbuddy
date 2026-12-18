@@ -415,7 +415,6 @@ JS_TEST_FILES = [
     "tests/js/edge-behaviour-cli.test.mjs",
     "tests/js/code-tdd-edge-gaps.test.mjs",
     "tests/js/edge-gaps-unbuilt.test.mjs",
-    "tests/js/edge-test.test.mjs",
     "tests/js/mutation-proof.test.mjs",
     "tests/js/edge-gaps-later-attempt.test.mjs",
 ]

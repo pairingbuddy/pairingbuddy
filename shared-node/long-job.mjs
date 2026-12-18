@@ -34,7 +34,7 @@ const FLAGGED_TEST = new Set(["--full", "--baseline"]);
 
 // The verbs that run a suite and so can take longer than a Bash call is allowed, with a run open or not
 // (tests/js/suite-verbs-as-jobs.test.mjs finds every verb that reaches a suite run and checks it is here).
-const LONG_VERBS = new Set(["tdd recheck", "checkpoint", "stage finish", "unit status", "unit rebase", "human take-base", "human edge-test"]);
+const LONG_VERBS = new Set(["tdd recheck", "checkpoint", "stage finish", "unit status", "unit rebase", "human take-base"]);
 export function isLongVerb(name, args) {
   if (name === "test") return args.length === 1 && FLAGGED_TEST.has(args[0]);
   return LONG_VERBS.has(name);
