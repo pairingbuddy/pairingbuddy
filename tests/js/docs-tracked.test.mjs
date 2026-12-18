@@ -298,5 +298,18 @@ test("html-placeholder-escaped-and-plan-path-hoisted", () => {
 });
 
 test("design-and-spike-leftover-plan-paths-moved-to-tasks", () => {
-  assert.fail("placeholder: not implemented");
+  const dirs = ["docs/design", "docs/spikes"];
+  const placeholder = /(<|&lt;)plans-dir(>|&gt;)/;
+
+  const hits = dirs
+    .flatMap(docFilesUnder)
+    .flatMap((file) =>
+      readFileSync(ROOT + file, "utf8")
+        .split("\n")
+        .map((line, i) => ({ line, n: i + 1 }))
+        .filter(({ line }) => placeholder.test(line))
+        .map(({ line, n }) => `${file}:${n}: ${line.trim()}`),
+    );
+
+  assert.deepEqual(hits, [], `design and spike docs must name docs/tasks, not the '<plans-dir>' placeholder:\n${hits.join("\n")}`);
 });
