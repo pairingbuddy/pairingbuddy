@@ -37,6 +37,24 @@ test("a new base is a cause once, only when its change touches the unit's files"
   assert.equal(offeredFor({ offered: ["base:t2"] }, "base:t2"), true);
 });
 
+// Live, 2026-12-18: the base took a merge every few minutes, each touching files most units change (cli/pb.mjs,
+// CHANGELOG.md), so each new tip was a new cause and units 012, 015 and 016 came back for another round of failing
+// checks on every merge. The base's tip is a moving ref: once a unit was taken up for a moved base, the next move is none.
+test("a base that keeps moving takes a unit up once: its next tip is no new cause", () => {
+  const retried = { ...own, baseTip: "t2", offered: [baseCause("t2")] };
+  assert.equal(retryOnNewBase(retried, stopped, { tip: "t3", touched: true }), false);
+  assert.equal(retryOnNewBase(retried, stopped, { tip: "t2", touched: true }), false, "the same tip again: no cause");
+});
+
+// The same facts give no retry, route by route: a unit parked again on what it was retried on comes back for nothing.
+test("the same facts give no retry on any route that takes a parked unit up again", () => {
+  const onB2 = { ...own, pbBuild: "b2", offered: [buildCause("b2")] };
+  assert.equal(retryOnNewBuild(onB2, stopped, "b2"), false, "retried on b2 and parked on b2: not a new build");
+  assert.equal(retryOnNewBuild({ ...onB2, pbBuild: "b1" }, stopped, "b2"), false, "parked again with its old build kept: b2 was offered already");
+  assert.equal(retryOnNewBuild(onB2, stopped, "b3"), true, "a build it never ran on is a real change");
+  assert.equal(retryLater({ ...own, autoRetries: 1, offered: [failureCause(own)] }), false, "the same kind of failure again");
+});
+
 test("a parked unit no cause moves waits on the human: status names no switch for it", () => {
   const entries = [{ id: "008-mend", unit: "T12a", kind: "decision", waiting: true, retryLater: false, rebuilt: false, approved: false, needsWork: false, parent: null }];
   assert.deepEqual(parkingStep({ active: null, entries, planNext: null }), { do: "wait", waiting: ["008-mend"] });

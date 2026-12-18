@@ -156,6 +156,15 @@ describe("report-leads-with-what-you-need", () => {
     assert.ok(section.includes("Check by hand: 7 tests passed before any new code was written, so they never failed first: t one, t two, t three, t four, t five and 2 more."), `got ${section}`);
   });
 
+  // A pass at once that pb proved can fail needs no check by hand: pb saw it fail with its code taken away.
+  test("NEEDS YOU leaves out a test that passed at once once pb proved it fails without its code", () => {
+    const proof = { files: ["src/orders.js"], ref: "b".repeat(40), what: "before the task", mutation: "before", exitCode: 1, excerpt: "1 failed" };
+    const perTest = { ...CODE_RUN.tests.perTest, "empty-order-totals-zero": { red: { done: false, passed: false, exitCodes: [0] }, covered: { done: true, stage: "code-tdd", after: "order-total-sums-two-lines", proof } } };
+    const section = sectionOf(renderReport({ ledger: { ...CODE_RUN, tests: { perTest } }, spawns: [] }), "NEEDS YOU");
+
+    assert.ok(!section.includes("empty order totals zero"), `got ${section}`);
+  });
+
   test("NEEDS YOU names a test kept as a regression guard with no human to ask as a decision to look at", () => {
     const perTest = { ...CODE_RUN.tests.perTest, "empty-order-totals-zero": { red: { done: false, passed: false, exitCodes: [0] }, prePasses: 1, covered: { done: true, stage: "code-tdd", after: null, guard: "no-human" } } };
     const section = sectionOf(renderReport({ ledger: { ...CODE_RUN, tests: { perTest } }, spawns: [] }), "NEEDS YOU");

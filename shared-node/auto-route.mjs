@@ -9,7 +9,7 @@
 //   waits on the human with one queue.
 // - HARD: only the human moves the run on: their own stop, a guard that is off, a run pb cannot read, their own changes.
 import {
-  ATTEMPT_CAP, BLOCKED, CHECK_FAILED, COMMIT_FAILED, COMMIT_PLAN_UNUSABLE, GATE_OFF, HUMAN_STOPPED, MISSING_ARTIFACT, NO_SELECTOR_TEMPLATE, PB_CRASH,
+  ATTEMPT_CAP, BLOCKED, CHECK_FAILED, CHECK_RED, COMMIT_FAILED, COMMIT_PLAN_UNUSABLE, GATE_OFF, PB_CHANGED, HUMAN_STOPPED, MISSING_ARTIFACT, NO_SELECTOR_TEMPLATE, PB_CRASH,
   PR_LABEL_MISSING, TESTS_NOT_BUILT,
 } from "./stop-codes.mjs";
 
@@ -44,8 +44,17 @@ export const SEND_BACKS = 1;
 export const sendBackMayGo = (sentBack, to) => (sentBack ?? []).filter((back) => back.to === to).length < SEND_BACKS;
 // Behaviour handed back to the build and still unbuilt (shared-node/edge-behaviour.mjs) goes back to the build within the
 // same cap, every send-back to the build counted, and once more for each time the human answered the ask about it (asks):
-// their answer is new guidance, so one more build may write its tests.
-export const edgeSendBackMayGo = ({ sentBack, asks = 0 }) => (sentBack ?? []).filter((back) => back.to === "code-tdd").length < SEND_BACKS + asks;
+// their answer is new guidance, so one more build may write its tests. Gaps no build was handed yet (fresh: the safety
+// net found them on a later attempt) go to the build like the first ones, until the build ran its STAGE_TRIES attempts
+// (live, build unit T8c: the second attempt's gaps were never handed over, and the task stopped as tests-not-built).
+export const edgeSendBackMayGo = ({ sentBack, asks = 0, fresh = false }) => {
+  const sent = (sentBack ?? []).filter((back) => back.to === "code-tdd").length;
+  return sent < SEND_BACKS + asks || (fresh && sent < STAGE_TRIES - 1 + asks);
+};
+
+// Unmet done conditions at the task's end send the run back to the safety net within the same cap, once more for each
+// answer of the human to the ask about them. sent: the end's send-backs to the safety net for them.
+export const doneSendBackMayGo = ({ sent, asks = 0 }) => sent < SEND_BACKS + asks;
 
 // How many times the build is asked to mend a red full suite in one attempt before the run stops.
 export const MEND_ASKS = 4;
@@ -90,8 +99,12 @@ export const STOP_ROUTES = {
   [TESTS_NOT_BUILT]: PARK,
   [BLOCKED]: PARK,
   [PR_LABEL_MISSING]: PARK,
+  // A check red at a stage's start that pb's own mend did not turn green, or a commit that is not pb's own: rerun on the
+  // same tree it fails the same way, so it is set aside with its check, error and commit named.
+  [CHECK_RED]: PARK,
   [HUMAN_STOPPED]: HARD,
   [GATE_OFF]: HARD,
+  [PB_CHANGED]: HARD,
 };
 
 // Every other way a run can hold for the human, besides a stop.
@@ -118,6 +131,8 @@ export const HOLD_ROUTES = {
   "own-changes": HARD,
   // The human paused the run (pb human pause): the running stage finishes, and nothing new starts until they lift it.
   paused: HARD,
+  // The session runs another pb build than the CLI it calls (shared-node/build-drift.mjs): only a restart mends it.
+  "pb-changed": HARD,
   // A stage that failed on each of its STAGE_TRIES, its stop already cleared: no attempt past the cap, the unit is set aside.
   "tries-spent": PARK,
 };
@@ -324,11 +339,14 @@ export function retryOnNewBuild(entry, ledger, build) {
   return ownHold(entry, ledger) && !offeredFor(entry, buildCause(build));
 }
 
-// The same for a new base (entry.baseTip, the base tip it parked on, against move.tip, the tip now), once per tip, and
-// only when the base's change touches files the unit changed (move.touched): a change elsewhere changes nothing it runs on.
+// The same for a new base (entry.baseTip, the base tip it parked on, against move.tip, the tip now), only when the base's
+// change touches files the unit changed (move.touched): a change elsewhere changes nothing it runs on. Once per unit, not
+// once per tip: a busy base moves on every merge, so a tip is no stable fact (live, 2026-12-18: three units came back
+// for another round of failing checks on each merge). Taken up once for a moved base, the unit's next ask is the human's.
+const offeredBase = (entry) => (Array.isArray(entry?.offered) ? entry.offered : []).some((cause) => typeof cause === "string" && cause.startsWith(baseCause("")));
 export function retryOnNewBase(entry, ledger, move) {
   if (typeof entry?.baseTip !== "string" || typeof move?.tip !== "string" || move.tip === entry.baseTip || move.touched !== true) return false;
-  return ownHold(entry, ledger) && !offeredFor(entry, baseCause(move.tip));
+  return ownHold(entry, ledger) && !offeredBase(entry);
 }
 
 // The loop guard's limits (shared-node/auto-loop.mjs keeps the marker). pb status --action is read more often than a turn

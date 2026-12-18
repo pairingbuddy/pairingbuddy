@@ -10,6 +10,8 @@ export const meta = { name: 'code-tdd', description: 'Internal stage, started by
 // pb-inline-module shared-node/glob-match.mjs
 // pb-inline-module shared-node/light-review.mjs
 // pb-inline-module shared-node/snapshot.mjs
+// pb-inline-module shared-node/handoffs.mjs
+// pb-inline-module shared-node/cycle-next.mjs
 // pb-inline PLACEHOLDERS_SCHEMA contracts/schemas/create-test-placeholders-result.schema.json
 // pb-inline TESTS_SCHEMA contracts/schemas/implement-tests-result.schema.json
 // pb-inline CODE_SCHEMA contracts/schemas/implement-code-result.schema.json
@@ -201,10 +203,15 @@ async function placeholders({ scenarios, tests, coverageReport = null }) {
   });
 }
 
+// The failing tests a send-back handed the task (pb tdd state names them): their RED is the failure they have now.
+let handed = [];
+const HANDED_RED = ' If its row names one of the failing tests pb handed this task (file::name, listed below), that test already fails as the task needs: leave it as it is unless it is itself wrong, and list no file. Its failure is the RED, and GREEN makes it pass.';
+const handedNote = () => (handed.length === 0 ? '' : `${HANDED_RED}\n<failing_tests>\n${escapedText(JSON.stringify(handed))}\n</failing_tests>`);
+
 const redStep = (testId, testsPath, scenarios, refusal = null) => untilAccepted({
   role: 'implement-tests',
   schema: TESTS_SCHEMA,
-  instruction: `Replace the placeholder of the one test named below with the real test. If its row says "existing": true, it is an older test the task changes, with no placeholder: change that test, keeping its name, so it checks what its test case describes. Change no other test of the task: each has its own RED. The paths are your inputs.${SAY_BLOCKER}`,
+  instruction: `Replace the placeholder of the one test named below with the real test. If its row says "existing": true, it is an older test the task changes, with no placeholder: change that test, keeping its name, so it checks what its test case describes. Change no other test of the task: each has its own RED. The paths are your inputs.${SAY_BLOCKER}${handedNote()}`,
   paths: { tests: testsPath, scenarios, ...SHARED_PATHS },
   step: 'red',
   tddPhase: 'RED',
@@ -298,12 +305,13 @@ const lightReviews = [];
 // done: the safety net reviews the whole task at its end.
 // One test's RED and GREEN. Returns null when the test ends covered: it passed at RED on code an earlier GREEN wrote, so
 // GREEN has nothing to do. That holds for a RED rerun after a send-back too, and for pb's own word at GREEN.
+// The route is pb's own rule (shared-node/cycle-next.mjs nextCycleStep), the one its RED and GREEN gates read.
 async function redThenGreen(id, state, testsPath, refactors) {
-  const skipsRed = state.red.includes(id) || state.covered.includes(id);
-  const red = skipsRed ? null : await redStep(id, testsPath, state.scenarios);
+  const next = nextCycleStep({ red: { done: state.red.includes(id) }, green: { done: state.green.includes(id) }, covered: { done: state.covered.includes(id) } });
+  if (next === null) return state.covered.includes(id) ? null : { done: true };
+  const red = next === 'red' ? await redStep(id, testsPath, state.scenarios) : null;
   if (red?.skipped) return { skipped: true };
-  if (state.covered.includes(id) || (red !== null && isCovered(red.relay))) return null;
-  if (state.green.includes(id)) return { done: true };
+  if (red !== null && isCovered(red.relay)) return null;
   return greenThenSentBack(id, state, testsPath, red, await greenStep(id, testsPath, reopenedWhy[id] ?? null, refactors), refactors);
 }
 
@@ -417,7 +425,8 @@ const checkCoverage = (scenarios, testsPath) => untilReturned({
 
 // A test the human cut stays off the list, whatever the placeholders agent returns: pb tdd state names them.
 let cutIds = [];
-const idsOf = ({ result }) => result.tests.map(({ test_id: id }) => id).filter((id) => !cutIds.includes(id));
+// The handed failing tests come first: they are the build's first work (handoffs.mjs handedFirst).
+const idsOf = ({ result }) => handedFirst(result.tests, handed).filter((id) => !cutIds.includes(id));
 
 // Each gap sends the stage back to placeholders, which keep the rows so far and add tests for the gaps, and only the new
 // tests cycle. The bound holds whatever the gaps, and the spawn cap covers every round of it.
@@ -480,6 +489,7 @@ try {
     return { started: true, stopReason: null, sentBack: state.sendBack, spawned, tests, covered, lightReviews, runner };
   }
   cutIds = Array.isArray(state.cut) ? state.cut : [];
+  handed = Array.isArray(state.failing) ? state.failing : [];
   cutPresent = Array.isArray(state.cutPresent) ? state.cutPresent : [];
   const refactors = state.taskType === REFACTORS_FOR;
   const created = (await carried(state)) ?? await placeholders(state);

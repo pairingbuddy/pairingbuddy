@@ -103,6 +103,28 @@ test("real gate: only committed cycle records carry over to the next attempt; th
   assert.deepEqual(perTest.t3, { red: { done: true, sha } }, "a committed RED carries over, its send-back count does not");
 });
 
+// Live, build unit T14 Task 139 attempt 3: the RED committed nothing (its test was already written), its GREEN committed,
+// and the carry-over dropped the RED alone, so the RED gate refused the rebuild ("its GREEN is done") until the task stopped.
+test("real gate: a RED that committed nothing carries over on its committed GREEN while HEAD declares the test", () => {
+  const repo = failedBuild();
+  repo.write("tests/a.mjs", 'test("t0", () => {});\n');
+  git(repo.dir, "add", "tests/a.mjs");
+  git(repo.dir, "commit", "-q", "-m", "t0 written");
+  const head = git(repo.dir, "rev-parse", "HEAD");
+  repo.write("src.mjs", "export const t0 = 1;\n");
+  git(repo.dir, "add", "src.mjs");
+  git(repo.dir, "commit", "-q", "-m", "t0 passes");
+  const sha = git(repo.dir, "rev-parse", "HEAD");
+  const selector = { runner_id: "fake", test_file: "tests/a.mjs", test_function: "t0" };
+  const t0 = { selector, red: { done: true, sha: null, head }, green: { done: true, sha } };
+  updateLedger(ledgerPathOf(repo), (ledger) => ({ ...ledger, tests: { ...ledger.tests, perTest: { t0 } } }));
+  stopAndFail(repo);
+
+  gateStart(repo, "code-tdd", 2);
+
+  assert.deepEqual(repo.ledger().tests.perTest.t0, t0, "the test is done: its commits prove it");
+});
+
 test("real gate: a generator's outputs the run left alone are never put away; with a refused try's edit they go with it", () => {
   const repo = failedBuild();
   repo.write(".pairingbuddy/git-config.json", JSON.stringify({ generated: [{ command: "node build.mjs", outputs: ["bundle-*.js"] }] }));

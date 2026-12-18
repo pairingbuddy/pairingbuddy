@@ -6,6 +6,7 @@ import { REPORTS_DIR } from './report'
 import { readParked, type ParkedWait } from './inputs'
 import { dialogHeader, parkedLine, replyWord } from '../shared-node/parked-view.mjs'
 import { forYou, forYouSummary } from '../shared-node/needs-you.mjs'
+import { answeredLine } from '../shared-node/glance.mjs'
 
 // /pb-questions: the questions for you, one dialog at a time, starting with the first that needs an answer; "/pb-questions
 // see all" opens them all on a page instead. The mod only reads: an answer is recorded by pb human answer or pb human
@@ -30,6 +31,15 @@ async function recordAt($: EngineInterface, file: string): Promise<UnitRecord | 
 }
 async function unitRecord($: EngineInterface): Promise<UnitRecord | null> {
   return (await recordAt($, UNIT)) ?? recordAt($, PLAN_QUESTIONS)
+}
+
+// The open run's stop, read after the answers: once every question it raised is answered (shared-node/needs-you.mjs
+// forYou, the rule the pane and the band read), the words that say so and what comes next, after a " · "; else nothing.
+const LEDGER = '.pairingbuddy/run/task/ledger.json'
+async function answeredStopTail($: EngineInterface): Promise<string> {
+  const [unit, ledger] = await Promise.all([recordAt($, UNIT), recordAt($, LEDGER)])
+  const halted = (ledger as { stop?: unknown } | null)?.stop ?? null
+  return forYou({ questions: unit?.questions ?? [], stop: halted }).stopState?.standing === 'answered' ? ` · ${answeredLine(halted)}` : ''
 }
 
 // The walk's own choices, after any suggested answers; typed words are the answer itself.
@@ -114,7 +124,7 @@ async function walk($: EngineInterface, unit: UnitRecord, opening: string | null
   }
   const settled = settledCount(unit)
   const still = open.length - answered + settled
-  if (stopped || settled === 0) return `Pairing Buddy: answered ${answered} · ${still} still open · /pb-questions to come back`
+  if (stopped || settled === 0) return `Pairing Buddy: answered ${answered} · ${still} still open · /pb-questions to come back${await answeredStopTail($)}`
   return closeSettledAtEnd($, unit, settled, answered, open.length === 0 ? opening : null)
 }
 

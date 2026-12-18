@@ -39,7 +39,8 @@ const MEND_2 = 'Mend 2 in feat/worktrees-by-default: resolve the conflicts the m
 const sha = (n: number) => String(n).padStart(7, '0') + 'a'.repeat(33)
 // The open unit came from a review of PR 159: no plan of its own, its record names only its branch and its pull request.
 const OPEN_UNIT = { unit: null, plan: null, tracer: null, branch: 'feat/worktrees-by-default', base: 'feature/deterministic-workflows', baseSha: 'f7cee32', tasks: [{ title: 'Rework 3j in PR 159 (worktrees by default): the plan record hook' }], commits: [sha(1), sha(2), sha(3)], pr: { url: 'https://github.com/example/repo/pull/159' } }
-const T8A_PARKED = { unit: 'T8a Requirements and architecture stages', kind: 'human-task', branch: 'feat/requirements-and-architecture-stages', why: 'it waits for you at G:type' }
+// Set aside by pb with its reruns spent: it waits for the human's guidance whatever the plan says of its next task.
+const T8A_PARKED = { unit: 'T8a Requirements and architecture stages', kind: 'decision', held: true, branch: 'feat/requirements-and-architecture-stages', why: 'pb set it aside' }
 const RUNNING_MEND = { ...SNAPSHOT_RUNNING, kind: 'code', task: `${MEND_2}\n\nKeep both the unit's change and what the base brought in.`, plan: { path: PLAN_PATH, title: '' } }
 
 // The PLAN rows of a pane `columns` wide and, when given, `room` body rows tall, after the mod has read `files`.
@@ -106,7 +107,7 @@ test('with nothing running, the first PLAN line says so and names the next task,
 // cap on unfinished units, with each of them waiting on the human, no new unit opens; PLAN and FOR YOU both say so.
 test('at the cap on unfinished units, PLAN says no new unit opens and FOR YOU says they all wait for you', HEAVY, async ($, on) => {
   // No run and no unit open: every unit is parked, and the plan is the one the parked units name.
-  const parkedOn = (unit: string, slug: string) => ({ unit, plan: PLAN_PATH, kind: 'human-task', branch: `feat/${slug}`, why: 'its next task is a human task' })
+  const parkedOn = (unit: string, slug: string) => ({ unit, plan: PLAN_PATH, kind: 'decision', held: true, branch: `feat/${slug}`, why: 'pb set it aside' })
   const files = {
     '.pairingbuddy/parked/001-t8a-requirements-and-architecture-stages/parked.json': { ...T8A_PARKED, plan: PLAN_PATH },
     '.pairingbuddy/parked/002-t9a/parked.json': parkedOn('T9a Review lenses', 't9a'),

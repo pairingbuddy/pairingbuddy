@@ -1032,6 +1032,20 @@ describe("behaviour handed back to the build and never built", IN_PARALLEL, () =
     assert.equal(noBuild.ledger().stop.code, "tests-not-built");
     assert.match(noBuild.ledger().stop.tried, /no build/);
   });
+
+  // Live, build unit T12d (Task 134): pb status listed edge-2's test as already passed, and pb task end refused the task as
+  // tests-not-built on edge-2. Both read one rule now (edgeGapStates).
+  test("a gap whose new test passed at once, proven to fail without its code, is built for pb status and for the task's end alike", () => {
+    const row = { test_id: "t1", test_case_id: GAP.id, scenario_id: GAP.id, runner_id: "fake", test_file: "tests/totals.test.mjs", test_function: "totals row sums the lines" };
+    const proof = { files: ["src/totals.mjs"], ref: "b".repeat(40), what: "before the task", mutation: "before", exitCode: 1, excerpt: "1 failed" };
+    const repo = makeRepo({ ledger: { ...BUILT_ROUTE, tests: { edgeGaps: [GAP], perTest: { t1: { covered: { stage: BUILD, attempt: 1, done: true, after: { test_id: "t0" }, proof } } } } } });
+    writeFileSync(join(repo.taskDir, "artifacts", `${BUILD}.create-test-placeholders.-.r1.a1.json`), JSON.stringify({ pb_key: `${BUILD}.create-test-placeholders.-.r1.a1`, tests: [row] }));
+
+    const status = pb(repo, "status", "--json");
+    assert.equal(status.status, 0, status.stderr);
+    assert.deepEqual(JSON.parse(status.stdout).edgeGaps, [{ id: GAP.id, text: GAP.text, built: true }]);
+    assert.equal(ok(repo).ok, true);
+  });
 });
 
 // Live, plan task 132a (2026-12-17): its acceptance line "No `.py` file remains in the repo." was unmet, and pb ticked
@@ -1047,11 +1061,14 @@ describe("the task's stated done conditions", IN_PARALLEL, () => {
     assert.deepEqual(repo.ledger().sentBack.map(({ from, to }) => [from, to]), [["task end: done conditions", NET]]);
     assert.notEqual(repo.ledger().stages.find(({ name }) => name === NET).status, "done", "the safety net runs again");
 
-    // The safety net ran again and left the file: the end refuses, sending back no more.
+    // The safety net ran again and left the file: the run stops, sending back no more, so the unit is set aside with the
+    // condition named, never a bare refusal the session stops on.
     const sentBack = repo.ledger();
     writeLedger(repo.ledgerPath, { ...sentBack, stage: FINISHED.stage, gates: { ...sentBack.gates, ...FINISHED.gates }, stages: sentBack.stages.map((stage) => ({ ...stage, status: "done" })) });
-    assertRefused(taskEnd(repo), /left\.py.*its box stays unticked/s);
+    assertRefused(taskEnd(repo), /the run stopped.*left\.py.*its box stays unticked/s);
     assert.equal(repo.ledger().sentBack.length, 1);
+    assert.equal(repo.ledger().stop.code, "blocked");
+    assert.match(repo.ledger().stop.failing[0], /No `\.py` file remains in the repo\..*left\.py/);
   });
 
   test("met ones let the task end, and the end lists every condition with its evidence", () => {
