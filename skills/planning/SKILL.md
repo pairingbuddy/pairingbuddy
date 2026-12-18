@@ -91,10 +91,13 @@ if plan_id:
     elif choice == "re-plan":
         # Re-plan reads only the sections plus the unchecked tasks, starts at plan-architecture,
         # and rewrites only unchecked tasks: checked tasks and their PR: lines stay byte-identical
-        plan_architecture = solidify_architecture(plan_requirements, plan_config)
-        plan_tracer_bullets = decompose_tracer_bullets(plan_requirements, plan_architecture, plan_config)
+        replan_input = replanInput(plan_md)
+        stages = replanStages()
+        plan_architecture = solidify_architecture(replan_input, plan_config)
+        plan_tracer_bullets = decompose_tracer_bullets(replan_input, plan_architecture, plan_config)
         plan_tracer_bullets = _check_slices(plan_id)
-        plan_config = sequence_tasks(plan_tracer_bullets, plan_requirements, plan_architecture, plan_config)
+        plan_config = sequence_tasks(plan_tracer_bullets, replan_input, plan_architecture, plan_config)
+        mergeReplan(plan_md, plan_config)
         _stop("Plan updated at: " + plan_config.output_path)
     # else: fall through to fresh plan
 
