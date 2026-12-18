@@ -19,7 +19,7 @@ import { backToRedRecord, cycleRefusal, rebuildStop, reopenedRecord } from "../s
 import { baselineFailures, excusedByBaseline, failed, greenBefore, judgedRecord, runKey, suiteGreen, suiteRed } from "../shared-node/baseline.mjs";
 import { judgedShrink, shrinkText, suiteReach } from "../shared-node/suite-shrink.mjs";
 import { doneConditionsStop, judgedConditions, unmetConditions, unmetText } from "../shared-node/done-conditions.mjs";
-import { acceptanceGaps, edgeBehaviourProblem, edgeGapsReport, edgeGapsStop, edgeGapsToHand, newBehaviourOf, pendingEdgeGaps, sourceTextOnly, testBodyOf, unbuiltEdgeGaps, withEdgeGaps, withGapsHanded } from "../shared-node/edge-behaviour.mjs";
+import { acceptanceGaps, edgeBehaviourProblem, edgeGapStates, edgeGapsReport, edgeGapsStop, edgeGapsToHand, newBehaviourOf, pendingEdgeGaps, sourceTextOnly, testBodyOf, withEdgeGaps, withGapsHanded } from "../shared-node/edge-behaviour.mjs";
 import { KEEP_LOCAL_LABEL, PUBLISH_LABEL, addRedoNote, recordAnswer, GO_ON_WAIT, PUBLISH_GATE, answeredGate, carriedReviewDoubt, findingGist, isHumanApproved, reviewQueuedAtTaskEnd, triageUnfixed, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, changedConfigs, deferredAtGate, finalChecksDoubt, unitQuestionDoubts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, takeBackRedoNote, typePassedOn, voidPublish } from "../shared-node/gates.mjs";
 import { isHumanWait, recordWaitAnswer } from "../shared-node/human-waits.mjs";
 import { addTypedNote, recordTyped } from "../shared-node/typed-record.mjs";
@@ -3324,7 +3324,7 @@ async function edgeGapsToBuild(root, path) {
     });
   }
   const now = readLedger(path);
-  const pending = edgeGapsToHand({ tests: now.tests, rows: edgeGapRows(root, now), stage: now.stage });
+  const pending = edgeGapsToHand({ ...edgeGapFacts(root, now), stage: now.stage });
   if (pending.length === 0) return null;
   const report = `.pairingbuddy/run/${EDGE_GAPS_FILE}`;
   writeFileSync(join(root, report), jsonText(edgeGapsReport(pending)));
@@ -3347,9 +3347,29 @@ function edgeGapRows(root, ledger) {
   }
 }
 
+// What the one rule for a built gap reads (edgeGapStates): the ledger's tests, the build's test rows, and whether a row's
+// test only reads source text, from its body in its file now. The build's hand-off, pb status and the task's end all read
+// it, so none of them calls a gap built that another calls open.
+function edgeGapFacts(root, ledger) {
+  const textOnly = (row) => {
+    try {
+      return sourceTextOnly(testBodyOf(readFileSync(join(root, row.test_file), "utf8"), row.test_function));
+    } catch {
+      return null;
+    }
+  };
+  return { tests: ledger.tests, rows: edgeGapRows(root, ledger), textOnly };
+}
+
+// Each edge gap with whether it is built, for pb status; none on a run with no gaps.
+function edgeGapsShown(root, ledger) {
+  if (!Array.isArray(ledger.tests?.edgeGaps) || ledger.tests.edgeGaps.length === 0) return {};
+  return { edgeGaps: edgeGapStates(edgeGapFacts(root, ledger)).map(({ id, text, built }) => ({ id, text, built })) };
+}
+
 const EDGE_SENDER = "task end: edge gaps";
 
-// No task ends on behaviour pb handed back to the build that no test went RED, then GREEN for (edge-behaviour.mjs): the
+// No task ends on behaviour pb handed back to the build that no finished test was written for (edgeGapStates): the
 // safety net's send-back may have been refused, or the route has no build. The run goes back to the build within the
 // send-back cap (once more for each answer of the human to the ask below), whose finish hands each gap to its
 // placeholders step; past it, or with no build on the route, the run stops as tests-not-built, which sets the unit aside
@@ -3357,9 +3377,9 @@ const EDGE_SENDER = "task end: edge gaps";
 function assertEdgeGapsBuilt(root, path, ledger) {
   const gaps = Array.isArray(ledger.tests?.edgeGaps) ? ledger.tests.edgeGaps : [];
   if (gaps.length === 0) return [];
-  const unbuilt = unbuiltEdgeGaps({ tests: ledger.tests, rows: edgeGapRows(root, ledger) });
-  const open = new Set(unbuilt.map(({ id }) => id));
-  const record = gaps.map(({ id, text, from }) => ({ id, text, from, built: !open.has(id) }));
+  const states = edgeGapStates(edgeGapFacts(root, ledger));
+  const unbuilt = states.filter(({ built }) => !built).map(({ built: _built, ...gap }) => gap);
+  const record = states.map(({ id, text, from, built }) => ({ id, text, from, built }));
   if (unbuilt.length === 0) return record;
   const contract = loadStages(PLUGIN_ROOT);
   const hasBuild = graphFor(contract, ledger.taskType).stages.includes(TDD_STAGE);
@@ -3372,7 +3392,7 @@ function assertEdgeGapsBuilt(root, path, ledger) {
       const reopened = net === undefined ? current : reopenStage(current, net.name, gates);
       return { ...withStageStatus(reopened, TDD_STAGE, REDO_STATUS), sentBack: [...(current.sentBack ?? []), { from: EDGE_SENDER, to: TDD_STAGE, seq: current.seq + 1 }] };
     });
-    throw new Refusal(`behaviour pb handed back to the build has no test that went RED, then GREEN: ${named}. So the task cannot end yet. The run was sent back to the build, which writes a failing test for each first, then the ${plainName(SAFETY_NET_STAGE)} runs again: run ${pbCommand("status --action")} and start the stage it names, then run ${pbCommand("task end")} again`);
+    throw new Refusal(`behaviour pb handed back to the build has no test that went RED, then GREEN, or passed at once: ${named}. So the task cannot end yet. The run was sent back to the build, which writes a failing test for each first, then the ${plainName(SAFETY_NET_STAGE)} runs again: run ${pbCommand("status --action")} and start the stage it names, then run ${pbCommand("task end")} again`);
   }
   const sentBack = (ledger.sentBack ?? []).filter(({ to }) => to === TDD_STAGE).length;
   const edge = edgeGapsStop(unbuilt, { sentBack, hasBuild });
@@ -4749,7 +4769,7 @@ function status(args) {
   const ledger = seenRun(readLedger(path), dirname(path));
   const stalled = standingStall(ledger);
   const putAway = putAwayAtStart(ledger);
-  const state = { ...runStatus(contract, ledger, artifactsDirOf(root)), ...(stalled ? { stall: stallReport(stalled) } : {}), ...(putAway === null ? {} : { putAway }), ...unitQuestionsOf(root) };
+  const state = { ...runStatus(contract, ledger, artifactsDirOf(root)), ...edgeGapsShown(root, ledger), ...(stalled ? { stall: stallReport(stalled) } : {}), ...(putAway === null ? {} : { putAway }), ...unitQuestionsOf(root) };
   const result = withAction ? { ok: true, ...state, ...actionOf(contract, ledger, root) } : { ok: true, ...state };
   if (args.includes("--json") || !process.stdout.isTTY) return result;
   return new PlainText(statusText(state, { owner: ledger.owner.sessionId, lastSeen: ledger.owner.lastSeen, action: result.action }));

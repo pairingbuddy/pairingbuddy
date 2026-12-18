@@ -6,6 +6,7 @@
 // failing test first. The task's acceptance checks are judged here too, so a gap shows as failing acceptance during the
 // build. Pure: pb reads the files and runs the commands.
 import { addedLines } from "./final-checks.mjs";
+import { isClosedCycle } from "./cycle-route.mjs";
 import { plainName } from "./plain-names.mjs";
 import { TESTS_NOT_BUILT } from "./stop-codes.mjs";
 
@@ -183,21 +184,29 @@ const gapsOf = (tests) => (Array.isArray(tests?.edgeGaps) ? tests.edgeGaps : [])
 // The gaps no build pass was handed yet.
 export const pendingEdgeGaps = (tests) => gapsOf(tests).filter((gap) => gap.handed === undefined);
 
-// A gap is built only by a test written for it (a row whose test case or scenario is the gap's id, as the coverage report
-// names it) that went RED, then GREEN. A covered pass proves nothing new (the behaviour was refused, so it is not there),
-// and a test the human cut is off the list. tests: the ledger's tests record; rows: the build's latest test rows.
-export function unbuiltEdgeGaps({ tests, rows = [] }) {
+// A gap is built by a test written for it (a row whose test case or scenario is the gap's id, as the coverage report names
+// it) that the cycle closed as pb status shows it (isClosedCycle): RED, then GREEN, or a pass at once. A new test that runs
+// the behaviour and passes at once proves the behaviour is there (an earlier GREEN of the task wrote it) and is now tested
+// (live, build unit T12d: pb status said edge-2's test already passed, and the task's end refused it as not built). Never
+// by a test the human cut, by existing tests standing for it (no test was written for the gap), or by a test that only
+// reads source text (textOnly(row): why, or null; sourceTextOnly). tests: the ledger's tests record; rows: the build's
+// latest test rows. Returns each gap with built: the one rule pb status, the task's end and its record read.
+export function edgeGapStates({ tests, rows = [], textOnly = () => null }) {
   const cut = new Set((Array.isArray(tests?.cut) ? tests.cut : []).map(({ id }) => id));
   const perTest = tests?.perTest ?? {};
-  const redThenGreen = ({ test_id: id }) => !cut.has(id) && perTest[id]?.red?.done === true && perTest[id]?.green?.done === true;
-  const built = (gap) => rows.some((row) => (row.test_case_id === gap.id || row.scenario_id === gap.id) && redThenGreen(row));
-  return gapsOf(tests).filter((gap) => !built(gap));
+  const builds = (row) => {
+    const record = perTest[row.test_id];
+    return !cut.has(row.test_id) && isClosedCycle(record) && record?.covered?.guard !== "existing" && textOnly(row) === null;
+  };
+  return gapsOf(tests).map((gap) => ({ ...gap, built: rows.some((row) => (row.test_case_id === gap.id || row.scenario_id === gap.id) && builds(row)) }));
 }
+
+export const unbuiltEdgeGaps = (facts) => edgeGapStates(facts).filter(({ built }) => !built).map(({ built: _built, ...gap }) => gap);
 
 // What a build attempt's finish hands its placeholders step: each unbuilt gap not handed at this attempt yet (one never
 // handed, or one an earlier attempt left unbuilt). Once per attempt: a gap handed here and still unbuilt waits for the
 // task's end, whose send-back to the build is capped.
-export const edgeGapsToHand = ({ tests, rows, stage }) => unbuiltEdgeGaps({ tests, rows }).filter(({ handed }) => !(handed?.stage === stage.name && handed.attempt === stage.attempt));
+export const edgeGapsToHand = ({ tests, rows, stage, textOnly }) => unbuiltEdgeGaps({ tests, rows, textOnly }).filter(({ handed }) => !(handed?.stage === stage.name && handed.attempt === stage.attempt));
 
 // The tests record with these gaps marked handed at this stage attempt, each counting how many times it was handed.
 export const withGapsHanded = (tests, ids, { name, attempt }) => ({
@@ -225,16 +234,16 @@ const handedTimes = ({ handed }) => handed?.times ?? (handed === undefined ? 0 :
 function gapTried(gap) {
   if (gap.handed === undefined) return "never handed to the build: it was found after the build's last attempt";
   const at = Number.isInteger(gap.handed.attempt) ? `, at its attempt ${gap.handed.attempt}` : "";
-  return `handed to the build ${timesWord(handedTimes(gap))}${at}, and no test written for it went RED, then GREEN`;
+  return `handed to the build ${timesWord(handedTimes(gap))}${at}, and no test written for it went RED, then GREEN, or passed at once`;
 }
 
 // What was tried for all of them: the send-backs, how many gaps the build was handed, and how many came too late.
 function buildTried(gaps, sentBack) {
   const late = gaps.filter(({ handed }) => handed === undefined).length;
-  if (late === 0) return `each was handed to the build ${timesWord(Math.max(0, ...gaps.map(handedTimes)))} as a new test case, and the run was sent back to the build ${timesWord(sentBack)}; no test written for it went RED, then GREEN`;
+  if (late === 0) return `each was handed to the build ${timesWord(Math.max(0, ...gaps.map(handedTimes)))} as a new test case, and the run was sent back to the build ${timesWord(sentBack)}; no test written for it went RED, then GREEN, or passed at once`;
   const handed = gaps.length - late;
   const were = (n) => (n === 1 ? "was" : "were");
-  const handedPart = handed === 0 ? "" : `; ${handed} of the ${gaps.length} gaps ${were(handed)} handed to it as new test cases, and no test written for ${handed === 1 ? "it" : "them"} went RED, then GREEN`;
+  const handedPart = handed === 0 ? "" : `; ${handed} of the ${gaps.length} gaps ${were(handed)} handed to it as new test cases, and no test written for ${handed === 1 ? "it" : "them"} went RED, then GREEN, or passed at once`;
   return `the run was sent back to the build ${timesWord(sentBack)}${handedPart}; ${late} ${were(late)} found after its last attempt, with no attempt left to write ${late === 1 ? "its test" : "their tests"}`;
 }
 
