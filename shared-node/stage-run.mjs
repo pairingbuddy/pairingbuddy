@@ -8,7 +8,7 @@ import { suiteGreen, suiteRed } from "./baseline.mjs";
 import { REFACTOR_CODE_ROLE, REFACTOR_TESTS_ROLE } from "./checkpoint.mjs";
 import { pendingEdgeGaps } from "./edge-behaviour.mjs";
 import { parseFixNotes } from "./fix-notes.mjs";
-import { fixKeepProblem, scenariosProblem } from "./handoffs.mjs";
+import { failingIdsInTask, fixKeepProblem, scenariosProblem } from "./handoffs.mjs";
 import { cycleFixSides } from "./light-review.mjs";
 import { plainName } from "./plain-names.mjs";
 import { isStandingScenarios, newestKeyAmong } from "./standing-scenarios.mjs";
@@ -114,7 +114,7 @@ function artifactProblem(role, { artifactsDir, ledger, olderTests }) {
 function standingScenariosProblem({ artifactsDir, ledger, olderTests }) {
   const key = standingScenariosKey(artifactsDir, ledger);
   if (key === null) return null;
-  return scenariosProblem(readReturn(artifactsDir, key), ledger.taskType) ?? (typeof olderTests === "function" ? olderTests(ledger) : null);
+  return scenariosProblem(readReturn(artifactsDir, key), ledger.taskType, failingIdsInTask(ledger.task)) ?? (typeof olderTests === "function" ? olderTests(ledger) : null);
 }
 
 // Why the stage could not finish with this fix's return standing, in the words of the check the fix loop runs before it
@@ -122,7 +122,7 @@ function standingScenariosProblem({ artifactsDir, ledger, olderTests }) {
 export function unkeepableFixProblem(artifactsDir, ledger, key) {
   const { stage, role } = parseKey(key);
   if (role !== "fix") return null;
-  return fixKeepProblem(stage, readReturn(artifactsDir, key), ledger.taskType);
+  return fixKeepProblem(stage, readReturn(artifactsDir, key), ledger.taskType, failingIdsInTask(ledger.task));
 }
 
 // What the next stage needs from a return, checked where the return was made: a return the next stage cannot start

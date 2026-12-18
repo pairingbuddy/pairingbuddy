@@ -225,10 +225,12 @@ export async function readParked($: EngineInterface): Promise<ParkedWait[]> {
   const plan = [...entries.map(entry => entry.plan), ((await readJson($, UNIT)) as { plan?: unknown } | undefined)?.plan].find(inRepoPath)
   const planText = plan === undefined ? null : await readPlanText($, plan)
   const build = entries.some(entry => entry.kind === 'decision' && typeof entry.pbBuild === 'string') ? await pbBuildOf($) : null
+  // The names of the units parked now: a [HUMAN] task that depends on one of them is later, not the human's now.
+  const parked = entries.map(entry => entry.unit).filter((name): name is string => typeof name === 'string')
   const waits = await Promise.all(entries.map(async entry => {
-    const ledger = await readJson($, `${PARKED_DIR}/${entry.id}/.pairingbuddy/run/task/ledger.json`)
-    const refusal = entry.held === true || entry.selfFault === true ? await readJson($, `${PARKED_DIR}/${entry.id}/.pairingbuddy/run/human-wait.json`) : undefined
-    return parkedWait(entry, ledger ?? null, { build, refusal: refusal ?? null, planText }) as ParkedWait | null
+    const run = `${PARKED_DIR}/${entry.id}/.pairingbuddy/run`
+    const [ledger, refusal, unit] = await Promise.all([readJson($, `${run}/task/ledger.json`), readJson($, `${run}/human-wait.json`), readJson($, `${run}/unit.json`)])
+    return parkedWait(entry, ledger ?? null, { build, refusal: refusal ?? null, planText, unit: unit ?? null, parked }) as ParkedWait | null
   }))
   return byUnblocking(waits.filter((wait): wait is ParkedWait => wait !== null), planText) as ParkedWait[]
 }
