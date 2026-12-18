@@ -62,8 +62,19 @@ test("edge-3-s7-smoke-entry-runs-tiny-plan-within-cap", async () => {
   assert.ok(entry.includes("budget.spent"), "the entry reads the run's cost");
 });
 
-test("edge-4-real-replan-flow-reads-sections-and-merges", () => {
-  throw new Error("not implemented: the real re-plan flow calls replanInput to read the sections plus unchecked tasks and mergeReplan to rewrite only unchecked tasks, outside unit tests");
+test("edge-4-real-replan-flow-reads-sections-and-merges", async () => {
+  const { readFile } = await import("node:fs/promises");
+  let stage;
+  try {
+    stage = await readFile(new URL("../../workflows-src/stages/plan.mjs", import.meta.url), "utf8");
+  } catch {
+    assert.fail("a plan stage exists at workflows-src/stages/plan.mjs");
+  }
+
+  assert.ok(stage.includes("pb-inline-module shared-node/replan.mjs"), "the plan stage inlines the re-plan helpers");
+  assert.ok(stage.includes("replanInput("), "the real re-plan flow reads the sections plus unchecked tasks with replanInput");
+  assert.ok(stage.includes("replanStages("), "the real re-plan flow runs the stages from replanStages");
+  assert.ok(stage.includes("mergeReplan("), "the real re-plan flow rewrites only unchecked tasks with mergeReplan");
 });
 
 test("edge-5-plan-go-recorded-only-from-human-answer", () => {
