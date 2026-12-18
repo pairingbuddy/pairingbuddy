@@ -21,3 +21,14 @@ export function replanInput(planText) {
   }
   return { sections, unchecked: unchecked.map((lines) => lines.join("\n")) };
 }
+
+const PLAN_STAGES = ["brainstorm-requirements", "plan-architecture", "decompose-tracer-bullets", "sequence-tasks"];
+
+export function planStages() {
+  return [...PLAN_STAGES];
+}
+
+// A re-plan skips the brainstorm and runs from plan-architecture onward.
+export function replanStages() {
+  return PLAN_STAGES.slice(PLAN_STAGES.indexOf("plan-architecture"));
+}
