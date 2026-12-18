@@ -995,3 +995,15 @@ test("edge 20 controlRoute persists sent list and controlView shows sent and rec
     rmSync(cwd, { recursive: true, force: true });
   }
 });
+
+test("edge 21 only the control session registers the pb control command", () => {
+  assert.fail("placeholder: not implemented");
+});
+
+test("edge 22 pb control in the control session shows every running session with goal state and needs you", () => {
+  assert.fail("placeholder: not implemented");
+});
+
+test("edge 23 post tool use heartbeat re-announces the session as working", () => {
+  assert.fail("placeholder: not implemented");
+});
