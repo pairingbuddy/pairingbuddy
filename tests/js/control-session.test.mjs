@@ -1132,3 +1132,23 @@ test("edge 23 post tool use heartbeat re-announces the session as working", asyn
     rmSync(cwd, { recursive: true, force: true });
   }
 });
+
+test("edge 6 control view shows a dead session dead and refuses its delivery", () => {
+  assert.fail("not implemented: a session whose record is stale is shown dead on the control view and refuses an answer or task, read from real session records");
+});
+
+test("edge 13 gap two sessions get the answer and the new task from one control session", () => {
+  assert.fail("not implemented: one control session routes an answer to the asking session and a new task to the done session, and each session receives its own");
+});
+
+test("edge 24 inbox is renamed before it is read and asking or done records wait longer", () => {
+  assert.fail("not implemented: the control inbox is renamed before it is read, and asking or done records get a longer staleness window than working records");
+});
+
+test("edge 25 stale rule covers working only and inbox claims skip bad lines and guard sdk cli", () => {
+  assert.fail("not implemented: the stale-dead rule applies to working sessions only, the inbox is claimed by rename and settled after delivery, bad inbox lines are skipped, and the Stop hook is guarded for sdk-cli");
+});
+
+test("edge 26 routed answer or task wakes an idle or permission blocked session", () => {
+  assert.fail("not implemented: a task or answer routed from the control session wakes an idle done session and a session blocked on a permission prompt, without waiting for the next hook");
+});
