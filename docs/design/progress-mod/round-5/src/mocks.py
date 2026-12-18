@@ -18,7 +18,7 @@ from r4 import steps_box
 OUT = sys.argv[1] if len(sys.argv) > 1 else "out"
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 
-PLAN_PATH = "<plans-dir>/deterministic-workflows.md"
+PLAN_PATH = "docs/tasks/deterministic-workflows.md"
 PH = {"RED": "err", "GREEN": "ok", "REFACTOR": "blue"}
 
 
