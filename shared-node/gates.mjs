@@ -957,8 +957,13 @@ export const statedTypeOf = (contract, ledger) => statedType(ledger.task, contra
 const statedTypeReason = (contract, ledger, root) => stopReason(contract, ledger, root, { skipDoubts: true }) ?? selectorReason(root, ledger, contract);
 
 // Why this gate must ask a human, or null when it passes under the recorded policy.
+const PLAN_GO_ANSWER = "go plan and then execute";
+const planGoGiven = (ledger) => ledger.planGo?.source === "human" && ledger.planGo?.answer === PLAN_GO_ANSWER;
+
 export const askReason = (contract, ledger, gate, root, voided = null, opts = {}) =>
-  gate.name === TYPE_GATE && (statedTypeOf(contract, ledger) !== null || noHumanAnswers())
+  gate.name === PLAN_DONE_GATE && planGoGiven(ledger)
+    ? stopReason(contract, ledger, root, opts)
+    : gate.name === TYPE_GATE && (statedTypeOf(contract, ledger) !== null || noHumanAnswers())
     ? statedTypeReason(contract, ledger, root)
     : stopReason(contract, ledger, root, opts) ?? gateOwnReason(gate, { root, ledger, voided, contract }) ?? policyReason(ledger);
 
