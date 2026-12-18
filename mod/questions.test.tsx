@@ -53,7 +53,7 @@ test('questions-a-green-task-probably-settled-are-counted-apart-from-the-ones-to
   const { lines, band } = await shown($, on, unitWith([{ ...question(1), likelySettled: true }, question(2), { ...question(3), likelySettled: true }]))
 
   const at = lines.findIndex(line => line.startsWith('FOR YOU'))
-  expect(lines.slice(at, at + 3).map(line => line.trim()), JSON.stringify(lines)).toEqual(['FOR YOU  1 needs your answer · /pb-questions', 'Doubt 2?', '2 probably settled, one click to close'])
+  expect(lines.slice(at, at + 3).map(line => line.trim()), JSON.stringify(lines)).toEqual(['FOR YOU  1 needs your answer · /pb-questions', 'Task 1', '2 probably settled, one click to close'])
   expect(band, 'the band counts only the one to answer').toContain('◆ 1 needs you · /pb-questions')
 })
 

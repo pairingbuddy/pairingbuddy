@@ -52,7 +52,7 @@ async function removeCutTests(cutPresent) {
       ...taskBlock(),
     ].join('\n');
     phase(role);
-    await pbAgent(prompt, { agentType: `pairingbuddy:${role}`, label, schema: pinnedKey(REFACTOR_TESTS_SCHEMA, pbKey) });
+    await pbAgent(prompt, { agentType: `pairingbuddy:${role}`, label, schema: REFACTOR_TESTS_SCHEMA });
     const { result } = await runCommands(stage, [`checkpoint --step cut --from ${pbKey}`], { round: CUT_ROUNDS[round - 1] });
     cutSpawns += 2;
     if (pbOk(result)) return true;
@@ -123,13 +123,23 @@ const lensResult = await lensAttack({
     agentType: 'pairingbuddy:refactor-code',
     agentTypeByLens: { tests: 'pairingbuddy:refactor-tests' },
     schemaByAgentType: { 'pairingbuddy:refactor-code': REFACTOR_CODE_SCHEMA, 'pairingbuddy:refactor-tests': REFACTOR_TESTS_SCHEMA },
-    instruction: 'Fix the findings below. Change only what the findings name. The full suite must pass after your fix, or it is rolled back: when the fix rewords text that tests check by its exact wording (a skill, a doc, a message), find those tests and update them in the same fix, so they still check what they checked. A commit the repo\'s commit hook refuses is rolled back too: before you finish, run the project\'s lint and format checks on the files you changed, the ones its commit hook runs (see .pre-commit-config.yaml, .husky/ or .git/hooks/pre-commit) or the ones its CLAUDE.md or README names. Edit files with the Edit tool, never sed -i: on macOS it leaves a backup file the fix did not list.',
+    instruction: 'Fix the findings below. Change only what the findings name. Fix what is wrong in the code that is there; never write behaviour the code does not have yet (a missing section, a new case, a new output): name each such behaviour in new_behaviour in your return and change nothing for it, and pb hands it to the build as a new test case, whose RED fails first and whose GREEN writes it. pb refuses a fix that adds more new code than a fix of existing code takes. Before it commits your fix, pb runs the test files this task touched and the ones that test the files you change (named for them, or mapped in test-config.json related_tests), and the full suite runs once at this stage\'s end: a fix that fails them is rolled back. Run only those tests yourself, never the whole suite. When the fix rewords text that tests check by its exact wording (a skill, a doc, a message), find those tests and update them in the same fix, so they still check what they checked. A commit the repo\'s commit hook refuses is rolled back too: before you finish, run the project\'s lint and format checks on the files you changed, the ones its commit hook runs (see .pre-commit-config.yaml, .husky/ or .git/hooks/pre-commit) or the ones its CLAUDE.md or README names. Edit files with the Edit tool, never sed -i: on macOS it leaves a backup file the fix did not list.',
     paths: { test_config: '.pairingbuddy/test-config.json', human_guidance: '.pairingbuddy/human-guidance.json' },
   },
 });
 
 const stopped = await fixStop(stage, lensResult, 2);
 if (stopped !== null) return stopped;
+
+// Behaviour a fix would have written with no failing test first is the build's, test first (edge-behaviour.mjs): pb kept
+// each as an edge gap, and the run goes back to the build, whose finish hands them to its placeholders step as new test
+// cases. No docs run for a task the build is not done with. With no build to go back to, pb refuses and the stage goes on.
+if ((lensResult.handedToBuild ?? 0) > 0) {
+  const back = await runCommands(stage, ['stage back'], { round: SUITE_RED_ROUND, item: 'edge-back' });
+  const routed = sendBackRoute(back.result);
+  if (routed.route === 'sent-back') return { started: true, stopReason: null, sentBack: routed.to, review: lensResult.review, lensAttack: lensResult, runner: back };
+  if (routed.route === 'held') return { started: true, stopReason: routed.reason, review: lensResult.review, lensAttack: lensResult, runner: back };
+}
 
 phase('update-documentation');
 
@@ -149,7 +159,7 @@ const prompt = [
   ...taskBlock(),
 ].join('\n');
 
-const result = await pbAgent(prompt, { agentType: 'pairingbuddy:update-documentation', label, schema: pinnedKey(RESULT_SCHEMA, pbKey) });
+const result = await pbAgent(prompt, { agentType: 'pairingbuddy:update-documentation', label, schema: RESULT_SCHEMA });
 
 // A docs commit pb refuses for a red suite sends the run back to the build (or stops as tests-red), never a stage left
 // active with its workflow done.

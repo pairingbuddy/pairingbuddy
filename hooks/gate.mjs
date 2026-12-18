@@ -328,7 +328,7 @@ async function autoQuestionDenial(payload, cwd, sessionRoot) {
   // The one failure pattern's rule (shared-node/auto-route.mjs workCanMove), the Stop hook's own.
   const { workCanMove } = await import("../shared-node/auto-route.mjs");
   if (!workCanMove(run, payload.session_id)) return null;
-  return `Under auto, pb never asks the human while work can move: nothing is asked. Set a doubt aside with pb question add --text '<your question, with no single quote>' and go on. Do this instead: ${run.action}`;
+  return `Under auto, pb never asks the human while work can move: nothing is asked. Set a doubt aside with pb question add --text '<your question, with no single quote>' (or write it under .pairingbuddy/run/input/ with the Write tool and pass --text-file <path>) and go on. Do this instead: ${run.action}`;
 }
 
 // The Skill tool only loads instructions, so this plugin's stage skills need no prompt: each workflow whose description says

@@ -4,6 +4,7 @@
 // Pure, with no node: imports, so the mod can load it.
 import { holdsDoubt } from "./questions.mjs";
 import { cutAtWord } from "./lens-round.mjs";
+import { capHolds, capWaitWords } from "./unfinished-cap.mjs";
 
 const listed = (unit) => (Array.isArray(unit?.questions) ? unit.questions : []);
 const isAnswered = (question) => typeof question?.answer === "string";
@@ -34,15 +35,41 @@ export function questionCounts(unit) {
 // numbers always agree. need: the parked units that wait on the human (each needs an answer, or a [HUMAN] task done) and
 // the open questions not probably settled; settled: the open questions a task that ended green probably settled, which one
 // choice in /pb-questions closes. names: what needs the human, parked units first, then each question's doubt.
-// questions: the unit's question list (answered ones are left out here); parked: the parked units' waits (parked-view.mjs).
-export function forYou({ questions = [], parked = [] } = {}) {
+// questions: the unit's question list (answered ones are left out here); parked: the parked units' waits (parked-view.mjs);
+// unitName: the open unit's name, which a question raised between tasks is named by.
+// unfinished: { count, cap } of the cap on unfinished units (unfinished-cap.mjs); capped, the number of parked units that
+// wait, is set only while the cap holds and every unfinished unit waits on the human, so no new unit opens until one finishes.
+export function forYou({ questions = [], parked = [], unitName, unfinished } = {}) {
   const { ask, settled } = unitNeeds({ questions });
   const waits = Array.isArray(parked) ? parked : [];
-  const names = [...waits.map((wait) => oneLine(wait?.unit)), ...ask.map((question) => oneLine(question?.ambiguity))].filter(Boolean);
-  return { need: waits.length + ask.length, settled: settled.length, names };
+  const names = counted([...waits.map((wait) => oneLine(wait?.unit)), ...ask.map((question) => questionLabel(question, unitName))].filter(Boolean));
+  const capped = waits.length > 0 && capHolds(unfinished ?? {}) && waits.length >= unfinished.count;
+  return { need: waits.length + ask.length, settled: settled.length, names, ...(capped ? { capped: waits.length } : {}) };
 }
 
 const oneLine = (text) => String(text ?? "").replace(/\s+/g, " ").trim();
+
+// A task title's id: what comes before its first ": " ("Mend 2 in feat/x" of "Mend 2 in feat/x: resolve …"), else the title.
+const TASK_ID = /^([^:]{1,60}):\s/;
+const BETWEEN_TASKS = "between tasks";
+
+// A question as a short label of what it is about, never the start of its text (live, 2026-12-16: "pb unit rebase left merge
+// 992a472 with…" stood in the names): its header, else the id of the task it was raised in, else, raised between tasks,
+// the unit it belongs to.
+export function questionLabel(question, unitName) {
+  const header = oneLine(question?.header);
+  if (header) return header;
+  const task = oneLine(String(question?.task ?? "").split("\n")[0]).replace(/\*\*/g, "");
+  if (task && task !== BETWEEN_TASKS) return TASK_ID.exec(task)?.[1].trim() ?? task;
+  return oneLine(unitName) || `a question ${BETWEEN_TASKS}`;
+}
+
+// The same label twice is one name with its count ("Task 1 ×2"), at the place of its first.
+function counted(names) {
+  const counts = new Map();
+  for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1);
+  return [...counts].map(([name, count]) => (count > 1 ? `${name} ×${count}` : name));
+}
 const needWords = (need) => `${need} ${need === 1 ? "needs" : "need"}`;
 const SETTLED_WORDS = "probably settled, one click to close";
 const ANSWER_WHERE = "/pb-questions";
@@ -55,7 +82,9 @@ export function forYouSummary({ need, settled }) {
 
 // The FOR YOU row's first line, or null when nothing waits (then there is no row). With only probably settled questions it
 // is their line, with where to close them.
-export function forYouHead({ need, settled }) {
+// At the cap with every unfinished unit waiting (capped), it says no new unit opens until one finishes.
+export function forYouHead({ need, settled, capped = 0 }) {
+  if (capped > 0) return `${capWaitWords(capped)} · ${ANSWER_WHERE}`;
   if (need > 0) return `${needWords(need)} your answer · ${ANSWER_WHERE}`;
   return settled > 0 ? `${settled} ${SETTLED_WORDS} · ${ANSWER_WHERE}` : null;
 }
@@ -90,11 +119,13 @@ export function forYouNames(names, width) {
   return [...`+${names.length} more`].slice(0, room).join("");
 }
 
-// The band's marker while something needs the human: the longest form that fits the room, else none.
+// The band's marker while something needs the human: the longest form that fits the room, else none. At the cap with every
+// unfinished unit waiting (capped), its longest form says no new unit opens.
 const MARK = "◆";
-export function forYouMarker(need, room) {
+export function forYouMarker(need, room, capped = 0) {
   if (!(need > 0)) return "";
-  const forms = [`${MARK} ${needWords(need)} you · ${ANSWER_WHERE}`, `${MARK} ${needWords(need)} you`, `${MARK} ${need}`];
+  const cap = capped > 0 ? [`${MARK} ${capped} wait for you; no new unit · ${ANSWER_WHERE}`] : [];
+  const forms = [...cap, `${MARK} ${needWords(need)} you · ${ANSWER_WHERE}`, `${MARK} ${needWords(need)} you`, `${MARK} ${need}`];
   return forms.find((form) => !(room > 0) || cells(form) <= room) ?? forms.at(-1);
 }
 

@@ -77,7 +77,7 @@ test('mid-build a short room folds TESTS to its count and the running test, afte
 
   expect(rowLinesOf(rows, 'STEPS').length, `STEPS folds first:\n${rows.join('\n')}`).toBe(1)
   expect(rowLinesOf(rows, 'TESTS'), 'TESTS keeps its count and the test being built').toEqual([
-    'TESTS    10 of 40 done',
+    'TESTS    10 of 40 done · 30 to go',
     expect.stringMatching(/^ {9}▸ s3 t3 .*RED/),
   ])
 })
@@ -88,7 +88,7 @@ test('at the end a short room folds TESTS to its settled count and REVIEW to its
 
   const rows = await bodyRows($, 12)
 
-  expect(rowLinesOf(rows, 'TESTS'), `TESTS is its count:\n${rows.join('\n')}`).toEqual(['TESTS    ✓ 40 of 40 passing'])
+  expect(rowLinesOf(rows, 'TESTS'), `TESTS is its count:\n${rows.join('\n')}`).toEqual(['TESTS    ✓ 40 of 40 pass'])
   expect(rowLinesOf(rows, 'REVIEW'), 'REVIEW is its summary line').toEqual([expect.stringMatching(/^REVIEW   review: 8 issues/)])
 })
 

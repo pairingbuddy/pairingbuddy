@@ -496,6 +496,31 @@ test("snapshot_in_a_task_run_reviews_only_the_task_s_own_commits", () => {
 
 const unitBase = (repo) => JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), "utf8")).baseSha;
 
+// A build that read the scenarios from before their fix built tests for cases the fix dropped (live, a Mend, 2026-12-16).
+// The safety net's snapshot takes them off the task and names their code, so the net removes it before its review.
+test("snapshot_in_the_safety_net_cuts_tests_for_cases_the_scenarios_fix_dropped", () => {
+  const artifacts = (repo) => join(repo.dir, ".pairingbuddy", "run", "task", "artifacts");
+  const write = (repo, pbKey, content) => writeFileSync(join(artifacts(repo), `${pbKey}.json`), JSON.stringify({ pb_key: pbKey, ambiguity: "", ...content }));
+  const cases = (...ids) => ({ scenarios: [{ scenario_id: "s", description: "the case", test_cases: ids.map((id) => ({ test_case_id: id, description: id })) }] });
+  const row = (id, caseId) => ({ test_id: id, test_case_id: caseId, scenario_id: "s", runner_id: "fake", test_file: "test_built.py", test_function: id });
+  const repo = makeRepo({
+    openTask: true,
+    remote: true,
+    ledger: { stage: { name: "code-safety-net", status: "active", runId: "wf_1", attempt: 1, startedAt: null }, stages: [{ name: "code-scenarios", status: "done", attempt: 1 }, { name: "code-tdd", status: "done", attempt: 1 }] },
+  });
+  const opened = pb(repo, "unit", "open", "--type", "feat", "--slug", "x");
+  assert.equal(opened.code, 0, `setup: pb unit open, stderr: ${opened.stderr}`);
+  write(repo, "code-scenarios.enumerate-scenarios-and-test-cases.-.r2.a1", cases("kept", "dropped"));
+  write(repo, "code-scenarios.fix.g1.r2.a1", cases("kept"));
+  write(repo, "code-tdd.create-test-placeholders.-.r1.a1", { tests: [row("t_kept", "kept"), row("t_dropped", "dropped")] });
+  writeFileSync(join(repo.dir, "test_built.py"), "def t_kept():\n    pass\n\ndef t_dropped():\n    pass\n");
+
+  const printed = JSON.parse(pb(repo, "snapshot").stdout);
+
+  assert.deepEqual(printed.cutPresent, [{ id: "t_dropped", test_file: "test_built.py", test_function: "t_dropped" }]);
+  assert.deepEqual(repo.ledger().tests.cut.map(({ id, by }) => [id, by]), [["t_dropped", "pb"]]);
+});
+
 // A cut test left in its file fails the full suite, so the safety net takes it out before its review.
 test("snapshot_names_each_cut_test_still_in_its_file", () => {
   const selector = (id) => ({ runner_id: "fake", test_file: "test_cut.py", test_function: id });

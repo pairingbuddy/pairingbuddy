@@ -1,5 +1,6 @@
 // Pure planning for pb publish: which evidence refuses, which steps run in which order, and the argv of the commands.
 // No I/O here; the CLI gathers the facts and executes what this plans.
+import { suiteGreen } from "./baseline.mjs";
 import { postableComment } from "./pr-comment.mjs";
 import { isHumanTitle } from "./plan.mjs";
 import { answeredQuestions } from "./questions.mjs";
@@ -130,6 +131,14 @@ const openBlocking = ({ unit }) => {
   return open.length === 0 ? null : `blocking findings are open: ${list(open)}`;
 };
 
+// Behaviour a task's end found still unbuilt (shared-node/edge-behaviour.mjs): pb handed it back to the build and no test
+// written for it went RED, then GREEN. pb task end refuses such a task, so a record holding one is a task ended past that
+// check; it never goes out. A task recorded before pb kept its gaps holds none.
+const unbuiltEdgeGaps = ({ unit }) => {
+  const open = unit.tasks.flatMap((task) => (Array.isArray(task.edgeGaps) ? task.edgeGaps : []).filter(({ built }) => built !== true));
+  return open.length === 0 ? null : `behaviour the task needs has no test written for it (handed back to the build, never RED then GREEN): ${list(open.map(({ id, text }) => `${id} ${text}`))}. A new task of the unit writes a failing test for each first`;
+};
+
 const changedConfig = ({ changedConfigs }) => (changedConfigs.length === 0 ? null : `these files changed since the unit opened: ${list(changedConfigs)}. A wanted change is recorded by pb config propose <file> <key> '<value>', then the human's pb human config apply <n> (a pending proposal only needs the apply); an unwanted one is put back`);
 
 // An answer the human gave that the session has not settled may ask for a change to the work: pb never publishes past it.
@@ -167,13 +176,13 @@ export const BRANCH_CHECKS = [branchUnusable, branchProtected, notOnUnitBranch, 
 
 // The evidence checks, in the order they are reported.
 export const EVIDENCE_CHECKS = [
-  recordedTasks, untickedTasks, unsettledAnswers, withoutSafetyNet, invalidGateSources, staleFullSuite, dirtyTree, openBlocking, changedConfig,
+  recordedTasks, untickedTasks, unsettledAnswers, withoutSafetyNet, invalidGateSources, staleFullSuite, dirtyTree, openBlocking, unbuiltEdgeGaps, changedConfig,
   staleApproval, unapproved, autoWithoutLensRecord, autoWithHandDone, autoWithHandResolved, autoWithFailingLint,
 ];
 
 // What closing in place of a push needs: the same fresh approval, unchanged config files and green full suite on HEAD as a
 // publish (H3: closing the unit as done ends its work as surely as a push).
-const LOCAL_CHECKS = [unsettledAnswers, staleFullSuite, changedConfig, staleApproval, unapproved];
+const LOCAL_CHECKS = [unsettledAnswers, staleFullSuite, unbuiltEdgeGaps, changedConfig, staleApproval, unapproved];
 
 const reasonsOf = (checks, facts) => checks.map((check) => check(facts)).filter((reason) => reason !== null);
 
@@ -257,7 +266,7 @@ function pureRebaseSteps(facts) {
     ...(facts.taskRunOpen ? ["a task run is open, so the unit is not finished"] : []),
     ...(facts.approval === "human" ? [] : ["a rewritten published branch is pushed only with a human's approval at G:publish"]),
     ...(facts.approval !== "human" || facts.approvedHead === head ? [] : [`HEAD moved since the approval: G:publish approved ${String(facts.approvedHead).slice(0, 7)} and HEAD is ${String(head).slice(0, 7)}`]),
-    ...(unit.rebaseSuite?.passed === true && unit.rebaseSuite.head === head ? [] : [`no full suite passed at HEAD ${String(head).slice(0, 7)} after the rebase: run pb unit status`]),
+    ...(suiteGreen(unit.rebaseSuite) && unit.rebaseSuite.head === head ? [] : [`no full suite passed at HEAD ${String(head).slice(0, 7)} after the rebase: run pb unit status`]),
     ...(remoteSha === before ? [] : [`the remote ${unit.branch} is at ${String(remoteSha).slice(0, 7)}, not the PR head ${before.slice(0, 7)} it was rebased from, so someone pushed since and nothing was pushed`]),
     ...(facts.dirty?.length > 0 ? [`the tree is dirty: ${facts.dirty.join(", ")}`] : []),
   ];

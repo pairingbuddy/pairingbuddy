@@ -2,6 +2,7 @@
 // that published is the plan's next unit, as pb plan next names it. Node built-ins, the kept runs and the pure plan rules.
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { planFileOf } from "./plan-store.mjs";
 import { blockedUnitNames, parkedUnitNames } from "./parked.mjs";
 import { parsePlan, planStep, stepPastHuman } from "./plan.mjs";
 import { NEXT_UNIT_LEAD } from "./stall.mjs";
@@ -48,7 +49,7 @@ function publishedPlan(root, sessionId) {
 function planStepFor(root, plan, openUnit) {
   let text;
   try {
-    text = readFileSync(join(root, plan), "utf8");
+    text = readFileSync(planFileOf(root, plan), "utf8");
   } catch {
     return null;
   }
@@ -64,7 +65,7 @@ function planStepFor(root, plan, openUnit) {
 export function unitPlanTasks(root, unitFile) {
   if (!inRepo(unitFile?.plan)) return [];
   try {
-    const { units } = parsePlan(readFileSync(join(root, unitFile.plan), "utf8"));
+    const { units } = parsePlan(readFileSync(planFileOf(root, unitFile.plan), "utf8"));
     return (units.find(({ unit }) => unit === unitFile.unit)?.tasks ?? []).map(({ title, checked }) => ({ title, checked }));
   } catch {
     return [];

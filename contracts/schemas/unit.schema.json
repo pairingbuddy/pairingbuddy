@@ -7,6 +7,7 @@
   "properties": {
     "unit": { "type": ["string", "null"] },
     "plan": { "type": ["string", "null"] },
+    "planId": { "description": "The id of the plan the unit runs, its folder in the main checkout's .pairingbuddy/plans/. A linked worktree reads that plan from the main checkout. May be absent (a plan file outside the store, or units opened before plan ids).", "type": "string" },
     "tracer": { "type": ["string", "null"] },
     "branch": { "type": "string" },
     "type": { "description": "The branch type pb unit open was given (feat, fix, chore, refactor, spike): the guess of the task type before intake, which pb run open checks the runners against. May be absent (units opened before it).", "type": "string" },

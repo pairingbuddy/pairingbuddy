@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import {
-  AUTO_CLEARS, AUTO_RETRIES, LOOP_LIMIT, STAGE_SILENT_MS,
+  STAGE_TRIES, AUTO_RETRIES, LOOP_LIMIT, STAGE_SILENT_MS,
   autoDecide, autoTurnEnd, forcedPark, holdFrom, isSelfFault, isWeighed, loopHoldFrom, retryLater, stageSilentAt, workCanMove,
 } from "../../shared-node/auto-route.mjs";
 import { parkingStep } from "../../shared-node/parking.mjs";
@@ -19,7 +19,7 @@ const noFacts = { crashed: undefined, crashDetail: null, silentStage: null, goOn
 // until the hold leaves the stage (park or wait).
 function playOut(hold, park) {
   const steps = [];
-  for (let clears = 0; clears <= AUTO_CLEARS; clears += 1) {
+  for (let clears = 0; clears <= STAGE_TRIES; clears += 1) {
     const decided = autoDecide({ hold, clears, park });
     steps.push(decided.do);
     if (decided.do !== "retry") break;
@@ -34,7 +34,8 @@ function laterTries(entry) {
   return tries;
 }
 
-const AFTER_RERUNS = [...Array(AUTO_CLEARS).fill("retry"), "park"];
+// A stage runs STAGE_TRIES times: the first run and STAGE_TRIES - 1 reruns, then its unit is set aside.
+const AFTER_RERUNS = [...Array(STAGE_TRIES - 1).fill("retry"), "park"];
 
 for (const [fault, facts] of [
   ["a stage that crashes (pb-crash)", { crashed: "stage finish", crashDetail: "boom", held: { code: "pb-crash", text: "boom" } }],
@@ -43,7 +44,7 @@ for (const [fault, facts] of [
   ["a stage out of agents (agent-budget)", { held: { code: "agent-budget", text: "out of agents" } }],
   ["a check pb could not run (check-failed)", { held: { code: "check-failed", text: "the check failed" } }],
 ]) {
-  test(`chaos: ${fault} is rerun ${AUTO_CLEARS} times, then its unit is set aside as pb's own failure and taken up again later`, () => {
+  test(`chaos: ${fault} is rerun ${STAGE_TRIES - 1} times, then its unit is set aside as pb's own failure and taken up again later`, () => {
     const hold = holdFrom({ ...noFacts, ...facts });
     assert.deepEqual(playOut(hold, "park"), AFTER_RERUNS);
     assert.equal(isSelfFault(hold), true);
@@ -51,9 +52,9 @@ for (const [fault, facts] of [
   });
 }
 
-test("chaos: a stage rerun past its cap with no other work to go on waits on the human, with its reason", () => {
+test("chaos: a stage stopped on its last try with no other work to go on is set aside for the human's decision, never rerun", () => {
   const hold = holdFrom({ ...noFacts, held: { code: "step-failed", text: "a step failed" } });
-  assert.deepEqual(autoDecide({ hold, clears: AUTO_CLEARS, park: null }), { do: "wait", why: "its run stopped: a step failed" });
+  assert.deepEqual(autoDecide({ hold, clears: STAGE_TRIES - 1, park: null }), { do: "park", spent: true });
 });
 
 test("audit: a workflow that ends without finishing or stopping is a dead stage after the silence limit, and is rerun like a crash", () => {

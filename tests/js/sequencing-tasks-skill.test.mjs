@@ -57,7 +57,7 @@ test("sequence-tasks-agent-writes-depends-on-and-adds-lines", () => {
 const planningText = () => readFileSync(join(ROOT, "skills", "planning", "SKILL.md"), "utf8");
 
 test("planning-skill-checks-the-written-plan", () => {
-  sentencesSaying("the orchestrator runs the plan check after the plan is written", planningText(), /plan next <output_path> --dry-run/, /problems/i);
+  sentencesSaying("the orchestrator runs the plan check after the plan is written", planningText(), /plan next <plan_id> --dry-run/, /problems/i);
 });
 
 // The plan loop shows the notice pb gives when a unit opens on the base after a parked earlier letter of its tracer.

@@ -3,21 +3,26 @@
 // suite fails at HEAD, or HEAD moved past the approval. Each has one way on, named here for pb status --action, so it never
 // names pb publish while publish would refuse (T11w, 2026-12-12: a Rework answer, a failed suite after a base merge and a
 // stale approval, each with no way on). pb plan next and pb publish share the rules. Node built-ins and git only.
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { CONFLICT_TASKS, PARK, baselineBehind, conflictRoute, mendStep, mendsInRun, takesBaseFirst } from "./auto-route.mjs";
+import { CONFLICT_TASKS, PARK, SUITE_MENDS, baselineBehind, conflictRoute, conflictTaskMayOpen, mendStep, mendsInRun, suiteMendMayOpen, takesBaseFirst } from "./auto-route.mjs";
+import { suiteGreen, suiteRed } from "./baseline.mjs";
 import { remainingFiles } from "./checkpoint.mjs";
 import { conflictPublishHold, publishVoidReason } from "./gates.mjs";
+import { declaredGenerators, isGeneratedOf } from "./generated-files.mjs";
 import { unitPlanStep, unitPlanTasks } from "./next-unit.mjs";
 import { FINAL_CHECK_CRITERION, answeredQuestions } from "./questions.mjs";
+import { pbTypeLine } from "./stated-type.mjs";
+import { publishTakeIn } from "./publish-take-in.mjs";
 import { limitOf, timedOutText } from "./test-run.mjs";
 import { pbCommand } from "./verbs.mjs";
+import { unitGitCwd } from "./unit-git-cwd.mjs";
 
 const gitOr = (root, args) => {
   try {
-    return execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    return execFileSync("git", args, { cwd: unitGitCwd(root), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
   } catch {
     return null;
   }
@@ -47,6 +52,26 @@ export function baseMoved(root, unit) {
   // A tip the unit's base already holds is no move.
   return gitOr(root, ["merge-base", "--is-ancestor", tip, taken]) === null;
 }
+
+// Whether publish takes the unit's moved base in first (publish-take-in.mjs publishTakeIn), read from git: whether the
+// merge would conflict (git merge-tree), the files each side changed since their fork, and the unit's base merges that left
+// a Mend. A stacked unit or a fix of a pull request always takes its base in: what it stacks on is part of it.
+export function publishTakeInOf(root, unit, now = Date.now()) {
+  if (unit?.stackedOn || unit?.fixOf || typeof unit?.base !== "string") return { take: true };
+  const tip = gitOr(root, ["rev-parse", "--verify", "--quiet", `refs/remotes/${remoteOf(root)}/${unit.base}`]);
+  const fork = tip === null || tip === "" ? null : gitOr(root, ["merge-base", "HEAD", tip]);
+  // A HEAD that holds the tip already (a merge made by hand) is no take-in: pb unit status records it and runs the suite.
+  if (fork === null || fork === "" || fork === tip) return { take: true };
+  const tree = spawnSync("git", ["merge-tree", "--write-tree", "--name-only", "--no-messages", "HEAD", tip], { cwd: unitGitCwd(root), stdio: "ignore" });
+  const conflicts = tree.status === 0 ? false : tree.status === 1 ? true : null;
+  const files = (from, to) => (gitOr(root, ["diff", "--name-only", from, to]) ?? "").split("\n").filter(Boolean);
+  const baseMends = (Array.isArray(unit.mergeConflicts) ? unit.mergeConflicts : []).map(({ at }) => ({ at }));
+  return publishTakeIn({ conflicts, baseFiles: files(fork, tip), unitFiles: files(fork, "HEAD"), baseMends, now });
+}
+
+// A moved base pb takes in on its own in a code run (base first): not one whose take-in would leave conflicts for another
+// Mend past the cap (publish-take-in.mjs), so a Mend never opens on a merge of a base that moved again since the last one.
+export const baseTakeInDue = (root, unit) => baseMoved(root, unit) && publishTakeInOf(root, unit).why !== "capped";
 
 // The newest full-suite result recorded at `head`: a task's at its end, the one after a base merge, then the publish run's
 // own. Null when none ran there.
@@ -78,7 +103,7 @@ export function failingText(failing) {
 // when the runner only needs longer.
 export function failedSuiteNeedingTask(unit, runSuite, head) {
   const suite = suiteAtHead(unit, runSuite, head);
-  if (suite === null || suite.passed === true) return null;
+  if (suite === null || suiteGreen(suite)) return null;
   return { head, failing: failingOf(suite) };
 }
 
@@ -101,6 +126,9 @@ export function mendTask(unitName, k, { head, failing }) {
     ...failing.filter((run) => run.timedOut).map((run) => `\n  **Runner ${run.runner} did not finish:** a test that hangs on the changed code is the usual cause; mend that. Only if it passes when given longer, propose a higher limit with ${higherLimitCommand(run)} and show the human the line it gives them.`),
     ...(excerpt === "" ? [] : ["", "  **Its output (the end):**", "", excerpt]),
     "",
+    "",
+    `  ${pbTypeLine("bug_fix", "a full suite that fails is a bug to fix")}`,
+    "",
     "  **Acceptance criteria:**",
     `  - ${FINAL_CHECK_CRITERION}`,
     "",
@@ -118,7 +146,9 @@ export const mendCount = (titles) => titles.filter((title) => MEND_TITLE.test(ti
 const CONFLICT_MARKER = /^(?:<<<<<<< |>>>>>>> )/m;
 export { CONFLICT_TASKS };
 
-function stillMarked(root, file) {
+// In the tree, or with ref in that commit (a parked unit's branch, which is not checked out).
+function stillMarked(root, file, ref = null) {
+  if (ref !== null) return CONFLICT_MARKER.test(gitOr(root, ["show", `${ref}:${file}`]) ?? "");
   try {
     return CONFLICT_MARKER.test(readFileSync(join(root, file), "utf8"));
   } catch {
@@ -126,12 +156,12 @@ function stillMarked(root, file) {
   }
 }
 
-// Each recorded merge HEAD still holds whose files still hold a conflict marker, with only those files; [] when every one
-// is resolved. A merge HEAD lost (the branch was reset past it) is no longer the unit's.
-export function conflictsLeft(root, unit) {
+// Each recorded merge HEAD (or ref) still holds whose files still hold a conflict marker, with only those files; [] when
+// every one is resolved. A merge HEAD lost (the branch was reset past it) is no longer the unit's.
+export function conflictsLeft(root, unit, { ref = null } = {}) {
   return (Array.isArray(unit?.mergeConflicts) ? unit.mergeConflicts : [])
-    .filter(({ sha }) => typeof sha !== "string" || gitOr(root, ["merge-base", "--is-ancestor", sha, "HEAD"]) !== null)
-    .map((merge) => ({ ...merge, files: (merge.files ?? []).filter((file) => stillMarked(root, file)) }))
+    .filter(({ sha }) => typeof sha !== "string" || gitOr(root, ["merge-base", "--is-ancestor", sha, ref ?? "HEAD"]) !== null)
+    .map((merge) => ({ ...merge, files: (merge.files ?? []).filter((file) => stillMarked(root, file, ref)) }))
     .filter((merge) => merge.files.length > 0);
 }
 
@@ -157,6 +187,104 @@ export function conflictMendTask(unitName, k, merge) {
   return { title, text };
 }
 
+const CONFLICT_MEND_TITLE = /^Mend (\d+) in (.+): resolve the conflicts the merge of \S+ left at [0-9a-f]{7,40}$/;
+
+// The Mend task for the merge whose conflicts are open now, when `title` is a conflict Mend naming another merge (an
+// earlier one, since replaced); null when it names this one, names a merge still `open` (its markers are still there, so
+// it is that merge's own task), or is no conflict Mend. Its number and unit stay.
+export function freshMendTask(title, merge, { open = [] } = {}) {
+  const found = CONFLICT_MEND_TITLE.exec(String(title ?? ""));
+  if (found === null || [merge, ...open].some((each) => title.endsWith(conflictSuffix(each)))) return null;
+  return conflictMendTask(found[2], Number(found[1]), merge);
+}
+
+// The light route for a Mend whose conflict is prose only (contracts/stages.json): the resolve step every code run has for
+// marked conflicts (the session resolves them inside the run, pb commits that), then one final check, the full suite with
+// lint and no marker left, and the sign-off. pb opens a run on it; intake never picks it.
+export const LIGHT_MEND_TYPE = "conflict_mend";
+const TEXT_FILE = /\.(md|markdown|txt|rst|adoc)$/i;
+
+// Every file is prose: no build compiles it, and no test runner reads it as a test (isTestFile, from test-config.json).
+export const textOnlyConflict = (files, isTestFile = () => false) => files.length > 0 && files.every((file) => TEXT_FILE.test(file) && !isTestFile(file));
+
+// The code mend route (contracts/stages.json code_mend): a Mend whose conflict touches code or a test. The markers are
+// resolved inside the run and committed by pb as on the light route; what is left is the safety net every code task ends
+// on (its review of the resolution, which checks both sides' behaviour is kept, the docs and the full suite) and the
+// sign-off. pb knows the type of the task it wrote, so no classifier is asked and G:type never asks the human (live,
+// 2026-12-17: a code conflict's Mend was classified "refactoring, unsure: no test to write" and parked at G:type).
+export const CODE_MEND_TYPE = "code_mend";
+export const MEND_TYPES = [LIGHT_MEND_TYPE, CODE_MEND_TYPE];
+
+// The task type a code run opens with when its task is the Mend of the merge pending now: the light route when that
+// merge's files are prose only, else the code mend route; null for any other task, whose intake decides the type.
+// A conflict Mend with nothing left to resolve on the branch (nothingLeft: nothingToMend) takes the light route whatever
+// merge it names: there is no edit to make, and its one final check (the full suite, lint, no marker) is what finishes it
+// as done (live, 2026-12-17: unit 008's Mend named a merge resolved already, intake typed it a config change, and its config
+// step "changed nothing" on attempt after attempt).
+export function mendTaskType({ title, merge, isTestFile, nothingLeft = false }) {
+  if (!CONFLICT_MEND_TITLE.test(String(title ?? ""))) return null;
+  if (merge !== null && merge !== undefined && title.endsWith(conflictSuffix(merge))) return textOnlyConflict(merge.files ?? [], isTestFile) ? LIGHT_MEND_TYPE : CODE_MEND_TYPE;
+  return nothingLeft ? LIGHT_MEND_TYPE : null;
+}
+
+// Whether a conflict Mend has nothing left to change: no tracked file holds a marker (markedFiles) and git has no unmerged
+// path (unmerged). Pure.
+export const nothingToMend = ({ markedFiles, unmerged }) => (markedFiles ?? []).length === 0 && (unmerged ?? []).length === 0;
+
+// The same read from the tree: trackedMarkerFiles, and git's unmerged paths.
+export const nothingToMendIn = (root) => nothingToMend({ markedFiles: trackedMarkerFiles(root), unmerged: (gitOr(root, ["diff", "--name-only", "--diff-filter=U"]) ?? "x").split("\n").filter(Boolean) });
+
+// The same for a branch not checked out (a parked unit's ref): a commit has no unmerged path, so only its markers count.
+export const nothingToMendAt = (root, ref) => nothingToMend({ markedFiles: (gitOr(root, ["grep", "-l", "-E", "^(<<<<<<< |>>>>>>> )", ref]) ?? "").split("\n").filter(Boolean), unmerged: [] });
+
+// Whether a task's title is a conflict Mend's.
+export const isConflictMendTitle = (title) => CONFLICT_MEND_TITLE.test(String(title ?? ""));
+
+// A code run that only intake and G:type judged (intake done and nothing after it, no stage running) goes on along the
+// Mend's pinned route: its type is set, a G:type question is taken away (pb answers it) and a G:type record goes. Null when
+// the run is past that, or on that route already. A run opened before pb pinned Mend types waits at G:type this way.
+export function pinnedRoute(ledger, type) {
+  const done = (ledger?.stages ?? []).filter(({ status }) => status === "done" || status === "skipped").map(({ name }) => name);
+  const judgedOnly = done.every((name) => name === "intake") && ledger?.stage?.status !== "active";
+  if (type === null || ledger?.taskType === type || !judgedOnly) return null;
+  const { "G:type": _answered, ...gates } = ledger.gates ?? {};
+  return { ...ledger, taskType: type, gates, needsHuman: ledger.needsHuman?.gate === "G:type" ? null : (ledger.needsHuman ?? null) };
+}
+
+// The pinned route a code run takes now (pinnedRoute), or null: its task is the Mend of `merge`, the merge pending now,
+// and only intake and G:type judged it. A type the task states (stated, from stated-type.mjs: the human's answer stands)
+// and a run sent back on keep theirs.
+export function mendRouteFor({ ledger, merge, isTestFile, stated = null, nothingLeft = false }) {
+  if (ledger?.kind !== "code" || (ledger.sentBack ?? []).length > 0 || stated !== null) return null;
+  const type = mendTaskType({ title: String(ledger.task ?? "").split("\n\n")[0], merge, isTestFile, nothingLeft });
+  return type !== null && pinnedRoute(ledger, type) !== null ? type : null;
+}
+
+// The merges still marked that are open on their own: an older one whose marked files a newer one marked again was
+// replaced by it (the newer merge's Mend resolves them), as conflictMendAction names the newest.
+export const openOnTheirOwn = (merges) => merges.filter((merge, i) => !merges.slice(i + 1).some((later) => merge.files.every((file) => later.files.includes(file))));
+
+const SUITE_MEND_TITLE = /^Mend (\d+) in (.+): the full suite fails at HEAD ([0-9a-f]{7,40})$/;
+
+// The same for the task that makes a red full suite pass: one naming another HEAD is written for the HEAD the suite fails
+// at now ({ head, failing }), with that suite's failures; null when it names this HEAD or is no suite Mend.
+export function freshSuiteMendTask(title, failed) {
+  const found = SUITE_MEND_TITLE.exec(String(title ?? ""));
+  if (found === null || found[3] === short(failed.head)) return null;
+  return mendTask(found[2], Number(found[1]), failed);
+}
+
+// The red-suite Mend tasks the unit has done, one after another (tasks: { title, checked }).
+export const suiteMendsDone = (tasks) => (tasks ?? []).filter(({ title, checked }) => checked && SUITE_MEND_TITLE.test(String(title ?? ""))).length;
+
+// Whether the full suite still fails at HEAD after the unit's cap of red-suite Mend tasks: then no Mend is added, and the
+// unit is the human's decision.
+export function suiteMendsSpent(root, unit, runSuite) {
+  const head = gitOr(root, ["rev-parse", "HEAD"]);
+  if (head === null || failedSuiteNeedingTask(unit, runSuite, head) === null) return false;
+  return !suiteMendMayOpen(suiteMendsDone(tasksForConflicts(root, unit)));
+}
+
 // The merge whose conflicts need a task now: the first still marked with no open task for it and fewer than
 // CONFLICT_TASKS tasks tried, or null. `titles` are the unit's task titles; `ticked` says whether one is done.
 export const conflictNeedingTask = (root, unit, tasks) => mergeNeedingTask(conflictsLeft(root, unit), tasks);
@@ -166,14 +294,14 @@ export function mergeNeedingTask(merges, tasks) {
   for (const merge of merges) {
     const mine = tasks.filter(({ title }) => title.endsWith(conflictSuffix(merge)));
     if (mine.some(({ checked }) => !checked)) return null;
-    if (mine.length < CONFLICT_TASKS) return merge;
+    if (conflictTaskMayOpen(mine.length)) return merge;
   }
   return null;
 }
 
 // Conflicts still marked after CONFLICT_TASKS tasks tried them: the human's to resolve.
-export function conflictsPastTasks(root, unit, tasks) {
-  return conflictsLeft(root, unit).filter((merge) => tasks.filter(({ title, checked }) => checked && title.endsWith(conflictSuffix(merge))).length >= CONFLICT_TASKS);
+export function conflictsPastTasks(root, unit, tasks, { ref = null } = {}) {
+  return conflictsLeft(root, unit, { ref }).filter((merge) => !conflictTaskMayOpen(tasks.filter(({ title, checked }) => checked && title.endsWith(conflictSuffix(merge))).length));
 }
 
 // The tracked files that hold a conflict marker, whatever left it; [] when none does or git cannot tell.
@@ -205,8 +333,9 @@ export function conflictMendAction(root, unit, { inPublishRun = false } = {}) {
   if (route.do === PARK) return `${lead}, after ${CONFLICT_TASKS} tasks tried to resolve them, so the unit is not ready to publish and the human decides. Tell the human in plain words and end the turn; once the markers are gone, run ${pbCommand("status --action")} again.`;
   if (route.do === "plan-next") return `${lead}, so the unit is not ready to publish. Run ${planNext}: it adds a task to the unit that resolves them${inPublishRun ? ", ends this publish run" : ""} and names that task; open its run as it says.`;
   if (route.do === "unit-status") return `${lead}, so the unit is not ready to publish. Run ${pbCommand("unit status")}: it ends this publish run (pb's own: nothing was pushed) and names the task that resolves them; open its run as it says.`;
-  // The newest merge still marked: an older one whose files the newest marked again was resolved once already.
-  const merge = hold.merges.at(-1);
+  // The merge the unit's record names (conflictMendStep: the pending one), else the newest still marked: an older one whose
+  // files the newest marked again was resolved once already.
+  const merge = pendingMendMerge(root, unit) ?? hold.merges.at(-1);
   if (merge === undefined) return `${lead}, so the unit is not ready to publish. Open a code run for the task that resolves the conflict markers in ${files} with ${pbCommand("run open --kind code")}. ${MEND_CONTEXT}`;
   const task = conflictMendTask(unit.unit ?? unit.branch, mendCount(tasks.map(({ title }) => title)) + 1, merge).title;
   return `${lead}, so the unit is not ready to publish. Open a code run for the task that resolves them with ${pbCommand("run open --kind code")}: pb takes that task from the unit's record ("${task}"), so write no task.json for it. ${MEND_CONTEXT}`;
@@ -229,15 +358,19 @@ export function baseTakeInMoves(root) {
   // Conflicts still marked come first: no base is taken in on top of them (auto-route.mjs conflictsFirst).
   const found = conflictRouteOf(root, unit, true);
   if (found !== null) return found.route.do !== PARK;
-  return baseMoved(root, unit);
+  return baseToTakeIn(root, unit);
 }
+
+// A moved base publish takes in first: only one it must (publishTakeInOf), so a base that moves several times an hour
+// does not send the unit back for a merge, a suite and a Mend before every publish.
+const baseToTakeIn = (root, unit) => baseMoved(root, unit) && publishTakeInOf(root, unit).take;
 
 export function baseTakeInRoute(root) {
   const unit = openUnitOf(root);
   if (unit === null) return null;
   const conflicts = conflictMendAction(root, unit, { inPublishRun: true });
   if (conflicts !== null) return conflicts;
-  if (baseMoved(root, unit)) return `The unit's base ${unit.base} has moved on since the unit last took it in, so the unit is not ready to publish. Run ${pbCommand("unit status")}: it brings the base in when nothing stands in the way, runs the full suite and records it. Then run ${pbCommand("status --action")} again.`;
+  if (baseToTakeIn(root, unit)) return `The unit's base ${unit.base} has moved on since the unit last took it in, so the unit is not ready to publish. Run ${pbCommand("unit status")}: it brings the base in when nothing stands in the way, runs the full suite and records it. Then run ${pbCommand("status --action")} again.`;
   return null;
 }
 
@@ -264,7 +397,7 @@ export function baseFirstRoute(root, ledger) {
       return false;
     }
   };
-  if (!takesBaseFirst({ run: runForBase(ledger), baseMoved: () => baseMoved(root, unit), treeClean: clean })) return null;
+  if (!takesBaseFirst({ run: runForBase(ledger), baseMoved: () => baseTakeInDue(root, unit), treeClean: clean })) return null;
   return `The unit's base ${unit.base} has moved on since the unit last took it in, and this task has no commit of its own yet, so pb takes the base in before the next stage: the task then builds and runs its suites on the base as it is now. Run ${pbCommand("unit status")}: it brings the base in (any conflicts are left marked for a task that resolves them). Then run ${pbCommand("status --action")} again.`;
 }
 
@@ -278,7 +411,7 @@ function takenInRoute(root, ledger, unit) {
   const again = `run ${pbCommand("unit status")}: it commits the resolution if it is not committed yet (pb makes that commit itself, as the run's agents cannot commit), records it as this task's commit and the task's baseline again on the merged code, and only then looks at the base. Then run ${pbCommand("status --action")} again.`;
   if (mendsInRun({ run, marked })) return `The base merged into this task's branch left conflicts marked in ${marked.join(", ")}. Mend them inside this run before its next stage: resolve every marker, keeping both the task's change and what the base brought in, then ${again}`;
   if (marked.length > 0) return null;
-  const step = mendStep({ marked, resolvedUncommitted: mendResolvedUncommitted(root, unit), unrecorded: mendCommitsOf(root, ledger, unit) });
+  const step = mendStep({ marked, resolvedUncommitted: [...mendResolvedUncommitted(root, unit), ...mendOutputsUncommitted(root, unit)], unrecorded: mendCommitsOf(root, ledger, unit) });
   if (step === "commit") return `The base merge's conflicts are resolved and not committed yet. Before the next stage, ${again}`;
   if (step === "record") return `The base merge's conflicts are mended and committed, and the run has not recorded that commit yet. Before the next stage, ${again}`;
   if (!baselineBehindMerge(root, ledger, unit)) return null;
@@ -305,13 +438,26 @@ export function mendResolvedUncommitted(root, unit) {
   return files.filter((file) => changed.includes(file));
 }
 
+// The generated outputs (git-config.json "generated") changed in the tree while a conflict merge's mend is pending: pb's
+// mend commit takes them, so a rebuild after the resolution was committed is never left in the tree.
+export function mendOutputsUncommitted(root, unit) {
+  if (pendingMendMerge(root, unit) === null) return [];
+  const generators = declaredGenerators(root);
+  if (generators.length === 0) return [];
+  try {
+    return remainingFiles(root).filter(isGeneratedOf(generators));
+  } catch {
+    return [];
+  }
+}
+
 const holdsIn = (root) => (sha, of) => gitOr(root, ["merge-base", "--is-ancestor", sha, of]) !== null;
 
 // The newest conflict merge HEAD holds that no ended task covers yet: its mend is the unit's next step until a task ends
-// past it, marked or not. Null when there is none.
-export function pendingMendMerge(root, unit) {
+// past it, marked or not. Null when there is none. ref reads another commit for HEAD: a parked unit's branch.
+export function pendingMendMerge(root, unit, { ref = "HEAD" } = {}) {
   const holds = holdsIn(root);
-  const newest = (unit?.mergeConflicts ?? []).filter(({ sha }) => typeof sha === "string" && holds(sha, "HEAD")).at(-1);
+  const newest = (unit?.mergeConflicts ?? []).filter(({ sha }) => typeof sha === "string" && holds(sha, ref)).at(-1);
   const lastTaskHead = unit?.tasks?.at(-1)?.headSha;
   if (newest === undefined || (typeof lastTaskHead === "string" && holds(newest.sha, lastTaskHead))) return null;
   return newest;
@@ -356,8 +502,9 @@ export function unitEndRoute(root, ledger) {
   if (step?.next != null && planNext !== null) return `The unit's plan has a task left, "${step.next.title}", so the unit is not ready to publish. Run ${planNext}: it ends this publish run (a new one drafts the pull request once the unit is done) and names the task, then open its run as it says.`;
   const head = gitOr(root, ["rev-parse", "HEAD"]);
   const suite = head === null ? null : suiteAtHead(unit, ledger.tests?.full, head);
-  if (suite !== null && suite.passed !== true) {
+  if (suiteRed(suite)) {
     const failing = failingOf(suite);
+    if (planNext !== null && suiteMendsSpent(root, unit, ledger.tests?.full)) return `The full suite still fails at HEAD ${short(head)} after ${SUITE_MENDS} Mend tasks, pb's cap, so pb adds no further Mend: ${failingText(failing)}. Run ${pbCommand("unit park")}: it sets the unit aside with nothing pushed, and the human answers it from /pb-questions. Then run ${pbCommand("status --action")} and go on.`;
     if (planNext !== null) return `The full suite failed at HEAD ${short(head)}: ${failingText(failing)}. Run ${planNext}: it adds a task to the unit that makes the suite pass, ends this publish run and names that task; open its run as it says.`;
     if (onlyTimedOut(failing)) {
       return `The full suite at HEAD ${short(head)} did not finish: ${failingText(failing)}. A test that hangs on the code is the usual cause: find and mend it, then run ${pbCommand("test --full")}. Only if the suite passes when given longer, propose a higher limit with ${higherLimitCommand(failing[0])}, show the human the line it gives them to apply, and once they have, run ${pbCommand("test --full")}, then ${pbCommand("status --action")} again.`;

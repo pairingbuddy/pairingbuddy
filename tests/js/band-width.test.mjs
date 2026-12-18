@@ -99,7 +99,7 @@ test("at a very small width the band is still no wider than the columns", () => 
 
 test("with separators counted fitBand still returns segments whose joined width plus the commands hint fits the columns, at 167 and a narrow width", () => {
   // Its separator, the hint and a trailing space: the whole hint when wide, its shortest form (details alone) when narrow.
-  const FULL = " │ details: /pb · report: /pb-report · plan: /pb-plan ".length;
+  const FULL = " │ details: /pb · task: /pb-task · plan: /pb-plan · report: /pb-report ".length;
   const SHORTEST = " │ details: /pb ".length;
 
   for (const [columns, hint] of [[167, FULL], [60, SHORTEST], [40, SHORTEST]]) {

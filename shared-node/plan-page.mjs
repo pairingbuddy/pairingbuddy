@@ -1,8 +1,9 @@
 // The whole plan as a page: every tracer, unit and task, with the states the pane's PLAN block gives them, which shows only a
 // window of it. /pb-plan writes it under the reports folder and opens it. Pure; no I/O, no node: imports.
-import { firstUnticked, holdsBuilding, humanWords, planFocus, STATE_SEPARATOR, taskMark, unitWords } from "./plan-window.mjs";
+import { NEEDS_PERSON, planFocus, STATE_SEPARATOR } from "./plan-window.mjs";
+import { nothingRunningLine, planNow, ROW_MARKS, taskId } from "./plan-now.mjs";
 import { openQuestions, taskTitle } from "./questions.mjs";
-import { PAGE_CSS, pill, progressBar } from "./page-design.mjs";
+import { CONTROLS, CONTROLS_SCRIPT, PAGE_CSS, pill, progressBar } from "./page-design.mjs";
 import { plainName } from "./plain-names.mjs";
 
 const ESCAPES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
@@ -32,6 +33,8 @@ li.ticked{--state:var(--pass);color:var(--muted)}
 li.building{--state:var(--blue);background:color-mix(in srgb,var(--blue) 9%,transparent);font-weight:700}
 li.waiting{--state:var(--amber);background:color-mix(in srgb,var(--amber) 9%,transparent);color:var(--amber);font-weight:700}
 li.unticked{--state:var(--line)}
+h3.now{color:var(--blue)}
+h3.waits{color:var(--amber)}
 li>details>summary{cursor:pointer}
 .tablewrap{overflow-x:auto}
 .summary td{padding-top:8px;padding-bottom:8px}
@@ -43,11 +46,6 @@ li>details>summary{cursor:pointer}
 .commits ul{padding-left:16px}
 .problems{--state:var(--amber)}
 .problems li{color:var(--amber)}`;
-
-// Expand all and Collapse all: hidden in the markup, shown by the page's own script, so a page whose script does not run
-// shows no button that does nothing; its folds still open by hand.
-const CONTROLS = `<p class="controls" hidden><button type="button" data-open="true">Expand all</button> <button type="button" data-open="false">Collapse all</button></p>`;
-const CONTROLS_SCRIPT = `<script>(() => { const c = document.querySelector(".controls"); c.removeAttribute("hidden"); c.addEventListener("click", (e) => { const open = e.target.dataset && e.target.dataset.open; if (open) document.querySelectorAll("details").forEach((d) => { d.open = open === "true"; }); }); })();</script>`;
 
 // Consecutive units of one tracer form a group, as the pane groups them; a unit under no tracer is its own group.
 function tracerGroups(units) {
@@ -149,13 +147,18 @@ function typeApart(body) {
   return { type, body: [...lines.slice(0, at), ...lines.slice(at + 1)].join("\n") };
 }
 
-function taskItem(task, { inProgress, reached, isFocus }) {
-  const human = inProgress ? "" : humanWords(task, reached);
-  const kind = task.checked ? "ticked" : inProgress ? "building" : human && !task.skipped ? "waiting" : "unticked";
-  const words = human ? `${STATE_SEPARATOR}${human}` : "";
+// A row's class by its state (planNow): done ticked, now building, waits for you and a [HUMAN] task ahead waiting, else
+// unticked.
+const TASK_KINDS = { done: "ticked", now: "building", waits: "waiting", queued: "unticked" };
+
+function taskItem(task, { isFocus, taskPage }) {
+  const kind = task.row === "queued" && task.words === NEEDS_PERSON ? "waiting" : TASK_KINDS[task.row];
+  const words = task.words ? `${STATE_SEPARATOR}${task.words}` : "";
   const { type, body } = typeApart(task.body);
   const typePill = type ? ` <span class="pill type">${escape(plainName(type) ?? type.replace(/_/g, " "))}</span>` : "";
-  const row = `${taskMark(task, inProgress)} ${escape(task.title)}${typePill}${words}`;
+  // The task being built links to its own page, where its scenarios and test cases are.
+  const tests = task.row === "now" && taskPage ? `${STATE_SEPARATOR}<a href="${escape(taskPage)}">its tests</a>` : "";
+  const row = `${ROW_MARKS[task.row]} ${escape(task.title)}${typePill}${words}${tests}`;
   const attrs = `class="${kind}"${isFocus ? ' id="now"' : ""}`;
   if (!body.trim()) return `<li ${attrs}>${row}</li>`;
   return `<li ${attrs}><details${isFocus ? " open" : ""}>\n<summary>${row}</summary>\n<div class="body">\n${bodyHtml(body)}\n</div>\n</details></li>`;
@@ -175,14 +178,16 @@ function questionsItems(open) {
   return [head, ...each, ...(rest > 0 ? [`<li class="facts">+${rest} more on /pb-questions</li>`] : [])];
 }
 
-function unitSection(unit, { state, open, building, publishing, focusTask, reached, subjects }) {
+// A unit's heading by its state (planNow): its mark, name and words, lit for the unit running now and the one waiting for you.
+const UNIT_CLASSES = { now: ' class="now"', waits: ' class="waits"' };
+
+function unitSection(unit, { index, open, focus, subjects, taskPage }) {
   const isOpen = Boolean(open && open.unit === unit.unit);
-  const words = unitWords(state, isOpen || holdsBuilding(unit, building), publishing);
   const facts = [...(unit.dependsOn ? [escape(`based on ${unit.dependsOn}`)] : []), ...(isOpen ? openFacts(open).map(escape) : []), ...(unit.pr ? [`PR ${prLink(unit.pr)}`] : [])];
-  const tasks = [...(isOpen ? questionsItems(open) : []), ...unit.tasks.map((task) => taskItem(task, { inProgress: !task.checked && task.title === building, reached, isFocus: task === focusTask }))];
+  const tasks = [...(isOpen ? questionsItems(open) : []), ...unit.tasks.map((task, t) => taskItem(task, { isFocus: focus?.unit === index && focus.task === t, taskPage }))];
   // A unit always starts open, so opening its tracer shows its tasks at once; the tracer and each task's body stay folded.
   return `<details open>
-<summary><h3>${escape(unit.unit)}${words ? escape(`${STATE_SEPARATOR}${words}`) : ""}</h3></summary>
+<summary><h3${UNIT_CLASSES[unit.row] ?? ""}>${ROW_MARKS[unit.row]} ${escape(unit.unit)}${unit.words ? escape(`${STATE_SEPARATOR}${unit.words}`) : ""}</h3></summary>
 <ul>
 ${[...facts.map((fact) => `<li class="facts">${fact}</li>`), ...(isOpen ? [commitsFold(open, subjects)].filter(Boolean) : []), ...tasks].join("\n")}
 </ul>
@@ -195,14 +200,16 @@ function tracerIntro(intro) {
   return lines.length ? `<div class="intro">\n${lines.map(([label, words]) => `<p>${inline(`**${label}:** ${words}`)}</p>`).join("\n")}\n</div>\n` : "";
 }
 
-// A tracer's state, as its card says it: done when every task is ticked, waiting when the plan stands on one of its [HUMAN]
-// tasks, building while it holds the task being built, else to do.
+// A tracer's state, as its card says it: done when every task is ticked, waiting when one of its units or tasks waits for
+// you, building while it holds the row running now, else to do.
 const TRACER_LOOKS = { done: "done", waiting: "needs you", running: "building", todo: "to do" };
 
-function tracerState(tasks, { building, reached }) {
+function tracerState(units) {
+  const tasks = units.flatMap((unit) => unit.tasks);
   if (tasks.length > 0 && tasks.every(({ checked }) => checked)) return "done";
-  if (tasks.some((task) => task.human && task === reached)) return "waiting";
-  if (tasks.some((task) => !task.checked && task.title === building)) return "running";
+  const rows = [...units, ...tasks].map(({ row }) => row);
+  if (rows.includes("waits")) return "waiting";
+  if (rows.includes("now")) return "running";
   return "todo";
 }
 
@@ -226,19 +233,26 @@ function summaryTable(rows) {
 // A plan can be reordered to the order it runs while its tracers keep their ids, so the page says how to read the order.
 const ORDER_NOTE = `<p class="order-note">Tracer bullets are listed in the order they run; their numbers are the ids they got when the plan was written.</p>`;
 
-export function renderPlanPage({ plan, states = [], open, building, publishing = false, path, subjects = {} } = {}) {
-  const units = plan?.units ?? [];
-  const at = planFocus(units, building);
+// openPr: the open unit's pull request; waiting: the names of the parked units that wait on the human. Every row's state is
+// planNow's, the pane's own rule; the page opens at the row running now, else, with nothing running, the next task, else
+// where the plan is, and its header says which.
+// cap: the cap on unfinished units as it stands; while it holds, the header says no new unit opens.
+// taskPage: the task page written beside this one (shared-node/task-page.mjs), which the task being built links to.
+export function renderPlanPage({ plan, states = [], open, openPr, building, publishing = false, path, subjects = {}, waiting = [], cap, taskPage } = {}) {
+  const drawn = planNow({ units: plan?.units ?? [], states, open, openPr, building, publishing, planPath: path, waiting, cap });
+  const units = drawn.units;
+  const idle = nothingRunningLine(drawn, 0);
+  const at = drawn.now?.task != null ? drawn.now : idle !== null && drawn.next ? drawn.next : planFocus(units, building);
   const focusTask = at ? units[at.unit].tasks[at.task] : undefined;
-  const reached = firstUnticked(units);
+  const where = drawn.now?.task != null ? `now: ${taskId(focusTask.title)}` : idle ?? "where the plan is";
   const all = units.flatMap(({ tasks }) => tasks);
   const done = all.filter(({ checked }) => checked).length;
   const summary = [];
   const groups = tracerGroups(units).map(({ tracer, units: grouped }) => {
-    const body = grouped.map(({ unit, index }) => unitSection(unit, { state: states[index], open, building, publishing, focusTask, reached, subjects })).join("\n");
+    const body = grouped.map(({ unit, index }) => unitSection(unit, { index, open: drawn.open, focus: at, subjects, taskPage })).join("\n");
     const holdsFocus = grouped.some(({ unit }) => unit.tasks.includes(focusTask));
     const tasks = grouped.flatMap(({ unit }) => unit.tasks);
-    const progress = { holdsFocus, done: tasks.filter(({ checked }) => checked).length, total: tasks.length, state: tracerState(tasks, { building, reached }), id: `tracer-${summary.length + 1}` };
+    const progress = { holdsFocus, done: tasks.filter(({ checked }) => checked).length, total: tasks.length, state: tracerState(grouped.map(({ unit }) => unit)), id: `tracer-${summary.length + 1}` };
     if (tracer) summary.push({ tracer, ...progress });
     return tracerSection(tracer, plan?.tracers?.find(({ name }) => name === tracer), body, progress);
   });
@@ -254,7 +268,7 @@ ${PLAN_CSS}
 <main>
 <header>
 <h1>PLAN</h1>
-<p>${escape(path ?? "")}${path ? STATE_SEPARATOR : ""}${done} of ${all.length} tasks done${focusTask ? `${STATE_SEPARATOR}<a href="#now">where the plan is</a>` : ""}</p>
+<p>${escape(path ?? "")}${path ? STATE_SEPARATOR : ""}${done} of ${all.length} tasks done${focusTask ? `${STATE_SEPARATOR}<a href="#now">${escape(where)}</a>` : idle ? `${STATE_SEPARATOR}${escape(idle)}` : ""}</p>
 ${progressBar(done, all.length, "tasks")}
 ${(plan?.tracers ?? []).length > 0 ? `${ORDER_NOTE}\n` : ""}${CONTROLS}
 </header>

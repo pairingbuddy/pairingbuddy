@@ -28,6 +28,9 @@ const PARKED = [
   { id: "005-t10", unit: "T10", kind: "decision", held: true, why: "pb named the same step 3 times", ledger: {} },
 ];
 
+// The units whose ask offers a choice to type as a line; the rest are answered in the human's own words.
+const WITH_LINES = ["001-t8a", "002-t8c", "003-t9a"];
+
 const parkedRun = (dir, id) => join(dir, ".pairingbuddy", "parked", id, ".pairingbuddy", "run");
 
 // The open unit T11b, building, and the parked units beside it.
@@ -108,7 +111,7 @@ function everyHumanLine() {
 test("every line pb prints for the human about a parked unit works when typed, and leaves the open unit alone", () => {
   const lines = everyHumanLine();
   const answered = new Set(lines.map((line) => wordsOf(line)[2]));
-  assert.deepEqual([...answered].sort(), PARKED.map(({ id }) => id).sort(), `not every parked unit has a line: ${lines.join("\n")}`);
+  assert.deepEqual([...answered].sort(), WITH_LINES, `not every parked unit with a choice has a line: ${lines.join("\n")}`);
 
   for (const line of lines) {
     const { repo } = fixture();
@@ -126,7 +129,11 @@ test("pb status --action, with every parked unit waiting on the human, names the
 
   const { action } = JSON.parse(pb(repo, "status", "--action", "--json").stdout);
 
-  for (const { id } of PARKED) assert.match(action, new RegExp(`human parked ${id} \\S+`), action);
+  for (const id of WITH_LINES) assert.match(action, new RegExp(`human parked ${id} \\S+`), action);
+  // A stop a rerun repeats, and a hold whose reruns are spent, have no line: go-on would replay them. The human answers
+  // them in their own words from /pb-questions, which the action names.
+  for (const id of ["004-t9b", "005-t10"]) assert.doesNotMatch(action, new RegExp(`human parked ${id} `), action);
+  assert.match(action, /\/pb-questions/);
   assert.doesNotMatch(action, /human approve/);
 });
 

@@ -10,6 +10,9 @@ export const DEFAULTS = {
   protected_branches: ["main", "master"],
   branch_template: "{type}/{slug}",
   config_globs: [],
+  // Finish before starting: at this many unfinished units (open + parked) no new plan unit opens; 0 turns the cap off
+  // (shared-node/unfinished-cap.mjs, whose UNFINISHED_UNITS_DEFAULT this matches).
+  unfinished_units: 3,
   commit: {
     red_commits: true,
     subject_template: "{type}: {subject}",

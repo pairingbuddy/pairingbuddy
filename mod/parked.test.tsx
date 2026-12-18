@@ -119,3 +119,64 @@ test('/pb-questions with only a parked unit waiting on a [HUMAN] task names it, 
 
   expect(result?.text).toMatch(/1 parked unit waits for you: Import \(its first task, "\[HUMAN\] Pick the format", is a human task\)/)
 })
+
+// Live, 2026-12-16: "the same tests still fail" named no test, and offered Go on, which replays the same failure on the same
+// pb. The ask names what failed, where, the output and what was tried, offers no Go on, and takes typed guidance.
+const SAME_FAILURE = {
+  reason: 'tests-red: x', code: 'tests-red', seq: 3, why: 'build test by test: the same tests still fail',
+  detail: 'The build was sent back because the full suite fails, and the build tried to mend them in its code and in its tests, and the same tests still fail: tests/js/worktree.test.mjs > opens a worktree per unit.',
+  output: "test tests/js/worktree.test.mjs exited 1. Its output:\n✖ opens a worktree per unit\n  AssertionError [ERR_ASSERTION]: 'main' !== 'feat/x'\n      at TestContext.<anonymous> (file:///repo/tests/js/worktree.test.mjs:42:10)",
+}
+
+test('/pb-questions asks about a stopped parked unit with its evidence, no Go on, and takes typed guidance', HEAVY, async ($, on) => {
+  const rig = setupReplay(on)
+  serve(rig, { [`${PARKED}/parked.json`]: { id: '001-export', unit: 'T11w Worktrees by default', kind: 'decision', branch: 'feat/worktrees-by-default' }, [`${PARKED}/.pairingbuddy/run/task/ledger.json`]: { ...SNAPSHOT_RUNNING, stop: SAME_FAILURE } })
+  const runs = recordRuns(on)
+  const seen = playDialogs(rig, ['The worktree must branch from the unit base, not main'])
+  await start($)
+
+  await $.command.run({ command: 'pb-questions', args: '' })
+
+  const [ask] = seen
+  expect(ask.options, 'nothing that replays the failure').toEqual(['Skip this one', 'Stop answering'])
+  expect(ask.question).toMatch(/What failed: tests\/js\/worktree\.test\.mjs > opens a worktree per unit/)
+  expect(ask.question).toMatch(/Where: tests\/js\/worktree\.test\.mjs:42/)
+  expect(ask.question).toMatch(/Output: .*AssertionError/)
+  expect(ask.question).toMatch(/Tried: .*in its code and in its tests/)
+  expect(ask.question).toMatch(/Type what should change \(recommended\): pb clears the stop/)
+  expect(runs.filter(argv => argv[0] === 'node').map(argv => argv.slice(2))).toEqual([['human', 'parked', '001-export', 'go-on', 'The worktree must branch from the unit base, not main']])
+})
+
+// Live, 2026-12-16: a unit set aside on a line only the human types asked "Go on", which answers nothing. The ask is that
+// line's own question, with its real answer wired to it.
+test('/pb-questions asks the real question behind a unit set aside on a line only the human types, and records its answer', HEAVY, async ($, on) => {
+  const rig = setupReplay(on)
+  serve(rig, {
+    [`${PARKED}/parked.json`]: { id: '001-export', unit: 'T9a One exploration', kind: 'decision', branch: 'feat/t9a', held: true, failure: 'pb handed the human a line only they type' },
+    [`${PARKED}/.pairingbuddy/run/task/ledger.json`]: SNAPSHOT_RUNNING,
+    [`${PARKED}/.pairingbuddy/run/human-wait.json`]: { verb: 'test', message: 'test-config.json changed since the run pinned it: type !pb human accept', lines: ['!pb human accept'], diff: '-  "timeout_seconds": 60\n+  "timeout_seconds": 600' },
+  })
+  const runs = recordRuns(on)
+  const seen = playDialogs(rig, ['Accept'])
+  await start($)
+
+  await $.command.run({ command: 'pb-questions', args: '' })
+
+  expect(seen[0]?.options).toEqual(['Accept', 'Skip this one', 'Stop answering'])
+  expect(seen[0]?.question).toMatch(/test-config\.json changed since the run pinned it/)
+  expect(seen[0]?.question).toMatch(/\+ {2}"timeout_seconds": 600/)
+  expect(runs.filter(argv => argv[0] === 'node').map(argv => argv.slice(2))).toEqual([['human', 'parked', '001-export', 'accept']])
+})
+
+// A parked wait and the unit's own questions: no menu between them, and the first dialog is the parked unit's question.
+test('/pb-questions goes from the parked units straight to the unit questions, with no menu between', HEAVY, async ($, on) => {
+  const rig = setupReplay(on)
+  serve(rig, { ...parkedFiles, '.pairingbuddy/run/unit.json': { unit: 'T1a Solo', tasks: [], questions: [{ gate: 'G:task-end', task: 'Task 1: t1', step: 'a reviewer', ambiguity: 'Doubt 1?' }] } })
+  recordRuns(on)
+  const seen = playDialogs(rig, ['Publish', 'Stop answering'])
+  await start($)
+
+  await $.command.run({ command: 'pb-questions', args: '' })
+
+  expect(seen.map(ask => ask.question.split('\n')[0])).toEqual(['2 need your answer.', 'Task 1: t1 · a reviewer:'])
+})

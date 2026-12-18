@@ -368,8 +368,10 @@ describe("report-content", () => {
   test("report-already-failing: the failures there before the task are listed once, by runner, with a runner that could not run named so", async () => {
     const input = await recordedReportInput("probe-2", { outcome: "done" });
     const run = (runner, exitCode, failures) => ({ runner, argv: [], exitCode, signal: null, timedOut: false, durationMs: 1, excerpt: "", excerptTruncated: false, ...(failures ? { failures } : {}) });
-    const baseline = { stage: "intake", attempt: 1, passed: false, red: false, runs: [run("backend", 1, ["FAIL a.test.ts > renders a pdf"]), run("frontend", 1), run("worker", 0)] };
-    const ledger = { ...input.ledger, tests: { ...input.ledger.tests, baseline } };
+    // What the task's full run excused against its baseline (baseline.mjs judgedRecord), as it records them.
+    const preexisting = [{ runner: "backend", failures: ["FAIL a.test.ts > renders a pdf"], broken: false }, { runner: "frontend", failures: [], broken: true }];
+    const full = { stage: "code-safety-net", attempt: 1, passed: true, red: false, runs: [run("backend", 1, ["FAIL a.test.ts > renders a pdf"]), run("frontend", 1), run("worker", 0)], preexisting };
+    const ledger = { ...input.ledger, tests: { ...input.ledger.tests, full } };
 
     const section = sectionOf(renderReport({ ...input, ledger }), "ALREADY FAILING");
 
@@ -568,11 +570,11 @@ describe("report-content", () => {
     assert.ok(!result.includes("passed straight away"), `a timeout is not a pass, got: ${result}`);
   });
 
-  test(`${EXTRA}: a RED that passed with a covered record reads as already covered`, async () => {
+  test(`${EXTRA}: a RED that passed with a covered record reads as already passed`, async () => {
     const covered = record({ passed: true, done: true, exitCodes: [0] });
     const result = await latestResult({ red: record({ passed: false, exitCodes: [0] }), covered });
 
-    assert.ok(result.includes("already covered"), `the RED try reads already covered, got: ${result}`);
+    assert.ok(result.includes("already passed"), `the RED try reads already passed, got: ${result}`);
     assert.ok(!result.includes("refused"), `a covered test is not refused, got: ${result}`);
   });
 
@@ -1055,7 +1057,7 @@ test("report-wears-the-shared-look-and-stays-self-contained", async () => {
 
 // buildReport merges the lens row of the ledger's taskType, the row the workflow ran.
 test("build-report-merges-by-ledger-task-type", async () => {
-  const [{ name: returned }, { name: notReturned }] = lensRow("code-safety-net", "config_change").lenses;
+  const [{ name: returned }, ...others] = lensRow("code-safety-net", "config_change").lenses;
   const attempt = 3;
   const artifactsDir = mkdtempSync(join(tmpdir(), "report-task-type-"));
   writeCleanLensReturn(artifactsDir, "code-safety-net", returned, attempt);
@@ -1068,7 +1070,7 @@ test("build-report-merges-by-ledger-task-type", async () => {
     rmSync(artifactsDir, { recursive: true, force: true });
   }
 
-  assert.deepEqual(report.uncovered, [notReturned], "the config_change row's other lens has no return, so it alone is uncovered");
+  assert.deepEqual(report.uncovered, others.map(({ name }) => name), "the config_change row's other lenses have no return, so they alone are uncovered");
 });
 
 // The pr-draft stage wires both of its lenses, so a lens with no return shows up as uncovered, the same as in the workflow.

@@ -15,6 +15,10 @@ export const MAX_OUTAGE_WAIT_MS = 30 * 60_000;
 // Runs in a row that ended with work left and nothing moved (no commit, no ledger write): past this, pb watch stops.
 export const MAX_STALLED_RUNS = 5;
 
+// The stalled count after a run: a run that moved the work (moved) starts it again, a plain end with nothing moved adds
+// one, and a run that ended on an API failure keeps it, so outages between stalled runs never reset the cap.
+export const nextStalledRuns = ({ stalledRuns = 0, failure = null, moved = false }) => (moved ? 0 : failure !== null && failure !== undefined ? stalledRuns : stalledRuns + 1);
+
 // The time a usage-limit message says the limit resets ("resets 3am", "will reset at 2:30 pm"), as an ISO string, the next
 // such time after now in local time; null when it names none.
 export function resetTimeIn(text, now) {

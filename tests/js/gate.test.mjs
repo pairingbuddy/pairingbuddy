@@ -9,6 +9,7 @@ import { readLedger, writeLedger } from "../../shared-node/ledger.mjs";
 import { BOOT, ROOT, assertAllowed, assertDenied, fixture, runGate } from "./gate-harness.mjs";
 import { BUNDLE, BUNDLE_PATH, CONFIG, EXPIRED, GOOD_ARGS, SAFETY_NET, activeStage, makeLedger, makeRepo, stageCall, stageNamed, unstartedStage, withPlugin, withRepo, workflowCall, workflowName } from "./workflow-fixture.mjs";
 import { graphFor, loadStages, pipelineAgents, START_LEASE_SECONDS, validateStages } from "../../shared-node/stages.mjs";
+import { INPUT_PARTS } from "../../shared-node/futile-rerun.mjs";
 
 const GATE = join(ROOT, "hooks", "gate.mjs");
 
@@ -65,8 +66,10 @@ function agentCall(cwd, subagentType) {
 
 // The stage the gate marked, with startedAt stamped at or after `since`.
 function assertMarkedActive(stage, name, attempt, since) {
-  const { startedAt, scriptHash, ...rest } = stage;
+  const { startedAt, scriptHash, inputs, ...rest } = stage;
   assert.deepEqual(rest, { name, status: "active", runId: null, attempt });
+  assert.deepEqual(Object.keys(inputs).sort(), [...INPUT_PARTS].sort(), "the start records what feeds the stage, for the futile-rerun rule");
+  assert.match(inputs.task, /^[0-9a-f]{64}$/, "the task text the stage started on");
   assert.match(scriptHash, /^[0-9a-f]{64}$/, "scriptHash is the sha256 of the bundle");
   assert.equal(new Date(Date.parse(startedAt)).toISOString(), startedAt, "startedAt is an ISO timestamp");
   assert.ok(Date.parse(startedAt) >= since && Date.parse(startedAt) <= Date.now(), `startedAt ${startedAt} is the time of this start`);
@@ -1342,6 +1345,12 @@ const PATH_TRICKS = [
   ["an absolute path with .. segments", (repo) => [repo.dir, `${makeSubdir(repo)}/../../.pairingbuddy/run/unit.json`], RUN_PATTERN],
   ["a .. through a directory that does not exist", ({ dir }) => [dir, `${dir}/nope/nada/../../.pairingbuddy/run/unit.json`], RUN_PATTERN],
   ["a new file in a new directory under the run dir", ({ dir }) => [dir, ".pairingbuddy/run/task/artifacts/new/thing.json"], RUN_PATTERN],
+  ["a .. out of the input folder", ({ dir }) => [dir, ".pairingbuddy/run/input/../unit.json"], RUN_PATTERN],
+  ["an input folder that is a symlink into the run's task", ({ dir }) => {
+    symlinkSync(join(dir, ".pairingbuddy", "run", "task"), join(dir, ".pairingbuddy", "run", "input"));
+    return [dir, ".pairingbuddy/run/input/ledger.json"];
+  }, RUN_PATTERN],
+  ["the input folder itself", ({ dir }) => [dir, ".pairingbuddy/run/input"], RUN_PATTERN],
   ["a relative path to a config file through ..", (repo) => [makeSubdir(repo), "../../.pairingbuddy/../.pairingbuddy/git-config.json"], GIT_CONFIG_PATTERN],
   ["a symlink to the ledger file", ({ dir, ledgerPath }) => {
     symlinkSync(ledgerPath, join(dir, "notes.json"));
@@ -1422,6 +1431,8 @@ for (const [toolName, call] of FILE_TOOLS) {
     ".pairingbuddy/runner/notes.json",
     "docs/run/notes.md",
     "docs/test-config.json",
+    // A value pb config propose (or another verb's file form) reads with --value-file: shared-node/file-forms.mjs INPUT_DIR.
+    ".pairingbuddy/run/input/generated.json",
   ]) {
     test(`${toolName} to ${path} is allowed during a run`, () =>
       withRepo({}, async (repo) => {

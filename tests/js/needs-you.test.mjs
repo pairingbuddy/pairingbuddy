@@ -143,7 +143,17 @@ describe("what waits for you", () => {
     const { need, settled, names } = forYou(live);
 
     assert.deepEqual([need, settled], [4, 13]);
-    assert.deepEqual(names, ["T11b Planning and design-ux views", "T12c1 Guardian and solo-progress", "Which port?", "Keep the old flag?"]);
+    assert.deepEqual(names, ["T11b Planning and design-ux views", "T12c1 Guardian and solo-progress", "Task 1 ×2"], "two questions about one task are one name, counted");
+  });
+
+  // Live, 2026-12-16: the names line read "pb unit rebase left merge 992a472 with…", the start of a question's text.
+  test("names a question by a short label of what it is about, never by the start of its text", () => {
+    const rebase = { gate: "session", task: "between tasks", step: "the session", ambiguity: "pb unit rebase left merge 992a472 with conflict markers in 29 files" };
+    const mend = { gate: "session", task: "Mend 2 in feat/worktrees-by-default: resolve the conflicts the merge left", step: "the session", ambiguity: "In #159 Mend 2, the test full-suite-passes runs the whole suite" };
+    const headed = { ...rebase, header: "Base merge" };
+
+    assert.deepEqual(forYou({ questions: [rebase, mend, headed], unitName: "feat/worktrees-by-default" }).names, ["feat/worktrees-by-default", "Mend 2 in feat/worktrees-by-default", "Base merge"], "between tasks: its unit; else its task's id; a header first of all");
+    assert.deepEqual(forYou({ questions: [rebase] }).names, ["a question between tasks"], "with no unit named, still no question text");
   });
 
   test("is nothing with no questions and no parked unit", () => {
@@ -170,6 +180,30 @@ describe("what waits for you", () => {
 
   test("has no row when nothing waits", () => {
     assert.equal(forYouHead({ need: 0, settled: 0 }), null);
+  });
+});
+
+// Finish before starting: at the cap on unfinished units, with every one of them waiting on the human, the build waits and
+// FOR YOU says why no new unit opens.
+describe("the cap on unfinished units", () => {
+  test("at the cap with every unfinished unit waiting, the FOR YOU head says no new unit opens until one finishes", () => {
+    assert.equal(forYouHead({ need: 3, settled: 0, capped: 3 }), "3 units wait for you; no new unit until one finishes · /pb-questions");
+    assert.equal(forYouHead({ need: 1, settled: 0, capped: 1 }), "1 unit waits for you; no new unit until one finishes · /pb-questions");
+    assert.equal(forYouHead({ need: 3, settled: 0 }), "3 need your answer · /pb-questions");
+  });
+
+  test("forYou marks the cap only when it holds and every unfinished unit waits on the human", () => {
+    const parked = [{ unit: "T8a" }, { unit: "T8b" }, { unit: "T9a" }];
+    assert.equal(forYou({ parked, unfinished: { count: 3, cap: 3 } }).capped, 3);
+    assert.equal(forYou({ parked, unfinished: { count: 4, cap: 3 } }).capped, undefined, "an unfinished unit that does not wait can still move");
+    assert.equal(forYou({ parked, unfinished: { count: 3, cap: 4 } }).capped, undefined, "below the cap a new unit can open");
+    assert.equal(forYou({ parked, unfinished: { count: 3, cap: 0 } }).capped, undefined, "a cap of 0 is off");
+    assert.equal(forYou({ parked }).capped, undefined);
+  });
+
+  test("the band's marker says the cap holds when there is room for it, else the shorter forms", () => {
+    assert.equal(forYouMarker(3, 80, 3), "◆ 3 wait for you; no new unit · /pb-questions");
+    assert.equal(forYouMarker(3, 20, 3), "◆ 3 need you");
   });
 });
 

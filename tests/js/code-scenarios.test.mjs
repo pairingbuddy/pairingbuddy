@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { blockOf, runScript } from "./harness.mjs";
+import { blockOf, runScript, keyInPrompt } from "./harness.mjs";
 import { withStageMaxAgents } from "./stage-cap-fixture.mjs";
 import { lensSlug } from "../../shared-node/keys.mjs";
 import { readLabel } from "../../shared-node/labels.mjs";
@@ -30,7 +30,6 @@ const RUNNER_KEY = "code-scenarios.runner.-.r2.a2";
 const ARGS = { attempt: 2, pluginRoot: PLUGIN_ROOT, task: { description: "fix the crash" } };
 
 const contractOf = (url) => JSON.parse(readFileSync(url, "utf8"));
-const unpinned = ({ properties: { pb_key: { enum: pinned, ...pbKey }, ...properties }, ...schema }) => ({ ...schema, properties: { pb_key: pbKey, ...properties } });
 
 // What the runner relays for `pb snapshot`: the corpus paths as the CLI prints them.
 const CORPUS = ["CLAUDE.md", "docs/guide.md"];
@@ -93,9 +92,9 @@ test("code-scenarios-labels-and-keys", async () => {
 test("code-scenarios-a-redo-attempt-carries-its-attempt-in-both-keys", async () => {
   const { calls } = await runStage({ ...ARGS, attempt: 3 });
 
-  assert.deepEqual(calls[0].opts.schema.properties.pb_key.enum, [`code-scenarios.${AGENT}.-.r1.a3`]);
-  assert.deepEqual(calls[1].opts.schema.properties.pb_key.enum, ["code-scenarios.runner.-.r1.a3"]);
-  assert.deepEqual(calls[3].opts.schema.properties.pb_key.enum, ["code-scenarios.runner.-.r2.a3"]);
+  assert.equal(keyInPrompt(calls[0].prompt), `code-scenarios.${AGENT}.-.r1.a3`);
+  assert.equal(keyInPrompt(calls[1].prompt), "code-scenarios.runner.-.r1.a3");
+  assert.equal(keyInPrompt(calls[3].prompt), "code-scenarios.runner.-.r2.a3");
 });
 
 for (const [name, index, contract, pinnedKey] of [
@@ -103,13 +102,13 @@ for (const [name, index, contract, pinnedKey] of [
   ["snapshot runner", 1, RUNNER_CONTRACT, SNAPSHOT_KEY],
   ["runner", 3, RUNNER_CONTRACT, RUNNER_KEY],
 ]) {
-  test(`code-scenarios-${name}-schema-is-the-contract-with-the-key-pinned`, async () => {
+  test(`code-scenarios-${name}-schema-is-the-contract-with-the-key-in-the-prompt`, async () => {
     const { calls } = await runStage();
 
     const { schema } = calls[index].opts;
-    assert.deepEqual(schema.properties.pb_key.enum, [pinnedKey]);
+    assert.equal(keyInPrompt(calls[index].prompt), pinnedKey);
     assert.equal(schema.additionalProperties, false, "extra fields are refused at runtime");
-    assert.deepEqual(unpinned(schema), contractOf(contract));
+    assert.deepEqual(schema, contractOf(contract));
   });
 }
 
@@ -264,8 +263,8 @@ function reportAfterStage(lensReturn, refuterReturn = () => ({ finding_id: `${le
     return value;
   };
   return runStage(ARGS, agent).then(({ calls }) => {
-    for (const { opts } of calls) {
-      const pbKey = opts.schema?.properties?.pb_key?.enum?.[0];
+    for (const { prompt, opts } of calls) {
+      const pbKey = keyInPrompt(prompt);
       if (pbKey === undefined || returned.get(opts) === null) continue;
       const payload = { session_id: "s", cwd: dir, hook_event_name: "PostToolUse", tool_name: "StructuredOutput", agent_type: opts.agentType, tool_input: { ...returned.get(opts), pb_key: pbKey }, tool_response: "ok" };
       spawnSync(process.execPath, [join(PLUGIN_DIR, "hooks", "tap.mjs")], { cwd: dir, input: JSON.stringify(payload), env: { ...process.env, CLAUDE_PLUGIN_ROOT: PLUGIN_DIR }, encoding: "utf8" });
@@ -390,7 +389,7 @@ test("code-scenarios passes artifact mode with the enumerator agent type and its
   const enumerated = ".pairingbuddy/run/task/artifacts/code-scenarios.enumerate-scenarios-and-test-cases.-.r1.a2.json";
   const fixed = ".pairingbuddy/run/task/artifacts/code-scenarios.fix.g1.r2.a2.json";
 
-  const { calls } = await runStage(ARGS, fixLoopAgent({ fix: (prompt) => ({ pb_key: keyOf(prompt), ambiguity: "", scenarios: [] }) }));
+  const { calls } = await runStage(ARGS, fixLoopAgent({ fix: (prompt) => ({ pb_key: keyOf(prompt), ambiguity: "", scenarios: ONE_CASE }) }));
 
   const enumeratorCalls = calls.filter(({ opts }) => opts.agentType === ENUMERATOR);
   assert.equal(enumeratorCalls.length, 2, "the enumerator runs once, then once more as the fix agent");
@@ -422,7 +421,7 @@ test("code-scenarios caps its fixes after exactly maxAttempts rollbacks when eve
   const MAX_ATTEMPTS = contractOf(LENSES_CONTRACT).maxAttempts;
   const agent = async (prompt, opts) => {
     if (opts.agentType === "pairingbuddy:course-checker") return { pb_key: keyOf(prompt), finding_id: JSON.parse(blockOf(prompt, "findings"))[0].id, verdict: "wrong-direction", mistake: "wrong", what_went_wrong: "off course" };
-    return fixLoopAgent({ fix: (fixPrompt) => ({ pb_key: keyOf(fixPrompt), ambiguity: "", scenarios: [] }) })(prompt, opts);
+    return fixLoopAgent({ fix: (fixPrompt) => ({ pb_key: keyOf(fixPrompt), ambiguity: "", scenarios: ONE_CASE }) })(prompt, opts);
   };
 
   const { calls, result } = await runStage(ARGS, agent);
@@ -439,7 +438,7 @@ test("code-scenarios caps its fixes after exactly maxAttempts rollbacks when eve
 // Test case: scenarios-first-course-check-opus-after-rollback
 test("code-scenarios-first-course-check-opus-after-rollback", async () => {
   const rolledBackSnapshot = { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, paths: CORPUS, rolledBack: 1 }) };
-  const base = fixLoopAgent({ fix: (prompt) => ({ pb_key: keyOf(prompt), ambiguity: "", scenarios: [] }) });
+  const base = fixLoopAgent({ fix: (prompt) => ({ pb_key: keyOf(prompt), ambiguity: "", scenarios: ONE_CASE }) });
   const agent = async (prompt, opts) => (opts.agentType === "pairingbuddy:runner" && prompt.includes(SNAPSHOT_KEY) ? rolledBackSnapshot : base(prompt, opts));
 
   const { calls } = await runStage(ARGS, agent);
@@ -578,4 +577,25 @@ test("code-scenarios asks the enumerator again, with pb's words, when an existin
   assert.equal(enumeratorCalls.length, 2, "the return that names a label is asked again once");
   assert.ok(blockOf(enumeratorCalls[1].prompt, "previous_refusal").includes(said), "the second try is told pb's words");
   assert.equal(result.pbKey, "code-scenarios.enumerate-scenarios-and-test-cases.-.r2.a2", "the stage goes on with the new return");
+});
+
+// Scenario: fixes-keep-finish-valid. Live, T12a (2026-12-17): a fix took a bug fix's family out, and the stage could not
+// finish. The fix of a bug fix's scenarios is told to keep it, and a fix that drops it is rolled back, never checked.
+test("code-scenarios tells a bug fix's scenarios fix to keep the family, and sets aside a fix that drops it", async () => {
+  const FAMILY = { family: [], family_none_reason: "searched every caller of the parser: none" };
+  const base = fixLoopAgent({ fix: (prompt) => ({ pb_key: keyOf(prompt), ambiguity: "", scenarios: ONE_CASE }) });
+  const agent = async (prompt, opts) => {
+    if (opts.agentType === "pairingbuddy:runner" && prompt.includes(" snapshot")) return bugFixSnapshot;
+    if (opts.agentType === `pairingbuddy:${AGENT}` && !prompt.includes("code-scenarios.fix.")) return { pb_key: keyOf(prompt), ambiguity: "", notes: "", scenarios: ONE_CASE, ...FAMILY };
+    return base(prompt, opts);
+  };
+
+  const { calls, result } = await runStage(ARGS, agent);
+
+  const fixes = calls.filter(({ opts, prompt }) => opts.agentType === `pairingbuddy:${AGENT}` && prompt.includes("code-scenarios.fix."));
+  assert.match(fixes[0].prompt, /Never drop family without family_none_reason/, "the fix is told to keep the family");
+  assert.equal(countOf(calls, "pairingbuddy:course-checker"), 0, "no fix that dropped the family is checked");
+  assert.ok(calls.some(({ opts, prompt }) => opts.agentType === "pairingbuddy:runner" && blockOf(prompt, "commands").includes(" rollback --artifact --from code-scenarios.fix.g1.")), "each such fix is set aside");
+  assert.match(blockOf(fixes[1].prompt, "what_went_wrong"), /family/, "the next try is told why");
+  assert.equal(result.stopReason ?? null, null, "the stage goes on to its finish");
 });

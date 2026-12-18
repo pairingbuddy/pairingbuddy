@@ -202,6 +202,21 @@ describe("the exit code recorded matches the process", IN_PARALLEL, () => {
 
     assert.equal(repo.ledger().tests.full.passed, true);
   });
+
+  // The family of the per-step suite (human, 2026-12-17): a full suite that passed on this very tree is not run again.
+  test("a passing full suite on the same tree stands for a second pb test --full, which runs nothing", () => {
+    const repo = makeRepo();
+    writeFileSync(join(repo.dir, ".gitignore"), `${CALLS}\n.pairingbuddy/\n`);
+    execFileSync("git", ["add", "-A"], { cwd: repo.dir });
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-qm", "seed"], { cwd: repo.dir });
+    recorded(repo, "--full");
+
+    const again = recorded(repo, "--full");
+
+    assert.equal(repo.calls().length, 1, "the runner ran once");
+    assert.equal(again.passed, true);
+    assert.deepEqual(repo.ledger().tests.full.reused, { from: "full", stage: STAGE, attempt: ATTEMPT });
+  });
 });
 
 // The slow tier (human, 2026-12-13): a task ends and a unit publishes on the full suite, so the runs those read
@@ -749,6 +764,44 @@ describe("failures that were there before the task", IN_PARALLEL, () => {
     assert.equal(result.passed, false);
     assert.equal(repo.ledger().tests.full.passed, false);
   });
+
+  // Live, 2026-12-17: Mend 5 of PR 159 ran on a baseline an older pb recorded with no such check, and its failing suite passed.
+  test("a baseline an older pb recorded, with no check for a green point before it, excuses nothing", () => {
+    const repo = makeRepo({ body: failing("renders a pdf") });
+    const { greenBefore, ...legacy } = baselineOf(repo);
+    assert.equal(greenBefore, null, "pb records that it checked");
+    writeLedger(repo.ledgerPath, { ...repo.ledger(), tests: { baseline: legacy } });
+
+    const result = recorded(repo, "--full");
+
+    assert.equal(result.passed, false);
+    assert.equal(repo.ledger().tests.full.passed, false);
+  });
+
+  test("a merge since the baseline: the same failure is the merge's or the task's, never excused", () => {
+    const repo = makeRepo({ body: failing("renders a pdf") });
+    const git = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...args], { cwd: repo.dir });
+    git("commit", "-q", "--allow-empty", "-m", "start");
+    baselineOf(repo);
+    git("checkout", "-q", "-b", "side");
+    git("commit", "-q", "--allow-empty", "-m", "base moved");
+    git("checkout", "-q", "-");
+    git("merge", "-q", "--no-ff", "-m", "take the base in", "side");
+
+    assert.equal(recorded(repo, "--full").passed, false);
+  });
+
+  // Live, 2026-12-17: a unit record with no tasks list (an older or a hand-written one) refused pb test --full with "the
+  // plan cannot be read": the suite needs no plan, only the conflicts the record lists, read where it has them.
+  for (const [what, text] of [["with no tasks list", JSON.stringify({ unit: "x", branch: "feat/my-slug" })], ["that is not JSON", "{ not json"]]) {
+    test(`a unit record ${what} never stops the suite from running`, () => {
+      const repo = makeRepo({ body: "process.exit(0);" });
+      writeFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), text);
+
+      assert.equal(recorded(repo, "--full").passed, true);
+      assert.equal(recorded(repo, "--baseline").passed, true);
+    });
+  }
 
   test("a runner that could not start at baseline is excused while it fails the same way, and named broken", () => {
     const repo = makeRepo({ body: `console.error("Startup Error: no config found");process.exit(1);` });

@@ -1,10 +1,10 @@
 // The questions page /pb-questions writes under the reports folder and opens: every question set aside for the human on the
-// open unit, in full, and those already answered. /pb-questions opens it on See them all first, to look before answering.
+// open unit, in full, and those already answered. "/pb-questions see all" opens it, to look before answering.
 // Pure; no I/O.
 import { escape, PAGE_CSS, pill } from "./page-design.mjs";
 import { likelySettledQuestions, openQuestions, taskTitle } from "./questions.mjs";
 
-const HOW = 'To answer: type /pb-questions in the Claude Code session and choose "Answer them now". You can stop at any question.';
+const HOW = "To answer: type /pb-questions in the Claude Code session; it goes straight to the first question. You can stop at any question.";
 
 // Each question a box in its state's colour: open ones amber (they wait for you), answered ones green and folded.
 const QUESTION_STYLE = `header{display:flex;flex-direction:column;gap:8px;padding-bottom:12px;border-bottom:1px solid var(--line)}
@@ -68,10 +68,16 @@ const acceptedItem = ({ task, finding, note }) => `<li class="question answered"
 const noteItem = ({ task, note }) => `<li class="question"><p>${escape(note)}</p><p class="facts">${escape(taskTitle(task))}</p></li>`;
 
 // A parked unit that waits on the human, as /pb-questions asks about it (shared-node/parked-view.mjs).
-const parkedItem = ({ unit, what, ask, options }) => `<li class="question">
+// The dialog bounds each part of a stop's evidence; the page shows it whole (shared-node/ask-evidence.mjs).
+const evidenceWhole = (evidence) => {
+  if (evidence === undefined) return "";
+  const list = (title, items) => (items?.length > 0 ? `<p class="facts">${escape(title)}</p>\n<ul>${items.map((item) => `<li>${escape(item)}</li>`).join("")}</ul>\n` : "");
+  return `${list("Every test that failed", evidence.failed)}${list("Where", evidence.where)}${evidence.diff ? `<pre>${escape(evidence.diff)}</pre>\n` : ""}`;
+};
+const parkedItem = ({ unit, what, ask, options, evidence }) => `<li class="question">
 <p><strong>${escape(unit)}: ${escape(what)}</strong></p>
-<p>${escape(ask)}</p>
-${options.length > 0 ? `<p class="facts">${escape(options.join(" · "))}</p>\n` : ""}</li>`;
+<p style="white-space:pre-wrap">${escape(ask)}</p>
+${evidenceWhole(evidence)}${options.length > 0 ? `<p class="facts">${escape(options.join(" · "))}</p>\n` : ""}</li>`;
 
 // unit: the open unit record (run/unit.json), or null when none is open. parked: the parked units that wait on the human,
 // listed first: pb went on past them.

@@ -19,8 +19,8 @@ test("schema-accepts-defaults-and-rejects-bad-types", () => {
   assert.match(config, new RegExp(`^\\s*- ${SCHEMA_NAME.replaceAll(".", "\\.")}\\s*$`, "m"), "schema is registered in agent-config.yaml schemas list");
   assert.deepEqual(violations(schema, DEFAULTS), [], "schema accepts the gitconf DEFAULTS");
   // branch_convention has no default: it is written only once the repo's convention is found or given. leak_denylist is
-  // the human's own list, written only by them.
-  const OPTIONAL = ["branch_convention", "leak_denylist"];
+  // the human's own list, written only by them, as is generated (the repo's generators, shared-node/generated-files.mjs).
+  const OPTIONAL = ["branch_convention", "leak_denylist", "generated"];
   assert.deepEqual(Object.keys(schema.properties).filter((key) => !OPTIONAL.includes(key)).sort(), Object.keys(DEFAULTS).sort(), "schema describes every top-level DEFAULTS field");
   const bad = violations(schema, { ...DEFAULTS, protected_branches: "main" });
   assert.equal(bad.length, 1, "schema rejects protected_branches given as a string");
@@ -71,6 +71,24 @@ for (const [value, got] of [[-1, "-1"], [1.5, "1.5"], ["2", "string"]]) {
     assert.ok(error.message.endsWith(`got ${got}`), `the refusal ends with "got ${got}": ${error.message}`);
   });
 }
+
+for (const [value, got] of [[-1, "-1"], [2.5, "2.5"], ["3", "string"]]) {
+  test(`unfinished-units-${JSON.stringify(value)}-is-refused`, (t) => {
+    const error = refusalFor(t, JSON.stringify({ unfinished_units: value }));
+
+    assert.ok(error instanceof GitConfigRefused, "the refusal is a GitConfigRefused");
+    assert.ok(error.message.endsWith(`got ${got}`), `the refusal ends with "got ${got}": ${error.message}`);
+  });
+}
+
+test("schema-unfinished-units-minimum-is-zero-and-default-matches-the-rule", async () => {
+  const schema = JSON.parse(read(`contracts/schemas/${SCHEMA_NAME}`));
+  const { UNFINISHED_UNITS_DEFAULT } = await import("../../shared-node/unfinished-cap.mjs");
+  const { DEFAULTS } = await import("../../shared-node/gitconf.mjs");
+
+  assert.equal(schema.properties.unfinished_units.minimum, 0, "the schema keeps unfinished_units non-negative");
+  assert.equal(DEFAULTS.unfinished_units, UNFINISHED_UNITS_DEFAULT, "git-config's default is the rule's");
+});
 
 test("schema-stack-depth-minimum-is-zero", () => {
   const schema = JSON.parse(read(`contracts/schemas/${SCHEMA_NAME}`));

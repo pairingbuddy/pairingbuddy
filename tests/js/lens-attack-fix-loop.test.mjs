@@ -18,6 +18,7 @@ const readJson = (path) => JSON.parse(readFileSync(join(REPO, path), "utf8"));
 const WRAPPER_STAGE = [
   "export const meta = { name: 'lens-fix-wrapper', description: 'test wrapper' };",
   "// pb-inline-module shared-node/step-recovery.mjs",
+  "// pb-inline-module shared-node/handoffs.mjs",
   "// pb-inline-module shared-node/keys.mjs",
   "// pb-inline-module shared-node/labels.mjs",
   "// pb-inline-module shared-node/lens-merge.mjs",
@@ -138,7 +139,7 @@ const scriptedAgents = ({ lenses = {}, verdicts = [], checkpoints = [], fixes = 
     else {
       const fix = fixes[fixCount++];
       if (fix === null) reply = null;
-      else if (opts.agentType === ENUMERATE) reply = { pb_key: keyOfPrompt(prompt), ambiguity: "", scenarios: [] };
+      else if (opts.agentType === ENUMERATE) reply = { pb_key: keyOfPrompt(prompt), ambiguity: "", scenarios: [{ scenario_id: "s1", description: "the case", test_cases: [{ test_case_id: "t1", description: "the test" }] }] };
       else reply = { pb_key: keyOfPrompt(prompt), ambiguity: "", commit_subject: "refactor: tidy", files_changed: ["a.mjs"], ...fix };
     }
     events.push(`end ${phase}:${item}`);
@@ -192,16 +193,13 @@ test("The fix agent gets the fix key, label, model sonnet, agent type from the c
 
   const [{ prompt, opts }] = fixCallsOf(calls);
   const key = fixKeyFor(config, "g1", 1);
-  const { pb_key: pinned, ...otherProps } = opts.schema.properties;
-  const { pb_key: _excludedPbKey, ...expectedOtherProps } = config.fix.schemaByAgentType[FIX_CODE].properties;
   assert.equal(opts.agentType, FIX_CODE, "agent type is the default when the lens has no entry");
   assert.equal(opts.model, "sonnet", "fix agent runs on sonnet");
   assert.equal(opts.label, buildLabel({ stage: config.stage, phase: null, role: "fix", item: "g1", round: fixAttemptRound(1) }), "label names the fix round");
-  assert.deepEqual(pinned.enum, [key], "pb_key is pinned to the fix key");
-  assert.deepEqual(otherProps, expectedOtherProps, "the rest of the schema is the agent type's schema");
+  assert.deepEqual(opts.schema, config.fix.schemaByAgentType[FIX_CODE], "the schema is the agent type's own, the same for every call");
   assert.ok(prompt.startsWith("Look at files with Read"), "prompt opens with the tool rule");
   assert.ok(prompt.slice(prompt.indexOf("\n\n") + 2).startsWith(config.fix.instruction), "then the fix instruction");
-  assert.ok(prompt.includes(`Return pb_key exactly as: ${key}`), "prompt carries the pinned key");
+  assert.ok(prompt.includes(`Return pb_key exactly as: ${key}`), "prompt carries the fix key");
   const group = dataBlock(prompt, "findings");
   assert.ok(prompt.includes(`<findings>\n${escaped(group)}\n</findings>`), "findings block is escaped JSON");
   assert.ok(!prompt.includes("<script>"), "the raw <script> from the finding claim is escaped out of the prompt");
@@ -336,6 +334,20 @@ test("A checkpoint refusal 'the fix's return was refused' rolls back and retries
   assert.equal(result.stopReason, null, "the loop goes on");
   assert.deepEqual(rollbackCallsOf(calls).map(({ prompt }) => commandsOf(prompt)[0]), [`node /plugin/cli/pb.mjs rollback --from ${fixKeyFor(config, "g1", 1)}`], "the refused fix is rolled back");
   assert.ok(fixCallsOf(calls)[1].prompt.includes("the commit subject (commit_subject) is empty"), "the retry is told what pb refused");
+});
+// Test case: new-behaviour-fix-goes-to-the-build
+test("A fix pb refused as new behaviour is set aside unjudged and not tried again: the build writes it as a new test case, and the loop counts it", async () => {
+  const config = baseConfig();
+  const refusal = "pb: the fix adds new behaviour with no failing test first: 20 new lines of code in a.mjs";
+  const { respond } = scriptedAgents({ lenses: { code: [finding("R1", "one")], tests: [finding("T1", "two")] }, checkpoints: [refusal, { ok: true, committed: false, handedToBuild: 1 }] });
+
+  const { calls, result } = await runFixLoop(config, respond);
+
+  assert.equal(result.stopReason, null, "the loop goes on");
+  assert.deepEqual(rollbackCallsOf(calls).map(({ prompt }) => commandsOf(prompt)[0]), [`node /plugin/cli/pb.mjs rollback --unjudged --from ${fixKeyFor(config, "g1", 1)}`], "the fix is set aside, unjudged");
+  assert.deepEqual(fixCallsOf(calls).map(({ prompt }) => itemOfPrompt(prompt)), ["g1", "g2"], "g1 is not tried again: the next group runs");
+  assert.equal(callsOf(calls, CHECKER).length, 0, "no checker judges behaviour the build writes");
+  assert.equal(result.handedToBuild, 2, "one from the refusal, one the second fix named in new_behaviour");
 });
 // Test case: cap-stops-loop-without-sixth-fix
 test("When the rollback relay says stopped true the loop ends capped, its findings left as is and no further fix agent is spawned; attempts count across groups", async () => {

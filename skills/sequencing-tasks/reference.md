@@ -16,13 +16,15 @@ Tasks within a tracer bullet must be ordered so each builds naturally on the pre
 
 ### Natural Progression
 
-The first task in a TB typically sets up the basic structure: interfaces, types, or the minimal scaffolding needed. Subsequent tasks add behavior one test case at a time, following RED-GREEN-REFACTOR.
+Tasks split a slice by behaviour along its path, never one task per layer. The first task makes the thinnest version of the slice run from its entry point, through every layer it needs, for the simplest case. Subsequent tasks add one behaviour along that path at a time, one test case at a time, following RED-GREEN-REFACTOR. A cross-cutting fix the path needs (a logging fix, a migration) is a task inside the slice, at the point the path needs it.
 
-**Example ordering for a "user registration" TB:**
-1. Create user model and basic validation (happy path)
-2. Add email format validation (error case)
-3. Add duplicate user detection (constraint)
-4. TB verification: registration flow works end-to-end
+**Example ordering for a "user registration" TB** (demo: "sign up on the registration page and log in"; entry point: the registration page):
+1. A new user signs up with a name and email and is stored (happy path, page to storage)
+2. Reject a malformed email, shown on the page (error case)
+3. Reject a duplicate user, shown on the page (constraint)
+4. TB verification: open the registration page, sign up, log in (runs the slice's entry point)
+
+**Wrong:** 1. user model, 2. registration API, 3. registration page. Nothing runs until the third task, and each task is a layer, not a behaviour.
 
 Each task produces a commit with passing tests. The codebase is always in a working state.
 
@@ -30,14 +32,9 @@ Each task produces a commit with passing tests. The codebase is always in a work
 
 If a task needs test utilities (factories, fixtures, helpers), create them as part of the first task that needs them, not as a separate "setup" task. Test infrastructure should emerge from need, not anticipation.
 
-### Interface Before Implementation
+### Outside In, One Behaviour at a Time
 
-When building across layers, start with the interface/contract and work inward:
-1. Define the API/interface the feature exposes
-2. Implement the business logic behind it
-3. Wire up persistence or external dependencies
-
-This mirrors how TDD works: define the expected behavior (test), then implement it.
+Each task starts from the slice's entry point and works inward only as far as its one behaviour needs: the test names the behaviour the human sees, then the code behind it is written through whatever layers it touches. This mirrors how TDD works: define the expected behavior (test), then implement it. A task never covers one layer for every behaviour.
 
 ## Rich Task Descriptions
 
@@ -91,7 +88,11 @@ The plan document uses markdown with checkboxes for progress tracking.
 
 **Goal:** What this TB delivers when complete.
 
-**Verification:** How to verify this TB works end-to-end.
+**Demo:** What the human can run, see or use at the end of this TB.
+
+**Entry point:** How it is run: the command, page, job or API call.
+
+**Verification:** How the human checks this TB works end-to-end, by running its entry point.
 
 ---
 
@@ -143,7 +144,7 @@ Each task should be completable in a single `/code` invocation — one TDD cycle
 A task with more than ~5-7 test cases is probably too large. Consider splitting:
 - Split by behavior dimension (happy path vs error handling)
 - Split by entity (if handling multiple related entities)
-- Split by layer (if the task spans too many layers)
+- Split by step along the slice's path (each step still runs from the entry point), never one task per layer
 
 ### When to Split
 
@@ -205,9 +206,9 @@ Every TB ends with a verification task. This is a first-class task, not an after
 
 ### What Verification Tasks Do
 
-- Confirm the TB's goal is achieved
-- May include e2e tests, integration tests, or manual verification
-- Run the full test suite to check for regressions
+- Confirm the TB's goal is achieved: it runs the slice's entry point on the real path (the command, page, job or API call) and checks the slice's demo
+- May include e2e tests, integration tests, or manual verification, as long as they run the real entry point
+- Run the full test suite to check for regressions; the suite alone never verifies a slice
 - Document what was verified and how
 
 ### Verification Task Format
@@ -215,9 +216,10 @@ Every TB ends with a verification task. This is a first-class task, not an after
 ```markdown
 - [ ] **Task N: TB1 Verification**
 
-  Verify the minimal end-to-end flow works.
+  Verify the minimal end-to-end flow works, from the slice's entry point.
 
   **What to verify:**
+  - Running [the entry point] shows [the demo]
   - Full test suite passes
   - [Specific E2E behavior 1]
   - [Specific E2E behavior 2]

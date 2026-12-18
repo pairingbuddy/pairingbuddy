@@ -58,10 +58,10 @@ test('what needs you leads the pane on its own row above GOAL, counting only wha
   expect(at, `a FOR YOU row: ${JSON.stringify(lines)}`).toBeGreaterThan(-1)
   expect(lines.findIndex(line => line.startsWith('GOAL')), 'above GOAL').toBeGreaterThan(at)
   expect(lines[at], 'two parked units and two open questions; the probably settled ones apart').toMatch(/^FOR YOU\s+4 need your answer · \/pb-questions$/)
-  expect(lines[at + 1].trim(), 'the names, parked units first, as many whole ones as fit, then a count').toBe('T11b Planning and design-ux views · +3 more')
+  expect(lines[at + 1].trim(), 'the names, parked units first, as many whole ones as fit, then a count').toBe('T11b Planning and design-ux views · +2 more')
   expect(lines[at + 2].trim()).toBe('13 probably settled, one click to close')
   const wide = await paneLines($, { bodyColumns: 130 })
-  expect(wide[wide.findIndex(line => line.startsWith('FOR YOU')) + 1].trim(), 'a wider pane names more, at most three').toBe('T11b Planning and design-ux views · T12c1 Guardian and solo-progress · Which port should the server use? · +1 more')
+  expect(wide[wide.findIndex(line => line.startsWith('FOR YOU')) + 1].trim(), 'a wider pane names more; the two questions, raised in one task, are named once by that task, counted').toBe('T11b Planning and design-ux views · T12c1 Guardian and solo-progress · Task 1 ×2')
 })
 
 test('STATUS keeps to the run: no questions and no parked units in it', HEAVY, async ($, on) => {

@@ -539,8 +539,11 @@ test("waiter-takes-the-lock-soon-after-it-is-released", async () => {
     writeLedger(path, baseLedger());
     const lock = `${path}.lock`;
     writeFileSync(lock, "live writer");
-    const releaser = spawn(process.execPath, ["-e", `setTimeout(() => require("node:fs").unlinkSync(process.argv[1]), 150)`, lock]);
+    // The clock starts once the releaser runs: starting a node process alone took over 300ms on a loaded machine.
+    const running = `${lock}.releaser-running`;
+    const releaser = spawn(process.execPath, ["-e", `const fs = require("node:fs"); fs.writeFileSync(process.argv[2], ""); setTimeout(() => fs.unlinkSync(process.argv[1]), 150)`, lock, running]);
     const exited = new Promise((resolve) => releaser.on("exit", resolve));
+    while (!existsSync(running)) await new Promise((resolve) => setTimeout(resolve, 5));
     const started = Date.now();
 
     const written = writeLedger(path, readLedger(path), { staleMs: 60_000, timeoutMs: 5000 });
