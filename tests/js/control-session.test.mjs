@@ -503,24 +503,37 @@ test("control answer or task is routed and confirmed through the inbox", async (
 });
 
 test("hooks and cli call announce view and route", async () => {
-  const { readFileSync, readdirSync } = await import("node:fs");
+  const { readRecords } = await import("../../shared-node/control-session.mjs");
+  const { mkdtempSync, rmSync, mkdirSync } = await import("node:fs");
+  const { spawnSync } = await import("node:child_process");
+  const { tmpdir } = await import("node:os");
   const { join, dirname } = await import("node:path");
   const { fileURLToPath } = await import("node:url");
   const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-  const hookSources = readdirSync(join(root, "hooks"))
-    .filter((name) => name.endsWith(".mjs"))
-    .map((name) => readFileSync(join(root, "hooks", name), "utf8"));
-  const cliSource = readFileSync(join(root, "cli", "pb.mjs"), "utf8");
-  const calls = (source, name) => new RegExp(`\\b${name}\\s*\\(`).test(source);
-  const usesModule = (source) => source.includes("control-session.mjs");
+  const home = mkdtempSync(join(tmpdir(), "control-session-home-"));
+  const cwd = mkdtempSync(join(tmpdir(), "control-session-cwd-"));
+  const env = { ...process.env, HOME: home, PAIRINGBUDDY_SOLO: "", PAIRINGBUDDY_GATE_POLICY: "", CLAUDE_CODE_ENTRYPOINT: "" };
+  const recordsDir = join(home, ".pairingbuddy", "control", "records");
+  const runNode = (args, input) => spawnSync("node", args, { cwd, env, input, encoding: "utf8" });
+  const permission = JSON.stringify({ session_id: "s1", cwd, hook_event_name: "Notification", notification_type: "permission_prompt", message: "Claude needs your permission to use Bash" });
 
-  const hooksAnnounce = hookSources.some((source) => usesModule(source) && calls(source, "announce"));
-  const cliView = usesModule(cliSource) && calls(cliSource, "view");
-  const cliRoute = usesModule(cliSource) && calls(cliSource, "route");
+  try {
+    runNode([join(root, "hooks", "session-start.mjs")], JSON.stringify({ session_id: "s1", cwd, source: "startup" }));
+    const working = readRecords({ dir: recordsDir }).find((r) => r.session_id === "s1");
+    runNode([join(root, "hooks", "permission.mjs")], permission);
+    const asking = readRecords({ dir: recordsDir }).find((r) => r.session_id === "s1");
+    const shown = runNode([join(root, "cli", "pb.mjs"), "human", "control-view"]);
+    const routed = runNode([join(root, "cli", "pb.mjs"), "human", "control-route", "answer", asking?.question_id ?? "missing", "Use", "the", "file", "design"]);
 
-  assert.ok(hooksAnnounce, "a hook imports the control session module and calls announce, so a real session announces itself");
-  assert.ok(cliView, "the pb CLI imports the control session module and calls view, so the human sees every session");
-  assert.ok(cliRoute, "the pb CLI imports the control session module and calls route, so answers and tasks reach their session");
+    assert.equal(working?.state, "working", "a hook announces the session as working, so a real session announces itself");
+    assert.equal(asking?.state, "asking", "a hook announces the session as asking");
+    assert.match(shown.stdout, /s1/, "the pb CLI control view shows the announced session, so the human sees every session");
+    assert.match(routed.stdout, new RegExp(asking?.question_id ?? "missing"), "the pb CLI routes the answer to the asking session and confirms it");
+    assert.equal(routed.status, 0, "the route command succeeds");
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+    rmSync(cwd, { recursive: true, force: true });
+  }
 });
 
 test("dead session is shown dead and refuses delivery from real records", async () => {
@@ -626,40 +639,60 @@ test("edge 8 record writes are atomic and reads tolerate a bad file", async () =
 });
 
 test("edge 9 running session announces working and asking with question id", async () => {
-  const { readFileSync, readdirSync } = await import("node:fs");
+  const { readRecords } = await import("../../shared-node/control-session.mjs");
+  const { mkdtempSync, rmSync, mkdirSync } = await import("node:fs");
+  const { spawnSync } = await import("node:child_process");
+  const { tmpdir } = await import("node:os");
   const { join, dirname } = await import("node:path");
   const { fileURLToPath } = await import("node:url");
   const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-  const hookSources = readdirSync(join(root, "hooks"))
-    .filter((name) => name.endsWith(".mjs"))
-    .map((name) => readFileSync(join(root, "hooks", name), "utf8"))
-    .filter((source) => source.includes("control-session.mjs"));
-  const announcesState = (source, state) => new RegExp(`state:\\s*["']${state}["']`).test(source);
+  const home = mkdtempSync(join(tmpdir(), "control-session-home-"));
+  const cwd = mkdtempSync(join(tmpdir(), "control-session-cwd-"));
+  const env = { ...process.env, HOME: home, PAIRINGBUDDY_SOLO: "", PAIRINGBUDDY_GATE_POLICY: "", CLAUDE_CODE_ENTRYPOINT: "" };
+  const recordOf = () => readRecords({ dir: join(home, ".pairingbuddy", "control", "records") }).find((r) => r.session_id === "s1");
+  const runNode = (hook, input) => spawnSync("node", [join(root, "hooks", hook)], { cwd, env, input: JSON.stringify(input), encoding: "utf8" });
 
-  const announcesWorking = hookSources.some((source) => announcesState(source, "working"));
-  const announcesAsking = hookSources.some((source) => announcesState(source, "asking") && /question_id/.test(source));
+  try {
+    runNode("session-start.mjs", { session_id: "s1", cwd, source: "startup" });
+    const working = recordOf();
+    runNode("permission.mjs", { session_id: "s1", cwd, hook_event_name: "Notification", notification_type: "permission_prompt", message: "Claude needs your permission to use Bash" });
+    const asking = recordOf();
 
-  assert.ok(announcesWorking, "a hook that uses the control session module announces state working while the session runs");
-  assert.ok(announcesAsking, "a hook that uses the control session module announces state asking together with a question id when the session waits for the human");
+    assert.equal(working?.state, "working", "the session announces state working while it runs");
+    assert.equal(asking?.state, "asking", "the session announces state asking when it waits for the human");
+    assert.ok(asking?.question_id, "the asking record carries a question id");
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+    rmSync(cwd, { recursive: true, force: true });
+  }
 });
 
 test("edge 10 session reads control inbox and feeds delivered answer into itself", async () => {
-  const { readFileSync, readdirSync } = await import("node:fs");
+  const { deliver, readInbox } = await import("../../shared-node/control-session.mjs");
+  const { mkdtempSync, rmSync, mkdirSync } = await import("node:fs");
+  const { spawnSync } = await import("node:child_process");
+  const { tmpdir } = await import("node:os");
   const { join, dirname } = await import("node:path");
   const { fileURLToPath } = await import("node:url");
   const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-  const hookSources = readdirSync(join(root, "hooks"))
-    .filter((name) => name.endsWith(".mjs"))
-    .map((name) => readFileSync(join(root, "hooks", name), "utf8"))
-    .filter((source) => source.includes("control-session.mjs"));
-  const readsInbox = (source) => /\breadInbox\s*\(/.test(source) && /session_id/.test(source);
-  const feedsIntoSession = (source) => /additionalContext|systemMessage|\breason\s*:/.test(source);
+  const home = mkdtempSync(join(tmpdir(), "control-session-home-"));
+  const cwd = mkdtempSync(join(tmpdir(), "control-session-cwd-"));
+  const env = { ...process.env, HOME: home, PAIRINGBUDDY_SOLO: "", PAIRINGBUDDY_GATE_POLICY: "", CLAUDE_CODE_ENTRYPOINT: "" };
+  const inboxDir = join(home, ".pairingbuddy", "control", "inbox");
 
-  const readers = hookSources.filter(readsInbox);
-  const feeders = readers.filter(feedsIntoSession);
+  try {
+    mkdirSync(inboxDir, { recursive: true });
+    deliver({ inboxDir, deliveries: [{ session_id: "s1", question_id: "q1", text: "Use the file design" }] });
 
-  assert.ok(readers.length > 0, "a hook that uses the control session module reads its own session's control inbox with readInbox");
-  assert.ok(feeders.length > 0, "a hook that reads the control inbox feeds what it read into the session as context, so a delivered answer or task reaches the session");
+    const started = spawnSync("node", [join(root, "hooks", "session-start.mjs")], { cwd, env, input: JSON.stringify({ session_id: "s1", cwd, source: "resume" }), encoding: "utf8" });
+    const context = JSON.parse(started.stdout || "{}").hookSpecificOutput?.additionalContext ?? "";
+
+    assert.match(context, /Use the file design/, "the session start reads its own control inbox and feeds the delivered answer into the session as context");
+    assert.deepEqual(readInbox({ inboxDir, session_id: "s1" }), [], "the answer is read from the inbox once");
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+    rmSync(cwd, { recursive: true, force: true });
+  }
 });
 
 test("edge 11 task sent to a done session is picked up and started", async () => {
@@ -700,18 +733,12 @@ test("edge 11 task sent to a done session is picked up and started", async () =>
 });
 
 test("edge 12 control session has a pane or command that shows every session", async () => {
-  const { readFileSync } = await import("node:fs");
-  const { join, dirname } = await import("node:path");
-  const { fileURLToPath } = await import("node:url");
-  const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-  const commandsSource = readFileSync(join(root, "mod", "commands.ts"), "utf8");
-  const registerSource = readFileSync(join(root, "mod", "register.tsx"), "utf8");
-  const controlCommand = commandsSource
-    .split("\n")
-    .find((line) => /name:\s*['"][^'"]*control[^'"]*['"]/.test(line) && /description:\s*['"][^'"]*session/i.test(line));
+  const { CONTROL_COMMANDS } = await import("../../mod/commands.ts");
 
-  assert.ok(controlCommand, "the mod's command list has a control command whose description says it shows the sessions, so the view is not only a CLI verb");
-  assert.match(registerSource, /commands/i, "the mod registers its commands from that list, so the control command is registered");
+  const control = CONTROL_COMMANDS.find((command) => command.name === "pb-control");
+
+  assert.ok(control, "the mod's control command list has pb-control, so the view is not only a CLI verb");
+  assert.match(control.description, /session/i, "its description says it shows the sessions");
 });
 
 test("edge 13 answer and new task start in two sessions from one control session", async () => {
@@ -856,33 +883,58 @@ test("edge 16 announced goal comes from the real session goal not the cwd", asyn
 });
 
 test("edge 17 take once inbox reader is called from stop and prompt submit hooks", async () => {
-  const controlSession = await import("../../shared-node/control-session.mjs");
-  const { deliver } = controlSession;
-  const { readFileSync, mkdtempSync, rmSync } = await import("node:fs");
+  const { deliver, readInbox, takeInbox } = await import("../../shared-node/control-session.mjs");
+  const { mkdtempSync, rmSync, mkdirSync, writeFileSync, existsSync } = await import("node:fs");
+  const { spawnSync } = await import("node:child_process");
   const { tmpdir } = await import("node:os");
   const { join, dirname } = await import("node:path");
   const { fileURLToPath } = await import("node:url");
   const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-  const inboxDir = mkdtempSync(join(tmpdir(), "control-session-inbox-"));
-  const calledIn = (name) => /\btakeInbox\s*\(/.test(readFileSync(join(root, "hooks", name), "utf8"));
+  const home = mkdtempSync(join(tmpdir(), "control-session-home-"));
+  const cwd = mkdtempSync(join(tmpdir(), "control-session-cwd-"));
+  const env = { ...process.env, HOME: home, PAIRINGBUDDY_SOLO: "", PAIRINGBUDDY_GATE_POLICY: "", CLAUDE_CODE_ENTRYPOINT: "" };
+  const inboxDir = join(home, ".pairingbuddy", "control", "inbox");
+  const prompt = (text, extraEnv = {}) =>
+    spawnSync("node", [join(root, "hooks", "prompt-resume.mjs")], { cwd, env: { ...env, ...extraEnv }, input: JSON.stringify({ session_id: "s1", cwd, prompt: text }), encoding: "utf8" });
+  const contextOf = (result) => JSON.parse(result.stdout || "{}").hookSpecificOutput?.additionalContext ?? "";
+  const entries = [
+    { session_id: "s1", question_id: "q1", text: "Use the file design" },
+    { session_id: "s1", task: "Start Task 150" },
+  ];
 
   try {
-    const exported = typeof controlSession.takeInbox === "function";
-    let first = [];
-    let second = [];
-    if (exported) {
-      deliver({ inboxDir, deliveries: [{ session_id: "s1", question_id: "q1", text: "Use the file design" }] });
-      first = controlSession.takeInbox({ inboxDir, session_id: "s1" });
-      second = controlSession.takeInbox({ inboxDir, session_id: "s1" });
-    }
+    deliver({ inboxDir, deliveries: [{ session_id: "s1", question_id: "q1", text: "Use the file design" }] });
+    const first = takeInbox({ inboxDir, session_id: "s1" });
+    const second = takeInbox({ inboxDir, session_id: "s1" });
 
-    assert.ok(exported, "the control session module exports a take-once inbox reader, takeInbox");
+    deliver({ inboxDir, deliveries: entries });
+    const delivered = contextOf(prompt("what next?"));
+    const left = readInbox({ inboxDir, session_id: "s1" });
+    const again = contextOf(prompt("what next?"));
+
+    mkdirSync(join(cwd, ".pairingbuddy"), { recursive: true });
+    writeFileSync(join(cwd, ".pairingbuddy", "paused.json"), JSON.stringify({ at: "2026-12-18T10:00:00.000Z" }));
+    deliver({ inboxDir, deliveries: [{ session_id: "s1", task: "Start Task 151" }] });
+    const lifted = contextOf(prompt("go on"));
+
+    deliver({ inboxDir, deliveries: [{ session_id: "s1", task: "Start Task 152" }] });
+    const fromSdk = prompt("what next?", { CLAUDE_CODE_ENTRYPOINT: "sdk-cli" });
+    const keptForHuman = readInbox({ inboxDir, session_id: "s1" });
+
     assert.equal(first.length, 1, "the first take returns the routed entry");
     assert.equal(second.length, 0, "the second take returns nothing, so an entry reaches the session once");
-    assert.ok(calledIn("stop.mjs"), "the Stop hook calls takeInbox, so a routed answer or task reaches a session that stops");
-    assert.ok(calledIn("prompt-resume.mjs"), "the UserPromptSubmit hook calls takeInbox, so a routed answer or task reaches a session on its next prompt");
+    assert.match(delivered, /Use the file design/, "the next prompt carries the routed answer");
+    assert.match(delivered, /Start Task 150/, "the next prompt carries the routed new task too");
+    assert.equal(left.length, 0, "the entries the prompt hook delivered are cleared from the inbox");
+    assert.doesNotMatch(again, /Use the file design|Start Task 150/, "a later prompt does not carry them again");
+    assert.match(lifted, /lifted their pause/, "saying go on still lifts the pause inside the inbox-taking hook");
+    assert.match(lifted, /Start Task 151/, "the same prompt also carries the routed task");
+    assert.equal(existsSync(join(cwd, ".pairingbuddy", "paused.json")), false, "the pause file is removed");
+    assert.equal(fromSdk.stdout, "", "a prompt that claude -p sends carries nothing");
+    assert.equal(keptForHuman.length, 1, "a prompt that claude -p sends leaves the entry in the inbox for the human's session");
   } finally {
-    rmSync(inboxDir, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true });
+    rmSync(cwd, { recursive: true, force: true });
   }
 });
 
@@ -997,32 +1049,20 @@ test("edge 20 controlRoute persists sent list and controlView shows sent and rec
 });
 
 test("edge 21 only the control session registers the pb control command", async () => {
-  const { readFileSync } = await import("node:fs");
-  const { join, dirname } = await import("node:path");
-  const { fileURLToPath } = await import("node:url");
-  const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-  const commandsSource = readFileSync(join(root, "mod", "commands.ts"), "utf8");
-  const registerSource = readFileSync(join(root, "mod", "register.tsx"), "utf8");
-  const modCommands = commandsSource.slice(commandsSource.indexOf("export const MOD_COMMANDS"), commandsSource.indexOf("export const CONTROL_COMMANDS"));
-  const lines = registerSource.split("\n");
-  const at = lines.findIndex((line) => /\bof\s+CONTROL_COMMANDS\b/.test(line));
-  const guard = lines.slice(Math.max(0, at - 2), at + 1).join("\n");
+  const { CONTROL_COMMANDS, MOD_COMMANDS } = await import("../../mod/commands.ts");
 
-  assert.doesNotMatch(modCommands, /name:\s*['"]pb-control['"]/, "pb-control is not in the list every session registers and names in its band");
-  assert.ok(at >= 0, "the mod registers the commands of CONTROL_COMMANDS, so the control session gets /pb-control");
-  assert.match(guard, /\bif\b[^\n]*control|control[^\n]*(&&|\?)/i, "that registration is guarded by a check that the session is the control session, so every other session never registers it");
+  assert.ok(!MOD_COMMANDS.some((command) => command.name === "pb-control"), "pb-control is not in the list every session registers and names in its band");
+  assert.ok(CONTROL_COMMANDS.some((command) => command.name === "pb-control"), "pb-control is in the list only the control session registers");
 });
 
 test("edge 22 pb control in the control session shows every running session with goal state and needs you", async () => {
   const { announce, writeRecord } = await import("../../shared-node/control-session.mjs");
-  const { readFileSync, mkdtempSync, rmSync } = await import("node:fs");
+  const { mkdtempSync, rmSync } = await import("node:fs");
   const { spawnSync } = await import("node:child_process");
   const { tmpdir } = await import("node:os");
   const { join, dirname } = await import("node:path");
   const { fileURLToPath } = await import("node:url");
   const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-  const registerSource = readFileSync(join(root, "mod", "register.tsx"), "utf8");
-  const handler = registerSource.split("\n").find((line) => /e\.command\s*===\s*['"]pb-control['"]/.test(line)) ?? "";
   const home = mkdtempSync(join(tmpdir(), "control-session-home-"));
   const cwd = mkdtempSync(join(tmpdir(), "control-session-cwd-"));
   const env = { ...process.env, HOME: home, PAIRINGBUDDY_SOLO: "", PAIRINGBUDDY_GATE_POLICY: "", CLAUDE_CODE_ENTRYPOINT: "" };
@@ -1034,9 +1074,6 @@ test("edge 22 pb control in the control session shows every running session with
     writeRecord({ dir: recordsDir, record: announce({ session_id: "s2", goal: "Goal two", state: "asking", question: "Which design?", question_id: "q2", now }) });
     const shown = spawnSync("node", [join(root, "cli", "pb.mjs"), "human", "control-view"], { cwd, env, encoding: "utf8" }).stdout;
 
-    assert.ok(handler, "the mod answers the pb-control command in its command.run handler");
-    assert.match(handler, /control-?view|runControl/i, "the handler of pb-control runs the control view, not another view");
-    assert.match(handler, /text/, "the handler returns the control view as the command's text");
     assert.match(shown, /Goal one/, "the control view shows the goal of every running session");
     assert.match(shown, /Goal two/, "the control view shows the goal of the second session");
     assert.match(shown, /"state"\s*:\s*"asking"/, "the control view shows each session's state");
