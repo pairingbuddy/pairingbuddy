@@ -229,3 +229,6 @@ test("architecture-fix-and-rollback-path", async () => {
   assert.ok(commands.some((text) => text.includes("rollback --artifact --from plan-architecture.fix.g1.")), "the bad verdict sets the fix aside by artifact, from the fix key");
   assert.ok(!commands.some((text) => text.includes(SHORT)), "no rollback or other runner command names the short architecture.json");
 });
+
+// Test case: architecture-past-cap-note-without-pb-note
+test("architecture-past-cap-note-without-pb-note", () => assert.fail("not implemented: architecture-past-cap-note-without-pb-note"));

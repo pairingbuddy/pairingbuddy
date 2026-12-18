@@ -995,3 +995,15 @@ test("A finding from a part of the tests lens is fixed by the tests fixer", asyn
   assert.equal(fix.opts.agentType, FIX_TESTS);
   assert.deepEqual(dataBlock(fix.prompt, "findings").map(({ id }) => id), ["tests-part2-1"]);
 });
+
+// Test case: fix-loop-capped-by-rollback-adds-set-aside-note
+test("fix-loop-capped-by-rollback-adds-set-aside-note", () => assert.fail("not implemented: fix-loop-capped-by-rollback-adds-set-aside-note"));
+
+// Test case: fix-loop-capped-by-partial-fix-adds-set-aside-note
+test("fix-loop-capped-by-partial-fix-adds-set-aside-note", () => assert.fail("not implemented: fix-loop-capped-by-partial-fix-adds-set-aside-note"));
+
+// Test case: fix-loop-below-cap-adds-no-set-aside-note
+test("fix-loop-below-cap-adds-no-set-aside-note", () => assert.fail("not implemented: fix-loop-below-cap-adds-no-set-aside-note"));
+
+// Test case: fix-loop-set-aside-note-once-per-stage
+test("fix-loop-set-aside-note-once-per-stage", () => assert.fail("not implemented: fix-loop-set-aside-note-once-per-stage"));
