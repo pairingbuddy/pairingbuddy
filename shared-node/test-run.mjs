@@ -287,6 +287,11 @@ function lintChangedOf({ lint_changed_commands: commands }) {
   return words;
 }
 
+// The id of the runner whose test file path is, the first that takes it, or null when none does.
+export function runnerIdOfTestFile(config, path) {
+  return Object.keys(config.runners).find((id) => runnerTakes(checkedRunner(config, id), config.runners[id].file_pattern, path)) ?? null;
+}
+
 // The runner whose tests a file is: the first that takes it.
 function runnerOfFile(runners, path) {
   return runners.find(({ runner, filePattern }) => runnerTakes(runner, filePattern, path))?.runner ?? null;

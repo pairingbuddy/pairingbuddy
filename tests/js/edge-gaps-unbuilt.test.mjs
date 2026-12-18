@@ -81,6 +81,9 @@ test("once the way on is spent, the stop sets the unit aside with the gap, where
   assert.match(stop.failing[0], /handed to the build 2 times/);
   assert.match(stop.failing[1], /never handed to the build/);
   assert.match(stop.tried, /sent back to the build once/);
+  assert.deepEqual(stop.items, ["the totals row", "the acceptance check `node accept.mjs` fails"], "what the pane's bounded summary counts and cuts");
+  assert.equal(stop.noun, "behaviour");
+  assert.ok(stop.options.some((option) => /pb human edge-test <gap id> '<test file>::<test name>'/.test(option) && /only you/.test(option)), "a behaviour that already has a test is settled by the human naming it");
   for (const option of stop.options) assert.doesNotMatch(option, /\bskip|\bcut\b|left as is/i);
   assert.deepEqual(askProblems({ evidence: { failed: stop.failing, tried: stop.tried }, choices: stop.options.map((does) => ({ label: "Answer", does })), ask: stop.detail }), []);
 

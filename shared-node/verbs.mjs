@@ -11,7 +11,7 @@ const CLI_PATH = fileURLToPath(new URL("../cli/pb.mjs", import.meta.url));
 export const VERB_CLASSES = {
   runner: ["test", "checkpoint", "stage finish", "stage stop", "stage back", "tdd state", "tdd carry", "tdd recheck", "tdd skip", "refactor state", "spike state", "spike write", "snapshot", "artifact check", "pr lint", "rollback"],
   main: ["unit open", "unit fix", "unit status", "unit rebase", "unit park", "unit switch", "run open", "run retask", "run end", "stage report", "stage fail", "stage release", "gate eval", "task end", "spike setup", "plan next", "plan new", "plan list", "plan slices", "question settle", "question add", "config propose", "checks", "final-check", "guidance record", "publish", "pr refresh", "status", "git doctor"],
-  human: ["human approve", "human watch", "human pause", "human resume", "human parked", "human abandon", "human approve-config", "human accept", "human adopt", "human answer", "human reopen", "human cut-test", "human config", "human leak", "human task", "human allow-folder", "human take-base"],
+  human: ["human approve", "human watch", "human pause", "human resume", "human parked", "human abandon", "human approve-config", "human accept", "human adopt", "human answer", "human reopen", "human cut-test", "human config", "human leak", "human task", "human allow-folder", "human take-base", "human edge-test"],
 };
 
 export { STAGE_STOP_REASONS, MISSING_ARTIFACT, COMMIT_PLAN_UNUSABLE, COMMIT_FAILED, NO_SELECTOR_TEMPLATE, HUMAN_STOPPED, ATTEMPT_CAP, PR_LABEL_MISSING, GATE_OFF, PB_CRASH, CHECK_FAILED, TESTS_NOT_BUILT, BLOCKED, CHECK_RED, STOP_CODES } from "./stop-codes.mjs";

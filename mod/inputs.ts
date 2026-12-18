@@ -12,7 +12,7 @@ import { boxesUnder, humanTasksLeft } from '../shared-node/plan-text.mjs'
 import { gitDirFrom, mainCheckoutFrom } from '../shared-node/plan-home.mjs'
 import { parsePlan } from '../shared-node/plan.mjs'
 import { openQuestions } from '../shared-node/questions.mjs'
-import { questionCounts } from '../shared-node/needs-you.mjs'
+import { questionCounts, withAnsweredStop } from '../shared-node/needs-you.mjs'
 import { byUnblocking, parkedWait } from '../shared-node/parked-view.mjs'
 import { capOf, unfinishedCount } from '../shared-node/unfinished-cap.mjs'
 
@@ -54,7 +54,9 @@ export type Ledger = {
   plan?: { path?: string; title?: string }
   // The pb verb that crashed (shared-node/crash.mjs); set by the mod, never by pb.
   crashed?: string
-  stop?: { code?: string; reason?: string; seq?: number; fix?: string; why?: string; detail?: string; options?: string[] }
+  stop?: { code?: string; reason?: string; seq?: number; fix?: string; why?: string; detail?: string; options?: string[]; items?: string[]; noun?: string; failing?: string[] }
+  // Set by the mod, never by pb: every question the stop raised has the human's answer (shared-node/needs-you.mjs).
+  stopAnswered?: boolean
   needsHuman?: { gate?: string | null; seq?: number; fix?: string; askedAt?: string; why?: string; detail?: string; options?: string[] }
   // When the run stopped working, which SPENT's clock stops at (glance's pausedAtOf); set by the mod, never by pb.
   pausedAt?: number
@@ -460,7 +462,9 @@ export async function pollInputs($: EngineInterface, spawns: Spawn[] = [], kept?
   // With no unit open, /pb-questions asks the plan's questions, so they are counted as the unit's would be.
   const planQuestions = unit === null ? openQuestions(await readJson($, PLAN_QUESTIONS)).kept : []
   const unfinished = await readUnfinished($, unit !== null, parkedEntries)
-  return { ledger: ledger ?? null, tests, testsComplete, now: now ?? null, unit: await withHumanLeft($, unit, unitFile), changed: changedOf(changedFile), plan, planPath: plan ? planPath : null, unfinished, ...(parked.length > 0 ? { parked } : {}), ...(planQuestions.length > 0 ? { planQuestions } : {}) }
+  // A stop whose every question the human answered reads as answered on every view (shared-node/needs-you.mjs stopStanding).
+  const questions = (unitFile as { questions?: unknown[] } | undefined)?.questions ?? []
+  return { ledger: (withAnsweredStop(ledger, questions) as Ledger) ?? null, tests, testsComplete, now: now ?? null, unit: await withHumanLeft($, unit, unitFile), changed: changedOf(changedFile), plan, planPath: plan ? planPath : null, unfinished, ...(parked.length > 0 ? { parked } : {}), ...(planQuestions.length > 0 ? { planQuestions } : {}) }
 }
 
 type PolledState = { parked?: ParkedWait[]; planQuestions?: unknown[]; unfinished?: Unfinished; plan?: PlanRead | null; planPath?: string | null; ledger: unknown; tests: string[]; testsComplete?: boolean; now: number | null; unit?: Unit | null; since?: string | null; changed?: string[] | null; codeRun?: CodeRun | null; prUrl?: string | null; task?: TaskFacts | null; earlierAgents?: number; earlier?: EarlierSpend | null } | null
