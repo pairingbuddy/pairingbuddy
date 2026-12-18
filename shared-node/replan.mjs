@@ -53,6 +53,8 @@ const taskKey = (block) => /\*\*Task (\d+)/.exec(block.lines[0])?.[1];
 
 // Merge a re-planned plan into the original: checked tasks come back from the original byte for byte.
 export function mergeReplan(planText, replannedText) {
+  const tasks = taskBlocks(planText);
+  if (tasks.length > 0 && tasks.every((b) => b.checked)) return { plan: String(planText), notes: [] };
   const originals = new Map(taskBlocks(planText).filter((b) => b.checked).map((b) => [taskKey(b), b]));
   const notes = [];
   let plan = String(replannedText);
