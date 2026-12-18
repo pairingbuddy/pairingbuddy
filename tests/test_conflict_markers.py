@@ -1,4 +1,4 @@
-"""No merge conflict marker is left in the tracked test sources."""
+"""No merge conflict marker is left in any file of the repository."""
 
 import subprocess
 from pathlib import Path
@@ -8,15 +8,16 @@ MARKER_PREFIXES = ("<" * 7, ">" * 7)
 SEPARATOR = "=" * 7
 
 
-def _tracked_test_sources():
+def _repo_files():
+    """Tracked files plus untracked ones that are not ignored (a merge may add unstaged files)."""
     listed = subprocess.run(
-        ["git", "ls-files", "tests"],
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,
         check=True,
-    ).stdout.splitlines()
-    return [name for name in listed if name.endswith((".py", ".mjs"))]
+    ).stdout.split("\0")
+    return [name for name in listed if name and (REPO_ROOT / name).is_file()]
 
 
 def _marker_lines(path):
@@ -28,10 +29,11 @@ def _marker_lines(path):
     return found
 
 
-def test_tracked_test_sources_have_no_conflict_markers():
-    sources = _tracked_test_sources()
+def test_repo_files_have_no_conflict_markers():
+    sources = _repo_files()
 
     offending = [hit for path in sources for hit in _marker_lines(path)]
 
     assert "tests/js_suite.py" in sources, "tests/js_suite.py is not scanned"
+    assert "workflows/design-ux.js" in sources, "workflows/design-ux.js is not scanned"
     assert offending == [], f"conflict markers left: {offending}"
