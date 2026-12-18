@@ -26,7 +26,7 @@ Create test files with placeholder tests from scenarios and test cases.
 
 The one input rule decides what you read and write:
 
-- With a `<paths>` block in the prompt: read only what the paths name, and return your Output as StructuredOutput. `scenarios` is the scenarios artifact, whose `scenarios` list has the shape below. `test_config` is the test config. `human_guidance` is the human guidance, which may be missing. `tests` and `coverage_report` are optional: `tests` holds the rows already made, so keep each row in `tests` exactly as it is, and `coverage_report` limits the work to its gaps. The prompt also gives `pb_key`, which you copy exactly into your return. Do not read the legacy files below.
+- With a `<paths>` block in the prompt: read only what the paths name, and return your Output as StructuredOutput. `scenarios` is the scenarios artifact, whose `scenarios` list has the shape below. `test_config` is the test config. `human_guidance` is the human guidance, which may be missing. `tests` and `coverage_report` are optional: `tests` holds the rows already made, so keep each row in `tests` exactly as it is, and `coverage_report` limits the work to its gaps. Write a new row and placeholder for every gap in it, its `test_case_id` and `scenario_id` the gap's id: a gap is never settled by deciding existing tests already check it, and pb refuses a test list that leaves one out. The prompt also gives `pb_key`, which you copy exactly into your return. Do not read the legacy files below.
 - With no `<paths>` block: use the legacy flat files below and write the legacy Output.
 
 Reads from `.pairingbuddy/scenarios.json`:

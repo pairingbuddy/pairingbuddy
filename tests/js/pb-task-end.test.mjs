@@ -1035,9 +1035,10 @@ describe("behaviour handed back to the build and never built", IN_PARALLEL, () =
 
   // Live, build unit T12d (Task 134): pb status listed edge-2's test as already passed, and pb task end refused the task as
   // tests-not-built on edge-2. Both read one rule now (edgeGapStates).
-  test("a gap whose new test passed at once is built for pb status and for the task's end alike", () => {
+  test("a gap whose new test passed at once, proven to fail without its code, is built for pb status and for the task's end alike", () => {
     const row = { test_id: "t1", test_case_id: GAP.id, scenario_id: GAP.id, runner_id: "fake", test_file: "tests/totals.test.mjs", test_function: "totals row sums the lines" };
-    const repo = makeRepo({ ledger: { ...BUILT_ROUTE, tests: { edgeGaps: [GAP], perTest: { t1: { covered: { stage: BUILD, attempt: 1, done: true, after: { test_id: "t0" } } } } } } });
+    const proof = { files: ["src/totals.mjs"], ref: "b".repeat(40), what: "before the task", mutation: "before", exitCode: 1, excerpt: "1 failed" };
+    const repo = makeRepo({ ledger: { ...BUILT_ROUTE, tests: { edgeGaps: [GAP], perTest: { t1: { covered: { stage: BUILD, attempt: 1, done: true, after: { test_id: "t0" }, proof } } } } } });
     writeFileSync(join(repo.taskDir, "artifacts", `${BUILD}.create-test-placeholders.-.r1.a1.json`), JSON.stringify({ pb_key: `${BUILD}.create-test-placeholders.-.r1.a1`, tests: [row] }));
 
     const status = pb(repo, "status", "--json");
