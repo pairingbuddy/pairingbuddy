@@ -69,6 +69,7 @@ const PLAIN_NAMES = {
   "pr-label-missing": "a PR label is not in the repo",
   "tests-red": "the tests were not green",
   "gate-off": "safety checks are off",
+  "pb-changed": "pb changed under this session",
   "pb-crash": "pb hit a bug of its own",
   "check-failed": "pb's own test check failed",
   "tests-not-built": "tests of the task could not be built",

@@ -23,6 +23,8 @@ import { loopHold } from "./auto-loop.mjs";
 import { parkedAnswerBlock, parkedEntries } from "./parked.mjs";
 import { stageDead, stageGhost } from "./stage-liveness.mjs";
 import { readPause } from "./pause.mjs";
+import { driftOver } from "./build-drift.mjs";
+import { readDriftMarker } from "./session-build.mjs";
 import { PB_REFUSALS, futileRerun } from "./futile-rerun.mjs";
 import { readStageInputs } from "./stage-inputs.mjs";
 import { answeredLine } from "./glance.mjs";
@@ -260,7 +262,8 @@ export const UNIT_WITH_NO_RUN = "A unit is open with no run, and no human answer
 // auto: the session has no human (the auto policy, or claude -p). Then every hold takes its automatic route
 // (shared-node/auto-route.mjs) and humanHolds is true only when nothing can go on; nothingCanGoOn says so.
 // The human's pause (pb human pause) lies over whatever the run would do next: shared-node/auto-route.mjs pausedOver.
-export const readRun = (pluginRoot, root, options = {}) => pausedOver(readRunAsIs(pluginRoot, root, options), readPause(root));
+// A session on another pb build than the CLI's lies over it the same way (shared-node/build-drift.mjs driftOver).
+export const readRun = (pluginRoot, root, options = {}) => driftOver(pausedOver(readRunAsIs(pluginRoot, root, options), readPause(root)), readDriftMarker(root));
 
 function readRunAsIs(pluginRoot, root, { auto = false } = {}) {
   const taskDir = join(root, ".pairingbuddy", "run", "task");

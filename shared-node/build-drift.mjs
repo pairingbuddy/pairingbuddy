@@ -1,0 +1,52 @@
+// A session that runs one pb build while the CLI it calls is another: the plugin checkout moved under a running session.
+// The session keeps the workflows, the mod and the hooks it loaded at its start, while every `node <plugin>/cli/pb.mjs`
+// reads the new CLI, so the CLI's rules and the stages calling it can disagree. pb tells it by the build each side runs
+// (shared-node/pb-build.mjs): the session's, recorded at SessionStart (shared-node/session-build.mjs), and the CLI's own.
+// On a drift no new stage starts (the gate refuses it), a stage already running finishes, and the run holds for the human
+// like a pause until the session restarts on the new build. Pure, no node: imports, so the mod can import it.
+import { HARD, routeOf } from "./auto-route.mjs";
+import { PB_CHANGED } from "./stop-codes.mjs";
+
+export const RESTART_FIX = "run /restart, then go on";
+
+const known = (build) => typeof build === "string" && build !== "";
+
+// A commit reads by its first 7 characters, a hash of pb's files (pb-build.mjs filesOf) by its prefix and 7 more, anything
+// else by at most 12 characters, so the line stays short whatever the build is named.
+export function shortBuild(build) {
+  if (!known(build)) return "?";
+  if (/^[0-9a-f]{40,64}$/.test(build)) return build.slice(0, 7);
+  if (build.startsWith("files-")) return build.slice(0, 13);
+  return build.length > 12 ? `${build.slice(0, 11)}…` : build;
+}
+
+// { from, to } when the CLI (running) is another build than the session loaded or the workflow was built from, else null.
+// A build pb cannot name on either side is not judged: a session started before pb recorded builds runs as before.
+export function buildDrift({ loaded = null, running = null, workflow = null } = {}) {
+  if (!known(running)) return null;
+  const from = [workflow, loaded].find((build) => known(build) && build !== running);
+  return from === undefined ? null : { from, to: running };
+}
+
+export const driftWhy = ({ from, to }) => `pb changed under this session (${shortBuild(from)} → ${shortBuild(to)})`;
+export const driftLine = (drift) => `${driftWhy(drift)}: ${RESTART_FIX}`;
+
+const isMarker = (marker) => marker !== null && typeof marker === "object" && known(marker.from) && known(marker.to);
+
+// The ledger as the views read it: a standing marker is a stop, ahead of any other, since nothing pb says holds until the
+// session restarts. Its seq is the marker's time, so the alert fires once for one move.
+export function withBuildDrift(ledger, marker) {
+  if (!ledger || !isMarker(marker)) return ledger;
+  const at = Date.parse(marker.at ?? "");
+  const why = driftWhy(marker);
+  return { ...ledger, ...(Number.isFinite(at) ? { pausedAt: at } : {}), stop: { code: PB_CHANGED, reason: `${PB_CHANGED}: ${why}`, why, seq: Number.isFinite(at) ? at : 0, fix: `fix: ${RESTART_FIX}` } };
+}
+
+// The run as a drift leaves it, as a pause does (auto-route.mjs pausedOver): a stage still running finishes; once nothing
+// runs, the run holds for the human and no next step is named. Nothing is undone, so a restart resumes where it held.
+export function driftOver(run, marker) {
+  if (!isMarker(marker)) return run;
+  if (run.running === true) return { ...run, pbChanged: true };
+  const waits = routeOf({ kind: PB_CHANGED }) === HARD;
+  return { ...run, pbChanged: true, humanHolds: waits, nothingCanGoOn: waits, action: `${driftLine(marker)}. The session runs an older pb than the one it calls, so no new stage starts. Nothing was lost or pushed: after the restart the run goes on where it held. Tell the human this in plain words, then end the turn.` };
+}
