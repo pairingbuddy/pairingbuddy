@@ -790,8 +790,37 @@ test("edge 14 session reads its own inbox and receives routed answers and tasks"
   }
 });
 
-test("edge 15 asking session announces question id and stop hook does not mark it done", () => {
-  assert.fail("not implemented: a session announces state asking with a question id when it stops to ask, and the Stop hook does not mark such a session as done");
+test("edge 15 asking session announces question id and stop hook does not mark it done", async () => {
+  const { readRecords } = await import("../../shared-node/control-session.mjs");
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { spawnSync } = await import("node:child_process");
+  const { tmpdir } = await import("node:os");
+  const { join, dirname } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+  const home = mkdtempSync(join(tmpdir(), "control-session-home-"));
+  const cwd = mkdtempSync(join(tmpdir(), "control-session-cwd-"));
+  const env = { ...process.env, HOME: home, PAIRINGBUDDY_SOLO: "", PAIRINGBUDDY_GATE_POLICY: "", CLAUDE_CODE_ENTRYPOINT: "" };
+  const runNode = (args, input) => spawnSync("node", args, { cwd, env, input, encoding: "utf8" });
+  const recordOf = () => readRecords({ dir: join(home, ".pairingbuddy", "control", "records") }).find((r) => r.session_id === "s1");
+
+  try {
+    runNode(
+      [join(root, "hooks", "permission.mjs")],
+      JSON.stringify({ session_id: "s1", cwd, hook_event_name: "Notification", notification_type: "permission_prompt", message: "Claude needs your permission to use Bash" }),
+    );
+    const asking = recordOf();
+    runNode([join(root, "hooks", "stop.mjs")], JSON.stringify({ session_id: "s1", cwd, background_tasks: [] }));
+    const afterStop = recordOf();
+
+    assert.equal(asking?.state, "asking", "the session announces asking while its permission prompt stands");
+    assert.ok(asking?.question_id, "the asking record carries a question id the control session can route an answer to");
+    assert.equal(afterStop?.state, "asking", "the Stop hook does not mark a session as done while its question is still open");
+    assert.equal(afterStop?.question_id, asking?.question_id, "the open question keeps its id after the turn stops");
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+    rmSync(cwd, { recursive: true, force: true });
+  }
 });
 
 test("edge 16 announced goal comes from the real session goal not the cwd", () => {
