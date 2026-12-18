@@ -25,7 +25,14 @@ test("docs-have-no-plans-reference", () => {
 });
 
 test("plans-scan-flags-planted-reference", () => {
-  assert.fail("not implemented: the scan returns a hit for text with a planted docs/plans/ reference and none for clean text");
+  const planted = "# Title\nSee [the plan](docs/plans/t12.md) for details.\nDone.";
+  const clean = "# Title\nNothing about plans here.\nDone.";
+
+  const plantedHits = scanPlansReferences("DOC.md", planted);
+  const cleanHits = scanPlansReferences("DOC.md", clean);
+
+  assert.deepEqual(plantedHits, ["DOC.md:2: See [the plan](docs/plans/t12.md) for details."]);
+  assert.deepEqual(cleanHits, []);
 });
 
 test("claude-md-agent-count-matches", () => {
