@@ -128,3 +128,17 @@ describe("a stage with no recorded run (the rule, with no repo)", () => {
     assert.match(problems(ledger(), {}), /artifact:apply-config-change[^]*checkpoint:config/);
   });
 });
+
+// A task that states its type (the human's answer at G:type, a plan's approved Type: line, or the line pb writes into a
+// task it makes itself) is classified already: intake runs no classifier, so its evidence is not asked for.
+describe("intake with a stated type (the rule, with no repo)", () => {
+  const intake = (task) => ({ taskType: null, task, stage: stage("intake"), checkpoints: [], tests: {} });
+
+  test("asks no classification when the human stated the type", () => {
+    assert.equal(problems(intake("Add a cache\n\nType: new_feature (your answer at G:type)"), {}), "");
+  });
+
+  test("still asks for one when the task states no type", () => {
+    assert.match(problems(intake("Add a cache"), {}), /artifact:classify-task/);
+  });
+});

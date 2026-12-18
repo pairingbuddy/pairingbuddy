@@ -28,7 +28,7 @@ export function holdLiterals(text) {
 }
 
 // A cap of the pattern compared anywhere but the pattern decides a retry or a loop on its own.
-const CAPS = ["AUTO_CLEARS", "AUTO_RETRIES", "LOOP_LIMIT", "STATUS_LOOP_LIMIT", "CYCLE_LIMIT", "CHAIN_CAP", "STAGE_SILENT_MS"];
+const CAPS = ["STAGE_TRIES", "PUBLISH_TRIES", "SUITE_MENDS", "SEND_BACKS", "MEND_ASKS", "PERMISSION_RETRIES", "FAILED_BLOCKS", "CONFLICT_TASKS", "AUTO_RETRIES", "LOOP_LIMIT", "STATUS_LOOP_LIMIT", "CYCLE_LIMIT", "CHAIN_CAP", "STAGE_SILENT_MS"];
 export const capComparisons = (text) => [...text.matchAll(new RegExp(`(?:[<>]=?\\s*(?:\\d+\\s*\\*\\s*)?(?:${CAPS.join("|")})\\b)|(?:\\b(?:${CAPS.join("|")})\\s*[<>]=?)`, "g"))].map((m) => m[0]);
 
 test("the scans find a hold and a cap comparison written outside the pattern", () => {
@@ -57,6 +57,7 @@ test("the Stop hook and the gate decide 'work can move' by the pattern's rule, n
 
 test("the run's hold is classified by the pattern's holdFrom, and routed by its autoDecide, in one place", () => {
   const users = (name) => sources().filter((file) => file !== PATTERN && new RegExp(`\\b${name}\\(`).test(read(file)));
-  assert.deepEqual(users("holdFrom"), ["shared-node/next-action.mjs"]);
+  // movable.mjs reads a parked unit's hold through the same pattern, so the chooser and the run agree on it.
+  assert.deepEqual(users("holdFrom"), ["shared-node/movable.mjs", "shared-node/next-action.mjs"]);
   assert.deepEqual(users("autoDecide"), ["shared-node/next-action.mjs"]);
 });

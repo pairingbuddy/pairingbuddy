@@ -52,7 +52,7 @@
           "files_form": {
             "type": "string",
             "enum": ["list", "file", "suite"],
-            "description": "How the runner takes several test files when pb runs the files a change reaches: list, all in one run; file, one run per file; suite, only its whole run (test_directory). Omitted, pb reads it from selector_template: a file and a name as two bare words take one file (several run whole), anything else takes a list"
+            "description": "How the runner takes several test files when pb runs the files a change reaches (a safety-net fix, a refactoring step): list, all in one run; file, one run per file; suite, only its whole run (test_directory), so a step runs it whole on its fast tier. Omitted, pb reads it from selector_template: a file and a name as two bare words take one file per run, anything else takes a list"
           },
           "timeout_seconds": {
             "type": "number",
@@ -68,7 +68,7 @@
             "type": "object",
             "propertyNames": { "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
             "additionalProperties": { "type": "string" },
-            "description": "Environment variables set only on the full suite (task end, publish, pb test --full, the baseline), never on the suite pb runs at each step's commit. A project uses it to keep its slowest tests out of the step suite, for example {\"PB_SLOW\": \"1\"}"
+            "description": "Environment variables set only on the full suite (task end, publish, pb test --full, the baseline), never on the tests pb runs at each step's commit. A project uses it to keep its slowest tests out of every step, for example {\"PB_SLOW\": \"1\"}"
           }
         },
         "additionalProperties": false
@@ -83,6 +83,32 @@
       "items": { "type": "string", "minLength": 1 },
       "minItems": 1,
       "description": "Lint and format checks that run with the full suite, each a command with no shell, after the tests. A check that fails fails the full suite. Check-only: a command that fixes files in place is no check. Omitted, the full run records that no lint was configured"
+    },
+    "acceptance_commands": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "minItems": 1,
+      "description": "The project's mechanical acceptance checks, each a command with no shell that exits 0 when the product is right, for example a script that renders a template and compares its text with the reference mock. pb runs them as the build's outer acceptance check: once at its start (the outer RED) and again at its end. One that fails at the end goes back to the build as a new test case, unless it failed at the start too and the task does not name it. The safety net's done-conditions lens sees the end's results"
+    },
+    "lint_changed_commands": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "minItems": 1,
+      "description": "Lint, format and type checks a step inside the build runs on the files it changed: pb adds those files to each command, for example [\"uv run ruff check\", \"uv run ruff format --check\"]. Check-only. Omitted, a step runs no lint, and lint_commands run with the full suite at the task's end"
+    },
+    "related_tests": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["source", "tests"],
+        "properties": {
+          "source": { "type": "string", "minLength": 1, "description": "A glob of source files" },
+          "tests": { "type": "array", "items": { "type": "string", "minLength": 1 }, "minItems": 1, "description": "Globs of the test files that test such a source. {stem} is the source's name without its extension, {dir} its folder below the source glob's fixed leading folders" }
+        },
+        "additionalProperties": false
+      },
+      "description": "Which test files a step inside the build runs for a changed source file, beyond those named for it (test_user.py, user_test.go, user.test.ts, UserTest.java for user.*). A step runs the test files the task touched and those its change reaches, never the whole suite; code it finds no test for is named in the step's record"
     }
   },
   "additionalProperties": false

@@ -10,6 +10,7 @@ import { join } from "node:path";
 
 import { remainingFiles } from "./checkpoint.mjs";
 import { OUTPUT_MAX_BUFFER } from "./output-buffer.mjs";
+import { unitGitCwd } from "./unit-git-cwd.mjs";
 
 // A deleted path has no blob: it is kept as this word.
 export const DELETED = "deleted";
@@ -31,7 +32,7 @@ export function dirtyOids(root) {
   const files = paths.filter((path) => isFile(root, path));
   const oids = {};
   if (files.length > 0) {
-    const result = spawnSync("git", ["hash-object", "--no-filters", "--stdin-paths"], { cwd: root, input: `${files.join("\n")}\n`, encoding: "utf8", maxBuffer: OUTPUT_MAX_BUFFER });
+    const result = spawnSync("git", ["hash-object", "--no-filters", "--stdin-paths"], { cwd: unitGitCwd(root), input: `${files.join("\n")}\n`, encoding: "utf8", maxBuffer: OUTPUT_MAX_BUFFER });
     if (result.status !== 0) throw new Error(`git hash-object failed: ${(result.stderr ?? "").trim()}`);
     result.stdout.trim().split("\n").forEach((oid, i) => { oids[files[i]] = oid; });
   }

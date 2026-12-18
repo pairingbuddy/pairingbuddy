@@ -12,7 +12,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { readLedger, updateLedger, writeLedger } from "../../shared-node/ledger.mjs";
-import { AUTO_CLEARS, LOOP_LIMIT } from "../../shared-node/auto-route.mjs";
+import { CYCLE_LIMIT, LOOP_LIMIT, STAGE_TRIES } from "../../shared-node/auto-route.mjs";
+import { LOOP_FILE, stateFingerprint } from "../../shared-node/auto-loop.mjs";
 import { sha256 } from "./tap-fixture.mjs";
 import { pbJson } from "./pb-json.mjs";
 
@@ -90,13 +91,27 @@ test("a stage stopped by pb's own process is cleared and run again under auto, n
   assert.equal(said.nothingCanGoOn, false);
 });
 
-test("after its cap of reruns the unit is set aside, and with nothing else to build the run waits on one queue", () => {
-  const repo = makeRepo({ stop: STEP_FAILED, stopsCleared: { "code-tdd": AUTO_CLEARS } });
+test("a stop on the stage's last try is set aside, never cleared for a rerun, and pb takes it up again later as its own failure", () => {
+  const repo = makeRepo({ stop: STEP_FAILED, stopsCleared: { "code-tdd": STAGE_TRIES - 1 } });
+
+  const said = status(repo);
+  assert.equal(said.nothingCanGoOn, false);
+  assert.match(said.action, /unit park/);
+  assert.doesNotMatch(said.action, /stage fail/);
+  assert.equal(pb(repo, "unit", "park").code, 0);
+
+  const after = status(repo);
+  assert.match(after.action, /tries it once more, with a note on what went wrong/, JSON.stringify(after));
+});
+
+test("the loop guard catches a cycle between states, which never repeats one state in a row", () => {
+  const repo = makeRepo({ stop: STEP_FAILED });
+  writeFileSync(join(repo.dir, ".pairingbuddy", "run", LOOP_FILE), JSON.stringify({ fingerprint: "another state", count: 0, statusCount: 0, history: Array(CYCLE_LIMIT).fill(stateFingerprint(repo.dir)), head: "", sinceHead: 0 }));
 
   const said = status(repo);
 
-  assert.equal(said.nothingCanGoOn, true);
-  assert.match(said.action, /\/pb-questions/);
+  assert.doesNotMatch(said.action, /stage fail/, "a cycle is no step to take again");
+  assert.match(said.action, /unit park|\/pb-questions/);
 });
 
 test("pb stage fail counts the stops it clears, per stage", () => {
@@ -148,7 +163,7 @@ test("AskUserQuestion is denied under auto while work can move, with pb's next s
 });
 
 test("AskUserQuestion is not denied for that when nothing can go on", () => {
-  const repo = makeRepo({ stop: STEP_FAILED, stopsCleared: { "code-tdd": AUTO_CLEARS } });
+  const repo = makeRepo({ stop: { reason: "human-stopped: the human stopped it", seq: 1, code: "human-stopped" } });
 
   const said = ask(repo);
 

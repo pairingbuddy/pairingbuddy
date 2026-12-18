@@ -177,26 +177,17 @@ for (const [label, agentType] of Object.entries(REJECTED_AGENT_TYPES)) {
   });
 }
 
+// A call's key rides in its prompt ("Return pb_key exactly as: <key>"), never in its schema: the schema becomes the
+// StructuredOutput tool, which sits at the head of the request, so a per-call value there gives every agent a cache miss.
+const LENS_PROMPT = "Return pb_key exactly as: code-review.lens.-.r1.a1";
+const PLAIN_KEY_SCHEMA = JSON.stringify({ type: "object", properties: { pb_key: { type: "string" } }, required: ["pb_key"] });
+
 test("lens-call-without-agent-type-rejected", async () => {
   const seen = [];
   const agent = async (prompt) => seen.push(prompt);
-  const schema = { type: "object", properties: { pb_key: { type: "string", enum: ["code-review.lens.-.r1.a1"] } } };
 
   await assert.rejects(
-    run(`await agent("p", { schema: ${JSON.stringify(schema)} });`, { agent }),
-    /lens.*agentType/i,
-  );
-
-  assert.deepEqual(seen, [], "the responder is never called");
-});
-
-test("lens-call-with-const-key-without-agent-type-rejected", async () => {
-  const seen = [];
-  const agent = async (prompt) => seen.push(prompt);
-  const schema = { type: "object", properties: { pb_key: { type: "string", const: "code-review.lens.-.r1.a1" } } };
-
-  await assert.rejects(
-    run(`await agent("p", { schema: ${JSON.stringify(schema)} });`, { agent }),
+    run(`await agent(${JSON.stringify(LENS_PROMPT)}, { schema: ${PLAIN_KEY_SCHEMA} });`, { agent }),
     /lens.*agentType/i,
   );
 
@@ -206,10 +197,9 @@ test("lens-call-with-const-key-without-agent-type-rejected", async () => {
 test("lens-call-with-wrong-agent-type-rejected", async () => {
   const seen = [];
   const agent = async (prompt) => seen.push(prompt);
-  const schema = { type: "object", properties: { pb_key: { type: "string", enum: ["code-review.lens.-.r1.a1"] } } };
 
   await assert.rejects(
-    run(`await agent("p", { agentType: "pairingbuddy:curate-guidance", schema: ${JSON.stringify(schema)} });`, { agent }),
+    run(`await agent(${JSON.stringify(LENS_PROMPT)}, { agentType: "pairingbuddy:curate-guidance", schema: ${PLAIN_KEY_SCHEMA} });`, { agent }),
     /lens.*agentType/i,
   );
 
@@ -219,36 +209,54 @@ test("lens-call-with-wrong-agent-type-rejected", async () => {
 test("lens-call-with-lens-agent-type-accepted", async () => {
   const seen = [];
   const agent = async (prompt) => (seen.push(prompt), {});
-  const schema = { type: "object", properties: { pb_key: { type: "string", enum: ["code-review.lens.-.r1.a1"] } } };
 
-  await run(`await agent("p", { agentType: "pairingbuddy:lens", schema: ${JSON.stringify(schema)} });`, { agent });
+  await run(`await agent(${JSON.stringify(LENS_PROMPT)}, { agentType: "pairingbuddy:lens", schema: ${PLAIN_KEY_SCHEMA} });`, { agent });
 
-  assert.deepEqual(seen, ["p"], "the lens call reaches the responder");
+  assert.deepEqual(seen, [LENS_PROMPT], "the lens call reaches the responder");
 });
 
 for (const role of ["refuter", "synthesizer"]) {
-  const keySchema = JSON.stringify({ type: "object", properties: { pb_key: { type: "string", enum: [`code-review.${role}.${role === "refuter" ? "f-1" : "-"}.r1.a1`] } } });
-  const callWith = (agentType) => `await agent("p", { ${agentType ? `agentType: "${agentType}", ` : ""}schema: ${keySchema} });`;
+  const prompt = JSON.stringify(`Return pb_key exactly as: code-review.${role}.${role === "refuter" ? "f-1" : "-"}.r1.a1`);
+  const callWith = (agentType) => `await agent(${prompt}, { ${agentType ? `agentType: "${agentType}", ` : ""}schema: ${PLAIN_KEY_SCHEMA} });`;
 
   test(`${role}-call-needs-its-own-agent-type`, async () => {
     const seen = [];
-    const agent = async (prompt) => (seen.push(prompt), {});
+    const agent = async (p) => (seen.push(p), {});
 
     await assert.rejects(run(callWith(undefined), { agent }), new RegExp(`${role}.*agentType`, "i"));
     await assert.rejects(run(callWith("pairingbuddy:curate-guidance"), { agent }), new RegExp(`${role}.*agentType`, "i"));
     assert.deepEqual(seen, [], "the responder is never called for a rejected call");
 
     await run(callWith(`pairingbuddy:${role}`), { agent });
-    assert.deepEqual(seen, ["p"], `the ${role} call with pairingbuddy:${role} reaches the responder`);
+    assert.equal(seen.length, 1, `the ${role} call with pairingbuddy:${role} reaches the responder`);
   });
 }
 
-test("non-key-pb-key-enum-on-non-lens-call-does-not-throw", async () => {
+test("non-key-return-line-on-non-lens-call-does-not-throw", async () => {
   const agent = async () => ({});
-  const schema = { type: "object", properties: { pb_key: { type: "string", enum: ["not a key"] } } };
 
-  await run(`await agent("p", { schema: ${JSON.stringify(schema)} });`, { agent });
+  await run(`await agent("Return pb_key exactly as: not a key", { schema: ${PLAIN_KEY_SCHEMA} });`, { agent });
 });
+
+// The prompt-cache rule, checked on every agent() call of every stage test: nothing in a schema may vary per call.
+for (const [name, pbKey] of [
+  ["enum", { type: "string", enum: ["code-review.lens.-.r1.a1"] }],
+  ["const", { type: "string", const: "code-review.lens.-.r1.a1" }],
+  ["description", { type: "string", description: "code-review.lens.-.r1.a1" }],
+]) {
+  test(`schema-holding-the-calls-key-by-${name}-rejected`, async () => {
+    const seen = [];
+    const agent = async (prompt) => (seen.push(prompt), {});
+    const schema = JSON.stringify({ type: "object", properties: { pb_key: pbKey } });
+
+    await assert.rejects(
+      run(`await agent(${JSON.stringify(LENS_PROMPT)}, { agentType: "pairingbuddy:lens", schema: ${schema} });`, { agent }),
+      /prompt cache/i,
+    );
+
+    assert.deepEqual(seen, [], "the responder is never called");
+  });
+}
 
 test("known-agent-type-recorded", async () => {
   const sut = await runScript(fixture("known_agent_types"), { args: {}, agent: respondOk });
@@ -676,10 +684,10 @@ test("built-script-runs-bare-without-args", async () => {
 test("harness-rejects-course-checker-without-agent-type", async () => {
   const seen = [];
   const agent = async (prompt) => (seen.push(prompt), {});
-  const schema = JSON.stringify({ type: "object", properties: { pb_key: { type: "string", enum: ["code-review.course-checker.g1.r2.a1"] } } });
-  const noAgentType = `await agent("p", { schema: ${schema} });`;
-  const wrongAgentType = `await agent("p", { agentType: "pairingbuddy:curate-guidance", schema: ${schema} });`;
-  const rightAgentType = `await agent("p", { agentType: "pairingbuddy:course-checker", schema: ${schema} });`;
+  const p = JSON.stringify("Return pb_key exactly as: code-review.course-checker.g1.r2.a1");
+  const noAgentType = `await agent(${p}, { schema: ${PLAIN_KEY_SCHEMA} });`;
+  const wrongAgentType = `await agent(${p}, { agentType: "pairingbuddy:curate-guidance", schema: ${PLAIN_KEY_SCHEMA} });`;
+  const rightAgentType = `await agent(${p}, { agentType: "pairingbuddy:course-checker", schema: ${PLAIN_KEY_SCHEMA} });`;
   const expectedMessage = /A course-checker call must name agentType "pairingbuddy:course-checker"/;
 
   await assert.rejects(run(noAgentType, { agent }), expectedMessage);
@@ -687,5 +695,5 @@ test("harness-rejects-course-checker-without-agent-type", async () => {
   assert.deepEqual(seen, [], "the responder is never called for a rejected call");
 
   await run(rightAgentType, { agent });
-  assert.deepEqual(seen, ["p"], "the course-checker call with pairingbuddy:course-checker reaches the responder");
+  assert.equal(seen.length, 1, "the course-checker call with pairingbuddy:course-checker reaches the responder");
 });

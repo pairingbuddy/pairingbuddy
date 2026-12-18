@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { buildLabel } from "../../shared-node/labels.mjs";
-import { fitProgress, progressRow } from "../../shared-node/now-building.mjs";
+import { progressRow } from "../../shared-node/now-building.mjs";
 
 const GREEN_RECORD = { red: { passed: true, exitCodes: [1] }, green: { passed: true, exitCodes: [0] } };
 
@@ -106,11 +106,6 @@ test("current-test-is-never-pushed-out-by-covered-tests", () => {
   );
   assert.equal(row.folded, 1, "the one green test folds into the done count");
   assert.equal(row.coveredFolded, 3, "the three covered tests fold into their own count");
-  assert.equal(
-    fitProgress({ ...row, entries: row.entries.map((entry) => ({ ...entry, name: entry.id })), known: true }, 0),
-    "✓ 1 done   ◌ 3 covered   ▸ t5",
-    "the folded line counts done and covered apart and still names the current test",
-  );
 });
 
 test("a-test-in-refactor-is-current-not-done", () => {

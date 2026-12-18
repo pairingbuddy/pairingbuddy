@@ -42,7 +42,7 @@ export function isLongVerb(name, args) {
 
 const jobsDirOf = (root) => join(root, ".pairingbuddy", "run", "jobs");
 
-function jobPaths(root, words, scope) {
+export function jobPaths(root, words, scope) {
   const id = createHash("sha256").update(JSON.stringify({ words, scope })).digest("hex").slice(0, 16);
   const base = join(jobsDirOf(root), id);
   return { id, dir: jobsDirOf(root), job: `${base}.json`, out: `${base}.out`, err: `${base}.err`, done: `${base}.done`, end: `${base}.end`, waiter: (pid) => `${base}.wait-${pid}` };
@@ -67,15 +67,24 @@ const readJson = (path) => {
   }
 };
 
-function waiterPids(paths) {
+// Callers collect side by side: the folder may be gone already, cleared by the one that collected last.
+export function waiterPids(paths) {
   const prefix = `${paths.id}.wait-`;
-  return readdirSync(paths.dir).filter((name) => name.startsWith(prefix)).map((name) => Number.parseInt(name.slice(prefix.length), 10)).filter(Number.isInteger);
+  let names;
+  try {
+    names = readdirSync(paths.dir);
+  } catch (e) {
+    if (e.code === "ENOENT") return [];
+    throw e;
+  }
+  return names.filter((name) => name.startsWith(prefix)).map((name) => Number.parseInt(name.slice(prefix.length), 10)).filter(Number.isInteger);
 }
 
-// The folder goes with its last job, so a run leaves no trace of the jobs it ran.
+// The folder goes with its last job, so a run leaves no trace of the jobs it ran. The output goes first and the record
+// last: a caller polling meanwhile sees a job with no output, which is being cleared (isDead), and then no job at all.
 function clear(paths) {
   for (const pid of waiterPids(paths)) rmSync(paths.waiter(pid), { force: true });
-  for (const path of [paths.done, paths.end, paths.out, paths.err, paths.job]) rmSync(path, { force: true });
+  for (const path of [paths.out, paths.err, paths.done, paths.end, paths.job]) rmSync(path, { force: true });
   try {
     rmdirSync(paths.dir);
   } catch {
@@ -119,23 +128,54 @@ function start({ cli, words, paths, head }) {
 // the tree there: pb unit status may merge the moved base in before its suite, so its cut-off caller comes back to a new HEAD.
 function collectable(paths, head) {
   const job = readJson(paths.job);
-  if (job === null || !existsSync(paths.done)) return false;
-  const fresh = Date.now() - statSync(paths.done).mtimeMs < UNCOLLECTED_MS;
-  const endedAt = existsSync(paths.end) ? readFileSync(paths.end, "utf8") : null;
+  const done = statOrNull(paths.done);
+  if (job === null || done === null) return false;
+  const fresh = Date.now() - done.mtimeMs < UNCOLLECTED_MS;
+  const endedAt = readOrNull(paths.end);
   return fresh && (job.head === null || job.head === undefined || job.head === head || endedAt === head);
 }
 
-// A job file whose process is gone with no result: a crash or a kill. It is cleared and the words run again.
-function isDead(paths) {
-  if (existsSync(paths.done)) return false;
-  const job = readJson(paths.job);
-  return job !== null && job.pid !== undefined && !isAlive(job.pid);
+// Callers share the folder, and one may clear it under another: a file gone mid-read is read as absent.
+function readOrNull(path) {
+  try {
+    return readFileSync(path, "utf8");
+  } catch (e) {
+    if (e.code === "ENOENT") return null;
+    throw e;
+  }
 }
 
-// The last live waiter to collect clears the job; one still waiting reads the same result after it.
-function collect(paths) {
-  const code = Number.parseInt(readFileSync(paths.done, "utf8"), 10);
-  const result = { code: Number.isInteger(code) ? code : 1, stdout: readFileSync(paths.out, "utf8"), stderr: readFileSync(paths.err, "utf8") };
+function statOrNull(path) {
+  try {
+    return statSync(path);
+  } catch (e) {
+    if (e.code === "ENOENT") return null;
+    throw e;
+  }
+}
+
+// A job file whose process is gone with no result: a crash or a kill. It is cleared and the words run again. A job with
+// no output is no crash: start() makes the output before the job runs, and only a clear under way has taken it. A claim
+// with no job process yet is dead once the caller that claimed it is gone without starting it.
+// The process is checked before the files: a job writes its result and then ends, so a job seen ended has its result
+// there already; checked the other way, a job that ended between the two checks read as a crash.
+function isDead(paths) {
+  const job = readJson(paths.job);
+  if (job === null) return false;
+  if (job.pid === undefined) {
+    // Read again once the claimer is seen gone: it may have started the job and named it just before it ended.
+    return job.claimer !== undefined && !isAlive(job.claimer) && readJson(paths.job)?.pid === undefined && !existsSync(paths.done);
+  }
+  return !isAlive(job.pid) && !existsSync(paths.done) && existsSync(paths.out);
+}
+
+// The last live waiter to collect clears the job; one still waiting reads the same result after it. Null when another
+// caller cleared the result while it was read.
+export function collect(paths) {
+  const [done, stdout, stderr] = [paths.done, paths.out, paths.err].map(readOrNull);
+  if (done === null || stdout === null || stderr === null) return null;
+  const code = Number.parseInt(done, 10);
+  const result = { code: Number.isInteger(code) ? code : 1, stdout, stderr };
   rmSync(paths.waiter(process.pid), { force: true });
   if (!waiterPids(paths).some(isAlive)) clear(paths);
   return result;
@@ -171,22 +211,34 @@ function stopJobOnSignal(paths) {
   };
 }
 
-// Runs `words` as a job, or attaches to the one already running, and returns { code, stdout, stderr } to print.
-export async function runAsJob({ cli, root, words, scope, head, waitMs = DEFAULT_WAIT_MS }) {
+// Starts the job unless one is there, and marks this caller as one of its waiters.
+function attach({ cli, words, paths, head }) {
+  // A clear may have taken the emptied folder.
+  mkdirSync(paths.dir, { recursive: true });
+  if (!existsSync(paths.job) && claim(paths, { words, head, startedAt: Date.now(), claimer: process.pid })) start({ cli, words, paths, head });
+  writeFileSync(paths.waiter(process.pid), "");
+}
+
+// Runs `words` as a job, or attaches to the one already running, and returns { code, stdout, stderr } to print. pause is
+// the wait between polls; a test passes its own to change the job's state at each poll instead of after a fixed time.
+export async function runAsJob({ cli, root, words, scope, head, waitMs = DEFAULT_WAIT_MS, pause = () => sleep(POLL_MS) }) {
   mkdirSync(jobsDirOf(root), { recursive: true });
   const paths = jobPaths(root, words, scope);
   if (existsSync(paths.done) && !collectable(paths, head)) clear(paths);
   if (isDead(paths)) clear(paths);
-  // A clear may have taken the emptied folder.
-  mkdirSync(paths.dir, { recursive: true });
-  if (!existsSync(paths.job) && claim(paths, { words, head, startedAt: Date.now() })) start({ cli, words, paths, head });
-  writeFileSync(paths.waiter(process.pid), "");
+  attach({ cli, words, paths, head });
   const stopForwarding = stopJobOnSignal(paths);
   try {
     const startedAt = readJson(paths.job)?.startedAt ?? Date.now();
     const until = Date.now() + waitMs;
     for (;;) {
-      if (existsSync(paths.done)) return collect(paths);
+      const result = existsSync(paths.done) ? collect(paths) : null;
+      if (result !== null) return result;
+      // The last waiter collected and cleared the job before this caller's mark was there: a new run, as a later call is.
+      if (!existsSync(paths.job)) {
+        attach({ cli, words, paths, head });
+        continue;
+      }
       if (isDead(paths)) {
         clear(paths);
         return { code: 1, stdout: "", stderr: `pb: unexpected failure: the job for pb ${words.join(" ")} ended without a result. Run the same command again.\n` };
@@ -195,7 +247,7 @@ export async function runAsJob({ cli, root, words, scope, head, waitMs = DEFAULT
         rmSync(paths.waiter(process.pid), { force: true });
         return stillRunning(words, paths.id, startedAt);
       }
-      await sleep(POLL_MS);
+      await pause();
     }
   } finally {
     stopForwarding();

@@ -85,7 +85,7 @@ describe("pb gate eval reports a gate a human answered", () => {
 describe("pb human approve", () => {
   test("0 arguments is a usage error", () => {
     const repo = makeRepo({ ledger: safetyNetDone() });
-    assert.match(refused(pb(repo, "human", "approve"), 2), /^pb: usage: pb human approve <gate> \[<your words>\]/);
+    assert.match(refused(pb(repo, "human", "approve"), 2), /^pb: usage: pb human approve <gate> \['<your words>'\]/);
   });
 
   test("words after a gate that is not asking are refused, and the ledger is untouched", () => {

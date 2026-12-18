@@ -5,12 +5,13 @@ import { PHASES } from '../shared-node/labels.mjs'
 import { forYouMarker } from '../shared-node/needs-you.mjs'
 import { ACCENT_COLOUR, PHASE_COLOURS, STATUS_LOOKS } from './pane'
 import type { Segment, Tags } from './view'
+import { MOD_COMMANDS } from './commands'
 
 const IDLE_SEPARATOR = ' · '
 
 // The band names commands, not a button: the classic renderer has no mouse, and a band button is reached only by ctrl+x tab.
 // Each command follows its label ("details: /pb"), so no word reads as an argument to type ("/pb details" did, live 2026-11-25).
-const COMMANDS = [['details', '/pb'], ['report', '/pb-report'], ['plan', '/pb-plan']] as const
+const COMMANDS = MOD_COMMANDS.flatMap(({ name, hint }) => (hint ? [[hint, `/${name}`] as const] : []))
 // Every form the hint takes, longest first: a narrow band drops whole commands from the right, never one cut mid-word.
 export const HINTS = COMMANDS.map((_, i) => COMMANDS.slice(0, COMMANDS.length - i).map(([label, command]) => `${label}: ${command}`).join(IDLE_SEPARATOR))
 export const HINT = HINTS[0]
@@ -88,14 +89,16 @@ export function barRows(segment: Segment, room: number): string[][] {
 // What needs the human (shared-node/needs-you.mjs forYou) leads the band's row in every state, pane shown or not, so the
 // signal is there with the pane closed: in the colour a wait takes, and in the longest form that takes at most half the row.
 const FOR_YOU_PROPS = { color: 'warning', bold: true }
-export const forYouLead = (need: number | undefined, room: number) => forYouMarker(need ?? 0, room > 0 && Number.isFinite(room) ? Math.floor(room / 2) : 0) as string
+export const forYouLead = (need: number | undefined, room: number, capped = 0) => forYouMarker(need ?? 0, room > 0 && Number.isFinite(room) ? Math.floor(room / 2) : 0, capped) as string
 const leadWidth = (lead: string) => (lead ? [...lead].length + SEPARATOR.length : 0)
 
 // While a stage is active or a question waits, only the segments that fit; otherwise the quiet line. The commands hint follows.
-// need: how many things wait on the human's answer, which the row leads with when there are any.
-export function Band({ Box, Text, band, goal, goalTracer, columns, running, waiting, ended, done, between, next, paneShown, need = 0 }: Pick<Tags, 'Box' | 'Text'> & {
+// need: how many things wait on the human's answer, which the row leads with when there are any; capped: how many units
+// wait while the cap on unfinished units holds new work, which the lead says when it fits.
+export function Band({ Box, Text, band, goal, goalTracer, columns, running, waiting, ended, done, between, next, paneShown, need = 0, capped = 0 }: Pick<Tags, 'Box' | 'Text'> & {
   paneShown?: boolean
   need?: number
+  capped?: number
   band: Segment[]
   goal?: string
   goalTracer?: string
@@ -109,7 +112,7 @@ export function Band({ Box, Text, band, goal, goalTracer, columns, running, wait
 }) {
   // The pane above says the task, the step, the time, the questions and any stop: the band repeats none of it, only the
   // commands the pane does not name.
-  const lead = forYouLead(need, columns > 0 ? columns - CONTROL_WIDTH : Infinity)
+  const lead = forYouLead(need, columns > 0 ? columns - CONTROL_WIDTH : Infinity, capped)
   const leadTexts = lead ? [<Text key="for-you" wrap="truncate-end" {...FOR_YOU_PROPS}>{lead}</Text>, <Text key="for-you-sep" wrap="truncate-end">{SEPARATOR}</Text>] : []
   if (paneShown) {
     const room = columns > 0 ? columns - CONTROL_WIDTH - leadWidth(lead) : Infinity

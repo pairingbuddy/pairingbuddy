@@ -12,6 +12,8 @@ import { fitBody } from "./pr-fit.mjs";
 import { lintDraft } from "./pr-lint.mjs";
 import { labelFailures, parseRepoLabels } from "./pr-labels.mjs";
 import { returnsAt } from "./stage-run.mjs";
+import { standingOrder } from "./standing-scenarios.mjs";
+import { unitGitCwd } from "./unit-git-cwd.mjs";
 
 export class PrLintRunRefused extends Error {}
 
@@ -52,11 +54,10 @@ export function readPrSubject(root) {
 // rolled back. A redraft that `pb rollback --artifact` set aside (after a bad course-checker verdict or a failed lint) is no
 // longer in the artifacts dir, so it is never seen here.
 export function newestDraftKey(artifactsDir, stage, exceptKey = null, roles = ["draft-pull-request", "fix"]) {
-  // returnsAt sorts by key string, so r10 comes before r2: pick the newest by numeric round.
+  // returnsAt sorts by key string, so r10 comes before r2: the one rule of what stands (a kept fix over the draft, then
+  // the numeric round) picks it.
   const drafts = existsSync(artifactsDir) ? returnsAt(artifactsDir, stage) : [];
-  return drafts
-    .filter((key) => key.pbKey !== exceptKey && roles.includes(key.role))
-    .reduce((best, key) => (!best || key.round > best.round ? key : best), null);
+  return drafts.filter((key) => key.pbKey !== exceptKey && roles.includes(key.role)).sort(standingOrder)[0] ?? null;
 }
 
 // The newest standing draft for this attempt of pr-draft.
@@ -71,7 +72,7 @@ export function readDraftArtifact(root, stage) {
 function diffLinesSince(root, baseSha) {
   let out;
   try {
-    out = execFileSync("git", ["diff", "--numstat", `${baseSha}...HEAD`], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: OUTPUT_MAX_BUFFER }).trim();
+    out = execFileSync("git", ["diff", "--numstat", `${baseSha}...HEAD`], { cwd: unitGitCwd(root), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], maxBuffer: OUTPUT_MAX_BUFFER }).trim();
   } catch (e) {
     throw new PrLintRunRefused(`git diff --numstat ${baseSha}...HEAD failed: ${String(e.stderr ?? "").trim() || e.message}`);
   }

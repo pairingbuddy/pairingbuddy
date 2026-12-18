@@ -16,6 +16,16 @@ export function scenariosProblem(result, taskType) {
   return finalCheckCasesProblem(result) ?? (taskType === 'bug_fix' ? familyProblem(result) : null);
 }
 
+// Why the build must not write tests from the scenarios that stand now, or null: the scenarios stage recorded at its finish
+// which return it handed on and that return's hash, and G:scenarios passed on that. Another return standing now, or the
+// same one changed, is not what the gate passed. A ledger from before the record (record undefined) says nothing.
+export function handedOnProblem(record, key, sha256) {
+  if (record === null || record === undefined) return null;
+  if (record.key !== key) return `the scenarios the build would write tests from (${key}) are not the ones G:scenarios passed (${record.key}), so pb writes no test from them`;
+  if (record.sha256 !== sha256) return `the scenarios at ${key} changed after G:scenarios passed them, so pb writes no test from them`;
+  return null;
+}
+
 // ---------- final checks are pb's, never test cases ----------
 // pb runs the full suite and the lint and format checks itself at every task's end, and a live smoke run is a final check
 // the human runs. A test case that only says one of them passes is no test: its test would run the project's own suite
@@ -71,4 +81,32 @@ export function familyProblem(result) {
   if (untested.length === 0) return null;
   const sites = untested.map((member) => (isBlank(member?.site) ? 'a member with no site' : member.site)).join('; ');
   return `the family of this bug fix lists places with no test case in the scenarios: ${sites}. Give each one a test case in the scenarios and name its test_case_id`;
+}
+
+// ---------- what a kept fix must still hand on ----------
+// A review's fix rewrites a stage's return, and the return it writes stands in place of the one before. The fix loop keeps
+// no fix that the stage's finish, or the step that ends the stage, would refuse: it rolls the fix back, so the version
+// before it stands, and gives the next try these words (live, T12a, 2026-12-17: a scenarios fix dropped a bug fix's family,
+// the finish stopped on it, and the stage's whole attempt was lost). One check per stage whose fix loop runs in artifact
+// mode; a commit-mode fix is judged by pb checkpoint, which runs the full suite the finish asks for.
+const missingTextProblem = (result, field, what) => (isBlank(result?.[field]) ? `the fix's return has no ${field}, and ${what}` : null);
+
+// Why pb spike write, which ends the spike's write-up stage, cannot write this return, or null when it can.
+export function spikeDocumentProblem(result) {
+  return typeof result?.document === 'string' && result.document.length > 0 ? null : 'the document-spike return has no document: its document must be a non-empty string, the write-up pb writes to the spike\'s doc_path';
+}
+
+export const FIX_KEEP_CHECKS = {
+  intake: (result) => missingTextProblem(result, 'task_type', 'the run is typed from it'),
+  'code-scenarios': (result, taskType) => scenariosProblem(result, taskType),
+  'code-spike-document': (result) => spikeDocumentProblem(result),
+  'pr-draft': (result) => missingTextProblem(result, 'title', 'the pull request is opened with it') ?? missingTextProblem(result, 'body', 'the pull request\'s description is its body'),
+};
+
+// Why the stage could not finish with this fix's return standing, as feedback for the next try, or null when it could (or
+// the stage has no keep check). taskType is the run's: only a bug fix must name its family.
+export function fixKeepProblem(stage, result, taskType) {
+  if (!Object.hasOwn(FIX_KEEP_CHECKS, stage)) return null;
+  if (result === null || typeof result !== 'object') return 'the fix returned nothing pb can read';
+  return FIX_KEEP_CHECKS[stage](result, taskType);
 }

@@ -87,3 +87,64 @@ test("an open unit that waits, when other units are already parked and nothing e
   const active = { unit: "Report", kind: "publish", waiting: true };
   assert.deepEqual(parkingStep({ active, entries: [parked()], planNext: null }), { do: "park" });
 });
+
+// Finish before starting (live, 2026-12-16: "it is jumping around, starting work on several tracer bullets but not finishing
+// anything"): with units parked for the human the plan went on, so unfinished units piled up and nothing merged. A cap on
+// unfinished units (open + parked, not yet published or ended) stops a new unit opening; the build finishes one instead.
+const waits = (n) => Array.from({ length: n }, (_, i) => parked({ id: `00${i + 1}-u${i + 1}`, unit: `U${i + 1}`, kind: "decision" }));
+
+test("at the cap, no new unit opens: the run waits on the human and says the cap holds new work", () => {
+  assert.deepEqual(parkingStep({ active: null, entries: waits(3), planNext: next("New"), cap: 3 }), { do: "wait", waiting: ["001-u1", "002-u2", "003-u3"], capped: { count: 3, cap: 3 } });
+});
+
+test("below the cap, the plan's next unit opens as before", () => {
+  assert.deepEqual(parkingStep({ active: null, entries: waits(2), planNext: next("New"), cap: 3 }), { do: "plan-next" });
+});
+
+test("a cap of 0 turns the cap off", () => {
+  assert.deepEqual(parkingStep({ active: null, entries: waits(5), planNext: next("New"), cap: 0 }), { do: "plan-next" });
+});
+
+test("a unit only queued for its [HUMAN] task, never opened, is not unfinished work", () => {
+  const entries = [...waits(2), parked({ id: "003-later", unit: "Later", kind: "human-task", queued: true })];
+  assert.deepEqual(parkingStep({ active: null, entries, planNext: next("New"), cap: 3 }), { do: "plan-next" });
+});
+
+test("units over the cap stay as they are: nothing is ended or forced, and no new unit opens until the count drops below it", () => {
+  const step = parkingStep({ active: null, entries: waits(5), planNext: next("New"), cap: 3 });
+  assert.deepEqual(step, { do: "wait", waiting: ["001-u1", "002-u2", "003-u3", "004-u4", "005-u5"], capped: { count: 5, cap: 3 } });
+});
+
+test("at the cap, an unfinished unit pb can move is taken up: an answered one, then one pb set aside for its own failure", () => {
+  const answered = [...waits(2), parked({ id: "003-u3", unit: "U3", kind: "decision", waiting: false })];
+  assert.deepEqual(parkingStep({ active: null, entries: answered, planNext: next("New"), cap: 3 }), { do: "switch", id: "003-u3" });
+  const retry = [...waits(2), parked({ id: "003-u3", unit: "U3", kind: "decision", waiting: false, retryLater: true })];
+  assert.deepEqual(parkingStep({ active: null, entries: retry, planNext: next("New"), cap: 3 }), { do: "switch", id: "003-u3" });
+});
+
+test("closest to merge first: an answered publish wait, then a mend, then a rework, then any other", () => {
+  const other = parked({ id: "001-other", unit: "Other", kind: "decision", waiting: false });
+  const rework = parked({ id: "002-rework", unit: "Rework", needsWork: true, work: "rework" });
+  const mend = parked({ id: "003-mend", unit: "Mend", needsWork: true, work: "mend" });
+  const approved = parked({ id: "004-approved", unit: "Approved", waiting: false, approved: true });
+  const pick = (entries) => parkingStep({ active: null, entries, planNext: next("New"), cap: 3 }).id;
+  assert.equal(pick([other, rework, mend, approved]), "004-approved");
+  assert.equal(pick([other, rework, mend]), "003-mend");
+  assert.equal(pick([other, rework]), "002-rework");
+  assert.equal(pick([other]), "001-other");
+});
+
+test("dependencies first: of two units equally close to merge, the one later units depend on is taken up first", () => {
+  const leaf = parked({ id: "001-leaf", unit: "Leaf", kind: "decision", waiting: false });
+  const base = parked({ id: "002-base", unit: "Base", kind: "decision", waiting: false, dependents: 2 });
+  assert.deepEqual(parkingStep({ active: null, entries: [leaf, base], planNext: null, cap: 3 }), { do: "switch", id: "002-base" });
+  const leafMend = parked({ id: "001-leaf", unit: "Leaf", needsWork: true, work: "mend" });
+  const baseMend = parked({ id: "002-base", unit: "Base", needsWork: true, work: "mend", dependents: 1 });
+  assert.deepEqual(parkingStep({ active: null, entries: [leafMend, baseMend], planNext: null, cap: 3 }), { do: "switch", id: "002-base" });
+});
+
+test("an open unit that waits counts toward the cap: at the cap it is not parked just to open a new unit", () => {
+  const active = { unit: "Open", kind: "decision", waiting: true };
+  assert.equal(parkingStep({ active, entries: [], planNext: next("New"), cap: 1 }), null);
+  assert.deepEqual(parkingStep({ active, entries: [], planNext: next("New"), cap: 2 }), { do: "park" });
+});

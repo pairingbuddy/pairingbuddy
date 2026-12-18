@@ -9,6 +9,7 @@ import { REVIEWER, findingGist, firstSentence, keptFixLenses, openDoubts, triage
 import { findingOutcomes, lensOfFinding } from "./lens-merge.mjs";
 import { mostOpen, samePlaceGroups } from "./lens-round.mjs";
 import { plainName } from "./plain-names.mjs";
+import { suiteGreen } from "./baseline.mjs";
 import { flakyRows } from "./flaky.mjs";
 import { returnFileKey } from "./stages.mjs";
 import { keptIntakeReturn, lensRoundAt, readReturn, returnsAt, standingScenariosKey } from "./stage-run.mjs";
@@ -74,7 +75,7 @@ function closedTests({ tests: { perTest } }) {
   return closed.length;
 }
 
-const fullSuitePassed = ({ tests: { full } }) => (full?.passed === true ? true : undefined);
+const fullSuitePassed = ({ tests: { full } }) => (suiteGreen(full) ? true : undefined);
 const lintNoteOf = ({ tests: { full } }) => (typeof full?.lint === "string" ? full.lint : undefined);
 // The failures the task's baseline already had, which the full run was excused (judgedRecord in test-run.mjs).
 const preexistingOf = ({ tests: { full } }) => (Array.isArray(full?.preexisting) && full.preexisting.length > 0 ? full.preexisting : undefined);

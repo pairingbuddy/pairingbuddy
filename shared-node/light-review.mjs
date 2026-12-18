@@ -49,3 +49,16 @@ export function settleFocuses(ruleFocusNames, changes, lightReview) {
   }
   return { focuses, rejected };
 }
+
+// The focuses a tests fixer answers; every other focus is the code fixer's.
+export const TEST_FOCUSES = ["test-quality", "test-level"];
+
+// What a cycle's review sends to each fixer, and what it leaves for the safety net's review of the whole task: a side whose
+// findings are all low runs no fixer (in pb's own runs 93% of cycle findings were low, and a fixer often changed nothing),
+// and its findings are deferred, never lost. A medium or high finding sends its whole side to its fixer, as before.
+export function cycleFixSides(findings) {
+  const tests = findings.filter(({ focus }) => TEST_FOCUSES.includes(focus));
+  const code = findings.filter(({ focus }) => !TEST_FOCUSES.includes(focus));
+  const fixesNow = (side) => side.some(({ severity }) => severity !== "low");
+  return { tests: fixesNow(tests) ? tests : [], code: fixesNow(code) ? code : [], deferred: [...(fixesNow(tests) ? [] : tests), ...(fixesNow(code) ? [] : code)] };
+}

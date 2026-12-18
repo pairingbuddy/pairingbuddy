@@ -2,8 +2,12 @@
 // other work can go on, take a parked unit up at a task boundary, open the plan's next unit past the parked ones, or wait
 // on the human when nothing else can go on. It reads the run, the parked store, the plan and git; it writes nothing.
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+
+import { planFileOf } from "./plan-store.mjs";
+import { readGitConfig } from "./gitconf.mjs";
+import { capHolds, capOf, capReason, capWaitWords, unfinishedCount } from "./unfinished-cap.mjs";
 
 import { PUBLISH_GATE, isPublishApproved, publishApproval } from "./gates.mjs";
 import { isPublishRun } from "./ledger.mjs";
@@ -14,8 +18,10 @@ import { parsePlan, planStep, stepPastHuman } from "./plan.mjs";
 import { dependencyChainOf } from "./stack.mjs";
 import { isStageActive } from "./stages.mjs";
 import { unitPlanTasks } from "./next-unit.mjs";
-import { CONFLICT_TASKS, baseTakeInMoves, conflictsPastTasks, tasksForConflicts } from "./unit-end.mjs";
+import { CONFLICT_TASKS, baseTakeInMoves, conflictsPastTasks, suiteMendsSpent, tasksForConflicts } from "./unit-end.mjs";
+import { SUITE_MENDS } from "./auto-route.mjs";
 import { pbCommand } from "./verbs.mjs";
+import { unitGitCwd } from "./unit-git-cwd.mjs";
 
 const jsonOr = (path, fallback) => {
   try {
@@ -32,7 +38,7 @@ const inRepo = (path) => typeof path === "string" && path !== "" && !path.starts
 function planRead(root, plan) {
   if (!inRepo(plan)) return { units: null, problems: [] };
   try {
-    const { units, problems } = parsePlan(readFileSync(join(root, plan), "utf8"));
+    const { units, problems } = parsePlan(readFileSync(planFileOf(root, plan), "utf8"));
     return problems.length > 0 ? { units: null, problems } : { units, problems: [] };
   } catch (e) {
     return { units: null, problems: [`it does not read: ${e.message}`] };
@@ -44,7 +50,7 @@ function greenAtLastTask(root, unitFile, ledger) {
   const last = unitFile.tasks?.at(-1)?.headSha;
   if (typeof last !== "string" || (ledger !== null && (ledger.commits ?? []).length > 0)) return false;
   try {
-    return execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() === last;
+    return execFileSync("git", ["rev-parse", "HEAD"], { cwd: unitGitCwd(root), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() === last;
   } catch {
     return false;
   }
@@ -52,7 +58,7 @@ function greenAtLastTask(root, unitFile, ledger) {
 
 const cleanTree = (root) => {
   try {
-    return execFileSync("git", ["status", "--porcelain"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() === "";
+    return execFileSync("git", ["status", "--porcelain"], { cwd: unitGitCwd(root), encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() === "";
   } catch {
     return false;
   }
@@ -91,7 +97,9 @@ export function parkingFacts(root, ledger, forced = null) {
   const waited = waitedAsIs?.kind === "publish" && baseTakeInMoves(root) ? { busy: true } : waitedAsIs;
   // Conflicts a base merge left marked, still there after the tasks that tried them, are the human's decision.
   const unresolved = waited !== null && waited.busy !== true && unitFile !== null && conflictsPastTasks(root, unitFile, tasksForConflicts(root, unitFile)).length > 0;
-  const wait = unresolved ? { kind: "decision", why: `its base merge left conflicts marked that ${CONFLICT_TASKS} tasks could not resolve` } : waited;
+  // So is a full suite still red at HEAD after the cap of Mend tasks.
+  const redPastMends = !unresolved && waited !== null && waited.busy !== true && unitFile !== null && suiteMendsSpent(root, unitFile, ledger?.tests?.full);
+  const wait = unresolved ? { kind: "decision", why: `its base merge left conflicts marked that ${CONFLICT_TASKS} tasks could not resolve` } : redPastMends ? { kind: "decision", why: `its full suite still fails at HEAD after ${SUITE_MENDS} Mend tasks` } : waited;
   // A decision on a unit whose last task ended green, with nothing after it, holds up none of its dependants.
   const green = wait?.kind === "decision" && unitFile !== null && greenAtLastTask(root, unitFile, ledger);
   const active = wait === null ? null : { unit: unitFile?.unit ?? null, kind: wait.kind, busy: wait.busy === true, waiting: wait.why !== undefined, why: wait.why, approved: wait.approved === true, green };
@@ -103,7 +111,27 @@ export function parkingFacts(root, ledger, forced = null) {
   // which depended on a unit waiting on a decision).
   const blockers = new Set([...facts.filter(({ kind, green: done }) => kind !== "publish" && done !== true).map(({ unit }) => unit), ...(active?.waiting && active.kind !== "publish" && !active.green && active.unit ? [active.unit] : [])]);
   const planNext = units === null ? null : nextIndependent(units, context, blockers);
-  return { active, entries: facts, planNext, plan, planProblems };
+  return { active, entries: facts, planNext, plan, planProblems, cap: configuredCap(root) };
+}
+
+// The cap on unfinished units git-config.json sets (shared-node/unfinished-cap.mjs), read without writing the file: a file
+// missing or refused leaves the default.
+function configuredCap(root) {
+  try {
+    return capOf(readGitConfig(root));
+  } catch {
+    return capOf(null);
+  }
+}
+
+// The cap on unfinished units as it stands now: { count, cap, holds }, with reason while it holds. The open unit and every
+// parked one count, but a unit only queued for its first [HUMAN] task, never opened.
+export function unfinishedCap(root) {
+  const entries = parkedEntries(root).map((entry) => (entry.kind === "human-task" && typeof entry.branch !== "string" ? { queued: true } : {}));
+  const count = unfinishedCount({ open: existsSync(join(root, ".pairingbuddy", "run", "unit.json")), entries });
+  const cap = configuredCap(root);
+  const holds = capHolds({ count, cap });
+  return { count, cap, holds, ...(holds ? { reason: capReason({ count, cap }) } : {}) };
 }
 
 // The plan's next task past the parked units, passing over any unit that depends on a blocked one; null with none.
@@ -131,8 +159,8 @@ const unitsWord = (n) => (n === 1 ? "1 unit" : `${n} units`);
 export function parkingAction(root, ledger, forced = null) {
   const facts = parkingFacts(root, ledger, forced);
   if (facts === null) return null;
-  const { active, entries, planNext, plan } = facts;
-  const step = parkingStep({ active, entries, planNext });
+  const { active, entries, planNext, plan, cap } = facts;
+  const step = parkingStep({ active, entries, planNext, cap });
   if (step === null) return null;
   const said = stepAction(root, ledger, step, facts);
   return said === null ? null : { do: step.do, ...said };
@@ -147,7 +175,7 @@ function stepAction(root, ledger, step, { active, entries, planNext, plan, planP
   if (step.do === "switch") {
     if (!cleanTree(root)) return null;
     const entry = entries.find(({ id }) => id === step.id);
-    const why = entry.retryLater ? "pb set it aside for its own failure and tries it once more, with a note on what went wrong, now that no other work is left" : entry.approved ? "the human answered its G:publish" : entry.needsWork ? "it needs work: an answer to act on, a task added to it, or the unit it stacks on moved" : entry.kind === "aside" ? "it was set aside for another unit" : "the human answered what it waited on";
+    const why = entry.rebuilt ? "pb itself changed since it stopped, so pb takes it up once more on the new build before asking the human" : entry.retryLater ?"pb set it aside for its own failure and tries it once more, with a note on what went wrong, now that no other work is left" : entry.approved ? "the human answered its G:publish" : entry.needsWork ? "it needs work: an answer to act on, a task added to it, or the unit it stacks on moved" : entry.kind === "aside" ? "it was set aside for another unit" : "the human answered what it waited on";
     return { holds: false, action: `Parked unit "${entry.unit}" can go on now: ${why}. Run ${pbCommand(`unit switch ${step.id}`)}: it sets the open unit aside, if one is open, and brings "${entry.unit}" back with its branch checked out; ${goOn}` };
   }
   if (step.do === "plan-next") {
@@ -155,6 +183,8 @@ function stepAction(root, ledger, step, { active, entries, planNext, plan, planP
   }
   const waiting = entries.filter(({ waiting: waits }) => waits);
   const each = waiting.map(({ unit, why }) => `"${unit}"${why ? ` (${why})` : ""}`).join(", ");
+  // Finish before starting: the plan has a unit to start, but the cap on unfinished units holds it.
+  if (step.capped) return { holds: true, action: `${capWaitWords(waiting.length)}: ${each}. ${capReason(step.capped)}. Nothing was pushed. Tell the human in plain words that ${capWaitWords(waiting.length)}, and to type /pb-questions to answer them, then end the turn.${parkedAnswerBlock(root, waiting.map(({ id }) => id))}` };
   // A plan that does not read is why nothing else is found: the human hears that too, not only the units that wait.
   const broken = planProblems.length === 0 ? "" : ` The plan ${plan} reads with problems, so pb cannot look past them for other work: ${planProblems.slice(0, 3).join("; ")}.`;
   // Each waiting unit's own lines go with it, so no one guesses pb human approve, which answers only the open unit.

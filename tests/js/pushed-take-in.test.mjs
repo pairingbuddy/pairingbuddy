@@ -20,6 +20,14 @@ describe("takeInWay", () => {
       assert.equal(takeInWay({ pushed, merged }), way);
     });
   }
+
+  // A branch with a commit of its own takes the base in by a merge (live, 2026-12-16: two parked units were rebased and
+  // then refused, as docs commits auto-merged differently and lost their match). Its pull request is squash-merged, so a
+  // rebase gains nothing for it; only a branch with nothing of its own is moved onto the base.
+  test("a branch with a commit of its own is merged, never rebased", () => {
+    assert.equal(takeInWay({ pushed: false, merged: false, own: 1 }), "merge");
+    assert.equal(takeInWay({ pushed: false, merged: false, own: 0 }), "rebase");
+  });
 });
 
 describe("baseHold by way", () => {
