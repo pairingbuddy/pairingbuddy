@@ -17,8 +17,11 @@ function boundGoal(goal) {
   return goal.length > GOAL_LIMIT ? `${goal.slice(0, GOAL_LIMIT - 1)}…` : goal;
 }
 
-function deliveryOf(sent, session_id, state) {
-  const answered = (sent ?? []).some((s) => s.session_id === session_id && s.kind === "answer");
+function deliveryOf(sent, record, state) {
+  const { session_id, question_id } = record;
+  const answered = (sent ?? []).some(
+    (s) => s.session_id === session_id && s.kind === "answer" && (state !== "asking" || s.question_id === question_id),
+  );
   if (!answered) return undefined;
   return state === "asking" ? "sent" : "received";
 }
@@ -27,7 +30,8 @@ const STALE_MS = 5 * 60 * 1000;
 
 function stateAt(record, now) {
   if (now === undefined) return record.state;
-  return Date.parse(now) - Date.parse(record.written_at) > STALE_MS ? "dead" : record.state;
+  const age = Date.parse(now) - Date.parse(record.written_at);
+  return Number.isNaN(age) || age > STALE_MS ? "dead" : record.state;
 }
 
 export function view({ records, sent, now }) {
@@ -36,7 +40,7 @@ export function view({ records, sent, now }) {
     const state = stateAt(record, now);
     const base = { session_id, goal: boundGoal(goal), state, needs_you };
     const row = state === "dead" && record.question_id ? { ...base, question_lost: true } : base;
-    const delivery = deliveryOf(sent, session_id, state);
+    const delivery = deliveryOf(sent, record, state);
     return delivery ? { ...row, delivery } : row;
   });
   const sorted = rows.sort((a, b) => Number(b.needs_you) - Number(a.needs_you));
@@ -54,6 +58,9 @@ export function route({ records, now, answer, task }) {
     if (target && target.state === "working") {
       return { deliveries: [], refused: "That session is still working." };
     }
+    if (!target) {
+      return { deliveries: [], refused: "That session is unknown." };
+    }
     return {
       deliveries: [{ session_id: task.session_id, task: task.text }],
       sent: [{ session_id: task.session_id, kind: "task" }],
@@ -68,6 +75,6 @@ export function route({ records, now, answer, task }) {
   }
   return {
     deliveries: [{ session_id: asking.session_id, question_id: answer.question_id, text: answer.text }],
-    sent: [{ session_id: asking.session_id, kind: "answer" }],
+    sent: [{ session_id: asking.session_id, kind: "answer", question_id: answer.question_id }],
   };
 }
