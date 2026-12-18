@@ -282,6 +282,8 @@ JS_TEST_FILES = [
     "tests/js/kept-runs-prune.test.mjs",
     "tests/js/task-runs.test.mjs",
     "tests/js/needs-you.test.mjs",
+    "tests/js/answered-stop.test.mjs",
+    "tests/js/answered-stop-cli.test.mjs",
     "tests/js/needs-you-piled-up.test.mjs",
     "tests/js/channels.test.mjs",
     "tests/js/run-words.test.mjs",
@@ -411,6 +413,7 @@ JS_TEST_FILES = [
     "tests/js/edge-behaviour-cli.test.mjs",
     "tests/js/code-tdd-edge-gaps.test.mjs",
     "tests/js/edge-gaps-unbuilt.test.mjs",
+    "tests/js/edge-test.test.mjs",
     "tests/js/edge-gaps-later-attempt.test.mjs",
 ]
 

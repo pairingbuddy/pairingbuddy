@@ -25,6 +25,7 @@ import { stageDead, stageGhost } from "./stage-liveness.mjs";
 import { readPause } from "./pause.mjs";
 import { PB_REFUSALS, futileRerun } from "./futile-rerun.mjs";
 import { readStageInputs } from "./stage-inputs.mjs";
+import { answeredLine } from "./glance.mjs";
 
 const STAGE_SILENT_MINUTES = Math.round(STAGE_SILENT_MS / 60_000);
 
@@ -427,13 +428,17 @@ function ago(time, now) {
 const named = (id) => (plainName(id) ? `${plainName(id)} (${id})` : id);
 
 // What comes next, plainly: the action when --action asked for it, else what the run waits on.
-function nextLine({ stage, stop, needsHuman, next }, action) {
+function nextLine({ stage, stop, stopAnswered, needsHuman, next }, action) {
   if (action) return action;
+  if (stop && stopAnswered === true) return ANSWERED_NEXT_STEP;
   if (stop) return "nothing runs until you act on the stop";
   if (needsHuman) return "nothing runs until you answer";
   if (stage?.status === "active") return "wait for the stage to finish";
   return next ? `${named(next.stage)}, ${stageRun(next.attempt)}` : "nothing left to run";
 }
+
+// A stop the human answered (needs-you.mjs stopStanding) waits on nobody: the next pb status --action clears it.
+const ANSWERED_NEXT_STEP = "pb status --action clears the stop and names the next step";
 
 // pb status for a human at a terminal: a few labelled lines in place of the JSON a pipe gets.
 export function statusText(status, { owner, lastSeen, now = Date.now(), action } = {}) {
@@ -441,7 +446,8 @@ export function statusText(status, { owner, lastSeen, now = Date.now(), action }
   const line = (label, text) => `${`${label}:`.padEnd(11)}${text}`;
   const lines = [line("Stage", stage?.name ? `${named(stage.name)}, ${stage.status || "not started"}, ${stageRun(stage.attempt)}` : "none yet")];
   lines.push(line("Owner", owner ? `session ${owner}, last seen ${ago(lastSeen, now)}` : "none"));
-  if (stop) lines.push(line("Stopped", [plainName(stop.code), (stop.why ?? stop.reason) && forYou(stop.why ?? stop.reason)].filter(Boolean).join(": ") || "yes"));
+  if (stop && status.stopAnswered === true) lines.push(line("Stopped", answeredLine(stop)));
+  else if (stop) lines.push(line("Stopped", [plainName(stop.code), (stop.why ?? stop.reason) && forYou(stop.why ?? stop.reason)].filter(Boolean).join(": ") || "yes"));
   if (typeof stop?.detail === "string") lines.push(line("Why", stop.detail));
   if (Array.isArray(stop?.options)) stop.options.forEach((option, i) => lines.push(i === 0 ? line("You can", `1. ${option}`) : `${" ".repeat(11)}${i + 1}. ${option}`));
   if (needsHuman?.gate) lines.push(line("Needs you", named(needsHuman.gate)));

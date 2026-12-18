@@ -191,6 +191,8 @@ export const pendingEdgeGaps = (tests) => gapsOf(tests).filter((gap) => gap.hand
 // by a test the human cut, by existing tests standing for it (no test was written for the gap), or by a test that only
 // reads source text (textOnly(row): why, or null; sourceTextOnly). tests: the ledger's tests record; rows: the build's
 // latest test rows. Returns each gap with built: the one rule pb status, the task's end and its record read.
+// The one other way a gap is built: an existing test the human named for it (pb human edge-test), which pb took only once
+// it was at HEAD, ran the behaviour's code and passed (existingTestProblem); then the gap says by which (by).
 export function edgeGapStates({ tests, rows = [], textOnly = () => null }) {
   const cut = new Set((Array.isArray(tests?.cut) ? tests.cut : []).map(({ id }) => id));
   const perTest = tests?.perTest ?? {};
@@ -198,7 +200,89 @@ export function edgeGapStates({ tests, rows = [], textOnly = () => null }) {
     const record = perTest[row.test_id];
     return !cut.has(row.test_id) && isClosedCycle(record) && record?.covered?.guard !== "existing" && textOnly(row) === null;
   };
-  return gapsOf(tests).map((gap) => ({ ...gap, built: rows.some((row) => (row.test_case_id === gap.id || row.scenario_id === gap.id) && builds(row)) }));
+  return gapsOf(tests).map((gap) => {
+    const named = namedTest(gap);
+    if (named !== null) return { ...gap, built: true, by: `${EXISTING_TEST_BY}: ${named}` };
+    return { ...gap, built: rows.some((row) => (row.test_case_id === gap.id || row.scenario_id === gap.id) && builds(row)) };
+  });
+}
+
+// ---------- an existing test the human named for a gap ----------
+// Live (2026-12-18): the human answered that the gaps' behaviours already had tests in the repo, and pb could only send
+// the task back to the build once more. The human names the test (pb human edge-test <gap-id> <file>::<name>); pb takes it
+// only when the test is at HEAD, runs code in the files the behaviour lives in, is no grep of the source, and passes.
+
+export const EXISTING_TEST_BY = "covered by an existing test the human named";
+const namedTest = (gap) => (typeof gap?.existingTest?.test_file === "string" && typeof gap.existingTest.test_function === "string" ? `${gap.existingTest.test_file}::${gap.existingTest.test_function}` : null);
+
+// The code files among paths, outside the test directories: what a gap's behaviour may live in.
+export const codeFilesOf = (paths, testDirectories = []) => [...new Set((Array.isArray(paths) ? paths : []).filter((path) => typeof path === "string" && isCode(path, testDirectories)))];
+
+// A path a gap's words name: in backticks, or a word with a folder and a code file's extension.
+const NAMED_PATH = /`([^`\s]+)`|(?:^|[\s(])((?:[\w.-]+\/)+[\w.-]+)/g;
+
+// The files a gap's behaviour lives in: the ones recorded when a step handed it back (from.files), and the code files its
+// words name.
+export function gapFiles(gap) {
+  const recorded = Array.isArray(gap?.files) ? gap.files : Array.isArray(gap?.from?.files) ? gap.from.files : [];
+  const named = [...String(gap?.text ?? "").matchAll(NAMED_PATH)].map((match) => match[1] ?? match[2]).filter((path) => CODE_FILE.test(path));
+  return codeFilesOf([...recorded, ...named]);
+}
+
+const withoutExtension = (path) => path.replace(/\.[^./]+$/, "");
+const dirOf = (path) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
+
+// A path made plain: no "." parts, ".." taken back.
+function plainPath(path) {
+  const parts = [];
+  for (const part of path.split("/")) {
+    if (part === "" || part === ".") continue;
+    if (part === "..") parts.pop();
+    else parts.push(part);
+  }
+  return parts.join("/");
+}
+
+const JS_IMPORTS = [/\bfrom\s+["']([^"']+)["']/g, /\bimport\s+["']([^"']+)["']/g, /\b(?:require|import)\(\s*["']([^"']+)["']\s*\)/g];
+const PY_IMPORTS = [/^\s*from\s+(\.*[\w.]*)\s+import\b/gm, /^\s*import\s+([\w.]+)/gm];
+
+// What a test file imports, each as a path with no extension: a relative one from the test's folder, a Python dotted name
+// as its folders (a leading dot from the test's folder), any other as it is written.
+export function importedPaths(text, testFile) {
+  const from = dirOf(testFile);
+  const js = JS_IMPORTS.flatMap((pattern) => [...String(text ?? "").matchAll(pattern)].map((match) => match[1])).map((spec) => withoutExtension(spec.startsWith(".") ? plainPath(`${from}/${spec}`) : spec));
+  const py = /\.py$/i.test(testFile)
+    ? PY_IMPORTS.flatMap((pattern) => [...String(text ?? "").matchAll(pattern)].map((match) => match[1])).map((name) => {
+      const dots = /^\.*/.exec(name)[0].length;
+      const rest = name.slice(dots).replaceAll(".", "/");
+      return dots === 0 ? rest : plainPath(`${from}/${"../".repeat(dots - 1)}${rest}`);
+    })
+    : [];
+  return [...new Set([...js, ...py].filter(Boolean))];
+}
+
+// Whether a test that imports these paths runs code in file: an import names the file (its folder's index for a folder),
+// or the end of its path (a package name, a Python module under a source folder).
+function reaches(imports, file) {
+  const key = withoutExtension(file);
+  const keys = [key, key.replace(/\/(?:index|__init__)$/, "")];
+  return imports.some((path) => keys.some((one) => one === path || one.endsWith(`/${path}`)));
+}
+
+// Why the named test cannot stand for the gap, or null when it may (pb runs it after, and takes it only if it passes).
+// text: the test file at HEAD, null when HEAD has none; taskFiles: the code files the task changed, which stand for a gap
+// that names no file of its own.
+export function existingTestProblem({ gap, testFile, testName, text, taskFiles = [] }) {
+  if (typeof text !== "string") return `${testFile} is not in the repo at HEAD: commit the test first, so pb runs the test the repo holds`;
+  const body = testBodyOf(text, testName);
+  if (body === null) return `there is no test "${testName}" in ${testFile} at HEAD`;
+  const grep = sourceTextOnly(body);
+  if (grep !== null) return `it ${grep}`;
+  const own = gapFiles(gap);
+  const files = own.length > 0 ? own : codeFilesOf(taskFiles);
+  if (files.length === 0) return "the gap names no file its behaviour lives in, and the task changed no code file, so pb cannot tell that the test runs it";
+  if (!files.some((file) => reaches(importedPaths(text, testFile), file))) return `it runs none of the code in ${files.join(", ")}: it imports none of them`;
+  return null;
 }
 
 export const unbuiltEdgeGaps = (facts) => edgeGapStates(facts).filter(({ built }) => !built).map(({ built: _built, ...gap }) => gap);
@@ -259,8 +343,10 @@ export function edgeGapsStop(gaps, { sentBack = 0, hasBuild = true } = {}) {
     hasBuild
       ? "Tell the session what each behaviour needs, or which test would show it. pb stage fail clears the stop, and pb task end sends the run back to the build once more, which writes a failing test for each first. Do not try to fix pb from this session: report and wait."
       : "Tell the session what each behaviour needs, and open a new feature or bug fix task for it, whose build writes a failing test first. Do not try to fix pb from this session: report and wait.",
+    `If a behaviour already has a test in the repo, name it: only you type ! pb human edge-test <gap id> '<test file>::<test name>' (the session may propose which). pb takes it when the test is at HEAD, runs that behaviour's code and passes, and the gap counts as built.`,
   ];
-  return { code: EDGE_GAPS_STOP_CODE, why, detail, options, failing, tried };
+  // items and noun: what the pane's and the band's bounded summary counts and cuts (glance.mjs stopSummary).
+  return { code: EDGE_GAPS_STOP_CODE, why, detail, options, failing, tried, items: gaps.map(({ text }) => text), noun: "behaviour" };
 }
 
 // ---------- a test that only greps the source is no cover for a gap ----------

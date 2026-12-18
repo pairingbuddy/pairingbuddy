@@ -360,6 +360,19 @@
               "type": "string",
               "minLength": 1
             },
+            "items": {
+              "description": "Each thing the stop names, in a few words, first first: what the pane's and the band's bounded summary counts and cuts (shared-node/glance.mjs stopSummary). May be absent.",
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "noun": {
+              "description": "What one of items is, in one word (behaviour), for the summary's count. May be absent.",
+              "type": "string",
+              "minLength": 1
+            },
             "inputs": {
               "description": "What fed the stage as it stood when pb raised the stop (shared-node/futile-rerun.mjs INPUT_PARTS), kept when pb's own commit moved HEAD during the attempt: a rerun is judged futile against these. May be absent.",
               "type": "object"
