@@ -153,6 +153,16 @@ describe("publish-evidence-refusals", () => {
     assert.equal(JSON.parse(after.stdout).suiteMissing, false, "the publish run's own suite ran on HEAD");
   });
 
+  test("snapshot-writes-the-unit-summary: in a publish run, pb snapshot writes the unit record told short for the lenses", () => {
+    const unit = publishableUnit({ fullSuite: { passed: true, head: "a".repeat(40) } });
+
+    const run = pb(unit.repo, "snapshot");
+
+    assert.equal(run.code, 0, run.stderr);
+    const summary = JSON.parse(readFileSync(join(unit.repo.dir, ".pairingbuddy", "run", "unit-summary.json"), "utf8"));
+    assert.deepEqual(summary.tasks.map(({ title }) => title), readUnitRecord(unit.repo).tasks.map(({ title }) => title), "each task of the unit is in it");
+  });
+
   test("stale-suite-with-another-refusal-stays: a stale suite beside another refusal sends nothing back", () => {
     const unit = publishableUnit({ fullSuite: { passed: true, head: "a".repeat(40) }, dirty: true });
 

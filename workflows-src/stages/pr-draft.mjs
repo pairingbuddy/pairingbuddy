@@ -60,7 +60,7 @@ for (let tries = 0; tries < MAX_TRIES && result === null; tries += 1) {
 
 const read = await snapshotOrStop(stage, ['snapshot'], { round: ROUND.snapshot });
 if (read.stopped) return read.stopped;
-const { run: snapshot, paths: corpus, rolledBack, suiteMissing, pieces } = read;
+const { run: snapshot, paths: corpus, rolledBack, suiteMissing } = read;
 
 // Spawns that are not fix-loop or lens agents: the draft, the snapshot runner and the first lint runner (the last one is spawned just below) and the finishing runner (still to come).
 const reserved = 4;
@@ -137,11 +137,13 @@ if (!lintBudgetEnded) {
   const carried = lintLoop === null
     ? { spawned: 0, priorRollbacks: rolledBack }
     : { spawned: lintLoop.spawned, priorRollbacks: lintLoop.failedAttempts, priorLintMisses: lintLoop.lintMisses, priorAttempts: lintLoop.attempts, priorLessons: lintLoop.lessons };
-  // The lenses get the files' paths, not the draft's contents, so each lens reads what it needs itself.
+  // The lenses get the files' paths, not the draft's contents, so each lens reads what it needs itself. They read the unit
+  // record told short (pb snapshot's unit summary, under a fixed size), never the whole record of a long unit, and the
+  // diff's index (subject_diff), reading only the pieces a claim needs: each lens is one part (piecesOfReview).
   const lensSubject = {
     pr_body: '.pairingbuddy/run/pr-body.md',
     draft: lastGoodDraft,
-    unit: paths.unit,
+    unit_summary: '.pairingbuddy/run/unit-summary.json',
     subject_diff: '.pairingbuddy/run/subject.diff',
     refresh: paths.refresh,
     old_body: paths.old_body,
@@ -153,7 +155,6 @@ if (!lintBudgetEnded) {
     agentBudget: agentBudget - carried.spawned,
     corpus,
     subject: lensSubject,
-    pieces,
     schema: LENS_SCHEMA,
     checkSchema: COURSE_VERDICT_SCHEMA,
     maxAttempts: LENSES.maxAttempts,

@@ -55,6 +55,7 @@ import { parseFixNotes, rollbackHeading } from "../shared-node/fix-notes.mjs";
 import { StackRefused, dependencyChainOf, stackFor } from "../shared-node/stack.mjs";
 import { isHumanTitle, letterChainNotices, parsePlan, planStep, stepPastHumans, unitStates } from "../shared-node/plan.mjs";
 import { readsPieces } from "../shared-node/lens-merge.mjs";
+import { unitSummary as unitSummaryForLenses } from "../shared-node/unit-summary.mjs";
 import { clearRunInputs, publishTask, retaskProblem, retaskedLedger, runEndProblem, runTask, stampedTask, taskText, withoutStaleQuestions } from "../shared-node/run-task.mjs";
 import { checkCoverage, missingChecks } from "../shared-node/check-detect.mjs";
 import { shellWord } from "../shared-node/shell-word.mjs";
@@ -6850,6 +6851,7 @@ function snapshot(args) {
   replaceFiles([[join(runDir, SUBJECT_DIFF_FILE), diff], [join(runDir, CHANGED_FILE), jsonText(changed)], [join(runDir, CORPUS_FILE), jsonText({ paths })]]);
   // The task's done conditions as pb judges them, for the review's done-conditions lens: a code run's stage review only.
   if (ledger !== null && cycle === null && !isPublishRun(ledger) && !isRefreshRun(ledger)) writeFileSync(join(runDir, DONE_CONDITIONS_FILE), jsonText({ conditions: doneConditionRows(root, ledger).map(shownRow), ...acceptanceRowsOf(ledger) }));
+  writeUnitSummary(runDir, ledger !== null && cycle === null && isPublishRun(ledger) ? readUnitOrRefuse(root) : null);
   if (ledger !== null && ledger.stage.name !== "") recordUntrackedAtStart(ledgerPath, root, ledger.stage);
   if (ledger !== null && readsPieces(ledger.stage.name) && cycle === null) recordStageSubject(ledgerPath, ledger.stage, pieces);
   const taskType = ledger === null ? null : ledger.taskType;
@@ -6862,6 +6864,15 @@ function snapshot(args) {
   // left tests for cases they no longer hold.
   const current = ledger !== null && isStageActive(ledger) && ledger.stage.name === SAFETY_NET_STAGE ? cutOffTaskTests(root, ledgerPath, ledger) : ledger;
   return { ok: true, taskType, rolledBack: ledger === null ? 0 : rolledBackCount(ledger, ledger.stage.name), cutPresent: current === null ? [] : cutTestRows(root, current), ...suite, ...atStage, ...(older === null ? {} : { olderTests: older }), pieces, paths };
+}
+
+// The unit record told short (unitSummary, under a fixed size), which the pull request's lenses read in place of the whole
+// record of a long unit. Only a publish run's snapshot writes it; any other leaves none behind.
+const UNIT_SUMMARY_FILE = "unit-summary.json";
+function writeUnitSummary(runDir, unit) {
+  const file = join(runDir, UNIT_SUMMARY_FILE);
+  if (unit === null) rmSync(file, { force: true });
+  else writeFileSync(file, jsonText(unitSummaryForLenses(unit)));
 }
 
 // The low findings the build's cycles left unfixed (ledger lenses.deferred, written at the build's finish) reach the safety

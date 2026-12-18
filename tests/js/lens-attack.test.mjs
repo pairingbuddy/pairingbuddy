@@ -746,12 +746,14 @@ test("A lens with a brief gets a <brief> block after its </lens> line holding th
 });
 
 // lens-pieces: a subject cut into pieces is read whole, by parts of each lens, and unread pieces are read again.
+// Only a piece stage splits its review over pieces (piecesOfReview).
+const PIECE_STAGE = "code-safety-net";
 const piecesOf = (n) => Array.from({ length: n }, (_, i) => `.pairingbuddy/run/subject/piece-${String(i + 1).padStart(2, "0")}.diff`);
 const piecesIn = (prompt) => piecesOf(20).filter((piece) => prompt.includes(piece));
 const readAll = async (prompt) => ({ pb_key: "k", ambiguity: null, not_checked: null, findings: [], pieces_read: piecesIn(prompt) });
 
 test("a subject in a few pieces goes whole to each lens, which is told to read every piece", async () => {
-  const config = { ...TWO_LENSES, pieces: piecesOf(3) };
+  const config = { ...TWO_LENSES, stage: PIECE_STAGE, pieces: piecesOf(3) };
 
   const { calls } = await runLensAttack(config, readAll);
 
@@ -763,18 +765,18 @@ test("a subject in a few pieces goes whole to each lens, which is told to read e
 });
 
 test("a subject in many pieces is split across parts of each lens, and every piece goes to one part of each lens", async () => {
-  const config = { ...ONE_LENS, pieces: piecesOf(9) };
+  const config = { ...ONE_LENS, stage: PIECE_STAGE, pieces: piecesOf(9) };
 
   const { calls, result } = await runLensAttack(config, readAll);
 
   assert.equal(calls.length, 3, "nine pieces at four per part: three parts");
   assert.deepEqual(calls.flatMap(({ prompt }) => piecesIn(prompt)).sort(), piecesOf(9).sort(), "each piece once");
-  assert.deepEqual(calls.map(({ opts }) => opts.label), ["pb1 scenarios - lens necessity r1", "pb1 scenarios - lens necessity-part2 r1", "pb1 scenarios - lens necessity-part3 r1"]);
+  assert.deepEqual(calls.map(({ opts }) => opts.label), ["pb1 code-safety-net - lens necessity r1", "pb1 code-safety-net - lens necessity-part2 r1", "pb1 code-safety-net - lens necessity-part3 r1"]);
   assert.deepEqual(result.review.notCovered, [], "all read, nothing left uncovered");
 });
 
 test("a lens that did not read some pieces is run again on only those, and its findings count", async () => {
-  const config = { ...ONE_LENS, pieces: piecesOf(3) };
+  const config = { ...ONE_LENS, stage: PIECE_STAGE, pieces: piecesOf(3) };
   let first = true;
   const agent = async (prompt) => {
     if (first) {
@@ -793,7 +795,7 @@ test("a lens that did not read some pieces is run again on only those, and its f
 });
 
 test("pieces still unread after the rerun are named in what the review did not cover", async () => {
-  const config = { ...ONE_LENS, pieces: piecesOf(2) };
+  const config = { ...ONE_LENS, stage: PIECE_STAGE, pieces: piecesOf(2) };
   const agent = async () => ({ pb_key: "k", ambiguity: null, not_checked: null, findings: [], pieces_read: [] });
 
   const { calls, result } = await runLensAttack(config, agent);

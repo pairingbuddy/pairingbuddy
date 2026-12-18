@@ -34,11 +34,13 @@ async function lensAttack(config) {
     ...(config.schema === undefined ? {} : { schema: config.schema }),
   });
   // Every piece goes to one part of each lens, and a part that skipped pieces reads them once more (cover-pieces.mjs).
-  const { parts, results, answered, healed, unreadLines } = await coverPieces({ readers: config.lenses, pieces: config.pieces, callPart });
+  // Only a piece stage's review is split over pieces (piecesOfReview): any other runs each lens once, whatever pieces it is given.
+  const { parts, results, answered, healed, unreadLines } = await coverPieces({ readers: config.lenses, pieces: piecesOfReview(config.stage, config.pieces), callPart });
   const lensReturns = parts.map((part, i) => ({ lens: part.lens, result: results[i] }));
   const ranked = rankLensReturns(lensReturns, config);
   const plan = { ...ranked, uncovered: ranked.uncovered.filter((name) => !healed.has(name)) };
   plan.trimmed.forEach(({ lens, dropped }) => log(`lens ${lens} trimmed ${dropped} finding(s) past its cap`));
+  if (plan.duplicates.length > 0) log(`${plan.duplicates.length} finding(s) said again by another lens or part go on once`);
   // config.agentBudget is what is left of the stage's maxAgents for this call; the lenses are already spawned and count
   // against it, and they are never capped. Findings the budget leaves no refuter for stay unrefuted.
   const budget = config.agentBudget ?? Infinity;
