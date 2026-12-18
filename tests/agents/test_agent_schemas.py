@@ -589,7 +589,19 @@ def test_pr_drafter_names_a_bug_fixs_family_from_the_task_record():
 
 def test_design_ux_agent_docs_return_is_not_an_extra():
     """With a paths block the design agents return the result and write no file, not also a file."""
-    pytest.fail("placeholder: not implemented yet")
+    for agent_name in [
+        "design-ux-visual-builder",
+        "design-ux-explorer",
+        "design-ux-gallery-generator",
+    ]:
+        content = (AGENTS_DIR / f"{agent_name}.md").read_text().lower()
+
+        assert "also return the result" not in content, (
+            f"{agent_name} still says the return is made 'also', beside an output file"
+        )
+        assert "write no output file" in content, (
+            f"{agent_name} does not say a run with a paths block writes no output file"
+        )
 
 
 def test_design_ux_agent_docs_keep_legacy_files_without_paths():
