@@ -77,8 +77,45 @@ test("unchecked-tasks-replaced", async () => {
   assert.deepEqual(titles, ["1", "3", "2", "4"], "checked tasks keep their position and order among the tasks");
 });
 
-test("pr-lines-kept", () => {
-  assert.fail("not implemented: every '#### PR:' heading line and PR line in the plan is still present, in the same place, after the re-plan merge");
+test("pr-lines-kept", async () => {
+  const { mergeReplan } = await import("../../shared-node/replan.mjs");
+  const plan = [
+    "# Plan",
+    "",
+    "### TB1: Parse units",
+    "",
+    "#### PR: Parse the unit headings",
+    "",
+    "- [x] **Task 1: Finished work**",
+    "  Files: a.mjs",
+    "",
+    "#### PR: Write the unit branches",
+    "",
+    "- [ ] **Task 2: Old open work**",
+    "  Files: b.mjs",
+    "",
+  ].join("\n");
+  const replanned = [
+    "# Plan",
+    "",
+    "### TB1: Parse units",
+    "",
+    "- [x] **Task 1: Finished work**",
+    "  Files: a.mjs",
+    "",
+    "- [ ] **Task 2: New open work**",
+    "  Files: b.mjs, c.mjs",
+    "",
+  ].join("\n");
+
+  const lines = mergeReplan(plan, replanned).plan.split("\n");
+
+  const first = lines.indexOf("#### PR: Parse the unit headings");
+  const second = lines.indexOf("#### PR: Write the unit branches");
+  assert.ok(first > lines.indexOf("### TB1: Parse units"), "the first PR heading is kept under its unit heading");
+  assert.ok(first < lines.indexOf("- [x] **Task 1: Finished work**"), "the first PR heading stays before its task");
+  assert.ok(second > lines.indexOf("- [x] **Task 1: Finished work**"), "the second PR heading stays after the first group's task");
+  assert.ok(second < lines.indexOf("- [ ] **Task 2: New open work**"), "the second PR heading stays before its re-planned task");
 });
 
 test("replan-tries-to-change-checked-task", () => {
