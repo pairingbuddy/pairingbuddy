@@ -1042,4 +1042,13 @@ test("fix-loop-below-cap-adds-no-set-aside-note", async () => {
 });
 
 // Test case: fix-loop-set-aside-note-once-per-stage
-test("fix-loop-set-aside-note-once-per-stage", () => assert.fail("not implemented: fix-loop-set-aside-note-once-per-stage"));
+test("fix-loop-set-aside-note-once-per-stage", async () => {
+  const rollbacks = (n) => ({ cli_exit_code: 0, cli_output: JSON.stringify({ ok: true, key: "k", failedAttempts: n, maxAttempts: MAX_ATTEMPTS, capped: n >= MAX_ATTEMPTS, stopped: false }) });
+  const { respond } = scriptedAgents({ lenses: { code: [finding("R1", "one")], tests: [finding("R3", "three")] }, verdicts: Array(30).fill("wrong-direction"), rollbacks });
+
+  const { calls, result } = await runFixLoop(baseConfig(), guardFixSpawns(respond));
+
+  assert.deepEqual(fixCallsOf(calls).map(({ prompt }) => itemOfPrompt(prompt)), ["g1", "g1", "g1", "g1", "g1", "g2"], "g2 is tried once after g1 met the cap, and its fix is rolled back too");
+  assert.equal(result.capped, true, "the loop ends capped");
+  assert.equal(setAsideNotesOf(result.lessons).length, 1, `one set-aside note for the stage, not one per group: ${JSON.stringify(result.lessons)}`);
+});
