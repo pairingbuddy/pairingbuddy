@@ -1,10 +1,13 @@
 // Scenario: requirements-lens-map, fix-loop-models, attempt-cap-set-aside, rollback-without-commit, misalignment-corpus (plan-requirements). The tests that call notImplemented are placeholders, RED until built.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, copyFileSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { blockOf, runScript } from "./harness.mjs";
+import { execFileSync } from "./pb-in-process.mjs";
 import { fixAttemptRound } from "../../shared-node/keys.mjs";
 import { buildLabel } from "../../shared-node/labels.mjs";
 
@@ -234,4 +237,47 @@ test("requirements-fix-and-rollback-path", async () => {
 });
 
 // Test case: requirements-past-cap-note-without-pb-note
-test("requirements-past-cap-note-without-pb-note", () => assert.fail("not implemented: requirements-past-cap-note-without-pb-note"));
+test("requirements-past-cap-note-without-pb-note", async () => {
+  const finding = { rule: "ambiguity-rule-1", severity: "medium", kind: "fix-here", title: "ambiguity issue", claim: "the requirement can be read two ways", where: "requirements.json:ambiguity.1" };
+  const lensOf = (prompt) => JSON.parse(blockOf(prompt, "lens"));
+  const findingIdOf = (prompt) => /^Finding id: (.+)$/m.exec(prompt)[1];
+  const commandsOf = (prompt) => blockOf(prompt, "commands");
+  const alwaysOffCourseNoNote = async (prompt, opts) => {
+    if (opts.agentType === "pairingbuddy:lens") return { findings: lensOf(prompt) === "ambiguity" ? [finding] : [] };
+    if (opts.agentType === "pairingbuddy:refuter" && opts.label !== BIAS_LABEL) {
+      return { finding_id: findingIdOf(prompt), verdict: "survives", reason: "the attack failed", ambiguity: null, not_checked: null };
+    }
+    if (opts.agentType === "pairingbuddy:course-checker") {
+      return { finding_id: JSON.parse(blockOf(prompt, "findings"))[0].id, verdict: "wrong-direction", mistake: "other", what_went_wrong: "off course" };
+    }
+    if (opts.agentType === "pairingbuddy:runner" && commandsOf(prompt).includes("rollback --artifact")) {
+      return { cli_exit_code: 0, cli_output: JSON.stringify({ ok: true }) };
+    }
+    return standIn(prompt, opts);
+  };
+
+  // The stage is bundled from its sources here, so the check follows the source of the fix loop, not a stale generated copy.
+  const REPO = fileURLToPath(new URL("../../", import.meta.url));
+  const root = mkdtempSync(join(tmpdir(), "pb-req-note-"));
+  let run;
+  try {
+    mkdirSync(join(root, "workflows-src", "stages"), { recursive: true });
+    symlinkSync(join(REPO, "shared-node"), join(root, "shared-node"));
+    symlinkSync(join(REPO, "workflows-src", "shared"), join(root, "workflows-src", "shared"));
+    symlinkSync(join(REPO, "contracts"), join(root, "contracts"));
+    copyFileSync(join(REPO, "workflows-src", "stages", "plan-requirements.mjs"), join(root, "workflows-src", "stages", "plan-requirements.mjs"));
+    execFileSync(process.execPath, [join(REPO, "scripts", "build-workflows.mjs"), "--root", root, "--src", join(root, "workflows-src"), "--out", join(root, "out")]);
+    run = await runScript(join(root, "out", "plan-requirements.js"), { args: ARGS, agent: alwaysOffCourseNoNote });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+  const { calls, result } = run;
+
+  const setAsideNotes = result.lensAttack.lessons.filter((lesson) => /set aside/i.test(lesson) && /\bcap\b/i.test(lesson) && /\b5\b/.test(lesson));
+  assert.equal(setAsideNotes.length, 1, `the stage's own set-aside note naming the cap of 5 is in lessons: ${JSON.stringify(result.lensAttack.lessons)}`);
+  assert.equal(result.lensAttack.capped, true, "past the cap the work is set aside");
+  assert.equal(result.stopReason ?? null, null, "the cap never stops the run");
+  const commands = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:runner").map(({ prompt }) => commandsOf(prompt)).join("\n");
+  assert.ok(!commands.includes("stage stop"), "no stage stop runs");
+  assert.ok(commands.includes("stage finish"), "the stage goes on to finish");
+});
