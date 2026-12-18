@@ -1013,8 +1013,38 @@ test("edge 21 only the control session registers the pb control command", async 
   assert.match(guard, /\bif\b[^\n]*control|control[^\n]*(&&|\?)/i, "that registration is guarded by a check that the session is the control session, so every other session never registers it");
 });
 
-test("edge 22 pb control in the control session shows every running session with goal state and needs you", () => {
-  assert.fail("placeholder: not implemented");
+test("edge 22 pb control in the control session shows every running session with goal state and needs you", async () => {
+  const { announce, writeRecord } = await import("../../shared-node/control-session.mjs");
+  const { readFileSync, mkdtempSync, rmSync } = await import("node:fs");
+  const { spawnSync } = await import("node:child_process");
+  const { tmpdir } = await import("node:os");
+  const { join, dirname } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+  const registerSource = readFileSync(join(root, "mod", "register.tsx"), "utf8");
+  const handler = registerSource.split("\n").find((line) => /e\.command\s*===\s*['"]pb-control['"]/.test(line)) ?? "";
+  const home = mkdtempSync(join(tmpdir(), "control-session-home-"));
+  const cwd = mkdtempSync(join(tmpdir(), "control-session-cwd-"));
+  const env = { ...process.env, HOME: home, PAIRINGBUDDY_SOLO: "", PAIRINGBUDDY_GATE_POLICY: "", CLAUDE_CODE_ENTRYPOINT: "" };
+  const recordsDir = join(home, ".pairingbuddy", "control", "records");
+
+  try {
+    const now = new Date().toISOString();
+    writeRecord({ dir: recordsDir, record: announce({ session_id: "s1", goal: "Goal one", state: "working", now }) });
+    writeRecord({ dir: recordsDir, record: announce({ session_id: "s2", goal: "Goal two", state: "asking", question: "Which design?", question_id: "q2", now }) });
+    const shown = spawnSync("node", [join(root, "cli", "pb.mjs"), "human", "control-view"], { cwd, env, encoding: "utf8" }).stdout;
+
+    assert.ok(handler, "the mod answers the pb-control command in its command.run handler");
+    assert.match(handler, /control-?view|runControl/i, "the handler of pb-control runs the control view, not another view");
+    assert.match(handler, /text/, "the handler returns the control view as the command's text");
+    assert.match(shown, /Goal one/, "the control view shows the goal of every running session");
+    assert.match(shown, /Goal two/, "the control view shows the goal of the second session");
+    assert.match(shown, /"state"\s*:\s*"asking"/, "the control view shows each session's state");
+    assert.match(shown, /"needs_you"\s*:\s*true/, "the control view shows which session needs you");
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+    rmSync(cwd, { recursive: true, force: true });
+  }
 });
 
 test("edge 23 post tool use heartbeat re-announces the session as working", () => {
