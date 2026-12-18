@@ -855,8 +855,35 @@ test("edge 16 announced goal comes from the real session goal not the cwd", asyn
   }
 });
 
-test("edge 17 take once inbox reader is called from stop and prompt submit hooks", () => {
-  assert.fail("not implemented: a take-once inbox reader is called from the Stop and UserPromptSubmit hooks so routed answers and tasks reach the target session");
+test("edge 17 take once inbox reader is called from stop and prompt submit hooks", async () => {
+  const controlSession = await import("../../shared-node/control-session.mjs");
+  const { deliver } = controlSession;
+  const { readFileSync, mkdtempSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join, dirname } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+  const inboxDir = mkdtempSync(join(tmpdir(), "control-session-inbox-"));
+  const calledIn = (name) => /\btakeInbox\s*\(/.test(readFileSync(join(root, "hooks", name), "utf8"));
+
+  try {
+    const exported = typeof controlSession.takeInbox === "function";
+    let first = [];
+    let second = [];
+    if (exported) {
+      deliver({ inboxDir, deliveries: [{ session_id: "s1", question_id: "q1", text: "Use the file design" }] });
+      first = controlSession.takeInbox({ inboxDir, session_id: "s1" });
+      second = controlSession.takeInbox({ inboxDir, session_id: "s1" });
+    }
+
+    assert.ok(exported, "the control session module exports a take-once inbox reader, takeInbox");
+    assert.equal(first.length, 1, "the first take returns the routed entry");
+    assert.equal(second.length, 0, "the second take returns nothing, so an entry reaches the session once");
+    assert.ok(calledIn("stop.mjs"), "the Stop hook calls takeInbox, so a routed answer or task reaches a session that stops");
+    assert.ok(calledIn("prompt-resume.mjs"), "the UserPromptSubmit hook calls takeInbox, so a routed answer or task reaches a session on its next prompt");
+  } finally {
+    rmSync(inboxDir, { recursive: true, force: true });
+  }
 });
 
 test("edge 18 hook reads control inbox injects each entry and clears delivered ones", () => {
