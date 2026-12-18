@@ -108,10 +108,13 @@ async function tellUnderAuto(payload, root) {
 // The turn ends: this session announces itself to the control session as done and ready for the next task.
 async function announceDone(payload) {
   try {
-    const { announce, writeRecord } = await import("../shared-node/control-session.mjs");
+    const { announce, writeRecord, readRecords } = await import("../shared-node/control-session.mjs");
     const { homedir } = await import("node:os");
+    const dir = join(homedir(), ".pairingbuddy", "control", "records");
+    // A session whose question is still open is waiting for an answer, not done.
+    if (readRecords({ dir }).some((r) => r.session_id === String(payload.session_id) && r.state === "asking")) return;
     const record = announce({ session_id: String(payload.session_id), goal: String(payload.cwd ?? ""), state: "done", now: new Date().toISOString() });
-    writeRecord({ dir: join(homedir(), ".pairingbuddy", "control", "records"), record });
+    writeRecord({ dir, record });
   } catch {
     // announcing is best effort: the session's own pane still asks
   }
