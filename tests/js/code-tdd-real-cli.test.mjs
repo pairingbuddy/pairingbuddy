@@ -13,9 +13,12 @@ import { ROOT, STAGE_SCRIPT, agents, git, makeRepo, removeTempDirs, row } from "
 after(removeTempDirs);
 
 const BLOCKER = "the test cannot pass without a change to its own test file, tests/a.mjs: drop the retired option there";
+// t1 passes on the code t0's GREEN wrote, and fails without it: pb's proof puts src.mjs back as before the task.
+const T1_NEEDS_T0_CODE = { "tests/a.mjs::t1": [["src.mjs", "the change"]] };
 
 // The live path: t0 goes through RED and GREEN; t1's GREEN is blocked by t1's own test file twice, pb sends it back
-// to RED, and the rewritten test passes at once on t0's code. pb keeps t1 as covered, and the stage finishes.
+// to RED, and the rewritten test passes at once on t0's code. pb proves it fails without that code, keeps t1 as
+// covered, and the stage finishes.
 test("a GREEN blocked by its own test file goes back to RED, the rewrite passes on earlier code, and the stage finishes", async () => {
   const repo = makeRepo();
   const greens = { t0: 0, t1: 0 };
@@ -35,7 +38,7 @@ test("a GREEN blocked by its own test file goes back to RED, the rewrite passes 
     }
     if (role === "implement-tests") {
       repo.write("tests/a.mjs", "real t0\nreal t1\n");
-      repo.outcomes({ "tests/a.mjs::t0": 0, "tests/a.mjs::t1": 0 });
+      repo.outcomes({ "tests/a.mjs::t0": 0, needsFiles: T1_NEEDS_T0_CODE });
       return { commit_subject: "drop the retired option from t1", files_changed: ["tests/a.mjs"] };
     }
     if (role === "implement-code" && id === "t0") {
@@ -141,7 +144,7 @@ test("a covered RED that breaks an earlier test is refused, the retry keeps it p
       // The first try rewrites the shared fixture in a way that breaks t0; the retry, told so, keeps t0 working.
       repo.write("tests/fixture.mjs", reds.t1 === 1 ? "fixture that breaks t0\n" : "fixture both tests use\n");
       repo.write("tests/a.mjs", "real t0\nreal t1\n");
-      repo.outcomes({ "tests/a.mjs::t0": reds.t1 === 1 ? 1 : 0, "tests/a.mjs::t1": 0 });
+      repo.outcomes({ "tests/a.mjs::t0": reds.t1 === 1 ? 1 : 0, needsFiles: T1_NEEDS_T0_CODE });
       return { commit_subject: "cover t1", files_changed: ["tests/a.mjs", "tests/fixture.mjs"] };
     }
     if (role === "verify-test-coverage") return { status: "complete", scenarios_covered: 1, scenarios_total: 1, test_cases_covered: 2, test_cases_total: 2, gaps: [] };

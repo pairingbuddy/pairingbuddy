@@ -4,7 +4,7 @@ import { postableComment, postedLine } from "../shared-node/pr-comment.mjs";
 import { fullRunStanding, fullSuiteStage, lastTaskGreen, reusableFull } from "../shared-node/full-suite.mjs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { appendFileSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, linkSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, posix, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,7 +19,8 @@ import { backToRedRecord, cycleRefusal, rebuildStop, reopenedRecord } from "../s
 import { baselineFailures, excusedByBaseline, failed, greenBefore, judgedRecord, runKey, suiteGreen, suiteRed } from "../shared-node/baseline.mjs";
 import { judgedShrink, shrinkText, suiteReach } from "../shared-node/suite-shrink.mjs";
 import { doneConditionsStop, judgedConditions, unmetConditions, unmetText } from "../shared-node/done-conditions.mjs";
-import { EXISTING_TEST_BY, acceptanceGaps, codeFilesOf, edgeBehaviourProblem, edgeGapStates, existingTestProblem, edgeGapsReport, edgeGapsStop, edgeGapsToHand, newBehaviourOf, pendingEdgeGaps, sourceTextOnly, testBodyOf, withEdgeGaps, withGapsHanded } from "../shared-node/edge-behaviour.mjs";
+import { RestoreFailed, notProvenText, proofRecord, proofRefs, proofTargets, proveCanFail } from "../shared-node/mutation-proof.mjs";
+import { EXISTING_TEST_BY, acceptanceGaps, codeFilesOf, edgeBehaviourProblem, edgeGapStates, existingTestProblem, edgeGapsReport, edgeGapsStop, edgeGapsToHand, gapsWithNoTestCase, newBehaviourOf, noTestCaseText, pendingEdgeGaps, sourceTextOnly, testBodyOf, withEdgeGaps, withGapsHanded } from "../shared-node/edge-behaviour.mjs";
 import { KEEP_LOCAL_LABEL, PUBLISH_LABEL, addRedoNote, appendGuidance, recordAnswer, GO_ON_WAIT, PUBLISH_GATE, answeredGate, carriedReviewDoubt, findingGist, isHumanApproved, reviewQueuedAtTaskEnd, triageUnfixed, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, changedConfigs, deferredAtGate, finalChecksDoubt, unitQuestionDoubts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, takeBackRedoNote, typePassedOn, voidPublish } from "../shared-node/gates.mjs";
 import { isHumanWait, recordWaitAnswer } from "../shared-node/human-waits.mjs";
 import { addTypedNote, recordTyped } from "../shared-node/typed-record.mjs";
@@ -207,7 +208,7 @@ export const EFFECTS = {
   publish: "Pushes the approved commit, opens or adopts the pull request, writes the plan's PR line, deletes the refs under the unit's own prefix (its rollback refs) and closes the unit. Only what G:publish approved goes out; the branch stays.",
   "human abandon": "Leaves the unit: everything under .pairingbuddy/run/ goes (the unit's record and its open run). Commits, the branch and the working tree are not touched.",
   "human cut-test": "Takes the named tests off the code run's list, evidence and all; each cut keeps its reason and evidence and becomes a final check a person still runs, listed in the report.",
-  "human edge-test": "Names an existing test for an edge gap (behaviour a step outside RED and GREEN would have written with no failing test first). pb takes it only when the test is at HEAD, is no grep of the source, imports the code the behaviour lives in, and passes when pb runs it; then the gap counts as built, for pb status and pb task end alike. The test and the code stay as they are; a refused one says why, and nothing is recorded.",
+  "human edge-test": "Names an existing test for an edge gap (behaviour a step outside RED and GREEN would have written with no failing test first). pb takes it only when the test is at HEAD, is no grep of the source, and passes when pb runs it, and then fails when pb takes the behaviour's code away (its files as they were before that code was written; pb puts them back byte for byte); then the gap counts as built, for pb status and pb task end alike. The test and the code stay as they are; a refused one says why, and nothing is recorded.",
   "human take-base": "Merges the open unit's moved base in now; a merge rewrites no recorded commit. Conflicts stay marked and recorded for the Mend. Refused while a stage runs or on a dirty tree.",
   "human adopt": "Makes this session the open run's owner; nothing else changes. --force takes it from an owner seen recently.",
   "human pause": "The running stage finishes, then no new stage starts until pb human resume. Nothing is cleared or undone: the run stays as it is.",
@@ -2063,17 +2064,6 @@ function orStop(path, { step, key }, code, action) {
   }
 }
 
-// A test that passes before any code goes back to its writer once, with the evidence: a first try often checks what is
-// already there. The pass is counted on the test's record, so a second one is kept as a regression guard, which the
-// task's end names. It never stops the run: whether to keep it is the human's to say at the task's end.
-function redPassesOnce({ step, key, path }, id, run) {
-  updateLedger(path, (ledger) => {
-    assertCurrentKey(step, key, ledger);
-    return withPerTest(ledger, id, { ...perTestOf(ledger, id), prePasses: (perTestOf(ledger, id).prePasses ?? 0) + 1 });
-  });
-  throw new Refusal(`test ${id} already passes, before any code was written (it exited 0), so its RED proves nothing. Rewrite it so it checks the behaviour the task adds, which the code does not have yet, so it fails now. Its run: ${runSummary(run.excerpt, run.exitCode)}. Its output:\n${excerptTail(run.excerpt)}`);
-}
-
 // The evidence for stage finish, so a step with no change counts as done too. It is stamped from the key, which was
 // checked against the ledger: whatever the ledger says by now is someone else's attempt.
 function withCheckpoint(ledger, record) {
@@ -2506,6 +2496,9 @@ async function placeholdersCheckpoint(context) {
   assertRowsNew(context, base, scope.rows);
   assertNamesAsDeclared(context, scope.rows);
   assertExistingRows(context, readTestConfig(context.root, context.ledger.configHash), base, scope.rows);
+  // Every edge gap handed at this attempt gets a test case of its own: "already tested" ends no gap.
+  const noCase = gapsWithNoTestCase({ tests: context.ledger.tests, rows: scope.rows, stage: context.ledger.stage });
+  if (noCase.length > 0) advise(context, noTestCaseText(noCase));
   const recorded = { ...context, record: { base } };
   const plan = planFor(context, scope);
   const done = plan === null ? noChange(recorded) : commitPlan(recorded, plan, headOf(context.root));
@@ -2596,10 +2589,11 @@ const excerptTail = (excerpt, chars = EXCERPT_TAIL) => excerpt.slice(-chars);
 const noTestCollected = (run) => (collectedNoTest(run) ? ", which is pytest collecting no test: its selector names none" : "");
 const stepNotMet = (step, id, run) => `test ${id} is not ${step.toUpperCase()}: exit ${run.exitCode}${provesNothing(step, run.exitCode)}${noTestCollected(run)}, so nothing was committed. Its output:\n${excerptTail(run.excerpt)}`;
 
-// guard: "no-human" marks a test kept as a regression guard because it passed before any code twice (redPassesOnce).
-const withCovered = (id, { exitCodes, timedOut, excerpt, head }, after, guard = null) => (sha) => (ledger) => {
+// guard: "no-human" marked a test kept as a regression guard because it passed before any code twice (no longer made:
+// every pass at once now needs pb's proof). proof: what pb took away and how the test failed (provedToFail).
+const withCovered = (id, { exitCodes, timedOut, excerpt, head }, after, guard = null, proof = null) => (sha) => (ledger) => {
   const entry = perTestOf(ledger, id);
-  const covered = { stage: ledger.stage.name, attempt: ledger.stage.attempt, done: true, exitCodes, timedOut, excerpt, head, sha: sha ?? entry.covered?.sha ?? null, after, ...(guard === null ? {} : { guard }) };
+  const covered = { stage: ledger.stage.name, attempt: ledger.stage.attempt, done: true, exitCodes, timedOut, excerpt, head, sha: sha ?? entry.covered?.sha ?? null, after, ...(guard === null ? {} : { guard }), ...(proof === null ? {} : { proof }) };
   return withPerTest(ledger, id, { ...entry, covered });
 };
 
@@ -2617,9 +2611,9 @@ const guardReason = (covered) => {
 
 // Kept and committed as a test, with its GREEN skipped: the human sees it in the report and pb status.
 // A covered test commits its test file too, so the tests closed before it must still pass, as at any RED.
-async function coveredCheckpoint(context, config, plan, head, id, record, after, guard = null) {
+async function coveredCheckpoint(context, config, plan, head, id, record, after, guard = null, proof = null) {
   await requireEarlierTestsPass(context, config, id, "red");
-  const evidence = withCovered(id, record, after, guard);
+  const evidence = withCovered(id, record, after, guard, proof);
   // Nothing to commit: the commit it passed on stands as its record, so a covered test always names one.
   const done = plan === null ? noChange(context, evidence(head)) : commitPlan(context, plan, head, evidence);
   return { ...done, outcome: "covered", after };
@@ -2652,6 +2646,10 @@ async function existingCoveredCheckpoint(context, config, row, claim) {
   const id = row.test_id;
   const existing = Array.isArray(claim.existing_tests) ? claim.existing_tests.filter((t) => typeof t?.test_file === "string" && typeof t?.test_function === "string") : [];
   if (isExistingRow(row)) throw new Refusal(`test ${id} is the older test ${row.test_function} in ${row.test_file}, which this task changes, so other tests cannot stand for it and it has no placeholder to take out. Leave already_covered out: change the test at RED so it checks what its test case describes. Nothing was committed`);
+  // Live (2026-12-18): handed 9 edge gaps, the build said each was already tested and wrote nothing, and the task could
+  // never end. A gap gets a new test of its own; only the human names an existing one (pb human edge-test).
+  const gap = gapOfRow(ledger, row);
+  if (gap !== null) throw new Refusal(`test ${id} is written for ${gap.id} (${gap.text}), and a gap gets a new test of its own: "already tested by existing tests" does not build it. Leave already_covered out and write the test. If it passes at once, that is fine: pb takes the gap's code away and checks that it fails. Only the human can name an existing test for a gap (pb human edge-test). Nothing was committed`);
   if (existing.length === 0 || typeof claim.reason !== "string" || claim.reason.trim() === "") {
     throw new Refusal(`test ${id} says it is already covered, but already_covered names no existing test (test_file and test_function) or gives no reason, so nothing was committed`);
   }
@@ -2668,12 +2666,19 @@ async function existingCoveredCheckpoint(context, config, row, claim) {
     throw new Refusal(`test ${id} says it is already covered, but the existing tests it names do not pass, so nothing was committed. ${[failedRunsText(ran.runs, rows), ...none].filter(Boolean).join("\n\n")}`);
   }
   recordCycleRun(context, row, { ...record, passed: true });
+  // Each existing test that stands for it passed at once too, so each needs pb's proof that it can fail.
+  const proofs = [];
+  for (const [i, one] of existing.entries()) {
+    const proof = await provedToFail(context, { plan: plans[i], testFile: one.test_file, testText: textOrNull(join(root, one.test_file)) ?? "", gap: null });
+    if (!proof.proven) throw new Refusal(`test ${id} says it is already covered, but ${notProvenText(`${one.test_function} in ${one.test_file}`, proof.why).replace(/^test /, "the existing test ")}`);
+    proofs.push({ test_file: one.test_file, test_function: one.test_function, ...proofRecord(proof) });
+  }
   await requireEarlierTestsPass(context, config, id, "red");
   const plan = planFor(context, { testDirectories: allTestDirectories(config, [row]), testFile: row.test_file });
   const evidence = (sha) => (current) => {
     const withIt = withCovered(id, record, null, "existing")(sha)(current);
     const entry = perTestOf(withIt, id);
-    return withPerTest(withIt, id, { ...entry, covered: { ...entry.covered, existing, reason: claim.reason } });
+    return withPerTest(withIt, id, { ...entry, covered: { ...entry.covered, existing, reason: claim.reason, proofs } });
   };
   const done = plan === null ? noChange(context, evidence(head)) : commitPlan(context, plan, head, evidence);
   return { ...done, outcome: "covered", after: null };
@@ -2692,11 +2697,85 @@ function assertNoSuiteRun(root, config, row) {
   if (problem !== null) throw new Refusal(`test ${row.test_id}: ${problem}. Nothing ran and nothing was committed`);
 }
 
+// ---------- a test that passes at once must be proven to fail (shared-node/mutation-proof.mjs) ----------
+
+// The tree as the proof reads and writes it: each file's bytes and mode, written and taken out directly (no git stash).
+const treeIo = (root) => ({
+  read: (path) => {
+    try {
+      return readFileSync(join(root, path));
+    } catch {
+      return null;
+    }
+  },
+  mode: (path) => {
+    try {
+      return statSync(join(root, path)).mode & 0o7777;
+    } catch {
+      return null;
+    }
+  },
+  write: (path, bytes, mode) => {
+    writeFileSync(join(root, path), bytes);
+    if (mode !== null && mode !== undefined) chmodSync(join(root, path), mode);
+  },
+  remove: (path) => rmSync(join(root, path), { force: true }),
+});
+
+// A file's bytes at a commit, or null when it has none there.
+const bytesAt = (root) => (sha, path) => {
+  const { status, stdout } = spawnSync("git", ["show", `${sha}:${path}`], { cwd: unitGitCwd(root), stdio: ["ignore", "pipe", "ignore"], maxBuffer: OUTPUT_MAX_BUFFER });
+  return status === 0 ? stdout : null;
+};
+const commitOfRef = (root) => (ref) => tryGit(root, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]) || null;
+// The tracked files' state: the proof must leave it as it found it.
+const trackedStatus = (root) => tryGit(root, ["status", "--porcelain=v1", "--untracked-files=no"]);
+
+// The gap a test row was written for, or null.
+const gapOfRow = (ledger, row) => (Array.isArray(ledger.tests?.edgeGaps) ? ledger.tests.edgeGaps : []).find(({ id }) => id === row.test_case_id || id === row.scenario_id) ?? null;
+
+// The proof left the tree changed: pb's own failure, never the step's. The run stops with the files named.
+function proofBroke(path, text) {
+  const why = "pb's proof that a passing test can fail left the tree changed";
+  if (path !== null) updateLedger(path, (ledger) => ({ ...ledger, stop: ledger.stop ?? { reason: `${CHECK_FAILED}: ${why}`, seq: ledger.seq + 1, code: CHECK_FAILED, why, detail: text, options: ["Restore the files named with git, report it with /pb-report, then tell the session to run pb stage fail. Do not try to fix pb from this session."] } }));
+  throw new Refusal(`the run stopped: ${why}. ${text}`);
+}
+
+// pb's own proof that a test that passed can fail: the code it is meant to cover is taken away (put back as it was before
+// that code was written, or taken out when no such state exists), just that test runs and must fail, and every file is put
+// back byte for byte, checked file by file and against git's view of the tracked files. No agent can claim it: pb runs it.
+// plan: the test's own run; testText: its file as it stands; gap: the edge gap it was written for, or null. path: the
+// ledger to stop on when the tree is left changed (null: refuse only). Returns proveCanFail's result.
+async function provedToFail({ root, ledger, path = null }, { plan, run = () => runPlan(plan, root), testFile, testText, gap }) {
+  const config = readTestConfig(root, ledger.configHash);
+  const targets = proofTargets({ testFile, testText, gap, taskFiles: filesOfCommits(root, ledger.commits), testDirectories: allTestDirectories(config) });
+  if (targets.files.length === 0) return { proven: false, why: targets.why };
+  const tracked = trackedStatus(root);
+  let proof;
+  try {
+    proof = await proveCanFail({ files: targets.files, refs: proofRefs({ gap, checkpoints: ledger.checkpoints, commits: ledger.commits }), io: treeIo(root), at: bytesAt(root), resolve: commitOfRef(root), run });
+  } catch (e) {
+    if (e instanceof RestoreFailed) proofBroke(path, e.message);
+    throw e;
+  }
+  if (trackedStatus(root) !== tracked) proofBroke(path, `git's view of the tracked files differs after the proof of ${testFile}: it was\n${tracked}\nand is now\n${trackedStatus(root)}`);
+  return proof;
+}
+
+// A run of the test's whole file, read for this test as judgedCycleRun reads it: failing (exit 1) only when the runner
+// names it failing, or names it and lists no failures in a failing run.
+async function fileRunOfTest(config, row, root) {
+  const again = await tolerantRun(ownFilePlan(config, row, root), root);
+  const listed = again.failures ?? [];
+  const failing = typeof again.cannotRun !== "string" && namesTest(again, row) && failedRun(again) && (listed.length === 0 || listed.some((line) => line.includes(row.test_function)));
+  return { exitCode: failing ? 1 : 0, timedOut: again.timedOut === true, excerpt: String(again.excerpt ?? again.cannotRun ?? "") };
+}
+
 // A test written for an edge gap must run the behaviour: one that only reads source text and matches the gap's words in
 // it goes RED, then GREEN on the words alone (live, build unit T8c), so it is refused before it runs (sourceTextOnly).
 function assertGapTestRunsBehaviour(root, ledger, row) {
-  const gap = (Array.isArray(ledger.tests?.edgeGaps) ? ledger.tests.edgeGaps : []).find(({ id }) => id === row.test_case_id || id === row.scenario_id);
-  if (gap === undefined) return;
+  const gap = gapOfRow(ledger, row);
+  if (gap === null) return;
   let text;
   try {
     text = readFileSync(join(root, row.test_file), "utf8");
@@ -2742,11 +2821,14 @@ async function cycleCheckpoint(context) {
   const record = { ...cycleRun(run, passed), head, ...(said === "" ? {} : { ambiguity: said }), ...(judged.fileRun === undefined ? {} : { fileRun: judged.fileRun }) };
   recordCycleRun(context, row, record);
   if (heavy !== null) throw new Refusal(heavy);
-  const after = passed ? null : coveredBy(step, run, ledger);
-  if (after !== null) return coveredCheckpoint(context, config, plan, head, id, record, after);
-  if (step === "red" && run.exitCode === 0) {
-    if ((perTestOf(ledger, id).prePasses ?? 0) > 0) return coveredCheckpoint(context, config, plan, head, id, record, null, "no-human");
-    redPassesOnce(context, id, run);
+  // A test that passes at RED is fine once pb proves it can fail: then it is covered (its GREEN skipped), with the proof.
+  if (step === "red" && !passed && run.exitCode === 0 && run.timedOut !== true) {
+    // When the run of the test alone did not speak for it (its file's run did, judgedCycleRun), it fails whatever the
+    // code, so the proof reads the file's run as the RED did: failing only when it names this test failing.
+    const proofRun = judged.run === undefined ? undefined : () => fileRunOfTest(config, row, root);
+    const proof = await provedToFail(context, { plan: test, run: proofRun, testFile: row.test_file, testText: textOrNull(join(root, row.test_file)) ?? "", gap: gapOfRow(ledger, row) });
+    if (!proof.proven) throw new Refusal(`${notProvenText(id, proof.why)}. Its run: ${runSummary(run.excerpt, run.exitCode)}. Its output:\n${excerptTail(run.excerpt)}`);
+    return coveredCheckpoint(context, config, plan, head, id, record, coveredBy(step, run, ledger), null, proofRecord(proof));
   }
   if (!passed && step === "green") sendBackWhenStuck(context, id, perTestOf(ledger, id), record, run);
   if (!passed) throw new Refusal(stepNotMet(step, id, run));
@@ -3325,7 +3407,10 @@ async function humanEdgeTest(args) {
   const ran = await suiteRecord([plan], root, ledger.stage);
   const none = ranNoTest(plan, ran.runs[0], row);
   if (!ran.passed || none !== null) throw refuse(`it does not pass when pb runs it: ${none ?? failedRunsText(ran.runs, [row])}`);
-  const existingTest = { test_file: testFile, test_function: testName, runner_id: runner, head: headOf(root), at: new Date().toISOString() };
+  // It passes at once, so it stands only once pb proves it fails with the gap's code taken away.
+  const proof = await provedToFail({ root, ledger, path }, { plan, testFile, testText: text, gap });
+  if (!proof.proven) throw refuse(`${proof.why}, so it does not test that behaviour`);
+  const existingTest = { test_file: testFile, test_function: testName, runner_id: runner, head: headOf(root), at: new Date().toISOString(), proof: proofRecord(proof) };
   updateLedger(path, (current) => ({ ...current, tests: { ...current.tests, edgeGaps: (current.tests?.edgeGaps ?? []).map((each) => (each.id === id ? { ...each, existingTest } : each)) } }));
   return { ok: true, gap: id, built: true, by: `${EXISTING_TEST_BY}: ${testFile}::${testName}` };
 }
@@ -3456,7 +3541,7 @@ function assertEdgeGapsBuilt(root, path, ledger) {
       const reopened = net === undefined ? current : reopenStage(current, net.name, gates);
       return { ...withStageStatus(reopened, TDD_STAGE, REDO_STATUS), sentBack: [...(current.sentBack ?? []), { from: EDGE_SENDER, to: TDD_STAGE, seq: current.seq + 1 }] };
     });
-    throw new Refusal(`behaviour pb handed back to the build has no test that went RED, then GREEN, or passed at once: ${named}. So the task cannot end yet. The run was sent back to the build, which writes a failing test for each first, then the ${plainName(SAFETY_NET_STAGE)} runs again: run ${pbCommand("status --action")} and start the stage it names, then run ${pbCommand("task end")} again`);
+    throw new Refusal(`behaviour pb handed back to the build has no test that went RED, then GREEN, or passed at once and then failed with its code taken away: ${named}. So the task cannot end yet. The run was sent back to the build, which writes a failing test for each first, then the ${plainName(SAFETY_NET_STAGE)} runs again: run ${pbCommand("status --action")} and start the stage it names, then run ${pbCommand("task end")} again`);
   }
   const sentBack = (ledger.sentBack ?? []).filter(({ to }) => to === TDD_STAGE).length;
   const edge = edgeGapsStop(unbuilt, { sentBack, hasBuild });
@@ -5431,7 +5516,8 @@ function taskEnd(args) {
   const branch = opened?.unit.branch ?? branchOf(root);
   // Tests the human cut are left to a person: the end names them, with the human's reasons.
   const cut = (Array.isArray(ledger.tests?.cut) ? ledger.tests.cut : []).map(({ id, reason }) => ({ id, reason }));
-  // So are the tests kept as regression guards: each passed before any code twice (redPassesOnce).
+  // So are the tests a run from before pb's proof kept as regression guards (each passed before any code twice), and the
+  // ones existing tests stand for.
   const guards = Object.entries(ledger.tests?.perTest ?? {}).filter(([, record]) => Object.hasOwn(GUARD_REASONS, record?.covered?.guard)).map(([id, record]) => ({ id, reason: guardReason(record.covered) }));
   appendTaskRecord(opened);
   markTaskQuestions(opened, ledger);

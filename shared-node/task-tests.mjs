@@ -30,7 +30,8 @@ function alreadyWhy(covered) {
     const names = (Array.isArray(covered.existing) ? covered.existing : []).map(({ test_function: name }) => name).filter(Boolean);
     return `existing tests already check this${names.length ? `: ${names.join(", ")}` : ""}`;
   }
-  return GUARD_WHY[covered.guard] ?? ALREADY_PASSED_WHY;
+  // A record from before pb's proof says only that it passed.
+  return GUARD_WHY[covered.guard] ?? (covered.proof ? ALREADY_PASSED_WHY : "it passed before any new code, so no new code was needed");
 }
 
 const PHASE_STATE = { RED: "writing", GREEN: "green", REFACTOR: "refactor" };

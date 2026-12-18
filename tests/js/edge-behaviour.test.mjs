@@ -112,6 +112,9 @@ test("the gaps go to the build as a coverage report the placeholders step alread
   assert.deepEqual(report.gaps.map(({ scenario_id: id }) => id), ["edge-1", "acceptance-1"]);
   assert.match(report.gaps[0].description, /the totals row/);
   assert.match(report.gaps[0].description, /failing test/);
+  // Live (2026-12-18): the step decided every gap "is already tested" and wrote none.
+  assert.match(report.notes, /Every gap needs a new test of its own: "already tested" does not count/);
+  assert.match(report.notes, /passes at once, that is fine: pb takes the gap's code away and checks that it fails/);
 });
 
 test("an acceptance check that fails at the build's end is unmet, unless it failed before the task and the task does not name it", () => {
