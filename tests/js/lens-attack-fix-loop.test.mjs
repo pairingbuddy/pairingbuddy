@@ -1010,7 +1010,18 @@ test("fix-loop-capped-by-rollback-adds-set-aside-note", async () => {
 });
 
 // Test case: fix-loop-capped-by-partial-fix-adds-set-aside-note
-test("fix-loop-capped-by-partial-fix-adds-set-aside-note", () => assert.fail("not implemented: fix-loop-capped-by-partial-fix-adds-set-aside-note"));
+test("fix-loop-capped-by-partial-fix-adds-set-aside-note", async () => {
+  const missed = { verdict: "wrong-direction", mistake: "missed-finding", finding_index: 0 };
+  const { respond } = scriptedAgents({ lenses: { code: [finding("R1", "one"), finding("R2", "two")] }, verdicts: Array(30).fill(missed), rollbacks: noNoteRollbacks });
+
+  const { calls, result } = await runFixLoop(baseConfig({ priorRollbacks: MAX_ATTEMPTS - 1 }), guardFixSpawns(respond));
+
+  assert.equal(result.capped, true, "the loop ends capped");
+  assert.equal(result.stopReason, null, "the cap stops no run");
+  assert.equal(rollbackCallsOf(calls).length, 0, "the cap came through a partial fix: no rollback ran, so pb printed no note");
+  assert.equal(fixCallsOf(calls).length, 1, "the group is not retried after the cap");
+  assert.equal(setAsideNotesOf(result.lessons).length, 1, `the stage's own set-aside note naming the cap is in lessons: ${JSON.stringify(result.lessons)}`);
+});
 
 // Test case: fix-loop-below-cap-adds-no-set-aside-note
 test("fix-loop-below-cap-adds-no-set-aside-note", () => assert.fail("not implemented: fix-loop-below-cap-adds-no-set-aside-note"));
