@@ -1,7 +1,7 @@
 // The tracked docs (ARCHITECTURE.md, CLAUDE.md, CHANGELOG.md, README.md) hold the durable decisions and must match the repo.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -35,8 +35,28 @@ test("plans-scan-flags-planted-reference", () => {
   assert.deepEqual(cleanHits, []);
 });
 
+// The names under the top-level `section:` key of a YAML file (its two-space-indented keys).
+function yamlSectionKeys(text, section) {
+  const keys = [];
+  let inside = false;
+  for (const line of text.split("\n")) {
+    if (/^\S/.test(line)) inside = line.startsWith(`${section}:`);
+    else if (inside) {
+      const m = line.match(/^ {2}([A-Za-z0-9_-]+):\s*$/);
+      if (m) keys.push(m[1]);
+    }
+  }
+  return keys;
+}
+
 test("claude-md-agent-count-matches", () => {
-  assert.fail("not implemented: CLAUDE.md agent count equals agents/*.md files and agents in contracts/agent-config.yaml, read from the repo");
+  const claudeMd = readFileSync(ROOT + "CLAUDE.md", "utf8");
+  const stated = Number(claudeMd.match(/agents\/\s+# Plugin agents \((\d+) total/)?.[1]);
+  const files = readdirSync(ROOT + "agents").filter((f) => f.endsWith(".md")).length;
+  const configured = yamlSectionKeys(readFileSync(ROOT + "contracts/agent-config.yaml", "utf8"), "agents").length;
+
+  assert.equal(stated, files, `CLAUDE.md says ${stated} agents, agents/*.md has ${files}`);
+  assert.equal(stated, configured, `CLAUDE.md says ${stated} agents, agent-config.yaml has ${configured}`);
 });
 
 test("claude-md-skill-count-matches", () => {
