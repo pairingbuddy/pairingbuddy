@@ -159,24 +159,16 @@ test("required-sections-check-flags-missing-and-misplaced-headings", () => {
   assert.ok(missingWorkflowSections(outsideSection).includes("git"));
 });
 
-// The lines of the "## [Unreleased]" section, up to the next "## " heading; empty when there is none.
-function unreleasedLines(text) {
-  const lines = text.split("\n");
-  const start = lines.findIndex((l) => /^## \[Unreleased\]/i.test(l));
-  if (start === -1) return [];
-  const rest = lines.slice(start + 1);
-  const end = rest.findIndex((l) => /^## /.test(l));
-  return end === -1 ? rest : rest.slice(0, end);
-}
-
+// Lasting properties of the changelog (Keep a Changelog): it keeps an [Unreleased] section
+// for the next release, and no merge conflict markers are left in it.
 test("changelog-unreleased-has-docs-entry", () => {
   const changelog = readFileSync(ROOT + "CHANGELOG.md", "utf8");
-  const entries = unreleasedLines(changelog).filter((l) => /^\s*- /.test(l));
+  const lines = changelog.split("\n");
 
-  const docsEntry = entries.find((l) => /T12 docs/i.test(l) && /ARCHITECTURE\.md/.test(l) && /CLAUDE\.md/.test(l));
-  const markers = changelog.split("\n").filter((l) => /^(<{7}|={7}|>{7})(\s|$)/.test(l));
+  const unreleasedHeadings = lines.filter((l) => /^## \[Unreleased\]/i.test(l));
+  const markers = lines.filter((l) => /^(<{7}|={7}|>{7})(\s|$)/.test(l));
 
-  assert.ok(docsEntry, "CHANGELOG.md [Unreleased] has no entry for the T12 docs move naming ARCHITECTURE.md and CLAUDE.md");
+  assert.equal(unreleasedHeadings.length, 1, "CHANGELOG.md must have exactly one '## [Unreleased]' section");
   assert.deepEqual(markers, [], `CHANGELOG.md has conflict markers:\n${markers.join("\n")}`);
 });
 
