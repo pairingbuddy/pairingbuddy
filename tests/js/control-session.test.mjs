@@ -962,6 +962,36 @@ test("edge 19 question hook announces asking and start hook announces working wi
   }
 });
 
-test("edge 20 controlRoute persists sent list and controlView shows sent and received", () => {
-  assert.fail("not implemented: controlRoute stores the sent confirmation in a persisted sent list, and controlView passes it to view so the sent and received confirmation shows in the real CLI");
+test("edge 20 controlRoute persists sent list and controlView shows sent and received", async () => {
+  const { announce, writeRecord } = await import("../../shared-node/control-session.mjs");
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { spawnSync } = await import("node:child_process");
+  const { tmpdir } = await import("node:os");
+  const { join, dirname } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+  const home = mkdtempSync(join(tmpdir(), "control-session-home-"));
+  const cwd = mkdtempSync(join(tmpdir(), "control-session-cwd-"));
+  const env = { ...process.env, HOME: home, PAIRINGBUDDY_SOLO: "", PAIRINGBUDDY_GATE_POLICY: "", CLAUDE_CODE_ENTRYPOINT: "" };
+  const recordsDir = join(home, ".pairingbuddy", "control", "records");
+  const runPb = (args) => spawnSync("node", [join(root, "cli", "pb.mjs"), ...args], { cwd, env, encoding: "utf8" });
+  const sentRow = /"delivery"\s*:\s*"sent"/;
+  const receivedRow = /"delivery"\s*:\s*"received"/;
+
+  try {
+    writeRecord({ dir: recordsDir, record: announce({ session_id: "s1", goal: "Task 141", state: "asking", question: "Which design?", question_id: "q1", now: new Date().toISOString() }) });
+
+    const before = runPb(["human", "control-view"]);
+    runPb(["human", "control-route", "answer", "q1", "Use", "the", "file", "design"]);
+    const afterRoute = runPb(["human", "control-view"]);
+    writeRecord({ dir: recordsDir, record: announce({ session_id: "s1", goal: "Task 141", state: "working", now: new Date().toISOString() }) });
+    const afterAnswered = runPb(["human", "control-view"]);
+
+    assert.doesNotMatch(before.stdout, /"delivery"/, "before any answer is routed the view shows no delivery");
+    assert.match(afterRoute.stdout, sentRow, "after the answer is routed, a later control-view run shows it as sent, so the sent list is kept between runs");
+    assert.match(afterAnswered.stdout, receivedRow, "once the session leaves the asking state, a later control-view run shows the answer as received");
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+    rmSync(cwd, { recursive: true, force: true });
+  }
 });
