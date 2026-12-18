@@ -469,8 +469,37 @@ test("control session lists every running session from records", async () => {
   }
 });
 
-test("control answer or task is routed and confirmed through the inbox", () => {
-  assert.fail("not implemented: an answer or new task from the control session is routed by route() and delivered through Claude Code's inbox or message-sessions feature, with confirmation back");
+test("control answer or task is routed and confirmed through the inbox", async () => {
+  const { announce, route, deliver, readInbox, view } = await import("../../shared-node/control-session.mjs");
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const inboxDir = mkdtempSync(join(tmpdir(), "control-inbox-"));
+  const now = "2026-12-18T10:00:00.000Z";
+  const asking = announce({ session_id: "s1", goal: "Task 141", state: "asking", question: "Which design?", question_id: "q1", now });
+  const done = announce({ session_id: "s2", goal: "Task 142", state: "done", now });
+
+  try {
+    const answered = route({ records: [asking, done], now, answer: { question_id: "q1", text: "Use the file design" } });
+    const tasked = route({ records: [asking, done], now, task: { session_id: "s2", text: "Start Task 150: add the inbox" } });
+    deliver({ inboxDir, deliveries: [...answered.deliveries, ...tasked.deliveries] });
+    const inboxOne = readInbox({ inboxDir, session_id: "s1" });
+    const inboxTwo = readInbox({ inboxDir, session_id: "s2" });
+    const sent = [...answered.sent, ...tasked.sent];
+    const afterSend = view({ records: [asking, done], now, sent });
+    const resumed = announce({ session_id: "s1", goal: "Task 141", state: "working", now });
+    const afterReceive = view({ records: [resumed, done], now, sent });
+
+    assert.equal(inboxOne.length, 1, "the asking session's inbox holds exactly the one answer");
+    assert.equal(inboxOne[0].question_id, "q1", "the answer in the inbox carries its question id");
+    assert.equal(inboxOne[0].text, "Use the file design", "the answer in the inbox carries its text");
+    assert.equal(inboxTwo.length, 1, "the done session's inbox holds exactly the one new task");
+    assert.equal(inboxTwo[0].task, "Start Task 150: add the inbox", "the task in the inbox carries its text");
+    assert.equal(afterSend.rows.find((r) => r.session_id === "s1").delivery, "sent", "the answer is confirmed as sent");
+    assert.equal(afterReceive.rows.find((r) => r.session_id === "s1").delivery, "received", "the answer is confirmed as received once the session resumes");
+  } finally {
+    rmSync(inboxDir, { recursive: true, force: true });
+  }
 });
 
 test("hooks and cli call announce view and route", () => {
