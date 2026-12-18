@@ -273,8 +273,21 @@ test("dead session flags its pending question as lost", async () => {
   assert.notEqual(alive.question_lost, true, "a live asking session's question is not flagged as lost");
 });
 
-test("route refuses delivery to a dead session", () => {
-  assert.fail(NOT_IMPLEMENTED);
+test("route refuses delivery to a dead session", async () => {
+  const { announce, route } = await import("../../shared-node/control-session.mjs");
+  const now = "2026-12-18T10:00:00.000Z";
+  const records = [
+    announce({ session_id: "s1", goal: "Task 141", state: "asking", question: "Which design?", question_id: "q1", now: "2026-12-18T08:00:00.000Z" }),
+    announce({ session_id: "s2", goal: "Task 142", state: "done", now: "2026-12-18T08:00:00.000Z" }),
+  ];
+
+  const answered = route({ records, now, answer: { question_id: "q1", text: "Use the file design" } });
+  const tasked = route({ records, now, task: { session_id: "s2", text: "Start Task 150: add the inbox" } });
+
+  assert.deepEqual(answered.deliveries, [], "nothing is delivered as an answer to a dead session");
+  assert.match(answered.refused, /dead/i, "the answer refusal says plainly that the session is dead");
+  assert.deepEqual(tasked.deliveries, [], "nothing is delivered as a new task to a dead session");
+  assert.match(tasked.refused, /dead/i, "the task refusal says plainly that the session is dead");
 });
 
 test("dead session revives on a fresh record", () => {
