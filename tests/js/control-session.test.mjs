@@ -304,8 +304,25 @@ test("dead session revives on a fresh record", async () => {
   assert.notEqual(after.question_lost, true, "the revived session no longer flags a lost question");
 });
 
-test("announce leaves the pending question open in the session", () => {
-  assert.fail(NOT_IMPLEMENTED);
+test("announce leaves the pending question open in the session", async () => {
+  const { announce, route } = await import("../../shared-node/control-session.mjs");
+  const now = "2026-12-18T10:00:00.000Z";
+  const session = {
+    session_id: "s1",
+    goal: "Task 141",
+    state: "asking",
+    question: "Which design?",
+    question_id: "q1",
+    now,
+  };
+  const before = structuredClone(session);
+
+  const record = announce(session);
+
+  assert.deepEqual(session, before, "announcing does not change the session's own question state");
+  assert.equal(session.state, "asking", "the session is still asking after it announced");
+  assert.equal(session.question_id, "q1", "the pending question is still held as open in the session");
+  assert.equal(route({ records: [record], now, answer: { question_id: "q1", text: "Use the file design" } }).deliveries.length, 1, "the announced question can still be answered");
 });
 
 test("answer given in the pane cannot be answered twice from control", () => {
