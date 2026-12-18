@@ -133,6 +133,23 @@ test("architecture-has-required-sections", () => {
   assert.deepEqual(missing, [], `ARCHITECTURE.md has no heading for: ${missing.join(", ")}`);
 });
 
+// The lines of the "## [Unreleased]" section, up to the next "## " heading; empty when there is none.
+function unreleasedLines(text) {
+  const lines = text.split("\n");
+  const start = lines.findIndex((l) => /^## \[Unreleased\]/i.test(l));
+  if (start === -1) return [];
+  const rest = lines.slice(start + 1);
+  const end = rest.findIndex((l) => /^## /.test(l));
+  return end === -1 ? rest : rest.slice(0, end);
+}
+
 test("changelog-unreleased-has-docs-entry", () => {
-  assert.fail("not implemented: CHANGELOG.md has an [Unreleased] section with an entry for the T12 docs move and no conflict markers");
+  const changelog = readFileSync(ROOT + "CHANGELOG.md", "utf8");
+  const entries = unreleasedLines(changelog).filter((l) => /^\s*- /.test(l));
+
+  const docsEntry = entries.find((l) => /T12 docs/i.test(l) && /ARCHITECTURE\.md/.test(l) && /CLAUDE\.md/.test(l));
+  const markers = changelog.split("\n").filter((l) => /^(<{7}|={7}|>{7})(\s|$)/.test(l));
+
+  assert.ok(docsEntry, "CHANGELOG.md [Unreleased] has no entry for the T12 docs move naming ARCHITECTURE.md and CLAUDE.md");
+  assert.deepEqual(markers, [], `CHANGELOG.md has conflict markers:\n${markers.join("\n")}`);
 });
