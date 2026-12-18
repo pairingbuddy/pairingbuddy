@@ -1,5 +1,5 @@
 // Control session (Task 141): what a session announces to the control session.
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 export function writeRecord({ dir, record }) {
@@ -137,6 +137,13 @@ export function readInbox({ inboxDir, session_id }) {
     .split("\n")
     .filter(Boolean)
     .map((line) => JSON.parse(line));
+}
+
+// Reads the session's entries and clears them, so each routed entry reaches the session once.
+export function takeInbox({ inboxDir, session_id }) {
+  const entries = readInbox({ inboxDir, session_id });
+  rmSync(inboxFile(inboxDir, session_id), { force: true });
+  return entries;
 }
 
 // The goal a session shows the control session: its task's description, or the working directory when it has no task.
