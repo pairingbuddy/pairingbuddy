@@ -1177,8 +1177,45 @@ test("edge 13 gap two sessions get the answer and the new task from one control 
   assert.fail("not implemented: one control session routes an answer to the asking session and a new task to the done session, and each session receives its own");
 });
 
-test("edge 24 inbox is renamed before it is read and asking or done records wait longer", () => {
-  assert.fail("not implemented: the control inbox is renamed before it is read, and asking or done records get a longer staleness window than working records");
+test("edge 24 inbox is renamed before it is read and asking or done records wait longer", async () => {
+  const { announce, view, deliver, takeInbox, readInbox } = await import("../../shared-node/control-session.mjs");
+  const { mkdtempSync, rmSync, chmodSync, existsSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const inboxDir = mkdtempSync(join(tmpdir(), "control-session-inbox-"));
+
+  try {
+    const now = new Date("2026-01-01T12:00:00.000Z");
+    const sixMinutesAgo = new Date(now.getTime() - 6 * 60 * 1000).toISOString();
+    const records = [
+      announce({ session_id: "w", goal: "Working", state: "working", now: sixMinutesAgo }),
+      announce({ session_id: "a", goal: "Asking", state: "asking", question: "Which?", question_id: "q1", now: sixMinutesAgo }),
+      announce({ session_id: "d", goal: "Done", state: "done", now: sixMinutesAgo }),
+    ];
+
+    const shown = view({ records, now: now.toISOString() });
+    const stateOf = (id) => shown.rows.find((row) => row.session_id === id)?.state;
+
+    assert.equal(stateOf("w"), "dead", "a working session that has not written for six minutes is shown dead");
+    assert.equal(stateOf("a"), "asking", "an asking session waits longer than a working one before it is shown dead");
+    assert.equal(stateOf("d"), "done", "a done session waits longer than a working one before it is shown dead");
+
+    deliver({ inboxDir, deliveries: [{ session_id: "s1", task: "Old task" }] });
+    const inboxFile = join(inboxDir, "s1.jsonl");
+    chmodSync(inboxFile, 0o000);
+    try {
+      takeInbox({ inboxDir, session_id: "s1" });
+    } catch {
+      // the read fails on purpose: what matters is where the inbox was by then
+    }
+    const stillAtOriginalPath = existsSync(inboxFile);
+    deliver({ inboxDir, deliveries: [{ session_id: "s1", task: "Late task" }] });
+
+    assert.equal(stillAtOriginalPath, false, "the inbox is renamed away before it is read, so a late delivery cannot land in the file being read");
+    assert.deepEqual(readInbox({ inboxDir, session_id: "s1" }), [{ task: "Late task" }], "a delivery made after the claim starts a fresh inbox holding only itself");
+  } finally {
+    rmSync(inboxDir, { recursive: true, force: true });
+  }
 });
 
 test("edge 25 stale rule covers working only and inbox claims skip bad lines and guard sdk cli", () => {
