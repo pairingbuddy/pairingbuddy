@@ -34,8 +34,19 @@ test("s7-order-check-fails-out-of-order", async () => {
   assert.throws(wrongLastGate, /G:other/, "a last gate other than G:plan-done fails and the message names that gate");
 });
 
-test("s7-checked-bytes-assertion", () => {
-  assert.fail("not implemented: the S7 assertion fails when a checked task's bytes differ before and after the re-plan, and passes when they match");
+test("s7-checked-bytes-assertion", async () => {
+  const s7 = await loadS7();
+  assert.ok(s7, "tests/smoke/s7.mjs exists and exports assertCheckedBytes");
+  const checked = ["- [x] **Task 1: Finished work**", "  Files: a.mjs"].join("\n");
+  const before = [checked, "- [ ] **Task 2: Open work**", "  Files: b.mjs"].join("\n");
+  const replanned = [checked, "- [ ] **Task 2: Open work, rewritten**", "  Files: c.mjs"].join("\n");
+  const edited = before.replace("Finished work", "Finished work!");
+
+  const sameBytes = () => s7.assertCheckedBytes(before, replanned);
+  const changedBytes = () => s7.assertCheckedBytes(before, edited);
+
+  assert.doesNotThrow(sameBytes, "a re-plan that rewrites only the unchecked task leaves the checked bytes equal and passes");
+  assert.throws(changedBytes, /Task 1/, "a re-plan that changes a checked task fails and the message names the task");
 });
 
 test("s7-budget-cap-six-dollars", () => {
