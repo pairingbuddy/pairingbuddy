@@ -118,8 +118,31 @@ test("pr-lines-kept", async () => {
   assert.ok(second < lines.indexOf("- [ ] **Task 2: New open work**"), "the second PR heading stays before its re-planned task");
 });
 
-test("replan-tries-to-change-checked-task", () => {
-  assert.fail("not implemented: a re-planned output that edits or drops a checked task is discarded for that task, the original checked task is kept, and a note is reported instead of stopping");
+test("replan-tries-to-change-checked-task", async () => {
+  const { mergeReplan } = await import("../../shared-node/replan.mjs");
+  const checkedOne = ["- [x] **Task 1: Finished work**", "  Files: a.mjs"].join("\n");
+  const checkedTwo = ["- [x] **Task 2: Also finished**", "  Files: b.mjs"].join("\n");
+  const plan = ["# Plan", "", checkedOne, "", checkedTwo, "", "- [ ] **Task 3: Old open work**", "  Files: c.mjs", ""].join("\n");
+  const replanned = [
+    "# Plan",
+    "",
+    "- [x] **Task 1: Finished work, rewritten**",
+    "  Files: z.mjs",
+    "",
+    "- [ ] **Task 3: New open work**",
+    "  Files: c.mjs, e.mjs",
+    "",
+  ].join("\n");
+
+  const merged = mergeReplan(plan, replanned);
+
+  assert.ok(merged.plan.includes(checkedOne), "the edited checked task is back as the original");
+  assert.ok(!merged.plan.includes("rewritten"), "the edit to the checked task is discarded");
+  assert.ok(merged.plan.includes(checkedTwo), "the dropped checked task is kept from the original");
+  assert.ok(merged.plan.includes("**Task 3: New open work**"), "the unchecked task is still the re-planned one");
+  assert.ok(Array.isArray(merged.notes) && merged.notes.length >= 2, "a note is reported for each discarded change instead of stopping");
+  assert.ok(merged.notes.some((n) => n.includes("Task 1")), "a note names the edited checked task");
+  assert.ok(merged.notes.some((n) => n.includes("Task 2")), "a note names the dropped checked task");
 });
 
 test("replan-all-checked", () => {
