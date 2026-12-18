@@ -34,7 +34,8 @@ export function view({ records, sent, now }) {
   const rows = records.map((record) => {
     const { session_id, goal, needs_you } = record;
     const state = stateAt(record, now);
-    const row = { session_id, goal: boundGoal(goal), state, needs_you };
+    const base = { session_id, goal: boundGoal(goal), state, needs_you };
+    const row = state === "dead" && record.question_id ? { ...base, question_lost: true } : base;
     const delivery = deliveryOf(sent, session_id, state);
     return delivery ? { ...row, delivery } : row;
   });
