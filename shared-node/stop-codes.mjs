@@ -32,10 +32,14 @@ export const PB_CRASH = "pb-crash";
 export const TESTS_NOT_BUILT = "tests-not-built";
 // A step said twice that only the human (or another step) can clear what blocks it: the human's word is the way on.
 export const BLOCKED = "blocked";
-export const STOP_CODES = [PB_CRASH, MISSING_ARTIFACT, CHECK_FAILED, COMMIT_PLAN_UNUSABLE, COMMIT_FAILED, NO_SELECTOR_TEMPLATE, HUMAN_STOPPED, PR_LABEL_MISSING, GATE_OFF, TESTS_NOT_BUILT, BLOCKED, ...Object.keys(STAGE_STOP_REASONS)];
+// A check was red at a stage's start, and pb could not mend it: the commit that turned it red is not pb's own, pb cannot
+// name it, pb's own revert or fix left it red, or the same check failed the same way at the same HEAD before
+// (shared-node/check-red.mjs). The stop names the check, its error and the commit; the same inputs fail the same way.
+export const CHECK_RED = "check-red";
+export const STOP_CODES = [PB_CRASH, MISSING_ARTIFACT, CHECK_FAILED, COMMIT_PLAN_UNUSABLE, COMMIT_FAILED, NO_SELECTOR_TEMPLATE, HUMAN_STOPPED, PR_LABEL_MISSING, GATE_OFF, TESTS_NOT_BUILT, BLOCKED, CHECK_RED, ...Object.keys(STAGE_STOP_REASONS)];
 
 // pb is strict only at the edges (docs/design/strict-at-the-edges.md): a stop is either a decision that is the human's
 // to make, at the build's end, the task's end or publish, or pb unable to go on at all. A check inside a step is feedback
 // to the step's next try, never a stop. Every code is in exactly one list (tests/js/failure-scenarios.test.mjs).
-export const DECISION_STOPS = [HUMAN_STOPPED, "tests-red", TESTS_NOT_BUILT, BLOCKED, PR_LABEL_MISSING];
+export const DECISION_STOPS = [HUMAN_STOPPED, "tests-red", TESTS_NOT_BUILT, BLOCKED, PR_LABEL_MISSING, CHECK_RED];
 export const CANNOT_GO_ON_STOPS = [PB_CRASH, GATE_OFF, MISSING_ARTIFACT, COMMIT_PLAN_UNUSABLE, COMMIT_FAILED, NO_SELECTOR_TEMPLATE, CHECK_FAILED, "agent-budget", "attempt-cap", "step-failed", "relay-unread"];

@@ -9,7 +9,7 @@
 //   waits on the human with one queue.
 // - HARD: only the human moves the run on: their own stop, a guard that is off, a run pb cannot read, their own changes.
 import {
-  ATTEMPT_CAP, BLOCKED, CHECK_FAILED, COMMIT_FAILED, COMMIT_PLAN_UNUSABLE, GATE_OFF, HUMAN_STOPPED, MISSING_ARTIFACT, NO_SELECTOR_TEMPLATE, PB_CRASH,
+  ATTEMPT_CAP, BLOCKED, CHECK_FAILED, CHECK_RED, COMMIT_FAILED, COMMIT_PLAN_UNUSABLE, GATE_OFF, HUMAN_STOPPED, MISSING_ARTIFACT, NO_SELECTOR_TEMPLATE, PB_CRASH,
   PR_LABEL_MISSING, TESTS_NOT_BUILT,
 } from "./stop-codes.mjs";
 
@@ -99,6 +99,9 @@ export const STOP_ROUTES = {
   [TESTS_NOT_BUILT]: PARK,
   [BLOCKED]: PARK,
   [PR_LABEL_MISSING]: PARK,
+  // A check red at a stage's start that pb's own mend did not turn green, or a commit that is not pb's own: rerun on the
+  // same tree it fails the same way, so it is set aside with its check, error and commit named.
+  [CHECK_RED]: PARK,
   [HUMAN_STOPPED]: HARD,
   [GATE_OFF]: HARD,
 };
