@@ -9,5 +9,10 @@ export const MOD_COMMANDS = [
   { name: 'pb-plan', hint: 'plan', description: 'Write the whole Pairing Buddy plan as a page and open it (with no plan, the current task)' },
   { name: 'pb-report', hint: 'report', description: 'Write the Pairing Buddy run report and open it' },
   { name: 'pb-questions', hint: undefined, description: 'See or answer the questions Pairing Buddy set aside for you' },
-  { name: 'pb-control', hint: 'sessions', description: 'Show every running Pairing Buddy session, its goal and state, and which need you' },
+] as const
+
+// The control session's command lives apart from MOD_COMMANDS: every session registers MOD_COMMANDS at start and names
+// them in its band, while /pb-control shows every running session and only the control session needs it.
+export const CONTROL_COMMANDS = [
+  { name: 'pb-control', hint: undefined, description: 'Show every running Pairing Buddy session, its goal and state, and which need you' },
 ] as const
