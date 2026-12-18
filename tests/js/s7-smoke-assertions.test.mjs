@@ -18,8 +18,20 @@ test("s7-order-check-passes-expected-order", async () => {
   assert.deepEqual(check(), { stages: STAGE_NAMES, lastGate: "G:plan-done" }, "the result names the stages in order and the last gate");
 });
 
-test("s7-order-check-fails-out-of-order", () => {
-  assert.fail("not implemented: the S7 order assertion fails a ledger where a stage or gate is missing or out of order, and names the offender");
+test("s7-order-check-fails-out-of-order", async () => {
+  const s7 = await loadS7();
+  assert.ok(s7, "tests/smoke/s7.mjs exists and exports assertOrder");
+  const ledgerOf = (names, gates = ["G:plan-done"]) => ({ kind: "plan", stages: names.map((name) => doneStage(name)), gates });
+  const swapped = ["plan-architecture", "sequence-tasks", "decompose-tracer-bullets", "plan-check", "plan-done"];
+  const missing = STAGE_NAMES.filter((name) => name !== "plan-check");
+
+  const outOfOrder = () => s7.assertOrder(ledgerOf(swapped));
+  const missingStage = () => s7.assertOrder(ledgerOf(missing));
+  const wrongLastGate = () => s7.assertOrder(ledgerOf(STAGE_NAMES, ["G:plan-done", "G:other"]));
+
+  assert.throws(outOfOrder, /sequence-tasks/, "a swapped stage fails and the message names the stage out of order");
+  assert.throws(missingStage, /plan-check/, "a missing stage fails and the message names the missing stage");
+  assert.throws(wrongLastGate, /G:other/, "a last gate other than G:plan-done fails and the message names that gate");
 });
 
 test("s7-checked-bytes-assertion", () => {
