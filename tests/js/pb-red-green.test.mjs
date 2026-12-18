@@ -1088,6 +1088,65 @@ describe("a test an earlier GREEN covered", IN_PARALLEL, () => {
     assert.deepEqual(assertPasses(pb(repo, "status")).edgeGaps, [{ id: "c", text: "the footer", built: true }]);
   });
 
+  // Live (2026-12-18): the task's code was committed in earlier runs of the task. The safety net handed gaps back that an
+  // older pb filed with no files, each new test passed at once, and pb refused every one as "the task changed no code
+  // yet", since it read only the current run's commits. The branch's own work counts: pb puts its code back as it was at
+  // the branch's merge-base with its base (a file new on the branch is taken out), and puts it back after.
+  test("a gap with no files whose code an earlier run committed is proven against the branch's merge-base", () => {
+    const repo = makeRepo({ outcomes: { "tests/a.mjs::t1": { while: { "lib.mjs": "fixed\n" } } } });
+    const base = repo.head();
+    git(repo.dir, "branch", "main");
+    writeFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), JSON.stringify({ branch: "feature", base: "main", baseSha: base }));
+    repo.write("lib.mjs", "fixed\n");
+    git(repo.dir, "add", "lib.mjs");
+    git(repo.dir, "commit", "-q", "-m", "feat: the footer, in an earlier run");
+    updateLedger(repo.ledgerPath, (ledger) => ({ ...ledger, commits: [], tests: { edgeGaps: [{ id: "c", text: "the footer", from: { step: "fix" } }] } }));
+    repo.write("tests/a.mjs", "real test\n");
+    writeArtifact(repo, redKey(), fileReturn(redKey(), { commit_subject: "cover the footer", files_changed: ["tests/a.mjs"] }));
+
+    const done = assertPasses(step(repo, "red", redKey()));
+
+    assert.equal(done.outcome, "covered");
+    const { proof } = repo.ledger().tests.perTest.t1.covered;
+    assert.deepEqual([proof.files, proof.ref, proof.exitCode], [["lib.mjs"], base, 1], "lib.mjs was taken out, as at the merge-base, and t1 failed");
+    assert.match(proof.what, /before this branch's work/);
+    assert.equal(readFileSync(join(repo.dir, "lib.mjs"), "utf8"), "fixed\n", "and it is back, byte for byte");
+    assert.deepEqual(assertPasses(pb(repo, "status")).edgeGaps, [{ id: "c", text: "the footer", built: true }]);
+  });
+
+  // pb finding no code to take away is pb's limit, not the test's: no agent's try can mend it, so the run stops at once,
+  // naming every test of the task it hits in one pass, and says how the human names the files.
+  test("a gap test with no code anywhere to take away stops the run at once, naming every such test", () => {
+    const rows = [row("t1", { test_case_id: "edge-1", scenario_id: "edge-1" }), row("t2", { test_case_id: "edge-2", scenario_id: "edge-2" })];
+    const repo = makeRepo({ rows, outcomes: { "tests/a.mjs::t1": 0, "tests/a.mjs::t2": 0 } });
+    const seed = repo.head();
+    git(repo.dir, "branch", "main");
+    writeFileSync(join(repo.dir, ".pairingbuddy", "run", "unit.json"), JSON.stringify({ branch: "feature", base: "main", baseSha: seed }));
+    const gap = (id) => ({ id, text: "the footer", from: { step: "fix" } });
+    updateLedger(repo.ledgerPath, (ledger) => ({ ...ledger, tests: { edgeGaps: [gap("edge-1"), gap("edge-2")] } }));
+    repo.write("tests/a.mjs", "real test\n");
+    writeArtifact(repo, redKey(), fileReturn(redKey(), { files_changed: ["tests/a.mjs"] }));
+
+    const result = step(repo, "red", redKey());
+
+    assertRefused(repo, seed, result, /the run stopped[\s\S]*pb could not find the code to take away for these tests: t1 \(edge-1\), t2 \(edge-2\)/);
+    const { stop } = repo.ledger();
+    assert.equal(stop.code, "check-failed", "pb's own limit: it spends no try of the step");
+    assert.match(stop.detail, /t1 \(edge-1\), t2 \(edge-2\)/);
+    assert.ok(stop.options.some((option) => /human proof-files <test or gap id> <file>/.test(option)), "the human is told how to name the files");
+  });
+
+  // The human names the code a gap's behaviour lives in; pb takes only code files in the repo, outside the tests.
+  test("pb human proof-files records the files for a gap or a test, and refuses a file that is no code of the repo", () => {
+    const repo = makeRepo({ ledger: { tests: { edgeGaps: [{ id: "c", text: "the footer", from: {} }] } } });
+
+    assert.match(pb(repo, "human", "proof-files", "c", "gone.mjs").stderr, /gone\.mjs is not in the repo/);
+    assert.match(pb(repo, "human", "proof-files", "c", "tests/a.mjs").stderr, /tests\/a\.mjs is a test/);
+    assert.match(pb(repo, "human", "proof-files", "nope", "src.mjs").stderr, /no edge gap or test nope/);
+    assert.deepEqual(assertPasses(pb(repo, "human", "proof-files", "c", "src.mjs")), { ok: true, id: "c", files: ["src.mjs"] });
+    assert.deepEqual(repo.ledger().tests.proofFiles, { c: ["src.mjs"] });
+  });
+
   // The rule: a test that still passes with the code it is meant to test taken away is not testing it.
   test("a pass after a GREEN that still passes with the task's code put back as before is refused, saying so", () => {
     const repo = makeRepo({ rows: TWO });
