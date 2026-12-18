@@ -391,12 +391,10 @@ JS_TEST_FILES = [
     "tests/js/s9-smoke-design-fixed.test.mjs",
     "tests/js/skipped-steps-shown-as-skipped.test.mjs",
     "tests/js/smoke-publish-gate.test.mjs",
-<<<<<<< HEAD
     "tests/js/critique-lens-config.test.mjs",
     "tests/js/critique-lens-run.test.mjs",
     "tests/js/critique-iteration-bounds.test.mjs",
     "tests/js/smoke-s8.test.mjs",
-=======
     "tests/js/suite-shrink.test.mjs",
     "tests/js/suite-shrink-cli.test.mjs",
     "tests/js/green-before-merge.test.mjs",
@@ -410,7 +408,6 @@ JS_TEST_FILES = [
     "tests/js/edge-behaviour-cli.test.mjs",
     "tests/js/code-tdd-edge-gaps.test.mjs",
     "tests/js/edge-gaps-unbuilt.test.mjs",
->>>>>>> origin/feature/deterministic-workflows
 ]
 
 
