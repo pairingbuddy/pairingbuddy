@@ -648,7 +648,33 @@ def test_design_ux_agent_docs_return_fields_match_schema():
 
 def test_design_ux_agent_docs_restrictions_consistent_with_return_only():
     """No design agent doc demands a return-only result file or names one."""
-    pytest.fail("placeholder: not implemented yet")
+    section_pattern = r"### File Creation Restrictions\s*\n(.*?)(?=\n##|\n\*\*Do NOT|\Z)"
+    for agent_name in [
+        "design-ux-visual-builder",
+        "design-ux-explorer",
+        "design-ux-gallery-generator",
+    ]:
+        content = (AGENTS_DIR / f"{agent_name}.md").read_text()
+        match = re.search(section_pattern, content, re.DOTALL)
+        assert match, f"{agent_name} is missing its File Creation Restrictions section"
+        restrictions = match.group(1)
+
+        assert "design-ux-result" not in content, f"{agent_name} names a design-ux-result file"
+        assert "`<paths>` block" in restrictions, (
+            f"{agent_name} File Creation Restrictions does not say what a run with a "
+            f"paths block writes"
+        )
+        assert "write no output file" in restrictions.lower(), (
+            f"{agent_name} File Creation Restrictions still demands output files "
+            f"for a run with a paths block"
+        )
+        for output_name, output_def in config["agents"][agent_name]["outputs"].items():
+            if output_def.get("return_only"):
+                continue
+            assert Path(output_def["file"]).name in restrictions, (
+                f"{agent_name} File Creation Restrictions does not name the legacy file "
+                f"of output '{output_name}'"
+            )
 
 
 def test_claude_md_schema_count_matches_folder():
