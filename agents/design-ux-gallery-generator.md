@@ -124,6 +124,8 @@ Disallow: /
 
 ### File Creation Restrictions
 
+With a `<paths>` block, write no output file: return the result as your StructuredOutput. The list below applies to a run with no `<paths>` block.
+
 **You may ONLY write to:**
 - `.pairingbuddy/design-ux/gallery-output.json`
 - `{output_path}/index.html`
