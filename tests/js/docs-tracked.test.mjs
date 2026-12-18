@@ -296,3 +296,7 @@ test("html-placeholder-escaped-and-plan-path-hoisted", () => {
   assert.ok(declaresConstant, "mocks.py must declare a PLAN_PATH constant");
   assert.ok(planFileLiterals <= 1, `mocks.py spells ${planFile} ${planFileLiterals} times; it must use PLAN_PATH instead`);
 });
+
+test("design-and-spike-leftover-plan-paths-moved-to-tasks", () => {
+  assert.fail("placeholder: not implemented");
+});
