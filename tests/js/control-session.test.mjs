@@ -1218,8 +1218,62 @@ test("edge 24 inbox is renamed before it is read and asking or done records wait
   }
 });
 
-test("edge 25 stale rule covers working only and inbox claims skip bad lines and guard sdk cli", () => {
-  assert.fail("not implemented: the stale-dead rule applies to working sessions only, the inbox is claimed by rename and settled after delivery, bad inbox lines are skipped, and the Stop hook is guarded for sdk-cli");
+test("edge 25 stale rule covers working only and inbox claims skip bad lines and guard sdk cli", async () => {
+  const { announce, view, deliver, takeInbox, readInbox } = await import("../../shared-node/control-session.mjs");
+  const { mkdtempSync, rmSync, mkdirSync, writeFileSync, appendFileSync, readdirSync } = await import("node:fs");
+  const { spawnSync } = await import("node:child_process");
+  const { tmpdir } = await import("node:os");
+  const { join, dirname } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+  const home = mkdtempSync(join(tmpdir(), "control-session-home-"));
+  const cwd = mkdtempSync(join(tmpdir(), "control-session-cwd-"));
+  const env = { ...process.env, HOME: home, PAIRINGBUDDY_SOLO: "", PAIRINGBUDDY_GATE_POLICY: "", CLAUDE_CODE_ENTRYPOINT: "sdk-cli" };
+  const inboxDir = join(home, ".pairingbuddy", "control", "inbox");
+
+  try {
+    const now = new Date("2026-01-01T12:00:00.000Z");
+    const minutesAgo = (minutes) => new Date(now.getTime() - minutes * 60 * 1000).toISOString();
+    const records = [
+      announce({ session_id: "fresh", goal: "Fresh", state: "working", now: minutesAgo(4) }),
+      announce({ session_id: "stale", goal: "Stale", state: "working", now: minutesAgo(6) }),
+      announce({ session_id: "asking", goal: "Asking", state: "asking", question: "Which?", question_id: "q1", now: minutesAgo(29) }),
+      announce({ session_id: "done", goal: "Done", state: "done", now: minutesAgo(29) }),
+    ];
+    const shown = view({ records, now: now.toISOString() });
+    const stateOf = (id) => shown.rows.find((row) => row.session_id === id)?.state;
+
+    mkdirSync(inboxDir, { recursive: true });
+    deliver({ inboxDir, deliveries: [{ session_id: "s1", task: "First task" }] });
+    appendFileSync(join(inboxDir, "s1.jsonl"), "this is not json\n");
+    deliver({ inboxDir, deliveries: [{ session_id: "s1", task: "Second task" }] });
+    let taken;
+    let takeError;
+    try {
+      taken = takeInbox({ inboxDir, session_id: "s1" });
+    } catch (error) {
+      takeError = error;
+    }
+
+    deliver({ inboxDir, deliveries: [{ session_id: "s2", task: "Start Task 152" }] });
+    mkdirSync(join(cwd, ".pairingbuddy"), { recursive: true });
+    writeFileSync(join(cwd, ".pairingbuddy", "task.json"), JSON.stringify({ description: "Task 141" }));
+    const fromSdk = spawnSync("node", [join(root, "hooks", "stop.mjs")], { cwd, env, input: JSON.stringify({ session_id: "s2", cwd, hook_event_name: "Stop" }), encoding: "utf8" });
+    const keptForHuman = readInbox({ inboxDir, session_id: "s2" });
+
+    assert.equal(stateOf("fresh"), "working", "a working session that wrote four minutes ago is still working");
+    assert.equal(stateOf("stale"), "dead", "a working session that wrote six minutes ago is shown dead");
+    assert.equal(stateOf("asking"), "asking", "the short stale rule does not reach an asking session");
+    assert.equal(stateOf("done"), "done", "the short stale rule does not reach a done session");
+    assert.equal(takeError, undefined, "one bad line in the inbox does not make the claim fail");
+    assert.deepEqual(taken, [{ task: "First task" }, { task: "Second task" }], "the claim skips the bad line and returns every good entry");
+    assert.deepEqual(readdirSync(inboxDir).filter((name) => name.startsWith("s1")), [], "the claimed inbox is settled after delivery, so no file of it is left behind");
+    assert.doesNotMatch(fromSdk.stdout, /Start Task 152/, "the Stop hook of a claude -p session does not continue with a routed task");
+    assert.equal(keptForHuman.length, 1, "the Stop hook of a claude -p session leaves the routed entry in the inbox for the human's session");
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+    rmSync(cwd, { recursive: true, force: true });
+  }
 });
 
 test("edge 26 routed answer or task wakes an idle or permission blocked session", () => {
