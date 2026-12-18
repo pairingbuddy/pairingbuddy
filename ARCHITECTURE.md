@@ -1236,7 +1236,7 @@ A gate is a mechanical check a stage must pass before the run moves on, such as 
 
 ### Course Checker and Rollback
 
-The course checker compares what a stage changed with what the stage was allowed to change. When it finds a change outside that scope, the change is put away under a rollback ref instead of being committed, so nothing is lost and nothing unreviewed lands.
+The course checker (`agents/course-checker.md`) is a read-only agent that fix loops run on one fix group. It judges the group's diff against its finding or findings and returns one verdict, with a `finding_id` and a `mistake` value (such as `missed-finding`, `changed-behaviour`, `out-of-scope`, `weakened-tests` or `new-defect`). Rollback is separate and mechanical: when pb refuses a docs commit, the edits are put away under a rollback ref instead of being committed, so nothing is lost and nothing unreviewed lands. `git diff HEAD <ref>` shows what was put away.
 
 ### Git
 
