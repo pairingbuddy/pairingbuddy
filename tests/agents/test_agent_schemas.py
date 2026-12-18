@@ -679,7 +679,15 @@ def test_design_ux_agent_docs_restrictions_consistent_with_return_only():
 
 def test_claude_md_schema_count_matches_folder():
     """Both schema counts in CLAUDE.md equal the number of schema files in contracts/schemas."""
-    pytest.fail("placeholder: not implemented yet")
+    actual = len(list(SCHEMAS_DIR.glob("*.schema.json")))
+    text = (PROJECT_ROOT / "CLAUDE.md").read_text()
+
+    stated = [int(n) for n in re.findall(r"\((\d+) (?:schemas|total)\)", text)]
+
+    assert len(stated) == 2, f"CLAUDE.md states the schema count {len(stated)} times, expected 2"
+    assert stated == [actual, actual], (
+        f"CLAUDE.md states schema counts {stated} but contracts/schemas has {actual} files"
+    )
 
 
 def test_architecture_md_schema_count_matches_folder():
