@@ -1,8 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-const NOT_IMPLEMENTED = "not implemented: the retired-pattern rule is not written yet";
-
 test("ask human planted in a skill is reported with its path", async () => {
   const { scanRetired } = await import("../../shared-node/retired-rules.mjs");
   const files = {
@@ -292,6 +290,38 @@ test("file list without the commit changes agent produces no finding", async () 
   );
 });
 
+test("a longer name that contains commit changes is not the retired agent", async () => {
+  const { scanRetired } = await import("../../shared-node/retired-rules.mjs");
+  const files = {
+    "contracts/agent-config.yaml": "agents:\n  pre-commit-changes:\n    description: Checks.\n",
+    ".claude-plugin/plugin.json": '{\n  "agents": [\n    "./agents/pre-commit-changes.md"\n  ]\n}\n',
+  };
+
+  const findings = scanRetired(files);
+
+  assert.deepEqual(
+    findings.filter((finding) => finding.rule === "commit-changes-agent"),
+    [],
+    "pre-commit-changes is a different name and is not reported",
+  );
+});
+
+test("a near miss of the solo script path is not the solo script", async () => {
+  const { scanRetired } = await import("../../shared-node/retired-rules.mjs");
+  const files = {
+    "scripts/solo-buddy.sh.bak": "gh pr create --fill\n",
+    "old/scripts/solo-buddy.sh": "gh pr create --fill\n",
+  };
+
+  const findings = scanRetired(files);
+
+  assert.deepEqual(
+    findings.filter((finding) => finding.rule === "solo-buddy-pr"),
+    [],
+    "only the exact path scripts/solo-buddy.sh is the solo script",
+  );
+});
+
 test("no verify planted in a cli file is reported", async () => {
   const { scanRetired } = await import("../../shared-node/retired-rules.mjs");
   const files = {
@@ -459,7 +489,12 @@ test("real tree has no retired patterns and no tracker terms", async () => {
   const { dirname, join } = await import("node:path");
   const { fileURLToPath } = await import("node:url");
   const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-  const listed = execFileSync("git", ["ls-files", "-z"], { cwd: root, maxBuffer: 64 * 1024 * 1024 })
+  // Tracked and untracked files alike, so a planted file is scanned before it is added.
+  const listed = execFileSync(
+    "git",
+    ["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+    { cwd: root, maxBuffer: 64 * 1024 * 1024 },
+  )
     .toString("utf8")
     .split("\0")
     .filter((path) => path !== "" && existsSync(join(root, path)));
@@ -473,7 +508,9 @@ test("real tree has no retired patterns and no tracker terms", async () => {
   const findings = scanRetired(files);
 
   // Rules whose target is already gone from the tree: not one finding may return.
-  // Rules whose target still lingers in older files: the count may only go down.
+  // Rules whose target still lingers in older files: the count must equal the
+  // allowance exactly, so a removal forces the allowance down and a target put
+  // back after another was removed cannot hide under the old allowance.
   const allowedCounts = {
     "no-verify": 1,
     "commit-changes-agent": 3,
@@ -486,23 +523,13 @@ test("real tree has no retired patterns and no tracker terms", async () => {
   };
   const counts = {};
   for (const { rule } of findings) counts[rule] = (counts[rule] ?? 0) + 1;
-  const overAllowance = Object.entries(counts)
-    .filter(([rule, count]) => count > (allowedCounts[rule] ?? 0))
-    .map(([rule, count]) => ({ rule, count, allowed: allowedCounts[rule] ?? 0 }));
+  const mismatches = [...new Set([...Object.keys(counts), ...Object.keys(allowedCounts)])]
+    .map((rule) => ({ rule, count: counts[rule] ?? 0, allowed: allowedCounts[rule] ?? 0 }))
+    .filter(({ count, allowed }) => count !== allowed);
 
-  assert.deepEqual(overAllowance, [], "no retired pattern or tracker term comes back to the real tree");
-});
-
-test("retired suite file is discovered by the node test glob", async () => {
-  const { readdirSync } = await import("node:fs");
-  const { basename, dirname } = await import("node:path");
-  const { fileURLToPath } = await import("node:url");
-  const ownPath = fileURLToPath(import.meta.url);
-  const discovered = readdirSync(dirname(ownPath)).filter((name) => name.endsWith(".test.mjs"));
-
-  assert.ok(
-    discovered.includes(basename(ownPath)),
-    "the retired suite is a *.test.mjs file in tests/js, so the node test glob runs it",
+  assert.deepEqual(
+    mismatches,
+    [],
+    "each rule's finding count equals its allowance: none comes back, and a lowered count lowers the allowance",
   );
-  assert.equal(basename(ownPath), "retired.test.mjs", "the suite keeps the name the glob lists");
 });
