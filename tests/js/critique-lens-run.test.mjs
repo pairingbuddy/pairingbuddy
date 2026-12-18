@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { runScript } from "./harness.mjs";
+import { keyInPrompt, runScript } from "./harness.mjs";
 import { parseKey } from "../../shared-node/keys.mjs";
 
 // The design-build critique run through the lens primitive.
@@ -16,12 +16,11 @@ const RUNNER = "pairingbuddy:runner";
 const LENS = "pairingbuddy:lens";
 const VISUAL_BUILDER = "pairingbuddy:design-ux-visual-builder";
 const CRITIQUE_LENSES = ["mental-model-alignment", "information-architecture", "affordances", "cognitive-load", "state-design", "flow-integrity"];
-const pbKeyOf = (opts) => opts.schema.properties.pb_key.enum[0];
 const FINISH_REPLY = JSON.stringify({ ok: true, finished: true, stage: "design-ux", attempt: 1 });
 
 // The runner answers every command with a finished reply, a lens returns no findings, any other agent returns its own key.
 const standIn = () => async (prompt, opts) => {
-  const pb_key = pbKeyOf(opts);
+  const pb_key = keyInPrompt(prompt);
   if (opts.agentType === RUNNER) {
     return { pb_key, cli_exit_code: 0, cli_output: FINISH_REPLY, pb_ran: 1, pb_docs: [JSON.parse(FINISH_REPLY)] };
   }
@@ -39,12 +38,12 @@ test("build-stage-spawns-six-lens-agents", async () => {
   const lensIndexes = calls.flatMap(({ opts }, index) => (opts.agentType === LENS ? [index] : []));
   const lensCalls = lensIndexes.map((index) => calls[index]);
   assert.equal(lensCalls.length, 6, "six lens agents start for one exploration");
-  for (const { opts } of lensCalls) {
+  for (const { prompt, opts } of lensCalls) {
     assert.equal(opts.model, "sonnet", "each critique lens runs on sonnet");
-    assert.equal(parseKey(pbKeyOf(opts)).stage, "design-build", "each lens key names the design-build stage");
+    assert.equal(parseKey(keyInPrompt(prompt)).stage, "design-build", "each lens key names the design-build stage");
   }
   assert.deepEqual(
-    lensCalls.map(({ opts }) => parseKey(pbKeyOf(opts)).item).sort(),
+    lensCalls.map(({ prompt }) => parseKey(keyInPrompt(prompt)).item).sort(),
     CRITIQUE_LENSES.map((name) => `calm-${name}`).sort(),
     "each lens key item is the exploration name and one critique pass",
   );
@@ -53,7 +52,7 @@ test("build-stage-spawns-six-lens-agents", async () => {
 
 test("build-stage-spawns-no-refuter", async () => {
   const finding = { rule: "R1", severity: "high", kind: "fix-here", claim: "the empty state hides the next step", where: "preview.html:1" };
-  const lensesWithFindings = async (prompt, opts) => (opts.agentType === LENS ? { pb_key: pbKeyOf(opts), findings: [finding], limits: [] } : standIn()(prompt, opts));
+  const lensesWithFindings = async (prompt, opts) => (opts.agentType === LENS ? { pb_key: keyInPrompt(prompt), findings: [finding], limits: [] } : standIn()(prompt, opts));
 
   const { calls } = await runScript(designPath, {
     args: { attempt: 1, pluginRoot: PLUGIN_ROOT, task: { description: "one look for the dashboard" }, explorations: [{ name: "calm" }] },
@@ -69,8 +68,8 @@ test("build-stage-spawns-no-refuter", async () => {
 test("critique-findings-in-stage-result", async () => {
   const finding = { rule: "R1", severity: "high", kind: "fix-here", claim: "the empty state hides the next step", where: "preview.html:1" };
   const oneLensFinds = async (prompt, opts) =>
-    opts.agentType === LENS && pbKeyOf(opts).includes("affordances")
-      ? { pb_key: pbKeyOf(opts), findings: [finding], limits: [] }
+    opts.agentType === LENS && keyInPrompt(prompt).includes("affordances")
+      ? { pb_key: keyInPrompt(prompt), findings: [finding], limits: [] }
       : standIn()(prompt, opts);
 
   const { result } = await runScript(designPath, {
@@ -97,9 +96,9 @@ test("critique-per-exploration", async () => {
   assert.equal(lensCalls.length, 12, "two explorations start six lenses each");
   for (const name of ["calm", "bold"]) {
     const other = name === "calm" ? "bold" : "calm";
-    const own = lensCalls.filter(({ opts }) => parseKey(pbKeyOf(opts)).item.startsWith(`${name}-`));
+    const own = lensCalls.filter(({ prompt }) => parseKey(keyInPrompt(prompt)).item.startsWith(`${name}-`));
     assert.deepEqual(
-      own.map(({ opts }) => parseKey(pbKeyOf(opts)).item).sort(),
+      own.map(({ prompt }) => parseKey(keyInPrompt(prompt)).item).sort(),
       CRITIQUE_LENSES.map((pass) => `${name}-${pass}`).sort(),
       `${name} has its own six lenses told apart by its name in the key`,
     );

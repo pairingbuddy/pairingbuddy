@@ -68,7 +68,7 @@ async function critique(exploration, built, round = ROUND) {
 async function runStep(step, exploration, round, findings = []) {
   const pbKey = buildKey({ stage: step.stage, role: step.role, item: exploration.name, round, attempt: args.attempt });
   const label = buildLabel({ stage: step.stage, phase: null, role: step.role, item: exploration.name, round: args.attempt });
-  return pbAgent(designPrompt(step, exploration, pbKey, findings), { agentType: step.agentType, label, schema: pinnedKey(DESIGN_RESULT_SCHEMA, pbKey) });
+  return pbAgent(designPrompt(step, exploration, pbKey, findings), { agentType: step.agentType, label, schema: DESIGN_RESULT_SCHEMA });
 }
 
 // The build stage runs again, handed the blocking findings of the last critique, while any remain, up to the iteration bound the lenses config sets.

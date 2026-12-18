@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { blockOf, runScript } from "./harness.mjs";
+import { blockOf, keyInPrompt, runScript } from "./harness.mjs";
 import { baseLedger } from "./ledger-fixture.mjs";
 import { askReason, dueGate, fileHash, gatesFor, isPassed, reopenStage } from "../../shared-node/gates.mjs";
 import { withStageStatus } from "../../shared-node/stage-graph.mjs";
@@ -59,12 +59,11 @@ const PLUGIN_ROOT = "/plugins/pairingbuddy";
 const RUNNER = "pairingbuddy:runner";
 const DESIGN_AGENTS = ["pairingbuddy:design-ux-explorer", "pairingbuddy:design-ux-visual-builder", "pairingbuddy:design-ux-gallery-generator"];
 const EXPLORATIONS = [{ name: "calm" }, { name: "bold" }, { name: "playful" }];
-const pbKeyOf = (opts) => opts.schema.properties.pb_key.enum[0];
 const STAGE_FINISH_REPLY = JSON.stringify({ ok: true, finished: true, stage: "design-ux", attempt: 1 });
 
 // Recording stand-ins: the runner answers every command with a finished reply, a design agent returns its own key.
 const designStandIn = () => async (prompt, opts) => {
-  const pb_key = pbKeyOf(opts);
+  const pb_key = keyInPrompt(prompt);
   if (opts.agentType === RUNNER) {
     const count = Math.max(1, (/<commands>\n([\s\S]*?)\n<\/commands>/.exec(prompt)?.[1] ?? "").split("\n").filter(Boolean).length);
     return { pb_key, cli_exit_code: 0, cli_output: STAGE_FINISH_REPLY, pb_ran: count, pb_docs: Array(count).fill(JSON.parse(STAGE_FINISH_REPLY)) };
@@ -87,7 +86,7 @@ test("each-exploration-runs-all-three-stages", async () => {
       `${name} runs explorer, visual builder and gallery generator once each, in that order`,
     );
   }
-  assert.equal(new Set(designCalls.map(({ opts }) => pbKeyOf(opts))).size, 9, "no design agent call is shared between explorations");
+  assert.equal(new Set(designCalls.map(({ prompt }) => keyInPrompt(prompt))).size, 9, "no design agent call is shared between explorations");
 });
 
 test("explorations-run-in-parallel", async () => {
@@ -118,12 +117,12 @@ test("exploration-id-in-key-label-and-paths", async () => {
   for (const { name } of EXPLORATIONS) {
     const own = designCalls.filter(({ prompt }) => JSON.parse(blockOf(prompt, "paths")).exploration_name === name);
     assert.equal(own.length, 3, `${name} has three design calls`);
-    for (const { opts } of own) {
-      assert.equal(parseKey(pbKeyOf(opts)).item, name, `${name}: the pb_key carries the exploration id`);
+    for (const { prompt, opts } of own) {
+      assert.equal(parseKey(keyInPrompt(prompt)).item, name, `${name}: the pb_key carries the exploration id`);
       assert.equal(parseLabel(opts.label).item, name, `${name}: the label carries the exploration id`);
     }
   }
-  assert.equal(new Set(designCalls.map(({ opts }) => pbKeyOf(opts))).size, 9, "no two keys collide");
+  assert.equal(new Set(designCalls.map(({ prompt }) => keyInPrompt(prompt))).size, 9, "no two keys collide");
   assert.equal(new Set(designCalls.map(({ opts }) => opts.label)).size, 9, "no two labels collide");
 });
 
@@ -142,7 +141,7 @@ test("one-exploration-unchanged", async () => {
   assert.equal(result.explorations[0].exploration, "calm", "the result names the exploration");
   assert.deepEqual(
     result.explorations[0].results.map((stageResult) => stageResult.pb_key),
-    designCalls.map(({ opts }) => pbKeyOf(opts)),
+    designCalls.map(({ prompt }) => keyInPrompt(prompt)),
     "the exploration returns its three stage results in order",
   );
 });
@@ -235,9 +234,9 @@ test("route-back-to-domain", async () => {
   const laterCalls = calls.filter(({ opts }) => DESIGN_AGENTS.slice(1).includes(opts.agentType));
   assert.equal(laterCalls.length, 2, "design-build and design-gallery run again after it");
   const [{ prompt, opts }] = domainCalls;
-  assert.equal(parseKey(pbKeyOf(opts)).stage, "design-domain", "the re-run is the design-domain stage");
-  assert.equal(parseKey(pbKeyOf(opts)).attempt, 2, "the re-run's pb_key carries attempt 2");
-  assert.equal(parseKey(pbKeyOf(opts)).item, "calm", "the re-run's pb_key carries the same exploration id");
+  assert.equal(parseKey(keyInPrompt(prompt)).stage, "design-domain", "the re-run is the design-domain stage");
+  assert.equal(parseKey(keyInPrompt(prompt)).attempt, 2, "the re-run's pb_key carries attempt 2");
+  assert.equal(parseKey(keyInPrompt(prompt)).item, "calm", "the re-run's pb_key carries the same exploration id");
   assert.equal(JSON.parse(blockOf(prompt, "paths")).exploration_name, "calm", "the re-run's paths block names the same exploration");
 });
 
@@ -247,7 +246,7 @@ test("route-back-to-build", async () => {
 
   const inner = designStandIn();
   const agent = async (prompt, opts) =>
-    opts.agentType === "pairingbuddy:lens" ? { pb_key: pbKeyOf(opts), findings: [], limits: [] } : inner(prompt, opts);
+    opts.agentType === "pairingbuddy:lens" ? { pb_key: keyInPrompt(prompt), findings: [], limits: [] } : inner(prompt, opts);
 
   const { calls } = await runScript(designPath(), { args, agent });
 
@@ -256,16 +255,16 @@ test("route-back-to-build", async () => {
   assert.equal(domainCalls.length, 0, "design-domain is not run again, its attempt-1 result stands");
   const lensCalls = calls.filter(({ opts }) => opts.agentType === "pairingbuddy:lens");
   assert.equal(lensCalls.length, 6, "the six critique lenses run again after the builder");
-  for (const { opts } of lensCalls) {
-    assert.equal(parseKey(pbKeyOf(opts)).stage, "design-build", "each lens is a design-build stage call");
-    assert.equal(parseKey(pbKeyOf(opts)).attempt, 2, "each lens key carries attempt 2");
+  for (const { prompt, opts } of lensCalls) {
+    assert.equal(parseKey(keyInPrompt(prompt)).stage, "design-build", "each lens is a design-build stage call");
+    assert.equal(parseKey(keyInPrompt(prompt)).attempt, 2, "each lens key carries attempt 2");
   }
   const buildCalls = designCalls.filter(({ opts }) => opts.agentType === DESIGN_AGENTS[1]);
   assert.equal(buildCalls.length, 1, "design-build runs again once");
   assert.equal(designCalls.filter(({ opts }) => opts.agentType === DESIGN_AGENTS[2]).length, 1, "design-gallery runs again after it");
   const [{ prompt, opts }] = buildCalls;
-  assert.equal(parseKey(pbKeyOf(opts)).stage, "design-build", "the re-run is the design-build stage");
-  assert.equal(parseKey(pbKeyOf(opts)).attempt, 2, "the re-run's pb_key carries attempt 2");
+  assert.equal(parseKey(keyInPrompt(prompt)).stage, "design-build", "the re-run is the design-build stage");
+  assert.equal(parseKey(keyInPrompt(prompt)).attempt, 2, "the re-run's pb_key carries attempt 2");
   assert.equal(JSON.parse(blockOf(prompt, "paths")).exploration_name, "calm", "the re-run's paths block names the same exploration");
 });
 
@@ -279,8 +278,8 @@ test("route-back-to-gallery", async () => {
   assert.equal(designCalls.length, 1, "only one design agent starts");
   const [{ prompt, opts }] = designCalls;
   assert.equal(opts.agentType, DESIGN_AGENTS[2], "the one agent is the gallery generator, domain and build are not run again");
-  assert.equal(parseKey(pbKeyOf(opts)).stage, "design-gallery", "the re-run is the design-gallery stage");
-  assert.equal(parseKey(pbKeyOf(opts)).attempt, 2, "the re-run's pb_key carries attempt 2");
+  assert.equal(parseKey(keyInPrompt(prompt)).stage, "design-gallery", "the re-run is the design-gallery stage");
+  assert.equal(parseKey(keyInPrompt(prompt)).attempt, 2, "the re-run's pb_key carries attempt 2");
   assert.equal(JSON.parse(blockOf(prompt, "paths")).exploration_name, "calm", "the re-run's paths block names the same exploration");
 });
 
@@ -290,8 +289,8 @@ test("route-back-new-attempt-key", async () => {
 
   const { calls } = await runScript(designPath(), { args, agent: designStandIn() });
 
-  const { opts } = calls.find(({ opts }) => opts.agentType === DESIGN_AGENTS[2]);
-  assert.equal(parseKey(pbKeyOf(opts)).attempt, 2, "the re-run's pb_key carries attempt 2, so its return is not reused from attempt 1");
+  const { prompt, opts } = calls.find(({ opts }) => opts.agentType === DESIGN_AGENTS[2]);
+  assert.equal(parseKey(keyInPrompt(prompt)).attempt, 2, "the re-run's pb_key carries attempt 2, so its return is not reused from attempt 1");
   assert.equal(parseLabel(opts.label).round, 2, "the re-run's label carries attempt 2 in its round field");
 });
 
@@ -306,8 +305,8 @@ test("route-back-one-exploration-only", async () => {
   for (const { prompt } of designCalls) assert.equal(JSON.parse(blockOf(prompt, "paths")).exploration_name, "bold");
   const [{ prompt, opts }] = designCalls;
   assert.equal(JSON.parse(blockOf(prompt, "paths")).exploration_name, "bold", "the one stage that starts belongs to the routed-back exploration");
-  assert.equal(parseKey(pbKeyOf(opts)).item, "bold", "the pb_key carries the routed-back exploration id");
-  assert.equal(parseKey(pbKeyOf(opts)).attempt, 2, "the routed-back stage runs at attempt 2");
+  assert.equal(parseKey(keyInPrompt(prompt)).item, "bold", "the pb_key carries the routed-back exploration id");
+  assert.equal(parseKey(keyInPrompt(prompt)).attempt, 2, "the routed-back stage runs at attempt 2");
 });
 
 test("route-back-asks-again-after-rerun", () => {
