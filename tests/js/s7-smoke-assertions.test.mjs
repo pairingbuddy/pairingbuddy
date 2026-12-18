@@ -49,6 +49,20 @@ test("s7-checked-bytes-assertion", async () => {
   assert.throws(changedBytes, /Task 1/, "a re-plan that changes a checked task fails and the message names the task");
 });
 
-test("s7-budget-cap-six-dollars", () => {
-  assert.fail("not implemented: S7 is registered in the smoke runner with a --max-budget-usd of 6, and a run that reports more than $6 fails");
+test("s7-budget-cap-six-dollars", async () => {
+  const s7 = await loadS7();
+  assert.ok(s7, "tests/smoke/s7.mjs exists and exports S7_BUDGET_USD, parseOptions and assertWithinCap");
+
+  const defaultCap = s7.parseOptions([]).budgetUsd;
+  const clampedCap = s7.parseOptions(["--budget-usd", "9"]).budgetUsd;
+  const smallerCap = s7.parseOptions(["--budget-usd", "2"]).budgetUsd;
+  const atCap = () => s7.assertWithinCap(6);
+  const overCap = () => s7.assertWithinCap(6.01);
+
+  assert.equal(s7.S7_BUDGET_USD, 6, "the S7 cap is $6");
+  assert.equal(defaultCap, 6, "with no request the run is capped at $6, the value passed as --max-budget-usd");
+  assert.equal(clampedCap, 6, "a request above $6 is held at $6");
+  assert.equal(smallerCap, 2, "a request below $6 is kept");
+  assert.doesNotThrow(atCap, "a run that reports exactly $6 passes");
+  assert.throws(overCap, /6\.01/, "a run that reports more than $6 fails and the message names the cost");
 });
