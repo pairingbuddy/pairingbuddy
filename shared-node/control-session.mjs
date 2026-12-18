@@ -1,5 +1,5 @@
 // Control session (Task 141): what a session announces to the control session.
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 export function writeRecord({ dir, record }) {
@@ -101,4 +101,24 @@ export function route({ records, now, answer, task }) {
     deliveries: [{ session_id: asking.session_id, question_id: answer.question_id, text: answer.text }],
     sent: [{ session_id: asking.session_id, kind: "answer", question_id: answer.question_id }],
   };
+}
+
+function inboxFile(inboxDir, session_id) {
+  return join(inboxDir, `${encodeURIComponent(session_id)}.jsonl`);
+}
+
+export function deliver({ inboxDir, deliveries }) {
+  mkdirSync(inboxDir, { recursive: true });
+  for (const { session_id, ...message } of deliveries) {
+    appendFileSync(inboxFile(inboxDir, session_id), `${JSON.stringify(message)}\n`);
+  }
+}
+
+export function readInbox({ inboxDir, session_id }) {
+  const file = inboxFile(inboxDir, session_id);
+  if (!existsSync(file)) return [];
+  return readFileSync(file, "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line));
 }
