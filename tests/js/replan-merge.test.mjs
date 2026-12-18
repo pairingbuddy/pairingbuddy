@@ -145,6 +145,35 @@ test("replan-tries-to-change-checked-task", async () => {
   assert.ok(merged.notes.some((n) => n.includes("Task 2")), "a note names the dropped checked task");
 });
 
-test("replan-all-checked", () => {
-  assert.fail("not implemented: a plan with every task checked has nothing to rewrite and is returned unchanged");
+test("replan-all-checked", async () => {
+  const { mergeReplan } = await import("../../shared-node/replan.mjs");
+  const plan = [
+    "# Plan",
+    "",
+    "#### PR: Finish everything",
+    "",
+    "- [x] **Task 1: Finished work**",
+    "  Files: a.mjs",
+    "",
+    "- [X] **Task 2: Also finished**",
+    "  Files: b.mjs",
+    "",
+  ].join("\n");
+  const replanned = [
+    "# Plan",
+    "",
+    "- [x] **Task 1: Finished work**",
+    "  Files: a.mjs",
+    "",
+    "- [X] **Task 2: Also finished**",
+    "  Files: b.mjs",
+    "",
+    "- [ ] **Task 3: Invented open work**",
+    "  Files: c.mjs",
+    "",
+  ].join("\n");
+
+  const merged = mergeReplan(plan, replanned);
+
+  assert.equal(merged.plan, plan, "with every task checked there is nothing to rewrite, so the plan is returned unchanged");
 });
