@@ -886,8 +886,42 @@ test("edge 17 take once inbox reader is called from stop and prompt submit hooks
   }
 });
 
-test("edge 18 hook reads control inbox injects each entry and clears delivered ones", () => {
-  assert.fail("not implemented: a session hook or poll reads its own control inbox, injects each answer or new task into the session, and clears the entries it delivered");
+test("edge 18 hook reads control inbox injects each entry and clears delivered ones", async () => {
+  const { deliver, readInbox } = await import("../../shared-node/control-session.mjs");
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { spawnSync } = await import("node:child_process");
+  const { tmpdir } = await import("node:os");
+  const { join, dirname } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+  const home = mkdtempSync(join(tmpdir(), "control-session-home-"));
+  const cwd = mkdtempSync(join(tmpdir(), "control-session-cwd-"));
+  const env = { ...process.env, HOME: home, PAIRINGBUDDY_SOLO: "", PAIRINGBUDDY_GATE_POLICY: "", CLAUDE_CODE_ENTRYPOINT: "" };
+  const inboxDir = join(home, ".pairingbuddy", "control", "inbox");
+  const contextOf = (result) => JSON.parse(result.stdout || "{}").hookSpecificOutput?.additionalContext ?? "";
+  const start = () => spawnSync("node", [join(root, "hooks", "session-start.mjs")], { cwd, env, input: JSON.stringify({ session_id: "s1", cwd, source: "resume" }), encoding: "utf8" });
+
+  try {
+    deliver({
+      inboxDir,
+      deliveries: [
+        { session_id: "s1", question_id: "q1", text: "Use the file design" },
+        { session_id: "s1", task: "Start Task 150" },
+      ],
+    });
+
+    const first = contextOf(start());
+    const left = readInbox({ inboxDir, session_id: "s1" });
+    const second = contextOf(start());
+
+    assert.match(first, /Use the file design/, "the session start injects the routed answer");
+    assert.match(first, /Start Task 150/, "the session start injects the routed new task too, each entry once");
+    assert.equal(left.length, 0, "the entries the hook delivered are cleared from the inbox");
+    assert.doesNotMatch(second, /Use the file design|Start Task 150/, "a later start does not inject the same entries again");
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+    rmSync(cwd, { recursive: true, force: true });
+  }
 });
 
 test("edge 19 question hook announces asking and start hook announces working with goal", () => {
