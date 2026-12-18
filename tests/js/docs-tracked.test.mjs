@@ -203,9 +203,10 @@ function scanDocsDirs(root, dirs) {
 }
 
 test("design-and-spike-docs-have-no-plans-reference", () => {
-  const files = ["docs/design", "docs/spikes"].flatMap(docFilesUnder);
+  const dirs = ["docs/design", "docs/spikes"];
+  const files = dirs.flatMap(docFilesUnder);
 
-  const hits = files.flatMap((file) => scanPlansReferences(file, readFileSync(ROOT + file, "utf8")));
+  const hits = scanDocsDirs(ROOT, dirs);
 
   assert.ok(files.length > 0, "no design or spike docs found to scan");
   assert.deepEqual(hits, [], `design and spike docs must not name docs/plans/:\n${hits.join("\n")}`);
