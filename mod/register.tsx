@@ -3,7 +3,7 @@ import { fromPolled, spawnOf, startedAtOf, type Call, type Published, type Spawn
 import { recordPublished } from './published'
 import { newPollerState, startPoller, type PollerState } from './poll'
 import { Band } from './band'
-import { MOD_COMMANDS } from './commands'
+import { CONTROL_COMMANDS, MOD_COMMANDS } from './commands'
 import { Pane } from './pane'
 import { openReport, reportLine } from './report'
 import { openTaskPage, showPlan, taskLine } from './task-page'
@@ -33,6 +33,9 @@ const publishedAtom = atom({ plugin: 'pairingbuddy', key: 'published' }, null)
 
 async function startWatching($: EngineInterface, poller: PollerState, options: PluginOptions) {
   for (const { name, description } of MOD_COMMANDS) await $.command.register({ name, description, immediate: true })
+  // Only the control session registers /pb-control; every other session never sees it.
+  const isControlSession = process.env.PB_CONTROL_SESSION === '1'
+  if (isControlSession) for (const { name, description } of CONTROL_COMMANDS) await $.command.register({ name, description, immediate: true })
   await startPoller($, poller, options)
 }
 
