@@ -353,7 +353,7 @@ def report_plan():
     body = f"""
 <div class="kick">PAIRING BUDDY · PLAN REPORT</div>
 <h1>{bo(html.escape(PLAN_ASK))}</h1>
-<div class="meta"><span class="pill run">● PLANNING</span> &nbsp;checking the slices · {mu('52:10')} · plan file docs/plans/deterministic-workflows.md</div>
+<div class="meta"><span class="pill run">● PLANNING</span> &nbsp;checking the slices · {mu('52:10')} · plan file <plans-dir>/deterministic-workflows.md</div>
 <h2>At a glance</h2>{at}
 <h2>Decisions · 12</h2>{dec}
 <h2>Questions · 1 open, 4 answered</h2>{qs}
@@ -366,7 +366,7 @@ def report_plan():
 
 # ===================================================================== render
 CAP = ("Dotted magenta underline: invented. Dotted cyan underline: borrowed from the real plan "
-       "docs/plans/deterministic-workflows.md. Everything else comes from the named recording.")
+       "<plans-dir>/deterministic-workflows.md. Everything else comes from the named recording.")
 PANES = [
     ("R5-1-pane-tdd-calm", r5_1, "R5-1 · pane · TDD calm, compact cycle",
      "g-open-1 at 1:55. The cycle is now a marker on the test's own line (●RED ›GREEN, no REFACTOR in a bug fix).",

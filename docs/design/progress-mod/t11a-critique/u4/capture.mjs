@@ -35,7 +35,7 @@ const FINISH_SHARE = 2 / 3;
 
 // The same sample as s9.mjs (not exported there): two tasks, one PR each.
 const SAMPLE_FILES = {
-  ".gitignore": ".pairingbuddy/\n__pycache__/\n.pytest_cache/\ndocs/plans/\n",
+  ".gitignore": ".pairingbuddy/\n__pycache__/\n.pytest_cache/\n<plans-dir>/\n",
   [PLAN_PATH]: `# Discounts
 
 ## Tasks

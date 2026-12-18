@@ -300,7 +300,7 @@ def r4_5():
     r = list_box(s, p, r, "slices · thin end-to-end pieces of the plan", items, right="14 so far") + 1
     list_box(s, p, r, "still to come", [
         [("○ ", "dim"), ("your OK on the slices", ""), ("   ○ ", "dim"), ("task list", ""),
-         ("  written to docs/plans/…", "dim")],
+         ("  written to <plans-dir>/…", "dim")],
     ])
     footer_text(s, p, "planning makes no commits")
     return s
@@ -416,7 +416,7 @@ def r4_7():
 
 # ===================================================================== render
 CAP = ("Dotted magenta underline: invented. Dotted cyan underline: borrowed from the real plan "
-       "docs/plans/deterministic-workflows.md. Everything else comes from the named recording.")
+       "<plans-dir>/deterministic-workflows.md. Everything else comes from the named recording.")
 IMAGES = [
     ("R4-1-band-tdd-calm", r4_1, "R4-1 · band · TDD calm",
      "g-open-1 at 1:55, a 139-column terminal. Plain labels: left, looping, off track, needs you. ▸ details opens the pane.",
