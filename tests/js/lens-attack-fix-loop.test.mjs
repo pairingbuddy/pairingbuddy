@@ -1024,7 +1024,22 @@ test("fix-loop-capped-by-partial-fix-adds-set-aside-note", async () => {
 });
 
 // Test case: fix-loop-below-cap-adds-no-set-aside-note
-test("fix-loop-below-cap-adds-no-set-aside-note", () => assert.fail("not implemented: fix-loop-below-cap-adds-no-set-aside-note"));
+test("fix-loop-below-cap-adds-no-set-aside-note", async () => {
+  const kept = scriptedAgents({ lenses: { code: [finding("R1", "one")] }, verdicts: ["better"], rollbacks: noNoteRollbacks });
+  const failedTwice = scriptedAgents({ lenses: { code: [finding("R1", "one")] }, verdicts: ["wrong-direction", "wrong-direction", "better"], rollbacks: noNoteRollbacks });
+
+  const atCap = scriptedAgents({ lenses: { code: [finding("R1", "one")] }, verdicts: Array(30).fill("wrong-direction"), rollbacks: noNoteRollbacks });
+
+  const { result: keptResult } = await runFixLoop(baseConfig(), guardFixSpawns(kept.respond));
+  const { result: belowCapResult } = await runFixLoop(baseConfig(), guardFixSpawns(failedTwice.respond));
+  const { result: atCapResult } = await runFixLoop(baseConfig(), guardFixSpawns(atCap.respond));
+
+  assert.equal(setAsideNotesOf(atCapResult.lessons).length, 1, `the same setup reaching the cap does get the note, so the checks below can tell: ${JSON.stringify(atCapResult.lessons)}`);
+  assert.equal(keptResult.capped, false, "a kept fix does not cap the loop");
+  assert.equal(setAsideNotesOf(keptResult.lessons).length, 0, `no set-aside note when the fix is kept: ${JSON.stringify(keptResult.lessons)}`);
+  assert.equal(belowCapResult.capped, false, "two failures stay below the cap of 5");
+  assert.equal(setAsideNotesOf(belowCapResult.lessons).length, 0, `no set-aside note below the cap: ${JSON.stringify(belowCapResult.lessons)}`);
+});
 
 // Test case: fix-loop-set-aside-note-once-per-stage
 test("fix-loop-set-aside-note-once-per-stage", () => assert.fail("not implemented: fix-loop-set-aside-note-once-per-stage"));
