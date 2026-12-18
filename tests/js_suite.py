@@ -592,7 +592,7 @@ def _failed(command, stderr, stdout=""):
 
 def _node_env(part, token):
     # A part is the runner's to set: one left in the caller's env would cut whole files short.
-    env = {k: v for k, v in os.environ.items() if k != "PB_TEST_PART"}
+    env = {k: v for k, v in os.environ.items() if k not in ("PAIRINGBUDDY_SOLO", "PB_TEST_PART")}
     if part is not None:
         env["PB_TEST_PART"] = part
     env[LEFTOVER_TOKEN_ENV] = token
