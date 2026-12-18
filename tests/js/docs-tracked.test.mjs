@@ -278,5 +278,21 @@ test("capture-output-scrubs-plan-folder-to-docs-tasks", () => {
 });
 
 test("html-placeholder-escaped-and-plan-path-hoisted", () => {
-  assert.fail("not implemented: edge-6 the placeholder is escaped in the HTML string and the repeated plan path literal is hoisted into a per-file constant");
+  const source = readFileSync(`${ROOT}docs/design/progress-mod/round-5/src/mocks.py`, "utf8");
+  const planFile = "deterministic-workflows.md";
+
+  const htmlLinesWithRawPlaceholder = source
+    .split("\n")
+    .map((text, index) => ({ line: index + 1, text }))
+    .filter(({ text }) => text.includes("</div>") && text.includes("<plans-dir>"));
+  const declaresConstant = /^PLAN_PATH = "[^"]+"/m.test(source);
+  const planFileLiterals = source.split(planFile).length - 1;
+
+  assert.deepEqual(
+    htmlLinesWithRawPlaceholder.map(({ line }) => line),
+    [],
+    "mocks.py must escape the '<plans-dir>' placeholder in its HTML string, or the browser reads it as a tag",
+  );
+  assert.ok(declaresConstant, "mocks.py must declare a PLAN_PATH constant");
+  assert.ok(planFileLiterals <= 1, `mocks.py spells ${planFile} ${planFileLiterals} times; it must use PLAN_PATH instead`);
 });
