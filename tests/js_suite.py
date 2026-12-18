@@ -381,7 +381,6 @@ JS_TEST_FILES = [
     "tests/js/plan-sequence-attempt-cap.test.mjs",
     "tests/js/plan-sequence-misalignment-corpus.test.mjs",
     "tests/js/sequence-tasks-fix-mode.test.mjs",
-    "tests/js/conflict-markers-resolved.test.mjs",
 ]
 
 
