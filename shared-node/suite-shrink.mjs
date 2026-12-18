@@ -6,7 +6,7 @@
 // - lost: a test file a runner reached before the task that none reaches now (deleted, moved out, or the runner config
 //   narrowed), and no reached file of the same name took its place;
 // - count: the suite runs fewer tests than at the baseline (a wrapper that runs less than its folder holds shows only here).
-// A loss or a fall is fine only when the task states the removal. Pure: pb records and judges with it alike.
+// A loss or a fall is fine only when something the human approved in the task names the removal. Pure: pb records and judges with it alike.
 import { matchesGlob } from "./glob-match.mjs";
 import { isTestFileOf } from "./test-run.mjs";
 
@@ -95,6 +95,17 @@ export function statesRemoval(task, file) {
 // Whether the task states that tests go: a line that says remove and says tests.
 const statesTestsRemoved = (task) => String(task ?? "").split("\n").some((line) => REMOVAL.test(line) && MENTIONS_TESTS.test(line));
 
+// What the human approved in this task, as lines a removal is read from (live, 2026-12-18: a rework task's answer "remove
+// the 6 stale tests" became a tidy-up issue naming the file, and the suite still failed as shrunk unseen). The task text,
+// the human's answers in it included; each test issue of the tidy-up list, when the human approved it at G:scope or the
+// task says tests go; and each test the human cut (pb human cut-test).
+export function approvedText(task, { scope, cuts } = {}) {
+  const text = String(task ?? "");
+  const issues = scope?.approved === true || statesTestsRemoved(text) ? (scope?.issues ?? []) : [];
+  const issueLines = issues.map(({ file, issue_type: type, description }) => `${type} ${file} ${description ?? ""}`.replace(/\s+/g, " "));
+  return [text, ...issueLines, ...(cuts ?? []).map(({ selector }) => `cut ${selector?.test_file ?? ""}`)].join("\n");
+}
+
 // ---------- the judgment ----------
 
 // A test file's name with its test marks taken off, so test_hook_rules.py and hook-rules.test.mjs are the same test.
@@ -104,10 +115,11 @@ const listed = (files) => files.slice(0, SHOWN).join(", ") + (files.length > SHO
 const reachOf = (config) => Object.entries(config?.runners ?? {}).map(([id, runner]) => `${id} (${runner.test_directory}, ${runner.file_pattern ?? "the usual test names"})`).join("; ");
 
 // The problems of a full run against the task's baseline, [] when the suite still runs all it ran. baseline: the task's
-// baseline record ({ runs, reach }); runs: the full run's; reach: suiteReach now; task: the task text; config: the runners now.
-// A part the baseline did not record (no reach, a count a run does not say) judges nothing.
-export function shrinkProblems({ baseline, runs, reach, task, config }) {
+// baseline record ({ runs, reach }); runs: the full run's; reach: suiteReach now; task: the task text; approvals: the rest
+// the human approved (approvedText); config: the runners now. A part the baseline did not record judges nothing.
+export function shrinkProblems({ baseline, runs, reach, task, approvals, config }) {
   if (!Array.isArray(baseline?.runs)) return [];
+  const approved = approvedText(task, approvals);
   const problems = [];
   const before = baseline.reach;
   let lostStated = false;
@@ -121,12 +133,12 @@ export function shrinkProblems({ baseline, runs, reach, task, config }) {
     const now = new Set(reach.reached);
     const newcomers = new Set(reach.reached.filter((file) => !before.reached.includes(file)).map(stemOf));
     const gone = before.reached.filter((file) => !now.has(file) && !newcomers.has(stemOf(file)));
-    const unstated = gone.filter((file) => !statesRemoval(task, file));
+    const unstated = gone.filter((file) => !statesRemoval(approved, file));
     lostStated = gone.length > 0 && unstated.length === 0;
     if (unstated.length > 0) {
       const still = new Set(reach.unreached);
       const shown = unstated.map((file) => (still.has(file) ? `${file} (still there, no runner reaches it)` : file));
-      problems.push({ kind: "lost", files: unstated, text: `${unstated.length} test ${unstated.length === 1 ? "file" : "files"} a runner ran before the task ${unstated.length === 1 ? "is" : "are"} no longer run, and the task states no such removal: ${listed(shown)}. Put ${unstated.length === 1 ? "it" : "them"} back where a runner reaches ${unstated.length === 1 ? "it" : "them"}, or port ${unstated.length === 1 ? "it" : "them"} to a file a runner reaches` });
+      problems.push({ kind: "lost", files: unstated, text: `${unstated.length} test ${unstated.length === 1 ? "file" : "files"} a runner ran before the task ${unstated.length === 1 ? "is" : "are"} no longer run, and nothing the human approved in the task removes ${unstated.length === 1 ? "it" : "them"}:${listed(shown)}. Put ${unstated.length === 1 ? "it" : "them"} back where a runner reaches ${unstated.length === 1 ? "it" : "them"}, or port ${unstated.length === 1 ? "it" : "them"} to a file a runner reaches` });
     }
   }
   const then = countsByRunner(baseline.runs);
@@ -137,9 +149,9 @@ export function shrinkProblems({ baseline, runs, reach, task, config }) {
     const ids = [...new Set([...then.keys(), ...nowCounts.keys()])].sort();
     const total = (counts) => sum(ids.map((id) => counts.get(id) ?? 0));
     const [was, is] = [total(then), total(nowCounts)];
-    if (is < was && !lostStated && !statesTestsRemoved(task)) {
+    if (is < was && !lostStated && !statesTestsRemoved(approved)) {
       const per = ids.map((id) => `${id} ${then.get(id) ?? 0} → ${nowCounts.get(id) ?? 0}`).join(", ");
-      problems.push({ kind: "count", before: was, after: is, text: `the full suite runs fewer tests: ${was} tests before the task, ${is} now (${per}), and the task states no removal of tests. Bring the missing tests back into the suite` });
+      problems.push({ kind: "count", before: was, after: is, text: `the full suite runs fewer tests: ${was} tests before the task, ${is} now (${per}), and nothing the human approved in the task removes tests. Bring the missing tests back into the suite` });
     }
   }
   return problems;

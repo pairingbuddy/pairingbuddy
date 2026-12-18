@@ -1926,8 +1926,10 @@ function withGreenBefore(record, root, config) {
 }
 
 // A full run judged against the task's baseline: its failures the baseline had are excused (baseline.mjs), and a suite
-// that runs fewer tests than the baseline did, or leaves a test file no runner reaches, does not pass (suite-shrink.mjs).
-const judgedFull = (run, baseline, { root, config, task }) => judgedShrink(judgedRecord(run, baseline, baselineFacts(root, baseline)), { baseline, reach: suiteReach(config, repoFiles(root)), task, config });
+// that runs fewer tests than the baseline did, or leaves a test file no runner reaches, does not pass (suite-shrink.mjs),
+// unless the task text, the tidy-up list's test issues or the human's cut tests name the removal.
+const judgedFull = (run, baseline, { root, config, ledger }) => judgedShrink(judgedRecord(run, baseline, baselineFacts(root, baseline)), { baseline, reach: suiteReach(config, repoFiles(root)), task: ledger.task, approvals: shrinkApprovals(root, ledger), config });
+const shrinkApprovals = (root, ledger) => ({ scope: { approved: isHumanApproved(ledger, "G:scope"), issues: standingScope(artifactsDirOf(root), ledger)?.content.test_issues ?? [] }, cuts: ledger.tests?.cut ?? [] });
 
 // What git says of a baseline for the excuse rule (baseline.mjs): whether a merge came since it was taken. Its head is
 // HEAD (or both are unborn): none. A merge between them, a head git cannot read, or one HEAD does not hold: one did.
@@ -1971,7 +1973,8 @@ function testPlans(kind, config, root, stage) {
 async function runTests(args) {
   const kind = runKind(args);
   const { root, path } = runLedgerPath();
-  const { configHash, stage, tests, task } = readLedger(path);
+  const ledger = readLedger(path);
+  const { configHash, stage, tests } = ledger;
   const config = readTestConfig(root, configHash);
   const { key, plans, selection } = testPlans(kind, config, root, stage);
   const head = headOf(root);
@@ -1980,9 +1983,9 @@ async function runTests(args) {
   const tree = kind === null ? null : workingTreeOf(root);
   const ranOn = tree === null ? {} : { tree, configHash };
   const reuse = kind === "full" ? reusableFull(tests, { tree, configHash }) : null;
-  if (reuse !== null) return reusedFull(path, reuse, { root, config, stage, task, baseline: tests?.baseline, head, ranOn });
+  if (reuse !== null) return reusedFull(path, reuse, { root, config, stage, ledger, baseline: tests?.baseline, head, ranOn });
   const run = { ...(await (kind === null ? suiteRecord(plans, root, stage) : settledSuiteRecord(plans, root, stage, kind === "full" ? notInBaseline(root, tests?.baseline) : undefined))), ...selection, head, ...ranOn };
-  const record = kind === "full" ? judgedFull(run, tests?.baseline, { root, config, task }) : kind === "baseline" ? withReach(run, root, config) : run;
+  const record = kind === "full" ? judgedFull(run, tests?.baseline, { root, config, ledger }) : kind === "baseline" ? withReach(run, root, config) : run;
   updateLedger(path, (ledger) => withGreenAt({ ...ledger, tests: { ...ledger.tests, [key]: record } }, kind === null ? [] : record.runs, head, true));
   // The first use of the config: whether each runner names its failing tests, kept, with a reporter proposed for one that
   // does not (a RED it cannot judge then stands on its failing exit, with advice to set the reporter).
@@ -1996,9 +1999,9 @@ async function runTests(args) {
 // changed, or a merge come since). It is stamped with this stage and attempt, and says where it came from (reused), so
 // the safety net's end after a review that changed nothing, or a refactoring's scope right after the baseline, costs no
 // second suite.
-function reusedFull(path, { from, record: kept }, { root, config, stage, task, baseline, head, ranOn }) {
+function reusedFull(path, { from, record: kept }, { root, config, stage, ledger, baseline, head, ranOn }) {
   const { reach: _reach, reused: _earlier, preexisting: _excused, shrink: _shrink, greenBefore: _green, greenReach: _greenReach, ...run } = kept;
-  const judged = judgedFull({ ...run, key: "full", passed: !run.runs.some(failed) }, baseline, { root, config, task });
+  const judged = judgedFull({ ...run, key: "full", passed: !run.runs.some(failed) }, baseline, { root, config, ledger });
   const record = { ...judged, stage: stage.name, attempt: stage.attempt, head, ...ranOn, reused: { from, stage: kept.stage, attempt: kept.attempt } };
   updateLedger(path, (ledger) => withGreenAt({ ...ledger, tests: { ...ledger.tests, full: record } }, record.runs, head, true));
   return { ok: true, key: "full", ...record };
@@ -4479,7 +4482,7 @@ async function fullSuiteNow(root, path, ledger, treeGiven, keyOf = () => "full")
   const plans = fullSuiteFresh(config, root);
   const tree = treeGiven ?? workingTreeOf(root);
   const run = { ...(await settledSuiteRecord(plans, root, ledger.stage, notInBaseline(root, ledger.tests?.baseline))), ...lintNote(config, root), head: headOf(root), tree, ...(tree === null ? {} : { configHash: ledger.configHash }) };
-  const record = judgedFull(run, ledger.tests?.baseline, { root, config, task: ledger.task });
+  const record = judgedFull(run, ledger.tests?.baseline, { root, config, ledger });
   updateLedger(path, (current) => withGreenAt({ ...current, tests: { ...current.tests, [keyOf(record)]: record } }, record.runs, record.head, true));
   return record;
 }
