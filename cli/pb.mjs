@@ -15,6 +15,7 @@ import { existingTestsOfCases, namesOfCases, resolveTestName } from "../shared-n
 import { REFACTOR_CODE_ROLE, REFACTOR_TESTS_ROLE, CheckpointRefused, OwnTestFileChanged, OutsideStepScope, isRetype, CheckpointStopped, CommitHookRefused, assertCurrentKey, assertKeyIsCurrent, branchOf, checkedPath, checkpointVerbSteps, commitPaths, diffOfCommit, fileAtCommit, headOf, treeOfCommit, workingTreeOf, isCheckpointCall, isKey, isOnHead, parseRollbackArgs, planCommit, remainingFiles, statusEntries, stepCommitType, stepRoles, stepRunsFor, stepTests, taskTypesOfStep, typesByPaths, untrackedFiles, writesDiff } from "../shared-node/checkpoint.mjs";
 import { repeatAfterPass, repeatingNode } from "../shared-node/repeat.mjs";
 import { gateFacts } from "../shared-node/gate-facts.mjs";
+import { backToRedRecord, cycleRefusal, rebuildStop, reopenedRecord } from "../shared-node/cycle-route.mjs";
 import { baselineFailures, excusedByBaseline, failed, greenBefore, judgedRecord, runKey, suiteGreen, suiteRed } from "../shared-node/baseline.mjs";
 import { judgedShrink, shrinkText, suiteReach } from "../shared-node/suite-shrink.mjs";
 import { doneConditionsStop, judgedConditions, unmetConditions, unmetText } from "../shared-node/done-conditions.mjs";
@@ -2525,10 +2526,10 @@ function putBackFinishedTests(context) {
   advise(context, `the placeholders step changed finished tests, so pb put them back as they were: ${put.restored.join(", ")}. A finished test keeps its body: keep its row as it is and write placeholders only for tests not yet written`);
 }
 
-function assertCycleOrder(step, id, { red, green, covered }) {
-  if (step === "red" && green?.done) throw new Refusal(`test ${id} is finished: its GREEN is done`);
-  if (step === "green" && covered?.done) throw new Refusal(`test ${id} is covered: it passed at RED after an earlier GREEN, so its GREEN is skipped`);
-  if (step === "green" && !red?.done) throw new Refusal(`test ${id} has no RED, so GREEN cannot stand on it`);
+// The route and this gate read the same rule (shared-node/cycle-route.mjs), so no state routes a test to a refusal here.
+function assertCycleOrder(step, id, entry) {
+  const refused = cycleRefusal(step, id, entry);
+  if (refused !== null) throw new Refusal(refused);
 }
 
 const cutIdsOf = (ledger) => (Array.isArray(ledger.tests?.cut) ? ledger.tests.cut.map(({ id }) => id) : []);
@@ -3979,11 +3980,7 @@ async function tddRecheck(args) {
   }
   updateLedger(path, (current) => {
     const seq = current.seq + 1;
-    const perTest = Object.fromEntries(failing.map((id) => {
-      const { green: _open, covered, ...kept } = perTestOf(current, id);
-      const red = covered === undefined ? kept.red : { ...covered, ...kept.red, done: true };
-      return [id, { ...kept, red: { ...red, done: true }, reopened: { stage: name, attempt, seq } }];
-    }));
+    const perTest = Object.fromEntries(failing.map((id) => [id, reopenedRecord(perTestOf(current, id), { stage: name, attempt, seq })]));
     return { ...current, tests: { ...current.tests, perTest: { ...current.tests.perTest, ...perTest }, reopened: { stage: name, attempt, ids: failing, seq } } };
   });
   return { ok: true, reopened: failing, evidence: text, ...(dropped.length === 0 ? {} : { rebuild: dropped }) };
@@ -4004,7 +4001,7 @@ function backToRed(root, path, rows, ids) {
   updateLedger(path, (current) => {
     const seq = current.seq + 1;
     let next = current;
-    for (const id of ids) next = withPerTest(next, id, Object.fromEntries(Object.entries(perTestOf(next, id)).filter(([step]) => ![...CYCLE_STEPS, "reopened"].includes(step))));
+    for (const id of ids) next = withPerTest(next, id, backToRedRecord(perTestOf(next, id)));
     return { ...next, tests: { ...next.tests, healed: [...(current.tests?.healed ?? []), ...ids.map((id) => ({ id, why, dropped: CYCLE_STEPS, stage: current.stage.name, attempt: current.stage.attempt, seq }))] } };
   });
   return ids.map((id) => ({ id, why }));
@@ -4083,9 +4080,9 @@ function testsToRebuild(root, path) {
   const asked = ledger.tests?.rebuildAsked?.stage === name && ledger.tests.rebuildAsked.attempt === attempt ? ledger.tests.rebuildAsked : null;
   const again = ids.filter((id) => asked?.ids.includes(id));
   if (again.length > 0) {
-    const detail = `The build was about to finish with tests of this task not built (${again.join(", ")}): they were sent back to their RED and GREEN once in this attempt and are still not done.`;
+    const { why, detail } = rebuildStop(again, ledger.tests?.perTest);
     const options = ["Read the runs of those tests in /pb-report and tell the session what to change, or cut the test. pb stage fail clears the stop and the build runs again, keeping every test that passes. Do not try to fix pb from this session: report and wait."];
-    updateLedger(path, (current) => ({ ...current, stop: { reason: `${TESTS_NOT_BUILT}: ${detail}`, seq: current.seq + 1, code: TESTS_NOT_BUILT, why: `${plainName(TDD_STAGE)}: tests not built`, detail, options, failing: again, tried: "each was sent back to its RED and GREEN once more in this attempt, after its own tries" } }));
+    updateLedger(path, (current) => ({ ...current, stop: { reason: `${TESTS_NOT_BUILT}: ${detail}`, seq: current.seq + 1, code: TESTS_NOT_BUILT, why: `${plainName(TDD_STAGE)}: ${why}`, detail, options, failing: again, tried: "each was sent back to its RED and GREEN once more in this attempt, after its own tries" } }));
     throw new Refusal(`the run stopped: ${detail}`);
   }
   const healed = new Map([...(ledger.advice ?? []).filter((entry) => entry.step === "skip" && entry.stage === name && entry.attempt === attempt).map(({ item, text }) => [item, text]), ...(ledger.tests?.healed ?? []).map(({ id, why }) => [id, why])]);

@@ -3382,6 +3382,18 @@ function fixKeepProblem(stage, result, taskType, failing = []) {
   return FIX_KEEP_CHECKS[stage](result, taskType, failing);
 }
 
+// The one rule for where the build routes a test next, read by the build's workflow (workflows-src/stages/code-tdd.mjs,
+// which inlines this module, so it imports nothing) and by pb's gates through shared-node/cycle-route.mjs, so the route
+// and the RED and GREEN gates read the same facts.
+const isDoneStep = (record) => record?.done === true;
+
+// The step the build runs next for a test, or null when it runs none: a cut test, one covered by an earlier pass, one
+// whose RED and GREEN are both done. The workflow (workflows-src/stages/code-tdd.mjs) routes by this very rule.
+function nextCycleStep({ red, green, covered } = {}, { cut = false } = {}) {
+  if (cut || isDoneStep(covered) || (isDoneStep(red) && isDoneStep(green))) return null;
+  return isDoneStep(red) ? "green" : "red";
+}
+
 const missing = missingArgument();
 if (missing !== null) return missing;
 
@@ -3664,12 +3676,13 @@ const lightReviews = [];
 // done: the safety net reviews the whole task at its end.
 // One test's RED and GREEN. Returns null when the test ends covered: it passed at RED on code an earlier GREEN wrote, so
 // GREEN has nothing to do. That holds for a RED rerun after a send-back too, and for pb's own word at GREEN.
+// The route is pb's own rule (shared-node/cycle-next.mjs nextCycleStep), the one its RED and GREEN gates read.
 async function redThenGreen(id, state, testsPath, refactors) {
-  const skipsRed = state.red.includes(id) || state.covered.includes(id);
-  const red = skipsRed ? null : await redStep(id, testsPath, state.scenarios);
+  const next = nextCycleStep({ red: { done: state.red.includes(id) }, green: { done: state.green.includes(id) }, covered: { done: state.covered.includes(id) } });
+  if (next === null) return state.covered.includes(id) ? null : { done: true };
+  const red = next === 'red' ? await redStep(id, testsPath, state.scenarios) : null;
   if (red?.skipped) return { skipped: true };
-  if (state.covered.includes(id) || (red !== null && isCovered(red.relay))) return null;
-  if (state.green.includes(id)) return { done: true };
+  if (red !== null && isCovered(red.relay)) return null;
   return greenThenSentBack(id, state, testsPath, red, await greenStep(id, testsPath, reopenedWhy[id] ?? null, refactors), refactors);
 }
 
