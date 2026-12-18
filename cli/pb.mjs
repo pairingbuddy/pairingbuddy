@@ -19,7 +19,7 @@ import { backToRedRecord, cycleRefusal, rebuildStop, reopenedRecord } from "../s
 import { baselineFailures, excusedByBaseline, failed, greenBefore, judgedRecord, runKey, suiteGreen, suiteRed } from "../shared-node/baseline.mjs";
 import { judgedShrink, shrinkText, suiteReach } from "../shared-node/suite-shrink.mjs";
 import { doneConditionsStop, judgedConditions, unmetConditions, unmetText } from "../shared-node/done-conditions.mjs";
-import { RestoreFailed, noProofTargetText, notProvenText, proofRecord, proofRefs, proofTargets, proveCanFail } from "../shared-node/mutation-proof.mjs";
+import { RestoreFailed, branchCodeFiles, notProvenText, proofDoubtText, proveCanFail } from "../shared-node/mutation-proof.mjs";
 import { EXISTING_TEST_BY, acceptanceGaps, codeFilesOf, edgeBehaviourProblem, edgeGapStates, existingTestProblem, edgeGapsReport, edgeGapsStop, edgeGapsToHand, gapsWithNoTestCase, newBehaviourOf, noTestCaseText, pendingEdgeGaps, sourceTextOnly, testBodyOf, withEdgeGaps, withGapsHanded } from "../shared-node/edge-behaviour.mjs";
 import { KEEP_LOCAL_LABEL, PUBLISH_LABEL, addRedoNote, appendGuidance, recordAnswer, GO_ON_WAIT, PUBLISH_GATE, answeredGate, carriedReviewDoubt, findingGist, isHumanApproved, reviewQueuedAtTaskEnd, triageUnfixed, goOnQuestion, approvalRecord, askReason, autoPublishPasses, blockingGate, changedConfigs, deferredAtGate, finalChecksDoubt, unitQuestionDoubts, dueGate, fileHash, fullQuestion, gateQuestion, gatesFor, isPassed, isBindingRefusal, currentBinding, redoDraft, reopenStage, scopeDoubts, publishApproval, publishBinding, publishFacts, publishLint, publishVoidReason, questionDoubts, recordApproval, reopenedGate, statedTypeOf, takeBackRedoNote, typePassedOn, voidPublish } from "../shared-node/gates.mjs";
 import { isHumanWait, recordWaitAnswer } from "../shared-node/human-waits.mjs";
@@ -160,7 +160,6 @@ export const USAGE = {
   "human allow-folder": "pb human allow-folder add <folder> | remove <folder> | list",
   "human take-base": "pb human take-base",
   "human edge-test": "pb human edge-test <gap id> '<test file>::<test name>'",
-  "human proof-files": "pb human proof-files <test or gap id> <file>...",
   test: "pb test [--full | --baseline]",
   checkpoint: `pb checkpoint --step ${checkpointVerbSteps().join("|")} --from <key>`,
   "plan next": "pb plan next [<plan id> | <plan.md>] [--dry-run]",
@@ -212,7 +211,6 @@ export const EFFECTS = {
   "human abandon": "Leaves the unit: everything under .pairingbuddy/run/ goes (the unit's record and its open run). Commits, the branch and the working tree are not touched.",
   "human cut-test": "Takes the named tests off the code run's list, evidence and all; each cut keeps its reason and evidence and becomes a final check a person still runs, listed in the report.",
   "human edge-test": "Names an existing test for an edge gap (behaviour a step outside RED and GREEN would have written with no failing test first). pb takes it only when the test is at HEAD, is no grep of the source, and passes when pb runs it, and then fails when pb takes the behaviour's code away (its files as they were before that code was written; pb puts them back byte for byte); then the gap counts as built, for pb status and pb task end alike. The test and the code stay as they are; a refused one says why, and nothing is recorded.",
-  "human proof-files": "Names the code a test's behaviour lives in (or a gap's, for every test written for it), for pb's proof that a test that passes at once can fail, when pb could not find that code itself. pb takes only code files in the repo, outside the test directories; a later call for the same id replaces the files. The tests and the code stay as they are, and nothing else is recorded; then pb stage fail runs the stage again, and the proof takes those files away.",
   "human take-base": "Merges the open unit's moved base in now; a merge rewrites no recorded commit. Conflicts stay marked and recorded for the Mend. Refused while a stage runs or on a dirty tree.",
   "human adopt": "Makes this session the open run's owner; nothing else changes. --force takes it from an owner seen recently.",
   "human pause": "The running stage finishes, then no new stage starts until pb human resume. Nothing is cleared or undone: the run stays as it is.",
@@ -2594,10 +2592,10 @@ const noTestCollected = (run) => (collectedNoTest(run) ? ", which is pytest coll
 const stepNotMet = (step, id, run) => `test ${id} is not ${step.toUpperCase()}: exit ${run.exitCode}${provesNothing(step, run.exitCode)}${noTestCollected(run)}, so nothing was committed. Its output:\n${excerptTail(run.excerpt)}`;
 
 // guard: "no-human" marked a test kept as a regression guard because it passed before any code twice (no longer made:
-// every pass at once now needs pb's proof). proof: what pb took away and how the test failed (provedToFail).
-const withCovered = (id, { exitCodes, timedOut, excerpt, head }, after, guard = null, proof = null) => (sha) => (ledger) => {
+// every pass at once now needs pb's proof). taken: how pb's proof took it, { proof } or { doubt } (takenByProof).
+const withCovered = (id, { exitCodes, timedOut, excerpt, head }, after, guard = null, taken = {}) => (sha) => (ledger) => {
   const entry = perTestOf(ledger, id);
-  const covered = { stage: ledger.stage.name, attempt: ledger.stage.attempt, done: true, exitCodes, timedOut, excerpt, head, sha: sha ?? entry.covered?.sha ?? null, after, ...(guard === null ? {} : { guard }), ...(proof === null ? {} : { proof }) };
+  const covered = { stage: ledger.stage.name, attempt: ledger.stage.attempt, done: true, exitCodes, timedOut, excerpt, head, sha: sha ?? entry.covered?.sha ?? null, after, ...(guard === null ? {} : { guard }), ...taken };
   return withPerTest(ledger, id, { ...entry, covered });
 };
 
@@ -2615,9 +2613,9 @@ const guardReason = (covered) => {
 
 // Kept and committed as a test, with its GREEN skipped: the human sees it in the report and pb status.
 // A covered test commits its test file too, so the tests closed before it must still pass, as at any RED.
-async function coveredCheckpoint(context, config, plan, head, id, record, after, guard = null, proof = null) {
+async function coveredCheckpoint(context, config, plan, head, id, record, after, guard = null, taken = {}) {
   await requireEarlierTestsPass(context, config, id, "red");
-  const evidence = withCovered(id, record, after, guard, proof);
+  const evidence = withCovered(id, record, after, guard, taken);
   // Nothing to commit: the commit it passed on stands as its record, so a covered test always names one.
   const done = plan === null ? noChange(context, evidence(head)) : commitPlan(context, plan, head, evidence);
   return { ...done, outcome: "covered", after };
@@ -2673,10 +2671,10 @@ async function existingCoveredCheckpoint(context, config, row, claim) {
   // Each existing test that stands for it passed at once too, so each needs pb's proof that it can fail.
   const proofs = [];
   for (const [i, one] of existing.entries()) {
-    const proof = await provedToFail(context, { plan: plans[i], testId: id, testFile: one.test_file, testText: textOrNull(join(root, one.test_file)) ?? "", gap: null });
-    if (proof.cannot) proofCannotStop(context, config, row);
-    if (!proof.proven) throw new Refusal(`test ${id} says it is already covered, but ${notProvenText(`${one.test_function} in ${one.test_file}`, proof.why).replace(/^test /, "the existing test ")}`);
-    proofs.push({ test_file: one.test_file, test_function: one.test_function, ...proofRecord(proof) });
+    const name = `${one.test_function} in ${one.test_file}`;
+    const proof = await provedToFail(context, { plan: plans[i] });
+    if (proof.why !== undefined) throw new Refusal(`test ${id} says it is already covered, but ${notProvenText(name, proof.why).replace(/^test /, "the existing test ")}`);
+    proofs.push({ test_file: one.test_file, test_function: one.test_function, ...takenByProof(context, name, proof) });
   }
   await requireEarlierTestsPass(context, config, id, "red");
   const plan = planFor(context, { testDirectories: allTestDirectories(config, [row]), testFile: row.test_file });
@@ -2732,7 +2730,6 @@ const bytesAt = (root) => (sha, path) => {
   const { status, stdout } = spawnSync("git", ["show", `${sha}:${path}`], { cwd: unitGitCwd(root), stdio: ["ignore", "pipe", "ignore"], maxBuffer: OUTPUT_MAX_BUFFER });
   return status === 0 ? stdout : null;
 };
-const commitOfRef = (root) => (ref) => tryGit(root, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]) || null;
 // The tracked files' state: the proof must leave it as it found it.
 const trackedStatus = (root) => tryGit(root, ["status", "--porcelain=v1", "--untracked-files=no"]);
 
@@ -2765,82 +2762,40 @@ function branchBaseOf(root) {
     }
   }
   const recorded = [unit?.fixBase, unit?.baseSha].find((sha) => typeof sha === "string" && tryGit(root, ["merge-base", "--is-ancestor", sha, "HEAD"]) !== null);
-  return recorded === undefined ? null : commitOfRef(root)(recorded);
+  return recorded === undefined ? null : tryGit(root, ["rev-parse", "--verify", "--quiet", `${recorded}^{commit}`]) || null;
 }
 
-// The files the branch changed from its merge-base to HEAD: its whole work, past runs and tasks included.
-function branchFilesOf(root, base) {
-  if (base === null) return [];
-  return (tryGit(root, ["diff", "--name-only", "--no-renames", "-z", base, "HEAD"]) ?? "").split("\0").filter(Boolean);
-}
-
-// The files the human named for a test or its gap (pb human proof-files).
-const namedProofFiles = (ledger, ids) => ids.flatMap((id) => (typeof id === "string" ? (ledger.tests?.proofFiles?.[id] ?? []) : []));
-
-// What pb's proof would take away for a test, and the branch's base it may put it back to (shared-node/mutation-proof.mjs).
-function proofTargetsOf({ root, ledger }, { testId = null, testFile, testText, gap }) {
-  const config = readTestConfig(root, ledger.configHash);
-  const mergeBase = branchBaseOf(root);
-  const targets = proofTargets({
-    testFile, testText, gap,
-    named: namedProofFiles(ledger, [testId, gap?.id]),
-    taskFiles: filesOfCommits(root, ledger.commits),
-    branchFiles: branchFilesOf(root, mergeBase),
-    testDirectories: allTestDirectories(config),
-    exists: (file) => existsSync(join(root, file)),
-    isGenerated: isGeneratedOf(declaredGenerators(root)),
-  });
-  return { targets, mergeBase };
-}
-
-// pb's own proof that a test that passed can fail: the code it is meant to cover is taken away (put back as it was before
-// that code was written, or taken out when no such state exists), just that test runs and must fail, and every file is put
-// back byte for byte, checked file by file and against git's view of the tracked files. No agent can claim it: pb runs it.
-// plan: the test's own run; testText: its file as it stands; gap: the edge gap it was written for, or null. path: the
-// ledger to stop on when the tree is left changed (null: refuse only). Returns proveCanFail's result; cannot: true when pb
-// found no code to take away, its own limit (proofCannotStop).
-async function provedToFail({ root, ledger, path = null }, { plan, run = () => runPlan(plan, root), testId = null, testFile, testText, gap }) {
-  const { targets, mergeBase } = proofTargetsOf({ root, ledger }, { testId, testFile, testText, gap });
-  if (targets.files.length === 0) return { proven: false, why: targets.why, ...(targets.cannot ? { cannot: true } : {}) };
+// pb's own proof that a test that passed can fail (shared-node/mutation-proof.mjs): every code file the branch changed
+// since its merge-base is put back as it was there while just that test runs (plan, or run), then every file is put back
+// byte for byte, checked file by file and against git's view of the tracked files. No agent can claim it: pb runs it.
+// path: the ledger to stop on when the tree is left changed (null: refuse only). Returns { proven: true, record },
+// { proven: false, why } (it still passes), or { proven: false, cannot } (pb could not run the proof: never the test's
+// to mend, so never a refusal).
+async function provedToFail({ root, ledger, path = null }, { plan, run = () => runPlan(plan, root) }) {
+  const base = branchBaseOf(root);
+  if (base === null) return { proven: false, cannot: "this branch has no merge-base with its base" };
+  const changed = (tryGit(root, ["diff", "--name-only", "--no-renames", "-z", base, "HEAD"]) ?? "").split("\0").filter(Boolean);
+  const files = branchCodeFiles({ changed, testDirectories: allTestDirectories(readTestConfig(root, ledger.configHash)), isGenerated: isGeneratedOf(declaredGenerators(root)) });
+  if (files.length === 0) return { proven: false, cannot: "this branch changed no code file since its merge-base" };
   const tracked = trackedStatus(root);
   let proof;
   try {
-    proof = await proveCanFail({ files: targets.files, refs: proofRefs({ gap, checkpoints: ledger.checkpoints, commits: ledger.commits, mergeBase }), io: treeIo(root), at: bytesAt(root), resolve: commitOfRef(root), run });
+    proof = await proveCanFail({ files, base, io: treeIo(root), at: (file) => bytesAt(root)(base, file), run });
   } catch (e) {
     if (e instanceof RestoreFailed) proofBroke(path, e.message);
-    throw e;
+    proof = { proven: false, cannot: `its run failed to start: ${e.message}` };
   }
-  if (trackedStatus(root) !== tracked) proofBroke(path, `git's view of the tracked files differs after the proof of ${testFile}: it was\n${tracked}\nand is now\n${trackedStatus(root)}`);
+  if (trackedStatus(root) !== tracked) proofBroke(path, `git's view of the tracked files differs after the proof: it was\n${tracked}\nand is now\n${trackedStatus(root)}`);
   return proof;
 }
 
-// pb found no code to take away for a test that passed: pb's own limit, never the test's, so no try of the step is spent
-// on it (live, 2026-12-18: 8 such refusals cost 121 agents). The run stops at once, and names in one pass every other
-// open test of the task written for an edge gap that would hit the same limit, so the human names all their files at
-// once (pb human proof-files) instead of one stop per test.
-function proofCannotStop(context, config, row) {
-  const { root, ledger } = context;
-  const others = testRows(config, artifactsDirOf(root), ledger.stage, ledger.tests?.renamed).filter((one) => {
-    if (one.test_id === row.test_id) return false;
-    const entry = perTestOf(ledger, one.test_id);
-    const gap = gapOfRow(ledger, one);
-    if (gap === null || entry.red?.done || entry.covered?.done) return false;
-    return proofTargetsOf(context, { testId: one.test_id, testFile: one.test_file, testText: textOrNull(join(root, one.test_file)) ?? "", gap }).targets.cannot === true;
-  });
-  const tests = [row, ...others].map((one) => ({ id: one.test_id, gap: gapOfRow(ledger, one)?.id ?? null }));
-  const why = "pb's own check failed, not the work: pb could not find the code to take away for a test that passes at once";
-  const detail = noProofTargetText(tests, humanCommand(root, "proof-files"));
-  const options = [
-    `Name the code each behaviour lives in: type ${humanCommand(root, "proof-files")} <test or gap id> <file>... once per test or gap (a gap's id names it for every test written for it).`,
-    `Or, for a gap a test in the repo already covers, type ${humanCommand(root, "edge-test")} <gap id> '<test file>::<test name>'.`,
-    "Then tell the session to run pb stage fail, then pb status --action. The stage runs again and keeps every test already done.",
-  ];
-  const { path, step, key } = context;
-  updateLedger(path, (ledger) => {
-    if (step !== undefined && key !== undefined) assertCurrentKey(step, key, ledger);
-    return { ...ledger, stop: ledger.stop ?? { reason: `${CHECK_FAILED}: ${why}`, seq: ledger.seq + 1, code: CHECK_FAILED, why, detail, options } };
-  });
-  throw new Refusal(`the run stopped: ${detail}`);
+// What a test pb's proof took keeps on its record: the proof, or, when pb could not run it, the doubt, which also waits
+// on the unit's questions for the human at G:publish. Never a stop and never a retry: the human judges it at publish.
+function takenByProof({ root, ledger }, name, proof) {
+  if (proof.proven) return { proof: proof.record };
+  const doubt = proofDoubtText(name, proof.cannot);
+  if (unitIsOpen(root)) deferQuestionsInUnit(root, { gate: PUBLISH_GATE, task: ledger.task, doubts: [{ step: "pb's proof", ambiguity: doubt }] });
+  return { doubt };
 }
 
 // A run of the test's whole file, read for this test as judgedCycleRun reads it: failing (exit 1) only when the runner
@@ -2907,10 +2862,9 @@ async function cycleCheckpoint(context) {
     // When the run of the test alone did not speak for it (its file's run did, judgedCycleRun), it fails whatever the
     // code, so the proof reads the file's run as the RED did: failing only when it names this test failing.
     const proofRun = judged.run === undefined ? undefined : () => fileRunOfTest(config, row, root);
-    const proof = await provedToFail(context, { plan: test, run: proofRun, testId: id, testFile: row.test_file, testText: textOrNull(join(root, row.test_file)) ?? "", gap: gapOfRow(ledger, row) });
-    if (proof.cannot) proofCannotStop(context, config, row);
-    if (!proof.proven) throw new Refusal(`${notProvenText(id, proof.why)}. Its run: ${runSummary(run.excerpt, run.exitCode)}. Its output:\n${excerptTail(run.excerpt)}`);
-    return coveredCheckpoint(context, config, plan, head, id, record, coveredBy(step, run, ledger), null, proofRecord(proof));
+    const proof = await provedToFail(context, { plan: test, run: proofRun });
+    if (proof.why !== undefined) throw new Refusal(`${notProvenText(id, proof.why)}. Its run: ${runSummary(run.excerpt, run.exitCode)}. Its output:\n${excerptTail(run.excerpt)}`);
+    return coveredCheckpoint(context, config, plan, head, id, record, coveredBy(step, run, ledger), null, takenByProof(context, `test ${id}`, proof));
   }
   if (!passed && step === "green") sendBackWhenStuck(context, id, perTestOf(ledger, id), record, run);
   if (!passed) throw new Refusal(stepNotMet(step, id, run));
@@ -3474,9 +3428,7 @@ async function humanEdgeTest(args) {
   const text = fileAtCommit(root, "HEAD", testFile);
   if (text !== null && textOrNull(join(root, testFile)) !== text) throw refuse(`${testFile} differs from HEAD in the tree; commit it first, so pb runs the test the repo holds`);
   const config = readTestConfig(root, ledger.configHash);
-  // The branch's whole work stands for a gap with no file of its own, as in the proof (proofTargetsOf).
-  const work = [...filesOfCommits(root, ledger.commits), ...branchFilesOf(root, branchBaseOf(root)), ...namedProofFiles(ledger, [id])];
-  const problem = existingTestProblem({ gap, testFile, testName, text, taskFiles: codeFilesOf(work, allTestDirectories(config)) });
+  const problem = existingTestProblem({ testFile, testName, text });
   if (problem !== null) throw refuse(problem);
   const runner = runnerIdOfTestFile(config, testFile);
   if (runner === null) throw refuse(`no runner in test-config.json takes ${testFile}`);
@@ -3491,35 +3443,12 @@ async function humanEdgeTest(args) {
   const ran = await suiteRecord([plan], root, ledger.stage);
   const none = ranNoTest(plan, ran.runs[0], row);
   if (!ran.passed || none !== null) throw refuse(`it does not pass when pb runs it: ${none ?? failedRunsText(ran.runs, [row])}`);
-  // It passes at once, so it stands only once pb proves it fails with the gap's code taken away.
-  const proof = await provedToFail({ root, ledger, path }, { plan, testFile, testText: text, gap });
-  if (!proof.proven) throw refuse(`${proof.why}, so it does not test that behaviour`);
-  const existingTest = { test_file: testFile, test_function: testName, runner_id: runner, head: headOf(root), at: new Date().toISOString(), proof: proofRecord(proof) };
+  // It passes at once, so it stands only once pb's proof takes it, as any test that passes at once.
+  const proof = await provedToFail({ root, ledger, path }, { plan });
+  if (proof.why !== undefined) throw refuse(proof.why);
+  const existingTest = { test_file: testFile, test_function: testName, runner_id: runner, head: headOf(root), at: new Date().toISOString(), ...takenByProof({ root, ledger }, `${testFile}::${testName}`, proof) };
   updateLedger(path, (current) => ({ ...current, tests: { ...current.tests, edgeGaps: (current.tests?.edgeGaps ?? []).map((each) => (each.id === id ? { ...each, existingTest } : each)) } }));
   return { ok: true, gap: id, built: true, by: `${EXISTING_TEST_BY}: ${testFile}::${testName}` };
-}
-
-// pb human proof-files <test or gap id> <file>...: the human names the code a test's behaviour lives in, for pb's proof
-// that a test that passes at once can fail, when pb could not find it (proofCannotStop). pb takes only code files in the
-// tree, outside the test directories; a gap's id names them for every test written for that gap. A later call for the
-// same id replaces the files. Only a person runs it: the gate refuses pb human from a model.
-function humanProofFiles(args) {
-  const [id, ...files] = args;
-  if (typeof id !== "string" || id === "" || files.length === 0) throw usageError("human proof-files");
-  const { root, path } = runLedgerPath("no run here, so there is no test to name files for");
-  const ledger = readLedger(path);
-  const config = readTestConfig(root, ledger.configHash);
-  const gaps = Array.isArray(ledger.tests?.edgeGaps) ? ledger.tests.edgeGaps : [];
-  const rows = testRows(config, artifactsDirOf(root), ledger.stage, ledger.tests?.renamed);
-  if (!gaps.some((gap) => gap.id === id) && !rows.some((row) => row.test_id === id)) throw new Refusal(`no edge gap or test ${id} in this run (gaps: ${gaps.map((gap) => gap.id).join(", ") || "none"}; tests: ${rows.map((row) => row.test_id).join(", ") || "none"}). Nothing was recorded`);
-  const directories = allTestDirectories(config);
-  for (const file of files) {
-    if (!existsSync(join(root, file)) || file.startsWith("/") || file.split("/").includes("..")) throw new Refusal(`${file} is not in the repo, so pb has nothing to take away there. Name a file by its path from the repo's root. Nothing was recorded`);
-    if (codeFilesOf([file], directories).length === 0) throw new Refusal(`${file} is a test or not a code file, and pb's proof takes away code only. Nothing was recorded`);
-  }
-  const named = [...new Set(files)];
-  updateLedger(path, (current) => ({ ...current, tests: { ...current.tests, proofFiles: { ...current.tests?.proofFiles, [id]: named } } }));
-  return { ok: true, id, files: named };
 }
 
 // The behaviour a step's return names in new_behaviour, kept as edge gaps for the build. Returns how many it named.
@@ -7915,7 +7844,7 @@ export const VERBS = {
   rollback,
   snapshot,
   "unit open": unitOpen, "unit fix": unitFix, "unit status": unitStatus, "unit rebase": unitRebase, "unit park": unitPark, "unit switch": unitSwitch, "human parked": humanParked, "human watch": humanWatch, "human pause": humanPause, "human resume": humanResume, "git doctor": gitDoctor, "pr lint": prLint,
-  "run open": runOpen, "run retask": runRetask, "run end": runEnd, "pr refresh": prRefresh, "gate eval": gateEval, "human approve": humanApprove, "human abandon": humanAbandon, "human reopen": humanReopen, "human cut-test": humanCutTest, "human adopt": humanAdopt, "human approve-config": humanApproveConfig, "human accept": humanAccept, "human answer": humanAnswer, "human config": humanConfig, "human leak": humanLeak, "human task": humanTask, "human allow-folder": humanAllowFolder, "human take-base": humanTakeBase, "human edge-test": humanEdgeTest, "human proof-files": humanProofFiles, test: runTests, checkpoint,
+  "run open": runOpen, "run retask": runRetask, "run end": runEnd, "pr refresh": prRefresh, "gate eval": gateEval, "human approve": humanApprove, "human abandon": humanAbandon, "human reopen": humanReopen, "human cut-test": humanCutTest, "human adopt": humanAdopt, "human approve-config": humanApproveConfig, "human accept": humanAccept, "human answer": humanAnswer, "human config": humanConfig, "human leak": humanLeak, "human task": humanTask, "human allow-folder": humanAllowFolder, "human take-base": humanTakeBase, "human edge-test": humanEdgeTest, test: runTests, checkpoint,
   "plan next": planNext, "plan new": planNew, "plan list": planList, "plan slices": planSlices, "question settle": questionSettle, "question add": questionAdd, "config propose": configPropose, checks, "final-check": finalCheck, "guidance record": guidanceRecord, "stage finish": stageFinish, "stage stop": stageStop, "stage back": stageBack, "tdd state": tddState, "tdd carry": tddCarry, "tdd recheck": tddRecheck, "tdd skip": tddSkip, "refactor state": refactorState, "spike state": spikeState, "spike write": spikeWrite, "spike setup": spikeSetup, "stage fail": stageFail, "stage release": stageRelease, "stage report": stageReport, "artifact check": artifactCheck, status, "task end": taskEnd, publish,
 };
 

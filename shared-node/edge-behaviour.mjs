@@ -195,9 +195,10 @@ export const pendingEdgeGaps = (tests) => gapsOf(tests).filter((gap) => gap.hand
 // The one other way a gap is built: an existing test the human named for it (pb human edge-test), which pb took only once
 // it was at HEAD, was no grep of the source (existingTestProblem), passed, and failed with the gap's code taken away; then
 // the gap says by which (by).
-// A pass at once, by a new test or a named one, builds a gap only with pb's proof that the test fails without the gap's
-// code (shared-node/mutation-proof.mjs): live (2026-12-18), 9 such passes said nothing about the behaviour.
-const isProven = (record) => record?.proof !== null && typeof record?.proof === "object";
+// A pass at once, by a new test or a named one, builds a gap only once pb's proof took it (shared-node/mutation-proof.mjs):
+// it failed without the branch's code, or pb could not run the proof and left a doubt for the human at publish. Live
+// (2026-12-18), 9 passes at once with no proof said nothing about the behaviour.
+const isProven = (record) => (record?.proof !== null && typeof record?.proof === "object") || typeof record?.doubt === "string";
 
 export function edgeGapStates({ tests, rows = [], textOnly = () => null }) {
   const cut = new Set((Array.isArray(tests?.cut) ? tests.cut : []).map(({ id }) => id));
@@ -217,8 +218,7 @@ export function edgeGapStates({ tests, rows = [], textOnly = () => null }) {
 // ---------- an existing test the human named for a gap ----------
 // Live (2026-12-18): the human answered that the gaps' behaviours already had tests in the repo, and pb could only send
 // the task back to the build once more. The human names the test (pb human edge-test <gap-id> <file>::<name>); pb takes it
-// only when the test is at HEAD, is no grep of the source, passes, and fails when pb takes the behaviour's code away
-// (shared-node/mutation-proof.mjs), which tells, better than its imports could, that it runs that code.
+// only when the test is at HEAD, is no grep of the source, passes, and pb's proof takes it (shared-node/mutation-proof.mjs).
 
 export const EXISTING_TEST_BY = "covered by an existing test the human named";
 const namedTest = (gap) => (typeof gap?.existingTest?.test_file === "string" && typeof gap.existingTest.test_function === "string" && isProven(gap.existingTest) ? `${gap.existingTest.test_file}::${gap.existingTest.test_function}` : null);
@@ -226,72 +226,14 @@ const namedTest = (gap) => (typeof gap?.existingTest?.test_file === "string" && 
 // The code files among paths, outside the test directories: what a gap's behaviour may live in.
 export const codeFilesOf = (paths, testDirectories = []) => [...new Set((Array.isArray(paths) ? paths : []).filter((path) => typeof path === "string" && isCode(path, testDirectories)))];
 
-// A path a gap's words name: in backticks, or a word with a folder and a code file's extension.
-const NAMED_PATH = /`([^`\s]+)`|(?:^|[\s(])((?:[\w.-]+\/)+[\w.-]+)/g;
-
-// The files a gap's behaviour lives in: the ones recorded when a step handed it back (from.files), and the code files its
-// words name.
-export function gapFiles(gap) {
-  const recorded = Array.isArray(gap?.files) ? gap.files : Array.isArray(gap?.from?.files) ? gap.from.files : [];
-  const named = [...String(gap?.text ?? "").matchAll(NAMED_PATH)].map((match) => match[1] ?? match[2]).filter((path) => CODE_FILE.test(path));
-  return codeFilesOf([...recorded, ...named]);
-}
-
-const withoutExtension = (path) => path.replace(/\.[^./]+$/, "");
-const dirOf = (path) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
-
-// A path made plain: no "." parts, ".." taken back.
-function plainPath(path) {
-  const parts = [];
-  for (const part of path.split("/")) {
-    if (part === "" || part === ".") continue;
-    if (part === "..") parts.pop();
-    else parts.push(part);
-  }
-  return parts.join("/");
-}
-
-const JS_IMPORTS = [/\bfrom\s+["']([^"']+)["']/g, /\bimport\s+["']([^"']+)["']/g, /\b(?:require|import)\(\s*["']([^"']+)["']\s*\)/g];
-const PY_IMPORTS = [/^\s*from\s+(\.*[\w.]*)\s+import\b/gm, /^\s*import\s+([\w.]+)/gm];
-
-// What a test file imports, each as a path with no extension: a relative one from the test's folder, a Python dotted name
-// as its folders (a leading dot from the test's folder), any other as it is written.
-export function importedPaths(text, testFile) {
-  const from = dirOf(testFile);
-  const js = JS_IMPORTS.flatMap((pattern) => [...String(text ?? "").matchAll(pattern)].map((match) => match[1])).map((spec) => withoutExtension(spec.startsWith(".") ? plainPath(`${from}/${spec}`) : spec));
-  const py = /\.py$/i.test(testFile)
-    ? PY_IMPORTS.flatMap((pattern) => [...String(text ?? "").matchAll(pattern)].map((match) => match[1])).map((name) => {
-      const dots = /^\.*/.exec(name)[0].length;
-      const rest = name.slice(dots).replaceAll(".", "/");
-      return dots === 0 ? rest : plainPath(`${from}/${"../".repeat(dots - 1)}${rest}`);
-    })
-    : [];
-  return [...new Set([...js, ...py].filter(Boolean))];
-}
-
-// Whether a test that imports these paths runs code in file: an import names the file (its folder's index for a folder),
-// or the end of its path (a package name, a Python module under a source folder).
-export function importsReach(imports, file) {
-  const key = withoutExtension(file);
-  const keys = [key, key.replace(/\/(?:index|__init__)$/, "")];
-  return imports.some((path) => keys.some((one) => one === path || one.endsWith(`/${path}`)));
-}
-
 // Why the named test cannot stand for the gap, or null when it may (pb runs it after, and takes it only if it passes and
-// then fails with the gap's code taken away).
-// text: the test file at HEAD, null when HEAD has none; taskFiles: the code files the task changed, which stand for a gap
-// that names no file of its own.
-export function existingTestProblem({ gap, testFile, testName, text, taskFiles = [] }) {
+// pb's proof does not show it passing without the branch's code). text: the test file at HEAD, null when HEAD has none.
+export function existingTestProblem({ testFile, testName, text }) {
   if (typeof text !== "string") return `${testFile} is not in the repo at HEAD: commit the test first, so pb runs the test the repo holds`;
   const body = testBodyOf(text, testName);
   if (body === null) return `there is no test "${testName}" in ${testFile} at HEAD`;
   const grep = sourceTextOnly(body);
-  if (grep !== null) return `it ${grep}`;
-  const own = gapFiles(gap);
-  const files = own.length > 0 ? own : codeFilesOf(taskFiles);
-  if (files.length === 0) return "the gap names no file its behaviour lives in, and the task changed no code file, so pb cannot tell that the test runs it";
-  // Whether it runs that code is pb's proof to tell (shared-node/mutation-proof.mjs), not what it imports.
-  return null;
+  return grep === null ? null : `it ${grep}`;
 }
 
 export const unbuiltEdgeGaps = (facts) => edgeGapStates(facts).filter(({ built }) => !built).map(({ built: _built, ...gap }) => gap);

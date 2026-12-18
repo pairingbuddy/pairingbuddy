@@ -98,15 +98,14 @@ test("a RED whose run of the test alone exits outside the failure codes naming n
   assert.match(tests.perTest.t0.red.excerpt ?? "", /a run of its file/);
 });
 
-test("a RED whose run of the test alone fails naming nothing, while a run of its file names it passing, is a test that passes before any code of the task, which pb cannot prove can fail", async () => {
+test("a RED whose run of the test alone fails naming nothing, while a run of its file names it passing, is a test that passes at once, which pb cannot prove can fail here: taken with a doubt", async () => {
   // marks: the runner names each test it ran, "✔ name" or "✖ name", as node --test does.
   const repo = repoWith({ byContent: { t0: [""] }, marks: true, selectedExit: 1 });
   const stand = build(repo);
   await run(repo, stand);
-  const { stop } = repo.ledger();
+  const { stop, tests } = repo.ledger();
   assert.equal(stop?.code === "check-failed", false, JSON.stringify(stop));
-  const refused = stand.refusals.find(({ name }) => name === "implement-tests t0");
-  assert.match(refused.text, /passes at once[\s\S]*the task changed no code yet/);
+  assert.match(tests.perTest.t0.covered.doubt, /test t0 passes at once; pb could not prove it fails without its code/);
 });
 
 // pb's proof runs the test with its code taken away. When the run of the test alone does not speak for it (it exits
@@ -118,7 +117,7 @@ test("a pass at once that its file's run still names passing with the task's cod
   const stand = build(repo);
   await run(repo, stand);
   const refused = stand.refusals.find(({ name }) => name === "implement-tests t1");
-  assert.match(refused?.text ?? "", /test t1 passes at once[\s\S]*still passes with src\.mjs put back as it was before the task/);
+  assert.match(refused?.text ?? "", /test t1 passes at once[\s\S]*still passes without this branch's code/);
   assert.equal(repo.ledger().tests.perTest.t1?.covered?.done === true, false, "never taken on a run that fails whatever the code");
 });
 
