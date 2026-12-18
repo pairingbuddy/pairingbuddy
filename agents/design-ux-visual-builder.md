@@ -567,7 +567,7 @@ Artifacts (`{output_path}/`):
 - flow.json
 - prototype.html
 
-With a `<paths>` block, also return the result as your StructuredOutput with exactly these fields:
+With a `<paths>` block, return the result as your StructuredOutput with exactly these fields, and write no output file:
 
 ```json
 {
