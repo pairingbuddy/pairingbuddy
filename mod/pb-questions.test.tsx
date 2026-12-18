@@ -255,3 +255,25 @@ test('pb-questions walks what needs an answer first, then closes the probably-se
   expect(runs.filter(r => r.argv[0] === 'node').map(r => r.argv.slice(2))).toEqual([['human', 'answer', '2', 'Only on main.'], ['human', 'answer', 'settled']])
   expect(result?.text).toBe('Pairing Buddy: closed 2 probably settled · 0 still open · /pb-questions to come back')
 })
+
+// Live (2026-12-18): the human answered every question a tests-not-built stop raised, and nothing said the stop was now
+// answered; the session had to work out by itself what came next. The walk's last line says so, by the one rule the pane
+// reads (shared-node/needs-you.mjs stopStanding).
+test('pb-questions says the stop is answered once the last question it raised is, and what comes next', HEAVY, async ($, on) => {
+  const rig = setupReplay(on)
+  const stop = { code: 'tests-not-built', reason: 'tests-not-built: behaviour', seq: 9 }
+  const linked = question(1, { forStop: { code: stop.code, seq: stop.seq } })
+  rig.served.set(UNIT, unitWith([linked]))
+  rig.served.set(`${ROOT}/.pairingbuddy/run/task/ledger.json`, JSON.stringify({ stop }))
+  recordWrites(on)
+  on('process.run', async () => {
+    rig.served.set(UNIT, unitWith([{ ...linked, answer: 'They already have tests.' }]))
+    return { value: { stdout: JSON.stringify({ ok: true, open: 0 }), stderr: '', exitCode: 0 } }
+  })
+  playDialogs(rig, ['They already have tests.'])
+  await start($)
+
+  const result: any = await $.command.run({ command: 'pb-questions', args: '' })
+
+  expect(result?.text).toBe('Pairing Buddy: answered 1 · 0 still open · /pb-questions to come back · tests of the task could not be built: answered · the session goes on')
+})

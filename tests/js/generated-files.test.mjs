@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, test } from "node:test";
 
-import { GeneratedRefused, generatorFailedSuite, generatorsOf, isGeneratedOf, mendSweep, mergeSplit, takeInRebuildDue } from "../../shared-node/generated-files.mjs";
+import { GeneratedRefused, generatorFailedSuite, generatorsOf, isGeneratedOf, mendSweep, mergeSplit, rebuildDue } from "../../shared-node/generated-files.mjs";
 
 const BUILD = { command: "node scripts/build.mjs", check: "node scripts/build.mjs --check", outputs: ["workflows/*.js"] };
 const entry = (path, index = " ", worktree = "M") => ({ index, worktree, path });
@@ -106,38 +106,32 @@ describe("mendSweep", () => {
 });
 
 // After any take-in of the base (live, 2026-12-18: T8b, T9a and T9b each took the base in clean, git merged workflows/*.js
-// as text, nothing rebuilt them, and every next task started on a red suite it never caused).
-describe("takeInRebuildDue", () => {
-  const ready = { generators: [BUILD], marked: 0, clean: true, onBranch: true, stageActive: false, mayHeal: true, tookIn: true, holdsBaseMerge: true };
+// as text, nothing rebuilt them, and every next task started on a red suite it never caused), and before any full suite
+// (live, 2026-12-18: T8c's safety net, mid-task with no take-in, failed the sync check three times and parked).
+describe("rebuildDue", () => {
+  const ready = { generators: [BUILD], marked: 0, clean: true, onBranch: true, tookIn: true, beforeSuite: false };
 
   test("a take-in just made, on a clean tree on the unit's branch: the generators rebuild", () => {
-    assert.equal(takeInRebuildDue(ready), true);
+    assert.equal(rebuildDue(ready), true);
   });
 
-  test("no take-in now, but the unit holds a past base merge: rebuilt too, so a unit red from an earlier clean take-in heals", () => {
-    assert.equal(takeInRebuildDue({ ...ready, tookIn: false }), true);
+  test("a full suite about to run, mid-task with no take-in: the generators rebuild first", () => {
+    assert.equal(rebuildDue({ ...ready, tookIn: false, beforeSuite: true }), true);
   });
 
-  test("no take-in now and no base merge: nothing a merge could have left stale", () => {
-    assert.equal(takeInRebuildDue({ ...ready, tookIn: false, holdsBaseMerge: false }), false);
-  });
-
-  // Healing adds a commit, so only where none can surprise a run: between tasks, or at a code task's start. Inside a run
-  // past its start (a publish run on its approved tree, a code run between its stages) only a take-in it made rebuilds.
-  test("inside a run past its start, a take-in it made rebuilds but nothing heals", () => {
-    assert.equal(takeInRebuildDue({ ...ready, mayHeal: false, tookIn: false }), false);
-    assert.equal(takeInRebuildDue({ ...ready, mayHeal: false }), true);
+  test("neither a take-in nor a full suite: nothing rebuilds", () => {
+    assert.equal(rebuildDue({ ...ready, tookIn: false }), false);
   });
 
   for (const [why, over] of [
     ["no generator declared", { generators: [] }],
     ["conflict markers left: the Mend's commit rebuilds once the sources are resolved", { marked: 2 }],
-    ["a dirty tree", { clean: false }],
+    ["a dirty tree: the outputs may follow sources not committed yet", { clean: false }],
     ["HEAD off the unit's branch", { onBranch: false }],
-    ["a stage running", { stageActive: true }],
   ]) {
     test(`not now: ${why}`, () => {
-      assert.equal(takeInRebuildDue({ ...ready, ...over }), false);
+      assert.equal(rebuildDue({ ...ready, ...over }), false);
+      assert.equal(rebuildDue({ ...ready, ...over, tookIn: false, beforeSuite: true }), false);
     });
   }
 });

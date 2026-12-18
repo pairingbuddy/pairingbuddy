@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { handoffProblem } from "../../shared-node/stage-run.mjs";
 
-import { failingBlock, failingCoverageProblem, failingIdsInTask, failingTestIds, fixKeepProblem, handedFirst, isHandedRow, scenariosProblem } from "../../shared-node/handoffs.mjs";
+import { failingBlock, failingCoverageProblem, failingIdsInTask, failingTestIds, fixKeepProblem, handedFirst, isHandedRow, namesHanded, scenariosProblem } from "../../shared-node/handoffs.mjs";
 import { failureScanner, failingRuns } from "../../shared-node/test-run.mjs";
 import { conflictMendTask, failingOf, mendTask, unitDeletedIn } from "../../shared-node/unit-end.mjs";
 
@@ -122,6 +122,33 @@ test("the build's handed rows run first, and only a row naming a handed test is 
   assert.equal(isHandedRow(rows[2], [HOOK]), true);
   assert.equal(isHandedRow({ ...rows[2], existing: false }, [HOOK]), false, "a new test is never a handed one");
   assert.equal(isHandedRow(rows[0], [HOOK]), false);
+});
+
+// Live (2026-12-18): a node:test failure behind the pytest wrapper came out with no file, just its name, and the
+// scenarios that named it with its file were refused as not covering it.
+const BARE = "real tree has no retired patterns and no tracker terms";
+const retired = { test_file: "tests/js/retired.test.mjs", test_function: BARE };
+
+test("a handed id names a test by its name, and by its file too when both sides carry one", () => {
+  assert.equal(namesHanded(BARE, retired), true, "a bare name matches on name alone");
+  assert.equal(namesHanded(`tests/js/retired.test.mjs::${BARE}`, retired), true);
+  assert.equal(namesHanded(`tests/js/other.test.mjs::${BARE}`, retired), false, "the same name in another file is another test");
+  assert.equal(namesHanded("another name", retired), false);
+});
+
+test("pb's check of the standing scenarios takes a bare-name handed test as covered by the existing_test of that name", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pb-handed-"));
+  const key = "code-scenarios.enumerate-scenarios-and-test-cases.-.r1.a1";
+  const covers = { scenario_id: "retired", description: "r", test_cases: [{ test_case_id: "retired", description: "r", existing_test: retired }] };
+  writeFileSync(join(dir, `${key}.json`), JSON.stringify({ pb_key: key, scenarios: [covers], ...family }));
+  const ledger = { taskType: "bug_fix", task: `Mend 1\n\n${failingBlock([BARE])}`, stages: [], stage: { name: "code-tdd", status: "active", attempt: 1 } };
+
+  try {
+    assert.equal(handoffProblem("code-scenarios", dir, ledger), null);
+    assert.equal(isHandedRow({ ...retired, existing: true }, [BARE]), true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("a unit's failing suite keeps its nested failures, so a red-suite Mend hands them on", () => {

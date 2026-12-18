@@ -1538,6 +1538,56 @@ describe("stage back", IN_PARALLEL, () => {
     assertRefused(pb(repo, "stage", "back"), /nothing to send back/);
   });
 
+  // A check red at the start whose commit is pb's own is never the human's first: a review fix that broke a fixture's
+  // types (its type check, a lint_commands check) is reverted, recorded as rolled back, and the stage runs on.
+  const TSC = "test/fixtures/order.ts(4,3): error TS2322: Type 'string' is not assignable to type 'number'.";
+  const typecheckRed = (attempt) => ({ stage: NET, attempt, passed: false, runs: [{ runner: "lint", argv: ["npm", "run", "typecheck"], exitCode: 2, timedOut: false, excerpt: TSC }] });
+  function netOnOwnFixRed() {
+    const repo = netOnRedSuite({ tests: { full: typecheckRed(1) } });
+    const green = git(repo.dir, "rev-parse", "HEAD");
+    writeFileSync(join(repo.dir, "a.txt"), "a fixed\n");
+    git(repo.dir, "commit", "-q", "-am", "refactor: share the order fixture");
+    const fix = git(repo.dir, "rev-parse", "HEAD");
+    const ledger = repo.ledger();
+    writeLedger(repo.ledgerPath, { ...ledger, commits: [fix], checkpoints: [{ step: "fix", key: `${NET}.fix.g1.r1.a1`, sha: fix, committed: true, stage: NET, attempt: 1 }], tests: { ...ledger.tests, full: { ...ledger.tests.full, head: fix } }, checkRed: { greenAt: { "lint npm run typecheck": green } } });
+    return { repo, green, fix };
+  }
+
+  test("a check pb's own lone review fix turned red is reverted, recorded as rolled back, and the stage runs on", () => {
+    const { repo, green, fix } = netOnOwnFixRed();
+
+    const result = ok(repo, "stage", "back");
+
+    assert.equal(result.route, "reverted");
+    assert.equal(result.commit, fix);
+    const ledger = repo.ledger();
+    assert.equal(ledger.stop, null);
+    const head = git(repo.dir, "rev-parse", "HEAD");
+    assert.equal(git(repo.dir, "rev-parse", `${head}^{tree}`), git(repo.dir, "rev-parse", `${green}^{tree}`), "the tree is back to the one the check last passed on");
+    assert.ok(ledger.commits.includes(head), "the revert is pb's own commit");
+    assert.deepEqual(ledger.fixes.rollbacks.map(({ key, kind, sha, base }) => [key, kind, sha, base]), [[`${NET}.fix.g1.r1.a1`, "check-red", fix, head]]);
+  });
+
+  test("the same check red the same way at the same HEAD is not run again: the run stops, naming the check, its error, the commit and that it was pb's own", () => {
+    const { repo, fix } = netOnOwnFixRed();
+    ok(repo, "stage", "back");
+    // The revert did not turn it green: the same red at the next start, at the same HEAD as a start already seen.
+    const head = git(repo.dir, "rev-parse", "HEAD");
+    const ledger = repo.ledger();
+    const starts = ledger.checkRed.starts.map((start) => ({ ...start, head }));
+    writeLedger(repo.ledgerPath, { ...ledger, stage: activeStage(NET, 2), tests: { ...ledger.tests, full: { ...typecheckRed(2), head } }, checkRed: { ...ledger.checkRed, starts } });
+
+    const result = ok(repo, "stage", "back");
+
+    const { stop } = repo.ledger();
+    assert.equal(result.stop.code, "check-red");
+    assert.match(stop.detail, /`npm run typecheck` fails: .*TS2322/);
+    assert.match(stop.detail, /the same way at this same HEAD/);
+    assert.match(stop.detail, new RegExp(`one of the 2 commits since it last passed \\(${fix.slice(0, 7)}, ${head.slice(0, 7)}\\), all pb's own`));
+    assert.equal(stop.inputs?.head, head, "the stop keeps the inputs it was raised on, for the futile-rerun rule");
+    assert.doesNotMatch(stop.detail, /left a test failing/);
+  });
+
   test("a second red suite after the build reran stops the run: the failure is not one the build can mend", () => {
     const repo = netOnRedSuite({ sentBack: [{ from: NET, to: TDD, seq: 1 }] });
 
@@ -1547,5 +1597,7 @@ describe("stage back", IN_PARALLEL, () => {
     assert.equal(result.stop.code, "tests-red");
     assert.match(stop.why, /the full suite fails/);
     assert.match(stop.options.join(" "), /do not try to fix pb/i);
+    assert.match(stop.detail, /`pytest` fails: FAILED tests\/test_a\.py::test_t0/, "the question names the check and its error");
+    assert.match(stop.detail, /cannot name the commit that turned it red/);
   });
 });

@@ -8,6 +8,8 @@ import { readRun, UNIT_WITH_NO_RUN } from "./next-action.mjs";
 import { nextUnitStep, unitPlanStops } from "./next-unit.mjs";
 import { pausedOver } from "./auto-route.mjs";
 import { readPause } from "./pause.mjs";
+import { driftOver } from "./build-drift.mjs";
+import { readDriftMarker } from "./session-build.mjs";
 
 // A unit open with no run: with no human, the session is told to go on with the next task's run. Where the unit's plan
 // stops (a [HUMAN] task, the plan done), the stop is pb's and the session reports it: nothing is told.
@@ -27,6 +29,6 @@ function withNextUnit(run, root, sessionId) {
 }
 
 export function readAutoRun(pluginRoot, root, sessionId) {
-  // The human's pause lies over the next unit too: nothing new opens while it stands.
-  return pausedOver(withNextUnit(withUnitOnly(readRun(pluginRoot, root, { auto: true }), root), root, sessionId), readPause(root));
+  // The human's pause, and a session on another pb build, lie over the next unit too: nothing new opens while they stand.
+  return driftOver(pausedOver(withNextUnit(withUnitOnly(readRun(pluginRoot, root, { auto: true }), root), root, sessionId), readPause(root)), readDriftMarker(root));
 }

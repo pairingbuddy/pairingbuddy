@@ -8,6 +8,7 @@ import { dirname, basename, isAbsolute, join, normalize, relative, resolve, sep 
 
 import { headFromFiles } from "./git-files.mjs";
 import { parseKey } from "./keys.mjs";
+import { isTestPath } from "./related-tests.mjs";
 import { REFACTOR_TASK_TYPES } from "./labels.mjs";
 import { unitGitCwd } from "./unit-git-cwd.mjs";
 
@@ -304,11 +305,11 @@ export function checkedPath(root, listed) {
 // ---------- the message ----------
 
 // A fix group that touched tests alone is a test commit, and any other is a refactor.
-const typeOfPaths = (paths, { testDirectories }) => (paths.every((path) => testDirectories.some((directory) => isInside(path, directory))) ? "test" : "refactor");
+const typeOfPaths = (paths) => (paths.every(isTestPath) ? "test" : "refactor");
 
-function commitType(step, taskType, paths, scope) {
+function commitType(step, taskType, paths) {
   const { type, types } = STEPS[step];
-  if (typesByPaths(step)) return typeOfPaths(paths, scope);
+  if (typesByPaths(step)) return typeOfPaths(paths);
   if (type !== undefined) return type;
   if (types !== undefined && Object.hasOwn(types, taskType ?? "")) return types[taskType];
   throw new CheckpointRefused(`step ${step} has no commit type for task type ${taskType}`);
@@ -333,11 +334,11 @@ function peelTypes(text) {
 }
 
 // keyFirst: the repo leads its subjects with the issue key, so a subject that names one keeps it before the type.
-function commitMessage(step, subject, taskType, paths, scope, keyFirst = false) {
+function commitMessage(step, subject, taskType, paths, keyFirst = false) {
   if (typeof subject !== "string" || BREAKS_LINE.test(subject)) throw new CheckpointRefused(`commit_subject must be a single line: ${JSON.stringify(subject)}`);
   const bare = peelTypes(subject);
   if (bare === "") throw new CheckpointRefused(`the commit subject (commit_subject) is empty: write one line that says what this change does, got ${JSON.stringify(subject)}`);
-  const type = commitType(step, taskType, paths, scope);
+  const type = commitType(step, taskType, paths);
   const key = keyFirst ? bare.match(ISSUE_KEY) : null;
   const rest = key === null ? "" : peelTypes(bare.slice(key[0].length));
   return key === null || rest === "" ? `${type}: ${bare}` : `${key[1]}: ${type}: ${rest}`;
@@ -452,7 +453,7 @@ export function planCommit(root, artifactsDir, step, key, { alreadyCommitted = f
   SCOPE_CHECKS[step]?.(root, paths, scope);
   if (STEPS[step].provesChange && !alreadyCommitted) assertChangeProven(step, artifact, paths, nothingToMend);
   if (paths.length === 0) return null;
-  const message = commitMessage(step, artifact.commit_subject, taskType, paths, scope, issueKeyLeads(root));
+  const message = commitMessage(step, artifact.commit_subject, taskType, paths, issueKeyLeads(root));
   const whole = statusEntries(root);
   assertNothingElseStaged(whole, listed);
   return { paths: [...paths, ...renamedFrom(root, paths, whole)], message };

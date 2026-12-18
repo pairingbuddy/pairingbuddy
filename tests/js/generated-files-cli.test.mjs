@@ -2,7 +2,7 @@
 // gen.mjs writes out/all.txt from src/*.txt, and its --check exits 1 when that file is stale. A base merge whose only
 // conflict is in out/all.txt is settled by pb: the output rebuilt from the merged sources, no Mend. A source conflict
 // beside it leaves only the source for the Mend, whose commit takes the rebuilt output too. A take-in that comes in
-// clean with a stale output gets it rebuilt in one commit after it; a unit left stale heals at its next task start; a
+// clean with a stale output gets it rebuilt in one commit after it, as does an output left stale before a full suite; a
 // generator that fails is recorded as a failed suite naming it. A prose conflict beside an output takes the light route.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -160,18 +160,20 @@ test("a base that comes in clean with a stale output: pb rebuilds it in one comm
   assert.equal(git(repo, "status", "--porcelain"), "");
 });
 
-test("a unit an earlier take-in left stale heals at its next task start, with no human", () => {
-  const repo = unitBehind({ ours: { "src/a.txt": "a2\n", "out/all.txt": "a2\nb1\n" }, theirs: { "src/b.txt": "b2\n" } });
-  // The take-in came in clean while the repo declared no generator (an older pb did the same with one): out/all.txt stale.
-  writeFileSync(join(repo.dir, ".pairingbuddy", "git-config.json"), JSON.stringify({}));
-  ok(pb(repo, "unit", "status"));
-  assert.equal(read(repo, "out/all.txt"), "a2\nb1\n");
-  writeFileSync(join(repo.dir, ".pairingbuddy", "git-config.json"), JSON.stringify({ generated: GENERATED }));
+test("an output a commit left stale mid-task: pb test --full rebuilds it in one commit of its own first, and passes", () => {
+  const repo = unitBehind({ ours: { "src/a.txt": "a2\n", "out/all.txt": "a2\nb1\n" }, theirs: { "README.md": "base\n" } });
+  ok(pb(repo, "run", "open", "--kind", "code"));
+  // The suite holds the generator's sync check; a task's commit changed a source and left the output behind.
+  writeFiles(repo.dir, { "fake.mjs": 'import { spawnSync } from "node:child_process";\nprocess.exit(spawnSync("node", ["gen.mjs", "--check"]).status);\n', "src/b.txt": "b3\n" });
+  git(repo, "add", "-A");
+  git(repo, "commit", "-q", "-m", "a task's own change");
 
-  const opened = ok(pb(repo, "run", "open", "--kind", "code"));
+  const full = ok(pb(repo, "test", "--full"));
 
-  assert.deepEqual(opened.rebuilt?.files, ["out/all.txt"], JSON.stringify(opened));
-  assert.equal(git(repo, "show", "HEAD:out/all.txt"), "a2\nb2");
+  assert.equal(full.passed, true, JSON.stringify(full));
+  assert.match(git(repo, "log", "-1", "--format=%s"), /^chore: Rebuild the generated files/);
+  assert.equal(git(repo, "show", "HEAD:out/all.txt"), "a2\nb3");
+  assert.equal(full.head, git(repo, "rev-parse", "HEAD"), "the suite ran on the rebuilt HEAD");
   assert.ok(readLedger(ledgerPath(repo)).commits.includes(git(repo, "rev-parse", "HEAD")), "the run records the rebuild");
   assert.equal(git(repo, "status", "--porcelain"), "");
 });

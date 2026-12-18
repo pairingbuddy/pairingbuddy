@@ -163,6 +163,13 @@ test("a send-back for a red suite: the stage it goes to, a stop pb already holds
   assert.deepEqual(sendBackRoute(unanswered), { route: "stop", reason: STEP_STOPS.relayUnread });
 });
 
+test("a red check at the start that pb's own commit caused: pb reverted it, or hands its error to a fixer first", () => {
+  assert.deepEqual(sendBackRoute(relay({ docs: [{ ok: true, route: "reverted", commit: "abc" }] })), { route: "reverted" });
+  assert.deepEqual(sendBackRoute(relay({ docs: [{ ok: true, route: "fix-first", checks: ["npm run typecheck"], why: "`npm run typecheck` fails", output: "TS2322" }] })), { route: "fix-first", checks: ["npm run typecheck"], why: "`npm run typecheck` fails", output: "TS2322" });
+  // A fix-first reply that names no check says nothing a fixer could work from.
+  assert.deepEqual(sendBackRoute(relay({ docs: [{ ok: true, route: "fix-first" }] })), { route: "stop", reason: STEP_STOPS.relayUnread });
+});
+
 test("a lens round ends the stage only on a failed step or an unread reply; a capped fix loop goes on", () => {
   assert.equal(fixStopReason({ stopReason: STEP_STOPS.stepFailed }), STEP_STOPS.stepFailed);
   assert.equal(fixStopReason({ stopReason: STEP_STOPS.relayUnread }), STEP_STOPS.relayUnread);

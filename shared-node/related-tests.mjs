@@ -23,6 +23,11 @@ export function testSubject(path) {
   return TEST_MARKS.reduce((name, mark) => name.replace(mark, ""), stem).toLowerCase();
 }
 
+// A test file, by its name or a folder it sits in, never by the configured test directories: tests often sit beside the
+// code, and then the test directories are the source folders (live, 2026-12-18: 12 code files changed and pb saw none).
+const TEST_FOLDER = /(?:^|\/)(?:tests?|__tests__|spec)\//;
+export const isTestPath = (path) => TEST_FOLDER.test(path) || TEST_MARKS.some((mark) => mark.test(withoutExtension(baseName(path))));
+
 // The folders before a glob's first wildcard: lib/**/*.rb -> lib/.
 const fixedPrefix = (glob) => {
   const wild = glob.search(/[*?[]/);
