@@ -2768,7 +2768,7 @@ async function provedToFail({ root, ledger, path = null }, { plan, run = () => r
   const base = branchBaseOf(root);
   if (base === null) return { proven: false, cannot: "this branch has no merge-base with its base" };
   const changed = (tryGit(root, ["diff", "--name-only", "--no-renames", "-z", base, "HEAD"]) ?? "").split("\0").filter(Boolean);
-  const files = branchCodeFiles({ changed, testDirectories: allTestDirectories(readTestConfig(root, ledger.configHash)), isGenerated: isGeneratedOf(declaredGenerators(root)) });
+  const files = branchCodeFiles({ changed, isGenerated: isGeneratedOf(declaredGenerators(root)) });
   if (files.length === 0) return { proven: false, cannot: "this branch changed no code file since its merge-base" };
   const tracked = trackedStatus(root);
   let proof;
@@ -3234,7 +3234,7 @@ async function refactorCheckpoint(context) {
   assertNamesAsDeclared(context, Object.entries(declared).flatMap(([renamedId, to]) => to.map(({ test_function, test_file }) => ({ test_id: renamedId, test_function, test_file: test_file ?? byId.get(renamedId)?.test_file }))).filter(({ test_file }) => typeof test_file === "string"));
   const plan = planFor(context, { testDirectories: allTestDirectories(config, rows), role });
   if (plan === null) return noChange(context);
-  assertNoEdgeBehaviour(context, plan, { testDirectories: allTestDirectories(config, rows) });
+  assertNoEdgeBehaviour(context, plan);
   const head = headOf(root);
   const withRenames = (current) => renamedLedger(current, declared, rows);
   try {
@@ -3376,25 +3376,15 @@ function recordEdgeGaps(path, { step, key }, texts, { refused = false, files = [
   });
 }
 
-// The code files among a step's paths, outside every test directory; none when the config cannot be read.
-function stepCodeFiles(root, ledger, paths) {
-  try {
-    return codeFilesOf(paths, allTestDirectories(readTestConfig(root, ledger.configHash)));
-  } catch {
-    return [];
-  }
-}
-
 // A change outside RED and GREEN that writes new behaviour (or a docs step that changes code, or a code refactor that
 // changes what its tests check) is refused before any test runs. New behaviour is kept as an edge gap: the build writes it
 // as a new test case, RED first. failingFirst: tests that failed before the change are its RED (a mend of a red suite).
-function assertNoEdgeBehaviour(context, plan, { failingFirst = false, testDirectories } = {}) {
-  const { step, key, root, path, ledger } = context;
+function assertNoEdgeBehaviour(context, plan, { failingFirst = false } = {}) {
+  const { step, key, root, path } = context;
   if (!EDGE_STEPS.has(step)) return;
-  const directories = testDirectories ?? allTestDirectories(readTestConfig(root, ledger.configHash));
-  const problem = edgeBehaviourProblem({ step, role: parseKey(key).role, files: changedFilesOf(root, plan.paths), testDirectories: directories, failingFirst });
+  const problem = edgeBehaviourProblem({ step, role: parseKey(key).role, files: changedFilesOf(root, plan.paths), failingFirst });
   if (problem === null) return;
-  if (problem.kind === "new-behaviour") recordEdgeGaps(path, context, [attemptedBehaviour(root, key, step)], { refused: true, files: stepCodeFiles(root, ledger, plan.paths) });
+  if (problem.kind === "new-behaviour") recordEdgeGaps(path, context, [attemptedBehaviour(root, key, step)], { refused: true, files: codeFilesOf(plan.paths) });
   throw new Refusal(problem.text);
 }
 
@@ -3407,7 +3397,7 @@ function handNewBehaviour(context) {
   } catch {
     return 0;
   }
-  if (texts.length > 0) recordEdgeGaps(context.path, context, texts, { files: stepCodeFiles(context.root, readLedger(context.path), pathsOfArtifact(context.root, context.key)) });
+  if (texts.length > 0) recordEdgeGaps(context.path, context, texts, { files: codeFilesOf(pathsOfArtifact(context.root, context.key)) });
   return texts.length;
 }
 
