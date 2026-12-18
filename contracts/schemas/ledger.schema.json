@@ -395,7 +395,7 @@
               "format": "date-time"
             },
             "shown": {
-              "description": "What gate eval showed the human at G:publish: the HEAD sha, the unit base and the PR target. May be absent. A publish answer is refused if HEAD is no longer headSha.",
+              "description": "What gate eval showed the human at G:publish: the HEAD sha, the unit's own change as an id a clean merge of the base leaves the same (changeId), the unit base and the PR target. May be absent. A publish answer is refused if HEAD is no longer headSha, unless only a clean take-in of the base moved it (shared-node/approval-carry.mjs).",
               "type": "object",
               "additionalProperties": false,
               "required": [
@@ -407,6 +407,12 @@
                 "headSha": {
                   "type": "string",
                   "minLength": 1
+                },
+                "changeId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
                 },
                 "base": {
                   "type": "string"

@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { REVIEWER, findingGist, firstSentence, keptFixLenses, openDoubts, triageUnfixed } from "./gates.mjs";
-import { findingOutcomes, lensOfFinding } from "./lens-merge.mjs";
+import { findingOutcomes, lensOfFinding, lensOfPart } from "./lens-merge.mjs";
 import { mostOpen, samePlaceGroups } from "./lens-round.mjs";
 import { plainName } from "./plain-names.mjs";
 import { suiteGreen } from "./baseline.mjs";
@@ -101,7 +101,7 @@ function reviewOf(root, ledger) {
   const outcomes = findingOutcomes(round, keptFixLenses(dir, ledger.stage, ledger));
   const byId = new Map([...round.survivors, ...round.refuted, ...round.unrefuted].map((finding) => [finding.id, finding]));
   const goalCheck = outcomes
-    .filter(({ id, outcome }) => lensOfFinding({ id }) === GOAL_LENS && outcome !== "not a real problem")
+    .filter(({ id, outcome }) => lensOfPart(lensOfFinding({ id })) === GOAL_LENS && outcome !== "not a real problem")
     .map(({ id, outcome }) => ({ gist: gistOf(byId.get(id)), outcome }))
     .filter(({ gist }) => gist !== null);
   // Counted as the pane and the report show them: findings told once for the same lines are one issue, at its most open outcome.

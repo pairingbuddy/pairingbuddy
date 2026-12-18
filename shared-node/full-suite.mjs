@@ -34,3 +34,10 @@ export function lastTaskGreen(unit, head, runCommits) {
   if (typeof last?.headSha !== "string" || last.headSha !== head || (runCommits ?? []).length > 0) return false;
   return suiteGreen(last.fullSuite) && last.fullSuite.head === last.headSha;
 }
+
+// The newest full-suite result recorded at `head`: a task's at its end, the one after a base merge, then the publish run's
+// own. Null when none ran there.
+export function suiteAtHead(unit, runSuite, head) {
+  const suites = [...(unit?.tasks ?? []).map((task) => task.fullSuite), unit?.rebaseSuite, runSuite].filter((suite) => suite?.head === head);
+  return suites.at(-1) ?? null;
+}

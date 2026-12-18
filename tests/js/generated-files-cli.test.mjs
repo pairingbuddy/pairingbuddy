@@ -1,8 +1,9 @@
 // Generated files over real git (the rules: generated-files.test.mjs). The repo declares one generator in git-config.json:
 // gen.mjs writes out/all.txt from src/*.txt, and its --check exits 1 when that file is stale. A base merge whose only
 // conflict is in out/all.txt is settled by pb: the output rebuilt from the merged sources, no Mend. A source conflict
-// beside it leaves only the source for the Mend, whose commit takes the rebuilt output too. A merge that comes in
-// clean with a stale output gets it rebuilt in the merge. A prose conflict beside an output takes the light route.
+// beside it leaves only the source for the Mend, whose commit takes the rebuilt output too. A take-in that comes in
+// clean with a stale output gets it rebuilt in one commit after it; a unit left stale heals at its next task start; a
+// generator that fails is recorded as a failed suite naming it. A prose conflict beside an output takes the light route.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "./pb-in-process.mjs";
@@ -144,15 +145,49 @@ test("an output left uncommitted after the Mend's commit is named as the next st
   assert.ok(readLedger(ledgerPath(repo)).commits.includes(git(repo, "rev-parse", "HEAD")), "the run records the commit");
 });
 
-test("a base that comes in clean with a stale output: pb rebuilds it inside the merge", () => {
+test("a base that comes in clean with a stale output: pb rebuilds it in one commit of its own after the merge, recorded as the unit's", () => {
   const repo = unitBehind({ ours: { "src/a.txt": "a2\n", "out/all.txt": "a2\nb1\n" }, theirs: { "src/b.txt": "b2\n" } });
 
   const status = ok(pb(repo, "unit", "status"));
 
   assert.equal(status.conflictsLeft, undefined, JSON.stringify(status));
-  assert.equal(read(repo, "out/all.txt"), "a2\nb2\n");
-  assert.equal(git(repo, "log", "-1", "--format=%P").split(" ").length, 2, "HEAD is the merge");
+  assert.deepEqual(status.rebuilt?.files, ["out/all.txt"], JSON.stringify(status));
+  assert.match(git(repo, "log", "-1", "--format=%s"), /^chore: Rebuild the generated files/);
+  assert.equal(git(repo, "log", "-1", "--format=%P", "HEAD~1").split(" ").length, 2, "the merge is git's own, right under the rebuild");
+  assert.deepEqual(git(repo, "show", "--name-only", "--format=", "HEAD").split("\n"), ["out/all.txt"]);
   assert.equal(git(repo, "show", "HEAD:out/all.txt"), "a2\nb2");
+  assert.ok(readUnit(repo).commits.includes(git(repo, "rev-parse", "HEAD")), "the unit records the rebuild, so nothing adopts it as a human's");
+  assert.equal(git(repo, "status", "--porcelain"), "");
+});
+
+test("a unit an earlier take-in left stale heals at its next task start, with no human", () => {
+  const repo = unitBehind({ ours: { "src/a.txt": "a2\n", "out/all.txt": "a2\nb1\n" }, theirs: { "src/b.txt": "b2\n" } });
+  // The take-in came in clean while the repo declared no generator (an older pb did the same with one): out/all.txt stale.
+  writeFileSync(join(repo.dir, ".pairingbuddy", "git-config.json"), JSON.stringify({}));
+  ok(pb(repo, "unit", "status"));
+  assert.equal(read(repo, "out/all.txt"), "a2\nb1\n");
+  writeFileSync(join(repo.dir, ".pairingbuddy", "git-config.json"), JSON.stringify({ generated: GENERATED }));
+
+  const opened = ok(pb(repo, "run", "open", "--kind", "code"));
+
+  assert.deepEqual(opened.rebuilt?.files, ["out/all.txt"], JSON.stringify(opened));
+  assert.equal(git(repo, "show", "HEAD:out/all.txt"), "a2\nb2");
+  assert.ok(readLedger(ledgerPath(repo)).commits.includes(git(repo, "rev-parse", "HEAD")), "the run records the rebuild");
+  assert.equal(git(repo, "status", "--porcelain"), "");
+});
+
+test("a generator that fails after a take-in: the outputs stay as the merge left them and the failure is recorded and named for a Mend", () => {
+  const broken = 'process.stderr.write("gen: cannot read src\\n");\nprocess.exit(1);\n';
+  const repo = unitBehind({ ours: { "src/a.txt": "a2\n", "out/all.txt": "a2\nb1\n" }, theirs: { "src/b.txt": "b2\n", "gen.mjs": broken } });
+
+  const status = ok(pb(repo, "unit", "status"));
+
+  assert.match(JSON.stringify(status.generatorFailed), /node gen\.mjs: gen: cannot read src/);
+  const suite = readUnit(repo).rebaseSuite;
+  assert.equal(suite.passed, false);
+  assert.equal(suite.head, git(repo, "rev-parse", "HEAD"));
+  assert.deepEqual(suite.failing.map(({ runner, failures }) => [runner, failures]), [["generator", ["node gen.mjs"]]]);
+  assert.equal(git(repo, "log", "-1", "--format=%P").split(" ").length, 2, "HEAD is the merge, nothing rebuilt on top");
   assert.equal(git(repo, "status", "--porcelain"), "");
 });
 

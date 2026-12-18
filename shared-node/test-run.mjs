@@ -571,16 +571,29 @@ const normalFailure = (line) =>
 
 // pytest's "E" lines hold what a failing test printed: a suite wrapper's report of the runner it ran (node --test).
 const PYTEST_E_LINE = /^E\s+/;
+// pytest's heading over one failing test's report ("____ test_name ____"): the test whose "E" lines follow. The one whose
+// lines named inner failures is a wrapper (wrappers), which those inner tests stand for.
+const PYTEST_SECTION = /^_{3,} (.+?) _{3,}$/;
 
-function failureScanner() {
+export function failureScanner() {
   const found = new Set();
   const nested = new Set();
+  const wrappers = new Set();
+  let section = null;
   let partial = "";
   const take = (line) => {
     const clean = line.replace(ANSI, "").trim();
+    const heading = PYTEST_SECTION.exec(clean);
+    if (heading !== null) {
+      section = heading[1];
+      return;
+    }
     if (PYTEST_E_LINE.test(clean)) {
       const inner = clean.replace(PYTEST_E_LINE, "");
-      if (nested.size < MAX_FAILURE_LINES && FAILURE_LINE.test(inner) && !SUMMARY_LINE.test(inner)) nested.add(normalFailure(inner));
+      if (nested.size < MAX_FAILURE_LINES && FAILURE_LINE.test(inner) && !SUMMARY_LINE.test(inner)) {
+        nested.add(normalFailure(inner));
+        if (section !== null) wrappers.add(section);
+      }
       return;
     }
     if (found.size < MAX_FAILURE_LINES && FAILURE_LINE.test(clean) && !SUMMARY_LINE.test(clean)) found.add(normalFailure(clean));
@@ -597,6 +610,7 @@ function failureScanner() {
       return [...found];
     },
     nested: () => [...nested],
+    wrappers: () => [...wrappers],
   };
 }
 
@@ -654,7 +668,8 @@ export function runPlan({ runner, argv, timeoutMs: limit, env: planEnv, sharedLi
       child.stderr.destroy();
       const failures = exitCode === 0 && !timedOut ? [] : scanner.lines();
       const nested = failures.length === 0 ? [] : scanner.nested();
-      resolve({ runner, argv, exitCode, signal, timedOut, limitSeconds: (sharedLimitMs ?? limit) / 1000, ...(sharedRuns === undefined ? {} : { sharedRuns }), durationMs: Date.now() - started, excerpt: tail.text(), excerptTruncated: tail.truncated(), ...(failures.length > 0 ? { failures } : {}), ...(nested.length > 0 ? { nested } : {}) });
+      const wrappers = nested.length === 0 ? [] : scanner.wrappers();
+      resolve({ runner, argv, exitCode, signal, timedOut, limitSeconds: (sharedLimitMs ?? limit) / 1000, ...(sharedRuns === undefined ? {} : { sharedRuns }), durationMs: Date.now() - started, excerpt: tail.text(), excerptTruncated: tail.truncated(), ...(failures.length > 0 ? { failures } : {}), ...(nested.length > 0 ? { nested } : {}), ...(wrappers.length > 0 ? { wrappers } : {}) });
     };
     child.once("spawn", () => {
       stopForwarding = forwardSignals(child.pid, token);
@@ -765,7 +780,11 @@ export const limitOf = ({ limitSeconds, sharedRuns, notStarted }) => ({ ...(limi
 // tests it named failing and the tail of its output.
 export const failingRuns = (runs) => runs
   .filter((run) => run.exitCode !== 0 || run.timedOut)
-  .map((run) => ({ runner: run.runner, exitCode: run.exitCode ?? null, timedOut: run.timedOut === true, ...limitOf(run), durationMs: run.durationMs ?? null, failures: (run.failures ?? []).slice(0, FAILING_KEPT), excerpt: String(run.excerpt ?? "").slice(-FAILED_RUN_TAIL) }));
+  .map((run) => ({ runner: run.runner, exitCode: run.exitCode ?? null, timedOut: run.timedOut === true, ...limitOf(run), durationMs: run.durationMs ?? null, failures: (run.failures ?? []).slice(0, FAILING_KEPT), ...nestedOf(run), excerpt: String(run.excerpt ?? "").slice(-FAILED_RUN_TAIL) }));
+
+// A wrapping runner's inner failures and the tests they ran under (failureScanner), kept with a failing run's summary so
+// whoever is handed it names the inner tests by id, not only the wrapper.
+export const nestedOf = (run) => ({ ...((run?.nested ?? []).length > 0 ? { nested: run.nested.slice(0, FAILING_KEPT) } : {}), ...((run?.wrappers ?? []).length > 0 ? { wrappers: run.wrappers } : {}) });
 
 // pytest exits 5 when it collected no test: a selector or a path that names nothing, not a failing test.
 const PYTEST_NO_TESTS = 5;

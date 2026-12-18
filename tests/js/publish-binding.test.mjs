@@ -43,6 +43,40 @@ describe("publish-approval-binding", () => {
     assert.match(staleBindingReason({ source: "auto" }, binding()), /carries no binding to HEAD or run\/pr-body\.md/);
   });
 
+  // Live, 2026-12-17: a clean take-in of the base moved HEAD under an approved unit, and the human was asked to approve
+  // the same pull request again. What they approved is the title, the body and the unit's own change: a clean merge of
+  // the base changes none of them.
+  describe("a clean take-in of the base", () => {
+    const CHANGE = "change-1";
+    const approved = (over = {}) => binding({ headSha: OTHER, changeId: CHANGE, ...over });
+    const clean = { clean: true, suiteGreen: true };
+
+    test("keeps the approval: no conflicts, the same change, a green suite on the new HEAD", () => {
+      assert.equal(staleBindingReason(approved(), binding({ changeId: CHANGE }), clean), null);
+    });
+
+    test("voids it, with the reason, when anything else moved HEAD or the suite is not green", () => {
+      const cases = [
+        ["conflicts a Mend resolved", { clean: false, why: "the base merge ccccccc left conflicts for a Mend", suiteGreen: true }, CHANGE, /HEAD moved from bbbbbbb to aaaaaaa: the base merge ccccccc left conflicts for a Mend/],
+        ["a new commit", { clean: false, why: "a new commit ddddddd came after the approval", suiteGreen: true }, CHANGE, /a new commit ddddddd came after the approval/],
+        ["a changed unit change", clean, "change-2", /the unit's own change is not the one approved/],
+        ["a red or missing suite", { clean: true, suiteGreen: false }, CHANGE, /the full suite has not passed on aaaaaaa/],
+        ["no facts about the move", null, CHANGE, /HEAD moved from bbbbbbb to aaaaaaa$/],
+      ];
+      for (const [name, move, change, reason] of cases) {
+        assert.match(staleBindingReason(approved(), binding({ changeId: change }), move), reason, name);
+      }
+    });
+
+    test("an approval made before the change was bound still lapses when HEAD moves", () => {
+      assert.match(staleBindingReason(binding({ headSha: OTHER }), binding({ changeId: CHANGE }), clean), /HEAD moved from bbbbbbb to aaaaaaa$/);
+    });
+
+    test("a body redrafted after the merge voids it however clean the merge was", () => {
+      assert.match(staleBindingReason(approved(), binding({ changeId: CHANGE, bodyHash: "body-2" }), clean), /run\/pr-body\.md changed/);
+    });
+  });
+
   test("a voided approval leaves the gates and is kept in voidedGates with its reason", () => {
     const record = { source: "human", ...binding() };
     const ledger = voidPublish({ gates: { "G:publish": record, "G:task-end": { source: "auto" } } }, "HEAD moved");

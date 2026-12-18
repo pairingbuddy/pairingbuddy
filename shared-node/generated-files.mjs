@@ -2,8 +2,8 @@
 // in git-config.json "generated", each { command, check?, outputs }: the command that writes the outputs, an optional
 // check that exits 0 when they are current (a --check run), and the globs of the files it writes. pb reads that list on
 // a base merge (a conflicting output takes the base's side and is rebuilt once its sources hold no marker), after every
-// merge it makes (stale outputs are rebuilt and go in with the merge), and at a Mend's commit (the outputs the resolution
-// changed go in with it). The rules are pure; the reader is the one function that touches the disk.
+// take-in of the base (stale outputs are rebuilt and go in as one commit of their own), and at a Mend's commit (the
+// outputs the resolution changed go in with it). The rules are pure; the reader is the one function that touches the disk.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -58,6 +58,30 @@ export function mendSweep({ entries, isGenerated, resolving, exclude = [] }) {
   const untracked = seen.filter(({ index }) => index === "?").map(({ path }) => path);
   const commit = resolving ? [...tracked, ...untracked.filter(isGenerated)] : [...tracked, ...untracked].filter(isGenerated);
   return { commit, left: seen.map(({ path }) => path).filter((path) => !commit.includes(path)) };
+}
+
+// Whether pb rebuilds the generated outputs now (cli/pb.mjs rebuildAfterTakeIn, the one step every take-in of the base goes
+// through). git merges generated files as text and rebases them as patches, and runs no generator, so a take-in that comes
+// in clean can leave them stale (live, 2026-12-18: T8b, T9a and T9b each started their next task on a red suite). Due after
+// a take-in made now; and, where a commit can surprise no run (mayHeal: between tasks, or at a code task's start), whenever
+// the unit holds a base merge, so a unit an earlier take-in left red heals at its next take-in or task start. Never while
+// a conflict marker is left (the Mend's commit rebuilds once the sources are resolved), on a dirty tree, off the unit's
+// branch or while a stage runs.
+export function takeInRebuildDue({ generators, marked, clean, onBranch, stageActive, mayHeal, tookIn, holdsBaseMerge }) {
+  if (generators.length === 0 || marked > 0 || !clean || !onBranch || stageActive) return false;
+  if (tookIn) return true;
+  return mayHeal && holdsBaseMerge;
+}
+
+// A generator that failed after a take-in, as the failed full suite at HEAD the unit records (rebaseSuite): its next step is
+// then the Mend that names the generator and its output (unit-end.mjs mendTask), never a silent red.
+export function generatorFailedSuite({ failed, head }) {
+  return {
+    passed: false,
+    head,
+    generator: true,
+    failing: failed.map(({ command, exitCode, excerpt }) => ({ runner: "generator", exitCode, timedOut: false, durationMs: null, failures: [command], excerpt })),
+  };
 }
 
 // The generators git-config.json declares, read leniently for pb status --action: [] when the file is missing, unreadable

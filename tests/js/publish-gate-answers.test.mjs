@@ -9,6 +9,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, wr
 import { join } from "node:path";
 
 import { isPassed } from "../../shared-node/gates.mjs";
+import { changeIdOf } from "../../shared-node/approval-carry.mjs";
 import { nextAttempt } from "../../shared-node/stages.mjs";
 import { updateLedger } from "../../shared-node/ledger.mjs";
 import { env, pb } from "./cli-repo-fixture.mjs";
@@ -37,7 +38,7 @@ describe("publish-gate-choices", () => {
     const { askedAt, answeredAt, ...record } = ledger.gates[GATE];
     assert.ok(Date.parse(askedAt) <= Date.parse(answeredAt), `the record keeps how long the question waited, got ${askedAt} to ${answeredAt}`);
     assert.deepEqual(record, {
-      source: "human", answer: "approve", headSha: git(repo, "rev-parse", "HEAD"), bodyHash: sha256(CLEAN_BODY), titleHash: sha256(CLEAN_TITLE), labels: [], coordinationHash: sha256(COORDINATION), base: "main", target: "main",
+      source: "human", answer: "approve", headSha: git(repo, "rev-parse", "HEAD"), changeId: changeIdOf(repo.dir, "refs/remotes/origin/main"), bodyHash: sha256(CLEAN_BODY), titleHash: sha256(CLEAN_TITLE), labels: [], coordinationHash: sha256(COORDINATION), base: "main", target: "main",
     });
     assert.equal(isPassed(ledger, GATE), true);
     assert.equal(ledger.needsHuman, null);
@@ -146,7 +147,7 @@ describe("publish-binding", () => {
     const { askedAt, answeredAt, ...record } = repo.ledger().gates[GATE];
     assert.ok(Date.parse(askedAt) <= Date.parse(answeredAt), `the record keeps how long the question waited, got ${askedAt} to ${answeredAt}`);
     assert.deepEqual(record, {
-      source: "human-cli", answer: "approve", headSha: git(repo, "rev-parse", "HEAD"), bodyHash: sha256(CLEAN_BODY), titleHash: sha256(CLEAN_TITLE), labels: [], coordinationHash: sha256(COORDINATION), base: "main", target: "main",
+      source: "human-cli", answer: "approve", headSha: git(repo, "rev-parse", "HEAD"), changeId: changeIdOf(repo.dir, "refs/remotes/origin/main"), bodyHash: sha256(CLEAN_BODY), titleHash: sha256(CLEAN_TITLE), labels: [], coordinationHash: sha256(COORDINATION), base: "main", target: "main",
     });
   });
 
@@ -210,7 +211,7 @@ describe("publish-binding", () => {
 
     assert.equal(asked.result, "needs-human");
     assert.equal(asked.gate, GATE);
-    assert.equal(asked.reason, `the G:publish approval no longer holds: HEAD moved from ${bound.slice(0, 7)} to ${current.slice(0, 7)}`);
+    assert.equal(asked.reason, `the G:publish approval no longer holds: HEAD moved from ${bound.slice(0, 7)} to ${current.slice(0, 7)}: a new commit ${current.slice(0, 7)} came after the approval`);
     assert.equal(Object.hasOwn(repo.ledger().gates, GATE), false, "the voided record is not kept as a gate");
     assert.deepEqual(repo.ledger().voidedGates, [{ gate: GATE, record: approval, reason: asked.reason }]);
   });

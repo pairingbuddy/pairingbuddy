@@ -44,6 +44,7 @@ JS_TEST_FILES = [
     "tests/js/code-refactor-scope.test.mjs",
     "tests/js/code-scenarios.test.mjs",
     "tests/js/fix-family.test.mjs",
+    "tests/js/failing-handed.test.mjs",
     "tests/js/fixes-keep-finish-valid.test.mjs",
     "tests/js/final-checks.test.mjs",
     "tests/js/code-tdd.test.mjs",
@@ -69,6 +70,7 @@ JS_TEST_FILES = [
     "tests/js/parking-rule.test.mjs",
     "tests/js/park-unit.test.mjs",
     "tests/js/parked-answers.test.mjs",
+    "tests/js/parked-standing.test.mjs",
     "tests/js/ask-evidence.test.mjs",
     "tests/js/parked-asks-cli.test.mjs",
     "tests/js/futile-rerun.test.mjs",
@@ -347,6 +349,7 @@ JS_TEST_FILES = [
     "tests/js/changelog-merge-cli.test.mjs",
     "tests/js/generated-files.test.mjs",
     "tests/js/generated-files-cli.test.mjs",
+    "tests/js/take-in-rebuild-lint.test.mjs",
     "tests/js/movable.test.mjs",
     "tests/js/attempt-put-away.test.mjs",
     "tests/js/pinned-types-cli.test.mjs",
@@ -381,6 +384,7 @@ JS_TEST_FILES = [
     "tests/js/solo-renderer-state.test.mjs",
     "tests/js/subject-pieces.test.mjs",
     "tests/js/review-pieces.test.mjs",
+    "tests/js/lens-cost.test.mjs",
     "tests/js/coverage-record.test.mjs",
     "tests/js/band-and-pane-agree.test.mjs",
     "tests/js/duplicate-findings-merged.test.mjs",
@@ -408,6 +412,7 @@ JS_TEST_FILES = [
     "tests/js/edge-behaviour-cli.test.mjs",
     "tests/js/code-tdd-edge-gaps.test.mjs",
     "tests/js/edge-gaps-unbuilt.test.mjs",
+    "tests/js/edge-gaps-later-attempt.test.mjs",
 ]
 
 
