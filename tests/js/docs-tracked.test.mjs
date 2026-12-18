@@ -1,9 +1,27 @@
 // The tracked docs (ARCHITECTURE.md, CLAUDE.md, CHANGELOG.md, README.md) hold the durable decisions and must match the repo.
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
+const ROOT = fileURLToPath(new URL("../../", import.meta.url));
+const TOP_LEVEL_DOCS = ["ARCHITECTURE.md", "CLAUDE.md", "CHANGELOG.md", "README.md"];
+
+// Each line of `text` that names docs/plans/, as "file:line: text".
+function scanPlansReferences(file, text) {
+  return text
+    .split("\n")
+    .map((line, i) => ({ line, n: i + 1 }))
+    .filter(({ line }) => line.includes("docs/plans/"))
+    .map(({ line, n }) => `${file}:${n}: ${line.trim()}`);
+}
 
 test("docs-have-no-plans-reference", () => {
-  assert.fail("not implemented: no tracked top-level doc links to or names docs/plans/; the scan names file and line of each hit");
+  const hits = TOP_LEVEL_DOCS.flatMap((file) =>
+    scanPlansReferences(file, readFileSync(ROOT + file, "utf8")),
+  );
+
+  assert.deepEqual(hits, [], `docs must not name docs/plans/:\n${hits.join("\n")}`);
 });
 
 test("plans-scan-flags-planted-reference", () => {
