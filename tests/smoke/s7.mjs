@@ -32,7 +32,8 @@ export const S7_BUDGET_USD = 6;
 export function parseOptions(argv) {
   const at = argv.indexOf("--budget-usd");
   const requested = at === -1 ? S7_BUDGET_USD : Number(argv[at + 1]);
-  return { budgetUsd: Math.min(requested, S7_BUDGET_USD) };
+  const usable = Number.isFinite(requested) && requested > 0;
+  return { budgetUsd: usable ? Math.min(requested, S7_BUDGET_USD) : S7_BUDGET_USD };
 }
 
 export function assertWithinCap(costUsd) {
