@@ -34,8 +34,9 @@ const publishedAtom = atom({ plugin: 'pairingbuddy', key: 'published' }, null)
 async function startWatching($: EngineInterface, poller: PollerState, options: PluginOptions) {
   for (const { name, description } of MOD_COMMANDS) await $.command.register({ name, description, immediate: true })
   // Only the control session registers /pb-control; every other session never sees it.
-  // The mod's sandbox may have no `process`, so its absence reads as "not the control session".
-  const isControlSession = typeof process !== 'undefined' && process.env?.PB_CONTROL_SESSION === '1'
+  // The mod's sandbox has no `process`, so the variable is read through `$.env`.
+  // A variable that cannot be read reads as "not the control session".
+  const isControlSession = await $.env.get('PB_CONTROL_SESSION').then(value => value === '1', () => false)
   if (isControlSession) for (const { name, description } of CONTROL_COMMANDS) await $.command.register({ name, description, immediate: true })
   await startPoller($, poller, options)
 }

@@ -14,6 +14,17 @@ test('a session that is not the control session never registers pb-control', HEA
   expect(names, 'and never /pb-control').not.toContain('pb-control')
 })
 
+test('the control session (PB_CONTROL_SESSION=1) registers pb-control', HEAVY, async ($, on) => {
+  const { calls } = engine(on)
+  on('env.get', (_: unknown, e: { name: string }) => ({ value: e.name === 'PB_CONTROL_SESSION' ? '1' : undefined }))
+  await start($)
+
+  const names = calls.registered.map((entry: { name: string }) => entry.name)
+
+  expect(names, 'the control session registers /pb-control').toContain('pb-control')
+  expect(names, 'next to its usual commands').toContain('pb')
+})
+
 test('pb-control answers with the control view the CLI prints, run in the session root', HEAVY, async ($, on) => {
   const runs: { argv: string[] }[] = []
   engine(on)
