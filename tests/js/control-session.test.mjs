@@ -596,3 +596,55 @@ test("route guards task state and question id and gates received on dead state",
   assert.equal(deadRow.state, "dead", "the stale session is shown as dead");
   assert.equal(deadRow.delivery, undefined, "a dead session's row does not show the answer as received");
 });
+
+test("edge 8 record writes are atomic and reads tolerate a bad file", () => {
+  assert.fail("not implemented: record writes are atomic, reads tolerate a bad file, routed sent entries persist, and the Stop hook announces done only after the turn is closed");
+});
+
+test("edge 9 running session announces working and asking with question id", () => {
+  assert.fail("not implemented: a running session announces working, and asking with its question id when it waits for the human, through a hook or stage");
+});
+
+test("edge 10 session reads control inbox and feeds delivered answer into itself", () => {
+  assert.fail("not implemented: a session reads its control inbox with readInbox and feeds a delivered answer or new task into itself");
+});
+
+test("edge 11 task sent to a done session is picked up and started", () => {
+  assert.fail("not implemented: a task sent to a done session is picked up and started by that session");
+});
+
+test("edge 12 control session has a pane or command that shows every session", () => {
+  assert.fail("not implemented: the control session has a pane or command that shows the view of all sessions, not only a CLI verb");
+});
+
+test("edge 13 answer and new task start in two sessions from one control session", () => {
+  assert.fail("not implemented: a question is answered and a new task is started in two sessions from one control session");
+});
+
+test("edge 14 session reads its own inbox and receives routed answers and tasks", () => {
+  assert.fail("not implemented: a session reads its own inbox with readInbox and receives routed answers and tasks, for example from a hook");
+});
+
+test("edge 15 asking session announces question id and stop hook does not mark it done", () => {
+  assert.fail("not implemented: a session announces state asking with a question id when it stops to ask, and the Stop hook does not mark such a session as done");
+});
+
+test("edge 16 announced goal comes from the real session goal not the cwd", () => {
+  assert.fail("not implemented: the announced goal comes from the session's real goal rather than only its cwd");
+});
+
+test("edge 17 take once inbox reader is called from stop and prompt submit hooks", () => {
+  assert.fail("not implemented: a take-once inbox reader is called from the Stop and UserPromptSubmit hooks so routed answers and tasks reach the target session");
+});
+
+test("edge 18 hook reads control inbox injects each entry and clears delivered ones", () => {
+  assert.fail("not implemented: a session hook or poll reads its own control inbox, injects each answer or new task into the session, and clears the entries it delivered");
+});
+
+test("edge 19 question hook announces asking and start hook announces working with goal", () => {
+  assert.fail("not implemented: a hook on the question path announces asking with its question id, and a start hook announces working with the real task goal");
+});
+
+test("edge 20 controlRoute persists sent list and controlView shows sent and received", () => {
+  assert.fail("not implemented: controlRoute stores the sent confirmation in a persisted sent list, and controlView passes it to view so the sent and received confirmation shows in the real CLI");
+});
