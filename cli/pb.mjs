@@ -6877,7 +6877,7 @@ function parkOpenUnit(root) {
   // A stage whose tries are spent answers to the stop pb stage fail cleared from its last try, so the ask shows its evidence.
   const answers = stopped?.record ?? (kind === "decision" && ledger !== null && triesSpentAt(ledger, ledger.stage?.name) ? stageStopOf(ledger) : null);
   if (answers && ledger.stop === null) record.stopRecord = answers;
-  // pb's own refusal with nothing that feeds the stage changed: the ask offers no Go on, and pb does not retry it on its own.
+  // A stop with nothing that feeds the stage changed: the ask offers no Go on, and pb does not retry it on its own.
   const futile = kind === "decision" && ledger !== null ? futileOf(ledger, root) : { futile: false };
   if (futile.futile) record.futile = { code: stageStopOf(ledger).code, why: futile.why };
   // pb's own failure is tried again on its own later (shared-node/auto-route.mjs retryLater): the entry says so, with how many
