@@ -235,6 +235,7 @@ JS_TEST_FILES = [
     "tests/js/replan-merge.test.mjs",
     "tests/js/plan-done-gate.test.mjs",
     "tests/js/s7-smoke-assertions.test.mjs",
+    "tests/js/plan-real-flow.test.mjs",
     "tests/js/slice-check.test.mjs",
     "tests/js/tracer-bullet-definition.test.mjs",
     "tests/js/page-design.test.mjs",
