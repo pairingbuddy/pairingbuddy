@@ -28,7 +28,13 @@ export function view({ records }) {
   return rows.length === 0 ? { rows: sorted, message: "No session is running." } : { rows: sorted };
 }
 
-export function route({ records, answer }) {
+export function route({ records, answer, task }) {
+  if (task) {
+    return {
+      deliveries: [{ session_id: task.session_id, task: task.text }],
+      sent: [{ session_id: task.session_id, kind: "task" }],
+    };
+  }
   const asking = records.find((r) => r.question_id === answer.question_id);
   return { deliveries: [{ session_id: asking.session_id, question_id: answer.question_id, text: answer.text }] };
 }
