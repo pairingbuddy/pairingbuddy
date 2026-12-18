@@ -1,9 +1,19 @@
 // Scenario: the real plan flow (re-plan, G:plan-done, S7) is wired through the production helpers, not only the pure rules.
 // Placeholders: each fails with a not-implemented message until its implementation and assertions land.
 import { test } from "node:test";
+import assert from "node:assert/strict";
 
-test("edge-1-replan-path-calls-merge-helpers", () => {
-  throw new Error("not implemented: the planning skill's re-plan path calls mergeReplan, replanInput and replanStages so a real re-plan keeps checked tasks byte-identical and PR: lines, and rewrites only unchecked tasks");
+test("edge-1-replan-path-calls-merge-helpers", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const skill = await readFile(new URL("../../skills/planning/SKILL.md", import.meta.url), "utf8");
+  const start = skill.indexOf('elif choice == "re-plan":');
+  const end = skill.indexOf("# else: fall through to fresh plan");
+  assert.ok(start >= 0 && end > start, "the re-plan branch is in the planning skill workflow");
+  const branch = skill.slice(start, end);
+
+  for (const helper of ["replanInput", "replanStages", "mergeReplan"]) {
+    assert.ok(branch.includes(helper), `the re-plan branch calls ${helper}`);
+  }
 });
 
 test("edge-2-plan-stage-reaches-plan-done-and-records-plan-go", () => {
