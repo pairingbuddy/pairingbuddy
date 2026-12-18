@@ -1,7 +1,7 @@
 // The tracked docs (ARCHITECTURE.md, CLAUDE.md, CHANGELOG.md, README.md) hold the durable decisions and must match the repo.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
@@ -60,7 +60,15 @@ test("claude-md-agent-count-matches", () => {
 });
 
 test("claude-md-skill-count-matches", () => {
-  assert.fail("not implemented: CLAUDE.md skill count equals skill folders with SKILL.md and skills in contracts/skill-config.yaml, read from the repo");
+  const claudeMd = readFileSync(ROOT + "CLAUDE.md", "utf8");
+  const stated = Number(claudeMd.match(/skills\/\s+# Skills \((\d+) total/)?.[1]);
+  const folders = readdirSync(ROOT + "skills", { withFileTypes: true }).filter(
+    (d) => d.isDirectory() && existsSync(ROOT + `skills/${d.name}/SKILL.md`),
+  ).length;
+  const configured = yamlSectionKeys(readFileSync(ROOT + "contracts/skill-config.yaml", "utf8"), "skills").length;
+
+  assert.equal(stated, folders, `CLAUDE.md says ${stated} skills, skills/ has ${folders} folders with SKILL.md`);
+  assert.equal(stated, configured, `CLAUDE.md says ${stated} skills, skill-config.yaml has ${configured}`);
 });
 
 test("claude-md-schema-count-matches", () => {
