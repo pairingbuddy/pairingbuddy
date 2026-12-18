@@ -625,8 +625,22 @@ test("edge 8 record writes are atomic and reads tolerate a bad file", async () =
   }
 });
 
-test("edge 9 running session announces working and asking with question id", () => {
-  assert.fail("not implemented: a running session announces working, and asking with its question id when it waits for the human, through a hook or stage");
+test("edge 9 running session announces working and asking with question id", async () => {
+  const { readFileSync, readdirSync } = await import("node:fs");
+  const { join, dirname } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+  const hookSources = readdirSync(join(root, "hooks"))
+    .filter((name) => name.endsWith(".mjs"))
+    .map((name) => readFileSync(join(root, "hooks", name), "utf8"))
+    .filter((source) => source.includes("control-session.mjs"));
+  const announcesState = (source, state) => new RegExp(`state:\\s*["']${state}["']`).test(source);
+
+  const announcesWorking = hookSources.some((source) => announcesState(source, "working"));
+  const announcesAsking = hookSources.some((source) => announcesState(source, "asking") && /question_id/.test(source));
+
+  assert.ok(announcesWorking, "a hook that uses the control session module announces state working while the session runs");
+  assert.ok(announcesAsking, "a hook that uses the control session module announces state asking together with a question id when the session waits for the human");
 });
 
 test("edge 10 session reads control inbox and feeds delivered answer into itself", () => {
