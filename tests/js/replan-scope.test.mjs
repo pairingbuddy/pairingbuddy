@@ -53,6 +53,20 @@ test("replan-starts-at-plan-architecture", async () => {
   assert.ok(replan.length > 1, "later planning stages follow plan-architecture");
 });
 
-test("replan-skill-describes-new-flow", () => {
-  assert.fail("not implemented: skills/planning/SKILL.md re-plan branch says it reads sections plus unchecked tasks, starts at plan-architecture, and rewrites only unchecked tasks");
+test("replan-skill-describes-new-flow", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const skill = await readFile(new URL("../../skills/planning/SKILL.md", import.meta.url), "utf8");
+  const start = skill.indexOf('elif choice == "re-plan"');
+  const end = skill.indexOf("# else: fall through", start);
+  assert.ok(start >= 0 && end > start, "the re-plan branch is in the skill");
+
+  const branch = skill.slice(start, end).toLowerCase();
+
+  assert.ok(branch.includes("sections"), "the re-plan branch says it reads the sections");
+  assert.ok(branch.includes("unchecked tasks"), "the re-plan branch says it reads the unchecked tasks");
+  assert.ok(branch.includes("plan-architecture"), "the re-plan branch says it starts at plan-architecture");
+  assert.ok(
+    /(only|just)[^\n]*unchecked|unchecked[^\n]*only/.test(branch),
+    "the re-plan branch says it rewrites only unchecked tasks",
+  );
 });
