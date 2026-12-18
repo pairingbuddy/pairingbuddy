@@ -260,7 +260,21 @@ test("replay-scripts-use-plan-path-constant", () => {
 });
 
 test("capture-output-scrubs-plan-folder-to-docs-tasks", () => {
-  assert.fail("not implemented: edge-5 capture.mjs output scrubs the plan folder to docs/tasks and the u1/u3 replay sources emit docs/tasks");
+  const dir = `${ROOT}docs/design/progress-mod/t11a-critique/`;
+  const capture = readFileSync(`${dir}u4/capture.mjs`, "utf8");
+  const replayFiles = ["u1/replay.mjs", "u3/replay-for-side-by-side.mjs"];
+
+  const scrubTarget = capture.match(/^const PLAN_DIR_PLACEHOLDER = "([^"]*)";/m)?.[1];
+  const replayPlanDirs = replayFiles.map((file) => ({
+    file,
+    planDir: readFileSync(dir + file, "utf8").match(/^const PLAN_PATH = "([^"]+)";/m)?.[1]?.replace(/\/[^/]*$/, ""),
+  }));
+
+  assert.equal(scrubTarget, "docs/tasks", "capture.mjs must scrub the plan folder to docs/tasks, the folder the replay sources emit");
+  assert.equal(capture.includes("<plans-dir>"), false, "capture.mjs must not spell the '<plans-dir>' literal");
+  for (const { file, planDir } of replayPlanDirs) {
+    assert.equal(planDir, scrubTarget, `${file} must emit the same plan folder capture.mjs scrubs to`);
+  }
 });
 
 test("html-placeholder-escaped-and-plan-path-hoisted", () => {
