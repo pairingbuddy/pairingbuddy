@@ -139,10 +139,14 @@ export function readInbox({ inboxDir, session_id }) {
     .map((line) => JSON.parse(line));
 }
 
+export function clearInbox({ inboxDir, session_id }) {
+  rmSync(inboxFile(inboxDir, session_id), { force: true });
+}
+
 // Reads the session's entries and clears them, so each routed entry reaches the session once.
 export function takeInbox({ inboxDir, session_id }) {
   const entries = readInbox({ inboxDir, session_id });
-  rmSync(inboxFile(inboxDir, session_id), { force: true });
+  clearInbox({ inboxDir, session_id });
   return entries;
 }
 
