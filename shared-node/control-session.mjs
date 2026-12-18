@@ -43,9 +43,14 @@ export function view({ records, sent, now }) {
   return rows.length === 0 ? { rows: sorted, message: "No session is running." } : { rows: sorted };
 }
 
-export function route({ records, answer, task }) {
+const DEAD_REFUSAL = "That session is dead.";
+
+export function route({ records, now, answer, task }) {
   if (task) {
     const target = records.find((r) => r.session_id === task.session_id);
+    if (target && stateAt(target, now) === "dead") {
+      return { deliveries: [], refused: DEAD_REFUSAL };
+    }
     if (target && target.state === "working") {
       return { deliveries: [], refused: "That session is still working." };
     }
@@ -57,6 +62,9 @@ export function route({ records, answer, task }) {
   const asking = records.find((r) => r.question_id === answer.question_id);
   if (!asking) {
     return { deliveries: [], refused: "No session is waiting on that question." };
+  }
+  if (stateAt(asking, now) === "dead") {
+    return { deliveries: [], refused: DEAD_REFUSAL };
   }
   return {
     deliveries: [{ session_id: asking.session_id, question_id: answer.question_id, text: answer.text }],
