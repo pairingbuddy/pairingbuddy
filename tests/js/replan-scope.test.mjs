@@ -36,8 +36,21 @@ test("replan-input-sections-and-unchecked", async () => {
   assert.ok(!unchecked.includes("Finished work"), "the checked task's text is left out of the unchecked tasks");
 });
 
-test("replan-starts-at-plan-architecture", () => {
-  assert.fail("not implemented: the re-plan stage order starts at plan-architecture, skips brainstorm-requirements, and keeps the normal order after it");
+test("replan-starts-at-plan-architecture", async () => {
+  const { planStages, replanStages } = await import("../../shared-node/replan.mjs");
+
+  const normal = planStages();
+  const replan = replanStages();
+
+  assert.equal(replan[0], "plan-architecture", "the re-plan starts at plan-architecture");
+  assert.ok(!replan.includes("brainstorm-requirements"), "the re-plan does not run brainstorm-requirements");
+  assert.ok(normal.includes("brainstorm-requirements"), "the normal order does run brainstorm-requirements");
+  assert.deepEqual(
+    replan,
+    normal.slice(normal.indexOf("plan-architecture")),
+    "the stages after plan-architecture keep the normal order",
+  );
+  assert.ok(replan.length > 1, "later planning stages follow plan-architecture");
 });
 
 test("replan-skill-describes-new-flow", () => {
