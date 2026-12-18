@@ -1133,8 +1133,44 @@ test("edge 23 post tool use heartbeat re-announces the session as working", asyn
   }
 });
 
-test("edge 6 control view shows a dead session dead and refuses its delivery", () => {
-  assert.fail("not implemented: a session whose record is stale is shown dead on the control view and refuses an answer or task, read from real session records");
+test("edge 6 control view shows a dead session dead and refuses its delivery", async () => {
+  const { announce, writeRecord, readInbox } = await import("../../shared-node/control-session.mjs");
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { spawnSync } = await import("node:child_process");
+  const { tmpdir } = await import("node:os");
+  const { join, dirname } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+  const home = mkdtempSync(join(tmpdir(), "control-session-home-"));
+  const cwd = mkdtempSync(join(tmpdir(), "control-session-cwd-"));
+  const env = { ...process.env, HOME: home, PAIRINGBUDDY_SOLO: "", PAIRINGBUDDY_GATE_POLICY: "", CLAUDE_CODE_ENTRYPOINT: "" };
+  const recordsDir = join(home, ".pairingbuddy", "control", "records");
+  const inboxDir = join(home, ".pairingbuddy", "control", "inbox");
+  const pb = (...args) => JSON.parse(spawnSync("node", [join(root, "cli", "pb.mjs"), "human", ...args], { cwd, env, encoding: "utf8" }).stdout);
+
+  try {
+    const longAgo = new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString();
+    writeRecord({ dir: recordsDir, record: announce({ session_id: "s1", goal: "Goal one", state: "asking", question: "Which design?", question_id: "q1", now: longAgo }) });
+    writeRecord({ dir: recordsDir, record: announce({ session_id: "s2", goal: "Goal two", state: "done", now: longAgo }) });
+
+    const shown = pb("control-view");
+    const answered = pb("control-route", "answer", "q1", "Use the file design");
+    const tasked = pb("control-route", "task", "s2", "Start Task 150");
+
+    const asking = shown.rows.find((row) => row.session_id === "s1");
+    assert.equal(asking?.state, "dead", "the control view shows a stale asking session as dead");
+    assert.equal(asking?.question_lost, true, "the control view shows the dead session's question as lost");
+    assert.equal(shown.rows.find((row) => row.session_id === "s2")?.state, "dead", "the control view shows a stale done session as dead");
+    assert.deepEqual(answered.deliveries, [], "the command delivers no answer to a dead session");
+    assert.match(answered.refused, /dead/i, "the answer refusal says plainly that the session is dead");
+    assert.deepEqual(tasked.deliveries, [], "the command delivers no task to a dead session");
+    assert.match(tasked.refused, /dead/i, "the task refusal says plainly that the session is dead");
+    assert.deepEqual(readInbox({ inboxDir, session_id: "s1" }), [], "nothing reaches the dead asking session's inbox");
+    assert.deepEqual(readInbox({ inboxDir, session_id: "s2" }), [], "nothing reaches the dead done session's inbox");
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+    rmSync(cwd, { recursive: true, force: true });
+  }
 });
 
 test("edge 13 gap two sessions get the answer and the new task from one control session", () => {
