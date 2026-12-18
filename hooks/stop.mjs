@@ -117,17 +117,17 @@ async function announceDone(payload) {
   }
 }
 
-// A task the control session routed to this done session continues the turn with its text, and the session announces working.
+// A task or answer the control session routed to this session continues the turn with its text, and the session announces working.
 async function continueWithRoutedTask(payload) {
   try {
     const { announce, writeRecord, readInbox } = await import("../shared-node/control-session.mjs");
     const { homedir } = await import("node:os");
     const controlDir = join(homedir(), ".pairingbuddy", "control");
-    const tasks = readInbox({ inboxDir: join(controlDir, "inbox"), session_id: String(payload.session_id) }).filter((entry) => typeof entry.task === "string");
+    const tasks = readInbox({ inboxDir: join(controlDir, "inbox"), session_id: String(payload.session_id) }).filter((entry) => typeof (entry.task ?? entry.text) === "string");
     if (tasks.length === 0) return false;
     const record = announce({ session_id: String(payload.session_id), goal: String(payload.cwd ?? ""), state: "working", now: new Date().toISOString() });
     writeRecord({ dir: join(controlDir, "records"), record });
-    process.stdout.write(JSON.stringify({ decision: "block", reason: tasks.map((entry) => entry.task).join("\n") }));
+    process.stdout.write(JSON.stringify({ decision: "block", reason: tasks.map((entry) => entry.task ?? entry.text).join("\n") }));
     return true;
   } catch {
     return false;
