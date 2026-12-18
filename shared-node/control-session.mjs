@@ -30,6 +30,10 @@ export function view({ records }) {
 
 export function route({ records, answer, task }) {
   if (task) {
+    const target = records.find((r) => r.session_id === task.session_id);
+    if (target && target.state === "working") {
+      return { deliveries: [], refused: "That session is still working." };
+    }
     return {
       deliveries: [{ session_id: task.session_id, task: task.text }],
       sent: [{ session_id: task.session_id, kind: "task" }],
