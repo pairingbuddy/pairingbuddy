@@ -66,8 +66,30 @@ test("announce working is not needs you", async () => {
   assert.equal(record.needs_you, false, "a working session does not need the human");
 });
 
-test("view has one row per session", () => {
-  assert.fail(NOT_IMPLEMENTED);
+test("view has one row per session", async () => {
+  const { announce, view } = await import("../../shared-node/control-session.mjs");
+  const now = "2026-12-18T10:00:00.000Z";
+  const records = [
+    announce({ session_id: "s1", goal: "Task 141", state: "working", now }),
+    announce({ session_id: "s2", goal: "Task 142", state: "done", now }),
+  ];
+
+  const rows = view({ records, now }).rows;
+
+  assert.equal(rows.length, 2, "two session records give two rows");
+  assert.deepEqual(
+    rows.map((row) => row.session_id).sort(),
+    ["s1", "s2"],
+    "each session has its own row",
+  );
+  const first = rows.find((row) => row.session_id === "s1");
+  assert.equal(first.goal, "Task 141", "the row shows the goal");
+  assert.equal(first.state, "working", "the row shows the status");
+  assert.equal(first.needs_you, false, "the row shows needs-you");
+  const second = rows.find((row) => row.session_id === "s2");
+  assert.equal(second.goal, "Task 142", "the second row shows its goal");
+  assert.equal(second.state, "done", "the second row shows its status");
+  assert.equal(second.needs_you, true, "the second row shows needs-you");
 });
 
 test("view puts needs you rows first", () => {
