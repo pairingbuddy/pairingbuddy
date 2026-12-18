@@ -227,7 +227,14 @@ test("design-and-spike-scan-flags-planted-reference", () => {
 });
 
 test("capture-scripts-use-real-plan-path-and-scrub-to-placeholder", () => {
-  assert.fail("not implemented: edge-3 capture scripts build the real plan path without the literal and scrub it to the placeholder in committed captures");
+  const source = readFileSync(`${ROOT}docs/design/progress-mod/t11a-critique/u4/capture.mjs`, "utf8");
+  const usesImportedPlanPath = /import\s*\{[^}]*\bPLAN_PATH\b[^}]*\}\s*from\s*"[^"]*smoke\/s9\.mjs"/.test(source);
+  const namesPlansFolder = source.includes("docs/plans");
+  const scrubsPlanFolder = /\.replace(All)?\([^)]*PLAN_PATH/.test(source);
+
+  assert.ok(usesImportedPlanPath, "capture.mjs must take the real plan path from PLAN_PATH in tests/smoke/s9.mjs");
+  assert.equal(namesPlansFolder, false, "capture.mjs must not spell the docs/plans literal");
+  assert.ok(scrubsPlanFolder, "capture.mjs must scrub the plan folder (derived from PLAN_PATH) to the placeholder in what it commits");
 });
 
 test("replay-scripts-use-plan-path-constant", () => {
