@@ -1165,7 +1165,6 @@ agents:
       design_ux_result:
         schema: design-ux-result.schema.json
         return_only: true
-    # Also writes artifacts to {output_path}/index.html, comparison.html, robots.txt, screenshots/
     sections:
       - heading: "## Required Skill Loading"
       - heading: "## Purpose"
