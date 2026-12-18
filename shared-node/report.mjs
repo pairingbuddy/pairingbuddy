@@ -505,7 +505,7 @@ function settledBy({ ambiguity }, task) {
       const stage = stagesOf(run.ledger).find((entry) => entry?.name === key.stage);
       const round = stage === undefined ? undefined : lensRound({ ledger: { stage, fixes: run.ledger.fixes, stop: null }, calls: run.calls, ended: true });
       const found = round?.findings.find((finding) => idsOf(finding).includes(key.item) && finding.verdict === "fixed");
-      const fix = found && round.fixes.find((each) => each.outcome === FIX_KEPT && each.round > key.round && each.lens === lensOfFinding({ id: key.item }));
+      const fix = found && round.fixes.find((each) => each.outcome === FIX_KEPT && each.round > key.round && each.lens === lensOfPart(lensOfFinding({ id: key.item })));
       if (!fix) continue;
       const commit = (Array.isArray(run.ledger?.checkpoints) ? run.ledger.checkpoints : []).find((record) => {
         const at = keyOf(record?.key);
@@ -593,7 +593,7 @@ function withClassifiedAgain(round, stage, calls) {
   const keyed = calls.map((call) => ({ key: keyOf(call?.input?.pb_key), input: call?.input })).filter(({ key }) => key?.stage === stage.name && key.attempt === stage.attempt);
   const isClassification = (input) => typeof input?.task_type === "string" && typeof input.confidence === "string";
   const findings = round.findings.map((finding) => {
-    const fix = finding.verdict === "fixed" ? round.fixes.find((each) => each.outcome === FIX_KEPT && each.lens === lensOfFinding(finding)) : undefined;
+    const fix = finding.verdict === "fixed" ? round.fixes.find((each) => each.outcome === FIX_KEPT && each.lens === lensOfPart(lensOfFinding(finding))) : undefined;
     const after = fix && keyed.find(({ key }) => key.role === "fix" && key.item === fix.group && key.round === fix.round)?.input;
     if (!isClassification(after)) return finding;
     const before = keyed.filter(({ key, input }) => key.round < fix.round && isClassification(input)).sort((a, b) => a.key.round - b.key.round).at(-1)?.input;

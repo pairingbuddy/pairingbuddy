@@ -1,7 +1,7 @@
 // The fix loop of lensAttack: one fix agent per group of surviving findings, run one group at a time.
 // It needs these names from elsewhere:
 //   buildKey, buildLabel, fixAttemptRound: the stage's pb-inline-module lines (keys, labels)
-//   lensOfFinding: the pb-inline-module line for shared-node/lens-merge.mjs
+//   lensOfPart, fixGroupsOf (one group per lens, whatever its parts): the pb-inline-module line for shared-node/lens-merge.mjs
 //   fixKeepProblem: the pb-inline-module line for shared-node/handoffs.mjs (artifact mode only)
 //   mistakeKey, normalizeApproach: the pb-inline-module line for shared-node/mistake-check.mjs
 //   asPromptData, taskBlock: the other shared sources
@@ -29,16 +29,6 @@ const LINT_LENS = 'lint';
 // The most agents one fix attempt can spawn (see fixLoop): a code-mode checkpoint may run twice.
 const attemptAgents = (artifactMode) => (artifactMode ? 4 : 5);
 const FIX_DIFF_PATH = '.pairingbuddy/run/fix.diff';
-// Survivors grouped by the lens that found them (lensOfFinding), in survivor order, as g1, g2, ...
-function fixGroupsOf(survivors) {
-  const byLens = new Map();
-  survivors.forEach((finding) => {
-    const lens = lensOfFinding(finding);
-    byLens.set(lens, [...(byLens.get(lens) ?? []), finding]);
-  });
-  return [...byLens].map(([lens, findings], i) => ({ id: `g${i + 1}`, lens, findings }));
-}
-
 const fixArtifactPathOf = (key) => `.pairingbuddy/run/task/artifacts/${key}.json`;
 
 // One fix attempt for attempt.group; attempt is { group, fixAttempt, notes, failedAttempts, before, artifactMode, retry, mustChangeApproach, rejectedApproaches (default []) }.
