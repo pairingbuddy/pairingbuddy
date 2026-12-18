@@ -152,8 +152,26 @@ test("route answer goes only to the asking session", async () => {
   );
 });
 
-test("route new task to a done session records it as sent", () => {
-  assert.fail(NOT_IMPLEMENTED);
+test("route new task to a done session records it as sent", async () => {
+  const { announce, route } = await import("../../shared-node/control-session.mjs");
+  const now = "2026-12-18T10:00:00.000Z";
+  const records = [
+    announce({ session_id: "s1", goal: "Task 141", state: "working", now }),
+    announce({ session_id: "s2", goal: "Task 142", state: "done", now }),
+  ];
+
+  const result = route({ records, now, task: { session_id: "s2", text: "Start Task 150: add the inbox" } });
+
+  assert.deepEqual(
+    result.deliveries,
+    [{ session_id: "s2", task: "Start Task 150: add the inbox" }],
+    "the new task is delivered once, to the done session",
+  );
+  assert.deepEqual(
+    result.sent,
+    [{ session_id: "s2", kind: "task" }],
+    "the task is recorded as sent for that session",
+  );
 });
 
 test("route refuses new task to a working session", () => {
