@@ -161,7 +161,7 @@ test("required-sections-check-flags-missing-and-misplaced-headings", () => {
 
 // Lasting properties of the changelog (Keep a Changelog): it keeps an [Unreleased] section
 // for the next release, and no merge conflict markers are left in it.
-test("changelog-unreleased-has-docs-entry", () => {
+test("changelog-keeps-one-unreleased-section-without-conflict-markers", () => {
   const changelog = readFileSync(ROOT + "CHANGELOG.md", "utf8");
   const lines = changelog.split("\n");
 

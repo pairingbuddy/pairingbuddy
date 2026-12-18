@@ -130,7 +130,8 @@ const safeGit = (repo, ...args) => {
   }
 };
 
-// Copy every file under src (no .git) into dst, keeping the layout.
+// Copy every file under src (no .git) into dst, keeping the layout. A text file is scrubbed of the
+// plans dir on the way; a file with a NUL byte is binary and is copied as it is.
 function copyTree(src, dst) {
   if (!existsSync(src)) return;
   for (const entry of readdirSync(src, { withFileTypes: true })) {
@@ -139,7 +140,9 @@ function copyTree(src, dst) {
     if (entry.isDirectory()) copyTree(from, to);
     else if (entry.isFile()) {
       mkdirSync(dst, { recursive: true });
-      copyFileSync(from, to);
+      const bytes = readFileSync(from);
+      if (bytes.includes(0)) copyFileSync(from, to);
+      else writeScrubbed(to, bytes.toString("utf8"));
     }
   }
 }
