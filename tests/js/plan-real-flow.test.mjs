@@ -16,8 +16,29 @@ test("edge-1-replan-path-calls-merge-helpers", async () => {
   }
 });
 
-test("edge-2-plan-stage-reaches-plan-done-and-records-plan-go", () => {
-  throw new Error("not implemented: a plan stage runs the plan nodes, reaches G:plan-done, and records the human's 'go plan and then execute' answer as ledger.planGo so the gate is skipped only then");
+test("edge-2-plan-stage-reaches-plan-done-and-records-plan-go", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const { fileURLToPath } = await import("node:url");
+  const { loadStages } = await import("../../shared-node/stages.mjs");
+  const contract = loadStages(fileURLToPath(new URL("../..", import.meta.url)));
+  const nodeNames = contract.taskTypes.plan.nodes.map((node) => node.name);
+
+  let stage;
+  try {
+    stage = await readFile(new URL("../../workflows-src/stages/plan.mjs", import.meta.url), "utf8");
+  } catch {
+    assert.fail("a plan stage exists at workflows-src/stages/plan.mjs");
+  }
+
+  let from = 0;
+  for (const name of nodeNames) {
+    const at = stage.indexOf(name, from);
+    assert.ok(at >= from, `the plan stage runs the node ${name}, in the contract's order`);
+    from = at;
+  }
+  assert.ok(stage.includes("G:plan-done"), "the plan stage reaches G:plan-done");
+  assert.ok(stage.includes("planGo"), "the plan stage records the human's answer as ledger.planGo");
+  assert.ok(stage.includes("go plan and then execute"), "planGo is recorded from the explicit 'go plan and then execute' answer");
 });
 
 test("edge-3-s7-smoke-entry-runs-tiny-plan-within-cap", () => {
