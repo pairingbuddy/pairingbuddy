@@ -153,3 +153,7 @@ test("changelog-unreleased-has-docs-entry", () => {
   assert.ok(docsEntry, "CHANGELOG.md [Unreleased] has no entry for the T12 docs move naming ARCHITECTURE.md and CLAUDE.md");
   assert.deepEqual(markers, [], `CHANGELOG.md has conflict markers:\n${markers.join("\n")}`);
 });
+
+test("design-and-spike-docs-have-no-plans-reference", () => {
+  assert.fail("not implemented: design and spike docs must not link to docs/plans/");
+});
