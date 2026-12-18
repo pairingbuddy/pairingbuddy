@@ -108,12 +108,12 @@ async function tellUnderAuto(payload, root) {
 // The turn ends: this session announces itself to the control session as done and ready for the next task.
 async function announceDone(payload) {
   try {
-    const { announce, writeRecord, readRecords } = await import("../shared-node/control-session.mjs");
+    const { announce, writeRecord, readRecords, sessionGoal } = await import("../shared-node/control-session.mjs");
     const { homedir } = await import("node:os");
     const dir = join(homedir(), ".pairingbuddy", "control", "records");
     // A session whose question is still open is waiting for an answer, not done.
     if (readRecords({ dir }).some((r) => r.session_id === String(payload.session_id) && r.state === "asking")) return;
-    const record = announce({ session_id: String(payload.session_id), goal: String(payload.cwd ?? ""), state: "done", now: new Date().toISOString() });
+    const record = announce({ session_id: String(payload.session_id), goal: sessionGoal({ cwd: payload.cwd }), state: "done", now: new Date().toISOString() });
     writeRecord({ dir, record });
   } catch {
     // announcing is best effort: the session's own pane still asks
@@ -123,12 +123,12 @@ async function announceDone(payload) {
 // A task or answer the control session routed to this session continues the turn with its text, and the session announces working.
 async function continueWithRoutedTask(payload) {
   try {
-    const { announce, writeRecord, readInbox } = await import("../shared-node/control-session.mjs");
+    const { announce, writeRecord, readInbox, sessionGoal } = await import("../shared-node/control-session.mjs");
     const { homedir } = await import("node:os");
     const controlDir = join(homedir(), ".pairingbuddy", "control");
     const tasks = readInbox({ inboxDir: join(controlDir, "inbox"), session_id: String(payload.session_id) }).filter((entry) => typeof (entry.task ?? entry.text) === "string");
     if (tasks.length === 0) return false;
-    const record = announce({ session_id: String(payload.session_id), goal: String(payload.cwd ?? ""), state: "working", now: new Date().toISOString() });
+    const record = announce({ session_id: String(payload.session_id), goal: sessionGoal({ cwd: payload.cwd }), state: "working", now: new Date().toISOString() });
     writeRecord({ dir: join(controlDir, "records"), record });
     process.stdout.write(JSON.stringify({ decision: "block", reason: tasks.map((entry) => entry.task ?? entry.text).join("\n") }));
     return true;

@@ -138,3 +138,14 @@ export function readInbox({ inboxDir, session_id }) {
     .filter(Boolean)
     .map((line) => JSON.parse(line));
 }
+
+// The goal a session shows the control session: its task's description, or the working directory when it has no task.
+export function sessionGoal({ cwd }) {
+  try {
+    const task = JSON.parse(readFileSync(join(String(cwd ?? ""), ".pairingbuddy", "task.json"), "utf8"));
+    if (typeof task.description === "string" && task.description !== "") return task.description;
+  } catch {
+    // no task recorded: fall back to the directory
+  }
+  return String(cwd ?? "");
+}
