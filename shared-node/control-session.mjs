@@ -23,8 +23,17 @@ function deliveryOf(sent, session_id, state) {
   return state === "asking" ? "sent" : "received";
 }
 
-export function view({ records, sent }) {
-  const rows = records.map(({ session_id, goal, state, needs_you }) => {
+const STALE_MS = 5 * 60 * 1000;
+
+function stateAt(record, now) {
+  if (now === undefined) return record.state;
+  return Date.parse(now) - Date.parse(record.written_at) > STALE_MS ? "dead" : record.state;
+}
+
+export function view({ records, sent, now }) {
+  const rows = records.map((record) => {
+    const { session_id, goal, needs_you } = record;
+    const state = stateAt(record, now);
     const row = { session_id, goal: boundGoal(goal), state, needs_you };
     const delivery = deliveryOf(sent, session_id, state);
     return delivery ? { ...row, delivery } : row;
