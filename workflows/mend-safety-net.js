@@ -137,6 +137,7 @@ async function coverPieces({ readers, pieces, callPart, kind = 'lens' }) {
 //     fix.mode: 'artifact'
 //     fix.before: the artifact the first group is judged against
 //     fix.beforeKey (required in artifact mode): the name under which the fix agent is given the latest kept artifact's path among its inputs; without it the key becomes the string 'undefined'
+//     fix.parse (optional): a CLI command that parses the fixed artifact, run after each fix and before the checker
 //     fix.lint (optional, true for a lint loop): each kept-or-not decision starts with a lone 'pr lint' run after the fix
 //   fix.requiredPaths (optional): input names fix.paths must hold; a fix without one is refused before any agent is spawned
 
@@ -144,7 +145,7 @@ async function coverPieces({ readers, pieces, callPart, kind = 'lens' }) {
 const LINT_LENS = 'lint';
 
 // The most agents one fix attempt can spawn (see fixLoop): a code-mode checkpoint may run twice.
-const attemptAgents = (artifactMode) => (artifactMode ? 4 : 5);
+const attemptAgents = (artifactMode, parses, saves) => (artifactMode ? 4 : 5) + (parses ? 1 : 0) + (saves ? 1 : 0);
 const FIX_DIFF_PATH = '.pairingbuddy/run/fix.diff';
 // Survivors grouped by the lens that found them (lensOfFinding), in survivor order, as g1, g2, ...
 function fixGroupsOf(survivors) {
@@ -168,6 +169,7 @@ const fixArtifactPathOf = (key) => `.pairingbuddy/run/task/artifacts/${key}.json
 //   'kept': the checker found it better, or (fix.lint, a LINT_LENS group) the lint passed, with no checker; in artifact mode the kept artifact becomes the next group's `before`.
 //   'lint-failed' (artifact mode with fix.lint only): the lint ran and reported ok false, so the redraft is rolled back without a checker.
 //   'rejected': any other verdict, rolled back.
+//   'parse-broken' (artifact mode with fix.parse only): the fix broke the parse, so it is rolled back with no checker (rollback --artifact --unjudged, since pb finds no checker verdict to read); the verdict is a broke-something with no model, and its what_went_wrong (the parse errors) goes to the next attempt as a lesson.
 //   'relay-lost': pb never answered the checkpoint, so pb sets the fix aside unjudged from its own ledger and a fresh fix is tried.
 //   'repeated': the fix's approach equals (once normalized) one of attempt.rejectedApproaches; refused before any checkpoint or checker, rolled back.
 // A rollback pb refuses leaves that group as is, its findings for the human at G:task-end, and the next group runs.
@@ -192,6 +194,13 @@ async function fixGroup(config, attempt, spent) {
     ...(notes.length > 0 ? ['<what_went_wrong>', asPromptData(notes), '</what_went_wrong>'] : []),
     ...(retry ? ['When mustChangeApproach is true, the fix must take an approach different from every entry in rejected_approaches.', '<retry>', asPromptData({ mustChangeApproach, rejected_approaches: rejectedApproaches }), '</retry>'] : []),
   ].join('\n');
+  // fix.save (artifact mode, optional): a CLI command that saves the artifact's file before each fix attempt, so a bad fix can be undone.
+  if (fix.save !== undefined) {
+    spent.count += 1;
+    const { result: saved } = await runCommands(config.stage, [fix.save], { item: `${group.id}-save`, round });
+    // No saved copy, no fix: a bad fix could not be undone. Nothing ran, so the rollback finds nothing to undo and the group is tried again.
+    if (pbDoc(saved)?.ok !== true) return { outcome: 'unjudged', key, why: 'the plan save did not succeed, so no fix ran' };
+  }
   spent.count += 1;
   const fixed = await pbAgent(prompt, {
     agentType,
@@ -222,6 +231,18 @@ async function fixGroup(config, attempt, spent) {
     if (lintReport === null) return { blocker, outcome: 'unjudged', key, approach, why: 'the PR lint printed no verdict' };
     if (!lintReport.ok) return { blocker, outcome: 'lint-failed', key, approach };
     if (group.lens === LINT_LENS) return { blocker, outcome: 'kept', key, approach, checked: true, artifact: fixArtifactPathOf(key), final: fixed };
+  }
+  // fix.parse (artifact mode only, checked in fixLoop; optional): a CLI command that parses the artifact the fix wrote; it runs before the checker judges the fix.
+  if (fix.parse !== undefined) {
+    spent.count += 1;
+    const { result: parsed } = await runCommands(config.stage, [fix.parse], { item: `${group.id}-parse`, round });
+    // A fix that breaks the parse is broke-something with no model: no checker is spawned, the fix is rolled back, the parse errors are the note.
+    const parseReport = pbDoc(parsed);
+    if (parseReport === null) return { blocker, outcome: 'unjudged', key, approach, why: 'the parse printed no report' };
+    if (parseReport.ok === false) {
+      const verdict = { verdict: 'broke-something', finding_id: group.findings[0].id, mistake: 'new-defect', what_went_wrong: `the fix broke the parse: ${refusalWords(parsed)}` };
+      return { blocker, outcome: 'parse-broken', key, verdict, approach };
+    }
   }
   spent.count += 1;
   const diff = artifactMode ? { before, after: fixArtifactPathOf(key) } : { fix_diff: FIX_DIFF_PATH };
@@ -270,6 +291,9 @@ async function fixLoop(config, survivors, budget = Infinity) {
   let lintMisses = config.priorLintMisses ?? 0;
   const lessons = [...(config.priorLessons ?? [])];
   const artifactMode = config.fix.mode === 'artifact';
+  if (config.fix.parse !== undefined && !artifactMode) throw new Error('fix.parse needs fix.mode artifact: a code fix is judged by its checkpoint, not a parse');
+  const parses = config.fix.parse !== undefined;
+  const saves = config.fix.save !== undefined;
   let before = config.fix.before;
   const keptLenses = [];
   let final;
@@ -296,8 +320,8 @@ async function fixLoop(config, survivors, budget = Infinity) {
     let groupLintMisses = 0;
     let blockedBefore = false;
     for (;;) {
-      // An attempt spawns up to 5 agents in code mode (fix, checkpoint runner, its one re-run after a broken relay, checker, rollback runner) and 4 in artifact mode with fix.lint (fix, lint, checker, rollback); plain artifact mode spawns at most 3. Each is charged to spent when spawned.
-      if (budget - spent.count < attemptAgents(artifactMode)) return stop(STEP_STOPS.agentBudget);
+      // An attempt spawns up to 5 agents in code mode (fix, checkpoint runner, its one re-run after a broken relay, checker, rollback runner) and 4 in artifact mode with fix.lint (fix, lint, checker, rollback); plain artifact mode spawns at most 3. fix.parse and fix.save each add one runner (the parse, the save before the fix). Each is charged to spent when spawned.
+      if (budget - spent.count < attemptAgents(artifactMode, parses, saves)) return stop(STEP_STOPS.agentBudget);
       attempts += 1;
       const attempt = { group: current, fixAttempt: attempts, notes: retry ? lessons : [], retry, mustChangeApproach, rejectedApproaches, failedAttempts, lintMisses, before, artifactMode };
       const { outcome, key, artifact, verdict, approach, checked, final: kept, blocker = '', why } = await fixGroup(config, attempt, spent);
@@ -315,7 +339,7 @@ async function fixLoop(config, survivors, budget = Infinity) {
         if (capped) break;
         continue;
       }
-      const rollback = await rollbackGroup(config, attempt, key, spent, { unjudged: outcome === 'unjudged' || outcome === 'relay-lost' });
+      const rollback = await rollbackGroup(config, attempt, key, spent, { unjudged: outcome === 'unjudged' || outcome === 'relay-lost' || outcome === 'parse-broken' });
       // A rollback pb refuses is no reason to stop the stage: this group's findings are left as is, for the human at
       // G:task-end, and the next group runs.
       if (!rollback.ok) {
@@ -334,6 +358,7 @@ async function fixLoop(config, survivors, budget = Infinity) {
       mustChangeApproach = outcome === 'repeated' || keys.some((k) => seenMistakes.has(k));
       keys.forEach((k) => seenMistakes.add(k));
       if (printed?.note !== undefined) lessons.push(printed.note);
+      if (outcome === 'parse-broken') lessons.push(verdict.what_went_wrong);
       // pb's count and cap win; the cap ends this group's retries, not the run (the findings left go to G:task-end); a
       // fixer that twice names what blocks it leaves the group, its blocker an open doubt the human sees at the gate; a
       // text that keeps missing the format ends the lint loop and leaves any other group (fixRetryRoute).
