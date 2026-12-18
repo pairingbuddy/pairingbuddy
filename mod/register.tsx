@@ -140,6 +140,7 @@ export const register: Register = (on, options) => {
     if (e.command === 'pb-plan') return Promise.all([viewNow($, spawns, calls), $.clock.now()]).then(([{ view, planPath }, now]) => showPlan($, spawns, view, planPath, now)).then(text => ({ text }))
     if (e.command === 'pb-task') return $.clock.now().then(now => openTaskPage($, spawns, now)).then(outcome => ({ text: taskLine(outcome) }))
     if (e.command === 'pb-questions') return runQuestions($, e.args).then(text => ({ text }))
+    if (e.command === 'pb-control') return $.session.root().then(cwd => $.process.run(['node', `${$.plugin.root}/cli/pb.mjs`, 'human', 'control-view'], { cwd })).then(ran => ({ text: ran.stdout }))
     return next(e)
   })
 
