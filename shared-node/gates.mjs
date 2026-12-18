@@ -912,6 +912,7 @@ export function typePassedOn(root, ledger, gate) {
 const typeReason = (root, ledger, contract) => selectorReason(root, ledger, contract) ?? classifierReason(root, ledger) ?? lensReason(root, ledger);
 
 const TASK_END_GATE = "G:task-end";
+const PLAN_DONE_GATE = "G:plan-done";
 
 // The final checks the session recorded failed, newest record per id (pb final-check). A failed one is no doubt to set aside:
 // G:task-end asks the human under any policy, auto included.
@@ -942,6 +943,7 @@ const GATE_REASONS = {
   [SCOPE_GATE]: ({ root, ledger }) => scopeReason(root, ledger),
   [TYPE_GATE]: ({ root, ledger, contract }) => typeReason(root, ledger, contract),
   [PUBLISH_GATE]: ({ root, ledger, voided }) => publishReason(ledger, root, voided),
+  [PLAN_DONE_GATE]: () => "it is the final human round of planning",
 };
 
 // A gate with its own reason decides for itself; the class reason is for gates that have none.
