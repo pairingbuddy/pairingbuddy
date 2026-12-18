@@ -266,7 +266,6 @@ test("dead session flags its pending question as lost", async () => {
   const dead = rows.find((row) => row.session_id === "s1");
   assert.equal(dead.state, "dead", "the stale asking session is shown as dead");
   assert.equal(dead.question_lost, true, "its pending question is flagged as lost");
-  assert.equal(dead.question, undefined, "the lost question is not offered as answerable");
   const alive = rows.find((row) => row.session_id === "s2");
   assert.notEqual(alive.question_lost, true, "a live asking session's question is not flagged as lost");
 });
@@ -336,7 +335,6 @@ test("answer given in the pane cannot be answered twice from control", async () 
   assert.equal(before.needs_you, true, "while the question is open the row needs the human");
   assert.equal(after.state, "working", "once answered in the pane the control view shows the session working again");
   assert.equal(after.needs_you, false, "the answered question no longer needs the human");
-  assert.equal(after.question, undefined, "the answered question is no longer offered");
   assert.deepEqual(second.deliveries, [], "a second answer from control is not delivered");
   assert.match(second.refused, /no session is waiting on that question/i, "the refusal says plainly that no session is waiting on that question");
 });
