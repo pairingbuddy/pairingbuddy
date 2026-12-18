@@ -225,3 +225,19 @@ test("design-and-spike-scan-flags-planted-reference", () => {
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("capture-scripts-use-real-plan-path-and-scrub-to-placeholder", () => {
+  assert.fail("not implemented: edge-3 capture scripts build the real plan path without the literal and scrub it to the placeholder in committed captures");
+});
+
+test("replay-scripts-use-plan-path-constant", () => {
+  assert.fail("not implemented: edge-4 replay and side-by-side scripts replace the '<plans-dir>' literal with a PLAN_PATH constant");
+});
+
+test("capture-output-scrubs-plan-folder-to-docs-tasks", () => {
+  assert.fail("not implemented: edge-5 capture.mjs output scrubs the plan folder to docs/tasks and the u1/u3 replay sources emit docs/tasks");
+});
+
+test("html-placeholder-escaped-and-plan-path-hoisted", () => {
+  assert.fail("not implemented: edge-6 the placeholder is escaped in the HTML string and the repeated plan path literal is hoisted into a per-file constant");
+});
