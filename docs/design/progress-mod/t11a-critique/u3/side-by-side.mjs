@@ -97,7 +97,7 @@ async function renderSolo(files, ms, ledger, s9) {
     mkdirSync(dirname(join(STATE, path)), { recursive: true });
     writeFileSync(join(STATE, path), path === STREAM ? streamAt(file.text, ms) : file.text);
   }
-  const plan = s9 ? "<plans-dir>/discounts.md" : (ledger?.plan?.path || "(no plan recorded)");
+  const plan = s9 ? "docs/tasks/discounts.md" : (ledger?.plan?.path || "(no plan recorded)");
   const branch = s9 ? "solo/s9" : (ledger?.branch || ledger?.git?.branch || "(branch not recorded)");
   const q = (s) => `'${String(s).replace(/'/g, "'\\''")}'`;
   const script = [
