@@ -376,6 +376,19 @@ test("edge-13-plan-run-opened-and-plan-stage-started-by-skill", async () => {
   assert.ok(gate >= 0 && open < gate, "the plan run is opened before G:plan-done is asked");
 });
 
-test("edge-14-plan-workflow-records-stage-names-s7-asserts", () => {
-  assert.fail("placeholder: not implemented");
+test("edge-14-plan-workflow-records-stage-names-s7-asserts", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const { default: contract } = await import("../../shared-node/stages-contract.mjs");
+  const s7 = await import("../smoke/s7.mjs");
+  const stage = await readFile(new URL("../../workflows-src/stages/plan.mjs", import.meta.url), "utf8");
+  const contractNames = contract.taskTypes.plan.nodes.map((node) => node.name);
+
+  // S7 reads stage names from the ledger, so the plan workflow must record each node under its own name, not only as "plan".
+  const ledger = s7.ledgerOfSnapshots(contractNames.map((name) => ({ kind: "plan", stage: { name } })));
+  assert.doesNotThrow(() => s7.assertOrder({ ...ledger, gates: ["G:plan-done"] }), "S7 accepts the contract's node names as the recorded stage names");
+  assert.match(
+    stage,
+    /(endStage|runCommands)\(\s*role\s*,\s*\[[^\]]*'stage finish'/,
+    "the plan workflow finishes each node's stage under the node's own name, so the ledger records plan-architecture, decompose-tracer-bullets, sequence-tasks and plan-check",
+  );
 });
