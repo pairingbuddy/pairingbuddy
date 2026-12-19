@@ -318,3 +318,15 @@ test("edge-11-replan-matches-task-key-regardless-of-tick-and-notes-non-plan", as
   assert.ok(merged.notes.some((note) => /Task 1/.test(note) && /discard/i.test(note)), "an edit to the checked task, matched by its key, is noted as discarded");
   assert.ok(notPlan.notes.some((note) => /not plan text/i.test(note)), "a return that is not plan text gets an explicit note");
 });
+
+test("edge-12-replan-shares-blank-line-tolerant-task-blocks", () => {
+  assert.fail("placeholder: not implemented");
+});
+
+test("edge-13-plan-run-opened-and-plan-stage-started-by-skill", () => {
+  assert.fail("placeholder: not implemented");
+});
+
+test("edge-14-plan-workflow-records-stage-names-s7-asserts", () => {
+  assert.fail("placeholder: not implemented");
+});
