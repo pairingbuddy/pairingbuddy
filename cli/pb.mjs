@@ -5432,7 +5432,14 @@ function markTaskQuestions(opened, ledger) {
   writeJsonAtomic(opened.path, markLikelySettled(unit, opened.record.title));
 }
 
-const taskStart = (root, ledger, opened) => taskOwnStart(commitsStart(root, ledger, opened), branchBaseOf(root), (sha, of) => isAncestor(root, sha, of));
+// The task's own change since from (taskOwnStart): what a base merge brought in is never the task's, its resolution is.
+const ownStart = (root, from) => taskOwnStart(from, branchBaseOf(root), (sha, of) => isAncestor(root, sha, of), (a, b) => mergeTreeOf(root, a, b));
+const taskStart = (root, ledger, opened) => ownStart(root, commitsStart(root, ledger, opened));
+// git merge-tree exits 1 on a conflict and still writes the tree, conflicts marked.
+function mergeTreeOf(root, a, b) {
+  const out = spawnSync("git", ["merge-tree", "--write-tree", "--no-messages", a, b], { cwd: unitGitCwd(root), encoding: "utf8" });
+  return out.status === 0 || out.status === 1 ? out.stdout.split("\n")[0] || null : null;
+}
 // Where the task's commits start: the unit's last task, else the unit's base. With no unit, the parent of the run's
 // first commit (the ledger records no start commit), or null when the run committed nothing.
 function commitsStart(root, { commits }, opened) {
@@ -7278,9 +7285,10 @@ function snapshot(args) {
   // a run review the whole unit.
   // A cycle pb has no commit of reads the task's changes instead: a review step never stops the build over its subject.
   // A later safety-net round reviews only what changed since the HEAD the round before it reviewed (earlierRoundOf).
+  // What a base merge brought in is never the subject; a Mend's resolution of its conflicts is (ownStart).
   const holds = (sha, of) => isAncestor(root, sha, of);
   const earlier = cycle === null ? earlierRoundOf({ ledger, stage: SAFETY_NET_STAGE, holds }) : null;
-  const base = earlier?.head ?? (cycle === null ? null : cycleBaseOf(ledger?.tests?.perTest?.[cycle])) ?? reviewBaseOf({ unit: subject, ledger, holds });
+  const base = ownStart(root, earlier?.head ?? (cycle === null ? null : cycleBaseOf(ledger?.tests?.perTest?.[cycle])) ?? reviewBaseOf({ unit: subject, ledger }));
   const runDir = join(root, ".pairingbuddy", "run");
   const { diff, pieces } = writeSubjectPieces(runDir, git(subjectDiffArgv(base)), () => git(subjectStatArgv(base)), `${base}..HEAD`);
   const changed = parseChanged(git(changedArgv(base)));

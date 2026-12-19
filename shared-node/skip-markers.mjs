@@ -3,8 +3,11 @@
 // a failing test into a skipped one. Pure: it reads the task's diff (git diff -U0 <start> HEAD), no I/O.
 import { codeLines, parseKindOf } from "./parse-check.mjs";
 
-// Where the task's own change starts: its start, or a base it merged in since (whose lines are not the task's).
-export const taskOwnStart = (start, base, isAncestor) => (start === null || base === null || isAncestor(base, start) ? start : base);
+// Where the task's own change starts, for every task-scoped check and the review subject: its start, or, when a base came in
+// since, its start merged with that base (mergeTree, a tree with any conflict marked), so neither the base's lines nor an
+// earlier task's are the task's, and a conflict's resolution is. The base itself when git cannot merge them.
+export const taskOwnStart = (start, base, isAncestor, mergeTree) =>
+  start === null || base === null || isAncestor(base, start) ? start : (mergeTree(start, base) ?? base);
 
 // A marker at the start of a line (after indentation), so a word or a string that only names a skip is none.
 const MARKERS = [
