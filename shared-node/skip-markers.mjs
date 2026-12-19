@@ -1,6 +1,10 @@
 // The skip, only and xfail markers a task added to code. A test may be disabled for a while inside a task, only to unblock
 // that task; never for good: pb task end refuses while one the task added is still there, so no ask and no step can turn
 // a failing test into a skipped one. Pure: it reads the task's diff (git diff -U0 <start> HEAD), no I/O.
+import { codeLines, parseKindOf } from "./parse-check.mjs";
+
+// Where the task's own change starts: its start, or a base it merged in since (whose lines are not the task's).
+export const taskOwnStart = (start, base, isAncestor) => (start === null || base === null || isAncestor(base, start) ? start : base);
 
 // A marker at the start of a line (after indentation), so a word or a string that only names a skip is none.
 const MARKERS = [
@@ -21,8 +25,8 @@ const NOT_CODE = /\.(?:md|markdown|txt|rst|json|ya?ml|toml|lock|csv|html?)$/i;
 const isMarker = (line) => MARKERS.some((pattern) => pattern.test(line.trim()));
 
 // The markers the diff adds, each { file, line, text }, line its number in the new file. One the diff also removes from the
-// same file (a move, a reindent) was there before the task, so it is not the task's.
-export function addedSkipMarkers(diff) {
+// same file (a move, a reindent) was there before the task, so it is not the task's; one inside a string or a comment of textOf(file) (its text at HEAD) is none.
+export function addedSkipMarkers(diff, textOf = () => null) {
   const added = [];
   const removed = new Map();
   let file = null;
@@ -47,7 +51,10 @@ export function addedSkipMarkers(diff) {
       removed.set(key, (removed.get(key) ?? 0) + 1);
     } else if (raw.startsWith(" ")) at += 1;
   }
-  return added.filter(({ file: path, text }) => {
+  const code = new Map();
+  return added.filter(({ file: path, line, text }) => {
+    if (!code.has(path)) code.set(path, codeLines(textOf(path), parseKindOf(path)));
+    if (code.get(path)?.has(line) === false) return false;
     const key = `${path}\n${text}`;
     const left = removed.get(key) ?? 0;
     if (left === 0) return true;

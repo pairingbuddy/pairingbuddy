@@ -7,7 +7,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { addedSkipMarkers } from "../../shared-node/skip-markers.mjs";
+import { addedSkipMarkers, taskOwnStart } from "../../shared-node/skip-markers.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 
@@ -77,4 +77,30 @@ test("no text pb shows offers to skip a test", () => {
 
 test("a line that only names a skip in a string or a word is no marker", () => {
   assert.deepEqual(addedSkipMarkers(diffOf("src/x.mjs", ["const why = 'skip this one';", "export const skipped = items.filter(skip);"])), []);
+});
+
+// Live: a mend task's base merge brought in a parse-check fixture, a test file whose template string holds it.todo(...).
+// The file's text tells code from strings and comments (shared-node/parse-check.mjs reads it the same way).
+const FIXTURE = 'const STRAY = `describe("a", () => {\n  it.todo("b", () => {\n  });\n`;\n// it.skip("c")\n';
+
+test("a marker inside a template string or a comment of the file is no marker", () => {
+  const diff = diffOf("tests/x.test.mjs", FIXTURE.split("\n").slice(0, 5));
+
+  assert.deepEqual(addedSkipMarkers(diff, () => `${"\n".repeat(9)}${FIXTURE}`), []);
+});
+
+test("a real it.todo in the file is still caught", () => {
+  const diff = diffOf("tests/x.test.mjs", ["it.todo('b');"]);
+
+  assert.deepEqual(addedSkipMarkers(diff, () => `${"\n".repeat(9)}it.todo('b');\n`), [{ file: "tests/x.test.mjs", line: 10, text: "it.todo('b');" }]);
+});
+
+// What a task added is its own change against the base as it stands now: a base merge inside the task moves where it starts.
+test("a base the task merged in after it started is where its own change starts; otherwise its own start", () => {
+  const isAncestor = (sha, of) => ({ "fork start": true })[`${sha} ${of}`] === true;
+
+  assert.equal(taskOwnStart("start", "fork", isAncestor), "start", "no base merge: the task's own start");
+  assert.equal(taskOwnStart("start", "baseTip", isAncestor), "baseTip", "a base merge: lines it brought in are not the task's");
+  assert.equal(taskOwnStart("start", null, isAncestor), "start");
+  assert.equal(taskOwnStart(null, "baseTip", isAncestor), null, "a task that committed nothing added nothing");
 });
