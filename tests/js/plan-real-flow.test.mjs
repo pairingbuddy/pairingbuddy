@@ -363,8 +363,17 @@ test("edge-12-replan-shares-blank-line-tolerant-task-blocks", async () => {
   assert.ok(merged.plan.includes("Task 2: Open work, replanned**\n  - Goal: replanned\n\n  - Files: c.mjs"), "the re-planned unchecked task stays whole");
 });
 
-test("edge-13-plan-run-opened-and-plan-stage-started-by-skill", () => {
-  assert.fail("placeholder: not implemented");
+test("edge-13-plan-run-opened-and-plan-stage-started-by-skill", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const skill = await readFile(new URL("../../skills/planning/SKILL.md", import.meta.url), "utf8");
+
+  assert.ok(skill.includes("pb run open --kind plan"), "the planning skill opens the plan run with pb run open --kind plan");
+  assert.match(skill, /Workflow tool/, "the planning skill starts the plan stage with the Workflow tool");
+  assert.match(skill, /pb status --action[^\n]*(start|stage)|(start|stage)[^\n]*pb status --action/i, "the planning skill follows pb status --action to start the plan stage");
+  const open = skill.indexOf("pb run open --kind plan");
+  const gate = skill.indexOf('_ask_gate("G:plan-done")');
+  assert.ok(open >= 0, "the plan run open is in the planning skill");
+  assert.ok(gate >= 0 && open < gate, "the plan run is opened before G:plan-done is asked");
 });
 
 test("edge-14-plan-workflow-records-stage-names-s7-asserts", () => {
