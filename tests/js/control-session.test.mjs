@@ -1335,3 +1335,7 @@ test("edge 26 routed answer or task wakes an idle or permission blocked session"
     rmSync(bin, { recursive: true, force: true });
   }
 });
+
+test("edge 27 record stores cwd and prompted tool, a standing prompt skips the heartbeat, inbox take is atomic and sent entries are pruned", async () => {
+  assert.fail("not implemented: edge 27 record cwd and prompted tool, heartbeat skip for another tool's standing prompt, atomic inbox take, sent entry stamp and prune");
+});
