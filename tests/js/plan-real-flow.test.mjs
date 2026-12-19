@@ -120,3 +120,31 @@ test("edge-5-plan-go-recorded-only-from-human-answer", async () => {
   assert.equal(typeof otherHumanAnswer, "string", "a human-sourced planGo with another answer is not honoured");
   assert.equal(typeof notHuman, "string", "a planGo that did not come from the human is not honoured");
 });
+
+test("edge-3-gap-s7-smoke-entry-runs-tiny-plan", () => {
+  assert.fail("not implemented: the S7 smoke entry runs claude with --max-budget-usd 6 on a tiny plan, reads the ledger and cost, and asserts stage and gate order, checked-task bytes and the cost cap");
+});
+
+test("edge-5-gap-plan-go-honoured-only-from-human", () => {
+  assert.fail("not implemented: ledger.planGo is {source: 'human', answer: 'go plan and then execute'} only for the explicit human answer, and a planGo with source 'human' that did not come from that answer is not honoured");
+});
+
+test("edge-6-sequence-tasks-merged-and-plan-check-course-checker", () => {
+  assert.fail("not implemented: the re-plan captures the sequence-tasks plan text, merges it with mergeReplan, passes plan_id and contract paths to each plan agent, calls plan-check as a real course-checker, and the skill writes the merged result");
+});
+
+test("edge-7-explicit-go-answer-records-plan-go", () => {
+  assert.fail("not implemented: when the human answers G:plan-done with an explicit 'go plan and then execute', pb records planGo in the ledger, and askReason skips the gate only after that answer");
+});
+
+test("edge-9-go-answer-recorded-by-pb-into-ledger-plan-go", () => {
+  assert.fail("not implemented: a human answer of 'go plan and then execute' at G:plan-done is recorded by pb into ledger.planGo as {source: 'human', answer}, so the skip of G:plan-done is reachable outside unit tests");
+});
+
+test("edge-10-plan-done-asked-through-pb-and-parked", () => {
+  assert.fail("not implemented: the plan stage asks G:plan-done through pb even in auto mode and parks the plan run, instead of only returning the gate name");
+});
+
+test("edge-11-replan-matches-task-key-regardless-of-tick-and-notes-non-plan", () => {
+  assert.fail("not implemented: re-planned blocks are matched by task key regardless of tick state, and an explicit note is added when the sequence-tasks return is not plan text");
+});
