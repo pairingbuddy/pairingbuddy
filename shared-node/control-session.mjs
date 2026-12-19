@@ -54,8 +54,13 @@ function deliveryOf(sent, record, state) {
   const { session_id, question_id, written_at } = record;
   // An entry with no time is from before entries carried one: it counts as it always did.
   const sentBefore = (s) => s.at === undefined || s.at <= written_at;
+  // An answer shows as received only while the session is resuming from it (working): a done row is a later state, and
+  // the sent list is never pruned of answers, so it must not report the old answer as received.
   const answered = (sent ?? []).some(
-    (s) => s.session_id === session_id && s.kind === "answer" && (state === "asking" ? s.question_id === question_id : sentBefore(s)),
+    (s) =>
+      s.session_id === session_id &&
+      s.kind === "answer" &&
+      (state === "asking" ? s.question_id === question_id : state === "working" && sentBefore(s)),
   );
   const tasked = state === "done" && (sent ?? []).some((s) => s.session_id === session_id && s.kind === "task");
   if (tasked) return "sent";
