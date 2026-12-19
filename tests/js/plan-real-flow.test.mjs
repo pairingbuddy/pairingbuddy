@@ -360,7 +360,7 @@ test("edge-12-replan-shares-blank-line-tolerant-task-blocks", async () => {
   );
   assert.ok(merged.plan.includes("- [x] **Task 1: Done work**\n  - Goal: finished\n\n  - Files: a.mjs"), "the checked task comes back whole, its lines after the inner blank line too");
   assert.ok(!merged.plan.includes("changed.mjs") && !merged.plan.includes("Goal: reworded"), "no line of the re-planned checked task is left behind after the blank line");
-  assert.ok(merged.plan.includes("Task 2: Open work, replanned\n  - Goal: replanned\n\n  - Files: c.mjs"), "the re-planned unchecked task stays whole");
+  assert.ok(merged.plan.includes("Task 2: Open work, replanned**\n  - Goal: replanned\n\n  - Files: c.mjs"), "the re-planned unchecked task stays whole");
 });
 
 test("edge-13-plan-run-opened-and-plan-stage-started-by-skill", () => {
