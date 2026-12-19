@@ -30,8 +30,6 @@ for (const [index, role] of roles.entries()) {
   const label = buildLabel({ stage, phase: null, role, item: null, round: index + 1 });
   const input = replan ? ` Re-plan input: ${JSON.stringify(replan)}.` : '';
   await pbAgent(`Run the plan node ${role}. plan_id: ${args.planId}. Read the contract paths under contracts/ (agent-config.yaml, schemas/).${input} Return pb_key exactly as: ${pbKey}`, { agentType: `pairingbuddy:${AGENT_OF[role]}`, label });
-  // Each node ends its own stage under its own name, so the ledger records the node names S7 reads.
-  await endStage(role, ['stage finish'], { round: index + 1 });
 }
 
 async function readReplannedText() {

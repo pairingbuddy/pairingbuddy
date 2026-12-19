@@ -386,9 +386,8 @@ test("edge-14-plan-workflow-records-stage-names-s7-asserts", async () => {
   // S7 reads stage names from the ledger, so the plan workflow must record each node under its own name, not only as "plan".
   const ledger = s7.ledgerOfSnapshots(contractNames.map((name) => ({ kind: "plan", stage: { name } })));
   assert.doesNotThrow(() => s7.assertOrder({ ...ledger, gates: ["G:plan-done"] }), "S7 accepts the contract's node names as the recorded stage names");
-  assert.match(
-    stage,
-    /(endStage|runCommands)\(\s*role\s*,\s*\[[^\]]*'stage finish'/,
-    "the plan workflow finishes each node's stage under the node's own name, so the ledger records plan-architecture, decompose-tracer-bullets, sequence-tasks and plan-check",
-  );
+  // pb stage finish ends the one active stage (named plan) whatever key it is called with, so a per-node finish would end
+  // the stage after the first node. The workflow finishes the stage once, under its own name, after the last node.
+  assert.doesNotMatch(stage, /endStage\(\s*role\b/, "the plan workflow does not finish a stage per node");
+  assert.equal(stage.match(/endStage\(/g)?.length, 1, "the plan workflow finishes its stage once");
 });
