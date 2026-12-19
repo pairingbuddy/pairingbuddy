@@ -11,6 +11,7 @@ export const meta = { name: 'code-tdd', description: 'Internal stage, started by
 // pb-inline-module shared-node/light-review.mjs
 // pb-inline-module shared-node/snapshot.mjs
 // pb-inline-module shared-node/handoffs.mjs
+// pb-inline-module shared-node/cycle-next.mjs
 // pb-inline PLACEHOLDERS_SCHEMA contracts/schemas/create-test-placeholders-result.schema.json
 // pb-inline TESTS_SCHEMA contracts/schemas/implement-tests-result.schema.json
 // pb-inline CODE_SCHEMA contracts/schemas/implement-code-result.schema.json
@@ -304,12 +305,13 @@ const lightReviews = [];
 // done: the safety net reviews the whole task at its end.
 // One test's RED and GREEN. Returns null when the test ends covered: it passed at RED on code an earlier GREEN wrote, so
 // GREEN has nothing to do. That holds for a RED rerun after a send-back too, and for pb's own word at GREEN.
+// The route is pb's own rule (shared-node/cycle-next.mjs nextCycleStep), the one its RED and GREEN gates read.
 async function redThenGreen(id, state, testsPath, refactors) {
-  const skipsRed = state.red.includes(id) || state.covered.includes(id);
-  const red = skipsRed ? null : await redStep(id, testsPath, state.scenarios);
+  const next = nextCycleStep({ red: { done: state.red.includes(id) }, green: { done: state.green.includes(id) }, covered: { done: state.covered.includes(id) } });
+  if (next === null) return state.covered.includes(id) ? null : { done: true };
+  const red = next === 'red' ? await redStep(id, testsPath, state.scenarios) : null;
   if (red?.skipped) return { skipped: true };
-  if (state.covered.includes(id) || (red !== null && isCovered(red.relay))) return null;
-  if (state.green.includes(id)) return { done: true };
+  if (red !== null && isCovered(red.relay)) return null;
   return greenThenSentBack(id, state, testsPath, red, await greenStep(id, testsPath, reopenedWhy[id] ?? null, refactors), refactors);
 }
 

@@ -132,7 +132,7 @@ const openBlocking = ({ unit }) => {
 };
 
 // Behaviour a task's end found still unbuilt (shared-node/edge-behaviour.mjs): pb handed it back to the build and no test
-// written for it went RED, then GREEN. pb task end refuses such a task, so a record holding one is a task ended past that
+// written for it was finished (edgeGapStates, the rule pb status shows). pb task end refuses such a task, so a record holding one is a task ended past that
 // check; it never goes out. A task recorded before pb kept its gaps holds none.
 const unbuiltEdgeGaps = ({ unit }) => {
   const open = unit.tasks.flatMap((task) => (Array.isArray(task.edgeGaps) ? task.edgeGaps : []).filter(({ built }) => built !== true));

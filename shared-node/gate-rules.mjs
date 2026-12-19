@@ -13,6 +13,9 @@ import { LedgerShaMismatch, ownerAgeMs, readLedger, updateLedger } from "./ledge
 import { d17Denial } from "./d17.mjs";
 import { sessionProcess } from "./owner-process.mjs";
 import { readPause } from "./pause.mjs";
+import { driftLine } from "./build-drift.mjs";
+import { pbBuild } from "./pb-build.mjs";
+import { noteBuildDrift } from "./session-build.mjs";
 import { commonDirectory, findRepo } from "./git-files.mjs";
 import { checkboxes } from "./plan-boxes.mjs";
 import { bindSession, sessionsDirectory } from "./run-root.mjs";
@@ -364,7 +367,7 @@ function startStage(ledgerPath, stage, graph, payload, scripts) {
     } catch (e) {
       throw new Denied(`Cannot start ${workflowName(stage)} from the last commit: pb could not put away what the run left uncommitted (${e.message}). Run git status, then pb status, and report it to the human.`);
     }
-    // What feeds the stage, as it starts: a stop on pb's own refusal with all of it unchanged is no rerun (futile-rerun.mjs).
+    // What feeds the stage, as it starts: a stop with all of it unchanged is no rerun (futile-rerun.mjs).
     const inputs = readStageInputs(graph.root, clean.task);
     return { ...withSession(clean, payload), stage: { name: stage, status: "active", runId: null, attempt, scriptHash: bundleHash(stage), startedAt: new Date().toISOString(), inputs } };
   });
@@ -419,6 +422,10 @@ function checkWorkflow({ ledgerPath, ledger, graph, payload }) {
   const scripts = suppliedScripts(toolInput, cwd);
   const stage = calledStage(toolInput);
   if (stage !== undefined) {
+    // The session runs another pb build than this one (the plugin checkout moved under it): no stage starts or resumes on
+    // a mix of the two. Nothing changes, so a restart on this build goes on where the run held.
+    const drift = noteBuildDrift(dirname(dirname(dirname(dirname(ledgerPath)))), payload.session_id, () => pbBuild());
+    if (drift !== null) throw new Denied(`${driftLine(drift)}. The session runs an older pb than the one it calls, so stage ${stage} does not start. Nothing was lost: tell the human in plain words, then end the turn.`);
     if (toolInput.resumeFromRunId !== undefined) {
       resumeStage(ledgerPath, stage, payload, scripts);
       return;

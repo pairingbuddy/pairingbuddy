@@ -7,7 +7,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { addedSkipMarkers } from "../../shared-node/skip-markers.mjs";
+import { addedSkipMarkers, taskOwnStart } from "../../shared-node/skip-markers.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url)).replace(/\/$/, "");
 
@@ -77,4 +77,36 @@ test("no text pb shows offers to skip a test", () => {
 
 test("a line that only names a skip in a string or a word is no marker", () => {
   assert.deepEqual(addedSkipMarkers(diffOf("src/x.mjs", ["const why = 'skip this one';", "export const skipped = items.filter(skip);"])), []);
+});
+
+// Live: a mend task's base merge brought in a parse-check fixture, a test file whose template string holds it.todo(...).
+// The file's text tells code from strings and comments (shared-node/parse-check.mjs reads it the same way).
+const FIXTURE = 'const STRAY = `describe("a", () => {\n  it.todo("b", () => {\n  });\n`;\n// it.skip("c")\n';
+
+test("a marker inside a template string or a comment of the file is no marker", () => {
+  const diff = diffOf("tests/x.test.mjs", FIXTURE.split("\n").slice(0, 5));
+
+  assert.deepEqual(addedSkipMarkers(diff, () => `${"\n".repeat(9)}${FIXTURE}`), []);
+});
+
+test("a real it.todo in the file is still caught", () => {
+  const diff = diffOf("tests/x.test.mjs", ["it.todo('b');"]);
+
+  assert.deepEqual(addedSkipMarkers(diff, () => `${"\n".repeat(9)}it.todo('b');\n`), [{ file: "tests/x.test.mjs", line: 10, text: "it.todo('b');" }]);
+});
+
+// What a task added is its own change against the base as it stands now. Live: a one-line Mend's safety net reviewed the
+// whole unit, base merges included. A base merged in mid-task is taken out of the task's start (start merged with the
+// base), so neither what the base brought in nor an earlier task's lines are the task's. Each commit is a set of lines.
+test("a base merged in the middle of a task: its own change is only its own lines", () => {
+  const commits = { fork: ["a"], start: ["a", "earlier task"], baseTip: ["a", "base"], HEAD: ["a", "earlier task", "own 1", "base", "own 2"], "start+baseTip": ["a", "earlier task", "base"] };
+  const isAncestor = (sha, of) => sha === "fork" && of === "start";
+  const mergeTree = (a, b) => `${a}+${b}`;
+  const own = (from) => commits.HEAD.filter((line) => !commits[from].includes(line));
+
+  assert.deepEqual(own(taskOwnStart("start", "baseTip", isAncestor, mergeTree)), ["own 1", "own 2"], "a base merge: the base's lines are not the task's");
+  assert.equal(taskOwnStart("start", "fork", isAncestor, mergeTree), "start", "no base merge: the task's own start");
+  assert.equal(taskOwnStart("start", "baseTip", isAncestor, () => null), "baseTip", "git could not merge: the base, past which every own line still is");
+  assert.equal(taskOwnStart("start", null, isAncestor, mergeTree), "start");
+  assert.equal(taskOwnStart(null, "baseTip", isAncestor, mergeTree), null, "a task that committed nothing added nothing");
 });

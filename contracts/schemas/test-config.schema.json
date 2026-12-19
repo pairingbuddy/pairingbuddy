@@ -64,6 +64,11 @@
             "exclusiveMinimum": 0,
             "description": "Seconds. The longest one new test of this runner may take on its own at its RED, its runner's start included. A test over it goes back to its writer to be a fast unit test, and nothing is committed. Default 5"
           },
+          "parse_command": {
+            "type": "string",
+            "minLength": 1,
+            "description": "A cheap check, with no shell, that this runner's test files parse: pb adds the test files a test step (placeholders, RED, GREEN, a refactor) changed, and refuses the step's try when it exits non-zero, for example \"python3 -m py_compile\", \"npx tsc --noEmit\" or a runner's list or collect mode. Omitted, pb checks JS, TS and Python files itself: brackets close in order, strings and comments skipped"
+          },
           "full_env": {
             "type": "object",
             "propertyNames": { "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
@@ -94,7 +99,7 @@
       "type": "array",
       "items": { "type": "string", "minLength": 1 },
       "minItems": 1,
-      "description": "Lint, format and type checks a step inside the build runs on the files it changed: pb adds those files to each command, for example [\"uv run ruff check\", \"uv run ruff format --check\"]. Check-only. Omitted, a step runs no lint, and lint_commands run with the full suite at the task's end"
+      "description": "Lint, format and type checks a step inside the build runs on the files it changed: pb adds those files to each command, for example [\"uv run ruff check\", \"uv run ruff format --check\"]. Check-only. A step also runs, whole, each lint_commands check none of these covers (a type check, a build), so a fix that breaks any final check is rolled back. Omitted, a step runs every lint_commands check whole"
     },
     "related_tests": {
       "type": "array",

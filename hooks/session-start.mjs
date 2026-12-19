@@ -53,6 +53,25 @@ function readPayload() {
 // Under auto (or claude -p) the next action is the hold's automatic route, as pb status --action and the Stop hook say it.
 const noHumanAnswers = (mode) => mode === "auto" || process.env.PAIRINGBUDDY_GATE_POLICY === "auto" || process.env.CLAUDE_CODE_ENTRYPOINT === "sdk-cli";
 
+// A new Claude Code process loads this build's workflows, mod and hooks: pb keeps which build that is for the session, so
+// a pb call on another build later (the plugin checkout moved under the session) holds the run until a restart
+// (shared-node/build-drift.mjs). A restart on the CLI's build lifts the hold here. Recorded with or without a run open.
+async function recordLoadedBuild({ cwd, session_id: sessionId, source }) {
+  if (source !== "startup" && source !== "resume") return;
+  try {
+    const { pbBuild } = await import("../shared-node/pb-build.mjs");
+    const { noteBuildDrift, recordSessionBuild } = await import("../shared-node/session-build.mjs");
+    const build = pbBuild();
+    recordSessionBuild(sessionId, build);
+    const { findSessionHome, findSessionRoot } = await import("../shared-node/run-root.mjs");
+    const at = typeof cwd === "string" && isAbsolute(cwd) ? cwd : process.cwd();
+    const root = findSessionRoot(at, sessionId) ?? findSessionHome(at, sessionId);
+    if (root !== null) noteBuildDrift(root, sessionId, () => build);
+  } catch {
+    // A build pb cannot record is a session pb does not judge.
+  }
+}
+
 async function openRunReport({ cwd, session_id: sessionId, source, permission_mode: mode }) {
   if (source === "compact") return null;
   try {
@@ -105,6 +124,7 @@ if (noHumanAnswers(payload.permission_mode)) {
   );
 }
 
+await recordLoadedBuild(payload);
 const runReportText = await openRunReport(payload);
 if (runReportText !== null) parts.push("", "<pairingbuddy-run>", runReportText, "</pairingbuddy-run>");
 

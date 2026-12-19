@@ -18,13 +18,16 @@ import { unitStatusRunning } from "./unit-status-mark.mjs";
 import { unitReadyToPublish } from "./next-unit.mjs";
 import { baseFirstRoute, baseTakeInMoves, baseTakeInRoute, conflictMendAction, unitEndRoute } from "./unit-end.mjs";
 import { parkingAction } from "./park-route.mjs";
-import { PUBLISH_TRIES, STAGE_SILENT_MS, STAGE_TRIES, autoDecide, forcedPark, holdFrom, isSelfFault, isWeighed, pausedOver, publishTriesLeft, triesSpentAt } from "./auto-route.mjs";
+import { HARD, PUBLISH_TRIES, STAGE_SILENT_MS, STAGE_TRIES, autoDecide, forcedPark, holdFrom, isSelfFault, isWeighed, pausedOver, publishTriesLeft, routeOf, triesSpentAt } from "./auto-route.mjs";
 import { loopHold } from "./auto-loop.mjs";
 import { parkedAnswerBlock, parkedEntries } from "./parked.mjs";
 import { stageDead, stageGhost } from "./stage-liveness.mjs";
 import { readPause } from "./pause.mjs";
-import { PB_REFUSALS, futileRerun } from "./futile-rerun.mjs";
+import { driftOver } from "./build-drift.mjs";
+import { readDriftMarker } from "./session-build.mjs";
+import { futileRerun } from "./futile-rerun.mjs";
 import { readStageInputs } from "./stage-inputs.mjs";
+import { answeredLine } from "./glance.mjs";
 
 const STAGE_SILENT_MINUTES = Math.round(STAGE_SILENT_MS / 60_000);
 
@@ -34,14 +37,14 @@ export function stageStopOf(ledger) {
   if (ledger.stop !== null) return ledger.stop;
   if (ledger.stage?.status !== "failed") return null;
   const entry = (ledger.stages ?? []).findLast((stage) => stage.name === ledger.stage.name);
-  return typeof entry?.clearedCode === "string" ? { code: entry.clearedCode, reason: entry.clearedStop ?? entry.clearedCode } : null;
+  return typeof entry?.clearedCode === "string" ? { code: entry.clearedCode, reason: entry.clearedStop ?? entry.clearedCode, ...(entry.clearedInputs === undefined ? {} : { inputs: entry.clearedInputs }) } : null;
 }
 
-// Whether a rerun of the stage is futile (shared-node/futile-rerun.mjs): pb's own refusal with nothing that feeds the stage
-// changed since it started. The inputs are read only for a stop that can be futile.
+// Whether a rerun of the stage is futile (shared-node/futile-rerun.mjs): a stop, whatever its code, with nothing that feeds
+// the stage changed since its last try started. A stop only the human moves (route HARD) is theirs, never a rerun.
 export function futileOf(ledger, root) {
   const answers = stageStopOf(ledger);
-  if (!PB_REFUSALS.includes(answers?.code)) return { futile: false };
+  if (answers === null || routeOf({ kind: "stop", code: answers.code }) === HARD) return { futile: false };
   return futileRerun({ stopRecord: answers, startedWith: ledger.stage?.inputs, now: readStageInputs(root, ledger.task) });
 }
 
@@ -169,7 +172,7 @@ export function nextAction(contract, ledger, root, pluginRoot) {
   if (step !== null && step.stage === ledger.stage.name && ledger.stage.status === "failed") {
     // The stop was cleared (pb stage fail), and the attempt it would start meets the same refusal on the same inputs.
     const futile = futileOf(ledger, root);
-    if (futile.futile) return `Stage ${step.stage} stopped on pb's own refusal and its stop was cleared, so ${stageRun(step.attempt)} would come next. ${futileStep(futile.why)}`;
+    if (futile.futile) return `Stage ${step.stage} stopped and its stop was cleared, so ${stageRun(step.attempt)} would come next. ${futileStep(futile.why)}`;
   }
   if (step !== null && triesSpentAt(ledger, step.stage)) return spentStep(step.stage);
   if (step !== null) return startAction(step, pluginRoot, ledger);
@@ -259,7 +262,8 @@ export const UNIT_WITH_NO_RUN = "A unit is open with no run, and no human answer
 // auto: the session has no human (the auto policy, or claude -p). Then every hold takes its automatic route
 // (shared-node/auto-route.mjs) and humanHolds is true only when nothing can go on; nothingCanGoOn says so.
 // The human's pause (pb human pause) lies over whatever the run would do next: shared-node/auto-route.mjs pausedOver.
-export const readRun = (pluginRoot, root, options = {}) => pausedOver(readRunAsIs(pluginRoot, root, options), readPause(root));
+// A session on another pb build than the CLI's lies over it the same way (shared-node/build-drift.mjs driftOver).
+export const readRun = (pluginRoot, root, options = {}) => driftOver(pausedOver(readRunAsIs(pluginRoot, root, options), readPause(root)), readDriftMarker(root));
 
 function readRunAsIs(pluginRoot, root, { auto = false } = {}) {
   const taskDir = join(root, ".pairingbuddy", "run", "task");
@@ -427,13 +431,17 @@ function ago(time, now) {
 const named = (id) => (plainName(id) ? `${plainName(id)} (${id})` : id);
 
 // What comes next, plainly: the action when --action asked for it, else what the run waits on.
-function nextLine({ stage, stop, needsHuman, next }, action) {
+function nextLine({ stage, stop, stopAnswered, needsHuman, next }, action) {
   if (action) return action;
+  if (stop && stopAnswered === true) return ANSWERED_NEXT_STEP;
   if (stop) return "nothing runs until you act on the stop";
   if (needsHuman) return "nothing runs until you answer";
   if (stage?.status === "active") return "wait for the stage to finish";
   return next ? `${named(next.stage)}, ${stageRun(next.attempt)}` : "nothing left to run";
 }
+
+// A stop the human answered (needs-you.mjs stopStanding) waits on nobody: the next pb status --action clears it.
+const ANSWERED_NEXT_STEP = "pb status --action clears the stop and names the next step";
 
 // pb status for a human at a terminal: a few labelled lines in place of the JSON a pipe gets.
 export function statusText(status, { owner, lastSeen, now = Date.now(), action } = {}) {
@@ -441,7 +449,8 @@ export function statusText(status, { owner, lastSeen, now = Date.now(), action }
   const line = (label, text) => `${`${label}:`.padEnd(11)}${text}`;
   const lines = [line("Stage", stage?.name ? `${named(stage.name)}, ${stage.status || "not started"}, ${stageRun(stage.attempt)}` : "none yet")];
   lines.push(line("Owner", owner ? `session ${owner}, last seen ${ago(lastSeen, now)}` : "none"));
-  if (stop) lines.push(line("Stopped", [plainName(stop.code), (stop.why ?? stop.reason) && forYou(stop.why ?? stop.reason)].filter(Boolean).join(": ") || "yes"));
+  if (stop && status.stopAnswered === true) lines.push(line("Stopped", answeredLine(stop)));
+  else if (stop) lines.push(line("Stopped", [plainName(stop.code), (stop.why ?? stop.reason) && forYou(stop.why ?? stop.reason)].filter(Boolean).join(": ") || "yes"));
   if (typeof stop?.detail === "string") lines.push(line("Why", stop.detail));
   if (Array.isArray(stop?.options)) stop.options.forEach((option, i) => lines.push(i === 0 ? line("You can", `1. ${option}`) : `${" ".repeat(11)}${i + 1}. ${option}`));
   if (needsHuman?.gate) lines.push(line("Needs you", named(needsHuman.gate)));

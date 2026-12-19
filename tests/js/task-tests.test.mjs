@@ -99,6 +99,16 @@ test("a test no listed case names still shows, under other tests; with no scenar
   assert.deepEqual(bare.groups.map((group) => [group.description, group.rows.map((r) => [r.id, r.state])]), [["Tests", [["a", "done"], ["b", "proposed"]]]]);
 });
 
+// "already passed" means pb saw the test fail with its code taken away (shared-node/mutation-proof.mjs); a record from
+// before that proof says only that it passed.
+test("an already passed test says pb saw it fail without its code only when pb proved it", () => {
+  const proof = { files: ["src/a.mjs"], ref: "b".repeat(40), what: "before the task", mutation: "before", exitCode: 1, excerpt: "1 failed" };
+  const whyOf = (covered) => taskTests({ tests: { perTest: { a: { covered } } }, order: ["a"] }).groups[0].rows[0].why;
+
+  assert.match(whyOf({ done: true, proof }), /pb saw it fail with the code it tests taken away/);
+  assert.equal(whyOf({ done: true }), "it passed before any new code, so no new code was needed");
+});
+
 // A sample page read "1 of 5 done · 1 already passed · 3 to go" in its header, "2 of 5 test cases done" on its bar and
 // "2 of 3 finished" on a scenario: three counts of one thing. Every place counts the tests the pane counts (testCounts over
 // the test list, cut tests off, a case with no test yet not counted) and says it in the pane's sentence.

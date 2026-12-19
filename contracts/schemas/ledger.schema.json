@@ -359,6 +359,23 @@
               "description": "What the build already tried before it stopped, in plain words. May be absent.",
               "type": "string",
               "minLength": 1
+            },
+            "items": {
+              "description": "Each thing the stop names, in a few words, first first: what the pane's and the band's bounded summary counts and cuts (shared-node/glance.mjs stopSummary). May be absent.",
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "noun": {
+              "description": "What one of items is, in one word (behaviour), for the summary's count. May be absent.",
+              "type": "string",
+              "minLength": 1
+            },
+            "inputs": {
+              "description": "What fed the stage as it stood when pb raised the stop (shared-node/futile-rerun.mjs INPUT_PARTS), kept when pb's own commit moved HEAD during the attempt: a rerun is judged futile against these. May be absent.",
+              "type": "object"
             }
           }
         }
@@ -624,6 +641,32 @@
         }
       }
     },
+    "checkRed": {
+      "description": "pb's record of checks red at a stage's start (shared-node/check-red.mjs). greenAt: per run key (a runner, or lint and its command), the HEAD it last passed at; starts: each stage start a check was red at, with its HEAD and the red's signature, so the same red at the same HEAD is never run again; mends: each mend pb made of its own commit before asking (revert or fix). May be absent.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "greenAt": { "type": "object", "additionalProperties": { "type": "string" } },
+        "starts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["stage", "attempt", "head", "signature"],
+            "properties": { "stage": { "type": "string" }, "attempt": { "type": "integer" }, "head": { "type": "string" }, "signature": { "type": "string" } }
+          }
+        },
+        "mends": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["stage", "attempt", "action"],
+            "properties": { "stage": { "type": "string" }, "attempt": { "type": "integer" }, "action": { "enum": ["revert", "fix"] }, "commit": { "type": ["string", "null"] }, "revert": { "type": "string" } }
+          }
+        }
+      }
+    },
     "sentBack": {
       "description": "Each time a stage was handed what the stage before it should never have passed (scenarios with no test case) and sent the run back to rerun that stage: the stage it came from, the stage it went back to, and the seq of the write that did it. A second send-back to the same stage stops the run instead. pb stage back writes them. May be absent.",
       "type": "array",
@@ -809,7 +852,7 @@
       }
     },
     "fixes": {
-      "description": "Fix bookkeeping. rollbacks lists each rolled-back fix group, oldest first: its key, kind (commit, red, artifact, repeated for a fix that repeated an approach already rolled back, hook for a fix the repo's commit hook refused, lint for a PR draft the lint refused, or unjudged for a fix nothing could judge: its checkpoint or course check came back with nothing usable, so it was set aside however far it got), the rollback ref that keeps the rejected work, sha (the commit that ref points at: the fix commit, or the commit holding the saved dirty paths), and base (HEAD after the rollback). ref is a string for kind commit, red or hook, and for kind repeated when the fix changed something; it is null for kind artifact, which records no git ref, and for kind repeated when the fix changed nothing. hookRefusals lists each fix whose commit the repo's commit hook refused, or whose return pb refused (source return): its key and the refusal's output, which its rollback note carries. May be absent; when present it has rollbacks, and hookRefusals once a hook refused a fix. capped lists each stage whose fix attempts reached the cap, where its findings were left as is.",
+      "description": "Fix bookkeeping. rollbacks lists each rolled-back fix group, oldest first: its key, kind (commit, red, artifact, repeated for a fix that repeated an approach already rolled back, hook for a fix the repo's commit hook refused, lint for a PR draft the lint refused, or unjudged for a fix nothing could judge: its checkpoint or course check came back with nothing usable, so it was set aside however far it got, or check-red for a committed fix pb reverted at a stage start because it left a check red: ref null, sha the reverted fix commit, base the revert commit), the rollback ref that keeps the rejected work, sha (the commit that ref points at: the fix commit, or the commit holding the saved dirty paths), and base (HEAD after the rollback). ref is a string for kind commit, red or hook, and for kind repeated when the fix changed something; it is null for kind artifact, which records no git ref, and for kind repeated when the fix changed nothing. hookRefusals lists each fix whose commit the repo's commit hook refused, or whose return pb refused (source return): its key and the refusal's output, which its rollback note carries. May be absent; when present it has rollbacks, and hookRefusals once a hook refused a fix. capped lists each stage whose fix attempts reached the cap, where its findings were left as is.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -841,7 +884,8 @@
                   "repeated",
                   "hook",
                   "lint",
-                  "unjudged"
+                  "unjudged",
+                  "check-red"
                 ]
               },
               "ref": {
@@ -1195,6 +1239,10 @@
             "items": {
               "type": "string"
             }
+          },
+          "head": {
+            "description": "The HEAD the attempt's review read: a later safety-net round reviews only what changed since it.",
+            "type": "string"
           }
         }
       }

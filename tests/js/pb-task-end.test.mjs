@@ -295,6 +295,24 @@ describe("what the ledger recorded must still stand", IN_PARALLEL, () => {
     assertRunKept(repo);
   });
 
+  // Live: a mend task merged its base, which brought in a marker; what the task added is its own change against the base.
+  test("a marker a base merge brought in is not the task's, and the task ends", () => {
+    const repo = makeRepo();
+    writeFileSync(join(repo.dir, ".pairingbuddy", "git-config.json"), JSON.stringify({ config_globs: ["**"], pr: { base_branch: "main" } }));
+    git(repo.dir, "checkout", "-q", "-b", "main");
+    mkdirSync(join(repo.dir, "tests"), { recursive: true });
+    writeFileSync(join(repo.dir, "tests", "x.test.mjs"), "it.todo('later');\n");
+    git(repo.dir, "add", "tests/x.test.mjs");
+    git(repo.dir, "commit", "-q", "-m", "base work");
+    git(repo.dir, "checkout", "-q", "feature");
+    const own = committed(repo);
+    git(repo.dir, "merge", "-q", "--no-edit", "main");
+    withLedger(repo, { commits: [own, headOf(repo)] });
+    greenAtHead(repo);
+
+    ok(repo);
+  });
+
   const greenRun = (head, over = {}) => ({ stage: NET, attempt: 1, passed: true, red: false, runs: [], head, ...over });
 
   // The stage already went again once for a moved HEAD, so a second move is the human's.
@@ -1031,6 +1049,20 @@ describe("behaviour handed back to the build and never built", IN_PARALLEL, () =
     assertRefused(taskEnd(noBuild), /the totals row/);
     assert.equal(noBuild.ledger().stop.code, "tests-not-built");
     assert.match(noBuild.ledger().stop.tried, /no build/);
+  });
+
+  // Live, build unit T12d (Task 134): pb status listed edge-2's test as already passed, and pb task end refused the task as
+  // tests-not-built on edge-2. Both read one rule now (edgeGapStates).
+  test("a gap whose new test passed at once, proven to fail without its code, is built for pb status and for the task's end alike", () => {
+    const row = { test_id: "t1", test_case_id: GAP.id, scenario_id: GAP.id, runner_id: "fake", test_file: "tests/totals.test.mjs", test_function: "totals row sums the lines" };
+    const proof = { files: ["src/totals.mjs"], ref: "b".repeat(40), what: "before the task", mutation: "before", exitCode: 1, excerpt: "1 failed" };
+    const repo = makeRepo({ ledger: { ...BUILT_ROUTE, tests: { edgeGaps: [GAP], perTest: { t1: { covered: { stage: BUILD, attempt: 1, done: true, after: { test_id: "t0" }, proof } } } } } });
+    writeFileSync(join(repo.taskDir, "artifacts", `${BUILD}.create-test-placeholders.-.r1.a1.json`), JSON.stringify({ pb_key: `${BUILD}.create-test-placeholders.-.r1.a1`, tests: [row] }));
+
+    const status = pb(repo, "status", "--json");
+    assert.equal(status.status, 0, status.stderr);
+    assert.deepEqual(JSON.parse(status.stdout).edgeGaps, [{ id: GAP.id, text: GAP.text, built: true }]);
+    assert.equal(ok(repo).ok, true);
   });
 });
 
