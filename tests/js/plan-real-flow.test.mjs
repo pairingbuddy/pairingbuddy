@@ -157,8 +157,35 @@ test("edge-3-gap-s7-smoke-entry-runs-tiny-plan", async () => {
   assert.equal(s7.parseOptions(["--budget-usd", "50"]).budgetUsd, 6, "the cap cannot be raised above $6");
 });
 
-test("edge-5-gap-plan-go-honoured-only-from-human", () => {
-  assert.fail("not implemented: ledger.planGo is {source: 'human', answer: 'go plan and then execute'} only for the explicit human answer, and a planGo with source 'human' that did not come from that answer is not honoured");
+test("edge-5-gap-plan-go-honoured-only-from-human", async () => {
+  const { mkdtemp, mkdir, writeFile } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const { baseLedger } = await import("./ledger-fixture.mjs");
+  const { askReason, fileHash } = await import("../../shared-node/gates.mjs");
+  const { loadStages } = await import("../../shared-node/stages.mjs");
+  const contract = loadStages(fileURLToPath(new URL("../..", import.meta.url)));
+
+  const root = await mkdtemp(join(tmpdir(), "plan-go-gap-"));
+  await mkdir(join(root, ".pairingbuddy", "run", "task"), { recursive: true });
+  await writeFile(join(root, ".pairingbuddy", "test-config.json"), "{}\n");
+  const ledger = {
+    ...baseLedger(),
+    taskType: "bug_fix",
+    configHash: fileHash(join(root, ".pairingbuddy", "test-config.json")),
+    policy: { mode: "auto", source: "constant" },
+  };
+  const gate = { name: "G:plan-done", class: "continue" };
+  const reasonFor = (planGo) => askReason(contract, { ...ledger, planGo }, gate, root);
+
+  assert.equal(reasonFor({ source: "human", answer: "go plan and then execute" }), null, "the exact human answer is honoured");
+  for (const answer of ["Go plan and then execute", "go plan and then execute ", " go plan and then execute", "go plan and execute", "", undefined]) {
+    assert.equal(typeof reasonFor({ source: "human", answer }), "string", `a human planGo with answer ${JSON.stringify(answer)} is not honoured`);
+  }
+  for (const planGo of [undefined, null, {}, { answer: "go plan and then execute" }, { source: "pb", answer: "go plan and then execute" }]) {
+    assert.equal(typeof reasonFor(planGo), "string", `planGo ${JSON.stringify(planGo)} is not honoured`);
+  }
 });
 
 test("edge-6-sequence-tasks-merged-and-plan-check-course-checker", () => {
