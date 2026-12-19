@@ -51,9 +51,11 @@ function boundGoal(goal) {
 
 function deliveryOf(sent, record, state) {
   if (state === "dead") return undefined;
-  const { session_id, question_id } = record;
+  const { session_id, question_id, written_at } = record;
+  // An entry with no time is from before entries carried one: it counts as it always did.
+  const sentBefore = (s) => s.at === undefined || s.at <= written_at;
   const answered = (sent ?? []).some(
-    (s) => s.session_id === session_id && s.kind === "answer" && (state !== "asking" || s.question_id === question_id),
+    (s) => s.session_id === session_id && s.kind === "answer" && (state === "asking" ? s.question_id === question_id : sentBefore(s)),
   );
   const tasked = state === "done" && (sent ?? []).some((s) => s.session_id === session_id && s.kind === "task");
   if (tasked) return "sent";
@@ -120,7 +122,7 @@ export function route({ records, now, answer, task }) {
   }
   return {
     deliveries: [{ session_id: asking.session_id, question_id: answer.question_id, text: answer.text }],
-    sent: [{ session_id: asking.session_id, kind: "answer", question_id: answer.question_id }],
+    sent: [{ session_id: asking.session_id, kind: "answer", question_id: answer.question_id, at: now }],
   };
 }
 

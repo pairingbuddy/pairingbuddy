@@ -76,15 +76,15 @@ const payload = readPayload();
 
 // The session starts: it announces itself to the control session as working.
 try {
-  const { announce, writeRecord, readInbox, clearInbox, sessionGoal } = await import("../shared-node/control-session.mjs");
+  const { announce, writeRecord, takeInbox, sessionGoal } = await import("../shared-node/control-session.mjs");
   const { homedir } = await import("node:os");
   const controlDir = join(homedir(), ".pairingbuddy", "control");
   const record = announce({ session_id: String(payload.session_id), goal: sessionGoal({ cwd: payload.cwd }), state: "working", now: new Date().toISOString() });
   writeRecord({ dir: join(controlDir, "records"), record });
   // What the control session delivered to this session reaches it as context.
   const inbox = { inboxDir: join(controlDir, "inbox"), session_id: String(payload.session_id) };
-  const delivered = readInbox(inbox);
-  clearInbox(inbox);
+  // The `claude --resume -p` wake process is not the human's session: it leaves the entries for the human's session.
+  const delivered = process.env.CLAUDE_CODE_ENTRYPOINT === "sdk-cli" ? [] : takeInbox(inbox);
   if (delivered.length > 0) {
     parts.push("", "<pairingbuddy-control-inbox>", ...delivered.map((entry) => JSON.stringify(entry)), "</pairingbuddy-control-inbox>");
   }

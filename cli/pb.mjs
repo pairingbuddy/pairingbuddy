@@ -7485,7 +7485,9 @@ async function controlRoute(args) {
   for (const { session_id } of routed.deliveries) wakeSession(session_id);
   if (routed.sent?.length) {
     mkdirSync(CONTROL_DIR, { recursive: true });
-    writeFileSync(CONTROL_SENT_FILE, JSON.stringify([...readControlSent(), ...routed.sent]));
+    // Only the latest send per session is kept: an older one would show as received for a later state of the same session.
+    const resent = new Set(routed.sent.map(({ session_id }) => session_id));
+    writeFileSync(CONTROL_SENT_FILE, JSON.stringify([...readControlSent().filter(({ session_id }) => !resent.has(session_id)), ...routed.sent]));
   }
   return routed;
 }
