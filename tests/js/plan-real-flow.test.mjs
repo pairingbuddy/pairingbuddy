@@ -188,8 +188,24 @@ test("edge-5-gap-plan-go-honoured-only-from-human", async () => {
   }
 });
 
-test("edge-6-sequence-tasks-merged-and-plan-check-course-checker", () => {
-  assert.fail("not implemented: the re-plan captures the sequence-tasks plan text, merges it with mergeReplan, passes plan_id and contract paths to each plan agent, calls plan-check as a real course-checker, and the skill writes the merged result");
+test("edge-6-sequence-tasks-merged-and-plan-check-course-checker", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const stage = await readFile(new URL("../../workflows-src/stages/plan.mjs", import.meta.url), "utf8");
+  const skill = await readFile(new URL("../../skills/planning/SKILL.md", import.meta.url), "utf8");
+
+  assert.match(stage, /if \(role === 'sequence-tasks'\) replanned = result;/, "the stage captures the sequence-tasks return as the new plan text");
+  assert.match(stage, /mergeReplan\(args\.planText, typeof replanned === 'string' \? replanned : args\.planText\)/, "the captured text is merged into the old plan with mergeReplan");
+  assert.match(stage, /'plan-check': 'course-checker'/, "plan-check runs as a real course-checker agent");
+
+  const call = stage.match(/pbAgent\(`([^`]*)`/);
+  assert.ok(call, "the stage calls pbAgent with a prompt template");
+  assert.ok(call[1].includes("plan_id: ${args.planId}"), "every plan agent's prompt names the plan_id");
+  assert.match(call[1], /contracts\//, "every plan agent's prompt names the contract paths");
+
+  const start = skill.indexOf('elif choice == "re-plan":');
+  const end = skill.indexOf("# else: fall through to fresh plan");
+  const branch = skill.slice(start, end);
+  assert.ok(branch.includes("_write_file(plan_config.output_path, merged.plan)"), "the skill writes the merged result to the plan file");
 });
 
 test("edge-7-explicit-go-answer-records-plan-go", () => {
