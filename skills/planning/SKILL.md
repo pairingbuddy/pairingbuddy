@@ -97,7 +97,8 @@ if plan_id:
         plan_architecture = solidify_architecture(replan_input, plan_config)
         plan_tracer_bullets = decompose_tracer_bullets(replan_input, plan_architecture, plan_config)
         plan_tracer_bullets = _check_slices(plan_id)
-        sequenced_plan_text = sequence_tasks(plan_tracer_bullets, replan_input, plan_architecture, plan_config)
+        plan_config = sequence_tasks(plan_tracer_bullets, replan_input, plan_architecture, plan_config)
+        sequenced_plan_text = _read_plan_md(plan_config.output_path)  # sequence-tasks outputs plan_config and writes the plan to its output_path
         merged = mergeReplan(plan_md, sequenced_plan_text)
         _write_file(plan_config.output_path, merged.plan)
         _stop("Plan updated at: " + plan_config.output_path)

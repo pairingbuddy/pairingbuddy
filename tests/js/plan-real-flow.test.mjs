@@ -193,7 +193,7 @@ test("edge-6-sequence-tasks-merged-and-plan-check-course-checker", async () => {
   const stage = await readFile(new URL("../../workflows-src/stages/plan.mjs", import.meta.url), "utf8");
   const skill = await readFile(new URL("../../skills/planning/SKILL.md", import.meta.url), "utf8");
 
-  assert.match(stage, /if \(role === 'sequence-tasks'\) replanned = result;/, "the stage captures the sequence-tasks return as the new plan text");
+  assert.match(stage, /const replanned = replan \? await readReplannedText\(\)/, "the stage reads the re-planned plan text from the plan file sequence-tasks wrote, not from its plan_config return");
   assert.match(stage, /mergeReplan\(args\.planText, typeof replanned === 'string' \? replanned : args\.planText\)/, "the captured text is merged into the old plan with mergeReplan");
   assert.match(stage, /'plan-check': 'course-checker'/, "plan-check runs as a real course-checker agent");
 
