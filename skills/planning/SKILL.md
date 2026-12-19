@@ -66,6 +66,7 @@ Functions prefixed with `_` are **orchestrator logic**, not agent calls. The orc
 | `_stop(message)` | Stop workflow execution and report message to human |
 | `_choose_existing_plan()` | Run `pb plan list`. When it lists plans, show each (id, title, done/total) and ask whether to revise one of them (by id) or make a new plan. Returns the chosen id, or none for a new plan |
 | `_check_slices(plan_id)` | Run the Slice Check below: `pb plan slices <plan_id>`, and while it lists problems, invoke `decompose_tracer_bullets` again with them as feedback |
+| `_open_plan_run(plan_id)` | Run the Plan Run step below: `pb run open --kind plan`, then start the plan stage as `pb status --action` says |
 | `_ask_gate(gate)` | Run the Plan Done Gate below: `pb gate eval`, then follow `pb status --action` |
 | `_read_plan_md(path)` | Read plan MD file and return parsed content |
 | `_count_completed(plan_md)` | Count tasks with `- [x]` checkboxes |
@@ -112,6 +113,10 @@ human_guidance = curate_guidance(human_guidance, task)
 # A new plan gets a folder of its own (MANDATORY - do not skip): nothing of another plan is touched
 plan_id = _new_plan(title)
 
+# Open the plan run (see Plan Run): pb run open --kind plan, then start the plan stage with the Workflow tool
+# as pb status --action says
+_open_plan_run(plan_id)
+
 # Phase 1: Discover
 plan_requirements = brainstorm_requirements(plan_config)
 
@@ -154,6 +159,10 @@ _stop("Plan complete. Find your plan at: " + plan_config.output_path + " (id " +
 4. Keep files after run for human review
 
 **Note:** Plan state files live in `.pairingbuddy/plans/{plan_id}/`, isolated from `/code`'s state in `.pairingbuddy/` and from every other plan. The plan runs with `/pairingbuddy:code`, from the root or a worktree: `pb plan next <plan_id>` names it.
+
+### Plan Run
+
+`_open_plan_run(plan_id)`: right after `pb plan new`, run `pb run open --kind plan` as its own Bash command from the project root. Then run `pb status --action` and follow it to start the plan stage: it names the stage, which you start with the Workflow tool. The plan run is open before G:plan-done is asked.
 
 ### Slice Check
 
