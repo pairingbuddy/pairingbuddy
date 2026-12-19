@@ -7464,9 +7464,9 @@ function readControlSent() {
 }
 
 // An idle or permission-blocked session runs no hook, so it would never read its inbox: resume it once, in the background.
-function wakeSession(session_id) {
+function wakeSession(session_id, cwd) {
   try {
-    const child = spawn("claude", ["--resume", session_id, "-p", "A routed answer or task is waiting in your control inbox."], { cwd: process.cwd(), detached: true, stdio: "ignore" });
+    const child = spawn("claude", ["--resume", session_id, "-p", "A routed answer or task is waiting in your control inbox."], { cwd: cwd ?? process.cwd(), env: { ...process.env, PAIRINGBUDDY_CONTROL_WAKE: "1" }, detached: true, stdio: "ignore" });
     child.on("error", () => {});
     child.unref();
   } catch {
@@ -7480,16 +7480,19 @@ async function controlRoute(args) {
   const { deliver, route } = await import("../shared-node/control-session.mjs");
   const text = words.join(" ");
   const target = kind === "answer" ? { answer: { question_id: id, text } } : { task: { session_id: id, text } };
-  const routed = route({ records: await controlRecords(), now: new Date().toISOString(), ...target });
+  const records = await controlRecords();
+  const routed = route({ records, now: new Date().toISOString(), ...target });
   deliver({ inboxDir: join(CONTROL_DIR, "inbox"), deliveries: routed.deliveries });
-  for (const { session_id } of routed.deliveries) wakeSession(session_id);
+  for (const { session_id } of routed.deliveries) wakeSession(session_id, records.find((record) => record.session_id === session_id)?.cwd);
   if (routed.sent?.length) {
     mkdirSync(CONTROL_DIR, { recursive: true });
     // Only the latest send per session is kept: an older one would show as received for a later state of the same session.
     const resent = new Set(routed.sent.map(({ session_id }) => session_id));
     const dayAgo = Date.now() - 24 * 60 * 60 * 1000;
     const recent = ({ at }) => at === undefined || !(Date.parse(at) < dayAgo);
-    writeFileSync(CONTROL_SENT_FILE, JSON.stringify([...readControlSent().filter(({ session_id }) => !resent.has(session_id)), ...routed.sent].filter(recent)));
+    const temp = `${CONTROL_SENT_FILE}.${process.pid}.tmp`;
+    writeFileSync(temp, JSON.stringify([...readControlSent().filter(({ session_id }) => !resent.has(session_id)), ...routed.sent].filter(recent)));
+    renameSync(temp, CONTROL_SENT_FILE);
   }
   return routed;
 }

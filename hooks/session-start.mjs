@@ -84,7 +84,8 @@ try {
   // What the control session delivered to this session reaches it as context.
   const inbox = { inboxDir: join(controlDir, "inbox"), session_id: String(payload.session_id) };
   // The `claude --resume -p` wake process is not the human's session: it leaves the entries for the human's session.
-  const delivered = process.env.CLAUDE_CODE_ENTRYPOINT === "sdk-cli" ? [] : takeInbox(inbox);
+  // The wake process pb starts for a routed entry is the one exception: it exists to take that entry.
+  const delivered = process.env.CLAUDE_CODE_ENTRYPOINT === "sdk-cli" && process.env.PAIRINGBUDDY_CONTROL_WAKE !== "1" ? [] : takeInbox(inbox);
   if (delivered.length > 0) {
     parts.push("", "<pairingbuddy-control-inbox>", ...delivered.map((entry) => JSON.stringify(entry)), "</pairingbuddy-control-inbox>");
   }
