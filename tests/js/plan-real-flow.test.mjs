@@ -241,8 +241,33 @@ test("edge-7-explicit-go-answer-records-plan-go-in-ledger", async () => {
   assert.equal(approved.planGo, undefined, "an ordinary approve records no planGo");
 });
 
-test("edge-9-go-answer-recorded-by-pb-into-ledger-plan-go", () => {
-  assert.fail("not implemented: a human answer of 'go plan and then execute' at G:plan-done is recorded by pb into ledger.planGo as {source: 'human', answer}, so the skip of G:plan-done is reachable outside unit tests");
+test("edge-9-go-answer-recorded-by-pb-into-ledger-plan-go", async () => {
+  const { fileURLToPath } = await import("node:url");
+  const { baseLedger } = await import("./ledger-fixture.mjs");
+  const { gateAnswer, gateQuestion, gatesFor, recordAnswer, typedAnswerOf } = await import("../../shared-node/gates.mjs");
+  const { loadStages } = await import("../../shared-node/stages.mjs");
+  const { recordTyped } = await import("../../shared-node/typed-record.mjs");
+  const contract = loadStages(fileURLToPath(new URL("../..", import.meta.url)));
+  const gates = gatesFor(contract, "plan");
+  const question = gateQuestion("G:plan-done", { taskType: "plan" });
+  const asking = {
+    ...baseLedger(),
+    taskType: "plan",
+    seq: 3,
+    stage: { name: "plan-done", status: "done", runId: "r1", attempt: 1 },
+    stages: [{ name: "plan-done", status: "done" }],
+    needsHuman: { gate: "G:plan-done", reason: "the plan is done", seq: 3, question },
+  };
+  const go = "go plan and then execute";
+  const response = { questions: [question], answers: { [question.question]: go } };
+
+  // The session's tap records a typed answer with recordTyped and a picked choice with gateAnswer and recordAnswer.
+  const typed = typedAnswerOf(asking, response);
+  const recorded = typed !== null
+    ? recordTyped(asking, typed, { gates, types: contract.migratedTypes })
+    : recordAnswer(asking, "G:plan-done", gateAnswer(asking, response), gates);
+
+  assert.deepEqual(recorded.planGo, { source: "human", answer: go }, "the human's go answer, given in the session, reaches ledger.planGo through pb's own recording path");
 });
 
 test("edge-10-plan-done-asked-through-pb-and-parked", () => {
