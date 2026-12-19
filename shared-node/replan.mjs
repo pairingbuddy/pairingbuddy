@@ -59,7 +59,9 @@ export function mergeReplan(planText, replannedText) {
   const notes = [];
   let plan = String(replannedText);
   const seen = new Set();
-  for (const block of taskBlocks(replannedText).filter((b) => b.checked)) {
+  const replanned = taskBlocks(replannedText);
+  if (replanned.length === 0 && !/^#{1,6} /m.test(plan)) notes.push("The re-plan return is not plan text");
+  for (const block of replanned) {
     const key = taskKey(block);
     const original = originals.get(key);
     if (!original) continue;
