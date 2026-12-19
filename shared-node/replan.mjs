@@ -2,24 +2,13 @@
 const TASK_LINE = /^- \[( |x|X)\] /;
 
 export function replanInput(planText) {
-  const sections = [];
-  const unchecked = [];
-  let open = null;
-  for (const line of String(planText).split("\n")) {
-    const task = TASK_LINE.exec(line);
-    if (task) {
-      open = task[1] === " " ? [line] : null;
-      if (open) unchecked.push(open);
-    } else if (/^#{1,6} /.test(line)) {
-      open = null;
-      if (/^#{2,6} /.test(line)) sections.push(line);
-    } else if (open && /^\s+\S/.test(line)) {
-      open.push(line);
-    } else {
-      open = null;
-    }
-  }
-  return { sections, unchecked: unchecked.map((lines) => lines.join("\n")) };
+  const sections = String(planText)
+    .split("\n")
+    .filter((line) => /^#{2,6} /.test(line));
+  const unchecked = taskBlocks(planText)
+    .filter((block) => !block.checked)
+    .map((block) => block.lines.join("\n"));
+  return { sections, unchecked };
 }
 
 const PLAN_STAGES = ["brainstorm-requirements", "plan-architecture", "decompose-tracer-bullets", "sequence-tasks"];
@@ -33,17 +22,24 @@ export function replanStages() {
   return PLAN_STAGES.slice(PLAN_STAGES.indexOf("plan-architecture"));
 }
 
+// A task block is its task line plus the indented lines after it; a blank line inside it stays when an indented line follows.
 function taskBlocks(planText) {
   const blocks = [];
   let open = null;
+  let blanks = [];
   for (const line of String(planText).split("\n")) {
     if (TASK_LINE.test(line)) {
       open = { lines: [line], checked: !line.startsWith("- [ ] ") };
       blocks.push(open);
+      blanks = [];
     } else if (open && /^\s+\S/.test(line)) {
-      open.lines.push(line);
+      open.lines.push(...blanks, line);
+      blanks = [];
+    } else if (open && line.trim() === "") {
+      blanks.push(line);
     } else {
       open = null;
+      blanks = [];
     }
   }
   return blocks;
