@@ -270,8 +270,19 @@ test("edge-9-go-answer-recorded-by-pb-into-ledger-plan-go", async () => {
   assert.deepEqual(recorded.planGo, { source: "human", answer: go }, "the human's go answer, given in the session, reaches ledger.planGo through pb's own recording path");
 });
 
-test("edge-10-plan-done-asked-through-pb-and-parked", () => {
-  assert.fail("not implemented: the plan stage asks G:plan-done through pb even in auto mode and parks the plan run, instead of only returning the gate name");
+test("edge-10-plan-done-asked-through-pb-and-parked", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const skill = await readFile(new URL("../../skills/planning/SKILL.md", import.meta.url), "utf8");
+  const workflowStart = skill.indexOf("# Fresh plan flow");
+  const finalStop = skill.indexOf('_stop("Plan complete.', workflowStart);
+  assert.ok(workflowStart >= 0 && finalStop > workflowStart, "the fresh plan flow ends in the plan-complete stop");
+  const beforeStop = skill.slice(workflowStart, finalStop);
+
+  assert.ok(beforeStop.includes("G:plan-done"), "the fresh plan flow reaches G:plan-done before it stops");
+  assert.ok(skill.includes("pb gate eval"), "the planning skill asks the gate through pb gate eval, not by its name alone");
+  assert.match(skill, /auto/i, "the planning skill says G:plan-done asks the human even in auto mode");
+  assert.ok(skill.includes("pb unit park"), "the planning skill parks the plan run with pb unit park while the human has not answered");
+  assert.ok(skill.includes("pb status --action"), "the planning skill follows pb status --action at the gate");
 });
 
 test("edge-11-replan-matches-task-key-regardless-of-tick-and-notes-non-plan", () => {
