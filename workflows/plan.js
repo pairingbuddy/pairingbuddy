@@ -1237,7 +1237,9 @@ function mergeReplan(planText, replannedText) {
   const notes = [];
   let plan = String(replannedText);
   const seen = new Set();
-  for (const block of taskBlocks(replannedText).filter((b) => b.checked)) {
+  const replanned = taskBlocks(replannedText);
+  if (replanned.length === 0 && !/^#{1,6} /m.test(plan)) notes.push("The re-plan return is not plan text");
+  for (const block of replanned) {
     const key = taskKey(block);
     const original = originals.get(key);
     if (!original) continue;
@@ -1362,7 +1364,7 @@ for (const [index, role] of roles.entries()) {
   const pbKey = buildKey({ stage, role, item: null, round: index + 1, attempt: args.attempt });
   const label = buildLabel({ stage, phase: null, role, item: null, round: index + 1 });
   const input = replan ? ` Re-plan input: ${JSON.stringify(replan)}.` : '';
-  const result = await pbAgent(`Run the plan node ${role}.${input} Return pb_key exactly as: ${pbKey}`, { agentType: `pairingbuddy:${AGENT_OF[role]}`, label });
+  const result = await pbAgent(`Run the plan node ${role}. plan_id: ${args.planId}. Read the contract paths under contracts/ (agent-config.yaml, schemas/).${input} Return pb_key exactly as: ${pbKey}`, { agentType: `pairingbuddy:${AGENT_OF[role]}`, label });
   // The new plan is the sequence-tasks output; the later plan-check return is a verdict, not a plan.
   if (role === 'sequence-tasks') replanned = result;
 }
