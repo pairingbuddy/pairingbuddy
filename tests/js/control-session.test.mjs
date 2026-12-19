@@ -625,12 +625,37 @@ test("route guards task state and question id and gates received on dead state",
 
 test("edge 8 record writes are atomic and reads tolerate a bad file", async () => {
   const { announce, writeRecord, readRecords } = await import("../../shared-node/control-session.mjs");
-  const { mkdtempSync, rmSync, readdirSync, writeFileSync, mkdirSync } = await import("node:fs");
+  const { mkdtempSync, rmSync, readdirSync, writeFileSync, readFileSync, linkSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = mkdtempSync(join(tmpdir(), "control-session-"));
+
+  try {
+    writeRecord({ dir, record: announce({ session_id: "s1", goal: "Task 141", state: "working", now: "2026-12-18T10:00:00.000Z" }) });
+    // A second name for the first record's file: an in-place rewrite would change what it reads, a rename over the record leaves it whole.
+    const firstFile = join(dir, "s1.json");
+    const heldFirstRecord = join(dir, "held-first-record.txt");
+    linkSync(firstFile, heldFirstRecord);
+    writeRecord({ dir, record: announce({ session_id: "s1", goal: "Task 141", state: "done", now: "2026-12-18T10:05:00.000Z" }) });
+    writeFileSync(join(dir, "broken.json"), '{"session_id": "s2", "goal": ');
+    const records = readRecords({ dir });
+
+    assert.equal(JSON.parse(readFileSync(heldFirstRecord, "utf8")).state, "working", "a second write puts a new file over the record and never rewrites the old file in place");
+    assert.deepEqual(readdirSync(dir).filter((name) => name.endsWith(".tmp")), [], "no half-written temp file is left beside the records");
+    assert.equal(records.length, 1, "a record that cannot be parsed is skipped and the good record is still read");
+    assert.equal(records[0].state, "done", "a second write replaces the first record whole");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the Stop hook announces done only once no pb work runs in the background", async () => {
+  const { announce, writeRecord, readRecords } = await import("../../shared-node/control-session.mjs");
+  const { mkdtempSync, rmSync, mkdirSync } = await import("node:fs");
   const { spawnSync } = await import("node:child_process");
   const { tmpdir } = await import("node:os");
   const { join, dirname } = await import("node:path");
   const { fileURLToPath } = await import("node:url");
-  const dir = mkdtempSync(join(tmpdir(), "control-session-"));
   const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
   const home = mkdtempSync(join(tmpdir(), "control-session-home-"));
   const cwd = mkdtempSync(join(tmpdir(), "control-session-cwd-"));
@@ -648,21 +673,30 @@ test("edge 8 record writes are atomic and reads tolerate a bad file", async () =
     runStop([]);
     const afterWorkEnds = stateOf();
 
-    writeRecord({ dir, record: announce({ session_id: "s1", goal: "Task 141", state: "working", now: "2026-12-18T10:00:00.000Z" }) });
-    writeRecord({ dir, record: announce({ session_id: "s1", goal: "Task 141", state: "done", now: "2026-12-18T10:05:00.000Z" }) });
-    writeFileSync(join(dir, "broken.json"), '{"session_id": "s2", "goal": ');
-    const records = readRecords({ dir });
-
-    assert.deepEqual(readdirSync(dir).filter((name) => name.endsWith(".tmp")), [], "no half-written temp file is left beside the records");
-    assert.equal(records.length, 1, "a record that cannot be parsed is skipped and the good record is still read");
-    assert.equal(records[0].state, "done", "a second write replaces the first record whole");
     assert.equal(whileWorkRuns, "working", "the Stop hook does not announce done while pb work still runs in the background");
     assert.equal(afterWorkEnds, "done", "the Stop hook announces done once no pb work runs in the background");
   } finally {
-    rmSync(dir, { recursive: true, force: true });
     rmSync(home, { recursive: true, force: true });
     rmSync(cwd, { recursive: true, force: true });
   }
+});
+
+test("an answer sent after the session's latest record is not shown as received", async () => {
+  const { announce, view } = await import("../../shared-node/control-session.mjs");
+  const recordedAt = "2026-01-01T12:00:00.000Z";
+  const sentAt = "2026-01-01T12:01:00.000Z";
+  const answer = { session_id: "s1", kind: "answer", question_id: "q1", at: sentAt };
+  const workingBeforeSend = announce({ session_id: "s1", goal: "Goal", state: "working", now: recordedAt });
+  const workingAfterSend = announce({ session_id: "s1", goal: "Goal", state: "working", now: sentAt });
+  const doneAfterSend = announce({ session_id: "s1", goal: "Goal", state: "done", now: sentAt });
+
+  const beforeSend = view({ records: [workingBeforeSend], sent: [answer], now: sentAt }).rows[0];
+  const afterSend = view({ records: [workingAfterSend], sent: [answer], now: sentAt }).rows[0];
+  const onDone = view({ records: [doneAfterSend], sent: [answer], now: sentAt }).rows[0];
+
+  assert.equal(beforeSend.delivery, undefined, "a working record written before the answer was sent does not show the answer as received");
+  assert.equal(afterSend.delivery, "received", "a working record written at or after the send shows the answer as received");
+  assert.equal(onDone.delivery, undefined, "an old answer is not shown on a later done row");
 });
 
 test("edge 9 running session announces working and asking with question id", async () => {
@@ -1390,5 +1424,99 @@ test("edge 27 record stores cwd and prompted tool, a standing prompt skips the h
     rmSync(home, { recursive: true, force: true });
     rmSync(cwd, { recursive: true, force: true });
     rmSync(bin, { recursive: true, force: true });
+  }
+});
+
+test("the heartbeat announces working over an asking record that names no prompted tool", async () => {
+  const { announce, writeRecord, readRecords } = await import("../../shared-node/control-session.mjs");
+  const { mkdtempSync, rmSync, mkdirSync } = await import("node:fs");
+  const { spawnSync } = await import("node:child_process");
+  const { tmpdir } = await import("node:os");
+  const { join, dirname } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+  const home = mkdtempSync(join(tmpdir(), "control-session-home-"));
+  const cwd = mkdtempSync(join(tmpdir(), "control-session-cwd-"));
+  const env = { ...process.env, HOME: home, PAIRINGBUDDY_SOLO: "", PAIRINGBUDDY_GATE_POLICY: "", CLAUDE_CODE_ENTRYPOINT: "" };
+  const recordsDir = join(home, ".pairingbuddy", "control", "records");
+
+  try {
+    mkdirSync(recordsDir, { recursive: true });
+    writeRecord({ dir: recordsDir, record: announce({ session_id: "s1", goal: "Goal", state: "asking", question: "Which one?", question_id: "q1", now: new Date().toISOString() }) });
+    spawnSync("node", [join(root, "hooks", "control-heartbeat.mjs")], { cwd, env, input: JSON.stringify({ session_id: "s1", cwd, hook_event_name: "PostToolUse", tool_name: "Read" }), encoding: "utf8" });
+    const after = readRecords({ dir: recordsDir }).find((r) => r.session_id === "s1");
+
+    assert.equal(after?.state, "working", "an asking record with no prompted tool is not a standing permission prompt, so any finished tool announces working");
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test("a refused route leaves sent.json untouched and wakes no session", async () => {
+  const { announce, writeRecord } = await import("../../shared-node/control-session.mjs");
+  const { mkdtempSync, rmSync, mkdirSync, existsSync, readdirSync } = await import("node:fs");
+  const { spawnSync } = await import("node:child_process");
+  const { tmpdir } = await import("node:os");
+  const { join, dirname } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+  const home = mkdtempSync(join(tmpdir(), "control-session-home-"));
+  const cwd = mkdtempSync(join(tmpdir(), "control-session-cwd-"));
+  const { bin, wakeLog, env } = standInClaude({ ...process.env, HOME: home, PAIRINGBUDDY_SOLO: "", PAIRINGBUDDY_GATE_POLICY: "", CLAUDE_CODE_ENTRYPOINT: "" });
+  const controlDir = join(home, ".pairingbuddy", "control");
+  const recordsDir = join(controlDir, "records");
+  const humanCommand = (...args) => spawnSync("node", [join(root, "cli", "pb.mjs"), "human", ...args], { cwd, env, encoding: "utf8" });
+
+  try {
+    mkdirSync(recordsDir, { recursive: true });
+    const now = new Date().toISOString();
+    writeRecord({ dir: recordsDir, record: announce({ session_id: "busy", goal: "Goal", state: "working", now }) });
+    writeRecord({ dir: recordsDir, record: announce({ session_id: "gone", goal: "Goal", state: "done", now: "2020-01-01T00:00:00.000Z" }) });
+    const dead = humanCommand("control-route", "task", "gone", "Start Task 150");
+    const unknown = humanCommand("control-route", "task", "nobody", "Start Task 150");
+    const working = humanCommand("control-route", "task", "busy", "Start Task 150");
+    const noQuestion = humanCommand("control-route", "answer", "q-none", "Yes");
+
+    assert.match(dead.stdout, /dead/i, "a dead session is refused");
+    assert.match(unknown.stdout, /unknown/i, "an unknown session is refused");
+    assert.match(working.stdout, /still working/i, "a working session is refused");
+    assert.match(noQuestion.stdout, /no session is waiting/i, "an answer to no asking session is refused");
+    assert.equal(existsSync(join(controlDir, "sent.json")), false, "a refused route records no sent entry");
+    assert.equal(existsSync(wakeLog), false, "a refused route wakes no session");
+    assert.equal(existsSync(join(controlDir, "inbox")) ? readdirSync(join(controlDir, "inbox")).length : 0, 0, "a refused route leaves no inbox entry");
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+    rmSync(cwd, { recursive: true, force: true });
+    rmSync(bin, { recursive: true, force: true });
+  }
+});
+
+test("the control commands refuse a wrong command line with a usage error", async () => {
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { spawnSync } = await import("node:child_process");
+  const { tmpdir } = await import("node:os");
+  const { join, dirname } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+  const home = mkdtempSync(join(tmpdir(), "control-session-home-"));
+  const cwd = mkdtempSync(join(tmpdir(), "control-session-cwd-"));
+  const env = { ...process.env, HOME: home, PAIRINGBUDDY_SOLO: "", PAIRINGBUDDY_GATE_POLICY: "", CLAUDE_CODE_ENTRYPOINT: "" };
+  const humanCommand = (...args) => spawnSync("node", [join(root, "cli", "pb.mjs"), "human", ...args], { cwd, env, encoding: "utf8" });
+  const outputOf = (run) => run.stdout + run.stderr;
+
+  try {
+    const viewWithArgs = humanCommand("control-view", "extra");
+    const noId = humanCommand("control-route", "task");
+    const noText = humanCommand("control-route", "answer", "q1");
+    const badKind = humanCommand("control-route", "shout", "s1", "hi");
+
+    assert.match(outputOf(viewWithArgs), /control-view/, "control-view with an argument prints its usage");
+    assert.match(outputOf(noId), /control-route/, "control-route with no id prints its usage");
+    assert.match(outputOf(noText), /control-route/, "control-route with no text prints its usage");
+    assert.match(outputOf(badKind), /control-route/, "control-route with an unknown kind prints its usage");
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+    rmSync(cwd, { recursive: true, force: true });
   }
 });
