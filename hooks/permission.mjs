@@ -20,9 +20,10 @@ function hasOpenWait(ledgerPath, openPermissionWait) {
 async function announceAsking(input) {
   try {
     const { announce, writeRecord, sessionGoal } = await import("../shared-node/control-session.mjs");
+    const { promptedTool } = await import("../shared-node/permission-wait.mjs");
     const { homedir } = await import("node:os");
     const at = new Date().toISOString();
-    const record = announce({ session_id: String(input.session_id), goal: sessionGoal({ cwd: input.cwd }), state: "asking", question: String(input.message ?? ""), question_id: `${input.session_id}:${at}`, now: at });
+    const record = announce({ session_id: String(input.session_id), goal: sessionGoal({ cwd: input.cwd }), state: "asking", question: String(input.message ?? ""), question_id: `${input.session_id}:${at}`, now: at, cwd: input.cwd, prompted_tool: promptedTool(input.message) });
     writeRecord({ dir: join(homedir(), ".pairingbuddy", "control", "records"), record });
   } catch {
     // announcing is best effort: the prompt still stands in the session

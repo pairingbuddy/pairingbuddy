@@ -31,8 +31,8 @@ export function listSessions({ dir, now, sent }) {
   return view({ records: readRecords({ dir }), sent, now });
 }
 
-export function announce({ session_id, goal, state, question, question_id, now }) {
-  const record = { session_id, goal, state, written_at: now };
+export function announce({ session_id, goal, state, question, question_id, now, cwd, prompted_tool }) {
+  const record = { session_id, goal, state, written_at: now, ...(cwd === undefined ? {} : { cwd }), ...(prompted_tool === undefined ? {} : { prompted_tool }) };
   if (state === "asking") {
     return { ...record, question, question_id, needs_you: true };
   }
@@ -110,7 +110,7 @@ export function route({ records, now, answer, task }) {
     }
     return {
       deliveries: [{ session_id: task.session_id, task: task.text }],
-      sent: [{ session_id: task.session_id, kind: "task" }],
+      sent: [{ session_id: task.session_id, kind: "task", at: now }],
     };
   }
   if (!answer) {
