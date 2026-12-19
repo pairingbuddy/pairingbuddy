@@ -319,8 +319,48 @@ test("edge-11-replan-matches-task-key-regardless-of-tick-and-notes-non-plan", as
   assert.ok(notPlan.notes.some((note) => /not plan text/i.test(note)), "a return that is not plan text gets an explicit note");
 });
 
-test("edge-12-replan-shares-blank-line-tolerant-task-blocks", () => {
-  assert.fail("placeholder: not implemented");
+test("edge-12-replan-shares-blank-line-tolerant-task-blocks", async () => {
+  const { replanInput, mergeReplan } = await import("../../shared-node/replan.mjs");
+  const original = [
+    "## Tasks",
+    "",
+    "- [x] **Task 1: Done work**",
+    "  - Goal: finished",
+    "",
+    "  - Files: a.mjs",
+    "",
+    "- [ ] **Task 2: Open work**",
+    "  - Goal: open",
+    "",
+    "  - Files: b.mjs",
+    "",
+  ].join("\n");
+  const replanned = [
+    "## Tasks",
+    "",
+    "- [ ] **Task 1: Done work, reworded**",
+    "  - Goal: reworded",
+    "",
+    "  - Files: changed.mjs",
+    "",
+    "- [ ] **Task 2: Open work, replanned**",
+    "  - Goal: replanned",
+    "",
+    "  - Files: c.mjs",
+    "",
+  ].join("\n");
+
+  const input = replanInput(original);
+  const merged = mergeReplan(original, replanned);
+
+  assert.deepEqual(
+    input.unchecked,
+    ["- [ ] **Task 2: Open work**\n  - Goal: open\n\n  - Files: b.mjs"],
+    "the re-plan input keeps the unchecked task whole across the blank line inside it",
+  );
+  assert.ok(merged.plan.includes("- [x] **Task 1: Done work**\n  - Goal: finished\n\n  - Files: a.mjs"), "the checked task comes back whole, its lines after the inner blank line too");
+  assert.ok(!merged.plan.includes("changed.mjs") && !merged.plan.includes("Goal: reworded"), "no line of the re-planned checked task is left behind after the blank line");
+  assert.ok(merged.plan.includes("Task 2: Open work, replanned\n  - Goal: replanned\n\n  - Files: c.mjs"), "the re-planned unchecked task stays whole");
 });
 
 test("edge-13-plan-run-opened-and-plan-stage-started-by-skill", () => {
