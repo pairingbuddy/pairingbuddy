@@ -285,6 +285,36 @@ test("edge-10-plan-done-asked-through-pb-and-parked", async () => {
   assert.ok(skill.includes("pb status --action"), "the planning skill follows pb status --action at the gate");
 });
 
-test("edge-11-replan-matches-task-key-regardless-of-tick-and-notes-non-plan", () => {
-  assert.fail("not implemented: re-planned blocks are matched by task key regardless of tick state, and an explicit note is added when the sequence-tasks return is not plan text");
+test("edge-11-replan-matches-task-key-regardless-of-tick-and-notes-non-plan", async () => {
+  const { mergeReplan } = await import("../../shared-node/replan.mjs");
+  const original = [
+    "## Tasks",
+    "",
+    "- [x] **Task 1: Done work**",
+    "  - Files: a.mjs",
+    "",
+    "- [ ] **Task 2: Open work**",
+    "  - Files: b.mjs",
+    "",
+  ].join("\n");
+  const unticked = [
+    "## Tasks",
+    "",
+    "- [ ] **Task 1: Done work, reworded**",
+    "  - Files: changed.mjs",
+    "",
+    "- [ ] **Task 2: Open work, replanned**",
+    "  - Files: c.mjs",
+    "",
+  ].join("\n");
+
+  const merged = mergeReplan(original, unticked);
+  const notPlan = mergeReplan(original, "Sorry, I could not produce a plan for this.");
+
+  assert.ok(merged.plan.includes("- [x] **Task 1: Done work**\n  - Files: a.mjs"), "the checked task comes back byte for byte even when the re-plan returned it unticked");
+  assert.equal(merged.plan.match(/\*\*Task 1\b/g).length, 1, "the unticked re-planned Task 1 is replaced, not duplicated beside the original");
+  assert.ok(!merged.plan.includes("reworded"), "the re-planned edit to the checked task is gone");
+  assert.ok(merged.plan.includes("Task 2: Open work, replanned"), "the unchecked task is still rewritten");
+  assert.ok(merged.notes.some((note) => /Task 1/.test(note) && /discard/i.test(note)), "an edit to the checked task, matched by its key, is noted as discarded");
+  assert.ok(notPlan.notes.some((note) => /not plan text/i.test(note)), "a return that is not plan text gets an explicit note");
 });
