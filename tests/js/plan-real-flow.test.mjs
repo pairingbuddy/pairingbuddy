@@ -121,8 +121,40 @@ test("edge-5-plan-go-recorded-only-from-human-answer", async () => {
   assert.equal(typeof notHuman, "string", "a planGo that did not come from the human is not honoured");
 });
 
-test("edge-3-gap-s7-smoke-entry-runs-tiny-plan", () => {
-  assert.fail("not implemented: the S7 smoke entry runs claude with --max-budget-usd 6 on a tiny plan, reads the ledger and cost, and asserts stage and gate order, checked-task bytes and the cost cap");
+test("edge-3-gap-s7-smoke-entry-runs-tiny-plan", async () => {
+  const s7 = await import("../smoke/s7.mjs");
+  const stageNames = ["plan-architecture", "decompose-tracer-bullets", "sequence-tasks", "plan-check", "plan-done"];
+  const snapshots = [
+    ...stageNames.flatMap((name) => [{ kind: "plan", stage: { name } }, { kind: "plan", stage: { name } }]),
+    { kind: "code", stage: { name: "ignored-code-stage" } },
+    { kind: "plan", stage: { name: "plan-done" }, needsHuman: { gate: "G:plan-done" } },
+    { kind: "plan", stage: { name: "plan-done" }, needsHuman: { gate: "G:plan-done" } },
+  ];
+  const ledger = s7.ledgerOfSnapshots(snapshots);
+  const swapped = s7.ledgerOfSnapshots([...snapshots.slice(2, 4), ...snapshots.slice(0, 2), ...snapshots.slice(4)]);
+  const brokenCheckedTask = s7.SAMPLE_PLAN.replace("Fix apply_discount(100, 10) to return 90.", "Changed.");
+  const replanned = s7.SAMPLE_PLAN.replace("Add line_total(price, quantity) to discount.py.", "Add line_total with a test.");
+
+  const { default: contract } = await import("../../shared-node/stages-contract.mjs");
+  const planNodes = contract.taskTypes.plan.nodes;
+  const contractSnapshots = planNodes.map((node) =>
+    node.gate
+      ? { kind: "plan", stage: { name: node.name }, needsHuman: { gate: node.gate } }
+      : { kind: "plan", stage: { name: node.name } },
+  );
+  const contractLedger = s7.ledgerOfSnapshots(contractSnapshots);
+
+  assert.deepEqual(contractLedger.stages.map((stage) => stage.name), stageNames, "the contract's plan nodes run in the order S7 expects");
+  assert.doesNotThrow(() => s7.assertOrder(contractLedger), "the order the production contract defines for a plan passes S7's check");
+  assert.deepEqual(ledger.stages.map((stage) => stage.name), stageNames, "each plan stage is listed once, in first-seen order, ignoring other kinds");
+  assert.deepEqual(ledger.gates, ["G:plan-done"], "the gate the human was asked is listed once");
+  assert.doesNotThrow(() => s7.assertOrder(ledger), "the planning order ending in G:plan-done passes");
+  assert.throws(() => s7.assertOrder(swapped), /S7: stage .* is out of order/, "an out-of-order stage fails");
+  assert.doesNotThrow(() => s7.assertCheckedBytes(s7.SAMPLE_PLAN, replanned), "rewriting only the unchecked task passes");
+  assert.throws(() => s7.assertCheckedBytes(s7.SAMPLE_PLAN, brokenCheckedTask), /S7: checked Task 1 changed/, "a changed checked task fails");
+  assert.doesNotThrow(() => s7.assertWithinCap(5.99), "a run under the cap passes");
+  assert.throws(() => s7.assertWithinCap(6.01), /over the \$6 cap/, "a run over $6 fails");
+  assert.equal(s7.parseOptions(["--budget-usd", "50"]).budgetUsd, 6, "the cap cannot be raised above $6");
 });
 
 test("edge-5-gap-plan-go-honoured-only-from-human", () => {
