@@ -51,7 +51,7 @@ import { OUTPUT_MAX_BUFFER } from "../shared-node/output-buffer.mjs";
 import { CHANGED_FILE, CORPUS_FILE, GIT_ENV, SUBJECT_DIFF_FILE, SUBJECT_PIECES_DIR, buildCorpus, changedArgv, namedFiles, nearestFiles, parseChanged, parseTracked, piecePath, repoRelative, cycleBaseOf, reviewBaseOf, subjectDiffArgv, subjectIndex, subjectPieces, subjectStatArgv, trackedFilesArgv } from "../shared-node/snapshot.mjs";
 import { RollbackRefused, pathsOfCommit, removeCreated, rollbackCommitted, rollbackUncommitted } from "../shared-node/rollback.mjs";
 import { normalizeApproach } from "../shared-node/mistake-check.mjs";
-import { addedSkipMarkers } from "../shared-node/skip-markers.mjs";
+import { addedSkipMarkers, taskOwnStart } from "../shared-node/skip-markers.mjs";
 import { configDiff } from "../shared-node/config-seen.mjs";
 import { parseFixNotes, rollbackHeading } from "../shared-node/fix-notes.mjs";
 import { StackRefused, dependencyChainOf, stackFor } from "../shared-node/stack.mjs";
@@ -5431,9 +5431,10 @@ function markTaskQuestions(opened, ledger) {
   writeJsonAtomic(opened.path, markLikelySettled(unit, opened.record.title));
 }
 
-// Where the task's own commits start: the unit's last task, else the unit's base. With no unit, the parent of the run's
+const taskStart = (root, ledger, opened) => taskOwnStart(commitsStart(root, ledger, opened), branchBaseOf(root), (sha, of) => isAncestor(root, sha, of));
+// Where the task's commits start: the unit's last task, else the unit's base. With no unit, the parent of the run's
 // first commit (the ledger records no start commit), or null when the run committed nothing.
-function taskStart(root, { commits }, opened) {
+function commitsStart(root, { commits }, opened) {
   if (opened !== null) return opened.unit.tasks.at(-1)?.headSha ?? opened.unit.baseSha;
   if (commits.length === 0) return null;
   const parent = `${commits[0]}^`;
@@ -5475,7 +5476,7 @@ function assertConfigChangeInGlobs(root, path, ledger, opened) {
 function assertNoSkipMarkersAdded(root, ledger, opened) {
   const start = taskStart(root, ledger, opened);
   if (start === null) return;
-  const found = addedSkipMarkers(tryGit(root, ["diff", "-U0", "--no-color", "--no-renames", start, "HEAD"]) ?? "");
+  const found = addedSkipMarkers(tryGit(root, ["diff", "-U0", "--no-color", "--no-renames", start, "HEAD"]) ?? "", (file) => bytesAt(root)("HEAD", file)?.toString("utf8") ?? null);
   if (found.length === 0) return;
   const shown = found.slice(0, 5).map(({ file, line, text }) => `${file}:${line} ${text}`).join("; ") + (found.length > 5 ? `; … and ${found.length - 5} more` : "");
   throw new Refusal(`the task added a marker that skips or narrows tests, and pb never ends a task with a test disabled: ${shown}. Nothing was touched. A test may be disabled only for a while inside the task: take the marker out (make the test pass, or have the human cut it with a reason), commit, then end the task`);
