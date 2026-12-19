@@ -21,7 +21,9 @@ test("edge-2-plan-stage-reaches-plan-done-and-records-plan-go", async () => {
   const { fileURLToPath } = await import("node:url");
   const { loadStages } = await import("../../shared-node/stages.mjs");
   const contract = loadStages(fileURLToPath(new URL("../..", import.meta.url)));
-  const nodeNames = contract.taskTypes.plan.nodes.map((node) => node.name);
+  const nodes = contract.taskTypes.plan.nodes;
+  const stageNodes = nodes.filter((node) => !node.gate).map((node) => node.name);
+  const gateNodes = nodes.filter((node) => node.gate);
 
   let stage;
   try {
@@ -30,13 +32,13 @@ test("edge-2-plan-stage-reaches-plan-done-and-records-plan-go", async () => {
     assert.fail("a plan stage exists at workflows-src/stages/plan.mjs");
   }
 
-  let from = 0;
-  for (const name of nodeNames) {
-    const at = stage.indexOf(name, from);
-    assert.ok(at >= from, `the plan stage runs the node ${name}, in the contract's order`);
-    from = at;
-  }
-  assert.ok(stage.includes("G:plan-done"), "the plan stage reaches G:plan-done");
+  const declared = stage.match(/const NODES = \[([^\]]*)\];/);
+  assert.ok(declared, "the plan stage declares the NODES it runs");
+  const runNodes = [...declared[1].matchAll(/'([^']+)'/g)].map((match) => match[1]);
+  assert.deepEqual(runNodes, stageNodes, "the plan stage runs the contract's non-gate nodes, in the contract's order");
+  assert.equal(gateNodes.length, 1, "the contract's plan task type ends in one gate node");
+  assert.equal(gateNodes[0].name, "plan-done", "the contract's gate node is plan-done");
+  assert.ok(stage.includes(`const GATE = '${gateNodes[0].gate}';`), "the plan stage reaches G:plan-done");
   assert.ok(stage.includes("planGo"), "the plan stage records the human's answer as ledger.planGo");
   assert.ok(stage.includes("go plan and then execute"), "planGo is recorded from the explicit 'go plan and then execute' answer");
 });
