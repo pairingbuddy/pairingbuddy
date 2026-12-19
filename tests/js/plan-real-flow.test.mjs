@@ -208,8 +208,37 @@ test("edge-6-sequence-tasks-merged-and-plan-check-course-checker", async () => {
   assert.ok(branch.includes("_write_file(plan_config.output_path, merged.plan)"), "the skill writes the merged result to the plan file");
 });
 
-test("edge-7-explicit-go-answer-records-plan-go", () => {
-  assert.fail("not implemented: when the human answers G:plan-done with an explicit 'go plan and then execute', pb records planGo in the ledger, and askReason skips the gate only after that answer");
+test("edge-7-explicit-go-answer-records-plan-go-in-ledger", async () => {
+  const { mkdtemp, mkdir, writeFile } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const { baseLedger } = await import("./ledger-fixture.mjs");
+  const { askReason, fileHash, gatesFor, recordAnswer } = await import("../../shared-node/gates.mjs");
+  const { loadStages } = await import("../../shared-node/stages.mjs");
+  const contract = loadStages(fileURLToPath(new URL("../..", import.meta.url)));
+
+  const root = await mkdtemp(join(tmpdir(), "plan-go-answer-"));
+  await mkdir(join(root, ".pairingbuddy", "run", "task"), { recursive: true });
+  await writeFile(join(root, ".pairingbuddy", "test-config.json"), "{}\n");
+  const asking = {
+    ...baseLedger(),
+    taskType: "plan",
+    configHash: fileHash(join(root, ".pairingbuddy", "test-config.json")),
+    policy: { mode: "auto", source: "constant" },
+    needsHuman: { gate: "G:plan-done", reason: "the plan is done", seq: 1, askedAt: new Date().toISOString() },
+  };
+  const gates = gatesFor(contract, "plan");
+  const gate = { name: "G:plan-done", class: "continue" };
+
+  const beforeAnswer = askReason(contract, asking, gate, root);
+  const goAnswered = recordAnswer(asking, "G:plan-done", "go plan and then execute", gates);
+  const approved = recordAnswer(asking, "G:plan-done", "approve", gates);
+
+  assert.equal(typeof beforeAnswer, "string", "before the human answers, the gate asks even in auto mode");
+  assert.deepEqual(goAnswered.planGo, { source: "human", answer: "go plan and then execute" }, "pb records the explicit go answer as ledger.planGo from the human");
+  assert.equal(askReason(contract, goAnswered, gate, root), null, "after that answer the gate is skipped");
+  assert.equal(approved.planGo, undefined, "an ordinary approve records no planGo");
 });
 
 test("edge-9-go-answer-recorded-by-pb-into-ledger-plan-go", () => {
