@@ -192,8 +192,8 @@ test("route new task to a done session records it as sent", async () => {
   );
   assert.deepEqual(
     result.sent,
-    [{ session_id: "s2", kind: "task" }],
-    "the task is recorded as sent for that session",
+    [{ session_id: "s2", kind: "task", at: now }],
+    "the task is recorded as sent for that session, stamped with the send time",
   );
 });
 
