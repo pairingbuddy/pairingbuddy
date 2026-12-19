@@ -1,6 +1,6 @@
 // Control session (Task 141): one control session gathers the questions and done notices of every running
 // session, shows one row per session, routes an answer or a new task back to the right session, and shows a
-// session that died as dead. Placeholders: each test fails until the behaviour is built.
+// session that died as dead.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync as makeTempDir, writeFileSync as writeStandIn, chmodSync as makeExecutable } from "node:fs";
