@@ -1337,5 +1337,58 @@ test("edge 26 routed answer or task wakes an idle or permission blocked session"
 });
 
 test("edge 27 record stores cwd and prompted tool, a standing prompt skips the heartbeat, inbox take is atomic and sent entries are pruned", async () => {
-  assert.fail("not implemented: edge 27 record cwd and prompted tool, heartbeat skip for another tool's standing prompt, atomic inbox take, sent entry stamp and prune");
+  const { announce, writeRecord, readRecords, route, deliver, takeInbox } = await import("../../shared-node/control-session.mjs");
+  const { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync } = await import("node:fs");
+  const { spawnSync } = await import("node:child_process");
+  const { tmpdir } = await import("node:os");
+  const { join, dirname } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+  const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+  const home = mkdtempSync(join(tmpdir(), "control-session-home-"));
+  const cwd = mkdtempSync(join(tmpdir(), "control-session-cwd-"));
+  const { bin, env } = standInClaude({ ...process.env, HOME: home, PAIRINGBUDDY_SOLO: "", PAIRINGBUDDY_GATE_POLICY: "", CLAUDE_CODE_ENTRYPOINT: "" });
+  const controlDir = join(home, ".pairingbuddy", "control");
+  const recordsDir = join(controlDir, "records");
+  const inboxDir = join(controlDir, "inbox");
+  const sentFile = join(controlDir, "sent.json");
+  const hook = (script, input) => spawnSync("node", [join(root, "hooks", script)], { cwd, env, input: JSON.stringify(input), encoding: "utf8" });
+  const recordOf = (id) => readRecords({ dir: recordsDir }).find((record) => record.session_id === id);
+
+  try {
+    hook("permission.mjs", { session_id: "s1", cwd, hook_event_name: "Notification", notification_type: "permission_prompt", message: "Claude needs your permission to use Bash" });
+    const asked = recordOf("s1");
+    hook("control-heartbeat.mjs", { session_id: "s1", cwd, hook_event_name: "PostToolUse", tool_name: "Read" });
+    const afterOtherTool = recordOf("s1");
+    hook("control-heartbeat.mjs", { session_id: "s1", cwd, hook_event_name: "PostToolUse", tool_name: "Bash" });
+    const afterPromptedTool = recordOf("s1");
+
+    const taken = [];
+    deliver({ inboxDir, deliveries: [{ session_id: "s3", task: "Once" }] });
+    taken.push(takeInbox({ inboxDir, session_id: "s3" }), takeInbox({ inboxDir, session_id: "s3" }));
+
+    const now = "2026-01-01T12:00:00.000Z";
+    const done = announce({ session_id: "s2", goal: "Goal two", state: "done", now });
+    const routed = route({ records: [done], now, task: { session_id: "s2", text: "Start Task 150" } });
+
+    mkdirSync(recordsDir, { recursive: true });
+    const threeDaysAgo = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString();
+    writeFileSync(sentFile, JSON.stringify([{ session_id: "old", kind: "answer", question_id: "q-old", at: threeDaysAgo }]));
+    writeRecord({ dir: recordsDir, record: announce({ session_id: "s2", goal: "Goal two", state: "done", now: new Date().toISOString() }) });
+    spawnSync("node", [join(root, "cli", "pb.mjs"), "human", "control-route", "task", "s2", "Start Task 150"], { cwd, env, encoding: "utf8" });
+    const sent = JSON.parse(readFileSync(sentFile, "utf8"));
+
+    assert.equal(asked?.cwd, cwd, "the record of an asking session stores the directory it runs in");
+    assert.equal(asked?.prompted_tool, "Bash", "the record of a permission prompt stores the tool the prompt names");
+    assert.equal(afterOtherTool?.state, "asking", "another tool finishing does not end the standing prompt, so the heartbeat leaves the asking record");
+    assert.equal(afterOtherTool?.question_id, asked?.question_id, "the standing prompt keeps its question id while another tool finishes");
+    assert.equal(afterPromptedTool?.state, "working", "the prompted tool finishing means the prompt was answered, so the heartbeat announces working");
+    assert.deepEqual(taken, [[{ task: "Once" }], []], "an inbox entry is taken once: a second take finds nothing");
+    assert.equal(routed.sent?.[0]?.at, now, "a routed task is stamped with the time it was sent");
+    assert.equal(sent.some((entry) => entry.session_id === "old"), false, "a sent entry older than a day is pruned when a new one is recorded");
+    assert.equal(sent.some((entry) => entry.session_id === "s2" && entry.kind === "task"), true, "the new sent entry is kept");
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+    rmSync(cwd, { recursive: true, force: true });
+    rmSync(bin, { recursive: true, force: true });
+  }
 });
