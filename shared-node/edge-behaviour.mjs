@@ -177,9 +177,6 @@ export function withEdgeGaps(tests, texts, from, prefix = "edge") {
 
 const gapsOf = (tests) => (Array.isArray(tests?.edgeGaps) ? tests.edgeGaps : []);
 
-// The gaps no build pass was handed yet.
-export const pendingEdgeGaps = (tests) => gapsOf(tests).filter((gap) => gap.handed === undefined);
-
 // A gap is built by a test written for it (a row whose test case or scenario is the gap's id, as the coverage report names
 // it) that the cycle closed as pb status shows it (isClosedCycle): RED, then GREEN, or a pass at once that pb proved can
 // fail. One rule, new test or existing: any test pb proved fails without the branch's code builds the gap (live, build
@@ -222,20 +219,25 @@ export function edgeGapStates({ tests, rows = [], textOnly = () => null, docs = 
 // The code files among paths, tests left out: what a gap's behaviour may live in.
 export const codeFilesOf = (paths) => [...new Set((Array.isArray(paths) ? paths : []).filter((path) => typeof path === "string" && isCode(path)))];
 
+// Every reader of edge gaps (the stop, the hand-off to the build, task end, status, pane and report) reads them from
+// edgeGapStates, so none calls a gap open that another calls built (live, #258: a docs gap shown built, stopped on as open).
 export const unbuiltEdgeGaps = (facts) => edgeGapStates(facts).filter(({ built }) => !built).map(({ built: _built, ...gap }) => gap);
+
+// The unbuilt gaps no build pass was handed yet.
+export const pendingEdgeGaps = (facts) => unbuiltEdgeGaps(facts).filter((gap) => gap.handed === undefined);
 
 // What a build attempt's finish hands its placeholders step: each unbuilt gap not handed at this attempt yet (one never
 // handed, or one an earlier attempt left unbuilt). Once per attempt: a gap handed here and still unbuilt waits for the
 // task's end, whose send-back to the build is capped.
-export const edgeGapsToHand = ({ tests, rows, stage, textOnly }) => unbuiltEdgeGaps({ tests, rows, textOnly }).filter(({ handed }) => !(handed?.stage === stage.name && handed.attempt === stage.attempt));
+export const edgeGapsToHand = ({ stage, ...facts }) => unbuiltEdgeGaps(facts).filter(({ handed }) => !(handed?.stage === stage.name && handed.attempt === stage.attempt));
 
 // The gaps handed to the build at this stage attempt, still not built, that no test row names (by test_case_id or
 // scenario_id). Live (2026-12-18): handed 9 gaps, the placeholders step decided each "is already tested" and wrote none,
 // and the task looped back to the safety net until it stopped. Each handed gap gets a test case of its own, whose RED
 // writes a test or names the existing ones.
-export function gapsWithNoTestCase({ tests, rows = [], stage, docs = [] }) {
-  const named = new Set(rows.flatMap((row) => [row.test_case_id, row.scenario_id]));
-  return edgeGapStates({ tests, rows, docs }).filter(({ id, built, handed }) => !built && handed?.stage === stage.name && handed.attempt === stage.attempt && !named.has(id));
+export function gapsWithNoTestCase({ stage, ...facts }) {
+  const named = new Set((facts.rows ?? []).flatMap((row) => [row.test_case_id, row.scenario_id]));
+  return unbuiltEdgeGaps(facts).filter(({ id, handed }) => handed?.stage === stage.name && handed.attempt === stage.attempt && !named.has(id));
 }
 
 export const noTestCaseText = (gaps) => `the build was handed ${gaps.length === 1 ? "this behaviour" : "these behaviours"} with no test written for ${gaps.length === 1 ? "it" : "them"}, and the test list has no test case for ${gaps.map(({ id, text }) => `${id} (${text})`).join("; ")}. Each needs a test case of its own: add a row whose test_case_id and scenario_id are the gap's id, and a placeholder for it. If existing tests already check it, its RED names them in already_covered; either way pb takes the branch's code away and checks that the test fails. Nothing was committed`;

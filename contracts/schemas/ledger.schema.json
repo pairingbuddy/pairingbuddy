@@ -1239,6 +1239,10 @@
             "items": {
               "type": "string"
             }
+          },
+          "head": {
+            "description": "The HEAD the attempt's review read: a later safety-net round reviews only what changed since it.",
+            "type": "string"
           }
         }
       }

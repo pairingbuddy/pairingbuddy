@@ -87,6 +87,18 @@ export const reviewBaseOf = ({ unit, ledger, holds = null }) => {
   return past.find((sha) => past.every((other) => holds(other, sha))) ?? start;
 };
 
+// The round before a later attempt of a review stage, whose HEAD (ledger subjects, as each snapshot records it) starts this
+// round's subject: it reviews only what changed since, and checks that round's findings and gaps (live: each safety-net
+// round re-reviewed the whole task, found 3 to 4 new gaps, and never converged). null for the first round, another stage,
+// or a HEAD that HEAD no longer holds (a rollback past it): the round reviews the whole task.
+export const earlierRoundOf = ({ ledger, stage, holds }) => {
+  const { name, attempt } = ledger?.stage ?? {};
+  if (name !== stage) return null;
+  const rounds = (Array.isArray(ledger.subjects) ? ledger.subjects : []).filter((one) => one.stage === name && one.attempt < attempt && typeof one.head === "string");
+  const earlier = rounds.sort((a, b) => a.attempt - b.attempt).at(-1);
+  return earlier !== undefined && holds(earlier.head, "HEAD") ? earlier : null;
+};
+
 // Where a TDD cycle's light review starts: the parent of the cycle's RED commit, else of its GREEN commit (no RED commit
 // when red_commits is off), so it reads only what that cycle wrote. null when pb has no commit of the cycle.
 export const cycleBaseOf = (record) => {

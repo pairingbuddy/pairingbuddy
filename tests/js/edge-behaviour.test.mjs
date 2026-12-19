@@ -112,8 +112,8 @@ test("edge gaps are kept once each, and the pending ones are those no build pass
   assert.deepEqual(twice.edgeGaps.map(({ id, text }) => [id, text]), [["edge-1", "the totals row"], ["edge-2", "the signature block"]]);
   assert.deepEqual(twice.perTest, {}, "the rest of the tests record stays");
   const handed = { ...twice, edgeGaps: twice.edgeGaps.map((gap, i) => (i === 0 ? { ...gap, handed: { stage: "code-tdd", attempt: 2 } } : gap)) };
-  assert.deepEqual(pendingEdgeGaps(handed).map(({ id }) => id), ["edge-2"]);
-  assert.deepEqual(pendingEdgeGaps({}), []);
+  assert.deepEqual(pendingEdgeGaps({ tests: handed }).map(({ id }) => id), ["edge-2"]);
+  assert.deepEqual(pendingEdgeGaps({ tests: {} }), []);
 });
 
 test("the gaps go to the build as a coverage report the placeholders step already reads, one gap per behaviour", () => {
