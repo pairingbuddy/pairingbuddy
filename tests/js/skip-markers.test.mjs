@@ -95,12 +95,18 @@ test("a real it.todo in the file is still caught", () => {
   assert.deepEqual(addedSkipMarkers(diff, () => `${"\n".repeat(9)}it.todo('b');\n`), [{ file: "tests/x.test.mjs", line: 10, text: "it.todo('b');" }]);
 });
 
-// What a task added is its own change against the base as it stands now: a base merge inside the task moves where it starts.
-test("a base the task merged in after it started is where its own change starts; otherwise its own start", () => {
-  const isAncestor = (sha, of) => ({ "fork start": true })[`${sha} ${of}`] === true;
+// What a task added is its own change against the base as it stands now. Live: a one-line Mend's safety net reviewed the
+// whole unit, base merges included. A base merged in mid-task is taken out of the task's start (start merged with the
+// base), so neither what the base brought in nor an earlier task's lines are the task's. Each commit is a set of lines.
+test("a base merged in the middle of a task: its own change is only its own lines", () => {
+  const commits = { fork: ["a"], start: ["a", "earlier task"], baseTip: ["a", "base"], HEAD: ["a", "earlier task", "own 1", "base", "own 2"], "start+baseTip": ["a", "earlier task", "base"] };
+  const isAncestor = (sha, of) => sha === "fork" && of === "start";
+  const mergeTree = (a, b) => `${a}+${b}`;
+  const own = (from) => commits.HEAD.filter((line) => !commits[from].includes(line));
 
-  assert.equal(taskOwnStart("start", "fork", isAncestor), "start", "no base merge: the task's own start");
-  assert.equal(taskOwnStart("start", "baseTip", isAncestor), "baseTip", "a base merge: lines it brought in are not the task's");
-  assert.equal(taskOwnStart("start", null, isAncestor), "start");
-  assert.equal(taskOwnStart(null, "baseTip", isAncestor), null, "a task that committed nothing added nothing");
+  assert.deepEqual(own(taskOwnStart("start", "baseTip", isAncestor, mergeTree)), ["own 1", "own 2"], "a base merge: the base's lines are not the task's");
+  assert.equal(taskOwnStart("start", "fork", isAncestor, mergeTree), "start", "no base merge: the task's own start");
+  assert.equal(taskOwnStart("start", "baseTip", isAncestor, () => null), "baseTip", "git could not merge: the base, past which every own line still is");
+  assert.equal(taskOwnStart("start", null, isAncestor, mergeTree), "start");
+  assert.equal(taskOwnStart(null, "baseTip", isAncestor, mergeTree), null, "a task that committed nothing added nothing");
 });
