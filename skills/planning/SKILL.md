@@ -66,6 +66,7 @@ Functions prefixed with `_` are **orchestrator logic**, not agent calls. The orc
 | `_stop(message)` | Stop workflow execution and report message to human |
 | `_choose_existing_plan()` | Run `pb plan list`. When it lists plans, show each (id, title, done/total) and ask whether to revise one of them (by id) or make a new plan. Returns the chosen id, or none for a new plan |
 | `_check_slices(plan_id)` | Run the Slice Check below: `pb plan slices <plan_id>`, and while it lists problems, invoke `decompose_tracer_bullets` again with them as feedback |
+| `_ask_gate(gate)` | Run the Plan Done Gate below: `pb gate eval`, then follow `pb status --action` |
 | `_read_plan_md(path)` | Read plan MD file and return parsed content |
 | `_count_completed(plan_md)` | Count tasks with `- [x]` checkboxes |
 | `_count_total(plan_md)` | Count total tasks (both `- [ ]` and `- [x]`) |
@@ -123,6 +124,9 @@ plan_tracer_bullets = _check_slices(plan_id)  # MANDATORY: every slice ends in s
 # Phase 4: Sequence and write plan
 plan_config = sequence_tasks(plan_tracer_bullets, plan_requirements, plan_architecture, plan_config)
 
+# Final human round: G:plan-done (see Plan Done Gate)
+_ask_gate("G:plan-done")  # pb gate eval; asks the human even in auto mode, parks the plan run while other work goes on
+
 _stop("Plan complete. Find your plan at: " + plan_config.output_path + " (id " + plan_id + ")")
 ```
 
@@ -157,6 +161,10 @@ A tracer bullet is a thin slice through every layer the finished feature needs, 
 ### Plan Check
 
 After `sequence_tasks` writes the plan and before the final `_stop`, check it with pb. `<root>` is the plugin root, two levels above this skill's base directory. Run `node <root>/cli/pb.mjs plan next <plan_id> --dry-run` as its own Bash command from the project root, with nothing around it, and read its `problems` list. When that list is not empty, show the problems to the human and invoke `sequence_tasks` again with them as feedback, then check again. A missing `Depends on:` line is one such problem: a unit whose tasks name a file, stage or module an earlier unit adds (its `Adds:` line) with no `Depends on:` line leading to that unit, which pb would build on the base without that work.
+
+### Plan Done Gate
+
+After the Plan Check passes and before the final `_stop`, run `node <root>/cli/pb.mjs gate eval` as its own Bash command: G:plan-done is the final human round of planning. It asks the human even in auto mode, and is skipped only after the human's explicit "go plan and then execute" answer. On `needs-human`, run `pb status --action` and do what it says: when other work can go on it names `pb unit park`, which parks the plan run, so run it and go on with that work. Only when nothing else can go on does it say to ask the human with AskUserQuestion, passing its `question` exactly as `pb gate eval` gave it. Then run `pb status --action` again.
 
 ### Human Checkpoints
 
