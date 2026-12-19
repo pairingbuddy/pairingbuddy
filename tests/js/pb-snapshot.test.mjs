@@ -610,16 +610,32 @@ test("snapshot_refuses_a_cycle_flag_without_a_test_id", () => {
 
 // Test case: snapshot-records-the-stage-subject. The pieces a stage attempt's review read are on record in the ledger, so
 // the stage report, the pane and the HTML report rebuild the same coverage record the review used (pieceCoverage).
-test("snapshot_records_the_stage_attempt_s_pieces_in_the_ledger", () => {
+// A later safety-net round reviews only what changed since the HEAD the round before it reviewed, with that round's gaps.
+test("snapshot_records_the_stage_attempt_s_pieces_and_head_and_a_later_round_reviews_only_what_changed_since", () => {
   const repo = makeRepo({ openTask: true, remote: true, ledger: { stage: { name: "code-safety-net", status: "active", runId: "wf_1", attempt: 2, startedAt: null } } });
   assert.equal(pb(repo, "unit", "open", "--type", "feat", "--slug", "x").code, 0);
-  writeFileSync(join(repo.dir, "a.txt"), "a\nmore\n");
+  const commit = (name) => {
+    writeFileSync(join(repo.dir, name), `${name}\n`);
+    for (const args of [["add", name], ["commit", "-q", "-m", `add ${name}`]]) execFileSync("git", args, { cwd: repo.dir, env: env(), stdio: "ignore" });
+    return execFileSync("git", ["rev-parse", "HEAD"], { cwd: repo.dir, encoding: "utf8" }).trim();
+  };
+  const reviewed = commit("first-round.txt");
+  const head = commit("since-then.txt");
+  const path = join(repo.dir, ".pairingbuddy", "run", "task", "ledger.json");
+  const gap = { id: "edge-1", text: "the footer", from: { stage: "code-safety-net", attempt: 1, step: "fix" } };
+  writeLedger(path, { ...repo.ledger(), tests: { edgeGaps: [gap] }, subjects: [{ stage: "code-safety-net", attempt: 1, pieces: [], head: reviewed }] });
 
   const first = pbJson(pb(repo, "snapshot").stdout);
   const again = pbJson(pb(repo, "snapshot").stdout);
 
-  const ledger = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "task", "ledger.json"), "utf8"));
-  assert.deepEqual(ledger.subjects, [{ stage: "code-safety-net", attempt: 2, pieces: again.pieces }], "one record per stage attempt, the last snapshot's");
+  const diff = readFileSync(join(repo.dir, ".pairingbuddy", "run", "subject.diff"), "utf8");
+  assert.match(diff, /since-then\.txt/);
+  assert.doesNotMatch(diff, /first-round\.txt/, "the round before reviewed it");
+  const earlier = JSON.parse(readFileSync(join(repo.dir, ".pairingbuddy", "run", "deferred-findings.json"), "utf8")).earlier;
+  assert.equal(earlier.reviewedHead, reviewed);
+  assert.deepEqual(earlier.gaps, [{ id: "edge-1", text: "the footer", built: false }]);
+  assert.equal(again.paths[0], ".pairingbuddy/run/deferred-findings.json");
+  assert.deepEqual(repo.ledger().subjects.at(-1), { stage: "code-safety-net", attempt: 2, pieces: again.pieces, head }, "one record per stage attempt, the last snapshot's");
   assert.deepEqual(first.pieces, again.pieces);
 });
 

@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { PIECE_MAX_BYTES, PIECE_MAX_LINES, cycleBaseOf, reviewBaseOf, subjectIndex, subjectPieces } from "../../shared-node/snapshot.mjs";
+import { PIECE_MAX_BYTES, PIECE_MAX_LINES, cycleBaseOf, earlierRoundOf, reviewBaseOf, subjectIndex, subjectPieces } from "../../shared-node/snapshot.mjs";
 import { lensParts } from "../../shared-node/lens-merge.mjs";
 
 const fileDiff = (name, lines) => [
@@ -34,6 +34,21 @@ test("a publish run, a refresh run and a snapshot outside a run review the whole
 // starts the subject; what the base brought in is no part of the task.
 const ANCESTRY = { "task2head": ["base0", "task1head"], merge1: ["base0", "task1head", "task2head"], merge2: ["base0", "task1head", "task2head", "merge1"], c1: ["base0", "task1head", "task2head"], HEAD: ["base0", "task1head", "task2head", "merge1", "merge2", "c1"] };
 const holds = (sha, of) => sha === of || (ANCESTRY[of] ?? []).includes(sha);
+
+// Live: each safety-net round re-reviewed the whole task and found 3 to 4 new edge gaps, so the net never converged. A later
+// round reviews only what changed since the HEAD the round before it reviewed, and checks that round's findings and gaps.
+test("a later safety-net round starts from the HEAD the round before it reviewed; the first round, or a HEAD rolled past, from the task", () => {
+  const net = "code-safety-net";
+  const at = (attempt, subjects) => ({ stage: { name: net, attempt }, subjects });
+  const one = (attempt, head, stage = net) => ({ stage, attempt, pieces: [], head });
+  const subjects = [one(1, "task2head"), one(2, "merge1"), one(3, "c1", "code-tdd")];
+
+  assert.deepEqual(earlierRoundOf({ ledger: at(3, subjects), stage: net, holds }), one(2, "merge1"), "the newest earlier round of this stage");
+  assert.equal(earlierRoundOf({ ledger: at(1, subjects), stage: net, holds }), null, "the first round reviews the whole task");
+  assert.equal(earlierRoundOf({ ledger: at(2, [one(1, "gone")]), stage: net, holds }), null, "HEAD no longer holds it");
+  assert.equal(earlierRoundOf({ ledger: at(2, [{ stage: net, attempt: 1, pieces: [] }]), stage: net, holds }), null, "a round recorded with no HEAD");
+  assert.equal(earlierRoundOf({ ledger: { ...at(3, subjects), stage: { name: "code-tdd", attempt: 3 } }, stage: net, holds }), null, "another stage");
+});
 
 test("a task run reviews from the newest base merge past its last task, not the whole merged diff", () => {
   const unit = { ...UNIT, baseMerges: [{ sha: "merge1" }], mergeConflicts: [{ sha: "merge2", files: ["a.txt"] }] };

@@ -142,8 +142,8 @@ export function suiteRedProblem({ ledger }) {
 
 // Behaviour pb handed back to the build (edge-behaviour.mjs): a fix or a step after the build would have written it with
 // no failing test first, so the build writes it as a new test case.
-function edgeGapsProblem({ ledger }) {
-  const pending = pendingEdgeGaps(ledger.tests);
+function edgeGapsProblem({ ledger, edgeFacts = { tests: ledger.tests } }) {
+  const pending = pendingEdgeGaps(edgeFacts);
   if (pending.length === 0) return null;
   return `the review found behaviour the task needs that no test covers, so the build writes a failing test for each first: ${pending.map(({ text }) => text).join("; ")}`;
 }
@@ -151,7 +151,8 @@ function edgeGapsProblem({ ledger }) {
 // The same checks by the stage that made the return: why the stage after it cannot use what it stands with, or null.
 const STAGE_HANDOFFS = { "code-scenarios": standingScenariosProblem, "code-tdd": (context) => suiteRedProblem(context) ?? edgeGapsProblem(context) };
 
-export const handoffProblem = (stage, artifactsDir, ledger) => (Object.hasOwn(STAGE_HANDOFFS, stage) ? STAGE_HANDOFFS[stage]({ artifactsDir, ledger }) : null);
+// edgeFacts: what edgeGapStates reads (pb's edgeGapFacts), so the send-back names the gaps every other reader names.
+export const handoffProblem = (stage, artifactsDir, ledger, edgeFacts) => (Object.hasOwn(STAGE_HANDOFFS, stage) ? STAGE_HANDOFFS[stage]({ artifactsDir, ledger, edgeFacts }) : null);
 
 const attemptCheckpoints = ({ checkpoints = [], stage }) => checkpoints.filter((record) => record.stage === stage.name && record.attempt === stage.attempt);
 
