@@ -1,5 +1,4 @@
 // Scenario: the real plan flow (re-plan, G:plan-done, S7) is wired through the production helpers, not only the pure rules.
-// Placeholders: each fails with a not-implemented message until its implementation and assertions land.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
