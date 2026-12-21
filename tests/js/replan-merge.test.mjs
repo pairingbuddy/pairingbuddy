@@ -207,3 +207,7 @@ test("replan-all-checked", async () => {
 
   assert.equal(merged.plan, plan, "with every task checked there is nothing to rewrite, so the plan is returned unchanged");
 });
+
+test("edge-16-unnumbered-checked-keyed-by-ordinal", () => {
+  assert.fail("not implemented: edge-16 unnumbered checked tasks keyed by ordinal among checked unnumbered tasks");
+});
