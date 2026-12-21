@@ -266,11 +266,11 @@ async function denyD17WithNoRun(payload, cwd) {
   }
 }
 
-// The main context's exact pb command for a verb that starts or inspects a run. Only a command that names a pb.mjs pays for
-// the import, so a plain main-context call outside a run still loads nothing new.
+// The main context's exact pb command for a verb that starts or inspects a run, and a planning agent's pb plan draft. Only a
+// command that names a pb.mjs pays for the import, so a plain call outside a run still loads nothing new.
 async function allowPbCommandWithNoRun(payload) {
   const command = payload.tool_input?.command;
-  if (isSubagent(payload) || typeof command !== "string" || !command.startsWith("node ") || !command.includes("/cli/pb.mjs ")) return false;
+  if (typeof command !== "string" || !command.startsWith("node ") || !command.includes("/cli/pb.mjs ")) return false;
   try {
     const { noRunAllowReason } = await import("../shared-node/gate-rules.mjs");
     const reason = noRunAllowReason(payload);

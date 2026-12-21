@@ -142,6 +142,8 @@ Should I proceed with this approach?"
 
 **Important:** Descriptions must include ALL relevant details the human needs to make an informed decision. Do not use generic placeholders - provide specific names, configurations, file paths, or other context-specific information so the human can validate your analysis.
 
+**Show the draft first.** Before every question you ask the human, here and in Step 2, write what you have so far to `plan-architecture.json` in the Step 4 format, then run `<pb> plan draft <plan_id>` as its own Bash command, where `<pb>` is the pb command your prompt names. It writes the whole plan so far, every planning step, as one readable page and opens it. Put the `page` path it prints in the question, say the full draft is on the page, and ask about it: the page carries the details, so the question needs only what you want settled. After each revision, run it again before you ask. When the human asks to open or see the files, run it again and give them the page, never the JSON files.
+
 For architecture solidification, this means presenting:
 - Which existing docs were analyzed and their status (sufficient/needs_update/missing)
 - Docs to create or update (with proposed content summary)
