@@ -53,7 +53,7 @@ import { OUTPUT_MAX_BUFFER } from "../shared-node/output-buffer.mjs";
 import { CHANGED_FILE, CORPUS_FILE, GIT_ENV, SUBJECT_DIFF_FILE, SUBJECT_PIECES_DIR, buildCorpus, changedArgv, namedFiles, nearestFiles, parseChanged, parseTracked, piecePath, repoRelative, cycleBaseOf, earlierRoundOf, reviewBaseOf, subjectDiffArgv, subjectIndex, subjectPieces, subjectStatArgv, trackedFilesArgv } from "../shared-node/snapshot.mjs";
 import { RollbackRefused, pathsOfCommit, removeCreated, rollbackCommitted, rollbackUncommitted } from "../shared-node/rollback.mjs";
 import { normalizeApproach } from "../shared-node/mistake-check.mjs";
-import { addedSkipMarkers, taskOwnStart } from "../shared-node/skip-markers.mjs";
+import { addedSkipMarkers, onlyResolvesConflicts, taskOwnStart } from "../shared-node/skip-markers.mjs";
 import { configDiff } from "../shared-node/config-seen.mjs";
 import { parseFixNotes, rollbackHeading } from "../shared-node/fix-notes.mjs";
 import { StackRefused, dependencyChainOf, stackFor } from "../shared-node/stack.mjs";
@@ -5604,10 +5604,14 @@ function taskDiffFiles(root, ledger, opened) {
   return out === "" ? [] : out.split("\n");
 }
 
+// The task's own diff (git diff -U0 from taskStart), "" with no start.
+const taskOwnDiff = (root, start) => (start === null ? "" : (tryGit(root, ["diff", "-U0", "--no-color", "--no-renames", start, "HEAD"]) ?? ""));
+
 // A config_change may only touch config_globs. An empty list is the human's call, once per task.
 // With no question waiting, the refusal also sets the run waiting on the human's OK, which the session asks in the session.
+// A change that only resolves conflicts a base merge left is pb's own to check, whatever its type: nobody is asked.
 function assertConfigChangeInGlobs(root, path, ledger, opened) {
-  if (ledger.taskType !== "config_change") return;
+  if (ledger.taskType !== "config_change" || onlyResolvesConflicts(taskOwnDiff(root, taskStart(root, ledger, opened)))) return;
   const globs = loadGitConfigOrRefuse(root).config_globs;
   if (globs.length === 0) {
     if (ledger.configApproval !== undefined) return;
@@ -5626,7 +5630,7 @@ function assertConfigChangeInGlobs(root, path, ledger, opened) {
 function assertNoSkipMarkersAdded(root, ledger, opened) {
   const start = taskStart(root, ledger, opened);
   if (start === null) return;
-  const found = addedSkipMarkers(tryGit(root, ["diff", "-U0", "--no-color", "--no-renames", start, "HEAD"]) ?? "", (file) => bytesAt(root)("HEAD", file)?.toString("utf8") ?? null);
+  const found = addedSkipMarkers(taskOwnDiff(root, start), (file) => bytesAt(root)("HEAD", file)?.toString("utf8") ?? null);
   if (found.length === 0) return;
   const shown = found.slice(0, 5).map(({ file, line, text }) => `${file}:${line} ${text}`).join("; ") + (found.length > 5 ? `; … and ${found.length - 5} more` : "");
   throw new Refusal(`the task added a marker that skips or narrows tests, and pb never ends a task with a test disabled: ${shown}. Nothing was touched. A test may be disabled only for a while inside the task: take the marker out (make the test pass, or have the human cut it with a reason), commit, then end the task`);
