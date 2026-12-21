@@ -168,7 +168,9 @@ test("replan-keeps-unnumbered-and-duplicate-titled-checked-tasks", async () => {
 
   assert.ok(merged.plan.includes(setupA), "the first unnumbered checked task is back as the original");
   assert.ok(merged.plan.includes(setupB), "the second task with the same title is back as its own original");
-  assert.ok(!merged.plan.includes("z1.mjs") && !merged.plan.includes("z2.mjs"), "the edits to both checked tasks are discarded");
+  const at = (text) => merged.plan.indexOf(text);
+  assert.ok(at(setupA) < at(setupB) && at(setupB) < at("- [ ] **Task 3: New open work**"), "the checked tasks keep their order, before the open task");
+  assert.ok(!merged.plan.includes("z1.mjs") &&!merged.plan.includes("z2.mjs"), "the edits to both checked tasks are discarded");
   assert.ok(merged.plan.includes("**Task 3: New open work**"), "the unchecked task is still the re-planned one");
   assert.equal(merged.notes.length, 2, "one note for each discarded edit, none for a dropped task");
 });

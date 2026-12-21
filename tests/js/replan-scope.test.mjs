@@ -70,3 +70,22 @@ test("replan-skill-describes-new-flow", async () => {
     "the re-plan branch says it rewrites only unchecked tasks",
   );
 });
+
+test("replan-skill-opens-plan-run-before-plan-agents", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const skill = await readFile(new URL("../../skills/planning/SKILL.md", import.meta.url), "utf8");
+  const start = skill.indexOf('elif choice == "re-plan"');
+  const end = skill.indexOf("# else: fall through", start);
+  const branch = skill.slice(start, end);
+
+  const open = branch.indexOf("_open_plan_run(plan_id, stages)");
+  const firstAgent = branch.indexOf("solidify_architecture(");
+
+  assert.ok(open >= 0, "the re-plan branch opens the plan run with the re-plan stages");
+  assert.ok(open < firstAgent, "the plan run is opened before the first plan agent runs");
+  const planRun = skill.slice(skill.indexOf("### Plan Run"));
+  assert.ok(
+    /re-plan[^\n]*before any plan agent runs/.test(planRun),
+    "the Plan Run section says a re-plan opens the run before any plan agent runs",
+  );
+});
