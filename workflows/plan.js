@@ -1223,20 +1223,31 @@ function taskBlocks(planText) {
   return blocks;
 }
 
-const taskKey = (block) => /\*\*Task (\d+)/.exec(block.lines[0])?.[1];
+const numberedKey = (block) => /\*\*Task (\d+)/.exec(block.lines[0])?.[1];
+const taskKey = numberedKey;
+
+// A key for every block: its task number, else its task line; a repeated key gets an occurrence suffix.
+function keyedBlocks(blocks) {
+  const counts = new Map();
+  return blocks.map((block) => {
+    const base = numberedKey(block) ?? block.lines[0];
+    const n = (counts.get(base) ?? 0) + 1;
+    counts.set(base, n);
+    return { key: n === 1 ? base : `${base}#${n}`, block };
+  });
+}
 
 // Merge a re-planned plan into the original: checked tasks come back from the original byte for byte.
 function mergeReplan(planText, replannedText) {
   const tasks = taskBlocks(planText);
   if (tasks.length > 0 && tasks.every((b) => b.checked)) return { plan: String(planText), notes: [] };
-  const originals = new Map(taskBlocks(planText).filter((b) => b.checked).map((b) => [taskKey(b), b]));
+  const originals = new Map(keyedBlocks(tasks).filter((e) => e.block.checked).map((e) => [e.key, e.block]));
   const notes = [];
   let plan = String(replannedText);
   const seen = new Set();
-  const replanned = taskBlocks(replannedText);
+  const replanned = keyedBlocks(taskBlocks(replannedText));
   if (replanned.length === 0 && !/^#{1,6} /m.test(plan)) notes.push("The re-plan return is not plan text");
-  for (const block of replanned) {
-    const key = taskKey(block);
+  for (const { key, block } of replanned) {
     const original = originals.get(key);
     if (!original) continue;
     seen.add(key);
