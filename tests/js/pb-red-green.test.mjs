@@ -586,7 +586,8 @@ describe("GREEN", IN_PARALLEL, () => {
 
     assertPasses(step(repo, "green", greenKey()));
 
-    assert.deepEqual(repo.runs().at(-1), ["tests/a.mjs::t1"]);
+    // The full suite after the task's first GREEN ("tests") follows the step's own run; t2 is the task's own, not outside.
+    assert.deepEqual(repo.runs().filter(([first]) => first !== "tests").at(-1), ["tests/a.mjs::t1"]);
   });
 
   test("a timeout is neither RED nor GREEN", () => {

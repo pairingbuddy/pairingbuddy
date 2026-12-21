@@ -13,6 +13,77 @@ import { ROOT, STAGE_SCRIPT, agents, git, makeRepo, removeTempDirs, row } from "
 after(removeTempDirs);
 
 const BLOCKER = "the test cannot pass without a change to its own test file, tests/a.mjs: drop the retired option there";
+
+// A first GREEN that breaks a test outside the task (a migration that drops a table older code still reads) is caught at
+// once: pb runs the full suite right after it, judged as at the end, and the next GREEN is told the failing ids, so the
+// fix goes into this task's next step instead of 30 commits later. The suite runs again only once that step claims the
+// fix, so the task pays two full runs here and one when the first is green.
+test("a first GREEN that breaks an outside test is caught by one full suite, and the next GREEN is told its id", async () => {
+  const repo = makeRepo();
+  const OUTSIDE = "tests/b.mjs::orders_v2_report";
+  repo.write("src.mjs", "widgets table\n");
+  repo.write("tests/b.mjs", "an older test that reads widgets\n");
+  git(repo.dir, "add", ".");
+  git(repo.dir, "commit", "-q", "-m", "older code and its test");
+  repo.outcomes({ marks: true, byContent: { t0: ["the change"], t1: ["t1 code"] }, needsFiles: { [OUTSIDE]: [["src.mjs", "widgets table"]] } });
+  const greenPrompts = {};
+  const act = (role, key, prompt) => {
+    const id = key.split(".")[2];
+    if (role === "create-test-placeholders") {
+      repo.write("tests/a.mjs", "placeholder t0\nplaceholder t1\n");
+      return { commit_subject: "add placeholders", files_changed: ["tests/a.mjs"], tests: [row("t0"), row("t1")] };
+    }
+    if (role === "implement-tests") {
+      repo.write("tests/a.mjs", id === "t0" ? "real t0\nplaceholder t1\n" : "real t0\nreal t1\n");
+      return { commit_subject: `cover ${id}`, files_changed: ["tests/a.mjs"] };
+    }
+    if (role === "implement-code") {
+      greenPrompts[id] = prompt;
+      // t0's GREEN drops the widgets table; t1's, told of the outside failure, puts it back beside its own code.
+      repo.write("src.mjs", id === "t0" ? "the change\n" : "the change\nt1 code\nwidgets table\n");
+      return { commit_subject: `make ${id} pass`, files_changed: ["src.mjs"] };
+    }
+    if (role === "verify-test-coverage") return { status: "complete", scenarios_covered: 1, scenarios_total: 1, test_cases_covered: 2, test_cases_total: 2, gaps: [] };
+    throw new Error(`unexpected agent ${role}`);
+  };
+
+  const { result } = await runScript(STAGE_SCRIPT, { args: { attempt: 1, pluginRoot: ROOT, task: { description: "the change" } }, agent: agents(repo, act) });
+
+  assert.equal(result.stopReason, null, `no stop: ${JSON.stringify(repo.ledger().stop)}`);
+  assert.doesNotMatch(greenPrompts.t0, /orders_v2_report/);
+  assert.match(greenPrompts.t1, /<outside_failing>\n\["tests\/b\.mjs::orders_v2_report"\]\n/, "the second test's GREEN learns of the outside failure, and only of it: the task's own unbuilt t1 is no outside failure");
+  assert.deepEqual(repo.ledger().tests.early, { runs: 2, outside: [] }, "one run after the first GREEN, one after the claimed fix");
+});
+
+test("a first GREEN that breaks nothing outside costs one full suite, and no GREEN is told anything", async () => {
+  const repo = makeRepo();
+  repo.outcomes({ marks: true, byContent: { t0: ["the change"], t1: ["t1 code"] } });
+  const greenPrompts = {};
+  const act = (role, key, prompt) => {
+    const id = key.split(".")[2];
+    if (role === "create-test-placeholders") {
+      repo.write("tests/a.mjs", "placeholder t0\nplaceholder t1\n");
+      return { commit_subject: "add placeholders", files_changed: ["tests/a.mjs"], tests: [row("t0"), row("t1")] };
+    }
+    if (role === "implement-tests") {
+      repo.write("tests/a.mjs", id === "t0" ? "real t0\nplaceholder t1\n" : "real t0\nreal t1\n");
+      return { commit_subject: `cover ${id}`, files_changed: ["tests/a.mjs"] };
+    }
+    if (role === "implement-code") {
+      greenPrompts[id] = prompt;
+      repo.write("src.mjs", id === "t0" ? "the change\n" : "the change\nt1 code\n");
+      return { commit_subject: `make ${id} pass`, files_changed: ["src.mjs"] };
+    }
+    if (role === "verify-test-coverage") return { status: "complete", scenarios_covered: 1, scenarios_total: 1, test_cases_covered: 2, test_cases_total: 2, gaps: [] };
+    throw new Error(`unexpected agent ${role}`);
+  };
+
+  const { result } = await runScript(STAGE_SCRIPT, { args: { attempt: 1, pluginRoot: ROOT, task: { description: "the change" } }, agent: agents(repo, act) });
+
+  assert.equal(result.stopReason, null, `no stop: ${JSON.stringify(repo.ledger().stop)}`);
+  assert.doesNotMatch(greenPrompts.t1, /outside this task/);
+  assert.deepEqual(repo.ledger().tests.early, { runs: 1, outside: [] });
+});
 // t1 passes on the code t0's GREEN wrote, and fails without it: pb's proof puts src.mjs back as before the task.
 const T1_NEEDS_T0_CODE = { "tests/a.mjs::t1": [["src.mjs", "the change"]] };
 

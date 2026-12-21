@@ -72,7 +72,7 @@ import { CRASH_FILE } from "../shared-node/crash.mjs";
 import { KEY_TOKEN, buildKey, parseKey } from "../shared-node/keys.mjs";
 import { carriedTests, closedTestsPutBack, isClosedCycle, recheckRoutes } from "../shared-node/build-pass.mjs";
 import { LOOP_FILE, noteTold } from "../shared-node/auto-loop.mjs";
-import { PUBLISH_TRIES, STAGE_TRIES, conflictRunStep, doneSendBackMayGo, edgeSendBackMayGo, mendAskMayGo, pausedOver, publishTriesLeft, retryLater, retryOnNewBase, retryOnNewBuild, sendBackMayGo, suiteMendMayOpen, takeBaseHold, takeInStep, takeInWay, triesSpentAt } from "../shared-node/auto-route.mjs";
+import { HARD, PUBLISH_TRIES, STAGE_TRIES, routeOf as holdRouteOf, conflictRunStep, doneSendBackMayGo, edgeSendBackMayGo, mendAskMayGo, pausedOver, publishTriesLeft, retryLater, retryOnNewBase, retryOnNewBuild, sendBackMayGo, suiteMendMayOpen, takeBaseHold, takeInStep, takeInWay, triesSpentAt } from "../shared-node/auto-route.mjs";
 import { clearPause, limitHold, readPause, writePause } from "../shared-node/pause.mjs";
 import { noteBuildDrift, readDriftMarker } from "../shared-node/session-build.mjs";
 import { parseProblem, parseRefusalText } from "../shared-node/parse-check.mjs";
@@ -82,7 +82,7 @@ import { needsTestSelection, returnFileKey } from "../shared-node/stage-graph.mj
 import { LENS_MAP, lensRoundAt, buildReport, deferredOfBuild, rolledBackCount, closeStage, finishProblems, handoffProblem, unkeepableFixProblem, keptIntakeReturn, lensRecordOf, newestReturn, newestReturnMatching, perTestOf, readReportOf, readReturn, refactorSteps, returnsAt, standingScenariosKey, standingScope, suiteRedProblem, unknownSpend, writeReport } from "../shared-node/stage-run.mjs";
 import { CYCLE_STEPS, SELECTOR_FIELDS, coveredBy, staleRecord } from "../shared-node/cycle-rules.mjs";
 import { droppedCaseRowIds, familyRows, fixesToSetAside, isStandingScenarios, standingKeysAmong } from "../shared-node/standing-scenarios.mjs";
-import { failingBlock, failingIdsInTask, failingTestIds, handedOnProblem, isHandedRow, scenariosProblem, spikeDocumentProblem } from "../shared-node/handoffs.mjs";
+import { failingBlock, failingIdsInTask, failingTestIds, handedOnProblem, isHandedRow, outsideFailures, scenariosProblem, spikeDocumentProblem } from "../shared-node/handoffs.mjs";
 import { FAILED_STATUS, REDO_STATUS, safetyNetStages, graphFor, withStageStatus, isStageActive, isStageUnstarted, isVoidedAttempt, loadStages, nextAttempt, runTypeOf, nextStage } from "../shared-node/stages.mjs";
 import { declaredRenames, splitId } from "../shared-node/test-renames.mjs";
 import { ConfigHashChanged, TestRunRefused, acceptancePlans, batchSpeaksForAll, closedCheckGroups, collectedNoTest, failingRuns, namesTest, ownFilePlan, cycleRun, failedRunsText, wholeRunnerPlan, isTestFileOf, ranNoTest, runnerIdOfTestFile, fullSuitePlans, narrowPlans, parsePlans, timedOutText, hasSelector, lintNote, meetsStep, readTestConfig, selectorAdvice, passBudget, runPlan, runPlans, runRecord, selectedPlans, settledRuns, testDirectoryOf, testPlan, testRows, validatedConfigHash, maxTestSecondsOf } from "../shared-node/test-run.mjs";
@@ -171,7 +171,7 @@ export const USAGE = {
   "plan slices": "pb plan slices [<plan id>]",
   "plan draft": "pb plan draft [<plan id>] [--no-open]",
   "question settle": "pb question settle <n> --rework | --run | --keep",
-  "question add": "pb question add [--same-as <n> | --new] --text <one plain line on what is decided and why it matters, then the details> | --text-file <path|->",
+  "question add": "pb question add [--same-as <n> | --new] [--recommend '<the rework inside this unit you recommend>'] --text <one plain line on what is decided and why it matters, then the details> | --text-file <path|->",
   "config propose": "pb config propose <test-config.json|git-config.json> <key> <value> | --value-file <path|-> --reason <words> | --reason-file <path|->   (a file under .pairingbuddy/run/input/, written with the Write tool, holds a value the Bash guard refuses inline)",
   checks: "pb checks",
   "final-check": "pb final-check <id> --pass|--fail --note <what happened> | --note-file <path|-> | pb final-check run",
@@ -1605,11 +1605,16 @@ const taskTitleOf = (ledger) => ledger.plan?.title || String(ledger.task?.descri
 function questionAdd(args) {
   const usage = usageLine("question add");
   const at = args.indexOf("--text");
-  const text = at === -1 ? "" : args.slice(at + 1).join(" ").trim();
-  const flags = at === -1 ? [] : args.slice(0, at);
+  const said = at === -1 ? "" : args.slice(at + 1).join(" ").trim();
+  const before = at === -1 ? [] : args.slice(0, at);
+  // --recommend '<a rework inside this unit>': the way on the session recommends, kept as data on the question.
+  const r = before.indexOf("--recommend");
+  const recommend = r === -1 ? null : String(before[r + 1] ?? "").trim();
+  const flags = r === -1 ? before : [...before.slice(0, r), ...before.slice(r + 2)];
   const sameAs = flags.length === 2 && flags[0] === "--same-as" && /^\d+$/.test(flags[1]) ? Number(flags[1]) : null;
   const asNew = flags.length === 1 && flags[0] === "--new";
-  if (at === -1 || text === "" || (flags.length > 0 && sameAs === null && !asNew)) throw new UsageError(usage);
+  if (at === -1 || said === "" || recommend === "" || (flags.length > 0 && sameAs === null && !asNew) || (recommend !== null && sameAs !== null)) throw new UsageError(usage);
+  const text = recommend === null ? said : `${said} Recommended: ${recommend}`;
   const root = toplevel();
   const path = ledgerPathOf(root);
   const inUnit = existsSync(unitPathOf(root));
@@ -1622,12 +1627,41 @@ function questionAdd(args) {
     : { gate: "plan", task: "the plan", step: "the session", ambiguity: text };
   if (sameAs !== null) return joinedAsSame(file, record, sameAs, question);
   if (!asNew) refuseLikelyRepeat(repeatCandidates(record, question));
-  const added = withStopLink(addQuestions(record, { gate: question.gate, task: question.task, doubts: [{ step: question.step, ambiguity: text }] }, { joinRepeats: false }), ledger?.stop ?? null, text);
-  writeJsonAtomic(file, added);
+  const takes = recommend !== null && ledger !== null && takesRecommended(ledger, record);
+  const answer = `${TAKE_RECOMMENDED}: ${recommend}`;
+  const doubt = { step: question.step, ambiguity: text, ...(recommend === null ? {} : acting(TAKE_RECOMMENDED, "Leave it for me", { does: "rework" })), ...(takes ? { autoAnswer: answer } : {}) };
+  const linked = withStopLink(addQuestions(record, { gate: question.gate, task: question.task, doubts: [doubt] }, { joinRepeats: false }), ledger?.stop ?? null, text);
   // Its number, as /pb-questions shows it: added always means stored in full.
-  const n = added.questions.findLastIndex((q) => q.ambiguity === text && q.gate === question.gate) + 1;
+  const n = linked.questions.findLastIndex((q) => q.ambiguity === text && q.gate === question.gate) + 1;
   if (n === 0) throw new Error("the question was not stored");
-  return { ok: true, added: true, n, open: openQuestions(added).count };
+  const marked = recommend === null ? linked : { ...linked, questions: linked.questions.map((q, i) => (i === n - 1 ? { ...q, recommended: recommend, ...(takes ? { settled: "rework", rework: taskTitle(question.task), takenAt: ledger.stage.name } : {}) } : q)) };
+  const added = takes ? addQuestions(marked, { gate: PUBLISH_GATE, task: question.task, doubts: [{ step: "auto", ambiguity: `Under auto, pb took the rework the session recommended when ${plainName(ledger.stage.name) ?? ledger.stage.name} ${ledger.stop === null ? "failed its tries" : `stopped (${ledger.stop.why ?? ledger.stop.reason})`}: ${recommend}. Its reason: ${said} Keep it, or reverse it?`, ...acting("Reverse it in this unit", "Keep it", { does: "rework" }), distinct: true }] }, { joinRepeats: false }) : marked;
+  writeJsonAtomic(file, added);
+  if (takes) takeRecommended(root, path, text, answer);
+  return { ok: true, added: true, n, open: openQuestions(added).count, ...(takes ? { took: recommend, action: `Under auto pb took the recommended rework once, in place of a wait: the stop is cleared and the stage runs again with it as guidance, and G:publish asks the human whether to keep it. Run ${pbCommand("status --action")} and go on.` } : recommend !== null && ledger !== null && isAutoRun(ledger) ? { action: `pb did not take it: it takes a recommended rework only while the run is held, once per task and stage. The question waits for the human. Run ${pbCommand("status --action")} and do what it says.` } : {}) };
+}
+
+// The option a question offers for the rework the session recommends (--recommend): picking it asks for that rework.
+const TAKE_RECOMMENDED = "Do as recommended";
+
+// Whether pb takes a recommended rework itself: under auto, while the run is held on its way to being set aside (a stop
+// only the human cannot lift, or a stage whose tries are spent), once per task and stage. A second hold there parks.
+function takesRecommended(ledger, record) {
+  if (!isAutoRun(ledger)) return false;
+  const held = ledger.stop !== null ? holdRouteOf({ kind: "stop", code: ledger.stop.code }) !== HARD : triesSpentAt(ledger, ledger.stage?.name);
+  const title = taskTitle(taskTitleOf(ledger));
+  return held && !(record.questions ?? []).some((q) => q.takenAt === ledger.stage?.name && q.task === title);
+}
+
+// pb's own answer goes on as guidance, the stop clears as an answered one does, and the stage gets its tries again: the
+// answer is new input, as the human's is when a parked unit is taken up again.
+function takeRecommended(root, path, ambiguity, answer) {
+  const name = readLedger(path).stage?.name || "intake";
+  appendGuidance(root, [{ agent: name, timestamp: new Date().toISOString(), context: "pb's own answer under auto to a stop's question: the rework the session recommended, taken once", feedback: `${ambiguity} Answer: ${answer}` }]);
+  updateLedger(path, (current) => {
+    const cleared = current.stop === null ? current : answeredCleared(root, current);
+    return { ...cleared, stopsCleared: { ...(cleared.stopsCleared ?? {}), [name]: 0 } };
+  });
 }
 
 // A doubt asked while a stop stands is raised at that stop: it carries the stop's link, so the stop is answered once
@@ -2937,8 +2971,26 @@ async function cycleCheckpoint(context) {
   const handed = isHandedRow(row, handedFailing(root, ledger));
   if (plan === null && step === "red" && !keyCommitted(ledger, key) && ((!written && !handed) || perTestOf(ledger, id).sentBackToRed !== undefined)) throw new Refusal(redChangedNothing(id, row));
   await requireEarlierTestsPass(context, config, id, step);
-  if (plan === null) return noChange(context, withCycleDone(step, id));
-  return commitPlan(context, plan, head, (sha) => withCycleDone(step, id, sha));
+  const done = plan === null ? noChange(context, withCycleDone(step, id)) : commitPlan(context, plan, head, (sha) => withCycleDone(step, id, sha));
+  return step === "green" ? withEarlySuite(context, config, done) : done;
+}
+
+// A break outside the task is caught early (live: a migration's first GREEN dropped tables much of the app still reads, and
+// 33 commits went in before the end's full suite found 253 failing tests). The full suite runs right after the task's first
+// GREEN, judged against the baseline as at the end, and the failing tests outside the task go back with the checkpoint
+// (outside), which the build hands to its next GREEN. It runs once more only after that GREEN, the step that claims the
+// fix; the end's full suite judges the rest as it always did. tests.early: { runs, outside }, once per task.
+const EARLY_RUNS = 2;
+async function withEarlySuite(context, config, done) {
+  const { root, path } = context;
+  const ledger = readLedger(path);
+  const early = ledger.tests?.early;
+  if (ledger.stage.name !== TDD_STAGE || (early !== undefined && (early.runs >= EARLY_RUNS || early.outside.length === 0))) return done;
+  const record = await fullSuiteNow(root, path, ledger, undefined, () => "earlyFull");
+  const failing = suiteGreen(record) ? [] : countedFailures(record);
+  const outside = outsideFailures(failingTestIds(failing), testRows(config, artifactsDirOf(root), ledger.stage, ledger.tests?.renamed));
+  updateLedger(path, (current) => ({ ...current, tests: { ...current.tests, early: { runs: (early?.runs ?? 0) + 1, outside } } }));
+  return outside.length === 0 ? done : { ...done, outside: { failing: outside, evidence: failedRunsText(failing) } };
 }
 
 // ---------- a test run that fails for the wrong reason ----------
@@ -4974,6 +5026,12 @@ function healStaleListStop({ root, path, runRoot }) {
 // and clears the stop as pb stage fail does; the action then names the next step (pb task end sends the task back to the
 // build, once more for the answer). Returns { stop, answers } when it cleared one, else null. The open run's only: a parked
 // unit's stop is answered from /pb-questions (pb human parked) and cleared as it is taken up.
+// An answered stop cleared as pb stage fail clears it, the human's own commits recorded first.
+function answeredCleared(root, ledger) {
+  const held = withHumanCommits(root, ledger);
+  return isStageActive(held) ? failActiveStage(root, held).ledger : withStopCleared(held);
+}
+
 function clearAnsweredStop(root) {
   const path = ledgerPathOf(root);
   if (!existsSync(path)) return null;
@@ -4987,9 +5045,7 @@ function clearAnsweredStop(root) {
   appendGuidance(root, linked.map(({ ambiguity, answer }) => ({ agent: ledger.stage?.name || "intake", timestamp, context: `the human's answer to a question the stop "${name}" raised`, feedback: `${ambiguity} Answer: ${answer}` })));
   updateLedger(path, (current) => {
     if (current.stop?.seq !== stop.seq) return current;
-    const held = withHumanCommits(root, current);
-    const cleared = isStageActive(held) ? failActiveStage(root, held).ledger : withStopCleared(held);
-    return withClearCounted(cleared, held.stage.name);
+    return withClearCounted(answeredCleared(root, current), current.stage.name);
   });
   return { cleared: name, answers: linked.length };
 }
