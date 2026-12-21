@@ -55,7 +55,7 @@ function responder(answer: Answer, ok: (request: any) => unknown): (request: any
 type StoreAnswers = Answer | { get?: Answer; set?: Answer }
 type AlertAnswers = { ledger?: unknown; seen?: Map<string, unknown>; play?: Answer; store?: StoreAnswers; open?: Answer; startOpened?: boolean }
 
-// A Map-backed fake of only the parts of the engine alertOn reaches for (session.root, store.get/set, state.set,
+// A Map-backed fake of only the parts of the engine alertOn reaches for (session.root and cwd, store.get/set, state.set,
 // audio.play, ui.status, ui.open), recording what it was asked to play and show. The one cast is why this is not a
 // second rig engine: the fake is only as wide as alertOn.
 export function alertOnlyEngine() {
@@ -63,7 +63,7 @@ export function alertOnlyEngine() {
   const played: unknown[] = []
   const statuses: unknown[] = []
   const engine = {
-    session: { root: async () => ROOT },
+    session: { root: async () => ROOT, cwd: async () => ROOT },
     store: { get: async (key: string) => store.get(key), set: async (key: string, value: unknown) => void store.set(key, value) },
     state: { set: async () => {} },
     audio: { play: async (sound: unknown) => void played.push(sound) },

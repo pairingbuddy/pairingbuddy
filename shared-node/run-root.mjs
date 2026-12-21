@@ -3,6 +3,8 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFile
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
 
+import { linksWorktree } from "./plan-home.mjs";
+
 // A session id becomes a file name, so one that could climb out of the directory gets no pointer.
 const SESSION_ID = /^[\w-][\w.-]*$/;
 
@@ -20,10 +22,9 @@ function holdsRun(dir) {
   return existsSync(join(run, "task", "ledger.json")) || existsSync(join(run, "unit.json")) || holdsParked(dir);
 }
 
-// A linked worktree's top holds a .git file naming <repo>/.git/worktrees/<name>. A nested repo or a submodule is not one.
 function isLinkedWorktreeTop(dir) {
   try {
-    return /^gitdir: .*[\\/]worktrees[\\/][^\\/]+\s*$/.test(readFileSync(join(dir, ".git"), "utf8"));
+    return linksWorktree(readFileSync(join(dir, ".git"), "utf8"));
   } catch {
     return false;
   }

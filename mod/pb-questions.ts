@@ -3,7 +3,7 @@ import { renderQuestionsPage } from '../shared-node/questions-page.mjs'
 import { taskTitle } from '../shared-node/questions.mjs'
 import { stampOf } from './plan-page'
 import { REPORTS_DIR } from './report'
-import { readParked, type ParkedWait } from './inputs'
+import { readParked, sessionHome, type ParkedWait } from './inputs'
 import { dialogHeader, parkedLine, replyWord } from '../shared-node/parked-view.mjs'
 import { forYou, forYouSummary } from '../shared-node/needs-you.mjs'
 import { answeredLine } from '../shared-node/glance.mjs'
@@ -23,7 +23,7 @@ const isAnswered = (question: Question) => typeof question.answer === 'string'
 
 async function recordAt($: EngineInterface, file: string): Promise<UnitRecord | null> {
   try {
-    const record = JSON.parse(await $.fs.read(`${await $.session.root()}/${file}`))
+    const record = JSON.parse(await $.fs.read(`${await sessionHome($)}/${file}`))
     return record && typeof record === 'object' ? record : null
   } catch {
     return null
@@ -73,7 +73,7 @@ type Recorded = { ok: true } | { ok: false; why: string }
 // Records answer to question n through pb human answer, the one writer of answers.
 async function recordAnswer($: EngineInterface, n: number | string, answer: string): Promise<Recorded> {
   try {
-    const ran = await $.process.run(['node', `${$.plugin.root}/cli/pb.mjs`, 'human', 'answer', String(n), answer], { cwd: await $.session.root() })
+    const ran = await $.process.run(['node', `${$.plugin.root}/cli/pb.mjs`, 'human', 'answer', String(n), answer], { cwd: await sessionHome($) })
     return ran.exitCode === 0 ? { ok: true } : { ok: false, why: oneLine(ran.stderr).replace(/^pb:\s*/, '') }
   } catch (e) {
     return { ok: false, why: e instanceof Error ? e.message : String(e) }
@@ -83,7 +83,7 @@ async function recordAnswer($: EngineInterface, n: number | string, answer: stri
 // Writes the questions page without opening it; its path, or null when it could not be written.
 async function writeQuestionsPage($: EngineInterface, unit: UnitRecord): Promise<string | null> {
   try {
-    const path = `${await $.session.root()}/${REPORTS_DIR}/${stampOf(await $.clock.now())}-questions.html`
+    const path = `${await sessionHome($)}/${REPORTS_DIR}/${stampOf(await $.clock.now())}-questions.html`
     await $.fs.write(path, renderQuestionsPage({ unit, parked: await readParked($) }))
     return path
   } catch {
@@ -150,7 +150,7 @@ async function closeSettledAtEnd($: EngineInterface, unit: UnitRecord, settled: 
 // Closes every probably-settled question through pb human answer settled, the one writer of answers.
 async function closeAllSettled($: EngineInterface): Promise<string> {
   try {
-    const ran = await $.process.run(['node', `${$.plugin.root}/cli/pb.mjs`, 'human', 'answer', 'settled'], { cwd: await $.session.root() })
+    const ran = await $.process.run(['node', `${$.plugin.root}/cli/pb.mjs`, 'human', 'answer', 'settled'], { cwd: await sessionHome($) })
     if (ran.exitCode !== 0) return `Pairing Buddy: the probably-settled questions were not closed: ${oneLine(ran.stderr).replace(/^pb:\s*/, '')}`
     const { closed, open } = JSON.parse(ran.stdout)
     return `Pairing Buddy: closed ${closed} probably settled · ${open} still open · /pb-questions to come back`
@@ -172,7 +172,7 @@ async function recordParked($: EngineInterface, wait: ParkedWait, reply: string)
   const word = replyWord(wait, reply) as string | null
   const argv = word !== null ? [word] : [wait.typed?.word ?? 'rework', reply]
   try {
-    const ran = await $.process.run(['node', `${$.plugin.root}/cli/pb.mjs`, 'human', 'parked', wait.id, ...argv], { cwd: await $.session.root() })
+    const ran = await $.process.run(['node', `${$.plugin.root}/cli/pb.mjs`, 'human', 'parked', wait.id, ...argv], { cwd: await sessionHome($) })
     return ran.exitCode === 0 ? { ok: true } : { ok: false, why: oneLine(ran.stderr).replace(/^pb:\s*/, '') }
   } catch (e) {
     return { ok: false, why: e instanceof Error ? e.message : String(e) }

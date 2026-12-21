@@ -10,7 +10,7 @@ import { withCrash } from '../shared-node/crash.mjs'
 import { UNIT_STALL_FILE, standingUnitStall, withStall } from '../shared-node/stall.mjs'
 import { readLabel } from '../shared-node/labels.mjs'
 import { boxesUnder, humanTasksLeft } from '../shared-node/plan-text.mjs'
-import { gitDirFrom, mainCheckoutFrom } from '../shared-node/plan-home.mjs'
+import { gitDirFrom, mainCheckoutFrom, sessionCheckout } from '../shared-node/plan-home.mjs'
 import { parsePlan } from '../shared-node/plan.mjs'
 import { openQuestions } from '../shared-node/questions.mjs'
 import { questionCounts, withAnsweredStop } from '../shared-node/needs-you.mjs'
@@ -102,10 +102,20 @@ export type ParkedWait = { id: string; unit: string; kind: string; what: string;
 // unfinished: the cap on unfinished units as it stands (readUnfinished).
 export type Inputs = { parked?: ParkedWait[]; planQuestions?: unknown[]; unfinished?: Unfinished; unitStall?: UnitStall; earlierAgents?: number; earlier?: EarlierSpend | null; plan?: PlanRead | null; planPath?: string | null; planUnit?: Unit | null; task?: TaskFacts | null; unitOpen?: boolean; ledger: Ledger; spawns: Spawn[]; calls?: Call[]; tests: string[]; testsComplete: boolean; now: number | undefined; unit?: Unit | null; since?: string; ranFor?: number; waited?: number; changed?: string[] | null; codeRun?: CodeRun | null; prUrl?: string | null; published?: Published | null }
 
+// Where the mod reads and writes everything: the checkout the session is in now (sessionCheckout), once per cwd and root.
+const homes = new Map<string, Promise<string>>()
+export async function sessionHome($: EngineInterface): Promise<string> {
+  const root = await $.session.root()
+  const cwd = await $.session.cwd().catch(() => root)
+  const key = `${cwd}\n${root}`
+  if (!homes.has(key)) homes.set(key, sessionCheckout({ cwd, root, dotGitAt: (dir: string) => $.fs.read(`${dir}/.git`).catch(() => null) }))
+  return homes.get(key)!
+}
+
 // Never throws: an absent, empty, truncated or unreadable file reads as undefined.
 async function readJson($: EngineInterface, relative: string): Promise<unknown> {
   try {
-    return JSON.parse(await $.fs.read(`${await $.session.root()}/${relative}`))
+    return JSON.parse(await $.fs.read(`${await sessionHome($)}/${relative}`))
   } catch {
     return undefined
   }
@@ -196,7 +206,7 @@ async function mainCheckout($: EngineInterface, root: string): Promise<string | 
 // A plan's text (path relative to a checkout): the session checkout's own copy, else the main checkout's, since a linked
 // worktree has no copy of a plan git ignores (.pairingbuddy/plans/<id>/). Null when neither reads. Never throws.
 export async function readPlanText($: EngineInterface, path: string): Promise<string | null> {
-  const root = await $.session.root()
+  const root = await sessionHome($)
   try {
     return await $.fs.read(`${root}/${path}`)
   } catch {
@@ -219,7 +229,7 @@ const inRepoPath = (path: unknown): path is string => typeof path === 'string' &
 export async function readParked($: EngineInterface): Promise<ParkedWait[]> {
   let ids: string[]
   try {
-    ids = (await $.fs.list(`${await $.session.root()}/${PARKED_DIR}`)).filter(entry => entry.kind === 'dir').map(entry => entry.name).sort()
+    ids = (await $.fs.list(`${await sessionHome($)}/${PARKED_DIR}`)).filter(entry => entry.kind === 'dir').map(entry => entry.name).sort()
   } catch {
     return []
   }
@@ -255,7 +265,7 @@ export async function readUnfinished($: EngineInterface, unitOpen: boolean, entr
 async function readParkedEntries($: EngineInterface): Promise<ParkedEntry[]> {
   let ids: string[] = []
   try {
-    ids = (await $.fs.list(`${await $.session.root()}/${PARKED_DIR}`)).filter(entry => entry.kind === 'dir').map(entry => entry.name).sort()
+    ids = (await $.fs.list(`${await sessionHome($)}/${PARKED_DIR}`)).filter(entry => entry.kind === 'dir').map(entry => entry.name).sort()
   } catch {
     ids = []
   }
@@ -266,7 +276,7 @@ async function readParkedEntries($: EngineInterface): Promise<ParkedEntry[]> {
 // The newest standing return of a role in the task's artifacts, or undefined when none reads. Never throws.
 async function readStandingReturn($: EngineInterface, ledger: Ledger, match: (ledger: unknown) => (key: unknown) => boolean): Promise<unknown> {
   try {
-    const entries = await $.fs.list(`${await $.session.root()}/${ARTIFACTS}`)
+    const entries = await $.fs.list(`${await sessionHome($)}/${ARTIFACTS}`)
     const key = newestKeyAmong(entries.filter(entry => entry.kind === 'file').map(entry => entry.name), match(ledger))
     if (key === null) return undefined
     const artifact = (await readJson($, `${ARTIFACTS}/${key}.json`)) as { pb_key?: unknown } | undefined
@@ -286,7 +296,7 @@ function pausedAtLastWrite(ledger: Ledger, writtenMs: number | undefined): Ledge
 // Whether a file under the root is there. Never throws.
 async function exists($: EngineInterface, relative: string): Promise<boolean> {
   try {
-    return await $.fs.exists(`${await $.session.root()}/${relative}`)
+    return await $.fs.exists(`${await sessionHome($)}/${relative}`)
   } catch {
     return false
   }
@@ -329,7 +339,7 @@ async function readSelf($: EngineInterface): Promise<string | undefined> {
 // When a file under the root was last written, or undefined when it does not stat. Never throws.
 async function writtenMs($: EngineInterface, relative: string): Promise<number | undefined> {
   try {
-    return (await $.fs.stat(`${await $.session.root()}/${relative}`)).mtimeMs
+    return (await $.fs.stat(`${await sessionHome($)}/${relative}`)).mtimeMs
   } catch {
     return undefined
   }
@@ -499,7 +509,7 @@ async function readKeptRun($: EngineInterface, dir: string): Promise<KeptRun | n
   if (!ledger || typeof ledger !== 'object') return null
   let names: string[] = []
   try {
-    names = (await $.fs.list(`${await $.session.root()}/${dir}/artifacts`)).filter(entry => entry.kind === 'file').map(entry => entry.name)
+    names = (await $.fs.list(`${await sessionHome($)}/${dir}/artifacts`)).filter(entry => entry.kind === 'file').map(entry => entry.name)
   } catch {
     // A run with no returns kept still reports its ledger.
   }
@@ -520,7 +530,7 @@ async function readKeptRun($: EngineInterface, dir: string): Promise<KeptRun | n
 // end is read once; one read before its end is read again.
 export async function readKeptRuns($: EngineInterface, cache?: Map<string, KeptRun>): Promise<KeptRun[]> {
   try {
-    const entries = await $.fs.list(`${await $.session.root()}/${KEPT_RUNS}`)
+    const entries = await $.fs.list(`${await sessionHome($)}/${KEPT_RUNS}`)
     const read = async (name: string) => {
       const known = cache?.get(name)
       if (known) return known
