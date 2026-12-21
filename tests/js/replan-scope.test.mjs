@@ -78,7 +78,7 @@ test("replan-skill-opens-plan-run-before-plan-agents", async () => {
   const end = skill.indexOf("# else: fall through", start);
   const branch = skill.slice(start, end);
 
-  const open = branch.indexOf("_open_plan_run(plan_id, stages)");
+  const open = branch.indexOf("_open_plan_run(plan_id, replan=True");
   const firstAgent = branch.indexOf("solidify_architecture(");
 
   assert.ok(open >= 0, "the re-plan branch opens the plan run with the re-plan stages");

@@ -66,10 +66,10 @@ Functions prefixed with `_` are **orchestrator logic**, not agent calls. The orc
 | `_stop(message)` | Stop workflow execution and report message to human |
 | `_choose_existing_plan()` | Run `pb plan list`. When it lists plans, show each (id, title, done/total) and ask whether to revise one of them (by id) or make a new plan. Returns the chosen id, or none for a new plan |
 | `_check_slices(plan_id)` | Run the Slice Check below: `pb plan slices <plan_id>`, and while it lists problems, invoke `decompose_tracer_bullets` again with them as feedback |
-| `_open_plan_run(plan_id, stages)` | Run the Plan Run step below: `pb run open --kind plan`, then start the plan stage as `pb status --action` says. `stages` is optional: a re-plan passes the list `_replanStages()` returned, and the stage runs only those |
-| `_replanInput(plan_md)` | What a re-plan reads: the plan's section headings plus only its unchecked tasks (`replanInput` in shared-node replan.mjs, inlined into the plan stage) |
-| `_replanStages()` | The stages a re-plan runs: plan-architecture onward, never the brainstorm (`replanStages` in shared-node replan.mjs) |
-| `_mergeReplan(plan_md, sequenced_plan_text)` | Merge the re-planned text into the old plan: checked tasks and their `PR:` lines come back byte for byte; returns `{plan, notes}` (`mergeReplan` in shared-node replan.mjs) |
+| `_open_plan_run(plan_id, replan=True, plan_text=plan_md)` | Run the Plan Run step below: `pb run open --kind plan`, then start the plan stage as `pb status --action` says. For a re-plan, start the stage with the Workflow tool args `replan: true` and `planText: <the old plan text>`; the stage works out the re-plan input and stages itself and returns `{plan, notes}`. Without them it is a fresh plan |
+| `replanInput(plan_md)` | What a re-plan reads: the plan's section headings plus only its unchecked tasks (shared-node replan.mjs, inlined into the plan stage, which calls it) |
+| `replanStages()` | The stages a re-plan runs: plan-architecture onward, never the brainstorm (shared-node replan.mjs, called by the plan stage) |
+| `mergeReplan(plan_md, sequenced_plan_text)` | Merge the re-planned text into the old plan: checked tasks and their `PR:` lines come back byte for byte; returns `{plan, notes}` (shared-node replan.mjs, called by the plan stage) |
 | `_write_file(path, text)` | Write `text` to the file at `path`, replacing its content |
 | `_ask_gate(gate)` | Run the Plan Done Gate below: `pb gate eval`, then follow `pb status --action` |
 | `_read_plan_md(path)` | Read plan MD file and return parsed content |
@@ -97,15 +97,11 @@ if plan_id:
     elif choice == "re-plan":
         # Re-plan reads only the sections plus the unchecked tasks, starts at plan-architecture,
         # and rewrites only unchecked tasks: checked tasks and their PR: lines stay byte-identical
-        replan_input = _replanInput(plan_md)
-        stages = _replanStages()  # plan-architecture onward: the brainstorm is skipped
-        _open_plan_run(plan_id, stages)  # open the run first, as the fresh flow does; the stages below run inside it, once
-        plan_architecture = solidify_architecture(replan_input, plan_config)
-        plan_tracer_bullets = decompose_tracer_bullets(replan_input, plan_architecture, plan_config)
-        plan_tracer_bullets = _check_slices(plan_id)
-        plan_config = sequence_tasks(plan_tracer_bullets, replan_input, plan_architecture, plan_config)
-        sequenced_plan_text = _read_plan_md(plan_config.output_path)  # sequence-tasks outputs plan_config and writes the plan to its output_path
-        merged = _mergeReplan(plan_md, sequenced_plan_text)
+        # Open the run first, as the fresh flow does. The plan stage then does the work, once.
+        merged = _open_plan_run(plan_id, replan=True, plan_text=plan_md)  # returns the stage result {plan, notes}
+        # Inside that stage: replanInput(plan_md), then replanStages() (solidify_architecture(...),
+        # decompose_tracer_bullets, sequence_tasks, plan-check), then mergeReplan(plan_md, the sequenced plan text).
+        # Do not run those agents or the merge again here.
         _write_file(plan_config.output_path, merged.plan)
         _ask_gate("G:plan-done")  # the re-plan ends with the same final human round
         _stop("Plan updated at: " + plan_config.output_path)
@@ -168,7 +164,7 @@ _stop("Plan complete. Find your plan at: " + plan_config.output_path + " (id " +
 
 ### Plan Run
 
-`_open_plan_run(plan_id)` or `_open_plan_run(plan_id, stages)`: for a new plan, right after `pb plan new`; for a re-plan, right after the human chooses to re-plan and before any plan agent runs, passing the `stages` that `_replanStages()` returned so the stage runs only those. Run `pb run open --kind plan` as its own Bash command from the project root. Then run `pb status --action` and follow it to start the plan stage: it names the stage, which you start with the Workflow tool. The plan run is open before the plan agents run and before G:plan-done is asked.
+`_open_plan_run(plan_id)` or `_open_plan_run(plan_id, replan=True, plan_text=plan_md)`: for a new plan, right after `pb plan new`; for a re-plan, right after the human chooses to re-plan and before any plan agent runs, starting the stage with the args `replan: true` and `planText` (the old plan text) so it runs only the re-plan stages and merges the result. Run `pb run open --kind plan` as its own Bash command from the project root. Then run `pb status --action` and follow it to start the plan stage: it names the stage, which you start with the Workflow tool. The plan run is open before the plan agents run and before G:plan-done is asked.
 
 ### Slice Check
 
