@@ -11,6 +11,8 @@ const CLI_PATH = fileURLToPath(new URL("../cli/pb.mjs", import.meta.url));
 export const VERB_CLASSES = {
   runner: ["test", "checkpoint", "stage finish", "stage stop", "stage back", "tdd state", "tdd carry", "tdd recheck", "tdd skip", "refactor state", "spike state", "spike write", "snapshot", "artifact check", "pr lint", "rollback"],
   main: ["unit open", "unit fix", "unit status", "unit rebase", "unit park", "unit switch", "run open", "run retask", "run end", "stage report", "stage fail", "stage release", "gate eval", "task end", "spike setup", "plan next", "plan new", "plan list", "plan slices", "question settle", "question add", "config propose", "checks", "final-check", "guidance record", "publish", "pr refresh", "status", "git doctor"],
+  // A planning agent asks the human itself, so it refreshes the plan's draft page before it asks.
+  subagent: ["plan draft"],
   human: ["human approve", "human watch", "human pause", "human resume", "human parked", "human abandon", "human approve-config", "human accept", "human adopt", "human answer", "human reopen", "human cut-test", "human config", "human leak", "human task", "human allow-folder", "human take-base"],
 };
 

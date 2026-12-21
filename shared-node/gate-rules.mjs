@@ -53,10 +53,11 @@ const AUTO_ALLOW_REASON = "Runner CLI command, auto-allowed by the Pairing Buddy
 const MAIN_AUTO_ALLOW_REASON = "Main-context CLI command, auto-allowed by the Pairing Buddy gate during a run.";
 const noHumanAnswers = (payload) => payload?.permission_mode === "auto" || process.env.PAIRINGBUDDY_GATE_POLICY === "auto" || process.env.CLAUDE_CODE_ENTRYPOINT === "sdk-cli";
 const STAGE_START_ALLOW_REASON = "Pairing Buddy stage start that passed the stage-order checks, auto-allowed by the Pairing Buddy gate.";
-const NO_RUN_AUTO_ALLOW_REASON = "Main-context CLI command, auto-allowed by the Pairing Buddy gate with no run open.";
+const SUBAGENT_AUTO_ALLOW_REASON = "Planning agent CLI command, auto-allowed by the Pairing Buddy gate.";
+const NO_RUN_AUTO_ALLOW_REASON ="Main-context CLI command, auto-allowed by the Pairing Buddy gate with no run open.";
 const PB_CALL = /(?<![\w.-])pb(?:\.mjs)?(?=\s+([\w.-]+)(?:\s+([\w.-]+))?)/g;
 const POLICY_ENV = "PAIRINGBUDDY_GATE_POLICY";
-const VERB_OWNERS = { runner: "the runner agent", main: "the main context" };
+const VERB_OWNERS = { runner: "the runner agent", main: "the main context", subagent: "a planning agent" };
 
 // Thrown inside updateLedger so that a deny leaves the ledger unwritten.
 class Denied extends Error {
@@ -575,8 +576,8 @@ const PB_START = `${PB_COMMAND} `;
 const PLAIN_WORD = /^[A-Za-z0-9_][A-Za-z0-9_.\/:=@+,-]*$|^--?[A-Za-z0-9][A-Za-z0-9_.\/:=@+,-]*$/;
 
 // The main context's own pb command, by itself: this plugin's CLI, one of the verbs, plain words one space apart.
-function isMainCommand({ tool_name: tool, tool_input: toolInput, ...payload }, verbs = MAIN_AUTO_VERBS) {
-  if (tool !== "Bash" || isSubagentCall(payload) || typeof toolInput?.command !== "string" || !toolInput.command.startsWith(PB_START)) return false;
+function isMainCommand({ tool_name: tool, tool_input: toolInput, ...payload }, verbs = MAIN_AUTO_VERBS, fromSubagent = false) {
+  if (tool !== "Bash" || isSubagentCall(payload) !== fromSubagent || typeof toolInput?.command !== "string" || !toolInput.command.startsWith(PB_START)) return false;
   const rest = toolInput.command.slice(PB_START.length);
   if (QUOTED_QUESTION.test(rest)) return verbs.includes("question add");
   if (QUOTED_PROPOSAL.test(rest)) return verbs.includes("config propose");
@@ -602,7 +603,10 @@ const QUOTED_PROPOSAL = new RegExp(String.raw`^config propose (?:test|git)-confi
 const NO_RUN_VERBS = ["status", "unit open", "unit status", "unit rebase", "run open", "plan next", "plan new", "plan list", "plan slices", "question settle", "question add", "guidance record"];
 
 // With no run open, the reason to allow the main context's exact pb command, or null.
-export const noRunAllowReason = (payload) => (isMainCommand(payload, NO_RUN_VERBS) ? NO_RUN_AUTO_ALLOW_REASON : null);
+export function noRunAllowReason(payload) {
+  if (isSubagentCommand(payload)) return SUBAGENT_AUTO_ALLOW_REASON;
+  return isMainCommand(payload, NO_RUN_VERBS) ? NO_RUN_AUTO_ALLOW_REASON : null;
+}
 
 // ---------- entry ----------
 
@@ -658,5 +662,9 @@ export function checkCall({ runRoots, sessionRoot, payload, targets, reads = [],
   // classifier never denies the one step that moves the run, and never falls back to a prompt nobody answers. In a session
   // with a human the start's prompt is their consent to spend tokens on the stage, so pb never answers it for them.
   if (payload.tool_name === "Workflow" && payload.agent_id === undefined && noHumanAnswers(payload) && calledStage(payload.tool_input ?? {}) !== undefined) return STAGE_START_ALLOW_REASON;
+  if (isSubagentCommand(payload)) return SUBAGENT_AUTO_ALLOW_REASON;
   return isMainCommand(payload) ? MAIN_AUTO_ALLOW_REASON : null;
 }
+
+// A planning agent's own pb command (pb plan draft), by itself in plain words: it writes one page and asks nothing.
+const isSubagentCommand = (payload) => payload.agent_type !== RUNNER_AGENT && isMainCommand(payload, VERB_CLASSES.subagent, true);

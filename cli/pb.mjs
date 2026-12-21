@@ -37,6 +37,7 @@ import { PlanRefused, boxesUnder, checkboxes, planFile, planLocation, replaceFil
 import { humanTasksLeft, insertTaskInUnit, replaceTask } from "../shared-node/plan-text.mjs";
 import { choosePlan, createPlan, listPlans, planDirOf, planFileOf } from "../shared-node/plan-store.mjs";
 import { sliceProblems } from "../shared-node/slice-check.mjs";
+import { draftSteps, renderPlanDraftPage } from "../shared-node/plan-draft-page.mjs";
 import { KEPT_LOCAL_REASON, NO_COMMITS_REASON, commitsOutsideTasks, PR_URL, isPureRebase, rewrittenBranch, branchShapeProblem, foreignPrReason, prCreateArgv, prEditArgv, prRefreshViewArgv, prViewArgv, publishSteps, pushArgv, recordedSuites, recordedTasks, SUITE_STAGE, suiteMissingOnHead, refreshPrReason, targetBranch, untickedTasks, upstreamArgv, unitRefPrefix } from "../shared-node/publish.mjs";
 import { UnitStatusRefused, unitStatus as baseStatusOf } from "../shared-node/unit-status.mjs";
 import { UnmatchedCommit, keptByMerge, remapCommits, undoesRebase } from "../shared-node/rebase-map.mjs";
@@ -165,6 +166,7 @@ export const USAGE = {
   "plan new": "pb plan new <title>",
   "plan list": "pb plan list",
   "plan slices": "pb plan slices [<plan id>]",
+  "plan draft": "pb plan draft [<plan id>] [--no-open]",
   "question settle": "pb question settle <n> --rework | --keep",
   "question add": "pb question add [--same-as <n> | --new] --text <one plain line on what is decided and why it matters, then the details> | --text-file <path|->",
   "config propose": "pb config propose <test-config.json|git-config.json> <key> <value> | --value-file <path|-> --reason <words> | --reason-file <path|->   (a file under .pairingbuddy/run/input/, written with the Write tool, holds a value the Bash guard refuses inline)",
@@ -219,7 +221,7 @@ export const EFFECTS = {
 export const ROUTINE_VERBS = [
   "snapshot", "unit open", "unit fix", "unit status", "git doctor", "human watch", "human resume", "pr lint", "run open", "pr refresh", "gate eval",
   "human approve", "human parked", "human reopen", "human approve-config", "human accept", "human answer", "human config", "human leak", "human task",
-  "human allow-folder", "test", "checkpoint", "plan next", "plan new", "plan list", "plan slices", "question settle", "question add", "config propose", "checks", "final-check", "guidance record",
+  "human allow-folder", "test", "checkpoint", "plan next", "plan new", "plan list", "plan slices", "plan draft", "question settle", "question add", "config propose", "checks", "final-check", "guidance record",
   "stage finish", "stage stop", "tdd state", "tdd carry", "tdd recheck", "refactor state", "spike state", "spike write", "spike setup", "stage report",
   "artifact check", "status",
 ];
@@ -1442,6 +1444,37 @@ function planSlices(args) {
   }
   const slices = (Array.isArray(doc?.tracer_bullets) ? doc.tracer_bullets : []).map(({ id, name, demo, entry_point }) => ({ id, name, demo: demo ?? "", entry_point: entry_point ?? "" }));
   return { ok: true, plan: chosen.id, slices, problems: sliceProblems(doc) };
+}
+
+// pb plan draft [<plan id>] [--no-open]: the plan's draft so far as one page (shared-node/plan-draft-page.mjs), written to
+// draft.html in the plan's folder and opened, so each planning question has the whole draft in front of the human. A state
+// file not there yet, or half written, is a step still to come.
+const DRAFT_FILES = { config: "plan-config.json", requirements: "plan-requirements.json", architecture: "plan-architecture.json", tracerBullets: TRACER_BULLETS_FILE };
+
+function planDraft(args) {
+  const noOpen = args.includes("--no-open");
+  const rest = args.filter((arg) => arg !== "--no-open");
+  if (rest.length > 1 || rest[0]?.startsWith("-")) throw usageError("plan draft");
+  const root = toplevel();
+  const chosen = choosePlan({ arg: rest[0] ?? null, plans: listPlans(root), verb: "plan draft" });
+  if (chosen.refusal) throw new Refusal(`${chosen.refusal}. Nothing was written`);
+  if (chosen.id === null) throw new Refusal(`${rest[0]} is no plan in the store: name a plan id from pb plan list`);
+  const dir = planDirOf(root, chosen.id);
+  const readJson = (file) => {
+    try {
+      return JSON.parse(readFileSync(join(dir, file), "utf8"));
+    } catch {
+      return null;
+    }
+  };
+  const state = Object.fromEntries(Object.entries(DRAFT_FILES).map(([key, file]) => [key, readJson(file)]));
+  const planMd = typeof state.config?.output_path === "string" ? planFileOf(root, state.config.output_path) : join(dir, "plan.md");
+  state.planText = existsSync(planMd) ? readFileSync(planMd, "utf8") : null;
+  const page = join(dir, "draft.html");
+  writeFileSync(page, renderPlanDraftPage(state));
+  // `open` is the macOS opener, as the mod's pages use it; elsewhere the page is written and its path is the way in.
+  const opened = !noOpen && spawnSync("open", [page], { cwd: root, stdio: "ignore" }).status === 0;
+  return { ok: true, plan: chosen.id, page, opened, steps: draftSteps(state) };
 }
 
 // How many of the plan's boxes are ticked, of how many; none when its file does not read.
@@ -7808,7 +7841,7 @@ export const VERBS = {
   snapshot,
   "unit open": unitOpen, "unit fix": unitFix, "unit status": unitStatus, "unit rebase": unitRebase, "unit park": unitPark, "unit switch": unitSwitch, "human parked": humanParked, "human watch": humanWatch, "human pause": humanPause, "human resume": humanResume, "git doctor": gitDoctor, "pr lint": prLint,
   "run open": runOpen, "run retask": runRetask, "run end": runEnd, "pr refresh": prRefresh, "gate eval": gateEval, "human approve": humanApprove, "human abandon": humanAbandon, "human reopen": humanReopen, "human cut-test": humanCutTest, "human adopt": humanAdopt, "human approve-config": humanApproveConfig, "human accept": humanAccept, "human answer": humanAnswer, "human config": humanConfig, "human leak": humanLeak, "human task": humanTask, "human allow-folder": humanAllowFolder, "human take-base": humanTakeBase, test: runTests, checkpoint,
-  "plan next": planNext, "plan new": planNew, "plan list": planList, "plan slices": planSlices, "question settle": questionSettle, "question add": questionAdd, "config propose": configPropose, checks, "final-check": finalCheck, "guidance record": guidanceRecord, "stage finish": stageFinish, "stage stop": stageStop, "stage back": stageBack, "tdd state": tddState, "tdd carry": tddCarry, "tdd recheck": tddRecheck, "tdd skip": tddSkip, "refactor state": refactorState, "spike state": spikeState, "spike write": spikeWrite, "spike setup": spikeSetup, "stage fail": stageFail, "stage release": stageRelease, "stage report": stageReport, "artifact check": artifactCheck, status, "task end": taskEnd, publish,
+  "plan next": planNext, "plan new": planNew, "plan list": planList, "plan slices": planSlices, "plan draft": planDraft,"question settle": questionSettle, "question add": questionAdd, "config propose": configPropose, checks, "final-check": finalCheck, "guidance record": guidanceRecord, "stage finish": stageFinish, "stage stop": stageStop, "stage back": stageBack, "tdd state": tddState, "tdd carry": tddCarry, "tdd recheck": tddRecheck, "tdd skip": tddSkip, "refactor state": refactorState, "spike state": spikeState, "spike write": spikeWrite, "spike setup": spikeSetup, "stage fail": stageFail, "stage release": stageRelease, "stage report": stageReport, "artifact check": artifactCheck, status, "task end": taskEnd, publish,
 };
 
 // pb human pause: the human's clean stop. The running stage finishes; then no new stage starts, pb status --action says the
