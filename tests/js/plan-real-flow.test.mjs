@@ -393,6 +393,19 @@ test("edge-14-plan-workflow-records-stage-names-s7-asserts", async () => {
   assert.equal(run.calls.at(-1), run.finishes[0], "the one finish comes after the last node");
 });
 
-test("edge-15-plan-nodes-recorded-by-name-in-ledger", () => {
-  assert.fail("not implemented: the plan workflow records each node's name (plan-architecture, decompose-tracer-bullets, sequence-tasks, plan-check, plan-done) in the ledger, so S7 can assert stage order");
+test("edge-15-plan-nodes-recorded-by-name-in-ledger", async () => {
+  const { default: contract } = await import("../../shared-node/stages-contract.mjs");
+  const s7 = await import("../smoke/s7.mjs");
+  const nodes = contract.taskTypes.plan.nodes;
+  const stageNodes = nodes.filter((node) => !node.gate).map((node) => node.name);
+
+  const run = await runPlan({});
+  // pb records a node's stage name from the key of its agent call: plan.<node>.-.rN.aN
+  const recorded = run.nodeCalls.map(({ prompt }) => /Return pb_key exactly as: plan\.([^.]+)\./.exec(prompt)?.[1]);
+  const snapshots = [...recorded, ...nodes.filter((node) => node.gate).map((node) => node.name)].map((name) => ({ kind: "plan", stage: { name } }));
+  const ledger = s7.ledgerOfSnapshots(snapshots.map((snapshot, index) => (nodes[index]?.gate ? { ...snapshot, needsHuman: { gate: nodes[index].gate } } : snapshot)));
+
+  assert.deepEqual(recorded, stageNodes, "each plan node's agent call is keyed by the node's own name, in the contract's order");
+  assert.deepEqual(ledger.stages.map((stage) => stage.name), nodes.map((node) => node.name), "the ledger lists every plan node by name, G:plan-done's stage last");
+  assert.doesNotThrow(() => s7.assertOrder({ ...ledger, gates: ["G:plan-done"] }), "S7 accepts the recorded stage order");
 });
