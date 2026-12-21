@@ -99,6 +99,7 @@ if plan_id:
         # and rewrites only unchecked tasks: checked tasks and their PR: lines stay byte-identical
         replan_input = _replanInput(plan_md)
         stages = _replanStages()  # plan-architecture onward: the brainstorm is skipped
+        _open_plan_run(plan_id, stages)  # open the run first, as the fresh flow does; the stages below run inside it, once
         plan_architecture = solidify_architecture(replan_input, plan_config)
         plan_tracer_bullets = decompose_tracer_bullets(replan_input, plan_architecture, plan_config)
         plan_tracer_bullets = _check_slices(plan_id)
@@ -106,7 +107,6 @@ if plan_id:
         sequenced_plan_text = _read_plan_md(plan_config.output_path)  # sequence-tasks outputs plan_config and writes the plan to its output_path
         merged = _mergeReplan(plan_md, sequenced_plan_text)
         _write_file(plan_config.output_path, merged.plan)
-        _open_plan_run(plan_id, stages)
         _ask_gate("G:plan-done")  # the re-plan ends with the same final human round
         _stop("Plan updated at: " + plan_config.output_path)
     # else: fall through to fresh plan
@@ -168,7 +168,7 @@ _stop("Plan complete. Find your plan at: " + plan_config.output_path + " (id " +
 
 ### Plan Run
 
-`_open_plan_run(plan_id)`: right after `pb plan new`, run `pb run open --kind plan` as its own Bash command from the project root. Then run `pb status --action` and follow it to start the plan stage: it names the stage, which you start with the Workflow tool. The plan run is open before G:plan-done is asked.
+`_open_plan_run(plan_id)` or `_open_plan_run(plan_id, stages)`: for a new plan, right after `pb plan new`; for a re-plan, right after the human chooses to re-plan and before any plan agent runs, passing the `stages` that `_replanStages()` returned so the stage runs only those. Run `pb run open --kind plan` as its own Bash command from the project root. Then run `pb status --action` and follow it to start the plan stage: it names the stage, which you start with the Workflow tool. The plan run is open before the plan agents run and before G:plan-done is asked.
 
 ### Slice Check
 
